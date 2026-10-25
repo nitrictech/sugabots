@@ -146,8 +146,10 @@ export interface E2bAccess {
 	 * answers over plain HTTP at its own address, so it gives both URLs.
 	 */
 	readonly endpoints?: { readonly apiUrl: string; readonly sandboxUrl: string };
-	/** The template computers are made from. */
+	/** The name of the template computers are made from. */
 	readonly template: string;
+	/** The image the template is built from. */
+	readonly image: string;
 	/** What the template is built with, so every computer made from it has. */
 	readonly size: Size;
 	readonly networkMode: ComputerNetworkMode;

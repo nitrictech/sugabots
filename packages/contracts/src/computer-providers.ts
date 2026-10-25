@@ -20,10 +20,10 @@ import { uuidSchema } from "./uuid.ts";
 export const COMPUTER_IMAGE = "ghcr.io/nitrictech/sugabots-sandbox:latest";
 
 /**
- * The E2B template Sugabots builds from {@link COMPUTER_IMAGE} in a
+ * The name of the E2B template Sugabots builds from the provider's image in a
  * workspace's E2B account. E2B makes computers from templates, not images.
  */
-const COMPUTER_E2B_TEMPLATE = "sugabots-sandbox";
+export const COMPUTER_E2B_TEMPLATE = "sugabots-sandbox";
 
 /**
  * Room to install a repository's dependencies and run its checks. E2B's own
@@ -59,9 +59,6 @@ interface BuiltInComputerProvider {
 	hosting: "remote" | "local";
 	/** The address a local built-in provider is usually at. */
 	baseUrl?: string;
-	/** What computers are made from: an image for OpenSandbox, a template for E2B. */
-	imageLabel: string;
-	defaultImage: string;
 	/** The size of its computers unless the workspace sets another. */
 	defaultSize: { readonly cpuCount: number; readonly memoryGiB: number };
 	/** What it is good for, in the line under its name where one is chosen. */
@@ -74,8 +71,6 @@ export const builtInComputerProviders: readonly BuiltInComputerProvider[] = [
 		name: "OpenSandbox",
 		hosting: "local",
 		baseUrl: "http://localhost:8090",
-		imageLabel: "Image",
-		defaultImage: COMPUTER_IMAGE,
 		defaultSize: COMPUTER_OPENSANDBOX_DEFAULT_SIZE,
 		description: "Runs on your own Docker or Kubernetes",
 	},
@@ -83,8 +78,6 @@ export const builtInComputerProviders: readonly BuiltInComputerProvider[] = [
 		id: "e2b",
 		name: "E2B",
 		hosting: "remote",
-		imageLabel: "Template",
-		defaultImage: COMPUTER_E2B_TEMPLATE,
 		defaultSize: COMPUTER_E2B_DEFAULT_SIZE,
 		description: "Hosted microVMs, or E2B Embed on your own server",
 	},
@@ -153,7 +146,10 @@ export const computerProviderSettingsSchema = Schema.Union([
 		/** E2B Embed's API and its address for reaching computers; both left out for E2B Cloud. */
 		apiUrl: Schema.optional(providerUrlSchema),
 		sandboxUrl: Schema.optional(providerUrlSchema),
+		/** The name of the template computers are made from, in the workspace's E2B account. */
 		template: Schema.optional(nameSchema),
+		/** The image the template is built from. */
+		image: Schema.optional(imageSchema),
 		/** What the template is built with, so every computer made from it has. */
 		cpuCount: Schema.optional(computerCpuCountSchema),
 		memoryGiB: Schema.optional(computerMemoryGiBSchema),

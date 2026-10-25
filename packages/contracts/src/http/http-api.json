@@ -3090,6 +3090,6 @@
 		}
 	},
 	"definitions": {
-		"ComputerProviderSettings": "{ builtIn: \"opensandbox\"; serverUrl?: string | null; image?: string | null; cpuCount?: integer | null; memoryGiB?: integer | null; networkMode?: \"allowed-hosts-only\" | \"open\" | null } | { builtIn: \"e2b\"; apiUrl?: string | null; sandboxUrl?: string | null; template?: string | null; cpuCount?: integer | null; memoryGiB?: integer | null; networkMode?: \"allowed-hosts-only\" | \"open\" | null }"
+		"ComputerProviderSettings": "{ builtIn: \"opensandbox\"; serverUrl?: string | null; image?: string | null; cpuCount?: integer | null; memoryGiB?: integer | null; networkMode?: \"allowed-hosts-only\" | \"open\" | null } | { builtIn: \"e2b\"; apiUrl?: string | null; sandboxUrl?: string | null; template?: string | null; image?: string | null; cpuCount?: integer | null; memoryGiB?: integer | null; networkMode?: \"allowed-hosts-only\" | \"open\" | null }"
 	}
 }

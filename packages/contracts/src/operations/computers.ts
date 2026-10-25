@@ -304,7 +304,7 @@ export const computersContracts = {
 	}),
 	"computerProviders.prepareTemplate": OperationContract.make("computerProviders.prepareTemplate", {
 		description:
-			"Start building a computer provider's template from Sugabots' computer image, in the workspace's own account.",
+			"Start building a computer provider's template from its image, in the workspace's own account.",
 		input: aProvider,
 		output: computerTemplateSchema,
 		errors: [...workspaceRefusals, ComputerProviderNotFound, NoTemplates, ComputerUnavailable],
