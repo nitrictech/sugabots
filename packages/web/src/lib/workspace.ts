@@ -14,7 +14,7 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
-import { useParams } from "@tanstack/react-router";
+import { useNavigate, useParams } from "@tanstack/react-router";
 import { Effect, Option, Schema } from "effect";
 import { useSyncExternalStore } from "react";
 import { client } from "@/api.ts";
@@ -227,17 +227,29 @@ export function useCancelWorkspaceInvitation(workspaceId: string) {
 }
 
 /**
- * Leaving makes everything cached stale: every project, bot and chat on
- * screen belonged to a workspace this member is no longer in. So every query is
- * invalidated, and those on screen are fetched again.
+ * Leaving takes the workspace out of the client rather than refetching it: the
+ * API refuses anything asked about it once this member is gone.
+ *
+ * Like deleting, the workspace leaves the list at once and `/` opens another,
+ * or workspace setup when there is none. Once its screens have closed, what is
+ * cached under its id goes too. A project's chats, members and bots are cached
+ * by their own ids, so theirs expires unread with the cache's `gcTime` instead.
  */
 export function useLeaveWorkspace(workspaceId: string) {
 	const queries = useQueryClient();
+	const navigate = useNavigate();
 	return useMutation({
 		mutationFn: () =>
 			Effect.runPromise(client.api.workspaces.leave({ params: { workspace: workspaceId } })),
 		onSuccess: async () => {
-			await queries.invalidateQueries();
+			queries.setQueryData(workspacesQuery.queryKey, (workspaces) =>
+				workspaces?.filter((workspace) => workspace.id !== workspaceId),
+			);
+			await navigate({ to: "/", replace: true });
+			queries.removeQueries({
+				type: "inactive",
+				predicate: (query) => query.queryKey.includes(workspaceId),
+			});
 		},
 	});
 }
