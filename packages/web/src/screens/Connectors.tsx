@@ -1,4 +1,4 @@
-import { Plus } from "lucide-react";
+import { Plus } from "@nitric/suga-icons";
 import { useState } from "react";
 import { useConnectors } from "@/lib/connectors.ts";
 import { failureMessage } from "@/lib/failure.ts";
@@ -51,7 +51,7 @@ function ConnectorList({ owner, signInError }: { owner: ResourceOwner; signInErr
 			actions={
 				canManage && (
 					<IconButton label="Add connector" shape="square" onClick={() => setAdding(true)}>
-						<Plus size={16} strokeWidth={1.75} />
+						<Plus />
 					</IconButton>
 				)
 			}

@@ -1,10 +1,4 @@
-import {
-	CalculatorIcon,
-	FileTextIcon,
-	MoreHorizontalIcon,
-	SearchIcon,
-	Trash2Icon,
-} from "lucide-react";
+import { Ellipsis, FileSpreadsheet, FileText, Search, Trash } from "@nitric/suga-icons";
 import preview from "#storybook/preview";
 import { Badge } from "@/ui/primitives/badge.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
@@ -31,9 +25,9 @@ const meta = preview.meta({
 });
 
 const projectBots = [
-	{ name: "Ledger", description: "Month-end reporting", icon: CalculatorIcon },
-	{ name: "Briefing", description: "Board communications", icon: FileTextIcon },
-	{ name: "Scout", description: "Market research", icon: SearchIcon },
+	{ name: "Ledger", description: "Month-end reporting", icon: FileSpreadsheet },
+	{ name: "Briefing", description: "Board communications", icon: FileText },
+	{ name: "Scout", description: "Market research", icon: Search },
 ];
 
 export const BotTable = meta.story({
@@ -73,7 +67,7 @@ export const BotTable = meta.story({
 												size="icon-sm"
 												aria-label={`More options for ${name}`}
 											>
-												<MoreHorizontalIcon />
+												<Ellipsis />
 											</Button>
 										</div>
 									</TableCell>
@@ -120,7 +114,7 @@ export const ProjectSettings = meta.story({
 					<Item variant="muted" render={<a href="#delete-project" />}>
 						<ItemMedia>
 							<Badge variant="destructive" aria-hidden="true">
-								<Trash2Icon />
+								<Trash />
 							</Badge>
 						</ItemMedia>
 						<ItemContent>

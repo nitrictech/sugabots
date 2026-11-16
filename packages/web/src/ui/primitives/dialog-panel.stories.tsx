@@ -1,4 +1,4 @@
-import { X } from "lucide-react";
+import { X20 } from "@nitric/suga-icons";
 import { type ReactNode, useRef } from "react";
 import { expect, fn, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
@@ -65,7 +65,7 @@ export const OnAPhone = meta.story({
 		<KeyStep
 			start={
 				<IconButton label="Close" floatsOnPhone render={<DialogClose />}>
-					<X aria-hidden />
+					<X20 aria-hidden />
 				</IconButton>
 			}
 		/>

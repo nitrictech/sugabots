@@ -1,4 +1,4 @@
-import { ChevronRightIcon, FolderIcon, RotateCwIcon } from "lucide-react";
+import { ChevronRight, Folder, Refresh } from "@nitric/suga-icons";
 import preview from "#storybook/preview";
 import {
 	Item,
@@ -21,14 +21,14 @@ export const MutedLink = meta.story({
 		<div className="max-w-md">
 			<Item variant="muted" render={<a href="#board-update" />}>
 				<ItemMedia variant="icon">
-					<FolderIcon />
+					<Folder />
 				</ItemMedia>
 				<ItemContent>
 					<ItemTitle>Board Update</ItemTitle>
 					<ItemDescription>Monthly reports and review notes.</ItemDescription>
 				</ItemContent>
 				<ItemActions>
-					<ChevronRightIcon />
+					<ChevronRight />
 				</ItemActions>
 			</Item>
 		</div>
@@ -41,7 +41,7 @@ export const MutedButton = meta.story({
 		<div className="max-w-md">
 			<Item variant="muted" render={<button type="button" />}>
 				<ItemMedia variant="icon">
-					<RotateCwIcon />
+					<Refresh />
 				</ItemMedia>
 				<ItemContent>
 					<ItemTitle>Retry Ledger's run</ItemTitle>

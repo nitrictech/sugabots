@@ -1,5 +1,5 @@
+import { ChevronDown, Download, type IconComponent } from "@nitric/suga-icons";
 import { cn } from "cn";
-import { ChevronDown, Download, type LucideIcon } from "lucide-react";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -16,7 +16,7 @@ export interface ExportOption {
 	label: string;
 	/** What the member gets, such as "Editable .docx document". */
 	description: string;
-	Icon: LucideIcon;
+	Icon: IconComponent;
 	/** Undefined while this format is unavailable. */
 	onSave: (() => void) | undefined;
 }
@@ -31,9 +31,9 @@ export function FileExport({ exports }: { exports: readonly ExportOption[] }) {
 					"hover:bg-accent data-popup-open:bg-accent max-md:data-popup-open:bg-foreground/10",
 				)}
 			>
-				<Download aria-hidden size={13} />
+				<Download aria-hidden />
 				Export
-				<ChevronDown aria-hidden size={12} className="text-muted-foreground" />
+				<ChevronDown aria-hidden className="text-muted-foreground" />
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="w-auto">
 				{exports.map(({ label, description, Icon, onSave }) => (

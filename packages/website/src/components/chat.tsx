@@ -1,6 +1,6 @@
+import { Check, X } from "@nitric/suga-icons";
 import type { AvatarParts } from "@sugabots/avatars";
 import { cn } from "cn";
-import { CheckIcon, XIcon } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import type { ComponentProps, ReactNode } from "react";
 import { BotAvatar } from "@/components/bot-avatar";
@@ -153,9 +153,9 @@ export function ChatApproval({
 						) : (
 							<p role="status" className="flex items-start gap-1.5 text-xs text-muted-foreground">
 								{decision === "allowed" ? (
-									<CheckIcon aria-hidden className="mt-0.5 size-3 shrink-0" strokeWidth={2.8} />
+									<Check aria-hidden className="shrink-0" />
 								) : (
-									<XIcon aria-hidden className="mt-0.5 size-3 shrink-0" strokeWidth={2.8} />
+									<X aria-hidden className="shrink-0" />
 								)}
 								{outcomes[decision]}
 							</p>

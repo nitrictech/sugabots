@@ -1,3 +1,11 @@
+import {
+	ChevronDown,
+	ChevronLeft,
+	ChevronRight,
+	LayoutTemplate,
+	SquarePlus,
+	X,
+} from "@nitric/suga-icons";
 import { DECK_IMAGE_TYPES, imageTypeOf, MAX_FILE_IMAGE_BYTES } from "@sugabots/contracts";
 import { holdsSuggestion } from "@sugabots/contracts/live-document";
 import { layoutOf } from "@sugabots/contracts/live-slides";
@@ -6,14 +14,6 @@ import { DOMSerializer, type Node } from "@tiptap/pm/model";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 import { type Editor, useEditorState } from "@tiptap/react";
 import { yUndoPluginKey } from "@tiptap/y-tiptap";
-import {
-	ChevronDown,
-	ChevronLeft,
-	ChevronRight,
-	LayoutTemplate,
-	SquarePlus,
-	X,
-} from "lucide-react";
 import {
 	type ReactNode,
 	type RefObject,
@@ -380,10 +380,10 @@ function DeckView({
 										onReset={canResetLayout(shown.node) ? resetShownLayout : undefined}
 										className="focus-ring inline-flex h-8 min-w-0 items-center gap-1.5 rounded-sm px-2 text-foreground text-xs transition-colors hover:bg-accent data-popup-open:bg-accent max-md:h-11 max-md:text-sm"
 									>
-										<LayoutTemplate aria-hidden size={16} strokeWidth={1.75} />
+										<LayoutTemplate aria-hidden />
 										{/* Cut short where a phone is too narrow for it beside the pager. */}
 										<span className="truncate">{LAYOUT_NAMES[layoutOf(shown.node)]}</span>
-										<ChevronDown aria-hidden size={12} className="text-muted-foreground" />
+										<ChevronDown aria-hidden className="text-muted-foreground" />
 									</LayoutPicker>
 								)}
 								{editable && (
@@ -394,7 +394,7 @@ function DeckView({
 											render={<DropdownMenuTrigger />}
 											className="size-8 max-md:size-11"
 										>
-											<SquarePlus aria-hidden size={16} strokeWidth={1.75} />
+											<SquarePlus aria-hidden />
 										</IconButton>
 										<DropdownMenuContent
 											className="min-w-40"

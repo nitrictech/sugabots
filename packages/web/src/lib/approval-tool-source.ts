@@ -1,5 +1,5 @@
+import { Globe } from "@nitric/suga-icons";
 import type { ApprovalRequest } from "@sugabots/contracts";
-import { Globe } from "lucide-react";
 import { useApprovalConnector } from "@/lib/connectors.ts";
 import { formatTimeAfterVerb } from "@/lib/list-time.ts";
 import { useProjects } from "@/lib/projects.ts";

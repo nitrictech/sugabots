@@ -1,23 +1,23 @@
-import type { Bot } from "@sugabots/contracts";
-import { SLIDE_BOX } from "@sugabots/contracts/live-slides";
-import { DragHandle } from "@tiptap/extension-drag-handle-react";
-import type { Node, ResolvedPos } from "@tiptap/pm/model";
-import { type Editor, useEditorState } from "@tiptap/react";
-import { cn } from "cn";
 import {
 	Code,
 	GripVertical,
 	Heading1,
 	Heading2,
 	Heading3,
+	type IconComponent,
 	List,
 	ListOrdered,
-	type LucideIcon,
 	Minus,
 	Plus,
 	TextQuote,
 	Type,
-} from "lucide-react";
+} from "@nitric/suga-icons";
+import type { Bot } from "@sugabots/contracts";
+import { SLIDE_BOX } from "@sugabots/contracts/live-slides";
+import { DragHandle } from "@tiptap/extension-drag-handle-react";
+import type { Node, ResolvedPos } from "@tiptap/pm/model";
+import { type Editor, useEditorState } from "@tiptap/react";
+import { cn } from "cn";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { Tip } from "@/ui/patterns/tip.tsx";
@@ -42,7 +42,7 @@ export const BLOCK_KINDS = [
 interface BlockChoice {
 	kind: string;
 	label: string;
-	Icon: LucideIcon;
+	Icon: IconComponent;
 	typed: string | undefined;
 }
 
@@ -87,10 +87,10 @@ export function turnInto(editor: Editor, kind: BlockKind | "divider", typed?: Ra
 }
 
 /** A block's icon in a bordered square, as the menus of blocks draw it. */
-export function BlockIcon({ Icon }: { Icon: LucideIcon }) {
+export function BlockIcon({ Icon }: { Icon: IconComponent }) {
 	return (
 		<span className="grid size-6 shrink-0 place-items-center rounded-xs border border-border text-foreground">
-			<Icon aria-hidden className="size-3.5" />
+			<Icon aria-hidden />
 		</span>
 	);
 }
@@ -349,7 +349,7 @@ export function BlockHandle({
 			</IconButton>
 			<Tip side="top" label="Drag to move">
 				<span className="grid h-7 w-5 cursor-grab place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
-					<GripVertical aria-hidden className="size-4" />
+					<GripVertical aria-hidden />
 				</span>
 			</Tip>
 		</DragHandle>

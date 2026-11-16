@@ -1,4 +1,4 @@
-import { PlayIcon } from "lucide-react";
+import { Play } from "@nitric/suga-icons";
 import { useReducedMotion } from "motion/react";
 import { useEffect, useState } from "react";
 import { trackVideoPlay } from "@/analytics";
@@ -83,7 +83,7 @@ function PosterFrame() {
 			)}
 			<div className="pointer-events-none absolute bottom-3.5 left-4 flex items-center gap-2.5">
 				<span className="grid size-12 place-items-center rounded-full landing-glass">
-					<PlayIcon className="size-5 fill-landing-text-strong text-landing-text-strong" />
+					<Play className="fill-landing-text-strong text-landing-text-strong" />
 				</span>
 				<span className="rounded-md bg-landing-page/72 px-2.5 py-1 text-sm font-medium text-landing-text">
 					Watch the demo

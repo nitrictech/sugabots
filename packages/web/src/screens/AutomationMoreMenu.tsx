@@ -1,5 +1,5 @@
+import { Copy, Pencil, Trash } from "@nitric/suga-icons";
 import { type Automation, MAX_AUTOMATION_NAME_CHARACTERS } from "@sugabots/contracts";
-import { Copy, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useAutomationActions, useAutomations } from "@/lib/automations.ts";
 import { useAutomationControls } from "@/lib/chats.ts";
@@ -68,15 +68,15 @@ export function AutomationMoreMenu({
 		<>
 			<MoreMenu label={`More for ${automation.name}`} className={className}>
 				<DropdownMenuItem onClick={() => setOpen("rename")}>
-					<Pencil aria-hidden size={16} />
+					<Pencil aria-hidden />
 					Rename
 				</DropdownMenuItem>
 				<DropdownMenuItem disabled={create.isPending} onClick={() => void duplicate()}>
-					<Copy aria-hidden size={16} />
+					<Copy aria-hidden />
 					Duplicate
 				</DropdownMenuItem>
 				<DropdownMenuItem variant="destructive" onClick={() => setOpen("delete")}>
-					<Trash2 aria-hidden size={16} />
+					<Trash aria-hidden />
 					Delete automation
 				</DropdownMenuItem>
 			</MoreMenu>

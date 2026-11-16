@@ -1,3 +1,4 @@
+import { ChevronDown, ChevronUp } from "@nitric/suga-icons";
 import {
 	isAttached,
 	MESSAGE_PREVIEW_CHARACTERS,
@@ -6,7 +7,6 @@ import {
 	quotedProse,
 } from "@sugabots/contracts";
 import { cn } from "cn";
-import { ChevronDown, ChevronUp } from "lucide-react";
 import {
 	type CSSProperties,
 	type MouseEvent,

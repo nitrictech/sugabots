@@ -1,5 +1,5 @@
+import { Check } from "@nitric/suga-icons";
 import { type GitHubTrigger, REPOSITORY_EVENTS, type RepositoryEvent } from "@sugabots/contracts";
-import { Check } from "lucide-react";
 import { REPOSITORY_EVENT_LABELS } from "@/lib/automation-trigger-words.ts";
 import { useConnectors } from "@/lib/connectors.ts";
 import { failureMessage } from "@/lib/failure.ts";
@@ -106,9 +106,7 @@ export function RepositoryGroups({
 							key={choice.repository}
 							label={<span className="font-mono text-xs">{choice.repository}</span>}
 							trailing={
-								isChosen(choice) ? (
-									<Check aria-hidden size={16} strokeWidth={2.4} className="text-primary" />
-								) : undefined
+								isChosen(choice) ? <Check aria-hidden className="text-primary" /> : undefined
 							}
 							onClick={() =>
 								onChange({
