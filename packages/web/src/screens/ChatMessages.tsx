@@ -1,3 +1,4 @@
+import { CornerUpLeft, Reply, Zap } from "@nitric/suga-icons";
 import { botColorVariables } from "@sugabots/avatars";
 import {
 	type BotParticipant,
@@ -11,7 +12,6 @@ import {
 	type ToolCallPart,
 } from "@sugabots/contracts";
 import { cn } from "cn";
-import { CornerUpLeft, Reply, Zap } from "lucide-react";
 import {
 	type CSSProperties,
 	cloneElement,
@@ -761,7 +761,7 @@ function AutomationAsked({
 			<div className="flex min-w-0 max-w-4/5 flex-col items-start gap-1 max-md:max-w-11/12">
 				<div className="min-w-0 rounded-bubble bg-bubble px-3.5 py-2">
 					<header className="flex items-center gap-1.5 pb-0.5 text-muted-foreground text-xs">
-						<Zap aria-hidden size={FACE_PX.member - 2} />
+						<Zap aria-hidden />
 						<span className="font-medium">{automationName}</span>
 					</header>
 					<p
@@ -908,12 +908,7 @@ function ReplyQuote({
 	const name = messageAuthorName(replyTo.author);
 	const quote = (
 		<>
-			<CornerUpLeft
-				aria-hidden
-				size={13}
-				strokeWidth={2}
-				className="shrink-0 text-subtle-foreground"
-			/>
+			<CornerUpLeft aria-hidden className="shrink-0 text-subtle-foreground" />
 			<span className={cn("shrink-0 font-medium", tone.text)}>{name}</span>
 			<span className="min-w-0 truncate text-subtle-foreground transition-colors group-hover/quote:text-muted-foreground">
 				{replyTo.preview}

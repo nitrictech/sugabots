@@ -1,5 +1,5 @@
+import { Presentation } from "@nitric/suga-icons";
 import type { Node } from "@tiptap/pm/model";
-import { Presentation } from "lucide-react";
 import { useState } from "react";
 import { expect, fn, screen, type UserEventObject, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
@@ -97,7 +97,7 @@ function DeckEditedLive({
 			label={DECK_TITLE}
 			icon={
 				<IconTile size="sm">
-					<Presentation strokeWidth={2} />
+					<Presentation />
 				</IconTile>
 			}
 			title={DECK_TITLE}

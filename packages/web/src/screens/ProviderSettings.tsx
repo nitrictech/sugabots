@@ -1,3 +1,15 @@
+import {
+	Brain,
+	ChevronDown,
+	Eye,
+	Grid2x2,
+	type IconComponent,
+	Image,
+	Mic,
+	Pencil,
+	Refresh,
+	Wrench,
+} from "@nitric/suga-icons";
 import { type LivelyFace, LivelyGroup } from "@sugabots/avatars";
 import {
 	type Bot,
@@ -19,18 +31,6 @@ import {
 import { ProviderLogo } from "@sugabots/provider-logos";
 import { Link, useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
-import {
-	Brain,
-	ChevronDown,
-	Eye,
-	Grid2X2,
-	Image,
-	type LucideIcon,
-	Mic,
-	Pencil,
-	RefreshCw,
-	Wrench,
-} from "lucide-react";
 import {
 	type ComponentProps,
 	type FormEvent,
@@ -559,7 +559,7 @@ function ProviderAccessGroup({ provider, local }: { provider: ModelProvider; loc
 						disabled={actions.test.isPending}
 						onClick={() => actions.test.mutate({ providerId: provider.id })}
 					>
-						{actions.test.isPending && <RefreshCw className="animate-spin" />}
+						{actions.test.isPending && <Refresh className="animate-spin" />}
 						Test provider
 					</Button>
 					{!actions.test.isPending && (
@@ -854,7 +854,7 @@ function MoveToMenu({
 				className="focus-ring flex h-8 min-w-0 max-w-48 cursor-pointer items-center gap-1.5 rounded-md bg-chip px-2.5 text-sm text-foreground transition-colors hover:bg-hover"
 			>
 				<span className="truncate">{name}</span>
-				<ChevronDown aria-hidden size={14} className="shrink-0 text-muted-foreground" />
+				<ChevronDown aria-hidden className="shrink-0 text-muted-foreground" />
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="max-h-80 w-auto min-w-48">
 				<DropdownMenuRadioGroup
@@ -1136,13 +1136,13 @@ function KeyRow({ provider, optional }: { provider: ModelProvider; optional: boo
 	);
 }
 
-const capabilityIcons: Record<ProviderModelCapability, LucideIcon> = {
+const capabilityIcons: Record<ProviderModelCapability, IconComponent> = {
 	tools: Wrench,
 	vision: Eye,
 	images: Image,
 	audio: Mic,
 	thinking: Brain,
-	embeddings: Grid2X2,
+	embeddings: Grid2x2,
 };
 
 /** What a model can do, as small icons after its line; a capability switched off is left out. */
@@ -1156,12 +1156,7 @@ function CapabilityIcons({ model }: { model: ProviderModel }) {
 					const Icon = capabilityIcons[entry.key];
 					return (
 						<Tip key={entry.key} label={entry.name}>
-							<Icon
-								role="img"
-								aria-label={entry.name}
-								className="size-3.5 shrink-0"
-								strokeWidth={2}
-							/>
+							<Icon role="img" aria-hidden={false} aria-label={entry.name} className="shrink-0" />
 						</Tip>
 					);
 				})}
@@ -1563,7 +1558,7 @@ function CapabilitiesDialog({
 							return (
 								<SettingsRow
 									key={entry.key}
-									icon={<Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
+									icon={<Icon aria-hidden className="shrink-0 text-muted-foreground" />}
 									label={entry.name}
 									sub={entry.description}
 									trailing={

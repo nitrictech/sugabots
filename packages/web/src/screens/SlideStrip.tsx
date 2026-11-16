@@ -1,5 +1,16 @@
 import { isSuggestChangesEnabled } from "@handlewithcare/prosemirror-suggest-changes";
 import {
+	ArrowDown,
+	ArrowUp,
+	EllipsisVertical12,
+	Eye,
+	EyeOff,
+	PencilLine,
+	Plus,
+	Plus20,
+	Trash,
+} from "@nitric/suga-icons";
+import {
 	holdsSuggestion,
 	SUGGESTED_DELETION,
 	SUGGESTED_INSERTION,
@@ -11,16 +22,6 @@ import type { SlideLayout } from "@sugabots/contracts/slide-layouts";
 import type { DOMSerializer, Node } from "@tiptap/pm/model";
 import { type Editor, useEditorState } from "@tiptap/react";
 import { cn } from "cn";
-import {
-	ArrowDown,
-	ArrowUp,
-	EllipsisVertical,
-	Eye,
-	EyeOff,
-	PenLine,
-	Plus,
-	Trash2,
-} from "lucide-react";
 import { type ReactNode, type Ref, useContext, useEffect, useId, useMemo, useRef } from "react";
 import {
 	boxesOf,
@@ -130,7 +131,7 @@ export function SlideStrip({
 					onPick={onAdd}
 					className="focus-ring ml-6 flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-sm border border-border-strong bg-chip px-2.5 font-medium text-foreground text-xs transition-colors hover:bg-hover data-popup-open:bg-hover max-md:hidden"
 				>
-					<Plus aria-hidden size={14} />
+					<Plus aria-hidden />
 					New slide
 				</LayoutPicker>
 			)}
@@ -177,7 +178,7 @@ export function SlideStrip({
 					onPick={onAdd}
 					className="focus-ring grid size-16 shrink-0 place-items-center rounded-md border border-border-strong bg-chip text-foreground transition-colors hover:bg-hover data-popup-open:bg-hover md:hidden"
 				>
-					<Plus aria-hidden size={18} />
+					<Plus20 aria-hidden />
 				</LayoutPicker>
 			)}
 		</nav>
@@ -277,9 +278,9 @@ function Thumbnail({
 				{skipped && (
 					<span
 						aria-hidden
-						className="pointer-events-none absolute bottom-1 left-1 grid size-4 place-items-center rounded-full bg-panel text-soft-foreground ring-1 ring-border-strong"
+						className="pointer-events-none absolute bottom-1 left-1 grid size-5 place-items-center rounded-full bg-panel text-soft-foreground ring-1 ring-border-strong"
 					>
-						<EyeOff size={10} />
+						<EyeOff />
 					</span>
 				)}
 				{/* biome-ignore lint/a11y/useSemanticElements: Firefox starts a drag on a <button> only from its text, and this one, with none, covers the whole thumbnail. */}
@@ -314,12 +315,15 @@ function Thumbnail({
 							<span
 								role="img"
 								aria-label={`${author.name} has a suggestion on this slide`}
-								className="grid size-4 place-items-center rounded-full bg-panel text-suggestion ring-1 ring-suggestion/40"
+								className={cn(
+									"grid place-items-center rounded-full bg-panel text-suggestion ring-1 ring-suggestion/40",
+									author.avatar ? "size-4" : "size-5",
+								)}
 							>
 								{author.avatar ? (
 									<BotAvatar {...author.avatar} size={12} />
 								) : (
-									<PenLine aria-hidden size={10} />
+									<PencilLine aria-hidden />
 								)}
 							</span>
 						)}
@@ -411,7 +415,7 @@ function SlideMenu({
 				aria-label={`More for slide ${number}`}
 				className="focus-ring absolute top-1 left-1 grid size-5 place-items-center rounded-sm bg-panel text-soft-foreground opacity-0 ring-1 ring-border-strong transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100 data-popup-open:opacity-100 max-md:opacity-100"
 			>
-				<EllipsisVertical aria-hidden size={12} />
+				<EllipsisVertical12 aria-hidden />
 			</DropdownMenuTrigger>
 			<DropdownMenuContent aria-describedby={reasons ? hint : undefined} className="w-auto">
 				<DropdownMenuItem disabled={first || !!moveBlocked} onClick={() => onMove(-1)}>
@@ -427,7 +431,7 @@ function SlideMenu({
 					{skipped ? "Unskip slide" : "Skip slide"}
 				</DropdownMenuItem>
 				<DropdownMenuItem variant="destructive" disabled={!!deleteBlocked} onClick={onRemove}>
-					<Trash2 aria-hidden />
+					<Trash aria-hidden />
 					Delete slide
 				</DropdownMenuItem>
 				{reasons && (

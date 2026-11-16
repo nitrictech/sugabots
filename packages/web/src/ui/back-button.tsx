@@ -1,7 +1,7 @@
 import type { useRender } from "@base-ui/react/use-render";
+import { ChevronLeft20 } from "@nitric/suga-icons";
 import { deepEqual, useCanGoBack, useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
-import { ChevronLeft } from "lucide-react";
 import { cloneElement, isValidElement, type MouseEvent, type ReactElement } from "react";
 import { pageBehind, type TrailPage } from "@/lib/history-trail.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
@@ -26,7 +26,7 @@ export const BACK_LABEL_ON_PHONE = "max-md:sr-only";
 
 /** The round Back's chevron. */
 export function BackChevron() {
-	return <ChevronLeft aria-hidden size={22} strokeWidth={2.25} />;
+	return <ChevronLeft20 aria-hidden />;
 }
 
 /** The round Back as a button, for a Back that is an action rather than a link. `className` hides it where it isn't wanted. */

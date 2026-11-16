@@ -1,5 +1,5 @@
+import { FileText, Hash, MessagesSquare } from "@nitric/suga-icons";
 import { cn } from "cn";
-import { FileTextIcon, HashIcon, MessagesSquareIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useState } from "react";
 import { cast } from "@/cast";
@@ -66,7 +66,7 @@ export function ProjectMap() {
 		<DemoCard>
 			<div className="flex items-center gap-3 border-b px-5 py-4">
 				<span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-secondary-foreground">
-					<HashIcon className="size-5" />
+					<Hash />
 				</span>
 				<div className="flex flex-col">
 					<span className="font-bold">Family</span>
@@ -95,7 +95,7 @@ export function ProjectMap() {
 					<div className="flex flex-col gap-2">
 						{["Lisbon trip", "Nan's birthday", "Bins rota"].map((chat) => (
 							<span key={chat} className="flex items-center gap-2 text-sm">
-								<MessagesSquareIcon className="size-4 text-muted-foreground" />
+								<MessagesSquare className="text-muted-foreground" />
 								{chat}
 							</span>
 						))}
@@ -108,7 +108,7 @@ export function ProjectMap() {
 								key={file}
 								className="flex items-center gap-1.5 rounded-full bg-secondary px-3 py-1 text-sm font-semibold"
 							>
-								<FileTextIcon className="size-3.5" />
+								<FileText />
 								{file}
 							</span>
 						))}

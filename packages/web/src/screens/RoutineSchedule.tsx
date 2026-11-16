@@ -1,3 +1,4 @@
+import { Minus, Plus, X } from "@nitric/suga-icons";
 import {
 	type CalendarSchedule,
 	MAX_EVERY_DAYS,
@@ -5,7 +6,6 @@ import {
 	MAX_EVERY_WEEKS,
 } from "@sugabots/contracts";
 import { formatEvery, formatTime } from "@sugabots/contracts/routine-schedule-label";
-import { Minus, Plus, X } from "lucide-react";
 import {
 	canAddTime,
 	DAY_OPTIONS,
@@ -290,7 +290,7 @@ function StepperRow({
 		<SettingsControlRow label={label}>
 			<span className="flex flex-1 items-center justify-end gap-3">
 				<IconButton label={lessLabel} onClick={onLess} disabled={!onLess}>
-					<Minus strokeWidth={2.4} />
+					<Minus />
 				</IconButton>
 				<output
 					aria-label={label}
@@ -299,7 +299,7 @@ function StepperRow({
 					{value}
 				</output>
 				<IconButton label={moreLabel} onClick={onMore} disabled={!onMore}>
-					<Plus strokeWidth={2.4} />
+					<Plus />
 				</IconButton>
 			</span>
 		</SettingsControlRow>

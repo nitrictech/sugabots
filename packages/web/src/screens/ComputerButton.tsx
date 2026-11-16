@@ -1,5 +1,5 @@
+import { Monitor } from "@nitric/suga-icons";
 import type { Bot } from "@sugabots/contracts";
-import { Monitor } from "lucide-react";
 import { useComputerGap } from "@/lib/computer-providers.ts";
 import { useDesktopInUse } from "@/lib/desktop.ts";
 import { IconButton } from "@/ui/icon-button.tsx";
@@ -41,7 +41,7 @@ export function ChatComputer({
 			>
 				<LiveDot />
 				<span className="max-md:hidden">Computer in use</span>
-				<Monitor aria-hidden size={17} strokeWidth={2} className="md:hidden" />
+				<Monitor aria-hidden className="md:hidden" />
 			</button>
 		);
 	}
@@ -53,7 +53,7 @@ export function ChatComputer({
 			onClick={onOpen}
 			className="md:@2xl/chat-header:w-auto md:@2xl/chat-header:px-2.5"
 		>
-			<Monitor size={16} strokeWidth={1.75} />
+			<Monitor />
 			<span className="hidden font-medium text-xs md:@2xl/chat-header:inline">Computer</span>
 		</IconButton>
 	);

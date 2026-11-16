@@ -1,4 +1,4 @@
-import { Globe } from "lucide-react";
+import { Globe } from "@nitric/suga-icons";
 import { expect } from "storybook/test";
 import preview from "#storybook/preview";
 import { ConnectorMark } from "./connector-mark.tsx";

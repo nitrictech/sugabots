@@ -1,5 +1,5 @@
+import { MessageCircle } from "@nitric/suga-icons";
 import { cn } from "cn";
-import { MessageSquare } from "lucide-react";
 import { type ReactNode, useCallback, useState } from "react";
 import { flushSync } from "react-dom";
 import { useChatEvents } from "@/lib/chat-events.ts";
@@ -81,7 +81,7 @@ export function useFileEditorPanes(chat: FileChat, access: FileEditorAccess) {
 				className="group-data-[full-screen]/stage:hidden"
 				onClick={() => setCompactChatOpen(!compactChatOpen)}
 			>
-				<MessageSquare aria-hidden />
+				<MessageCircle aria-hidden />
 				{chatOpen ? "Hide chat" : "Chat"}
 			</Button>
 		),

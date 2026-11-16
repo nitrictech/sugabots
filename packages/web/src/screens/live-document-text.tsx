@@ -1,8 +1,8 @@
+import { Check, ExternalLink, Pencil, Unlink } from "@nitric/suga-icons";
 import { linkMayGoTo } from "@sugabots/contracts/live-document";
 import { getMarkRange } from "@tiptap/core";
 import { NodeSelection } from "@tiptap/pm/state";
 import { type Editor, EditorContent, useEditorState } from "@tiptap/react";
-import { Check, ExternalLink, Pencil, Unlink } from "lucide-react";
 import {
 	type KeyboardEvent,
 	type MouseEvent,

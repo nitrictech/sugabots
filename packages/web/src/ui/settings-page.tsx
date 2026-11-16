@@ -1,6 +1,6 @@
 import { useRender } from "@base-ui/react/use-render";
+import { ChevronDown, ChevronLeft, ChevronLeft20, ChevronRight, Plus } from "@nitric/suga-icons";
 import { cn } from "cn";
-import { ChevronDown, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { type ReactNode, useId } from "react";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { Alert } from "@/ui/alert.tsx";
@@ -165,7 +165,7 @@ export function SettingsAddButton({
 			),
 			children: (
 				<>
-					<Plus aria-hidden size={14} strokeWidth={2} className="max-md:size-6" />
+					<Plus aria-hidden className="max-md:size-5" />
 					<span className="max-md:sr-only">{children}</span>
 				</>
 			),
@@ -276,14 +276,7 @@ export function SettingsRow({
 						{sub && <span className="text-pretty text-subtle-foreground text-xs">{sub}</span>}
 					</span>
 					{trailing}
-					{chevron && (
-						<ChevronRight
-							aria-hidden
-							size={14}
-							strokeWidth={2}
-							className="shrink-0 text-subtle-foreground"
-						/>
-					)}
+					{chevron && <ChevronRight aria-hidden className="shrink-0 text-subtle-foreground" />}
 				</>
 			),
 		},
@@ -475,8 +468,6 @@ export function SettingsMenuRow<Value extends string>({
 				</span>
 				<ChevronDown
 					aria-hidden
-					size={15}
-					strokeWidth={2.4}
 					className="shrink-0 text-subtle-foreground transition-transform group-data-popup-open:rotate-180"
 				/>
 			</DropdownMenuTrigger>
@@ -739,7 +730,7 @@ export function SettingsAddRow({ label, onClick }: { label: string; onClick: () 
 export function SettingsAddMark() {
 	return (
 		<SettingsRowIcon>
-			<Plus size={14} strokeWidth={2} />
+			<Plus />
 		</SettingsRowIcon>
 	);
 }
@@ -803,7 +794,7 @@ export function PageBackLink({ label, render }: BackTarget) {
 			className: cn(PANEL_BACK_LINK, BACK_ON_PHONE),
 			children: (
 				<>
-					<ChevronLeft aria-hidden size={16} strokeWidth={2.4} className="max-md:size-6" />
+					<ChevronLeft aria-hidden className="max-md:size-5" />
 					<span className={cn("min-w-0 truncate", BACK_LABEL_ON_PHONE)}>{label}</span>
 				</>
 			),
@@ -828,7 +819,7 @@ export function CompactBackBar({ label, render, className }: BackTarget & { clas
 			),
 			children: (
 				<>
-					<ChevronLeft aria-hidden size={20} strokeWidth={2.2} className="max-md:size-6" />
+					<ChevronLeft20 aria-hidden />
 					<span className={BACK_LABEL_ON_PHONE}>{label}</span>
 				</>
 			),

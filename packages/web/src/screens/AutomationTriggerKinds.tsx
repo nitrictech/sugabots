@@ -1,4 +1,4 @@
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight } from "@nitric/suga-icons";
 import {
 	TRIGGER_KINDS,
 	type TriggerKind,
@@ -42,7 +42,7 @@ export function TriggerKindMark({ choice }: { choice: TriggerKindChoice }) {
 	}
 	return (
 		<SettingsRowIcon className="size-9 rounded-lg">
-			<AutomationTriggerIcon kind={choice.kind} size={15} strokeWidth={2.2} />
+			<AutomationTriggerIcon kind={choice.kind} />
 		</SettingsRowIcon>
 	);
 }
@@ -105,9 +105,7 @@ export function TriggerKindStep({
 									? `On ${ownerName(owner)}'s Connectors page`
 									: `Add a connector on ${ownerName(owner)}'s Connectors page`
 							}
-							trailing={
-								<ArrowUpRight aria-hidden size={15} className="shrink-0 text-subtle-foreground" />
-							}
+							trailing={<ArrowUpRight aria-hidden className="shrink-0 text-subtle-foreground" />}
 							render={ownerLink(owner, { page: "connectors" })}
 						/>
 					</SettingsGroup>

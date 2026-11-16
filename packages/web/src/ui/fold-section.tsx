@@ -1,4 +1,4 @@
-import { ChevronRight } from "lucide-react";
+import { ChevronRight } from "@nitric/suga-icons";
 import type { ReactNode } from "react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
 import { SectionLabel } from "@/ui/section-label.tsx";
@@ -43,7 +43,7 @@ export function FoldSection({
 			<div className="group/section flex h-8 items-center pr-1.5">
 				{/* A step stronger than other section labels, to read on the sidebar's fill in the light theme. */}
 				<SectionLabel headingLevel={2} className="flex min-w-0 flex-1 text-muted-foreground">
-					<CollapsibleTrigger className="focus-ring flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-sm pl-2 text-left transition-colors hover:text-foreground [&_svg]:size-3.5 [&_svg]:shrink-0">
+					<CollapsibleTrigger className="focus-ring flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-sm pl-2 text-left transition-colors hover:text-foreground [&_svg]:size-4 [&_svg]:shrink-0">
 						{icon}
 						<span className="min-w-0 truncate">{title}</span>
 						{!locked && (

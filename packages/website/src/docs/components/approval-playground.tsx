@@ -1,4 +1,4 @@
-import { PlugIcon } from "lucide-react";
+import { Plug } from "@nitric/suga-icons";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { cast } from "@/cast";
@@ -89,7 +89,7 @@ export function ApprovalPlayground() {
 							<ChatApproval
 								who={`${bot.name} wants to ${tools[tool].changes ? "make a change" : "use a tool"}`}
 								action={tools[tool].name}
-								mark={<PlugIcon className="size-3.5" />}
+								mark={<Plug />}
 								decision={decision}
 								outcomes={decisionOutcomes}
 								onDecide={setDecision}

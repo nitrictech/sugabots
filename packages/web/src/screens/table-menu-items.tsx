@@ -1,12 +1,12 @@
-import type { Editor } from "@tiptap/react";
 import {
 	Columns2PlusLeft,
 	Columns2PlusRight,
-	type LucideIcon,
+	type IconComponent,
 	Rows2PlusBottom,
 	Rows2PlusTop,
-	Trash2,
-} from "lucide-react";
+	Trash,
+} from "@nitric/suga-icons";
+import type { Editor } from "@tiptap/react";
 import {
 	changeTable,
 	type FollowedTableCells,
@@ -18,14 +18,15 @@ import {
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/ui/dropdown-menu.tsx";
 
 /** What the menu calls each change, and its icon. */
-const ITEMS: Record<TableChange, { label: string; Icon: LucideIcon; variant?: "destructive" }> = {
-	insertRowAbove: { label: "Insert row above", Icon: Rows2PlusTop },
-	insertRowBelow: { label: "Insert row below", Icon: Rows2PlusBottom },
-	insertColumnLeft: { label: "Insert column left", Icon: Columns2PlusLeft },
-	insertColumnRight: { label: "Insert column right", Icon: Columns2PlusRight },
-	deleteRow: { label: "Delete row", Icon: Trash2, variant: "destructive" },
-	deleteColumn: { label: "Delete column", Icon: Trash2, variant: "destructive" },
-};
+const ITEMS: Record<TableChange, { label: string; Icon: IconComponent; variant?: "destructive" }> =
+	{
+		insertRowAbove: { label: "Insert row above", Icon: Rows2PlusTop },
+		insertRowBelow: { label: "Insert row below", Icon: Rows2PlusBottom },
+		insertColumnLeft: { label: "Insert column left", Icon: Columns2PlusLeft },
+		insertColumnRight: { label: "Insert column right", Icon: Columns2PlusRight },
+		deleteRow: { label: "Delete row", Icon: Trash, variant: "destructive" },
+		deleteColumn: { label: "Delete column", Icon: Trash, variant: "destructive" },
+	};
 
 /**
  * The items of a slide's menu that add and delete the rows and columns of a

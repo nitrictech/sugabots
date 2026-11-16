@@ -1,7 +1,7 @@
 import { useRender } from "@base-ui/react/use-render";
+import { Plus, RefreshCcw20 } from "@nitric/suga-icons";
 import type { Automation, Bot, ListedAutomation } from "@sugabots/contracts";
 import { cn } from "cn";
-import { Plus, RefreshCcw } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { useAutomations } from "@/lib/automations.ts";
 import { useProjectChats } from "@/lib/chats.ts";
@@ -57,7 +57,7 @@ export function AutomationsPage({
 			floatsOnPhone
 			render={ownerLink(owner, { page: "newAutomation" })}
 		>
-			<Plus size={16} strokeWidth={1.75} />
+			<Plus />
 		</IconButton>
 	);
 	const none = list.automations?.length === 0;
@@ -198,7 +198,7 @@ export function NoAutomations({
 		<EmptyState
 			title={title}
 			page={page}
-			icon={<RefreshCcw strokeWidth={1.75} />}
+			icon={<RefreshCcw20 />}
 			actions={
 				create && (
 					<>

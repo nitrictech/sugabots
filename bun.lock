@@ -264,6 +264,7 @@
         "@handlewithcare/prosemirror-suggest-changes": "0.1.8",
         "@hocuspocus/provider": "^4.9.0",
         "@leeoniya/ufuzzy": "^1.0.19",
+        "@nitric/suga-icons": "catalog:",
         "@noble/hashes": "^2.4.0",
         "@novnc/novnc": "1.7.0",
         "@pierre/highlights": "0.6.0",
@@ -291,7 +292,6 @@
         "frimousse": "^0.4.0",
         "hast-util-to-string": "3.0.1",
         "jszip": "^3.10.2",
-        "lucide-react": "^1.88.0",
         "mammoth": "^1.13.0",
         "micromark-util-sanitize-uri": "2.0.1",
         "pptxtojson": "^3.0.2",
@@ -344,6 +344,7 @@
         "@base-ui/react": "^1.9.0",
         "@fontsource-variable/jetbrains-mono": "^5.3.0",
         "@fontsource-variable/rubik": "^5.3.0",
+        "@nitric/suga-icons": "catalog:",
         "@sugabots/avatars": "workspace:*",
         "@sugabots/contracts": "workspace:*",
         "@sugabots/docs": "workspace:*",
@@ -352,7 +353,6 @@
         "@tanstack/react-start": "^1.170.0",
         "class-variance-authority": "^0.7.1",
         "cn": "^0.5.2",
-        "lucide-react": "^1.88.0",
         "motion": "14.14.0",
         "posthog-js": "^1.457.11",
         "react": "^19.3.1",
@@ -404,6 +404,7 @@
   "catalog": {
     "@effect/platform-node": "4.2.1",
     "@effect/sql-pg": "4.2.1",
+    "@nitric/suga-icons": "^0.2.1",
     "@types/pg": "^8.23.1",
     "better-auth": "^1.7.29",
     "drizzle-orm": "1.0.0-rc.5",
@@ -785,6 +786,8 @@
     "@napi-rs/lzma-linux-x64-gnu": ["@napi-rs/lzma-linux-x64-gnu@1.5.1", "", { "os": "linux", "cpu": "x64" }, "sha512-oTXEIha4SsuXdTA4Iyskj0kpdx2yVXdhd75c2v3xGrHFfVMsbhTPZU/nMPL4sWKo4pBHm3aucLaqGlF696dTyQ=="],
 
     "@napi-rs/wasm-runtime": ["@napi-rs/wasm-runtime@1.2.4", "", { "dependencies": { "@tybys/wasm-util": "^0.10.3" }, "peerDependencies": { "@emnapi/core": "^1.7.1 || ^2.0.0-alpha.4", "@emnapi/runtime": "^1.7.1 || ^2.0.0-alpha.4" } }, "sha512-AJxoUD2/15ESHbvpcyjU274nsAPLuOtPHCk0vKJM5pj//Fg/B1FXNWjPnXTT9PymCYYiHo4zPj0ZomXBKhoy7g=="],
+
+    "@nitric/suga-icons": ["@nitric/suga-icons@0.2.1", "", { "peerDependencies": { "react": ">=19" } }, "sha512-yUBOTqarKeycJp8b3M3MSjArusySi9DeGfJfuHxMwlMLd6Q7h4ZfQTgRbwFtfsVzYlVmdHn0BlHS6hGWVBKrpA=="],
 
     "@noble/ciphers": ["@noble/ciphers@2.4.0", "", {}, "sha512-AnjFn0Jv92laAkvMrghlFZq4qQCIN/4DxFV/eooqtC2YTjB7kBeLMS2T9KJX4Dn+ZVXLOwK0lSgqDtx9gvxtiw=="],
 
@@ -2115,8 +2118,6 @@
     "lower-case": ["lower-case@2.0.2", "", { "dependencies": { "tslib": "^2.0.3" } }, "sha512-7fm3l3NAF9WfN6W3JOmf5drwpVqX78JtoGJ3A6W0a6ZnldM41w2fV5D490psKFTpMds8TJse/eHLFFsNHHjHgg=="],
 
     "lru-cache": ["lru-cache@10.4.3", "", {}, "sha512-JNAzZcXrCt42VGLuYz0zfAzDfAvJWW6AfYlDBQyDV5DClI2m5sAmK+OIO7s59XfsRsWHp02jAJrRadPRGTt6SQ=="],
-
-    "lucide-react": ["lucide-react@1.88.0", "", { "peerDependencies": { "@types/react": "*", "react": "^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0" }, "optionalPeers": ["@types/react"] }, "sha512-kXYtoW6WrOopqyMdqOogyUb1LgTQp2RkXtvq3OyQz2owX895fkxaVwQO/eS63ToBCqrUa/BXyd4XM47dzLVs5Q=="],
 
     "luxon": ["luxon@3.7.2", "", {}, "sha512-vtEhXh/gNjI9Yg1u4jX/0YVPMvxzHuGgCm6tC5kZyb08yjGWGnqAjGJvcXbqQR2P3MyMEFnRbpcdFS6PBcLqew=="],
 

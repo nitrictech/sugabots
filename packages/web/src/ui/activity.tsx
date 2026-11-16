@@ -1,5 +1,5 @@
+import { ChevronRight } from "@nitric/suga-icons";
 import { cn } from "cn";
-import { ChevronRightIcon } from "lucide-react";
 import type * as React from "react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
 
@@ -111,7 +111,7 @@ function ActivityCollapsibleTrigger({
 		>
 			{children}
 			<ActivityIcon className="transition-transform group-aria-expanded/activity-collapsible-trigger:rotate-90">
-				<ChevronRightIcon />
+				<ChevronRight />
 			</ActivityIcon>
 		</CollapsibleTrigger>
 	);

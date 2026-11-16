@@ -1,8 +1,8 @@
+import { ChevronDown, Plus } from "@nitric/suga-icons";
 import { MESSAGE_MAX_LENGTH } from "@sugabots/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import { Effect } from "effect";
-import { ChevronDown, Plus } from "lucide-react";
 import {
 	type Dispatch,
 	type SetStateAction,
@@ -246,7 +246,7 @@ export function FileChatPanel({
 								className="focus-ring inline-flex max-w-full items-center gap-1 rounded-sm px-1 py-1 hover:bg-hover"
 							>
 								<span className="truncate">{title}</span>
-								<ChevronDown aria-hidden size={14} className="shrink-0 text-muted-foreground" />
+								<ChevronDown aria-hidden className="shrink-0 text-muted-foreground" />
 							</DropdownMenuTrigger>
 							<DropdownMenuContent aria-label="Switch chat" className="w-auto max-w-xs">
 								{chatId && (

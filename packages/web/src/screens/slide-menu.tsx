@@ -1,20 +1,20 @@
+import {
+	ClipboardPaste,
+	ClipboardType,
+	Copy,
+	type IconComponent,
+	Image,
+	RotateCcw,
+	Scissors,
+	Table,
+	Trash,
+	Type,
+} from "@nitric/suga-icons";
 import { SPEAKER_NOTES } from "@sugabots/contracts/live-slides";
 import { SLIDE_WIDTH } from "@sugabots/contracts/slide-geometry";
 import { type Selection, TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import type { Editor } from "@tiptap/react";
-import {
-	ClipboardPaste,
-	ClipboardType,
-	Copy,
-	ImageIcon,
-	type LucideIcon,
-	RotateCcw,
-	Scissors,
-	Table,
-	Trash2,
-	Type,
-} from "lucide-react";
 import { type MouseEvent, type PointerEvent, useRef, useState } from "react";
 import {
 	BOX_DELETION_BLOCKED_WORDS,
@@ -100,10 +100,10 @@ export const NEW_BOXES: readonly {
 	kind: NewBoxKind;
 	name: string;
 	adding: string;
-	Icon: LucideIcon;
+	Icon: IconComponent;
 }[] = [
 	{ kind: "text", name: "Text", adding: "Add text", Icon: Type },
-	{ kind: "image", name: "Image", adding: "Add image", Icon: ImageIcon },
+	{ kind: "image", name: "Image", adding: "Add image", Icon: Image },
 	{ kind: "table", name: "Table", adding: "Add table", Icon: Table },
 ];
 
@@ -332,7 +332,7 @@ export function useSlideMenu(
 						disabled={deletionBlocked !== undefined}
 						onClick={deleteBoxFromMenu}
 					>
-						<Trash2 aria-hidden />
+						<Trash aria-hidden />
 						<span className="flex flex-col">
 							Delete
 							{deletionBlocked && (

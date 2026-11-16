@@ -1,6 +1,6 @@
+import { Bot, Hash, Plus, Search } from "@nitric/suga-icons";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Bot, Hash, Plus, Search } from "lucide-react";
 import type { ReactNode } from "react";
 import { ownAssistants, useBots } from "@/lib/bots.ts";
 import { useAttentionMarks } from "@/lib/chats.ts";
@@ -64,7 +64,7 @@ export function MobileHome() {
 			title="Home"
 			action={
 				<SearchButton>
-					<Search strokeWidth={2.2} />
+					<Search />
 				</SearchButton>
 			}
 		>
@@ -89,7 +89,7 @@ export function MobileHome() {
 						</Link>
 					))}
 				<Link {...projectsLink()} className={HOME_ROW}>
-					<Hash aria-hidden size={18} strokeWidth={1.75} className="shrink-0" />
+					<Hash aria-hidden className="shrink-0" />
 					Browse projects
 				</Link>
 			</HomeSection>
@@ -104,7 +104,7 @@ export function MobileHome() {
 					))}
 				</ul>
 				<Link {...botsLink()} className={HOME_ROW}>
-					<Bot aria-hidden size={18} strokeWidth={1.75} className="shrink-0" />
+					<Bot aria-hidden className="shrink-0" />
 					Browse bots
 				</Link>
 			</HomeSection>
@@ -129,7 +129,7 @@ export function MobileOwner({ owner }: { owner: ResourceOwner }) {
 					label={"bot" in owner ? `New chat with ${name}` : `New chat in ${name}`}
 					render={ownerLink(owner, { page: "newChat" })}
 				>
-					<Plus strokeWidth={2.2} />
+					<Plus />
 				</IconButton>
 			}
 		>
@@ -140,7 +140,7 @@ export function MobileOwner({ owner }: { owner: ResourceOwner }) {
 						key={to.page}
 						owner={owner}
 						to={to}
-						className={cn(HOME_ROW, "[&>svg]:size-5 [&>svg]:shrink-0")}
+						className={cn(HOME_ROW, "[&>svg]:shrink-0")}
 					>
 						<Icon />
 						{label}

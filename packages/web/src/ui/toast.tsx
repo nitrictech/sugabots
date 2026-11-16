@@ -1,5 +1,5 @@
 import { Toast, type UseToastManagerReturnValue } from "@base-ui/react/toast";
-import { CircleAlert, CircleCheck, Info, LoaderCircle, TriangleAlert, X } from "lucide-react";
+import { CircleAlert, CircleCheck, Info, Loader, TriangleAlert, X } from "@nitric/suga-icons";
 import { createContext, type ReactNode, use, useMemo } from "react";
 import { Button } from "./button.tsx";
 
@@ -53,10 +53,7 @@ function ToastNotice({ toast }: Pick<Toast.Root.Props, "toast">) {
 			className="toast-card focus-ring pointer-events-auto absolute inset-x-0 bottom-0 origin-top rounded-lg border border-border-strong bg-panel text-foreground shadow-popover"
 		>
 			<Toast.Content className="flex items-start gap-2.5 p-3 data-behind:opacity-0 data-expanded:opacity-100 motion-safe:transition-opacity">
-				<span
-					aria-hidden
-					className="mt-0.5 size-4 shrink-0 text-muted-foreground [&>svg]:size-full"
-				>
+				<span aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground">
 					{toastIcon(toast.type)}
 				</span>
 				<div className="min-w-0 flex-1 wrap-anywhere">
@@ -81,7 +78,7 @@ function ToastNotice({ toast }: Pick<Toast.Root.Props, "toast">) {
 function toastIcon(type: string | undefined) {
 	switch (type) {
 		case "loading":
-			return <LoaderCircle className="motion-safe:animate-spin" />;
+			return <Loader className="motion-safe:animate-spin" />;
 		case "success":
 			return <CircleCheck className="text-success-text" />;
 		case "warning":

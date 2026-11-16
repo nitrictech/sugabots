@@ -1,3 +1,4 @@
+import { SmilePlus } from "@nitric/suga-icons";
 import {
 	MAX_REACTION_EMOJI_PER_MESSAGE,
 	type Message,
@@ -6,7 +7,6 @@ import {
 } from "@sugabots/contracts";
 import { cn } from "cn";
 import { Option, Schema } from "effect";
-import { SmilePlus } from "lucide-react";
 import { listNames } from "@/lib/name-list.ts";
 import { EmojiPickerPopover } from "@/ui/emoji-picker-popover.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";

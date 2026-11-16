@@ -1,3 +1,4 @@
+import { Check, Copy, RotateCcw } from "@nitric/suga-icons";
 import { type Liveliness, livelinessLevels } from "@sugabots/avatars";
 import {
 	MEMBER_NAME_MAX_LENGTH,
@@ -6,7 +7,6 @@ import {
 	workspaceRoleLabel,
 } from "@sugabots/contracts";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Check, Copy, RotateCcw } from "lucide-react";
 import { useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import { settingsSectionLink } from "@/lib/links.ts";

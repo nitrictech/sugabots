@@ -8,6 +8,7 @@ import {
 	type onCloseParameters,
 	type onStatelessParameters,
 } from "@hocuspocus/provider";
+import { Check, ChevronDown, type IconComponent, Pencil, PencilLine } from "@nitric/suga-icons";
 import {
 	LIVE_EDITOR_REFUSED_CLOSE_CODE,
 	LIVE_EDITOR_TOO_LARGE_CLOSE_CODE,
@@ -43,7 +44,6 @@ import { ySyncPluginKey, yXmlFragmentToProsemirrorJSON } from "@tiptap/y-tiptap"
 import { cn } from "cn";
 import { Schema } from "effect";
 import { HttpApiClient } from "effect/http-api";
-import { Check, ChevronDown, type LucideIcon, Pencil, PenLine } from "lucide-react";
 import {
 	type ComponentProps,
 	type CSSProperties,
@@ -492,7 +492,7 @@ type EditingMode = "editing" | "suggesting";
 
 const EDITING_MODES: Record<
 	EditingMode,
-	{ label: string; description: (noun: EditedNoun) => string; Icon: LucideIcon }
+	{ label: string; description: (noun: EditedNoun) => string; Icon: IconComponent }
 > = {
 	editing: {
 		label: "Editing",
@@ -502,7 +502,7 @@ const EDITING_MODES: Record<
 	suggesting: {
 		label: "Suggesting",
 		description: () => "Your changes wait for someone to accept them.",
-		Icon: PenLine,
+		Icon: PencilLine,
 	},
 };
 
@@ -542,9 +542,9 @@ function EditingModePicker({
 						: "text-soft-foreground hover:bg-hover data-popup-open:bg-hover",
 				)}
 			>
-				<Icon aria-hidden size={13} />
+				<Icon aria-hidden />
 				{label}
-				<ChevronDown aria-hidden size={12} className="opacity-70" />
+				<ChevronDown aria-hidden className="opacity-70" />
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="w-auto">
 				{(["editing", "suggesting"] as const).map((option) => {

@@ -1,4 +1,16 @@
 import type { HocuspocusProvider } from "@hocuspocus/provider";
+import {
+	ArrowUp,
+	Bold,
+	Check,
+	ChevronDown,
+	type IconComponent,
+	Italic,
+	Link2,
+	PencilLine,
+	Strikethrough,
+	Underline,
+} from "@nitric/suga-icons";
 import { FILE_EDIT_TOOL, type ListedChat, MESSAGE_MAX_LENGTH } from "@sugabots/contracts";
 import { revertingSuggestions } from "@sugabots/contracts/live-document-text";
 import { SLIDE, SLIDE_BOX, SPEAKER_NOTES } from "@sugabots/contracts/live-slides";
@@ -11,18 +23,6 @@ import {
 	relativePositionToAbsolutePosition,
 	ySyncPluginKey,
 } from "@tiptap/y-tiptap";
-import {
-	ArrowUp,
-	Bold,
-	Check,
-	ChevronDown,
-	Italic,
-	Link2,
-	type LucideIcon,
-	PenLine,
-	Strikethrough,
-	Underline,
-} from "lucide-react";
 import {
 	type RefObject,
 	useCallback,
@@ -288,7 +288,7 @@ export function SuggestionCard({
 	const { name: authorName, avatar } = useContext(SuggestionAuthor)(suggestion.by);
 	const mark = (
 		<span className="grid size-7 shrink-0 place-items-center rounded-full bg-suggestion/15 text-suggestion">
-			{avatar ? <BotAvatar {...avatar} size={16} /> : <PenLine aria-hidden size={14} />}
+			{avatar ? <BotAvatar {...avatar} size={16} /> : <PencilLine aria-hidden />}
 		</span>
 	);
 	const settle = <SettleButtons onAccept={onAccept} onUndo={onUndo} />;
@@ -546,9 +546,9 @@ function BlockKindPicker({
 					aria-label={`Text style, now ${shown.label}`}
 					className="focus-ring flex h-6 items-center gap-1.5 rounded-md pr-1 pl-1.5 text-foreground text-xs transition-colors hover:bg-hover data-popup-open:bg-hover"
 				>
-					<shown.Icon aria-hidden size={14} className="text-muted-foreground" />
+					<shown.Icon aria-hidden className="text-muted-foreground" />
 					{shown.label}
-					<ChevronDown aria-hidden size={12} className="text-subtle-foreground" />
+					<ChevronDown aria-hidden className="text-subtle-foreground" />
 				</DropdownMenuTrigger>
 			</Tip>
 			<DropdownMenuContent align="start" className="min-w-56">
@@ -577,7 +577,7 @@ function FormatButton({
 }: {
 	editor: Editor;
 	label: string;
-	Icon: LucideIcon;
+	Icon: IconComponent;
 	mark: "bold" | "italic" | "underline" | "strike";
 }) {
 	const active = useEditorState({
@@ -909,7 +909,7 @@ function AskBox({
 					onClick={send}
 					className="focus-ring grid size-7 shrink-0 place-items-center rounded-full bg-suggestion text-primary-foreground transition-opacity hover:opacity-90 disabled:bg-chip-strong disabled:text-disabled-foreground"
 				>
-					<ArrowUp aria-hidden size={15} />
+					<ArrowUp aria-hidden />
 				</button>
 			</div>
 			{notSent && (

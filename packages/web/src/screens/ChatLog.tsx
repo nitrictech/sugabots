@@ -1,5 +1,5 @@
+import { ArrowDown } from "@nitric/suga-icons";
 import { cn } from "cn";
-import { ArrowDown } from "lucide-react";
 import type { ReactNode, Ref } from "react";
 import { Alert } from "@/ui/alert.tsx";
 import { Button } from "@/ui/button.tsx";
