@@ -404,6 +404,53 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 			expect(erinHeard !== "ended" && erinHeard.event).toEqual(sentinel);
 		});
 
+		it("tells everyone that a private bot lost a member, naming the bot to nobody", async () => {
+			const world = await staffed();
+			const secret = await seedBot(world.workspace, {
+				createdById: world.ed,
+				visibility: "private",
+				members: [world.ed, world.vi],
+			});
+			const erin = await following(await signedIn.member(world.erin), "events.followWorkspace", {
+				workspace: world.workspace,
+			});
+			const vi = await following(await signedIn.member(world.vi), "events.followWorkspace", {
+				workspace: world.workspace,
+			});
+
+			await call(await signedIn.member(world.ed), "bots.removeMember", {
+				botId: secret.id,
+				memberId: world.vi,
+			});
+
+			const unnamed = streamEvent("reach.changed", { about: { kind: "workspace" } });
+			for (const follower of [erin, vi]) {
+				const heard = await follower.next();
+				expect(heard !== "ended" && heard.event).toEqual(unnamed);
+			}
+		});
+
+		it("tells everyone that a project was made private, naming it to nobody", async () => {
+			const world = await staffed();
+			const open = await seedProject(world.workspace, {
+				leadBotId: world.pub.id,
+				visibility: "public",
+			});
+			const erin = await following(await signedIn.member(world.erin), "events.followWorkspace", {
+				workspace: world.workspace,
+			});
+
+			await call(await signedIn.member(world.admin), "projects.update", {
+				projectId: open,
+				changes: { visibility: "private" },
+			});
+
+			const heard = await erin.next();
+			expect(heard !== "ended" && heard.event).toEqual(
+				streamEvent("reach.changed", { about: { kind: "workspace" } }),
+			);
+		});
+
 		it("proves again when a role changes, and sends what the new role reaches", async () => {
 			const world = await staffed();
 			const erin = await following(await signedIn.member(world.erin), "events.followWorkspace", {
@@ -611,8 +658,12 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 			});
 
 			expect(await nextType(chat)).toBe("ended");
-			// Vi, still in J, is told its members changed; Ed, who no longer reaches it, isn't.
-			expect(await nextType(vi)).toBe("reach.changed");
+			// Both are told, naming no project, so Ed's lists drop J too.
+			const unnamed = streamEvent("reach.changed", { about: { kind: "workspace" } });
+			for (const follower of [vi, workspace]) {
+				const heard = await follower.next();
+				expect(heard !== "ended" && heard.event).toEqual(unnamed);
+			}
 			await commit(
 				workspaceStream(world.workspace),
 				Audience.forChat(world.chat, streamEvent("chat.changed", { chatId: world.chat })),

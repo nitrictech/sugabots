@@ -16,7 +16,9 @@ import {
 	type LeadsProjects,
 	NotInProject,
 	NotInWorkspace,
+	type PersonalBotInProject,
 	type ProjectGone,
+	type ProjectHasPrivateBots,
 	type ProjectSlugTaken,
 	type UnusableProjectName,
 } from "@sugabots/contracts/errors/projects";
@@ -42,7 +44,7 @@ import type { ReachesBot } from "../../proofs/reaches-bot.ts";
 import type { ReachesProject } from "../../proofs/reaches-project.ts";
 import type { HoldsWorkspaceLock } from "../../proofs/workspace-lock.ts";
 import type { CanCreateProjects, CanReadWorkspace } from "../../proofs/workspace-permissions.ts";
-import { reachChanged } from "../../streams/reach-changes.ts";
+import { reachChanged, reachNarrowed } from "../../streams/reach-changes.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { projectBots } from "../bots/bot-reads.ts";
 import { newProjectSlug, projectSeenAs } from "./project.ts";
@@ -65,9 +67,10 @@ export interface Interface {
 	/** The projects of the workspace its reader is in, and the public ones they could join, by name. */
 	readonly list: <P, W>(canRead: CanReadWorkspace<P, W>) => Effect.Effect<Project[]>;
 	/**
-	 * A project with the member who may create it in it, led by `lead`, which
-	 * must be a public bot of the workspace, at the address `details.slug`, or
-	 * one derived from its name when that is left out.
+	 * A project with the member who may create it in it, led by `lead`, a bot
+	 * of the workspace that isn't personal, and private only for a private
+	 * project, at the address `details.slug`, or one derived from its name when
+	 * that is left out.
 	 */
 	readonly create: <P, W, B, X>(
 		lock: HoldsWorkspaceLock<P, W>,
@@ -77,13 +80,19 @@ export interface Interface {
 		approved: Approved<P, X, [W, B], "projects.create">,
 	) => Effect.Effect<
 		Project,
-		UnusableProjectName | ProjectSlugTaken | BotNotPublic | PersonalBotInProject | ToolWriteRefusal,
+		| InvalidProjectDetails
+		| UnusableProjectName
+		| ProjectSlugTaken
+		| BotNotPublic
+		| PersonalBotInProject
+		| FenceRefusal,
 		Transaction
 	>;
 	/**
-	 * Changes the project's settings, and with `lead` its lead bot, which must
-	 * be public and becomes one of its bots, under its workspace's lock, in
-	 * whose transaction the change is made.
+	 * Changes the project's settings, and with `lead` its lead bot, which
+	 * becomes one of its bots on the terms of {@link Interface.addBot}, under its
+	 * workspace's lock, in whose transaction the change is made. A project with
+	 * private bots stays private.
 	 */
 	readonly update: <P, J, B>(
 		canChange: CanChangeProjectSettings<P, J>,
@@ -91,7 +100,12 @@ export interface Interface {
 		lead: ReachesBot<P, B> | undefined,
 	) => Effect.Effect<
 		Project,
-		EmptyProjectUpdate | ProjectGone | ProjectSlugTaken | BotNotPublic,
+		| EmptyProjectUpdate
+		| ProjectGone
+		| ProjectSlugTaken
+		| BotNotPublic
+		| PersonalBotInProject
+		| ProjectHasPrivateBots,
 		Transaction
 	>;
 	readonly beginRemoval: <P, J>(
@@ -135,12 +149,15 @@ export interface Interface {
 	) => Effect.Effect<Project, ResourceHidden | FenceRefusal, Transaction>;
 	/** The project's bots, by name, as the member acting sees them. */
 	readonly bots: <P, J>(reach: ReachesProject<P, J>) => Effect.Effect<Bot[]>;
-	/** Adds `bot`, which must be a public bot of the workspace. Adding one already in it changes nothing. */
+	/**
+	 * Adds `bot`: a public bot to any project, a private bot to a private one,
+	 * and a personal bot to none. Adding one already in it changes nothing.
+	 */
 	readonly addBot: <P, J, B, X>(
 		canChange: CanChangeProjectMembers<P, J>,
 		bot: ReachesBot<P, B>,
 		approved: Approved<P, X, [J, B], "projects.addBot">,
-	) => Effect.Effect<void, BotNotPublic | FenceRefusal, Transaction>;
+	) => Effect.Effect<void, BotNotPublic | PersonalBotInProject | FenceRefusal, Transaction>;
 	/** Refused for the project's lead bot, until another is chosen. */
 	readonly removeBot: <P, J, B>(
 		canChange: CanChangeProjectMembers<P, J>,
@@ -169,7 +186,7 @@ export const make = Effect.gen(function* () {
 			const outcome = yield* store.removeMember(reach.workspace, reach.project.value, memberId);
 			switch (outcome) {
 				case "removed":
-					return yield* membersChanged(reach);
+					return yield* outbox.publish([reachNarrowed(reach.workspace)]);
 				case "administrator":
 					return yield* new AdministratorInEveryProject();
 				case "not_a_member":
@@ -181,7 +198,10 @@ export const make = Effect.gen(function* () {
 		list: (canRead) =>
 			operation(
 				"list",
-				projectsListedTo(canRead.inWorkspace.workspace.value, canRead.actor.memberId),
+				Effect.map(
+					projectsListedTo(canRead.inWorkspace.workspace.value, canRead.actor.memberId),
+					(listed) => listed.map(({ project }) => project),
+				),
 			),
 
 		create: (lock, canCreate, lead, input, approved) =>
@@ -224,8 +244,13 @@ export const make = Effect.gen(function* () {
 						reach.project.value,
 						leadBotId === undefined ? changes : { ...changes, leadBotId },
 					);
-					// A new lead becomes one of its bots.
-					if (leadBotId !== undefined) yield* membersChanged(reach);
+					// Made private, it leaves out whoever isn't in it, who must hear it too; a
+					// new lead becomes one of its bots.
+					if (changes.visibility !== undefined) {
+						yield* outbox.publish([reachNarrowed(reach.workspace)]);
+					} else if (leadBotId !== undefined) {
+						yield* membersChanged(reach);
+					}
 					return projectSeenAs(updated, member);
 				}),
 			),

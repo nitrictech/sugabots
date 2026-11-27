@@ -32,25 +32,9 @@ update so far, so plan for it.
 
 - **Shared pods become private projects** with the same members. Each bot of
   a shared pod becomes a private bot whose members are exactly the pod's
-  members, and stays in the project. A bot's creator who had left the pod
-  isn't one of its members. Nobody gains access to anything they couldn't
-  reach before.
-- **Each project has a lead bot that answers its chats.** In a pod's chats,
-  bots only answered when someone mentioned them or replied to them. Now a
-  message that mentions no bot and replies to none goes to the project's lead
-  bot. A shared
-  pod's lead is the first of its bots added to it. A pod with no bots gets a
-  lead with no model, which answers nobody until someone gives it a model or
-  chooses another lead.
-- **Pod members can run its bots' automations by hand.** A shared pod's
-  members become members of its bots, and anyone who reaches a bot, but a
-  viewer, may start its automations by hand, paused ones included. Before,
-  only owners and admins could.
-- **Future automation results are posted only to the automation's feed.**
-  The setting that sent results to a chosen shared chat is removed. The
-  upgrade keeps results already posted to shared chats. When a result appears
-  in both places, the shared chat's copy loses its link to the run. The
-  automation feed's copy keeps the link.
+  members, and stays in the project, still leading it if it led the pod. A
+  bot's creator who had left the pod isn't one of its members. Nobody gains
+  access to anything they couldn't reach before.
 - **Admins see which personal bots there are.** Each member's personal bots,
   such as their Personal Assistant and the bots of their personal pod, show in
   owners' and admins' lists of bots. Admins still can't talk to them or read

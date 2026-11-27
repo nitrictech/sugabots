@@ -15,6 +15,7 @@ import { and, eq, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
 import { askerOf, type TurnFacts } from "../authentication/turn-facts.ts";
+import { botMemberIds, isBotMember } from "../authorization/access.ts";
 import {
 	type Actor,
 	type BotFacts,
@@ -55,7 +56,7 @@ export interface MemberPlace {
 }
 
 /** A bot's place: its workspace, whether the project has it, and who it is for if it is personal. */
-export interface BotPlace extends BotFacts {
+export interface BotPlace extends Pick<BotFacts, "visibility" | "createdById"> {
 	readonly id: string;
 	readonly workspace: string;
 	readonly inProject: boolean;
@@ -133,12 +134,12 @@ const reachFactsWhere = (
 				defaultOfVisibility: defaultOfBot.visibility,
 				defaultOfCreatedBy: defaultOfBot.createdById,
 				defaultOfAssistantOf: defaultOfBot.assistantOf,
+				defaultOfHasMember: memberId ? isBotMember(defaultOfBot.id, memberId) : sql<boolean>`false`,
 				role: membership.role,
 				projectMemberId: projectMember.id,
 				botWorkspace: actingBot.workspaceId,
 				botVisibility: actingBot.visibility,
 				botCreatedBy: actingBot.createdById,
-				botAssistantOf: actingBot.assistantOf,
 				botUsesComputer: actingBot.usesComputer,
 				botDeleting: botRemovalStarted(actingBot.id),
 				botInProject: sql<boolean>`exists (
@@ -185,6 +186,7 @@ const reachFactsWhere = (
 									visibility: row.defaultOfVisibility,
 									createdById: row.defaultOfCreatedBy,
 									assistantOf: row.defaultOfAssistantOf,
+									privateMemberId: row.defaultOfHasMember ? memberId : null,
 								}
 							: null,
 				},
@@ -202,7 +204,6 @@ const reachFactsWhere = (
 								inProject: row.botInProject,
 								visibility: row.botVisibility,
 								createdById: row.botCreatedBy,
-								assistantOf: row.botAssistantOf,
 								usesComputer: row.botUsesComputer ?? false,
 								deleting: row.botDeleting,
 							}
@@ -230,18 +231,19 @@ export const roleIn = (db: Executor, workspaceId: string, memberId: string) =>
 	});
 
 /** A bot as its managers and reachers are decided, with its workspace. */
-export interface BotRecord extends BotFacts {
+export type BotRecord = BotFacts & {
 	readonly id: string;
 	readonly workspace: string;
 	readonly systemBot: boolean;
 	readonly defaultProject: string | null;
 	readonly deleting: boolean;
-}
+};
 
 /** The bot `botId`, or `undefined` when there is none. */
-export const botRecord = (db: Executor, botId: string) =>
+export const botRecord = (db: Executor, botId: string, who?: { readonly member?: string }) =>
 	Effect.gen(function* () {
 		if (!isUuid(botId)) return undefined;
+		const memberId = who?.member && isUuid(who.member) ? who.member : null;
 		const [row] = yield* db
 			.select({
 				id: bot.id,
@@ -249,6 +251,8 @@ export const botRecord = (db: Executor, botId: string) =>
 				visibility: bot.visibility,
 				createdById: bot.createdById,
 				assistantOf: bot.assistantOf,
+				memberIds: who ? sql<string[]>`'[]'::json` : botMemberIds(bot.id),
+				hasMember: memberId ? isBotMember(bot.id, memberId) : sql<boolean>`false`,
 				systemBotKey: bot.systemBotKey,
 				defaultProject: project.id,
 				deleting: project.deleting,
@@ -267,6 +271,9 @@ export const botRecord = (db: Executor, botId: string) =>
 			visibility: row.visibility,
 			createdById: row.createdById,
 			assistantOf: row.assistantOf,
+			...(who
+				? { privateMemberId: row.hasMember ? memberId : null }
+				: { memberIds: row.memberIds }),
 			systemBot: row.systemBotKey !== null,
 			defaultProject: row.defaultProject,
 			deleting: row.deleting ?? false,
@@ -332,11 +339,11 @@ function botReaches(
 }
 
 /**
- * Whether `actor` is one of the bot's managers: its creator, unless they are
- * now a viewer and it isn't their Personal Assistant, and an admin, for a bot
- * that isn't personal. The grant
- * tables' `bot.update` also lets an admin manage a personal bot; the docs
- * leave an admin only restricting one, which `CanRestrictBot` proves.
+ * Whether `actor` is one of the bot's managers: its creator, while they reach
+ * it, unless they are now a viewer and it isn't their Personal Assistant, and
+ * an admin, for a bot that isn't personal. The grant tables' `bot.update` also
+ * lets an admin manage a personal bot; the docs leave an admin only
+ * restricting one, which `CanRestrictBot` proves.
  */
 export function managesBot(actor: Actor, bot: BotFacts): boolean {
 	const updates = mayOnBot(actor, "bot.update", bot);

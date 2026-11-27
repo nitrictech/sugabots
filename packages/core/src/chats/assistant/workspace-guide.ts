@@ -18,7 +18,7 @@ import {
 } from "../../server-settings/web-app-paths.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { Bots } from "../../workspaces/bots/bots.ts";
-import { Projects } from "../../workspaces/projects/projects.ts";
+import { projectsListedTo } from "../../workspaces/projects/project-reads.ts";
 import { workspaceSlugOf } from "../../workspaces/workspace-reference.ts";
 import { automationFailing } from "../automations/execution.ts";
 import { ChatView } from "../chats/chat-view.ts";
@@ -48,7 +48,6 @@ export class Service extends Context.Service<Service, Interface>()(
 
 export const make = Effect.gen(function* () {
 	const operation = yield* serviceOperations<Interface>("WorkspaceGuide");
-	const projects = yield* Projects.Service;
 	const bots = yield* Bots.Service;
 	const view = yield* ChatView.Service;
 	const { webAppUrl } = yield* ServerSettings.Service;
@@ -63,33 +62,31 @@ export const make = Effect.gen(function* () {
 				Effect.gen(function* () {
 					const workspaceId = reach.workspace.value;
 					const workspaceSlug = yield* workspaceSlugOf(workspaceId);
-					const listedProjects = yield* projects.list(canRead);
+					const listedProjects = yield* projectsListedTo(workspaceId, canRead.actor.memberId);
 					// The member's own Personal Assistant is among the bots they reach, but is
 					// no bot to suggest to them: it is only named for its failing automations.
 					const reachedBots = yield* bots.list(canRead);
-					const workspaceBots = reachedBots.filter((bot) => !bot.assistant);
-					const handleOf = new Map(workspaceBots.map((bot) => [bot.id, `@${bot.handle}`]));
-					const leadHandleOf = (botId: string) => {
-						const handle = handleOf.get(botId);
-						// A lead is a public bot, which everyone in the workspace reaches.
-						if (!handle) throw new Error("A project's lead bot is out of its member's reach");
-						return handle;
-					};
+					const workspaceBots = reachedBots.filter((bot) => !bot.assistant && bot.permissions.talk);
 					const failing = yield* query((db) => failingAutomationsByProject(db, workspaceId, reach));
 					const unreadMentions = yield* view.unreadMentions(canRead, reach, LISTED_ITEMS);
 					const approvals = yield* view.approvals(canRead, reach);
 					return {
 						workspaceId,
-						projects: listedProjects.map((listed) => ({
-							id: listed.id,
-							name: listed.name,
-							address: listed.slug,
-							link: linkTo(projectPath(workspaceSlug, listed.slug)),
-							description: listed.description,
-							private: listed.visibility === "private",
-							youAreIn: listed.isMember,
-							lead: leadHandleOf(listed.leadBotId),
-						})),
+						projects: listedProjects.map(({ project: listed, leadHandle }) => {
+							// A private project's members talk to its lead there, a private bot
+							// included, without reaching it, so its handle is read with the project.
+							if (!leadHandle) throw new Error("A project's lead bot is gone");
+							return {
+								id: listed.id,
+								name: listed.name,
+								address: listed.slug,
+								link: linkTo(projectPath(workspaceSlug, listed.slug)),
+								description: listed.description,
+								private: listed.visibility === "private",
+								youAreIn: listed.isMember,
+								lead: `@${leadHandle}`,
+							};
+						}),
 						bots: workspaceBots.map((bot) => ({
 							id: bot.id,
 							name: bot.name,
@@ -128,7 +125,9 @@ export const make = Effect.gen(function* () {
 											},
 										];
 									}
-									const inProject = listedProjects.find((one) => one.id === projectId);
+									const inProject = listedProjects.find(
+										({ project }) => project.id === projectId,
+									)?.project;
 									return inProject
 										? [
 												{
@@ -151,7 +150,7 @@ export const make = Effect.gen(function* () {
 
 export const layerNoDeps = processLayer(Layer.effect(Service, make));
 
-export const layer = layerNoDeps.pipe(Layer.provide([Projects.layer, Bots.layer, ChatView.layer]));
+export const layer = layerNoDeps.pipe(Layer.provide([Bots.layer, ChatView.layer]));
 
 type FailingAutomations = Guide["waitingOnYou"]["failingAutomations"][number];
 
