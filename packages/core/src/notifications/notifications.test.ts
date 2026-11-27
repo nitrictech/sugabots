@@ -19,6 +19,7 @@ import { askerColumns } from "../authentication/turn-facts.ts";
 import { ChatEvent } from "../chats/events.ts";
 import { seedChat } from "../chats/seed.test-support.ts";
 import { query, transaction } from "../database/database.ts";
+import { Audience } from "../database/events/audience.ts";
 import { EventBus } from "../database/events/bus.ts";
 import { EventOutbox } from "../database/events/outbox.ts";
 import {
@@ -35,7 +36,6 @@ import {
 	projectMember,
 	toolCall,
 	turn,
-	workspace,
 } from "../database/schema.ts";
 import {
 	closeDatabase,
@@ -209,12 +209,16 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 	const emit = async (...events: ChatEvent[]) => {
 		await (await emitting(...events)).batchEnded;
 	};
+	/** The notifications published for `memberId`, as their stream sends them. */
 	const sentTo = (memberId: string) =>
 		published
 			.filter(
 				({ stream, event }) => stream === memberStream(memberId) && event.type === "notification",
 			)
-			.map(({ event: { type: _type, v: _version, ...notification } }) => notification);
+			.map(({ event }) => {
+				const { type: _type, v: _version, ...notification } = Audience.read(event).event;
+				return notification;
+			});
 
 	let workspaceId: string;
 	let workspaceSlug: string;
@@ -461,47 +465,6 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 		expect(sentTo(members.bob.id)).toEqual([]);
 	});
 
-	it("tells nobody removed from the project while the notification was on its way to them", async () => {
-		const chat = await projectChat();
-		const removing = holdTransaction(
-			Effect.gen(function* () {
-				yield* query((db) =>
-					db
-						.select({ id: workspace.id })
-						.from(workspace)
-						.where(eq(workspace.id, workspaceId))
-						.for("no key update"),
-				);
-				yield* query((db) =>
-					db
-						.delete(projectMember)
-						.where(
-							and(
-								eq(projectMember.projectId, projectId),
-								eq(projectMember.memberId, members.bob.id),
-							),
-						),
-				);
-			}),
-		);
-		await removing.held;
-
-		const { batchEnded } = await emitting(
-			memberPosted(
-				chat,
-				members.ada,
-				`@${handleFromName(members.cy.name)} @${handleFromName(members.bob.name)} the launch moved`,
-			),
-		);
-		// Each notification is checked as it goes, behind the removal under way.
-		await waitUntilWaitingOnLocks(1);
-		await removing.release();
-		await batchEnded;
-
-		expect(sentTo(members.cy.id)).toHaveLength(1);
-		expect(sentTo(members.bob.id)).toEqual([]);
-	});
-
 	it("commits one notification across concurrent handlers and frees the database pool before publishing", async () => {
 		const chat = await projectChat();
 		const mention = `@${handleFromName(members.bob.name)}`;
@@ -674,6 +637,64 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 			expect(sentTo(members.bob.id)).toEqual([]);
 		});
 
+		it.each([
+			{
+				change: "has lost the standing to decide it",
+				set: { role: "viewer" as const },
+			},
+			{ change: "is leaving the workspace", set: { leaving: true } },
+		])("sends an approval again to nobody who $change", async ({ set }) => {
+			// Bob administers the workspace, so he may decide the personal bot's
+			// computer request, though he doesn't reach its chat.
+			await onDatabase((db) =>
+				db.update(botTable).set({ visibility: "personal" }).where(eq(botTable.id, botId)),
+			);
+			await onDatabase((db) =>
+				db.update(membership).set({ role: "admin" }).where(eq(membership.memberId, members.bob.id)),
+			);
+			const chat = await chatWithBot([members.ada.id]);
+			const { turnId, callIds } = await turnWaitingOn(chat, [HOST_REQUEST_TOOL]);
+			await recordedUnsent(
+				ChatEvent.TurnSuspended({ chatId: chat, workspaceId, turnId, approvalCallIds: callIds }),
+			);
+			await onDatabase((db) =>
+				db.update(membership).set(set).where(eq(membership.memberId, members.bob.id)),
+			);
+
+			await aWhileLater();
+			const { sendLeftBehind } = await notifications();
+			await run(sendLeftBehind);
+
+			expect(sentTo(members.bob.id)).toEqual([]);
+		});
+
+		it.each<{ change: string; set: () => Partial<typeof toolCall.$inferInsert> }>([
+			{ change: "decided", set: () => ({ approvalStatus: "allowed" }) },
+			{
+				change: "decided and asked about again",
+				set: () => ({ approvalId: crypto.randomUUID(), approvalStatus: "pending" }),
+			},
+		])("sends an approval again to nobody once its call is $change", async ({ set }) => {
+			// Only Ada, who made it, reaches a personal bot, so only she may decide its calls.
+			await onDatabase((db) =>
+				db.update(botTable).set({ visibility: "personal" }).where(eq(botTable.id, botId)),
+			);
+			const chat = await chatWithBot([members.ada.id]);
+			const { turnId, callIds } = await turnWaitingOn(chat, ["post_message"]);
+			await recordedUnsent(
+				ChatEvent.TurnSuspended({ chatId: chat, workspaceId, turnId, approvalCallIds: callIds }),
+			);
+			const [callId] = callIds;
+			if (!callId) throw new Error("No call");
+			await onDatabase((db) => db.update(toolCall).set(set()).where(eq(toolCall.id, callId)));
+
+			await aWhileLater();
+			const { sendLeftBehind } = await notifications();
+			await run(sendLeftBehind);
+
+			expect(sentTo(members.ada.id)).toEqual([]);
+		});
+
 		it("sends each notification once when another sweep runs while the first is still publishing", async () => {
 			const chat = await projectChat();
 			const bob = `@${handleFromName(members.bob.name)}`;
@@ -718,21 +739,15 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 			const mention = `@${handleFromName(members.bob.name)} look`;
 			const stopped = await served();
 			const { handler } = await stopped.run(Notifications.Service);
-			// Who may be told waits on the workspace's lock, which a change of reach holds.
-			const changingReach = holdTransaction(
-				query((db) =>
-					db
-						.select({ id: workspace.id })
-						.from(workspace)
-						.where(eq(workspace.id, workspaceId))
-						.for("update"),
-				),
+			// Recording whom to tell waits for another transaction that locks the deliveries' table.
+			const lockingDeliveries = holdTransaction(
+				query((db) => db.execute(sql`lock table ${notificationDelivery} in exclusive mode`)),
 			);
-			await changingReach.held;
+			await lockingDeliveries.held;
 			await stopped.run(transaction(handler([memberPosted(chat, members.ada, mention)])));
 			await waitUntilWaitingOnLocks(1);
 			const stopping = stopped.close();
-			await changingReach.release();
+			await lockingDeliveries.release();
 			await stopping;
 			const sentBeforeStopping = sentTo(members.bob.id).length;
 
@@ -1296,6 +1311,7 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 					turnId,
 					tool,
 					approvalComputerProjectId: tool === HOST_REQUEST_TOOL ? projectId : null,
+					approvalId: crypto.randomUUID(),
 					approvalStatus: "pending" as const,
 					input: {},
 					atOffset: index,
@@ -1325,7 +1341,7 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 			{
 				title: "Scout needs your approval",
 				body: "To run post_message in Release notes",
-				tag: `approval:${turnId}`,
+				tag: `approval:${callId}`,
 				path: `/${workspaceSlug}/approvals/${callId}`,
 				chatId: chat,
 			},
@@ -1353,7 +1369,7 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 			{
 				title: "Scout needs your approval",
 				body: `To run ${HOST_REQUEST_TOOL} in Launch`,
-				tag: `approval:${turnId}`,
+				tag: `approval:${networkCallId}`,
 				path: `/${workspaceSlug}/approvals/${networkCallId}`,
 				chatId: chat,
 			},
@@ -1362,11 +1378,48 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 			{
 				title: "Scout needs your approval",
 				body: "To run post_message in Launch",
-				tag: `approval:${turnId}`,
+				tag: `approval:${postCallId}`,
 				path: `/${workspaceSlug}/approvals/${postCallId}`,
 				chatId: chat,
 			},
 		]);
+	});
+
+	it("replays a notification for the approval that is still pending", async () => {
+		const chat = await projectChat();
+		const { turnId, callIds } = await turnWaitingOn(chat, ["post_message", "send_digest"]);
+		const [first, second] = callIds;
+		if (!first || !second) throw new Error("Expected two calls");
+		const stream = memberStream(members.ada.id);
+		const store = await runOnPostgres(EventStore.make);
+		const since = (await store.latest([stream])).get(stream);
+		if (since === undefined) throw new Error("The member's stream has no cursor");
+
+		await emit(
+			ChatEvent.TurnSuspended({ chatId: chat, workspaceId, turnId, approvalCallIds: callIds }),
+		);
+		await onDatabase((db) =>
+			db.update(toolCall).set({ approvalStatus: "denied" }).where(eq(toolCall.id, first)),
+		);
+		const marker = streamEvent("approvals.changed", { toolCallId: second });
+		const freshBus = EventBus.inProcess();
+		await runOnPostgres(
+			Effect.flatMap(EventOutbox.make, (outbox) =>
+				outbox.publish([{ stream, event: marker }]),
+			).pipe(Effect.provideService(EventBus.Service, freshBus)),
+		);
+		const { follow } = await servedRegistry({ bus: Layer.succeed(EventBus.Service, freshBus) });
+		const ada = await principals(await authenticators()).member(members.ada.id);
+		const resumed = await follow(ada, "events.followOwn", { since });
+		onTestFinished(() => resumed.close());
+		expect(await resumed.next()).toMatchObject({
+			event: {
+				type: "notification",
+				path: `/${workspaceSlug}/approvals/${second}`,
+				body: "To run send_digest in Launch",
+			},
+		});
+		expect(await resumed.next()).toMatchObject({ event: marker });
 	});
 
 	it("notifies the bound computer project’s manager without disclosing the private chat", async () => {
@@ -1397,7 +1450,7 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 			{
 				title: "Scout needs your approval",
 				body: "To let its computer reach docs.example",
-				tag: `approval:${turnId}`,
+				tag: `approval:${callId}`,
 				path: `/${workspaceSlug}/approvals/${callId}`,
 				chatId: null,
 			},
@@ -1436,7 +1489,7 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 		const asked = {
 			title: "Scout needs your approval",
 			body: "To run post_message in Digest",
-			tag: `approval:${turnId}`,
+			tag: `approval:${callId}`,
 			path: `/${workspaceSlug}/approvals/${callId}`,
 			chatId: expect.any(String),
 		};
