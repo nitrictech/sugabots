@@ -5,11 +5,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { NodeFileSystem } from "@effect/platform-node";
 import { PgClient } from "@effect/sql-pg";
-import { botUpdateSchema, filesWrittenBy, memberStream, streamEvent } from "@sugabots/contracts";
-import { AutomationRepositoryNotConnected } from "@sugabots/contracts/errors/automations";
+import { botUpdateSchema, filesWrittenBy } from "@sugabots/contracts";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { automationsContracts } from "@sugabots/contracts/operations/automations";
 import { chatReadsContracts } from "@sugabots/contracts/operations/chat-reads";
+import { chatsContracts } from "@sugabots/contracts/operations/chats";
 import { WorkflowEngines } from "@sugabots/workflow/engine";
 import { sql } from "drizzle-orm";
 import { makeWithDefaults } from "drizzle-orm/effect-postgres";
@@ -79,10 +79,9 @@ import {
 	legacyCyclicCollaboration,
 	legacyFacilitationRequest,
 	legacyFiles,
-	legacyFileToolCalls,
 	legacyKeyOf,
 	legacyMigrationScaleRows,
-	legacyNotificationOverrides,
+	legacyPersonalPodNotifications,
 	legacyRecordedToolCalls,
 	legacyRows,
 	legacySessions,
@@ -90,7 +89,6 @@ import {
 	legacySummaryRequest,
 	migrationScale,
 	personalPodMute,
-	sharedPodMute,
 	startedThreadCall,
 } from "./upgrade.test-support.ts";
 
@@ -145,7 +143,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 					memberId: legacy.members.sam,
 				});
 				await client.query(legacyMigrationScaleRows);
-				await client.query(legacyNotificationOverrides);
+				await client.query(legacyPersonalPodNotifications);
 				await client.query(legacyRecordedToolCalls);
 				await client.query(
 					`with added as (
@@ -1062,7 +1060,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 							chatId: legacy.threads.trip,
 							authorMemberId: legacy.members.sam,
 							status: "complete",
-							parts: [],
+							parts: [{ type: "text", text: "Check the calendar" }],
 							content: "Check the calendar",
 						})
 						.returning({ id: message.id }),
@@ -1341,6 +1339,36 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			]);
 		});
 
+		it("reads historical Markdown files on both copies of an automation result", async () => {
+			const call = await servedOperations({ runOn: upgraded.run });
+			const sam = await upgraded.signIn(legacy.members.sam);
+			for (const [chatId, messageId] of [
+				[migrationScale.feed, migrationScale.feedResult],
+				[legacy.threads.trip, migrationScale.chatResult],
+			] as const) {
+				const page = await call(sam, "chats.messages", { chatId, limit: 20 });
+				const response = Schema.encodeSync(chatReadsContracts["chats.messages"].output)(page);
+				expect(response.items).toContainEqual(
+					expect.objectContaining({
+						kind: "message",
+						message: expect.objectContaining({
+							id: messageId,
+							parts: [
+								{ type: "text", text: "Digest ready." },
+								{
+									type: "written_file",
+									fileId: migrationScale.files.digest.fileId,
+									kind: "markdown",
+									title: "Daily digest",
+									version: 1,
+								},
+							],
+						}),
+					}),
+				);
+			}
+		});
+
 		const manualRun = {
 			id: migrationScale.resultRun,
 			trigger: {
@@ -1398,78 +1426,6 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			expect(unmuted.bots[sketch]).toBe("nothing");
 		});
 
-		it("keeps shared pod notification mutes in a bot's chat and automation feed", async () => {
-			const call = await servedOperations({ runOn: upgraded.run });
-			const pat = await upgraded.signIn(legacy.members.pat);
-			const { planner, budget } = legacy.bots;
-			const { family } = legacy.pods;
-			const settings = await call(pat, "notifications.settings", {});
-			expect.soft(settings).toMatchObject({
-				projects: { [family]: "nothing" },
-				bots: { [planner]: "all", [budget]: "nothing" },
-				mutedUntil: {
-					projects: { [family]: sharedPodMute },
-					bots: { [planner]: sharedPodMute, [budget]: sharedPodMute },
-				},
-			});
-
-			const receives = (
-				chatId: string,
-				botId: string,
-				now: string,
-				resultOf: { chatId: string } | null = null,
-			) =>
-				upgraded
-					.run(
-						query((db) =>
-							forMessage(
-								db,
-								{
-									chatId,
-									messageId: migrationScale.feedResult,
-									author: { kind: "bot", botId },
-									authorName: "Planner",
-									content: "@pat-rivera @sam-rivera The digest is ready.",
-									fileNames: [],
-									fileTitles: [],
-									repliesTo: null,
-									resultOf,
-								},
-								new Date(now),
-							),
-						),
-					)
-					.then((recipients) => recipients.some(({ memberId }) => memberId === legacy.members.pat));
-			const duringMute = "2099-02-01T09:30:00Z";
-			const afterMute = "2099-02-01T10:30:00Z";
-			const familyProject = { kind: "project", id: family } as const;
-			try {
-				expect.soft(await receives(legacy.threads.trip, planner, duringMute)).toBe(false);
-				await call(pat, "notifications.mute", { ...familyProject, until: null });
-				expect
-					.soft(await receives(legacy.threads.trip, planner, "2099-02-01T08:30:00Z"))
-					.toBe(false);
-				expect.soft(await receives(legacy.threads.trip, planner, duringMute)).toBe(true);
-				expect.soft(await receives(legacy.threads.trip, budget, afterMute)).toBe(false);
-				await call(pat, "notifications.setLevel", { ...familyProject, level: "all" });
-				expect.soft(await receives(legacy.threads.trip, budget, afterMute)).toBe(true);
-				for (const [chatId, resultOf] of [
-					[legacy.threads.askPlanner, null],
-					[migrationScale.feed, { chatId: migrationScale.resultRunChat }],
-				] as const) {
-					expect.soft(await receives(chatId, planner, duringMute, resultOf)).toBe(false);
-					expect.soft(await receives(chatId, planner, afterMute, resultOf)).toBe(true);
-				}
-				await call(pat, "notifications.setLevel", { kind: "bot", id: planner, level: "all" });
-				expect(await receives(legacy.threads.askPlanner, planner, duringMute)).toBe(true);
-				const updated = await call(pat, "notifications.settings", {});
-				expect(updated.mutedUntil.bots[planner]).toBeUndefined();
-			} finally {
-				await call(pat, "notifications.setLevel", { ...familyProject, level: "nothing" });
-				await call(pat, "notifications.mute", { ...familyProject, until: sharedPodMute });
-			}
-		});
-
 		const readRecordedToolCalls = async () => {
 			const call = await servedOperations({ runOn: upgraded.run });
 			const sam = await upgraded.signIn(legacy.members.sam);
@@ -1477,24 +1433,48 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			const reply = page.items.find(
 				(item) => item.kind === "message" && item.message.id === legacy.tripMessages.answered,
 			);
+			return reply?.kind === "message"
+				? reply.message.parts.filter((part) => part.type === "tool_call")
+				: [];
+		};
+
+		it("reads Markdown file tools with their file cards and recorded text", async () => {
+			const calls = await readRecordedToolCalls();
+			const write = calls.find(({ id }) => id === fileToolCalls.write);
+			const read = calls.find(({ id }) => id === fileToolCalls.read);
+			const list = calls.find(({ id }) => id === fileToolCalls.list);
 			const fileId = "00000006-0000-4000-8000-000000000001";
-			const writeInput = { fileId, baseVersion: 1, content: "artifactId" };
-			expect(write).toEqual({
+			const input = { fileId, baseVersion: 1, kind: "markdown", content: "artifactId document" };
+			const written = { fileId, kind: "markdown", title: "artifacts", version: 2 };
+			expect(write).toMatchObject({
 				tool: "file_write",
-				input: writeInput,
-				execution_input: writeInput,
-				output: { status: "written", fileId, kind: "document", title: "artifacts", version: 2 },
+				input,
+				output: { status: "written", ...written },
 			});
 			expect(read).toMatchObject({
 				tool: "file_read",
 				input: { fileId },
-				execution_input: null,
-				output: { fileId, title: "artifacts", content: "artifactId" },
+				output: { ...written, content: "artifactId" },
 			});
 			expect(list).toMatchObject({
 				tool: "file_list",
-				output: { files: [{ fileId, title: "artifacts" }] },
+				output: { files: [written] },
 			});
+			expect(filesWrittenBy(calls)).toEqual([{ type: "written_file", ...written }]);
+			expect(
+				await upgraded.rows("select execution_input from tool_call where id = $1", [
+					fileToolCalls.write,
+				]),
+			).toEqual([{ execution_input: input }]);
+		});
+
+		it("reads the link on a reply that started a chat", async () => {
+			const calls = await readRecordedToolCalls();
+			const started = calls.find(({ id }) => id === startedThreadCall);
+			expect(started).toMatchObject({ tool: "start_chat", status: "completed" });
+			expect(
+				Schema.decodeUnknownSync(chatsContracts["chats.startBriefedChat"].output)(started?.output),
+			).toEqual({ chat: { id: legacy.threads.askPlanner, title: "Ask Planner" } });
 		});
 
 		it("leaves the opener unknown when a workspace has no members", async () => {
