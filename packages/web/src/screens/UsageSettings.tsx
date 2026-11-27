@@ -12,7 +12,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import { modelName } from "@/lib/model-providers.ts";
-import { countOf } from "@/lib/name-list.ts";
+import { formatCount } from "@/lib/name-list.ts";
 import { projectPalettes } from "@/lib/project-looks.ts";
 import { PROVIDER_HUES } from "@/lib/provider-hues.ts";
 import {
@@ -345,10 +345,11 @@ type ModelUsage = WorkspaceUsage["models"][number];
  * Every model through one provider shares its colour; past eight they repeat.
  */
 function providerColors(models: readonly ModelUsage[]): (model: ModelUsage) => string {
-	const providerOf = (model: ModelUsage) => model.builtIn ?? model.providerName ?? "removed";
-	const order = [...new Set(models.map(providerOf))];
+	const findProviderName = (model: ModelUsage) => model.builtIn ?? model.providerName ?? "removed";
+	const order = [...new Set(models.map(findProviderName))];
 	return (model) => {
-		const hue = PROVIDER_HUES[order.indexOf(providerOf(model)) % PROVIDER_HUES.length] ?? "blue";
+		const hue =
+			PROVIDER_HUES[order.indexOf(findProviderName(model)) % PROVIDER_HUES.length] ?? "blue";
 		return projectPalettes[hue].swatch;
 	};
 }
@@ -390,7 +391,7 @@ function linesFor(view: BreakdownView, usage: WorkspaceUsage): Line[] {
 				})),
 			);
 		case "model": {
-			const colorOf = providerColors(usage.models);
+			const chooseColor = providerColors(usage.models);
 			return usage.models.map((model) => {
 				const label = modelName({ displayName: model.displayName, modelId: model.model });
 				const providerName =
@@ -401,7 +402,7 @@ function linesFor(view: BreakdownView, usage: WorkspaceUsage): Line[] {
 					icon: <ProviderTile name={providerName} builtIn={model.builtIn} />,
 					label,
 					sub: providerName,
-					color: colorOf(model),
+					color: chooseColor(model),
 					usd: model.usd,
 					unknownCostRequests: model.unknownCostRequests,
 				};
@@ -439,6 +440,6 @@ function footnote(unknownCostRequests: number): string {
 	const unknownCost =
 		unknownCostRequests === 0
 			? ""
-			: ` ${countOf(unknownCostRequests, "request", "requests")} ${unknownCostRequests === 1 ? "has" : "have"} an unknown cost and ${unknownCostRequests === 1 ? "isn't" : "aren't"} included.`;
+			: ` ${formatCount(unknownCostRequests, "request", "requests")} ${unknownCostRequests === 1 ? "has" : "have"} an unknown cost and ${unknownCostRequests === 1 ? "isn't" : "aren't"} included.`;
 	return `Estimated from each provider's published prices.${unknownCost} Your provider bills you directly.`;
 }

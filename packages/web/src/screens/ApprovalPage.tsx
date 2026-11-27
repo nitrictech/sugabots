@@ -18,7 +18,7 @@ import { ChatLink } from "@/shell/ChatLink.tsx";
 import { ConnectorMark } from "@/ui/connector-mark.tsx";
 import { EmptyState } from "@/ui/empty-state.tsx";
 import { PageBackLink } from "@/ui/settings-page.tsx";
-import { Answer, ApprovalDestination, ExactRequest } from "./ToolApprovalCard.tsx";
+import { Answer, parseFields, RequestValue } from "./ToolApprovalCard.tsx";
 import { awaitsApproval } from "./tool-activity.ts";
 
 /** A request as the member's approvals list it: waiting on their decision, or answered. */
@@ -65,7 +65,7 @@ function ApprovalDetail({ found }: { found: ListedRequest }) {
 	const review = useReviewToolCall(request.chatId, call.approval?.id);
 	const answer = found.kind === "answered" ? found.request.answer : undefined;
 	const { project, askedIn } = useAskedIn(request);
-	const fields = fieldsOf(call.input) ?? [];
+	const fields = parseFields(call.input) ?? [];
 
 	return (
 		<div className="tab-bar-clearance min-h-0 flex-1 overflow-y-auto">

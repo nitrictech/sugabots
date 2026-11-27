@@ -17,7 +17,7 @@ import {
 } from "@/lib/connectors.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { useInstallGitHubApp } from "@/lib/github-connectors.ts";
-import { countOf } from "@/lib/name-list.ts";
+import { formatCount } from "@/lib/name-list.ts";
 import {
 	ownerName,
 	type ResourceOwner,
@@ -468,12 +468,14 @@ function toolKinds(tools: readonly ConnectorToolSetting[]): ToolKind[] {
 		{ kind: "read" as const, tools: tools.filter((tool) => !connectorToolWritesOrDeletes(tool)) },
 		{ kind: "change" as const, tools: tools.filter(connectorToolWritesOrDeletes) },
 	].flatMap(({ kind, tools: ofKind }) =>
-		ofKind.length === 0 ? [] : [{ kind, tools: ofKind, setting: settingOf(ofKind, kind) }],
+		ofKind.length === 0
+			? []
+			: [{ kind, tools: ofKind, setting: findMostCommonAccess(ofKind, kind) }],
 	);
 }
 
 /** The access most of `tools` have, leaning as the kind does when two are tied. */
-function settingOf(tools: readonly ConnectorToolSetting[], kind: ToolKind["kind"]) {
+function findMostCommonAccess(tools: readonly ConnectorToolSetting[], kind: ToolKind["kind"]) {
 	const count = (access: ConnectorAccess) => tools.filter((tool) => tool.access === access).length;
 	const leaning = KIND_LEANING[kind];
 	return (["allow", "ask", "off"] as const).reduce<ConnectorAccess>(
@@ -495,12 +497,12 @@ const TOOLS_SHOWN_BEFORE_SCROLLING = 8;
 const KIND_WORDS = {
 	read: {
 		heading: "Tools that read",
-		all: (count: number) => `All ${countOf(count, "read tool", "read tools")}`,
+		all: (count: number) => `All ${formatCount(count, "read tool", "read tools")}`,
 		sub: "Look things up without changing anything",
 	},
 	change: {
 		heading: "Tools that make changes",
-		all: (count: number) => `All ${countOf(count, "change tool", "change tools")}`,
+		all: (count: number) => `All ${formatCount(count, "change tool", "change tools")}`,
 		sub: "Create, edit, delete or send things",
 	},
 } as const;

@@ -31,7 +31,7 @@ import { useStartInterview } from "@/lib/chats.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { botLink, chatLink } from "@/lib/links.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
-import { countOf } from "@/lib/name-list.ts";
+import { formatCount } from "@/lib/name-list.ts";
 import { useWorkspacePermissions } from "@/lib/workspace.ts";
 import { BotColourPicker, EyesGlyph, ShapeGlyph } from "@/shell/AvatarPicker.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
@@ -432,16 +432,16 @@ function ModelPicker({
 	} = useSearchFilter(models, (model) => [model.displayName, model.modelId, model.providerName]);
 	const { bots } = useBots();
 	const list = useRef<HTMLDivElement>(null);
-	const usersOf = (modelId: string) => bots?.filter((bot) => bot.model === modelId).length ?? 0;
+	const countUsers = (modelId: string) => bots?.filter((bot) => bot.model === modelId).length ?? 0;
 	const suggested = searching
 		? []
 		: [...models]
 				.sort(
 					(a, b) =>
 						Number(b.modelId === defaultModel) - Number(a.modelId === defaultModel) ||
-						usersOf(b.modelId) - usersOf(a.modelId),
+						countUsers(b.modelId) - countUsers(a.modelId),
 				)
-				.filter((model, index) => index === 0 || usersOf(model.modelId) > 0)
+				.filter((model, index) => index === 0 || countUsers(model.modelId) > 0)
 				.slice(0, SUGGESTED_MODELS);
 	const rest = found.filter((model) => !suggested.includes(model));
 	const providers = [...new Set(rest.map((model) => model.providerName))];
@@ -486,7 +486,7 @@ function ModelPicker({
 						}
 						moveFocus(event, null);
 					}}
-					placeholder={`Search ${countOf(models.length, "model", "models")}`}
+					placeholder={`Search ${formatCount(models.length, "model", "models")}`}
 					autoComplete="off"
 					className="h-10 gap-2 rounded-lg border border-border-strong bg-transparent"
 				/>
