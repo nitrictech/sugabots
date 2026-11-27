@@ -110,13 +110,10 @@ export function approvedCalls(standing: ApproverStanding, candidates: SQLWrapper
 	const turnApproval = approvalDecision(standing, approverRule(sql<boolean>`false`));
 	return sql`with pending_calls as (${candidates}),
 		turn_decisions as materialized (
-			select pending_turns.turn_id, decisions.allowed
+			select approver_turn.id as turn_id, ${turnApproval} as allowed
 			from (select distinct turn_id from pending_calls) as pending_turns
-			cross join lateral (
-				select ${turnApproval} as allowed
-				${fromApproverTurn(sql`pending_turns.turn_id`)}
-				limit 1
-			) as decisions
+			inner join ${turn} as approver_turn on approver_turn.id = pending_turns.turn_id
+			${approverTurnRelations}
 		)
 		select pending_calls.id
 		from pending_calls
@@ -257,20 +254,7 @@ export const approvalAudience = Effect.fn("Approvers.approvalAudience")(function
 ) {
 	if (callIds.length === 0) return [];
 	const member = sql`audience.member_id`;
-	const role = sql`audience.role`;
-	const administers = sql<boolean>`${role} in ('owner', 'admin')`;
-	// What `managesBot` decides for one bot: a member manages their own personal
-	// bots whatever their role, and a private bot they made while they are one
-	// of its members.
-	const createdAndReaches = (bot: SQL) => sql<boolean>`(${bot}.created_by_id = ${member} and
-		(${bot}.visibility <> 'private' or exists (
-			select 1 from ${botMember} as manager_bot_member
-			where manager_bot_member.bot_id = ${bot}.id and manager_bot_member.member_id = ${member}
-		)))`;
-	const managesBot = (
-		bot: SQL,
-	) => sql<boolean>`((${bot}.visibility = 'personal' and ${bot}.created_by_id = ${member}) or (${role} <> 'viewer' and
-		(${createdAndReaches(bot)} or (${administers} and ${bot}.visibility <> 'personal'))))`;
+	const rule = approverRule(asksToChangeComputer(sql`candidates.tool`));
 	const reachesChat = reachesChatFor(APPROVER_CHAT, member);
 	type Call = Pick<typeof toolCall.$inferSelect, "id" | "tool" | "input" | "executionInput">;
 	const rows = yield* db.execute<
@@ -286,12 +270,6 @@ export const approvalAudience = Effect.fn("Approvers.approvalAudience")(function
 	>(
 		sql`with candidates as (
 			select * from ${toolCall} where ${inArray(toolCall.id, callIds)}
-		), called_in as materialized (
-			select distinct turn_id from candidates
-		), turn_askers as materialized (
-			select called_in.turn_id, asked.*
-			from called_in
-			left join lateral (${askedBy(sql`called_in.turn_id`)}) as asked on true
 		)
 		select ${member} as "memberId", audience.role, ${rule} as rule, ${reachesChat} as "reachesChat",
 			${selectBotFacts(sql`run_bot`, member)} as "runBot",
@@ -377,7 +355,7 @@ function approverRule(computerRequest: SQL<boolean>): SQL<ApproverRule> {
 	return sql<ApproverRule>`case
 		when ${computerRequest} then 'computerRequest'
 		when approver_bot.visibility = 'personal' then 'personalBot'
-		when approver_asked.automation and approver_run.id is not null then 'run'
+		when approver_turn.asked_by_automation and approver_run.id is not null then 'run'
 		else 'asker'
 	end`;
 }
@@ -414,12 +392,15 @@ function decidesByRule(
 	end`;
 }
 
+const approverTurnRelations = sql`
+	inner join ${bot} as approver_bot on approver_bot.id = approver_turn.bot_id
+	inner join ${placedChat} as approver_chat on approver_chat.id = approver_turn.chat_id
+	left join ${automationRun} as approver_run on approver_run.chat_id = approver_turn.chat_id
+`;
+
 function fromApproverTurn(turnId: SQLWrapper): SQL {
 	return sql`from ${turn} as approver_turn
-		inner join ${bot} as approver_bot on approver_bot.id = approver_turn.bot_id
-		inner join ${placedChat} as approver_chat on approver_chat.id = approver_turn.chat_id
-		left join ${automationRun} as approver_run on approver_run.chat_id = approver_turn.chat_id
-		left join lateral (${askedBy(sql`approver_turn.id`)}) as approver_asked on true
+		${approverTurnRelations}
 		where approver_turn.id = ${outerColumn(turnId)}`;
 }
 
