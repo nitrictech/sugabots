@@ -313,8 +313,9 @@ const BANNED_SYNONYMS: readonly CheckedWord[] = [
 		replacement: "connector",
 		// Other connections: a socket's, an HTTP request's, a WebSocket's, the
 		// event stream's, a database's, and the computer providers' SDKs' own.
+		// Authorization servers also keep the callback path they registered.
 		otherMeanings:
-			/closeAllConnections|ProviderConnectionLost|ConnectionConfig|connectionConfig|ConnectionOpts|Connections Sugabots makes|viewer's connection|per connection|No connection to|connection never made|dead connection|same connection|(?:[Cc]heck|lost|dropped|refused|open|first|desktop viewer's|hidden page's) (?:the |your )?connection|connection (?:drops|dropped|refused|ended|open|could be made|is made|to (?:one|any other host|the browser|the event stream|\$\{)|holds the computer awake|pool)|(?:A|a) connection (?:to|holds)|direct connection/g,
+			/closeAllConnections|ProviderConnectionLost|ConnectionConfig|connectionConfig|ConnectionOpts|Connections Sugabots makes|viewer's connection|per connection|No connection to|connection never made|dead connection|same connection|(?:[Cc]heck|lost|dropped|refused|open|first|desktop viewer's|hidden page's) (?:the |your )?connection|connection (?:drops|dropped|refused|ended|open|could be made|is made|to (?:one|any other host|the browser|the event stream|\$\{)|holds the computer awake|pool)|(?:A|a) connection (?:to|holds)|direct connection|\/connections\/oauth\/callback\b/g,
 		keptIn: [
 			// A model request's socket, made, refused or dropped.
 			/^packages\/core\/src\/providers\/models\/request-failures\.ts$/,
@@ -533,6 +534,12 @@ const SKIPPED_PATHS: readonly RegExp[] = [
 	/^packages\/core\/drizzle\//,
 	/^patches\/e2b@[^/]+\.patch$/,
 	/^packages\/core\/src\/database\/upgrade\.test(-support)?\.ts$/,
+	// The addresses and docs pages from before projects, which other systems
+	// and links still use, and the upgrade notes, which name what an upgraded
+	// installation had.
+	/^packages\/server\/src\/http\/renamed-paths(\.test)?\.ts$/,
+	/^packages\/website\/src\/renamed-docs\.ts$/,
+	/^packages\/docs\/content\/upgrading-to-projects\.mdx$/,
 	/^packages\/emoji\/src\/emoji\.json$/,
 	/(^|\/)bun\.lock$/,
 	/\.(svg|png|jpe?g|gif|webp|ico|woff2?|ttf|otf|pdf|mp4|webm)$/,
