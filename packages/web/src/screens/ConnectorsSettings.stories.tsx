@@ -317,7 +317,6 @@ const botsOwn: ProjectBotConnector[] = [
 		url: "https://mcp.notion.com/mcp",
 		addressRevision: 1,
 		botId: growthDesk.id,
-
 		on: true,
 		addressChanged: false,
 	},
@@ -328,7 +327,6 @@ const botsOwn: ProjectBotConnector[] = [
 		url: "https://billing.example.com/v1",
 		addressRevision: 1,
 		botId: growthDesk.id,
-
 		on: false,
 		addressChanged: false,
 	},
@@ -339,7 +337,6 @@ const botsOwn: ProjectBotConnector[] = [
 		url: "https://crm.example.com/api",
 		addressRevision: 3,
 		botId: accountManager.id,
-
 		on: false,
 		addressChanged: true,
 	},
