@@ -1779,168 +1779,9 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 );
 
 it.skipIf(!process.env.DATABASE_URL)(
-	"keeps the computer signed in and delivers to the younger personal bot's GitHub trigger",
+	"queues the GitHub app removed from a personal pod with only a Personal Assistant",
 	async () => {
-		const url = upgradeDatabaseUrl(process.env.DATABASE_URL ?? "", "personal_github");
-		const github = standInGitHub(mintsTokens);
-		const youngerBotId = crypto.randomUUID();
-		const connectorId = crypto.randomUUID();
-		let upgraded: Upgraded | undefined;
-		await recreateDatabase(url);
-		try {
-			await migrateTo(url, LAST_MAIN_MIGRATION);
-			await withClient(url, async (client) => {
-				await client.query(legacyRows);
-				await client.query(legacySessions);
-				await client.query(
-					`insert into agent (id, workspace_id, pod_id, name, handle, color, face, created_by_id, created_at)
-					 values ($1, $2, $3, 'Reviewer', 'reviewer', 'sky', 'dot', $4, '2026-10-03 09:03')`,
-					[youngerBotId, legacy.workspace, legacy.pods.pat, legacy.members.pat],
-				);
-				await seedGitHubApp(client, github.fetch, {
-					connectorId,
-					podId: legacy.pods.pat,
-					memberId: legacy.members.pat,
-				});
-				await client.query(
-					`with added as (
-						insert into routine (workspace_id, agent_id, name, instructions, state)
-						values ($1, $2, 'Review issues', 'Review new issues', 'enabled')
-						returning id, workspace_id
-					)
-					insert into routine_trigger (workspace_id, routine_id, settings)
-					select workspace_id, id, $3 from added`,
-					[
-						legacy.workspace,
-						youngerBotId,
-						{
-							kind: "github",
-							connectionId: connectorId,
-							repository: "acme/web",
-							events: ["issue_opened"],
-						},
-					],
-				);
-			});
-			await Effect.runPromise(applyMigrations.pipe(Effect.provide(poolAt(url))));
-			upgraded = startServer(url, "postgres", "");
-			const [computer] = await upgraded.rows<{ project_id: string; default_of_bot_id: string }>(
-				`select project_id, default_of_bot_id from computer
-				 join project on project.id = computer.project_id where computer.id = $1`,
-				[legacy.computers.pat.id],
-			);
-			if (!computer) throw new Error("The upgraded computer is missing");
-			expect(computer.default_of_bot_id).toBe(legacy.bots.helper);
-			expect(
-				(await readComputerSignIn(upgraded, computer.project_id, github.fetch))?.credentials,
-			).toEqual([
-				expect.objectContaining({
-					host: "github.com",
-					pathPrefix: "/acme/",
-					header: "Authorization",
-				}),
-			]);
-			expect(github.asked.filter(({ path }) => path.endsWith("/access_tokens"))).toEqual([
-				expect.objectContaining({
-					path: `/app/installations/${INSTALLATION_ID}/access_tokens`,
-					body: { repository_ids: [101], permissions: { contents: "read", metadata: "read" } },
-				}),
-			]);
-
-			const deliveryId = "personal-issue-after-upgrade";
-			await expect(deliverGitHubIssue(upgraded, connectorId, deliveryId)).resolves.toMatchObject({
-				activity: { event: "issue_opened", repository: "acme/web" },
-			});
-			expect(
-				await upgraded.rows("select bot_id from run where trigger_identity = $1", [deliveryId]),
-			).toEqual([{ bot_id: youngerBotId }]);
-
-			const call = await servedOperations({ runOn: upgraded.run });
-			const owner = await upgraded.signIn(legacy.members.pat);
-			const [address] = await upgraded.rows<{
-				projectId: string;
-				automationId: string;
-				triggerId: string;
-			}>(
-				`select project_id as "projectId", automation.id as "automationId",
-				 automation_trigger.id as "triggerId"
-				 from automation join automation_trigger on automation_trigger.automation_id = automation.id
-				 where automation.name = 'Review issues' and automation_trigger.kind = 'github'`,
-			);
-			if (!address) throw new Error("The upgraded GitHub trigger is missing");
-			const trigger = {
-				kind: "github" as const,
-				connectorId,
-				repository: "acme/web",
-				events: ["issue_opened", "issue_comment"] as const,
-			};
-			await expect(
-				call(owner, "automations.updateTrigger", { ...address, trigger }),
-			).resolves.toMatchObject({
-				automation: { triggers: [expect.objectContaining(trigger)] },
-			});
-			const editedDeliveryId = "personal-issue-after-edit";
-			await deliverGitHubIssue(upgraded, connectorId, editedDeliveryId);
-			expect(
-				await upgraded.rows("select bot_id from run where trigger_identity = $1", [
-					editedDeliveryId,
-				]),
-			).toEqual([{ bot_id: youngerBotId }]);
-
-			await upgraded.rows(
-				`update connector
-				 set settings = jsonb_set(settings, '{repositories}', (settings->'repositories') || $2::jsonb)
-				 where id = $1`,
-				[
-					connectorId,
-					JSON.stringify([
-						{
-							id: 102,
-							path: "acme/infra",
-							addedById: legacy.members.pat,
-							addedAt: "2026-10-02T09:01:00Z",
-						},
-					]),
-				],
-			);
-			await expect(
-				call(owner, "automations.updateTrigger", {
-					...address,
-					trigger: { ...trigger, repository: "acme/infra" },
-				}),
-			).rejects.toBeInstanceOf(AutomationRepositoryNotConnected);
-			await expect(
-				call(owner, "automations.addTrigger", {
-					projectId: address.projectId,
-					automationId: address.automationId,
-					trigger,
-				}),
-			).rejects.toBeInstanceOf(AutomationRepositoryNotConnected);
-
-			const input = { projectId: computer.project_id, connectorId };
-			await expect(call(owner, "connectors.get", input)).resolves.toMatchObject({
-				id: connectorId,
-			});
-			for (const outsider of [legacy.members.sam, legacy.members.ana]) {
-				await expect(
-					call(await upgraded.signIn(outsider), "connectors.get", input),
-				).rejects.toBeInstanceOf(ResourceHidden);
-			}
-		} finally {
-			await upgraded?.dispose();
-			await dropDatabase(url);
-		}
-	},
-	UPGRADE_TIMEOUT_MS,
-);
-
-it.skipIf(!process.env.DATABASE_URL).each([
-	{ existingAssistant: true, suffix: "existing" },
-	{ existingAssistant: false, suffix: "new" },
-] as const)(
-	"keeps a personal pod's computer and GitHub app with its $suffix Personal Assistant",
-	async ({ existingAssistant, suffix }) => {
-		const url = upgradeDatabaseUrl(process.env.DATABASE_URL ?? "", `assistant_${suffix}`);
+		const url = upgradeDatabaseUrl(process.env.DATABASE_URL ?? "", "github_uninstall");
 		const connectorId = crypto.randomUUID();
 		const appId = 42;
 		const credential = "encrypted-test-credential";
@@ -1949,51 +1790,38 @@ it.skipIf(!process.env.DATABASE_URL).each([
 			await migrateTo(url, LAST_MAIN_MIGRATION);
 			await withClient(url, async (client) => {
 				await client.query(legacyRows);
-				await client.query("delete from agent where id = any($1)", [
-					existingAssistant
-						? [legacy.bots.helper]
-						: [legacy.bots.helper, legacy.bots.patsAssistant],
-				]);
+				await client.query("delete from agent where id = $1", [legacy.bots.helper]);
 				await client.query(
 					`insert into connection (id, workspace_id, pod_id, name, handle, kind, url, settings,
 						app_credential_encrypted, created_by_id)
-						values ($1, $2, $3, 'GitHub', 'github', 'github', 'https://api.github.com', $4, $5, $6)`,
+						select $1, workspace_id, pod_id, 'GitHub', 'github', 'github', 'https://api.github.com', $2, $3, created_by_id
+						from agent where id = $4`,
 					[
 						connectorId,
-						legacy.workspace,
-						legacy.pods.pat,
 						{ kind: "github", appId, installationId: INSTALLATION_ID },
 						credential,
-						legacy.members.pat,
+						legacy.bots.patsAssistant,
 					],
 				);
 			});
 			await Effect.runPromise(applyMigrations.pipe(Effect.provide(poolAt(url))));
 			await withClient(url, async (client) => {
-				const kept = await client.query(
-					`select bot.id as bot_id, bot.assistant_of, computer.provider_computer_id,
-						connector.settings->>'installationId' as installation_id, connector.app_credential_encrypted
-					from connector
-					join project on project.id = connector.project_id
-					join bot on bot.id = project.default_of_bot_id
-					join computer on computer.project_id = project.id
-					where connector.id = $1`,
+				const removed = await client.query("select id from connector where id = $1", [connectorId]);
+				expect(removed.rows).toEqual([]);
+				const queued = await client.query(
+					`select workspace_id, connector_id, app_id::int, installation_id::int, app_credential_encrypted
+						from github_uninstall where connector_id = $1`,
 					[connectorId],
 				);
-				expect(kept.rows).toEqual([
+				expect(queued.rows).toEqual([
 					{
-						bot_id: existingAssistant ? legacy.bots.patsAssistant : expect.any(String),
-						assistant_of: legacy.members.pat,
-						provider_computer_id: legacy.computers.pat.providerId,
-						installation_id: String(INSTALLATION_ID),
+						workspace_id: legacy.workspace,
+						connector_id: connectorId,
+						app_id: appId,
+						installation_id: INSTALLATION_ID,
 						app_credential_encrypted: credential,
 					},
 				]);
-				const queued = await client.query(
-					"select id from github_uninstall where connector_id = $1",
-					[connectorId],
-				);
-				expect(queued.rows).toEqual([]);
 			});
 		} finally {
 			await dropDatabase(url);
@@ -2616,7 +2444,7 @@ async function migrateTo(url: string, last: string) {
 /** This worker's database with `_upgrade_<store>` on the end of its name, so workers never share one. */
 function upgradeDatabaseUrl(
 	workerUrl: string,
-	store: Store | "cycle" | "bot_names" | "project_leads",
+	store: Store | "cycle" | "bot_names" | "project_leads" | "github_uninstall",
 ): string {
 	if (!workerUrl) return "";
 	const parsed = new URL(workerUrl);
