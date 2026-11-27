@@ -321,7 +321,7 @@ export const ReviewOnAPhone = meta.story({
 	},
 });
 
-/** Labels with commas still show exactly which names the connector receives. */
+/** Regions with commas still show exactly which names the connector receives. */
 export const ListEntryBoundaries = meta.story({
 	globals: { ...PHONE, theme: "light" },
 	args: {
