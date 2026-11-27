@@ -342,6 +342,16 @@
 		},
 		{
 			"includes": [
+				"packages/web/src/**",
+				"packages/website/src/**",
+				"packages/contracts/src/**",
+				"packages/core/src/**",
+				"packages/demo/src/**"
+			],
+			"plugins": ["./lint/no-middle-dot.grit", "./lint/no-middle-dot-css.grit"]
+		},
+		{
+			"includes": [
 				"packages/contracts/src/**",
 				"packages/sdk/src/**",
 				"packages/web/src/**",
