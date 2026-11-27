@@ -1,17 +1,9 @@
 import type { WrittenFile, WrittenFileKind } from "@sugabots/contracts";
 import { cn } from "cn";
-import {
-	ChevronDown,
-	ChevronUp,
-	FileText,
-	type LucideIcon,
-	PanelsTopLeft,
-	Presentation,
-} from "lucide-react";
+import { FileText, type LucideIcon, PanelsTopLeft, Presentation } from "lucide-react";
 import { type ReactNode, Suspense, useLayoutEffect, useRef, useState } from "react";
 import { FILE_KIND_DOWNLOADS, FILE_KIND_LABELS } from "@/lib/file-kind-catalog.ts";
 import type { PageAt } from "@/lib/files.ts";
-import { FIT_HEIGHT_PX } from "@/lib/page-frame.ts";
 import { lazyNamed } from "@/routes/lazy-screen.tsx";
 import { Button } from "@/ui/button.tsx";
 import { HtmlFrame, withContentPolicy } from "./HtmlFrame.tsx";
@@ -27,9 +19,7 @@ interface WrittenFileKindView {
 	Icon: LucideIcon;
 	/** How Download saves it: as `type`, ending in `.extension`, holding `contentOf` its content. */
 	file: { extension: string; type: string; contentOf: (content: string) => string };
-	/** How wide its card among the messages may grow with its preview, as a Tailwind class. */
-	cardWidth: string;
-	/** Its content, version `at`, in a card among the messages; `undefined` while it loads. */
+	/** A preview of its content, version `at`, on a card among the messages; `undefined` while it loads. */
 	Inline: (props: InlineProps) => ReactNode;
 	/** Its content, version `at`, opened large. */
 	Full: (props: FullProps) => ReactNode;
@@ -107,8 +97,6 @@ export const FILE_KINDS: Record<WrittenFileKind, WrittenFileKindView> = {
 		label: FILE_KIND_LABELS.markdown,
 		Icon: FileText,
 		file: { ...FILE_KIND_DOWNLOADS.markdown, contentOf: (content) => content },
-		// A preview, not the document: its start, at a reading width.
-		cardWidth: "max-w-115",
 		Inline: DocumentPreview,
 		Full: DocumentFull,
 	},
@@ -116,8 +104,6 @@ export const FILE_KINDS: Record<WrittenFileKind, WrittenFileKindView> = {
 		label: FILE_KIND_LABELS.slides,
 		Icon: Presentation,
 		file: { ...FILE_KIND_DOWNLOADS.slides, formatContent: (content) => content },
-		// A preview, not the deck: its first slide, as wide as a document's preview.
-		cardWidth: "max-w-2xl",
 		Inline: DeckInline,
 		Full: DeckFull,
 	},
@@ -126,9 +112,7 @@ export const FILE_KINDS: Record<WrittenFileKind, WrittenFileKindView> = {
 		Icon: PanelsTopLeft,
 		// Opened from disk, the page still can't reach the network, as in the app's frame.
 		file: { ...FILE_KIND_DOWNLOADS.html, contentOf: withContentPolicy },
-		// The page itself, running: room for a chart or a form.
-		cardWidth: "max-w-160",
-		Inline: LivePage,
+		Inline: PagePreview,
 		Full: ({ title, content, at }) => (
 			<div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border">
 				<HtmlFrame html={content} title={title} at={at} className="min-h-0 flex-1" />
@@ -136,6 +120,9 @@ export const FILE_KINDS: Record<WrittenFileKind, WrittenFileKindView> = {
 		),
 	},
 };
+
+/** How tall a card's preview stands, whatever it shows, so every card keeps one shape. */
+const PREVIEW_HEIGHT = { className: "h-42", px: 168 } as const;
 
 /*
  * A deck is drawn by the editor's libraries, which a chat showing no deck
@@ -228,7 +215,8 @@ function DocumentStart({
 			ref={frame}
 			onClick={onOpen}
 			className={cn(
-				"h-42 w-full cursor-zoom-in overflow-hidden text-xs",
+				PREVIEW_HEIGHT.className,
+				"w-full cursor-zoom-in overflow-hidden text-xs",
 				cutOff && "mask-b-from-60%",
 			)}
 		>
@@ -240,67 +228,59 @@ function DocumentStart({
 }
 
 /**
- * A page running in place, so a chart or a form works right in the chat. One
- * taller than the frame is clipped until the member asks to see it all.
+ * A page as its card previews it: running, in a window the height of a
+ * document's preview, faded out where it is cut off. It is a picture of the
+ * page, so a pointer opens it large, where it can be used; the card's line
+ * opens it for the keyboard.
  */
-function LivePage({
+function PagePreview({
 	title,
 	content,
 	at,
+	onOpen,
 }: {
 	title: string;
 	content: string | undefined;
 	at: PageAt;
+	onOpen: () => void;
 }) {
-	const figure = useRef<HTMLDivElement>(null);
 	const [pageHeight, setPageHeight] = useState(0);
-	const [expanded, setExpanded] = useState(false);
 	if (content === undefined) return <InlineLoading />;
-	const tall = pageHeight > FIT_HEIGHT_PX.max;
-	function collapse() {
-		setExpanded(false);
-		// Clipping a long page could leave the member far below it.
-		figure.current?.scrollIntoView({ block: "nearest" });
-	}
 	return (
-		<div ref={figure} className="relative">
+		// biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: a wider place for a pointer to open the file, which the card's line opens for the keyboard.
+		<div
+			onClick={(event) => {
+				// Try again, when the page couldn't be had, is the frame's own to answer.
+				if (!(event.target as Element).closest("button")) onOpen();
+			}}
+			className={cn(
+				PREVIEW_HEIGHT.className,
+				// The page is a picture here, so it takes no pointer; the frame's own buttons still do.
+				"w-full cursor-zoom-in overflow-hidden [&_iframe]:pointer-events-none",
+				pageHeight > PREVIEW_HEIGHT.px && "mask-b-from-60%",
+			)}
+		>
 			<HtmlFrame
 				html={content}
 				title={title}
 				at={at}
 				fitHeight
-				maxHeight={expanded ? Number.POSITIVE_INFINITY : undefined}
+				maxHeight={Number.POSITIVE_INFINITY}
 				onPageHeight={setPageHeight}
 			/>
-			{tall && (
-				<div
-					className={cn(
-						"flex justify-center pb-3",
-						!expanded &&
-							"absolute inset-x-0 bottom-0 bg-gradient-to-t from-card to-transparent pt-10",
-					)}
-				>
-					<Button
-						variant="secondary"
-						size="sm"
-						onClick={expanded ? collapse : () => setExpanded(true)}
-						className="h-8 border border-border-strong bg-panel shadow-popover"
-					>
-						{expanded ? (
-							<ChevronUp aria-hidden className="size-4" />
-						) : (
-							<ChevronDown aria-hidden className="size-4" />
-						)}
-						{expanded ? "Show less" : "Show all"}
-					</Button>
-				</div>
-			)}
 		</div>
 	);
 }
 
 function InlineLoading() {
 	return (
-		<div className="grid h-42 place-content-center text-muted-foreground text-xs">Loading…</div>
+		<div
+			className={cn(
+				PREVIEW_HEIGHT.className,
+				"grid place-content-center text-muted-foreground text-xs",
+			)}
+		>
+			Loading…
+		</div>
 	);
 }
