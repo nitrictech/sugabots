@@ -8,20 +8,13 @@ import {
 	type ApprovalRule,
 	type Approved,
 	approvalRule,
+	type ComputerOperation,
 	type OrdinaryApproval,
 	proveComputerUseApproved,
 } from "../../proofs/approved.ts";
 import { type CanUseChatComputer, proveCanUseChatComputer } from "../../proofs/can-use-computer.ts";
 import { named } from "../../proofs/proof.ts";
 import { type Call, defineOperation, type ResolvedTargets } from "../operation.ts";
-
-type ComputerOperation =
-	| "computers.runCommand"
-	| "computers.readFile"
-	| "computers.writeFile"
-	| "computers.copyChatFile"
-	| "computers.shareFile"
-	| "computers.useBrowser";
 
 /**
  * A bot's work on its computer: the computer of the project its turn's chat
@@ -93,7 +86,7 @@ export const runCommand = defineOperation(
 				call,
 				approvalRule("computers.runCommand"),
 				input,
-				(canUse, approved) => computers.runCommand(canUse, approved, input),
+				(canUse, approved) => computers.runCommand(canUse, approved),
 			),
 		),
 );
@@ -107,7 +100,7 @@ export const readFile = defineOperation(
 				call,
 				approvalRule("computers.readFile"),
 				input,
-				(canUse, approved) => computers.readFile(canUse, approved, input),
+				(canUse, approved) => computers.readFile(canUse, approved),
 			),
 		),
 );
@@ -121,7 +114,7 @@ export const writeFile = defineOperation(
 				call,
 				approvalRule("computers.writeFile"),
 				input,
-				(canUse, approved) => computers.writeFile(canUse, approved, input),
+				(canUse, approved) => computers.writeFile(canUse, approved),
 			),
 		),
 );
@@ -135,7 +128,7 @@ export const copyChatFile = defineOperation(
 				call,
 				approvalRule("computers.copyChatFile"),
 				input,
-				(canUse, approved) => computers.copyChatFile(canUse, approved, input),
+				(canUse, approved) => computers.copyChatFile(canUse, approved),
 			),
 		),
 );
@@ -149,7 +142,7 @@ export const shareFile = defineOperation(
 				call,
 				approvalRule("computers.shareFile"),
 				input,
-				(canUse, approved) => computers.shareFile(canUse, approved, input),
+				(canUse, approved) => computers.shareFile(canUse, approved),
 			),
 		),
 );
@@ -168,8 +161,7 @@ export const useBrowser = defineOperation(
 				call,
 				approvalRule("computers.useBrowser"),
 				input,
-				(step, approved) => computers.useBrowser(step, approved),
-				(step) => computers.browserTarget(step, input),
+				(canUse, approved) => computers.useBrowser(canUse, approved),
 			),
 		),
 );

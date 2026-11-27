@@ -19,12 +19,10 @@ import { pageFetcher, WEB_FETCH_LIMITS } from "./fetch-page.ts";
 export interface Interface {
 	readonly fetch: <P, W, X>(
 		canFetch: CanUseWeb<P, W, typeof WEB_FETCH_TOOL>,
-		input: InputOf<"web.fetch">,
 		approved: Approved<P, X, [W], "web.fetch">,
 	) => Effect.Effect<OutputOf<"web.fetch">>;
 	readonly search: <P, W, X>(
 		canSearch: CanUseWeb<P, W, typeof WEB_SEARCH_TOOL>,
-		input: InputOf<"web.search">,
 		approved: Approved<P, X, [W], "web.search">,
 	) => Effect.Effect<OutputOf<"web.search">, ResourceHidden>;
 }
@@ -46,7 +44,7 @@ export const make = Effect.gen(function* () {
 				Effect.promise((signal) => fetchPage(url, signal)),
 			),
 
-		search: (canSearch, input) =>
+		search: (canSearch, { input }) =>
 			operation(
 				"search",
 				Effect.gen(function* () {

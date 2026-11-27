@@ -7,17 +7,13 @@ import type {
 	ProjectChat,
 	StartedChat,
 } from "@sugabots/contracts";
-import {
+import type {
 	BotHasNoModel,
-	type MessageRetryKeyConflict,
-	type ReplyTargetNotFound,
-	type UnsentAttachmentsNotFound,
+	MessageRetryKeyConflict,
+	ReplyTargetNotFound,
+	UnsentAttachmentsNotFound,
 } from "@sugabots/contracts/errors/chats";
-import {
-	type ApprovalNeeded,
-	ApprovalRefused,
-	ResourceHidden,
-} from "@sugabots/contracts/errors/proofs";
+import { ApprovalRefused, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { and, eq, isNotNull, isNull, notExists } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { query, serviceOperations, transaction } from "../../database/database.ts";
@@ -34,7 +30,7 @@ import type { Approved } from "../../proofs/approved.ts";
 import type { CanManageBot } from "../../proofs/can-manage-bot.ts";
 import type { CanManageChats } from "../../proofs/chat-permissions.ts";
 import type { IsMember } from "../../proofs/is-member.ts";
-import { type MayBrief, requireBriefDestination } from "../../proofs/may-brief.ts";
+import type { MayBrief } from "../../proofs/may-brief.ts";
 import type { CanChangeChat, CanTakePart } from "../../proofs/project-permissions.ts";
 import type { Named } from "../../proofs/proof.ts";
 import type { ReachesAutomation } from "../../proofs/reaches-automation.ts";
@@ -47,7 +43,7 @@ import { defaultProjectOf } from "../../workspaces/projects/project-reads.ts";
 import { FloorControl } from "../floor/floor-control.ts";
 import { memberColumns } from "../store/participants.ts";
 import { ChatStore } from "../store/store.ts";
-import { holdTurnOf, type FenceRefusal, Turns } from "../turns/turns.ts";
+import { type FenceRefusal, holdTurnOf, Turns } from "../turns/turns.ts";
 import { toAutomationFeed, toProjectChat } from "./chat.ts";
 import { chatTitleFrom } from "./chat-title.ts";
 import { reachedChatOfKind } from "./reached-chat.ts";
@@ -131,18 +127,13 @@ export interface Interface {
 	 */
 	readonly setResolved: <P, C, X>(
 		reach: ReachesChat<P, C>,
-		resolved: boolean,
 		canChange: CanChangeChat<P, C>,
 		approved: Approved<P, X, [C], "chats.setResolved">,
 	) => Effect.Effect<void, ResourceHidden | FenceRefusal>;
 	readonly startBriefedChat: <P, B, X>(
 		mayBrief: MayBrief<P, B>,
-		input: { title: string; brief: string },
 		approved: Approved<P, X, [B], "chats.startBriefedChat">,
-	) => Effect.Effect<
-		BotStartedChat,
-		ApprovalNeeded | ApprovalRefused | BotHasNoModel | ResourceHidden | FenceRefusal
-	>;
+	) => Effect.Effect<BotStartedChat, ApprovalRefused | FenceRefusal>;
 	/**
 	 * Records that the member has read the chat `reach` is about up to its
 	 * newest finished message. Only a chat members open; any other is hidden.
@@ -343,7 +334,7 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		startBriefedChat: (mayBrief, input, approved) =>
+		startBriefedChat: (mayBrief, approved) =>
 			operation(
 				"startBriefedChat",
 				transaction(
@@ -358,21 +349,11 @@ export const make = Effect.gen(function* () {
 							return yield* new ApprovalRefused();
 						}
 						yield* holdTurnOf(principal);
-						// Under the workspace's lock shared, which the fence took: the
-						// recipient must still go where the approval sent it.
-						yield* requireBriefDestination(mayBrief);
 						const botId = mayBrief.bot.value;
-						const [recipient] = yield* query((db) =>
-							db
-								.select({ name: bot.name, model: bot.model })
-								.from(bot)
-								.where(and(eq(bot.id, botId), eq(bot.workspaceId, mayBrief.workspace)))
-								.limit(1),
-						);
-						if (!recipient) return yield* new ResourceHidden({ resource: "bot" });
-						if (recipient.model === null) return yield* new BotHasNoModel();
+						const { title, brief } = approved.input;
 						const started = yield* chats.startBriefedChat({
-							...input,
+							title,
+							brief,
 							workspaceId: mayBrief.workspace,
 							projectId: mayBrief.project,
 							recipientBotId: botId,
@@ -384,13 +365,13 @@ export const make = Effect.gen(function* () {
 						return {
 							id: started.id,
 							title: started.title,
-							...(botId !== principal.bot && { with: recipient.name, withBotId: botId }),
+							...(botId !== principal.bot && { with: mayBrief.name, withBotId: botId }),
 						};
 					}),
 				),
 			),
 
-		setResolved: (reach, resolved, _canChange, approved) =>
+		setResolved: (reach, _canChange, approved) =>
 			operation(
 				"setResolved",
 				transaction(
@@ -398,7 +379,7 @@ export const make = Effect.gen(function* () {
 						const principal = approved.principal.value;
 						yield* holdTurnOf(principal);
 						const chat = yield* reachedChatOfKind(reach, ["project_chat"]);
-						yield* chats.setResolved(chat, resolved);
+						yield* chats.setResolved(chat, approved.input.resolved);
 					}),
 				),
 			),

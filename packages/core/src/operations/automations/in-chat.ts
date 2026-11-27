@@ -1,7 +1,6 @@
 import type { Automation, AutomationTrigger } from "@sugabots/contracts";
 import { automationsContracts } from "@sugabots/contracts/operations/automations";
 import { Effect } from "effect";
-import type { RoutineInput } from "../../chats/automations/automation.ts";
 import { ProjectAutomations } from "../../chats/automations/project-automations.ts";
 import { approvalRule, proveApproved, proveApprovedAsResolved } from "../../proofs/approved.ts";
 import { automationProject } from "../../proofs/automation-in-turn.ts";
@@ -142,10 +141,6 @@ const showAutomationAt = (place: {
 			settingsUrl: `${webAppUrl}${automationsPagePath(settingsPage, automation.id)}`,
 		});
 	});
-
-function cronRoutine(expression: string, timezone: string): RoutineInput {
-	return { kind: "routine", schedule: { repeat: "cron", expression }, timezone };
-}
 
 function triggerSummary(trigger: AutomationTrigger) {
 	switch (trigger.kind) {

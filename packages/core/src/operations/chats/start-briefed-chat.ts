@@ -1,10 +1,9 @@
 import { BotHasNoModel } from "@sugabots/contracts/errors/chats";
-import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { chatsContracts } from "@sugabots/contracts/operations/chats";
 import { Effect } from "effect";
 import { Chats } from "../../chats/chats/chats.ts";
 import { approvalRule, proveApprovedAsResolved } from "../../proofs/approved.ts";
-import { briefRecipient, proveMayBrief } from "../../proofs/may-brief.ts";
+import { withBriefRecipient } from "../../proofs/may-brief.ts";
 import { named } from "../../proofs/proof.ts";
 import { defineOperation, sameResolvedTargets } from "../operation.ts";
 

@@ -3,8 +3,7 @@ export * as TurnComputers from "./turn-computers.ts";
 import { posix } from "node:path";
 import type { BotColor } from "@sugabots/contracts";
 import { NoComputerProvider } from "@sugabots/contracts/errors/computers";
-import { ApprovalNeeded, ApprovalRefused } from "@sugabots/contracts/errors/proofs";
-import type { InputOf, OutputOf } from "@sugabots/contracts/operations";
+import type { OutputOf } from "@sugabots/contracts/operations";
 import { MAX_SHARED_FILE_MEGABYTES } from "@sugabots/contracts/operations/computers";
 import { UserText, userText } from "@sugabots/errors";
 import { Cache, Context, Effect, Layer, type Scope, Semaphore, Stream } from "effect";
@@ -79,15 +78,15 @@ export interface Interface {
 	readonly runCommand: <P, C, X>(
 		canUse: CanUseChatComputer<P, C>,
 		approved: Approved<P, X, [C], "computers.runCommand">,
-	) => Effect.Effect<OutputOf<"computers.runCommand">, NoComputerProvider | ApprovalNeeded>;
+	) => Effect.Effect<OutputOf<"computers.runCommand">, NoComputerProvider>;
 	readonly readFile: <P, C, X>(
 		canUse: CanUseChatComputer<P, C>,
 		approved: Approved<P, X, [C], "computers.readFile">,
-	) => Effect.Effect<OutputOf<"computers.readFile">, NoComputerProvider | ApprovalNeeded>;
+	) => Effect.Effect<OutputOf<"computers.readFile">, NoComputerProvider>;
 	readonly writeFile: <P, C, X>(
 		canUse: CanUseChatComputer<P, C>,
 		approved: Approved<P, X, [C], "computers.writeFile">,
-	) => Effect.Effect<OutputOf<"computers.writeFile">, NoComputerProvider | ApprovalNeeded>;
+	) => Effect.Effect<OutputOf<"computers.writeFile">, NoComputerProvider>;
 	/**
 	 * Copies a file in the chat into the chat's folder in the computer. The
 	 * file is looked up first, so an id that names none never starts the
@@ -96,7 +95,7 @@ export interface Interface {
 	readonly copyChatFile: <P, C, X>(
 		canUse: CanUseChatComputer<P, C>,
 		approved: Approved<P, X, [C], "computers.copyChatFile">,
-	) => Effect.Effect<OutputOf<"computers.copyChatFile">, NoComputerProvider | ApprovalNeeded>;
+	) => Effect.Effect<OutputOf<"computers.copyChatFile">, NoComputerProvider>;
 	/**
 	 * Attaches a file from the computer to the turn's reply, where members see
 	 * it as soon as it is. One file at a time, since each is held whole on its
@@ -105,16 +104,12 @@ export interface Interface {
 	readonly shareFile: <P, C, X>(
 		canUse: CanUseChatComputer<P, C>,
 		approved: Approved<P, X, [C], "computers.shareFile">,
-	) => Effect.Effect<OutputOf<"computers.shareFile">, ApprovalNeeded>;
-	readonly browserTarget: <P, C>(
-		step: CheckedStep<P, C>,
-		input: InputOf<"computers.useBrowser">,
-	) => Effect.Effect<ComputerApprovalTarget & BrowserTarget, ApprovalRefused>;
+	) => Effect.Effect<OutputOf<"computers.shareFile">, NoComputerProvider>;
 	/** Calls one of the browser tools in the bot's browser in the chat. */
 	readonly useBrowser: <P, C, X>(
 		canUse: CanUseChatComputer<P, C>,
 		approved: Approved<P, X, [C], "computers.useBrowser">,
-	) => Effect.Effect<OutputOf<"computers.useBrowser">, NoComputerProvider | ApprovalNeeded>;
+	) => Effect.Effect<OutputOf<"computers.useBrowser">, NoComputerProvider>;
 }
 
 export class Service extends Context.Service<Service, Interface>()("@sugabots/core/TurnComputers") {
@@ -285,92 +280,74 @@ export const make = Effect.gen(function* () {
 		forStep,
 		requireComputer: (canUse) => Effect.asVoid(stepOf(canUse)),
 
-		runCommand: ({ computer, place }, approved) =>
-			inComputer(computer, approved.computer, (opened) =>
-				opened
-					.exec(`bash -lc ${Computers.shellQuoted(approved.input.command)}`, {
-						cwd: place.folder,
-						env: { HOME: place.home },
-						timeout: `${approved.input.timeout_seconds} seconds`,
-						maxOutputCharacters: MAX_OUTPUT_CHARACTERS,
-					})
-					.pipe(
-						Effect.map((execution) => ({
-							...(execution.exitCode === null
-								? { timedOut: true as const }
-								: { exitCode: execution.exitCode }),
-							stdout: shown(execution.stdout),
-							stderr: shown(execution.stderr),
-						})),
-					),
+		runCommand: (canUse, { input: { command, timeout_seconds } }) =>
+			Effect.flatMap(stepOf(canUse), ({ computer, place }) =>
+				inComputer(computer, (opened) =>
+					opened
+						.exec(`bash -lc ${Computers.shellQuoted(command)}`, {
+							cwd: place.folder,
+							env: { HOME: place.home },
+							timeout: `${timeout_seconds} seconds`,
+							maxOutputCharacters: MAX_OUTPUT_CHARACTERS,
+						})
+						.pipe(
+							Effect.map((execution) => ({
+								...(execution.exitCode === null
+									? { timedOut: true as const }
+									: { exitCode: execution.exitCode }),
+								stdout: shown(execution.stdout),
+								stderr: shown(execution.stderr),
+							})),
+						),
+				),
 			),
 
-		readFile: ({ computer, place, acceptsImages }, approved) => {
-			const { path } = approved.input;
-			const asImage =
-				acceptsImages && IMAGE_EXTENSIONS.has(posix.extname(path).slice(1).toLowerCase());
-			const where = absolute(place, path);
-			return inComputer(computer, approved.computer, (opened) =>
-				opened
-					.readFile(where, asImage ? MAX_IMAGE_BYTES : MAX_READ_BYTES)
-					.pipe(
-						Effect.map(({ content, sizeBytes }) =>
-							asImage ? imageRead(where, content, sizeBytes) : textRead(content, sizeBytes),
+		readFile: (canUse, { input: { path } }) =>
+			Effect.flatMap(stepOf(canUse), ({ computer, place, acceptsImages }) => {
+				const asImage =
+					acceptsImages && IMAGE_EXTENSIONS.has(posix.extname(path).slice(1).toLowerCase());
+				const where = absolute(place, path);
+				return inComputer(computer, (opened) =>
+					opened
+						.readFile(where, asImage ? MAX_IMAGE_BYTES : MAX_READ_BYTES)
+						.pipe(
+							Effect.map(({ content, sizeBytes }) =>
+								asImage ? imageRead(where, content, sizeBytes) : textRead(content, sizeBytes),
+							),
 						),
-					),
-			);
-		},
+				);
+			}),
 
-		writeFile: ({ computer, place }, approved) => {
-			const { path, content } = approved.input;
-			return inComputer(computer, approved.computer, (opened) =>
-				opened
-					.writeFile(absolute(place, path), new TextEncoder().encode(content))
-					.pipe(Effect.as({ written: absolute(place, path) })),
-			);
-		},
+		writeFile: (canUse, { input: { path, content } }) =>
+			Effect.flatMap(stepOf(canUse), ({ computer, place }) =>
+				inComputer(computer, (opened) =>
+					opened
+						.writeFile(absolute(place, path), new TextEncoder().encode(content))
+						.pipe(Effect.as({ written: absolute(place, path) })),
+				),
+			),
 
-		copyChatFile: ({ canUse, computer, place }, approved) =>
-			files.read({ chatId: canUse.chat.value, fileId: approved.input.file }).pipe(
-				Effect.flatMap((found) =>
-					inComputer(computer, approved.computer, (opened) =>
-						copyChatFileInto(opened, place, found, ids),
+		copyChatFile: (canUse, { input: { file } }) =>
+			Effect.flatMap(stepOf(canUse), ({ computer, place }) =>
+				files.read({ chatId: canUse.chat.value, fileId: file }).pipe(
+					Effect.flatMap((found) =>
+						inComputer(computer, (opened) => copyChatFileInto(opened, place, found, ids)),
 					),
 				),
 			),
 
-		shareFile: ({ computer, place, attach, sharing }, approved) => {
-			const { path, name } = approved.input;
-			if (!attach) {
-				return Effect.succeed(failed(userText`Files can be shared only in a project's chats.`));
-			}
-			return inComputer(computer, approved.computer, (opened) =>
-				sharing.withPermits(1)(shareFrom(opened, absolute(place, path), name, attach)),
-			);
-		},
-
-		browserTarget: ({ computer, browser, acceptsImages }, input) =>
-			Effect.gen(function* () {
-				if (!browser || !isBrowserTool(input.tool, acceptsImages))
-					return yield* new ApprovalRefused();
-				const opened = yield* openAsApproved(computer, undefined).pipe(Effect.orDie);
-				if ("status" in opened) return yield* new ApprovalRefused();
-				const target = yield* Effect.tryPromise({
-					try: (signal) => browser.target(opened.computer, input.tool, input.arguments, signal),
-					catch: () => new ApprovalRefused(),
-				});
-				if (!target) return yield* new ApprovalRefused();
-				return {
-					...target,
-					provider: opened.providerId,
-					computer: opened.record,
-					machine: opened.computer.id,
-				};
+		shareFile: (canUse, { input: { path, name } }) =>
+			Effect.flatMap(stepOf(canUse), ({ computer, place, attach, sharing }) => {
+				if (!attach) {
+					return Effect.succeed(failed(userText`Files can be shared only in a project's chats.`));
+				}
+				return inComputer(computer, (opened) =>
+					sharing.withPermits(1)(shareFrom(opened, absolute(place, path), name, attach)),
+				);
 			}),
 
-		useBrowser: ({ computer, browser, acceptsImages }, approved) =>
-			Effect.gen(function* () {
-				const { tool, arguments: input } = approved.input;
+		useBrowser: (canUse, { input: { tool, arguments: input } }) =>
+			Effect.flatMap(stepOf(canUse), ({ browser, acceptsImages }) => {
 				if (!browser || !isBrowserTool(tool, acceptsImages)) {
 					return failed(userText`There is no browser tool by that name.`);
 				}
