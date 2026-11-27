@@ -14,6 +14,18 @@
 -- each thread takes its members, messages, reads and files by their foreign
 -- keys, and `thread_blob_deletion` queues its folder, `threads/<id>`, which
 -- follows every chat's folder to `chats/<id>` below.
+-- The foreign keys still cascade and queue blob deletions. Index the
+-- referencing columns so each cascade can find its rows without a table scan.
+CREATE INDEX "message_turn_idx" ON "message" ("turn_id") WHERE "turn_id" is not null;--> statement-breakpoint
+CREATE INDEX "migration_tool_call_chat_idx" ON "tool_call" ("thread_id") WHERE "thread_id" IS NOT NULL;--> statement-breakpoint
+CREATE INDEX "migration_message_reply_idx" ON "message" ("reply_to_message_id") WHERE "reply_to_message_id" IS NOT NULL;--> statement-breakpoint
+CREATE INDEX "migration_thread_read_chat_idx" ON "thread_read" ("thread_id") WHERE "thread_id" IS NOT NULL;--> statement-breakpoint
+CREATE INDEX "migration_collaboration_parent_idx" ON "collaboration" ("parent_thread_id") WHERE "parent_thread_id" IS NOT NULL;--> statement-breakpoint
+CREATE INDEX "migration_thread_participant_chat_idx" ON "thread_participant" ("thread_id") WHERE "thread_id" IS NOT NULL;--> statement-breakpoint
+CREATE INDEX "migration_thread_summary_source_idx" ON "thread_summary" ("source_message_id") WHERE "source_message_id" IS NOT NULL;--> statement-breakpoint
+CREATE INDEX "migration_routine_chat_idx" ON "routine" ("chat_id") WHERE "chat_id" IS NOT NULL;--> statement-breakpoint
+CREATE INDEX "migration_artifact_chat_idx" ON "artifact" ("created_in_thread_id") WHERE "created_in_thread_id" IS NOT NULL;--> statement-breakpoint
+CREATE INDEX "migration_thread_file_tool_call_idx" ON "thread_file" ("tool_call_id") WHERE "tool_call_id" IS NOT NULL;--> statement-breakpoint
 DELETE FROM "thread" WHERE "type" = 'direct';--> statement-breakpoint
 DROP TABLE "direct_member";--> statement-breakpoint
 ALTER TABLE "thread" DROP CONSTRAINT "thread_direct_valid";--> statement-breakpoint
@@ -3249,4 +3261,183 @@ ALTER TABLE "notification_delivery" ADD COLUMN "claimed_until" timestamp with ti
 UPDATE "notification_delivery" SET "sent_at" = "created_at";--> statement-breakpoint
 CREATE INDEX "notification_delivery_unsent_idx" ON "notification_delivery" ("created_at") WHERE "sent_at" is null;--> statement-breakpoint
 CREATE INDEX "pending_notification_due_idx" ON "pending_notification" ("due_at","id");--> statement-breakpoint
-ALTER TABLE "pending_notification" ADD CONSTRAINT "pending_notification_chat_id_chat_id_fkey" FOREIGN KEY ("chat_id") REFERENCES "chat"("id") ON DELETE CASCADE;
+ALTER TABLE "pending_notification" ADD CONSTRAINT "pending_notification_chat_id_chat_id_fkey" FOREIGN KEY ("chat_id") REFERENCES "chat"("id") ON DELETE CASCADE;--> statement-breakpoint
+-- ## Turn lookups indexed
+-- The sweep for lost cancels reads only turns asked to end.
+CREATE INDEX "turn_end_requested_idx" ON "turn" ("status","finished_at") WHERE "end_requested" is not null;--> statement-breakpoint
+-- ## Ended sessions tell their streams
+-- A member's streams and desktop viewers end with the session they were opened
+-- with. Deleting a session, however it goes (signing out, revoking it,
+-- resetting a password, or with its member), stores `session.ended` on the
+-- member's stream in the same transaction, and notifies every process's event
+-- relay, which Postgres sends once it commits.
+--
+-- Before a transaction stores events, it locks their streams with
+-- `lock_event_streams`, as the event outbox does too, so each stream's events
+-- commit in the order of their `seq`. It takes a transaction's stream locks in
+-- one order, by name, and lists them in the transaction's
+-- `sugabots.locked_streams` setting: locking a stream that sorts before one it
+-- already holds fails at once, rather than waiting on a transaction that may
+-- be waiting on this one.
+CREATE FUNCTION lock_event_streams(streams text[]) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE
+	locked text[] := coalesce(string_to_array(nullif(current_setting('sugabots.locked_streams', true), ''), ','), '{}');
+	last_locked text := (SELECT max(held COLLATE "C") FROM unnest(locked) AS held);
+	to_lock text[];
+	next_stream text;
+BEGIN
+	SELECT coalesce(array_agg(wanted ORDER BY wanted COLLATE "C"), '{}') INTO to_lock
+	FROM (SELECT DISTINCT wanted FROM unnest(streams) AS wanted) AS distinct_streams
+	WHERE NOT wanted = ANY (locked);
+	IF to_lock[1] COLLATE "C" < last_locked THEN
+		RAISE EXCEPTION 'Locking event stream % after % would take a transaction''s stream locks out of order',
+			to_lock[1], last_locked;
+	END IF;
+	FOREACH next_stream IN ARRAY to_lock LOOP
+		PERFORM pg_advisory_xact_lock(hashtextextended(next_stream, 0));
+	END LOOP;
+	IF cardinality(to_lock) > 0 THEN
+		PERFORM set_config('sugabots.locked_streams', array_to_string(locked || to_lock, ','), true);
+	END IF;
+END;
+$$;--> statement-breakpoint
+CREATE FUNCTION publish_ended_sessions() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+	stored record;
+BEGIN
+	PERFORM lock_event_streams(ARRAY(SELECT 'member:' || "member_id"::text FROM ended_sessions));
+	FOR stored IN
+		INSERT INTO "event" ("stream", "type", "payload")
+		SELECT 'member:' || "member_id"::text, 'session.ended',
+			jsonb_build_object('v', 1, 'type', 'session.ended', 'sessionId', "id"::text)
+		FROM ended_sessions
+		RETURNING "seq", "stream"
+	LOOP
+		PERFORM pg_notify('sugabots_events', json_build_object('from', 'database', 'stream', stored."stream", 'seq', stored."seq")::text);
+	END LOOP;
+	RETURN NULL;
+END;
+$$;--> statement-breakpoint
+CREATE TRIGGER session_ended
+AFTER DELETE ON "session"
+REFERENCING OLD TABLE AS ended_sessions
+FOR EACH STATEMENT EXECUTE FUNCTION publish_ended_sessions();
+--> statement-breakpoint
+-- ## Private bots
+-- A bot may be private: reached only by its members, as a private project
+-- is. The owner and admins are members of every private bot, as of every
+-- project members made, so `bot_member` is the whole list of who reaches one.
+CREATE TABLE "bot_member" (
+	"id" uuid PRIMARY KEY DEFAULT uuidv7(),
+	"workspace_id" uuid NOT NULL,
+	"bot_id" uuid NOT NULL,
+	"member_id" uuid NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE UNIQUE INDEX "bot_member_idx" ON "bot_member" ("bot_id","member_id");--> statement-breakpoint
+CREATE INDEX "bot_member_member_id_idx" ON "bot_member" ("member_id");--> statement-breakpoint
+ALTER TABLE "bot_member" ADD CONSTRAINT "bot_member_bot_workspace_fkey" FOREIGN KEY ("bot_id","workspace_id") REFERENCES "bot"("id","workspace_id") ON DELETE CASCADE;--> statement-breakpoint
+ALTER TABLE "bot_member" ADD CONSTRAINT "bot_member_membership_fkey" FOREIGN KEY ("workspace_id","member_id") REFERENCES "membership"("workspace_id","member_id") ON DELETE CASCADE;--> statement-breakpoint
+ALTER TABLE "bot" DROP CONSTRAINT "bot_visibility_check", ADD CONSTRAINT "bot_visibility_check" CHECK ("visibility" in ('public', 'private', 'personal'));--> statement-breakpoint
+-- Serialises every write that decides whether an administrator is in a private bot, as `lock_project_membership` does for projects.
+CREATE FUNCTION lock_bot_membership(workspace uuid) RETURNS void
+LANGUAGE sql AS $$
+	SELECT pg_advisory_xact_lock(hashtext('bot_membership:' || workspace::text));
+$$;--> statement-breakpoint
+CREATE FUNCTION add_administrators_to_private_bot() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+	PERFORM lock_bot_membership(NEW."workspace_id");
+	INSERT INTO "bot_member" ("workspace_id", "bot_id", "member_id")
+	SELECT NEW."workspace_id", NEW."id", "member_id"
+	FROM "membership"
+	WHERE "workspace_id" = NEW."workspace_id" AND "role" IN ('owner', 'admin') AND NOT "leaving"
+	ON CONFLICT ("bot_id", "member_id") DO NOTHING;
+	RETURN NULL;
+END;
+$$;--> statement-breakpoint
+CREATE TRIGGER bot_administrators
+AFTER INSERT OR UPDATE OF "visibility" ON "bot"
+FOR EACH ROW WHEN (NEW."visibility" = 'private')
+EXECUTE FUNCTION add_administrators_to_private_bot();--> statement-breakpoint
+-- Only adds: somebody demoted keeps the private bots they are in.
+CREATE FUNCTION add_new_administrator_to_private_bots() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+	PERFORM lock_bot_membership(NEW."workspace_id");
+	INSERT INTO "bot_member" ("workspace_id", "bot_id", "member_id")
+	SELECT NEW."workspace_id", "id", NEW."member_id"
+	FROM "bot"
+	WHERE "workspace_id" = NEW."workspace_id" AND "visibility" = 'private'
+	ON CONFLICT ("bot_id", "member_id") DO NOTHING;
+	RETURN NULL;
+END;
+$$;--> statement-breakpoint
+CREATE TRIGGER administrator_private_bots
+AFTER INSERT OR UPDATE OF "role" ON "membership"
+FOR EACH ROW WHEN (NEW."role" IN ('owner', 'admin') AND NOT NEW."leaving")
+EXECUTE FUNCTION add_new_administrator_to_private_bots();--> statement-breakpoint
+-- A `shared` `pod`'s bots become private, its people their members, and
+-- nobody else: a creator who had left the `pod` stays out (the trigger above
+-- adds the owner and admins, who were in every `shared` `pod`). Each stays in
+-- the private project its `pod` became, so its own chats, files, connectors
+-- and automations, in its default project, are reached by those who reached
+-- them before, and nobody else.
+UPDATE "bot" SET "visibility" = 'private' WHERE "in_shared_pod";--> statement-breakpoint
+INSERT INTO "bot_member" ("workspace_id", "bot_id", "member_id")
+SELECT b."workspace_id", b."id", pm."member_id"
+FROM "bot" b
+INNER JOIN "project_bot" pb ON pb."bot_id" = b."id"
+INNER JOIN "project" p ON p."id" = pb."project_id" AND p."default_of_bot_id" IS NULL
+INNER JOIN "project_member" pm ON pm."project_id" = p."id"
+WHERE b."in_shared_pod"
+ON CONFLICT ("bot_id", "member_id") DO NOTHING;--> statement-breakpoint
+-- A bot's own connectors stay off in each project but its default one until
+-- one of that project's managers turns them on there, for the address each
+-- has then, numbered by its address revision, which every change of address
+-- raises.
+ALTER TABLE "connector" ADD COLUMN "address_revision" integer DEFAULT 1 NOT NULL;--> statement-breakpoint
+CREATE TABLE "project_bot_connector" (
+	"workspace_id" uuid NOT NULL,
+	"project_id" uuid NOT NULL,
+	"bot_id" uuid NOT NULL,
+	"connector_id" uuid NOT NULL,
+	"address_revision" integer NOT NULL,
+	"turned_on_by_id" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "project_bot_connector_pkey" PRIMARY KEY("project_id","connector_id")
+);
+--> statement-breakpoint
+CREATE INDEX "project_bot_connector_connector_id_idx" ON "project_bot_connector" ("connector_id");--> statement-breakpoint
+ALTER TABLE "project_bot_connector" ADD CONSTRAINT "project_bot_connector_turned_on_by_id_member_id_fkey" FOREIGN KEY ("turned_on_by_id") REFERENCES "member"("id") ON DELETE SET NULL;--> statement-breakpoint
+ALTER TABLE "project_bot_connector" ADD CONSTRAINT "project_bot_connector_project_bot_fkey" FOREIGN KEY ("project_id","bot_id") REFERENCES "project_bot"("project_id","bot_id") ON DELETE CASCADE;--> statement-breakpoint
+ALTER TABLE "project_bot_connector" ADD CONSTRAINT "project_bot_connector_connector_workspace_fkey" FOREIGN KEY ("connector_id","workspace_id") REFERENCES "connector"("id","workspace_id") ON DELETE CASCADE;--> statement-breakpoint
+-- A `shared` `pod`'s bots used their own connectors in the `pod`, so each
+-- stays on in the private project the `pod` became.
+INSERT INTO "project_bot_connector" ("workspace_id", "project_id", "bot_id", "connector_id", "address_revision")
+SELECT b."workspace_id", pb."project_id", b."id", c."id", c."address_revision"
+FROM "bot" b
+INNER JOIN "project_bot" pb ON pb."bot_id" = b."id"
+INNER JOIN "project" p ON p."id" = pb."project_id" AND p."default_of_bot_id" IS NULL
+INNER JOIN "project" own ON own."default_of_bot_id" = b."id"
+INNER JOIN "connector" c ON c."project_id" = own."id"
+WHERE b."in_shared_pod";--> statement-breakpoint
+ALTER TABLE "bot" DROP COLUMN "in_shared_pod";
+--> statement-breakpoint
+-- ## Approval notifications found by their call
+-- Deleting a tool call deletes the notifications asking to approve it.
+CREATE INDEX "notification_delivery_approval_call_idx" ON "notification_delivery" ("approval_call_id");
+--> statement-breakpoint
+-- Build indexes whose keys are ready after the bulk writes.
+DROP INDEX "message_run_idx";--> statement-breakpoint
+CREATE UNIQUE INDEX "message_run_idx" ON "message" ("run_id") WHERE "run_id" is not null;--> statement-breakpoint
+DROP INDEX "tool_call_sdk_call_idx";--> statement-breakpoint
+CREATE UNIQUE INDEX "tool_call_step_call_idx" ON "tool_call" ("turn_id","step","sdk_tool_call_id");--> statement-breakpoint
+CREATE UNIQUE INDEX "tool_call_unstepped_call_idx" ON "tool_call" ("turn_id","sdk_tool_call_id") WHERE "step" is null;--> statement-breakpoint
+CREATE INDEX "tool_call_pending_approval_age_idx" ON "tool_call" (coalesce("approval_asked_at", "started_at")) WHERE "approval_status" = 'pending';--> statement-breakpoint
+DROP INDEX "migration_tool_call_chat_idx";--> statement-breakpoint
+DROP INDEX "migration_message_reply_idx";--> statement-breakpoint
+DROP INDEX "migration_thread_read_chat_idx";--> statement-breakpoint
+DROP INDEX "migration_thread_participant_chat_idx";--> statement-breakpoint
+DROP INDEX "migration_file_tool_call_idx";
