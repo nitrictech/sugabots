@@ -613,7 +613,7 @@ export const botsServiceMistakes = named(
 				yield* botsService.beginRemoval(canRestrict);
 
 				// A bot changed with the proof that an admin may restrict it, which changes nothing of it.
-				// @ts-expect-error TS2741 [required in type 'CanManageBot<NameA, NameC>']
+				// @ts-expect-error TS2345 [Argument of type 'CanRestrictBot<NameA, NameC>' is not assignable]
 				yield* botsService.update(canRestrict, {});
 
 				// A bot pinned for one principal with another's proof that it reaches it.
@@ -633,24 +633,18 @@ export const botDeletionMistakes = underWorkspaceLock(principal, "workspace", (l
 	named(otherPrincipal, "bot", (other, bot) =>
 		Effect.gen(function* () {
 			const canManage = yield* proveCanManageBot(lock.principal, bot);
-			const canRestrict = yield* proveCanRestrictBot(lock.principal, bot);
 			const managedOutside = yield* proveCanManageBot(other, bot);
 
-			// A bot deleted with an authority proved for a principal named outside the lock.
-			// @ts-expect-error TS2345 [Argument of type 'CanManageBot<NameA, NameB>' is not assignable to parameter of type 'CanManageBot<P, NameB> | CanRestrictBot<P, NameB>']
-			yield* proveCanDeleteBot(lock, managedOutside);
+			// A bot's computer use changed with a reach proof for a principal named outside the lock.
+			// @ts-expect-error TS2345 [Argument of type 'CanManageBot<NameA, NameB>' is not assignable to parameter of type 'CanManageBot<P, NameB>']
+			yield* botsService.update(yield* proveCanChangeBotReach(lock, managedOutside), {
+				usesComputer: true,
+			});
 
-			// A bot's computer use changed with no proof made under its workspace's lock.
-			// @ts-expect-error TS2741 [required in type 'CanChangeBotReach<P, NameB>']
-			yield* botsService.update(canManage, { usesComputer: true }, canManage);
-
-			yield* botsService.beginRemoval(yield* proveCanDeleteBot(lock, canManage));
-			yield* botsService.beginRemoval(yield* proveCanDeleteBot(lock, canRestrict));
-			yield* botsService.update(
-				canManage,
-				{ usesComputer: true },
-				yield* proveCanChangeBotReach(lock, canManage),
-			);
+			yield* botsService.beginRemoval(yield* proveCanDeleteBot(lock, bot));
+			yield* botsService.update(yield* proveCanChangeBotReach(lock, canManage), {
+				usesComputer: true,
+			});
 		}),
 	),
 );
