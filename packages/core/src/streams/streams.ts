@@ -9,7 +9,7 @@ import {
 	streamEvent,
 	workspaceStream,
 } from "@sugabots/contracts";
-import type { Delivery } from "@sugabots/contracts/operations/events";
+import type { Delivery, StreamCursor } from "@sugabots/contracts/operations/events";
 import { eq } from "drizzle-orm";
 import {
 	Cause,
@@ -99,7 +99,8 @@ export interface Interface {
 	 * scope is open and the follower may (see {@link Following}). Listens before
 	 * it first proves, so no change of reach slips between; a first refusal
 	 * fails it. The stream it returns ends once it must, dropping whatever it
-	 * hadn't sent; a resume point that is gone gets a `reset` first.
+	 * hadn't sent. A `reset` asks the client to refetch when its resume point
+	 * is gone or the missed events exceed the replay limit.
 	 */
 	readonly follow: <E>(following: Following<E>) => Effect.Effect<Running<Delivery>, E, Scope.Scope>;
 	/**
@@ -169,8 +170,8 @@ export interface Following<E> {
 	/** Who follows it: the end or expiry of their session ends it. */
 	readonly principal: MemberSession;
 	readonly stream: EventStream;
-	/** The client's resume point: the `seq` of the last durable event it heard. */
-	readonly since: number | undefined;
+	/** The client's resume point, from a durable event, ready, or reset. */
+	readonly since: StreamCursor | undefined;
 	/**
 	 * The workspace whose changes of reach make it prove again, found before it
 	 * first proves; none for a member's own stream, which every proof lets
@@ -202,6 +203,8 @@ const READ_AHEAD = 16;
 /** How many stored events a stream, or a watcher, reads at a time. */
 const BATCH = 100;
 
+const SNAPSHOT_TIMEOUT = Duration.seconds(2);
+
 /**
  * How many events that aren't stored, such as a reply's text as it is written,
  * a stream holds for a client that isn't taking them; past that they are
@@ -232,6 +235,11 @@ export const make = Effect.gen(function* () {
 	const { catchUp } = yield* Timing;
 	const checkInterval = Duration.toMillis(catchUp) / 2;
 	const operation = yield* serviceOperations<Interface>("Streams");
+
+	const snapshot = (streams: readonly EventStream[]) =>
+		Effect.promise((signal) => store.latest(streams, signal)).pipe(
+			Effect.timeoutOrElse({ duration: SNAPSHOT_TIMEOUT, orElse: () => Effect.undefined }),
+		);
 
 	/**
 	 * Hands each delivery on `stream` to `heard` as the bus makes it, never
@@ -276,25 +284,17 @@ export const make = Effect.gen(function* () {
 			);
 		});
 
-	/** The `seq` of the newest event on each of `streams`, from which reading them begins. */
-	const latestOn = (streams: ReadonlyArray<EventStream>) =>
-		Effect.forEach(streams, (stream) =>
-			Effect.map(
-				Effect.promise(() => store.latest(stream)),
-				(since) => [stream, since] as const,
-			),
-		).pipe(Effect.map((entries) => new Map<EventStream, number>(entries)));
-
 	/** Events stored on `feeds` since each one's `since`, in `seq` order, moving each `since` on. */
 	const readOn = (
 		feeds: Map<EventStream, number>,
 		types: (stream: EventStream) => ReadonlyArray<DurableEventType> | undefined,
 	) =>
 		Effect.map(
-			Effect.promise(() =>
+			Effect.promise((signal) =>
 				store.following(
 					[...feeds].map(([stream, since]) => ({ stream, since, types: types(stream) })),
 					BATCH,
+					signal,
 				),
 			),
 			(rows) => {
@@ -514,8 +514,11 @@ export const make = Effect.gen(function* () {
 							const { event } = delivery;
 							const controls =
 								(listened === reach && event.type === "reach.changed") ||
-								(listened === own && event.type === "session.ended");
+								(listened === own &&
+									event.type === "session.ended" &&
+									endsSession(event, principal));
 							if (controls) life.onEvent(event, delivery.seq);
+							if (listened !== stream && !controls) return;
 							if (delivery.seq !== undefined) {
 								wakeToRead();
 							} else if (listened === stream && unstoredHeld < UNSTORED_HELD) {
@@ -526,29 +529,53 @@ export const make = Effect.gen(function* () {
 						life.stop,
 					);
 				}
-				// Read from where the client left off, or what is stored next, and the
-				// control streams from now: listening began first, so nothing between is missed.
-				const resumes =
-					since !== undefined && (yield* Effect.promise(() => store.has(stream, since)));
-				const feeds = yield* latestOn([stream, ...controlStreams]);
-				if (resumes) feeds.set(stream, since);
-				const watcherControls = yield* latestOn(controlStreams);
+				const endStream = () =>
+					Effect.as(life.end, { stream: Stream.empty, ended: Deferred.await(life.ended) });
+				const reached = yield* operation("follow", prove);
+				if (!listensWhereProved(reached, workspace)) return yield* endStream();
+				const starts = yield* snapshot([stream, ...controlStreams]);
+				const start = starts?.get(stream);
+				if (starts === undefined || start === undefined) return yield* endStream();
+				const startPosition = EventStore.afterCursor(start);
+				const feeds = new Map(
+					[...starts].map(([stream, cursor]) => [stream, EventStore.afterCursor(cursor)]),
+				);
+				const watcherControls = new Map(
+					[...feeds].filter(([feed]) => controlStreams.includes(feed)),
+				);
+				// Changes that committed before the snapshot may be behind its control cursors.
 				const first = yield* operation("follow", prove);
 				const outbox = yield* Queue.bounded<Delivery, Cause.Done>(READ_AHEAD);
 				const expiresAt = yield* operation("follow", expiryOf(principal));
-				if (expiresAt === undefined || !listensWhereProved(first, workspace)) {
-					yield* life.end;
-					return { stream: Stream.empty, ended: Deferred.await(life.ended) };
-				}
+				if (expiresAt === undefined || !listensWhereProved(first, workspace))
+					return yield* endStream();
+				const replay =
+					since === undefined
+						? undefined
+						: yield* Effect.promise((signal) =>
+								store.replayPage(
+									{
+										stream,
+										cursor: since,
+										through: startPosition,
+									},
+									BATCH,
+									signal,
+								),
+							);
+				if (replay && since !== undefined) feeds.set(stream, EventStore.afterCursor(since));
+
+				// Both carry where the stream starts, so a client cut off before
+				// anything else arrives resumes from there.
 				if (since === undefined) {
 					// Where the stream starts is known: whatever the client fetched before
 					// this, it fetches again, and what changes after arrives here.
-					yield* Queue.offer(outbox, { event: streamEvent("ready") });
-				} else if (!resumes) {
-					// The resume point is gone, or was never this stream's: start again.
-					yield* Queue.offer(outbox, { event: streamEvent("reset") });
+					yield* Queue.offer(outbox, { seq: start, event: streamEvent("ready") });
+				} else if (!replay) {
+					yield* Queue.offer(outbox, { seq: start, event: streamEvent("reset") });
 				}
 				let current = first;
+				let lastSentPosition = since === undefined ? startPosition : EventStore.afterCursor(since);
 				const proveForSending = (seq?: number) =>
 					Effect.map(life.proveAgain(seq), (exit) => {
 						if (Exit.isFailure(exit)) return false;
@@ -588,24 +615,66 @@ export const make = Effect.gen(function* () {
 					});
 				const send = (outcome: Outcome) =>
 					Effect.gen(function* () {
-						if (outcome.kind === "send") yield* Queue.offer(outbox, outcome.delivery);
+						if (outcome.kind === "send") {
+							yield* Queue.offer(outbox, outcome.delivery);
+							if (typeof outcome.delivery.seq === "number") lastSentPosition = outcome.delivery.seq;
+						}
 						return outcome.kind !== "end";
 					});
+				const sendStored = Effect.fnUntraced(function* (rows: readonly EventStore.StoredOn[]) {
+					for (const row of rows) {
+						const outcome =
+							row.stream === stream ? yield* decide(row) : yield* control(row.event, row.seq);
+						if (!(yield* send(outcome))) return false;
+					}
+					return true;
+				});
 				/** Reads what is stored since it last read, in `seq` order, until none is left. */
 				const readStored = Effect.gen(function* () {
 					while (true) {
 						const rows = yield* readOn(feeds, (feed) =>
 							feed === stream ? undefined : CONTROL_EVENT_TYPES,
 						);
-						for (const row of rows) {
-							const outcome =
-								row.stream === stream ? yield* decide(row) : yield* control(row.event, row.seq);
-							if (!(yield* send(outcome))) return false;
-						}
+						if (!(yield* sendStored(rows))) return false;
 						if (rows.length < BATCH) return true;
 					}
 				});
+				const sendReplay = Effect.fnUntraced(function* (firstPage: readonly EventStore.StoredOn[]) {
+					let page = firstPage;
+					while (true) {
+						for (const row of page) feeds.set(row.stream, row.seq);
+						if (!(yield* sendStored(page))) return false;
+						const position = feeds.get(stream) ?? startPosition;
+						if (page.length < BATCH || position >= startPosition) {
+							// Filtered events still need a cursor so the next reconnect starts past them.
+							if (position > lastSentPosition) {
+								yield* Queue.offer(outbox, { seq: position, event: streamEvent("ready") });
+							}
+							return true;
+						}
+						const next = yield* Effect.promise((signal) =>
+							store.replayPage(
+								{
+									feed: { stream, since: position },
+									through: startPosition,
+								},
+								BATCH,
+								signal,
+							),
+						);
+						if (!next) {
+							const starts = yield* snapshot([stream]);
+							const cursor = starts?.get(stream);
+							if (cursor === undefined || !(yield* proveForSending())) return false;
+							feeds.set(stream, EventStore.afterCursor(cursor));
+							yield* Queue.offer(outbox, { seq: cursor, event: streamEvent("reset") });
+							return true;
+						}
+						page = next;
+					}
+				});
 				const sending = Effect.gen(function* () {
+					if (replay && !(yield* sendReplay(replay))) return;
 					wakeToRead();
 					while (true) {
 						const next = yield* Queue.take(woken);
@@ -655,7 +724,15 @@ export const make = Effect.gen(function* () {
 					},
 					life.stop,
 				);
-				const controls = yield* latestOn([reach, own]);
+				yield* operation("keep", prove);
+				const starts = yield* snapshot([reach, own]);
+				if (starts === undefined) {
+					yield* life.end;
+					return Effect.void;
+				}
+				const controls = new Map(
+					[...starts].map(([stream, cursor]) => [stream, EventStore.afterCursor(cursor)]),
+				);
 				yield* operation("keep", prove);
 				const expiresAt = yield* operation("keep", expiryOf(principal));
 				if (expiresAt === undefined) return Effect.void;

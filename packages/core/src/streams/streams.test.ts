@@ -10,8 +10,20 @@ import {
 } from "@sugabots/contracts";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import type { Delivery } from "@sugabots/contracts/operations/events";
-import { and, eq, sql } from "drizzle-orm";
-import { Clock, Duration, Effect, Exit, Fiber, Layer, Queue, Scope, Stream } from "effect";
+import { and, eq, gt, sql } from "drizzle-orm";
+import {
+	Clock,
+	ConfigProvider,
+	Duration,
+	Effect,
+	Exit,
+	Fiber,
+	Layer,
+	ManagedRuntime,
+	Queue,
+	Scope,
+	Stream,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import {
@@ -24,14 +36,20 @@ import {
 	seedWorkspace,
 } from "../authentication/seed.test-support.ts";
 import { chatServicesForTests } from "../chats/testing.ts";
-import { query, transaction } from "../database/database.ts";
+import { runningTurns } from "../chats/turns/testing.ts";
+import { Database, effectRunner, query, transaction } from "../database/database.ts";
 import { Audience } from "../database/events/audience.ts";
 import { EventBus } from "../database/events/bus.ts";
 import { EventOutbox } from "../database/events/outbox.ts";
 import { EventStore } from "../database/events/store.ts";
-import { inMemoryEventStore } from "../database/events/testing.ts";
-import { projectMember, session } from "../database/schema.ts";
-import { closeDatabase, holdTransaction, onDatabase, runOnPostgres } from "../database/testing.ts";
+import { bot, event, projectMember, session } from "../database/schema.ts";
+import {
+	closeDatabase,
+	holdTransaction,
+	onDatabase,
+	runOnPostgres,
+	testInfrastructure,
+} from "../database/testing.ts";
 import type { Operations } from "../operations/registry.ts";
 import {
 	type CallOperation,
@@ -43,16 +61,19 @@ import type { MemberSession } from "../principal.ts";
 import { authenticators, principals } from "../proofs/world.test-support.ts";
 import { Streams } from "./streams.ts";
 
-async function observeWatcherSleeps(clock: Clock.Clock) {
-	const sleeps = await Effect.runPromise(Queue.unbounded<Duration.Duration>());
+async function observeWatcherSleeps(clock: Clock.Clock, catchUp: Duration.Input) {
+	const checkInterval = Duration.toMillis(catchUp) / 2;
+	const sleeps = await Effect.runPromise(Queue.unbounded<void>());
 	return {
 		clock: {
 			...clock,
 			sleep: (duration) =>
-				Effect.forkChild(clock.sleep(duration), { startImmediately: true }).pipe(
-					Effect.tap(() => Queue.offer(sleeps, duration)),
-					Effect.flatMap(Fiber.join),
-				),
+				Duration.toMillis(duration) === checkInterval
+					? Effect.forkChild(clock.sleep(duration), { startImmediately: true }).pipe(
+							Effect.tap(() => Queue.offer(sleeps, undefined)),
+							Effect.flatMap(Fiber.join),
+						)
+					: clock.sleep(duration),
 		} satisfies Clock.Clock,
 		clear: () => Effect.runPromise(Queue.clear(sleeps)),
 		// Session expiry and reach catch-up each schedule a sleep when the watcher starts.
@@ -82,7 +103,7 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 	const subscribed = new Map<EventStream, number>();
 	/** What waits for a stream's last subscription to end. */
 	const awaitingNone = new Map<EventStream, Array<() => void>>();
-	const inProcess = EventBus.inProcess({ store: inMemoryEventStore() });
+	const inProcess = EventBus.inProcess();
 	const bus: EventBus.Interface = {
 		...inProcess,
 		async *subscribe(stream, options) {
@@ -125,7 +146,7 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 		}));
 		clock = await Effect.runPromise(Scope.provide(TestClock.make(), clockScope));
 		await Effect.runPromise(clock.setTime(Date.UTC(2000, 0, 1)));
-		watcherSleeps = await observeWatcherSleeps(clock);
+		watcherSleeps = await observeWatcherSleeps(clock, catchUp);
 		({ follow: followOnTestClock } = await servedRegistry({
 			chats,
 			bus: Layer.succeed(EventBus.Service, bus),
@@ -141,7 +162,7 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 				),
 			);
 		outbox = await outboxOver(bus);
-		unheard = await outboxOver(EventBus.inProcess({ store: inMemoryEventStore() }));
+		unheard = await outboxOver(EventBus.inProcess());
 		stored = await runOnPostgres(EventStore.make);
 	});
 
@@ -247,11 +268,512 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 		});
 		onTestFinished(() => chat.close());
 
-		expect(await chat.next()).toEqual({ event: streamEvent("ready") });
+		expect(await chat.next()).toEqual({
+			seq: (await stored.latest([chatStream(world.chat)])).get(chatStream(world.chat)),
+			event: streamEvent("ready"),
+		});
 		const changed = streamEvent("chat.changed", { chatId: world.chat });
 		await commit(chatStream(world.chat), changed);
 		const next = await chat.next();
 		expect(next !== "ended" && next.event).toEqual(changed);
+	});
+
+	it("does not query for unrelated events on a chat follower's workspace stream", async () => {
+		const workspace = await seedWorkspace();
+		const owner = await seedMember(workspace, "owner");
+		const lead = await seedBot(workspace, { createdById: owner });
+		const chatId = await seedProjectChat(workspace, lead.defaultProject, owner);
+		const workspaceFeed = workspaceStream(workspace);
+		const initialRead = Promise.withResolvers<void>();
+		const workspaceEventHandled = Promise.withResolvers<void>();
+		let reads = 0;
+		const { follow: start } = await servedRegistry({
+			clock,
+			eventStore: {
+				...stored,
+				following: (...args) => {
+					reads += 1;
+					initialRead.resolve();
+					return stored.following(...args);
+				},
+			},
+			bus: Layer.succeed(EventBus.Service, {
+				...bus,
+				async *subscribe(stream, options) {
+					for await (const delivery of bus.subscribe(stream, options)) {
+						yield delivery;
+						if (stream === workspaceFeed) workspaceEventHandled.resolve();
+					}
+				},
+			}),
+		});
+		const chat = await pastReady(start)(await signedIn.member(owner), "events.followChat", {
+			chatId,
+		});
+		await initialRead.promise;
+		const readsBefore = reads;
+
+		await commit(workspaceFeed, Audience.forWorkspace(streamEvent("chat.changed", { chatId })));
+		await workspaceEventHandled.promise;
+		const delta = streamEvent("message.delta", {
+			chatId,
+			messageId: randomUUID(),
+			offset: 0,
+			text: "Hello",
+			execution: 1,
+		});
+		await bus.publish(chatStream(chatId), delta);
+
+		expect(await chat.next()).toEqual({ event: delta });
+		expect(reads).toBe(readsBefore);
+	});
+
+	it("resumes from ready when the event table was empty", async () => {
+		const world = await staffed();
+		const ed = await signedIn.member(world.ed);
+		await stored.prune(new Date(Date.now() + 60_000));
+		const first = await follow(ed, "events.followChat", { chatId: world.chat });
+		const ready = await first.next();
+		await first.close();
+		const changed = streamEvent("chat.changed", { chatId: world.chat });
+		await commit(chatStream(world.chat), changed);
+
+		const since = ready === "ended" ? undefined : ready.seq;
+		const resumed = await follow(ed, "events.followChat", { chatId: world.chat, since });
+		onTestFinished(() => resumed.close());
+
+		expect(since).toBeDefined();
+		const next = await resumed.next();
+		expect(next !== "ended" && next.event).toEqual(changed);
+	});
+
+	it("resets a stream that started empty once what was stored on it while away is pruned", async () => {
+		const world = await staffed();
+		const ed = await signedIn.member(world.ed);
+		await commit(workspaceStream(world.workspace), jChanged(world));
+		const first = await follow(ed, "events.followChat", { chatId: world.chat });
+		const ready = await first.next();
+		await first.close();
+		await commit(chatStream(world.chat), streamEvent("chat.changed", { chatId: world.chat }));
+		await stored.prune(new Date(Date.now() + 60_000));
+
+		const since = ready === "ended" ? undefined : ready.seq;
+		const resumed = await follow(ed, "events.followChat", { chatId: world.chat, since });
+		onTestFinished(() => resumed.close());
+
+		const next = await resumed.next();
+		expect(next !== "ended" && next.event).toEqual(streamEvent("reset"));
+	});
+
+	const holdStreamWriter = (stream: EventStream) =>
+		holdTransaction(
+			query((db) =>
+				db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${stream}, 0))`, "objects"),
+			),
+		);
+
+	const observeStartupSnapshot = async (requested: () => void, clock?: Clock.Clock) =>
+		(
+			await servedRegistry({
+				bus: Layer.succeed(EventBus.Service, bus),
+				clock,
+				eventStore: {
+					...stored,
+					latest(streams, signal) {
+						requested();
+						return stored.latest(streams, signal);
+					},
+				},
+			})
+		).follow;
+
+	it("resets when the first missed event is pruned during startup", async () => {
+		const world = await staffed();
+		const ed = await signedIn.member(world.ed);
+		const stream = chatStream(world.chat);
+		const since = (await stored.latest([stream])).get(stream);
+		if (since === undefined) throw new Error("The stream has no cursor");
+		await commit(stream, streamEvent("chat.changed", { chatId: world.chat }));
+		const writer = holdStreamWriter(stream);
+		await writer.held;
+
+		const requestedSnapshot = Promise.withResolvers<void>();
+		const followDuringStartup = await observeStartupSnapshot(() => requestedSnapshot.resolve());
+		const starting = followDuringStartup(ed, "events.followChat", { chatId: world.chat, since });
+		await requestedSnapshot.promise;
+		await stored.prune(new Date(Date.now() + 60_000));
+		await writer.release();
+		const resumed = await starting;
+		onTestFinished(() => resumed.close());
+
+		expect(await nextType(resumed)).toBe("reset");
+	});
+
+	it("resets when a later sequence is pruned but the cursor survives", async () => {
+		const world = await staffed();
+		const ed = await signedIn.member(world.ed);
+		const stream = chatStream(world.chat);
+		const changed = streamEvent("chat.changed", { chatId: world.chat });
+		await commit(stream, changed);
+		const since = (await stored.latest([stream])).get(stream);
+		if (since === undefined) throw new Error("The stream has no cursor");
+		await commit(stream, changed);
+		await onDatabase((db) =>
+			db
+				.update(event)
+				.set({ createdAt: new Date(0) })
+				.where(and(eq(event.stream, stream), gt(event.seq, EventStore.afterCursor(since)))),
+		);
+		await stored.prune(new Date(1));
+		const resumed = await follow(ed, "events.followChat", { chatId: world.chat, since });
+		onTestFinished(() => resumed.close());
+
+		const reset = await resumed.next();
+		if (reset === "ended") throw new Error("The stream ended before reset");
+		expect(reset.event.type).toBe("reset");
+		expect(reset.seq).toBeDefined();
+		await resumed.close();
+		await commit(stream, changed);
+		const reconnected = await follow(ed, "events.followChat", {
+			chatId: world.chat,
+			since: reset.seq,
+		});
+		onTestFinished(() => reconnected.close());
+		expect(await nextType(reconnected)).toBe("chat.changed");
+	});
+
+	it("refuses a stream the member cannot reach before requesting cursors", async () => {
+		const world = await staffed();
+		await takeEdOut(world);
+		let snapshots = 0;
+		const followWithSnapshot = await observeStartupSnapshot(() => {
+			snapshots += 1;
+		});
+		const principal = await signedIn.member(world.ed);
+		await expect(
+			followWithSnapshot(principal, "events.followChat", { chatId: world.chat }),
+		).rejects.toMatchObject({ _tag: "ResourceHidden" });
+		expect(snapshots).toBe(0);
+	});
+
+	it("ends a reconnect while the writer still holds the stream lock", async () => {
+		const world = await staffed();
+		const ed = await signedIn.member(world.ed);
+		const stream = chatStream(world.chat);
+		const since = (await stored.latest([stream])).get(stream);
+		if (since === undefined) throw new Error("The stream has no cursor");
+		const requestedSnapshot = Promise.withResolvers<void>();
+		const followDuringStartup = await observeStartupSnapshot(requestedSnapshot.resolve, clock);
+		const writer = holdStreamWriter(stream);
+		try {
+			await writer.held;
+			const starting = pastReady(followDuringStartup)(ed, "events.followChat", {
+				chatId: world.chat,
+				since,
+			});
+			await requestedSnapshot.promise;
+			await Effect.runPromise(clock.adjust("2 seconds"));
+			expect(await (await starting).next()).toBe("ended");
+		} finally {
+			await writer.release();
+		}
+	});
+
+	it("leaves the only pool slot available while stream startup waits for a writer", async () => {
+		const world = await staffed();
+		const ed = await signedIn.member(world.ed);
+		const settings = ConfigProvider.fromEnv({ env: { ...process.env, DATABASE_POOL_SIZE: "1" } });
+		const runtime = ManagedRuntime.make(
+			testInfrastructure.pipe(Layer.provide(ConfigProvider.layer(settings))),
+		);
+		const runOn = effectRunner(runtime);
+		const writer = holdStreamWriter(chatStream(world.chat));
+		const abort = new AbortController();
+		try {
+			await writer.held;
+			const transactionStarted = Promise.withResolvers<void>();
+			const eventStore = await runOn(
+				Effect.flatMap(Database, (database) =>
+					EventStore.make.pipe(
+						Effect.provideService(Database, {
+							...database,
+							transaction: (use) =>
+								database.transaction(
+									Effect.sync(() => transactionStarted.resolve()).pipe(Effect.andThen(use)),
+								),
+						}),
+					),
+				),
+			);
+			const { longRunning: isolated } = await servedRegistry({ runOn, eventStore });
+			const starting = runOn(
+				Effect.scoped(
+					isolated["events.followChat"](ed, { chatId: world.chat }, { kind: "request" }),
+				),
+				{ signal: abort.signal },
+			);
+			const interrupted = expect(starting).rejects.toBeDefined();
+			await transactionStarted.promise;
+			try {
+				await runOn(
+					query((db) => db.execute(sql`select 1`, "objects")).pipe(Effect.timeout("2 seconds")),
+				);
+			} finally {
+				abort.abort();
+				await interrupted;
+			}
+		} finally {
+			abort.abort();
+			await writer.release();
+			await runtime.dispose();
+		}
+	});
+
+	it("releases the only pool slot when reconnect is interrupted during replay", async () => {
+		const world = await staffed();
+		const ed = await signedIn.member(world.ed);
+		const stream = chatStream(world.chat);
+		const since = (await stored.latest([stream])).get(stream);
+		if (since === undefined) throw new Error("The stream has no cursor");
+		const settings = ConfigProvider.fromEnv({ env: { ...process.env, DATABASE_POOL_SIZE: "1" } });
+		const runtime = ManagedRuntime.make(
+			testInfrastructure.pipe(Layer.provide(ConfigProvider.layer(settings))),
+		);
+		const runOn = effectRunner(runtime);
+		const replayRequested = Promise.withResolvers<void>();
+		const startReplay = Promise.withResolvers<void>();
+		const abort = new AbortController();
+		const store = await runOn(EventStore.make);
+		const streams = await runOn(
+			Streams.make.pipe(
+				Effect.provideService(EventBus.Service, bus),
+				Effect.provideService(EventStore.Service, {
+					...store,
+					async replayPage(page, limit, signal) {
+						replayRequested.resolve();
+						await startReplay.promise;
+						return store.replayPage(page, limit, signal);
+					},
+				}),
+			),
+		);
+		const starting = runOn(
+			Effect.scoped(
+				streams.follow({
+					principal: ed,
+					stream,
+					since,
+					workspace: world.workspace,
+					prove: Effect.succeed({ kind: "chat", workspace: world.workspace, chat: world.chat }),
+				}),
+			),
+			{ signal: abort.signal },
+		);
+		const interrupted = expect(starting).rejects.toBeDefined();
+		try {
+			await replayRequested.promise;
+			const holder = holdTransaction(
+				query((db) =>
+					db.execute(sql`lock table event_retention in access exclusive mode`, "objects"),
+				),
+			);
+			try {
+				await holder.held;
+				startReplay.resolve();
+				await holder.waitForWaiters(1);
+
+				abort.abort();
+				await interrupted;
+				await runOn(
+					query((db) => db.execute(sql`select 1`, "objects")).pipe(Effect.timeout("2 seconds")),
+				);
+			} finally {
+				await holder.release();
+			}
+		} finally {
+			abort.abort();
+			startReplay.resolve();
+			await runtime.dispose();
+		}
+	});
+
+	it("replays all missed pages once, including a commit during startup, then goes live", async () => {
+		const world = await staffed();
+		const ed = await signedIn.member(world.ed);
+		const stream = chatStream(world.chat);
+		const changed = (name: string) => streamEvent("chat.changed", { chatId: name });
+		await commit(stream, changed("anchor"));
+		const since = (await stored.latest([stream])).get(stream);
+		if (since === undefined) throw new Error("The stream has no cursor");
+		const missed = Array.from({ length: 200 }, (_, index) => changed(`missed ${index + 1}`));
+		await runOnPostgres(transaction(outbox.publish(missed.map((event) => ({ stream, event })))));
+		await bus.publish(
+			stream,
+			streamEvent("message.delta", {
+				chatId: world.chat,
+				messageId: randomUUID(),
+				text: "while away",
+				offset: 0,
+				execution: 1,
+			}),
+		);
+
+		const concurrent = changed("during startup");
+		const writer = holdTransaction(
+			query((db) =>
+				db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${stream}, 0))`, "objects"),
+			),
+			outbox.publish([{ stream, event: concurrent }]),
+		);
+		await writer.held;
+		const requestedSnapshot = Promise.withResolvers<void>();
+		const followDuringStartup = await observeStartupSnapshot(() => requestedSnapshot.resolve());
+		const starting = pastReady(followDuringStartup)(ed, "events.followChat", {
+			chatId: world.chat,
+			since,
+		});
+		await requestedSnapshot.promise;
+		await writer.release();
+		const resumed = await starting;
+		for (const expected of [...missed, concurrent]) {
+			expect(await resumed.next()).toEqual({ seq: expect.any(Number), event: expected });
+		}
+		const live = changed("after replay");
+		await commit(stream, live);
+		expect(await resumed.next()).toEqual({ seq: expect.any(Number), event: live });
+	});
+
+	it("checkpoints multiple pages of filtered events at startup before sending live events", async () => {
+		const world = await staffed();
+		const erin = await signedIn.member(world.erin);
+		const stream = workspaceStream(world.workspace);
+		const live = Audience.forWorkspace(streamEvent("chat.changed", { chatId: world.spareChat }));
+		await commit(stream, live);
+		const since = (await stored.latest([stream])).get(stream);
+		if (since === undefined) throw new Error("The stream has no cursor");
+		const hidden = Audience.forProject(
+			world.project,
+			streamEvent("chat.changed", { chatId: world.chat }),
+		);
+		await runOnPostgres(
+			transaction(outbox.publish(Array.from({ length: 101 }, () => ({ stream, event: hidden })))),
+		);
+		const start = (await stored.latest([stream])).get(stream);
+		const { follow: followWithLiveEvent } = await servedRegistry({
+			bus: Layer.succeed(EventBus.Service, bus),
+			eventStore: {
+				...stored,
+				async replayPage(page, limit, signal) {
+					if ("cursor" in page) await commit(stream, live);
+					return stored.replayPage(page, limit, signal);
+				},
+			},
+		});
+		const resumed = await pastReady(followWithLiveEvent)(erin, "events.followWorkspace", {
+			workspace: world.workspace,
+			since,
+		});
+		const checkpoint = await resumed.next();
+		if (checkpoint === "ended" || checkpoint.seq === undefined) {
+			throw new Error("The replay checkpoint has no cursor");
+		}
+		expect(checkpoint).toEqual({ seq: start, event: streamEvent("ready") });
+		const received = await resumed.next();
+		expect(received).toEqual({
+			seq: expect.any(Number),
+			event: streamEvent("chat.changed", { chatId: world.spareChat }),
+		});
+		await resumed.close();
+
+		const reconnected = await following(erin, "events.followWorkspace", {
+			workspace: world.workspace,
+			since: checkpoint.seq,
+		});
+		expect(await reconnected.next()).toEqual(received);
+	});
+
+	it("resets when pruning removes an event beyond the first replay page", async () => {
+		const world = await staffed();
+		const ed = await signedIn.member(world.ed);
+		const stream = chatStream(world.chat);
+		const changed = streamEvent("chat.changed", { chatId: world.chat });
+		await commit(stream, changed);
+		const since = (await stored.latest([stream])).get(stream);
+		if (since === undefined) throw new Error("The stream has no cursor");
+		await runOnPostgres(
+			transaction(outbox.publish(Array.from({ length: 102 }, () => ({ stream, event: changed })))),
+		);
+
+		const replayed: Delivery[] = [];
+		let retained: number | undefined;
+		const { follow: followWithPruning } = await servedRegistry({
+			bus: Layer.succeed(EventBus.Service, bus),
+			eventStore: {
+				...stored,
+				async replayPage(page, limit, signal) {
+					if ("cursor" in page) {
+						const first = await stored.replayPage(page, limit, signal);
+						for (const { seq, event } of first ?? []) replayed.push({ seq, event });
+						return first;
+					}
+
+					const [pruned, kept] = await stored.replay(stream, page.feed.since, 2, signal);
+					if (!pruned || !kept) throw new Error("Expected two events beyond the first page");
+					retained = kept.seq;
+					await onDatabase((db) =>
+						db
+							.update(event)
+							.set({ createdAt: new Date(0) })
+							.where(eq(event.seq, pruned.seq)),
+					);
+					await stored.prune(new Date(1));
+					return stored.replayPage(page, limit, signal);
+				},
+			},
+		});
+		const resumed = await followWithPruning(ed, "events.followChat", { chatId: world.chat, since });
+		onTestFinished(() => resumed.close());
+
+		expect(replayed.length).toBeGreaterThan(0);
+		for (const expected of replayed) expect(await resumed.next()).toEqual(expected);
+		const reset = await resumed.next();
+		expect(retained).toBeDefined();
+		expect(reset).toEqual({ seq: retained, event: streamEvent("reset") });
+
+		await commit(stream, changed);
+		expect(await resumed.next()).toEqual({ seq: expect.any(Number), event: changed });
+	});
+
+	it("resets a cursor from another stream even when this stream was empty", async () => {
+		const world = await staffed();
+		const stream = workspaceStream(world.workspace);
+		await commit(stream, jChanged(world));
+		const since = (await stored.latest([stream])).get(stream);
+		if (since === undefined) throw new Error("The workspace stream has no cursor");
+		await commit(chatStream(world.chat), streamEvent("chat.changed", { chatId: world.chat }));
+
+		const resumed = await following(await signedIn.member(world.ed), "events.followChat", {
+			chatId: world.chat,
+			since,
+		});
+
+		expect(await nextType(resumed)).toBe("reset");
+	});
+
+	it("says where a reset stream starts, so a reconnect after it misses nothing", async () => {
+		const world = await staffed();
+		const ed = await signedIn.member(world.ed);
+		const stream = chatStream(world.chat);
+		await commit(stream, streamEvent("chat.changed", { chatId: world.chat }));
+		const latest = (await stored.latest([stream])).get(stream);
+		if (typeof latest !== "number") throw new Error("The stream has no stored event");
+		const chat = await follow(ed, "events.followChat", { chatId: world.chat, since: latest + 1 });
+		onTestFinished(() => chat.close());
+
+		expect(await chat.next()).toEqual({ seq: latest, event: streamEvent("reset") });
+		const changed = streamEvent("chat.changed", { chatId: world.chat });
+		await commit(stream, changed);
+		expect(await chat.next()).toEqual({ seq: expect.any(Number), event: changed });
 	});
 
 	it("sends a live message delta with its execution and without an event id", async () => {
@@ -515,9 +1037,14 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 			{
 				clockOverride,
 				followed = workspaceStream(world.workspace),
-			}: { readonly clockOverride?: Clock.Clock; readonly followed?: EventStream } = {},
+				principal: signedInPrincipal,
+			}: {
+				readonly clockOverride?: Clock.Clock;
+				readonly followed?: EventStream;
+				readonly principal?: MemberSession;
+			} = {},
 		) => {
-			const principal = await signedIn.member(world.ed);
+			const principal = signedInPrincipal ?? (await signedIn.member(world.ed));
 			const scope = Scope.makeUnsafe();
 			onTestFinished(() => Effect.runPromise(Scope.close(scope, Exit.void)));
 			const start = Scope.provide(scope)(
@@ -576,7 +1103,7 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 			expect((await reader.read()).value?.event).toEqual(changed);
 			await commit(feed, Audience.forWorkspace(changed));
 			expect((await reader.read()).value?.event).toEqual(changed);
-			expect(proofs).toBe(3);
+			expect(proofs).toBe(4);
 		});
 
 		it("keeps ordered reach after an older watcher proof finishes", async () => {
@@ -598,8 +1125,8 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 				world,
 				Effect.promise(async () => {
 					proofs += 1;
-					if (proofs === 1) return hearing(true);
-					if (proofs === 2) {
+					if (proofs <= 2) return hearing(true);
+					if (proofs === 3) {
 						watching.resolve();
 						await finishWatching.promise;
 						watcherReturned.resolve();
@@ -650,7 +1177,7 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 				Effect.flatMap(
 					Effect.promise(async () => {
 						proofs += 1;
-						if (proofs === 1) return true;
+						if (proofs <= 2) return true;
 						provingAgain.resolve();
 						await refuse.promise;
 						return false;
@@ -698,13 +1225,23 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 			expect((await read).done).toBe(true);
 		});
 
-		it("ends the operation by its deadline when a session read is stalled", async () => {
+		it("ends the stream at session expiry when a session read is stalled", async () => {
 			const world = await staffed();
 			const interval = "400 millis";
 			const scope = Scope.makeUnsafe();
 			onTestFinished(() => Effect.runPromise(Scope.close(scope, Exit.void)));
 			const sessionClock = await Effect.runPromise(Scope.provide(TestClock.make(), scope));
-			const sleeps = await observeWatcherSleeps(sessionClock);
+			const sleeps = await observeWatcherSleeps(sessionClock, interval);
+			const principal = await signedIn.member(world.ed);
+			const checkDelay = Duration.toMillis(interval) / 2;
+			const now = await Effect.runPromise(sessionClock.currentTimeMillis);
+			const expiresAt = now + checkDelay + checkDelay / 2;
+			await onDatabase((db) =>
+				db
+					.update(session)
+					.set({ expiresAt: new Date(expiresAt) })
+					.where(eq(session.id, principal.session)),
+			);
 			const running = await followWith(
 				world,
 				Effect.succeed({
@@ -714,18 +1251,21 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 					bots: { reached: new Set(), unreached: new Set() },
 				}),
 				interval,
-				{ clockOverride: sleeps.clock },
+				{ clockOverride: sleeps.clock, principal },
 			);
+			const ended = Effect.runFork(Stream.runDrain(running.stream));
 			const stalled = holdTransaction(
 				query((db) => db.execute(sql`lock table session in access exclusive mode`)),
 			);
 			await stalled.held;
-			const checkDelay = await sleeps.waitForInitialSleeps();
+			await sleeps.waitForInitialSleeps();
 			await Effect.runPromise(sessionClock.adjust(checkDelay));
 			await stalled.waitForWaiters(1);
-			await Effect.runPromise(sessionClock.adjust(checkDelay));
+			await Effect.runPromise(sessionClock.setTime(expiresAt - 1));
+			expect(ended.pollUnsafe()).toBeUndefined();
 
-			await Effect.runPromise(running.ended);
+			await Effect.runPromise(sessionClock.setTime(expiresAt));
+			await Effect.runPromise(Fiber.join(ended).pipe(Effect.timeout("2 seconds")));
 			await stalled.release();
 		});
 
@@ -1016,6 +1556,35 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 			).toBe("ActionForbidden");
 		});
 
+		it("replays a member's notification when pruning only removed another stream's event", async () => {
+			const world = await staffed();
+			const stream = memberStream(world.ed);
+			await commit(stream, streamEvent("approvals.changed", { toolCallId: randomUUID() }));
+			const since = (await stored.latest([stream])).get(stream);
+			if (since === undefined) throw new Error("The member's stream has no cursor");
+			const notification = streamEvent("notification", {
+				title: "Release notes",
+				body: "The draft is ready.",
+				tag: "release-notes",
+				path: "/",
+				chatId: null,
+			});
+			await commit(stream, notification);
+			const unrelated = memberStream(world.vi);
+			await commit(unrelated, streamEvent("approvals.changed", { toolCallId: randomUUID() }));
+			await onDatabase((db) =>
+				db
+					.update(event)
+					.set({ createdAt: new Date(0) })
+					.where(eq(event.stream, unrelated)),
+			);
+			await stored.prune(new Date(1));
+
+			const resumed = await follow(await signedIn.member(world.ed), "events.followOwn", { since });
+			onTestFinished(() => resumed.close());
+			expect(await resumed.next()).toEqual({ seq: expect.any(Number), event: notification });
+		});
+
 		it("replays a notification only to a member who still reaches its chat or can still decide its approval", async () => {
 			const world = await staffed();
 			const notification = (title: string, chatId: string | null) =>
@@ -1024,8 +1593,9 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 			const visStream = memberStream(world.vi);
 			await commit(edsStream, streamEvent("approvals.changed", { toolCallId: randomUUID() }));
 			await commit(visStream, streamEvent("approvals.changed", { toolCallId: randomUUID() }));
-			const edsFirst = await stored.latest(edsStream);
-			const visFirst = await stored.latest(visStream);
+			const starts = await stored.latest([edsStream, visStream]);
+			const edsFirst = starts.get(edsStream);
+			const visFirst = starts.get(visStream);
 			const inJ = Audience.forChat(world.chat, notification("In J", world.chat));
 			await commit(edsStream, inJ);
 			await commit(visStream, inJ);
@@ -1056,7 +1626,7 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 			const world = await staffed();
 			const stream = workspaceStream(world.workspace);
 			await commit(stream, Audience.forWorkspace(streamEvent("chat.changed", { chatId: "first" })));
-			const first = await stored.latest(stream);
+			const first = (await stored.latest([stream])).get(stream);
 			await commit(
 				stream,
 				Audience.forChat(world.chat, streamEvent("chat.changed", { chatId: world.chat })),

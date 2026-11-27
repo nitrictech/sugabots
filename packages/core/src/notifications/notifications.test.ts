@@ -46,7 +46,7 @@ import {
 	waitUntilWaitingOnLocks,
 } from "../database/testing.ts";
 import { createWorkspaceFixture } from "../database/workspace.test-support.ts";
-import { servedOperations } from "../operations/testing.ts";
+import { servedOperations, servedRegistry } from "../operations/testing.ts";
 import { authenticators, principals } from "../proofs/world.test-support.ts";
 import { unimplemented } from "../testing.ts";
 import { seedProject } from "../workspaces/projects/seed.test-support.ts";
@@ -469,32 +469,72 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 		const chat = await projectChat();
 		const mention = `@${handleFromName(members.bob.name)}`;
 		const event = memberPosted(chat, members.ada, `${mention} look`);
-		const next = memberPosted(chat, members.ada, `${mention} next`);
+		const next = memberPosted(chat, members.ada, `${nextMention} next`);
+		const stream = memberStream(members.bob.id);
+		const store = await runOnPostgres(EventStore.make);
+		const freshBus = EventBus.inProcess();
+		const marker = () => streamEvent("approvals.changed", { toolCallId: crypto.randomUUID() });
+		const commit = (event: ReturnType<typeof marker>) =>
+			runOnPostgres(
+				Effect.flatMap(EventOutbox.make, (outbox) => outbox.publish([{ stream, event }])).pipe(
+					Effect.provideService(EventBus.Service, freshBus),
+				),
+			);
+		await commit(marker());
+		const since = (await store.latest([stream])).get(stream);
+		if (since === undefined) throw new Error("The member's stream has no cursor");
+		const { follow } = await servedRegistry({ bus: Layer.succeed(EventBus.Service, freshBus) });
+		const bob = await principals(await authenticators()).member(members.bob.id);
+
 		const publishing = Promise.withResolvers<void>();
 		const unblock = Promise.withResolvers<void>();
 		const sent: unknown[] = [];
-		const bus = busPublishing(async (_stream, event) => {
-			sent.push(event.body);
-			if (sent.length === 1) {
-				publishing.resolve();
-				await unblock.promise;
-			}
+		const bus = EventBus.inProcess({
+			relay: {
+				listen: async () => async () => {},
+				broadcast: async (_stream, { event }) => {
+					sent.push(event.body);
+					if (sent.length === 1) {
+						publishing.resolve();
+						await unblock.promise;
+					}
+				},
+			},
 		});
-		const service = await served(bus);
+		const service = await served(Layer.succeed(EventBus.Service, bus));
+		const notifications = await service.run(Notifications.Service);
+		const handle = (events: ChatEvent[]) => {
+			const work = joiningWhatItStarts(transaction(notifications.handler(events)));
+			return service.run(work.handled).then(() => work.allEnded);
+		};
+		const first = handle([event]);
+		let second: Promise<void> | undefined;
+		const close = async () => {
+			unblock.resolve();
+			await Promise.allSettled([first, second]);
+			await Promise.all([service.close(), bus.close(), freshBus.close()]);
+		};
+		onTestFinished(close);
 		try {
-			const notifications = await service.run(Notifications.Service);
-			await service.run(transaction(notifications.handler([event])));
-			await publishing.promise;
-			const [pool] = await onDatabase((db) =>
-				db.execute<{ held: number }>(
-					sql`
-				select count(*)::int as held from pg_stat_activity
-				where datname = current_database() and state = 'idle in transaction'
-			`,
-					"objects",
-				),
-			);
-			expect(pool?.held).toBe(0);
+			await Promise.race([
+				publishing.promise,
+				first.then(() => {
+					throw new Error("The first handler sent no notification");
+				}),
+			]);
+
+			const sentinel = marker();
+			await commit(sentinel);
+			const resumed = await follow(bob, "events.followOwn", { since });
+			try {
+				expect(await resumed.next()).toMatchObject({
+					seq: expect.any(Number),
+					event: { type: "notification", body: `${mention} look` },
+				});
+				expect(await resumed.next()).toMatchObject({ event: sentinel });
+			} finally {
+				await resumed.close();
+			}
 
 			const concurrent = joiningWhatItStarts(transaction(notifications.handler([event, next])));
 			await service.run(concurrent.handled);

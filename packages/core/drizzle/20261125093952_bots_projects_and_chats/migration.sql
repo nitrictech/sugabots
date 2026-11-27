@@ -3500,3 +3500,42 @@ ALTER TABLE "bot" DROP COLUMN "in_shared_pod";
 -- ## Approval notifications found by their call
 -- Deleting a tool call deletes the notifications asking to approve it.
 CREATE INDEX "notification_delivery_approval_call_idx" ON "notification_delivery" ("approval_call_id");
+--> statement-breakpoint
+-- Build indexes whose keys are ready after the bulk writes.
+DROP INDEX "message_run_idx";--> statement-breakpoint
+CREATE UNIQUE INDEX "message_run_idx" ON "message" ("run_id") WHERE "run_id" is not null;--> statement-breakpoint
+DROP INDEX "tool_call_sdk_call_idx";--> statement-breakpoint
+CREATE UNIQUE INDEX "tool_call_step_call_idx" ON "tool_call" ("turn_id","step","sdk_tool_call_id");--> statement-breakpoint
+CREATE UNIQUE INDEX "tool_call_unstepped_call_idx" ON "tool_call" ("turn_id","sdk_tool_call_id") WHERE "step" is null;--> statement-breakpoint
+CREATE INDEX "tool_call_pending_approval_age_idx" ON "tool_call" (coalesce("approval_asked_at", "started_at")) WHERE "approval_status" = 'pending';--> statement-breakpoint
+DROP INDEX "migration_tool_call_chat_idx";--> statement-breakpoint
+DROP INDEX "migration_message_reply_idx";--> statement-breakpoint
+DROP INDEX "migration_thread_read_chat_idx";--> statement-breakpoint
+DROP INDEX "migration_thread_participant_chat_idx";--> statement-breakpoint
+DROP INDEX "migration_file_tool_call_idx";--> statement-breakpoint
+CREATE INDEX "message_author_chat_created_at_idx" ON "message" ("author_member_id","chat_id","created_at" DESC NULLS LAST);
+--> statement-breakpoint
+CREATE INDEX "message_mention_trigram_idx" ON "message" USING gin ("content" gin_trgm_ops) WHERE "content" like '%@%' and "content" <> '' and "status" <> 'writing';
+--> statement-breakpoint
+CREATE INDEX "file_message_name_trigram_idx" ON "file" USING gin ("name" gin_trgm_ops) WHERE "message_id" is not null;
+--> statement-breakpoint
+CREATE INDEX "event_control_stream_seq_idx" ON "event" ("stream","seq") WHERE "type" in ('reach.changed', 'session.ended');
+--> statement-breakpoint
+CREATE INDEX "computer_lease_holder_idx" ON "computer_lease" ("holder_kind","holder_id");
+--> statement-breakpoint
+ALTER TABLE "turn" ADD COLUMN "admission" jsonb;
+--> statement-breakpoint
+CREATE TABLE "event_retention" (
+	"singleton" boolean PRIMARY KEY,
+	"pruned_through" bigint NOT NULL,
+	CONSTRAINT "event_retention_singleton" CHECK ("singleton")
+);
+--> statement-breakpoint
+ALTER TABLE "computer" ADD COLUMN "applied_settings" jsonb;
+--> statement-breakpoint
+ALTER TABLE "computer_provider" ADD COLUMN "configuration_revision" integer DEFAULT 0 NOT NULL;
+--> statement-breakpoint
+ALTER TABLE "event_retention" DROP CONSTRAINT "event_retention_singleton";--> statement-breakpoint
+ALTER TABLE "event_retention" ADD COLUMN "stream" text;--> statement-breakpoint
+ALTER TABLE "event_retention" DROP COLUMN "singleton";--> statement-breakpoint
+ALTER TABLE "event_retention" ADD PRIMARY KEY ("stream");

@@ -1,5 +1,6 @@
-import type { StreamEvent } from "@sugabots/contracts";
-import { bigserial, index, jsonb, pgTable, text } from "drizzle-orm/pg-core";
+import type { DurableEventType, StreamEvent } from "@sugabots/contracts";
+import { type SQLWrapper, sql } from "drizzle-orm";
+import { bigint, bigserial, index, jsonb, pgTable, text } from "drizzle-orm/pg-core";
 import { stamp } from "../sql.ts";
 
 export const event = pgTable(
@@ -18,3 +19,8 @@ export const event = pgTable(
 		index("event_created_at_idx").on(table.createdAt),
 	],
 );
+
+export const eventRetention = pgTable("event_retention", {
+	stream: text("stream").primaryKey(),
+	prunedThrough: bigint("pruned_through", { mode: "number" }).notNull(),
+});

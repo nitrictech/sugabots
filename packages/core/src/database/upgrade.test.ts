@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { NodeFileSystem } from "@effect/platform-node";
 import { PgClient } from "@effect/sql-pg";
+import { botUpdateSchema, filesWrittenBy, memberStream, streamEvent } from "@sugabots/contracts";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { WorkflowEngines } from "@sugabots/workflow/engine";
 import { sql } from "drizzle-orm";
@@ -190,6 +191,37 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			await dropDatabase(url);
 			await rm(root, { recursive: true, force: true });
 		}, UPGRADE_TIMEOUT_MS);
+
+		it("adds the indexes for stream control events and computer leases", async () => {
+			const indexes = await upgraded.rows<{ indexname: string }>(`
+				select indexname from pg_indexes
+				where indexname in ('event_control_stream_seq_idx', 'computer_lease_holder_idx')
+				order by indexname
+			`);
+			expect(indexes.map(({ indexname }) => indexname)).toEqual([
+				"computer_lease_holder_idx",
+				"event_control_stream_seq_idx",
+			]);
+		});
+
+		it("records separate prune boundaries for streams after the upgrade", async () => {
+			const streams = [memberStream(legacy.members.sam), memberStream(legacy.members.ana)];
+			const payload = streamEvent("approvals.changed", { toolCallId: WAITING_REPLY });
+			const stored = await upgraded.rows<{ stream: string; seq: string }>(
+				`insert into event (stream, type, payload, created_at)
+				 select unnest($1::text[]), $2, $3::jsonb, 'epoch' returning stream, seq`,
+				[streams, payload.type, JSON.stringify(payload)],
+			);
+			const store = await upgraded.run(EventStore.make);
+			expect(await store.prune(new Date(1))).toBe(stored.length);
+			const boundaries = await upgraded.rows<{ stream: string; seq: string }>(
+				`select stream, pruned_through as seq from event_retention where stream = any($1)`,
+				[streams],
+			);
+			expect(new Map(boundaries.map(({ stream, seq }) => [stream, seq]))).toEqual(
+				new Map(stored.map(({ stream, seq }) => [stream, seq])),
+			);
+		});
 
 		it("keeps every computer at its provider, with its work, where its pod's work went", async () => {
 			const computers = await upgraded.rows<{
@@ -424,6 +456,117 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			expect(await reachedBy(legacy.members.sam)).toBe(false);
 			expect(await reachedBy(legacy.members.pat)).toBe(false);
 		});
+
+		it.each([
+			{
+				place: "personal bot",
+				computer: legacy.computers.pat,
+				chatId: legacy.threads.report,
+				botId: legacy.bots.helper,
+				members: [legacy.members.pat],
+				outsiders: [legacy.members.sam, legacy.members.ana],
+			},
+			{
+				place: "private project",
+				computer: legacy.computers.family,
+				chatId: legacy.threads.trip,
+				botId: legacy.bots.planner,
+				members: [legacy.members.sam, legacy.members.pat],
+				outsiders: [legacy.members.ana, legacy.members.lee],
+			},
+		])(
+			"opens the preserved computer's desktop only for members of the $place",
+			async ({ computer, chatId, botId, members, outsiders }) => {
+				const openedMachines: string[] = [];
+				const fetchComputer: typeof fetch = async (request) => {
+					const url = new URL(request instanceof Request ? request.url : request.toString());
+					if (url.pathname.endsWith(`/sandboxes/${computer.providerId}`)) {
+						openedMachines.push(computer.providerId);
+						return Response.json({
+							id: computer.providerId,
+							status: { state: "Running" },
+							createdAt: "2026-10-01T00:00:00Z",
+						});
+					}
+					if (url.pathname.includes(`/sandboxes/${computer.providerId}/endpoints/`))
+						return Response.json({ endpoint: "desktop.example.com", headers: {} });
+					if (url.pathname === "/ping") return new Response("ok");
+					if (url.pathname === "/policy")
+						return Response.json({ policy: { defaultAction: "deny", egress: [] } });
+					if (url.pathname === "/credential-vault")
+						return Response.json({ code: "NOT_FOUND", message: "Missing" }, { status: 404 });
+					if (url.pathname.endsWith(`/sandboxes/${computer.providerId}/networkpolicy`))
+						return new Response(null, { status: 204 });
+					throw new Error(`Unexpected computer request to ${url.pathname}`);
+				};
+				const bus = EventBus.inProcess();
+				const viewer = await upgraded.run(
+					DesktopViewer.Service.pipe(
+						Effect.provide(
+							DesktopViewer.layer.pipe(
+								Layer.provide([
+									ComputerSignIn.none,
+									unimplemented(Egress.Service, { providers: { for: () => fetchComputer } }),
+								]),
+							),
+						),
+					),
+				);
+				const streams = await upgraded.run(
+					Streams.Service.pipe(
+						Effect.provide(
+							Streams.layer.pipe(
+								Layer.provide([EventStore.layer, Layer.succeed(EventBus.Service, bus)]),
+							),
+						),
+					),
+				);
+				const view = async (member: string) => {
+					const principal = await upgraded.signIn(member);
+					return upgraded.run(
+						Effect.scoped(
+							viewDesktop.run(principal, { chatId, botId }, { kind: "request" }).pipe(
+								Effect.flatMap(({ stream }) => Stream.runCollect(stream)),
+								Effect.provideService(DesktopViewer.Service, {
+									...viewer,
+									show: (opened, canUse) =>
+										Effect.succeed({
+											endpoint: {
+												url: `https://desktop.example.com/${opened.computer.id}`,
+												headers: {},
+											},
+											password: "desktop-test",
+											control: canUse.control,
+										}),
+								}),
+								Effect.provideService(Streams.Service, streams),
+							),
+						),
+					);
+				};
+				try {
+					for (const outsider of outsiders) {
+						await expect(view(outsider)).rejects.toBeInstanceOf(ResourceHidden);
+					}
+					expect(openedMachines).toEqual([]);
+					for (const member of members) {
+						expect(await view(member)).toEqual([
+							{
+								endpoint: {
+									url: `https://desktop.example.com/${computer.providerId}`,
+									headers: {},
+								},
+								password: "desktop-test",
+								control: true,
+							},
+						]);
+					}
+					expect(openedMachines).toContain(computer.providerId);
+				} finally {
+					await bus.close();
+				}
+			},
+		);
 
 		it("lets a bot-less shared pod's members read a file written there whose chat is gone, and nobody else", async () => {
 			const call = await servedOperations({ runOn: upgraded.run });
