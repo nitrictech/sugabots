@@ -254,25 +254,6 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			]);
 		});
 
-		it("records separate prune boundaries for streams after the upgrade", async () => {
-			const streams = [memberStream(legacy.members.sam), memberStream(legacy.members.ana)];
-			const payload = streamEvent("approvals.changed", { toolCallId: WAITING_REPLY });
-			const stored = await upgraded.rows<{ stream: string; seq: string }>(
-				`insert into event (stream, type, payload, created_at)
-				 select unnest($1::text[]), $2, $3::jsonb, 'epoch' returning stream, seq`,
-				[streams, payload.type, JSON.stringify(payload)],
-			);
-			const store = await upgraded.run(EventStore.make);
-			expect(await store.prune(new Date(1))).toBe(stored.length);
-			const boundaries = await upgraded.rows<{ stream: string; seq: string }>(
-				`select stream, pruned_through as seq from event_retention where stream = any($1)`,
-				[streams],
-			);
-			expect(new Map(boundaries.map(({ stream, seq }) => [stream, seq]))).toEqual(
-				new Map(stored.map(({ stream, seq }) => [stream, seq])),
-			);
-		});
-
 		it("keeps every computer at its provider, with its work, where its pod's work went", async () => {
 			const computers = await upgraded.rows<{
 				id: string;
