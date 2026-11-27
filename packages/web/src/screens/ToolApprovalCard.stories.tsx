@@ -321,6 +321,24 @@ export const ReviewOnAPhone = meta.story({
 	},
 });
 
+/** Labels with commas still show exactly which names the connector receives. */
+export const ListEntryBoundaries = meta.story({
+	globals: { ...PHONE, theme: "light" },
+	args: {
+		call: asking({
+			tool: "linear__update_issue",
+			input: { current_labels: ["North, West"], next_labels: ["North", "West"] },
+		}),
+		connector: linear,
+	},
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(canvas.getByRole("button", { name: "Review" }));
+		const request = await screen.findByRole("dialog", { name: "Update issue" });
+		await expect(request).toHaveTextContent('["North, West"]');
+		await expect(request).toHaveTextContent('["North","West"]');
+	},
+});
+
 /** ReviewOnAPhoneAsAViewer opens the request to read, saying it waits on someone with permission where the buttons would be. */
 export const ReviewOnAPhoneAsAViewer = meta.story({
 	globals: PHONE,
@@ -479,7 +497,9 @@ export const ANetworkRequestNotYours = meta.story({
 	args: { ...ANetworkRequest.input.args, canApprove: false },
 	play: async ({ canvas }) => {
 		await expect(
-			canvas.getByText("Waiting for someone who can add an allowed host to answer this."),
+			canvas.getByText(
+				"The workspace's owner or an admin can decide. In a bot's own chats, whoever made the bot can too.",
+			),
 		).toBeInTheDocument();
 	},
 });

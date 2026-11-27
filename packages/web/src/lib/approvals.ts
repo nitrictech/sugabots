@@ -22,7 +22,7 @@ export function mayAnswer(
 /** Who a member who may not answer `call` is waiting for. */
 export function awaitedApprovers(call: ToolCallPart) {
 	return call.approval?.approvers === "computer-managers"
-		? "Waiting for someone who can add an allowed host to answer this."
+		? "The workspace's owner or an admin can decide. In a bot's own chats, whoever made the bot can too."
 		: "Waiting for someone with permission to answer this.";
 }
 

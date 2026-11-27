@@ -180,8 +180,10 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 	// Projects and chats
 	{
 		word: "thread",
-		// A web forum's, and GitHub's comments on a pull request's code.
-		otherMeanings: /forum thread|review thread|reviewThreadId/g,
+		// A web forum's, GitHub's comments on a pull request's code, and the old
+		// path under which upgraded computers kept files. Sent notifications keep their query key.
+		otherMeanings:
+			/forum thread|review thread|reviewThreadId|\/workspace\/threads\b|\bthreadPage\b/g,
 	},
 	{ word: "conversation" },
 	{ word: "default bot" },
