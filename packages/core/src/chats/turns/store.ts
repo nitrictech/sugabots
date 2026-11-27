@@ -7,6 +7,7 @@ import {
 	messagePartsFor,
 	stepThinkingSchema,
 } from "@sugabots/contracts";
+import type { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { type DomainError, type UserText, userText } from "@sugabots/errors";
 import type { ModelMessage, ToolModelMessage, ToolResultPart } from "ai";
 import { and, asc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
@@ -45,7 +46,6 @@ import {
 	toMessage,
 	toReactions,
 } from "../store/participants.ts";
-import { STEERED_AWAY } from "../tool-call-end-messages.ts";
 import {
 	executionFence,
 	type FenceRefusal,
@@ -53,7 +53,6 @@ import {
 	fenceRefusal,
 	holdTurnForToolWrite,
 } from "./fence.ts";
-import { recordJoin } from "./joins.ts";
 import {
 	type Ended,
 	endedAs,
@@ -175,16 +174,23 @@ export interface Interface {
 	/**
 	 * Attaches `file` to the turn's reply, after the files already on it, and
 	 * announces what the reply carries now, for the execution of the turn
-	 * `executionNumber`. Fails with `ReplyEnded` once the turn is no longer
-	 * running, or a newer execution took it over, and `TooManyReplyFiles` once
-	 * the reply carries as many as a message can.
+	 * `executionNumber`, through the fence for tool writes. Fails with
+	 * `ReplyEnded` once the turn is no longer running, or a newer execution
+	 * took it over; `ResourceHidden` or `ActionForbidden` once its asker can
+	 * no longer change things in the chat; and `TooManyReplyFiles` once the
+	 * reply carries as many as a message can.
 	 */
 	readonly attachFile: (
 		turn: ReplyTurn & { readonly executionNumber: number },
 		file: ReplyFile,
 	) => Effect.Effect<
 		FilePart,
-		ReplyEnded | ChatFileStore.TooManyReplyFiles | ChatFileStore.FileTooLarge | BlobStore.Failure
+		| ReplyEnded
+		| ResourceHidden
+		| ActionForbidden
+		| ChatFileStore.TooManyReplyFiles
+		| ChatFileStore.FileTooLarge
+		| BlobStore.Failure
 	>;
 	/** The files the turn's reply carries, in the order attached. */
 	readonly replyFiles: (turn: ReplyTurn) => Effect.Effect<readonly FilePart[]>;
@@ -1071,22 +1077,10 @@ export const make = Effect.gen(function* () {
 					(stored) =>
 						transaction(
 							Effect.gen(function* () {
-								// Locked, as ending the turn locks it: a call still running when the
-								// turn was cancelled finds it ended, and shares nothing.
-								const [running] = yield* query((db) =>
-									db
-										.select({ id: turn.id })
-										.from(turn)
-										.where(
-											and(
-												eq(turn.id, reply.turnId),
-												eq(turn.status, "running"),
-												eq(turn.executionNumber, reply.executionNumber),
-											),
-										)
-										.for("update"),
-								);
-								if (!running) return yield* new ReplyEnded();
+								yield* holdTurnForToolWrite(
+									executionFence(reply.turnId, reply.executionNumber),
+									"running",
+								).pipe(Effect.mapError(() => new ReplyEnded()));
 								const attached = yield* files.attachToReply(stored);
 								const carried = yield* files.replyAttachments(reply.messageId);
 								yield* emit([

@@ -21,26 +21,15 @@ export const fenced = (proof: FencedProof) =>
 		eq(turn.executionNumber, proof.execution),
 	);
 
-/**
- * A proof about one execution of a turn, whose writes the fence guards:
- * `RunsTurn`, or `EndsTurn` for the write that ends it.
- */
 export type FencedProof = Pick<RunsTurn<unknown, unknown>, "execution"> & {
 	readonly turn: { readonly value: string };
 };
 
-/**
- * The fence for the writes of the execution `execution` of the turn
- * `turnId`, for a tool that writes on its turn's behalf once its call is
- * recorded, outside the running turn's records: what it keeps passes the same
- * check the loop's own writes do.
- */
 export const executionFence = (turnId: string, execution: number): FencedProof => ({
 	turn: { value: turnId },
 	execution,
 });
 
-/** How the fence refuses a write: the turn ended, or a newer execution has taken it over. */
 export type FenceRefusal = TurnEnded | TurnExecutionSuperseded;
 
 /**
@@ -77,32 +66,20 @@ export const holdRunningTurn = (runsTurn: FencedProof, lock: "update" | "share")
 		if (!held) return yield* Effect.fail(yield* fenceRefusal(runsTurn));
 	});
 
-/**
- * The fence every write a tool call makes on its turn's behalf passes, in the
- * write's own transaction: the loop's fence (see `holdRunningTurn`), shared,
- * and closed too once the turn was asked to end (see `TurnEndRequest`), so a
- * call already in flight stops writing as the request commits, while the
- * loop's own writes still record how the turn ended.
- */
-export const holdTurnForToolWrite = (proof: FencedProof) =>
+/** holdTurnForToolWrite also refuses writes once the turn has been asked to end. */
+export const holdTurnForToolWrite = (proof: FencedProof, status?: "running") =>
 	Effect.gen(function* () {
 		const [held] = yield* query((db) =>
 			db
 				.select({ id: turn.id })
 				.from(turn)
-				.where(and(fenced(proof), isNull(turn.endRequested)))
+				.where(and(fenced(proof), isNull(turn.endRequested), status && eq(turn.status, status)))
 				.limit(1)
 				.for("share"),
 		);
 		if (!held) return yield* Effect.fail(yield* fenceRefusal(proof));
 	});
 
-/**
- * Holds the fence for tool writes (see `holdTurnForToolWrite`) of the turn
- * `principal` acts in, when it is a bot in a turn, so a write an operation
- * makes for a bot's tool call passes it. A member signed in has no turn to
- * fence.
- */
 export const holdTurnOf = (principal: Principal) =>
 	principal._tag === "BotForAsker" || principal._tag === "AutomationRun"
 		? holdTurnForToolWrite(executionFence(principal.turn, principal.executionNumber))

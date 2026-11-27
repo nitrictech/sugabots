@@ -470,13 +470,14 @@ export const projectsServiceMistakes = underWorkspaceLock(principal, "workspace"
 				yield* proveCanChangeProjectMembers(lock, yield* proveRealReachesProject(other, project));
 
 				// A bot proven reached by another principal, added to a project this one may change.
+				const reachedByOther = yield* proveReachesBot(other, bot);
 				// @ts-expect-error TS2345 [Argument of type 'ReachesBot<NameA, NameC>' is not assignable to parameter of type 'ReachesBot<P, NameC>']
-				yield* projectsService.addBot(canChange, yield* proveReachesBot(other, bot), approved);
+				yield* projectsService.addBot(lock, canChange, reachedByOther, approved);
 
 				// A bot added for a bot's call another principal's approval allowed.
 				const reachesBot = yield* proveReachesBot(lock.principal, bot);
-				// @ts-expect-error TS2345 [Argument of type 'CanChangeProjectMembers<P, NameB>' is not assignable to parameter of type 'CanChangeProjectMembers<NameA, NameB>'] The approval belongs to a different principal.
-				yield* projectsService.addBot(canChange, reachesBot, approvedForOther);
+				// @ts-expect-error TS2345 [Argument of type 'HoldsWorkspaceLock<P, W>' is not assignable to parameter of type 'HoldsWorkspaceLock<NameA, W>'] The approval belongs to a different principal.
+				yield* projectsService.addBot(lock, canChange, reachesBot, approvedForOther);
 
 				// A project deleted with the proof that its members may be changed, not that it may be deleted.
 				// @ts-expect-error TS2739 [from type 'ProjectDeletionStarted<unknown, unknown, "project">']
@@ -496,6 +497,7 @@ export const projectsServiceMistakes = underWorkspaceLock(principal, "workspace"
 				yield* outsideTheLock;
 				yield* projectsService.addMember(canChange, member);
 				yield* projectsService.addBot(
+					lock,
 					canChange,
 					yield* proveReachesBot(lock.principal, bot),
 					approved,
@@ -1260,11 +1262,11 @@ declare const anotherTurnApproval: RecordedApproval<
 >;
 
 export const connectorCallMistakes = Effect.gen(function* () {
-	// @ts-expect-error TS2554 [Expected 3 arguments, but got 2.] A connector call requires the approval recorded for that call.
+	// @ts-expect-error TS2554 [Expected 4 arguments, but got 2.] A connector call requires the approval recorded for that call.
 	yield* connectorCalls.callTool(connectorTurn, connectorUse);
 	// @ts-expect-error TS2345 [parameter of type 'Approved<"principal", "other call", ["turn", "connector"], "connect] The recorded approval belongs to a different turn principal.
-	yield* connectorCalls.callTool(connectorTurn, connectorUse, anotherTurnApproval);
-	yield* connectorCalls.callTool(connectorTurn, connectorUse, connectorApproval);
+	yield* connectorCalls.callTool(connectorTurn, connectorUse, anotherTurnApproval, Effect.void);
+	yield* connectorCalls.callTool(connectorTurn, connectorUse, connectorApproval, Effect.void);
 });
 
 declare const approvalWithdrawals: Turns.ApprovalWithdrawals.Interface;

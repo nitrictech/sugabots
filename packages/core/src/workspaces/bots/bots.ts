@@ -336,6 +336,7 @@ export const make = Effect.gen(function* () {
 					if (facts.assistantOf !== null) return yield* new AssistantInstructionsManaged();
 					const saved = yield* transaction(
 						Effect.gen(function* () {
+							// Its asker must still manage the bot as the write commits.
 							yield* holdTurnOf(approved.principal.value);
 							return yield* store.update(workspace, facts.id, {
 								instructions: written.instructions,

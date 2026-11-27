@@ -80,12 +80,7 @@ export interface Interface {
 		approved: Approved<P, X, [W, B], "projects.create">,
 	) => Effect.Effect<
 		Project,
-		| InvalidProjectDetails
-		| UnusableProjectName
-		| ProjectSlugTaken
-		| BotNotPublic
-		| PersonalBotInProject
-		| FenceRefusal,
+		UnusableProjectName | ProjectSlugTaken | BotNotPublic | PersonalBotInProject | FenceRefusal,
 		Transaction
 	>;
 	/**
@@ -143,7 +138,8 @@ export interface Interface {
 	 * nothing. Checked again as they join, so a project made private
 	 * meanwhile is hidden from them.
 	 */
-	readonly join: <P, J, X>(
+	readonly join: <P, W, J, X>(
+		lock: HoldsWorkspaceLock<P, W>,
 		canJoin: CanJoinProject<P, J>,
 		approved: Approved<P, X, [J], "projects.join">,
 	) => Effect.Effect<Project, ResourceHidden | FenceRefusal, Transaction>;
@@ -157,7 +153,8 @@ export interface Interface {
 	 * Adds `bot`: a public bot to any project, a private bot to a private one,
 	 * and a personal bot to none. Adding one already in it changes nothing.
 	 */
-	readonly addBot: <P, J, B, X>(
+	readonly addBot: <P, W, J, B, X>(
+		lock: HoldsWorkspaceLock<P, W>,
 		canChange: CanChangeProjectMembers<P, J>,
 		bot: ReachesBot<P, B>,
 		approved: Approved<P, X, [J, B], "projects.addBot">,
@@ -208,12 +205,14 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		create: (lock, canCreate, lead, input, approved) =>
+		create: (lock, canCreate, lead, input, _approved) =>
 			operation(
 				"create",
 				Effect.gen(function* () {
 					yield* Transaction;
-					yield* holdTurnOf(approved.principal.value);
+					yield* holdTurnOf(lock.principal.value);
+					// The project's workspace and lead are the proved ones, not the input's.
+					const { workspace: _workspace, leadBotId: _leadBotId, ...input } = approved.input;
 					const workspaceId = lock.workspace.value;
 					const slug = yield* newProjectSlug(input);
 					// Its creator, the workspace's owner and admins and its lead are in it from the start.
@@ -309,12 +308,12 @@ export const make = Effect.gen(function* () {
 		leave: (canLeave) =>
 			operation("leave", removeProjectMember(canLeave.reach, canLeave.member.actor.memberId)),
 
-		join: (canJoin, approved) =>
+		join: (lock, canJoin, _approved) =>
 			operation(
 				"join",
 				Effect.gen(function* () {
 					yield* Transaction;
-					yield* holdTurnOf(approved.principal.value);
+					yield* holdTurnOf(lock.principal.value);
 					const { member } = canJoin;
 					const joined = yield* store.join(
 						canJoin.workspace,
@@ -335,18 +334,12 @@ export const make = Effect.gen(function* () {
 		bots: (reach) =>
 			operation("bots", projectBots(reach.project.value, viewerOf(memberActing(reach.as)))),
 
-		checkBotAddition: (reach, bot) =>
-			operation(
-				"checkBotAddition",
-				store.checkBotAddition(reach.workspace, reach.project.value, bot.bot.value),
-			),
-
 		addBot: (lock, canChange, bot, _approved) =>
 			operation(
 				"addBot",
 				Effect.gen(function* () {
 					yield* Transaction;
-					yield* holdTurnOf(approved.principal.value);
+					yield* holdTurnOf(lock.principal.value);
 					const { reach } = canChange;
 					yield* store.addBot(reach.workspace, reach.project.value, bot.bot.value);
 					yield* membersChanged(reach);

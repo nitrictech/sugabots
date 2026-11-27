@@ -47,7 +47,7 @@ import { defaultProjectOf } from "../../workspaces/projects/project-reads.ts";
 import { FloorControl } from "../floor/floor-control.ts";
 import { memberColumns } from "../store/participants.ts";
 import { ChatStore } from "../store/store.ts";
-import { type FenceRefusal, holdTurnOf, Turns } from "../turns/turns.ts";
+import { holdTurnOf, type FenceRefusal, Turns } from "../turns/turns.ts";
 import { toAutomationFeed, toProjectChat } from "./chat.ts";
 import { chatTitleFrom } from "./chat-title.ts";
 import { reachedChatOfKind } from "./reached-chat.ts";
@@ -141,7 +141,7 @@ export interface Interface {
 		approved: Approved<P, X, [B], "chats.startBriefedChat">,
 	) => Effect.Effect<
 		BotStartedChat,
-		ApprovalNeeded | ApprovalRefused | BotHasNoModel | ResourceHidden | ToolWriteRefusal
+		ApprovalNeeded | ApprovalRefused | BotHasNoModel | ResourceHidden | FenceRefusal
 	>;
 	/**
 	 * Records that the member has read the chat `reach` is about up to its
@@ -357,7 +357,7 @@ export const make = Effect.gen(function* () {
 						) {
 							return yield* new ApprovalRefused();
 						}
-						yield* holdTurnOf(principal, { project: mayBrief.project, permission: "project.read" });
+						yield* holdTurnOf(principal);
 						// Under the workspace's lock shared, which the fence took: the
 						// recipient must still go where the approval sent it.
 						yield* requireBriefDestination(mayBrief);

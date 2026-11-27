@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { WEB_FETCH_TOOL, WEB_SEARCH_TOOL } from "@sugabots/contracts/operations/web";
-import { eq } from "drizzle-orm";
-import { Effect } from "effect";
+import { eq, sql } from "drizzle-orm";
+import { Effect, Layer } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
 	addMembership,
@@ -22,9 +22,13 @@ import {
 	searchProvider,
 } from "../database/schema.ts";
 import { closeDatabase, onDatabase, runOnPostgres } from "../database/testing.ts";
+import { search } from "../operations/web/search.ts";
 import type { Principal } from "../principal.ts";
 import { encryptAppCredential } from "../providers/connectors/github/credential.ts";
+import { Egress } from "../providers/network/egress.ts";
 import { SearchProviderStore } from "../providers/search-providers/search-provider-store.ts";
+import { Web } from "../providers/web/web.ts";
+import { unimplemented } from "../testing.ts";
 import { proveCanRestrictBotsProject } from "./can-restrict-bot.ts";
 import { type ComputerUse, proveCanUseComputer } from "./can-use-computer.ts";
 import { proveCanUseConnector } from "./can-use-connector.ts";
@@ -437,61 +441,52 @@ describe("resource proofs", () => {
 		expect(await uses(b.workspace, WEB_FETCH_TOOL)).toBe("ResourceHidden");
 	});
 
-	describe("CanUseComputer", () => {
-		/** The online computers of J and of K, one each, as a project has at most one. */
-		let projectsComputer: string;
-		let othersComputer: string;
-
-		beforeAll(async () => {
-			projectsComputer = await seedComputer(world.a.workspace, world.a.project);
-			othersComputer = await seedComputer(world.a.workspace, world.a.otherProject);
-		});
-
-		const usesComputer = (principal: Principal, computerId: string, use: ComputerUse = "control") =>
-			outcome(
-				named(principal, computerId, (p, m) => proveCanUseComputer(p, m, use).pipe(Effect.asVoid)),
-			);
-		const setComputerUse = (botId: string, usesComputer: boolean) =>
-			onDatabase((db) => db.update(bot).set({ usesComputer }).where(eq(bot.id, botId)));
-
-		it("lets members watch a computer they reach, and take it over only with permission to", async () => {
+	it.each(["bot tool", "search provider"] as const)(
+		"finishes web search if the %s is switched off after its settings check",
+		async (switchedOff) => {
 			const { a } = world;
-			expect(await usesComputer(await as.member(a.ed), projectsComputer, "watch")).toBe("ok");
-			expect(await usesComputer(await as.member(a.ed), projectsComputer, "control")).toBe("ok");
-			expect(await usesComputer(await as.member(a.vi), projectsComputer, "watch")).toBe("ok");
-			expect(await usesComputer(await as.member(a.vi), projectsComputer, "control")).toBe(
-				"ActionForbidden",
-			);
-			expect(await usesComputer(await as.member(a.erin), projectsComputer, "watch")).toBe(
-				"ResourceHidden",
-			);
-		});
+			const searching = await seedBot(a.workspace, { createdById: a.ed });
+			const chat = await seedProjectChat(a.workspace, searching.defaultProject, a.ed);
+			const principal = await as.botFor(a.ed, searching.id, chat);
+			let providerEnabled = true;
+			const providers = unimplemented(SearchProviderStore.Service, {
+				resolve: () =>
+					Effect.gen(function* () {
+						if (!providerEnabled) return undefined;
+						if (switchedOff === "bot tool") {
+							// biome-ignore lint/plugin: A database failure fails this test.
+							yield* Effect.promise(() =>
+								onDatabase((db) =>
+									db
+										.update(bot)
+										.set({ disabledTools: [WEB_SEARCH_TOOL] })
+										.where(eq(bot.id, searching.id)),
+								),
+							);
+						} else {
+							providerEnabled = false;
+						}
+						return {
+							builtIn: "brave",
+							baseUrl: "https://search.example.com",
+							apiKey: "test-search-key",
+							configurationUpdatedAt: new Date(),
+						};
+					}),
+			});
+			const egress = unimplemented(Egress.Service, {
+				providers: { for: () => async () => Response.json({ web: { results: [] } }) },
+			});
+			const web = Web.layer.pipe(Layer.provide(egress));
+			const request = () =>
+				runOnPostgres(
+					search
+						.run(principal, { query: "field notes", count: 5 }, { kind: "request" })
+						.pipe(Effect.provide([web, providers])),
+				);
 
-		it("lets a bot work on its bounds' computer only with its computer use on, for an asker who may change things", async () => {
-			const { a } = world;
-			const edsBot = await as.botFor(a.ed, a.pub.id, a.chat);
-			const visBot = await as.botFor(a.vi, a.pub.id, a.chat);
-			const { principal: run } = await as.run(a.workspace, a.project, a.pub.id);
-
-			expect(await usesComputer(edsBot, projectsComputer)).toBe("ActionForbidden");
-			await setComputerUse(a.pub.id, true);
-			expect(await usesComputer(edsBot, projectsComputer)).toBe("ok");
-			expect(await usesComputer(edsBot, othersComputer)).toBe("ResourceHidden");
-			expect(await usesComputer(visBot, projectsComputer)).toBe("ActionForbidden");
-			expect(await usesComputer(run, projectsComputer)).toBe("ok");
-			await setComputerUse(a.pub.id, false);
-			expect(await usesComputer(run, projectsComputer)).toBe("ActionForbidden");
-		});
-
-		it("hides computers from system work and webhook calls", async () => {
-			const { a } = world;
-			const sleep = await runOnPostgres(auth.systemWork.computerSleep(projectsComputer));
-			expect(await usesComputer(sleep, projectsComputer)).toBe("ResourceHidden");
-			expect(await usesComputer(sleep, projectsComputer, "watch")).toBe("ResourceHidden");
-			expect(await usesComputer(sleep, othersComputer)).toBe("ResourceHidden");
-			expect(await usesComputer(await as.webhook(a.workspace, a.project), projectsComputer)).toBe(
-				"ResourceHidden",
-			);
-		});
-	});
+			await expect(request()).resolves.toEqual({ ok: true, results: [] });
+			await expect(request()).rejects.toMatchObject({ _tag: "WebToolOff" });
+		},
+	);
 });

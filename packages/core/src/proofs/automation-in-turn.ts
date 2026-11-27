@@ -37,7 +37,6 @@ export const automationProject = (principal: Principal, access: "read" | "change
 					projectSlug: project.slug,
 					workspaceSlug: workspace.slug,
 					timeZone: workspace.timeZone,
-					disabledTools: bot.disabledTools,
 				})
 				.from(placedChat)
 				.innerJoin(project, eq(project.id, placedChat.projectId))
@@ -54,8 +53,6 @@ export const automationProject = (principal: Principal, access: "read" | "change
 		) {
 			return yield* hidden;
 		}
-		if (place.disabledTools.includes(AUTOMATIONS_TOOL_KEY))
-			return yield* new ApprovalRefused({ reason: "automationsOff" });
 		return { ...place, botHandle: place.defaultOf === null ? null : place.botHandle };
 	});
 

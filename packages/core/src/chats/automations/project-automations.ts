@@ -50,8 +50,8 @@ import type {
 } from "../../proofs/reaches-project-automation.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { ChatStore } from "../store/store.ts";
-import { type FenceRefusal, holdTurnOf } from "../turns/turns.ts";
-import { findSoleRoutineId, type RoutineInput, type Scope } from "./automation.ts";
+import { holdTurnOf, type FenceRefusal } from "../turns/turns.ts";
+import type { RoutineInput, Scope } from "./automation.ts";
 import { automationsOf, projectRunsPage, restrictableAutomations } from "./automation-view.ts";
 import { makeAcceptWebhook, type WebhookAnswer } from "./automation-webhooks.ts";
 import { type Defined, makeAutomationWrites } from "./automation-writes.ts";
@@ -105,10 +105,8 @@ export interface Interface {
 	readonly createWithRoutine: <P, J, X>(
 		canManage: CanManageProject<P, J>,
 		approved: Approved<P, X, [J], "automations.createWithRoutine">,
-	) => Effect.Effect<
-		Automation,
-		ApprovalNeeded | AutomationNameTaken | InvalidRoutineSchedule | FenceRefusal
-	>;
+		timeZone: string,
+	) => Effect.Effect<Automation, AutomationNameTaken | InvalidRoutineSchedule | FenceRefusal>;
 	/**
 	 * Changes an automation's own settings. Pausing it stops its routines;
 	 * enabling it again sets when each runs next from now.
@@ -306,27 +304,21 @@ export const make = Effect.gen(function* () {
 						createdById: canManage.member.actor.memberId,
 						createdByBotId: canManage.reach.as.kind === "asker" ? canManage.reach.as.bot : null,
 					},
-					input,
-					routine,
-					holdApprovedTurn(approved),
+					{ name, instructions },
+					cronRoutine(routineExpression, timeZone),
+					holdTurnOf(approved.principal.value),
 				),
 			),
 
 		update: (_canManage, automation, target, _member, input) =>
 			operation("update", writes.update(scopeOf(target, automation.value), input, Effect.void)),
 
-		findSoleRoutineId: (target) =>
-			operation("findSoleRoutineId", findSoleRoutineId(target.automation.value)),
-
-		updateInChat: (_canManage, automation, target, approved) => {
-			const { name, instructions, paused, routineExpression } = approved.input;
-			const input: AutomationUpdate = {
-				name,
-				instructions,
-				state: paused === undefined ? undefined : paused ? "paused" : "enabled",
-			};
+		updateInChat: (canManage, automation, target, approved, input, routine) => {
 			const scope = scopeOf(target, automation.value);
 			const fence = holdTurnOf(approved.principal.value);
+			const update = routine
+				? writes.updateWithSoleRoutine(scope, input, routine, fence)
+				: writes.update(scope, input, fence);
 			return operation(
 				"updateInChat",
 				Effect.gen(function* () {
@@ -427,8 +419,7 @@ function projectOf<J>(reach: { workspace: string; project: Named<J, string> }) {
 	return { id: reach.project.value, workspaceId: reach.workspace };
 }
 
-function holdApprovedTurn<P, X, Targets extends readonly unknown[]>(
-	approved: Approved<P, X, Targets, "automations.createWithRoutine" | "automations.updateInChat">,
-) {
-	return holdTurnOf(approved.principal.value);
+/** A routine on the cron `expression`, in the time zone `timezone`. */
+function cronRoutine(expression: string, timezone: string): RoutineInput {
+	return { kind: "routine", schedule: { repeat: "cron", expression }, timezone };
 }

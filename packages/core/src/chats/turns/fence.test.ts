@@ -3,15 +3,31 @@ import { eq } from "drizzle-orm";
 import { Context, Effect, Stream } from "effect";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { TurnAuthentication } from "../../authentication/turn.ts";
-import { file, membership, message, projectChat, toolCall, turn } from "../../database/schema.ts";
-import { closeDatabase, onDatabase, onPostgres, runOnPostgres } from "../../database/testing.ts";
+import {
+	file,
+	membership,
+	message,
+	projectChat,
+	toolCall,
+	turn,
+} from "../../database/schema.ts";
+import {
+	closeDatabase,
+	onDatabase,
+	onPostgres,
+	runOnPostgres,
+} from "../../database/testing.ts";
 import { ChatFileStore } from "../../files/chat-file-store.ts";
 import { asMember } from "../../operations/chats/testing.ts";
 import { asRunningTurn } from "../../operations/running-turn.ts";
 import { servedOperations } from "../../operations/testing.ts";
 import type { BotPrincipal } from "../../principal.ts";
+import { approvalRule, proveApproved } from "../../proofs/approved.ts";
 import { proveEndsTurn } from "../../proofs/ends-turn.ts";
+import { proveCanChangeChat } from "../../proofs/project-permissions.ts";
 import { named } from "../../proofs/proof.ts";
+import { proveReachesChat } from "../../proofs/reaches-chat.ts";
+import { Chats } from "../chats/chats.ts";
 import { chatServicesForTests } from "../testing.ts";
 import { executionFence, holdRunningTurn } from "./fence.ts";
 import { TurnRecords } from "./records.ts";
@@ -242,7 +258,10 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's fence, against Postgres", a
 		});
 	});
 
-	it.each(["made a viewer", "removed from the workspace"] as const)(
+	it.each([
+		"made a viewer",
+		"removed from the workspace",
+	] as const)(
 		"finishes a call admitted before its asker was %s",
 		async (change) => {
 			const { principal } = opened;
@@ -257,7 +276,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's fence, against Postgres", a
 						: db.delete(membership).where(eq(membership.memberId, principal.asker)),
 				);
 			const input = { chatId: principal.chat, resolved: true };
-			const call = { kind: "request" } as const;
+			const call = { kind: "request", request: "resolve" } as const;
 
 			const result = await run(
 				Effect.result(
@@ -275,7 +294,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's fence, against Postgres", a
 							// The change commits after the call was proved, before it writes.
 							yield* Effect.promise(changeMembership);
 							const chats = yield* Chats.Service;
-							return yield* chats.setResolved(reach, canChange, approved);
+							return yield* chats.setResolved(reach, true, canChange, approved);
 						}),
 					).pipe(Effect.provide(Chats.layer)),
 				),
@@ -291,4 +310,5 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's fence, against Postgres", a
 			expect(stored?.resolvedAt).not.toBeNull();
 		},
 	);
+
 });

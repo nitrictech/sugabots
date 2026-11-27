@@ -48,18 +48,19 @@ export const addBot = defineOperation(
 								Effect.andThen(unexpectedApprovalProof),
 							),
 						);
-					}
-					return underProjectsLock(principal, input.projectId, (lock) =>
-						Effect.gen(function* () {
-							const canChange = yield* proveCanChangeProjectMembers(
-								lock,
-								yield* proveReachesProject(lock.principal, project),
-							);
-							const { reachesBot, approved } = yield* approveAddition(canChange.reach);
-							return yield* projects.addBot(lock, canChange, reachesBot, approved);
-						}),
-					);
-				},
+						// A bot the member can't reach is answered as if it weren't there.
+						const reachesBot = yield* proveReachesBot(lock.principal, bot);
+						const approved = yield* proveApproved(
+							lock.principal,
+							call,
+							approvalRule("projects.addBot"),
+							approvedInput,
+							project,
+							bot,
+						);
+						return yield* projects.addBot(lock, canChange, reachesBot, approved);
+					}),
+				),
 			);
 		}),
 );

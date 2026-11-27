@@ -26,42 +26,30 @@ export const proveConnectorCall = <P, T, K, X, I>(
 		| undefined,
 	listingError?: ConnectorToolsUnavailable,
 ) =>
+	transaction(
+		Effect.gen(function* () {
+			yield* Turns.holdTurnForToolWrite(running);
+			const acting: Named<P, Principal> = running.principal;
+			const use = yield* proveCanUseConnector(acting, connector, input.value.tool, listed);
+			const approved = yield* proveConnectorApproved(acting, calling, input, running.turn, use);
+			return { use, approved };
+		}),
+	);
+
+/**
+ * Proves again what `proveConnectorCall` proved of the call to `tool` before
+ * its tool hands the request to the network: the turn still runs and its asker
+ * still stands, and the connector is still on for the turn, at the revision it
+ * was listed at. Run in the transaction that starts the request, whose locks
+ * keep a revocation from committing until the request has gone.
+ */
+export const recheckConnectorCall = <P, T, K>(
+	running: RunsTurn<P, T>,
+	connector: Named<K, string>,
+	tool: string,
+	listed: Parameters<typeof proveCanUseConnector>[3],
+) =>
 	Effect.gen(function* () {
-		const acting: Named<P, Principal> = running.principal;
-		const proveUse = proveCanUseConnector(acting, connector, input.value.tool, listed);
-		const resolve = listed?.resolveApprovalTargets;
-		let resolvedTargets: ResolvedTargets | null | undefined;
-		const call = calling.value;
-		const planning = call.kind === "approvalCheck" && call.deferConnectorTargets;
-		if (resolve && !planning) {
-			resolvedTargets = null;
-			if (yield* needsConnectorApprovalTargets(running.turn.value, call)) {
-				const use = yield* proveUse;
-				if (use.access === "off") return yield* new ApprovalRefused();
-				resolvedTargets = yield* resolve(input.value.arguments);
-			}
-		}
-		return yield* transaction(
-			Effect.gen(function* () {
-				yield* Turns.holdTurnForToolWrite(running);
-				const use = yield* proveUse;
-				const principal = acting.value;
-				const approved =
-					listed?.usesComputer &&
-					(principal._tag === "BotForAsker" || principal._tag === "AutomationRun")
-						? yield* named(principal.chat, (chat) =>
-								Effect.flatMap(proveCanUseChatComputer(acting, chat), (computerUse) =>
-									proveConnectorApproved(acting, calling, input, running.turn, use, {
-										computerUse,
-										resolvedTargets,
-									}),
-								),
-							)
-						: yield* proveConnectorApproved(acting, calling, input, running.turn, use, {
-								resolvedTargets,
-								listingError,
-							});
-				return { use, approved };
-			}),
-		);
+		yield* Turns.holdTurnForToolWrite(running);
+		yield* proveCanUseConnector(running.principal, connector, tool, listed);
 	});

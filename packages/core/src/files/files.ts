@@ -119,7 +119,7 @@ export interface Interface {
 		input: NewWrittenFile,
 	) => Effect.Effect<
 		FileWritten,
-		ActionForbidden | ApprovalRefused | FileContentTooLarge | FenceRefusal
+		ActionForbidden | ApprovalRefused | FileContentTooLarge | InvalidFileWrite | FenceRefusal
 	>;
 	readonly replace: <P, F, X>(
 		canChange: CanChangeFile<P, F>,
@@ -261,6 +261,7 @@ export const make = Effect.gen(function* () {
 			operation(
 				"create",
 				Effect.gen(function* () {
+					const input = yield* newWrittenFile(approved.input);
 					const writer = yield* fileWriter(approved);
 					const chatId = canChange.reach.chat.value;
 					if (writer.principal.chat !== chatId)
@@ -281,6 +282,7 @@ export const make = Effect.gen(function* () {
 			operation(
 				"replace",
 				Effect.gen(function* () {
+					const input = yield* writtenFileReplacement(approved.input);
 					const writer = yield* fileWriter(approved);
 					const found = yield* writtenFileIn(reach);
 					const replay = yield* replayFileWrite(writer);
@@ -298,6 +300,7 @@ export const make = Effect.gen(function* () {
 				"edit",
 				Effect.gen(function* () {
 					const writer = yield* fileWriter(approved);
+					const { input } = approved;
 					const found = yield* writtenFileIn(reach);
 					const replay = yield* replayFileWrite(writer);
 					if (replay) return replay;
@@ -353,7 +356,10 @@ const fileWriter = <P, X, Target>(
 		}
 		const call = approved.call.value;
 		if (call.kind !== "toolCall" || !isUuid(call.toolCall)) return yield* new ApprovalRefused();
-		return { principal, toolCallId: call.toolCall };
+		return {
+			principal,
+			toolCallId: call.toolCall,
+		};
 	});
 
 const fileWriteFence = ({ principal }: FileWriter) =>

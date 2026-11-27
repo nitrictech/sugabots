@@ -544,27 +544,38 @@ export const make = Effect.gen(function* () {
 						if (!row) return { _tag: "NoPendingApproval" };
 						const { binding } = input;
 						if (binding.kind === "connector") {
-							const refusal = yield* checkConnectorCallSettings({
-								...binding,
-								turnId: row.turnId,
-							});
-							if (refusal) {
-								const failed = yield* apply(
-									row,
-									ToolCallEvent.Abandon({
-										userMessage:
-											refusal === "connectorOff"
-												? userText`The tool was not run because the connector or its tool is now off.`
-												: APPROVAL_NO_LONGER_APPLIES,
-										closedBecause: refusal,
-									}),
-								);
-								if (failed) yield* emit([ChatEvent.ToolCallFinished(toolCallChange(failed))]);
-								return refusedExecution(
-									refusal === "connectorOff"
-										? APPROVED_TOOL_TURNED_OFF
-										: APPROVED_CONNECTOR_CHANGED,
-								);
+							const [approvedConnector] = yield* query((db) =>
+								db
+									.select({ toolAccess: connector.toolAccess })
+									.from(connector)
+									.where(
+										and(
+											eq(connector.id, binding.connectorId),
+											eq(connector.workspaceId, scope.workspaceId),
+											// The project's or the bot's own: one of the projects it is in.
+											exists(
+												db
+													.select({ projectId: projectBot.projectId })
+													.from(projectBot)
+													.where(
+														and(
+															eq(projectBot.projectId, connector.projectId),
+															eq(projectBot.botId, scope.botId),
+														),
+													),
+											),
+											eq(connector.configurationRevision, binding.connectorRevision),
+										),
+									)
+									.limit(1),
+							);
+							if (!approvedConnector) {
+								return yield* refuse(APPROVED_CONNECTOR_CHANGED);
+							}
+							// Choosing what bots may do with a tool leaves the revision alone, so
+							// a tool somebody turned off after the approval is caught here.
+							if (approvedConnector.toolAccess[binding.remoteToolName] === "off") {
+								return yield* refuse(APPROVED_TOOL_TURNED_OFF);
 							}
 						}
 						if (!sameCallAsApproved(row, input)) {
