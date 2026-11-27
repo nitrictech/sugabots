@@ -7,6 +7,7 @@ import type {
 	ConnectorWithTools,
 	NewConnector,
 	ProjectBotConnector,
+	ToolCallPart,
 	UnsavedConnector,
 } from "@sugabots/contracts";
 import { connectorMarkFor, connectorSignInFailures, toolAccessCountsOf } from "@sugabots/contracts";
@@ -64,9 +65,10 @@ function connectorListQuery(projectId: string) {
  * The own connectors of a project's bots, each with whether it is on in the
  * project, where a bot uses one only while it is.
  */
-export function useProjectBotConnectors(projectId: string) {
+export function useProjectBotConnectors(projectId: string, enabled = true) {
 	return useQuery({
 		queryKey: projectBotConnectorsKey(projectId),
+		enabled,
 		queryFn: ({ signal }) =>
 			Effect.runPromise(client.api.connectors.listProjectBots({ params: { projectId } }), {
 				signal,

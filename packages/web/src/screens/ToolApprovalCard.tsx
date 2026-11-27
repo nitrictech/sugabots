@@ -14,9 +14,10 @@ import {
 import { hostRequestPresentation } from "@/lib/approval-tool-source.ts";
 import { awaitedApprovers, closedApprovalMessage, routineChangeMessage } from "@/lib/approvals.ts";
 import { useReviewToolCall } from "@/lib/chat-query.ts";
-import type { MarkedConnector } from "@/lib/connectors.ts";
+import { type MarkedConnector, useApprovalConnector } from "@/lib/connectors.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { formatCount } from "@/lib/name-list.ts";
+import { timeZonePlace } from "@/lib/time-zones.ts";
 import { connectorLabel, splitToolKey, stepLabel, wordsFromKey } from "@/lib/tool-names.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { Button } from "@/ui/button.tsx";
@@ -38,26 +39,31 @@ import { awaitsApproval } from "./tool-activity.ts";
  * request is read as a page rather than in a box inside the chat.
  */
 
-type Asker = Pick<BotParticipant, "name" | "color" | "eyes" | "shape">;
+type Asker = Pick<BotParticipant, "name" | "color" | "eyes" | "shape"> & { id?: string };
 type Decision = "allow_once" | "deny";
 
 export function ToolApprovalCard({
 	call,
 	bot,
 	chatId,
+	projectId,
 	canApprove,
-	connector,
+	connector: legacyConnector,
 }: {
 	call: ToolCallPart;
 	/** The bot whose reply is waiting on this. */
 	bot: Asker;
 	chatId: string;
+	projectId?: string | null | undefined;
 	/** Whether the reader may answer it. */
 	canApprove: boolean;
 	connector?: MarkedConnector;
 }) {
 	const review = useReviewToolCall(chatId, call.approval?.id);
 	const [reviewing, setReviewing] = useState(false);
+	const answerable = awaitsApproval(call) && canApprove;
+	const boundConnector = useApprovalConnector(call, projectId, bot.id, answerable);
+	const connector = call.approval?.connector ? boundConnector : legacyConnector;
 	const { handle, name } = splitToolKey(call.tool);
 	const where = handle ? connectorLabel(handle, connector?.name) : "";
 	const action = stepLabel(call.tool, name);
@@ -69,7 +75,6 @@ export function ToolApprovalCard({
 		connector,
 		icon: hostRequest?.icon,
 	};
-	const answerable = awaitsApproval(call) && canApprove;
 	// The answer stays given from when it is sent until the chat's events say
 	// the call is decided, a moment after the decision is accepted.
 	const sent = review.isPending || review.isSuccess;
@@ -312,6 +317,76 @@ export function FoldedRequest({ input }: { input: ToolCallPart["input"] }) {
 	);
 }
 
+type ApprovalGitHub = NonNullable<ToolCallPart["approval"]>["gitHub"];
+type BriefDestination = NonNullable<ToolCallPart["approval"]>["briefDestination"];
+type RoutineChange = NonNullable<ToolCallPart["approval"]>["routineChange"];
+
+export function ApprovalDestination({
+	botName,
+	browserUrl,
+	gitHub,
+	briefDestination,
+	routineChange,
+	routineTimeZone,
+	connectorUrl,
+	connectorChanged,
+	waiting,
+}: {
+	botName: string;
+	browserUrl?: string | undefined;
+	gitHub?: ApprovalGitHub | undefined;
+	briefDestination?: BriefDestination;
+	routineChange?: RoutineChange;
+	routineTimeZone?: string | undefined;
+	connectorUrl?: string | null | undefined;
+	connectorChanged?: boolean | undefined;
+	/** Whether the request still waits for an answer, which the browser note is about. */
+	waiting?: boolean | undefined;
+}) {
+	if (waiting && connectorChanged) {
+		return (
+			<p className="m-0 pb-1.5 text-muted-foreground text-xs">
+				This connector changed after {botName} asked. Choosing Allow closes this request and tells{" "}
+				{botName} why. Ask {botName} to try again.
+			</p>
+		);
+	}
+	const address = browserUrl ?? connectorUrl;
+	const gitHubLines = gitHub && (gitHub.baseBranch || gitHub.reviewCommit);
+	const routineMessage = routineChangeMessage(routineChange);
+	if (!address && !gitHubLines && !briefDestination && !routineMessage && !routineTimeZone)
+		return null;
+	return (
+		<div className="space-y-1 pb-1.5 text-muted-foreground text-xs wrap-anywhere">
+			{briefDestination && (
+				<p className="m-0">
+					Starts a chat with {briefDestination.botName} in{" "}
+					{briefDestination.projectName ?? `${briefDestination.botName}'s own chats`}
+				</p>
+			)}
+			{routineMessage && <p className="m-0">{routineMessage}</p>}
+			{routineTimeZone && (
+				<p className="m-0">Runs in the {timeZonePlace(routineTimeZone)} time zone.</p>
+			)}
+			{address && (
+				<p className="m-0">
+					{browserUrl ? "On the page" : "Sends to"} {address}
+				</p>
+			)}
+			{browserUrl && waiting && (
+				<p className="m-0">
+					Allowing this lets {botName} act anywhere on this page, which may change before you
+					decide.
+				</p>
+			)}
+			{gitHub?.baseBranch && <p className="m-0">Base branch {gitHub.baseBranch}</p>}
+			{gitHub?.reviewCommit && (
+				<p className="m-0">Reviews commit {gitHub.reviewCommit.slice(0, 7)}</p>
+			)}
+		</div>
+	);
+}
+
 export function ExactRequest({ input }: { input: ToolCallPart["input"] }) {
 	return (
 		<pre className="m-0 whitespace-pre-wrap wrap-anywhere rounded-md bg-list px-2.5 py-2 font-mono text-xs">
@@ -386,6 +461,17 @@ function ReviewSheet({
 				<ScrollArea className="min-h-0 flex-1">
 					<div className="flex flex-col gap-4 px-4 py-4">
 						<ReviewHeading step={step} bot={bot} headingId={headingId} />
+						<ApprovalDestination
+							botName={bot.name}
+							browserUrl={browserUrl}
+							gitHub={gitHub}
+							briefDestination={briefDestination}
+							routineChange={routineChange}
+							routineTimeZone={routineTimeZone}
+							connectorUrl={connectorUrl}
+							connectorChanged={connectorChanged}
+							waiting={waiting}
+						/>
 						<ExactRequest input={input} />
 					</div>
 				</ScrollArea>

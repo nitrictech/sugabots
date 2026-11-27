@@ -43,7 +43,7 @@ function asking(
 	};
 }
 
-function show(call: ToolCallPart, canApprove = true) {
+function show(call: ToolCallPart, canApprove = true, projectId?: string) {
 	const queries = createQueryClient();
 	const card = (shown: ToolCallPart) => (
 		<QueryClientProvider client={queries}>
@@ -52,6 +52,7 @@ function show(call: ToolCallPart, canApprove = true) {
 				bot={bot}
 				chatId="0199a3a0-0000-7000-8000-0000000000b2"
 				canApprove={canApprove}
+				projectId={projectId}
 				connector={{ name: "Linear", markId: "linear" }}
 			/>
 		</QueryClientProvider>

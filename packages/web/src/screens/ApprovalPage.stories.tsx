@@ -1,6 +1,7 @@
 import type {
 	AnsweredApproval,
 	ApprovalRequest,
+	ProjectBotConnector,
 	ToolCallPart,
 	WorkspaceApprovals,
 } from "@sugabots/contracts";
@@ -8,7 +9,7 @@ import { HttpResponse, http } from "msw";
 import { expect, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { storyApproval } from "@/shell/approval-story.test-support.ts";
-import { revenue } from "@/shell/story-fixtures.test-support.ts";
+import { growthDesk, revenue } from "@/shell/story-fixtures.test-support.ts";
 import { appHandlers, StoryApp, storyWorkspace } from "@/story-app.test-support.tsx";
 
 /*
@@ -210,6 +211,9 @@ const meta = preview.meta({
 	beforeEach({ msw }) {
 		msw.use(
 			http.get(`${API}/workspaces/:workspace/chats/approvals`, () => HttpResponse.json(approvals)),
+			http.get(`${API}/projects/${revenue.id}/bot-connectors`, () =>
+				HttpResponse.json([botConnector]),
+			),
 			...appHandlers(),
 		);
 	},

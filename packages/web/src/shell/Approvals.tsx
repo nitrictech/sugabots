@@ -10,8 +10,10 @@ import {
 import { closedApprovalMessage } from "@/lib/approvals.ts";
 import { useReviewToolCall } from "@/lib/chat-query.ts";
 import { useWorkspaceApprovals } from "@/lib/chats.ts";
+import { stepLabel } from "@/lib/tool-names.ts";
 import { PendingApprovalAnswer, RequestChatLink } from "@/screens/ApprovalPage.tsx";
 import { ApprovalDestination, FoldedRequest } from "@/screens/ToolApprovalCard.tsx";
+import { awaitsApproval } from "@/screens/tool-activity.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { ListTime, Page } from "@/shell/Page.tsx";
 import { ConnectorMark } from "@/ui/connector-mark.tsx";
@@ -133,7 +135,10 @@ function approvalLink(request: ApprovalRequest) {
  */
 function WaitingCard({ request }: { request: ApprovalRequest }) {
 	const { bot, call } = request;
-	const { action, hostRequest } = useApprovalToolSource(request);
+	const { action, hostRequest, connector, toolSourceName } = useApprovalToolSource(
+		request,
+		awaitsApproval(call),
+	);
 	const { project, askedIn: asked } = useAskedIn(request);
 	const review = useReviewToolCall(request.chatId, call.approval?.id);
 	return (
@@ -147,6 +152,8 @@ function WaitingCard({ request }: { request: ApprovalRequest }) {
 			>
 				{hostRequest ? (
 					<ConnectorMark name={action} icon={hostRequest.icon} size="md" />
+				) : connector ? (
+					<ConnectorMark name={toolSourceName} markId={connector.markId} size="md" />
 				) : (
 					<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={24} />
 				)}
@@ -199,8 +206,9 @@ function WaitingCard({ request }: { request: ApprovalRequest }) {
 
 /** A resolved request: who asked, what it would have done, and how it ended. */
 function ResolvedRow({ request }: { request: AnsweredApproval }) {
-	const { action, hostRequest } = useApprovalToolSource(request);
-	const { bot, answer } = request;
+	const { bot, answer, call } = request;
+	const action = stepLabel(call.tool);
+	const hostRequest = hostRequestPresentation(call.tool, bot.name);
 	return (
 		<Link
 			{...approvalLink(request)}
