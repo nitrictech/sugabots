@@ -41,27 +41,59 @@ TRUNCATE "event" CONTINUE IDENTITY RESTRICT;--> statement-breakpoint
 DROP TABLE "thread_summary";--> statement-breakpoint
 UPDATE "model_request" SET "purpose" = 'compaction' WHERE "purpose" = 'summary';--> statement-breakpoint
 -- ## Bots own resources
+DROP INDEX "agent_name_idx";--> statement-breakpoint
+DROP INDEX "agent_handle_idx";--> statement-breakpoint
+-- Give a member with no bot of their own a Personal Assistant for their
+-- chats, files, allowed hosts, computer and connectors. They choose its model.
+INSERT INTO "agent" ("workspace_id", "pod_id", "name", "handle", "provisioned_key", "color", "face", "created_by_id")
+SELECT "pod"."workspace_id", "pod"."id", 'Personal Assistant', 'personal-assistant', 'personal-assistant',
+	'teal', 'arc', "pod"."owner_id"
+FROM "pod"
+WHERE "pod"."kind" = 'personal'
+	AND (
+		EXISTS (SELECT 1 FROM "artifact" WHERE "artifact"."pod_id" = "pod"."id" AND "artifact"."created_in_thread_id" IS NULL)
+		OR EXISTS (SELECT 1 FROM "thread" WHERE "thread"."pod_id" = "pod"."id" AND "thread"."type" = 'pod_chat')
+		OR EXISTS (SELECT 1 FROM "sandbox_pod_allowed_host" WHERE "sandbox_pod_allowed_host"."pod_id" = "pod"."id")
+		OR EXISTS (SELECT 1 FROM "sandbox" WHERE "sandbox"."pod_id" = "pod"."id")
+		OR EXISTS (SELECT 1 FROM "connection" WHERE "connection"."pod_id" = "pod"."id")
+	)
+	AND NOT EXISTS (
+		SELECT 1 FROM "agent" WHERE "agent"."pod_id" = "pod"."id"
+			AND (coalesce("agent"."created_by_id", "pod"."owner_id") = "pod"."owner_id"
+				OR "agent"."provisioned_key" = 'personal-assistant')
+	);--> statement-breakpoint
 DROP INDEX "connection_name_idx";--> statement-breakpoint
 DROP INDEX "connection_handle_idx";--> statement-breakpoint
 DROP INDEX "connection_id_pod_id_idx";--> statement-breakpoint
 DROP INDEX "connection_github_pod_idx";--> statement-breakpoint
 ALTER TABLE "connection" ADD COLUMN "agent_id" uuid;--> statement-breakpoint
 ALTER TABLE "sandbox" ADD COLUMN "agent_id" uuid;--> statement-breakpoint
--- Each connection goes to one bot of its `pod`, which keeps its id, so tool
--- calls and GitHub triggers still name it: the oldest bot whose automations
--- trigger on it, or else the `pod`'s oldest bot. Never a Personal Assistant:
--- Sugabots manages it, so it has no automations for a GitHub app to start, and
--- the other bots are the ones whose calls name the connection. A `pod` whose
--- only bot is its Personal Assistant keeps no original; the assistant gets a
--- copy below. A shared pod keeps its GitHub app for the project it becomes.
+-- A computer keeps its provider's id and its work. A shared pod's computer
+-- stays with the project it becomes. A personal pod's computer goes to its
+-- oldest bot other than its Personal Assistant, or to the assistant when alone.
+ALTER TABLE "sandbox" ALTER COLUMN "pod_id" DROP NOT NULL;--> statement-breakpoint
+UPDATE "sandbox" SET "agent_id" = (
+	SELECT "agent"."id" FROM "agent"
+	WHERE "agent"."pod_id" = "sandbox"."pod_id"
+	ORDER BY "agent"."provisioned_key" IS NOT NULL, "agent"."created_at", "agent"."id"
+	LIMIT 1
+), "pod_id" = NULL
+FROM "pod" WHERE "pod"."id" = "sandbox"."pod_id" AND "pod"."kind" = 'personal';--> statement-breakpoint
+-- A shared pod's project keeps its GitHub app. A personal pod's app goes with
+-- its computer so Git can still read the selected repositories. Otherwise,
+-- prefer a bot other than the Personal Assistant, then a bot whose automations
+-- use the connection, then the oldest bot.
 WITH "keeper" AS (
 	SELECT DISTINCT ON ("connection"."id") "connection"."id" AS "connection_id", "agent"."id" AS "agent_id"
 	FROM "connection"
 	JOIN "agent" ON "agent"."pod_id" = "connection"."pod_id"
 	JOIN "pod" ON "pod"."id" = "connection"."pod_id"
-	WHERE "agent"."provisioned_key" IS DISTINCT FROM 'personal-assistant'
-		AND NOT ("pod"."kind" = 'shared' AND "connection"."kind" = 'github')
+	LEFT JOIN "sandbox" ON "connection"."kind" = 'github' AND "sandbox"."agent_id" = "agent"."id"
+	WHERE "pod"."kind" = 'personal'
+		OR ("connection"."kind" <> 'github' AND "agent"."provisioned_key" IS DISTINCT FROM 'personal-assistant')
 	ORDER BY "connection"."id",
+		("sandbox"."id" IS NOT NULL) DESC,
+		("agent"."provisioned_key" IS NOT DISTINCT FROM 'personal-assistant'),
 		EXISTS (
 			SELECT 1 FROM "routine"
 			JOIN "routine_trigger" ON "routine_trigger"."routine_id" = "routine"."id"
@@ -152,42 +184,8 @@ AFTER DELETE ON "connection"
 REFERENCING OLD TABLE AS deleted_connectors
 FOR EACH STATEMENT EXECUTE FUNCTION queue_deleted_github_installations();
 --> statement-breakpoint
--- A `personal` `pod` with no bot other than a Personal Assistant has no
--- keeper for its original connections.
--- A `shared` one's stay with their `pod`, which becomes a project under the
--- same id and takes them over (see "Projects own resources" below), as its
--- computer does.
-DELETE FROM "connection" USING "pod"
-WHERE "connection"."agent_id" IS NULL AND "pod"."id" = "connection"."pod_id"
-	AND "pod"."kind" = 'personal';--> statement-breakpoint
 ALTER TABLE "connection" ALTER COLUMN "pod_id" DROP NOT NULL;--> statement-breakpoint
 UPDATE "connection" SET "pod_id" = NULL WHERE "agent_id" IS NOT NULL;--> statement-breakpoint
-CREATE TEMP TABLE "default_project_allowed_host" ON COMMIT DROP AS
-SELECT "host"."workspace_id", "agent"."id" AS "bot_id", "host"."host", "host"."added_by_id", "host"."created_at"
-FROM "sandbox_pod_allowed_host" AS "host"
-JOIN "agent" ON "agent"."pod_id" = "host"."pod_id";--> statement-breakpoint
--- A `pod`'s computer keeps its provider's id and its work, which is named by
--- the computer's id. A `shared` one's stays with its `pod`, which becomes a
--- project under the same id and takes it over (see "Projects own resources"
--- below). A `personal` one's goes to the
--- bot its threads were with: the oldest bot of the `pod` other than its
--- Personal Assistant, or the assistant when it is the only one.
-ALTER TABLE "sandbox" ALTER COLUMN "pod_id" DROP NOT NULL;--> statement-breakpoint
-UPDATE "sandbox" SET "agent_id" = (
-	SELECT "agent"."id" FROM "agent"
-	WHERE "agent"."pod_id" = "sandbox"."pod_id"
-	ORDER BY "agent"."provisioned_key" IS NOT NULL, "agent"."created_at", "agent"."id"
-	LIMIT 1
-), "pod_id" = NULL
-FROM "pod" WHERE "pod"."id" = "sandbox"."pod_id" AND "pod"."kind" = 'personal';--> statement-breakpoint
--- A `personal` `pod` with no bots leaves its computer nothing to work for. It
--- is kept aside until `computer_destruction` is made, which destroys it at its
--- provider once the server starts (see "Computer destructions" below).
-CREATE TABLE "sandbox_left_over" AS
-SELECT "id", "workspace_id", "sandbox_provider_id", "provider_sandbox_id" FROM "sandbox"
-WHERE "agent_id" IS NULL AND "pod_id" IS NULL;--> statement-breakpoint
-DELETE FROM "sandbox" WHERE "agent_id" IS NULL AND "pod_id" IS NULL;
---> statement-breakpoint
 -- ## Bots own resources: keys
 ALTER TABLE "connection" DROP CONSTRAINT "connection_pod_workspace_fkey";--> statement-breakpoint
 ALTER TABLE "sandbox" DROP CONSTRAINT "sandbox_pod_workspace_fkey";--> statement-breakpoint
@@ -227,8 +225,6 @@ CREATE TABLE "pod_agent" (
 );
 --> statement-breakpoint
 ALTER TABLE "agent" DROP CONSTRAINT "agent_placement_check";--> statement-breakpoint
-DROP INDEX "agent_name_idx";--> statement-breakpoint
-DROP INDEX "agent_handle_idx";--> statement-breakpoint
 DROP INDEX "agent_provisioned_key_idx";--> statement-breakpoint
 ALTER TABLE "agent" ADD COLUMN "visibility" text DEFAULT 'public' NOT NULL;--> statement-breakpoint
 ALTER TABLE "agent" ADD COLUMN "assistant_of" uuid;--> statement-breakpoint
@@ -422,7 +418,10 @@ WITH RECURSIVE removed_chat AS (
 	SELECT t."id"
 	FROM "thread" t
 	LEFT JOIN "pod" p ON p."id" = t."pod_id"
-	WHERE (p."kind" = 'personal' AND t."type" = 'pod_chat')
+	WHERE (p."kind" = 'personal' AND t."type" = 'pod_chat' AND NOT EXISTS (
+			SELECT 1 FROM "workspace_member" m
+			WHERE m."workspace_id" = p."workspace_id" AND m."user_id" = p."owner_id"
+		))
 		OR (t."type" = 'collaboration' AND NOT EXISTS (
 			SELECT 1 FROM "collaboration" c WHERE c."child_thread_id" = t."id"
 		) AND NOT EXISTS (
@@ -476,25 +475,27 @@ FROM "thread" AS "main_chat"
 JOIN "pod" ON "pod"."id" = "main_chat"."pod_id"
 WHERE "main_chat"."main" AND "pod"."kind" = 'shared'
 	AND "artifact"."pod_id" = "pod"."id" AND "artifact"."created_in_thread_id" IS NULL;--> statement-breakpoint
--- A `personal` one's goes to a thread of the bot that made it, or else of the
--- `pod`'s oldest bot other than its Personal Assistant, which only when it is
--- its only bot: the bot's latest thread, or a new one with the `pod`'s owner
--- when it has none. A `personal` `pod` with no bots left is given a Personal
--- Assistant for its owner, on no model until they choose one, to keep their
--- files where only they reach them. One whose owner has left the workspace
--- has nobody to keep them for, so they're deleted with it.
-INSERT INTO "agent" ("workspace_id", "pod_id", "name", "handle", "provisioned_key", "color", "face", "visibility", "assistant_of", "created_by_id")
-SELECT "pod"."workspace_id", "pod"."id", 'Personal Assistant', 'personal-assistant', 'personal-assistant',
-	'teal', 'arc', 'private', "pod"."owner_id", "pod"."owner_id"
-FROM "pod"
-JOIN "workspace_member" ON "workspace_member"."workspace_id" = "pod"."workspace_id"
-	AND "workspace_member"."user_id" = "pod"."owner_id"
-WHERE "pod"."kind" = 'personal'
-	AND EXISTS (
-		SELECT 1 FROM "artifact"
-		WHERE "artifact"."pod_id" = "pod"."id" AND "artifact"."created_in_thread_id" IS NULL
-	)
-	AND NOT EXISTS (SELECT 1 FROM "agent" WHERE "agent"."pod_id" = "pod"."id");--> statement-breakpoint
+CREATE TEMP TABLE "default_project_allowed_host" ON COMMIT DROP AS
+SELECT "host"."workspace_id", "agent"."id" AS "bot_id", "host"."host", "host"."added_by_id", "host"."created_at"
+FROM "sandbox_pod_allowed_host" AS "host"
+JOIN "agent" ON "agent"."pod_id" = "host"."pod_id";--> statement-breakpoint
+-- A personal chat without a host goes to a bot of the member who reached it.
+WITH "hosts" AS (
+	SELECT DISTINCT ON (p."id") p."id" AS "pod_id", a."id" AS "bot_id"
+	FROM "pod" p
+	JOIN "agent" a ON a."pod_id" = p."id"
+		AND (a."created_by_id" = p."owner_id" OR a."assistant_of" = p."owner_id")
+	WHERE p."kind" = 'personal'
+	ORDER BY p."id", a."assistant_of" IS NOT NULL, a."created_at", a."id"
+)
+UPDATE "thread" t SET "host_agent_id" = "hosts"."bot_id", "pod_id" = NULL,
+	"type" = 'conversation', "main" = false, "done_at" = coalesce(t."done_at", t."archived_at"), "archived_at" = NULL
+FROM "hosts"
+WHERE t."pod_id" = "hosts"."pod_id" AND t."type" = 'pod_chat'
+	AND NOT EXISTS (SELECT 1 FROM "removed_chat" WHERE "id" = t."id");--> statement-breakpoint
+-- A written file without a chat goes to the latest chat of the bot that made
+-- it, or of the owner's oldest bot, preferring a bot other than their
+-- Personal Assistant. Open a chat if that bot has none.
 CREATE TEMP TABLE "orphan_file_bot" ON COMMIT DROP AS
 WITH "sources" AS (
 	SELECT DISTINCT a."pod_id", a."created_by_agent_id"
@@ -540,6 +541,17 @@ FROM "orphan_file_bot" source JOIN "orphan_file_chat" destination ON destination
 WHERE a."created_in_thread_id" IS NULL AND a."pod_id" = source."pod_id"
 	AND a."created_by_agent_id" IS NULL AND source."created_by_agent_id" IS NULL;--> statement-breakpoint
 DELETE FROM "artifact" WHERE "created_in_thread_id" IS NULL;--> statement-breakpoint
+-- Save the inherited preferences while each bot still names its pod.
+CREATE TEMP TABLE "default_project_notification_override" ON COMMIT DROP AS
+SELECT pod_override."user_id", "agent"."id" AS "bot_id", pod_override."level", pod_override."muted_until", pod_override."updated_at"
+FROM "pod"
+JOIN "notification_override" pod_override ON pod_override."pod_id" = "pod"."id"
+JOIN "agent" ON "agent"."pod_id" = "pod"."id"
+WHERE ("pod"."kind" = 'personal' AND "pod"."owner_id" = pod_override."user_id")
+	OR ("pod"."kind" = 'shared' AND EXISTS (
+		SELECT 1 FROM "pod_member"
+		WHERE "pod_member"."pod_id" = "pod"."id" AND "pod_member"."user_id" = pod_override."user_id"
+	));--> statement-breakpoint
 UPDATE "agent" SET "pod_id" = NULL;--> statement-breakpoint
 -- A `personal` `pod` admitted its owner alone; projects have no such rule.
 DROP TRIGGER "personal_pod_owner_membership" ON "pod_member";--> statement-breakpoint
@@ -564,7 +576,7 @@ DROP INDEX "thread_bot_channel_idx";--> statement-breakpoint
 DROP INDEX "agent_pod_id_idx";--> statement-breakpoint
 DROP INDEX "personal_pod_owner_idx";--> statement-breakpoint
 DROP INDEX "pod_workspace_id_idx";--> statement-breakpoint
--- Its bots and written files have moved, so delete the personal pod.
+-- Its bots, chats and files have moved, so delete the personal pod.
 DELETE FROM "pod" WHERE "kind" = 'personal';--> statement-breakpoint
 DROP INDEX "thread_pod_host_updated_at_idx";--> statement-breakpoint
 ALTER TABLE "model_request" DROP COLUMN "pod_id";--> statement-breakpoint
@@ -841,9 +853,29 @@ UPDATE "message" SET "parts" = (
 -- as a reply's file cards and an automation's posted result are read from them.
 UPDATE "tool_call" SET
 	"tool" = 'file_' || substring("tool" from 10),
-	"input" = replace("input"::text, '"artifactId"', '"fileId"')::jsonb,
-	"execution_input" = replace("execution_input"::text, '"artifactId"', '"fileId"')::jsonb,
-	"output" = replace(replace("output"::text, '"artifactId"', '"fileId"'), '"artifacts"', '"files"')::jsonb
+	"input" = CASE WHEN jsonb_typeof("input") = 'object' AND "input" ? 'artifactId'
+		THEN ("input" - 'artifactId') || jsonb_build_object('fileId', "input"->'artifactId')
+		ELSE "input"
+	END,
+	"execution_input" = CASE WHEN jsonb_typeof("execution_input") = 'object' AND "execution_input" ? 'artifactId'
+		THEN ("execution_input" - 'artifactId') || jsonb_build_object('fileId', "execution_input"->'artifactId')
+		ELSE "execution_input"
+	END,
+	"output" = CASE
+		WHEN "tool" = 'artifact_list' AND jsonb_typeof("output"->'artifacts') = 'array' THEN
+			("output" - 'artifacts') || jsonb_build_object('files', (
+				SELECT coalesce(jsonb_agg(
+					CASE WHEN jsonb_typeof(entry) = 'object' AND entry ? 'artifactId'
+						THEN (entry - 'artifactId') || jsonb_build_object('fileId', entry->'artifactId')
+						ELSE entry
+					END ORDER BY position
+				), '[]'::jsonb)
+				FROM jsonb_array_elements("output"->'artifacts') WITH ORDINALITY AS listed(entry, position)
+			))
+		WHEN jsonb_typeof("output") = 'object' AND "output" ? 'artifactId'
+			THEN ("output" - 'artifactId') || jsonb_build_object('fileId', "output"->'artifactId')
+		ELSE "output"
+	END
 WHERE "tool" IN ('artifact_list', 'artifact_read', 'artifact_write', 'artifact_edit');--> statement-breakpoint
 -- The file tools a bot has switched off, by their new names.
 UPDATE "agent" SET "disabled_tools" = (
@@ -1697,6 +1729,12 @@ INSERT INTO "project_bot" ("workspace_id", "project_id", "bot_id", "created_at")
 SELECT p."workspace_id", p."id", p."default_of_bot_id", p."created_at"
 FROM "project" p
 WHERE p."default_of_bot_id" IS NOT NULL;--> statement-breakpoint
+-- The bot's own chats inherit these preferences. Its explicit overrides
+-- still apply wherever it works.
+INSERT INTO "notification_override" ("user_id", "project_id", "level", "muted_until", "updated_at")
+SELECT saved."user_id", p."id", saved."level", saved."muted_until", saved."updated_at"
+FROM "default_project_notification_override" saved
+JOIN "project" p ON p."default_of_bot_id" = saved."bot_id";--> statement-breakpoint
 -- A bot's chats keep their ids and join its default project.
 DROP TRIGGER "bot_thread_conversation_deletion" ON "bot_thread";--> statement-breakpoint
 ALTER TABLE "bot_thread" DROP CONSTRAINT "bot_thread_conversation_fkey";--> statement-breakpoint
@@ -2172,6 +2210,8 @@ UPDATE "computer_provider" SET "managed_resources" = ("managed_resources" - 'pre
 UPDATE "automation_trigger" SET "settings" = ("settings" - 'connectionId') || jsonb_build_object('connectorId', "settings"->'connectionId') WHERE "settings" ? 'connectionId';--> statement-breakpoint
 UPDATE "run" SET "trigger" = ("trigger" - 'connectionId') || jsonb_build_object('connectorId', "trigger"->'connectionId') WHERE "trigger" ? 'connectionId';
 --> statement-breakpoint
+UPDATE "run" SET "trigger" = ("trigger" - 'requestedByUserId') || jsonb_build_object('requestedByMemberId', "trigger"->'requestedByUserId')
+WHERE "trigger_kind" = 'manual' AND "trigger" ? 'requestedByUserId';--> statement-breakpoint
 -- ## People, avatars and computers by their glossary names
 -- People, memberships, invitations, avatars and computers by their glossary
 -- names: a user is a person, a workspace member's place is a membership, an
@@ -3107,12 +3147,6 @@ CREATE TABLE "computer_destruction" (
 --> statement-breakpoint
 CREATE INDEX "computer_destruction_due_idx" ON "computer_destruction" ("due_at","id");--> statement-breakpoint
 ALTER TABLE "computer_destruction" ADD CONSTRAINT "computer_destruction_provider_workspace_fkey" FOREIGN KEY ("computer_provider_id","workspace_id") REFERENCES "computer_provider"("id","workspace_id") ON DELETE CASCADE;--> statement-breakpoint
--- The computers of `personal` `pod`s with no bots, which "Bots own
--- resources" kept aside, are destroyed at their providers.
-INSERT INTO "computer_destruction" ("workspace_id", "computer_provider_id", "provider_computer_id")
-SELECT "workspace_id", "sandbox_provider_id", "provider_sandbox_id" FROM "sandbox_left_over";--> statement-breakpoint
-DROP TABLE "sandbox_left_over";
---> statement-breakpoint
 -- ## Blob deletions come due
 ALTER TABLE "blob_deletion" ADD COLUMN "due_at" timestamp with time zone DEFAULT now() NOT NULL;--> statement-breakpoint
 CREATE INDEX "blob_deletion_due_idx" ON "blob_deletion" ("due_at","id");

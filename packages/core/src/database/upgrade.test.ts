@@ -8,6 +8,8 @@ import { PgClient } from "@effect/sql-pg";
 import { botUpdateSchema, filesWrittenBy, memberStream, streamEvent } from "@sugabots/contracts";
 import { AutomationRepositoryNotConnected } from "@sugabots/contracts/errors/automations";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
+import { automationsContracts } from "@sugabots/contracts/operations/automations";
+import { chatReadsContracts } from "@sugabots/contracts/operations/chat-reads";
 import { WorkflowEngines } from "@sugabots/workflow/engine";
 import { sql } from "drizzle-orm";
 import { makeWithDefaults } from "drizzle-orm/effect-postgres";
@@ -46,6 +48,9 @@ import { ComputerSignIn } from "../computers/computer-sign-in.ts";
 import { ChatFileStore } from "../files/chat-file-store.ts";
 import { Files } from "../files/files.ts";
 import { Ids } from "../ids/ids.ts";
+import { forMessage } from "../notifications/recipients.ts";
+import { blockHost } from "../operations/computers/block-host.ts";
+import { runCommand } from "../operations/computers/use-computer.ts";
 import { viewDesktop } from "../operations/computers/view-desktop.ts";
 import { servedOperations } from "../operations/testing.ts";
 import { usageMonth } from "../operations/workspace/usage-month.ts";
@@ -66,6 +71,7 @@ import { message, turn } from "./schema.ts";
 import { type TestInfrastructure, testInfrastructure } from "./testing.ts";
 import {
 	bytesQueuedForDeletion,
+	fileToolCalls,
 	LAST_MAIN_MIGRATION,
 	type LegacyFile,
 	legacy,
@@ -73,13 +79,19 @@ import {
 	legacyCyclicCollaboration,
 	legacyFacilitationRequest,
 	legacyFiles,
+	legacyFileToolCalls,
 	legacyKeyOf,
 	legacyMigrationScaleRows,
+	legacyNotificationOverrides,
+	legacyRecordedToolCalls,
 	legacyRows,
 	legacySessions,
 	legacySessionToken,
 	legacySummaryRequest,
 	migrationScale,
+	personalPodMute,
+	sharedPodMute,
+	startedThreadCall,
 } from "./upgrade.test-support.ts";
 
 /**
@@ -127,6 +139,11 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			await migrateTo(url, LAST_MAIN_MIGRATION);
 			await withClient(url, async (client) => {
 				await client.query(legacyRows);
+				await seedGitHubApp(client, github.fetch, {
+					connectorId: legacy.familyGitHubConnector,
+					podId: legacy.pods.family,
+					memberId: legacy.members.sam,
+				});
 				await client.query(legacyMigrationScaleRows);
 				await client.query(legacyNotificationOverrides);
 				await client.query(legacyRecordedToolCalls);
@@ -191,40 +208,11 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 				);
 				await client.query(legacySessions);
 				const cipher = Secrets.fromKey(Buffer.alloc(32).toString("base64"));
-				await client.query("update routine_trigger set secret_encrypted = $1 where id = $2", [
-					cipher.encrypt(legacy.automaticGitHubWebhook.secret),
-					legacy.automaticGitHubWebhook.trigger,
-				]);
-				const salt = Buffer.from("deploy-webhook-test-salt");
-				const digest = scryptSync(legacy.digestOnlyWebhook.secret, salt, 32);
-				await client.query("update routine_trigger set secret_digest = $1 where id = $2", [
-					`scrypt:${salt.toString("base64url")}:${digest.toString("base64url")}`,
-					legacy.digestOnlyWebhook.trigger,
-				]);
-				await client.query("update agent set created_by_id = $1 where id = $2", [
-					legacy.members.pat,
-					legacy.bots.planner,
-				]);
-				const webhook = await client.query<{ automationId: string; triggerId: string }>(
-					`with added as (
-						insert into routine (workspace_id, agent_id, name, instructions)
-						values ($1, $2, 'Check deployment', 'Check the deployment') returning id, workspace_id
-					)
-					insert into routine_trigger (workspace_id, routine_id, settings, secret_encrypted)
-					select workspace_id, id, '{"kind":"webhook","auth":{"kind":"bearer"}}', $3 from added
-					returning routine_id as "automationId", id as "triggerId"`,
-					[legacy.workspace, legacy.bots.planner, cipher.encrypt(MIGRATED_WEBHOOK_SECRET)],
-				);
-				const [trigger] = webhook.rows;
-				if (!trigger) throw new Error("The webhook trigger was not created");
-				migratedWebhook = trigger;
 				await client.query(
 					`insert into connection (id, workspace_id, pod_id, name, handle, kind, url, auth_kind,
-						secret_header, secret_encrypted, oauth_encrypted, oauth_state, created_by_id) values
-						($1, $3, $4, 'Calendar', 'calendar', 'http', 'https://calendar.example.com', 'header', 'X-API-Key', $6, null, null, $5),
-						($2, $3, $4, 'Notes', 'notes', 'mcp', 'https://notes.example.com', 'oauth', null, null, $7, null, $5),
-						(uuidv7(), $3, $4, 'Tasks', 'tasks', 'mcp', 'https://tasks.example.com', 'oauth', null, null, $8, 'tasks-pending', $5),
-						(uuidv7(), $3, $9, 'Shared notes', 'shared-notes', 'mcp', 'https://shared.example.com', 'oauth', null, null, $7, null, $5)`,
+						secret_header, secret_encrypted, oauth_encrypted, created_by_id) values
+						($1, $3, $4, 'Calendar', 'calendar', 'http', 'https://calendar.example.com', 'header', 'X-API-Key', $6, null, $5),
+						($2, $3, $4, 'Notes', 'notes', 'mcp', 'https://notes.example.com', 'oauth', null, null, $7, $5)`,
 					[
 						legacy.anaKeyConnector,
 						legacy.anaOAuthConnector,
@@ -232,13 +220,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 						legacy.pods.ana,
 						legacy.members.ana,
 						cipher.encrypt("calendar-key"),
-						cipher.encrypt(
-							JSON.stringify({ tokens: { access_token: "notes-access", token_type: "Bearer" } }),
-						),
-						cipher.encrypt(
-							JSON.stringify({ state: "tasks-pending", codeVerifier: "tasks-verifier" }),
-						),
-						legacy.pods.family,
+						cipher.encrypt("notes-oauth"),
 					],
 				);
 				await client.query(
@@ -256,19 +238,6 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 				reachedOnMain = (await client.query<Reached>(REACHED_ON_MAIN)).rows;
 				legacyConnectors = (await client.query("select id, pod_id, handle from connection")).rows;
 				legacyBots = (await client.query("select id, pod_id from agent")).rows;
-				const cipher = Secrets.fromKey(Buffer.alloc(32).toString("base64"));
-				await client.query(
-					"update sandbox_provider set api_key_encrypted = $1, settings = settings || $3::jsonb where id = $2",
-					[
-						cipher.encrypt("desktop-test-key"),
-						legacy.provider,
-						{ serverUrl: "https://computers.example.com" },
-					],
-				);
-				await client.query("update agent set uses_sandbox = true where id in ($1, $2)", [
-					legacy.bots.helper,
-					legacy.bots.planner,
-				]);
 			});
 			await storeLegacyBytes(url, store, root);
 			submitted = await submitToMainsEngine(url);
@@ -304,10 +273,12 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 				project_id: string;
 				default_of_bot_id: string | null;
 				applied_settings: null;
+				assistant_of: string | null;
 			}>(
 				`select computer.id, computer.provider_computer_id, computer.project_id, project.default_of_bot_id,
-				 computer.applied_settings
-				 from computer join project on project.id = computer.project_id order by computer.id`,
+				 computer.applied_settings, bot.assistant_of
+				 from computer join project on project.id = computer.project_id
+				 left join bot on bot.id = project.default_of_bot_id order by computer.id`,
 			);
 
 			expect(computers).toEqual([
@@ -318,6 +289,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 					project_id: legacy.pods.family,
 					default_of_bot_id: null,
 					applied_settings: null,
+					assistant_of: null,
 				},
 				{
 					id: legacy.computers.notes.id,
@@ -325,6 +297,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 					project_id: legacy.pods.notes,
 					default_of_bot_id: null,
 					applied_settings: null,
+					assistant_of: null,
 				},
 				// A personal pod's goes to its bot other than the Personal Assistant.
 				{
@@ -333,6 +306,15 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 					project_id: expect.any(String),
 					default_of_bot_id: legacy.bots.helper,
 					applied_settings: null,
+					assistant_of: null,
+				},
+				{
+					id: legacy.computers.ana.id,
+					provider_computer_id: legacy.computers.ana.providerId,
+					project_id: expect.any(String),
+					default_of_bot_id: expect.any(String),
+					applied_settings: null,
+					assistant_of: legacy.members.ana,
 				},
 			]);
 		});
@@ -377,20 +359,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 		});
 
 		it("keeps the converted project's computer signed in to the shared GitHub repositories", async () => {
-			const signIn = (projectId: string) =>
-				upgraded.run(
-					ComputerSignIn.Service.use((signIns) =>
-						signIns
-							.forProject({ workspaceId: legacy.workspace, projectId })
-							.pipe(
-								Effect.flatMap(
-									(signIn) => signIn?.load ?? Effect.succeed(ComputerSignIn.NOT_SIGNED_IN),
-								),
-							),
-					).pipe(
-						Effect.provide(GitHubSignIn.layer.pipe(Layer.provide(egressToGitHub(github.fetch)))),
-					),
-				);
+			const signIn = (projectId: string) => readComputerSignIn(upgraded, projectId, github.fetch);
 
 			expect((await signIn(legacy.pods.family))?.credentials).toEqual([
 				expect.objectContaining({
@@ -408,29 +377,23 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			expect(await signIn(legacy.pods.notes)).toEqual(ComputerSignIn.NOT_SIGNED_IN);
 		});
 
-		it("keeps the allowed-host tables and drops the staging table", async () => {
-			expect(
-				await upgraded.rows(`
-					select relname as name from pg_class
-					where relnamespace = 'public'::regnamespace and relkind in ('r', 'p')
-						and right(relname, length('allowed_host')) = 'allowed_host'
-					order by relname
-				`),
-			).toEqual([{ name: "allowed_host" }, { name: "project_allowed_host" }]);
-		});
-
 		it.each([
 			["ana.example.com", legacy.members.ana],
 			["sam.example.com", legacy.members.sam],
 		])("keeps %s in the new Personal Assistant's default project", async (host, owner) => {
 			expect(
 				await upgraded.rows(
-					`select workspace_id, computer_provider_id, provider_computer_id from computer_destruction`,
+					`select host.host, host.added_by_id, bot.assistant_of
+					from project_allowed_host host
+					join project on project.id = host.project_id
+					join bot on bot.id = project.default_of_bot_id
+					where host.workspace_id = $1 and host.host = $2`,
+					[legacy.workspace, host],
 				),
 			).toEqual([{ host, added_by_id: owner, assistant_of: owner }]);
 		});
 
-		it("keeps a single OAuth sign-in reachable only by the personal bot's creator", async () => {
+		it("keeps connectors from a personal pod with no bots reachable only by its owner", async () => {
 			const [project] = await upgraded.rows<{ id: string }>(
 				`select project.id from project join bot on bot.id = project.default_of_bot_id
 				 where bot.assistant_of = $1`,
@@ -442,15 +405,15 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			const outsiders = await Promise.all(
 				[legacy.members.sam, legacy.members.pat].map(upgraded.signIn),
 			);
-			for (const [connectorId, hasSecret] of [
+			for (const [connectorId, signedIn] of [
 				[legacy.anaKeyConnector, true],
 				[legacy.anaOAuthConnector, false],
 			] as const) {
 				const input = { projectId: project.id, connectorId };
 				await expect(call(owner, "connectors.get", input)).resolves.toMatchObject({
 					id: connectorId,
-					signedIn: true,
-					hasSecret,
+					signedIn,
+					hasSecret: signedIn,
 				});
 				for (const outsider of outsiders) {
 					await expect(call(outsider, "connectors.get", input)).rejects.toBeInstanceOf(
@@ -460,18 +423,8 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			}
 		});
 
-		it("discards pending sign-ins and leaves every copy of a shared OAuth connector signed out", async () => {
-			expect(
-				await upgraded.rows(
-					`select url, oauth_encrypted, oauth_state from connector
-					 where url in ('https://shared.example.com', 'https://tasks.example.com') order by url`,
-				),
-			).toEqual([
-				{ url: "https://shared.example.com", oauth_encrypted: null, oauth_state: null },
-				{ url: "https://shared.example.com", oauth_encrypted: null, oauth_state: null },
-				{ url: "https://shared.example.com", oauth_encrypted: null, oauth_state: null },
-				{ url: "https://tasks.example.com", oauth_encrypted: null, oauth_state: null },
-			]);
+		it("queues no computers for destruction in the upgrade", async () => {
+			expect(await upgraded.rows("select id from computer_destruction")).toEqual([]);
 		});
 
 		it("queues no computers for destruction in the upgrade", async () => {
@@ -561,6 +514,14 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 
 		it.each([
 			{
+				place: "new Personal Assistant",
+				computer: legacy.computers.ana,
+				chatId: migrationScale.chatWithoutBots,
+				botId: undefined,
+				members: [legacy.members.ana],
+				outsiders: [legacy.members.sam, legacy.members.pat],
+			},
+			{
 				place: "personal bot",
 				computer: legacy.computers.pat,
 				chatId: legacy.threads.report,
@@ -578,7 +539,22 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			},
 		])(
 			"opens the preserved computer's desktop only for members of the $place",
-			async ({ computer, chatId, botId, members, outsiders }) => {
+			async ({ computer, chatId, botId: existingBotId, members, outsiders }) => {
+				let botId: string | undefined = existingBotId;
+				if (!botId) {
+					const [assistant] = await upgraded.rows<{ id: string }>(
+						"select id from bot where assistant_of = $1",
+						[legacy.members.ana],
+					);
+					if (!assistant) throw new Error("Ana has no Personal Assistant");
+					botId = assistant.id;
+					const call = await servedOperations({ runOn: upgraded.run });
+					await call(await upgraded.signIn(legacy.members.ana), "bots.update", {
+						botId,
+						changes: { usesComputer: true },
+					});
+				}
+				const input = { chatId, botId };
 				const openedMachines: string[] = [];
 				const fetchComputer: typeof fetch = async (request) => {
 					const url = new URL(request instanceof Request ? request.url : request.toString());
@@ -739,7 +715,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 					const principal = await upgraded.signIn(member);
 					return upgraded.run(
 						Effect.scoped(
-							viewDesktop.run(principal, { chatId, botId }, { kind: "request" }).pipe(
+							viewDesktop.run(principal, input, { kind: "request" }).pipe(
 								Effect.flatMap(({ stream }) => Stream.runCollect(stream)),
 								Effect.provideService(DesktopViewer.Service, {
 									...viewer,
@@ -833,6 +809,11 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			);
 			if (!anasAssistant?.default_of_bot_id)
 				throw new Error("Ana has no Personal Assistant for her file");
+			const samsAssistant = projects.find(
+				({ assistant_of }) => assistant_of === legacy.members.sam,
+			);
+			if (!samsAssistant?.default_of_bot_id)
+				throw new Error("Sam has no Personal Assistant for their allowed host");
 			const [notesLead] = await upgraded.rows<{ id: string }>(
 				"select lead_bot_id as id from project where id = $1",
 				[legacy.pods.notes],
@@ -844,13 +825,10 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 					kind: "bot" as const,
 					id: notesLead.id,
 				})),
-				...reachedOnMain.filter(
-					({ id }) =>
-						id !== migrationScale.orphanedCollaboration &&
-						id !== migrationScale.hostlessPersonalChat,
-				),
+				...reachedOnMain.filter(({ id }) => id !== migrationScale.orphanedCollaboration),
 				{ member: legacy.members.ana, kind: "bot", id: anasAssistant.default_of_bot_id },
 				{ member: legacy.members.sam, kind: "bot", id: anasAssistant.default_of_bot_id },
+				{ member: legacy.members.sam, kind: "bot", id: samsAssistant.default_of_bot_id },
 				{ member: legacy.members.sam, kind: "bot", id: legacy.bots.patsAssistant },
 				{ member: legacy.members.sam, kind: "bot", id: legacy.bots.helper },
 				{ member: legacy.members.sam, kind: "bot", id: legacy.bots.sketch },
@@ -881,7 +859,8 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 							reachedOnMain.some(
 								(row) => row.member === member && row.kind === "bot" && row.id === botId,
 							) ||
-							(botId === anasAssistant.default_of_bot_id && member === legacy.members.ana)
+							(botId === anasAssistant.default_of_bot_id && member === legacy.members.ana) ||
+							(botId === samsAssistant.default_of_bot_id && member === legacy.members.sam)
 						: reached("project", projectId);
 					const automations = await list(
 						call(principal, "automations.list", { projectId }),
@@ -895,10 +874,9 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 						!reachesProject,
 					);
 					for (const file of files) reachedNow.push({ member, kind: "file", id: file.id });
-					const listed = await list(
-						call(principal, "connectors.list", { projectId }),
-						!reachesProject,
-					);
+					const listed = (
+						await list(call(principal, "connectors.list", { projectId }), !reachesProject)
+					).filter((connector) => !("restricted" in connector));
 					expect(listed.map(({ id }) => id).sort()).toEqual(
 						connectors
 							.filter(({ id, project_id }) => {
@@ -1333,6 +1311,162 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			]);
 		});
 
+		const manualRun = {
+			id: migrationScale.resultRun,
+			trigger: {
+				kind: "manual",
+				requestId: migrationScale.resultRun,
+				requestedAt: "2026-10-08T09:00:00.000Z",
+				requestedByMemberId: legacy.members.sam,
+			},
+		};
+
+		it("opens a historical manual run as a run chat", async () => {
+			const call = await servedOperations({ runOn: upgraded.run });
+			const sam = await upgraded.signIn(legacy.members.sam);
+			const chat = await call(sam, "chats.get", { chatId: migrationScale.resultRunChat, limit: 1 });
+			const response = Schema.encodeSync(chatReadsContracts["chats.get"].output)(chat);
+			expect(response.automationRun).toMatchObject(manualRun);
+		});
+
+		it("lists historical manual runs in their automation's project", async () => {
+			const call = await servedOperations({ runOn: upgraded.run });
+			const sam = await upgraded.signIn(legacy.members.sam);
+			const [project] = await upgraded.rows<{ id: string }>(
+				"select id from project where default_of_bot_id = $1",
+				[legacy.bots.planner],
+			);
+			if (!project) throw new Error("Planner has no default project");
+			const page = await call(sam, "automations.projectRuns", { projectId: project.id, limit: 10 });
+			const response = Schema.encodeSync(automationsContracts["automations.projectRuns"].output)(
+				page,
+			);
+			expect(response.items).toContainEqual(expect.objectContaining(manualRun));
+		});
+
+		it("shows inherited personal notification preferences in bot settings", async () => {
+			const call = await servedOperations({ runOn: upgraded.run });
+			const pat = await upgraded.signIn(legacy.members.pat);
+			const lee = await upgraded.signIn(legacy.members.lee);
+			const { helper, patsAssistant, sketch } = legacy.bots;
+			const patSettings = await call(pat, "notifications.settings", {});
+			expect.soft(patSettings).toMatchObject({
+				bots: { [patsAssistant]: "nothing", [helper]: "all" },
+				mutedUntil: {
+					bots: { [patsAssistant]: personalPodMute, [helper]: personalPodMute },
+				},
+			});
+
+			const leeSettings = await call(lee, "notifications.settings", {});
+			expect.soft(leeSettings).toMatchObject({
+				bots: { [sketch]: "nothing" },
+				mutedUntil: { bots: { [sketch]: personalPodMute } },
+			});
+			await call(lee, "notifications.mute", { kind: "bot", id: sketch, until: null });
+			const unmuted = await call(lee, "notifications.settings", {});
+			expect(unmuted.mutedUntil.bots[sketch]).toBeUndefined();
+			expect(unmuted.bots[sketch]).toBe("nothing");
+		});
+
+		it("keeps shared pod notification mutes in a bot's chat and automation feed", async () => {
+			const call = await servedOperations({ runOn: upgraded.run });
+			const pat = await upgraded.signIn(legacy.members.pat);
+			const { planner, budget } = legacy.bots;
+			const { family } = legacy.pods;
+			const settings = await call(pat, "notifications.settings", {});
+			expect.soft(settings).toMatchObject({
+				projects: { [family]: "nothing" },
+				bots: { [planner]: "all", [budget]: "nothing" },
+				mutedUntil: {
+					projects: { [family]: sharedPodMute },
+					bots: { [planner]: sharedPodMute, [budget]: sharedPodMute },
+				},
+			});
+
+			const receives = (
+				chatId: string,
+				botId: string,
+				now: string,
+				resultOf: { chatId: string } | null = null,
+			) =>
+				upgraded
+					.run(
+						query((db) =>
+							forMessage(
+								db,
+								{
+									chatId,
+									messageId: migrationScale.feedResult,
+									author: { kind: "bot", botId },
+									authorName: "Planner",
+									content: "@pat-rivera @sam-rivera The digest is ready.",
+									fileNames: [],
+									fileTitles: [],
+									repliesTo: null,
+									resultOf,
+								},
+								new Date(now),
+							),
+						),
+					)
+					.then((recipients) => recipients.some(({ memberId }) => memberId === legacy.members.pat));
+			const duringMute = "2099-02-01T09:30:00Z";
+			const afterMute = "2099-02-01T10:30:00Z";
+			const familyProject = { kind: "project", id: family } as const;
+			try {
+				expect.soft(await receives(legacy.threads.trip, planner, duringMute)).toBe(false);
+				await call(pat, "notifications.mute", { ...familyProject, until: null });
+				expect
+					.soft(await receives(legacy.threads.trip, planner, "2099-02-01T08:30:00Z"))
+					.toBe(false);
+				expect.soft(await receives(legacy.threads.trip, planner, duringMute)).toBe(true);
+				expect.soft(await receives(legacy.threads.trip, budget, afterMute)).toBe(false);
+				await call(pat, "notifications.setLevel", { ...familyProject, level: "all" });
+				expect.soft(await receives(legacy.threads.trip, budget, afterMute)).toBe(true);
+				for (const [chatId, resultOf] of [
+					[legacy.threads.askPlanner, null],
+					[migrationScale.feed, { chatId: migrationScale.resultRunChat }],
+				] as const) {
+					expect.soft(await receives(chatId, planner, duringMute, resultOf)).toBe(false);
+					expect.soft(await receives(chatId, planner, afterMute, resultOf)).toBe(true);
+				}
+				await call(pat, "notifications.setLevel", { kind: "bot", id: planner, level: "all" });
+				expect(await receives(legacy.threads.askPlanner, planner, duringMute)).toBe(true);
+				const updated = await call(pat, "notifications.settings", {});
+				expect(updated.mutedUntil.bots[planner]).toBeUndefined();
+			} finally {
+				await call(pat, "notifications.setLevel", { ...familyProject, level: "nothing" });
+				await call(pat, "notifications.mute", { ...familyProject, until: sharedPodMute });
+			}
+		});
+
+		const readRecordedToolCalls = async () => {
+			const call = await servedOperations({ runOn: upgraded.run });
+			const sam = await upgraded.signIn(legacy.members.sam);
+			const page = await call(sam, "chats.messages", { chatId: legacy.threads.trip, limit: 20 });
+			const reply = page.items.find(
+				(item) => item.kind === "message" && item.message.id === legacy.tripMessages.answered,
+			);
+			const fileId = "00000006-0000-4000-8000-000000000001";
+			const writeInput = { fileId, baseVersion: 1, content: "artifactId" };
+			expect(write).toEqual({
+				tool: "file_write",
+				input: writeInput,
+				execution_input: writeInput,
+				output: { status: "written", fileId, kind: "document", title: "artifacts", version: 2 },
+			});
+			expect(read).toMatchObject({
+				tool: "file_read",
+				input: { fileId },
+				execution_input: null,
+				output: { fileId, title: "artifacts", content: "artifactId" },
+			});
+			expect(list).toMatchObject({
+				tool: "file_list",
+				output: { files: [{ fileId, title: "artifacts" }] },
+			});
+		});
+
 		it("leaves the opener unknown when a workspace has no members", async () => {
 			expect(
 				await upgraded.rows(`select started_by_id from project_chat where chat_id = $1`, [
@@ -1380,7 +1514,36 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			);
 		});
 
-		it("keeps written files from a folded collaboration and a removed personal chat", async () => {
+		it("keeps a chat with no hosting bot, with its messages and attachments, for its member alone", async () => {
+			const call = await servedOperations({ runOn: upgraded.run });
+			const { ana, ...outsiders } = legacy.members;
+			const principal = await upgraded.signIn(ana);
+			const { threadId: chatId, fileId, text } = migrationScale.files.personalAttachment;
+			const chat = await call(principal, "chats.get", { chatId, limit: 20 });
+			expect(chat.messages).toContainEqual(
+				expect.objectContaining({
+					id: migrationScale.personalMessage,
+					content: "Notes for the weekend.",
+				}),
+			);
+			const attachment = await call(principal, "chats.file", { chatId, fileId });
+			expect(
+				Buffer.concat(await Effect.runPromise(Stream.runCollect(attachment.stream))).toString(
+					"utf8",
+				),
+			).toBe(text);
+			for (const member of Object.values(outsiders)) {
+				const outsider = await upgraded.signIn(member);
+				await expect(call(outsider, "chats.get", { chatId, limit: 20 })).rejects.toBeInstanceOf(
+					ResourceHidden,
+				);
+				await expect(call(outsider, "chats.file", { chatId, fileId })).rejects.toBeInstanceOf(
+					ResourceHidden,
+				);
+			}
+		});
+
+		it("keeps written files from a folded collaboration and a hostless personal chat", async () => {
 			const { collaboration, personal } = migrationScale.files;
 			expect(
 				await upgraded.rows(`select id, chat_id from file where id = any($1) order by id`, [
@@ -1388,7 +1551,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 				]),
 			).toEqual([
 				{ id: collaboration.fileId, chat_id: legacy.threads.trip },
-				{ id: personal.fileId, chat_id: legacy.threads.report },
+				{ id: personal.fileId, chat_id: migrationScale.hostlessPersonalChat },
 			]);
 			for (const file of [collaboration, personal]) {
 				expect(queuedByTheUpgrade).not.toContain(`files/${file.fileId}`);
@@ -1779,9 +1942,99 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 );
 
 it.skipIf(!process.env.DATABASE_URL)(
-	"queues the GitHub app removed from a personal pod with only a Personal Assistant",
+	"keeps the existing computer signed in when a younger personal bot has the GitHub trigger",
 	async () => {
-		const url = upgradeDatabaseUrl(process.env.DATABASE_URL ?? "", "github_uninstall");
+		const url = upgradeDatabaseUrl(process.env.DATABASE_URL ?? "", "personal_github");
+		const github = standInGitHub(mintsTokens);
+		const youngerBotId = crypto.randomUUID();
+		const connectorId = crypto.randomUUID();
+		let upgraded: Upgraded | undefined;
+		await recreateDatabase(url);
+		try {
+			await migrateTo(url, LAST_MAIN_MIGRATION);
+			await withClient(url, async (client) => {
+				await client.query(legacyRows);
+				await client.query(legacySessions);
+				await client.query(
+					`insert into agent (id, workspace_id, pod_id, name, handle, color, face, created_by_id, created_at)
+					 values ($1, $2, $3, 'Reviewer', 'reviewer', 'sky', 'dot', $4, '2026-10-03 09:03')`,
+					[youngerBotId, legacy.workspace, legacy.pods.pat, legacy.members.pat],
+				);
+				await seedGitHubApp(client, github.fetch, {
+					connectorId,
+					podId: legacy.pods.pat,
+					memberId: legacy.members.pat,
+				});
+				await client.query(
+					`with added as (
+						insert into routine (workspace_id, agent_id, name, instructions, state)
+						values ($1, $2, 'Review issues', 'Review new issues', 'enabled')
+						returning id, workspace_id
+					)
+					insert into routine_trigger (workspace_id, routine_id, settings)
+					select workspace_id, id, $3 from added`,
+					[
+						legacy.workspace,
+						youngerBotId,
+						{
+							kind: "github",
+							connectionId: connectorId,
+							repository: "acme/web",
+							events: ["issue_opened"],
+						},
+					],
+				);
+			});
+			await Effect.runPromise(applyMigrations.pipe(Effect.provide(poolAt(url))));
+			upgraded = startServer(url, "postgres", "");
+			const [computer] = await upgraded.rows<{ project_id: string; default_of_bot_id: string }>(
+				`select project_id, default_of_bot_id from computer
+				 join project on project.id = computer.project_id where computer.id = $1`,
+				[legacy.computers.pat.id],
+			);
+			if (!computer) throw new Error("The upgraded computer is missing");
+			expect(computer.default_of_bot_id).toBe(legacy.bots.helper);
+			expect(
+				(await readComputerSignIn(upgraded, computer.project_id, github.fetch))?.credentials,
+			).toEqual([
+				expect.objectContaining({
+					host: "github.com",
+					pathPrefix: "/acme/",
+					header: "Authorization",
+				}),
+			]);
+			expect(github.asked.filter(({ path }) => path.endsWith("/access_tokens"))).toEqual([
+				expect.objectContaining({
+					path: `/app/installations/${INSTALLATION_ID}/access_tokens`,
+					body: { repository_ids: [101], permissions: { contents: "read", metadata: "read" } },
+				}),
+			]);
+
+			const call = await servedOperations({ runOn: upgraded.run });
+			const input = { projectId: computer.project_id, connectorId };
+			await expect(
+				call(await upgraded.signIn(legacy.members.pat), "connectors.get", input),
+			).resolves.toMatchObject({ id: connectorId });
+			for (const outsider of [legacy.members.sam, legacy.members.ana]) {
+				await expect(
+					call(await upgraded.signIn(outsider), "connectors.get", input),
+				).rejects.toBeInstanceOf(ResourceHidden);
+			}
+		} finally {
+			await upgraded?.dispose();
+			await dropDatabase(url);
+		}
+	},
+	UPGRADE_TIMEOUT_MS,
+);
+
+it.skipIf(!process.env.DATABASE_URL).each([
+	{ existingAssistant: true, suffix: "existing" },
+	{ existingAssistant: false, suffix: "new" },
+] as const)(
+	"keeps a personal pod's computer and GitHub app with its $suffix Personal Assistant",
+	async ({ existingAssistant, suffix }) => {
+		const url = upgradeDatabaseUrl(process.env.DATABASE_URL ?? "", `assistant_${suffix}`);
 		const connectorId = crypto.randomUUID();
 		const appId = 42;
 		const credential = "encrypted-test-credential";
@@ -1790,38 +2043,51 @@ it.skipIf(!process.env.DATABASE_URL)(
 			await migrateTo(url, LAST_MAIN_MIGRATION);
 			await withClient(url, async (client) => {
 				await client.query(legacyRows);
-				await client.query("delete from agent where id = $1", [legacy.bots.helper]);
+				await client.query("delete from agent where id = any($1)", [
+					existingAssistant
+						? [legacy.bots.helper]
+						: [legacy.bots.helper, legacy.bots.patsAssistant],
+				]);
 				await client.query(
 					`insert into connection (id, workspace_id, pod_id, name, handle, kind, url, settings,
 						app_credential_encrypted, created_by_id)
-						select $1, workspace_id, pod_id, 'GitHub', 'github', 'github', 'https://api.github.com', $2, $3, created_by_id
-						from agent where id = $4`,
+						values ($1, $2, $3, 'GitHub', 'github', 'github', 'https://api.github.com', $4, $5, $6)`,
 					[
 						connectorId,
+						legacy.workspace,
+						legacy.pods.pat,
 						{ kind: "github", appId, installationId: INSTALLATION_ID },
 						credential,
-						legacy.bots.patsAssistant,
+						legacy.members.pat,
 					],
 				);
 			});
 			await Effect.runPromise(applyMigrations.pipe(Effect.provide(poolAt(url))));
 			await withClient(url, async (client) => {
-				const removed = await client.query("select id from connector where id = $1", [connectorId]);
-				expect(removed.rows).toEqual([]);
-				const queued = await client.query(
-					`select workspace_id, connector_id, app_id::int, installation_id::int, app_credential_encrypted
-						from github_uninstall where connector_id = $1`,
+				const kept = await client.query(
+					`select bot.id as bot_id, bot.assistant_of, computer.provider_computer_id,
+						connector.settings->>'installationId' as installation_id, connector.app_credential_encrypted
+					from connector
+					join project on project.id = connector.project_id
+					join bot on bot.id = project.default_of_bot_id
+					join computer on computer.project_id = project.id
+					where connector.id = $1`,
 					[connectorId],
 				);
-				expect(queued.rows).toEqual([
+				expect(kept.rows).toEqual([
 					{
-						workspace_id: legacy.workspace,
-						connector_id: connectorId,
-						app_id: appId,
-						installation_id: INSTALLATION_ID,
+						bot_id: existingAssistant ? legacy.bots.patsAssistant : expect.any(String),
+						assistant_of: legacy.members.pat,
+						provider_computer_id: legacy.computers.pat.providerId,
+						installation_id: String(INSTALLATION_ID),
 						app_credential_encrypted: credential,
 					},
 				]);
+				const queued = await client.query(
+					"select id from github_uninstall where connector_id = $1",
+					[connectorId],
+				);
+				expect(queued.rows).toEqual([]);
 			});
 		} finally {
 			await dropDatabase(url);
@@ -2146,31 +2412,6 @@ async function seedGitHubApp(
 	);
 }
 
-async function deliverGitHubIssue(upgraded: Upgraded, connectorId: string, deliveryId: string) {
-	const body = JSON.stringify({
-		action: "opened",
-		repository: { full_name: "acme/web" },
-		sender: { login: "octocat" },
-		issue: { number: 3, title: "Login", html_url: "https://github.com/acme/web/issues/3" },
-	});
-	const signature = createHmac("sha256", WEBHOOK_SECRET).update(body).digest("hex");
-	const principal = await upgraded.run(
-		WebhookAuthentication.Service.use((webhooks) =>
-			webhooks.github(connectorId, {
-				body,
-				headers: { "x-hub-signature-256": `sha256=${signature}` },
-			}),
-		).pipe(Effect.provide(WebhookAuthentication.layer)),
-	);
-	const call = await servedOperations({ runOn: upgraded.run });
-	return call(principal, "gitHubWebhooks.delivery", {
-		connectorId,
-		deliveryId,
-		event: "issues",
-		body,
-	});
-}
-
 function readComputerSignIn(upgraded: Upgraded, projectId: string, github: typeof fetch) {
 	return upgraded.run(
 		ComputerSignIn.Service.use((signIns) =>
@@ -2444,7 +2685,15 @@ async function migrateTo(url: string, last: string) {
 /** This worker's database with `_upgrade_<store>` on the end of its name, so workers never share one. */
 function upgradeDatabaseUrl(
 	workerUrl: string,
-	store: Store | "cycle" | "bot_names" | "project_leads" | "github_uninstall",
+	store:
+		| Store
+		| "cycle"
+		| "bot_names"
+		| "project_leads"
+		| "assistant_existing"
+		| "assistant_new"
+		| "collaboration"
+		| "personal_github",
 ): string {
 	if (!workerUrl) return "";
 	const parsed = new URL(workerUrl);
