@@ -8,7 +8,7 @@ import {
 	PanelsTopLeft,
 	Presentation,
 } from "lucide-react";
-import { type ReactNode, Suspense, useRef, useState } from "react";
+import { type ReactNode, Suspense, useLayoutEffect, useRef, useState } from "react";
 import { FILE_KIND_DOWNLOADS, FILE_KIND_LABELS } from "@/lib/file-kind-catalog.ts";
 import type { PageAt } from "@/lib/files.ts";
 import { FIT_HEIGHT_PX } from "@/lib/page-frame.ts";
@@ -181,9 +181,10 @@ function DocumentFull({ content, at }: { content: string; at: PageAt }) {
 }
 
 /**
- * The start of a document, faded out, opening it in full when clicked. The
- * card's own line opens it for the keyboard, so this is for a pointer alone,
- * and a screen reader reads the start as it is.
+ * The start of a document, at one height whatever its length so every card
+ * keeps its shape, faded out only where it is cut off. Clicked, it opens in
+ * full. The card's own line opens it for the keyboard, so this is for a
+ * pointer alone, and a screen reader reads the start as it is.
  */
 function DocumentPreview({
 	content,
@@ -196,13 +197,44 @@ function DocumentPreview({
 	onOpen: () => void;
 }) {
 	if (content === undefined) return <InlineLoading />;
+	return <DocumentStart content={content} at={at} onOpen={onOpen} />;
+}
+
+function DocumentStart({
+	content,
+	at,
+	onOpen,
+}: {
+	content: string;
+	at: PageAt;
+	onOpen: () => void;
+}) {
+	const frame = useRef<HTMLDivElement>(null);
+	const words = useRef<HTMLDivElement>(null);
+	const [cutOff, setCutOff] = useState(false);
+	useLayoutEffect(() => {
+		const shown = frame.current;
+		const written = words.current;
+		if (!shown || !written) return;
+		const measure = () => setCutOff(written.offsetHeight > shown.clientHeight);
+		measure();
+		const observer = new ResizeObserver(measure);
+		observer.observe(written);
+		return () => observer.disconnect();
+	}, []);
 	return (
 		// biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: a wider place for a pointer to open the file, which the card's line opens for the keyboard.
 		<div
+			ref={frame}
 			onClick={onOpen}
-			className="relative max-h-42 w-full cursor-zoom-in overflow-hidden px-4 pt-3 text-xs mask-b-from-60%"
+			className={cn(
+				"h-42 w-full cursor-zoom-in overflow-hidden text-xs",
+				cutOff && "mask-b-from-60%",
+			)}
 		>
-			<DocumentMarkdown text={content} file={at} />
+			<div ref={words} className="px-4 py-3">
+				<DocumentMarkdown text={content} file={at} />
+			</div>
 		</div>
 	);
 }
@@ -269,6 +301,6 @@ function LivePage({
 
 function InlineLoading() {
 	return (
-		<div className="grid h-32 place-content-center text-muted-foreground text-xs">Loading…</div>
+		<div className="grid h-42 place-content-center text-muted-foreground text-xs">Loading…</div>
 	);
 }
