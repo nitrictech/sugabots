@@ -36,6 +36,9 @@ import { workspaceOperations } from "./workspace/index.ts";
  * entrypoint authenticated. The one way into the core, with
  * {@link LongRunning}: every entrypoint calls these, with the call it is
  * making, and each proves access for itself.
+ *
+ * Each operation decodes its input through its contract's input schema
+ * before its body sees it (see `defineOperation`).
  */
 export type Interface = {
 	readonly [Name in RequestOperationName]: (
