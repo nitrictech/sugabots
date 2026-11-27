@@ -30,7 +30,7 @@ import { ChatEvents } from "../../chat-events.ts";
 import { ChatEvent, type ToolCallChange } from "../../events.ts";
 import { toToolCallPart } from "../../store/tool-calls.ts";
 import { withImagesCounted } from "../../tools/images.ts";
-import { decodeRecordedBuiltInInput } from "../../tools/recorded-input.ts";
+import { asRecordedJson, sameRecordedInput } from "../../tools/recorded-input.ts";
 import {
 	type FencedProof,
 	type FenceRefusal,
@@ -242,7 +242,7 @@ export const make = Effect.gen(function* () {
 									atOffset: input.atOffset,
 									writeOrDelete: input.writeOrDelete,
 									...bindingColumns(input.binding),
-									executionInput: executionJson(input.input),
+									executionInput: asRecordedJson(input.input),
 									sentInExecution: runsTurn.execution,
 									startedAt,
 								})
@@ -399,7 +399,7 @@ export const make = Effect.gen(function* () {
 													approvalAskedAt: askedAt,
 													...bindingColumns(approval.binding),
 													input: boundedJson(approval.input),
-													executionInput: executionJson(approval.input),
+													executionInput: asRecordedJson(approval.input),
 													status: "awaiting_approval" as const,
 													writeOrDelete: approval.writeOrDelete,
 													atOffset: approval.atOffset,
@@ -743,8 +743,22 @@ type BeganExecution =
  * cannot carry; the cut keeps the start, which is where a page's title and a
  * result list's first entries are.
  */
+/**
+ * Whether a call's input is stored, and so shown on its approval card, in
+ * full. A call whose input isn't can't be put to an approver, who would allow
+ * what they can't see.
+ */
+export function inputShownInFull(input: unknown): boolean {
+	return storedJsonText(input).length <= MAX_STORED_JSON_CHARACTERS;
+}
+
+/** The JSON a stored input or output is cut from. */
+function storedJsonText(value: unknown): string {
+	return JSON.stringify(value ?? null) ?? "null";
+}
+
 function boundedJson(value: unknown): JsonValue {
-	const text = JSON.stringify(value ?? null) ?? "null";
+	const text = storedJsonText(value);
 	if (text.length <= MAX_STORED_JSON_CHARACTERS) {
 		return JSON.parse(text);
 	}
@@ -753,11 +767,6 @@ function boundedJson(value: unknown): JsonValue {
 		characters: text.length,
 		preview: text.slice(0, MAX_STORED_JSON_CHARACTERS),
 	};
-}
-
-/** The complete input, as JSON keeps it, for running the call exactly as it was approved. */
-function executionJson(value: unknown): JsonValue {
-	return JSON.parse(JSON.stringify(value ?? null));
 }
 
 export const replayWrittenFile = (fence: FencedProof, toolCallId: string) =>
@@ -875,15 +884,9 @@ export function sameCallAsSent(
 }
 
 function sameExecutionInput(row: ToolCallRow, input: unknown): boolean {
-	const current = executionJson(input);
-	if (isDeepStrictEqual(row.executionInput, current)) return true;
-	return (
-		row.connectorId === null &&
-		isDeepStrictEqual(
-			executionJson(decodeRecordedBuiltInInput(row.tool, row.executionInput)),
-			current,
-		)
-	);
+	return sameRecordedInput(row.tool, row.executionInput, input, {
+		builtIn: row.connectorId === null,
+	});
 }
 
 /** How a binding is stored on the call: a built-in tool's leaves the connector's columns empty. */
