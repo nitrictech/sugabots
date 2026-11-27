@@ -65,6 +65,8 @@ export const make = Effect.gen(function* () {
 					const listedProjects = yield* projectsListedTo(workspaceId, canRead.actor.memberId);
 					// The member's own Personal Assistant is among the bots they reach, but is
 					// no bot to suggest to them: it is only named for its failing automations.
+					// Nor is a bot they see but can't talk to, as an admin sees others'
+					// personal bots.
 					const reachedBots = yield* bots.list(canRead);
 					const workspaceBots = reachedBots.filter((bot) => !bot.assistant && bot.permissions.talk);
 					const failing = yield* query((db) => failingAutomationsByProject(db, workspaceId, reach));
@@ -95,7 +97,6 @@ export const make = Effect.gen(function* () {
 							description: bot.description ?? null,
 							personal: bot.visibility === "personal",
 							pinned: bot.pinned,
-							youCanTalkToIt: bot.permissions.talk,
 						})),
 						waitingOnYou: {
 							approvals: approvals.waiting.slice(0, LISTED_ITEMS).map((request) => ({
