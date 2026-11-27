@@ -257,7 +257,20 @@ export const approvalAudience = Effect.fn("Approvers.approvalAudience")(function
 ) {
 	if (callIds.length === 0) return [];
 	const member = sql`audience.member_id`;
-	const rule = approverRule(asksToChangeComputer(sql`candidates.tool`));
+	const role = sql`audience.role`;
+	const administers = sql<boolean>`${role} in ('owner', 'admin')`;
+	// What `managesBot` decides for one bot: a member manages their own personal
+	// bots whatever their role, and a private bot they made while they are one
+	// of its members.
+	const createdAndReaches = (bot: SQL) => sql<boolean>`(${bot}.created_by_id = ${member} and
+		(${bot}.visibility <> 'private' or exists (
+			select 1 from ${botMember} as manager_bot_member
+			where manager_bot_member.bot_id = ${bot}.id and manager_bot_member.member_id = ${member}
+		)))`;
+	const managesBot = (
+		bot: SQL,
+	) => sql<boolean>`((${bot}.visibility = 'personal' and ${bot}.created_by_id = ${member}) or (${role} <> 'viewer' and
+		(${createdAndReaches(bot)} or (${administers} and ${bot}.visibility <> 'personal'))))`;
 	const reachesChat = reachesChatFor(APPROVER_CHAT, member);
 	type Call = Pick<typeof toolCall.$inferSelect, "id" | "tool" | "input" | "executionInput">;
 	const rows = yield* db.execute<
