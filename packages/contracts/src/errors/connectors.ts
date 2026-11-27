@@ -21,6 +21,43 @@ export class ConnectorNotFound
 	}
 }
 
+/**
+ * A bot's own connector was turned on for an address it no longer has: its
+ * address changed after the one turning it on saw it.
+ */
+export class ConnectorAddressChanged
+	extends Schema.TaggedError<ConnectorAddressChanged>()("ConnectorAddressChanged", {})
+	implements DomainError
+{
+	readonly isRetryable = false;
+	override readonly [ErrorReporter.severity] = "Info" as const;
+	override get message() {
+		return "The connector's address changed since it was shown";
+	}
+	get userMessage() {
+		return userText`This connector's address changed since you opened this page. Check where it sends data now, then turn it on again.`;
+	}
+}
+
+export class ConnectorToolsUnavailable
+	extends Schema.TaggedError<ConnectorToolsUnavailable>()("ConnectorToolsUnavailable", {
+		during: Schema.Literals(["approval", "toolCall"]),
+		cause: Schema.Defect(),
+	})
+	implements DomainError
+{
+	readonly isRetryable = true;
+	override readonly [ErrorReporter.severity] = "Warn" as const;
+	override get message() {
+		return `The connector could not list its tools: ${String(this.cause)}`;
+	}
+	get userMessage() {
+		return this.during === "approval"
+			? userText`We couldn't reach the connector. Try Allow again shortly.`
+			: userText`We couldn't reach the connector. Try the tool again shortly.`;
+	}
+}
+
 /** Another of the project's connectors has that name. */
 export class ConnectorNameTaken
 	extends Schema.TaggedError<ConnectorNameTaken>()("ConnectorNameTaken", {})

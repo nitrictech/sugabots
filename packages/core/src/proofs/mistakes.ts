@@ -672,20 +672,14 @@ export const projectAutomationsServiceMistakes = named(
 
 			const member = yield* proveIsMember(principal);
 			const settings = { name: "Daily report", instructions: "Write a report.", triggers: [] };
-			const routine = {
-				kind: "routine",
-				schedule: { repeat: "cron", expression: "0 9 * * *" },
-				timezone: "UTC",
-			} as const;
-
 			// @ts-expect-error TS2739 [from type 'CanManageProject<NameA, unknown>'] Reaching the project does not authorize creating an automation.
 			yield* automationsService.create(reach, member, settings);
 
-			// @ts-expect-error TS2739 [from type 'Approved<NameA, unknown, [NameB], "automations.createWithRoutine">'] Creating an automation with a routine requires approval for that call.
-			yield* automationsService.createWithRoutine(canManage, member, settings, routine);
+			// @ts-expect-error TS2740 [from type 'Approved<NameA, unknown, [NameB], "automations.createWithRoutine">'] Creating an automation with a routine requires approval for that call.
+			yield* automationsService.createWithRoutine(canManage, member);
 
-			// @ts-expect-error TS2739 [from type 'Approved<NameA, unknown, [NameB, NameC], "automations.updateInChat">'] Changing an automation from a chat requires approval for that call.
-			yield* automationsService.updateInChat(canManage, automation, target, member, {}, routine);
+			// @ts-expect-error TS2740 [from type 'Approved<NameA, unknown, [NameB, NameC], "automations.updateInChat">'] Changing an automation from a chat requires approval for that call.
+			yield* automationsService.updateInChat(canManage, automation, target, member);
 
 			yield* automationsService.create(canManage, member, settings);
 
@@ -994,21 +988,21 @@ export const decisionMistakes = named(principal, otherPrincipal, "call", (princi
 		const otherMember = yield* proveIsMember(other);
 		const canDecide = yield* proveCanDecide(isMember, call);
 
-		const changesNothing = () => Effect.void;
+		const changesNothing = () => Effect.undefined;
 
 		// A call decided as another principal's member than the approver `CanDecide` found.
 		// @ts-expect-error TS2345 [Argument of type 'CanDecide<NameA, NameC>' is not assignable to parameter of type 'CanDecide<NameB, NameC>']
-		yield* turnControls.decide(otherMember, canDecide, "deny", changesNothing);
+		yield* turnControls.decide(otherMember, canDecide, "approval", "deny", changesNothing);
 
 		// A call decided with no proof that the member is its approver, only its id.
 		// @ts-expect-error TS2740 [from type 'CanDecide<NameA, unknown>']
-		yield* turnControls.decide(isMember, call, "deny", changesNothing);
+		yield* turnControls.decide(isMember, call, "approval", "deny", changesNothing);
 
 		// A host request granted as another member than the approver `CanDecide` found.
 		// @ts-expect-error TS2345 [Argument of type 'CanDecide<NameA, NameC>' is not assignable to parameter of type 'CanDecide<NameB, NameC>']
 		yield* computerNetwork.grantHostRequest(otherMember, canDecide);
 
-		yield* turnControls.decide(isMember, canDecide, "deny", changesNothing);
+		yield* turnControls.decide(isMember, canDecide, "approval", "deny", changesNothing);
 		yield* computerNetwork.grantHostRequest(isMember, canDecide);
 	}),
 );

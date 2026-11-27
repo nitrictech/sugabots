@@ -8,6 +8,7 @@ import { Link } from "@tanstack/react-router";
 import { Check, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useApprovalToolSource, useAskedIn } from "@/lib/approval-tool-source.ts";
+import { closedApprovalMessage } from "@/lib/approvals.ts";
 import { useReviewToolCall } from "@/lib/chat-query.ts";
 import { useWorkspaceApprovals } from "@/lib/chats.ts";
 import { formatListTime } from "@/lib/list-time.ts";
@@ -17,7 +18,7 @@ import { ChatLink } from "@/shell/ChatLink.tsx";
 import { ConnectorMark } from "@/ui/connector-mark.tsx";
 import { EmptyState } from "@/ui/empty-state.tsx";
 import { PageBackLink } from "@/ui/settings-page.tsx";
-import { Answer, fieldsOf, RequestValue } from "./ToolApprovalCard.tsx";
+import { Answer, ApprovalDestination, ExactRequest } from "./ToolApprovalCard.tsx";
 import { awaitsApproval } from "./tool-activity.ts";
 
 /** A request as the member's approvals list it: waiting on their decision, or answered. */
@@ -57,8 +58,12 @@ function findRequest(
 function ApprovalDetail({ found }: { found: ListedRequest }) {
 	const { request } = found;
 	const { call, bot } = request;
-	const { connector, toolSourceName, action, hostRequest } = useApprovalToolSource(request);
-	const review = useReviewToolCall(request.chatId);
+	const { connector, toolSourceName, action, hostRequest } = useApprovalToolSource(
+		request,
+		found.kind === "waiting" && awaitsApproval(call),
+	);
+	const review = useReviewToolCall(request.chatId, call.approval?.id);
+	const answer = found.kind === "answered" ? found.request.answer : undefined;
 	const { project, askedIn } = useAskedIn(request);
 	const fields = fieldsOf(call.input) ?? [];
 
@@ -102,19 +107,22 @@ function ApprovalDetail({ found }: { found: ListedRequest }) {
 					</div>
 					<p className="m-0 text-subtle-foreground text-xs max-md:hidden">Asked {askedIn}</p>
 				</header>
-				{fields.length > 0 && (
-					<dl className="m-0 overflow-hidden rounded-xl border border-border">
-						{fields.map(([key, value]) => (
-							<Row key={key} label={wordsFromKey(key)}>
-								<RequestValue value={value} depth={1} />
-							</Row>
-						))}
-					</dl>
-				)}
+				<ApprovalDestination
+					botName={bot.name}
+					browserUrl={call.approval?.browserUrl}
+					gitHub={call.approval?.gitHub}
+					briefDestination={call.approval?.briefDestination}
+					routineChange={call.approval?.routineChange}
+					routineTimeZone={call.approval?.routineTimeZone}
+					connectorUrl={connector?.url}
+					connectorChanged={connector?.changed}
+					waiting={call.approval?.status === "pending"}
+				/>
+				<ExactRequest input={call.input} />
 				<div className="flex flex-wrap items-center gap-3 pt-1 max-md:flex-col max-md:items-stretch max-md:gap-4">
-					{found.kind === "answered" ? (
+					{answer && answer.status !== "closed" ? (
 						// Announced when the member has just answered it here.
-						<AnswerGiven answer={found.request.answer} announced={review.isSuccess} />
+						<AnswerGiven answer={answer} announced={review.isSuccess} />
 					) : (
 						<PendingApprovalAnswer request={request} actionLabel={action} review={review} />
 					)}
@@ -131,9 +139,8 @@ function ApprovalDetail({ found }: { found: ListedRequest }) {
 }
 
 /**
- * Allow and Deny for a request still waiting on the member, or, once its bot
- * stopped before it was answered, that it no longer waits. A phone answers with
- * two wide buttons. `review` answers it, so the caller can tell once it has.
+ * Allow and Deny for a request still waiting on the member, or why it closed.
+ * A phone answers with two wide buttons.
  */
 export function PendingApprovalAnswer({
 	request,
@@ -149,8 +156,8 @@ export function PendingApprovalAnswer({
 	const { call, bot } = request;
 	if (!awaitsApproval(call)) {
 		return (
-			<p className="m-0 text-xs text-muted-foreground">
-				No longer waiting: {bot.name} stopped before it was answered.
+			<p role={review.error ? "status" : undefined} className="m-0 text-xs text-muted-foreground">
+				{closedApprovalMessage(call, bot.name)}
 			</p>
 		);
 	}
@@ -158,7 +165,7 @@ export function PendingApprovalAnswer({
 		<Answer
 			pending={review.isPending || review.isSuccess}
 			error={review.error}
-			onDecide={(decision) => review.mutate({ toolCallId: call.id, decision })}
+			onDecide={(decision) => review.mutate({ call, decision })}
 			actionLabel={actionLabel}
 			pinned={phone}
 		/>
@@ -170,7 +177,7 @@ function AnswerGiven({
 	answer,
 	announced,
 }: {
-	answer: AnsweredApproval["answer"];
+	answer: Exclude<AnsweredApproval["answer"], { status: "closed" }>;
 	announced: boolean;
 }) {
 	const allowed = answer.status === "allowed";

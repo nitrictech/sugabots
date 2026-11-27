@@ -26,6 +26,7 @@ import type {
 	ToolApprovalConflict,
 	ToolApprovalNotFound,
 } from "@sugabots/contracts/errors/approvals";
+import type { ConnectorToolsUnavailable } from "@sugabots/contracts/errors/connectors";
 import type { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import type { DomainError, UserText } from "@sugabots/errors";
 import { inArray, type SQLWrapper } from "drizzle-orm";
@@ -228,23 +229,40 @@ type SystemTurnOutcome<A> =
 /** What members may do to a turn, once proved. */
 export interface ControlsInterface {
 	/**
-	 * Decides the tool call `canDecide` is about, for the member `isMember`
-	 * names, its approver. In one transaction, once the call's turn is locked,
-	 * it proves again that they may still decide it, records the decision, so
-	 * the chat's watchers see it at once, makes the change an allowed call
-	 * asks of its approver (`allowed`, given the fresh proof), and sends the
-	 * decision to the turn's workflow, which runs what was allowed. A call
-	 * that waits for no decision, or whose turn no longer waits, is not found;
-	 * one somebody decided first is a conflict.
+	 * decide records and signals the member's decision in the same transaction.
+	 * On Allow, `checkConnector` checks the connector's server before the
+	 * transaction and `allow` checks the recorded call under the turn's lock.
+	 * If a check returns a reason, decide closes the request and wakes the turn
+	 * before returning the conflict. Deny records the member's denial.
+	 * An approval that is no longer current is not found. An approval that
+	 * already has a decision is a conflict.
 	 */
-	readonly decide: <P, X>(
+	readonly decide: <P, X, R, ConnectorRequirements = never>(
 		isMember: IsMember<P>,
 		canDecide: CanDecide<P, X>,
+		approvalId: string,
 		decision: ToolApprovalDecision["decision"],
-		allowed: (canDecide: CanDecide<P, X>) => Effect.Effect<void>,
+		allow: (
+			canDecide: CanDecide<P, X>,
+			call: ApprovalCall,
+			executionNumber: number,
+		) => Effect.Effect<ToolApprovalConflict["reason"], ActionForbidden, R>,
+		checkConnector?: (
+			call: ApprovalCall,
+			executionNumber: number,
+		) => Effect.Effect<
+			ToolApprovalConflict["reason"],
+			ActionForbidden | ConnectorToolsUnavailable,
+			ConnectorRequirements
+		>,
 	) => Effect.Effect<
 		void,
-		ToolApprovalNotFound | ToolApprovalConflict | ResourceHidden | ActionForbidden
+		| ToolApprovalNotFound
+		| ToolApprovalConflict
+		| ResourceHidden
+		| ActionForbidden
+		| ConnectorToolsUnavailable,
+		R | ConnectorRequirements
 	>;
 	/**
 	 * Makes `steer.messageId`, the message the turn's asker just posted, which

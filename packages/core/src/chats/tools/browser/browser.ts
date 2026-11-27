@@ -1,10 +1,14 @@
+import { createHash } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import {
+	StreamableHTTPClientTransport,
+	StreamableHTTPError,
+} from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { botPalettes } from "@sugabots/avatars/bot-colors";
 import type { BotColor } from "@sugabots/contracts";
 import { DesktopUnavailable } from "@sugabots/contracts/errors/computers";
 import { type UserText, userText } from "@sugabots/errors";
-import { Effect } from "effect";
+import { Cache, Effect, Schema, Semaphore } from "effect";
 import { Computers } from "../../../computers/computers.ts";
 import type { Place, TurnComputer } from "../computer/tools.ts";
 import type { Failed } from "../failed.ts";
@@ -27,17 +31,25 @@ interface BrowserResult {
 
 /** A desktop and browser for one bot in one chat, started on first use. */
 export interface BrowserSession {
+	readonly calls: Semaphore.Semaphore;
 	/** Calls `tool` in the browser, giving up on it when `abortSignal` aborts. */
 	readonly call: (
 		tool: string,
 		input: unknown,
 		abortSignal: AbortSignal | undefined,
 	) => Promise<BrowserResult | Failed>;
+	readonly target: (
+		computer: Computers.Computer,
+		tool: string,
+		input: Record<string, unknown>,
+		signal: AbortSignal,
+	) => Promise<BrowserTarget | undefined>;
 	/** Lets go of the connection to the browser. The browser carries on for later turns. */
 	readonly close: () => Promise<void>;
 }
 
 const SCREENSHOT_TOOL = "browser_take_screenshot";
+const SESSION_TERMINATION_TIMEOUT = "2 seconds";
 const NO_BROWSER = userText`This computer's image has no desktop or browser. Its image needs sugabots-desktop, as Sugabots' default image has.`;
 
 /** A bot in a chat, whose desktop there is drawn in the bot's colour. */
@@ -161,17 +173,55 @@ const desktopCommand = (
 /** There is no desktop to reach, for `reason`. */
 export { DesktopUnavailable };
 
+export interface CachedBrowserSession {
+	readonly id: string;
+	readonly naturalBrowsing: boolean | undefined;
+}
+
 export function browserSession(
 	turnComputer: TurnComputer,
 	place: Place,
 	turn: BotBrowsing,
+	providerId: string,
+	sessions: Cache.Cache<string, CachedBrowserSession | undefined>,
 ): BrowserSession {
-	let connecting: Promise<{ client: Client; note?: UserText } | Failed> | undefined;
+	interface ConnectedBrowser {
+		client: Client;
+		transport: StreamableHTTPClientTransport;
+		key: string;
+		naturalBrowsing: boolean | undefined;
+		note?: UserText;
+	}
+	let connecting: Promise<ConnectedBrowser | Failed> | undefined;
 	let told = false;
 
-	const connect = async (): Promise<{ client: Client; note?: UserText } | Failed> => {
-		const { computer } = await turnComputer.open();
-		const browser = await turnComputer.run(
+	const configureAndCacheSession = async (connected: ConnectedBrowser, signal?: AbortSignal) => {
+		if (connected.naturalBrowsing !== turn.naturalBrowsing) {
+			const accent = turn.naturalBrowsing ? botPalettes[turn.color].face : undefined;
+			const result = await connected.client
+				.callTool(
+					{ name: RUN_CODE_TOOL, arguments: { code: naturalBrowsingCode(accent) } },
+					undefined,
+					{ signal },
+				)
+				.catch(() => undefined);
+			// Playwright refuses to run code while a modal is open.
+			connected.naturalBrowsing = result && !result.isError ? turn.naturalBrowsing : undefined;
+		}
+		const { sessionId } = connected.transport;
+		await run(
+			Cache.set(
+				sessions,
+				connected.key,
+				sessionId === undefined
+					? undefined
+					: { id: sessionId, naturalBrowsing: connected.naturalBrowsing },
+			),
+		);
+	};
+
+	const connect = async (computer: Computers.Computer): Promise<ConnectedBrowser | Failed> => {
+		const browser = await run(
 			startBrowser(computer, place, turn).pipe(
 				Effect.catchTag("DesktopUnavailable", (unavailable) =>
 					Effect.succeed({ status: "failed" as const, error: unavailable.reason }),
@@ -179,41 +229,100 @@ export function browserSession(
 			),
 		);
 		if ("status" in browser) return browser;
-		const endpoint = await turnComputer.run(computer.endpoint(browser.browserPort));
-		const client = new Client({ name: "sugabots", version: "1" });
-		await client.connect(
-			new StreamableHTTPClientTransport(new URL(`${endpoint.url}/mcp`), {
+		const endpoint = await run(computer.endpoint(browser.browserPort));
+		const key = JSON.stringify([providerId, computer.id, sessionName(turn)]);
+		// Pending modals belong to the MCP session that opened them, even when a step ends.
+		const cached = browser.started ? undefined : await run(Cache.get(sessions, key));
+		const openClient = async (session?: CachedBrowserSession) => {
+			const client = new Client({ name: "sugabots", version: "1" });
+			const transport = new StreamableHTTPClientTransport(new URL(`${endpoint.url}/mcp`), {
 				requestInit: { headers: endpoint.headers },
 				fetch: endpoint.fetch,
-			}),
-		);
-		if (turn.naturalBrowsing) await browseNaturally(client, botPalettes[turn.color].face);
-		return browser.started
-			? {
-					client,
-					note: userText`Your browser has just started, on your own desktop in the computer. Tabs from before, if any, are gone.`,
+				sessionId: session?.id,
+			});
+			await client.connect(transport);
+			if (session) {
+				try {
+					await client.ping();
+				} catch (cause) {
+					await client.close();
+					throw cause;
 				}
-			: { client };
+			}
+			return { client, transport, key, naturalBrowsing: session ? session.naturalBrowsing : false };
+		};
+		const connected = await openClient(cached).catch((cause: unknown) => {
+			if (cached && cause instanceof StreamableHTTPError && cause.code === 404) return openClient();
+			throw cause;
+		});
+		await configureAndCacheSession(connected);
+		return {
+			...connected,
+			...(browser.started && {
+				note: userText`Your browser has just started, on your own desktop in the computer. Tabs from before, if any, are gone.`,
+			}),
+		};
+	};
+
+	const connectOnce = async (computer: Computers.Computer) => {
+		connecting ??= connect(computer).catch((cause: unknown) => {
+			connecting = undefined;
+			if (cause instanceof Computers.Unavailable)
+				return { status: "failed" as const, error: cause.userMessage };
+			throw cause;
+		});
+		const connected = await connecting;
+		if ("status" in connected) connecting = undefined;
+		return connected;
 	};
 
 	return {
-		call: async (toolName, input, abortSignal) => {
-			connecting ??= connect().catch((cause: unknown) => {
-				connecting = undefined;
-				if (cause instanceof Computers.Unavailable)
-					return { status: "failed", error: cause.userMessage };
-				throw cause;
-			});
-			const connected = await connecting;
-			if ("status" in connected) {
-				connecting = undefined;
-				return connected;
-			}
+		calls: Semaphore.makeUnsafe(1),
+		target: async (computer, tool, input, signal) => {
+			const connected = await connectOnce(computer);
+			if ("status" in connected) return undefined;
+			if (handlesBrowserModal(tool))
+				return readBrowserModalTarget(connected.client, connected.transport.sessionId, signal);
+			const index =
+				tool === "browser_tabs" &&
+				(input.action === "close" || input.action === "select") &&
+				typeof input.index === "number"
+					? input.index
+					: null;
+			return readBrowserTarget(connected.client, index, signal);
+		},
+		call: async (computer, toolName, input, abortSignal) => {
+			const connected = await connectOnce(computer);
+			if ("status" in connected) return connected;
 			const result = await connected.client.callTool(
 				{ name: toolName, arguments: input as Record<string, unknown> },
 				undefined,
 				{ signal: abortSignal },
 			);
+			if (toolName === "browser_close" && !result.isError) {
+				try {
+					await run(Cache.invalidate(sessions, connected.key));
+					await run(
+						Effect.tryPromise({
+							try: () => connected.transport.terminateSession(),
+							catch: (cause) => cause,
+						}).pipe(Effect.timeout(SESSION_TERMINATION_TIMEOUT)),
+					);
+				} catch (cause) {
+					if (!(cause instanceof StreamableHTTPError && cause.code === 404))
+						await run(Effect.logWarning("Terminating a browser's MCP session failed", cause));
+				} finally {
+					await connected.client.close().finally(() => {
+						connecting = undefined;
+					});
+				}
+			}
+			if (
+				!result.isError &&
+				handlesBrowserModal(toolName) &&
+				connected.naturalBrowsing !== turn.naturalBrowsing
+			)
+				await configureAndCacheSession(connected, abortSignal);
 			const note = told ? undefined : connected.note;
 			told = true;
 			return toBrowserResult(result.content, note);
@@ -227,47 +336,118 @@ export function browserSession(
 
 const RUN_CODE_TOOL = "browser_run_code_unsafe";
 
-/**
- * Has the browser's MCP server act naturally for the rest of this session,
- * the turn's, in `accent`. Browsing naturally only helps members watching, so
- * when the server refuses it the bot browses plainly rather than failing.
- */
-async function browseNaturally(client: Client, accent: string) {
-	await client
-		.callTool({ name: RUN_CODE_TOOL, arguments: { code: naturalBrowsingCode(accent) } })
-		.catch(() => undefined);
+function handlesBrowserModal(tool: string) {
+	return tool === "browser_handle_dialog" || tool === "browser_file_upload";
+}
+
+const browserUrlSchema = Schema.NonEmptyString.check(Schema.isMaxLength(8_192));
+const browserTargetSchema = Schema.Struct({
+	browserTab: Schema.NonEmptyString,
+	browserDocument: Schema.NonEmptyString,
+	browserUrl: browserUrlSchema,
+});
+type BrowserModalTarget = {
+	readonly browserTab: string;
+	readonly browserUrl: string;
+	readonly browserModal: string | null;
+};
+export type BrowserTarget = typeof browserTargetSchema.Type | BrowserModalTarget;
+
+const decodeBrowserTarget = Schema.decodeUnknownOption(Schema.fromJsonString(browserTargetSchema));
+const decodeBrowserUrl = Schema.decodeUnknownOption(browserUrlSchema);
+
+async function readBrowserModalTarget(
+	client: Client,
+	sessionId: string | undefined,
+	signal: AbortSignal,
+): Promise<BrowserModalTarget | undefined> {
+	const result = await client.callTool(
+		{ name: "browser_tabs", arguments: { action: "list" } },
+		undefined,
+		{ signal },
+	);
+	if (result.isError) return undefined;
+	const { text } = toBrowserResult(result.content, undefined);
+	const [tabs = ""] = text.split(/\r?\n### /, 1);
+	if (!/^### Result\r?\n/.test(tabs)) return undefined;
+	const tab = /^- (\d+): \(current\) \[.*?\]\((.*)\)\r?$/m.exec(tabs);
+	const url = decodeBrowserUrl(tab?.[2]);
+	if (!tab || url._tag === "None") return undefined;
+	const modal = /^### Modal state\r?\n([\s\S]+)/m.exec(text)?.[1];
+	return {
+		browserTab: createHash("sha256")
+			.update(JSON.stringify([sessionId, tab[1]]))
+			.digest("hex"),
+		browserUrl: url.value,
+		browserModal: modal ? createHash("sha256").update(modal).digest("hex") : null,
+	};
+}
+
+async function readBrowserTarget(client: Client, index: number | null, signal: AbortSignal) {
+	const result = await client.callTool(
+		{
+			name: RUN_CODE_TOOL,
+			arguments: {
+				code: `async (page) => {
+					const index = ${JSON.stringify(index)};
+					const tab = index === null ? page : page.context().pages()[index];
+					if (!tab) return;
+					const session = await tab.context().newCDPSession(tab);
+					try {
+						const { targetInfo } = await session.send("Target.getTargetInfo");
+						const { frameTree: { frame } } = await session.send("Page.getFrameTree");
+						return {
+							browserTab: targetInfo.targetId,
+							browserDocument: frame.loaderId,
+							browserUrl: frame.url + (frame.urlFragment ?? ""),
+						};
+					} finally {
+						await session.detach();
+					}
+				}`,
+			},
+		},
+		undefined,
+		{ signal },
+	);
+	if (result.isError) return undefined;
+	const { text } = toBrowserResult(result.content, undefined);
+	const json = /^### Result\r?\n([^\r\n]+)/.exec(text)?.[1];
+	const parsed = decodeBrowserTarget(json);
+	return parsed._tag === "Some" ? parsed.value : undefined;
 }
 
 /**
- * Playwright code for the browser's MCP server: a cursor on each tab, drawn
- * by Playwright, that moves to what the bot uses and rings it; a smooth
- * scroll to it first; and typing at a typing pace rather than setting a
- * field's value.
+ * naturalBrowsingCode generates Playwright code to show a cursor in `accent`,
+ * scroll smoothly and type at a typing pace. An undefined accent disables these.
  *
- * The scrolling and typing wrap the Locator methods the server's tools act
- * through, which every MCP session in the server shares, so they're wrapped
- * once and act naturally only for a session whose browser context is marked.
- * Each session connects to the browser anew, with a context of its own, so
- * the next turn's browses plainly unless this runs again.
+ * Each MCP session has its own browser context. The server shares the Locator
+ * methods across sessions, so the wrappers check whether that context shows a cursor.
  */
-function naturalBrowsingCode(accent: string) {
+function naturalBrowsingCode(accent: string | undefined) {
 	return `async (page) => {
-	const cursor = ${JSON.stringify(cursorOptions(accent))};
+	const cursor = ${JSON.stringify(accent === undefined ? null : cursorOptions(accent))};
+	const context = page.context();
+	if (context.sugabotsShowCursor) context.off("page", context.sugabotsShowCursor);
+	if (!cursor) {
+		context.sugabotsShowCursor = undefined;
+		await Promise.all(context.pages().map((tab) => tab.screencast.hideActions()));
+		return;
+	}
+	const showCursor = (tab) => tab.screencast.showActions(cursor);
+	context.sugabotsShowCursor = (tab) => showCursor(tab).catch(() => {});
+	context.on("page", context.sugabotsShowCursor);
+	await Promise.all(context.pages().map(showCursor));
+
 	const TYPING_DELAY_MILLISECONDS = 70;
 	// Long text is typed faster, so filling in a long field doesn't hold up a turn.
 	const LONGEST_TYPING_MILLISECONDS = 6000;
 	// A smooth scroll that had nowhere to go never says it ended.
 	const LONGEST_SCROLL_MILLISECONDS = 1500;
-	const context = page.context();
-	context.sugabotsNaturalBrowsing = true;
-	const showCursor = (tab) => tab.screencast.showActions(cursor);
-	await Promise.all(context.pages().map(showCursor));
-	context.on("page", (tab) => showCursor(tab).catch(() => {}));
-
 	const Locator = Object.getPrototypeOf(page.locator("body"));
 	if (Locator.sugabotsWrapped) return;
 	Locator.sugabotsWrapped = true;
-	const natural = (locator) => locator.page().context().sugabotsNaturalBrowsing === true;
+	const natural = (locator) => locator.page().context().sugabotsShowCursor !== undefined;
 	const scrollSmoothlyTo = (locator) =>
 		locator
 			.evaluate(

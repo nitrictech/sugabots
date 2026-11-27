@@ -368,20 +368,109 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				).toHaveLength(1);
 			});
 
-			it("pins and unpins a bot in its member's sidebar, each once approved", async () => {
-				const { assistant } = await assistantChat();
-				const other = await seedBot(workspaceId, { createdById: null });
-				const pinned = () =>
-					onDatabase((db) =>
-						db
-							.select({ memberId: pinnedBot.memberId })
-							.from(pinnedBot)
-							.where(eq(pinnedBot.botId, other.id)),
-					);
+			it.each([
+				{ change: "the project became public", startsPrivate: true },
+				{ change: "the bot became private", startsPrivate: false },
+			])("closes an add-bot approval when $change", async ({ startsPrivate }) => {
+				const editor = await seedMember(workspaceId, "editor");
+				const assistant = await seedBot(workspaceId, {
+					assistantOf: editor,
+					visibility: "personal",
+				});
+				await onDatabase((db) =>
+					db.update(bot).set({ model: "m" }).where(eq(bot.id, assistant.id)),
+				);
+				const other = await seedBot(workspaceId, {
+					visibility: startsPrivate ? "private" : "public",
+					createdById: adminId,
+					members: startsPrivate ? [editor] : [],
+				});
+				const projectId = await seedProject(workspaceId, {
+					leadBotId: botId,
+					members: [editor],
+					visibility: startsPrivate ? "private" : "public",
+				});
+				const member = chatsAs(editor);
+				const { chat } = await member.startProjectChat({
+					projectId: assistant.defaultProject,
+					retryKey: crypto.randomUUID(),
+					message: "Add my bot to the project.",
+				});
+				const { model } = calling("add_bot_to_project", { projectId, botId: other.id });
+				const ran = await loop.runTurn(chat.id, { model });
+				const [parked] = await callsOf(ran.turnId);
+				if (!parked) throw new Error("No call parked");
+				expect(parked).toMatchObject({ approvalStatus: "pending" });
+				const admin = await chatsAs(adminId).principal();
+				if (startsPrivate) {
+					await loop.call(admin, "projects.update", {
+						projectId,
+						changes: { visibility: "public" },
+					});
+				} else {
+					await loop.call(admin, "bots.update", {
+						botId: other.id,
+						changes: { visibility: "private" },
+					});
+				}
 
-				expect(await pinned()).toEqual([]);
-				await approvedInItsOwnChat(adminId, assistant.defaultProject, "pin_bot", {
-					botId: other.id,
+				await expect(
+					member.decide({ toolCallId: parked.id, decision: "allow_once" }),
+				).rejects.toMatchObject({
+					_tag: "ToolApprovalConflict",
+					reason: "botCanNoLongerJoinProject",
+				});
+				expect(await member.approvals(workspaceId)).toMatchObject({
+					waiting: [],
+					answered: [
+						{
+							call: {
+								id: parked.id,
+								approval: { closedBecause: "botCanNoLongerJoinProject", decidedAt: null },
+							},
+						},
+					],
+				});
+			});
+
+			it("closes a public project's approval when its proposed lead becomes private", async () => {
+				const { chat } = await assistantChat();
+				const input = { workspace: workspaceId, name: "Launch", leadBotId: botId };
+				const ran = await loop.runTurn(chat, { model: calling("create_project", input).model });
+				const [parked] = await callsOf(ran.turnId);
+				if (!parked) throw new Error("No call parked");
+				expect(parked).toMatchObject({ approvalStatus: "pending" });
+				const member = chatsAs(adminId);
+				await loop.call(await member.principal(), "bots.update", {
+					botId,
+					changes: { visibility: "private" },
+				});
+
+				await expect(
+					member.decide({ toolCallId: parked.id, decision: "allow_once" }),
+				).rejects.toMatchObject({
+					_tag: "ToolApprovalConflict",
+					reason: "botCanNoLongerLeadProject",
+				});
+				expect(await member.approvals(workspaceId)).toMatchObject({
+					waiting: [],
+					answered: [
+						{
+							call: {
+								id: parked.id,
+								approval: { closedBecause: "botCanNoLongerLeadProject", decidedAt: null },
+							},
+						},
+					],
+				});
+				expect(await projectsNamed(input.name)).toEqual([]);
+			});
+
+			it("searches a project joined by this turn, including after the turn resumes", async () => {
+				const editor = await seedMember(workspaceId, "editor");
+				const assistant = await seedBot(workspaceId, {
+					assistantOf: editor,
+					visibility: "personal",
 				});
 				expect(await pinned()).toEqual([{ memberId: adminId }]);
 

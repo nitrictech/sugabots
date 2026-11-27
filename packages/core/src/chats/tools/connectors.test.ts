@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 import { Server as McpProtocolServer } from "@modelcontextprotocol/sdk/server/index.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { asSchema } from "ai";
 import { eq } from "drizzle-orm";
 import { Duration, Effect, Logger, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -132,13 +133,23 @@ const target = (extra: Partial<ConnectorTarget> = {}): ConnectorTarget => ({
 	headers: { "x-fixture-key": "open-sesame" },
 	toolAccess: { lookup: "allow", wipe: "allow" },
 	configurationUpdatedAt: new Date("2026-09-14T00:00:00.000Z"),
+	toolDefinitionsFingerprint: null,
 	configurationRevision: 1,
 	...extra,
 });
 
+const recordListing: ConnectorCatalog.Parts["connectors"]["recordListing"] = (
+	_workspaceId,
+	{ configurationRevision },
+) => Effect.succeed(configurationRevision);
+
+const targetForTurn = () => Effect.die("This case does not look up a single connector");
+
 function toolsFor(...targets: ConnectorTarget[]) {
 	const offered = ConnectorCatalog.from({
 		connectors: {
+			recordListing,
+			targetForTurn,
 			targetsForProject: () =>
 				Effect.succeed({
 					targets,
@@ -185,6 +196,29 @@ describe("a turn's connector tools", () => {
 			messages: [],
 		} as never);
 		expect(result).toMatchObject({ content: [{ type: "text", text: "found it" }] });
+	});
+
+	it("lists the required argument and returns the server's error when a call omits it", async () => {
+		const set = closeToolsAfterTest(
+			await run(toolsFor(target()).forTurn(reach.workspace, ownProject(), reach.side)),
+		);
+		const lookup = set.tools.wiki__lookup?.tool;
+		if (!lookup?.execute) throw new Error("The connector did not offer lookup");
+
+		expect(await asSchema(lookup.inputSchema).jsonSchema).toMatchObject({
+			type: "object",
+			properties: { q: { type: "string" } },
+			required: ["q"],
+			additionalProperties: false,
+		});
+		const result = await lookup.execute(
+			{},
+			{ toolCallId: "lookup-without-query", messages: [], context: undefined },
+		);
+		expect(result).toMatchObject({
+			isError: true,
+			content: [{ type: "text", text: expect.stringContaining("q") }],
+		});
 	});
 
 	it("asks before each call to a tool set to ask, a read included", async () => {
@@ -249,6 +283,8 @@ describe("a turn's connector tools", () => {
 		});
 		const offered = ConnectorCatalog.from({
 			connectors: {
+				recordListing,
+				targetForTurn,
 				targetsForProject: () =>
 					Effect.succeed({
 						targets: [linear, target()],
@@ -291,6 +327,8 @@ describe("a turn's connector tools", () => {
 		});
 		const offered = ConnectorCatalog.from({
 			connectors: {
+				recordListing,
+				targetForTurn,
 				targetsForProject: () =>
 					Effect.succeed({
 						targets: [linear, target({ handle: "locked", headers: { "x-fixture-key": "nope" } })],
@@ -327,6 +365,8 @@ describe("a turn's connector tools", () => {
 		};
 		const offered = ConnectorCatalog.from({
 			connectors: {
+				recordListing,
+				targetForTurn,
 				targetsForProject: (_workspaceId, projectId) => {
 					const targets = projects[projectId] ?? [];
 					return Effect.succeed({
@@ -365,6 +405,8 @@ describe("a turn's connector tools", () => {
 		};
 		const offered = ConnectorCatalog.from({
 			connectors: {
+				recordListing,
+				targetForTurn,
 				targetsForProject: (_workspaceId, projectId) =>
 					Effect.succeed({
 						targets: [],
@@ -519,6 +561,8 @@ describe("a turn's connector tools", () => {
 			const provider = oauthClient(fetch, signedIn.url, tokens, async () => undefined);
 			const offered = ConnectorCatalog.from({
 				connectors: {
+					recordListing,
+					targetForTurn,
 					targetsForProject: () =>
 						Effect.succeed({
 							targets: [signedIn],
@@ -557,6 +601,8 @@ describe("a turn's connector tools", () => {
 			const targets = [connector];
 			const offered = ConnectorCatalog.from({
 				connectors: {
+					recordListing,
+					targetForTurn,
 					targetsForProject: () =>
 						Effect.succeed({
 							targets,

@@ -1,4 +1,4 @@
-import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
+import { ApprovalNeeded, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { asksBeforeAllTools, type TurnFacts, turnFacts } from "../authentication/turn-facts.ts";
@@ -30,17 +30,105 @@ export interface MayBrief<P, B> extends Proof<"MayBrief", [P, B]> {
 	/** B's workspace, which services take from here. */
 	readonly workspace: string;
 	readonly project: string;
+	readonly projectName: string | null;
 	readonly turnRule: BriefTurnRule | null;
 }
 
 const MayBriefProof = defineProof("MayBrief");
 
-export const proveMayBrief = <P, B>(principal: Named<P, Principal>, botId: Named<B, string>) =>
+type BriefRecipient = { readonly id: string } | { readonly handle: string | undefined };
+
+const findBriefRecipient = (acting: BotForAsker, recipient: BriefRecipient) =>
+	query((db) =>
+		findBotRecord(
+			db,
+			and(
+				eq(bot.workspaceId, acting.workspace),
+				"id" in recipient
+					? eq(bot.id, recipient.id)
+					: recipient.handle === undefined
+						? eq(bot.id, acting.bot)
+						: and(
+								sql`lower(${bot.handle}) = lower(${recipient.handle.trim().replace(/^@/, "")})`,
+								or(isNull(bot.assistantOf), eq(bot.createdById, acting.asker)),
+							),
+			),
+			{ member: acting.asker },
+		),
+	);
+
+export const briefRecipientChanged = (
+	acting: BotForAsker,
+	handle: string | undefined,
+	approvedBot: string,
+) =>
+	findBriefRecipient(acting, { handle }).pipe(
+		Effect.map((record) => record?.id !== approvedBot || record.deleting || !record.defaultProject),
+	);
+
+export const withBriefRecipient = <P, A, E, R>(
+	principal: Named<P, Principal>,
+	recipient: BriefRecipient,
+	use: <B>(proof: MayBrief<P, B>) => Effect.Effect<A, E, R>,
+) =>
+	Effect.gen(function* () {
+		const acting = principal.value;
+		const hidden = new ResourceHidden({ resource: "bot" });
+		if (acting._tag !== "BotForAsker") return yield* hidden;
+		if ("id" in recipient && !isUuid(recipient.id)) return yield* hidden;
+		const record = yield* findBriefRecipient(acting, recipient);
+		if (!record) return yield* hidden;
+		const { turn, destination } = yield* resolveBrief(acting, record);
+		const turnRule =
+			acting.bounds.kind === "member"
+				? "memberBounds"
+				: asksBeforeAllTools(turn)
+					? "askBeforeAllTools"
+					: null;
+		return yield* named(record.id, <B>(botId: Named<B, string>) => {
+			const proof: MayBrief<P, B> = MayBriefProof.prove([principal, botId], {
+				principal,
+				bot: botId,
+				name: record.name,
+				model: record.model,
+				workspace: record.workspace,
+				asker: acting.asker,
+				briefingBot: acting.bot,
+				turnRule,
+				project: destination.id,
+				projectName: destination.defaultOf ? null : destination.name,
+			});
+			return use(proof);
+		});
+		return proof;
+	});
+
+/**
+ * Fails with `ApprovalNeeded` unless the brief `mayBrief` proved still goes
+ * where it was proved to go: its asker still reaches the recipient and the
+ * project, and the recipient is still in the same project, the turn's while it
+ * is in it, or its own otherwise. Run in the brief's write, under the
+ * workspace's lock shared, so a recipient taken out of the turn's project, or
+ * an asker who lost it, since the proof is seen before the chat is started.
+ */
+export const requireBriefDestination = <P, B>(mayBrief: MayBrief<P, B>) =>
+	Effect.gen(function* () {
+		const acting = mayBrief.principal.value;
+		if (acting._tag !== "BotForAsker") return yield* new ResourceHidden({ resource: "bot" });
+		const { destination } = yield* resolveBrief(acting, mayBrief.bot.value);
+		if (destination !== mayBrief.project) return yield* new ApprovalNeeded();
+	});
+
+/**
+ * Who a brief from `acting` to the bot `botId` reaches and where its chat
+ * starts: the turn's project when the bot is in it, the bot's own project
+ * otherwise. Hidden unless the turn may write a brief and its asker reaches
+ * the bot and that project.
+ */
+const resolveBrief = (acting: BotForAsker, botId: string) =>
 	Effect.gen(function* () {
 		const hidden = new ResourceHidden({ resource: "bot" });
-		const acting = principal.value;
-		if (acting._tag !== "BotForAsker") return yield* Effect.fail(hidden);
-		const record = yield* query((db) => botRecord(db, botId.value));
+		const record = yield* query((db) => botRecord(db, botId));
 		if (!record || record.workspace !== acting.workspace || !record.defaultProject) {
 			return yield* Effect.fail(hidden);
 		}
@@ -66,22 +154,7 @@ export const proveMayBrief = <P, B>(principal: Named<P, Principal>, botId: Named
 		) {
 			return yield* new ResourceHidden({ resource: "project" });
 		}
-		const turnRule =
-			acting.bounds.kind === "member"
-				? "memberBounds"
-				: asksBeforeAllTools(turn)
-					? "askBeforeAllTools"
-					: null;
-		const proof: MayBrief<P, B> = MayBriefProof.prove([principal, botId], {
-			principal,
-			bot: botId,
-			workspace: record.workspace,
-			asker: acting.asker,
-			briefingBot: acting.bot,
-			turnRule,
-			project: destination,
-		});
-		return proof;
+		return { turn, destination: reach.project };
 	});
 
 export function canWriteBrief(reason: TurnFacts["reason"]): boolean {

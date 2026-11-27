@@ -6,6 +6,7 @@ import { named } from "../../proofs/proof.ts";
 import { proveReachesBot } from "../../proofs/reaches-bot.ts";
 import { underWorkspaceLock } from "../../proofs/workspace-lock.ts";
 import { proveCanCreateProjects } from "../../proofs/workspace-permissions.ts";
+import { checkProjectBotVisibility } from "../../workspaces/projects/project.ts";
 import { Projects } from "../../workspaces/projects/projects.ts";
 import { workspaceIdOf } from "../../workspaces/workspace-reference.ts";
 import { defineOperation } from "../operation.ts";
@@ -28,8 +29,9 @@ export const create = defineOperation(
 						const canCreate = yield* proveCanCreateProjects(
 							yield* proveInWorkspace(lock.principal, lock.workspace),
 						);
-						// A bot the member can't reach is answered as if it weren't there.
-						const lead = yield* proveReachesBot(lock.principal, leadBot);
+						const lead = yield* proveReachesBot(principal, leadBot);
+						if (call.value.kind === "approvalCheck")
+							yield* checkProjectBotVisibility(lead.facts.visibility, input.visibility);
 						const approved = yield* proveApproved(
 							lock.principal,
 							call,

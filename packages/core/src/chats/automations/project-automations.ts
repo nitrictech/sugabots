@@ -29,6 +29,7 @@ import type {
 	WebhookSecretTooShort,
 } from "@sugabots/contracts/errors/automations";
 import type { InvalidCursor } from "@sugabots/contracts/errors/chat-reads";
+import { ApprovalNeeded } from "@sugabots/contracts/errors/proofs";
 import { Context, Effect, Layer } from "effect";
 import { serviceOperations } from "../../database/database.ts";
 import type { Approved } from "../../proofs/approved.ts";
@@ -50,7 +51,7 @@ import type {
 import { processLayer, Tier } from "../../tiers.ts";
 import { ChatStore } from "../store/store.ts";
 import { type FenceRefusal, holdTurnOf } from "../turns/turns.ts";
-import type { RoutineInput, Scope } from "./automation.ts";
+import { findSoleRoutineId, type RoutineInput, type Scope } from "./automation.ts";
 import { automationsOf, projectRunsPage, restrictableAutomations } from "./automation-view.ts";
 import { makeAcceptWebhook, type WebhookAnswer } from "./automation-webhooks.ts";
 import { type Defined, makeAutomationWrites } from "./automation-writes.ts";
@@ -98,12 +99,16 @@ export interface Interface {
 		| WebhookDeliveryIdHeaderRejected
 		| AutomationRepositoryNotConnected
 	>;
+	/**
+	 * Creates the automation and routine in the time zone bound to `approved`.
+	 */
 	readonly createWithRoutine: <P, J, X>(
 		canManage: CanManageProject<P, J>,
 		approved: Approved<P, X, [J], "automations.createWithRoutine">,
-		input: Pick<NewAutomation, "name" | "instructions">,
-		routine: RoutineInput,
-	) => Effect.Effect<Automation, AutomationNameTaken | InvalidRoutineSchedule | FenceRefusal>;
+	) => Effect.Effect<
+		Automation,
+		ApprovalNeeded | AutomationNameTaken | InvalidRoutineSchedule | FenceRefusal
+	>;
 	/**
 	 * Changes an automation's own settings. Pausing it stops its routines;
 	 * enabling it again sets when each runs next from now.
@@ -115,15 +120,20 @@ export interface Interface {
 		member: IsMember<P>,
 		input: AutomationUpdate,
 	) => Effect.Effect<Defined, AutomationNotFound | AutomationNameTaken | InvalidRoutineSchedule>;
+	readonly findSoleRoutineId: <P, J, A>(
+		target: ReachesProjectAutomation<P, J, A>,
+	) => Effect.Effect<string | null, TriggerSetInSettings>;
+	/**
+	 * Updates the automation and applies a routine change in the time zone bound to `approved`.
+	 */
 	readonly updateInChat: <P, J, A, X>(
 		canManage: CanManageProject<P, J>,
 		automation: Named<A, string>,
 		target: ReachesProjectAutomation<P, J, A>,
 		approved: Approved<P, X, [J, A], "automations.updateInChat">,
-		input: AutomationUpdate,
-		routine: RoutineInput | undefined,
 	) => Effect.Effect<
 		Automation,
+		| ApprovalNeeded
 		| AutomationNotFound
 		| AutomationNameTaken
 		| InvalidRoutineSchedule
@@ -284,8 +294,11 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		createWithRoutine: (canManage, approved, input, routine) =>
-			operation(
+		createWithRoutine: (canManage, approved) => {
+			const { name, instructions, routineExpression } = approved.input;
+			const timeZone = approved.resolvedTargets?.routineTimeZone;
+			if (!timeZone) return Effect.fail(new ApprovalNeeded());
+			return operation(
 				"createWithRoutine",
 				writes.createWithRoutine(
 					projectOf(canManage.reach),
@@ -302,15 +315,36 @@ export const make = Effect.gen(function* () {
 		update: (_canManage, automation, target, _member, input) =>
 			operation("update", writes.update(scopeOf(target, automation.value), input, Effect.void)),
 
-		updateInChat: (_canManage, automation, target, approved, input, routine) => {
+		findSoleRoutineId: (target) =>
+			operation("findSoleRoutineId", findSoleRoutineId(target.automation.value)),
+
+		updateInChat: (_canManage, automation, target, approved) => {
+			const { name, instructions, paused, routineExpression } = approved.input;
+			const input: AutomationUpdate = {
+				name,
+				instructions,
+				state: paused === undefined ? undefined : paused ? "paused" : "enabled",
+			};
 			const scope = scopeOf(target, automation.value);
-			const fence = holdApprovedTurn(approved);
-			const update = routine
-				? writes.updateWithSoleRoutine(scope, input, routine, fence)
-				: writes.update(scope, input, fence);
+			const fence = holdTurnOf(approved.principal.value);
 			return operation(
 				"updateInChat",
-				Effect.map(update, ({ automation }) => automation),
+				Effect.gen(function* () {
+					if (routineExpression === undefined) {
+						return (yield* writes.update(scope, input, fence)).automation;
+					}
+					const approvedRoutineId = approved.resolvedTargets?.automationRoutineId;
+					const timeZone = approved.resolvedTargets?.routineTimeZone;
+					if (approvedRoutineId === undefined || !timeZone) return yield* new ApprovalNeeded();
+					const routine = cronRoutine(routineExpression, timeZone);
+					return (yield* writes.updateWithSoleRoutine(
+						scope,
+						input,
+						routine,
+						approvedRoutineId,
+						fence,
+					)).automation;
+				}),
 			);
 		},
 

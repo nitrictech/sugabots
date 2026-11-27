@@ -3,8 +3,8 @@ export * as ToolCallStore from "./store.ts";
 import { isDeepStrictEqual } from "node:util";
 import type { FileWritten, JsonValue, ToolApprovalStatus, ToolCallPart } from "@sugabots/contracts";
 import { ApprovalRefused } from "@sugabots/contracts/errors/proofs";
-import type { UserText } from "@sugabots/errors";
-import { and, desc, eq, exists, inArray, isNotNull, type SQL, sql } from "drizzle-orm";
+import { type UserText, userText } from "@sugabots/errors";
+import { and, desc, eq, inArray, isNotNull, type SQL, sql } from "drizzle-orm";
 import { Context, DateTime, Effect, Layer } from "effect";
 import {
 	type Database,
@@ -24,6 +24,7 @@ import {
 	toolCall,
 	turn,
 } from "../../../database/schema.ts";
+import type { ResolvedTargets } from "../../../operations/operation.ts";
 import type { RunsTurn } from "../../../proofs/runs-turn.ts";
 import { processLayer, Tier } from "../../../tiers.ts";
 import { ChatEvents } from "../../chat-events.ts";
@@ -44,6 +45,7 @@ import {
 	type ApprovalDecision,
 	INTERRUPTED_CALL,
 	isFinished,
+	type ToolCallAbandonment,
 	ToolCallEvent,
 	type ToolCallState,
 	transition,
@@ -159,7 +161,7 @@ export interface Interface {
 	readonly decisions: (
 		turnId: string,
 		approvalIds: readonly string[],
-	) => Effect.Effect<ReadonlyMap<string, ToolApprovalStatus>>;
+	) => Effect.Effect<ReadonlyMap<string, { status: ToolApprovalStatus; error: UserText | null }>>;
 	/**
 	 * Fails these turns' unfinished calls, denying pending approvals, for turns
 	 * that ended before their tools returned. `userMessage` is what members are
@@ -167,17 +169,19 @@ export interface Interface {
 	 */
 	readonly abandonUnfinished: (
 		turnIds: readonly string[],
-		userMessage: UserText,
+		ending: ToolCallAbandonment,
 	) => Effect.Effect<void>;
 	/**
 	 * Withdraws the approvals the turn `turnId` waits for that nobody has
 	 * decided, as its asker's steer does: each such call ends unmade, telling
-	 * members `userMessage`, and announces it. A call already allowed is left
+	 * members `userMessage`, and announces it. Passing an approval id
+	 * withdraws only that approval. A call already allowed is left
 	 * for the turn to make. Says which approvals it withdrew.
 	 */
 	readonly withdrawPending: (
 		turnId: string,
-		userMessage: UserText,
+		ending: ToolCallAbandonment,
+		approvalId?: string,
 	) => Effect.Effect<readonly string[]>;
 	/** Forgets a reply's calls, for a retry that starts the reply again. */
 	readonly forgetReply: (messageId: string) => Effect.Effect<void>;
@@ -207,6 +211,7 @@ export const make = Effect.gen(function* () {
 				.set({
 					status: next.status,
 					approvalStatus: next.approvalStatus,
+					approvalClosedBecause: next.approvalClosedBecause,
 					decidedById: next.decidedById,
 					output: next.output,
 					error: next.error,
@@ -334,7 +339,10 @@ export const make = Effect.gen(function* () {
 							and(eq(toolCall.id, callId), eq(toolCall.turnId, runsTurn.turn.value)),
 						);
 						if (!row) return undefined;
-						const interrupted = yield* apply(row, ToolCallEvent.Abandon({ userMessage }));
+						const interrupted = yield* apply(
+							row,
+							ToolCallEvent.Abandon({ userMessage, closedBecause: "replyFailed" }),
+						);
 						if (!interrupted) return undefined;
 						yield* emit([ChatEvent.ToolCallFinished(toolCallChange(interrupted))]);
 						return toToolCallPart(interrupted);
@@ -395,6 +403,7 @@ export const make = Effect.gen(function* () {
 													approvalStatus: "pending" as const,
 													approvalReason: approval.reason ?? null,
 													approvalComputerProjectId: approval.computerProjectId ?? null,
+													approvalResolvedTargets: approval.resolvedTargets ?? null,
 													approvalConnectorAccess: approval.connectorAccess ?? null,
 													approvalAskedAt: askedAt,
 													...bindingColumns(approval.binding),
@@ -417,16 +426,19 @@ export const make = Effect.gen(function* () {
 									eq(toolCall.status, "running"),
 								),
 							);
-							if (!row || !sameCallAsApproved(row, approval))
+							if (!row || !sameCallForApproval(row, approval))
 								return yield* Effect.die(new Error("Tool call cannot be reopened for approval"));
 							const updated = yield* query((db) =>
 								db
 									.update(toolCall)
 									.set({
 										approvalId: approval.approvalId,
+										...bindingColumns(approval.binding),
 										approvalStatus: "pending",
+										approvalClosedBecause: null,
 										approvalReason: approval.reason ?? null,
 										approvalComputerProjectId: approval.computerProjectId ?? null,
+										approvalResolvedTargets: approval.resolvedTargets ?? null,
 										approvalConnectorAccess: approval.connectorAccess ?? null,
 										approvalAskedAt: askedAt,
 										decidedById: null,
@@ -530,50 +542,29 @@ export const make = Effect.gen(function* () {
 						);
 						// Every call bound to an approval was parked for a member to allow first.
 						if (!row) return { _tag: "NoPendingApproval" };
-						const refuse = (reason: string) =>
-							Effect.gen(function* () {
-								const failed = yield* apply(
-									row,
-									ToolCallEvent.Abandon({ userMessage: APPROVAL_NO_LONGER_APPLIES }),
-								);
-								if (failed) yield* emit([ChatEvent.ToolCallFinished(toolCallChange(failed))]);
-								return refusedExecution(reason);
-							});
 						const { binding } = input;
 						if (binding.kind === "connector") {
-							const [approvedConnector] = yield* query((db) =>
-								db
-									.select({ toolAccess: connector.toolAccess })
-									.from(connector)
-									.where(
-										and(
-											eq(connector.id, binding.connectorId),
-											eq(connector.workspaceId, scope.workspaceId),
-											// The project's or the bot's own: one of the projects it is in.
-											exists(
-												db
-													.select({ projectId: projectBot.projectId })
-													.from(projectBot)
-													.where(
-														and(
-															eq(projectBot.projectId, connector.projectId),
-															eq(projectBot.botId, scope.botId),
-														),
-													),
-											),
-											eq(connector.configurationRevision, binding.connectorRevision),
-										),
-									)
-									.limit(1)
-									.for("update"),
-							);
-							if (!approvedConnector) {
-								return yield* refuse(APPROVED_CONNECTOR_CHANGED);
-							}
-							// Choosing what bots may do with a tool leaves the revision alone, so
-							// a tool somebody turned off after the approval is caught here.
-							if (approvedConnector.toolAccess[binding.remoteToolName] === "off") {
-								return yield* refuse(APPROVED_TOOL_TURNED_OFF);
+							const refusal = yield* checkConnectorCallSettings({
+								...binding,
+								turnId: row.turnId,
+							});
+							if (refusal) {
+								const failed = yield* apply(
+									row,
+									ToolCallEvent.Abandon({
+										userMessage:
+											refusal === "connectorOff"
+												? userText`The tool was not run because the connector or its tool is now off.`
+												: APPROVAL_NO_LONGER_APPLIES,
+										closedBecause: refusal,
+									}),
+								);
+								if (failed) yield* emit([ChatEvent.ToolCallFinished(toolCallChange(failed))]);
+								return refusedExecution(
+									refusal === "connectorOff"
+										? APPROVED_TOOL_TURNED_OFF
+										: APPROVED_CONNECTOR_CHANGED,
+								);
 							}
 						}
 						if (!sameCallAsApproved(row, input)) {
@@ -587,7 +578,7 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		abandonUnfinished: (turnIds, userMessage) =>
+		abandonUnfinished: (turnIds, ending) =>
 			operation(
 				"abandonUnfinished",
 				transaction(
@@ -610,8 +601,11 @@ export const make = Effect.gen(function* () {
 							apply(
 								row,
 								ToolCallEvent.Abandon({
+									...ending,
 									userMessage:
-										row.status === "running" && row.writeOrDelete ? INTERRUPTED_CALL : userMessage,
+										row.status === "running" && row.writeOrDelete
+											? INTERRUPTED_CALL
+											: ending.userMessage,
 								}),
 							),
 						);
@@ -624,7 +618,7 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		withdrawPending: (turnId, userMessage) =>
+		withdrawPending: (turnId, ending, approvalId) =>
 			operation(
 				"withdrawPending",
 				transaction(
@@ -633,12 +627,18 @@ export const make = Effect.gen(function* () {
 							db
 								.select()
 								.from(toolCall)
-								.where(and(eq(toolCall.turnId, turnId), eq(toolCall.approvalStatus, "pending")))
+								.where(
+									and(
+										eq(toolCall.turnId, turnId),
+										eq(toolCall.approvalStatus, "pending"),
+										approvalId === undefined ? undefined : eq(toolCall.approvalId, approvalId),
+									),
+								)
 								.orderBy(toolCall.createdAt, toolCall.id)
 								.for("update"),
 						);
 						const withdrawn = yield* Effect.forEach(pending, (row) =>
-							apply(row, ToolCallEvent.Abandon({ userMessage })),
+							apply(row, ToolCallEvent.Abandon(ending)),
 						);
 						yield* emit(
 							withdrawn.flatMap((row) =>
@@ -658,7 +658,11 @@ export const make = Effect.gen(function* () {
 						approvalIds.length === 0
 							? Effect.succeed([])
 							: db
-									.select({ approvalId: toolCall.approvalId, status: toolCall.approvalStatus })
+									.select({
+										approvalId: toolCall.approvalId,
+										status: toolCall.approvalStatus,
+										error: toolCall.error,
+									})
 									.from(toolCall)
 									.where(
 										and(
@@ -669,8 +673,8 @@ export const make = Effect.gen(function* () {
 					),
 					(rows) =>
 						new Map(
-							rows.flatMap(({ approvalId, status }) =>
-								approvalId && status ? [[approvalId, status] as const] : [],
+							rows.flatMap(({ approvalId, status, error }) =>
+								approvalId && status ? [[approvalId, { status, error }] as const] : [],
 							),
 						),
 				),
@@ -724,6 +728,7 @@ export interface PendingToolApproval {
 	input: unknown;
 	reason?: string;
 	computerProjectId?: string | undefined;
+	resolvedTargets?: ResolvedTargets | undefined;
 	connectorAccess?: "allow" | "ask" | undefined;
 	binding: ApprovalBinding;
 	/** Whether the tool may change something, as opposed to one the connector's `ask` holds back. */
@@ -826,6 +831,7 @@ function stateOf(row: ToolCallRow): ToolCallState {
 	return {
 		status: row.status,
 		approvalStatus: row.approvalStatus,
+		approvalClosedBecause: row.approvalClosedBecause,
 		decidedById: row.decidedById,
 		output: row.output,
 		error: row.error,
@@ -836,7 +842,20 @@ function refusedExecution(reason: string): BeganExecution {
 	return { _tag: "Refused", reason };
 }
 
-/** sameCallAsApproved reports whether the call about to run is the one a member saw and allowed. */
+/** sameCallForApproval compares the input and tool, even when it needs approval under a new revision. */
+function sameCallForApproval(
+	row: ToolCallRow,
+	input: { tool: string; input: unknown; binding: ApprovalBinding },
+): boolean {
+	const binding = bindingColumns(input.binding);
+	return (
+		row.tool === input.tool &&
+		row.connectorId === binding.connectorId &&
+		row.remoteToolName === binding.remoteToolName &&
+		sameExecutionInput({ ...row, executionInput: row.executionInput ?? row.input }, input.input)
+	);
+}
+
 function sameCallAsApproved(
 	row: ToolCallRow,
 	input: {
@@ -846,16 +865,8 @@ function sameCallAsApproved(
 	},
 ): boolean {
 	return (
-		row.tool === input.tool &&
-		isDeepStrictEqual(
-			{
-				connectorId: row.connectorId,
-				connectorRevision: row.connectorRevision,
-				remoteToolName: row.remoteToolName,
-			},
-			bindingColumns(input.binding),
-		) &&
-		sameExecutionInput({ ...row, executionInput: row.executionInput ?? row.input }, input.input)
+		row.connectorRevision === bindingColumns(input.binding).connectorRevision &&
+		sameCallForApproval(row, input)
 	);
 }
 

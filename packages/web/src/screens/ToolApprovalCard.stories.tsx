@@ -1,7 +1,8 @@
 import type { ToolCallPart } from "@sugabots/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { HttpResponse, http } from "msw";
 import { useEffect, useState } from "react";
-import { expect, screen } from "storybook/test";
+import { expect, screen, waitFor } from "storybook/test";
 import preview from "#storybook/preview";
 import type { MarkedConnector } from "@/lib/connectors.ts";
 import { ToolApprovalCard } from "./ToolApprovalCard.tsx";
@@ -44,7 +45,13 @@ function asking(over: Partial<ToolCallPart> = {}): ToolCallPart {
 		atOffset: 0,
 		startedAt: "2026-11-10T09:00:00.000Z",
 		finishedAt: null,
-		approval: { status: "pending", approvers: "chat", decidedByName: null, decidedAt: null },
+		approval: {
+			id: "approval-1",
+			status: "pending",
+			approvers: "chat",
+			decidedByName: null,
+			decidedAt: null,
+		},
 		...over,
 	};
 }
@@ -66,6 +73,7 @@ const bigLinearIssue = asking({
 const decided = (status: "allowed" | "denied", by: string) =>
 	asking({
 		approval: {
+			id: "approval-1",
 			status,
 			approvers: "chat",
 			decidedByName: by,
@@ -141,6 +149,138 @@ export const Answered = meta.story({
 	},
 });
 
+const connectorClosedReason =
+	"This approval was closed because the connector or its tool settings changed.";
+
+/** A connector changes before Allow, and the chat receives the closed request. */
+export const ClosedAfterAllow = meta.story({
+	globals: PHONE,
+	loaders: [() => ({ closedCall: Promise.withResolvers<ToolCallPart>() })],
+	beforeEach({ msw, args }) {
+		msw.use(
+			http.post(`${import.meta.env.VITE_API_URL}/tool-calls/${args.call.id}/approval`, () =>
+				HttpResponse.json({ _tag: "Conflict", message: connectorClosedReason }, { status: 409 }),
+			),
+		);
+	},
+	render: function ClosedAfterAllowCard(args, { loaded }) {
+		const [call, setCall] = useState(args.call);
+		useEffect(() => {
+			void loaded.closedCall.promise.then(setCall);
+		}, [loaded.closedCall]);
+		return <ToolApprovalCard {...args} call={call} />;
+	},
+	play: async ({ canvas, args, loaded, userEvent }) => {
+		await userEvent.click(canvas.getByRole("button", { name: "Review" }));
+		const request = await screen.findByRole("dialog", { name: "Create event" });
+		await userEvent.click(screen.getByRole("button", { name: "Allow: Create event" }));
+		await expect(await screen.findByRole("alert")).toHaveTextContent(connectorClosedReason);
+		loaded.closedCall.resolve(
+			asking({
+				...args.call,
+				status: "failed",
+				error: connectorClosedReason,
+				finishedAt: "2026-11-10T09:02:00.000Z",
+				approval: args.call.approval && {
+					...args.call.approval,
+					status: "denied",
+					closedBecause: "connectorChanged",
+				},
+			}),
+		);
+		const outcome = `${connectorClosedReason} Ask Trip Planner to try again.`;
+		await waitFor(() => expect(request).toHaveTextContent(outcome));
+		await expect(screen.queryByRole("button", { name: "Allow: Create event" })).toBeNull();
+		await userEvent.click(screen.getByRole("button", { name: "Close" }));
+		await expect(await canvas.findByText(outcome)).toBeVisible();
+	},
+});
+
+const connectorUnavailableMessage = "We couldn't reach the connector. Try Allow again shortly.";
+
+export const ConnectorUnavailableOnAllow = meta.story({
+	globals: { ...PHONE, theme: "dark" },
+	parameters: {
+		docs: { description: { story: "Allow can be tried again from the request on a phone." } },
+	},
+	beforeEach({ msw, args }) {
+		msw.use(
+			http.post(`${import.meta.env.VITE_API_URL}/tool-calls/${args.call.id}/approval`, () =>
+				HttpResponse.json(
+					{
+						_tag: "ServiceUnavailable",
+						message: connectorUnavailableMessage,
+					},
+					{ status: 503 },
+				),
+			),
+		);
+	},
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(canvas.getByRole("button", { name: "Review" }));
+		const request = await screen.findByRole("dialog", { name: "Create event" });
+		await userEvent.click(screen.getByRole("button", { name: "Allow: Create event" }));
+		await expect(await screen.findByRole("alert")).toHaveTextContent(connectorUnavailableMessage);
+		await waitFor(() => expect(request).toBeVisible());
+		await expect(screen.getByRole("button", { name: "Allow: Create event" })).toBeEnabled();
+		await expect(screen.getByRole("button", { name: "Deny: Create event" })).toBeEnabled();
+	},
+});
+
+/** WithdrawnAfterNewMessage shows a request the bot left behind when a new message arrived. */
+export const WithdrawnAfterNewMessage = meta.story({
+	globals: PHONE,
+	args: {
+		call: asking({
+			status: "failed",
+			error: "Withdrawn: a new message reached the bot before this was decided",
+			finishedAt: "2026-11-10T09:02:00.000Z",
+			approval: {
+				id: "approval-1",
+				status: "denied",
+				approvers: "chat",
+				decidedByName: null,
+				decidedAt: null,
+				closedBecause: "newMessage",
+			},
+		}),
+	},
+	play: async ({ canvas, userEvent }) => {
+		const outcome = "No longer waiting. A new message reached Trip Planner.";
+		await waitFor(() => expect(canvas.getByText(outcome)).toBeVisible());
+		await userEvent.click(canvas.getByRole("button", { name: "See request" }));
+		const request = await screen.findByRole("dialog", { name: "Create event" });
+		await expect(request).toHaveTextContent(outcome);
+		await expect(request).not.toHaveTextContent("try again");
+		await expect(screen.queryByRole("button", { name: /^Allow/ })).toBeNull();
+	},
+});
+
+export const Expired = meta.story({
+	globals: { ...PHONE, theme: "dark" },
+	parameters: { docs: { description: { story: "Nobody answered within seven days." } } },
+	args: {
+		call: asking({
+			status: "failed",
+			finishedAt: "2026-11-17T09:00:00.000Z",
+			approval: {
+				id: "approval-1",
+				status: "denied",
+				approvers: "chat",
+				decidedByName: null,
+				decidedAt: null,
+				closedBecause: "approvalExpired",
+			},
+		}),
+	},
+	play: async ({ canvas }) => {
+		const outcome =
+			"No longer waiting. Nobody answered within 7 days. Ask Trip Planner to try again.";
+		await waitFor(() => expect(canvas.getByText(outcome)).toBeVisible());
+		await expect(canvas.queryByRole("button", { name: /^Allow/ })).toBeNull();
+	},
+});
+
 /** BigLinearIssueFolded is a long write folded in the card, so it never takes over the chat. */
 export const BigLinearIssueFolded = meta.story({
 	args: { call: bigLinearIssue, bot: growthDesk, connector: linear },
@@ -191,6 +331,123 @@ export const ReviewOnAPhoneAsAViewer = meta.story({
 	},
 });
 
+/** BrowserPage shows the address of the tab the bot wants to click in. */
+export const BrowserPage = meta.story({
+	globals: PHONE,
+	args: {
+		call: asking({
+			tool: "browser_click",
+			input: { target: "Submit order" },
+			approval: {
+				id: "approval-1",
+				status: "pending",
+				approvers: "chat",
+				decidedByName: null,
+				decidedAt: null,
+				browserUrl: "https://travel.example.com/checkout",
+			},
+		}),
+		connector: undefined,
+	},
+	play: async ({ canvas, userEvent }) => {
+		await waitFor(() =>
+			expect(canvas.getByText("On the page https://travel.example.com/checkout")).toBeVisible(),
+		);
+		await expect(
+			canvas.getByText(
+				"Allowing this lets Trip Planner act anywhere on this page, which may change before you decide.",
+			),
+		).toBeVisible();
+		await userEvent.click(canvas.getByRole("button", { name: "Review" }));
+		const request = await screen.findByRole("dialog");
+		await expect(request).toHaveTextContent("On the page https://travel.example.com/checkout");
+		await expect(request).toHaveTextContent(
+			"Allowing this lets Trip Planner act anywhere on this page, which may change before you decide.",
+		);
+	},
+});
+
+/** AnsweredBrowserPage is a browser request already answered: its full view no longer says the page may change before you decide. */
+export const AnsweredBrowserPage = meta.story({
+	globals: PHONE,
+	args: {
+		call: asking({
+			tool: "browser_click",
+			input: { target: "Submit order" },
+			status: "completed",
+			approval: {
+				id: "approval-1",
+				status: "allowed",
+				approvers: "chat",
+				decidedByName: "Rowan",
+				decidedAt: "2026-11-10T09:02:00.000Z",
+				browserUrl: "https://travel.example.com/checkout",
+			},
+		}),
+		connector: undefined,
+	},
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(await canvas.findByRole("button", { name: "See request" }));
+		const request = await screen.findByRole("dialog");
+		await expect(request).toHaveTextContent("On the page https://travel.example.com/checkout");
+		await expect(request).not.toHaveTextContent("may change before you decide");
+	},
+});
+
+/** GitHubReviewCommit is a review the bot didn't pin to a commit: the card shows the commit it will review. */
+export const GitHubReviewCommit = meta.story({
+	globals: PHONE,
+	args: {
+		call: asking({
+			tool: "github__review_pull_request",
+			input: { repository: "acme/web", pullRequest: 42, verdict: "approve", body: "Looks good." },
+			approval: {
+				id: "approval-1",
+				status: "pending",
+				approvers: "chat",
+				decidedByName: null,
+				decidedAt: null,
+				gitHub: { repositoryId: "101", reviewCommit: "3f2c9a1b7e4d" },
+			},
+		}),
+		connector: { name: "GitHub" },
+	},
+	play: async ({ canvas }) => {
+		await waitFor(() => expect(canvas.getByText("Reviews commit 3f2c9a1")).toBeVisible());
+	},
+});
+
+/** GitHubDefaultBase is a pull request the bot didn't name a base for: the card shows the branch it will use. */
+export const GitHubDefaultBase = meta.story({
+	globals: PHONE,
+	args: {
+		call: asking({
+			tool: "github__open_pull_request",
+			input: {
+				repository: "acme/web",
+				branch: "sugabots/fix-checkout",
+				title: "Fix checkout",
+				body: "Keep the order after a refresh.",
+			},
+			approval: {
+				id: "approval-1",
+				status: "pending",
+				approvers: "chat",
+				decidedByName: null,
+				decidedAt: null,
+				gitHub: { repositoryId: "101", baseBranch: "release" },
+			},
+		}),
+		connector: { name: "GitHub" },
+	},
+	play: async ({ canvas, userEvent }) => {
+		await waitFor(() => expect(canvas.getByText("Base branch release")).toBeVisible());
+		await userEvent.click(canvas.getByRole("button", { name: "Review" }));
+		const request = await screen.findByRole("dialog");
+		await expect(request).toHaveTextContent("Base branch release");
+	},
+});
+
 /** ANetworkRequest is a bot asking for the project's computer to reach a host, which those who manage the computer answer. */
 export const ANetworkRequest = meta.story({
 	args: {
@@ -200,6 +457,7 @@ export const ANetworkRequest = meta.story({
 				host: "api.stripe.com",
 			},
 			approval: {
+				id: "approval-1",
 				status: "pending",
 				approvers: "computer-managers",
 				decidedByName: null,
@@ -223,5 +481,151 @@ export const ANetworkRequestNotYours = meta.story({
 		await expect(
 			canvas.getByText("Waiting for someone who manages this computer to answer this."),
 		).toBeInTheDocument();
+	},
+});
+
+/** The brief names the destination before the asker shares its contents. */
+export const BriefInProject = meta.story({
+	args: {
+		call: asking({
+			tool: "start_chat",
+			input: { with: "@ada", title: "Launch notes", brief: "Draft the release notes." },
+			approval: {
+				id: "approval-brief",
+				status: "pending",
+				approvers: "chat",
+				decidedByName: null,
+				decidedAt: null,
+				briefDestination: { botName: "Ada", projectName: "Launch" },
+			},
+		}),
+		connector: undefined,
+	},
+	globals: { ...PHONE, theme: "light" },
+	play: async ({ canvas, userEvent }) => {
+		const destination = "Starts a chat with Ada in Launch";
+		await waitFor(() => expect(canvas.getByText(destination)).toBeVisible());
+		await userEvent.click(canvas.getByRole("button", { name: "Review" }));
+		await expect(await screen.findByRole("dialog")).toHaveTextContent(destination);
+	},
+});
+
+const askingToChangeRoutine = (routineChange: "add" | "replace") =>
+	asking({
+		tool: "update_automation",
+		input: {
+			automationId: "0199a3a0-0000-7000-8000-000000000007",
+			routineExpression: "0 9 * * 1-5",
+		},
+		approval: {
+			id: "approval-routine",
+			status: "pending",
+			approvers: "chat",
+			decidedAt: null,
+			decidedByName: null,
+			routineChange,
+			routineTimeZone: "Australia/Sydney",
+		},
+	});
+
+const replacingRoutine = askingToChangeRoutine("replace");
+
+/** A workspace time zone change closes the request to replace a routine. */
+export const RoutineTimeZoneChanged = meta.story({
+	globals: { ...PHONE, theme: "dark" },
+	args: {
+		call: {
+			...replacingRoutine,
+			status: "failed",
+			finishedAt: "2026-11-10T09:02:00.000Z",
+			approval: {
+				...replacingRoutine.approval,
+				id: "approval-routine",
+				approvers: "chat",
+				status: "denied",
+				decidedByName: null,
+				decidedAt: null,
+				closedBecause: "automationRoutineTimeZoneChanged",
+			},
+		},
+		connector: undefined,
+	},
+	play: async ({ canvas, userEvent }) => {
+		const outcome =
+			"This approval was closed because the workspace time zone changed. Ask Trip Planner to try again.";
+		await waitFor(() => expect(canvas.getByText(outcome)).toBeVisible());
+		await userEvent.click(canvas.getByRole("button", { name: "See request" }));
+		const review = await screen.findByRole("dialog");
+		await expect(review).toHaveTextContent(outcome);
+		await expect(screen.queryByRole("button", { name: /^Allow|^Deny/ })).toBeNull();
+	},
+});
+
+export const CreateWithRoutine = meta.story({
+	parameters: {
+		docs: {
+			description: {
+				story: "An approval to create an automation with a weekday routine in Sydney.",
+			},
+		},
+	},
+	args: {
+		call: asking({
+			tool: "create_automation",
+			input: {
+				name: "Morning standup",
+				instructions: "Ask the team what they are working on today.",
+				routineExpression: "0 9 * * 1-5",
+			},
+			approval: {
+				id: "approval-new-routine",
+				status: "pending",
+				approvers: "chat",
+				decidedAt: null,
+				decidedByName: null,
+				routineTimeZone: "Australia/Sydney",
+			},
+		}),
+		connector: undefined,
+	},
+	globals: { theme: "light" },
+	play: async ({ canvas }) => {
+		await waitFor(() => expect(canvas.getByText("Runs in the Sydney time zone.")).toBeVisible());
+	},
+});
+
+export const AddFirstRoutine = meta.story({
+	parameters: {
+		docs: { description: { story: "The first routine shows the time zone it will run in." } },
+	},
+	args: {
+		call: askingToChangeRoutine("add"),
+		connector: undefined,
+	},
+	globals: { theme: "light" },
+	play: async ({ canvas }) => {
+		await waitFor(() =>
+			expect(canvas.getByText("Adds the automation's first routine.")).toBeVisible(),
+		);
+		await expect(canvas.getByText("Runs in the Sydney time zone.")).toBeVisible();
+	},
+});
+
+export const ReplaceRoutineOnPhone = meta.story({
+	parameters: {
+		docs: { description: { story: "The edit replaces the automation's only routine." } },
+	},
+	args: {
+		call: askingToChangeRoutine("replace"),
+		connector: undefined,
+	},
+	globals: { ...PHONE, theme: "dark" },
+	play: async ({ canvas, userEvent }) => {
+		const message = "Replaces the automation's existing routine.";
+		await waitFor(() => expect(canvas.getByText(message)).toBeVisible());
+		await userEvent.click(canvas.getByRole("button", { name: "Review" }));
+		const review = await screen.findByRole("dialog");
+		await expect(review).toHaveTextContent(message);
+		await expect(review).toHaveTextContent("Runs in the Sydney time zone.");
 	},
 });

@@ -6,8 +6,9 @@ import type { ConnectorTool, ConnectorUpdate, NewConnector } from "@sugabots/con
 import { handleFromName } from "@sugabots/contracts";
 import { ConnectorNameTaken, UnknownConnectorTool } from "@sugabots/contracts/errors/connectors";
 import type { UserText } from "@sugabots/errors";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
-import { Context, DateTime, Effect, Layer } from "effect";
+import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
+import { Context, DateTime, Effect, Layer, Order } from "effect";
+import stringify from "fast-json-stable-stringify";
 import { query, queryCatching, serviceOperations, transaction } from "../../database/database.ts";
 import { isUniqueViolation } from "../../database/errors.ts";
 import {
@@ -121,16 +122,43 @@ export interface Interface {
 		connectorId: string,
 	) => Effect.Effect<boolean>;
 	/**
-	 * Records what a test of the configuration last updated at `testedAt`
-	 * found, unless the connector has been reconfigured since.
+	 * Turns the bot `botId`'s own connector `connectorId` on in the project
+	 * `projectId` for the address numbered `addressRevision`,
+	 * failing with `ConnectorAddressChanged` once the connector has another;
+	 * or off. The caller has proved the connector is the bot's and the bot is
+	 * in the project.
+	 */
+	readonly setOnInProject: (input: {
+		readonly workspaceId: string;
+		readonly projectId: string;
+		readonly botId: string;
+		readonly connectorId: string;
+		readonly on: boolean;
+		readonly addressRevision?: number | undefined;
+	}) => Effect.Effect<void, ConnectorAddressChanged | ConnectorNotFound>;
+	/**
+	 * Records what a test of `target` found while its configuration is current.
 	 */
 	readonly recordTest: (
 		workspaceId: string,
-		connectorId: string,
-		testedAt: Date,
+		target: ObservationTarget,
 		outcome: TestOutcome,
-	) => Effect.Effect<void>;
+	) => Effect.Effect<boolean>;
+	/**
+	 * Records the tools listed for `target` and returns the revision that owns
+	 * them, or undefined if the connector changed while it was being listed.
+	 */
+	readonly recordListing: (
+		workspaceId: string,
+		target: ObservationTarget,
+		listing: ToolListing,
+	) => Effect.Effect<number | undefined>;
 	readonly target: (
+		workspaceId: string,
+		projectId: string,
+		connectorId: string,
+	) => Effect.Effect<ConnectorTarget | undefined>;
+	readonly targetForTurn: (
 		workspaceId: string,
 		projectId: string,
 		connectorId: string,
@@ -219,6 +247,22 @@ export const make = Effect.gen(function* () {
 	const operation = yield* serviceOperations<Interface>("ConnectorStore");
 	const cipher = yield* Secrets.Service;
 
+	const findConnector = (workspaceId: string, projectId: string, connectorId: string) =>
+		query((db) =>
+			db
+				.select()
+				.from(connector)
+				.where(
+					and(
+						eq(connector.id, connectorId),
+						eq(connector.workspaceId, workspaceId),
+						eq(connector.projectId, projectId),
+					),
+				)
+				.limit(1),
+		).pipe(Effect.map(([row]) => row));
+	const hasEnabledTools = (row: ConnectorRow) => row.enabled && !everyToolOff(row);
+
 	const toTarget = (row: ConnectorRow): ConnectorTarget => {
 		const headers: Record<string, string> = {};
 		if (row.secretHeader && row.secretEncrypted) {
@@ -234,7 +278,84 @@ export const make = Effect.gen(function* () {
 			toolAccess: row.toolAccess,
 			configurationUpdatedAt: row.updatedAt,
 			configurationRevision: row.configurationRevision,
+			toolDefinitionsFingerprint: row.toolDefinitionsFingerprint,
 		};
+	};
+
+	const recordObservation = (
+		workspaceId: string,
+		target: ObservationTarget,
+		listing: ToolListing | undefined,
+		test?: { at: Date; error: UserText | null },
+	) => {
+		const fingerprint = listing && fingerprintToolDefinitions(listing.definitions);
+		const sameConnector = and(
+			eq(connector.id, target.connectorId),
+			eq(connector.workspaceId, workspaceId),
+		);
+		const readRevision = (revision: number, fingerprint: string) =>
+			query((db) =>
+				db
+					.select({ revision: connector.configurationRevision })
+					.from(connector)
+					.where(
+						and(
+							sameConnector,
+							eq(connector.configurationRevision, revision),
+							eq(connector.toolDefinitionsFingerprint, fingerprint),
+						),
+					),
+			).pipe(Effect.map(([row]) => row?.revision));
+		if (!test && fingerprint !== undefined && fingerprint === target.toolDefinitionsFingerprint)
+			return readRevision(target.configurationRevision, fingerprint);
+
+		const update = query((db) =>
+			db
+				.update(connector)
+				.set({
+					lastTestedAt: test?.at,
+					lastTestError: test?.error,
+					tools: listing?.tools,
+					toolDefinitionsFingerprint: fingerprint,
+					configurationRevision:
+						fingerprint === undefined
+							? undefined
+							: sql`case
+								when ${connector.toolDefinitionsFingerprint} is distinct from ${fingerprint}
+								then ${connector.configurationRevision} + 1 else ${connector.configurationRevision} end`,
+					updatedAt: test ? undefined : sql`${connector.updatedAt}`,
+				})
+				.where(
+					and(
+						sameConnector,
+						or(
+							and(
+								eq(connector.configurationRevision, target.configurationRevision),
+								test
+									? stillConfiguredAs(connector.updatedAt, target.configurationUpdatedAt)
+									: undefined,
+							),
+							// One revision with a new fingerprint means another listing won.
+							// An edit would have taken a revision of its own.
+							test && fingerprint !== undefined && fingerprint !== target.toolDefinitionsFingerprint
+								? and(
+										eq(connector.configurationRevision, target.configurationRevision + 1),
+										eq(connector.toolDefinitionsFingerprint, fingerprint),
+									)
+								: undefined,
+						),
+					),
+				)
+				.returning({ revision: connector.configurationRevision }),
+		).pipe(Effect.map(([row]) => row?.revision));
+		if (test || fingerprint === undefined) return update;
+		return update.pipe(
+			Effect.flatMap((revision) =>
+				revision === undefined
+					? readRevision(target.configurationRevision + 1, fingerprint)
+					: Effect.succeed(revision),
+			),
+		);
 	};
 
 	return Service.of({
@@ -353,17 +474,20 @@ export const make = Effect.gen(function* () {
 						if (!settings) return undefined;
 						const before = settings.repositories;
 						const after = change(before);
-						const ids = (repositories: readonly GitHubConnectorRepository[]) =>
-							repositories
-								.map((one) => one.id)
-								.sort((a, b) => a - b)
-								.join();
+						const serializeRepositoryTargets = (
+							repositories: readonly GitHubConnectorRepository[],
+						) =>
+							JSON.stringify(
+								repositories
+									.map(({ id, path }) => ({ id, path }))
+									.sort((first, second) => first.id - second.id),
+							);
 						yield* query((db) =>
 							db
 								.update(connector)
 								.set({
 									settings: { ...settings, repositories: after },
-									...(ids(before) === ids(after)
+									...(serializeRepositoryTargets(before) === serializeRepositoryTargets(after)
 										? {}
 										: { configurationRevision: sql`${connector.configurationRevision} + 1` }),
 								})
@@ -493,46 +617,44 @@ export const make = Effect.gen(function* () {
 				).pipe(Effect.map((deleted) => deleted.length > 0)),
 			),
 
-		recordTest: (workspaceId, connectorId, testedAt, outcome) =>
+		recordTest: (workspaceId, target, outcome) =>
 			operation(
 				"recordTest",
 				Effect.gen(function* () {
-					const now = yield* DateTime.nowAsDate;
-					yield* query((db) =>
-						db
-							.update(connector)
-							.set({
-								lastTestedAt: now,
-								lastTestError: "error" in outcome ? outcome.error : null,
-								tools: "tools" in outcome ? outcome.tools : undefined,
-							})
-							.where(
-								and(
-									eq(connector.id, connectorId),
-									eq(connector.workspaceId, workspaceId),
-									stillConfiguredAs(connector.updatedAt, testedAt),
-								),
-							),
+					const revision = yield* recordObservation(
+						workspaceId,
+						target,
+						"definitions" in outcome ? outcome : undefined,
+						{
+							at: yield* DateTime.nowAsDate,
+							error: "error" in outcome ? (outcome.error ?? null) : null,
+						},
 					);
+					return revision !== undefined;
 				}),
 			),
+
+		recordListing: (workspaceId, target, listing) =>
+			operation("recordListing", recordObservation(workspaceId, target, listing)),
 
 		target: (workspaceId, projectId, connectorId) =>
 			operation(
 				"target",
-				query((db) =>
-					db
-						.select()
-						.from(connector)
-						.where(
-							and(
-								eq(connector.id, connectorId),
-								eq(connector.workspaceId, workspaceId),
-								eq(connector.projectId, projectId),
-							),
-						)
-						.limit(1),
-				).pipe(Effect.map(([row]) => row && toTarget(row))),
+				findConnector(workspaceId, projectId, connectorId).pipe(
+					Effect.map((row) => row && toTarget(row)),
+				),
+			),
+
+		targetForTurn: (workspaceId, projectId, connectorId) =>
+			operation(
+				"targetForTurn",
+				findConnector(workspaceId, projectId, connectorId).pipe(
+					Effect.map((row) =>
+						row && row.kind !== "github" && hasEnabledTools(row) && isSignedIn(row, cipher)
+							? toTarget(row)
+							: undefined,
+					),
+				),
 			),
 
 		targetsForProject: (workspaceId, projectId) =>
@@ -553,7 +675,7 @@ export const make = Effect.gen(function* () {
 						.orderBy(asc(connector.createdAt)),
 				).pipe(
 					Effect.map((rows) => {
-						const used = rows.filter((row) => row.enabled && !everyToolOff(row));
+						const used = rows.filter(hasEnabledTools);
 						return {
 							targets: used.filter((row) => isSignedIn(row, cipher)).map(toTarget),
 							signInExpired: used
@@ -826,7 +948,27 @@ interface ProjectTargets {
  * What a test found: the server's tools, absent for a connector whose tools
  * are Sugabots' own, or why it could not be asked.
  */
-type TestOutcome = { tools?: ConnectorTool[] } | { error: UserText };
+type TestOutcome = ToolListing | { error?: UserText };
+
+type ToolListing = { tools: ConnectorTool[]; definitions: ServerToolDefinitions };
+
+export function fingerprintToolDefinitions(definitions: ServerToolDefinitions): string {
+	const ordered = definitions
+		.map(({ name, description, inputSchema, annotations }) => ({
+			name,
+			description,
+			inputSchema,
+			readOnlyHint: annotations?.readOnlyHint,
+			destructiveHint: annotations?.destructiveHint,
+		}))
+		.sort((first, second) => Order.String(first.name, second.name));
+	return createHash("sha256").update(stringify(ordered)).digest("hex");
+}
+
+type ObservationTarget = Pick<
+	ConnectorTarget,
+	"connectorId" | "configurationRevision" | "configurationUpdatedAt" | "toolDefinitionsFingerprint"
+>;
 
 /** A GitHub connector's address until its app is installed on an account: the app's own page. */
 function gitHubAppUrl(slug: string) {

@@ -1,4 +1,4 @@
-import type { ChatDetails, ToolCallPart } from "@sugabots/contracts";
+import { APPROVAL_LIFETIME_DAYS, type ChatDetails, type ToolCallPart } from "@sugabots/contracts";
 
 /** What a member may decide in a chat, as its details say. */
 export type ApprovalPermissions = NonNullable<ChatDetails["permissions"]>;
@@ -24,4 +24,66 @@ export function awaitedApprovers(call: ToolCallPart) {
 	return call.approval?.approvers === "computer-managers"
 		? "Waiting for someone who manages this computer to answer this."
 		: "Waiting for someone with permission to answer this.";
+}
+
+export function routineChangeMessage(
+	change: NonNullable<ToolCallPart["approval"]>["routineChange"],
+) {
+	switch (change) {
+		case "add":
+			return "Adds the automation's first routine.";
+		case "replace":
+			return "Replaces the automation's existing routine.";
+		default:
+			return undefined;
+	}
+}
+
+export function closedApprovalMessage(call: ToolCallPart, botName: string): string {
+	const reason = call.approval?.closedBecause;
+	switch (reason) {
+		case "newMessage":
+			return `No longer waiting. A new message reached ${botName}.`;
+		case "botStopped":
+			return `No longer waiting. ${botName} was stopped.`;
+		case "approvalExpired":
+			return `No longer waiting. Nobody answered within ${APPROVAL_LIFETIME_DAYS} days. Ask ${botName} to try again.`;
+		case "automationRunEnded":
+			return "No longer waiting. The automation run ended. Start a new run if you still need this done.";
+		case "chatUnavailable":
+			return `No longer waiting. This chat is no longer available. If you can still talk to ${botName}, start a new chat.`;
+		case "replyFailed":
+			return `No longer waiting. ${botName} couldn't finish. Check what ${botName} already did before asking again.`;
+		case "briefDestinationChanged":
+			return `This approval was closed because the chat ${botName} wanted to start changed. Ask ${botName} to try again.`;
+		case "automationRoutineChanged":
+			return `This approval was closed because the automation's routine changed. Ask ${botName} to try again.`;
+		case "automationRoutineTimeZoneChanged":
+			return `This approval was closed because the workspace time zone changed. Ask ${botName} to try again.`;
+		case "connectorChanged":
+			return `This approval was closed because the connector or its tool settings changed. Ask ${botName} to try again.`;
+		case "connectorOff":
+			return "This approval was closed because the connector or its tool is now off. The workspace's owner or an admin can turn a connector back on for a project. In a bot's own chats, whoever manages the bot can turn its connector back on. If only the tool is off, whoever manages the connector can change its access in the connector's settings.";
+		case "computerTargetChanged":
+			return `This approval was closed because the computer ${botName} wanted to use changed. Ask ${botName} to try again.`;
+		case "automationRemoved":
+			return "This approval was closed because the automation was removed.";
+		case "botCanNoLongerJoinProject":
+			return `This approval was closed because that bot can't join the project. Ask ${botName} to add a public bot instead.`;
+		case "botCanNoLongerLeadProject":
+			return `This approval was closed because that bot can't lead the new project. Ask ${botName} to choose a different lead bot.`;
+		case "toolSwitchedOff":
+			return `This approval was closed because the tool is now off. Whoever manages ${botName} can turn it back on in its settings.`;
+		case "computerUseChanged":
+			return `This approval was closed because ${botName} can no longer use the computer. Whoever manages ${botName} can turn computer use back on in its settings.`;
+		case "noComputerProvider":
+			return "This approval was closed because the workspace has no enabled computer provider. The workspace's owner or an admin can turn one on.";
+		case "hostBlocked":
+			return "This approval was closed because the workspace now blocks the requested host. The workspace's owner or an admin can unblock it.";
+		case "withdrawn":
+		case undefined:
+			return "No longer waiting for approval.";
+		default:
+			return reason satisfies never;
+	}
 }

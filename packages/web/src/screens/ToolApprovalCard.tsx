@@ -12,11 +12,12 @@ import {
 	useState,
 } from "react";
 import { hostRequestPresentation } from "@/lib/approval-tool-source.ts";
-import { awaitedApprovers } from "@/lib/approvals.ts";
+import { awaitedApprovers, closedApprovalMessage, routineChangeMessage } from "@/lib/approvals.ts";
 import { useReviewToolCall } from "@/lib/chat-query.ts";
 import type { MarkedConnector } from "@/lib/connectors.ts";
 import { failureMessage } from "@/lib/failure.ts";
-import { countOf } from "@/lib/name-list.ts";
+import { formatCount } from "@/lib/name-list.ts";
+import { timeZonePlace } from "@/lib/time-zones.ts";
 import { connectorLabel, splitToolKey, stepLabel, wordsFromKey } from "@/lib/tool-names.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { Button } from "@/ui/button.tsx";
@@ -56,7 +57,7 @@ export function ToolApprovalCard({
 	canApprove: boolean;
 	connector?: MarkedConnector;
 }) {
-	const review = useReviewToolCall(chatId);
+	const review = useReviewToolCall(chatId, call.approval?.id);
 	const [reviewing, setReviewing] = useState(false);
 	const { handle, name } = splitToolKey(call.tool);
 	const where = handle ? connectorLabel(handle, connector?.name) : "";
@@ -74,7 +75,7 @@ export function ToolApprovalCard({
 	// the call is decided, a moment after the decision is accepted.
 	const sent = review.isPending || review.isSuccess;
 	const decide = (decision: Decision) =>
-		review.mutate({ toolCallId: call.id, decision }, { onSuccess: () => setReviewing(false) });
+		review.mutate({ call, decision }, { onSuccess: () => setReviewing(false) });
 	const decided = call.approval;
 	// Only an answer given here is announced; one already in the history is just read.
 	const announced = review.isSuccess;
@@ -87,6 +88,13 @@ export function ToolApprovalCard({
 			<Outcome announced={announced} icon={<Check aria-hidden size={12} strokeWidth={2.8} />}>
 				Allowed{decided.decidedByName && ` by ${decided.decidedByName}`}
 			</Outcome>
+		) : decided?.closedBecause ? (
+			<p
+				role={review.error ? "status" : undefined}
+				className="m-0 text-pretty text-muted-foreground text-xs leading-normal"
+			>
+				{closedApprovalMessage(call, bot.name)}
+			</p>
 		) : decided?.status === "denied" ? (
 			<Outcome announced={announced} icon={<X aria-hidden size={12} strokeWidth={2.8} />}>
 				Denied{decided.decidedByName && ` by ${decided.decidedByName}`}. {bot.name} won't go ahead.
@@ -101,6 +109,17 @@ export function ToolApprovalCard({
 			<div className="flex min-w-0 max-w-md flex-1 flex-col gap-2.5 rounded-bubble bg-card pt-2.5 pr-3 pb-3 pl-2.5 text-foreground">
 				<StepHeading step={step} />
 				<div className="min-w-0 md:ml-8">
+					<ApprovalDestination
+						botName={bot.name}
+						browserUrl={call.approval?.browserUrl}
+						gitHub={call.approval?.gitHub}
+						briefDestination={call.approval?.briefDestination}
+						routineChange={call.approval?.routineChange}
+						routineTimeZone={call.approval?.routineTimeZone}
+						connectorUrl={boundConnector?.url}
+						connectorChanged={boundConnector?.changed}
+						waiting={call.approval?.status === "pending"}
+					/>
 					<FoldedRequest input={call.input} />
 				</div>
 				<div
@@ -135,6 +154,14 @@ export function ToolApprovalCard({
 			</div>
 			<ReviewSheet
 				input={call.input}
+				browserUrl={call.approval?.browserUrl}
+				gitHub={call.approval?.gitHub}
+				briefDestination={call.approval?.briefDestination}
+				routineChange={call.approval?.routineChange}
+				routineTimeZone={call.approval?.routineTimeZone}
+				connectorUrl={boundConnector?.url}
+				connectorChanged={boundConnector?.changed}
+				waiting={call.approval?.status === "pending"}
 				step={step}
 				open={reviewing}
 				onOpenChange={setReviewing}
@@ -289,6 +316,84 @@ export function FoldedRequest({ input }: { input: ToolCallPart["input"] }) {
 	);
 }
 
+type ApprovalGitHub = NonNullable<ToolCallPart["approval"]>["gitHub"];
+type BriefDestination = NonNullable<ToolCallPart["approval"]>["briefDestination"];
+type RoutineChange = NonNullable<ToolCallPart["approval"]>["routineChange"];
+
+export function ApprovalDestination({
+	botName,
+	browserUrl,
+	gitHub,
+	briefDestination,
+	routineChange,
+	routineTimeZone,
+	connectorUrl,
+	connectorChanged,
+	waiting,
+}: {
+	botName: string;
+	browserUrl?: string | undefined;
+	gitHub?: ApprovalGitHub | undefined;
+	briefDestination?: BriefDestination;
+	routineChange?: RoutineChange;
+	routineTimeZone?: string | undefined;
+	connectorUrl?: string | null | undefined;
+	connectorChanged?: boolean | undefined;
+	/** Whether the request still waits for an answer, which the browser note is about. */
+	waiting?: boolean | undefined;
+}) {
+	if (waiting && connectorChanged) {
+		return (
+			<p className="m-0 pb-1.5 text-muted-foreground text-xs">
+				This connector changed after {botName} asked. Choosing Allow closes this request and tells{" "}
+				{botName} why. Ask {botName} to try again.
+			</p>
+		);
+	}
+	const address = browserUrl ?? connectorUrl;
+	const gitHubLines = gitHub && (gitHub.baseBranch || gitHub.reviewCommit);
+	const routineMessage = routineChangeMessage(routineChange);
+	if (!address && !gitHubLines && !briefDestination && !routineMessage && !routineTimeZone)
+		return null;
+	return (
+		<div className="space-y-1 pb-1.5 text-muted-foreground text-xs wrap-anywhere">
+			{briefDestination && (
+				<p className="m-0">
+					Starts a chat with {briefDestination.botName} in{" "}
+					{briefDestination.projectName ?? `${briefDestination.botName}'s own chats`}
+				</p>
+			)}
+			{routineMessage && <p className="m-0">{routineMessage}</p>}
+			{routineTimeZone && (
+				<p className="m-0">Runs in the {timeZonePlace(routineTimeZone)} time zone.</p>
+			)}
+			{address && (
+				<p className="m-0">
+					{browserUrl ? "On the page" : "Sends to"} {address}
+				</p>
+			)}
+			{browserUrl && waiting && (
+				<p className="m-0">
+					Allowing this lets {botName} act anywhere on this page, which may change before you
+					decide.
+				</p>
+			)}
+			{gitHub?.baseBranch && <p className="m-0">Base branch {gitHub.baseBranch}</p>}
+			{gitHub?.reviewCommit && (
+				<p className="m-0">Reviews commit {gitHub.reviewCommit.slice(0, 7)}</p>
+			)}
+		</div>
+	);
+}
+
+export function ExactRequest({ input }: { input: ToolCallPart["input"] }) {
+	return (
+		<pre className="m-0 whitespace-pre-wrap wrap-anywhere rounded-md bg-list px-2.5 py-2 font-mono text-xs">
+			{JSON.stringify(input, null, 2)}
+		</pre>
+	);
+}
+
 const FOLDED_CLASSES = "max-h-(--folded-height) overflow-hidden mask-b-from-55%";
 const FOLDED_CLASSES_ON_PHONE =
 	"max-md:max-h-(--folded-height) max-md:overflow-hidden max-md:mask-b-from-55%";
@@ -301,6 +406,14 @@ const FOLDED_CLASSES_ON_PHONE =
  */
 function ReviewSheet({
 	input,
+	browserUrl,
+	gitHub,
+	briefDestination,
+	routineChange,
+	routineTimeZone,
+	connectorUrl,
+	connectorChanged,
+	waiting,
 	step,
 	open,
 	onOpenChange,
@@ -308,6 +421,14 @@ function ReviewSheet({
 	children,
 }: {
 	input: ToolCallPart["input"];
+	browserUrl: string | undefined;
+	gitHub: ApprovalGitHub | undefined;
+	briefDestination: BriefDestination;
+	routineChange: RoutineChange;
+	routineTimeZone: string | undefined;
+	connectorUrl: string | null | undefined;
+	connectorChanged: boolean | undefined;
+	waiting: boolean;
 	step: Step;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
@@ -339,7 +460,18 @@ function ReviewSheet({
 				<ScrollArea className="min-h-0 flex-1">
 					<div className="flex flex-col gap-4 px-4 py-4">
 						<ReviewHeading step={step} bot={bot} headingId={headingId} />
-						<RequestValue value={input} depth={0} />
+						<ApprovalDestination
+							botName={bot.name}
+							browserUrl={browserUrl}
+							gitHub={gitHub}
+							briefDestination={briefDestination}
+							routineChange={routineChange}
+							routineTimeZone={routineTimeZone}
+							connectorUrl={connectorUrl}
+							connectorChanged={connectorChanged}
+							waiting={waiting}
+						/>
+						<ExactRequest input={input} />
 					</div>
 				</ScrollArea>
 				<footer className="shrink-0 border-border-subtle border-t px-4 pt-3 pb-safe-or-4">

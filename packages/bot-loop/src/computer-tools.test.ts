@@ -1,14 +1,19 @@
+import { EventEmitter } from "node:events";
+import { runInNewContext } from "node:vm";
 import { HOST_REQUEST_TOOL, memberStream } from "@sugabots/contracts";
 import { ComputerHostBlocked, NoComputerProvider } from "@sugabots/contracts/errors/computers";
 import { ActionForbidden } from "@sugabots/contracts/errors/proofs";
 import {
 	seedAutomation,
+	seedConnector,
 	seedMember,
 	seedProject,
 	seedRun,
 } from "@sugabots/core/authentication/seed.test-support";
 import { seedChat } from "@sugabots/core/chats/seed.test-support";
-import { aChatAwaitingReply } from "@sugabots/core/chats/turns/testing";
+import { ConnectorCatalog } from "@sugabots/core/chats/tools/connector-catalog";
+import { CALL_TOOL } from "@sugabots/core/chats/tools/tool-search/tool";
+import { aChatAwaitingReply, runningTurns } from "@sugabots/core/chats/turns/testing";
 import { Turns } from "@sugabots/core/chats/turns/turns";
 import { ComputerNetwork } from "@sugabots/core/computers/computer-network";
 import { ComputerProviderStore } from "@sugabots/core/computers/computer-provider-store";
@@ -20,6 +25,7 @@ import {
 	blockedHost,
 	bot,
 	computer,
+	connector,
 	membership,
 	projectAllowedHost,
 	toolCall,
@@ -31,6 +37,7 @@ import { proveCanDecide } from "@sugabots/core/proofs/can-decide";
 import { proveIsMember } from "@sugabots/core/proofs/is-member";
 import { named } from "@sugabots/core/proofs/proof";
 import { authenticators, principals } from "@sugabots/core/proofs/world.test-support";
+import { ConnectorStore } from "@sugabots/core/providers/connectors/connector-store";
 import { Egress } from "@sugabots/core/providers/network/egress";
 import { unimplemented } from "@sugabots/core/testing";
 import { defaultProjectOf } from "@sugabots/core/workspaces/projects/project-reads";
@@ -245,9 +252,164 @@ describe.skipIf(!process.env.DATABASE_URL)(
 		);
 
 		it.each([
+			{
+				change: "disables its computer provider",
+				reason: "noComputerProvider",
+				error: "This approval was closed because the workspace has no enabled computer provider.",
+			},
+			{
+				change: "switches off the bot's computer use",
+				reason: "computerUseChanged",
+				error: "This approval was closed because the bot can no longer use the computer.",
+			},
+		])("closes a command approval when a manager $change", async ({ reason, error }) => {
+			const provider = await enableComputers();
+			const source = await queueOutsideRun(await runOnPostgres(defaultProjectOf(botId)), "github");
+			const { model, requests } = calling("run_command", command);
+			const workflow = await loop.runWorkflow(source, { model });
+			await workflow.suspended();
+			const { turnId, parked } = await parkedCallOf(workflow.executionId);
+
+			const manager = await signedIn.member(adminId);
+			if (reason === "computerUseChanged") {
+				await loop.call(manager, "bots.update", { botId, changes: { usesComputer: false } });
+			} else {
+				await loop.call(manager, "computerProviders.update", {
+					workspace: workspaceId,
+					providerId: provider.id,
+					changes: { enabled: false },
+				});
+			}
+			await expect(
+				chatsAs(adminId).decide({ toolCallId: parked.id, decision: "allow_once" }),
+			).rejects.toMatchObject({ _tag: "ToolApprovalConflict", reason, userMessage: error });
+			await workflow.completed();
+			expect(await callsOf(turnId)).toMatchObject([
+				{ id: parked.id, status: "failed", approvalStatus: "denied", decidedById: null, error },
+			]);
+			await onDatabase((db) =>
+				db.update(toolCall).set({ error: null }).where(eq(toolCall.id, parked.id)),
+			);
+			expect(await chatsAs(adminId).approvals(workspaceId)).toMatchObject({
+				waiting: [],
+				answered: [
+					{
+						call: { id: parked.id, approval: { closedBecause: reason }, error: null },
+						answer: { status: "closed" },
+					},
+				],
+			});
+			expect(JSON.stringify(requests[1]?.continuationMessages)).toContain(error);
+		});
+
+		it("closes a connector upload approval when a manager switches off computer use", async () => {
+			await enableComputers();
+			const projectId = await runOnPostgres(defaultProjectOf(botId));
+			const connectorId = await seedConnector(workspaceId, projectId, {
+				toolAccess: { upload_file: "ask" },
+			});
+			await onDatabase((db) =>
+				db
+					.update(connector)
+					.set({ handle: "linear", url: "https://mcp.linear.app/mcp" })
+					.where(eq(connector.id, connectorId)),
+			);
+			const upload = vi.fn<typeof fetch>();
+			const connectorTools = ConnectorCatalog.from({
+				connectors: await runOnPostgres(
+					ConnectorStore.Service.pipe(Effect.provide(ConnectorStore.layer)),
+				),
+				httpClients: { for: () => upload },
+				connect: async () => ({
+					list: async () => ({ definitions: { tools: [] }, tools: [], instructions: undefined }),
+					run: vi.fn(),
+					close: async () => {},
+				}),
+			});
+			const { model } = calling(CALL_TOOL, {
+				tool: "linear__upload_file",
+				arguments: {
+					path: "report.txt",
+					uploadUrl: "https://storage.googleapis.com/uploads.linear.app/example",
+					headers: {},
+				},
+			});
+			const workflow = await loop.runWorkflow(chatId, { model, connectorTools });
+			await workflow.suspended();
+			const { turnId, parked } = await parkedCallOf(workflow.executionId);
+			expect(parked).toMatchObject({
+				connectorId,
+				approvalResolvedTargets: { computer: null },
+			});
+
+			const manager = await signedIn.member(adminId);
+			await loop.call(manager, "bots.update", { botId, changes: { usesComputer: false } });
+			const admin = chatsAs(adminId);
+			await expect(
+				admin.decide({ toolCallId: parked.id, decision: "allow_once" }),
+			).rejects.toMatchObject({ _tag: "ToolApprovalConflict", reason: "computerUseChanged" });
+			await workflow.completed();
+			expect(await callsOf(turnId)).toMatchObject([
+				{ id: parked.id, status: "failed", approvalStatus: "denied", decidedById: null },
+			]);
+			expect((await admin.approvals(workspaceId)).waiting).toEqual([]);
+			expect(upload).not.toHaveBeenCalled();
+		});
+
+		it.each(["computer", "machine"] as const)(
+			"closes a command approval when its %s is replaced before Allow",
+			async (replacement) => {
+				const provider = await enableComputers();
+				const projectId = await runOnPostgres(defaultProjectOf(botId));
+				const providerComputerId = Computers.ComputerId("desktop");
+				const original = {
+					workspaceId,
+					projectId,
+					computerProviderId: provider.id,
+					providerComputerId,
+					image: "sugabots-computer:dev",
+				};
+				await onDatabase((db) => db.insert(computer).values(original));
+				const source = await queueOutsideRun(projectId, "github");
+				const { model, requests } = calling("run_command", command);
+				const providerFetch = computerService(providerComputerId, "allowed-hosts-only");
+				const workflow = await loop.runWorkflow(source, {
+					model,
+					egress: unimplemented(Egress.Service, { providers: { for: () => providerFetch } }),
+					computerSignIn: ComputerSignIn.none,
+				});
+				await workflow.suspended();
+				const { turnId, parked } = await parkedCallOf(workflow.executionId);
+
+				if (replacement === "computer") {
+					await onDatabase((db) => db.delete(computer).where(eq(computer.projectId, projectId)));
+					await onDatabase((db) => db.insert(computer).values(original));
+				} else {
+					await onDatabase((db) =>
+						db
+							.update(computer)
+							.set({ providerComputerId: Computers.ComputerId("new-desktop") })
+							.where(eq(computer.projectId, projectId)),
+					);
+				}
+
+				const error =
+					"This approval was closed because the computer the bot wanted to use changed.";
+				await expect(
+					chatsAs(adminId).decide({ toolCallId: parked.id, decision: "allow_once" }),
+				).rejects.toMatchObject({ _tag: "ToolApprovalConflict", userMessage: error });
+				await workflow.completed();
+				expect(await callsOf(turnId)).toMatchObject([
+					{ id: parked.id, status: "failed", approvalStatus: "denied", decidedById: null, error },
+				]);
+				expect(JSON.stringify(requests[1]?.continuationMessages)).toContain(error);
+				expect(providerFetch).not.toHaveBeenCalled();
+			},
+		);
+
+		it.each([
 			["write_file", { path: "notes.txt", content: "Notes" }],
 			["copy_file_to_computer", { file: "example-file" }],
-			["browser_navigate", { url: "https://example.com/" }],
 		] as const)(
 			"asks before %s in a GitHub run with allowed hosts only",
 			async (toolName, input) => {
@@ -266,6 +428,218 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				expect(await callsOf(turnId)).toMatchObject([{ approvalStatus: "denied" }]);
 			},
 		);
+
+		const prepareBrowserRun = async (browser: ReturnType<typeof standInBrowser>) => {
+			const projectId = await runOnPostgres(defaultProjectOf(botId));
+			const provider = await enableComputers();
+			const providerComputerId = Computers.ComputerId("desktop");
+			await onDatabase((db) =>
+				db.insert(computer).values({
+					workspaceId,
+					projectId,
+					computerProviderId: provider.id,
+					providerComputerId,
+					image: "sugabots-computer:dev",
+				}),
+			);
+			const providerFetch = computerService(
+				providerComputerId,
+				"allowed-hosts-only",
+				browser.fetch,
+			);
+			return {
+				projectId,
+				egress: unimplemented(Egress.Service, {
+					providers: { for: () => providerFetch },
+					validateProviderUrl: () => Effect.void,
+				}),
+				computerSignIn: ComputerSignIn.none,
+			};
+		};
+
+		const runBrowserWorkflow = async (
+			model: ReturnType<typeof scriptedSteps>["model"],
+			browser: ReturnType<typeof standInBrowser>,
+		) => {
+			const { projectId, ...outside } = await prepareBrowserRun(browser);
+			const runChat = await queueOutsideRun(projectId, "github");
+			return loop.runWorkflow(runChat, { ...outside, model });
+		};
+
+		const stepBrowserRun = async (
+			model: ReturnType<typeof scriptedSteps>["model"],
+			browser: ReturnType<typeof standInBrowser>,
+		) => {
+			const outside = await prepareBrowserRun(browser);
+			const [run] = await runOnPostgres(runningTurns(chatId));
+			if (!run) throw new Error("No browser turn running");
+			const { steps, authentication } = await loop.loopOver({ ...outside, model });
+			const opened = await steps.open(run.request, 0);
+			if (opened._tag !== "Opened") throw new Error("The browser turn could not open");
+			const principal = await authentication.authenticate(opened.turnId);
+			return {
+				turnId: opened.turnId,
+				step: (step: number) =>
+					steps.step(run.request, principal, { turnId: opened.turnId, attempt: 0, step }),
+			};
+		};
+
+		const listTabs = (toolCallId: string) => ({
+			calls: [{ toolCallId, toolName: "browser_tabs", input: { action: "list" } }],
+		});
+
+		const setNaturalBrowsing = (naturalBrowsing: boolean) =>
+			onDatabase((db) => db.update(bot).set({ naturalBrowsing }).where(eq(bot.id, botId)));
+
+		it.each([
+			["enables", false],
+			["disables", true],
+		] as const)("%s natural browsing on the same desktop", async (_change, initiallyEnabled) => {
+			await setNaturalBrowsing(initiallyEnabled);
+			const browser = standInBrowser();
+			const { model } = scriptedSteps(listTabs("before"), listTabs("after"), { text: ["Done."] });
+			const run = await stepBrowserRun(model, browser);
+
+			await run.step(0);
+			const [session] = browser.sessions.keys();
+			if (!session) throw new Error("No browser session opened");
+			expect(browser.sessions.get(session)?.showsCursor()).toBe(initiallyEnabled);
+
+			await setNaturalBrowsing(!initiallyEnabled);
+			await run.step(1);
+			await run.step(2);
+			expect([...browser.sessions.keys()]).toEqual([session]);
+			expect(browser.sessions.get(session)?.showsCursor()).toBe(!initiallyEnabled);
+		});
+
+		it("opens a fresh MCP session when the cached session has expired", async () => {
+			const browser = standInBrowser();
+			const { model } = scriptedSteps(listTabs("before"), listTabs("after"), { text: ["Done."] });
+			const run = await stepBrowserRun(model, browser);
+
+			await run.step(0);
+			const [session] = browser.sessions.keys();
+			if (!session) throw new Error("No browser session opened");
+			browser.sessions.delete(session);
+			expect((await browser.ping(session)).status).toBe(404);
+
+			await run.step(1);
+			await run.step(2);
+			expect(browser.sessions.size).toBe(1);
+			expect(browser.sessions.has(session)).toBe(false);
+			expect(await callsOf(run.turnId)).toMatchObject([
+				{ tool: "browser_tabs", status: "completed" },
+				{ tool: "browser_tabs", status: "completed" },
+			]);
+		});
+
+		it("terminates the remote MCP session when closing the browser", async () => {
+			const browser = standInBrowser();
+			const { model } = scriptedSteps(
+				listTabs("before"),
+				{ calls: [{ toolCallId: "close", toolName: "browser_close", input: {} }] },
+				{ text: ["Done."] },
+			);
+			const run = await stepBrowserRun(model, browser);
+
+			await run.step(0);
+			const [session] = browser.sessions.keys();
+			if (!session) throw new Error("No browser session opened");
+			expect((await browser.ping(session)).status).toBe(200);
+
+			await run.step(1);
+			await run.step(2);
+			expect(await callsOf(run.turnId)).toMatchObject([
+				{ tool: "browser_tabs", status: "completed" },
+				{ tool: "browser_close", status: "completed" },
+			]);
+			expect((await browser.ping(session)).status).toBe(404);
+		});
+
+		it("asks again before clicking in a different tab with the same address", async () => {
+			const browser = standInBrowser();
+			const input = { target: "Submit order" };
+			const workflow = await runBrowserWorkflow(calling("browser_click", input).model, browser);
+
+			await workflow.suspended();
+			const { parked } = await parkedCallOf(workflow.executionId);
+			const approvals = () => chatsAs(adminId).approvals(workspaceId);
+			expect((await approvals()).waiting).toMatchObject([
+				{
+					call: {
+						id: parked.id,
+						tool: "browser_click",
+						input,
+						approval: { browserUrl: browser.url },
+					},
+				},
+			]);
+
+			browser.selectTab("tab-2");
+			await chatsAs(adminId).decide({ toolCallId: parked.id, decision: "allow_once" });
+			await workflow.suspended();
+			const [fresh] = (await approvals()).waiting;
+			expect(fresh?.call.approval?.id).toBeDefined();
+			expect(fresh?.call.approval?.id).not.toBe(parked.approvalId);
+			expect(browser.clicked).toEqual([]);
+
+			if (!fresh) throw new Error("No fresh approval");
+			await chatsAs(adminId).decide({ toolCallId: fresh.call.id, decision: "allow_once" });
+			await workflow.completed();
+			expect(browser.clicked).toEqual(["tab-2"]);
+		});
+
+		it.each([
+			["browser_handle_dialog", { accept: true }],
+			["browser_file_upload", { paths: ["/workspace/chats/order/receipt.txt"] }],
+		] as const)("asks before %s and runs it with the modal open", async (toolName, input) => {
+			const browser = standInBrowser(toolName);
+			const { model, requests } = scriptedSteps(
+				{
+					calls: [
+						{ toolCallId: "open", toolName: "browser_click", input: { target: "Attach receipt" } },
+					],
+				},
+				{ calls: [{ toolCallId: "modal", toolName, input }] },
+				{ text: ["Done."] },
+			);
+			const workflow = await runBrowserWorkflow(model, browser);
+			await workflow.suspended();
+			const { parked } = await parkedCallOf(workflow.executionId);
+			await chatsAs(adminId).decide({ toolCallId: parked.id, decision: "allow_once" });
+
+			await workflow.suspended();
+			let [waiting] = (await chatsAs(adminId).approvals(workspaceId)).waiting;
+			expect(waiting?.call).toMatchObject({
+				tool: toolName,
+				input,
+				approval: { browserUrl: browser.url },
+			});
+			expect(browser.handled).toEqual([]);
+			if (!waiting) throw new Error("No modal approval");
+			const [session] = browser.sessions.keys();
+			if (!session) throw new Error("No browser session opened");
+			await setNaturalBrowsing(true);
+
+			if (toolName === "browser_handle_dialog") {
+				browser.replaceDialog("Discard the receipt?");
+				await chatsAs(adminId).decide({ toolCallId: waiting.call.id, decision: "allow_once" });
+				await workflow.suspended();
+				const [fresh] = (await chatsAs(adminId).approvals(workspaceId)).waiting;
+				expect(fresh?.call.approval?.id).toBeDefined();
+				expect(fresh?.call.approval?.id).not.toBe(waiting.call.approval?.id);
+				expect(browser.handled).toEqual([]);
+				if (!fresh) throw new Error("No fresh modal approval");
+				waiting = fresh;
+			}
+
+			await chatsAs(adminId).decide({ toolCallId: waiting.call.id, decision: "allow_once" });
+			await workflow.completed();
+			expect(browser.handled).toEqual([{ tool: toolName, input }]);
+			expect(JSON.stringify(requests.at(-1)?.continuationMessages)).toContain("Handled modal");
+			expect([...browser.sessions.keys()]).toEqual([session]);
+			expect(browser.sessions.get(session)?.showsCursor()).toBe(true);
+		});
 
 		describe("asking for a host", () => {
 			beforeEach(() => enableComputers());
@@ -370,6 +744,54 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				expect(JSON.stringify(requests[1]?.continuationMessages)).toContain("denied");
 			});
 
+			it("asks again before running an approved command on a computer made since in its place", async () => {
+				await onDatabase((db) =>
+					db
+						.update(bot)
+						.set({ assistantOf: adminId, visibility: "personal" })
+						.where(eq(bot.id, botId)),
+				);
+				const projectId = await runOnPostgres(defaultProjectOf(botId));
+				const providerId = (
+					await runOnPostgres(
+						Effect.provide(ComputerProviderStore.Service, ComputerProviderStore.layer).pipe(
+							Effect.flatMap((providers) => providers.enabled(workspaceId)),
+						),
+					)
+				)?.id;
+				if (!providerId) throw new Error("No provider");
+				const makeComputer = (name: string) =>
+					onDatabase((db) =>
+						db.insert(computer).values({
+							workspaceId,
+							projectId,
+							computerProviderId: providerId,
+							providerComputerId: Computers.ComputerId(name),
+							image: "sugabots-computer:dev",
+						}),
+					);
+				await makeComputer("first");
+				const { model } = calling("run_command", command);
+				const ran = await loop.runTurn(chatId, { model });
+				const [parked] = await callsOf(ran.turnId);
+				if (!parked) throw new Error("No command parked");
+				await chatsAs(adminId).decide({ toolCallId: parked.id, decision: "allow_once" });
+
+				// The computer is reset after the approval: a new one takes its place.
+				await onDatabase((db) => db.delete(computer).where(eq(computer.projectId, projectId)));
+				await makeComputer("replacement");
+				const principal = await ran.authentication.authenticate(ran.turnId);
+				const resumed = await ran.steps.step(ran.run.request, principal, {
+					turnId: ran.turnId,
+					attempt: 0,
+					step: 1,
+				});
+
+				const [reparked] = await callsOf(ran.turnId);
+				expect(reparked).toMatchObject({ id: parked.id, approvalStatus: "pending" });
+				expect(resumed).toMatchObject({ _tag: "Waiting" });
+			});
+
 			it("asks again when the approver loses authority before the turn resumes", async () => {
 				const asked = await anEditorsChat();
 				const nextApprover = await seedMember(workspaceId, "admin");
@@ -421,6 +843,19 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				expect(await callsOf(ran.turnId)).toMatchObject([
 					{ status: "completed", decidedById: nextApprover },
 				]);
+			});
+
+			it("adds nothing when the bot that asked lost its computer use while the request waited", async () => {
+				const asked = await anEditorsChat();
+				const { model } = calling(HOST_REQUEST_TOOL, { host: "api.example.com" });
+				const ran = await loop.runTurn(asked.chatId, { model });
+				const [parked] = await callsOf(ran.turnId);
+				if (!parked) throw new Error("No call parked");
+
+				await setComputerUse(false);
+				await chatsAs(adminId).decide({ toolCallId: parked.id, decision: "allow_once" });
+
+				expect(await projectHosts()).toEqual([]);
 			});
 
 			it("adds nothing when the host is denied", async () => {
@@ -482,8 +917,13 @@ describe.skipIf(!process.env.DATABASE_URL)(
 											),
 									),
 								);
-								return yield* controls.decide(isMember, canDecide, "allow_once", (approver) =>
-									network.grantHostRequest(isMember, approver),
+								return yield* controls.decide(
+									isMember,
+									canDecide,
+									parked.approvalId ?? "",
+									"allow_once",
+									(approver) =>
+										network.grantHostRequest(isMember, approver).pipe(Effect.as(undefined)),
 								);
 							}),
 						);
@@ -504,8 +944,12 @@ describe.skipIf(!process.env.DATABASE_URL)(
 	},
 );
 
-function computerService(id: Computers.ComputerId, mode: "open" | "allowed-hosts-only") {
-	return vi.fn(async (request: Parameters<typeof fetch>[0]) => {
+function computerService(
+	id: Computers.ComputerId,
+	mode: "open" | "allowed-hosts-only",
+	browser?: (request: Request) => Promise<Response>,
+) {
+	return vi.fn(async (...[request, init]: Parameters<typeof fetch>) => {
 		const url = new URL(request instanceof Request ? request.url : request.toString());
 		if (url.origin === "https://computers.example.com") {
 			if (url.pathname.includes(`/${id}/endpoints/`)) {
@@ -530,10 +974,18 @@ function computerService(id: Computers.ComputerId, mode: "open" | "allowed-hosts
 					});
 				case "/credential-vault":
 					return Response.json({ code: "NOT_FOUND", message: "Missing" }, { status: 404 });
+				case "/mcp":
+					if (browser) return browser(new Request(request, init));
+					break;
 				case "/command":
 					return new Response(
 						[
-							'data: {"type":"stdout","text":"/workspace"}',
+							`data: ${JSON.stringify({
+								type: "stdout",
+								text: browser
+									? "viewer=5900 watch=5901 browser=8930 password=control watch-password=watch"
+									: "/workspace",
+							})}`,
 							'data: {"type":"execution_complete","execution_time":1}',
 							"",
 						].join("\n\n"),
@@ -543,4 +995,156 @@ function computerService(id: Computers.ComputerId, mode: "open" | "allowed-hosts
 		}
 		throw new Error(`Unexpected computer service request to ${url}`);
 	});
+}
+
+function standInBrowser(modalTool?: "browser_handle_dialog" | "browser_file_upload") {
+	let tab = "tab-1";
+	const url = "https://shop.example.com/checkout";
+	const clicked: string[] = [];
+	const handled: { tool: string; input: unknown }[] = [];
+	const sessions = new Map<string, ReturnType<typeof standInBrowserPage>>();
+	let sessionCount = 0;
+	let modalSession: string | null = null;
+	let dialogMessage = "Submit the receipt?";
+	const browser = {
+		url,
+		clicked,
+		handled,
+		sessions,
+		selectTab: (selected: string) => {
+			tab = selected;
+		},
+		replaceDialog: (message: string) => {
+			dialogMessage = message;
+		},
+		fetch: async (request: Request) => {
+			const session = request.headers.get("mcp-session-id");
+			const browserPage = session === null ? undefined : sessions.get(session);
+			if (session !== null && !browserPage) return new Response(null, { status: 404 });
+			if (request.method === "DELETE" && session !== null) {
+				sessions.delete(session);
+				if (modalSession === session) modalSession = null;
+				return new Response(null, { status: 204 });
+			}
+			if (request.method !== "POST") return new Response(null, { status: 405 });
+			const { id, method, params } = (await request.json()) as {
+				id?: number;
+				method: string;
+				params?: { protocolVersion?: string; name?: string; arguments?: unknown };
+			};
+			const result = (value: unknown, headers?: Record<string, string>) =>
+				Response.json({ jsonrpc: "2.0", id, result: value }, { headers });
+			if (method === "initialize") {
+				const opened = `session-${++sessionCount}`;
+				sessions.set(
+					opened,
+					standInBrowserPage(() => tab, url),
+				);
+				return result(
+					{
+						protocolVersion: params?.protocolVersion,
+						capabilities: { tools: {} },
+						serverInfo: { name: "browser-test", version: "1" },
+					},
+					{ "mcp-session-id": opened },
+				);
+			}
+			if (session === null || !browserPage) return new Response(null, { status: 400 });
+			if (method === "notifications/initialized") return new Response(null, { status: 202 });
+			if (method === "ping") return result({});
+			const modalOpen = modalSession !== null && modalSession === session;
+			const modalDescription =
+				modalTool === "browser_handle_dialog"
+					? `"confirm" dialog with message "${dialogMessage}"`
+					: "File chooser";
+			const modalState = modalOpen
+				? `\n### Modal state\n- [${modalDescription}]: can be handled by ${modalTool}`
+				: "";
+			const reply = (message: string, isError = false) =>
+				result({ content: [{ type: "text", text: message + modalState }], isError });
+			switch (params?.name) {
+				case "browser_run_code_unsafe": {
+					if (modalOpen)
+						return reply(
+							'### Error\nError: Tool "browser_run_code_unsafe" does not handle the modal state.',
+							true,
+						);
+					const { code } = params.arguments as { code: string };
+					const value = await browserPage.run(code);
+					return reply(value === undefined ? "" : `### Result\n${JSON.stringify(value)}`);
+				}
+				case "browser_tabs":
+					return reply(`### Result\n- 0: (current) [](${url})`);
+				case "browser_close":
+					return reply("Closed browser");
+				case "browser_click":
+					clicked.push(tab);
+					modalSession = modalTool ? session : null;
+					return reply("Clicked");
+				case "browser_handle_dialog":
+				case "browser_file_upload":
+					if (!modalOpen || modalTool !== params.name)
+						return reply(
+							`### Error\nError: The tool "${params.name}" can only be used when there is related modal state present.`,
+							true,
+						);
+					modalSession = null;
+					handled.push({ tool: params.name, input: params.arguments });
+					return reply("Handled modal");
+				default:
+					throw new Error(`Unexpected browser request ${method}`);
+			}
+		},
+	};
+	return {
+		...browser,
+		ping: (session: string) =>
+			browser.fetch(
+				new Request("https://computer.example.com/mcp", {
+					method: "POST",
+					headers: { "mcp-session-id": session },
+					body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+				}),
+			),
+	};
+}
+
+function standInBrowserPage(currentTab: () => string, url: string) {
+	let cursorVisible = false;
+	const pages: object[] = [];
+	const context = Object.assign(new EventEmitter(), {
+		pages: () => pages,
+		newCDPSession: async () => ({
+			send: async (method: string) => {
+				if (method === "Target.getTargetInfo") return { targetInfo: { targetId: currentTab() } };
+				if (method === "Page.getFrameTree")
+					return { frameTree: { frame: { loaderId: currentTab(), url } } };
+				throw new Error(`Unexpected browser protocol request ${method}`);
+			},
+			detach: async () => {},
+		}),
+	});
+	class Locator {}
+	const page = {
+		context: () => context,
+		locator: () => new Locator(),
+		screencast: {
+			showActions: async () => {
+				cursorVisible = true;
+			},
+			hideActions: async () => {
+				cursorVisible = false;
+			},
+		},
+	};
+	pages.push(page);
+	return {
+		showsCursor: () => cursorVisible,
+		run: (code: string) => {
+			const runCode = runInNewContext(`(${code})`) as (
+				browserPage: typeof page,
+			) => Promise<unknown>;
+			return runCode(page);
+		},
+	};
 }

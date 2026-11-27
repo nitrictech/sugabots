@@ -2,11 +2,16 @@ import type { AnsweredApproval, ApprovalRequest } from "@sugabots/contracts";
 import { Link, linkOptions } from "@tanstack/react-router";
 import { ChevronRight, ShieldCheck } from "lucide-react";
 import { useState } from "react";
-import { useApprovalToolSource, useAskedIn } from "@/lib/approval-tool-source.ts";
+import {
+	hostRequestPresentation,
+	useApprovalToolSource,
+	useAskedIn,
+} from "@/lib/approval-tool-source.ts";
+import { closedApprovalMessage } from "@/lib/approvals.ts";
 import { useReviewToolCall } from "@/lib/chat-query.ts";
 import { useWorkspaceApprovals } from "@/lib/chats.ts";
 import { PendingApprovalAnswer, RequestChatLink } from "@/screens/ApprovalPage.tsx";
-import { FoldedRequest } from "@/screens/ToolApprovalCard.tsx";
+import { ApprovalDestination, FoldedRequest } from "@/screens/ToolApprovalCard.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { ListTime, Page } from "@/shell/Page.tsx";
 import { ConnectorMark } from "@/ui/connector-mark.tsx";
@@ -130,7 +135,7 @@ function WaitingCard({ request }: { request: ApprovalRequest }) {
 	const { bot, call } = request;
 	const { action, hostRequest } = useApprovalToolSource(request);
 	const { project, askedIn: asked } = useAskedIn(request);
-	const review = useReviewToolCall(request.chatId);
+	const review = useReviewToolCall(request.chatId, call.approval?.id);
 	return (
 		<article
 			aria-label={`${bot.name}: ${action}`}
@@ -165,6 +170,17 @@ function WaitingCard({ request }: { request: ApprovalRequest }) {
 				/>
 			</Link>
 			<div className="ml-9 min-w-0 max-md:ml-0">
+				<ApprovalDestination
+					botName={bot.name}
+					browserUrl={call.approval?.browserUrl}
+					gitHub={call.approval?.gitHub}
+					briefDestination={call.approval?.briefDestination}
+					routineChange={call.approval?.routineChange}
+					routineTimeZone={call.approval?.routineTimeZone}
+					connectorUrl={connector?.url}
+					connectorChanged={connector?.changed}
+					waiting={call.approval?.status === "pending"}
+				/>
 				<FoldedRequest input={call.input} />
 			</div>
 			<div className="ml-9 flex flex-wrap items-center gap-3 max-md:ml-0 max-md:flex-col max-md:items-stretch">
@@ -181,7 +197,7 @@ function WaitingCard({ request }: { request: ApprovalRequest }) {
 	);
 }
 
-/** A request already answered: which bot, what it would have done, which way it went, and when. */
+/** A resolved request: who asked, what it would have done, and how it ended. */
 function ResolvedRow({ request }: { request: AnsweredApproval }) {
 	const { action, hostRequest } = useApprovalToolSource(request);
 	const { bot, answer } = request;
@@ -196,16 +212,28 @@ function ResolvedRow({ request }: { request: AnsweredApproval }) {
 				<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={20} />
 			)}
 			{/* On a phone, what it would have done over which bot, as two lines. */}
-			<span className="min-w-0 flex-1 truncate text-muted-foreground max-md:flex max-md:flex-col max-md:gap-0.5">
-				<span className="text-foreground max-md:order-2 max-md:truncate max-md:text-xs max-md:text-subtle-foreground">
-					{hostRequest?.description ?? bot.name}
-				</span>{" "}
-				<span className="max-md:truncate max-md:text-foreground">{action}</span>
-			</span>
-			<span className="shrink-0 text-muted-foreground text-xs">
-				{answer.status === "allowed" ? "Allowed" : "Denied"}
-			</span>
-			<ListTime at={answer.decidedAt} className="w-16 text-right" />
+			<div className="min-w-0 flex-1">
+				<div className="truncate text-muted-foreground max-md:flex max-md:flex-col max-md:gap-0.5">
+					<span className="text-foreground max-md:order-2 max-md:truncate max-md:text-xs max-md:text-subtle-foreground">
+						{hostRequest?.description ?? bot.name}
+					</span>{" "}
+					<span className="max-md:truncate max-md:text-foreground">{action}</span>
+				</div>
+				{answer.status === "closed" && (
+					<p className="mt-1 mb-0 text-muted-foreground text-xs wrap-anywhere">
+						{closedApprovalMessage(call, bot.name)}
+					</p>
+				)}
+			</div>
+			{answer.status !== "closed" && (
+				<span className="shrink-0 text-muted-foreground text-xs">
+					{answer.status === "allowed" ? "Allowed" : "Denied"}
+				</span>
+			)}
+			<ListTime
+				at={answer.status === "closed" ? answer.closedAt : answer.decidedAt}
+				className="w-16 text-right"
+			/>
 		</Link>
 	);
 }

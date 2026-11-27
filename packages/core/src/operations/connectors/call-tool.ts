@@ -24,20 +24,25 @@ export const callTool = defineOperation(
 					named(input, (approvedInput) =>
 						Effect.gen(function* () {
 							const running = yield* proveRunsTurn(acting, turn);
-							const described = calls.described(principal, input.connectorId, input.tool);
+							const described = calls.described(principal, input);
 							if (!described && calling.value.kind === "approvalCheck")
 								return yield* new ResourceHidden({ resource: "connector" });
-							const { use, approved } = yield* proveConnectorCall(
+							const proveCall = proveConnectorCall(
 								running,
 								connector,
 								calling,
 								approvedInput,
-								described && {
-									revision: described.connectorRevision,
-									described: described.described,
-								},
+								described,
+								described ? undefined : calls.listingError(principal, input.connectorId),
 							);
+							const checked = yield* proveCall;
 							if (!described) return yield* new ResourceHidden({ resource: "connector" });
+							const { use, approved } = (yield* calls.refreshApprovedTool(
+								running,
+								checked.approved,
+							))
+								? yield* proveCall
+								: checked;
 							if (use.writeOrDelete) {
 								const records = yield* Turns.Records.Service;
 								yield* records.markActed(running);

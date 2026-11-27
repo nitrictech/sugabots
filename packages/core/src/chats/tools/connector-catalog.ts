@@ -9,19 +9,30 @@ import {
 	connectorToolKey,
 	connectorToolWritesOrDeletes,
 } from "@sugabots/contracts";
+import { ConnectorToolsUnavailable } from "@sugabots/contracts/errors/connectors";
+import type { ApprovalRefused } from "@sugabots/contracts/errors/proofs";
 import { asSchema, type JSONSchema7, type Tool } from "ai";
 import { Clock, Context, Duration, Effect, Layer } from "effect";
 import { type Database, effectRunner } from "../../database/database.ts";
 import type { ChatFileStore } from "../../files/chat-file-store.ts";
+import { type ResolvedTargets, sameResolvedTargets } from "../../operations/operation.ts";
 import type { Principal } from "../../principal.ts";
-import { proveCanReachConnector } from "../../proofs/can-use-connector.ts";
+import {
+	discoverConnectorRevisions,
+	proveCanReachConnector,
+	type ReachesEnabledConnector,
+} from "../../proofs/can-use-connector.ts";
 import { named } from "../../proofs/proof.ts";
 import {
 	type ConnectorSessions,
 	connectorSessions,
 } from "../../providers/connectors/connector-sessions.ts";
 import { ConnectorSignIn } from "../../providers/connectors/connector-sign-in.ts";
-import { ConnectorStore, everyToolOff } from "../../providers/connectors/connector-store.ts";
+import {
+	ConnectorStore,
+	everyToolOff,
+	fingerprintToolDefinitions,
+} from "../../providers/connectors/connector-store.ts";
 import type { ConnectorTarget } from "../../providers/connectors/connector-target.ts";
 import type { Connected } from "../../providers/connectors/github/connected.ts";
 import {
@@ -30,6 +41,7 @@ import {
 } from "../../providers/connectors/github/github-connectors.ts";
 import {
 	connectServer,
+	SERVER_CLOSE_TIMEOUT_MS,
 	type ServerListing,
 	type ServerSession,
 } from "../../providers/connectors/mcp.ts";
@@ -43,7 +55,7 @@ import {
 import { processLayer, Tier } from "../../tiers.ts";
 import { offerAugmentationTools } from "./augmentations.ts";
 import type { ComputerAtPlace } from "./computer/tools.ts";
-import { gitHubNote, gitHubTools } from "./github/tools.ts";
+import { gitHubNote, gitHubTools, resolveGitHubTargets } from "./github/tools.ts";
 import { httpTools } from "./http/tools.ts";
 import type { UploadSide } from "./signed-upload/tool.ts";
 
@@ -76,6 +88,10 @@ import type { UploadSide } from "./signed-upload/tool.ts";
 
 export interface OfferedTool {
 	tool: Tool;
+	usesComputer?: (input: Readonly<Record<string, unknown>>) => boolean;
+	resolveApprovalTargets?: (
+		input: Readonly<Record<string, unknown>>,
+	) => Effect.Effect<ResolvedTargets, ApprovalRefused>;
 	described: Pick<ConnectorTool, "name" | "readOnly" | "destructive"> & {
 		defaultAccess?: ConnectorAccess;
 	};
@@ -140,8 +156,13 @@ function jsonSchemaOf(name: string, tool: Tool): JSONSchema7 {
 	return inputSchema;
 }
 
+type ApprovalListing =
+	| ConnectorToolsUnavailable
+	| ((tool: string) => Effect.Effect<OfferedTool | undefined, ConnectorToolsUnavailable>);
+
 export interface ConnectorToolSet {
 	tools: Record<string, OfferedTool>;
+	refreshForApproval: ReadonlyMap<string, ApprovalListing>;
 	/** Connectors left out because their server couldn't be listed. */
 	unavailable: string[];
 	/** Connectors left out until someone signs in again, each with the project that holds it. */
@@ -167,6 +188,12 @@ interface ExpiredConnector {
 }
 
 export interface Interface {
+	checkApproval<P, K>(
+		reach: ReachesEnabledConnector<P, K>,
+		tool: string,
+		input: Readonly<Record<string, unknown>>,
+		recordedTargets: ResolvedTargets | null,
+	): Effect.Effect<boolean, ConnectorToolsUnavailable>;
 	forTurn(
 		workspaceId: string,
 		projects: TurnProjects,
@@ -234,11 +261,16 @@ const FAILURE_LIFETIME = Duration.minutes(1);
 interface KeptListing {
 	listing: ServerListing;
 	revision: number;
+	/** The revision the session opened under, before this listing was recorded. */
+	sessionRevision: number;
 	listedAt: number;
 }
 
 export interface Parts {
-	connectors: Pick<ConnectorStore.Interface, "targetsForProject">;
+	connectors: Pick<
+		ConnectorStore.Interface,
+		"targetForTurn" | "targetsForProject" | "recordListing"
+	>;
 	/** Bound egress clients, so a session goes only to the connector's own address. */
 	httpClients: EgressHttpClients;
 	/** Opens a session with a server; the real one speaks MCP. */
@@ -261,7 +293,33 @@ export function from({
 	github,
 }: Parts): Interface {
 	const kept = new Map<string, KeptListing>();
-	const failedAt = new Map<string, number>();
+	const failedListings = new Map<
+		string,
+		{ revision: number; at: number; error: ConnectorToolsUnavailable }
+	>();
+
+	const openSession = (
+		workspaceId: string,
+		target: ConnectorTarget,
+		providers: OAuthProviders | undefined,
+	) =>
+		connect(
+			{
+				url: target.url,
+				headers: target.headers,
+				oauth:
+					target.auth === "oauth"
+						? providers?.for(workspaceId, target.connectorId, target.url)
+						: undefined,
+			},
+			target.auth === "oauth" && oauth ? oauth.fetch : httpClients.for({ baseUrl: target.url }),
+		);
+
+	const recordListing = (workspaceId: string, target: ConnectorTarget, listing: ServerListing) =>
+		connectors.recordListing(workspaceId, target, {
+			tools: listing.tools.map(({ described }) => described),
+			definitions: listing.definitions.tools,
+		});
 
 	/**
 	 * The GitHub app's tools, and what the model is told of them. The computer
@@ -341,6 +399,48 @@ export function from({
 		});
 
 	return {
+		checkApproval: (reach, tool, input, recordedTargets) =>
+			Effect.gen(function* () {
+				if (reach.connectorKind === "http") return true;
+				if (reach.connectorKind === "github") {
+					const connected = github && (yield* github.forConnector(reach));
+					if (!connected) return false;
+					const current = yield* Effect.option(resolveGitHubTargets(connected, tool, input));
+					if (current._tag === "None") return false;
+					const {
+						computer: _computer,
+						provider: _provider,
+						machine: _machine,
+						...recorded
+					} = recordedTargets ?? {};
+					return sameResolvedTargets(recorded, current.value);
+				}
+				const target = yield* connectors.targetForTurn(
+					reach.workspace,
+					reach.project,
+					reach.connector.value,
+				);
+				if (!target || target.configurationRevision !== reach.revision) return false;
+				const providers = oauth ? yield* oauth.clients : undefined;
+				const listing = yield* Effect.acquireUseRelease(
+					Effect.tryPromise(() => openSession(reach.workspace, target, providers)),
+					(session) => Effect.tryPromise(() => session.list()),
+					(session) =>
+						Effect.tryPromise((signal) => session.close(signal)).pipe(
+							Effect.timeout(Duration.millis(SERVER_CLOSE_TIMEOUT_MS)),
+							Effect.catch((cause) =>
+								Effect.logWarning("The connector's approval session failed to close", cause),
+							),
+							Effect.forkDetach({ uninterruptible: false }),
+							Effect.asVoid,
+						),
+				).pipe(
+					Effect.mapError(
+						({ cause }) => new ConnectorToolsUnavailable({ during: "approval", cause }),
+					),
+				);
+				return (yield* recordListing(reach.workspace, target, listing)) === reach.revision;
+			}),
 		forTurn: (workspaceId, { projectId, ownProjectId }, turn, sessions = connectorSessions()) =>
 			Effect.gen(function* () {
 				if (projectId === null) return offerNothing();
@@ -387,57 +487,90 @@ export function from({
 				const now = yield* Clock.currentTimeMillis;
 				const useSession = <A>(
 					target: ConnectorTarget,
+					revision: number,
 					work: (session: ServerSession) => Promise<A>,
 				) =>
 					sessions.use(
-						`${target.connectorId}:${target.configurationRevision}`,
-						() =>
-							connect(
-								{
-									url: target.url,
-									headers: target.headers,
-									oauth:
-										target.auth === "oauth"
-											? providers?.for(workspaceId, target.connectorId, target.url)
-											: undefined,
-								},
-								// OAuth refresh may reach a different host from the connector.
-								target.auth === "oauth" && oauth
-									? oauth.fetch
-									: httpClients.for({ baseUrl: target.url }),
-							),
+						`${target.connectorId}:${revision}`,
+						() => openSession(workspaceId, target, providers),
 						work,
 					);
-				const loadListing = async (target: ConnectorTarget): Promise<ServerListing> => {
-					const failure = `${target.connectorId}:${target.configurationRevision}`;
-					const failed = failedAt.get(failure);
-					if (failed !== undefined && now - failed < Duration.toMillis(FAILURE_LIFETIME)) {
-						throw new Error("The server failed to answer moments ago");
-					}
-					const known = kept.get(target.connectorId);
-					if (
-						known &&
-						known.revision === target.configurationRevision &&
-						now - known.listedAt < Duration.toMillis(LISTING_LIFETIME)
-					) {
-						return known.listing;
-					}
-					const listing = await useSession(target, (session) => session.list()).catch((cause) => {
-						if (!sessions.closed) failedAt.set(failure, now);
-						throw cause;
+				const loadListing = (target: OwnedTarget) =>
+					Effect.gen(function* () {
+						const failed = failedListings.get(target.connectorId);
+						if (
+							failed?.revision === target.configurationRevision &&
+							now - failed.at < Duration.toMillis(FAILURE_LIFETIME)
+						) {
+							return needsSignIn(failed.error.cause) ? ("sign_in_expired" as const) : failed.error;
+						}
+						failedListings.delete(target.connectorId);
+						const known = kept.get(target.connectorId);
+						if (
+							known &&
+							known.revision === target.configurationRevision &&
+							now - known.listedAt < Duration.toMillis(LISTING_LIFETIME)
+						) {
+							return { ...known, target };
+						}
+						const sessionRevision =
+							known?.revision === target.configurationRevision
+								? known.sessionRevision
+								: target.configurationRevision;
+						const listing = yield* Effect.tryPromise({
+							try: () => useSession(target, sessionRevision, (session) => session.list()),
+							catch: (cause) => new ConnectorToolsUnavailable({ during: "toolCall", cause }),
+						}).pipe(
+							Effect.tapError((error) =>
+								Effect.sync(() => {
+									if (!sessions.closed) {
+										failedListings.set(target.connectorId, {
+											revision: target.configurationRevision,
+											at: now,
+											error,
+										});
+									}
+								}),
+							),
+						);
+						failedListings.delete(target.connectorId);
+						const revision = yield* recordListing(workspaceId, target, listing);
+						if (revision === undefined) return undefined;
+						const recorded = {
+							listing,
+							revision,
+							sessionRevision,
+							listedAt: now,
+						};
+						kept.set(target.connectorId, recorded);
+						return { ...recorded, target };
 					});
-					failedAt.delete(failure);
-					kept.set(target.connectorId, {
-						listing,
-						revision: target.configurationRevision,
-						listedAt: now,
+				const loadCurrentListing = (target: OwnedTarget) =>
+					Effect.gen(function* () {
+						const listing = yield* loadListing(target);
+						if (listing !== undefined) return listing;
+						const current = yield* connectors.targetForTurn(
+							workspaceId,
+							target.projectId,
+							target.connectorId,
+						);
+						if (!current) return "unavailable" as const;
+						const revisions = yield* discoverConnectorRevisions(
+							turn.principal,
+							workspaceId,
+							target.projectId,
+							[current.connectorId],
+						);
+						if (revisions.get(current.connectorId) !== current.configurationRevision)
+							return "unavailable" as const;
+						return (
+							(yield* loadListing({ ...current, projectId: target.projectId })) ?? "unavailable"
+						);
 					});
-					return listing;
-				};
 				const listings = yield* Effect.forEach(
 					targets,
 					(target) =>
-						Effect.tryPromise(() => loadListing(target)).pipe(
+						loadCurrentListing(target).pipe(
 							Effect.catch((failure): Effect.Effect<ListingOutcome> => {
 								if (needsSignIn(failure.cause)) {
 									return Effect.as(
@@ -449,32 +582,58 @@ export function from({
 								}
 								return Effect.as(
 									Effect.logError(`Connector ${target.handle} left out of the turn`, failure.cause),
-									"unavailable" as const,
+									failure,
 								);
 							}),
 						),
 					{ concurrency: "unbounded" },
 				);
-				const listed = targets.flatMap((target, index) => {
-					const listing = listings[index];
-					return typeof listing === "object" ? [{ target, listing }] : [];
+				const listed = listings.flatMap((recorded) => {
+					if (typeof recorded === "string" || recorded instanceof ConnectorToolsUnavailable)
+						return [];
+					const { target, listing, revision, sessionRevision } = recorded;
+					const current = targetWithListing(target, revision, listing);
+					const use = <A>(work: (session: ServerSession) => Promise<A>) =>
+						useSession(target, sessionRevision, work);
+					const offer = (target: ConnectorTarget, listing: ServerListing, name?: string) =>
+						buildConnectorTools(target, listing, uploadSide, use, name);
+					const refresh = (name: string) =>
+						Effect.gen(function* () {
+							const fresh = yield* Effect.tryPromise(() => use((session) => session.list())).pipe(
+								Effect.tapError(({ cause }) =>
+									Effect.logWarning("Checking an approved connector's tools failed", cause),
+								),
+								Effect.mapError(
+									({ cause }) => new ConnectorToolsUnavailable({ during: "toolCall", cause }),
+								),
+							);
+							const revision = yield* recordListing(workspaceId, current, fresh);
+							if (revision === undefined) return undefined;
+							const tools = offer(targetWithListing(current, revision, fresh), fresh, name);
+							return tools[connectorToolKey(current.handle, name)];
+						});
+					return [{ target, listing, tools: offer(current, listing), refresh }];
 				});
 				const leftOut = (outcome: ListingOutcome) =>
 					targets.filter((_, index) => listings[index] === outcome);
+				const listingErrors = listings.flatMap((listing, index) => {
+					const target = targets[index];
+					return listing instanceof ConnectorToolsUnavailable && target
+						? [[target.connectorId, listing] as const]
+						: [];
+				});
 				return {
-					tools: Object.assign(
-						{},
-						...listed.map(({ target, listing }) => ({
-							...offerAugmentationTools(
-								target,
-								listing.tools.map(({ described }) => described),
-								uploadSide,
-							),
-							...buildOfferedTools(target, listing, useSession),
-						})),
-						ownTools.tools,
+					tools: Object.assign({}, ...listed.map(({ tools }) => tools), ownTools.tools),
+					refreshForApproval: new Map<string, ApprovalListing>([
+						...listed.map(({ target, refresh }) => [target.connectorId, refresh] as const),
+						...listingErrors,
+					]),
+					unavailable: targets.flatMap(({ handle }, index) =>
+						listings[index] === "unavailable" ||
+						listings[index] instanceof ConnectorToolsUnavailable
+							? [handle]
+							: [],
 					),
-					unavailable: leftOut("unavailable").map((target) => target.handle),
 					signInExpired: [
 						...signInExpired,
 						...leftOut("sign_in_expired").map(({ handle, projectId }) => ({ handle, projectId })),
@@ -510,35 +669,62 @@ function builtInConnectorsAddableTo(installedUrls: readonly string[]): readonly 
 type OwnedTarget = ConnectorTarget & { projectId: string };
 
 /** What asking a connector's server for its tools came to. */
-type ListingOutcome = ServerListing | "unavailable" | "sign_in_expired";
+type ListingOutcome =
+	| (KeptListing & { target: OwnedTarget })
+	| ConnectorToolsUnavailable
+	| "unavailable"
+	| "sign_in_expired";
 
-function buildOfferedTools(
+function targetWithListing(target: ConnectorTarget, revision: number, listing: ServerListing) {
+	return {
+		...target,
+		configurationRevision: revision,
+		toolDefinitionsFingerprint: fingerprintToolDefinitions(listing.definitions.tools),
+	};
+}
+
+function buildConnectorTools(
 	target: ConnectorTarget,
 	listing: ServerListing,
-	useSession: <A>(
-		target: ConnectorTarget,
-		work: (session: ServerSession) => Promise<A>,
-	) => Promise<A>,
+	upload: UploadSide,
+	useSession: <A>(work: (session: ServerSession) => Promise<A>) => Promise<A>,
+	name?: string,
 ): Record<string, OfferedTool> {
-	return Object.fromEntries(
-		listing.tools.map(({ described, inputSchema, tool }) =>
-			offeredTool(
-				target,
-				described,
-				{
-					...tool,
-					execute: (input, options) =>
-						useSession(target, (session) => session.run(listing, described.name, input, options)),
-				},
-				{ description: described.description ?? "", inputSchema },
+	const selected =
+		name === undefined
+			? undefined
+			: listing.tools.findLast(({ described }) => described.name === name);
+	const tools = name === undefined ? listing.tools : selected ? [selected] : [];
+	return {
+		...(selected
+			? {}
+			: offerAugmentationTools(
+					target,
+					listing.tools.map(({ described }) => described),
+					upload,
+					name,
+				)),
+		...Object.fromEntries(
+			tools.map(({ described, inputSchema, tool }) =>
+				offeredTool(
+					target,
+					described,
+					{
+						...tool,
+						execute: (input, options) =>
+							useSession((session) => session.run(listing, described.name, input, options)),
+					},
+					{ description: described.description ?? "", inputSchema },
+				),
 			),
 		),
-	);
+	};
 }
 
 /** No connector tools, made new for each caller, since the set's lists can be changed. */
 const offerNothing = (): ConnectorToolSet => ({
 	tools: {},
+	refreshForApproval: new Map(),
 	unavailable: [],
 	signInExpired: [],
 	instructions: {},
@@ -549,5 +735,6 @@ const offerNothing = (): ConnectorToolSet => ({
 
 /** No connectors at all, for a case that offers a turn none. */
 export const none: Interface = {
+	checkApproval: () => Effect.succeed(false),
 	forTurn: () => Effect.sync(offerNothing),
 };

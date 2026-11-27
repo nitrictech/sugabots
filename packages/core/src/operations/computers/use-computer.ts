@@ -1,4 +1,4 @@
-import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
+import { type ApprovalRefused, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import type { InputOf } from "@sugabots/contracts/operations";
 import { computersContracts } from "@sugabots/contracts/operations/computers";
 import { Effect } from "effect";
@@ -9,11 +9,11 @@ import {
 	type Approved,
 	approvalRule,
 	type OrdinaryApproval,
-	proveApproved,
+	proveComputerUseApproved,
 } from "../../proofs/approved.ts";
 import { type CanUseChatComputer, proveCanUseChatComputer } from "../../proofs/can-use-computer.ts";
 import { named } from "../../proofs/proof.ts";
-import { type Call, defineOperation } from "../operation.ts";
+import { type Call, defineOperation, type ResolvedTargets } from "../operation.ts";
 
 type ComputerOperation =
 	| "computers.runCommand"
@@ -27,7 +27,7 @@ type ComputerOperation =
  * A bot's work on its computer: the computer of the project its turn's chat
  * is in. Each call proves the bot may use it, as `CanUseChatComputer`
  * decides, and that the call may run under the tool and turn's approval rules
- * before it does `work`.
+ * before it does `work`, as `proveComputerUseApproved` decides.
  * Any principal but a bot in a turn reaches no computer this way.
  */
 const usingComputer = <N extends ComputerOperation, A, E, R>(
@@ -39,6 +39,9 @@ const usingComputer = <N extends ComputerOperation, A, E, R>(
 		canUse: CanUseChatComputer<P, C>,
 		approved: Approved<P, X, [C], N>,
 	) => Effect.Effect<A, E, R>,
+	resolveTarget?: <P, C>(
+		step: TurnComputers.CheckedStep<P, C>,
+	) => Effect.Effect<ResolvedTargets, ApprovalRefused>,
 ) =>
 	Effect.gen(function* () {
 		if (principal._tag !== "BotForAsker" && principal._tag !== "AutomationRun") {
@@ -52,10 +55,31 @@ const usingComputer = <N extends ComputerOperation, A, E, R>(
 			(principal, chat, call, approvedInput) =>
 				Effect.gen(function* () {
 					const canUse = yield* proveCanUseChatComputer(principal, chat);
+					if (call.value.kind === "approvalCheck" && call.value.forDecision) {
+						return yield* proveComputerUseApproved(
+							principal,
+							call,
+							rule,
+							approvedInput,
+							canUse,
+						).pipe(Effect.andThen(unexpectedApprovalProof));
+					}
 					const computers = yield* TurnComputers.Service;
-					yield* computers.requireComputer(canUse);
-					const approved = yield* proveApproved(principal, call, rule, approvedInput, chat);
-					return yield* work(canUse, approved);
+					const step = yield* computers.checkStep(canUse);
+					const run = Effect.gen(function* () {
+						const approved = yield* proveComputerUseApproved(
+							principal,
+							call,
+							rule,
+							approvedInput,
+							canUse,
+							resolveTarget?.(step),
+						);
+						return yield* work(step, approved);
+					});
+					return yield* resolveTarget && step.browser
+						? step.browser.calls.withPermits(1)(run)
+						: run;
 				}),
 		);
 	});
@@ -144,7 +168,8 @@ export const useBrowser = defineOperation(
 				call,
 				approvalRule("computers.useBrowser"),
 				input,
-				(canUse, approved) => computers.useBrowser(canUse, approved, input),
+				(step, approved) => computers.useBrowser(step, approved),
+				(step) => computers.browserTarget(step, input),
 			),
 		),
 );

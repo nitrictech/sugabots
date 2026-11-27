@@ -1,4 +1,5 @@
 import { connectorToolKey } from "@sugabots/contracts";
+import type { ConnectorToolsUnavailable } from "@sugabots/contracts/errors/connectors";
 import { ApprovalNeeded, ApprovalRefused } from "@sugabots/contracts/errors/proofs";
 import {
 	type Approval,
@@ -19,7 +20,12 @@ import { sameRecordedInput } from "../chats/tools/recorded-input.ts";
 import { query } from "../database/database.ts";
 import { toolCall } from "../database/schema.ts";
 import { isUuid } from "../ids/ids.ts";
-import { ApprovalCheckReached, type Call } from "../operations/operation.ts";
+import {
+	ApprovalCheckReached,
+	type Call,
+	type ResolvedTargets,
+	sameResolvedTargets,
+} from "../operations/operation.ts";
 import type { Principal } from "../principal.ts";
 import { approverFacts } from "./approvers.ts";
 import type { CanUseChatComputer } from "./can-use-computer.ts";
@@ -85,7 +91,9 @@ export interface Approved<
 	readonly call: Named<X, Call>;
 	/** The member who allowed it; none when it needed no one. */
 	readonly decidedBy: string | null;
+	readonly computer: ComputerApprovalTarget | undefined;
 	readonly sdkToolCallId: string | null;
+	readonly resolvedTargets: ResolvedTargets | undefined;
 	readonly connectorCall:
 		| {
 				readonly connectorId: string;
@@ -94,6 +102,20 @@ export interface Approved<
 				readonly arguments: unknown;
 		  }
 		| undefined;
+}
+
+export type ComputerApprovalTarget = Pick<
+	CanUseChatComputer<unknown, unknown>,
+	"provider" | "computer" | "machine"
+>;
+type ComputerUse<P> = ComputerApprovalTarget & Pick<CanUseChatComputer<P, unknown>, "principal">;
+
+function computerApprovalTarget({
+	provider,
+	computer,
+	machine,
+}: ComputerApprovalTarget): ComputerApprovalTarget {
+	return { provider, computer, machine };
 }
 
 const ApprovedProof = defineProof("Approved");
@@ -129,6 +151,58 @@ export const proveApproved = <
 	...targets: NamedTargets<Targets>
 ) => proveApproval(principal, call, rule, input, targets);
 
+/**
+ * `proveApproved` for a call whose names and ids stood for `resolvedTargets`
+ * when it was checked: an approval given while they stood for others, such as
+ * a handle that named another bot, or another computer since replaced, no
+ * longer covers it, and the call waits for a fresh one.
+ */
+export const proveApprovedAsResolved = <
+	P,
+	X,
+	N extends Exclude<ApprovedOperation, "connectors.callTool">,
+	I,
+	const Targets extends [unknown, ...unknown[]],
+>(
+	principal: Named<P, Principal>,
+	call: Named<X, Call>,
+	rule: ApprovalRule<OrdinaryApproval, N>,
+	input: Named<I, InputOf<NoInfer<N>>>,
+	resolvedTargets: ResolvedTargets,
+	...targets: NamedTargets<Targets>
+) => proveApproval(principal, call, rule, input, targets, { resolvedTargets });
+
+/**
+ * `proveApproved` for a bot's work on its chat's computer, as `computerUse`
+ * proved it: an approval covers the computer the project had when it was
+ * given, on the machine it was on then, not one made since in its place, nor
+ * the same computer its provider has since recovered or upgraded onto another
+ * machine.
+ */
+export const proveComputerUseApproved = <
+	P,
+	X,
+	N extends Exclude<ApprovedOperation, "connectors.callTool">,
+	I,
+	C,
+>(
+	principal: Named<P, Principal>,
+	call: Named<X, Call>,
+	rule: ApprovalRule<OrdinaryApproval, N>,
+	input: Named<I, InputOf<NoInfer<N>>>,
+	computerUse: CanUseChatComputer<NoInfer<P>, C>,
+	resolveTarget?: Effect.Effect<ResolvedTargets, ApprovalRefused>,
+) =>
+	proveApproval(principal, call, rule, input, [computerUse.chat], { computerUse, resolveTarget });
+
+/**
+ * `proveApproved` for a bot's request to reach a host, bound to the project
+ * whose computer it asked from, not to that computer: allowing it adds the
+ * host to the project's allowed hosts, which are the project's policy for
+ * whatever computer it has, so the grant outlasts a reset. Whoever decides
+ * must manage the project, and the bot that asked must still be able to use
+ * its computer when they do.
+ */
 export const proveComputerRequestApproved = <P, X, I, C>(
 	principal: Named<P, Principal>,
 	call: Named<X, Call>,
@@ -139,12 +213,21 @@ export const proveComputerRequestApproved = <P, X, I, C>(
 		computerProjectId: computerUse.project,
 	});
 
-export const proveConnectorApproved = <P, X, I, T, K>(
+export const proveConnectorApproved = <P, X, I, T, K, C>(
 	principal: Named<P, Principal>,
 	call: Named<X, Call>,
 	input: Named<I, InputOf<"connectors.callTool">>,
 	turn: Named<T, string>,
 	connectorUse: CanUseConnector<NoInfer<P>, K>,
+	{
+		computerUse,
+		resolvedTargets,
+		listingError,
+	}: {
+		computerUse?: CanUseChatComputer<NoInfer<P>, C>;
+		resolvedTargets?: ResolvedTargets | null | undefined;
+		listingError?: ConnectorToolsUnavailable | undefined;
+	} = {},
 ) =>
 	proveApproval(
 		principal,
@@ -154,8 +237,28 @@ export const proveConnectorApproved = <P, X, I, T, K>(
 		[turn, connectorUse.reach.connector],
 		{
 			connectorUse,
+			computerUse,
+			resolveTarget: listingError
+				? Effect.fail(listingError)
+				: resolvedTargets === undefined
+					? undefined
+					: resolvedTargets === null
+						? Effect.fail(new ApprovalRefused())
+						: Effect.succeed({
+								...(computerUse && computerApprovalTarget(computerUse)),
+								...resolvedTargets,
+							}),
 		},
 	);
+
+export const needsConnectorApprovalTargets = (turnId: string, call: Call) => {
+	if (call.kind === "approvalCheck") return Effect.succeed(true);
+	if (call.kind !== "toolCall" || !isUuid(call.toolCall)) return Effect.succeed(false);
+	return Effect.map(
+		readRecordedCall(turnId, call.toolCall),
+		(decision) => decision?.status === "allowed",
+	);
+};
 
 const proveApproval = <
 	P,
@@ -164,6 +267,7 @@ const proveApproval = <
 	K,
 	N extends ApprovedOperation,
 	const Targets extends [unknown, ...unknown[]],
+	E = never,
 >(
 	principal: Named<P, Principal>,
 	callNamed: Named<X, Call>,
@@ -172,14 +276,28 @@ const proveApproval = <
 	targets: NamedTargets<Targets>,
 	{
 		connectorUse,
+		computerUse,
 		computerProjectId,
+		resolvedTargets: otherTargets,
+		resolveTarget,
 	}: {
 		connectorUse?: CanUseConnector<P, K>;
+		computerUse?: ComputerUse<NoInfer<P>> | undefined;
 		computerProjectId?: string;
+		resolvedTargets?: ResolvedTargets;
+		resolveTarget?: Effect.Effect<ResolvedTargets, ApprovalRefused | E> | undefined;
 	} = {},
 ) =>
 	Effect.gen(function* () {
-		const input = inputNamed.value;
+		if (computerUse && computerUse.principal.value !== principal.value)
+			return yield* new ApprovalRefused();
+		const computer = computerUse && computerApprovalTarget(computerUse);
+		const resolveApprovalTargets =
+			resolveTarget ??
+			(rule.operation === "computers.useBrowser"
+				? Effect.fail(new ApprovalRefused())
+				: Effect.succeed(computer ?? otherTargets));
+		const input: InputOf<N> = inputNamed.value;
 		if (typeof input !== "object" || input === null) return yield* new ApprovalRefused();
 		const acting = principal.value;
 		if (
@@ -200,13 +318,19 @@ const proveApproval = <
 			rule.operation === "computers.useBrowser" && typeof inputTool === "string"
 				? inputTool
 				: rule.tool;
-		const approved = (decidedBy: string | null, sdkToolCallId: string | null = null) => {
+		const approved = (
+			decidedBy: string | null,
+			sdkToolCallId: string | null = null,
+			resolvedTargets?: ResolvedTargets,
+		) => {
 			return ApprovedProof.prove([principal, callNamed, ...targets], {
 				operation: rule.operation,
 				principal,
 				call: callNamed,
 				decidedBy,
+				computer: decidedBy === null ? undefined : computer,
 				sdkToolCallId,
+				resolvedTargets,
 				connectorCall: connectorUse && {
 					connectorId: connectorUse.reach.connector.value,
 					revision: connectorUse.reach.revision,
@@ -225,8 +349,10 @@ const proveApproval = <
 		}
 		if (call.kind === "approvalCheck") {
 			if (connectorUse?.access === "off") return yield* new ApprovalRefused();
+			const resolvedTargets = yield* resolveApprovalTargets;
 			return yield* ApprovalCheckReached.for({
 				...(computerProjectId && { computerProjectId }),
+				...(resolvedTargets && { resolvedTargets }),
 				...(connectorUse && { connectorAccess: connectorUse.access }),
 				writeOrDelete: connectorUse?.writeOrDelete ?? rule.changes,
 			});
@@ -238,76 +364,108 @@ const proveApproval = <
 		if (need === "refused") return yield* Effect.fail(new ApprovalRefused());
 		if (call.kind !== "toolCall" || !isUuid(call.toolCall))
 			return need === "nothing" && !connectorUse ? approved(null) : yield* new ApprovalNeeded();
-		const [decision] = yield* query((db) =>
-			db
-				.select({
-					tool: toolCall.tool,
-					computerProjectId: toolCall.approvalComputerProjectId,
-					accessAtApproval: toolCall.approvalConnectorAccess,
-					connectorId: toolCall.connectorId,
-					connectorRevision: toolCall.connectorRevision,
-					remoteToolName: toolCall.remoteToolName,
-					callStatus: toolCall.status,
-					sentInExecution: toolCall.sentInExecution,
-					writeOrDelete: toolCall.writeOrDelete,
-					sdkToolCallId: toolCall.sdkToolCallId,
-					status: toolCall.approvalStatus,
-					decidedBy: toolCall.decidedById,
-					executionInput: toolCall.executionInput,
-					input: toolCall.input,
-				})
-				.from(toolCall)
-				.where(and(eq(toolCall.id, call.toolCall), eq(toolCall.turnId, acting.turn)))
-				.limit(1),
-		);
-		const name = connectorUse
-			? connectorToolKey(connectorUse.reach.handle, connectorUse.tool)
-			: tool;
-		if (
-			connectorUse &&
-			(decision?.callStatus !== "running" ||
-				decision.sentInExecution !== acting.executionNumber ||
-				decision.connectorId !== connectorUse.reach.connector.value ||
-				decision.connectorRevision !== connectorUse.reach.revision ||
-				decision.remoteToolName !== connectorUse.tool ||
-				(connectorUse.writeOrDelete && !decision.writeOrDelete) ||
-				!sameRecordedInput(name, decision.executionInput ?? decision.input, argumentsToApprove, {
-					builtIn: false,
-				}))
-		)
-			return yield* new ApprovalRefused();
-		if (
-			decision &&
-			(decision.tool !== name ||
-				decision.status === "denied" ||
-				(decision.status === "allowed" &&
-					computerProjectId !== undefined &&
-					computerProjectId !== decision.computerProjectId))
-		)
-			return yield* Effect.fail(new ApprovalRefused());
-		if (need === "nothing" && !decision?.status) return approved(null, decision?.sdkToolCallId);
-		// A connector call's input was compared with what was recorded above.
-		if (
-			!connectorUse &&
-			decision?.status === "allowed" &&
-			!sameRecordedInput(name, decision.executionInput ?? decision.input, argumentsToApprove, {
-				builtIn: true,
-			})
-		) {
-			return yield* new ApprovalRefused();
-		}
-		if (
-			decision?.status !== "allowed" ||
-			!decision.decidedBy ||
-			(connectorUse?.access === "ask" && decision.accessAtApproval !== "ask")
-		) {
-			return yield* Effect.fail(new ApprovalNeeded());
-		}
-		const decidedBy = decision.decidedBy;
-		const { approver } = yield* approverFacts(decidedBy, facts, computerProjectId);
-		if (!approver) return yield* Effect.fail(new ApprovalNeeded());
-		return approved(decidedBy, decision.sdkToolCallId);
+		const decision = yield* readRecordedCall(acting.turn, call.toolCall);
+		const recorded = decideRecordedCall(decision, {
+			need,
+			name: connectorUse ? connectorToolKey(connectorUse.reach.handle, connectorUse.tool) : tool,
+			executionNumber: acting.executionNumber,
+			argumentsToApprove,
+			connectorUse,
+			computerProjectId,
+		});
+		if (recorded === "refused") return yield* new ApprovalRefused();
+		if (recorded === "needed") return yield* new ApprovalNeeded();
+		const resolvedTargets = recorded === null ? undefined : yield* resolveApprovalTargets;
+		if (recorded !== null && !sameResolvedTargets(decision?.resolvedTargets, resolvedTargets))
+			return yield* new ApprovalNeeded();
+		return approved(recorded, decision?.sdkToolCallId, resolvedTargets);
 	});
+
+const readRecordedCall = (turnId: string, callId: string) =>
+	query((db) =>
+		db
+			.select({
+				tool: toolCall.tool,
+				computerProjectId: toolCall.approvalComputerProjectId,
+				resolvedTargets: toolCall.approvalResolvedTargets,
+				accessAtApproval: toolCall.approvalConnectorAccess,
+				connectorId: toolCall.connectorId,
+				connectorRevision: toolCall.connectorRevision,
+				remoteToolName: toolCall.remoteToolName,
+				callStatus: toolCall.status,
+				sentInExecution: toolCall.sentInExecution,
+				writeOrDelete: toolCall.writeOrDelete,
+				sdkToolCallId: toolCall.sdkToolCallId,
+				status: toolCall.approvalStatus,
+				decidedBy: toolCall.decidedById,
+				executionInput: toolCall.executionInput,
+				input: toolCall.input,
+			})
+			.from(toolCall)
+			.where(and(eq(toolCall.id, callId), eq(toolCall.turnId, turnId)))
+			.limit(1),
+	).pipe(Effect.map(([recorded]) => recorded));
+
+function decideRecordedCall<P, K>(
+	decision: Effect.Success<ReturnType<typeof readRecordedCall>>,
+	{
+		need,
+		name,
+		executionNumber,
+		argumentsToApprove,
+		connectorUse,
+		computerProjectId,
+	}: {
+		need: Exclude<Need, "refused">;
+		name: string;
+		executionNumber: number;
+		argumentsToApprove: unknown;
+		connectorUse: CanUseConnector<P, K> | undefined;
+		computerProjectId: string | undefined;
+	},
+) {
+	if (
+		connectorUse &&
+		(decision?.callStatus !== "running" ||
+			decision.sentInExecution !== executionNumber ||
+			decision.connectorId !== connectorUse.reach.connector.value ||
+			decision.connectorRevision !== connectorUse.reach.revision ||
+			decision.remoteToolName !== connectorUse.tool ||
+			(connectorUse.writeOrDelete && !decision.writeOrDelete) ||
+			!sameRecordedInput(name, decision.executionInput ?? decision.input, argumentsToApprove, {
+				builtIn: false,
+			}))
+	)
+		return "refused";
+	if (
+		decision &&
+		(decision.tool !== name ||
+			decision.status === "denied" ||
+			(decision.status === "allowed" &&
+				computerProjectId !== undefined &&
+				computerProjectId !== decision.computerProjectId))
+	)
+		return "refused";
+	if (need === "nothing" && !decision?.status) return null;
+	// A connector call's input was compared with what was recorded above.
+	if (
+		!connectorUse &&
+		decision?.status === "allowed" &&
+		!sameRecordedInput(name, decision.executionInput ?? decision.input, argumentsToApprove, {
+			builtIn: true,
+		})
+	) {
+		return "refused";
+	}
+	if (
+		decision?.status !== "allowed" ||
+		!decision.decidedBy ||
+		(connectorUse && connectorApprovalNeedsRefresh(connectorUse.access, decision.accessAtApproval))
+	) {
+		return "needed";
+	}
+	return decision.decidedBy;
+}
 
 const inputTargetFields = {
 	"automations.list": ["projectId"],

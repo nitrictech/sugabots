@@ -1,4 +1,6 @@
-import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
+import type { ToolApprovalConflict } from "@sugabots/contracts/errors/approvals";
+import type { ConnectorToolsUnavailable } from "@sugabots/contracts/errors/connectors";
+import type { ActionForbidden } from "@sugabots/contracts/errors/proofs";
 import { approvalsContracts } from "@sugabots/contracts/operations/approvals";
 import { Effect } from "effect";
 import { Turns } from "../../chats/turns/turns.ts";
@@ -15,23 +17,47 @@ import { defineOperation } from "../operation.ts";
  * authority, in the decision's transaction; the turn then reads what became
  * of it.
  */
-export const decide = defineOperation(approvalsContracts["approvals.decide"], (principal, input) =>
-	named(principal, input.toolCallId, (principal, call) =>
-		Effect.gen(function* () {
-			const isMember = yield* proveIsMember(principal);
-			const workspace = yield* workspaceOfApproval(isMember, call.value);
-			if (!workspace) return yield* new ResourceHidden({ resource: "approval" });
-			const controls = yield* Turns.Controls;
-			const network = yield* ComputerNetwork.Service;
-			return yield* underWorkspaceShare(
-				workspace,
-				Effect.gen(function* () {
-					const canDecide = yield* proveCanDecide(isMember, call);
-					return yield* controls.decide(isMember, canDecide, input.decision, (approver) =>
-						network.grantHostRequest(isMember, approver),
-					);
-				}),
-			);
-		}),
-	),
-);
+export const makeDecide = <R, ConnectorRequirements>(
+	checkApprovalPermission: (
+		member: string,
+		call: Turns.ApprovalCall,
+		executionNumber: number,
+	) => Effect.Effect<ToolApprovalConflict["reason"], ActionForbidden, R>,
+	checkConnector: (
+		member: string,
+		call: Turns.ApprovalCall,
+		executionNumber: number,
+	) => Effect.Effect<
+		ToolApprovalConflict["reason"],
+		ActionForbidden | ConnectorToolsUnavailable,
+		ConnectorRequirements
+	>,
+) =>
+	defineOperation(approvalsContracts["approvals.decide"], (principal, input) =>
+		named(principal, input.toolCallId, (principal, call) =>
+			Effect.gen(function* () {
+				const isMember = yield* proveIsMember(principal);
+				const canDecide = yield* proveCanDecide(isMember, call);
+				const controls = yield* Turns.Controls;
+				const network = yield* ComputerNetwork.Service;
+				return yield* controls.decide(
+					isMember,
+					canDecide,
+					input.approvalId,
+					input.decision,
+					(approver, call, executionNumber) =>
+						approver.rule === "computerRequest"
+							? network.grantHostRequest(isMember, approver).pipe(
+									Effect.as(undefined),
+									Effect.catchTags({
+										NoComputerProvider: () => Effect.succeed("noComputerProvider" as const),
+										ApprovalRefused: () => Effect.succeed("computerUseChanged" as const),
+										ComputerHostBlocked: () => Effect.succeed("hostBlocked" as const),
+									}),
+								)
+							: checkApprovalPermission(isMember.member, call, executionNumber),
+					(call, executionNumber) => checkConnector(isMember.member, call, executionNumber),
+				);
+			}),
+		),
+	);

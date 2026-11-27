@@ -1,35 +1,58 @@
 import type { JsonValue, ToolApprovalStatus } from "@sugabots/contracts";
 import { connectorToolKey, HOST_REQUEST_TOOL } from "@sugabots/contracts";
+import { ApprovalRefused } from "@sugabots/contracts/errors/proofs";
 import type { InputOf } from "@sugabots/contracts/operations";
-import { and, eq } from "drizzle-orm";
-import { Effect } from "effect";
+import { jsonSchema, tool } from "ai";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { Effect, Redacted } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
 	seedBot,
+	seedComputer,
 	seedConnector,
 	seedMember,
 	seedMessage,
 	seedProject,
 	seedProjectChat,
 	seedTurnAnswering,
+	seedWorkspace,
+	setRole,
 } from "../authentication/seed.test-support.ts";
 import { turnFacts } from "../authentication/turn-facts.ts";
+import { offerAugmentationTools } from "../chats/tools/augmentations.ts";
+import { ConnectorCatalog, offeredTool } from "../chats/tools/connector-catalog.ts";
+import { Turns } from "../chats/turns/turns.ts";
+import { Computers } from "../computers/computers.ts";
+import { inMemoryComputers } from "../computers/testing.ts";
 import { query } from "../database/database.ts";
-import { connector, projectMember, toolCall, turn } from "../database/schema.ts";
+import {
+	computer,
+	computerProvider,
+	connector,
+	projectMember,
+	toolCall,
+	turn,
+} from "../database/schema.ts";
 import { closeDatabase, onDatabase, runOnPostgres } from "../database/testing.ts";
+import { callTool } from "../operations/connectors/call-tool.ts";
 import { ApprovalCheckReached, type Call } from "../operations/operation.ts";
 import type { Principal } from "../principal.ts";
+import { ConnectorCalls } from "../providers/connectors/connector-calls.ts";
+import { unimplemented } from "../testing.ts";
 import {
 	type ApprovalRule,
 	approvalNeed,
 	approvalRule,
 	type OrdinaryApproval,
 	proveApproved,
+	proveComputerUseApproved,
 	proveConnectorApproved,
 } from "./approved.ts";
 import { approvalAudience } from "./approvers.ts";
 import { proveCanDecide } from "./can-decide.ts";
+import { proveCanUseChatComputer } from "./can-use-computer.ts";
 import { proveCanUseConnector } from "./can-use-connector.ts";
+import { proveConnectorCall } from "./connector-call.ts";
 import { proveEndsTurn } from "./ends-turn.ts";
 import { proveIsMember } from "./is-member.ts";
 import { named } from "./proof.ts";
@@ -525,6 +548,634 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			expect(await send("create", "pending")).toBe("ApprovalNeeded");
 			expect(await send("remove", null)).toBe("ApprovalRefused");
 			expect(await send("create", "allowed")).toBe("ok");
+		});
+
+		it("reads a connector tool's access as each call starts, not as it was when the call was recorded", async () => {
+			const { a } = world;
+			const edsBot = await as.botFor(a.ed, a.pub.id, a.chat);
+			const connectorId = await seedConnector(a.workspace, a.project, {
+				tools: [{ name: "list", description: null, readOnly: true, destructive: null }],
+			});
+			const [installed] = await onDatabase((db) =>
+				db.select().from(connector).where(eq(connector.id, connectorId)),
+			);
+			if (!installed) throw new Error("No connector");
+			const callId = await seedApprovalCall(edsBot, {
+				tool: connectorToolKey(installed.handle, "list"),
+				input,
+			});
+			await onDatabase((db) =>
+				db
+					.update(toolCall)
+					.set({
+						status: "running",
+						approvalStatus: null,
+						connectorId,
+						connectorRevision: installed.configurationRevision,
+						remoteToolName: "list",
+						sentInExecution: edsBot.executionNumber,
+						writeOrDelete: false,
+					})
+					.where(eq(toolCall.id, callId)),
+			);
+			const starts = async (access: "allow" | "ask" | "off") => {
+				await onDatabase((db) =>
+					db
+						.update(connector)
+						.set({ toolAccess: { list: access } })
+						.where(eq(connector.id, connectorId)),
+				);
+				return outcome(
+					named(
+						edsBot,
+						toolCallOf(callId),
+						connectorId,
+						edsBot.turn,
+						{ connectorId, tool: "list", arguments: input },
+						(principal, call, connector, turn, input) =>
+							Effect.gen(function* () {
+								const use = yield* proveCanUseConnector(principal, connector, "list");
+								yield* proveConnectorApproved(principal, call, input, turn, use);
+							}),
+					),
+				);
+			};
+			expect(await starts("allow")).toBe("ok");
+			expect(await starts("ask")).toBe("ApprovalNeeded");
+			expect(await starts("off")).toBe("ApprovalRefused");
+		});
+
+		it("searches only connector tools that are still available in the project", async () => {
+			const { a } = world;
+			const acting = await as.botFor(a.ed, a.pub.id, a.chat);
+			const described = {
+				name: "list_routes",
+				readOnly: true,
+				destructive: null,
+				description: "List delivery routes",
+			};
+			const invoices = Array.from({ length: 100 }, (_, index) => ({
+				...described,
+				name: `view_invoice_${index}`,
+				description: "View an invoice",
+			}));
+			const own = await seedConnector(a.workspace, a.pub.defaultProject, { tools: [described] });
+			const local = await seedConnector(a.workspace, a.project, {
+				tools: [described, ...invoices],
+			});
+			await seedProjectBotConnector(a.workspace, a.project, a.pub.id, own);
+			const installed = await onDatabase((db) =>
+				db
+					.select()
+					.from(connector)
+					.where(inArray(connector.id, [own, local])),
+			);
+			const tools = Object.fromEntries(
+				installed.flatMap((row) =>
+					row.tools.map((description) =>
+						offeredTool(
+							{ ...row, connectorId: row.id },
+							description,
+							tool({
+								description: description.description ?? "",
+								inputSchema: jsonSchema({ type: "object" }),
+							}),
+						),
+					),
+				),
+			);
+			const calls = ConnectorCalls.from({
+				...ConnectorCatalog.none,
+				forTurn: () =>
+					Effect.succeed({
+						tools,
+						refreshForApproval: new Map(),
+						unavailable: [],
+						signInExpired: [],
+						instructions: {},
+						addable: [],
+						fromProjectAndBot: true,
+						close: async () => {},
+					}),
+			});
+			await runOnPostgres(
+				calls.offer(
+					acting,
+					{ projectId: a.project, ownProjectId: a.pub.defaultProject },
+					{
+						files: { read: () => Effect.die("Search does not read files") },
+						computer: undefined,
+						computerSignsIn: false,
+					},
+				),
+			);
+			const search = (query: string) =>
+				runOnPostgres(
+					Effect.gen(function* () {
+						const database = yield* Database;
+						let reads = 0;
+						const result = yield* searchTools.run(acting, { query }, { kind: "request" }).pipe(
+							Effect.provideService(ConnectorCalls.Service, calls),
+							Effect.provideService(Database, {
+								...database,
+								execute: (run) => {
+									reads += 1;
+									return database.execute(run);
+								},
+							}),
+						);
+						expect(reads).toBeLessThanOrEqual(10);
+						return result;
+					}),
+				);
+			const keyFor = (id: string, name = described.name) => {
+				const row = installed.find((row) => row.id === id);
+				if (!row) throw new Error("Expected an installed connector");
+				return connectorToolKey(row.handle, name);
+			};
+			const ownTool = keyFor(own);
+			const localTool = keyFor(local);
+			expect(await search("list_routes")).toMatchObject({
+				tools: expect.arrayContaining([
+					expect.objectContaining({ tool: ownTool, inputSchema: { type: "object" } }),
+					expect.objectContaining({ tool: localTool, inputSchema: { type: "object" } }),
+				]),
+			});
+
+			await onDatabase((db) =>
+				db.delete(projectBotConnector).where(eq(projectBotConnector.connectorId, own)),
+			);
+			expect(await search("list_routes")).toMatchObject({
+				tools: [expect.objectContaining({ tool: localTool })],
+			});
+			expect(await search("zxqwvv")).toMatchObject({ catalog: expect.stringContaining(localTool) });
+			expect(await search("zxqwvv")).toMatchObject({
+				catalog: expect.not.stringContaining(ownTool),
+			});
+
+			await onDatabase((db) =>
+				db
+					.update(connector)
+					.set({ toolAccess: { list_routes: "off" } })
+					.where(eq(connector.id, local)),
+			);
+			expect(await search("list_routes")).toMatchObject({ tools: [] });
+			expect(await search("view_invoice_0")).toMatchObject({
+				tools: expect.arrayContaining([
+					expect.objectContaining({ tool: keyFor(local, "view_invoice_0") }),
+				]),
+			});
+			await onDatabase((db) =>
+				db
+					.update(connector)
+					.set({ toolAccess: {}, configurationRevision: 99 })
+					.where(eq(connector.id, local)),
+			);
+			expect(await search("list_routes")).toMatchObject({ tools: [] });
+		});
+
+		it("keeps a decision made before its approver was demoted", async () => {
+			const { a } = world;
+			const { principal, run, turnId } = await as.run(a.workspace, a.project, a.pub.id);
+			const approver = await seedMember(a.workspace, "admin");
+			const allowed = await seedApprovalCall(
+				{ chat: run.chat, turn: turnId, bot: a.pub.id },
+				{ status: "allowed", decidedBy: approver },
+			);
+			expect(await approved(principal, toolCallOf(allowed), always, input)).toBe("ok");
+			await setRole(a.workspace, approver, "editor");
+			expect(await approved(principal, toolCallOf(allowed), always, input)).toBe("ApprovalNeeded");
+		});
+
+		it("lets a turn end while GitHub resolves an approval target", async () => {
+			const { a } = world;
+			const principal = await as.botFor(a.ed, a.pub.id, a.chat);
+			const tool = "open_pull_request";
+			const connectorId = await seedConnector(a.workspace, a.project, {
+				toolAccess: { [tool]: "ask" },
+				github: { appCredentialEncrypted: "unused" },
+			});
+			const input = { connectorId, tool, arguments: { repository: "acme/web" } };
+			const lookupStarted = Promise.withResolvers<void>();
+			const baseBranch = Promise.withResolvers<string>();
+			const approval = runOnPostgres(
+				named(
+					principal,
+					principal.turn,
+					connectorId,
+					{ kind: "approvalCheck" } as Call,
+					input,
+					(acting, turnId, connector, calling, input) =>
+						Effect.gen(function* () {
+							const running = yield* proveRunsTurn(acting, turnId);
+							yield* proveConnectorCall(running, connector, calling, input, {
+								revision: 1,
+								described: { name: tool, readOnly: false, destructive: false },
+								usesComputer: false,
+								resolveApprovalTargets: () =>
+									Effect.tryPromise({
+										try: async () => {
+											lookupStarted.resolve();
+											return { gitHubBaseBranch: await baseBranch.promise };
+										},
+										catch: () => new ApprovalRefused(),
+									}),
+							});
+						}),
+				),
+			);
+			void approval.catch(() => {});
+			try {
+				await Promise.race([lookupStarted.promise, approval]);
+				await onDatabase((db) =>
+					db
+						.update(turn)
+						.set({ status: "done", finishedAt: new Date() })
+						.where(sql`${turn.id} = (select id from ${turn}
+							where ${turn.id} = ${principal.turn} for update nowait)`),
+				);
+			} finally {
+				baseBranch.resolve("main");
+				await approval.catch(() => {});
+			}
+			await expect(approval).rejects.toMatchObject({ _tag: "TurnEnded" });
+		});
+
+		it("binds a connector upload to the approved machine and checks the one actually opened", async () => {
+			const workspaceId = await seedWorkspace();
+			const asker = await seedMember(workspaceId, "editor");
+			const bot = await seedBot(workspaceId, { createdById: asker, usesComputer: true });
+			const projectId = bot.defaultProject;
+			const record = await seedComputer(workspaceId, projectId);
+			const [machine] = await onDatabase((db) =>
+				db.select().from(computer).where(eq(computer.id, record)),
+			);
+			if (!machine) throw new Error("Missing computer");
+			await onDatabase((db) =>
+				db
+					.update(computerProvider)
+					.set({ enabled: true })
+					.where(eq(computerProvider.id, machine.computerProviderId)),
+			);
+			const acting = await as.botFor(
+				asker,
+				bot.id,
+				await seedProjectChat(workspaceId, projectId, asker),
+			);
+			const connectorId = await seedConnector(workspaceId, projectId, {
+				toolAccess: { upload_file: "ask" },
+			});
+			const url = "https://mcp.linear.app/mcp";
+			const [installed] = await onDatabase((db) =>
+				db.update(connector).set({ url }).where(eq(connector.id, connectorId)).returning(),
+			);
+			if (!installed) throw new Error("Missing connector");
+
+			const read: string[] = [];
+			const uploaded: Uint8Array[] = [];
+			const content = new Uint8Array([1, 2, 3]);
+			const computers = await Effect.runPromise(
+				Computers.Service.pipe(Effect.provide(inMemoryComputers().layer)),
+			);
+			const provider = computers.forAccess({
+				provider: "opensandbox",
+				baseUrl: "https://computers.example.com",
+				image: "debian",
+				apiKey: Redacted.make("unused"),
+				size: { cpuCount: 1, memoryGiB: 1 },
+				networkMode: "open",
+			});
+			const providerComputer = await Effect.runPromise(
+				provider.create({
+					workName: "uploads",
+					labels: {},
+					reach: { kind: "open", blockedHosts: [] },
+				}),
+			);
+			let openedMachine = machine.providerComputerId;
+			const side = {
+				chatId: acting.chat,
+				files: { read: () => Effect.die("Unexpected chat file read") },
+				run: Effect.runPromise,
+				computer: {
+					place: { folder: "/workspace/chat", home: "/workspace/home" },
+					run: Effect.runPromise,
+					open: async () => ({
+						record,
+						providerId: machine.computerProviderId,
+						arrival: "running" as const,
+						madeInStep: false,
+						computer: {
+							...providerComputer,
+							id: openedMachine,
+							readFile: (path: string, maxBytes: number) =>
+								Effect.sync(() => {
+									read.push(path);
+									return { content: content.subarray(0, maxBytes), sizeBytes: content.byteLength };
+								}),
+						},
+					}),
+				},
+				upload: {
+					for: () => async (_url: Parameters<typeof fetch>[0], init?: RequestInit) => {
+						uploaded.push(init?.body as Uint8Array);
+						return new Response(null, { status: 200 });
+					},
+				},
+			};
+			const tools = offerAugmentationTools(
+				{
+					connectorId,
+					handle: installed.handle,
+					kind: "mcp",
+					url,
+					auth: "header",
+					headers: {},
+					toolAccess: installed.toolAccess,
+					configurationRevision: installed.configurationRevision,
+					configurationUpdatedAt: installed.updatedAt,
+					toolDefinitionsFingerprint: null,
+				},
+				[],
+				side,
+			);
+			const calls = ConnectorCalls.from({
+				...ConnectorCatalog.none,
+				forTurn: () =>
+					Effect.succeed({
+						tools,
+						refreshForApproval: new Map(),
+						unavailable: [],
+						signInExpired: [],
+						instructions: {},
+						addable: [],
+						fromProjectAndBot: false,
+						close: async () => {},
+					}),
+			});
+			await runOnPostgres(
+				calls.offer(
+					acting,
+					{ projectId, ownProjectId: projectId },
+					{
+						...side,
+						computerSignsIn: false,
+					},
+				),
+			);
+			const args = {
+				path: "report.txt",
+				uploadUrl: "https://storage.googleapis.com/uploads.linear.app/example",
+				headers: {},
+			};
+			const input = { connectorId, tool: "upload_file", arguments: args };
+			const call = (call: Call) =>
+				callTool
+					.run(acting, input, call)
+					.pipe(
+						Effect.provideService(ConnectorCalls.Service, calls),
+						Effect.provide(unimplemented(Turns.Records.Service, { markActed: () => Effect.void })),
+					);
+			const checked = await runOnPostgres(
+				call({ kind: "approvalCheck" }).pipe(
+					Effect.catchTag("ApprovalNeeded", (error) => Effect.succeed(error)),
+				),
+			);
+			if (!(checked instanceof ApprovalCheckReached))
+				throw new Error("Approval check did not reach approval");
+			const approved = await seedApprovalCall(acting, {
+				tool: connectorToolKey(installed.handle, input.tool),
+				status: "allowed",
+				decidedBy: asker,
+				input: args,
+			});
+			await onDatabase((db) =>
+				db
+					.update(toolCall)
+					.set({
+						status: "running",
+						approvalResolvedTargets: checked.details.resolvedTargets ?? null,
+						approvalConnectorAccess: "ask",
+						connectorId,
+						connectorRevision: installed.configurationRevision,
+						remoteToolName: input.tool,
+						sentInExecution: acting.executionNumber,
+						writeOrDelete: true,
+					})
+					.where(eq(toolCall.id, approved)),
+			);
+
+			expect(await runOnPostgres(call(toolCallOf(approved)))).toMatchObject({ status: "uploaded" });
+			expect(uploaded).toEqual([content]);
+			expect(read).toEqual(["/workspace/chat/report.txt", "/workspace/chat/report.txt"]);
+
+			openedMachine = Computers.ComputerId("replacement");
+			await expect(runOnPostgres(call(toolCallOf(approved)))).rejects.toMatchObject({
+				_tag: "ApprovalNeeded",
+			});
+			expect(uploaded).toHaveLength(1);
+			expect(read).toHaveLength(2);
+
+			await onDatabase((db) =>
+				db
+					.update(computer)
+					.set({ providerComputerId: openedMachine })
+					.where(eq(computer.id, record)),
+			);
+			expect(await outcome(call(toolCallOf(approved)))).toBe("ApprovalNeeded");
+		});
+
+		it("takes an approval to work on a computer as covering only the machine it was on", async () => {
+			const { a } = world;
+			const computerBot = await seedBot(a.workspace, { createdById: a.ed, usesComputer: true });
+			const project = await seedProject(a.workspace, {
+				leadBotId: computerBot.id,
+				members: [a.ed],
+			});
+			const computerId = await seedComputer(a.workspace, project);
+			const edsBot = await as.botFor(
+				a.ed,
+				computerBot.id,
+				await seedProjectChat(a.workspace, project, a.ed),
+			);
+			const rule = approvalRule("computers.runCommand");
+			const command = { command: "make deploy", timeout_seconds: 60 };
+			const approvedFor = (call: Call) =>
+				named(edsBot, edsBot.chat, call, command, (principal, chat, call, input) =>
+					Effect.gen(function* () {
+						const canUse = yield* proveCanUseChatComputer(principal, chat);
+						yield* proveComputerUseApproved(principal, call, rule, input, canUse);
+					}),
+				);
+			const checked = await runOnPostgres(
+				approvedFor({ kind: "approvalCheck" }).pipe(
+					Effect.flip,
+					Effect.map((reached) =>
+						reached instanceof ApprovalCheckReached ? reached.details : undefined,
+					),
+				),
+			);
+			const allowed = await seedApprovalCall(edsBot, {
+				tool: rule.tool,
+				status: "allowed",
+				decidedBy: a.ed,
+				input: command,
+			});
+			await onDatabase((db) =>
+				db
+					.update(toolCall)
+					.set({ approvalResolvedTargets: checked?.resolvedTargets ?? null })
+					.where(eq(toolCall.id, allowed)),
+			);
+			expect(await outcome(approvedFor(toolCallOf(allowed)))).toBe("ok");
+
+			// Its provider recovered it onto another machine, under the same record.
+			await onDatabase((db) =>
+				db
+					.update(computer)
+					.set({ providerComputerId: "another-machine" as Computers.ComputerId })
+					.where(eq(computer.id, computerId)),
+			);
+			expect(await outcome(approvedFor(toolCallOf(allowed)))).toBe("ApprovalNeeded");
+		});
+
+		it("needs a fresh browser approval after a tab change or a reload at the same URL", async () => {
+			const { a } = world;
+			const computerBot = await seedBot(a.workspace, { createdById: a.ed, usesComputer: true });
+			const project = await seedProject(a.workspace, {
+				leadBotId: computerBot.id,
+				members: [a.ed],
+			});
+			await seedComputer(a.workspace, project);
+			const edsBot = await as.botFor(
+				a.ed,
+				computerBot.id,
+				await seedProjectChat(a.workspace, project, a.ed),
+			);
+			const rule = approvalRule("computers.useBrowser");
+			const input = { tool: "browser_click", arguments: { target: "Submit" } };
+			let browserTab = "tab-1";
+			let browserDocument = "document-1";
+			const approvedFor = (call: Call) =>
+				named(edsBot, edsBot.chat, call, input, (principal, chat, call, approvedInput) =>
+					Effect.gen(function* () {
+						const canUse = yield* proveCanUseChatComputer(principal, chat);
+						yield* proveComputerUseApproved(
+							principal,
+							call,
+							rule,
+							approvedInput,
+							canUse,
+							Effect.sync(() => ({
+								computer: canUse.computer,
+								machine: canUse.machine,
+								provider: canUse.provider,
+								browserTab,
+								browserDocument,
+								browserUrl: "https://example.com/checkout",
+							})),
+						);
+					}),
+				);
+			const checked = await runOnPostgres(
+				approvedFor({ kind: "approvalCheck" }).pipe(
+					Effect.flip,
+					Effect.map((reached) =>
+						reached instanceof ApprovalCheckReached ? reached.details : undefined,
+					),
+				),
+			);
+			const allowed = await seedApprovalCall(edsBot, {
+				tool: input.tool,
+				status: "allowed",
+				decidedBy: a.ed,
+				input: input.arguments,
+			});
+			await onDatabase((db) =>
+				db
+					.update(toolCall)
+					.set({ approvalResolvedTargets: checked?.resolvedTargets ?? null })
+					.where(eq(toolCall.id, allowed)),
+			);
+			expect(await outcome(approvedFor(toolCallOf(allowed)))).toBe("ok");
+
+			browserTab = "tab-2";
+			expect(await outcome(approvedFor(toolCallOf(allowed)))).toBe("ApprovalNeeded");
+
+			browserTab = "tab-1";
+			browserDocument = "document-2";
+			expect(await outcome(approvedFor(toolCallOf(allowed)))).toBe("ApprovalNeeded");
+		});
+
+		it("requires a fresh approval after a provider change before a computer is made", async () => {
+			const { a } = world;
+			const computerBot = await seedBot(a.workspace, { usesComputer: true });
+			const project = await seedProject(a.workspace, {
+				leadBotId: computerBot.id,
+				members: [a.ed],
+			});
+			const edsBot = await as.botFor(
+				a.ed,
+				computerBot.id,
+				await seedProjectChat(a.workspace, project, a.ed),
+			);
+			const rule = approvalRule("computers.runCommand");
+			const command = { command: "ls", timeout_seconds: 30 };
+			const approvedFor = (call: Call) =>
+				named(edsBot, edsBot.chat, call, command, (principal, chat, call, input) =>
+					Effect.gen(function* () {
+						const canUse = yield* proveCanUseChatComputer(principal, chat);
+						yield* proveComputerUseApproved(principal, call, rule, input, canUse);
+					}),
+				);
+			const provider = (enabled: boolean) =>
+				onDatabase((db) =>
+					db
+						.insert(computerProvider)
+						.values({
+							workspaceId: a.workspace,
+							enabled,
+							settings: {
+								builtIn: "opensandbox",
+								serverUrl: "http://computers.test",
+								image: "debian",
+							},
+						})
+						.returning({ id: computerProvider.id }),
+				);
+			const [first] = await provider(true);
+			const [second] = await provider(false);
+			if (!first || !second) throw new Error("fixture");
+			const checked = await runOnPostgres(approvedFor({ kind: "approvalCheck" }).pipe(Effect.flip));
+			if (!(checked instanceof ApprovalCheckReached)) throw checked;
+			const allowed = await seedApprovalCall(edsBot, {
+				tool: rule.tool,
+				status: "allowed",
+				decidedBy: a.ed,
+				input: command,
+			});
+			await onDatabase((db) =>
+				db
+					.update(toolCall)
+					.set({ approvalResolvedTargets: checked.details.resolvedTargets })
+					.where(eq(toolCall.id, allowed)),
+			);
+			expect(await outcome(approvedFor(toolCallOf(allowed)))).toBe("ok");
+
+			await onDatabase((db) =>
+				db
+					.update(computerProvider)
+					.set({ enabled: false })
+					.where(eq(computerProvider.id, first.id)),
+			);
+			await onDatabase((db) =>
+				db
+					.update(computerProvider)
+					.set({ enabled: true })
+					.where(eq(computerProvider.id, second.id)),
+			);
+
+			expect(await outcome(approvedFor(toolCallOf(allowed)))).toBe("ApprovalNeeded");
 		});
 
 		it("makes a personal bot ask its creator before any change, and before every call of a run from outside", async () => {

@@ -521,6 +521,49 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			).toEqual([{ purpose: "compaction", bot_id: null, chat_id: legacy.threads.trip, usd: 0.25 }]);
 		});
 
+		it("keeps historical system usage in the ledger and monthly totals", async () => {
+			expect(
+				await upgraded.rows(
+					`select purpose, bot_id, chat_id, cost_usd::float8 as usd from model_request where id = $1`,
+					[legacy.facilitationRequest],
+				),
+			).toEqual([
+				{ purpose: "legacy-facilitation", bot_id: null, chat_id: legacy.threads.trip, usd: 0.125 },
+			]);
+			const member = await upgraded.signIn(legacy.members.sam);
+			const usage = await upgraded.run(
+				usageMonth
+					.run(member, { workspace: legacy.workspace, month: "2026-10" }, { kind: "request" })
+					.pipe(Effect.provide(Usage.layer)),
+			);
+			expect(usage.systemBots).toEqual({ usd: 0.375, unknownCostRequests: 0 });
+			expect(usage.usd).toBe(0.875);
+		});
+
+		it("cancels waiting turns, replies and approvals when discarding their checkpoints", async () => {
+			expect(
+				await upgraded.rows(
+					`select turn.status, turn.end_requested, turn.checkpoint, message.status as reply_status,
+					tool_call.status as call_status, tool_call.approval_status, tool_call.error,
+					tool_call.approval_closed_because
+					from turn join message on message.turn_id = turn.id
+					join tool_call on tool_call.turn_id = turn.id where turn.id = $1`,
+					[WAITING_TURN],
+				),
+			).toEqual([
+				{
+					status: "cancelled",
+					end_requested: "interrupted",
+					checkpoint: null,
+					reply_status: "cancelled",
+					call_status: "failed",
+					approval_status: "denied",
+					approval_closed_because: "botStopped",
+					error: "Turn cancelled",
+				},
+			]);
+		});
+
 		it("serves every file's bytes from where the file is read now", async () => {
 			const files = await upgraded.rows<{ id: string; chat_id: string }>(
 				`select id, chat_id from file`,

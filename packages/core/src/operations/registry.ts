@@ -1,17 +1,35 @@
 export * as Operations from "./registry.ts";
 
-import type {
-	FailureOf,
-	InputOf,
-	LongRunningOperationName,
-	OperationContracts,
-	OperationName,
-	OutputOf,
-	RequestOperationName,
+import { TriggerSetInSettings } from "@sugabots/contracts/errors/automations";
+import { BotNotPublic, PersonalBotInProject } from "@sugabots/contracts/errors/projects";
+import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
+import { WebToolOff } from "@sugabots/contracts/errors/web";
+import {
+	botLoopTools,
+	type FailureOf,
+	type InputOf,
+	type LongRunningOperationName,
+	type OperationContracts,
+	type OperationName,
+	type OutputOf,
+	operationContracts,
+	type RequestOperationName,
 } from "@sugabots/contracts/operations";
 import type { DomainError } from "@sugabots/errors";
 import { Context, Effect, Layer, Scope } from "effect";
 import type { Principal } from "../principal.ts";
+import { type ComputerApprovalTarget, computerApprovalTarget } from "../proofs/approved.ts";
+import { automationWasRemoved } from "../proofs/automation-in-turn.ts";
+import { ComputerUseOff, proveCanUseChatComputer } from "../proofs/can-use-computer.ts";
+import {
+	checkConnectorApprovalPermission,
+	checkConnectorCallSettings,
+	proveCanReachConnector,
+} from "../proofs/can-use-connector.ts";
+import { briefRecipientChanged } from "../proofs/may-brief.ts";
+import { named } from "../proofs/proof.ts";
+import { ToolSwitchedOff } from "../proofs/tool-switches.ts";
+import { ConnectorCalls } from "../providers/connectors/connector-calls.ts";
 import { processLayer, Tier } from "../tiers.ts";
 import { approvalsOperations } from "./approvals/index.ts";
 import { automationsOperations } from "./automations/index.ts";
@@ -23,7 +41,15 @@ import { connectorsOperations } from "./connectors/index.ts";
 import { eventsOperations } from "./events/index.ts";
 import { filesOperations } from "./files/index.ts";
 import { notificationsOperations } from "./notifications/index.ts";
-import type { Call, LongRunningOperation, Operation, Running, ServicesOf } from "./operation.ts";
+import {
+	type Call,
+	type LongRunningOperation,
+	type Operation,
+	type Running,
+	runToApproval,
+	type ServicesOf,
+	sameResolvedTargets,
+} from "./operation.ts";
 import { projectsOperations } from "./projects/index.ts";
 import { providersOperations } from "./providers/index.ts";
 import { scheduledWorkOperations } from "./scheduled-work.ts";
@@ -89,6 +115,177 @@ const operations = {
 	...eventsOperations,
 	...notificationsOperations,
 	...scheduledWorkOperations,
+};
+
+const offeredTools = botLoopTools(operationContracts);
+type ApprovalOperationName = (typeof offeredTools)[number]["operation"];
+type ApprovalServices = ServicesOf<(typeof operationsExceptDecide)[ApprovalOperationName]>;
+
+const checkConnectorApprovalSettings = (
+	member: string,
+	call: Turns.ApprovalCall & { readonly connectorId: string },
+) =>
+	Effect.gen(function* () {
+		const permission = yield* checkConnectorApprovalPermission(member, call);
+		return permission ?? (yield* checkConnectorCallSettings(call, call));
+	});
+
+const checkConnectorApprovalTarget = (
+	member: string,
+	call: Turns.ApprovalCall,
+	executionNumber: number,
+) =>
+	Effect.gen(function* () {
+		if (!call.connectorId) return;
+		const decoded = Schema.decodeUnknownResult(operationContracts["connectors.callTool"].input)({
+			connectorId: call.connectorId,
+			tool: call.remoteToolName,
+			arguments: call.executionInput ?? call.input,
+		});
+		if (decoded._tag === "Failure") return "connectorChanged" as const;
+		const principal = yield* principalForApprovalCheck(call.turnId, member, executionNumber);
+		const calls = yield* ConnectorCalls.Service;
+		const matches = yield* named(principal, call.connectorId, (principal, id) =>
+			Effect.gen(function* () {
+				const reach = yield* Effect.option(proveCanReachConnector(principal, id));
+				if (reach._tag === "None" || reach.value.revision !== call.connectorRevision) return false;
+				return yield* calls.checkApproval(
+					reach.value,
+					decoded.success.tool,
+					decoded.success.arguments,
+					call.approvalResolvedTargets,
+				);
+			}),
+		);
+		return matches ? undefined : ("connectorChanged" as const);
+	});
+
+const checkApprovalPermission = (
+	member: string,
+	call: Turns.ApprovalCall,
+	executionNumber: number,
+) =>
+	Effect.gen(function* () {
+		const forbidden = new ActionForbidden({ proof: "CanDecide" });
+		if (call.connectorId) {
+			const conflict = yield* checkConnectorApprovalSettings(member, {
+				...call,
+				connectorId: call.connectorId,
+			});
+			if (conflict) return conflict;
+			if (call.approvalResolvedTargets && "computer" in call.approvalResolvedTargets) {
+				const principal = yield* principalForApprovalCheck(call.turnId, member, executionNumber);
+				const target = yield* Effect.result(
+					named(principal, principal.chat, (principal, chat) =>
+						proveCanUseChatComputer(principal, chat).pipe(Effect.map(computerApprovalTarget)),
+					),
+				);
+				if (target._tag === "Success")
+					return checkComputerApprovalTarget(call.approvalResolvedTargets, target.success);
+				const conflict = computerApprovalFailure(target.failure);
+				if (conflict) return conflict;
+				return yield* forbidden;
+			}
+			return;
+		}
+
+		const { tool } = call;
+		const recordedInput = call.executionInput ?? call.input;
+		const browserTool = isBrowserTool(tool, true);
+		const name = browserTool
+			? "computers.useBrowser"
+			: offeredTools.find((offered) => offered.tool === tool)?.operation;
+		if (!name || name === "connectors.callTool") return yield* forbidden;
+		const decoded = Schema.decodeUnknownResult(operationContracts[name].input)(
+			browserTool ? { tool, arguments: recordedInput } : recordedInput,
+		);
+		if (decoded._tag === "Failure") return yield* forbidden;
+
+		const principal = yield* principalForApprovalCheck(call.turnId, member, executionNumber);
+		const operation: RegisteredOperation<ApprovalServices> = operationsExceptDecide[name];
+		const result = yield* Effect.result(
+			runToApproval((check) => operation.run(principal, decoded.success as never, check), {
+				kind: "approvalCheck",
+				forDecision: { recordedTargets: call.approvalResolvedTargets },
+			}),
+		);
+		if (result._tag === "Failure") {
+			const computerConflict = computerApprovalFailure(result.failure);
+			if (computerConflict) return computerConflict;
+			if (
+				result.failure instanceof BotNotPublic ||
+				result.failure instanceof PersonalBotInProject ||
+				(result.failure instanceof ResourceHidden && result.failure.resource === "bot")
+			) {
+				if (name === "projects.addBot") return "botCanNoLongerJoinProject" as const;
+				if (name === "projects.create") return "botCanNoLongerLeadProject" as const;
+			}
+			if (result.failure instanceof ToolSwitchedOff || result.failure instanceof WebToolOff)
+				return "toolSwitchedOff" as const;
+			if (name === "automations.updateInChat" && result.failure instanceof TriggerSetInSettings)
+				return "automationRoutineChanged" as const;
+			if (
+				name === "automations.updateInChat" &&
+				result.failure instanceof ResourceHidden &&
+				result.failure.resource === "automation" &&
+				Schema.is(operationContracts["automations.updateInChat"].input)(decoded.success) &&
+				(yield* automationWasRemoved(principal, decoded.success.automationId))
+			)
+				return "automationRemoved" as const;
+			const approvedBot = call.approvalResolvedTargets?.bot;
+			if (
+				name === "chats.startBriefedChat" &&
+				approvedBot &&
+				result.failure instanceof ResourceHidden &&
+				Schema.is(operationContracts["chats.startBriefedChat"].input)(decoded.success) &&
+				(yield* briefRecipientChanged(principal, decoded.success.with, approvedBot))
+			)
+				return "briefDestinationChanged" as const;
+			return yield* forbidden;
+		}
+		const checked = result.success;
+		if (checked.computerTarget) {
+			const conflict = checkComputerApprovalTarget(
+				call.approvalResolvedTargets,
+				checked.computerTarget,
+			);
+			if (conflict) return conflict;
+		}
+		if (
+			checked.resolvedTargets &&
+			!sameResolvedTargets(call.approvalResolvedTargets, checked.resolvedTargets)
+		) {
+			if (name === "chats.startBriefedChat") return "briefDestinationChanged" as const;
+			if (checked.resolvedTargets.routineTimeZone !== call.approvalResolvedTargets?.routineTimeZone)
+				return "automationRoutineTimeZoneChanged" as const;
+			if (name === "automations.updateInChat") return "automationRoutineChanged" as const;
+			return yield* forbidden;
+		}
+		return undefined;
+	});
+
+function computerApprovalFailure(error: DomainError) {
+	return error instanceof ComputerUseOff ? ("computerUseChanged" as const) : undefined;
+}
+
+function checkComputerApprovalTarget(
+	recorded: ResolvedTargets | null,
+	current: ComputerApprovalTarget,
+) {
+	if (current.provider === null) return "noComputerProvider" as const;
+	if (
+		recorded?.provider !== current.provider ||
+		recorded?.computer !== current.computer ||
+		recorded?.machine !== current.machine
+	)
+		return "computerTargetChanged" as const;
+	return undefined;
+}
+
+/** Every operation's body, by name: exactly one for each registered contract. */
+const operations = {
+	...operationsExceptDecide,
+	"approvals.decide": makeDecide(checkApprovalPermission, checkConnectorApprovalTarget),
 } satisfies {
 	readonly [Name in OperationName]: Name extends LongRunningOperationName
 		? LongRunningOperation<OperationContracts[Name], unknown>

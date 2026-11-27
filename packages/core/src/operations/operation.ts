@@ -17,18 +17,48 @@
  * returns and fails with; the body's type must keep to it.
  */
 
+import { isDeepStrictEqual } from "node:util";
 import { ApprovalNeeded } from "@sugabots/contracts/errors/proofs";
 import type { OperationContract } from "@sugabots/contracts/operations";
 import { Effect, Schema, type Scope, type Stream } from "effect";
 import type { Principal } from "../principal.ts";
 
-/** Runs the operation's proofs up to Approved, before any write or provider call. */
+/** Runs an operation up to its approval proof. */
 export interface ApprovalCheck {
 	readonly kind: "approvalCheck";
+	/** A call plan checks reach and tool access before an approval request resolves connector targets. */
+	readonly deferConnectorTargets?: true;
+	/** Rechecks permissions for a pending decision after the turn has released its step. */
+	readonly forDecision?: { readonly recordedTargets: ResolvedTargets | null };
+}
+
+/**
+ * What a tool call's names and ids stood for as its approval was asked, by a
+ * name its operation gives each: an id, or null where it stood for nothing yet,
+ * such as a computer not made yet. Briefs also keep the display names the
+ * approver saw, so a later rename doesn't rewrite the request.
+ */
+export type ResolvedTargets = { readonly [name: string]: string | null };
+
+export function sameResolvedTargets(
+	recorded: ResolvedTargets | null | undefined,
+	current: ResolvedTargets | null | undefined,
+): boolean {
+	return isDeepStrictEqual(withoutBriefDisplayNames(recorded), withoutBriefDisplayNames(current));
+}
+
+function withoutBriefDisplayNames(
+	targets: ResolvedTargets | null | undefined,
+): ResolvedTargets | null {
+	if (!targets) return null;
+	const { briefBotName: _botName, briefProjectName: _projectName, ...binding } = targets;
+	return binding;
 }
 
 interface ApprovalCheckDetails {
 	readonly computerProjectId?: string;
+	/** What the call's names and ids stand for now, which its approval covers. */
+	readonly resolvedTargets?: ResolvedTargets;
 	readonly connectorAccess?: "allow" | "ask";
 	readonly writeOrDelete: boolean;
 }

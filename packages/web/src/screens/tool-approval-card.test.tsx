@@ -21,6 +21,7 @@ const bot = {
 function asking(
 	input: ToolCallPart["input"],
 	approval: ToolCallPart["approval"] = {
+		id: "approval-1",
 		status: "pending",
 		approvers: "chat",
 		decidedByName: null,
@@ -80,8 +81,135 @@ describe("an approval request", () => {
 		fireEvent.click(inCard(/^Allow/));
 
 		await waitFor(() => expect(approval).toHaveBeenCalled());
-		expect(approval.mock.calls[0]?.[0].payload).toEqual({ decision: "allow_once" });
+		expect(approval.mock.calls[0]?.[0].payload).toEqual({
+			approvalId: "approval-1",
+			decision: "allow_once",
+		});
 	});
+
+	it("allows the replacement request on the same tool call", async () => {
+		const first = asking({ team: "Platform" });
+		const { recorded } = show(first);
+		fireEvent.click(inCard(/^Allow/));
+		await waitFor(() => expect(inCard(/^Allow/).hasAttribute("disabled")).toBe(true));
+
+		recorded(
+			asking(
+				{ team: "Operations" },
+				{
+					id: "approval-2",
+					status: "pending",
+					approvers: "chat",
+					decidedByName: null,
+					decidedAt: null,
+				},
+			),
+		);
+		expect(inCard(/^Allow/).hasAttribute("disabled")).toBe(false);
+		expect(inCard(/^Deny/).hasAttribute("disabled")).toBe(false);
+		fireEvent.click(inCard(/^Allow/));
+		await waitFor(() =>
+			expect(client.api.approvals.decide).toHaveBeenLastCalledWith(
+				expect.objectContaining({
+					params: { toolCallId: first.id },
+					payload: { approvalId: "approval-2", decision: "allow_once" },
+				}),
+			),
+		);
+	});
+
+	it.each([
+		{
+			canApprove: true,
+			addressVisible: true,
+			revision: 2,
+			status: "pending",
+			showsDestination: true,
+		},
+		{
+			canApprove: false,
+			addressVisible: true,
+			revision: 2,
+			status: "pending",
+			showsDestination: false,
+		},
+		{
+			canApprove: true,
+			addressVisible: false,
+			revision: 2,
+			status: "pending",
+			showsDestination: false,
+		},
+		{
+			canApprove: true,
+			addressVisible: true,
+			revision: 3,
+			status: "pending",
+			showsDestination: false,
+		},
+		{
+			canApprove: true,
+			addressVisible: true,
+			revision: 3,
+			status: "allowed",
+			showsDestination: false,
+		},
+	] as const)(
+		"shows the recorded connector and respects destination access ($canApprove, $addressVisible, revision $revision, $status)",
+		async ({ canApprove, addressVisible, revision, status, showsDestination }) => {
+			const projectId = "0199a3a0-0000-7000-8000-000000000002";
+			const connectorId = "0199a3a0-0000-7000-8000-000000000003";
+			const url = "https://issues.example.com/mcp";
+			client.api.connectors.list.mockReturnValue(
+				Effect.succeed([
+					{
+						id: "0199a3a0-0000-7000-8000-000000000004",
+						name: "Project Linear",
+						enabled: false,
+						restricted: true,
+					},
+				]),
+			);
+			client.api.connectors.listProjectBots.mockReturnValue(
+				Effect.succeed([
+					{
+						id: connectorId,
+						name: "Bot Linear",
+						url: addressVisible ? url : null,
+						kind: "mcp",
+						addressRevision: 1,
+						configurationRevision: revision,
+						botId: "0199a3a0-0000-7000-8000-000000000005",
+						on: true,
+						addressChanged: false,
+					},
+				]),
+			);
+			show(
+				asking(
+					{ title: "Move the release" },
+					{
+						id: "approval-1",
+						status,
+						approvers: "chat",
+						decidedByName: null,
+						decidedAt: null,
+						connector: { id: connectorId, revision: 2 },
+					},
+				),
+				canApprove,
+				projectId,
+			);
+
+			await screen.findByText("Linear Handler wants to use Bot Linear");
+			expect(screen.queryByText(`Sends to ${url}`) !== null).toBe(showsDestination);
+			expect(
+				screen.queryByText(
+					"This connector changed after Linear Handler asked. Choosing Allow closes this request and tells Linear Handler why. Ask Linear Handler to try again.",
+				) !== null,
+			).toBe(status === "pending" && revision !== 2);
+		},
+	);
 
 	it("keeps the answer given until the turn records it, then announces it", async () => {
 		const { recorded } = show(asking({ team: "Platform" }));
@@ -93,6 +221,7 @@ describe("an approval request", () => {
 			...asking(
 				{ team: "Platform" },
 				{
+					id: "approval-1",
 					status: "allowed",
 					approvers: "chat",
 					decidedByName: "You",
@@ -125,7 +254,10 @@ describe("an approval request", () => {
 		fireEvent.click(inCard(/^Deny/));
 
 		await waitFor(() => expect(approval).toHaveBeenCalled());
-		expect(approval.mock.calls[0]?.[0].payload).toEqual({ decision: "deny" });
+		expect(approval.mock.calls[0]?.[0].payload).toEqual({
+			approvalId: "approval-1",
+			decision: "deny",
+		});
 	});
 
 	it("lays out every field, structured values as fields of their own", () => {
@@ -156,7 +288,10 @@ describe("an approval request", () => {
 		fireEvent.click(within(request).getByRole("button", { name: /^Allow/ }));
 
 		await waitFor(() => expect(approval).toHaveBeenCalled());
-		expect(approval.mock.calls[0]?.[0].payload).toEqual({ decision: "allow_once" });
+		expect(approval.mock.calls[0]?.[0].payload).toEqual({
+			approvalId: "approval-1",
+			decision: "allow_once",
+		});
 		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 	});
 
@@ -185,6 +320,7 @@ describe("an approval request", () => {
 				asking(
 					{ team: "Platform" },
 					{
+						id: "approval-1",
 						status,
 						approvers: "chat",
 						decidedByName: "Mia Chen",
