@@ -1542,17 +1542,17 @@ ALTER TABLE "project" ADD CONSTRAINT "project_default_of_bot_id_bot_id_fkey" FOR
 ALTER TABLE "message_reaction" ADD CONSTRAINT "message_reaction_one_reactor" CHECK (num_nonnulls("user_id", "bot_id") = 1);--> statement-breakpoint
 ALTER TABLE "project" ADD CONSTRAINT "project_default_led_by_its_bot" CHECK ("default_of_bot_id" is null or "lead_bot_id" = "default_of_bot_id");--> statement-breakpoint
 -- Each project is led by the first public bot added to it that is still there.
-UPDATE "project" AS p SET "lead_bot_id" = (
-	SELECT pb."bot_id"
+UPDATE "project" AS p SET "lead_bot_id" = leads."bot_id"
+FROM (
+	SELECT DISTINCT ON (pb."project_id") pb."project_id", pb."bot_id"
 	FROM "project_bot" pb
 	INNER JOIN "bot" b ON b."id" = pb."bot_id"
-	WHERE pb."project_id" = p."id"
-		AND b."visibility" = 'public'
+	WHERE b."visibility" = 'public'
 		AND b."system_bot_key" IS NULL
 		AND b."assistant_of" IS NULL
-	ORDER BY pb."created_at", pb."bot_id"
-	LIMIT 1
-);--> statement-breakpoint
+	ORDER BY pb."project_id", pb."created_at", pb."bot_id"
+) AS leads
+WHERE p."id" = leads."project_id";--> statement-breakpoint
 -- A project with no bot that could lead it, such as a `shared` `pod` people
 -- talked in without bots, is led by a bot made for it, one per workspace,
 -- with no model, so it answers nobody: those chats go on as they were until
@@ -1564,6 +1564,10 @@ DECLARE
 	suffix_number integer;
 	made uuid;
 BEGIN
+	CREATE TEMP TABLE "workspace_lead" (
+		"workspace_id" uuid PRIMARY KEY,
+		"bot_id" uuid NOT NULL
+	) ON COMMIT DROP;
 	FOR leaderless IN
 		SELECT DISTINCT "workspace_id" FROM "project" WHERE "lead_bot_id" IS NULL ORDER BY "workspace_id"
 	LOOP
@@ -1586,12 +1590,17 @@ BEGIN
 			'indigo', 'pill', 'public'
 		)
 		RETURNING "id" INTO made;
-		INSERT INTO "project_bot" ("workspace_id", "project_id", "bot_id")
-		SELECT "workspace_id", "id", made FROM "project"
-		WHERE "workspace_id" = leaderless.workspace_id AND "lead_bot_id" IS NULL;
-		UPDATE "project" SET "lead_bot_id" = made
-		WHERE "workspace_id" = leaderless.workspace_id AND "lead_bot_id" IS NULL;
+		INSERT INTO "workspace_lead" VALUES (leaderless.workspace_id, made);
 	END LOOP;
+	ANALYZE "workspace_lead";
+	WITH led_projects AS (
+		UPDATE "project" AS p SET "lead_bot_id" = lead."bot_id"
+		FROM "workspace_lead" AS lead
+		WHERE p."workspace_id" = lead."workspace_id" AND p."lead_bot_id" IS NULL
+		RETURNING p."workspace_id", p."id", p."lead_bot_id"
+	)
+	INSERT INTO "project_bot" ("workspace_id", "project_id", "bot_id")
+	SELECT "workspace_id", "id", "lead_bot_id" FROM led_projects;
 END $$;--> statement-breakpoint
 -- Nobody is a member of a default project, administrators included: whoever
 -- reaches its bot reaches it.
