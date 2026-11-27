@@ -279,108 +279,35 @@ export function FoldedRequest({ input }: { input: ToolCallPart["input"] }) {
 			<div
 				id={bodyId}
 				// Unfolded, it scrolls, so a keyboard needs to reach it.
-				tabIndex={foldable && open ? 0 : undefined}
+				tabIndex={open ? 0 : undefined}
 				style={FOLDED_HEIGHT_VARIABLE}
 				className={cn(
 					"focus-ring w-full min-w-0 border-border-dashed border-l-2 pl-2.5",
 					foldable && FOLDED_CLASSES_ON_PHONE,
 					folded && FOLDED_CLASSES,
-					foldable &&
-						open &&
+					open &&
 						"md:max-h-tool-input md:overflow-y-auto md:overscroll-contain md:pr-1.5 md:scrollbar-thin",
 				)}
 			>
 				<div ref={content}>
-					<RequestValue value={input} depth={0} />
+					{open ? <ExactRequest input={input} /> : <RequestValue value={input} depth={0} />}
 				</div>
 			</div>
-			{foldable && (
-				<Button
-					variant="link"
-					size="text"
-					aria-expanded={open}
-					aria-controls={bodyId}
-					onClick={() => setOpen(!open)}
-					className="gap-1 py-1.5 max-md:hidden"
-				>
-					{open ? "See less" : "See more"}
-					<ChevronDown
-						aria-hidden
-						className={cn("size-3 transition-transform", open && "rotate-180")}
-						strokeWidth={3}
-					/>
-				</Button>
-			)}
-		</div>
-	);
-}
-
-type ApprovalGitHub = NonNullable<ToolCallPart["approval"]>["gitHub"];
-type BriefDestination = NonNullable<ToolCallPart["approval"]>["briefDestination"];
-type RoutineChange = NonNullable<ToolCallPart["approval"]>["routineChange"];
-
-export function ApprovalDestination({
-	botName,
-	browserUrl,
-	gitHub,
-	briefDestination,
-	routineChange,
-	routineTimeZone,
-	connectorUrl,
-	connectorChanged,
-	waiting,
-}: {
-	botName: string;
-	browserUrl?: string | undefined;
-	gitHub?: ApprovalGitHub | undefined;
-	briefDestination?: BriefDestination;
-	routineChange?: RoutineChange;
-	routineTimeZone?: string | undefined;
-	connectorUrl?: string | null | undefined;
-	connectorChanged?: boolean | undefined;
-	/** Whether the request still waits for an answer, which the browser note is about. */
-	waiting?: boolean | undefined;
-}) {
-	if (waiting && connectorChanged) {
-		return (
-			<p className="m-0 pb-1.5 text-muted-foreground text-xs">
-				This connector changed after {botName} asked. Choosing Allow closes this request and tells{" "}
-				{botName} why. Ask {botName} to try again.
-			</p>
-		);
-	}
-	const address = browserUrl ?? connectorUrl;
-	const gitHubLines = gitHub && (gitHub.baseBranch || gitHub.reviewCommit);
-	const routineMessage = routineChangeMessage(routineChange);
-	if (!address && !gitHubLines && !briefDestination && !routineMessage && !routineTimeZone)
-		return null;
-	return (
-		<div className="space-y-1 pb-1.5 text-muted-foreground text-xs wrap-anywhere">
-			{briefDestination && (
-				<p className="m-0">
-					Starts a chat with {briefDestination.botName} in{" "}
-					{briefDestination.projectName ?? `${briefDestination.botName}'s own chats`}
-				</p>
-			)}
-			{routineMessage && <p className="m-0">{routineMessage}</p>}
-			{routineTimeZone && (
-				<p className="m-0">Runs in the {timeZonePlace(routineTimeZone)} time zone.</p>
-			)}
-			{address && (
-				<p className="m-0">
-					{browserUrl ? "On the page" : "Sends to"} {address}
-				</p>
-			)}
-			{browserUrl && waiting && (
-				<p className="m-0">
-					Allowing this lets {botName} act anywhere on this page, which may change before you
-					decide.
-				</p>
-			)}
-			{gitHub?.baseBranch && <p className="m-0">Base branch {gitHub.baseBranch}</p>}
-			{gitHub?.reviewCommit && (
-				<p className="m-0">Reviews commit {gitHub.reviewCommit.slice(0, 7)}</p>
-			)}
+			<Button
+				variant="link"
+				size="text"
+				aria-expanded={open}
+				aria-controls={bodyId}
+				onClick={() => setOpen(!open)}
+				className="gap-1 py-1.5 max-md:hidden"
+			>
+				{open ? "See less" : "See more"}
+				<ChevronDown
+					aria-hidden
+					className={cn("size-3 transition-transform", open && "rotate-180")}
+					strokeWidth={3}
+				/>
+			</Button>
 		</div>
 	);
 }
@@ -459,17 +386,6 @@ function ReviewSheet({
 				<ScrollArea className="min-h-0 flex-1">
 					<div className="flex flex-col gap-4 px-4 py-4">
 						<ReviewHeading step={step} bot={bot} headingId={headingId} />
-						<ApprovalDestination
-							botName={bot.name}
-							browserUrl={browserUrl}
-							gitHub={gitHub}
-							briefDestination={briefDestination}
-							routineChange={routineChange}
-							routineTimeZone={routineTimeZone}
-							connectorUrl={connectorUrl}
-							connectorChanged={connectorChanged}
-							waiting={waiting}
-						/>
 						<ExactRequest input={input} />
 					</div>
 				</ScrollArea>
@@ -575,7 +491,7 @@ export function Answer({
 type Fields = [string, unknown][];
 
 /** A value's named fields in order, or nothing when it is not a record of them. */
-export function parseFields(value: unknown): Fields | undefined {
+function parseFields(value: unknown): Fields | undefined {
 	if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
 	const fields = Object.entries(value);
 	return fields.length > 0 ? fields : undefined;
@@ -601,7 +517,7 @@ const ENTRIES_SHOWN = 10;
  * A value laid out for reading: a record as its fields, a list of records as
  * numbered entries, anything too deep to lay out as indented JSON.
  */
-export function RequestValue({ value, depth }: { value: unknown; depth: number }) {
+function RequestValue({ value, depth }: { value: unknown; depth: number }) {
 	const fields = parseFields(value);
 	if (fields && depth < MAX_DEPTH) return <FieldList fields={fields} depth={depth} />;
 	if (isRecordList(value) && depth < MAX_DEPTH) return <EntryList entries={value} depth={depth} />;
