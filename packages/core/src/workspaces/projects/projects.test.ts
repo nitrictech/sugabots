@@ -22,6 +22,7 @@ import type { InputOf, RequestOperationName } from "@sugabots/contracts/operatio
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { seedProjectChat } from "../../authentication/seed.test-support.ts";
 import { ProjectComputers } from "../../computers/project-computers.ts";
 import { recordingFirstComputer } from "../../computers/testing.ts";
 import { query } from "../../database/database.ts";
@@ -31,7 +32,9 @@ import {
 	computer,
 	computerProvider,
 	membership,
+	message,
 	modelProvider,
+	pinnedBot,
 	project,
 	projectMember,
 	providerModel,
@@ -693,6 +696,49 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 			await expect(projectsAs(adminId).members({ projectId: made.id })).rejects.toThrow(
 				ResourceHidden,
 			);
+		});
+
+		it("refuses new writes after a member loses reach", async () => {
+			const diary = await aBot(editorId, "Diary", "private");
+			await botsAs(editorId).addMember({ botId: diary.id, memberId: viewerId });
+			const closed = await create(adminId, {
+				name: "Closed",
+				slug: "closed",
+				visibility: "private",
+			});
+			await repository.addMember(workspaceId, closed.id, viewerId);
+			const chatId = await seedProjectChat(workspaceId, closed.id, adminId);
+			const viewer = await signIn(viewerId);
+			await onDatabase((db) =>
+				db
+					.delete(botMember)
+					.where(and(eq(botMember.botId, diary.id), eq(botMember.memberId, viewerId))),
+			);
+			await repository.removeMember(workspaceId, closed.id, viewerId);
+
+			const calls = [
+				callOperation(viewer, "bots.pin", { botId: diary.id }),
+				callOperation(viewer, "chats.send", {
+					chatId,
+					message: "Sent as I leave",
+					retryKey: crypto.randomUUID(),
+				}),
+			];
+
+			for (const outcome of await Promise.allSettled(calls)) {
+				expect(outcome).toMatchObject({ status: "rejected", reason: expect.any(ResourceHidden) });
+			}
+			const sent = await onDatabase((db) =>
+				db.select({ id: message.id }).from(message).where(eq(message.chatId, chatId)),
+			);
+			expect(sent).toEqual([]);
+			const pinned = await onDatabase((db) =>
+				db
+					.select({ botId: pinnedBot.botId })
+					.from(pinnedBot)
+					.where(and(eq(pinnedBot.botId, diary.id), eq(pinnedBot.memberId, viewerId))),
+			);
+			expect(pinned).toEqual([]);
 		});
 
 		it("lists an administrator of two workspaces only the projects of the one asked about", async () => {

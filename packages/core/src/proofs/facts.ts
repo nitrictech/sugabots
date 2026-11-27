@@ -270,6 +270,7 @@ export const findBotRecord = (
 				deleting: project.deleting,
 			})
 			.from(bot)
+			.innerJoin(workspace, and(eq(workspace.id, bot.workspaceId), eq(workspace.deleting, false)))
 			.leftJoin(
 				project,
 				and(eq(project.defaultOfBotId, bot.id), eq(project.workspaceId, bot.workspaceId)),
