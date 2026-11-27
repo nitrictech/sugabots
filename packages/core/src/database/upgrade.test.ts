@@ -377,6 +377,36 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			expect(await signIn(legacy.pods.notes)).toEqual(ComputerSignIn.NOT_SIGNED_IN);
 		});
 
+		it("keeps the allowed-host tables and drops the staging table", async () => {
+			expect(
+				await upgraded.rows(`
+					select relname as name from pg_class
+					where relnamespace = 'public'::regnamespace and relkind in ('r', 'p')
+						and right(relname, length('allowed_host')) = 'allowed_host'
+					order by relname
+				`),
+			).toEqual([{ name: "allowed_host" }, { name: "project_allowed_host" }]);
+		});
+
+		it("keeps the turn asker function without a turn asker trigger", async () => {
+			expect(
+				await upgraded.rows(`
+					select proname as name, oidvectortypes(proargtypes) as arguments
+					from pg_proc
+					where pronamespace = 'public'::regnamespace
+						and proname in ('turn_asker', 'set_turn_asker')
+				`),
+			).toEqual([{ name: "turn_asker", arguments: "uuid, uuid, uuid" }]);
+			expect(
+				await upgraded.rows(`
+					select trigger.tgname from pg_trigger trigger
+					join pg_proc called on called.oid = trigger.tgfoid
+					where trigger.tgrelid = 'public.turn'::regclass and not trigger.tgisinternal
+						and (trigger.tgname = 'turn_asker' or called.proname in ('turn_asker', 'set_turn_asker'))
+				`),
+			).toEqual([]);
+		});
+
 		it.each([
 			["ana.example.com", legacy.members.ana],
 			["sam.example.com", legacy.members.sam],
@@ -2661,6 +2691,367 @@ it.skipIf(!process.env.DATABASE_URL)(
 		} finally {
 			await dropDatabase(url);
 		}
+	},
+	UPGRADE_TIMEOUT_MS,
+);
+
+it.skipIf(!process.env.DATABASE_URL)(
+	"backfills turn askers through a deep chain without repeatedly spilling unrelated turns",
+	async () => {
+		const migration = await readFile(
+			join(MIGRATIONS, "20261125093952_bots_projects_and_chats/migration.sql"),
+			"utf8",
+		);
+		const backfill = migration.slice(
+			migration.indexOf("-- Resolve direct askers first"),
+			migration.indexOf("-- ## Approval target and age"),
+		);
+		await withClient(process.env.DATABASE_URL ?? "", async (client) => {
+			await client.query("begin");
+			try {
+				await client.query(`
+					set local work_mem = '1MB';
+					create temp table "turn" (
+						id uuid primary key, trigger_message_id uuid, asker_id uuid,
+						asked_by_automation boolean not null default false
+					);
+					create temp table message (
+						id uuid primary key, chat_id uuid, author_member_id uuid,
+						automation_trigger jsonb, author_bot_id uuid, turn_id uuid
+					);
+					create temp table project_chat (chat_id uuid primary key, started_by_id uuid);
+					insert into "turn" (id, trigger_message_id)
+					select md5('turn' || ordinal)::uuid, md5('message' || ordinal)::uuid
+					from generate_series(1, 40000) ordinal;
+					insert into message (id, author_member_id, automation_trigger, author_bot_id, turn_id)
+					select md5('message' || ordinal)::uuid,
+						case when ordinal = 1 then md5('member')::uuid end,
+						case when ordinal > 400 then '{}'::jsonb end,
+						case when ordinal between 2 and 400 then md5('bot')::uuid end,
+						case when ordinal between 2 and 400 then md5('turn' || (ordinal - 1))::uuid end
+					from generate_series(1, 40000) ordinal;
+					analyze "turn";
+					analyze message;
+				`);
+				const walk = backfill.lastIndexOf("WITH RECURSIVE");
+				await client.query(backfill.slice(0, walk));
+				const { rows } = await client.query<{ "QUERY PLAN": string }>(
+					`explain (analyze, buffers, timing off) ${backfill.slice(walk)}`,
+				);
+				const updateBuffers = rows.find(({ "QUERY PLAN": line }) => line.startsWith("  Buffers:"));
+				const written = /temp (?:read=\d+ )?written=(\d+)/.exec(
+					updateBuffers?.["QUERY PLAN"] ?? "",
+				);
+				expect(Number(written?.[1] ?? 0)).toBeLessThan(8_192);
+				const result = await client.query(`
+					select count(*)::integer as turns_by_member
+					from "turn" where asker_id = md5('member')::uuid and not asked_by_automation
+				`);
+				expect(result.rows).toEqual([{ turns_by_member: 400 }]);
+				const automation = await client.query(`
+					select count(*)::integer as turns_by_automation
+					from "turn" where asker_id is null and asked_by_automation
+				`);
+				expect(automation.rows).toEqual([{ turns_by_automation: 39_600 }]);
+			} finally {
+				await client.query("rollback");
+			}
+		});
+	},
+);
+
+it.skipIf(!process.env.DATABASE_URL)(
+	"finds surviving folder and file destinations without repeatedly reading the removal list from disk",
+	async () => {
+		const migration = await readFile(
+			join(MIGRATIONS, "20261125093952_bots_projects_and_chats/migration.sql"),
+			"utf8",
+		);
+		const statements = migration.split("--> statement-breakpoint").map((sql) => sql.trim());
+		await withClient(process.env.DATABASE_URL ?? "", async (client) => {
+			await client.query("begin");
+			try {
+				await client.query(`
+					set local work_mem = '4MB';
+					create temp table thread (
+						id uuid primary key, workspace_id uuid, conversation_id uuid, type text,
+						pod_id uuid, host_agent_id uuid, updated_at int
+					);
+					create temp table removed_chat (id uuid not null);
+					create temp table pod (id uuid primary key, owner_id uuid);
+					create temp table agent (id uuid primary key, workspace_id uuid, pod_id uuid);
+					create temp table orphan_file_bot (bot_id uuid);
+					insert into pod values (md5('pod')::uuid, md5('owner')::uuid);
+					insert into agent
+					select md5('bot' || n)::uuid, md5('workspace')::uuid, md5('pod')::uuid
+					from generate_series(1, 300) n;
+					insert into orphan_file_bot select id from agent;
+					insert into thread (id, workspace_id, conversation_id, type, host_agent_id, updated_at)
+					select md5(kind || n)::uuid, md5('workspace')::uuid, md5('parent' || n)::uuid,
+						case when kind = 'child' then 'collaboration' else 'conversation' end,
+						md5('bot' || n)::uuid, case when kind = 'latest' then 2 else 1 end
+					from generate_series(1, 301) n cross join (values ('parent'), ('child'), ('latest')) kinds(kind);
+					insert into removed_chat
+					select md5('unrelated' || n)::uuid from generate_series(1, 299398) n
+					union all select md5('child' || n)::uuid from generate_series(1, 301) n
+					union all select md5('latest' || n)::uuid from generate_series(1, 300) n
+					union all select md5('parent301')::uuid;
+					analyze thread, removed_chat, pod, agent, orphan_file_bot;
+				`);
+				for (const sql of statements.filter((sql) =>
+					sql.startsWith('ALTER TABLE "removed_chat"'),
+				)) {
+					await client.query(sql);
+				}
+				for (const table of ["removed_collaboration_folder", "orphan_file_chat"]) {
+					const sql = statements.find((sql) => sql.startsWith(`CREATE TEMP TABLE "${table}"`));
+					const {
+						rows: [result],
+					} = await client.query<{
+						"QUERY PLAN": [{ Plan: { "Temp Read Blocks": number; "Local Hit Blocks": number } }];
+					}>(`explain (analyze, buffers, timing off, format json) ${sql}`);
+					const plan = result?.["QUERY PLAN"][0].Plan;
+					expect.soft(plan?.["Temp Read Blocks"], table).toBeLessThan(10_000);
+					expect.soft(plan?.["Local Hit Blocks"], table).toBeLessThan(100_000);
+				}
+				const {
+					rows: [destinations],
+				} = await client.query(`
+					select
+						(select count(*)::int from removed_collaboration_folder) as folders,
+						(select count(*)::int from orphan_file_chat) as files,
+						(select count(*)::int from generate_series(1, 300) n
+						 join removed_collaboration_folder on from_chat_id = md5('child' || n)::uuid
+							and to_chat_id = md5('parent' || n)::uuid) as correct_folders,
+						(select count(*)::int from generate_series(1, 300) n
+						 join orphan_file_chat on bot_id = md5('bot' || n)::uuid
+							and chat_id = md5('parent' || n)::uuid and not needs_chat) as correct_files
+				`);
+				expect(destinations).toEqual({
+					folders: 300,
+					files: 300,
+					correct_folders: 300,
+					correct_files: 300,
+				});
+			} finally {
+				await client.query("rollback");
+			}
+		});
+	},
+	UPGRADE_TIMEOUT_MS,
+);
+
+it.skipIf(!process.env.DATABASE_URL)(
+	"selects the orphan file's author or the pod's fallback without scanning the pod for each author",
+	async () => {
+		const migration = await readFile(
+			join(MIGRATIONS, "20261125093952_bots_projects_and_chats/migration.sql"),
+			"utf8",
+		);
+		const chooseBots = migration
+			.split("--> statement-breakpoint")
+			.find((statement) => statement.includes('CREATE TEMP TABLE "orphan_file_bot"'));
+		await withClient(process.env.DATABASE_URL ?? "", async (client) => {
+			await client.query("begin");
+			try {
+				await client.query(`
+					create temp table pod (id uuid primary key, kind text);
+					create temp table agent (
+						id uuid primary key, pod_id uuid, assistant_of uuid, created_at integer
+					);
+					create temp table artifact (
+						pod_id uuid, created_by_agent_id uuid, created_in_thread_id uuid
+					);
+					insert into pod values (md5('pod')::uuid, 'personal'), (md5('other')::uuid, 'personal');
+					insert into agent
+					select md5('bot' || number)::uuid, md5('pod')::uuid,
+						case when number = 1 then md5('owner')::uuid end, number
+					from generate_series(1, 2500) number;
+					insert into agent values (md5('outside bot')::uuid, md5('other')::uuid, null, 1);
+					insert into artifact select pod_id, id, null from agent where pod_id = md5('pod')::uuid;
+					insert into artifact values
+						(md5('pod')::uuid, null, null),
+						(md5('pod')::uuid, md5('outside bot')::uuid, null);
+					analyze pod, agent, artifact;
+				`);
+				const {
+					rows: [result],
+				} = await client.query<{
+					"QUERY PLAN": [{ Plan: { "Local Hit Blocks": number } }];
+				}>(`explain (analyze, buffers, timing off, format json) ${chooseBots}`);
+				const { rows } = await client.query(`
+					select count(*)::int as files,
+						count(*) filter (where bot_id = case
+							when created_by_agent_id is null or created_by_agent_id = md5('outside bot')::uuid
+							then md5('bot2')::uuid else created_by_agent_id end)::int as correct
+					from orphan_file_bot
+				`);
+				expect(rows).toEqual([{ files: 2502, correct: 2502 }]);
+				expect(result?.["QUERY PLAN"][0].Plan["Local Hit Blocks"]).toBeLessThan(20_000);
+			} finally {
+				await client.query("rollback");
+			}
+		});
+	},
+	UPGRADE_TIMEOUT_MS,
+);
+
+it.skipIf(!process.env.DATABASE_URL)(
+	"moves orphan files to their chats without comparing each file to every author",
+	async () => {
+		const migration = await readFile(
+			join(MIGRATIONS, "20261125093952_bots_projects_and_chats/migration.sql"),
+			"utf8",
+		);
+		const updates = migration
+			.split("--> statement-breakpoint")
+			.map((sql) => sql.trim())
+			.filter((sql) =>
+				sql.startsWith('UPDATE "artifact" a SET "created_in_thread_id" = destination.'),
+			);
+		await withClient(process.env.DATABASE_URL ?? "", async (client) => {
+			await client.query("begin");
+			try {
+				await client.query(`
+					create temp table artifact (
+						id int primary key, pod_id uuid, created_by_agent_id uuid, created_in_thread_id uuid
+					);
+					create temp table orphan_file_bot (pod_id uuid, created_by_agent_id uuid, bot_id uuid);
+					create temp table orphan_file_chat (bot_id uuid, chat_id uuid);
+					insert into orphan_file_bot
+					select md5('pod')::uuid, md5(nullif(author, 0)::text)::uuid, md5('bot' || author)::uuid
+					from generate_series(0, 299) author;
+					insert into orphan_file_chat
+					select md5('bot' || author)::uuid, md5('chat' || author)::uuid
+					from generate_series(0, 299) author;
+					insert into artifact
+					select ordinal, md5('pod')::uuid, md5(nullif(ordinal % 300, 0)::text)::uuid, null
+					from generate_series(1, 30000) ordinal;
+					analyze artifact, orphan_file_bot, orphan_file_chat;
+				`);
+				let discardedPairs = 0;
+				for (const update of updates) discardedPairs += await countDiscardedPairs(client, update);
+				const { rows } = await client.query(`
+					select count(*)::int as misplaced
+					from artifact where created_in_thread_id is distinct from md5('chat' || (id % 300))::uuid
+				`);
+				expect(rows).toEqual([{ misplaced: 0 }]);
+				expect(discardedPairs).toBeLessThan(30_000);
+			} finally {
+				await client.query("rollback");
+			}
+		});
+	},
+	UPGRADE_TIMEOUT_MS,
+);
+
+interface JoinPlan {
+	readonly "Actual Loops": number;
+	readonly "Rows Removed by Join Filter"?: number;
+	readonly Plans?: readonly JoinPlan[];
+}
+
+function countJoinFilterRows(plan: JoinPlan): number {
+	const removed = (plan["Rows Removed by Join Filter"] ?? 0) * plan["Actual Loops"];
+	return (
+		removed + (plan.Plans ?? []).reduce((total, child) => total + countJoinFilterRows(child), 0)
+	);
+}
+
+async function countDiscardedPairs(client: pg.Client, statement: string) {
+	const {
+		rows: [result],
+	} = await client.query<{ "QUERY PLAN": [{ Plan: JoinPlan }] }>(
+		`explain (analyze, timing off, format json) ${statement}`,
+	);
+	if (!result) throw new Error("EXPLAIN returned no plan");
+	return countJoinFilterRows(result["QUERY PLAN"][0].Plan);
+}
+
+it("counts rows discarded by a join filter across every loop of its plan node", () => {
+	expect(
+		countJoinFilterRows({
+			"Actual Loops": 1,
+			"Rows Removed by Join Filter": 1,
+			Plans: [{ "Actual Loops": 12, "Rows Removed by Join Filter": 3 }, { "Actual Loops": 0 }],
+		}),
+	).toBe(37);
+});
+
+it.skipIf(!process.env.DATABASE_URL)(
+	"keeps replies referenced by queued work without comparing every reply to every payload",
+	async () => {
+		const migration = await readFile(
+			join(MIGRATIONS, "20261125093952_bots_projects_and_chats/migration.sql"),
+			"utf8",
+		);
+		const cleanup = migration
+			.slice(migration.indexOf("-- A finished asking reply"))
+			.split("--> statement-breakpoint")[0];
+		if (cleanup === undefined) throw new Error("The migration has no collaboration cleanup");
+		const rewrite = migration
+			.slice(migration.indexOf("-- The other asking replies"))
+			.split("--> statement-breakpoint")[0];
+		if (!rewrite) throw new Error("The migration has no collaboration reply rewrite");
+		await withClient(process.env.DATABASE_URL ?? "", async (client) => {
+			await client.query("begin");
+			try {
+				await client.query(`
+					create temp table message (
+						id uuid primary key, parts jsonb, status text, reply_to_message_id uuid
+					);
+					create temp table "turn" (trigger_message_id uuid);
+					create temp table message_reaction (message_id uuid);
+					create temp table file (message_id uuid);
+					create temp table tool_call (message_id uuid);
+					create temp table lane (payload jsonb);
+					create temp table lane_request (payload jsonb);
+					insert into message (id, parts, status)
+					select md5('reply' || ordinal)::uuid, '[{"type":"collaboration"}]', 'complete'
+					from generate_series(1, 3000) ordinal;
+					insert into message (id, parts, status) values (
+						md5('reply3001')::uuid,
+						'[{"type":"text","text":"Before "},{"type":"collaboration"},{"type":"text","text":"after"}]',
+						'complete'
+					);
+					insert into lane (payload)
+					values (jsonb_build_object('triggerMessageId', md5('reply1')::uuid)),
+						(jsonb_build_object('sourceMessageId', md5('reply2')::uuid)), (null);
+					insert into lane
+					select jsonb_build_object('triggerMessageId', md5('other' || ordinal)::uuid)
+					from generate_series(1, 997) ordinal;
+					insert into lane_request (payload)
+					values (jsonb_build_object('triggerMessageId', md5('reply3')::uuid)),
+						(jsonb_build_object('sourceMessageId', md5('reply4')::uuid)),
+						('{"triggerMessageId":null,"sourceMessageId":"missing"}');
+					insert into lane_request
+					select jsonb_build_object('sourceMessageId', md5('other' || ordinal)::uuid)
+					from generate_series(1, 8997) ordinal;
+					analyze message, lane, lane_request, "turn", message_reaction, file, tool_call;
+				`);
+				const discardedPairs = await countDiscardedPairs(client, cleanup);
+				const { rows: kept } = await client.query(
+					`select ordinal from generate_series(1, 3000) ordinal
+					 join message on id = md5('reply' || ordinal)::uuid order by ordinal`,
+				);
+				expect(kept).toEqual([{ ordinal: 1 }, { ordinal: 2 }, { ordinal: 3 }, { ordinal: 4 }]);
+				expect(discardedPairs).toBeLessThan(10_000);
+				await client.query(rewrite);
+				const { rows: rewritten } = await client.query(`
+				select ordinal, parts from (values (1), (2), (3), (4), (3001)) as replies(ordinal)
+				join message on id = md5('reply' || ordinal)::uuid order by ordinal
+			`);
+				expect(rewritten).toEqual([
+					{ ordinal: 1, parts: [] },
+					{ ordinal: 2, parts: [] },
+					{ ordinal: 3, parts: [] },
+					{ ordinal: 4, parts: [] },
+					{ ordinal: 3001, parts: [{ type: "text", text: "Before after" }] },
+				]);
+			} finally {
+				await client.query("rollback");
+			}
+		});
 	},
 	UPGRADE_TIMEOUT_MS,
 );
