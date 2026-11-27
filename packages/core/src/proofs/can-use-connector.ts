@@ -4,7 +4,7 @@ import {
 	connectorToolWritesOrDeletes,
 } from "@sugabots/contracts";
 import { ActionForbidden, BotCannotReach, ResourceHidden } from "@sugabots/contracts/errors/proofs";
-import { and, eq, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { Effect, Result } from "effect";
 import { type Executor, query } from "../database/database.ts";
 import {
@@ -27,7 +27,7 @@ import {
 	useTurnAdmission,
 	whoActs,
 } from "./facts.ts";
-import { defineProof, type Named, type Proof } from "./proof.ts";
+import { defineProof, type Named, named, type Proof } from "./proof.ts";
 
 export interface ReachesEnabledConnector<P, K> extends Proof<"ReachesEnabledConnector", [P, K]> {
 	readonly principal: Named<P, Principal>;
@@ -147,7 +147,13 @@ export const checkConnectorCallSettings = (
 		if (connectorRevision === null || remoteToolName === null) return "connectorChanged";
 		const [current] = yield* query((db) =>
 			db
-				.select(connectorToolSettings)
+				.select({
+					...connectorToolSettings,
+					enabled: connector.enabled,
+					revision: connector.configurationRevision,
+					onInChatProject: sql<boolean>`(${connector.projectId} = ${placedChat.projectId}
+						or ${projectBotConnector.connectorId} is not null)`,
+				})
 				.from(turn)
 				.innerJoin(placedChat, eq(placedChat.id, turn.chatId))
 				.innerJoin(connector, eq(connector.workspaceId, placedChat.workspaceId))
@@ -160,26 +166,17 @@ export const checkConnectorCallSettings = (
 						eq(projectBotConnector.addressRevision, connector.addressRevision),
 					),
 				)
-				.where(
-					and(
-						eq(turn.id, call.turnId),
-						eq(connector.id, call.connectorId),
-						eq(connector.enabled, true),
-						eq(connector.configurationRevision, connectorRevision),
-						or(
-							eq(connector.projectId, placedChat.projectId),
-							isNotNull(projectBotConnector.connectorId),
-						),
-					),
-				)
+				.where(and(eq(turn.id, call.turnId), eq(connector.id, call.connectorId)))
 				.limit(1),
 		);
 		if (!current) return "connectorChanged";
+		if (!current.enabled || !current.onInChatProject) return "connectorOff";
 		const { access } = readToolSettings(current, remoteToolName, {
 			unlistedReadOnly: approval?.writeOrDelete === false ? true : null,
 		});
-		if (access === "off") return "toolOff";
-		return approval && connectorApprovalNeedsRefresh(access, approval.approvalConnectorAccess)
+		if (access === "off") return "connectorOff";
+		return current.revision !== connectorRevision ||
+			(approval && connectorApprovalNeedsRefresh(access, approval.approvalConnectorAccess))
 			? "connectorChanged"
 			: undefined;
 	});
@@ -203,12 +200,14 @@ export const checkConnectorApprovalPermission = (
 				{ member: memberId },
 			),
 		);
+		if (!place) return "connectorChanged" as const;
 		if (
-			!place?.member ||
+			!place.member ||
 			!memberReaches(place.member, place.project) ||
 			(call.writeOrDelete && !mayInProjectAs(place.member, place.project, "project.change"))
 		)
 			return yield* new ActionForbidden({ proof: "CanDecide" });
+		return undefined;
 	});
 
 const connectorPlaces = (
@@ -311,31 +310,15 @@ export const proveCanUseConnector = <P, K>(
 	principal: Named<P, Principal>,
 	connectorId: Named<K, string>,
 	tool: string,
-	listed?: {
-		readonly revision: number;
-		readonly described: Pick<ConnectorTool, "name" | "readOnly" | "destructive"> & {
-			readonly defaultAccess?: ConnectorAccess;
-		};
-	},
+	listed?: ListedTool,
 ) =>
 	Effect.gen(function* () {
-		const { row, reach, mayWrite } = yield* connectorReach(principal, connectorId);
-		if (listed && (listed.revision !== reach.revision || listed.described.name !== tool))
-			return yield* new ResourceHidden({ resource: "connector" });
-		const described = (row.kind === "mcp" ? listed?.described : undefined) ??
-			toolsOf(row).find((described) => described.name === tool) ?? {
-				name: tool,
-				description: null,
-				readOnly: null,
-				destructive: null,
-			};
-		const writeOrDelete = connectorToolWritesOrDeletes(described);
-		if (writeOrDelete && !mayWrite) return yield* new ActionForbidden({ proof: "CanUseConnector" });
+		const facts = yield* connectorReach(principal, connectorId);
+		const use = yield* Effect.fromResult(checkToolUse(facts, tool, listed));
 		const proof: CanUseConnector<P, K> = CanUseConnectorProof.prove([principal, connectorId], {
-			reach,
+			reach: facts.reach,
 			tool,
-			writeOrDelete,
-			access: toolAccessOf(row.toolAccess, described),
+			...use,
 		});
 		return proof;
 	});

@@ -6,6 +6,7 @@ import type { ConnectorToolsUnavailable } from "@sugabots/contracts/errors/conne
 import { ApprovalNeeded, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { asSchema } from "ai";
 import { Context, Duration, Effect, Layer, Option } from "effect";
+import { withComputerApproval } from "../../chats/tools/computer/tools.ts";
 import { ConnectorCatalog, type OfferedTool } from "../../chats/tools/connector-catalog.ts";
 import { withRecordedCall } from "../../chats/tools/recorded-call.ts";
 import { buildCatalog } from "../../chats/tools/tool-search/catalog.ts";
@@ -13,7 +14,10 @@ import { searchOfferedTools } from "../../chats/tools/tool-search/tool.ts";
 import type { Database } from "../../database/database.ts";
 import type { BotPrincipal } from "../../principal.ts";
 import type { Approved } from "../../proofs/approved.ts";
-import type { CanUseConnector } from "../../proofs/can-use-connector.ts";
+import {
+	type CanUseConnector,
+	filterAvailableConnectorTools,
+} from "../../proofs/can-use-connector.ts";
 import type { RunsTurn } from "../../proofs/runs-turn.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { type ConnectorSessions, connectorSessions } from "./connector-sessions.ts";
@@ -59,12 +63,12 @@ export interface Interface {
 	readonly searchTools: <P, T, X>(
 		turn: RunsTurn<P, T>,
 		approved: Approved<NoInfer<P>, X, [T], "connectors.searchTools">,
-	) => Effect.Effect<unknown, ResourceHidden>;
+	) => Effect.Effect<unknown, ResourceHidden, Database>;
 	readonly callTool: <P, T, K, X>(
 		turn: RunsTurn<P, T>,
 		use: CanUseConnector<NoInfer<P>, K>,
 		approved: Approved<NoInfer<P>, X, [T, K], "connectors.callTool">,
-	) => Effect.Effect<unknown, ResourceHidden>;
+	) => Effect.Effect<unknown, ResourceHidden | ApprovalNeeded>;
 }
 
 export class Service extends Context.Service<Service, Interface>()(
@@ -210,14 +214,13 @@ export function from(discovery: ConnectorCatalog.Interface): Interface {
 					: { invalid: checked.error.message };
 			}),
 		searchTools: (running, approved) =>
-			Effect.suspend(() => {
+			Effect.gen(function* () {
 				const turn = turns.get(running.turn.value);
 				if (!turn || turn.executionNumber !== running.execution) {
-					return Effect.fail(new ResourceHidden({ resource: "connector" }));
+					return yield* new ResourceHidden({ resource: "connector" });
 				}
-				return Effect.succeed(
-					searchOfferedTools(buildCatalog(turn.tools, {}), approved.input.query),
-				);
+				const available = yield* filterAvailableConnectorTools(running.principal, turn.tools);
+				return searchOfferedTools(buildCatalog(available, {}), approved.input.query);
 			}),
 		callTool: (turn, use, approved) =>
 			Effect.gen(function* () {
@@ -238,14 +241,29 @@ export function from(discovery: ConnectorCatalog.Interface): Interface {
 					call.kind !== "toolCall"
 				)
 					return yield* new ResourceHidden({ resource: "connector" });
-				return yield* Effect.promise((signal) =>
-					Promise.resolve(
+				if (
+					approved.decidedBy !== null &&
+					offered.usesComputer?.(approved.input.arguments) &&
+					!approved.computer
+				) {
+					return yield* new ApprovalNeeded();
+				}
+				const context = withComputerApproval(
+					withRecordedCall(undefined, call.toolCall, approved.resolvedTargets),
+					approved.computer,
+				);
+				return yield* Effect.tryPromise({
+					try: async (signal) =>
 						execute(approvedTool.arguments, {
 							toolCallId: approved.sdkToolCallId ?? call.toolCall,
 							messages: [],
 							abortSignal: signal,
-							context: withRecordedCall(undefined, call.toolCall),
+							context,
 						}),
+					catch: (cause) => cause,
+				}).pipe(
+					Effect.catch((cause) =>
+						cause instanceof ApprovalNeeded ? Effect.fail(cause) : Effect.die(cause),
 					),
 				);
 			}),
