@@ -60,73 +60,25 @@ Set the tool's access and pick what the bot wants to do. A read and a change are
 ## Who can answer
 
 If you can answer a waiting call, you'll see **Allow** and **Deny**. Allow
-applies to that call and the details shown. A request shows the page's
-address for a browser action and, to whoever can answer it, the address a
-connector sends to; its expanded view shows the exact input. If the input is
-too large to show in full, Sugabots refuses the call. Allowing a browser
-action lets the bot act anywhere on that page, which may change before you
-decide. For GitHub, a request also shows what the bot didn't name but the
-call will use, such as the repository's default branch for a new pull
-request, or the commit a review is for. A request to start a chat shows which
-bot receives the brief and which project the chat starts in, or whether it
-starts in the bot's own chats. A request to create or change a routine shows
-the time zone it will run in.
+applies to that call and the details shown. If the input is too large to show in full, Sugabots
+refuses the call.
 
-If something the request depends on changed after the bot asked, choosing
-**Allow** closes the request and gives the reason. Here's what can change
-while a request waits:
+The first rule that applies decides who can answer:
 
-- A connector or its tool settings changed, or the GitHub call would go to a different destination.
-- A connector or one of its tools was switched off. This includes a bot's own
-  connector that needs to be turned on again for the project after an address change.
-- The brief's recipient or destination changed.
-- No computer provider is enabled.
-- The bot can no longer use the computer.
-- The computer the bot would use changed.
-- The host is now blocked.
-- The automation's routine changed.
-- The workspace time zone changed while the bot was asking to create or change a routine.
-- A tool was switched off.
-- The automation was removed.
-- The bot can no longer join the project. If the project became public, ask for a public bot.
-- The bot can no longer lead the new project. Ask the bot to choose a different lead bot.
+1. **Requests to add an allowed host.** The workspace's owner and admins
+   answer for projects members made. For a public or private bot's own
+   computer, its creator can also answer if they can talk to the bot and have
+   a role other than viewer. Only the creator answers for their own personal
+   bot's computer, whatever their role. Approval adds an allowed host for the
+   project, even if the computer is replaced. If the approver cannot open the
+   chat, they see the host requested in the approval.
+2. **Other calls by a personal bot.** Only its creator can answer, including
+   for calls it makes during an automation run.
+3. **Other calls made by an automation.** The workspace's owner and admins
+   can answer if they can read the run's chat. The creator of the bot doing
+   the run can also answer if they can manage that bot and read the run's chat.
+4. **Other calls in a chat.** Only the member whose message the bot is
+   answering can decide, including when the bot has asked another bot for help.
 
-The closed request says what to do next. If the request itself changed, such
-as the connector or the brief's destination, ask the bot to try again. If a
-setting now stops the call, someone has to change it first. The workspace's
-owner or an admin can turn a connector back on for a project, including a
-bot's own connector used there. In the bot's own chats, whoever manages
-the bot can turn its connector back on. Whoever manages the connector can
-change a tool's access in the connector's settings. Whoever manages the bot
-can turn a built-in tool or computer use back on. The workspace's owner or an
-admin can enable a computer provider or unblock a host. A removed automation
-can't be edited.
-
-A request also stops waiting without anyone answering when:
-
-- nobody answers within 7 days;
-- a new message reaches the bot, or someone stops it;
-- the automation run it belongs to ends;
-- the bot's reply fails;
-- the chat is no longer available.
-
-The request then says why, and what you can do next.
-
-- **Anyone who can talk to the bot**, except viewers, can answer approvals in
-  its chats. In a project, anyone in it except viewers can answer.
-- **Viewers** see "Waiting for someone with permission to answer this," except
-  in their own personal bots' chats, such as their Personal Assistants', where
-  they answer its approvals. Only its creator answers a personal bot's.
-- **Only those who manage the bot doing the run, and can see the chat**, can
-  answer approvals raised by an [automation](/docs/automations) run: the bot's
-  creator, the owner and admins; for a personal bot, its creator alone,
-  viewers included. A bot's own automations are run by that bot, and a
-  project's by its [lead bot](/docs/projects#lead-bot) when the run started, so
-  whoever made the lead bot answers its runs' approvals in a project they're
-  in. Viewers can't, even for a bot they made. An admin can't see a personal
-  bot's chats, so can't answer its automation's approvals.
-- **Only those who manage the computer, and can see the chat**, can
-  allow it to reach an internet address it couldn't before: for a bot's own
-  computer, the bot's creator, the owner and admins, and a viewer for their own
-  Personal Assistant; for a [project's computer](/docs/projects#computer), the owner and admins. An admin
-  can't see a personal bot's chats, so can't answer a request raised in one.
+Sugabots checks who can answer when they submit their decision. When the
+call starts, the current tool, connector and computer settings still apply.
