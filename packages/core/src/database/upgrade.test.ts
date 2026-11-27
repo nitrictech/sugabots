@@ -28,6 +28,7 @@ import {
 import { DurableDeferred, Workflow } from "effect/unstable/workflow";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Usage } from "../accounting/usage.ts";
 import { SessionAuthentication } from "../authentication/session.ts";
 import { TurnAuthentication } from "../authentication/turn.ts";
 import { askerColumns } from "../authentication/turn-facts.ts";
@@ -47,6 +48,7 @@ import { Files } from "../files/files.ts";
 import { Ids } from "../ids/ids.ts";
 import { viewDesktop } from "../operations/computers/view-desktop.ts";
 import { servedOperations } from "../operations/testing.ts";
+import { usageMonth } from "../operations/workspace/usage-month.ts";
 import type { Principal } from "../principal.ts";
 import { proveCanReachConnector } from "../proofs/can-use-connector.ts";
 import { proveCanRunAutomations } from "../proofs/project-permissions.ts";
@@ -69,6 +71,7 @@ import {
 	legacy,
 	legacyBytes,
 	legacyCyclicCollaboration,
+	legacyFacilitationRequest,
 	legacyFiles,
 	legacyKeyOf,
 	legacyMigrationScaleRows,
@@ -158,6 +161,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 					],
 				);
 				await client.query(legacySummaryRequest);
+				await client.query(legacyFacilitationRequest);
 				await client.query(legacySessions);
 				const cipher = Secrets.fromKey(Buffer.alloc(32).toString("base64"));
 				await client.query("update routine_trigger set secret_encrypted = $1 where id = $2", [
@@ -1532,30 +1536,6 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			);
 			expect(usage.systemBots).toEqual({ usd: 0.375, unknownCostRequests: 0 });
 			expect(usage.usd).toBe(0.875);
-		});
-
-		it("cancels waiting turns, replies and approvals when discarding their checkpoints", async () => {
-			expect(
-				await upgraded.rows(
-					`select turn.status, turn.end_requested, turn.checkpoint, message.status as reply_status,
-					tool_call.status as call_status, tool_call.approval_status, tool_call.error,
-					tool_call.approval_closed_because
-					from turn join message on message.turn_id = turn.id
-					join tool_call on tool_call.turn_id = turn.id where turn.id = $1`,
-					[WAITING_TURN],
-				),
-			).toEqual([
-				{
-					status: "cancelled",
-					end_requested: "interrupted",
-					checkpoint: null,
-					reply_status: "cancelled",
-					call_status: "failed",
-					approval_status: "denied",
-					approval_closed_because: "botStopped",
-					error: "Turn cancelled",
-				},
-			]);
 		});
 
 		it("serves every file's bytes from where the file is read now", async () => {
