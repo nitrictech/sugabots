@@ -34,6 +34,7 @@ export interface BrowserSession {
 	readonly calls: Semaphore.Semaphore;
 	/** Calls `tool` in the browser, giving up on it when `abortSignal` aborts. */
 	readonly call: (
+		computer: Computers.Computer,
 		tool: string,
 		input: unknown,
 		abortSignal: AbortSignal | undefined,
@@ -179,7 +180,7 @@ export interface CachedBrowserSession {
 }
 
 export function browserSession(
-	turnComputer: TurnComputer,
+	run: TurnComputer["run"],
 	place: Place,
 	turn: BotBrowsing,
 	providerId: string,
@@ -195,32 +196,9 @@ export function browserSession(
 	let connecting: Promise<ConnectedBrowser | Failed> | undefined;
 	let told = false;
 
-	const configureAndCacheSession = async (connected: ConnectedBrowser, signal?: AbortSignal) => {
-		if (connected.naturalBrowsing !== turn.naturalBrowsing) {
-			const accent = turn.naturalBrowsing ? botPalettes[turn.color].face : undefined;
-			const result = await connected.client
-				.callTool(
-					{ name: RUN_CODE_TOOL, arguments: { code: naturalBrowsingCode(accent) } },
-					undefined,
-					{ signal },
-				)
-				.catch(() => undefined);
-			// Playwright refuses to run code while a modal is open.
-			connected.naturalBrowsing = result && !result.isError ? turn.naturalBrowsing : undefined;
-		}
-		const { sessionId } = connected.transport;
-		await run(
-			Cache.set(
-				sessions,
-				connected.key,
-				sessionId === undefined
-					? undefined
-					: { id: sessionId, naturalBrowsing: connected.naturalBrowsing },
-			),
-		);
-	};
-
-	const connect = async (computer: Computers.Computer): Promise<ConnectedBrowser | Failed> => {
+	const connect = async (
+		computer: Computers.Computer,
+	): Promise<{ client: Client; note?: UserText } | Failed> => {
 		const browser = await run(
 			startBrowser(computer, place, turn).pipe(
 				Effect.catchTag("DesktopUnavailable", (unavailable) =>
@@ -230,12 +208,9 @@ export function browserSession(
 		);
 		if ("status" in browser) return browser;
 		const endpoint = await run(computer.endpoint(browser.browserPort));
-		const key = JSON.stringify([providerId, computer.id, sessionName(turn)]);
-		// Pending modals belong to the MCP session that opened them, even when a step ends.
-		const cached = browser.started ? undefined : await run(Cache.get(sessions, key));
-		const openClient = async (session?: CachedBrowserSession) => {
-			const client = new Client({ name: "sugabots", version: "1" });
-			const transport = new StreamableHTTPClientTransport(new URL(`${endpoint.url}/mcp`), {
+		const client = new Client({ name: "sugabots", version: "1" });
+		await client.connect(
+			new StreamableHTTPClientTransport(new URL(`${endpoint.url}/mcp`), {
 				requestInit: { headers: endpoint.headers },
 				fetch: endpoint.fetch,
 				sessionId: session?.id,
@@ -277,23 +252,18 @@ export function browserSession(
 	};
 
 	return {
-		calls: Semaphore.makeUnsafe(1),
-		target: async (computer, tool, input, signal) => {
-			const connected = await connectOnce(computer);
-			if ("status" in connected) return undefined;
-			if (handlesBrowserModal(tool))
-				return readBrowserModalTarget(connected.client, connected.transport.sessionId, signal);
-			const index =
-				tool === "browser_tabs" &&
-				(input.action === "close" || input.action === "select") &&
-				typeof input.index === "number"
-					? input.index
-					: null;
-			return readBrowserTarget(connected.client, index, signal);
-		},
 		call: async (computer, toolName, input, abortSignal) => {
-			const connected = await connectOnce(computer);
-			if ("status" in connected) return connected;
+			connecting ??= connect(computer).catch((cause: unknown) => {
+				connecting = undefined;
+				if (cause instanceof Computers.Unavailable)
+					return { status: "failed", error: cause.userMessage };
+				throw cause;
+			});
+			const connected = await connecting;
+			if ("status" in connected) {
+				connecting = undefined;
+				return connected;
+			}
 			const result = await connected.client.callTool(
 				{ name: toolName, arguments: input as Record<string, unknown> },
 				undefined,

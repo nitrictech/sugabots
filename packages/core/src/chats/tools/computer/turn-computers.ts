@@ -3,10 +3,11 @@ export * as TurnComputers from "./turn-computers.ts";
 import { posix } from "node:path";
 import type { BotColor } from "@sugabots/contracts";
 import { NoComputerProvider } from "@sugabots/contracts/errors/computers";
+import { ApprovalNeeded, ApprovalRefused } from "@sugabots/contracts/errors/proofs";
 import type { OutputOf } from "@sugabots/contracts/operations";
 import { MAX_SHARED_FILE_MEGABYTES } from "@sugabots/contracts/operations/computers";
 import { UserText, userText } from "@sugabots/errors";
-import { Cache, Context, Effect, Layer, type Scope, Semaphore, Stream } from "effect";
+import { Cache, Context, Effect, Equal, Layer, type Scope, Semaphore, Stream } from "effect";
 import { contentType as mediaTypeForName } from "mime-types";
 import { BlobStore } from "../../../blob-store/blob-store.ts";
 import { reachOf } from "../../../computers/allowed-hosts.ts";
@@ -72,44 +73,44 @@ export interface Interface {
 		principal: BotPrincipal,
 		turn: Turn,
 	) => Effect.Effect<Step, never, Scope.Scope>;
-	readonly requireComputer: <P, C>(
+	readonly checkStep: <P, C>(
 		canUse: CanUseChatComputer<P, C>,
-	) => Effect.Effect<void, NoComputerProvider>;
+	) => Effect.Effect<CheckedStep<P, C>, NoComputerProvider | ApprovalRefused>;
 	readonly runCommand: <P, C, X>(
-		canUse: CanUseChatComputer<P, C>,
+		step: CheckedStep<P, C>,
 		approved: Approved<P, X, [C], "computers.runCommand">,
-	) => Effect.Effect<OutputOf<"computers.runCommand">, NoComputerProvider>;
+	) => Effect.Effect<OutputOf<"computers.runCommand">, ApprovalNeeded>;
 	readonly readFile: <P, C, X>(
-		canUse: CanUseChatComputer<P, C>,
+		step: CheckedStep<P, C>,
 		approved: Approved<P, X, [C], "computers.readFile">,
-	) => Effect.Effect<OutputOf<"computers.readFile">, NoComputerProvider>;
+	) => Effect.Effect<OutputOf<"computers.readFile">, ApprovalNeeded>;
 	readonly writeFile: <P, C, X>(
-		canUse: CanUseChatComputer<P, C>,
+		step: CheckedStep<P, C>,
 		approved: Approved<P, X, [C], "computers.writeFile">,
-	) => Effect.Effect<OutputOf<"computers.writeFile">, NoComputerProvider>;
+	) => Effect.Effect<OutputOf<"computers.writeFile">, ApprovalNeeded>;
 	/**
 	 * Copies a file in the chat into the chat's folder in the computer. The
 	 * file is looked up first, so an id that names none never starts the
 	 * computer.
 	 */
 	readonly copyChatFile: <P, C, X>(
-		canUse: CanUseChatComputer<P, C>,
+		step: CheckedStep<P, C>,
 		approved: Approved<P, X, [C], "computers.copyChatFile">,
-	) => Effect.Effect<OutputOf<"computers.copyChatFile">, NoComputerProvider>;
+	) => Effect.Effect<OutputOf<"computers.copyChatFile">, ApprovalNeeded>;
 	/**
 	 * Attaches a file from the computer to the turn's reply, where members see
 	 * it as soon as it is. One file at a time, since each is held whole on its
 	 * way out. Only a turn in a project's chat can share one.
 	 */
 	readonly shareFile: <P, C, X>(
-		canUse: CanUseChatComputer<P, C>,
+		step: CheckedStep<P, C>,
 		approved: Approved<P, X, [C], "computers.shareFile">,
-	) => Effect.Effect<OutputOf<"computers.shareFile">, NoComputerProvider>;
+	) => Effect.Effect<OutputOf<"computers.shareFile">, ApprovalNeeded>;
 	/** Calls one of the browser tools in the bot's browser in the chat. */
 	readonly useBrowser: <P, C, X>(
-		canUse: CanUseChatComputer<P, C>,
+		step: CheckedStep<P, C>,
 		approved: Approved<P, X, [C], "computers.useBrowser">,
-	) => Effect.Effect<OutputOf<"computers.useBrowser">, NoComputerProvider>;
+	) => Effect.Effect<OutputOf<"computers.useBrowser">, ApprovalNeeded>;
 }
 
 export class Service extends Context.Service<Service, Interface>()("@sugabots/core/TurnComputers") {
@@ -123,11 +124,24 @@ interface StepComputer {
 	readonly place: Place;
 	readonly acceptsImages: boolean;
 	/** The computer, opened on first use; none when the workspace has no computer provider. */
-	readonly computer: TurnComputer | undefined;
+	readonly computer:
+		| {
+				readonly provider: ComputerProviderStore.Configured;
+				readonly bind: (provider: ComputerProviderStore.Configured) => TurnComputer;
+		  }
+		| undefined;
 	readonly browser: BrowserSession | undefined;
 	readonly attach: AttachToReply | undefined;
 	/** Lets one file at a time be shared. */
 	readonly sharing: Semaphore.Semaphore;
+}
+
+const checkedStep: unique symbol = Symbol("CheckedStep");
+
+export interface CheckedStep<P, C> extends Omit<StepComputer, "computer"> {
+	readonly [checkedStep]: true;
+	readonly canUse: CanUseChatComputer<P, C>;
+	readonly computer: TurnComputer;
 }
 
 const DIRECTORY_COMMAND = { timeout: "30 seconds", maxOutputCharacters: 2_000 } as const;
@@ -158,7 +172,7 @@ export const make = Effect.gen(function* () {
 	});
 
 	/** The step's computer `canUse` was proved for, in the chat and project it names. */
-	const stepOf = <P, C>(canUse: CanUseChatComputer<P, C>) =>
+	const findCheckedStep = <P, C>(canUse: CanUseChatComputer<P, C>) =>
 		Effect.gen(function* () {
 			const step = steps.get(keyOf(canUse.turn, canUse.executionNumber));
 			if (!step || step.projectId !== canUse.project) {
@@ -169,14 +183,17 @@ export const make = Effect.gen(function* () {
 			if (!step.computer) return yield* new NoComputerProvider();
 			const currentProvider = yield* providers.enabled(canUse.workspace);
 			if (!currentProvider) return yield* new NoComputerProvider();
-			if (currentProvider.id !== step.providerId || currentProvider.id !== canUse.provider) {
+			if (
+				currentProvider.id !== canUse.provider ||
+				!sameProviderConfiguration(step.computer.provider, currentProvider)
+			) {
 				return yield* new ApprovalRefused();
 			}
 			const checked: CheckedStep<P, C> = {
 				...step,
 				[checkedStep]: true,
 				canUse,
-				computer: step.computer,
+				computer: step.computer.bind(currentProvider),
 			};
 			return checked;
 		});
@@ -234,27 +251,41 @@ export const make = Effect.gen(function* () {
 			// Opening the computer serves every call in the step, so it stops when
 			// the step ends rather than with the call that started it.
 			const stepEnded = yield* Effect.abortSignal;
-			const prepared = projectComputers
-				.open(project, provider, holder)
-				.pipe(
-					Effect.tap(({ computer }) => prepareFolders(computer, place, provider.access.provider)),
-				);
-			const opening = openOncePerTurn(() => run(prepared, { signal: stepEnded }));
-			const computer: TurnComputer = {
+			const opening = openOncePerTurn((checkedProvider) =>
+				run(
+					projectComputers
+						.open(project, checkedProvider, holder)
+						.pipe(
+							Effect.tap(({ computer }) =>
+								prepareFolders(computer, place, checkedProvider.access.provider),
+							),
+						),
+					{ signal: stepEnded },
+				),
+			);
+			const bindComputer = (checkedProvider: ComputerProviderStore.Configured): TurnComputer => ({
 				run,
 				open: async () => {
-					const opened = await opening();
-					await run(projectComputers.checkSettings(project, provider.id, opened));
+					const opened = await opening(checkedProvider);
+					await run(projectComputers.checkSettings(project, checkedProvider.id, opened));
 					return opened;
 				},
-			};
-			const browser = browserSession(run, place, turn);
+			});
+			const browser = browserSession(run, place, turn, provider.id, browserSessions);
 			yield* Effect.addFinalizer(() =>
 				Effect.tryPromise(() => browser.close()).pipe(
 					Effect.catch((cause) => Effect.logWarning("Closing a bot's browser failed", cause)),
 				),
 			);
-			yield* register({ projectId, place, acceptsImages, computer, browser, attach, sharing });
+			yield* register({
+				projectId,
+				place,
+				acceptsImages,
+				computer: { provider, bind: bindComputer },
+				browser,
+				attach,
+				sharing,
+			});
 			if (!usable) {
 				return {
 					note: NO_COMPUTER_NOTE,
@@ -268,21 +299,23 @@ export const make = Effect.gen(function* () {
 					.filter((line) => line !== undefined)
 					.join("\n\n"),
 				atPlace: {
-					...computer,
+					run,
 					place,
 					open: async () => {
-						const usable = await run(
+						const checkedProvider = await run(
 							operation(
 								"forStep",
 								Effect.gen(function* () {
-									if (!(yield* canAskForComputer(principal))) return false;
+									if (!(yield* canAskForComputer(principal))) return undefined;
 									const current = yield* providers.enabled(workspaceId);
-									return current?.id === provider.id;
+									return current && sameProviderConfiguration(provider, current)
+										? current
+										: undefined;
 								}),
 							),
 						);
-						if (!usable) throw new ComputerUseEnded();
-						return computer.open();
+						if (!checkedProvider) throw new ComputerUseEnded();
+						return bindComputer(checkedProvider).open();
 					},
 				},
 				signsIn: at.capabilities.credentials !== "none",
@@ -292,109 +325,90 @@ export const make = Effect.gen(function* () {
 
 	return Service.of({
 		forStep,
-		requireComputer: (canUse) => Effect.asVoid(stepOf(canUse)),
+		checkStep: (canUse) => operation("checkStep", findCheckedStep(canUse)),
 
-		runCommand: (canUse, { input: { command, timeout_seconds } }) =>
-			Effect.flatMap(stepOf(canUse), ({ computer, place }) =>
-				inComputer(computer, (opened) =>
-					opened
-						.exec(`bash -lc ${Computers.shellQuoted(command)}`, {
-							cwd: place.folder,
-							env: { HOME: place.home },
-							timeout: `${timeout_seconds} seconds`,
-							maxOutputCharacters: MAX_OUTPUT_CHARACTERS,
-						})
-						.pipe(
-							Effect.map((execution) => ({
-								...(execution.exitCode === null
-									? { timedOut: true as const }
-									: { exitCode: execution.exitCode }),
-								stdout: shown(execution.stdout),
-								stderr: shown(execution.stderr),
-							})),
-						),
-				),
+		runCommand: ({ canUse, computer, place }, approved) =>
+			inComputer(computer, approvedComputer(canUse, approved), (opened) =>
+				opened
+					.exec(`bash -lc ${Computers.shellQuoted(approved.input.command)}`, {
+						cwd: place.folder,
+						env: { HOME: place.home },
+						timeout: `${approved.input.timeout_seconds} seconds`,
+						maxOutputCharacters: MAX_OUTPUT_CHARACTERS,
+					})
+					.pipe(
+						Effect.map((execution) => ({
+							...(execution.exitCode === null
+								? { timedOut: true as const }
+								: { exitCode: execution.exitCode }),
+							stdout: shown(execution.stdout),
+							stderr: shown(execution.stderr),
+						})),
+					),
 			),
 
-		readFile: (canUse, { input: { path } }) =>
-			Effect.flatMap(stepOf(canUse), ({ computer, place, acceptsImages }) => {
-				const asImage =
-					acceptsImages && IMAGE_EXTENSIONS.has(posix.extname(path).slice(1).toLowerCase());
-				const where = absolute(place, path);
-				return inComputer(computer, (opened) =>
-					opened
-						.readFile(where, asImage ? MAX_IMAGE_BYTES : MAX_READ_BYTES)
-						.pipe(
-							Effect.map(({ content, sizeBytes }) =>
-								asImage ? imageRead(where, content, sizeBytes) : textRead(content, sizeBytes),
-							),
+		readFile: ({ canUse, computer, place, acceptsImages }, approved) => {
+			const { path } = approved.input;
+			const asImage =
+				acceptsImages && IMAGE_EXTENSIONS.has(posix.extname(path).slice(1).toLowerCase());
+			const where = absolute(place, path);
+			return inComputer(computer, approvedComputer(canUse, approved), (opened) =>
+				opened
+					.readFile(where, asImage ? MAX_IMAGE_BYTES : MAX_READ_BYTES)
+					.pipe(
+						Effect.map(({ content, sizeBytes }) =>
+							asImage ? imageRead(where, content, sizeBytes) : textRead(content, sizeBytes),
 						),
-				);
-			}),
+					),
+			);
+		},
 
-		writeFile: (canUse, { input: { path, content } }) =>
-			Effect.flatMap(stepOf(canUse), ({ computer, place }) =>
-				inComputer(computer, (opened) =>
-					opened
-						.writeFile(absolute(place, path), new TextEncoder().encode(content))
-						.pipe(Effect.as({ written: absolute(place, path) })),
-				),
-			),
+		writeFile: ({ canUse, computer, place }, approved) => {
+			const { path, content } = approved.input;
+			return inComputer(computer, approvedComputer(canUse, approved), (opened) =>
+				opened
+					.writeFile(absolute(place, path), new TextEncoder().encode(content))
+					.pipe(Effect.as({ written: absolute(place, path) })),
+			);
+		},
 
-		copyChatFile: (canUse, { input: { file } }) =>
-			Effect.flatMap(stepOf(canUse), ({ computer, place }) =>
-				files.read({ chatId: canUse.chat.value, fileId: file }).pipe(
-					Effect.flatMap((found) =>
-						inComputer(computer, (opened) => copyChatFileInto(opened, place, found, ids)),
+		copyChatFile: ({ canUse, computer, place }, approved) =>
+			files.read({ chatId: canUse.chat.value, fileId: approved.input.file }).pipe(
+				Effect.flatMap((found) =>
+					inComputer(computer, approvedComputer(canUse, approved), (opened) =>
+						copyChatFileInto(opened, place, found, ids),
 					),
 				),
+				Effect.catchTags({
+					ChatFileNotFound: refusedRead,
+					BlobStoreUnavailable: refusedRead,
+					BlobStoreRejected: refusedRead,
+				}),
 			),
 
-		shareFile: (canUse, { input: { path, name } }) =>
-			Effect.flatMap(stepOf(canUse), ({ computer, place, attach, sharing }) => {
-				if (!attach) {
-					return Effect.succeed(failed(userText`Files can be shared only in a project's chats.`));
-				}
-				return inComputer(computer, (opened) =>
-					sharing.withPermits(1)(shareFrom(opened, absolute(place, path), name, attach)),
-				);
-			}),
+		shareFile: ({ canUse, computer, place, attach, sharing }, approved) => {
+			const { path, name } = approved.input;
+			if (!attach) {
+				return Effect.succeed(failed(userText`Files can be shared only in a project's chats.`));
+			}
+			return inComputer(computer, approvedComputer(canUse, approved), (opened) =>
+				sharing.withPermits(1)(shareFrom(opened, absolute(place, path), name, attach)),
+			);
+		},
 
-		useBrowser: (canUse, { input: { tool, arguments: input } }) =>
-			Effect.flatMap(stepOf(canUse), ({ browser, acceptsImages }) => {
+		useBrowser: ({ canUse, computer, browser, acceptsImages }, approved) =>
+			Effect.gen(function* () {
+				const { tool, arguments: input } = approved.input;
 				if (!browser || !isBrowserTool(tool, acceptsImages)) {
 					return failed(userText`There is no browser tool by that name.`);
 				}
-				const opened = yield* openAsApproved(computer, approved.computer);
+				const opened = yield* openAsApproved(computer, approvedComputer(canUse, approved));
 				if ("status" in opened) return opened;
 				return yield* Effect.tryPromise({
 					try: (signal) => browser.call(opened.computer, tool, input, signal),
 					catch: (cause) => cause,
 				}).pipe(Effect.orDie);
 			}),
-
-		useBrowser: (canUse, approved) =>
-			Effect.flatMap(stepOf(canUse), ({ computer, browser, acceptsImages }) =>
-				Effect.gen(function* () {
-					const { tool, arguments: input } = approved.input;
-					if (!browser || !isBrowserTool(tool, acceptsImages)) {
-						return failed(userText`There is no browser tool by that name.`);
-					}
-					// The browser opens the computer itself; this checks it is the approved one first.
-					const opened = yield* openAsApproved(computer, approvedComputer(canUse, approved));
-					if ("status" in opened) return opened;
-					return yield* Effect.tryPromise({
-						try: (signal) => browser.call(tool, input, signal),
-						catch: (cause) => cause,
-					}).pipe(
-						Effect.catchIf(
-							(cause): cause is ComputerUseEnded => cause instanceof ComputerUseEnded,
-							(refusal) => Effect.succeed(failed(refusal.userMessage)),
-						),
-						Effect.orDie,
-					);
-				}),
-			),
 	});
 });
 
@@ -444,6 +458,17 @@ export interface Turn {
 	readonly attach?: AttachToReply;
 }
 
+function sameProviderConfiguration(
+	offered: ComputerProviderStore.Configured,
+	current: ComputerProviderStore.Configured,
+): boolean {
+	return (
+		offered.id === current.id &&
+		offered.configurationRevision === current.configurationRevision &&
+		Equal.equals(offered.access, current.access)
+	);
+}
+
 /** Whether the turn's bot may use its chat's computer now, as `CanUseChatComputer` decides. */
 const canAskForComputer = (principal: BotPrincipal) =>
 	named(principal, principal.chat, (acting, chat) =>
@@ -453,15 +478,6 @@ const canAskForComputer = (principal: BotPrincipal) =>
 		Effect.orElseSucceed(() => false),
 	);
 
-/**
- * Whether the turn's host request for `host` should wait for an approver:
- * not when the bot may not use its computer, nor for a host the workspace
- * blocked, which nobody could allow, so the call runs at once to be refused.
- */
-/**
- * Runs `work` in the step's computer, turning a refusal it can act on into a
- * result, with what the bot needs to know of how the computer came back.
- */
 function inComputer<A extends object>(
 	computer: TurnComputer,
 	expected: ComputerApprovalTarget | undefined,

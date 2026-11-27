@@ -26,7 +26,7 @@ import type {
 	ToolApprovalConflict,
 	ToolApprovalNotFound,
 } from "@sugabots/contracts/errors/approvals";
-import type { ConnectorToolsUnavailable } from "@sugabots/contracts/errors/connectors";
+import type { NoComputerProvider } from "@sugabots/contracts/errors/computers";
 import type { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import type { DomainError, UserText } from "@sugabots/errors";
 import { inArray, type SQLWrapper } from "drizzle-orm";
@@ -243,27 +243,14 @@ export interface ControlsInterface {
 		canDecide: CanDecide<P, X>,
 		approvalId: string,
 		decision: ToolApprovalDecision["decision"],
-		allow: (
-			canDecide: CanDecide<P, X>,
-			call: ApprovalCall,
-			executionNumber: number,
-		) => Effect.Effect<ToolApprovalConflict["reason"], ActionForbidden, R>,
-		checkConnector?: (
-			call: ApprovalCall,
-			executionNumber: number,
-		) => Effect.Effect<
-			ToolApprovalConflict["reason"],
-			ActionForbidden | ConnectorToolsUnavailable,
-			ConnectorRequirements
-		>,
+		allowed: (canDecide: CanDecide<P, X>) => Effect.Effect<void, NoComputerProvider>,
 	) => Effect.Effect<
 		void,
 		| ToolApprovalNotFound
 		| ToolApprovalConflict
 		| ResourceHidden
 		| ActionForbidden
-		| ConnectorToolsUnavailable,
-		R | ConnectorRequirements
+		| NoComputerProvider
 	>;
 	/**
 	 * Makes `steer.messageId`, the message the turn's asker just posted, which

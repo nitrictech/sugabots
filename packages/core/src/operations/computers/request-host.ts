@@ -30,7 +30,7 @@ export const requestHost = defineOperation(
 				(principal, chat, call, approvedInput) =>
 					Effect.gen(function* () {
 						const canUse = yield* proveCanUseChatComputer(principal, chat);
-						yield* network.refuseBlocked(canUse, input.host);
+						yield* network.checkHostRequest(canUse, input.host);
 						const approved = yield* proveComputerRequestApproved(
 							principal,
 							call,
