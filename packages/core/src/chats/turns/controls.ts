@@ -1,10 +1,10 @@
 import { ToolApprovalConflict, ToolApprovalNotFound } from "@sugabots/contracts/errors/approvals";
 import { Effect } from "effect";
-import { serviceOperations, transaction } from "../../database/database.ts";
+import { query, serviceOperations, transaction } from "../../database/database.ts";
 import { approvalCutoff } from "./approval-withdrawals.ts";
 import { TurnSignals } from "./signals.ts";
 import { TurnStore } from "./store.ts";
-import { lockCurrentApproval } from "./tool-calls/pending-approval.ts";
+import { lockCurrentApproval, readCurrentApproval } from "./tool-calls/pending-approval.ts";
 import { ToolCallStore } from "./tool-calls/store.ts";
 import type { Turns } from "./turns.ts";
 
@@ -24,37 +24,59 @@ export const makeControls = Effect.gen(function* () {
 		decide: (isMember, canDecide, shownApprovalId, decision, allow, checkConnector) =>
 			operation(
 				"decide",
-				transaction(
-					Effect.gen(function* () {
-						const candidate = yield* lockCurrentApproval(canDecide.call.value, shownApprovalId);
-						if (!candidate) return yield* new ToolApprovalNotFound();
-						if (!candidate.pending) return yield* new ToolApprovalConflict();
-						if (
-							(candidate.call.approvalAskedAt ?? candidate.call.startedAt) <=
-							(yield* approvalCutoff)
-						)
-							return yield* new ToolApprovalNotFound();
-						if (!candidate.executionId) return yield* new ToolApprovalNotFound();
-						const approvalId = shownApprovalId;
-						const decided = { decision, memberId: isMember.member };
-						// Recorded and sent in one transaction: the engine writes the signal
-						// through the same connection, so both commit or neither does, and
-						// everyone watching the chat sees it decided as this commits. The
-						// first decision recorded stands.
-						const recorded = yield* toolCalls.recordDecision({
-							chatId: candidate.call.chatId,
-							approvalId,
-							decision: decided,
-						});
-						if (!recorded) return yield* new ToolApprovalConflict();
-						if (decision !== "deny") yield* allowed(canDecide);
-						return yield* signals.decide({
-							executionId: candidate.executionId,
-							approvalId,
-							decision: decided,
-						});
-					}),
-				),
+				Effect.gen(function* () {
+					const callId = canDecide.call.value;
+
+					const connectorCheck = yield* Effect.gen(function* () {
+						if (decision !== "allow_once" || !checkConnector) return;
+						const candidate = yield* Effect.option(
+							requirePendingApproval(
+								query((db) => readCurrentApproval(db, callId, shownApprovalId)),
+							),
+						);
+						if (candidate._tag === "None" || !candidate.value.call.connectorId) return;
+						return yield* checkConnector(candidate.value.call, candidate.value.executionNumber);
+					}).pipe(Effect.result);
+					const conflict = yield* transaction(
+						Effect.gen(function* () {
+							const candidate = yield* requirePendingApproval(
+								lockCurrentApproval(callId, shownApprovalId),
+							);
+							const approvalId = shownApprovalId;
+							const reason =
+								decision === "deny"
+									? undefined
+									: ((yield* allow(canDecide, candidate.call, candidate.executionNumber)) ??
+										(yield* Effect.fromResult(connectorCheck)));
+							if (reason) {
+								const conflict = new ToolApprovalConflict({ reason });
+								yield* toolCalls.withdrawPending(
+									candidate.call.turnId,
+									{ userMessage: conflict.userMessage, closedBecause: reason },
+									approvalId,
+								);
+								yield* signals.withdraw({ executionId: candidate.executionId, approvalId });
+								return conflict;
+							}
+							const decided = { decision, memberId: isMember.member };
+							// The decision and its signal commit together, so the first decision stands.
+							const recorded = yield* toolCalls.recordDecision({
+								chatId: candidate.call.chatId,
+								approvalId,
+								decision: decided,
+							});
+							if (!recorded) return yield* new ToolApprovalConflict();
+							return yield* signals.decide({
+								executionId: candidate.executionId,
+								approvalId,
+								decision: decided,
+							});
+						}),
+					);
+					// Fail after the withdrawal commits.
+					if (conflict) return yield* conflict;
+					return undefined;
+				}),
 			),
 
 		steer: (canSteer, steer) =>

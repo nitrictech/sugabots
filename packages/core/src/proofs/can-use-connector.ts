@@ -4,15 +4,29 @@ import {
 	connectorToolWritesOrDeletes,
 } from "@sugabots/contracts";
 import { ActionForbidden, BotCannotReach, ResourceHidden } from "@sugabots/contracts/errors/proofs";
-import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
-import { Effect } from "effect";
+import { and, eq, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm";
+import { Effect, Result } from "effect";
 import { type Executor, query } from "../database/database.ts";
-import { connector, placedChat, projectBotConnector } from "../database/schema.ts";
+import {
+	type ConnectorRow,
+	connector,
+	placedChat,
+	project,
+	projectBotConnector,
+	turn,
+} from "../database/schema.ts";
 import { isUuid } from "../ids/ids.ts";
 import type { Principal } from "../principal.ts";
 import { toolsOf } from "../providers/connectors/connector-store.ts";
 import { toolAccessOf } from "../providers/connectors/tool-access.ts";
-import { decideReach, mayInProjectAs, memberReaches, reachFacts, whoActs } from "./facts.ts";
+import {
+	decideReach,
+	mayInProjectAs,
+	memberReaches,
+	reachFacts,
+	useTurnAdmission,
+	whoActs,
+} from "./facts.ts";
 import { defineProof, type Named, type Proof } from "./proof.ts";
 
 export interface ReachesEnabledConnector<P, K> extends Proof<"ReachesEnabledConnector", [P, K]> {
@@ -67,6 +81,13 @@ const connectorReach = <P, K>(principal: Named<P, Principal>, id: Named<K, strin
 		return { row, reach, mayWrite };
 	});
 
+const connectorToolSettings = {
+	kind: connector.kind,
+	url: connector.url,
+	tools: connector.tools,
+	toolAccess: connector.toolAccess,
+};
+
 function enabledConnectorRows(db: Executor, acting: Principal, selected: SQL | undefined) {
 	const turn =
 		acting._tag === "BotForAsker" || acting._tag === "AutomationRun" ? acting : undefined;
@@ -77,10 +98,7 @@ function enabledConnectorRows(db: Executor, acting: Principal, selected: SQL | u
 			projectId: connector.projectId,
 			configurationRevision: connector.configurationRevision,
 			handle: connector.handle,
-			kind: connector.kind,
-			url: connector.url,
-			tools: connector.tools,
-			toolAccess: connector.toolAccess,
+			...connectorToolSettings,
 			workingProjectId: sql<string | null>`case
 				when ${placedChat.projectId} = ${connector.projectId} or ${projectBotConnector.connectorId} is not null
 				then ${placedChat.projectId}
@@ -101,6 +119,97 @@ function enabledConnectorRows(db: Executor, acting: Principal, selected: SQL | u
 		)
 		.where(and(eq(connector.enabled, true), selected));
 }
+
+type ConnectorApprovalAccess = Exclude<ConnectorAccess, "off"> | null;
+
+export function connectorApprovalNeedsRefresh(
+	currentAccess: ConnectorAccess,
+	accessAtApproval: ConnectorApprovalAccess,
+): boolean {
+	return currentAccess === "ask" && accessAtApproval !== "ask";
+}
+
+/** checkConnectorCallSettings reports whether the call or its pending approval has been superseded. */
+export const checkConnectorCallSettings = (
+	call: {
+		readonly turnId: string;
+		readonly connectorId: string;
+		readonly connectorRevision: number | null;
+		readonly remoteToolName: string | null;
+	},
+	approval?: {
+		readonly approvalConnectorAccess: ConnectorApprovalAccess;
+		readonly writeOrDelete: boolean;
+	},
+) =>
+	Effect.gen(function* () {
+		const { connectorRevision, remoteToolName } = call;
+		if (connectorRevision === null || remoteToolName === null) return "connectorChanged";
+		const [current] = yield* query((db) =>
+			db
+				.select(connectorToolSettings)
+				.from(turn)
+				.innerJoin(placedChat, eq(placedChat.id, turn.chatId))
+				.innerJoin(connector, eq(connector.workspaceId, placedChat.workspaceId))
+				.leftJoin(
+					projectBotConnector,
+					and(
+						eq(projectBotConnector.projectId, placedChat.projectId),
+						eq(projectBotConnector.connectorId, connector.id),
+						eq(projectBotConnector.botId, turn.botId),
+						eq(projectBotConnector.addressRevision, connector.addressRevision),
+					),
+				)
+				.where(
+					and(
+						eq(turn.id, call.turnId),
+						eq(connector.id, call.connectorId),
+						eq(connector.enabled, true),
+						eq(connector.configurationRevision, connectorRevision),
+						or(
+							eq(connector.projectId, placedChat.projectId),
+							isNotNull(projectBotConnector.connectorId),
+						),
+					),
+				)
+				.limit(1),
+		);
+		if (!current) return "connectorChanged";
+		const { access } = readToolSettings(current, remoteToolName, {
+			unlistedReadOnly: approval?.writeOrDelete === false ? true : null,
+		});
+		if (access === "off") return "toolOff";
+		return approval && connectorApprovalNeedsRefresh(access, approval.approvalConnectorAccess)
+			? "connectorChanged"
+			: undefined;
+	});
+
+export const checkConnectorApprovalPermission = (
+	memberId: string,
+	call: { readonly connectorId: string; readonly turnId: string; readonly writeOrDelete: boolean },
+) =>
+	Effect.gen(function* () {
+		const place = yield* query((db) =>
+			reachFacts(
+				db,
+				sql`(select case when ${project.defaultOfBotId} = ${turn.botId}
+					then ${placedChat.projectId} else ${connector.projectId} end
+					from ${connector}
+					inner join ${project} on ${project.id} = ${connector.projectId}
+					inner join ${turn} on ${turn.id} = ${call.turnId}
+					inner join ${placedChat} on ${placedChat.id} = ${turn.chatId}
+					where ${connector.id} = ${call.connectorId}
+						and ${connector.workspaceId} = ${placedChat.workspaceId})`,
+				{ member: memberId },
+			),
+		);
+		if (
+			!place?.member ||
+			!memberReaches(place.member, place.project) ||
+			(call.writeOrDelete && !mayInProjectAs(place.member, place.project, "project.change"))
+		)
+			return yield* new ActionForbidden({ proof: "CanDecide" });
+	});
 
 const connectorPlaces = (
 	acting: Principal,
@@ -131,9 +240,11 @@ const connectorAccess = (
 		if (!source) return yield* hidden;
 		const place = own ? working : source;
 		if (!place) return yield* hidden;
+		const admittedPlace = useTurnAdmission(acting, place);
+		const { member } = admittedPlace;
 		if (own) {
 			if (!workingProjectId || place.project.id !== workingProjectId) return yield* hidden;
-			if (acting._tag === "BotForAsker" && !memberReaches(place.member, place.project))
+			if (acting._tag === "BotForAsker" && !memberReaches(member, admittedPlace.project))
 				return yield* hidden;
 		} else {
 			const decision = decideReach(acting, place, undefined);
@@ -143,11 +254,10 @@ const connectorAccess = (
 			if (decision.as.kind === "webhook" || decision.as.kind === "systemWork")
 				return yield* new ActionForbidden({ proof: "CanUseConnector" });
 		}
-		const member =
-			acting._tag === "MemberSession" || acting._tag === "BotForAsker" ? place.member : undefined;
+
 		return (
 			acting._tag === "AutomationRun" ||
-			(member !== undefined && mayInProjectAs(member, place.project, "project.change"))
+			(member !== undefined && mayInProjectAs(member, admittedPlace.project, "project.change"))
 		);
 	});
 
@@ -229,3 +339,86 @@ export const proveCanUseConnector = <P, K>(
 		});
 		return proof;
 	});
+
+type ListedTool = {
+	readonly revision: number;
+	readonly described: Pick<ConnectorTool, "name" | "readOnly" | "destructive"> & {
+		readonly defaultAccess?: ConnectorAccess;
+	};
+};
+
+type OfferedConnectorTool = {
+	readonly connectorId: string;
+	readonly connectorRevision: number;
+	readonly remoteToolName: string;
+	readonly access: ConnectorAccess;
+	readonly described: ListedTool["described"];
+};
+
+export const filterAvailableConnectorTools = <P, Tool extends OfferedConnectorTool>(
+	principal: Named<P, Principal>,
+	tools: Readonly<Record<string, Tool>>,
+) =>
+	Effect.gen(function* () {
+		const byConnector = Map.groupBy(
+			Object.entries(tools).filter(([, offered]) => offered.access !== "off"),
+			([, offered]) => offered.connectorId,
+		);
+		const available = yield* Effect.forEach(byConnector, ([id, offers]) =>
+			named(id, (connector) =>
+				connectorReach(principal, connector).pipe(
+					Effect.map((facts) =>
+						offers.filter(([, offered]) => {
+							const use = checkToolUse(facts, offered.remoteToolName, {
+								revision: offered.connectorRevision,
+								described: offered.described,
+							});
+							return Result.isSuccess(use) && use.success.access !== "off";
+						}),
+					),
+					Effect.orElseSucceed(() => []),
+				),
+			),
+		);
+		return Object.fromEntries(available.flat());
+	});
+
+function checkToolUse(
+	{ row, mayWrite }: Pick<Effect.Success<ReturnType<typeof connectorReach>>, "row" | "mayWrite">,
+	tool: string,
+	listed?: ListedTool,
+): Result.Result<
+	Pick<CanUseConnector<unknown, unknown>, "writeOrDelete" | "access">,
+	ResourceHidden | ActionForbidden
+> {
+	if (listed && (listed.revision !== row.configurationRevision || listed.described.name !== tool))
+		return Result.fail(new ResourceHidden({ resource: "connector" }));
+	const use = readToolSettings(row, tool, { listed: listed?.described });
+	if (use.writeOrDelete && !mayWrite)
+		return Result.fail(new ActionForbidden({ proof: "CanUseConnector" }));
+	return Result.succeed(use);
+}
+
+function readToolSettings(
+	row: Pick<ConnectorRow, keyof typeof connectorToolSettings>,
+	tool: string,
+	{
+		listed,
+		unlistedReadOnly = null,
+	}: { listed?: ListedTool["described"] | undefined; unlistedReadOnly?: true | null },
+) {
+	const saved = toolsOf(row).find((described) => described.name === tool);
+	const described = (row.kind === "mcp" ? listed : undefined) ??
+		saved ?? {
+			name: tool,
+			readOnly: unlistedReadOnly,
+			destructive: null,
+		};
+	return {
+		writeOrDelete: connectorToolWritesOrDeletes(described),
+		access:
+			saved && toolAccessOf(row.toolAccess, saved) === "off"
+				? ("off" as const)
+				: toolAccessOf(row.toolAccess, described),
+	};
+}

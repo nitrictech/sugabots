@@ -26,13 +26,18 @@ import type {
 	ToolApprovalConflict,
 	ToolApprovalNotFound,
 } from "@sugabots/contracts/errors/approvals";
-import type { NoComputerProvider } from "@sugabots/contracts/errors/computers";
+import type { ConnectorToolsUnavailable } from "@sugabots/contracts/errors/connectors";
 import type { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import type { DomainError, UserText } from "@sugabots/errors";
 import { inArray, type SQLWrapper } from "drizzle-orm";
 import { Cause, Context, Effect, Exit, Layer, Option } from "effect";
 import { afterCommit, serviceOperations, transaction } from "../../database/database.ts";
-import { ACTIVE_TURN_STATUSES, type TurnSteer, turn } from "../../database/schema.ts";
+import {
+	ACTIVE_TURN_STATUSES,
+	type TurnSteer,
+	type toolCall,
+	turn,
+} from "../../database/schema.ts";
 import { Ids } from "../../ids/ids.ts";
 import type { CanDecide } from "../../proofs/can-decide.ts";
 import type { IsMember } from "../../proofs/is-member.ts";
@@ -197,6 +202,7 @@ export { TurnRequests } from "./requests.ts";
 export { TurnRuns as Runs } from "./runs.ts";
 export { TurnSignals } from "./signals.ts";
 export type { NotRunnable } from "./store.ts";
+export { recordTurnProjectGrant } from "./store.ts";
 export {
 	ApprovalDecision,
 	DENIED_OUTPUT,
@@ -227,6 +233,20 @@ type SystemTurnOutcome<A> =
 	| { readonly _tag: "Failed" }
 	| { readonly _tag: "Skipped"; readonly reason: string };
 
+export type ApprovalCall = Pick<
+	typeof toolCall.$inferSelect,
+	| "tool"
+	| "turnId"
+	| "input"
+	| "executionInput"
+	| "connectorId"
+	| "connectorRevision"
+	| "remoteToolName"
+	| "approvalConnectorAccess"
+	| "approvalResolvedTargets"
+	| "writeOrDelete"
+>;
+
 /** What members may do to a turn, once proved. */
 export interface ControlsInterface {
 	/**
@@ -243,14 +263,27 @@ export interface ControlsInterface {
 		canDecide: CanDecide<P, X>,
 		approvalId: string,
 		decision: ToolApprovalDecision["decision"],
-		allowed: (canDecide: CanDecide<P, X>) => Effect.Effect<void, NoComputerProvider>,
+		allow: (
+			canDecide: CanDecide<P, X>,
+			call: ApprovalCall,
+			executionNumber: number,
+		) => Effect.Effect<ToolApprovalConflict["reason"], ActionForbidden, R>,
+		checkConnector?: (
+			call: ApprovalCall,
+			executionNumber: number,
+		) => Effect.Effect<
+			ToolApprovalConflict["reason"],
+			ActionForbidden | ConnectorToolsUnavailable,
+			ConnectorRequirements
+		>,
 	) => Effect.Effect<
 		void,
 		| ToolApprovalNotFound
 		| ToolApprovalConflict
 		| ResourceHidden
 		| ActionForbidden
-		| NoComputerProvider
+		| ConnectorToolsUnavailable,
+		R | ConnectorRequirements
 	>;
 	/**
 	 * Makes `steer.messageId`, the message the turn's asker just posted, which

@@ -27,9 +27,8 @@ import {
 	sameResolvedTargets,
 } from "../operations/operation.ts";
 import type { Principal } from "../principal.ts";
-import { approverFacts } from "./approvers.ts";
 import type { CanUseChatComputer } from "./can-use-computer.ts";
-import type { CanUseConnector } from "./can-use-connector.ts";
+import { type CanUseConnector, connectorApprovalNeedsRefresh } from "./can-use-connector.ts";
 import { defineProof, type Named, type Proof } from "./proof.ts";
 import { toolIsOn, toolSwitchedOff, toolSwitchFor } from "./tool-switches.ts";
 
@@ -83,9 +82,9 @@ export function approvalRule(name: ApprovedOperation): ApprovalRule {
 
 /**
  * The operation may run on Targets for principal P in call X. P is a signed-in member, so no approval applies;
- * X needs none; or someone still an approver for it allowed it, its tool's
+ * X needs none; or an approver allowed it, its tool's
  * access still lets it, and the arguments they allowed equal X's input. The
- * decision is stored, not a proof, and this proves it again each time.
+ * stored decision is checked against the call each time.
  *
  * A personal bot's call waits where its tool's policy says so, and so does
  * every call in its runs a webhook or GitHub event started, and a brief's
@@ -126,7 +125,7 @@ export type ComputerApprovalTarget = Pick<
 >;
 type ComputerUse<P> = ComputerApprovalTarget & Pick<CanUseChatComputer<P, unknown>, "principal">;
 
-function computerApprovalTarget({
+export function computerApprovalTarget({
 	provider,
 	computer,
 	machine,
@@ -219,9 +218,18 @@ export const proveComputerRequestApproved = <P, X, I, C>(
 	input: Named<I, InputOf<"computers.requestHost">>,
 	computerUse: CanUseChatComputer<NoInfer<P>, C>,
 ) =>
-	proveApproval(principal, call, approvalRule("computers.requestHost"), input, [computerUse.chat], {
-		computerProjectId: computerUse.project,
-	});
+	computerUse.principal.value === principal.value
+		? proveApproval(
+				principal,
+				call,
+				approvalRule("computers.requestHost"),
+				input,
+				[computerUse.chat],
+				{
+					computerProjectId: computerUse.project,
+				},
+			)
+		: Effect.fail(new ApprovalRefused());
 
 export const proveConnectorApproved = <P, X, I, T, K, C>(
 	principal: Named<P, Principal>,
@@ -299,6 +307,14 @@ const proveApproval = <
 	} = {},
 ) =>
 	Effect.gen(function* () {
+		if (computerUse && computerUse.principal.value !== principal.value)
+			return yield* new ApprovalRefused();
+		const computer = computerUse && computerApprovalTarget(computerUse);
+		const resolveApprovalTargets =
+			resolveTarget ??
+			(rule.operation === "computers.useBrowser"
+				? Effect.fail(new ApprovalRefused())
+				: Effect.succeed(computer ?? otherTargets));
 		const input: InputOf<N> = inputNamed.value;
 		if (typeof input !== "object" || input === null) return yield* new ApprovalRefused();
 		const acting = principal.value;
@@ -361,9 +377,10 @@ const proveApproval = <
 		}
 		if (call.kind === "approvalCheck") {
 			if (connectorUse?.access === "off") return yield* new ApprovalRefused();
-			const resolvedTargets = yield* resolveApprovalTargets;
+			const resolvedTargets = call.forDecision ? otherTargets : yield* resolveApprovalTargets;
 			return yield* ApprovalCheckReached.for({
 				...(computerProjectId && { computerProjectId }),
+				...(call.forDecision && computer && { computerTarget: computer }),
 				...(resolvedTargets && { resolvedTargets }),
 				...(connectorUse && { connectorAccess: connectorUse.access }),
 				writeOrDelete: connectorUse?.writeOrDelete ?? rule.changes,
@@ -384,15 +401,13 @@ const proveApproval = <
 			argumentsToApprove,
 			connectorUse,
 			computerProjectId,
-			resolvedTargets,
 		});
 		if (recorded === "refused") return yield* new ApprovalRefused();
 		if (recorded === "needed") return yield* new ApprovalNeeded();
-		if (recorded !== null) {
-			const { approver } = yield* approverFacts(recorded, facts, computerProjectId);
-			if (!approver) return yield* new ApprovalNeeded();
-		}
-		return approved(recorded, decision?.sdkToolCallId);
+		const resolvedTargets = recorded === null ? undefined : yield* resolveApprovalTargets;
+		if (recorded !== null && !sameResolvedTargets(decision?.resolvedTargets, resolvedTargets))
+			return yield* new ApprovalNeeded();
+		return approved(recorded, decision?.sdkToolCallId, resolvedTargets);
 	});
 
 const readRecordedCall = (turnId: string, callId: string) =>
@@ -429,7 +444,6 @@ function decideRecordedCall<P, K>(
 		argumentsToApprove,
 		connectorUse,
 		computerProjectId,
-		resolvedTargets,
 	}: {
 		need: Exclude<Need, "refused">;
 		name: string;
@@ -437,7 +451,6 @@ function decideRecordedCall<P, K>(
 		argumentsToApprove: unknown;
 		connectorUse: CanUseConnector<P, K> | undefined;
 		computerProjectId: string | undefined;
-		resolvedTargets: ResolvedTargets | undefined;
 	},
 ) {
 	if (
@@ -476,8 +489,7 @@ function decideRecordedCall<P, K>(
 	if (
 		decision?.status !== "allowed" ||
 		!decision.decidedBy ||
-		!isDeepStrictEqual(decision.resolvedTargets ?? null, resolvedTargets ?? null) ||
-		(connectorUse?.access === "ask" && decision.accessAtApproval !== "ask")
+		(connectorUse && connectorApprovalNeedsRefresh(connectorUse.access, decision.accessAtApproval))
 	) {
 		return "needed";
 	}

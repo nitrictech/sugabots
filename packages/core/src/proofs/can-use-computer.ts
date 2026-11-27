@@ -13,6 +13,7 @@ import {
 	type ProjectFacts,
 	reachFacts,
 	turnChatPlace,
+	useTurnAdmission,
 	whoActs,
 } from "./facts.ts";
 import { defineProof, type Named, type Proof } from "./proof.ts";
@@ -30,6 +31,7 @@ export type ComputerUse = "watch" | "control";
  */
 export interface CanUseComputer<P, M> extends Proof<"CanUseComputer", [P, M]> {
 	readonly computer: Named<M, string>;
+	readonly chat: string;
 	readonly control: boolean;
 }
 
@@ -56,6 +58,7 @@ export const proveCanUseComputer = <P, C, M>(
 	}
 	const proof: CanUseComputer<P, M> = CanUseComputerProof.prove([reach.principal, computerId], {
 		computer: computerId,
+		chat: reach.chat.value,
 		control: use !== "watch" && mayControl,
 	});
 	return Effect.succeed(proof);
@@ -156,28 +159,22 @@ export const proveCanUseChatComputer = <P, C>(
 			chat: chatId,
 			workspace: facts.project.workspace,
 			project: facts.project.id,
-			computer: made?.id ?? null,
-			machine: made?.machine ?? null,
+			computer: target?.id ?? null,
+			machine: target?.machine ?? null,
+			provider: target?.provider ?? null,
 			turn: acting.turn,
 			executionNumber: acting.executionNumber,
 		});
 		return proof;
 	});
 
-/**
- * Whether the turn `facts` describe may still work on the computer of the
- * project `projectId`, as `proveCanUseChatComputer` would decide for its
- * principal now: the project is its chat's, it still reaches the chat, its bot
- * still has computer use on and, acting for an asker, the asker may still
- * change things there.
- */
+/** turnUsesComputer checks the turn's admission and the bot's current computer setting. */
 export const turnUsesComputer = (db: Executor, facts: TurnFacts, projectId: string) =>
 	Effect.gen(function* () {
 		if (facts.project !== projectId) return false;
 		const place = yield* turnChatPlace(db, facts);
 		if (!place?.bot?.usesComputer) return false;
-		if (facts.askedBy.kind === "automation") return true;
-		return (
-			place.member !== undefined && mayInProjectAs(place.member, place.project, "project.change")
-		);
+		return place.member
+			? mayInProjectAs(place.member, place.project, "project.change")
+			: facts.askedBy.kind === "automation";
 	});

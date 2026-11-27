@@ -34,6 +34,7 @@ import { type AugmentationTool, augmentConnectorTools } from "./augmentations.ts
 import type { ConnectorTarget } from "./connector-target.ts";
 import { GITHUB_CONNECTOR_TOOLS } from "./github/github-tools.ts";
 import { HTTP_CONNECTOR_TOOLS } from "./http-tools.ts";
+import type { ServerToolDefinitions } from "./mcp.ts";
 import type { OAuthRecord } from "./oauth.ts";
 import { toolAccessOf } from "./tool-access.ts";
 
@@ -145,8 +146,7 @@ export interface Interface {
 		readonly addressRevision?: number | undefined;
 	}) => Effect.Effect<void, ConnectorAddressChanged | ConnectorNotFound>;
 	/**
-	 * Records what a test of the configuration last updated at `testedAt`
-	 * found, unless the connector has been reconfigured since.
+	 * Records what a test of `target` found while its configuration is current.
 	 */
 	readonly recordTest: (
 		workspaceId: string,

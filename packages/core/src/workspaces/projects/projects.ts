@@ -24,7 +24,7 @@ import {
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { Context, Effect, Layer } from "effect";
 import type { Actor } from "../../authorization/permissions.ts";
-import { type FenceRefusal, holdTurnOf } from "../../chats/turns/turns.ts";
+import { type FenceRefusal, holdTurnOf, recordTurnProjectGrant } from "../../chats/turns/turns.ts";
 import { ProjectComputers } from "../../computers/project-computers.ts";
 import { serviceOperations, Transaction } from "../../database/database.ts";
 import { EventOutbox } from "../../database/events/outbox.ts";
@@ -209,7 +209,7 @@ export const make = Effect.gen(function* () {
 				"create",
 				Effect.gen(function* () {
 					yield* Transaction;
-					yield* holdTurnUnderWorkspaceLock(lock);
+					yield* holdTurnOf(lock.principal.value, "update");
 					// The project's workspace and lead are the proved ones, not the input's.
 					const { workspace: _workspace, leadBotId: _leadBotId, ...input } = approved.input;
 					const workspaceId = lock.workspace.value;
@@ -221,6 +221,7 @@ export const make = Effect.gen(function* () {
 						creatorId: canCreate.actor.memberId,
 						leadBotId: lead.bot.value,
 					});
+					yield* recordTurnProjectGrant(lock.principal.value, row.id);
 					yield* outbox.publish([
 						reachChanged(workspaceId, { kind: "project", projectId: row.id }),
 					]);
@@ -312,7 +313,7 @@ export const make = Effect.gen(function* () {
 				"join",
 				Effect.gen(function* () {
 					yield* Transaction;
-					yield* holdTurnOf(lock.principal.value);
+					yield* holdTurnOf(lock.principal.value, "update");
 					const { member } = canJoin;
 					const joined = yield* store.join(
 						canJoin.workspace,
@@ -320,6 +321,7 @@ export const make = Effect.gen(function* () {
 						member.actor.memberId,
 					);
 					if (!joined) return yield* new ResourceHidden({ resource: "project" });
+					yield* recordTurnProjectGrant(lock.principal.value, joined.id);
 					yield* outbox.publish([
 						reachChanged(canJoin.workspace, {
 							kind: "project",
@@ -332,6 +334,12 @@ export const make = Effect.gen(function* () {
 
 		bots: (reach) =>
 			operation("bots", projectBots(reach.project.value, viewerOf(memberActing(reach.as)))),
+
+		checkBotAddition: (reach, bot) =>
+			operation(
+				"checkBotAddition",
+				store.checkBotAddition(reach.workspace, reach.project.value, bot.bot.value),
+			),
 
 		addBot: (lock, canChange, bot, _approved) =>
 			operation(

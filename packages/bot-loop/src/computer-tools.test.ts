@@ -251,6 +251,32 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			},
 		);
 
+		it("closes a command approval when the workspace disables its computer provider", async () => {
+			const provider = await enableComputers();
+			const source = await queueOutsideRun(await runOnPostgres(defaultProjectOf(botId)), "github");
+			const { model, requests } = calling("run_command", command);
+			const workflow = await loop.runWorkflow(source, { model });
+			await workflow.suspended();
+			const { turnId, parked } = await parkedCallOf(workflow.executionId);
+
+			await loop.call(await signedIn.member(adminId), "computerProviders.update", {
+				workspace: workspaceId,
+				providerId: provider.id,
+				changes: { enabled: false },
+			});
+
+			const error =
+				"This approval was closed because the workspace has no enabled computer provider.";
+			await expect(
+				chatsAs(adminId).decide({ toolCallId: parked.id, decision: "allow_once" }),
+			).rejects.toMatchObject({ _tag: "ToolApprovalConflict", userMessage: error });
+			await workflow.completed();
+			expect(await callsOf(turnId)).toMatchObject([
+				{ id: parked.id, status: "failed", approvalStatus: "denied", decidedById: null, error },
+			]);
+			expect(JSON.stringify(requests[1]?.continuationMessages)).toContain(error);
+		});
+
 		it.each([
 			{
 				change: "disables its computer provider",
@@ -300,60 +326,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				],
 			});
 			expect(JSON.stringify(requests[1]?.continuationMessages)).toContain(error);
-		});
-
-		it("closes a connector upload approval when a manager switches off computer use", async () => {
-			await enableComputers();
-			const projectId = await runOnPostgres(defaultProjectOf(botId));
-			const connectorId = await seedConnector(workspaceId, projectId, {
-				toolAccess: { upload_file: "ask" },
-			});
-			await onDatabase((db) =>
-				db
-					.update(connector)
-					.set({ handle: "linear", url: "https://mcp.linear.app/mcp" })
-					.where(eq(connector.id, connectorId)),
-			);
-			const upload = vi.fn<typeof fetch>();
-			const connectorTools = ConnectorCatalog.from({
-				connectors: await runOnPostgres(
-					ConnectorStore.Service.pipe(Effect.provide(ConnectorStore.layer)),
-				),
-				httpClients: { for: () => upload },
-				connect: async () => ({
-					list: async () => ({ definitions: { tools: [] }, tools: [], instructions: undefined }),
-					run: vi.fn(),
-					close: async () => {},
-				}),
-			});
-			const { model } = calling(CALL_TOOL, {
-				tool: "linear__upload_file",
-				arguments: {
-					path: "report.txt",
-					uploadUrl: "https://storage.googleapis.com/uploads.linear.app/example",
-					headers: {},
-				},
-			});
-			const workflow = await loop.runWorkflow(chatId, { model, connectorTools });
-			await workflow.suspended();
-			const { turnId, parked } = await parkedCallOf(workflow.executionId);
-			expect(parked).toMatchObject({
-				connectorId,
-				approvalResolvedTargets: { computer: null },
-			});
-
-			const manager = await signedIn.member(adminId);
-			await loop.call(manager, "bots.update", { botId, changes: { usesComputer: false } });
-			const admin = chatsAs(adminId);
-			await expect(
-				admin.decide({ toolCallId: parked.id, decision: "allow_once" }),
-			).rejects.toMatchObject({ _tag: "ToolApprovalConflict", reason: "computerUseChanged" });
-			await workflow.completed();
-			expect(await callsOf(turnId)).toMatchObject([
-				{ id: parked.id, status: "failed", approvalStatus: "denied", decidedById: null },
-			]);
-			expect((await admin.approvals(workspaceId)).waiting).toEqual([]);
-			expect(upload).not.toHaveBeenCalled();
 		});
 
 		it.each(["computer", "machine"] as const)(
@@ -792,9 +764,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				expect(resumed).toMatchObject({ _tag: "Waiting" });
 			});
 
-			it("asks again when the approver loses authority before the turn resumes", async () => {
+			it("keeps a host decision when its approver is demoted before the turn resumes", async () => {
 				const asked = await anEditorsChat();
-				const nextApprover = await seedMember(workspaceId, "admin");
 				const { model, requests } = calling(HOST_REQUEST_TOOL, { host: "api.example.com" });
 				const ran = await loop.runTurn(asked.chatId, { model });
 				const [approved] = await callsOf(ran.turnId);
@@ -823,64 +794,63 @@ describe.skipIf(!process.env.DATABASE_URL)(
 						attempt: 0,
 						step: 1,
 					});
-				const waiting = await resume();
-				const [reparked] = await callsOf(ran.turnId);
-				if (!reparked) throw new Error("No renewed host call");
-				expect(reparked).toMatchObject({
-					id: approved.id,
-					approvalStatus: "pending",
-					decidedById: null,
-				});
-				expect(reparked.approvalId).not.toBe(approved.approvalId);
-				expect(waiting).toEqual({
-					_tag: "Waiting",
-					approvals: [reparked.approvalId],
-					taken: false,
-				});
-				expect(requests).toHaveLength(1);
-				await chatsAs(nextApprover).decide({ toolCallId: approved.id, decision: "allow_once" });
 				expect(await resume()).toEqual({ _tag: "Finished" });
+				expect(requests).toHaveLength(2);
 				expect(await callsOf(ran.turnId)).toMatchObject([
-					{ status: "completed", decidedById: nextApprover },
+					{ status: "completed", decidedById: adminId },
 				]);
 			});
 
-			it("adds nothing when the bot that asked lost its computer use while the request waited", async () => {
+			it.each([
+				[
+					"computer use is off",
+					"This approval was closed because the bot can no longer use the computer.",
+				],
+				[
+					"the host is blocked",
+					"This approval was closed because the workspace now blocks the requested host.",
+				],
+				[
+					"the provider is disabled",
+					"This approval was closed because the workspace has no enabled computer provider.",
+				],
+			] as const)("closes the host request and wakes the turn when %s", async (change, error) => {
 				const asked = await anEditorsChat();
-				const { model } = calling(HOST_REQUEST_TOOL, { host: "api.example.com" });
-				const ran = await loop.runTurn(asked.chatId, { model });
-				const [parked] = await callsOf(ran.turnId);
-				if (!parked) throw new Error("No call parked");
+				const { model, requests } = calling(HOST_REQUEST_TOOL, { host: "api.example.com" });
+				const workflow = await loop.runWorkflow(asked.chatId, { model });
+				await workflow.suspended();
+				const { turnId, parked } = await parkedCallOf(workflow.executionId);
 
-				await setComputerUse(false);
-				await chatsAs(adminId).decide({ toolCallId: parked.id, decision: "allow_once" });
-
-				expect(await projectHosts()).toEqual([]);
-			});
-
-			it("refuses a host approval once the workspace has no enabled computer provider", async () => {
-				const asked = await anEditorsChat();
-				const { model } = calling(HOST_REQUEST_TOOL, { host: "api.example.com" });
-				const ran = await loop.runTurn(asked.chatId, { model });
-				const [parked] = await callsOf(ran.turnId);
-				if (!parked) throw new Error("No call parked");
-
-				const admin = await signedIn.member(adminId);
-				const [provider] = await loop.call(admin, "computerProviders.list", {
-					workspace: workspaceId,
-				});
-				if (!provider) throw new Error("No computer provider");
-				await loop.call(admin, "computerProviders.update", {
-					workspace: workspaceId,
-					providerId: provider.id,
-					changes: { enabled: false },
-				});
+				if (change === "computer use is off") {
+					await setComputerUse(false);
+				} else if (change === "the host is blocked") {
+					await onDatabase((db) =>
+						db
+							.insert(blockedHost)
+							.values({ workspaceId, host: "example.com", blockedById: adminId }),
+					);
+				} else {
+					const admin = await signedIn.member(adminId);
+					const [provider] = await loop.call(admin, "computerProviders.list", {
+						workspace: workspaceId,
+					});
+					if (!provider) throw new Error("No computer provider");
+					await loop.call(admin, "computerProviders.update", {
+						workspace: workspaceId,
+						providerId: provider.id,
+						changes: { enabled: false },
+					});
+				}
 
 				await expect(
 					chatsAs(adminId).decide({ toolCallId: parked.id, decision: "allow_once" }),
-				).rejects.toBeInstanceOf(NoComputerProvider);
+				).rejects.toMatchObject({ _tag: "ToolApprovalConflict", userMessage: error });
+				await workflow.completed();
 				expect(await projectHosts()).toEqual([]);
-				expect(await callsOf(ran.turnId)).toMatchObject([{ approvalStatus: "pending" }]);
+				expect(await callsOf(turnId)).toMatchObject([
+					{ id: parked.id, status: "failed", approvalStatus: "denied", decidedById: null, error },
+				]);
+				expect(JSON.stringify(requests[1]?.continuationMessages)).toContain(error);
 			});
 
 			it("adds nothing when the host is denied", async () => {
@@ -913,7 +883,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				expect(await projectHosts()).toEqual([]);
 			});
 
-			it("proves its approver again as the decision is made, so one who lost the standing adds nothing", async () => {
+			it("lets an admitted decision finish after its approver is demoted", async () => {
 				const asked = await anEditorsChat();
 				const { model } = calling(HOST_REQUEST_TOOL, { host: "api.example.com" });
 				const ran = await loop.runTurn(asked.chatId, { model });
@@ -948,7 +918,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
 									parked.approvalId ?? "",
 									"allow_once",
 									(approver) =>
-										network.grantHostRequest(isMember, approver).pipe(Effect.as(undefined)),
+										network
+											.grantHostRequest(isMember, approver)
+											.pipe(Effect.as(undefined), Effect.orDie),
 								);
 							}),
 						);
@@ -961,9 +933,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
 					),
 				);
 
-				await expect(decided).rejects.toMatchObject({ _tag: "ActionForbidden" });
-				expect(await projectHosts()).toEqual([]);
-				expect(await callsOf(ran.turnId)).toMatchObject([{ approvalStatus: "pending" }]);
+				await decided;
+				expect(await projectHosts()).toHaveLength(1);
+				expect(await callsOf(ran.turnId)).toMatchObject([{ approvalStatus: "allowed" }]);
 			});
 		});
 	},

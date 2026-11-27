@@ -808,6 +808,39 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			]);
 		});
 
+		it("keeps legacy turns without admission and drops connector approval metadata", async () => {
+			const columns = await upgraded.rows<{ table_name: string; column_name: string }>(
+				`select table_name, column_name from information_schema.columns
+				 where table_schema = 'public'
+				   and ((table_name = 'turn' and column_name in ('admission', 'brief_recipient_bot_ids'))
+				     or (table_name = 'project_bot_connector' and column_name = 'turned_on_by_id'))
+				 order by table_name, column_name`,
+			);
+			expect(columns).toEqual([
+				{ table_name: "turn", column_name: "admission" },
+				{ table_name: "turn", column_name: "brief_recipient_bot_ids" },
+			]);
+			expect(
+				await upgraded.rows(
+					"select id from turn where admission is not null or brief_recipient_bot_ids is not null",
+				),
+			).toEqual([]);
+		});
+
+		it("leaves legacy connectors' tool fingerprints unset until a test lists their tools", async () => {
+			expect(
+				await upgraded.rows(
+					"select id from connector where tool_definitions_fingerprint is not null",
+				),
+			).toEqual([]);
+		});
+
+		it("keeps a failed turn with main's fallback message when it had no error", async () => {
+			expect(
+				await upgraded.rows("select status, error from turn where id = $1", [FAILED_TURN]),
+			).toEqual([{ status: "failed", error: "The reply stopped unexpectedly." }]);
+		});
+
 		it("keeps a shared pod's bots' own connectors on in the private project it became", async () => {
 			const own = await upgraded.rows<{ bot_id: string; on: boolean }>(
 				`select project.default_of_bot_id as bot_id,

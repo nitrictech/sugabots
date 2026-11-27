@@ -33,6 +33,7 @@ export const approvalSettingsChangeSchema = Schema.Literals([
 	"toolSwitchedOff",
 	"noComputerProvider",
 	"computerUseChanged",
+	"computerTargetChanged",
 	"hostBlocked",
 ]);
 

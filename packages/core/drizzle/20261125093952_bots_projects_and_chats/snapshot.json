@@ -13857,6 +13857,24 @@
       ]
     },
     {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "turn",
+        "admission"
+      ],
+      "writes": [
+        "s|col|public.turn.admission",
+        "n|col|public.turn.admission",
+        "e|col|public.turn.admission"
+      ],
+      "reads": [
+        "n|tbl|public.turn",
+        "n|sch|public"
+      ]
+    },
+    {
       "statementType": "drop_index",
       "statementTarget": [
         "index",
@@ -15354,6 +15372,233 @@
         "n|tbl|public.file",
         "n|sch|public",
         "n|col|public.file.name"
+      ]
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "project_chat",
+        "started_by_id"
+      ],
+      "writes": [
+        "s|colprop|public.project_chat.started_by_id.notNull"
+      ],
+      "reads": [
+        "n|tbl|public.project_chat",
+        "n|sch|public",
+        "n|col|public.project_chat.started_by_id"
+      ],
+      "sqlHash": "c2a24000589c0309"
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "event_retention"
+      ],
+      "writes": [
+        "s|tbl|public.event_retention",
+        "n|tbl|public.event_retention",
+        "e|tbl|public.event_retention",
+        "n|rel|public.event_retention",
+        "n|type|public.event_retention",
+        "n|rel|public.event_retention_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "computer_folder_move"
+      ],
+      "writes": [
+        "s|tbl|public.computer_folder_move",
+        "n|tbl|public.computer_folder_move",
+        "e|tbl|public.computer_folder_move",
+        "n|rel|public.computer_folder_move",
+        "n|type|public.computer_folder_move",
+        "n|rel|public.computer_folder_move_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "computer_folder_move",
+        "computer_folder_move_to_chat_idx"
+      ],
+      "writes": [
+        "s|idx|public.computer_folder_move_to_chat_idx",
+        "n|idx|public.computer_folder_move_to_chat_idx",
+        "e|idx|public.computer_folder_move_to_chat_idx",
+        "n|rel|public.computer_folder_move_to_chat_idx"
+      ],
+      "reads": [
+        "n|tbl|public.computer_folder_move",
+        "n|sch|public",
+        "n|col|public.computer_folder_move.to_chat_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "computer_folder_move"
+      ],
+      "writes": [
+        "s|fk|public.computer_folder_move.computer_folder_move_to_chat_fkey",
+        "n|fk|public.computer_folder_move.computer_folder_move_to_chat_fkey",
+        "e|fk|public.computer_folder_move.computer_folder_move_to_chat_fkey",
+        "n|con|public.computer_folder_move.computer_folder_move_to_chat_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.computer_folder_move",
+        "n|sch|public",
+        "n|tbl|public.chat",
+        "n|sch|public",
+        "n|col|public.computer_folder_move.to_chat_id",
+        "n|col|public.chat.id",
+        "e|uniqueness|public.chat.id"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "computer_provider",
+        "configuration_revision"
+      ],
+      "writes": [
+        "s|col|public.computer_provider.configuration_revision",
+        "n|col|public.computer_provider.configuration_revision",
+        "e|col|public.computer_provider.configuration_revision"
+      ],
+      "reads": [
+        "n|tbl|public.computer_provider",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "drop_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "event_retention"
+      ],
+      "writes": [
+        "s|ck|public.event_retention.event_retention_singleton",
+        "n|ck|public.event_retention.event_retention_singleton",
+        "e|ck|public.event_retention.event_retention_singleton",
+        "n|con|public.event_retention.event_retention_singleton"
+      ],
+      "reads": [
+        "n|tbl|public.event_retention",
+        "n|sch|public",
+        "e|col|public.event_retention.singleton"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "event_retention",
+        "stream"
+      ],
+      "writes": [
+        "s|col|public.event_retention.stream",
+        "n|col|public.event_retention.stream",
+        "e|col|public.event_retention.stream"
+      ],
+      "reads": [
+        "n|tbl|public.event_retention",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "drop_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "event_retention",
+        "singleton"
+      ],
+      "writes": [
+        "s|col|public.event_retention.singleton",
+        "n|col|public.event_retention.singleton",
+        "e|col|public.event_retention.singleton"
+      ],
+      "reads": [
+        "n|tbl|public.event_retention",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "alter_pk",
+      "statementTarget": [
+        "table",
+        "public",
+        "event_retention"
+      ],
+      "writes": [
+        "s|pk|public.event_retention"
+      ],
+      "reads": [
+        "n|tbl|public.event_retention",
+        "n|sch|public",
+        "n|col|public.event_retention.stream"
+      ],
+      "sharedWrites": [
+        "e|uniqueness|public.event_retention.singleton"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "connector",
+        "tool_definitions_fingerprint"
+      ],
+      "writes": [
+        "s|col|public.connector.tool_definitions_fingerprint",
+        "n|col|public.connector.tool_definitions_fingerprint",
+        "e|col|public.connector.tool_definitions_fingerprint"
+      ],
+      "reads": [
+        "n|tbl|public.connector",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "turn",
+        "brief_recipient_bot_ids"
+      ],
+      "writes": [
+        "s|col|public.turn.brief_recipient_bot_ids",
+        "n|col|public.turn.brief_recipient_bot_ids",
+        "e|col|public.turn.brief_recipient_bot_ids"
+      ],
+      "reads": [
+        "n|tbl|public.turn",
+        "n|sch|public"
       ]
     }
   ],
@@ -23529,6 +23774,22 @@
       "op": "create",
       "row": {
         "schema": "public",
+        "table": "turn",
+        "name": "admission",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
         "table": "tool_call",
         "name": "tool_call_step_call_idx",
         "nameExplicit": true,
@@ -25446,6 +25707,256 @@
         "method": "gin",
         "concurrently": false,
         "entityType": "indexes"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"project_chat\",\"started_by_id\"]",
+      "set": {
+        "notNull": false
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "event_retention",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "event_retention",
+        "name": "singleton",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "event_retention",
+        "name": "pruned_through",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "event_retention",
+        "name": "event_retention_pkey",
+        "columns": [
+          "singleton"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "event_retention",
+        "name": "event_retention_singleton",
+        "value": "\"singleton\"",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "computer_folder_move",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "computer_folder_move",
+        "name": "from_chat_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "computer_folder_move",
+        "name": "to_chat_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "computer_folder_move",
+        "name": "computer_folder_move_to_chat_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "to_chat_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "computer_folder_move",
+        "name": "computer_folder_move_to_chat_fkey",
+        "nameExplicit": true,
+        "columns": [
+          "to_chat_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "chat",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "computer_folder_move",
+        "name": "computer_folder_move_pkey",
+        "columns": [
+          "from_chat_id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "computer_provider",
+        "name": "configuration_revision",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "event_retention",
+        "name": "stream",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"event_retention\",\"singleton\"]"
+    },
+    {
+      "op": "drop",
+      "key": "checks\u0000[\"public\",\"event_retention\",\"event_retention_singleton\"]"
+    },
+    {
+      "op": "alter",
+      "key": "pks\u0000[\"public\",\"event_retention\",\"event_retention_pkey\"]",
+      "set": {
+        "columns": [
+          "stream"
+        ]
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "connector",
+        "name": "tool_definitions_fingerprint",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "turn",
+        "name": "brief_recipient_bot_ids",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 1,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
       }
     }
   ]

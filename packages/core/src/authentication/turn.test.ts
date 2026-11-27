@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { query, transaction } from "../database/database.ts";
-import { chat, message, systemChat } from "../database/schema.ts";
+import { chat, message, systemChat, turn } from "../database/schema.ts";
 import { closeDatabase, onDatabase, runOnPostgres } from "../database/testing.ts";
 import type { BotForAsker } from "../principal.ts";
 import {
@@ -72,6 +72,79 @@ describe("TurnAuthentication", () => {
 			throw new Error(`Expected BotForAsker, got ${principal._tag}`);
 		return principal;
 	};
+
+	it("stores only the chat project and relevant bot facts for a chat-bounded turn", async () => {
+		const unrelated = await seedBot(workspaceId);
+		const otherProject = await seedProject(workspaceId, {
+			leadBotId: unrelated.id,
+			members: [samId],
+		});
+		const turnId = await seedTurnAnswering(
+			chatId,
+			lead.id,
+			{ member: samId },
+			{ reason: "mention" },
+		);
+		const principal = await asBotForAsker(turnId);
+
+		expect(principal.admission?.projects[projectId]).toBeDefined();
+		expect(principal.admission?.projects[helper.defaultProject]).toBeDefined();
+		expect(principal.admission?.projects[unrelated.defaultProject]).toBeUndefined();
+		expect(principal.admission?.projects[otherProject]).toBeUndefined();
+	});
+
+	it("keeps the admission read on resume small in a workspace with 5,000 other bots", async () => {
+		const workspaceId = await seedWorkspace();
+		const asker = await seedMember(workspaceId, "editor");
+		const lead = await seedBot(workspaceId);
+		const source = await seedProjectChat(workspaceId, lead.defaultProject, asker);
+		await onDatabase((db) =>
+			db.execute(sql`
+				insert into bot (workspace_id, name, handle, color, eyes, visibility)
+				select ${workspaceId}::uuid, 'Other bot ' || number, 'other-bot-' || number, 'green', 'pill', 'public'
+				from generate_series(1, 5000) as series(number)
+			`),
+		);
+		const turnId = await seedTurnAnswering(source, lead.id, { member: asker });
+		const admitted = await asBotForAsker(turnId);
+		const resumed = await asBotForAsker(turnId);
+		const [size] = await onDatabase((db) =>
+			db
+				.select({
+					bytes: sql<number>`octet_length(${turn.admission}::text)`,
+					briefRecipients: sql<number>`cardinality(${turn.briefRecipientBotIds})`,
+				})
+				.from(turn)
+				.where(eq(turn.id, turnId)),
+		);
+		expect(Object.keys(admitted.admission?.projects ?? {})).toHaveLength(1);
+		expect(admitted.admission?.projects[lead.defaultProject]).toBeDefined();
+		expect(resumed.admission).toEqual(admitted.admission);
+		expect(size?.bytes).toBeLessThan(10_000);
+		expect(size?.briefRecipients).toBe(5_000);
+	});
+
+	it("stores only reached projects for a personal bot acting in member bounds", async () => {
+		const personal = await seedBot(workspaceId, { createdById: samId, visibility: "personal" });
+		const ownChat = await seedProjectChat(workspaceId, personal.defaultProject, samId);
+		const unreachable = await seedProject(workspaceId, { leadBotId: lead.id, members: [] });
+		const turnId = await seedTurnAnswering(ownChat, personal.id, { member: samId });
+		const principal = await asBotForAsker(turnId);
+
+		expect(principal.admission?.projects[projectId]).toBeDefined();
+		expect(principal.admission?.projects[unreachable]).toBeUndefined();
+	});
+
+	it("stores only its project and placed bot ids for an automation run", async () => {
+		const automationId = await seedAutomation(workspaceId, projectId);
+		const run = await seedRun(workspaceId, automationId, lead.id, "routine");
+		const turnId = await seedTurn(run.chat, lead.id, run.triggerMessage, { reason: "automation" });
+		const principal = await authenticate(turnId);
+
+		expect(principal._tag).toBe("AutomationRun");
+		expect(Object.keys(principal.admission?.projects ?? {})).toEqual([projectId]);
+		expect(principal.admission?.chatProjectBotIds).toContain(helper.id);
+	});
 
 	describe("a bot acting for its asker", () => {
 		it("acts for the member whose message it answers, in chat bounds", async () => {

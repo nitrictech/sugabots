@@ -1,20 +1,22 @@
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { Effect } from "effect";
-import { asksBeforeAllTools, type TurnFacts, turnFacts } from "../authentication/turn-facts.ts";
+import { asksBeforeAllTools, canWriteBrief, turnFacts } from "../authentication/turn-facts.ts";
 import { query } from "../database/database.ts";
-import { type BriefTurnRule, bot } from "../database/schema.ts";
+import { type BriefTurnRule, bot, turn as storedTurn } from "../database/schema.ts";
 import { isUuid } from "../ids/ids.ts";
 import type { BotForAsker, Principal } from "../principal.ts";
 import {
 	actorOf,
 	type BotRecord,
+	botAtAdmission,
 	findBotRecord,
 	memberReaches,
 	memberReachesBot,
 	projectHasBot,
 	reachFacts,
 	roleIn,
+	useTurnAdmission,
 } from "./facts.ts";
 import { defineProof, type Named, named, type Proof } from "./proof.ts";
 
@@ -40,9 +42,39 @@ export interface MayBrief<P, B> extends Proof<"MayBrief", [P, B]> {
 
 const MayBriefProof = defineProof("MayBrief");
 
+type BriefRecipient = { readonly id: string } | { readonly handle: string | undefined };
+
+const findBriefRecipient = (acting: BotForAsker, recipient: BriefRecipient) =>
+	query((db) =>
+		findBotRecord(
+			db,
+			and(
+				eq(bot.workspaceId, acting.workspace),
+				"id" in recipient
+					? eq(bot.id, recipient.id)
+					: recipient.handle === undefined
+						? eq(bot.id, acting.bot)
+						: and(
+								sql`lower(${bot.handle}) = lower(${recipient.handle.trim().replace(/^@/, "")})`,
+								or(isNull(bot.assistantOf), eq(bot.createdById, acting.asker)),
+							),
+			),
+			{ member: acting.asker },
+		),
+	);
+
+export const briefRecipientChanged = (
+	acting: BotForAsker,
+	handle: string | undefined,
+	approvedBot: string,
+) =>
+	findBriefRecipient(acting, { handle }).pipe(
+		Effect.map((record) => record?.id !== approvedBot || record.deleting || !record.defaultProject),
+	);
+
 export const withBriefRecipient = <P, A, E, R>(
 	principal: Named<P, Principal>,
-	recipient: { readonly id: string } | { readonly handle: string | undefined },
+	recipient: BriefRecipient,
 	use: <B>(proof: MayBrief<P, B>) => Effect.Effect<A, E, R>,
 ) =>
 	Effect.gen(function* () {
@@ -50,22 +82,7 @@ export const withBriefRecipient = <P, A, E, R>(
 		const hidden = new ResourceHidden({ resource: "bot" });
 		if (acting._tag !== "BotForAsker") return yield* hidden;
 		if ("id" in recipient && !isUuid(recipient.id)) return yield* hidden;
-		const record = yield* query((db) =>
-			findBotRecord(
-				db,
-				and(
-					eq(bot.workspaceId, acting.workspace),
-					"id" in recipient
-						? eq(bot.id, recipient.id)
-						: recipient.handle === undefined
-							? eq(bot.id, acting.bot)
-							: and(
-									sql`lower(${bot.handle}) = lower(${recipient.handle.trim().replace(/^@/, "")})`,
-									or(isNull(bot.assistantOf), eq(bot.createdById, acting.asker)),
-								),
-				),
-			),
-		);
+		const record = yield* findBriefRecipient(acting, recipient);
 		if (!record) return yield* hidden;
 		const { turn, destination } = yield* resolveBrief(acting, record);
 		const turnRule =
@@ -84,7 +101,8 @@ export const withBriefRecipient = <P, A, E, R>(
 				asker: acting.asker,
 				briefingBot: acting.bot,
 				turnRule,
-				project: destination,
+				project: destination.project,
+				projectName: destination.projectName,
 			});
 			return use(proof);
 		});
@@ -111,12 +129,20 @@ const resolveBrief = (acting: BotForAsker, record: BotRecord) =>
 		)
 			return yield* Effect.fail(hidden);
 		const { project } = turn;
-		const role = yield* query((db) => roleIn(db, record.workspace, acting.asker));
-		if (!memberReachesBot(actorOf(acting.asker, role), record)) return yield* Effect.fail(hidden);
-		const destination = (yield* query((db) => projectHasBot(db, project, record.id)))
-			? project
-			: record.defaultProject;
-		const reach = yield* query((db) => reachFacts(db, destination, { member: acting.asker }));
+		const role = acting.admission
+			? (acting.admission.role ?? undefined)
+			: yield* query((db) => roleIn(db, record.workspace, acting.asker));
+		const admitted = botAtAdmission(acting, record);
+		const admittedToBrief =
+			!admitted && acting.admission && (yield* wasBriefRecipient(acting.turn, record.id));
+		if (!admittedToBrief && (!admitted || !memberReachesBot(actorOf(acting.asker, role), admitted)))
+			return yield* Effect.fail(hidden);
+		const inTurnProject = yield* query((db) => projectHasBot(db, project, record.id));
+		if (!inTurnProject && admittedToBrief)
+			return { turn, destination: { project: record.defaultProject, projectName: null } };
+		const destination = inTurnProject ? project : record.defaultProject;
+		const live = yield* query((db) => reachFacts(db, destination, { member: acting.asker }));
+		const reach = live && useTurnAdmission(acting, live);
 		if (
 			!reach ||
 			reach.project.workspace !== acting.workspace ||
@@ -124,9 +150,21 @@ const resolveBrief = (acting: BotForAsker, record: BotRecord) =>
 		) {
 			return yield* new ResourceHidden({ resource: "project" });
 		}
-		return { turn, destination: reach.project };
+		return {
+			turn,
+			destination: {
+				project: reach.project.id,
+				projectName: reach.project.defaultOf ? null : reach.project.name,
+			},
+		};
 	});
 
-export function canWriteBrief(reason: TurnFacts["reason"]): boolean {
-	return reason !== "collaboration" && reason !== "brief";
-}
+const wasBriefRecipient = (turnId: string, botId: string) =>
+	query((db) =>
+		db
+			.select({
+				admitted: sql<boolean | null>`${botId}::uuid = any(${storedTurn.briefRecipientBotIds})`,
+			})
+			.from(storedTurn)
+			.where(eq(storedTurn.id, turnId)),
+	).pipe(Effect.map(([row]) => row?.admitted ?? false));

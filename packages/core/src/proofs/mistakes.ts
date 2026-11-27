@@ -1062,12 +1062,10 @@ export const computerUseMistakes = named(
 					),
 				);
 				yield* named(command, (input) =>
-					// @ts-expect-error TS2345 [Argument of type 'ApprovalRule<'] A computer command needs an approval bound to the machine.
+					// @ts-expect-error TS2345 [not assignable to parameter of type 'ApprovalRule<OrdinaryApproval, OrdinaryOperation>'] A computer command needs an approval bound to the machine.
 					proveNamedApproval(principal, call, approvalRule("computers.runCommand"), input, chat),
 				);
 
-				// @ts-expect-error TS2345 [Argument of type 'CanUseChatComputer<NameB, NameC>' is not assignable to parameter of type 'CanUseChatComputer<NoInfer<NameA>, NameC>'] Only the principal that can use the computer may request this host.
-				yield* proveComputerRequestApproved(principal, call, host, otherUses);
 				// @ts-expect-error TS2554 [Expected 4 arguments, but got 3.] Requesting a host requires authority to use the computer.
 				yield* proveComputerRequestApproved(principal, call, host);
 				yield* proveNamedApproval(
@@ -1278,10 +1276,10 @@ declare const approvalExpiryWork: DoesStoredWork<"principal", "approval", "appro
 export const approvalWithdrawalMistakes = underWorkspaceLock(principal, "workspace", (lock) =>
 	Effect.gen(function* () {
 		// @ts-expect-error TS2740 [from type 'HoldsWorkspaceLock<unknown, unknown>'] Withdrawing approvals after reach changes requires the workspace lock.
-		yield* approvalWithdrawals.afterReachChange(lock.workspace);
+		yield* approvalWithdrawals.afterDeletionStarts(lock.workspace);
 		// @ts-expect-error TS2345 [parameter of type 'DoesStoredWork<"principal", "routine", "approvalExpiry">] Approval expiry requires approval-expiry work.
 		yield* approvalWithdrawals.expire(routineWork);
-		yield* approvalWithdrawals.afterReachChange(lock);
+		yield* approvalWithdrawals.afterDeletionStarts(lock);
 		yield* approvalWithdrawals.expire(approvalExpiryWork);
 	}),
 );

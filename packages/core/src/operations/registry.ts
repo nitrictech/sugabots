@@ -16,7 +16,11 @@ import {
 	type RequestOperationName,
 } from "@sugabots/contracts/operations";
 import type { DomainError } from "@sugabots/errors";
-import { Context, Effect, Layer, Scope } from "effect";
+import { Context, Effect, Layer, Schema, Scope } from "effect";
+import { principalForApprovalCheck } from "../authentication/approval.ts";
+import { refreshTurnAdmission } from "../authentication/turn-admission.ts";
+import { isBrowserTool } from "../chats/tools/browser/browser.ts";
+import type { Turns } from "../chats/turns/turns.ts";
 import type { Principal } from "../principal.ts";
 import { type ComputerApprovalTarget, computerApprovalTarget } from "../proofs/approved.ts";
 import { automationWasRemoved } from "../proofs/automation-in-turn.ts";
@@ -31,7 +35,7 @@ import { named } from "../proofs/proof.ts";
 import { ToolSwitchedOff } from "../proofs/tool-switches.ts";
 import { ConnectorCalls } from "../providers/connectors/connector-calls.ts";
 import { processLayer, Tier } from "../tiers.ts";
-import { approvalsOperations } from "./approvals/index.ts";
+import { makeDecide } from "./approvals/decide.ts";
 import { automationsOperations } from "./automations/index.ts";
 import { botsOperations } from "./bots/index.ts";
 import { chatReadsOperations } from "./chat-reads/index.ts";
@@ -45,6 +49,7 @@ import {
 	type Call,
 	type LongRunningOperation,
 	type Operation,
+	type ResolvedTargets,
 	type Running,
 	runToApproval,
 	type ServicesOf,
@@ -98,8 +103,7 @@ export class LongRunning extends Context.Service<LongRunning, LongRunningInterfa
 	declare readonly [Tier]: "process";
 }
 
-/** Every operation's body, by name: exactly one for each registered contract. */
-const operations = {
+const operationsExceptDecide = {
 	...workspaceOperations,
 	...projectsOperations,
 	...botsOperations,
@@ -111,7 +115,6 @@ const operations = {
 	...connectorsOperations,
 	...providersOperations,
 	...webOperations,
-	...approvalsOperations,
 	...eventsOperations,
 	...notificationsOperations,
 	...scheduledWorkOperations,
@@ -298,13 +301,13 @@ type Operations = typeof operations;
 type Services = ServicesOf<Operations[keyof Operations]>;
 
 /** Any one of the operations, with what its input is forgotten: the registry only passes it on. */
-interface RegisteredOperation {
+interface RegisteredOperation<R = Services | Scope.Scope> {
 	readonly kind: "request" | "longRunning";
 	readonly run: (
 		principal: Principal,
 		input: never,
 		call: Call,
-	) => Effect.Effect<unknown, DomainError, Services | Scope.Scope>;
+	) => Effect.Effect<unknown, DomainError, R>;
 }
 
 /**
@@ -323,9 +326,11 @@ export const make = Effect.gen(function* () {
 			.map(([name, operation]) => [
 				name,
 				(principal: Principal, input: never, call: Call) =>
-					operation
-						.run(principal, input, call)
-						.pipe(Effect.provideContext(context), Effect.withSpan(name)),
+					refreshTurnAdmission(principal).pipe(
+						Effect.flatMap((acting) => operation.run(acting, input, call)),
+						Effect.provideContext(context),
+						Effect.withSpan(name),
+					),
 			]);
 	return Context.make(Service, Object.fromEntries(entriesOf("request")) as Interface).pipe(
 		Context.add(LongRunning, Object.fromEntries(entriesOf("longRunning")) as LongRunningInterface),

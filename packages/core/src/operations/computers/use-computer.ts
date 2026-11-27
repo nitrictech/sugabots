@@ -14,7 +14,12 @@ import {
 } from "../../proofs/approved.ts";
 import { proveCanUseChatComputer } from "../../proofs/can-use-computer.ts";
 import { named } from "../../proofs/proof.ts";
-import { type Call, defineOperation, type ResolvedTargets } from "../operation.ts";
+import {
+	type Call,
+	defineOperation,
+	type ResolvedTargets,
+	unexpectedApprovalProof,
+} from "../operation.ts";
 
 /**
  * A bot's work on its computer: the computer of the project its turn's chat
@@ -59,14 +64,20 @@ const usingComputer = <N extends ComputerOperation, A, E, R>(
 					}
 					const computers = yield* TurnComputers.Service;
 					const step = yield* computers.checkStep(canUse);
-					const approved = yield* proveComputerUseApproved(
-						principal,
-						call,
-						rule,
-						approvedInput,
-						canUse,
-					);
-					return yield* work(step, approved);
+					const run = Effect.gen(function* () {
+						const approved = yield* proveComputerUseApproved(
+							principal,
+							call,
+							rule,
+							approvedInput,
+							canUse,
+							resolveTarget?.(step),
+						);
+						return yield* work(step, approved);
+					});
+					return yield* resolveTarget && step.browser
+						? step.browser.calls.withPermits(1)(run)
+						: run;
 				}),
 		);
 	});
@@ -144,6 +155,7 @@ export const useBrowser = defineOperation(
 				approvalRule("computers.useBrowser"),
 				input,
 				(step, approved) => computers.useBrowser(step, approved),
+				(step) => computers.browserTarget(step, input),
 			),
 		),
 );

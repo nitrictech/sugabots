@@ -20,8 +20,10 @@
 import { isDeepStrictEqual } from "node:util";
 import { ApprovalNeeded } from "@sugabots/contracts/errors/proofs";
 import type { OperationContract } from "@sugabots/contracts/operations";
+import type { DomainError } from "@sugabots/errors";
 import { Effect, Schema, type Scope, type Stream } from "effect";
 import type { Principal } from "../principal.ts";
+import type { ComputerApprovalTarget } from "../proofs/approved.ts";
 
 /** Runs an operation up to its approval proof. */
 export interface ApprovalCheck {
@@ -56,6 +58,7 @@ function withoutBriefDisplayNames(
 }
 
 interface ApprovalCheckDetails {
+	readonly computerTarget?: ComputerApprovalTarget;
 	readonly computerProjectId?: string;
 	/** What the call's names and ids stand for now, which its approval covers. */
 	readonly resolvedTargets?: ResolvedTargets;
@@ -70,6 +73,31 @@ export class ApprovalCheckReached extends ApprovalNeeded {
 		return Object.assign(new ApprovalCheckReached(), { details });
 	}
 }
+
+export const unexpectedApprovalProof = Effect.die(
+	new Error("Operation finished an approval check without proving Approved"),
+);
+
+export const runToApproval = <R>(
+	run: (call: ApprovalCheck) => Effect.Effect<unknown, DomainError, R>,
+	call: ApprovalCheck,
+) =>
+	Effect.suspend(() =>
+		run(call).pipe(
+			Effect.matchEffect({
+				onFailure: (error) =>
+					error instanceof ApprovalCheckReached
+						? Effect.succeed(error.details)
+						: Effect.fail(error),
+				onSuccess: () => unexpectedApprovalProof,
+			}),
+		),
+	);
+
+export const checkApproval = <R>(
+	run: (call: ApprovalCheck) => Effect.Effect<unknown, DomainError, R>,
+	call: ApprovalCheck = { kind: "approvalCheck" },
+) => runToApproval(run, call).pipe(Effect.orElseSucceed(() => undefined));
 
 /**
  * One call of an operation, the `X` of `Approved<P, X, Targets, Operation>`, which the registry

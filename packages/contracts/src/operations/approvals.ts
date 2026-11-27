@@ -6,7 +6,7 @@
 import { Schema } from "effect";
 import { toolApprovalDecisionSchema } from "../approvals.ts";
 import { ToolApprovalConflict, ToolApprovalNotFound } from "../errors/approvals.ts";
-import { NoComputerProvider } from "../errors/computers.ts";
+import { ConnectorToolsUnavailable } from "../errors/connectors.ts";
 import { ActionForbidden, ResourceHidden } from "../errors/proofs.ts";
 import { uuidOrStringSchema } from "../uuid.ts";
 import { OperationContract } from "./operation.ts";
@@ -31,7 +31,7 @@ export const approvalsContracts = {
 			ActionForbidden,
 			ToolApprovalNotFound,
 			ToolApprovalConflict,
-			NoComputerProvider,
+			ConnectorToolsUnavailable,
 		],
 		changes: true,
 		http: {

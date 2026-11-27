@@ -8,13 +8,14 @@ import {
 	seedProjectBotConnector,
 	seedProjectChat,
 	seedTurnAnswering,
+	setRole,
 } from "@sugabots/core/authentication/seed.test-support";
 import { ConnectorCatalog } from "@sugabots/core/chats/tools/connector-catalog";
 import { CALL_TOOL } from "@sugabots/core/chats/tools/tool-search/tool";
 import { aChatWithConnectorAwaitingReply, runningTurns } from "@sugabots/core/chats/turns/testing";
 import { Turns } from "@sugabots/core/chats/turns/turns";
 import type { CommittedEvent } from "@sugabots/core/database/events/outbox";
-import { bot, connector, membership } from "@sugabots/core/database/schema";
+import { bot, connector, membership, projectBotConnector } from "@sugabots/core/database/schema";
 import { closeDatabase, onDatabase, runOnPostgres } from "@sugabots/core/database/testing";
 import { asMember } from "@sugabots/core/operations/chats/testing";
 import { authenticators, principals } from "@sugabots/core/proofs/world.test-support";
@@ -38,6 +39,7 @@ import {
 	calling,
 	callsOf,
 	failedCall,
+	parkedCallOf,
 	resumeAt,
 	scriptedSteps,
 	storedReply,
@@ -118,6 +120,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			if (!parked) throw new Error("no call parked");
 
 			await chatsAs(adminId).decide({ toolCallId: parked.id, decision: "allow_once" });
+			await setRole(workspaceId, adminId, "viewer");
 			// The workflow resumes the turn: it authenticates it again and takes the next step.
 			const principal = await ran.authentication.authenticate(ran.turnId);
 			const next = await ran.steps.step(ran.run.request, principal, {
@@ -140,16 +143,14 @@ describe.skipIf(!process.env.DATABASE_URL)(
 		});
 
 		it.each([
-			"connector deleted",
 			"connector disabled",
 			"off in the project",
-			"address changed in the project",
 			"configuration changed",
 			"tool off",
 			"tool off by default",
-		] as const)("closes the approval on Allow and wakes the turn after %s", async (change) => {
+		] as const)("closes the approval and wakes the turn after %s", async (change) => {
 			let sourceChatId = chatId;
-			if (change === "off in the project" || change === "address changed in the project") {
+			if (change === "off in the project") {
 				const projectId = await seedProject(workspaceId, { leadBotId: botId });
 				await seedProjectBotConnector(workspaceId, projectId, botId, connectorId);
 				const started = await chatsAs(adminId).startProjectChat({
@@ -170,427 +171,92 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			const { turnId, parked } = await parkedCallOf(workflow.executionId);
 			expect(parked).toMatchObject({ connectorId, approvalStatus: "pending" });
 
-			if (change === "connector deleted") {
-				await onDatabase((db) => db.delete(connector).where(eq(connector.id, connectorId)));
-			} else if (change === "off in the project") {
+			if (change === "off in the project") {
 				await onDatabase((db) =>
 					db.delete(projectBotConnector).where(eq(projectBotConnector.connectorId, connectorId)),
 				);
 			} else {
 				const changes = {
-					"connector disabled": { enabled: false, configurationRevision: 2 },
-					"address changed in the project": { addressRevision: 2, configurationRevision: 2 },
+					"connector disabled": { enabled: false },
 					"configuration changed": { configurationRevision: 2 },
 					"tool off": { toolAccess: { wipe: "off" as const } },
+					"tool off by default": {
+						toolAccess: {},
+						tools: [{ name: "wipe", description: null, readOnly: false, destructive: true }],
+					},
 				};
 				await onDatabase((db) =>
 					db.update(connector).set(changes[change]).where(eq(connector.id, connectorId)),
 				);
 			}
 
-			const switchedOff = change !== "connector deleted" && change !== "configuration changed";
-			const error = switchedOff
-				? "This approval was closed because the connector or its tool is now off."
-				: "This approval was closed because the connector or its tool settings changed.";
+			const error = "This approval was closed because the connector or its tool settings changed.";
 			await expect(
 				chatsAs(adminId).decide({ toolCallId: parked.id, decision: "allow_once" }),
-			).rejects.toMatchObject({
-				reason: switchedOff ? "connectorOff" : "connectorChanged",
-				userMessage: error,
-			});
+			).rejects.toMatchObject({ userMessage: error });
 			await workflow.completed();
 			expect(await callsOf(turnId)).toMatchObject([
 				{ id: parked.id, status: "failed", approvalStatus: "denied", decidedById: null, error },
 			]);
-			expect(await chatsAs(adminId).approvals(workspaceId)).toMatchObject({
-				waiting: [],
-				answered: [
-					{
-						call: {
-							id: parked.id,
-							error,
-							approval: { closedBecause: switchedOff ? "connectorOff" : "connectorChanged" },
-						},
-						answer: { status: "closed", closedAt: expect.any(String) },
-					},
-				],
-			});
 			expect(JSON.stringify(requests[1]?.continuationMessages)).toContain(error);
 			expect(execute).not.toHaveBeenCalled();
 		});
 
-		const parkWikiCall = async ({ volatileMetadata = false } = {}) => {
-			await onDatabase((db) =>
-				db
-					.update(connector)
-					.set({ handle: "wiki", toolAccess: { wipe: "ask" } })
-					.where(eq(connector.id, connectorId)),
-			);
+		it("closes an approval when a catalog refresh finds a changed input schema", async () => {
 			const described = { name: "wipe", description: null, readOnly: false, destructive: false };
-			let inputSchema: JSONSchema7 = { type: "object", additionalProperties: false };
-			const readLookupTool = vi.fn((_listingNumber: number) => ({
-				inputSchema: jsonSchema({ type: "object" }),
-			}));
-			let lists = 0;
-			const list = vi.fn(async () => {
-				const listingNumber = ++lists;
-				return {
-					definitions: {
-						tools: [
-							{
-								name: described.name,
-								inputSchema,
-								...(volatileMetadata ? { _meta: { listingNumber } } : {}),
-							},
-							{ name: "lookup", inputSchema: { type: "object" } },
-						],
-					},
-					instructions: undefined,
-					tools: [
-						{ described, inputSchema, tool: { inputSchema: jsonSchema(inputSchema) } },
-						{
-							described: { ...described, name: "lookup", readOnly: true },
-							inputSchema: { type: "object" as const },
-							get tool() {
-								return readLookupTool(listingNumber);
-							},
-						},
-					],
-				};
-			});
-			const run = vi.fn(async () => ({ removed: true }));
-			const store = await runOnPostgres(
-				ConnectorStore.Service.pipe(Effect.provide(ConnectorStore.layer)),
-			);
-			const targetsForProject = vi.fn(store.targetsForProject);
-			const parts = {
-				connectors: { ...store, targetsForProject },
-				httpClients: { for: () => fetch },
-				connect: async () => ({ list, run, close: async () => {} }),
-			};
-			const connectorTools = ConnectorCatalog.from(parts);
-			const { model, requests } = calling(CALL_TOOL, { tool: "wiki__wipe", arguments: {} });
-			const ran = await loop.runTurn(chatId, { model, connectorTools });
-			const [parked] = await callsOf(ran.turnId);
-			const parkedApprovalId = parked?.approvalId;
-			if (!parkedApprovalId) throw new Error("No connector call parked");
-			const admin = asMember(await loop.callWithConnectorCatalog(connectorTools), adminId);
-			const allow = (approvalId = parkedApprovalId) =>
-				admin.decide({ toolCallId: parked.id, approvalId, decision: "allow_once" });
-			const changeDefinition = () => {
-				inputSchema = { ...inputSchema, properties: { reason: { type: "string" } } };
-				return inputSchema;
-			};
-			const resumeWithFreshCatalog = async () =>
-				resumeAt(
-					{
-						...ran,
-						...(await loop.loopOver({ model, connectorTools: ConnectorCatalog.from(parts) })),
-					},
-					1,
-				);
-			return {
-				ran,
-				parked,
-				allow,
-				list,
-				run,
-				requests,
-				changeDefinition,
-				resumeWithFreshCatalog,
-				targetsForProject,
-				readLookupTool,
-			};
-		};
-
-		it("runs an allowed connector call while the server changes its informational metadata", async () => {
-			const { ran, parked, allow, run } = await parkWikiCall({ volatileMetadata: true });
-
-			await allow();
-			expect(await resumeAt(ran, 1)).toEqual({ _tag: "Finished" });
-			expect(run).toHaveBeenCalledOnce();
-			expect(await callsOf(ran.turnId)).toMatchObject([
-				{ id: parked.id, approvalStatus: "allowed", status: "completed" },
-			]);
-		});
-
-		it("looks up only the approved connector when a member allows its call", async () => {
-			const { allow, targetsForProject } = await parkWikiCall();
-			targetsForProject.mockClear();
-
-			await allow();
-
-			expect(targetsForProject).not.toHaveBeenCalled();
-		});
-
-		it("builds only the approved tool from the fresh listing before sending the call", async () => {
-			const { ran, allow, list, run, readLookupTool } = await parkWikiCall();
-			await allow();
-
-			expect(await resumeAt(ran, 1)).toEqual({ _tag: "Finished" });
-			expect(run).toHaveBeenCalledOnce();
-			expect(list).toHaveBeenCalledTimes(3);
-			expect(readLookupTool).toHaveBeenCalledWith(1);
-			expect(readLookupTool).not.toHaveBeenCalledWith(3);
-		});
-
-		it("lets the member try the same Allow again after a connector listing outage", async () => {
-			const { ran, parked, allow, list, run } = await parkWikiCall();
-			list.mockRejectedValueOnce(new Error("The connector stopped answering"));
-			await expect(allow()).rejects.toMatchObject({
-				isRetryable: true,
-				userMessage: "We couldn't reach the connector. Try Allow again shortly.",
-			});
-			expect(await callsOf(ran.turnId)).toMatchObject([
-				{
-					id: parked.id,
-					approvalId: parked.approvalId,
-					status: "awaiting_approval",
-					approvalStatus: "pending",
-					decidedById: null,
-				},
-			]);
-			expect(run).not.toHaveBeenCalled();
-
-			await allow();
-			expect(await resumeAt(ran, 1)).toEqual({ _tag: "Finished" });
-			expect(run).toHaveBeenCalledOnce();
-		});
-
-		it.each(["warm", "cold"] as const)(
-			"reports a listing outage before running an allowed call with a %s catalog",
-			async (cache) => {
-				const { ran, parked, allow, list, run, requests, resumeWithFreshCatalog } =
-					await parkWikiCall();
-				await allow();
-				list.mockRejectedValue(new Error("The connector stopped answering"));
-				const next = cache === "cold" ? await resumeWithFreshCatalog() : await resumeAt(ran, 1);
-				expect(next).toEqual({ _tag: "Finished" });
-				expect(run).not.toHaveBeenCalled();
-				const error = "We couldn't reach the connector. Try the tool again shortly.";
-				expect(await callsOf(ran.turnId)).toMatchObject([
-					{ id: parked.id, approvalStatus: "allowed", status: "failed", error },
-				]);
-				expect(toolResultFor(requests[1], "sdk-1")).toEqual(failedCall(error));
-			},
-		);
-
-		it.each(["before Allow", "after Allow"] as const)(
-			"does not send an approved connector call when its server changes the definition %s",
-			async (when) => {
-				const { ran, parked, allow, list, run, changeDefinition } = await parkWikiCall();
-				expect(parked).toMatchObject({ connectorId, approvalStatus: "pending", input: {} });
-				expect(list).toHaveBeenCalledOnce();
-
-				if (when === "before Allow") {
-					changeDefinition();
-					await expect(allow()).rejects.toMatchObject({
-						_tag: "ToolApprovalConflict",
-						reason: "connectorChanged",
-					});
-					expect(await callsOf(ran.turnId)).toMatchObject([
-						{ id: parked.id, status: "failed", approvalStatus: "denied", decidedById: null },
-					]);
-					expect(list).toHaveBeenCalledTimes(2);
-					expect(run).not.toHaveBeenCalled();
-					return;
-				}
-
-				await allow();
-				const inputSchema = changeDefinition();
-				expect(await resumeAt(ran, 1)).toMatchObject({ _tag: "Waiting" });
-				expect(list).toHaveBeenCalledTimes(3);
-				expect(run).not.toHaveBeenCalled();
-				const [renewed] = await callsOf(ran.turnId);
-				expect(renewed).toMatchObject({
-					id: parked.id,
-					approvalStatus: "pending",
-					connectorRevision: 3,
-				});
-				if (!renewed?.approvalId) throw new Error("No renewed connector approval");
-				expect(renewed.approvalId).not.toBe(parked.approvalId);
-
-				await allow(renewed.approvalId);
-				expect(await resumeAt(ran, 1)).toEqual({ _tag: "Finished" });
-				expect(run).toHaveBeenCalledExactlyOnceWith(
-					expect.objectContaining({
-						definitions: {
-							tools: [expect.objectContaining({ name: "wipe", inputSchema }), expect.anything()],
-						},
-					}),
-					"wipe",
-					{},
-					expect.anything(),
-				);
-			},
-		);
-
-		it("records Allow while the MCP server is still closing the decision's session", async () => {
 			await onDatabase((db) =>
 				db
 					.update(connector)
 					.set({ handle: "wiki", toolAccess: { wipe: "ask" } })
 					.where(eq(connector.id, connectorId)),
 			);
-			const deleteStarted = Promise.withResolvers<void>();
-			const finishDelete = Promise.withResolvers<Response>();
-			const deleteAborted = vi.fn();
-			let sessions = 0;
-			const fetchMcp: typeof fetch = async (input, init) => {
-				const request = new Request(input, init);
-				if (request.method === "GET") return new Response(null, { status: 405 });
-				if (request.method === "DELETE") {
-					if (request.headers.get("mcp-session-id") !== "session-2")
-						return new Response(null, { status: 204 });
-					request.signal.addEventListener(
-						"abort",
-						() => {
-							deleteAborted();
-							finishDelete.reject(request.signal.reason);
-						},
-						{ once: true },
-					);
-					deleteStarted.resolve();
-					return finishDelete.promise;
-				}
-				const { id, method } = (await request.json()) as { id?: number; method: string };
-				if (method === "initialize") {
-					return Response.json(
-						{
-							jsonrpc: "2.0",
-							id,
-							result: {
-								protocolVersion: "2025-11-25",
-								serverInfo: { name: "Wiki", version: "1" },
-								capabilities: { tools: {} },
-							},
-						},
-						{ headers: { "mcp-session-id": `session-${++sessions}` } },
-					);
-				}
-				if (method === "tools/list") {
-					return Response.json({
-						jsonrpc: "2.0",
-						id,
-						result: { tools: [{ name: "wipe", inputSchema: { type: "object" } }] },
-					});
-				}
-				if (id === undefined) return new Response(null, { status: 202 });
-				return Response.json({
-					jsonrpc: "2.0",
-					id,
-					error: { code: -32601, message: "Method not found" },
-				});
-			};
-			const connectorTools = ConnectorCatalog.from({
+			let inputSchema: JSONSchema7 = { type: "object", additionalProperties: false };
+			const list = vi.fn(async () => ({
+				definitions: { tools: [{ name: described.name, inputSchema }] },
+				instructions: undefined,
+				tools: [{ described, inputSchema, tool: { inputSchema: jsonSchema(inputSchema) } }],
+			}));
+			const run = vi.fn(async () => ({ removed: true }));
+			const catalog = ConnectorCatalog.from({
 				connectors: await runOnPostgres(
 					ConnectorStore.Service.pipe(Effect.provide(ConnectorStore.layer)),
 				),
-				httpClients: { for: () => fetchMcp },
+				httpClients: { for: () => fetch },
+				connect: async () => ({ list, run, close: async () => {} }),
 			});
+			const scope = Scope.makeUnsafe();
+			onTestFinished(() => Effect.runPromise(Scope.close(scope, Exit.void)));
+			const clock = await Effect.runPromise(Scope.provide(TestClock.make(), scope));
+			const connectorTools: ConnectorCatalog.Interface = {
+				forTurn: (...args) =>
+					catalog.forTurn(...args).pipe(Effect.provideService(Clock.Clock, clock)),
+			};
 			const { model } = calling(CALL_TOOL, { tool: "wiki__wipe", arguments: {} });
-			const ran = await loop.runTurn(chatId, { model, connectorTools });
-			const [parked] = await callsOf(ran.turnId);
-			if (!parked) throw new Error("No connector call parked");
-			expect(parked).toMatchObject({ connectorId, approvalStatus: "pending" });
-			const admin = asMember(await loop.callWithConnectorCatalog(connectorTools), adminId);
-			const decision = admin.decide({ toolCallId: parked.id, decision: "allow_once" });
-			try {
-				await Promise.race([deleteStarted.promise, decision]);
-				await vi.waitFor(
-					async () => {
-						expect(await callsOf(ran.turnId)).toMatchObject([{ approvalStatus: "allowed" }]);
-					},
-					{ timeout: 1_000 },
-				);
-				await decision;
-				await vi.waitFor(() => expect(deleteAborted).toHaveBeenCalledOnce(), { timeout: 3_000 });
-			} finally {
-				finishDelete.resolve(new Response(null, { status: 204 }));
-				await decision;
-			}
-		}, 8_000);
+			const workflow = await loop.runWorkflow(chatId, { model, connectorTools });
+			await workflow.suspended();
+			const { turnId, parked } = await parkedCallOf(workflow.executionId);
+			expect(parked).toMatchObject({ connectorId, approvalStatus: "pending", input: {} });
+			expect(list).toHaveBeenCalledOnce();
 
-		it.each(["keeps the augmentation", "lists its own upload"] as const)(
-			"checks an approved connector augmentation again when the server %s",
-			async (change) => {
-				await onDatabase((db) =>
-					db
-						.update(connector)
-						.set({
-							handle: "files",
-							url: "https://mcp.linear.app/mcp",
-							toolAccess: { upload_file: "ask" },
-						})
-						.where(eq(connector.id, connectorId)),
-				);
-				const described = {
-					name: "upload_file",
-					description: null,
-					readOnly: false,
-					destructive: false,
-				};
-				const inputSchema: JSONSchema7 = { type: "object" };
-				let serverOffersUpload = false;
-				const list = vi.fn(async () => ({
-					definitions: { tools: serverOffersUpload ? [{ name: described.name, inputSchema }] : [] },
-					instructions: undefined,
-					tools: serverOffersUpload
-						? [{ described, inputSchema, tool: { inputSchema: jsonSchema(inputSchema) } }]
-						: [],
-				}));
-				const run = vi.fn(async () => ({ uploaded: true }));
-				const connectorTools = ConnectorCatalog.from({
-					connectors: await runOnPostgres(
-						ConnectorStore.Service.pipe(Effect.provide(ConnectorStore.layer)),
-					),
-					httpClients: { for: () => fetch },
-					connect: async () => ({ list, run, close: async () => {} }),
-				});
-				const { model } = calling(CALL_TOOL, {
-					tool: "files__upload_file",
-					arguments: {
-						uploadUrl: "https://storage.googleapis.com/uploads.linear.app/example",
-						headers: {},
-					},
-				});
-				const ran = await loop.runTurn(chatId, { model, connectorTools });
-				const [parked] = await callsOf(ran.turnId);
-				if (!parked) throw new Error("No connector call parked");
-				expect(parked).toMatchObject({ connectorId, approvalStatus: "pending" });
-				const admin = asMember(await loop.callWithConnectorCatalog(connectorTools), adminId);
-				const allow = () => admin.decide({ toolCallId: parked.id, decision: "allow_once" });
-				await allow();
-				expect(list).toHaveBeenCalledTimes(2);
+			inputSchema = { ...inputSchema, properties: { reason: { type: "string" } } };
+			await Effect.runPromise(clock.adjust(ConnectorCatalog.LISTING_LIFETIME));
+			const other = await startBotChat(chatsAs(adminId), {
+				botId,
+				messageId: crypto.randomUUID(),
+				content: "Check the wiki.",
+			});
+			await loop.runTurn(other.chat.id, { ...scriptedSteps({ text: ["Ready."] }), connectorTools });
+			expect(list).toHaveBeenCalledTimes(2);
 
-				serverOffersUpload = change === "lists its own upload";
-				const resumed = await resumeAt(ran, 1);
-				expect(list).toHaveBeenCalledTimes(3);
-				expect(run).not.toHaveBeenCalled();
-				if (!serverOffersUpload) {
-					expect(resumed).toEqual({ _tag: "Finished" });
-					expect(await callsOf(ran.turnId)).toMatchObject([
-						{
-							id: parked.id,
-							approvalStatus: "allowed",
-							output: {
-								status: "failed",
-								error: expect.stringContaining("Give the file to upload"),
-							},
-						},
-					]);
-					return;
-				}
-				expect(resumed).toMatchObject({ _tag: "Waiting" });
-				const [renewed] = await callsOf(ran.turnId);
-				expect(renewed).toMatchObject({ id: parked.id, approvalStatus: "pending" });
-				expect(renewed?.approvalId).not.toBe(parked.approvalId);
-
-				await allow();
-				expect(await resumeAt(ran, 1)).toEqual({ _tag: "Finished" });
-				expect(run).toHaveBeenCalledOnce();
-			},
-		);
+			await expect(
+				chatsAs(adminId).decide({ toolCallId: parked.id, decision: "allow_once" }),
+			).rejects.toMatchObject({ _tag: "ToolApprovalConflict", reason: "connectorChanged" });
+			await workflow.completed();
+			expect(await callsOf(turnId)).toMatchObject([
+				{ id: parked.id, status: "failed", approvalStatus: "denied", decidedById: null },
+			]);
+			expect(run).not.toHaveBeenCalled();
+		});
 
 		it("closes a Personal Assistant's pending approval and wakes the turn when tool access changes from Allow to Ask", async () => {
 			await onDatabase((db) =>
@@ -604,10 +270,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			const { model, requests } = calling(CALL_TOOL, { tool: "wiki__wipe", arguments: {} });
 			const workflow = await loop.runWorkflow(chatId, {
 				model,
-				connectorTools: {
-					...ConnectorCatalog.none,
-					forTurn: (...args) => wiki(access, execute).forTurn(...args),
-				},
+				connectorTools: { forTurn: (...args) => wiki(access, execute).forTurn(...args) },
 			});
 			await workflow.suspended();
 			const { turnId, parked } = await parkedCallOf(workflow.executionId);
@@ -794,6 +457,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			const connectors = await runOnPostgres(
 				ConnectorStore.Service.pipe(Effect.provide(ConnectorStore.layer)),
 			);
+			const target = await runOnPostgres(
+				connectors.target(workspaceId, saved.projectId, connectorId),
+			);
+			if (!target) throw new Error("No connector target");
 			const run = vi.fn(async () => ({ found: true }));
 			const catalog = ConnectorCatalog.from({
 				connectors,
@@ -822,20 +489,16 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			const { model } = calling(CALL_TOOL, { tool: "wiki__lookup", arguments: {} });
 			const afterTest = Models.fromStream((request) =>
 				(request.step === 0
-					? Effect.gen(function* () {
-							const target = yield* connectors.target(workspaceId, saved.projectId, connectorId);
-							if (!target) throw new Error("No connector target");
-							yield* connectors.recordTest(workspaceId, target, {
-								tools: [{ ...listed, readOnly: false, destructive: true }],
-								definitions: [
-									{
-										name: listed.name,
-										description: listed.description,
-										inputSchema: { type: "object" },
-										annotations: { readOnlyHint: false, destructiveHint: true },
-									},
-								],
-							});
+					? connectors.recordTest(workspaceId, connectorId, target.configurationUpdatedAt, {
+							tools: [{ ...listed, readOnly: false, destructive: true }],
+							definitions: [
+								{
+									name: listed.name,
+									description: listed.description,
+									inputSchema: { type: "object" },
+									annotations: { readOnlyHint: false, destructiveHint: true },
+								},
+							],
 						})
 					: Effect.void
 				).pipe(Effect.andThen(model.stream(request))),

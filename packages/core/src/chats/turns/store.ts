@@ -18,7 +18,7 @@ import {
 	type Database,
 	query,
 	serviceOperations,
-	type Transaction,
+	Transaction,
 	transaction,
 	writtenRow,
 } from "../../database/database.ts";
@@ -34,6 +34,7 @@ import {
 	turn,
 } from "../../database/schema.ts";
 import { ChatFileStore } from "../../files/chat-file-store.ts";
+import type { AdmittedProject, Principal } from "../../principal.ts";
 import type { EndsTurn } from "../../proofs/ends-turn.ts";
 import type { RunsTurn } from "../../proofs/runs-turn.ts";
 import { processLayer, Tier } from "../../tiers.ts";
@@ -45,6 +46,7 @@ import {
 	toMessage,
 	toReactions,
 } from "../store/participants.ts";
+import { STEERED_AWAY } from "../tool-call-end-messages.ts";
 import {
 	executionFence,
 	type FenceRefusal,
@@ -359,6 +361,7 @@ export const make = Effect.gen(function* () {
 						retrying: false,
 						retryAt: null,
 						...(active ? {} : { checkpoint: null }),
+						...(!active && !recorded.retrying && { admission: null, briefRecipientBotIds: null }),
 						...recorded,
 					})
 					.where(eq(turn.id, turnId)),
@@ -772,8 +775,7 @@ export const make = Effect.gen(function* () {
 			const [found] = yield* query((db) =>
 				db.select().from(message).where(eq(message.turnId, turnId)).limit(1),
 			);
-			if (!found)
-				return yield* Effect.die(new Error("A running turn has no reply message"));
+			if (!found) return yield* Effect.die(new Error("A running turn has no reply message"));
 			return {
 				_tag: "Opened",
 				turnId,
@@ -804,7 +806,6 @@ export const make = Effect.gen(function* () {
 			yield* announceStart(request, turnId, reply);
 			return { _tag: "Opened", turnId, reply };
 		});
-
 
 	return Service.of({
 		ask: (request) => operation("ask", transaction(ask(request))),
@@ -844,7 +845,8 @@ export const make = Effect.gen(function* () {
 						if (!existing) return yield* openFirstReply(request);
 						const reopened = yield* reopen(existing, request.executionId);
 						if (reopened._tag === "NotRunnable") return reopened;
-						if (reopened.followUp?._tag === "Resume") return yield* resumeReply(existing.id, request.author);
+						if (reopened.followUp?._tag === "Resume")
+							return yield* resumeReply(existing.id, request.author);
 						return yield* restartReply(existing.id, request);
 					}),
 				),
@@ -1963,10 +1965,9 @@ function stateOf(row: {
  * 1. An automation run's settlement lock (`lockAutomationSettlement`), which
  *    settling the run takes before it ends the run's turns (`cancelUnder`),
  *    and admitting work into the run before it opens a turn.
- * 2. The workspace's row: `FOR SHARE` to park calls for approval or decide
- *    them (`underWorkspaceShare`); `FOR NO KEY UPDATE` to change who reaches
- *    what (`underWorkspaceLock`), which then withdraws the approvals of the
- *    turns that lost their chat.
+ * 2. The workspace's row: `FOR SHARE` to park calls for approval, ordered
+ *    with deletion, which holds the row `FOR NO KEY UPDATE` until it has
+ *    withdrawn approvals for the work it deletes.
  * 3. Each bot's turns, bot by bot in bot-id order: the opening of the bot's
  *    turns in the chat (`lockOpening`), then its turn rows in turn-id order.
  *    A tool call's row is locked only while its turn's row is held, so it
@@ -2076,3 +2077,30 @@ function replyParts(reply: ReplyDraft): StoredMessagePart[] {
 	];
 }
 
+/** recordTurnProjectGrant saves newly gained reach in the transaction that grants it. */
+export const recordTurnProjectGrant = (principal: Principal, projectId: string) =>
+	Effect.gen(function* () {
+		if (
+			principal._tag !== "BotForAsker" ||
+			principal.bounds.kind !== "member" ||
+			!principal.admission
+		)
+			return;
+		yield* Transaction;
+		const admitted: AdmittedProject = {
+			project: { defaultOf: null },
+			inProject: true,
+			memberReaches: true,
+			botReaches: true,
+		};
+		yield* query((db) =>
+			db
+				.update(turn)
+				.set({
+					admission: sql`jsonb_set(${turn.admission}, '{projectGrants}',
+						coalesce(${turn.admission} -> 'projectGrants', '{}'::jsonb)
+						|| jsonb_build_object(${projectId}::text, ${JSON.stringify(admitted)}::jsonb))`,
+				})
+				.where(fenced(executionFence(principal.turn, principal.executionNumber))),
+		);
+	});

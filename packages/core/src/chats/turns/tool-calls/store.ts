@@ -16,15 +16,14 @@ import {
 } from "../../../database/database.ts";
 import {
 	chat,
-	connector,
 	member,
 	message,
-	projectBot,
 	type ToolCallRow,
 	toolCall,
 	turn,
 } from "../../../database/schema.ts";
 import type { ResolvedTargets } from "../../../operations/operation.ts";
+import { checkConnectorCallSettings } from "../../../proofs/can-use-connector.ts";
 import type { RunsTurn } from "../../../proofs/runs-turn.ts";
 import { processLayer, Tier } from "../../../tiers.ts";
 import { ChatEvents } from "../../chat-events.ts";
@@ -38,7 +37,6 @@ import {
 	holdRunningTurn,
 	holdTurnForToolWrite,
 } from "../fence.ts";
-import type { ApprovalBinding } from "../loop-values.ts";
 import { mayRunTools } from "../lifecycle.ts";
 import type { ApprovalBinding } from "../loop-values.ts";
 import { WorkAdmission } from "../work-admission.ts";
@@ -521,8 +519,6 @@ export const make = Effect.gen(function* () {
 							db
 								.select({
 									messageId: message.id,
-									workspaceId: chat.workspaceId,
-									botId: turn.botId,
 									status: turn.status,
 									endRequested: turn.endRequested,
 								})
@@ -546,38 +542,27 @@ export const make = Effect.gen(function* () {
 						if (!row) return { _tag: "NoPendingApproval" };
 						const { binding } = input;
 						if (binding.kind === "connector") {
-							const [approvedConnector] = yield* query((db) =>
-								db
-									.select({ toolAccess: connector.toolAccess })
-									.from(connector)
-									.where(
-										and(
-											eq(connector.id, binding.connectorId),
-											eq(connector.workspaceId, scope.workspaceId),
-											// The project's or the bot's own: one of the projects it is in.
-											exists(
-												db
-													.select({ projectId: projectBot.projectId })
-													.from(projectBot)
-													.where(
-														and(
-															eq(projectBot.projectId, connector.projectId),
-															eq(projectBot.botId, scope.botId),
-														),
-													),
-											),
-											eq(connector.configurationRevision, binding.connectorRevision),
-										),
-									)
-									.limit(1),
-							);
-							if (!approvedConnector) {
-								return yield* refuse(APPROVED_CONNECTOR_CHANGED);
-							}
-							// Choosing what bots may do with a tool leaves the revision alone, so
-							// a tool somebody turned off after the approval is caught here.
-							if (approvedConnector.toolAccess[binding.remoteToolName] === "off") {
-								return yield* refuse(APPROVED_TOOL_TURNED_OFF);
+							const refusal = yield* checkConnectorCallSettings({
+								...binding,
+								turnId: row.turnId,
+							});
+							if (refusal) {
+								const failed = yield* apply(
+									row,
+									ToolCallEvent.Abandon({
+										userMessage:
+											refusal === "connectorOff"
+												? userText`The tool was not run because the connector or its tool is now off.`
+												: APPROVAL_NO_LONGER_APPLIES,
+										closedBecause: refusal,
+									}),
+								);
+								if (failed) yield* emit([ChatEvent.ToolCallFinished(toolCallChange(failed))]);
+								return refusedExecution(
+									refusal === "connectorOff"
+										? APPROVED_TOOL_TURNED_OFF
+										: APPROVED_CONNECTOR_CHANGED,
+								);
 							}
 						}
 						if (!sameCallAsApproved(row, input)) {
@@ -741,12 +726,6 @@ type BeganExecution =
 	| { readonly _tag: "NoPendingApproval" }
 	| { readonly _tag: "Refused"; readonly reason: string };
 
-/**
- * The value as JSON will keep it, cut down when it is too large to store. The
- * round trip through text is what drops `undefined` and anything else JSON
- * cannot carry; the cut keeps the start, which is where a page's title and a
- * result list's first entries are.
- */
 export function inputShownInFull(input: unknown): boolean {
 	return storedJsonText(input).length <= MAX_STORED_JSON_CHARACTERS;
 }
