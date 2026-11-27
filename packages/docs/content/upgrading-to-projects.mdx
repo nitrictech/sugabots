@@ -1,0 +1,127 @@
+---
+title: Upgrading to projects
+description: What changes when a server moves from pods to projects, and what to do before and after.
+---
+
+The release that brings projects replaces pods, routines, sandboxes and
+artifacts with projects, automations, computers and files. It's the largest
+update so far, so plan for it.
+
+## Before you start
+
+- **Back up first.** See [Backups](/docs/deploy-with-docker#backups). The
+  upgrade can't be undone except by restoring a backup.
+- **Plan for downtime.** Stop every copy of the old version, then start one
+  copy of the new version to run the migration. Wait until it is ready, including
+  the file moves at startup, before starting other replicas. Time the SQL and
+  startup on a restored production snapshot to size the window. Leave room for
+  PostgreSQL's write-ahead log (WAL). An upgrade with about one million messages
+  generated about 3 GiB of WAL.
+- **Check whether the migration committed before restarting the old version.**
+  Restart it only after confirming that the SQL transaction rolled back. If the
+  upgrade fails after commit, continue with the new version or restore the
+  matching database and blob store backup.
+- **Know what migrates the database.** The Docker image migrates it by
+  default, as the new version first starts. Set `SUGABOTS_SKIP_MIGRATIONS` to
+  `true` (see [Configuration](/docs/configuration)) to have the image skip
+  that, and migrate it yourself. A server run from source never migrates its
+  database on its own: run `bun run db:migrate` before you start the new
+  version.
+
+## What changes
+
+- **Shared pods become private projects** with the same members. Each bot of
+  a shared pod becomes a private bot whose members are exactly the pod's
+  members, and stays in the project. A bot's creator who had left the pod
+  isn't one of its members. Nobody gains access to anything they couldn't
+  reach before.
+- **Each project has a lead bot that answers its chats.** In a pod's chats,
+  bots only answered when someone mentioned them or replied to them. Now a
+  message that mentions no bot and replies to none goes to the project's lead
+  bot. A shared
+  pod's lead is the first of its bots added to it. A pod with no bots gets a
+  lead with no model, which answers nobody until someone gives it a model or
+  chooses another lead.
+- **Pod members can run its bots' automations by hand.** A shared pod's
+  members become members of its bots, and anyone who reaches a bot, but a
+  viewer, may start its automations by hand, paused ones included. Before,
+  only owners and admins could.
+- **Future automation results are posted only to the automation's feed.**
+  The setting that sent results to a chosen shared chat is removed. The
+  upgrade keeps results already posted to shared chats. When a result appears
+  in both places, the shared chat's copy loses its link to the run. The
+  automation feed's copy keeps the link.
+- **Admins see which personal bots there are.** Each member's personal bots,
+  such as their Personal Assistant and the bots of their personal pod, show in
+  owners' and admins' lists of bots. Admins still can't talk to them or read
+  their chats and files.
+- **Each bot gets its own connectors.** A pod's connectors are copied to each
+  of its bots. The upgrade turns on the shared pod's bots' own connectors in
+  the project the pod becomes. A shared pod with no bots keeps its connectors
+  in that project. An OAuth connector that ends up in just one project keeps
+  its completed sign-in. If several bots get a copy, sign in again for each
+  bot. Restart any sign-in that was still under way. Connectors that use an
+  API key or no sign-in keep working.
+- **A shared pod's GitHub app stays with its converted project.** Every bot
+  in that project can use its GitHub tools there, and the project's computer
+  keeps read-only Git sign-in to the selected repositories. The bots'
+  automations move to their own projects. Their GitHub triggers need a new app.
+  Set up a GitHub app for the bot, then point the trigger at a repository in
+  that app. Routines and other working triggers continue to run.
+- **A personal pod's GitHub app goes with its computer.** The bot that gets the
+  computer also gets the app, so Git on the computer keeps read-only sign-in
+  to the selected repositories. If there is no computer, the upgrade chooses
+  among the bots other than the Personal Assistant. It picks the oldest bot
+  whose automations use the app, or the oldest bot if none do. The Personal
+  Assistant gets the app if it is the only bot. The other bots' GitHub triggers
+  need their own app and repository. Their routines and other working triggers
+  keep running.
+- **Existing webhook secrets keep working.** A trigger with only a stored
+  bearer digest can still verify calls. The digest cannot reveal the original
+  secret. The workspace owner and admins can read encrypted webhook secrets
+  from shared pods. Anyone who manages the automation can replace its secret
+  and read the replacement. Update it wherever the webhook is sent from too.
+- **Direct messages between members are deleted**, with their files. Members
+  now talk in projects' chats.
+- **Chat summaries are deleted.** Bots no longer summarise chats. What they
+  cost still shows in usage.
+- **Links to source messages are removed.** The upgrade drops the link from a
+  chat to the message it was started from. Chats no longer reference messages
+  in other chats.
+- **Collaboration chats are removed.** A helper bot now answers in the chat
+  it was asked from, so each collaboration chat's messages move into that
+  chat, among its own messages in time order.
+- **Work under way is stopped.** Every bot reply that was running or waiting
+  for approval is cancelled, and every automation run under way is recorded as
+  failed. Send the message again, or run the automation again, once the
+  upgrade is done.
+- **A Personal Assistant's automations are paused**, until the member it
+  works for resumes them.
+- **Reconnecting clients refetch the app's data.** The event history they
+  usually catch up from is cleared during the upgrade.
+
+## What keeps working
+
+- **Working GitHub triggers keep receiving events from their original app.**
+  There's no need to reconnect after the upgrade. When the app and the
+  automation move to different projects, delivery continues while every member
+  who can read the automation can also reach the app. Delivery stops if the
+  bot becomes public or has a member outside the app's project, for example
+  after someone is invited to the bot but not to that project. To keep the
+  trigger running, or to edit a trigger that uses an app in another project,
+  connect a GitHub app in the automation's own project and choose one of its
+  repositories.
+- **Old webhook addresses.** Webhooks sent to the addresses older versions
+  gave out, under `/api/hooks/`, still reach their triggers and GitHub apps.
+  So do the setup addresses each GitHub app was made with. You don't need to
+  change them where they're configured.
+- **Files and computers.** Files outside direct messages keep their contents.
+  A shared pod's computer stays with the project it becomes. A personal pod's
+  computer goes to its oldest bot other than a Personal Assistant, or to the
+  Personal Assistant if it is the only bot. If a personal pod has no bots,
+  its files, computer, allowed hosts and connectors go to a new Personal
+  Assistant's default project. Only the member it was made for can reach
+  them. They choose its model and can turn on computer use. The new server
+  moves files kept on disk to their new folders before serving them.
+- **Old docs links.** Links to renamed docs pages, such as `/docs/pods`,
+  redirect to the page that replaced them.
