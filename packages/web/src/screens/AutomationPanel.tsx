@@ -35,7 +35,8 @@ import { InstructionsField } from "@/ui/instructions-field.tsx";
 import { MoreMenu } from "@/ui/more-menu.tsx";
 import { NameDialog } from "@/ui/name-dialog.tsx";
 import { SETTINGS_CARD, SettingsGroup } from "@/ui/settings-page.tsx";
-import { Toggle } from "@/ui/toggle.tsx";
+import { Switch } from "@/ui/switch.tsx";
+import { Tooltip } from "@/ui/tooltip.tsx";
 import { useCommittedDraft } from "@/ui/use-committed-draft.ts";
 import {
 	copyOf,
@@ -157,14 +158,30 @@ export function AutomationPanel({
 		</MoreMenu>
 	);
 
+	// Why the switch is held, shown in the panel and read with the switch.
+	const toggleHeldReason = mayToggle
+		? undefined
+		: may.pauseAutomations
+			? "Only someone who may change this automation can turn it back on."
+			: "Only someone who may change this automation can turn it on or off.";
+	const toggleHeldReasonId = useId();
 	const stateSwitch = (
-		<Toggle
-			label="Automation on"
-			tooltip={active ? "Pause automation" : "Resume automation"}
-			checked={active}
-			disabled={!mayToggle || controls.pending}
-			onChange={(on) => void control(() => controls.setPaused(!on))}
-		/>
+		<Tooltip
+			label={active ? "Pause automation" : "Resume automation"}
+			side="top"
+			disabled={!mayToggle}
+		>
+			{/* On a wrapper, because a disabled switch receives no pointer events. */}
+			<span className="inline-flex shrink-0">
+				<Switch
+					aria-label="Automation on"
+					aria-describedby={toggleHeldReason && toggleHeldReasonId}
+					checked={active}
+					disabled={!mayToggle || controls.pending}
+					onCheckedChange={(on) => void control(() => controls.setPaused(!on))}
+				/>
+			</span>
+		</Tooltip>
 	);
 
 	// On a phone, across from Back at the top, as a phone's page has its actions; else beside the name.
@@ -192,6 +209,11 @@ export function AutomationPanel({
 					{actions.create.error && <Alert>{failureMessage(actions.create.error)}</Alert>}
 					{actions.update.error && <Alert>{failureMessage(actions.update.error)}</Alert>}
 					{controlFailure !== undefined && <Alert>{failureMessage(controlFailure)}</Alert>}
+					{toggleHeldReason && (
+						<p id={toggleHeldReasonId} className="m-0 text-muted-foreground text-xs">
+							{toggleHeldReason}
+						</p>
+					)}
 					{!asPage && (
 						<div className={cn(SETTINGS_CARD, "flex h-12 items-center gap-2.5 px-3.5")}>
 							<span className="flex-1">

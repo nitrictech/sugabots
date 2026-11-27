@@ -171,9 +171,8 @@ export const ContactCard = meta.story({
 		);
 		const computer = canvas.getByRole("switch", { name: "Turn on Computer" });
 		await expect(computer).toHaveAttribute("aria-checked", "false");
-		await userEvent.hover(computer);
-		// Said under its name, and again by the switch when pointed at.
-		await waitFor(() => expect(screen.getAllByText(/^Computers are off for /)).toHaveLength(2));
+		// Said under its name, and read with the switch.
+		await expect(computer).toHaveAccessibleDescription(/^Computers are off for /);
 	},
 });
 
@@ -253,7 +252,7 @@ export const PrivateBotMembers = meta.story({
 		);
 	},
 	play: async ({ canvas }) => {
-		const visibility = await canvas.findByRole("group", { name: "Visibility" });
+		const visibility = await canvas.findByRole("radiogroup", { name: "Visibility" });
 		await expect(within(visibility).getByRole("radio", { name: "Private" })).toBeChecked();
 		await expect(
 			canvas.getByText(/^Only its members can see it and talk to it/),
@@ -274,7 +273,7 @@ export const PrivateBotMembers = meta.story({
  */
 export const MakingPrivate = meta.story({
 	play: async ({ canvas, userEvent }) => {
-		const visibility = await canvas.findByRole("group", { name: "Visibility" });
+		const visibility = await canvas.findByRole("radiogroup", { name: "Visibility" });
 		await userEvent.click(within(visibility).getByRole("radio", { name: "Private" }));
 		const dialog = await within(document.body).findByRole("dialog", {
 			name: `Make ${growthDesk.name} private?`,
