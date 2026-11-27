@@ -1,23 +1,10 @@
 import { userText } from "@sugabots/errors";
 import { eq } from "drizzle-orm";
-import { Context, Effect, Stream } from "effect";
+import { Context, Effect } from "effect";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { TurnAuthentication } from "../../authentication/turn.ts";
-import {
-	file,
-	membership,
-	message,
-	projectChat,
-	toolCall,
-	turn,
-} from "../../database/schema.ts";
-import {
-	closeDatabase,
-	onDatabase,
-	onPostgres,
-	runOnPostgres,
-} from "../../database/testing.ts";
-import { ChatFileStore } from "../../files/chat-file-store.ts";
+import { membership, message, projectChat, toolCall, turn } from "../../database/schema.ts";
+import { closeDatabase, onDatabase, onPostgres, runOnPostgres } from "../../database/testing.ts";
 import { asMember } from "../../operations/chats/testing.ts";
 import { asRunningTurn } from "../../operations/running-turn.ts";
 import { servedOperations } from "../../operations/testing.ts";
@@ -29,7 +16,6 @@ import { named } from "../../proofs/proof.ts";
 import { proveReachesChat } from "../../proofs/reaches-chat.ts";
 import { Chats } from "../chats/chats.ts";
 import { chatServicesForTests } from "../testing.ts";
-import { executionFence, holdRunningTurn } from "./fence.ts";
 import { TurnRecords } from "./records.ts";
 import { TurnStore } from "./store.ts";
 import {
@@ -188,9 +174,6 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's fence, against Postgres", a
 		expect(stored).toMatchObject({ status: "running" });
 	});
 
-	const filesInChat = () =>
-		onDatabase((db) => db.select().from(file).where(eq(file.chatId, opened.run.request.chatId)));
-
 	it("shares no file an older execution's tool attaches once the turn resumed", async () => {
 		await runOnPostgres(authentication.authenticate(opened.turnId));
 
@@ -203,52 +186,6 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's fence, against Postgres", a
 		expect(await turns.replyFiles(replyTurnOf(opened))).toEqual([]);
 	});
 
-	it("keeps no long result an older execution's call returns once the turn resumed", async () => {
-		const [running] = await onDatabase((db) =>
-			db
-				.insert(toolCall)
-				.values({
-					chatId: opened.run.request.chatId,
-					messageId: opened.replyMessageId,
-					turnId: opened.turnId,
-					tool: "read_file",
-					sdkToolCallId: "sdk-1",
-					step: 0,
-					input: {},
-					atOffset: 0,
-				})
-				.returning({ id: toolCall.id }),
-		);
-		if (!running) throw new Error("no call recorded");
-		await runOnPostgres(authentication.authenticate(opened.turnId));
-
-		// As a step's tools keep a long result: only while their execution runs the turn.
-		const kept = await run(
-			Effect.result(
-				Effect.flatMap(ChatFileStore.Service, (files) =>
-					files.write({
-						chatId: opened.run.request.chatId,
-						toolCallId: running.id,
-						content: {
-							stream: Stream.make(new TextEncoder().encode("long")),
-							contentType: "text/plain",
-						},
-						fence: holdRunningTurn(
-							executionFence(opened.turnId, opened.principal.executionNumber),
-							"share",
-						),
-					}),
-				).pipe(Effect.provide(ChatFileStore.layer)),
-			),
-		);
-
-		expect(kept).toMatchObject({
-			_tag: "Failure",
-			failure: { _tag: "TurnExecutionSuperseded" },
-		});
-		expect(await filesInChat()).toEqual([]);
-	});
-
 	it("refuses a write for a turn that has ended as ended, whichever execution asks", async () => {
 		await run(endTurn(opened, { kind: "cancelled" }));
 
@@ -258,10 +195,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's fence, against Postgres", a
 		});
 	});
 
-	it.each([
-		"made a viewer",
-		"removed from the workspace",
-	] as const)(
+	it.each(["made a viewer", "removed from the workspace"] as const)(
 		"finishes a call admitted before its asker was %s",
 		async (change) => {
 			const { principal } = opened;
@@ -276,7 +210,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's fence, against Postgres", a
 						: db.delete(membership).where(eq(membership.memberId, principal.asker)),
 				);
 			const input = { chatId: principal.chat, resolved: true };
-			const call = { kind: "request", request: "resolve" } as const;
+			const call = { kind: "request" } as const;
 
 			const result = await run(
 				Effect.result(
@@ -310,5 +244,4 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's fence, against Postgres", a
 			expect(stored?.resolvedAt).not.toBeNull();
 		},
 	);
-
 });

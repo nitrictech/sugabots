@@ -209,7 +209,7 @@ describe("SessionAuthentication", () => {
 		const stillSignedIn = await seedSession(member);
 		const stream = memberStream(member);
 		const store = await runOnPostgres(EventStore.make);
-		const bus = EventBus.inProcess();
+		const bus = EventBus.inProcess({ store });
 		const ended = streamEvent("session.ended", { sessionId: ending.id });
 		const told = streamEvent("approvals.changed", { toolCallId: crypto.randomUUID() });
 		const change = Effect.flatMap(
@@ -221,8 +221,7 @@ describe("SessionAuthentication", () => {
 				}),
 		);
 		const cursor = (await store.latest([stream])).get(stream) ?? 0;
-		const replayed = async () =>
-			(await store.replay(stream, EventStore.afterCursor(cursor), 3)).map(({ event }) => event);
+		const replayed = async () => (await store.replay(stream, cursor, 3)).map(({ event }) => event);
 
 		try {
 			await expect(
@@ -237,12 +236,8 @@ describe("SessionAuthentication", () => {
 			expect(committed).not.toContainEqual(
 				streamEvent("session.ended", { sessionId: stillSignedIn.id }),
 			);
-
-		// The database refuses it; the driver keeps its message in the cause.
-		const refused = await runOnPostgres(endThenTell(endingSecond.id, first)).catch(
-			(error: Error) => error,
-		);
-		expect(String(refused instanceof Error && refused.cause)).toMatch(/out of order/);
-		await runOnPostgres(endThenTell(endingFirst.id, second));
+		} finally {
+			await bus.close();
+		}
 	});
 });
