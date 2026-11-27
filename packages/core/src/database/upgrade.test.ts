@@ -5,7 +5,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { NodeFileSystem } from "@effect/platform-node";
 import { PgClient } from "@effect/sql-pg";
-import { botUpdateSchema, filesWrittenBy } from "@sugabots/contracts";
+import { botUpdateSchema, filesWrittenBy, memberStream, streamEvent } from "@sugabots/contracts";
+import { AutomationRepositoryNotConnected } from "@sugabots/contracts/errors/automations";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { automationsContracts } from "@sugabots/contracts/operations/automations";
 import { chatReadsContracts } from "@sugabots/contracts/operations/chat-reads";
@@ -40,11 +41,14 @@ import { BlobDeletions } from "../blob-store/deletions.ts";
 import { fromFileSystem } from "../blob-store/implementations/filesystem.ts";
 import { Compaction, CompactionRequest } from "../chats/compaction/compaction.workflow.ts";
 import { DesktopViewer } from "../chats/tools/browser/viewer.ts";
+import { TurnComputers } from "../chats/tools/computer/turn-computers.ts";
 import { TurnRequests } from "../chats/turns/turns.ts";
 import { prepareDiskClearing } from "../computers/computer-disk-clearing.ts";
 import { ComputerNetwork } from "../computers/computer-network.ts";
 import { ComputerProviderStore } from "../computers/computer-provider-store.ts";
 import { ComputerSignIn } from "../computers/computer-sign-in.ts";
+import { ProjectComputers } from "../computers/project-computers.ts";
+import { inMemoryComputers } from "../computers/testing.ts";
 import { ChatFileStore } from "../files/chat-file-store.ts";
 import { Files } from "../files/files.ts";
 import { Ids } from "../ids/ids.ts";
@@ -52,6 +56,7 @@ import { forMessage } from "../notifications/recipients.ts";
 import { blockHost } from "../operations/computers/block-host.ts";
 import { runCommand } from "../operations/computers/use-computer.ts";
 import { viewDesktop } from "../operations/computers/view-desktop.ts";
+import { update as updateConnector } from "../operations/connectors/update.ts";
 import { servedOperations } from "../operations/testing.ts";
 import { usageMonth } from "../operations/workspace/usage-month.ts";
 import type { Principal } from "../principal.ts";
@@ -59,6 +64,19 @@ import { proveCanReachConnector } from "../proofs/can-use-connector.ts";
 import { proveCanRunAutomations } from "../proofs/project-permissions.ts";
 import { named } from "../proofs/proof.ts";
 import { proveReachesProject } from "../proofs/reaches-project.ts";
+import { ConnectorSignIn } from "../providers/connectors/connector-sign-in.ts";
+import { ConnectorStore } from "../providers/connectors/connector-store.ts";
+import { Connectors } from "../providers/connectors/connectors.ts";
+import { encryptAppCredential } from "../providers/connectors/github/credential.ts";
+import {
+	egressToGitHub,
+	INSTALLATION_ID,
+	MANIFEST_CODE,
+	mintsTokens,
+	standInGitHub,
+	WEBHOOK_SECRET,
+} from "../providers/connectors/github/github.test-support.ts";
+import { GitHubSignIn } from "../providers/connectors/github/github-sign-in.ts";
 import { Egress } from "../providers/network/egress.ts";
 import { Secrets } from "../secrets/secrets.ts";
 import { Streams } from "../streams/streams.ts";
@@ -81,7 +99,7 @@ import {
 	legacyFiles,
 	legacyKeyOf,
 	legacyMigrationScaleRows,
-	legacyPersonalPodNotifications,
+	legacyNotificationOverrides,
 	legacyRecordedToolCalls,
 	legacyRows,
 	legacySessions,
@@ -89,6 +107,7 @@ import {
 	legacySummaryRequest,
 	migrationScale,
 	personalPodMute,
+	sharedPodMute,
 	startedThreadCall,
 } from "./upgrade.test-support.ts";
 
@@ -110,6 +129,9 @@ const MIGRATIONS = join(dirname(fileURLToPath(import.meta.url)), "../../drizzle"
  */
 const UPGRADE_TIMEOUT_MS = 120_000;
 
+const MIGRATED_WEBHOOK_SECRET = "the-existing-webhook-secret";
+const REPLACEMENT_WEBHOOK_SECRET = "a-replacement-webhook-secret";
+
 const WAITING_TURN = "00000002-0000-4000-8000-000000000107";
 const WAITING_REPLY = "00000001-0000-4000-8000-00000000010b";
 const FAILED_TURN = "00000002-0000-4000-8000-000000000108";
@@ -130,6 +152,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 		let reachedOnMain: Reached[];
 		let legacyConnectors: { id: string; pod_id: string; handle: string }[];
 		let legacyBots: { id: string; pod_id: string }[];
+		let migratedWebhook: { automationId: string; triggerId: string };
 
 		beforeAll(async () => {
 			root = await mkdtemp(join(tmpdir(), "upgrade-blobs-"));
@@ -143,7 +166,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 					memberId: legacy.members.sam,
 				});
 				await client.query(legacyMigrationScaleRows);
-				await client.query(legacyPersonalPodNotifications);
+				await client.query(legacyNotificationOverrides);
 				await client.query(legacyRecordedToolCalls);
 				await client.query(
 					`with added as (
@@ -206,11 +229,40 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 				);
 				await client.query(legacySessions);
 				const cipher = Secrets.fromKey(Buffer.alloc(32).toString("base64"));
+				await client.query("update routine_trigger set secret_encrypted = $1 where id = $2", [
+					cipher.encrypt(legacy.automaticGitHubWebhook.secret),
+					legacy.automaticGitHubWebhook.trigger,
+				]);
+				const salt = Buffer.from("deploy-webhook-test-salt");
+				const digest = scryptSync(legacy.digestOnlyWebhook.secret, salt, 32);
+				await client.query("update routine_trigger set secret_digest = $1 where id = $2", [
+					`scrypt:${salt.toString("base64url")}:${digest.toString("base64url")}`,
+					legacy.digestOnlyWebhook.trigger,
+				]);
+				await client.query("update agent set created_by_id = $1 where id = $2", [
+					legacy.members.pat,
+					legacy.bots.planner,
+				]);
+				const webhook = await client.query<{ automationId: string; triggerId: string }>(
+					`with added as (
+						insert into routine (workspace_id, agent_id, name, instructions)
+						values ($1, $2, 'Check deployment', 'Check the deployment') returning id, workspace_id
+					)
+					insert into routine_trigger (workspace_id, routine_id, settings, secret_encrypted)
+					select workspace_id, id, '{"kind":"webhook","auth":{"kind":"bearer"}}', $3 from added
+					returning routine_id as "automationId", id as "triggerId"`,
+					[legacy.workspace, legacy.bots.planner, cipher.encrypt(MIGRATED_WEBHOOK_SECRET)],
+				);
+				const [trigger] = webhook.rows;
+				if (!trigger) throw new Error("The webhook trigger was not created");
+				migratedWebhook = trigger;
 				await client.query(
 					`insert into connection (id, workspace_id, pod_id, name, handle, kind, url, auth_kind,
-						secret_header, secret_encrypted, oauth_encrypted, created_by_id) values
-						($1, $3, $4, 'Calendar', 'calendar', 'http', 'https://calendar.example.com', 'header', 'X-API-Key', $6, null, $5),
-						($2, $3, $4, 'Notes', 'notes', 'mcp', 'https://notes.example.com', 'oauth', null, null, $7, $5)`,
+						secret_header, secret_encrypted, oauth_encrypted, oauth_state, created_by_id) values
+						($1, $3, $4, 'Calendar', 'calendar', 'http', 'https://calendar.example.com', 'header', 'X-API-Key', $6, null, null, $5),
+						($2, $3, $4, 'Notes', 'notes', 'mcp', 'https://notes.example.com', 'oauth', null, null, $7, null, $5),
+						(uuidv7(), $3, $4, 'Tasks', 'tasks', 'mcp', 'https://tasks.example.com', 'oauth', null, null, $8, 'tasks-pending', $5),
+						(uuidv7(), $3, $9, 'Shared notes', 'shared-notes', 'mcp', 'https://shared.example.com', 'oauth', null, null, $7, null, $5)`,
 					[
 						legacy.anaKeyConnector,
 						legacy.anaOAuthConnector,
@@ -218,7 +270,13 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 						legacy.pods.ana,
 						legacy.members.ana,
 						cipher.encrypt("calendar-key"),
-						cipher.encrypt("notes-oauth"),
+						cipher.encrypt(
+							JSON.stringify({ tokens: { access_token: "notes-access", token_type: "Bearer" } }),
+						),
+						cipher.encrypt(
+							JSON.stringify({ state: "tasks-pending", codeVerifier: "tasks-verifier" }),
+						),
+						legacy.pods.family,
 					],
 				);
 				await client.query(
@@ -262,6 +320,25 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 				"computer_lease_holder_idx",
 				"event_control_stream_seq_idx",
 			]);
+		});
+
+		it("records separate prune boundaries for streams after the upgrade", async () => {
+			const streams = [memberStream(legacy.members.sam), memberStream(legacy.members.ana)];
+			const payload = streamEvent("approvals.changed", { toolCallId: WAITING_REPLY });
+			const stored = await upgraded.rows<{ stream: string; seq: string }>(
+				`insert into event (stream, type, payload, created_at)
+				 select unnest($1::text[]), $2, $3::jsonb, 'epoch' returning stream, seq`,
+				[streams, payload.type, JSON.stringify(payload)],
+			);
+			const store = await upgraded.run(EventStore.make);
+			expect(await store.prune(new Date(1))).toBe(stored.length);
+			const boundaries = await upgraded.rows<{ stream: string; seq: string }>(
+				`select stream, pruned_through as seq from event_retention where stream = any($1)`,
+				[streams],
+			);
+			expect(new Map(boundaries.map(({ stream, seq }) => [stream, seq]))).toEqual(
+				new Map(stored.map(({ stream, seq }) => [stream, seq])),
+			);
 		});
 
 		it("keeps every computer at its provider, with its work, where its pod's work went", async () => {
@@ -348,14 +425,6 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			).toEqual([{ to_chat_id: legacy.threads.trip }]);
 		});
 
-		it("keeps the shared GitHub app in the converted project and pauses its old triggers", async () => {
-			expect(
-				await upgraded.rows("select to_chat_id from computer_folder_move where from_chat_id = $1", [
-					previousChatId,
-				]),
-			).toEqual([{ to_chat_id: legacy.threads.trip }]);
-		});
-
 		it("keeps the converted project's computer signed in to the shared GitHub repositories", async () => {
 			const signIn = (projectId: string) => readComputerSignIn(upgraded, projectId, github.fetch);
 
@@ -421,7 +490,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			).toEqual([{ host, added_by_id: owner, assistant_of: owner }]);
 		});
 
-		it("keeps connectors from a personal pod with no bots reachable only by its owner", async () => {
+		it("keeps a single OAuth sign-in reachable only by the personal bot's creator", async () => {
 			const [project] = await upgraded.rows<{ id: string }>(
 				`select project.id from project join bot on bot.id = project.default_of_bot_id
 				 where bot.assistant_of = $1`,
@@ -433,15 +502,15 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			const outsiders = await Promise.all(
 				[legacy.members.sam, legacy.members.pat].map(upgraded.signIn),
 			);
-			for (const [connectorId, signedIn] of [
+			for (const [connectorId, hasSecret] of [
 				[legacy.anaKeyConnector, true],
 				[legacy.anaOAuthConnector, false],
 			] as const) {
 				const input = { projectId: project.id, connectorId };
 				await expect(call(owner, "connectors.get", input)).resolves.toMatchObject({
 					id: connectorId,
-					signedIn,
-					hasSecret: signedIn,
+					signedIn: true,
+					hasSecret,
 				});
 				for (const outsider of outsiders) {
 					await expect(call(outsider, "connectors.get", input)).rejects.toBeInstanceOf(
@@ -451,8 +520,18 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			}
 		});
 
-		it("queues no computers for destruction in the upgrade", async () => {
-			expect(await upgraded.rows("select id from computer_destruction")).toEqual([]);
+		it("discards pending sign-ins and leaves every copy of a shared OAuth connector signed out", async () => {
+			expect(
+				await upgraded.rows(
+					`select url, oauth_encrypted, oauth_state from connector
+					 where url in ('https://shared.example.com', 'https://tasks.example.com') order by url`,
+				),
+			).toEqual([
+				{ url: "https://shared.example.com", oauth_encrypted: null, oauth_state: null },
+				{ url: "https://shared.example.com", oauth_encrypted: null, oauth_state: null },
+				{ url: "https://shared.example.com", oauth_encrypted: null, oauth_state: null },
+				{ url: "https://tasks.example.com", oauth_encrypted: null, oauth_state: null },
+			]);
 		});
 
 		it("queues no computers for destruction in the upgrade", async () => {
@@ -583,118 +662,6 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 					});
 				}
 				const input = { chatId, botId };
-				const openedMachines: string[] = [];
-				const fetchComputer: typeof fetch = async (request) => {
-					const url = new URL(request instanceof Request ? request.url : request.toString());
-					if (url.pathname.endsWith(`/sandboxes/${computer.providerId}`)) {
-						openedMachines.push(computer.providerId);
-						return Response.json({
-							id: computer.providerId,
-							status: { state: "Running" },
-							createdAt: "2026-10-01T00:00:00Z",
-						});
-					}
-					if (url.pathname.includes(`/sandboxes/${computer.providerId}/endpoints/`))
-						return Response.json({ endpoint: "desktop.example.com", headers: {} });
-					if (url.pathname === "/ping") return new Response("ok");
-					if (url.pathname === "/policy")
-						return Response.json({ policy: { defaultAction: "deny", egress: [] } });
-					if (url.pathname === "/credential-vault")
-						return Response.json({ code: "NOT_FOUND", message: "Missing" }, { status: 404 });
-					if (url.pathname.endsWith(`/sandboxes/${computer.providerId}/networkpolicy`))
-						return new Response(null, { status: 204 });
-					throw new Error(`Unexpected computer request to ${url.pathname}`);
-				};
-				const store = await upgraded.run(EventStore.make);
-				const bus = EventBus.inProcess({ store });
-				const viewer = await upgraded.run(
-					DesktopViewer.Service.pipe(
-						Effect.provide(
-							DesktopViewer.layer.pipe(
-								Layer.provide([
-									ComputerSignIn.none,
-									unimplemented(Egress.Service, { providers: { for: () => fetchComputer } }),
-								]),
-							),
-						),
-					),
-				);
-				const streams = await upgraded.run(
-					Streams.Service.pipe(
-						Effect.provide(
-							Streams.layer.pipe(
-								Layer.provide([EventStore.layer, Layer.succeed(EventBus.Service, bus)]),
-							),
-						),
-					),
-				);
-				const view = async (member: string) => {
-					const principal = await upgraded.signIn(member);
-					return upgraded.run(
-						Effect.scoped(
-							viewDesktop.run(principal, { chatId, botId }, { kind: "request" }).pipe(
-								Effect.flatMap(({ stream }) => Stream.runCollect(stream)),
-								Effect.provideService(DesktopViewer.Service, {
-									...viewer,
-									show: (opened, canUse) =>
-										Effect.succeed({
-											endpoint: {
-												url: `https://desktop.example.com/${opened.computer.id}`,
-												headers: {},
-											},
-											password: "desktop-test",
-											control: canUse.control,
-										}),
-								}),
-								Effect.provideService(Streams.Service, streams),
-							),
-						),
-					);
-				};
-				try {
-					for (const outsider of outsiders) {
-						await expect(view(outsider)).rejects.toBeInstanceOf(ResourceHidden);
-					}
-					expect(openedMachines).toEqual([]);
-					for (const member of members) {
-						expect(await view(member)).toEqual([
-							{
-								endpoint: {
-									url: `https://desktop.example.com/${computer.providerId}`,
-									headers: {},
-								},
-								password: "desktop-test",
-								control: true,
-							},
-						]);
-					}
-					expect(openedMachines).toContain(computer.providerId);
-				} finally {
-					await bus.close();
-				}
-			},
-		);
-
-		it.each([
-			{
-				place: "personal bot",
-				computer: legacy.computers.pat,
-				chatId: legacy.threads.report,
-				botId: legacy.bots.helper,
-				members: [legacy.members.pat],
-				outsiders: [legacy.members.sam, legacy.members.ana],
-			},
-			{
-				place: "private project",
-				computer: legacy.computers.family,
-				chatId: legacy.threads.trip,
-				botId: legacy.bots.planner,
-				members: [legacy.members.sam, legacy.members.pat],
-				outsiders: [legacy.members.ana, legacy.members.lee],
-			},
-		])(
-			"opens the preserved computer's desktop only for members of the $place",
-			async ({ computer, chatId, botId, members, outsiders }) => {
 				const openedMachines: string[] = [];
 				const fetchComputer: typeof fetch = async (request) => {
 					const url = new URL(request instanceof Request ? request.url : request.toString());
@@ -1007,12 +974,6 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 					"select id from connector where tool_definitions_fingerprint is not null",
 				),
 			).toEqual([]);
-		});
-
-		it("keeps a failed turn with main's fallback message when it had no error", async () => {
-			expect(
-				await upgraded.rows("select status, error from turn where id = $1", [FAILED_TURN]),
-			).toEqual([{ status: "failed", error: "The reply stopped unexpectedly." }]);
 		});
 
 		it("keeps a failed turn with main's fallback message when it had no error", async () => {
@@ -1426,6 +1387,78 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			expect(unmuted.bots[sketch]).toBe("nothing");
 		});
 
+		it("keeps shared pod notification mutes in a bot's chat and automation feed", async () => {
+			const call = await servedOperations({ runOn: upgraded.run });
+			const pat = await upgraded.signIn(legacy.members.pat);
+			const { planner, budget } = legacy.bots;
+			const { family } = legacy.pods;
+			const settings = await call(pat, "notifications.settings", {});
+			expect.soft(settings).toMatchObject({
+				projects: { [family]: "nothing" },
+				bots: { [planner]: "all", [budget]: "nothing" },
+				mutedUntil: {
+					projects: { [family]: sharedPodMute },
+					bots: { [planner]: sharedPodMute, [budget]: sharedPodMute },
+				},
+			});
+
+			const receives = (
+				chatId: string,
+				botId: string,
+				now: string,
+				resultOf: { chatId: string } | null = null,
+			) =>
+				upgraded
+					.run(
+						query((db) =>
+							forMessage(
+								db,
+								{
+									chatId,
+									messageId: migrationScale.feedResult,
+									author: { kind: "bot", botId },
+									authorName: "Planner",
+									content: "@pat-rivera @sam-rivera The digest is ready.",
+									fileNames: [],
+									fileTitles: [],
+									repliesTo: null,
+									resultOf,
+								},
+								new Date(now),
+							),
+						),
+					)
+					.then((recipients) => recipients.some(({ memberId }) => memberId === legacy.members.pat));
+			const duringMute = "2099-02-01T09:30:00Z";
+			const afterMute = "2099-02-01T10:30:00Z";
+			const familyProject = { kind: "project", id: family } as const;
+			try {
+				expect.soft(await receives(legacy.threads.trip, planner, duringMute)).toBe(false);
+				await call(pat, "notifications.mute", { ...familyProject, until: null });
+				expect
+					.soft(await receives(legacy.threads.trip, planner, "2099-02-01T08:30:00Z"))
+					.toBe(false);
+				expect.soft(await receives(legacy.threads.trip, planner, duringMute)).toBe(true);
+				expect.soft(await receives(legacy.threads.trip, budget, afterMute)).toBe(false);
+				await call(pat, "notifications.setLevel", { ...familyProject, level: "all" });
+				expect.soft(await receives(legacy.threads.trip, budget, afterMute)).toBe(true);
+				for (const [chatId, resultOf] of [
+					[legacy.threads.askPlanner, null],
+					[migrationScale.feed, { chatId: migrationScale.resultRunChat }],
+				] as const) {
+					expect.soft(await receives(chatId, planner, duringMute, resultOf)).toBe(false);
+					expect.soft(await receives(chatId, planner, afterMute, resultOf)).toBe(true);
+				}
+				await call(pat, "notifications.setLevel", { kind: "bot", id: planner, level: "all" });
+				expect(await receives(legacy.threads.askPlanner, planner, duringMute)).toBe(true);
+				const updated = await call(pat, "notifications.settings", {});
+				expect(updated.mutedUntil.bots[planner]).toBeUndefined();
+			} finally {
+				await call(pat, "notifications.setLevel", { ...familyProject, level: "nothing" });
+				await call(pat, "notifications.mute", { ...familyProject, until: sharedPodMute });
+			}
+		});
+
 		const readRecordedToolCalls = async () => {
 			const call = await servedOperations({ runOn: upgraded.run });
 			const sam = await upgraded.signIn(legacy.members.sam);
@@ -1758,7 +1791,8 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			expect(
 				await upgraded.rows(
 					`select turn.status, turn.end_requested, turn.checkpoint, message.status as reply_status,
-					tool_call.status as call_status, tool_call.approval_status, tool_call.error
+					tool_call.status as call_status, tool_call.approval_status, tool_call.error,
+					tool_call.approval_closed_because
 					from turn join message on message.turn_id = turn.id
 					join tool_call on tool_call.turn_id = turn.id where turn.id = $1`,
 					[WAITING_TURN],
@@ -1771,6 +1805,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 					reply_status: "cancelled",
 					call_status: "failed",
 					approval_status: "denied",
+					approval_closed_because: "botStopped",
 					error: "Turn cancelled",
 				},
 			]);
@@ -1952,7 +1987,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 );
 
 it.skipIf(!process.env.DATABASE_URL)(
-	"keeps the existing computer signed in when a younger personal bot has the GitHub trigger",
+	"keeps the computer signed in and delivers to the younger personal bot's GitHub trigger",
 	async () => {
 		const url = upgradeDatabaseUrl(process.env.DATABASE_URL ?? "", "personal_github");
 		const github = standInGitHub(mintsTokens);
@@ -2020,11 +2055,80 @@ it.skipIf(!process.env.DATABASE_URL)(
 				}),
 			]);
 
+			const deliveryId = "personal-issue-after-upgrade";
+			await expect(deliverGitHubIssue(upgraded, connectorId, deliveryId)).resolves.toMatchObject({
+				activity: { event: "issue_opened", repository: "acme/web" },
+			});
+			expect(
+				await upgraded.rows("select bot_id from run where trigger_identity = $1", [deliveryId]),
+			).toEqual([{ bot_id: youngerBotId }]);
+
 			const call = await servedOperations({ runOn: upgraded.run });
-			const input = { projectId: computer.project_id, connectorId };
+			const owner = await upgraded.signIn(legacy.members.pat);
+			const [address] = await upgraded.rows<{
+				projectId: string;
+				automationId: string;
+				triggerId: string;
+			}>(
+				`select project_id as "projectId", automation.id as "automationId",
+				 automation_trigger.id as "triggerId"
+				 from automation join automation_trigger on automation_trigger.automation_id = automation.id
+				 where automation.name = 'Review issues' and automation_trigger.kind = 'github'`,
+			);
+			if (!address) throw new Error("The upgraded GitHub trigger is missing");
+			const trigger = {
+				kind: "github" as const,
+				connectorId,
+				repository: "acme/web",
+				events: ["issue_opened", "issue_comment"] as const,
+			};
 			await expect(
-				call(await upgraded.signIn(legacy.members.pat), "connectors.get", input),
-			).resolves.toMatchObject({ id: connectorId });
+				call(owner, "automations.updateTrigger", { ...address, trigger }),
+			).resolves.toMatchObject({
+				automation: { triggers: [expect.objectContaining(trigger)] },
+			});
+			const editedDeliveryId = "personal-issue-after-edit";
+			await deliverGitHubIssue(upgraded, connectorId, editedDeliveryId);
+			expect(
+				await upgraded.rows("select bot_id from run where trigger_identity = $1", [
+					editedDeliveryId,
+				]),
+			).toEqual([{ bot_id: youngerBotId }]);
+
+			await upgraded.rows(
+				`update connector
+				 set settings = jsonb_set(settings, '{repositories}', (settings->'repositories') || $2::jsonb)
+				 where id = $1`,
+				[
+					connectorId,
+					JSON.stringify([
+						{
+							id: 102,
+							path: "acme/infra",
+							addedById: legacy.members.pat,
+							addedAt: "2026-10-02T09:01:00Z",
+						},
+					]),
+				],
+			);
+			await expect(
+				call(owner, "automations.updateTrigger", {
+					...address,
+					trigger: { ...trigger, repository: "acme/infra" },
+				}),
+			).rejects.toBeInstanceOf(AutomationRepositoryNotConnected);
+			await expect(
+				call(owner, "automations.addTrigger", {
+					projectId: address.projectId,
+					automationId: address.automationId,
+					trigger,
+				}),
+			).rejects.toBeInstanceOf(AutomationRepositoryNotConnected);
+
+			const input = { projectId: computer.project_id, connectorId };
+			await expect(call(owner, "connectors.get", input)).resolves.toMatchObject({
+				id: connectorId,
+			});
 			for (const outsider of [legacy.members.sam, legacy.members.ana]) {
 				await expect(
 					call(await upgraded.signIn(outsider), "connectors.get", input),
@@ -2422,6 +2526,31 @@ async function seedGitHubApp(
 	);
 }
 
+async function deliverGitHubIssue(upgraded: Upgraded, connectorId: string, deliveryId: string) {
+	const body = JSON.stringify({
+		action: "opened",
+		repository: { full_name: "acme/web" },
+		sender: { login: "octocat" },
+		issue: { number: 3, title: "Login", html_url: "https://github.com/acme/web/issues/3" },
+	});
+	const signature = createHmac("sha256", WEBHOOK_SECRET).update(body).digest("hex");
+	const principal = await upgraded.run(
+		WebhookAuthentication.Service.use((webhooks) =>
+			webhooks.github(connectorId, {
+				body,
+				headers: { "x-hub-signature-256": `sha256=${signature}` },
+			}),
+		).pipe(Effect.provide(WebhookAuthentication.layer)),
+	);
+	const call = await servedOperations({ runOn: upgraded.run });
+	return call(principal, "gitHubWebhooks.delivery", {
+		connectorId,
+		deliveryId,
+		event: "issues",
+		body,
+	});
+}
+
 function readComputerSignIn(upgraded: Upgraded, projectId: string, github: typeof fetch) {
 	return upgraded.run(
 		ComputerSignIn.Service.use((signIns) =>
@@ -2676,7 +2805,7 @@ it.skipIf(!process.env.DATABASE_URL)(
 );
 
 it.skipIf(!process.env.DATABASE_URL)(
-	"backfills turn askers through a deep chain without repeatedly spilling unrelated turns",
+	"backfills turn askers through a deep chain without repeatedly scanning unrelated turns",
 	async () => {
 		const migration = await readFile(
 			join(MIGRATIONS, "20261125093952_bots_projects_and_chats/migration.sql"),
@@ -2715,14 +2844,23 @@ it.skipIf(!process.env.DATABASE_URL)(
 				`);
 				const walk = backfill.lastIndexOf("WITH RECURSIVE");
 				await client.query(backfill.slice(0, walk));
-				const { rows } = await client.query<{ "QUERY PLAN": string }>(
-					`explain (analyze, buffers, timing off) ${backfill.slice(walk)}`,
-				);
-				const updateBuffers = rows.find(({ "QUERY PLAN": line }) => line.startsWith("  Buffers:"));
-				const written = /temp (?:read=\d+ )?written=(\d+)/.exec(
-					updateBuffers?.["QUERY PLAN"] ?? "",
-				);
-				expect(Number(written?.[1] ?? 0)).toBeLessThan(8_192);
+				const {
+					rows: [explained],
+				} = await client.query<{
+					"QUERY PLAN": [
+						{
+							Plan: {
+								"Temp Written Blocks": number;
+								"Local Hit Blocks": number;
+								"Local Read Blocks": number;
+							};
+						},
+					];
+				}>(`explain (analyze, buffers, timing off, format json) ${backfill.slice(walk)}`);
+				const plan = explained?.["QUERY PLAN"][0]?.Plan;
+				if (!plan) throw new Error("Postgres did not return a plan for the turn asker backfill");
+				expect(plan["Temp Written Blocks"]).toBeLessThan(8_192);
+				expect(plan["Local Hit Blocks"] + plan["Local Read Blocks"]).toBeLessThan(1_000_000);
 				const result = await client.query(`
 					select count(*)::integer as turns_by_member
 					from "turn" where asker_id = md5('member')::uuid and not asked_by_automation
@@ -2738,6 +2876,7 @@ it.skipIf(!process.env.DATABASE_URL)(
 			}
 		});
 	},
+	UPGRADE_TIMEOUT_MS,
 );
 
 it.skipIf(!process.env.DATABASE_URL)(
@@ -2925,27 +3064,51 @@ it.skipIf(!process.env.DATABASE_URL)(
 	UPGRADE_TIMEOUT_MS,
 );
 
-interface JoinPlan {
+interface ExecutionPlan {
 	readonly "Actual Loops": number;
+	readonly "Actual Rows"?: number;
+	readonly "Rows Removed by Filter"?: number;
+	readonly "Rows Removed by Index Recheck"?: number;
 	readonly "Rows Removed by Join Filter"?: number;
-	readonly Plans?: readonly JoinPlan[];
+	readonly "Parent Relationship"?: string;
+	readonly Plans?: readonly ExecutionPlan[];
 }
 
-function countJoinFilterRows(plan: JoinPlan): number {
+function countJoinFilterRows(plan: ExecutionPlan): number {
 	const removed = (plan["Rows Removed by Join Filter"] ?? 0) * plan["Actual Loops"];
 	return (
 		removed + (plan.Plans ?? []).reduce((total, child) => total + countJoinFilterRows(child), 0)
 	);
 }
 
-async function countDiscardedPairs(client: pg.Client, statement: string) {
+function countPlanRows(plan: ExecutionPlan): number {
+	return (
+		((plan["Actual Rows"] ?? 0) +
+			(plan["Rows Removed by Filter"] ?? 0) +
+			(plan["Rows Removed by Index Recheck"] ?? 0) +
+			(plan["Rows Removed by Join Filter"] ?? 0)) *
+			plan["Actual Loops"] +
+		(plan.Plans ?? []).reduce((total, child) => total + countPlanRows(child), 0)
+	);
+}
+
+function countSubplanRows(plan: ExecutionPlan): number {
+	if (plan["Parent Relationship"] === "SubPlan") return countPlanRows(plan);
+	return (plan.Plans ?? []).reduce((total, child) => total + countSubplanRows(child), 0);
+}
+
+async function explainAnalyze(client: pg.Client, statement: string): Promise<ExecutionPlan> {
 	const {
 		rows: [result],
-	} = await client.query<{ "QUERY PLAN": [{ Plan: JoinPlan }] }>(
+	} = await client.query<{ "QUERY PLAN": [{ Plan: ExecutionPlan }] }>(
 		`explain (analyze, timing off, format json) ${statement}`,
 	);
 	if (!result) throw new Error("EXPLAIN returned no plan");
-	return countJoinFilterRows(result["QUERY PLAN"][0].Plan);
+	return result["QUERY PLAN"][0].Plan;
+}
+
+async function countDiscardedPairs(client: pg.Client, statement: string) {
+	return countJoinFilterRows(await explainAnalyze(client, statement));
 }
 
 it("counts rows discarded by a join filter across every loop of its plan node", () => {
@@ -2958,80 +3121,129 @@ it("counts rows discarded by a join filter across every loop of its plan node", 
 	).toBe(37);
 });
 
-it.skipIf(!process.env.DATABASE_URL)(
-	"keeps replies referenced by queued work without comparing every reply to every payload",
-	async () => {
+async function countReactionRowsRead(client: pg.Client): Promise<number> {
+	const {
+		rows: [stats],
+	} = await client.query<{ reads: string }>(`
+		select seq_tup_read + idx_tup_fetch as reads
+		from pg_stat_xact_user_tables where relid = 'message_reaction'::regclass
+	`);
+	if (!stats) throw new Error("Postgres returned no reaction read counts");
+	return Number(stats.reads);
+}
+
+it.skipIf(!process.env.DATABASE_URL).each([
+	{ replies: 300, reactions: 2_000 },
+	{ replies: 3_000, reactions: 20_000 },
+])(
+	"keeps referenced collaboration replies with bounded work ($replies replies per kind, $reactions reactions)",
+	async ({ replies, reactions }) => {
+		const url = upgradeDatabaseUrl(process.env.DATABASE_URL ?? "", "collaboration");
 		const migration = await readFile(
 			join(MIGRATIONS, "20261125093952_bots_projects_and_chats/migration.sql"),
 			"utf8",
 		);
-		const cleanup = migration
-			.slice(migration.indexOf("-- A finished asking reply"))
-			.split("--> statement-breakpoint")[0];
-		if (cleanup === undefined) throw new Error("The migration has no collaboration cleanup");
-		const rewrite = migration
-			.slice(migration.indexOf("-- The other asking replies"))
-			.split("--> statement-breakpoint")[0];
-		if (!rewrite) throw new Error("The migration has no collaboration reply rewrite");
-		await withClient(process.env.DATABASE_URL ?? "", async (client) => {
-			await client.query("begin");
-			try {
-				await client.query(`
-					create temp table message (
-						id uuid primary key, parts jsonb, status text, reply_to_message_id uuid
+		const statements = migration.split("--> statement-breakpoint");
+		const cleanupIndex = statements.findIndex((statement) =>
+			/DELETE FROM "message"\s+WHERE "message"\."parts" @> '\[\{"type": "collaboration"\}\]'/.test(
+				statement,
+			),
+		);
+		const cleanup = statements[cleanupIndex];
+		const rewrite = statements
+			.slice(cleanupIndex + 1)
+			.find((statement) => statement.includes('UPDATE "message" SET "parts" ='));
+		if (!cleanup || !rewrite) {
+			throw new Error("The migration has no collaboration cleanup or reply rewrite");
+		}
+		const beforeCleanup = statements.slice(0, cleanupIndex).join("\n");
+		await recreateDatabase(url);
+		try {
+			await migrateTo(url, LAST_MAIN_MIGRATION);
+			await withClient(url, async (client) => {
+				await client.query(legacyRows);
+				await client.query("begin");
+				try {
+					await client.query(beforeCleanup);
+					const chatId = "0000000f-0000-4000-8000-000000000099";
+					await client.query(`
+						insert into chat (id, workspace_id, kind, title)
+						values ('${chatId}', '${legacy.workspace}', 'project_chat', 'Planning');
+						insert into project_chat (chat_id, workspace_id, project_id)
+						select '${chatId}', workspace_id, project_id from project_chat
+						where chat_id = '${legacy.threads.trip}';
+						insert into message (id, chat_id, author_bot_id, parts, content, status)
+						select md5(prefix || ordinal)::uuid, '${chatId}', '${legacy.bots.planner}',
+							parts::jsonb, content, 'complete'
+						from (values
+							('reply', ${replies}, '[{"type":"collaboration"}]', ''),
+							('mixed reply', ${replies}, '[{"type":"text","text":"Before "},{"type":"collaboration"},{"type":"text","text":"after"}]', 'Before after'),
+							('other', ${reactions}, '[{"type":"text","text":"Thanks"}]', 'Thanks')
+						) as messages(prefix, count, parts, content)
+						cross join lateral generate_series(1, messages.count) ordinal;
+						insert into message_reaction (message_id, member_id, emoji)
+						select md5('other' || ordinal)::uuid, '${legacy.members.sam}', '👍'
+						from generate_series(1, ${reactions}) ordinal;
+						insert into lane (key, payload)
+						values ('trigger reply', jsonb_build_object('triggerMessageId', md5('reply1')::uuid)),
+							('source reply', jsonb_build_object('sourceMessageId', md5('reply2')::uuid)), ('idle', null);
+						insert into lane (key, payload)
+						select 'other' || ordinal, jsonb_build_object('triggerMessageId', md5('other' || ordinal)::uuid)
+						from generate_series(1, ${replies / 3}) ordinal;
+						insert into lane_request (lane_key, workflow, payload)
+						values ('trigger reply', 'turn', jsonb_build_object('triggerMessageId', md5('reply3')::uuid)),
+							('source reply', 'turn', jsonb_build_object('sourceMessageId', md5('reply4')::uuid)),
+							('idle', 'turn', '{"triggerMessageId":null,"sourceMessageId":"missing"}');
+						insert into lane_request (lane_key, workflow, payload)
+						select 'idle', 'turn', jsonb_build_object('sourceMessageId', md5('other' || ordinal)::uuid)
+						from generate_series(1, ${3 * replies}) ordinal;
+						analyze message, lane, lane_request, "turn", message_reaction, file, tool_call;
+					`);
+					const beforeReads = await countReactionRowsRead(client);
+					const discardedPairs = await countDiscardedPairs(client, cleanup);
+					const reactionReads = (await countReactionRowsRead(client)) - beforeReads;
+					const { rows: kept } = await client.query(
+						`select ordinal from generate_series(1, $1::int) ordinal
+						 join message on id = md5('reply' || ordinal)::uuid order by ordinal`,
+						[replies],
 					);
-					create temp table "turn" (trigger_message_id uuid);
-					create temp table message_reaction (message_id uuid);
-					create temp table file (message_id uuid);
-					create temp table tool_call (message_id uuid);
-					create temp table lane (payload jsonb);
-					create temp table lane_request (payload jsonb);
-					insert into message (id, parts, status)
-					select md5('reply' || ordinal)::uuid, '[{"type":"collaboration"}]', 'complete'
-					from generate_series(1, 3000) ordinal;
-					insert into message (id, parts, status) values (
-						md5('reply3001')::uuid,
-						'[{"type":"text","text":"Before "},{"type":"collaboration"},{"type":"text","text":"after"}]',
-						'complete'
+					expect(kept).toEqual([{ ordinal: 1 }, { ordinal: 2 }, { ordinal: 3 }, { ordinal: 4 }]);
+					const rewritePlan = await explainAnalyze(client, rewrite);
+					const { rows: rewritten } = await client.query(
+						`
+						select count(*) filter (where parts = '[]')::int as "clearedReplies",
+							count(*) filter (
+								where parts = '[{"type":"text","text":"Before after"}]'
+							)::int as "joinedReplies",
+							count(*)::int as total
+						from message where chat_id = $1
+					`,
+						[chatId],
 					);
-					insert into lane (payload)
-					values (jsonb_build_object('triggerMessageId', md5('reply1')::uuid)),
-						(jsonb_build_object('sourceMessageId', md5('reply2')::uuid)), (null);
-					insert into lane
-					select jsonb_build_object('triggerMessageId', md5('other' || ordinal)::uuid)
-					from generate_series(1, 997) ordinal;
-					insert into lane_request (payload)
-					values (jsonb_build_object('triggerMessageId', md5('reply3')::uuid)),
-						(jsonb_build_object('sourceMessageId', md5('reply4')::uuid)),
-						('{"triggerMessageId":null,"sourceMessageId":"missing"}');
-					insert into lane_request
-					select jsonb_build_object('sourceMessageId', md5('other' || ordinal)::uuid)
-					from generate_series(1, 8997) ordinal;
-					analyze message, lane, lane_request, "turn", message_reaction, file, tool_call;
-				`);
-				const discardedPairs = await countDiscardedPairs(client, cleanup);
-				const { rows: kept } = await client.query(
-					`select ordinal from generate_series(1, 3000) ordinal
-					 join message on id = md5('reply' || ordinal)::uuid order by ordinal`,
-				);
-				expect(kept).toEqual([{ ordinal: 1 }, { ordinal: 2 }, { ordinal: 3 }, { ordinal: 4 }]);
-				expect(discardedPairs).toBeLessThan(10_000);
-				await client.query(rewrite);
-				const { rows: rewritten } = await client.query(`
-				select ordinal, parts from (values (1), (2), (3), (4), (3001)) as replies(ordinal)
-				join message on id = md5('reply' || ordinal)::uuid order by ordinal
-			`);
-				expect(rewritten).toEqual([
-					{ ordinal: 1, parts: [] },
-					{ ordinal: 2, parts: [] },
-					{ ordinal: 3, parts: [] },
-					{ ordinal: 4, parts: [] },
-					{ ordinal: 3001, parts: [{ type: "text", text: "Before after" }] },
-				]);
-			} finally {
-				await client.query("rollback");
-			}
-		});
+					expect(rewritten).toEqual([
+						{ clearedReplies: 4, joinedReplies: replies, total: replies + reactions + 4 },
+					]);
+					expect(discardedPairs).toBeLessThan(replies * 4);
+					expect(
+						reactionReads,
+						"reaction rows read during cleanup, including cascades",
+					).toBeLessThan(reactions * 3);
+					expect(
+						countPlanRows(rewritePlan),
+						"rows processed during the reply rewrite",
+					).toBeLessThan(reactions * 4 + replies * 30);
+					// A correlated rewrite can process few rows overall while repeating a subquery for each reply.
+					expect(
+						countSubplanRows(rewritePlan),
+						"rows processed by subqueries during the reply rewrite",
+					).toBeLessThan(replies);
+				} finally {
+					await client.query("rollback");
+				}
+			});
+		} finally {
+			await dropDatabase(url);
+		}
 	},
 	UPGRADE_TIMEOUT_MS,
 );

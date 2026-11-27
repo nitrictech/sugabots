@@ -16,6 +16,7 @@
 -- follows every chat's folder to `chats/<id>` below.
 -- The foreign keys still cascade and queue blob deletions. Index the
 -- referencing columns so each cascade can find its rows without a table scan.
+CREATE INDEX "message_turn_idx" ON "message" ("turn_id") WHERE "turn_id" is not null;--> statement-breakpoint
 CREATE INDEX "migration_tool_call_chat_idx" ON "tool_call" ("thread_id") WHERE "thread_id" IS NOT NULL;--> statement-breakpoint
 CREATE INDEX "migration_message_reply_idx" ON "message" ("reply_to_message_id") WHERE "reply_to_message_id" IS NOT NULL;--> statement-breakpoint
 CREATE INDEX "migration_thread_read_chat_idx" ON "thread_read" ("thread_id") WHERE "thread_id" IS NOT NULL;--> statement-breakpoint
@@ -144,9 +145,6 @@ SELECT
 FROM "connection"
 JOIN "agent" ON "agent"."pod_id" = "connection"."pod_id" AND "agent"."id" IS DISTINCT FROM "connection"."agent_id"
 WHERE "connection"."kind" <> 'github';--> statement-breakpoint
--- Copied OAuth tokens would refresh each other away, so every OAuth connection
--- signs in again, the kept one too.
-UPDATE "connection" SET "oauth_encrypted" = NULL, "oauth_state" = NULL WHERE "auth_kind" = 'oauth';--> statement-breakpoint
 CREATE TABLE "github_uninstall" (
 	"id" uuid PRIMARY KEY DEFAULT uuidv7(),
 	"workspace_id" uuid NOT NULL,
@@ -445,6 +443,8 @@ WITH RECURSIVE removed_chat AS (
 	) dependent
 )
 SELECT "id" FROM removed_chat;--> statement-breakpoint
+ALTER TABLE "removed_chat" ADD PRIMARY KEY ("id");--> statement-breakpoint
+DELETE FROM "collaboration_parent" WHERE "chat_id" IN (SELECT "id" FROM "removed_chat");--> statement-breakpoint
 CREATE TEMP TABLE "removed_collaboration_folder" ON COMMIT DROP AS
 SELECT t."id" AS "from_chat_id", parent."id" AS "to_chat_id"
 FROM "thread" t
@@ -1612,6 +1612,7 @@ ALTER TABLE "message_reaction" ALTER COLUMN "user_id" DROP NOT NULL;--> statemen
 DROP INDEX "project_slug_idx";--> statement-breakpoint
 CREATE UNIQUE INDEX "project_slug_idx" ON "project" ("workspace_id","slug") WHERE "default_of_bot_id" is null;--> statement-breakpoint
 DROP INDEX "message_reaction_message_user_emoji_idx";--> statement-breakpoint
+CREATE INDEX "message_reaction_message_idx" ON "message_reaction" ("message_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "message_reaction_message_user_emoji_idx" ON "message_reaction" ("message_id","user_id","emoji") WHERE "user_id" is not null;--> statement-breakpoint
 CREATE UNIQUE INDEX "message_reaction_message_bot_emoji_idx" ON "message_reaction" ("message_id","bot_id","emoji") WHERE "bot_id" is not null;--> statement-breakpoint
 CREATE UNIQUE INDEX "project_default_of_bot_idx" ON "project" ("default_of_bot_id");--> statement-breakpoint
@@ -2616,6 +2617,7 @@ BEGIN
 		RAISE EXCEPTION 'Collaboration chat ancestry has a cycle: %', array_to_string(affected_chats, ', ');
 	END IF;
 END $$;--> statement-breakpoint
+DROP TABLE "collaboration_parent";--> statement-breakpoint
 CREATE TABLE "computer_folder_move" (
 	"from_chat_id" uuid PRIMARY KEY,
 	"to_chat_id" uuid NOT NULL,
@@ -2707,7 +2709,10 @@ WHERE "message"."parts" @> '[{"type": "collaboration"}]'
 			UNION ALL
 			SELECT "payload" FROM "lane_request"
 		) AS asked
-		WHERE "message"."id"::text IN (asked."payload"->>'triggerMessageId', asked."payload"->>'sourceMessageId')
+		CROSS JOIN LATERAL (
+			VALUES (asked."payload"->>'triggerMessageId'), (asked."payload"->>'sourceMessageId')
+		) AS referenced("message_id")
+		WHERE referenced."message_id" = "message"."id"::text
 	)
 	AND NOT EXISTS (SELECT 1 FROM "message" quoting WHERE quoting."reply_to_message_id" = "message"."id")
 	AND NOT EXISTS (SELECT 1 FROM "message_reaction" WHERE "message_reaction"."message_id" = "message"."id")
@@ -2715,11 +2720,15 @@ WHERE "message"."parts" @> '[{"type": "collaboration"}]'
 	AND NOT EXISTS (SELECT 1 FROM "tool_call" WHERE "tool_call"."message_id" = "message"."id");--> statement-breakpoint
 -- The other asking replies without their collaboration cards, the text on
 -- either side of a card joined again.
-WITH kept AS (
-	SELECT "message"."id" AS "message_id", element.part, element.position
-	FROM "message", jsonb_array_elements("message"."parts") WITH ORDINALITY AS element(part, position)
-	WHERE "message"."parts" @> '[{"type": "collaboration"}]'
-		AND element.part->>'type' <> 'collaboration'
+WITH affected AS MATERIALIZED (
+	SELECT "id", "parts"
+	FROM "message"
+	WHERE "parts" @> '[{"type": "collaboration"}]'
+), kept AS (
+	SELECT affected."id" AS "message_id", element.part, element.position
+	FROM affected
+	LEFT JOIN LATERAL jsonb_array_elements(affected."parts") WITH ORDINALITY AS element(part, position)
+		ON element.part->>'type' <> 'collaboration'
 ), starts AS (
 	SELECT kept.*,
 		CASE WHEN kept.part->>'type' = 'text' AND lag(kept.part->>'type') OVER in_order = 'text' THEN 0 ELSE 1 END AS starts_run
@@ -2737,12 +2746,15 @@ WITH kept AS (
 		END AS part
 	FROM runs
 	GROUP BY runs."message_id", runs.run
+), replacements AS (
+	SELECT joined."message_id",
+		coalesce(jsonb_agg(joined.part ORDER BY joined.run) FILTER (WHERE joined.part IS NOT NULL), '[]'::jsonb) AS parts
+	FROM joined
+	GROUP BY joined."message_id"
 )
-UPDATE "message" SET "parts" = coalesce(
-	(SELECT jsonb_agg(joined.part ORDER BY joined.run) FROM joined WHERE joined."message_id" = "message"."id"),
-	'[]'::jsonb
-)
-WHERE "message"."parts" @> '[{"type": "collaboration"}]';--> statement-breakpoint
+UPDATE "message" SET "parts" = replacements.parts
+FROM replacements
+WHERE "message"."id" = replacements."message_id";--> statement-breakpoint
 -- The asking bot's turn after its helpers have answered is a hand-back, where
 -- it was resumed once its collaboration ended. Turns asked for and not yet
 -- finished carry their reason too.
@@ -3158,9 +3170,7 @@ CREATE INDEX "notification_delivery_unsent_idx" ON "notification_delivery" ("cre
 CREATE INDEX "pending_notification_due_idx" ON "pending_notification" ("due_at","id");--> statement-breakpoint
 ALTER TABLE "pending_notification" ADD CONSTRAINT "pending_notification_chat_id_chat_id_fkey" FOREIGN KEY ("chat_id") REFERENCES "chat"("id") ON DELETE CASCADE;--> statement-breakpoint
 -- ## Turn lookups indexed
--- A turn's reply is found by its turn on every write the turn makes while it
--- runs, and the sweep for lost cancels reads only turns asked to end.
-CREATE INDEX "message_turn_idx" ON "message" ("turn_id") WHERE "turn_id" is not null;--> statement-breakpoint
+-- The sweep for lost cancels reads only turns asked to end.
 CREATE INDEX "turn_end_requested_idx" ON "turn" ("status","finished_at") WHERE "end_requested" is not null;--> statement-breakpoint
 -- ## Ended sessions tell their streams
 -- A member's streams and desktop viewers end with the session they were opened
@@ -3298,33 +3308,6 @@ FOR EACH ROW WHEN (NEW."visibility" = 'private')
 EXECUTE FUNCTION add_administrators_to_private_bot();--> statement-breakpoint
 -- A bot's own connectors stay off in each project but its default one until
 -- one of that project's managers turns them on there, for the address each
--- has then.
-CREATE TABLE "project_bot_connector" (
-	"workspace_id" uuid NOT NULL,
-	"project_id" uuid NOT NULL,
-	"bot_id" uuid NOT NULL,
-	"connector_id" uuid NOT NULL,
-	"address" text NOT NULL,
-	"turned_on_by_id" uuid,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "project_bot_connector_pkey" PRIMARY KEY("project_id","connector_id")
-);
---> statement-breakpoint
-CREATE INDEX "project_bot_connector_connector_id_idx" ON "project_bot_connector" ("connector_id");--> statement-breakpoint
-ALTER TABLE "project_bot_connector" ADD CONSTRAINT "project_bot_connector_turned_on_by_id_member_id_fkey" FOREIGN KEY ("turned_on_by_id") REFERENCES "member"("id") ON DELETE SET NULL;--> statement-breakpoint
-ALTER TABLE "project_bot_connector" ADD CONSTRAINT "project_bot_connector_project_bot_fkey" FOREIGN KEY ("project_id","bot_id") REFERENCES "project_bot"("project_id","bot_id") ON DELETE CASCADE;--> statement-breakpoint
-ALTER TABLE "project_bot_connector" ADD CONSTRAINT "project_bot_connector_connector_workspace_fkey" FOREIGN KEY ("connector_id","workspace_id") REFERENCES "connector"("id","workspace_id") ON DELETE CASCADE;--> statement-breakpoint
--- A `shared` `pod`'s bots used their own connectors in the `pod`, so each
--- stays on in the private project the `pod` became.
-INSERT INTO "project_bot_connector" ("workspace_id", "project_id", "bot_id", "connector_id", "address")
-SELECT b."workspace_id", pb."project_id", b."id", c."id", c."url"
-FROM "bot" b
-INNER JOIN "membership" m ON m."workspace_id" = b."workspace_id"
-	AND m."member_id" = b."created_by_id" AND NOT m."leaving"
-WHERE b."in_shared_pod"
-ON CONFLICT ("bot_id", "member_id") DO NOTHING;--> statement-breakpoint
--- A bot's own connectors stay off in each project but its default one until
--- one of that project's managers turns them on there, for the address each
 -- has then, numbered by its address revision, which every change of address
 -- raises.
 ALTER TABLE "connector" ADD COLUMN "address_revision" integer DEFAULT 1 NOT NULL;--> statement-breakpoint
@@ -3399,3 +3382,38 @@ ALTER TABLE "event_retention" ADD PRIMARY KEY ("stream");
 ALTER TABLE "connector" ADD COLUMN "tool_definitions_fingerprint" text;
 --> statement-breakpoint
 ALTER TABLE "turn" ADD COLUMN "brief_recipient_bot_ids" uuid[];
+--> statement-breakpoint
+ALTER TABLE "tool_call" ADD COLUMN "approval_closed_because" text;
+--> statement-breakpoint
+UPDATE "tool_call"
+SET "approval_closed_because" = CASE "error"
+	WHEN 'Turn cancelled' THEN 'botStopped'
+	WHEN 'Turn interrupted' THEN 'botStopped'
+	WHEN 'Withdrawn: a new message reached the bot before this was decided' THEN 'newMessage'
+	ELSE 'withdrawn'
+END
+WHERE "approval_status" = 'denied' AND "decided_at" IS NULL AND "finished_at" IS NOT NULL
+	AND "error" IS NOT NULL;
+--> statement-breakpoint
+ALTER TABLE "automation_trigger" ADD COLUMN "legacy_bearer_secret_digest" text;--> statement-breakpoint
+ALTER TABLE "automation_trigger" ADD COLUMN "secret_restricted_to_admins" boolean;--> statement-breakpoint
+-- A digest can verify a bearer secret but cannot reveal it to anyone.
+UPDATE "automation_trigger"
+SET "legacy_bearer_secret_digest" = "secret_digest", "secret_restricted_to_admins" = true
+WHERE "secret_digest" IS NOT NULL;--> statement-breakpoint
+-- Only the owner and admins could read webhook secrets in a shared pod.
+UPDATE "automation_trigger" AS webhook
+SET "secret_restricted_to_admins" = true
+FROM "automation" AS automation
+JOIN "project" AS project ON project."id" = automation."project_id"
+JOIN "bot" AS bot ON bot."id" = project."default_of_bot_id"
+WHERE webhook."automation_id" = automation."id"
+	AND bot."visibility" = 'private'
+	AND webhook."kind" = 'webhook'
+	AND webhook."secret_encrypted" IS NOT NULL;--> statement-breakpoint
+ALTER TABLE "automation_trigger" DROP CONSTRAINT "automation_trigger_digest_valid", DROP COLUMN "secret_digest", ADD CONSTRAINT "automation_trigger_legacy_bearer_secret_valid" CHECK ("legacy_bearer_secret_digest" is null or ("secret_restricted_to_admins" is true and "secret_encrypted" is null and "kind" = 'webhook' and "settings"->'auth'->>'kind' is not distinct from 'bearer'));--> statement-breakpoint
+ALTER TABLE "automation_trigger" ADD COLUMN "migrated_github_connector_id" uuid;--> statement-breakpoint
+UPDATE "automation_trigger" AS trigger SET "migrated_github_connector_id" = saved."connector_id"
+FROM "migrated_github_trigger" AS saved
+WHERE trigger."id" = saved."trigger_id";--> statement-breakpoint
+CREATE INDEX "automation_trigger_migrated_github_connector_idx" ON "automation_trigger" ("migrated_github_connector_id") WHERE "migrated_github_connector_id" IS NOT NULL;
