@@ -4,7 +4,7 @@ import { posix } from "node:path";
 import type { BotColor } from "@sugabots/contracts";
 import { NoComputerProvider } from "@sugabots/contracts/errors/computers";
 import { ApprovalNeeded, ApprovalRefused } from "@sugabots/contracts/errors/proofs";
-import type { OutputOf } from "@sugabots/contracts/operations";
+import type { InputOf, OutputOf } from "@sugabots/contracts/operations";
 import { MAX_SHARED_FILE_MEGABYTES } from "@sugabots/contracts/operations/computers";
 import { UserText, userText } from "@sugabots/errors";
 import { Cache, Context, Effect, Equal, Layer, type Scope, Semaphore, Stream } from "effect";
@@ -37,6 +37,7 @@ import { type Failed, failed } from "../failed.ts";
 import { MAX_IMAGE_BYTES, shownImageType } from "../images.ts";
 import { unreadableFileRefusal } from "../unreadable-file.ts";
 import { type Copy, copyIntoComputer, safeFileName } from "./attachments.ts";
+import { execWithPreparedFolders, loadComputerPlace } from "./folders.ts";
 import {
 	type AttachToReply,
 	arrivalNote,
@@ -106,6 +107,10 @@ export interface Interface {
 		step: CheckedStep<P, C>,
 		approved: Approved<P, X, [C], "computers.shareFile">,
 	) => Effect.Effect<OutputOf<"computers.shareFile">, ApprovalNeeded>;
+	readonly browserTarget: <P, C>(
+		step: CheckedStep<P, C>,
+		input: InputOf<"computers.useBrowser">,
+	) => Effect.Effect<ComputerApprovalTarget & BrowserTarget, ApprovalRefused>;
 	/** Calls one of the browser tools in the bot's browser in the chat. */
 	readonly useBrowser: <P, C, X>(
 		step: CheckedStep<P, C>,
@@ -200,9 +205,9 @@ export const make = Effect.gen(function* () {
 
 	const forStep: Interface["forStep"] = (principal, turn) =>
 		Effect.gen(function* () {
-			const { workspaceId, projectId, turnId, chatId, botId, acceptsImages, attach } = turn;
+			const { workspaceId, projectId, turnId, acceptsImages, attach } = turn;
 			const key = keyOf(turnId, principal.executionNumber);
-			const place = placeOf({ chatId, botId });
+			const place = placeOf(turn);
 			// Each call proves this again; the note tells a bot that may not use the computer why it has none.
 			const usable = yield* operation("forStep", canAskForComputer(principal));
 			const provider = projectId === null ? undefined : yield* providers.enabled(workspaceId);
@@ -257,7 +262,11 @@ export const make = Effect.gen(function* () {
 						.open(project, checkedProvider, holder)
 						.pipe(
 							Effect.tap(({ computer }) =>
-								prepareFolders(computer, place, checkedProvider.access.provider),
+								operation("forStep", loadComputerPlace(turn)).pipe(
+									Effect.flatMap((placeWithFolderMoves) =>
+										prepareFolders(computer, placeWithFolderMoves, checkedProvider.access.provider),
+									),
+								),
 							),
 						),
 					{ signal: stepEnded },
@@ -327,8 +336,8 @@ export const make = Effect.gen(function* () {
 		forStep,
 		checkStep: (canUse) => operation("checkStep", findCheckedStep(canUse)),
 
-		runCommand: ({ canUse, computer, place }, approved) =>
-			inComputer(computer, approvedComputer(canUse, approved), (opened) =>
+		runCommand: ({ computer, place }, approved) =>
+			inComputer(computer, approved.computer, (opened) =>
 				opened
 					.exec(`bash -lc ${Computers.shellQuoted(approved.input.command)}`, {
 						cwd: place.folder,
@@ -347,12 +356,12 @@ export const make = Effect.gen(function* () {
 					),
 			),
 
-		readFile: ({ canUse, computer, place, acceptsImages }, approved) => {
+		readFile: ({ computer, place, acceptsImages }, approved) => {
 			const { path } = approved.input;
 			const asImage =
 				acceptsImages && IMAGE_EXTENSIONS.has(posix.extname(path).slice(1).toLowerCase());
 			const where = absolute(place, path);
-			return inComputer(computer, approvedComputer(canUse, approved), (opened) =>
+			return inComputer(computer, approved.computer, (opened) =>
 				opened
 					.readFile(where, asImage ? MAX_IMAGE_BYTES : MAX_READ_BYTES)
 					.pipe(
@@ -363,9 +372,9 @@ export const make = Effect.gen(function* () {
 			);
 		},
 
-		writeFile: ({ canUse, computer, place }, approved) => {
+		writeFile: ({ computer, place }, approved) => {
 			const { path, content } = approved.input;
-			return inComputer(computer, approvedComputer(canUse, approved), (opened) =>
+			return inComputer(computer, approved.computer, (opened) =>
 				opened
 					.writeFile(absolute(place, path), new TextEncoder().encode(content))
 					.pipe(Effect.as({ written: absolute(place, path) })),
@@ -375,7 +384,7 @@ export const make = Effect.gen(function* () {
 		copyChatFile: ({ canUse, computer, place }, approved) =>
 			files.read({ chatId: canUse.chat.value, fileId: approved.input.file }).pipe(
 				Effect.flatMap((found) =>
-					inComputer(computer, approvedComputer(canUse, approved), (opened) =>
+					inComputer(computer, approved.computer, (opened) =>
 						copyChatFileInto(opened, place, found, ids),
 					),
 				),
@@ -386,23 +395,42 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		shareFile: ({ canUse, computer, place, attach, sharing }, approved) => {
+		shareFile: ({ computer, place, attach, sharing }, approved) => {
 			const { path, name } = approved.input;
 			if (!attach) {
 				return Effect.succeed(failed(userText`Files can be shared only in a project's chats.`));
 			}
-			return inComputer(computer, approvedComputer(canUse, approved), (opened) =>
+			return inComputer(computer, approved.computer, (opened) =>
 				sharing.withPermits(1)(shareFrom(opened, absolute(place, path), name, attach)),
 			);
 		},
 
-		useBrowser: ({ canUse, computer, browser, acceptsImages }, approved) =>
+		browserTarget: ({ computer, browser, acceptsImages }, input) =>
+			Effect.gen(function* () {
+				if (!browser || !isBrowserTool(input.tool, acceptsImages))
+					return yield* new ApprovalRefused();
+				const opened = yield* openAsApproved(computer, undefined).pipe(Effect.orDie);
+				if ("status" in opened) return yield* new ApprovalRefused();
+				const target = yield* Effect.tryPromise({
+					try: (signal) => browser.target(opened.computer, input.tool, input.arguments, signal),
+					catch: () => new ApprovalRefused(),
+				});
+				if (!target) return yield* new ApprovalRefused();
+				return {
+					...target,
+					provider: opened.providerId,
+					computer: opened.record,
+					machine: opened.computer.id,
+				};
+			}),
+
+		useBrowser: ({ computer, browser, acceptsImages }, approved) =>
 			Effect.gen(function* () {
 				const { tool, arguments: input } = approved.input;
 				if (!browser || !isBrowserTool(tool, acceptsImages)) {
 					return failed(userText`There is no browser tool by that name.`);
 				}
-				const opened = yield* openAsApproved(computer, approvedComputer(canUse, approved));
+				const opened = yield* openAsApproved(computer, approved.computer);
 				if ("status" in opened) return opened;
 				return yield* Effect.tryPromise({
 					try: (signal) => browser.call(opened.computer, tool, input, signal),
@@ -527,6 +555,23 @@ function openAsApproved(
 		if (!matchesComputerApproval(opened, expected)) return yield* new ApprovalNeeded();
 		return opened;
 	});
+}
+
+/** prepareFolders moves existing chat and bot folders into place on first use after an upgrade. */
+function prepareFolders(computer: Computers.Computer, place: Place, provider: string) {
+	return execWithPreparedFolders(computer, place, DIRECTORY_COMMAND).pipe(
+		Effect.flatMap(({ exitCode, stderr }) =>
+			exitCode === 0
+				? Effect.void
+				: Effect.fail(
+						new Computers.Unavailable({
+							provider,
+							reason: userText`Couldn't prepare the chat and home folders on the computer. Try again shortly.`,
+							cause: stderr.text,
+						}),
+					),
+		),
+	);
 }
 
 /**

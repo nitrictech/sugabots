@@ -88,9 +88,10 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 	{
 		word: "agent",
 		// Others' agents: the HTTP user agent, coding agents, crawlers and AI
-		// agents generally, and SSH's and GPG's.
+		// agents generally, and SSH's and GPG's. Upgraded computers also keep
+		// work under the old path until it is first used.
 		otherMeanings:
-			/user[-_ ]?agents?|AI agents?|your[- ]agent|(?:ssh|gpg)-agent|SSH and GPG agents/gi,
+			/user[-_ ]?agents?|AI agents?|your[- ]agent|(?:ssh|gpg)-agent|SSH and GPG agents|\/workspace\/agents\b/gi,
 		keptIn: [
 			// undici's Agent, the connection pool requests are sent through.
 			/^packages\/core\/src\/providers\/network\/egress(\.test)?\.ts$/,
@@ -168,8 +169,8 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 	},
 	{
 		word: "preset",
-		// Others' presets: Biome's rules, ffmpeg's encoder speed and Babel's.
-		otherMeanings: /"preset": "recommended"|"-preset",|@babel\/preset-typescript|"presets"/g,
+		// Others' presets: Biome's rules and ffmpeg's encoder speed.
+		otherMeanings: /"preset": "recommended"|"-preset",/g,
 	},
 	{
 		word: "catalog entry",

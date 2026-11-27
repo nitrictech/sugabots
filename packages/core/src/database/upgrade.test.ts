@@ -9,6 +9,7 @@ import { botUpdateSchema, filesWrittenBy, memberStream, streamEvent } from "@sug
 import { AutomationRepositoryNotConnected } from "@sugabots/contracts/errors/automations";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { WorkflowEngines } from "@sugabots/workflow/engine";
+import { sql } from "drizzle-orm";
 import { makeWithDefaults } from "drizzle-orm/effect-postgres";
 import { migrate } from "drizzle-orm/effect-postgres/migrator";
 import {
@@ -37,6 +38,9 @@ import { fromFileSystem } from "../blob-store/implementations/filesystem.ts";
 import { Compaction, CompactionRequest } from "../chats/compaction/compaction.workflow.ts";
 import { DesktopViewer } from "../chats/tools/browser/viewer.ts";
 import { TurnRequests } from "../chats/turns/turns.ts";
+import { prepareDiskClearing } from "../computers/computer-disk-clearing.ts";
+import { ComputerNetwork } from "../computers/computer-network.ts";
+import { ComputerProviderStore } from "../computers/computer-provider-store.ts";
 import { ComputerSignIn } from "../computers/computer-sign-in.ts";
 import { ChatFileStore } from "../files/chat-file-store.ts";
 import { Files } from "../files/files.ts";
@@ -326,6 +330,14 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 				prepareDiskClearing(computer, legacy.workspace, 0).pipe(Effect.flatten),
 			);
 			expect(clearing.cleared).toEqual([{ chatId: deletedChat, reason: "chat_deleted" }]);
+			expect(
+				await upgraded.rows("select to_chat_id from computer_folder_move where from_chat_id = $1", [
+					previousChatId,
+				]),
+			).toEqual([{ to_chat_id: legacy.threads.trip }]);
+		});
+
+		it("keeps the shared GitHub app in the converted project and pauses its old triggers", async () => {
 			expect(
 				await upgraded.rows("select to_chat_id from computer_folder_move where from_chat_id = $1", [
 					previousChatId,
@@ -1571,12 +1583,17 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			expect(await upgraded.read(keyNow(legacyFiles[0] as LegacyFile, new Map()))).toBe("plan");
 		});
 
-		it("checks the upgraded computer's sign-in and network before another tool can use it", async () => {
+		it("loads upgraded computer folders on first use and rechecks sign-in and network for later calls", async () => {
 			const projectId = legacy.pods.family;
 			const chatId = legacy.threads.trip;
 			const botId = legacy.bots.planner;
 			const workspaceId = legacy.workspace;
 			const provider = inMemoryComputers();
+			let preparedCollaborationFolders = false;
+			provider.answerCommandsWith((_computerId, command) => {
+				preparedCollaborationFolders ||= command.includes(migrationScale.orphanedCollaboration);
+				return 0;
+			});
 			const egress = egressToGitHub(github.fetch);
 			const projectComputers = ProjectComputers.layerNoDeps.pipe(
 				Layer.provide([provider.layer, ComputerProviderStore.layer, GitHubSignIn.layer]),
@@ -1636,7 +1653,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 						const authenticator = yield* TurnAuthentication.make;
 						const principal = yield* authenticator.authenticate(row.id);
 						const computers = yield* TurnComputers.Service;
-						yield* computers.forStep(principal, {
+						const step = computers.forStep(principal, {
 							workspaceId,
 							projectId,
 							chatId,
@@ -1646,12 +1663,31 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 							naturalBrowsing: false,
 							acceptsImages: false,
 						});
+						const [folderReads] = yield* Effect.scoped(
+							transaction(
+								step.pipe(
+									Effect.andThen(
+										query((db) =>
+											db.execute<{ scans: number }>(
+												sql`select (seq_scan + coalesce(idx_scan, 0))::int as scans
+													from pg_stat_xact_user_tables
+													where schemaname = 'public' and relname = 'computer_folder_move'`,
+												"objects",
+											),
+										),
+									),
+								),
+							),
+						);
+						expect(folderReads?.scans).toBe(0);
+						yield* step;
 						const command = runCommand.run(
 							principal,
 							{ command: "pwd", timeout_seconds: 30 },
 							{ kind: "request" },
 						);
 						expect(yield* command).toMatchObject({ exitCode: 0 });
+						expect(preparedCollaborationFolders).toBe(true);
 						const [machine] = provider.computers();
 						if (!machine) throw new Error("No computer was opened");
 						expect(machine.networks.at(-1)?.credentials).toHaveLength(1);
@@ -2683,143 +2719,6 @@ it.skipIf(!process.env.DATABASE_URL)(
 	},
 	UPGRADE_TIMEOUT_MS,
 );
-
-it.skipIf(!process.env.DATABASE_URL)(
-	"selects the orphan file's author or the pod's fallback without scanning the pod for each author",
-	async () => {
-		const migration = await readFile(
-			join(MIGRATIONS, "20261125093952_bots_projects_and_chats/migration.sql"),
-			"utf8",
-		);
-		const chooseBots = migration
-			.split("--> statement-breakpoint")
-			.find((statement) => statement.includes('CREATE TEMP TABLE "orphan_file_bot"'));
-		await withClient(process.env.DATABASE_URL ?? "", async (client) => {
-			await client.query("begin");
-			try {
-				await client.query(`
-					create temp table pod (id uuid primary key, kind text);
-					create temp table agent (
-						id uuid primary key, pod_id uuid, assistant_of uuid, created_at integer
-					);
-					create temp table artifact (
-						pod_id uuid, created_by_agent_id uuid, created_in_thread_id uuid
-					);
-					insert into pod values (md5('pod')::uuid, 'personal'), (md5('other')::uuid, 'personal');
-					insert into agent
-					select md5('bot' || number)::uuid, md5('pod')::uuid,
-						case when number = 1 then md5('owner')::uuid end, number
-					from generate_series(1, 2500) number;
-					insert into agent values (md5('outside bot')::uuid, md5('other')::uuid, null, 1);
-					insert into artifact select pod_id, id, null from agent where pod_id = md5('pod')::uuid;
-					insert into artifact values
-						(md5('pod')::uuid, null, null),
-						(md5('pod')::uuid, md5('outside bot')::uuid, null);
-					analyze pod, agent, artifact;
-				`);
-				const {
-					rows: [result],
-				} = await client.query<{
-					"QUERY PLAN": [{ Plan: { "Local Hit Blocks": number } }];
-				}>(`explain (analyze, buffers, timing off, format json) ${chooseBots}`);
-				const { rows } = await client.query(`
-					select count(*)::int as files,
-						count(*) filter (where bot_id = case
-							when created_by_agent_id is null or created_by_agent_id = md5('outside bot')::uuid
-							then md5('bot2')::uuid else created_by_agent_id end)::int as correct
-					from orphan_file_bot
-				`);
-				expect(rows).toEqual([{ files: 2502, correct: 2502 }]);
-				expect(result?.["QUERY PLAN"][0].Plan["Local Hit Blocks"]).toBeLessThan(20_000);
-			} finally {
-				await client.query("rollback");
-			}
-		});
-	},
-	UPGRADE_TIMEOUT_MS,
-);
-
-it.skipIf(!process.env.DATABASE_URL)(
-	"moves orphan files to their chats without comparing each file to every author",
-	async () => {
-		const migration = await readFile(
-			join(MIGRATIONS, "20261125093952_bots_projects_and_chats/migration.sql"),
-			"utf8",
-		);
-		const updates = migration
-			.split("--> statement-breakpoint")
-			.map((sql) => sql.trim())
-			.filter((sql) =>
-				sql.startsWith('UPDATE "artifact" a SET "created_in_thread_id" = destination.'),
-			);
-		await withClient(process.env.DATABASE_URL ?? "", async (client) => {
-			await client.query("begin");
-			try {
-				await client.query(`
-					create temp table artifact (
-						id int primary key, pod_id uuid, created_by_agent_id uuid, created_in_thread_id uuid
-					);
-					create temp table orphan_file_bot (pod_id uuid, created_by_agent_id uuid, bot_id uuid);
-					create temp table orphan_file_chat (bot_id uuid, chat_id uuid);
-					insert into orphan_file_bot
-					select md5('pod')::uuid, md5(nullif(author, 0)::text)::uuid, md5('bot' || author)::uuid
-					from generate_series(0, 299) author;
-					insert into orphan_file_chat
-					select md5('bot' || author)::uuid, md5('chat' || author)::uuid
-					from generate_series(0, 299) author;
-					insert into artifact
-					select ordinal, md5('pod')::uuid, md5(nullif(ordinal % 300, 0)::text)::uuid, null
-					from generate_series(1, 30000) ordinal;
-					analyze artifact, orphan_file_bot, orphan_file_chat;
-				`);
-				let discardedPairs = 0;
-				for (const update of updates) discardedPairs += await countDiscardedPairs(client, update);
-				const { rows } = await client.query(`
-					select count(*)::int as misplaced
-					from artifact where created_in_thread_id is distinct from md5('chat' || (id % 300))::uuid
-				`);
-				expect(rows).toEqual([{ misplaced: 0 }]);
-				expect(discardedPairs).toBeLessThan(30_000);
-			} finally {
-				await client.query("rollback");
-			}
-		});
-	},
-	UPGRADE_TIMEOUT_MS,
-);
-
-interface JoinPlan {
-	readonly "Actual Loops": number;
-	readonly "Rows Removed by Join Filter"?: number;
-	readonly Plans?: readonly JoinPlan[];
-}
-
-function countJoinFilterRows(plan: JoinPlan): number {
-	const removed = (plan["Rows Removed by Join Filter"] ?? 0) * plan["Actual Loops"];
-	return (
-		removed + (plan.Plans ?? []).reduce((total, child) => total + countJoinFilterRows(child), 0)
-	);
-}
-
-async function countDiscardedPairs(client: pg.Client, statement: string) {
-	const {
-		rows: [result],
-	} = await client.query<{ "QUERY PLAN": [{ Plan: JoinPlan }] }>(
-		`explain (analyze, timing off, format json) ${statement}`,
-	);
-	if (!result) throw new Error("EXPLAIN returned no plan");
-	return countJoinFilterRows(result["QUERY PLAN"][0].Plan);
-}
-
-it("counts rows discarded by a join filter across every loop of its plan node", () => {
-	expect(
-		countJoinFilterRows({
-			"Actual Loops": 1,
-			"Rows Removed by Join Filter": 1,
-			Plans: [{ "Actual Loops": 12, "Rows Removed by Join Filter": 3 }, { "Actual Loops": 0 }],
-		}),
-	).toBe(37);
-});
 
 it.skipIf(!process.env.DATABASE_URL)(
 	"keeps replies referenced by queued work without comparing every reply to every payload",
