@@ -1,8 +1,17 @@
 import type { AcceptedRun } from "@sugabots/contracts";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, ne, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { DateTime, Effect } from "effect";
-import { query, serviceOperations } from "../../database/database.ts";
-import { automation, automationTrigger, connector } from "../../database/schema.ts";
+import { type Executor, query, serviceOperations } from "../../database/database.ts";
+import {
+	automation,
+	automationTrigger,
+	bot,
+	botMember,
+	connector,
+	project,
+	projectMember,
+} from "../../database/schema.ts";
 import { makeAcceptTrigger } from "./acceptance.ts";
 import type { Automations } from "./automations.ts";
 
@@ -21,12 +30,14 @@ export const makeConnectorEvents = Effect.gen(function* () {
 					const workspaceId = signed.workspace;
 					const connectorId = signed.connector.value;
 					const receivedAt = DateTime.formatIso(yield* DateTime.now);
-					const triggers = yield* triggersFor({
-						workspaceId,
-						connectorId,
-						repository: activity.repository,
-						event: activity.event,
-					});
+					const triggers = yield* query((db) =>
+						findGitHubTriggers(db, {
+							workspaceId,
+							connectorId,
+							repository: activity.repository,
+							event: activity.event,
+						}),
+					);
 					const accepted = yield* Effect.forEach(triggers, (trigger) =>
 						acceptTrigger({
 							workspaceId,
@@ -58,21 +69,51 @@ export const makeConnectorEvents = Effect.gen(function* () {
 	} satisfies Automations.ConnectorEventsInterface;
 });
 
-/**
- * The GitHub triggers of enabled automations run by `event` at `repository`,
- * through `connectorId`, while the connector still has the repository and
- * belongs to the automation's project.
- */
-const triggersFor = (on: {
-	workspaceId: string;
-	connectorId: string;
-	repository: string;
-	event: string;
-}) =>
-	query((db) =>
+const automationBot = alias(bot, "automation_bot");
+const appProject = alias(project, "app_project");
+const appBot = alias(bot, "app_bot");
+
+/** canReachMigratedTriggerApp reports whether everyone who can read the run can reach its GitHub app. */
+const canReachMigratedTriggerApp = and(
+	eq(appProject.deleting, false),
+	or(
+		and(
+			eq(automationBot.visibility, "personal"),
+			eq(appBot.visibility, "personal"),
+			eq(automationBot.createdById, appBot.createdById),
+		),
+		and(
+			isNull(appProject.defaultOfBotId),
+			eq(automationBot.visibility, "private"),
+			sql`not exists (
+				select 1 from ${botMember}
+				where ${botMember.botId} = ${automationBot.id}
+					and not exists (
+						select 1 from ${projectMember}
+						where ${projectMember.projectId} = ${appProject.id}
+							and ${projectMember.memberId} = ${botMember.memberId}
+					)
+			)`,
+		),
+	),
+);
+
+export function findGitHubTriggers(
+	db: Executor,
+	on: { workspaceId: string; connectorId: string; repository: string; event: string },
+) {
+	const matchesDelivery = and(
+		eq(automation.workspaceId, on.workspaceId),
+		eq(automationTrigger.kind, "github"),
+		eq(automation.state, "enabled"),
+		isNull(automation.deletedAt),
+		sql`lower(${automationTrigger.settings}->>'repository') = lower(${on.repository})`,
+		sql`${automationTrigger.settings}->'events' ? ${on.event}`,
+	);
+	const selectTriggers = () =>
 		db
 			.select({
-				automationId: automation.id,
+				automationId: automationTrigger.automationId,
 				triggerId: automationTrigger.id,
 				projectId: automation.projectId,
 			})
@@ -82,22 +123,28 @@ const triggersFor = (on: {
 				connector,
 				and(
 					eq(connector.id, on.connectorId),
-					eq(connector.projectId, automation.projectId),
 					eq(connector.workspaceId, automation.workspaceId),
 					sql`${connector.id}::text = ${automationTrigger.settings}->>'connectorId'`,
 					// GitHub's paths ignore case.
 					sql`exists (select 1 from jsonb_array_elements(${connector.settings}->'repositories') as kept
 						where lower(kept->>'path') = lower(${on.repository}))`,
 				),
-			)
-			.where(
-				and(
-					eq(automation.workspaceId, on.workspaceId),
-					eq(automationTrigger.kind, "github"),
-					eq(automation.state, "enabled"),
-					isNull(automation.deletedAt),
-					sql`lower(${automationTrigger.settings}->>'repository') = lower(${on.repository})`,
-					sql`${automationTrigger.settings}->'events' ? ${on.event}`,
-				),
-			),
+			);
+	const sameProject = selectTriggers().where(
+		and(matchesDelivery, eq(connector.projectId, automation.projectId)),
 	);
+	const migrated = selectTriggers()
+		.innerJoin(project, eq(project.id, automation.projectId))
+		.leftJoin(automationBot, eq(automationBot.id, project.defaultOfBotId))
+		.innerJoin(appProject, eq(appProject.id, connector.projectId))
+		.leftJoin(appBot, eq(appBot.id, appProject.defaultOfBotId))
+		.where(
+			and(
+				matchesDelivery,
+				ne(connector.projectId, automation.projectId),
+				eq(automationTrigger.migratedGitHubConnectorId, connector.id),
+				canReachMigratedTriggerApp,
+			),
+		);
+	return sameProject.unionAll(migrated);
+}

@@ -9617,24 +9617,6 @@
       "statementTarget": [
         "column",
         "public",
-        "project_thread",
-        "started_by_id"
-      ],
-      "writes": [
-        "s|colprop|public.project_thread.started_by_id.notNull"
-      ],
-      "reads": [
-        "n|tbl|public.project_thread",
-        "n|sch|public",
-        "n|col|public.project_thread.started_by_id"
-      ],
-      "sqlHash": "672fc8eae2069225"
-    },
-    {
-      "statementType": "alter_column",
-      "statementTarget": [
-        "column",
-        "public",
         "project",
         "lead_bot_id"
       ],
@@ -15393,44 +15375,6 @@
       "sqlHash": "c2a24000589c0309"
     },
     {
-      "statementType": "add_column",
-      "statementTarget": [
-        "column",
-        "public",
-        "project_bot_connector",
-        "computer_sign_in"
-      ],
-      "writes": [
-        "s|col|public.project_bot_connector.computer_sign_in",
-        "n|col|public.project_bot_connector.computer_sign_in",
-        "e|col|public.project_bot_connector.computer_sign_in"
-      ],
-      "reads": [
-        "n|tbl|public.project_bot_connector",
-        "n|sch|public"
-      ]
-    },
-    {
-      "statementType": "create_index",
-      "statementTarget": [
-        "index",
-        "public",
-        "project_bot_connector",
-        "project_bot_connector_computer_sign_in_idx"
-      ],
-      "writes": [
-        "s|idx|public.project_bot_connector_computer_sign_in_idx",
-        "n|idx|public.project_bot_connector_computer_sign_in_idx",
-        "e|idx|public.project_bot_connector_computer_sign_in_idx",
-        "n|rel|public.project_bot_connector_computer_sign_in_idx"
-      ],
-      "reads": [
-        "n|tbl|public.project_bot_connector",
-        "n|sch|public",
-        "n|col|public.project_bot_connector.project_id"
-      ]
-    },
-    {
       "statementType": "create_table",
       "statementTarget": [
         "table",
@@ -15527,6 +15471,233 @@
       "reads": [
         "n|tbl|public.computer_provider",
         "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "drop_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "event_retention"
+      ],
+      "writes": [
+        "s|ck|public.event_retention.event_retention_singleton",
+        "n|ck|public.event_retention.event_retention_singleton",
+        "e|ck|public.event_retention.event_retention_singleton",
+        "n|con|public.event_retention.event_retention_singleton"
+      ],
+      "reads": [
+        "n|tbl|public.event_retention",
+        "n|sch|public",
+        "e|col|public.event_retention.singleton"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "event_retention",
+        "stream"
+      ],
+      "writes": [
+        "s|col|public.event_retention.stream",
+        "n|col|public.event_retention.stream",
+        "e|col|public.event_retention.stream"
+      ],
+      "reads": [
+        "n|tbl|public.event_retention",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "drop_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "event_retention",
+        "singleton"
+      ],
+      "writes": [
+        "s|col|public.event_retention.singleton",
+        "n|col|public.event_retention.singleton",
+        "e|col|public.event_retention.singleton"
+      ],
+      "reads": [
+        "n|tbl|public.event_retention",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "alter_pk",
+      "statementTarget": [
+        "table",
+        "public",
+        "event_retention"
+      ],
+      "writes": [
+        "s|pk|public.event_retention"
+      ],
+      "reads": [
+        "n|tbl|public.event_retention",
+        "n|sch|public",
+        "n|col|public.event_retention.stream"
+      ],
+      "sharedWrites": [
+        "e|uniqueness|public.event_retention.singleton"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "connector",
+        "tool_definitions_fingerprint"
+      ],
+      "writes": [
+        "s|col|public.connector.tool_definitions_fingerprint",
+        "n|col|public.connector.tool_definitions_fingerprint",
+        "e|col|public.connector.tool_definitions_fingerprint"
+      ],
+      "reads": [
+        "n|tbl|public.connector",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "turn",
+        "brief_recipient_bot_ids"
+      ],
+      "writes": [
+        "s|col|public.turn.brief_recipient_bot_ids",
+        "n|col|public.turn.brief_recipient_bot_ids",
+        "e|col|public.turn.brief_recipient_bot_ids"
+      ],
+      "reads": [
+        "n|tbl|public.turn",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "automation_trigger",
+        "legacy_bearer_secret_digest"
+      ],
+      "writes": [
+        "s|col|public.automation_trigger.legacy_bearer_secret_digest",
+        "n|col|public.automation_trigger.legacy_bearer_secret_digest",
+        "e|col|public.automation_trigger.legacy_bearer_secret_digest"
+      ],
+      "reads": [
+        "n|tbl|public.automation_trigger",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "automation_trigger",
+        "secret_restricted_to_admins"
+      ],
+      "writes": [
+        "s|col|public.automation_trigger.secret_restricted_to_admins",
+        "n|col|public.automation_trigger.secret_restricted_to_admins",
+        "e|col|public.automation_trigger.secret_restricted_to_admins"
+      ],
+      "reads": [
+        "n|tbl|public.automation_trigger",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "automation_trigger"
+      ],
+      "writes": [
+        "s|ck|public.automation_trigger.automation_trigger_legacy_bearer_secret_valid",
+        "n|ck|public.automation_trigger.automation_trigger_legacy_bearer_secret_valid",
+        "e|ck|public.automation_trigger.automation_trigger_legacy_bearer_secret_valid",
+        "n|con|public.automation_trigger.automation_trigger_legacy_bearer_secret_valid"
+      ],
+      "reads": [
+        "n|tbl|public.automation_trigger",
+        "n|sch|public",
+        "n|col|public.automation_trigger.legacy_bearer_secret_digest",
+        "n|col|public.automation_trigger.secret_restricted_to_admins",
+        "n|col|public.automation_trigger.secret_encrypted",
+        "n|col|public.automation_trigger.kind",
+        "n|col|public.automation_trigger.settings"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "message_reaction",
+        "message_reaction_message_idx"
+      ],
+      "writes": [
+        "s|idx|public.message_reaction_message_idx",
+        "n|idx|public.message_reaction_message_idx",
+        "e|idx|public.message_reaction_message_idx",
+        "n|rel|public.message_reaction_message_idx"
+      ],
+      "reads": [
+        "n|tbl|public.message_reaction",
+        "n|sch|public",
+        "n|col|public.message_reaction.message_id"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "automation_trigger",
+        "migrated_github_connector_id"
+      ],
+      "writes": [
+        "s|col|public.automation_trigger.migrated_github_connector_id",
+        "n|col|public.automation_trigger.migrated_github_connector_id",
+        "e|col|public.automation_trigger.migrated_github_connector_id"
+      ],
+      "reads": [
+        "n|tbl|public.automation_trigger",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "automation_trigger",
+        "automation_trigger_migrated_github_connector_idx"
+      ],
+      "writes": [
+        "s|idx|public.automation_trigger_migrated_github_connector_idx",
+        "n|idx|public.automation_trigger_migrated_github_connector_idx",
+        "e|idx|public.automation_trigger_migrated_github_connector_idx",
+        "n|rel|public.automation_trigger_migrated_github_connector_idx"
+      ],
+      "reads": [
+        "n|tbl|public.automation_trigger",
+        "n|sch|public",
+        "n|col|public.automation_trigger.migrated_github_connector_id"
       ]
     }
   ],
@@ -22713,16 +22884,6 @@
       "op": "create",
       "row": {
         "schema": "public",
-        "table": "model_request",
-        "name": "model_request_bot_valid",
-        "value": "(\"purpose\" = 'bot-turn') = (\"bot_id\" is not null)",
-        "entityType": "checks"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
         "table": "turn",
         "name": "turn_failure_has_error",
         "value": "\"status\" <> 'failed' or \"error\" is not null",
@@ -25652,46 +25813,6 @@
       "op": "create",
       "row": {
         "schema": "public",
-        "table": "project_bot_connector",
-        "name": "computer_sign_in",
-        "type": "boolean",
-        "typeSchema": null,
-        "notNull": true,
-        "dimensions": 0,
-        "default": "false",
-        "generated": null,
-        "identity": null,
-        "entityType": "columns"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "project_bot_connector",
-        "name": "project_bot_connector_computer_sign_in_idx",
-        "nameExplicit": true,
-        "columns": [
-          {
-            "value": "project_id",
-            "isExpression": false,
-            "asc": true,
-            "nullsFirst": false,
-            "opclass": null
-          }
-        ],
-        "isUnique": true,
-        "where": "\"computer_sign_in\"",
-        "with": "",
-        "method": "btree",
-        "concurrently": false,
-        "entityType": "indexes"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
         "name": "event_retention",
         "isRlsEnabled": false,
         "entityType": "tables"
@@ -25864,6 +25985,193 @@
         "generated": null,
         "identity": null,
         "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "event_retention",
+        "name": "stream",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"event_retention\",\"singleton\"]"
+    },
+    {
+      "op": "drop",
+      "key": "checks\u0000[\"public\",\"event_retention\",\"event_retention_singleton\"]"
+    },
+    {
+      "op": "alter",
+      "key": "pks\u0000[\"public\",\"event_retention\",\"event_retention_pkey\"]",
+      "set": {
+        "columns": [
+          "stream"
+        ]
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "connector",
+        "name": "tool_definitions_fingerprint",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "turn",
+        "name": "brief_recipient_bot_ids",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 1,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "tool_call",
+        "name": "approval_closed_because",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_trigger",
+        "name": "legacy_bearer_secret_digest",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_trigger",
+        "name": "secret_restricted_to_admins",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_trigger",
+        "name": "automation_trigger_legacy_bearer_secret_valid",
+        "value": "\"legacy_bearer_secret_digest\" is null or (\"secret_restricted_to_admins\" is true and \"secret_encrypted\" is null and \"kind\" = 'webhook' and \"settings\"->'auth'->>'kind' is not distinct from 'bearer')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "message_reaction",
+        "name": "message_reaction_message_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "message_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_trigger",
+        "name": "migrated_github_connector_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_trigger",
+        "name": "automation_trigger_migrated_github_connector_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "migrated_github_connector_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"migrated_github_connector_id\" is not null",
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
       }
     }
   ]

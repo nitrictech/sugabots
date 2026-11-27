@@ -114,6 +114,9 @@ export const automationTrigger = pgTable(
 		nextScheduledAt: timestamp("next_scheduled_at", { withTimezone: true }),
 		createdAt: stamp("created_at"),
 		updatedAt: updatedStamp("updated_at"),
+		legacyBearerSecretDigest: text("legacy_bearer_secret_digest"),
+		secretRestrictedToAdmins: boolean("secret_restricted_to_admins"),
+		migratedGitHubConnectorId: uuid("migrated_github_connector_id"),
 	},
 	(table) => [
 		foreignKey({
@@ -126,10 +129,17 @@ export const automationTrigger = pgTable(
 			sql`${table.secretEncrypted} is null or ${table.kind} = 'webhook'`,
 		),
 		check(
+			"automation_trigger_legacy_bearer_secret_valid",
+			sql`${table.legacyBearerSecretDigest} is null or (${table.secretRestrictedToAdmins} is true and ${table.secretEncrypted} is null and ${table.kind} = 'webhook' and ${table.settings}->'auth'->>'kind' is not distinct from 'bearer')`,
+		),
+		check(
 			"automation_trigger_routine_valid",
 			sql`${table.kind} = 'routine' or ${table.nextScheduledAt} is null`,
 		),
 		index("automation_trigger_automation_idx").on(table.automationId, table.createdAt),
+		index("automation_trigger_migrated_github_connector_idx")
+			.on(table.migratedGitHubConnectorId)
+			.where(sql`${table.migratedGitHubConnectorId} is not null`),
 		index("automation_trigger_due_idx")
 			.on(table.nextScheduledAt, table.id)
 			.where(sql`${table.nextScheduledAt} is not null`),
@@ -220,10 +230,8 @@ export const projectChat = pgTable(
 		 */
 		resolvedAt: timestamp("resolved_at", { withTimezone: true }),
 		startRetryKey: uuid("start_retry_key"),
-		/** The member who started it. */
-		startedById: uuid("started_by_id")
-			.notNull()
-			.references(() => member.id, { onDelete: "restrict" }),
+		/** The member who started it, when known for an upgraded chat. */
+		startedById: uuid("started_by_id").references(() => member.id, { onDelete: "restrict" }),
 	},
 	(table) => [
 		chatOfKind(table, "project_chat_chat_fkey"),

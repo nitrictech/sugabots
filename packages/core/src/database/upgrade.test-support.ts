@@ -86,7 +86,16 @@ export const legacy = {
 	digestOnlyWebhook: {
 		automation: "00000008-0000-4000-8000-000000000002",
 		trigger: "00000010-0000-4000-8000-000000000001",
+		routine: "00000010-0000-4000-8000-000000000022",
+		secret: "deploy-webhook-test-secret",
 	},
+	automaticWebhookTrigger: "00000010-0000-4000-8000-000000000020",
+	automaticGitHubWebhook: {
+		trigger: "00000010-0000-4000-8000-000000000021",
+		run: "00000009-0000-4000-8000-000000000040",
+		secret: "github-webhook-test-secret",
+	},
+	familyGitHubConnector: "00000011-0000-4000-8000-000000000002",
 	/** The Notes pod's connection, which no bot had. */
 	notesConnection: "00000011-0000-4000-8000-000000000003",
 	/** Ana's file, in her personal pod, which had no bots and no chat left. */
@@ -110,6 +119,48 @@ export const legacy = {
 export type LegacyFile =
 	| { kind: "thread"; threadId: string; fileId: string; text: string }
 	| { kind: "version"; fileId: string; versionId: string; text: string };
+
+const orphanedCollaboration = "0000000f-0000-4000-8000-000000000021";
+const askingBot = "0000000c-0000-4000-8000-000000000020";
+const askingTurn = "00000002-0000-4000-8000-000000000124";
+const askingReply = "00000001-0000-4000-8000-000000000125";
+
+export const migrationScale = {
+	memberlessWorkspace: "0000000a-0000-4000-8000-000000000002",
+	memberlessPod: "0000000d-0000-4000-8000-000000000020",
+	memberlessGeneral: "0000000f-0000-4000-8000-000000000020",
+	orphanedCollaboration,
+	collaborationReply: "00000001-0000-4000-8000-000000000124",
+	hostlessPersonalChat: "0000000f-0000-4000-8000-000000000022",
+	unattributedRequest: "00000015-0000-4000-8000-000000000020",
+	unclaimedRun: "00000009-0000-4000-8000-000000000003",
+	resultRun: "00000009-0000-4000-8000-000000000004",
+	feed: "0000000f-0000-4000-8000-00000000000a",
+	feedResult: "00000001-0000-4000-8000-000000000120",
+	chatResult: "00000001-0000-4000-8000-000000000121",
+	reservedBot: "0000000c-0000-4000-8000-000000000006",
+	cyclicChat: "0000000f-0000-4000-8000-000000000025",
+	files: {
+		collaborationAttachment: {
+			kind: "thread",
+			threadId: orphanedCollaboration,
+			fileId: "00000004-0000-4000-8000-000000000021",
+			text: "Budget breakdown",
+		},
+		collaboration: {
+			kind: "version",
+			fileId: "00000006-0000-4000-8000-000000000020",
+			versionId: "00000007-0000-4000-8000-000000000020",
+			text: "# Budget",
+		},
+		personal: {
+			kind: "version",
+			fileId: "00000006-0000-4000-8000-000000000021",
+			versionId: "00000007-0000-4000-8000-000000000021",
+			text: "# Personal notes",
+		},
+	},
+} as const;
 
 export const legacyFiles: readonly LegacyFile[] = [
 	{
@@ -339,6 +390,19 @@ INSERT INTO "routine" ("id", "workspace_id", "agent_id", "name", "instructions")
  ('00000008-0000-4000-8000-000000000002', '0000000a-0000-4000-8000-000000000001', '0000000c-0000-4000-8000-000000000001', 'Deploy check', 'Check the deploy');
 INSERT INTO "routine_trigger" ("id", "workspace_id", "routine_id", "settings", "secret_digest") VALUES
  ('00000010-0000-4000-8000-000000000001', '0000000a-0000-4000-8000-000000000001', '00000008-0000-4000-8000-000000000002', '{"kind":"webhook","auth":{"kind":"bearer"},"deliveryIdHeader":null}', 'a2f1c0ffee5a2f1c0ffee5a2f1c0ffee5a2f1c0ffee5a2f1c0ffee5a2f1c0ff');
+INSERT INTO "routine_trigger" ("id", "workspace_id", "routine_id", "settings", "next_scheduled_at") VALUES
+ ('${legacy.digestOnlyWebhook.routine}', '${legacy.workspace}', '${legacy.digestOnlyWebhook.automation}', '{"kind":"cron","schedule":{"repeat":"cron","expression":"0 9 * * *"},"timezone":"UTC"}', '2026-10-10 09:00Z');
+INSERT INTO "routine" ("id", "workspace_id", "agent_id", "name", "instructions", "state") VALUES
+ ('00000008-0000-4000-8000-000000000020', '0000000a-0000-4000-8000-000000000001', '0000000c-0000-4000-8000-000000000001', 'New orders', 'Review the order', 'enabled');
+INSERT INTO "routine_trigger" ("id", "workspace_id", "routine_id", "settings") VALUES
+ ('${legacy.automaticWebhookTrigger}', '0000000a-0000-4000-8000-000000000001', '00000008-0000-4000-8000-000000000020', '{"kind":"webhook","auth":{"kind":"bearer"}}'),
+ ('${legacy.automaticGitHubWebhook.trigger}', '${legacy.workspace}', '00000008-0000-4000-8000-000000000020', '{"kind":"webhook","auth":{"kind":"github"}}');
+INSERT INTO "thread" ("id", "workspace_id", "pod_id", "host_agent_id", "type", "title", "conversation_id") VALUES
+ ('0000000f-0000-4000-8000-000000000040', '${legacy.workspace}', '${legacy.pods.family}', '${legacy.bots.planner}', 'routine', 'New orders', '0000000f-0000-4000-8000-000000000040');
+INSERT INTO "thread" ("id", "workspace_id", "pod_id", "host_agent_id", "type", "title", "conversation_id", "routine_id") VALUES
+ ('0000000f-0000-4000-8000-000000000041', '${legacy.workspace}', '${legacy.pods.family}', '${legacy.bots.planner}', 'routine_feed', 'New orders', '0000000f-0000-4000-8000-000000000041', '00000008-0000-4000-8000-000000000020');
+INSERT INTO "routine_execution" ("id", "routine_id", "workspace_id", "agent_id", "thread_id", "trigger_kind", "trigger_id", "trigger_identity", "trigger", "routine_name", "instructions", "state", "started_at", "finished_at") VALUES
+ ('${legacy.automaticGitHubWebhook.run}', '00000008-0000-4000-8000-000000000020', '${legacy.workspace}', '${legacy.bots.planner}', '0000000f-0000-4000-8000-000000000040', 'webhook', '${legacy.automaticGitHubWebhook.trigger}', 'order-42', '{"kind":"webhook","idempotencyKey":"order-42","payload":{"order":42},"receivedAt":"2026-10-09T09:00:00.000Z"}', 'New orders', 'Review the order', 'completed', '2026-10-09 09:00Z', '2026-10-09 09:01Z');
 -- Direct messages: Sam and Pat's, where Sam sent a file Pat has read, and a
 -- group of three.
 INSERT INTO "thread" ("id", "workspace_id", "pod_id", "host_agent_id", "type", "title", "initiator_user_id", "conversation_id", "direct_key", "created_at") VALUES
@@ -522,4 +586,68 @@ INSERT INTO "session" ("token", "user_id", "expires_at") VALUES
 ${Object.values(legacy.members)
 	.map((member) => ` ('${legacySessionToken(member)}', '${member}', now() + interval '1 day')`)
 	.join(",\n")};
+`;
+
+export const legacyMigrationScaleRows = `
+-- A workspace whose General chat has nobody to credit.
+INSERT INTO "workspace" ("id", "name", "slug")
+VALUES ('${migrationScale.memberlessWorkspace}', 'Empty', 'empty');
+INSERT INTO "pod" ("id", "workspace_id", "kind", "name", "slug")
+VALUES ('${migrationScale.memberlessPod}', '${migrationScale.memberlessWorkspace}', 'shared', 'Empty', 'empty');
+INSERT INTO "thread" ("id", "workspace_id", "pod_id", "type", "main", "title", "conversation_id")
+VALUES ('${migrationScale.memberlessGeneral}', '${migrationScale.memberlessWorkspace}', '${migrationScale.memberlessPod}', 'pod_chat', true, 'General', '${migrationScale.memberlessGeneral}');
+
+-- The asking bot's deletion takes the collaboration record with it.
+INSERT INTO "thread" ("id", "workspace_id", "pod_id", "host_agent_id", "type", "title", "conversation_id", "parent_thread_id") VALUES
+ ('${migrationScale.orphanedCollaboration}', '${legacy.workspace}', '${legacy.pods.family}', '${legacy.bots.budget}', 'collaboration', 'Budget', '${legacy.threads.trip}', '${legacy.threads.trip}'),
+ ('${migrationScale.hostlessPersonalChat}', '${legacy.workspace}', '0000000d-0000-4000-8000-000000000003', NULL, 'conversation', 'Files', '${migrationScale.hostlessPersonalChat}', NULL);
+INSERT INTO "agent" ("id", "workspace_id", "pod_id", "name", "handle", "color", "face")
+VALUES ('${askingBot}', '${legacy.workspace}', '${legacy.pods.family}', 'Travel', 'travel', 'sky', 'dot');
+INSERT INTO "turn" ("id", "thread_id", "agent_id", "trigger_message_id", "status", "model", "reason", "started_at", "finished_at")
+VALUES ('${askingTurn}', '${legacy.threads.trip}', '${askingBot}', '${legacy.tripMessages.asked}', 'done', 'm', 'mention', '2026-10-05 09:03', '2026-10-05 09:06');
+INSERT INTO "message" ("id", "thread_id", "author_agent_id", "kind", "status", "parts", "content") VALUES
+ ('${askingReply}', '${legacy.threads.trip}', '${askingBot}', 'text', 'complete', '[]', ''),
+ ('${migrationScale.collaborationReply}', '${migrationScale.orphanedCollaboration}', '${legacy.bots.budget}', 'text', 'complete', '[{"type":"text","text":"The budget is ready."}]', 'The budget is ready.');
+INSERT INTO "collaboration" ("parent_thread_id", "parent_message_id", "turn_id", "child_thread_id", "collaborator_agent_id", "brief", "status", "answer", "at_offset")
+VALUES ('${legacy.threads.trip}', '${askingReply}', '${askingTurn}', '${migrationScale.orphanedCollaboration}', '${legacy.bots.budget}', 'Check the budget', 'done', 'The budget is ready.', 0);
+INSERT INTO "thread_file" ("id", "thread_id", "kind", "name", "content_type", "size", "message_id", "position")
+VALUES ('${migrationScale.files.collaborationAttachment.fileId}', '${migrationScale.orphanedCollaboration}', 'agent_attachment', 'budget.txt', 'text/plain', ${migrationScale.files.collaborationAttachment.text.length}, '${migrationScale.collaborationReply}', 0);
+INSERT INTO "artifact" ("id", "workspace_id", "pod_id", "kind", "title", "current_version", "created_by_agent_id", "created_in_thread_id") VALUES
+ ('${migrationScale.files.collaboration.fileId}', '${legacy.workspace}', '${legacy.pods.family}', 'document', 'Budget', 1, '${legacy.bots.budget}', '${migrationScale.orphanedCollaboration}'),
+ ('${migrationScale.files.personal.fileId}', '${legacy.workspace}', '0000000d-0000-4000-8000-000000000003', 'document', 'Personal notes', 1, '${legacy.bots.helper}', '${migrationScale.hostlessPersonalChat}');
+INSERT INTO "artifact_version" ("id", "artifact_id", "number", "content_type", "size") VALUES
+ ('${migrationScale.files.collaboration.versionId}', '${migrationScale.files.collaboration.fileId}', 1, 'text/markdown', ${migrationScale.files.collaboration.text.length}),
+ ('${migrationScale.files.personal.versionId}', '${migrationScale.files.personal.fileId}', 1, 'text/markdown', ${migrationScale.files.personal.text.length});
+DELETE FROM "agent" WHERE "id" = '${askingBot}';
+UPDATE "agent" SET "created_by_id" = NULL WHERE "id" = '${legacy.bots.helper}';
+INSERT INTO "model_request" ("id", "workspace_id", "purpose", "step", "provider_id", "model", "outcome", "started_at", "ended_at", "cost_usd", "cost_source")
+VALUES ('${migrationScale.unattributedRequest}', '${legacy.workspace}', 'agent-turn', 0, '${legacy.provider}', 'm', 'completed', '2026-10-05 09:01', '2026-10-05 09:02', 0.5, 'provider-reported');
+
+INSERT INTO "agent" ("id", "workspace_id", "pod_id", "name", "handle", "color", "face")
+VALUES ('${migrationScale.reservedBot}', '${legacy.workspace}', '${legacy.pods.family}', 'Digest', 'personal-assistant', 'sky', 'dot');
+
+-- A queued run whose lane went away, and a finished run that posted to two chats.
+INSERT INTO "thread" ("id", "workspace_id", "pod_id", "host_agent_id", "type", "title", "conversation_id") VALUES
+ ('0000000f-0000-4000-8000-000000000023', '${legacy.workspace}', '${legacy.pods.family}', '${legacy.bots.planner}', 'routine', 'Daily digest', '0000000f-0000-4000-8000-000000000023'),
+ ('0000000f-0000-4000-8000-000000000024', '${legacy.workspace}', '${legacy.pods.family}', '${legacy.bots.planner}', 'routine', 'Daily digest', '0000000f-0000-4000-8000-000000000024');
+INSERT INTO "thread" ("id", "workspace_id", "pod_id", "host_agent_id", "type", "title", "conversation_id", "routine_id")
+VALUES ('${migrationScale.feed}', '${legacy.workspace}', '${legacy.pods.family}', '${legacy.bots.planner}', 'routine_feed', 'Daily digest', '${migrationScale.feed}', '${legacy.routine}');
+INSERT INTO "routine_execution" ("id", "routine_id", "workspace_id", "agent_id", "thread_id", "trigger_kind", "trigger_identity", "trigger", "routine_name", "instructions", "state", "started_at", "finished_at") VALUES
+ ('${migrationScale.unclaimedRun}', '${legacy.routine}', '${legacy.workspace}', '${legacy.bots.planner}', '0000000f-0000-4000-8000-000000000023', 'manual', 'unclaimed', '{"kind":"manual"}', 'Daily digest', 'Sum up the day', 'queued', NULL, NULL),
+ ('${migrationScale.resultRun}', '${legacy.routine}', '${legacy.workspace}', '${legacy.bots.planner}', '0000000f-0000-4000-8000-000000000024', 'manual', 'result', '{"kind":"manual"}', 'Daily digest', 'Sum up the day', 'completed', '2026-10-09 09:00', '2026-10-09 09:01');
+UPDATE "routine" SET "results" = 'post_to_chat', "chat_id" = '${legacy.threads.trip}' WHERE "id" = '${legacy.routine}';
+INSERT INTO "message" ("id", "thread_id", "author_agent_id", "routine_execution_id", "kind", "status", "parts", "content", "created_at") VALUES
+ ('${migrationScale.feedResult}', '${migrationScale.feed}', '${legacy.bots.planner}', '${migrationScale.resultRun}', 'text', 'complete', '[{"type":"text","text":"Digest ready."}]', 'Digest ready.', '2026-10-09 09:02'),
+ ('${migrationScale.chatResult}', '${legacy.threads.trip}', '${legacy.bots.planner}', '${migrationScale.resultRun}', 'text', 'complete', '[{"type":"text","text":"Digest ready."}]', 'Digest ready.', '2026-10-09 09:01');
+
+-- The reply and read must go with the direct chat.
+INSERT INTO "message" ("thread_id", "author_user_id", "reply_to_message_id", "kind", "status", "parts", "content")
+VALUES ('${legacy.directMessages.samAndPat}', '${legacy.members.pat}', '00000001-0000-4000-8000-0000000000d1', 'text', 'complete', '[]', 'Got the tickets.');
+`;
+
+export const legacyCyclicCollaboration = `
+INSERT INTO "thread" ("id", "workspace_id", "pod_id", "host_agent_id", "type", "title", "conversation_id", "parent_thread_id")
+VALUES ('${migrationScale.cyclicChat}', '${legacy.workspace}', '${legacy.pods.family}', '${legacy.bots.budget}', 'collaboration', 'Budget', '${legacy.threads.trip}', '${migrationScale.cyclicChat}');
+INSERT INTO "collaboration" ("parent_thread_id", "parent_message_id", "turn_id", "child_thread_id", "collaborator_agent_id", "brief", "status", "at_offset")
+VALUES ('${migrationScale.cyclicChat}', '${legacy.tripMessages.answered}', '00000002-0000-4000-8000-000000000001', '${migrationScale.cyclicChat}', '${legacy.bots.budget}', 'Check the budget', 'done', 0);
 `;

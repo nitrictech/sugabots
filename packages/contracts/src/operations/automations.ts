@@ -39,6 +39,7 @@ import {
 	TriggerSetInSettings,
 	WebhookDeliveryIdHeaderRejected,
 	WebhookRefused,
+	WebhookSecretRestricted,
 	WebhookSecretTooShort,
 } from "../errors/automations.ts";
 import { InvalidCursor } from "../errors/chat-reads.ts";
@@ -306,6 +307,7 @@ export const automationsContracts = {
 			AutomationNotFound,
 			AutomationTriggerNotFound,
 			AutomationTriggerKindChanged,
+			AutomationTriggerRejected,
 			...webhookSettingRefusals,
 		],
 		changes: true,
@@ -330,10 +332,17 @@ export const automationsContracts = {
 		botLoop: setUpInSettings,
 	}),
 	"automations.getSecret": OperationContract.make("automations.getSecret", {
-		description: "A webhook trigger's current secret, or that it has none.",
+		description:
+			"A webhook trigger's current secret, or whether it has no secret or uses a secret kept from before the upgrade, which can't be shown.",
 		input: Schema.Struct(aTrigger),
 		output: automationCurrentSecretSchema,
-		errors: [...refusals, AutomationNotFound, AutomationTriggerNotFound, AutomationTriggerRejected],
+		errors: [
+			...refusals,
+			AutomationNotFound,
+			AutomationTriggerNotFound,
+			AutomationTriggerRejected,
+			WebhookSecretRestricted,
+		],
 		changes: false,
 		http: {
 			kind: "offered",

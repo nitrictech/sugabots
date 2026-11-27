@@ -1,14 +1,18 @@
 import {
+	AUTOMATIC_DELIVERY_ID,
+	type AutomationCurrentSecret,
 	DEFAULT_DELIVERY_ID_HEADER,
 	MIN_WEBHOOK_SECRET_CHARACTERS,
 	WEBHOOK_SECRET_PREFIXES,
 	WEBHOOK_SOURCES,
 	type WebhookAuth,
 	type WebhookAuthKind,
+	type WebhookDeliveryIdHeaderInput,
 	type WebhookFilterTest,
 	type WebhookSource,
 	webhookSecretLongEnough,
 } from "@sugabots/contracts";
+import { isApiFailure } from "@sugabots/sdk";
 import { Eye, EyeOff, Webhook } from "lucide-react";
 import { type ChangeEvent, type KeyboardEvent, type ReactNode, useId, useState } from "react";
 import { client } from "@/api.ts";
@@ -87,8 +91,7 @@ function secretLabel(auth: WebhookAuth): string {
 /** A webhook automation being made: how it will check callers, and its secret. */
 export interface WebhookDraft {
 	auth: WebhookAuth;
-	/** Where a generic webhook's delivery id is, or null for none. */
-	deliveryIdHeader: string | null;
+	deliveryIdHeader: WebhookDeliveryIdHeaderInput;
 	/** Blank for none, so the address alone runs it. */
 	secret: string;
 	/** What a call must meet to run it; none runs every call. */
@@ -167,7 +170,9 @@ export function NewWebhookGroups({
 					auth={draft.auth}
 					onChange={changeAuth}
 					deliveryIdHeader={draft.deliveryIdHeader}
-					onChangeDeliveryIdHeader={(deliveryIdHeader) => onChange({ ...draft, deliveryIdHeader })}
+					onChangeDeliveryIdHeader={async (deliveryIdHeader) =>
+						onChange({ ...draft, deliveryIdHeader })
+					}
 				/>
 				<SecretField
 					auth={draft.auth}
@@ -199,6 +204,7 @@ export function WebhookGroups({
 	filter,
 	onChangeAuth,
 	deliveryIdHeader,
+	savingDeliveryId,
 	onChangeDeliveryIdHeader,
 	onChangeFilter,
 }: {
@@ -207,14 +213,20 @@ export function WebhookGroups({
 	auth: WebhookAuth;
 	filter: readonly WebhookFilterTest[];
 	onChangeAuth: (auth: WebhookAuth) => void;
-	deliveryIdHeader: string | null;
-	onChangeDeliveryIdHeader: (deliveryIdHeader: string | null) => void;
+	deliveryIdHeader: string | null | undefined;
+	savingDeliveryId: boolean;
+	onChangeDeliveryIdHeader: (deliveryIdHeader: WebhookDeliveryIdHeaderInput) => Promise<unknown>;
 	onChangeFilter: (filter: WebhookFilterTest[]) => Promise<unknown>;
 }) {
 	const { automation, owner } = placed;
 	const canManage = resourcePermissions(owner).manageAutomations;
 	const address = { projectId: automation.projectId, automationId: automation.id, triggerId };
-	const saved = useAutomationSecret({ ...address, canManage }).data;
+	const { data: currentSecret, error } = useAutomationSecret({ ...address, canManage });
+	const restrictedNote =
+		isApiFailure(error) && error.error?._tag === "WebhookSecretRestricted"
+			? error.error.userMessage
+			: undefined;
+	const saved = restrictedNote === undefined ? currentSecret : { kind: "none" as const };
 	const url = webhookAddress(triggerId);
 	return (
 		<>
@@ -223,7 +235,11 @@ export function WebhookGroups({
 					<code className="min-w-0 flex-1 truncate font-mono text-xs text-foreground">{url}</code>
 					<CopyIconButton label="Copy address" text={url} size="lg" />
 				</SettingsControlRow>
-				<SourceRow auth={auth} onChange={onChangeAuth} />
+				<SourceRow
+					auth={auth}
+					disabled={canManage && (saved === undefined || saved.kind === "legacy")}
+					onChange={onChangeAuth}
+				/>
 			</SettingsGroup>
 			{canManage && saved ? (
 				// Keyed by the saved secret, so the field starts again from a newly saved one.
@@ -232,24 +248,34 @@ export function WebhookGroups({
 					address={address}
 					auth={auth}
 					onChangeAuth={onChangeAuth}
-					deliveryIdHeader={deliveryIdHeader}
+					deliveryIdHeader={
+						deliveryIdHeader === undefined ? AUTOMATIC_DELIVERY_ID : deliveryIdHeader
+					}
+					savingDeliveryId={savingDeliveryId}
 					onChangeDeliveryIdHeader={onChangeDeliveryIdHeader}
-					savedSecret={saved.kind === "set" ? saved.secret : ""}
+					saved={saved}
+					restrictedNote={restrictedNote}
 				/>
 			) : (
 				<SettingsGroup note={authNote(auth)}>
 					<AuthRows
 						auth={auth}
+						authChangeDisabled={canManage}
 						onChange={onChangeAuth}
-						deliveryIdHeader={deliveryIdHeader}
+						deliveryIdHeader={
+							deliveryIdHeader === undefined ? AUTOMATIC_DELIVERY_ID : deliveryIdHeader
+						}
+						savingDeliveryId={savingDeliveryId}
 						onChangeDeliveryIdHeader={onChangeDeliveryIdHeader}
 					/>
 					<SettingsControlRow label={secretLabel(auth)}>
-						{!canManage && (
-							<span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
-								Set by members who manage automations
-							</span>
-						)}
+						<span role={canManage ? "status" : undefined} className="text-sm text-muted-foreground">
+							{canManage
+								? error
+									? failureMessage(error)
+									: "Loading…"
+								: "Set by members who manage automations"}
+						</span>
 					</SettingsControlRow>
 				</SettingsGroup>
 			)}
@@ -268,14 +294,18 @@ function webhookAddress(triggerId: string): string {
  */
 function AuthRows({
 	auth,
+	authChangeDisabled,
 	onChange,
 	deliveryIdHeader,
+	savingDeliveryId,
 	onChangeDeliveryIdHeader,
 }: {
 	auth: WebhookAuth;
+	authChangeDisabled?: boolean;
 	onChange: (auth: WebhookAuth) => void;
-	deliveryIdHeader: string | null;
-	onChangeDeliveryIdHeader: (deliveryIdHeader: string | null) => void;
+	deliveryIdHeader: WebhookDeliveryIdHeaderInput;
+	savingDeliveryId?: boolean;
+	onChangeDeliveryIdHeader: (deliveryIdHeader: WebhookDeliveryIdHeaderInput) => Promise<unknown>;
 }) {
 	return (
 		<>
@@ -284,6 +314,7 @@ function AuthRows({
 					label="Auth"
 					options={WEBHOOK_AUTH_OPTIONS}
 					value={auth.kind}
+					disabled={authChangeDisabled}
 					onChange={(kind) => onChange(AUTH_DEFAULTS[kind])}
 				/>
 			)}
@@ -321,14 +352,72 @@ function AuthRows({
 					onCommit={(username) => onChange({ ...auth, username })}
 				/>
 			)}
-			{!isSource(auth.kind) && (
+			<DeliveryIdRows
+				knownSource={isSource(auth.kind)}
+				deliveryIdHeader={deliveryIdHeader}
+				pending={savingDeliveryId}
+				onChange={onChangeDeliveryIdHeader}
+			/>
+		</>
+	);
+}
+
+const AUTOMATIC_DELIVERY_ID_OPTION = { value: "automatic", label: "Automatic detection" } as const;
+const GENERIC_DELIVERY_ID_OPTIONS = [
+	AUTOMATIC_DELIVERY_ID_OPTION,
+	{ value: "header", label: "Use a header" },
+	{ value: "none", label: "Every call runs" },
+] as const;
+const SOURCE_DELIVERY_ID_OPTIONS = [
+	AUTOMATIC_DELIVERY_ID_OPTION,
+	{ value: "none", label: "Use the source’s delivery ID" },
+] as const;
+
+function DeliveryIdRows({
+	knownSource,
+	deliveryIdHeader,
+	pending,
+	onChange,
+}: {
+	knownSource: boolean;
+	deliveryIdHeader: WebhookDeliveryIdHeaderInput;
+	pending?: boolean;
+	onChange: (deliveryIdHeader: WebhookDeliveryIdHeaderInput) => Promise<unknown>;
+}) {
+	const header = typeof deliveryIdHeader === "string" ? deliveryIdHeader : null;
+	const choice =
+		deliveryIdHeader !== null && header === null
+			? "automatic"
+			: knownSource || header === null
+				? "none"
+				: "header";
+	return (
+		<>
+			<SettingsMenuRow
+				label="Delivery ID"
+				value={choice}
+				options={knownSource ? SOURCE_DELIVERY_ID_OPTIONS : GENERIC_DELIVERY_ID_OPTIONS}
+				disabled={pending}
+				onChange={(next) => {
+					const result = onChange(
+						next === "automatic"
+							? AUTOMATIC_DELIVERY_ID
+							: next === "header"
+								? DEFAULT_DELIVERY_ID_HEADER
+								: null,
+					);
+					void result.catch(() => {});
+				}}
+			/>
+			{!knownSource && header !== null && (
 				<CommittedFieldRow
-					key={deliveryIdHeader}
+					key={header}
 					label="Delivery ID header"
-					value={deliveryIdHeader ?? ""}
-					placeholder="None: every call runs"
+					value={header}
+					placeholder={DEFAULT_DELIVERY_ID_HEADER}
 					allowEmpty
-					onCommit={(header) => onChangeDeliveryIdHeader(header === "" ? null : header)}
+					pending={pending}
+					onCommit={(value) => onChange(value === "" ? null : value)}
 				/>
 			)}
 		</>
@@ -345,9 +434,11 @@ const SOURCE_OPTIONS = (Object.keys(WEBHOOK_SOURCE_LABELS) as WebhookSourceChoic
 /** Where the webhook comes from: a known source, each with its logo, or Generic for any other caller. */
 function SourceRow({
 	auth,
+	disabled,
 	onChange,
 }: {
 	auth: WebhookAuth;
+	disabled?: boolean;
 	onChange: (auth: WebhookAuth) => void;
 }) {
 	return (
@@ -356,6 +447,7 @@ function SourceRow({
 			options={SOURCE_OPTIONS}
 			value={chooseWebhookSource(auth)}
 			mark={(source) => <SourceMark source={source} />}
+			disabled={disabled}
 			onChange={(source) =>
 				onChange(source === "generic" ? DEFAULT_WEBHOOK_AUTH : { kind: source })
 			}
@@ -397,21 +489,24 @@ function CommittedFieldRow({
 	value,
 	placeholder,
 	allowEmpty = false,
+	pending,
 	onCommit,
 }: {
 	label: string;
 	value: string;
 	placeholder: string;
 	allowEmpty?: boolean;
-	onCommit: (value: string) => void;
+	pending?: boolean;
+	onCommit: (value: string) => unknown;
 }) {
-	const { fieldProps } = useCommittedDraft(value, onCommit, { allowEmpty });
+	const { fieldProps } = useCommittedDraft(value, onCommit, { allowEmpty, pending });
 	const id = useId();
 	return (
 		<SettingsControlRow label={label} htmlFor={id}>
 			<input
 				id={id}
 				{...fieldProps}
+				disabled={pending}
 				autoComplete="off"
 				spellCheck={false}
 				placeholder={placeholder}
@@ -433,18 +528,22 @@ function SecretGroup({
 	auth,
 	onChangeAuth,
 	deliveryIdHeader,
+	savingDeliveryId,
 	onChangeDeliveryIdHeader,
-	savedSecret,
+	saved,
+	restrictedNote,
 }: {
 	address: TriggerAddress;
 	auth: WebhookAuth;
 	onChangeAuth: (auth: WebhookAuth) => void;
-	deliveryIdHeader: string | null;
-	onChangeDeliveryIdHeader: (deliveryIdHeader: string | null) => void;
-	/** Blank when the automation has none. */
-	savedSecret: string;
+	deliveryIdHeader: WebhookDeliveryIdHeaderInput;
+	savingDeliveryId: boolean;
+	onChangeDeliveryIdHeader: (deliveryIdHeader: WebhookDeliveryIdHeaderInput) => Promise<unknown>;
+	saved: AutomationCurrentSecret;
+	restrictedNote?: string;
 }) {
 	const actions = useAutomationActions();
+	const savedSecret = saved.kind === "set" ? saved.secret : "";
 	const { draft, fieldProps } = useCommittedDraft(
 		savedSecret,
 		(secret) => {
@@ -456,11 +555,22 @@ function SecretGroup({
 	);
 
 	return (
-		<SettingsGroup note={savedSecret !== "" ? authNote(auth) : NO_SECRET_NOTE}>
+		<SettingsGroup
+			note={
+				restrictedNote ??
+				(saved.kind === "legacy"
+					? "Your existing token still works. Enter a new token before changing Auth or Source."
+					: saved.kind === "set"
+						? authNote(auth)
+						: NO_SECRET_NOTE)
+			}
+		>
 			<AuthRows
 				auth={auth}
+				authChangeDisabled={saved.kind === "legacy"}
 				onChange={onChangeAuth}
 				deliveryIdHeader={deliveryIdHeader}
+				savingDeliveryId={savingDeliveryId}
 				onChangeDeliveryIdHeader={onChangeDeliveryIdHeader}
 			/>
 			<SecretField
