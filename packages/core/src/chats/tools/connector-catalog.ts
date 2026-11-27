@@ -55,8 +55,7 @@ import {
 import { processLayer, Tier } from "../../tiers.ts";
 import { offerAugmentationTools } from "./augmentations.ts";
 import type { ComputerAtPlace } from "./computer/tools.ts";
-import { readHandOff } from "./connector-hand-off.ts";
-import { gitHubNote, gitHubTools } from "./github/tools.ts";
+import { gitHubNote, gitHubTools, resolveGitHubTargets } from "./github/tools.ts";
 import { httpTools } from "./http/tools.ts";
 import type { UploadSide } from "./signed-upload/tool.ts";
 
@@ -323,8 +322,7 @@ export function from({
 		});
 
 	/**
-	 * The GitHub app's tools, and what the model is told of them. The computer
-	 * is signed in only to the app of the project the turn works in.
+	 * The GitHub app's tools, and whether its repositories can be read in the computer.
 	 */
 	const gitHubOffered = (connected: Connected | undefined, signsIn: boolean, turn: TurnSide) =>
 		Effect.gen(function* () {
@@ -352,7 +350,7 @@ export function from({
 			const reached: OwnedTarget[] = [];
 			const expired: ExpiredConnector[] = [];
 			const installedUrls: string[] = [];
-			const gitHub: { connected: Connected; projectId: string }[] = [];
+			const gitHub: Connected[] = [];
 			for (const projectId of projectIds) {
 				const found = yield* connectors.targetsForProject(workspaceId, projectId);
 				const app = github
@@ -369,28 +367,28 @@ export function from({
 						: undefined;
 				const isFree = (connector: { handle: string }) => !taken.has(connector.handle);
 				const owned = <Connector>(connector: Connector) => ({ ...connector, projectId });
-				const allowed = yield* Effect.filter(found.targets.filter(isFree), (candidate) =>
-					named(principal, candidate.connectorId, (acting, id) =>
-						proveCanReachConnector(acting, id).pipe(
-							Effect.map(
-								(reach) =>
-									reach.workspace === workspaceId &&
-									reach.project === projectId &&
-									reach.revision === candidate.configurationRevision,
-							),
-							Effect.orElseSucceed(() => false),
-						),
-					),
+				const candidates = found.targets.filter(isFree);
+				const expiredCandidates = found.signInExpired.filter(isFree);
+				const revisions = yield* discoverConnectorRevisions(
+					principal,
+					workspaceId,
+					projectId,
+					[...candidates, ...expiredCandidates].map(({ connectorId }) => connectorId),
 				);
+				const isAllowed = (
+					candidate: Pick<ConnectorTarget, "connectorId" | "configurationRevision">,
+				) => revisions.get(candidate.connectorId) === candidate.configurationRevision;
+				const allowed = candidates.filter(isAllowed);
+				const allowedExpired = expiredCandidates.filter(isAllowed);
 				reached.push(...allowed.map(owned));
-				expired.push(...found.signInExpired.filter(isFree).map(owned));
+				expired.push(...allowedExpired.map(({ handle }) => ({ handle, projectId })));
 				installedUrls.push(...found.installedUrls);
 				if (connected && isFree(connected.connector)) {
-					gitHub.push({ connected, projectId });
+					gitHub.push(connected);
 				}
 				for (const handle of [
-					...found.targets.map(({ handle }) => handle),
-					...found.signInExpired.map(({ handle }) => handle),
+					...allowed.map(({ handle }) => handle),
+					...allowedExpired.map(({ handle }) => handle),
 					...(connected ? [connected.connector.handle] : []),
 				]) {
 					taken.add(handle);
@@ -460,10 +458,10 @@ export function from({
 				const endpointTools = reached
 					.filter((target) => target.kind === "http")
 					.map((target) => httpTools(target, httpClients.for({ baseUrl: target.url })));
-				const gitHub = yield* Effect.forEach(foundGitHub, (found) =>
+				const gitHub = yield* Effect.forEach(foundGitHub, (connected) =>
 					gitHubOffered(
-						found.connected,
-						turn.computerSignsIn && found.projectId === projectId,
+						connected,
+						turn.computerSignsIn && connected.connector.projectId === projectId,
 						turn,
 					),
 				);
@@ -691,21 +689,32 @@ function buildConnectorTools(
 	useSession: <A>(work: (session: ServerSession) => Promise<A>) => Promise<A>,
 	name?: string,
 ): Record<string, OfferedTool> {
-	return Object.fromEntries(
-		listing.tools.map(({ described, inputSchema, tool }) =>
-			offeredTool(
-				target,
-				described,
-				{
-					...tool,
-					execute: (input, options) =>
-						useSession(target, (session) =>
-							readHandOff(options.context)(() =>
-								session.run(listing, described.name, input, options),
-							),
-						),
-				},
-				{ description: described.description ?? "", inputSchema },
+	const selected =
+		name === undefined
+			? undefined
+			: listing.tools.findLast(({ described }) => described.name === name);
+	const tools = name === undefined ? listing.tools : selected ? [selected] : [];
+	return {
+		...(selected
+			? {}
+			: offerAugmentationTools(
+					target,
+					listing.tools.map(({ described }) => described),
+					upload,
+					name,
+				)),
+		...Object.fromEntries(
+			tools.map(({ described, inputSchema, tool }) =>
+				offeredTool(
+					target,
+					described,
+					{
+						...tool,
+						execute: (input, options) =>
+							useSession((session) => session.run(listing, described.name, input, options)),
+					},
+					{ description: described.description ?? "", inputSchema },
+				),
 			),
 		),
 	};

@@ -5,6 +5,7 @@ import {
 	seedConnector,
 	seedMessage,
 	seedProject,
+	seedProjectBotConnector,
 	seedProjectChat,
 	seedTurnAnswering,
 } from "@sugabots/core/authentication/seed.test-support";
@@ -1044,169 +1045,69 @@ describe.skipIf(!process.env.DATABASE_URL)(
 		);
 
 		it.each([
-			{ change: "before Allow", name: "selected repositories swap paths before Allow" },
-			{ change: "after Allow", name: "selected repositories swap paths after Allow" },
-			{ change: "branch before Allow", name: "the default base branch changes before Allow" },
-			{ change: "branch after Allow", name: "the default base branch changes after Allow" },
+			["once the asking project turned it on", true],
+			["not when the asking project hasn't turned it on, though the catalog offers it", false],
 		] as const)(
-			"does not send the original GitHub call after its target changes, when $name",
-			async ({ change }) => {
-				await onDatabase((db) =>
-					db.update(connector).set({ enabled: false }).where(eq(connector.id, connectorId)),
+			"calls a helper’s own allowed connector in the asking chat %s",
+			async (_case, on) => {
+				const helper = await seedBot(workspaceId, { createdById: adminId });
+				await onDatabase((db) => db.update(bot).set({ model: "m" }).where(eq(bot.id, helper.id)));
+				const ownConnector = await seedConnector(workspaceId, helper.defaultProject);
+				const projectId = await seedProject(workspaceId, { leadBotId: botId, bots: [helper.id] });
+				if (on) await seedProjectBotConnector(workspaceId, projectId, helper.id, ownConnector);
+				const source = await seedProjectChat(workspaceId, projectId, adminId);
+				const parent = await seedTurnAnswering(
+					source,
+					botId,
+					{ member: adminId },
+					{ status: "done" },
 				);
-				let swappedPaths = false;
-				let defaultBase = "main";
-				const github = standInGitHub(mintsTokens, ({ method, path }) => {
-					if (path === "/installation/repositories") {
-						const repositories = [
-							{ id: 101, full_name: swappedPaths ? "acme/infra" : "acme/web", private: true },
-							{ id: 102, full_name: swappedPaths ? "acme/web" : "acme/infra", private: true },
-						];
-						return json({ total_count: repositories.length, repositories });
-					}
-					if (method === "GET" && path === "/repos/acme/web") {
-						return json({ default_branch: defaultBase });
-					}
-					if (method === "POST" && path === "/repos/acme/web/pulls") {
-						return json({ number: 15, html_url: "https://github.com/acme/web/pull/15" }, 201);
-					}
-					return undefined;
-				});
-				const projectId = await runOnPostgres(defaultProjectOf(botId));
-				const setup = await gitHubSetupAt(github.fetch, "https://sugabots.example.com");
-				const installed = await installedConnector(setup, { projectId, adminId });
-				const admin = await setup.member(adminId);
-				const addRepository = (repository: string) =>
-					setup.call(admin, "gitHubConnectors.addRepository", {
-						projectId,
-						connectorId: installed,
-						repository,
-					});
-				await addRepository("acme/web");
-				await addRepository("acme/infra");
-				const installation = () =>
-					onDatabase((db) => db.select().from(connector).where(eq(connector.id, installed)));
-				const [before] = await installation();
-				if (!before) throw new Error("No GitHub connector");
-				const connectorTools = await runOnPostgres(
-					ConnectorCatalog.Service.pipe(
-						Effect.provide(
-							ConnectorCatalog.layer.pipe(Layer.provide(egressToGitHub(github.fetch))),
-						),
-					),
+				const triggerMessageId = await seedMessage(source, { bot: botId, turn: parent });
+				await runOnPostgres(
+					Context.get(loop.services, Turns.Service).ask({
+						chatId: source,
+						botId: helper.id,
+						triggerMessageId,
+						reason: "collaboration",
+					}),
 				);
-				const { model } = calling(CALL_TOOL, {
-					tool: `${before.handle}__open_pull_request`,
-					arguments: {
-						repository: "acme/web",
-						branch: "sugabots/fix-checkout",
-						title: "Fix checkout",
-						body: "Keep the order after a refresh.",
+				const execute = vi.fn(async () => ({ removed: true }));
+				const discovery: ConnectorCatalog.Interface = {
+					forTurn: (workspace, projects, side, sessions) => {
+						expect(projects).toEqual({ projectId, ownProjectId: helper.defaultProject });
+						return wiki("allow", execute, ownConnector).forTurn(
+							workspace,
+							projects,
+							side,
+							sessions,
+						);
 					},
-				});
-				const readsBefore = github.asked.filter(
-					({ method, path }) => method === "GET" && path === "/repos/acme/web",
-				).length;
-				const ran = await loop.runTurn(chatId, { model, connectorTools });
-				expect(
-					github.asked.filter(({ method, path }) => method === "GET" && path === "/repos/acme/web"),
-				).toHaveLength(readsBefore + 1);
-				const [parked] = await callsOf(ran.turnId);
-				if (!parked) throw new Error("No GitHub call parked");
-				const opened = () =>
-					github.asked.filter(
-						({ method, path }) => method === "POST" && path === "/repos/acme/web/pulls",
-					);
-				const refreshPaths = async () => {
-					swappedPaths = true;
-					await addRepository("acme/web");
 				};
-				const adminChat = asMember(await loop.callWithConnectorCatalog(connectorTools), adminId);
-				const allow = () => adminChat.decide({ toolCallId: parked.id, decision: "allow_once" });
-				if (change === "before Allow" || change === "branch before Allow") {
-					if (change === "before Allow") await refreshPaths();
-					else defaultBase = "release";
-					await expect(allow()).rejects.toMatchObject({
-						_tag: "ToolApprovalConflict",
-						reason: "connectorChanged",
-					});
-					expect(await callsOf(ran.turnId)).toMatchObject([
-						{ id: parked.id, status: "failed", approvalStatus: "denied", decidedById: null },
-					]);
-					expect((await adminChat.approvals(workspaceId)).waiting).toEqual([]);
-					expect(opened()).toEqual([]);
-					return;
-				}
-
-				await allow();
-				if (change === "after Allow") {
-					await refreshPaths();
-					expect(await resumeAt(ran, 1)).toMatchObject({ _tag: "Finished" });
-					expect(opened()).toEqual([]);
-					expect(await callsOf(ran.turnId)).toMatchObject([{ id: parked.id, status: "failed" }]);
-					return;
-				}
-				defaultBase = "release";
-				expect(await resumeAt(ran, 1)).toMatchObject({ _tag: "Waiting" });
-				expect(opened()).toEqual([]);
-				const [fresh] = (await adminChat.approvals(workspaceId)).waiting;
-				expect(fresh?.call.approval?.id).not.toBe(parked.approvalId);
-				expect(fresh?.call.approval).toMatchObject({
-					gitHub: { repositoryId: "101", baseBranch: defaultBase },
-				});
-				if (!fresh) throw new Error("No renewed GitHub approval");
-				await adminChat.decide({ toolCallId: fresh.call.id, decision: "allow_once" });
-				expect(await resumeAt(ran, 1)).toEqual({ _tag: "Finished" });
-				expect(opened()).toMatchObject([{ body: { base: defaultBase } }]);
+				const { model } = scriptedSteps(
+					{
+						calls: [
+							{
+								toolCallId: "wipe",
+								toolName: CALL_TOOL,
+								input: { tool: "wiki__wipe", arguments: {} },
+							},
+						],
+					},
+					{ text: ["Done."] },
+				);
+				const result = await loop.runTurn(source, { model, connectorTools: discovery });
+				expect(execute).toHaveBeenCalledTimes(on ? 1 : 0);
+				expect(await callsOf(result.turnId)).toMatchObject([
+					{
+						chatId: source,
+						connectorId: ownConnector,
+						approvalStatus: null,
+						status: on ? "completed" : "failed",
+					},
+				]);
 			},
+			15_000,
 		);
-
-		it("calls a helper's own connector only after a project manager turns it on", async () => {
-			const helper = await seedBot(workspaceId, { createdById: adminId });
-			await onDatabase((db) => db.update(bot).set({ model: "m" }).where(eq(bot.id, helper.id)));
-			const ownConnector = await seedConnector(workspaceId, helper.defaultProject);
-			const projectId = await seedProject(workspaceId, { leadBotId: botId, bots: [helper.id] });
-			const source = await seedProjectChat(workspaceId, projectId, adminId);
-			const parent = await seedTurnAnswering(
-				source,
-				botId,
-				{ member: adminId },
-				{ status: "done" },
-			);
-			const triggerMessageId = await seedMessage(source, { bot: botId, turn: parent });
-			await runOnPostgres(
-				Context.get(loop.services, Turns.Service).ask({
-					chatId: source,
-					botId: helper.id,
-					triggerMessageId,
-					reason: "collaboration",
-				}),
-			);
-			const execute = vi.fn(async () => ({ removed: true }));
-			const discovery: ConnectorCatalog.Interface = {
-				forTurn: (workspace, projects, side, sessions) => {
-					expect(projects).toEqual({ projectId, ownProjectId: helper.defaultProject });
-					return wiki("allow", execute, ownConnector).forTurn(workspace, projects, side, sessions);
-				},
-			};
-			const { model } = scriptedSteps(
-				{
-					calls: [
-						{
-							toolCallId: "wipe",
-							toolName: CALL_TOOL,
-							input: { tool: "wiki__wipe", arguments: {} },
-						},
-					],
-				},
-				{ text: ["Done."] },
-			);
-			const result = await loop.runTurn(source, { model, connectorTools: discovery });
-			expect(execute).toHaveBeenCalledOnce();
-			expect(await callsOf(result.turnId)).toMatchObject([
-				{ chatId: source, connectorId: ownConnector, approvalStatus: null, status: "completed" },
-			]);
-		}, 15_000);
 
 		it("hides a connector outside chat bounds even when the catalog offers it", async () => {
 			const project = await seedProject(workspaceId, { leadBotId: botId });

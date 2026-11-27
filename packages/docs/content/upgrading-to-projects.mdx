@@ -42,29 +42,29 @@ update so far, so plan for it.
 - **Each bot gets its own connectors.** A pod's connectors are copied to each
   of its bots. The upgrade turns on the shared pod's bots' own connectors in
   the project the pod becomes. A shared pod with no bots keeps its connectors
-  in that project. An OAuth connector that ends up in just one project keeps
-  its completed sign-in. If several bots get a copy, sign in again for each
-  bot. Restart any sign-in that was still under way. Connectors that use an
-  API key or no sign-in keep working.
+  in that project. Sign-ins can't be shared between copies, so **every OAuth
+  connector has to sign in again**: once for each bot it was copied to, and
+  once in each project that kept one. Connectors that use an API key or no
+  sign-in keep working.
 - **A shared pod's GitHub app stays with its converted project.** Every bot
   in that project can use its GitHub tools there, and the project's computer
   keeps read-only Git sign-in to the selected repositories. The bots'
-  automations move to their own projects. Their GitHub triggers need a new app.
-  Set up a GitHub app for the bot, then point the trigger at a repository in
-  that app. Routines and other working triggers continue to run.
-- **A personal pod's GitHub app goes with its computer.** The bot that gets the
-  computer also gets the app, so Git on the computer keeps read-only sign-in
-  to the selected repositories. If there is no computer, the upgrade chooses
-  among the bots other than the Personal Assistant. It picks the oldest bot
-  whose automations use the app, or the oldest bot if none do. The Personal
-  Assistant gets the app if it is the only bot. The other bots' GitHub triggers
-  need their own app and repository. Their routines and other working triggers
-  keep running.
-- **Existing webhook secrets keep working.** A trigger with only a stored
-  bearer digest can still verify calls. The digest cannot reveal the original
-  secret. The workspace owner and admins can read encrypted webhook secrets
-  from shared pods. Anyone who manages the automation can replace its secret
-  and read the replacement. Update it wherever the webhook is sent from too.
+  GitHub-triggered automations move to their own projects and are **paused**.
+  To restart one, set up a GitHub app for its bot, point the trigger at that
+  app, and resume the automation.
+- **A personal pod's GitHub app goes to one bot.** It goes to the oldest bot
+  with automations started by the app, or otherwise the oldest bot other than
+  the Personal Assistant. The other bots' GitHub-triggered automations are
+  **paused** until they have their own app and the triggers point at it. A
+  personal pod with only its Personal Assistant loses its GitHub app.
+- **A personal pod with no bots loses its computer and connectors.** Its
+  computer is destroyed at its provider, with everything on it, and its
+  connectors are deleted. Its files are kept (see below).
+- **Webhook triggers that only kept a digest of their secret are paused.**
+  Older versions stored only a digest of some webhook secrets, which can't be
+  used to check calls any more. Each such trigger refuses every call, and its
+  automation is paused, until someone gives the trigger a new secret and
+  resumes it. Update the secret wherever the webhook is sent from too.
 - **Direct messages between members are deleted**, with their files. Members
   now talk in projects' chats.
 - **Chat summaries are deleted.** Bots no longer summarise chats. What they

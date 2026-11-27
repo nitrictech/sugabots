@@ -77,6 +77,13 @@ export const legacy = {
 		automation: "00000008-0000-4000-8000-000000000002",
 		trigger: "00000010-0000-4000-8000-000000000001",
 	},
+	familyGitHubConnector: "00000011-0000-4000-8000-000000000002",
+	/** The Notes pod's connection, which no bot had. */
+	notesConnection: "00000011-0000-4000-8000-000000000003",
+	/** Ana's file, in her personal pod, which had no bots and no chat left. */
+	diary: "00000006-0000-4000-8000-000000000004",
+	/** A file written in the Notes pod, which has no bots and no main chat, whose chat is gone. */
+	groceries: "00000006-0000-4000-8000-000000000005",
 	/** A file a bot wrote, deleted, with its folder's deletion still queued. */
 	deletedArtifact: "00000006-0000-4000-8000-0000000000dd",
 	/** What a summary of Trip cost, in {@link legacySummaryRequest}. */

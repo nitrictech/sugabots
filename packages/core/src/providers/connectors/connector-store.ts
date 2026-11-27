@@ -4,7 +4,12 @@ export * as ConnectorStore from "./connector-store.ts";
 import { createHash } from "node:crypto";
 import type { ConnectorTool, ConnectorUpdate, NewConnector } from "@sugabots/contracts";
 import { handleFromName } from "@sugabots/contracts";
-import { ConnectorNameTaken, UnknownConnectorTool } from "@sugabots/contracts/errors/connectors";
+import {
+	ConnectorAddressChanged,
+	ConnectorNameTaken,
+	ConnectorNotFound,
+	UnknownConnectorTool,
+} from "@sugabots/contracts/errors/connectors";
 import type { UserText } from "@sugabots/errors";
 import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 import { Context, DateTime, Effect, Layer, Order } from "effect";
@@ -16,6 +21,8 @@ import {
 	connector,
 	type GitHubConnectorRepository,
 	type GitHubConnectorSettings,
+	projectBot,
+	projectBotConnector,
 	type ToolAccess,
 } from "../../database/schema.ts";
 import type { MemberSession } from "../../principal.ts";
@@ -35,7 +42,8 @@ export const OAUTH_EXCHANGE_CLAIM_MS = 30_000;
 /**
  * The only writer of `connector`: the MCP servers, HTTP endpoints and GitHub
  * apps each project is connected to, the MCP servers' sealed secrets and OAuth
- * records, and the apps' sealed credentials.
+ * records, and the apps' sealed credentials. Also of `project_bot_connector`:
+ * which of a bot's own connectors are on in the other projects it is in.
  *
  * A name, and the handle made from it, is unique per project. `target` does
  * not look at what bots may do with the tools: a connector whose tools are
@@ -137,7 +145,8 @@ export interface Interface {
 		readonly addressRevision?: number | undefined;
 	}) => Effect.Effect<void, ConnectorAddressChanged | ConnectorNotFound>;
 	/**
-	 * Records what a test of `target` found while its configuration is current.
+	 * Records what a test of the configuration last updated at `testedAt`
+	 * found, unless the connector has been reconfigured since.
 	 */
 	readonly recordTest: (
 		workspaceId: string,
@@ -543,6 +552,7 @@ export const make = Effect.gen(function* () {
 										enabled: changes.enabled,
 										handle: changes.name === undefined ? undefined : handleFromName(changes.name),
 										url: changes.url,
+										addressRevision: moved ? sql`${connector.addressRevision} + 1` : undefined,
 										secretHeader: changes.secretHeader,
 										secretEncrypted: changes.secret
 											? cipher.encrypt(changes.secret)
@@ -598,6 +608,59 @@ export const make = Effect.gen(function* () {
 							kind: connector.kind,
 						}),
 				).pipe(Effect.map(([row]) => row)),
+			),
+
+		setOnInProject: ({ workspaceId, projectId, botId, connectorId, on, addressRevision }) =>
+			operation(
+				"setOnInProject",
+				transaction(
+					Effect.gen(function* () {
+						// The connector before its row in the project, the order deleting the
+						// connector takes them in; shared, so its address can't change until
+						// this commits.
+						const [current] = yield* query((db) =>
+							db
+								.select({ addressRevision: connector.addressRevision })
+								.from(connector)
+								.where(and(eq(connector.id, connectorId), eq(connector.workspaceId, workspaceId)))
+								.for("share"),
+						);
+						if (!current) return;
+						if (!on) {
+							yield* query((db) =>
+								db
+									.delete(projectBotConnector)
+									.where(
+										and(
+											eq(projectBotConnector.projectId, projectId),
+											eq(projectBotConnector.connectorId, connectorId),
+										),
+									),
+							);
+							return;
+						}
+						if (current.addressRevision !== addressRevision)
+							return yield* new ConnectorAddressChanged();
+						const [placed] = yield* query((db) =>
+							db
+								.select({ botId: projectBot.botId })
+								.from(projectBot)
+								.where(and(eq(projectBot.projectId, projectId), eq(projectBot.botId, botId)))
+								.for("key share"),
+						);
+						if (!placed) return yield* new ConnectorNotFound();
+						const turnedOn = { botId, addressRevision };
+						yield* query((db) =>
+							db
+								.insert(projectBotConnector)
+								.values({ workspaceId, projectId, connectorId, ...turnedOn })
+								.onConflictDoUpdate({
+									target: [projectBotConnector.projectId, projectBotConnector.connectorId],
+									set: turnedOn,
+								}),
+						);
+					}),
+				),
 			),
 
 		remove: (workspaceId, projectId, connectorId) =>
@@ -680,7 +743,11 @@ export const make = Effect.gen(function* () {
 							targets: used.filter((row) => isSignedIn(row, cipher)).map(toTarget),
 							signInExpired: used
 								.filter((row) => signInExpired(row, cipher))
-								.map((row) => ({ handle: row.handle })),
+								.map(({ id, handle, configurationRevision }) => ({
+									connectorId: id,
+									handle,
+									configurationRevision,
+								})),
 							installedUrls: rows.map(({ url }) => url),
 						};
 					}),
@@ -876,6 +943,7 @@ export const make = Effect.gen(function* () {
 									.update(connector)
 									.set({
 										url: gitHubAppUrl(settings.slug),
+										addressRevision: addressRevisionAfter(gitHubAppUrl(settings.slug)),
 										settings: { ...settings, installationId: null, account: null },
 										installedById: null,
 										configurationRevision: sql`${connector.configurationRevision} + 1`,
@@ -939,7 +1007,7 @@ export interface ForgottenInstallation {
 interface ProjectTargets {
 	targets: ConnectorTarget[];
 	/** Connectors that offer nothing until someone signs in again. */
-	signInExpired: Pick<ConnectorTarget, "handle">[];
+	signInExpired: Pick<ConnectorTarget, "connectorId" | "handle" | "configurationRevision">[];
 	/** Addresses of all of the project's MCP and HTTP connectors, including those switched off. */
 	installedUrls: string[];
 }
@@ -1079,6 +1147,10 @@ export function changesReach(changes: Pick<ConnectorUpdate, "url" | "secret" | "
 	);
 }
 
+/** The connector's address revision once its address is `url`: one more if that is a change. */
+const addressRevisionAfter = (url: string) =>
+	sql`${connector.addressRevision} + case when ${connector.url} = ${url} then 0 else 1 end`;
+
 /** Records the installation on the GitHub connector, answering whether there was one to record it on. */
 const recordInstallation = (
 	workspaceId: string,
@@ -1094,6 +1166,7 @@ const recordInstallation = (
 			.update(connector)
 			.set({
 				url: `https://github.com/${account}`,
+				addressRevision: addressRevisionAfter(`https://github.com/${account}`),
 				// Merged in SQL, so the app's own settings are kept as they are.
 				settings: sql`${connector.settings} || ${JSON.stringify({ installationId, account })}::jsonb`,
 				installedById,

@@ -119,9 +119,15 @@ export interface Interface {
 		provider: ComputerProviderStore.Configured,
 		holder: Holder,
 	) => Effect.Effect<Opened, Computers.Unavailable>;
+	/** Checks that the opened machine has the network rules and sign-in its project allows now. */
+	readonly checkSettings: (
+		project: Project,
+		providerId: string,
+		opened: Opened,
+	) => Effect.Effect<void, Computers.Unavailable>;
 	/**
-	 * Extends `holder`'s leases, and starts signing their computers in afresh when their
-	 * credentials are about to expire. Nothing happens if it has none.
+	 * Extends `holder`'s leases and refreshes their computers when the settings
+	 * change or their credentials are about to expire.
 	 */
 	readonly renew: (holder: Holder) => Effect.Effect<void, never, Scope.Scope>;
 	/** Ends `holder`'s leases, starting the idle time of the computers it held. */
@@ -247,10 +253,6 @@ export const make = Effect.gen(function* () {
 		return semaphore.withPermits(1);
 	};
 
-	// When each project's computer must be signed in again, from when it last was by
-	// this process. Another process's computers are signed in on first renewal.
-	const signInDue = new Map<string, number>();
-
 	// What each image's tag named when its registry was last asked, and until when that is relied on.
 	const tagged = new Map<string, { pinned: string | undefined; until: number }>();
 	/** `image` pinned to the digest its tag names now, if its registry says. */
@@ -295,27 +297,74 @@ export const make = Effect.gen(function* () {
 	// When a computer that failed to upgrade on its own may be tried again, by its record's id.
 	const upgradeRetryAt = new Map<string, number>();
 
-	/**
-	 * Sets what the project's computer may reach and what it is signed in with,
-	 * as far as its provider can add credentials.
-	 */
-	const applyNetwork = (project: Project, computer: Computers.Computer, at: Computers.Provider) =>
+	const readSettings = (project: Project, at: Computers.Provider) =>
 		Effect.gen(function* () {
-			const [reach, signedIn] = yield* Effect.all([
+			const [reach, source] = yield* Effect.all([
 				reachOf(project, at),
-				signIns.forProject(project),
+				at.capabilities.credentials === "none" ? Effect.undefined : signIns.forProject(project),
 			]);
+			const hosts = reach.kind === "open" ? reach.blockedHosts : reach.hosts;
+			const revision = JSON.stringify([reach.kind, hosts.toSorted(), source?.revision]);
+			return { reach, source, revision };
+		});
+
+	type Settings = Effect.Success<ReturnType<typeof readSettings>>;
+
+	const setAppliedSettings = (
+		row: ComputerRow,
+		intentId: string,
+		appliedSettings: ComputerRow["appliedSettings"],
+	) =>
+		Effect.gen(function* () {
+			const now = yield* DateTime.nowAsDate;
+			const [updated] = yield* query((db) =>
+				db
+					.update(computerTable)
+					.set({ appliedSettings })
+					.where(claimedComputer(row, intentId, now))
+					.returning({ id: computerTable.id }),
+			);
+			if (!updated) return yield* new ClaimLost();
+		});
+
+	const applySettings = (
+		row: ComputerRow,
+		intentId: string,
+		computer: Computers.Computer,
+		at: Computers.Provider,
+		{ reach, source, revision }: Settings,
+	) =>
+		Effect.gen(function* () {
+			const signedIn = source ? yield* source.load : ComputerSignIn.NOT_SIGNED_IN;
+			const applied = row.appliedSettings;
+			if (!signedIn && applied?.revision === revision) return;
+			if (applied && applied.revision !== revision) {
+				// A provider may change only part of the network before failing.
+				// Clear the old revision before changing the network or sign-in.
+				yield* setAppliedSettings(row, intentId, null);
+			} else {
+				yield* requireIntent(row, intentId);
+			}
 			yield* computer.setNetwork({
 				reach,
-				credentials: fittedTo(at.capabilities.credentials, signedIn.credentials),
+				credentials: fittedTo(at.capabilities.credentials, signedIn?.credentials ?? []),
 			});
-			if (signedIn.expiresAt === undefined) {
-				signInDue.delete(project.projectId);
-				return;
+			let refreshAtMillis: number | null = null;
+			if (!signedIn) {
+				refreshAtMillis = yield* Clock.currentTimeMillis;
+			} else if (signedIn.expiresAt !== undefined) {
+				refreshAtMillis = DateTime.toEpochMillis(
+					DateTime.subtractDuration(signedIn.expiresAt, CREDENTIAL_REFRESH_MARGIN),
+				);
 			}
-			const due = DateTime.subtractDuration(signedIn.expiresAt, CREDENTIAL_REFRESH_MARGIN);
-			signInDue.set(project.projectId, DateTime.toEpochMillis(due));
+			yield* setAppliedSettings(row, intentId, { revision, refreshAtMillis });
 		});
+
+	const settingsNeedRefresh = (row: ComputerRow, settings: Settings, nowMillis: number) => {
+		const applied = row.appliedSettings;
+		if (applied?.revision !== settings.revision) return true;
+		return applied.refreshAtMillis !== null && applied.refreshAtMillis <= nowMillis;
+	};
 
 	/**
 	 * Brings a running computer's network up to date. The intent protects the
@@ -325,13 +374,19 @@ export const make = Effect.gen(function* () {
 		withComputerIntent(
 			sameComputer(row),
 			() => isNull(computerTable.sleptAt),
-			() =>
+			(current, intentId) =>
 				Effect.gen(function* () {
-					const configured = yield* providers.access(row.workspaceId, row.computerProviderId);
+					const configured = yield* providers.access(
+						current.workspaceId,
+						current.computerProviderId,
+					);
 					if (!configured) return;
 					const at = computers.forAccess(configured.access);
-					const { computer } = yield* at.open(row.providerComputerId);
-					yield* applyNetwork(row, computer, at);
+					const settings = yield* readSettings(current, at);
+					const nowMillis = yield* Clock.currentTimeMillis;
+					if (!settingsNeedRefresh(current, settings, nowMillis)) return;
+					const { computer } = yield* at.open(current.providerComputerId);
+					yield* applySettings(current, intentId, computer, at, settings);
 				}).pipe(Effect.uninterruptible),
 		).pipe(
 			Effect.asVoid,
@@ -341,13 +396,10 @@ export const make = Effect.gen(function* () {
 				// Its replacement is made with the network allowed then.
 				ComputerStopped: () => Effect.void,
 				ComputerUnavailable: (failure) =>
-					Effect.gen(function* () {
-						signInDue.delete(row.projectId);
-						yield* Effect.logWarning(
-							"Could not bring a computer's network up to date. The next lease renewal or open will retry.",
-							failure,
-						);
-					}),
+					Effect.logWarning(
+						"Could not bring a computer's network up to date. The next lease renewal or open will retry.",
+						failure,
+					),
 			}),
 		);
 
@@ -359,7 +411,15 @@ export const make = Effect.gen(function* () {
 				refreshingSignIn.add(row.id);
 				return true;
 			}),
-			(started) => (started ? applyNetworkWhileRunning(row) : Effect.void),
+			(started) =>
+				Effect.gen(function* () {
+					if (!started) return;
+					const configured = yield* providers.access(row.workspaceId, row.computerProviderId);
+					if (!configured) return;
+					const settings = yield* readSettings(row, computers.forAccess(configured.access));
+					const nowMillis = yield* Clock.currentTimeMillis;
+					if (settingsNeedRefresh(row, settings, nowMillis)) yield* applyNetworkWhileRunning(row);
+				}),
 			(started) =>
 				Effect.sync(() => {
 					if (started) refreshingSignIn.delete(row.id);
@@ -694,7 +754,11 @@ export const make = Effect.gen(function* () {
 			const [recorded] = yield* query((db) =>
 				db
 					.update(computerTable)
-					.set({ sleptAt: null, lastUsedAt: now })
+					.set({
+						sleptAt: null,
+						lastUsedAt: now,
+						appliedSettings: opened.resumed ? null : undefined,
+					})
 					.where(computerWithIntent(row, intentId))
 					.returning({ id: computerTable.id }),
 			);
@@ -959,6 +1023,7 @@ export const make = Effect.gen(function* () {
 							lastUsedAt: now,
 							diskUsage: null,
 							diskMeasuredAt: null,
+							appliedSettings: null,
 						})
 						.where(claimedComputer(row, intentId, now))
 						.returning({ id: computerTable.id }),
@@ -1111,7 +1176,7 @@ export const make = Effect.gen(function* () {
 							query((db) =>
 								db
 									.update(computerTable)
-									.set({ sleptAt, ...CLEARED_INTENT })
+									.set({ sleptAt, appliedSettings: null, ...CLEARED_INTENT })
 									.where(claimed),
 							),
 						),
@@ -1369,7 +1434,10 @@ export const make = Effect.gen(function* () {
 			yield* at.sleep(row.providerComputerId);
 			const sleptAt = yield* DateTime.nowAsDate;
 			yield* query((db) =>
-				db.update(computerTable).set({ sleptAt }).where(computerWithIntent(row, intentId)),
+				db
+					.update(computerTable)
+					.set({ sleptAt, appliedSettings: null })
+					.where(computerWithIntent(row, intentId)),
 			);
 		}).pipe(
 			Effect.catchTags({
@@ -1408,9 +1476,50 @@ export const make = Effect.gen(function* () {
 						if (!result) continue;
 						const record = yield* lease(project, holder, result.computer.id);
 						if (!record) continue;
-						yield* applyNetwork(project, result.computer, computers.forAccess(provider.access));
-						return { ...result, record } satisfies Opened;
+						const { value: ready } = yield* withComputerIntent(
+							sameComputer({
+								id: record,
+								computerProviderId: provider.id,
+								providerComputerId: result.computer.id,
+							}),
+							() => isNull(computerTable.sleptAt),
+							(row, intentId) =>
+								Effect.gen(function* () {
+									const at = computers.forAccess(provider.access);
+									const settings = yield* readSettings(project, at);
+									const nowMillis = yield* Clock.currentTimeMillis;
+									if (settingsNeedRefresh(row, settings, nowMillis)) {
+										yield* applySettings(row, intentId, result.computer, at, settings);
+									}
+									return true;
+								}).pipe(Effect.uninterruptible),
+						).pipe(Effect.catchTag("ClaimLost", () => Effect.succeed({ value: undefined })));
+						if (ready) return { ...result, record } satisfies Opened;
 					}
+				}),
+			),
+
+		checkSettings: (project, providerId, opened) =>
+			operation(
+				"checkSettings",
+				Effect.gen(function* () {
+					const provider = yield* providers.enabled(project.workspaceId);
+					if (provider?.id === providerId) {
+						const { revision } = yield* readSettings(project, computers.forAccess(provider.access));
+						const row = yield* recorded(project);
+						if (
+							row?.id === opened.record &&
+							row.computerProviderId === providerId &&
+							row.providerComputerId === opened.computer.id &&
+							row.appliedSettings?.revision === revision
+						)
+							return;
+					}
+					return yield* new Computers.Unavailable({
+						provider: provider?.access.provider ?? "unconfigured",
+						reason: userText`The computer's network settings are being updated. Try again shortly.`,
+						cause: "The computer's network settings do not match the project settings",
+					});
 				}),
 			),
 
@@ -1418,7 +1527,7 @@ export const make = Effect.gen(function* () {
 			operation(
 				"renew",
 				Effect.gen(function* () {
-					const { now, rows } = yield* transaction(
+					const rows = yield* transaction(
 						Effect.gen(function* () {
 							const rows = yield* query((db) =>
 								db
@@ -1435,7 +1544,7 @@ export const make = Effect.gen(function* () {
 									expiresAt > DateTime.toDateUtc(now) ||
 									(computer.sleptAt === null && !hasFreshIntent(computer, now)),
 							);
-							if (renewable.length === 0) return { now, rows: [] };
+							if (renewable.length === 0) return [];
 							const renewed = yield* query((db) =>
 								db
 									.update(computerLease)
@@ -1452,18 +1561,12 @@ export const make = Effect.gen(function* () {
 									.returning({ computerId: computerLease.computerId }),
 							);
 							const renewedIds = new Set(renewed.map(({ computerId }) => computerId));
-							return {
-								now,
-								rows: renewable.flatMap(({ computer }) =>
-									renewedIds.has(computer.id) ? [computer] : [],
-								),
-							};
+							return renewable.flatMap(({ computer }) =>
+								renewedIds.has(computer.id) ? [computer] : [],
+							);
 						}),
 					);
-					const nowMillis = DateTime.toEpochMillis(now);
 					for (const row of rows) {
-						const due = signInDue.get(row.projectId);
-						if (due !== undefined && due > nowMillis) continue;
 						yield* Effect.forkScoped(refreshSignIn(row));
 					}
 				}),

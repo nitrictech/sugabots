@@ -14,6 +14,7 @@ import {
 	bigint,
 	boolean,
 	check,
+	primaryKey as compositePrimaryKey,
 	foreignKey,
 	index,
 	integer,
@@ -25,7 +26,7 @@ import {
 	uuid,
 } from "drizzle-orm/pg-core";
 import { primaryKey, stamp, updatedStamp } from "../database/sql.ts";
-import { member, project, workspace } from "../workspaces/sql.ts";
+import { member, project, projectBot, workspace } from "../workspaces/sql.ts";
 
 interface EncryptedProviderHeader {
 	name: string;
@@ -220,6 +221,12 @@ export const connector = pgTable(
 		installedById: uuid("installed_by_id").references(() => member.id, { onDelete: "set null" }),
 		/** Incremented whenever the configured target or availability changes. */
 		configurationRevision: integer("configuration_revision").notNull().default(1),
+		/**
+		 * Incremented whenever `url` changes, so a bot's own connector turned on
+		 * in another project for one address stays off at every later one, even
+		 * one it had before.
+		 */
+		addressRevision: integer("address_revision").notNull().default(1),
 		/** The tools the server listed when last asked, as it described them; for GitHub, Sugabots' own. */
 		tools: jsonb("tools").$type<ConnectorTool[]>().notNull().default([]),
 		/**
@@ -263,6 +270,42 @@ export const connector = pgTable(
 			"connector_app_credential_kind_check",
 			sql`(${table.kind} = 'github') = (${table.appCredentialEncrypted} is not null)`,
 		),
+	],
+);
+
+/**
+ * One of a bot's own connectors, which live in its default project, turned on
+ * in another project the bot is in, by one of that project's managers, for the
+ * address the connector had then, as its `addressRevision` numbered it.
+ * Without a row the connector is off there, and a row of an earlier address
+ * revision leaves it off until somebody turns it on again, so moving a
+ * connector to another address, even back to an earlier one, turns it off in
+ * every project. Goes with the bot's place in the project.
+ */
+export const projectBotConnector = pgTable(
+	"project_bot_connector",
+	{
+		workspaceId: uuid("workspace_id").notNull(),
+		projectId: uuid("project_id").notNull(),
+		botId: uuid("bot_id").notNull(),
+		connectorId: uuid("connector_id").notNull(),
+		/** The connector's `addressRevision` when it was turned on; it stays on only while that is unchanged. */
+		addressRevision: integer("address_revision").notNull(),
+		createdAt: stamp("created_at"),
+	},
+	(table) => [
+		compositePrimaryKey({ columns: [table.projectId, table.connectorId] }),
+		foreignKey({
+			columns: [table.projectId, table.botId],
+			foreignColumns: [projectBot.projectId, projectBot.botId],
+			name: "project_bot_connector_project_bot_fkey",
+		}).onDelete("cascade"),
+		foreignKey({
+			columns: [table.connectorId, table.workspaceId],
+			foreignColumns: [connector.id, connector.workspaceId],
+			name: "project_bot_connector_connector_workspace_fkey",
+		}).onDelete("cascade"),
+		index("project_bot_connector_connector_id_idx").on(table.connectorId),
 	],
 );
 

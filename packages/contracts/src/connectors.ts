@@ -197,6 +197,33 @@ const restrictableConnectorSchema = Schema.Struct({
 export type RestrictableConnector = typeof restrictableConnectorSchema.Type;
 export const connectorListItemSchema = Schema.Union([connectorSchema, restrictableConnectorSchema]);
 
+/**
+ * One of a project bot's own connectors, as the project's settings show it:
+ * whether it is on in this project, where the bot may use it in the
+ * project's chats. It is off until one of the project's managers turns it on.
+ */
+export const projectBotConnectorSchema = Schema.Struct({
+	id: uuidSchema,
+	name: Schema.String,
+	kind: connectorKindSchema,
+	/**
+	 * Where the connector sends what the bot gives it, now. Null for a member
+	 * who neither manages the project nor sees the bot's own connectors.
+	 */
+	url: Schema.NullOr(Schema.String),
+	/**
+	 * Which of the connector's addresses `url` is: it goes up each time the
+	 * address changes. Turning the connector on names it, so it is turned on
+	 * only for the address its manager saw.
+	 */
+	addressRevision: Schema.Int,
+	botId: uuidSchema,
+	on: Schema.Boolean,
+	/** Turned on before its address changed, which turned it off until it is turned on again. */
+	addressChanged: Schema.Boolean,
+});
+export type ProjectBotConnector = typeof projectBotConnectorSchema.Type;
+
 /** One connector with its tools, each with what bots may do with it. */
 export const connectorWithToolsSchema = Schema.Struct({
 	...connectorSchema.fields,
@@ -389,10 +416,12 @@ export function builtInConnectorFor(url: string): BuiltInConnector | undefined {
 
 /**
  * The mark a connector is drawn with: GitHub's for a GitHub connector, a
- * built-in connector's for its server, and none, so its letters, for any other.
+ * built-in connector's for its server, and none, so its letters, for any other
+ * or one whose address isn't shown.
  */
-export function connectorMarkFor(connector: { kind: ConnectorKind; url: string }) {
-	return connector.kind === "github" ? "github" : builtInConnectorFor(connector.url)?.id;
+export function connectorMarkFor(connector: { kind: ConnectorKind; url: string | null }) {
+	if (connector.kind === "github") return "github";
+	return connector.url === null ? undefined : builtInConnectorFor(connector.url)?.id;
 }
 
 /** The host of an address, without `URL`, which the contracts run without a DOM for. */

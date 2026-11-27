@@ -7,10 +7,12 @@ import type {
 	ConnectorUpdate,
 	ConnectorWithTools,
 	NewConnector,
+	ProjectBotConnector,
 	RestrictableConnector,
 	UnsavedConnector,
 } from "@sugabots/contracts";
 import {
+	type ConnectorAddressChanged,
 	ConnectorDoesNotUseOAuth,
 	type ConnectorNameTaken,
 	ConnectorNeededNoSignIn,
@@ -23,18 +25,33 @@ import type { UrlNotAllowed } from "@sugabots/contracts/errors/providers";
 import { userText } from "@sugabots/errors";
 import { Clock, Context, Effect, Layer } from "effect";
 import { ProjectComputers } from "../../computers/project-computers.ts";
-import { type Database, serviceOperations } from "../../database/database.ts";
+import { type Database, query, serviceOperations } from "../../database/database.ts";
 import type { MemberSession } from "../../principal.ts";
 import type { CanRestrictBotsProject } from "../../proofs/can-restrict-bot.ts";
+import { mayInProjectAs, memberActing, memberReaches, reachFacts } from "../../proofs/facts.ts";
 import { proveIsMember } from "../../proofs/is-member.ts";
-import type { CanManageProject, CanReadConnectors } from "../../proofs/project-permissions.ts";
+import {
+	type CanManageProject,
+	type CanReadConnectors,
+	memberManaging,
+} from "../../proofs/project-permissions.ts";
 import type { Named } from "../../proofs/proof.ts";
-import type { CanSwitchOffConnector, ReachesConnector } from "../../proofs/reaches-connector.ts";
+import type {
+	CanSetProjectBotConnector,
+	CanSwitchOffConnector,
+	ReachesConnector,
+} from "../../proofs/reaches-connector.ts";
+import type { ReachesProject } from "../../proofs/reaches-project.ts";
 import { Secrets } from "../../secrets/secrets.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { Egress, type EgressHttpClient } from "../network/egress.ts";
 import { requireAllowedUrl } from "../tested-configuration.ts";
-import { connectorIn, connectorsIn, restrictableConnectorsIn } from "./connector-reads.ts";
+import {
+	connectorIn,
+	connectorsIn,
+	projectBotConnectorsIn,
+	restrictableConnectorsIn,
+} from "./connector-reads.ts";
 import { ConnectorSignIn } from "./connector-sign-in.ts";
 import { ConnectorStore } from "./connector-store.ts";
 import type { ConnectorTarget } from "./connector-target.ts";
@@ -52,6 +69,18 @@ import { signInStartFailure } from "./oauth.ts";
 export interface Interface {
 	/** The project's connectors, oldest first. */
 	readonly list: <P, J>(canRead: CanReadConnectors<P, J>) => Effect.Effect<Connector[]>;
+	/** The own connectors of the project's bots, each with whether it is on in the project. */
+	readonly listProjectBots: <P, J>(
+		canRead: CanReadConnectors<P, J>,
+	) => Effect.Effect<ProjectBotConnector[]>;
+	/**
+	 * Turns a project bot's own connector on in the project, for the address
+	 * numbered `addressRevision`, which must still be its address, or off.
+	 */
+	readonly setOnInProject: <P, J, K>(
+		canSet: CanSetProjectBotConnector<P, J, K>,
+		change: { readonly on: boolean; readonly addressRevision?: number | undefined },
+	) => Effect.Effect<ProjectBotConnector, ConnectorNotFound | ConnectorAddressChanged>;
 	readonly listForRestriction: <P, J>(
 		canRestrict: CanRestrictBotsProject<P, J>,
 	) => Effect.Effect<RestrictableConnector[]>;
@@ -289,6 +318,48 @@ export const make = Effect.gen(function* () {
 	return Service.of({
 		list: (canRead) =>
 			operation("list", connectorsIn(canRead.reach.workspace, canRead.reach.project.value, cipher)),
+
+		listProjectBots: (canRead) =>
+			operation(
+				"listProjectBots",
+				Effect.gen(function* () {
+					const { reach } = canRead;
+					const rows = yield* projectBotConnectorsIn(reach.workspace, reach.project.value);
+					const shownProjects = yield* botProjectsShowingAddresses(
+						reach,
+						new Set(rows.map((row) => row.botProjectId)),
+					);
+					return rows.map(({ botProjectId, shown }) =>
+						shownProjects.has(botProjectId) ? shown : { ...shown, url: null },
+					);
+				}),
+			),
+
+		setOnInProject: (canSet, { on, addressRevision }) =>
+			operation(
+				"setOnInProject",
+				Effect.gen(function* () {
+					const where = {
+						workspaceId: canSet.workspace,
+						projectId: canSet.project.value,
+						connectorId: canSet.connector.value,
+					};
+					yield* connectors.setOnInProject({
+						...where,
+						botId: canSet.bot,
+						on,
+						addressRevision,
+					});
+					// Its manager sees its address.
+					const [row] = yield* projectBotConnectorsIn(
+						where.workspaceId,
+						where.projectId,
+						where.connectorId,
+					);
+					if (!row) return yield* new ConnectorNotFound();
+					return row.shown;
+				}),
+			),
 
 		listForRestriction: (canRestrict) =>
 			operation(
@@ -532,12 +603,3 @@ const botProjectsShowingAddresses = <P, J>(
 		}
 		return shown;
 	});
-
-function supersededTest(latencyMs: number): ConnectorTestResult {
-	return {
-		superseded: true,
-		reachable: false,
-		latencyMs,
-		error: userText`The connector changed while the test was running. Test it again.`,
-	};
-}

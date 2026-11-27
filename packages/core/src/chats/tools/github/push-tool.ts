@@ -4,7 +4,6 @@ import { Computers } from "../../../computers/computers.ts";
 import { BOT_BRANCH_PREFIX } from "../../../providers/connectors/github/connected.ts";
 import { BUNDLE_REF, pushBundle } from "../../../providers/connectors/github/push.ts";
 import { type ComputerAtPlace, inComputer, type Place } from "../computer/tools.ts";
-import { readHandOff } from "../connector-hand-off.ts";
 import {
 	botBranchSchema,
 	commitSchema,
@@ -52,28 +51,25 @@ export function pushTool(
 					context,
 				);
 				if (!("bundle" in bundled)) return bundled;
-				// Bundling can take a while, so the push is proved again as it goes.
-				return readHandOff(context)(() =>
-					onRepository(path, (target) =>
-						Effect.gen(function* () {
-							const credential = yield* connected.writeCredential(target);
-							yield* pushBundle({
-								bundle: bundled.bundle,
-								commit,
-								remoteUrl: `https://github.com/${target}.git`,
-								credential,
-								branch,
-								force,
-							});
-							return {
-								status: "pushed",
-								repository: target,
-								branch,
-								commit,
-								url: `https://github.com/${target}/tree/${branch}`,
-							};
-						}),
-					),
+				return onRepository(path, (target) =>
+					Effect.gen(function* () {
+						const credential = yield* connected.writeCredential(target);
+						yield* pushBundle({
+							bundle: bundled.bundle,
+							commit,
+							remoteUrl: `https://github.com/${target}.git`,
+							credential,
+							branch,
+							force,
+						});
+						return {
+							status: "pushed",
+							repository: target,
+							branch,
+							commit,
+							url: `https://github.com/${target}/tree/${branch}`,
+						};
+					}),
 				);
 			},
 		}),

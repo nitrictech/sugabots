@@ -239,19 +239,16 @@ export const make = Effect.gen(function* () {
 				.pipe(
 					Effect.tap(({ computer }) => prepareFolders(computer, place, provider.access.provider)),
 				);
-			const opening = openOncePerTurn(provider.id, () => run(prepared, { signal: stepEnded }));
+			const opening = openOncePerTurn(() => run(prepared, { signal: stepEnded }));
 			const computer: TurnComputer = {
-				// Each call proves again that the turn may use the computer, the
-				// connectors' tools that read from it included, so a call made after
-				// the bot's computer use or its asker's standing went runs nothing there.
-				open: async () => {
-					if (!(await run(operation("forStep", canAskForComputer(principal)))))
-						throw new ComputerUseEnded();
-					return opening();
-				},
 				run,
+				open: async () => {
+					const opened = await opening();
+					await run(projectComputers.checkSettings(project, provider.id, opened));
+					return opened;
+				},
 			};
-			const browser = browserSession(run, place, turn, provider.id, browserSessions);
+			const browser = browserSession(run, place, turn);
 			yield* Effect.addFinalizer(() =>
 				Effect.tryPromise(() => browser.close()).pipe(
 					Effect.catch((cause) => Effect.logWarning("Closing a bot's browser failed", cause)),
@@ -270,7 +267,24 @@ export const make = Effect.gen(function* () {
 				note: [placeNote(place), networkNote(reach), diskNote(disk)]
 					.filter((line) => line !== undefined)
 					.join("\n\n"),
-				atPlace: { ...computer, place },
+				atPlace: {
+					...computer,
+					place,
+					open: async () => {
+						const usable = await run(
+							operation(
+								"forStep",
+								Effect.gen(function* () {
+									if (!(yield* canAskForComputer(principal))) return false;
+									const current = yield* providers.enabled(workspaceId);
+									return current?.id === provider.id;
+								}),
+							),
+						);
+						if (!usable) throw new ComputerUseEnded();
+						return computer.open();
+					},
+				},
 				signsIn: at.capabilities.credentials !== "none",
 				asksForHosts: reach.kind === "allowed-hosts-only",
 			};

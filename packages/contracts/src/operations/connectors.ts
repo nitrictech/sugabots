@@ -15,9 +15,11 @@ import {
 	connectorUpdateSchema,
 	connectorWithToolsSchema,
 	newConnectorSchema,
+	projectBotConnectorSchema,
 	unsavedConnectorSchema,
 } from "../connectors.ts";
 import {
+	ConnectorAddressChanged,
 	ConnectorDoesNotUseOAuth,
 	ConnectorNameTaken,
 	ConnectorNeededNoSignIn,
@@ -144,6 +146,40 @@ export const connectorsContracts = {
 			reason:
 				"A bot is offered a connector's tools, not its settings; offering the list waits for tools to become operations.",
 		},
+	}),
+	"connectors.listProjectBots": OperationContract.make("connectors.listProjectBots", {
+		description:
+			"List the own connectors of the bots in a project, each with whether it is on in the project.",
+		input: aProject,
+		output: Schema.Array(projectBotConnectorSchema),
+		errors: refusals,
+		changes: false,
+		http: { kind: "offered", method: "GET", path: "/projects/:projectId/bot-connectors" },
+		botLoop: managedInTheWebApp,
+	}),
+	"connectors.setOnInProject": OperationContract.make("connectors.setOnInProject", {
+		description:
+			"Turn one of a project bot's own connectors on or off in the project. Turning it on is refused once its address has changed since the manager saw it. A bot uses it in the project's chats only while it is on.",
+		input: Schema.Struct({
+			projectId: uuidSchema,
+			connectorId: uuidSchema,
+			on: Schema.Boolean,
+			/** The connector's address revision as the manager saw it; turning it off goes ahead regardless. */
+			addressRevision: Schema.optional(Schema.Int),
+		}).check(
+			Schema.makeFilter(({ on, addressRevision }) => !on || addressRevision !== undefined, {
+				message: "An address revision is required when turning a connector on",
+			}),
+		),
+		output: projectBotConnectorSchema,
+		errors: [...refusals, ConnectorNotFound, ConnectorAddressChanged],
+		changes: true,
+		http: {
+			kind: "offered",
+			method: "PUT",
+			path: "/projects/:projectId/bot-connectors/:connectorId",
+		},
+		botLoop: managedInTheWebApp,
 	}),
 	"connectors.create": OperationContract.make("connectors.create", {
 		description:

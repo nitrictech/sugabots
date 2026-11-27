@@ -62,12 +62,14 @@ ALTER TABLE "sandbox_agent_allowed_host" ADD CONSTRAINT "sandbox_agent_allowed_h
 -- Sugabots manages it, so it has no automations for a GitHub app to start, and
 -- the other bots are the ones whose calls name the connection. A `pod` whose
 -- only bot is its Personal Assistant keeps no original; the assistant gets a
--- copy below.
+-- copy below. A shared pod keeps its GitHub app for the project it becomes.
 WITH "keeper" AS (
 	SELECT DISTINCT ON ("connection"."id") "connection"."id" AS "connection_id", "agent"."id" AS "agent_id"
 	FROM "connection"
 	JOIN "agent" ON "agent"."pod_id" = "connection"."pod_id"
+	JOIN "pod" ON "pod"."id" = "connection"."pod_id"
 	WHERE "agent"."provisioned_key" IS DISTINCT FROM 'personal-assistant'
+		AND NOT ("pod"."kind" = 'shared' AND "connection"."kind" = 'github')
 	ORDER BY "connection"."id",
 		EXISTS (
 			SELECT 1 FROM "routine"
@@ -80,10 +82,8 @@ WITH "keeper" AS (
 )
 UPDATE "connection" SET "agent_id" = "keeper"."agent_id"
 FROM "keeper" WHERE "connection"."id" = "keeper"."connection_id";--> statement-breakpoint
--- A GitHub connection is its own GitHub App, so it went to that one bot. The
--- other bots' automations that it started can't be started by it any
--- more, so they're paused, showing as paused rather than silently never running,
--- until their bot has its own GitHub app and someone points the trigger at it.
+-- A GitHub trigger needs an app in its automation's project. An app that
+-- stays with a shared pod, or goes to a different bot, cannot start it.
 UPDATE "routine" SET "state" = 'paused'
 WHERE "state" = 'enabled' AND EXISTS (
 	SELECT 1 FROM "routine_trigger"
@@ -3434,6 +3434,33 @@ ALTER TABLE "project_bot_connector" ADD CONSTRAINT "project_bot_connector_connec
 INSERT INTO "project_bot_connector" ("workspace_id", "project_id", "bot_id", "connector_id", "address")
 SELECT b."workspace_id", pb."project_id", b."id", c."id", c."url"
 FROM "bot" b
+INNER JOIN "membership" m ON m."workspace_id" = b."workspace_id"
+	AND m."member_id" = b."created_by_id" AND NOT m."leaving"
+WHERE b."in_shared_pod"
+ON CONFLICT ("bot_id", "member_id") DO NOTHING;--> statement-breakpoint
+-- A bot's own connectors stay off in each project but its default one until
+-- one of that project's managers turns them on there, for the address each
+-- has then, numbered by its address revision, which every change of address
+-- raises.
+ALTER TABLE "connector" ADD COLUMN "address_revision" integer DEFAULT 1 NOT NULL;--> statement-breakpoint
+CREATE TABLE "project_bot_connector" (
+	"workspace_id" uuid NOT NULL,
+	"project_id" uuid NOT NULL,
+	"bot_id" uuid NOT NULL,
+	"connector_id" uuid NOT NULL,
+	"address_revision" integer NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "project_bot_connector_pkey" PRIMARY KEY("project_id","connector_id")
+);
+--> statement-breakpoint
+CREATE INDEX "project_bot_connector_connector_id_idx" ON "project_bot_connector" ("connector_id");--> statement-breakpoint
+ALTER TABLE "project_bot_connector" ADD CONSTRAINT "project_bot_connector_project_bot_fkey" FOREIGN KEY ("project_id","bot_id") REFERENCES "project_bot"("project_id","bot_id") ON DELETE CASCADE;--> statement-breakpoint
+ALTER TABLE "project_bot_connector" ADD CONSTRAINT "project_bot_connector_connector_workspace_fkey" FOREIGN KEY ("connector_id","workspace_id") REFERENCES "connector"("id","workspace_id") ON DELETE CASCADE;--> statement-breakpoint
+-- A `shared` `pod`'s bots used their own connectors in the `pod`, so each
+-- stays on in the private project the `pod` became.
+INSERT INTO "project_bot_connector" ("workspace_id", "project_id", "bot_id", "connector_id", "address_revision")
+SELECT b."workspace_id", pb."project_id", b."id", c."id", c."address_revision"
+FROM "bot" b
 INNER JOIN "project_bot" pb ON pb."bot_id" = b."id"
 INNER JOIN "project" p ON p."id" = pb."project_id" AND p."default_of_bot_id" IS NULL
 INNER JOIN "project" own ON own."default_of_bot_id" = b."id"
@@ -3476,26 +3503,3 @@ CREATE TABLE "event_retention" (
 );
 --> statement-breakpoint
 ALTER TABLE "computer" ADD COLUMN "applied_settings" jsonb;
---> statement-breakpoint
-ALTER TABLE "computer_provider" ADD COLUMN "configuration_revision" integer DEFAULT 0 NOT NULL;
---> statement-breakpoint
-ALTER TABLE "event_retention" DROP CONSTRAINT "event_retention_singleton";--> statement-breakpoint
-ALTER TABLE "event_retention" ADD COLUMN "stream" text;--> statement-breakpoint
-ALTER TABLE "event_retention" DROP COLUMN "singleton";--> statement-breakpoint
-ALTER TABLE "event_retention" ADD PRIMARY KEY ("stream");
---> statement-breakpoint
-ALTER TABLE "connector" ADD COLUMN "tool_definitions_fingerprint" text;
---> statement-breakpoint
-ALTER TABLE "turn" ADD COLUMN "brief_recipient_bot_ids" uuid[];
---> statement-breakpoint
-ALTER TABLE "tool_call" ADD COLUMN "approval_closed_because" text;
---> statement-breakpoint
-UPDATE "tool_call"
-SET "approval_closed_because" = CASE "error"
-	WHEN 'Turn cancelled' THEN 'botStopped'
-	WHEN 'Turn interrupted' THEN 'botStopped'
-	WHEN 'Withdrawn: a new message reached the bot before this was decided' THEN 'newMessage'
-	ELSE 'withdrawn'
-END
-WHERE "approval_status" = 'denied' AND "decided_at" IS NULL AND "finished_at" IS NOT NULL
-	AND "error" IS NOT NULL;

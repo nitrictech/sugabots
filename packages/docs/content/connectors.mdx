@@ -18,33 +18,30 @@ connectors just as a project does.
 
 In its own chats, a bot uses its own connectors. In a project's chat, it uses
 the project's connectors, and those of its own that the project has turned
-on. If a project connector and a bot's own connector have the same
-tool-name prefix, the project's connector takes precedence.
-When a bot [asks another for help](/docs/chats#bots-asking-bots),
+on. When both have a connector with the same name, the project's is the one
+it uses. When a bot [asks another for help](/docs/chats#bots-asking-bots),
 the other bot answers in the same chat, with the project's connectors and
 those of its own the project has turned on.
 
 ## A bot's own connectors in a project
 
-A bot's own connectors start off in each project it's added to. The workspace's
-owner and admins can turn on each connector for that project. While it's on, the
-bot can send the connector what it reads in the project's chats.
+A bot's own connectors are off in every project it's added to until someone
+who manages that project turns them on there. While one is on, the bot can
+send that connector what it reads in the project's chats, so whoever manages
+the project decides where its work may go, not whoever set the bot up.
 
-To turn on a connector, the workspace's owner or an admin opens the project's
-**Connectors**, expands the bot under **Its bots' own**, checks where the
-connector sends data, and turns it on. Anyone who can talk to the bot in the
-project can then ask it to use the connector, subject to their role and the
-tool's access setting.
+Open the project's **Connectors**. Under **Its bots' own**, each bot lists its
+connectors and whether each is on. Those who manage the project, and those who
+can see the bot's own connectors, also see the address each sends data to.
+Turn one on to let the bot use it in the project's chats, or off to stop it.
+While it's on, the bot uses it for anyone who talks to it in the project's
+chats, including members who can't open the bot's own chats.
 
-This also applies to tools from the bot's own GitHub app. Opening the bot's
-connector settings requires permission on the bot itself.
-
-Changing a connector's address or server turns it off in every project it was
-turned on for, even if the address later changes back. The workspace's owner
-and admins can check the new address and turn it on again for each project. If
-the address changed after you opened the page, check the new address before
-trying again. Someone who manages the bot's connectors may need to sign in
-to the connector again.
+If someone changes a connector's address, it turns off in every project until
+someone who manages each project turns it on again, even if the address later
+changes back. Turning one on is refused if its address changed after you
+opened the page, so a connector never starts sending a project's work
+somewhere its manager didn't see.
 
 ## Who manages them
 
@@ -141,9 +138,7 @@ A project has at most one GitHub app, since its computer can be signed in to
 only one account there. A bot working in a project's chat uses the project's
 GitHub app. If the project has none, the bot can use its own GitHub app if
 it's [turned on for that project](#a-bots-own-connectors-in-a-project).
-The project's computer uses its own app for read-only Git sign-in. A shared
-project converted during the upgrade can also keep its
-[previous Git sign-in](/docs/upgrading-to-projects#what-changes).
+The project's computer uses the project's own GitHub app for read-only Git sign-in.
 
 ## Look after it
 
