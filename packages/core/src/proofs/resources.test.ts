@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { WEB_FETCH_TOOL, WEB_SEARCH_TOOL } from "@sugabots/contracts/operations/web";
 import { eq, sql } from "drizzle-orm";
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
 	addMembership,
@@ -33,7 +33,6 @@ import { SearchProviderStore } from "../providers/search-providers/search-provid
 import { Web } from "../providers/web/web.ts";
 import { unimplemented } from "../testing.ts";
 import { proveCanRestrictBotsProject } from "./can-restrict-bot.ts";
-import { type ComputerUse, proveCanUseComputer } from "./can-use-computer.ts";
 import { proveCanUseConnector } from "./can-use-connector.ts";
 import { proveCanUseWeb } from "./can-use-web.ts";
 import { proveInWorkspace } from "./in-workspace.ts";
