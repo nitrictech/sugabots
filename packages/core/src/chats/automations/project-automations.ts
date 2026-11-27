@@ -52,7 +52,7 @@ import type {
 import { processLayer, Tier } from "../../tiers.ts";
 import { ChatStore } from "../store/store.ts";
 import { type FenceRefusal, holdTurnOf } from "../turns/turns.ts";
-import type { RoutineInput, Scope } from "./automation.ts";
+import { findSoleRoutineId, type RoutineInput, type Scope } from "./automation.ts";
 import { automationsOf, projectRunsPage, restrictableAutomations } from "./automation-view.ts";
 import { makeAcceptWebhook, type WebhookAnswer } from "./automation-webhooks.ts";
 import { type Defined, makeAutomationWrites } from "./automation-writes.ts";
@@ -101,14 +101,15 @@ export interface Interface {
 		| AutomationRepositoryNotConnected
 	>;
 	/**
-	 * Makes the automation `approved.input` describes, with its routine on the
-	 * project's time zone, `timeZone`, which the server reads, not the caller.
+	 * Creates the automation and routine in the time zone bound to `approved`.
 	 */
 	readonly createWithRoutine: <P, J, X>(
 		canManage: CanManageProject<P, J>,
 		approved: Approved<P, X, [J], "automations.createWithRoutine">,
-		timeZone: string,
-	) => Effect.Effect<Automation, AutomationNameTaken | InvalidRoutineSchedule | ToolWriteRefusal>;
+	) => Effect.Effect<
+		Automation,
+		ApprovalNeeded | AutomationNameTaken | InvalidRoutineSchedule | FenceRefusal
+	>;
 	/**
 	 * Changes an automation's own settings. Pausing it stops its routines;
 	 * enabling it again sets when each runs next from now.
@@ -120,16 +121,17 @@ export interface Interface {
 		member: IsMember<P>,
 		input: AutomationUpdate,
 	) => Effect.Effect<Defined, AutomationNotFound | AutomationNameTaken | InvalidRoutineSchedule>;
+	readonly findSoleRoutineId: <P, J, A>(
+		target: ReachesProjectAutomation<P, J, A>,
+	) => Effect.Effect<string | null, TriggerSetInSettings>;
 	/**
-	 * Changes the automation as `approved.input` says, a new routine on the
-	 * project's time zone, `timeZone`, which the server reads, not the caller.
+	 * Updates the automation and applies a routine change in the time zone bound to `approved`.
 	 */
 	readonly updateInChat: <P, J, A, X>(
 		canManage: CanManageProject<P, J>,
 		automation: Named<A, string>,
 		target: ReachesProjectAutomation<P, J, A>,
 		approved: Approved<P, X, [J, A], "automations.updateInChat">,
-		timeZone: string,
 	) => Effect.Effect<
 		Automation,
 		| ApprovalNeeded
@@ -297,8 +299,10 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		createWithRoutine: (canManage, approved, timeZone) => {
+		createWithRoutine: (canManage, approved) => {
 			const { name, instructions, routineExpression } = approved.input;
+			const timeZone = approved.resolvedTargets?.routineTimeZone;
+			if (!timeZone) return Effect.fail(new ApprovalNeeded());
 			return operation(
 				"createWithRoutine",
 				writes.createWithRoutine(
@@ -309,7 +313,7 @@ export const make = Effect.gen(function* () {
 					},
 					{ name, instructions },
 					cronRoutine(routineExpression, timeZone),
-					holdApprovedTurn(canManage, approved),
+					holdTurnOf(approved.principal.value),
 				),
 			);
 		},
@@ -317,20 +321,18 @@ export const make = Effect.gen(function* () {
 		update: (_canManage, automation, target, _member, input) =>
 			operation("update", writes.update(scopeOf(target, automation.value), input, Effect.void)),
 
-		updateInChat: (_canManage, automation, target, approved, timeZone) => {
+		findSoleRoutineId: (target) =>
+			operation("findSoleRoutineId", findSoleRoutineId(target.automation.value)),
+
+		updateInChat: (_canManage, automation, target, approved) => {
 			const { name, instructions, paused, routineExpression } = approved.input;
 			const input: AutomationUpdate = {
 				name,
 				instructions,
 				state: paused === undefined ? undefined : paused ? "paused" : "enabled",
 			};
-			const routine =
-				routineExpression === undefined ? undefined : cronRoutine(routineExpression, timeZone);
 			const scope = scopeOf(target, automation.value);
 			const fence = holdTurnOf(approved.principal.value);
-			const update = routine
-				? writes.updateWithSoleRoutine(scope, input, routine, fence)
-				: writes.update(scope, input, fence);
 			return operation(
 				"updateInChat",
 				Effect.gen(function* () {
@@ -404,6 +406,7 @@ export const make = Effect.gen(function* () {
 					scopeOf(target, automation.value),
 					canRun.member.actor.memberId,
 					requestId,
+					canRun.mayResumeAfterFailures,
 				),
 			),
 
@@ -433,11 +436,6 @@ function scopeOf<J>(
 
 function projectOf<J>(reach: { workspace: string; project: Named<J, string> }) {
 	return { id: reach.project.value, workspaceId: reach.workspace };
-}
-
-/** A routine on the cron `expression`, in the time zone `timezone`. */
-function cronRoutine(expression: string, timezone: string): RoutineInput {
-	return { kind: "routine", schedule: { repeat: "cron", expression }, timezone };
 }
 
 /** A routine on the cron `expression`, in the time zone `timezone`. */

@@ -672,16 +672,15 @@ export const projectAutomationsServiceMistakes = named(
 			yield* automationsService.create(reach, member, settings);
 
 			// @ts-expect-error TS2740 [from type 'Approved<NameA, unknown, [NameB], "automations.createWithRoutine">'] Creating an automation with a routine requires approval for that call.
-			yield* automationsService.createWithRoutine(canManage, member, routine.timezone);
+			yield* automationsService.createWithRoutine(canManage, member);
 
-			const { timezone } = routine;
 			// @ts-expect-error TS2740 [from type 'Approved<NameA, unknown, [NameB, NameC], "automations.updateInChat">'] Changing an automation from a chat requires approval for that call.
-			yield* automationsService.updateInChat(canManage, automation, target, member, timezone);
+			yield* automationsService.updateInChat(canManage, automation, target, member);
 
 			yield* automationsService.create(canManage, member, settings);
 
 			// An automation run with the proof that its project may be managed, not that a run may be started there.
-			// @ts-expect-error TS2345 [Argument of type 'CanManageProject<NameA, NameB>' is not assignable to parameter of type 'CanRunAutomations<NameA, NameB>']
+			// @ts-expect-error TS2741 [Property 'mayResumeAfterFailures' is missing in type 'CanManageProject<NameA, NameB>']
 			yield* automationsService.run(canManage, automation, target, "request");
 
 			// An automation changed at will by an admin who may only switch it off.
@@ -1085,10 +1084,10 @@ export const computerUseMistakes = named(
 				// @ts-expect-error TS2740 [from type 'Approved<NameA, unknown, [NameC], "computers.runCommand">']
 				yield* turnComputers.runCommand(step, canUse);
 
-					// A host request read back with the reach of the chat, not the proof the bot may use its computer.
-					const reach = yield* proveRealReachesChat(principal, chat);
-					// @ts-expect-error TS2739 [from type 'CanUseChatComputer<NameA, NameC>'] Chat reach does not prove permission to read a computer request.
-					yield* computerNetwork.requestedHost(reach, approved);
+				// A host request read back with the reach of the chat, not the proof the bot may use its computer.
+				const reach = yield* proveRealReachesChat(principal, chat);
+				// @ts-expect-error TS2739 [from type 'CanUseChatComputer<NameA, NameC>'] Chat reach does not prove permission to read a computer request.
+				yield* computerNetwork.requestedHost(reach, approved);
 
 				yield* turnComputers.runCommand(step, approved);
 				yield* computerNetwork.requestedHost(
