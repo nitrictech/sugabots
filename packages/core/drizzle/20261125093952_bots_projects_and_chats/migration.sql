@@ -112,43 +112,16 @@ SELECT
 FROM "connection"
 JOIN "agent" ON "agent"."pod_id" = "connection"."pod_id" AND "agent"."id" IS DISTINCT FROM "connection"."agent_id"
 WHERE "connection"."kind" <> 'github';--> statement-breakpoint
-CREATE TABLE "github_uninstall" (
-	"id" uuid PRIMARY KEY DEFAULT uuidv7(),
-	"workspace_id" uuid NOT NULL,
-	"connector_id" uuid NOT NULL,
-	"app_id" bigint NOT NULL,
-	"installation_id" bigint,
-	"app_credential_encrypted" text NOT NULL,
-	"attempts" integer DEFAULT 0 NOT NULL,
-	"next_attempt_at" timestamp with time zone DEFAULT now() NOT NULL
-);
---> statement-breakpoint
-CREATE INDEX "github_uninstall_due_idx" ON "github_uninstall" ("next_attempt_at","id");
---> statement-breakpoint
--- ## Deleted GitHub connectors uninstall
--- A GitHub connector is the only record of its app's installation, and of the
--- key that uninstalls it, so deleting one whose app was made, however it goes
--- (on its own, or with its project, bot or workspace), queues the uninstall,
--- which the scheduler makes at GitHub once it commits. Only the database sees
--- every route. One with no installation recorded may still have been
--- installed before GitHub sent its member back, so its uninstall names none,
--- and GitHub is asked for the app's installations.
-CREATE FUNCTION queue_deleted_github_installations() RETURNS trigger
-LANGUAGE plpgsql AS $$
-BEGIN
-	INSERT INTO "github_uninstall" ("workspace_id", "connector_id", "app_id", "installation_id", "app_credential_encrypted")
-	SELECT "workspace_id", "id", ("settings"->>'appId')::bigint, ("settings"->>'installationId')::bigint, "app_credential_encrypted"
-	FROM deleted_connectors
-	WHERE "kind" = 'github'
-		AND "app_credential_encrypted" IS NOT NULL;
-	RETURN NULL;
-END;
-$$;--> statement-breakpoint
-CREATE TRIGGER connector_github_uninstall
-AFTER DELETE ON "connection"
-REFERENCING OLD TABLE AS deleted_connectors
-FOR EACH STATEMENT EXECUTE FUNCTION queue_deleted_github_installations();
---> statement-breakpoint
+-- Copied OAuth tokens would refresh each other away, so every OAuth connection
+-- signs in again, the kept one too.
+UPDATE "connection" SET "oauth_encrypted" = NULL, "oauth_state" = NULL WHERE "auth_kind" = 'oauth';--> statement-breakpoint
+-- A `personal` `pod` with no bots leaves its connections nobody to belong to.
+-- A `shared` one's stay with their `pod`, which becomes a project under the
+-- same id and takes them over (see "Projects own resources" below), as its
+-- computer does.
+DELETE FROM "connection" USING "pod"
+WHERE "connection"."agent_id" IS NULL AND "pod"."id" = "connection"."pod_id"
+	AND "pod"."kind" = 'personal';--> statement-breakpoint
 ALTER TABLE "connection" ALTER COLUMN "pod_id" DROP NOT NULL;--> statement-breakpoint
 UPDATE "connection" SET "pod_id" = NULL WHERE "agent_id" IS NOT NULL;--> statement-breakpoint
 CREATE TEMP TABLE "default_project_allowed_host" ON COMMIT DROP AS
@@ -2570,24 +2543,32 @@ DELETE FROM "lane" WHERE "subject" IN (SELECT "chat_id"::text FROM "collaboratio
 DELETE FROM "lane_request" WHERE "lane_key" IN (
 	SELECT "key" FROM "lane" WHERE "subject" IN (SELECT "chat_id"::text FROM "collaboration_move")
 );--> statement-breakpoint
--- The work still going on there ends, as cancelling a turn ends it: its
--- unfinished tool calls fail, a pending approval is denied, and its reply stops.
+-- The new bot loop can't resume these checkpoints. End each active turn, its
+-- unfinished calls and its reply. Also end any unfinished work in chats being
+-- folded into their parent. Waiting workflows are stopped by the cancel sweep.
 UPDATE "tool_call" SET
 	"status" = 'failed',
 	"approval_status" = CASE WHEN "approval_status" = 'pending' THEN 'denied' ELSE "approval_status" END,
 	"error" = 'Turn cancelled',
 	"finished_at" = now()
-WHERE "chat_id" IN (SELECT "chat_id" FROM "collaboration_move")
-	AND "status" IN ('running', 'awaiting_approval');--> statement-breakpoint
+WHERE "status" IN ('running', 'awaiting_approval') AND (
+	"turn_id" IN (SELECT "id" FROM "turn" WHERE "status" IN ('running', 'waiting'))
+	OR "chat_id" IN (SELECT "chat_id" FROM "collaboration_move")
+);--> statement-breakpoint
 UPDATE "message" SET "status" = 'cancelled'
-WHERE "chat_id" IN (SELECT "chat_id" FROM "collaboration_move") AND "status" = 'writing';--> statement-breakpoint
+WHERE "status" = 'writing' AND (
+	"turn_id" IN (SELECT "id" FROM "turn" WHERE "status" IN ('running', 'waiting'))
+	OR "chat_id" IN (SELECT "chat_id" FROM "collaboration_move")
+);--> statement-breakpoint
 UPDATE "turn" SET
 	"status" = 'cancelled',
 	"interrupt_requested" = true,
 	"checkpoint" = NULL,
 	"finished_at" = now()
-WHERE "chat_id" IN (SELECT "chat_id" FROM "collaboration_move")
-	AND "status" IN ('running', 'waiting');--> statement-breakpoint
+WHERE "status" IN ('running', 'waiting');--> statement-breakpoint
+-- A failed turn waiting to run again starts from nothing, so discard any
+-- checkpoint left by a turn that already ended.
+UPDATE "turn" SET "checkpoint" = NULL WHERE "checkpoint" IS NOT NULL;--> statement-breakpoint
 UPDATE "message" SET "chat_id" = moved."target_chat_id"
 FROM "collaboration_move" moved WHERE "message"."chat_id" = moved."chat_id";--> statement-breakpoint
 UPDATE "turn" SET "chat_id" = moved."target_chat_id"
@@ -2786,32 +2767,6 @@ ALTER TABLE "connector" ADD COLUMN "enabled" boolean DEFAULT true NOT NULL;
 -- A turn takes one model request a step, and records which step made each of
 -- its tool calls. Calls made before have none.
 ALTER TABLE "tool_call" ADD COLUMN "step" integer;--> statement-breakpoint
--- A turn running or waiting now kept a checkpoint the bot loop can no longer
--- carry on from, so it ends as cancelled, as cancelling a turn ends it: its
--- unfinished tool calls fail, a pending approval is denied, and its reply
--- stops. Its workflow, once it resumes, finds the turn ended and frees its
--- lane; one waiting for approvals is told to stop by the sweep for lost
--- cancels, as the turn is marked as asked to stop.
-UPDATE "tool_call" SET
-	"status" = 'failed',
-	"approval_status" = CASE WHEN "approval_status" = 'pending' THEN 'denied' ELSE "approval_status" END,
-	"error" = 'Turn cancelled',
-	"finished_at" = now()
-WHERE "status" IN ('running', 'awaiting_approval')
-	AND "turn_id" IN (SELECT "id" FROM "turn" WHERE "status" IN ('running', 'waiting'));--> statement-breakpoint
-UPDATE "message" SET "status" = 'cancelled'
-WHERE "status" = 'writing'
-	AND "turn_id" IN (SELECT "id" FROM "turn" WHERE "status" IN ('running', 'waiting'));--> statement-breakpoint
-UPDATE "turn" SET
-	"status" = 'cancelled',
-	"interrupt_requested" = true,
-	"checkpoint" = NULL,
-	"finished_at" = now()
-WHERE "status" IN ('running', 'waiting');--> statement-breakpoint
--- A failed turn waiting to run again starts from nothing, so its old
--- checkpoint goes too.
-UPDATE "turn" SET "checkpoint" = NULL WHERE "checkpoint" IS NOT NULL;
---> statement-breakpoint
 -- ## Turns carry an execution number
 -- Each turn counts its executions: its authenticator raises the number each
 -- time the turn starts or resumes, and the bot loop's writes for an older
