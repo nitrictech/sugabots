@@ -1,6 +1,6 @@
-import type { Automation, AutomationTriggerInput, Bot } from "@sugabots/contracts";
+import type { Automation, AutomationTriggerInput, Bot, ProjectChatList } from "@sugabots/contracts";
 import { automationTriggers, type TestAutomationTrigger } from "@sugabots/contracts/testing";
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
 // A menu is portalled to the body, so reaching it means `screen` rather than the story's canvas.
 import { expect, screen, userEvent, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
@@ -87,6 +87,10 @@ const signups = placed(7, "New signup triage", linearHandler, {
 	deliveryIdHeader: null,
 	auth: { kind: "basic", username: "sugabots" },
 });
+const deployCheck = placed(19, "Deploy check", oncall, {
+	kind: "webhook",
+	auth: { kind: "bearer" },
+});
 const standups = placed(8, "Standup notes", oncall, {
 	kind: "routine",
 	schedule: {
@@ -123,6 +127,32 @@ const pullRequestReviews = placed(10, "Pull request reviews", oncall, {
 	repository: "acme/web",
 	events: ["pull_request_opened", "pull_request_review"],
 });
+const PREVIOUS_GITHUB_CONNECTOR_ID = "0199b0f2-6a4e-7c1d-9a52-3c5e1f2d4b6b";
+const migratedRepository = placed(12, "Review web changes", oncall, {
+	kind: "github",
+	connectorId: PREVIOUS_GITHUB_CONNECTOR_ID,
+	repository: "acme/web",
+	events: ["pull_request_review"],
+});
+
+function migratedRepositoryAnswers() {
+	const item = { ...migratedRepository };
+	return [
+		...automationsAnswer([item]),
+		http.put(
+			`${API}/projects/:projectId/automations/${item.automation.id}/triggers/:triggerId`,
+			async ({ request }) => {
+				const { trigger } = (await request.json()) as { trigger: AutomationTriggerInput };
+				if (trigger.kind !== "github") return HttpResponse.json({}, { status: 400 });
+				item.automation = {
+					...item.automation,
+					triggers: automationTriggers(item.automation.id, trigger),
+				};
+				return HttpResponse.json({ automation: item.automation, secrets: [] });
+			},
+		),
+	];
+}
 
 /** Each project's GitHub app, installed on `acme`, working on `acme/web` and `acme/infra`. */
 const projectRepositories = [
@@ -216,13 +246,14 @@ function automationsAnswer(items: BotsAutomation[]) {
 							title: automation.name,
 							createdAt: automation.createdAt,
 							updatedAt: automation.updatedAt,
-							hostBotId: bot.id,
+							projectId: automation.projectId,
+							botId: bot.id,
 							automationId: automation.id,
 						},
 						mentionsYou: false,
 						status: { failing: false, latestRun: null },
 					})),
-			}),
+			} satisfies ProjectChatList),
 		),
 		http.get(`${API}/chats/:chatId`, ({ params }) => {
 			const one = items.find((item) => feedId(item) === params.chatId);
@@ -460,7 +491,9 @@ export const Webhook = meta.story({
 			await dialog.findByText(new RegExp(`/webhooks/triggers/${incidentIntake.automation.id}$`)),
 		).toBeInTheDocument();
 		await expect(dialog.getByRole("button", { name: "Auth: HMAC" })).toBeInTheDocument();
-		await expect(dialog.getByLabelText("Delivery ID header")).toBeInTheDocument();
+		await expect(
+			dialog.getByRole("button", { name: "Delivery ID: Every call runs" }),
+		).toBeInTheDocument();
 		await expect(dialog.getByLabelText("Header")).toHaveValue("X-Signature");
 		const secret = await dialog.findByLabelText("Signing secret");
 		await expect(secret).toHaveValue("whsec_Jx7KpQ2mVt9RbL4nYc8WfD3hGs6AzE1u");
@@ -469,15 +502,114 @@ export const Webhook = meta.story({
 	},
 });
 
-/** A delivery header is saved independently of auth; clearing it lets every call run. */
+/** Source and Auth stay locked while the saved secret loads. */
+export const WebhookSecretLoading = meta.story({
+	globals: { ...PHONE, theme: "light" },
+	beforeEach({ msw }) {
+		msw.use(
+			http.get(
+				`${API}/projects/:projectId/automations/${incidentIntake.automation.id}/triggers/:triggerId/secret`,
+				() => delay("infinite"),
+			),
+		);
+	},
+	render: () => <StoryApp path={feedPath(incidentIntake)} />,
+	play: async ({ canvas }) => {
+		const dialog = within(await openFirstTrigger(canvas));
+		await expect(dialog.getByRole("status")).toHaveTextContent("Loading…");
+		await expect(dialog.getByRole("button", { name: "Source: Generic" })).toBeDisabled();
+		await expect(dialog.getByRole("button", { name: "Auth: HMAC" })).toBeDisabled();
+		await expect(dialog.getByRole("button", { name: "Done" })).toBeEnabled();
+	},
+});
+
+/** An automation manager can replace a signing secret they can't see after an upgrade. */
+export const RestrictedMigratedWebhook = meta.story({
+	globals: { ...PHONE, theme: "light" },
+	beforeEach({ msw }) {
+		const secretPath = `${API}/projects/:projectId/automations/${incidentIntake.automation.id}/triggers/:triggerId/secret`;
+		const message =
+			"Only the workspace owner and admins can see this webhook secret. Anyone who manages the automation can replace it.";
+		let replacement: string | undefined;
+		msw.use(
+			...automationsAnswer([incidentIntake]),
+			http.get(secretPath, () =>
+				replacement === undefined
+					? HttpResponse.json(
+							{
+								_tag: "Forbidden",
+								message,
+								error: {
+									_tag: "WebhookSecretRestricted",
+									userMessage: message,
+									isRetryable: false,
+								},
+							},
+							{ status: 403 },
+						)
+					: HttpResponse.json({ kind: "set", secret: replacement }),
+			),
+			http.post(secretPath, async ({ request }) => {
+				const { secret } = (await request.json()) as { secret: string };
+				replacement = secret;
+				return HttpResponse.json({ secret });
+			}),
+			...appHandlers({ role: "editor" }),
+		);
+	},
+	render: () => <StoryApp path={feedPath(incidentIntake)} />,
+	play: async ({ canvas, userEvent }) => {
+		const dialog = within(await openFirstTrigger(canvas));
+		const note = await dialog.findByText(/Anyone who manages the automation can replace it/);
+		await waitFor(() => expect(note).toBeVisible());
+		const secret = dialog.getByLabelText("Signing secret");
+		await expect(secret).toHaveValue("");
+		const replacement = "whsec_M2ca9iV54QkY8zG7rC31ALpF";
+		await userEvent.type(secret, replacement);
+		await userEvent.tab();
+		await waitFor(() => expect(note).not.toBeInTheDocument());
+		await expect(dialog.getByLabelText("Signing secret")).toHaveValue(replacement);
+	},
+});
+
+/** A bearer webhook needs a new token before its authentication can change. */
+export const LegacyBearerWebhook = meta.story({
+	beforeEach({ msw }) {
+		const secretPath = `${API}/projects/:projectId/automations/${deployCheck.automation.id}/triggers/:triggerId/secret`;
+		msw.use(
+			...automationsAnswer([deployCheck]),
+			http.get(secretPath, () => HttpResponse.json({ kind: "legacy" })),
+			http.post(secretPath, async ({ request }) => {
+				const { secret } = (await request.json()) as { secret: string };
+				return HttpResponse.json({ secret });
+			}),
+		);
+	},
+	render: () => <StoryApp path={feedPath(deployCheck)} />,
+	play: async ({ canvas, userEvent }) => {
+		const dialog = within(await openFirstTrigger(canvas));
+		const legacyNote = await dialog.findByText(/Enter a new token before changing Auth or Source/);
+		await waitFor(() => expect(legacyNote).toBeVisible());
+		await expect(dialog.getByRole("button", { name: "Auth: Bearer" })).toBeDisabled();
+		await expect(dialog.getByRole("button", { name: "Source: Generic" })).toBeDisabled();
+		const token = dialog.getByLabelText("Token");
+		await expect(token).toHaveValue("");
+		await userEvent.type(token, "whsec_R4fT2yH7pN1bG9vJ6kQ3");
+		await userEvent.tab();
+		await waitFor(() => expect(dialog.getByRole("button", { name: "Auth: Bearer" })).toBeEnabled());
+		await expect(dialog.getByRole("button", { name: "Source: Generic" })).toBeEnabled();
+	},
+});
+
+/** A webhook can switch among automatic detection, a named header, and running every call. */
 export const DeliveryIdHeader = meta.story({
 	beforeEach({ msw }) {
 		let automation: Automation = {
 			...incidentIntake.automation,
-			triggers: incidentIntake.automation.triggers.map((trigger) => ({
-				...trigger,
-				deliveryIdHeader: "Idempotency-Key",
-			})),
+			triggers: automationTriggers(incidentIntake.automation.id, {
+				kind: "webhook",
+				auth: { kind: "hmac", header: "X-Signature", algorithm: "sha256", encoding: "hex" },
+			}),
 		};
 		const item = { ...incidentIntake, automation };
 		msw.use(
@@ -487,11 +619,23 @@ export const DeliveryIdHeader = meta.story({
 				async ({ request, params }) => {
 					const { trigger: input } = (await request.json()) as { trigger: AutomationTriggerInput };
 					if (input.kind !== "webhook") return HttpResponse.json({}, { status: 400 });
+					const { deliveryIdHeader, ...settings } = input;
 					automation = {
 						...automation,
 						triggers: automation.triggers.map((trigger) =>
 							trigger.kind === "webhook" && trigger.id === params.triggerId
-								? { ...trigger, ...input }
+								? {
+										...trigger,
+										...settings,
+										deliveryIdHeader:
+											deliveryIdHeader === undefined
+												? trigger.deliveryIdHeader
+												: typeof deliveryIdHeader === "string"
+													? deliveryIdHeader
+													: deliveryIdHeader === null
+														? null
+														: undefined,
+									}
 								: trigger,
 						),
 					};
@@ -505,10 +649,19 @@ export const DeliveryIdHeader = meta.story({
 	play: async ({ canvas, userEvent }) => {
 		const dialog = within(await openFirstTrigger(canvas));
 		await dialog.findByLabelText("Signing secret");
+		await userEvent.click(dialog.getByRole("button", { name: "Delivery ID: Automatic detection" }));
+		await userEvent.click(await screen.findByRole("menuitemradio", { name: "Use a header" }));
 		const field = await dialog.findByLabelText("Delivery ID header");
+		await waitFor(() => expect(field).toBeEnabled());
 		await expect(field).toHaveValue("Idempotency-Key");
 		await userEvent.clear(field);
 		await userEvent.type(field, "X-Request-Id{Enter}");
+		await waitFor(async () => {
+			const saved = dialog.getByLabelText("Delivery ID header");
+			await expect(saved).not.toBe(field);
+			await expect(saved).toBeEnabled();
+			await expect(saved).toHaveValue("X-Request-Id");
+		});
 		await userEvent.keyboard("{Escape}");
 		const updated = within(await openFirstTrigger(canvas));
 		await updated.findByLabelText("Signing secret");
@@ -517,11 +670,22 @@ export const DeliveryIdHeader = meta.story({
 		);
 		await userEvent.clear(updated.getByLabelText("Delivery ID header"));
 		await userEvent.tab();
-		await expect(updated.getByRole("button", { name: "Auth: HMAC" })).toBeInTheDocument();
+		const everyCall = await updated.findByRole("button", { name: "Delivery ID: Every call runs" });
+		await waitFor(() => expect(everyCall).toBeEnabled());
+		await userEvent.click(everyCall);
+		await userEvent.click(
+			await screen.findByRole("menuitemradio", { name: "Automatic detection" }),
+		);
+		const automatic = await updated.findByRole("button", {
+			name: "Delivery ID: Automatic detection",
+		});
+		await waitFor(() => expect(automatic).toBeEnabled());
 		await userEvent.keyboard("{Escape}");
 		const reopened = within(await openFirstTrigger(canvas));
 		await reopened.findByLabelText("Signing secret");
-		await waitFor(() => expect(reopened.getByLabelText("Delivery ID header")).toHaveValue(""));
+		await expect(
+			reopened.getByRole("button", { name: "Delivery ID: Automatic detection" }),
+		).toBeInTheDocument();
 	},
 });
 
@@ -551,7 +715,9 @@ export const SourceMenu = meta.story({
 	render: () => <StoryApp path={feedPath(incidentIntake)} />,
 	play: async ({ canvas, userEvent }) => {
 		const dialog = within(await openFirstTrigger(canvas));
-		await userEvent.click(await dialog.findByRole("button", { name: "Source: Generic" }));
+		const source = await dialog.findByRole("button", { name: "Source: Generic" });
+		await waitFor(() => expect(source).toBeEnabled());
+		await userEvent.click(source);
 		const menu = await screen.findByRole("menu");
 		for (const source of ["Generic", "GitHub", "Stripe", "Slack", "Linear"]) {
 			await expect(within(menu).getByRole("menuitemradio", { name: source })).toBeInTheDocument();
@@ -603,6 +769,54 @@ export const RepositoryTrigger = meta.story({
 			await dialog.findByRole("switch", { name: "A pull request is reviewed" }),
 		).toBeChecked();
 		await expect(dialog.getByRole("switch", { name: "Checks fail" })).not.toBeChecked();
+	},
+});
+
+/** An upgraded trigger still shows its repository and lets members change events without a new app. */
+export const RepositoryFromPreviousApp = meta.story({
+	globals: { ...PHONE, theme: "light" },
+	beforeEach({ msw }) {
+		msw.use(
+			...migratedRepositoryAnswers(),
+			http.get(`${API}/projects/:projectId/connectors`, () => HttpResponse.json([])),
+		);
+	},
+	render: () => <StoryApp path={feedPath(migratedRepository)} />,
+	play: async ({ canvas, userEvent }) => {
+		const dialog = within(await openFirstTrigger(canvas));
+		await waitFor(() => expect(dialog.getByText(/previous GitHub app/)).toBeVisible());
+		await expect(dialog.getByText("acme/web")).toBeVisible();
+		await expect(dialog.getByRole("link", { name: "Connectors page" })).toBeVisible();
+		await expect(dialog.getByRole("switch", { name: "A pull request is reviewed" })).toBeChecked();
+		await userEvent.click(dialog.getByRole("switch", { name: "Checks fail" }));
+		await userEvent.click(dialog.getByRole("button", { name: "Save" }));
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		const reopened = within(await openFirstTrigger(canvas));
+		await waitFor(() => expect(reopened.getByText(/previous GitHub app/)).toBeVisible());
+		await expect(reopened.getByRole("switch", { name: "Checks fail" })).toBeChecked();
+	},
+});
+
+/** The current repository is shown separately when the bot has another app, even for the same repository. */
+export const RepositoryFromPreviousAppWithReplacement = meta.story({
+	globals: { theme: "dark" },
+	beforeEach({ msw }) {
+		msw.use(...migratedRepositoryAnswers(), ...projectRepositories);
+	},
+	render: () => <StoryApp path={feedPath(migratedRepository)} />,
+	play: async ({ canvas, userEvent }) => {
+		const dialog = within(await openFirstTrigger(canvas));
+		await waitFor(() => expect(dialog.getByText(/previous GitHub app/)).toBeVisible());
+		await expect(dialog.getByText("Current repository")).toBeVisible();
+		await expect(dialog.getByRole("switch", { name: "A pull request is reviewed" })).toBeChecked();
+		await waitFor(() => expect(dialog.getByText(/Pick one of .* to switch apps/)).toBeVisible());
+		await expect(dialog.getByRole("button", { name: "acme/web" })).toBeVisible();
+		await userEvent.click(dialog.getByRole("switch", { name: "Checks fail" }));
+		await userEvent.click(dialog.getByRole("button", { name: "Save" }));
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		const reopened = within(await openFirstTrigger(canvas));
+		await waitFor(() => expect(reopened.getByText(/previous GitHub app/)).toBeVisible());
+		await expect(reopened.getByRole("switch", { name: "Checks fail" })).toBeChecked();
 	},
 });
 
