@@ -207,7 +207,8 @@ export const make = Effect.gen(function* () {
 			}
 			const turn = { ...prepared, turnId: running.turn.value, executionNumber: running.execution };
 			const { setting } = turn;
-			const { workspace: workspaceId, chat: chatId, project: projectId } = running;
+			const { workspace: workspaceId, chat: chatId } = running;
+			const { projectId } = setting;
 			const botId = principal.bot;
 			const webEnabled = (yield* searchProviders.resolve(workspaceId)) !== undefined;
 			const computer = yield* turnComputers.forStep(principal, {

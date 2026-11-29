@@ -1958,7 +1958,6 @@
 				"ApprovalNeeded": 403,
 				"ApprovalRefused": 403,
 				"BotNotPublic": 400,
-				"PersonalBotInProject": 400,
 				"ProjectSlugTaken": 409,
 				"ResourceHidden": 404,
 				"TurnEnded": 409,

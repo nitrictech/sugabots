@@ -100,11 +100,10 @@ export function NewProjectDialog({
 						<LeadBotPicker value={leadBotId} onChange={setLeadBotId} />
 					</SettingsControlRow>
 					<SettingsControlRow label="Who can join">
-						<RadioGroup
-							aria-label="Who can join"
-							value={visibility}
-							onChange={setVisibility}
-						/>
+						<RadioGroup aria-label="Who can join" value={visibility} onValueChange={setVisibility}>
+							<RadioGroupItem value="public">Anyone</RadioGroupItem>
+							<RadioGroupItem value="private">Invited only</RadioGroupItem>
+						</RadioGroup>
 					</SettingsControlRow>
 					<SettingsControlRow label="Colour">
 						<ProjectColourPicker value={color} onChange={setChosenColor} />

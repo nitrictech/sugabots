@@ -114,7 +114,7 @@ export const turnFacts = (db: Executor, turnId: string) =>
 			workspace: row.workspace,
 			bot: row.bot,
 			status: row.status,
-			 executionNumber: row.executionNumber,
+			executionNumber: row.executionNumber,
 			reason: row.reason,
 			project: row.project,
 			inOwnChats: row.defaultOfBot === row.bot,

@@ -830,16 +830,19 @@ function VisibilityChoice({
 	onChange: (value: BotVisibility) => void;
 }) {
 	return (
-		<SegmentedControl
-			label="Who can see it"
-			options={[
-				{ value: "public", label: "Public" },
-				{ value: "personal", label: "Only me" },
-			]}
+		<RadioGroup
+			aria-label="Who can see it"
 			value={value}
-			onChange={onChange}
+			onValueChange={onChange}
 			className="w-full"
-		/>
+		>
+			<RadioGroupItem value="public" className="flex-1">
+				Public
+			</RadioGroupItem>
+			<RadioGroupItem value="personal" className="flex-1">
+				Only me
+			</RadioGroupItem>
+		</RadioGroup>
 	);
 }
 

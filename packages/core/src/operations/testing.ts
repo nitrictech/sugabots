@@ -167,7 +167,7 @@ export async function servedRegistry(over: ServedOver = {}): Promise<{
 	return {
 		longRunning,
 		call: (principal, name, input) =>
-			runOn(withClock(operations[name](principal, input, { kind: "request" }))),
+			runOnPostgres(withClock(operations[name](principal, input, { kind: "request" }))),
 		follow: (principal, name, input) =>
 			runOnPostgres(
 				Effect.gen(function* () {

@@ -29,7 +29,8 @@ export const proveRunsTurn = <P, T>(principal: Named<P, Principal>, turnId: Name
 			db.select({ status: turn.status }).from(turn).where(eq(turn.id, acting.turn)).limit(1),
 		);
 		if (!found) return yield* hidden;
-		if (!(ACTIVE_TURN_STATUSES as readonly string[]).includes(found.status)) return yield* new TurnEnded();
+		if (!(ACTIVE_TURN_STATUSES as readonly string[]).includes(found.status))
+			return yield* new TurnEnded();
 		const proof: RunsTurn<P, T> = RunsTurnProof.prove([principal, turnId], {
 			principal,
 			turn: turnId,

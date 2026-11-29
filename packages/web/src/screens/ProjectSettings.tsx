@@ -11,7 +11,7 @@ import { type ReactNode, useState } from "react";
 import { useBots } from "@/lib/bots.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { botSettingsLink, projectBotsLink, projectMembersLink, projectsLink } from "@/lib/links.ts";
-import { formatCount, listNames } from "@/lib/name-list.ts";
+import { formatCount } from "@/lib/name-list.ts";
 import { projectHeadcount } from "@/lib/project-headcount.ts";
 import {
 	useDeleteProject,
@@ -52,7 +52,7 @@ import {
 	SettingsRowAlert,
 	SettingsValue,
 } from "@/ui/settings-page.tsx";
-import { Toggle } from "@/ui/toggle.tsx";
+import { Switch } from "@/ui/switch.tsx";
 
 /** Which of a project's settings pages is open: its own, its members, or its bots. */
 export type ProjectSettingsSection = "general" | "members" | "bots";
@@ -138,13 +138,6 @@ function ProjectDetails({ project }: { project: Project }) {
 	const [confirmingDelete, setConfirmingDelete] = useState(false);
 	const [confirmingPublic, setConfirmingPublic] = useState(false);
 	const isPublic = project.visibility === "public";
-	// The server refuses to make a project with private bots public, so the switch says so first.
-	const projectBots = useProjectBots(project.id).data ?? [];
-	const privateBotNames = projectBots
-		.filter((bot) => bot.visibility === "private")
-		.map((bot) => bot.name);
-	const publicBlocked = !isPublic && privateBotNames.length > 0;
-	const visibilitySubId = useId();
 	const remove = useDeleteProject();
 	const router = useRouter();
 	const { leaveForPage } = useLeave();
@@ -219,20 +212,15 @@ function ProjectDetails({ project }: { project: Project }) {
 					<SettingsRow
 						label="Public"
 						sub={
-							<span id={visibilitySubId}>
-								{isPublic
-									? "Listed for everyone in the workspace to join"
-									: publicBlocked
-										? privateBotsHoldReason(privateBotNames)
-										: "Only members added to it can see it"}
-							</span>
+							isPublic
+								? "Listed for everyone in the workspace to join"
+								: "Only members added to it can see it"
 						}
 						trailing={
 							<Switch
 								checked={isPublic}
-								disabled={updateDetails.isPending || publicBlocked}
+								disabled={updateDetails.isPending}
 								aria-label={isPublic ? "Make private" : "Make public"}
-								aria-describedby={visibilitySubId}
 								onCheckedChange={(on) => {
 									if (on) {
 										setConfirmingPublic(true);
@@ -297,10 +285,6 @@ function ProjectDetails({ project }: { project: Project }) {
 }
 
 /** Why a project with private bots can't be made public, and what to do first. */
-function privateBotsHoldReason(names: readonly string[]) {
-	const one = names.length === 1;
-	return `Only members added to it can see it. It can't be public while ${listNames(names)} ${one ? "is a private bot" : "are private bots"} in it: take ${one ? "it" : "them"} out first, choosing another lead bot if needed.`;
-}
 
 /**
  * The bots added to the project, which answer there when mentioned, with

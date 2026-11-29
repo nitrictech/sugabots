@@ -15,7 +15,7 @@ import {
 } from "../authentication/seed.test-support.ts";
 import { connector, projectMember, toolCall, turn } from "../database/schema.ts";
 import { closeDatabase, onDatabase, runOnPostgres } from "../database/testing.ts";
-import { ApprovalCheckReached, type Call } from "../operations/operation.ts";
+import type { Call } from "../operations/operation.ts";
 import type { Principal } from "../principal.ts";
 import {
 	type ApprovalRule,

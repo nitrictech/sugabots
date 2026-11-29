@@ -59,7 +59,8 @@ export const make = Effect.gen(function* () {
 					if (project === null) {
 						return yield* new TurnUnavailable({ turn: turnId, reason: "inNoProject" });
 					}
-					const admitted = facts.executionNumber > 0 || (yield* query((db) => turnReachesChat(db, facts)));
+					const admitted =
+						facts.executionNumber > 0 || (yield* query((db) => turnReachesChat(db, facts)));
 					const asker = askerOf(facts);
 					if (asker !== undefined) {
 						return authenticated.botForAsker({

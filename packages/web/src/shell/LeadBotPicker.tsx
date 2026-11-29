@@ -22,17 +22,11 @@ function useLeadableBots(): readonly Bot[] {
  */
 export function LeadBotPicker({
 	value,
-	currentLead,
 	onChange,
 	disabled = false,
 }: {
 	/** The lead bot's id; null while none is chosen. */
 	value: string | null;
-	/**
-	 * The lead bot as the project lists it, so it shows even when it is a
-	 * private bot the viewer doesn't reach and so can't pick.
-	 */
-	currentLead?: Bot;
 	onChange: (botId: string) => void;
 	disabled?: boolean;
 }) {

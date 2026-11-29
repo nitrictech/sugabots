@@ -136,16 +136,18 @@ function BotRow({
 					? usable
 						? "Your Personal Assistant"
 						: whoseBot(bot, "Personal Assistant")
-					: [
-							bot.visibility === "personal"
-								? usable
-									? "Personal"
-									: whoseBot(bot, "personal bot")
-								: null,
-							bot.description,
-						]
-							.filter(Boolean)
-							.join(" · ") || undefined
+					: (bot.visibility !== "public" || bot.description) && (
+							<SpacedText
+								parts={[
+									bot.visibility === "personal"
+										? usable
+											? "Personal"
+											: whoseBot(bot, "personal bot")
+										: null,
+									bot.description,
+								]}
+							/>
+						)
 			}
 			trailing={
 				!usable ? null : onPin ? (

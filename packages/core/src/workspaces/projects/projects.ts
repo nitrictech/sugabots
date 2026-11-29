@@ -77,7 +77,7 @@ export interface Interface {
 		approved: Approved<P, X, [W, B], "projects.create">,
 	) => Effect.Effect<
 		Project,
-		UnusableProjectName | ProjectSlugTaken | BotNotPublic | PersonalBotInProject | ToolWriteRefusal,
+		UnusableProjectName | ProjectSlugTaken | BotNotPublic | FenceRefusal,
 		Transaction
 	>;
 	/**

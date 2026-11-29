@@ -1082,21 +1082,22 @@ export const computerUseMistakes = named(
 
 				// A command run on the computer another principal may use, with this one's approval.
 				// @ts-expect-error TS2345 [Argument of type 'CanUseChatComputer<NameB, NameC>' is not assignable to parameter of type 'CanUseChatComputer<NameA, NameC>']
-				yield* turnComputers.runCommand(otherUses, approved);
+				yield* turnComputers.runCommand(otherUses, approved, command);
 
 				// A command run with no proof that the call may run.
-				// @ts-expect-error TS2740 [from type 'Approved<NameA, unknown, [NameC], "computers.runCommand">']
-				yield* turnComputers.runCommand(canUse, canUse);
+				// @ts-expect-error TS2739 [from type 'Approved<NameA, unknown, [NameC], "computers.runCommand">']
+				yield* turnComputers.runCommand(canUse, canUse, command);
 
 				// A host request read back with the reach of the chat, not the proof the bot may use its computer.
 				const reach = yield* proveRealReachesChat(principal, chat);
 				// @ts-expect-error TS2739 [from type 'CanUseChatComputer<NameA, NameC>'] Chat reach does not prove permission to read a computer request.
-				yield* computerNetwork.requestedHost(reach, approved);
+				yield* computerNetwork.requestedHost(reach, approved, "example.com");
 
-				yield* turnComputers.runCommand(canUse, approved);
+				yield* turnComputers.runCommand(canUse, approved, command);
 				yield* computerNetwork.requestedHost(
 					canUse,
 					yield* proveComputerRequestApproved(principal, call, host, canUse),
+					"example.com",
 				);
 			}),
 		),
