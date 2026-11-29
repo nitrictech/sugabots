@@ -49,6 +49,9 @@ export const client = {
 			pin: vi.fn(),
 			unpin: vi.fn(),
 			createAssistant: vi.fn(),
+			listMembers: vi.fn(),
+			addMember: vi.fn(),
+			removeMember: vi.fn(),
 		},
 		projects: {
 			list: vi.fn(),
@@ -110,6 +113,7 @@ export const client = {
 		},
 		connectors: {
 			list: vi.fn(),
+			listProjectBots: vi.fn(),
 			create: vi.fn(),
 			get: vi.fn(),
 			update: vi.fn(),

@@ -9,6 +9,7 @@ import {
 	appHandlers,
 	connectorHandlers,
 	StoryApp,
+	storyMember,
 	storyModel,
 } from "../story-app.test-support.tsx";
 import { personalBot } from "./BotRestrictions.test-support.ts";
@@ -147,7 +148,12 @@ const meta = preview.meta({
 	tags: ["ai-generated"],
 	parameters: { layout: "fullscreen" },
 	beforeEach({ msw }) {
-		msw.use(...appHandlers({ models, bots }));
+		msw.use(
+			http.get(`${API}/workspaces/:workspace/search-provider/web-access`, () =>
+				HttpResponse.json({ enabled: false }),
+			),
+			...appHandlers({ models, bots }),
+		);
 	},
 	render: () => <StoryApp path={cardPath} />,
 });
@@ -195,8 +201,9 @@ export const Avatar = meta.story({
 
 /** The model, chosen in its profile from the models switched on for the workspace, each by its provider, the one in use checked. */
 export const ModelPage = meta.story({
-	play: async ({ canvas }) => {
-		await userEvent.click(await canvas.findByRole("button", { name: "Model: Claude Sonnet" }));
+	play: async ({ canvas, userEvent }) => {
+		const model = await canvas.findByRole("button", { name: "Model: Claude Sonnet" });
+		await userEvent.click(model);
 		const menu = await screen.findByRole("menu");
 		await expect(within(menu).getByRole("menuitemradio", { name: /^GPT-5/ })).toHaveAttribute(
 			"aria-checked",
@@ -206,6 +213,190 @@ export const ModelPage = meta.story({
 			within(menu).getByRole("menuitemradio", { name: /^Claude Sonnet/ }),
 		).toHaveAttribute("aria-checked", "true");
 		await expect(within(menu).getByText("OpenAI")).toBeInTheDocument();
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+		await expect(model).toHaveFocus();
+	},
+});
+
+/** Growth Desk made private, with its members invited by whoever reaches it. */
+const privateBots = bots.map((bot) =>
+	bot.id === growthDesk.id
+		? {
+				...bot,
+				visibility: "private" as const,
+				permissions: { ...bot.permissions, manageMembers: true },
+			}
+		: bot,
+);
+
+/** A member Growth Desk's members invited, whom they may take out again. */
+const invited = {
+	memberId: "0199a3a0-0000-7000-8000-0000000000e2",
+	name: "Ana Lee",
+	email: "ana@example.com",
+	image: null,
+	removable: true,
+};
+
+/**
+ * A private bot's settings: Private chosen, saying who sees it, and its
+ * Members, with Add members and each one but an admin removable.
+ */
+export const PrivateBotMembers = meta.story({
+	beforeEach({ msw }) {
+		msw.use(
+			http.get(`${API}/bots/:botId/members`, () =>
+				HttpResponse.json([
+					{
+						memberId: "0199a3a0-0000-7000-8000-0000000000d2",
+						name: "Sam Rivera",
+						email: "sam@example.com",
+						image: null,
+						removable: false,
+					},
+					invited,
+				]),
+			),
+			...appHandlers({ models, bots: privateBots }),
+		);
+	},
+	play: async ({ canvas }) => {
+		const visibility = await canvas.findByRole("radiogroup", { name: "Visibility" });
+		await expect(within(visibility).getByRole("radio", { name: "Private" })).toBeChecked();
+		await expect(
+			canvas.getByText(/^Only its members can see it and talk to it/),
+		).toBeInTheDocument();
+		await expect(await canvas.findByRole("heading", { name: "Members" })).toBeInTheDocument();
+		await expect(await canvas.findByText(invited.name)).toBeInTheDocument();
+		await expect(
+			canvas.getByRole("button", { name: `Remove ${invited.name}` }),
+		).toBeInTheDocument();
+		await expect(canvas.queryByRole("button", { name: "Remove Sam Rivera" })).toBeNull();
+		await expect(canvas.getByRole("button", { name: "Add members" })).toBeInTheDocument();
+	},
+});
+
+/**
+ * Making a public bot private asks first, saying who will see it and that it
+ * leaves the public projects it is in.
+ */
+export const MakingPrivate = meta.story({
+	play: async ({ canvas, userEvent }) => {
+		const visibility = await canvas.findByRole("radiogroup", { name: "Visibility" });
+		await userEvent.click(within(visibility).getByRole("radio", { name: "Private" }));
+		const dialog = await within(document.body).findByRole("dialog", {
+			name: `Make ${growthDesk.name} private?`,
+		});
+		await expect(
+			within(dialog).getByText(/It will leave every public project it's in/),
+		).toBeInTheDocument();
+		await expect(within(dialog).getByRole("button", { name: "Make private" })).toBeInTheDocument();
+	},
+});
+
+/**
+ * Making a bot private is refused while it leads a public project: the
+ * confirmation stays open and says which project needs another lead bot.
+ */
+export const MakingPrivateWhileLeading = meta.story({
+	beforeEach({ msw }) {
+		const refusal = `${growthDesk.name} leads ${revenue.name}. Choose another lead bot for it first.`;
+		msw.use(
+			http.patch(`${API}/bots/:botId`, () =>
+				HttpResponse.json(
+					{
+						_tag: "Conflict",
+						message: refusal,
+						error: { _tag: "LeadsProjects", userMessage: refusal, isRetryable: false },
+					},
+					{ status: 409 },
+				),
+			),
+		);
+	},
+	play: async ({ canvas, userEvent }) => {
+		const visibility = await canvas.findByRole("radiogroup", { name: "Visibility" });
+		await userEvent.click(within(visibility).getByRole("radio", { name: "Private" }));
+		const dialog = await within(document.body).findByRole("dialog", {
+			name: `Make ${growthDesk.name} private?`,
+		});
+		await userEvent.click(within(dialog).getByRole("button", { name: "Make private" }));
+		await expect(
+			await within(dialog).findByText(/Choose another lead bot for it first/),
+		).toBeInTheDocument();
+	},
+});
+
+/**
+ * Making a private bot public asks first, saying everyone will see it and that
+ * its invited members are removed, so making it private again starts over.
+ */
+export const MakingPublic = meta.story({
+	beforeEach({ msw }) {
+		msw.use(...appHandlers({ models, bots: privateBots }));
+	},
+	play: async ({ canvas, userEvent }) => {
+		const visibility = await canvas.findByRole("radiogroup", { name: "Visibility" });
+		await userEvent.click(within(visibility).getByRole("radio", { name: "Public" }));
+		const dialog = await within(document.body).findByRole("dialog", {
+			name: `Make ${growthDesk.name} public?`,
+		});
+		await expect(within(dialog).getByText(/Its invited members are removed/)).toBeInTheDocument();
+		await expect(within(dialog).getByRole("button", { name: "Make public" })).toBeInTheDocument();
+	},
+});
+
+/** A viewer, who may not change the bot, reads its visibility rather than choosing it. */
+export const VisibilityForViewer = meta.story({
+	beforeEach({ msw }) {
+		msw.use(
+			...appHandlers({
+				models,
+				role: "viewer",
+				bots: bots.map((bot) => ({
+					...bot,
+					permissions: { ...bot.permissions, update: false, delete: false },
+				})),
+			}),
+		);
+	},
+	play: async ({ canvas }) => {
+		await expect(
+			await canvas.findByText(/^Everyone in the workspace can talk to this public bot/),
+		).toBeInTheDocument();
+		await expect(canvas.queryByRole("radiogroup", { name: "Visibility" })).toBeNull();
+		await expect(canvas.getByText("Public")).toBeInTheDocument();
+	},
+});
+
+/** A member of a private bot may take themselves out, after a word that they'll lose it. */
+export const RemovingYourself = meta.story({
+	beforeEach({ msw }) {
+		msw.use(
+			http.get(`${API}/bots/:botId/members`, () =>
+				HttpResponse.json([
+					{
+						memberId: storyMember.id,
+						name: storyMember.name,
+						email: storyMember.email,
+						image: null,
+						removable: true,
+					},
+					invited,
+				]),
+			),
+			...appHandlers({ models, bots: privateBots }),
+		);
+	},
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(await canvas.findByRole("button", { name: "Remove yourself" }));
+		const dialog = await within(document.body).findByRole("dialog", {
+			name: `Remove yourself from ${growthDesk.name}?`,
+		});
+		await expect(
+			within(dialog).getByText(/You'll lose access to this bot's own chats and files/),
+		).toBeInTheDocument();
 	},
 });
 
