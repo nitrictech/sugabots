@@ -27,7 +27,7 @@ import {
 	useTurnAdmission,
 	whoActs,
 } from "./facts.ts";
-import { defineProof, type Named, type Proof } from "./proof.ts";
+import { defineProof, type Named, named, type Proof } from "./proof.ts";
 
 export interface ReachesEnabledConnector<P, K> extends Proof<"ReachesEnabledConnector", [P, K]> {
 	readonly principal: Named<P, Principal>;
@@ -329,6 +329,42 @@ type ListedTool = {
 		readonly defaultAccess?: ConnectorAccess;
 	};
 };
+
+type OfferedConnectorTool = {
+	readonly connectorId: string;
+	readonly connectorRevision: number;
+	readonly remoteToolName: string;
+	readonly access: ConnectorAccess;
+	readonly described: ListedTool["described"];
+};
+
+export const filterAvailableConnectorTools = <P, Tool extends OfferedConnectorTool>(
+	principal: Named<P, Principal>,
+	tools: Readonly<Record<string, Tool>>,
+) =>
+	Effect.gen(function* () {
+		const byConnector = Map.groupBy(
+			Object.entries(tools).filter(([, offered]) => offered.access !== "off"),
+			([, offered]) => offered.connectorId,
+		);
+		const available = yield* Effect.forEach(byConnector, ([id, offers]) =>
+			named(id, (connector) =>
+				connectorReach(principal, connector).pipe(
+					Effect.map((facts) =>
+						offers.filter(([, offered]) => {
+							const use = checkToolUse(facts, offered.remoteToolName, {
+								revision: offered.connectorRevision,
+								described: offered.described,
+							});
+							return Result.isSuccess(use) && use.success.access !== "off";
+						}),
+					),
+					Effect.orElseSucceed(() => []),
+				),
+			),
+		);
+		return Object.fromEntries(available.flat());
+	});
 
 function checkToolUse(
 	{ row, mayWrite }: Pick<Effect.Success<ReturnType<typeof connectorReach>>, "row" | "mayWrite">,
