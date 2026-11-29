@@ -6,6 +6,7 @@ import type {
 	ConnectorUpdate,
 	ConnectorWithTools,
 	NewConnector,
+	ProjectBotConnector,
 	ToolCallPart,
 	UnsavedConnector,
 } from "@sugabots/contracts";
@@ -59,6 +60,54 @@ function connectorListQuery(projectId: string) {
 			Effect.runPromise(client.api.connectors.list({ params: { projectId } }), { signal }),
 	});
 }
+
+/**
+ * The own connectors of a project's bots, each with whether it is on in the
+ * project, where a bot uses one only while it is.
+ */
+export function useProjectBotConnectors(projectId: string, enabled = true) {
+	return useQuery({
+		queryKey: projectBotConnectorsKey(projectId),
+		enabled,
+		queryFn: ({ signal }) =>
+			Effect.runPromise(client.api.connectors.listProjectBots({ params: { projectId } }), {
+				signal,
+			}),
+	});
+}
+
+/**
+ * Turns a project bot's own connector on or off in the project, for the
+ * address revision shown. When its address changed meanwhile, the server
+ * refuses, and the list is read again to show the new address.
+ */
+export function useSetProjectBotConnectorOn(projectId: string) {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: ({
+			connectorId,
+			on,
+			addressRevision,
+		}: {
+			connectorId: string;
+			on: boolean;
+			addressRevision: number;
+		}) =>
+			Effect.runPromise(
+				client.api.connectors.setOnInProject({
+					params: { projectId, connectorId },
+					payload: { on, addressRevision },
+				}),
+			),
+		onSuccess: (changed) =>
+			queryClient.setQueryData<ProjectBotConnector[]>(projectBotConnectorsKey(projectId), (rows) =>
+				rows?.map((row) => (row.id === changed.id ? changed : row)),
+			),
+		onError: () => queryClient.invalidateQueries({ queryKey: projectBotConnectorsKey(projectId) }),
+	});
+}
+
+const projectBotConnectorsKey = (projectId: string) => ["projectBotConnectors", projectId];
 
 /** One connector with its tools, without the server's descriptions of them. */
 export function useConnectorWithTools(projectId: string, connectorId: string) {
@@ -143,11 +192,7 @@ export function useApprovalConnector(
 	const project = projectId ?? (botId ? defaultProjects.get(botId) : undefined);
 	const enabled = Boolean(project && binding);
 	const { data: projectConnectors } = useQuery({ ...connectorListQuery(project ?? ""), enabled });
-	const botProject = botId ? defaultProjects.get(botId) : undefined;
-	const { data: botConnectors } = useQuery({
-		...connectorListQuery(botProject ?? ""),
-		enabled: Boolean(binding && botProject && botProject !== project),
-	});
+	const { data: botConnectors } = useProjectBotConnectors(project ?? "", enabled);
 	if (!binding) return undefined;
 
 	const connector =
