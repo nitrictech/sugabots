@@ -66,6 +66,8 @@ export function closedApprovalMessage(call: ToolCallPart, botName: string): stri
 			return `This approval was closed because the connector or its tool settings changed. Ask ${botName} to try again.`;
 		case "connectorOff":
 			return "This approval was closed because the connector or its tool is now off. The workspace's owner or an admin can turn a connector back on for a project. In a bot's own chats, whoever manages the bot can turn its connector back on. If only the tool is off, whoever manages the connector can change its access in the connector's settings.";
+		case "computerTargetChanged":
+			return `This approval was closed because the computer ${botName} wanted to use changed. Ask ${botName} to try again.`;
 		case "automationRemoved":
 			return "This approval was closed because the automation was removed.";
 		case "botCanNoLongerJoinProject":
@@ -78,6 +80,12 @@ export function closedApprovalMessage(call: ToolCallPart, botName: string): stri
 			return "This approval was closed because the project was deleted or can no longer be joined.";
 		case "toolSwitchedOff":
 			return `This approval was closed because the tool is now off. Whoever manages ${botName} can turn it back on in its settings.`;
+		case "computerUseChanged":
+			return `This approval was closed because ${botName} can no longer use the computer. Whoever manages ${botName} can turn computer use back on in its settings.`;
+		case "noComputerProvider":
+			return "This approval was closed because the workspace has no enabled computer provider. The workspace's owner or an admin can turn one on.";
+		case "hostBlocked":
+			return "This approval was closed because the workspace now blocks the requested host. The workspace's owner or an admin can unblock it.";
 		case "withdrawn":
 		case undefined:
 			return "No longer waiting for approval.";

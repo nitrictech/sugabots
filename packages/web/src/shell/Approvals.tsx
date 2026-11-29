@@ -179,6 +179,7 @@ function WaitingCard({ request }: { request: ApprovalRequest }) {
 			<div className="ml-9 min-w-0 max-md:ml-0">
 				<ApprovalDestination
 					botName={bot.name}
+					browserUrl={call.approval?.browserUrl}
 					gitHub={call.approval?.gitHub}
 					briefDestination={call.approval?.briefDestination}
 					routineChange={call.approval?.routineChange}

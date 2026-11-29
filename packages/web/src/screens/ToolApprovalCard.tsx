@@ -115,6 +115,7 @@ export function ToolApprovalCard({
 				<div className="min-w-0 md:ml-8">
 					<ApprovalDestination
 						botName={bot.name}
+						browserUrl={call.approval?.browserUrl}
 						gitHub={call.approval?.gitHub}
 						briefDestination={call.approval?.briefDestination}
 						routineChange={call.approval?.routineChange}
@@ -157,6 +158,7 @@ export function ToolApprovalCard({
 			</div>
 			<ReviewSheet
 				input={call.input}
+				browserUrl={call.approval?.browserUrl}
 				gitHub={call.approval?.gitHub}
 				briefDestination={call.approval?.briefDestination}
 				routineChange={call.approval?.routineChange}
@@ -321,6 +323,7 @@ type RoutineChange = NonNullable<ToolCallPart["approval"]>["routineChange"];
 
 export function ApprovalDestination({
 	botName,
+	browserUrl,
 	gitHub,
 	briefDestination,
 	routineChange,
@@ -330,12 +333,14 @@ export function ApprovalDestination({
 	waiting,
 }: {
 	botName: string;
+	browserUrl?: string | undefined;
 	gitHub?: ApprovalGitHub | undefined;
 	briefDestination?: BriefDestination;
 	routineChange?: RoutineChange;
 	routineTimeZone?: string | undefined;
 	connectorUrl?: string | null | undefined;
 	connectorChanged?: boolean | undefined;
+	/** Whether the request still waits for an answer, which the browser note is about. */
 	waiting?: boolean | undefined;
 }) {
 	if (waiting && connectorChanged) {
@@ -346,9 +351,10 @@ export function ApprovalDestination({
 			</p>
 		);
 	}
+	const address = browserUrl ?? connectorUrl;
 	const gitHubLines = gitHub && (gitHub.baseBranch || gitHub.reviewCommit);
 	const routineMessage = routineChangeMessage(routineChange);
-	if (!connectorUrl && !gitHubLines && !briefDestination && !routineMessage && !routineTimeZone)
+	if (!address && !gitHubLines && !briefDestination && !routineMessage && !routineTimeZone)
 		return null;
 	return (
 		<div className="space-y-1 pb-1.5 text-muted-foreground text-xs wrap-anywhere">
@@ -362,7 +368,17 @@ export function ApprovalDestination({
 			{routineTimeZone && (
 				<p className="m-0">Runs in the {timeZonePlace(routineTimeZone)} time zone.</p>
 			)}
-			{connectorUrl && <p className="m-0">Sends to {connectorUrl}</p>}
+			{address && (
+				<p className="m-0">
+					{browserUrl ? "On the page" : "Sends to"} {address}
+				</p>
+			)}
+			{browserUrl && waiting && (
+				<p className="m-0">
+					Allowing this lets {botName} act anywhere on this page, which may change before you
+					decide.
+				</p>
+			)}
 			{gitHub?.baseBranch && <p className="m-0">Base branch {gitHub.baseBranch}</p>}
 			{gitHub?.reviewCommit && (
 				<p className="m-0">Reviews commit {gitHub.reviewCommit.slice(0, 7)}</p>
@@ -391,6 +407,7 @@ const FOLDED_CLASSES_ON_PHONE =
  */
 function ReviewSheet({
 	input,
+	browserUrl,
 	gitHub,
 	briefDestination,
 	routineChange,
@@ -405,6 +422,7 @@ function ReviewSheet({
 	children,
 }: {
 	input: ToolCallPart["input"];
+	browserUrl: string | undefined;
 	gitHub: ApprovalGitHub | undefined;
 	briefDestination: BriefDestination;
 	routineChange: RoutineChange;
@@ -445,6 +463,7 @@ function ReviewSheet({
 						<ReviewHeading step={step} bot={bot} headingId={headingId} />
 						<ApprovalDestination
 							botName={bot.name}
+							browserUrl={browserUrl}
 							gitHub={gitHub}
 							briefDestination={briefDestination}
 							routineChange={routineChange}
