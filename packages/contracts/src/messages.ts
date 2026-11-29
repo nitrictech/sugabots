@@ -309,6 +309,7 @@ export const toolCallPartSchema = Schema.Struct({
 			decidedByName: Schema.NullOr(Schema.String),
 			decidedAt: Schema.NullOr(isoTimestampSchema),
 			closedBecause: Schema.optional(approvalClosureReasonSchema),
+			browserUrl: Schema.optional(Schema.String),
 			gitHub: Schema.optional(
 				Schema.Struct({
 					repositoryId: Schema.String,

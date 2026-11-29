@@ -6,6 +6,7 @@ import type { ConnectorToolsUnavailable } from "@sugabots/contracts/errors/conne
 import { ApprovalNeeded, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { asSchema } from "ai";
 import { Context, Duration, Effect, Layer, Option } from "effect";
+import { withComputerApproval } from "../../chats/tools/computer/tools.ts";
 import { ConnectorCatalog, type OfferedTool } from "../../chats/tools/connector-catalog.ts";
 import { withRecordedCall } from "../../chats/tools/recorded-call.ts";
 import { buildCatalog } from "../../chats/tools/tool-search/catalog.ts";
@@ -40,6 +41,7 @@ export interface Interface {
 		| {
 				revision: number;
 				described: OfferedTool["described"];
+				usesComputer: boolean;
 				resolveApprovalTargets?: OfferedTool["resolveApprovalTargets"];
 		  }
 		| undefined;
@@ -180,6 +182,7 @@ export function from(discovery: ConnectorCatalog.Interface): Interface {
 				tool && {
 					revision: tool.connectorRevision,
 					described: tool.described,
+					usesComputer: tool.usesComputer?.(input.arguments) ?? false,
 					resolveApprovalTargets: tool.resolveApprovalTargets,
 				}
 			);
@@ -234,13 +237,24 @@ export function from(discovery: ConnectorCatalog.Interface): Interface {
 					call.kind !== "toolCall"
 				)
 					return yield* new ResourceHidden({ resource: "connector" });
+				if (
+					approved.decidedBy !== null &&
+					offered.usesComputer?.(approved.input.arguments) &&
+					!approved.computer
+				) {
+					return yield* new ApprovalNeeded();
+				}
+				const context = withComputerApproval(
+					withRecordedCall(undefined, call.toolCall, approved.resolvedTargets),
+					approved.computer,
+				);
 				return yield* Effect.tryPromise({
 					try: async (signal) =>
 						execute(approvedTool.arguments, {
 							toolCallId: approved.sdkToolCallId ?? call.toolCall,
 							messages: [],
 							abortSignal: signal,
-							context: withRecordedCall(undefined, call.toolCall, approved.resolvedTargets),
+							context,
 						}),
 					catch: (cause) => cause,
 				}).pipe(

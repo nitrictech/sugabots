@@ -88,6 +88,7 @@ import type { UploadSide } from "./signed-upload/tool.ts";
 
 export interface OfferedTool {
 	tool: Tool;
+	usesComputer?: (input: Readonly<Record<string, unknown>>) => boolean;
 	resolveApprovalTargets?: (
 		input: Readonly<Record<string, unknown>>,
 	) => Effect.Effect<ResolvedTargets, ApprovalRefused | ConnectorToolsUnavailable>;
@@ -407,7 +408,13 @@ export function from({
 						Effect.catchTag("ApprovalRefused", () => Effect.succeed(undefined)),
 					);
 					if (!current) return false;
-					return sameResolvedTargets(recordedTargets, current);
+					const {
+						computer: _computer,
+						provider: _provider,
+						machine: _machine,
+						...recorded
+					} = recordedTargets ?? {};
+					return sameResolvedTargets(recorded, current);
 				}
 				const target = yield* connectors.targetForTurn(
 					reach.workspace,

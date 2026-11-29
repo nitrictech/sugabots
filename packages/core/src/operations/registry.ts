@@ -23,7 +23,9 @@ import { refreshTurnAdmission } from "../authentication/turn-admission.ts";
 import { isBrowserTool } from "../chats/tools/browser/browser.ts";
 import type { Turns } from "../chats/turns/turns.ts";
 import type { Principal } from "../principal.ts";
+import { type ComputerApprovalTarget, computerApprovalTarget } from "../proofs/approved.ts";
 import { automationWasRemoved } from "../proofs/automation-in-turn.ts";
+import { ComputerUseOff, proveCanUseChatComputer } from "../proofs/can-use-computer.ts";
 import {
 	checkConnectorApprovalPermission,
 	checkConnectorCallSettings,
@@ -49,6 +51,7 @@ import {
 	type Call,
 	type LongRunningOperation,
 	type Operation,
+	type ResolvedTargets,
 	type Running,
 	runToApproval,
 	type ServicesOf,
@@ -170,10 +173,25 @@ const checkApprovalPermission = (
 	Effect.gen(function* () {
 		const forbidden = new ActionForbidden({ proof: "CanDecide" });
 		if (call.connectorId) {
-			return yield* checkConnectorApprovalSettings(member, {
+			const conflict = yield* checkConnectorApprovalSettings(member, {
 				...call,
 				connectorId: call.connectorId,
 			});
+			if (conflict) return conflict;
+			if (call.approvalResolvedTargets && "computer" in call.approvalResolvedTargets) {
+				const principal = yield* principalForApprovalCheck(call.turnId, member, executionNumber);
+				const target = yield* Effect.result(
+					named(principal, principal.chat, (principal, chat) =>
+						proveCanUseChatComputer(principal, chat).pipe(Effect.map(computerApprovalTarget)),
+					),
+				);
+				if (target._tag === "Success")
+					return checkComputerApprovalTarget(call.approvalResolvedTargets, target.success);
+				const conflict = computerApprovalFailure(target.failure);
+				if (conflict) return conflict;
+				return yield* forbidden;
+			}
+			return;
 		}
 
 		const { tool } = call;
@@ -187,7 +205,6 @@ const checkApprovalPermission = (
 			browserTool ? { tool, arguments: recordedInput } : recordedInput,
 		);
 		if (decoded._tag === "Failure") return yield* forbidden;
-		if (name.startsWith("computers.")) return;
 
 		const principal = yield* principalForApprovalCheck(call.turnId, member, executionNumber);
 		const operation: RegisteredOperation<ApprovalServices> = operationsExceptDecide[name];
@@ -198,6 +215,8 @@ const checkApprovalPermission = (
 			}),
 		);
 		if (result._tag === "Failure") {
+			const computerConflict = computerApprovalFailure(result.failure);
+			if (computerConflict) return computerConflict;
 			if (
 				result.failure instanceof BotNotPublic ||
 				result.failure instanceof PersonalBotInProject ||
@@ -243,6 +262,13 @@ const checkApprovalPermission = (
 			return yield* forbidden;
 		}
 		const checked = result.success;
+		if (checked.computerTarget) {
+			const conflict = checkComputerApprovalTarget(
+				call.approvalResolvedTargets,
+				checked.computerTarget,
+			);
+			if (conflict) return conflict;
+		}
 		if (
 			checked.resolvedTargets &&
 			!sameResolvedTargets(call.approvalResolvedTargets, checked.resolvedTargets)
@@ -255,6 +281,24 @@ const checkApprovalPermission = (
 		}
 		return undefined;
 	});
+
+function computerApprovalFailure(error: DomainError) {
+	return error instanceof ComputerUseOff ? ("computerUseChanged" as const) : undefined;
+}
+
+function checkComputerApprovalTarget(
+	recorded: ResolvedTargets | null,
+	current: ComputerApprovalTarget,
+) {
+	if (current.provider === null) return "noComputerProvider" as const;
+	if (
+		recorded?.provider !== current.provider ||
+		recorded?.computer !== current.computer ||
+		recorded?.machine !== current.machine
+	)
+		return "computerTargetChanged" as const;
+	return undefined;
+}
 
 /** Every operation's body, by name: exactly one for each registered contract. */
 const operations = {

@@ -23,6 +23,7 @@ import type { OperationContract } from "@sugabots/contracts/operations";
 import type { DomainError } from "@sugabots/errors";
 import { Effect, Schema, type Scope, type Stream } from "effect";
 import type { Principal } from "../principal.ts";
+import type { ComputerApprovalTarget } from "../proofs/approved.ts";
 
 /** Runs an operation up to its approval proof. */
 export interface ApprovalCheck {
@@ -35,7 +36,8 @@ export interface ApprovalCheck {
 
 /**
  * What a tool call's names and ids stood for as its approval was asked, by a
- * name its operation gives each: an id, or null where it stood for nothing yet. Briefs also keep the display names the
+ * name its operation gives each: an id, or null where it stood for nothing yet,
+ * such as a computer not made yet. Briefs also keep the display names the
  * approver saw, so a later rename doesn't rewrite the request.
  */
 export type ResolvedTargets = { readonly [name: string]: string | null };
@@ -56,6 +58,7 @@ function withoutBriefDisplayNames(
 }
 
 interface ApprovalCheckDetails {
+	readonly computerTarget?: ComputerApprovalTarget;
 	readonly computerProjectId?: string;
 	/** What the call's names and ids stand for now, which its approval covers. */
 	readonly resolvedTargets?: ResolvedTargets;

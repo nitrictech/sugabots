@@ -1,8 +1,9 @@
 import { ActionForbidden, BotCannotReach, ResourceHidden } from "@sugabots/contracts/errors/proofs";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
-import { query } from "../database/database.ts";
-import { computer, placedChat } from "../database/schema.ts";
+import type { TurnFacts } from "../authentication/turn-facts.ts";
+import { type Executor, query } from "../database/database.ts";
+import { computer, computerProvider, placedChat, project } from "../database/schema.ts";
 import { isUuid } from "../ids/ids.ts";
 import type { Principal } from "../principal.ts";
 import {
@@ -10,12 +11,13 @@ import {
 	type MemberPlace,
 	mayInProjectAs,
 	type ProjectFacts,
-	type ReachedAs,
-	type ReachFacts,
 	reachFacts,
+	turnChatPlace,
+	useTurnAdmission,
 	whoActs,
 } from "./facts.ts";
 import { defineProof, type Named, type Proof } from "./proof.ts";
+import type { ReachesChat } from "./reaches-chat.ts";
 
 /**
  * How a member uses a computer's desktop: watching it, or taking it over to
@@ -24,17 +26,12 @@ import { defineProof, type Named, type Proof } from "./proof.ts";
 export type ComputerUse = "watch" | "control";
 
 /**
- * P may use the online computer M. A bot: the computer of the project within
- * its bounds, with its computer use on and, acting for its asker, an asker who
- * may change things there. A member: watching needs reach, and taking over
- * needs `computer.desktop.use` there.
+ * P may view the desktop on computer M. Taking over needs
+ * `computer.desktop.use` in its project.
  */
 export interface CanUseComputer<P, M> extends Proof<"CanUseComputer", [P, M]> {
-	readonly principal: Named<P, Principal>;
 	readonly computer: Named<M, string>;
-	/** M's workspace and project, which services take from here. */
-	readonly workspace: string;
-	readonly project: string;
+	readonly chat: string;
 	readonly control: boolean;
 }
 
@@ -48,53 +45,24 @@ export function takesOverDesktop(place: MemberPlace, project: ProjectFacts): boo
 	return mayInProjectAs(place, project, "computer.desktop.use");
 }
 
-export const proveCanUseComputer = <P, M>(
-	principal: Named<P, Principal>,
+export const proveCanUseComputer = <P, C, M>(
+	reach: ReachesChat<P, C>,
 	computerId: Named<M, string>,
-	use: ComputerUse,
-) =>
-	Effect.gen(function* () {
-		const hidden = new ResourceHidden({ resource: "computer" });
-		const forbidden = new ActionForbidden({ proof: "CanUseComputer" });
-		const acting = principal.value;
-		const id = computerId.value;
-		const [row] = isUuid(id)
-			? yield* query((db) =>
-					db
-						.select({ workspace: computer.workspaceId, project: computer.projectId })
-						.from(computer)
-						.where(eq(computer.id, id))
-						.limit(1),
-				)
-			: [];
-		if (!row) return yield* Effect.fail(hidden);
-		const proof = (control: boolean) => {
-			const made: CanUseComputer<P, M> = CanUseComputerProof.prove([principal, computerId], {
-				principal,
-				computer: computerId,
-				workspace: row.workspace,
-				project: row.project,
-				control,
-			});
-			return made;
-		};
-
-		const facts = yield* query((db) => reachFacts(db, row.project, whoActs(acting)));
-		if (!facts) return yield* Effect.fail(hidden);
-		const decision = decideReach(acting, facts, undefined);
-		if (decision.kind === "hidden") return yield* Effect.fail(hidden);
-		if (decision.kind === "botCannotReach") {
-			return yield* Effect.fail(new BotCannotReach({ resource: "computer" }));
-		}
-		const { as } = decision;
-		if (as.kind === "member") {
-			if (use === "control" && !takesOverDesktop(as.place, facts.project)) {
-				return yield* Effect.fail(forbidden);
-			}
-			return proof(use === "control");
-		}
-		return botUsesComputer(as, facts) ? proof(true) : yield* Effect.fail(forbidden);
+	use?: ComputerUse,
+): Effect.Effect<CanUseComputer<P, M>, ActionForbidden> => {
+	if (reach.as.kind !== "member")
+		return Effect.fail(new ActionForbidden({ proof: "CanUseComputer" }));
+	const mayControl = takesOverDesktop(reach.as.place, reach.project);
+	if (use === "control" && !mayControl) {
+		return Effect.fail(new ActionForbidden({ proof: "CanUseComputer" }));
+	}
+	const proof: CanUseComputer<P, M> = CanUseComputerProof.prove([reach.principal, computerId], {
+		computer: computerId,
+		chat: reach.chat.value,
+		control: use !== "watch" && mayControl,
 	});
+	return Effect.succeed(proof);
+};
 
 /**
  * P, a bot in a turn in the chat C, may work on the computer of C's project:
@@ -108,13 +76,29 @@ export interface CanUseChatComputer<P, C> extends Proof<"CanUseChatComputer", [P
 	/** C's workspace and project, whose computer it is, which services take from here. */
 	readonly workspace: string;
 	readonly project: string;
-	readonly bot: string;
+	/**
+	 * The project's computer as this was proved, or null before one is made.
+	 * Resetting a computer replaces it with another, so an approval to work
+	 * on one doesn't cover its replacement.
+	 */
+	readonly computer: string | null;
+	/**
+	 * The provider's id for the machine `computer` was on as this was proved,
+	 * or null before one is made. Its provider may recover or upgrade a
+	 * computer onto a new machine under the same record, and an approval to
+	 * work on one machine doesn't cover another.
+	 */
+	readonly machine: string | null;
+	/** The enabled provider, including before the project has a computer. */
+	readonly provider: string | null;
 	/** The turn working on it, and which execution of the turn: the step that opened the computer. */
 	readonly turn: string;
 	readonly executionNumber: number;
 }
 
 const CanUseChatComputerProof = defineProof("CanUseChatComputer");
+
+export class ComputerUseOff extends ActionForbidden {}
 
 /**
  * Proves a bot's turn may work on its chat's project's computer: only the
@@ -143,34 +127,54 @@ export const proveCanUseChatComputer = <P, C>(
 		if (decision.kind === "botCannotReach") {
 			return yield* Effect.fail(new BotCannotReach({ resource: "computer" }));
 		}
-		if (!botUsesComputer(decision.as, facts)) {
+		const as = decision.as;
+		if (
+			as.kind !== "run" &&
+			(as.kind !== "asker" ||
+				!mayInProjectAs(as.place, useTurnAdmission(acting, facts).project, "project.change"))
+		) {
 			return yield* Effect.fail(new ActionForbidden({ proof: "CanUseComputer" }));
 		}
+		if (!facts.bot?.usesComputer) {
+			return yield* Effect.fail(new ComputerUseOff({ proof: "CanUseComputer" }));
+		}
+		const [target] = yield* query((db) =>
+			db
+				.select({
+					id: computer.id,
+					machine: computer.providerComputerId,
+					provider: computerProvider.id,
+				})
+				.from(project)
+				.leftJoin(computer, eq(computer.projectId, project.id))
+				.leftJoin(
+					computerProvider,
+					and(eq(computerProvider.workspaceId, project.workspaceId), computerProvider.enabled),
+				)
+				.where(eq(project.id, facts.project.id))
+				.limit(1),
+		);
 		const proof: CanUseChatComputer<P, C> = CanUseChatComputerProof.prove([principal, chatId], {
 			principal,
 			chat: chatId,
 			workspace: facts.project.workspace,
 			project: facts.project.id,
-			bot: acting.bot,
+			computer: target?.id ?? null,
+			machine: target?.machine ?? null,
+			provider: target?.provider ?? null,
 			turn: acting.turn,
 			executionNumber: acting.executionNumber,
 		});
 		return proof;
 	});
 
-/**
- * Whether a bot reaching the project `facts` describe, as `as`, may work on
- * its computer: with its computer use on, and acting for an asker, one who
- * may change things there. A run may whatever its bot reaches.
- */
-function botUsesComputer(as: ReachedAs, facts: ReachFacts): boolean {
-	if (!facts.bot?.usesComputer) return false;
-	switch (as.kind) {
-		case "asker":
-			return mayInProjectAs(as.place, facts.project, "project.change");
-		case "run":
-			return true;
-		default:
-			return false;
-	}
-}
+/** turnUsesComputer checks the turn's admission and the bot's current computer setting. */
+export const turnUsesComputer = (db: Executor, facts: TurnFacts, projectId: string) =>
+	Effect.gen(function* () {
+		if (facts.project !== projectId) return false;
+		const place = yield* turnChatPlace(db, facts);
+		if (!place?.bot?.usesComputer) return false;
+		return place.member
+			? mayInProjectAs(place.member, place.project, "project.change")
+			: facts.askedBy.kind === "automation";
+	});

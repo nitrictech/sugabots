@@ -5,12 +5,15 @@ import {
 	formatDiskSize,
 	HOST_REQUEST_TOOL,
 } from "@sugabots/contracts";
+import { ApprovalNeeded } from "@sugabots/contracts/errors/proofs";
 import { MAX_SHARED_FILE_BYTES } from "@sugabots/contracts/operations/computers";
 import { type DomainError, UserText, userText } from "@sugabots/errors";
-import { Effect } from "effect";
+import { Effect, ErrorReporter, Schema } from "effect";
+import type { ComputerProviderStore } from "../../../computers/computer-provider-store.ts";
 import { Computers } from "../../../computers/computers.ts";
 import type { ProjectComputers } from "../../../computers/project-computers.ts";
 import type { RunEffect } from "../../../database/database.ts";
+import type { ComputerApprovalTarget } from "../../../proofs/approved.ts";
 import { type Failed, failed } from "../failed.ts";
 
 /*
@@ -48,20 +51,31 @@ export interface Place {
 	readonly folder: string;
 	/** The bot's home folder, its `HOME`: kept across all its chats. */
 	readonly home: string;
+	readonly previousChatIds: readonly string[];
 }
 
 export function placeOf(turn: { chatId: string; botId: string }): Place {
 	return {
 		folder: `${Computers.CHATS_DIRECTORY}/${turn.chatId}`,
 		home: `${Computers.BOTS_DIRECTORY}/${turn.botId}`,
+		previousChatIds: [],
 	};
 }
+
+/**
+ * The computer as a call finds it open: whether the step made it, which
+ * tells a computer made for this turn from one made since a call was proved.
+ */
+export type StepOpened = ProjectComputers.Opened & {
+	readonly madeInStep: boolean;
+	readonly providerId: string;
+};
 
 /**
  * Opens the computer of the project the turn works in on the first call that needs it, and reuses it for
  * the rest of the turn, so a turn that never runs anything never starts one.
  */
-type OpenComputer = () => Promise<ProjectComputers.Opened>;
+type OpenComputer = () => Promise<StepOpened>;
 
 /** The computer of the project the turn works in, as the turn's tools reach it. */
 export interface TurnComputer {
@@ -79,20 +93,56 @@ export interface ComputerAtPlace extends TurnComputer {
  * The computer of the project the turn works in, opened once per turn. A failed opening is not kept, so
  * the next call tries again.
  */
-export function openOncePerTurn(open: () => Promise<ProjectComputers.Opened>): OpenComputer {
-	let opening: Promise<ProjectComputers.Opened> | undefined;
+export function openOncePerTurn(
+	open: (provider: ComputerProviderStore.Configured) => Promise<ProjectComputers.Opened>,
+) {
+	let opening: Promise<StepOpened> | undefined;
 	let told = false;
-	return async () => {
-		opening ??= open().catch((cause: unknown) => {
-			opening = undefined;
-			throw cause;
-		});
+	return async (provider: ComputerProviderStore.Configured): Promise<StepOpened> => {
+		opening ??= open(provider)
+			.then((opened) => ({
+				...opened,
+				madeInStep: opened.arrival === "made",
+				providerId: provider.id,
+			}))
+			.catch((cause: unknown) => {
+				opening = undefined;
+				throw cause;
+			});
 		const opened = await opening;
 		// What happened to the computer is news only to the first call that sees it.
 		if (told) return { ...opened, arrival: "running" };
 		told = true;
 		return opened;
 	};
+}
+
+class ComputerApprovalContext {
+	readonly target: ComputerApprovalTarget;
+
+	constructor(context: Record<string, unknown>, target: ComputerApprovalTarget) {
+		Object.assign(this, context);
+		this.target = target;
+	}
+}
+
+export function withComputerApproval(
+	context: Record<string, unknown>,
+	approved: ComputerApprovalTarget | undefined,
+) {
+	return approved ? new ComputerApprovalContext(context, approved) : context;
+}
+
+export function matchesComputerApproval(
+	opened: StepOpened,
+	expected: ComputerApprovalTarget,
+): boolean {
+	return (
+		opened.providerId === expected.provider &&
+		(expected.computer === null
+			? opened.madeInStep
+			: opened.record === expected.computer && opened.computer.id === expected.machine)
+	);
 }
 
 /**
@@ -106,13 +156,21 @@ export async function inComputer<A>(
 	work: (
 		computer: Computers.Computer,
 	) => Effect.Effect<A, Computers.Unavailable | Computers.FileFailed>,
+	context: unknown,
 ): Promise<(A & { note?: UserText }) | Failed> {
-	let opened: ProjectComputers.Opened;
+	let opened: StepOpened;
 	try {
 		opened = await computer.open();
 	} catch (cause) {
-		if (cause instanceof Computers.Unavailable) return failed(cause.userMessage);
+		if (cause instanceof Computers.Unavailable || cause instanceof ComputerUseEnded)
+			return failed(cause.userMessage);
 		throw cause;
+	}
+	if (
+		context instanceof ComputerApprovalContext &&
+		!matchesComputerApproval(opened, context.target)
+	) {
+		throw new ApprovalNeeded();
 	}
 	const note = arrivalNote(opened.arrival);
 	return computer.run(
@@ -126,6 +184,25 @@ export async function inComputer<A>(
 		),
 		{ signal: abortSignal },
 	);
+}
+
+/**
+ * The turn may no longer use its project's computer: its bot's computer use
+ * was turned off, or its asker may no longer change things in the project,
+ * since its step began.
+ */
+export class ComputerUseEnded
+	extends Schema.TaggedError<ComputerUseEnded>()("ComputerUseEnded", {})
+	implements DomainError
+{
+	readonly isRetryable = false;
+	override readonly [ErrorReporter.severity] = "Info" as const;
+	override get message() {
+		return "The turn may no longer use its project's computer";
+	}
+	get userMessage() {
+		return userText`You can't use this project's computer any more, so nothing was done there.`;
+	}
 }
 
 /** What the bot needs to know about how its computer came back, if anything. */

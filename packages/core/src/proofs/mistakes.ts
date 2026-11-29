@@ -853,6 +853,7 @@ import {
 	type OrdinaryApproval,
 	type OrdinaryOperation,
 	proveComputerRequestApproved,
+	proveComputerUseApproved,
 	proveApproved as proveNamedApproval,
 } from "./approved.ts";
 
@@ -1048,16 +1049,22 @@ export const computerUseMistakes = named(
 			Effect.gen(function* () {
 				const canUse = yield* proveCanUseChatComputer(principal, chat);
 				const otherUses = yield* proveCanUseChatComputer(other, chat);
-				const approved = yield* proveRealApproved(
-					principal,
-					call,
-					approvalRule("computers.runCommand"),
-					command,
-					chat,
+				const step = yield* turnComputers.checkStep(canUse);
+				const otherStep = yield* turnComputers.checkStep(otherUses);
+				const approved = yield* named(command, (input) =>
+					proveComputerUseApproved(
+						principal,
+						call,
+						approvalRule("computers.runCommand"),
+						input,
+						canUse,
+					),
+				);
+				yield* named(command, (input) =>
+					// @ts-expect-error TS2345 [not assignable to parameter of type 'ApprovalRule<OrdinaryApproval, OrdinaryOperation>'] A computer command needs an approval bound to the machine.
+					proveNamedApproval(principal, call, approvalRule("computers.runCommand"), input, chat),
 				);
 
-				// @ts-expect-error TS2345 [Argument of type 'CanUseChatComputer<NameB, NameC>' is not assignable to parameter of type 'CanUseChatComputer<NoInfer<NameA>, NameC>'] Only the principal that can use the computer may request this host.
-				yield* proveComputerRequestApproved(principal, call, host, otherUses);
 				// @ts-expect-error TS2554 [Expected 4 arguments, but got 3.] Requesting a host requires authority to use the computer.
 				yield* proveComputerRequestApproved(principal, call, host);
 				yield* proveNamedApproval(
@@ -1070,23 +1077,22 @@ export const computerUseMistakes = named(
 				);
 
 				// A command run on the computer another principal may use, with this one's approval.
-				// @ts-expect-error TS2345 [Argument of type 'CanUseChatComputer<NameB, NameC>' is not assignable to parameter of type 'CanUseChatComputer<NameA, NameC>']
-				yield* turnComputers.runCommand(otherUses, approved, command);
+				// @ts-expect-error TS2345 [Argument of type 'CheckedStep<NameB, NameC>' is not assignable to parameter of type 'CheckedStep<NameA, NameC>']
+				yield* turnComputers.runCommand(otherStep, approved);
 
 				// A command run with no proof that the call may run.
 				// @ts-expect-error TS2740 [from type 'Approved<NameA, unknown, [NameC], "computers.runCommand">']
-				yield* turnComputers.runCommand(canUse, canUse, command);
+				yield* turnComputers.runCommand(step, canUse);
 
 				// A host request read back with the reach of the chat, not the proof the bot may use its computer.
 				const reach = yield* proveRealReachesChat(principal, chat);
 				// @ts-expect-error TS2739 [from type 'CanUseChatComputer<NameA, NameC>'] Chat reach does not prove permission to read a computer request.
-				yield* computerNetwork.requestedHost(reach, approved, "example.com");
+				yield* computerNetwork.requestedHost(reach, approved);
 
-				yield* turnComputers.runCommand(canUse, approved, command);
+				yield* turnComputers.runCommand(step, approved);
 				yield* computerNetwork.requestedHost(
 					canUse,
 					yield* proveComputerRequestApproved(principal, call, host, canUse),
-					"example.com",
 				);
 			}),
 		),
@@ -1300,7 +1306,7 @@ export const connectorSearchMistakes = Effect.gen(function* () {
 
 export const computerAvailabilityMistake = Effect.gen(function* () {
 	// @ts-expect-error TS2345 [Argument of type 'string' is not assignable to parameter of type 'CanUseChatComputer<unknown, unknown>'] A computer id does not prove permission to use the chat's computer.
-	yield* turnComputers.requireComputer("computer-id");
+	yield* turnComputers.checkStep("computer-id");
 });
 
 declare const turnRecords: Turns.Records.Interface;
@@ -1356,7 +1362,6 @@ export const reachServiceMistakes = named(
 	(principal, other, chat, bot) =>
 		Effect.gen(function* () {
 			const reachedChat = yield* proveRealReachesChat(principal, chat);
-			const reachedBot = yield* proveReachesBot(other, bot);
 			const otherMember = yield* proveIsMember(other);
 			const canTakePart = yield* proveRealCanTakePart(reachedChat);
 
@@ -1368,8 +1373,8 @@ export const reachServiceMistakes = named(
 			yield* streams.reportTyping(canTakePart, otherMember);
 			// @ts-expect-error TS2740 [from type 'ReachesChat<unknown, unknown>'] Reading chat details requires proven reach to the chat.
 			yield* details.get(chat);
-			// @ts-expect-error TS2345 [Argument of type 'ReachesBot<NameB, NameD>' is not assignable to parameter of type 'ReachesBot<NameA, NameD>'] The computer's bot and chat must be reached by the same principal.
-			yield* desktop.openComputer(reachedChat, reachedBot);
+			// @ts-expect-error TS2740 [from type 'ReachesChat<unknown, unknown>'] Opening a bot's desktop requires proven reach to its chat.
+			yield* desktop.openComputer(chat, bot);
 			// @ts-expect-error TS2740 [from type 'IsMember<unknown>'] Reading a referral link requires a signed-in member.
 			yield* accounts.referralLink(other);
 			// @ts-expect-error TS2740 [from type 'IsMember<unknown>'] Resetting a referral link requires a signed-in member.
@@ -1381,7 +1386,7 @@ export const reachServiceMistakes = named(
 			streams.hearingOwn(otherMember);
 			yield* streams.reportTyping(canTakePart, yield* proveIsMember(principal));
 			yield* details.get(reachedChat);
-			yield* desktop.openComputer(reachedChat, yield* proveReachesBot(principal, bot));
+			yield* desktop.openComputer(reachedChat, bot);
 			yield* accounts.referralLink(otherMember);
 			yield* accounts.resetReferralLink(otherMember);
 			yield* floor.giveFloor(committed, reachedChat);

@@ -63,6 +63,7 @@ export function gitHubTools({
 			const [key, offered] = offeredTool(offering, described, tools[described.name]);
 			offered.resolveApprovalTargets = (input) =>
 				resolveGitHubTargets(connected, described.name, input, "toolCall");
+			if (computer && described.name === "push_branch") offered.usesComputer = () => true;
 			return [key, offered];
 		}),
 	);

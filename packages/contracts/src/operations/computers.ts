@@ -193,13 +193,7 @@ export const computersContracts = {
 			"Watch a bot's desktop in this chat, or take it over where the member may change things. It stays open while they still may.",
 		input: Schema.Struct({ chatId: uuidOrStringSchema, botId: uuidOrStringSchema }),
 		output: openDesktopSchema,
-		errors: [
-			ResourceHidden,
-			BotCannotReach,
-			ActionForbidden,
-			DesktopUnavailable,
-			ComputerUnavailable,
-		],
+		errors: [ResourceHidden, ActionForbidden, DesktopUnavailable, ComputerUnavailable],
 		http: {
 			kind: "heldBack",
 			reason: "The desktop viewer's WebSocket opens it, and relays the desktop to the member.",
@@ -597,13 +591,12 @@ export const computersContracts = {
 			computerFailedSchema,
 		]),
 		errors: computerUseRefusals,
-		// Part of the bot's own reply, as its text is: it changes nothing anyone else made.
-		changes: false,
+		changes: true,
 		http: {
 			kind: "heldBack",
 			reason: "A member attaches a file to their own message instead.",
 		},
-		botLoop: worksOnComputer("share_file", "never", { personalBotAsks: false }),
+		botLoop: worksOnComputer("share_file", "never", { personalBotAsks: true }),
 	}),
 	"computers.useBrowser": OperationContract.make("computers.useBrowser", {
 		description:
@@ -626,7 +619,7 @@ export const computersContracts = {
 	}),
 	"computers.requestHost": OperationContract.make("computers.requestHost", {
 		description:
-			"Ask for your computer to be allowed to connect to a host it can't reach. Someone who manages this computer decides, and your reply waits until they have; once allowed, your computer reaches the host. Ask only for a host the chat needs, by its name, and use a wildcard such as *.example.com only when the chat needs many of a domain's subdomains. A host the workspace has blocked is refused at once.",
+			"Ask to add a host to this project's allowed hosts. The workspace's owner or an admin decides for a project members made, and whoever can change the bot's settings decides for its own computer. Your reply waits for the decision. Ask only for a host the chat needs, by name. Use a wildcard such as *.example.com only when the chat needs many subdomains. A host the workspace has blocked is refused at once.",
 		input: Schema.Struct({
 			host: computerHostSchema.annotate({
 				description:

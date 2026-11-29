@@ -8,12 +8,14 @@ import {
 	HOST_REQUEST_TOOL,
 	type ProjectComputerNetwork,
 } from "@sugabots/contracts";
-import { ComputerHostBlocked } from "@sugabots/contracts/errors/computers";
+import { ComputerHostBlocked, NoComputerProvider } from "@sugabots/contracts/errors/computers";
+import { ActionForbidden, ApprovalRefused } from "@sugabots/contracts/errors/proofs";
 import type { OutputOf } from "@sugabots/contracts/operations";
 import { computersContracts } from "@sugabots/contracts/operations/computers";
 import { userText } from "@sugabots/errors";
 import { and, eq } from "drizzle-orm";
 import { Context, Effect, Layer, Option, Schema } from "effect";
+import { turnFacts } from "../authentication/turn-facts.ts";
 import { afterCommit, query, serviceOperations } from "../database/database.ts";
 import {
 	allowedHost,
@@ -24,7 +26,7 @@ import {
 } from "../database/schema.ts";
 import type { Approved } from "../proofs/approved.ts";
 import type { CanDecide } from "../proofs/can-decide.ts";
-import type { CanUseChatComputer } from "../proofs/can-use-computer.ts";
+import { type CanUseChatComputer, turnUsesComputer } from "../proofs/can-use-computer.ts";
 import type { IsMember } from "../proofs/is-member.ts";
 import type { CanChangeAllowedHosts } from "../proofs/project-permissions.ts";
 import type { ReachesProject } from "../proofs/reaches-project.ts";
@@ -91,26 +93,28 @@ export interface Interface {
 		host: string,
 	) => Effect.Effect<ProjectComputerNetwork>;
 	/**
-	 * Refuses a host request for a host the workspace blocked, before anyone
-	 * is asked: nobody could allow it.
+	 * Checks that the workspace has a computer provider and the host can be allowed.
 	 */
-	readonly refuseBlocked: <P, C>(
+	readonly checkHostRequest: <P, C>(
 		canUse: CanUseChatComputer<P, C>,
 		host: string,
-	) => Effect.Effect<void, ComputerHostBlocked>;
+	) => Effect.Effect<void, ComputerHostBlocked | NoComputerProvider>;
 	/**
 	 * Lets the computer of the project the host request `canDecide` is about
 	 * was made in reach the host it asks for, as the member `isMember` names,
 	 * who is deciding to allow it as one who may manage that project. In the
 	 * caller's transaction, the decision's, so the host is added only if the
 	 * decision commits; the project's running computer learns of it once it
-	 * has. A host the workspace blocked meanwhile is left out, which the turn
-	 * finds when it reads the outcome. Any other call changes nothing.
+	 * has. The grant requires current computer use, an enabled provider and a
+	 * host the workspace permits.
 	 */
 	readonly grantHostRequest: <P, X>(
 		isMember: IsMember<P>,
 		canDecide: CanDecide<P, X>,
-	) => Effect.Effect<void>;
+	) => Effect.Effect<
+		void,
+		ActionForbidden | ApprovalRefused | ComputerHostBlocked | NoComputerProvider
+	>;
 	/**
 	 * What became of the turn's host request for `host`, once `approved` shows
 	 * an approver allowed it: their decision added it, unless the workspace
@@ -119,7 +123,6 @@ export interface Interface {
 	readonly requestedHost: <P, C, X>(
 		canUse: CanUseChatComputer<P, C>,
 		approved: Approved<P, X, [C], "computers.requestHost">,
-		host: string,
 	) => Effect.Effect<OutputOf<"computers.requestHost">, ComputerHostBlocked>;
 }
 
@@ -207,6 +210,13 @@ export const make = Effect.gen(function* () {
 				blocked.map((row) => row.host),
 			),
 		);
+
+	const checkHost = (workspaceId: string, host: string) =>
+		Effect.gen(function* () {
+			if (!(yield* providers.enabled(workspaceId))) return yield* new NoComputerProvider();
+			const by = yield* blockFor(workspaceId, host);
+			if (by !== undefined) return yield* new ComputerHostBlocked({ host, by });
+		});
 
 	const addToProject = (row: typeof projectAllowedHost.$inferInsert) =>
 		query((db) => db.insert(projectAllowedHost).values(row).onConflictDoNothing()).pipe(
@@ -329,24 +339,20 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		refuseBlocked: (canUse, host) =>
-			operation(
-				"refuseBlocked",
-				Effect.gen(function* () {
-					const by = yield* blockFor(canUse.workspace, host);
-					if (by !== undefined) return yield* new ComputerHostBlocked({ host, by });
-				}),
-			),
+		checkHostRequest: (canUse, host) =>
+			operation("checkHostRequest", checkHost(canUse.workspace, host)),
 
 		grantHostRequest: (isMember, canDecide) =>
 			operation(
 				"grantHostRequest",
 				Effect.gen(function* () {
+					const forbidden = new ActionForbidden({ proof: "CanDecide" });
 					const projectId = canDecide.computerProjectId;
-					if (!projectId) return;
+					if (!projectId) return yield* forbidden;
 					const [call] = yield* query((db) =>
 						db
 							.select({
+								turn: toolCall.turnId,
 								tool: toolCall.tool,
 								input: toolCall.input,
 								workspaceId: projectTable.workspaceId,
@@ -357,15 +363,23 @@ export const make = Effect.gen(function* () {
 							.where(eq(toolCall.id, canDecide.call.value))
 							.limit(1),
 					);
-					if (call?.tool !== HOST_REQUEST_TOOL) return;
+					if (call?.tool !== HOST_REQUEST_TOOL) return yield* forbidden;
 					const asked = Schema.decodeUnknownOption(hostRequestInput)(
 						call.executionInput ?? call.input,
 					);
-					if (Option.isNone(asked)) return;
+					if (Option.isNone(asked)) return yield* forbidden;
 					const { host } = asked.value;
 					const project = { workspaceId: call.workspaceId, projectId };
-					// Blocked while the request waited for its answer.
-					if ((yield* blockFor(project.workspaceId, host)) !== undefined) return;
+					yield* checkHost(project.workspaceId, host);
+					// The bot that asked may have lost its computer while the request waited,
+					// such as by its computer use being turned off.
+					const stillUsesComputer = yield* query((db) =>
+						Effect.gen(function* () {
+							const facts = yield* turnFacts(db, call.turn);
+							return facts !== undefined && (yield* turnUsesComputer(db, facts, projectId));
+						}),
+					);
+					if (!stillUsesComputer) return yield* new ApprovalRefused();
 					if (TRUSTED_HOSTS.includes(host)) return;
 					yield* query((db) =>
 						db
@@ -378,7 +392,7 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		requestedHost: (canUse, _approved, host) =>
+		requestedHost: (canUse, { input: { host } }) =>
 			operation(
 				"requestedHost",
 				Effect.gen(function* () {
