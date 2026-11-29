@@ -22,6 +22,7 @@ import {
 	automationRun,
 	automationTrigger,
 	bot,
+	botMember,
 	chat,
 	computer,
 	computerProvider,
@@ -32,6 +33,7 @@ import {
 	message,
 	project,
 	projectBot,
+	projectBotConnector,
 	projectChat,
 	projectMember,
 	session,
@@ -99,7 +101,9 @@ export async function seedBot(
 	workspaceId: string,
 	fields: {
 		readonly createdById?: string | null;
-		readonly visibility?: "public" | "personal";
+		readonly visibility?: "public" | "private" | "personal";
+		/** A private bot's members besides the owner and admins, whom the database adds. */
+		readonly members?: readonly string[];
 		readonly assistantOf?: string;
 		readonly systemBotKey?: "compact";
 		readonly usesComputer?: boolean;
@@ -126,6 +130,15 @@ export async function seedBot(
 				.returning({ id: bot.id }),
 		),
 	);
+	const members = fields.members ?? [];
+	if (members.length > 0) {
+		await onDatabase((db) =>
+			db
+				.insert(botMember)
+				.values(members.map((memberId) => ({ workspaceId, botId: row.id, memberId })))
+				.onConflictDoNothing(),
+		);
+	}
 	const [owned] = await onDatabase((db) =>
 		db.select({ id: project.id }).from(project).where(eq(project.defaultOfBotId, row.id)),
 	);
@@ -468,6 +481,35 @@ export async function seedConnector(
 		),
 	);
 	return row.id;
+}
+
+/**
+ * Turns the bot `botId`'s own connector `connectorId` on in the project
+ * `projectId`, which the bot is in, for the address the connector has now.
+ */
+export async function seedProjectBotConnector(
+	workspaceId: string,
+	projectId: string,
+	botId: string,
+	connectorId: string,
+): Promise<void> {
+	const found = only(
+		await onDatabase((db) =>
+			db
+				.select({ addressRevision: connector.addressRevision })
+				.from(connector)
+				.where(eq(connector.id, connectorId)),
+		),
+	);
+	await onDatabase((db) =>
+		db.insert(projectBotConnector).values({
+			workspaceId,
+			projectId,
+			botId,
+			connectorId,
+			addressRevision: found.addressRevision,
+		}),
+	);
 }
 
 /** The online computer of `projectId`, at a computer provider of its own. */

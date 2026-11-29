@@ -5,6 +5,7 @@
 
 import { Schema } from "effect";
 import {
+	botMemberSchema,
 	botSchema,
 	botUpdateSchema,
 	DESCRIPTION_MAX_LENGTH,
@@ -13,18 +14,21 @@ import {
 	systemBotKeySchema,
 } from "../bots.ts";
 import {
+	AdministratorInEveryPrivateBot,
 	AssistantHandleFixed,
 	AssistantInstructionsManaged,
 	BotGone,
 	BotHandleReserved,
 	BotNameTaken,
+	CreatorInOwnPrivateBot,
 	EmptyBotUpdate,
+	NotBotMember,
 	PersonalVisibilityFixed,
 	SystemBotImmutable,
 	SystemBotMissing,
 } from "../errors/bots.ts";
 import { ClaimLost, ComputerMadeMeanwhile, ComputerUnavailable } from "../errors/computers.ts";
-import { LeadsProjects } from "../errors/projects.ts";
+import { LeadsProjects, NotInWorkspace } from "../errors/projects.ts";
 import {
 	ActionForbidden,
 	ApprovalNeeded,
@@ -63,7 +67,15 @@ const forMemberInMemberBounds = <const Tool extends string>(tool: Tool) =>
 		tool,
 		offeredIn: "memberBounds",
 		approval: { kind: "always", approvers: "turn" },
+		personalBotAsks: true,
 	}) as const;
+
+/** Held back: it changes who reaches a bot, which a bot may do only in member bounds. */
+const changesWhoReaches = {
+	kind: "heldBack",
+	reason:
+		"It changes who reaches a bot, which a bot may do only in member bounds, and no tool does it yet.",
+} as const;
 
 /** Held back: it manages the workspace or a bot, which a bot may do only in member bounds. */
 const managesInMemberBounds = {
@@ -89,7 +101,7 @@ export const botsContracts = {
 	}),
 	"bots.create": OperationContract.make("bots.create", {
 		description:
-			"Make a bot on a model the workspace offers, pinned for you. Without instructions it starts by interviewing you to write them.",
+			"Make a public, private or personal bot on a model the workspace offers, pinned for you. The workspace's owner, admins and editors can do this. Without instructions the bot starts by interviewing you to write them.",
 		input: Schema.Struct({ workspace: workspaceIdOrSlugSchema, ...newBotSchema.fields }),
 		output: botSchema,
 		errors: [...refusals, ModelNotEnabled, BotNameTaken, BotHandleReserved],
@@ -99,7 +111,7 @@ export const botsContracts = {
 	}),
 	"bots.update": OperationContract.make("bots.update", {
 		description:
-			"Change a bot you manage: its name, handle, avatar, description, instructions, model, tools or computer use. Whether a bot is personal is chosen when it is made and never changes. Of a Personal Assistant, all but its instructions and handle.",
+			"Change a bot you manage: its name, handle, avatar, description, instructions, model, tools, computer use, or whether it is public or private. A bot made private leaves every public project, once each it leads has another lead. Making a bot public clears its member list. Whether a bot is personal is chosen when it is made and never changes. Of a Personal Assistant, all but its instructions and handle.",
 		input: Schema.Struct({ botId: uuidSchema, changes: botUpdateSchema }),
 		output: botSchema,
 		errors: [
@@ -113,6 +125,7 @@ export const botsContracts = {
 			PersonalVisibilityFixed,
 			AssistantInstructionsManaged,
 			AssistantHandleFixed,
+			LeadsProjects,
 		],
 		changes: true,
 		http: { kind: "offered", method: "PATCH", path: "/bots/:botId" },
@@ -155,6 +168,7 @@ export const botsContracts = {
 			tool: "save_instructions",
 			offeredIn: "ownChats",
 			approval: { kind: "always", approvers: "turn" },
+			personalBotAsks: true,
 		},
 	}),
 	"bots.remove": OperationContract.make("bots.remove", {
@@ -176,6 +190,41 @@ export const botsContracts = {
 			kind: "heldBack",
 			reason: "Deleting a bot deletes its chats, files and computer; members do it in the web app.",
 		},
+	}),
+	"bots.listMembers": OperationContract.make("bots.listMembers", {
+		description: "List the members of a private bot, by name.",
+		input: aBot,
+		output: Schema.Array(botMemberSchema),
+		errors: refusals,
+		changes: false,
+		http: { kind: "offered", method: "GET", path: "/bots/:botId/members" },
+		botLoop: {
+			kind: "heldBack",
+			reason: "No tool lists a bot's members; offering one waits for tools to become operations.",
+		},
+	}),
+	"bots.addMember": OperationContract.make("bots.addMember", {
+		description:
+			"Invite a member of the workspace to a private bot, so they see it and talk to it, with its chats and files.",
+		input: Schema.Struct({
+			botId: uuidSchema,
+			memberId: uuidSchema.annotate({ description: "The member's id." }),
+		}),
+		output: Schema.Void,
+		errors: [...refusals, NotInWorkspace],
+		changes: true,
+		http: { kind: "offered", method: "POST", path: "/bots/:botId/members" },
+		botLoop: changesWhoReaches,
+	}),
+	"bots.removeMember": OperationContract.make("bots.removeMember", {
+		description:
+			"Take a member out of a private bot. The workspace's owner and admins stay in every one, and its creator in their own.",
+		input: Schema.Struct({ botId: uuidSchema, memberId: uuidSchema }),
+		output: Schema.Void,
+		errors: [...refusals, AdministratorInEveryPrivateBot, CreatorInOwnPrivateBot, NotBotMember],
+		changes: true,
+		http: { kind: "offered", method: "DELETE", path: "/bots/:botId/members/:memberId" },
+		botLoop: changesWhoReaches,
 	}),
 	"bots.pin": OperationContract.make("bots.pin", {
 		description:

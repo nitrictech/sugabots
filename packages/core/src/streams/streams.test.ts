@@ -612,8 +612,9 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 			});
 
 			expect(await nextType(chat)).toBe("ended");
-			// Vi, still in J, is told its members changed; Ed, who no longer reaches it, isn't.
+			// Both members recheck reach without the event naming the project.
 			expect(await nextType(vi)).toBe("reach.changed");
+			expect(await nextType(workspace)).toBe("reach.changed");
 			await commit(
 				workspaceStream(world.workspace),
 				Audience.forChat(world.chat, streamEvent("chat.changed", { chatId: world.chat })),

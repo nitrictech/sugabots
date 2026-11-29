@@ -15,7 +15,7 @@ import { and, eq, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
 import { askerOf, type TurnFacts } from "../authentication/turn-facts.ts";
-import { botMemberIds } from "../authorization/access.ts";
+import { botMemberIds, isBotMember } from "../authorization/access.ts";
 import {
 	type Actor,
 	type BotFacts,
@@ -56,7 +56,7 @@ export interface MemberPlace {
 }
 
 /** A bot's place: its workspace, whether the project has it, and who it is for if it is personal. */
-export interface BotPlace extends BotFacts {
+export interface BotPlace extends Pick<BotFacts, "visibility" | "createdById"> {
 	readonly id: string;
 	readonly workspace: string;
 	readonly inProject: boolean;
@@ -65,7 +65,7 @@ export interface BotPlace extends BotFacts {
 }
 
 export interface ReachFacts {
-	readonly project: ProjectFacts;
+	readonly project: ProjectFacts & { readonly name: string };
 	readonly member: MemberPlace | undefined;
 	readonly bot: BotPlace | undefined;
 }
@@ -111,7 +111,11 @@ export const reachFactsIn = (
 	who: { readonly member?: string; readonly bot?: string },
 ) =>
 	isUuid(workspaceId)
-		? reachFactsWhere(db, eq(project.workspaceId, workspaceId), who)
+		? reachFactsWhere(
+				db,
+				and(eq(project.workspaceId, workspaceId), eq(project.deleting, false)),
+				who,
+			)
 		: Effect.succeed([]);
 
 /** The projects `where` picks, each with the places in it of `who.member` and `who.bot`. */
@@ -127,20 +131,20 @@ const reachFactsWhere = (
 		const selected = db
 			.select({
 				id: project.id,
+				name: project.name,
 				workspace: project.workspaceId,
 				leadBot: project.leadBotId,
 				visibility: project.visibility,
 				defaultOfId: defaultOfBot.id,
 				defaultOfVisibility: defaultOfBot.visibility,
-				defaultOfMemberIds: botMemberIds(defaultOfBot.id),
 				defaultOfCreatedBy: defaultOfBot.createdById,
 				defaultOfAssistantOf: defaultOfBot.assistantOf,
+				defaultOfHasMember: memberId ? isBotMember(defaultOfBot.id, memberId) : sql<boolean>`false`,
 				role: membership.role,
 				projectMemberId: projectMember.id,
 				botWorkspace: actingBot.workspaceId,
 				botVisibility: actingBot.visibility,
 				botCreatedBy: actingBot.createdById,
-				botAssistantOf: actingBot.assistantOf,
 				botUsesComputer: actingBot.usesComputer,
 				botDeleting: botRemovalStarted(actingBot.id),
 				botInProject: sql<boolean>`exists (
@@ -177,6 +181,7 @@ const reachFactsWhere = (
 			(row): ReachFacts => ({
 				project: {
 					id: row.id,
+					name: row.name,
 					workspace: row.workspace,
 					leadBot: row.leadBot,
 					visibility: row.visibility,
@@ -185,9 +190,9 @@ const reachFactsWhere = (
 							? {
 									id: row.defaultOfId,
 									visibility: row.defaultOfVisibility,
-									memberIds: row.defaultOfMemberIds,
 									createdById: row.defaultOfCreatedBy,
 									assistantOf: row.defaultOfAssistantOf,
+									privateMemberId: row.defaultOfHasMember ? memberId : null,
 								}
 							: null,
 				},
@@ -205,7 +210,6 @@ const reachFactsWhere = (
 								inProject: row.botInProject,
 								visibility: row.botVisibility,
 								createdById: row.botCreatedBy,
-								assistantOf: row.botAssistantOf,
 								usesComputer: row.botUsesComputer ?? false,
 								deleting: row.botDeleting,
 							}
@@ -233,45 +237,62 @@ export const roleIn = (db: Executor, workspaceId: string, memberId: string) =>
 	});
 
 /** A bot as its managers and reachers are decided, with its workspace. */
-export interface BotRecord extends BotFacts {
+export type BotRecord = BotFacts & {
+	readonly name: string;
+	readonly model: string | null;
 	readonly id: string;
 	readonly workspace: string;
 	readonly systemBot: boolean;
 	readonly defaultProject: string | null;
 	readonly deleting: boolean;
-}
+};
 
 /** The bot `botId`, or `undefined` when there is none. */
-export const botRecord = (db: Executor, botId: string) =>
+export const botRecord = (db: Executor, botId: string, who?: { readonly member?: string }) =>
+	isUuid(botId) ? findBotRecord(db, eq(bot.id, botId), who) : Effect.succeed(undefined);
+
+export const findBotRecord = (
+	db: Executor,
+	where: SQL | undefined,
+	who?: { readonly member?: string },
+) =>
 	Effect.gen(function* () {
-		if (!isUuid(botId)) return undefined;
+		const memberId = who?.member && isUuid(who.member) ? who.member : null;
 		const [row] = yield* db
 			.select({
 				id: bot.id,
+				name: bot.name,
+				model: bot.model,
 				workspace: bot.workspaceId,
 				visibility: bot.visibility,
-				memberIds: botMemberIds(bot.id),
 				createdById: bot.createdById,
 				assistantOf: bot.assistantOf,
+				memberIds: who ? sql<string[]>`'[]'::json` : botMemberIds(bot.id),
+				hasMember: memberId ? isBotMember(bot.id, memberId) : sql<boolean>`false`,
 				systemBotKey: bot.systemBotKey,
 				defaultProject: project.id,
 				deleting: project.deleting,
 			})
 			.from(bot)
+			.innerJoin(workspace, and(eq(workspace.id, bot.workspaceId), eq(workspace.deleting, false)))
 			.leftJoin(
 				project,
 				and(eq(project.defaultOfBotId, bot.id), eq(project.workspaceId, bot.workspaceId)),
 			)
-			.where(eq(bot.id, botId))
+			.where(where)
 			.limit(1);
 		if (!row) return undefined;
 		const record: BotRecord = {
 			id: row.id,
+			name: row.name,
+			model: row.model,
 			workspace: row.workspace,
 			visibility: row.visibility,
-			memberIds: row.memberIds,
 			createdById: row.createdById,
 			assistantOf: row.assistantOf,
+			...(who
+				? { privateMemberId: row.hasMember ? memberId : null }
+				: { memberIds: row.memberIds }),
 			systemBot: row.systemBotKey !== null,
 			defaultProject: row.defaultProject,
 			deleting: row.deleting ?? false,
@@ -309,7 +330,7 @@ export function memberReaches(place: MemberPlace | undefined, project: ProjectFa
 /** Whether `place`'s member may take `permission` in the project, by the grant tables. */
 export function mayInProjectAs(
 	place: MemberPlace,
-	project: ProjectFacts,
+	project: Pick<ProjectFacts, "defaultOf">,
 	permission: ProjectPermission,
 ): boolean {
 	return mayInProject(place.actor, permission, {
@@ -337,11 +358,11 @@ function botReaches(
 }
 
 /**
- * Whether `actor` is one of the bot's managers: its creator, unless they are
- * now a viewer and it isn't their Personal Assistant, and an admin, for a bot
- * that isn't personal. The grant
- * tables' `bot.update` also lets an admin manage a personal bot; the docs
- * leave an admin only restricting one, which `CanRestrictBot` proves.
+ * Whether `actor` is one of the bot's managers: its creator, while they reach
+ * it, unless they are now a viewer and it isn't their Personal Assistant, and
+ * an admin, for a bot that isn't personal. The grant tables' `bot.update` also
+ * lets an admin manage a personal bot; the docs leave an admin only
+ * restricting one, which `CanRestrictBot` proves.
  */
 export function managesBot(actor: Actor, bot: BotFacts): boolean {
 	const updates = mayOnBot(actor, "bot.update", bot);
@@ -354,7 +375,10 @@ export function managesBot(actor: Actor, bot: BotFacts): boolean {
  * `project.update`, the owner and admins; in a bot's default project, the
  * bot's managers.
  */
-export function managesProject(place: MemberPlace, project: ProjectFacts): boolean {
+export function managesProject(
+	place: MemberPlace,
+	project: Pick<ProjectFacts, "defaultOf">,
+): boolean {
 	return project.defaultOf
 		? managesBot(place.actor, project.defaultOf)
 		: mayInProjectAs(place, project, "project.update");

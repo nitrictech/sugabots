@@ -13,7 +13,7 @@
 import { inArray, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { askedBy, type TurnFacts } from "../authentication/turn-facts.ts";
-import { reachesChatFor } from "../authorization/access.ts";
+import { isBotMember, reachesChatFor } from "../authorization/access.ts";
 import { rolesGrantedInProject } from "../authorization/permissions.ts";
 import { COMPUTER_REQUEST_TOOLS } from "../chats/tools/approvers.ts";
 import { type Executor, query } from "../database/database.ts";
@@ -254,12 +254,15 @@ export const approvalAudience = Effect.fn("Approvers.approvalAudience")(function
 	const member = sql`audience.member_id`;
 	const role = sql`audience.role`;
 	const administers = sql<boolean>`${role} in ('owner', 'admin')`;
-	// What `managesBot` decides for one bot: a member manages their own Personal
-	// Assistants whatever their role.
-	const managesBot = (
-		bot: SQL,
-	) => sql<boolean>`((${bot}.assistant_of is not null and ${bot}.created_by_id = ${member}) or (${role} <> 'viewer' and
-		(${bot}.created_by_id = ${member} or (${administers} and ${bot}.visibility <> 'personal'))))`;
+	const managesBot = (bot: SQL) => sql<boolean>`case
+		when ${bot}.visibility = 'personal' then ${bot}.created_by_id = ${member}
+		else ${role} <> 'viewer' and (
+			${administers} or (
+				${bot}.created_by_id = ${member} and
+				(${bot}.visibility = 'public' or ${isBotMember(sql`${bot}.id`, member)})
+			)
+		)
+	end`;
 	const reachesChat = reachesChatFor(APPROVER_CHAT, member);
 	const managesComputer = sql<boolean>`computer_project.id is not null and case
 		when computer_project.default_of_bot_id is not null then ${managesBot(sql`computer_bot`)}

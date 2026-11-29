@@ -467,9 +467,14 @@ function whoReachesYou(context: TurnContext): string {
 	if (context.bot.assistantOf !== null) {
 		return `You are a Personal Assistant: only your member talks to you or reads this chat. ${ACTS_FOR_CREATOR}`;
 	}
-	return context.bot.visibility === "personal"
-		? `You are a personal bot: only the member who made you can talk to you or read your chats. Workspace admins can also read your instructions and manage your settings. ${ACTS_FOR_CREATOR}`
-		: "You are public: anyone in the workspace can talk to you, add you to their projects, and read your instructions.";
+	switch (context.bot.visibility) {
+		case "personal":
+			return `You are a personal bot: only the member who made you can talk to you or read your chats. Workspace admins can also read your instructions and manage your settings. ${ACTS_FOR_CREATOR}`;
+		case "private":
+			return "You are private: only your members can talk to you, read your chats, and add you to their private projects. Members of a private project you are in can also talk to you there.";
+		case "public":
+			return "You are public: anyone in the workspace can talk to you, add you to their projects, and read your instructions.";
+	}
 }
 
 /** Why a hand-back has the turn, and which of the bots it asked ended without replying. */

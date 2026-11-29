@@ -15,3 +15,13 @@ export const reachChanged = (workspaceId: string, about: ReachChange): PendingEv
 		streamEvent("reach.changed", { about }),
 	),
 });
+
+/**
+ * The event that records a change that may leave some members out of a bot or
+ * project they reached, as making a bot private or taking a member out of a
+ * bot or project does. Sent to everyone in the workspace, so those who no
+ * longer reach it hear it too and drop it from what they see, and so it names
+ * nothing: a private bot's or project's id is for those who reach it.
+ */
+export const reachNarrowed = (workspaceId: string): PendingEvent =>
+	reachChanged(workspaceId, { kind: "workspace" });
