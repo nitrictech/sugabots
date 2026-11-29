@@ -617,6 +617,18 @@ INSERT INTO "notification_settings" ("user_id", "level", "routine_runs") VALUES
 `;
 
 /** The token of the session main gave `memberId`, in {@link legacySessions}. */
+export function legacySessionToken(memberId: string): string {
+	return `session-${memberId}`;
+}
+
+/** A session for each member, signed in on main, which the upgrade keeps. */
+export const legacySessions = `
+INSERT INTO "session" ("token", "user_id", "expires_at") VALUES
+${Object.values(legacy.members)
+	.map((member) => ` ('${legacySessionToken(member)}', '${member}', now() + interval '1 day')`)
+	.join(",\n")};
+`;
+
 export const legacyMigrationScaleRows = `
 -- A workspace whose General chat has nobody to credit.
 INSERT INTO "workspace" ("id", "name", "slug")
