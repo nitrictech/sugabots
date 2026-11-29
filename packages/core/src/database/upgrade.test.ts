@@ -57,6 +57,8 @@ import { update as updateConnector } from "../operations/connectors/update.ts";
 import { servedOperations } from "../operations/testing.ts";
 import { usageMonth } from "../operations/workspace/usage-month.ts";
 import type { Principal } from "../principal.ts";
+import { proveCanReachConnector } from "../proofs/can-use-connector.ts";
+import { named } from "../proofs/proof.ts";
 import { ConnectorSignIn } from "../providers/connectors/connector-sign-in.ts";
 import { ConnectorStore } from "../providers/connectors/connector-store.ts";
 import { Connectors } from "../providers/connectors/connectors.ts";
@@ -901,6 +903,64 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 				new Set([legacy.bots.planner, legacy.bots.budget]),
 			);
 			expect(own.filter(({ on }) => !on)).toEqual([]);
+		});
+
+		it("lets a shared pod's bot use its own connector in a turn in the private project the pod became", async () => {
+			const { planner } = legacy.bots;
+			const [own] = await upgraded.rows<{ id: string }>(
+				`select connector.id from connector
+				 join project on project.id = connector.project_id
+				 where project.default_of_bot_id = $1 and connector.kind <> 'github'
+				 order by connector.id limit 1`,
+				[planner],
+			);
+			if (!own) throw new Error("Planner kept none of the pod's connectors");
+			const asked = await upgraded.run(
+				query((db) =>
+					db
+						.insert(message)
+						.values({
+							chatId: legacy.threads.trip,
+							authorMemberId: legacy.members.sam,
+							status: "complete",
+							parts: [{ type: "text", text: "Check the calendar" }],
+							content: "Check the calendar",
+						})
+						.returning({ id: message.id }),
+				),
+			);
+			const answering = {
+				chatId: legacy.threads.trip,
+				botId: planner,
+				triggerMessageId: asked[0]?.id ?? "",
+			};
+			const [turnRow] = await upgraded.run(
+				query((db) =>
+					db
+						.insert(turn)
+						.values({
+							...answering,
+							...askerColumns(answering),
+							status: "running",
+							model: "m",
+							reason: "mention",
+							startedAt: new Date(),
+						})
+						.returning({ id: turn.id }),
+				),
+			);
+
+			const reached = await upgraded.run(
+				Effect.gen(function* () {
+					const authenticator = yield* TurnAuthentication.make;
+					const principal = yield* authenticator.authenticate(turnRow?.id ?? "");
+					return yield* named(principal, own.id, (acting, connector) =>
+						Effect.map(proveCanReachConnector(acting, connector), (reach) => reach.connector.value),
+					);
+				}),
+			);
+
+			expect(reached).toBe(own.id);
 		});
 
 		it("keeps a resolved discussion resolved", async () => {

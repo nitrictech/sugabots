@@ -683,6 +683,7 @@ const rows: {
 	"projectComputer.get": { input: inJ, outcomes: readsJ },
 	"projectComputer.network": { input: inJ, outcomes: readsJ },
 	"connectors.list": { input: inJ, outcomes: readsJ },
+	"connectors.listProjectBots": { input: inJ, outcomes: readsJ },
 	"connectors.get": { input: fresh.connector, outcomes: readsJ },
 	"gitHubConnectors.repositories": { input: inGitHubApp, outcomes: readsJ },
 	"chats.openAutomationFeed": {
@@ -912,7 +913,14 @@ const rows: {
 		outcomes: managesJ,
 	},
 	"connectors.remove": { input: fresh.connector, outcomes: managesJ },
-
+	"connectors.setOnInProject": {
+		input: async (fixture) => ({
+			...(await fresh.pubsOwnConnector(fixture)),
+			on: true,
+			addressRevision: 1,
+		}),
+		outcomes: managesJ,
+	},
 	"connectors.test": { input: fresh.connector, outcomes: managesJ },
 	"gitHubConnectors.start": {
 		input: ({ a }) => ({ projectId: a.project, organization: undefined }),

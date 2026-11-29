@@ -1,17 +1,25 @@
 import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { toolCallPartSchema } from "@sugabots/contracts/messages";
 import {
+	seedBot,
 	seedConnector,
+	seedMember,
+	seedMessage,
 	seedProject,
+	seedProjectBotConnector,
+	seedProjectChat,
+	seedTurnAnswering,
 	setRole,
 } from "@sugabots/core/authentication/seed.test-support";
 import { ConnectorCatalog } from "@sugabots/core/chats/tools/connector-catalog";
 import { CALL_TOOL } from "@sugabots/core/chats/tools/tool-search/tool";
 import { aChatWithConnectorAwaitingReply, runningTurns } from "@sugabots/core/chats/turns/testing";
+import { Turns } from "@sugabots/core/chats/turns/turns";
 import type { CommittedEvent } from "@sugabots/core/database/events/outbox";
-import { bot, connector, membership } from "@sugabots/core/database/schema";
+import { bot, connector, membership, projectBotConnector } from "@sugabots/core/database/schema";
 import { closeDatabase, onDatabase, runOnPostgres } from "@sugabots/core/database/testing";
 import { asMember } from "@sugabots/core/operations/chats/testing";
+import { authenticators, principals } from "@sugabots/core/proofs/world.test-support";
 import { ConnectorStore } from "@sugabots/core/providers/connectors/connector-store";
 import {
 	egressToGitHub,
@@ -25,7 +33,7 @@ import { Models } from "@sugabots/core/providers/models/models";
 import { defaultProjectOf } from "@sugabots/core/workspaces/projects/project-reads";
 import { type JSONSchema7, jsonSchema, tool } from "ai";
 import { eq } from "drizzle-orm";
-import { Effect, Layer, Schema } from "effect";
+import { Context, Effect, Layer, Schema } from "effect";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	botLoopOnPostgres,
@@ -138,13 +146,27 @@ describe.skipIf(!process.env.DATABASE_URL)(
 		it.each([
 			"connector deleted",
 			"connector disabled",
+			"off in the project",
+			"address changed in the project",
 			"configuration changed",
 			"tool off",
 			"tool off by default",
 		] as const)("closes the approval on Allow and wakes the turn after %s", async (change) => {
+			let sourceChatId = chatId;
+			if (change === "off in the project" || change === "address changed in the project") {
+				const projectId = await seedProject(workspaceId, { leadBotId: botId });
+				await seedProjectBotConnector(workspaceId, projectId, botId, connectorId);
+				const started = await chatsAs(adminId).startProjectChat({
+					projectId,
+					retryKey: crypto.randomUUID(),
+					message: "Remove outdated pages from the wiki.",
+				});
+				sourceChatId = started.chat.id;
+			}
+
 			const execute = vi.fn(async () => ({ removed: true }));
 			const { model, requests } = calling(CALL_TOOL, { tool: "wiki__wipe", arguments: {} });
-			const workflow = await loop.runWorkflow(chatId, {
+			const workflow = await loop.runWorkflow(sourceChatId, {
 				model,
 				connectorTools: wiki("ask", execute),
 			});
@@ -154,9 +176,14 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
 			if (change === "connector deleted") {
 				await onDatabase((db) => db.delete(connector).where(eq(connector.id, connectorId)));
+			} else if (change === "off in the project") {
+				await onDatabase((db) =>
+					db.delete(projectBotConnector).where(eq(projectBotConnector.connectorId, connectorId)),
+				);
 			} else {
 				const changes = {
 					"connector disabled": { enabled: false, configurationRevision: 2 },
+					"address changed in the project": { addressRevision: 2, configurationRevision: 2 },
 					"configuration changed": { configurationRevision: 2 },
 					"tool off": { toolAccess: { wipe: "off" as const } },
 					"tool off by default": {
@@ -1162,6 +1189,100 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				expect(opened()).toMatchObject([{ body: { base: defaultBase } }]);
 			},
 		);
+
+		it("calls a helper's own connector only after a project manager turns it on", async () => {
+			const helper = await seedBot(workspaceId, { createdById: adminId });
+			await onDatabase((db) => db.update(bot).set({ model: "m" }).where(eq(bot.id, helper.id)));
+			const editor = await seedMember(workspaceId, "editor");
+			const projectId = await seedProject(workspaceId, {
+				leadBotId: botId,
+				bots: [helper.id],
+				members: [editor],
+			});
+			const described = {
+				name: "lookup",
+				description: "Find a page",
+				readOnly: true,
+				destructive: false,
+			};
+			const connectorId = await seedConnector(workspaceId, helper.defaultProject, {
+				tools: [described],
+			});
+			await onDatabase((db) =>
+				db.update(connector).set({ handle: "wiki" }).where(eq(connector.id, connectorId)),
+			);
+			const run = vi.fn(async () => ({ found: true }));
+			const list = async () => ({
+				definitions: { tools: [] },
+				instructions: undefined,
+				tools: [
+					{
+						described,
+						inputSchema: { type: "object" as const },
+						tool: tool({
+							inputSchema: Schema.Struct({}).pipe(
+								Schema.toStandardSchemaV1,
+								Schema.toStandardJSONSchemaV1,
+							),
+						}),
+					},
+				],
+			});
+			const catalog = ConnectorCatalog.from({
+				connectors: await runOnPostgres(
+					ConnectorStore.Service.pipe(Effect.provide(ConnectorStore.layer)),
+				),
+				httpClients: { for: () => fetch },
+				connect: async () => ({ list, run, close: async () => {} }),
+			});
+			const tryLookup = async () => {
+				const chatId = await seedProjectChat(workspaceId, projectId, editor);
+				const parent = await seedTurnAnswering(
+					chatId,
+					botId,
+					{ member: editor },
+					{ status: "done" },
+				);
+				const triggerMessageId = await seedMessage(chatId, { bot: botId, turn: parent });
+				await runOnPostgres(
+					Context.get(loop.services, Turns.Service).ask({
+						chatId,
+						botId: helper.id,
+						triggerMessageId,
+						reason: "collaboration",
+					}),
+				);
+				const { model } = calling(CALL_TOOL, { tool: "wiki__lookup", arguments: {} });
+				const result = await loop.runTurn(chatId, { model, connectorTools: catalog });
+				return callsOf(result.turnId);
+			};
+
+			const signedIn = principals(await authenticators());
+			const manager = await signedIn.member(adminId);
+			const offered = (await loop.call(manager, "connectors.listProjectBots", { projectId })).find(
+				({ id }) => id === connectorId,
+			);
+			expect(offered).toMatchObject({ id: connectorId, on: false });
+			const input = {
+				projectId,
+				connectorId,
+				on: true,
+				addressRevision: offered?.addressRevision ?? 0,
+			};
+			expect(await tryLookup()).toEqual([]);
+			expect(run).not.toHaveBeenCalled();
+
+			await expect(
+				loop.call(await signedIn.member(editor), "connectors.setOnInProject", input),
+			).rejects.toBeInstanceOf(ActionForbidden);
+			expect(await tryLookup()).toEqual([]);
+			expect(run).not.toHaveBeenCalled();
+
+			await loop.call(manager, "connectors.setOnInProject", input);
+			const calls = await tryLookup();
+			expect(run).toHaveBeenCalledTimes(1);
+			expect(calls).toMatchObject([{ connectorId, status: "completed", approvalStatus: null }]);
+		}, 15_000);
 
 		it("hides a connector outside chat bounds even when the catalog offers it", async () => {
 			const project = await seedProject(workspaceId, { leadBotId: botId });

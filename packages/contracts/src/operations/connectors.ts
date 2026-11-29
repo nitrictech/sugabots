@@ -15,9 +15,11 @@ import {
 	connectorUpdateSchema,
 	connectorWithToolsSchema,
 	newConnectorSchema,
+	projectBotConnectorSchema,
 	unsavedConnectorSchema,
 } from "../connectors.ts";
 import {
+	ConnectorAddressChanged,
 	ConnectorDoesNotUseOAuth,
 	ConnectorNameTaken,
 	ConnectorNeededNoSignIn,
@@ -86,7 +88,7 @@ const throughTheBrowser = <const Site extends string>(site: Site) =>
 export const connectorsContracts = {
 	"connectors.searchTools": OperationContract.make("connectors.searchTools", {
 		description:
-			"Find tools your connectors provide. Give a few words for what you want to do, a connector's name, or a tool's full name. The best matches include their input schema. Then run one with call_tool. If nothing matches, try other words before telling the member it can't be done.",
+			"Find tools you can use in this chat, from the project's connectors and any of your own connectors that are on here. Give a few words for what you want to do, a connector's name, or a tool's full name. The best matches include their input schema. Then run one with call_tool. If nothing matches, try other words before telling the member it can't be done.",
 		input: Schema.Struct({
 			query: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)).annotate({
 				description: "What you want to do, such as 'list open issues', or a tool's full name",
@@ -144,6 +146,40 @@ export const connectorsContracts = {
 			reason:
 				"A bot is offered a connector's tools, not its settings; offering the list waits for tools to become operations.",
 		},
+	}),
+	"connectors.listProjectBots": OperationContract.make("connectors.listProjectBots", {
+		description:
+			"List the own connectors of the bots in a project, each with whether it is on in the project.",
+		input: aProject,
+		output: Schema.Array(projectBotConnectorSchema),
+		errors: refusals,
+		changes: false,
+		http: { kind: "offered", method: "GET", path: "/projects/:projectId/bot-connectors" },
+		botLoop: managedInTheWebApp,
+	}),
+	"connectors.setOnInProject": OperationContract.make("connectors.setOnInProject", {
+		description:
+			"The workspace's owner and admins can turn one of a bot's own connectors on or off in a project. If its address has changed since they saw it, they must review the new address before turning it on. While it is on, the bot can use it for members who can talk to it here, subject to their role and the tool's access setting.",
+		input: Schema.Struct({
+			projectId: uuidSchema,
+			connectorId: uuidSchema,
+			on: Schema.Boolean,
+			/** The connector's address revision as the manager saw it; turning it off goes ahead regardless. */
+			addressRevision: Schema.optional(Schema.Int),
+		}).check(
+			Schema.makeFilter(({ on, addressRevision }) => !on || addressRevision !== undefined, {
+				message: "An address revision is required when turning a connector on",
+			}),
+		),
+		output: projectBotConnectorSchema,
+		errors: [...refusals, ConnectorNotFound, ConnectorAddressChanged],
+		changes: true,
+		http: {
+			kind: "offered",
+			method: "PUT",
+			path: "/projects/:projectId/bot-connectors/:connectorId",
+		},
+		botLoop: managedInTheWebApp,
 	}),
 	"connectors.create": OperationContract.make("connectors.create", {
 		description:

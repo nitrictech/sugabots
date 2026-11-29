@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { WEB_FETCH_TOOL, WEB_SEARCH_TOOL } from "@sugabots/contracts/operations/web";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -10,12 +10,15 @@ import {
 	seedConnector,
 	seedMessage,
 	seedPage,
+	seedProject,
+	seedProjectBotConnector,
 	seedProjectChat,
 	seedWorkspace,
 } from "../authentication/seed.test-support.ts";
 import {
 	bot,
 	computerProvider,
+	connector,
 	file,
 	modelProvider,
 	providerModel,
@@ -323,6 +326,7 @@ describe("resource proofs", () => {
 			const projects = await seedConnector(a.workspace, a.project, { tools });
 			const pubsOwn = await seedConnector(a.workspace, a.pub.defaultProject, { tools });
 			const elsewhere = await seedConnector(a.workspace, a.otherProject, { tools });
+			await seedProjectBotConnector(a.workspace, a.project, a.pub.id, pubsOwn);
 			const edsBot = await as.botFor(a.ed, a.pub.id, a.chat);
 			const visBot = await as.botFor(a.vi, a.pub.id, a.chat);
 			const helpersTurn = await as.botFor(a.ed, a.helper.id, a.chat);
@@ -338,10 +342,64 @@ describe("resource proofs", () => {
 			expect(await uses(helpersTurn, pubsOwn, "list_issues")).toBe("ResourceHidden");
 		});
 
+		it("keeps a bot's own connector off in another project until it is turned on there, for its address", async () => {
+			const { a } = world;
+			const pubsOwn = await seedConnector(a.workspace, a.pub.defaultProject, { tools });
+			const inProject = await as.botFor(a.ed, a.pub.id, a.chat);
+			const inOwnChat = await as.botFor(
+				a.ed,
+				a.pub.id,
+				await seedProjectChat(a.workspace, a.pub.defaultProject, a.ed),
+			);
+			const { principal: run } = await as.run(a.workspace, a.project, a.pub.id);
+
+			expect(await uses(inOwnChat, pubsOwn, "list_issues")).toBe("ok");
+			expect(await uses(inProject, pubsOwn, "list_issues")).toBe("ResourceHidden");
+			expect(await uses(run, pubsOwn, "list_issues")).toBe("ResourceHidden");
+
+			await seedProjectBotConnector(a.workspace, a.project, a.pub.id, pubsOwn);
+			expect(await uses(inProject, pubsOwn, "list_issues")).toBe("ok");
+			expect(await uses(run, pubsOwn, "list_issues")).toBe("ok");
+
+			// Sending its data somewhere else, which raises its address revision, turns it off again.
+			await onDatabase((db) =>
+				db
+					.update(connector)
+					.set({
+						url: "https://elsewhere.example.com/mcp",
+						addressRevision: sql`${connector.addressRevision} + 1`,
+					})
+					.where(eq(connector.id, pubsOwn)),
+			);
+			expect(await uses(inProject, pubsOwn, "list_issues")).toBe("ResourceHidden");
+			expect(await uses(inOwnChat, pubsOwn, "list_issues")).toBe("ok");
+		});
+
+		it("lets a private bot use its own connector, turned on in a private project, for that project's members", async () => {
+			const { a } = world;
+			const privateBot = await seedBot(a.workspace, { createdById: a.ed, visibility: "private" });
+			const project = await seedProject(a.workspace, {
+				leadBotId: privateBot.id,
+				members: [a.ed, a.quinn, a.vi],
+			});
+			const own = await seedConnector(a.workspace, privateBot.defaultProject, { tools });
+			await seedProjectBotConnector(a.workspace, project, privateBot.id, own);
+			const chat = await seedProjectChat(a.workspace, project, a.quinn);
+			// Quinn and Vi are in the project but not the bot's members.
+			const quinnsTurn = await as.botFor(a.quinn, privateBot.id, chat);
+			const visTurn = await as.botFor(a.vi, privateBot.id, chat);
+
+			expect(await uses(quinnsTurn, own, "list_issues")).toBe("ok");
+			expect(await uses(quinnsTurn, own, "create_issue")).toBe("ok");
+			expect(await uses(visTurn, own, "list_issues")).toBe("ok");
+			expect(await uses(visTurn, own, "create_issue")).toBe("ActionForbidden");
+		});
+
 		it("lets a run use its project's connectors and its bot's own, and members those they reach", async () => {
 			const { a, b } = world;
 			const projects = await seedConnector(a.workspace, a.project, { tools });
 			const pubsOwn = await seedConnector(a.workspace, a.pub.defaultProject, { tools });
+			await seedProjectBotConnector(a.workspace, a.project, a.pub.id, pubsOwn);
 			const { principal: run } = await as.run(a.workspace, a.project, a.pub.id);
 			expect(await uses(run, projects, "create_issue")).toBe("ok");
 			expect(await uses(run, pubsOwn, "create_issue")).toBe("ok");

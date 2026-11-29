@@ -1111,6 +1111,22 @@
 				"ResourceHidden": 404
 			}
 		},
+		"connectors.listProjectBots": {
+			"route": "GET /projects/:projectId/bot-connectors",
+			"answers": [
+				200
+			],
+			"params": {
+				"projectId": "uuid"
+			},
+			"query": {},
+			"body": {},
+			"errors": {
+				"ActionForbidden": 403,
+				"BotCannotReach": 403,
+				"ResourceHidden": 404
+			}
+		},
 		"connectors.remove": {
 			"route": "DELETE /projects/:projectId/connectors/:connectorId",
 			"answers": [
@@ -1125,6 +1141,28 @@
 			"errors": {
 				"ActionForbidden": 403,
 				"BotCannotReach": 403,
+				"ConnectorNotFound": 404,
+				"ResourceHidden": 404
+			}
+		},
+		"connectors.setOnInProject": {
+			"route": "PUT /projects/:projectId/bot-connectors/:connectorId",
+			"answers": [
+				200
+			],
+			"params": {
+				"projectId": "uuid",
+				"connectorId": "uuid"
+			},
+			"query": {},
+			"body": {
+				"on": "boolean",
+				"addressRevision": "optional integer | null"
+			},
+			"errors": {
+				"ActionForbidden": 403,
+				"BotCannotReach": 403,
+				"ConnectorAddressChanged": 409,
 				"ConnectorNotFound": 404,
 				"ResourceHidden": 404
 			}
