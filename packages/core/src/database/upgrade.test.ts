@@ -11,12 +11,14 @@ import { automationsContracts } from "@sugabots/contracts/operations/automations
 import { chatReadsContracts } from "@sugabots/contracts/operations/chat-reads";
 import { chatsContracts } from "@sugabots/contracts/operations/chats";
 import { WorkflowEngines } from "@sugabots/workflow/engine";
+import { sql } from "drizzle-orm";
 import { makeWithDefaults } from "drizzle-orm/effect-postgres";
 import { migrate } from "drizzle-orm/effect-postgres/migrator";
 import {
 	ConfigProvider,
 	Duration,
 	Effect,
+	Fiber,
 	Layer,
 	ManagedRuntime,
 	Option,
@@ -30,37 +32,54 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Usage } from "../accounting/usage.ts";
 import { SessionAuthentication } from "../authentication/session.ts";
+import { TurnAuthentication } from "../authentication/turn.ts";
+import { askerColumns } from "../authentication/turn-facts.ts";
 import { BlobStore } from "../blob-store/blob-store.ts";
 import { BlobDeletions } from "../blob-store/deletions.ts";
 import { fromFileSystem } from "../blob-store/implementations/filesystem.ts";
 import { Compaction, CompactionRequest } from "../chats/compaction/compaction.workflow.ts";
 import { DesktopViewer } from "../chats/tools/browser/viewer.ts";
+import { TurnComputers } from "../chats/tools/computer/turn-computers.ts";
 import { TurnRequests } from "../chats/turns/turns.ts";
+import { prepareDiskClearing } from "../computers/computer-disk-clearing.ts";
+import { ComputerNetwork } from "../computers/computer-network.ts";
+import { ComputerProviderStore } from "../computers/computer-provider-store.ts";
 import { ComputerSignIn } from "../computers/computer-sign-in.ts";
+import { ProjectComputers } from "../computers/project-computers.ts";
+import { inMemoryComputers } from "../computers/testing.ts";
 import { ChatFileStore } from "../files/chat-file-store.ts";
 import { Files } from "../files/files.ts";
 import { Ids } from "../ids/ids.ts";
+import { blockHost } from "../operations/computers/block-host.ts";
+import { runCommand } from "../operations/computers/use-computer.ts";
 import { viewDesktop } from "../operations/computers/view-desktop.ts";
+import { update as updateConnector } from "../operations/connectors/update.ts";
 import { servedOperations } from "../operations/testing.ts";
 import { usageMonth } from "../operations/workspace/usage-month.ts";
 import type { Principal } from "../principal.ts";
+import { ConnectorSignIn } from "../providers/connectors/connector-sign-in.ts";
+import { ConnectorStore } from "../providers/connectors/connector-store.ts";
+import { Connectors } from "../providers/connectors/connectors.ts";
 import { encryptAppCredential } from "../providers/connectors/github/credential.ts";
 import {
+	egressToGitHub,
 	INSTALLATION_ID,
 	MANIFEST_CODE,
 	mintsTokens,
 	standInGitHub,
 	WEBHOOK_SECRET,
 } from "../providers/connectors/github/github.test-support.ts";
+import { GitHubSignIn } from "../providers/connectors/github/github-sign-in.ts";
 import { Egress } from "../providers/network/egress.ts";
 import { Secrets } from "../secrets/secrets.ts";
 import { Streams } from "../streams/streams.ts";
 import { unimplemented } from "../testing.ts";
-import { effectRunner, type RunEffect, transaction } from "./database.ts";
+import { effectRunner, query, type RunEffect, transaction } from "./database.ts";
 import { EventBus } from "./events/bus.ts";
 import { EventStore } from "./events/store.ts";
 import { inMemoryEventStore } from "./events/testing.ts";
 import { applyMigrations } from "./migrations.ts";
+import { message, turn } from "./schema.ts";
 import { type TestInfrastructure, testInfrastructure } from "./testing.ts";
 import {
 	bytesQueuedForDeletion,
@@ -327,6 +346,56 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 					assistant_of: legacy.members.ana,
 				},
 			]);
+		});
+
+		it("keeps a helper's old computer folder until the asking chat can move it", async () => {
+			const previousChatId = migrationScale.orphanedCollaboration;
+			const previousFolder = `/workspace/threads/${previousChatId}`;
+			const deletedChat = legacy.threads.deleted;
+			const deletedFolder = `/workspace/threads/${deletedChat}`;
+			const computer = {
+				exec: (command: string) =>
+					Effect.succeed({
+						exitCode: 0,
+						stdout: {
+							text: command.includes("find ")
+								? [previousFolder, deletedFolder].join("\n")
+								: [previousFolder, deletedFolder]
+										.filter((path) => command.includes(path))
+										.join("\n"),
+							truncated: false,
+						},
+						stderr: { text: "", truncated: false },
+					}),
+			};
+			const clearing = await upgraded.run(
+				prepareDiskClearing(computer, legacy.workspace, 0).pipe(Effect.flatten),
+			);
+			expect(clearing.cleared).toEqual([{ chatId: deletedChat, reason: "chat_deleted" }]);
+			expect(
+				await upgraded.rows("select to_chat_id from computer_folder_move where from_chat_id = $1", [
+					previousChatId,
+				]),
+			).toEqual([{ to_chat_id: legacy.threads.trip }]);
+		});
+
+		it("keeps the converted project's computer signed in to the shared GitHub repositories", async () => {
+			const signIn = (projectId: string) => readComputerSignIn(upgraded, projectId, github.fetch);
+
+			expect((await signIn(legacy.pods.family))?.credentials).toEqual([
+				expect.objectContaining({
+					host: "github.com",
+					pathPrefix: "/acme/",
+					header: "Authorization",
+				}),
+			]);
+			expect(github.asked.filter(({ path }) => path.endsWith("/access_tokens"))).toEqual([
+				expect.objectContaining({
+					path: `/app/installations/${INSTALLATION_ID}/access_tokens`,
+					body: { repository_ids: [101], permissions: { contents: "read", metadata: "read" } },
+				}),
+			]);
+			expect(await signIn(legacy.pods.notes)).toEqual(ComputerSignIn.NOT_SIGNED_IN);
 		});
 
 		it("keeps the allowed-host tables and drops the staging table", async () => {
@@ -1278,6 +1347,154 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			}
 			expect(await upgraded.read(keyNow(legacyFiles[0] as LegacyFile, new Map()))).toBe("plan");
 		});
+
+		it("loads upgraded computer folders on first use and rechecks sign-in and network for later calls", async () => {
+			const projectId = legacy.pods.family;
+			const chatId = legacy.threads.trip;
+			const botId = legacy.bots.planner;
+			const workspaceId = legacy.workspace;
+			const provider = inMemoryComputers();
+			let preparedCollaborationFolders = false;
+			provider.answerCommandsWith((_computerId, command) => {
+				preparedCollaborationFolders ||= command.includes(migrationScale.orphanedCollaboration);
+				return 0;
+			});
+			const egress = egressToGitHub(github.fetch);
+			const projectComputers = ProjectComputers.layerNoDeps.pipe(
+				Layer.provide([provider.layer, ComputerProviderStore.layer, GitHubSignIn.layer]),
+			);
+			const turnComputers = TurnComputers.layerNoDeps.pipe(
+				Layer.provide([
+					projectComputers,
+					provider.layer,
+					ComputerProviderStore.layer,
+					ChatFileStore.layer,
+				]),
+			);
+			const connectors = Connectors.layerNoDeps.pipe(
+				Layer.provide([projectComputers, ConnectorStore.layer, ConnectorSignIn.layer]),
+			);
+			const network = ComputerNetwork.layerNoDeps.pipe(
+				Layer.provide([projectComputers, ComputerProviderStore.layer, provider.layer]),
+			);
+
+			const [asked] = await upgraded.run(
+				query((db) =>
+					db
+						.insert(message)
+						.values({
+							chatId,
+							authorMemberId: legacy.members.sam,
+							status: "complete",
+							parts: [],
+							content: "Check the checkout",
+						})
+						.returning({ id: message.id }),
+				),
+			);
+			if (!asked) throw new Error("Missing message");
+			const [row] = await upgraded.run(
+				query((db) =>
+					db
+						.insert(turn)
+						.values({
+							chatId,
+							botId,
+							triggerMessageId: asked.id,
+							...askerColumns({ chatId, botId, triggerMessageId: asked.id }),
+							status: "running",
+							model: "m",
+							reason: "mention",
+							startedAt: new Date(),
+						})
+						.returning({ id: turn.id }),
+				),
+			);
+			if (!row) throw new Error("Missing turn");
+			const member = await upgraded.signIn(legacy.members.sam);
+			await upgraded.run(
+				Effect.scoped(
+					Effect.gen(function* () {
+						const authenticator = yield* TurnAuthentication.make;
+						const principal = yield* authenticator.authenticate(row.id);
+						const computers = yield* TurnComputers.Service;
+						const step = computers.forStep(principal, {
+							workspaceId,
+							projectId,
+							chatId,
+							botId,
+							turnId: row.id,
+							color: "orange",
+							naturalBrowsing: false,
+							acceptsImages: false,
+						});
+						const [folderReads] = yield* Effect.scoped(
+							transaction(
+								step.pipe(
+									Effect.andThen(
+										query((db) =>
+											db.execute<{ scans: number }>(
+												sql`select (seq_scan + coalesce(idx_scan, 0))::int as scans
+													from pg_stat_xact_user_tables
+													where schemaname = 'public' and relname = 'computer_folder_move'`,
+												"objects",
+											),
+										),
+									),
+								),
+							),
+						);
+						expect(folderReads?.scans).toBe(0);
+						yield* step;
+						const command = runCommand.run(
+							principal,
+							{ command: "pwd", timeout_seconds: 30 },
+							{ kind: "request" },
+						);
+						expect(yield* command).toMatchObject({ exitCode: 0 });
+						expect(preparedCollaborationFolders).toBe(true);
+						const [machine] = provider.computers();
+						if (!machine) throw new Error("No computer was opened");
+						expect(machine.networks.at(-1)?.credentials).toHaveLength(1);
+
+						const refresh = provider.holdOpening(machine.id);
+						const switchingOff = yield* Effect.forkScoped(
+							updateConnector.run(
+								member,
+								{
+									projectId,
+									connectorId: legacy.familyGitHubConnector,
+									changes: { enabled: false },
+								},
+								{ kind: "request" },
+							),
+						);
+						yield* Effect.addFinalizer(() => Effect.sync(refresh.release));
+						const started = yield* Effect.raceFirst(
+							Effect.promise(() => refresh.started(1)).pipe(Effect.as(true)),
+							Fiber.join(switchingOff).pipe(Effect.as(false)),
+						);
+						expect(started).toBe(true);
+						expect(yield* command).toMatchObject({ status: "failed" });
+						refresh.release();
+						expect(yield* Fiber.join(switchingOff)).toMatchObject({ enabled: false });
+						expect(machine.networks.at(-1)?.credentials).toEqual([]);
+						expect(yield* command).toMatchObject({ exitCode: 0 });
+
+						const host = "example.com";
+						expect(machine.networks.at(-1)?.reach).toEqual({ kind: "open", blockedHosts: [] });
+						provider.failNetworkUpdates(1);
+						expect(
+							yield* blockHost.run(member, { workspace: workspaceId, host }, { kind: "request" }),
+						).toMatchObject({
+							blockedHosts: expect.arrayContaining([expect.objectContaining({ host })]),
+						});
+						expect(machine.networks.at(-1)?.reach).toEqual({ kind: "open", blockedHosts: [] });
+						expect(yield* command).toMatchObject({ status: "failed" });
+					}),
+				).pipe(Effect.provide([turnComputers, connectors, network]), Effect.provide(egress)),
+			);
+		});
 	},
 );
 
@@ -1662,6 +1879,18 @@ async function seedGitHubApp(
 			credential,
 			memberId,
 		],
+	);
+}
+
+function readComputerSignIn(upgraded: Upgraded, projectId: string, github: typeof fetch) {
+	return upgraded.run(
+		ComputerSignIn.Service.use((signIns) =>
+			signIns
+				.forProject({ workspaceId: legacy.workspace, projectId })
+				.pipe(
+					Effect.flatMap((signIn) => signIn?.load ?? Effect.succeed(ComputerSignIn.NOT_SIGNED_IN)),
+				),
+		).pipe(Effect.provide(GitHubSignIn.layer.pipe(Layer.provide(egressToGitHub(github))))),
 	);
 }
 
