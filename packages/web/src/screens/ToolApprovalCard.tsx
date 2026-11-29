@@ -12,11 +12,12 @@ import {
 	useState,
 } from "react";
 import { hostRequestPresentation } from "@/lib/approval-tool-source.ts";
-import { awaitedApprovers } from "@/lib/approvals.ts";
+import { awaitedApprovers, closedApprovalMessage, routineChangeMessage } from "@/lib/approvals.ts";
 import { useReviewToolCall } from "@/lib/chat-query.ts";
-import type { MarkedConnector } from "@/lib/connectors.ts";
+import { type MarkedConnector, useApprovalConnector } from "@/lib/connectors.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { formatCount } from "@/lib/name-list.ts";
+import { timeZonePlace } from "@/lib/time-zones.ts";
 import { connectorLabel, splitToolKey, stepLabel, wordsFromKey } from "@/lib/tool-names.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { Button } from "@/ui/button.tsx";
@@ -38,26 +39,31 @@ import { awaitsApproval } from "./tool-activity.ts";
  * request is read as a page rather than in a box inside the chat.
  */
 
-type Asker = Pick<BotParticipant, "name" | "color" | "eyes" | "shape">;
+type Asker = Pick<BotParticipant, "name" | "color" | "eyes" | "shape"> & { id?: string };
 type Decision = "allow_once" | "deny";
 
 export function ToolApprovalCard({
 	call,
 	bot,
 	chatId,
+	projectId,
 	canApprove,
-	connector,
+	connector: legacyConnector,
 }: {
 	call: ToolCallPart;
 	/** The bot whose reply is waiting on this. */
 	bot: Asker;
 	chatId: string;
+	projectId?: string | null | undefined;
 	/** Whether the reader may answer it. */
 	canApprove: boolean;
 	connector?: MarkedConnector;
 }) {
-	const review = useReviewToolCall(chatId);
+	const review = useReviewToolCall(chatId, call.approval?.id);
 	const [reviewing, setReviewing] = useState(false);
+	const answerable = awaitsApproval(call) && canApprove;
+	const boundConnector = useApprovalConnector(call, projectId, bot.id, answerable);
+	const connector = call.approval?.connector ? boundConnector : legacyConnector;
 	const { handle, name } = splitToolKey(call.tool);
 	const where = handle ? connectorLabel(handle, connector?.name) : "";
 	const action = stepLabel(call.tool, name);
@@ -69,12 +75,11 @@ export function ToolApprovalCard({
 		connector,
 		icon: hostRequest?.icon,
 	};
-	const answerable = awaitsApproval(call) && canApprove;
 	// The answer stays given from when it is sent until the chat's events say
 	// the call is decided, a moment after the decision is accepted.
 	const sent = review.isPending || review.isSuccess;
 	const decide = (decision: Decision) =>
-		review.mutate({ toolCallId: call.id, decision }, { onSuccess: () => setReviewing(false) });
+		review.mutate({ call, decision }, { onSuccess: () => setReviewing(false) });
 	const decided = call.approval;
 	// Only an answer given here is announced; one already in the history is just read.
 	const announced = review.isSuccess;
@@ -87,6 +92,13 @@ export function ToolApprovalCard({
 			<Outcome announced={announced} icon={<Check aria-hidden size={12} strokeWidth={2.8} />}>
 				Allowed{decided.decidedByName && ` by ${decided.decidedByName}`}
 			</Outcome>
+		) : decided?.closedBecause ? (
+			<p
+				role={review.error ? "status" : undefined}
+				className="m-0 text-pretty text-muted-foreground text-xs leading-normal"
+			>
+				{closedApprovalMessage(call, bot.name)}
+			</p>
 		) : decided?.status === "denied" ? (
 			<Outcome announced={announced} icon={<X aria-hidden size={12} strokeWidth={2.8} />}>
 				Denied{decided.decidedByName && ` by ${decided.decidedByName}`}. {bot.name} won't go ahead.
@@ -101,6 +113,16 @@ export function ToolApprovalCard({
 			<div className="flex min-w-0 max-w-md flex-1 flex-col gap-2.5 rounded-bubble bg-card pt-2.5 pr-3 pb-3 pl-2.5 text-foreground">
 				<StepHeading step={step} />
 				<div className="min-w-0 md:ml-8">
+					<ApprovalDestination
+						botName={bot.name}
+						gitHub={call.approval?.gitHub}
+						briefDestination={call.approval?.briefDestination}
+						routineChange={call.approval?.routineChange}
+						routineTimeZone={call.approval?.routineTimeZone}
+						connectorUrl={boundConnector?.url}
+						connectorChanged={boundConnector?.changed}
+						waiting={call.approval?.status === "pending"}
+					/>
 					<FoldedRequest input={call.input} />
 				</div>
 				<div
@@ -135,6 +157,13 @@ export function ToolApprovalCard({
 			</div>
 			<ReviewSheet
 				input={call.input}
+				gitHub={call.approval?.gitHub}
+				briefDestination={call.approval?.briefDestination}
+				routineChange={call.approval?.routineChange}
+				routineTimeZone={call.approval?.routineTimeZone}
+				connectorUrl={boundConnector?.url}
+				connectorChanged={boundConnector?.changed}
+				waiting={call.approval?.status === "pending"}
 				step={step}
 				open={reviewing}
 				onOpenChange={setReviewing}
@@ -253,39 +282,100 @@ export function FoldedRequest({ input }: { input: ToolCallPart["input"] }) {
 			<div
 				id={bodyId}
 				// Unfolded, it scrolls, so a keyboard needs to reach it.
-				tabIndex={foldable && open ? 0 : undefined}
+				tabIndex={open ? 0 : undefined}
 				style={FOLDED_HEIGHT_VARIABLE}
 				className={cn(
 					"focus-ring w-full min-w-0 border-border-dashed border-l-2 pl-2.5",
 					foldable && FOLDED_CLASSES_ON_PHONE,
 					folded && FOLDED_CLASSES,
-					foldable &&
-						open &&
+					open &&
 						"md:max-h-tool-input md:overflow-y-auto md:overscroll-contain md:pr-1.5 md:scrollbar-thin",
 				)}
 			>
 				<div ref={content}>
-					<RequestValue value={input} depth={0} />
+					{open ? <ExactRequest input={input} /> : <RequestValue value={input} depth={0} />}
 				</div>
 			</div>
-			{foldable && (
-				<Button
-					variant="link"
-					size="text"
-					aria-expanded={open}
-					aria-controls={bodyId}
-					onClick={() => setOpen(!open)}
-					className="gap-1 py-1.5 max-md:hidden"
-				>
-					{open ? "See less" : "See more"}
-					<ChevronDown
-						aria-hidden
-						className={cn("size-3 transition-transform", open && "rotate-180")}
-						strokeWidth={3}
-					/>
-				</Button>
+			<Button
+				variant="link"
+				size="text"
+				aria-expanded={open}
+				aria-controls={bodyId}
+				onClick={() => setOpen(!open)}
+				className="gap-1 py-1.5 max-md:hidden"
+			>
+				{open ? "See less" : "See more"}
+				<ChevronDown
+					aria-hidden
+					className={cn("size-3 transition-transform", open && "rotate-180")}
+					strokeWidth={3}
+				/>
+			</Button>
+		</div>
+	);
+}
+
+type ApprovalGitHub = NonNullable<ToolCallPart["approval"]>["gitHub"];
+type BriefDestination = NonNullable<ToolCallPart["approval"]>["briefDestination"];
+type RoutineChange = NonNullable<ToolCallPart["approval"]>["routineChange"];
+
+export function ApprovalDestination({
+	botName,
+	gitHub,
+	briefDestination,
+	routineChange,
+	routineTimeZone,
+	connectorUrl,
+	connectorChanged,
+	waiting,
+}: {
+	botName: string;
+	gitHub?: ApprovalGitHub | undefined;
+	briefDestination?: BriefDestination;
+	routineChange?: RoutineChange;
+	routineTimeZone?: string | undefined;
+	connectorUrl?: string | null | undefined;
+	connectorChanged?: boolean | undefined;
+	waiting?: boolean | undefined;
+}) {
+	if (waiting && connectorChanged) {
+		return (
+			<p className="m-0 pb-1.5 text-muted-foreground text-xs">
+				This connector changed after {botName} asked. Choosing Allow closes this request and tells{" "}
+				{botName} why. Ask {botName} to try again.
+			</p>
+		);
+	}
+	const gitHubLines = gitHub && (gitHub.baseBranch || gitHub.reviewCommit);
+	const routineMessage = routineChangeMessage(routineChange);
+	if (!connectorUrl && !gitHubLines && !briefDestination && !routineMessage && !routineTimeZone)
+		return null;
+	return (
+		<div className="space-y-1 pb-1.5 text-muted-foreground text-xs wrap-anywhere">
+			{briefDestination && (
+				<p className="m-0">
+					Starts a chat with {briefDestination.botName} in{" "}
+					{briefDestination.projectName ?? `${briefDestination.botName}'s own chats`}
+				</p>
+			)}
+			{routineMessage && <p className="m-0">{routineMessage}</p>}
+			{routineTimeZone && (
+				<p className="m-0">Runs in the {timeZonePlace(routineTimeZone)} time zone.</p>
+			)}
+			{connectorUrl && <p className="m-0">Sends to {connectorUrl}</p>}
+			{gitHub?.baseBranch && <p className="m-0">Base branch {gitHub.baseBranch}</p>}
+			{gitHub?.reviewCommit && (
+				<p className="m-0">Reviews commit {gitHub.reviewCommit.slice(0, 7)}</p>
 			)}
 		</div>
+	);
+}
+
+export function ExactRequest({ input }: { input: ToolCallPart["input"] }) {
+	return (
+		<pre className="m-0 whitespace-pre-wrap wrap-anywhere rounded-md bg-list px-2.5 py-2 font-mono text-xs">
+			{JSON.stringify(input, null, 2)}
+		</pre>
 	);
 }
 
@@ -301,6 +391,13 @@ const FOLDED_CLASSES_ON_PHONE =
  */
 function ReviewSheet({
 	input,
+	gitHub,
+	briefDestination,
+	routineChange,
+	routineTimeZone,
+	connectorUrl,
+	connectorChanged,
+	waiting,
 	step,
 	open,
 	onOpenChange,
@@ -308,6 +405,13 @@ function ReviewSheet({
 	children,
 }: {
 	input: ToolCallPart["input"];
+	gitHub: ApprovalGitHub | undefined;
+	briefDestination: BriefDestination;
+	routineChange: RoutineChange;
+	routineTimeZone: string | undefined;
+	connectorUrl: string | null | undefined;
+	connectorChanged: boolean | undefined;
+	waiting: boolean;
 	step: Step;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
@@ -339,7 +443,17 @@ function ReviewSheet({
 				<ScrollArea className="min-h-0 flex-1">
 					<div className="flex flex-col gap-4 px-4 py-4">
 						<ReviewHeading step={step} bot={bot} headingId={headingId} />
-						<RequestValue value={input} depth={0} />
+						<ApprovalDestination
+							botName={bot.name}
+							gitHub={gitHub}
+							briefDestination={briefDestination}
+							routineChange={routineChange}
+							routineTimeZone={routineTimeZone}
+							connectorUrl={connectorUrl}
+							connectorChanged={connectorChanged}
+							waiting={waiting}
+						/>
+						<ExactRequest input={input} />
 					</div>
 				</ScrollArea>
 				<footer className="shrink-0 border-border-subtle border-t px-4 pt-3 pb-safe-or-4">
@@ -444,13 +558,13 @@ export function Answer({
 type Fields = [string, unknown][];
 
 /** A value's named fields in order, or nothing when it is not a record of them. */
-export function parseFields(value: unknown): Fields | undefined {
+function parseFields(value: unknown): Fields | undefined {
 	if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
 	const fields = Object.entries(value);
 	return fields.length > 0 ? fields : undefined;
 }
 
-/** A list with nothing structured in it, which reads well enough as its items in a row. */
+/** A list with nothing structured in it, shown as one value rather than laid out as entries. */
 function isPlainList(value: unknown): value is unknown[] {
 	return Array.isArray(value) && value.every((item) => item === null || typeof item !== "object");
 }
@@ -470,7 +584,7 @@ const ENTRIES_SHOWN = 10;
  * A value laid out for reading: a record as its fields, a list of records as
  * numbered entries, anything too deep to lay out as indented JSON.
  */
-export function RequestValue({ value, depth }: { value: unknown; depth: number }) {
+function RequestValue({ value, depth }: { value: unknown; depth: number }) {
 	const fields = parseFields(value);
 	if (fields && depth < MAX_DEPTH) return <FieldList fields={fields} depth={depth} />;
 	if (isRecordList(value) && depth < MAX_DEPTH) return <EntryList entries={value} depth={depth} />;
@@ -666,12 +780,17 @@ function SmallRecord({ fields }: { fields: Record<string, unknown> }) {
 /**
  * A single value as text: words as written, numbers in even figures, and
  * true, false and emptiness in a quieter voice, since they are flags rather
- * than content.
+ * than content. A list is shown as JSON, so each entry's boundaries are exact
+ * even when an entry contains a comma.
  */
 function PlainValue({ value }: { value: unknown }) {
+	if (Array.isArray(value) && value.length === 0) return <Quiet>None</Quiet>;
 	if (isPlainList(value)) {
-		if (value.length === 0) return <Quiet>None</Quiet>;
-		return <span className="text-sm leading-normal">{value.map(String).join(", ")}</span>;
+		return (
+			<code className="whitespace-pre-wrap wrap-anywhere text-sm leading-normal">
+				{JSON.stringify(value)}
+			</code>
+		);
 	}
 	if (value === null || value === undefined || value === "") return <Quiet>Empty</Quiet>;
 	if (typeof value === "boolean") return <Quiet>{value ? "Yes" : "No"}</Quiet>;

@@ -6,6 +6,7 @@ import type {
 	ConnectorUpdate,
 	ConnectorWithTools,
 	NewConnector,
+	ToolCallPart,
 	UnsavedConnector,
 } from "@sugabots/contracts";
 import { connectorMarkFor, connectorSignInFailures, toolAccessCountsOf } from "@sugabots/contracts";
@@ -122,6 +123,49 @@ function markedConnectorsByHandle(connectors: readonly Connector[]): Map<string,
 			{ name: connector.name, markId: connectorMarkFor(connector) },
 		]),
 	);
+}
+
+/**
+ * The connector recorded on `call`'s approval, as the approver sees it: its
+ * name and mark, its address only when `canApprove` and the connector is
+ * still as it was when the call was asked, and, while the call waits, whether
+ * it has changed since, in which case allowing the call won't run it. Undefined for a call with no
+ * recorded connector, or one this member's lists don't include.
+ */
+export function useApprovalConnector(
+	call: ToolCallPart,
+	projectId: string | null | undefined,
+	botId: string | undefined,
+	canApprove: boolean,
+) {
+	const binding = call.approval?.connector;
+	const defaultProjects = useBotDefaultProjects(botId ? [botId] : []);
+	const project = projectId ?? (botId ? defaultProjects.get(botId) : undefined);
+	const enabled = Boolean(project && binding);
+	const { data: projectConnectors } = useQuery({ ...connectorListQuery(project ?? ""), enabled });
+	const botProject = botId ? defaultProjects.get(botId) : undefined;
+	const { data: botConnectors } = useQuery({
+		...connectorListQuery(botProject ?? ""),
+		enabled: Boolean(binding && botProject && botProject !== project),
+	});
+	if (!binding) return undefined;
+
+	const connector =
+		projectConnectors?.find(({ id }) => id === binding.id) ??
+		botConnectors?.find(({ id }) => id === binding.id);
+	if (!connector) return undefined;
+	if ("restricted" in connector) {
+		return { name: connector.name, markId: undefined, url: null, changed: false };
+	}
+	// Only a waiting call can be stopped by a change; one already decided ran or didn't as it was.
+	const changed =
+		call.approval?.status === "pending" && connector.configurationRevision !== binding.revision;
+	return {
+		name: connector.name,
+		markId: connectorMarkFor(connector),
+		url: canApprove && !changed ? connector.url : null,
+		changed,
+	};
 }
 
 /**
