@@ -1,49 +1,48 @@
-import { mkdtemp, readdir, rm, symlink } from "node:fs/promises";
+import { scryptSync } from "node:crypto";
+import { mkdtemp, readdir, readFile, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { NodeFileSystem } from "@effect/platform-node";
 import { PgClient } from "@effect/sql-pg";
-import { WorkflowEngines } from "@sugabots/workflow/engine";
+import { botUpdateSchema } from "@sugabots/contracts";
 import { makeWithDefaults } from "drizzle-orm/effect-postgres";
 import { migrate } from "drizzle-orm/effect-postgres/migrator";
-import {
-	ConfigProvider,
-	Duration,
-	Effect,
-	Layer,
-	ManagedRuntime,
-	Option,
-	Redacted,
-	Schedule,
-	Schema,
-	Stream,
-} from "effect";
-import { DurableDeferred, Workflow } from "effect/unstable/workflow";
+import { ConfigProvider, Effect, Layer, ManagedRuntime, Redacted, Schema, Stream } from "effect";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { WebhookAuthentication, WebhookRefused } from "../authentication/webhook.ts";
 import { BlobStore } from "../blob-store/blob-store.ts";
 import { BlobDeletions } from "../blob-store/deletions.ts";
 import { fromFileSystem } from "../blob-store/implementations/filesystem.ts";
-import { Compaction, CompactionRequest } from "../chats/compaction/compaction.workflow.ts";
-import { TurnRequests } from "../chats/turns/turns.ts";
 import { ChatFileStore } from "../files/chat-file-store.ts";
 import { Files } from "../files/files.ts";
 import { Ids } from "../ids/ids.ts";
+import { encryptAppCredential } from "../providers/connectors/github/credential.ts";
+import {
+	INSTALLATION_ID,
+	MANIFEST_CODE,
+	mintsTokens,
+	standInGitHub,
+	WEBHOOK_SECRET,
+} from "../providers/connectors/github/github.test-support.ts";
 import { Secrets } from "../secrets/secrets.ts";
-import { type Database, layer as databaseLayer, transaction } from "./database.ts";
+import { effectRunner, type RunEffect } from "./database.ts";
 import { applyMigrations } from "./migrations.ts";
+import { type TestInfrastructure, testInfrastructure } from "./testing.ts";
 import {
 	bytesQueuedForDeletion,
 	LAST_MAIN_MIGRATION,
 	type LegacyFile,
 	legacy,
 	legacyBytes,
+	legacyCyclicCollaboration,
+	legacyFacilitationRequest,
 	legacyFiles,
 	legacyKeyOf,
+	legacyMigrationScaleRows,
 	legacyRows,
 	legacySummaryRequest,
+	migrationScale,
 } from "./upgrade.test-support.ts";
 
 /**
@@ -64,6 +63,10 @@ const MIGRATIONS = join(dirname(fileURLToPath(import.meta.url)), "../../drizzle"
  */
 const UPGRADE_TIMEOUT_MS = 120_000;
 
+const WAITING_TURN = "00000002-0000-4000-8000-000000000107";
+const WAITING_REPLY = "00000001-0000-4000-8000-00000000010b";
+const FAILED_TURN = "00000002-0000-4000-8000-000000000108";
+
 type Store = "postgres" | "filesystem";
 
 describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"])(
@@ -72,7 +75,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 		const url = upgradeDatabaseUrl(process.env.DATABASE_URL ?? "", store);
 		let root: string;
 		let upgraded: Upgraded;
-		let submitted: SubmittedToMainsEngine;
+		const github = standInGitHub(mintsTokens);
 		/** The folders queued for deletion as the upgrade left them, before any case works the queue. */
 		let queuedByTheUpgrade: string[];
 
@@ -82,10 +85,123 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			await migrateTo(url, LAST_MAIN_MIGRATION);
 			await withClient(url, async (client) => {
 				await client.query(legacyRows);
+				await seedGitHubApp(client, github.fetch, {
+					connectorId: legacy.familyGitHubConnector,
+					podId: legacy.pods.family,
+					memberId: legacy.members.sam,
+				});
+				await client.query(legacyMigrationScaleRows);
+				await client.query(
+					`with added as (
+						insert into routine (workspace_id, agent_id, name, instructions, state)
+						select workspace_id, id,
+							case when id = $3 then 'Review issues' else 'Triage issues' end,
+							'Triage new issues', 'enabled'
+						from agent where id = any($1) returning id, workspace_id, name
+					)
+					insert into routine_trigger (workspace_id, routine_id, settings, next_scheduled_at)
+					select workspace_id, id, settings, next_scheduled_at from added
+					cross join (values
+						($2::jsonb, null::timestamptz),
+						('{"kind":"cron","schedule":{"repeat":"cron","expression":"0 9 * * *"},"timezone":"UTC"}'::jsonb,
+							'2026-12-01 09:00Z'::timestamptz)
+					) as triggers(settings, next_scheduled_at)
+					where name = 'Triage issues' or next_scheduled_at is null`,
+					[
+						[legacy.bots.planner, legacy.bots.budget, legacy.bots.hoe],
+						{
+							kind: "github",
+							connectionId: legacy.familyGitHubConnector,
+							repository: "acme/web",
+							events: ["issue_opened"],
+						},
+						legacy.bots.hoe,
+					],
+				);
 				await client.query(legacySummaryRequest);
+				await client.query("update model_request set agent_id = $1 where id = $2", [
+					legacy.bots.planner,
+					legacy.summaryRequest,
+				]);
+				await client.query(legacyFacilitationRequest);
+				await client.query(
+					`insert into turn (id, thread_id, agent_id, trigger_message_id, status, model, reason, started_at, finished_at)
+					values ($1, $2, $3, $4, 'failed', 'm', 'mention', now(), now())`,
+					[FAILED_TURN, legacy.threads.trip, legacy.bots.budget, legacy.tripMessages.answered],
+				);
+				await client.query(
+					`insert into turn (id, thread_id, agent_id, trigger_message_id, status, model, reason, checkpoint, started_at)
+					values ($1, $2, $3, $4, 'waiting', 'm', 'mention', $5, now())`,
+					[
+						WAITING_TURN,
+						legacy.threads.trip,
+						legacy.bots.budget,
+						legacy.tripMessages.asked,
+						{ approvals: [{ connectionId: legacy.familyGitHubConnector, connectionRevision: 1 }] },
+					],
+				);
+				await client.query(
+					`insert into message (id, thread_id, author_agent_id, turn_id, kind, status, parts, content)
+					values ($1, $2, $3, $4, 'text', 'streaming', '[]', '')`,
+					[WAITING_REPLY, legacy.threads.trip, legacy.bots.budget, WAITING_TURN],
+				);
+				await client.query(
+					`insert into tool_call (thread_id, message_id, turn_id, tool, input, status, approval_status, connection_id, at_offset)
+					values ($1, $2, $3, 'github__open_issue', '{}', 'awaiting_approval', 'pending', $4, 0)`,
+					[legacy.threads.trip, WAITING_REPLY, WAITING_TURN, legacy.familyGitHubConnector],
+				);
+				const cipher = Secrets.fromKey(Buffer.alloc(32).toString("base64"));
+				await client.query("update routine_trigger set secret_encrypted = $1 where id = $2", [
+					cipher.encrypt(legacy.automaticGitHubWebhook.secret),
+					legacy.automaticGitHubWebhook.trigger,
+				]);
+				const salt = Buffer.from("deploy-webhook-test-salt");
+				const digest = scryptSync(legacy.digestOnlyWebhook.secret, salt, 32);
+				await client.query("update routine_trigger set secret_digest = $1 where id = $2", [
+					`scrypt:${salt.toString("base64url")}:${digest.toString("base64url")}`,
+					legacy.digestOnlyWebhook.trigger,
+				]);
+				await client.query("update agent set created_by_id = $1 where id = $2", [
+					legacy.members.pat,
+					legacy.bots.planner,
+				]);
+				await client.query(
+					`insert into connection (id, workspace_id, pod_id, name, handle, kind, url, auth_kind,
+						secret_header, secret_encrypted, oauth_encrypted, oauth_state, created_by_id) values
+						($1, $3, $4, 'Calendar', 'calendar', 'http', 'https://calendar.example.com', 'header', 'X-API-Key', $6, null, null, $5),
+						($2, $3, $4, 'Notes', 'notes', 'mcp', 'https://notes.example.com', 'oauth', null, null, $7, null, $5),
+						(uuidv7(), $3, $4, 'Tasks', 'tasks', 'mcp', 'https://tasks.example.com', 'oauth', null, null, $8, 'tasks-pending', $5),
+						(uuidv7(), $3, $9, 'Shared notes', 'shared-notes', 'mcp', 'https://shared.example.com', 'oauth', null, null, $7, null, $5)`,
+					[
+						legacy.anaKeyConnector,
+						legacy.anaOAuthConnector,
+						legacy.workspace,
+						legacy.pods.ana,
+						legacy.members.ana,
+						cipher.encrypt("calendar-key"),
+						cipher.encrypt(
+							JSON.stringify({ tokens: { access_token: "notes-access", token_type: "Bearer" } }),
+						),
+						cipher.encrypt(
+							JSON.stringify({ state: "tasks-pending", codeVerifier: "tasks-verifier" }),
+						),
+						legacy.pods.family,
+					],
+				);
+				await client.query(
+					"update sandbox_provider set api_key_encrypted = $1, settings = settings || $3::jsonb where id = $2",
+					[
+						cipher.encrypt("desktop-test-key"),
+						legacy.provider,
+						{ serverUrl: "https://computers.example.com" },
+					],
+				);
+				await client.query("update agent set uses_sandbox = true where id in ($1, $2)", [
+					legacy.bots.helper,
+					legacy.bots.planner,
+				]);
 			});
 			await storeLegacyBytes(url, store, root);
-			submitted = await submitToMainsEngine(url);
 			await Effect.runPromise(applyMigrations.pipe(Effect.provide(poolAt(url))));
 			upgraded = startServer(url, store, root);
 			queuedByTheUpgrade = (
@@ -99,15 +215,31 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			await rm(root, { recursive: true, force: true });
 		}, UPGRADE_TIMEOUT_MS);
 
+		it("adds the indexes for stream control events and computer leases", async () => {
+			const indexes = await upgraded.rows<{ indexname: string }>(`
+				select indexname from pg_indexes
+				where indexname in ('event_control_stream_seq_idx', 'computer_lease_holder_idx')
+				order by indexname
+			`);
+			expect(indexes.map(({ indexname }) => indexname)).toEqual([
+				"computer_lease_holder_idx",
+				"event_control_stream_seq_idx",
+			]);
+		});
+
 		it("keeps every computer at its provider, with its work, where its pod's work went", async () => {
 			const computers = await upgraded.rows<{
 				id: string;
 				provider_computer_id: string;
 				project_id: string;
 				default_of_bot_id: string | null;
+				applied_settings: null;
+				assistant_of: string | null;
 			}>(
-				`select computer.id, computer.provider_computer_id, computer.project_id, project.default_of_bot_id
-				 from computer join project on project.id = computer.project_id order by computer.id`,
+				`select computer.id, computer.provider_computer_id, computer.project_id, project.default_of_bot_id,
+				 computer.applied_settings, bot.assistant_of
+				 from computer join project on project.id = computer.project_id
+				 left join bot on bot.id = project.default_of_bot_id order by computer.id`,
 			);
 
 			expect(computers).toEqual([
@@ -117,12 +249,16 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 					provider_computer_id: legacy.computers.family.providerId,
 					project_id: legacy.pods.family,
 					default_of_bot_id: null,
+					applied_settings: null,
+					assistant_of: null,
 				},
 				{
 					id: legacy.computers.notes.id,
 					provider_computer_id: legacy.computers.notes.providerId,
 					project_id: legacy.pods.notes,
 					default_of_bot_id: null,
+					applied_settings: null,
+					assistant_of: null,
 				},
 				// A personal pod's goes to its bot other than the Personal Assistant.
 				{
@@ -130,22 +266,82 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 					provider_computer_id: legacy.computers.pat.providerId,
 					project_id: expect.any(String),
 					default_of_bot_id: legacy.bots.helper,
+					applied_settings: null,
+					assistant_of: null,
+				},
+				{
+					id: legacy.computers.ana.id,
+					provider_computer_id: legacy.computers.ana.providerId,
+					project_id: expect.any(String),
+					default_of_bot_id: expect.any(String),
+					applied_settings: null,
+					assistant_of: legacy.members.ana,
 				},
 			]);
 		});
 
-		it("queues the computer of a personal pod with no bots to be destroyed at its provider", async () => {
+		it("keeps the allowed-host tables and drops the staging table", async () => {
+			expect(
+				await upgraded.rows(`
+					select relname as name from pg_class
+					where relnamespace = 'public'::regnamespace and relkind in ('r', 'p')
+						and right(relname, length('allowed_host')) = 'allowed_host'
+					order by relname
+				`),
+			).toEqual([{ name: "allowed_host" }, { name: "project_allowed_host" }]);
+		});
+
+		it("keeps the turn asker function without a turn asker trigger", async () => {
+			expect(
+				await upgraded.rows(`
+					select proname as name, oidvectortypes(proargtypes) as arguments
+					from pg_proc
+					where pronamespace = 'public'::regnamespace
+						and proname in ('turn_asker', 'set_turn_asker')
+				`),
+			).toEqual([{ name: "turn_asker", arguments: "uuid, uuid, uuid" }]);
+			expect(
+				await upgraded.rows(`
+					select trigger.tgname from pg_trigger trigger
+					join pg_proc called on called.oid = trigger.tgfoid
+					where trigger.tgrelid = 'public.turn'::regclass and not trigger.tgisinternal
+						and (trigger.tgname = 'turn_asker' or called.proname in ('turn_asker', 'set_turn_asker'))
+				`),
+			).toEqual([]);
+		});
+
+		it.each([
+			["ana.example.com", legacy.members.ana],
+			["sam.example.com", legacy.members.sam],
+		])("keeps %s in the new Personal Assistant's default project", async (host, owner) => {
 			expect(
 				await upgraded.rows(
-					`select workspace_id, computer_provider_id, provider_computer_id from computer_destruction`,
+					`select host.host, host.added_by_id, bot.assistant_of
+					from project_allowed_host host
+					join project on project.id = host.project_id
+					join bot on bot.id = project.default_of_bot_id
+					where host.workspace_id = $1 and host.host = $2`,
+					[legacy.workspace, host],
+				),
+			).toEqual([{ host, added_by_id: owner, assistant_of: owner }]);
+		});
+
+		it("discards pending sign-ins and leaves every copy of a shared OAuth connector signed out", async () => {
+			expect(
+				await upgraded.rows(
+					`select url, oauth_encrypted, oauth_state from connector
+					 where url in ('https://shared.example.com', 'https://tasks.example.com') order by url`,
 				),
 			).toEqual([
-				{
-					workspace_id: legacy.workspace,
-					computer_provider_id: legacy.provider,
-					provider_computer_id: legacy.computers.ana.providerId,
-				},
+				{ url: "https://shared.example.com", oauth_encrypted: null, oauth_state: null },
+				{ url: "https://shared.example.com", oauth_encrypted: null, oauth_state: null },
+				{ url: "https://shared.example.com", oauth_encrypted: null, oauth_state: null },
+				{ url: "https://tasks.example.com", oauth_encrypted: null, oauth_state: null },
 			]);
+		});
+
+		it("queues no computers for destruction in the upgrade", async () => {
+			expect(await upgraded.rows("select id from computer_destruction")).toEqual([]);
 		});
 
 		it("gives every project a lead among its bots, and one with no bots a lead that answers nobody", async () => {
@@ -177,7 +373,115 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 					model: null,
 					in_project: true,
 				},
+				// Hoe was made first, though Rake's id comes first.
+				{
+					id: legacy.pods.garden,
+					lead: legacy.bots.hoe,
+					name: "Hoe",
+					model: "m",
+					in_project: true,
+				},
+				{
+					id: migrationScale.memberlessPod,
+					lead: expect.any(String),
+					name: "Lead",
+					model: null,
+					in_project: true,
+				},
 			]);
+		});
+
+		it("keeps a shared pod's connectors in the project it became, bots or none", async () => {
+			expect(
+				await upgraded.rows(`select project_id from connector where id = $1`, [
+					legacy.notesConnection,
+				]),
+			).toEqual([{ project_id: legacy.pods.notes }]);
+		});
+
+		it("makes a shared pod a private project, and its bots private, with its members as theirs", async () => {
+			expect(
+				await upgraded.rows(`select visibility from project where id = $1`, [legacy.pods.family]),
+			).toEqual([{ visibility: "private" }]);
+			const botMembers = await upgraded.rows<{
+				bot_id: string;
+				visibility: string;
+				members: string[];
+			}>(
+				`select bot.id as bot_id, bot.visibility,
+					array(select member_id::text from bot_member where bot_id = bot.id order by member_id) as members
+				 from bot where bot.id in ($1, $2) order by bot.id`,
+				[legacy.bots.planner, legacy.bots.budget],
+			);
+			const podMembers = [legacy.members.sam, legacy.members.pat].sort();
+			expect(botMembers).toEqual([
+				{ bot_id: legacy.bots.planner, visibility: "private", members: podMembers },
+				{ bot_id: legacy.bots.budget, visibility: "private", members: podMembers },
+			]);
+		});
+
+		it("keeps legacy turns without admission and drops connector approval metadata", async () => {
+			const columns = await upgraded.rows<{ table_name: string; column_name: string }>(
+				`select table_name, column_name from information_schema.columns
+				 where table_schema = 'public'
+				   and ((table_name = 'turn' and column_name in ('admission', 'brief_recipient_bot_ids'))
+				     or (table_name = 'project_bot_connector' and column_name = 'turned_on_by_id'))
+				 order by table_name, column_name`,
+			);
+			expect(columns).toEqual([
+				{ table_name: "turn", column_name: "admission" },
+				{ table_name: "turn", column_name: "brief_recipient_bot_ids" },
+			]);
+			expect(
+				await upgraded.rows(
+					"select id from turn where admission is not null or brief_recipient_bot_ids is not null",
+				),
+			).toEqual([]);
+		});
+
+		it("leaves legacy connectors' tool fingerprints unset until a test lists their tools", async () => {
+			expect(
+				await upgraded.rows(
+					"select id from connector where tool_definitions_fingerprint is not null",
+				),
+			).toEqual([]);
+		});
+
+		it("keeps a failed turn with main's fallback message when it had no error", async () => {
+			expect(
+				await upgraded.rows("select status, error from turn where id = $1", [FAILED_TURN]),
+			).toEqual([{ status: "failed", error: "The reply stopped unexpectedly." }]);
+		});
+
+		it("keeps a shared pod's bots' own connectors on in the private project it became", async () => {
+			const own = await upgraded.rows<{ bot_id: string; on: boolean }>(
+				`select project.default_of_bot_id as bot_id,
+					exists (
+						select 1 from project_bot_connector turned_on
+						where turned_on.project_id = $1 and turned_on.connector_id = connector.id
+							and turned_on.bot_id = project.default_of_bot_id
+							and turned_on.address_revision = connector.address_revision
+					) as on
+				 from connector
+				 join project on project.id = connector.project_id
+				 where project.default_of_bot_id in ($2, $3)
+				 order by 1`,
+				[legacy.pods.family, legacy.bots.planner, legacy.bots.budget],
+			);
+			expect(new Set(own.map(({ bot_id }) => bot_id))).toEqual(
+				new Set([legacy.bots.planner, legacy.bots.budget]),
+			);
+			expect(own.filter(({ on }) => !on)).toEqual([]);
+		});
+
+		it("keeps a resolved discussion resolved", async () => {
+			expect(
+				await upgraded.rows(
+					`select to_char(resolved_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI') as resolved_at
+					 from project_chat where chat_id = $1`,
+					[legacy.threads.trip],
+				),
+			).toEqual([{ resolved_at: "2026-10-07 12:00" }]);
 		});
 
 		it("records who started a chat nobody started as its project's creator", async () => {
@@ -188,142 +492,45 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			).toEqual([{ started_by_id: legacy.members.sam }]);
 		});
 
-		it("carries the turns and compactions in lanes over, and a message to a held turn's bot finds it", async () => {
-			const lanes = await upgraded.rows<{ workflow: string; payload: unknown }>(
-				`select workflow, payload from (
-					select workflow, payload from lane where payload is not null
-					union all select workflow, payload from lane_request
-				) as held order by workflow, payload->>'triggerMessageId'`,
-			);
-			const decode = {
-				compaction: Schema.decodeUnknownSync(Schema.toCodecJson(CompactionRequest)),
-				turn: Schema.decodeUnknownSync(Schema.toCodecJson(TurnRequests.TurnRequest)),
-			};
-			const held = await upgraded.run(
-				transaction(
-					TurnRequests.holdOpening({ chatId: legacy.threads.trip, botId: legacy.bots.planner }),
-				),
-			);
-
+		it("leaves the opener unknown when a workspace has no members", async () => {
 			expect(
-				lanes.map(({ workflow, payload }) =>
-					workflow === "turn" || workflow === "compaction" ? decode[workflow](payload) : workflow,
+				await upgraded.rows(`select started_by_id from project_chat where chat_id = $1`, [
+					migrationScale.memberlessGeneral,
+				]),
+			).toEqual([{ started_by_id: null }]);
+		});
+
+		it("retains the cost of a turn whose bot is unknown", async () => {
+			expect(
+				await upgraded.rows(
+					`select purpose, bot_id, cost_usd::float8 as usd from model_request where id = $1`,
+					[migrationScale.unattributedRequest],
 				),
+			).toEqual([{ purpose: "bot-turn", bot_id: null, usd: 0.5 }]);
+		});
+
+		it("gives ordinary bots handles they can keep", async () => {
+			const [bot] = await upgraded.rows<{ handle: string }>(
+				`select handle from bot where id = $1`,
+				[migrationScale.reservedBot],
+			);
+			expect(bot?.handle).toBeDefined();
+			expect(bot?.handle).not.toMatch(/^(here|channel|personal-assistant(-\d+)?)$/);
+		});
+
+		it("keeps written files from a folded collaboration and a hostless personal chat", async () => {
+			const { collaboration, personal } = migrationScale.files;
+			expect(
+				await upgraded.rows(`select id, chat_id from file where id = any($1) order by id`, [
+					[collaboration.fileId, personal.fileId],
+				]),
 			).toEqual([
-				expect.objectContaining({ chatId: legacy.threads.trip, botId: legacy.bots.planner }),
-				expect.objectContaining({ reason: "mention", triggerMessageId: legacy.tripMessages.asked }),
-				// A turn a routine asked for, waiting behind it, as an automation's.
-				expect.objectContaining({
-					reason: "automation",
-					triggerMessageId: legacy.tripMessages.answered,
-				}),
+				{ id: collaboration.fileId, chat_id: legacy.threads.trip },
+				{ id: personal.fileId, chat_id: migrationScale.hostlessPersonalChat },
 			]);
-			expect(held).toEqual({
-				running: expect.objectContaining({
-					chatId: legacy.threads.trip,
-					botId: legacy.bots.planner,
-				}),
-				opened: true,
-			});
-		});
-
-		it("resumes the work main's engine held by its requests' new names, and forgets a workflow gone", async () => {
-			const resumed = Promise.withResolvers<CompactionRequest>();
-			const engine = ManagedRuntime.make(
-				Compaction.toLayer((request) =>
-					DurableDeferred.await(Paused).pipe(
-						Effect.andThen(Effect.sync(() => resumed.resolve(request))),
-					),
-				).pipe(Layer.provideMerge(engineAt(url))),
-			);
-			try {
-				await engine.runPromise(
-					DurableDeferred.succeed(Paused, {
-						token: DurableDeferred.tokenFromExecutionId(Paused, {
-							workflow: Compaction,
-							executionId: submitted.compaction,
-						}),
-						value: undefined,
-					}),
-				);
-				expect(await resumed.promise).toEqual({
-					chatId: legacy.threads.trip,
-					botId: legacy.bots.planner,
-					sourceMessageId: legacy.tripMessages.answered,
-					readKeptFrom: null,
-				});
-			} finally {
-				await engine.dispose();
+			for (const file of [collaboration, personal]) {
+				expect(queuedByTheUpgrade).not.toContain(`files/${file.fileId}`);
 			}
-			const requests = await upgraded.rows<{ entity_type: string; payload: string }>(
-				`select entity_type, payload from cluster_messages
-				 where tag = 'run' and entity_type <> 'Workflow/compaction' order by entity_type`,
-			);
-			expect(requests.map(({ entity_type }) => entity_type)).toEqual(["Workflow/turn"]);
-			expect(
-				Schema.decodeUnknownSync(Schema.toCodecJson(TurnRequests.TurnRequest))(
-					JSON.parse(requests[0]?.payload ?? "null"),
-				),
-			).toEqual({
-				chatId: legacy.threads.trip,
-				botId: legacy.bots.planner,
-				triggerMessageId: legacy.tripMessages.asked,
-				reason: "automation",
-			});
-		});
-
-		it("records the runs main's routine workflow held as failed, and keeps no lane of a workflow gone", async () => {
-			const workflows = await upgraded.rows<{ workflow: string }>(
-				`select workflow from lane where workflow is not null
-				 union select workflow from lane_request order by 1`,
-			);
-			const runs = await upgraded.rows(
-				`select id, state, error from run where id = any($1) order by id`,
-				[[legacy.routineRuns.running, legacy.routineRuns.waiting]],
-			);
-
-			expect(workflows.map(({ workflow }) => workflow)).toEqual(["compaction", "turn"]);
-			expect(runs).toEqual(
-				[legacy.routineRuns.running, legacy.routineRuns.waiting].map((id) => ({
-					id,
-					state: "failed",
-					error: "Stopped when Sugabots was upgraded. Run it again.",
-				})),
-			);
-		});
-
-		it("pauses a webhook trigger's automation that kept only its secret's digest, and refuses every delivery to it", async () => {
-			const { trigger } = legacy.digestOnlyWebhook;
-			const secrets = Secrets.fromKey(Buffer.alloc(32, 7).toString("base64"));
-			const delivered = (authorization: string | undefined) =>
-				upgraded.run(
-					Effect.gen(function* () {
-						const webhooks = yield* WebhookAuthentication.Service;
-						return yield* Effect.flip(
-							webhooks.trigger(trigger, {
-								headers: { authorization },
-								body: new TextEncoder().encode("{}"),
-								payload: {},
-							}),
-						);
-					}).pipe(
-						Effect.provide(WebhookAuthentication.layer),
-						Effect.provideService(Secrets.Service, secrets),
-					),
-				);
-
-			const refusals = [await delivered(undefined), await delivered("Bearer guessed")];
-			const [stored] = await upgraded.rows<{ state: string; secret: string }>(
-				`select automation.state, automation_trigger.secret_encrypted as secret
-				 from automation join automation_trigger on automation_trigger.automation_id = automation.id
-				 where automation_trigger.id = $1`,
-				[trigger],
-			);
-
-			for (const refused of refusals) expect(refused).toBeInstanceOf(WebhookRefused);
-			expect(stored?.state).toBe("paused");
-			// A secret nobody knows, sealed under the server's key once it started.
-			expect(() => secrets.decrypt(stored?.secret ?? "")).not.toThrow();
 		});
 
 		it("deletes direct messages, with what was in them, and queues their folders for deletion", async () => {
@@ -352,13 +559,37 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			).toEqual([{ purpose: "compaction", bot_id: null, chat_id: legacy.threads.trip, usd: 0.25 }]);
 		});
 
+		it("cancels waiting turns, replies and approvals when discarding their checkpoints", async () => {
+			expect(
+				await upgraded.rows(
+					`select turn.status, turn.end_requested, turn.checkpoint, message.status as reply_status,
+					tool_call.status as call_status, tool_call.approval_status, tool_call.error,
+					tool_call.approval_closed_because
+					from turn join message on message.turn_id = turn.id
+					join tool_call on tool_call.turn_id = turn.id where turn.id = $1`,
+					[WAITING_TURN],
+				),
+			).toEqual([
+				{
+					status: "cancelled",
+					end_requested: "interrupted",
+					checkpoint: null,
+					reply_status: "cancelled",
+					call_status: "failed",
+					approval_status: "denied",
+					approval_closed_because: "botStopped",
+					error: "Turn cancelled",
+				},
+			]);
+		});
+
 		it("serves every file's bytes from where the file is read now", async () => {
 			const files = await upgraded.rows<{ id: string; chat_id: string }>(
 				`select id, chat_id from file`,
 			);
 			const chatOf = new Map(files.map(({ id, chat_id }) => [id, chat_id]));
 
-			for (const file of legacyFiles) {
+			for (const file of [...legacyFiles, ...Object.values(migrationScale.files)]) {
 				expect(await upgraded.read(keyNow(file, chatOf)), legacyKeyOf(file)).toBe(file.text);
 			}
 		});
@@ -379,109 +610,140 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 	},
 );
 
-/** Pauses work main's engine was carrying out, until the test resumes it. */
-const Paused = DurableDeferred.make("upgrade/paused");
-
-/** Main's workflows, as their requests encoded, to submit work through main's engine. */
-const MainCompaction = Workflow.make("compaction", {
-	payload: {
-		threadId: Schema.String,
-		agentId: Schema.String,
-		sourceMessageId: Schema.String,
-		readKeptFrom: Schema.NullOr(Schema.String),
+it.skipIf(!process.env.DATABASE_URL).each([
+	{ existingAssistant: true, suffix: "existing" },
+	{ existingAssistant: false, suffix: "new" },
+] as const)(
+	"keeps a personal pod's computer and GitHub app with its $suffix Personal Assistant",
+	async ({ existingAssistant, suffix }) => {
+		const url = upgradeDatabaseUrl(process.env.DATABASE_URL ?? "", `assistant_${suffix}`);
+		const connectorId = crypto.randomUUID();
+		const appId = 42;
+		const credential = "encrypted-test-credential";
+		await recreateDatabase(url);
+		try {
+			await migrateTo(url, LAST_MAIN_MIGRATION);
+			await withClient(url, async (client) => {
+				await client.query(legacyRows);
+				await client.query("delete from agent where id = any($1)", [
+					existingAssistant
+						? [legacy.bots.helper]
+						: [legacy.bots.helper, legacy.bots.patsAssistant],
+				]);
+				await client.query(
+					`insert into connection (id, workspace_id, pod_id, name, handle, kind, url, settings,
+						app_credential_encrypted, created_by_id)
+						values ($1, $2, $3, 'GitHub', 'github', 'github', 'https://api.github.com', $4, $5, $6)`,
+					[
+						connectorId,
+						legacy.workspace,
+						legacy.pods.pat,
+						{ kind: "github", appId, installationId: INSTALLATION_ID },
+						credential,
+						legacy.members.pat,
+					],
+				);
+			});
+			await Effect.runPromise(applyMigrations.pipe(Effect.provide(poolAt(url))));
+			await withClient(url, async (client) => {
+				const kept = await client.query(
+					`select bot.id as bot_id, bot.assistant_of, computer.provider_computer_id,
+						connector.settings->>'installationId' as installation_id, connector.app_credential_encrypted
+					from connector
+					join project on project.id = connector.project_id
+					join bot on bot.id = project.default_of_bot_id
+					join computer on computer.project_id = project.id
+					where connector.id = $1`,
+					[connectorId],
+				);
+				expect(kept.rows).toEqual([
+					{
+						bot_id: existingAssistant ? legacy.bots.patsAssistant : expect.any(String),
+						assistant_of: legacy.members.pat,
+						provider_computer_id: legacy.computers.pat.providerId,
+						installation_id: String(INSTALLATION_ID),
+						app_credential_encrypted: credential,
+					},
+				]);
+				const queued = await client.query(
+					"select id from github_uninstall where connector_id = $1",
+					[connectorId],
+				);
+				expect(queued.rows).toEqual([]);
+			});
+		} finally {
+			await dropDatabase(url);
+		}
 	},
-	idempotencyKey: (request) => `${request.threadId}/${request.sourceMessageId}`,
-});
-const MainTurn = Workflow.make("turn", {
-	payload: {
-		threadId: Schema.String,
-		agentId: Schema.String,
-		triggerMessageId: Schema.String,
-		reason: Schema.String,
-	},
-	idempotencyKey: (request) => `${request.threadId}/${request.agentId}/${request.triggerMessageId}`,
-});
-const MainRoutine = Workflow.make("routine", {
-	payload: { routineId: Schema.String, executionId: Schema.String },
-	idempotencyKey: (run) => run.executionId,
-});
+	UPGRADE_TIMEOUT_MS,
+);
 
-interface SubmittedToMainsEngine {
-	/** The compaction's execution, the one id main's and today's workflow agree on. */
-	compaction: string;
-}
+it.skipIf(!process.env.DATABASE_URL)(
+	"reports the ids in a collaboration cycle and rolls back",
+	async () => {
+		const url = upgradeDatabaseUrl(process.env.DATABASE_URL ?? "", "cycle");
+		const migration = await readFile(
+			join(MIGRATIONS, "20261125093952_bots_projects_and_chats/migration.sql"),
+			"utf8",
+		);
+		await recreateDatabase(url);
+		try {
+			await migrateTo(url, LAST_MAIN_MIGRATION);
+			await withClient(url, async (client) => {
+				await client.query(legacyRows);
+				await client.query(legacyCyclicCollaboration);
+				const {
+					rows: [backend],
+				} = await client.query<{ pid: number }>("select pg_backend_pid() as pid");
+				if (!backend) throw new Error("Postgres returned no migration backend pid");
+				await withClient(url, async (blocker) => {
+					await blocker.query("begin; lock table agent in access exclusive mode");
+					await client.query("begin");
+					try {
+						await client.query(`set local statement_timeout = ${UPGRADE_TIMEOUT_MS}`);
+						const migrating = client.query(migration);
+						void migrating.catch(() => {});
+						try {
+							await expect
+								.poll(
+									async () => {
+										const {
+											rows: [lock],
+										} = await blocker.query<{ waiting: boolean }>(
+											"select pg_backend_pid() = any(pg_blocking_pids($1)) as waiting",
+											[backend.pid],
+										);
+										return lock?.waiting;
+									},
+									{ timeout: 10_000 },
+								)
+								.toBe(true);
+						} finally {
+							await blocker.query("commit");
+						}
+						await expect(migrating).rejects.toThrow(
+							`Collaboration chat ancestry has a cycle: ${migrationScale.cyclicChat}`,
+						);
+					} finally {
+						await client.query("rollback");
+					}
+				});
+				const { rows } = await client.query("select id from thread where id = $1", [
+					migrationScale.cyclicChat,
+				]);
+				expect(rows).toEqual([{ id: migrationScale.cyclicChat }]);
+			});
+		} finally {
+			await dropDatabase(url);
+		}
+	},
+	UPGRADE_TIMEOUT_MS,
+);
 
 /**
- * Work main's engine was carrying out when the upgrade stopped it, each
- * execution waiting to resume: a compaction, a turn a routine asked for, and
- * a routine's run.
+ * Something a member reaches: a bot, a project (on main, a `shared` `pod`), a
+ * chat, an automation, a file or a connector.
  */
-async function submitToMainsEngine(url: string): Promise<SubmittedToMainsEngine> {
-	const waiting = () => DurableDeferred.await(Paused);
-	const engine = ManagedRuntime.make(
-		Layer.mergeAll(
-			MainCompaction.toLayer(waiting),
-			MainTurn.toLayer(waiting),
-			MainRoutine.toLayer(waiting),
-		).pipe(Layer.provideMerge(engineAt(url))),
-	);
-	try {
-		const compaction = await engine.runPromise(
-			MainCompaction.execute(
-				{
-					threadId: legacy.threads.trip,
-					agentId: legacy.bots.planner,
-					sourceMessageId: legacy.tripMessages.answered,
-					readKeptFrom: null,
-				},
-				{ discard: true },
-			).pipe(Effect.tap((id) => untilSuspended(MainCompaction.poll(id)))),
-		);
-		await engine.runPromise(
-			MainTurn.execute(
-				{
-					threadId: legacy.threads.trip,
-					agentId: legacy.bots.planner,
-					triggerMessageId: legacy.tripMessages.asked,
-					reason: "routine",
-				},
-				{ discard: true },
-			).pipe(Effect.tap((id) => untilSuspended(MainTurn.poll(id)))),
-		);
-		await engine.runPromise(
-			MainRoutine.execute(
-				{ routineId: legacy.routine, executionId: legacy.routineRuns.running },
-				{ discard: true },
-			).pipe(Effect.tap((id) => untilSuspended(MainRoutine.poll(id)))),
-		);
-		return { compaction };
-	} finally {
-		await engine.dispose();
-	}
-}
-
-/** Waits for the engine to record an execution suspended, as a stopped process leaves it. */
-const untilSuspended = <R>(
-	polled: Effect.Effect<Option.Option<Workflow.Result<unknown, unknown>>, never, R>,
-) =>
-	polled.pipe(
-		Effect.flatMap((result) =>
-			Option.isSome(result) && result.value._tag === "Suspended"
-				? Effect.void
-				: Effect.fail("not suspended yet"),
-		),
-		Effect.retry({ times: 400, schedule: Schedule.spaced(Duration.millis(25)) }),
-		Effect.orDie,
-	);
-
-/** The server's workflow engine, on the database at `url`. */
-function engineAt(url: string) {
-	return WorkflowEngines.singleRunnerWith({ hostLockWait: Duration.seconds(30) }).pipe(
-		Layer.provideMerge(poolAt(url)),
-	);
-}
-
-/** Where a legacy file is read from now: its chat's folder, which kept the thread's id, or its file's. */
 function keyNow(file: LegacyFile, chatOf: ReadonlyMap<string, string>): BlobStore.Key {
 	return file.kind === "thread"
 		? ChatFileStore.fileKey(chatOf.get(file.fileId) ?? file.threadId, file.fileId)
@@ -495,9 +757,16 @@ function segments(key: string): [string, ...string[]] {
 
 /** Bytes as `main` stored them, at their legacy keys, before the upgrade. */
 async function storeLegacyBytes(url: string, store: Store, root: string) {
+	const bytes = [
+		...legacyBytes,
+		...Object.values(migrationScale.files).map((file) => ({
+			key: legacyKeyOf(file),
+			text: file.text,
+		})),
+	];
 	if (store === "postgres") {
 		await withClient(url, async (client) => {
-			for (const { key, text } of legacyBytes) {
+			for (const { key, text } of bytes) {
 				await client.query(
 					`insert into blob (key, bytes, content_type, size) values ($1, $2, 'text/plain', $3)`,
 					[key, Buffer.from(text), Buffer.byteLength(text)],
@@ -509,7 +778,7 @@ async function storeLegacyBytes(url: string, store: Store, root: string) {
 	await Effect.runPromise(
 		Effect.gen(function* () {
 			const onDisk = yield* fromFileSystem(root);
-			for (const { key, text } of legacyBytes) {
+			for (const { key, text } of bytes) {
 				yield* onDisk.put(BlobStore.key(...segments(key)), {
 					stream: Stream.succeed(new TextEncoder().encode(text)),
 					contentType: "text/plain",
@@ -525,19 +794,59 @@ interface Upgraded {
 	read: (key: BlobStore.Key) => Promise<string>;
 	deleteQueuedBlobs: () => Promise<void>;
 	/** Runs `effect` against the upgraded database, as the server's code would. */
-	run: <A, E>(effect: Effect.Effect<A, E, Database>) => Promise<A>;
+	run: RunEffect<TestInfrastructure>;
 	dispose: () => Promise<void>;
 }
 
-/** The server's database and blob store on the upgraded database, started as the server starts them. */
+async function seedGitHubApp(
+	client: pg.Client,
+	github: typeof fetch,
+	{ connectorId, podId, memberId }: { connectorId: string; podId: string; memberId: string },
+) {
+	const converted = await github(
+		`https://api.github.com/app-manifests/${MANIFEST_CODE}/conversions`,
+	);
+	const app = (await converted.json()) as { id: number; slug: string; pem: string };
+	const credential = encryptAppCredential(Secrets.fromKey(Buffer.alloc(32).toString("base64")), {
+		privateKey: app.pem,
+		webhookSecret: WEBHOOK_SECRET,
+	});
+	await client.query(
+		`insert into connection (id, workspace_id, pod_id, name, handle, kind, url, settings,
+			app_credential_encrypted, created_by_id)
+			values ($1, $2, $3, 'GitHub', 'github', 'github', 'https://api.github.com', $4, $5, $6)`,
+		[
+			connectorId,
+			legacy.workspace,
+			podId,
+			{
+				kind: "github",
+				appId: app.id,
+				slug: app.slug,
+				owner: { type: "Organization", login: "acme" },
+				installationId: INSTALLATION_ID,
+				account: "acme",
+				repositories: [
+					{
+						id: 101,
+						path: "acme/web",
+						addedById: memberId,
+						addedAt: "2026-10-02T09:01:00Z",
+					},
+				],
+			},
+			credential,
+			memberId,
+		],
+	);
+}
+
 function startServer(url: string, store: Store, root: string): Upgraded {
 	const env = { DATABASE_URL: url, BLOB_STORE_PROVIDER: store, BLOB_STORE_FILESYSTEM_ROOT: root };
 	const runtime = ManagedRuntime.make(
-		BlobStore.layer.pipe(
-			Layer.provideMerge(Layer.mergeAll(databaseLayer, Ids.layer)),
-			Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
-		),
+		testInfrastructure.pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env })))),
 	);
+	const run = effectRunner(runtime);
 	return {
 		rows: (sql, params = []) =>
 			withClient(url, async (client) => (await client.query(sql, params)).rows),
@@ -550,10 +859,658 @@ function startServer(url: string, store: Store, root: string): Upgraded {
 				}),
 			),
 		deleteQueuedBlobs: () => runtime.runPromise(BlobDeletions.deleteQueued),
-		run: (effect) => runtime.runPromise(effect),
+		run,
 		dispose: () => runtime.dispose(),
 	};
 }
+
+it.skipIf(!process.env.DATABASE_URL)(
+	"repairs colliding names and handles in creation order, including shared truncated prefixes",
+	async () => {
+		const url = upgradeDatabaseUrl(process.env.DATABASE_URL ?? "", "bot_names");
+		const migration = await readFile(
+			join(MIGRATIONS, "20261125093952_bots_projects_and_chats/migration.sql"),
+			"utf8",
+		);
+		try {
+			await recreateDatabase(url);
+			await migrateTo(url, LAST_MAIN_MIGRATION);
+			await withClient(url, async (client) => {
+				await client.query(legacyRows);
+				await client.query(
+					`
+				insert into pod (id, workspace_id, kind, name, slug)
+				select ('10000000-0000-4000-8000-' || lpad(ordinal::text, 12, '0'))::uuid,
+					$1, 'shared', 'Shipping ' || ordinal, 'shipping-' || ordinal
+				from generate_series(1, 1252) as ordinal
+			`,
+					[legacy.workspace],
+				);
+				await client.query(
+					`
+				insert into agent (id, workspace_id, pod_id, name, handle, color, face, created_at)
+				select ('20000000-0000-4000-8000-' || lpad(ordinal::text, 12, '0'))::uuid, $1,
+					('10000000-0000-4000-8000-' || lpad(ordinal::text, 12, '0'))::uuid,
+					case when ordinal = 251 then 'Shipping 2' when ordinal = 252 then 'Reviewer'
+						when ordinal > 252 then repeat('N', 62) || chr(97 + ((ordinal - 253) % 500) / 26) || chr(97 + (ordinal - 253) % 500 % 26)
+						else 'Shipping' end,
+					case when ordinal = 251 then 'shipping-2'
+						when ordinal = 252 then 'personal-assistant-' || repeat('1', 29)
+						when ordinal > 252 then repeat('h', 46) || chr(97 + ((ordinal - 253) % 500) / 26) || chr(97 + (ordinal - 253) % 500 % 26)
+						else 'shipping' end,
+					'sky', 'dot', '2026-10-01'::timestamptz + ordinal * interval '1 second'
+				from generate_series(1, 1252) as ordinal
+			`,
+					[legacy.workspace],
+				);
+				const unicodeName = `Launch ${"🚀".repeat(2)}${"x".repeat(53)}`;
+				const duplicateIds = [
+					"30000000-0000-4000-8000-000000000001",
+					"30000000-0000-4000-8000-000000000002",
+				];
+				await client.query(
+					`insert into agent (id, workspace_id, pod_id, name, handle, color, face, created_at)
+					values ($1, $3, $4, $6, 'launch', 'sky', 'dot', '2026-10-01'),
+						($2, $3, $5, $6, 'launch', 'sky', 'dot', '2026-10-02')`,
+					[
+						...duplicateIds,
+						legacy.workspace,
+						"10000000-0000-4000-8000-000000000001",
+						"10000000-0000-4000-8000-000000000002",
+						unicodeName,
+					],
+				);
+				await client.query("begin");
+				try {
+					await client.query(migration);
+					const {
+						rows: [stats],
+					} = await client.query<{ read: string }>(`
+						select seq_tup_read + idx_tup_fetch as read
+						from pg_stat_xact_user_tables where schemaname = 'public' and relname = 'bot'
+					`);
+					expect(Number(stats?.read)).toBeLessThan(1_000_000);
+					const { rows: repaired } = await client.query<{ name: string }>(
+						"select name from bot where id = any($1::uuid[]) order by id",
+						[duplicateIds],
+					);
+					const decode = Schema.decodeUnknownSync(botUpdateSchema);
+					expect(repaired.map(({ name }) => decode({ name }).name)).toEqual([
+						unicodeName,
+						`${unicodeName.slice(0, -2)} 2`,
+					]);
+					await client.query("commit");
+				} catch (error) {
+					await client.query("rollback");
+					throw error;
+				}
+			});
+			const { rows } = await withClient(url, (client) =>
+				client.query<{ name: string; handle: string }>(`
+					select name, handle from bot where id::text like '20000000-%' order by id
+				`),
+			);
+			expect(rows).toEqual([
+				{ name: "Shipping", handle: "shipping" },
+				...Array.from({ length: 249 }, (_, index) => ({
+					name: `Shipping ${index + 3}`,
+					handle: `shipping-${index + 3}`,
+				})),
+				{ name: "Shipping 2", handle: "shipping-2" },
+				{ name: "Reviewer", handle: `personal-assistant-${"1".repeat(27)}-2` },
+				...Array.from({ length: 500 }, (_, index) => ({
+					name:
+						"N".repeat(62) + String.fromCharCode(97 + Math.floor(index / 26), 97 + (index % 26)),
+					handle:
+						"h".repeat(46) + String.fromCharCode(97 + Math.floor(index / 26), 97 + (index % 26)),
+				})),
+				...Array.from({ length: 500 }, (_, index) => {
+					const suffix = String(index + 2);
+					return {
+						name: `${"N".repeat(63 - suffix.length)} ${suffix}`,
+						handle: `${"h".repeat(47 - suffix.length)}-${suffix}`,
+					};
+				}),
+			]);
+		} finally {
+			await dropDatabase(url);
+		}
+	},
+	UPGRADE_TIMEOUT_MS,
+);
+
+it.skipIf(!process.env.DATABASE_URL)(
+	"assigns existing and fallback leads without rescanning bots or projects for each project",
+	async () => {
+		const url = upgradeDatabaseUrl(process.env.DATABASE_URL ?? "", "project_leads");
+		const migration = await readFile(
+			join(MIGRATIONS, "20261125093952_bots_projects_and_chats/migration.sql"),
+			"utf8",
+		);
+		const workspaceCount = 400;
+		try {
+			await recreateDatabase(url);
+			await migrateTo(url, LAST_MAIN_MIGRATION);
+			await withClient(url, async (client) => {
+				await client.query(
+					`with workspaces as (
+						insert into workspace (name, slug)
+						select 'Workspace ' || ordinal, 'workspace-' || ordinal
+						from generate_series(1, $1::integer) as ordinal
+						returning id
+					), pods as (
+						insert into pod (workspace_id, kind, name, slug)
+						select workspaces.id, 'shared', projects.name, projects.slug
+						from workspaces cross join (values ('Notes', 'notes'), ('Plans', 'plans'), ('Garden', 'garden')) as projects(name, slug)
+						returning id, workspace_id, slug
+					)
+					insert into agent (id, workspace_id, pod_id, name, handle, color, face, created_at)
+					select ('0000000' || priority || substr(md5(id::text), 9))::uuid, workspace_id, id, name, handle, 'sky',
+						'dot', '2026-10-01'::timestamptz + (creation_order * interval '1 second')
+					from pods cross join (values
+						(1, 2, 'Later', 'later'),
+						(2, 1, 'First', 'first'),
+						(3, 1, 'Tied', 'tied')
+					) as bots(priority, creation_order, name, handle)
+					where slug = 'garden'`,
+					[workspaceCount],
+				);
+				await client.query("begin");
+				try {
+					await client.query(migration);
+					const {
+						rows: [locks],
+					} = await client.query<{ count: number }>(`
+						select count(*)::integer from pg_locks
+						where pid = pg_backend_pid() and locktype = 'advisory'
+					`);
+					expect(locks?.count).toBe(0);
+					const { rows: reads } = await client.query<{ relname: string; read: string }>(
+						`select relname, seq_tup_read + idx_tup_fetch as read
+						from pg_stat_xact_user_tables
+						where schemaname = 'public' and relname in ('bot', 'project') order by relname`,
+					);
+					expect(reads.map(({ relname }) => relname)).toEqual(["bot", "project"]);
+					for (const { read } of reads) {
+						expect(Number(read)).toBeLessThan(workspaceCount * 150);
+					}
+					const {
+						rows: [existingLeads],
+					} = await client.query<{ count: number }>(`
+						select count(*)::integer
+						from project p join bot b on b.id = p.lead_bot_id
+						where p.slug = 'garden' and b.handle = 'first'
+					`);
+					expect(existingLeads?.count).toBe(workspaceCount);
+					const {
+						rows: [coverage],
+					} = await client.query<{ workspaces: number }>(`
+						select count(*)::integer as workspaces
+						from (
+							select p.workspace_id
+							from project p
+							join project_bot pb on pb.project_id = p.id and pb.bot_id = p.lead_bot_id
+							join bot b on b.id = p.lead_bot_id and b.workspace_id = p.workspace_id
+							where p.default_of_bot_id is null and b.handle = 'lead' and b.model is null
+							group by p.workspace_id
+							having count(*) = 2 and count(distinct b.id) = 1
+						) as led
+					`);
+					expect(coverage?.workspaces).toBe(workspaceCount);
+				} finally {
+					await client.query("rollback");
+				}
+			});
+		} finally {
+			await dropDatabase(url);
+		}
+	},
+	UPGRADE_TIMEOUT_MS,
+);
+
+it.skipIf(!process.env.DATABASE_URL)(
+	"backfills turn askers through a deep chain without repeatedly scanning unrelated turns",
+	async () => {
+		const migration = await readFile(
+			join(MIGRATIONS, "20261125093952_bots_projects_and_chats/migration.sql"),
+			"utf8",
+		);
+		const backfill = migration.slice(
+			migration.indexOf("-- Resolve direct askers first"),
+			migration.indexOf("-- ## Approval target and age"),
+		);
+		await withClient(process.env.DATABASE_URL ?? "", async (client) => {
+			await client.query("begin");
+			try {
+				await client.query(`
+					set local work_mem = '1MB';
+					create temp table "turn" (
+						id uuid primary key, trigger_message_id uuid, asker_id uuid,
+						asked_by_automation boolean not null default false
+					);
+					create temp table message (
+						id uuid primary key, chat_id uuid, author_member_id uuid,
+						automation_trigger jsonb, author_bot_id uuid, turn_id uuid
+					);
+					create temp table project_chat (chat_id uuid primary key, started_by_id uuid);
+					insert into "turn" (id, trigger_message_id)
+					select md5('turn' || ordinal)::uuid, md5('message' || ordinal)::uuid
+					from generate_series(1, 40000) ordinal;
+					insert into message (id, author_member_id, automation_trigger, author_bot_id, turn_id)
+					select md5('message' || ordinal)::uuid,
+						case when ordinal = 1 then md5('member')::uuid end,
+						case when ordinal > 400 then '{}'::jsonb end,
+						case when ordinal between 2 and 400 then md5('bot')::uuid end,
+						case when ordinal between 2 and 400 then md5('turn' || (ordinal - 1))::uuid end
+					from generate_series(1, 40000) ordinal;
+					analyze "turn";
+					analyze message;
+				`);
+				const walk = backfill.lastIndexOf("WITH RECURSIVE");
+				await client.query(backfill.slice(0, walk));
+				const {
+					rows: [explained],
+				} = await client.query<{
+					"QUERY PLAN": [
+						{
+							Plan: {
+								"Temp Written Blocks": number;
+								"Local Hit Blocks": number;
+								"Local Read Blocks": number;
+							};
+						},
+					];
+				}>(`explain (analyze, buffers, timing off, format json) ${backfill.slice(walk)}`);
+				const plan = explained?.["QUERY PLAN"][0]?.Plan;
+				if (!plan) throw new Error("Postgres did not return a plan for the turn asker backfill");
+				expect(plan["Temp Written Blocks"]).toBeLessThan(8_192);
+				expect(plan["Local Hit Blocks"] + plan["Local Read Blocks"]).toBeLessThan(1_000_000);
+				const result = await client.query(`
+					select count(*)::integer as turns_by_member
+					from "turn" where asker_id = md5('member')::uuid and not asked_by_automation
+				`);
+				expect(result.rows).toEqual([{ turns_by_member: 400 }]);
+				const automation = await client.query(`
+					select count(*)::integer as turns_by_automation
+					from "turn" where asker_id is null and asked_by_automation
+				`);
+				expect(automation.rows).toEqual([{ turns_by_automation: 39_600 }]);
+			} finally {
+				await client.query("rollback");
+			}
+		});
+	},
+	UPGRADE_TIMEOUT_MS,
+);
+
+it.skipIf(!process.env.DATABASE_URL)(
+	"finds surviving folder and file destinations without repeatedly reading the removal list from disk",
+	async () => {
+		const migration = await readFile(
+			join(MIGRATIONS, "20261125093952_bots_projects_and_chats/migration.sql"),
+			"utf8",
+		);
+		const statements = migration.split("--> statement-breakpoint").map((sql) => sql.trim());
+		await withClient(process.env.DATABASE_URL ?? "", async (client) => {
+			await client.query("begin");
+			try {
+				await client.query(`
+					set local work_mem = '4MB';
+					create temp table thread (
+						id uuid primary key, workspace_id uuid, conversation_id uuid, type text,
+						pod_id uuid, host_agent_id uuid, updated_at int
+					);
+					create temp table removed_chat (id uuid not null);
+					create temp table pod (id uuid primary key, owner_id uuid);
+					create temp table agent (id uuid primary key, workspace_id uuid, pod_id uuid);
+					create temp table orphan_file_bot (bot_id uuid);
+					insert into pod values (md5('pod')::uuid, md5('owner')::uuid);
+					insert into agent
+					select md5('bot' || n)::uuid, md5('workspace')::uuid, md5('pod')::uuid
+					from generate_series(1, 300) n;
+					insert into orphan_file_bot select id from agent;
+					insert into thread (id, workspace_id, conversation_id, type, host_agent_id, updated_at)
+					select md5(kind || n)::uuid, md5('workspace')::uuid, md5('parent' || n)::uuid,
+						case when kind = 'child' then 'collaboration' else 'conversation' end,
+						md5('bot' || n)::uuid, case when kind = 'latest' then 2 else 1 end
+					from generate_series(1, 301) n cross join (values ('parent'), ('child'), ('latest')) kinds(kind);
+					insert into removed_chat
+					select md5('unrelated' || n)::uuid from generate_series(1, 299398) n
+					union all select md5('child' || n)::uuid from generate_series(1, 301) n
+					union all select md5('latest' || n)::uuid from generate_series(1, 300) n
+					union all select md5('parent301')::uuid;
+					analyze thread, removed_chat, pod, agent, orphan_file_bot;
+				`);
+				for (const sql of statements.filter((sql) =>
+					sql.startsWith('ALTER TABLE "removed_chat"'),
+				)) {
+					await client.query(sql);
+				}
+				for (const table of ["removed_collaboration_folder", "orphan_file_chat"]) {
+					const sql = statements.find((sql) => sql.startsWith(`CREATE TEMP TABLE "${table}"`));
+					const {
+						rows: [result],
+					} = await client.query<{
+						"QUERY PLAN": [{ Plan: { "Temp Read Blocks": number; "Local Hit Blocks": number } }];
+					}>(`explain (analyze, buffers, timing off, format json) ${sql}`);
+					const plan = result?.["QUERY PLAN"][0].Plan;
+					expect.soft(plan?.["Temp Read Blocks"], table).toBeLessThan(10_000);
+					expect.soft(plan?.["Local Hit Blocks"], table).toBeLessThan(100_000);
+				}
+				const {
+					rows: [destinations],
+				} = await client.query(`
+					select
+						(select count(*)::int from removed_collaboration_folder) as folders,
+						(select count(*)::int from orphan_file_chat) as files,
+						(select count(*)::int from generate_series(1, 300) n
+						 join removed_collaboration_folder on from_chat_id = md5('child' || n)::uuid
+							and to_chat_id = md5('parent' || n)::uuid) as correct_folders,
+						(select count(*)::int from generate_series(1, 300) n
+						 join orphan_file_chat on bot_id = md5('bot' || n)::uuid
+							and chat_id = md5('parent' || n)::uuid and not needs_chat) as correct_files
+				`);
+				expect(destinations).toEqual({
+					folders: 300,
+					files: 300,
+					correct_folders: 300,
+					correct_files: 300,
+				});
+			} finally {
+				await client.query("rollback");
+			}
+		});
+	},
+	UPGRADE_TIMEOUT_MS,
+);
+
+it.skipIf(!process.env.DATABASE_URL)(
+	"selects the orphan file's author or the pod's fallback without scanning the pod for each author",
+	async () => {
+		const migration = await readFile(
+			join(MIGRATIONS, "20261125093952_bots_projects_and_chats/migration.sql"),
+			"utf8",
+		);
+		const chooseBots = migration
+			.split("--> statement-breakpoint")
+			.find((statement) => statement.includes('CREATE TEMP TABLE "orphan_file_bot"'));
+		await withClient(process.env.DATABASE_URL ?? "", async (client) => {
+			await client.query("begin");
+			try {
+				await client.query(`
+					create temp table pod (id uuid primary key, kind text);
+					create temp table agent (
+						id uuid primary key, pod_id uuid, assistant_of uuid, created_at integer
+					);
+					create temp table artifact (
+						pod_id uuid, created_by_agent_id uuid, created_in_thread_id uuid
+					);
+					insert into pod values (md5('pod')::uuid, 'personal'), (md5('other')::uuid, 'personal');
+					insert into agent
+					select md5('bot' || number)::uuid, md5('pod')::uuid,
+						case when number = 1 then md5('owner')::uuid end, number
+					from generate_series(1, 2500) number;
+					insert into agent values (md5('outside bot')::uuid, md5('other')::uuid, null, 1);
+					insert into artifact select pod_id, id, null from agent where pod_id = md5('pod')::uuid;
+					insert into artifact values
+						(md5('pod')::uuid, null, null),
+						(md5('pod')::uuid, md5('outside bot')::uuid, null);
+					analyze pod, agent, artifact;
+				`);
+				const {
+					rows: [result],
+				} = await client.query<{
+					"QUERY PLAN": [{ Plan: { "Local Hit Blocks": number } }];
+				}>(`explain (analyze, buffers, timing off, format json) ${chooseBots}`);
+				const { rows } = await client.query(`
+					select count(*)::int as files,
+						count(*) filter (where bot_id = case
+							when created_by_agent_id is null or created_by_agent_id = md5('outside bot')::uuid
+							then md5('bot2')::uuid else created_by_agent_id end)::int as correct
+					from orphan_file_bot
+				`);
+				expect(rows).toEqual([{ files: 2502, correct: 2502 }]);
+				expect(result?.["QUERY PLAN"][0].Plan["Local Hit Blocks"]).toBeLessThan(20_000);
+			} finally {
+				await client.query("rollback");
+			}
+		});
+	},
+	UPGRADE_TIMEOUT_MS,
+);
+
+it.skipIf(!process.env.DATABASE_URL)(
+	"moves orphan files to their chats without comparing each file to every author",
+	async () => {
+		const migration = await readFile(
+			join(MIGRATIONS, "20261125093952_bots_projects_and_chats/migration.sql"),
+			"utf8",
+		);
+		const updates = migration
+			.split("--> statement-breakpoint")
+			.map((sql) => sql.trim())
+			.filter((sql) =>
+				sql.startsWith('UPDATE "artifact" a SET "created_in_thread_id" = destination.'),
+			);
+		await withClient(process.env.DATABASE_URL ?? "", async (client) => {
+			await client.query("begin");
+			try {
+				await client.query(`
+					create temp table artifact (
+						id int primary key, pod_id uuid, created_by_agent_id uuid, created_in_thread_id uuid
+					);
+					create temp table orphan_file_bot (pod_id uuid, created_by_agent_id uuid, bot_id uuid);
+					create temp table orphan_file_chat (bot_id uuid, chat_id uuid);
+					insert into orphan_file_bot
+					select md5('pod')::uuid, md5(nullif(author, 0)::text)::uuid, md5('bot' || author)::uuid
+					from generate_series(0, 299) author;
+					insert into orphan_file_chat
+					select md5('bot' || author)::uuid, md5('chat' || author)::uuid
+					from generate_series(0, 299) author;
+					insert into artifact
+					select ordinal, md5('pod')::uuid, md5(nullif(ordinal % 300, 0)::text)::uuid, null
+					from generate_series(1, 30000) ordinal;
+					analyze artifact, orphan_file_bot, orphan_file_chat;
+				`);
+				let discardedPairs = 0;
+				for (const update of updates) discardedPairs += await countDiscardedPairs(client, update);
+				const { rows } = await client.query(`
+					select count(*)::int as misplaced
+					from artifact where created_in_thread_id is distinct from md5('chat' || (id % 300))::uuid
+				`);
+				expect(rows).toEqual([{ misplaced: 0 }]);
+				expect(discardedPairs).toBeLessThan(30_000);
+			} finally {
+				await client.query("rollback");
+			}
+		});
+	},
+	UPGRADE_TIMEOUT_MS,
+);
+
+interface ExecutionPlan {
+	readonly "Actual Loops": number;
+	readonly "Actual Rows"?: number;
+	readonly "Rows Removed by Filter"?: number;
+	readonly "Rows Removed by Index Recheck"?: number;
+	readonly "Rows Removed by Join Filter"?: number;
+	readonly "Parent Relationship"?: string;
+	readonly Plans?: readonly ExecutionPlan[];
+}
+
+function countJoinFilterRows(plan: ExecutionPlan): number {
+	const removed = (plan["Rows Removed by Join Filter"] ?? 0) * plan["Actual Loops"];
+	return (
+		removed + (plan.Plans ?? []).reduce((total, child) => total + countJoinFilterRows(child), 0)
+	);
+}
+
+function countPlanRows(plan: ExecutionPlan): number {
+	return (
+		((plan["Actual Rows"] ?? 0) +
+			(plan["Rows Removed by Filter"] ?? 0) +
+			(plan["Rows Removed by Index Recheck"] ?? 0) +
+			(plan["Rows Removed by Join Filter"] ?? 0)) *
+			plan["Actual Loops"] +
+		(plan.Plans ?? []).reduce((total, child) => total + countPlanRows(child), 0)
+	);
+}
+
+function countSubplanRows(plan: ExecutionPlan): number {
+	if (plan["Parent Relationship"] === "SubPlan") return countPlanRows(plan);
+	return (plan.Plans ?? []).reduce((total, child) => total + countSubplanRows(child), 0);
+}
+
+async function explainAnalyze(client: pg.Client, statement: string): Promise<ExecutionPlan> {
+	const {
+		rows: [result],
+	} = await client.query<{ "QUERY PLAN": [{ Plan: ExecutionPlan }] }>(
+		`explain (analyze, timing off, format json) ${statement}`,
+	);
+	if (!result) throw new Error("EXPLAIN returned no plan");
+	return result["QUERY PLAN"][0].Plan;
+}
+
+async function countDiscardedPairs(client: pg.Client, statement: string) {
+	return countJoinFilterRows(await explainAnalyze(client, statement));
+}
+
+it("counts rows discarded by a join filter across every loop of its plan node", () => {
+	expect(
+		countJoinFilterRows({
+			"Actual Loops": 1,
+			"Rows Removed by Join Filter": 1,
+			Plans: [{ "Actual Loops": 12, "Rows Removed by Join Filter": 3 }, { "Actual Loops": 0 }],
+		}),
+	).toBe(37);
+});
+
+async function countReactionRowsRead(client: pg.Client): Promise<number> {
+	const {
+		rows: [stats],
+	} = await client.query<{ reads: string }>(`
+		select seq_tup_read + idx_tup_fetch as reads
+		from pg_stat_xact_user_tables where relid = 'message_reaction'::regclass
+	`);
+	if (!stats) throw new Error("Postgres returned no reaction read counts");
+	return Number(stats.reads);
+}
+
+it.skipIf(!process.env.DATABASE_URL).each([
+	{ replies: 300, reactions: 2_000 },
+	{ replies: 3_000, reactions: 20_000 },
+])(
+	"keeps referenced collaboration replies with bounded work ($replies replies per kind, $reactions reactions)",
+	async ({ replies, reactions }) => {
+		const url = upgradeDatabaseUrl(process.env.DATABASE_URL ?? "", "collaboration");
+		const migration = await readFile(
+			join(MIGRATIONS, "20261125093952_bots_projects_and_chats/migration.sql"),
+			"utf8",
+		);
+		const statements = migration.split("--> statement-breakpoint");
+		const cleanupIndex = statements.findIndex((statement) =>
+			/DELETE FROM "message"\s+WHERE "message"\."parts" @> '\[\{"type": "collaboration"\}\]'/.test(
+				statement,
+			),
+		);
+		const cleanup = statements[cleanupIndex];
+		const rewrite = statements
+			.slice(cleanupIndex + 1)
+			.find((statement) => statement.includes('UPDATE "message" SET "parts" ='));
+		if (!cleanup || !rewrite) {
+			throw new Error("The migration has no collaboration cleanup or reply rewrite");
+		}
+		const beforeCleanup = statements.slice(0, cleanupIndex).join("\n");
+		await recreateDatabase(url);
+		try {
+			await migrateTo(url, LAST_MAIN_MIGRATION);
+			await withClient(url, async (client) => {
+				await client.query(legacyRows);
+				await client.query("begin");
+				try {
+					await client.query(beforeCleanup);
+					const chatId = "0000000f-0000-4000-8000-000000000099";
+					await client.query(`
+						insert into chat (id, workspace_id, kind, title)
+						values ('${chatId}', '${legacy.workspace}', 'project_chat', 'Planning');
+						insert into project_chat (chat_id, workspace_id, project_id)
+						select '${chatId}', workspace_id, project_id from project_chat
+						where chat_id = '${legacy.threads.trip}';
+						insert into message (id, chat_id, author_bot_id, parts, content, status)
+						select md5(prefix || ordinal)::uuid, '${chatId}', '${legacy.bots.planner}',
+							parts::jsonb, content, 'complete'
+						from (values
+							('reply', ${replies}, '[{"type":"collaboration"}]', ''),
+							('mixed reply', ${replies}, '[{"type":"text","text":"Before "},{"type":"collaboration"},{"type":"text","text":"after"}]', 'Before after'),
+							('other', ${reactions}, '[{"type":"text","text":"Thanks"}]', 'Thanks')
+						) as messages(prefix, count, parts, content)
+						cross join lateral generate_series(1, messages.count) ordinal;
+						insert into message_reaction (message_id, member_id, emoji)
+						select md5('other' || ordinal)::uuid, '${legacy.members.sam}', '👍'
+						from generate_series(1, ${reactions}) ordinal;
+						insert into lane (key, payload)
+						values ('trigger reply', jsonb_build_object('triggerMessageId', md5('reply1')::uuid)),
+							('source reply', jsonb_build_object('sourceMessageId', md5('reply2')::uuid)), ('idle', null);
+						insert into lane (key, payload)
+						select 'other' || ordinal, jsonb_build_object('triggerMessageId', md5('other' || ordinal)::uuid)
+						from generate_series(1, ${replies / 3}) ordinal;
+						insert into lane_request (lane_key, workflow, payload)
+						values ('trigger reply', 'turn', jsonb_build_object('triggerMessageId', md5('reply3')::uuid)),
+							('source reply', 'turn', jsonb_build_object('sourceMessageId', md5('reply4')::uuid)),
+							('idle', 'turn', '{"triggerMessageId":null,"sourceMessageId":"missing"}');
+						insert into lane_request (lane_key, workflow, payload)
+						select 'idle', 'turn', jsonb_build_object('sourceMessageId', md5('other' || ordinal)::uuid)
+						from generate_series(1, ${3 * replies}) ordinal;
+						analyze message, lane, lane_request, "turn", message_reaction, file, tool_call;
+					`);
+					const beforeReads = await countReactionRowsRead(client);
+					const discardedPairs = await countDiscardedPairs(client, cleanup);
+					const reactionReads = (await countReactionRowsRead(client)) - beforeReads;
+					const { rows: kept } = await client.query(
+						`select ordinal from generate_series(1, $1::int) ordinal
+						 join message on id = md5('reply' || ordinal)::uuid order by ordinal`,
+						[replies],
+					);
+					expect(kept).toEqual([{ ordinal: 1 }, { ordinal: 2 }, { ordinal: 3 }, { ordinal: 4 }]);
+					const rewritePlan = await explainAnalyze(client, rewrite);
+					const { rows: rewritten } = await client.query(
+						`
+						select count(*) filter (where parts = '[]')::int as "clearedReplies",
+							count(*) filter (
+								where parts = '[{"type":"text","text":"Before after"}]'
+							)::int as "joinedReplies",
+							count(*)::int as total
+						from message where chat_id = $1
+					`,
+						[chatId],
+					);
+					expect(rewritten).toEqual([
+						{ clearedReplies: 4, joinedReplies: replies, total: replies + reactions + 4 },
+					]);
+					expect(discardedPairs).toBeLessThan(replies * 4);
+					expect(
+						reactionReads,
+						"reaction rows read during cleanup, including cascades",
+					).toBeLessThan(reactions * 3);
+					expect(
+						countPlanRows(rewritePlan),
+						"rows processed during the reply rewrite",
+					).toBeLessThan(reactions * 4 + replies * 30);
+					// A correlated rewrite can process few rows overall while repeating a subquery for each reply.
+					expect(
+						countSubplanRows(rewritePlan),
+						"rows processed by subqueries during the reply rewrite",
+					).toBeLessThan(replies);
+				} finally {
+					await client.query("rollback");
+				}
+			});
+		} finally {
+			await dropDatabase(url);
+		}
+	},
+	UPGRADE_TIMEOUT_MS,
+);
 
 /** Migrates the database at `url` through `last`, as an installation of `main` was. */
 async function migrateTo(url: string, last: string) {
@@ -573,7 +1530,18 @@ async function migrateTo(url: string, last: string) {
 }
 
 /** This worker's database with `_upgrade_<store>` on the end of its name, so workers never share one. */
-function upgradeDatabaseUrl(workerUrl: string, store: Store): string {
+function upgradeDatabaseUrl(
+	workerUrl: string,
+	store:
+		| Store
+		| "cycle"
+		| "bot_names"
+		| "project_leads"
+		| "assistant_existing"
+		| "assistant_new"
+		| "collaboration"
+		| "personal_github",
+): string {
 	if (!workerUrl) return "";
 	const parsed = new URL(workerUrl);
 	parsed.pathname = `${parsed.pathname}_upgrade_${store}`;

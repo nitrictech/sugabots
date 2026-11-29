@@ -129,7 +129,7 @@ export const systemBotKeySchema = Schema.Literals(["compact"]);
 export type SystemBotKey = typeof systemBotKeySchema.Type;
 
 /** Whether everyone in the workspace sees a bot, or only the member who made it. */
-const botVisibilitySchema = Schema.Literals(["public", "personal"]);
+const botVisibilitySchema = Schema.Literals(["public", "private", "personal"]);
 export type BotVisibility = typeof botVisibilitySchema.Type;
 
 /** What the member asking may do with a bot, resolved by the API so a client never reasons about roles. */
@@ -235,7 +235,7 @@ export const newBotSchema = Schema.Struct({
 	usesComputer: Schema.optional(Schema.Boolean),
 	naturalBrowsing: Schema.optional(Schema.Boolean),
 	/** Public when left out. */
-	visibility: Schema.optional(botVisibilitySchema),
+	visibility: Schema.optional(Schema.Literals(["public", "personal"])),
 });
 
 export type NewBot = typeof newBotSchema.Type;

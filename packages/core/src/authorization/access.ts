@@ -1,6 +1,5 @@
-import type { WorkspaceRole } from "@sugabots/contracts";
-import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
-import { bot, membership, project, projectMember } from "../database/schema.ts";
+import { inArray, type SQL, type SQLWrapper, sql } from "drizzle-orm";
+import { bot, botMember, membership, project, projectMember } from "../database/schema.ts";
 import { outerColumn } from "../database/sql.ts";
 import { rolesGrantedInProject } from "./permissions.ts";
 
@@ -33,7 +32,7 @@ export function reachesProjectFor(
 		where reach_project.id = ${outerColumn(projectId)}
 			and not reach_project.deleting
 			and case when reach_project.default_of_bot_id is null
-				then ${roleIsOneOf(ROLES_READING_PROJECTS)} and exists (
+				then ${inArray(sql`reach_membership.role`, ROLES_READING_PROJECTS)} and exists (
 					select 1
 					from ${projectMember} as reach_project_member
 					where reach_project_member.project_id = reach_project.id
@@ -51,12 +50,27 @@ export function reachesProjectFor(
  * none, the workspace's members who reach the bot.
  */
 export function membersReachingProject(projectId: SQLWrapper): SQL<string> {
-	return sql`select reaching_member.member_id
-		from ${membership} as reaching_member
-		inner join ${project} as reached_project
-			on reached_project.workspace_id = reaching_member.workspace_id
+	return sql`select candidate.member_id
+		from ${project} as reached_project
+		left join ${bot} as reached_bot on reached_bot.id = reached_project.default_of_bot_id
+		cross join lateral (
+			select project_members.member_id
+			from ${projectMember} as project_members
+			where reached_project.default_of_bot_id is null and project_members.project_id = reached_project.id
+			union all
+			select bot_members.member_id
+			from ${botMember} as bot_members
+			where reached_bot.visibility = 'private' and bot_members.bot_id = reached_bot.id
+			union all
+			select reached_bot.created_by_id
+			where reached_bot.visibility = 'personal' and reached_bot.created_by_id is not null
+			union all
+			select workspace_members.member_id
+			from ${membership} as workspace_members
+			where reached_bot.visibility = 'public' and workspace_members.workspace_id = reached_bot.workspace_id
+		) as candidate
 		where reached_project.id = ${outerColumn(projectId)}
-			and ${reachesProjectFor(sql`reached_project.id`, sql`reaching_member.member_id`)}`;
+			and ${reachesProjectFor(sql`reached_project.id`, sql`candidate.member_id`)}`;
 }
 
 /**
@@ -105,10 +119,33 @@ function reachedBotFor(
 		where reach_bot.id = ${outerColumn(botId)}
 			and reach_bot.system_bot_key is null
 			and ${notBeingDeleted}
-			and case
-				when reach_bot.visibility = 'personal' then reach_bot.created_by_id = ${outerColumn(memberId)}
-				else true
+			and case reach_bot.visibility
+				when 'public' then true
+				when 'private' then ${isBotMember(sql`reach_bot.id`, memberId)}
+				when 'personal' then reach_bot.created_by_id = ${outerColumn(memberId)}
+				else false
 			end
+	)`;
+}
+
+export function isBotMember(botId: SQLWrapper, memberId: string | SQLWrapper): SQL<boolean> {
+	return sql<boolean>`exists (
+		select 1 from ${botMember} as reach_bot_member
+		where reach_bot_member.bot_id = ${outerColumn(botId)}
+			and reach_bot_member.member_id = ${outerColumn(memberId)}
+	)`;
+}
+
+/**
+ * SQL for the ids of the members of the bot `botId` names, as
+ * `BotFacts.memberIds` holds them: a private bot's members, and none for any
+ * other bot, which has no `bot_member` rows.
+ */
+export function botMemberIds(botId: SQLWrapper): SQL<string[]> {
+	return sql<string[]>`(
+		select coalesce(json_agg(listed_bot_member.member_id), '[]'::json)
+		from ${botMember} as listed_bot_member
+		where listed_bot_member.bot_id = ${outerColumn(botId)}
 	)`;
 }
 
@@ -131,12 +168,3 @@ export function reachesChatFor(row: ChatReachColumns, memberId: string | SQLWrap
 
 /** Roles that reach a project once they have been added to it. */
 const ROLES_READING_PROJECTS = rolesGrantedInProject("project.read");
-
-/** `false` rather than an empty `in ()`, which is not valid SQL. */
-function roleIsOneOf(roles: readonly WorkspaceRole[]): SQL {
-	if (roles.length === 0) return sql`false`;
-	return sql`reach_membership.role in (${sql.join(
-		roles.map((role) => sql`${role}`),
-		sql`, `,
-	)})`;
-}

@@ -1,4 +1,4 @@
-import { WORKSPACE_ROLES, type WorkspaceRole } from "@sugabots/contracts";
+import { type BotVisibility, WORKSPACE_ROLES, type WorkspaceRole } from "@sugabots/contracts";
 
 /**
  * What a member may do, as named actions rather than role comparisons.
@@ -146,7 +146,8 @@ export interface ProjectFacts {
 
 /** What a decision about a bot needs to know about it. */
 export interface BotFacts {
-	visibility: "public" | "personal";
+	visibility: BotVisibility;
+	memberIds?: readonly string[];
 	createdById: string | null;
 	/**
 	 * On a Personal Assistant: the member it is for, who made it. Null for any
@@ -366,13 +367,19 @@ export function personalBotCreator(
 }
 
 /**
- * Whether the caller reaches the bot: its creator for a personal bot, and
- * anyone in the workspace for a public one.
+ * Whether the caller reaches the bot: anyone in the workspace for a public
+ * bot, its members for a private one, and its creator for a personal one.
  */
 export function reachesBot(actor: Actor, bot: BotFacts): boolean {
 	if (!actor.workspaceRole) return false;
-	if (bot.visibility === "personal") return personalBotCreator(bot) === actor.memberId;
-	return true;
+	switch (bot.visibility) {
+		case "public":
+			return true;
+		case "private":
+			return bot.memberIds?.includes(actor.memberId) ?? false;
+		case "personal":
+			return personalBotCreator(bot) === actor.memberId;
+	}
 }
 
 /**
@@ -384,7 +391,8 @@ export function mayOnBot(actor: Actor, permission: BotPermission, bot: BotFacts)
 	const role = roleOnBot(actor, bot);
 	if (!role) return false;
 	const manages =
-		role !== "viewer" && (managesEveryBot(actor) || bot.createdById === actor.memberId);
+		role !== "viewer" &&
+		(managesEveryBot(actor) || (bot.createdById === actor.memberId && reachesBot(actor, bot)));
 	if (manages && BOT_MANAGER_GRANTS.has(permission)) return true;
 	return reachesBot(actor, bot) && botTalkerGrants(role).has(permission);
 }

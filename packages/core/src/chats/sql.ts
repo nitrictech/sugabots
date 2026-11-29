@@ -112,6 +112,9 @@ export const automationTrigger = pgTable(
 		nextScheduledAt: timestamp("next_scheduled_at", { withTimezone: true }),
 		createdAt: stamp("created_at"),
 		updatedAt: updatedStamp("updated_at"),
+		legacyBearerSecretDigest: text("legacy_bearer_secret_digest"),
+		secretRestrictedToAdmins: boolean("secret_restricted_to_admins"),
+		migratedGitHubConnectorId: uuid("migrated_github_connector_id"),
 	},
 	(table) => [
 		foreignKey({
@@ -124,10 +127,17 @@ export const automationTrigger = pgTable(
 			sql`${table.secretEncrypted} is null or ${table.kind} = 'webhook'`,
 		),
 		check(
+			"automation_trigger_legacy_bearer_secret_valid",
+			sql`${table.legacyBearerSecretDigest} is null or (${table.secretRestrictedToAdmins} is true and ${table.secretEncrypted} is null and ${table.kind} = 'webhook' and ${table.settings}->'auth'->>'kind' is not distinct from 'bearer')`,
+		),
+		check(
 			"automation_trigger_routine_valid",
 			sql`${table.kind} = 'routine' or ${table.nextScheduledAt} is null`,
 		),
 		index("automation_trigger_automation_idx").on(table.automationId, table.createdAt),
+		index("automation_trigger_migrated_github_connector_idx")
+			.on(table.migratedGitHubConnectorId)
+			.where(sql`${table.migratedGitHubConnectorId} is not null`),
 		index("automation_trigger_due_idx")
 			.on(table.nextScheduledAt, table.id)
 			.where(sql`${table.nextScheduledAt} is not null`),
@@ -183,6 +193,22 @@ export const chat = pgTable(
 	],
 );
 
+export const computerFolderMove = pgTable(
+	"computer_folder_move",
+	{
+		fromChatId: uuid("from_chat_id").primaryKey(),
+		toChatId: uuid("to_chat_id").notNull(),
+	},
+	(table) => [
+		foreignKey({
+			columns: [table.toChatId],
+			foreignColumns: [chat.id],
+			name: "computer_folder_move_to_chat_fkey",
+		}).onDelete("cascade"),
+		index("computer_folder_move_to_chat_idx").on(table.toChatId),
+	],
+);
+
 /** A kind table's `kind`: always its own kind, so its row can only name a chat of that kind. */
 const kindOf = <Kind extends ChatKind>(kind: Kind) =>
 	text("kind")
@@ -218,10 +244,8 @@ export const projectChat = pgTable(
 		 */
 		resolvedAt: timestamp("resolved_at", { withTimezone: true }),
 		startRetryKey: uuid("start_retry_key"),
-		/** The member who started it. */
-		startedById: uuid("started_by_id")
-			.notNull()
-			.references(() => member.id, { onDelete: "restrict" }),
+		/** The member who started it, when known for an upgraded chat. */
+		startedById: uuid("started_by_id").references(() => member.id, { onDelete: "restrict" }),
 	},
 	(table) => [
 		chatOfKind(table, "project_chat_chat_fkey"),
@@ -463,6 +487,8 @@ export const turn = pgTable(
 		 * it acts for still carries it.
 		 */
 		executionNumber: integer("execution_number").notNull().default(0),
+		admission: jsonb("admission"),
+		briefRecipientBotIds: uuid("brief_recipient_bot_ids").array(),
 		status: text("status").$type<TurnStatus>().notNull(),
 		model: text("model").notNull(),
 		contextTokens: integer("context_tokens"),
@@ -531,6 +557,11 @@ export const turn = pgTable(
 		index("turn_active_idx")
 			.on(table.status, table.startedAt)
 			.where(sql`${table.status} = 'running'`),
+		// The sweep for lost cancels reads only turns asked to end, which are few
+		// beside every turn there has been.
+		index("turn_end_requested_idx")
+			.on(table.status, table.finishedAt)
+			.where(sql`${table.endRequested} is not null`),
 		check("turn_failure_has_error", sql`${table.status} <> 'failed' or ${table.error} is not null`),
 	],
 );
@@ -589,6 +620,18 @@ export const message = pgTable(
 			sql`num_nonnulls(${table.authorMemberId}, ${table.authorBotId}, ${table.automationTrigger}) = 1`,
 		),
 		index("message_chat_created_at_idx").on(table.chatId, table.createdAt),
+		index("message_author_chat_created_at_idx").on(
+			table.authorMemberId,
+			table.chatId,
+			table.createdAt.desc(),
+		),
+		index("message_mention_trigram_idx")
+			.using("gin", table.content.op("gin_trgm_ops"))
+			.where(
+				sql`${table.content} like '%@%' and ${table.content} <> '' and ${table.status} <> 'writing'`,
+			),
+		// A turn's reply, found by its turn on every write the turn makes while it runs.
+		index("message_turn_idx").on(table.turnId).where(sql`${table.turnId} is not null`),
 		uniqueIndex("message_retry_idx")
 			.on(table.chatId, table.authorMemberId, table.retryKey)
 			.where(sql`${table.retryKey} is not null`),
@@ -632,6 +675,7 @@ export const messageReaction = pgTable(
 	},
 	(table) => [
 		check("message_reaction_one_reactor", sql`num_nonnulls(${table.memberId}, ${table.botId}) = 1`),
+		index("message_reaction_message_idx").on(table.messageId),
 		uniqueIndex("message_reaction_message_member_emoji_idx")
 			.on(table.messageId, table.memberId, table.emoji)
 			.where(sql`${table.memberId} is not null`),
@@ -692,10 +736,20 @@ export const toolCall = pgTable(
 		sentInExecution: integer("sent_in_execution"),
 		approvalId: text("approval_id"),
 		approvalStatus: text("approval_status").$type<ToolApprovalStatus>(),
+		approvalClosedBecause: text("approval_closed_because"),
 		approvalReason: text("approval_reason"),
 		approvalComputerProjectId: uuid("approval_computer_project_id"),
 		approvalConnectorAccess: text("approval_connector_access").$type<"allow" | "ask">(),
 		approvalAskedAt: timestamp("approval_asked_at", { withTimezone: true }),
+		/**
+		 * What the call's names and ids stood for when its approval was asked,
+		 * such as the bot a brief's handle named or the computer a command runs
+		 * on, by name; an allowed call whose names now stand for others needs
+		 * approving again. Null for a call whose tool resolves nothing.
+		 */
+		approvalResolvedTargets: jsonb("approval_resolved_targets").$type<
+			Readonly<Record<string, string | null>>
+		>(),
 		decidedById: uuid("decided_by_id").references(() => member.id, { onDelete: "set null" }),
 		decidedAt: timestamp("decided_at", { withTimezone: true }),
 		connectorId: uuid("connector_id"),
