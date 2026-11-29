@@ -18,7 +18,7 @@ export const HOST_REQUEST_TOOL = "request_host";
  */
 export const BROWSER_TOOL_PREFIX = "browser_";
 
-/** The file tools' names start with this: one app, the documents and pages bots write, read and written. */
+/** The file tools' names start with this: one app, the documents, decks and pages bots write, read and written. */
 export const FILE_TOOL_PREFIX = "file_";
 
 /**

@@ -1,6 +1,26 @@
 import { mediaTypeEssence } from "@sugabots/contracts";
-import type { OutputOf } from "@sugabots/contracts/operations";
+import type { Stream } from "effect";
 import { HttpServerResponse } from "effect/unstable/http";
+
+/**
+ * A file being served: its bytes, their media type and size, and the name it
+ * goes by, where it has one.
+ */
+interface ServedFile {
+	readonly contentType: string;
+	/** In bytes. */
+	readonly size: number;
+	readonly name?: string | undefined;
+	readonly stream: Stream.Stream<Uint8Array, unknown>;
+}
+
+/**
+ * Whether what is at a file's address stays as it is (`unchanging`), as a
+ * file kept as it was sent does, or an image named by the digest of its
+ * bytes, or is made afresh each time it is asked for (`madeOnRequest`), as a
+ * file a document downloads as is, from what the document holds then.
+ */
+type Lifetime = "unchanging" | "madeOnRequest";
 
 /**
  * Media types a browser may show in place. Anything else, HTML and SVG
@@ -15,13 +35,21 @@ const SHOWN_IN_PLACE = new Set([
 	"image/avif",
 ]);
 
+/** What a browser may keep of a file, by its lifetime: only a private copy, and of one made on request, none. */
+const CACHING: Record<Lifetime, string> = {
+	unchanging: "private, max-age=31536000, immutable",
+	madeOnRequest: "private, no-store",
+};
+
 /**
- * A stored file as a response: its own media type, never sniffed for another,
- * shown in place only when it is a common image, and sandboxed should a
- * browser open it anyway. Files never change once kept, so a browser may keep
- * its copy.
+ * A file as a response: its own media type, never sniffed for another, shown
+ * in place only when it is a common image, and sandboxed should a browser
+ * open it anyway. A browser may keep its copy of an unchanging file.
  */
-export function fileResponse(file: OutputOf<"chats.file">): HttpServerResponse.HttpServerResponse {
+export function fileResponse(
+	file: ServedFile,
+	lifetime: Lifetime,
+): HttpServerResponse.HttpServerResponse {
 	const shownInPlace = SHOWN_IN_PLACE.has(mediaTypeEssence(file.contentType));
 	return HttpServerResponse.stream(file.stream, {
 		contentType: file.contentType,
@@ -30,7 +58,7 @@ export function fileResponse(file: OutputOf<"chats.file">): HttpServerResponse.H
 			"content-disposition": contentDisposition(shownInPlace ? "inline" : "attachment", file.name),
 			"x-content-type-options": "nosniff",
 			"content-security-policy": "sandbox",
-			"cache-control": "private, max-age=31536000, immutable",
+			"cache-control": CACHING[lifetime],
 		},
 	});
 }

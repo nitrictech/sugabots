@@ -1,0 +1,300 @@
+import { createHash } from "node:crypto";
+import { MAX_FILE_IMAGE_BYTES, MAX_FILE_IMAGES_BYTES } from "@sugabots/contracts";
+import { fileImageAddress, fileImageAt, fileImageIds } from "@sugabots/contracts/http";
+import { eq } from "drizzle-orm";
+import { Effect, Stream } from "effect";
+import JSZip from "jszip";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { seedPage, seedProjectChat } from "../authentication/seed.test-support.ts";
+import { BlobStore } from "../blob-store/blob-store.ts";
+import { query } from "../database/database.ts";
+import { blobDeletion, fileVersion } from "../database/schema.ts";
+import { closeDatabase, onDatabase, runOnPostgres } from "../database/testing.ts";
+import { type CallOperation, servedOperations } from "../operations/testing.ts";
+import type { MemberSession } from "../principal.ts";
+import { proveCanEditFile } from "../proofs/can-edit-file.ts";
+import { named } from "../proofs/proof.ts";
+import { proveReachesWrittenFile } from "../proofs/reaches-file.ts";
+import {
+	authenticators,
+	buildWorld,
+	principals,
+	type World,
+} from "../proofs/world.test-support.ts";
+import { Files } from "./files.ts";
+import { FileImages } from "./images.ts";
+import { versionKey } from "./versions.ts";
+
+/**
+ * The images a file members edit live keeps, kept and read through their
+ * operations against Postgres and the blob store, as members keep them from
+ * their editors. The world is `buildWorld`'s: Ed (an editor) and Vi (a viewer)
+ * are in the project J, which Pub leads, and Erin isn't.
+ */
+
+/** A one-pixel PNG. */
+const PNG = Buffer.from(
+	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+	"base64",
+);
+
+/** A one-pixel GIF. */
+const GIF = Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64");
+
+describe.skipIf(!process.env.DATABASE_URL)("the images a file keeps, against Postgres", () => {
+	let a: World["a"];
+	let call: CallOperation;
+	let ed: MemberSession;
+	let vi: MemberSession;
+
+	beforeAll(async () => {
+		a = (await buildWorld()).a;
+		call = await servedOperations();
+		const signedIn = principals(await authenticators());
+		ed = await signedIn.member(a.ed);
+		vi = await signedIn.member(a.vi);
+	});
+
+	afterAll(closeDatabase);
+
+	/** A markdown file Pub made in a new chat in J, holding `content`. */
+	const markdownFile = async (content = "# Plan") =>
+		(
+			await runOnPostgres(
+				Files.seedWrittenFile(
+					{ botId: a.pub.id, chatId: await seedProjectChat(a.workspace, a.project, a.ed) },
+					{ kind: "markdown", title: "Launch plan", content },
+				),
+			)
+		).id;
+
+	/** `principal` keeps `chunks`, sent one after another, as an image of `type` in the file. */
+	const keep = (
+		principal: MemberSession,
+		fileId: string,
+		type: "image/png" | "image/gif",
+		...chunks: Uint8Array[]
+	) => call(principal, "files.keepImage", { fileId, type, content: Stream.fromIterable(chunks) });
+
+	/** The image as `principal` reads it from the file. */
+	const read = async (principal: MemberSession, fileId: string, imageId: string) => {
+		const image = await call(principal, "files.image", { fileId, imageId });
+		const chunks = await Effect.runPromise(Stream.runCollect(image.stream).pipe(Effect.orDie));
+		return { contentType: image.contentType, bytes: new Uint8Array(Buffer.concat(chunks)) };
+	};
+
+	/** The keys of the images the blob store holds for the file. */
+	const keptKeys = (fileId: string) =>
+		runOnPostgres(
+			Effect.flatMap(BlobStore.Service, (blobs) =>
+				blobs.list(BlobStore.key("files", fileId, "images")),
+			).pipe(Effect.map((entries) => entries.map((entry) => entry.key))),
+		);
+
+	it("keeps an image once, however often or by whom it is kept, at the digest of its bytes", async () => {
+		const fileId = await markdownFile();
+
+		const byEd = await keep(ed, fileId, "image/png", PNG);
+		const byVi = await keep(vi, fileId, "image/png", PNG.subarray(0, 10), PNG.subarray(10));
+
+		const imageId = createHash("sha256").update(PNG).digest("hex");
+		const ids = fileImageIds({ fileId, imageId });
+		expect(ids && byEd.address).toBe(ids && fileImageAddress(ids));
+		expect(byVi).toEqual(byEd);
+		expect(await keptKeys(fileId)).toEqual([BlobStore.key("files", fileId, "images", imageId)]);
+		expect(await read(ed, fileId, imageId)).toEqual({
+			contentType: "image/png",
+			bytes: new Uint8Array(PNG),
+		});
+	});
+
+	it("refuses bytes of another kind than the image says it is, keeping nothing", async () => {
+		const fileId = await markdownFile();
+
+		await expect(keep(ed, fileId, "image/png", GIF)).rejects.toMatchObject({
+			_tag: "FileImageNotOfType",
+			type: "image/png",
+		});
+		expect(await keptKeys(fileId)).toEqual([]);
+	});
+
+	it("refuses an image past the most one may be as it arrives, keeping nothing", async () => {
+		const fileId = await markdownFile();
+		const megabyte = new Uint8Array(1024 * 1024);
+		const overTheMost = Array.from(
+			{ length: MAX_FILE_IMAGE_BYTES / megabyte.byteLength + 1 },
+			(_, index) => (index === 0 ? Buffer.concat([PNG, megabyte]) : megabyte),
+		);
+
+		await expect(keep(ed, fileId, "image/png", ...overTheMost)).rejects.toMatchObject({
+			_tag: "FileTooLarge",
+			maxSize: MAX_FILE_IMAGE_BYTES,
+		});
+		expect(await keptKeys(fileId)).toEqual([]);
+	});
+
+	it("refuses an image that would take the file's images past the most it keeps of them", async () => {
+		const fileId = await markdownFile();
+		// The file's images already come to all it keeps but a GIF's worth, which takes a
+		// real blob store 50 MB to hold: this one says it holds one image that large besides.
+		const keptBefore = {
+			key: BlobStore.key("files", fileId, "images", "f".repeat(64)),
+			contentType: "image/png",
+			size: MAX_FILE_IMAGES_BYTES - GIF.byteLength,
+		};
+		const nearlyFull = await runOnPostgres(
+			Effect.map(
+				BlobStore.Service,
+				(blobs): BlobStore.Interface => ({
+					...blobs,
+					list: (prefix) => Effect.map(blobs.list(prefix), (entries) => [keptBefore, ...entries]),
+				}),
+			),
+		);
+		const images = await runOnPostgres(
+			FileImages.make.pipe(Effect.provideService(BlobStore.Service, nearlyFull)),
+		);
+		const keepIn = (type: "image/png" | "image/gif", bytes: Uint8Array) =>
+			runOnPostgres(
+				named(ed, fileId, (member, file) =>
+					proveReachesWrittenFile(member, file).pipe(
+						Effect.flatMap(proveCanEditFile),
+						Effect.flatMap((canEdit) =>
+							images.keep(canEdit, { type, stream: Stream.succeed(bytes) }),
+						),
+					),
+				),
+			);
+
+		await expect(keepIn("image/gif", GIF)).resolves.toBeDefined();
+		await expect(keepIn("image/png", PNG)).rejects.toMatchObject({
+			_tag: "FileImagesFull",
+			maxSize: MAX_FILE_IMAGES_BYTES,
+		});
+		// The same image again takes nothing more.
+		await expect(keepIn("image/gif", GIF)).resolves.toBeDefined();
+	});
+
+	it("keeps images only for a file members edit live, and none for a page", async () => {
+		const page = await seedPage(await seedProjectChat(a.workspace, a.project, a.ed));
+
+		await expect(keep(ed, page, "image/png", PNG)).rejects.toMatchObject({
+			_tag: "ResourceHidden",
+		});
+		await expect(read(ed, page, "0".repeat(64))).rejects.toMatchObject({
+			_tag: "ResourceHidden",
+		});
+	});
+
+	it("serves none of the images another file keeps, nor one at an id no image has", async () => {
+		const keeping = await markdownFile();
+		const other = await markdownFile();
+		const { address } = await keep(ed, keeping, "image/png", PNG);
+		const imageId = fileImageAt(address)?.imageId ?? "";
+
+		await expect(read(ed, other, imageId)).rejects.toMatchObject({ _tag: "FileImageNotFound" });
+		await expect(read(ed, keeping, "not-an-image-id")).rejects.toMatchObject({
+			_tag: "FileImageNotFound",
+		});
+	});
+
+	it("queues a file's images for deletion with the file", async () => {
+		const fileId = await markdownFile();
+		await keep(ed, fileId, "image/png", PNG);
+		const [image] = await keptKeys(fileId);
+		const admin = await principals(await authenticators()).member(a.admin);
+
+		await call(admin, "files.remove", { fileId });
+
+		const queued = await onDatabase((db) =>
+			db
+				.select({ prefix: blobDeletion.prefix })
+				.from(blobDeletion)
+				.where(eq(blobDeletion.prefix, BlobStore.key("files", fileId))),
+		);
+		expect(queued).toHaveLength(1);
+		expect(image?.startsWith(`${queued[0]?.prefix}/`)).toBe(true);
+	});
+
+	it("keeps an image for a deck, as for a markdown file, and queues the deck's images for deletion with it", async () => {
+		const deck = (
+			await runOnPostgres(
+				Files.seedWrittenFile(
+					{ botId: a.pub.id, chatId: await seedProjectChat(a.workspace, a.project, a.ed) },
+					{
+						kind: "slides",
+						title: "Launch review",
+						content:
+							'<section data-slide data-layout="title"><div data-slide-body><div data-slide-box data-role="title"><h1>Launch review</h1></div></div></section>',
+					},
+				),
+			)
+		).id;
+		const { address } = await keep(vi, deck, "image/png", PNG);
+		const admin = await principals(await authenticators()).member(a.admin);
+
+		expect(await read(ed, deck, fileImageAt(address)?.imageId ?? "")).toMatchObject({
+			contentType: "image/png",
+		});
+		await call(admin, "files.remove", { fileId: deck });
+		expect(
+			await onDatabase((db) =>
+				db
+					.select({ prefix: blobDeletion.prefix })
+					.from(blobDeletion)
+					.where(eq(blobDeletion.prefix, BlobStore.key("files", deck))),
+			),
+		).toHaveLength(1);
+	});
+
+	it("holds the images a markdown file keeps in its Word file, leaving out another file's and one that is gone", {
+		timeout: 30_000,
+	}, async () => {
+		const other = await markdownFile();
+		const theirs = await keep(ed, other, "image/gif", GIF);
+		const fileId = await markdownFile();
+		const ours = await keep(ed, fileId, "image/png", PNG);
+		const gone = fileImageIds({ fileId, imageId: "e".repeat(64) });
+		await writeLastVersion(
+			fileId,
+			[
+				"# Launch plan",
+				`![Our chart](${ours.address})`,
+				`![Their chart](${theirs.address})`,
+				`![A chart since deleted](${gone && fileImageAddress(gone)})`,
+			].join("\n\n"),
+		);
+
+		const word = await call(vi, "files.downloadWord", { fileId });
+
+		const zip = await JSZip.loadAsync(word.bytes);
+		const media = Object.values(zip.files)
+			.filter((entry) => entry.name.startsWith("word/media/") && !entry.dir)
+			.map((entry) => entry.name);
+		expect(word).toMatchObject({
+			name: "Launch plan.docx",
+			contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+		});
+		expect(media).toHaveLength(1);
+		expect(media[0]).toMatch(/\.png$/);
+	});
+
+	/**
+	 * Replaces what the file's last version holds with `content`, as a bot
+	 * writing one that shows an image kept since would.
+	 */
+	const writeLastVersion = (fileId: string, content: string) =>
+		runOnPostgres(
+			Effect.gen(function* () {
+				const blobs = yield* BlobStore.Service;
+				const [version] = yield* query((db) =>
+					db.select({ id: fileVersion.id }).from(fileVersion).where(eq(fileVersion.fileId, fileId)),
+				);
+				if (!version) return yield* Effect.die(new Error("The file has no version"));
+				yield* blobs.put(versionKey(fileId, version.id), {
+					stream: Stream.succeed(new TextEncoder().encode(content)),
+					contentType: "text/markdown; charset=utf-8",
+				});
+			}),
+		);
+});

@@ -1,4 +1,4 @@
-import type { Message } from "@sugabots/contracts";
+import type { Message, ToolCallPart } from "@sugabots/contracts";
 import { expect } from "storybook/test";
 import preview from "#storybook/preview";
 import { WorkedFor } from "./ToolLine.tsx";
@@ -42,7 +42,7 @@ const meta = preview.meta({
 	args: { message, markedConnectors: new Map(), fileNames: new Map(), className: "max-w-96" },
 });
 
-/** FailedCall shows the error a bot’s tool returned and lets a member inspect the input. */
+/** FailedCall shows the error a botâ€™s tool returned and lets a member inspect the input. */
 export const FailedCall = meta.story({
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(canvas.getByRole("button", { name: "Worked for 3s" }));
@@ -120,5 +120,74 @@ export const BuiltInTools = meta.story({
 		await expect(
 			(await lineOf(/^A tool with no icon/)).querySelector(".lucide-wrench"),
 		).not.toBeNull();
+	},
+});
+
+/** A completed call to one of the file tools, with what it returned. */
+function fileCall(
+	id: string,
+	tool: string,
+	input: Record<string, unknown>,
+	output: Record<string, unknown>,
+): ToolCallPart {
+	return {
+		type: "tool_call",
+		id: `0199a3a0-0000-7000-8000-000000000${id}`,
+		tool,
+		input,
+		output,
+		status: "completed",
+		error: null,
+		approval: null,
+		atOffset: 0,
+		startedAt: "2026-09-22T04:30:01.000Z",
+		finishedAt: "2026-09-22T04:30:02.000Z",
+	};
+}
+
+const PLAN_ID = "0199a3a0-0000-7000-8000-0000000000f1";
+const answered = "I suggested the new target in the plan. The title already read that way.";
+
+/**
+ * Changes to a live document that wrote no version: one left waiting as a
+ * suggestion, answering an edit request, and one that changed nothing. Each
+ * says so, rather than that the file was edited or rewritten.
+ */
+export const FileChangesNotWritten = meta.story({
+	args: {
+		message: {
+			...message,
+			id: "0199a3a0-0000-7000-8000-000000000620",
+			content: answered,
+			parts: [
+				fileCall(
+					"621",
+					"file_edit",
+					{ fileId: PLAN_ID, baseVersion: 3, oldText: "40", newText: "60" },
+					{ status: "suggested", note: "The change waits in the file as a suggestion." },
+				),
+				fileCall(
+					"622",
+					"file_write",
+					{
+						fileId: PLAN_ID,
+						baseVersion: 3,
+						title: "Q4 outreach plan",
+						content: "# Q4 outreach plan",
+					},
+					{ status: "unchanged", note: "The file already reads that way." },
+				),
+				{ type: "text", text: answered },
+			],
+		},
+	},
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(canvas.getByRole("button", { name: /^Worked for/ }));
+		await expect(
+			await canvas.findByRole("button", { name: /^Suggested a change to a file/ }),
+		).toBeVisible();
+		await expect(
+			canvas.getByRole("button", { name: /^Found nothing to change in\s*Q4 outreach plan/ }),
+		).toBeVisible();
 	},
 });

@@ -1,21 +1,35 @@
-import type {
-	ListedFileVersion,
-	ListedMessageFile,
-	ListedWrittenFile,
-	ToolCallPart,
-	WrittenFile,
+import {
+	type ListedFileVersion,
+	type ListedMessageFile,
+	type ListedWrittenFile,
+	MARKDOWN_FILE_KIND,
+	type ToolCallPart,
+	type WrittenFile,
 } from "@sugabots/contracts";
 import { PAGE_CONTENT_POLICY } from "@sugabots/contracts/file-pages";
+import { documentFromMarkdown, liveDocumentSchema } from "@sugabots/contracts/live-document-text";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { HttpResponse, http } from "msw";
 import { type ReactNode, useEffect, useState } from "react";
 import { expect, fn, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
-import { growthDesk, revenue } from "@/shell/story-fixtures.test-support.ts";
-import { appHandlers } from "@/story-app.test-support.tsx";
+import { chief, growthDesk, revenue } from "@/shell/story-fixtures.test-support.ts";
+import { appHandlers, storyMember, storyProjectChatFor } from "@/story-app.test-support.tsx";
+import {
+	chartImageHandler,
+	DECK_FILE_ID,
+	deckOf,
+	GOALS,
+	membersAndBots,
+	PIPELINE,
+	QUOTE,
+	TITLE,
+} from "./deck-story.test-support.ts";
 import { type FileAsWritten, FileCards, FileCardView } from "./FileCards.tsx";
 import { FileListView, FileStageView } from "./Files.tsx";
 import { PagesFromContentOrigin } from "./HtmlFrame.tsx";
+import { LiveFileStageView } from "./LiveFileStage.tsx";
+import { useHeldLiveDocument } from "./live-document-story.test-support.ts";
 
 const now = new Date("2026-10-01T09:30:00.000Z");
 const writer = { botId: growthDesk.id, name: growthDesk.name };
@@ -42,8 +56,23 @@ const dashboard: ListedWrittenFile = {
 	updatedAt: "2026-09-24T12:00:00.000Z",
 };
 
+/** A deck Growth Desk made, edited since: the newest change in the project. */
+const deck: ListedWrittenFile = {
+	id: DECK_FILE_ID,
+	chatId: "0199a3a0-0000-7000-8000-0000000000e1",
+	kind: "slides",
+	title: "Q4 outreach review",
+	version: 2,
+	createdBy: writer,
+	createdAt: "2026-09-30T15:00:00.000Z",
+	updatedAt: "2026-10-01T08:40:00.000Z",
+};
+
+/** The review as its HTML keeps it: five slides of five layouts, one of them a chart. */
+const deckContent = [TITLE, GOALS, PIPELINE, membersAndBots(), QUOTE].join("");
+
 const brief: ListedMessageFile = {
-	id: "0199a3a0-0000-7000-8000-0000000000f3",
+	id: "0199a3a0-0000-7000-8000-0000000000f4",
 	chatId: "0199a3a0-0000-7000-8000-0000000000e1",
 	kind: "attachment",
 	name: "Account list.csv",
@@ -118,7 +147,7 @@ const meta = preview.meta({
  */
 export const List = meta.story({
 	render: () => (
-		<FileListView owner={{ project: revenue }} files={[plan, brief, dashboard]} now={now} />
+		<FileListView owner={{ project: revenue }} files={[deck, plan, brief, dashboard]} now={now} />
 	),
 	play: async ({ canvas }) => {
 		await expect(canvas.getByRole("link", { name: /Q4 outreach plan/ })).toHaveAttribute(
@@ -128,6 +157,9 @@ export const List = meta.story({
 		await expect(canvas.getByRole("link", { name: /Q4 outreach plan/ })).toHaveTextContent(
 			"Document, v3, Growth Desk",
 		);
+		const review = canvas.getByRole("link", { name: /Q4 outreach review/ });
+		await expect(review).toHaveTextContent("Slides, v2, Growth Desk");
+		await expect(review).toHaveAttribute("href", expect.stringContaining(`/files/${deck.id}`));
 		const sent = canvas.getByRole("link", { name: /Account list\.csv/ });
 		await expect(sent).toHaveTextContent("47 KB, Kim Lee");
 		await expect(sent).toHaveAttribute(
@@ -145,7 +177,7 @@ export const ListWithOneOpen = meta.story({
 	render: () => (
 		<FileListView
 			owner={{ project: revenue }}
-			files={[plan, dashboard]}
+			files={[deck, plan, dashboard]}
 			selectedId={plan.id}
 			now={now}
 		>
@@ -176,7 +208,11 @@ export const Empty = meta.story({
 	},
 });
 
-/** A document opened large at its current version, drawn as markdown, with who wrote it and when. */
+/**
+ * A document opened large and read, as one is at an earlier version or where
+ * it can't be edited: drawn as markdown, with who wrote it and when. Share
+ * copies its link and saves it as the markdown it is kept as.
+ */
 export const Document = meta.story({
 	render: () => (
 		<FileStageView
@@ -197,14 +233,23 @@ export const Document = meta.story({
 			),
 		).toBeVisible();
 		await expect(canvas.getByRole("button", { name: /Version 3/ })).toBeVisible();
-		await userEvent.click(canvas.getByRole("button", { name: "More" }));
-		await waitFor(() => expect(screen.getByRole("menuitem", { name: "Download" })).toBeVisible());
-		await expect(screen.getByRole("menuitem", { name: "Copy link" })).toBeVisible();
-		await expect(screen.queryByRole("menuitem", { name: "Delete" })).toBeNull();
+		// Nothing to import or delete here, so there is no menu of more actions.
+		await expect(canvas.queryByRole("button", { name: "More" })).toBeNull();
+		await userEvent.click(canvas.getByRole("button", { name: "Share" }));
+		const share = await screen.findByRole("dialog", { name: plan.title });
+		// Once it has opened, which it fades in to do.
+		await waitFor(() =>
+			expect(
+				within(share).getByText(`Only members of ${revenue.name} can open this`),
+			).toBeVisible(),
+		);
+		await expect(within(share).getByRole("button", { name: "Copy link" })).toBeVisible();
+		await userEvent.click(within(share).getByRole("radio", { name: "Export" }));
+		await expect(within(share).getByRole("button", { name: /Markdown/ })).toBeVisible();
 		await userEvent.keyboard("{Escape}");
 		// The accessibility check after the story would otherwise catch the
-		// menu's focus guards while it is still closing.
-		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+		// popover's focus guards while it is still closing.
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 	},
 });
 
@@ -228,6 +273,219 @@ export const Delete = meta.story({
 		const dialog = await screen.findByRole("dialog", { name: "Delete Q4 outreach plan?" });
 		await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 		await expect(args.onDelete).toHaveBeenCalled();
+	},
+});
+
+/** Share says who can open a bot's file by the bot's visibility: a personal bot's, only its creator. */
+export const ShareAPersonalBotsFile = meta.story({
+	render: () => (
+		<FileStageView
+			owner={{ bot: chief }}
+			file={atVersion(plan, 3, planContent)}
+			versions={versions}
+			now={now}
+			onVersionChange={fn()}
+			onClose={fn()}
+		/>
+	),
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(canvas.getByRole("button", { name: "Share" }));
+		const share = await screen.findByRole("dialog", { name: plan.title });
+		await waitFor(() => expect(within(share).getByText("Only you can open this")).toBeVisible());
+		await expect(
+			within(share).getByText(
+				`${chief.name} is your personal bot. The link works for you and nobody else.`,
+			),
+		).toBeVisible();
+	},
+});
+
+/** The plan as its live document holds it, with a suggestion Growth Desk made in answer to an edit request. */
+const editedPlan = liveDocumentSchema(MARKDOWN_FILE_KIND).nodeFromJSON({
+	type: "doc",
+	content: [
+		...documentFromMarkdown("# Q4 outreach plan\n\n## Goals").toJSON().content,
+		{
+			type: "paragraph",
+			content: [
+				{ type: "text", text: "Book " },
+				{
+					type: "text",
+					text: "40",
+					marks: [{ type: "deletion", attrs: { id: "s1:bot:Growth Desk" } }],
+				},
+				{
+					type: "text",
+					text: "60",
+					marks: [{ type: "insertion", attrs: { id: "s1:bot:Growth Desk" } }],
+				},
+				{ type: "text", text: " discovery calls with mid-market accounts." },
+			],
+		},
+		...documentFromMarkdown(planContent.slice(planContent.indexOf("## Risks"))).toJSON().content,
+	],
+});
+
+/** The plan at its current version, made in the project's chat, where an edit request goes. */
+const livePlan: WrittenFile & { kind: typeof MARKDOWN_FILE_KIND } = {
+	...atVersion(plan, 3, planContent),
+	kind: MARKDOWN_FILE_KIND,
+	chatId: storyProjectChatFor(revenue).id,
+};
+
+function EditedLive() {
+	const joined = useHeldLiveDocument(livePlan.id, editedPlan);
+	return (
+		<LiveFileStageView
+			owner={{ project: revenue }}
+			file={livePlan}
+			as={storyMember}
+			versions={versions}
+			now={now}
+			onVersionChange={fn()}
+			onClose={fn()}
+			deletion={{ pending: false, onDelete: fn() }}
+			joined={joined}
+		/>
+	);
+}
+
+/**
+ * A document's current version, edited live where it is read: the editor in
+ * place of its content, how the member's changes land beside Share, whether
+ * what is typed is saved after its title (here never, as the story's copy is
+ * sent nowhere), and a bot's suggestion to accept or undo. The versions move
+ * into the More menu, beside importing a Word file, and Share saves it as
+ * Word too.
+ */
+export const DocumentEditedLive = meta.story({
+	render: () => <EditedLive />,
+	play: async ({ canvas, userEvent }) => {
+		const text = await canvas.findByRole("textbox", { name: plan.title });
+		await expect(text).toHaveAttribute("contenteditable", "true");
+		await expect(await canvas.findByText("Saving")).toBeVisible();
+		await expect(
+			await canvas.findByRole("group", { name: "Suggestion from Growth Desk" }),
+		).toBeVisible();
+		await expect(canvas.queryByRole("button", { name: /Version 3/ })).toBeNull();
+		await userEvent.click(canvas.getByRole("button", { name: "More" }));
+		await waitFor(() =>
+			expect(screen.getByRole("menuitem", { name: "Version history" })).toBeVisible(),
+		);
+		await expect(screen.getByRole("menuitem", { name: "Import from Word (.docx)" })).toBeVisible();
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+		await userEvent.click(canvas.getByRole("button", { name: "Share" }));
+		const share = await screen.findByRole("dialog", { name: plan.title });
+		await userEvent.click(within(share).getByRole("radio", { name: "Export" }));
+		await waitFor(() => expect(within(share).getByRole("button", { name: /Word/ })).toBeVisible());
+		await expect(within(share).getByRole("button", { name: /Markdown/ })).toBeVisible();
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	},
+});
+
+/** On a phone the document edited live takes the whole screen, its suggestion as wide as the text. */
+export const DocumentEditedLiveOnAPhone = meta.story({
+	render: () => <EditedLive />,
+	globals: { viewport: { value: "mobile1" } },
+	play: async ({ canvas }) => {
+		await expect(await canvas.findByRole("textbox", { name: plan.title })).toBeVisible();
+		await expect(
+			await canvas.findByRole("group", { name: "Suggestion from Growth Desk" }),
+		).toBeVisible();
+	},
+});
+
+/** The review at its current version, made in the project's chat, where an edit request goes. */
+const liveReview: WrittenFile & { kind: "slides" } = {
+	...atVersion(deck, 2, deckContent),
+	kind: "slides",
+	chatId: storyProjectChatFor(revenue).id,
+};
+
+const reviewDeck = deckOf(deckContent);
+
+function DeckEditedLiveStage() {
+	const joined = useHeldLiveDocument(liveReview.id, reviewDeck, "slides");
+	return (
+		<LiveFileStageView
+			owner={{ project: revenue }}
+			file={liveReview}
+			as={storyMember}
+			versions={versions}
+			now={now}
+			onVersionChange={fn()}
+			onClose={fn()}
+			deletion={undefined}
+			joined={joined}
+		/>
+	);
+}
+
+/**
+ * A deck's current version, edited live where it is read, as a document is:
+ * its slides beside the stage, and Present beside Share, which starts
+ * presenting it from the slide chosen. The More menu imports a PowerPoint
+ * file's slides, and Share saves it as PowerPoint or a PDF, which the API
+ * builds from its live document, or as the HTML it is kept as.
+ */
+export const DeckEditedLive = meta.story({
+	beforeEach({ msw }) {
+		msw.use(chartImageHandler);
+	},
+	render: () => <DeckEditedLiveStage />,
+	play: async ({ canvas, userEvent }) => {
+		const slides = await canvas.findByRole("navigation", { name: "Slides" });
+		await expect(within(slides).getByRole("button", { name: /^Slide 1:/ })).toBeVisible();
+		await userEvent.click(canvas.getByRole("button", { name: "More" }));
+		// Once it has opened, which it fades in to do.
+		await waitFor(() =>
+			expect(
+				screen.getByRole("menuitem", { name: "Import from PowerPoint (.pptx)" }),
+			).toBeVisible(),
+		);
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+		await userEvent.click(canvas.getByRole("button", { name: "Share" }));
+		const share = await screen.findByRole("dialog", { name: deck.title });
+		await userEvent.click(within(share).getByRole("radio", { name: "Export" }));
+		await waitFor(() =>
+			expect(within(share).getByRole("button", { name: /PowerPoint/ })).toBeVisible(),
+		);
+		await expect(within(share).getByRole("button", { name: /PDF/ })).toBeVisible();
+		await expect(
+			within(share).getByRole("button", { name: /The deck's slides as an \.html file/ }),
+		).toBeVisible();
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		await userEvent.click(canvas.getByRole("button", { name: "Present" }));
+		const presenting = await screen.findByRole("dialog", { name: `Presenting ${deck.title}` });
+		await expect(within(presenting).getByText("1 / 5")).toBeVisible();
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	},
+});
+
+/** A deck opened beside the list, its row marked, at its current version, edited live. */
+export const ListWithADeckOpen = meta.story({
+	beforeEach: DeckEditedLive.input.beforeEach,
+	render: () => (
+		<FileListView
+			owner={{ project: revenue }}
+			files={[deck, plan, dashboard]}
+			selectedId={deck.id}
+			now={now}
+		>
+			<DeckEditedLiveStage />
+		</FileListView>
+	),
+	play: async ({ canvas }) => {
+		await expect(canvas.getByRole("link", { name: /Q4 outreach review/ })).toHaveAttribute(
+			"aria-current",
+			"page",
+		);
+		await expect(await canvas.findByRole("navigation", { name: "Slides" })).toBeVisible();
 	},
 });
 
@@ -331,6 +589,29 @@ export const InAChat = meta.story({
 		await expect(canvas.queryByRole("heading", { name: "Goals" })).toBeNull();
 		await userEvent.click(canvas.getByRole("button", { name: "Preview Q4 outreach plan" }));
 		await expect(await canvas.findByRole("heading", { name: "Goals" })).toBeVisible();
+	},
+});
+
+/** Under a bot's tool line, a deck its reply wrote: expanded, its first slide and how many it has. */
+export const DeckInAChat = meta.story({
+	beforeEach({ msw }) {
+		msw.use(
+			http.get(`${import.meta.env.VITE_API_URL}/files/:fileId/versions/2`, () =>
+				HttpResponse.json(atVersion(deck, 2, deckContent)),
+			),
+		);
+	},
+	render: () => (
+		<QueryPreview>
+			<div className="p-6 pl-12">
+				<FileCards parts={[written("file_write", deck)]} botName={writer.name} onOpen={fn()} />
+			</div>
+		</QueryPreview>
+	),
+	play: async ({ canvas, userEvent }) => {
+		await expect(canvas.getByText("Slides by Growth Desk")).toBeVisible();
+		await userEvent.click(canvas.getByRole("button", { name: "Preview Q4 outreach review" }));
+		await expect(await canvas.findByText("5 slides")).toBeVisible();
 	},
 });
 

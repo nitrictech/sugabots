@@ -1345,6 +1345,31 @@
 				"ResourceHidden": 404
 			}
 		},
+		"files.requestEdit": {
+			"route": "POST /files/:fileId/edit-requests",
+			"answers": [
+				201
+			],
+			"params": {
+				"fileId": "uuid"
+			},
+			"query": {},
+			"body": {
+				"chatId": "uuid",
+				"botId": "uuid",
+				"instruction": "string",
+				"retryKey": "uuid",
+				"message": "string"
+			},
+			"errors": {
+				"ActionForbidden": 403,
+				"BotCannotReach": 403,
+				"BotHasNoModel": 409,
+				"DeckHtmlUnreadable": 409,
+				"MessageRetryKeyConflict": 409,
+				"ResourceHidden": 404
+			}
+		},
 		"files.versions": {
 			"route": "GET /files/:fileId/versions",
 			"answers": [
@@ -2802,6 +2827,90 @@
 			"errors": {
 				"NotFound": 404,
 				"Unauthorized": 401
+			}
+		},
+		"liveFiles.downloadPdf": {
+			"route": "GET /files/:fileId/pdf",
+			"answers": [
+				200
+			],
+			"params": {
+				"fileId": "string"
+			},
+			"query": {},
+			"body": {},
+			"errors": {
+				"Conflict": 409,
+				"Forbidden": 403,
+				"NotFound": 404
+			}
+		},
+		"liveFiles.downloadPowerPoint": {
+			"route": "GET /files/:fileId/powerpoint",
+			"answers": [
+				200
+			],
+			"params": {
+				"fileId": "string"
+			},
+			"query": {},
+			"body": {},
+			"errors": {
+				"Conflict": 409,
+				"Forbidden": 403,
+				"NotFound": 404
+			}
+		},
+		"liveFiles.downloadWord": {
+			"route": "GET /files/:fileId/word",
+			"answers": [
+				200
+			],
+			"params": {
+				"fileId": "string"
+			},
+			"query": {},
+			"body": {},
+			"errors": {
+				"Conflict": 409,
+				"Forbidden": 403,
+				"NotFound": 404
+			}
+		},
+		"liveFiles.image": {
+			"route": "GET /files/:fileId/images/:imageId",
+			"answers": [
+				200
+			],
+			"params": {
+				"fileId": "string",
+				"imageId": "string"
+			},
+			"query": {},
+			"body": {},
+			"errors": {
+				"Forbidden": 403,
+				"NotFound": 404
+			}
+		},
+		"liveFiles.keepImage": {
+			"route": "POST /files/:fileId/images",
+			"answers": [
+				201
+			],
+			"params": {
+				"fileId": "string"
+			},
+			"query": {
+				"type": "\"image/png\" | \"image/jpeg\" | \"image/gif\" | \"image/webp\""
+			},
+			"body": "byte",
+			"errors": {
+				"BadRequest": 400,
+				"Conflict": 409,
+				"Forbidden": 403,
+				"NotFound": 404,
+				"PayloadTooLarge": 413
 			}
 		},
 		"session.health": {

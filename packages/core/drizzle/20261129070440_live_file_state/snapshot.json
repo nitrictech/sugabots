@@ -1,0 +1,347 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "9e9c51d3-9129-4a91-97b8-dbffdb3c9faf",
+  "prevIds": [
+    "0157006e-cc66-44b0-bfcc-1f0f8ab29d26"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "file_edit_request"
+      ],
+      "writes": [
+        "s|tbl|public.file_edit_request",
+        "n|tbl|public.file_edit_request",
+        "e|tbl|public.file_edit_request",
+        "n|rel|public.file_edit_request",
+        "n|type|public.file_edit_request",
+        "n|rel|public.file_edit_request_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "file_live_state"
+      ],
+      "writes": [
+        "s|tbl|public.file_live_state",
+        "n|tbl|public.file_live_state",
+        "e|tbl|public.file_live_state",
+        "n|rel|public.file_live_state",
+        "n|type|public.file_live_state",
+        "n|rel|public.file_live_state_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "file_edit_request"
+      ],
+      "writes": [
+        "s|fk|public.file_edit_request.file_edit_request_message_id_message_id_fkey",
+        "n|fk|public.file_edit_request.file_edit_request_message_id_message_id_fkey",
+        "e|fk|public.file_edit_request.file_edit_request_message_id_message_id_fkey",
+        "n|con|public.file_edit_request.file_edit_request_message_id_message_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.file_edit_request",
+        "n|sch|public",
+        "n|tbl|public.message",
+        "n|sch|public",
+        "n|col|public.file_edit_request.message_id",
+        "n|col|public.message.id",
+        "e|uniqueness|public.message.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "file_edit_request"
+      ],
+      "writes": [
+        "s|fk|public.file_edit_request.file_edit_request_file_id_file_id_fkey",
+        "n|fk|public.file_edit_request.file_edit_request_file_id_file_id_fkey",
+        "e|fk|public.file_edit_request.file_edit_request_file_id_file_id_fkey",
+        "n|con|public.file_edit_request.file_edit_request_file_id_file_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.file_edit_request",
+        "n|sch|public",
+        "n|tbl|public.file",
+        "n|sch|public",
+        "n|col|public.file_edit_request.file_id",
+        "n|col|public.file.id",
+        "e|uniqueness|public.file.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "file_edit_request"
+      ],
+      "writes": [
+        "s|fk|public.file_edit_request.file_edit_request_bot_id_bot_id_fkey",
+        "n|fk|public.file_edit_request.file_edit_request_bot_id_bot_id_fkey",
+        "e|fk|public.file_edit_request.file_edit_request_bot_id_bot_id_fkey",
+        "n|con|public.file_edit_request.file_edit_request_bot_id_bot_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.file_edit_request",
+        "n|sch|public",
+        "n|tbl|public.bot",
+        "n|sch|public",
+        "n|col|public.file_edit_request.bot_id",
+        "n|col|public.bot.id",
+        "e|uniqueness|public.bot.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "file_live_state"
+      ],
+      "writes": [
+        "s|fk|public.file_live_state.file_live_state_file_id_file_id_fkey",
+        "n|fk|public.file_live_state.file_live_state_file_id_file_id_fkey",
+        "e|fk|public.file_live_state.file_live_state_file_id_file_id_fkey",
+        "n|con|public.file_live_state.file_live_state_file_id_file_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.file_live_state",
+        "n|sch|public",
+        "n|tbl|public.file",
+        "n|sch|public",
+        "n|col|public.file_live_state.file_id",
+        "n|col|public.file.id",
+        "e|uniqueness|public.file.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "file_edit_request",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "file_live_state",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "file_edit_request",
+        "name": "message_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "file_edit_request",
+        "name": "file_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "file_edit_request",
+        "name": "bot_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "file_live_state",
+        "name": "file_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "file_live_state",
+        "name": "state",
+        "type": "bytea",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "file_edit_request",
+        "name": "file_edit_request_message_id_message_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "message_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "message",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "file_edit_request",
+        "name": "file_edit_request_file_id_file_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "file_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "file",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "file_edit_request",
+        "name": "file_edit_request_bot_id_bot_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "bot_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "bot",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "file_live_state",
+        "name": "file_live_state_file_id_file_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "file_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "file",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "file_edit_request",
+        "name": "file_edit_request_pkey",
+        "columns": [
+          "message_id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "file_live_state",
+        "name": "file_live_state_pkey",
+        "columns": [
+          "file_id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

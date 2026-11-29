@@ -1,16 +1,30 @@
 import {
 	type FileAuthor,
+	isEditedLive,
 	isMessageFile,
 	type ListedFile,
 	type ListedFileVersion,
 	type ListedMessageFile,
 	type ListedWrittenFile,
 	type WrittenFile,
+	type WrittenFileKind,
 } from "@sugabots/contracts";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Check, ChevronDown, Download, FileText, Link2, Paperclip, Trash2 } from "lucide-react";
-import { type CSSProperties, type ReactNode, useRef, useState } from "react";
+import {
+	Check,
+	ChevronDown,
+	FileCode,
+	FileText,
+	History,
+	Maximize2,
+	Minimize2,
+	Paperclip,
+	Play,
+	Trash2,
+	Upload,
+} from "lucide-react";
+import { type CSSProperties, type ReactNode, Suspense, useRef, useState } from "react";
 import { chatFileUrl } from "@/lib/chat-files.ts";
 import { API_DID_NOT_ANSWER, failureMessage } from "@/lib/failure.ts";
 import { fileSizeLabel } from "@/lib/file-looks.ts";
@@ -25,6 +39,8 @@ import {
 	resourcePermissions,
 	resourceProjectId,
 } from "@/lib/resource-owner.tsx";
+import { useSession } from "@/lib/session.ts";
+import { lazyNamed } from "@/routes/lazy-screen.tsx";
 import { OwnerCrumb } from "@/shell/BotCrumb.tsx";
 import { Page } from "@/shell/Page.tsx";
 import { type CloseStage, Stage } from "@/shell/Stage.tsx";
@@ -34,15 +50,19 @@ import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
+	DropdownMenuSub,
+	DropdownMenuSubTrigger,
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu.tsx";
 import { EmptyState } from "@/ui/empty-state.tsx";
 import { FileRow } from "@/ui/file-row.tsx";
+import { IconButton } from "@/ui/icon-button.tsx";
 import { IconTile } from "@/ui/icon-tile.tsx";
 import { MoreMenu } from "@/ui/more-menu.tsx";
 import { ResizeHandle } from "@/ui/resize-handle.tsx";
-import { useCopy } from "@/ui/use-copy.ts";
+import { type ExportOption, FileShare } from "./FileShare.tsx";
 import { FILE_KINDS, LoadOutsideRunPage } from "./file-kinds.tsx";
+import type { FileImport, Present } from "./live-editor.tsx";
 
 type Loading = "loading" | "failed";
 
@@ -297,6 +317,7 @@ export function FileStage({
 	const versions = useFileVersions(fileId);
 	const ownerFiles = useFiles(resourceProjectId(owner));
 	const remove = useDeleteFile();
+	const { member } = useSession();
 	const mayDelete = resourcePermissions(owner).deleteFiles;
 	// A file another project keeps is not shown here, where its link and Delete would be this owner's.
 	const ownersFile = ownerFiles.data?.some((file) => file.id === fileId);
@@ -311,38 +332,98 @@ export function FileStage({
 		// In the deleted file's place, so Back doesn't return to it.
 		onClose({ replace: true });
 	}
-	return (
-		<FileStageView
-			owner={owner}
-			file={
-				shown.isError || notOwners ? "failed" : ownersFile && shown.data ? shown.data : "loading"
-			}
-			versions={versions.data ?? []}
-			now={new Date()}
-			onVersionChange={onVersionChange}
-			onClose={onClose}
-			deletion={
-				mayDelete
-					? {
-							pending: remove.isPending,
-							error: remove.error ? failureMessage(remove.error) : undefined,
-							onDelete: deleteFile,
-						}
-					: undefined
-			}
-		/>
-	);
+	const view = {
+		owner,
+		versions: versions.data ?? [],
+		now: new Date(),
+		onVersionChange,
+		onClose,
+		deletion: mayDelete
+			? {
+					pending: remove.isPending,
+					error: remove.error ? failureMessage(remove.error) : undefined,
+					onDelete: deleteFile,
+				}
+			: undefined,
+	};
+	const file =
+		shown.isError || notOwners ? "failed" : ownersFile && shown.data ? shown.data : "loading";
+	// A live file's current version is edited where it is read, by any member who reaches it,
+	// as the API lets them; an earlier version is only read.
+	if (
+		typeof file === "object" &&
+		member &&
+		isEditedLive(file) &&
+		file.shownVersion.number === file.version
+	) {
+		return (
+			<Suspense fallback={<FileStageView {...view} file={file} />}>
+				<LiveFileStage {...view} file={file} as={member} />
+			</Suspense>
+		);
+	}
+	return <FileStageView {...view} file={file} />;
 }
+
+/*
+ * The editors' libraries are a large part of the app that only a file edited
+ * live needs, so they load with the first one opened.
+ */
+const LiveFileStage = lazyNamed(
+	() => import("./LiveFileStage.tsx").then(({ LiveFileStage }) => ({ LiveFileStage })),
+	"LiveFileStage",
+);
 
 const DELETE_DESCRIPTION =
 	"Every version goes with it, for everyone. Replies that showed it keep only its name. This can't be undone.";
 
 /** Deleting what is shown, for those who may. */
-interface Deletion {
+export interface Deletion {
 	pending: boolean;
 	error?: string;
 	onDelete: () => void;
 }
+
+/**
+ * What the stage shows of a file being edited live, in place of its content.
+ * Who wrote each version and when moves into the More menu with the
+ * versions, so the bar holds only what is used while writing.
+ */
+export interface LiveEditingView {
+	/** The editor, shown in place of the file's content. */
+	editor: ReactNode;
+	/** Who else has the file open, first among its controls. */
+	presence: ReactNode;
+	/** Whether what is being edited is saved, after the title. */
+	status: ReactNode;
+	officeFile: OfficeFile;
+	/** Presents the deck being edited, once its editor is up. Without it, there is no Present. */
+	present?: Present;
+}
+
+/**
+ * What is being edited as the file of the office app made for its kind, a
+ * Word document for a markdown file and a PowerPoint file for a deck: saved
+ * as one, which the API builds from the live document, and replaced with
+ * one's content once the editor is up.
+ */
+export interface OfficeFile {
+	/** Saving it as one, and a deck as a PDF too, each a row of Share's exports. */
+	exports: readonly ExportOption[];
+	/** What the More menu's item that replaces it with a file's content says. */
+	importLabel: string;
+	/** The files that item's picker offers. */
+	accept: string;
+	/** Without it, as until the editor is up, there is nothing to import into. */
+	onImport: FileImport | undefined;
+}
+
+/** The file each kind is kept as, as an export says it. */
+const KEPT_AS: Record<WrittenFileKind, Omit<ExportOption, "onSave">> = {
+	markdown: { label: "Markdown", description: "Plain-text .md file", Icon: FileCode },
+	slides: { label: "HTML", description: "The deck's slides as an .html file", Icon: FileCode },
+	html: { label: "Web page", description: ".html file that opens in a browser", Icon: FileText },
+};
 
 export function FileStageView({
 	owner,
@@ -351,6 +432,8 @@ export function FileStageView({
 	now,
 	onVersionChange,
 	onClose,
+	live,
+	notice,
 	deletion,
 }: {
 	owner: ResourceOwner;
@@ -360,12 +443,16 @@ export function FileStageView({
 	now: Date;
 	onVersionChange: (version: number | undefined) => void;
 	onClose: CloseStage;
+	/** Without it, the file is read, at the version shown. */
+	live?: LiveEditingView;
+	notice?: ReactNode;
 	/** Without it, there is no Delete. */
 	deletion?: Deletion;
 }) {
 	const [confirmingDelete, setConfirmingDelete] = useState(false);
+	const [fullScreen, setFullScreen] = useState(false);
+	const importedFile = useRef<HTMLInputElement>(null);
 	const fileHref = useFileHref();
-	const copying = useCopy("Copy link");
 	if (typeof file !== "object") {
 		return (
 			<Stage label="File" icon={null} title="" onClose={onClose}>
@@ -386,11 +473,14 @@ export function FileStageView({
 			at={{ fileId: file.id, version: shown.number }}
 		/>
 	);
-	function copyLink() {
-		if (typeof file !== "object") return;
-		const href = fileHref(owner, file.id);
-		void copying.copy(new URL(href, window.location.origin).href);
-	}
+	const link = () => new URL(fileHref(owner, file.id), window.location.origin).href;
+	const exports: ExportOption[] = [
+		...(live?.officeFile.exports ?? []),
+		{ ...KEPT_AS[file.kind], onSave: () => downloadFile(file) },
+	];
+	const onImport = live?.officeFile.onImport;
+	const present = live?.present;
+	const share = <FileShare title={file.title} owner={owner} link={link} exports={exports} />;
 	return (
 		<Stage
 			label={file.title}
@@ -401,48 +491,111 @@ export function FileStageView({
 			}
 			title={file.title}
 			byline={
-				<>
-					{authorName(shown.author)}{" "}
-					<time dateTime={shown.createdAt}>
-						{formatTimeAfterVerb(new Date(shown.createdAt), now)}
-					</time>
-				</>
+				live ? undefined : (
+					<>
+						{authorName(shown.author)}{" "}
+						<time dateTime={shown.createdAt}>
+							{formatTimeAfterVerb(new Date(shown.createdAt), now)}
+						</time>
+					</>
+				)
 			}
+			note={live?.status}
+			fullScreen={{ on: fullScreen, onExit: () => setFullScreen(false) }}
 			actions={
 				<>
-					<VersionPicker
-						file={file}
-						versions={versions}
-						now={now}
-						onVersionChange={onVersionChange}
-					/>
-					<MoreMenu>
-						<DropdownMenuItem onClick={() => downloadFile(file)}>
-							<Download aria-hidden />
-							Download
-						</DropdownMenuItem>
-						{/* Left open, so it can say it copied. */}
-						<DropdownMenuItem closeOnClick={false} onClick={copyLink}>
-							{copying.copied ? <Check aria-hidden /> : <Link2 aria-hidden />}
-							{copying.label}
-						</DropdownMenuItem>
-						{deletion && (
-							<DropdownMenuItem variant="destructive" onClick={() => setConfirmingDelete(true)}>
-								<Trash2 aria-hidden />
-								Delete
-							</DropdownMenuItem>
+					{live?.presence}
+					{present && <PresentButton onClick={present} className="max-md:hidden" />}
+					{!live && (
+						<VersionPicker
+							file={file}
+							versions={versions}
+							now={now}
+							onVersionChange={onVersionChange}
+						/>
+					)}
+					{/* On a phone, a deck's Share sits beside Present, under the title. */}
+					<span className={cn("contents", present && "max-md:hidden")}>{share}</span>
+					<span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-border-strong max-md:hidden" />
+					<IconButton
+						label={fullScreen ? "Exit full screen" : "Full screen"}
+						variant="bar"
+						aria-pressed={fullScreen}
+						onClick={() => setFullScreen(!fullScreen)}
+						className="max-md:hidden"
+					>
+						{fullScreen ? (
+							<Minimize2 aria-hidden size={15} strokeWidth={1.75} />
+						) : (
+							<Maximize2 aria-hidden size={15} strokeWidth={1.75} />
 						)}
-					</MoreMenu>
+					</IconButton>
+					{(live || deletion) && (
+						<MoreMenu variant="bar">
+							{live && (
+								<DropdownMenuSub>
+									<DropdownMenuSubTrigger>
+										<History aria-hidden />
+										Version history
+									</DropdownMenuSubTrigger>
+									<DropdownMenuContent side="left" align="start">
+										<VersionItems
+											file={file}
+											versions={versions}
+											now={now}
+											onVersionChange={onVersionChange}
+										/>
+									</DropdownMenuContent>
+								</DropdownMenuSub>
+							)}
+							{live && onImport && (
+								<DropdownMenuItem onClick={() => importedFile.current?.click()}>
+									<Upload aria-hidden />
+									{live.officeFile.importLabel}
+								</DropdownMenuItem>
+							)}
+							{deletion && (
+								<DropdownMenuItem variant="destructive" onClick={() => setConfirmingDelete(true)}>
+									<Trash2 aria-hidden />
+									Delete
+								</DropdownMenuItem>
+							)}
+						</MoreMenu>
+					)}
 				</>
 			}
 			onClose={onClose}
 		>
-			{file.kind === "html" && file.outsideRun ? (
+			{present && (
+				<div className="flex gap-2 pb-3 md:hidden">
+					<PresentButton onClick={present} className="flex-1 justify-center" />
+					{/* Its own button, made as wide as Present's beside it. */}
+					<span className="flex flex-1 [&>button]:flex-1 [&>button]:justify-center">{share}</span>
+				</div>
+			)}
+			{notice}
+			{live ? (
+				live.editor
+			) : file.kind === "html" && file.outsideRun ? (
 				<LoadOutsideRunPage key={`${file.id}:${shown.number}`} source={file.outsideRun}>
 					{page}
 				</LoadOutsideRunPage>
 			) : (
 				page
+			)}
+			{live && onImport && (
+				// Outside the menu, which is gone by the time the member has chosen a file.
+				<input
+					ref={importedFile}
+					type="file"
+					accept={live.officeFile.accept}
+					hidden
+					onChange={(event) => {
+						const [chosen] = event.target.files ?? [];
+						if (chosen) void onImport(chosen);
+						event.target.value = "";
+					}}
+				/>
 			)}
 			{deletion && (
 				<DeleteDialog
@@ -456,6 +609,23 @@ export function FileStageView({
 				/>
 			)}
 		</Stage>
+	);
+}
+
+/** Starts presenting the deck, beside its Share, and drawn as Share is. */
+function PresentButton({ onClick, className }: { onClick: () => void; className?: string }) {
+	return (
+		<button
+			type="button"
+			onClick={onClick}
+			className={cn(
+				"focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded-sm border border-border-strong bg-chip px-2.5 font-medium text-foreground text-xs transition-colors hover:bg-hover max-md:glass max-md:h-11 max-md:rounded-full max-md:border-0 max-md:px-3.5 max-md:active:bg-hover-strong",
+				className,
+			)}
+		>
+			<Play aria-hidden size={13} className="fill-current" />
+			Present
+		</button>
 	);
 }
 
@@ -489,29 +659,42 @@ function VersionPicker({
 				<ChevronDown aria-hidden size={12} className="text-subtle-foreground" />
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end">
-				{versions.map((version) => (
-					<DropdownMenuItem
-						key={version.number}
-						onClick={() =>
-							onVersionChange(version.number === file.version ? undefined : version.number)
-						}
-					>
-						<Check
-							aria-hidden
-							className={version.number === shown.number ? undefined : "invisible"}
-						/>
-						<span className="flex-1">
-							Version {version.number}
-							<span className="text-muted-foreground"> {byline(version.author)}</span>
-						</span>
-						<time dateTime={version.createdAt} className="text-xs text-subtle-foreground">
-							{formatListTime(new Date(version.createdAt), now)}
-						</time>
-					</DropdownMenuItem>
-				))}
+				<VersionItems file={file} versions={versions} now={now} onVersionChange={onVersionChange} />
 			</DropdownMenuContent>
 		</DropdownMenu>
 	);
+}
+
+/** A file's versions as menu items, the one shown ticked, each switching to it. */
+function VersionItems({
+	file,
+	versions,
+	now,
+	onVersionChange,
+}: {
+	file: WrittenFile;
+	versions: readonly ListedFileVersion[];
+	now: Date;
+	onVersionChange: (version: number | undefined) => void;
+}) {
+	return versions.map((version) => (
+		<DropdownMenuItem
+			key={version.number}
+			onClick={() => onVersionChange(version.number === file.version ? undefined : version.number)}
+		>
+			<Check
+				aria-hidden
+				className={version.number === file.shownVersion.number ? undefined : "invisible"}
+			/>
+			<span className="flex-1">
+				Version {version.number}
+				<span className="text-muted-foreground"> {byline(version.author)}</span>
+			</span>
+			<time dateTime={version.createdAt} className="text-xs text-subtle-foreground">
+				{formatListTime(new Date(version.createdAt), now)}
+			</time>
+		</DropdownMenuItem>
+	));
 }
 
 interface Group {

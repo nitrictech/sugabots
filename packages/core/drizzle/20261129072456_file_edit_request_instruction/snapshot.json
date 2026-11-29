@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "39c00447-2ac2-412e-86fd-8f7a1a6b5cbd",
+  "prevIds": [
+    "9e9c51d3-9129-4a91-97b8-dbffdb3c9faf"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "file_edit_request",
+        "instruction"
+      ],
+      "writes": [
+        "s|col|public.file_edit_request.instruction",
+        "n|col|public.file_edit_request.instruction",
+        "e|col|public.file_edit_request.instruction"
+      ],
+      "reads": [
+        "n|tbl|public.file_edit_request",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "file_edit_request",
+        "name": "instruction",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

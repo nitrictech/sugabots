@@ -1,7 +1,12 @@
 export * as ToolCallStore from "./store.ts";
 
 import { isDeepStrictEqual } from "node:util";
-import type { FileWritten, JsonValue, ToolApprovalStatus, ToolCallPart } from "@sugabots/contracts";
+import type {
+	FileWriteOutcome,
+	JsonValue,
+	ToolApprovalStatus,
+	ToolCallPart,
+} from "@sugabots/contracts";
 import { ApprovalRefused } from "@sugabots/contracts/errors/proofs";
 import { type UserText, userText } from "@sugabots/errors";
 import { and, desc, eq, inArray, isNotNull, type SQL, sql } from "drizzle-orm";
@@ -754,11 +759,16 @@ export const replayWrittenFile = (fence: FencedProof, toolCallId: string) =>
 		return receipt;
 	});
 
-/** commitWrittenFile saves the receipt with the file change while holding the turn's execution fence. */
+/**
+ * commitWrittenFile saves the receipt with the file change while holding the
+ * turn's execution fence: what `write` did, a version written or a change to
+ * a live document or a deck that wrote none, which `write` makes only once the
+ * fence holds and no receipt is there.
+ */
 export const commitWrittenFile = <E>(
 	fence: FencedProof,
 	toolCallId: string,
-	write: Effect.Effect<FileWritten, E, Database | Transaction>,
+	write: Effect.Effect<FileWriteOutcome, E, Database | Transaction>,
 ) =>
 	transaction(
 		Effect.gen(function* () {

@@ -2,21 +2,27 @@ export * as Files from "./files.ts";
 
 import {
 	type FileAuthor,
-	type FileWritten,
+	type FileWriteOutcome,
+	isEditedLive,
 	type ListedFile,
 	type ListedFileVersion,
 	type ListedMessageFile,
 	type ListedWrittenFile,
+	type LiveFileKind,
 	MAX_FILE_CONTENT_CHARACTERS,
 	type WrittenFile,
 	type WrittenFileKind,
 } from "@sugabots/contracts";
+import { htmlOfDeck, readDeckHtml } from "@sugabots/contracts/deck-html";
 import {
+	DeckHtmlRefused,
 	FileContentTooLarge,
 	FileEditTextUnmatched,
 	FileKindFixed,
 	FileStale,
 	InvalidFileWrite,
+	type LiveDocumentUnreadable,
+	type SuggestionBlocked,
 } from "@sugabots/contracts/errors/files";
 import {
 	ActionForbidden,
@@ -24,6 +30,7 @@ import {
 	ResourceHidden,
 } from "@sugabots/contracts/errors/proofs";
 import type { InputOf } from "@sugabots/contracts/operations";
+import { DECK_STYLES } from "@sugabots/contracts/operations/files";
 import { and, desc, eq, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Context, Effect, Layer, Stream } from "effect";
@@ -44,6 +51,7 @@ import {
 	transaction,
 	writtenRow,
 } from "../database/database.ts";
+import { EventOutbox } from "../database/events/outbox.ts";
 import {
 	automationRun,
 	type BotRow,
@@ -67,7 +75,11 @@ import type { ReachesChat } from "../proofs/reaches-chat.ts";
 import type { ReachesFile } from "../proofs/reaches-file.ts";
 import type { ReachesPage } from "../proofs/reaches-page.ts";
 import type { ReachesProject } from "../proofs/reaches-project.ts";
+import { reachNarrowed } from "../streams/reach-changes.ts";
 import { processLayer, Tier } from "../tiers.ts";
+import { readHtml } from "./live-documents/html-reader.ts";
+import { LiveDocuments } from "./live-documents/live-documents.ts";
+import { contentRevision, versionContent, versionKey } from "./versions.ts";
 
 /**
  * Reading files, for operations that have proved their principal reaches
@@ -78,6 +90,19 @@ import { processLayer, Tier } from "../tiers.ts";
  * versions; a file on a message is read through its chat (see
  * `chats/chats/chat-files.ts`). Deleting a written file takes managing the
  * chats of its project.
+ *
+ * A deck's HTML is read when a bot writes it and kept as the deck it reads
+ * as (see `deck-html.ts`), refused with `DeckHtmlRefused` when it says
+ * nothing or can't be read whole; a deck's change that leaves it reading as
+ * it does changes nothing, as a live document's does.
+ *
+ * A file members edit live that one of them has opened has a live document
+ * (see `live-documents.ts`), which a bot's file tools read and change in
+ * place of its last version: a change is made there, and the version it
+ * writes is the live document's text after it, members' edits included. A
+ * change made in the turn answering an edit request waits there as a
+ * suggestion instead, and one that leaves the document reading as it did
+ * changes nothing; neither writes a version.
  */
 export interface Interface {
 	/**
@@ -111,24 +136,30 @@ export interface Interface {
 		reach: ReachesChat<P, C>,
 		approved: Approved<P, X, [C], "files.listWritten">,
 	) => Effect.Effect<ListedWrittenFile[]>;
+	/** The written file at its current version, or as its live document holds it when it has one. */
 	readonly readWritten: <P, F, X>(
 		reach: ReachesFile<P, F>,
 		approved: Approved<P, X, [F], "files.readWritten">,
-	) => Effect.Effect<WrittenFile, ResourceHidden>;
+	) => Effect.Effect<WrittenFile & { revision: string }, ResourceHidden | LiveDocumentUnreadable>;
 	/** Writes the new file `approved.input` describes. */
 	readonly create: <P, C, X>(
 		canChange: CanChangeChat<P, C>,
 		approved: Approved<P, X, [C], "files.write">,
 	) => Effect.Effect<
-		FileWritten,
-		ActionForbidden | ApprovalRefused | FileContentTooLarge | InvalidFileWrite | FenceRefusal
+		FileWriteOutcome,
+		| ActionForbidden
+		| ApprovalRefused
+		| FileContentTooLarge
+		| InvalidFileWrite
+		| DeckHtmlRefused
+		| FenceRefusal
 	>;
 	/** Writes the file's next version, as `approved.input` gives it. */
 	readonly replace: <P, F, X>(
 		canChange: CanChangeFile<P, F>,
 		approved: Approved<P, X, [F], "files.write">,
 	) => Effect.Effect<
-		FileWritten,
+		FileWriteOutcome,
 		| ActionForbidden
 		| InvalidFileWrite
 		| ApprovalRefused
@@ -136,22 +167,30 @@ export interface Interface {
 		| FileStale
 		| FileKindFixed
 		| FileContentTooLarge
+		| DeckHtmlRefused
 		| FenceRefusal
+		| LiveRefusal
 	>;
+	/** Replaces the one place `oldText` appears in the file with `newText`, as its next version. */
 	readonly edit: <P, F, X>(
 		canChange: CanChangeFile<P, F>,
 		approved: Approved<P, X, [F], "files.edit">,
 	) => Effect.Effect<
-		FileWritten,
+		FileWriteOutcome,
 		| ActionForbidden
 		| ApprovalRefused
 		| ResourceHidden
 		| FileStale
 		| FileEditTextUnmatched
 		| FileContentTooLarge
+		| DeckHtmlRefused
 		| FenceRefusal
+		| LiveRefusal
 	>;
 }
+
+/** Why a change to a live document was refused, none of it made (see `LiveDocuments.rewrite`). */
+type LiveRefusal = SuggestionBlocked | DeckHtmlRefused | LiveDocumentUnreadable;
 
 export class Service extends Context.Service<Service, Interface>()("@sugabots/core/Files") {
 	declare readonly [Tier]: "process";
@@ -161,6 +200,8 @@ export const make = Effect.gen(function* () {
 	const operation = yield* serviceOperations<Interface>("Files");
 	const blobs = yield* BlobStore.Service;
 	const ids = yield* Ids.Service;
+	const live = yield* LiveDocuments.Service;
+	const outbox = yield* EventOutbox.Service;
 	const atVersion = atVersionIn(blobs);
 
 	/** The written file `reach` is about, in the chat it was found in; hidden when it isn't one a bot wrote. */
@@ -172,37 +213,82 @@ export const make = Effect.gen(function* () {
 			shownOrHidden(atVersion(found, found.file.currentVersion)),
 		);
 
-	const appendVersion = (
-		before: WrittenFileRow,
-		writer: FileWriter,
-		change: { baseVersion: number; content: string; title?: string },
+	const changeFile = <P, F, X, Refusal>(
+		canChange: CanChangeFile<P, F>,
+		approved: Approved<P, X, [F], "files.write" | "files.edit">,
+		change: LiveChange<Refusal>,
 	) =>
-		withContent(blobs, ids, before.id, before.kind, change.content, (stored) =>
-			recordFileWrite(
-				writer,
-				Effect.gen(function* () {
-					const found = yield* requireWrittenFile(before.id, before.chatId, true);
-					const number = yield* nextVersion(found, change.baseVersion);
-					yield* query((db) =>
-						db
-							.update(file)
-							.set({
-								currentVersion: number,
-								...(change.title !== undefined && { name: change.title }),
-							})
-							.where(eq(file.id, found.file.id)),
-					);
-					yield* insertVersion(found.file, number, stored, writer.principal.bot);
-					return {
-						status: "written" as const,
-						fileId: found.file.id,
-						kind: found.file.kind,
-						title: change.title ?? found.file.name,
-						version: number,
-					};
-				}),
-			),
-		);
+		Effect.gen(function* () {
+			const writer = yield* fileWriter(approved);
+			const replay = yield* replayFileWrite(writer);
+			if (replay) return replay;
+			const id = canChange.reach.file.value;
+			const versionId = yield* ids.next;
+			const key = versionKey(id, versionId);
+			const staged = yield* BlobDeletions.stage(key);
+			const write = Effect.gen(function* () {
+				const found = yield* requireWrittenFile(id, canChange.reach.chat, true);
+				const row = found.file;
+				const wrongKind = change.wrongKind?.(row.kind);
+				if (wrongKind) return yield* Effect.fail(wrongKind);
+				const number = yield* nextVersion(found, change.baseVersion);
+				const renaming = change.title !== undefined && change.title !== row.name;
+				let text: string;
+				const liveKind = isEditedLive(row) ? row.kind : undefined;
+				const rewritten = liveKind
+					? yield* live.rewrite(canChange, approved, change.wanted, renaming)
+					: undefined;
+				if (rewritten && liveKind) {
+					if (rewritten.outcome === "suggested")
+						return { status: "suggested" as const, note: SUGGESTED_NOTES[liveKind] };
+					if (rewritten.outcome === "unchanged" && !renaming) {
+						const refusal = change.refusedUnchanged?.(rewritten.text);
+						if (refusal !== undefined) return yield* Effect.fail(refusal);
+						return { status: "unchanged" as const, note: UNCHANGED_NOTES[liveKind] };
+					}
+					text = rewritten.text;
+				} else {
+					const current = yield* shownOrHidden(atVersion(found, change.baseVersion));
+					if (
+						change.baseRevision !== undefined &&
+						contentRevision(current.content) !== change.baseRevision
+					)
+						return yield* new FileStale({ currentVersion: row.currentVersion });
+					const wanted = change.wanted(current.content);
+					if (wanted === undefined) {
+						const refusal = change.refusedUnchanged?.(current.content);
+						if (refusal !== undefined) return yield* Effect.fail(refusal);
+						return yield* Effect.die(new Error("An unmatched edit needs a refusal"));
+					}
+					text = yield* versionTextOf(row.kind, wanted);
+					if (row.kind === "slides" && !renaming && current.content === text)
+						return { status: "unchanged" as const, note: UNCHANGED_NOTES.slides };
+				}
+				if (text.length > MAX_FILE_CONTENT_CHARACTERS)
+					return yield* new FileContentTooLarge({ maxCharacters: MAX_FILE_CONTENT_CHARACTERS });
+				const contentType = CONTENT_TYPES[row.kind];
+				const { size } = yield* blobs
+					.put(key, { stream: Stream.succeed(new TextEncoder().encode(text)), contentType })
+					.pipe(Effect.orDie);
+				const title = change.title ?? row.name;
+				yield* query((db) =>
+					db.update(file).set({ name: title, currentVersion: number }).where(eq(file.id, id)),
+				);
+				yield* insertVersion(
+					row,
+					number,
+					{ versionId, contentType, size, staged },
+					writer.principal.bot,
+				);
+				return { status: "written" as const, fileId: id, kind: row.kind, title, version: number };
+			});
+			const { receipt } = yield* commitWrittenFile(
+				fileWriteFence(writer),
+				writer.toolCallId,
+				write,
+			).pipe(Effect.onError(() => blobs.delete(key).pipe(Effect.ignore)));
+			return receipt;
+		});
 
 	return Service.of({
 		listInProject: (reach) =>
@@ -244,11 +330,14 @@ export const make = Effect.gen(function* () {
 		remove: (reach, _canManage) =>
 			operation(
 				"remove",
-				Effect.gen(function* () {
-					const found = yield* writtenFileIn(reach);
-					// The versions go with it, and the `file_blob_deletion` trigger queues its blobs.
-					yield* query((db) => db.delete(file).where(eq(file.id, found.file.id)));
-				}),
+				transaction(
+					Effect.gen(function* () {
+						const found = yield* writtenFileIn(reach);
+						// The versions go with it, and the `file_blob_deletion` trigger queues its blobs.
+						yield* query((db) => db.delete(file).where(eq(file.id, found.file.id)));
+						yield* outbox.publish([reachNarrowed(reach.workspace)]);
+					}),
+				),
 			),
 
 		listWritten: (reach, _approved) =>
@@ -257,7 +346,21 @@ export const make = Effect.gen(function* () {
 				listedWrittenFilesWhere(eq(listingChat.projectId, reach.project.id)),
 			),
 
-		readWritten: (reach, _approved) => operation("readWritten", atCurrentVersion(reach)),
+		readWritten: (reach, _approved) =>
+			operation(
+				"readWritten",
+				Effect.gen(function* () {
+					const found = yield* writtenFileIn(reach);
+					const version = yield* versionRow(found.file.id, found.file.currentVersion);
+					if (!version) return yield* new ResourceHidden({ resource: "file" });
+					const liveText = isEditedLive(found.file) ? yield* live.textForBots(reach) : undefined;
+					const content = liveText ?? (yield* versionContent(blobs, found.file.id, version.id));
+					return {
+						...toWrittenFile(found, version, version.author, content),
+						revision: contentRevision(content),
+					};
+				}),
+			),
 
 		create: (canChange, approved) =>
 			operation(
@@ -280,41 +383,33 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		replace: ({ reach }, approved) =>
+		replace: (canChange, approved) =>
 			operation(
 				"replace",
 				Effect.gen(function* () {
 					const input = yield* writtenFileReplacement(approved.input);
-					const writer = yield* fileWriter(approved);
-					const found = yield* writtenFileIn(reach);
-					const replay = yield* replayFileWrite(writer);
-					if (replay) return replay;
-					if (input.kind !== undefined && input.kind !== found.file.kind) {
-						return yield* new FileKindFixed({ kind: found.file.kind });
-					}
-					yield* nextVersion(found, input.baseVersion);
-					return yield* appendVersion(found.file, writer, input);
+					return yield* changeFile(canChange, approved, {
+						baseVersion: input.baseVersion,
+						baseRevision: input.baseRevision,
+						title: input.title,
+						wanted: () => input.content,
+						wrongKind: (kind) =>
+							input.kind !== undefined && input.kind !== kind
+								? new FileKindFixed({ kind })
+								: undefined,
+					});
 				}),
 			),
-
-		edit: ({ reach }, approved) =>
+		edit: (canChange, approved) =>
 			operation(
 				"edit",
-				Effect.gen(function* () {
-					const writer = yield* fileWriter(approved);
-					const { input } = approved;
-					const found = yield* writtenFileIn(reach);
-					const replay = yield* replayFileWrite(writer);
-					if (replay) return replay;
-					yield* nextVersion(found, input.baseVersion);
-					const current = yield* shownOrHidden(atVersion(found, input.baseVersion));
-					const matches = current.content.split(input.oldText).length - 1;
-					if (input.oldText === "" || matches !== 1)
-						return yield* new FileEditTextUnmatched({ matches });
-					return yield* appendVersion(found.file, writer, {
-						baseVersion: input.baseVersion,
-						content: current.content.replace(input.oldText, () => input.newText),
-					});
+				changeFile(canChange, approved, {
+					baseVersion: approved.input.baseVersion,
+					wanted: (text) => replacedOnce(text, approved.input),
+					refusedUnchanged: (text) => {
+						const matches = occurrences(text, approved.input.oldText);
+						return matches === 1 ? undefined : new FileEditTextUnmatched({ matches });
+					},
 				}),
 			),
 	});
@@ -322,7 +417,12 @@ export const make = Effect.gen(function* () {
 
 export const layerNoDeps = processLayer(Layer.effect(Service, make));
 
-export const layer = layerNoDeps;
+/**
+ * With the live documents its file tools change. Layers are built once per
+ * reference, so this is the one the operations share with the rest of the
+ * process (see `operations/layer.ts`).
+ */
+export const layer = layerNoDeps.pipe(Layer.provide(LiveDocuments.layer));
 
 /** The new file a `files.write` call without a file id describes, or what it lacks. */
 export const newWrittenFile = (
@@ -338,12 +438,15 @@ export const writtenFileReplacement = (
 ): Effect.Effect<ReplaceWrittenFile, InvalidFileWrite> =>
 	input.baseVersion === undefined
 		? Effect.fail(new InvalidFileWrite({ missing: "baseVersion" }))
-		: Effect.succeed({
-				baseVersion: input.baseVersion,
-				content: input.content,
-				...(input.title !== undefined && { title: input.title }),
-				...(input.kind !== undefined && { kind: input.kind }),
-			});
+		: input.baseRevision === undefined
+			? Effect.fail(new InvalidFileWrite({ missing: "baseRevision" }))
+			: Effect.succeed({
+					baseRevision: input.baseRevision,
+					baseVersion: input.baseVersion,
+					content: input.content,
+					...(input.title !== undefined && { title: input.title }),
+					...(input.kind !== undefined && { kind: input.kind }),
+				});
 
 interface NewWrittenFile {
 	readonly kind: WrittenFileKind;
@@ -352,6 +455,7 @@ interface NewWrittenFile {
 }
 
 interface ReplaceWrittenFile {
+	readonly baseRevision: string;
 	readonly baseVersion: number;
 	readonly content: string;
 	readonly title?: string;
@@ -387,7 +491,7 @@ const replayFileWrite = (writer: FileWriter) =>
 
 const recordFileWrite = <E>(
 	writer: FileWriter | undefined,
-	write: Effect.Effect<FileWritten, E, Database | Transaction>,
+	write: Effect.Effect<FileWriteOutcome, E, Database | Transaction>,
 ) =>
 	writer
 		? commitWrittenFile(fileWriteFence(writer), writer.toolCallId, write)
@@ -401,12 +505,15 @@ const nextVersion = ({ file }: FoundFile, baseVersion: number) =>
 /** seedWrittenFile creates a file for a scripted showcase or test fixture. */
 export const seedWrittenFile = (by: { botId: string; chatId: string }, input: NewWrittenFile) =>
 	Effect.gen(function* () {
-		const { fileId, kind, title, version } = yield* createWrittenFile(
+		const written = yield* createWrittenFile(
 			yield* BlobStore.Service,
 			yield* Ids.Service,
 			by,
 			input,
 		);
+		// A seed has no call whose receipt it could find instead, so it always writes.
+		if (written.status !== "written") return yield* Effect.die(new Error("A seed wrote no file"));
+		const { fileId, kind, title, version } = written;
 		return { id: fileId, kind, title, version };
 	});
 
@@ -417,8 +524,10 @@ const createWrittenFile = (
 	input: NewWrittenFile,
 	writer?: FileWriter,
 ) =>
-	Effect.flatMap(ids.next, (fileId) =>
-		withContent(blobs, ids, fileId, input.kind, input.content, (stored) =>
+	Effect.gen(function* () {
+		const text = yield* versionTextOf(input.kind, input.content);
+		const fileId = yield* ids.next;
+		return yield* withContent(blobs, ids, fileId, input.kind, text, (stored) =>
 			recordFileWrite(
 				writer,
 				Effect.gen(function* () {
@@ -446,8 +555,8 @@ const createWrittenFile = (
 					};
 				}),
 			),
-		),
-	);
+		);
+	});
 
 /** withContent stages a unique blob and removes it if no version committed with it. */
 const withContent = <E, R>(
@@ -455,10 +564,10 @@ const withContent = <E, R>(
 	ids: Ids.Interface,
 	fileId: string,
 	kind: WrittenFileKind,
-	content: string,
+	content: VersionText,
 	record: (
 		stored: StoredContent,
-	) => Effect.Effect<{ receipt: FileWritten; usedContent: boolean }, E, R>,
+	) => Effect.Effect<{ receipt: FileWriteOutcome; usedContent: boolean }, E, R>,
 ) =>
 	Effect.gen(function* () {
 		if (content.length > MAX_FILE_CONTENT_CHARACTERS) {
@@ -504,16 +613,96 @@ interface StoredContent {
 
 const CONTENT_TYPES: Record<WrittenFileKind, string> = {
 	markdown: "text/markdown; charset=utf-8",
+	slides: "text/html; charset=utf-8",
 	html: "text/html; charset=utf-8",
 };
 
-/** Under the file's folder, `files/<fileId>`, which the `file_blob_deletion` trigger queues for deletion with the file. */
-export function versionKey(fileId: string, versionId: string): BlobStore.Key {
-	return BlobStore.key("files", fileId, "versions", versionId);
+declare const versionTextMade: unique symbol;
+
+/**
+ * The text a version of a file a bot wrote keeps: a deck's HTML as
+ * `htmlOfDeck` writes it, so that it is what the deck opens as, or a
+ * markdown file's or a page's text as it was written. Only `versionTextOf`,
+ * which reads what a bot wrote, makes one for a file nobody has opened live,
+ * so a deck's HTML is never kept as a bot wrote it.
+ */
+type VersionText = string & { readonly [versionTextMade]: true };
+
+/**
+ * `content`, as a bot wrote it for a file of `kind`, as the text a version
+ * keeps: a deck's HTML read and written again as `htmlOfDeck` writes it, and
+ * a markdown file's or a page's as it is. Fails with `DeckHtmlRefused` for a
+ * deck's HTML that says nothing or can't be read whole, which would make the
+ * deck empty or lose some of it.
+ */
+function versionTextOf(
+	kind: WrittenFileKind,
+	content: string,
+): Effect.Effect<VersionText, DeckHtmlRefused> {
+	if (kind !== "slides") return Effect.succeed(content as VersionText);
+	const reading = readDeckHtml(content, readHtml);
+	switch (reading.outcome) {
+		case "deck":
+			return Effect.succeed(htmlOfDeck(reading.deck) as VersionText);
+		case "nothing":
+			return Effect.fail(new DeckHtmlRefused({ reason: "saysNothing" }));
+		case "unreadable":
+			return Effect.fail(new DeckHtmlRefused({ reason: reading.reason }));
+	}
 }
 
 /** A `file` row of a written kind, with the columns that kind sets. */
 type WrittenFileRow = FileRow & { kind: WrittenFileKind; name: string; currentVersion: number };
+
+/** A bot's change to a live document, as its call asks for it. */
+interface LiveChange<Refusal> {
+	readonly wrongKind?: (kind: WrittenFileKind) => Refusal | undefined;
+	readonly baseRevision?: string;
+	/** The version the change is based on, which must still be the file's current one. */
+	readonly baseVersion: number;
+	/** The text the document is to read as, given what it reads as now; `undefined` for no change. */
+	readonly wanted: (text: string) => string | undefined;
+	/**
+	 * Why a change that left the document as it was, which now reads as
+	 * `text`, couldn't be made as asked, if it couldn't.
+	 */
+	readonly refusedUnchanged?: (text: string) => Refusal | undefined;
+	/** The file's new title, written with the version. */
+	readonly title?: string | undefined;
+}
+
+/** What a bot is told when its change waits in a live document as a suggestion. */
+const SUGGESTED_NOTES: Record<LiveFileKind, string> = {
+	markdown:
+		"This change answers an edit request, so all of it waits in the file as one suggestion, which takes effect once a member accepts it and is dropped if they undo it; until then file_read gives the file as it was. Say that you suggested it; don't make the change again.",
+	slides:
+		"This change answers an edit request, so all of it waits in the deck as one suggestion, its words and how the deck looks alike, which takes effect once a member accepts it and is dropped if they undo it; until then file_read gives the deck as it was. Say that you suggested it; don't make the change again.",
+};
+
+/**
+ * What a bot is told when its change leaves a file reading as it did: a live
+ * document, or a deck, whose HTML is kept in one form whether it is live or
+ * not, and keeps only some of what CSS says.
+ */
+const UNCHANGED_NOTES: Record<LiveFileKind, string> = {
+	markdown:
+		"That leaves the file reading as it does already, so nothing was changed and no version was written.",
+	slides: `Nothing that changes is something a deck keeps, so the deck is as it was and no version was written. Of CSS a deck keeps only ${DECK_STYLES}. Say so if it matters, rather than writing it again.`,
+};
+
+/** How many times `text` appears in `content`. */
+const occurrences = (content: string, text: string) =>
+	text === "" ? 0 : content.split(text).length - 1;
+
+/** `content` with the one place `oldText` appears replaced by `newText`, or `undefined` if it isn't there exactly once. */
+const replacedOnce = (
+	content: string,
+	{ oldText, newText }: { readonly oldText: string; readonly newText: string },
+) =>
+	occurrences(content, oldText) === 1
+		? // A function, so `$` in the new text is never read as a replacement pattern.
+			content.replace(oldText, () => newText)
+		: undefined;
 
 /** `row`, read from where only written files are, as one; the `file_source_valid` check keeps it so. */
 function asWritten(row: FileRow): WrittenFileRow {
@@ -684,11 +873,7 @@ const atVersionIn = (blobs: BlobStore.Interface) => (found: FoundFile, number: n
 	Effect.gen(function* () {
 		const version = yield* versionRow(found.file.id, number);
 		if (!version) return undefined;
-		// A row is never without its blob, as a write puts the blob first. A store
-		// that can't be reached is an infrastructure fault, which a member's
-		// request answers as a server error and a bot's tool as a failed call.
-		const stored = yield* blobs.get(versionKey(found.file.id, version.id)).pipe(Effect.orDie);
-		const content = yield* Stream.mkString(Stream.decodeText(stored.stream)).pipe(Effect.orDie);
+		const content = yield* versionContent(blobs, found.file.id, version.id);
 		return toWrittenFile(found, version, version.author, content);
 	});
 

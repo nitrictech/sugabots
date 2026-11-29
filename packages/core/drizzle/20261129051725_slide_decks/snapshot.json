@@ -1,0 +1,63 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "0157006e-cc66-44b0-bfcc-1f0f8ab29d26",
+  "prevIds": [
+    "50ca3386-862d-49fb-8f61-e05615ad2fe9"
+  ],
+  "footprints": [
+    {
+      "statementType": "alter_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "file"
+      ],
+      "writes": [
+        "s|ck|public.file.file_kind_valid"
+      ],
+      "reads": [
+        "n|tbl|public.file",
+        "n|sch|public",
+        "n|col|public.file.kind",
+        "e|col|public.file.kind"
+      ],
+      "sqlHash": "7b406bbe1a5b1a9f"
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "file_version"
+      ],
+      "writes": [
+        "s|ck|public.file_version.file_version_file_kind_valid"
+      ],
+      "reads": [
+        "n|tbl|public.file_version",
+        "n|sch|public",
+        "n|col|public.file_version.file_kind",
+        "e|col|public.file_version.file_kind"
+      ],
+      "sqlHash": "76839183ab7d8f3f"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"file\",\"file_kind_valid\"]",
+      "set": {
+        "value": "\"kind\" in ('markdown', 'slides', 'html', 'attachment', 'bot_attachment', 'tool_result')"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"file_version\",\"file_version_file_kind_valid\"]",
+      "set": {
+        "value": "\"file_kind\" in ('markdown', 'slides', 'html')"
+      }
+    }
+  ]
+}

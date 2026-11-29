@@ -15,6 +15,7 @@ import { EventBus } from "../database/events/bus.ts";
 import { EventStore } from "../database/events/store.ts";
 import { runOnPostgres, type TestInfrastructure } from "../database/testing.ts";
 import { Email } from "../email/email.ts";
+import { LiveDocuments } from "../files/live-documents/live-documents.ts";
 import type { Principal } from "../principal.ts";
 import { ConnectorCalls } from "../providers/connectors/connector-calls.ts";
 import { Models } from "../providers/models/models.ts";
@@ -160,11 +161,15 @@ const QUIET_WAIT = Duration.millis(300);
  * operations as well: `follow` starts one on the same services, so it hears
  * what `call`'s operations change, and takes what it yields as it comes;
  * `longRunning` is the registry's own, for a case that reads at its own pace.
+ * `operations` is the registry itself, for a case that calls one as a tool
+ * call, and `liveDocuments` the live documents it changes, which members join.
  */
 export async function servedRegistry(over: ServedOver = {}): Promise<{
 	call: CallOperation;
 	follow: FollowOperation;
 	longRunning: Operations.LongRunningInterface;
+	operations: Operations.Interface;
+	liveDocuments: LiveDocuments.Interface;
 }> {
 	const withClock = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 		over.clock ? Effect.provideService(effect, Clock.Clock, over.clock) : effect;
@@ -174,6 +179,8 @@ export async function servedRegistry(over: ServedOver = {}): Promise<{
 	const longRunning = Context.get(built, Operations.LongRunning);
 	return {
 		longRunning,
+		operations,
+		liveDocuments: Context.get(built, LiveDocuments.Service),
 		call: (principal, name, input) =>
 			runOn(withClock(operations[name](principal, input, { kind: "request" }))),
 		follow: (principal, name, input) =>

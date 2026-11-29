@@ -159,7 +159,9 @@ export const OpenFile = meta.story({
 		<StoryApp path={`/${storyWorkspace.slug}/projects/${revenue.slug}/files/${plan.id}`} />
 	),
 	play: async ({ canvas }) => {
-		const file = await canvas.findByRole("region", { name: "File" });
+		// A document's current version opens to be edited live; no story serves its live document,
+		// so the stage reads it at that version instead.
+		const file = await canvas.findByRole("region", { name: plan.title });
 		await expect(
 			await within(file).findByText("Book 40 discovery calls with mid-market accounts."),
 		).toBeVisible();

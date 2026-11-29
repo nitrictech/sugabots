@@ -3,6 +3,7 @@ export * as ChatServices from "./chat-services.ts";
 import { Context, Effect, Layer } from "effect";
 import { DomainEvents } from "../database/events/domain-events.ts";
 import { EventOutbox } from "../database/events/outbox.ts";
+import { LiveDocuments } from "../files/live-documents/live-documents.ts";
 import { Notifications } from "../notifications/notifications.ts";
 import { processLayer } from "../tiers.ts";
 import { WorkspaceTimeZone } from "../workspaces/time-zone/workspace-time-zone.ts";
@@ -50,6 +51,7 @@ export type Services = Layer.Success<typeof services> | ChatEvents.Service;
  */
 export const layer = Layer.effectContext(
 	Effect.gen(function* () {
+		const live = yield* LiveDocuments.Service;
 		const outbox = yield* EventOutbox.Service;
 		const notifications = yield* Notifications.Service;
 		// Settlement is built from the services that emit, so `emit` reaches the
@@ -66,8 +68,9 @@ export const layer = Layer.effectContext(
 			Context.get(built, FloorControl.Service).handler,
 			Context.get(built, Compactions.Service).handler,
 			notifications.handler,
+			live.settleEditRequests,
 		]);
 		// The workflows' steps and the operation registry reuse the chat services built here.
 		return Context.add(built, ChatEvents.Service, events);
 	}),
-).pipe(processLayer);
+).pipe(processLayer, Layer.provide(LiveDocuments.layer));

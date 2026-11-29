@@ -1,0 +1,1472 @@
+import { randomUUID } from "node:crypto";
+import { HocuspocusProvider, HocuspocusProviderWebsocket } from "@hocuspocus/provider";
+import type { FileWriteOutcome, LiveEditorBuiltFor } from "@sugabots/contracts";
+import { deckFromHtml, htmlOfDeck } from "@sugabots/contracts/deck-html";
+import {
+	type EditRequest,
+	LIVE_DOCUMENT_SCHEMA,
+	writeEditRequest,
+} from "@sugabots/contracts/live-document";
+import type { InputOf } from "@sugabots/contracts/operations";
+import { eq, sql } from "drizzle-orm";
+import { Effect, Exit, Scope, Stream } from "effect";
+import JSZip from "jszip";
+import mammoth from "mammoth";
+import { getDocumentProxy } from "unpdf";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { applyUpdate, Doc, encodeStateAsUpdate, XmlElement, type XmlFragment, XmlText } from "yjs";
+import { seedBot, seedMessage, seedTurn } from "../../authentication/seed.test-support.ts";
+import { TurnAuthentication } from "../../authentication/turn.ts";
+import { BlobStore } from "../../blob-store/blob-store.ts";
+import { ChatEvent } from "../../chats/events.ts";
+import { seedChat } from "../../chats/seed.test-support.ts";
+import { query, transaction } from "../../database/database.ts";
+import {
+	bot,
+	chatParticipant,
+	fileEditRequest,
+	fileVersion,
+	message,
+	projectBot,
+	projectMember,
+	toolCall,
+	turn,
+} from "../../database/schema.ts";
+import { closeDatabase, onDatabase, runOnPostgres } from "../../database/testing.ts";
+import { createWorkspaceFixture } from "../../database/workspace.test-support.ts";
+import { asMember } from "../../operations/chats/testing.ts";
+import { type CallOperation, servedRegistry } from "../../operations/testing.ts";
+import type { Principal } from "../../principal.ts";
+import { proveCanEditFile } from "../../proofs/can-edit-file.ts";
+import { named } from "../../proofs/proof.ts";
+import { proveReachesWrittenFile } from "../../proofs/reaches-file.ts";
+import { signedIn } from "../../proofs/world.test-support.ts";
+import { Files } from "../files.ts";
+import { versionKey } from "../versions.ts";
+import { readHtml } from "./html-reader.ts";
+import { LiveDocuments } from "./live-documents.ts";
+
+/** What the web app's editor of a markdown file says it was built for. */
+const DOCUMENT_EDITOR = { schema: LIVE_DOCUMENT_SCHEMA, kind: "markdown" } as const;
+
+/** What the web app's editor of a deck says it was built for. */
+const DECK_EDITOR = { schema: LIVE_DOCUMENT_SCHEMA, kind: "slides" } as const;
+
+/** `slides`, each a slide's HTML, as a deck's HTML is written. */
+const deckOf = (...slides: string[]) => htmlOfDeck(deckFromHtml(slides.join("\n"), readHtml));
+
+/** A slide of `layout` holding `boxes`, each a role and the HTML of what its box holds, placed where the layout puts it. */
+const slideOf = (layout: string, ...boxes: [role: string, content: string][]) =>
+	`<section data-slide data-layout="${layout}"><div data-slide-body>${boxes
+		.map(([role, content]) => `<div data-slide-box data-role="${role}">${content}</div>`)
+		.join("")}</div></section>`;
+
+/** A deck of a title slide and a slide of goals. */
+const LAUNCH_REVIEW = deckOf(
+	slideOf("title", ["title", "<h1>Launch review</h1>"]),
+	slideOf(
+		"bullets",
+		["title", "<h2>Goals</h2>"],
+		["body", "<ul><li><p>Ship on Friday</p></li></ul>"],
+	),
+);
+
+/** Six slides, each with every box its layout places, empty or not. */
+const SIX_SLIDES = deckOf(
+	slideOf("title", ["title", "<h1>Launch review</h1>"], ["subtitle", "<p></p>"]),
+	slideOf("section", ["label", "<p></p>"], ["title", "<h2>Where we are</h2>"]),
+	slideOf(
+		"bullets",
+		["title", "<h2>Goals</h2>"],
+		["body", "<ul><li><p>Ship on Friday</p></li><li><p>Tell support first</p></li></ul>"],
+	),
+	slideOf(
+		"quote",
+		["quote", "<blockquote><p>Nothing a member writes is lost.</p></blockquote>"],
+		["attribution", "<p></p>"],
+	),
+	slideOf("bullets", ["title", "<h2>Risks</h2>"], ["body", "<ul><li><p>None yet</p></li></ul>"]),
+	slideOf("section", ["label", "<p></p>"], ["title", "<h2>Questions</h2>"]),
+);
+
+describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", () => {
+	/** The operations, and the live documents they change, as the server builds them for its process. */
+	let registry: Awaited<ReturnType<typeof servedRegistry>>;
+	let by: { chatId: string; botId: string };
+	let editorId: string;
+	let viewerId: string;
+	let outsiderId: string;
+	/** The turn a case's bot works in, and the retry key of the message it was asked with. */
+	let turnId: string;
+	let askedWithKey: string;
+	let triggerMessageId: string;
+	let replyId: string;
+
+	beforeAll(async () => {
+		registry = await servedRegistry();
+	});
+
+	afterAll(closeDatabase);
+
+	beforeEach(async () => {
+		const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+		const {
+			workspace,
+			members: { editor, viewer, outsider },
+			project,
+		} = await createWorkspaceFixture(
+			{ name: `Live ${stamp}`, slug: `live-${stamp}` },
+			{
+				editor: { name: "Kim", email: `kim-${stamp}@example.com`, role: "editor" },
+				viewer: { name: "Lee", email: `lee-${stamp}@example.com`, role: "viewer" },
+				outsider: { name: "Ola", email: `ola-${stamp}@example.com`, role: "editor" },
+			},
+			() => ({ project: { name: "Planning", slug: `planning-${stamp}` } }),
+		);
+		const workspaceId = workspace.id;
+		editorId = editor.id;
+		viewerId = viewer.id;
+		outsiderId = outsider.id;
+		await onDatabase((db) =>
+			db.insert(projectMember).values(
+				[editorId, viewerId].map((memberId) => ({
+					workspaceId,
+					projectId: project.id,
+					memberId,
+				})),
+			),
+		);
+		const [planner] = await onDatabase((db) =>
+			db
+				.insert(bot)
+				.values({
+					workspaceId,
+					name: "Planner",
+					handle: `planner-${stamp}`,
+					color: "green",
+					eyes: "pill",
+					model: "claude-opus-4-1-20250805",
+					createdById: editorId,
+				})
+				.returning(),
+		);
+		if (!planner) throw new Error("fixture");
+		await onDatabase((db) =>
+			db.insert(projectBot).values({ workspaceId, projectId: project.id, botId: planner.id }),
+		);
+		const planning = await onDatabase((db) =>
+			seedChat(db, {
+				workspaceId,
+				kind: "project_chat",
+				projectId: project.id,
+				title: "Planning",
+				startedById: editorId,
+			}),
+		);
+		by = { botId: planner.id, chatId: planning.id };
+		askedWithKey = randomUUID();
+		triggerMessageId = await memberMessage(askedWithKey);
+		turnId = await seedTurn(by.chatId, by.botId, triggerMessageId);
+		replyId = await seedMessage(by.chatId, { bot: by.botId, turn: turnId });
+	});
+
+	/** A message Kim posts in the chat, sent with `retryKey`, as the web app sends one. */
+	const memberMessage = async (retryKey: string) => {
+		const [row] = await onDatabase((db) =>
+			db
+				.insert(message)
+				.values({
+					chatId: by.chatId,
+					retryKey,
+					authorMemberId: editorId,
+					status: "complete",
+					parts: [],
+					content: "@planner please change the plan",
+				})
+				.returning({ id: message.id }),
+		);
+		if (!row) throw new Error("fixture");
+		return row.id;
+	};
+
+	/** A markdown file the bot made in the chat, at its first version. */
+	const seed = (content: string, kind: "markdown" | "html" = "markdown") =>
+		runOnPostgres(Files.seedWrittenFile(by, { kind, title: "Launch plan", content }));
+
+	/** A deck the bot made in the chat, holding `content`, at its first version. */
+	const seedDeck = (content: string) =>
+		runOnPostgres(Files.seedWrittenFile(by, { kind: "slides", title: "Launch review", content }));
+
+	const authenticate = (id: string) =>
+		runOnPostgres(
+			TurnAuthentication.Service.use((auth) => auth.authenticate(id)).pipe(
+				Effect.provide(TurnAuthentication.layer),
+			),
+		);
+
+	/**
+	 * The bot's call `name` with `input` in the turn `inTurn`, allowed, as a
+	 * function that makes it in the execution given, by default the one
+	 * current when the call was made.
+	 */
+	const allowedChange = async <Name extends "files.write" | "files.edit">(
+		name: Name,
+		input: InputOf<Name>,
+		inTurn = turnId,
+	) => {
+		if (name === "files.write" && input.fileId && !("baseRevision" in input)) {
+			input = { ...input, baseRevision: (await botReads(input.fileId)).revision };
+		}
+		const [row] = await onDatabase((db) =>
+			db
+				.insert(toolCall)
+				.values({
+					chatId: by.chatId,
+					messageId: replyId,
+					turnId: inTurn,
+					tool: name === "files.write" ? "file_write" : "file_edit",
+					input,
+					executionInput: input,
+					status: "awaiting_approval",
+					approvalStatus: "allowed",
+					decidedById: editorId,
+					atOffset: 0,
+				})
+				.returning({ id: toolCall.id }),
+		);
+		if (!row) throw new Error("Missing approved call");
+		const principal = await authenticate(inTurn);
+		return (execution: Principal = principal): Promise<FileWriteOutcome> =>
+			runOnPostgres(
+				registry.operations[name](execution, input, { kind: "toolCall", toolCall: row.id }),
+			);
+	};
+
+	/** The file as the bot reads it with file_read. */
+	const botReads = async (fileId: string, call: CallOperation = registry.call) =>
+		call(await authenticate(turnId), "files.readWritten", { fileId });
+
+	/** What Kim, signed in, reads of the file's versions. */
+	const filesAs = (memberId: string) => asMember(registry.call, memberId).files;
+
+	/** Kim's editor in the file's live document, from the process's live documents. */
+	const kimJoins = async (
+		fileId: string,
+		live: LiveDocuments.Interface = registry.liveDocuments,
+		builtFor: LiveEditorBuiltFor = DOCUMENT_EDITOR,
+	) => joinAs(live, await signedIn(editorId), fileId, "Kim", new Doc(), builtFor);
+
+	/** Kim's deck editor in the deck's live document, from the process's live documents. */
+	const kimJoinsDeck = (fileId: string) => kimJoins(fileId, registry.liveDocuments, DECK_EDITOR);
+
+	/** A posted edit request for a turn already seeded in this file's chat. */
+	const askFromInside = async (editor: HocuspocusProvider, messageId: string) => {
+		const instruction = "Move it to Monday";
+		await onDatabase((db) =>
+			db
+				.insert(fileEditRequest)
+				.values({ fileId: editor.configuration.name, messageId, botId: by.botId, instruction }),
+		);
+		writeEditRequest(editor.document.getMap<EditRequest>("editRequests"), messageId, {
+			instruction,
+			bot: "Planner",
+			answered: false,
+		});
+		await reachedServer(editor);
+	};
+
+	it("shares one live document between a member's editor and a bot's file tools, as the process builds them", async () => {
+		const made = await seed("# Launch plan\n\nShip on Friday.");
+		const kim = await kimJoins(made.id);
+
+		// Kim retitles the plan in their editor.
+		firstTextOf(kim.document.getXmlFragment("default")).insert("Launch plan".length, " (draft 2)");
+		await reachedServer(kim);
+		const written = await (
+			await allowedChange("files.edit", {
+				fileId: made.id,
+				baseVersion: 1,
+				oldText: "Ship on Friday.",
+				newText: "Ship on Monday.",
+			})
+		)();
+
+		// Kim's editor hears the change from the copy the bot changed, not from anything stored.
+		await until(() => textOf(kim.document).includes("Ship on Monday."));
+		expect(textOf(kim.document)).toBe("Launch plan (draft 2)Ship on Monday.");
+		expect(written).toMatchObject({ status: "written", version: 2 });
+		expect(await filesAs(editorId).getVersion(made.id, 2)).toMatchObject({
+			content: "# Launch plan (draft 2)\n\nShip on Monday.",
+		});
+		await until(() => namesIn(kim).includes("Planner"));
+		expect(namesIn(kim)).toEqual(["Kim", "Planner"]);
+		kim.destroy();
+	});
+
+	it("gives a bot what members wrote, and after they have left, what was stored", async () => {
+		const made = await seed("First draft.");
+		const kim = await kimJoins(made.id);
+		firstTextOf(kim.document.getXmlFragment("default")).insert(0, "Kim's ");
+		await reachedServer(kim);
+
+		expect(await botReads(made.id)).toMatchObject({ version: 1, content: "Kim's First draft." });
+		kim.destroy();
+
+		// Another process: nothing in memory, only what was stored.
+		const later = await servedRegistry();
+		await until(async () => (await botReads(made.id, later.call)).content === "Kim's First draft.");
+	});
+
+	it("suggests a change made in the turn answering an edit request the file records, writing no version", async () => {
+		const made = await seed("Ship on Friday.");
+		const kim = await kimJoins(made.id);
+		await askFromInside(kim, triggerMessageId);
+
+		const outcome = await (
+			await allowedChange("files.edit", {
+				fileId: made.id,
+				baseVersion: 1,
+				oldText: "Friday",
+				newText: "Monday",
+			})
+		)();
+
+		expect(outcome).toMatchObject({
+			status: "suggested",
+			note: expect.stringContaining("suggestion"),
+		});
+		// Kim's editor holds both wordings, marked; the file still reads as it did.
+		await until(() => textOf(kim.document).includes("Monday."));
+		expect(textOf(kim.document)).toMatch(
+			/^Ship on <deletion[^>]*>Friday\.<\/deletion><insertion[^>]*>Monday\.<\/insertion>$/,
+		);
+		await until(
+			() =>
+				kim.document.getMap<EditRequest>("editRequests").get(triggerMessageId)?.answered === true,
+		);
+		expect(await botReads(made.id)).toMatchObject({ version: 1, content: "Ship on Friday." });
+		expect(await filesAs(editorId).versions(made.id)).toHaveLength(1);
+		kim.destroy();
+	});
+
+	it("suggests a whole paragraph a bot adds on request too", async () => {
+		const made = await seed("Ship on Friday.");
+		const kim = await kimJoins(made.id);
+		await askFromInside(kim, triggerMessageId);
+
+		const outcome = await (
+			await allowedChange("files.write", {
+				fileId: made.id,
+				baseVersion: 1,
+				content: "Ship on Friday.\n\nBrief sales too.",
+			})
+		)();
+
+		expect(outcome).toMatchObject({ status: "suggested" });
+		const blocks = kim.document.getXmlFragment("default");
+		await until(() => blocks.length === 2);
+		// The new paragraph says it is proposed, in the attribute that reaches everyone.
+		expect((blocks.get(1) as XmlElement).getAttribute("suggestion")).toContain("insertion");
+		expect(await botReads(made.id)).toMatchObject({ version: 1, content: "Ship on Friday." });
+		kim.destroy();
+	});
+
+	it("saves the file as members see it now, without the suggestions waiting in it, as a Word file", {
+		timeout: 30_000,
+	}, async () => {
+		const made = await seed("Ship on Friday.");
+		const kim = await kimJoins(made.id);
+		firstTextOf(kim.document.getXmlFragment("default")).insert(0, "Kim's plan: ");
+		await askFromInside(kim, triggerMessageId);
+		await (
+			await allowedChange("files.edit", {
+				fileId: made.id,
+				baseVersion: 1,
+				oldText: "Friday",
+				newText: "Monday",
+			})
+		)();
+
+		const word = await registry.call(await signedIn(viewerId), "files.downloadWord", {
+			fileId: made.id,
+		});
+
+		const { value } = await mammoth.extractRawText({ buffer: Buffer.from(word.bytes) });
+		expect(value.trim()).toBe("Kim's plan: Ship on Friday.");
+		expect(word.name).toBe("Launch plan.docx");
+		kim.destroy();
+	});
+
+	it("suggests a change made in a turn the edit request reached as a steer", async () => {
+		const made = await seed("Ship on Friday.");
+		const kim = await kimJoins(made.id);
+		const steerKey = randomUUID();
+		const steer = await memberMessage(steerKey);
+		await onDatabase((db) =>
+			db
+				.update(turn)
+				.set({ steers: [{ messageId: steer, reason: "mention" }] })
+				.where(eq(turn.id, turnId)),
+		);
+		await askFromInside(kim, steer);
+
+		const outcome = await (
+			await allowedChange("files.edit", {
+				fileId: made.id,
+				baseVersion: 1,
+				oldText: "Friday",
+				newText: "Monday",
+			})
+		)();
+
+		expect(outcome).toMatchObject({ status: "suggested" });
+		await until(() => kim.document.getMap<EditRequest>("editRequests").get(steer)?.answered);
+		kim.destroy();
+	});
+
+	it("makes the same bot's change at once in another turn in the same chat", async () => {
+		const made = await seed("Ship on Friday.");
+		const kim = await kimJoins(made.id);
+		await askFromInside(kim, triggerMessageId);
+		const another = await seedTurn(by.chatId, by.botId, await memberMessage(randomUUID()));
+
+		const outcome = await (
+			await allowedChange(
+				"files.edit",
+				{ fileId: made.id, baseVersion: 1, oldText: "Friday", newText: "Monday" },
+				another,
+			)
+		)();
+
+		expect(outcome).toMatchObject({ status: "written", version: 2 });
+		await until(() => textOf(kim.document) === "Ship on Monday.");
+		expect(kim.document.getMap<EditRequest>("editRequests").get(triggerMessageId)?.answered).toBe(
+			false,
+		);
+		kim.destroy();
+	});
+
+	it.each([
+		{
+			outcome: "written",
+			asked: false,
+			content: "Ship on Friday.\n\nTell support first.",
+			reads: "Ship on Friday.\n\nTell support first.",
+			versions: 2,
+		},
+		{
+			outcome: "suggested",
+			asked: true,
+			content: "Ship on Friday.\n\nTell support first.",
+			reads: "Ship on Friday.",
+			versions: 1,
+		},
+		{
+			outcome: "unchanged",
+			asked: false,
+			content: "Ship on Friday.",
+			reads: "Ship on Friday.",
+			versions: 1,
+		},
+	] as const)(
+		"answers a call made again, at once or in a new execution, with what it did the first time: $outcome",
+		async ({ outcome, asked, content, reads, versions }) => {
+			const made = await seed("Ship on Friday.");
+			const kim = await kimJoins(made.id);
+			if (asked) await askFromInside(kim, triggerMessageId);
+			const write = await allowedChange("files.write", {
+				fileId: made.id,
+				baseVersion: 1,
+				content,
+			});
+
+			const [first, again] = await Promise.all([write(), write()]);
+			const later = await write(await authenticate(turnId));
+
+			expect(first).toMatchObject({ status: outcome });
+			expect(again).toEqual(first);
+			expect(later).toEqual(first);
+			expect(await botReads(made.id)).toMatchObject({ content: reads });
+			expect(await filesAs(editorId).versions(made.id)).toHaveLength(versions);
+			const blocks = kim.document.getXmlFragment("default");
+			const shown = outcome === "unchanged" ? 1 : 2;
+			await until(() => blocks.length === shown);
+			// Long enough for a change made again to reach Kim's editor, which nothing here can watch.
+			await new Promise((resolve) => setTimeout(resolve, 150));
+			expect(blocks.length).toBe(shown);
+			kim.destroy();
+		},
+	);
+
+	it("changes nothing in the live document for a superseded execution", async () => {
+		const made = await seed("Ship on Friday.");
+		const kim = await kimJoins(made.id);
+		const edit = await allowedChange("files.edit", {
+			fileId: made.id,
+			baseVersion: 1,
+			oldText: "Friday",
+			newText: "Monday",
+		});
+		await authenticate(turnId);
+
+		await expect(edit()).rejects.toMatchObject({ _tag: "TurnExecutionSuperseded" });
+		expect(await botReads(made.id)).toMatchObject({ version: 1, content: "Ship on Friday." });
+		expect(textOf(kim.document)).toBe("Ship on Friday.");
+		kim.destroy();
+	});
+
+	it("refuses a change to a live document based on an older version, changing nothing", async () => {
+		const made = await seed("Ship on Friday.");
+		const kim = await kimJoins(made.id);
+		await (
+			await allowedChange("files.edit", {
+				fileId: made.id,
+				baseVersion: 1,
+				oldText: "Friday",
+				newText: "Monday",
+			})
+		)();
+
+		const stale = await allowedChange("files.write", {
+			fileId: made.id,
+			baseVersion: 1,
+			content: "Ship on Sunday.",
+		});
+
+		await expect(stale()).rejects.toMatchObject({ _tag: "FileStale", currentVersion: 2 });
+		expect(await botReads(made.id)).toMatchObject({ version: 2, content: "Ship on Monday." });
+		kim.destroy();
+	});
+
+	it("refuses a whole-file replacement after a member changes another paragraph at the same version", async () => {
+		const made = await seed("Friday.\n\nBefore.");
+		const kim = await kimJoins(made.id);
+		const current = await botReads(made.id);
+		const write = await allowedChange("files.write", {
+			fileId: made.id,
+			baseVersion: current.version,
+			baseRevision: current.revision,
+			content: "Monday.\n\nBefore.",
+		});
+		const second = kim.document.getXmlFragment("default").get(1) as XmlElement;
+		(second.get(0) as XmlText).insert(0, "Updated: ");
+		await reachedServer(kim);
+		await expect(write()).rejects.toMatchObject({ _tag: "FileStale", currentVersion: 1 });
+		expect((await botReads(made.id)).content).toContain("Updated: Before.");
+		kim.destroy();
+	});
+
+	it("treats the editor's request map only as display data", async () => {
+		const made = await seed("Friday.");
+		const kim = await kimJoins(made.id);
+		kim.document
+			.getMap("editRequests")
+			.set(triggerMessageId, { bot: "Planner", instruction: "Change it", answered: false });
+		await reachedServer(kim);
+		const write = await allowedChange("files.edit", {
+			fileId: made.id,
+			baseVersion: 1,
+			oldText: "Friday",
+			newText: "Monday",
+		});
+		expect(await write()).toMatchObject({ status: "written" });
+		kim.destroy();
+	});
+	it("refuses an edit whose text isn't in the live document exactly once", async () => {
+		const made = await seed("Ship on Friday.");
+		const kim = await kimJoins(made.id);
+		firstTextOf(kim.document.getXmlFragment("default")).insert(0, "Friday: ");
+		await reachedServer(kim);
+
+		const edit = await allowedChange("files.edit", {
+			fileId: made.id,
+			baseVersion: 1,
+			oldText: "Friday",
+			newText: "Monday",
+		});
+
+		await expect(edit()).rejects.toMatchObject({ _tag: "EditTextUnmatched", matches: 2 });
+		expect(textOf(kim.document)).toBe("Friday: Ship on Friday.");
+		kim.destroy();
+	});
+
+	it("neither deletes nor writes over a block from a newer version of Sugabots, which it cannot read", async () => {
+		const made = await seed("Ship on Friday.");
+		const kim = await kimJoins(made.id);
+		const blocks = kim.document.getXmlFragment("default");
+		blocks.push([new XmlElement("fromANewerVersion")]);
+		await reachedServer(kim);
+
+		const read = await botReads(made.id);
+		const edit = await allowedChange("files.edit", {
+			fileId: made.id,
+			baseVersion: 1,
+			oldText: "Friday",
+			newText: "Monday",
+		});
+
+		expect(read.content).toBe("Ship on Friday.");
+		await expect(
+			registry.call(await signedIn(viewerId), "files.downloadWord", { fileId: made.id }),
+		).rejects.toMatchObject({ _tag: "LiveDocumentUnreadable", reason: "partlyReadable" });
+		await expect(edit()).rejects.toMatchObject({
+			_tag: "LiveDocumentUnreadable",
+			reason: "partlyReadable",
+		});
+		expect(blocks.toArray().map((block) => (block as XmlElement).nodeName)).toEqual([
+			"paragraph",
+			"fromANewerVersion",
+		]);
+		expect(textOf(kim.document)).toBe("Ship on Friday.");
+		kim.destroy();
+	});
+
+	it("writes into a blank file a member has opened", async () => {
+		const made = await seed("");
+		const kim = await kimJoins(made.id);
+
+		const outcome = await (
+			await allowedChange("files.write", {
+				fileId: made.id,
+				baseVersion: 1,
+				content: "First line.",
+			})
+		)();
+
+		expect(outcome).toMatchObject({ status: "written", version: 2 });
+		await until(() => textOf(kim.document) === "First line.");
+		kim.destroy();
+	});
+
+	it.each([false, true])(
+		"handles a title-only write to an open file (edit request: %s)",
+		async (asked) => {
+			const made = await seed("Ship on Friday.");
+			const kim = await kimJoins(made.id);
+			if (asked) await askFromInside(kim, triggerMessageId);
+			const current = await botReads(made.id);
+			const replace = await allowedChange("files.write", {
+				fileId: made.id,
+				baseVersion: 1,
+				baseRevision: current.revision,
+				title: "Release",
+				content: current.content,
+			});
+			if (asked) {
+				await expect(replace()).rejects.toMatchObject({
+					_tag: "SuggestionBlocked",
+					reason: "title",
+				});
+				expect(await filesAs(editorId).get(made.id)).toMatchObject({
+					title: "Launch plan",
+					version: 1,
+				});
+			} else {
+				expect(await replace()).toMatchObject({ status: "written", title: "Release", version: 2 });
+				expect(await filesAs(editorId).get(made.id)).toMatchObject({
+					title: "Release",
+					content: current.content,
+				});
+			}
+			kim.destroy();
+		},
+	);
+
+	it("leaves a file nobody has opened as its versions, and writes them as on any other file", async () => {
+		const made = await seed("Text with a [^1] footnote.");
+
+		expect(await botReads(made.id)).toMatchObject({ content: "Text with a [^1] footnote." });
+		const outcome = await (
+			await allowedChange("files.write", {
+				fileId: made.id,
+				baseVersion: 1,
+				content: "Text with a [^1] footnote, kept as written.",
+			})
+		)();
+
+		expect(outcome).toMatchObject({ status: "written", version: 2 });
+		expect(await botReads(made.id)).toMatchObject({
+			content: "Text with a [^1] footnote, kept as written.",
+		});
+		expect(
+			await runOnPostgres(
+				named(await signedIn(editorId), made.id, (member, file) =>
+					Effect.flatMap(proveReachesWrittenFile(member, file), registry.liveDocuments.textForBots),
+				),
+			),
+		).toBeUndefined();
+	});
+
+	it("lets a viewer, who takes part in the file's chat, edit its live document", async () => {
+		const made = await seed("Ship on Friday.");
+		const lee = await joinAs(registry.liveDocuments, await signedIn(viewerId), made.id, "Lee");
+		firstTextOf(lee.document.getXmlFragment("default")).insert(0, "Lee: ");
+		await reachedServer(lee);
+
+		expect(await botReads(made.id)).toMatchObject({ content: "Lee: Ship on Friday." });
+		lee.destroy();
+	});
+
+	/** Joins `principal` to the file's live document from an editor built for `builtFor`, sending nowhere. */
+	const joinFrom = (
+		principal: Principal,
+		fileId: string,
+		builtFor: LiveEditorBuiltFor | undefined,
+	) =>
+		runOnPostgres(
+			named(principal, fileId, (acting, file) =>
+				proveReachesWrittenFile(acting, file).pipe(
+					Effect.flatMap(proveCanEditFile),
+					Effect.flatMap((canEdit) =>
+						registry.liveDocuments.join(canEdit, builtFor, { send: () => {}, close: () => {} }),
+					),
+				),
+			),
+		);
+
+	it("leaves no receipt or editor update when saving a bot change fails, then retries and replays it", async () => {
+		const made = await seed("Original");
+		const waiting = await joinFrom(await signedIn(editorId), made.id, DOCUMENT_EDITOR);
+		waiting.leave();
+		const write = await allowedChange("files.edit", {
+			fileId: made.id,
+			baseVersion: 1,
+			oldText: "Original",
+			newText: "Revised",
+		});
+		await onDatabase((db) =>
+			db.execute(
+				sql.raw(
+					"alter table file_live_state add constraint refuse_test_save check (file_id <> '" +
+						made.id +
+						"'::uuid) not valid",
+				),
+			),
+		);
+		try {
+			await expect(write()).rejects.toThrow();
+			expect((await filesAs(editorId).versions(made.id)).length).toBe(1);
+		} finally {
+			await onDatabase((db) =>
+				db.execute(sql.raw("alter table file_live_state drop constraint refuse_test_save")),
+			);
+		}
+		const kim = await kimJoins(made.id);
+		expect(textOf(kim.document)).toBe("Original");
+		const receipt = await write();
+		expect(receipt).toMatchObject({ status: "written", version: 2 });
+		expect(await write()).toEqual(receipt);
+		await until(() => textOf(kim.document) === "Revised");
+		kim.destroy();
+	});
+
+	it.each([true, false])(
+		"loads the committed version with the editor's first frame (joined before write: %s)",
+		async (joinBeforeWrite) => {
+			const made = await seed("Original");
+			const first = joinBeforeWrite
+				? await joinFrom(await signedIn(editorId), made.id, DOCUMENT_EDITOR)
+				: undefined;
+			const write = await allowedChange("files.edit", {
+				fileId: made.id,
+				baseVersion: 1,
+				oldText: "Original",
+				newText: "Revised",
+			});
+			await write();
+			const kim = await kimJoins(made.id);
+			expect(textOf(kim.document)).toBe("Revised");
+			first?.leave();
+			kim.destroy();
+		},
+	);
+
+	it("commits an edit request with its message and projects its selected bot and instruction", async () => {
+		const made = await seed("Friday.");
+		const kim = await kimJoins(made.id);
+		const member = await signedIn(viewerId);
+		const [place] = await onDatabase((db) =>
+			db.select().from(projectBot).where(eq(projectBot.botId, by.botId)),
+		);
+		if (!place) throw new Error("Planner is missing its project");
+		const mentioned = await seedBot(place.workspaceId, { createdById: editorId });
+		const handle = `quoted-${randomUUID()}`;
+		await onDatabase((db) =>
+			db
+				.update(bot)
+				.set({ model: "claude-opus-4-1-20250805", handle })
+				.where(eq(bot.id, mentioned.id)),
+		);
+		await onDatabase((db) =>
+			db.insert(projectBot).values({
+				workspaceId: place.workspaceId,
+				projectId: place.projectId,
+				botId: mentioned.id,
+			}),
+		);
+		const input = {
+			fileId: made.id,
+			chatId: by.chatId,
+			botId: by.botId,
+			retryKey: askedWithKey,
+			message: `Please change the date in the paragraph about @${handle}`,
+			instruction: "Move it to Monday",
+		};
+		const posted = await registry.call(member, "files.requestEdit", input);
+		expect((await registry.call(member, "files.requestEdit", input)).id).toBe(posted.id);
+		await until(() => kim.document.getMap("editRequests").has(posted.id));
+		expect(kim.document.getMap("editRequests").get(posted.id)).toEqual({
+			bot: "Planner",
+			instruction: input.instruction,
+			answered: false,
+		});
+		const [row] = await onDatabase((db) =>
+			db.select().from(fileEditRequest).where(eq(fileEditRequest.messageId, posted.id)),
+		);
+		expect(row).toMatchObject({ fileId: made.id, botId: by.botId, instruction: input.instruction });
+		await expect(
+			registry.call(member, "files.requestEdit", { ...input, instruction: "Use Tuesday" }),
+		).rejects.toMatchObject({ _tag: "MessageRetryKeyConflict" });
+		const participants = await onDatabase((db) =>
+			db
+				.select({ id: chatParticipant.botId })
+				.from(chatParticipant)
+				.where(eq(chatParticipant.chatId, by.chatId)),
+		);
+		expect(participants).toContainEqual({ id: by.botId });
+		expect(participants).not.toContainEqual({ id: mentioned.id });
+		// Kim used the same retry key in the same chat. Only Lee's message asked for an edit.
+		const unrelated = await allowedChange("files.edit", {
+			fileId: made.id,
+			baseVersion: 1,
+			oldText: "Friday",
+			newText: "Tuesday",
+		});
+		expect(await unrelated()).toMatchObject({ status: "written" });
+
+		await runOnPostgres(
+			transaction(
+				registry.liveDocuments.settleEditRequests([
+					ChatEvent.TurnAbandoned({
+						chatId: by.chatId,
+						botId: by.botId,
+						triggerMessageId: posted.id,
+						reason: "mention",
+						outcome: { state: "cancelled" },
+					}),
+				]),
+			),
+		);
+		await until(
+			() => kim.document.getMap<EditRequest>("editRequests").get(posted.id)?.answered === true,
+		);
+		await expect(
+			registry.call(member, "files.requestEdit", { ...input, botId: crypto.randomUUID() }),
+		).rejects.toMatchObject({ _tag: "MessageRetryKeyConflict" });
+		await expect(
+			registry.call(member, "files.requestEdit", {
+				...input,
+				retryKey: randomUUID(),
+				botId: crypto.randomUUID(),
+			}),
+		).rejects.toMatchObject({ _tag: "BotHasNoModel" });
+		kim.destroy();
+	});
+
+	it("joins no bot to a live document, nor a member outside the file's project, nor anyone to a page", async () => {
+		const made = await seed("Ship on Friday.");
+		const page = await seed("<p>Chart</p>", "html");
+
+		await expect(
+			joinFrom(await authenticate(turnId), made.id, DOCUMENT_EDITOR),
+		).rejects.toMatchObject({ _tag: "ActionForbidden", proof: "CanEditFile" });
+		await expect(
+			joinFrom(await signedIn(outsiderId), made.id, DOCUMENT_EDITOR),
+		).rejects.toMatchObject({ _tag: "ResourceHidden" });
+		await expect(
+			joinFrom(await signedIn(editorId), page.id, DOCUMENT_EDITOR),
+		).rejects.toMatchObject({ _tag: "ResourceHidden" });
+	});
+
+	it("lets in only an editor built for the live documents' schema and the file's kind, which would otherwise delete what it can't hold", async () => {
+		const made = await seed("Ship on Friday.");
+		const kim = await signedIn(editorId);
+
+		for (const builtFor of [
+			{ schema: LIVE_DOCUMENT_SCHEMA - 1, kind: "markdown" },
+			{ schema: LIVE_DOCUMENT_SCHEMA, kind: "slides" },
+			undefined,
+		] as const) {
+			await expect(joinFrom(kim, made.id, builtFor)).rejects.toMatchObject({
+				_tag: "LiveEditorRefused",
+			});
+		}
+		const joined = await joinFrom(kim, made.id, DOCUMENT_EDITOR);
+		joined.leave();
+	});
+
+	describe("of a deck", () => {
+		/** A deck as a bot writes one by hand: in a page of its own, some boxes left where the layout puts them. */
+		const WRITTEN = `<!DOCTYPE html>
+<html><head><title>Launch review</title></head><body>
+<section data-slide data-layout="bullets">
+  <div data-slide-body>
+    <div data-slide-box data-role="title"><h2>Goals</h2></div>
+    <div data-slide-box data-role="body"><ul><li>Ship on Friday</li></ul></div>
+    <div data-slide-box style="left:680px;top:144px;width:200px;height:96px;background:#0f766e"><p>On track</p></div>
+  </div>
+</section>
+</body></html>`;
+
+		/** The deck the bot made of `WRITTEN`, which Kim has opened, so that it is live. */
+		const openedDeck = async () => {
+			const made = await seedDeck(WRITTEN);
+			return { made, kim: await kimJoinsDeck(made.id) };
+		};
+
+		it("writes a bot's edit to a deck into its live document, keeping the version as the live deck's text", async () => {
+			const made = await seedDeck(LAUNCH_REVIEW);
+			const kim = await kimJoinsDeck(made.id);
+			// Kim retitles the deck in their editor.
+			textInSlide(kim.document.getXmlFragment("default"), 0).insert(
+				"Launch review".length,
+				" (draft 2)",
+			);
+			await reachedServer(kim);
+
+			const written = await (
+				await allowedChange("files.edit", {
+					fileId: made.id,
+					baseVersion: 1,
+					oldText: "Ship on Friday",
+					newText: "Ship on Monday",
+				})
+			)();
+
+			expect(written).toMatchObject({ status: "written", version: 2 });
+			expect(await filesAs(editorId).getVersion(made.id, 2)).toMatchObject({
+				content: LAUNCH_REVIEW.replace("Launch review", "Launch review (draft 2)").replace(
+					"Ship on Friday",
+					"Ship on Monday",
+				),
+			});
+			await until(() => slideTexts(kim.document).includes("Ship on Monday"));
+			kim.destroy();
+		});
+
+		it("changes only the slide a bot's change changes, keeping what a member typed elsewhere before it arrived", async () => {
+			const made = await seedDeck(SIX_SLIDES);
+			const kim = await kimJoinsDeck(made.id);
+			const content = kim.document.getXmlFragment("default");
+			const elementsBefore = elementsIn(content);
+			// What Kim types into the fifth slide, before the bot's change reaches their editor.
+			const typing = new Doc();
+			applyUpdate(typing, encodeStateAsUpdate(kim.document));
+			textInSlide(typing.getXmlFragment("default"), 4).insert("Risks".length, " we see");
+
+			const written = await (
+				await allowedChange("files.edit", {
+					fileId: made.id,
+					baseVersion: 1,
+					oldText: "Ship on Friday",
+					newText: "Ship on Monday",
+				})
+			)();
+			await until(() => slideTexts(kim.document).includes("Ship on Monday"));
+			applyUpdate(kim.document, encodeStateAsUpdate(typing));
+
+			expect(written).toMatchObject({ status: "written" });
+			// No slide, and nothing in one, was put in another's place: each is changed where it is.
+			const elementsAfter = elementsIn(content);
+			expect(elementsAfter).toHaveLength(elementsBefore.length);
+			expect(elementsAfter.every((element, index) => element === elementsBefore[index])).toBe(true);
+			await reachedServer(kim);
+			expect(await botReads(made.id)).toMatchObject({
+				content: SIX_SLIDES.replace("Ship on Friday", "Ship on Monday").replace(
+					"<h2>Risks</h2>",
+					"<h2>Risks we see</h2>",
+				),
+			});
+			kim.destroy();
+		});
+
+		it("suggests colouring a slide a bot was asked to from inside the deck, with the words it changes there, as one suggestion every editor sees", async () => {
+			const made = await seedDeck(SIX_SLIDES);
+			const kim = await kimJoinsDeck(made.id);
+			await askFromInside(kim, triggerMessageId);
+			// The goals are the first slide in bullets.
+			const coloured = SIX_SLIDES.replace(
+				'data-layout="bullets"',
+				'data-layout="bullets" style="background: #0f172a"',
+			);
+
+			const outcome = await (
+				await allowedChange("files.write", {
+					fileId: made.id,
+					baseVersion: 1,
+					content: coloured.replace("Ship on Friday", "Ship on Monday"),
+				})
+			)();
+
+			expect(outcome).toMatchObject({
+				status: "suggested",
+				note: expect.stringContaining("how the deck looks"),
+			});
+			const goals = kim.document.getXmlFragment("default").get(2) as XmlElement;
+			// The new background shows at once, and the slide says, to every editor, what it was.
+			await until(() => goals.getAttribute("background") === "#0f172a");
+			expect(JSON.parse(goals.getAttribute("suggestion") as string)).toMatchObject([
+				{
+					type: "modification",
+					attrs: { type: "attr", attrName: "background", previousValue: null, newValue: "#0f172a" },
+				},
+			]);
+			expect(slideTexts(kim.document)).toContain("Monday");
+			// The deck reads as it did until somebody accepts the suggestion.
+			expect(await botReads(made.id)).toMatchObject({ version: 1, content: SIX_SLIDES });
+			expect(await filesAs(editorId).versions(made.id)).toHaveLength(1);
+			kim.destroy();
+		});
+
+		it("neither deletes nor writes over a part of a slide from a newer version of Sugabots", async () => {
+			const made = await seedDeck(SIX_SLIDES);
+			const kim = await kimJoinsDeck(made.id);
+			const body = (kim.document.getXmlFragment("default").get(1) as XmlElement).get(
+				0,
+			) as XmlElement;
+			body.push([new XmlElement("fromANewerVersion")]);
+			await reachedServer(kim);
+
+			const edit = await allowedChange("files.edit", {
+				fileId: made.id,
+				baseVersion: 1,
+				oldText: "Friday",
+				newText: "Monday",
+			});
+
+			await expect(edit()).rejects.toMatchObject({
+				_tag: "LiveDocumentUnreadable",
+				reason: "partlyReadable",
+			});
+			for (const operation of ["files.downloadPdf", "files.downloadPowerPoint"] as const) {
+				await expect(
+					registry.call(await signedIn(viewerId), operation, { fileId: made.id }),
+				).rejects.toMatchObject({ _tag: "LiveDocumentUnreadable", reason: "partlyReadable" });
+			}
+			expect(body.toArray().map((block) => (block as XmlElement).nodeName)).toEqual([
+				"slideBox",
+				"slideBox",
+				"fromANewerVersion",
+			]);
+			kim.destroy();
+		});
+
+		it("neither reads, writes nor saves a live deck holding what no deck can, as a document's paragraph", async () => {
+			const made = await seedDeck(LAUNCH_REVIEW);
+			const kim = await kimJoinsDeck(made.id);
+			const paragraph = new XmlElement("paragraph");
+			paragraph.insert(0, [new XmlText("Loose words")]);
+			kim.document.getXmlFragment("default").push([paragraph]);
+			await reachedServer(kim);
+			const notADeck = { _tag: "LiveDocumentUnreadable", reason: "notADeck" };
+
+			await expect(botReads(made.id)).rejects.toMatchObject(notADeck);
+			const edit = await allowedChange("files.edit", {
+				fileId: made.id,
+				baseVersion: 1,
+				oldText: "Friday",
+				newText: "Monday",
+			});
+			await expect(edit()).rejects.toMatchObject(notADeck);
+			await expect(
+				registry.call(await signedIn(viewerId), "files.downloadPowerPoint", { fileId: made.id }),
+			).rejects.toMatchObject(notADeck);
+			expect(kim.document.getXmlFragment("default").length).toBe(3);
+			kim.destroy();
+		});
+
+		it("opens no deck whose last version can't be read whole, rather than one that says less", async () => {
+			const made = await seedDeck(LAUNCH_REVIEW);
+			await writeLastVersion(made.id, `${"<div>".repeat(20_000)}Goals${"</div>".repeat(20_000)}`);
+			const unreadable = { _tag: "DeckHtmlUnreadable", reason: "nestedTooDeeply" };
+
+			await expect(joinFrom(await signedIn(editorId), made.id, DECK_EDITOR)).rejects.toMatchObject(
+				unreadable,
+			);
+			await expect(
+				registry.call(await signedIn(viewerId), "files.downloadPdf", { fileId: made.id }),
+			).rejects.toMatchObject(unreadable);
+		});
+
+		it("saves a deck as members see it now as a PowerPoint file and a PDF, a slide and a page for each of its slides", async () => {
+			const made = await seedDeck(LAUNCH_REVIEW);
+			const kim = await kimJoinsDeck(made.id);
+			await (
+				await allowedChange("files.write", {
+					fileId: made.id,
+					baseVersion: 1,
+					content: [LAUNCH_REVIEW, slideOf("section", ["title", "<h2>Next steps</h2>"])].join("\n"),
+				})
+			)();
+			const lee = await signedIn(viewerId);
+
+			const powerPoint = await registry.call(lee, "files.downloadPowerPoint", { fileId: made.id });
+			const pdf = await registry.call(lee, "files.downloadPdf", { fileId: made.id });
+
+			expect(powerPoint).toMatchObject({
+				name: "Launch review.pptx",
+				contentType: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+			});
+			const slides = Object.keys((await JSZip.loadAsync(powerPoint.bytes)).files).filter((name) =>
+				/^ppt\/slides\/slide\d+\.xml$/.test(name),
+			);
+			expect(slides.sort()).toEqual([
+				"ppt/slides/slide1.xml",
+				"ppt/slides/slide2.xml",
+				"ppt/slides/slide3.xml",
+			]);
+			expect(pdf).toMatchObject({ name: "Launch review.pdf", contentType: "application/pdf" });
+			expect((await getDocumentProxy(pdf.bytes.slice())).numPages).toBe(3);
+			kim.destroy();
+		});
+
+		it("saves a markdown file as no PowerPoint file or PDF, and a deck as no Word file", async () => {
+			const plan = await seed("Ship on Friday.");
+			const deck = await seedDeck(LAUNCH_REVIEW);
+			const lee = await signedIn(viewerId);
+			const hidden = { _tag: "ResourceHidden" };
+
+			await expect(
+				registry.call(lee, "files.downloadPowerPoint", { fileId: plan.id }),
+			).rejects.toMatchObject(hidden);
+			await expect(
+				registry.call(lee, "files.downloadPdf", { fileId: plan.id }),
+			).rejects.toMatchObject(hidden);
+			await expect(
+				registry.call(lee, "files.downloadWord", { fileId: deck.id }),
+			).rejects.toMatchObject(hidden);
+		});
+
+		it.each([
+			["empty", ""],
+			["only a comment", "<!-- The slides go here. -->"],
+			["unreadable", `${"<div>".repeat(20_000)}Goals${"</div>".repeat(20_000)}`],
+		])(
+			"leaves a live deck as it was when a bot replaces it with HTML that is %s, saying why",
+			async (_, content) => {
+				const { made, kim } = await openedDeck();
+				const before = (await botReads(made.id)).content;
+
+				const replace = await allowedChange("files.write", {
+					fileId: made.id,
+					baseVersion: 1,
+					content,
+				});
+
+				await expect(replace()).rejects.toMatchObject({ _tag: "DeckHtmlRefused" });
+				expect(await botReads(made.id)).toMatchObject({ version: 1, content: before });
+				kim.destroy();
+			},
+		);
+
+		it("keeps the live deck's own text as the version a replacement writes", async () => {
+			const { made, kim } = await openedDeck();
+
+			const written = await (
+				await allowedChange("files.write", {
+					fileId: made.id,
+					baseVersion: 1,
+					content: WRITTEN.replace("Ship on Friday", "Ship on Monday"),
+				})
+			)();
+
+			const live = (await botReads(made.id)).content;
+			expect(live).toContain("Ship on Monday");
+			expect(written).toMatchObject({ status: "written", version: 2 });
+			expect(await filesAs(editorId).getVersion(made.id, 2)).toMatchObject({ content: live });
+			kim.destroy();
+		});
+
+		it("keeps the live deck's own text as the version an edit writes", async () => {
+			const { made, kim } = await openedDeck();
+
+			const written = await (
+				await allowedChange("files.edit", {
+					fileId: made.id,
+					baseVersion: 1,
+					oldText: "On track",
+					newText: "Behind",
+				})
+			)();
+
+			const live = (await botReads(made.id)).content;
+			expect(live).toContain("Behind");
+			expect(written).toMatchObject({ status: "written", version: 2 });
+			expect(await filesAs(editorId).getVersion(made.id, 2)).toMatchObject({ content: live });
+			kim.destroy();
+		});
+
+		it.each([
+			["rounds a box's corners", "background: #0f766e", "background: #0f766e; border-radius: 12px"],
+			["makes a box see-through", "background: #0f766e", "background: #0f766e; opacity: 0.5"],
+			["shades a box", "background: #0f766e", "background: #0f766e; box-shadow: 0 2px 4px #000"],
+			["gives a line a class", "<p>On track</p>", '<p class="badge">On track</p>'],
+			[
+				"sizes words in em",
+				"<p>On track</p>",
+				'<p><span style="font-size: 1.5em">On track</span></p>',
+			],
+		])(
+			"reports an edit that only %s, which a deck doesn't keep, as unchanged, writing no version",
+			async (_, oldText, newText) => {
+				const { made, kim } = await openedDeck();
+
+				const outcome = await (
+					await allowedChange("files.edit", { fileId: made.id, baseVersion: 1, oldText, newText })
+				)();
+
+				expect(outcome).toMatchObject({
+					status: "unchanged",
+					note: expect.stringContaining("Of CSS a deck keeps only"),
+				});
+				expect(await botReads(made.id)).toMatchObject({ version: 1 });
+				expect(await filesAs(editorId).versions(made.id)).toHaveLength(1);
+				kim.destroy();
+			},
+		);
+	});
+
+	/**
+	 * Replaces what the file's last version holds with `content`, as stored
+	 * by a version of Sugabots that kept what this one can't read.
+	 */
+	const writeLastVersion = (fileId: string, content: string) =>
+		runOnPostgres(
+			Effect.gen(function* () {
+				const blobs = yield* BlobStore.Service;
+				const [version] = yield* query((db) =>
+					db.select({ id: fileVersion.id }).from(fileVersion).where(eq(fileVersion.fileId, fileId)),
+				);
+				if (!version) return yield* Effect.die(new Error("The file has no version"));
+				yield* blobs.put(versionKey(fileId, version.id), {
+					stream: Stream.succeed(new TextEncoder().encode(content)),
+					contentType: "text/html; charset=utf-8",
+				});
+			}),
+		);
+
+	describe("as the server stops and starts", () => {
+		/**
+		 * The process's live documents, until `running` closes, as when the
+		 * server stops, or until the case has finished.
+		 */
+		const liveDocumentsIn = (running = Scope.makeUnsafe()) => {
+			onTestFinished(() => Effect.runPromise(Scope.close(running, Exit.void)));
+			return runOnPostgres(LiveDocuments.make.pipe(Scope.provide(running)));
+		};
+
+		/** What `live` gives a bot of the file, through a member's reach of it. */
+		const textIn = async (live: LiveDocuments.Interface, fileId: string) =>
+			runOnPostgres(
+				named(await signedIn(editorId), fileId, (member, file) =>
+					Effect.flatMap(proveReachesWrittenFile(member, file), live.textForBots),
+				),
+			);
+
+		/** A markdown file and a deck, each nobody has changed, and the editor each is opened in. */
+		const unchangedFiles = [
+			{
+				what: "markdown file",
+				made: () => seed("# Launch plan\n\nShip on Friday."),
+				text: "# Launch plan\n\nShip on Friday.",
+				builtFor: DOCUMENT_EDITOR,
+			},
+			{ what: "deck", made: () => seedDeck(SIX_SLIDES), text: SIX_SLIDES, builtFor: DECK_EDITOR },
+		];
+
+		it.each(unchangedFiles)(
+			"gives an editor that kept a $what nobody changed the same one back after the server restarts, not a second copy",
+			async ({ made: make, text, builtFor }) => {
+				const made = await make();
+				const firstRun = Scope.makeUnsafe();
+				const kim = await kimJoins(made.id, await liveDocumentsIn(firstRun), builtFor);
+				const held = kim.document;
+				const shown = held.getXmlFragment("default").toString();
+
+				// The server stops and starts again while Kim's editor stays open, holding its copy.
+				await Effect.runPromise(Scope.close(firstRun, Exit.void));
+				kim.destroy();
+				const restarted = await liveDocumentsIn();
+				const rejoined = await joinAs(
+					restarted,
+					await signedIn(editorId),
+					made.id,
+					"Kim",
+					held,
+					builtFor,
+				);
+				await reachedServer(rejoined);
+
+				expect(held.getXmlFragment("default").toString()).toBe(shown);
+				expect(await textIn(restarted, made.id)).toBe(text);
+				rejoined.destroy();
+			},
+		);
+
+		it.each(unchangedFiles)(
+			"gives an editor that kept a $what nobody changed the same one back when it rejoins, after everyone had left",
+			async ({ made: make, text, builtFor }) => {
+				const made = await make();
+				const live = await liveDocumentsIn();
+				const kim = await kimJoins(made.id, live, builtFor);
+				const held = kim.document;
+				const shown = held.getXmlFragment("default").toString();
+
+				// Kim, alone in the file, drops off and reconnects with the copy their editor kept.
+				kim.destroy();
+				// Long enough for the server to see that nobody is left in the file, which nothing here can watch.
+				await new Promise((resolve) => setTimeout(resolve, 150));
+				const rejoined = await joinAs(
+					live,
+					await signedIn(editorId),
+					made.id,
+					"Kim",
+					held,
+					builtFor,
+				);
+				await reachedServer(rejoined);
+
+				expect(held.getXmlFragment("default").toString()).toBe(shown);
+				expect(await textIn(live, made.id)).toBe(text);
+				rejoined.destroy();
+			},
+		);
+	});
+});
+
+/**
+ * A member's editor in the live document of the file `fileId`, built for
+ * `builtFor`: the sync client the web app uses, over a socket that goes
+ * straight to `live.join`, as `principal` proves it may edit the file, in
+ * place of the server's WebSocket route. It holds `document`, which an editor
+ * that was in the live document before and kept its copy brings back with it.
+ */
+async function joinAs(
+	live: LiveDocuments.Interface,
+	principal: Principal,
+	fileId: string,
+	name: string,
+	document = new Doc(),
+	builtFor: LiveEditorBuiltFor = DOCUMENT_EDITOR,
+) {
+	class SocketToLive extends EventTarget {
+		readyState = 0;
+		binaryType = "arraybuffer";
+		private participant: LiveDocuments.Participant | undefined;
+
+		constructor() {
+			super();
+			void runOnPostgres(
+				named(principal, fileId, (acting, file) =>
+					proveReachesWrittenFile(acting, file).pipe(
+						Effect.flatMap(proveCanEditFile),
+						Effect.flatMap((canEdit) =>
+							live.join(canEdit, builtFor, {
+								send: (bytes) =>
+									this.dispatchEvent(new MessageEvent("message", { data: bytes.slice().buffer })),
+								close: () => this.close(),
+							}),
+						),
+					),
+				),
+			).then((participant) => {
+				this.participant = participant;
+				this.readyState = 1;
+				this.dispatchEvent(new Event("open"));
+			});
+		}
+
+		send(data: Uint8Array) {
+			this.participant?.receive(data);
+		}
+
+		close() {
+			if (this.readyState === 3) return;
+			this.readyState = 3;
+			this.participant?.leave();
+			this.dispatchEvent(new Event("close"));
+		}
+	}
+
+	const provider = new HocuspocusProvider({
+		name: fileId,
+		document,
+		websocketProvider: new HocuspocusProviderWebsocket({
+			url: "ws://live.invalid",
+			WebSocketPolyfill: SocketToLive,
+		}),
+	});
+	const synced = new Promise((resolve) => provider.on("synced", resolve));
+	// A provider handed its socket doesn't start listening to it by itself.
+	provider.attach();
+	await synced;
+	provider.setAwarenessField("user", { name });
+	return provider;
+}
+
+/** The first run of text in the first box on a deck's slide `index`: its title, where a member's caret would be. */
+function textInSlide(fragment: XmlFragment, index: number): XmlText {
+	const slide = fragment.get(index) as XmlElement;
+	const firstBox = (slide.get(0) as XmlElement).get(0) as XmlElement;
+	const text = (firstBox.get(0) as XmlElement).get(0);
+	if (!(text instanceof XmlText)) throw new Error(`Slide ${index + 1} doesn't start with text`);
+	return text;
+}
+
+/** The text on a deck's slides, each slide's run together. */
+const slideTexts = (document: Doc) =>
+	elementsIn(document.getXmlFragment("default"))
+		.flatMap((element) => element.toArray())
+		.filter((child) => child instanceof XmlText)
+		.map(String)
+		.join(" ");
+
+/** Every element in shared content, depth first. */
+const elementsIn = (shared: XmlFragment | XmlElement): XmlElement[] =>
+	shared
+		.toArray()
+		.filter((child) => child instanceof XmlElement)
+		.flatMap((element) => [element, ...elementsIn(element)]);
+
+/** Waits until the server has applied every change the editor made. */
+const reachedServer = (editor: HocuspocusProvider) => until(() => !editor.hasUnsyncedChanges);
+
+/** The first run of text in the document, where a member's caret would be. */
+function firstTextOf(fragment: XmlFragment): XmlText {
+	const block = fragment.get(0) as XmlElement;
+	const text = block.get(0);
+	if (!(text instanceof XmlText)) throw new Error("The document doesn't start with text");
+	return text;
+}
+
+const textOf = (document: Doc) =>
+	document
+		.getXmlFragment("default")
+		.toArray()
+		.map((block) => (block as XmlElement).toArray().join(""))
+		.join("");
+
+/** Who the member sees in the document, themselves included. */
+const namesIn = (editor: HocuspocusProvider) =>
+	[...(editor.awareness?.getStates().values() ?? [])]
+		.map((state) => (state.user as { name: string } | undefined)?.name)
+		.filter((name) => name !== undefined)
+		.sort();
+
+async function until(condition: () => boolean | undefined | Promise<boolean>) {
+	const deadline = Date.now() + 5_000;
+	while (!(await condition())) {
+		if (Date.now() > deadline) throw new Error("Waited 5 seconds for the document to catch up");
+		await new Promise((resolve) => setTimeout(resolve, 25));
+	}
+}

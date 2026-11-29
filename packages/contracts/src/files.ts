@@ -7,10 +7,55 @@ export const MAX_FILE_CONTENT_CHARACTERS = 500_000;
 
 /**
  * What a file a bot writes holds, which decides how it is shown:
- * `markdown` is drawn as text; an `html` page runs in an isolated frame.
+ * `markdown` is drawn as text; a `slides` deck as its slides, kept as HTML
+ * (see `deck-html.ts`); an `html` page runs in an isolated frame.
  */
-export const writtenFileKindSchema = Schema.Literals(["markdown", "html"]);
+export const writtenFileKindSchema = Schema.Literals(["markdown", "slides", "html"]);
 export type WrittenFileKind = typeof writtenFileKindSchema.Type;
+
+/** The kind of file that keeps a document as markdown, which bots write and members edit live. */
+export const MARKDOWN_FILE_KIND = "markdown" satisfies WrittenFileKind;
+
+/**
+ * The kinds members edit together, live, in one copy that bots change too
+ * (see `live-document.ts`): a document kept as markdown, and a slide deck
+ * kept as HTML (see `deck-html.ts`). Each holds images of its own.
+ */
+export const LIVE_FILE_KINDS = [
+	MARKDOWN_FILE_KIND,
+	"slides",
+] as const satisfies readonly WrittenFileKind[];
+export type LiveFileKind = (typeof LIVE_FILE_KINDS)[number];
+
+/** Whether `file` is of a kind members edit live. */
+export const isEditedLive = <F extends { readonly kind: WrittenFileKind }>(
+	file: F,
+): file is F & { readonly kind: LiveFileKind } =>
+	(LIVE_FILE_KINDS as readonly string[]).includes(file.kind);
+
+/**
+ * What an editor joining a live file's WebSocket says it was built for, as
+ * the query of the address it opens: the number of the schema it holds
+ * (`LIVE_DOCUMENT_SCHEMA` in `live-document.ts`) and the kind of file whose
+ * nodes it holds. The sync layer deletes, for everyone, whatever an editor's
+ * schema cannot hold, so the API lets in only an editor built for the file's
+ * own.
+ */
+export const liveEditorQuerySchema = Schema.Struct({
+	schema: Schema.FiniteFromString.check(Schema.isInt()),
+	kind: Schema.Literals(LIVE_FILE_KINDS),
+});
+export type LiveEditorBuiltFor = typeof liveEditorQuerySchema.Type;
+
+/**
+ * The code the API closes a live file's WebSocket with when the editor that
+ * opened it was built for another schema or kind than the file's (see
+ * `liveEditorQuerySchema`): HTTP's Conflict, among the codes WebSocket leaves
+ * to applications. A browser can't read why an upgrade was refused, nor tell
+ * a refusal from the API being down, but it can read this, so the editor
+ * stops and asks to be reloaded instead of connecting again.
+ */
+export const LIVE_EDITOR_REFUSED_CLOSE_CODE = 4409;
 
 export const fileTitleSchema = Schema.Trim.check(
 	Schema.isMinLength(1),
@@ -20,6 +65,70 @@ export const fileTitleSchema = Schema.Trim.check(
 export const fileContentSchema = Schema.String.check(
 	Schema.isMaxLength(MAX_FILE_CONTENT_CHARACTERS),
 );
+
+/**
+ * The kinds of image a document or deck keeps to show in it: those every
+ * browser draws, and none that can carry script, as SVG can.
+ */
+export const fileImageTypeSchema = Schema.Literals([
+	"image/png",
+	"image/jpeg",
+	"image/gif",
+	"image/webp",
+]);
+export type FileImageType = typeof fileImageTypeSchema.Type;
+
+/**
+ * Which of the kinds a document keeps `bytes` are an image of, told by the
+ * signature each kind's files start with, or `undefined` when they start as
+ * none of them. What a file is called or said to be doesn't change what its
+ * bytes are, and a browser draws an image by its bytes.
+ */
+export function imageTypeOf(bytes: Uint8Array): FileImageType | undefined {
+	return IMAGE_SIGNATURES.find(({ parts }) =>
+		parts.every(({ at, signature }) =>
+			signature.every((byte, index) => bytes[at + index] === byte),
+		),
+	)?.type;
+}
+
+/**
+ * The bytes each kind of image starts with, at their offsets. WebP's come in
+ * two parts, as its container writes the file's size between them.
+ */
+const IMAGE_SIGNATURES: readonly {
+	type: FileImageType;
+	parts: readonly { at: number; signature: readonly number[] }[];
+}[] = [
+	{ type: "image/png", parts: [{ at: 0, signature: [0x89, ...ascii("PNG\r\n"), 0x1a, 0x0a] }] },
+	{ type: "image/jpeg", parts: [{ at: 0, signature: [0xff, 0xd8, 0xff] }] },
+	{ type: "image/gif", parts: [{ at: 0, signature: ascii("GIF87a") }] },
+	{ type: "image/gif", parts: [{ at: 0, signature: ascii("GIF89a") }] },
+	{
+		type: "image/webp",
+		parts: [
+			{ at: 0, signature: ascii("RIFF") },
+			{ at: 8, signature: ascii("WEBP") },
+		],
+	},
+];
+
+function ascii(text: string): number[] {
+	return [...text].map((character) => character.charCodeAt(0));
+}
+
+/** The largest image a document or deck keeps, in bytes. */
+export const MAX_FILE_IMAGE_BYTES = 10 * 1024 * 1024;
+
+/** The most a document or deck keeps of images in all, in bytes. */
+export const MAX_FILE_IMAGES_BYTES = 50 * 1024 * 1024;
+
+/**
+ * Where an image a document or deck keeps is served, under the API's base
+ * path, and the address the document refers to the image by (see
+ * `http/file-images.ts`).
+ */
+export const FILE_IMAGE_PATH = "/files/:fileId/images/:imageId";
 
 /** Who wrote a version: a bot, or nobody known any more. */
 const fileAuthorSchema = Schema.NullOr(Schema.Struct({ botId: uuidSchema, name: Schema.String }));
@@ -97,13 +206,13 @@ export const FILE_TOOLS: ReadonlySet<string> = new Set([
 	FILE_EDIT_TOOL,
 ]);
 
-/** The tools whose completed calls write a file, returning what `fileWrittenSchema` reads. */
+/** The tools whose completed calls change a file, returning what `fileWriteOutcomeSchema` reads. */
 export const FILE_WRITING_TOOLS: ReadonlySet<string> = new Set([FILE_WRITE_TOOL, FILE_EDIT_TOOL]);
 
 /**
- * What a call to one of `FILE_WRITING_TOOLS` returns when it writes: the
- * file, at the version it wrote. The model is told this, and it is recorded
- * as the call's output.
+ * What a call to one of `FILE_WRITING_TOOLS` returns when it writes a
+ * version: the file, at the version it wrote. Only this outcome writes one,
+ * so it alone shows a file under the reply that made it.
  */
 export const fileWrittenSchema = Schema.Struct({
 	status: Schema.Literal("written"),
@@ -113,3 +222,24 @@ export const fileWrittenSchema = Schema.Struct({
 	version: Schema.Int.check(Schema.isGreaterThan(0)),
 });
 export type FileWritten = typeof fileWrittenSchema.Type;
+
+/**
+ * What a call to one of `FILE_WRITING_TOOLS` returns for a change that
+ * writes no version: `suggested`, as the turn answers an edit request, so the
+ * change waits in the live document as one suggestion for a member to accept
+ * or undo; or `unchanged`, as it asks for nothing a live document or a deck
+ * doesn't hold already. `note` tells the model what happened and what to do
+ * next.
+ */
+const fileNotWrittenSchema = Schema.Struct({
+	status: Schema.Literals(["suggested", "unchanged"]),
+	note: Schema.String,
+});
+
+/**
+ * What a call to one of `FILE_WRITING_TOOLS` returns, which the model is
+ * told and which is recorded as the call's output: a version written, or a
+ * change that wrote none.
+ */
+export const fileWriteOutcomeSchema = Schema.Union([fileWrittenSchema, fileNotWrittenSchema]);
+export type FileWriteOutcome = typeof fileWriteOutcomeSchema.Type;

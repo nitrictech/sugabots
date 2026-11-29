@@ -65,6 +65,9 @@ const OFFERED = "offered-model";
 /** An address on this machine where nothing answers, so a request to it fails at once. */
 const NOWHERE = "http://127.0.0.1:9";
 
+/** The bytes a PNG starts with, all an image's kind is told by. */
+const PNG_SIGNATURE = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
 const PRINCIPALS = [
 	"admin",
 	"editor",
@@ -284,6 +287,21 @@ const fresh = {
 			),
 		);
 		return { chatId, fileId: written.id };
+	},
+	/** A deck Pub wrote, with its content stored. */
+	deck: async (fixture: Fixture) => {
+		const written = await runOnPostgres(
+			Files.seedWrittenFile(
+				{ botId: fixture.a.pub.id, chatId: await fresh.chat(fixture) },
+				{
+					kind: "slides",
+					title: "Review",
+					content:
+						'<section data-slide data-layout="title"><div data-slide-body><div data-slide-box data-role="title"><h1>Review</h1></div></div></section>',
+				},
+			),
+		);
+		return { fileId: written.id };
 	},
 	runChat: async ({ a }: Fixture) => {
 		const automationId = await seedAutomation(a.workspace, a.project);
@@ -714,6 +732,30 @@ const rows: {
 		input: async (fixture) => ({ fileId: (await fresh.writtenFile(fixture)).fileId }),
 		outcomes: readsJ,
 	},
+	"files.requestEdit": {
+		input: async (fixture) => ({
+			...(await fresh.writtenFile(fixture)),
+			botId: fixture.a.pub.id,
+			retryKey: crypto.randomUUID(),
+			instruction: "Change the plan",
+			message: "Change the plan",
+		}),
+		outcomes: memberInJ,
+	},
+	"files.image": {
+		input: async (fixture) => ({
+			fileId: (await fresh.writtenFile(fixture)).fileId,
+			imageId: "0".repeat(64),
+		}),
+		postProofFailure: "FileImageNotFound",
+		outcomes: readsJ,
+	},
+	"files.downloadWord": {
+		input: async (fixture) => ({ fileId: (await fresh.writtenFile(fixture)).fileId }),
+		outcomes: readsJ,
+	},
+	"files.downloadPowerPoint": { input: fresh.deck, outcomes: readsJ },
+	"files.downloadPdf": { input: fresh.deck, outcomes: readsJ },
 	"files.versions": { input: freshPage, outcomes: readsJ },
 	"files.pageAddress": {
 		input: async (fixture) => ({ ...(await freshPage(fixture)), version: 1 }),
@@ -748,6 +790,15 @@ const rows: {
 			content: Stream.make(new TextEncoder().encode("notes")),
 		}),
 		outcomes: memberInJ,
+	},
+	"files.keepImage": {
+		input: async (fixture) => ({
+			fileId: (await fresh.writtenFile(fixture)).fileId,
+			type: "image/png",
+			content: Stream.make(PNG_SIGNATURE),
+		}),
+		// Editing a file takes reaching it, then taking part in its chat as a member signed in.
+		outcomes: { ...memberInJ, ...outsideJ },
 	},
 	"chats.react": {
 		input: async (fixture) => ({
@@ -1263,7 +1314,13 @@ describe("who may call each operation", () => {
 		await closeDatabase();
 	});
 
-	it.each(tabled)("$name", async ({ name, input, outcomes, postProofFailure, admitAfterInput }) => {
+	const checkPermissions = async ({
+		name,
+		input,
+		outcomes,
+		postProofFailure,
+		admitAfterInput,
+	}: (typeof tabled)[number]) => {
 		// One at a time, so no principal's change races another's.
 		for (const caller of PRINCIPALS) {
 			const target = await input(fixture);
@@ -1277,7 +1334,11 @@ describe("who may call each operation", () => {
 			const tag = await operationOutcome(fixture.call, principal, name, target);
 			expect(tag === postProofFailure ? "ok" : tag, caller).toBe(outcomes[caller]);
 		}
-	});
+	};
+	for (const row of tabled)
+		it(row.name, row.name === "files.downloadWord" ? { timeout: 30_000 } : {}, () =>
+			checkPermissions(row),
+		);
 
 	it.each([
 		"computerProviders.update",

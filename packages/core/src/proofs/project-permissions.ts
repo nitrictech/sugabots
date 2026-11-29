@@ -235,12 +235,21 @@ function memberChangingReachWith(
 	return member && mayInProjectAs(member, project, permission) ? member : undefined;
 }
 
+/**
+ * Whether the principal `as` describes may take part in a chat of the
+ * project, posting and reacting there: any member who reaches it, viewers
+ * included, and a bot or run that may change what is in it. `CanTakePart`.
+ */
+export function takesPartIn(as: ReachedAs, project: ProjectFacts): boolean {
+	return as.kind === "member" || changesIn(as, project);
+}
+
 export const proveCanTakePart = <P, C>(
 	reach: ReachesChat<P, C>,
 ): Effect.Effect<CanTakePart<P, C>, ActionForbidden> => {
-	const { as } = reach;
-	const takesPart = as.kind === "member" || changesIn(as, reach.project);
-	if (!takesPart) return Effect.fail(new ActionForbidden({ proof: "CanTakePart" }));
+	if (!takesPartIn(reach.as, reach.project)) {
+		return Effect.fail(new ActionForbidden({ proof: "CanTakePart" }));
+	}
 	const proof: CanTakePart<P, C> = CanTakePartProof.prove([reach.principal, reach.chat], { reach });
 	return Effect.succeed(proof);
 };

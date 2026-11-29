@@ -9,10 +9,11 @@ import type {
 } from "@sugabots/contracts";
 import type {
 	BotHasNoModel,
-	MessageRetryKeyConflict,
 	ReplyTargetNotFound,
 	UnsentAttachmentsNotFound,
 } from "@sugabots/contracts/errors/chats";
+import { MessageRetryKeyConflict } from "@sugabots/contracts/errors/chats";
+import type { DeckHtmlUnreadable } from "@sugabots/contracts/errors/files";
 import { ApprovalRefused, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { and, eq, isNotNull, isNull, notExists } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
@@ -20,13 +21,17 @@ import { query, serviceOperations, transaction } from "../../database/database.t
 import {
 	automation,
 	bot,
+	file,
+	fileEditRequest,
 	OPENABLE_CHAT_KINDS,
 	type PlacedChatRow,
 	placedChat,
 	project,
 } from "../../database/schema.ts";
+import { LiveDocuments } from "../../files/live-documents/live-documents.ts";
 import { Ids } from "../../ids/ids.ts";
 import type { Approved } from "../../proofs/approved.ts";
+import type { CanEditFile } from "../../proofs/can-edit-file.ts";
 import type { CanManageBot } from "../../proofs/can-manage-bot.ts";
 import type { CanManageChats } from "../../proofs/chat-permissions.ts";
 import type { IsMember } from "../../proofs/is-member.ts";
@@ -121,6 +126,15 @@ export interface Interface {
 		| UnsentAttachmentsNotFound
 		| BotHasNoModel
 	>;
+	readonly requestEdit: <P, C, F>(
+		member: IsMember<P>,
+		takePart: CanTakePart<P, C>,
+		file: CanEditFile<P, F>,
+		request: { retryKey: string; content: string; botId: string; instruction: string },
+	) => Effect.Effect<
+		Message,
+		ResourceHidden | MessageRetryKeyConflict | BotHasNoModel | DeckHtmlUnreadable
+	>;
 	/**
 	 * Marks the project's chat `reach` is about resolved, or reopens it. An
 	 * automation's feed is never resolved, so it is hidden from this.
@@ -162,6 +176,7 @@ export const make = Effect.gen(function* () {
 	const operation = yield* serviceOperations<Interface>("Chats");
 	const chats = yield* ChatStore.Service;
 	const floor = yield* FloorControl.Service;
+	const live = yield* LiveDocuments.Service;
 	const turns = yield* Turns.Service;
 	const ids = yield* Ids.Service;
 
@@ -196,7 +211,7 @@ export const make = Effect.gen(function* () {
 	 * reach, and gives the floor. Posting the same message again returns it
 	 * unchanged.
 	 */
-	const postIn = <P, C>(
+	const postIn = <P, C, F>(
 		chat: PlacedChatRow,
 		memberId: string,
 		poster: ReachesChat<P, C> | undefined,
@@ -205,6 +220,7 @@ export const make = Effect.gen(function* () {
 			content: string;
 			attachments?: readonly string[];
 			replyTo?: string;
+			edit?: { file: CanEditFile<P, F>; botId: string; instruction: string };
 		},
 	) =>
 		Effect.gen(function* () {
@@ -216,7 +232,34 @@ export const make = Effect.gen(function* () {
 				replyTo: input.replyTo,
 				attachments: input.attachments ?? [],
 			});
-			if (posted._tag === "AlreadyPosted") return posted.message;
+			const edit = input.edit;
+			if (posted._tag === "AlreadyPosted") {
+				const [original] = yield* query((db) =>
+					db.select().from(fileEditRequest).where(eq(fileEditRequest.messageId, posted.message.id)),
+				);
+				if (
+					original?.fileId !== edit?.file.reach.file.value ||
+					original?.botId !== edit?.botId ||
+					(original?.instruction != null && original.instruction !== edit?.instruction)
+				)
+					return yield* new MessageRetryKeyConflict();
+				return posted.message;
+			}
+			if (edit) {
+				const [source] = yield* query((db) =>
+					db
+						.select({ kind: file.kind, destination: placedChat.rootChatId, id: placedChat.id })
+						.from(file)
+						.innerJoin(placedChat, eq(placedChat.id, file.chatId))
+						.where(eq(file.id, edit.file.reach.file.value)),
+				);
+				if (
+					!source ||
+					(source.destination ?? source.id) !== chat.id ||
+					(source.kind !== "slides" && source.kind !== "markdown")
+				)
+					return yield* new ResourceHidden({ resource: "file" });
+			}
 			// Something new in a resolved chat is not left where nobody looks.
 			yield* chats.setResolved(chat, false);
 			// Given once the message is known to be new, so sending it again
@@ -224,7 +267,19 @@ export const make = Effect.gen(function* () {
 			yield* floor.giveFloor(
 				{ id: posted.message.id, chatId: chat.id, content: posted.message.content },
 				poster,
+				edit?.botId,
 			);
+			if (edit) {
+				yield* live.showEditRequest(edit.file, posted.message.id, edit.botId, edit.instruction);
+				yield* query((db) =>
+					db.insert(fileEditRequest).values({
+						messageId: posted.message.id,
+						fileId: edit.file.reach.file.value,
+						botId: edit.botId,
+						instruction: edit.instruction,
+					}),
+				);
+			}
 			return posted.message;
 		});
 
@@ -247,7 +302,12 @@ export const make = Effect.gen(function* () {
 		// A chat just started has no turn for its first message to steer.
 		const posted = yield* postIn(chat, memberId, undefined, input).pipe(
 			// It neither quotes a message nor carries files, so neither can be missing.
-			Effect.catchTags({ ReplyTargetNotFound: Effect.die, UnsentAttachmentsNotFound: Effect.die }),
+			Effect.catchTags({
+				DeckHtmlUnreadable: Effect.die,
+				ResourceHidden: Effect.die,
+				ReplyTargetNotFound: Effect.die,
+				UnsentAttachmentsNotFound: Effect.die,
+			}),
 		);
 		return { chat: toProjectChat(chat), message: posted };
 	});
@@ -329,8 +389,30 @@ export const make = Effect.gen(function* () {
 				"post",
 				transaction(
 					Effect.flatMap(reachedChatOfKind(canTakePart.reach, OPENABLE_CHAT_KINDS), (chat) =>
-						postIn(chat, isMember.member, canTakePart.reach, posted),
+						postIn(chat, isMember.member, canTakePart.reach, posted).pipe(
+							Effect.catchTag("DeckHtmlUnreadable", Effect.die),
+						),
 					),
+				),
+			),
+
+		requestEdit: (member, takePart, file, request) =>
+			operation(
+				"requestEdit",
+				transaction(
+					Effect.gen(function* () {
+						const chat = yield* reachedChatOfKind(takePart.reach, OPENABLE_CHAT_KINDS);
+						return yield* postIn(chat, member.member, takePart.reach, {
+							retryKey: request.retryKey,
+							content: request.content,
+							edit: { file, botId: request.botId, instruction: request.instruction },
+						}).pipe(
+							Effect.catchTags({
+								ReplyTargetNotFound: Effect.die,
+								UnsentAttachmentsNotFound: Effect.die,
+							}),
+						);
+					}),
 				),
 			),
 
@@ -412,7 +494,9 @@ export const layerNoDeps = processLayer(Layer.effect(Service, make));
  * Over the chat services it gives the floor and asks turns of, which
  * `ChatServices.layer` composes with the events they emit.
  */
-export const layer = layerNoDeps.pipe(Layer.provide(ChatStore.layer));
+export const layer = layerNoDeps.pipe(
+	Layer.provide(Layer.merge(ChatStore.layer, LiveDocuments.layer)),
+);
 
 /** The member `memberId` as the author of their messages. */
 const authorOf = (memberId: string) =>

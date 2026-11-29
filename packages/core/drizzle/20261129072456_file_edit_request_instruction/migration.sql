@@ -1,0 +1,1 @@
+ALTER TABLE "file_edit_request" ADD COLUMN "instruction" text;

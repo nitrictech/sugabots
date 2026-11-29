@@ -1,6 +1,7 @@
 import type { WrittenFileKind } from "@sugabots/contracts";
 import { sql } from "drizzle-orm";
 import {
+	bytea,
 	check,
 	foreignKey,
 	index,
@@ -16,8 +17,8 @@ import { bot, member } from "../workspaces/sql.ts";
 
 /**
  * Where a file came from, which decides the columns it sets:
- * - `markdown` and `html`: a bot wrote it with its file tools. Its content is
- *   in `file_version`, and it has a title and a current version.
+ * - `markdown`, `slides` and `html`: a bot wrote it with its file tools. Its
+ *   content is in `file_version`, and it has a title and a current version.
  * - `attachment`: a member added it to a message, unsent until that message is.
  * - `bot_attachment`: a bot attached it to its reply.
  * - `tool_result`: a tool call's result, too long to give the model whole.
@@ -25,7 +26,11 @@ import { bot, member } from "../workspaces/sql.ts";
 type FileKind = WrittenFileKind | "attachment" | "bot_attachment" | "tool_result";
 
 /** The kinds a bot writes with its file tools, which alone have versions. */
-export const WRITTEN_FILE_KINDS = ["markdown", "html"] as const satisfies readonly FileKind[];
+export const WRITTEN_FILE_KINDS = [
+	"markdown",
+	"slides",
+	"html",
+] as const satisfies readonly FileKind[];
 
 /**
  * A file a member uploaded or a bot made, in the chat it was uploaded
@@ -84,7 +89,7 @@ export const file = pgTable(
 		uniqueIndex("file_id_kind_idx").on(table.id, table.kind),
 		check(
 			"file_kind_valid",
-			sql`${table.kind} in ('markdown', 'html', 'attachment', 'bot_attachment', 'tool_result')`,
+			sql`${table.kind} in ('markdown', 'slides', 'html', 'attachment', 'bot_attachment', 'tool_result')`,
 		),
 		check(
 			"file_source_valid",
@@ -142,8 +147,28 @@ export const fileVersion = pgTable(
 			columns: [table.fileId, table.fileKind],
 			foreignColumns: [file.id, file.kind],
 		}).onDelete("cascade"),
-		check("file_version_file_kind_valid", sql`${table.fileKind} in ('markdown', 'html')`),
+		check("file_version_file_kind_valid", sql`${table.fileKind} in ('markdown', 'slides', 'html')`),
 	],
 );
 
 export type FileVersionRow = typeof fileVersion.$inferSelect;
+
+export const fileEditRequest = pgTable("file_edit_request", {
+	messageId: uuid("message_id")
+		.primaryKey()
+		.references(() => message.id, { onDelete: "cascade" }),
+	fileId: uuid("file_id")
+		.notNull()
+		.references(() => file.id, { onDelete: "cascade" }),
+	botId: uuid("bot_id")
+		.notNull()
+		.references(() => bot.id, { onDelete: "cascade" }),
+	instruction: text("instruction"),
+});
+
+export const fileLiveState = pgTable("file_live_state", {
+	fileId: uuid("file_id")
+		.primaryKey()
+		.references(() => file.id, { onDelete: "cascade" }),
+	state: bytea("state").notNull(),
+});

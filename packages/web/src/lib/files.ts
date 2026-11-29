@@ -1,4 +1,5 @@
-import { FILE_WRITING_TOOLS, type ToolCallPart } from "@sugabots/contracts";
+import { FILE_WRITING_TOOLS, type FileImageType, type ToolCallPart } from "@sugabots/contracts";
+import type { FileImageIds } from "@sugabots/contracts/http";
 import {
 	type QueryClient,
 	queryOptions,
@@ -74,6 +75,57 @@ export function useDeleteFile() {
 			Effect.runPromise(client.api.files.remove({ params: { fileId } })),
 		onSuccess: () => queries.invalidateQueries({ queryKey: ["files"] }),
 	});
+}
+
+/**
+ * Keeps an image for a file members edit live to show, answering the address
+ * the file refers to it by.
+ */
+export async function keepFileImage(
+	fileId: string,
+	{ type, bytes }: { type: FileImageType; bytes: Uint8Array },
+): Promise<string> {
+	const { address } = await Effect.runPromise(
+		client.api.liveFiles.keepImage({ params: { fileId }, query: { type }, payload: bytes }),
+	);
+	return address;
+}
+
+/**
+ * Where the page loads an image a file keeps from: the API, wherever it is
+ * served. Like a chat's files, it is loaded with the member's cookie, as far
+ * as the browser sends it to the API's origin.
+ */
+export const fileImageSource = ({ fileId, imageId }: FileImageIds): string =>
+	client.urls.liveFiles.image({ params: { fileId, imageId } });
+
+/**
+ * Saves a markdown file as a Word file, which the API builds from its live
+ * document, holding what everyone has typed, and names after its title.
+ */
+export function downloadWord(fileId: string): void {
+	downloadFrom(client.urls.liveFiles.downloadWord({ params: { fileId } }));
+}
+
+/** Saves a deck as a PowerPoint file, which the API builds from its live document and names after its title. */
+export function downloadPowerPoint(fileId: string): void {
+	downloadFrom(client.urls.liveFiles.downloadPowerPoint({ params: { fileId } }));
+}
+
+/** Saves a deck as a PDF, a page for each slide, which the API builds from its live document and names after its title. */
+export function downloadPdf(fileId: string): void {
+	downloadFrom(client.urls.liveFiles.downloadPdf({ params: { fileId } }));
+}
+
+/**
+ * Saves what the API serves at `address`, such as a file members edit live
+ * saved as an office file, under the name the API gives it.
+ */
+function downloadFrom(address: string): void {
+	const link = document.createElement("a");
+	link.href = address;
+	link.download = "";
+	link.click();
 }
 
 /** One version of one page a bot made. */
