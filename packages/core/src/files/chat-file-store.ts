@@ -487,7 +487,7 @@ export const make = Effect.gen(function* () {
 						db
 							.delete(file)
 							.where(and(eq(file.messageId, messageId), eq(file.kind, "bot_attachment")))
-							.returning({ id: file.id, chatId: file.chatId }),
+							.returning({ id: file.id, chatId: sql<string>`${file.chatId}` }),
 					),
 				).pipe(Effect.asVoid),
 			),
@@ -511,7 +511,7 @@ export const make = Effect.gen(function* () {
 										unsentAttachment,
 									),
 								)
-								.returning({ id: file.id, chatId: file.chatId }),
+								.returning({ id: file.id, chatId: sql<string>`${file.chatId}` }),
 						),
 					);
 				}),
@@ -535,7 +535,7 @@ export const make = Effect.gen(function* () {
 										),
 									),
 								)
-								.returning({ id: file.id, chatId: file.chatId }),
+								.returning({ id: file.id, chatId: sql<string>`${file.chatId}` }),
 						),
 					);
 				}),

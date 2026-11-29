@@ -24,18 +24,16 @@ import { defineProof, type Named, type Proof } from "./proof.ts";
 import { proveReachesChat } from "./reaches-chat.ts";
 
 /**
- * The file F was uploaded or made in a chat P reaches, as `ReachesChat`
- * decides it for that chat. Found with the chat and its workspace, which
- * services take from here.
+ * P reaches F through its project, directly or through its originating chat.
  */
 export interface ReachesFile<P, F> extends Proof<"ReachesFile", [P, F]> {
 	readonly principal: Named<P, Principal>;
 	readonly file: Named<F, string>;
-	/** The chat F was uploaded or made in. */
-	readonly chat: string;
+	/** The originating chat, or null when a member created F directly in Files. */
+	readonly chat: string | null;
 	/** F's workspace. */
 	readonly workspace: string;
-	/** The project F's chat is in. */
+	/** The project that grants access to F. */
 	readonly project: ProjectFacts;
 	readonly as: ReachedAs;
 }
@@ -82,7 +80,7 @@ const proveFileWhere = <P, F>(
 		const [found] = isUuid(id)
 			? yield* query((db) =>
 					db
-						.select({ chat: file.chatId })
+						.select({ chat: file.chatId, project: file.projectId })
 						.from(file)
 						.where(and(eq(file.id, id), matches))
 						.limit(1),
@@ -90,9 +88,11 @@ const proveFileWhere = <P, F>(
 			: [];
 		if (!found) return yield* Effect.fail(hidden);
 		const chatsProject = sql`(select ${placedChat.projectId} from ${placedChat} where ${placedChat.id} = ${found.chat}::uuid)`;
-		const facts = yield* query((db) => reachFacts(db, chatsProject, whoActs(acting)));
+		const facts = yield* query((db) =>
+			reachFacts(db, found.project ?? chatsProject, whoActs(acting)),
+		);
 		if (!facts) return yield* Effect.fail(hidden);
-		const decision = decideReach(acting, facts, found.chat);
+		const decision = decideReach(acting, facts, found.chat ?? undefined);
 		if (decision.kind === "hidden") return yield* Effect.fail(hidden);
 		if (decision.kind === "botCannotReach") {
 			return yield* Effect.fail(new BotCannotReach({ resource: "file" }));

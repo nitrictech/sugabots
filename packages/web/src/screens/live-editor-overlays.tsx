@@ -1,5 +1,10 @@
 import type { HocuspocusProvider } from "@hocuspocus/provider";
-import { FILE_EDIT_TOOL, type FileAuthor, MESSAGE_MAX_LENGTH } from "@sugabots/contracts";
+import {
+	FILE_EDIT_TOOL,
+	type FileAuthor,
+	type ListedChat,
+	MESSAGE_MAX_LENGTH,
+} from "@sugabots/contracts";
 import {
 	type EditRequest,
 	editRequestIn,
@@ -63,15 +68,14 @@ import { editTarget } from "./live-editor.tsx";
  * a document's page, the handle beside a block.
  */
 
-/** The bot a member asks for an edit, and the chat the request is posted in. */
-export interface AskedBot {
+/** A chat file has a destination for edit requests. A project file lets the member choose one. */
+export type AskedBot = {
 	id: string;
 	/** Who answers, as the member is told it. */
 	name: string;
 	/** Shown in the message when addressing the file's creator. Routing uses the bot ID. */
 	handle: string | undefined;
-	chatId: string;
-}
+} & ({ chatId: string } | { chats: readonly ListedChat[] });
 
 /**
  * Who a member's edit request goes to, for a file made in the chat
@@ -86,14 +90,15 @@ export function useAskedBot({
 	madeBy,
 	leadBot,
 }: {
-	chatId: string;
+	chatId: string | undefined;
 	madeBy: FileAuthor;
 	leadBot: { id: string; name: string } | undefined;
-}): AskedBot | undefined {
+}) {
 	const { data } = useQuery(chatQuery(chatId));
 	const postedIn = data?.chat.rootChatId;
 	if (!data || !postedIn) return undefined;
-	const maker = data.projectBots.find((bot) => bot.id === madeBy?.botId);
+	const maker =
+		madeBy && "botId" in madeBy && data.projectBots.find((bot) => bot.id === madeBy.botId);
 	if (maker) return { id: maker.id, name: maker.name, handle: maker.handle, chatId: postedIn };
 	return leadBot && { id: leadBot.id, name: leadBot.name, handle: undefined, chatId: postedIn };
 }
@@ -220,14 +225,14 @@ export function EditorOverlays({
 		editor.view.dispatch(editor.state.tr.setMeta(editTarget, null));
 		onAskingChange(undefined);
 	}
-	function ask(bot: AskedBot, instruction: string): string | undefined {
+	function ask(bot: AskedBot, chatId: string, instruction: string): string | undefined {
 		if (!asking) return undefined;
 		const message = editRequestMessage({ id: fileId, title }, bot, { ...asking, instruction });
 		if (!message) return "Shorten your selection or instruction and try again.";
 		const retryKey = uuidv4();
 		setAnchor({ retryKey, top: asking.top, left: asking.left });
 		void submissions
-			.send({ chatId: bot.chatId, botId: bot.id, retryKey, message, instruction })
+			.send({ chatId, botId: bot.id, retryKey, message, instruction })
 			.then((messageId) => {
 				setAnchor((current) =>
 					current?.retryKey === retryKey ? { ...current, messageId } : current,
@@ -262,7 +267,7 @@ export function EditorOverlays({
 					at={asking}
 					bot={bot}
 					writing={asking.selected === ""}
-					onAsk={(instruction) => ask(bot, instruction)}
+					onAsk={(chatId, instruction) => ask(bot, chatId, instruction)}
 					onCancel={() => {
 						stopAsking();
 						editor.commands.focus();
@@ -793,7 +798,7 @@ function AskBox({
 	bot: AskedBot;
 	/** Asked from an empty line, for something to be written there, and not about selected text. */
 	writing: boolean;
-	onAsk: (instruction: string) => string | undefined;
+	onAsk: (chatId: string, instruction: string) => string | undefined;
 	/** The member pressed Escape in the box, and goes back to the text. */
 	onCancel: () => void;
 	/** The member pressed somewhere else, which is where they are now. */
@@ -801,7 +806,10 @@ function AskBox({
 }) {
 	const [instruction, setInstruction] = useState("");
 	const [notSent, setNotSent] = useState<string>();
-	const unsendable = instruction.trim() === "";
+	const [selectedChat, selectChat] = useState("");
+	const chatId =
+		"chatId" in bot ? bot.chatId : bot.chats.find(({ chat }) => chat.id === selectedChat)?.chat.id;
+	const unsendable = !chatId || instruction.trim() === "";
 	// The member clicked to open this box, so typing goes here.
 	const field = useRef<HTMLTextAreaElement>(null);
 	useEffect(() => field.current?.focus(), []);
@@ -814,7 +822,7 @@ function AskBox({
 		return () => document.removeEventListener("pointerdown", pressed);
 	}, [onClickAway]);
 	function send() {
-		if (!unsendable) setNotSent(onAsk(instruction.trim()));
+		if (!unsendable) setNotSent(onAsk(chatId, instruction.trim()));
 	}
 	return (
 		<div
@@ -822,6 +830,23 @@ function AskBox({
 			style={at}
 			className="focus-ring-within absolute z-10 flex w-80 max-w-full flex-col rounded-xl border border-border-strong bg-panel shadow-popover"
 		>
+			{"chats" in bot && (
+				<label className="flex items-center gap-2 border-border border-b px-3 py-2 text-muted-foreground text-xs">
+					Post in
+					<select
+						className="focus-ring h-7 min-w-0 flex-1 rounded-md border border-border bg-card px-2 text-foreground"
+						value={chatId ?? ""}
+						onChange={(event) => selectChat(event.target.value)}
+					>
+						<option value="">Choose a chat</option>
+						{bot.chats.map(({ chat }) => (
+							<option key={chat.id} value={chat.id}>
+								{chat.title}
+							</option>
+						))}
+					</select>
+				</label>
+			)}
 			<div className="flex items-end gap-2 py-1.5 pr-1.5 pl-2.5">
 				<span className="grid size-7 shrink-0 place-items-center text-suggestion">
 					<Sparkles aria-hidden size={14} />

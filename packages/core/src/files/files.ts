@@ -10,10 +10,11 @@ import {
 	type ListedWrittenFile,
 	type LiveFileKind,
 	MAX_FILE_CONTENT_CHARACTERS,
+	UNTITLED_FILE_NAMES,
 	type WrittenFile,
 	type WrittenFileKind,
 } from "@sugabots/contracts";
-import { htmlOfDeck, readDeckHtml } from "@sugabots/contracts/deck-html";
+import { deckFromHtml, htmlOfDeck, readDeckHtml } from "@sugabots/contracts/deck-html";
 import {
 	DeckHtmlRefused,
 	FileContentTooLarge,
@@ -29,6 +30,7 @@ import {
 	ApprovalRefused,
 	ResourceHidden,
 } from "@sugabots/contracts/errors/proofs";
+import { fileNameFromHeading, liveDocumentFromText } from "@sugabots/contracts/live-document-text";
 import type { InputOf } from "@sugabots/contracts/operations";
 import { DECK_STYLES } from "@sugabots/contracts/operations/files";
 import { and, desc, eq, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm";
@@ -70,7 +72,8 @@ import type { BotPrincipal } from "../principal.ts";
 import type { Approved } from "../proofs/approved.ts";
 import type { CanChangeFile } from "../proofs/can-change-file.ts";
 import type { CanManageChats } from "../proofs/chat-permissions.ts";
-import type { CanChangeChat } from "../proofs/project-permissions.ts";
+import type { IsMember } from "../proofs/is-member.ts";
+import { type CanChangeChat, takesPartIn } from "../proofs/project-permissions.ts";
 import type { ReachesChat } from "../proofs/reaches-chat.ts";
 import type { ReachesFile } from "../proofs/reaches-file.ts";
 import type { ReachesPage } from "../proofs/reaches-page.ts";
@@ -105,6 +108,11 @@ import { contentRevision, versionContent, versionKey } from "./versions.ts";
  * changes nothing; neither writes a version.
  */
 export interface Interface {
+	readonly createInProject: <P, J>(
+		reach: ReachesProject<P, J>,
+		member: IsMember<P>,
+		kind: LiveFileKind,
+	) => Effect.Effect<{ fileId: string }, ActionForbidden>;
 	/**
 	 * The files uploaded or made in the chats of the project `reach` is
 	 * about, and what was opened from them, newest change first.
@@ -270,15 +278,23 @@ export const make = Effect.gen(function* () {
 				const { size } = yield* blobs
 					.put(key, { stream: Stream.succeed(new TextEncoder().encode(text)), contentType })
 					.pipe(Effect.orDie);
-				const title = change.title ?? row.name;
+				const nameFromHeading = row.nameFromHeading && !renaming;
+				const title =
+					nameFromHeading && liveKind
+						? fileNameFromHeading(liveDocumentFromText(liveKind, text, readHtml))
+						: (change.title ?? row.name);
 				yield* query((db) =>
-					db.update(file).set({ name: title, currentVersion: number }).where(eq(file.id, id)),
+					db
+						.update(file)
+						.set({ name: title, nameFromHeading, currentVersion: number })
+						.where(eq(file.id, id)),
 				);
+				if (liveKind && title !== row.name) yield* live.notifyNameChanged(id, title);
 				yield* insertVersion(
 					row,
 					number,
 					{ versionId, contentType, size, staged },
-					writer.principal.bot,
+					{ botId: writer.principal.bot },
 				);
 				return { status: "written" as const, fileId: id, kind: row.kind, title, version: number };
 			});
@@ -291,8 +307,39 @@ export const make = Effect.gen(function* () {
 		});
 
 	return Service.of({
+		createInProject: (reach, member, kind) =>
+			operation(
+				"createInProject",
+				Effect.gen(function* () {
+					if (!takesPartIn(reach.as, reach.facts))
+						return yield* new ActionForbidden({ proof: "CanTakePart" });
+					const content = kind === "slides" ? htmlOfDeck(deckFromHtml("", readHtml)) : "# ";
+					const result = yield* createWrittenFile(
+						blobs,
+						ids,
+						{
+							projectId: reach.project.value,
+							memberId: member.member,
+						},
+						{ kind, title: UNTITLED_FILE_NAMES[kind], content },
+					).pipe(Effect.orDie);
+					if (result.status !== "written")
+						return yield* Effect.die(
+							new Error("Creating a project file must write its first version"),
+						);
+					return { fileId: result.fileId };
+				}),
+			),
 		listInProject: (reach) =>
-			operation("listInProject", listedWhere(eq(listingChat.projectId, reach.project.value))),
+			operation(
+				"listInProject",
+				listedWhere(
+					or(
+						eq(file.projectId, reach.project.value),
+						eq(listingChat.projectId, reach.project.value),
+					),
+				),
+			),
 
 		get: (reach) => operation("get", atCurrentVersion(reach)),
 
@@ -343,7 +390,9 @@ export const make = Effect.gen(function* () {
 		listWritten: (reach, _approved) =>
 			operation(
 				"listWritten",
-				listedWrittenFilesWhere(eq(listingChat.projectId, reach.project.id)),
+				listedWrittenFilesWhere(
+					or(eq(file.projectId, reach.project.id), eq(listingChat.projectId, reach.project.id)),
+				),
 			),
 
 		readWritten: (reach, _approved) =>
@@ -520,7 +569,7 @@ export const seedWrittenFile = (by: { botId: string; chatId: string }, input: Ne
 const createWrittenFile = (
 	blobs: BlobStore.Interface,
 	ids: Ids.Interface,
-	by: { botId: string; chatId: string },
+	by: { botId: string; chatId: string } | { memberId: string; projectId: string },
 	input: NewWrittenFile,
 	writer?: FileWriter,
 ) =>
@@ -536,16 +585,21 @@ const createWrittenFile = (
 							.insert(file)
 							.values({
 								id: fileId,
-								chatId: by.chatId,
+								...("chatId" in by
+									? { chatId: by.chatId, createdByBotId: by.botId }
+									: {
+											projectId: by.projectId,
+											createdByMemberId: by.memberId,
+											nameFromHeading: true,
+										}),
 								kind: input.kind,
 								name: input.title,
 								currentVersion: 1,
-								createdByBotId: by.botId,
 							})
 							.returning(),
 					).pipe(Effect.flatMap(writtenRow("file")));
 					const written = asWritten(row);
-					yield* insertVersion(written, 1, stored, by.botId);
+					yield* insertVersion(written, 1, stored, by);
 					return {
 						status: "written" as const,
 						fileId: written.id,
@@ -724,8 +778,13 @@ interface FoundFile {
 	outsideRun?: WrittenFile["outsideRun"];
 }
 
-const authorOf = (row: Pick<BotRow, "id" | "name"> | null): FileAuthor =>
-	row ? { botId: row.id, name: row.name } : null;
+function authorOf(
+	bot: Pick<BotRow, "id" | "name"> | null,
+	member: { id: string; name: string } | null,
+): FileAuthor {
+	if (member) return { memberId: member.id, name: member.name };
+	return bot ? { botId: bot.id, name: bot.name } : null;
+}
 
 /** The written file `fileId` where `scope` holds of it and the chat it was made in. */
 const writtenFileWhere = (
@@ -744,11 +803,17 @@ const writtenFileWhere = (
 		if (!row) return undefined;
 		const outsideRun =
 			row.triggerKind === "github" || row.triggerKind === "webhook" ? row.triggerKind : undefined;
-		return { file: asWritten(row.file), creator: authorOf(row.creator), outsideRun };
+		return {
+			file: asWritten(row.file),
+			creator: authorOf(row.creator, row.memberCreator),
+			outsideRun,
+		};
 	});
 
-const requireWrittenFile = (fileId: string, chatId: string, lock = false) =>
-	writtenFileWhere(fileId, eq(file.chatId, chatId), { lock }).pipe(
+const requireWrittenFile = (fileId: string, chatId: string | null, lock = false) =>
+	writtenFileWhere(fileId, chatId === null ? isNotNull(file.projectId) : eq(file.chatId, chatId), {
+		lock,
+	}).pipe(
 		Effect.filterOrFail(
 			(found) => found !== undefined,
 			() => new ResourceHidden({ resource: "file" }),
@@ -761,13 +826,15 @@ const writtenFilesWithCreator = (db: Executor) =>
 		.select({
 			file,
 			creator: { id: bot.id, name: bot.name },
+			memberCreator: { id: member.id, name: member.name },
 			triggerKind: automationRun.triggerKind,
 		})
 		.from(file)
-		.innerJoin(placedChat, eq(placedChat.id, file.chatId))
-		.innerJoin(listingChat, chatListingIt)
+		.leftJoin(placedChat, eq(placedChat.id, file.chatId))
+		.leftJoin(listingChat, chatListingIt)
 		.leftJoin(automationRun, eq(automationRun.chatId, file.chatId))
-		.leftJoin(bot, eq(bot.id, file.createdByBotId));
+		.leftJoin(bot, eq(bot.id, file.createdByBotId))
+		.leftJoin(member, eq(member.id, file.createdByMemberId));
 
 /**
  * The chat that lists a file, joined beside `placedChat`, the chat it was
@@ -782,7 +849,10 @@ const listedWrittenFilesWhere = (scope: SQL | undefined) =>
 		query((db) =>
 			writtenFilesWithCreator(db).where(and(isWritten, scope)).orderBy(desc(file.updatedAt)),
 		),
-		(rows) => rows.map((row) => toListedWrittenFile(asWritten(row.file), authorOf(row.creator))),
+		(rows) =>
+			rows.map((row) =>
+				toListedWrittenFile(asWritten(row.file), authorOf(row.creator, row.memberCreator)),
+			),
 	);
 
 /**
@@ -804,33 +874,41 @@ const listedWhere = (scope: SQL | undefined) =>
 				.select({
 					file,
 					creator: { id: bot.id, name: bot.name },
-					uploader: member.name,
+					fileMember: { id: member.id, name: member.name },
 				})
 				.from(file)
-				.innerJoin(placedChat, eq(placedChat.id, file.chatId))
-				.innerJoin(listingChat, chatListingIt)
+				.leftJoin(placedChat, eq(placedChat.id, file.chatId))
+				.leftJoin(listingChat, chatListingIt)
 				.leftJoin(message, eq(message.id, file.messageId))
 				// The bot that wrote it, or that attached it to its reply.
 				.leftJoin(bot, eq(bot.id, sql`coalesce(${file.createdByBotId}, ${message.authorBotId})`))
-				.leftJoin(member, eq(member.id, file.uploaderId))
+				.leftJoin(
+					member,
+					eq(member.id, sql`coalesce(${file.createdByMemberId}, ${file.uploaderId})`),
+				)
 				.where(and(or(isWritten, isListedMessageFile), scope))
 				.orderBy(desc(file.updatedAt)),
 		),
 		(rows) =>
 			rows.map(
-				({ file: row, creator, uploader }): ListedFile =>
+				({ file: row, creator, fileMember }): ListedFile =>
 					isWrittenKind(row.kind)
-						? toListedWrittenFile(asWritten(row), authorOf(creator))
+						? toListedWrittenFile(asWritten(row), authorOf(creator, fileMember))
 						: toListedMessageFile(
 								row,
-								row.kind === "attachment" ? uploader : (creator?.name ?? null),
+								row.kind === "attachment" ? (fileMember?.name ?? null) : (creator?.name ?? null),
 							),
 			),
 	);
 
+function requiredAttachmentChat(row: FileRow): string {
+	if (!row.chatId) throw new Error("An attachment must belong to a chat");
+	return row.chatId;
+}
+
 const toListedMessageFile = (row: FileRow, author: string | null): ListedMessageFile => ({
 	id: row.id,
-	chatId: row.chatId,
+	chatId: requiredAttachmentChat(row),
 	kind: row.kind === "attachment" ? "attachment" : "bot_attachment",
 	// A file on a message always has a name, type and size, by `file_source_valid`.
 	name: row.name ?? "",
@@ -844,9 +922,14 @@ const toListedMessageFile = (row: FileRow, author: string | null): ListedMessage
 /** Versions with the bot that wrote each, for a condition to narrow. */
 const versionsWithAuthor = (db: Executor) =>
 	db
-		.select({ version: fileVersion, author: { id: bot.id, name: bot.name } })
+		.select({
+			version: fileVersion,
+			author: { id: bot.id, name: bot.name },
+			memberAuthor: { id: member.id, name: member.name },
+		})
 		.from(fileVersion)
-		.leftJoin(bot, eq(bot.id, fileVersion.authorBotId));
+		.leftJoin(bot, eq(bot.id, fileVersion.authorBotId))
+		.leftJoin(member, eq(member.id, fileVersion.authorMemberId));
 
 const versionsOf = (fileId: string) =>
 	Effect.map(
@@ -855,7 +938,8 @@ const versionsOf = (fileId: string) =>
 				.where(eq(fileVersion.fileId, fileId))
 				.orderBy(desc(fileVersion.number)),
 		),
-		(rows) => rows.map((row) => toListedFileVersion(row.version, authorOf(row.author))),
+		(rows) =>
+			rows.map((row) => toListedFileVersion(row.version, authorOf(row.author, row.memberAuthor))),
 	);
 
 const versionRow = (fileId: string, number: number) =>
@@ -865,7 +949,7 @@ const versionRow = (fileId: string, number: number) =>
 				.where(and(eq(fileVersion.fileId, fileId), eq(fileVersion.number, number)))
 				.limit(1),
 		),
-		([row]) => row && { ...row.version, author: authorOf(row.author) },
+		([row]) => row && { ...row.version, author: authorOf(row.author, row.memberAuthor) },
 	);
 
 /** The file as of version `number`, or `undefined` when it has no such version. */
@@ -890,7 +974,7 @@ const insertVersion = (
 	of: WrittenFileRow,
 	number: number,
 	{ versionId, contentType, size, staged }: StoredContent,
-	botId: string,
+	author: { botId: string } | { memberId: string },
 ) =>
 	Effect.andThen(
 		query((db) =>
@@ -901,7 +985,9 @@ const insertVersion = (
 				number,
 				contentType,
 				size,
-				authorBotId: botId,
+				...("botId" in author
+					? { authorBotId: author.botId }
+					: { authorMemberId: author.memberId }),
 			}),
 		),
 		BlobDeletions.keepStaged(staged),

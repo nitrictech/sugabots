@@ -2,7 +2,7 @@ import { Schema } from "effect";
 import { isoTimestampSchema } from "./timestamps.ts";
 import { uuidSchema } from "./uuid.ts";
 
-const MAX_FILE_TITLE_CHARACTERS = 200;
+export const MAX_FILE_TITLE_CHARACTERS = 200;
 export const MAX_FILE_CONTENT_CHARACTERS = 500_000;
 
 /**
@@ -26,6 +26,11 @@ export const LIVE_FILE_KINDS = [
 	"slides",
 ] as const satisfies readonly WrittenFileKind[];
 export type LiveFileKind = (typeof LIVE_FILE_KINDS)[number];
+
+export const UNTITLED_FILE_NAMES: Record<LiveFileKind, string> = {
+	markdown: "Untitled",
+	slides: "Untitled Slides",
+};
 
 /** Whether `file` is of a kind members edit live. */
 export const isEditedLive = <F extends { readonly kind: WrittenFileKind }>(
@@ -130,15 +135,20 @@ export const MAX_FILE_IMAGES_BYTES = 50 * 1024 * 1024;
  */
 export const FILE_IMAGE_PATH = "/files/:fileId/images/:imageId";
 
-/** Who wrote a version: a bot, or nobody known any more. */
-const fileAuthorSchema = Schema.NullOr(Schema.Struct({ botId: uuidSchema, name: Schema.String }));
+/** The member or bot who wrote the file or version, while their name is available. */
+const fileAuthorSchema = Schema.NullOr(
+	Schema.Union([
+		Schema.Struct({ botId: uuidSchema, name: Schema.String }),
+		Schema.Struct({ memberId: uuidSchema, name: Schema.String }),
+	]),
+);
 export type FileAuthor = typeof fileAuthorSchema.Type;
 
 /** A file a bot wrote with its file tools, kept in versions. */
 const listedWrittenFileSchema = Schema.Struct({
 	id: uuidSchema,
-	/** The chat it was made in. */
-	chatId: uuidSchema,
+	/** The originating chat, or null for a file created directly in Files. */
+	chatId: Schema.NullOr(uuidSchema),
 	kind: writtenFileKindSchema,
 	title: Schema.String,
 	/** The number of the current version, counting from 1. */

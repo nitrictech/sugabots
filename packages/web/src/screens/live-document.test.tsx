@@ -6,9 +6,20 @@ import {
 	type Message,
 	type WrittenFile,
 } from "@sugabots/contracts";
+import { NotFound } from "@sugabots/contracts/http";
 import { LIVE_DOCUMENT_CONTENT } from "@sugabots/contracts/live-document";
+import { listedChat } from "@sugabots/contracts/testing";
+import { userText } from "@sugabots/errors";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import {
+	act,
+	fireEvent,
+	render,
+	renderHook,
+	screen,
+	waitFor,
+	within,
+} from "@testing-library/react";
 import type { Editor } from "@tiptap/core";
 import { Effect } from "effect";
 import type { ReactNode } from "react";
@@ -25,9 +36,13 @@ import {
 import { WebSocket as NodeWebSocket } from "ws";
 import { XmlElement, XmlText } from "yjs";
 import { client } from "@/api.ts";
+import { fileKey, filesKey } from "@/lib/files.ts";
 import { InRoute } from "@/lib/route.test-support.tsx";
+import { SessionContext } from "@/lib/session.ts";
 import { growthDesk } from "@/shell/story-fixtures.test-support.ts";
+import { storyChatFor, storyMember } from "@/story-app.test-support.tsx";
 import { TooltipProvider } from "@/ui/tooltip.tsx";
+import { FileStage } from "./Files.tsx";
 import { LiveDeck } from "./LiveDeck.tsx";
 import { LiveDocument } from "./LiveDocument.tsx";
 import { LiveFileStage } from "./LiveFileStage.tsx";
@@ -368,14 +383,53 @@ describe("a document whose live document can't be joined", () => {
 		expect(close).toHaveBeenCalledOnce();
 	});
 
-	it("shows the saved version during the handshake and after the server refuses the member", async () => {
+	it("waits for the live content and falls back to the saved version if the server refuses the member", async () => {
 		const closed = vi.spyOn(HocuspocusProvider.prototype, "onClose");
 		openStage(file.id);
-		expect(await screen.findByText("Ship on Friday, as version 2 has it.")).toBeDefined();
+		expect(await screen.findByText("Opening editor")).toBeDefined();
+		expect(screen.queryByText("Ship on Friday, as version 2 has it.")).toBeNull();
 		expect(document.querySelector("[contenteditable]")).toBeNull();
 		await waitFor(() => expect(closed).toHaveBeenCalled());
 		expect(await screen.findByRole("button", { name: "Version 2 of 2" })).toBeDefined();
 		expect(screen.getByText("Ship on Friday, as version 2 has it.")).toBeDefined();
+	});
+
+	it("keeps the open editor through a failed refresh and closes it when access is lost", async () => {
+		const current = { ...file, id: "0199a3a0-0000-7000-8000-0000000000b6" };
+		const get = vi.spyOn(client.api.files, "get").mockReturnValue(Effect.succeed(current));
+		const list = vi
+			.spyOn(client.api.files, "listInProject")
+			.mockReturnValue(Effect.succeed([current]));
+		vi.spyOn(client.api.files, "versions").mockReturnValue(Effect.succeed([current.shownVersion]));
+		const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+		render(
+			<TooltipProvider>
+				<InRoute queries={queries}>
+					<SessionContext
+						value={{ member: storyMember, error: undefined, refresh: async () => {} }}
+					>
+						<FileStage
+							owner={{ bot: growthDesk }}
+							fileId={current.id}
+							version={undefined}
+							onVersionChange={() => {}}
+							onClose={() => {}}
+						/>
+					</SessionContext>
+				</InRoute>
+			</TooltipProvider>,
+		);
+		const editor = editorOf(await screen.findByText("Ship on Friday."));
+		get.mockReturnValue(Effect.die(new Error("Offline")));
+		list.mockReturnValue(Effect.die(new Error("Offline")));
+		await act(() => queries.invalidateQueries({ queryKey: ["files"] }));
+		expect(queries.getQueryState(filesKey(growthDesk.defaultProjectId))?.status).toBe("error");
+		expect(queries.getQueryState(fileKey(current.id))?.status).toBe("error");
+		expect(editorOf(screen.getByText("Ship on Friday."))).toBe(editor);
+		get.mockReturnValue(Effect.fail(new NotFound({ message: userText`File unavailable` })));
+		await act(() => queries.invalidateQueries({ queryKey: fileKey(current.id) }));
+		expect(await screen.findByText("No such file here")).toBeDefined();
+		expect(editor.isDestroyed).toBe(true);
 	});
 });
 
@@ -478,6 +532,34 @@ describe("asking a bot for an edit from inside the document", () => {
 		expect(sentRequest().payload).toMatchObject({
 			botId: PLANNER_ID,
 			message: expect.stringContaining("> @reviewer"),
+		});
+	});
+
+	it("chooses the destination chat when sending an edit request from a project file", async () => {
+		const bot = {
+			id: PLANNER_ID,
+			name: "Planner",
+			handle: undefined,
+			chats: [
+				listedChat({ ...storyChatFor(growthDesk), id: CHAT_ID, title: "Planning" }),
+				listedChat({ ...storyChatFor(growthDesk), id: FEED_ID, title: "Release" }),
+			],
+		};
+		await editing("0199a3a0-0000-7000-8000-0000000000bc", bot);
+		expect(screen.queryByRole("combobox", { name: "Post in" })).toBeNull();
+		const field = await openRequest("Friday", bot);
+		fireEvent.change(field, { target: { value: "Move to Monday" } });
+		fireEvent.keyDown(field, { key: "Enter" });
+		expect(sent).not.toHaveBeenCalled();
+		fireEvent.change(screen.getByRole("combobox", { name: "Post in" }), {
+			target: { value: FEED_ID },
+		});
+		fireEvent.keyDown(field, { key: "Enter" });
+		await screen.findByRole("group", { name: "Planner is working" });
+		expect(sentRequest().payload).toMatchObject({
+			chatId: FEED_ID,
+			botId: PLANNER_ID,
+			instruction: "Move to Monday",
 		});
 	});
 

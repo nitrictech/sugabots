@@ -75,7 +75,7 @@ export function Stage({
 	label: string;
 	/** An `IconTile`, or another mark of what is shown. */
 	icon: ReactNode;
-	title: string;
+	title: ReactNode;
 	/** A quieter line under the title, such as who made it and when. */
 	byline?: ReactNode;
 	/** A quiet word after the title, such as whether what is shown is saved. */

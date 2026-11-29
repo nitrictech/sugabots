@@ -248,14 +248,21 @@ export const make = Effect.gen(function* () {
 			if (edit) {
 				const [source] = yield* query((db) =>
 					db
-						.select({ kind: file.kind, destination: placedChat.rootChatId, id: placedChat.id })
+						.select({
+							kind: file.kind,
+							destination: placedChat.rootChatId,
+							id: placedChat.id,
+							projectId: file.projectId,
+						})
 						.from(file)
-						.innerJoin(placedChat, eq(placedChat.id, file.chatId))
+						.leftJoin(placedChat, eq(placedChat.id, file.chatId))
 						.where(eq(file.id, edit.file.reach.file.value)),
 				);
 				if (
 					!source ||
-					(source.destination ?? source.id) !== chat.id ||
+					(source.projectId
+						? source.projectId !== chat.projectId
+						: (source.destination ?? source.id) !== chat.id) ||
 					(source.kind !== "slides" && source.kind !== "markdown")
 				)
 					return yield* new ResourceHidden({ resource: "file" });

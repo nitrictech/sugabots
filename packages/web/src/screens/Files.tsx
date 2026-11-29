@@ -9,6 +9,7 @@ import {
 	type WrittenFile,
 	type WrittenFileKind,
 } from "@sugabots/contracts";
+import { isApiFailure } from "@sugabots/sdk";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
 import {
@@ -28,7 +29,7 @@ import { type CSSProperties, type ReactNode, Suspense, useRef, useState } from "
 import { chatFileUrl } from "@/lib/chat-files.ts";
 import { API_DID_NOT_ANSWER, failureMessage } from "@/lib/failure.ts";
 import { fileSizeLabel } from "@/lib/file-looks.ts";
-import { useDeleteFile, useFile, useFiles, useFileVersions } from "@/lib/files.ts";
+import { useCreateFile, useDeleteFile, useFile, useFiles, useFileVersions } from "@/lib/files.ts";
 import { formatListTime, formatTimeAfterVerb } from "@/lib/list-time.ts";
 import { FILE_PANE_MIN_WIDTH_PX, usePaneWidth } from "@/lib/pane-width.ts";
 import {
@@ -63,6 +64,7 @@ import { ResizeHandle } from "@/ui/resize-handle.tsx";
 import { type ExportOption, FileShare } from "./FileShare.tsx";
 import { FILE_KINDS, LoadOutsideRunPage } from "./file-kinds.tsx";
 import type { FileImport, Present } from "./live-editor.tsx";
+import { NewFile } from "./NewFile.tsx";
 
 type Loading = "loading" | "failed";
 
@@ -78,8 +80,8 @@ function useFileHref() {
 const REMOVED_BOT = "A removed bot";
 
 /** Who wrote a file or a version of one, or that the bot that did is gone. */
-function authorName(author: FileAuthor): string {
-	return author?.name ?? REMOVED_BOT;
+function authorName(author: FileAuthor, memberCreated: boolean): string {
+	return author?.name ?? (memberCreated ? "A former member" : REMOVED_BOT);
 }
 
 /**
@@ -97,16 +99,31 @@ export function FilesPage({
 	selectedId?: string;
 	version?: number;
 }) {
-	const { data, isError } = useFiles(
-		"project" in owner ? owner.project.id : owner.bot.defaultProjectId,
-	);
+	const projectId = resourceProjectId(owner);
+	const { data, error, isError } = useFiles(projectId);
+	const create = useCreateFile(projectId);
 	const navigate = useNavigate();
 	const fileHref = useFileHref();
 	const { leaveForPage } = useLeave();
 	return (
 		<FileListView
 			owner={owner}
-			files={data ?? (isError ? "failed" : "loading")}
+			files={fileAccessDenied(error) ? "failed" : (data ?? (isError ? "failed" : "loading"))}
+			newFile={
+				resourcePermissions(owner).readHistory && (
+					<NewFile
+						compact={Boolean(selectedId)}
+						creating={create.isPending ? create.variables.kind : undefined}
+						create={(kind) =>
+							create.mutate(
+								{ kind },
+								{ onSuccess: ({ fileId }) => void navigate({ href: fileHref(owner, fileId) }) },
+							)
+						}
+					/>
+				)
+			}
+			createError={create.isError ? failureMessage(create.error) : undefined}
 			selectedId={selectedId}
 			now={new Date()}
 		>
@@ -132,12 +149,16 @@ export function FilesPage({
 export function FileListView({
 	owner,
 	files,
+	newFile,
+	createError,
 	selectedId,
 	now,
 	children,
 }: {
 	owner: ResourceOwner;
 	files: readonly ListedFile[] | Loading;
+	newFile?: ReactNode;
+	createError?: string;
 	/** The file open beside the list, which its row marks. */
 	selectedId?: string;
 	now: Date;
@@ -149,15 +170,25 @@ export function FileListView({
 	const pane = useRef<HTMLDivElement>(null);
 	return (
 		<div className="flex min-h-0 min-w-0 flex-1">
-			<Page title="Files" parent={<OwnerCrumb owner={owner} />} place={{ kind: "owner", owner }}>
+			<Page
+				title="Files"
+				parent={<OwnerCrumb owner={owner} />}
+				place={{ kind: "owner", owner }}
+				actions={selectedId ? newFile : undefined}
+			>
+				{!selectedId && newFile}
+				{createError && (
+					<p role="alert" className="mx-4 mt-2 text-destructive-text text-xs">
+						{createError}
+					</p>
+				)}
 				{files !== "loading" && files !== "failed" && files.length === 0 ? (
 					<EmptyState
 						title={`No files from ${ownerName(owner)} yet`}
 						page="fill"
 						icon={<FileText strokeWidth={1.75} />}
 					>
-						When a bot writes you a doc, report or page, or someone sends a file, it's kept here so
-						everyone can find it later.
+						Documents, slide decks and files shared in chats appear here.
 					</EmptyState>
 				) : (
 					<div className="flex flex-col gap-5 px-4 pt-4 pb-12">
@@ -266,7 +297,11 @@ function WrittenFileRow({
 				</IconTile>
 			}
 			title={file.title}
-			subtitle={[kind.label, `v${file.version}`, authorName(file.createdBy)].join(", ")}
+			subtitle={[
+				kind.label,
+				`v${file.version}`,
+				authorName(file.createdBy, file.chatId === null),
+			].join(", ")}
 			trailing={<ListTime at={file.updatedAt} now={now} />}
 		/>
 	);
@@ -317,12 +352,13 @@ export function FileStage({
 	const versions = useFileVersions(fileId);
 	const ownerFiles = useFiles(resourceProjectId(owner));
 	const remove = useDeleteFile();
-	const { member } = useSession();
+	const { member, error: sessionError } = useSession();
 	const mayDelete = resourcePermissions(owner).deleteFiles;
 	// A file another project keeps is not shown here, where its link and Delete would be this owner's.
-	const ownersFile = ownerFiles.data?.some((file) => file.id === fileId);
-	const notOwners =
-		ownerFiles.isError || (ownerFiles.isSuccess && !ownersFile && !ownerFiles.isFetching);
+	const ownersFile = ownerFiles.data?.find((file) => file.id === fileId);
+	const notOwners = ownerFiles.isSuccess && !ownersFile && !ownerFiles.isFetching;
+	const hidden = notOwners || fileAccessDenied(ownerFiles.error) || fileAccessDenied(shown.error);
+	const loadFailed = (ownerFiles.isError && !ownersFile) || (shown.isError && !shown.data);
 	async function deleteFile() {
 		try {
 			await remove.mutateAsync(fileId);
@@ -346,23 +382,52 @@ export function FileStage({
 				}
 			: undefined,
 	};
-	const file =
-		shown.isError || notOwners ? "failed" : ownersFile && shown.data ? shown.data : "loading";
+	if (hidden || loadFailed) {
+		return (
+			<Stage label="File" icon={null} title="" onClose={onClose}>
+				<EmptyState title={hidden ? "No such file here" : "Could not load file"}>
+					{hidden ? "It may have been removed or you may have lost access." : API_DID_NOT_ANSWER}
+				</EmptyState>
+			</Stage>
+		);
+	}
+	if (!ownersFile || !shown.data) {
+		const summary = ownersFile && !isMessageFile(ownersFile) ? ownersFile : undefined;
+		return (
+			<LoadingFileStage
+				summary={summary}
+				editing={Boolean(
+					member &&
+						summary &&
+						isEditedLive(summary) &&
+						(version ?? summary.version) === summary.version,
+				)}
+				canDelete={mayDelete}
+				onClose={onClose}
+			/>
+		);
+	}
+	const file = shown.data;
 	// A live file's current version is edited where it is read, by any member who reaches it,
 	// as the API lets them; an earlier version is only read.
-	if (
-		typeof file === "object" &&
-		member &&
-		isEditedLive(file) &&
-		file.shownVersion.number === file.version
-	) {
+	if (isEditedLive(file) && file.shownVersion.number === file.version) {
+		if (member === undefined && !sessionError)
+			return <FileStageView {...view} file={file} openingEditor />;
+		if (!member) return <FileStageView {...view} file={file} />;
 		return (
-			<Suspense fallback={<FileStageView {...view} file={file} />}>
+			<Suspense fallback={<FileStageView {...view} file={file} openingEditor />}>
 				<LiveFileStage {...view} file={file} as={member} />
 			</Suspense>
 		);
 	}
 	return <FileStageView {...view} file={file} />;
+}
+
+function fileAccessDenied(error: unknown) {
+	return (
+		isApiFailure(error) &&
+		(error._tag === "Unauthorized" || error._tag === "Forbidden" || error._tag === "NotFound")
+	);
 }
 
 /*
@@ -373,6 +438,70 @@ const LiveFileStage = lazyNamed(
 	() => import("./LiveFileStage.tsx").then(({ LiveFileStage }) => ({ LiveFileStage })),
 	"LiveFileStage",
 );
+
+function LoadingFileStage({
+	summary,
+	editing,
+	canDelete,
+	onClose,
+}: {
+	summary?: ListedWrittenFile;
+	editing: boolean;
+	canDelete: boolean;
+	onClose: CloseStage;
+}) {
+	return (
+		<FileStageFrame
+			file={summary}
+			editing={editing}
+			byline={summary && !editing && <FileSkeleton className="my-1 block h-2 w-20" />}
+			primaryAction={
+				editing ? (
+					<FileSkeleton className="h-7 w-16" />
+				) : (
+					<FileSkeleton className="h-7 w-12 max-md:h-11 max-md:rounded-full" />
+				)
+			}
+			share={<FileSkeleton className="h-7 w-16 max-md:h-11 max-md:rounded-full" />}
+			more={
+				(editing || canDelete) && (
+					<FileSkeleton className="size-8 max-md:size-11 max-md:rounded-full" />
+				)
+			}
+			onClose={onClose}
+		>
+			<span role="status" className="sr-only">
+				Loading file
+			</span>
+			<FileContentSkeleton kind={summary?.kind} />
+		</FileStageFrame>
+	);
+}
+
+function FileContentSkeleton({ kind }: { kind?: WrittenFile["kind"] }) {
+	return (
+		<div
+			aria-hidden
+			className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden rounded-xl border border-border bg-list p-6"
+		>
+			{kind === "slides" ? (
+				<FileSkeleton className="mx-auto aspect-video w-full max-w-slide" />
+			) : (
+				<>
+					<FileSkeleton className="mb-2 h-4 w-1/3" />
+					<FileSkeleton className="h-2 w-3/4" />
+					<FileSkeleton className="h-2 w-1/2" />
+				</>
+			)}
+		</div>
+	);
+}
+
+function FileSkeleton({ className }: { className: string }) {
+	return (
+		<span aria-hidden className={cn("rounded-sm bg-chip motion-safe:animate-pulse", className)} />
+	);
+}
 
 const DELETE_DESCRIPTION =
 	"Every version goes with it, for everyone. Replies that showed it keep only its name. This can't be undone.";
@@ -397,7 +526,7 @@ export interface LiveEditingView {
 	/** Whether what is being edited is saved, after the title. */
 	status: ReactNode;
 	officeFile: OfficeFile;
-	/** Presents the deck being edited, once its editor is up. Without it, there is no Present. */
+	/** Presents the deck once its editor is ready. */
 	present?: Present;
 }
 
@@ -433,11 +562,12 @@ export function FileStageView({
 	onVersionChange,
 	onClose,
 	live,
+	openingEditor,
 	notice,
 	deletion,
 }: {
 	owner: ResourceOwner;
-	file: WrittenFile | Loading;
+	file: WrittenFile;
 	/** Newest first. */
 	versions: readonly ListedFileVersion[];
 	now: Date;
@@ -445,25 +575,15 @@ export function FileStageView({
 	onClose: CloseStage;
 	/** Without it, the file is read, at the version shown. */
 	live?: LiveEditingView;
+	openingEditor?: boolean;
 	notice?: ReactNode;
 	/** Without it, there is no Delete. */
 	deletion?: Deletion;
 }) {
 	const [confirmingDelete, setConfirmingDelete] = useState(false);
-	const [fullScreen, setFullScreen] = useState(false);
 	const importedFile = useRef<HTMLInputElement>(null);
 	const fileHref = useFileHref();
-	if (typeof file !== "object") {
-		return (
-			<Stage label="File" icon={null} title="" onClose={onClose}>
-				{file === "failed" && (
-					<EmptyState title="No such file here">
-						It may have been removed, or Sugabots did not answer.
-					</EmptyState>
-				)}
-			</Stage>
-		);
-	}
+	const editing = Boolean(live || openingEditor);
 	const kind = FILE_KINDS[file.kind];
 	const shown = file.shownVersion;
 	const page = (
@@ -479,103 +599,89 @@ export function FileStageView({
 		{ ...KEPT_AS[file.kind], onSave: () => downloadFile(file) },
 	];
 	const onImport = live?.officeFile.onImport;
-	const present = live?.present;
-	const share = <FileShare title={file.title} owner={owner} link={link} exports={exports} />;
 	return (
-		<Stage
-			label={file.title}
-			icon={
-				<IconTile size="sm">
-					<kind.Icon strokeWidth={2} />
-				</IconTile>
-			}
-			title={file.title}
+		<FileStageFrame
+			file={file}
+			editing={editing}
+			present={live?.present}
+			share={<FileShare title={file.title} owner={owner} link={link} exports={exports} />}
 			byline={
-				live ? undefined : (
+				editing ? undefined : (
 					<>
-						{authorName(shown.author)}{" "}
+						{authorName(shown.author, file.chatId === null && shown.number === 1)}{" "}
 						<time dateTime={shown.createdAt}>
 							{formatTimeAfterVerb(new Date(shown.createdAt), now)}
 						</time>
 					</>
 				)
 			}
-			note={live?.status}
-			fullScreen={{ on: fullScreen, onExit: () => setFullScreen(false) }}
-			actions={
-				<>
-					{live?.presence}
-					{present && <PresentButton onClick={present} className="max-md:hidden" />}
-					{!live && (
-						<VersionPicker
-							file={file}
-							versions={versions}
-							now={now}
-							onVersionChange={onVersionChange}
-						/>
-					)}
-					{/* On a phone, a deck's Share sits beside Present, under the title. */}
-					<span className={cn("contents", present && "max-md:hidden")}>{share}</span>
-					<span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-border-strong max-md:hidden" />
-					<IconButton
-						label={fullScreen ? "Exit full screen" : "Full screen"}
-						variant="bar"
-						aria-pressed={fullScreen}
-						onClick={() => setFullScreen(!fullScreen)}
-						className="max-md:hidden"
-					>
-						{fullScreen ? (
-							<Minimize2 aria-hidden size={15} strokeWidth={1.75} />
-						) : (
-							<Maximize2 aria-hidden size={15} strokeWidth={1.75} />
+			note={
+				openingEditor ? (
+					<span role="status">
+						<span className="sr-only">Opening editor</span>
+						<FileSkeleton className="inline-block h-2 w-8 max-md:hidden" />
+					</span>
+				) : (
+					live?.status
+				)
+			}
+			primaryAction={
+				editing ? (
+					openingEditor ? (
+						<FileSkeleton className="h-7 w-16" />
+					) : (
+						live?.presence
+					)
+				) : (
+					<VersionPicker
+						file={file}
+						versions={versions}
+						now={now}
+						onVersionChange={onVersionChange}
+					/>
+				)
+			}
+			more={
+				(editing || deletion) && (
+					<MoreMenu variant="bar">
+						{editing && (
+							<DropdownMenuSub>
+								<DropdownMenuSubTrigger>
+									<History aria-hidden />
+									Version history
+								</DropdownMenuSubTrigger>
+								<DropdownMenuContent side="left" align="start">
+									<VersionItems
+										file={file}
+										versions={versions}
+										now={now}
+										onVersionChange={onVersionChange}
+									/>
+								</DropdownMenuContent>
+							</DropdownMenuSub>
 						)}
-					</IconButton>
-					{(live || deletion) && (
-						<MoreMenu variant="bar">
-							{live && (
-								<DropdownMenuSub>
-									<DropdownMenuSubTrigger>
-										<History aria-hidden />
-										Version history
-									</DropdownMenuSubTrigger>
-									<DropdownMenuContent side="left" align="start">
-										<VersionItems
-											file={file}
-											versions={versions}
-											now={now}
-											onVersionChange={onVersionChange}
-										/>
-									</DropdownMenuContent>
-								</DropdownMenuSub>
-							)}
-							{live && onImport && (
-								<DropdownMenuItem onClick={() => importedFile.current?.click()}>
-									<Upload aria-hidden />
-									{live.officeFile.importLabel}
-								</DropdownMenuItem>
-							)}
-							{deletion && (
-								<DropdownMenuItem variant="destructive" onClick={() => setConfirmingDelete(true)}>
-									<Trash2 aria-hidden />
-									Delete
-								</DropdownMenuItem>
-							)}
-						</MoreMenu>
-					)}
-				</>
+						{live && onImport && (
+							<DropdownMenuItem onClick={() => importedFile.current?.click()}>
+								<Upload aria-hidden />
+								{live.officeFile.importLabel}
+							</DropdownMenuItem>
+						)}
+						{deletion && (
+							<DropdownMenuItem variant="destructive" onClick={() => setConfirmingDelete(true)}>
+								<Trash2 aria-hidden />
+								Delete
+							</DropdownMenuItem>
+						)}
+					</MoreMenu>
+				)
 			}
 			onClose={onClose}
 		>
-			{present && (
-				<div className="flex gap-2 pb-3 md:hidden">
-					<PresentButton onClick={present} className="flex-1 justify-center" />
-					{/* Its own button, made as wide as Present's beside it. */}
-					<span className="flex flex-1 [&>button]:flex-1 [&>button]:justify-center">{share}</span>
-				</div>
-			)}
 			{notice}
 			{live ? (
 				live.editor
+			) : openingEditor ? (
+				<FileContentSkeleton kind={file.kind} />
 			) : file.kind === "html" && file.outsideRun ? (
 				<LoadOutsideRunPage key={`${file.id}:${shown.number}`} source={file.outsideRun}>
 					{page}
@@ -608,18 +714,95 @@ export function FileStageView({
 					onDelete={deletion.onDelete}
 				/>
 			)}
+		</FileStageFrame>
+	);
+}
+
+function FileStageFrame({
+	file,
+	editing,
+	byline,
+	note,
+	primaryAction,
+	present,
+	share,
+	more,
+	onClose,
+	children,
+}: {
+	file: ListedWrittenFile | undefined;
+	editing: boolean;
+	byline?: ReactNode;
+	note?: ReactNode;
+	primaryAction: ReactNode;
+	present?: Present;
+	share: ReactNode;
+	more: ReactNode;
+	onClose: CloseStage;
+	children: ReactNode;
+}) {
+	const [fullScreen, setFullScreen] = useState(false);
+	const Icon = file && FILE_KINDS[file.kind].Icon;
+	const showPresent = editing && file?.kind === "slides";
+	return (
+		<Stage
+			label={file?.title ?? "File"}
+			icon={<IconTile size="sm">{Icon && <Icon strokeWidth={2} />}</IconTile>}
+			title={
+				file?.title ?? (
+					<>
+						<span className="sr-only">File</span>
+						<FileSkeleton className="block h-3 w-28 max-w-full" />
+					</>
+				)
+			}
+			byline={byline}
+			note={note}
+			fullScreen={{ on: fullScreen, onExit: () => setFullScreen(false) }}
+			actions={
+				<>
+					{primaryAction}
+					{showPresent && <PresentButton onClick={present} className="max-md:hidden" />}
+					<span className={cn("contents", showPresent && "max-md:hidden")}>{share}</span>
+					<span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-border-strong max-md:hidden" />
+					<IconButton
+						label={fullScreen ? "Exit full screen" : "Full screen"}
+						variant="bar"
+						aria-pressed={fullScreen}
+						onClick={() => setFullScreen(!fullScreen)}
+						className="max-md:hidden"
+					>
+						{fullScreen ? (
+							<Minimize2 aria-hidden size={15} strokeWidth={1.75} />
+						) : (
+							<Maximize2 aria-hidden size={15} strokeWidth={1.75} />
+						)}
+					</IconButton>
+					{more}
+				</>
+			}
+			onClose={onClose}
+		>
+			{showPresent && (
+				<div className="flex gap-2 pb-3 md:hidden">
+					<PresentButton onClick={present} className="flex-1 justify-center" />
+					<span className="flex flex-1 [&>*]:flex-1 [&>button]:justify-center">{share}</span>
+				</div>
+			)}
+			{children}
 		</Stage>
 	);
 }
 
 /** Starts presenting the deck, beside its Share, and drawn as Share is. */
-function PresentButton({ onClick, className }: { onClick: () => void; className?: string }) {
+function PresentButton({ onClick, className }: { onClick?: Present; className?: string }) {
 	return (
 		<button
 			type="button"
+			disabled={!onClick}
 			onClick={onClick}
 			className={cn(
-				"focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded-sm border border-border-strong bg-chip px-2.5 font-medium text-foreground text-xs transition-colors hover:bg-hover max-md:glass max-md:h-11 max-md:rounded-full max-md:border-0 max-md:px-3.5 max-md:active:bg-hover-strong",
+				"focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded-sm border border-border-strong bg-chip px-2.5 font-medium text-foreground text-xs transition-colors enabled:hover:bg-hover disabled:text-disabled-foreground max-md:glass max-md:h-11 max-md:rounded-full max-md:border-0 max-md:px-3.5 max-md:active:bg-hover-strong",
 				className,
 			)}
 		>
@@ -688,7 +871,10 @@ function VersionItems({
 			/>
 			<span className="flex-1">
 				Version {version.number}
-				<span className="text-muted-foreground"> {byline(version.author)}</span>
+				<span className="text-muted-foreground">
+					{" "}
+					{byline(version.author, file.chatId === null && version.number === 1)}
+				</span>
 			</span>
 			<time dateTime={version.createdAt} className="text-xs text-subtle-foreground">
 				{formatListTime(new Date(version.createdAt), now)}
@@ -756,4 +942,5 @@ function ListTime({ at, now }: { at: string; now: Date }) {
 	);
 }
 
-const byline = (author: FileAuthor) => `by ${author ? author.name : REMOVED_BOT.toLowerCase()}`;
+const byline = (author: FileAuthor, memberCreated: boolean) =>
+	`by ${author?.name ?? authorName(null, memberCreated).toLowerCase()}`;

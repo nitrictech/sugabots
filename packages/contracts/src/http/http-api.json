@@ -1267,6 +1267,24 @@
 				"ResourceHidden": 404
 			}
 		},
+		"files.create": {
+			"route": "POST /projects/:projectId/files",
+			"answers": [
+				201
+			],
+			"params": {
+				"projectId": "uuid"
+			},
+			"query": {},
+			"body": {
+				"kind": "\"markdown\" | \"slides\""
+			},
+			"errors": {
+				"ActionForbidden": 403,
+				"BotCannotReach": 403,
+				"ResourceHidden": 404
+			}
+		},
 		"files.get": {
 			"route": "GET /files/:fileId",
 			"answers": [

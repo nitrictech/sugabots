@@ -91,7 +91,7 @@ A bot's resources are its default project's.
 
 | Term | Meaning | Banned synonyms |
 |---|---|---|
-| **File** | A file in a chat. It is either an **attachment**, which a member added to a message and which stays as it was sent, or one a bot made, such as a document, a **deck** or an HTML page, which belongs to the project and keeps every version. A project's **Files** are those from its chats, so a bot's are those from its own chats. | asset, blob (outside the blob store) |
+| **File** | An **attachment** sent on a message or a versioned document, **deck** or HTML page. Members can create documents and decks directly in a project's **Files**. These belong to the project and survive deletion of its chats. Files created or attached in a chat belong to that chat. A project's **Files** lists both, including for a bot's **default project**. | asset, blob (outside the blob store) |
 | **Page address** | A bot-made page's secret address, which opens only that page and expires after minutes. | sealed address, share link |
 | **Computer** | A machine a project's bots work on: run commands, keep files, use a desktop. A bot working in a project's chat uses the project's computer once its **computer use** is on. An **online computer** runs at the workspace's computer provider and **sleeps** when idle. | VM, container, box (a box is on a slide), environment, server (a Sugabots installation) |
 | **Computer provider** | The service the workspace's computers run at. | cloud, backend, host (an allowed host is an address) |

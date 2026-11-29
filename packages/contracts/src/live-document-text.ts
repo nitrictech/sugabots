@@ -9,9 +9,14 @@ import {
 	htmlOfDeck,
 	readDeckHtml,
 } from "./deck-html.ts";
-import { type LiveFileKind, MARKDOWN_FILE_KIND } from "./files.ts";
+import {
+	type LiveFileKind,
+	MARKDOWN_FILE_KIND,
+	MAX_FILE_TITLE_CHARACTERS,
+	UNTITLED_FILE_NAMES,
+} from "./files.ts";
 import { liveDocumentExtensions } from "./live-document.ts";
-import { SLIDE } from "./live-slides.ts";
+import { SLIDE, SLIDE_BOX } from "./live-slides.ts";
 import { withValidContent } from "./valid-content.ts";
 
 /*
@@ -25,6 +30,27 @@ import { withValidContent } from "./valid-content.ts";
 const DOCUMENT_EXTENSIONS = liveDocumentExtensions({ kind: MARKDOWN_FILE_KIND, undo: true });
 const DOCUMENT_SCHEMA = getSchema(DOCUMENT_EXTENSIONS);
 const DOCUMENT_MARKDOWN = new MarkdownManager({ extensions: DOCUMENT_EXTENSIONS });
+
+/** The first document heading or the title box on the first slide, as a single-line file name. */
+export function fileNameFromHeading(document: Node): string {
+	const kind = liveDocumentKind(document);
+	const title =
+		kind === "slides"
+			? document.firstChild?.firstChild?.content.content.find(
+					(box) => box.type.name === SLIDE_BOX && box.attrs.role === "title",
+				)
+			: document.content.content.find((block) => block.type.name === "heading");
+	const name = title
+		?.textBetween(0, title.content.size, " ", " ")
+		.replaceAll("\0", "")
+		.replace(/\s+/gu, " ")
+		.trim();
+	if (!name) return UNTITLED_FILE_NAMES[kind];
+	return name
+		.slice(0, MAX_FILE_TITLE_CHARACTERS)
+		.replace(/[\uD800-\uDBFF]$/u, "")
+		.trimEnd();
+}
 
 /** The schema a live document of `kind` has outside the editor, with the editor's nodes and marks. */
 export const liveDocumentSchema = (kind: LiveFileKind): Schema =>

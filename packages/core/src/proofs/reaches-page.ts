@@ -36,7 +36,7 @@ export const proveReachesPage = <P, F>(principal: Named<P, Principal>, fileId: N
 					),
 				),
 		);
-		if (!page?.project) return yield* hidden;
+		if (!page?.project || !page.chat) return yield* hidden;
 		const projectId = page.project;
 		const facts = yield* query((db) => reachFacts(db, projectId, { member: address.member }));
 		if (

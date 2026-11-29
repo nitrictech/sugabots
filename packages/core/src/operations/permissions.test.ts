@@ -693,6 +693,10 @@ const rows: {
 	"projects.listBots": { input: inJ, outcomes: readsJ },
 	"chats.projectChats": { input: inJ, outcomes: readsJ },
 	"files.listInProject": { input: inJ, outcomes: readsJ },
+	"files.create": {
+		input: (fixture) => ({ ...inJ(fixture), kind: "markdown" }),
+		outcomes: memberInJ,
+	},
 	"automations.list": { input: inJ, outcomes: readsJ },
 	"automations.projectRuns": {
 		input: ({ a }) => ({ projectId: a.project, limit: 20 }),

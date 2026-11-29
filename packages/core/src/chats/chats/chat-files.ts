@@ -117,22 +117,26 @@ export const make = Effect.gen(function* () {
 			),
 
 		readForTurn: (reach, approved) =>
-			operation(
-				"readForTurn",
-				readChatFileContent(
-					files.read({ chatId: reach.chat, fileId: reach.file.value }),
-					approved.input,
-					Effect.gen(function* () {
-						const principal = approved.principal.value;
-						if (principal._tag !== "BotForAsker" && principal._tag !== "AutomationRun")
-							return false;
-						const [stored] = yield* query((db) =>
-							db.select({ model: turn.model }).from(turn).where(eq(turn.id, principal.turn)),
-						);
-						return stored ? yield* modelAcceptsImages(reach.workspace, stored.model) : false;
-					}),
-				).pipe(Effect.catchTag("ChatFileNotFound", () => new ResourceHidden({ resource: "file" }))),
-			),
+			reach.chat === null
+				? Effect.fail(new ResourceHidden({ resource: "file" }))
+				: operation(
+						"readForTurn",
+						readChatFileContent(
+							files.read({ chatId: reach.chat, fileId: reach.file.value }),
+							approved.input,
+							Effect.gen(function* () {
+								const principal = approved.principal.value;
+								if (principal._tag !== "BotForAsker" && principal._tag !== "AutomationRun")
+									return false;
+								const [stored] = yield* query((db) =>
+									db.select({ model: turn.model }).from(turn).where(eq(turn.id, principal.turn)),
+								);
+								return stored ? yield* modelAcceptsImages(reach.workspace, stored.model) : false;
+							}),
+						).pipe(
+							Effect.catchTag("ChatFileNotFound", () => new ResourceHidden({ resource: "file" })),
+						),
+					),
 	});
 });
 

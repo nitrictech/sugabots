@@ -5,6 +5,7 @@ import { deckFromHtml, htmlOfDeck } from "@sugabots/contracts/deck-html";
 import {
 	type EditRequest,
 	LIVE_DOCUMENT_SCHEMA,
+	readFileNameChanged,
 	writeEditRequest,
 } from "@sugabots/contracts/live-document";
 import type { InputOf } from "@sugabots/contracts/operations";
@@ -23,6 +24,7 @@ import { seedChat } from "../../chats/seed.test-support.ts";
 import { query, transaction } from "../../database/database.ts";
 import {
 	bot,
+	chat,
 	chatParticipant,
 	fileEditRequest,
 	fileVersion,
@@ -93,6 +95,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 	/** The operations, and the live documents they change, as the server builds them for its process. */
 	let registry: Awaited<ReturnType<typeof servedRegistry>>;
 	let by: { chatId: string; botId: string };
+	let projectId: string;
 	let editorId: string;
 	let viewerId: string;
 	let outsiderId: string;
@@ -124,6 +127,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			() => ({ project: { name: "Planning", slug: `planning-${stamp}` } }),
 		);
 		const workspaceId = workspace.id;
+		projectId = project.id;
 		editorId = editor.id;
 		viewerId = viewer.id;
 		outsiderId = outsider.id;
@@ -780,6 +784,131 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			kim.destroy();
 		},
 	);
+
+	it.each(["markdown", "slides"] as const)(
+		"names a new %s file from its first title",
+		async (kind) => {
+			const who = await signedIn(editorId);
+			const { fileId } = await registry.call(who, "files.create", { projectId, kind });
+			expect((await filesAs(editorId).get(fileId)).title).toBe(
+				kind === "slides" ? "Untitled Slides" : "Untitled",
+			);
+			const editor = kind === "slides" ? await kimJoinsDeck(fileId) : await kimJoins(fileId);
+			try {
+				const heading = elementsIn(editor.document.getXmlFragment("default")).find(
+					(node) => node.nodeName === "heading",
+				);
+				if (!heading) throw new Error("Expected an editable title");
+				const words = new XmlText("Launch\0 plan");
+				heading.insert(0, [words]);
+				await until(async () => (await filesAs(viewerId).get(fileId)).title === "Launch plan");
+				words.insert(words.length, " for Friday");
+				await until(
+					async () => (await filesAs(viewerId).get(fileId)).title === "Launch plan for Friday",
+				);
+			} finally {
+				editor.destroy();
+			}
+			const reopened = kind === "slides" ? await kimJoinsDeck(fileId) : await kimJoins(fileId);
+			try {
+				expect(reopened.document.getXmlFragment("default").toString()).toContain(
+					"Launch\0 plan for Friday",
+				);
+			} finally {
+				reopened.destroy();
+			}
+		},
+		15000,
+	);
+
+	it.each(["markdown", "slides"] as const)(
+		"creates a project-owned %s file and opens its first version",
+		async (kind) => {
+			const who = await signedIn(editorId);
+			const { fileId } = await registry.call(who, "files.create", { projectId, kind });
+			const expected = {
+				id: fileId,
+				kind,
+				title: kind === "slides" ? "Untitled Slides" : "Untitled",
+				chatId: null,
+				createdBy: { memberId: editorId, name: "Kim" },
+			};
+			expect(await registry.call(who, "files.listInProject", { projectId })).toContainEqual(
+				expect.objectContaining(expected),
+			);
+			const join = () => (kind === "slides" ? kimJoinsDeck(fileId) : kimJoins(fileId));
+			const editor = await join();
+			try {
+				const posted = await registry.call(who, "files.requestEdit", {
+					fileId,
+					chatId: by.chatId,
+					botId: by.botId,
+					retryKey: randomUUID(),
+					message: "Draft an outline",
+					instruction: "Draft an outline",
+				});
+				await until(() => editor.document.getMap("editRequests").has(posted.id));
+				await onDatabase((db) => db.delete(chat).where(eq(chat.id, by.chatId)));
+				if (kind === "markdown") {
+					const heading = editor.document.getXmlFragment("default").get(0) as XmlElement;
+					heading.insert(0, [new XmlText("Planning")]);
+					await until(() => !editor.document.getMap("editRequests").has(posted.id));
+				}
+				const reopened = await join();
+				try {
+					expect(reopened.document.getMap("editRequests").has(posted.id)).toBe(false);
+					await until(() => !editor.document.getMap("editRequests").has(posted.id));
+				} finally {
+					reopened.destroy();
+				}
+			} finally {
+				editor.destroy();
+			}
+			const opened = await filesAs(viewerId).get(fileId);
+			expect(opened).toMatchObject({
+				...expected,
+				title: kind === "markdown" ? "Planning" : expected.title,
+				shownVersion: { number: 1, author: expected.createdBy },
+			});
+			if (kind === "slides") expect(opened.content).toContain('data-layout="title"');
+			else expect(opened.content).toBe("# ");
+			await expect(filesAs(outsiderId).get(fileId)).rejects.toMatchObject({
+				_tag: "ResourceHidden",
+			});
+		},
+	);
+
+	it("sends a bot's heading change and explicit rename to the open editor", async () => {
+		const { fileId } = await registry.call(await signedIn(editorId), "files.create", {
+			projectId,
+			kind: "markdown",
+		});
+		const editor = await kimJoins(fileId);
+		const names: string[] = [];
+		editor.on("stateless", ({ payload }: { payload: string }) => {
+			const event = readFileNameChanged(payload);
+			if (event._tag === "Some") names.push(event.value.title);
+		});
+		try {
+			const fromHeading = await allowedChange("files.write", {
+				fileId,
+				baseVersion: 1,
+				content: "# Project brief",
+			});
+			expect(await fromHeading()).toMatchObject({ title: "Project brief", version: 2 });
+			const rename = await allowedChange("files.write", {
+				fileId,
+				baseVersion: 2,
+				title: "Release brief",
+				content: "# Project brief",
+			});
+			expect(await rename()).toMatchObject({ title: "Release brief", version: 3 });
+			await until(() => names.length >= 2);
+			expect(names).toEqual(["Project brief", "Release brief"]);
+		} finally {
+			editor.destroy();
+		}
+	});
 
 	it("commits an edit request with its message and projects its selected bot and instruction", async () => {
 		const made = await seed("Friday.");

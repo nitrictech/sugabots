@@ -1,4 +1,9 @@
-import { FILE_WRITING_TOOLS, type FileImageType, type ToolCallPart } from "@sugabots/contracts";
+import {
+	FILE_WRITING_TOOLS,
+	type FileImageType,
+	type LiveFileKind,
+	type ToolCallPart,
+} from "@sugabots/contracts";
 import type { FileImageIds } from "@sugabots/contracts/http";
 import {
 	type QueryClient,
@@ -74,6 +79,16 @@ export function useDeleteFile() {
 		mutationFn: (fileId: string) =>
 			Effect.runPromise(client.api.files.remove({ params: { fileId } })),
 		onSuccess: () => queries.invalidateQueries({ queryKey: ["files"] }),
+	});
+}
+
+export function useCreateFile(projectId: string) {
+	const queries = useQueryClient();
+	return useMutation({
+		mutationKey: ["files", "create", projectId],
+		mutationFn: (payload: { kind: LiveFileKind }) =>
+			Effect.runPromise(client.api.files.create({ params: { projectId }, payload })),
+		onSuccess: () => queries.invalidateQueries({ queryKey: filesKey(projectId) }),
 	});
 }
 

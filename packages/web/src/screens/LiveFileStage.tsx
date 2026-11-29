@@ -1,8 +1,17 @@
-import type { ListedFileVersion, LiveFileKind, WrittenFile } from "@sugabots/contracts";
+import {
+	isMessageFile,
+	type ListedFile,
+	type ListedFileVersion,
+	type LiveFileKind,
+	type WrittenFile,
+} from "@sugabots/contracts";
+import { readFileNameChanged } from "@sugabots/contracts/live-document";
+import { useQueryClient } from "@tanstack/react-query";
 import { FileType, Presentation, Printer } from "lucide-react";
-import { type ComponentType, useCallback, useState } from "react";
-import { downloadPdf, downloadPowerPoint, downloadWord } from "@/lib/files.ts";
-import { type ResourceOwner, useLeadBot } from "@/lib/resource-owner.tsx";
+import { type ComponentType, useCallback, useEffect, useState } from "react";
+import { useProjectChats } from "@/lib/chats.ts";
+import { downloadPdf, downloadPowerPoint, downloadWord, fileKey, filesKey } from "@/lib/files.ts";
+import { type ResourceOwner, resourceProjectId, useLeadBot } from "@/lib/resource-owner.tsx";
 import type { CloseStage } from "@/shell/Stage.tsx";
 import { type Deletion, FileStageView, type OfficeFile } from "./Files.tsx";
 import { LiveDeck } from "./LiveDeck.tsx";
@@ -35,6 +44,30 @@ interface LiveFileStageProps {
  */
 export function LiveFileStage(props: LiveFileStageProps) {
 	const joined = useJoinedDocument(props.file, props.as.id);
+	const queries = useQueryClient();
+	const projectId = resourceProjectId(props.owner);
+	const provider = joined?.provider;
+	useEffect(() => {
+		if (!provider) return;
+		const refreshName = ({ payload }: { payload: string }) => {
+			const event = readFileNameChanged(payload);
+			if (event._tag === "None") return;
+			const { title } = event.value;
+			queries.setQueryData<WrittenFile>(
+				fileKey(props.file.id),
+				(file) => file && { ...file, title },
+			);
+			queries.setQueryData<readonly ListedFile[]>(filesKey(projectId), (files) =>
+				files?.map((file) =>
+					file.id === props.file.id && !isMessageFile(file) ? { ...file, title } : file,
+				),
+			);
+		};
+		provider.on("stateless", refreshName);
+		return () => {
+			provider.off("stateless", refreshName);
+		};
+	}, [provider, queries, props.file.id, projectId]);
 	return <LiveFileStageView {...props} joined={joined} />;
 }
 
@@ -60,7 +93,22 @@ export function LiveFileStageView({
 	joined: JoinedDocument | undefined;
 }) {
 	const leadBot = useLeadBot(owner);
-	const bot = useAskedBot({ chatId: file.chatId, madeBy: file.createdBy, leadBot });
+	const projectChats = useProjectChats(file.chatId === null ? resourceProjectId(owner) : undefined);
+	const chats = projectChats.data?.chats ?? [];
+	const chatBot = useAskedBot({
+		chatId: file.chatId ?? undefined,
+		madeBy: file.createdBy,
+		leadBot,
+	});
+	const bot =
+		file.chatId === null && chats.length && leadBot
+			? {
+					id: leadBot.id,
+					name: leadBot.name,
+					handle: undefined,
+					chats,
+				}
+			: chatBot;
 	// A function kept in state is set with one that returns it, or React would call it.
 	const [importFile, setImportFile] = useState<FileImport>();
 	const onImport = useCallback(
@@ -79,6 +127,7 @@ export function LiveFileStageView({
 		return (
 			<FileStageView
 				{...view}
+				openingEditor={!joined || joined.state === "opening"}
 				notice={
 					joined?.state === "refused" && (
 						<OutOfDateNotice noun={file.kind === "slides" ? "deck" : "document"} />
@@ -104,7 +153,7 @@ export function LiveFileStageView({
 						statusSlot={statusSlot}
 					/>
 				),
-				presence: <span ref={setPresenceSlot} className="flex items-center gap-2" />,
+				presence: <span ref={setPresenceSlot} className="flex min-w-16 items-center gap-2" />,
 				// A phone's header has room for the title or the word beside it, and the title says more.
 				status: <span ref={setStatusSlot} className="max-md:hidden" />,
 				officeFile: OFFICE_FILES[file.kind](file.id, importFile),

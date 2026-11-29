@@ -39,6 +39,7 @@ import {
 	fileImageTypeSchema,
 	fileTitleSchema,
 	fileWriteOutcomeSchema,
+	LIVE_FILE_KINDS,
 	liveEditorQuerySchema,
 	MAX_FILE_CONTENT_CHARACTERS,
 	writtenFileKindSchema,
@@ -174,6 +175,18 @@ const readByBotsAsText = <const What extends string>(what: What) =>
 	}) as const;
 
 export const filesContracts = {
+	"files.create": OperationContract.make("files.create", {
+		description: "Create a document or slide deck from the project's Files page.",
+		input: Schema.Struct({
+			projectId: uuidSchema,
+			kind: Schema.Literals(LIVE_FILE_KINDS),
+		}),
+		output: Schema.Struct({ fileId: uuidSchema }),
+		errors: [ResourceHidden, BotCannotReach, ActionForbidden],
+		changes: true,
+		http: { kind: "offered", method: "POST", path: "/projects/:projectId/files", status: 201 },
+		botLoop: { kind: "heldBack", reason: "Members create files here. Bots use file_write." },
+	}),
 	"files.servePage": OperationContract.make("files.servePage", {
 		description: "Serve the version of an HTML page that its content-origin address opens.",
 		input: Schema.Struct({ fileId }),

@@ -30,6 +30,7 @@ import { FileListView, FileStageView } from "./Files.tsx";
 import { PagesFromContentOrigin } from "./HtmlFrame.tsx";
 import { LiveFileStageView } from "./LiveFileStage.tsx";
 import { useHeldLiveDocument } from "./live-document-story.test-support.ts";
+import { NewFile } from "./NewFile.tsx";
 
 const now = new Date("2026-10-01T09:30:00.000Z");
 const writer = { botId: growthDesk.id, name: growthDesk.name };
@@ -140,6 +141,8 @@ const meta = preview.meta({
 	],
 });
 
+const createFile = fn();
+
 /**
  * A project's files, newest first under when each was last updated. One a bot
  * wrote shows its kind, version and who made it, and opens beside the list;
@@ -147,9 +150,16 @@ const meta = preview.meta({
  */
 export const List = meta.story({
 	render: () => (
-		<FileListView owner={{ project: revenue }} files={[deck, plan, brief, dashboard]} now={now} />
+		<FileListView
+			owner={{ project: revenue }}
+			files={[deck, plan, brief, dashboard]}
+			now={now}
+			newFile={<NewFile compact={false} create={createFile} />}
+		/>
 	),
-	play: async ({ canvas }) => {
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(canvas.getByRole("button", { name: "Document" }));
+		await expect(createFile).toHaveBeenCalledWith("markdown");
 		await expect(canvas.getByRole("link", { name: /Q4 outreach plan/ })).toHaveAttribute(
 			"href",
 			expect.stringContaining(`/files/${plan.id}`),
@@ -179,6 +189,7 @@ export const ListWithOneOpen = meta.story({
 			owner={{ project: revenue }}
 			files={[deck, plan, dashboard]}
 			selectedId={plan.id}
+			newFile={<NewFile compact create={createFile} />}
 			now={now}
 		>
 			<FileStageView
@@ -191,7 +202,10 @@ export const ListWithOneOpen = meta.story({
 			/>
 		</FileListView>
 	),
-	play: async ({ canvas }) => {
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(canvas.getByRole("button", { name: "New file" }));
+		await userEvent.click(await screen.findByRole("menuitem", { name: "Slide deck" }));
+		await expect(createFile).toHaveBeenCalledWith("slides");
 		await expect(canvas.getByRole("link", { name: /Q4 outreach plan/ })).toHaveAttribute(
 			"aria-current",
 			"page",

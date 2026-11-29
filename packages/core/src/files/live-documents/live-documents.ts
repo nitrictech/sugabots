@@ -23,6 +23,7 @@ import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import {
 	type EditRequest,
 	editRequestIn,
+	encodeFileNameChanged,
 	LIVE_DOCUMENT_CONTENT,
 	LIVE_DOCUMENT_EDIT_REQUESTS,
 	LIVE_DOCUMENT_PARTICIPANT,
@@ -33,7 +34,11 @@ import {
 	suggestionsFromAttributes,
 	writeEditRequest,
 } from "@sugabots/contracts/live-document";
-import { liveDocumentFromText, liveDocumentSchema } from "@sugabots/contracts/live-document-text";
+import {
+	fileNameFromHeading,
+	liveDocumentFromText,
+	liveDocumentSchema,
+} from "@sugabots/contracts/live-document-text";
 import type { Node } from "@tiptap/pm/model";
 import {
 	prosemirrorToYXmlFragment,
@@ -62,7 +67,7 @@ import {
 	transaction,
 } from "../../database/database.ts";
 import type { DomainEvents } from "../../database/events/domain-events.ts";
-import { bot, file, fileLiveState, fileVersion } from "../../database/schema.ts";
+import { bot, file, fileEditRequest, fileLiveState, fileVersion } from "../../database/schema.ts";
 import { Ids, isUuid } from "../../ids/ids.ts";
 import type { Principal } from "../../principal.ts";
 import type { Approved } from "../../proofs/approved.ts";
@@ -99,6 +104,8 @@ import {
  * the live document's text as the change left it (see `files.ts`).
  */
 export interface Interface {
+	/** Publishes the new name to connected editors once the file write commits. */
+	readonly notifyNameChanged: (fileId: string, title: string) => Effect.Effect<void>;
 	readonly showEditRequest: <P, F>(
 		edit: CanEditFile<P, F>,
 		messageId: string,
@@ -201,9 +208,29 @@ export const make = Effect.gen(function* () {
 		);
 
 	const loaded = new Map<string, Document>();
+	const notifyNameChanged = (id: string, title: string) =>
+		afterCommit(
+			Effect.sync(() =>
+				loaded
+					.get(id)
+					?.broadcastStateless(encodeFileNameChanged({ type: "file-name-changed", title })),
+			),
+		);
 	const unsaved = new Map<string, Uint8Array>();
 	const lockFile = (id: string) =>
-		query((db) => db.select({ id: file.id }).from(file).where(eq(file.id, id)).for("update"));
+		query((db) =>
+			db
+				.select({
+					id: file.id,
+					name: file.name,
+					projectId: file.projectId,
+					nameFromHeading: file.nameFromHeading,
+					kind: file.kind,
+				})
+				.from(file)
+				.where(eq(file.id, id))
+				.for("update"),
+		);
 	const stored = (id: string) =>
 		Effect.gen(function* () {
 			const [row] = yield* query((db) =>
@@ -238,14 +265,29 @@ export const make = Effect.gen(function* () {
 	const saveEditor = (id: string, document: Doc) =>
 		transaction(
 			Effect.gen(function* () {
-				if (!(yield* lockFile(id)).length) {
+				const [row] = yield* lockFile(id);
+				if (!row) {
 					unsaved.delete(id);
 					return;
 				}
 				const copy = yield* snapshot(id);
 				if (!copy) return;
 				applyUpdate(copy, encodeStateAsUpdate(document));
-				yield* save(id, encodeStateAsUpdate(copy));
+				if (row.projectId && (yield* removeDeletedRequests(id, copy))) {
+					yield* publish(id, copy);
+				} else {
+					yield* save(id, encodeStateAsUpdate(copy));
+				}
+				if (row.nameFromHeading && (row.kind === "markdown" || row.kind === "slides")) {
+					const reading = read(copy, row.kind);
+					if (reading.outcome === "whole") {
+						const name = fileNameFromHeading(withoutSuggestions(reading.content));
+						if (name !== row.name) {
+							yield* query((db) => db.update(file).set({ name }).where(eq(file.id, id)));
+							yield* notifyNameChanged(id, name);
+						}
+					}
+				}
 				yield* afterCommit(
 					Effect.sync(() => {
 						unsaved.delete(id);
@@ -395,6 +437,7 @@ export const make = Effect.gen(function* () {
 		);
 
 	return Service.of({
+		notifyNameChanged,
 		showEditRequest: (edit, messageId, botId, instruction) =>
 			operation(
 				"showEditRequest",
@@ -463,9 +506,16 @@ export const make = Effect.gen(function* () {
 					}
 					yield* transaction(
 						Effect.gen(function* () {
-							if (!(yield* lockFile(found.id)).length)
-								return yield* new ResourceHidden({ resource: "file" });
-							if (yield* stored(found.id)) return;
+							const [row] = yield* lockFile(found.id);
+							if (!row) return yield* new ResourceHidden({ resource: "file" });
+							// A project file survives deletion of the chat that held its edit request.
+							if (row.projectId) {
+								const copy = yield* snapshot(found.id);
+								if (copy) {
+									if (yield* removeDeletedRequests(found.id, copy)) yield* publish(found.id, copy);
+									return;
+								}
+							} else if (yield* stored(found.id)) return;
 							const seed = new Doc();
 							prosemirrorToYXmlFragment(yield* lastVersionOpened(found), fragmentOf(seed));
 							yield* save(found.id, encodeStateAsUpdate(seed));
@@ -571,6 +621,23 @@ export const layerNoDeps = processLayer(Layer.effect(Service, make));
 
 /** Needs only the database, the blob store and ids, which the server provides. */
 export const layer = layerNoDeps;
+
+const removeDeletedRequests = (fileId: string, document: Doc) =>
+	Effect.gen(function* () {
+		const entries = document.getMap<EditRequest>(LIVE_DOCUMENT_EDIT_REQUESTS);
+		const waiting = [...entries].filter(([, request]) => request?.answered === false);
+		if (!waiting.length) return false;
+		const rows = yield* query((db) =>
+			db
+				.select({ id: fileEditRequest.messageId })
+				.from(fileEditRequest)
+				.where(eq(fileEditRequest.fileId, fileId)),
+		);
+		const existing = new Set(rows.map(({ id }) => id));
+		const removed = waiting.filter(([id]) => !existing.has(id));
+		for (const [id] of removed) entries.delete(id);
+		return removed.length > 0;
+	});
 
 function markAnswered(document: Doc, ids: readonly string[]) {
 	let changed = false;

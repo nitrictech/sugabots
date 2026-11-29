@@ -771,6 +771,13 @@ export const LIVE_DOCUMENT_SCHEMA = 11;
 /** The shared type holding the document's content, which the editor's collaboration extension binds to. */
 export const LIVE_DOCUMENT_CONTENT = "default";
 
+/** The committed title sent to editors connected to this file. */
+const fileNameChanged = Schema.fromJsonString(
+	Schema.Struct({ type: Schema.Literal("file-name-changed"), title: Schema.String }),
+);
+export const encodeFileNameChanged = Schema.encodeSync(fileNameChanged);
+export const readFileNameChanged = Schema.decodeUnknownOption(fileNameChanged);
+
 /** The edit requests displayed to participants, keyed by the asking message's id. */
 export const LIVE_DOCUMENT_EDIT_REQUESTS = "editRequests";
 

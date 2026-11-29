@@ -13,6 +13,7 @@ import {
 	appHandlers,
 	chatPath,
 	connectorHandlers,
+	refuseLiveEditor,
 	StoryApp,
 	storyChatDetails,
 	storyChatFor,
@@ -1134,6 +1135,7 @@ const fileHandlers = () => {
 	};
 	return [
 		...appHandlers({ messages: { [growthDesk.id]: [...saidInChat, madePricing] } }),
+		refuseLiveEditor(pricing.id),
 		// The bot's files, which the file opened must be among to be shown as the bot's.
 		http.get(`${API}/projects/:projectId/files`, ({ params }) =>
 			HttpResponse.json(params.projectId === growthDesk.defaultProjectId ? [pricing] : []),
@@ -1158,8 +1160,10 @@ export const OpenFile = meta.story({
 		await userEvent.click(
 			within(card).getAllByRole("button", { name: `Open ${pricing.title}` })[0] as HTMLElement,
 		);
-		const stage = await canvas.findByRole("region", { name: pricing.title });
-		await expect(await within(stage).findByRole("columnheader", { name: "Annual" })).toBeVisible();
+		const annual = await canvas.findByRole("columnheader", { name: "Annual" });
+		const stage = canvas.getByRole("region", { name: pricing.title });
+		await expect(stage).toContainElement(annual);
+		await expect(annual).toBeVisible();
 		await expect(canvas.queryByRole("article", { name: pricing.title })).toBeNull();
 		await expect(canvas.queryByRole("button", { name: "Details" })).toBeNull();
 		await userEvent.click(within(stage).getByRole("button", { name: "Close" }));
@@ -1176,8 +1180,9 @@ export const FileOnAPhone = meta.story({
 	},
 	render: () => <StoryApp path={`${chatPath(growthDesk)}?file=${pricing.id}`} />,
 	play: async ({ canvas }) => {
-		const stage = await canvas.findByRole("region", { name: pricing.title });
-		await expect(await within(stage).findByRole("columnheader", { name: "Annual" })).toBeVisible();
+		const annual = await canvas.findByRole("columnheader", { name: "Annual" });
+		await expect(canvas.getByRole("region", { name: pricing.title })).toContainElement(annual);
+		await expect(annual).toBeVisible();
 	},
 });
 
