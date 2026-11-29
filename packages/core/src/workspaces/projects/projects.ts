@@ -1,5 +1,3 @@
-import type { InputOf } from "@sugabots/contracts/operations";
-
 export * as Projects from "./projects.ts";
 
 import type {
@@ -26,7 +24,7 @@ import {
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { Context, Effect, Layer } from "effect";
 import type { Actor } from "../../authorization/permissions.ts";
-import { type FenceRefusal, holdTurnOf } from "../../chats/turns/turns.ts";
+import { type FenceRefusal, holdTurnOf, recordTurnProjectGrant } from "../../chats/turns/turns.ts";
 import { ProjectComputers } from "../../computers/project-computers.ts";
 import { serviceOperations, Transaction } from "../../database/database.ts";
 import { EventOutbox } from "../../database/events/outbox.ts";
@@ -78,7 +76,6 @@ export interface Interface {
 		lock: HoldsWorkspaceLock<P, W>,
 		canCreate: CanCreateProjects<P, W>,
 		lead: ReachesBot<P, B>,
-		input: Omit<InputOf<"projects.create">, "workspace" | "leadBotId">,
 		approved: Approved<P, X, [W, B], "projects.create">,
 	) => Effect.Effect<
 		Project,
@@ -207,12 +204,14 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		create: (lock, canCreate, lead, input, _approved) =>
+		create: (lock, canCreate, lead, approved) =>
 			operation(
 				"create",
 				Effect.gen(function* () {
 					yield* Transaction;
-					yield* holdTurnOf(lock.principal.value);
+					yield* holdTurnOf(lock.principal.value, "update");
+					// The project's workspace and lead are the proved ones, not the input's.
+					const { workspace: _workspace, leadBotId: _leadBotId, ...input } = approved.input;
 					const workspaceId = lock.workspace.value;
 					const slug = yield* newProjectSlug(input);
 					// Its creator, the workspace's owner and admins and its lead are in it from the start.
@@ -222,6 +221,7 @@ export const make = Effect.gen(function* () {
 						creatorId: canCreate.actor.memberId,
 						leadBotId: lead.bot.value,
 					});
+					yield* recordTurnProjectGrant(lock.principal.value, row.id);
 					yield* outbox.publish([
 						reachChanged(workspaceId, { kind: "project", projectId: row.id }),
 					]);
@@ -313,7 +313,7 @@ export const make = Effect.gen(function* () {
 				"join",
 				Effect.gen(function* () {
 					yield* Transaction;
-					yield* holdTurnOf(lock.principal.value);
+					yield* holdTurnOf(lock.principal.value, "update");
 					const { member } = canJoin;
 					const joined = yield* store.join(
 						canJoin.workspace,
@@ -321,6 +321,7 @@ export const make = Effect.gen(function* () {
 						member.actor.memberId,
 					);
 					if (!joined) return yield* new ResourceHidden({ resource: "project" });
+					yield* recordTurnProjectGrant(lock.principal.value, joined.id);
 					yield* outbox.publish([
 						reachChanged(canJoin.workspace, {
 							kind: "project",

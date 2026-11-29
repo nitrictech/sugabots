@@ -150,6 +150,7 @@ export const connectorSchema = Schema.Struct({
 	/** Prefixes the server's tool names for the model: `exa__web_search_exa`. */
 	handle: handleSchema,
 	kind: connectorKindSchema,
+	configurationRevision: Schema.optional(Schema.Int),
 	/** The MCP server's address; for GitHub, the page of the account its app is installed on, or of the app until it is. */
 	url: providerUrlSchema,
 	auth: connectorAuthSchema,
@@ -295,6 +296,8 @@ export type ConnectorUpdate = typeof connectorUpdateSchema.Type;
 
 export const connectorTestResultSchema = Schema.Struct({
 	...providerTestResultSchema.fields,
+	/** The connector changed before this Test could be recorded. */
+	superseded: Schema.optional(Schema.Literal(true)),
 	/** How many tools the server listed, when it answered. */
 	tools: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
 });
@@ -387,10 +390,12 @@ export function builtInConnectorFor(url: string): BuiltInConnector | undefined {
 
 /**
  * The mark a connector is drawn with: GitHub's for a GitHub connector, a
- * built-in connector's for its server, and none, so its letters, for any other.
+ * built-in connector's for its server, and none, so its letters, for any other
+ * or one whose address isn't shown.
  */
-export function connectorMarkFor(connector: { kind: ConnectorKind; url: string }) {
-	return connector.kind === "github" ? "github" : builtInConnectorFor(connector.url)?.id;
+export function connectorMarkFor(connector: { kind: ConnectorKind; url: string | null }) {
+	if (connector.kind === "github") return "github";
+	return connector.url === null ? undefined : builtInConnectorFor(connector.url)?.id;
 }
 
 /** The host of an address, without `URL`, which the contracts run without a DOM for. */

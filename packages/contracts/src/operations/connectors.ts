@@ -23,6 +23,7 @@ import {
 	ConnectorNeededNoSignIn,
 	ConnectorNotFound,
 	ConnectorOAuthStartFailed,
+	ConnectorToolsUnavailable,
 	GitHubAppNotInstalled,
 	GitHubDeliveryIdInvalid,
 	GitHubRequestFailed,
@@ -100,6 +101,7 @@ export const connectorsContracts = {
 			tool: TOOL_SEARCH,
 			offeredIn: "everywhere",
 			approval: { kind: "never" },
+			personalBotAsks: false,
 		},
 	}),
 	"connectors.callTool": OperationContract.make("connectors.callTool", {
@@ -110,7 +112,14 @@ export const connectorsContracts = {
 			arguments: Schema.Record(Schema.String, Schema.Unknown),
 		}),
 		output: Schema.Unknown,
-		errors: [...refusals, ApprovalNeeded, ApprovalRefused, TurnEnded, TurnExecutionSuperseded],
+		errors: [
+			...refusals,
+			ApprovalNeeded,
+			ApprovalRefused,
+			ConnectorToolsUnavailable,
+			TurnEnded,
+			TurnExecutionSuperseded,
+		],
 		changes: true,
 		http: { kind: "heldBack", reason: "Connector tool calls belong to a turn." },
 		botLoop: {
@@ -118,6 +127,8 @@ export const connectorsContracts = {
 			tool: "call_tool",
 			offeredIn: "everywhere",
 			approval: { kind: "byToolAccess" },
+			// Each connector tool's own hints say whether it writes or deletes, which decides instead.
+			personalBotAsks: true,
 		},
 	}),
 	"connectors.list": OperationContract.make("connectors.list", {

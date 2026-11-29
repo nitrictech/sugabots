@@ -1,5 +1,12 @@
+import {
+	ConnectorToolsUnavailable,
+	GitHubRequestFailed,
+} from "@sugabots/contracts/errors/connectors";
+import { ApprovalRefused } from "@sugabots/contracts/errors/proofs";
 import type { Tool } from "ai";
+import { Effect } from "effect";
 import type { Database, RunEffect } from "../../../database/database.ts";
+import type { ResolvedTargets } from "../../../operations/operation.ts";
 import {
 	BOT_BRANCH_PREFIX,
 	type Connected,
@@ -52,11 +59,59 @@ export function gitHubTools({
 		configurationRevision: connector.configurationRevision,
 	};
 	return Object.fromEntries(
-		GITHUB_CONNECTOR_TOOLS.map((described) =>
-			offeredTool(offering, described, tools[described.name]),
+		GITHUB_CONNECTOR_TOOLS.map((described) => {
+			const [key, offered] = offeredTool(offering, described, tools[described.name]);
+			offered.resolveApprovalTargets = (input) =>
+				resolveGitHubTargets(connected, described.name, input, "toolCall");
+			return [key, offered];
+		}),
+	);
+}
+
+/**
+ * What a GitHub tool call would act on, for its approval to be bound to. A
+ * repository the connector doesn't list, or a pull request or comment GitHub
+ * doesn't have, refuses the approval; GitHub failing to answer leaves it to be
+ * tried again.
+ */
+export function resolveGitHubTargets(
+	connected: Connected,
+	toolName: string,
+	input: Readonly<Record<string, unknown>>,
+	during: ConnectorToolsUnavailable["during"],
+): Effect.Effect<ResolvedTargets, ApprovalRefused | ConnectorToolsUnavailable> {
+	return Effect.gen(function* () {
+		const repository =
+			typeof input.repository === "string" && connected.repository(input.repository);
+		if (!repository) return yield* new ApprovalRefused();
+		const targets: Record<string, string> = {
+			gitHubRepositoryId: String(connected.repositoryId(repository)),
+		};
+		if (toolName === "open_pull_request" && input.base === undefined) {
+			targets.gitHubBaseBranch = yield* connected.defaultBranch(repository);
+		} else if (
+			toolName === "review_pull_request" &&
+			input.commit === undefined &&
+			typeof input.number === "number"
+		) {
+			targets.gitHubReviewCommit = yield* connected.pullRequestCommit(repository, input.number);
+		} else if (toolName === "reply_to_code_comment" && typeof input.commentId === "number") {
+			const comment = yield* connected.firstReviewCommentId(repository, input.commentId);
+			targets.gitHubReplyCommentId = String(comment);
+		}
+		return targets;
+	}).pipe(
+		Effect.mapError((error) =>
+			error instanceof ApprovalRefused || isMissingTarget(error)
+				? new ApprovalRefused()
+				: new ConnectorToolsUnavailable({ during, cause: error }),
 		),
 	);
 }
+
+/** GitHub's answer that the pull request or comment asked about isn't there. */
+const isMissingTarget = (error: unknown) =>
+	error instanceof GitHubRequestFailed && (error.status === 404 || error.status === 422);
 
 /** What the model is told of the bot's GitHub connector with the turn. */
 export function gitHubNote(connected: Connected, signedIn: boolean): string {

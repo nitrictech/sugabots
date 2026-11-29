@@ -6,7 +6,18 @@ import { RunningTurn } from "@sugabots/core/operations/running-turn";
 import type { BotPrincipal } from "@sugabots/core/principal";
 import { processLayer } from "@sugabots/core/tiers";
 import { type UserText, userText } from "@sugabots/errors";
-import { DateTime, Duration, Effect, Exit, Layer, Option, Ref, Schedule } from "effect";
+import {
+	Array as Arr,
+	DateTime,
+	Duration,
+	Effect,
+	Exit,
+	Layer,
+	Option,
+	Ref,
+	Result,
+	Schedule,
+} from "effect";
 import {
 	type StepOutcome,
 	type StepPlace,
@@ -236,7 +247,9 @@ const layerWith = ({ stepTimeout, checkEvery }: Timing) =>
 								{
 									replyMessageId: loaded.replyMessageId,
 									setting: loaded.setting,
-									approvals: loaded.approvals,
+									approvals: loaded.approvals.filter(
+										({ decision }) => decision === "allowed" || decision === "pending",
+									),
 								},
 								recorder,
 							);
@@ -320,7 +333,7 @@ const layerWith = ({ stepTimeout, checkEvery }: Timing) =>
 										parked.map((approval) => [approval.toolCallId, approval]),
 									);
 									const sends: Turns.StepCall[] = [];
-									const denied: string[] = [];
+									const denied: Array<{ toolCallId: string; output: Turns.ToolResultOutput }> = [];
 									const withdrawn: string[] = [];
 									const asks: Array<
 										{ toolCallId: string; reopenCallId?: string } & Turns.ApprovalAsked
@@ -328,8 +341,12 @@ const layerWith = ({ stepTimeout, checkEvery }: Timing) =>
 									for (const call of unanswered) {
 										const approval = parkedFor.get(call.toolCallId);
 										if (approval?.decision === "allowed") sends.push(call);
-										else if (approval?.decision === "denied") denied.push(call.toolCallId);
-										else if (approval?.decision === "withdrawn") withdrawn.push(call.toolCallId);
+										else if (approval?.decision === "denied") {
+											denied.push({
+												toolCallId: call.toolCallId,
+												output: approval.error ? errorOutput(approval.error) : deniedOutput,
+											});
+										} else if (approval?.decision === "withdrawn") withdrawn.push(call.toolCallId);
 										else if (approval?.decision === "pending") {
 											return { _tag: "Waiting", approvals: [approval.approvalId], taken: false };
 										} else if (wasRecorded(call.toolCallId)) {
@@ -337,7 +354,10 @@ const layerWith = ({ stepTimeout, checkEvery }: Timing) =>
 										} else {
 											const plan = call.plan ?? planned.get(call.toolCallId) ?? dispatch;
 											// The stricter of the kept plan and what the call needs now.
-											const now = yield* offered.approvalOf(call, plan._tag === "AskApproval");
+											const now = yield* offered.approvalOf(
+												call,
+												plan._tag === "AskApproval" ? "requireApproval" : undefined,
+											);
 											const asked =
 												now === false
 													? undefined
@@ -356,13 +376,27 @@ const layerWith = ({ stepTimeout, checkEvery }: Timing) =>
 										asks.push({ toolCallId: result.toolCallId, ...result.output.asked });
 										return [];
 									});
+									// An approver must see the whole input they allow, so a call whose
+									// input the approval card can't show in full is refused, not asked.
+									const [tooLarge, shown] = Arr.partition(asks, (ask) =>
+										Turns.inputShownInFull(ask.input) ? Result.succeed(ask) : Result.fail(ask),
+									);
+									yield* Effect.forEach(tooLarge, ({ reopenCallId }) =>
+										reopenCallId === undefined
+											? Effect.void
+											: recorder.close(reopenCallId, { error: TOO_LARGE_TO_APPROVE }),
+									);
 									yield* recordResults([
 										...completed,
-										...denied.map((toolCallId) => ({ toolCallId, output: deniedOutput })),
+										...denied,
 										...withdrawn.map((toolCallId) => ({ toolCallId, output: withdrawnOutput })),
+										...tooLarge.map(({ toolCallId }) => ({
+											toolCallId,
+											output: errorOutput(TOO_LARGE_TO_APPROVE),
+										})),
 									]);
-									if (asks.length === 0) return undefined;
-									const waiting = yield* runningTurn.askForApprovals(principal, callsStep, asks);
+									if (shown.length === 0) return undefined;
+									const waiting = yield* runningTurn.askForApprovals(principal, callsStep, shown);
 									if (waiting._tag === "NotWaiting") return yield* endAs(principal, "cancelled");
 									return {
 										_tag: "Waiting",
@@ -374,7 +408,7 @@ const layerWith = ({ stepTimeout, checkEvery }: Timing) =>
 							/** How a call is to be made now: put to its approvers if it waits for one, else sent. */
 							const planFor = (call: Turns.StepCall) =>
 								Effect.map(
-									offered.approvalOf(call),
+									offered.approvalOf(call, "plan"),
 									(asked): Turns.CallPlan => (asked ? { _tag: "AskApproval", asked } : dispatch),
 								);
 
@@ -529,6 +563,12 @@ export const layer = layerWith(timing);
 function errorOutput(text: string): Turns.ToolResultOutput {
 	return { type: "error-text", value: text } as Turns.ToolResultOutput;
 }
+
+/**
+ * Why a call that needs approval wasn't made: its input is too large for its
+ * approval card to show in full.
+ */
+const TOO_LARGE_TO_APPROVE = userText`Not run: this call needs approval, and its input is too large for an approver to see in full. Send a smaller request, such as by splitting the work into several calls.`;
 
 /** A call sent at once. */
 const dispatch: Turns.CallPlan = { _tag: "Dispatch" };

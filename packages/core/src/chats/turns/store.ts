@@ -1,11 +1,13 @@
 export * as TurnStore from "./store.ts";
 
 import {
+	type ApprovalClosureReason,
 	type FilePart,
 	type Message,
 	messagePartsFor,
 	stepThinkingSchema,
 } from "@sugabots/contracts";
+import type { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { type DomainError, type UserText, userText } from "@sugabots/errors";
 import type { ModelMessage, ToolModelMessage, ToolResultPart } from "ai";
 import { and, asc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
@@ -16,14 +18,13 @@ import {
 	type Database,
 	query,
 	serviceOperations,
-	type Transaction,
+	Transaction,
 	transaction,
 	writtenRow,
 } from "../../database/database.ts";
 import {
 	ACTIVE_TURN_STATUSES,
 	chat,
-	type JoinedTurn,
 	message,
 	messageReaction,
 	type StoredMessagePart,
@@ -33,6 +34,7 @@ import {
 	turn,
 } from "../../database/schema.ts";
 import { ChatFileStore } from "../../files/chat-file-store.ts";
+import type { AdmittedProject, Principal } from "../../principal.ts";
 import type { EndsTurn } from "../../proofs/ends-turn.ts";
 import type { RunsTurn } from "../../proofs/runs-turn.ts";
 import { processLayer, Tier } from "../../tiers.ts";
@@ -44,7 +46,15 @@ import {
 	toMessage,
 	toReactions,
 } from "../store/participants.ts";
-import { type FenceRefusal, fenced, fenceRefusal } from "./fence.ts";
+import { STEERED_AWAY } from "../tool-call-end-messages.ts";
+import {
+	executionFence,
+	type FenceRefusal,
+	fenced,
+	fenceRefusal,
+	holdTurnForToolWrite,
+} from "./fence.ts";
+import { recordJoin } from "./joins.ts";
 import {
 	type Ended,
 	endedAs,
@@ -57,7 +67,7 @@ import {
 	transition,
 	unfinishedCallsMessage,
 } from "./lifecycle.ts";
-import { type CallPlan, callPlanSchema } from "./loop-values.ts";
+import { approvalBindingSchema, type CallPlan, callPlanSchema } from "./loop-values.ts";
 import { answersAlone, lockOpening, type TurnRequest, TurnRequests } from "./requests.ts";
 import { ToolCallStore } from "./tool-calls/store.ts";
 import { WorkAdmission } from "./work-admission.ts";
@@ -166,28 +176,34 @@ export interface Interface {
 	/**
 	 * Attaches `file` to the turn's reply, after the files already on it, and
 	 * announces what the reply carries now, for the execution of the turn
-	 * `executionNumber`. Fails with `ReplyEnded` once the turn is no longer
-	 * running, or a newer execution took it over, and `TooManyReplyFiles` once
-	 * the reply carries as many as a message can.
+	 * `executionNumber`, through the fence for tool writes. Fails with
+	 * `ReplyEnded` once the turn is no longer running, or a newer execution
+	 * took it over; `ResourceHidden` or `ActionForbidden` once its asker can
+	 * no longer change things in the chat; and `TooManyReplyFiles` once the
+	 * reply carries as many as a message can.
 	 */
 	readonly attachFile: (
 		turn: ReplyTurn & { readonly executionNumber: number },
 		file: ReplyFile,
 	) => Effect.Effect<
 		FilePart,
-		ReplyEnded | ChatFileStore.TooManyReplyFiles | ChatFileStore.FileTooLarge | BlobStore.Failure
+		| ReplyEnded
+		| ResourceHidden
+		| ActionForbidden
+		| ChatFileStore.TooManyReplyFiles
+		| ChatFileStore.FileTooLarge
+		| BlobStore.Failure
 	>;
 	/** The files the turn's reply carries, in the order attached. */
 	readonly replyFiles: (turn: ReplyTurn) => Effect.Effect<readonly FilePart[]>;
 	/**
 	 * Parks an admitted turn until members decide its last step's approvals,
-	 * which must still match `bound` when they run. Returns `false` if asked to stop.
+	 * which must still match their recorded bindings when they run. Returns `false` if asked to stop.
 	 */
 	readonly suspend: <P, T>(
 		runsTurn: RunsTurn<P, T>,
 		admitted: WorkAdmission.ApprovalAdmission,
-		approvals: readonly ToolCallStore.PendingToolApproval[],
-		bound: readonly CheckpointApproval[],
+		approvals: readonly Omit<ToolCallStore.PendingToolApproval, "atOffset">[],
 	) => Effect.Effect<boolean, FenceRefusal>;
 	/** Completes the turn with its reply as it stands. */
 	readonly complete: <P, T>(
@@ -345,6 +361,7 @@ export const make = Effect.gen(function* () {
 						retrying: false,
 						retryAt: null,
 						...(active ? {} : { checkpoint: null }),
+						...(!active && !recorded.retrying && { admission: null, briefRecipientBotIds: null }),
 						...recorded,
 					})
 					.where(eq(turn.id, turnId)),
@@ -426,7 +443,13 @@ export const make = Effect.gen(function* () {
 	 * how it ended. A system bot's turn has no reply, so there is nothing to
 	 * announce.
 	 */
-	const endRun = (turnId: string, state: TurnState, userMessage: UserText, finishedAt: Date) =>
+	const endRun = (
+		turnId: string,
+		state: TurnState,
+		userMessage: UserText,
+		finishedAt: Date,
+		closedBecause: ApprovalClosureReason = state.status === "failed" ? "replyFailed" : "botStopped",
+	) =>
 		Effect.gen(function* () {
 			const ended = endedAs(state);
 			const [reply] = yield* query((db) =>
@@ -450,7 +473,12 @@ export const make = Effect.gen(function* () {
 					db.update(message).set({ status: ended.state }).where(eq(message.id, reply.messageId)),
 				);
 			}
-			yield* toolCalls.abandonUnfinished([turnId], userMessage);
+			yield* toolCalls.abandonUnfinished([turnId], {
+				userMessage,
+				closedBecause: state.endRequested
+					? closureByTurnEndRequest[state.endRequested]
+					: closedBecause,
+			});
 			if (reply) {
 				yield* emit([endAnnouncement({ turnId, finishedAt, ...reply }, ended)]);
 			}
@@ -459,13 +487,19 @@ export const make = Effect.gen(function* () {
 
 	const abandon = (
 		locked: { id: string; state: TurnState },
-		{ handOnSteers, ...outcome }: Abandonment,
+		{ handOnSteers, closedBecause, ...outcome }: Abandonment,
 	) =>
 		Effect.gen(function* () {
 			const decided = transition(locked.state, TurnEvent.Abandon(outcome));
 			if (decided._tag !== "Next" || decided.followUp?._tag !== "End") return undefined;
 			const writtenAt = yield* write(locked.id, decided.state, {}, { handOnSteers });
-			return yield* endRun(locked.id, decided.state, decided.followUp.userMessage, writtenAt);
+			return yield* endRun(
+				locked.id,
+				decided.state,
+				decided.followUp.userMessage,
+				writtenAt,
+				closedBecause,
+			);
 		});
 
 	/** Locks the turn found by `condition` and asks the lifecycle what `event` makes of it. */
@@ -558,10 +592,11 @@ export const make = Effect.gen(function* () {
 			const draft = draftOf(locked.checkpoint);
 			yield* writeReply(reply, draft, "cancelled");
 			const finishedAt = yield* write(locked.id, decided.state);
-			yield* toolCalls.abandonUnfinished(
-				[locked.id],
-				unfinishedCallsMessage(locked.state.endRequested),
-			);
+			const request = locked.state.endRequested;
+			yield* toolCalls.abandonUnfinished([locked.id], {
+				userMessage: unfinishedCallsMessage(request),
+				closedBecause: request ? closureByTurnEndRequest[request] : "botStopped",
+			});
 			yield* emit([
 				ChatEvent.TurnInterrupted({
 					chatId: reply.chatId,
@@ -670,6 +705,7 @@ export const make = Effect.gen(function* () {
 				decided.state,
 				decided.followUp.userMessage,
 				writtenAt,
+				"automationRunEnded",
 			);
 			return notRunnable(reason, ended);
 		});
@@ -699,6 +735,78 @@ export const make = Effect.gen(function* () {
 	const draftOf = (checkpoint: TurnCheckpoint | undefined): ReplyDraft =>
 		checkpoint?.reply ?? emptyReply;
 
+	const openFirstReply = (request: ReplyTurnRequest) =>
+		Effect.gen(function* (): Effect.fn.Return<OpenedReplyTurn, never, Database | Transaction> {
+			const replyValues = {
+				chatId: request.chatId,
+				authorBotId: request.botId,
+				status: "writing" as const,
+				parts: [],
+				content: "",
+			};
+			// An interview starts with the reply itself, so it has to exist
+			// before the turn can reference it as its trigger.
+			if (request.reason === "interview") {
+				yield* query((db) =>
+					db.insert(message).values({ ...replyValues, id: request.triggerMessageId }),
+				);
+			}
+			const turnId = yield* insertTurn(request);
+			const replyIdentity = { turnId, retryKey: turnId };
+			const created = yield* query((db) =>
+				request.reason === "interview"
+					? db
+							.update(message)
+							.set(replyIdentity)
+							.where(eq(message.id, request.triggerMessageId))
+							.returning()
+					: db
+							.insert(message)
+							.values({ ...replyValues, ...replyIdentity })
+							.returning(),
+			).pipe(Effect.flatMap(writtenRow("message")));
+			const reply = toMessage(created, request.author);
+			yield* announceStart(request, turnId, reply);
+			return { _tag: "Opened", turnId, reply };
+		});
+
+	const resumeReply = (turnId: string, author: ReplyTurnRequest["author"]) =>
+		Effect.gen(function* (): Effect.fn.Return<OpenedReplyTurn, never, Database | Transaction> {
+			const [found] = yield* query((db) =>
+				db.select().from(message).where(eq(message.turnId, turnId)).limit(1),
+			);
+			if (!found) return yield* Effect.die(new Error("A running turn has no reply message"));
+			return {
+				_tag: "Opened",
+				turnId,
+				reply: toMessage(found, author),
+			};
+		});
+
+	const restartReply = (turnId: string, request: ReplyTurnRequest) =>
+		Effect.gen(function* (): Effect.fn.Return<OpenedReplyTurn, never, Database | Transaction> {
+			const [retried] = yield* query((db) =>
+				db
+					.update(message)
+					.set({ status: "writing", parts: [], content: "" })
+					.where(eq(message.turnId, turnId))
+					.returning(),
+			);
+			if (!retried) {
+				return yield* Effect.die(new Error("A turn being run again has no reply message"));
+			}
+			// The reply starts again, so the calls its last run made go with its
+			// parts, and the files it attached with them.
+			yield* toolCalls.forgetReply(retried.id);
+			yield* files.removeReplyAttachments({
+				chatId: retried.chatId,
+				messageId: retried.id,
+			});
+			const reply = toMessage(retried, request.author);
+			yield* announceStart(request, turnId, reply);
+			return { _tag: "Opened", turnId, reply };
+		});
+
 	return Service.of({
 		ask: (request) => operation("ask", transaction(ask(request))),
 		openReplyTurn: (request) =>
@@ -724,6 +832,7 @@ export const make = Effect.gen(function* () {
 								(yield* abandon(retry, {
 									status: "cancelled",
 									userMessage: TURN_CANCELLED,
+									closedBecause: "chatUnavailable",
 									handOnSteers: false,
 								}));
 							return notRunnable("The chat is unavailable", ended);
@@ -733,73 +842,12 @@ export const make = Effect.gen(function* () {
 						yield* lockOpening(request);
 						const existing = yield* lockedTurn(onTrigger(request));
 						if (refused === "automationEnded") return yield* endForEndedAutomation(existing);
-						if (!existing) {
-							const replyValues = {
-								chatId: request.chatId,
-								authorBotId: request.botId,
-								status: "writing" as const,
-								parts: [],
-								content: "",
-							};
-							// An interview starts with the reply itself, so it has to exist
-							// before the turn can reference it as its trigger.
-							if (request.reason === "interview") {
-								yield* query((db) =>
-									db.insert(message).values({ ...replyValues, id: request.triggerMessageId }),
-								);
-							}
-							const turnId = yield* insertTurn(request);
-							const replyIdentity = { turnId, retryKey: turnId };
-							const created = yield* query((db) =>
-								request.reason === "interview"
-									? db
-											.update(message)
-											.set(replyIdentity)
-											.where(eq(message.id, request.triggerMessageId))
-											.returning()
-									: db
-											.insert(message)
-											.values({ ...replyValues, ...replyIdentity })
-											.returning(),
-							).pipe(Effect.flatMap(writtenRow("message")));
-							const reply = toMessage(created, request.author);
-							yield* announceStart(request, turnId, reply);
-							return { _tag: "Opened", turnId, reply };
-						}
+						if (!existing) return yield* openFirstReply(request);
 						const reopened = yield* reopen(existing, request.executionId);
 						if (reopened._tag === "NotRunnable") return reopened;
-						if (reopened.followUp?._tag === "Resume") {
-							const [found] = yield* query((db) =>
-								db.select().from(message).where(eq(message.turnId, existing.id)).limit(1),
-							);
-							if (!found)
-								return yield* Effect.die(new Error("A running turn has no reply message"));
-							return {
-								_tag: "Opened",
-								turnId: existing.id,
-								reply: toMessage(found, request.author),
-							};
-						}
-						const [retried] = yield* query((db) =>
-							db
-								.update(message)
-								.set({ status: "writing", parts: [], content: "" })
-								.where(eq(message.turnId, existing.id))
-								.returning(),
-						);
-						if (!retried) {
-							return yield* Effect.die(new Error("A turn being run again has no reply message"));
-						}
-						// The reply starts again, so the calls its last run made go with its
-						// parts, and the files it attached with them.
-						yield* toolCalls.forgetReply(retried.id);
-						yield* files.removeReplyAttachments({
-							chatId: retried.chatId,
-							messageId: retried.id,
-						});
-						const reply = toMessage(retried, request.author);
-						yield* announceStart(request, existing.id, reply);
-						return { _tag: "Opened", turnId: existing.id, reply };
+						if (reopened.followUp?._tag === "Resume")
+							return yield* resumeReply(existing.id, request.author);
+						return yield* restartReply(existing.id, request);
 					}),
 				),
 			),
@@ -857,7 +905,7 @@ export const make = Effect.gen(function* () {
 								({ approvalId }) => approvalId,
 							);
 							const decided = yield* toolCalls.decisions(locked.id, waitingOn);
-							if (waitingOn.some((approvalId) => decided.get(approvalId) === "pending")) {
+							if (waitingOn.some((approvalId) => decided.get(approvalId)?.status === "pending")) {
 								if (executionChanged) {
 									yield* writeCheckpoint(locked.id, {
 										...resumedCheckpoint,
@@ -1042,22 +1090,10 @@ export const make = Effect.gen(function* () {
 					(stored) =>
 						transaction(
 							Effect.gen(function* () {
-								// Locked, as ending the turn locks it: a call still running when the
-								// turn was cancelled finds it ended, and shares nothing.
-								const [running] = yield* query((db) =>
-									db
-										.select({ id: turn.id })
-										.from(turn)
-										.where(
-											and(
-												eq(turn.id, reply.turnId),
-												eq(turn.status, "running"),
-												eq(turn.executionNumber, reply.executionNumber),
-											),
-										)
-										.for("update"),
-								);
-								if (!running) return yield* new ReplyEnded();
+								yield* holdTurnForToolWrite(
+									executionFence(reply.turnId, reply.executionNumber),
+									"running",
+								).pipe(Effect.mapError(() => new ReplyEnded()));
 								const attached = yield* files.attachToReply(stored);
 								const carried = yield* files.replyAttachments(reply.messageId);
 								yield* emit([
@@ -1074,7 +1110,7 @@ export const make = Effect.gen(function* () {
 			),
 		replyFiles: (reply) => operation("replyFiles", files.replyAttachments(reply.messageId)),
 
-		suspend: (runsTurn, admitted, approvals, bound) =>
+		suspend: (runsTurn, admitted, approvals) =>
 			operation(
 				"suspend",
 				transaction(
@@ -1097,7 +1133,12 @@ export const make = Effect.gen(function* () {
 						const checkpoint: TurnCheckpoint = {
 							...earlier,
 							reply,
-							approvals: [...bound],
+							approvals: approvals.map(({ approvalId, sdkToolCallId, tool, binding }) => ({
+								approvalId,
+								toolCallId: sdkToolCallId,
+								tool,
+								binding,
+							})),
 							waited: true,
 						};
 						yield* write(locked.id, decided.state, {
@@ -1239,7 +1280,10 @@ export const make = Effect.gen(function* () {
 								: null;
 						yield* writeReply(reply, draftOf(locked.checkpoint), "failed");
 						yield* write(locked.id, decided.state, { retrying: willRetry, retryAt });
-						yield* toolCalls.abandonUnfinished([locked.id], userMessage);
+						yield* toolCalls.abandonUnfinished([locked.id], {
+							userMessage,
+							closedBecause: "replyFailed",
+						});
 						yield* emit([
 							ChatEvent.TurnFailed({
 								chatId: reply.chatId,
@@ -1295,7 +1339,13 @@ export const make = Effect.gen(function* () {
 								handOnSteers: ending._tag !== "LostReach",
 							},
 						);
-						yield* endRun(locked.id, decided.state, decided.followUp.userMessage, writtenAt);
+						yield* endRun(
+							locked.id,
+							decided.state,
+							decided.followUp.userMessage,
+							writtenAt,
+							ending._tag === "LostReach" ? "chatUnavailable" : undefined,
+						);
 					}),
 				),
 			),
@@ -1405,7 +1455,10 @@ export const make = Effect.gen(function* () {
 								.where(eq(turn.id, turnId)),
 						);
 						if (locked.state.status !== "waiting") return { _tag: "Steered" };
-						const approvalIds = yield* toolCalls.withdrawPending(turnId, STEERED_AWAY);
+						const approvalIds = yield* toolCalls.withdrawPending(turnId, {
+							userMessage: STEERED_AWAY,
+							closedBecause: "newMessage",
+						});
 						// Kept with the turn, so its next step tells the model they were
 						// withdrawn rather than denied.
 						const [kept] = yield* query((db) =>
@@ -1470,7 +1523,12 @@ export const make = Effect.gen(function* () {
 								)
 								.returning({ id: turn.id }),
 						);
-						if (withdrawn) yield* toolCalls.withdrawPending(turnId, userMessage);
+						if (withdrawn) {
+							yield* toolCalls.withdrawPending(turnId, {
+								userMessage,
+								closedBecause: closureByTurnEndRequest[request],
+							});
+						}
 					}),
 				),
 			),
@@ -1541,8 +1599,16 @@ export const layer = layerNoDeps.pipe(Layer.provide([ToolCallStore.layer, ChatFi
 export interface Abandonment {
 	readonly status: "failed" | "cancelled";
 	readonly userMessage: UserText;
+	readonly closedBecause?: "chatUnavailable";
 	readonly handOnSteers?: false;
 }
+
+const closureByTurnEndRequest = {
+	interrupted: "botStopped",
+	run_ended: "automationRunEnded",
+	lost_reach: "chatUnavailable",
+	approval_expired: "approvalExpired",
+} as const satisfies Record<TurnEndRequest, ApprovalClosureReason>;
 
 /**
  * LostEnding tells `endLost` whether the turn failed, lost reach and must
@@ -1569,9 +1635,6 @@ type SteerOutcome =
 /** Whether a turn in `state` takes a steer: it is running or waiting for approvals, and nobody interrupted it. */
 const takesSteers = (state: TurnState) =>
 	(state.status === "running" || state.status === "waiting") && state.endRequested === null;
-
-/** What members are told of the calls a steer withdrew from approval. */
-const STEERED_AWAY = userText`Withdrawn: a new message reached the bot before this was decided`;
 
 /** Where a turn stands for whoever runs a step of it (see `standing`). */
 export type TurnStanding =
@@ -1696,17 +1759,6 @@ const ToolResultOutput = Schema.declare(
 		typeof value === "object" && value !== null && "type" in value,
 );
 
-/** What an approved call must still match when it runs (see `ToolCallStore.ApprovalBinding`). */
-const ApprovalBinding = Schema.Union([
-	Schema.Struct({
-		kind: Schema.Literal("connector"),
-		connectorId: Schema.String,
-		connectorRevision: Schema.Int,
-		remoteToolName: Schema.String,
-	}),
-	Schema.Struct({ kind: Schema.Literal("built-in") }),
-]);
-
 /**
  * A call the suspended turn waits on: the model's call `toolCallId`, to the
  * tool `tool` it waits for approval of, and what that must still match to run.
@@ -1715,9 +1767,8 @@ const CheckpointApproval = Schema.Struct({
 	approvalId: Schema.String,
 	toolCallId: Schema.String,
 	tool: Schema.String,
-	binding: ApprovalBinding,
+	binding: approvalBindingSchema,
 });
-type CheckpointApproval = typeof CheckpointApproval.Type;
 
 /** One of the last step's tool calls, with what the model is given back once it has it. */
 const StepCall = Schema.Struct({
@@ -1914,10 +1965,9 @@ function stateOf(row: {
  * 1. An automation run's settlement lock (`lockAutomationSettlement`), which
  *    settling the run takes before it ends the run's turns (`cancelUnder`),
  *    and admitting work into the run before it opens a turn.
- * 2. The workspace's row: `FOR SHARE` to park calls for approval or decide
- *    them (`underWorkspaceShare`); `FOR NO KEY UPDATE` to change who reaches
- *    what (`underWorkspaceLock`), which then withdraws the approvals of the
- *    turns that lost their chat.
+ * 2. The workspace's row: `FOR SHARE` to park calls for approval, ordered
+ *    with deletion, which holds the row `FOR NO KEY UPDATE` until it has
+ *    withdrawn approvals for the work it deletes.
  * 3. Each bot's turns, bot by bot in bot-id order: the opening of the bot's
  *    turns in the chat (`lockOpening`), then its turn rows in turn-id order.
  *    A tool call's row is locked only while its turn's row is held, so it
@@ -2027,16 +2077,30 @@ function replyParts(reply: ReplyDraft): StoredMessagePart[] {
 	];
 }
 
-/**
- * Records that the message `messageId` joined the turn of `joined.botId` on
- * `joined.triggerMessageId`, rather than get one of its own, so that turn
- * reads up to it (see `Collaboration.readingLimitOf`). The turns own
- * this write, as it is part of how a turn reads the chat.
- */
-export const recordJoin = (messageId: string, joined: JoinedTurn) =>
-	query((db) =>
-		db
-			.update(message)
-			.set({ joinedTurns: sql`${message.joinedTurns} || ${JSON.stringify([joined])}::jsonb` })
-			.where(eq(message.id, messageId)),
-	).pipe(Effect.asVoid);
+/** recordTurnProjectGrant saves newly gained reach in the transaction that grants it. */
+export const recordTurnProjectGrant = (principal: Principal, projectId: string) =>
+	Effect.gen(function* () {
+		if (
+			principal._tag !== "BotForAsker" ||
+			principal.bounds.kind !== "member" ||
+			!principal.admission
+		)
+			return;
+		yield* Transaction;
+		const admitted: AdmittedProject = {
+			project: { defaultOf: null },
+			inProject: true,
+			memberReaches: true,
+			botReaches: true,
+		};
+		yield* query((db) =>
+			db
+				.update(turn)
+				.set({
+					admission: sql`jsonb_set(${turn.admission}, '{projectGrants}',
+						coalesce(${turn.admission} -> 'projectGrants', '{}'::jsonb)
+						|| jsonb_build_object(${projectId}::text, ${JSON.stringify(admitted)}::jsonb))`,
+				})
+				.where(fenced(executionFence(principal.turn, principal.executionNumber))),
+		);
+	});

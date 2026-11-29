@@ -33,6 +33,7 @@ import {
 import { and, asc, eq, gt, sql } from "drizzle-orm";
 import { Context, DateTime, Duration, Effect, Layer } from "effect";
 import { pauseDepartingMembersAutomations } from "../../chats/automations/store.ts";
+import { Turns } from "../../chats/turns/turns.ts";
 import { ProjectComputers } from "../../computers/project-computers.ts";
 import {
 	afterCommit,
@@ -62,6 +63,7 @@ import type {
 } from "../../proofs/membership-changes.ts";
 import type { Named } from "../../proofs/proof.ts";
 import { workspacePermissionsShown } from "../../proofs/shown-permissions.ts";
+import type { HoldsWorkspaceLock } from "../../proofs/workspace-lock.ts";
 import type { CanManageWorkspace, CanReadWorkspace } from "../../proofs/workspace-permissions.ts";
 import { MemberSignIns } from "../../providers/member-sign-ins.ts";
 import { offeredModels } from "../../providers/model-providers/model-provider-reads.ts";
@@ -118,9 +120,12 @@ export interface Interface {
 	 * Takes the member out. Their Personal Assistants, pins and project
 	 * memberships go with them, and so does what signs in as them (see
 	 * `MemberSignIns`); nobody is removed while a model provider signs in with
-	 * their subscription. A proof of a role change is a defect here.
+	 * their subscription. Approvals their Personal Assistants are waiting for
+	 * are withdrawn first, since they were the only one who could decide them.
+	 * A proof of a role change is a defect here.
 	 */
 	readonly beginRemoval: <P, W, U>(
+		lock: HoldsWorkspaceLock<P, W>,
 		canChange: CanChangeMembership<P, W, U>,
 	) => Effect.Effect<MembershipDeparture, SubscriptionInUse, Transaction>;
 	/**
@@ -128,6 +133,7 @@ export interface Interface {
 	 * they have handed ownership over.
 	 */
 	readonly beginLeaving: <P, W>(
+		lock: HoldsWorkspaceLock<P, W>,
 		canLeave: CanLeaveWorkspace<P, W>,
 	) => Effect.Effect<MembershipDeparture, OwnerStays | SubscriptionInUse, Transaction>;
 	readonly finishRemoval: <W, J>(
@@ -204,6 +210,7 @@ export const make = Effect.gen(function* () {
 	const memberSignIns = yield* MemberSignIns.Service;
 	const ids = yield* Ids.Service;
 	const outbox = yield* EventOutbox.Service;
+	const withdrawals = yield* Turns.ApprovalWithdrawals.Service;
 
 	/** Records, in the transaction that changed it, that `memberId`'s place in the workspace changed. */
 	const membershipChanged = (workspaceId: string, memberId: string) =>
@@ -233,7 +240,10 @@ export const make = Effect.gen(function* () {
 			yield* membershipChanged(workspaceId, memberId);
 		});
 
-	const recordDeparture = (departing: { workspaceId: string; memberId: string }) =>
+	const recordDeparture = <P, W>(
+		lock: HoldsWorkspaceLock<P, W>,
+		departing: { workspaceId: string; memberId: string },
+	) =>
 		Effect.gen(function* () {
 			const { workspaceId, memberId } = departing;
 			// A concurrent first provision needs a foreign-key lock on this membership.
@@ -249,6 +259,8 @@ export const make = Effect.gen(function* () {
 			for (const assistant of assistants) {
 				yield* projects.markDeleting(workspaceId, assistant.id);
 			}
+			// Before the membership goes, taking the assistants' turns with it.
+			yield* withdrawals.afterDeletionStarts(lock);
 			if (yield* anyHasComputer(workspaceId, assistants)) return { cleanupPending: true };
 			yield* deleteMembership(departing);
 			return { cleanupPending: false };
@@ -438,7 +450,7 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		beginRemoval: (canChange) =>
+		beginRemoval: (lock, canChange) =>
 			operation(
 				"beginRemoval",
 				Effect.gen(function* () {
@@ -450,18 +462,18 @@ export const make = Effect.gen(function* () {
 						workspaceId: canChange.workspace.value,
 						memberId: canChange.member.value,
 					};
-					return yield* recordDeparture(removed);
+					return yield* recordDeparture(lock, removed);
 				}),
 			),
 
-		beginLeaving: (canLeave) =>
+		beginLeaving: (lock, canLeave) =>
 			operation(
 				"beginLeaving",
 				Effect.gen(function* () {
 					yield* Transaction;
 					if (canLeave.role === "owner") return yield* new OwnerStays();
 					const leaving = { workspaceId: canLeave.workspace.value, memberId: canLeave.member };
-					return yield* recordDeparture(leaving);
+					return yield* recordDeparture(lock, leaving);
 				}),
 			),
 
@@ -762,6 +774,7 @@ export const layer = layerNoDeps.pipe(
 		ModelProviderStore.layer,
 		ProjectStore.layer,
 		MemberSignIns.layer,
+		Turns.ApprovalWithdrawals.layer,
 	]),
 );
 

@@ -1,10 +1,13 @@
+import type { ConnectorToolsUnavailable } from "@sugabots/contracts/errors/connectors";
+import { ApprovalRefused } from "@sugabots/contracts/errors/proofs";
 import type { InputOf } from "@sugabots/contracts/operations";
 import { Effect } from "effect";
+import type { OfferedTool } from "../chats/tools/connector-catalog.ts";
 import { Turns } from "../chats/turns/turns.ts";
 import { transaction } from "../database/database.ts";
-import type { Call } from "../operations/operation.ts";
+import type { Call, ResolvedTargets } from "../operations/operation.ts";
 import type { Principal } from "../principal.ts";
-import { proveConnectorApproved } from "./approved.ts";
+import { needsConnectorApprovalTargets, proveConnectorApproved } from "./approved.ts";
 import { proveCanUseConnector } from "./can-use-connector.ts";
 import type { Named } from "./proof.ts";
 import type { RunsTurn } from "./runs-turn.ts";
@@ -14,14 +17,37 @@ export const proveConnectorCall = <P, T, K, X, I>(
 	connector: Named<K, string>,
 	calling: Named<X, Call>,
 	input: Named<I, InputOf<"connectors.callTool">>,
-	listed: Parameters<typeof proveCanUseConnector>[3],
+	listed:
+		| (NonNullable<Parameters<typeof proveCanUseConnector>[3]> & {
+				resolveApprovalTargets?: OfferedTool["resolveApprovalTargets"];
+		  })
+		| undefined,
+	listingError?: ConnectorToolsUnavailable,
 ) =>
-	transaction(
-		Effect.gen(function* () {
-			yield* Turns.holdTurnForToolWrite(running);
-			const acting: Named<P, Principal> = running.principal;
-			const use = yield* proveCanUseConnector(acting, connector, input.value.tool, listed);
-			const approved = yield* proveConnectorApproved(acting, calling, input, running.turn, use);
-			return { use, approved };
-		}),
-	);
+	Effect.gen(function* () {
+		const acting: Named<P, Principal> = running.principal;
+		const proveUse = proveCanUseConnector(acting, connector, input.value.tool, listed);
+		const resolve = listed?.resolveApprovalTargets;
+		let resolvedTargets: ResolvedTargets | null | undefined;
+		const call = calling.value;
+		const planning = call.kind === "approvalCheck" && call.deferConnectorTargets;
+		if (resolve && !planning) {
+			resolvedTargets = null;
+			if (yield* needsConnectorApprovalTargets(running.turn.value, call)) {
+				const use = yield* proveUse;
+				if (use.access === "off") return yield* new ApprovalRefused();
+				resolvedTargets = yield* resolve(input.value.arguments);
+			}
+		}
+		return yield* transaction(
+			Effect.gen(function* () {
+				yield* Turns.holdTurnForToolWrite(running);
+				const use = yield* proveUse;
+				const approved = yield* proveConnectorApproved(acting, calling, input, running.turn, use, {
+					resolvedTargets,
+					listingError,
+				});
+				return { use, approved };
+			}),
+		);
+	});

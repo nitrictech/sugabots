@@ -11,7 +11,14 @@ import {
 } from "../database/schema.ts";
 import { isUuid } from "../ids/ids.ts";
 import type { Principal } from "../principal.ts";
-import { decideReach, type ProjectFacts, type ReachedAs, reachFacts, whoActs } from "./facts.ts";
+import {
+	decideReach,
+	type ProjectFacts,
+	type ReachedAs,
+	reachFacts,
+	useTurnAdmission,
+	whoActs,
+} from "./facts.ts";
 import type { IsMember } from "./is-member.ts";
 import { defineProof, type Named, type Proof } from "./proof.ts";
 import { proveReachesChat } from "./reaches-chat.ts";
@@ -46,6 +53,17 @@ export const proveReachesFileInChat = <P, C, F>(
 	isUuid(chat.value)
 		? proveFileWhere(principal, fileId, eq(file.chatId, chat.value))
 		: Effect.fail(new ResourceHidden({ resource: "file" }));
+
+/**
+ * Whether the file `fileId`, which a parked call was asked to change, has
+ * since been deleted: nobody sees it any more, whatever their reach.
+ */
+export const fileWasDeleted = (fileId: string) =>
+	isUuid(fileId)
+		? query((db) =>
+				db.select({ id: file.id }).from(file).where(eq(file.id, fileId.toLowerCase())).limit(1),
+			).pipe(Effect.map((found) => found.length === 0))
+		: Effect.succeed(false);
 
 export const proveReachesWrittenFile = <P, F>(
 	principal: Named<P, Principal>,
@@ -84,7 +102,7 @@ const proveFileWhere = <P, F>(
 			file: fileId,
 			chat: found.chat,
 			workspace: facts.project.workspace,
-			project: facts.project,
+			project: useTurnAdmission(acting, facts).project,
 			as: decision.as,
 		});
 		return proof;

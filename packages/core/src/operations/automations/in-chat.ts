@@ -1,9 +1,8 @@
 import type { Automation, AutomationTrigger } from "@sugabots/contracts";
 import { automationsContracts } from "@sugabots/contracts/operations/automations";
 import { Effect } from "effect";
-import type { RoutineInput } from "../../chats/automations/automation.ts";
 import { ProjectAutomations } from "../../chats/automations/project-automations.ts";
-import { approvalRule, proveApproved } from "../../proofs/approved.ts";
+import { approvalRule, proveApproved, proveApprovedAsResolved } from "../../proofs/approved.ts";
 import { automationProject } from "../../proofs/automation-in-turn.ts";
 import { proveCanManageProject } from "../../proofs/project-permissions.ts";
 import { named } from "../../proofs/proof.ts";
@@ -59,20 +58,15 @@ export const createWithRoutine = defineOperation(
 						const canManage = yield* proveCanManageProject(
 							yield* proveReachesProject(principal, project),
 						);
-						const approved = yield* proveApproved(
+						const approved = yield* proveApprovedAsResolved(
 							principal,
 							call,
 							approvalRule("automations.createWithRoutine"),
 							approvedInput,
+							{ routineTimeZone: place.timeZone },
 							project,
 						);
-						const { name, instructions, routineExpression } = input;
-						const created = yield* automations.createWithRoutine(
-							canManage,
-							approved,
-							{ name, instructions },
-							cronRoutine(routineExpression, place.timeZone),
-						);
+						const created = yield* automations.createWithRoutine(canManage, approved);
 						return { automation: showAutomation(created) };
 					}),
 			);
@@ -100,28 +94,27 @@ export const updateInChat = defineOperation(
 							automation,
 						);
 						const canManage = yield* proveCanManageProject(reach);
-						const approved = yield* proveApproved(
-							principal,
-							call,
-							approvalRule("automations.updateInChat"),
-							approvedInput,
-							project,
-							automation,
-						);
-						const { name, instructions, paused, routineExpression } = input;
+						const rule = approvalRule("automations.updateInChat");
+						const approved =
+							approvedInput.value.routineExpression === undefined
+								? yield* proveApproved(principal, call, rule, approvedInput, project, automation)
+								: yield* proveApprovedAsResolved(
+										principal,
+										call,
+										rule,
+										approvedInput,
+										{
+											automationRoutineId: yield* automations.findSoleRoutineId(target),
+											routineTimeZone: place.timeZone,
+										},
+										project,
+										automation,
+									);
 						const updated = yield* automations.updateInChat(
 							canManage,
 							automation,
 							target,
 							approved,
-							{
-								name,
-								instructions,
-								state: paused === undefined ? undefined : paused ? "paused" : "enabled",
-							},
-							routineExpression === undefined
-								? undefined
-								: cronRoutine(routineExpression, place.timeZone),
 						);
 						return { automation: showAutomation(updated) };
 					}),
@@ -148,10 +141,6 @@ const showAutomationAt = (place: {
 			settingsUrl: `${webAppUrl}${automationsPagePath(settingsPage, automation.id)}`,
 		});
 	});
-
-function cronRoutine(expression: string, timezone: string): RoutineInput {
-	return { kind: "routine", schedule: { repeat: "cron", expression }, timezone };
-}
 
 function triggerSummary(trigger: AutomationTrigger) {
 	switch (trigger.kind) {

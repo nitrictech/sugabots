@@ -21,17 +21,63 @@ export class ToolApprovalNotFound
 	}
 }
 
-/** Somebody decided the tool call first, and the first decision recorded stands. */
+export const approvalSettingsChangeSchema = Schema.Literals([
+	"briefDestinationChanged",
+	"briefRecipientHasNoModel",
+	"automationRoutineChanged",
+	"automationRoutineTimeZoneChanged",
+	"automationRemoved",
+	"botCanNoLongerJoinProject",
+	"botCanNoLongerLeadProject",
+	"connectorChanged",
+	"connectorOff",
+	"fileDeleted",
+	"projectCannotBeJoined",
+	"toolSwitchedOff",
+]);
+
+/** The approval was already decided or its call changed before it could be allowed. */
 export class ToolApprovalConflict
-	extends Schema.TaggedError<ToolApprovalConflict>()("ToolApprovalConflict", {})
+	extends Schema.TaggedError<ToolApprovalConflict>()("ToolApprovalConflict", {
+		reason: Schema.optional(approvalSettingsChangeSchema),
+	})
 	implements DomainError
 {
 	readonly isRetryable = false;
 	override readonly [ErrorReporter.severity] = "Info" as const;
 	override get message() {
-		return "The tool call was already decided";
+		return this.reason
+			? `The tool approval was invalidated: ${this.reason}`
+			: "The tool call was already decided";
 	}
 	get userMessage() {
-		return userText`That tool approval has already been decided`;
+		switch (this.reason) {
+			case "briefDestinationChanged":
+				return userText`This approval was closed because the chat the bot wanted to start changed.`;
+			case "briefRecipientHasNoModel":
+				return userText`This approval was closed because the bot it would brief has no model chosen.`;
+			case "automationRoutineChanged":
+				return userText`This approval was closed because the automation's routine changed.`;
+			case "automationRoutineTimeZoneChanged":
+				return userText`This approval was closed because the workspace time zone changed. Ask the bot to try again.`;
+			case "automationRemoved":
+				return userText`This approval was closed because the automation was removed.`;
+			case "botCanNoLongerJoinProject":
+				return userText`This approval was closed because that bot can't join the project. Add a public bot instead.`;
+			case "botCanNoLongerLeadProject":
+				return userText`This approval was closed because that bot can't lead the new project. Choose a different lead bot.`;
+			case "connectorChanged":
+				return userText`This approval was closed because the connector or its tool settings changed.`;
+			case "connectorOff":
+				return userText`This approval was closed because the connector or its tool is now off.`;
+			case "fileDeleted":
+				return userText`This approval was closed because the file was deleted.`;
+			case "projectCannotBeJoined":
+				return userText`This approval was closed because the project was deleted or can no longer be joined.`;
+			case "toolSwitchedOff":
+				return userText`This approval was closed because the tool is now off.`;
+			default:
+				return userText`That tool approval has already been decided`;
+		}
 	}
 }

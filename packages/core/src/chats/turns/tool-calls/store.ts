@@ -3,8 +3,8 @@ export * as ToolCallStore from "./store.ts";
 import { isDeepStrictEqual } from "node:util";
 import type { FileWritten, JsonValue, ToolApprovalStatus, ToolCallPart } from "@sugabots/contracts";
 import { ApprovalRefused } from "@sugabots/contracts/errors/proofs";
-import type { UserText } from "@sugabots/errors";
-import { and, desc, eq, exists, inArray, isNotNull, type SQL, sql } from "drizzle-orm";
+import { type UserText, userText } from "@sugabots/errors";
+import { and, desc, eq, inArray, isNotNull, type SQL, sql } from "drizzle-orm";
 import { Context, DateTime, Effect, Layer } from "effect";
 import {
 	type Database,
@@ -16,21 +16,21 @@ import {
 } from "../../../database/database.ts";
 import {
 	chat,
-	connector,
 	member,
 	message,
-	projectBot,
 	type ToolCallRow,
 	toolCall,
 	turn,
 } from "../../../database/schema.ts";
+import type { ResolvedTargets } from "../../../operations/operation.ts";
+import { checkConnectorCallSettings } from "../../../proofs/can-use-connector.ts";
 import type { RunsTurn } from "../../../proofs/runs-turn.ts";
 import { processLayer, Tier } from "../../../tiers.ts";
 import { ChatEvents } from "../../chat-events.ts";
 import { ChatEvent, type ToolCallChange } from "../../events.ts";
 import { toToolCallPart } from "../../store/tool-calls.ts";
 import { withImagesCounted } from "../../tools/images.ts";
-import { decodeRecordedBuiltInInput } from "../../tools/recorded-input.ts";
+import { asRecordedJson, sameRecordedInput } from "../../tools/recorded-input.ts";
 import {
 	type FencedProof,
 	type FenceRefusal,
@@ -38,12 +38,14 @@ import {
 	holdTurnForToolWrite,
 } from "../fence.ts";
 import { mayRunTools } from "../lifecycle.ts";
+import type { ApprovalBinding } from "../loop-values.ts";
 import { WorkAdmission } from "../work-admission.ts";
 import {
 	APPROVAL_NO_LONGER_APPLIES,
 	type ApprovalDecision,
 	INTERRUPTED_CALL,
 	isFinished,
+	type ToolCallAbandonment,
 	ToolCallEvent,
 	type ToolCallState,
 	transition,
@@ -159,7 +161,7 @@ export interface Interface {
 	readonly decisions: (
 		turnId: string,
 		approvalIds: readonly string[],
-	) => Effect.Effect<ReadonlyMap<string, ToolApprovalStatus>>;
+	) => Effect.Effect<ReadonlyMap<string, { status: ToolApprovalStatus; error: UserText | null }>>;
 	/**
 	 * Fails these turns' unfinished calls, denying pending approvals, for turns
 	 * that ended before their tools returned. `userMessage` is what members are
@@ -167,17 +169,19 @@ export interface Interface {
 	 */
 	readonly abandonUnfinished: (
 		turnIds: readonly string[],
-		userMessage: UserText,
+		ending: ToolCallAbandonment,
 	) => Effect.Effect<void>;
 	/**
 	 * Withdraws the approvals the turn `turnId` waits for that nobody has
 	 * decided, as its asker's steer does: each such call ends unmade, telling
-	 * members `userMessage`, and announces it. A call already allowed is left
+	 * members `userMessage`, and announces it. Passing an approval id
+	 * withdraws only that approval. A call already allowed is left
 	 * for the turn to make. Says which approvals it withdrew.
 	 */
 	readonly withdrawPending: (
 		turnId: string,
-		userMessage: UserText,
+		ending: ToolCallAbandonment,
+		approvalId?: string,
 	) => Effect.Effect<readonly string[]>;
 	/** Forgets a reply's calls, for a retry that starts the reply again. */
 	readonly forgetReply: (messageId: string) => Effect.Effect<void>;
@@ -207,6 +211,7 @@ export const make = Effect.gen(function* () {
 				.set({
 					status: next.status,
 					approvalStatus: next.approvalStatus,
+					approvalClosedBecause: next.approvalClosedBecause,
 					decidedById: next.decidedById,
 					output: next.output,
 					error: next.error,
@@ -242,7 +247,7 @@ export const make = Effect.gen(function* () {
 									atOffset: input.atOffset,
 									writeOrDelete: input.writeOrDelete,
 									...bindingColumns(input.binding),
-									executionInput: executionJson(input.input),
+									executionInput: asRecordedJson(input.input),
 									sentInExecution: runsTurn.execution,
 									startedAt,
 								})
@@ -334,7 +339,10 @@ export const make = Effect.gen(function* () {
 							and(eq(toolCall.id, callId), eq(toolCall.turnId, runsTurn.turn.value)),
 						);
 						if (!row) return undefined;
-						const interrupted = yield* apply(row, ToolCallEvent.Abandon({ userMessage }));
+						const interrupted = yield* apply(
+							row,
+							ToolCallEvent.Abandon({ userMessage, closedBecause: "replyFailed" }),
+						);
 						if (!interrupted) return undefined;
 						yield* emit([ChatEvent.ToolCallFinished(toolCallChange(interrupted))]);
 						return toToolCallPart(interrupted);
@@ -395,11 +403,12 @@ export const make = Effect.gen(function* () {
 													approvalStatus: "pending" as const,
 													approvalReason: approval.reason ?? null,
 													approvalComputerProjectId: approval.computerProjectId ?? null,
+													approvalResolvedTargets: approval.resolvedTargets ?? null,
 													approvalConnectorAccess: approval.connectorAccess ?? null,
 													approvalAskedAt: askedAt,
 													...bindingColumns(approval.binding),
 													input: boundedJson(approval.input),
-													executionInput: executionJson(approval.input),
+													executionInput: asRecordedJson(approval.input),
 													status: "awaiting_approval" as const,
 													writeOrDelete: approval.writeOrDelete,
 													atOffset: approval.atOffset,
@@ -417,16 +426,19 @@ export const make = Effect.gen(function* () {
 									eq(toolCall.status, "running"),
 								),
 							);
-							if (!row || !sameCallAsApproved(row, approval))
+							if (!row || !sameCallForApproval(row, approval))
 								return yield* Effect.die(new Error("Tool call cannot be reopened for approval"));
 							const updated = yield* query((db) =>
 								db
 									.update(toolCall)
 									.set({
 										approvalId: approval.approvalId,
+										...bindingColumns(approval.binding),
 										approvalStatus: "pending",
+										approvalClosedBecause: null,
 										approvalReason: approval.reason ?? null,
 										approvalComputerProjectId: approval.computerProjectId ?? null,
+										approvalResolvedTargets: approval.resolvedTargets ?? null,
 										approvalConnectorAccess: approval.connectorAccess ?? null,
 										approvalAskedAt: askedAt,
 										decidedById: null,
@@ -507,8 +519,6 @@ export const make = Effect.gen(function* () {
 							db
 								.select({
 									messageId: message.id,
-									workspaceId: chat.workspaceId,
-									botId: turn.botId,
 									status: turn.status,
 									endRequested: turn.endRequested,
 								})
@@ -530,50 +540,29 @@ export const make = Effect.gen(function* () {
 						);
 						// Every call bound to an approval was parked for a member to allow first.
 						if (!row) return { _tag: "NoPendingApproval" };
-						const refuse = (reason: string) =>
-							Effect.gen(function* () {
-								const failed = yield* apply(
-									row,
-									ToolCallEvent.Abandon({ userMessage: APPROVAL_NO_LONGER_APPLIES }),
-								);
-								if (failed) yield* emit([ChatEvent.ToolCallFinished(toolCallChange(failed))]);
-								return refusedExecution(reason);
-							});
 						const { binding } = input;
 						if (binding.kind === "connector") {
-							const [approvedConnector] = yield* query((db) =>
-								db
-									.select({ toolAccess: connector.toolAccess })
-									.from(connector)
-									.where(
-										and(
-											eq(connector.id, binding.connectorId),
-											eq(connector.workspaceId, scope.workspaceId),
-											// The project's or the bot's own: one of the projects it is in.
-											exists(
-												db
-													.select({ projectId: projectBot.projectId })
-													.from(projectBot)
-													.where(
-														and(
-															eq(projectBot.projectId, connector.projectId),
-															eq(projectBot.botId, scope.botId),
-														),
-													),
-											),
-											eq(connector.configurationRevision, binding.connectorRevision),
-										),
-									)
-									.limit(1)
-									.for("update"),
-							);
-							if (!approvedConnector) {
-								return yield* refuse(APPROVED_CONNECTOR_CHANGED);
-							}
-							// Choosing what bots may do with a tool leaves the revision alone, so
-							// a tool somebody turned off after the approval is caught here.
-							if (approvedConnector.toolAccess[binding.remoteToolName] === "off") {
-								return yield* refuse(APPROVED_TOOL_TURNED_OFF);
+							const refusal = yield* checkConnectorCallSettings({
+								...binding,
+								turnId: row.turnId,
+							});
+							if (refusal) {
+								const failed = yield* apply(
+									row,
+									ToolCallEvent.Abandon({
+										userMessage:
+											refusal === "connectorOff"
+												? userText`The tool was not run because the connector or its tool is now off.`
+												: APPROVAL_NO_LONGER_APPLIES,
+										closedBecause: refusal,
+									}),
+								);
+								if (failed) yield* emit([ChatEvent.ToolCallFinished(toolCallChange(failed))]);
+								return refusedExecution(
+									refusal === "connectorOff"
+										? APPROVED_TOOL_TURNED_OFF
+										: APPROVED_CONNECTOR_CHANGED,
+								);
 							}
 						}
 						if (!sameCallAsApproved(row, input)) {
@@ -587,7 +576,7 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		abandonUnfinished: (turnIds, userMessage) =>
+		abandonUnfinished: (turnIds, ending) =>
 			operation(
 				"abandonUnfinished",
 				transaction(
@@ -610,8 +599,11 @@ export const make = Effect.gen(function* () {
 							apply(
 								row,
 								ToolCallEvent.Abandon({
+									...ending,
 									userMessage:
-										row.status === "running" && row.writeOrDelete ? INTERRUPTED_CALL : userMessage,
+										row.status === "running" && row.writeOrDelete
+											? INTERRUPTED_CALL
+											: ending.userMessage,
 								}),
 							),
 						);
@@ -624,7 +616,7 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		withdrawPending: (turnId, userMessage) =>
+		withdrawPending: (turnId, ending, approvalId) =>
 			operation(
 				"withdrawPending",
 				transaction(
@@ -633,12 +625,18 @@ export const make = Effect.gen(function* () {
 							db
 								.select()
 								.from(toolCall)
-								.where(and(eq(toolCall.turnId, turnId), eq(toolCall.approvalStatus, "pending")))
+								.where(
+									and(
+										eq(toolCall.turnId, turnId),
+										eq(toolCall.approvalStatus, "pending"),
+										approvalId === undefined ? undefined : eq(toolCall.approvalId, approvalId),
+									),
+								)
 								.orderBy(toolCall.createdAt, toolCall.id)
 								.for("update"),
 						);
 						const withdrawn = yield* Effect.forEach(pending, (row) =>
-							apply(row, ToolCallEvent.Abandon({ userMessage })),
+							apply(row, ToolCallEvent.Abandon(ending)),
 						);
 						yield* emit(
 							withdrawn.flatMap((row) =>
@@ -658,7 +656,11 @@ export const make = Effect.gen(function* () {
 						approvalIds.length === 0
 							? Effect.succeed([])
 							: db
-									.select({ approvalId: toolCall.approvalId, status: toolCall.approvalStatus })
+									.select({
+										approvalId: toolCall.approvalId,
+										status: toolCall.approvalStatus,
+										error: toolCall.error,
+									})
 									.from(toolCall)
 									.where(
 										and(
@@ -669,8 +671,8 @@ export const make = Effect.gen(function* () {
 					),
 					(rows) =>
 						new Map(
-							rows.flatMap(({ approvalId, status }) =>
-								approvalId && status ? [[approvalId, status] as const] : [],
+							rows.flatMap(({ approvalId, status, error }) =>
+								approvalId && status ? [[approvalId, { status, error }] as const] : [],
 							),
 						),
 				),
@@ -698,20 +700,6 @@ export const APPROVED_CALL_MISMATCH =
 export const APPROVED_CONNECTOR_CHANGED = "The connector's configuration changed after approval";
 export const APPROVED_TOOL_TURNED_OFF = "The tool was turned off after approval";
 
-/**
- * What an approved call must still match when it runs, beyond its tool and
- * input: for a connector's tool, the connector configured as it was when
- * the member allowed it. A built-in tool is the same tool wherever it runs.
- */
-export type ApprovalBinding =
-	| {
-			readonly kind: "connector";
-			readonly connectorId: string;
-			readonly connectorRevision: number;
-			readonly remoteToolName: string;
-	  }
-	| { readonly kind: "built-in" };
-
 /** A tool call a reply asked for, to be parked until a member decides it. */
 export interface PendingToolApproval {
 	id: string;
@@ -724,6 +712,7 @@ export interface PendingToolApproval {
 	input: unknown;
 	reason?: string;
 	computerProjectId?: string | undefined;
+	resolvedTargets?: ResolvedTargets | undefined;
 	connectorAccess?: "allow" | "ask" | undefined;
 	binding: ApprovalBinding;
 	/** Whether the tool may change something, as opposed to one the connector's `ask` holds back. */
@@ -737,14 +726,17 @@ type BeganExecution =
 	| { readonly _tag: "NoPendingApproval" }
 	| { readonly _tag: "Refused"; readonly reason: string };
 
-/**
- * The value as JSON will keep it, cut down when it is too large to store. The
- * round trip through text is what drops `undefined` and anything else JSON
- * cannot carry; the cut keeps the start, which is where a page's title and a
- * result list's first entries are.
- */
+export function inputShownInFull(input: unknown): boolean {
+	return storedJsonText(input).length <= MAX_STORED_JSON_CHARACTERS;
+}
+
+/** The JSON a stored input or output is cut from. */
+function storedJsonText(value: unknown): string {
+	return JSON.stringify(value ?? null) ?? "null";
+}
+
 function boundedJson(value: unknown): JsonValue {
-	const text = JSON.stringify(value ?? null) ?? "null";
+	const text = storedJsonText(value);
 	if (text.length <= MAX_STORED_JSON_CHARACTERS) {
 		return JSON.parse(text);
 	}
@@ -753,11 +745,6 @@ function boundedJson(value: unknown): JsonValue {
 		characters: text.length,
 		preview: text.slice(0, MAX_STORED_JSON_CHARACTERS),
 	};
-}
-
-/** The complete input, as JSON keeps it, for running the call exactly as it was approved. */
-function executionJson(value: unknown): JsonValue {
-	return JSON.parse(JSON.stringify(value ?? null));
 }
 
 export const replayWrittenFile = (fence: FencedProof, toolCallId: string) =>
@@ -817,6 +804,7 @@ function stateOf(row: ToolCallRow): ToolCallState {
 	return {
 		status: row.status,
 		approvalStatus: row.approvalStatus,
+		approvalClosedBecause: row.approvalClosedBecause,
 		decidedById: row.decidedById,
 		output: row.output,
 		error: row.error,
@@ -827,7 +815,20 @@ function refusedExecution(reason: string): BeganExecution {
 	return { _tag: "Refused", reason };
 }
 
-/** sameCallAsApproved reports whether the call about to run is the one a member saw and allowed. */
+/** sameCallForApproval compares the input and tool, even when it needs approval under a new revision. */
+function sameCallForApproval(
+	row: ToolCallRow,
+	input: { tool: string; input: unknown; binding: ApprovalBinding },
+): boolean {
+	const binding = bindingColumns(input.binding);
+	return (
+		row.tool === input.tool &&
+		row.connectorId === binding.connectorId &&
+		row.remoteToolName === binding.remoteToolName &&
+		sameExecutionInput({ ...row, executionInput: row.executionInput ?? row.input }, input.input)
+	);
+}
+
 function sameCallAsApproved(
 	row: ToolCallRow,
 	input: {
@@ -837,16 +838,8 @@ function sameCallAsApproved(
 	},
 ): boolean {
 	return (
-		row.tool === input.tool &&
-		isDeepStrictEqual(
-			{
-				connectorId: row.connectorId,
-				connectorRevision: row.connectorRevision,
-				remoteToolName: row.remoteToolName,
-			},
-			bindingColumns(input.binding),
-		) &&
-		sameExecutionInput({ ...row, executionInput: row.executionInput ?? row.input }, input.input)
+		row.connectorRevision === bindingColumns(input.binding).connectorRevision &&
+		sameCallForApproval(row, input)
 	);
 }
 
@@ -875,15 +868,9 @@ export function sameCallAsSent(
 }
 
 function sameExecutionInput(row: ToolCallRow, input: unknown): boolean {
-	const current = executionJson(input);
-	if (isDeepStrictEqual(row.executionInput, current)) return true;
-	return (
-		row.connectorId === null &&
-		isDeepStrictEqual(
-			executionJson(decodeRecordedBuiltInInput(row.tool, row.executionInput)),
-			current,
-		)
-	);
+	return sameRecordedInput(row.tool, row.executionInput, input, {
+		builtIn: row.connectorId === null,
+	});
 }
 
 /** How a binding is stored on the call: a built-in tool's leaves the connector's columns empty. */

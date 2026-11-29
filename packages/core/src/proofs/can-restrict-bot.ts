@@ -9,6 +9,7 @@ import type { Principal } from "../principal.ts";
 import {
 	administers,
 	type BotRecord,
+	botAtAdmission,
 	botRecord,
 	memberReachesBot,
 	restrictsBot,
@@ -70,7 +71,8 @@ const restrictingAdmin = (
 		if (met.kind === "run") return yield* Effect.fail(forbidden);
 		const { actor } = met;
 		// Admins see every bot, without reaching it.
-		const seen = administers(actor) || memberReachesBot(actor, record);
+		const admitted = botAtAdmission(principal, record);
+		const seen = administers(actor) || (admitted && memberReachesBot(actor, admitted));
 		if (!seen) return yield* Effect.fail(hidden);
 		if (!restrictsBot(actor, record) || met.mayManage !== "always") {
 			return yield* Effect.fail(forbidden);

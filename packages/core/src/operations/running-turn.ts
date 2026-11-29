@@ -19,7 +19,6 @@ import { Turns, WorkAdmission } from "../chats/turns/turns.ts";
 import type { BotPrincipal } from "../principal.ts";
 import { proveEndsTurn } from "../proofs/ends-turn.ts";
 import { named } from "../proofs/proof.ts";
-import { proveReachesChat } from "../proofs/reaches-chat.ts";
 import { proveRunsTurn, type RunsTurn } from "../proofs/runs-turn.ts";
 import { processLayer, Tier } from "../tiers.ts";
 import { Operations } from "./registry.ts";
@@ -141,9 +140,8 @@ export const asRunningTurn = <A, E, R>(
 	principal: BotPrincipal,
 	use: <P, T>(runsTurn: RunsTurn<P, T>) => Effect.Effect<A, E, R>,
 ) =>
-	named(principal, principal.chat, principal.turn, (principal, chat, turn) =>
+	named(principal, principal.turn, (principal, turn) =>
 		Effect.gen(function* () {
-			yield* proveReachesChat(principal, chat);
 			const runsTurn = yield* proveRunsTurn(principal, turn);
 			return yield* use(runsTurn);
 		}),
@@ -156,7 +154,7 @@ export const askForApprovals = (
 	approvals: Parameters<Records["askForApprovals"]>[2],
 ) =>
 	Effect.flatMap(Turns.Records.Service, (records) =>
-		WorkAdmission.underApprovalAdmission(principal.chat, principal.workspace, (admitted) =>
+		WorkAdmission.underApprovalAdmission(principal.chat, (admitted) =>
 			asRunningTurn(principal, (runs) =>
 				admitted
 					? records.askForApprovals(runs, step, approvals, admitted)

@@ -79,7 +79,6 @@ export interface TurnSetting {
 	 * theirs, so it never vouches for anything else they could do, such as
 	 * starting another chat or changing instructions.
 	 */
-	readonly startedFor: string | null;
 	/** What the Compaction bot left in place of older history, once the chat has been compacted. */
 	readonly compaction: TurnCompaction | undefined;
 }
@@ -98,7 +97,7 @@ export interface TurnCompaction {
  * input: for a connector's tool, the connector configured as it was when
  * the member allowed it. A built-in tool is the same tool wherever it runs.
  */
-const approvalBindingSchema = Schema.Union([
+export const approvalBindingSchema = Schema.Union([
 	Schema.Struct({
 		kind: Schema.Literal("connector"),
 		connectorId: Schema.String,
@@ -128,6 +127,7 @@ const approvalAskedSchema = Schema.Struct({
 	writeOrDelete: Schema.Boolean,
 	reason: Schema.optional(Schema.String),
 	computerProjectId: Schema.optional(Schema.String),
+	resolvedTargets: Schema.optional(Schema.Record(Schema.String, Schema.NullOr(Schema.String))),
 	connectorAccess: Schema.optional(Schema.Literals(["allow", "ask"])),
 });
 export type ApprovalAsked = typeof approvalAskedSchema.Type;
@@ -163,10 +163,11 @@ export interface StepApproval {
 }
 
 /** A call of the last step that waited for approval, with how its approver decided it so far. */
-export interface DecidedStepApproval extends StepApproval {
-	/** `withdrawn` when its asker steered the turn before anyone decided it. */
-	readonly decision: "pending" | "allowed" | "denied" | "withdrawn";
-}
+export type DecidedStepApproval = StepApproval &
+	(
+		| { readonly decision: "pending" | "allowed" | "withdrawn" }
+		| { readonly decision: "denied"; readonly error: string | null }
+	);
 
 /**
  * A tool the step offers the model, as its model request sends it: its

@@ -4,11 +4,10 @@ import { Effect } from "effect";
 import type { RunEffect } from "../../../database/database.ts";
 import { ToolCallError } from "../../tools/failed.ts";
 import { withRecordedCall } from "../../tools/recorded-call.ts";
-import type { ApprovalAsked, CallRecord } from "../loop-values.ts";
+import type { ApprovalAsked, ApprovalBinding, CallRecord } from "../loop-values.ts";
 import type { ToolCallRecorder } from "../tools.ts";
 import { APPROVAL_NO_LONGER_APPLIES, INTERRUPTED_CALL } from "./lifecycle.ts";
 import { forModel, type ResultFiles } from "./long-results.ts";
-import type { ToolCallStore } from "./store.ts";
 
 export interface RecordingOptions {
 	/** Where the turn's calls are written down: the bot loop's own records of them. */
@@ -22,9 +21,9 @@ export interface RecordingOptions {
 	/** Whether the tool may change something at the other end. Built-in tools do not. */
 	writeOrDelete?: boolean;
 	/** The tool the call is bound to: a connector's, as configured now; a built-in one when unset. */
-	binding?: ToolCallStore.ApprovalBinding;
+	binding?: ApprovalBinding;
 	/** For a call that waited for approval: what it must still match to run. */
-	approval?: { binding: ToolCallStore.ApprovalBinding };
+	approval?: { binding: ApprovalBinding };
 }
 
 /** What the model is told when a tool did not give a result, in place of the result. */
