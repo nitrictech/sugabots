@@ -23,14 +23,17 @@ import {
 	AutomationTriggerRejected,
 	TooManyAutomationTriggers,
 	WebhookDeliveryIdHeaderRejected,
+	WebhookSecretRestricted,
 	WebhookSecretTooShort,
 } from "@sugabots/contracts/errors/automations";
 import { ApprovalNeeded } from "@sugabots/contracts/errors/proofs";
 import { and, eq } from "drizzle-orm";
 import { DateTime, Effect } from "effect";
+import type { Actor } from "../../authorization/permissions.ts";
 import { type Database, query, transaction } from "../../database/database.ts";
 import type * as schema from "../../database/schema.ts";
 import { automation, automationTrigger, connector } from "../../database/schema.ts";
+import { administers } from "../../proofs/facts.ts";
 import { Secrets } from "../../secrets/secrets.ts";
 import { makeAcceptTrigger } from "./acceptance.ts";
 import {
@@ -84,7 +87,7 @@ export const makeAutomationWrites = Effect.gen(function* () {
 				yield* DateTime.nowAsDate,
 			);
 			const values: AutomationStore.TriggerValues = {
-				...NO_SECRET,
+				...AutomationStore.NO_WEBHOOK_SECRET,
 				settings,
 				nextScheduledAt: state === "enabled" ? next : null,
 			};
@@ -127,15 +130,31 @@ export const makeAutomationWrites = Effect.gen(function* () {
 								deliveryIdHeader: checked.deliveryIdHeader,
 								filter: checked.filter,
 							},
-							secretEncrypted: checked.secretEncrypted,
+							...checked.secretValues,
 							nextScheduledAt: null,
 						},
 						secret: checked.secret,
 					};
 				}
 				case "github": {
-					const settings = yield* inProjectsConnector(project, input);
-					return { values: { ...NO_SECRET, settings, nextScheduledAt: null }, secret: null };
+					const saved = current?.settings;
+					const keptRepository =
+						current?.migratedGitHubConnectorId === input.connectorId &&
+						saved?.kind === "github" &&
+						saved.connectorId === input.connectorId &&
+						saved.repository.toLowerCase() === input.repository.toLowerCase()
+							? saved.repository
+							: undefined;
+					const repository = keptRepository ?? (yield* findConnectedRepository(project, input));
+					return {
+						values: {
+							...AutomationStore.NO_WEBHOOK_SECRET,
+							settings: { ...input, repository, events: [...new Set(input.events)] },
+							nextScheduledAt: null,
+							migratedGitHubConnectorId: keptRepository === undefined ? null : input.connectorId,
+						},
+						secret: null,
+					};
 				}
 			}
 		});
@@ -355,6 +374,15 @@ export const makeAutomationWrites = Effect.gen(function* () {
 					const current = yield* automationIn(scope);
 					const trigger = yield* triggerIn(scope, triggerId);
 					if (trigger.kind !== input.kind) return yield* new AutomationTriggerKindChanged();
+					if (
+						input.kind === "webhook" &&
+						input.auth !== undefined &&
+						input.auth.kind !== "bearer" &&
+						input.secret === undefined &&
+						trigger.legacyBearerSecretDigest !== null
+					) {
+						return yield* new AutomationTriggerRejected();
+					}
 					const written = yield* triggerValues(
 						{ id: scope.projectId, workspaceId: scope.workspaceId },
 						input,
@@ -391,11 +419,15 @@ export const makeAutomationWrites = Effect.gen(function* () {
 			),
 
 		/** A webhook trigger's current secret. */
-		currentSecret: (scope: Scope, triggerId: string) =>
+		currentSecret: (scope: Scope, triggerId: string, actor: Actor) =>
 			Effect.gen(function* () {
 				yield* automationIn(scope);
 				const trigger = yield* triggerIn(scope, triggerId);
 				if (trigger.settings.kind !== "webhook") return yield* new AutomationTriggerRejected();
+				if (trigger.secretRestrictedToAdmins) {
+					if (trigger.legacyBearerSecretDigest !== null) return { kind: "legacy" as const };
+					if (!administers(actor)) return yield* new WebhookSecretRestricted();
+				}
 				if (trigger.secretEncrypted === null) return { kind: "none" as const };
 				return { kind: "set" as const, secret: secrets.decrypt(trigger.secretEncrypted) };
 			}),
@@ -433,6 +465,7 @@ export const makeAutomationWrites = Effect.gen(function* () {
 			scope: Scope,
 			requestedByMemberId: string,
 			requestId: string,
+			mayResumeAfterFailures: boolean,
 		): Effect.Effect<
 			AcceptedRun,
 			AutomationNotFound | AutomationTriggerConflict | AutomationTriggerRejected,
@@ -451,8 +484,7 @@ export const makeAutomationWrites = Effect.gen(function* () {
 							requestedByMemberId,
 						},
 					});
-					if (accepted.duplicate) return accepted;
-					// Running one that paused itself after failing is trying again: it is turned back on.
+					if (accepted.duplicate || !mayResumeAfterFailures) return accepted;
 					if (yield* store.resumeAfterFailures(scope.automationId)) {
 						// A routine it was saved with is one that has a next time.
 						yield* Effect.orDie(reschedule(scope.automationId, "enabled"));
@@ -468,8 +500,6 @@ interface Written {
 	values: AutomationStore.TriggerValues;
 	secret: string | null;
 }
-
-const NO_SECRET = { secretEncrypted: null } as const;
 
 /** The secrets made for `triggers`, written in the same order as `written`. */
 function secretsMade(
@@ -512,18 +542,13 @@ const triggerIn = (scope: Scope, triggerId: string) =>
 	});
 
 /**
- * `trigger`'s settings, once its connector is one of the project's and
- * the repository one of the connector's, written as the connector has it,
- * since GitHub's names ignore case.
+ * findConnectedRepository returns the repository as the project's connector
+ * spells it, since GitHub's names ignore case.
  */
-const inProjectsConnector = (
+const findConnectedRepository = (
 	project: { id: string; workspaceId: string },
 	trigger: GitHubTrigger,
-): Effect.Effect<
-	Extract<schema.AutomationTriggerSettings, { kind: "github" }>,
-	AutomationRepositoryNotConnected,
-	Database
-> =>
+): Effect.Effect<string, AutomationRepositoryNotConnected, Database> =>
 	Effect.gen(function* () {
 		const [connected] = yield* query((db) =>
 			db
@@ -542,12 +567,7 @@ const inProjectsConnector = (
 			(one) => one.path.toLowerCase() === trigger.repository.toLowerCase(),
 		);
 		if (!found) return yield* new AutomationRepositoryNotConnected();
-		return {
-			kind: "github",
-			connectorId: trigger.connectorId,
-			repository: found.path,
-			events: [...new Set(trigger.events)],
-		};
+		return found.path;
 	});
 
 /** What a new webhook trigger checks its callers with until somebody chooses. */
@@ -557,11 +577,9 @@ const DEFAULT_WEBHOOK_AUTH: WebhookAuth = { kind: "bearer" };
  * How a webhook trigger written as `input` checks its callers, and which of
  * their calls it runs, given how it did before (`current`, absent for a new
  * one). The filter is kept unless one is brought, and none is `undefined`.
- * The secret, or the lack of one, is kept whatever the auth becomes, unless
- * one is brought; a null one leaves it without. A new webhook without one
- * brought gets one made, which is returned. A secret
- * brought for a generic webhook must be long enough to be hard to guess; a
- * source's is whatever the source made.
+ * An edit keeps the current secret unless it supplies a replacement. A null
+ * secret opens the webhook. A new webhook without a supplied secret gets one
+ * generated for it. A source's secret can be as long as the source makes it.
  */
 function webhookCheck(
 	secrets: Secrets.Interface,
@@ -570,21 +588,24 @@ function webhookCheck(
 ): Effect.Effect<
 	{
 		auth: WebhookAuth;
-		deliveryIdHeader: string | null;
+		deliveryIdHeader: string | null | undefined;
 		filter: readonly WebhookFilterTest[] | undefined;
-		secretEncrypted: string | null;
+		secretValues: AutomationStore.WebhookSecretValues;
 		secret: string | null;
 	},
 	WebhookSecretTooShort | WebhookDeliveryIdHeaderRejected
 > {
 	const currentSettings = current?.settings.kind === "webhook" ? current.settings : undefined;
 	const auth = input.auth ?? currentSettings?.auth ?? DEFAULT_WEBHOOK_AUTH;
+	const requestedHeader = input.deliveryIdHeader;
 	const deliveryIdHeader =
-		input.deliveryIdHeader !== undefined
-			? input.deliveryIdHeader
-			: currentSettings
+		requestedHeader === undefined
+			? currentSettings
 				? currentSettings.deliveryIdHeader
-				: DEFAULT_DELIVERY_ID_HEADER;
+				: DEFAULT_DELIVERY_ID_HEADER
+			: typeof requestedHeader === "object" && requestedHeader !== null
+				? undefined
+				: requestedHeader;
 	const deliveryHeader = deliveryIdHeader?.toLowerCase();
 	if (
 		deliveryHeader === "authorization" ||
@@ -602,7 +623,11 @@ function webhookCheck(
 			auth,
 			deliveryIdHeader,
 			filter,
-			secretEncrypted: current.secretEncrypted,
+			secretValues: {
+				secretEncrypted: current.secretEncrypted,
+				legacyBearerSecretDigest: current.legacyBearerSecretDigest,
+				secretRestrictedToAdmins: current.secretRestrictedToAdmins,
+			},
 			secret: null,
 		});
 	}
@@ -611,7 +636,7 @@ function webhookCheck(
 			auth,
 			deliveryIdHeader,
 			filter,
-			secretEncrypted: null,
+			secretValues: AutomationStore.NO_WEBHOOK_SECRET,
 			secret: null,
 		});
 	}
@@ -620,7 +645,10 @@ function webhookCheck(
 		auth,
 		deliveryIdHeader,
 		filter,
-		secretEncrypted: secrets.encrypt(secret),
+		secretValues: {
+			...AutomationStore.NO_WEBHOOK_SECRET,
+			secretEncrypted: secrets.encrypt(secret),
+		},
 		secret,
 	});
 }
