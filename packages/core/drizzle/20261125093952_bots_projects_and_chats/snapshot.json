@@ -9617,24 +9617,6 @@
       "statementTarget": [
         "column",
         "public",
-        "project_thread",
-        "started_by_id"
-      ],
-      "writes": [
-        "s|colprop|public.project_thread.started_by_id.notNull"
-      ],
-      "reads": [
-        "n|tbl|public.project_thread",
-        "n|sch|public",
-        "n|col|public.project_thread.started_by_id"
-      ],
-      "sqlHash": "672fc8eae2069225"
-    },
-    {
-      "statementType": "alter_column",
-      "statementTarget": [
-        "column",
-        "public",
         "project",
         "lead_bot_id"
       ],
@@ -13875,6 +13857,24 @@
       ]
     },
     {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "turn",
+        "admission"
+      ],
+      "writes": [
+        "s|col|public.turn.admission",
+        "n|col|public.turn.admission",
+        "e|col|public.turn.admission"
+      ],
+      "reads": [
+        "n|tbl|public.turn",
+        "n|sch|public"
+      ]
+    },
+    {
       "statementType": "drop_index",
       "statementTarget": [
         "index",
@@ -13950,6 +13950,24 @@
         "s|col|public.connector.oauth_exchange_until",
         "n|col|public.connector.oauth_exchange_until",
         "e|col|public.connector.oauth_exchange_until"
+      ],
+      "reads": [
+        "n|tbl|public.connector",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "connector",
+        "address_revision"
+      ],
+      "writes": [
+        "s|col|public.connector.address_revision",
+        "n|col|public.connector.address_revision",
+        "e|col|public.connector.address_revision"
       ],
       "reads": [
         "n|tbl|public.connector",
@@ -14875,6 +14893,829 @@
         "n|col|public.bot.assistant_of",
         "n|col|public.bot.visibility",
         "n|col|public.bot.created_by_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "message",
+        "message_turn_idx"
+      ],
+      "writes": [
+        "s|idx|public.message_turn_idx",
+        "n|idx|public.message_turn_idx",
+        "e|idx|public.message_turn_idx",
+        "n|rel|public.message_turn_idx"
+      ],
+      "reads": [
+        "n|tbl|public.message",
+        "n|sch|public",
+        "n|col|public.message.turn_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "turn",
+        "turn_end_requested_idx"
+      ],
+      "writes": [
+        "s|idx|public.turn_end_requested_idx",
+        "n|idx|public.turn_end_requested_idx",
+        "e|idx|public.turn_end_requested_idx",
+        "n|rel|public.turn_end_requested_idx"
+      ],
+      "reads": [
+        "n|tbl|public.turn",
+        "n|sch|public",
+        "n|col|public.turn.status",
+        "n|col|public.turn.finished_at"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "bot_member"
+      ],
+      "writes": [
+        "s|tbl|public.bot_member",
+        "n|tbl|public.bot_member",
+        "e|tbl|public.bot_member",
+        "n|rel|public.bot_member",
+        "n|type|public.bot_member",
+        "n|rel|public.bot_member_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "bot_member",
+        "bot_member_idx"
+      ],
+      "writes": [
+        "s|idx|public.bot_member_idx",
+        "n|idx|public.bot_member_idx",
+        "e|idx|public.bot_member_idx",
+        "n|rel|public.bot_member_idx"
+      ],
+      "reads": [
+        "n|tbl|public.bot_member",
+        "n|sch|public",
+        "n|col|public.bot_member.bot_id",
+        "n|col|public.bot_member.member_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "bot_member",
+        "bot_member_member_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.bot_member_member_id_idx",
+        "n|idx|public.bot_member_member_id_idx",
+        "e|idx|public.bot_member_member_id_idx",
+        "n|rel|public.bot_member_member_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.bot_member",
+        "n|sch|public",
+        "n|col|public.bot_member.member_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "bot_member"
+      ],
+      "writes": [
+        "s|fk|public.bot_member.bot_member_bot_workspace_fkey",
+        "n|fk|public.bot_member.bot_member_bot_workspace_fkey",
+        "e|fk|public.bot_member.bot_member_bot_workspace_fkey",
+        "n|con|public.bot_member.bot_member_bot_workspace_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.bot_member",
+        "n|sch|public",
+        "n|tbl|public.bot",
+        "n|sch|public",
+        "n|col|public.bot_member.bot_id",
+        "n|col|public.bot_member.workspace_id",
+        "n|col|public.bot.id",
+        "n|col|public.bot.workspace_id",
+        "e|uniqueness|public.bot.id.workspace_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "bot_member"
+      ],
+      "writes": [
+        "s|fk|public.bot_member.bot_member_membership_fkey",
+        "n|fk|public.bot_member.bot_member_membership_fkey",
+        "e|fk|public.bot_member.bot_member_membership_fkey",
+        "n|con|public.bot_member.bot_member_membership_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.bot_member",
+        "n|sch|public",
+        "n|tbl|public.membership",
+        "n|sch|public",
+        "n|col|public.bot_member.workspace_id",
+        "n|col|public.bot_member.member_id",
+        "n|col|public.membership.workspace_id",
+        "n|col|public.membership.member_id",
+        "e|uniqueness|public.membership.member_id.workspace_id"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "bot"
+      ],
+      "writes": [
+        "s|ck|public.bot.bot_visibility_check"
+      ],
+      "reads": [
+        "n|tbl|public.bot",
+        "n|sch|public",
+        "n|col|public.bot.visibility",
+        "e|col|public.bot.visibility"
+      ],
+      "sqlHash": "82dae31a68ce1df2"
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "project_bot_connector"
+      ],
+      "writes": [
+        "s|tbl|public.project_bot_connector",
+        "n|tbl|public.project_bot_connector",
+        "e|tbl|public.project_bot_connector",
+        "n|rel|public.project_bot_connector",
+        "n|type|public.project_bot_connector",
+        "n|rel|public.project_bot_connector_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "tool_call",
+        "approval_resolved_targets"
+      ],
+      "writes": [
+        "s|col|public.tool_call.approval_resolved_targets",
+        "n|col|public.tool_call.approval_resolved_targets",
+        "e|col|public.tool_call.approval_resolved_targets"
+      ],
+      "reads": [
+        "n|tbl|public.tool_call",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "project_bot_connector",
+        "project_bot_connector_connector_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.project_bot_connector_connector_id_idx",
+        "n|idx|public.project_bot_connector_connector_id_idx",
+        "e|idx|public.project_bot_connector_connector_id_idx",
+        "n|rel|public.project_bot_connector_connector_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.project_bot_connector",
+        "n|sch|public",
+        "n|col|public.project_bot_connector.connector_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "project_bot_connector"
+      ],
+      "writes": [
+        "s|fk|public.project_bot_connector.project_bot_connector_project_bot_fkey",
+        "n|fk|public.project_bot_connector.project_bot_connector_project_bot_fkey",
+        "e|fk|public.project_bot_connector.project_bot_connector_project_bot_fkey",
+        "n|con|public.project_bot_connector.project_bot_connector_project_bot_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.project_bot_connector",
+        "n|sch|public",
+        "n|tbl|public.project_bot",
+        "n|sch|public",
+        "n|col|public.project_bot_connector.project_id",
+        "n|col|public.project_bot_connector.bot_id",
+        "n|col|public.project_bot.project_id",
+        "n|col|public.project_bot.bot_id",
+        "e|uniqueness|public.project_bot.bot_id.project_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "project_bot_connector"
+      ],
+      "writes": [
+        "s|fk|public.project_bot_connector.project_bot_connector_connector_workspace_fkey",
+        "n|fk|public.project_bot_connector.project_bot_connector_connector_workspace_fkey",
+        "e|fk|public.project_bot_connector.project_bot_connector_connector_workspace_fkey",
+        "n|con|public.project_bot_connector.project_bot_connector_connector_workspace_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.project_bot_connector",
+        "n|sch|public",
+        "n|tbl|public.connector",
+        "n|sch|public",
+        "n|col|public.project_bot_connector.connector_id",
+        "n|col|public.project_bot_connector.workspace_id",
+        "n|col|public.connector.id",
+        "n|col|public.connector.workspace_id",
+        "e|uniqueness|public.connector.id.workspace_id"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "notification_delivery",
+        "approval_call_id"
+      ],
+      "writes": [
+        "s|col|public.notification_delivery.approval_call_id",
+        "n|col|public.notification_delivery.approval_call_id",
+        "e|col|public.notification_delivery.approval_call_id"
+      ],
+      "reads": [
+        "n|tbl|public.notification_delivery",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "notification_delivery"
+      ],
+      "writes": [
+        "s|fk|public.notification_delivery.notification_delivery_approval_call_id_tool_call_id_fkey",
+        "n|fk|public.notification_delivery.notification_delivery_approval_call_id_tool_call_id_fkey",
+        "e|fk|public.notification_delivery.notification_delivery_approval_call_id_tool_call_id_fkey",
+        "n|con|public.notification_delivery.notification_delivery_approval_call_id_tool_call_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.notification_delivery",
+        "n|sch|public",
+        "n|tbl|public.tool_call",
+        "n|sch|public",
+        "n|col|public.notification_delivery.approval_call_id",
+        "n|col|public.tool_call.id",
+        "e|uniqueness|public.tool_call.id"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "notification_delivery",
+        "approval_id"
+      ],
+      "writes": [
+        "s|col|public.notification_delivery.approval_id",
+        "n|col|public.notification_delivery.approval_id",
+        "e|col|public.notification_delivery.approval_id"
+      ],
+      "reads": [
+        "n|tbl|public.notification_delivery",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "notification_delivery"
+      ],
+      "writes": [
+        "s|ck|public.notification_delivery.notification_delivery_approval_whole",
+        "n|ck|public.notification_delivery.notification_delivery_approval_whole",
+        "e|ck|public.notification_delivery.notification_delivery_approval_whole",
+        "n|con|public.notification_delivery.notification_delivery_approval_whole"
+      ],
+      "reads": [
+        "n|tbl|public.notification_delivery",
+        "n|sch|public",
+        "n|col|public.notification_delivery.approval_call_id",
+        "n|col|public.notification_delivery.approval_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "notification_delivery",
+        "notification_delivery_approval_call_idx"
+      ],
+      "writes": [
+        "s|idx|public.notification_delivery_approval_call_idx",
+        "n|idx|public.notification_delivery_approval_call_idx",
+        "e|idx|public.notification_delivery_approval_call_idx",
+        "n|rel|public.notification_delivery_approval_call_idx"
+      ],
+      "reads": [
+        "n|tbl|public.notification_delivery",
+        "n|sch|public",
+        "n|col|public.notification_delivery.approval_call_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "message",
+        "message_author_chat_created_at_idx"
+      ],
+      "writes": [
+        "s|idx|public.message_author_chat_created_at_idx",
+        "n|idx|public.message_author_chat_created_at_idx",
+        "e|idx|public.message_author_chat_created_at_idx",
+        "n|rel|public.message_author_chat_created_at_idx"
+      ],
+      "reads": [
+        "n|tbl|public.message",
+        "n|sch|public",
+        "n|col|public.message.author_member_id",
+        "n|col|public.message.chat_id",
+        "n|col|public.message.created_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "message",
+        "message_mention_trigram_idx"
+      ],
+      "writes": [
+        "s|idx|public.message_mention_trigram_idx",
+        "n|idx|public.message_mention_trigram_idx",
+        "e|idx|public.message_mention_trigram_idx",
+        "n|rel|public.message_mention_trigram_idx"
+      ],
+      "reads": [
+        "n|tbl|public.message",
+        "n|sch|public",
+        "n|col|public.message.content"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "computer_lease",
+        "computer_lease_holder_idx"
+      ],
+      "writes": [
+        "s|idx|public.computer_lease_holder_idx",
+        "n|idx|public.computer_lease_holder_idx",
+        "e|idx|public.computer_lease_holder_idx",
+        "n|rel|public.computer_lease_holder_idx"
+      ],
+      "reads": [
+        "n|tbl|public.computer_lease",
+        "n|sch|public",
+        "n|col|public.computer_lease.holder_kind",
+        "n|col|public.computer_lease.holder_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "event",
+        "event_control_stream_seq_idx"
+      ],
+      "writes": [
+        "s|idx|public.event_control_stream_seq_idx",
+        "n|idx|public.event_control_stream_seq_idx",
+        "e|idx|public.event_control_stream_seq_idx",
+        "n|rel|public.event_control_stream_seq_idx"
+      ],
+      "reads": [
+        "n|tbl|public.event",
+        "n|sch|public",
+        "n|col|public.event.stream",
+        "n|col|public.event.seq"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "file",
+        "file_message_name_trigram_idx"
+      ],
+      "writes": [
+        "s|idx|public.file_message_name_trigram_idx",
+        "n|idx|public.file_message_name_trigram_idx",
+        "e|idx|public.file_message_name_trigram_idx",
+        "n|rel|public.file_message_name_trigram_idx"
+      ],
+      "reads": [
+        "n|tbl|public.file",
+        "n|sch|public",
+        "n|col|public.file.name"
+      ]
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "project_chat",
+        "started_by_id"
+      ],
+      "writes": [
+        "s|colprop|public.project_chat.started_by_id.notNull"
+      ],
+      "reads": [
+        "n|tbl|public.project_chat",
+        "n|sch|public",
+        "n|col|public.project_chat.started_by_id"
+      ],
+      "sqlHash": "c2a24000589c0309"
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "event_retention"
+      ],
+      "writes": [
+        "s|tbl|public.event_retention",
+        "n|tbl|public.event_retention",
+        "e|tbl|public.event_retention",
+        "n|rel|public.event_retention",
+        "n|type|public.event_retention",
+        "n|rel|public.event_retention_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "computer_folder_move"
+      ],
+      "writes": [
+        "s|tbl|public.computer_folder_move",
+        "n|tbl|public.computer_folder_move",
+        "e|tbl|public.computer_folder_move",
+        "n|rel|public.computer_folder_move",
+        "n|type|public.computer_folder_move",
+        "n|rel|public.computer_folder_move_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "computer_folder_move",
+        "computer_folder_move_to_chat_idx"
+      ],
+      "writes": [
+        "s|idx|public.computer_folder_move_to_chat_idx",
+        "n|idx|public.computer_folder_move_to_chat_idx",
+        "e|idx|public.computer_folder_move_to_chat_idx",
+        "n|rel|public.computer_folder_move_to_chat_idx"
+      ],
+      "reads": [
+        "n|tbl|public.computer_folder_move",
+        "n|sch|public",
+        "n|col|public.computer_folder_move.to_chat_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "computer_folder_move"
+      ],
+      "writes": [
+        "s|fk|public.computer_folder_move.computer_folder_move_to_chat_fkey",
+        "n|fk|public.computer_folder_move.computer_folder_move_to_chat_fkey",
+        "e|fk|public.computer_folder_move.computer_folder_move_to_chat_fkey",
+        "n|con|public.computer_folder_move.computer_folder_move_to_chat_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.computer_folder_move",
+        "n|sch|public",
+        "n|tbl|public.chat",
+        "n|sch|public",
+        "n|col|public.computer_folder_move.to_chat_id",
+        "n|col|public.chat.id",
+        "e|uniqueness|public.chat.id"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "computer_provider",
+        "configuration_revision"
+      ],
+      "writes": [
+        "s|col|public.computer_provider.configuration_revision",
+        "n|col|public.computer_provider.configuration_revision",
+        "e|col|public.computer_provider.configuration_revision"
+      ],
+      "reads": [
+        "n|tbl|public.computer_provider",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "drop_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "event_retention"
+      ],
+      "writes": [
+        "s|ck|public.event_retention.event_retention_singleton",
+        "n|ck|public.event_retention.event_retention_singleton",
+        "e|ck|public.event_retention.event_retention_singleton",
+        "n|con|public.event_retention.event_retention_singleton"
+      ],
+      "reads": [
+        "n|tbl|public.event_retention",
+        "n|sch|public",
+        "e|col|public.event_retention.singleton"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "event_retention",
+        "stream"
+      ],
+      "writes": [
+        "s|col|public.event_retention.stream",
+        "n|col|public.event_retention.stream",
+        "e|col|public.event_retention.stream"
+      ],
+      "reads": [
+        "n|tbl|public.event_retention",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "drop_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "event_retention",
+        "singleton"
+      ],
+      "writes": [
+        "s|col|public.event_retention.singleton",
+        "n|col|public.event_retention.singleton",
+        "e|col|public.event_retention.singleton"
+      ],
+      "reads": [
+        "n|tbl|public.event_retention",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "alter_pk",
+      "statementTarget": [
+        "table",
+        "public",
+        "event_retention"
+      ],
+      "writes": [
+        "s|pk|public.event_retention"
+      ],
+      "reads": [
+        "n|tbl|public.event_retention",
+        "n|sch|public",
+        "n|col|public.event_retention.stream"
+      ],
+      "sharedWrites": [
+        "e|uniqueness|public.event_retention.singleton"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "connector",
+        "tool_definitions_fingerprint"
+      ],
+      "writes": [
+        "s|col|public.connector.tool_definitions_fingerprint",
+        "n|col|public.connector.tool_definitions_fingerprint",
+        "e|col|public.connector.tool_definitions_fingerprint"
+      ],
+      "reads": [
+        "n|tbl|public.connector",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "turn",
+        "brief_recipient_bot_ids"
+      ],
+      "writes": [
+        "s|col|public.turn.brief_recipient_bot_ids",
+        "n|col|public.turn.brief_recipient_bot_ids",
+        "e|col|public.turn.brief_recipient_bot_ids"
+      ],
+      "reads": [
+        "n|tbl|public.turn",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "automation_trigger",
+        "legacy_bearer_secret_digest"
+      ],
+      "writes": [
+        "s|col|public.automation_trigger.legacy_bearer_secret_digest",
+        "n|col|public.automation_trigger.legacy_bearer_secret_digest",
+        "e|col|public.automation_trigger.legacy_bearer_secret_digest"
+      ],
+      "reads": [
+        "n|tbl|public.automation_trigger",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "automation_trigger",
+        "secret_restricted_to_admins"
+      ],
+      "writes": [
+        "s|col|public.automation_trigger.secret_restricted_to_admins",
+        "n|col|public.automation_trigger.secret_restricted_to_admins",
+        "e|col|public.automation_trigger.secret_restricted_to_admins"
+      ],
+      "reads": [
+        "n|tbl|public.automation_trigger",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "automation_trigger"
+      ],
+      "writes": [
+        "s|ck|public.automation_trigger.automation_trigger_legacy_bearer_secret_valid",
+        "n|ck|public.automation_trigger.automation_trigger_legacy_bearer_secret_valid",
+        "e|ck|public.automation_trigger.automation_trigger_legacy_bearer_secret_valid",
+        "n|con|public.automation_trigger.automation_trigger_legacy_bearer_secret_valid"
+      ],
+      "reads": [
+        "n|tbl|public.automation_trigger",
+        "n|sch|public",
+        "n|col|public.automation_trigger.legacy_bearer_secret_digest",
+        "n|col|public.automation_trigger.secret_restricted_to_admins",
+        "n|col|public.automation_trigger.secret_encrypted",
+        "n|col|public.automation_trigger.kind",
+        "n|col|public.automation_trigger.settings"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "message_reaction",
+        "message_reaction_message_idx"
+      ],
+      "writes": [
+        "s|idx|public.message_reaction_message_idx",
+        "n|idx|public.message_reaction_message_idx",
+        "e|idx|public.message_reaction_message_idx",
+        "n|rel|public.message_reaction_message_idx"
+      ],
+      "reads": [
+        "n|tbl|public.message_reaction",
+        "n|sch|public",
+        "n|col|public.message_reaction.message_id"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "automation_trigger",
+        "migrated_github_connector_id"
+      ],
+      "writes": [
+        "s|col|public.automation_trigger.migrated_github_connector_id",
+        "n|col|public.automation_trigger.migrated_github_connector_id",
+        "e|col|public.automation_trigger.migrated_github_connector_id"
+      ],
+      "reads": [
+        "n|tbl|public.automation_trigger",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "automation_trigger",
+        "automation_trigger_migrated_github_connector_idx"
+      ],
+      "writes": [
+        "s|idx|public.automation_trigger_migrated_github_connector_idx",
+        "n|idx|public.automation_trigger_migrated_github_connector_idx",
+        "e|idx|public.automation_trigger_migrated_github_connector_idx",
+        "n|rel|public.automation_trigger_migrated_github_connector_idx"
+      ],
+      "reads": [
+        "n|tbl|public.automation_trigger",
+        "n|sch|public",
+        "n|col|public.automation_trigger.migrated_github_connector_id"
       ]
     }
   ],
@@ -21903,7 +22744,7 @@
       "op": "alter",
       "key": "checks\u0000[\"public\",\"model_request\",\"model_request_purpose_valid\"]",
       "set": {
-        "value": "\"purpose\" in ('bot-turn', 'compaction', 'model-test')"
+        "value": "\"purpose\" in ('bot-turn', 'compaction', 'model-test', 'legacy-facilitation')"
       }
     },
     {
@@ -22055,16 +22896,6 @@
         "generated": null,
         "identity": null,
         "entityType": "columns"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "model_request",
-        "name": "model_request_bot_valid",
-        "value": "(\"purpose\" = 'bot-turn') = (\"bot_id\" is not null)",
-        "entityType": "checks"
       }
     },
     {
@@ -23060,6 +23891,22 @@
       "op": "create",
       "row": {
         "schema": "public",
+        "table": "turn",
+        "name": "admission",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
         "table": "tool_call",
         "name": "tool_call_step_call_idx",
         "nameExplicit": true,
@@ -23125,6 +23972,22 @@
         "notNull": false,
         "dimensions": 0,
         "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "connector",
+        "name": "address_revision",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "1",
         "generated": null,
         "identity": null,
         "entityType": "columns"
@@ -23420,6 +24283,22 @@
       "key": "indexes\u0000[\"public\",\"automation_pending_pause_idx\"]",
       "set": {
         "where": "\"pause_after_failures_pending_at\" is not null"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "computer",
+        "name": "applied_settings",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
       }
     },
     {
@@ -24239,6 +25118,1094 @@
         "name": "bot_personal_assistant_check",
         "value": "\"assistant_of\" is null or (\"visibility\" = 'personal' and (\"created_by_id\" is null or \"created_by_id\" = \"assistant_of\"))",
         "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "message",
+        "name": "message_turn_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "turn_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"turn_id\" is not null",
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "turn",
+        "name": "turn_end_requested_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "status",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "finished_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"end_requested\" is not null",
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "bot_member",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bot_member",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "uuidv7()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bot_member",
+        "name": "workspace_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bot_member",
+        "name": "bot_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bot_member",
+        "name": "member_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bot_member",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bot_member",
+        "name": "bot_member_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "bot_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "member_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bot_member",
+        "name": "bot_member_member_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "member_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bot_member",
+        "name": "bot_member_bot_workspace_fkey",
+        "nameExplicit": true,
+        "columns": [
+          "bot_id",
+          "workspace_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "bot",
+        "columnsTo": [
+          "id",
+          "workspace_id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bot_member",
+        "name": "bot_member_membership_fkey",
+        "nameExplicit": true,
+        "columns": [
+          "workspace_id",
+          "member_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "membership",
+        "columnsTo": [
+          "workspace_id",
+          "member_id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bot_member",
+        "name": "bot_member_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"bot\",\"bot_visibility_check\"]",
+      "set": {
+        "value": "\"visibility\" in ('public', 'private', 'personal')"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "project_bot_connector",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "tool_call",
+        "name": "approval_resolved_targets",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "project_bot_connector",
+        "name": "workspace_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "project_bot_connector",
+        "name": "project_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "project_bot_connector",
+        "name": "bot_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "project_bot_connector",
+        "name": "connector_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "project_bot_connector",
+        "name": "address_revision",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "project_bot_connector",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "project_bot_connector",
+        "name": "project_bot_connector_connector_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "connector_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "project_bot_connector",
+        "name": "project_bot_connector_project_bot_fkey",
+        "nameExplicit": true,
+        "columns": [
+          "project_id",
+          "bot_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "project_bot",
+        "columnsTo": [
+          "project_id",
+          "bot_id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "project_bot_connector",
+        "name": "project_bot_connector_connector_workspace_fkey",
+        "nameExplicit": true,
+        "columns": [
+          "connector_id",
+          "workspace_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "connector",
+        "columnsTo": [
+          "id",
+          "workspace_id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "project_bot_connector",
+        "name": "project_bot_connector_pkey",
+        "columns": [
+          "project_id",
+          "connector_id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "notification_delivery",
+        "name": "approval_call_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "notification_delivery",
+        "name": "notification_delivery_approval_call_id_tool_call_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "approval_call_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "tool_call",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "notification_delivery",
+        "name": "approval_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "notification_delivery",
+        "name": "notification_delivery_approval_whole",
+        "value": "(\"approval_call_id\" is null) = (\"approval_id\" is null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "notification_delivery",
+        "name": "notification_delivery_approval_call_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "approval_call_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "model_request",
+        "name": "model_request_bot_valid",
+        "value": "\"purpose\" = 'bot-turn' or \"bot_id\" is null",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "message",
+        "name": "message_author_chat_created_at_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "author_member_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "chat_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "created_at",
+            "isExpression": false,
+            "asc": false,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "message",
+        "name": "message_mention_trigram_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "content",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": {
+              "name": "gin_trgm_ops",
+              "default": false
+            }
+          }
+        ],
+        "isUnique": false,
+        "where": "\"content\" like '%@%' and \"content\" <> '' and \"status\" <> 'writing'",
+        "with": "",
+        "method": "gin",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "computer_lease",
+        "name": "computer_lease_holder_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "holder_kind",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "holder_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "event",
+        "name": "event_control_stream_seq_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "stream",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "seq",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"type\" in ('reach.changed', 'session.ended')",
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "file",
+        "name": "file_message_name_trigram_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "name",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": {
+              "name": "gin_trgm_ops",
+              "default": false
+            }
+          }
+        ],
+        "isUnique": false,
+        "where": "\"message_id\" is not null",
+        "with": "",
+        "method": "gin",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"project_chat\",\"started_by_id\"]",
+      "set": {
+        "notNull": false
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "event_retention",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "event_retention",
+        "name": "singleton",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "event_retention",
+        "name": "pruned_through",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "event_retention",
+        "name": "event_retention_pkey",
+        "columns": [
+          "singleton"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "event_retention",
+        "name": "event_retention_singleton",
+        "value": "\"singleton\"",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "computer_folder_move",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "computer_folder_move",
+        "name": "from_chat_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "computer_folder_move",
+        "name": "to_chat_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "computer_folder_move",
+        "name": "computer_folder_move_to_chat_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "to_chat_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "computer_folder_move",
+        "name": "computer_folder_move_to_chat_fkey",
+        "nameExplicit": true,
+        "columns": [
+          "to_chat_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "chat",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "computer_folder_move",
+        "name": "computer_folder_move_pkey",
+        "columns": [
+          "from_chat_id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "computer_provider",
+        "name": "configuration_revision",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "event_retention",
+        "name": "stream",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"event_retention\",\"singleton\"]"
+    },
+    {
+      "op": "drop",
+      "key": "checks\u0000[\"public\",\"event_retention\",\"event_retention_singleton\"]"
+    },
+    {
+      "op": "alter",
+      "key": "pks\u0000[\"public\",\"event_retention\",\"event_retention_pkey\"]",
+      "set": {
+        "columns": [
+          "stream"
+        ]
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "connector",
+        "name": "tool_definitions_fingerprint",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "turn",
+        "name": "brief_recipient_bot_ids",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 1,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "tool_call",
+        "name": "approval_closed_because",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_trigger",
+        "name": "legacy_bearer_secret_digest",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_trigger",
+        "name": "secret_restricted_to_admins",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_trigger",
+        "name": "automation_trigger_legacy_bearer_secret_valid",
+        "value": "\"legacy_bearer_secret_digest\" is null or (\"secret_restricted_to_admins\" is true and \"secret_encrypted\" is null and \"kind\" = 'webhook' and \"settings\"->'auth'->>'kind' is not distinct from 'bearer')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "message_reaction",
+        "name": "message_reaction_message_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "message_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_trigger",
+        "name": "migrated_github_connector_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_trigger",
+        "name": "automation_trigger_migrated_github_connector_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "migrated_github_connector_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"migrated_github_connector_id\" is not null",
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
       }
     }
   ]
