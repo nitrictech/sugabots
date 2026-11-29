@@ -1,4 +1,4 @@
-import { scryptSync } from "node:crypto";
+import { createHmac, scryptSync } from "node:crypto";
 import { mkdtemp, readdir, readFile, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { NodeFileSystem } from "@effect/platform-node";
 import { PgClient } from "@effect/sql-pg";
 import { botUpdateSchema, filesWrittenBy } from "@sugabots/contracts";
+import { AutomationRepositoryNotConnected } from "@sugabots/contracts/errors/automations";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { automationsContracts } from "@sugabots/contracts/operations/automations";
 import { chatReadsContracts } from "@sugabots/contracts/operations/chat-reads";
@@ -34,6 +35,7 @@ import { Usage } from "../accounting/usage.ts";
 import { SessionAuthentication } from "../authentication/session.ts";
 import { TurnAuthentication } from "../authentication/turn.ts";
 import { askerColumns } from "../authentication/turn-facts.ts";
+import { WebhookAuthentication, WebhookRefused } from "../authentication/webhook.ts";
 import { BlobStore } from "../blob-store/blob-store.ts";
 import { BlobDeletions } from "../blob-store/deletions.ts";
 import { fromFileSystem } from "../blob-store/implementations/filesystem.ts";
@@ -58,7 +60,9 @@ import { servedOperations } from "../operations/testing.ts";
 import { usageMonth } from "../operations/workspace/usage-month.ts";
 import type { Principal } from "../principal.ts";
 import { proveCanReachConnector } from "../proofs/can-use-connector.ts";
+import { proveCanRunAutomations } from "../proofs/project-permissions.ts";
 import { named } from "../proofs/proof.ts";
+import { proveReachesProject } from "../proofs/reaches-project.ts";
 import { ConnectorSignIn } from "../providers/connectors/connector-sign-in.ts";
 import { ConnectorStore } from "../providers/connectors/connector-store.ts";
 import { Connectors } from "../providers/connectors/connectors.ts";
@@ -122,6 +126,9 @@ const MIGRATIONS = join(dirname(fileURLToPath(import.meta.url)), "../../drizzle"
  */
 const UPGRADE_TIMEOUT_MS = 120_000;
 
+const MIGRATED_WEBHOOK_SECRET = "the-existing-webhook-secret";
+const REPLACEMENT_WEBHOOK_SECRET = "a-replacement-webhook-secret";
+
 const WAITING_TURN = "00000002-0000-4000-8000-000000000107";
 const WAITING_REPLY = "00000001-0000-4000-8000-00000000010b";
 const FAILED_TURN = "00000002-0000-4000-8000-000000000108";
@@ -142,6 +149,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 		let reachedOnMain: Reached[];
 		let legacyConnectors: { id: string; pod_id: string; handle: string }[];
 		let legacyBots: { id: string; pod_id: string }[];
+		let migratedWebhook: { automationId: string; triggerId: string };
 
 		beforeAll(async () => {
 			root = await mkdtemp(join(tmpdir(), "upgrade-blobs-"));
@@ -231,6 +239,19 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 					legacy.members.pat,
 					legacy.bots.planner,
 				]);
+				const webhook = await client.query<{ automationId: string; triggerId: string }>(
+					`with added as (
+						insert into routine (workspace_id, agent_id, name, instructions)
+						values ($1, $2, 'Check deployment', 'Check the deployment') returning id, workspace_id
+					)
+					insert into routine_trigger (workspace_id, routine_id, settings, secret_encrypted)
+					select workspace_id, id, '{"kind":"webhook","auth":{"kind":"bearer"}}', $3 from added
+					returning routine_id as "automationId", id as "triggerId"`,
+					[legacy.workspace, legacy.bots.planner, cipher.encrypt(MIGRATED_WEBHOOK_SECRET)],
+				);
+				const [trigger] = webhook.rows;
+				if (!trigger) throw new Error("The webhook trigger was not created");
+				migratedWebhook = trigger;
 				await client.query(
 					`insert into connection (id, workspace_id, pod_id, name, handle, kind, url, auth_kind,
 						secret_header, secret_encrypted, oauth_encrypted, oauth_state, created_by_id) values
@@ -444,6 +465,36 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 					[legacy.workspace, host],
 				),
 			).toEqual([{ host, added_by_id: owner, assistant_of: owner }]);
+		});
+
+		it("keeps a single OAuth sign-in reachable only by the personal bot's creator", async () => {
+			const [project] = await upgraded.rows<{ id: string }>(
+				`select project.id from project join bot on bot.id = project.default_of_bot_id
+				 where bot.assistant_of = $1`,
+				[legacy.members.ana],
+			);
+			if (!project) throw new Error("Ana has no Personal Assistant");
+			const call = await servedOperations({ runOn: upgraded.run });
+			const owner = await upgraded.signIn(legacy.members.ana);
+			const outsiders = await Promise.all(
+				[legacy.members.sam, legacy.members.pat].map(upgraded.signIn),
+			);
+			for (const [connectorId, hasSecret] of [
+				[legacy.anaKeyConnector, true],
+				[legacy.anaOAuthConnector, false],
+			] as const) {
+				const input = { projectId: project.id, connectorId };
+				await expect(call(owner, "connectors.get", input)).resolves.toMatchObject({
+					id: connectorId,
+					signedIn: true,
+					hasSecret,
+				});
+				for (const outsider of outsiders) {
+					await expect(call(outsider, "connectors.get", input)).rejects.toBeInstanceOf(
+						ResourceHidden,
+					);
+				}
+			}
 		});
 
 		it("discards pending sign-ins and leaves every copy of a shared OAuth connector signed out", async () => {
@@ -830,6 +881,30 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			expect([...new Set(sortedReach(reachedNow))]).toEqual(sortedReach(expected));
 		});
 
+		it("lets a shared pod's members start its bots' automations by hand, which on main only owners and admins could", async () => {
+			// Pods' members are editors now, and an editor who reaches a bot runs its automations.
+			const [plannersOwn] = await upgraded.rows<{ id: string }>(
+				`select id from project where default_of_bot_id = $1`,
+				[legacy.bots.planner],
+			);
+			const startsRuns = async (member: string) => {
+				const principal = await upgraded.signIn(member);
+				return upgraded.run(
+					named(principal, plannersOwn?.id ?? "", (acting, project) =>
+						proveReachesProject(acting, project).pipe(
+							Effect.flatMap(proveCanRunAutomations),
+							Effect.as("allowed"),
+							Effect.catchTag("ActionForbidden", () => Effect.succeed("forbidden")),
+							Effect.catchTag("ResourceHidden", () => Effect.succeed("hidden")),
+						),
+					),
+				);
+			};
+
+			expect(await startsRuns(legacy.members.pat)).toBe("allowed");
+			expect(await startsRuns(legacy.members.ana)).toBe("hidden");
+		});
+
 		it("makes a shared pod a private project, and its bots private, with its members as theirs", async () => {
 			expect(
 				await upgraded.rows(`select visibility from project where id = $1`, [legacy.pods.family]),
@@ -1087,6 +1162,99 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			);
 		});
 
+		it("keeps the shared GitHub app in its converted project and delivers to both bots' automations", async () => {
+			expect(
+				await upgraded.rows("select project_id from connector where id = $1", [
+					legacy.familyGitHubConnector,
+				]),
+			).toEqual([{ project_id: legacy.pods.family }]);
+			expect(
+				await upgraded.rows(
+					`select automation.state, project.default_of_bot_id, automation_trigger.migrated_github_connector_id
+					 from automation_trigger join automation on automation.id = automation_trigger.automation_id
+					 join project on project.id = automation.project_id
+					 where automation_trigger.kind = 'github' and automation.name = 'Triage issues'
+						and automation_trigger.settings->>'connectorId' = $1
+					 order by project.default_of_bot_id`,
+					[legacy.familyGitHubConnector],
+				),
+			).toEqual([
+				{
+					state: "enabled",
+					default_of_bot_id: legacy.bots.planner,
+					migrated_github_connector_id: legacy.familyGitHubConnector,
+				},
+				{
+					state: "enabled",
+					default_of_bot_id: legacy.bots.budget,
+					migrated_github_connector_id: legacy.familyGitHubConnector,
+				},
+			]);
+			expect(
+				await upgraded.rows(
+					`select next_scheduled_at, settings->'schedule' as schedule from automation_trigger
+					 join automation on automation.id = automation_trigger.automation_id
+					 where automation.name = 'Triage issues' and automation_trigger.kind = 'routine'`,
+				),
+			).toEqual([
+				{
+					next_scheduled_at: new Date("2026-12-01T09:00:00Z"),
+					schedule: { repeat: "cron", expression: "0 9 * * *" },
+				},
+				{
+					next_scheduled_at: new Date("2026-12-01T09:00:00Z"),
+					schedule: { repeat: "cron", expression: "0 9 * * *" },
+				},
+			]);
+
+			const deliveryId = "new-issue-after-upgrade";
+			await expect(
+				deliverGitHubIssue(upgraded, legacy.familyGitHubConnector, deliveryId),
+			).resolves.toMatchObject({ activity: { event: "issue_opened", repository: "acme/web" } });
+			expect(
+				await upgraded.rows("select bot_id from run where trigger_identity = $1 order by bot_id", [
+					deliveryId,
+				]),
+			).toEqual([{ bot_id: legacy.bots.planner }, { bot_id: legacy.bots.budget }]);
+		});
+
+		it("stops delivering to a bot that gains readers outside the GitHub app's project", async () => {
+			const call = await servedOperations({ runOn: upgraded.run });
+			const { sam, pat, ana } = legacy.members;
+			const owner = await upgraded.signIn(sam);
+			const botId = legacy.bots.planner;
+			const projectId = legacy.pods.family;
+			const connectorId = legacy.familyGitHubConnector;
+			const deliver = async (deliveryId: string) => {
+				await deliverGitHubIssue(upgraded, connectorId, deliveryId);
+				return upgraded.rows("select bot_id from run where trigger_identity = $1", [deliveryId]);
+			};
+
+			await call(owner, "bots.addMember", { botId, memberId: ana });
+			try {
+				await expect(
+					call(await upgraded.signIn(ana), "connectors.get", { projectId, connectorId }),
+				).rejects.toBeInstanceOf(ResourceHidden);
+				expect(await deliver("bot-member-added")).toEqual([{ bot_id: legacy.bots.budget }]);
+			} finally {
+				await call(owner, "bots.removeMember", { botId, memberId: ana });
+			}
+
+			await call(owner, "projects.removeMember", { projectId, memberId: pat });
+			try {
+				expect(await deliver("app-project-member-removed")).toEqual([]);
+			} finally {
+				await call(owner, "projects.addMember", { projectId, memberId: pat });
+			}
+
+			await call(owner, "bots.update", { botId, changes: { visibility: "public" } });
+			try {
+				expect(await deliver("bot-made-public")).toEqual([{ bot_id: legacy.bots.budget }]);
+			} finally {
+				await call(owner, "bots.update", { botId, changes: { visibility: "private" } });
+			}
+		});
+
 		it("keeps both copies of an automation result and links the run from its feed", async () => {
 			expect(
 				await upgraded.rows(
@@ -1312,6 +1480,147 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			for (const file of [collaboration, personal]) {
 				expect(queuedByTheUpgrade).not.toContain(`files/${file.fileId}`);
 			}
+		});
+
+		it("keeps a migrated webhook secret from the bot's creator until it is replaced", async () => {
+			const [project] = await upgraded.rows<{ id: string }>(
+				"select id from project where default_of_bot_id = $1",
+				[legacy.bots.planner],
+			);
+			if (!project) throw new Error("Planner has no default project");
+			const call = await servedOperations({ runOn: upgraded.run });
+			const owner = await upgraded.signIn(legacy.members.sam);
+			const creator = await upgraded.signIn(legacy.members.pat);
+			const address = { projectId: project.id, ...migratedWebhook };
+			const secret = { kind: "set", secret: MIGRATED_WEBHOOK_SECRET };
+			const restricted = { userMessage: expect.stringContaining("owner and admins") };
+
+			await expect(call(owner, "automations.getSecret", address)).resolves.toEqual(secret);
+			await expect(call(creator, "automations.getSecret", address)).rejects.toMatchObject(
+				restricted,
+			);
+			await call(creator, "automations.updateTrigger", {
+				...address,
+				trigger: { kind: "webhook", deliveryIdHeader: "X-Delivery" },
+			});
+			await expect(call(creator, "automations.getSecret", address)).rejects.toMatchObject(
+				restricted,
+			);
+			await expect(call(owner, "automations.getSecret", address)).resolves.toEqual(secret);
+			await expect(
+				call(creator, "automations.rotateSecret", {
+					...address,
+					secret: REPLACEMENT_WEBHOOK_SECRET,
+				}),
+			).resolves.toEqual({ secret: REPLACEMENT_WEBHOOK_SECRET });
+			await expect(call(creator, "automations.getSecret", address)).resolves.toEqual({
+				kind: "set",
+				secret: REPLACEMENT_WEBHOOK_SECRET,
+			});
+		});
+
+		it("keeps a legacy bearer webhook and its automation's routine working until the secret is replaced", async () => {
+			const {
+				automation: automationId,
+				trigger: triggerId,
+				routine,
+				secret,
+			} = legacy.digestOnlyWebhook;
+			const call = await servedOperations({ runOn: upgraded.run });
+			const webhooks = await upgraded.run(
+				Effect.provide(WebhookAuthentication.Service, WebhookAuthentication.layer),
+			);
+			const deliver = async (authorization?: string) => {
+				const headers: Record<string, string> = authorization ? { authorization } : {};
+				const payload = {};
+				const principal = await upgraded.run(
+					webhooks.trigger(triggerId, { headers, payload, body: new TextEncoder().encode("{}") }),
+				);
+				return call(principal, "automations.webhook", { triggerId, headers, payload });
+			};
+			const [stored] = await upgraded.rows<{
+				state: string;
+				project_id: string;
+				next_scheduled_at: Date;
+			}>(
+				`select automation.state, automation.project_id, automation_trigger.next_scheduled_at
+				 from automation join automation_trigger on automation_trigger.automation_id = automation.id
+				 where automation_trigger.id = $1`,
+				[routine],
+			);
+			expect(stored?.state).toBe("enabled");
+			expect(stored?.next_scheduled_at).toEqual(new Date("2026-10-10T09:00:00Z"));
+			if (!stored) throw new Error("The routine was lost in the upgrade");
+
+			await expect(deliver()).rejects.toBeInstanceOf(WebhookRefused);
+			await expect(deliver("Bearer guessed")).rejects.toBeInstanceOf(WebhookRefused);
+			const accepted = { runId: expect.any(String), duplicate: false };
+			await expect(deliver(`Bearer ${secret}`)).resolves.toEqual(accepted);
+
+			const member = await upgraded.signIn(legacy.members.sam);
+			const address = { projectId: stored.project_id, automationId, triggerId };
+			await expect(call(member, "automations.getSecret", address)).resolves.toEqual({
+				kind: "legacy",
+			});
+			await call(member, "automations.updateTrigger", {
+				...address,
+				trigger: { kind: "webhook", filter: [] },
+			});
+			await expect(deliver(`Bearer ${secret}`)).resolves.toEqual(accepted);
+			const replacement = await call(member, "automations.rotateSecret", address);
+			expect(replacement.secret).toEqual(expect.any(String));
+			await expect(deliver(`Bearer ${secret}`)).rejects.toBeInstanceOf(WebhookRefused);
+			await expect(deliver(`Bearer ${replacement.secret}`)).resolves.toEqual(accepted);
+		});
+
+		it("deduplicates deliveries to a webhook that used automatic detection on main", async () => {
+			const call = await servedOperations({ runOn: upgraded.run });
+			const webhooks = await upgraded.run(
+				Effect.provide(WebhookAuthentication.Service, WebhookAuthentication.layer),
+			);
+			const deliver = async (
+				triggerId: string,
+				headers: Record<string, string>,
+				payload: Schema.Json,
+			) => {
+				const delivery = {
+					headers,
+					payload,
+					body: new TextEncoder().encode(JSON.stringify(payload)),
+				};
+				const principal = await upgraded.run(webhooks.trigger(triggerId, delivery));
+				return call(principal, "automations.webhook", { triggerId, headers, payload });
+			};
+
+			for (const { headers, payload } of [
+				{ headers: { "svix-id": "delivery-1" }, payload: { order: 42 } },
+				{ headers: {}, payload: { event_id: "delivery-2" } },
+			]) {
+				const triggerId = legacy.automaticWebhookTrigger;
+				const accepted = await deliver(triggerId, headers, payload);
+				expect(accepted).toEqual({ runId: expect.any(String), duplicate: false });
+				expect(await deliver(triggerId, headers, payload)).toEqual({
+					...accepted,
+					duplicate: true,
+				});
+			}
+
+			const github = legacy.automaticGitHubWebhook;
+			const payload = { order: 42 };
+			const signature = createHmac("sha256", github.secret)
+				.update(JSON.stringify(payload))
+				.digest("hex");
+			await expect(
+				deliver(
+					github.trigger,
+					{
+						"idempotency-key": "order-42",
+						"x-github-delivery": "github-delivery-42",
+						"x-hub-signature-256": `sha256=${signature}`,
+					},
+					payload,
+				),
+			).resolves.toEqual({ runId: github.run, duplicate: true });
 		});
 
 		it("deletes direct messages, with what was in them, and queues their folders for deletion", async () => {
@@ -1556,6 +1865,162 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			);
 		});
 	},
+);
+
+it.skipIf(!process.env.DATABASE_URL)(
+	"keeps the computer signed in and delivers to the younger personal bot's GitHub trigger",
+	async () => {
+		const url = upgradeDatabaseUrl(process.env.DATABASE_URL ?? "", "personal_github");
+		const github = standInGitHub(mintsTokens);
+		const youngerBotId = crypto.randomUUID();
+		const connectorId = crypto.randomUUID();
+		let upgraded: Upgraded | undefined;
+		await recreateDatabase(url);
+		try {
+			await migrateTo(url, LAST_MAIN_MIGRATION);
+			await withClient(url, async (client) => {
+				await client.query(legacyRows);
+				await client.query(legacySessions);
+				await client.query(
+					`insert into agent (id, workspace_id, pod_id, name, handle, color, face, created_by_id, created_at)
+					 values ($1, $2, $3, 'Reviewer', 'reviewer', 'sky', 'dot', $4, '2026-10-03 09:03')`,
+					[youngerBotId, legacy.workspace, legacy.pods.pat, legacy.members.pat],
+				);
+				await seedGitHubApp(client, github.fetch, {
+					connectorId,
+					podId: legacy.pods.pat,
+					memberId: legacy.members.pat,
+				});
+				await client.query(
+					`with added as (
+						insert into routine (workspace_id, agent_id, name, instructions, state)
+						values ($1, $2, 'Review issues', 'Review new issues', 'enabled')
+						returning id, workspace_id
+					)
+					insert into routine_trigger (workspace_id, routine_id, settings)
+					select workspace_id, id, $3 from added`,
+					[
+						legacy.workspace,
+						youngerBotId,
+						{
+							kind: "github",
+							connectionId: connectorId,
+							repository: "acme/web",
+							events: ["issue_opened"],
+						},
+					],
+				);
+			});
+			await Effect.runPromise(applyMigrations.pipe(Effect.provide(poolAt(url))));
+			upgraded = startServer(url, "postgres", "");
+			const [computer] = await upgraded.rows<{ project_id: string; default_of_bot_id: string }>(
+				`select project_id, default_of_bot_id from computer
+				 join project on project.id = computer.project_id where computer.id = $1`,
+				[legacy.computers.pat.id],
+			);
+			if (!computer) throw new Error("The upgraded computer is missing");
+			expect(computer.default_of_bot_id).toBe(legacy.bots.helper);
+			expect(
+				(await readComputerSignIn(upgraded, computer.project_id, github.fetch))?.credentials,
+			).toEqual([
+				expect.objectContaining({
+					host: "github.com",
+					pathPrefix: "/acme/",
+					header: "Authorization",
+				}),
+			]);
+			expect(github.asked.filter(({ path }) => path.endsWith("/access_tokens"))).toEqual([
+				expect.objectContaining({
+					path: `/app/installations/${INSTALLATION_ID}/access_tokens`,
+					body: { repository_ids: [101], permissions: { contents: "read", metadata: "read" } },
+				}),
+			]);
+
+			const deliveryId = "personal-issue-after-upgrade";
+			await expect(deliverGitHubIssue(upgraded, connectorId, deliveryId)).resolves.toMatchObject({
+				activity: { event: "issue_opened", repository: "acme/web" },
+			});
+			expect(
+				await upgraded.rows("select bot_id from run where trigger_identity = $1", [deliveryId]),
+			).toEqual([{ bot_id: youngerBotId }]);
+
+			const call = await servedOperations({ runOn: upgraded.run });
+			const owner = await upgraded.signIn(legacy.members.pat);
+			const [address] = await upgraded.rows<{
+				projectId: string;
+				automationId: string;
+				triggerId: string;
+			}>(
+				`select project_id as "projectId", automation.id as "automationId",
+				 automation_trigger.id as "triggerId"
+				 from automation join automation_trigger on automation_trigger.automation_id = automation.id
+				 where automation.name = 'Review issues' and automation_trigger.kind = 'github'`,
+			);
+			if (!address) throw new Error("The upgraded GitHub trigger is missing");
+			const trigger = {
+				kind: "github" as const,
+				connectorId,
+				repository: "acme/web",
+				events: ["issue_opened", "issue_comment"] as const,
+			};
+			await expect(
+				call(owner, "automations.updateTrigger", { ...address, trigger }),
+			).resolves.toMatchObject({
+				automation: { triggers: [expect.objectContaining(trigger)] },
+			});
+			const editedDeliveryId = "personal-issue-after-edit";
+			await deliverGitHubIssue(upgraded, connectorId, editedDeliveryId);
+			expect(
+				await upgraded.rows("select bot_id from run where trigger_identity = $1", [
+					editedDeliveryId,
+				]),
+			).toEqual([{ bot_id: youngerBotId }]);
+
+			await upgraded.rows(
+				`update connector
+				 set settings = jsonb_set(settings, '{repositories}', (settings->'repositories') || $2::jsonb)
+				 where id = $1`,
+				[
+					connectorId,
+					JSON.stringify([
+						{
+							id: 102,
+							path: "acme/infra",
+							addedById: legacy.members.pat,
+							addedAt: "2026-10-02T09:01:00Z",
+						},
+					]),
+				],
+			);
+			await expect(
+				call(owner, "automations.updateTrigger", {
+					...address,
+					trigger: { ...trigger, repository: "acme/infra" },
+				}),
+			).rejects.toBeInstanceOf(AutomationRepositoryNotConnected);
+			await expect(
+				call(owner, "automations.addTrigger", {
+					projectId: address.projectId,
+					automationId: address.automationId,
+					trigger,
+				}),
+			).rejects.toBeInstanceOf(AutomationRepositoryNotConnected);
+
+			const input = { projectId: computer.project_id, connectorId };
+			await expect(call(owner, "connectors.get", input)).resolves.toMatchObject({
+				id: connectorId,
+			});
+			for (const outsider of [legacy.members.sam, legacy.members.ana]) {
+				await expect(
+					call(await upgraded.signIn(outsider), "connectors.get", input),
+				).rejects.toBeInstanceOf(ResourceHidden);
+			}
+		} finally {
+			await upgraded?.dispose();
+			await dropDatabase(url);
+		}
+	},
+	UPGRADE_TIMEOUT_MS,
 );
 
 it.skipIf(!process.env.DATABASE_URL).each([
@@ -1940,6 +2405,31 @@ async function seedGitHubApp(
 			memberId,
 		],
 	);
+}
+
+async function deliverGitHubIssue(upgraded: Upgraded, connectorId: string, deliveryId: string) {
+	const body = JSON.stringify({
+		action: "opened",
+		repository: { full_name: "acme/web" },
+		sender: { login: "octocat" },
+		issue: { number: 3, title: "Login", html_url: "https://github.com/acme/web/issues/3" },
+	});
+	const signature = createHmac("sha256", WEBHOOK_SECRET).update(body).digest("hex");
+	const principal = await upgraded.run(
+		WebhookAuthentication.Service.use((webhooks) =>
+			webhooks.github(connectorId, {
+				body,
+				headers: { "x-hub-signature-256": `sha256=${signature}` },
+			}),
+		).pipe(Effect.provide(WebhookAuthentication.layer)),
+	);
+	const call = await servedOperations({ runOn: upgraded.run });
+	return call(principal, "gitHubWebhooks.delivery", {
+		connectorId,
+		deliveryId,
+		event: "issues",
+		body,
+	});
 }
 
 function readComputerSignIn(upgraded: Upgraded, projectId: string, github: typeof fetch) {
