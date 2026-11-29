@@ -219,9 +219,6 @@ const BANNED_SYNONYMS: readonly CheckedWord[] = [
 	},
 	{
 		word: "preset",
-		plural: "presets",
-		bannedFor: "Built-in connector",
-		replacement: "built-in connector",
 		// Others' presets: Biome's rules and ffmpeg's encoder speed.
 		otherMeanings: /"preset": "recommended"|"-preset",/g,
 	},
