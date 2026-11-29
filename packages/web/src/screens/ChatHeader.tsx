@@ -1,7 +1,7 @@
 import type { Bot, MemberParticipant, Project } from "@sugabots/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
-import { CircleCheck, Monitor, PanelRight, RefreshCcw, RotateCcw } from "lucide-react";
+import { CircleCheck, List, Monitor, PanelRight, RefreshCcw, RotateCcw } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { botLink, projectLink } from "@/lib/links.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
@@ -22,6 +22,7 @@ import {
 } from "@/ui/dropdown-menu.tsx";
 import { FLOATING_ON_PHONE, IconButton } from "@/ui/icon-button.tsx";
 import { MoreMenu } from "@/ui/more-menu.tsx";
+import { SpacedText } from "@/ui/spaced-text.tsx";
 import { CHAT_HEADER_CONTAINER, ChatComputer } from "./ComputerButton.tsx";
 import { ComputerSheet } from "./ComputerSheet.tsx";
 import { ModelName } from "./ModelName.tsx";
@@ -131,15 +132,9 @@ export function ChatHeader({
 					<HeaderBadge
 						title={title}
 						sub={
-							<>
-								in {bot.name}
-								{bot.model && (
-									<>
-										{" · "}
-										<ModelName modelId={bot.model} />
-									</>
-								)}
-							</>
+							<SpacedText
+								parts={[`in ${bot.name}`, bot.model && <ModelName modelId={bot.model} />]}
+							/>
 						}
 						onClick={openDetails}
 					/>
@@ -281,7 +276,7 @@ function HeaderBar({
 				// Over the chat, which scrolls up under it: a solid bar with no rule.
 				plain ? "md:border-b-0 md:bg-background" : "border-border border-b",
 				sidebarHidden ? "md:pl-14" : "md:pl-6",
-				"relative flex h-13 shrink-0 items-center gap-3 pr-4 transition-all duration-300 ease-out max-md:h-auto max-md:border-b-0 max-md:bg-linear-to-b max-md:from-background max-md:from-80% max-md:to-transparent max-md:px-4 max-md:pt-safe-or-3 max-md:pb-2",
+				"relative flex h-14 shrink-0 items-center gap-3 pr-4 transition-all duration-300 ease-out max-md:h-auto max-md:border-b-0 max-md:bg-linear-to-b max-md:from-background max-md:from-80% max-md:to-transparent max-md:px-4 max-md:pt-safe-or-3 max-md:pb-2",
 			)}
 		>
 			{parent ? (
@@ -410,32 +405,12 @@ function DetailsButton({ open, onChange, cards = false }: DetailsToggle & { card
 			onClick={() => onChange(!open)}
 			className={cn(HEADER_ICON_CLASS_NAME, "max-md:hidden")}
 		>
-			{cards ? <CardsIcon /> : <PanelRight size={16} strokeWidth={1.75} />}
+			{cards ? <List size={18} strokeWidth={1.75} /> : <PanelRight size={16} strokeWidth={1.75} />}
 		</IconButton>
 	);
 }
 
 /** Two rows, each a dot and a line: the stack of Details cards. */
-function CardsIcon() {
-	return (
-		<svg
-			aria-hidden
-			width="18"
-			height="18"
-			viewBox="0 0 24 24"
-			fill="none"
-			stroke="currentColor"
-			strokeWidth="1.75"
-			strokeLinecap="round"
-		>
-			<circle cx="7" cy="8" r="2.5" />
-			<path d="M13 8h7" />
-			<circle cx="7" cy="16" r="2.5" />
-			<path d="M13 16h7" />
-		</svg>
-	);
-}
-
 /**
  * The bar across the top of any chat but a bot's chat: a project's chat or
  * an automation's feed. Its title, after where it sits as

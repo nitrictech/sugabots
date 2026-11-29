@@ -98,14 +98,14 @@ export function ToolApprovalCard({
 			aria-label={`Approval request: ${where ? `${action} in ${where}` : action}`}
 			className="flex animate-rise motion-reduce:animate-none"
 		>
-			<div className="flex min-w-0 max-w-115 flex-1 flex-col gap-2.5 rounded-bubble bg-card pt-2.5 pr-3 pb-3 pl-2.5 text-foreground">
+			<div className="flex min-w-0 max-w-md flex-1 flex-col gap-2.5 rounded-bubble bg-card pt-2.5 pr-3 pb-3 pl-2.5 text-foreground">
 				<StepHeading step={step} />
-				<div className="min-w-0 md:ml-8.5">
+				<div className="min-w-0 md:ml-8">
 					<FoldedRequest input={call.input} />
 				</div>
 				<div
 					className={cn(
-						"flex min-w-0 flex-col gap-2 md:ml-8.5",
+						"flex min-w-0 flex-col gap-2 md:ml-8",
 						// On a wide screen an answered request has nothing here; only a phone's See request is.
 						!answerable && !status && "md:hidden",
 					)}
@@ -177,7 +177,7 @@ function Outcome({
 			role={announced ? "status" : undefined}
 			className="m-0 flex items-start gap-1.5 text-muted-foreground text-xs leading-normal"
 		>
-			<span className="mt-0.75 flex shrink-0">{icon}</span>
+			<span className="mt-0.5 flex shrink-0">{icon}</span>
 			<span>{children}</span>
 		</p>
 	);
@@ -275,7 +275,7 @@ export function FoldedRequest({ input }: { input: ToolCallPart["input"] }) {
 					aria-expanded={open}
 					aria-controls={bodyId}
 					onClick={() => setOpen(!open)}
-					className="gap-1.25 py-1.5 max-md:hidden"
+					className="gap-1 py-1.5 max-md:hidden"
 				>
 					{open ? "See less" : "See more"}
 					<ChevronDown
@@ -327,7 +327,7 @@ function ReviewSheet({
 				initialFocus={top}
 				aria-labelledby={headingId}
 				style={botColorVariables(bot.color)}
-				className="inset-0 flex h-dvh w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none p-0 sm:max-w-none md:inset-auto md:top-1/2 md:left-1/2 md:h-auto md:max-h-approval md:max-w-144 md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-dialog"
+				className="inset-0 flex h-dvh w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none p-0 sm:max-w-none md:inset-auto md:top-1/2 md:left-1/2 md:h-auto md:max-h-approval md:max-w-xl md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-dialog"
 			>
 				<div
 					ref={top}
@@ -394,7 +394,7 @@ export function Answer({
 	actionLabel: string;
 	pinned?: boolean;
 }) {
-	const buttonSize = pinned ? cn(TOUCH_BUTTON, "flex-1") : "h-7.75 px-4 text-xs";
+	const buttonSize = pinned ? cn(TOUCH_BUTTON, "flex-1") : "h-8 px-4 text-xs";
 	const allow = (
 		<Button
 			disabled={pending}
@@ -444,7 +444,7 @@ export function Answer({
 type Fields = [string, unknown][];
 
 /** A value's named fields in order, or nothing when it is not a record of them. */
-export function fieldsOf(value: unknown): Fields | undefined {
+export function parseFields(value: unknown): Fields | undefined {
 	if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
 	const fields = Object.entries(value);
 	return fields.length > 0 ? fields : undefined;
@@ -471,7 +471,7 @@ const ENTRIES_SHOWN = 10;
  * numbered entries, anything too deep to lay out as indented JSON.
  */
 export function RequestValue({ value, depth }: { value: unknown; depth: number }) {
-	const fields = fieldsOf(value);
+	const fields = parseFields(value);
 	if (fields && depth < MAX_DEPTH) return <FieldList fields={fields} depth={depth} />;
 	if (isRecordList(value) && depth < MAX_DEPTH) return <EntryList entries={value} depth={depth} />;
 	if (value !== null && typeof value === "object" && !isPlainList(value)) {
@@ -500,13 +500,13 @@ function FieldList({ fields, depth }: { fields: Fields; depth: number }) {
 						key={key}
 						className="flex min-w-0 flex-col gap-0.5 md:col-span-2 md:grid md:grid-cols-subgrid md:gap-0"
 					>
-						<dt className="text-sm text-muted-foreground leading-normal md:min-w-19">
+						<dt className="text-sm text-muted-foreground leading-normal md:min-w-20">
 							{wordsFromKey(key)}
 						</dt>
 						{nested ? (
 							<dd className="col-span-2 m-0 min-w-0">
 								{Array.isArray(value) && (
-									<span className="sr-only">{countOf(value.length, "entry", "entries")}</span>
+									<span className="sr-only">{formatCount(value.length, "entry", "entries")}</span>
 								)}
 								<div className="mt-1 ml-1 border-border-subtle border-l pl-3">
 									<RequestValue value={value} depth={depth + 1} />
@@ -526,7 +526,7 @@ function FieldList({ fields, depth }: { fields: Fields; depth: number }) {
 
 /** Whether a value has fields or records inside, and so is laid out under its name. */
 function hasStructure(value: unknown): boolean {
-	return isRecordList(value) || fieldsOf(value) !== undefined;
+	return isRecordList(value) || parseFields(value) !== undefined;
 }
 
 /** A list of records, the first few until asked for the rest. */
@@ -554,7 +554,7 @@ function EntryList({ entries, depth }: { entries: unknown[]; depth: number }) {
  * a table, so those fields are named once rather than on every entry.
  */
 function Entries({ entries, depth }: { entries: unknown[]; depth: number }) {
-	const columns = sharedColumnsOf(entries);
+	const columns = findSharedColumns(entries);
 	if (columns) return <EntryTable columns={columns} rows={entries as Record<string, unknown>[]} />;
 	return (
 		<ol className="m-0 flex w-full list-none flex-col gap-2 p-0">
@@ -577,7 +577,7 @@ function Entries({ entries, depth }: { entries: unknown[]; depth: number }) {
 }
 
 /** The fields every entry has, in the same order, when they are few and flat enough for a table. */
-function sharedColumnsOf(entries: unknown[]): string[] | undefined {
+function findSharedColumns(entries: unknown[]): string[] | undefined {
 	const [first] = entries;
 	if (!isSmallRecord(first)) return undefined;
 	const columns = Object.keys(first);
@@ -640,7 +640,7 @@ function EntryNumber({ children }: { children: ReactNode }) {
 const SMALL_RECORD_FIELDS = 4;
 
 function isSmallRecord(value: unknown): value is Record<string, unknown> {
-	const fields = fieldsOf(value);
+	const fields = parseFields(value);
 	return (
 		fields !== undefined &&
 		fields.length <= SMALL_RECORD_FIELDS &&
@@ -678,7 +678,7 @@ function PlainValue({ value }: { value: unknown }) {
 	if (typeof value === "number") {
 		return <span className="text-sm tabular-nums leading-normal">{value}</span>;
 	}
-	if (fieldsOf(value) === undefined && typeof value === "object") return <Quiet>None</Quiet>;
+	if (parseFields(value) === undefined && typeof value === "object") return <Quiet>None</Quiet>;
 	return (
 		<span className="whitespace-pre-wrap text-pretty text-sm leading-normal wrap-anywhere">
 			{String(value)}

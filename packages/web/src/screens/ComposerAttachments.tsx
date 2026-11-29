@@ -11,10 +11,11 @@ import {
 	useState,
 } from "react";
 import type { AttachmentUpload, ComposerAttachment } from "@/lib/composer-attachments.ts";
-import { extensionOf, type FileLook, fileLookOf } from "@/lib/file-looks.ts";
-import { countOf, listNames } from "@/lib/name-list.ts";
+import { classifyFileLook, type FileLook, parseExtension } from "@/lib/file-looks.ts";
+import { formatCount, listNames } from "@/lib/name-list.ts";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { MiddleTruncated } from "@/ui/middle-truncated.tsx";
+import { Progress } from "@/ui/progress.tsx";
 
 /**
  * The files attached to the message being written, as thumbnails above its
@@ -38,8 +39,8 @@ export function AttachmentTray({
 	const tray = useRef<HTMLUListElement>(null);
 	const overflowing = useOverflowsVertically(tray, items.length);
 	const failureIdPrefix = useId();
-	const failures = failureNotesOf(items);
-	const failureIdOf = (key: string) => {
+	const failures = buildFailureNotes(items);
+	const failureNoteId = (key: string) => {
 		const index = failures.findIndex((note) => note.keys.includes(key));
 		return index === -1 ? undefined : `${failureIdPrefix}-${index}`;
 	};
@@ -65,7 +66,7 @@ export function AttachmentTray({
 					ref={tray}
 					aria-label="Attached files"
 					className={cn(
-						"m-0 flex max-h-51.5 list-none flex-wrap gap-2 overflow-y-auto px-2.5 pt-2.5",
+						"m-0 flex max-h-52 list-none flex-wrap gap-2 overflow-y-auto px-2.5 pt-2.5",
 						overflowing && "mask-b-from-82% pb-2.5",
 						"max-sm:max-h-none max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:overflow-y-hidden max-sm:mask-none max-sm:px-2 max-sm:pt-2 max-sm:pb-0",
 					)}
@@ -74,7 +75,7 @@ export function AttachmentTray({
 						<AttachmentChip
 							key={attachment.key}
 							attachment={attachment}
-							failureId={failureIdOf(attachment.key)}
+							failureId={failureNoteId(attachment.key)}
 							onRemove={() => removeAt(index, attachment.key)}
 							onRetry={() => onRetry(attachment.key)}
 						/>
@@ -105,12 +106,12 @@ export function AttachmentTray({
 }
 
 /** The failed files, one note for each reason, naming the files it applies to. */
-function failureNotesOf(
+function buildFailureNotes(
 	items: readonly ComposerAttachment[],
 ): { reason: string; names: string; keys: string[] }[] {
 	const byReason = new Map<string, ComposerAttachment[]>();
 	for (const item of items) {
-		const reason = failureReasonOf(item.upload);
+		const reason = describeFailure(item.upload);
 		if (reason) byReason.set(reason, [...(byReason.get(reason) ?? []), item]);
 	}
 	return [...byReason].map(([reason, failed]) => ({
@@ -122,7 +123,7 @@ function failureNotesOf(
 
 const TOO_LARGE_REASON = `Too large. ${MAX_ATTACHMENT_MEGABYTES} MB at most.`;
 
-function failureReasonOf(upload: AttachmentUpload): string | undefined {
+function describeFailure(upload: AttachmentUpload): string | undefined {
 	if (upload.state === "tooLarge") return TOO_LARGE_REASON;
 	if (upload.state === "failed") return upload.reason;
 	return undefined;
@@ -144,7 +145,7 @@ export function LeftOutNote({ count }: { count: number }) {
 						className="shrink-0 text-muted-foreground"
 					/>
 					<span>
-						{countOf(count, "file wasn't", "files weren't")} added. A message can have{" "}
+						{formatCount(count, "file wasn't", "files weren't")} added. A message can have{" "}
 						{MAX_ATTACHMENTS_PER_MESSAGE} at most.
 					</span>
 				</>
@@ -172,15 +173,15 @@ export function AttachmentChip({
 	onRemove: () => void;
 	onRetry: () => void;
 }) {
-	const look = fileLookOf(file);
-	const status = uploadStatusOf(upload);
+	const look = classifyFileLook(file);
+	const status = describeUploadStatus(upload);
 	const failed = upload.state === "failed" || upload.state === "tooLarge";
 	const retryable = upload.state === "failed" && upload.retryable;
 	return (
 		<li
-			title={status ? `${file.name} · ${status}` : file.name}
+			title={status ? `${file.name}\n${status}` : file.name}
 			className={cn(
-				"group relative block size-20 shrink-0 overflow-hidden rounded-lg border has-focus-visible:border-primary-tint-border max-sm:size-18",
+				"group relative block size-20 shrink-0 overflow-hidden rounded-lg border has-focus-visible:border-primary-tint-border max-sm:size-attachment-tile-phone",
 				failed ? "border-destructive/50 bg-destructive-hover" : "border-border-strong bg-chip",
 			)}
 		>
@@ -195,7 +196,7 @@ export function AttachmentChip({
 				<FilePreview file={file} look={look} dimmed={upload.state === "uploading"} />
 			)}
 			{failed ? (
-				<span className="absolute inset-x-0 bottom-0 flex h-5.5 items-center justify-center border-destructive/30 border-t bg-destructive-hover font-medium text-3xs text-destructive-text transition-opacity group-focus-within:opacity-0 group-hover:opacity-0">
+				<span className="absolute inset-x-0 bottom-0 flex h-6 items-center justify-center border-destructive/30 border-t bg-destructive-hover font-medium text-3xs text-destructive-text transition-opacity group-focus-within:opacity-0 group-hover:opacity-0">
 					{upload.state === "tooLarge" ? "Too large" : "Failed"}
 				</span>
 			) : (
@@ -212,7 +213,7 @@ export function AttachmentChip({
 					<RotateCcw aria-hidden strokeWidth={2.4} />
 				</IconButton>
 			)}
-			<span className="pointer-events-none absolute inset-0 flex flex-col justify-end gap-0.5 bg-linear-to-b from-20% from-transparent to-75% to-background/92 px-1.75 py-1.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+			<span className="pointer-events-none absolute inset-0 flex flex-col justify-end gap-0.5 bg-linear-to-b from-20% from-transparent to-75% to-background/92 px-1.5 py-1.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
 				<MiddleTruncated
 					text={file.name}
 					className="font-medium text-2xs text-foreground leading-tight"
@@ -245,7 +246,7 @@ export function AttachmentChip({
 	);
 }
 
-function uploadStatusOf(upload: AttachmentUpload): string | undefined {
+function describeUploadStatus(upload: AttachmentUpload): string | undefined {
 	switch (upload.state) {
 		case "uploading":
 			return `Uploading ${Math.round(upload.progress * 100)}%`;
@@ -266,16 +267,16 @@ function FilePreview({ file, look, dimmed }: { file: File; look: FileLook; dimme
 		return (
 			<span
 				className={cn(
-					"absolute top-2.25 inset-x-3.5 -bottom-1.5 flex flex-col gap-1 rounded bg-file-page px-1.75 py-2",
+					"absolute top-2 inset-x-3.5 -bottom-1.5 flex flex-col gap-1 rounded bg-file-page px-1.5 py-2",
 					fade,
 				)}
 			>
-				<i className="mb-0.5 block h-1.25 w-5/8 rounded-sm bg-file-page-heading" />
-				<i className="block h-0.75 rounded-sm bg-file-page-line" />
-				<i className="block h-0.75 rounded-sm bg-file-page-line" />
-				<i className="block h-0.75 w-7/10 rounded-sm bg-file-page-line" />
-				<i className="block h-0.75 rounded-sm bg-file-page-line" />
-				<i className="block h-0.75 w-7/10 rounded-sm bg-file-page-line" />
+				<i className="mb-0.5 block h-1.5 w-5/8 rounded-sm bg-file-page-heading" />
+				<i className="block h-1 rounded-sm bg-file-page-line" />
+				<i className="block h-1 rounded-sm bg-file-page-line" />
+				<i className="block h-1 w-7/10 rounded-sm bg-file-page-line" />
+				<i className="block h-1 rounded-sm bg-file-page-line" />
+				<i className="block h-1 w-7/10 rounded-sm bg-file-page-line" />
 			</span>
 		);
 	}
@@ -283,7 +284,7 @@ function FilePreview({ file, look, dimmed }: { file: File; look: FileLook; dimme
 		return (
 			<span
 				style={SHEET_GRID}
-				className={cn("absolute top-2.25 inset-x-2.5 -bottom-1.5 rounded bg-file-page", fade)}
+				className={cn("absolute top-2 inset-x-2.5 -bottom-1.5 rounded bg-file-page", fade)}
 			/>
 		);
 	}
@@ -340,28 +341,23 @@ function TypeBadge({ file, look }: { file: File; look: Exclude<FileLook, "image"
 	return (
 		<span
 			className={cn(
-				"absolute bottom-1.25 left-1.25 flex h-4 max-w-attachment-preview items-center truncate rounded px-1.25 font-semibold text-3xs text-file-badge-foreground tracking-wide transition-opacity group-focus-within:opacity-0 group-hover:opacity-0",
+				"absolute bottom-1 left-1 flex h-4 max-w-attachment-preview items-center truncate rounded px-1 font-semibold text-3xs text-file-badge-foreground tracking-wide transition-opacity group-focus-within:opacity-0 group-hover:opacity-0",
 				look === "sheet" ? "bg-file-badge-sheet" : "bg-file-badge-other",
 			)}
 		>
-			{extensionOf(file.name).toUpperCase() || "FILE"}
+			{parseExtension(file.name).toUpperCase() || "FILE"}
 		</span>
 	);
 }
 
 function UploadProgress({ name, fraction }: { name: string; fraction: number }) {
-	const percent = Math.round(fraction * 100);
 	return (
-		<span
-			role="progressbar"
+		<Progress
 			aria-label={`Uploading ${name}`}
-			aria-valuemin={0}
-			aria-valuemax={100}
-			aria-valuenow={percent}
-			className="absolute inset-x-0 bottom-0 z-2 h-0.75 bg-border-strong"
-		>
-			<span className="block h-full bg-meter transition-all" style={{ width: `${percent}%` }} />
-		</span>
+			value={Math.round(fraction * 100)}
+			className="absolute inset-x-0 bottom-0 z-2"
+			trackClassName="rounded-none bg-border-strong"
+		/>
 	);
 }
 

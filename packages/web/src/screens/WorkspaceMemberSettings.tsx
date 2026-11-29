@@ -13,7 +13,7 @@ import { type FormEvent, useId, useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import { memberSettingsLink, settingsSectionLink } from "@/lib/links.ts";
 import { formatDate, formatTimeAfterVerb } from "@/lib/list-time.ts";
-import { countOf } from "@/lib/name-list.ts";
+import { formatCount } from "@/lib/name-list.ts";
 import { projectHeadcount } from "@/lib/project-headcount.ts";
 import { usePlaceProjectMember, useProjectMembers, useProjects } from "@/lib/projects.ts";
 import {
@@ -44,7 +44,7 @@ import {
 } from "@/ui/dialog-form.tsx";
 import { EmptyState } from "@/ui/empty-state.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
-import { SegmentedControl } from "@/ui/segmented-control.tsx";
+import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
 import {
 	PageBackLink,
 	SettingsAddButton,
@@ -55,7 +55,7 @@ import {
 	SettingsRowAlert,
 	SettingsValue,
 } from "@/ui/settings-page.tsx";
-import { Toggle } from "@/ui/toggle.tsx";
+import { Switch } from "@/ui/switch.tsx";
 
 /**
  * The members in a workspace and the invitations still out, each member a
@@ -280,8 +280,8 @@ function expiryText(leftMs: number): string {
 	if (leftMs <= 0) return "expired";
 	if (leftMs < HOUR_MS) return "expires in under an hour";
 	if (leftMs < DAY_MS)
-		return `expires in ${countOf(Math.floor(leftMs / HOUR_MS), "hour", "hours")}`;
-	return `expires in ${countOf(Math.floor(leftMs / DAY_MS), "day", "days")}`;
+		return `expires in ${formatCount(Math.floor(leftMs / HOUR_MS), "hour", "hours")}`;
+	return `expires in ${formatCount(Math.floor(leftMs / DAY_MS), "day", "days")}`;
 }
 
 function MemberPage({
@@ -365,12 +365,19 @@ function MemberPage({
 					label="Role"
 					trailing={
 						mayManageThem ? (
-							<SegmentedControl
-								label={`Role for ${membership.member.name}`}
-								options={roleOptions(canManageAdmins)}
+							<RadioGroup
+								aria-label={`Role for ${membership.member.name}`}
 								value={role}
-								onChange={(next) => updateRole.mutate({ membershipId: membership.id, role: next })}
-							/>
+								onValueChange={(next) =>
+									updateRole.mutate({ membershipId: membership.id, role: next })
+								}
+							>
+								{roleOptions(canManageAdmins).map((option) => (
+									<RadioGroupItem key={option.value} value={option.value}>
+										{option.label}
+									</RadioGroupItem>
+								))}
+							</RadioGroup>
 						) : (
 							<SettingsValue>{workspaceRoleLabel(role)}</SettingsValue>
 						)
@@ -488,11 +495,11 @@ function ProjectMembershipRow({
 			label={project.name}
 			sub={place.error ? failureMessage(place.error) : headcount}
 			trailing={
-				<Toggle
-					label={`${name} is in ${project.name}`}
+				<Switch
+					aria-label={`${name} is in ${project.name}`}
 					checked={inProject}
 					disabled={!canManage || members.isPending || place.isPending}
-					onChange={(member) => place.mutate({ memberId, member })}
+					onCheckedChange={(member) => place.mutate({ memberId, member })}
 				/>
 			}
 		/>
@@ -553,12 +560,13 @@ function InviteMembersDialog({
 					<SettingsRow
 						label="Role"
 						trailing={
-							<SegmentedControl
-								label="Role"
-								options={roleOptions(canManageAdmins)}
-								value={role}
-								onChange={setRole}
-							/>
+							<RadioGroup aria-label="Role" value={role} onValueChange={setRole}>
+								{roleOptions(canManageAdmins).map((option) => (
+									<RadioGroupItem key={option.value} value={option.value}>
+										{option.label}
+									</RadioGroupItem>
+								))}
+							</RadioGroup>
 						}
 					/>
 				</SettingsGroup>

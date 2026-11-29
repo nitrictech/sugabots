@@ -18,6 +18,7 @@ import { Alert } from "@/ui/alert.tsx";
 import { EmptyState } from "@/ui/empty-state.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { SettingsGroup, SettingsRow, SettingsValue } from "@/ui/settings-page.tsx";
+import { SpacedText } from "@/ui/spaced-text.tsx";
 
 /**
  * Every bot the member reaches: their Personal Assistants, oldest first, if

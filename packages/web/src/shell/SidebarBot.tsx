@@ -4,7 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { useRef } from "react";
 import { botLink } from "@/lib/links.ts";
-import { countOf } from "@/lib/name-list.ts";
+import { formatCount } from "@/lib/name-list.ts";
 import { OWNER_MARK_SIZE_PX, ownerMarkTransition } from "@/lib/owner-mark.ts";
 import { problemsLabel, useOwnerProblems } from "@/lib/owner-pages.ts";
 import { useHideSidebar } from "@/lib/sidebar-hidden.tsx";
@@ -73,7 +73,7 @@ export function SidebarBot({
  * The end of a sidebar row, as wide as the + beside a section's name, so a
  * row's dot lines up with the section's +.
  */
-export const END_SLOT = "grid w-5.5 shrink-0 place-items-center";
+export const END_SLOT = "grid w-6 shrink-0 place-items-center";
 
 /** What waits on the viewer in a bot or project. */
 type Waiting = Pick<AttentionMark, "unreadMessages" | "needsApproval">;
@@ -87,12 +87,14 @@ export function hasNews({ unreadMessages, needsApproval }: Waiting): boolean {
  * What a bot's or project's dot says, if anything: it needs the viewer, as a
  * decision or a mention does, or it holds unread messages, with how many.
  */
-export function attentionOf({
+export function describeAttention({
 	unreadMessages,
 	needsApproval,
 }: Waiting): { attention: Attention; label: string } | undefined {
 	const unread =
-		unreadMessages > 0 ? countOf(unreadMessages, "unread message", "unread messages") : undefined;
+		unreadMessages > 0
+			? formatCount(unreadMessages, "unread message", "unread messages")
+			: undefined;
 	if (needsApproval) {
 		return { attention: "needsYou", label: unread ? `${unread}, needs you` : "Needs you" };
 	}
@@ -104,7 +106,7 @@ export function attentionOf({
  * the row's bold name, so they are only counted for a screen reader.
  */
 export function RowAttention({ className, ...waiting }: Waiting & { className?: string }) {
-	const mark = attentionOf(waiting);
+	const mark = describeAttention(waiting);
 	if (!mark) return null;
 	if (mark.attention === "unread") return <span className="sr-only">{mark.label}</span>;
 	return <AttentionDot attention="needsYou" label={mark.label} className={className} />;

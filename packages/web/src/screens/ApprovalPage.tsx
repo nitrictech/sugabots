@@ -60,13 +60,13 @@ function ApprovalDetail({ found }: { found: ListedRequest }) {
 	const { connector, toolSourceName, action, hostRequest } = useApprovalToolSource(request);
 	const review = useReviewToolCall(request.chatId);
 	const { project, askedIn } = useAskedIn(request);
-	const fields = fieldsOf(call.input) ?? [];
+	const fields = parseFields(call.input) ?? [];
 
 	return (
 		<div className="tab-bar-clearance min-h-0 flex-1 overflow-y-auto">
 			<article
 				aria-label={`Approval request: ${toolTitle(call.tool)}`}
-				className="mx-auto flex w-full max-w-220 flex-col gap-4 px-8 pt-8 pb-8 max-md:gap-5 max-md:px-4 max-md:pt-safe-or-3"
+				className="mx-auto flex w-full max-w-4xl flex-col gap-4 px-8 pt-8 pb-8 max-md:gap-5 max-md:px-4 max-md:pt-safe-or-3"
 			>
 				<PageBackLink
 					label="Approvals"
@@ -93,7 +93,7 @@ function ApprovalDetail({ found }: { found: ListedRequest }) {
 						<div className="flex min-w-0 flex-col max-md:flex-col-reverse max-md:gap-1">
 							<span className="truncate text-muted-foreground text-xs max-md:whitespace-normal max-md:text-sm">
 								{hostRequest?.description ?? `${bot.name} wants to use ${toolSourceName}`}
-								<span className="md:hidden"> · {askedIn}</span>
+								<span className="ms-3 md:hidden">{askedIn}</span>
 							</span>
 							<h1 className="m-0 truncate font-bold text-xl text-foreground leading-tight tracking-normal max-md:whitespace-normal max-md:font-semibold">
 								{action}

@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { expect } from "storybook/test";
 import preview from "#storybook/preview";
 import { Button } from "@/ui/button.tsx";
-import { SegmentedControl } from "@/ui/segmented-control.tsx";
+import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
 import { BotAvatar } from "./Bot.tsx";
 
 const meta = preview.meta({
@@ -49,7 +49,7 @@ export const Palette = meta.story({
 /** Bubbles shows each colour's tint with its text and inline mono, as a bot's message draws them. */
 export const Bubbles = meta.story({
 	render: () => (
-		<div className="flex flex-col gap-2" style={{ maxWidth: 520 }}>
+		<div className="flex max-w-lg flex-col gap-2">
 			{botColors.map((color) => (
 				<div key={color} style={botColorVariables(color)} className="flex items-end gap-2 text-sm">
 					<BotAvatar color={color} eyes="pill" shape="circle" size={34} />
@@ -124,10 +124,11 @@ function moodLabel(mood: BotMood): string {
 }
 
 const moodOptions = botMoods.map((mood) => ({ value: mood, label: moodLabel(mood) }));
+const runningStoryTests = import.meta.env.MODE === "test";
 
 /** Lively shows every head shape alive, for trying each mood, how one eases into the next, and a hop. */
 export const Lively = meta.story({
-	globals: { liveliness: "sometimes" },
+	globals: { liveliness: runningStoryTests ? "off" : "sometimes" },
 	render: function Render() {
 		const faces = useRef<(LivelyFace | null)[]>([]);
 		const [mood, setMood] = useState<BotMood>("idle");
@@ -141,7 +142,13 @@ export const Lively = meta.story({
 					>
 						Hop
 					</Button>
-					<SegmentedControl label="Mood" options={moodOptions} value={mood} onChange={setMood} />
+					<RadioGroup aria-label="Mood" value={mood} onValueChange={setMood}>
+						{moodOptions.map((option) => (
+							<RadioGroupItem key={option.value} value={option.value}>
+								{option.label}
+							</RadioGroupItem>
+						))}
+					</RadioGroup>
 				</div>
 				<div className="grid w-fit grid-cols-7 gap-6">
 					{botShapes.map((shape, index) => (
@@ -162,6 +169,16 @@ export const Lively = meta.story({
 				</div>
 			</div>
 		);
+	},
+	play: async ({ canvas, canvasElement, userEvent }) => {
+		if (!runningStoryTests) return;
+		const excited = canvas.getByRole("radio", { name: "Excited" });
+		await userEvent.click(excited);
+		await expect(excited).toBeChecked();
+		const repeatingAnimations = canvasElement
+			.getAnimations({ subtree: true })
+			.filter((animation) => animation.effect?.getTiming().iterations === Infinity);
+		await expect(repeatingAnimations).toHaveLength(0);
 	},
 });
 

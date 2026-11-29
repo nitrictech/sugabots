@@ -35,20 +35,21 @@ import { InstructionsField } from "@/ui/instructions-field.tsx";
 import { MoreMenu } from "@/ui/more-menu.tsx";
 import { NameDialog } from "@/ui/name-dialog.tsx";
 import { SETTINGS_CARD, SettingsGroup } from "@/ui/settings-page.tsx";
-import { Toggle } from "@/ui/toggle.tsx";
+import { Switch } from "@/ui/switch.tsx";
+import { Tooltip } from "@/ui/tooltip.tsx";
 import { useCommittedDraft } from "@/ui/use-committed-draft.ts";
 import {
-	copyOf,
+	buildAutomationCopy,
 	DeleteAutomation,
 	instructionsNote,
 	type PlacedAutomation,
 } from "./AutomationEditor.tsx";
 import { RUN_OUTCOME_LABELS, type RunOutcome, RunStatus } from "./AutomationRun.tsx";
 import {
+	buildTriggerDraft,
 	TriggerDialog,
 	type TriggerSection,
 	TriggersGroup,
-	triggerDraftOf,
 } from "./AutomationTriggers.tsx";
 import { WebhookGroups } from "./AutomationWebhook.tsx";
 import { ShowMore, SidePanel } from "./SidePanel.tsx";
@@ -126,7 +127,7 @@ export function AutomationPanel({
 		try {
 			const created = await actions.create.mutateAsync({
 				projectId,
-				json: copyOf(original, siblingNames),
+				json: buildAutomationCopy(original, siblingNames),
 			});
 			await navigateToOwnerPage(owner, {
 				page: "automation",
@@ -157,14 +158,30 @@ export function AutomationPanel({
 		</MoreMenu>
 	);
 
+	// Why the switch is held, shown in the panel and read with the switch.
+	const toggleHeldReason = mayToggle
+		? undefined
+		: may.pauseAutomations
+			? "Only someone who may change this automation can turn it back on."
+			: "Only someone who may change this automation can turn it on or off.";
+	const toggleHeldReasonId = useId();
 	const stateSwitch = (
-		<Toggle
-			label="Automation on"
-			tooltip={active ? "Pause automation" : "Resume automation"}
-			checked={active}
-			disabled={!mayToggle || controls.pending}
-			onChange={(on) => void control(() => controls.setPaused(!on))}
-		/>
+		<Tooltip
+			label={active ? "Pause automation" : "Resume automation"}
+			side="top"
+			disabled={!mayToggle}
+		>
+			{/* On a wrapper, because a disabled switch receives no pointer events. */}
+			<span className="inline-flex shrink-0">
+				<Switch
+					aria-label="Automation on"
+					aria-describedby={toggleHeldReason && toggleHeldReasonId}
+					checked={active}
+					disabled={!mayToggle || controls.pending}
+					onCheckedChange={(on) => void control(() => controls.setPaused(!on))}
+				/>
+			</span>
+		</Tooltip>
 	);
 
 	// On a phone, across from Back at the top, as a phone's page has its actions; else beside the name.
@@ -176,7 +193,7 @@ export function AutomationPanel({
 		<>
 			<div className="tab-bar-clearance flex min-h-0 flex-1 flex-col overflow-y-auto">
 				{!asPage && (
-					<div className="flex h-13 shrink-0 items-center gap-2 pr-3 pl-5 max-md:pl-4">
+					<div className="flex h-14 shrink-0 items-center gap-2 pr-3 pl-5 max-md:pl-4">
 						<h3 className="m-0 min-w-0 flex-1 truncate font-semibold text-sm text-foreground">
 							{automation?.name ?? "Automation"}
 						</h3>
@@ -186,12 +203,17 @@ export function AutomationPanel({
 				<div
 					className={cn(
 						"flex flex-col gap-3 px-4 pt-1 pb-6",
-						asPage && "mx-auto w-full max-w-180 pt-6",
+						asPage && "mx-auto w-full max-w-3xl pt-6",
 					)}
 				>
 					{actions.create.error && <Alert>{failureMessage(actions.create.error)}</Alert>}
 					{actions.update.error && <Alert>{failureMessage(actions.update.error)}</Alert>}
 					{controlFailure !== undefined && <Alert>{failureMessage(controlFailure)}</Alert>}
+					{toggleHeldReason && (
+						<p id={toggleHeldReasonId} className="m-0 text-muted-foreground text-xs">
+							{toggleHeldReason}
+						</p>
+					)}
 					{!asPage && (
 						<div className={cn(SETTINGS_CARD, "flex h-12 items-center gap-2.5 px-3.5")}>
 							<span className="flex-1">
@@ -343,7 +365,7 @@ export function AutomationPanel({
 			label="Automation"
 			onClose={onClose}
 			headerless
-			className="xl:w-85"
+			className="xl:w-80"
 			actions={moreInBar && more}
 		>
 			{settings}
@@ -479,7 +501,7 @@ function AutomationTriggerDialog({
 	return (
 		<TriggerDialog
 			owner={owner}
-			editing={editing && triggerDraftOf(editing)}
+			editing={editing && buildTriggerDraft(editing)}
 			adding={opened.kind === "new_trigger" ? opened.section : undefined}
 			settings={
 				editing?.kind === "webhook" ? (

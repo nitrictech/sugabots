@@ -31,7 +31,7 @@ import { useStartInterview } from "@/lib/chats.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { botLink, chatLink } from "@/lib/links.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
-import { countOf } from "@/lib/name-list.ts";
+import { formatCount } from "@/lib/name-list.ts";
 import { useWorkspacePermissions } from "@/lib/workspace.ts";
 import { BotColourPicker, EyesGlyph, ShapeGlyph } from "@/shell/AvatarPicker.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
@@ -42,8 +42,8 @@ import { CloseButton } from "@/ui/close-button.tsx";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/ui/dialog.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { LetterTile } from "@/ui/letter-tile.tsx";
+import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
 import { SearchField, useSearchFilter } from "@/ui/search-field.tsx";
-import { SegmentedControl } from "@/ui/segmented-control.tsx";
 import { SettingsRadioMark } from "@/ui/settings-page.tsx";
 
 /** A bot's avatar: its colour, shape and eyes. */
@@ -142,12 +142,12 @@ export function NewBotDialog({ onCreated }: { onCreated: (bot: Bot) => Promise<v
 		<DialogContent
 			showCloseButton={false}
 			// On a phone, a page of its own, as tall as what the keyboard leaves.
-			className="max-h-dialog gap-0 overflow-hidden p-0 sm:max-w-195 max-md:inset-0 max-md:flex max-md:h-visible max-md:max-h-none max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:flex-col max-md:rounded-none"
+			className="max-h-dialog gap-0 overflow-hidden p-0 sm:max-w-3xl max-md:inset-0 max-md:flex max-md:h-visible max-md:max-h-none max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:flex-col max-md:rounded-none"
 		>
 			<DialogTitle className="sr-only">New bot</DialogTitle>
 			<form
 				onSubmit={submit}
-				className="flex min-h-0 min-w-0 flex-col max-md:flex-1 max-md:overflow-y-auto md:h-145 md:flex-row"
+				className="flex min-h-0 min-w-0 flex-col max-md:flex-1 max-md:overflow-y-auto md:h-bot-editor md:flex-row"
 			>
 				{phone ? (
 					<PhoneNewBot
@@ -180,7 +180,7 @@ export function NewBotDialog({ onCreated }: { onCreated: (bot: Bot) => Promise<v
 				) : (
 					<>
 						<div
-							className="flex w-75 shrink-0 flex-col items-center gap-5 p-6 transition-colors"
+							className="flex w-72 shrink-0 flex-col items-center gap-5 p-6 transition-colors"
 							style={stage}
 						>
 							<input
@@ -431,16 +431,16 @@ function ModelPicker({
 	} = useSearchFilter(models, (model) => [model.displayName, model.modelId, model.providerName]);
 	const { bots } = useBots();
 	const list = useRef<HTMLDivElement>(null);
-	const usersOf = (modelId: string) => bots?.filter((bot) => bot.model === modelId).length ?? 0;
+	const countUsers = (modelId: string) => bots?.filter((bot) => bot.model === modelId).length ?? 0;
 	const suggested = searching
 		? []
 		: [...models]
 				.sort(
 					(a, b) =>
 						Number(b.modelId === defaultModel) - Number(a.modelId === defaultModel) ||
-						usersOf(b.modelId) - usersOf(a.modelId),
+						countUsers(b.modelId) - countUsers(a.modelId),
 				)
-				.filter((model, index) => index === 0 || usersOf(model.modelId) > 0)
+				.filter((model, index) => index === 0 || countUsers(model.modelId) > 0)
 				.slice(0, SUGGESTED_MODELS);
 	const rest = found.filter((model) => !suggested.includes(model));
 	const providers = [...new Set(rest.map((model) => model.providerName))];
@@ -485,7 +485,7 @@ function ModelPicker({
 						}
 						moveFocus(event, null);
 					}}
-					placeholder={`Search ${countOf(models.length, "model", "models")}`}
+					placeholder={`Search ${formatCount(models.length, "model", "models")}`}
 					autoComplete="off"
 					className="h-10 gap-2 rounded-lg border border-border-strong bg-transparent"
 				/>
@@ -680,7 +680,7 @@ function Tile({
 	return (
 		<label
 			className={cn(
-				size === "sm" ? "size-14" : "size-17",
+				size === "sm" ? "size-14" : "size-16",
 				"grid shrink-0 cursor-pointer place-items-center rounded-xl transition-colors has-focus-visible:shadow-(--ring-shadow)",
 				// One inset ring rather than a border round a fill, whose two rounded edges leave a seam.
 				chosen ? "bg-chip inset-ring-2 inset-ring-subtle-foreground" : "hover:bg-chip",
@@ -700,7 +700,7 @@ function Tile({
 }
 
 /** The height of a right-hand page's title row, the same for the models and a avatar's parts. */
-const HEADER_ROW = "flex h-5.5 shrink-0 items-center";
+const HEADER_ROW = "flex h-6 shrink-0 items-center";
 
 /** A step past the start: Back, and its title or tabs beside it. */
 function StepHeader({ onBack, children }: { onBack?: () => void; children: ReactNode }) {

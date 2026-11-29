@@ -10,7 +10,7 @@ import {
 	type UnsavedConnector,
 } from "@sugabots/contracts";
 import { cn } from "cn";
-import { ArrowUpRight, ChevronDown, ChevronRight, Code, Globe } from "lucide-react";
+import { ArrowUpRight, ChevronDown, ChevronRight, Code, Globe, Info } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import {
 	bearerAuthorization,
@@ -42,14 +42,16 @@ import {
 	DialogFormScroll,
 	DialogFormStep,
 } from "@/ui/dialog-form.tsx";
+import { IconButton } from "@/ui/icon-button.tsx";
+import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
 import { SearchField, useSearchFilter } from "@/ui/search-field.tsx";
-import { SegmentedControl } from "@/ui/segmented-control.tsx";
 import {
 	SettingsFieldRow,
 	SettingsGroup,
 	SettingsRow,
 	SettingsRowIcon,
 } from "@/ui/settings-page.tsx";
+import { SpacedText } from "@/ui/spaced-text.tsx";
 import { GitHubConnectStep } from "./GitHubConnect.tsx";
 import { accessSummaryText } from "./tool-access.tsx";
 
@@ -189,7 +191,7 @@ function BotConnectors({ bot }: { bot: Bot }) {
 							<span className="flex min-w-0 flex-col leading-snug">
 								<span className="truncate text-sm text-foreground">{connector.name}</span>
 								<span className="text-pretty text-subtle-foreground text-xs">
-									{lineFor(connector)}
+									<SpacedText parts={connectorLineParts(connector)} />
 								</span>
 							</span>
 						</div>
@@ -223,13 +225,7 @@ function botConnectorsLine(connectors: readonly Connector[]): ReactNode {
 			attention
 		</span>
 	);
-	return (
-		<>
-			{listNames(fine.map((one) => one.name))}
-			{fine.length > 0 && needs && " · "}
-			{needs}
-		</>
-	);
+	return <SpacedText parts={[listNames(fine.map((one) => one.name)), needs]} />;
 }
 
 /** How many of a bot's connectors its row shows the marks of. */
@@ -239,13 +235,13 @@ const MARKS_SHOWN = 4;
  * What a connector's line says under its name: what it needs, or what its
  * tools are set to and who it signs in as.
  */
-function lineFor(connector: Connector): string {
+function connectorLineParts(connector: Connector): readonly string[] {
 	if (connector.signInExpired)
-		return "Sign-in expired. Bots can't use it until someone signs in again";
-	if (!connector.signedIn) return "Not signed in yet";
-	if (connector.status === "error") return connector.lastTestError ?? "The last check failed";
+		return ["Sign-in expired. Bots can't use it until someone signs in again"];
+	if (!connector.signedIn) return ["Not signed in yet"];
+	if (connector.status === "error") return [connector.lastTestError ?? "The last check failed"];
 	const access = accessSummaryText(connector.toolCounts) ?? "No tools found yet";
-	return connector.signedInAs ? `${access} · Signed in as ${connector.signedInAs.name}` : access;
+	return connector.signedInAs ? [access, `Signed in as ${connector.signedInAs.name}`] : [access];
 }
 
 function ConnectorRow({
@@ -269,7 +265,7 @@ function ConnectorRow({
 		connector.auth === "oauth"
 			? actions.signIn.mutate({ connectorId: connector.id })
 			: void navigateToOwnerPage(owner, page);
-	const line = error ? failureMessage(error) : lineFor(connector);
+	const line = error ? [failureMessage(error)] : connectorLineParts(connector);
 
 	return (
 		<article
@@ -280,7 +276,7 @@ function ConnectorRow({
 			<OwnerLink
 				owner={owner}
 				to={page}
-				aria-label={`${connector.name}, ${line}. Open tools`}
+				aria-label={`${connector.name}, ${line.join(", ")}. Open tools`}
 				className="focus-ring flex min-w-0 flex-1 items-center gap-3.5 rounded-lg text-left after:absolute after:inset-0"
 			>
 				<ConnectorMark markId={connectorMarkFor(connector)} name={connector.name} size="tile" />
@@ -292,7 +288,7 @@ function ConnectorRow({
 							failing || error ? "line-clamp-2 text-destructive-text" : "text-subtle-foreground",
 						)}
 					>
-						{line}
+						<SpacedText parts={line} />
 					</span>
 				</span>
 			</OwnerLink>
@@ -429,21 +425,32 @@ function BuiltInConnectorList({
 							No connector matches “{query.trim()}”.
 						</p>
 					)}
-					<SettingsGroup label="Something else">
+					<SettingsGroup
+						label="Something else"
+						action={
+							<IconButton
+								label="For a service that offers its tools as an MCP server. The service gives you the address to paste."
+								size="sm"
+								side="top"
+							>
+								<Info strokeWidth={2} />
+							</IconButton>
+						}
+					>
 						<SettingsRow
 							icon={
-								<SettingsRowIcon className="size-8.5 rounded-lg">
+								<SettingsRowIcon className="size-9 rounded-lg">
 									<Code size={15} strokeWidth={2.2} />
 								</SettingsRowIcon>
 							}
 							label="Connect by URL"
-							sub="Any MCP server, by its address"
+							sub="Another service's tools, from the link it gives you"
 							chevron
 							onClick={() => onChoose("custom")}
 						/>
 						<SettingsRow
 							icon={
-								<SettingsRowIcon className="size-8.5 rounded-lg">
+								<SettingsRowIcon className="size-9 rounded-lg">
 									<Globe size={15} strokeWidth={2.2} />
 								</SettingsRowIcon>
 							}
@@ -624,16 +631,20 @@ function ByUrlStep({
 					<SettingsRow
 						label="Sign in with"
 						trailing={
-							<SegmentedControl
-								label="How to sign in to the server"
-								options={
-									isEndpoint
-										? signInMethodOptions.filter((option) => option.value !== "oauth")
-										: signInMethodOptions
-								}
+							<RadioGroup
+								aria-label="How to sign in to the server"
 								value={method}
-								onChange={clearingOutcome(setMethod)}
-							/>
+								onValueChange={clearingOutcome(setMethod)}
+							>
+								{(isEndpoint
+									? signInMethodOptions.filter((option) => option.value !== "oauth")
+									: signInMethodOptions
+								).map((option) => (
+									<RadioGroupItem key={option.value} value={option.value}>
+										{option.label}
+									</RadioGroupItem>
+								))}
+							</RadioGroup>
 						}
 					/>
 					{method === "token" && (

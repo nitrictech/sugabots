@@ -12,7 +12,7 @@ import { failureMessage } from "@/lib/failure.ts";
 import { settingsSectionLink } from "@/lib/links.ts";
 import { useLivelinessChoice } from "@/lib/liveliness.tsx";
 import { SETTINGS_BESIDE, useMediaQuery } from "@/lib/media.ts";
-import { countOf } from "@/lib/name-list.ts";
+import { formatCount } from "@/lib/name-list.ts";
 import { type SettingsLocation, sectionOf } from "@/lib/open-settings.ts";
 import { useProjects } from "@/lib/projects.ts";
 import { useReferralLink, useResetReferralLink } from "@/lib/referrals.ts";
@@ -31,7 +31,7 @@ import { Alert } from "@/ui/alert.tsx";
 import { MemberAvatar } from "@/ui/avatar.tsx";
 import { Button } from "@/ui/button.tsx";
 import { DeleteDialog } from "@/ui/delete-dialog.tsx";
-import { SegmentedControl } from "@/ui/segmented-control.tsx";
+import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
 import {
 	SettingsControlRow,
 	SettingsDanger,
@@ -153,7 +153,7 @@ function workspaceSummary(
 	projects: number | undefined,
 ): string | undefined {
 	if (members === undefined || projects === undefined) return undefined;
-	return `Workspace with ${countOf(members, "member", "members")} and ${countOf(projects, "project", "projects")}`;
+	return `Workspace with ${formatCount(members, "member", "members")} and ${formatCount(projects, "project", "projects")}`;
 }
 
 function GeneralSettings({
@@ -255,7 +255,15 @@ const themes: readonly { value: Theme; label: string }[] = [
 
 function ThemeChoice() {
 	const [theme, setTheme] = useTheme();
-	return <SegmentedControl label="Theme" options={themes} value={theme} onChange={setTheme} />;
+	return (
+		<RadioGroup aria-label="Theme" value={theme} onValueChange={setTheme}>
+			{themes.map((option) => (
+				<RadioGroupItem key={option.value} value={option.value}>
+					{option.label}
+				</RadioGroupItem>
+			))}
+		</RadioGroup>
+	);
 }
 
 /** What each level is called in settings; every level must have a name, so a new one can't be left out. */
@@ -272,12 +280,13 @@ const livelinessOptions = livelinessLevels.map((level) => ({
 function LivelinessChoice() {
 	const [liveliness, setLiveliness] = useLivelinessChoice();
 	return (
-		<SegmentedControl
-			label="Animations"
-			options={livelinessOptions}
-			value={liveliness}
-			onChange={setLiveliness}
-		/>
+		<RadioGroup aria-label="Animations" value={liveliness} onValueChange={setLiveliness}>
+			{livelinessOptions.map((option) => (
+				<RadioGroupItem key={option.value} value={option.value}>
+					{option.label}
+				</RadioGroupItem>
+			))}
+		</RadioGroup>
 	);
 }
 
