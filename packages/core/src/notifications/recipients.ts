@@ -10,12 +10,14 @@ import {
 	type QuietHours,
 } from "@sugabots/contracts";
 import type { UserText } from "@sugabots/errors";
-import { type AnyColumn, and, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
+import { type AnyColumn, and, eq, inArray, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
-import { reachesChatFor } from "../authorization/access.ts";
+import { membersReachingProject, reachesChatFor } from "../authorization/access.ts";
 import { fixedApprovalInput } from "../chats/tools/approvers.ts";
+import { readCurrentApproval } from "../chats/turns/turns.ts";
 import type { Executor } from "../database/database.ts";
+import type { Audience } from "../database/events/audience.ts";
 import {
 	automation,
 	automationRun,
@@ -48,6 +50,8 @@ import { approvalPath, chatPath } from "../server-settings/web-app-paths.ts";
 export interface Addressed {
 	memberId: string;
 	notification: NotificationContent;
+	/** The approval the notification asks the member to decide, if it asks one. */
+	approval?: { callId: string; approvalId: string };
 }
 
 /** Why a member would want to hear of something. */
@@ -242,7 +246,13 @@ export const forApprovals = Effect.fn("Notifications.forApprovals")(function* (
 	const place = yield* placeOf(db, waiting.chatId);
 	if (!place) return [];
 	const calls = yield* db
-		.select({ id: toolCall.id, tool: toolCall.tool, botId: bot.id, botName: bot.name })
+		.select({
+			id: toolCall.id,
+			approvalId: toolCall.approvalId,
+			tool: toolCall.tool,
+			botId: bot.id,
+			botName: bot.name,
+		})
 		.from(toolCall)
 		.innerJoin(turn, eq(turn.id, toolCall.turnId))
 		.innerJoin(bot, eq(bot.id, turn.botId))
@@ -269,32 +279,35 @@ export const forApprovals = Effect.fn("Notifications.forApprovals")(function* (
 		now,
 		audience.map(({ memberId }) => memberId),
 	);
+	const approvalIds = new Map(calls.map(({ id, approvalId }) => [id, approvalId]));
 	const addressed: Addressed[] = [];
 	for (const { memberId, reachesChat, calls: decidable } of audience) {
 		const member = preferences.find(({ id }) => id === memberId);
 		if (!member || !wants(member, "approval", now)) continue;
-		const [firstDecidable] = decidable;
-		if (!firstDecidable) continue;
-		const fixedInput = fixedApprovalInput(firstDecidable);
-		const host =
-			fixedInput && typeof fixedInput === "object" && "host" in fixedInput
-				? fixedInput.host
-				: undefined;
-		const description = decidable.length === 1 ? firstDecidable.tool : `${decidable.length} tools`;
-		addressed.push({
-			memberId,
-			notification: {
-				title: `${first.botName} needs your approval`,
-				body: reachesChat
-					? `To run ${description} in ${place.title}`
-					: typeof host === "string"
-						? `To let its computer reach ${host}`
-						: `To run ${description}`,
-				tag: `approval:${waiting.turnId}`,
-				path: approvalPath(place.workspaceSlug, firstDecidable.id),
-				chatId: reachesChat ? place.rootChatId : null,
-			},
-		});
+		for (const call of decidable) {
+			const approvalId = approvalIds.get(call.id);
+			if (!approvalId) continue;
+			const fixedInput = fixedApprovalInput(call);
+			const host =
+				fixedInput && typeof fixedInput === "object" && "host" in fixedInput
+					? fixedInput.host
+					: undefined;
+			addressed.push({
+				memberId,
+				approval: { callId: call.id, approvalId },
+				notification: {
+					title: `${first.botName} needs your approval`,
+					body: reachesChat
+						? `To run ${call.tool} in ${place.title}`
+						: typeof host === "string"
+							? `To let its computer reach ${host}`
+							: `To run ${call.tool}`,
+					tag: `approval:${call.id}`,
+					path: approvalPath(place.workspaceSlug, call.id),
+					chatId: reachesChat ? place.rootChatId : null,
+				},
+			});
+		}
 	}
 	return addressed;
 });
@@ -407,6 +420,40 @@ function sharedPreview(names: readonly string[]): string {
 	return names.length === 1 ? `Shared ${names[0]}` : `Shared ${names.length} files`;
 }
 
+/**
+ * Whether `memberId` may still be told a notification for `audience`, read
+ * now in the caller's transaction: they reach its chat, or, for an approval,
+ * it still waits, they can decide it, and they reach its chat when the
+ * notification shows the chat. A notification for no chat or approval, such
+ * as a test, needs neither.
+ */
+export const mayStillBeTold = Effect.fn("Notifications.mayStillBeTold")(function* (
+	db: Executor,
+	memberId: string,
+	audience: Audience.Group | undefined,
+) {
+	if (audience?.kind === "approval") {
+		const approval = yield* readCurrentApproval(db, audience.toolCall, audience.approval);
+		if (!approval?.pending) return false;
+		const [approver] = yield* approvalAudience(db, [audience.toolCall], memberId);
+		return approver !== undefined && (approver.reachesChat || !audience.showsChat);
+	}
+	if (audience?.kind !== "chat") return true;
+	const [reaching] = yield* db
+		.select({ id: member.id })
+		.from(member)
+		.innerJoin(placedChat, eq(placedChat.id, audience.chat))
+		.where(
+			and(
+				eq(member.id, memberId),
+				isNotNull(placedChat.projectId),
+				reachesChatFor({ projectId: placedChat.projectId }, member.id),
+			),
+		)
+		.limit(1);
+	return reaching !== undefined;
+});
+
 type Place = NonNullable<Effect.Success<ReturnType<typeof placeOf>>>;
 
 /** The chat, the one it is in, and the addresses of its workspace and project, if it has one. */
@@ -485,7 +532,7 @@ const membersReaching = Effect.fn("Notifications.membersReaching")(function* (
 				eq(membership.workspaceId, place.workspaceId),
 				approvalRecipients
 					? inArray(member.id, approvalRecipients)
-					: reachesChatFor({ projectId: sql`${place.projectId}::uuid` }, member.id),
+					: sql`${member.id} in (${membersReachingProject(sql`${place.projectId}::uuid`)})`,
 			),
 		);
 });

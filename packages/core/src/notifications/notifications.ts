@@ -11,9 +11,8 @@ import {
 	streamEvent,
 } from "@sugabots/contracts";
 import type { UserText } from "@sugabots/errors";
-import { and, eq, gt, inArray, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNotNull, isNull, lt, lte, or, type SQL, sql } from "drizzle-orm";
 import { Context, DateTime, Duration, Effect, Layer, Schedule } from "effect";
-import { reachesChatFor } from "../authorization/access.ts";
 import type { ChatEvent } from "../chats/events.ts";
 import {
 	afterCommit,
@@ -21,25 +20,24 @@ import {
 	type Executor,
 	query,
 	serviceOperations,
-	Transaction,
 	transaction,
 } from "../database/database.ts";
+import { Audience } from "../database/events/audience.ts";
 import { EventBus } from "../database/events/bus.ts";
 import type { DomainEvents } from "../database/events/domain-events.ts";
+import { EventOutbox } from "../database/events/outbox.ts";
 import {
-	member,
-	membership,
 	notificationDelivery,
 	notificationOverride,
 	notificationSettings,
 	pendingNotification,
-	placedChat,
-	workspace,
+	project,
 } from "../database/schema.ts";
 import type { IsMember } from "../proofs/is-member.ts";
 import type { ReachesBot } from "../proofs/reaches-bot.ts";
 import type { ReachesProject } from "../proofs/reaches-project.ts";
 import { processLayer, Tier } from "../tiers.ts";
+import { defaultProjectIdOf } from "../workspaces/bots/bot.ts";
 import {
 	type Addressed,
 	DEFAULT_AUTOMATION_RUNS,
@@ -50,6 +48,7 @@ import {
 	forFailedReply,
 	forMessage,
 	forReply,
+	mayStillBeTold,
 	type WrittenMessage,
 } from "./recipients.ts";
 
@@ -108,6 +107,7 @@ export class Service extends Context.Service<Service, Interface>()("@sugabots/co
 export const make = Effect.gen(function* () {
 	const operation = yield* serviceOperations<Interface>("Notifications");
 	const bus = yield* EventBus.Service;
+	const outbox = yield* EventOutbox.Service;
 	// Sending outlives the transaction that asked for it, and must not hold up its commit.
 	const sending = yield* Effect.scope;
 	const runInBackground = <E>(work: Effect.Effect<void, E, Database>) =>
@@ -118,13 +118,48 @@ export const make = Effect.gen(function* () {
 		);
 
 	const deliver = (addressed: readonly Addressed[]) =>
-		Effect.forEach(
-			addressed,
-			({ memberId, notification }) =>
-				Effect.promise(() =>
-					bus.publish(memberStream(memberId), streamEvent("notification", notification)),
-				),
-			{ discard: true },
+		outbox.publish(
+			addressed.map(({ memberId, notification }) => ({
+				stream: memberStream(memberId),
+				event: streamEvent("notification", notification),
+			})),
+		);
+
+	/**
+	 * Sends the unsent deliveries `which` picks for `delivery`'s member if they
+	 * may still be told it, and forgets them if not. Marking them sent and
+	 * storing their notifications, for the outbox to publish once the
+	 * transaction commits, happen in one transaction, so whichever process
+	 * marks one sent is the only one to publish it. Each stored notification
+	 * names its chat or approval so the member's stream can check its audience
+	 * again on replay.
+	 */
+	const sendIfStillTold = (delivery: DeliveryToSend, which: SQL | undefined) =>
+		transaction(
+			Effect.gen(function* () {
+				const audience = deliveryAudience(delivery);
+				const told = yield* query((db) => mayStillBeTold(db, delivery.memberId, audience));
+				if (!told) {
+					yield* query((db) =>
+						db.delete(notificationDelivery).where(and(which, isNull(notificationDelivery.sentAt))),
+					);
+					return;
+				}
+				const sentAt = yield* DateTime.nowAsDate;
+				const sent = yield* query((db) =>
+					db
+						.update(notificationDelivery)
+						.set({ sentAt })
+						.where(and(which, isNull(notificationDelivery.sentAt)))
+						.returning({ notification: notificationDelivery.notification }),
+				);
+				yield* outbox.publish(
+					sent.map(({ notification }) => ({
+						stream: memberStream(delivery.memberId),
+						event: Audience.addressedTo(audience, streamEvent("notification", notification)),
+					})),
+				);
+			}),
 		);
 
 	const recordDelivery = (chatId: string, deliveryId: string, addressed: Addressed) =>
@@ -137,6 +172,8 @@ export const make = Effect.gen(function* () {
 						deliveryId,
 						memberId: addressed.memberId,
 						notification: addressed.notification,
+						approvalCallId: addressed.approval?.callId,
+						approvalId: addressed.approval?.approvalId,
 					})
 					.onConflictDoNothing()
 					.returning({ id: notificationDelivery.deliveryId }),
@@ -145,60 +182,41 @@ export const make = Effect.gen(function* () {
 			// On the service's own database: the transaction's Postgres session is
 			// another's once it commits.
 			yield* afterCommit(
-				operation("handler", sentAndRecorded(chatId, deliveryId, addressed).pipe(Effect.asVoid)),
+				operation(
+					"handler",
+					sendIfStillTold(
+						{
+							...addressed,
+							chatId,
+							approvalCallId: addressed.approval?.callId ?? null,
+							approvalId: addressed.approval?.approvalId ?? null,
+						},
+						and(
+							eq(notificationDelivery.chatId, chatId),
+							eq(notificationDelivery.deliveryId, deliveryId),
+							eq(notificationDelivery.memberId, addressed.memberId),
+						),
+					).pipe(
+						Effect.catchCause((cause) =>
+							Effect.logWarning("Sending a notification failed; the sweep sends it again", cause),
+						),
+					),
+				),
 			);
 		});
 
-	/** Sends `addressed`, recording it sent; one that isn't sent now is sent by the sweep. */
-	const sentAndRecorded = (chatId: string, deliveryId: string, addressed: Addressed) =>
-		deliver([addressed]).pipe(
-			Effect.andThen(
-				Effect.flatMap(DateTime.nowAsDate, (sentAt) =>
-					query((db) =>
-						db
-							.update(notificationDelivery)
-							.set({ sentAt })
-							.where(
-								and(
-									eq(notificationDelivery.chatId, chatId),
-									eq(notificationDelivery.deliveryId, deliveryId),
-									eq(notificationDelivery.memberId, addressed.memberId),
-								),
-							),
-					),
-				),
-			),
-			Effect.catchCause((cause) =>
-				Effect.logWarning("Sending a notification failed; the sweep sends it again", cause),
-			),
-		);
-
-	const deliverAbout = (chatId: string, deliveryId: string, addressed: readonly Addressed[]) =>
+	/**
+	 * Records `addressed`, each in a transaction of its own, to send once it
+	 * commits. Whether each member may still be told is checked as it is sent.
+	 */
+	const recordDeliveries = (chatId: string, deliveryId: string, addressed: readonly Addressed[]) =>
 		Effect.forEach(
 			addressed,
 			(one) =>
 				transaction(
-					Effect.gen(function* () {
-						if (yield* reachesChatUnderLock(chatId, one.memberId)) {
-							yield* recordDelivery(chatId, deliveryId, one);
-						}
-					}),
+					recordDelivery(chatId, approvalDeliveryId(one.approval?.approvalId) ?? deliveryId, one),
 				),
 			{ discard: true },
-		);
-
-	const deliverApproval = (
-		waiting: Extract<NotificationCause, { kind: "approval" }>,
-		deliveryId: string,
-		now: Date,
-	) =>
-		transaction(
-			Effect.gen(function* () {
-				yield* shareWorkspaceLock(waiting.workspaceId);
-				const addressed = yield* query((db) => forApprovals(db, waiting, now));
-				for (const recipient of addressed)
-					yield* recordDelivery(waiting.chatId, deliveryId, recipient);
-			}),
 		);
 
 	/** Sends a pending notification's notifications, then forgets it. */
@@ -206,12 +224,10 @@ export const make = Effect.gen(function* () {
 		Effect.gen(function* () {
 			const now = yield* DateTime.nowAsDate;
 			const { cause, chatId, deliveryId } = pending;
-			if (cause.kind === "approval") {
-				yield* deliverApproval(cause, deliveryId, now);
-			} else {
-				const addressed = yield* query((db) => notificationsFor(db, cause, now));
-				yield* deliverAbout(chatId, deliveryId, addressed);
-			}
+			const addressed = yield* query((db) =>
+				cause.kind === "approval" ? forApprovals(db, cause, now) : notificationsFor(db, cause, now),
+			);
+			yield* recordDeliveries(chatId, deliveryId, addressed);
 			yield* query((db) =>
 				db.delete(pendingNotification).where(eq(pendingNotification.id, pending.id)),
 			);
@@ -285,36 +301,19 @@ export const make = Effect.gen(function* () {
 
 	/**
 	 * Sends `delivery`, claimed until `claimedUntil`, to its member's tabs, if
-	 * they may still be told it, and records it sent once it is published; one
-	 * they may no longer be told is forgotten. One sent twice shows once, by
-	 * its tag.
+	 * they may still be told it and no other sweep has claimed it since; one
+	 * they may no longer be told is forgotten.
 	 */
 	const sendAgain = (delivery: NotificationDeliveryRow, claimedUntil: Date) =>
-		Effect.gen(function* () {
-			const { chatId, deliveryId, memberId, notification } = delivery;
-			const ours = and(
-				eq(notificationDelivery.chatId, chatId),
-				eq(notificationDelivery.deliveryId, deliveryId),
-				eq(notificationDelivery.memberId, memberId),
+		sendIfStillTold(
+			delivery,
+			and(
+				eq(notificationDelivery.chatId, delivery.chatId),
+				eq(notificationDelivery.deliveryId, delivery.deliveryId),
+				eq(notificationDelivery.memberId, delivery.memberId),
 				eq(notificationDelivery.claimedUntil, claimedUntil),
-				isNull(notificationDelivery.sentAt),
-			);
-			if (!(yield* transaction(mayStillBeTold(delivery)))) {
-				yield* query((db) => db.delete(notificationDelivery).where(ours));
-				return;
-			}
-			const now = yield* DateTime.nowAsDate;
-			const [stillClaimed] = yield* query((db) =>
-				db
-					.select({ deliveryId: notificationDelivery.deliveryId })
-					.from(notificationDelivery)
-					.where(and(ours, gt(notificationDelivery.claimedUntil, now))),
-			);
-			if (!stillClaimed) return;
-			yield* deliver([{ memberId, notification }]);
-			const sentAt = yield* DateTime.nowAsDate;
-			yield* query((db) => db.update(notificationDelivery).set({ sentAt }).where(ours));
-		});
+			),
+		);
 
 	const settingsOf = (memberId: string) =>
 		Effect.gen(function* () {
@@ -322,7 +321,17 @@ export const make = Effect.gen(function* () {
 				db.select().from(notificationSettings).where(eq(notificationSettings.memberId, memberId)),
 			);
 			const overrides = yield* query((db) =>
-				db.select().from(notificationOverride).where(eq(notificationOverride.memberId, memberId)),
+				db
+					.select({
+						botId: notificationOverride.botId,
+						projectId: notificationOverride.projectId,
+						level: notificationOverride.level,
+						mutedUntil: notificationOverride.mutedUntil,
+						defaultOfBotId: project.defaultOfBotId,
+					})
+					.from(notificationOverride)
+					.leftJoin(project, eq(project.id, notificationOverride.projectId))
+					.where(eq(notificationOverride.memberId, memberId)),
 			);
 			const now = yield* DateTime.nowAsDate;
 			const levels = {
@@ -334,13 +343,18 @@ export const make = Effect.gen(function* () {
 				bots: {} as Record<string, string>,
 			};
 			for (const override of overrides) {
-				const [kind, id] = override.projectId
-					? (["projects", override.projectId] as const)
-					: (["bots", override.botId] as const);
+				const botId = override.botId ?? override.defaultOfBotId;
+				const [kind, id] = botId
+					? (["bots", botId] as const)
+					: (["projects", override.projectId] as const);
 				if (!id) continue;
-				if (override.level) levels[kind][id] = override.level;
+				if (override.level && (override.botId || !levels[kind][id])) {
+					levels[kind][id] = override.level;
+				}
 				if (override.mutedUntil && override.mutedUntil > now) {
-					mutedUntil[kind][id] = override.mutedUntil.toISOString();
+					const until = override.mutedUntil.toISOString();
+					const current = mutedUntil[kind][id];
+					if (!current || until > current) mutedUntil[kind][id] = until;
 				}
 			}
 			return {
@@ -384,54 +398,63 @@ export const make = Effect.gen(function* () {
 		setLevel: (isMember, reached, level) =>
 			operation(
 				"setLevel",
-				Effect.gen(function* () {
-					const override = overrideOf(isMember.member, placeOf(reached));
-					yield* query((db) =>
-						db
-							.insert(notificationOverride)
-							.values({ ...override.row, level })
-							.onConflictDoUpdate({ ...override.conflict, set: { level, mutedUntil: null } }),
-					);
-				}),
+				transaction(
+					Effect.gen(function* () {
+						const place = placeOf(reached);
+						const inherited = inheritedBotOverride(isMember.member, place);
+						if (inherited) yield* deleteOverrides(inherited);
+						const override = overrideOf(isMember.member, place);
+						yield* query((db) =>
+							db
+								.insert(notificationOverride)
+								.values({ ...override.row, level })
+								.onConflictDoUpdate({ ...override.conflict, set: { level, mutedUntil: null } }),
+						);
+					}),
+				),
 			),
 
 		clearLevel: (isMember, place) =>
 			operation(
 				"clearLevel",
-				query((db) =>
-					db.delete(notificationOverride).where(overrideOf(isMember.member, place).where),
-				).pipe(Effect.asVoid),
+				transaction(
+					Effect.gen(function* () {
+						const inherited = inheritedBotOverride(isMember.member, place);
+						if (inherited) yield* deleteOverrides(inherited);
+						yield* deleteOverrides(overrideOf(isMember.member, place).where);
+					}),
+				),
 			),
 
 		mute: (isMember, reached, until) =>
 			operation(
 				"mute",
-				Effect.gen(function* () {
-					const override = overrideOf(isMember.member, placeOf(reached));
-					yield* query((db) =>
-						db
-							.insert(notificationOverride)
-							.values({ ...override.row, mutedUntil: until })
-							.onConflictDoUpdate({ ...override.conflict, set: { mutedUntil: until } }),
-					);
-				}),
+				transaction(
+					Effect.gen(function* () {
+						const place = placeOf(reached);
+						const inherited = inheritedBotOverride(isMember.member, place);
+						if (inherited) yield* clearMute(inherited);
+						const override = overrideOf(isMember.member, place);
+						yield* query((db) =>
+							db
+								.insert(notificationOverride)
+								.values({ ...override.row, mutedUntil: until })
+								.onConflictDoUpdate({ ...override.conflict, set: { mutedUntil: until } }),
+						);
+					}),
+				),
 			),
 
 		unmute: (isMember, place) =>
 			operation(
 				"unmute",
-				Effect.gen(function* () {
-					const override = overrideOf(isMember.member, place);
-					// A row that only held the mute has nothing left to say.
-					yield* query((db) =>
-						db
-							.delete(notificationOverride)
-							.where(and(override.where, isNull(notificationOverride.level))),
-					);
-					yield* query((db) =>
-						db.update(notificationOverride).set({ mutedUntil: null }).where(override.where),
-					);
-				}),
+				transaction(
+					Effect.gen(function* () {
+						const inherited = inheritedBotOverride(isMember.member, place);
+						if (inherited) yield* clearMute(inherited);
+						yield* clearMute(overrideOf(isMember.member, place).where);
+					}),
+				),
 			),
 
 		sendTest: (isMember) =>
@@ -484,6 +507,11 @@ export const make = Effect.gen(function* () {
 export const layer = processLayer(Layer.effect(Service, make));
 
 type NotificationDeliveryRow = typeof notificationDelivery.$inferSelect;
+
+type DeliveryToSend = Pick<
+	NotificationDeliveryRow,
+	"chatId" | "memberId" | "notification" | "approvalCallId" | "approvalId"
+>;
 
 /** How long the process that wrote a notification has to send it before the sweep does. */
 const SEND_GRACE = Duration.seconds(30);
@@ -666,80 +694,21 @@ const notificationsFor = Effect.fn("Notifications.notificationsFor")(function* (
 	}
 });
 
-const shareWorkspaceLock = (workspaceId: string) =>
-	query((db) =>
-		db
-			.select({ id: workspace.id })
-			.from(workspace)
-			.where(eq(workspace.id, workspaceId))
-			.for("share"),
-	);
-
 /**
- * Whether `memberId` reaches the chat `chatId`, read once a share of its
- * workspace's lock (see `HoldsWorkspaceLock` in `proofs/`) is held until the
- * enclosing transaction ends, so no change to who reaches what commits until
- * then.
+ * Whom a delivery's notification is for: those who can still decide its
+ * approval, or else those who reach the chat it shows or is about.
  */
-const reachesChatUnderLock = (chatId: string, memberId: string) =>
-	Effect.gen(function* () {
-		yield* Transaction;
-		const [placed] = yield* query((db) =>
-			db
-				.select({ workspaceId: placedChat.workspaceId, projectId: placedChat.projectId })
-				.from(placedChat)
-				.where(eq(placedChat.id, chatId))
-				.limit(1),
-		);
-		if (!placed?.projectId) return false;
-		const { projectId } = placed;
-		yield* shareWorkspaceLock(placed.workspaceId);
-		// A statement of its own, so it reads what a change that held the lock committed.
-		const [reaching] = yield* query((db) =>
-			db
-				.select({ id: member.id })
-				.from(member)
-				.where(
-					and(
-						eq(member.id, memberId),
-						reachesChatFor({ projectId: sql`${projectId}::uuid` }, member.id),
-					),
-				)
-				.limit(1),
-		);
-		return reaching !== undefined;
-	});
-
-/**
- * Whether the member `delivery` is for may still be told it: they reach the
- * chat it shows, or, for one that shows none, such as an approval asked of a
- * computer's project's manager, are still in the workspace of the chat it is
- * about. Read under a share of the workspace's lock, as {@link reachesChatUnderLock}.
- */
-const mayStillBeTold = (delivery: NotificationDeliveryRow) =>
-	Effect.gen(function* () {
-		const { memberId, notification } = delivery;
-		if (notification.chatId) return yield* reachesChatUnderLock(notification.chatId, memberId);
-		const [placed] = yield* query((db) =>
-			db
-				.select({ workspaceId: placedChat.workspaceId })
-				.from(placedChat)
-				.where(eq(placedChat.id, delivery.chatId))
-				.limit(1),
-		);
-		if (!placed) return false;
-		yield* shareWorkspaceLock(placed.workspaceId);
-		const [inWorkspace] = yield* query((db) =>
-			db
-				.select({ id: membership.id })
-				.from(membership)
-				.where(
-					and(eq(membership.workspaceId, placed.workspaceId), eq(membership.memberId, memberId)),
-				)
-				.limit(1),
-		);
-		return inWorkspace !== undefined;
-	});
+function deliveryAudience(delivery: DeliveryToSend): Audience.Group {
+	const { approvalCallId, approvalId, notification } = delivery;
+	return approvalCallId && approvalId
+		? {
+				kind: "approval",
+				toolCall: approvalCallId,
+				approval: approvalId,
+				showsChat: notification.chatId !== null,
+			}
+		: { kind: "chat", chat: notification.chatId ?? delivery.chatId };
+}
 
 /** A project or a bot, where a member chooses in place of the level above. */
 export interface Place {
@@ -765,9 +734,36 @@ function overrideOf(memberId: string, place: Place) {
 	const column =
 		place.kind === "project" ? notificationOverride.projectId : notificationOverride.botId;
 	return {
-		where: and(eq(notificationOverride.memberId, memberId), eq(column, place.id)),
+		where: sql`${notificationOverride.memberId} = ${memberId} and ${column} = ${place.id}`,
 		row:
 			place.kind === "project" ? { memberId, projectId: place.id } : { memberId, botId: place.id },
 		conflict: { target: [notificationOverride.memberId, column], targetWhere: isNotNull(column) },
 	};
 }
+
+function inheritedBotOverride(memberId: string, place: Place) {
+	if (place.kind !== "bot") return undefined;
+	const projectId = defaultProjectIdOf(sql`${place.id}::uuid`);
+	return sql`${notificationOverride.memberId} = ${memberId} and ${notificationOverride.projectId} = ${projectId}`;
+}
+
+const deleteOverrides = (where: SQL) =>
+	query((db) => db.delete(notificationOverride).where(where)).pipe(Effect.asVoid);
+
+const clearMute = Effect.fnUntraced(function* (where: SQL) {
+	yield* query((db) =>
+		db.delete(notificationOverride).where(and(where, isNull(notificationOverride.level))),
+	);
+	yield* query((db) =>
+		db
+			.update(notificationOverride)
+			.set({ mutedUntil: null })
+			.where(
+				and(
+					where,
+					isNotNull(notificationOverride.level),
+					isNotNull(notificationOverride.mutedUntil),
+				),
+			),
+	);
+});
