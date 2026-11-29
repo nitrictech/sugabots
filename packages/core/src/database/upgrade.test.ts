@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { NodeFileSystem } from "@effect/platform-node";
 import { PgClient } from "@effect/sql-pg";
-import { botUpdateSchema, filesWrittenBy } from "@sugabots/contracts";
+import { botUpdateSchema, filesWrittenBy, memberStream, streamEvent } from "@sugabots/contracts";
 import { AutomationRepositoryNotConnected } from "@sugabots/contracts/errors/automations";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { automationsContracts } from "@sugabots/contracts/operations/automations";
@@ -52,6 +52,7 @@ import { inMemoryComputers } from "../computers/testing.ts";
 import { ChatFileStore } from "../files/chat-file-store.ts";
 import { Files } from "../files/files.ts";
 import { Ids } from "../ids/ids.ts";
+import { forMessage } from "../notifications/recipients.ts";
 import { blockHost } from "../operations/computers/block-host.ts";
 import { runCommand } from "../operations/computers/use-computer.ts";
 import { viewDesktop } from "../operations/computers/view-desktop.ts";
@@ -83,7 +84,6 @@ import { unimplemented } from "../testing.ts";
 import { effectRunner, query, type RunEffect, transaction } from "./database.ts";
 import { EventBus } from "./events/bus.ts";
 import { EventStore } from "./events/store.ts";
-import { inMemoryEventStore } from "./events/testing.ts";
 import { applyMigrations } from "./migrations.ts";
 import { message, turn } from "./schema.ts";
 import { type TestInfrastructure, testInfrastructure } from "./testing.ts";
@@ -99,12 +99,15 @@ import {
 	legacyFiles,
 	legacyKeyOf,
 	legacyMigrationScaleRows,
+	legacyNotificationOverrides,
 	legacyRecordedToolCalls,
 	legacyRows,
 	legacySessions,
 	legacySessionToken,
 	legacySummaryRequest,
 	migrationScale,
+	personalPodMute,
+	sharedPodMute,
 	startedThreadCall,
 } from "./upgrade.test-support.ts";
 
@@ -163,6 +166,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 					memberId: legacy.members.sam,
 				});
 				await client.query(legacyMigrationScaleRows);
+				await client.query(legacyNotificationOverrides);
 				await client.query(legacyRecordedToolCalls);
 				await client.query(
 					`with added as (
@@ -316,6 +320,25 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 				"computer_lease_holder_idx",
 				"event_control_stream_seq_idx",
 			]);
+		});
+
+		it("records separate prune boundaries for streams after the upgrade", async () => {
+			const streams = [memberStream(legacy.members.sam), memberStream(legacy.members.ana)];
+			const payload = streamEvent("approvals.changed", { toolCallId: WAITING_REPLY });
+			const stored = await upgraded.rows<{ stream: string; seq: string }>(
+				`insert into event (stream, type, payload, created_at)
+				 select unnest($1::text[]), $2, $3::jsonb, 'epoch' returning stream, seq`,
+				[streams, payload.type, JSON.stringify(payload)],
+			);
+			const store = await upgraded.run(EventStore.make);
+			expect(await store.prune(new Date(1))).toBe(stored.length);
+			const boundaries = await upgraded.rows<{ stream: string; seq: string }>(
+				`select stream, pruned_through as seq from event_retention where stream = any($1)`,
+				[streams],
+			);
+			expect(new Map(boundaries.map(({ stream, seq }) => [stream, seq]))).toEqual(
+				new Map(stored.map(({ stream, seq }) => [stream, seq])),
+			);
 		});
 
 		it("keeps every computer at its provider, with its work, where its pod's work went", async () => {
@@ -661,7 +684,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 						return new Response(null, { status: 204 });
 					throw new Error(`Unexpected computer request to ${url.pathname}`);
 				};
-				const bus = EventBus.inProcess({ store: inMemoryEventStore() });
+				const bus = EventBus.inProcess();
 				const viewer = await upgraded.run(
 					DesktopViewer.Service.pipe(
 						Effect.provide(
@@ -1338,6 +1361,102 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 				page,
 			);
 			expect(response.items).toContainEqual(expect.objectContaining(manualRun));
+		});
+
+		it("shows inherited personal notification preferences in bot settings", async () => {
+			const call = await servedOperations({ runOn: upgraded.run });
+			const pat = await upgraded.signIn(legacy.members.pat);
+			const lee = await upgraded.signIn(legacy.members.lee);
+			const { helper, patsAssistant, sketch } = legacy.bots;
+			const patSettings = await call(pat, "notifications.settings", {});
+			expect.soft(patSettings).toMatchObject({
+				bots: { [patsAssistant]: "nothing", [helper]: "all" },
+				mutedUntil: {
+					bots: { [patsAssistant]: personalPodMute, [helper]: personalPodMute },
+				},
+			});
+
+			const leeSettings = await call(lee, "notifications.settings", {});
+			expect.soft(leeSettings).toMatchObject({
+				bots: { [sketch]: "nothing" },
+				mutedUntil: { bots: { [sketch]: personalPodMute } },
+			});
+			await call(lee, "notifications.mute", { kind: "bot", id: sketch, until: null });
+			const unmuted = await call(lee, "notifications.settings", {});
+			expect(unmuted.mutedUntil.bots[sketch]).toBeUndefined();
+			expect(unmuted.bots[sketch]).toBe("nothing");
+		});
+
+		it("keeps shared pod notification mutes in a bot's chat and automation feed", async () => {
+			const call = await servedOperations({ runOn: upgraded.run });
+			const pat = await upgraded.signIn(legacy.members.pat);
+			const { planner, budget } = legacy.bots;
+			const { family } = legacy.pods;
+			const settings = await call(pat, "notifications.settings", {});
+			expect.soft(settings).toMatchObject({
+				projects: { [family]: "nothing" },
+				bots: { [planner]: "all", [budget]: "nothing" },
+				mutedUntil: {
+					projects: { [family]: sharedPodMute },
+					bots: { [planner]: sharedPodMute, [budget]: sharedPodMute },
+				},
+			});
+
+			const receives = (
+				chatId: string,
+				botId: string,
+				now: string,
+				resultOf: { chatId: string } | null = null,
+			) =>
+				upgraded
+					.run(
+						query((db) =>
+							forMessage(
+								db,
+								{
+									chatId,
+									messageId: migrationScale.feedResult,
+									author: { kind: "bot", botId },
+									authorName: "Planner",
+									content: "@pat-rivera @sam-rivera The digest is ready.",
+									fileNames: [],
+									fileTitles: [],
+									repliesTo: null,
+									resultOf,
+								},
+								new Date(now),
+							),
+						),
+					)
+					.then((recipients) => recipients.some(({ memberId }) => memberId === legacy.members.pat));
+			const duringMute = "2099-02-01T09:30:00Z";
+			const afterMute = "2099-02-01T10:30:00Z";
+			const familyProject = { kind: "project", id: family } as const;
+			try {
+				expect.soft(await receives(legacy.threads.trip, planner, duringMute)).toBe(false);
+				await call(pat, "notifications.mute", { ...familyProject, until: null });
+				expect
+					.soft(await receives(legacy.threads.trip, planner, "2099-02-01T08:30:00Z"))
+					.toBe(false);
+				expect.soft(await receives(legacy.threads.trip, planner, duringMute)).toBe(true);
+				expect.soft(await receives(legacy.threads.trip, budget, afterMute)).toBe(false);
+				await call(pat, "notifications.setLevel", { ...familyProject, level: "all" });
+				expect.soft(await receives(legacy.threads.trip, budget, afterMute)).toBe(true);
+				for (const [chatId, resultOf] of [
+					[legacy.threads.askPlanner, null],
+					[migrationScale.feed, { chatId: migrationScale.resultRunChat }],
+				] as const) {
+					expect.soft(await receives(chatId, planner, duringMute, resultOf)).toBe(false);
+					expect.soft(await receives(chatId, planner, afterMute, resultOf)).toBe(true);
+				}
+				await call(pat, "notifications.setLevel", { kind: "bot", id: planner, level: "all" });
+				expect(await receives(legacy.threads.askPlanner, planner, duringMute)).toBe(true);
+				const updated = await call(pat, "notifications.settings", {});
+				expect(updated.mutedUntil.bots[planner]).toBeUndefined();
+			} finally {
+				await call(pat, "notifications.setLevel", { ...familyProject, level: "nothing" });
+				await call(pat, "notifications.mute", { ...familyProject, until: sharedPodMute });
+			}
 		});
 
 		const readRecordedToolCalls = async () => {
