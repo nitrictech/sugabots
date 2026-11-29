@@ -88,9 +88,10 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 	{
 		word: "agent",
 		// Others' agents: the HTTP user agent, coding agents, crawlers and AI
-		// agents generally, and SSH's and GPG's.
+		// agents generally, and SSH's and GPG's. Upgraded computers also keep
+		// work under the old path until it is first used.
 		otherMeanings:
-			/user[-_ ]?agents?|AI agents?|your[- ]agent|(?:ssh|gpg)-agent|SSH and GPG agents/gi,
+			/user[-_ ]?agents?|AI agents?|your[- ]agent|(?:ssh|gpg)-agent|SSH and GPG agents|\/workspace\/agents\b/gi,
 		keptIn: [
 			// undici's Agent, the connection pool requests are sent through.
 			/^packages\/core\/src\/providers\/network\/egress(\.test)?\.ts$/,
@@ -168,8 +169,8 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 	},
 	{
 		word: "preset",
-		// Others' presets: Biome's rules, ffmpeg's encoder speed and Babel's.
-		otherMeanings: /"preset": "recommended"|"-preset",|@babel\/preset-typescript|"presets"/g,
+		// Others' presets: Biome's rules and ffmpeg's encoder speed.
+		otherMeanings: /"preset": "recommended"|"-preset",/g,
 	},
 	{
 		word: "catalog entry",
@@ -180,8 +181,10 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 	// Projects and chats
 	{
 		word: "thread",
-		// A web forum's, and GitHub's comments on a pull request's code.
-		otherMeanings: /forum thread|review thread|reviewThreadId/g,
+		// A web forum's, GitHub's comments on a pull request's code, and the old
+		// path under which upgraded computers kept files. Sent notifications keep their query key.
+		otherMeanings:
+			/forum thread|review thread|reviewThreadId|\/workspace\/threads\b|\bthreadPage\b/g,
 	},
 	{ word: "conversation" },
 	{ word: "default bot" },
@@ -227,8 +230,9 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 		word: "connection",
 		// Other connections: a socket's, an HTTP request's, a WebSocket's, the
 		// event stream's, a database's, and the computer providers' SDKs' own.
+		// Authorization servers also keep the callback path they registered.
 		otherMeanings:
-			/closeAllConnections|ProviderConnectionLost|ConnectionConfig|connectionConfig|ConnectionOpts|Connections Sugabots makes|viewer's connection|per connection|No connection to|connection never made|dead connection|same connection|(?:[Cc]heck|lost|dropped|refused|open|first|desktop viewer's|hidden page's) (?:the |your )?connection|connection (?:drops|dropped|refused|ended|open|could be made|is made|to (?:one|any other host|the browser|the event stream|\$\{)|holds the computer awake|pool)|(?:A|a) connection (?:to|holds)|direct connection/g,
+			/closeAllConnections|ProviderConnectionLost|ConnectionConfig|connectionConfig|ConnectionOpts|Connections Sugabots makes|viewer's connection|per connection|No connection to|connection never made|dead connection|same connection|(?:[Cc]heck|lost|dropped|refused|open|first|desktop viewer's|hidden page's) (?:the |your )?connection|connection (?:drops|dropped|refused|ended|open|could be made|is made|to (?:one|any other host|the browser|the event stream|\$\{)|holds the computer awake|pool)|(?:A|a) connection (?:to|holds)|direct connection|\/connections\/oauth\/callback\b/g,
 		keptIn: [
 			// A model request's socket, made, refused or dropped.
 			/^packages\/core\/src\/providers\/models\/request-failures\.ts$/,
@@ -411,7 +415,11 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 	{ word: "truncated output" },
 	{ word: "turn-taking" },
 	{ word: "witness" },
-	{ word: "vm" },
+	{
+		word: "vm",
+		// Node's module for running JavaScript in a separate context.
+		otherMeanings: /node:vm/g,
+	},
 
 	// Errors
 	{ word: "error id" },
@@ -692,6 +700,12 @@ const SKIPPED_PATHS: readonly RegExp[] = [
 	/^packages\/core\/drizzle\//,
 	/^patches\/e2b@[^/]+\.patch$/,
 	/^packages\/core\/src\/database\/upgrade\.test(-support)?\.ts$/,
+	// The addresses and docs pages from before projects, which other systems
+	// and links still use, and the upgrade notes, which name what an upgraded
+	// installation had.
+	/^packages\/server\/src\/http\/renamed-paths(\.test)?\.ts$/,
+	/^packages\/website\/src\/renamed-docs\.ts$/,
+	/^packages\/docs\/content\/upgrading-to-projects\.mdx$/,
 	/^packages\/emoji\/src\/emoji\.json$/,
 	/(^|\/)bun\.lock$/,
 	/\.(svg|png|jpe?g|gif|webp|ico|woff2?|ttf|otf|pdf|mp4|webm)$/,
