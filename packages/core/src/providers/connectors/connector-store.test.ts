@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { ConnectorTool, NewConnector } from "@sugabots/contracts";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { seedConnector, seedMember } from "../../authentication/seed.test-support.ts";
@@ -118,8 +118,17 @@ describe.skipIf(!process.env.DATABASE_URL)("connectors, against Postgres", () =>
 	async function listTools(connectorId: string, tools: ConnectorTool[]) {
 		const target = await connectors.target(workspaceId, projectId, connectorId);
 		if (!target) throw new Error("no target");
-		await connectors.recordTest(workspaceId, connectorId, target.configurationUpdatedAt, {
+		await connectors.recordTest(workspaceId, target, {
 			tools,
+			definitions: tools.map(({ name, description, readOnly, destructive }) => ({
+				name,
+				description: description ?? undefined,
+				inputSchema: { type: "object" },
+				annotations: {
+					readOnlyHint: readOnly ?? undefined,
+					destructiveHint: destructive ?? undefined,
+				},
+			})),
 		});
 	}
 
@@ -177,7 +186,13 @@ describe.skipIf(!process.env.DATABASE_URL)("connectors, against Postgres", () =>
 					toolAccess: { edit: "off" },
 				}),
 			],
-			signInExpired: [{ handle: "notion" }],
+			signInExpired: [
+				{
+					connectorId: notion.id,
+					handle: "notion",
+					configurationRevision: notion.configurationRevision,
+				},
+			],
 			installedUrls: [wiki.url, tracker.url, "https://mcp.linear.app/mcp", notion.url],
 		});
 		expect(await shown(notion.id)).toMatchObject({ signedIn: false, signInExpired: true });
@@ -207,6 +222,9 @@ describe.skipIf(!process.env.DATABASE_URL)("connectors, against Postgres", () =>
 		const made = await create({ name: "Wiki", url: "https://wiki.example.com/mcp" });
 		await listTools(made.id, [lookup, edit, wipe]);
 
+		const before = await connectors.target(workspaceId, projectId, made.id);
+		if (!before) throw new Error("no target");
+
 		await connectors.update(workspaceId, projectId, made.id, { toolAccess: { edit: "allow" } });
 		await connectors.update(workspaceId, projectId, made.id, { toolAccess: { wipe: "ask" } });
 
@@ -216,7 +234,7 @@ describe.skipIf(!process.env.DATABASE_URL)("connectors, against Postgres", () =>
 			"ask",
 		]);
 		expect((await connectors.target(workspaceId, projectId, made.id))?.configurationRevision).toBe(
-			1,
+			before.configurationRevision,
 		);
 		await expect(
 			connectors.update(workspaceId, projectId, made.id, { toolAccess: { ghost: "allow" } }),
@@ -607,6 +625,46 @@ describe.skipIf(!process.env.DATABASE_URL)("connectors, against Postgres", () =>
 		});
 	});
 
+	it("keeps the revision and row version for repeated discoveries of the same tools", async () => {
+		const made = await create({ name: "Wiki", url: "https://wiki.example.com/mcp" });
+		const target = await connectors.target(workspaceId, projectId, made.id);
+		if (!target) throw new Error("No connector to list");
+		const listing = {
+			tools: [{ name: "lookup", description: null, readOnly: true, destructive: null }],
+			definitions: [{ name: "lookup", inputSchema: { type: "object" as const } }],
+		};
+
+		const revisions = await Promise.all([
+			connectors.recordListing(workspaceId, target, listing),
+			connectors.recordListing(workspaceId, target, listing),
+		]);
+
+		expect(revisions).toEqual([2, 2]);
+		const current = await connectors.target(workspaceId, projectId, made.id);
+		if (!current) throw new Error("No connector to list");
+		const rowVersion = async () => {
+			const [row] = await onDatabase((db) =>
+				db
+					.select({ xmin: sql<string>`xmin::text` })
+					.from(connector)
+					.where(eq(connector.id, made.id)),
+			);
+			return row?.xmin;
+		};
+		const before = await rowVersion();
+		expect(await connectors.recordListing(workspaceId, current, listing)).toBe(2);
+		expect(await connectors.recordListing(workspaceId, target, listing)).toBe(2);
+		expect(await rowVersion()).toBe(before);
+		expect(await connectors.recordTest(workspaceId, target, listing)).toBe(true);
+		expect(await shown(made.id)).toMatchObject({ status: "connected" });
+		expect(await rowVersion()).not.toBe(before);
+		await connectors.update(workspaceId, projectId, made.id, {
+			url: "https://another.example.com/mcp",
+		});
+		expect(await connectors.recordListing(workspaceId, target, listing)).toBeUndefined();
+		expect(await connectors.recordListing(workspaceId, current, listing)).toBeUndefined();
+	});
+
 	it("records what a test found, and forgets it when the connector changes", async () => {
 		const made = await create({
 			name: "Wiki",
@@ -616,22 +674,26 @@ describe.skipIf(!process.env.DATABASE_URL)("connectors, against Postgres", () =>
 		if (!target) throw new Error("no target");
 		expect(target.configurationRevision).toBe(1);
 
-		await connectors.recordTest(workspaceId, made.id, target.configurationUpdatedAt, {
-			tools: [
-				{ name: "web_search_exa", description: "Search.", readOnly: true, destructive: null },
-			],
-		});
+		const tools = [
+			{ name: "web_search_exa", description: "Search.", readOnly: true, destructive: null },
+		];
+		await listTools(made.id, tools);
 		expect(await shown(made.id)).toMatchObject({
 			status: "connected",
 			tools: [{ name: "web_search_exa" }],
 		});
 		expect((await connectors.target(workspaceId, projectId, made.id))?.configurationRevision).toBe(
-			1,
+			2,
+		);
+
+		await listTools(made.id, tools);
+		expect((await connectors.target(workspaceId, projectId, made.id))?.configurationRevision).toBe(
+			2,
 		);
 
 		await connectors.update(workspaceId, projectId, made.id, { secret: "exa-key" });
 		expect((await connectors.target(workspaceId, projectId, made.id))?.configurationRevision).toBe(
-			2,
+			3,
 		);
 		expect(await shown(made.id)).toMatchObject({
 			status: "untested",

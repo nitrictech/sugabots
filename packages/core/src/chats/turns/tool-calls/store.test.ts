@@ -1,14 +1,24 @@
-import { ToolApprovalConflict } from "@sugabots/contracts/errors/approvals";
+import { ToolApprovalConflict, ToolApprovalNotFound } from "@sugabots/contracts/errors/approvals";
 import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { userText } from "@sugabots/errors";
 import { jsonSchema, tool } from "ai";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Context, Duration, Effect } from "effect";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { seedBot, seedProject } from "../../../authentication/seed.test-support.ts";
 import { BlobStore } from "../../../blob-store/blob-store.ts";
 import { query } from "../../../database/database.ts";
 import type { CommittedEvent } from "../../../database/events/outbox.ts";
-import { bot, connector, toolCall, turn, workspace } from "../../../database/schema.ts";
+import {
+	bot,
+	connector,
+	membership,
+	project,
+	projectBot,
+	toolCall,
+	turn,
+	workspace,
+} from "../../../database/schema.ts";
 import {
 	closeDatabase,
 	holdTransaction,
@@ -21,9 +31,11 @@ import { createTestMember } from "../../../database/workspace.test-support.ts";
 import { asMember } from "../../../operations/chats/testing.ts";
 import { type CallOperation, servedOperations } from "../../../operations/testing.ts";
 import { Lanes } from "../../../workflows/lanes.ts";
+import { startBotChat } from "../../chats/testing.ts";
 import { chatServicesForTests, lanesForTests } from "../../testing.ts";
 import { recordedCallOf } from "../../tools/recorded-call.ts";
 import { releaseParkedLanes } from "../cancel-sweep.ts";
+import type { ApprovalAsked, ApprovalBinding } from "../loop-values.ts";
 import { MISSING_APPROVAL_RECORD, TurnRecords } from "../records.ts";
 import { TurnSignals } from "../signals.ts";
 import {
@@ -47,7 +59,6 @@ import {
 	APPROVED_CALL_MISMATCH,
 	APPROVED_CONNECTOR_CHANGED,
 	APPROVED_TOOL_TURNED_OFF,
-	type ApprovalBinding,
 	ToolCallStore,
 } from "./store.ts";
 
@@ -77,6 +88,7 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 	const chatsAs = (memberId: string) => asMember(call, memberId);
 	let workspaceId: string;
 	let botId: string;
+	let defaultProjectId: string;
 	let adminId: string;
 	let chatId: string;
 	let connectorId: string;
@@ -87,8 +99,14 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 	});
 
 	beforeEach(async () => {
-		({ workspaceId, botId, adminId, chatId, connectorId } =
-			await aChatWithConnectorAwaitingReply(chatsAs));
+		({
+			workspaceId,
+			botId,
+			adminId,
+			chatId,
+			connectorId,
+			projectId: defaultProjectId,
+		} = await aChatWithConnectorAwaitingReply(chatsAs));
 		const [running] = await runOnPostgres(runningTurns(chatId));
 		if (!running) throw new Error("no turn running");
 		opened = await run(openTurn(running));
@@ -121,20 +139,14 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 		return row;
 	};
 
-	/** A call of the turn's step waiting for its approver, as the loop asks for one. */
-	interface AskedCall {
-		readonly toolCallId: string;
-		readonly tool: string;
-		readonly input: unknown;
-		readonly binding: ApprovalBinding;
-		readonly writeOrDelete: boolean;
-	}
+	type AskedCall = ApprovalAsked & { readonly toolCallId: string };
 
 	const askedCall = (overrides: Partial<AskedCall> = {}): AskedCall => ({
 		toolCallId: "sdk-create-1",
 		tool: "linear__create_issue",
 		input: { title: "Fix mobile navigation" },
 		binding: connectorBinding("create_issue"),
+		connectorAccess: "ask",
 		writeOrDelete: true,
 		...overrides,
 	});
@@ -464,6 +476,123 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 		});
 	});
 
+	it("starts an approved project connector call after its admitted bot leaves the project", async () => {
+		const lead = await seedBot(workspaceId);
+		const projectId = await seedProject(workspaceId, { leadBotId: lead.id, bots: [botId] });
+		const [botInChat] = await onDatabase((db) =>
+			db.select({ handle: bot.handle }).from(bot).where(eq(bot.id, botId)),
+		);
+		if (!botInChat) throw new Error("fixture");
+		await onDatabase((db) =>
+			db.update(connector).set({ projectId }).where(eq(connector.id, connectorId)),
+		);
+		const started = await chatsAs(adminId).startProjectChat({
+			projectId,
+			message: `@${botInChat.handle} Create an issue`,
+			retryKey: crypto.randomUUID(),
+		});
+		chatId = started.chat.id;
+		const [runForChat] = await runOnPostgres(runningTurns(chatId));
+		if (!runForChat) throw new Error("no turn running");
+		opened = await run(openTurn(runForChat));
+		expect(opened.principal.bot).toBe(botId);
+		expect(opened.principal.admission?.projects[projectId]).toBeDefined();
+		const asked = askedCall();
+		await allowAndResume(asked);
+
+		await onDatabase((db) =>
+			db
+				.delete(projectBot)
+				.where(and(eq(projectBot.projectId, projectId), eq(projectBot.botId, botId))),
+		);
+
+		expect(await start(asked)).toMatchObject({ _tag: "Send" });
+	});
+
+	it("does not withdraw an unrelated approval when a member's role changes", async () => {
+		const pending = await park(askedCall());
+		const editor = await createTestMember(
+			{ name: "Kim", email: `editor-${crypto.randomUUID()}@example.com` },
+			{ workspaceId, role: "editor" },
+		);
+		const [place] = await onDatabase((db) =>
+			db
+				.select({ id: membership.id })
+				.from(membership)
+				.where(and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, editor.id))),
+		);
+		if (!place) throw new Error("fixture");
+		await onDatabase((db) =>
+			db.update(project).set({ deleting: true }).where(eq(project.id, defaultProjectId)),
+		);
+
+		await call(await chatsAs(adminId).principal(), "workspaces.changeRole", {
+			workspace: workspaceId,
+			membershipId: place.id,
+			role: "viewer",
+		});
+
+		expect(await storedCall(pending.id)).toMatchObject({ approvalStatus: "pending" });
+	});
+
+	it("refuses to let a demoted editor allow their Personal Assistant to create a project", async () => {
+		const editor = await createTestMember(
+			{ name: "Kim", email: `editor-${crypto.randomUUID()}@example.com` },
+			{ workspaceId, role: "editor" },
+		);
+		const assistant = await seedBot(workspaceId, {
+			visibility: "personal",
+			assistantOf: editor.id,
+		});
+		await onDatabase((db) => db.update(bot).set({ model: "m" }).where(eq(bot.id, assistant.id)));
+		const started = await startBotChat(chatsAs(editor.id), {
+			botId: assistant.id,
+			messageId: crypto.randomUUID(),
+			content: "Create a project",
+		});
+		const [running] = await runOnPostgres(runningTurns(started.chat.id));
+		if (!running) throw new Error("no turn running");
+		opened = await run(openTurn(running));
+		expect(opened.principal.admission?.role).toBe("editor");
+		const pending = await park(
+			askedCall({
+				tool: "create_project",
+				input: { workspace: workspaceId, name: "Planning", leadBotId: botId },
+				binding: { kind: "built-in" },
+			}),
+		);
+		await onDatabase((db) =>
+			db
+				.update(membership)
+				.set({ role: "viewer" })
+				.where(and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, editor.id))),
+		);
+
+		const decide = (decision: "allow_once" | "deny") =>
+			approvalsAs(editor.id).decide({
+				toolCallId: pending.id,
+				approvalId: pending.approvalId,
+				decision,
+			});
+		await expect(decide("allow_once")).rejects.toBeInstanceOf(ActionForbidden);
+		expect(await storedCall(pending.id)).toMatchObject({ approvalStatus: "pending" });
+		await decide("deny");
+		expect(await storedCall(pending.id)).toMatchObject({ approvalStatus: "denied" });
+	});
+
+	it("shows the recorded connector when listing a waiting approval", async () => {
+		const pending = await park(askedCall());
+		const approvals = await chatsAs(adminId).approvals(workspaceId);
+		expect(approvals.waiting).toEqual([
+			expect.objectContaining({
+				call: expect.objectContaining({
+					id: pending.id,
+					approval: expect.objectContaining({ connector: { id: connectorId, revision: 1 } }),
+				}),
+			}),
+		]);
+	});
+
 	it("refuses an allowed call after the reviewed connector configuration changes", async () => {
 		const asked = askedCall({ toolCallId: "sdk-revision" });
 		await allowAndResume(asked);
@@ -636,6 +765,33 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 				decidedById: null,
 			});
 			expect(heard).toEqual([]);
+		});
+
+		it("decides nothing on an approval the call was asked again under since", async () => {
+			const pending = await park(workflowCall());
+			const shownApprovalId = pending.approvalId ?? "";
+			// Asked again, as a call is once the computer it was allowed on is replaced.
+			const askedAgain = crypto.randomUUID();
+			await onDatabase((db) =>
+				db.update(toolCall).set({ approvalId: askedAgain }).where(eq(toolCall.id, pending.id)),
+			);
+			const deciding = approvalsAs(adminId, await signalledBy(listening));
+
+			await expect(
+				deciding.decide({
+					toolCallId: pending.id,
+					approvalId: shownApprovalId,
+					decision: "allow_once",
+				}),
+			).rejects.toBeInstanceOf(ToolApprovalNotFound);
+			expect(await storedCall(pending.id)).toMatchObject({
+				approvalStatus: "pending",
+				decidedById: null,
+			});
+			expect(heard).toEqual([]);
+
+			await deciding.decide({ toolCallId: pending.id, approvalId: askedAgain, decision: "deny" });
+			expect(await storedCall(pending.id)).toMatchObject({ approvalStatus: "denied" });
 		});
 
 		it("tells a second member the approval is already decided", async () => {

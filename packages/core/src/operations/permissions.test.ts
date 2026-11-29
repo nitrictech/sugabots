@@ -262,6 +262,7 @@ interface Row<Name extends RequestOperationName> {
 	readonly input: (fixture: Fixture) => Promise<InputOf<Name>> | InputOf<Name>;
 	readonly outcomes: Rule;
 	readonly postProofFailure?: FailureOf<Name>["_tag"];
+	readonly admitAfterInput?: boolean;
 }
 
 /** An operation exercised outside the table, with its coverage recorded here. */
@@ -310,6 +311,11 @@ const fresh = {
 		);
 		return { ...automation, triggerId };
 	},
+	/** One of Pub's own connectors, which live in its default project, for J to turn on. */
+	pubsOwnConnector: async ({ a }: Fixture) => ({
+		projectId: a.project,
+		connectorId: await seedConnector(a.workspace, a.pub.defaultProject),
+	}),
 	connector: async ({ a }: Fixture) => ({
 		projectId: a.project,
 		connectorId: await seedConnector(a.workspace, a.project),
@@ -677,6 +683,15 @@ const rows: {
 	"projectComputer.get": { input: inJ, outcomes: readsJ },
 	"projectComputer.network": { input: inJ, outcomes: readsJ },
 	"connectors.list": { input: inJ, outcomes: readsJ },
+	"connectors.get": { input: fresh.connector, outcomes: readsJ },
+	"gitHubConnectors.repositories": { input: inGitHubApp, outcomes: readsJ },
+	"chats.openAutomationFeed": {
+		input: async (fixture) => ({
+			workspace: fixture.a.workspace,
+			automationId: (await fresh.automation(fixture)).automationId,
+		}),
+		outcomes: readsJ,
+	},
 	"chats.messages": {
 		input: async (fixture) => ({ ...(await freshChat(fixture)), limit: 10 }),
 		outcomes: readsJ,
@@ -800,6 +815,7 @@ const rows: {
 		outcomes: changesWhoIsInJ,
 	},
 	"projects.addBot": {
+		admitAfterInput: true,
 		input: async ({ a }) => ({
 			projectId: a.project,
 			botId: (await seedBot(a.workspace, { createdById: a.erin })).id,
@@ -817,7 +833,7 @@ const rows: {
 	},
 	"projects.leave": {
 		input: freshProject,
-
+		admitAfterInput: true,
 		// Anyone in it but an administrator, who is in every project.
 		outcomes: onAnotherProject({
 			...changesWhoIsInJ,
@@ -841,12 +857,12 @@ const rows: {
 	"projectComputer.removeHost": { input: onAHostOfJ, outcomes: managesJInMemberBounds },
 	"projects.remove": {
 		input: freshProject,
-
+		admitAfterInput: true,
 		outcomes: onAnotherProject(managesJ),
 	},
 	"projectComputer.reset": {
 		input: freshProject,
-
+		admitAfterInput: true,
 		outcomes: onAnotherProject(managesJ),
 	},
 	"projectComputer.upgrade": {
@@ -896,6 +912,7 @@ const rows: {
 		outcomes: managesJ,
 	},
 	"connectors.remove": { input: fresh.connector, outcomes: managesJ },
+
 	"connectors.test": { input: fresh.connector, outcomes: managesJ },
 	"gitHubConnectors.start": {
 		input: ({ a }) => ({ projectId: a.project, organization: undefined }),
@@ -978,6 +995,7 @@ const rows: {
 		),
 	},
 	"bots.remove": {
+		admitAfterInput: true,
 		input: async ({ a }) => ({ botId: (await seedBot(a.workspace, { createdById: a.ed })).id }),
 		// A bot Ed made, which no turn's bounds take in.
 		outcomes: allowing(
@@ -997,10 +1015,12 @@ const rows: {
 		]),
 	},
 	"bots.listMembers": {
+		admitAfterInput: true,
 		input: async (fixture) => ({ botId: (await fresh.privateBot(fixture)).id }),
 		outcomes: reachesPrivateBot,
 	},
 	"bots.addMember": {
+		admitAfterInput: true,
 		input: async (fixture) => ({
 			botId: (await fresh.privateBot(fixture)).id,
 			memberId: await seedMember(fixture.a.workspace, "editor"),
@@ -1008,6 +1028,7 @@ const rows: {
 		outcomes: changesWhoIsInPrivateBot,
 	},
 	"bots.removeMember": {
+		admitAfterInput: true,
 		input: async (fixture) => {
 			const memberId = await seedMember(fixture.a.workspace, "editor");
 			const privateBot = await seedBot(fixture.a.workspace, {
@@ -1145,15 +1166,6 @@ const rows: {
 	"automations.runDueRoutine": { testedIn: STORED_WORK },
 	"automations.pauseAfterFailures": { testedIn: STORED_WORK },
 	"gitHubConnectors.uninstall": { testedIn: STORED_WORK },
-	"connectors.get": { input: fresh.connector, outcomes: readsJ },
-	"gitHubConnectors.repositories": { input: inGitHubApp, outcomes: readsJ },
-	"chats.openAutomationFeed": {
-		input: async (fixture) => ({
-			workspace: fixture.a.workspace,
-			automationId: (await fresh.automation(fixture)).automationId,
-		}),
-		outcomes: readsJ,
-	},
 };
 
 const tabled = (Object.entries(rows) as [RequestOperationName, Row<never> | TestedElsewhere][])
@@ -1243,10 +1255,18 @@ describe("who may call each operation", () => {
 		await closeDatabase();
 	});
 
-	it.each(tabled)("$name", async ({ name, input, outcomes, postProofFailure }) => {
+	it.each(tabled)("$name", async ({ name, input, outcomes, postProofFailure, admitAfterInput }) => {
 		// One at a time, so no principal's change races another's.
 		for (const caller of PRINCIPALS) {
-			const tag = await operationOutcome(fixture.call, callers[caller], name, await input(fixture));
+			const target = await input(fixture);
+			const callerPrincipal = callers[caller];
+			const principal =
+				admitAfterInput &&
+				callerPrincipal._tag === "BotForAsker" &&
+				callerPrincipal.bounds.kind === "member"
+					? await signedIn.botFor(callerPrincipal.asker, callerPrincipal.bot, callerPrincipal.chat)
+					: callerPrincipal;
+			const tag = await operationOutcome(fixture.call, principal, name, target);
 			expect(tag === postProofFailure ? "ok" : tag, caller).toBe(outcomes[caller]);
 		}
 	});

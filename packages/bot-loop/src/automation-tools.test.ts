@@ -8,12 +8,25 @@ import {
 	ApprovalRefused,
 	ResourceHidden,
 } from "@sugabots/contracts/errors/proofs";
-import { seedBot, seedMember, seedProject } from "@sugabots/core/authentication/seed.test-support";
+import { AUTOMATIONS_TOOL_KEY } from "@sugabots/contracts/operations/automations";
+import {
+	seedBot,
+	seedMember,
+	seedProject,
+	setRole,
+} from "@sugabots/core/authentication/seed.test-support";
 import { AutomationRunner } from "@sugabots/core/chats/automations/automation-runner";
 import { startRunning } from "@sugabots/core/chats/automations/testing";
 import { startBotChat } from "@sugabots/core/chats/chats/testing";
 import { aChatAwaitingReply } from "@sugabots/core/chats/turns/testing";
-import { automation, bot, project, toolCall, workspace } from "@sugabots/core/database/schema";
+import {
+	automation,
+	automationTrigger,
+	bot,
+	project,
+	toolCall,
+	workspace,
+} from "@sugabots/core/database/schema";
 import {
 	closeDatabase,
 	onDatabase,
@@ -26,7 +39,15 @@ import { asSchema } from "ai";
 import { eq } from "drizzle-orm";
 import { Context } from "effect";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { botLoopOnPostgres, callsOf, failedCall, scriptedSteps, toolResultFor } from "./testing.ts";
+import {
+	botLoopOnPostgres,
+	callsOf,
+	failedCall,
+	parkedCallOf,
+	resumeAt,
+	scriptedSteps,
+	toolResultFor,
+} from "./testing.ts";
 
 const standup = {
 	name: "Morning standup",
@@ -82,6 +103,13 @@ describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loo
 			{ calls: [{ toolCallId: "automation-tool", toolName, input }] },
 			{ text: ["Done."] },
 		);
+
+	const addRoutine = async (automationId: string) =>
+		loop.call(await chatsAs(adminId).principal(), "automations.addTrigger", {
+			projectId: defaultProject,
+			automationId,
+			trigger: routine,
+		});
 
 	const approve = async (ran: Awaited<ReturnType<typeof loop.runTurn>>, asker = adminId) => {
 		const [parked] = await callsOf(ran.turnId);
@@ -201,6 +229,149 @@ describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loo
 		},
 	);
 
+	it("closes a create approval when a manager switches off the automations tool", async () => {
+		const { model } = requestTool("create_automation", standup);
+		const workflow = await loop.runWorkflow(chatId, { model });
+		await workflow.suspended();
+		const { turnId, parked } = await parkedCallOf(workflow.executionId);
+		const admin = chatsAs(adminId);
+		await loop.call(await admin.principal(), "bots.update", {
+			botId,
+			changes: { disabledTools: [AUTOMATIONS_TOOL_KEY] },
+		});
+
+		await expect(
+			admin.decide({ toolCallId: parked.id, decision: "allow_once" }),
+		).rejects.toMatchObject({ _tag: "ToolApprovalConflict", reason: "toolSwitchedOff" });
+		await workflow.completed();
+		expect(await callsOf(turnId)).toMatchObject([
+			{ id: parked.id, status: "failed", approvalStatus: "denied", decidedById: null },
+		]);
+		expect((await admin.approvals(workspaceId)).waiting).toEqual([]);
+		expect(await automationsOf(defaultProject)).toEqual([]);
+	});
+
+	describe.each(["create", "edit"] as const)("routine %s", (change) => {
+		const requestRoutine = async () => {
+			if (change === "create") return requestTool("create_automation", standup);
+			const { automation: created } = await defineAutomation([routine]);
+			return requestTool("update_automation", {
+				automationId: created.id,
+				name: "Renamed",
+				routineExpression: "0 10 * * 1-5",
+			});
+		};
+
+		const newTimeZone = "Pacific/Auckland";
+		const changeTimeZone = async () =>
+			loop.call(await chatsAs(adminId).principal(), "workspaces.changeTimeZone", {
+				workspace: workspaceId,
+				timeZone: newTimeZone,
+			});
+
+		it("closes the approval when the workspace time zone changes before Allow", async () => {
+			const { model } = await requestRoutine();
+			const workflow = await loop.runWorkflow(chatId, { model });
+			await workflow.suspended();
+			const { turnId, parked } = await parkedCallOf(workflow.executionId);
+			const admin = chatsAs(adminId);
+			const { waiting } = await admin.approvals(workspaceId);
+			await changeTimeZone();
+
+			await expect(
+				admin.decide({ toolCallId: parked.id, decision: "allow_once" }),
+			).rejects.toMatchObject({
+				_tag: "ToolApprovalConflict",
+				reason: "automationRoutineTimeZoneChanged",
+			});
+			expect(waiting).toMatchObject([
+				{ call: { id: parked.id, approval: { routineTimeZone: routine.timezone } } },
+			]);
+			await workflow.completed();
+			expect(await callsOf(turnId)).toMatchObject([
+				{ id: parked.id, status: "failed", decidedById: null },
+			]);
+			expect(await admin.approvals(workspaceId)).toMatchObject({
+				waiting: [],
+				answered: [
+					{
+						call: {
+							id: parked.id,
+							approval: { closedBecause: "automationRoutineTimeZoneChanged" },
+						},
+					},
+				],
+			});
+		});
+
+		it("asks again when the workspace time zone changes after Allow", async () => {
+			const { model } = await requestRoutine();
+			const ran = await loop.runTurn(chatId, { model });
+			const parked = await approve(ran);
+			await changeTimeZone();
+
+			expect(await resumeAt(ran, 1)).toMatchObject({ _tag: "Waiting" });
+			const admin = chatsAs(adminId);
+			expect((await admin.approvals(workspaceId)).waiting).toMatchObject([
+				{
+					call: {
+						id: parked.id,
+						approval: { id: expect.any(String), routineTimeZone: newTimeZone },
+					},
+				},
+			]);
+			const [reparked] = await callsOf(ran.turnId);
+			if (!reparked?.approvalId) throw new Error("No renewed approval");
+			expect(reparked.approvalId).not.toBe(parked.approvalId);
+			expect((await automationsOf(defaultProject)).map(({ name }) => name)).toEqual(
+				change === "create" ? [] : [standup.name],
+			);
+
+			await admin.decide({
+				toolCallId: parked.id,
+				approvalId: reparked.approvalId,
+				decision: "allow_once",
+			});
+			await resume(ran);
+			expect(await callsOf(ran.turnId)).toMatchObject([
+				{
+					id: parked.id,
+					status: "completed",
+					output: { automation: { when: [{ kind: "routine", timezone: newTimeZone }] } },
+				},
+			]);
+		});
+	});
+
+	it("closes an edit approval when a manager removes the automation before Allow", async () => {
+		const { automation: created } = await defineAutomation([routine]);
+		const { model } = requestTool("update_automation", { automationId: created.id, paused: true });
+		const workflow = await loop.runWorkflow(chatId, { model });
+		await workflow.suspended();
+		const { turnId, parked } = await parkedCallOf(workflow.executionId);
+		const admin = chatsAs(adminId);
+		await loop.call(await admin.principal(), "automations.remove", {
+			projectId: defaultProject,
+			automationId: created.id,
+		});
+
+		await setRole(workspaceId, adminId, "viewer");
+		await expect(
+			admin.decide({ toolCallId: parked.id, decision: "allow_once" }),
+		).rejects.toMatchObject({ _tag: "ActionForbidden" });
+		expect(await callsOf(turnId)).toMatchObject([{ id: parked.id, approvalStatus: "pending" }]);
+
+		await setRole(workspaceId, adminId, "admin");
+		await expect(
+			admin.decide({ toolCallId: parked.id, decision: "allow_once" }),
+		).rejects.toMatchObject({ _tag: "ToolApprovalConflict", reason: "automationRemoved" });
+		await workflow.completed();
+		expect(await callsOf(turnId)).toMatchObject([
+			{ id: parked.id, status: "failed", approvalStatus: "denied", decidedById: null },
+		]);
+		expect((await admin.approvals(workspaceId)).waiting).toEqual([]);
+	});
+
 	it.each([
 		{ name: "adds a first routine", triggers: [], expression: "0 10 * * 1-5" },
 		{ name: "replaces a sole routine", triggers: [routine], expression: "0 10 * * 1-5" },
@@ -214,12 +385,14 @@ describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loo
 			triggers: [{ kind: "webhook" }] as const,
 			expression: "0 10 * * 1-5",
 			error: new TriggerSetInSettings(),
+			asks: false,
 		},
 		{
 			name: "refuses to replace multiple triggers",
 			triggers: [routine, { kind: "webhook" }] as const,
 			expression: "0 10 * * 1-5",
 			error: new TriggerSetInSettings(),
+			asks: false,
 		},
 		{
 			name: "refuses an invalid schedule",
@@ -227,7 +400,7 @@ describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loo
 			expression: "not cron",
 			error: new InvalidRoutineSchedule({ reason: "notFiveFields" }),
 		},
-	])("$name in an approved edit", async ({ triggers, expression, error }) => {
+	])("$name in an edit", async ({ triggers, expression, error, asks = true }) => {
 		const { automation: created } = await defineAutomation(triggers);
 		const input = {
 			automationId: created.id,
@@ -238,17 +411,19 @@ describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loo
 		const { model, requests } = requestTool("update_automation", input);
 		const ran = await loop.runTurn(chatId, { model });
 		expect(requests[0]?.tools).toHaveProperty("update_automation");
-		const parked = await approve(ran);
-		expect(parked).toMatchObject({ tool: "update_automation", input, writeOrDelete: true });
-		expect(await automationsOf(defaultProject)).toMatchObject([
-			{ name: created.name, state: "enabled" },
-		]);
-		await resume(ran);
+		if (asks) {
+			const parked = await approve(ran);
+			expect(parked).toMatchObject({ tool: "update_automation", input, writeOrDelete: true });
+			expect(await automationsOf(defaultProject)).toMatchObject([
+				{ name: created.name, state: "enabled" },
+			]);
+			await resume(ran);
+		}
 
 		const [completed] = await callsOf(ran.turnId);
 		if (error) {
 			expect(completed).toMatchObject({
-				id: parked.id,
+				approvalStatus: asks ? "allowed" : null,
 				status: "failed",
 				error: error.userMessage,
 			});
@@ -259,7 +434,7 @@ describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loo
 			return;
 		}
 		expect(completed).toMatchObject({
-			id: parked.id,
+			approvalStatus: "allowed",
 			status: "completed",
 			output: {
 				automation: {
@@ -274,6 +449,94 @@ describe.skipIf(!process.env.DATABASE_URL)("automation tools through the bot loo
 		});
 		expect(await automationsOf(defaultProject)).toMatchObject([
 			{ name: "Renamed", state: "paused" },
+		]);
+	});
+
+	it.each([
+		{ change: "adds", triggers: [] },
+		{ change: "replaces", triggers: [routine] },
+	] as const)(
+		"closes a routine edit approval when a manager $change the routine before Allow",
+		async ({ triggers }) => {
+			const { automation: created } = await defineAutomation(triggers);
+			const { model, requests } = requestTool("update_automation", {
+				automationId: created.id,
+				routineExpression: "0 10 * * 1-5",
+			});
+			const workflow = await loop.runWorkflow(chatId, { model });
+			await workflow.suspended();
+			const { turnId, parked } = await parkedCallOf(workflow.executionId);
+
+			const admin = chatsAs(adminId);
+			const { waiting } = await admin.approvals(workspaceId);
+			const [original] = created.triggers;
+			if (original) {
+				await loop.call(await admin.principal(), "automations.removeTrigger", {
+					projectId: defaultProject,
+					automationId: created.id,
+					triggerId: original.id,
+				});
+			}
+			await addRoutine(created.id);
+
+			const error = "This approval was closed because the automation's routine changed.";
+			await expect(
+				admin.decide({ toolCallId: parked.id, decision: "allow_once" }),
+			).rejects.toMatchObject({
+				_tag: "ToolApprovalConflict",
+				reason: "automationRoutineChanged",
+			});
+			expect(waiting).toMatchObject([
+				{
+					call: { id: parked.id, approval: { routineChange: triggers.length ? "replace" : "add" } },
+				},
+			]);
+			await workflow.completed();
+			expect(await callsOf(turnId)).toMatchObject([
+				{ id: parked.id, approvalStatus: "denied", status: "failed", error },
+			]);
+			expect(await admin.approvals(workspaceId)).toMatchObject({
+				waiting: [],
+				answered: [
+					{
+						call: { id: parked.id, approval: { closedBecause: "automationRoutineChanged" }, error },
+					},
+				],
+			});
+			expect(JSON.stringify(requests[1]?.continuationMessages)).toContain(error);
+		},
+	);
+
+	it("asks again when a routine is added after Allow and before the edit runs", async () => {
+		const { automation: created } = await defineAutomation([]);
+		const { model } = requestTool("update_automation", {
+			automationId: created.id,
+			name: "Renamed",
+			routineExpression: "0 10 * * 1-5",
+		});
+		const ran = await loop.runTurn(chatId, { model });
+		const parked = await approve(ran);
+		await addRoutine(created.id);
+
+		const principal = await ran.authentication.authenticate(ran.turnId);
+		expect(
+			await ran.steps.step(ran.run.request, principal, {
+				turnId: ran.turnId,
+				attempt: 0,
+				step: 1,
+			}),
+		).toMatchObject({ _tag: "Waiting" });
+		const [reparked] = await callsOf(ran.turnId);
+		expect(reparked).toMatchObject({ id: parked.id, approvalStatus: "pending" });
+		expect(reparked?.approvalId).not.toBe(parked.approvalId);
+		expect(await automationsOf(defaultProject)).toMatchObject([{ name: created.name }]);
+		expect(
+			await onDatabase((db) =>
+				db.select().from(automationTrigger).where(eq(automationTrigger.automationId, created.id)),
+			),
+		).toMatchObject([{ settings: routine }]);
+		expect((await chatsAs(adminId).approvals(workspaceId)).waiting).toMatchObject([
+			{ call: { id: parked.id, approval: { routineChange: "replace" } } },
 		]);
 	});
 

@@ -323,6 +323,32 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 		expect(await filesIn(chatId)).toMatchObject([{ id: report.id, currentVersion: 1 }]);
 	});
 
+	it("closes a file edit's approval when the file is deleted before Allow", async () => {
+		await makePersonalAssistant();
+		const report = await runOnPostgres(
+			Files.seedWrittenFile(
+				{ chatId, botId },
+				{ kind: "markdown", title: "Report", content: "# Draft" },
+			),
+		);
+		const input = { fileId: report.id, baseVersion: 1, oldText: "Draft", newText: "Final" };
+		const { model } = scriptedSteps(
+			{ calls: [{ toolCallId: "edit-report", toolName: FILE_EDIT_TOOL, input }] },
+			{ text: ["Done."] },
+		);
+		const ran = await loop.runTurn(chatId, { model });
+		const [parked] = await callsOf(ran.turnId);
+		if (!parked) throw new Error("No file edit parked");
+		await onDatabase((db) => db.delete(file).where(eq(file.id, report.id)));
+
+		await expect(
+			chatsAs(adminId).decide({ toolCallId: parked.id, decision: "allow_once" }),
+		).rejects.toMatchObject({ _tag: "ToolApprovalConflict", reason: "fileDeleted" });
+		expect(await callsOf(ran.turnId)).toMatchObject([
+			{ approvalStatus: "denied", approvalClosedBecause: "fileDeleted", decidedById: null },
+		]);
+	});
+
 	it("ends a run's turn without asking the model or writing its file once its bot loses the project", async () => {
 		const replacement = await seedBot(workspaceId);
 		const projectId = await seedProject(workspaceId, { leadBotId: botId, bots: [replacement.id] });

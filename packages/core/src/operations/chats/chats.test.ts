@@ -1,6 +1,6 @@
 import { HOST_REQUEST_TOOL } from "@sugabots/contracts";
 import { eq } from "drizzle-orm";
-import { Effect, Stream } from "effect";
+import { Stream } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
 	seedMessage,
@@ -18,7 +18,6 @@ import {
 	type World,
 } from "../../proofs/world.test-support.ts";
 import { type CallOperation, operationOutcome, servedOperations } from "../testing.ts";
-import { chatsOperations } from "./index.ts";
 
 /**
  * The chat operations whose rules the table in `permissions.test.ts` can't
@@ -138,18 +137,6 @@ describe("attachments and approvals in a chat", () => {
 		expect(sent).toEqual([]);
 	});
 
-	it("refuses an input its contract refuses before the body runs, even called without the registry", async () => {
-		const empty = { chatId: a.chat, retryKey: crypto.randomUUID(), message: "" };
-
-		const body = chatsOperations["chats.send"].run(who.ed, empty, {
-			kind: "request",
-		});
-
-		await expect(Effect.runPromise(Effect.orDie(body) as Effect.Effect<unknown>)).rejects.toThrow(
-			"chats.send was called with an input its contract refuses",
-		);
-	});
-
 	describe("approvals.decide", () => {
 		/** A call waiting for approval in a turn of Pub's answering `askerId` in J's chat. */
 		const waitingCall = async (askerId: string, tool = "create_issue") => {
@@ -179,7 +166,11 @@ describe("attachments and approvals in a chat", () => {
 		it("lets only the member a turn acts for decide its call, now that an admin or another editor may not", async () => {
 			const toolCallId = await waitingCall(a.ed);
 			const decide = (principal: Principal) =>
-				operationOutcome(call, principal, "approvals.decide", { toolCallId, decision: "deny" });
+				operationOutcome(call, principal, "approvals.decide", {
+					toolCallId,
+					approvalId: "",
+					decision: "deny",
+				});
 
 			expect(
 				await outcomesFor(
@@ -205,6 +196,7 @@ describe("attachments and approvals in a chat", () => {
 				await outcomesFor({ asker: who.ed, admin: who.admin }, (principal) =>
 					operationOutcome(call, principal, "approvals.decide", {
 						toolCallId,
+						approvalId: "",
 						decision: "allow_once",
 					}),
 				),
