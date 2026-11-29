@@ -7,7 +7,6 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { askerColumns } from "../../authentication/turn-facts.ts";
 import { EventBus } from "../../database/events/bus.ts";
 import { EventStore } from "../../database/events/store.ts";
-import { inMemoryEventStore } from "../../database/events/testing.ts";
 import {
 	bot,
 	chat,
@@ -47,7 +46,7 @@ import {
 const eventStore = await runOnPostgres(EventStore.make);
 
 describe.skipIf(!process.env.DATABASE_URL)("the chat store, against Postgres", async () => {
-	const eventBus = EventBus.inProcess({ store: inMemoryEventStore() });
+	const eventBus = EventBus.inProcess();
 	const services = await chatServicesForTests(eventBus);
 	const { call, follow } = await servedRegistry({ chats: services });
 	const chatsAs = (memberId: string) => asMember(call, memberId);
