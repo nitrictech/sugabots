@@ -3,13 +3,7 @@ import { desc, eq, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { type Executor, query } from "../../database/database.ts";
 import type * as schema from "../../database/schema.ts";
-import {
-	automation,
-	automationRun,
-	message,
-	placedChat,
-	readCursor,
-} from "../../database/schema.ts";
+import { automation, automationRun, message } from "../../database/schema.ts";
 
 /**
  * A run as the API describes it, listed in the chat `rootChatId`,
@@ -135,15 +129,6 @@ export function automationFailing(
 }
 
 /**
- * Whether the automation is failing (see `automationFailing`) and `memberId`
- * has not opened its feed since its latest run ended: what marks it for them
- * until they look.
- */
-export function unseenAutomationFailure(memberId: string): SQL<boolean> {
-	return sql<boolean>`(${automationFailing()} and ${latestRunUnseenBy(automation.id, memberId)})`;
-}
-
-/**
  * The latest run of each automation in a query over `automation`, by when it
  * was accepted, the later id breaking a tie, as a subquery to left join
  * laterally: `.leftJoinLateral(latest, sql\`true\`)`. No row before it has run.
@@ -197,26 +182,6 @@ export function toListStatus(row: {
 		failing: row.failing,
 		latestRun: latest && { ...latest, acceptedAt: latest.acceptedAt.toISOString() },
 	};
-}
-
-/**
- * Whether `memberId` has not opened the feed of the automation `automationId`
- * since its latest run ended, as a value for a query; false while it has no
- * run that ended. Opening the feed reads it through its newest run's end.
- */
-function latestRunUnseenBy(automationId: SQLWrapper, memberId: string): SQL<boolean> {
-	return sql<boolean>`coalesce((
-		select ${automationRun.finishedAt} is not null and not exists (
-			select 1 from ${readCursor} join ${placedChat} on ${placedChat.id} = ${readCursor.chatId}
-			where ${placedChat.automationId} = ${automationId}
-				and ${readCursor.memberId} = ${memberId}
-				and ${readCursor.readThrough} >= ${automationRun.finishedAt}
-		)
-		from ${automationRun}
-		where ${automationRun.automationId} = ${automationId}
-		order by ${automationRun.acceptedAt} desc, ${automationRun.id} desc
-		limit 1
-	), false)`;
 }
 
 /** The state of the latest run of the automation `automationId`, or null before it has run, as a value for a query. */

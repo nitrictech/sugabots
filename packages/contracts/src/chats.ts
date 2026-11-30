@@ -119,12 +119,12 @@ export type ListedChat = typeof listedChatSchema.Type;
 /**
  * How a project stands for the member, over its chats and automation
  * feeds: their unread messages, whether any waits for a decision they may
- * make, and how many of its automations are failing unseen.
+ * make, and how many of its automations are failing.
  */
 const attentionMarkSchema = Schema.Struct({
 	unreadMessages: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
 	needsApproval: Schema.Boolean,
-	/** How many of its automations are failing and the member has not opened since. */
+	/** How many of its automations are failing, whether or not the member has looked: each until it is set right. */
 	failedAutomations: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
 });
 

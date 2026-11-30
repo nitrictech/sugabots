@@ -4,7 +4,7 @@ import { cn } from "cn";
 import { Lock, Plus } from "lucide-react";
 import { projectLink, projectNewChatLink, projectSettingsLink } from "@/lib/links.ts";
 import { ownerMarkTransition } from "@/lib/owner-mark.ts";
-import { useOwnerProblems } from "@/lib/owner-pages.ts";
+import { problemsLabel, useOwnerProblems } from "@/lib/owner-pages.ts";
 import { projectPalettes } from "@/lib/project-looks.ts";
 import { MutedMark, NotificationsContextMenu } from "@/screens/NotificationLevelMenu.tsx";
 import { hasNews, RowAttention } from "@/shell/SidebarBot.tsx";
@@ -100,16 +100,12 @@ export function SidebarProject({
 	);
 }
 
-/**
- * What is wrong with a project that its settings or automations set right,
- * settings first.
- */
+/** What is wrong with a project that its settings or automations set right, settings first. */
 function useProjectProblem({
 	project,
 	failedAutomations,
 }: ProjectWithAttention): string | undefined {
-	const problems = useOwnerProblems({ project }, failedAutomations > 0);
-	return problems.settings ?? problems.automations;
+	return problemsLabel(useOwnerProblems({ project }, failedAutomations > 0));
 }
 
 /** The lock after a private project's name. */
