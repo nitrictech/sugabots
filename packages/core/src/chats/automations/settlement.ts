@@ -22,7 +22,7 @@ import { ChatStore } from "../store/store.ts";
 import { Turns } from "../turns/turns.ts";
 import { Automation, type AutomationRun } from "./automation.workflow.ts";
 import { AutomationRuns } from "./runs.ts";
-import { AutomationStore, endingOf, lockRunForSettlement } from "./store.ts";
+import { AutomationStore, endingAfter, endingOf, lockRunForSettlement } from "./store.ts";
 
 /**
  * Settles automation runs: records how a run ended once nothing in its chat
@@ -107,9 +107,10 @@ export const make = Effect.gen(function* () {
 				const run = yield* runningRun(target.id);
 				if (!run) return;
 				const wasEnding = endingOf(run);
+				// Archiving cancels the runs it finds; what they were already ending as stands.
 				const ending = place.archived
 					? (wasEnding ?? { state: "cancelled" as const })
-					: (wasEnding ?? options.outcome);
+					: endingAfter(wasEnding, options.outcome);
 				if (ending) yield* turns.stopUnder([run.chatId]);
 				if (ending && (options.announce || !wasEnding)) {
 					yield* emit([
