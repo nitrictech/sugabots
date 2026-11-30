@@ -27,11 +27,12 @@ import {
 import type { DoesStoredWork } from "../../proofs/does-stored-work.ts";
 import type { Secrets } from "../../secrets/secrets.ts";
 import { processLayer, Tier } from "../../tiers.ts";
-import { projectIsArchived } from "../../workspaces/projects/archive-admission.ts";
+import { lockProjectArchiveStatus } from "../../workspaces/projects/archive-admission.ts";
 import { ChatEvents } from "../chat-events.ts";
 import { ChatEvent } from "../events.ts";
 import type { Turns } from "../turns/turns.ts";
 import { inScope, lockTriggers, type Scope } from "./automation.ts";
+import { lockAutomationSettlement } from "./execution.ts";
 import { AutomationRuns } from "./runs.ts";
 
 /**
@@ -138,15 +139,15 @@ export interface Interface {
 	 */
 	readonly recordEnding: (runId: string, ending: Turns.Ended) => Effect.Effect<boolean>;
 	/**
-	 * Records how a running run ended, and announces it. `false` when the run
-	 * was not running. A failure queues a pause for its automation when it is the
-	 * `FAILURES_THAT_PAUSE`th in a row.
+	 * settle returns the run with its recorded outcome, or undefined when it
+	 * was no longer running. Its pending outcome takes precedence over `settled`.
+	 * A failure queues a pause for its automation after consecutive failures.
 	 */
-	readonly settle: (runId: string, settled: Settled) => Effect.Effect<boolean>;
+	readonly settle: (runId: string, settled: Settled) => Effect.Effect<schema.RunRow | undefined>;
 	/**
-	 * Records a run that has not ended as failed, telling members
-	 * `userMessage`, and announces it, queuing a pause as `settle` does.
-	 * Does nothing once the run has ended.
+	 * fail ends a queued or running run and announces its outcome. It uses
+	 * `userMessage` for a failure when no outcome is already pending, and queues
+	 * a pause as `settle` does.
 	 */
 	readonly fail: (runId: string, userMessage: UserText) => Effect.Effect<void>;
 	/**
@@ -196,6 +197,40 @@ export const make = Effect.gen(function* () {
 						latestRunsFailed(automationId),
 					),
 				),
+		);
+
+	const finishRun = (runId: string, fallback: Settled, includeQueued: boolean) =>
+		transaction(
+			Effect.gen(function* () {
+				const place = yield* lockRunForSettlement(runId);
+				if (!place) return;
+				const live = and(
+					eq(automationRun.id, runId),
+					inArray(automationRun.state, includeQueued ? ["queued", "running"] : ["running"]),
+				);
+				const [run] = yield* query((db) =>
+					db.select().from(automationRun).where(live).for("update"),
+				);
+				if (!run) return;
+				const settled = endingOf(run) ?? (place.archived ? { state: "cancelled" } : fallback);
+				const finishedAt = yield* DateTime.nowAsDate;
+				const recorded = yield* query((db) =>
+					db
+						.update(automationRun)
+						.set({
+							state: settled.state,
+							error: settled.state === "failed" ? settled.error : null,
+							finishedAt,
+							pendingTerminalState: null,
+							pendingTerminalError: null,
+						})
+						.where(live)
+						.returning(),
+				).pipe(Effect.flatMap(writtenRow("run")));
+				yield* announceEnded(recorded);
+				if (recorded.state === "failed") yield* queuePauseAfterFailures(recorded.automationId);
+				return recorded;
+			}),
 		);
 
 	/** Tells the workspace that a run's chat changed because the run ended. */
@@ -546,7 +581,9 @@ export const make = Effect.gen(function* () {
 								.innerJoin(automation, eq(automation.id, automationRun.automationId))
 								.where(eq(automationRun.id, runId)),
 						);
-						if (!place || (yield* projectIsArchived(place.workspaceId, place.projectId))) return;
+						if (!place || (yield* lockProjectArchiveStatus(place.workspaceId, place.projectId)))
+							return;
+						yield* lockAutomationSettlement(runId);
 						const [execution] = yield* query((db) =>
 							db
 								.select()
@@ -594,67 +631,47 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		settle: (runId, settled) =>
-			operation(
-				"settle",
-				transaction(
-					Effect.gen(function* () {
-						const finishedAt = yield* DateTime.nowAsDate;
-						const [recorded] = yield* query((db) =>
-							db
-								.update(automationRun)
-								.set({
-									state: settled.state,
-									error: settled.state === "failed" ? settled.error : null,
-									finishedAt,
-									pendingTerminalState: null,
-									pendingTerminalError: null,
-								})
-								.where(and(eq(automationRun.id, runId), eq(automationRun.state, "running")))
-								.returning(),
-						);
-						if (!recorded) return false;
-						yield* announceEnded(recorded);
-						if (recorded.state === "failed") yield* queuePauseAfterFailures(recorded.automationId);
-						return true;
-					}),
-				),
-			),
-
+		settle: (runId, settled) => operation("settle", finishRun(runId, settled, false)),
 		fail: (runId, userMessage) =>
 			operation(
 				"fail",
-				transaction(
-					Effect.gen(function* () {
-						const finishedAt = yield* DateTime.nowAsDate;
-						const [failed] = yield* query((db) =>
-							db
-								.update(automationRun)
-								.set({
-									state: "failed",
-									error: userMessage,
-									finishedAt,
-									pendingTerminalState: null,
-									pendingTerminalError: null,
-								})
-								.where(
-									and(
-										eq(automationRun.id, runId),
-										inArray(automationRun.state, ["queued", "running"]),
-									),
-								)
-								.returning(),
-						);
-						if (!failed) return;
-						yield* announceEnded(failed);
-						yield* queuePauseAfterFailures(failed.automationId);
-					}),
-				),
+				Effect.asVoid(finishRun(runId, { state: "failed", error: userMessage }, true)),
 			),
 	});
 });
 
 export const layer = processLayer(Layer.effect(Service, make));
+
+/**
+ * lockRunForSettlement takes the workspace share and run settlement lock,
+ * then locks the automation before settlement can lock any of its runs.
+ * Archiving also takes the workspace and automation locks before touching runs.
+ */
+export const lockRunForSettlement = (runId: string) =>
+	Effect.gen(function* () {
+		const [place] = yield* query((db) =>
+			db
+				.select({
+					id: automation.id,
+					workspaceId: automation.workspaceId,
+					projectId: automation.projectId,
+				})
+				.from(automationRun)
+				.innerJoin(automation, eq(automation.id, automationRun.automationId))
+				.where(eq(automationRun.id, runId)),
+		);
+		if (!place) return;
+		const archived = yield* lockProjectArchiveStatus(place.workspaceId, place.projectId);
+		yield* lockAutomationSettlement(runId);
+		yield* query((db) =>
+			db
+				.select({ id: automation.id })
+				.from(automation)
+				.where(eq(automation.id, place.id))
+				.for("no key update"),
+		);
+		return { archived };
+	});
 
 /** What an automation is: its name, what it tells the bot, and whether it runs. */
 export type Definition = Pick<schema.AutomationRow, "name" | "instructions" | "state">;

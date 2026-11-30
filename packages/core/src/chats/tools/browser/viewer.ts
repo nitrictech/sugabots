@@ -144,6 +144,8 @@ export const make = Effect.gen(function* () {
 			operation(
 				"openComputer",
 				Effect.gen(function* () {
+					if (chat.project.archived)
+						return yield* new DesktopUnavailable({ reason: PROJECT_ARCHIVED });
 					const shown = yield* requireShown(chat, bot);
 					const place = { workspaceId: chat.workspace, projectId: chat.project.id };
 					const provider = yield* providers.enabled(place.workspaceId);
@@ -222,3 +224,5 @@ const computerOf = (projectId: string) =>
 const NOT_IN_THIS_CHAT = userText`This bot has no desktop in this chat.`;
 const NO_COMPUTER = userText`This bot doesn't use a computer, so it has no desktop.`;
 const COMPUTERS_OFF = userText`Computers are switched off for this workspace, so there's no desktop to open.`;
+
+const PROJECT_ARCHIVED = userText`This project is archived.`;

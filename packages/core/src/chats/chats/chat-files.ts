@@ -13,7 +13,7 @@ import type { InputOf, OutputOf } from "@sugabots/contracts/operations";
 import { eq } from "drizzle-orm";
 import { Context, Effect, Layer, type Stream } from "effect";
 import { contentType as mediaTypeForName } from "mime-types";
-import { query, serviceOperations } from "../../database/database.ts";
+import { query, serviceOperations, transaction } from "../../database/database.ts";
 import { OPENABLE_CHAT_KINDS, turn } from "../../database/schema.ts";
 import { ChatFileStore } from "../../files/chat-file-store.ts";
 import type { Approved } from "../../proofs/approved.ts";
@@ -63,7 +63,7 @@ export interface Interface {
 	readonly removeUnsentAttachment: <P, F>(
 		file: Named<F, string>,
 		owns: OwnsUnsentAttachment<P, F>,
-	) => Effect.Effect<void>;
+	) => Effect.Effect<void, ProjectArchived>;
 	/** Reads a file attached to a message in a chat the principal reaches. */
 	readonly read: <P, F>(
 		file: Named<F, string>,
@@ -107,11 +107,17 @@ export const make = Effect.gen(function* () {
 		removeUnsentAttachment: (file, owns) =>
 			operation(
 				"removeUnsentAttachment",
-				files.removeUnsentAttachment({
-					chatId: owns.chat,
-					uploaderId: owns.uploader,
-					fileId: file.value,
-				}),
+				transaction(
+					requireUnarchivedProject(owns.workspace, owns.project).pipe(
+						Effect.andThen(
+							files.removeUnsentAttachment({
+								chatId: owns.chat,
+								uploaderId: owns.uploader,
+								fileId: file.value,
+							}),
+						),
+					),
+				),
 			),
 
 		read: (file, reach) =>

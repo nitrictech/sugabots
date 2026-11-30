@@ -37,6 +37,7 @@ import {
 	NoTemplates,
 	UpgradeFailed,
 } from "../errors/computers.ts";
+import { ProjectArchived } from "../errors/projects.ts";
 import {
 	ActionForbidden,
 	ApprovalNeeded,
@@ -423,7 +424,7 @@ export const computersContracts = {
 			"Destroy a project's computer and forget it, so its next use makes a new one. Refused while a bot uses it.",
 		input: aProject,
 		output: projectComputerSchema,
-		errors: [...refusals, ClaimLost, ComputerInUse, ComputerUnavailable],
+		errors: [...refusals, ProjectArchived, ClaimLost, ComputerInUse, ComputerUnavailable],
 		changes: true,
 		http: { kind: "offered", method: "POST", path: "/projects/:projectId/computer/reset" },
 		botLoop: {
@@ -439,6 +440,7 @@ export const computersContracts = {
 		output: projectComputerSchema,
 		errors: [
 			...refusals,
+			ProjectArchived,
 			NoComputerProvider,
 			ClaimLost,
 			ComputerInUse,

@@ -377,6 +377,29 @@ describe("a project's computer, over an in-memory provider", () => {
 			expect((await world.open(OTHER_TURN)).computer.id).toBe(opened.computer.id);
 		});
 
+		it("does not extend a desktop viewer's lease after its project is archived", async () => {
+			const world = await startWorld();
+			const viewer = { kind: "viewer", id: crypto.randomUUID() } as const;
+			await world.open(viewer);
+			const lease = async () =>
+				theOnly(
+					await onDatabase((db) =>
+						db.select().from(computerLease).where(eq(computerLease.holderId, viewer.id)),
+					),
+				);
+			const before = await lease();
+
+			await onDatabase((db) =>
+				db
+					.update(projectTable)
+					.set({ archivedAt: new Date() })
+					.where(eq(projectTable.id, world.project.projectId)),
+			);
+			await runOnPostgres(Effect.scoped(world.projectComputers.renew(viewer)));
+
+			expect((await lease()).expiresAt).toEqual(before.expiresAt);
+		});
+
 		it("keeps a computer awake while a turn holds it, and puts it to sleep once the turn lets go and it has sat idle", async () => {
 			const world = await startWorld();
 			await world.open();
@@ -592,6 +615,47 @@ describe("a project's computer, over an in-memory provider", () => {
 			expect(keptWhileUsed).toHaveLength(1);
 			expect((await world.status()).kind).toBe("none");
 			expect(world.provider.computers()).toEqual([]);
+		});
+
+		it("refuses to reset an idle computer when archive commits before the reset intent", async () => {
+			const world = await startWorld();
+			const opened = await world.open();
+			await world.release();
+
+			const archiving = holdTransaction(
+				Effect.gen(function* () {
+					yield* query((db) =>
+						db
+							.select({ id: workspace.id })
+							.from(workspace)
+							.where(eq(workspace.id, world.project.workspaceId))
+							.for("no key update"),
+					);
+					yield* query((db) =>
+						db
+							.update(projectTable)
+							.set({ archivedAt: new Date() })
+							.where(eq(projectTable.id, world.project.projectId)),
+					);
+				}),
+			);
+			await archiving.held;
+
+			const resetting = runOnPostgres(world.projectComputers.reset(world.project));
+			const refusal = expect(resetting).rejects.toMatchObject({ _tag: "ProjectArchived" });
+			await archiving.waitForWaiters(1);
+			await archiving.release();
+
+			await refusal;
+			const provider = await world.enabledProvider();
+			await expect(
+				runOnPostgres(world.projectComputers.upgrade(world.project, provider)),
+			).rejects.toMatchObject({
+				_tag: "ProjectArchived",
+			});
+
+			expect((await world.status()).kind).toBe("present");
+			expect(theOnly(world.provider.computers()).id).toBe(opened.computer.id);
 		});
 	});
 

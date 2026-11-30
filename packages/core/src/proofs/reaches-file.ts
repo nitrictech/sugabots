@@ -97,6 +97,8 @@ export interface ReachesMessageFile<P, F> extends Proof<"ReachesMessageFile", [P
 export interface OwnsUnsentAttachment<P, F> extends Proof<"OwnsUnsentAttachment", [P, F]> {
 	readonly chat: string;
 	readonly uploader: string;
+	readonly workspace: string;
+	readonly project: string;
 }
 
 const ReachesMessageFileProof = defineProof("ReachesMessageFile");
@@ -122,7 +124,7 @@ export const proveOwnsUnsentAttachment = <P, C, F>(
 ) =>
 	Effect.gen(function* () {
 		const { principal, member } = isMember;
-		yield* checkFileInChat(
+		const reach = yield* checkFileInChat(
 			principal,
 			chatId,
 			fileId,
@@ -131,6 +133,8 @@ export const proveOwnsUnsentAttachment = <P, C, F>(
 		const proof: OwnsUnsentAttachment<P, F> = OwnsUnsentAttachmentProof.prove([principal, fileId], {
 			chat: chatId.value,
 			uploader: member,
+			workspace: reach.workspace,
+			project: reach.project.id,
 		});
 		return proof;
 	});
@@ -145,7 +149,7 @@ const checkFileInChat = <P, C, F>(
 		const hidden = new ResourceHidden({ resource: "file" });
 		const id = fileId.value;
 		if (!isUuid(id)) return yield* hidden;
-		yield* proveReachesChat(
+		return yield* proveReachesChat(
 			principal,
 			chatId,
 			sql`${inArray(placedChat.kind, [...OPENABLE_CHAT_KINDS])}

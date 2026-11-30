@@ -4,6 +4,7 @@ import { Stream } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
 	seedMessage,
+	seedProject,
 	seedProjectChat,
 	seedTurnAnswering,
 } from "../../authentication/seed.test-support.ts";
@@ -101,6 +102,26 @@ describe("attachments and approvals in a chat", () => {
 		expect(await operationOutcome(call, who.ed, "chats.removeFile", address)).toBe(
 			"ResourceHidden",
 		);
+	});
+
+	it("keeps an unsent attachment when another member archives the project", async () => {
+		const projectId = await seedProject(a.workspace, { leadBotId: a.pub.id, members: [a.ed] });
+		const chatId = await seedProjectChat(a.workspace, projectId, a.ed);
+		const uploaded = await call(who.ed, "chats.uploadFile", {
+			chatId,
+			name: "notes.txt",
+			type: "text/plain",
+			content: Stream.make(new TextEncoder().encode("notes")),
+		});
+		const address = { chatId, fileId: uploaded.id };
+
+		await call(who.admin, "projects.archive", { projectId });
+		await expect(call(who.ed, "chats.removeFile", address)).rejects.toMatchObject({
+			_tag: "ProjectArchived",
+		});
+
+		await call(who.admin, "projects.unarchive", { projectId });
+		expect(await operationOutcome(call, who.ed, "chats.removeFile", address)).toBe("ok");
 	});
 
 	it("allows reading an attachment on a message and hides it from removal", async () => {

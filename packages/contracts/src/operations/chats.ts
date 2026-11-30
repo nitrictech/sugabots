@@ -256,7 +256,7 @@ export const chatsContracts = {
 			"Remove one of your uploads to a chat before it is sent. A missing upload, another member's upload or one already sent is hidden.",
 		input: Schema.Struct({ chatId: uuidOrStringSchema, fileId: uuidOrStringSchema }),
 		output: Schema.Void,
-		errors: refusals,
+		errors: [...refusals, ProjectArchived],
 		changes: true,
 		http: { kind: "offered", method: "DELETE", path: "/chats/:chatId/files/:fileId" },
 		botLoop: membersOwn,

@@ -1159,7 +1159,7 @@ export const chatAttachmentProofMistakes = named(
 			yield* chatFilesService.read(file, reach);
 
 			const owns = yield* proveOwnsUnsentAttachment(yield* proveIsMember(principal), chat, file);
-			// @ts-expect-error TS2741 [required in type 'OwnsUnsentAttachment<NameA, NameC>'] Reaching an attachment does not prove ownership of an unsent upload.
+			// @ts-expect-error TS2739 [from type 'OwnsUnsentAttachment<NameA, NameC>'] Reaching an attachment does not prove ownership of an unsent upload.
 			yield* chatFilesService.removeUnsentAttachment(file, reach);
 			// @ts-expect-error TS2345 [Argument of type 'OwnsUnsentAttachment<NameA, NameC>' is not assignable to parameter of type 'OwnsUnsentAttachment<NameA, NameD>'] The ownership proof targets another upload.
 			yield* chatFilesService.removeUnsentAttachment(otherFile, owns);

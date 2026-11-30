@@ -2,7 +2,7 @@ import { uuidSchema } from "@sugabots/contracts/uuid";
 
 export * as TurnRequests from "./requests.ts";
 
-import { and, asc, eq, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { Context, Effect, Schema, SchemaGetter } from "effect";
 import { query } from "../../database/database.ts";
 import { Tier } from "../../tiers.ts";
@@ -130,6 +130,50 @@ export const heldInLane = (
 		),
 	);
 
+const archiveInvalidated = sql<boolean>`${lane.payload}->>'archiveInvalidated' = 'true'`;
+
+/**
+ * invalidateUnopened locks the lanes of `chatIds` and invalidates each holder
+ * whose turn has yet to open. A release that promotes a queued request must
+ * either promote it before this check or wait until the queued requests
+ * have been dropped. The invalidated execution can still release its lane.
+ */
+export const invalidateUnopened = (chatIds: readonly string[]) =>
+	Effect.gen(function* () {
+		const [first, ...rest] = chatIds;
+		if (first === undefined) return;
+		const held = and(inArray(lane.subject, [first, ...rest]), eq(lane.workflow, TURN_WORKFLOW));
+		yield* query((db) =>
+			db.select({ key: lane.key }).from(lane).where(held).orderBy(asc(lane.key)).for("update"),
+		);
+		yield* query((db) =>
+			db
+				.update(lane)
+				.set({ payload: sql`${lane.payload} || '{"archiveInvalidated": true}'::jsonb` })
+				.where(
+					and(
+						held,
+						sql`not exists (
+					select 1 from ${turn}
+					where ${turn.chatId}::text = ${lane.subject}
+						and ${turn.botId}::text = ${lane.payload}->>'botId'
+						and ${turn.triggerMessageId}::text = ${lane.payload}->>'triggerMessageId'
+				)`,
+					),
+				),
+		);
+	});
+
+export const invalidatedByArchive = (request: TurnRequest, executionId: string) =>
+	query((db) =>
+		db
+			.select({ key: lane.key })
+			.from(lane)
+			.where(
+				and(eq(lane.key, turnLane(request)), eq(lane.executionId, executionId), archiveInvalidated),
+			),
+	).pipe(Effect.map((rows) => rows.length > 0));
+
 /**
  * Holds the opening of the bot `request.botId`'s turns in the chat
  * `request.chatId` until the caller's transaction ends, and says which turn its
@@ -147,11 +191,17 @@ export const holdOpening = (request: Pick<TurnRequest, "chatId" | "botId">) =>
 		yield* lockOpening(request);
 		const [held] = yield* query((db) =>
 			db
-				.select({ state: lane.state, workflow: lane.workflow, payload: lane.payload })
+				.select({
+					state: lane.state,
+					workflow: lane.workflow,
+					payload: lane.payload,
+					invalidated: archiveInvalidated,
+				})
 				.from(lane)
 				.where(eq(lane.key, turnLane(request))),
 		);
-		if (!held || held.state === "idle" || held.workflow !== TURN_WORKFLOW) return undefined;
+		if (!held || held.state === "idle" || held.workflow !== TURN_WORKFLOW || held.invalidated)
+			return undefined;
 		const running = Schema.decodeUnknownSync(Schema.toCodecJson(TurnRequest))(held.payload);
 		const [opened] = yield* query((db) =>
 			db

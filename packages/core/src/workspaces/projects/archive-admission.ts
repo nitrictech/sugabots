@@ -2,19 +2,38 @@ import { ProjectArchived } from "@sugabots/contracts/errors/projects";
 import { and, eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { query, Transaction } from "../../database/database.ts";
-import { project, workspace } from "../../database/schema.ts";
+import { placedChat, project, workspace } from "../../database/schema.ts";
 
-/** Shares the workspace lock so archiving and admitting work cannot pass each other. */
-export const projectIsArchived = (workspaceId: string, projectId: string) =>
+/** lockWorkspaceForShare holds the workspace row until the transaction ends. */
+export const lockWorkspaceForShare = (workspaceId: string) =>
 	Effect.gen(function* () {
 		yield* Transaction;
-		yield* query((db) =>
+		const [row] = yield* query((db) =>
 			db
-				.select({ id: workspace.id })
+				.select({ deleting: workspace.deleting })
 				.from(workspace)
 				.where(eq(workspace.id, workspaceId))
 				.for("share"),
 		);
+		return row;
+	});
+
+/** lockChatWorkspaceForShare holds the workspace row of `chatId` until the transaction ends. */
+export const lockChatWorkspaceForShare = (chatId: string) =>
+	Effect.gen(function* () {
+		const [place] = yield* query((db) =>
+			db
+				.select({ workspaceId: placedChat.workspaceId })
+				.from(placedChat)
+				.where(eq(placedChat.id, chatId)),
+		);
+		return place ? yield* lockWorkspaceForShare(place.workspaceId) : undefined;
+	});
+
+/** lockProjectArchiveStatus reads the project's archive status under the workspace lock. */
+export const lockProjectArchiveStatus = (workspaceId: string, projectId: string) =>
+	Effect.gen(function* () {
+		yield* lockWorkspaceForShare(workspaceId);
 		const [row] = yield* query((db) =>
 			db
 				.select({ archivedAt: project.archivedAt })
@@ -26,5 +45,6 @@ export const projectIsArchived = (workspaceId: string, projectId: string) =>
 
 export const requireUnarchivedProject = (workspaceId: string, projectId: string) =>
 	Effect.gen(function* () {
-		if (yield* projectIsArchived(workspaceId, projectId)) return yield* new ProjectArchived();
+		if (yield* lockProjectArchiveStatus(workspaceId, projectId))
+			return yield* new ProjectArchived();
 	});

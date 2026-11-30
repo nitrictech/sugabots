@@ -114,10 +114,10 @@ export interface Interface {
 	 */
 	readonly ask: (request: TurnRequest) => Effect.Effect<void>;
 	/**
-	 * Stops the turns in the chats `chatIds`, in the caller's transaction:
-	 * cancels those waiting for approvals, tells their workflows once it
-	 * commits, and drops the turns still waiting to start. A running turn is
-	 * left to finish.
+	 * stopUnder cancels turns waiting for approvals in `chatIds` and drops
+	 * queued requests. When `reason` is `projectArchived`, it also invalidates
+	 * requests that hold a lane without an open turn and requests interruption
+	 * of running turns. Cancelled turns' workflows are told after commit.
 	 */
 	readonly stopUnder: (
 		chatIds: readonly string[],

@@ -3,8 +3,9 @@ export * as AutomationWorkAdmission from "./work-admission.ts";
 import { and, eq, isNull, or } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { query, serviceOperations, Transaction } from "../../database/database.ts";
-import { placedChat, project, workspace } from "../../database/schema.ts";
+import { placedChat, project } from "../../database/schema.ts";
 import { processLayer } from "../../tiers.ts";
+import { lockWorkspaceForShare } from "../../workspaces/projects/archive-admission.ts";
 import { WorkAdmission } from "../turns/turns.ts";
 import { automationAcceptsWork } from "./execution.ts";
 
@@ -24,15 +25,9 @@ export const make = Effect.gen(function* () {
 							.where(eq(placedChat.id, chatId)),
 					);
 					if (!placed) return "chatUnavailable" as const;
+					const open = yield* lockWorkspaceForShare(placed.workspaceId);
+					if (!open || open.deleting) return "chatUnavailable" as const;
 					const acceptsAutomationWork = yield* automationAcceptsWork(chatId);
-					const [open] = yield* query((db) =>
-						db
-							.select({ id: workspace.id })
-							.from(workspace)
-							.where(and(eq(workspace.id, placed.workspaceId), eq(workspace.deleting, false)))
-							.for("share"),
-					);
-					if (!open) return "chatUnavailable" as const;
 					const [acceptsWork] = yield* query((db) =>
 						db
 							.select({ id: placedChat.id })

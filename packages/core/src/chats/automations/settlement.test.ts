@@ -16,8 +16,10 @@ import {
 	laneRequest,
 	message,
 	placedChat,
+	project,
 	projectBot,
 	turn,
+	workspace,
 } from "../../database/schema.ts";
 import {
 	closeDatabase,
@@ -29,6 +31,7 @@ import {
 } from "../../database/testing.ts";
 import { asMember } from "../../operations/chats/testing.ts";
 import { servedOperations } from "../../operations/testing.ts";
+import { authenticators, principals } from "../../proofs/world.test-support.ts";
 import { unimplemented } from "../../testing.ts";
 import { Lanes } from "../../workflows/lanes.ts";
 import { ChatEvents } from "../chat-events.ts";
@@ -61,6 +64,7 @@ import { Automation, automationWorkflow } from "./automation.workflow.ts";
 import { AutomationRunner } from "./automation-runner.ts";
 import { AutomationSettlement } from "./settlement.ts";
 import { automationStepsLayer } from "./steps.ts";
+import { AutomationStore } from "./store.ts";
 import {
 	anAutomationAdmin,
 	automationsAs,
@@ -94,6 +98,7 @@ describe.skipIf(!process.env.DATABASE_URL)("automation settlement, against Postg
 	const settlement = onPostgres({ settleRun, failRun });
 	const runner = onPostgres(Context.get(services, AutomationRunner.Service));
 	const drive = runOver(services);
+	const store = await drive(Effect.provide(AutomationStore.Service, AutomationStore.layer));
 	const runs = onPostgres(Context.get(services, TurnRuns.Service));
 	/** Emits `events` in a transaction of their own, as a service would. */
 	const announce = (...events: ChatEvent[]) => runOnPostgres(transaction(emit(events)));
@@ -354,6 +359,62 @@ describe.skipIf(!process.env.DATABASE_URL)("automation settlement, against Postg
 		});
 		const next = await startRunning(runner, created.automation.id);
 		expect(next.execution).toMatchObject({ id: accepted[1]?.runId, state: "running" });
+	});
+
+	const recordArchive = () =>
+		Effect.gen(function* () {
+			yield* query((db) =>
+				db
+					.select({ id: workspace.id })
+					.from(workspace)
+					.where(eq(workspace.id, workspaceId))
+					.for("no key update"),
+			);
+			yield* query((db) =>
+				db.update(project).set({ archivedAt: new Date() }).where(eq(project.id, projectId)),
+			);
+		});
+
+	it("archives without a deadlock when settlement is about to record a second consecutive failure", async () => {
+		const first = await aRunningRun(projectId);
+		await settlement.failRun(first.run);
+		await runOnPostgres(releaseRun(first.run));
+		const { automationId } = first.run;
+		const accepted = await runByHand({ projectId, automationId, requestId: crypto.randomUUID() });
+		const second = await startRunning(runner, automationId);
+		const archiving = holdTransaction(
+			recordArchive().pipe(Effect.andThen(store.pauseProject(workspaceId, projectId))),
+			store.cancelProjectRuns(workspaceId, projectId),
+		);
+		await archiving.held;
+
+		const failing = settlement.failRun(second.run);
+		await archiving.waitForWaiters(1);
+		await archiving.release();
+		await failing;
+
+		expect(await executionOf(first.run.runId)).toMatchObject({ state: "failed" });
+		expect(await executionOf(accepted.runId)).toMatchObject({ state: "cancelled" });
+	});
+
+	it("settles a completed reply as cancelled when archive commits first", async () => {
+		const { accepted, run } = await aRunningRun(projectId);
+		const [turnRun] = await runOnPostgres(runningTurns(accepted.chatId));
+		if (!turnRun) throw new Error("The run asked for no turn");
+		await replyIn(turnRun, "This reply stays in the run's chat.");
+		await runOnPostgres(releaseTurn(turnRun));
+		const archiving = holdTransaction(
+			recordArchive().pipe(Effect.andThen(store.cancelProjectRuns(workspaceId, projectId))),
+		);
+		await archiving.held;
+
+		const settling = settlement.settleRun(run);
+		await archiving.waitForWaiters(1);
+		await archiving.release();
+
+		expect(await settling).toBe(true);
+		expect(await executionOf(run.runId)).toMatchObject({ state: "cancelled" });
+		expect(await resultsOf(run.runId)).toEqual([]);
 	});
 
 	it("fails a run whose workflow failed before starting it", async () => {
@@ -882,78 +943,108 @@ describe.skipIf(!process.env.DATABASE_URL)("automation settlement, against Postg
 		expect(await resultsOf(run.runId)).toEqual([]);
 	});
 
-	it("pauses an automation after two failed runs in a row, and running it again turns it back on", async () => {
-		const created = await automations.create(
-			{ projectId: ownProjectId },
-			{
-				name: `Failing ${crypto.randomUUID()}`,
-				instructions: "Try it.",
-				triggers: [{ kind: "webhook" }],
-			},
-		);
-		const automationId = created.automation.id;
-		const failOnce = async () => {
-			const accepted = await runByHand({
-				projectId: ownProjectId,
+	it.each([
+		{ archive: false, stateAfterManualRun: "enabled" },
+		{ archive: true, stateAfterManualRun: "paused" },
+	] as const)(
+		"leaves a failure-paused automation $stateAfterManualRun after a manual run (archive: $archive)",
+		async ({ archive, stateAfterManualRun }) => {
+			const created = await automations.create(
+				{ projectId },
+				{
+					name: `Failing ${crypto.randomUUID()}`,
+					instructions: "Try it.",
+					triggers: [
+						{
+							kind: "routine",
+							schedule: { repeat: "cron", expression: "0 9 * * *" },
+							timezone: "UTC",
+						},
+					],
+				},
+			);
+			const automationId = created.automation.id;
+			const failOnce = async () => {
+				const accepted = await runByHand({
+					projectId,
+					automationId,
+					requestId: crypto.randomUUID(),
+				});
+				const started = await startRunning(runner, automationId);
+				await announce(ended(accepted.chatId, failed(userText`Model failed`)));
+				await finishTurnsIn(accepted.chatId);
+				await settlement.settleRun(started.run);
+				// As the run's workflow does once it ends, so the next run can start.
+				await runOnPostgres(releaseRun(started.run));
+			};
+			const standing = async () => {
+				const [row] = await onDatabase((db) =>
+					db
+						.select({
+							state: automation.state,
+							pausedAfterFailuresAt: automation.pausedAfterFailuresAt,
+							pausePending: automation.pauseAfterFailuresPendingAt,
+						})
+						.from(automation)
+						.where(eq(automation.id, automationId)),
+				);
+				return row;
+			};
+
+			await failOnce();
+			expect(await standing()).toEqual({
+				state: "enabled",
+				pausedAfterFailuresAt: null,
+				pausePending: null,
+			});
+			await failOnce();
+			expect(await standing()).toEqual({
+				state: "enabled",
+				pausedAfterFailuresAt: null,
+				pausePending: expect.any(Date),
+			});
+			const work = await runOnPostgres(
+				Effect.flatMap(SystemWorkAuthentication.Service, (auth) =>
+					auth.pauseAfterFailures(automationId),
+				).pipe(Effect.provide(SystemWorkAuthentication.layer)),
+			);
+			await call(work, "automations.pauseAfterFailures", { automationId });
+			expect(await standing()).toEqual({
+				state: "paused",
+				pausedAfterFailuresAt: expect.any(Date),
+				pausePending: null,
+			});
+
+			if (archive) {
+				const admin = await principals(await authenticators()).member(memberId);
+				await call(admin, "projects.archive", { projectId });
+				await call(admin, "projects.unarchive", { projectId });
+			}
+
+			await runByHand({
+				projectId,
 				automationId,
 				requestId: crypto.randomUUID(),
 			});
-			const started = await startRunning(runner, automationId);
-			await announce(ended(accepted.chatId, failed(userText`Model failed`)));
-			await finishTurnsIn(accepted.chatId);
-			await settlement.settleRun(started.run);
-			// As the run's workflow does once it ends, so the next run can start.
-			await runOnPostgres(releaseRun(started.run));
-		};
-		const standing = async () => {
-			const [row] = await onDatabase((db) =>
-				db
-					.select({
-						state: automation.state,
-						pausedAfterFailuresAt: automation.pausedAfterFailuresAt,
-						pausePending: automation.pauseAfterFailuresPendingAt,
-					})
-					.from(automation)
-					.where(eq(automation.id, automationId)),
-			);
-			return row;
-		};
-
-		await failOnce();
-		expect(await standing()).toEqual({
-			state: "enabled",
-			pausedAfterFailuresAt: null,
-			pausePending: null,
-		});
-		await failOnce();
-		expect(await standing()).toEqual({
-			state: "enabled",
-			pausedAfterFailuresAt: null,
-			pausePending: expect.any(Date),
-		});
-		const work = await runOnPostgres(
-			Effect.flatMap(SystemWorkAuthentication.Service, (auth) =>
-				auth.pauseAfterFailures(automationId),
-			).pipe(Effect.provide(SystemWorkAuthentication.layer)),
-		);
-		await call(work, "automations.pauseAfterFailures", { automationId });
-		expect(await standing()).toEqual({
-			state: "paused",
-			pausedAfterFailuresAt: expect.any(Date),
-			pausePending: null,
-		});
-
-		await runByHand({
-			projectId: ownProjectId,
-			automationId,
-			requestId: crypto.randomUUID(),
-		});
-		expect(await standing()).toEqual({
-			state: "enabled",
-			pausedAfterFailuresAt: null,
-			pausePending: null,
-		});
-	});
+			expect(await standing()).toEqual({
+				state: stateAfterManualRun,
+				pausedAfterFailuresAt: null,
+				pausePending: null,
+			});
+			const admin = await principals(await authenticators()).member(memberId);
+			expect(await call(admin, "automations.list", { projectId })).toEqual([
+				expect.objectContaining({
+					id: automationId,
+					triggers: [
+						expect.objectContaining({
+							kind: "routine",
+							nextScheduledAt: archive ? null : expect.any(String),
+						}),
+					],
+				}),
+			]);
+		},
+	);
 
 	it("posts nothing for a run that failed", async () => {
 		const { accepted, run } = await aRunningRun();

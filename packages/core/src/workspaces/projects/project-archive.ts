@@ -9,6 +9,7 @@ import { Turns } from "../../chats/turns/turns.ts";
 import { ProjectComputers } from "../../computers/project-computers.ts";
 import {
 	afterCommit,
+	batchedBeforeCommit,
 	query,
 	serviceOperations,
 	type Transaction,
@@ -42,6 +43,10 @@ export const make = Effect.gen(function* () {
 	const turns = yield* Turns.Service;
 	const computers = yield* ProjectComputers.Service;
 
+	const sleepAfterEvents = batchedBeforeCommit((projects: readonly ProjectComputers.Project[]) =>
+		afterCommit(Effect.forEach(projects, computers.sleepArchived, { discard: true })),
+	);
+
 	return Service.of({
 		setArchived: (proof, archived) =>
 			operation(
@@ -74,7 +79,7 @@ export const make = Effect.gen(function* () {
 						);
 						yield* automations.cancelProjectRuns(workspaceId, projectId);
 					}
-					yield* afterCommit(computers.sleepArchived({ workspaceId, projectId }));
+					yield* sleepAfterEvents([{ workspaceId, projectId }]);
 					return shown;
 				}),
 			),

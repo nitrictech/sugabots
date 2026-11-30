@@ -5,13 +5,20 @@ import { type FloorTurnReason, helpersAskedBy, mentionedHandles } from "@sugabot
 import { BotHasNoModel } from "@sugabots/contracts/errors/chats";
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
-import { type Database, query, serviceOperations, transaction } from "../../database/database.ts";
+import {
+	type Database,
+	query,
+	serviceOperations,
+	type Transaction,
+	transaction,
+} from "../../database/database.ts";
 import type { DomainEvents } from "../../database/events/domain-events.ts";
 import { ACTIVE_TURN_STATUSES, message, turn } from "../../database/schema.ts";
 import { named } from "../../proofs/proof.ts";
 import type { ReachesChat } from "../../proofs/reaches-chat.ts";
 import { proveCanSteer } from "../../proofs/turn-control.ts";
 import { processLayer, Tier } from "../../tiers.ts";
+import { lockChatWorkspaceForShare } from "../../workspaces/projects/archive-admission.ts";
 import type { ChatEvent } from "../events.ts";
 import { ChatStore } from "../store/store.ts";
 import { Turns } from "../turns/turns.ts";
@@ -187,8 +194,9 @@ export const make = Effect.gen(function* () {
 	 * ended or gave up on. Only a reply a turn wrote asks for help, so a
 	 * message no turn wrote, such as a brief, is owed nothing.
 	 */
-	const handBackIfOwed = (askingMessageId: string, endedHelperBotId?: string) =>
+	const handBackIfOwed = (chatId: string, askingMessageId: string, endedHelperBotId?: string) =>
 		Effect.gen(function* () {
+			yield* lockChatWorkspaceForShare(chatId);
 			const [asking] = yield* query((db) =>
 				db
 					.select({
@@ -233,7 +241,7 @@ export const make = Effect.gen(function* () {
 			const replied = yield* query((db) => loadRepliedTurn(db, reply.turnId));
 			if (!replied) return;
 			if (replied.reason === "collaboration") {
-				yield* handBackIfOwed(replied.triggerMessageId, reply.botId);
+				yield* handBackIfOwed(reply.chatId, replied.triggerMessageId, reply.botId);
 			}
 			const mentioned = mentionedHandles(reply.content);
 			// In one order, so two replies asking the same helpers lock their rows and lanes alike.
@@ -259,11 +267,11 @@ export const make = Effect.gen(function* () {
 		});
 
 	/** After the bot `botId`'s turn `turnId` ended without completing: a helper's may owe a hand-back. */
-	const afterTurnEnded = (ended: { turnId: string; botId: string }) =>
+	const afterTurnEnded = (ended: { chatId: string; turnId: string; botId: string }) =>
 		Effect.gen(function* () {
 			const replied = yield* query((db) => loadRepliedTurn(db, ended.turnId));
 			if (replied?.reason !== "collaboration") return;
-			yield* handBackIfOwed(replied.triggerMessageId, ended.botId);
+			yield* handBackIfOwed(ended.chatId, replied.triggerMessageId, ended.botId);
 		});
 
 	return Service.of({
@@ -273,7 +281,7 @@ export const make = Effect.gen(function* () {
 				"handler",
 				Effect.forEach(
 					events,
-					(event): Effect.Effect<unknown, never, Database> => {
+					(event): Effect.Effect<unknown, never, Database | Transaction> => {
 						switch (event._tag) {
 							case "TurnCompleted":
 								return afterReply(event);
@@ -285,12 +293,12 @@ export const make = Effect.gen(function* () {
 							// A helper's turn given up on before it opened, or found ended.
 							case "TurnAbandoned":
 								return event.reason === "collaboration"
-									? handBackIfOwed(event.triggerMessageId, event.botId)
+									? handBackIfOwed(event.chatId, event.triggerMessageId, event.botId)
 									: Effect.void;
 							// In case a helper's request left its lane without any turn event.
 							case "LaneReleased":
 								return event.reason === "collaboration"
-									? handBackIfOwed(event.triggerMessageId)
+									? handBackIfOwed(event.chatId, event.triggerMessageId)
 									: Effect.void;
 							// The brief is a bot's message, which gives nobody the floor by itself.
 							case "BriefedChatStarted":

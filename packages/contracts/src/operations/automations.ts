@@ -255,7 +255,7 @@ export const automationsContracts = {
 		description: "Delete an automation. Its runs and their chats are kept.",
 		input: Schema.Struct(anAutomation),
 		output: Schema.Void,
-		errors: [...refusals, AutomationNotFound],
+		errors: [ProjectArchived, ...refusals, AutomationNotFound],
 		changes: true,
 		http: {
 			kind: "offered",
@@ -291,7 +291,13 @@ export const automationsContracts = {
 			"Add a routine, webhook or GitHub trigger to an automation. A secret made for a webhook is returned once.",
 		input: Schema.Struct({ ...anAutomation, trigger: automationTriggerInputSchema }),
 		output: automationWriteResultSchema,
-		errors: [...refusals, AutomationNotFound, TooManyAutomationTriggers, ...webhookSettingRefusals],
+		errors: [
+			ProjectArchived,
+			...refusals,
+			AutomationNotFound,
+			TooManyAutomationTriggers,
+			...webhookSettingRefusals,
+		],
 		changes: true,
 		http: {
 			kind: "offered",
@@ -307,6 +313,7 @@ export const automationsContracts = {
 		input: Schema.Struct({ ...aTrigger, trigger: automationTriggerInputSchema }),
 		output: automationWriteResultSchema,
 		errors: [
+			ProjectArchived,
 			...refusals,
 			AutomationNotFound,
 			AutomationTriggerNotFound,
@@ -325,7 +332,7 @@ export const automationsContracts = {
 		description: "Remove one of an automation's routines or triggers.",
 		input: Schema.Struct(aTrigger),
 		output: automationSchema,
-		errors: [...refusals, AutomationNotFound, AutomationTriggerNotFound],
+		errors: [ProjectArchived, ...refusals, AutomationNotFound, AutomationTriggerNotFound],
 		changes: true,
 		http: {
 			kind: "offered",
@@ -353,6 +360,7 @@ export const automationsContracts = {
 		input: Schema.Struct({ ...aTrigger, ...automationSecretReplacementSchema.fields }),
 		output: automationSecretSchema,
 		errors: [
+			ProjectArchived,
 			...refusals,
 			AutomationNotFound,
 			AutomationTriggerNotFound,

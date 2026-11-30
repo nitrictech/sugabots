@@ -40,7 +40,7 @@ import type { ReachesProject } from "../../proofs/reaches-project.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { INTERVIEW_PROMPT } from "../../workspaces/bots/interview-prompt.ts";
 import {
-	projectIsArchived,
+	lockProjectArchiveStatus,
 	requireUnarchivedProject,
 } from "../../workspaces/projects/archive-admission.ts";
 import { defaultProjectOf } from "../../workspaces/projects/project-reads.ts";
@@ -333,7 +333,7 @@ export const make = Effect.gen(function* () {
 								.limit(1),
 						);
 						if (!owned) return yield* new ResourceHidden({ resource: "automation" });
-						if (yield* projectIsArchived(reach.workspace, owned.automation.projectId)) {
+						if (yield* lockProjectArchiveStatus(reach.workspace, owned.automation.projectId)) {
 							const feed = yield* chats.findAutomationFeed(owned.automation.id);
 							if (!feed) return yield* new ProjectArchived();
 							return toAutomationFeed(feed);

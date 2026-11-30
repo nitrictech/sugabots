@@ -152,7 +152,7 @@ export interface Interface {
 		canManage: CanManageProject<P, J>,
 		automation: Named<A, string>,
 		target: ReachesProjectAutomation<P, J, A>,
-	) => Effect.Effect<void, AutomationNotFound>;
+	) => Effect.Effect<void, ProjectArchived | AutomationNotFound>;
 	/** Adds a trigger to an automation, returning a secret made for a webhook. */
 	readonly addTrigger: <P, J, A>(
 		canManage: CanManageProject<P, J>,
@@ -161,6 +161,7 @@ export interface Interface {
 		input: AutomationTriggerInput,
 	) => Effect.Effect<
 		Defined,
+		| ProjectArchived
 		| AutomationNotFound
 		| TooManyAutomationTriggers
 		| InvalidRoutineSchedule
@@ -179,6 +180,7 @@ export interface Interface {
 		input: AutomationTriggerInput,
 	) => Effect.Effect<
 		Defined,
+		| ProjectArchived
 		| AutomationNotFound
 		| AutomationTriggerNotFound
 		| AutomationTriggerKindChanged
@@ -191,7 +193,7 @@ export interface Interface {
 		canManage: CanManageProject<P, J>,
 		trigger: Named<T, string>,
 		target: ReachesAutomationTrigger<P, J, A, T>,
-	) => Effect.Effect<Automation, AutomationNotFound | AutomationTriggerNotFound>;
+	) => Effect.Effect<Automation, ProjectArchived | AutomationNotFound | AutomationTriggerNotFound>;
 	/** A webhook trigger's current secret. */
 	readonly currentSecret: <P, J, A, T>(
 		canManage: CanManageProject<P, J>,
@@ -212,6 +214,7 @@ export interface Interface {
 		secret: string | null | undefined,
 	) => Effect.Effect<
 		string | null,
+		| ProjectArchived
 		| AutomationNotFound
 		| AutomationTriggerNotFound
 		| AutomationTriggerRejected

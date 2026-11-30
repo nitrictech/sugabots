@@ -27,7 +27,7 @@ export type ComputerUse = "watch" | "control";
  * P may use the online computer M. A bot: the computer of the project within
  * its bounds, with its computer use on and, acting for its asker, an asker who
  * may change things there. A member: watching needs reach, and taking over
- * needs `computer.desktop.use` there.
+ * needs `computer.desktop.use` there. Both require an active project.
  */
 export interface CanUseComputer<P, M> extends Proof<"CanUseComputer", [P, M]> {
 	readonly principal: Named<P, Principal>;
@@ -86,6 +86,7 @@ export const proveCanUseComputer = <P, M>(
 		if (decision.kind === "botCannotReach") {
 			return yield* Effect.fail(new BotCannotReach({ resource: "computer" }));
 		}
+		if (facts.project.archived) return yield* Effect.fail(forbidden);
 		const { as } = decision;
 		if (as.kind === "member") {
 			if (use === "control" && !takesOverDesktop(as.place, facts.project)) {
@@ -164,7 +165,7 @@ export const proveCanUseChatComputer = <P, C>(
  * may change things there. A run may whatever its bot reaches.
  */
 function botUsesComputer(as: ReachedAs, facts: ReachFacts): boolean {
-	if (!facts.bot?.usesComputer) return false;
+	if (facts.project.archived || !facts.bot?.usesComputer) return false;
 	switch (as.kind) {
 		case "asker":
 			return mayInProjectAs(as.place, facts.project, "project.change");

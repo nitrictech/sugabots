@@ -57,9 +57,8 @@ const findRunId = Effect.fn("Run.findRunId")(function* (db: Executor, chatId: st
  * answer read under it about whether the run still takes work stands until
  * the transaction ends.
  *
- * Lock order: only settlement, in a transaction of its own after the events
- * that trigger it commit, and a transaction admitting work into the run
- * (`automationAcceptsWork`) take this lock, both before any row they lock.
+ * Starting or settling a run and admitting work into it take this lock
+ * after sharing the workspace row and before locking runs or turns.
  * Settlement skips the running turns and waiting lane requests another
  * transaction holds; that transaction's own events settle
  * the run again.

@@ -38,6 +38,7 @@
 				"AutomationRepositoryNotConnected": 400,
 				"BotCannotReach": 403,
 				"InvalidRoutineSchedule": 400,
+				"ProjectArchived": 409,
 				"ResourceHidden": 404,
 				"TooManyAutomationTriggers": 409,
 				"WebhookDeliveryIdHeaderRejected": 400,
@@ -143,6 +144,7 @@
 				"ActionForbidden": 403,
 				"AutomationNotFound": 404,
 				"BotCannotReach": 403,
+				"ProjectArchived": 409,
 				"ResourceHidden": 404
 			}
 		},
@@ -163,6 +165,7 @@
 				"AutomationNotFound": 404,
 				"AutomationTriggerNotFound": 404,
 				"BotCannotReach": 403,
+				"ProjectArchived": 409,
 				"ResourceHidden": 404
 			}
 		},
@@ -186,6 +189,7 @@
 				"AutomationTriggerNotFound": 404,
 				"AutomationTriggerRejected": 400,
 				"BotCannotReach": 403,
+				"ProjectArchived": 409,
 				"ResourceHidden": 404,
 				"WebhookSecretTooShort": 400
 			}
@@ -257,6 +261,7 @@
 				"AutomationTriggerNotFound": 404,
 				"BotCannotReach": 403,
 				"InvalidRoutineSchedule": 400,
+				"ProjectArchived": 409,
 				"ResourceHidden": 404,
 				"WebhookDeliveryIdHeaderRejected": 400,
 				"WebhookSecretTooShort": 400
@@ -619,6 +624,7 @@
 			"errors": {
 				"ActionForbidden": 403,
 				"BotCannotReach": 403,
+				"ProjectArchived": 409,
 				"ResourceHidden": 404
 			}
 		},
@@ -1879,6 +1885,7 @@
 				"ClaimLost": 409,
 				"ComputerInUse": 409,
 				"ComputerUnavailable": 409,
+				"ProjectArchived": 409,
 				"ResourceHidden": 404
 			}
 		},
@@ -1900,6 +1907,7 @@
 				"ComputerUnavailable": 409,
 				"NoComputer": 404,
 				"NoComputerProvider": 400,
+				"ProjectArchived": 409,
 				"ResourceHidden": 404,
 				"UpgradeFailed": 409
 			}

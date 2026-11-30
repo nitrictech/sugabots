@@ -17,6 +17,7 @@ import { automationRun, chatCompaction, message, turn } from "../../database/sch
 import { modelAcceptsImages } from "../../providers/model-providers/model-provider-reads.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { ASSISTANT_PROMPT } from "../../workspaces/bots/assistant-prompt.ts";
+import { lockChatWorkspaceForShare } from "../../workspaces/projects/archive-admission.ts";
 import { ChatEvents } from "../chat-events.ts";
 import { ChatEvent } from "../events.ts";
 import { messageTextWithPlacedParts } from "../store/message-text.ts";
@@ -43,7 +44,7 @@ import {
 	newestWithinLimit,
 } from "./context-window.ts";
 import { type Ended, TURN_CANCELLED } from "./lifecycle.ts";
-import { answersAlone, type TurnRequest } from "./requests.ts";
+import { answersAlone, invalidatedByArchive, type TurnRequest } from "./requests.ts";
 import { type NotRunnable, notRunnable, TurnStore } from "./store.ts";
 
 /**
@@ -235,6 +236,10 @@ export const make = Effect.gen(function* () {
 						Database | Transaction
 					> {
 						const request = run.request;
+						yield* lockChatWorkspaceForShare(request.chatId);
+						if (yield* invalidatedByArchive(request, run.executionId)) {
+							return notRunnable("The request was cancelled when the project was archived");
+						}
 						const loaded = yield* query((db) => loadTurnContext(db, request.chatId, undefined, 0));
 						if (!loaded) return yield* refuseRun(run, "The chat is gone", CANCELLED);
 						const speaker = speakerIn(loaded, request.botId);

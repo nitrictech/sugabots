@@ -146,6 +146,31 @@ export const Running = meta.story({
 	},
 });
 
+/** An archived project's computer and disk remain visible while Reset and Upgrade are unavailable. */
+export const Archived = meta.story({
+	args: {
+		owner: {
+			project: {
+				...project,
+				archivedAt: "2026-10-02T05:42:00.000Z",
+				permissions: {
+					...project.permissions,
+					resources: { ...project.permissions.resources, manageComputer: true },
+				},
+			},
+		},
+	},
+	beforeEach({ msw }) {
+		msw.use(answers(present({ state: "asleep" })));
+	},
+	play: async ({ canvas }) => {
+		await expect(await canvas.findByText("Asleep")).toBeVisible();
+		await expect(canvas.getByRole("region", { name: "Disk" })).toBeVisible();
+		await expect(canvas.queryByText("Reset")).toBeNull();
+		await expect(canvas.queryByText("Upgrade")).toBeNull();
+	},
+});
+
 /**
  * Its disk, with what each bot's home, the chats' folders and /tmp take of
  * it, largest first, and the rest the system's.

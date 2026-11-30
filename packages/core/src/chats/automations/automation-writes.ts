@@ -26,17 +26,13 @@ import {
 	WebhookDeliveryIdHeaderRejected,
 	WebhookSecretTooShort,
 } from "@sugabots/contracts/errors/automations";
-import { ProjectArchived } from "@sugabots/contracts/errors/projects";
 import { and, eq } from "drizzle-orm";
 import { DateTime, Effect } from "effect";
 import { type Database, query, transaction } from "../../database/database.ts";
 import type * as schema from "../../database/schema.ts";
 import { automation, automationTrigger, connector } from "../../database/schema.ts";
 import { Secrets } from "../../secrets/secrets.ts";
-import {
-	projectIsArchived,
-	requireUnarchivedProject,
-} from "../../workspaces/projects/archive-admission.ts";
+import { requireUnarchivedProject } from "../../workspaces/projects/archive-admission.ts";
 import { makeAcceptTrigger } from "./acceptance.ts";
 import {
 	automationWithTriggers,
@@ -281,8 +277,7 @@ export const makeAutomationWrites = Effect.gen(function* () {
 		update: <E>(scope: Scope, input: AutomationUpdate, fence: Effect.Effect<void, E, Database>) =>
 			transaction(
 				Effect.gen(function* () {
-					const archived = yield* projectIsArchived(scope.workspaceId, scope.projectId);
-					if (archived && input.state === "enabled") return yield* new ProjectArchived();
+					yield* requireUnarchivedProject(scope.workspaceId, scope.projectId);
 					yield* fence;
 					yield* lockTriggers(scope.automationId);
 					const current = yield* automationIn(scope);
@@ -305,8 +300,7 @@ export const makeAutomationWrites = Effect.gen(function* () {
 		) =>
 			transaction(
 				Effect.gen(function* () {
-					const archived = yield* projectIsArchived(scope.workspaceId, scope.projectId);
-					if (archived && input.state === "enabled") return yield* new ProjectArchived();
+					yield* requireUnarchivedProject(scope.workspaceId, scope.projectId);
 					yield* fence;
 					// Held across the check and both writes, so a trigger added meanwhile
 					// waits, and a refused routine leaves the settings as they were.
@@ -334,6 +328,7 @@ export const makeAutomationWrites = Effect.gen(function* () {
 		addTrigger: (scope: Scope, input: AutomationTriggerInput) =>
 			transaction(
 				Effect.gen(function* () {
+					yield* requireUnarchivedProject(scope.workspaceId, scope.projectId);
 					yield* lockTriggers(scope.automationId);
 					const current = yield* automationIn(scope);
 					const existing = (yield* triggersOf([scope.automationId])).get(scope.automationId) ?? [];
@@ -361,6 +356,7 @@ export const makeAutomationWrites = Effect.gen(function* () {
 		updateTrigger: (scope: Scope, triggerId: string, input: AutomationTriggerInput) =>
 			transaction(
 				Effect.gen(function* () {
+					yield* requireUnarchivedProject(scope.workspaceId, scope.projectId);
 					// Held until the change is written, so an edit made meanwhile, or a
 					// secret replaced meanwhile, is read here rather than written over.
 					yield* lockTriggers(scope.automationId);
@@ -385,6 +381,7 @@ export const makeAutomationWrites = Effect.gen(function* () {
 		removeTrigger: (scope: Scope, triggerId: string) =>
 			transaction(
 				Effect.gen(function* () {
+					yield* requireUnarchivedProject(scope.workspaceId, scope.projectId);
 					yield* lockTriggers(scope.automationId);
 					const current = yield* automationIn(scope);
 					if (!(yield* store.removeTrigger(scope, triggerId))) {
@@ -397,6 +394,7 @@ export const makeAutomationWrites = Effect.gen(function* () {
 		remove: (scope: Scope) =>
 			transaction(
 				Effect.gen(function* () {
+					yield* requireUnarchivedProject(scope.workspaceId, scope.projectId);
 					yield* lockTriggers(scope.automationId);
 					if (!(yield* store.remove(scope))) return yield* new AutomationNotFound();
 				}),
@@ -419,6 +417,7 @@ export const makeAutomationWrites = Effect.gen(function* () {
 		replaceSecret: (scope: Scope, triggerId: string, brought: string | null | undefined) =>
 			transaction(
 				Effect.gen(function* () {
+					yield* requireUnarchivedProject(scope.workspaceId, scope.projectId);
 					yield* lockTriggers(scope.automationId);
 					yield* automationIn(scope);
 					const trigger = yield* triggerIn(scope, triggerId);

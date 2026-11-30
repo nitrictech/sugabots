@@ -28,7 +28,6 @@ import {
 	message,
 	messageReaction,
 	placedChat,
-	project,
 	type StoredMessagePart,
 	type TurnEndRequest,
 	type TurnReason,
@@ -39,6 +38,10 @@ import { ChatFileStore } from "../../files/chat-file-store.ts";
 import type { EndsTurn } from "../../proofs/ends-turn.ts";
 import type { RunsTurn } from "../../proofs/runs-turn.ts";
 import { processLayer, Tier } from "../../tiers.ts";
+import {
+	lockProjectArchiveStatus,
+	lockWorkspaceForShare,
+} from "../../workspaces/projects/archive-admission.ts";
 import { ChatEvents } from "../chat-events.ts";
 import { ChatEvent } from "../events.ts";
 import {
@@ -47,7 +50,13 @@ import {
 	toMessage,
 	toReactions,
 } from "../store/participants.ts";
-import { type FenceRefusal, fenced, fenceRefusal } from "./fence.ts";
+import {
+	executionFence,
+	type FenceRefusal,
+	fenced,
+	fenceRefusal,
+	holdTurnForToolWrite,
+} from "./fence.ts";
 import {
 	type Ended,
 	endedAs,
@@ -405,14 +414,15 @@ export const make = Effect.gen(function* () {
 	 */
 	const ask = (request: TurnRequest, askerId?: string | null) =>
 		Effect.gen(function* () {
-			const [archived] = yield* query((db) =>
+			const [place] = yield* query((db) =>
 				db
-					.select({ archivedAt: project.archivedAt })
+					.select({ workspaceId: placedChat.workspaceId, projectId: placedChat.projectId })
 					.from(placedChat)
-					.innerJoin(project, eq(project.id, placedChat.projectId))
 					.where(eq(placedChat.id, request.chatId)),
 			);
-			if (archived?.archivedAt) return;
+			if (!place) return;
+			if (place.projectId && (yield* lockProjectArchiveStatus(place.workspaceId, place.projectId)))
+				return;
 			const keyedBy = answersAlone(request.reason)
 				? undefined
 				: askerId !== undefined
@@ -1055,22 +1065,9 @@ export const make = Effect.gen(function* () {
 					(stored) =>
 						transaction(
 							Effect.gen(function* () {
-								// Locked, as ending the turn locks it: a call still running when the
-								// turn was cancelled finds it ended, and shares nothing.
-								const [running] = yield* query((db) =>
-									db
-										.select({ id: turn.id })
-										.from(turn)
-										.where(
-											and(
-												eq(turn.id, reply.turnId),
-												eq(turn.status, "running"),
-												eq(turn.executionNumber, reply.executionNumber),
-											),
-										)
-										.for("update"),
-								);
-								if (!running) return yield* new ReplyEnded();
+								yield* holdTurnForToolWrite(
+									executionFence(reply.turnId, reply.executionNumber),
+								).pipe(Effect.mapError(() => new ReplyEnded()));
 								const attached = yield* files.attachToReply(stored);
 								const carried = yield* files.replyAttachments(reply.messageId);
 								yield* emit([
@@ -1199,6 +1196,7 @@ export const make = Effect.gen(function* () {
 				"complete",
 				transaction(
 					Effect.gen(function* () {
+						yield* lockWorkspaceForShare(runsTurn.workspace);
 						const locked = yield* lockRunningTurn(runsTurn);
 						const decided = transition(locked.state, TurnEvent.Complete());
 						if (decided._tag !== "Next") return;
@@ -1235,6 +1233,7 @@ export const make = Effect.gen(function* () {
 				"fail",
 				transaction(
 					Effect.gen(function* () {
+						yield* lockWorkspaceForShare(runsTurn.workspace);
 						const locked = yield* lockRunningTurn(runsTurn);
 						// A turn asked to end ends as it was asked, rather than failing or running again.
 						if (locked.state.endRequested) {
@@ -1282,13 +1281,22 @@ export const make = Effect.gen(function* () {
 			),
 
 		cancel: (runsTurn) =>
-			operation("cancel", transaction(Effect.flatMap(lockRunningTurn(runsTurn), stopShort))),
+			operation(
+				"cancel",
+				transaction(
+					lockWorkspaceForShare(runsTurn.workspace).pipe(
+						Effect.andThen(lockRunningTurn(runsTurn)),
+						Effect.flatMap(stopShort),
+					),
+				),
+			),
 
 		endLost: (endsTurn, ending) =>
 			operation(
 				"endLost",
 				transaction(
 					Effect.gen(function* () {
+						yield* lockTurnWorkspace(eq(turn.id, endsTurn.turn.value));
 						// Fenced like any write the loop makes: an execution a newer one
 						// took over ends nothing.
 						const locked = yield* lockAndTransition(
@@ -1384,6 +1392,7 @@ export const make = Effect.gen(function* () {
 							eq(turn.executionId, executionId),
 							or(inArray(turn.status, [...ACTIVE_TURN_STATUSES]), eq(turn.retrying, true)),
 						);
+						yield* lockTurnWorkspace(owned);
 						const locked = yield* lockedTurn(owned);
 						if (!locked) return undefined;
 						return yield* abandon(locked, outcome);
@@ -1446,6 +1455,7 @@ export const make = Effect.gen(function* () {
 				"interrupt",
 				transaction(
 					Effect.gen(function* () {
+						yield* lockTurnWorkspace(eq(turn.id, turnId));
 						const [locked] = yield* query((db) =>
 							db
 								.select({ ...stateColumns, chatId: turn.chatId })
@@ -1524,7 +1534,12 @@ export const make = Effect.gen(function* () {
 										: TurnEvent.AutomationEnded(),
 								);
 								if (decided._tag === "Refused") return [];
-								const writtenAt = yield* write(row.id, decided.state);
+								const writtenAt = yield* write(
+									row.id,
+									decided.state,
+									{},
+									{ handOnSteers: reason !== "projectArchived" },
+								);
 								if (decided.followUp?._tag === "AnnounceCancelRequest") {
 									yield* emit([
 										ChatEvent.TurnInterruptRequested({
@@ -1918,19 +1933,31 @@ function stateOf(row: {
 	return { ...facts, status: "failed", userMessage: row.error, retrying: row.retrying };
 }
 
+const lockTurnWorkspace = (condition: SQL | undefined) =>
+	Effect.gen(function* () {
+		const [place] = yield* query((db) =>
+			db
+				.select({ workspaceId: chat.workspaceId })
+				.from(turn)
+				.innerJoin(chat, eq(chat.id, turn.chatId))
+				.where(condition)
+				.limit(1),
+		);
+		if (place) yield* lockWorkspaceForShare(place.workspaceId);
+	});
+
 /**
  * Locks the turn found by `condition`, and reads its state and bot.
  *
  * Every transaction that works on turns takes its locks in one order, so
  * none waits on another in a cycle:
  *
- * 1. An automation run's settlement lock (`lockAutomationSettlement`), which
- *    settling the run takes before it ends the run's turns (`cancelUnder`),
- *    and admitting work into the run before it opens a turn.
- * 2. The workspace's row: `FOR SHARE` to park calls for approval or decide
- *    them (`underWorkspaceShare`); `FOR NO KEY UPDATE` to change who reaches
- *    what (`underWorkspaceLock`), which then withdraws the approvals of the
- *    turns that lost their chat.
+ * 1. The workspace's row: `FOR SHARE` to admit work or end turns that may
+ *    request follow-up turns; `FOR NO KEY UPDATE` to archive a project or
+ *    change who reaches what.
+ * 2. The automation run's settlement lock (`lockAutomationSettlement`) when
+ *    admitting work into a run or settling it. Settlement also locks the
+ *    automation before it ends the run's turns.
  * 3. Each bot's turns, bot by bot in bot-id order: the opening of the bot's
  *    turns in the chat (`lockOpening`), then its turn rows in turn-id order.
  *    A tool call's row is locked only while its turn's row is held, so it

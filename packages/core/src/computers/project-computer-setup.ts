@@ -10,6 +10,7 @@ import {
 	NoComputerProvider,
 	type UpgradeFailed,
 } from "@sugabots/contracts/errors/computers";
+import type { ProjectArchived } from "@sugabots/contracts/errors/projects";
 import { and, eq } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { query, serviceOperations } from "../database/database.ts";
@@ -37,11 +38,15 @@ export interface Interface {
 	readonly disks: <P, W>(reachSet: ReachSet<P, W>) => Effect.Effect<ProjectComputerDisk[]>;
 	readonly reset: <P, J>(
 		canManage: CanManageProject<P, J>,
-	) => Effect.Effect<ProjectComputer, ClaimLost | ComputerInUse | ComputerUnavailable>;
+	) => Effect.Effect<
+		ProjectComputer,
+		ProjectArchived | ClaimLost | ComputerInUse | ComputerUnavailable
+	>;
 	readonly upgrade: <P, J>(
 		canManage: CanManageProject<P, J>,
 	) => Effect.Effect<
 		ProjectComputer,
+		| ProjectArchived
 		| NoComputerProvider
 		| ClaimLost
 		| ComputerInUse

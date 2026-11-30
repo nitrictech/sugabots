@@ -59,13 +59,13 @@ export interface Interface {
 		projectId: string,
 		changes: ProjectUpdate,
 	) => Effect.Effect<schema.ProjectRow, ProjectGone | ProjectSlugTaken | BotNotPublic>;
-	/** Removes a project. One already gone counts as removed. */
 	readonly setArchivedAt: (
 		workspaceId: string,
 		projectId: string,
 		archivedAt: Date | null,
 	) => Effect.Effect<schema.ProjectRow, ProjectGone>;
 	readonly markDeleting: (workspaceId: string, projectId: string) => Effect.Effect<boolean>;
+	/** remove deletes a project. One already gone counts as removed. */
 	readonly remove: (workspaceId: string, projectId: string) => Effect.Effect<void>;
 	/**
 	 * Adds a member in the project's workspace, and says whether `memberId` is in

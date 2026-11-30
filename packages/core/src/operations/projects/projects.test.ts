@@ -179,6 +179,30 @@ describe("the projects operations, beyond who may call them", () => {
 		await expect(
 			call(who.admin, "automations.update", { ...input, changes: { state: "enabled" } }),
 		).rejects.toMatchObject({ _tag: "ProjectArchived" });
+		const changes = [
+			["automations.update", { ...input, changes: { name: "Renamed" } }],
+			["automations.addTrigger", { ...input, trigger: { kind: "webhook" } }],
+			[
+				"automations.updateTrigger",
+				{
+					...input,
+					triggerId: routineId,
+					trigger: {
+						kind: "routine",
+						schedule: { repeat: "cron", expression: "0 10 * * *" },
+						timezone: "UTC",
+					},
+				},
+			],
+			["automations.removeTrigger", { ...input, triggerId: routineId }],
+			["automations.rotateSecret", { ...input, triggerId }],
+			["automations.remove", input],
+		] as const;
+		for (const [operation, changesTo] of changes) {
+			await expect(call(who.admin, operation, changesTo)).rejects.toMatchObject({
+				_tag: "ProjectArchived",
+			});
+		}
 		await call(who.ed, "projects.unarchive", { projectId });
 
 		expect(await call(who.admin, "automations.list", { projectId })).toContainEqual(

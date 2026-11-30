@@ -2,12 +2,24 @@ import { UserText, userText } from "@sugabots/errors";
 import { eq, like } from "drizzle-orm";
 import { Context, Effect, Schema } from "effect";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import {
+	seedMessage,
+	seedProject,
+	seedProjectChat,
+} from "../../authentication/seed.test-support.ts";
 import { BlobStore } from "../../blob-store/blob-store.ts";
 import type { CommittedEvent } from "../../database/events/outbox.ts";
 import { blob, bot, message, turn } from "../../database/schema.ts";
-import { closeDatabase, onDatabase, onPostgres, runOnPostgres } from "../../database/testing.ts";
+import {
+	closeDatabase,
+	holdTransaction,
+	onDatabase,
+	onPostgres,
+	runOnPostgres,
+} from "../../database/testing.ts";
 import { asMember } from "../../operations/chats/testing.ts";
 import { servedOperations } from "../../operations/testing.ts";
+import { authenticators, principals } from "../../proofs/world.test-support.ts";
 import { chatServicesForTests } from "../testing.ts";
 import { gaveUpAfter, MAX_TURN_RUNS } from "./lifecycle.ts";
 import { TurnRecords } from "./records.ts";
@@ -21,6 +33,7 @@ import {
 	openTurn,
 	parkTurn,
 	recordToolCall,
+	releaseTurn,
 	replyTurnOf,
 	runningTurns,
 	runOver,
@@ -39,7 +52,8 @@ describe.skipIf(!process.env.DATABASE_URL)("turns, against Postgres", async () =
 		},
 	});
 	const run = runOver(services);
-	const turns = onPostgres(Context.get(services, TurnStore.Service));
+	const store = Context.get(services, TurnStore.Service);
+	const turns = onPostgres(store);
 	const runs = onPostgres(Context.get(services, TurnRuns.Service));
 	const call = await servedOperations({ chats: services });
 	const chatsAs = (memberId: string) => asMember(call, memberId);
@@ -145,6 +159,63 @@ describe.skipIf(!process.env.DATABASE_URL)("turns, against Postgres", async () =
 		).rejects.toBeInstanceOf(TurnStore.ReplyEnded);
 		expect(await turns.replyFiles(replyTurnOf(opened))).toEqual([]);
 		expect(await blobKeysUnder(BlobStore.key("chats", chatId))).toEqual([]);
+	});
+
+	it("refuses a reply attachment waiting for an archiving interruption to commit", async () => {
+		const archiving = holdTransaction(store.cancelUnder([chatId], "projectArchived"));
+		await archiving.held;
+		const reply = replyTurnOf(opened);
+		const attaching = turns.attachFile(
+			{ ...reply, executionNumber: opened.principal.executionNumber },
+			{ name: "late.csv", contentType: "text/csv", content: new Uint8Array([0x61]) },
+		);
+		const refused = expect(attaching).rejects.toBeInstanceOf(TurnStore.ReplyEnded);
+
+		await archiving.waitForWaiters(1);
+		await archiving.release();
+
+		await refused;
+		expect(await storedTurn()).toMatchObject({ status: "running", endRequested: "interrupted" });
+		expect(await turns.replyFiles(reply)).toEqual([]);
+		expect(await blobKeysUnder(BlobStore.key("chats", chatId))).toEqual([]);
+	});
+
+	it("drops requests admitted just before archive, even one that already holds its lane", async () => {
+		const { botId } = opened.run.request;
+		const { workspaceId } = replyTurnOf(opened);
+		const projectId = await seedProject(workspaceId, { leadBotId: botId, members: [adminId] });
+		const projectChat = await seedProjectChat(workspaceId, projectId, adminId);
+		const first = await seedMessage(projectChat, { member: adminId });
+		const second = await seedMessage(projectChat, { member: adminId });
+		const request = (triggerMessageId: string) => ({
+			chatId: projectChat,
+			botId,
+			triggerMessageId,
+			reason: "default" as const,
+		});
+		const admin = await principals(await authenticators()).member(adminId);
+		const asking = holdTransaction(
+			store.ask(request(first)).pipe(Effect.andThen(store.ask(request(second)))),
+		);
+		await asking.held;
+
+		const archiving = call(admin, "projects.archive", { projectId });
+		await asking.waitForWaiters(1);
+		await asking.release();
+		await archiving;
+		await call(admin, "projects.unarchive", { projectId });
+
+		const [unopened] = await runOnPostgres(runningTurns(projectChat));
+		if (!unopened) throw new Error("The first request did not hold its lane");
+		expect(await runs.open(unopened)).toMatchObject({ _tag: "NotRunnable" });
+		await runOnPostgres(releaseTurn(unopened));
+		expect(await runOnPostgres(runningTurns(projectChat))).toEqual([]);
+
+		const fresh = await seedMessage(projectChat, { member: adminId });
+		await turns.ask(request(fresh));
+		const [freshRequest] = await runOnPostgres(runningTurns(projectChat));
+		if (!freshRequest) throw new Error("The fresh request did not hold its lane");
+		expect(await runs.open(freshRequest)).toMatchObject({ _tag: "Opened" });
 	});
 
 	it("gives up on a turn that keeps stopping before it gets anywhere", async () => {

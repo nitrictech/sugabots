@@ -11,7 +11,7 @@ import {
 	member,
 	project,
 } from "../../database/schema.ts";
-import { projectIsArchived } from "../../workspaces/projects/archive-admission.ts";
+import { lockProjectArchiveStatus } from "../../workspaces/projects/archive-admission.ts";
 import { ChatStore } from "../store/store.ts";
 import {
 	AutomationNotFound,
@@ -51,7 +51,7 @@ export const makeAcceptTrigger = Effect.gen(function* () {
 	return (input: Trigger) =>
 		transaction(
 			Effect.gen(function* () {
-				if (yield* projectIsArchived(input.workspaceId, input.projectId))
+				if (yield* lockProjectArchiveStatus(input.workspaceId, input.projectId))
 					return yield* new AutomationTriggerRejected();
 				yield* lockTriggers(input.automationId);
 				const [definition] = yield* query((db) =>

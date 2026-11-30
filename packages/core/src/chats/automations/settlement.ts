@@ -21,9 +21,8 @@ import { ChatEvent } from "../events.ts";
 import { ChatStore } from "../store/store.ts";
 import { Turns } from "../turns/turns.ts";
 import { Automation, type AutomationRun } from "./automation.workflow.ts";
-import { lockAutomationSettlement, lockAutomationSettlementOf } from "./execution.ts";
 import { AutomationRuns } from "./runs.ts";
-import { AutomationStore, endingAfter, endingOf } from "./store.ts";
+import { AutomationStore, endingOf, lockRunForSettlement } from "./store.ts";
 
 /**
  * Settles automation runs: records how a run ended once nothing in its chat
@@ -101,12 +100,16 @@ export const make = Effect.gen(function* () {
 	const settle = (chatId: string, options: { outcome?: Turns.Ended; announce?: boolean } = {}) =>
 		transaction(
 			Effect.gen(function* () {
-				const runId = yield* lockAutomationSettlementOf(chatId);
-				if (!runId) return;
-				const run = yield* runningRun(runId);
+				const target = yield* runOf(chatId);
+				if (!target) return;
+				const place = yield* lockRunForSettlement(target.id);
+				if (!place) return;
+				const run = yield* runningRun(target.id);
 				if (!run) return;
 				const wasEnding = endingOf(run);
-				const ending = endingAfter(wasEnding, options.outcome);
+				const ending = place.archived
+					? (wasEnding ?? { state: "cancelled" as const })
+					: (wasEnding ?? options.outcome);
 				if (ending) yield* turns.stopUnder([run.chatId]);
 				if (ending && (options.announce || !wasEnding)) {
 					yield* emit([
@@ -119,8 +122,9 @@ export const make = Effect.gen(function* () {
 				if (ending && ending !== wasEnding) yield* automations.recordEnding(run.id, ending);
 				if (yield* stillBusy(run.chatId, ending !== undefined)) return;
 				const settled = settledAs(ending, yield* lastTurnOf(run));
-				if (!(yield* automations.settle(run.id, settled))) return;
-				if (settled.state === "completed") yield* postResult(run);
+				const recorded = yield* automations.settle(run.id, settled);
+				if (!recorded) return;
+				if (recorded.state === "completed") yield* postResult(recorded);
 				yield* runs.settled({ automationId: run.automationId, runId: run.id });
 			}),
 		);
@@ -190,7 +194,6 @@ export const make = Effect.gen(function* () {
 						const error = UserText.unchecked(
 							`The automation run stopped unexpectedly. Reference: ${referenceId}.`,
 						);
-						yield* lockAutomationSettlement(run.runId);
 						const chatId = yield* runChatOf(run.runId);
 						if (chatId) {
 							yield* settle(chatId, {

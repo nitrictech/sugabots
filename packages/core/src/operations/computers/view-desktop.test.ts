@@ -3,7 +3,7 @@ import { DesktopUnavailable } from "@sugabots/contracts/errors/computers";
 import type { OutputOf } from "@sugabots/contracts/operations";
 import { userText } from "@sugabots/errors";
 import { eq } from "drizzle-orm";
-import { Cause, Effect, Exit, Layer, Queue, Scope, Stream } from "effect";
+import { Cause, Deferred, Effect, Exit, Layer, Queue, Scope, Stream } from "effect";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import {
 	seedBot,
@@ -14,9 +14,11 @@ import {
 	seedWorkspace,
 } from "../../authentication/seed.test-support.ts";
 import { recordEnded } from "../../authentication/session.ts";
+import { AutomationStore } from "../../chats/automations/store.ts";
 import { chatServicesForTests } from "../../chats/testing.ts";
 import { DesktopViewer } from "../../chats/tools/browser/viewer.ts";
 import { Computers } from "../../computers/computers.ts";
+import { ProjectComputers } from "../../computers/project-computers.ts";
 import { EventBus } from "../../database/events/bus.ts";
 import { EventOutbox } from "../../database/events/outbox.ts";
 import { EventStore } from "../../database/events/store.ts";
@@ -26,7 +28,11 @@ import { closeDatabase, onDatabase, runOnPostgres } from "../../database/testing
 import type { MemberSession } from "../../principal.ts";
 import { authenticators, principals } from "../../proofs/world.test-support.ts";
 import { Streams } from "../../streams/streams.ts";
-import { type CallOperation, servedRegistry } from "../testing.ts";
+import { unimplemented } from "../../testing.ts";
+import { ProjectArchive } from "../../workspaces/projects/project-archive.ts";
+import { ProjectStore } from "../../workspaces/projects/project-store.ts";
+import { archive } from "../projects/archive.ts";
+import { type CallOperation, type ChatServicesForTests, servedRegistry } from "../testing.ts";
 import { viewDesktop } from "./view-desktop.ts";
 
 type Opened = OutputOf<"computers.viewDesktop">;
@@ -42,6 +48,7 @@ type Opened = OutputOf<"computers.viewDesktop">;
 describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves again", () => {
 	const bus = EventBus.inProcess({ store: inMemoryEventStore() });
 	let call: CallOperation;
+	let chats: ChatServicesForTests;
 	let signedIn: ReturnType<typeof principals>;
 	let streams: Streams.Interface;
 	/** The computers the stand-in shows a desktop on, by the project they are in. */
@@ -100,7 +107,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves aga
 	});
 
 	beforeAll(async () => {
-		const chats = await chatServicesForTests(bus);
+		chats = await chatServicesForTests(bus);
 		({ call } = await servedRegistry({ chats, bus: Layer.succeed(EventBus.Service, bus) }));
 		signedIn = principals(await authenticators());
 		streams = await runOnPostgres(
@@ -218,6 +225,60 @@ describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves aga
 
 		expect(ed.desktop.control).toBe(true);
 		expect(vi.desktop.control).toBe(false);
+	});
+
+	it("closes both desktops on the archive event before the provider can finish sleeping", async () => {
+		const world = await staffed();
+		const member = await signedIn.member(world.ed);
+		const ed = await view(member, world.chat, world.pub.id);
+		const vi = await view(await signedIn.member(world.vi), world.chat, world.pub.id);
+		const sleepStarted = Deferred.makeUnsafe<void>();
+		const finishSleep = Deferred.makeUnsafe<void>();
+		let eventDelivered = false;
+		const archiveLayer = ProjectArchive.layerNoDeps.pipe(
+			Layer.provide([
+				ProjectStore.layer,
+				AutomationStore.layer,
+				unimplemented(ProjectComputers.Service, {
+					sleepArchived: () =>
+						Deferred.succeed(sleepStarted, undefined).pipe(
+							Effect.andThen(Deferred.await(finishSleep)),
+						),
+				}),
+			]),
+			Layer.provide(
+				EventOutbox.layer.pipe(
+					Layer.provide(
+						Layer.succeed(EventBus.Service, {
+							...bus,
+							publishCommitted: async (events) => {
+								if (events.some(({ event }) => event.type === "reach.changed"))
+									eventDelivered = true;
+								await bus.publishCommitted(events);
+							},
+						}),
+					),
+				),
+			),
+			Layer.provide(Layer.succeedContext(chats)),
+		);
+		const archiving = runOnPostgres(
+			archive
+				.run(member, { projectId: world.project }, { kind: "request", request: randomUUID() })
+				.pipe(Effect.provide(archiveLayer)),
+		);
+		try {
+			await Promise.race([Effect.runPromise(Deferred.await(sleepStarted)), archiving]);
+			expect(eventDelivered).toBe(true);
+			expect(await ed.ends()).toBe(true);
+			expect(await vi.ends()).toBe(true);
+		} finally {
+			await Effect.runPromise(Deferred.succeed(finishSleep, undefined));
+			await archiving;
+		}
+		await expect(view(member, world.chat, world.pub.id)).rejects.toMatchObject({
+			_tag: "ActionForbidden",
+		});
 	});
 
 	it("refuses to open for someone who doesn't reach the chat", async () => {

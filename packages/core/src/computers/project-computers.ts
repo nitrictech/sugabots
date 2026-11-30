@@ -16,6 +16,7 @@ import {
 	NoComputer,
 	UpgradeFailed,
 } from "@sugabots/contracts/errors/computers";
+import type { ProjectArchived } from "@sugabots/contracts/errors/projects";
 import { userText } from "@sugabots/errors";
 import {
 	and,
@@ -66,6 +67,10 @@ import type { DeletionRecorded, ProjectDeletionRecorded } from "../proofs/deleti
 import type { DoesStoredWork } from "../proofs/does-stored-work.ts";
 import { Egress } from "../providers/network/egress.ts";
 import { processLayer, Tier } from "../tiers.ts";
+import {
+	lockWorkspaceForShare,
+	requireUnarchivedProject,
+} from "../workspaces/projects/archive-admission.ts";
 import { reachOf } from "./allowed-hosts.ts";
 import { type DiskUsage, measureDisk } from "./computer-disk.ts";
 import { prepareDiskClearing, SET_ASIDE_DIRECTORY } from "./computer-disk-clearing.ts";
@@ -201,7 +206,7 @@ export interface Interface {
 	/** Destroys the project's computer and forgets it; its next use makes a new one. */
 	readonly reset: (
 		project: Project,
-	) => Effect.Effect<void, ClaimLost | ComputerInUse | Computers.Unavailable>;
+	) => Effect.Effect<void, ProjectArchived | ClaimLost | ComputerInUse | Computers.Unavailable>;
 	/**
 	 * Destroys the project's computer at its provider and forgets it, even while a
 	 * turn uses it, for a project about to be deleted, or a bot with its default
@@ -233,7 +238,7 @@ export interface Interface {
 		provider: ComputerProviderStore.Configured,
 	) => Effect.Effect<
 		void,
-		ClaimLost | ComputerInUse | NoComputer | UpgradeFailed | Computers.Unavailable
+		ProjectArchived | ClaimLost | ComputerInUse | NoComputer | UpgradeFailed | Computers.Unavailable
 	>;
 }
 
@@ -398,16 +403,18 @@ export const make = Effect.gen(function* () {
 	 * withComputerIntent claims a matching row in a short transaction. It
 	 * renews the claim while work runs and clears only the claim it owns.
 	 */
-	const withComputerIntent = <A, E, R>(
+	const withComputerIntent = <A, E, R, Refusal = never>(
 		matching: SQL | undefined,
 		eligible: (now: DateTime.Utc) => SQL | undefined,
 		work: (row: ComputerRow, intentId: string) => Effect.Effect<A, E, R>,
+		admit: Effect.Effect<void, Refusal, Database | Transaction> = Effect.void,
 	) =>
 		Effect.uninterruptibleMask((restore) =>
 			Effect.gen(function* () {
 				const intentId = yield* ids.random;
 				const attempt = transaction(
 					Effect.gen(function* () {
+						yield* restore(admit);
 						const row = yield* restore(lockComputer(matching));
 						if (!row) return undefined;
 						const now = yield* DateTime.now;
@@ -806,13 +813,10 @@ export const make = Effect.gen(function* () {
 	// committed while waiting for the lock is visible to the recording.
 	const recordWhileOpen = <A, E, R>(project: Project, record: Effect.Effect<A, E, R>) =>
 		transaction(
-			query((db) =>
-				db
-					.select({ id: workspaceTable.id })
-					.from(workspaceTable)
-					.where(eq(workspaceTable.id, project.workspaceId))
-					.for("share"),
-			).pipe(Effect.andThen(requireProjectOpen(project)), Effect.andThen(record)),
+			lockWorkspaceForShare(project.workspaceId).pipe(
+				Effect.andThen(requireProjectOpen(project)),
+				Effect.andThen(record),
+			),
 		);
 
 	const made = (project: Project, provider: ComputerProviderStore.Configured) =>
@@ -1368,9 +1372,11 @@ export const make = Effect.gen(function* () {
 					const fresh = yield* movedToNewComputer(current, provider, intentId);
 					yield* sleepUnused({ ...current, providerComputerId: fresh.id }, intentId, at);
 				}).pipe(Effect.uninterruptible),
+			requireUnarchivedProject(row.workspaceId, row.projectId),
 		).pipe(
 			Effect.asVoid,
 			Effect.catchTags({
+				ProjectArchived: () => Effect.void,
 				// Gone at the provider: the next use makes a new one.
 				NoComputer: () => Effect.void,
 				UpgradeFailed: (failure) => retryUpgradeLater(row.id, now, failure),
@@ -1447,12 +1453,23 @@ export const make = Effect.gen(function* () {
 				Effect.gen(function* () {
 					const { now, rows } = yield* transaction(
 						Effect.gen(function* () {
+							if (holder.kind === "viewer") {
+								const spaces = yield* query((db) =>
+									db
+										.selectDistinct({ workspaceId: computerTable.workspaceId })
+										.from(computerTable)
+										.innerJoin(computerLease, leaseMatchesComputer())
+										.where(heldBy(holder))
+										.orderBy(computerTable.workspaceId),
+								);
+								for (const { workspaceId } of spaces) yield* lockWorkspaceForShare(workspaceId);
+							}
 							const rows = yield* query((db) =>
 								db
 									.select({ computer: computerTable, expiresAt: computerLease.expiresAt })
 									.from(computerTable)
 									.innerJoin(computerLease, leaseMatchesComputer())
-									.where(heldBy(holder))
+									.where(and(heldBy(holder), not(archivedComputer())))
 									.orderBy(computerTable.id)
 									.for("update", { of: computerTable }),
 							);
@@ -1751,9 +1768,12 @@ export const make = Effect.gen(function* () {
 		reset: (project) =>
 			operation(
 				"reset",
-				withComputerIntent(inProject(project), () => undefined, resetClaimedComputer).pipe(
-					Effect.asVoid,
-				),
+				withComputerIntent(
+					inProject(project),
+					() => undefined,
+					resetClaimedComputer,
+					requireUnarchivedProject(project.workspaceId, project.projectId),
+				).pipe(Effect.asVoid),
 			),
 
 		destroy: (recorded) =>
@@ -1793,6 +1813,7 @@ export const make = Effect.gen(function* () {
 						Effect.andThen(requireIdle(row.id), movedToNewComputer(row, provider, intentId)).pipe(
 							Effect.uninterruptible,
 						),
+					requireUnarchivedProject(project.workspaceId, project.projectId),
 				).pipe(Effect.flatMap(({ row }) => (row ? Effect.void : Effect.fail(new NoComputer())))),
 			),
 
@@ -1846,7 +1867,11 @@ export const make = Effect.gen(function* () {
 						.select()
 						.from(computerTable)
 						.where(
-							and(lt(computerTable.lastUsedAt, idleSince), noLiveLease(DateTime.toDateUtc(now))),
+							and(
+								not(archivedComputer()),
+								lt(computerTable.lastUsedAt, idleSince),
+								noLiveLease(DateTime.toDateUtc(now)),
+							),
 						),
 				);
 				// A workspace whose provider can't be read, such as one whose key no

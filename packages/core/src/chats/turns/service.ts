@@ -4,7 +4,7 @@ import { afterCommit, serviceOperations, transaction } from "../../database/data
 import { Ids } from "../../ids/ids.ts";
 import { Lanes } from "../../workflows/lanes.ts";
 import { logTurnDefect, SYSTEM_TURN_INTERRUPTED } from "./lifecycle.ts";
-import { TURN_WORKFLOW } from "./requests.ts";
+import { invalidateUnopened, TURN_WORKFLOW } from "./requests.ts";
 import { TurnSignals } from "./signals.ts";
 import { TurnStore } from "./store.ts";
 import type { Turns } from "./turns.ts";
@@ -68,6 +68,7 @@ export const makeService = Effect.gen(function* () {
 								discard: true,
 							}),
 						);
+						if (reason === "projectArchived") yield* invalidateUnopened(chatIds);
 						yield* lanes.dropWaiting(chatIds, [TURN_WORKFLOW]);
 					}),
 				),

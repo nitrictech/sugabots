@@ -44,11 +44,14 @@ export function ProjectComputerSettings({
 	if (computer.isPending) return null;
 	if (computer.isError) return <Alert>{failureMessage(computer.error)}</Alert>;
 	const shown = computer.data;
+	const archived = "project" in owner && owner.project.archivedAt !== null;
 	if (!shown.providerEnabled && shown.computer.kind === "none") return null;
 	return (
 		<>
-			<ComputerGroup owner={owner} shown={shown} />
-			{shown.computer.kind === "present" && <DiskGroup disk={shown.computer.disk} bots={bots} />}
+			<ComputerGroup owner={owner} shown={shown} archived={archived} />
+			{shown.computer.kind === "present" && (
+				<DiskGroup disk={shown.computer.disk} bots={bots} archived={archived} />
+			)}
 			<ProjectComputerNetworkSettings owner={owner} />
 		</>
 	);
@@ -61,11 +64,19 @@ const STATE_WORDS = {
 	unreachable: "Not answering",
 } as const;
 
-function ComputerGroup({ owner, shown }: { owner: ResourceOwner; shown: ProjectComputer }) {
+function ComputerGroup({
+	owner,
+	shown,
+	archived,
+}: {
+	owner: ResourceOwner;
+	shown: ProjectComputer;
+	archived: boolean;
+}) {
 	const actions = useProjectComputerActions(resourceProjectId(owner));
 	const [confirm, setConfirm] = useState<"reset" | "upgrade">();
 	const { computer } = shown;
-	const canManage = resourcePermissions(owner).manageComputer;
+	const canManage = !archived && resourcePermissions(owner).manageComputer;
 	const pending = actions.reset.isPending || actions.upgrade.isPending;
 	const failure = actions.reset.error ?? actions.upgrade.error;
 
@@ -131,7 +142,7 @@ function ComputerGroup({ owner, shown }: { owner: ResourceOwner; shown: ProjectC
 				</>
 			)}
 			<DeleteDialog
-				open={confirm === "upgrade"}
+				open={canManage && confirm === "upgrade"}
 				onOpenChange={(open) => setConfirm(open ? "upgrade" : undefined)}
 				title="Upgrade the computer?"
 				description="The files in its workspace move to a new computer with the latest software. Programs installed outside the workspace are lost, and running programs and open browser tabs are closed."
@@ -144,7 +155,7 @@ function ComputerGroup({ owner, shown }: { owner: ResourceOwner; shown: ProjectC
 				}}
 			/>
 			<DeleteDialog
-				open={confirm === "reset"}
+				open={canManage && confirm === "reset"}
 				onOpenChange={(open) => setConfirm(open ? "reset" : undefined)}
 				title="Reset the computer?"
 				description="Everything on it is deleted: every chat's folder, each bot's home, and any work that wasn't pushed. This can't be undone."
@@ -186,7 +197,15 @@ const DISK_NOTES = {
  * bot's home, the chats' folders and /tmp take, largest first, so whoever
  * looks after the computer can see what to clear before it fills.
  */
-function DiskGroup({ disk, bots }: { disk: ComputerDisk | null; bots: readonly Bot[] }) {
+function DiskGroup({
+	disk,
+	bots,
+	archived,
+}: {
+	disk: ComputerDisk | null;
+	bots: readonly Bot[];
+	archived: boolean;
+}) {
 	if (!disk) {
 		return (
 			<SettingsGroup label="Disk" headingLevel={2}>
@@ -199,7 +218,11 @@ function DiskGroup({ disk, bots }: { disk: ComputerDisk | null; bots: readonly B
 	}
 	const botById = new Map(bots.map((bot) => [bot.id, bot]));
 	return (
-		<SettingsGroup label="Disk" headingLevel={2} note={DISK_NOTES[computerDiskLevel(disk)]}>
+		<SettingsGroup
+			label="Disk"
+			headingLevel={2}
+			note={archived ? undefined : DISK_NOTES[computerDiskLevel(disk)]}
+		>
 			<SettingsRow
 				label={`${diskSummary(disk)} used`}
 				sub={
