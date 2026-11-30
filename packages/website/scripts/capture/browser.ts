@@ -29,7 +29,7 @@ export async function signedInContext(
 	await page.locator('input[type="email"]').fill(OWNER.email);
 	await page.locator('input[type="password"]').fill(OWNER.password);
 	await page.keyboard.press("Enter");
-	await page.waitForURL(new RegExp(`/${WORKSPACE}/`));
+	await page.waitForURL(new RegExp(`/${WORKSPACE}(?:[/?#]|$)`));
 	await page.close();
 	return context;
 }

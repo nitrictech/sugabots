@@ -7,6 +7,7 @@ import type {
 	NewAutomation,
 	ProjectColor,
 } from "@sugabots/contracts";
+import { builtInTakesNoCredential } from "@sugabots/contracts";
 import { API_BASE_PATH } from "@sugabots/contracts/http";
 import { SessionAuthentication } from "@sugabots/core/authentication/session";
 import { BlobStore } from "@sugabots/core/blob-store/blob-store";
@@ -52,11 +53,12 @@ import { ensureAccount, seedAccountsLayer } from "../accounts.ts";
 import {
 	type AutomationRun,
 	type BotChatScene,
+	BRIGHTLINE_TICKET_CHAT,
 	ensureChats,
 	ensureConnectors,
+	KESTREL_TICKET_CHAT,
 	type ProjectChatScene,
 	type SeedConnector,
-	SUPPORT_HANDOVER_CHAT,
 } from "./chats.ts";
 import { QUEUE_REPORT, QUEUE_REPORT_TITLE } from "./queue-report.ts";
 
@@ -73,13 +75,17 @@ import { QUEUE_REPORT, QUEUE_REPORT_TITLE } from "./queue-report.ts";
  * two are private. The chats come already written (see
  * `chats.ts`): members talking in the projects' chats and the
  * bots they mention answering there, chats members started with a bot, a
- * file, and automation runs. Support's chat holds only the
- * morning's handover, where the demo's story starts (see `stage.ts`). Each
+ * file, and automation runs. Support has a chat for each of the morning's
+ * tickets, where the demo's story happens (see `stage.ts`). Each
  * project's bots get its connectors too, signed out.
  *
  * Each bot goes on the first model the workspace offers that it prefers,
  * else the workspace's default. A new workspace offers none, so connect
- * providers in Settings and run this again to move the bots onto them.
+ * providers in Settings and run this again to move the bots onto them. The
+ * website's captures run it with `--placeholder-models` instead, which
+ * switches on the providers the bots prefer, with a placeholder key, and
+ * offers their models, so every bot shows on its first choice. That is only
+ * for a throwaway database: the key opens nothing, and a turn would fail.
  *
  * It also fills the ledger with six weeks of model requests, so the Usage
  * page has a history. Those rows have no turn, which is how a later run
@@ -93,6 +99,9 @@ import { QUEUE_REPORT, QUEUE_REPORT_TITLE } from "./queue-report.ts";
 
 const PASSWORD = "showcase";
 const WORKSPACE = { name: "Fieldnote", slug: "fieldnote" };
+/** Whether to switch the bots' providers on with a placeholder key: see above. */
+const PLACEHOLDER_MODELS = process.argv.includes("--placeholder-models");
+const PLACEHOLDER_API_KEY = "showcase-placeholder";
 
 type MemberKey = "anita" | "gary" | "lorraine" | "doreen" | "rob";
 
@@ -160,6 +169,8 @@ interface ModelChoice {
 	builtIn: BuiltInProviderId;
 	matches: RegExp;
 	ledgerModel: string;
+	/** What the provider names it, for `--placeholder-models` to offer it by. */
+	displayName: string;
 	usdPerMillion: { input: number; output: number };
 }
 
@@ -167,36 +178,42 @@ const CLAUDE_SONNET: ModelChoice = {
 	builtIn: "anthropic",
 	matches: /^claude-sonnet/,
 	ledgerModel: "claude-sonnet-4-5",
+	displayName: "Claude Sonnet 4.5",
 	usdPerMillion: { input: 3, output: 15 },
 };
 const CLAUDE_HAIKU: ModelChoice = {
 	builtIn: "anthropic",
 	matches: /^claude-haiku/,
 	ledgerModel: "claude-haiku-4-5",
+	displayName: "Claude Haiku 4.5",
 	usdPerMillion: { input: 1, output: 5 },
 };
 const CHATGPT: ModelChoice = {
 	builtIn: "chatgpt",
 	matches: /^gpt-5/,
 	ledgerModel: "gpt-5",
+	displayName: "GPT-5",
 	usdPerMillion: { input: 0, output: 0 },
 };
 const OPENAI_MINI: ModelChoice = {
 	builtIn: "openai",
 	matches: /^gpt-5.*mini/,
 	ledgerModel: "gpt-5-mini",
+	displayName: "GPT-5 mini",
 	usdPerMillion: { input: 0.25, output: 2 },
 };
 const GEMINI_FLASH: ModelChoice = {
 	builtIn: "gemini",
 	matches: /gemini-.*flash/,
 	ledgerModel: "gemini-2.5-flash",
+	displayName: "Gemini 2.5 Flash",
 	usdPerMillion: { input: 0.3, output: 2.5 },
 };
 const OLLAMA_LLAMA: ModelChoice = {
 	builtIn: "ollama",
 	matches: /^llama/,
 	ledgerModel: "llama3.2",
+	displayName: "Llama 3.2",
 	usdPerMillion: { input: 0, output: 0 },
 };
 /** Claude through OpenRouter, for a workspace that reaches Anthropic that way. */
@@ -204,6 +221,7 @@ const OPENROUTER_CLAUDE: ModelChoice = {
 	builtIn: "openrouter",
 	matches: /^anthropic\/claude-(sonnet|haiku)/,
 	ledgerModel: "anthropic/claude-sonnet-4.5",
+	displayName: "Anthropic: Claude Sonnet 4.5",
 	usdPerMillion: { input: 3, output: 15 },
 };
 
@@ -419,8 +437,8 @@ const AUTOMATIONS: readonly { bot: string; automation: NewAutomation }[] = [
 /**
  * What the projects' members said in their chats, and what the bots they
  * mentioned answered there. Times are on the morning of the day they happen
- * (see `chats.ts`). Support's chat has only the morning's handover,
- * where the demo's story starts.
+ * (see `chats.ts`). Support's chats are the morning's tickets, one each,
+ * where the demo's story happens.
  */
 const PROJECT_CHATS: readonly ProjectChatScene<MemberKey>[] = [
 	{
@@ -498,23 +516,45 @@ const PROJECT_CHATS: readonly ProjectChatScene<MemberKey>[] = [
 	},
 	{
 		project: "support",
-		chat: SUPPORT_HANDOVER_CHAT,
+		chat: "Alder Labs seat change",
+		messages: [
+			{
+				at: { time: "8:20" },
+				from: { member: "lorraine" },
+				parts: [{ text: "Alder Labs are going from 25 seats to 20 from next month." }],
+			},
+			{
+				at: { time: "8:26" },
+				from: { member: "doreen" },
+				parts: [{ text: "Done. It'll show on their next invoice." }],
+			},
+		],
+	},
+	{
+		project: "support",
+		chat: BRIGHTLINE_TICKET_CHAT,
 		messages: [
 			{
 				at: { time: "8:41" },
 				from: { member: "doreen" },
 				parts: [
 					{
-						text: "Morning queue's in. Brightline can't sign in since the SSO change, so I'm taking that one.",
+						text: "Brightline's admin can't sign in since we moved them to SSO. I'm taking this one.",
 					},
 				],
 			},
+		],
+	},
+	{
+		project: "support",
+		chat: KESTREL_TICKET_CHAT,
+		messages: [
 			{
 				at: { time: "8:44" },
 				from: { member: "lorraine" },
 				parts: [
 					{
-						text: "Thanks. Kestrel Freight says they were charged twice on 3 Oct, so that needs a refund today.",
+						text: "Kestrel Freight says they were charged twice on 3 Oct, so that needs a refund today.",
 					},
 				],
 			},
@@ -1208,6 +1248,7 @@ const seed = Effect.gen(function* () {
 	);
 
 	yield* ensureProviders(workspaceId, members[OWNER]);
+	if (PLACEHOLDER_MODELS) yield* offerPlaceholderModels(workspaceId, members[OWNER]);
 	const offered = yield* offeredModels(workspaceId);
 	const botIds = yield* Effect.forEach(BOTS, (bot) =>
 		Effect.map(
@@ -1394,6 +1435,69 @@ const ensureProviders = (workspaceId: string, createdById: string) =>
 					.create(workspaceId, { createdById, provider: { builtIn } })
 					.pipe(Effect.catchTag("ModelProviderNameConflict", () => Effect.void)),
 			{ discard: true },
+		);
+	});
+
+/**
+ * Switches on each built-in provider the bots prefer, with a placeholder key
+ * where it wants one, and offers its models among their choices, under the
+ * ids the ledger records them by; the workspace's default becomes Claude
+ * Sonnet. See `PLACEHOLDER_MODELS`.
+ */
+const offerPlaceholderModels = (workspaceId: string, connectedById: string) =>
+	Effect.gen(function* () {
+		const secrets = yield* Secrets.Service;
+		const choices = [...new Set(BOTS.flatMap((bot) => bot.models))];
+		const providers = yield* query((db) =>
+			db
+				.select({ id: modelProvider.id, builtIn: modelProvider.builtIn })
+				.from(modelProvider)
+				.where(eq(modelProvider.workspaceId, workspaceId)),
+		);
+		yield* Effect.forEach(
+			providers,
+			(provider) => {
+				const offered = choices.filter((choice) => choice.builtIn === provider.builtIn);
+				if (offered.length === 0) return Effect.void;
+				const switchOn = query((db) =>
+					db
+						.update(modelProvider)
+						.set({
+							active: true,
+							apiKeyEncrypted: builtInTakesNoCredential(provider.builtIn)
+								? null
+								: secrets.encrypt(PLACEHOLDER_API_KEY),
+							connectedById,
+							lastTestedAt: new Date(),
+							lastTestError: null,
+						})
+						.where(eq(modelProvider.id, provider.id)),
+				);
+				const offer = query((db) =>
+					db
+						.insert(providerModel)
+						.values(
+							offered.map((choice) => ({
+								workspaceId,
+								providerId: provider.id,
+								modelId: choice.ledgerModel,
+								displayName: choice.displayName,
+								capabilities: ["tools" as const],
+								enabled: true,
+								source: "fetched" as const,
+							})),
+						)
+						.onConflictDoNothing(),
+				);
+				return Effect.andThen(switchOn, offer);
+			},
+			{ discard: true },
+		);
+		yield* query((db) =>
+			db
+				.insert(workspaceDefaultModel)
+				.values({ workspaceId, modelId: CLAUDE_SONNET.ledgerModel })
+				.onConflictDoNothing(),
 		);
 	});
 

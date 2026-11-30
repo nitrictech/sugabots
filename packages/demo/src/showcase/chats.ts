@@ -123,8 +123,11 @@ export interface ProjectChatScene<Member extends string> {
 	];
 }
 
-/** Support's chat, where the seed writes the morning's handover and the demo's story starts (see `stage.ts`). */
-export const SUPPORT_HANDOVER_CHAT = "Today's tickets";
+/** Support's chat for Kestrel Freight's ticket, where the demo's story happens (see `stage.ts`). */
+export const KESTREL_TICKET_CHAT = "Kestrel Freight double charge";
+
+/** Support's chat for Brightline's ticket, where Doreen asks Anita something as the demo ends. */
+export const BRIGHTLINE_TICKET_CHAT = "Brightline SSO sign-in";
 
 /** One past run of a bot's automation, which posts its result in the automation's feed. */
 export interface AutomationRun {

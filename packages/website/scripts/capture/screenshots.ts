@@ -62,7 +62,10 @@ const SHOTS: Shot[] = [
 		backdrop: { form: "sur", family: "ink" },
 		async prepare(stage) {
 			await openSeededChat(stage, "researcher", "What changed in Postgres 18");
-			await stage.app.getByRole("button", { name: "Preview" }).last().click();
+			await stage.app
+				.getByRole("button", { name: "Open Postgres job queues for exports" })
+				.last()
+				.click();
 			await stage.app.waitForTimeout(600);
 			await scrollToTop(stage.app.getByText("Graphile Worker fits best").last());
 		},
@@ -83,7 +86,7 @@ const SHOTS: Shot[] = [
 			await stage.open(`/${WORKSPACE}/bots/code-reviewer/connectors`);
 			await stage.app.getByRole("link", { name: /^Linear, / }).click();
 			await stage.app.getByRole("button", { name: /^Individual tools/ }).click();
-			await stage.app.getByText("prepare_attachment_upload", { exact: true }).waitFor();
+			await stage.app.getByRole("group", { name: "prepare_attachment_upload" }).waitFor();
 		},
 	},
 ];

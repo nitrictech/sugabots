@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser, BrowserContext } from "playwright";
-import { click, drawCursor, openNewChat, write } from "./app.ts";
+import { click, drawCursor, write } from "./app.ts";
 import type { Backdrop } from "./backdrops.ts";
 import { signedInContext, WORKSPACE } from "./browser.ts";
 import { answerChatWrites } from "./chat-writes.ts";
@@ -11,10 +11,10 @@ import { type Environment, REPO, step } from "./environment.ts";
 import { type Chrome, chromes, openStage, type Stage } from "./stage.ts";
 
 /**
- * The demo under the hero. Kestrel Freight was charged twice: from Support's
- * handover chat, Anita starts a chat asking Ticket Desk to refund it. Ticket Desk
- * offers to find out why too, asks Billing Engineer, asks before it
- * refunds, and Support's members pick it up from there.
+ * The demo under the hero. Kestrel Freight was charged twice: in Support's
+ * chat for that ticket, Anita asks Ticket Desk to refund it. Ticket Desk finds
+ * both charges and asks before it refunds; then Doreen asks Anita something in
+ * another ticket.
  *
  * Nothing calls a model. The bots' replies, and the teammates who answer as
  * she goes, are played by `packages/demo/src/showcase/stage.ts` on the
@@ -40,15 +40,17 @@ const QUALITY = "20";
 const OUTPUT = join(REPO, "packages/website/public/demo");
 const NAME = "sugabots-demo";
 
-/** The bot Anita starts her chat with, as the sidebar names it. */
-const TICKET_DESK = "Ticket Desk";
+/** The ticket Doreen asks Anita about as the demo ends, as Support's sidebar names its chat. */
+const BRIGHTLINE_TICKET = /^Brightline SSO sign-in/;
 
 /** What Anita writes, in the order she writes it. */
 const SAYS = {
-	refund: "Kestrel Freight was charged twice on 3 Oct. Can you refund the duplicate?",
-	goAhead: "Yes please.",
-	reassure: "It won't. Billing Engineer found the cause, and #491 fixes it.",
+	refund: "@ticket-desk Can you refund the duplicate charge?",
+	switchOff: "Yes, switch it off for now.",
 };
+
+/** How long the ticket's chat shows before Anita writes, so Lorraine's message can be read. */
+const OPENING_HOLD_MILLISECONDS = 2600;
 
 interface Scene {
 	/** What the scene shows, for whoever edits the story. */
@@ -63,54 +65,37 @@ type Directing = Director & { markPoster(): void };
 const SCENES: Scene[] = [
 	{
 		about:
-			"In Support's handover chat, Lorraine says Kestrel Freight needs a refund. Anita starts a chat with Ticket Desk from the sidebar and asks it to refund Kestrel Freight.",
+			"In Support's chat for Kestrel Freight's ticket, Lorraine has said they were charged twice. Anita asks Ticket Desk to refund the duplicate.",
 		async play(stage) {
-			await stage.page.waitForTimeout(1200);
-			await openNewChat(stage, TICKET_DESK);
+			await stage.page.waitForTimeout(OPENING_HOLD_MILLISECONDS);
 			await write(stage, SAYS.refund);
 		},
 	},
 	{
 		about:
-			"Ticket Desk offers to find out why it happened too, and Anita says yes. It finds both charges in Stripe and asks Billing Engineer why, which answers in the chat.",
-		async play(stage) {
-			await stage.app
-				.getByText("Want me to ask Billing Engineer")
-				.first()
-				.waitFor({ timeout: 20_000 });
-			await stage.page.waitForTimeout(2000);
-			await write(stage, SAYS.goAhead);
-			await stage.app.getByText("Found it.").first().waitFor({ timeout: 60_000 });
-			await stage.page.waitForTimeout(3200);
-		},
-	},
-	{
-		about:
-			"Ticket Desk asks before it refunds. Anita allows it in the chat, Ticket Desk sums up, and Lorraine thanks it there.",
+			"Ticket Desk finds both charges in Stripe and asks before it refunds the second, which the sidebar shows as Needs you. Anita allows it, and Ticket Desk says it's done.",
 		async play(stage, director) {
 			const allow = stage.app.getByRole("button", { name: /^Allow/ }).first();
-			await allow.waitFor({ timeout: 20_000 });
+			await allow.waitFor({ timeout: 30_000 });
 			director.markPoster();
-			await stage.page.waitForTimeout(1500);
+			await stage.page.waitForTimeout(1800);
 			await click(stage, allow);
-			await stage.app.getByText("I'll let Kestrel know").first().waitFor({ timeout: 30_000 });
-			await stage.page.waitForTimeout(2200);
+			await stage.app.getByText("reach Kestrel's card").first().waitFor({ timeout: 30_000 });
+			await stage.page.waitForTimeout(2400);
 		},
 	},
 	{
 		about:
-			"Doreen mentions Anita in Support's handover chat. She sees it marked in her sidebar and answers, and Doreen closes the ticket.",
+			"Doreen mentions Anita in Brightline's ticket, which says Needs you in Support's sidebar. Anita opens it and answers, and Doreen switches SSO off for them.",
 		async play(stage, director) {
 			void director.stage(["cue", "mention"]);
-			const support = stage.app.getByRole("link", { name: /^Support\b/ }).first();
-			await support.waitFor({ timeout: 20_000 });
-			await stage.page.waitForTimeout(1000);
-			await click(stage, support);
-			await stage.page.waitForTimeout(1000);
-			await click(stage, stage.app.getByRole("link", { name: /^Today's tickets/ }).first());
+			const brightline = stage.app.getByRole("link", { name: BRIGHTLINE_TICKET }).first();
+			await brightline.filter({ hasText: "Needs you" }).waitFor({ timeout: 20_000 });
 			await stage.page.waitForTimeout(1600);
-			await write(stage, SAYS.reassure);
-			await stage.app.getByText("I've closed the ticket").first().waitFor({ timeout: 20_000 });
+			await click(stage, brightline);
+			await stage.page.waitForTimeout(1600);
+			await write(stage, SAYS.switchOff);
+			await stage.app.getByText("they're back in").first().waitFor({ timeout: 20_000 });
 			await stage.page.waitForTimeout(2400);
 		},
 	},
@@ -283,10 +268,9 @@ function directorFor(environment: Environment) {
 	return {
 		stage,
 		/**
-		 * Anita's messages are posted by the stage, which plays what follows: a
-		 * chat she starts with a bot, or writes in, the bot's part in it; one in a
-		 * project's chat, whoever answers her. Allow is answered here, and the
-		 * stage plays the rest.
+		 * Anita's messages are posted by the stage, which plays whoever answers
+		 * her in the ticket's chat. Allow is answered here, and the stage plays
+		 * the rest.
 		 */
 		async answerFor(context: BrowserContext) {
 			await answerChatWrites(context, stage);

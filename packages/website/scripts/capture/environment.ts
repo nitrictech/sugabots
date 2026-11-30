@@ -89,7 +89,7 @@ export async function start(): Promise<Environment> {
 		await retry(() =>
 			run("node", ["src/database/migrate.ts"], { cwd: join(REPO, "packages/core"), env }),
 		);
-		run("node", ["packages/demo/src/showcase/seed.ts"], { cwd: REPO, env });
+		run("node", ["packages/demo/src/showcase/seed.ts", "--placeholder-models"], { cwd: REPO, env });
 		run("node", ["packages/demo/src/showcase/stage.ts", "sign-in-connectors"], {
 			cwd: REPO,
 			env,

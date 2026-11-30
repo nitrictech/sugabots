@@ -3,24 +3,18 @@ import type { JsonValue, Message } from "@sugabots/contracts";
 import {
 	CONNECTOR_TOOL_SEPARATOR,
 	chatStream,
-	FILE_WRITE_TOOL,
 	handleFromName,
 	streamEvent,
 } from "@sugabots/contracts";
 import { askerColumns } from "@sugabots/core/authentication/turn-facts";
-import { BlobStore } from "@sugabots/core/blob-store/blob-store";
 import { ChatEventStream } from "@sugabots/core/chats/chat-event-stream";
 import { ChatEvents } from "@sugabots/core/chats/chat-events";
-import { toProjectChat } from "@sugabots/core/chats/chats/chat";
-import { chatTitleFrom } from "@sugabots/core/chats/chats/chat-title";
 import { ChatEvent, type ToolCallChange } from "@sugabots/core/chats/events";
-import { seedChat } from "@sugabots/core/chats/seed.test-support";
 import {
 	authorRow,
 	memberAuthor,
 	toMember,
 	toMessage,
-	toReactions,
 } from "@sugabots/core/chats/store/participants";
 import { toToolCallPart } from "@sugabots/core/chats/store/tool-calls";
 import { layer as databaseLayer, query, transaction } from "@sugabots/core/database/database";
@@ -31,35 +25,35 @@ import { EventStore } from "@sugabots/core/database/events/store";
 import {
 	type BotRow,
 	bot as botTable,
-	chat,
 	chatParticipant,
 	connector,
-	file,
 	member,
 	membership,
 	message,
-	messageReaction,
 	type PlacedChatRow,
 	placedChat,
 	project,
 	projectMember,
 	readCursor,
 	type StoredMessagePart,
-	type TurnReason,
 	toolCall,
 	turn,
-	WRITTEN_FILE_KINDS,
 	workspace,
 } from "@sugabots/core/database/schema";
-import { Files } from "@sugabots/core/files/files";
 import { Ids } from "@sugabots/core/ids/ids";
 import { Secrets } from "@sugabots/core/secrets/secrets";
 import { ServerSettings } from "@sugabots/core/server-settings/server-settings";
 import { processLayer } from "@sugabots/core/tiers";
 import { defaultProjectIdOf } from "@sugabots/core/workspaces/bots/bot";
-import { and, eq, getColumns, gt, inArray, sql } from "drizzle-orm";
+import { and, eq, getColumns, gt, inArray, or, sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
-import { placedById, STAGED_EXECUTION_ID, SUPPORT_HANDOVER_CHAT, textOf } from "./chats.ts";
+import {
+	BRIGHTLINE_TICKET_CHAT,
+	KESTREL_TICKET_CHAT,
+	placedById,
+	STAGED_EXECUTION_ID,
+	textOf,
+} from "./chats.ts";
 
 /**
  * Plays the demo video's story in the showcase seed (see `seed.ts`),
@@ -68,27 +62,23 @@ import { placedById, STAGED_EXECUTION_ID, SUPPORT_HANDOVER_CHAT, textOf } from "
  * them on the open page as it would real ones.
  *
  *   node --env-file=.env packages/demo/src/showcase/stage.ts reset
- *   node --env-file=.env packages/demo/src/showcase/stage.ts start <botId> <messageId> <text>
  *   node --env-file=.env packages/demo/src/showcase/stage.ts send <chatId> <messageId> <text>
  *   node --env-file=.env packages/demo/src/showcase/stage.ts allow <toolCallId>
  *   node --env-file=.env packages/demo/src/showcase/stage.ts cue mention
  *   node --env-file=.env packages/demo/src/showcase/stage.ts sign-in-connectors
  *
- * `reset` takes the story back to where it starts. `start` starts a chat with
- * the bot, with the owner's message in it, prints them as the API would
- * answer, then plays the bot's part in the chat. `send` posts the owner's
- * message in a project's chat or a bot's chat, and plays whoever answers her
- * there. `allow` plays what follows an allowed approval, and `cue mention`
- * has Doreen ask Anita something when the demo is looking.
- * `sign-in-connectors` gives the showcase's connectors placeholder credentials.
+ * `reset` takes the story back to where it starts. `send` posts the owner's
+ * message in one of Support's ticket chats, prints it as the API answers a
+ * send, and plays whoever answers her there. `allow` plays what follows an
+ * allowed approval, and `cue mention` has Doreen ask Anita something when the
+ * demo is looking. `sign-in-connectors` gives the showcase's connectors
+ * placeholder credentials.
  *
- * The story: in Support's handover chat, Lorraine says Kestrel Freight was charged
- * twice. Anita starts a chat asking Ticket Desk to refund it, and Ticket Desk
- * offers to find out why too. Told to go ahead, it checks Stripe and asks
- * Billing Engineer why by mentioning it; Billing Engineer runs the billing
- * tests on its computer, writes the incident up and answers in the chat; then
- * Ticket Desk, handed back the floor, asks to refund. Support's members answer
- * as she goes.
+ * The story: Support has a chat for each ticket. In Kestrel Freight's, where
+ * Lorraine said they were charged twice, Anita asks Ticket Desk to refund the
+ * duplicate. It finds both charges in Stripe and asks before it refunds the
+ * second; once Anita allows it, it refunds it and says so. Then Doreen asks
+ * Anita something in Brightline's ticket.
  */
 
 const WORKSPACE_SLUG = "fieldnote";
@@ -98,8 +88,9 @@ const SUPPORT_PROJECT = "support";
 /** Pauses that make the staged work read as a model's pace. */
 const BEFORE_REPLY_STARTS = 1_200;
 const BETWEEN_STEPS = 800;
-const STRIPE_LOOKUP = 1_300;
-const TEST_RUN = 3_500;
+const STRIPE_LOOKUP = 1_800;
+/** Long enough to read what Ticket Desk found before its approval folds its work away. */
+const BEFORE_ASKING = 1_800;
 const STRIPE_REFUND = 1_600;
 /** How replies stream: this many words at a time, this far apart. */
 const WORDS_PER_DELTA = 3;
@@ -111,9 +102,6 @@ const STRIPE = "stripe";
 
 const TICKET_DESK = {
 	bot: "Ticket Desk",
-	/** Its first answer, before it does anything: a question back to Anita. */
-	question:
-		"Happy to. Two charges on one invoice is usually a retry gone wrong. Want me to ask Billing Engineer to find out why while I sort the refund?",
 	lookup: {
 		tool: "list_payment_intents",
 		input: { customer: "Kestrel Freight", created: "2026-10-03" },
@@ -124,11 +112,9 @@ const TICKET_DESK = {
 			],
 		},
 	},
-	found: "There are two charges of $1,280 on 3 Oct, a minute apart.\n\n",
-	/** Asking Billing Engineer, which the mention gives a turn of its own. */
-	ask: `@${handleFromName("Billing Engineer")}, can you find out why in the billing code? They're pi_3QhF7uLz2mN4 and pi_3QhF8kLz2mN4. I'll refund the second once Anita allows it.`,
-	/** Its hand-back, once Billing Engineer has answered. */
-	handBack: "Billing Engineer found the cause. Refunding the second charge once you allow it.\n\n",
+	/** What it found, said before it asks to refund. */
+	found:
+		"There are two charges of $1,280 on 3 Oct, a minute apart. I'll refund the second once you allow it.",
 	refund: {
 		tool: "create_refund",
 		input: {
@@ -139,64 +125,21 @@ const TICKET_DESK = {
 		output: { id: "re_3QhF8kLz2mN4", status: "succeeded", amount: 128_000, currency: "usd" },
 	},
 	reply:
-		"Refunded. It should reach their card in 5 to 10 days, and I've replied on the ticket.\n\nWhy it happened: a charge to Stripe timed out and the billing job retried it without an idempotency key, so Stripe took the retry as a new charge. Billing Engineer has opened #491 with the fix and written the incident up.",
-} as const;
-
-const BILLING_ENGINEER = {
-	bot: "Billing Engineer",
-	opening: "Reproducing it against the billing code.\n\n",
-	tests: {
-		input: { command: "npm test -- billing", timeout_seconds: 300 },
-		output: {
-			exitCode: 1,
-			stdout: [
-				" ✓ billing/invoices.test.ts (14 tests)",
-				" ✓ billing/webhooks.test.ts (9 tests)",
-				" ✗ billing/charge.test.ts > retries a timed-out charge once",
-				"   Expected 1 charge to Stripe, received 2",
-				"",
-				" Tests  1 failed | 46 passed (47)",
-			].join("\n"),
-			stderr: "",
-		},
-	},
-	incident: {
-		title: "Incident: Kestrel Freight charged twice",
-		content: [
-			"# Incident: Kestrel Freight charged twice",
-			"",
-			"**Billing · 3 Oct · Resolved**",
-			"",
-			"## What happened",
-			"Kestrel Freight was charged $1,280 twice for their October invoice, a minute apart. Ticket Desk refunded the second charge, with Anita's approval.",
-			"",
-			"## Why",
-			"A charge to Stripe timed out and the billing job retried it. The retry carried no idempotency key, so Stripe took it as a new charge.",
-			"",
-			"## Fix",
-			"- Pass the invoice id as the idempotency key in `chargeInvoice` (#491).",
-			"- A new test retries a timed-out charge and expects one charge.",
-			"",
-			"## Follow-ups",
-			"- Check the other invoices charged during the 3 Oct timeouts.",
-			"- Alert when one invoice has two successful charges.",
-		].join("\n"),
-	},
-	answer:
-		"Found it. When a charge to Stripe times out, the billing job retries it without an idempotency key, so Stripe takes the retry as a second charge. That's what happened to Kestrel on 3 Oct. The fix is to pass the invoice id as the idempotency key in `chargeInvoice`: I've opened #491 with it, and written the incident up.",
+		"Refunded the second charge. It should reach Kestrel's card in 5 to 10 days, and I've replied on the ticket.",
 } as const;
 
 /** What Support's members do while Anita works through the story. */
 const MEMBERS = {
-	/** Lorraine, in the chat, once the refund is through. */
-	thanks: { member: "Lorraine Delgado", emoji: "🙏", text: "Thanks! I'll let Kestrel know." },
-	/** Doreen, in Support's handover chat, asking Anita what to tell Kestrel: written after Anita's handle. */
+	/** Doreen, in Brightline's ticket, asking Anita something: written after Anita's handle. */
 	mention: {
 		member: "Doreen Nakamura",
-		text: "Kestrel are asking whether this could happen again. Anything I can tell them?",
+		text: "Brightline's admin is still locked out. OK to switch SSO off for them while we fix it?",
 	},
 	/** Doreen again, answering Anita. */
-	closing: { member: "Doreen Nakamura", text: "Great, I've closed the ticket with Kestrel." },
+	closing: {
+		member: "Doreen Nakamura",
+		text: "Done, they're back in. I'll switch it on again once it's fixed.",
+	},
 } as const;
 
 /** How long someone shows as typing before their message arrives. */
@@ -235,8 +178,11 @@ const botNamed = (workspaceId: string, name: string) =>
 		([row]) => (row ? Effect.succeed(row) : Effect.die(new Error(`No bot named ${name}`))),
 	);
 
-/** Support's handover chat, which the seed writes in and the story starts from. */
-const handoverChatOf = (workspaceId: string) =>
+/** The chats the story happens in: Support's for Kestrel Freight's ticket and for Brightline's. */
+const STORY_CHATS = [KESTREL_TICKET_CHAT, BRIGHTLINE_TICKET_CHAT];
+
+/** Support's chat titled `title`, one of the tickets the seed writes. */
+const ticketChatOf = (workspaceId: string, title: string) =>
 	Effect.flatMap(
 		query((db) =>
 			db
@@ -247,14 +193,14 @@ const handoverChatOf = (workspaceId: string) =>
 					and(
 						eq(project.workspaceId, workspaceId),
 						eq(project.slug, SUPPORT_PROJECT),
-						eq(placedChat.title, SUPPORT_HANDOVER_CHAT),
+						eq(placedChat.title, title),
 					),
 				),
 		),
 		([row]) =>
 			row
 				? Effect.succeed(row.chat)
-				: Effect.die(new Error(`${SUPPORT_PROJECT} has no ${SUPPORT_HANDOVER_CHAT} chat`)),
+				: Effect.die(new Error(`${SUPPORT_PROJECT} has no ${title} chat`)),
 	);
 
 /** Where a reply is being written: its chat, turn and message, and its parts so far. */
@@ -347,49 +293,8 @@ const typeAndPost = (member: Member, inChat: PlacedChatRow, text: string) =>
 		yield* postAs(member, inChat, text);
 	});
 
-/** `reactor` reacts to the message, and the chat hears its reactions as they now are. */
-const react = (reactor: Member, inChat: PlacedChatRow, messageId: string, emoji: string) =>
-	Effect.gen(function* () {
-		const { emit } = yield* ChatEvents.Service;
-		yield* transaction(
-			Effect.gen(function* () {
-				yield* query((db) =>
-					db
-						.insert(messageReaction)
-						.values({ messageId, memberId: reactor.id, emoji })
-						.onConflictDoNothing(),
-				);
-				const rows = yield* query((db) =>
-					db
-						.select({
-							emoji: messageReaction.emoji,
-							createdAt: messageReaction.createdAt,
-							member: { id: member.id, name: member.name },
-							bot: sql<null>`null`,
-						})
-						.from(messageReaction)
-						.innerJoin(member, eq(member.id, messageReaction.memberId))
-						.where(eq(messageReaction.messageId, messageId))
-						.orderBy(messageReaction.createdAt),
-				);
-				yield* emit([
-					ChatEvent.ReactionsChanged({
-						chatId: inChat.id,
-						messageId,
-						reactions: toReactions(rows),
-					}),
-				]);
-			}),
-		);
-	});
-
-/** The bot starts its turn on `triggerMessageId`, for `reason`: a reply with nothing in it yet. */
-const startReply = (
-	bot: BotRow,
-	inChat: PlacedChatRow,
-	triggerMessageId: string,
-	reason: TurnReason = "default",
-) =>
+/** The bot starts its turn on `triggerMessageId`: a reply with nothing in it yet. */
+const startReply = (bot: BotRow, inChat: PlacedChatRow, triggerMessageId: string) =>
 	Effect.gen(function* () {
 		const { emit } = yield* ChatEvents.Service;
 		return yield* transaction(
@@ -404,7 +309,7 @@ const startReply = (
 							status: "running",
 							executionId: STAGED_EXECUTION_ID,
 							model: bot.model ?? "",
-							reason,
+							reason: "default",
 							startedAt: new Date(),
 							...askerColumns({
 								chatId: inChat.id,
@@ -556,7 +461,11 @@ const finishCall = (callId: string, output: JsonValue, decidedByName: string | n
 		decidedByName,
 	);
 
-/** The reply writes `text` after what it holds so far, typed in a few words at a time. */
+/**
+ * The reply writes `text` after what it holds so far, typed in a few words at
+ * a time. Words that follow words join their text part, as a turn's own do:
+ * a reply's text is split only by its calls.
+ */
 const say = (reply: Reply, text: string) =>
 	Effect.gen(function* () {
 		const bus = yield* EventBus.Service;
@@ -581,7 +490,10 @@ const say = (reply: Reply, text: string) =>
 			offset += delta.length;
 			yield* wait(DELTA_MILLISECONDS);
 		}
-		reply.parts.push({ type: "text", text });
+		const last = reply.parts.at(-1);
+		if (last?.type === "text")
+			reply.parts[reply.parts.length - 1] = { ...last, text: last.text + text };
+		else reply.parts.push({ type: "text", text });
 		yield* query((db) =>
 			db
 				.update(message)
@@ -629,21 +541,11 @@ const finishReply = (reply: Reply, text: string) =>
 		return content;
 	});
 
-/** Ticket Desk answers Anita's ask with a question, before it does anything. */
-const playTicketDesk = (bot: BotRow, inChat: PlacedChatRow, triggerId: string) =>
-	Effect.gen(function* () {
-		yield* wait(BEFORE_REPLY_STARTS);
-		const reply = yield* startReply(bot, inChat, triggerId);
-		yield* finishReply(reply, TICKET_DESK.question);
-	});
-
 /**
- * Told to go ahead, Ticket Desk looks the charges up in Stripe, says what it
- * found, asks Billing Engineer why there were two, then asks to refund the
- * second. What it says stands apart from its calls, so the app shows it rather
- * than folding it into a call's line as narration.
+ * Ticket Desk looks the charges up in Stripe, says what it found, and asks
+ * to refund the second, waiting for Anita's approval.
  */
-const playTicketDeskWork = (bot: BotRow, inChat: PlacedChatRow, triggerId: string) =>
+const playTicketDesk = (bot: BotRow, inChat: PlacedChatRow, triggerId: string) =>
 	Effect.gen(function* () {
 		const { emit } = yield* ChatEvents.Service;
 		const [stripe] = yield* query((db) =>
@@ -675,15 +577,8 @@ const playTicketDeskWork = (bot: BotRow, inChat: PlacedChatRow, triggerId: strin
 		yield* wait(STRIPE_LOOKUP);
 		yield* finishCall(lookup, TICKET_DESK.lookup.output);
 		yield* say(reply, TICKET_DESK.found);
-		yield* finishReply(reply, TICKET_DESK.ask);
-		yield* wait(BEFORE_REPLY_STARTS);
-		const billingEngineer = yield* botNamed(inChat.workspaceId, BILLING_ENGINEER.bot);
-		const answering = yield* startReply(billingEngineer, inChat, reply.messageId, "collaboration");
-		yield* playBillingEngineer(answering);
-		yield* wait(BEFORE_REPLY_STARTS);
-		const handBack = yield* startReply(bot, inChat, reply.messageId, "hand_back");
-		yield* say(handBack, TICKET_DESK.handBack);
-		const approvalCallId = yield* callTool(handBack, {
+		yield* wait(BEFORE_ASKING);
+		const approvalCallId = yield* callTool(reply, {
 			...stripeCall(TICKET_DESK.refund.tool),
 			input: TICKET_DESK.refund.input,
 			writeOrDelete: true,
@@ -692,13 +587,13 @@ const playTicketDeskWork = (bot: BotRow, inChat: PlacedChatRow, triggerId: strin
 		yield* transaction(
 			Effect.gen(function* () {
 				yield* query((db) =>
-					db.update(turn).set({ status: "waiting" }).where(eq(turn.id, handBack.turnId)),
+					db.update(turn).set({ status: "waiting" }).where(eq(turn.id, reply.turnId)),
 				);
 				yield* emit([
 					ChatEvent.TurnSuspended({
 						chatId: inChat.id,
 						workspaceId: inChat.workspaceId,
-						turnId: handBack.turnId,
+						turnId: reply.turnId,
 						approvalCallIds: [approvalCallId],
 					}),
 				]);
@@ -706,154 +601,38 @@ const playTicketDeskWork = (bot: BotRow, inChat: PlacedChatRow, triggerId: strin
 		);
 	});
 
-/** Billing Engineer runs the billing tests on its computer, writes the incident up, and answers. */
-const playBillingEngineer = (reply: Reply) =>
-	Effect.gen(function* () {
-		yield* say(reply, BILLING_ENGINEER.opening);
-		const tests = yield* callTool(reply, {
-			tool: "run_command",
-			input: BILLING_ENGINEER.tests.input,
-			writeOrDelete: true,
-		});
-		yield* wait(TEST_RUN);
-		yield* finishCall(tests, BILLING_ENGINEER.tests.output);
-		yield* wait(BETWEEN_STEPS);
-		yield* writeIncident(reply);
-		yield* wait(BETWEEN_STEPS);
-		return yield* finishReply(reply, BILLING_ENGINEER.answer);
-	});
-
-/** Doreen mentions Anita in Support's handover chat, which marks Support in Anita's sidebar wherever she is. */
+/** Doreen mentions Anita in Brightline's ticket, which marks it as needing her in Support's sidebar. */
 const cueMention = Effect.gen(function* () {
 	const { workspace: showcaseWorkspace, owner } = yield* showcase;
-	const support = yield* handoverChatOf(showcaseWorkspace.id);
+	const brightline = yield* ticketChatOf(showcaseWorkspace.id, BRIGHTLINE_TICKET_CHAT);
 	const asking = yield* memberNamed(showcaseWorkspace.id, MEMBERS.mention.member);
-	yield* typeAndPost(asking, support, `@${handleFromName(owner.name)} ${MEMBERS.mention.text}`);
+	yield* typeAndPost(asking, brightline, `@${handleFromName(owner.name)} ${MEMBERS.mention.text}`);
 });
 
 /**
- * Billing Engineer writes the incident up: the file, made as its file
- * tool makes one, and the `file_write` call that shows it under the reply.
+ * Who answers Anita in the ticket chat she wrote in: in Kestrel Freight's,
+ * Ticket Desk, Support's lead bot; in Brightline's, Doreen.
  */
-const writeIncident = (reply: Reply) =>
+const answerIn = (inChat: PlacedChatRow, messageId: string) =>
 	Effect.gen(function* () {
-		const { title, content } = BILLING_ENGINEER.incident;
-		const input = { kind: "markdown", title, content };
-		const call = yield* callTool(reply, { tool: FILE_WRITE_TOOL, input, writeOrDelete: true });
-		const written = yield* Files.seedWrittenFile(
-			{
-				botId: reply.bot.id,
-				chatId: reply.chat.id,
-			},
-			{ kind: "markdown", title, content },
-		).pipe(Effect.orDie);
-		yield* wait(BETWEEN_STEPS);
-		yield* finishCall(call, {
-			status: "written",
-			fileId: written.id,
-			kind: written.kind,
-			title: written.title,
-			version: written.version,
-		});
+		if (inChat.title === KESTREL_TICKET_CHAT) {
+			const ticketDesk = yield* botNamed(inChat.workspaceId, TICKET_DESK.bot);
+			return yield* playTicketDesk(ticketDesk, inChat, messageId);
+		}
+		if (inChat.title === BRIGHTLINE_TICKET_CHAT) {
+			const doreen = yield* memberNamed(inChat.workspaceId, MEMBERS.closing.member);
+			yield* typeAndPost(doreen, inChat, MEMBERS.closing.text);
+		}
 	});
 
-/** What each bot in the story does when Anita starts a chat with it. */
-const PARTS = new Map([[TICKET_DESK.bot as string, playTicketDesk]]);
-
-/** What each bot in the story does when Anita answers it in its chat. */
-const BOT_WORK = new Map([[TICKET_DESK.bot as string, playTicketDeskWork]]);
-
-/** Who answers Anita when she writes in a project's chat, by the project's slug. */
-const MEMBERS_PARTS = new Map([
-	[
-		SUPPORT_PROJECT,
-		(inChat: PlacedChatRow) =>
-			Effect.gen(function* () {
-				const answering = yield* memberNamed(inChat.workspaceId, MEMBERS.closing.member);
-				yield* typeAndPost(answering, inChat, MEMBERS.closing.text);
-			}),
-	],
-]);
-
-/**
- * The chat `chatId`, a project's chat or a bot's chat, with its
- * project's slug if it is in one, and its bot if it has one.
- */
-const chatById = (chatId: string) =>
-	Effect.flatMap(
-		query((db) =>
-			db
-				.select({
-					chat: getColumns(placedChat),
-					projectSlug: project.slug,
-					bot: botTable,
-				})
-				.from(placedChat)
-				.leftJoin(project, eq(project.id, placedChat.projectId))
-				.leftJoin(botTable, eq(botTable.id, placedChat.botId))
-				.where(eq(placedChat.id, chatId)),
-		),
-		([row]) => (row ? Effect.succeed(row) : Effect.die(new Error(`No chat ${chatId}`))),
-	);
-
-/**
- * Starts a chat with `botId` and posts the owner's message in it, as the API
- * does, prints them as it answers, then plays the bot's part in the chat,
- * answering the message.
- */
-const start = (botId: string, messageId: string, text: string) =>
-	Effect.gen(function* () {
-		const { owner } = yield* showcase;
-		const { emit } = yield* ChatEvents.Service;
-		const [bot] = yield* query((db) => db.select().from(botTable).where(eq(botTable.id, botId)));
-		if (!bot) return yield* Effect.die(new Error(`No bot ${botId}`));
-		const started = yield* transaction(
-			Effect.gen(function* () {
-				const { id } = yield* query((db) =>
-					seedChat(db, {
-						workspaceId: bot.workspaceId,
-						kind: "project_chat",
-						botId: bot.id,
-						startedById: owner.id,
-						title: chatTitleFrom(text),
-					}),
-				);
-				const row = yield* placedById(id);
-				yield* query((db) =>
-					db.insert(chatParticipant).values([
-						{ chatId: id, memberId: owner.id },
-						{ chatId: id, botId: bot.id },
-					]),
-				);
-				yield* emit([ChatEvent.ChatStarted({ workspaceId: row.workspaceId, chatId: row.id })]);
-				return row;
-			}),
-		);
-		const posted = yield* postAs(owner, started, text, messageId);
-		// The first line out is the start's answer, which the autopilot hands the page.
-		console.log(JSON.stringify({ chat: toProjectChat(started), message: posted }));
-		const part = PARTS.get(bot.name);
-		if (part) yield* part(bot, started, messageId);
-	});
-
-/**
- * Posts the owner's message in the chat, prints it as the API answers
- * a send, then plays who answers her: in a project's chat its members, and in
- * a bot's chat that bot.
- */
+/** Posts the owner's message in the chat, prints it as the API answers a send, then plays who answers her. */
 const send = (chatId: string, messageId: string, text: string) =>
 	Effect.gen(function* () {
 		const { owner } = yield* showcase;
-		const found = yield* chatById(chatId);
-		const posted = yield* postAs(owner, found.chat, text, messageId);
+		const inChat = yield* placedById(chatId);
+		const posted = yield* postAs(owner, inChat, text, messageId);
 		console.log(JSON.stringify(posted));
-		if (found.bot) {
-			const part = BOT_WORK.get(found.bot.name);
-			if (part) yield* part(found.bot, found.chat, messageId);
-			return;
-		}
-		const answer = found.projectSlug ? MEMBERS_PARTS.get(found.projectSlug) : undefined;
-		if (answer) yield* answer(found.chat);
+		yield* answerIn(inChat, messageId);
 	});
 
 /** The refund goes ahead: the decision, the call running and returning, and Ticket Desk's reply. */
@@ -910,101 +689,68 @@ const allow = (toolCallId: string) =>
 		yield* finishCall(toolCallId, TICKET_DESK.refund.output, owner.name);
 		yield* wait(BETWEEN_STEPS);
 		yield* finishReply(reply, TICKET_DESK.reply);
-
-		const lorraine = yield* memberNamed(found.chat.workspaceId, MEMBERS.thanks.member);
-		yield* showTyping(found.chat, lorraine);
-		yield* wait(BETWEEN_STEPS);
-		yield* react(lorraine, found.chat, reply.messageId, MEMBERS.thanks.emoji);
-		yield* wait(TYPING);
-		yield* postAs(lorraine, found.chat, MEMBERS.thanks.text);
 	});
 
 /**
- * Takes the story back to where it starts: what the seed wrote. The chats
- * started with the story's bots since go, the files made in them included, and so does what was said in Support's handover chat since; and
- * Support's members have read what's left there.
+ * Takes the story back to where it starts: what the seed wrote. What was said
+ * in the story's ticket chats since goes, with the turns and calls that wrote
+ * it, and so do Anita and Ticket Desk as their participants, which only the
+ * story makes them. Support's members have read what is left there.
  */
 const reset = Effect.gen(function* () {
-	const { workspace: showcaseWorkspace } = yield* showcase;
+	const { workspace: showcaseWorkspace, owner } = yield* showcase;
 	const seeded = showcaseWorkspace.setUpAt;
 	if (!seeded)
 		return yield* Effect.die(new Error("The showcase isn't seeded as the story expects"));
-	const support = yield* handoverChatOf(showcaseWorkspace.id);
-	const storyBots = yield* Effect.forEach([...PARTS.keys()], (name) =>
-		Effect.map(botNamed(showcaseWorkspace.id, name), (bot) => bot.id),
+	const storyChats = yield* Effect.forEach(STORY_CHATS, (title) =>
+		ticketChatOf(showcaseWorkspace.id, title),
 	);
+	const storyChatIds = storyChats.map(({ id }) => id);
+	const ticketDesk = yield* botNamed(showcaseWorkspace.id, TICKET_DESK.bot);
 	const removed = yield* transaction(
 		Effect.gen(function* () {
-			const started = yield* query((db) =>
-				db
-					.select({ id: placedChat.id })
-					.from(placedChat)
-					.where(
-						and(
-							eq(placedChat.kind, "project_chat"),
-							inArray(placedChat.botId, storyBots),
-							gt(placedChat.createdAt, seeded),
-						),
-					),
-			);
-			const startedIds = started.map(({ id }) => id);
-			if (startedIds.length > 0) {
-				yield* query((db) =>
-					db
-						.delete(file)
-						.where(
-							and(
-								inArray(file.kind, [...WRITTEN_FILE_KINDS]),
-								inArray(
-									file.chatId,
-									db
-										.select({ id: chat.id })
-										.from(chat)
-										.where(eq(chat.workspaceId, showcaseWorkspace.id)),
-								),
-								gt(file.createdAt, seeded),
-							),
-						),
-				);
-				// A chat's messages, turns and calls go with it.
-				yield* query((db) => db.delete(chat).where(inArray(chat.id, startedIds)));
-			}
+			// A message's turns and calls go with it.
 			const gone = yield* query((db) =>
 				db
 					.delete(message)
-					.where(and(eq(message.chatId, support.id), gt(message.createdAt, seeded)))
+					.where(and(inArray(message.chatId, storyChatIds), gt(message.createdAt, seeded)))
 					.returning({ id: message.id }),
+			);
+			yield* query((db) =>
+				db
+					.delete(chatParticipant)
+					.where(
+						and(
+							inArray(chatParticipant.chatId, storyChatIds),
+							or(eq(chatParticipant.memberId, owner.id), eq(chatParticipant.botId, ticketDesk.id)),
+						),
+					),
 			);
 			const readers = yield* query((db) =>
 				db
 					.select({ memberId: projectMember.memberId })
 					.from(projectMember)
-					.where(eq(projectMember.projectId, support.projectId ?? "")),
+					.where(eq(projectMember.projectId, storyChats[0]?.projectId ?? "")),
 			);
 			const now = new Date();
-			if (readers.length > 0) {
+			const cursors = readers.flatMap((reader) =>
+				storyChatIds.map((chatId) => ({ ...reader, chatId, readThrough: now })),
+			);
+			if (cursors.length > 0) {
 				yield* query((db) =>
 					db
 						.insert(readCursor)
-						.values(
-							readers.map((reader) => ({
-								...reader,
-								chatId: support.id,
-								readThrough: now,
-							})),
-						)
+						.values(cursors)
 						.onConflictDoUpdate({
 							target: [readCursor.memberId, readCursor.chatId],
 							set: { readThrough: now },
 						}),
 				);
 			}
-			return { chats: startedIds.length, messages: gone.length };
+			return gone.length;
 		}),
 	);
-	console.log(
-		`The story is back at its start (${removed.chats} chats and ${removed.messages} messages removed).`,
-	);
+	console.log(`The story is back at its start (${removed} messages removed).`);
 });
 
 /**
@@ -1037,7 +783,7 @@ const chatEvents = Layer.effect(
 ).pipe(processLayer);
 
 const USAGE =
-	"Usage: stage.ts reset | start <botId> <messageId> <text> | send <chatId> <messageId> <text> | allow <toolCallId> | cue mention | sign-in-connectors";
+	"Usage: stage.ts reset | send <chatId> <messageId> <text> | allow <toolCallId> | cue mention | sign-in-connectors";
 const [command, ...args] = process.argv.slice(2);
 
 const program = Effect.gen(function* () {
@@ -1047,9 +793,6 @@ const program = Effect.gen(function* () {
 	}
 	const [first = "", second = "", ...rest] = args;
 	if (command === "reset") return yield* reset;
-	if (command === "start" && first && second && rest.length > 0) {
-		return yield* start(first, second, rest.join(" "));
-	}
 	if (command === "send" && first && second && rest.length > 0) {
 		return yield* send(first, second, rest.join(" "));
 	}
@@ -1063,7 +806,6 @@ program.pipe(
 	Effect.scoped,
 	Effect.provide(
 		chatEvents.pipe(
-			Layer.provideMerge(BlobStore.layer),
 			Layer.provideMerge(EventOutbox.layer),
 			Layer.provideMerge(EventBus.layer),
 			Layer.provideMerge(EventStore.layer),

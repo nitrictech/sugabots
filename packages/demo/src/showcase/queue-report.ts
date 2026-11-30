@@ -16,7 +16,7 @@ export const QUEUE_REPORT = `<!doctype html>
   .lede { margin: 0 0 20px; color: var(--muted-foreground); }
   .pick { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; margin-bottom: 20px; border-radius: 12px; background: var(--chip); }
   .pick strong { color: var(--foreground); }
-  .badge { flex: none; padding: 2px 8px; border-radius: 6px; background: var(--primary); color: #fff; font-size: 12px; font-weight: 600; }
+  .badge { flex: none; padding: 2px 8px; border-radius: 6px; background: var(--primary); color: var(--primary-foreground); font-size: 12px; font-weight: 600; }
   .table { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; }
   table { width: 100%; border-collapse: collapse; font-size: 14px; }
   th, td { padding: 10px 14px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
