@@ -66,8 +66,8 @@ When something needs a member to act or decide, the bot mentions them, which
 notifies them. Unless the instructions say who, that's whoever made the
 automation and whoever started the run.
 
-When there's nothing worth telling anyone, such as an order that needed no
-thank-you, the bot posts nothing, and the run shows it had nothing to report.
+The bot can finish without a reply. If it also wrote no files, the run
+shows it had nothing to report.
 
 Open a run from its heading in the automation feed, from **Automation runs**
 in the sidebar, from a notification or from **Approvals**. In the run's chat,
@@ -241,3 +241,7 @@ The automation feed shows every run. Select its heading to open the run's
 chat. A run that fails or is stopped posts nothing. The feed shows what happened. If a run needs an
 [approval](/docs/tools-and-approvals), who can answer depends on the tool and
 the bot that made the call. See [who can answer](/docs/tools-and-approvals#who-can-answer).
+
+After two failed runs in a row, the automation pauses itself. Its routines
+and triggers wait until you resume it. While the automation is failing, you
+can choose **Retry** on its latest failed run if you can start runs.

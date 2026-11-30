@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { FileTextIcon, HashIcon, MessagesSquareIcon } from "lucide-react";
+import { FileTextIcon, MessagesSquareIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useState } from "react";
 import { cast } from "@/cast";
@@ -45,12 +45,10 @@ function Region({ part, picked, children }: { part: Part; picked: Part; children
 		<div
 			className={cn(
 				"flex flex-col gap-3 rounded-2xl p-4 transition-all duration-300",
-				isPicked ? "bg-background shadow-lg ring-2 ring-brand" : "opacity-40",
+				isPicked ? "bg-landing-raised ring-1 ring-landing-control" : "opacity-40",
 			)}
 		>
-			<p className="text-xs font-bold tracking-wide text-muted-foreground uppercase">
-				{parts[part].label}
-			</p>
+			<p className="text-xs font-medium text-muted-foreground">{parts[part].label}</p>
 			{children}
 		</div>
 	);
@@ -64,27 +62,30 @@ export function ProjectMap() {
 
 	return (
 		<DemoCard>
-			<div className="flex items-center gap-3 border-b px-5 py-4">
-				<span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-secondary-foreground">
-					<HashIcon className="size-5" />
+			<div className="flex items-center gap-3 border-b border-landing-line px-5 py-4">
+				<span
+					aria-hidden
+					className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-landing-logo-green text-sm font-semibold text-landing-page"
+				>
+					F
 				</span>
 				<div className="flex flex-col">
-					<span className="font-bold">Family</span>
+					<span className="font-semibold">Family</span>
 					<span className="text-xs text-muted-foreground">A private project</span>
 				</div>
 			</div>
-			<div className="grid gap-3 bg-muted/40 p-4 sm:grid-cols-2">
+			<div className="grid gap-3 bg-landing-page/60 p-4 sm:grid-cols-2">
 				<Region part="members" picked={picked}>
 					<div className="flex gap-2">
 						{members.map((member) => (
-							<ChatAvatar key={member.name} author={member} size="lg" />
+							<ChatAvatar key={member.name} author={member} className="size-10" />
 						))}
 					</div>
 				</Region>
 				<Region part="bots" picked={picked}>
 					<div className="flex flex-col gap-2">
 						{bots.map((bot) => (
-							<span key={bot.name} className="flex items-center gap-2 text-sm font-semibold">
+							<span key={bot.name} className="flex items-center gap-2 text-sm font-medium">
 								<BotAvatar {...bot.avatar} />
 								{bot.name}
 							</span>
@@ -106,7 +107,7 @@ export function ProjectMap() {
 						{["Lisbon itinerary", "Holiday budget"].map((file) => (
 							<span
 								key={file}
-								className="flex items-center gap-1.5 rounded-full bg-secondary px-3 py-1 text-sm font-semibold"
+								className="flex items-center gap-1.5 rounded-lg bg-landing-chip px-3 py-1 text-sm font-medium"
 							>
 								<FileTextIcon className="size-3.5" />
 								{file}
@@ -115,7 +116,7 @@ export function ProjectMap() {
 					</div>
 				</Region>
 			</div>
-			<div className="flex flex-col gap-4 border-t px-5 py-4">
+			<div className="flex flex-col gap-4 border-t border-landing-line px-5 py-4">
 				<ChoiceChips
 					label="Parts of a project"
 					labelClassName="sr-only"

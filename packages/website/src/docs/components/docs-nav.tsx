@@ -1,8 +1,6 @@
 import { Link, useLocation } from "@tanstack/react-router";
-import { cn } from "cn";
 import { MenuIcon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
-import { accentText } from "@/components/accent";
 import { docGroups } from "@/docs/nav";
 import { findDocPage } from "@/docs/pages";
 
@@ -12,23 +10,15 @@ function DocsLinks() {
 		<div className="flex flex-col gap-7">
 			{docGroups.map((group) => (
 				<section key={group.title} className="flex flex-col gap-2">
-					<h2
-						className={cn(
-							"flex items-center gap-2 px-3 text-sm font-semibold",
-							accentText({ tone: group.tone }),
-						)}
-					>
-						<span className="size-2 rounded-full bg-current" />
-						{group.title}
-					</h2>
+					<h2 className="px-3 text-xs font-medium text-muted-foreground">{group.title}</h2>
 					<ul className="flex flex-col gap-0.5">
 						{group.pages.map(({ slug }) => (
 							<li key={slug}>
 								<Link
 									to="/docs/$slug"
 									params={{ slug }}
-									className="block rounded-full px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
-									activeProps={{ className: "bg-secondary text-foreground font-semibold" }}
+									className="block rounded-lg px-3 py-1.5 text-sm text-landing-secondary transition-colors hover:bg-landing-bubble hover:text-foreground"
+									activeProps={{ className: "bg-landing-chip text-foreground font-medium" }}
 								>
 									{findDocPage(slug)?.title}
 								</Link>

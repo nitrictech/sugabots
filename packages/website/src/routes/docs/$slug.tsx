@@ -45,11 +45,14 @@ function DocsPage() {
 						<Reveal key={slug} className="flex flex-col gap-5 pb-4">
 							<motion.h1
 								variants={riseIn}
-								className="text-4xl font-black tracking-tight text-balance sm:text-5xl"
+								className="text-4xl lg:text-5xl/none font-bold tracking-tight text-balance"
 							>
 								{page.title}
 							</motion.h1>
-							<motion.p variants={riseIn} className="text-lg text-muted-foreground text-pretty">
+							<motion.p
+								variants={riseIn}
+								className="text-lg/normal text-muted-foreground text-pretty"
+							>
 								{page.description}
 							</motion.p>
 							<RevealItem className="xl:hidden">

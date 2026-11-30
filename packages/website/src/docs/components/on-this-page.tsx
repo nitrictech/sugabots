@@ -33,7 +33,7 @@ export function OnThisPage({ headings }: { headings: readonly Heading[] }) {
 
 	return (
 		<nav aria-label="On this page">
-			<p className="pb-3 text-sm font-semibold">On this page</p>
+			<p className="pb-3 text-xs font-medium text-muted-foreground">On this page</p>
 			<ul className="flex flex-col border-l">
 				{headings.map(({ id, text }) => (
 					<li key={id}>
@@ -42,7 +42,7 @@ export function OnThisPage({ headings }: { headings: readonly Heading[] }) {
 							aria-current={id === current ? "location" : undefined}
 							className={cn(
 								"-ml-px block border-l-2 border-transparent py-1 pl-3 text-sm text-muted-foreground transition-colors hover:text-foreground",
-								id === current && "border-brand font-medium text-foreground",
+								id === current && "border-foreground text-foreground",
 							)}
 						>
 							{text}

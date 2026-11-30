@@ -9,13 +9,13 @@ which ones need a member to say yes.
 
 ## Built-in tools
 
-Every bot comes with these while the workspace allows [web search](/docs/web-search),
-unless someone turns them off for it.
+The web tools are available while the workspace allows [web search](/docs/web-search)
+and the bot has those tools switched on.
 
 <BuiltInTools />
 
-- **Read web pages** reads public pages only. It can't sign in to anything, and
-  it can't reach your private network unless the server allows it with
+- **Read web pages** uses HTTPS, even if given an HTTP address. It can't sign
+  in. The server can let it reach private addresses with
   [`ALLOW_PRIVATE_WEB_FETCH_NETWORK`](/docs/configuration#network).
 - **Search the web** uses the workspace's [search provider](/docs/web-search#choose-a-provider).
 
@@ -33,22 +33,22 @@ the member's role and the work the bot is doing allow the call:
 
 | Tool access | What happens |
 | --- | --- |
+| Allowed | Every call runs straight away |
+| Ask first | Every call waits for a member |
 | Off | Every call is refused, and the bot is told the tool is off |
-| Ask | Every call waits for a member |
-| Allow | Every call runs straight away |
 
 A [personal bot](/docs/bots#public-private-and-personal) asks its creator before every
-call that changes something, even on **Allow**, because it can reach everything
+call that changes something, even on **Allowed**, because it can reach everything
 they can.
 
-Until someone chooses, a tool is on **Allow** when the connector says it only
-reads, on **Off** when it says the tool deletes or overwrites, and on **Ask**
+Until someone chooses, a tool is on **Allowed** when the connector says it only
+reads, on **Off** when it says the tool deletes or overwrites, and on **Ask first**
 otherwise. A choice stays, even while the connector stops listing the tool. Turning a tool off
 also stops a call someone already allowed but that hasn't run yet.
 
 To change them, open **Connectors** beside the bot's chats. Each row's
 menu sets every tool of that connector at once, and says **Custom** when they
-differ. Open a connector to see its tools, the ones that read apart from the
+differ, with how many are on each. Open a connector to see its tools, the ones that read apart from the
 ones that make changes: each group's menu sets all of its tools, and each tool
 can be set on its own.
 
@@ -56,7 +56,7 @@ can be set on its own.
 
 Set the tool's access and pick what the bot wants to do. A member's role and the kind of work the bot is doing can also affect
 whether a call runs or needs approval. For example, Sugabots refuses a call
-that would write to a connector for a viewer in a project, even on **Allow**.
+that would write to a connector for a viewer in a project, even on **Allowed**.
 
 <ApprovalPlayground />
 

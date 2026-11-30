@@ -31,7 +31,7 @@ export function RoleMatrix() {
 				<span className="font-semibold text-foreground">{workspaceRoleLabel(picked)}:</span>{" "}
 				{workspaceRoleDescription(picked)}
 			</p>
-			<ul className="flex flex-col divide-y rounded-2xl ring-1 ring-foreground/10">
+			<ul className="flex flex-col divide-y rounded-2xl border border-landing-frame">
 				{roleAbilities.map((ability) => {
 					const allowed = ability.roles.includes(picked);
 					return (

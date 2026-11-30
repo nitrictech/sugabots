@@ -7,12 +7,7 @@ export const Route = createFileRoute("/docs")({ component: DocsLayout });
 function DocsLayout() {
 	return (
 		<>
-			<SiteHeader
-				placement="docs_header"
-				inDocs
-				badge={{ label: "Docs", href: "/docs" }}
-				menu={<DocsMenu />}
-			/>
+			<SiteHeader placement="docs_header" inDocs menu={<DocsMenu />} />
 			<Outlet />
 		</>
 	);

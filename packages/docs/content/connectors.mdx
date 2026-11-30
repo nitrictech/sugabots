@@ -57,7 +57,8 @@ bots, the workspace's owner and admins can manage them, as can the bot's creator
 if they can talk to it and have a role other than viewer. You manage connectors
 for your own personal bots unless you're a viewer, and for your
 [Personal Assistants](/docs/bots#personal-assistants) whatever your role. The owner and admins can
-turn off another member's personal bot's connectors.
+turn off another member's personal bot's connectors. Open a chat's details to see
+the connectors it uses.
 
 ## Add one
 
@@ -75,6 +76,7 @@ These sign in with one click. Pick one, then **Connect** and sign in to the serv
 | Notion | Pages and databases |
 | Sentry | Errors and performance issues |
 | Jira | Issues and boards |
+| Suga | Projects, environments and deployments |
 
 ### Any other MCP server
 
@@ -101,7 +103,8 @@ you can change it from the connector's settings.
 An HTTP endpoint lets bots call a web API that isn't an MCP server. Choose
 **Something else**, then **HTTP endpoint**, and fill in:
 
-- **Address**: the API's base URL, such as `https://api.example.com/v1`.
+- **Name**: what it's called in Sugabots.
+- **Server URL**: the API's base URL, such as `https://api.example.com/v1`.
   Requests only go to paths under it.
 - **Sign in with**: **Token** sends `Authorization: Bearer <token>`, and
   **Header** sends a secret in the header you name. Leave it empty for an API
@@ -111,15 +114,16 @@ Each endpoint has one tool per method, named like `alerts__get`: `get`,
 `post`, `put`, `patch` and `delete`. A bot gives a path, query parameters,
 headers and, except for `get` and `delete`, a body. It gets back the status,
 the `content-type`, `location`, `retry-after` and `x-request-id` headers, and
-up to 5 MB of body. Redirects come back to the bot and aren't followed.
+the response body if it is at most 5 MiB. Larger responses return an error.
+Redirects come back to the bot and aren't followed.
 
 Bots never see the secret. Sugabots adds it after the bot has written the
 request, refuses a request that sets that header itself, and replaces the
 secret with `[credential]` wherever the API sends it back. A bot can't send it
 to another address.
 
-The tools start with `get` on **Allow**, `delete` on **Off**, and the others on
-**Ask**. Set `post` to **Allow** for bots that should send without waiting for
+The tools start with `get` on **Allowed**, `delete` on **Off**, and the others on
+**Ask first**. Set `post` to **Allowed** for bots that should send without waiting for
 a member, such as from an [automation](/docs/automations).
 
 **Test connector** checks the address against the
@@ -150,9 +154,10 @@ The project's computer uses the project's own GitHub app for read-only Git sign-
 
 Open **Connectors** beside the chats of the bot or project that holds the
 connector, then the connector, to see its tools. Its **⋯** menu
-signs in again or replaces its secret, and **Test connector** asks the server
-which tools it offers right now. Below that, choose **Allow**, **Ask** or
-**Off** for a whole group of tools at once, or for each one. Tools are named
+lets you sign in again or replace its secret. For an MCP connector,
+**Test connector** asks the server which tools it offers right now. Below
+that, choose **Allowed**, **Ask first** or **Off** for a whole group of tools at once,
+or for each one. Tools are named
 after the connector, like `linear__list_issues`, so bots can tell connectors apart.
 
 If a server can't be reached, its tools are left out of that turn and the bot
@@ -230,7 +235,7 @@ yet. Connect with an access token from the server instead.
 
 ### The server URL isn't allowed
 
-By default, an installation only connects to `https://` addresses on the public
-internet, so that one workspace can't reach other services on the network or
+In production, Sugabots only connects to `https://` addresses on the public
+internet by default, so a workspace can't reach other services on the network or
 send keys unencrypted. Whoever runs Sugabots can allow plain HTTP and local
 network addresses with the [network settings](/docs/configuration#network).

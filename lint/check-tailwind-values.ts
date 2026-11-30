@@ -118,12 +118,6 @@ const ALLOWED_COLOURS: Readonly<Record<string, ReadonlySet<string>>> = {
 		"bg-yellow-400",
 		"bg-green-400",
 	]),
-	"packages/website/src/components/accent.ts": new Set(
-		["emerald", "sky", "orange", "pink", "purple"].flatMap((colour) => [
-			`text-${colour}-600`,
-			`dark:text-${colour}-400`,
-		]),
-	),
 };
 
 function parseUtility(token: string): string | undefined {
