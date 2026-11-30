@@ -1,29 +1,27 @@
 import type { AttentionMark, NotificationSettings, Project } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Lock, Plus } from "lucide-react";
-import { projectLink, projectNewChatLink, projectSettingsLink } from "@/lib/links.ts";
+import { Lock } from "lucide-react";
+import { projectLink } from "@/lib/links.ts";
 import { ownerMarkTransition } from "@/lib/owner-mark.ts";
 import { useOwnerProblems } from "@/lib/owner-pages.ts";
 import { projectPalettes } from "@/lib/project-looks.ts";
 import { MutedMark, NotificationsContextMenu } from "@/screens/NotificationLevelMenu.tsx";
-import { hasNews, RowAttention } from "@/shell/SidebarBot.tsx";
+import { END_SLOT, hasNews, RowAttention } from "@/shell/SidebarBot.tsx";
 import { ProblemMark } from "@/ui/attention-dot.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
 import { initialOf } from "@/ui/letter-tile.tsx";
-import { SettingsIcon } from "@/ui/settings-icon.tsx";
+import { sidebarRow } from "@/ui/sidebar-row.ts";
 
 /** A project the viewer is in, with its unread messages, approvals and automation errors. */
 export type ProjectWithAttention = AttentionMark & { project: Project };
 
 /**
- * A project in the sidebar: one row, as a bot is, whose name opens the
- * project, where its chats are listed beside the rail. It says how much is
- * new in it, with an alert beside that while something is wrong that its
- * settings or automations set right, as a bot's row has, and is shaded while
- * the page open is in it. Under the pointer or on focus, New chat and its
- * settings come in at the end. Right-clicked, it
- * offers its notifications. A private project's name carries a lock.
+ * A project in the sidebar: one row, as a bot is, which opens the project,
+ * where its chats are listed beside the rail. It says how much is new in it,
+ * with an alert beside that while something is wrong that its settings or
+ * automations set right, as a bot's row has, and is shaded while the page
+ * open is in it. Right-clicked, it offers its notifications. A private
+ * project's name carries a lock.
  */
 export function SidebarProject({
 	projectWithAttention,
@@ -38,64 +36,43 @@ export function SidebarProject({
 }) {
 	const { project } = projectWithAttention;
 	const problem = useProjectProblem(projectWithAttention);
+	const attention = hasNews(projectWithAttention);
 	const notificationPlace = { kind: "project", id: project.id } as const;
 	const isPrivate = project.visibility === "private";
 	return (
 		<NotificationsContextMenu settings={notificationSettings} place={notificationPlace}>
-			<div
-				className={cn(
-					"group/project flex h-8 items-center rounded-sm pr-1.5 transition-colors",
-					selected ? "bg-row-selected" : "hover:bg-row-hover",
-				)}
+			<Link
+				{...projectLink(project)}
+				aria-current={selected ? "page" : undefined}
+				className={cn("group/project", sidebarRow({ selected }))}
 			>
-				<Link
-					{...projectLink(project)}
-					aria-current={selected ? "page" : undefined}
-					className="focus-ring flex h-full min-w-0 flex-1 items-center gap-2.5 rounded-sm pl-2"
+				<span style={ownerMarkTransition(project.id)} className="flex shrink-0">
+					<ProjectInitial project={project} size="nav" />
+				</span>
+				<span
+					className={cn(
+						"min-w-0 truncate",
+						attention
+							? "font-semibold text-foreground"
+							: "font-medium text-muted-foreground group-hover/project:text-foreground",
+					)}
 				>
-					<span style={ownerMarkTransition(project.id)} className="flex shrink-0">
-						<ProjectInitial project={project} size="nav" />
-					</span>
-					<span
-						className={cn(
-							"min-w-0 truncate text-sm",
-							hasNews(projectWithAttention)
-								? "font-semibold text-foreground"
-								: "font-medium text-muted-foreground group-hover/project:text-foreground",
-						)}
-					>
-						{project.name}
-					</span>
-					{isPrivate && <PrivateMark />}
-					<MutedMark settings={notificationSettings} place={notificationPlace} />
-				</Link>
-				<RowAttention
-					unreadMessages={projectWithAttention.unreadMessages}
-					needsApproval={projectWithAttention.needsApproval}
-					className="mr-2"
-				/>
-				{problem && (
-					<span className="mr-2 flex">
-						<ProblemMark label={problem} />
+					{project.name}
+				</span>
+				{isPrivate && <PrivateMark />}
+				<MutedMark settings={notificationSettings} place={notificationPlace} />
+				{(attention || problem) && (
+					<span className={cn("ml-auto", END_SLOT, problem && attention && "w-auto gap-1.5")}>
+						{/* Read after its name, as a row reads what waits in it. */}
+						<span className="sr-only">, </span>
+						<RowAttention
+							unreadMessages={projectWithAttention.unreadMessages}
+							needsApproval={projectWithAttention.needsApproval}
+						/>
+						{problem && <ProblemMark label={problem} />}
 					</span>
 				)}
-				<IconButton
-					label={`New chat in ${project.name}`}
-					size="sm"
-					render={<Link {...projectNewChatLink(project)} />}
-					className="hidden group-hover/project:grid group-has-focus-visible/project:grid"
-				>
-					<Plus strokeWidth={2.2} />
-				</IconButton>
-				<IconButton
-					label={`${project.name} settings`}
-					size="sm"
-					render={<Link {...projectSettingsLink(project)} />}
-					className="hidden group-hover/project:grid group-has-focus-visible/project:grid"
-				>
-					<SettingsIcon />
-				</IconButton>
-			</div>
+			</Link>
 		</NotificationsContextMenu>
 	);
 }
