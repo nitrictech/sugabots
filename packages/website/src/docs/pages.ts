@@ -1,4 +1,3 @@
-import type { AvatarParts } from "@sugabots/avatars";
 import { pageMarkdown, plainText } from "@sugabots/docs/markdown";
 import GithubSlugger from "github-slugger";
 import type { MDXContent } from "mdx/types";
@@ -26,7 +25,6 @@ export interface Heading {
 export interface DocPage extends Frontmatter {
 	slug: string;
 	group: Pick<DocGroup, "title">;
-	bot: AvatarParts;
 	Content: MDXContent;
 	headings: readonly Heading[];
 	/** The page as Markdown, headed by its title and description, for readers who want to paste it elsewhere. */
@@ -68,7 +66,7 @@ function secondLevelHeadings(markdown: string): Heading[] {
 
 function loadPages(): DocPage[] {
 	const pages = docGroups.flatMap((group) =>
-		group.pages.map(({ slug, bot }) => {
+		group.pages.map(({ slug }) => {
 			const path = `${CONTENT_DIRECTORY}${slug}.mdx`;
 			const module = modules[path];
 			const source = sources[path];
@@ -81,7 +79,6 @@ function loadPages(): DocPage[] {
 				description,
 				slug,
 				group: { title: group.title },
-				bot,
 				Content: module.default,
 				headings: secondLevelHeadings(body),
 				markdown: `# ${title}\n\n${description}\n\n${body}`,
