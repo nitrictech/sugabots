@@ -142,7 +142,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 	 * straight to the database, so it holds no message and nobody has been
 	 * asked to answer.
 	 */
-	const namedChat = async (inProjectId: string, name: string) => {
+	const namedChat = async (inProjectId: string, name: string, createdAt?: Date) => {
 		const { id } = await onDatabase((db) =>
 			seedChat(db, {
 				workspaceId,
@@ -150,6 +150,8 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 				projectId: inProjectId,
 				title: name,
 				startedById: memberId,
+				createdAt,
+				updatedAt: createdAt,
 			}),
 		);
 		await onDatabase((db) => db.insert(chatParticipant).values({ chatId: id, memberId }));
@@ -487,7 +489,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 		expect((await listedChat(current.id))?.mentionsYou).toBe(false);
 	});
 
-	const botWrites = async (chatId: string, content: string, at: Date | number = 0) => {
+	const botWrites = async (chatId: string, content: string, at?: Date | number) => {
 		const [written] = await onDatabase((db) =>
 			db
 				.insert(message)
@@ -563,8 +565,8 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 
 		it("stops counting what came before the member's own reply", async () => {
 			const current = await aChat();
-			await botWrites(current.id, "Hello!", -2);
-			await botWrites(current.id, "Anything else?", -1);
+			await botWrites(current.id, "Hello!");
+			await botWrites(current.id, "Anything else?");
 			expect(await hostRow()).toMatchObject({ unreadMessages: 2 });
 
 			await chats.send({
@@ -1247,9 +1249,9 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 	});
 
 	it("lists the project's chats, the newest message first, by their names", async () => {
-		const general = await namedChat(projectId, "General");
-		const pricing = await namedChat(projectId, "Pricing");
-		await namedChat(projectId, "Launch");
+		const general = await namedChat(projectId, "General", new Date("2024-01-01T00:00:00Z"));
+		const pricing = await namedChat(projectId, "Pricing", new Date("2024-01-02T00:00:00Z"));
+		await namedChat(projectId, "Launch", new Date("2024-01-03T00:00:00Z"));
 
 		const listed = async () => (await chats.chats(projectId)).chats.map(({ chat }) => chat.title);
 		expect(await listed()).toEqual(["Launch", "Pricing", "General"]);
