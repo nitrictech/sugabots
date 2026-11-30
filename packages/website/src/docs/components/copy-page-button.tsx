@@ -1,6 +1,7 @@
+import { cn } from "cn";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
+import { callToAction } from "@/landing/call-to-action";
 
 const COPIED_FEEDBACK_MS = 1600;
 
@@ -15,9 +16,13 @@ export function CopyPageButton({ markdown }: { markdown: string }) {
 	}
 
 	return (
-		<Button variant="outline" size="sm" onClick={copy}>
-			{copied ? <CheckIcon data-icon="inline-start" /> : <CopyIcon data-icon="inline-start" />}
+		<button
+			type="button"
+			onClick={copy}
+			className={cn(callToAction({ variant: "secondary", size: "small" }), "w-fit gap-1.5")}
+		>
+			{copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
 			{copied ? "Copied" : "Copy as Markdown"}
-		</Button>
+		</button>
 	);
 }

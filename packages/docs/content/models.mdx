@@ -16,7 +16,9 @@ These are built-in providers. Pick one and it fills in the server URL for you.
 <ProviderGrid />
 
 Every workspace starts with **Anthropic**, **OpenAI**, **ChatGPT** and **Ollama** listed, plus
-any provider you picked during workspace setup. Paste a key to use a hosted provider. Local servers need a server URL, not a key.
+any provider you picked during workspace setup. Paste a key to use most
+hosted providers. For ChatGPT, sign in with your subscription. The built-in
+local providers use a server URL without a key.
 
 <Tip title="Anything else">
 
@@ -43,8 +45,9 @@ tools, so pick models that support them.
 
 ## Default model
 
-New bots start on the workspace's default model, shown under **Defaults →
-Default for new bots**. Each bot can move to another model in its own settings.
+The workspace's default is selected when you make a bot. You can change the
+default under **Defaults → Default for new bots**, and choose another model for
+a bot when you make it or in its settings.
 
 ## System model
 
@@ -54,14 +57,15 @@ when the bot in it has no model of its own. An admin picks it under
 beside each bot.
 
 Both this and the default model start on the first model you switch on, which
-is the one you pick while setting up the workspace. After that there is always one of each:
-a model either of them uses cannot be switched off, and its provider cannot be
-switched off or removed, until you choose another.
+is the one you pick while setting up the workspace. If you switch off a model
+or switch off or disconnect its provider, choose a replacement for each
+affected default in the same dialog. If there is no replacement, switch on
+another model first.
 
 ## Models on your own machine
 
-Ollama, LM Studio, llama.cpp and vLLM run on your own hardware, so your messages
-never leave it.
+You can run a model on your own hardware with Ollama, LM Studio, llama.cpp or
+vLLM. Sugabots sends that model's requests to the server URL you give it.
 
 <Careful title="Local addresses in production">
 

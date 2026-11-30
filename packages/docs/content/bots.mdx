@@ -23,9 +23,10 @@ Owners, admins and editors can make bots. You choose:
 - **Public** or **personal**: who can talk to it. You choose once: it can't be
   changed afterwards. See [below](#public-and-personal).
 
-A new bot starts on the workspace's [default model](/docs/models#default-model).
-If there's none, connect one in **Settings → Models** first. Bots can't think
-without one.
+The workspace's [default model](/docs/models#default-model) is selected when
+you make a bot. You can pick another model that is switched on. If none are
+available, an admin can connect a provider and switch on a model in
+**Settings → Models**.
 
 A new bot is pinned to your sidebar, and opens in a setup chat: it interviews
 you about the work it's for, then asks you to approve the instructions it wrote
@@ -60,7 +61,9 @@ chats hold what it found with your permissions.
 
 ## Tell it what to do
 
-Its creator, the owner and admins can change a bot's settings:
+A bot's creator can change its settings if they're an owner, admin or editor.
+You can change your own Personal Assistant's settings whatever your role.
+The owner and admins can also change the settings of a public bot.
 
 | Setting | What it's for |
 | --- | --- |
@@ -93,7 +96,13 @@ Never book anything without asking first.
 The sidebar shows the bots you've pinned, under your
 [Personal Assistants](#personal-assistants). The rest of the workspace's
 bots are a browse away. Pin or unpin any bot you can see, but your Personal
-Assistants, which always sit at the top.
+Assistants, which always sit at the top. On a wider screen, drag the
+sidebar's edge to make it wider or narrower.
+
+A bot's or project's row shows an alert if an automation is on and its latest
+run failed, or if it paused itself after failures. A successful run or pausing
+it by hand clears the alert. If the bot or the project's lead bot has no model
+or its model is switched off, the alert names that too.
 
 ## Personal Assistants
 

@@ -16,9 +16,10 @@ leads, so they run on its own computer with its own connectors. They're in the
 bot's **Automations**.
 
 Whoever may change the project makes and changes its automations, and switches
-them on or off: for the own automations of a bot members made, its creator, the
-owner and admins; for a project members made, the owner and admins. Anyone in the
-project, or who can talk to the bot, can see them and, except viewers, choose
+them on or off. In a project members made, that's the owner and admins. For a
+public bot's own automations, its creator can do this too, unless they're a
+viewer. Anyone in the project or who can talk to the public bot can see its
+automations. Owners, admins and editors who can see them can choose
 **Start a run**.
 
 A [personal bot](/docs/bots#public-and-personal)'s automations, a
@@ -65,8 +66,8 @@ When something needs a member to act or decide, the bot mentions them, which
 notifies them. Unless the instructions say who, that's whoever made the
 automation and whoever started the run.
 
-When there's nothing worth telling anyone, such as an order that needed no
-thank-you, the bot posts nothing, and the run shows it had nothing to report.
+The bot can finish without a reply. If it also wrote no files, the run
+shows it had nothing to report.
 
 A run you open from the sidebar's **Automation runs**, a notification or
 **Approvals** opens the automation feed at that run.
@@ -80,10 +81,10 @@ of your choosing, or at several. Have a go:
 
 <RoutineBuilder />
 
-A routine uses the timezone of whoever created the automation, or the
-workspace's when a bot set it up. If Sugabots was down when a run was due, it
-does one catch-up run rather than all the missed ones, and an automation never
-runs twice at the same time.
+A routine uses your browser's time zone when you add it, or the workspace's
+when a bot sets it up. If Sugabots was down when a routine was due, only that
+routine's latest missed run starts. An automation never runs twice at the same
+time.
 
 ## Ask the bot
 
@@ -91,7 +92,7 @@ Whoever manages a project's automations can also ask a bot in one of its
 chats: "check in with me every morning at 9" or "move the inbox sweep to 10".
 In its own chats, that's the bot's own automations; in a project's chat, the
 project's, which the project's lead bot runs. It sets up, changes or pauses
-their routines, in the workspace's timezone, and links to the automation in its
+their routines, in the workspace's time zone, and links to the automation in its
 reply. Once an automation has more than one routine or trigger, its routine is
 changed in settings. Anyone in the project can ask what automations it has.
 Webhooks, and deleting an automation, stay in **Automations**.
@@ -221,11 +222,13 @@ and let the bot spot the repeat from the alert itself.
 
 ## Runs
 
-Each run has a chat of its own with everything the bot did, and shows in the
-automation feed as a line like "Morning inbox sweep ran". A posted
-result links back to its run, under the message. A run that fails or is
-stopped posts nothing; its line says what happened. If a run needs an
-[approval](/docs/tools-and-approvals), only whoever manages the bot doing the
-run, and can see its chat, can answer it: the bot's creator, if they're in the
-project and not a viewer, the owner or an admin; for a personal bot, its
-creator alone, even a viewer. See [who can answer](/docs/tools-and-approvals#who-can-answer).
+Each run has a chat of its own. In the automation feed, open the **Worked for**
+line over a result or run status to see the bot's work.
+A run that failed or ended early shows what happened.
+
+After two failed runs in a row, the automation pauses itself. Its routines
+and triggers wait until you resume it. While the automation is failing, you
+can choose **Retry** on its latest failed run if you can start runs.
+
+If a run waits for an [approval](/docs/tools-and-approvals), see
+[who can answer](/docs/tools-and-approvals#who-can-answer).

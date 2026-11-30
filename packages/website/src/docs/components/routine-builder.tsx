@@ -83,7 +83,7 @@ export function RoutineBuilder() {
 								aria-pressed={pickedDays.includes(day)}
 								onClick={() => toggleDay(day)}
 								className={cn(
-									"size-8 rounded-full text-xs font-bold transition-colors",
+									"size-8 rounded-full text-xs font-semibold transition-colors",
 									pickedDays.includes(day)
 										? "bg-brand text-brand-foreground"
 										: "bg-muted text-muted-foreground",
@@ -118,7 +118,7 @@ export function RoutineBuilder() {
 			<div className="flex items-center gap-3 px-5 py-4">
 				<BotAvatar size="lg" {...bot.avatar} />
 				<div className="flex flex-col">
-					<span className="font-bold">Morning inbox sweep</span>
+					<span className="font-semibold">Morning inbox sweep</span>
 					<span className="text-sm text-muted-foreground">
 						{bot.name} · {describeRoutine(repeat, pickedDays, hour)}
 					</span>

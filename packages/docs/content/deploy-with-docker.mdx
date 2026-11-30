@@ -8,7 +8,8 @@ with other members, host it somewhere they can reach over HTTPS, and set up
 email so they receive their invitations.
 
 Sugabots is a single Docker image, `ghcr.io/nitrictech/sugabots`, that serves
-both the web app and the API. It stores everything in PostgreSQL 18.
+both the web app and the API. It uses PostgreSQL 18. Files go in the database
+by default, or you can keep them [on a volume](#files-on-a-volume).
 
 ## Requirements
 

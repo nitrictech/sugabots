@@ -9,9 +9,9 @@ by yourself.
 
 <Tip title="Setting it up for a team?">
 
-Other members can't reach a server on your computer, and its emails only
-go to its logs. To work with others, host Sugabots somewhere they can reach, with
-email set up: [Deploy with Docker](/docs/deploy-with-docker) covers that.
+This setup uses a localhost address and prints emails to its logs. To work
+with others, host Sugabots somewhere they can reach and set up email. See
+[Deploy with Docker](/docs/deploy-with-docker).
 
 </Tip>
 
@@ -53,8 +53,8 @@ docker compose version
 2. Say hello
 
    Open [http://localhost:3000](http://localhost:3000) and create your account.
-   You're the first one in, so the server is yours. Emails, such as your
-   verification link, are printed in the logs:
+   A new server lets you create its first account. You own the workspace you
+   create. Any emails Sugabots sends are printed in the logs:
 
    ```sh
    cd sugabots
@@ -101,5 +101,5 @@ run `docker compose up -d`.
 
 ## Next
 
-Your workspace is empty. [Set up your first workspace](/docs/first-workspace)
-to connect a model and meet your first bot.
+[Set up your first workspace](/docs/first-workspace) to connect a model and
+meet your first bot.

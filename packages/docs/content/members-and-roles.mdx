@@ -28,8 +28,8 @@ Invitations expire after two days. Anyone who joins gets their own
 ### Referral links
 
 On a server whose `SIGNUP_MODE` is `referral`, everyone has a link that
-lets somebody new make an account. Find yours in **Settings → Profile** under
-**Share your referral link**. Whoever signs up with it sets up a workspace of their own;
+lets somebody new make an account. In **Settings**, open **General** under
+**You**, then find **Share your referral link**. Whoever signs up with it sets up a workspace of their own;
 it doesn't add them to yours.
 
 The link keeps working until you choose **Reset link**, which replaces it and
@@ -58,6 +58,11 @@ Open a member in **Settings → Members** to change their role or remove them.
 Removing someone takes away their access to the workspace and every project in
 it. Their Personal Assistants and their chats are deleted, but the projects and
 other bots they made stay, and their personal bots' automations are switched off.
+
+When someone leaves or is removed, Sugabots signs out the connectors they
+signed into and uninstalls any GitHub app they installed on their own GitHub
+account. If a model provider still uses their subscription sign-in, they
+can't leave or be removed until the provider uses another sign-in or a key.
 
 The owner can't be removed or lose their role, and can't leave. To hand the
 workspace on, the owner opens another member in **Settings → Members** and makes

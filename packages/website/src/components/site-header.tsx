@@ -32,10 +32,8 @@ const colours = {
 interface SiteHeaderProps {
 	/** Where its clicks are counted as coming from. */
 	placement: CallToActionPlacement;
-	/** The page is in the docs, where the badge stands in for the Docs link. */
+	/** The page is in the docs, which marks the Docs link as the current section. */
 	inDocs?: boolean;
-	/** A label beside the logo, linking to the section's start: Docs, in the docs. */
-	badge?: { label: string; href: string };
 	/** Where the logo leads: the top of the page, on the landing page. */
 	homeHref?: string;
 	/** What the menu button opens on small screens, in place of the site's links: the docs' page list. */
@@ -43,13 +41,7 @@ interface SiteHeaderProps {
 }
 
 /** Every page's header: the logo, Docs, and the calls to action, with a line under it. */
-export function SiteHeader({
-	placement,
-	inDocs = false,
-	badge,
-	homeHref = "/",
-	menu,
-}: SiteHeaderProps) {
+export function SiteHeader({ placement, inDocs = false, homeHref = "/", menu }: SiteHeaderProps) {
 	const track = (cta: Parameters<typeof trackCallToActionClick>[0]) => () =>
 		trackCallToActionClick(cta, placement);
 	const iconButton = cn(
@@ -67,32 +59,22 @@ export function SiteHeader({
 					siteColumn,
 				)}
 			>
-				<div className="flex items-center gap-2.5">
-					<a href={homeHref} className={cn("flex items-center gap-2.5", colours.text)}>
-						<SugabotsMark className="size-7.5" />
-						<span className="text-lg font-bold tracking-normal">Sugabots</span>
-					</a>
-					{badge && (
-						<a
-							href={badge.href}
-							className="rounded-full bg-secondary px-2.5 py-0.5 text-sm font-bold text-secondary-foreground"
-						>
-							{badge.label}
-						</a>
+				<a href={homeHref} className={cn("flex items-center gap-2.5", colours.text)}>
+					<SugabotsMark className="size-7.5" />
+					<span className="text-lg font-bold tracking-normal">Sugabots</span>
+				</a>
+				<a
+					href={siteLinks.docs}
+					onClick={track("docs")}
+					aria-current={inDocs ? "page" : undefined}
+					className={cn(
+						"ml-3 hidden rounded-lg px-3 py-2 text-sm font-medium lg:block",
+						colours.link,
+						inDocs && "text-foreground",
 					)}
-				</div>
-				{!inDocs && (
-					<a
-						href={siteLinks.docs}
-						onClick={track("docs")}
-						className={cn(
-							"ml-3 hidden rounded-lg px-3 py-2 text-sm font-medium lg:block",
-							colours.link,
-						)}
-					>
-						Docs
-					</a>
-				)}
+				>
+					Docs
+				</a>
 				<span className="flex-1" />
 				<div className="flex items-center gap-1.5">
 					<a

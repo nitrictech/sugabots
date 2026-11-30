@@ -25,7 +25,7 @@ export interface Heading {
 
 export interface DocPage extends Frontmatter {
 	slug: string;
-	group: Pick<DocGroup, "title" | "tone">;
+	group: Pick<DocGroup, "title">;
 	bot: AvatarParts;
 	Content: MDXContent;
 	headings: readonly Heading[];
@@ -80,7 +80,7 @@ function loadPages(): DocPage[] {
 				title,
 				description,
 				slug,
-				group: { title: group.title, tone: group.tone },
+				group: { title: group.title },
 				bot,
 				Content: module.default,
 				headings: secondLevelHeadings(body),

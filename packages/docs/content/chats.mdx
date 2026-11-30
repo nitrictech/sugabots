@@ -16,14 +16,20 @@ There are two places to chat:
 Members talk to each other in a project's chats: there are no chats
 between members alone.
 
-Anyone in a chat can mark it resolved once its work is finished: it moves
-to the Resolved list at the foot of the sidebar, and opens again when
-someone posts in it or it is reopened.
+Owners, admins and editors can mark a chat they can see resolved once its
+work is finished. Viewers can mark chats with their own Personal Assistants
+resolved. A resolved chat moves to **Resolved**
+at the foot of the sidebar. It reopens when someone writes in it or chooses
+to reopen it.
+
+In a bot's or project's sidebar, a chat with a waiting approval for you or
+an unread mention of you stays in its usual place in **Chats**. A waving hand and **Needs you**
+appear where the row would otherwise say **Working**.
 
 ## Who answers?
 
-Every project has a **lead bot**, and the same rule picks who answers in every
-chat:
+Every project has a **lead bot**. In the project's chats and in a bot's own
+chats, the first rule that fits picks who answers:
 
 - **Mention bots** in the project, and every bot you mention answers, all at once.
 - **Reply to a bot's message**, and that bot answers.
@@ -32,6 +38,9 @@ chat:
   otherwise reacts 👀 to show it read it. If the lead bot has no model, the
   message is posted without a bot reply.
 - **Otherwise** the lead bot answers.
+
+If a bot that must answer has no model or its model is switched off, the app
+holds your message until it has a model or you change who the message is for.
 
 Mentions of bots outside the project are ignored, so in a bot's own chats,
 where it's the only bot, only that bot can answer, by the same rule. Mentioning someone with `@` changes
@@ -63,9 +72,8 @@ what they said.
 </Chat>
 
 A bot asks for whoever it's answering: the bot it asks works with that
-member's access, and its tool calls are approved as any bot's in the chat
-are. In an automation's run, it works for the run, and the run ends once the
-bots it asked have answered.
+member's permissions in the project. In an automation's run, it works for
+the run. The first bot can use the replies before the run finishes.
 
 A few rules keep this from getting out of hand:
 
@@ -76,6 +84,14 @@ A few rules keep this from getting out of hand:
   nobody.
 - When the first bot picks up again, it can ask bots it hasn't asked yet, but
   not the same ones again.
+
+## Files in a reply
+
+When a bot shares a page or other file it wrote, the reply shows a card with
+a preview above a line such as "Page by Researcher". Select the line to open
+the file beside the chat on wider screens, or over it on a phone. With a file
+open beside the chat, the cards show just their lines. If a page came from outside an automation's run, choose
+**Load page** to see its preview.
 
 ## Notifications
 
@@ -94,7 +110,8 @@ You choose what you hear about:
 
 Unless you chose Nothing, you also hear when a bot can't finish its reply to
 you, and when a run of an automation you made or started fails. In **Settings →
-Notifications** you can turn the first off, and hear of every run or none.
+Notifications** you can turn the first off and choose whether to hear of
+every run of those automations, only failed ones, or none.
 
 Right-click a project in the sidebar to give it a level of its own, or to mute
 it, for good or, under **More options**, for a while, and right-click a bot to
