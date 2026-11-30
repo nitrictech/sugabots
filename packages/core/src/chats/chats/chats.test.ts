@@ -378,12 +378,10 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 		).toBe("Weekly digest");
 	});
 
-	it("marks an automation whose run failed until the member opens it after the run ends", async () => {
+	it("marks an automation whose run failed while it is failing, though the member has opened it", async () => {
 		const automation = await createAutomation("Overnight review", "Review it.");
 		const accepted = await automation.run();
 		const feed = await automation.openFeed();
-		// Opened while the run was still going, so before it failed.
-		await chats.markRead(feed.id);
 		const runError = userText`The reply took too long and was stopped.`;
 		await onDatabase((db) =>
 			db
@@ -401,8 +399,8 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 
 		expect(await failed()).toBe(1);
 		await chats.markRead(feed.id);
-		expect(await failed()).toBe(0);
-		// Seen, it is still failing until a run goes well.
+		// Seen, it is still failing until a run goes well, and still marked.
+		expect(await failed()).toBe(1);
 		expect((await chats.chats(botProjectId)).automations[0]?.status).toEqual({
 			failing: true,
 			latestRun: {

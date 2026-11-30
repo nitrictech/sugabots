@@ -70,11 +70,11 @@ import type { CanReadWorkspace } from "../../proofs/workspace-permissions.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { stateWithPendingPause } from "../automations/automation.ts";
 import {
+	automationFailing,
 	latestRunOf,
 	listStatusColumns,
 	resultPosted,
 	toListStatus,
-	unseenAutomationFailure,
 } from "../automations/execution.ts";
 import {
 	type CursorPoint,
@@ -227,7 +227,7 @@ export const make = Effect.gen(function* () {
 						chats.map(({ id }) => id),
 					);
 					const failed = yield* query((db) =>
-						failingAutomationsByProject(db, workspaceId, reach.reachesProject, memberId),
+						failingAutomationsByProject(db, workspaceId, reach.reachesProject),
 					);
 					const projects: Record<string, AttentionMark> = {};
 					for (const { id, projectId } of chats) {
@@ -861,14 +861,14 @@ function spokenText(reply: Reply): string {
 
 /**
  * The projects `reachesProject` reaches, bots' default projects included,
- * with automations failing that `memberId` has not opened since, and how many
- * each has.
+ * with automations failing, and how many each has. A failing automation is
+ * counted until it is set right, however often it has been looked at, as an
+ * owner with no model is marked until one is chosen.
  */
 const failingAutomationsByProject = Effect.fn("ChatView.failingAutomationsByProject")(function* (
 	db: Executor,
 	workspaceId: string,
 	reachesProject: ReachesProjectSql,
-	memberId: string,
 ) {
 	const rows = yield* db
 		.select({ projectId: automation.projectId, count: sql<number>`count(*)::int` })
@@ -878,7 +878,7 @@ const failingAutomationsByProject = Effect.fn("ChatView.failingAutomationsByProj
 				eq(automation.workspaceId, workspaceId),
 				isNull(automation.deletedAt),
 				reachesProject(automation.projectId),
-				unseenAutomationFailure(memberId),
+				automationFailing(),
 			),
 		)
 		.groupBy(automation.projectId);

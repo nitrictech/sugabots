@@ -6,7 +6,7 @@ import { useRef } from "react";
 import { botLink } from "@/lib/links.ts";
 import { countOf } from "@/lib/name-list.ts";
 import { OWNER_MARK_SIZE_PX, ownerMarkTransition } from "@/lib/owner-mark.ts";
-import { useOwnerProblems } from "@/lib/owner-pages.ts";
+import { problemsLabel, useOwnerProblems } from "@/lib/owner-pages.ts";
 import { useHideSidebar } from "@/lib/sidebar-hidden.tsx";
 import { MutedMark, NotificationsContextMenu } from "@/screens/NotificationLevelMenu.tsx";
 import { TurnTakingAvatar } from "@/shell/Bot.tsx";
@@ -35,8 +35,7 @@ export function SidebarBot({
 	const { bot, unreadMessages, needsApproval, failedAutomations } = standing;
 	const face = useRef<LivelyFace>(null);
 	const hideSidebar = useHideSidebar();
-	const problems = useOwnerProblems({ bot }, failedAutomations > 0);
-	const problem = problems.settings ?? problems.automations;
+	const problem = problemsLabel(useOwnerProblems({ bot }, failedAutomations > 0));
 	const attention = hasNews(standing);
 	const notificationPlace = { kind: "bot", id: bot.id } as const;
 	return (

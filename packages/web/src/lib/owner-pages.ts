@@ -76,6 +76,17 @@ export function useOwnerProblems(owner: ResourceOwner, automationFailed: boolean
 	};
 }
 
+/**
+ * What an owner's alert in the sidebar says: every problem it has, its
+ * settings' first, so a failing automation shows as a missing model does.
+ */
+export function problemsLabel(problems: OwnerProblems): string | undefined {
+	const named = [problems.settings, problems.automations].filter(
+		(problem) => problem !== undefined,
+	);
+	return named.length > 0 ? named.join(". ") : undefined;
+}
+
 function settingsProblem(
 	owner: ResourceOwner,
 	lead: Bot | undefined,
