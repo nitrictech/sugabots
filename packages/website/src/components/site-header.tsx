@@ -29,11 +29,17 @@ const colours = {
 	),
 };
 
+/** The parts of the site the header links to, beside the logo. */
+const SECTIONS = [
+	{ name: "docs", label: "Docs", href: siteLinks.docs, cta: "docs" },
+	{ name: "blog", label: "Blog", href: siteLinks.blog, cta: "blog" },
+] as const;
+
 interface SiteHeaderProps {
 	/** Where its clicks are counted as coming from. */
 	placement: CallToActionPlacement;
-	/** The page is in the docs, which marks the Docs link as the current section. */
-	inDocs?: boolean;
+	/** The part of the site the page is in, whose link the header marks: the docs or the blog. */
+	section?: "docs" | "blog";
 	/** Where the logo leads: the top of the page, on the landing page. */
 	homeHref?: string;
 	/** What the menu button opens on small screens, in place of the site's links: the docs' page list. */
@@ -43,13 +49,7 @@ interface SiteHeaderProps {
 }
 
 /** Every page's header: the logo, Docs, and the calls to action, with a line under it. */
-export function SiteHeader({
-	placement,
-	inDocs = false,
-	homeHref = "/",
-	menu,
-	search,
-}: SiteHeaderProps) {
+export function SiteHeader({ placement, section, homeHref = "/", menu, search }: SiteHeaderProps) {
 	const track = (cta: Parameters<typeof trackCallToActionClick>[0]) => () =>
 		trackCallToActionClick(cta, placement);
 	const iconButton = cn(
@@ -71,18 +71,23 @@ export function SiteHeader({
 					<SugabotsMark className="size-8" />
 					<span className="text-lg font-bold tracking-normal">Sugabots</span>
 				</a>
-				<a
-					href={siteLinks.docs}
-					onClick={track("docs")}
-					aria-current={inDocs ? "page" : undefined}
-					className={cn(
-						"ml-3 hidden rounded-lg px-3 py-2 text-sm font-medium lg:block",
-						colours.link,
-						inDocs && "text-foreground",
-					)}
-				>
-					Docs
-				</a>
+				<div className="ml-3 hidden items-center gap-1 lg:flex">
+					{SECTIONS.map(({ label, href, cta, name }) => (
+						<a
+							key={name}
+							href={href}
+							onClick={track(cta)}
+							aria-current={section === name ? "page" : undefined}
+							className={cn(
+								"rounded-lg px-3 py-2 text-sm font-medium",
+								colours.link,
+								section === name && "text-foreground",
+							)}
+						>
+							{label}
+						</a>
+					))}
+				</div>
 				{search ? (
 					<div className="flex flex-1 justify-end lg:justify-center lg:px-4">{search}</div>
 				) : (
@@ -159,13 +164,16 @@ function SiteMenu({
 						colours.panel,
 					)}
 				>
-					<a
-						href={siteLinks.docs}
-						onClick={close(track("docs"))}
-						className={cn("rounded-lg px-3 py-2.5 font-medium", colours.link)}
-					>
-						Docs
-					</a>
+					{SECTIONS.map(({ label, href, cta, name }) => (
+						<a
+							key={name}
+							href={href}
+							onClick={close(track(cta))}
+							className={cn("rounded-lg px-3 py-2.5 font-medium", colours.link)}
+						>
+							{label}
+						</a>
+					))}
 					<a
 						href={siteLinks.waitlist}
 						onClick={close(track("waitlist"))}

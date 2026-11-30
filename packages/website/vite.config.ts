@@ -98,6 +98,7 @@ export default defineConfig({
 			pages: [
 				{ path: "/" },
 				{ path: "/docs" },
+				{ path: "/blog" },
 				{
 					path: NOT_FOUND_PAGE_PATH,
 					prerender: { headers: { [NOT_FOUND_PRERENDER_HEADER]: "true" } },

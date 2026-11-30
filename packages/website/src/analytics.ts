@@ -26,7 +26,7 @@ export function startAnalytics() {
 }
 
 /** A call to action whose clicks are counted. */
-export type CallToAction = "self_host" | "waitlist" | "docs" | "github" | "discord";
+export type CallToAction = "self_host" | "waitlist" | "docs" | "blog" | "github" | "discord";
 
 /** Where on the site a call to action sits. */
 export type CallToActionPlacement =
@@ -35,6 +35,7 @@ export type CallToActionPlacement =
 	| "plans"
 	| "footer"
 	| "docs_header"
+	| "blog_header"
 	| "not_found_header";
 
 /** Counts a click on a call to action, when analytics is running. */

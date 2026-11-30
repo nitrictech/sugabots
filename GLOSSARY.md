@@ -240,6 +240,7 @@ These identifiers keep their spelling for compatibility. Migrations, and the tes
 |---|---|---|
 | Migration names and SQL | `packages/core/drizzle/` | Migrations are history: each names the tables as they were when it ran. |
 | `sugabots-sandbox` | `packages/contracts/src/computer-providers.ts`, `docker/computer/Dockerfile`, the computer publishing workflows in `.github/workflows/`, and `build:computer` in `package.json`. | The published computer image and E2B template keep the names that registries, workspace settings and E2B accounts already reference. |
+| Retired words, and people, in blog posts | `packages/website/content/blog/` | A post tells readers what changed, so it names what was retired, such as pods and channels, beside what replaced them. It also talks about people in general, not only a workspace's members. |
 | `PROVIDER_AUTHORITY=sandbox-provider` | `docker/computer/sugabots-desktop` | Persisted browser profiles use this certificate name. The desktop script uses the same name to remove the previous certificate before trusting its replacement. |
 | `resume` | `packages/core/src/chats/turns/requests.ts` | Stored turn workflow payloads use this name for a hand-back, so a workflow can resume after an upgrade. |
 | `/workspace/threads` and `/workspace/agents` | Computer folder upgrade | Existing work is moved from these paths the first time it is used after upgrading. |
