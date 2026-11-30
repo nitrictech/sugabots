@@ -1,5 +1,4 @@
 import type { AvatarParts } from "@sugabots/avatars";
-import type { AccentTone } from "@/components/accent";
 
 /** A page's place in the docs: its file in `packages/docs/content/`, and the bot that hosts it. */
 interface DocLink {
@@ -9,7 +8,6 @@ interface DocLink {
 
 export interface DocGroup {
 	title: string;
-	tone: AccentTone;
 	/** What the group covers, said on the docs home. */
 	summary: string;
 	pages: readonly DocLink[];
@@ -19,7 +17,6 @@ export interface DocGroup {
 export const docGroups: readonly DocGroup[] = [
 	{
 		title: "Start here",
-		tone: "emerald",
 		summary: "What Sugabots is, how to run it, and your first bot.",
 		pages: [
 			{ slug: "introduction", bot: { color: "green", eyes: "pill" } },
@@ -29,7 +26,6 @@ export const docGroups: readonly DocGroup[] = [
 	},
 	{
 		title: "How it works",
-		tone: "sky",
 		summary: "The pieces of a workspace, and how members and bots use them together.",
 		pages: [
 			{ slug: "bots", bot: { color: "orange", eyes: "dot" } },
@@ -46,7 +42,6 @@ export const docGroups: readonly DocGroup[] = [
 	},
 	{
 		title: "Run it yourself",
-		tone: "orange",
 		summary: "Keep a server up to date, or host it for your team.",
 		pages: [
 			{ slug: "run-and-update", bot: { color: "orange", eyes: "pill" } },
@@ -56,7 +51,6 @@ export const docGroups: readonly DocGroup[] = [
 	},
 	{
 		title: "Reference",
-		tone: "purple",
 		summary: "Every setting, in one place.",
 		pages: [{ slug: "configuration", bot: { color: "purple", eyes: "square" } }],
 	},

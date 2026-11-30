@@ -4,9 +4,9 @@ export const siteColumn = "mx-auto w-full max-w-site px-5 sm:px-8";
 /** How far below the header every page's opening starts. */
 export const pageTop = "pt-12 sm:pt-16";
 
-/** The heading a page opens with, such as the docs home's. */
+/** The heading a page opens with, as the landing page's opens: the docs home's, and not found's. */
 export const pageHeading =
-	"text-5xl leading-14 font-black tracking-tight text-balance sm:text-6xl sm:leading-16";
+	"max-w-205 text-4xl md:text-6xl lg:text-7xl/none font-bold tracking-tight text-balance";
 
 /** The paragraph under a page's opening heading. */
-export const pageIntro = "max-w-2xl text-muted-foreground text-pretty sm:text-lg";
+export const pageIntro = "max-w-140 text-lg lg:text-xl/normal text-pretty text-muted-foreground";

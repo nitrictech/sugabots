@@ -237,9 +237,7 @@ export function CompactionDemo() {
 }
 
 function PanelTitle({ children }: { children: string }) {
-	return (
-		<h3 className="text-xs font-bold tracking-wide text-muted-foreground uppercase">{children}</h3>
-	);
+	return <h3 className="text-xs font-medium text-muted-foreground">{children}</h3>;
 }
 
 /** The chat as members see it: every message, however long it gets. */

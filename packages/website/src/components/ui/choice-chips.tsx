@@ -1,19 +1,20 @@
 import { cva } from "class-variance-authority";
 import { cn } from "cn";
 
-const chip = cva("rounded-full border-2 text-sm font-semibold transition-colors", {
+/** Drawn as the landing page's buttons: the picked one as its primary, the rest as its secondary. */
+const chip = cva("rounded-lg border text-sm font-medium transition-colors duration-150", {
 	variants: {
 		tone: {
-			neutral: "px-3 py-0.5",
+			neutral: "px-3 py-1",
 			// A size up, for the one choice a demo is about.
-			brand: "px-3.5 py-1",
+			brand: "px-3.5 py-1.5",
 		},
-		picked: { true: "", false: "border-input text-muted-foreground hover:text-foreground" },
+		picked: {
+			true: "border-landing-text bg-landing-text text-landing-page",
+			false:
+				"border-landing-control text-landing-secondary hover:border-landing-control-hover hover:text-landing-text-strong",
+		},
 	},
-	compoundVariants: [
-		{ tone: "neutral", picked: true, className: "border-foreground bg-foreground text-background" },
-		{ tone: "brand", picked: true, className: "border-brand bg-brand text-brand-foreground" },
-	],
 });
 
 interface ChoiceChipsProps<T extends string> {

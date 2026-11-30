@@ -1,16 +1,12 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { ArrowRightIcon } from "lucide-react";
 import { motion } from "motion/react";
-import { accentText } from "@/components/accent";
 import { BotAvatar } from "@/components/bot-avatar";
-import { BotCrowd } from "@/components/bot-crowd";
-import { Emphasis } from "@/components/emphasis";
 import { Reveal, RevealItem, riseIn } from "@/components/reveal";
 import { SiteFooter } from "@/components/site-footer";
-import { buttonVariants } from "@/components/ui/button";
 import { type DocGroup, docGroups } from "@/docs/nav";
 import { docPages, findDocPage } from "@/docs/pages";
+import { callToAction } from "@/landing/call-to-action";
 import { pageHeading, pageIntro, pageTop, siteColumn } from "@/layout";
 import { docsMeta } from "@/site-meta";
 
@@ -26,22 +22,17 @@ export const Route = createFileRoute("/docs/")({
 	component: DocsHome,
 });
 
+/** A group of pages: its title and what it covers, over a card for each page, as the landing page's sections are laid out. */
 function GroupSection({ group }: { group: DocGroup }) {
 	return (
-		<section className="flex flex-col gap-5 border-t py-12">
-			<p
-				className={cn(
-					"flex items-center gap-2 text-sm font-semibold",
-					accentText({ tone: group.tone }),
-				)}
-			>
-				<span className="size-2 rounded-full bg-current" />
-				{group.title}
-			</p>
-			<p className="max-w-2xl text-2xl font-extrabold tracking-tight text-balance">
-				{group.summary}
-			</p>
-			<Reveal className="grid gap-3 pt-2 sm:grid-cols-2 lg:grid-cols-3">
+		<section className="flex flex-col gap-8 pt-24 sm:pt-32">
+			<div className="flex max-w-160 flex-col gap-3">
+				<h2 className="text-3xl lg:text-4xl/none font-bold tracking-tight text-balance">
+					{group.title}
+				</h2>
+				<p className="text-base/normal text-pretty text-muted-foreground">{group.summary}</p>
+			</div>
+			<Reveal className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
 				{group.pages.map(({ slug, bot }) => {
 					const page = findDocPage(slug);
 					if (!page) return null;
@@ -50,16 +41,16 @@ function GroupSection({ group }: { group: DocGroup }) {
 							<Link
 								to="/docs/$slug"
 								params={{ slug }}
-								className="group flex h-full items-start gap-4 rounded-3xl bg-card p-5 ring-1 ring-foreground/10 transition hover:-translate-y-0.5 hover:shadow-lg"
+								className="group flex h-full flex-col gap-5 rounded-3xl border border-landing-frame bg-landing-card p-6 transition-colors hover:border-landing-control hover:bg-landing-raised"
 							>
 								<BotAvatar
 									size="lg"
 									{...bot}
 									className="transition-transform group-hover:-rotate-8 group-hover:scale-110"
 								/>
-								<span className="flex flex-col gap-1">
-									<span className="text-lg font-bold">{page.title}</span>
-									<span className="text-sm text-muted-foreground text-pretty">
+								<span className="flex flex-col gap-2">
+									<span className="text-xl/tight font-semibold">{page.title}</span>
+									<span className="text-sm/normal text-pretty text-muted-foreground">
 										{page.description}
 									</span>
 								</span>
@@ -76,26 +67,27 @@ function DocsHome() {
 	const [firstPage] = docPages;
 	return (
 		<>
-			<main className={siteColumn}>
-				<section className={cn(pageTop, "pb-14")}>
-					<Reveal delay={0.1} className="flex flex-col gap-5">
-						<BotCrowd />
+			<main className={cn(siteColumn, "pb-24")}>
+				<section className={pageTop}>
+					<Reveal delay={0.1} className="flex flex-col items-start gap-7">
 						<motion.h1 variants={riseIn} className={pageHeading}>
-							<span className={accentText({ tone: "emerald" })}>Learn</span> Sugabots.
+							Learn Sugabots.
 						</motion.h1>
 						<motion.p variants={riseIn} className={pageIntro}>
-							Everything you need to set up a workspace, fill it with <Emphasis>members</Emphasis>{" "}
-							and <Emphasis>bots</Emphasis>, and keep it running.
+							Everything you need to set up a workspace, fill it with members and bots, and keep it
+							running.
 						</motion.p>
 						{firstPage && (
-							<RevealItem className="flex flex-wrap gap-3">
+							<RevealItem className="mt-1 flex flex-wrap gap-3">
+								<Link to="/docs/$slug" params={{ slug: firstPage.slug }} className={callToAction()}>
+									Start with the basics
+								</Link>
 								<Link
 									to="/docs/$slug"
-									params={{ slug: firstPage.slug }}
-									className={buttonVariants({ size: "lg" })}
+									params={{ slug: "quickstart" }}
+									className={callToAction({ variant: "secondary" })}
 								>
-									Start with the basics
-									<ArrowRightIcon data-icon="inline-end" />
+									Run it yourself
 								</Link>
 							</RevealItem>
 						)}

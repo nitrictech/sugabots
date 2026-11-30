@@ -22,10 +22,14 @@ admins and editors who can talk to it can resolve or reopen a chat. Viewers can
 do this in chats with their own Personal Assistants. Resolved chats are listed at the
 foot of the sidebar.
 
+In a bot's or project's sidebar, a chat with a waiting approval for you or
+an unread mention of you stays in its usual place in **Chats**. A waving hand and **Needs you**
+appear where the row would otherwise say **Working**.
+
 ## Who answers?
 
-Every project has a **lead bot**, and the same rule picks who answers in every
-chat:
+Every project has a **lead bot**. In the project's chats and in a bot's own
+chats, the first rule that fits picks who answers:
 
 - **Mention bots** in the project, and every bot you mention answers, all at once.
 - **Reply to a bot's message**, and that bot answers.
@@ -69,9 +73,8 @@ what they said.
 </Chat>
 
 A bot asks for whoever it's answering: the bot it asks works with that
-member's access, and its tool calls are approved as any bot's in the chat
-are. In an automation's run, it works for the run, and the run ends once the
-bots it asked have answered.
+member's permissions in the project. In an automation's run, it works for
+the run. The first bot can use the replies before the run finishes.
 
 A few rules keep this from getting out of hand:
 
@@ -108,6 +111,13 @@ You can interrupt a reply if you asked for it, or if you can manage the
 project the chat is in. For an automation's run, those who can approve the
 run's tool calls can interrupt it too.
 
+## Files in a reply
+
+When a bot shares a page or other file it wrote, the reply shows a card with
+a preview above a line such as "Page by Researcher". Select the line to open
+the file beside the chat on wider screens, or over it on a phone. With a file
+open beside the chat, the cards show just their lines.
+
 ## Working on a computer
 
 The workspace needs an enabled computer provider, and the bot needs
@@ -142,7 +152,8 @@ You choose what you hear about:
 
 Unless you chose Nothing, you also hear when a bot can't finish its reply to
 you, and when a run of an automation you made or started fails. In **Settings →
-Notifications** you can turn the first off, and hear of every run or none.
+Notifications** you can turn the first off and choose whether to hear of
+every run of those automations, only failed ones, or none.
 
 Right-click a project in the sidebar to give it a level of its own, or to mute
 it, for good or, under **More options**, for a while, and right-click a bot to

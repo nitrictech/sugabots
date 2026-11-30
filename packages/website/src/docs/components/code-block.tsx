@@ -35,7 +35,7 @@ export function CodeBlock({
 	}
 
 	return (
-		<figure className="group/code my-6 overflow-hidden rounded-2xl bg-card ring-1 ring-foreground/10">
+		<figure className="group/code my-6 overflow-hidden rounded-2xl border border-landing-frame bg-landing-card">
 			<figcaption className="flex h-10 items-center gap-3 border-b px-4 text-xs font-semibold text-muted-foreground">
 				{isShell && (
 					<span className="flex gap-1.5" aria-hidden>

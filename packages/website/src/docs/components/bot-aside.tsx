@@ -1,4 +1,4 @@
-import { type AvatarParts, botColorVariables } from "@sugabots/avatars";
+import type { AvatarParts } from "@sugabots/avatars";
 import type { ReactNode } from "react";
 import { BotAvatar } from "@/components/bot-avatar";
 import { RevealItem } from "@/components/reveal";
@@ -16,11 +16,8 @@ function BotAside({ bot, label, children }: BotAsideProps) {
 			<RevealItem variant="pop" initial="hidden" whileInView="visible" viewport={{ once: true }}>
 				<BotAvatar {...bot} className="mt-1" />
 			</RevealItem>
-			<div
-				style={botColorVariables(bot.color)}
-				className="min-w-0 flex-1 rounded-3xl rounded-tl-md bg-(--bot-tint) px-5 py-3 text-(--bot-text) [&_code]:bg-(--bot-text)/10 [&>p]:my-2 [&>p]:text-inherit"
-			>
-				<p className="text-xs font-bold tracking-wide uppercase opacity-70">{label}</p>
+			<div className="min-w-0 flex-1 rounded-3xl rounded-tl-md border border-landing-frame bg-landing-bubble px-5 py-3 text-foreground [&>p]:my-2 [&>p]:text-inherit">
+				<p className="text-xs font-medium text-muted-foreground">{label}</p>
 				{children}
 			</div>
 		</aside>

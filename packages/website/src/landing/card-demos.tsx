@@ -128,40 +128,37 @@ export function ApprovalDemo() {
 	);
 }
 
-/** The bots' exchange. */
+/** The bots' exchange, in the chat Gary asked in. */
 const collaborationMessages: readonly { from: ChatBot; time: string; text: string }[] = [
 	{
 		from: cast.growthDesk,
 		time: "6:08",
-		text: "Can Brightwater have 25% off the annual tier and still clear our margin?",
+		text: "@pricing-analyst can Brightwater have 25% off the annual tier and still clear our margin?",
 	},
 	{
 		from: cast.pricingAnalyst,
 		time: "6:09",
 		text: "Yes: $36 a seat is a 72% margin. I’ve drafted quote Q-1182.",
 	},
-	{ from: cast.growthDesk, time: "6:09", text: "Thanks. Taking it back to Gary." },
+	{ from: cast.growthDesk, time: "6:09", text: "Thanks. @gary-lum, Q-1182 is ready to send." },
 ];
 
-/** Growth Desk and Pricing Analyst's own exchange, as the app shows a collaboration. */
+/** Growth Desk asks Pricing Analyst in the project's chat, as the app shows a collaboration: in the open, where it was asked. */
 export function CollaborationDemo() {
 	return (
 		<div className={cn(demoArea, "overflow-hidden")}>
-			<div className="flex items-center gap-2 border-b border-landing-line px-4 py-2.5 sm:px-5">
-				<span aria-hidden className="flex shrink-0">
-					{[cast.growthDesk, cast.pricingAnalyst].map((bot) => (
-						<span key={bot.name} className="-mr-1.5">
-							<StillBotFace
-								{...bot.avatar}
-								ring={{ color: "var(--color-landing-page)", width: 2 }}
-								className="block size-5"
-							/>
-						</span>
-					))}
+			<div className="flex items-center gap-2 border-b border-landing-line px-4 py-2.5 text-xs sm:px-5">
+				<span
+					aria-hidden
+					className="grid size-4 shrink-0 place-items-center rounded bg-landing-logo-green text-3xs font-semibold text-landing-page"
+				>
+					G
 				</span>
-				<span className="truncate pl-2 text-xs font-semibold text-landing-text">
-					Collaboration with {cast.pricingAnalyst.name}
+				<span className="text-landing-muted">Growth</span>
+				<span aria-hidden className="text-landing-faint">
+					/
 				</span>
+				<span className="truncate font-medium text-landing-text">Pipeline</span>
 			</div>
 			<div className="flex min-h-0 flex-1 flex-col justify-end gap-3 p-4 sm:px-5">
 				{collaborationMessages.map((message) => (
