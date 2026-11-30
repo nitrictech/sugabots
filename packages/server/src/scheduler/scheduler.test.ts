@@ -306,6 +306,7 @@ describe("the scheduler, against Postgres", () => {
 		);
 		const admin = await principals(await authenticators()).member(adminId);
 		const operations = await operationsForTests({ egress: localComputerEgress });
+		await runOnPostgres(operations["projects.archive"](admin, { projectId }, request()));
 		await expect(
 			runOnPostgres(operations["projects.remove"](admin, { projectId }, request())),
 		).rejects.toMatchObject({ _tag: "ComputerUnavailable" });

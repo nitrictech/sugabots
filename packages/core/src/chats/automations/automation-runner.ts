@@ -9,6 +9,7 @@ import { isRetryableTransactionError } from "../../database/errors.ts";
 import { message } from "../../database/schema.ts";
 import type { DoesStoredWork } from "../../proofs/does-stored-work.ts";
 import { processLayer, Tier } from "../../tiers.ts";
+import { projectIsArchived } from "../../workspaces/projects/archive-admission.ts";
 import { ChatStore } from "../store/store.ts";
 import { Turns } from "../turns/turns.ts";
 import { makeAcceptTrigger } from "./acceptance.ts";
@@ -49,6 +50,7 @@ export const make = Effect.gen(function* () {
 			"runDueRoutine",
 			transaction(
 				Effect.gen(function* () {
+					if (yield* projectIsArchived(scope.workspaceId, scope.projectId)) return;
 					yield* lockTriggers(scope.automationId);
 					const now = yield* DateTime.nowAsDate;
 					const due = yield* store.lockDueRoutine(now, scope, triggerId);

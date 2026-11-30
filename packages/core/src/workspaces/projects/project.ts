@@ -30,6 +30,7 @@ function toProject(
 		leadBotId: row.leadBotId,
 		isMember,
 		permissions,
+		archivedAt: row.archivedAt?.toISOString() ?? null,
 		createdAt: row.createdAt.toISOString(),
 	};
 }
@@ -50,6 +51,7 @@ export function projectFactsOf(row: schema.ProjectRow): ProjectFacts {
 		leadBot: row.leadBotId,
 		visibility: row.visibility,
 		defaultOf: null,
+		archived: row.archivedAt !== null,
 	};
 }
 

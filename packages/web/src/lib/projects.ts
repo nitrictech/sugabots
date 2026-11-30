@@ -9,6 +9,7 @@ import {
 } from "@tanstack/react-query";
 import { Effect } from "effect";
 import { client } from "@/api.ts";
+import { refreshAutomations } from "@/lib/automations.ts";
 import { useRequiredWorkspaceId, useWorkspace } from "@/lib/workspace.ts";
 
 /**
@@ -83,6 +84,23 @@ export function useUpdateProject(projectId: string) {
 				queries.invalidateQueries({ queryKey: ["projects", workspaceId] }),
 				// A new lead bot joins the project's bots.
 				queries.invalidateQueries({ queryKey: ["project-bots", projectId] }),
+			]),
+	});
+}
+
+export function useSetProjectArchived(project: Project) {
+	const queries = useQueryClient();
+	return useMutation({
+		mutationFn: (archived: boolean) =>
+			Effect.runPromise(
+				(archived ? client.api.projects.archive : client.api.projects.unarchive)({
+					params: { projectId: project.id },
+				}),
+			),
+		onSuccess: () =>
+			Promise.all([
+				queries.invalidateQueries({ queryKey: ["projects", project.workspaceId] }),
+				refreshAutomations(queries),
 			]),
 	});
 }

@@ -14,7 +14,6 @@ import { botSettingsLink, projectBotsLink, projectMembersLink, projectsLink } fr
 import { countOf } from "@/lib/name-list.ts";
 import { projectHeadcount } from "@/lib/project-headcount.ts";
 import {
-	useDeleteProject,
 	useLeaveProject,
 	usePlaceProjectBot,
 	usePlaceProjectMember,
@@ -53,6 +52,7 @@ import {
 	SettingsValue,
 } from "@/ui/settings-page.tsx";
 import { Toggle } from "@/ui/toggle.tsx";
+import { ProjectArchiveButton, ProjectDeleteDialog } from "./ProjectArchiveActions.tsx";
 
 /** Which of a project's settings pages is open: its own, its members, or its bots. */
 export type ProjectSettingsSection = "general" | "members" | "bots";
@@ -134,19 +134,8 @@ function ProjectDetails({ project }: { project: Project }) {
 	const updateDetails = useUpdateProject(project.id);
 	const relead = useUpdateProject(project.id);
 	const [confirmingDelete, setConfirmingDelete] = useState(false);
-	const remove = useDeleteProject();
 	const router = useRouter();
 	const { leaveForPage } = useLeave();
-
-	async function deleteProject() {
-		try {
-			await remove.mutateAsync(project.id);
-		} catch {
-			return;
-		}
-		// Back to the projects, or the projects in the deleted one's place, so Back never returns to it.
-		leaveForPage(router.buildLocation(projectsLink()).href);
-	}
 
 	const headcount = projectHeadcount({ members: project.memberCount, bots: project.botCount });
 
@@ -237,6 +226,19 @@ function ProjectDetails({ project }: { project: Project }) {
 					</SettingsControlRow>
 				</SettingsGroup>
 			)}
+			{may.archive && (
+				<SettingsGroup>
+					<SettingsRow
+						label={project.archivedAt ? "Archived project" : "Archive project"}
+						sub={
+							project.archivedAt
+								? "Chats and files are read-only. Automations stay paused after unarchiving."
+								: "Keeps chats and files readable and pauses automations."
+						}
+						trailing={<ProjectArchiveButton project={project} />}
+					/>
+				</SettingsGroup>
+			)}
 			{may.delete && (
 				<SettingsDanger
 					label="Delete project"
@@ -245,15 +247,13 @@ function ProjectDetails({ project }: { project: Project }) {
 					onClick={() => setConfirmingDelete(true)}
 				/>
 			)}
-			<DeleteDialog
-				open={confirmingDelete}
-				onOpenChange={setConfirmingDelete}
-				title={`Delete ${project.name}?`}
-				description="Its chats and files will be deleted. This can't be undone."
-				pending={remove.isPending}
-				error={remove.error ? failureMessage(remove.error) : undefined}
-				onDelete={deleteProject}
-			/>
+			{confirmingDelete && may.delete && (
+				<ProjectDeleteDialog
+					project={project}
+					onClose={() => setConfirmingDelete(false)}
+					onDeleted={() => leaveForPage(router.buildLocation(projectsLink()).href)}
+				/>
+			)}
 		</SettingsPage>
 	);
 }

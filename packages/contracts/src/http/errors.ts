@@ -186,6 +186,8 @@ export const failureForError = {
 	ModelProviderNameConflict: Conflict,
 	ProjectHasGitHubConnector: Conflict,
 	ProjectSlugTaken: Conflict,
+	ProjectArchived: Conflict,
+	ProjectMustBeArchived: Conflict,
 	ProviderModelAlreadyConfigured: Conflict,
 	SlugTaken: Conflict,
 	SubscriptionInUse: Conflict,

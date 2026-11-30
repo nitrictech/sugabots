@@ -1,4 +1,4 @@
-import type { ChatDetails, CurrentUser, MessageReplyTo } from "@sugabots/contracts";
+import type { ChatDetails, CurrentUser, MessageReplyTo, Project } from "@sugabots/contracts";
 import { type Dispatch, type SetStateAction, useMemo } from "react";
 import { useInterruptTurns } from "@/lib/chat-query.ts";
 import type { ChatLocation } from "@/lib/chats.ts";
@@ -12,6 +12,7 @@ import type { ChatRecipients, DraftAudience } from "./chat-recipients.ts";
 import { ModelName } from "./ModelName.tsx";
 import { composerMentionable } from "./mentions.tsx";
 import type { MessageSending } from "./message-sending.ts";
+import { ProjectArchiveButton } from "./ProjectArchiveActions.tsx";
 import { anyoneTyping, type Typer, TypingIndicator } from "./TypingIndicator.tsx";
 
 /** Shown when marking a chat resolved, or reopening it, did not save. */
@@ -115,6 +116,17 @@ export function ChatFooter({
 				attachments={attachments}
 				notice={<ConnectorsNotice owner={chatLocation} />}
 			/>
+		</div>
+	);
+}
+
+export function ArchivedProjectNotice({ project }: { project: Project }) {
+	return (
+		<div className="mx-auto w-full max-w-200 shrink-0 px-4 max-md:pb-tab-bar md:px-5 md:pb-4">
+			<div className="flex min-h-12 flex-wrap items-center justify-between gap-2 border-border border-t py-2 text-muted-foreground text-sm">
+				<span>This project is archived.</span>
+				<ProjectArchiveButton project={project} />
+			</div>
 		</div>
 	);
 }

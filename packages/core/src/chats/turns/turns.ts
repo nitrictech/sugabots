@@ -119,7 +119,10 @@ export interface Interface {
 	 * commits, and drops the turns still waiting to start. A running turn is
 	 * left to finish.
 	 */
-	readonly stopUnder: (chatIds: readonly string[]) => Effect.Effect<void>;
+	readonly stopUnder: (
+		chatIds: readonly string[],
+		reason?: "projectArchived",
+	) => Effect.Effect<void>;
 	/**
 	 * Records `work` as a system bot's turn: opens the turn, runs `work` with
 	 * its id, and completes it with the prompt size `work` measured, or fails

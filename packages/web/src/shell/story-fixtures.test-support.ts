@@ -21,7 +21,8 @@ const PERMISSIONS: ProjectPermissions = {
 	manageBots: true,
 	leave: false,
 	join: false,
-	delete: true,
+	archive: true,
+	delete: false,
 	resources: {
 		readHistory: true,
 		resolveChats: true,
@@ -66,6 +67,7 @@ function project(
 		leadBotId: lead.id,
 		visibility: "public",
 		isMember: true,
+		archivedAt: null,
 		permissions: PERMISSIONS,
 		memberCount: 1,
 		botCount,
@@ -144,3 +146,21 @@ export const storyBots: readonly Bot[] = [
 	linearHandler,
 	oncall,
 ];
+
+export const archivedRevenue: Project = {
+	...revenue,
+	archivedAt: "2026-10-02T00:00:00.000Z",
+	permissions: {
+		...revenue.permissions,
+		delete: true,
+		resources: {
+			...revenue.permissions.resources,
+			resolveChats: false,
+			deleteFiles: false,
+			useDesktop: false,
+			manageAutomations: false,
+			pauseAutomations: false,
+			runAutomations: false,
+		},
+	},
+};

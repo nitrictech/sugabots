@@ -60,6 +60,11 @@ export interface Interface {
 		changes: ProjectUpdate,
 	) => Effect.Effect<schema.ProjectRow, ProjectGone | ProjectSlugTaken | BotNotPublic>;
 	/** Removes a project. One already gone counts as removed. */
+	readonly setArchivedAt: (
+		workspaceId: string,
+		projectId: string,
+		archivedAt: Date | null,
+	) => Effect.Effect<schema.ProjectRow, ProjectGone>;
 	readonly markDeleting: (workspaceId: string, projectId: string) => Effect.Effect<boolean>;
 	readonly remove: (workspaceId: string, projectId: string) => Effect.Effect<void>;
 	/**
@@ -291,6 +296,34 @@ export const make = Effect.gen(function* () {
 						return row;
 					}),
 				),
+			),
+
+		setArchivedAt: (workspaceId, projectId, archivedAt) =>
+			operation(
+				"setArchivedAt",
+				Effect.gen(function* () {
+					const [row] = yield* query((db) =>
+						db
+							.update(project)
+							.set({
+								archivedAt:
+									archivedAt === null
+										? null
+										: sql`coalesce(${project.archivedAt}, ${archivedAt.toISOString()}::timestamptz)`,
+							})
+							.where(
+								and(
+									eq(project.id, projectId),
+									eq(project.workspaceId, workspaceId),
+									isNull(project.defaultOfBotId),
+									eq(project.deleting, false),
+								),
+							)
+							.returning(),
+					);
+					if (!row) return yield* new ProjectGone({ projectId });
+					return row;
+				}),
 			),
 
 		markDeleting: (workspaceId, projectId) =>

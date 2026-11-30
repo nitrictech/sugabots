@@ -72,7 +72,7 @@ export function MobileHome() {
 			)}
 			<HomeSection label="Projects">
 				{projects
-					?.filter((project) => project.isMember)
+					?.filter((project) => project.isMember && project.archivedAt === null)
 					.map((project) => (
 						<Link key={project.id} {...projectLink(project)} className={HOME_ROW}>
 							<ProjectInitial project={project} />
@@ -116,12 +116,14 @@ export function MobileOwner({ owner }: { owner: ResourceOwner }) {
 		<MobilePage
 			title={name}
 			action={
-				<IconButton
-					label={"bot" in owner ? `New chat with ${name}` : `New chat in ${name}`}
-					render={ownerLink(owner, { page: "newChat" })}
-				>
-					<Plus strokeWidth={2.2} />
-				</IconButton>
+				("bot" in owner || owner.project.archivedAt === null) && (
+					<IconButton
+						label={"bot" in owner ? `New chat with ${name}` : `New chat in ${name}`}
+						render={ownerLink(owner, { page: "newChat" })}
+					>
+						<Plus strokeWidth={2.2} />
+					</IconButton>
+				)
 			}
 		>
 			<OwnerWork owner={owner} work={work} selectedChatId={undefined} />

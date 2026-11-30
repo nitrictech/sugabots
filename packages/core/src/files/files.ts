@@ -17,6 +17,7 @@ import {
 	FileKindFixed,
 	FileStale,
 } from "@sugabots/contracts/errors/files";
+import type { ProjectArchived } from "@sugabots/contracts/errors/projects";
 import {
 	ActionForbidden,
 	ApprovalRefused,
@@ -66,6 +67,7 @@ import type { ReachesFile } from "../proofs/reaches-file.ts";
 import type { ReachesPage } from "../proofs/reaches-page.ts";
 import type { ReachesProject } from "../proofs/reaches-project.ts";
 import { processLayer, Tier } from "../tiers.ts";
+import { requireUnarchivedProject } from "../workspaces/projects/archive-admission.ts";
 
 /**
  * Reading files, for operations that have proved their principal reaches
@@ -104,7 +106,7 @@ export interface Interface {
 	readonly remove: <P, F>(
 		reach: ReachesFile<P, F>,
 		canManage: CanManageChats<P, F>,
-	) => Effect.Effect<void, ResourceHidden>;
+	) => Effect.Effect<void, ResourceHidden | ProjectArchived>;
 	readonly listWritten: <P, C, X>(
 		reach: ReachesChat<P, C>,
 		approved: Approved<P, X, [C], "files.listWritten">,
@@ -242,11 +244,14 @@ export const make = Effect.gen(function* () {
 		remove: (reach, _canManage) =>
 			operation(
 				"remove",
-				Effect.gen(function* () {
-					const found = yield* writtenFileIn(reach);
-					// The versions go with it, and the `file_blob_deletion` trigger queues its blobs.
-					yield* query((db) => db.delete(file).where(eq(file.id, found.file.id)));
-				}),
+				transaction(
+					Effect.gen(function* () {
+						yield* requireUnarchivedProject(reach.workspace, reach.project.id);
+						const found = yield* writtenFileIn(reach);
+						// The versions go with it, and the `file_blob_deletion` trigger queues its blobs.
+						yield* query((db) => db.delete(file).where(eq(file.id, found.file.id)));
+					}),
+				),
 			),
 
 		listWritten: (reach, _approved) =>

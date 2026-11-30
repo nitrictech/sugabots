@@ -130,6 +130,7 @@ export const projectPermissionsSchema = Schema.Struct({
 	leave: Schema.Boolean,
 	/** Join it from the directory: a public project the member isn't in. */
 	join: Schema.Boolean,
+	archive: Schema.Boolean,
 	delete: Schema.Boolean,
 	resources: resourcePermissionsSchema,
 });
@@ -166,6 +167,7 @@ export const projectSchema = Schema.Struct({
 	 */
 	botCount: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
 	permissions: projectPermissionsSchema,
+	archivedAt: Schema.NullOr(isoTimestampSchema),
 	createdAt: isoTimestampSchema,
 });
 

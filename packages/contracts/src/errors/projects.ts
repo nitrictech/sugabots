@@ -145,6 +145,34 @@ export class BotNotPublic
 	}
 }
 
+export class ProjectArchived
+	extends Schema.TaggedError<ProjectArchived>()("ProjectArchived", {})
+	implements DomainError
+{
+	readonly isRetryable = false;
+	override readonly [ErrorReporter.severity] = "Info" as const;
+	override get message() {
+		return "The project is archived";
+	}
+	get userMessage() {
+		return userText`This project is archived. Unarchive it to make changes.`;
+	}
+}
+
+export class ProjectMustBeArchived
+	extends Schema.TaggedError<ProjectMustBeArchived>()("ProjectMustBeArchived", {})
+	implements DomainError
+{
+	readonly isRetryable = false;
+	override readonly [ErrorReporter.severity] = "Info" as const;
+	override get message() {
+		return "The project must be archived before deletion";
+	}
+	get userMessage() {
+		return userText`Archive this project before deleting it.`;
+	}
+}
+
 const LIST = new Intl.ListFormat("en", { type: "conjunction" });
 
 /**

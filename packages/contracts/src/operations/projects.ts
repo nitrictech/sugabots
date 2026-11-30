@@ -15,6 +15,7 @@ import {
 	NotInProject,
 	NotInWorkspace,
 	ProjectGone,
+	ProjectMustBeArchived,
 	ProjectSlugTaken,
 	UnusableProjectName,
 } from "../errors/projects.ts";
@@ -131,12 +132,37 @@ export const projectsContracts = {
 				"No tool changes a project's settings, and its visibility and lead change who reaches it, which a bot may change only in member bounds.",
 		},
 	}),
+	"projects.archive": OperationContract.make("projects.archive", {
+		description:
+			"Archive a project. Its chats and files stay readable, and its automations are paused.",
+		input: aProject,
+		output: projectSchema,
+		errors: [...refusals, ProjectGone],
+		changes: true,
+		http: { kind: "offered", method: "PUT", path: "/projects/:projectId/archive" },
+		botLoop: { kind: "heldBack", reason: "Members archive projects in the web app." },
+	}),
+	"projects.unarchive": OperationContract.make("projects.unarchive", {
+		description: "Unarchive a project. Its automations stay paused.",
+		input: aProject,
+		output: projectSchema,
+		errors: [...refusals, ProjectGone],
+		changes: true,
+		http: { kind: "offered", method: "DELETE", path: "/projects/:projectId/archive" },
+		botLoop: { kind: "heldBack", reason: "Members unarchive projects in the web app." },
+	}),
 	"projects.remove": OperationContract.make("projects.remove", {
 		description:
-			"Delete a project, with its chats, files, connectors, automations and computer. A recorded deletion resumes when the computer provider is reachable.",
+			"Delete an archived project, with its chats, files, connectors, automations and computer. A recorded deletion resumes when the computer provider is reachable.",
 		input: aProject,
 		output: Schema.Void,
-		errors: [...refusals, ComputerUnavailable, ComputerMadeMeanwhile, ClaimLost],
+		errors: [
+			...refusals,
+			ProjectMustBeArchived,
+			ComputerUnavailable,
+			ComputerMadeMeanwhile,
+			ClaimLost,
+		],
 		changes: true,
 		http: { kind: "offered", method: "DELETE", path: "/projects/:projectId" },
 		botLoop: {

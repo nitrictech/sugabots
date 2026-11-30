@@ -85,6 +85,7 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 			list: operation("projects.list"),
 			create: operation("projects.create"),
 			update: operation("projects.update"),
+			archive: operation("projects.archive"),
 			remove: operation("projects.remove"),
 			members: operation("projects.listMembers"),
 			membersReaching: operation("projects.listMembersReaching"),
@@ -611,6 +612,7 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 			const [seen] = (await visibleTo(editorId)).filter(({ id }) => id === made.id);
 
 			expect(seen?.permissions).toEqual({
+				archive: true,
 				rename: false,
 				manageMembers: true,
 				manageBots: true,
@@ -996,6 +998,7 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 
 		it("keeps the project, and its computer's record", async () => {
 			const made = await create(adminId, { name: "Suga", slug: "suga" });
+			await projectsAs(adminId).archive({ projectId: made.id });
 			const recording = await recordingFirstComputerOf(made.id);
 
 			const removing = projectsAs(adminId).remove({ projectId: made.id });

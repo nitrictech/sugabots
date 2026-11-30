@@ -1708,10 +1708,11 @@ describe("creating a bot", () => {
 		await screen.findByRole("button", { name: "New bot" });
 	});
 
-	it("keeps deleting projects to those allowed them", async () => {
+	it("offers Archive project to administrators and keeps Delete off active projects", async () => {
 		mount(`/suga/projects/${projects[0]?.slug}/settings`);
 
-		await screen.findByRole("button", { name: "Delete project" });
+		await screen.findByRole("button", { name: "Archive project" });
+		expect(screen.queryByRole("button", { name: "Delete project" })).toBeNull();
 		cleanup();
 
 		apiAnswers({ role: "viewer" });
@@ -2707,6 +2708,20 @@ describe("project settings", () => {
 	const [suga] = projects;
 	if (!suga) throw new Error("fixture");
 	const projectPage = `/suga/projects/${suga.slug}/settings`;
+	const listArchivedProject = () =>
+		client.api.projects.list.mockReturnValue(
+			Effect.succeed(
+				projects.map((project) =>
+					project.id === suga.id
+						? {
+								...project,
+								archivedAt: "2026-09-10T00:00:00.000Z",
+								permissions: { ...project.permissions, delete: true },
+							}
+						: project,
+				),
+			),
+		);
 	const botsPage = `${projectPage}/bots`;
 	const membersPage = `${projectPage}/members`;
 	const samInProject = {
@@ -2850,7 +2865,8 @@ describe("project settings", () => {
 		expect(screen.queryByLabelText("Name")).toBeNull();
 	});
 
-	it("deletes the project after asking, and returns to the list", async () => {
+	it("deletes the archived project after asking, and returns to the list", async () => {
+		listArchivedProject();
 		client.api.projects.remove.mockReturnValue(Effect.void);
 		const { router } = mount(projectPage);
 
@@ -2866,9 +2882,10 @@ describe("project settings", () => {
 		await waitFor(() => expect(router.state.location.pathname).toBe("/suga/projects"));
 	});
 
-	it("says so when a project with chats cannot be deleted", async () => {
+	it("shows the error when deleting an archived project fails", async () => {
+		listArchivedProject();
 		client.api.projects.remove.mockReturnValue(
-			Effect.fail(new Conflict({ message: userText`The project still has chats` })),
+			Effect.fail(new Conflict({ message: userText`The project computer is unavailable` })),
 		);
 		mount(projectPage);
 

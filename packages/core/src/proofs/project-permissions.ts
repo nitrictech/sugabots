@@ -152,6 +152,33 @@ const CanChangeAllowedHostsProof = defineProof("CanChangeAllowedHosts");
 const CanReadConnectorsProof = defineProof("CanReadConnectors");
 const CanChangeProjectSettingsProof = defineProof("CanChangeProjectSettings");
 const CanChangeProjectMembersProof = defineProof("CanChangeProjectMembers");
+export interface CanArchiveProject<P, J> extends Proof<"CanArchiveProject", [P, J]> {
+	readonly reach: ReachesProject<P, J>;
+	readonly member: MemberPlace;
+}
+
+const CanArchiveProjectProof = defineProof("CanArchiveProject");
+
+export function memberArchiving(as: ReachedAs, project: ProjectFacts): MemberPlace | undefined {
+	return as.kind === "member" && mayInProjectAs(as.place, project, "project.archive")
+		? as.place
+		: undefined;
+}
+
+export const proveCanArchiveProject = <P, W, J>(
+	lock: HoldsWorkspaceLock<P, W>,
+	reach: ReachesProject<P, J>,
+): Effect.Effect<CanArchiveProject<P, J>, ActionForbidden | ResourceHidden> => {
+	if (reach.workspace !== lock.workspace.value) {
+		return Effect.fail(new ResourceHidden({ resource: "project" }));
+	}
+	const member = memberArchiving(reach.as, reach.facts);
+	if (!member) return Effect.fail(new ActionForbidden({ proof: "CanArchiveProject" }));
+	return Effect.succeed(
+		CanArchiveProjectProof.prove([reach.principal, reach.project], { reach, member }),
+	);
+};
+
 const CanDeleteProjectProof = defineProof("CanDeleteProject");
 const CanLeaveProjectProof = defineProof("CanLeaveProject");
 const CanRunAutomationsProof = defineProof("CanRunAutomations");

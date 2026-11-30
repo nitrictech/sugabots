@@ -63,12 +63,14 @@ export function ChatTimeline({
 	previews: boolean;
 	onOpenFile: (fileId: string) => void;
 	onOpenDesktop: () => void;
-	onReply: (message: Message) => void;
+	onReply: ((message: Message) => void) | undefined;
 	onJumpToMessage: (messageId: string) => void;
 }) {
 	const authorLinkOf = useAuthorLinks();
 	const reactions = useReactions(signedIn);
-	const reacting = { memberId: signedIn.id, onToggle: reactions.toggle, onAdd: reactions.add };
+	const reacting = onReply
+		? { memberId: signedIn.id, onToggle: reactions.toggle, onAdd: reactions.add }
+		: undefined;
 	const automationFeed = details.chat.kind === "automation_feed";
 	const groups = chatGroupsOf(items, automationFeed);
 	const shownMessages = messagesIn(items);

@@ -25,7 +25,7 @@ import { EmptyState } from "@/ui/empty-state.tsx";
 import { ResizeHandle } from "@/ui/resize-handle.tsx";
 import type { AutomationsView } from "./AutomationsStage.tsx";
 import { ChatBeside } from "./ChatBeside.tsx";
-import { ChatFooter } from "./ChatFooter.tsx";
+import { ArchivedProjectNotice, ChatFooter } from "./ChatFooter.tsx";
 import type { ChatPlace } from "./ChatHeader.tsx";
 import { ChatIntro } from "./ChatIntro.tsx";
 import { ChatKindHeader } from "./ChatKindHeader.tsx";
@@ -139,6 +139,7 @@ export function ChatPane({
 		recipients,
 		scrollToLatest: position.scrollToLatest,
 	});
+	const archived = project && project.archivedAt !== null;
 	const chatResolved = useChatResolved(
 		chatId,
 		details,
@@ -159,7 +160,7 @@ export function ChatPane({
 			place={place}
 			detailsAvailable={!staged}
 			projectChatName={projectChat.name}
-			projectChatToChange={projectChat.toChange}
+			projectChatToChange={archived ? undefined : projectChat.toChange}
 			resolved={chatResolved.resolved}
 			overChat={headerOverChat}
 			onOpenDesktop={openDesktop}
@@ -227,7 +228,7 @@ export function ChatPane({
 					{header}
 				</div>
 				<FileDropTarget
-					onDropFiles={attachments.attach}
+					onDropFiles={archived ? undefined : attachments.attach}
 					className={cn(
 						"flex min-h-0 flex-1 flex-col transition-all duration-300 ease-out motion-reduce:transition-none",
 						floatingDetails && "md:pr-clear-details",
@@ -239,31 +240,35 @@ export function ChatPane({
 						columnRef={messageColumn}
 						underHeader={headerOverChat}
 						footer={
-							<ChatFooter
-								chatLocation={chatLocation}
-								details={details}
-								signedIn={signedIn}
-								chatName={bot?.name ?? projectChat.name}
-								draft={draft}
-								onDraftChange={setDraft}
-								replyingTo={replyingTo}
-								onReplyingToChange={setReplyingTo}
-								attachments={attachments}
-								audience={draftAudience({
-									draft,
-									chatKind: details.chat.kind,
-									mentionable,
-									projectBots: details.projectBots,
-									lead: leadOf(chatLocation, details),
-									leadHasModel,
-									chosen: recipients.answering,
-									replyingTo,
-								})}
-								recipients={recipients}
-								sending={sending}
-								resolveFailed={chatResolved.failed}
-								typers={typersAfter(shownMessages, membersTyping)}
-							/>
+							archived ? (
+								<ArchivedProjectNotice project={project} />
+							) : (
+								<ChatFooter
+									chatLocation={chatLocation}
+									details={details}
+									signedIn={signedIn}
+									chatName={bot?.name ?? projectChat.name}
+									draft={draft}
+									onDraftChange={setDraft}
+									replyingTo={replyingTo}
+									onReplyingToChange={setReplyingTo}
+									attachments={attachments}
+									audience={draftAudience({
+										draft,
+										chatKind: details.chat.kind,
+										mentionable,
+										projectBots: details.projectBots,
+										lead: leadOf(chatLocation, details),
+										leadHasModel,
+										chosen: recipients.answering,
+										replyingTo,
+									})}
+									recipients={recipients}
+									sending={sending}
+									resolveFailed={chatResolved.failed}
+									typers={typersAfter(shownMessages, membersTyping)}
+								/>
+							)
 						}
 						intro={
 							<ChatIntro
@@ -287,7 +292,7 @@ export function ChatPane({
 							previews={!staged}
 							onOpenFile={openFile}
 							onOpenDesktop={openDesktop}
-							onReply={replyTo}
+							onReply={archived ? undefined : replyTo}
 							onJumpToMessage={position.jumpTo}
 						/>
 						{position.missingPoint && (

@@ -71,9 +71,15 @@ export function OwnerSidebar({
 						onChange={setSearch}
 						className="flex-1"
 					/>
-					<IconButton label="New chat" variant="row" render={ownerLink(owner, { page: "newChat" })}>
-						<SquarePen aria-hidden />
-					</IconButton>
+					{("bot" in owner || owner.project.archivedAt === null) && (
+						<IconButton
+							label="New chat"
+							variant="row"
+							render={ownerLink(owner, { page: "newChat" })}
+						>
+							<SquarePen aria-hidden />
+						</IconButton>
+					)}
 				</div>
 			</div>
 			<OwnerWork

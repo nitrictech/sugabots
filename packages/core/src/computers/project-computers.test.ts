@@ -357,6 +357,26 @@ describe("a project's computer, over an in-memory provider", () => {
 	});
 
 	describe("sleeping", () => {
+		it("puts an archived project's computer to sleep even while a lease is held, and keeps its computer", async () => {
+			const world = await startWorld({ sleepKeeps: "memory" });
+			const opened = await world.open();
+			const setArchivedAt = (archivedAt: Date | null) =>
+				onDatabase((db) =>
+					db
+						.update(projectTable)
+						.set({ archivedAt })
+						.where(eq(projectTable.id, world.project.projectId)),
+				);
+			await setArchivedAt(new Date());
+
+			await runOnPostgres(world.projectComputers.sleepArchived(world.project));
+			expect(theOnly(world.provider.computers())).toMatchObject({ state: "asleep" });
+			await expect(world.open(OTHER_TURN)).rejects.toMatchObject({ _tag: "ComputerUnavailable" });
+
+			await setArchivedAt(null);
+			expect((await world.open(OTHER_TURN)).computer.id).toBe(opened.computer.id);
+		});
+
 		it("keeps a computer awake while a turn holds it, and puts it to sleep once the turn lets go and it has sat idle", async () => {
 			const world = await startWorld();
 			await world.open();

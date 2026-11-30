@@ -27,6 +27,8 @@ import {
 	type JoinedTurn,
 	message,
 	messageReaction,
+	placedChat,
+	project,
 	type StoredMessagePart,
 	type TurnEndRequest,
 	type TurnReason,
@@ -289,7 +291,10 @@ export interface Interface {
 	 * Returns the workflow executions of the waiting turns it cancelled, which
 	 * are still waiting and have to be told.
 	 */
-	readonly cancelUnder: (chatIds: readonly string[]) => Effect.Effect<readonly string[]>;
+	readonly cancelUnder: (
+		chatIds: readonly string[],
+		reason?: "projectArchived",
+	) => Effect.Effect<readonly string[]>;
 }
 
 export const AUTOMATION_RUN_ENDED = "The automation run has ended";
@@ -400,6 +405,14 @@ export const make = Effect.gen(function* () {
 	 */
 	const ask = (request: TurnRequest, askerId?: string | null) =>
 		Effect.gen(function* () {
+			const [archived] = yield* query((db) =>
+				db
+					.select({ archivedAt: project.archivedAt })
+					.from(placedChat)
+					.innerJoin(project, eq(project.id, placedChat.projectId))
+					.where(eq(placedChat.id, request.chatId)),
+			);
+			if (archived?.archivedAt) return;
 			const keyedBy = answersAlone(request.reason)
 				? undefined
 				: askerId !== undefined
@@ -1475,7 +1488,7 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		cancelUnder: (chatIds) =>
+		cancelUnder: (chatIds, reason) =>
 			operation(
 				"cancelUnder",
 				transaction(
@@ -1484,32 +1497,32 @@ export const make = Effect.gen(function* () {
 						const under = inArray(turn.chatId, [...chatIds]);
 						// Settlement runs in a transaction of its own, after its trigger
 						// commits, so whoever holds a waiting turn is not waiting on it.
-						const waiting = yield* query((db) =>
-							db
-								.select({ ...stateColumns, chatId: turn.chatId })
-								.from(turn)
-								.where(
-									and(
-										under,
-										or(
-											eq(turn.status, "waiting"),
-											and(eq(turn.status, "failed"), eq(turn.retrying, true)),
-										),
-									),
-								)
-								.orderBy(asc(turn.botId), asc(turn.id))
-								.for("update"),
+						const unfinished = or(
+							eq(turn.status, "waiting"),
+							and(eq(turn.status, "failed"), eq(turn.retrying, true)),
 						);
-						const running = yield* query((db) =>
-							db
-								.select({ ...stateColumns, chatId: turn.chatId })
-								.from(turn)
-								.where(and(under, eq(turn.status, "running")))
-								.for("update", { skipLocked: true }),
-						);
-						const executionsToTell = yield* Effect.forEach([...waiting, ...running], (row) =>
+						const running = eq(turn.status, "running");
+						const rows = (status: SQL | undefined, skipLocked = false) =>
+							query((db) =>
+								db
+									.select({ ...stateColumns, chatId: turn.chatId })
+									.from(turn)
+									.where(and(under, status))
+									.orderBy(asc(turn.botId), asc(turn.id))
+									.for("update", skipLocked ? { skipLocked: true } : undefined),
+							);
+						const affected =
+							reason === "projectArchived"
+								? yield* rows(or(unfinished, running))
+								: [...(yield* rows(unfinished)), ...(yield* rows(running, true))];
+						const executionsToTell = yield* Effect.forEach(affected, (row) =>
 							Effect.gen(function* () {
-								const decided = transition(stateOf(row), TurnEvent.AutomationEnded());
+								const decided = transition(
+									stateOf(row),
+									reason === "projectArchived"
+										? TurnEvent.Interrupt()
+										: TurnEvent.AutomationEnded(),
+								);
 								if (decided._tag === "Refused") return [];
 								const writtenAt = yield* write(row.id, decided.state);
 								if (decided.followUp?._tag === "AnnounceCancelRequest") {

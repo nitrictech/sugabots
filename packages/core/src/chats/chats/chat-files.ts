@@ -7,6 +7,7 @@ import type {
 	TooManyUnsentAttachments,
 	UploadInterrupted,
 } from "@sugabots/contracts/errors/chats";
+import { ProjectArchived } from "@sugabots/contracts/errors/projects";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import type { InputOf, OutputOf } from "@sugabots/contracts/operations";
 import { eq } from "drizzle-orm";
@@ -26,6 +27,7 @@ import type {
 } from "../../proofs/reaches-file.ts";
 import { modelAcceptsImages } from "../../providers/model-providers/model-provider-reads.ts";
 import { processLayer, Tier } from "../../tiers.ts";
+import { requireUnarchivedProject } from "../../workspaces/projects/archive-admission.ts";
 import { reachedChatOfKind } from "./reached-chat.ts";
 import { readChatFileContent } from "./read-chat-file-content.ts";
 
@@ -55,7 +57,7 @@ export interface Interface {
 		},
 	) => Effect.Effect<
 		ChatFileStore.UnsentAttachment,
-		ResourceHidden | FileTooLarge | TooManyUnsentAttachments | UploadInterrupted
+		ResourceHidden | ProjectArchived | FileTooLarge | TooManyUnsentAttachments | UploadInterrupted
 	>;
 	/** Removes a member's upload to the chat before it is sent. */
 	readonly removeUnsentAttachment: <P, F>(
@@ -87,7 +89,9 @@ export const make = Effect.gen(function* () {
 			operation(
 				"upload",
 				Effect.gen(function* () {
-					const chat = yield* reachedChatOfKind(canTakePart.reach, OPENABLE_CHAT_KINDS);
+					const { reach } = canTakePart;
+					if (reach.project.archived) return yield* new ProjectArchived();
+					const chat = yield* reachedChatOfKind(reach, OPENABLE_CHAT_KINDS);
 					return yield* files.upload({
 						chatId: chat.id,
 						uploaderId: isMember.member,
@@ -95,6 +99,7 @@ export const make = Effect.gen(function* () {
 						maxSize: MAX_ATTACHMENT_BYTES,
 						maxUnsent: MAX_ATTACHMENTS_PER_MESSAGE,
 						content: { stream, contentType: mediaTypeOf(name, type) },
+						fence: requireUnarchivedProject(reach.workspace, reach.project.id),
 					});
 				}).pipe(Effect.catchTags(storeOutagesAsDefects)),
 			),

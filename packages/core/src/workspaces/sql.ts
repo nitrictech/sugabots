@@ -254,6 +254,7 @@ export const project = pgTable(
 		defaultOfBotId: uuid("default_of_bot_id").references((): AnyPgColumn => bot.id, {
 			onDelete: "cascade",
 		}),
+		archivedAt: timestamp("archived_at", { withTimezone: true }),
 		deleting: boolean("deleting").notNull().default(false),
 		createdAt: stamp("created_at"),
 		updatedAt: updatedStamp("updated_at"),

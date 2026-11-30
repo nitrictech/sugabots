@@ -78,6 +78,7 @@ export type ProjectPermission =
 	/** Change its name, address, colour, description, visibility and lead bot. */
 	| "project.update"
 	| "project.delete"
+	| "project.archive"
 	/** Rename its chats, and delete the files made in them. */
 	| "project.chats.manage"
 	/** Invite and remove members. */
@@ -191,6 +192,7 @@ const ADMINISTRATOR_PROJECT_GRANTS = new Set<ProjectPermission>([
 	"project.change",
 	"project.update",
 	"project.delete",
+	"project.archive",
 	"project.chats.manage",
 	"project.members.manage",
 	"project.bots.manage",
@@ -222,6 +224,7 @@ const PROJECT_GRANTS: Record<WorkspaceRole, ReadonlySet<ProjectPermission>> = {
 	editor: new Set<ProjectPermission>([
 		"project.read",
 		"project.change",
+		"project.archive",
 		"project.leave",
 		"project.members.manage",
 		"project.bots.manage",

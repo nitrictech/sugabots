@@ -4,9 +4,12 @@
  * adding an operation here touches no other file.
  */
 
+import { Layer } from "effect";
+import { ProjectArchive } from "../../workspaces/projects/project-archive.ts";
 import { Projects } from "../../workspaces/projects/projects.ts";
 import { addBot } from "./add-bot.ts";
 import { addMember } from "./add-member.ts";
+import { archive, unarchive } from "./archive.ts";
 import { create } from "./create.ts";
 import { join } from "./join.ts";
 import { leave } from "./leave.ts";
@@ -23,6 +26,8 @@ export const projectsOperations = {
 	"projects.list": list,
 	"projects.create": create,
 	"projects.update": update,
+	"projects.archive": archive,
+	"projects.unarchive": unarchive,
 	"projects.remove": remove,
 	"projects.listMembers": listMembers,
 	"projects.listMembersReaching": listMembersReaching,
@@ -35,4 +40,4 @@ export const projectsOperations = {
 	"projects.removeBot": removeBot,
 };
 
-export const projectsLayer = Projects.layer;
+export const projectsLayer = Layer.merge(Projects.layer, ProjectArchive.layer);

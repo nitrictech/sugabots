@@ -900,44 +900,53 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 			expect(sent?.error).toContain("Check what it did");
 		});
 
-		it("stops a model request at once when interrupted, keeping what it wrote", async () => {
-			const events = EventBus.inProcess({ store: inMemoryEventStore() });
-			afterCommit = (committed) => events.publishCommitted([...committed]);
-			const { clock } = await controlledClock();
-			await say(sam, "Write an essay.");
-			let turnId = "";
-			const model = Models.fromStream(() =>
-				Effect.map(Effect.abortSignal, (signal) => ({
-					deltas: (async function* () {
-						yield { kind: "text" as const, text: "Once upon" };
-						const aborted = new Promise((resolve) =>
-							signal.addEventListener("abort", resolve, { once: true }),
-						);
-						await chatsAs(admin).interruptTurn({ chatId, turnId });
-						await aborted;
-					})(),
-					finished: Effect.never,
-				})),
-			);
+		it.each(["interrupted", "archived"] as const)(
+			"stops a model request at once when the turn is %s, keeping what it wrote",
+			async (reason) => {
+				const events = EventBus.inProcess({ store: inMemoryEventStore() });
+				afterCommit = (committed) => events.publishCommitted([...committed]);
+				const { clock } = await controlledClock();
+				await say(sam, "Write an essay.");
+				let turnId = "";
+				const model = Models.fromStream(() =>
+					Effect.map(Effect.abortSignal, (signal) => ({
+						deltas: (async function* () {
+							yield { kind: "text" as const, text: "Once upon" };
+							const aborted = new Promise((resolve) =>
+								signal.addEventListener("abort", resolve, { once: true }),
+							);
+							if (reason === "archived") {
+								await loop.call(await chatsAs(admin).principal(), "projects.archive", {
+									projectId,
+								});
+							} else {
+								await chatsAs(admin).interruptTurn({ chatId, turnId });
+							}
+							await aborted;
+						})(),
+						finished: Effect.never,
+					})),
+				);
 
-			const ran = await loop.runTurn(
-				chatId,
-				{ model, events },
-				{
-					beforeSteps: async (opened) => {
-						turnId = opened;
+				const ran = await loop.runTurn(
+					chatId,
+					{ model, events },
+					{
+						beforeSteps: async (opened) => {
+							turnId = opened;
+						},
+						clock,
 					},
-					clock,
-				},
-			);
+				);
 
-			expect(ran.outcomes).toEqual([{ _tag: "Finished" }]);
-			expect(await storedTurn(ran.turnId)).toMatchObject({ status: "cancelled" });
-			const [reply] = await onDatabase((db) =>
-				db.select().from(message).where(eq(message.turnId, ran.turnId)),
-			);
-			expect(reply).toMatchObject({ status: "cancelled", content: "Once upon" });
-		});
+				expect(ran.outcomes).toEqual([{ _tag: "Finished" }]);
+				expect(await storedTurn(ran.turnId)).toMatchObject({ status: "cancelled" });
+				const [reply] = await onDatabase((db) =>
+					db.select().from(message).where(eq(message.turnId, ran.turnId)),
+				);
+				expect(reply).toMatchObject({ status: "cancelled", content: "Once upon" });
+			},
+		);
 
 		it("ends a turn interrupted between steps at its next step, which asks the model nothing", async () => {
 			await say(sam, "Resolve this chat.");

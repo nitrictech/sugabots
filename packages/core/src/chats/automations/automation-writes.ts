@@ -26,12 +26,17 @@ import {
 	WebhookDeliveryIdHeaderRejected,
 	WebhookSecretTooShort,
 } from "@sugabots/contracts/errors/automations";
+import { ProjectArchived } from "@sugabots/contracts/errors/projects";
 import { and, eq } from "drizzle-orm";
 import { DateTime, Effect } from "effect";
 import { type Database, query, transaction } from "../../database/database.ts";
 import type * as schema from "../../database/schema.ts";
 import { automation, automationTrigger, connector } from "../../database/schema.ts";
 import { Secrets } from "../../secrets/secrets.ts";
+import {
+	projectIsArchived,
+	requireUnarchivedProject,
+} from "../../workspaces/projects/archive-admission.ts";
 import { makeAcceptTrigger } from "./acceptance.ts";
 import {
 	automationWithTriggers,
@@ -240,6 +245,7 @@ export const makeAutomationWrites = Effect.gen(function* () {
 		) =>
 			transaction(
 				Effect.gen(function* () {
+					yield* requireUnarchivedProject(project.workspaceId, project.id);
 					yield* fence;
 					const state = input.state ?? "enabled";
 					const written = yield* Effect.forEach(input.triggers, (trigger) =>
@@ -258,6 +264,7 @@ export const makeAutomationWrites = Effect.gen(function* () {
 		) =>
 			transaction(
 				Effect.gen(function* () {
+					yield* requireUnarchivedProject(project.workspaceId, project.id);
 					yield* fence;
 					const written = yield* routineValues(routine, "enabled");
 					const { automation } = yield* insertAutomation(project, maker, input, "enabled", [
@@ -274,6 +281,8 @@ export const makeAutomationWrites = Effect.gen(function* () {
 		update: <E>(scope: Scope, input: AutomationUpdate, fence: Effect.Effect<void, E, Database>) =>
 			transaction(
 				Effect.gen(function* () {
+					const archived = yield* projectIsArchived(scope.workspaceId, scope.projectId);
+					if (archived && input.state === "enabled") return yield* new ProjectArchived();
 					yield* fence;
 					yield* lockTriggers(scope.automationId);
 					const current = yield* automationIn(scope);
@@ -296,6 +305,8 @@ export const makeAutomationWrites = Effect.gen(function* () {
 		) =>
 			transaction(
 				Effect.gen(function* () {
+					const archived = yield* projectIsArchived(scope.workspaceId, scope.projectId);
+					if (archived && input.state === "enabled") return yield* new ProjectArchived();
 					yield* fence;
 					// Held across the check and both writes, so a trigger added meanwhile
 					// waits, and a refused routine leaves the settings as they were.

@@ -2,11 +2,13 @@ export * as Reactions from "./reactions.ts";
 
 import type { MessageReaction } from "@sugabots/contracts";
 import type { MessageNotFinished, TooManyReactionEmoji } from "@sugabots/contracts/errors/chats";
+import type { ProjectArchived } from "@sugabots/contracts/errors/projects";
 import { Context, Effect, Layer } from "effect";
 import { serviceOperations, transaction } from "../../database/database.ts";
 import type { IsMember } from "../../proofs/is-member.ts";
 import type { ReachesMessage } from "../../proofs/reaches-message.ts";
 import { processLayer, Tier } from "../../tiers.ts";
+import { requireUnarchivedProject } from "../../workspaces/projects/archive-admission.ts";
 import { ChatStore } from "../store/store.ts";
 
 /**
@@ -23,13 +25,16 @@ export interface Interface {
 		isMember: IsMember<P>,
 		reach: ReachesMessage<P, M>,
 		emoji: string,
-	) => Effect.Effect<MessageReaction[], MessageNotFinished | TooManyReactionEmoji>;
+	) => Effect.Effect<
+		MessageReaction[],
+		MessageNotFinished | TooManyReactionEmoji | ProjectArchived
+	>;
 	/** Takes the member's `emoji` off the message, if it is there, answering with what is left. */
 	readonly remove: <P, M>(
 		isMember: IsMember<P>,
 		reach: ReachesMessage<P, M>,
 		emoji: string,
-	) => Effect.Effect<MessageReaction[]>;
+	) => Effect.Effect<MessageReaction[], ProjectArchived>;
 }
 
 export class Service extends Context.Service<Service, Interface>()("@sugabots/core/Reactions") {
@@ -50,9 +55,23 @@ export const make = Effect.gen(function* () {
 
 	return Service.of({
 		add: (isMember, reach, emoji) =>
-			operation("add", transaction(chats.addReaction(reactionOf(isMember, reach, emoji)))),
+			operation(
+				"add",
+				transaction(
+					requireUnarchivedProject(reach.workspace, reach.project.id).pipe(
+						Effect.andThen(chats.addReaction(reactionOf(isMember, reach, emoji))),
+					),
+				),
+			),
 		remove: (isMember, reach, emoji) =>
-			operation("remove", transaction(chats.removeReaction(reactionOf(isMember, reach, emoji)))),
+			operation(
+				"remove",
+				transaction(
+					requireUnarchivedProject(reach.workspace, reach.project.id).pipe(
+						Effect.andThen(chats.removeReaction(reactionOf(isMember, reach, emoji))),
+					),
+				),
+			),
 	});
 });
 

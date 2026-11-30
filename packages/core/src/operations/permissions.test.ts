@@ -829,7 +829,23 @@ const rows: {
 	},
 	"projectComputer.addHost": { input: onAHostOfJ, outcomes: managesJInMemberBounds },
 	"projectComputer.removeHost": { input: onAHostOfJ, outcomes: managesJInMemberBounds },
-	"projects.remove": { input: freshProject, outcomes: onAnotherProject(managesJ) },
+	"projects.archive": {
+		input: freshProject,
+		outcomes: onAnotherProject({ ...managesJSignedIn, editor: "ok" }),
+	},
+	"projects.unarchive": {
+		input: async (fixture) => {
+			const input = await freshProject(fixture);
+			await fixture.call(fixture.who.admin, "projects.archive", input);
+			return input;
+		},
+		outcomes: onAnotherProject({ ...managesJSignedIn, editor: "ok" }),
+	},
+	"projects.remove": {
+		input: freshProject,
+		postProofFailure: "ProjectMustBeArchived",
+		outcomes: onAnotherProject(managesJ),
+	},
 	"projectComputer.reset": { input: freshProject, outcomes: onAnotherProject(managesJ) },
 	"projectComputer.upgrade": {
 		input: inJ,

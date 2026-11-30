@@ -70,7 +70,7 @@ export function Sidebar({ resizable = true }: { resizable?: boolean }) {
 		...attentionMarkOf(assistant.defaultProjectId),
 	}));
 	const projectStandings = (projects ?? [])
-		.filter((project) => project.isMember)
+		.filter((project) => project.isMember && project.archivedAt === null)
 		.map((project) => ({ project, ...attentionMarkOf(project.id) }));
 	const botStandings = sidebarBots(bots ?? []).map((bot) => ({
 		bot,

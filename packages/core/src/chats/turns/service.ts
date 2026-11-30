@@ -54,7 +54,7 @@ export const makeService = Effect.gen(function* () {
 
 	return {
 		ask: (request) => operation("ask", turns.ask(request)),
-		stopUnder: (chatIds) =>
+		stopUnder: (chatIds, reason) =>
 			operation(
 				"stopUnder",
 				transaction(
@@ -62,7 +62,7 @@ export const makeService = Effect.gen(function* () {
 						if (chatIds.length === 0) return;
 						// Workflows waiting on approvals or a retry still hold their lanes
 						// until they hear that their turns were cancelled.
-						const stillWaiting = yield* turns.cancelUnder(chatIds);
+						const stillWaiting = yield* turns.cancelUnder(chatIds, reason);
 						yield* afterCommit(
 							Effect.forEach(stillWaiting, (executionId) => signals.cancel(executionId), {
 								discard: true,

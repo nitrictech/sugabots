@@ -114,7 +114,8 @@ const ADMIN_IN_PROJECT: ProjectPermissions = {
 	manageBots: true,
 	leave: false,
 	join: false,
-	delete: true,
+	archive: true,
+	delete: false,
 	resources: MANAGER_OF_RESOURCES,
 };
 
@@ -130,6 +131,7 @@ const EDITOR_IN_PROJECT: ProjectPermissions = {
 /** What a viewer gets there: nothing they could change. */
 const VIEWER_IN_PROJECT: ProjectPermissions = {
 	...EDITOR_IN_PROJECT,
+	archive: false,
 	manageMembers: false,
 	manageBots: false,
 	resources: {
@@ -169,6 +171,7 @@ export const projects: Project[] = [
 		// Customer Research, which the bots below list first.
 		leadBotId: "0199a3a0-0000-7000-8000-0000000000b1",
 		isMember: true,
+		archivedAt: null,
 		permissions: ADMIN_IN_PROJECT,
 		// As the API counts what `apiAnswers` lists of it: nobody, and two bots.
 		memberCount: 0,
@@ -186,6 +189,7 @@ export const projects: Project[] = [
 		// Customer Research, which the bots below list first.
 		leadBotId: "0199a3a0-0000-7000-8000-0000000000b1",
 		isMember: true,
+		archivedAt: null,
 		permissions: ADMIN_IN_PROJECT,
 		// As the API counts what `apiAnswers` lists of it: nobody, and two bots.
 		memberCount: 0,

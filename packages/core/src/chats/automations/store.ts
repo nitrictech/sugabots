@@ -27,6 +27,7 @@ import {
 import type { DoesStoredWork } from "../../proofs/does-stored-work.ts";
 import type { Secrets } from "../../secrets/secrets.ts";
 import { processLayer, Tier } from "../../tiers.ts";
+import { projectIsArchived } from "../../workspaces/projects/archive-admission.ts";
 import { ChatEvents } from "../chat-events.ts";
 import { ChatEvent } from "../events.ts";
 import type { Turns } from "../turns/turns.ts";
@@ -44,6 +45,14 @@ import { AutomationRuns } from "./runs.ts";
  * Accepting a run and ending one are announced.
  */
 export interface Interface {
+	readonly pauseProject: (
+		workspaceId: string,
+		projectId: string,
+	) => Effect.Effect<void, never, Transaction>;
+	readonly cancelProjectRuns: (
+		workspaceId: string,
+		projectId: string,
+	) => Effect.Effect<void, never, Transaction>;
 	readonly create: (
 		definition: Definition &
 			Pick<schema.AutomationRow, "workspaceId" | "projectId" | "createdById" | "createdByBotId">,
@@ -201,7 +210,94 @@ export const make = Effect.gen(function* () {
 			]);
 		});
 
+	const cancelQueued = (automationIds: string[], now: Date) =>
+		Effect.gen(function* () {
+			if (automationIds.length === 0) return;
+			const cancelled = yield* query((db) =>
+				db
+					.update(automationRun)
+					.set({ state: "cancelled", finishedAt: now })
+					.where(
+						and(
+							inArray(automationRun.automationId, automationIds),
+							eq(automationRun.state, "queued"),
+						),
+					)
+					.returning(),
+			);
+			for (const run of cancelled) {
+				yield* announceEnded(run);
+				yield* runs.settled({ automationId: run.automationId, runId: run.id });
+			}
+		});
+
+	const projectAutomations = (workspaceId: string, projectId: string) =>
+		and(eq(automation.workspaceId, workspaceId), eq(automation.projectId, projectId));
+
 	return Service.of({
+		pauseProject: (workspaceId, projectId) =>
+			operation(
+				"pauseProject",
+				Effect.gen(function* () {
+					yield* Transaction;
+					const affected = yield* query((db) =>
+						db
+							.select({ id: automation.id })
+							.from(automation)
+							.where(and(projectAutomations(workspaceId, projectId), isNull(automation.deletedAt)))
+							.orderBy(asc(automation.id)),
+					);
+					const ids = affected.map(({ id }) => id);
+					if (ids.length === 0) return;
+					yield* Effect.forEach(ids, lockTriggers, { discard: true });
+					yield* query((db) =>
+						db
+							.update(automation)
+							.set({
+								state: "paused",
+								pausedAfterFailuresAt: null,
+								pauseAfterFailuresPendingAt: null,
+							})
+							.where(inArray(automation.id, ids)),
+					);
+					yield* query((db) =>
+						db
+							.update(automationTrigger)
+							.set({ nextScheduledAt: null })
+							.where(inArray(automationTrigger.automationId, ids)),
+					);
+				}),
+			),
+
+		cancelProjectRuns: (workspaceId, projectId) =>
+			operation(
+				"cancelProjectRuns",
+				Effect.gen(function* () {
+					yield* Transaction;
+					const affected = yield* query((db) =>
+						db
+							.select({ id: automation.id })
+							.from(automation)
+							.where(projectAutomations(workspaceId, projectId)),
+					);
+					const ids = affected.map(({ id }) => id);
+					if (ids.length === 0) return;
+					yield* cancelQueued(ids, yield* DateTime.nowAsDate);
+					yield* query((db) =>
+						db
+							.update(automationRun)
+							.set({ pendingTerminalState: "cancelled" })
+							.where(
+								and(
+									inArray(automationRun.automationId, ids),
+									eq(automationRun.state, "running"),
+									isNull(automationRun.pendingTerminalState),
+								),
+							),
+					);
+				}),
+			),
+
 		resumeAfterFailures: (automationId) =>
 			operation(
 				"resumeAfterFailures",
@@ -281,22 +377,7 @@ export const make = Effect.gen(function* () {
 								.set({ nextScheduledAt: null })
 								.where(eq(automationTrigger.automationId, removed.id)),
 						);
-						const cancelled = yield* query((db) =>
-							db
-								.update(automationRun)
-								.set({ state: "cancelled", finishedAt: now })
-								.where(
-									and(
-										eq(automationRun.automationId, removed.id),
-										eq(automationRun.state, "queued"),
-									),
-								)
-								.returning(),
-						);
-						for (const run of cancelled) {
-							yield* announceEnded(run);
-							yield* runs.settled({ automationId: run.automationId, runId: run.id });
-						}
+						yield* cancelQueued([removed.id], now);
 						return true;
 					}),
 				),
@@ -458,6 +539,14 @@ export const make = Effect.gen(function* () {
 				"start",
 				transaction(
 					Effect.gen(function* () {
+						const [place] = yield* query((db) =>
+							db
+								.select({ workspaceId: automation.workspaceId, projectId: automation.projectId })
+								.from(automationRun)
+								.innerJoin(automation, eq(automation.id, automationRun.automationId))
+								.where(eq(automationRun.id, runId)),
+						);
+						if (!place || (yield* projectIsArchived(place.workspaceId, place.projectId))) return;
 						const [execution] = yield* query((db) =>
 							db
 								.select()

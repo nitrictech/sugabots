@@ -25,6 +25,7 @@ import {
 	UnsentAttachmentsNotFound,
 	UploadInterrupted,
 } from "../errors/chats.ts";
+import { ProjectArchived } from "../errors/projects.ts";
 import {
 	ActionForbidden,
 	ApprovalNeeded,
@@ -106,7 +107,7 @@ export const chatsContracts = {
 		description: "The feed where an automation's runs post, opened the first time it is asked for.",
 		input: Schema.Struct({ workspace: workspaceIdOrSlugSchema, automationId: uuidOrStringSchema }),
 		output: automationFeedSchema,
-		errors: [ResourceHidden],
+		errors: [ResourceHidden, ProjectArchived],
 		changes: true,
 		http: {
 			kind: "offered",
@@ -124,7 +125,7 @@ export const chatsContracts = {
 			"Start a chat in a project, for everyone in it, with its first message, which its lead bot answers unless it mentions others. A bot's chat starts in its default project.",
 		input: Schema.Struct({ projectId: uuidOrStringSchema, ...firstChatMessageSchema.fields }),
 		output: startedChatSchema,
-		errors: [...refusals, BotHasNoModel, MessageRetryKeyConflict],
+		errors: [ProjectArchived, ...refusals, BotHasNoModel, MessageRetryKeyConflict],
 		changes: true,
 		http: { kind: "offered", method: "POST", path: "/projects/:projectId/chats", status: 201 },
 		botLoop: {
@@ -151,7 +152,7 @@ export const chatsContracts = {
 			}),
 		}),
 		output: Schema.Struct({ chat: botStartedChatSchema }),
-		errors: [ResourceHidden, BotHasNoModel, ...approvalAndFenceRefusals],
+		errors: [ProjectArchived, ResourceHidden, BotHasNoModel, ...approvalAndFenceRefusals],
 		changes: true,
 		http: { kind: "heldBack", reason: "A brief is written by a bot in a turn for its asker." },
 		botLoop: {
@@ -165,7 +166,7 @@ export const chatsContracts = {
 		description: "Rename one of a project's chats.",
 		input: Schema.Struct({ chatId: uuidOrStringSchema, ...chatNameSchema.fields }),
 		output: Schema.Void,
-		errors: refusals,
+		errors: [...refusals, ProjectArchived],
 		changes: true,
 		http: { kind: "offered", method: "PUT", path: "/chats/:chatId/name" },
 		botLoop: noToolYet,
@@ -175,7 +176,7 @@ export const chatsContracts = {
 			"Mark a project's chat resolved, or reopen it. When acting for an asker, do this only when they ask, normally in this chat. A resolved chat reopens when somebody writes in it.",
 		input: Schema.Struct({ chatId: uuidOrStringSchema, resolved: Schema.Boolean }),
 		output: Schema.Void,
-		errors: [...refusals, ...approvalAndFenceRefusals],
+		errors: [ProjectArchived, ...refusals, ...approvalAndFenceRefusals],
 		changes: true,
 		http: { kind: "offered", method: "PUT", path: "/chats/:chatId/resolved" },
 		botLoop: {
@@ -212,6 +213,7 @@ export const chatsContracts = {
 		),
 		output: messageSchema,
 		errors: [
+			ProjectArchived,
 			...refusals,
 			MessageRetryKeyConflict,
 			ReplyTargetNotFound,
@@ -235,7 +237,13 @@ export const chatsContracts = {
 			content: uploadedBytesSchema,
 		}),
 		output: uploadedAttachmentSchema,
-		errors: [...refusals, FileTooLarge, TooManyUnsentAttachments, UploadInterrupted],
+		errors: [
+			ProjectArchived,
+			...refusals,
+			FileTooLarge,
+			TooManyUnsentAttachments,
+			UploadInterrupted,
+		],
 		changes: true,
 		http: {
 			kind: "ownEndpoint",
@@ -258,7 +266,7 @@ export const chatsContracts = {
 			"React to a finished message with an emoji, answering with all its reactions. Reacting again with the same one changes nothing.",
 		input: aReaction,
 		output: messageReactionsSchema,
-		errors: [...refusals, MessageNotFinished, TooManyReactionEmoji],
+		errors: [ProjectArchived, ...refusals, MessageNotFinished, TooManyReactionEmoji],
 		changes: true,
 		http: { kind: "offered", method: "PUT", path: "/messages/:messageId/reactions/:emoji" },
 		botLoop: {
@@ -271,7 +279,7 @@ export const chatsContracts = {
 		description: "Take back your reaction to a message, answering with the reactions left.",
 		input: aReaction,
 		output: messageReactionsSchema,
-		errors: refusals,
+		errors: [...refusals, ProjectArchived],
 		changes: true,
 		http: { kind: "offered", method: "DELETE", path: "/messages/:messageId/reactions/:emoji" },
 		botLoop: {
@@ -302,7 +310,7 @@ export const chatsContracts = {
 		description: "Delete a file a bot wrote, with every version of it.",
 		input: Schema.Struct({ fileId: uuidSchema }),
 		output: Schema.Void,
-		errors: refusals,
+		errors: [...refusals, ProjectArchived],
 		changes: true,
 		http: { kind: "offered", method: "DELETE", path: "/files/:fileId" },
 		botLoop: noToolYet,

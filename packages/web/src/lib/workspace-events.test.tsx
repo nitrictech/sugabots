@@ -1,13 +1,14 @@
 import { type Project, streamEvent } from "@sugabots/contracts";
 import { NotFound, Unauthorized } from "@sugabots/contracts/http";
 import { userText } from "@sugabots/errors";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { Effect } from "effect";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	apiAnswers,
 	controlledEventStream,
 	mount,
+	onWideScreen,
 	projects,
 	sam,
 	workspace,
@@ -47,6 +48,36 @@ function demotedToViewer() {
 }
 
 describe("the workspace's stream", () => {
+	it("moves a project between the sidebar and Archived when another member archives or unarchives it", async () => {
+		const updates = controlledEventStream();
+		client.events.workspace.mockReturnValue(updates.stream);
+		const [project, ...others] = projects;
+		if (!project) throw new Error("The fixtures have no project");
+
+		onWideScreen();
+		mount("/suga/projects");
+		const sidebar = within(await screen.findByRole("navigation", { name: "Sidebar" }));
+		await sidebar.findByRole("link", { name: project.name });
+		const change = streamEvent("reach.changed", {
+			about: { kind: "project", projectId: project.id },
+		});
+
+		client.api.projects.list.mockReturnValue(
+			Effect.succeed([{ ...project, archivedAt: "2026-10-02T00:00:00.000Z" }, ...others]),
+		);
+		updates.emit(change);
+		await screen.findByRole("heading", { name: "Archived" });
+		expect(sidebar.queryByRole("link", { name: project.name })).toBeNull();
+		await within(screen.getByRole("main")).findByRole("link", { name: project.name });
+
+		client.api.projects.list.mockReturnValue(Effect.succeed(projects));
+		updates.emit(
+			streamEvent("reach.changed", { about: { kind: "project", projectId: project.id } }),
+		);
+		await sidebar.findByRole("link", { name: project.name });
+		expect(screen.queryByRole("heading", { name: "Archived" })).toBeNull();
+	});
+
 	it("takes away what a member may no longer do once their role changes", async () => {
 		const updates = controlledEventStream();
 		client.events.workspace.mockReturnValue(updates.stream);

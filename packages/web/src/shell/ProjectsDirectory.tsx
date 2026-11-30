@@ -1,9 +1,11 @@
 import type { Project } from "@sugabots/contracts";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
+import { useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import { projectLink } from "@/lib/links.ts";
 import { useJoinProject, useProjects } from "@/lib/projects.ts";
+import { ProjectArchiveButton, ProjectDeleteDialog } from "@/screens/ProjectArchiveActions.tsx";
 import { useNewProject } from "@/shell/NewProject.tsx";
 import { DirectoryBody, Page } from "@/shell/Page.tsx";
 import { PrivateMark, ProjectInitial } from "@/shell/SidebarProject.tsx";
@@ -23,8 +25,14 @@ export function ProjectsDirectory() {
 	const newProject = useNewProject();
 	const join = useJoinProject();
 	const navigate = useNavigate();
-	const yours = projects?.filter((project) => project.isMember) ?? [];
-	const others = projects?.filter((project) => !project.isMember) ?? [];
+	const [deleting, setDeleting] = useState<Project>();
+	const active = projects?.filter((project) => project.archivedAt === null) ?? [];
+	const yours = active.filter((project) => project.isMember);
+	const others = active.filter((project) => !project.isMember);
+	const archived = projects?.filter((project) => project.archivedAt !== null) ?? [];
+	const mayDelete = archived.find(
+		({ id, permissions }) => id === deleting?.id && permissions.delete,
+	);
 	return (
 		<Page
 			title="Projects"
@@ -74,7 +82,41 @@ export function ProjectsDirectory() {
 						))}
 					</SettingsGroup>
 				)}
+				{archived.length > 0 && (
+					<SettingsGroup label="Archived" headingLevel={2}>
+						{archived.map((project) => (
+							<SettingsRow
+								key={project.id}
+								icon={<ProjectInitial project={project} />}
+								label={
+									<Link {...projectLink(project)} className="focus-ring rounded-xs hover:underline">
+										{project.name}
+									</Link>
+								}
+								sub={project.description ?? undefined}
+								trailing={
+									<div className="flex flex-wrap justify-end gap-1">
+										<ProjectArchiveButton project={project} />
+										{project.permissions.delete && (
+											<Button
+												size="sm"
+												variant="ghost"
+												aria-label={`Delete ${project.name}`}
+												onClick={() => setDeleting(project)}
+											>
+												Delete
+											</Button>
+										)}
+									</div>
+								}
+							/>
+						))}
+					</SettingsGroup>
+				)}
 			</DirectoryBody>
+			{mayDelete && (
+				<ProjectDeleteDialog project={mayDelete} onClose={() => setDeleting(undefined)} />
+			)}
 			{newProject.dialog}
 		</Page>
 	);

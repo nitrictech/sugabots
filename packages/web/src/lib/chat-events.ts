@@ -560,7 +560,10 @@ async function applyWorkspaceEvent(
 			await refreshAfterChatChange(queries, workspaceId);
 			return;
 		case "reach.changed":
-			await refreshAfterReachChange(queries, workspaceId);
+			await Promise.all([
+				refreshAfterReachChange(queries, workspaceId),
+				update.about.kind === "project" ? refreshAutomations(queries) : undefined,
+			]);
 			return;
 		case "member.changed":
 			// A member's name, and so their handle, shows wherever they do.

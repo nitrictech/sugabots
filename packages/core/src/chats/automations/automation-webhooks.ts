@@ -16,6 +16,7 @@ import { DateTime, Effect } from "effect";
 import { type Database, query, transaction } from "../../database/database.ts";
 import { automation, automationTrigger } from "../../database/schema.ts";
 import { isUuid } from "../../ids/ids.ts";
+import { projectIsArchived } from "../../workspaces/projects/archive-admission.ts";
 import { makeAcceptTrigger } from "./acceptance.ts";
 import { lockTriggers } from "./automation.ts";
 import { type Delivery, deliveryIdOf, slackChallengeOf } from "./webhook-auth.ts";
@@ -60,6 +61,8 @@ export const makeAcceptWebhook = Effect.gen(function* () {
 			if (challenge !== undefined) return { kind: "challenge" as const, challenge };
 			return yield* transaction(
 				Effect.gen(function* () {
+					if (yield* projectIsArchived(found.workspaceId, found.projectId))
+						return yield* new WebhookRefused();
 					yield* lockTriggers(found.automationId);
 					// The automation may have been paused, or the trigger removed, since it was read.
 					const current = yield* enabledWebhook(triggerId);

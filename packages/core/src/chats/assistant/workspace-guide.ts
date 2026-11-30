@@ -88,6 +88,7 @@ export const make = Effect.gen(function* () {
 							description: listed.description,
 							private: listed.visibility === "private",
 							youAreIn: listed.isMember,
+							archived: listed.archivedAt !== null,
 							lead: leadHandleOf(listed.leadBotId),
 						})),
 						bots: workspaceBots.map((bot) => ({

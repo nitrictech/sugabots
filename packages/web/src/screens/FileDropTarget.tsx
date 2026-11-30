@@ -13,7 +13,7 @@ export function FileDropTarget({
 	className,
 	children,
 }: {
-	onDropFiles: (files: File[]) => void;
+	onDropFiles: ((files: File[]) => void) | undefined;
 	className?: string;
 	children: ReactNode;
 }) {
@@ -30,12 +30,12 @@ export function FileDropTarget({
 				if (!takesFiles(event)) return;
 				event.preventDefault();
 				enters.current += 1;
-				setFilesOver(true);
+				setFilesOver(onDropFiles !== undefined);
 			}}
 			onDragOver={(event) => {
 				if (!takesFiles(event)) return;
 				event.preventDefault();
-				event.dataTransfer.dropEffect = "copy";
+				event.dataTransfer.dropEffect = onDropFiles ? "copy" : "none";
 			}}
 			onDragLeave={(event) => {
 				if (!takesFiles(event)) return;
@@ -48,7 +48,7 @@ export function FileDropTarget({
 				enters.current = 0;
 				setFilesOver(false);
 				const files = [...event.dataTransfer.files];
-				if (files.length > 0) onDropFiles(files);
+				if (files.length > 0) onDropFiles?.(files);
 			}}
 		>
 			{children}

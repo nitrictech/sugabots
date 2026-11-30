@@ -45,6 +45,7 @@ export interface ProjectFacts {
 	readonly leadBot: string;
 	/** Whether anyone in the workspace may find and join it, or only those invited. */
 	readonly visibility: ProjectVisibility;
+	readonly archived: boolean;
 	readonly defaultOf: (BotFacts & { readonly id: string }) | null;
 }
 
@@ -129,6 +130,7 @@ const reachFactsWhere = (
 				workspace: project.workspaceId,
 				leadBot: project.leadBotId,
 				visibility: project.visibility,
+				archivedAt: project.archivedAt,
 				defaultOfId: defaultOfBot.id,
 				defaultOfVisibility: defaultOfBot.visibility,
 				defaultOfCreatedBy: defaultOfBot.createdById,
@@ -178,6 +180,7 @@ const reachFactsWhere = (
 					workspace: row.workspace,
 					leadBot: row.leadBot,
 					visibility: row.visibility,
+					archived: row.archivedAt !== null,
 					defaultOf:
 						row.defaultOfId && row.defaultOfVisibility
 							? {

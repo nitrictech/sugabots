@@ -42,6 +42,7 @@ import {
 	WebhookSecretTooShort,
 } from "../errors/automations.ts";
 import { InvalidCursor } from "../errors/chat-reads.ts";
+import { ProjectArchived } from "../errors/projects.ts";
 import {
 	ActionForbidden,
 	ApprovalNeeded,
@@ -143,7 +144,7 @@ export const automationsContracts = {
 			"Set up an automation in a project: work its lead bot does on its own, with instructions, started by its routines and triggers. Secrets made for its webhooks are returned once.",
 		input: Schema.Struct({ ...inProject, ...newAutomationSchema.fields }),
 		output: automationWriteResultSchema,
-		errors: [...refusals, AutomationNameTaken, ...webhookSettingRefusals],
+		errors: [ProjectArchived, ...refusals, AutomationNameTaken, ...webhookSettingRefusals],
 		changes: true,
 		http: {
 			kind: "offered",
@@ -163,7 +164,13 @@ export const automationsContracts = {
 			"Rename an automation, change its instructions, or pause or resume it. An admin restricting a bot they can't talk to may only pause its automations.",
 		input: Schema.Struct({ ...anAutomation, changes: automationUpdateSchema }),
 		output: automationUpdateResultSchema,
-		errors: [...refusals, AutomationNotFound, AutomationNameTaken, InvalidRoutineSchedule],
+		errors: [
+			ProjectArchived,
+			...refusals,
+			AutomationNotFound,
+			AutomationNameTaken,
+			InvalidRoutineSchedule,
+		],
 		changes: true,
 		http: {
 			kind: "offered",
@@ -200,7 +207,7 @@ export const automationsContracts = {
 			routineExpression,
 		}),
 		output: Schema.Struct({ automation: automationInChatSchema }),
-		errors: [...chatWriteRefusals, AutomationNameTaken, InvalidRoutineSchedule],
+		errors: [ProjectArchived, ...chatWriteRefusals, AutomationNameTaken, InvalidRoutineSchedule],
 		changes: true,
 		http: {
 			kind: "heldBack",
@@ -225,6 +232,7 @@ export const automationsContracts = {
 		}),
 		output: Schema.Struct({ automation: automationInChatSchema }),
 		errors: [
+			ProjectArchived,
 			...chatWriteRefusals,
 			AutomationNotFound,
 			AutomationNameTaken,

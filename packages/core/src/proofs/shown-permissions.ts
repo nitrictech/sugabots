@@ -32,6 +32,7 @@ import {
 } from "./membership-changes.ts";
 import {
 	changesIn,
+	memberArchiving,
 	memberChangingMembers,
 	memberChangingSettings,
 	memberDeleting,
@@ -70,7 +71,8 @@ export function projectPermissionsShown(
 		manageBots: decides(memberChangingMembers),
 		leave: decides(memberLeaving),
 		join: !place.inProject && mayJoin(place, project),
-		delete: decides(memberDeleting),
+		archive: decides(memberArchiving),
+		delete: project.archived && decides(memberDeleting),
 		resources: resourcePermissionsShown(place, project),
 	};
 }
@@ -101,6 +103,7 @@ export function botPermissionsShown(
 			{ actor, inProject: false },
 			{
 				id: defaultProject,
+				archived: false,
 				workspace: bot.workspaceId,
 				leadBot: bot.id,
 				// Nobody finds or joins a default project, so this decides nothing.
@@ -123,19 +126,19 @@ function resourcePermissionsShown(place: MemberPlace, project: ProjectFacts): Re
 		restrictsBot(place.actor, { ...project.defaultOf, systemBot: false });
 	return {
 		readHistory: reaches,
-		resolveChats: reaches && changesIn({ kind: "member", place }, project),
+		resolveChats: !project.archived && reaches && changesIn({ kind: "member", place }, project),
 		// A bot's settings are for whoever manages or restricts it; a project's for anyone in it.
 		openSettings: project.defaultOf
 			? managesBot(place.actor, project.defaultOf) || restricts
 			: reaches,
-		deleteFiles: decides(memberManagingChats),
+		deleteFiles: !project.archived && decides(memberManagingChats),
 		manageConnectors: manages,
 		manageComputer: manages,
-		useDesktop: reaches && takesOverDesktop(place, project),
-		manageAutomations: manages,
+		useDesktop: !project.archived && reaches && takesOverDesktop(place, project),
+		manageAutomations: !project.archived && manages,
 		// An admin restricting a bot they don't reach may only switch its automations off.
-		pauseAutomations: manages || restricts,
-		runAutomations: decides(memberStartingRuns),
+		pauseAutomations: !project.archived && (manages || restricts),
+		runAutomations: !project.archived && decides(memberStartingRuns),
 	};
 }
 

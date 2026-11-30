@@ -26,6 +26,7 @@ export const workspaceGuideSchema = Schema.Struct({
 			description: Schema.NullOr(Schema.String),
 			private: Schema.Boolean,
 			youAreIn: Schema.Boolean,
+			archived: Schema.Boolean,
 			/** The lead bot's handle. */
 			lead: Schema.String,
 		}),

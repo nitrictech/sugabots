@@ -284,6 +284,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				const owner = await signedIn.member(staff.owner);
 				const admin = await signedIn.member(staff.admin);
 				const membershipId = await membershipOf(staff.workspaceId, staff.admin);
+				await call(admin, "projects.archive", { projectId: staff.project });
 				await whileComputerIsBeingDestroyed(
 					staff.workspaceId,
 					staff.project,

@@ -41,7 +41,10 @@ export const make = Effect.gen(function* () {
 							.where(
 								and(
 									eq(placedChat.id, chatId),
-									or(isNull(placedChat.projectId), eq(project.deleting, false)),
+									or(
+										isNull(placedChat.projectId),
+										and(eq(project.deleting, false), isNull(project.archivedAt)),
+									),
 								),
 							),
 					);

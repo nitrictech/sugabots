@@ -13,6 +13,7 @@ import {
 	type ReplyTargetNotFound,
 	type UnsentAttachmentsNotFound,
 } from "@sugabots/contracts/errors/chats";
+import { ProjectArchived } from "@sugabots/contracts/errors/projects";
 import { ApprovalRefused, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { and, eq, isNotNull, isNull, notExists } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
@@ -38,6 +39,10 @@ import type { ReachesChat } from "../../proofs/reaches-chat.ts";
 import type { ReachesProject } from "../../proofs/reaches-project.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { INTERVIEW_PROMPT } from "../../workspaces/bots/interview-prompt.ts";
+import {
+	projectIsArchived,
+	requireUnarchivedProject,
+} from "../../workspaces/projects/archive-admission.ts";
 import { defaultProjectOf } from "../../workspaces/projects/project-reads.ts";
 import { FloorControl } from "../floor/floor-control.ts";
 import { memberColumns } from "../store/participants.ts";
@@ -78,13 +83,13 @@ export interface Interface {
 		isMember: IsMember<P>,
 		reach: ReachesProject<P, J>,
 		first: { retryKey: string; content: string },
-	) => Effect.Effect<StartedChat, BotHasNoModel | MessageRetryKeyConflict>;
+	) => Effect.Effect<StartedChat, BotHasNoModel | MessageRetryKeyConflict | ProjectArchived>;
 	/** Renames the project's chat `reach` is about to `name`. Any other chat is hidden from this. */
 	readonly renameChat: <P, C>(
 		reach: ReachesChat<P, C>,
 		name: string,
 		canManage: CanManageChats<P, C>,
-	) => Effect.Effect<void, ResourceHidden>;
+	) => Effect.Effect<void, ResourceHidden | ProjectArchived>;
 	/**
 	 * The automation's feed, where its runs post, opened on
 	 * first use. `reach` identifies the automation and its workspace.
@@ -92,7 +97,7 @@ export interface Interface {
 	readonly openAutomationFeed: <P, A>(
 		automationId: Named<A, string>,
 		reach: ReachesAutomation<P, A>,
-	) => Effect.Effect<AutomationFeed, ResourceHidden>;
+	) => Effect.Effect<AutomationFeed, ResourceHidden | ProjectArchived>;
 	/**
 	 * Posts the member's message in the chat `canTakePart` is about, with the
 	 * files they uploaded to it, and gives the floor. Posting the same message
@@ -114,6 +119,7 @@ export interface Interface {
 	) => Effect.Effect<
 		Message,
 		| ResourceHidden
+		| ProjectArchived
 		| MessageRetryKeyConflict
 		| ReplyTargetNotFound
 		| UnsentAttachmentsNotFound
@@ -128,14 +134,14 @@ export interface Interface {
 		resolved: boolean,
 		canChange: CanChangeChat<P, C>,
 		approved: Approved<P, X, [C], "chats.setResolved">,
-	) => Effect.Effect<void, ResourceHidden | FenceRefusal>;
+	) => Effect.Effect<void, ResourceHidden | ProjectArchived | FenceRefusal>;
 	readonly startBriefedChat: <P, B, X>(
 		mayBrief: MayBrief<P, B>,
 		input: { title: string; brief: string },
 		approved: Approved<P, X, [B], "chats.startBriefedChat">,
 	) => Effect.Effect<
 		BotStartedChat,
-		ApprovalRefused | BotHasNoModel | ResourceHidden | FenceRefusal
+		ApprovalRefused | BotHasNoModel | ResourceHidden | ProjectArchived | FenceRefusal
 	>;
 	/**
 	 * Records that the member has read the chat `reach` is about up to its
@@ -211,6 +217,8 @@ export const make = Effect.gen(function* () {
 		},
 	) =>
 		Effect.gen(function* () {
+			if (poster && chat.projectId)
+				yield* requireUnarchivedProject(chat.workspaceId, chat.projectId);
 			const posted = yield* chats.post({
 				retryKey: input.retryKey,
 				chatId: chat.id,
@@ -241,6 +249,7 @@ export const make = Effect.gen(function* () {
 		memberId: string,
 		input: { retryKey: string; content: string },
 	) {
+		yield* requireUnarchivedProject(place.workspaceId, place.projectId);
 		const chat = yield* chats.startChat({
 			...place,
 			startedById: memberId,
@@ -295,8 +304,12 @@ export const make = Effect.gen(function* () {
 		renameChat: (reach, name, _canManage) =>
 			operation(
 				"renameChat",
-				Effect.flatMap(reachedChatOfKind(reach, ["project_chat"]), (chat) =>
-					chats.renameChat(chat, name),
+				transaction(
+					Effect.gen(function* () {
+						yield* requireUnarchivedProject(reach.workspace, reach.project.id);
+						const chat = yield* reachedChatOfKind(reach, ["project_chat"]);
+						yield* chats.renameChat(chat, name);
+					}),
 				),
 			),
 
@@ -320,6 +333,11 @@ export const make = Effect.gen(function* () {
 								.limit(1),
 						);
 						if (!owned) return yield* new ResourceHidden({ resource: "automation" });
+						if (yield* projectIsArchived(reach.workspace, owned.automation.projectId)) {
+							const feed = yield* chats.findAutomationFeed(owned.automation.id);
+							if (!feed) return yield* new ProjectArchived();
+							return toAutomationFeed(feed);
+						}
 						return toAutomationFeed(
 							yield* chats.openAutomationFeed(owned.automation, owned.leadBotId),
 						);
@@ -351,6 +369,7 @@ export const make = Effect.gen(function* () {
 						) {
 							return yield* new ApprovalRefused();
 						}
+						yield* requireUnarchivedProject(mayBrief.workspace, mayBrief.project);
 						yield* holdTurnOf(principal);
 						const botId = mayBrief.bot.value;
 						const [recipient] = yield* query((db) =>
@@ -387,6 +406,7 @@ export const make = Effect.gen(function* () {
 				transaction(
 					Effect.gen(function* () {
 						const principal = approved.principal.value;
+						yield* requireUnarchivedProject(reach.workspace, reach.project.id);
 						yield* holdTurnOf(principal);
 						const chat = yield* reachedChatOfKind(reach, ["project_chat"]);
 						yield* chats.setResolved(chat, resolved);

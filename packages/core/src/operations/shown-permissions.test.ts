@@ -208,8 +208,8 @@ describe("what the API tells a member agrees with what its operations let them d
 				manageMembers: permissions.manageMembers,
 				manageAutomations: permissions.resources.manageAutomations,
 				pauseAutomations: permissions.resources.pauseAutomations,
+				archive: permissions.archive,
 				leave: permissions.leave,
-				delete: permissions.delete,
 			};
 		};
 
@@ -238,9 +238,9 @@ describe("what the API tells a member agrees with what its operations let them d
 					automationId,
 					changes: { state: "paused" },
 				}),
-				// Last, as each takes the member or the project away.
+				archive: await allowed(principal, "projects.archive", { projectId }),
+				// Last, as this takes the member away.
 				leave: await allowed(principal, "projects.leave", { projectId }),
-				delete: await allowed(principal, "projects.remove", { projectId }),
 			};
 		};
 
@@ -265,8 +265,8 @@ describe("what the API tells a member agrees with what its operations let them d
 				manageMembers: true,
 				manageAutomations: true,
 				pauseAutomations: true,
+				archive: true,
 				leave: false,
-				delete: true,
 			});
 		});
 
@@ -278,8 +278,8 @@ describe("what the API tells a member agrees with what its operations let them d
 				manageMembers: true,
 				manageAutomations: false,
 				pauseAutomations: false,
+				archive: true,
 				leave: true,
-				delete: false,
 			});
 		});
 
@@ -291,8 +291,8 @@ describe("what the API tells a member agrees with what its operations let them d
 				manageMembers: false,
 				manageAutomations: false,
 				pauseAutomations: false,
+				archive: false,
 				leave: true,
-				delete: false,
 			});
 		});
 	});

@@ -1,7 +1,7 @@
 import { HttpResponse, http } from "msw";
 import { expect, within } from "storybook/test";
 import preview from "#storybook/preview";
-import { revenue } from "@/shell/story-fixtures.test-support.ts";
+import { archivedRevenue, revenue } from "@/shell/story-fixtures.test-support.ts";
 import {
 	appHandlers,
 	StoryApp,
@@ -73,7 +73,7 @@ const meta = preview.meta({
 	},
 });
 
-/** A project's settings, picked out among its pages beside its chats: its name and colour, its members and bots, and deleting it. */
+/** A project's settings, picked out among its pages beside its chats: its name and colour, its members and bots, and archiving it. */
 export const General = meta.story({
 	render: () => <StoryApp path={revenueSettings} />,
 	play: async ({ canvas }) => {
@@ -87,7 +87,8 @@ export const General = meta.story({
 			"href",
 			revenuePage("members"),
 		);
-		await expect(canvas.getByRole("button", { name: "Delete project" })).toBeInTheDocument();
+		await expect(canvas.getByRole("button", { name: "Archive project" })).toBeInTheDocument();
+		await expect(canvas.queryByRole("button", { name: "Delete project" })).toBeNull();
 	},
 });
 
@@ -183,5 +184,18 @@ export const MembersOnAPhone = meta.story({
 			revenueSettings,
 		);
 		await expect(await canvas.findByRole("heading", { name: "Members" })).toBeInTheDocument();
+	},
+});
+
+/** An archived project can be reopened or permanently deleted by its administrators. */
+export const Archived = meta.story({
+	globals: PHONE,
+	beforeEach({ msw }) {
+		msw.use(...appHandlers({ projects: [archivedRevenue] }));
+	},
+	render: () => <StoryApp path={revenueSettings} />,
+	play: async ({ canvas }) => {
+		await expect(await canvas.findByRole("button", { name: "Unarchive Revenue" })).toBeVisible();
+		await expect(canvas.getByRole("button", { name: "Delete project" })).toBeVisible();
 	},
 });

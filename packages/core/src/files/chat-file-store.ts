@@ -95,16 +95,17 @@ export interface Interface {
 	 * attachments in the chat. Uploads at the same moment may each pass that
 	 * check, so it bounds them only roughly.
 	 */
-	readonly upload: <E>(file: {
+	readonly upload: <E, G = never>(file: {
 		chatId: string;
 		uploaderId: string;
 		name: string;
 		maxSize: number;
 		maxUnsent: number;
 		content: BlobStore.Content<E>;
+		fence?: Effect.Effect<void, G, Database | Transaction>;
 	}) => Effect.Effect<
 		UnsentAttachment,
-		E | FileTooLarge | TooManyUnsentAttachments | BlobStore.Failure
+		E | G | FileTooLarge | TooManyUnsentAttachments | BlobStore.Failure
 	>;
 	/**
 	 * The file. Fails with `FileNotFound` when no file in the chat has that
@@ -340,7 +341,7 @@ export const make = Effect.gen(function* () {
 				"write",
 				keep(chatId, content, { kind: "tool_result", toolCallId }, undefined, fence),
 			),
-		upload: ({ chatId, uploaderId, name, maxSize, maxUnsent, content }) =>
+		upload: ({ chatId, uploaderId, name, maxSize, maxUnsent, content, fence }) =>
 			operation(
 				"upload",
 				Effect.gen(function* () {
@@ -358,6 +359,7 @@ export const make = Effect.gen(function* () {
 						content,
 						{ kind: "attachment", uploaderId, name },
 						maxSize,
+						fence,
 					);
 					return { ...kept, name };
 				}),

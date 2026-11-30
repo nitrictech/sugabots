@@ -5,6 +5,7 @@ import { API_DID_NOT_ANSWER, failureMessage } from "@/lib/failure.ts";
 import { chatLink } from "@/lib/links.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { findProject, useJoinProject, useProjects } from "@/lib/projects.ts";
+import { ArchivedProjectNotice } from "@/screens/ChatFooter.tsx";
 import { FilesPage } from "@/screens/Files.tsx";
 import { MobileOwner } from "@/shell/MobileHome.tsx";
 import { OwnerNotFound } from "@/shell/OwnerNotFound.tsx";
@@ -126,6 +127,14 @@ function OpenNewestChat({ project }: { project: Project }) {
 
 /** Starting a chat in `project` from its first message. */
 function ProjectNewChat({ project }: { project: Project }) {
+	if (project.archivedAt !== null) {
+		return (
+			<div className="flex min-w-0 flex-1 flex-col">
+				<EmptyState title={project.name} />
+				<ArchivedProjectNotice project={project} />
+			</div>
+		);
+	}
 	return <NewChatPage key={project.id} owner={{ project }} />;
 }
 

@@ -64,6 +64,7 @@ const PROJECT_PERMISSIONS = Object.keys({
 	"project.change": true,
 	"project.update": true,
 	"project.delete": true,
+	"project.archive": true,
 	"project.members.manage": true,
 	"project.bots.manage": true,
 	"project.leave": true,
@@ -108,6 +109,7 @@ const EDITOR_IN_WORKSPACE: WorkspacePermission[] = [
 
 /** What an editor holds in a project they are in: everything but changing or deleting it. */
 const EDITOR_IN_PROJECT: ProjectPermission[] = [
+	"project.archive",
 	"project.read",
 	"project.change",
 	"project.leave",
@@ -288,6 +290,7 @@ describe("a bot's default project", () => {
 				"project.bots.manage",
 				"project.leave",
 				"project.delete",
+				"project.archive",
 			] as const) {
 				expect(mayInProject(actor(role, BOB), permission, own)).toBe(false);
 			}

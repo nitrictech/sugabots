@@ -29,6 +29,7 @@ import type {
 	WebhookSecretTooShort,
 } from "@sugabots/contracts/errors/automations";
 import type { InvalidCursor } from "@sugabots/contracts/errors/chat-reads";
+import type { ProjectArchived } from "@sugabots/contracts/errors/projects";
 import { Context, Effect, Layer } from "effect";
 import { serviceOperations } from "../../database/database.ts";
 import type { Approved } from "../../proofs/approved.ts";
@@ -92,6 +93,7 @@ export interface Interface {
 		input: NewAutomation,
 	) => Effect.Effect<
 		Defined,
+		| ProjectArchived
 		| AutomationNameTaken
 		| InvalidRoutineSchedule
 		| WebhookSecretTooShort
@@ -103,7 +105,10 @@ export interface Interface {
 		approved: Approved<P, X, [J], "automations.createWithRoutine">,
 		input: Pick<NewAutomation, "name" | "instructions">,
 		routine: RoutineInput,
-	) => Effect.Effect<Automation, AutomationNameTaken | InvalidRoutineSchedule | FenceRefusal>;
+	) => Effect.Effect<
+		Automation,
+		ProjectArchived | AutomationNameTaken | InvalidRoutineSchedule | FenceRefusal
+	>;
 	/**
 	 * Changes an automation's own settings. Pausing it stops its routines;
 	 * enabling it again sets when each runs next from now.
@@ -114,7 +119,10 @@ export interface Interface {
 		target: ReachesProjectAutomation<P, J, A>,
 		member: IsMember<P>,
 		input: AutomationUpdate,
-	) => Effect.Effect<Defined, AutomationNotFound | AutomationNameTaken | InvalidRoutineSchedule>;
+	) => Effect.Effect<
+		Defined,
+		AutomationNotFound | ProjectArchived | AutomationNameTaken | InvalidRoutineSchedule
+	>;
 	readonly updateInChat: <P, J, A, X>(
 		canManage: CanManageProject<P, J>,
 		automation: Named<A, string>,
@@ -125,6 +133,7 @@ export interface Interface {
 	) => Effect.Effect<
 		Automation,
 		| AutomationNotFound
+		| ProjectArchived
 		| AutomationNameTaken
 		| InvalidRoutineSchedule
 		| TriggerSetInSettings
@@ -137,7 +146,7 @@ export interface Interface {
 		target: CanSwitchOffAutomation<P, J, A>,
 	) => Effect.Effect<
 		{ automation: RestrictableAutomation; secrets: readonly [] },
-		AutomationNotFound | AutomationNameTaken | InvalidRoutineSchedule
+		AutomationNotFound | ProjectArchived | AutomationNameTaken | InvalidRoutineSchedule
 	>;
 	readonly remove: <P, J, A>(
 		canManage: CanManageProject<P, J>,

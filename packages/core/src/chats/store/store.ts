@@ -104,6 +104,9 @@ export interface Interface {
 		chat: Pick<schema.PlacedChatRow, "id" | "workspaceId">,
 		title: string,
 	) => Effect.Effect<void>;
+	readonly findAutomationFeed: (
+		automationId: string,
+	) => Effect.Effect<schema.PlacedChatRow | undefined>;
 	/**
 	 * The automation's feed, where each of its runs posts, created on first use
 	 * with its project's lead bot in it.
@@ -694,6 +697,14 @@ export const make = Effect.gen(function* () {
 					automationTrigger: input.trigger,
 					content: input.content,
 				}),
+			),
+
+		findAutomationFeed: (automationId) =>
+			operation(
+				"findAutomationFeed",
+				Effect.flatMap(feedOf(automationId), (id) =>
+					id === undefined ? Effect.undefined : placedById(id),
+				),
 			),
 
 		openAutomationFeed: (owned, leadBotId) =>

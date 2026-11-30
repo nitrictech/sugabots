@@ -17,7 +17,20 @@ import {
 	UpgradeFailed,
 } from "@sugabots/contracts/errors/computers";
 import { userText } from "@sugabots/errors";
-import { and, eq, gt, inArray, isNull, lt, lte, or, type SQL, sql } from "drizzle-orm";
+import {
+	and,
+	eq,
+	gt,
+	inArray,
+	isNotNull,
+	isNull,
+	lt,
+	lte,
+	not,
+	or,
+	type SQL,
+	sql,
+} from "drizzle-orm";
 import {
 	Clock,
 	Context,
@@ -126,6 +139,7 @@ export interface Interface {
 	readonly renew: (holder: Holder) => Effect.Effect<void, never, Scope.Scope>;
 	/** Ends `holder`'s leases, starting the idle time of the computers it held. */
 	readonly release: (holder: Holder) => Effect.Effect<void>;
+	readonly sleepArchived: (project: Project) => Effect.Effect<void>;
 	readonly sleepIfIdle: <P, I>(
 		work: DoesStoredWork<P, I, "computerSleep">,
 	) => Effect.Effect<void, ClaimLost | Computers.Unavailable>;
@@ -766,7 +780,7 @@ export const make = Effect.gen(function* () {
 		Effect.gen(function* () {
 			const [open] = yield* query((db) =>
 				db
-					.select({ id: projectTable.id })
+					.select({ id: projectTable.id, archivedAt: projectTable.archivedAt })
 					.from(workspaceTable)
 					.innerJoin(projectTable, eq(projectTable.workspaceId, workspaceTable.id))
 					.where(
@@ -778,10 +792,12 @@ export const make = Effect.gen(function* () {
 						),
 					),
 			);
-			if (!open) {
+			if (!open || open.archivedAt) {
 				return yield* new Computers.Unavailable({
 					provider: "project",
-					reason: userText`This project is being deleted.`,
+					reason: open?.archivedAt
+						? userText`This project is archived.`
+						: userText`This project is being deleted.`,
 					cause: undefined,
 				});
 			}
@@ -1088,20 +1104,33 @@ export const make = Effect.gen(function* () {
 	 * Puts one idle computer to sleep, unless a turn took it since it was found idle,
 	 * clearing space on its disk first if it is filling.
 	 */
-	const sleepIfStillIdle = (row: ComputerRow) =>
-		withComputerIntent(sameComputer(row), idleAt, (current, intentId) =>
+	const sleepIfStillIdle = (row: ComputerRow, eligible = idleAt) =>
+		withComputerIntent(sameComputer(row), eligible, (current, intentId) =>
 			Effect.gen(function* () {
 				const configured = yield* providers.access(current.workspaceId, current.computerProviderId);
 				if (!configured) return;
 				const at = computers.forAccess(configured.access);
-				yield* clearDiskIfFilling(current, at, intentId);
 				const claimed = computerWithIntent(current, intentId);
-				const now = yield* DateTime.nowAsDate;
+				const checkedAt = yield* DateTime.nowAsDate;
+				const [canClear] = yield* query((db) =>
+					db
+						.select({ id: computerTable.id })
+						.from(computerTable)
+						.where(and(claimed, not(archivedComputer()), noLiveLease(checkedAt))),
+				);
+				if (canClear) yield* clearDiskIfFilling(current, at, intentId);
+				const now = yield* DateTime.now;
 				const [stillClaimed] = yield* query((db) =>
 					db
 						.select({ id: computerTable.id })
 						.from(computerTable)
-						.where(and(claimed, gt(computerTable.intentExpiresAt, now))),
+						.where(
+							and(
+								claimed,
+								gt(computerTable.intentExpiresAt, DateTime.toDateUtc(now)),
+								eligible(now),
+							),
+						),
 				);
 				if (!stillClaimed) return yield* new ClaimLost();
 				yield* at.sleep(current.providerComputerId).pipe(
@@ -1492,6 +1521,34 @@ export const make = Effect.gen(function* () {
 						);
 					}
 				}),
+			),
+
+		sleepArchived: ({ workspaceId, projectId }) =>
+			operation(
+				"sleepArchived",
+				Effect.gen(function* () {
+					const [row] = yield* query((db) =>
+						db
+							.select()
+							.from(computerTable)
+							.where(
+								and(
+									eq(computerTable.workspaceId, workspaceId),
+									eq(computerTable.projectId, projectId),
+									isNull(computerTable.sleptAt),
+									archivedComputer(),
+								),
+							),
+					);
+					if (row)
+						yield* sleepIfStillIdle(row, () =>
+							and(isNull(computerTable.sleptAt), archivedComputer()),
+						);
+				}).pipe(
+					Effect.catch((error) =>
+						Effect.logWarning("Could not put an archived project's computer to sleep", error),
+					),
+				),
 			),
 
 		sleepIfIdle: (proof) =>
@@ -1885,14 +1942,23 @@ const intentExpiry = (now: DateTime.Utc) =>
 const hasFreshIntent = (row: ComputerRow, now: DateTime.Utc) =>
 	row.intentExpiresAt !== null && row.intentExpiresAt > DateTime.toDateUtc(now);
 
+const archivedComputer = () =>
+	sql`exists (select 1 from ${projectTable}
+		where ${projectTable.id} = ${computerTable.projectId} and ${isNotNull(projectTable.archivedAt)})`;
+
 const idleAt = (now: DateTime.Utc) =>
 	and(
 		isNull(computerTable.sleptAt),
-		lt(
-			computerTable.lastUsedAt,
-			DateTime.toDateUtc(DateTime.subtractDuration(now, IDLE_BEFORE_SLEEP)),
+		or(
+			archivedComputer(),
+			and(
+				lt(
+					computerTable.lastUsedAt,
+					DateTime.toDateUtc(DateTime.subtractDuration(now, IDLE_BEFORE_SLEEP)),
+				),
+				noLiveLease(DateTime.toDateUtc(now)),
+			),
 		),
-		noLiveLease(DateTime.toDateUtc(now)),
 	);
 
 export const idleComputerIds = (now: DateTime.Utc) =>

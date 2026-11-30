@@ -18,6 +18,7 @@ import {
 	NotInProject,
 	NotInWorkspace,
 	type ProjectGone,
+	ProjectMustBeArchived,
 	type ProjectSlugTaken,
 	type UnusableProjectName,
 } from "@sugabots/contracts/errors/projects";
@@ -97,7 +98,7 @@ export interface Interface {
 	>;
 	readonly beginRemoval: <P, J>(
 		canDelete: CanDeleteProject<P, J>,
-	) => Effect.Effect<ProjectComputers.Project, never, Transaction>;
+	) => Effect.Effect<ProjectComputers.Project, ProjectMustBeArchived, Transaction>;
 	readonly remove: <W, J>(
 		started: ProjectDeletionStarted<W, J, "project">,
 	) => Effect.Effect<void, ComputerMadeMeanwhile, Transaction>;
@@ -236,6 +237,7 @@ export const make = Effect.gen(function* () {
 				"beginRemoval",
 				Effect.gen(function* () {
 					yield* Transaction;
+					if (!reach.facts.archived) return yield* new ProjectMustBeArchived();
 					const removed = { workspaceId: reach.workspace, projectId: reach.project.value };
 					if (yield* store.markDeleting(removed.workspaceId, removed.projectId)) {
 						yield* membersChanged(reach);
