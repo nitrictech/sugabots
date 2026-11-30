@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { cn } from "cn";
+import { ArrowRightIcon } from "lucide-react";
 import { motion } from "motion/react";
-import { BotAvatar } from "@/components/bot-avatar";
 import { Reveal, RevealItem, riseIn } from "@/components/reveal";
 import { SiteFooter } from "@/components/site-footer";
 import { type DocGroup, docGroups } from "@/docs/nav";
@@ -22,7 +22,11 @@ export const Route = createFileRoute("/docs/")({
 	component: DocsHome,
 });
 
-/** A group of pages: its title and what it covers, over a card for each page, as the landing page's sections are laid out. */
+/**
+ * A group of pages: its title and what it covers, over a row for each page.
+ * Each row ends in an arrow and lightens under the pointer, so it reads as a
+ * link to follow, not a card to look at.
+ */
 function GroupSection({ group }: { group: DocGroup }) {
 	return (
 		<section className="flex flex-col gap-8 pt-24 sm:pt-32">
@@ -32,8 +36,8 @@ function GroupSection({ group }: { group: DocGroup }) {
 				</h2>
 				<p className="text-base/normal text-pretty text-muted-foreground">{group.summary}</p>
 			</div>
-			<Reveal className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-				{group.pages.map(({ slug, bot }) => {
+			<Reveal className="grid gap-3 md:grid-cols-2">
+				{group.pages.map(({ slug }) => {
 					const page = findDocPage(slug);
 					if (!page) return null;
 					return (
@@ -41,19 +45,18 @@ function GroupSection({ group }: { group: DocGroup }) {
 							<Link
 								to="/docs/$slug"
 								params={{ slug }}
-								className="group flex h-full flex-col gap-5 rounded-3xl border border-landing-frame bg-landing-card p-6 transition-colors hover:border-landing-control hover:bg-landing-raised"
+								className="group flex h-full items-center gap-4 rounded-2xl border border-landing-frame bg-landing-card px-5 py-4 transition-colors hover:border-landing-control hover:bg-landing-raised"
 							>
-								<BotAvatar
-									size="lg"
-									{...bot}
-									className="transition-transform group-hover:-rotate-8 group-hover:scale-110"
-								/>
-								<span className="flex flex-col gap-2">
-									<span className="text-xl/tight font-semibold">{page.title}</span>
+								<span className="flex min-w-0 flex-1 flex-col gap-1">
+									<span className="font-semibold">{page.title}</span>
 									<span className="text-sm/normal text-pretty text-muted-foreground">
 										{page.description}
 									</span>
 								</span>
+								<ArrowRightIcon
+									aria-hidden
+									className="size-4 shrink-0 text-landing-faint transition group-hover:translate-x-0.5 group-hover:text-foreground motion-reduce:transition-none"
+								/>
 							</Link>
 						</RevealItem>
 					);
