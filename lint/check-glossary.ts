@@ -41,6 +41,12 @@ interface CheckedWord {
 	readonly keptIn?: readonly RegExp[];
 }
 
+/**
+ * The blog's posts, which tell readers what changed, and so name what was
+ * retired, and which talk about people in general, not only a workspace's members.
+ */
+const BLOG_POSTS = /^packages\/website\/content\/blog\//;
+
 /** The glossary's Retired terms: words for things that no longer exist. */
 const RETIRED_WORDS: readonly CheckedWord[] = [
 	{
@@ -49,6 +55,7 @@ const RETIRED_WORDS: readonly CheckedWord[] = [
 		replacement: "project, or the bot",
 		// Apple's iPod.
 		otherMeanings: /iPod/g,
+		keptIn: [BLOG_POSTS],
 	},
 	{ word: "crew", plural: "crews", replacement: "the project's bots" },
 	{
@@ -67,6 +74,7 @@ const RETIRED_WORDS: readonly CheckedWord[] = [
 			/^docker\/computer\/xfce\//,
 			// Mock Service Worker's own script, talking to its page over a MessageChannel.
 			/^packages\/web\/\.storybook\/public\/mockServiceWorker\.js$/,
+			BLOG_POSTS,
 		],
 	},
 	{ word: "main chat", plural: "main chats", replacement: "a project's chats" },
@@ -141,8 +149,15 @@ const BANNED_SYNONYMS: readonly CheckedWord[] = [
 		// PostHog's own setting for the profiles it keeps of a site's visitors,
 		// and "personal" in capitals, which the acronym-led form would match.
 		otherMeanings: /person_profiles|PERSONAL_/g,
+		keptIn: [BLOG_POSTS],
 	},
-	{ word: "people", plural: "people", bannedFor: "Member", replacement: "members" },
+	{
+		word: "people",
+		plural: "people",
+		bannedFor: "Member",
+		replacement: "members",
+		keptIn: [BLOG_POSTS],
+	},
 	{
 		word: "session user",
 		plural: "session users",

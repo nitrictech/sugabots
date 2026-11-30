@@ -19,6 +19,12 @@ export const docsMeta = {
 	description: "How Sugabots works: bots, projects, tools and models, and how to run it yourself.",
 } as const;
 
+/** What the blog's index says about the blog, in its page head and its Markdown version. */
+export const blogMeta = {
+	title: "Sugabots blog",
+	description: "What we're changing in Sugabots, and what's coming next.",
+} as const;
+
 /**
  * A page's address on the live site. Pages are prerendered to `<path>.html`,
  * which Cloudflare serves without a trailing slash, so the address has none.
