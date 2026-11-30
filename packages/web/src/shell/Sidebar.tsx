@@ -34,7 +34,7 @@ import { sidebarRow } from "@/ui/sidebar-row.ts";
  * the page beside starts at the same place on every page; the narrowest still
  * leaves a bot's or project's own sidebar room beside the rail.
  */
-const SIDEBAR_DEFAULT_WIDTH_PX = 288;
+const SIDEBAR_DEFAULT_WIDTH_PX = 320;
 const SIDEBAR_MIN_WIDTH_PX = 256;
 
 /** What the sidebar shades as open besides a bot or project: settings, or the project directory. */
