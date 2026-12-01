@@ -10,6 +10,7 @@ import { workspacesQuery } from "@/lib/workspace.ts";
 import { AppRouterProvider, createAppRouter } from "@/router.tsx";
 import { PagesFromContentOrigin } from "@/screens/HtmlFrame.tsx";
 import { LoadFailure } from "@/shell/LoadFailure.tsx";
+import { ToastProvider } from "@/ui/toast.tsx";
 import { TooltipProvider } from "@/ui/tooltip.tsx";
 import "@/app.css";
 import { Splash } from "@/shell/Splash.tsx";
@@ -50,11 +51,13 @@ function SessionRouter({ session }: { session: Session }) {
 	return (
 		<QueryClientProvider client={queries}>
 			<TooltipProvider>
-				<LivelinessProvider>
-					<PagesFromContentOrigin value={true}>
-						<AppRouterProvider router={router} session={session} />
-					</PagesFromContentOrigin>
-				</LivelinessProvider>
+				<ToastProvider>
+					<LivelinessProvider>
+						<PagesFromContentOrigin value={true}>
+							<AppRouterProvider router={router} session={session} />
+						</PagesFromContentOrigin>
+					</LivelinessProvider>
+				</ToastProvider>
 			</TooltipProvider>
 		</QueryClientProvider>
 	);

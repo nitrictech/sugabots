@@ -14,6 +14,7 @@ import { useEffect, useState } from "react";
 import { configure } from "storybook/test";
 import { INITIAL_VIEWPORTS } from "storybook/viewport";
 import { applyTheme } from "@/lib/theme.ts";
+import { ToastProvider } from "@/ui/toast.tsx";
 import { TooltipProvider } from "@/ui/tooltip.tsx";
 import "../src/app.css";
 
@@ -159,9 +160,11 @@ export default definePreview({
 			useEffect(() => applyTheme(context.globals.theme), [context.globals.theme]);
 			return (
 				<TooltipProvider>
-					<LivelinessContext value={context.globals.liveliness}>
-						<Story />
-					</LivelinessContext>
+					<ToastProvider>
+						<LivelinessContext value={context.globals.liveliness}>
+							<Story />
+						</LivelinessContext>
+					</ToastProvider>
 				</TooltipProvider>
 			);
 		},

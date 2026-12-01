@@ -240,6 +240,7 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 			/^packages\/core\/src\/providers\/models\/request-failures\.ts$/,
 			// Hocuspocus calls a member's editor socket a connection.
 			/^packages\/core\/src\/files\/live-documents\/live-documents\.ts$/,
+			/^packages\/web\/src\/screens\/live-document\.test-support\.ts$/,
 			// The HTTP headers a client owns, `Connection` among them.
 			/^packages\/contracts\/src\/model-providers(?:\.test)?\.ts$/,
 			// Database, network and socket connections.

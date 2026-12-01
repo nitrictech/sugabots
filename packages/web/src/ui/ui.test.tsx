@@ -1,13 +1,31 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemberAvatar } from "@/ui/avatar.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { SearchField, useSearchFilter } from "@/ui/search-field.tsx";
 import { SettingsNameRow } from "@/ui/settings-page.tsx";
+import { ToastProvider, useToastActions } from "@/ui/toast.tsx";
 import { TooltipProvider } from "@/ui/tooltip.tsx";
 
 afterEach(cleanup);
+
+it("shows a toast sent when its screen first opens", async () => {
+	function Screen() {
+		const { add } = useToastActions();
+		useEffect(() => {
+			add({ title: "Upload paused" });
+		}, [add]);
+		return null;
+	}
+
+	render(
+		<ToastProvider>
+			<Screen />
+		</ToastProvider>,
+	);
+	expect(await screen.findByRole("dialog", { name: "Upload paused" })).toBeDefined();
+});
 
 describe("IconButton", () => {
 	it("names itself for assistive technology from the label it requires", () => {

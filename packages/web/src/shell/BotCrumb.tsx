@@ -52,26 +52,27 @@ export function CrumbSeparator() {
 const OWNER_PAGE_LABELS = {
 	automations: "Automations",
 	connectors: "Connectors",
+	files: "Files",
 	settings: "Settings",
 } as const;
 
 /**
- * The head of the breadcrumb of an automation, a connector or a page of a
- * project's settings: its bot or project, then that one's `page`, which
- * leads back to it.
+ * Links to the owner and the page that lists the current item.
  */
 export function OwnerPageCrumb({
 	owner,
 	page,
+	pageLinkClassName,
 }: {
 	owner: ResourceOwner;
 	page: keyof typeof OWNER_PAGE_LABELS;
+	pageLinkClassName?: string;
 }) {
 	return (
 		<>
 			<OwnerCrumb owner={owner} />
 			<CrumbSeparator />
-			<OwnerLink owner={owner} to={{ page }} className={cn(CRUMB, "shrink-0")}>
+			<OwnerLink owner={owner} to={{ page }} className={cn(CRUMB, "shrink-0", pageLinkClassName)}>
 				{OWNER_PAGE_LABELS[page]}
 			</OwnerLink>
 		</>
