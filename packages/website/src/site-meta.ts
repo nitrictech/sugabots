@@ -13,7 +13,7 @@ export const siteMeta = {
 	ogImagePath: "/og.png",
 } as const;
 
-/** What the docs home says about the docs, in its page head and in its Markdown version. */
+/** What `/docs` says about the docs, in its page head and in its Markdown version. */
 export const docsMeta = {
 	title: "Sugabots docs",
 	description: "How Sugabots works: bots, projects, tools and models, and how to run it yourself.",

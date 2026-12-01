@@ -38,10 +38,18 @@ interface SiteHeaderProps {
 	homeHref?: string;
 	/** What the menu button opens on small screens, in place of the site's links: the docs' page list. */
 	menu?: ReactNode;
+	/** A search box for the section, centred between the links and the calls to action: the docs'. */
+	search?: ReactNode;
 }
 
 /** Every page's header: the logo, Docs, and the calls to action, with a line under it. */
-export function SiteHeader({ placement, inDocs = false, homeHref = "/", menu }: SiteHeaderProps) {
+export function SiteHeader({
+	placement,
+	inDocs = false,
+	homeHref = "/",
+	menu,
+	search,
+}: SiteHeaderProps) {
 	const track = (cta: Parameters<typeof trackCallToActionClick>[0]) => () =>
 		trackCallToActionClick(cta, placement);
 	const iconButton = cn(
@@ -75,7 +83,11 @@ export function SiteHeader({ placement, inDocs = false, homeHref = "/", menu }: 
 				>
 					Docs
 				</a>
-				<span className="flex-1" />
+				{search ? (
+					<div className="flex flex-1 justify-end lg:justify-center lg:px-4">{search}</div>
+				) : (
+					<span className="flex-1" />
+				)}
 				<div className="flex items-center gap-1.5">
 					<a
 						href={siteLinks.github}
