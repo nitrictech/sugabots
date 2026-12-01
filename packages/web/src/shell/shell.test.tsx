@@ -852,20 +852,22 @@ describe("a project's chats", () => {
 			updatedAt: "2026-09-18T06:00:00.000Z",
 		});
 
-	it("opens the project at its newest chat", async () => {
+	it("opens a project that has chats at a new one, as a bot's page does", async () => {
 		onWideScreen();
-		const newest = chatIn("0199a3a0-0000-7000-8000-0000000000f1", "Launch");
 		client.api.chats.projectChats.mockReturnValue(
 			Effect.succeed({
-				chats: [newest, chatIn("0199a3a0-0000-7000-8000-0000000000f2", "Pricing")],
+				chats: [
+					chatIn("0199a3a0-0000-7000-8000-0000000000f1", "Launch"),
+					chatIn("0199a3a0-0000-7000-8000-0000000000f2", "Pricing"),
+				],
 				automations: [],
 			}),
 		);
 		const { router } = mount(`/suga/projects/${sales.slug}`);
 
-		await waitFor(() =>
-			expect(router.state.location.pathname).toBe(`/suga/projects/${sales.slug}/${newest.chat.id}`),
-		);
+		await screen.findByText("What do you need done?");
+		await screen.findByText("Launch");
+		expect(router.state.location.pathname).toBe(`/suga/projects/${sales.slug}`);
 	});
 
 	it("lists a scheduled run that started and finished while the project was open", async () => {

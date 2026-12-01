@@ -390,16 +390,14 @@ export const SignInExpiredOnAPhone = meta.story({
 	},
 });
 
-/** A project opened from the sidebar opens its newest chat. */
-export const ProjectOpensNewestChat = meta.story({
+/** A project opened from the sidebar starts a chat with its lead bot, as a bot opened there does. */
+export const ProjectOpensNewChat = meta.story({
 	render: () => <StoryApp path={`/${storyWorkspace.slug}/projects/${revenue.slug}`} />,
 	play: async ({ canvas }) => {
-		await canvas.findByRole("log", { name: "Chat messages" });
-		await expect(canvas.getByRole("heading", { name: "Planning", level: 1 })).toBeInTheDocument();
+		await expect(await canvas.findByText("What do you need done?")).toBeVisible();
 		const list = await canvas.findByRole("region", { name: "Chats" });
-		await expect(await within(list).findByRole("link", { name: /^Planning/ })).toHaveAttribute(
+		await expect(await within(list).findByRole("link", { name: /^Planning/ })).not.toHaveAttribute(
 			"aria-current",
-			"page",
 		);
 	},
 });

@@ -1,8 +1,7 @@
 import type { Project } from "@sugabots/contracts";
-import { createRoute, Navigate, Outlet } from "@tanstack/react-router";
-import { prefetchChat, useProjectChatPlace, useProjectChats } from "@/lib/chats.ts";
-import { API_DID_NOT_ANSWER, failureMessage } from "@/lib/failure.ts";
-import { chatLink } from "@/lib/links.ts";
+import { createRoute, Outlet } from "@tanstack/react-router";
+import { prefetchChat, useProjectChatPlace } from "@/lib/chats.ts";
+import { failureMessage } from "@/lib/failure.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { findProject, useJoinProject, useProjects } from "@/lib/projects.ts";
 import { FilesPage } from "@/screens/Files.tsx";
@@ -98,8 +97,9 @@ function JoinProject({ project }: { project: Project }) {
 
 /**
  * A project opened without a chat chosen: on a phone, its sidebar as a
- * page, to pick from, as a bot's is; on a wider screen, its newest chat, or,
- * while it has none, starting one, as a bot's index always does.
+ * page, to pick from, as a bot's is; on a wider screen, starting a chat with
+ * its lead bot from its first message, whether or not it has chats, which
+ * are in its sidebar, as a bot's index does.
  */
 export const projectIndexRoute = createRoute({
 	getParentRoute: () => projectRoute,
@@ -109,20 +109,9 @@ export const projectIndexRoute = createRoute({
 		const project = findProject(useProjects().data, projectIndexRoute.useParams().project);
 		const wide = useMediaQuery(SIDE_BY_SIDE);
 		if (!project) return null;
-		return wide ? <OpenNewestChat project={project} /> : <MobileOwner owner={{ project }} />;
+		return wide ? <ProjectNewChat project={project} /> : <MobileOwner owner={{ project }} />;
 	},
 });
-
-function OpenNewestChat({ project }: { project: Project }) {
-	const list = useProjectChats(project.id);
-	if (list.isError) {
-		return <EmptyState title="Could not open this project">{API_DID_NOT_ANSWER}</EmptyState>;
-	}
-	if (!list.data) return null;
-	const [newest] = list.data.chats;
-	if (!newest) return <ProjectNewChat project={project} />;
-	return <Navigate {...chatLink({ project, chatId: newest.chat.id })} replace />;
-}
 
 /** Starting a chat in `project` from its first message. */
 function ProjectNewChat({ project }: { project: Project }) {
