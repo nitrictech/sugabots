@@ -1,4 +1,9 @@
-import { FILE_WRITING_TOOLS, type LiveFileKind, type ToolCallPart } from "@sugabots/contracts";
+import {
+	FILE_WRITING_TOOLS,
+	type FileImageType,
+	type LiveFileKind,
+	type ToolCallPart,
+} from "@sugabots/contracts";
 import type { FileImageIds } from "@sugabots/contracts/http";
 import {
 	type QueryClient,
@@ -85,6 +90,20 @@ export function useCreateFile(projectId: string) {
 			Effect.runPromise(client.api.files.create({ params: { projectId }, payload })),
 		onSuccess: () => queries.invalidateQueries({ queryKey: filesKey(projectId) }),
 	});
+}
+
+/**
+ * Keeps an image for a file members edit live to show, answering the address
+ * the file refers to it by.
+ */
+export async function keepFileImage(
+	fileId: string,
+	{ type, bytes }: { type: FileImageType; bytes: Uint8Array },
+): Promise<string> {
+	const { address } = await Effect.runPromise(
+		client.api.liveFiles.keepImage({ params: { fileId }, query: { type }, payload: bytes }),
+	);
+	return address;
 }
 
 /**

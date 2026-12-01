@@ -2,27 +2,29 @@ import {
 	isMessageFile,
 	type ListedFile,
 	type ListedFileVersion,
-	type MARKDOWN_FILE_KIND,
+	type LiveFileKind,
 	type WrittenFile,
 } from "@sugabots/contracts";
 import { readFileNameChanged } from "@sugabots/contracts/live-document";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { type ComponentProps, type ComponentType, useCallback, useEffect, useState } from "react";
 import { fileKey, filesKey } from "@/lib/files.ts";
 import { type ResourceOwner, resourceProjectId } from "@/lib/resource-owner.tsx";
 import type { CloseStage } from "@/shell/Stage.tsx";
 import { type Deletion, FileStageView } from "./Files.tsx";
+import { LiveDeck } from "./LiveDeck.tsx";
 import { LiveDocument } from "./LiveDocument.tsx";
 import {
 	type Editing,
 	type JoinedDocument,
 	OutOfDateNotice,
+	type Present,
 	useJoinedDocument,
 } from "./live-editor.tsx";
 
 interface LiveFileStageProps {
 	owner: ResourceOwner;
-	file: WrittenFile & { kind: typeof MARKDOWN_FILE_KIND };
+	file: WrittenFile & { kind: LiveFileKind };
 	as: Editing;
 	/** Newest first. */
 	versions: readonly ListedFileVersion[];
@@ -86,6 +88,12 @@ export function LiveFileStageView({
 	/** The file's live document as this tab has joined it; nothing until it has begun to. */
 	joined: JoinedDocument | undefined;
 }) {
+	// A function kept in state is set with one that returns it, or React would call it.
+	const [present, setPresent] = useState<Present>();
+	const onPresent = useCallback(
+		(presenter: Present | undefined) => setPresent(() => presenter),
+		[],
+	);
 	const [presenceSlot, setPresenceSlot] = useState<HTMLElement | null>(null);
 	const [statusSlot, setStatusSlot] = useState<HTMLElement | null>(null);
 	const view = { owner, file, versions, now, onVersionChange, onClose, deletion };
@@ -94,20 +102,26 @@ export function LiveFileStageView({
 			<FileStageView
 				{...view}
 				openingEditor={!joined || joined.state === "opening"}
-				notice={joined?.state === "refused" && <OutOfDateNotice />}
+				notice={
+					joined?.state === "refused" && (
+						<OutOfDateNotice noun={file.kind === "slides" ? "deck" : "document"} />
+					)
+				}
 			/>
 		);
 	}
+	const Editor = LIVE_EDITORS[file.kind];
 	return (
 		<FileStageView
 			{...view}
 			live={{
 				editor: (
-					<LiveDocument
+					<Editor
 						key={joined.readOnly ? "reader" : "editor"}
 						joined={joined}
 						title={file.title}
 						as={as}
+						onPresent={onPresent}
 						presenceSlot={presenceSlot}
 						statusSlot={statusSlot}
 					/>
@@ -115,7 +129,18 @@ export function LiveFileStageView({
 				presence: <span ref={setPresenceSlot} className="flex items-center gap-2" />,
 				// A phone's header has room for the title or the word beside it, and the title says more.
 				status: <span ref={setStatusSlot} className="max-md:hidden" />,
+				present,
 			}}
 		/>
 	);
 }
+
+/**
+ * The editor of each kind of file members edit live, which holds the schema
+ * of the kind of the file it is given. A kind members come to edit live is a
+ * type error here until it has one.
+ */
+const LIVE_EDITORS: Record<LiveFileKind, ComponentType<ComponentProps<typeof LiveDeck>>> = {
+	markdown: LiveDocument,
+	slides: LiveDeck,
+};

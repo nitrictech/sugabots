@@ -67,10 +67,11 @@ function LiveEditor({ joined, title, as, presenceSlot, statusSlot }: LiveEditing
 				provider={provider}
 				as={as}
 				others={others}
+				noun="document"
 				presenceSlot={presenceSlot}
 				statusSlot={statusSlot}
 			/>
-			{outOfDate && <OutOfDateNotice />}
+			{outOfDate && <OutOfDateNotice noun="document" />}
 			<div ref={page} className="@container relative min-h-0 flex-1 overflow-y-auto">
 				<Outline editor={editor} />
 				<LiveDocumentText
@@ -80,7 +81,13 @@ function LiveEditor({ joined, title, as, presenceSlot, statusSlot }: LiveEditing
 					page={page}
 				/>
 				{!joined.readOnly && (
-					<EditorOverlays editor={editor} page={page} slashKeys={slashKeys} editable={!outOfDate} />
+					<EditorOverlays
+						editor={editor}
+						page={page}
+						slashKeys={slashKeys}
+						editable={!outOfDate}
+						blockHandle
+					/>
 				)}
 				{!joined.readOnly &&
 					!outOfDate &&

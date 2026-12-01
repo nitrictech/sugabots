@@ -19,6 +19,7 @@ import { appHandlers, storyMember } from "@/story-app.test-support.tsx";
 import {
 	chartImageHandler,
 	DECK_FILE_ID,
+	deckOf,
 	GOALS,
 	membersAndBots,
 	PIPELINE,
@@ -145,7 +146,7 @@ const createFile = fn();
 
 /**
  * A project's files, newest first under when each was last updated. One a bot
- * wrote shows its kind, version and who made it, and opens in Files;
+ * wrote shows its kind, version and who made it, and opens in the editor;
  * one sent on a message shows its size and who sent it, and opens on its own.
  */
 export const List = meta.story({
@@ -159,7 +160,7 @@ export const List = meta.story({
 	),
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(canvas.getByRole("button", { name: "Document" }));
-		await expect(createFile).toHaveBeenCalled();
+		await expect(createFile).toHaveBeenCalledWith("markdown");
 		await expect(canvas.getByRole("link", { name: /Q4 outreach plan/ })).toHaveAttribute(
 			"href",
 			expect.stringContaining(`/files/${plan.id}`),
@@ -206,8 +207,9 @@ export const ListWithOneOpen = meta.story({
 		await expect(canvas.getByRole("heading", { name: "Risks" })).toBeVisible();
 		await userEvent.click(canvas.getByRole("button", { name: `${plan.title}, switch file` }));
 		const browser = within(await screen.findByRole("dialog", { name: "Files" }));
-		await userEvent.click(browser.getByRole("button", { name: "New document" }));
-		await expect(createFile).toHaveBeenCalled();
+		await userEvent.click(browser.getByRole("button", { name: "New file" }));
+		await userEvent.click(await screen.findByRole("menuitem", { name: "Slide deck" }));
+		await expect(createFile).toHaveBeenCalledWith("slides");
 		await expect(browser.getByRole("link", { name: /Q4 outreach plan/ })).toHaveAttribute(
 			"aria-current",
 			"page",
@@ -347,7 +349,7 @@ const livePlan: WrittenFile & { kind: typeof MARKDOWN_FILE_KIND } = {
 };
 
 function EditedLive({ readOnly = false }: { readOnly?: boolean }) {
-	const joined = useHeldLiveDocument(livePlan.id, editedPlan, readOnly);
+	const joined = useHeldLiveDocument(livePlan.id, editedPlan, livePlan.kind, readOnly);
 	return (
 		<LiveFileStageView
 			owner={{ project: revenue }}
@@ -426,11 +428,65 @@ export const DocumentEditedLiveOnAPhone = meta.story({
 	},
 });
 
-/** Browse Files from a deck and return to its slides. */
-export const ListWithADeckOpen = meta.story({
+/** The review at its current version, made in the project's chat. */
+const liveReview: WrittenFile & { kind: "slides" } = {
+	...atVersion(deck, 2, deckContent),
+	kind: "slides",
+};
+
+const reviewDeck = deckOf(deckContent);
+
+function DeckEditedLiveStage() {
+	const joined = useHeldLiveDocument(liveReview.id, reviewDeck, "slides");
+	return (
+		<LiveFileStageView
+			owner={{ project: revenue }}
+			file={liveReview}
+			as={storyMember}
+			versions={versions}
+			now={now}
+			onVersionChange={fn()}
+			onClose={fn()}
+			deletion={undefined}
+			joined={joined}
+		/>
+	);
+}
+
+/**
+ * A deck's current version, edited live where it is read, as a document is:
+ * its slides beside the stage, and Present beside Share, which starts
+ * presenting it from the slide chosen. Share saves the deck as HTML.
+ */
+export const DeckEditedLive = meta.story({
 	beforeEach({ msw }) {
 		msw.use(chartImageHandler);
 	},
+	render: () => <DeckEditedLiveStage />,
+	play: async ({ canvas, userEvent }) => {
+		const slides = await canvas.findByRole("navigation", { name: "Slides" });
+		await expect(within(slides).getByRole("button", { name: /^Slide 1:/ })).toBeVisible();
+		await userEvent.click(canvas.getByRole("button", { name: "Share" }));
+		const share = await screen.findByRole("dialog", { name: deck.title });
+		await userEvent.click(within(share).getByRole("radio", { name: "Export" }));
+		await waitFor(() =>
+			expect(
+				within(share).getByRole("button", { name: /The deck's slides as an \.html file/ }),
+			).toBeVisible(),
+		);
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		await userEvent.click(canvas.getByRole("button", { name: "Present" }));
+		const presenting = await screen.findByRole("dialog", { name: `Presenting ${deck.title}` });
+		await expect(within(presenting).getByText("1 / 5")).toBeVisible();
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	},
+});
+
+/** Browsing files from a live deck and returning to its slide editor. */
+export const ListWithADeckOpen = meta.story({
+	beforeEach: DeckEditedLive.input.beforeEach,
 	render: () => (
 		<FileListView
 			owner={{ project: revenue }}
@@ -438,14 +494,7 @@ export const ListWithADeckOpen = meta.story({
 			selectedId={deck.id}
 			now={now}
 		>
-			<FileStageView
-				owner={{ project: revenue }}
-				file={atVersion(deck, 2, deckContent)}
-				versions={versions.filter(({ number }) => number <= deck.version)}
-				now={now}
-				onVersionChange={fn()}
-				onClose={fn()}
-			/>
+			<DeckEditedLiveStage />
 		</FileListView>
 	),
 	play: async ({ canvas, userEvent }) => {
@@ -458,7 +507,7 @@ export const ListWithADeckOpen = meta.story({
 		);
 		await userEvent.keyboard("{Escape}");
 		await waitFor(() => expect(screen.queryByRole("dialog", { name: "Files" })).toBeNull());
-		await expect(await canvas.findByRole("listitem", { name: "Slide 1" })).toBeVisible();
+		await expect(await canvas.findByRole("navigation", { name: "Slides" })).toBeVisible();
 	},
 });
 

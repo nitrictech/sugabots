@@ -36,6 +36,7 @@ import { growthDesk } from "@/shell/story-fixtures.test-support.ts";
 import { storyMember } from "@/story-app.test-support.tsx";
 import { TooltipProvider } from "@/ui/tooltip.tsx";
 import { FileStage } from "./Files.tsx";
+import { LiveDeck } from "./LiveDeck.tsx";
 import { LiveDocument } from "./LiveDocument.tsx";
 import { LiveFileStage } from "./LiveFileStage.tsx";
 import { type Editing, useJoinedDocument } from "./live-editor.tsx";
@@ -63,6 +64,8 @@ vi.mock("@/lib/api-url.ts", () => ({ apiBaseUrl: `${origin}/api` }));
 const FILE_ID = "0199a3a0-0000-7000-8000-000000000002";
 /** A document the stand-in API refuses to let the member edit (see the stand-in). */
 const FORBIDDEN_FILE_ID = "0199a3a0-0000-7000-8000-0000000000f0";
+/** Files the stand-in API holds as decks (see the stand-in); it holds every other as a markdown file. */
+const DECK_ID = "0199a3a0-0000-7000-8000-0000000000d1";
 const DECK_OPENED_AS_DOCUMENT_ID = "0199a3a0-0000-7000-8000-0000000000d2";
 
 const CHAT_ID = "0199a3a0-0000-7000-8000-0000000000c1";
@@ -226,6 +229,61 @@ describe("a document being edited live", () => {
 		await waitFor(() => expect(result.current?.state).toBe("refused"));
 		expect(result.current?.provider.configuration.websocketProvider.shouldConnect).toBe(false);
 		expect(await answerTo(DECK_OPENED_AS_DOCUMENT_ID, "count refusals")).toEqual({ refusals: 1 });
+	});
+});
+
+const ignore = () => {};
+
+/** The editor on `fileId`'s deck, as the stage holds it once it has joined the deck's live document. */
+function LiveDeckOn({ fileId }: { fileId: string }) {
+	const joined = useJoinedDocument({ id: fileId, kind: "slides" }, SAM.id);
+	if (joined?.state !== "open") return null;
+	return (
+		<LiveDeck
+			joined={joined}
+			title="Launch review"
+			as={SAM}
+			onPresent={ignore}
+			presenceSlot={document.body}
+			statusSlot={null}
+		/>
+	);
+}
+
+describe("a deck being edited live", () => {
+	it("lets a viewer page through live slides without editing them", async () => {
+		render(
+			<TooltipProvider>
+				<LiveDeckOn fileId="0199a3a0-0000-7000-8000-0000000000d3" />
+			</TooltipProvider>,
+		);
+		const slide = await screen.findByRole("region", { name: "Current slide" });
+		expect(screen.getByLabelText("Launch review").getAttribute("contenteditable")).toBe("false");
+		expect(screen.queryByRole("button", { name: "Add text box" })).toBeNull();
+		expect(screen.queryByRole("button", { name: "New slide" })).toBeNull();
+		fireEvent.click(within(slide).getByRole("button", { name: "Next slide" }));
+		expect(await within(slide).findByRole("heading", { name: "Goals" })).toBeDefined();
+	});
+
+	it("stops and says to reload when the deck holds a block it cannot, deleting nothing", async () => {
+		render(
+			<TooltipProvider>
+				<LiveDeckOn fileId={DECK_ID} />
+			</TooltipProvider>,
+		);
+		const slide = await screen.findByRole("region", { name: "Current slide" });
+		expect(await within(slide).findByRole("heading", { name: "Launch review" })).toBeDefined();
+
+		// Somebody on a newer version of the app adds a block this editor has no node for.
+		api.send({ fileId: DECK_ID, ask: "unknown block" });
+
+		expect(await screen.findByRole("alert")).toHaveProperty(
+			"textContent",
+			expect.stringContaining("Reload to get the latest editor"),
+		);
+		expect(screen.getByLabelText("Launch review").getAttribute("contenteditable")).toBe("false");
+		// Both slides and the block from elsewhere are all still in the deck.
+		expect(await answerTo(DECK_ID, "count blocks")).toEqual({ blocks: 3 });
 	});
 });
 

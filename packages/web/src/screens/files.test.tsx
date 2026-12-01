@@ -43,34 +43,6 @@ describe("a file opened by its address", () => {
 		await screen.findByRole("heading", { name: salesPlan.title });
 	});
 
-	it.each([
-		["", 2, "Launch review"],
-		["?version=1", 1, "Launch draft"],
-	])("reads the bot's deck at its address%s", async (search, number, title) => {
-		const deckAt = (number: number, heading: string): WrittenFile => ({
-			...salesPlan,
-			kind: "slides",
-			version: 2,
-			title: "Sales review",
-			createdBy: { botId: salesProject.leadBotId, name: "Sales" },
-			content: `<section data-slide data-layout="title"><div data-slide-body><div data-slide-box data-role="title"><h1>${heading}</h1></div></div></section>`,
-			shownVersion: { ...salesPlan.shownVersion, number },
-		});
-		const current = deckAt(2, "Launch review");
-		const earlier = deckAt(1, "Launch draft");
-		client.api.files.listInProject.mockReturnValue(Effect.succeed([current]));
-		client.api.files.get.mockReturnValue(Effect.succeed(current));
-		client.api.files.getVersion.mockReturnValue(Effect.succeed(earlier));
-		client.api.files.versions.mockReturnValue(
-			Effect.succeed([current.shownVersion, earlier.shownVersion]),
-		);
-
-		mount(`/suga/projects/${salesProject.slug}/files/${current.id}${search}`);
-
-		await screen.findByRole("heading", { name: title });
-		expect(screen.getByRole("button", { name: `Version ${number} of 2` })).toBeDefined();
-	});
-
 	it("loads the HTML from a webhook run only on request", async () => {
 		const page: WrittenFile = {
 			...salesPlan,
