@@ -15,7 +15,14 @@ update so far, so plan for it.
    one million messages wrote about 3 GiB.
 2. Back up the database, keys and any file volume together. See
    [Backups](/docs/deploy-with-docker#backups).
-3. Start one copy of the new version to apply the migration. The Docker image
+3. If your environment sets `THREAD_FILE_MAX_BYTES`, rename it to
+   [`CHAT_FILE_MAX_BYTES`](/docs/configuration#file-storage). If it sets
+   `ALLOW_PRIVATE_MODEL_PROVIDER_NETWORK`, rename it to
+   [`ALLOW_UNSAFE_WORKSPACE_URLS`](/docs/configuration#network). Keep their
+   values: the new version reads only the new names. Under the old names, your
+   file size limit stops applying, and plain-HTTP and local-network addresses,
+   such as a local model's, are refused.
+4. Start one copy of the new version to apply the migration. The Docker image
    migrates the database as it first starts. If you run from source, or set
    `SUGABOTS_SKIP_MIGRATIONS=true` (see [Configuration](/docs/configuration)),
    run `bun run db:migrate` before starting the server. Wait until that copy is
