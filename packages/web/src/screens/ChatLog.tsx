@@ -16,6 +16,7 @@ export function ChatLog({
 	intro,
 	columnRef,
 	underHeader = false,
+	clearsFloatingDetails = false,
 	footer,
 	children,
 }: {
@@ -34,6 +35,12 @@ export function ChatLog({
 	/** Whether the header sits over the log from a tablet up, so the first message starts clear of it. */
 	underHeader?: boolean;
 	/**
+	 * Whether Details' floating cards are over the log's right edge, so its
+	 * column makes way for them. The room is inside the scrolling, so the
+	 * scrollbar stays at the edge, beside the cards rather than under them.
+	 */
+	clearsFloatingDetails?: boolean;
+	/**
 	 * What stays at the foot of the log, such as the composer, with no
 	 * background of its own: the messages scroll on under it.
 	 */
@@ -45,8 +52,9 @@ export function ChatLog({
 			ref={position.attachViewport}
 			onScroll={position.onScroll}
 			className={cn(
-				"flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto pt-3 max-md:pt-safe-offset-16",
+				"flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto pt-3 transition-all duration-300 ease-out max-md:pt-safe-offset-16 motion-reduce:transition-none",
 				underHeader && "md:pt-16",
+				clearsFloatingDetails && "md:pr-clear-details",
 			)}
 		>
 			<div

@@ -226,18 +226,13 @@ export function ChatPane({
 				>
 					{header}
 				</div>
-				<FileDropTarget
-					onDropFiles={attachments.attach}
-					className={cn(
-						"flex min-h-0 flex-1 flex-col transition-all duration-300 ease-out motion-reduce:transition-none",
-						floatingDetails && "md:pr-clear-details",
-					)}
-				>
+				<FileDropTarget onDropFiles={attachments.attach} className="flex min-h-0 flex-1 flex-col">
 					<ChatLog
 						position={position}
 						messages={messages}
 						columnRef={messageColumn}
 						underHeader={headerOverChat}
+						clearsFloatingDetails={floatingDetails}
 						footer={
 							<ChatFooter
 								chatLocation={chatLocation}
