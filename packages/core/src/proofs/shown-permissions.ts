@@ -11,7 +11,7 @@ import type {
 	ResourcePermissions,
 	WorkspacePermissions,
 } from "@sugabots/contracts";
-import type { Actor, BotFacts } from "../authorization/permissions.ts";
+import { type Actor, type BotFacts, mayOnBot } from "../authorization/permissions.ts";
 import { mayJoin } from "./can-join-project.ts";
 import { takesOverDesktop } from "./can-use-computer.ts";
 import { memberManagingChats } from "./chat-permissions.ts";
@@ -84,18 +84,13 @@ export function botPermissionsShown(
 	bot: BotFacts & { readonly id: string; readonly workspaceId: string },
 	defaultProject: string,
 ): BotPermissions {
-	const facts: BotFacts & { readonly id: string } = {
-		id: bot.id,
-		visibility: bot.visibility,
-		createdById: bot.createdById,
-		assistantOf: bot.assistantOf,
-	};
-	const memberFacing = { ...facts, systemBot: false };
-	const managesIt = managesBot(actor, facts);
+	const memberFacing = { ...bot, systemBot: false };
+	const managesIt = managesBot(actor, bot);
 	return {
 		update: managesIt,
 		delete: managesIt || restrictsBot(actor, memberFacing),
 		talk: memberReachesBot(actor, memberFacing),
+		manageMembers: mayOnBot(actor, "bot.members.manage", bot),
 		// Nobody is in a default project: it is reached through its bot.
 		resources: resourcePermissionsShown(
 			{ actor, inProject: false },
@@ -105,7 +100,7 @@ export function botPermissionsShown(
 				leadBot: bot.id,
 				// Nobody finds or joins a default project, so this decides nothing.
 				visibility: "private",
-				defaultOf: facts,
+				defaultOf: bot,
 			},
 		),
 	};

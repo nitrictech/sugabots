@@ -168,7 +168,7 @@ describe("managing, restricting and briefing bots", () => {
 					named(botId, (bot) =>
 						proveCanManageBot(lock.principal, bot).pipe(
 							Effect.catch(() => proveCanRestrictBot(lock.principal, bot)),
-							Effect.flatMap((authority) => proveCanDeleteBot(lock, authority)),
+							Effect.flatMap((authority) => proveCanDeleteBot(lock, authority.bot)),
 							Effect.asVoid,
 						),
 					),

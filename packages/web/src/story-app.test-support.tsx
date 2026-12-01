@@ -425,6 +425,7 @@ export function appHandlers(data: StoryAppData = {}): RequestHandler[] {
 			return HttpResponse.json(bots.filter((bot) => inProject.some((one) => one.id === bot.id)));
 		}),
 		http.get(api("/projects/:projectId/connectors"), () => HttpResponse.json([])),
+		http.get(api("/projects/:projectId/bot-connectors"), () => HttpResponse.json([])),
 		// No computers in the example workspace.
 		http.get(api("/projects/:projectId/computer"), () =>
 			HttpResponse.json({ computer: { kind: "none" }, providerEnabled: false }),
@@ -434,6 +435,18 @@ export function appHandlers(data: StoryAppData = {}): RequestHandler[] {
 			HttpResponse.json([testMember({ id: storyMember.id, name: storyMember.name })]),
 		),
 		http.get(api("/projects/:projectId/members"), () =>
+			HttpResponse.json([
+				{
+					memberId: storyMember.id,
+					name: storyMember.name,
+					email: storyMember.email,
+					image: null,
+					removable: false,
+				},
+			]),
+		),
+		// The viewer alone is a member of each private bot.
+		http.get(api("/bots/:botId/members"), () =>
 			HttpResponse.json([
 				{
 					memberId: storyMember.id,

@@ -3,13 +3,14 @@ import { Effect } from "effect";
 import type { Actor } from "../authorization/permissions.ts";
 import { query } from "../database/database.ts";
 import type { Principal } from "../principal.ts";
-import { type BotRecord, botRecord, memberReachesBot } from "./facts.ts";
+import { type BotRecord, botRecord, memberReachesBot, whoActs } from "./facts.ts";
 import { meetBot } from "./meet-bot.ts";
 import { defineProof, type Named, type Proof } from "./proof.ts";
 
 /**
- * P may see and talk to the bot B. A member reaches a public bot and a
- * personal bot they made, their Personal Assistants included. A bot acting for its asker
+ * P may see and talk to the bot B. A member reaches a public bot, a private
+ * bot they are a member of, and a personal bot they made, their Personal
+ * Assistants included. A bot acting for its asker
  * reaches its own bot or one within its bounds, that its asker reaches; a run,
  * its own bot or one of its project's. No other principal reaches a bot, and
  * nobody reaches a system bot.
@@ -30,7 +31,7 @@ const hidden = new ResourceHidden({ resource: "bot" });
 
 export const proveReachesBot = <P, B>(principal: Named<P, Principal>, botId: Named<B, string>) =>
 	Effect.gen(function* () {
-		const record = yield* query((db) => botRecord(db, botId.value));
+		const record = yield* query((db) => botRecord(db, botId.value, whoActs(principal.value)));
 		if (!record || record.systemBot || record.deleting) return yield* Effect.fail(hidden);
 		const met = yield* meetBot(principal.value, record);
 		const reaches =

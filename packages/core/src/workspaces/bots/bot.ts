@@ -64,9 +64,9 @@ export function creatorOf(bot: {
  */
 export function toBot(
 	row: MemberFacingBotRow & {
+		privateMemberId: string | null;
 		defaultProjectId: string;
 		createdBy: NamedMember | null;
-		memberIds?: readonly string[];
 	},
 	viewer: { actor: Actor; pinned: boolean },
 ): Bot {

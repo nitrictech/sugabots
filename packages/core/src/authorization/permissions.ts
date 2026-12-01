@@ -19,8 +19,8 @@ import { type BotVisibility, WORKSPACE_ROLES, type WorkspaceRole } from "@sugabo
  *   exception: it follows its bot (see `mayInProject`).
  * - **Bot actions** concern a bot, and what its default project holds, as
  *   that project's actions are decided. They are answered from the caller's
- *   role and the bot's visibility and creator, and whether it is their own
- *   Personal Assistant, which they manage and run whatever their role.
+ *   role, the bot's visibility, creator and members, and whether it is a
+ *   personal bot of their own, which they manage and run whatever their role.
  *
  * Every permission here is asked for somewhere.
  *
@@ -122,7 +122,9 @@ export type BotPermission =
 	| "bot.use"
 	/** See the bot's settings and the state of its computer. */
 	| "bot.settings.read"
-	| "bot.update";
+	| "bot.update"
+	/** Invite and remove a private bot's members. */
+	| "bot.members.manage";
 
 /**
  * The caller.
@@ -145,16 +147,15 @@ export interface ProjectFacts {
 }
 
 /** What a decision about a bot needs to know about it. */
-export interface BotFacts {
+export type BotFacts = {
 	visibility: BotVisibility;
-	memberIds?: readonly string[];
 	createdById: string | null;
 	/**
 	 * On a Personal Assistant: the member it is for, who made it. Null for any
 	 * other bot. Whose it is, as for any bot, is `createdById`'s to say.
 	 */
 	assistantOf: string | null;
-}
+} & ({ readonly privateMemberId: string | null } | { readonly memberIds: readonly string[] });
 
 const ADMINISTRATOR_WORKSPACE_GRANTS: readonly WorkspacePermission[] = [
 	"workspace.read",
@@ -274,6 +275,7 @@ const BOT_TALKER_GRANTS = new Set<BotPermission>([
 	"bot.read",
 	"bot.use",
 	"bot.settings.read",
+	"bot.members.manage",
 	"connector.read",
 	"automation.read",
 	"automation.history.read",
@@ -294,9 +296,9 @@ const botTalkerGrants = (role: WorkspaceRole) =>
 	role === "viewer" ? BOT_VIEWER_GRANTS : BOT_TALKER_GRANTS;
 
 /**
- * What a bot's creator, or an administrator, may do with it besides use it:
- * change it, and read the configuration they change, whether or not they
- * reach it.
+ * What a bot's creator, while they reach it, or an administrator, whether or
+ * not they reach it, may do with it besides use it: change it, and read the
+ * configuration they change.
  */
 const BOT_MANAGER_GRANTS = new Set<BotPermission>([
 	"bot.settings.read",
@@ -369,6 +371,8 @@ export function personalBotCreator(
 /**
  * Whether the caller reaches the bot: anyone in the workspace for a public
  * bot, its members for a private one, and its creator for a personal one.
+ * A private bot in a project is talked to there by the project's members,
+ * which is the project's reach, not the bot's.
  */
 export function reachesBot(actor: Actor, bot: BotFacts): boolean {
 	if (!actor.workspaceRole) return false;
@@ -376,7 +380,9 @@ export function reachesBot(actor: Actor, bot: BotFacts): boolean {
 		case "public":
 			return true;
 		case "private":
-			return bot.memberIds?.includes(actor.memberId) ?? false;
+			return "privateMemberId" in bot
+				? bot.privateMemberId === actor.memberId
+				: bot.memberIds.includes(actor.memberId);
 		case "personal":
 			return personalBotCreator(bot) === actor.memberId;
 	}
@@ -384,12 +390,17 @@ export function reachesBot(actor: Actor, bot: BotFacts): boolean {
 
 /**
  * Whether the caller may take a bot-addressed action. Using a bot takes
- * reach; changing it takes being its creator or an administrator, who may
- * change a personal bot they don't reach.
+ * reach; changing it takes being its creator, while they reach it, or an
+ * administrator, who may change a bot they don't reach. A private bot's
+ * creator who isn't one of its members, as after an upgrade made it private
+ * without them, has no say over it.
  */
 export function mayOnBot(actor: Actor, permission: BotPermission, bot: BotFacts): boolean {
 	const role = roleOnBot(actor, bot);
 	if (!role) return false;
+	// Only a private bot has members to invite: everyone reaches a public
+	// one, and a personal one is its creator's alone.
+	if (permission === "bot.members.manage" && bot.visibility !== "private") return false;
 	const manages =
 		role !== "viewer" &&
 		(managesEveryBot(actor) || (bot.createdById === actor.memberId && reachesBot(actor, bot)));
@@ -399,13 +410,14 @@ export function mayOnBot(actor: Actor, permission: BotPermission, bot: BotFacts)
 
 /**
  * The role whose grants decide what `actor` may do with the bot: their own,
- * but on their own Personal Assistant at least an editor's, as a member
- * manages and runs their assistants whatever their role. Anything the
- * assistant does for them elsewhere still has only their own role.
+ * but on a personal bot of their own, a Personal Assistant included, at least
+ * an editor's, as a member manages and runs their personal bots whatever
+ * their role. Anything such a bot does for them elsewhere still has only
+ * their own role.
  */
 function roleOnBot(actor: Actor, bot: BotFacts): WorkspaceRole | undefined {
-	const ownAssistant = bot.assistantOf !== null && bot.createdById === actor.memberId;
-	return ownAssistant && actor.workspaceRole === "viewer" ? "editor" : actor.workspaceRole;
+	const ownPersonalBot = personalBotCreator(bot) === actor.memberId;
+	return ownPersonalBot && actor.workspaceRole === "viewer" ? "editor" : actor.workspaceRole;
 }
 
 /** The roles holding a workspace permission. */

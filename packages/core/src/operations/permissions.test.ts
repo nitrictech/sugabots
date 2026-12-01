@@ -166,6 +166,20 @@ const memberInJ = allowing(
 /** Changing J's chats: whoever reaches J but viewers, within a turn's bounds. */
 const changesJsChats = { ...readsJ, viewer: "ActionForbidden" } as const satisfies Rule;
 
+/**
+ * Reaching a private bot Ed made, with Ed and Vi among its members, which no
+ * project has: its members, and a bot acting for one in member bounds.
+ */
+const reachesPrivateBot = allowing(everyone("ResourceHidden"), [
+	"admin",
+	"editor",
+	"viewer",
+	...IN_MEMBER_BOUNDS,
+]);
+
+/** Changing who is in that private bot: its members but viewers, and a bot only in member bounds. */
+const changesWhoIsInPrivateBot = { ...reachesPrivateBot, viewer: "ActionForbidden" } as const;
+
 /** Changing who is in J: anyone in it but viewers, and a bot only in member bounds. */
 const changesWhoIsInJ = {
 	...changesJsChats,
@@ -357,6 +371,9 @@ const fresh = {
 		return memberId;
 	},
 	host: () => `host-${unique()}.example.com`,
+	/** A private bot Ed made, with Ed and Vi among its members, in no project. */
+	privateBot: ({ a }: Fixture) =>
+		seedBot(a.workspace, { createdById: a.ed, visibility: "private", members: [a.ed, a.vi] }),
 };
 
 const inA = ({ a }: Fixture) => ({ workspace: a.workspace });
@@ -660,15 +677,6 @@ const rows: {
 	"projectComputer.get": { input: inJ, outcomes: readsJ },
 	"projectComputer.network": { input: inJ, outcomes: readsJ },
 	"connectors.list": { input: inJ, outcomes: readsJ },
-	"connectors.get": { input: fresh.connector, outcomes: readsJ },
-	"gitHubConnectors.repositories": { input: inGitHubApp, outcomes: readsJ },
-	"chats.openAutomationFeed": {
-		input: async (fixture) => ({
-			workspace: fixture.a.workspace,
-			automationId: (await fresh.automation(fixture)).automationId,
-		}),
-		outcomes: readsJ,
-	},
 	"chats.messages": {
 		input: async (fixture) => ({ ...(await freshChat(fixture)), limit: 10 }),
 		outcomes: readsJ,
@@ -809,6 +817,7 @@ const rows: {
 	},
 	"projects.leave": {
 		input: freshProject,
+
 		// Anyone in it but an administrator, who is in every project.
 		outcomes: onAnotherProject({
 			...changesWhoIsInJ,
@@ -830,8 +839,16 @@ const rows: {
 	},
 	"projectComputer.addHost": { input: onAHostOfJ, outcomes: managesJInMemberBounds },
 	"projectComputer.removeHost": { input: onAHostOfJ, outcomes: managesJInMemberBounds },
-	"projects.remove": { input: freshProject, outcomes: onAnotherProject(managesJ) },
-	"projectComputer.reset": { input: freshProject, outcomes: onAnotherProject(managesJ) },
+	"projects.remove": {
+		input: freshProject,
+
+		outcomes: onAnotherProject(managesJ),
+	},
+	"projectComputer.reset": {
+		input: freshProject,
+
+		outcomes: onAnotherProject(managesJ),
+	},
 	"projectComputer.upgrade": {
 		input: inJ,
 		postProofFailure: "NoComputerProvider",
@@ -979,6 +996,29 @@ const rows: {
 			"editor",
 		]),
 	},
+	"bots.listMembers": {
+		input: async (fixture) => ({ botId: (await fresh.privateBot(fixture)).id }),
+		outcomes: reachesPrivateBot,
+	},
+	"bots.addMember": {
+		input: async (fixture) => ({
+			botId: (await fresh.privateBot(fixture)).id,
+			memberId: await seedMember(fixture.a.workspace, "editor"),
+		}),
+		outcomes: changesWhoIsInPrivateBot,
+	},
+	"bots.removeMember": {
+		input: async (fixture) => {
+			const memberId = await seedMember(fixture.a.workspace, "editor");
+			const privateBot = await seedBot(fixture.a.workspace, {
+				createdById: fixture.a.ed,
+				visibility: "private",
+				members: [fixture.a.ed, fixture.a.vi, memberId],
+			});
+			return { botId: privateBot.id, memberId };
+		},
+		outcomes: changesWhoIsInPrivateBot,
+	},
 	"bots.pin": {
 		input: ({ a }) => ({ botId: a.pub.id }),
 		outcomes: askingEveryBot({
@@ -1105,6 +1145,15 @@ const rows: {
 	"automations.runDueRoutine": { testedIn: STORED_WORK },
 	"automations.pauseAfterFailures": { testedIn: STORED_WORK },
 	"gitHubConnectors.uninstall": { testedIn: STORED_WORK },
+	"connectors.get": { input: fresh.connector, outcomes: readsJ },
+	"gitHubConnectors.repositories": { input: inGitHubApp, outcomes: readsJ },
+	"chats.openAutomationFeed": {
+		input: async (fixture) => ({
+			workspace: fixture.a.workspace,
+			automationId: (await fresh.automation(fixture)).automationId,
+		}),
+		outcomes: readsJ,
+	},
 };
 
 const tabled = (Object.entries(rows) as [RequestOperationName, Row<never> | TestedElsewhere][])
@@ -1114,6 +1163,7 @@ const tabled = (Object.entries(rows) as [RequestOperationName, Row<never> | Test
 describe("who may call each operation", () => {
 	let fixture: Fixture;
 	let callers: Record<Caller, Principal>;
+	let signedIn: ReturnType<typeof principals>;
 
 	beforeAll(async () => {
 		const world = await buildWorld();
@@ -1133,7 +1183,8 @@ describe("who may call each operation", () => {
 				webFetch: async () => new Response(null, { status: 503 }),
 			}),
 		});
-		const who = await everyKindOfPrincipal(world, principals(await authenticators()));
+		signedIn = principals(await authenticators());
+		const who = await everyKindOfPrincipal(world, signedIn);
 		const gitHubConnector = await seedConnector(a.workspace, a.project, {
 			github: { appCredentialEncrypted: "test credential" },
 		});

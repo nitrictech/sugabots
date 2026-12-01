@@ -6,17 +6,23 @@ import { fileURLToPath } from "node:url";
 import { NodeFileSystem } from "@effect/platform-node";
 import { PgClient } from "@effect/sql-pg";
 import { botUpdateSchema } from "@sugabots/contracts";
+import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { makeWithDefaults } from "drizzle-orm/effect-postgres";
 import { migrate } from "drizzle-orm/effect-postgres/migrator";
 import { ConfigProvider, Effect, Layer, ManagedRuntime, Redacted, Schema, Stream } from "effect";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Usage } from "../accounting/usage.ts";
+import { SessionAuthentication } from "../authentication/session.ts";
 import { BlobStore } from "../blob-store/blob-store.ts";
 import { BlobDeletions } from "../blob-store/deletions.ts";
 import { fromFileSystem } from "../blob-store/implementations/filesystem.ts";
 import { ChatFileStore } from "../files/chat-file-store.ts";
 import { Files } from "../files/files.ts";
 import { Ids } from "../ids/ids.ts";
+import { servedOperations } from "../operations/testing.ts";
+import { usageMonth } from "../operations/workspace/usage-month.ts";
+import type { Principal } from "../principal.ts";
 import { encryptAppCredential } from "../providers/connectors/github/credential.ts";
 import {
 	INSTALLATION_ID,
@@ -41,6 +47,8 @@ import {
 	legacyKeyOf,
 	legacyMigrationScaleRows,
 	legacyRows,
+	legacySessions,
+	legacySessionToken,
 	legacySummaryRequest,
 	migrationScale,
 } from "./upgrade.test-support.ts";
@@ -78,6 +86,10 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 		const github = standInGitHub(mintsTokens);
 		/** The folders queued for deletion as the upgrade left them, before any case works the queue. */
 		let queuedByTheUpgrade: string[];
+		/** What each member reached on main, before the upgrade. */
+		let reachedOnMain: Reached[];
+		let legacyConnectors: { id: string; pod_id: string; handle: string }[];
+		let legacyBots: { id: string; pod_id: string }[];
 
 		beforeAll(async () => {
 			root = await mkdtemp(join(tmpdir(), "upgrade-blobs-"));
@@ -85,6 +97,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			await migrateTo(url, LAST_MAIN_MIGRATION);
 			await withClient(url, async (client) => {
 				await client.query(legacyRows);
+				await client.query(legacySessions);
 				await seedGitHubApp(client, github.fetch, {
 					connectorId: legacy.familyGitHubConnector,
 					podId: legacy.pods.family,
@@ -200,6 +213,9 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 					legacy.bots.helper,
 					legacy.bots.planner,
 				]);
+				reachedOnMain = (await client.query<Reached>(REACHED_ON_MAIN)).rows;
+				legacyConnectors = (await client.query("select id, pod_id, handle from connection")).rows;
+				legacyBots = (await client.query("select id, pod_id from agent")).rows;
 			});
 			await storeLegacyBytes(url, store, root);
 			await Effect.runPromise(applyMigrations.pipe(Effect.provide(poolAt(url))));
@@ -391,12 +407,189 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			]);
 		});
 
+		it("lets a viewer manage a bot of their own from their personal pod, as its owner could on main", async () => {
+			const call = await servedOperations({ runOn: upgraded.run });
+			const lee = await upgraded.signIn(legacy.members.lee);
+
+			expect(
+				await call(lee, "bots.update", {
+					botId: legacy.bots.sketch,
+					changes: { name: "Sketchbook" },
+				}),
+			).toMatchObject({ id: legacy.bots.sketch, name: "Sketchbook", visibility: "personal" });
+		});
+
 		it("keeps a shared pod's connectors in the project it became, bots or none", async () => {
 			expect(
 				await upgraded.rows(`select project_id from connector where id = $1`, [
 					legacy.notesConnection,
 				]),
 			).toEqual([{ project_id: legacy.pods.notes }]);
+		});
+
+		it("lets only the member who owns the personal file read it", async () => {
+			const call = await servedOperations({ runOn: upgraded.run });
+			const input = { fileId: legacy.diary };
+			const { ana, sam, pat } = legacy.members;
+			await expect(call(await upgraded.signIn(ana), "files.get", input)).resolves.toMatchObject({
+				content: "Dear.",
+			});
+			for (const outsider of [sam, pat]) {
+				await expect(
+					call(await upgraded.signIn(outsider), "files.get", input),
+				).rejects.toBeInstanceOf(ResourceHidden);
+			}
+		});
+
+		it("lets a bot-less shared pod's members read a file written there whose chat is gone, and nobody else", async () => {
+			const call = await servedOperations({ runOn: upgraded.run });
+			const read = async (member: string) => {
+				const principal = await upgraded.signIn(member);
+				return call(principal, "files.get", { fileId: legacy.groceries }).then(
+					(file) => file.content,
+					(refusal: unknown) => refusal,
+				);
+			};
+
+			expect(await read(legacy.members.sam)).toBe("Eggs");
+			expect(await read(legacy.members.pat)).toBe("Eggs");
+			expect(await read(legacy.members.ana)).toBeInstanceOf(ResourceHidden);
+		});
+
+		it("leaves each member reaching, through the operations, what they reached on main, but for admins seeing personal bots", async () => {
+			const call = await servedOperations({ runOn: upgraded.run });
+			const chats = [
+				...new Set(reachedOnMain.filter(({ kind }) => kind === "chat").map(({ id }) => id)),
+			];
+			const projects = await upgraded.rows<{
+				id: string;
+				default_of_bot_id: string | null;
+				assistant_of: string | null;
+			}>(
+				`select project.id, project.default_of_bot_id, bot.assistant_of
+				from project left join bot on bot.id = project.default_of_bot_id`,
+			);
+			const connectors = await upgraded.rows<{ id: string; project_id: string; handle: string }>(
+				"select id, project_id, handle from connector",
+			);
+			const originalConnector = new Map(
+				connectors.map(({ id, project_id, handle }) => {
+					const defaultBot = projects.find(
+						(project) => project.id === project_id,
+					)?.default_of_bot_id;
+					const legacyPod = legacyBots.find((bot) => bot.id === defaultBot)?.pod_id;
+					const original =
+						legacyConnectors.find((connector) => connector.id === id) ??
+						legacyConnectors.find(
+							(connector) => connector.pod_id === legacyPod && connector.handle === handle,
+						);
+					if (!original) throw new Error(`Connector ${id} has no connection on main`);
+					return [id, original.id] as const;
+				}),
+			);
+			const [anasAssistant] = projects.filter(
+				({ assistant_of }) => assistant_of === legacy.members.ana,
+			);
+			if (!anasAssistant?.default_of_bot_id)
+				throw new Error("Ana has no Personal Assistant for her file");
+			const samsAssistant = projects.find(
+				({ assistant_of }) => assistant_of === legacy.members.sam,
+			);
+			if (!samsAssistant?.default_of_bot_id)
+				throw new Error("Sam has no Personal Assistant for their allowed host");
+			const [notesLead] = await upgraded.rows<{ id: string }>(
+				"select lead_bot_id as id from project where id = $1",
+				[legacy.pods.notes],
+			);
+			if (!notesLead) throw new Error("Notes has no lead bot");
+			const expected: Reached[] = [
+				...Object.values(legacy.members).map((member) => ({
+					member,
+					kind: "bot" as const,
+					id: notesLead.id,
+				})),
+				...reachedOnMain.filter(({ id }) => id !== migrationScale.orphanedCollaboration),
+				{ member: legacy.members.ana, kind: "bot", id: anasAssistant.default_of_bot_id },
+				{ member: legacy.members.sam, kind: "bot", id: anasAssistant.default_of_bot_id },
+				{ member: legacy.members.sam, kind: "bot", id: samsAssistant.default_of_bot_id },
+				{ member: legacy.members.sam, kind: "bot", id: legacy.bots.patsAssistant },
+				{ member: legacy.members.sam, kind: "bot", id: legacy.bots.helper },
+				{ member: legacy.members.sam, kind: "bot", id: legacy.bots.sketch },
+			];
+			const reachedNow: Reached[] = [];
+			for (const member of Object.values(legacy.members)) {
+				const principal = await upgraded.signIn(member);
+				const workspace = legacy.workspace;
+				const reached = (kind: Reached["kind"], id: string) =>
+					expected.some((row) => row.member === member && row.kind === kind && row.id === id);
+				const list = async <A>(request: Promise<readonly A[]>, expectHidden: boolean) => {
+					try {
+						return await request;
+					} catch (error) {
+						if (expectHidden && error instanceof ResourceHidden) return [];
+						throw error;
+					}
+				};
+				for (const bot of await call(principal, "bots.list", { workspace })) {
+					reachedNow.push({ member, kind: "bot", id: bot.id });
+				}
+				for (const project of await call(principal, "projects.list", { workspace })) {
+					reachedNow.push({ member, kind: "project", id: project.id });
+				}
+				for (const { id: projectId, default_of_bot_id: botId } of projects) {
+					const reachesProject = botId
+						? botId === notesLead.id ||
+							reachedOnMain.some(
+								(row) => row.member === member && row.kind === "bot" && row.id === botId,
+							) ||
+							(botId === anasAssistant.default_of_bot_id && member === legacy.members.ana) ||
+							(botId === samsAssistant.default_of_bot_id && member === legacy.members.sam)
+						: reached("project", projectId);
+					const automations = await list(
+						call(principal, "automations.list", { projectId }),
+						!reachesProject,
+					);
+					for (const automation of automations) {
+						reachedNow.push({ member, kind: "automation", id: automation.id });
+					}
+					const files = await list(
+						call(principal, "files.listInProject", { projectId }),
+						!reachesProject,
+					);
+					for (const file of files) reachedNow.push({ member, kind: "file", id: file.id });
+					const listed = (
+						await list(call(principal, "connectors.list", { projectId }), !reachesProject)
+					).filter((connector) => !("restricted" in connector));
+					expect(listed.map(({ id }) => id).sort()).toEqual(
+						connectors
+							.filter(({ id, project_id }) => {
+								const original = originalConnector.get(id);
+								return (
+									reachesProject &&
+									project_id === projectId &&
+									original &&
+									reached("connector", original)
+								);
+							})
+							.map(({ id }) => id)
+							.sort(),
+					);
+					for (const connector of listed) {
+						const original = originalConnector.get(connector.id);
+						if (!original) throw new Error(`Connector ${connector.id} has no connection on main`);
+						reachedNow.push({ member, kind: "connector", id: original });
+					}
+				}
+				for (const chatId of chats) {
+					try {
+						await call(principal, "chats.get", { chatId, limit: 1 });
+						reachedNow.push({ member, kind: "chat", id: chatId });
+					} catch (error) {
+						if (reached("chat", chatId) || !(error instanceof ResourceHidden)) throw error;
+					}
+				}
+			}
+			expect([...new Set(sortedReach(reachedNow))]).toEqual(sortedReach(expected));
 		});
 
 		it("makes a shared pod a private project, and its bots private, with its members as theirs", async () => {
@@ -518,6 +711,56 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			expect(bot?.handle).not.toMatch(/^(here|channel|personal-assistant(-\d+)?)$/);
 		});
 
+		it("keeps replies and attachments from a collaboration whose asking bot was deleted", async () => {
+			const call = await servedOperations({ runOn: upgraded.run });
+			const pat = await upgraded.signIn(legacy.members.pat);
+			const ana = await upgraded.signIn(legacy.members.ana);
+			const chatId = legacy.threads.trip;
+			const chat = await call(pat, "chats.get", { chatId, limit: 20 });
+			expect(chat.messages).toContainEqual(
+				expect.objectContaining({
+					id: migrationScale.collaborationReply,
+					content: "The budget is ready.",
+				}),
+			);
+			const { fileId, text } = migrationScale.files.collaborationAttachment;
+			const attachment = await call(pat, "chats.file", { chatId, fileId });
+			const chunks = await Effect.runPromise(Stream.runCollect(attachment.stream));
+			expect(Buffer.concat(chunks).toString("utf8")).toBe(text);
+			await expect(call(ana, "chats.file", { chatId, fileId })).rejects.toBeInstanceOf(
+				ResourceHidden,
+			);
+		});
+
+		it("keeps a chat with no hosting bot, with its messages and attachments, for its member alone", async () => {
+			const call = await servedOperations({ runOn: upgraded.run });
+			const { ana, ...outsiders } = legacy.members;
+			const principal = await upgraded.signIn(ana);
+			const { threadId: chatId, fileId, text } = migrationScale.files.personalAttachment;
+			const chat = await call(principal, "chats.get", { chatId, limit: 20 });
+			expect(chat.messages).toContainEqual(
+				expect.objectContaining({
+					id: migrationScale.personalMessage,
+					content: "Notes for the weekend.",
+				}),
+			);
+			const attachment = await call(principal, "chats.file", { chatId, fileId });
+			expect(
+				Buffer.concat(await Effect.runPromise(Stream.runCollect(attachment.stream))).toString(
+					"utf8",
+				),
+			).toBe(text);
+			for (const member of Object.values(outsiders)) {
+				const outsider = await upgraded.signIn(member);
+				await expect(call(outsider, "chats.get", { chatId, limit: 20 })).rejects.toBeInstanceOf(
+					ResourceHidden,
+				);
+				await expect(call(outsider, "chats.file", { chatId, fileId })).rejects.toBeInstanceOf(
+					ResourceHidden,
+				);
+			}
+		});
+
 		it("keeps written files from a folded collaboration and a hostless personal chat", async () => {
 			const { collaboration, personal } = migrationScale.files;
 			expect(
@@ -557,6 +800,25 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 					[legacy.summaryRequest],
 				),
 			).toEqual([{ purpose: "compaction", bot_id: null, chat_id: legacy.threads.trip, usd: 0.25 }]);
+		});
+
+		it("keeps historical system usage in the ledger and monthly totals", async () => {
+			expect(
+				await upgraded.rows(
+					`select purpose, bot_id, chat_id, cost_usd::float8 as usd from model_request where id = $1`,
+					[legacy.facilitationRequest],
+				),
+			).toEqual([
+				{ purpose: "legacy-facilitation", bot_id: null, chat_id: legacy.threads.trip, usd: 0.125 },
+			]);
+			const member = await upgraded.signIn(legacy.members.sam);
+			const usage = await upgraded.run(
+				usageMonth
+					.run(member, { workspace: legacy.workspace, month: "2026-10" }, { kind: "request" })
+					.pipe(Effect.provide(Usage.layer)),
+			);
+			expect(usage.systemBots).toEqual({ usd: 0.375, unknownCostRequests: 0 });
+			expect(usage.usd).toBe(0.875);
 		});
 
 		it("cancels waiting turns, replies and approvals when discarding their checkpoints", async () => {
@@ -744,6 +1006,55 @@ it.skipIf(!process.env.DATABASE_URL)(
  * Something a member reaches: a bot, a project (on main, a `shared` `pod`), a
  * chat, an automation, a file or a connector.
  */
+interface Reached {
+	member: string;
+	kind: "bot" | "project" | "chat" | "automation" | "file" | "connector";
+	id: string;
+}
+
+/**
+ * What each member reached on main, read from main's own tables: the bots,
+ * threads, routines, files, connections and `shared` `pod`s of each `pod`
+ * they were in or owned,
+ * as main's access rules read them. Direct messages, which the upgrade deletes, are in
+ * no `pod`.
+ */
+const REACHED_ON_MAIN = `
+	with reach as (
+		select pod_id, user_id from pod_member
+		union select id, owner_id from pod where owner_id is not null
+	)
+	select reach.user_id::text as member, 'bot' as kind, agent.id::text as id
+		from agent join reach on reach.pod_id = agent.pod_id
+	union all
+	select reach.user_id::text, 'project', pod.id::text
+		from pod join reach on reach.pod_id = pod.id where pod.kind = 'shared'
+	union all
+	select reach.user_id::text, 'chat', thread.id::text
+		from thread join reach on reach.pod_id = thread.pod_id
+	union all
+	select reach.user_id::text, 'automation', routine.id::text
+		from routine join agent on agent.id = routine.agent_id
+		join reach on reach.pod_id = agent.pod_id
+		where routine.deleted_at is null
+	union all
+	-- A tool's result is read with its call, in a chat, not listed among files.
+	select reach.user_id::text, 'file', thread_file.id::text
+		from thread_file join thread on thread.id = thread_file.thread_id
+		join reach on reach.pod_id = thread.pod_id
+		where thread_file.kind <> 'tool_result'
+	union all
+	select reach.user_id::text, 'file', artifact.id::text
+		from artifact join reach on reach.pod_id = artifact.pod_id
+	union all
+	select reach.user_id::text, 'connector', connection.id::text
+		from connection join reach on reach.pod_id = connection.pod_id`;
+
+function sortedReach(reached: readonly Reached[]): string[] {
+	return reached.map(({ member, kind, id }) => `${member} ${kind} ${id}`).sort();
+}
+
+/** Pauses work main's engine was carrying out, until the test resumes it. */
 function keyNow(file: LegacyFile, chatOf: ReadonlyMap<string, string>): BlobStore.Key {
 	return file.kind === "thread"
 		? ChatFileStore.fileKey(chatOf.get(file.fileId) ?? file.threadId, file.fileId)
@@ -795,6 +1106,8 @@ interface Upgraded {
 	deleteQueuedBlobs: () => Promise<void>;
 	/** Runs `effect` against the upgraded database, as the server's code would. */
 	run: RunEffect<TestInfrastructure>;
+	/** `memberId`, signed in with the session main gave them in {@link legacySessions}. */
+	signIn: (memberId: string) => Promise<Principal>;
 	dispose: () => Promise<void>;
 }
 
@@ -860,6 +1173,19 @@ function startServer(url: string, store: Store, root: string): Upgraded {
 			),
 		deleteQueuedBlobs: () => runtime.runPromise(BlobDeletions.deleteQueued),
 		run,
+		signIn: (memberId) =>
+			run(
+				Effect.gen(function* () {
+					const sessions = yield* SessionAuthentication.Service;
+					return yield* sessions
+						.authenticate(new Headers({ authorization: `Bearer ${legacySessionToken(memberId)}` }))
+						.pipe(
+							Effect.provideService(SessionAuthentication.Cookies, {
+								read: () => Effect.succeed(undefined),
+							}),
+						);
+				}).pipe(Effect.provide(SessionAuthentication.layer)),
+			),
 		dispose: () => runtime.dispose(),
 	};
 }

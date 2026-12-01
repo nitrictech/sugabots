@@ -4,8 +4,7 @@ description: Who can join a workspace, and what its owner, admins, editors and v
 ---
 
 Everyone in a workspace has a role: owner, admin, editor or viewer. The role decides
-what they can change. Which bots are public and which projects they're in decide
-what they can see.
+what they can change. A bot's visibility and their project memberships decide what they can see.
 
 ## Who gets in
 
@@ -42,11 +41,21 @@ There are four. Pick one to see what it can do.
 <RoleMatrix />
 
 Everyone can talk to the workspace's public bots and find its public projects.
-A personal bot, Personal Assistants included, is for its creator alone, and a
-private project for the members in it. The owner and admins are in every project
-members made, and see that personal bots exist, but not their chats. Everyone,
-viewers included, makes, manages and deletes their own Personal Assistants, and
-runs their automations.
+Private bots and private projects are for their members. The workspace's owner
+and admins are members of every private bot and every project members made.
+Members can talk to the private bots they belong to. Members with any role
+except viewer can add or remove members of those bots.
+
+In a project they belong to, editors can add or remove bots and members,
+start automation runs and use the desktop. The workspace's owner and admins
+can do all of that and are the only ones who can change project settings,
+choose its lead bot or turn on a bot's own connector there.
+
+Everyone can make a Personal Assistant, use its desktop and manage, delete
+and start automation runs for their own personal bots. Only the creator can
+talk to a personal bot and read its chats. The workspace's owner and admins
+can see that it exists, switch off its connectors and automations, or delete
+it.
 
 Each workspace has exactly one owner: whoever created it. The owner can do
 everything an admin can, and is the only one who can make someone an admin, stop
@@ -58,6 +67,12 @@ Open a member in **Settings → Members** to change their role or remove them.
 Removing someone takes away their access to the workspace and every project in
 it. Their Personal Assistants and their chats are deleted, but the projects and
 other bots they made stay, and their personal bots' automations are switched off.
+
+Sugabots checks a member's access when a request, bot reply or automation run
+starts. If the member loses access after it starts, the work can finish, even
+if the bot was waiting for approval. New requests, replies, runs and approval
+decisions use the member's current access. If access was lost, live updates
+and open desktop views stop the next time Sugabots checks.
 
 The owner can't be removed or lose their role, and can't leave. To hand the
 workspace on, the owner opens another member in **Settings → Members** and makes
