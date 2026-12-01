@@ -248,6 +248,8 @@ export function AttachmentChip({
 
 function describeUploadStatus(upload: AttachmentUpload): string | undefined {
 	switch (upload.state) {
+		case "queued":
+			return "Ready to send";
 		case "uploading":
 			return `Uploading ${Math.round(upload.progress * 100)}%`;
 		case "tooLarge":

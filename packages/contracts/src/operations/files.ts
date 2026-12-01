@@ -1,8 +1,11 @@
 import { Schema, Stream } from "effect";
+import { MAX_ATTACHMENTS_PER_MESSAGE } from "../attachments.ts";
+import { ChatFileNotFound } from "../errors/chat-reads.ts";
 import {
 	BotHasNoModel,
 	FileTooLarge,
 	MessageRetryKeyConflict,
+	UnsentAttachmentsNotFound,
 	UploadInterrupted,
 } from "../errors/chats.ts";
 import {
@@ -247,7 +250,7 @@ export const filesContracts = {
 	}),
 	"files.edit": OperationContract.make("files.edit", {
 		description:
-			"Change part of a file by replacing oldText with newText. Read the current source with file_read and quote a unique, exact passage as oldText, including HTML entities such as &nbsp; in a slide deck. For a long result, find the passage with read_chat_file. If the file reports unreadable content, tell the member and leave it as it is.",
+			'Change part of a file by replacing oldText with newText. Read the current source with file_read and quote a unique, exact passage as oldText, including HTML entities such as &nbsp; in a slide deck. To put an attached picture below a paragraph in a document, use newText: ["the original paragraph\\n\\n", {"imageAttachment":"the attached file ID","alt":"picture description"}]. The document or deck keeps the image itself. For a long read, find the passage with read_chat_file. If the file reports unreadable content, tell the member and leave it as it is.',
 		input: Schema.Struct({
 			fileId,
 			baseVersion,
@@ -255,13 +258,52 @@ export const filesContracts = {
 				Schema.isMinLength(1),
 				Schema.isMaxLength(MAX_FILE_CONTENT_CHARACTERS),
 			),
-			newText: fileContentSchema,
+			newText: Schema.Union([
+				fileContentSchema,
+				Schema.Array(
+					Schema.Union([
+						fileContentSchema,
+						Schema.Struct({ imageAttachment: uuidSchema, alt: fileContentSchema }),
+					]),
+				).check(
+					Schema.isMaxLength(2 * MAX_ATTACHMENTS_PER_MESSAGE + 1),
+					Schema.makeFilter(
+						(parts) =>
+							parts.reduce(
+								(length, part) =>
+									length + (typeof part === "string" ? part.length : part.alt.length),
+								0,
+							) <= MAX_FILE_CONTENT_CHARACTERS,
+						{ message: "Replacement text exceeds the file size limit" },
+					),
+				),
+			]),
 		}),
 		output: fileWriteOutcomeSchema,
-		errors: [...writeErrors, FileEditTextUnmatched],
+		errors: [
+			...writeErrors,
+			FileEditTextUnmatched,
+			ChatFileNotFound,
+			FileTooLarge,
+			FileImageNotOfType,
+			FileImagesFull,
+		],
 		changes: true,
 		http: modelOnly,
 		botLoop: { ...inTurn, tool: FILE_EDIT_TOOL, personalBotAsks: true },
+	}),
+	"files.startEditChat": OperationContract.make("files.startEditChat", {
+		description: "Start the chat for a project file's first edit request with attachments.",
+		input: Schema.Struct({
+			fileId,
+			retryKey: uuidSchema,
+			instruction: newMessageSchema.fields.message.check(Schema.isMinLength(1)),
+		}),
+		output: Schema.Struct({ chatId: uuidSchema }),
+		errors: [ResourceHidden, BotCannotReach, ActionForbidden],
+		changes: true,
+		http: { kind: "offered", method: "POST", path: "/files/:fileId/edit-chats", status: 201 },
+		botLoop: { kind: "heldBack", reason: "Members start file chats from their editor." },
 	}),
 	"files.requestEdit": OperationContract.make("files.requestEdit", {
 		description: "Post a request for one bot to suggest an edit to this file.",
@@ -271,6 +313,7 @@ export const filesContracts = {
 			chatId: Schema.NullOr(uuidSchema),
 			botId: uuidSchema,
 			instruction: newMessageSchema.fields.message.check(Schema.isMinLength(1)),
+			attachments: newMessageSchema.fields.attachments,
 			retryKey: uuidSchema,
 			message: newMessageSchema.fields.message.check(Schema.isMinLength(1)),
 		}),
@@ -282,6 +325,7 @@ export const filesContracts = {
 			ActionForbidden,
 			BotHasNoModel,
 			MessageRetryKeyConflict,
+			UnsentAttachmentsNotFound,
 		],
 		changes: true,
 		http: { kind: "offered", method: "POST", path: "/files/:fileId/edit-requests", status: 201 },

@@ -191,6 +191,42 @@ describe("useComposerAttachments", () => {
 		expect(result.current.items).toEqual(attached);
 	});
 
+	it("reuses the new chat and the successful upload when the other file needs a retry", async () => {
+		const { result, rerender } = renderHook((id: string | null) => useComposerAttachments(id), {
+			initialProps: null as string | null,
+		});
+		const start = vi.fn(async () => chatId);
+		const first = pdf("brief.pdf");
+		const second = pdf("figures.pdf");
+		const secondId = "0199a3a0-0000-7000-8000-0000000000f2";
+		act(() => result.current.attach([first, second]));
+		expect(FakeRequest.made).toHaveLength(0);
+
+		let sending: ReturnType<typeof result.current.takeForEdit> | undefined;
+		await act(async () => {
+			sending = result.current.takeForEdit("Use both files", start, rerender);
+		});
+		await act(async () => {
+			FakeRequest.made[0]?.answer(201, uploadedAs(first));
+			FakeRequest.made[1]?.fail();
+			expect(await sending).toBeUndefined();
+		});
+		const failed = result.current.items[1];
+		expect(failed?.upload).toMatchObject({ state: "failed", retryable: true });
+		act(() => result.current.retry(failed?.key ?? ""));
+		act(() => FakeRequest.made[2]?.answer(201, uploadedAs(second, secondId)));
+		await settle();
+
+		await act(async () => {
+			expect(await result.current.takeForEdit("Use both files", start, rerender)).toEqual({
+				chatId,
+				attachments: [fileId, secondId],
+			});
+		});
+		expect(FakeRequest.made.map((request) => request.body)).toEqual([first, second, second]);
+		expect(start).toHaveBeenCalledTimes(1);
+	});
+
 	it("stops uploads and removes the unsent files when the chat is left", async () => {
 		const { result, unmount } = renderHook(() => useComposerAttachments(chatId));
 		const file = pdf();

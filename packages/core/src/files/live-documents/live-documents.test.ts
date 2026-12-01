@@ -49,6 +49,7 @@ import type { Principal } from "../../principal.ts";
 import { named } from "../../proofs/proof.ts";
 import { proveReachesWrittenFile } from "../../proofs/reaches-file.ts";
 import { signedIn } from "../../proofs/world.test-support.ts";
+import { ChatFileStore } from "../chat-file-store.ts";
 import { Files } from "../files.ts";
 import { versionKey } from "../versions.ts";
 import { readHtml } from "./html-reader.ts";
@@ -378,6 +379,66 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		// The new paragraph says it is proposed, in the attribute that reaches everyone.
 		expect((blocks.get(1) as XmlElement).getAttribute("suggestion")).toContain("insertion");
 		expect(await botReads(made.id)).toMatchObject({ version: 1, content: "Ship on Friday." });
+		kim.destroy();
+	});
+
+	it("suggests the posted picture below a paragraph and serves its bytes from the document", async () => {
+		const paragraph = "Ship on Friday.";
+		const made = await seed(paragraph);
+		const kim = await kimJoins(made.id);
+		await askFromInside(kim, triggerMessageId);
+		const who = await signedIn(editorId);
+		const png = Buffer.from(
+			"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+			"base64",
+		);
+		const picture = await registry.call(who, "chats.uploadFile", {
+			chatId: by.chatId,
+			name: "launch.png",
+			type: "image/png",
+			content: Stream.make(png),
+		});
+		const edit = await allowedChange("files.edit", {
+			fileId: made.id,
+			baseVersion: 1,
+			oldText: paragraph,
+			newText: [`${paragraph}\n\n`, { imageAttachment: picture.id, alt: "Launch photo" }],
+		});
+		await expect(edit()).rejects.toMatchObject({ _tag: "ChatFileNotFound" });
+		await runOnPostgres(
+			ChatFileStore.Service.use((files) =>
+				files.attach({
+					chatId: by.chatId,
+					uploaderId: editorId,
+					messageId: triggerMessageId,
+					fileIds: [picture.id],
+				}),
+			).pipe(Effect.provide(ChatFileStore.layer)),
+		);
+		expect(await edit()).toMatchObject({ status: "suggested" });
+		const blocks = kim.document.getXmlFragment("default");
+		await until(() => blocks.length === 2);
+		const added = blocks.get(1) as XmlElement;
+		expect(added.getAttribute("suggestion")).toContain("insertion");
+		const image = added.get(0) as XmlElement;
+		expect(image.nodeName).toBe("image");
+		expect(image.getAttribute("alt")).toBe("Launch photo");
+		const address = image.getAttribute("src") as string;
+		expect(address).toMatch(new RegExp(`^/api/files/${made.id}/images/[a-f0-9]{64}$`));
+		const kept = await registry.call(await signedIn(viewerId), "files.image", {
+			fileId: made.id,
+			imageId: address.split("/").at(-1) ?? "",
+		});
+		expect(Buffer.concat(await Effect.runPromise(Stream.runCollect(kept.stream)))).toEqual(png);
+		expect(await edit()).toMatchObject({ status: "suggested" });
+		expect(blocks.length).toBe(2);
+		expect(await botReads(made.id)).toMatchObject({ version: 1, content: paragraph });
+		added.removeAttribute("suggestion");
+		await reachedServer(kim);
+		const word = await registry.call(who, "files.downloadWord", { fileId: made.id });
+		const zip = await JSZip.loadAsync(word.bytes);
+		const [embedded] = zip.file(/^word\/media\/.*\.png$/);
+		expect(await embedded?.async("nodebuffer")).toEqual(png);
 		kim.destroy();
 	});
 
@@ -962,6 +1023,48 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		} finally {
 			editor.destroy();
 		}
+	});
+
+	it("sends the first edit request with its attachments once, in the chat prepared for them", async () => {
+		const who = await signedIn(editorId);
+		const { fileId } = await registry.call(who, "files.create", { projectId, kind: "slides" });
+		const first = { fileId, retryKey: randomUUID(), instruction: "Use the brief for slide 2" };
+		const started = await registry.call(who, "files.startEditChat", first);
+		expect(await registry.call(who, "files.startEditChat", first)).toEqual(started);
+		expect(await registry.call(who, "chats.get", { ...started, limit: 10 })).toMatchObject({
+			messages: [],
+		});
+		const upload = await registry.call(who, "chats.uploadFile", {
+			...started,
+			name: "brief.txt",
+			type: "text/plain",
+			content: Stream.make(new TextEncoder().encode("Launch Tuesday")),
+		});
+		const request = {
+			...first,
+			...started,
+			botId: by.botId,
+			message: first.instruction,
+			attachments: [upload.id],
+		};
+		await expect(
+			registry.call(who, "files.requestEdit", {
+				...request,
+				attachments: [randomUUID(), upload.id],
+			}),
+		).rejects.toMatchObject({ _tag: "UnsentAttachmentsNotFound" });
+		const posted = await registry.call(who, "files.requestEdit", request);
+		expect(posted.parts).toContainEqual({ type: "file", ...upload });
+		expect((await registry.call(who, "files.requestEdit", request)).id).toBe(posted.id);
+		await expect(
+			registry.call(who, "files.requestEdit", { ...request, attachments: [] }),
+		).rejects.toMatchObject({ _tag: "MessageRetryKeyConflict" });
+		const reopened = await registry.call(who, "chats.get", { ...started, limit: 10 });
+		expect(reopened.messages).toHaveLength(1);
+		expect(reopened.messages[0]).toMatchObject({
+			fileEdit: { fileId, instruction: first.instruction },
+			parts: posted.parts,
+		});
 	});
 
 	it("commits an edit request with its message and projects its selected bot and instruction", async () => {

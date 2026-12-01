@@ -1,6 +1,9 @@
 import {
+	FILE_EDIT_TOOL,
 	FILE_READ_TOOL,
 	type FilePart,
+	fileImageTypeSchema,
+	MAX_FILE_IMAGE_BYTES,
 	type Message,
 	type MessageReplyTo,
 	messageAuthorName,
@@ -85,11 +88,18 @@ export function describeToolCall(call: ToolCallPart, resultFile?: string): strin
 export function describeAttachment(
 	file: FilePart,
 	{ usesComputer }: { usesComputer: boolean },
+	fileEdit?: Message["fileEdit"],
 ): string {
 	const reads = usesComputer
 		? `which ${READ_CHAT_FILE_TOOL} reads, or ${COPY_FILE_TO_COMPUTER_TOOL} copies`
 		: `which ${READ_CHAT_FILE_TOOL} reads`;
-	return `[Attached ${file.name} (${file.contentType}, ${sizeOf(file.size)}) as file ${file.id}, ${reads}]`;
+	const embed =
+		fileEdit &&
+		file.size <= MAX_FILE_IMAGE_BYTES &&
+		Schema.is(fileImageTypeSchema)(file.contentType)
+			? `. To place this picture in the file, use ${FILE_EDIT_TOOL} with imageAttachment "${file.id}" in newText`
+			: "";
+	return `[Attached ${file.name} (${file.contentType}, ${sizeOf(file.size)}) as file ${file.id}, ${reads}${embed}]`;
 }
 
 /**

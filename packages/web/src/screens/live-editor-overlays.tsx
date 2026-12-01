@@ -311,7 +311,7 @@ export function EditSubmissionStatus({
 }: {
 	submissions: ReturnType<typeof useEditSubmissions>;
 }) {
-	return submissions.entries.map(({ payload, error }) => (
+	return submissions.entries.map(({ payload, error, needsAttachments }) => (
 		<div
 			key={payload.retryKey}
 			className="flex items-center gap-2 rounded-md border border-border bg-panel p-2 text-xs shadow-popover"
@@ -324,14 +324,16 @@ export function EditSubmissionStatus({
 			) : (
 				<>
 					<span role="alert">{error}</span>
-					<button
-						type="button"
-						className="focus-ring underline"
-						onClick={() => submissions.send(payload)}
-						disabled={payload.chatId === null && submissions.startingChat}
-					>
-						Retry
-					</button>
+					{!needsAttachments && (
+						<button
+							type="button"
+							className="focus-ring underline"
+							onClick={() => submissions.send(payload)}
+							disabled={payload.chatId === null && submissions.startingChat}
+						>
+							Retry
+						</button>
+					)}
 					<IconButton label="Dismiss" onClick={() => submissions.dismiss(payload.retryKey)}>
 						<X aria-hidden />
 					</IconButton>

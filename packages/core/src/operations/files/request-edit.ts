@@ -9,6 +9,19 @@ import { proveReachesChat } from "../../proofs/reaches-chat.ts";
 import { proveReachesWrittenFile } from "../../proofs/reaches-file.ts";
 import { defineOperation } from "../operation.ts";
 
+export const startEditChat = defineOperation(
+	filesContracts["files.startEditChat"],
+	(principal, input) =>
+		named(principal, input.fileId.toLowerCase(), (who, file) =>
+			Effect.gen(function* () {
+				const chats = yield* Chats.Service;
+				const member = yield* proveIsMember(who);
+				const edit = yield* proveCanEditFile(yield* proveReachesWrittenFile(who, file));
+				return yield* chats.startEditChat(member, edit, input);
+			}),
+		),
+);
+
 export const requestEdit = defineOperation(
 	filesContracts["files.requestEdit"],
 	(principal, input) =>
@@ -22,6 +35,7 @@ export const requestEdit = defineOperation(
 					content: input.message,
 					botId: input.botId.toLowerCase(),
 					instruction: input.instruction,
+					attachments: input.attachments?.map((id) => id.toLowerCase()),
 				};
 				if (input.chatId === null) return yield* chats.requestEdit(member, null, edit, request);
 				return yield* named(input.chatId.toLowerCase(), (chat) =>

@@ -10,6 +10,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { FileType, MessageSquare, Presentation, Printer } from "lucide-react";
 import { type ComponentType, useCallback, useEffect, useState } from "react";
 import { useProjectChats } from "@/lib/chats.ts";
+import { useComposerAttachments } from "@/lib/composer-attachments.ts";
 import { downloadPdf, downloadPowerPoint, downloadWord, fileKey, filesKey } from "@/lib/files.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import {
@@ -148,6 +149,9 @@ export function LiveFileStageView({
 			if (!desktop) setPhoneChatOpen(true);
 		},
 	};
+	const attachments = useComposerAttachments(
+		joined?.state === "open" && !joined.readOnly && bot ? bot.chatId : undefined,
+	);
 	// A function kept in state is set with one that returns it, or React would call it.
 	const [importFile, setImportFile] = useState<FileImport>();
 	const onImport = useCallback(
@@ -191,6 +195,7 @@ export function LiveFileStageView({
 									owner={owner}
 									bot={panelBot}
 									readOnly={joined.readOnly}
+									attachments={attachments}
 									memberId={as.id}
 									draft={draft}
 									onDraftChange={setDraft}

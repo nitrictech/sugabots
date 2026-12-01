@@ -10,15 +10,20 @@ import {
 	type ListedWrittenFile,
 	type LiveFileKind,
 	MAX_FILE_CONTENT_CHARACTERS,
+	MAX_FILE_IMAGES_BYTES,
 	UNTITLED_FILE_NAMES,
 	type WrittenFile,
 	type WrittenFileKind,
 } from "@sugabots/contracts";
 import { deckFromHtml, htmlOfDeck, readDeckHtml } from "@sugabots/contracts/deck-html";
+import type { ChatFileNotFound } from "@sugabots/contracts/errors/chat-reads";
+import type { FileTooLarge } from "@sugabots/contracts/errors/chats";
 import {
 	DeckHtmlRefused,
 	FileContentTooLarge,
 	FileEditTextUnmatched,
+	type FileImageNotOfType,
+	FileImagesFull,
 	FileKindFixed,
 	FileStale,
 	InvalidFileWrite,
@@ -30,6 +35,7 @@ import {
 	ApprovalRefused,
 	ResourceHidden,
 } from "@sugabots/contracts/errors/proofs";
+import { fileImageAddress } from "@sugabots/contracts/http";
 import { fileNameFromHeading, liveDocumentFromText } from "@sugabots/contracts/live-document-text";
 import type { InputOf } from "@sugabots/contracts/operations";
 import { DECK_STYLES } from "@sugabots/contracts/operations/files";
@@ -82,6 +88,7 @@ import type { ReachesPage } from "../proofs/reaches-page.ts";
 import type { ReachesProject } from "../proofs/reaches-project.ts";
 import { reachNarrowed } from "../streams/reach-changes.ts";
 import { processLayer, Tier } from "../tiers.ts";
+import { FileImages } from "./images.ts";
 import { readHtml } from "./live-documents/html-reader.ts";
 import { LiveDocuments } from "./live-documents/live-documents.ts";
 import { contentRevision, versionContent, versionKey } from "./versions.ts";
@@ -192,6 +199,10 @@ export interface Interface {
 		| ResourceHidden
 		| FileStale
 		| FileEditTextUnmatched
+		| ChatFileNotFound
+		| FileTooLarge
+		| FileImageNotOfType
+		| FileImagesFull
 		| FileContentTooLarge
 		| DeckHtmlRefused
 		| FenceRefusal
@@ -211,6 +222,7 @@ export const make = Effect.gen(function* () {
 	const blobs = yield* BlobStore.Service;
 	const ids = yield* Ids.Service;
 	const live = yield* LiveDocuments.Service;
+	const images = yield* FileImages.Service;
 	const outbox = yield* EventOutbox.Service;
 	const atVersion = atVersionIn(blobs);
 
@@ -249,10 +261,10 @@ export const make = Effect.gen(function* () {
 			return { ...shown, ...last };
 		});
 
-	const changeFile = <P, F, X, Refusal>(
+	const changeFile = <P, F, X, Refusal, PreparationError>(
 		canChange: CanChangeFile<P, F>,
 		approved: Approved<P, X, [F], "files.write" | "files.edit">,
-		change: LiveChange<Refusal>,
+		change: LiveChange<Refusal, PreparationError>,
 	) =>
 		Effect.gen(function* () {
 			const writer = yield* fileWriter(approved);
@@ -268,15 +280,18 @@ export const make = Effect.gen(function* () {
 				const wrongKind = change.wrongKind?.(row.kind);
 				if (wrongKind) return yield* Effect.fail(wrongKind);
 				const number = yield* nextVersion(found, change.baseVersion);
+				const { wanted, keepImages } = yield* change.prepare(row.kind);
 				const renaming = change.title !== undefined && change.title !== row.name;
 				let text: string;
 				const liveKind = isEditedLive(row) ? row.kind : undefined;
 				const rewritten = liveKind
-					? yield* live.rewrite(canChange, approved, change.wanted, renaming)
+					? yield* live.rewrite(canChange, approved, wanted, renaming)
 					: undefined;
 				if (rewritten && liveKind) {
-					if (rewritten.outcome === "suggested")
+					if (rewritten.outcome === "suggested") {
+						yield* keepImages;
 						return { status: "suggested" as const, note: SUGGESTED_NOTES[liveKind] };
+					}
 					if (rewritten.outcome === "unchanged" && !renaming) {
 						const refusal = change.refusedUnchanged?.(rewritten.text);
 						if (refusal !== undefined) return yield* Effect.fail(refusal);
@@ -290,18 +305,19 @@ export const make = Effect.gen(function* () {
 						contentRevision(current.content) !== change.baseRevision
 					)
 						return yield* new FileStale({ currentVersion: row.currentVersion });
-					const wanted = change.wanted(current.content);
-					if (wanted === undefined) {
+					const changed = wanted(current.content);
+					if (changed === undefined) {
 						const refusal = change.refusedUnchanged?.(current.content);
 						if (refusal !== undefined) return yield* Effect.fail(refusal);
 						return yield* Effect.die(new Error("An unmatched edit needs a refusal"));
 					}
-					text = yield* versionTextOf(row.kind, wanted);
+					text = yield* versionTextOf(row.kind, changed);
 					if (row.kind === "slides" && !renaming && current.content === text)
 						return { status: "unchanged" as const, note: UNCHANGED_NOTES.slides };
 				}
 				if (text.length > MAX_FILE_CONTENT_CHARACTERS)
 					return yield* new FileContentTooLarge({ maxCharacters: MAX_FILE_CONTENT_CHARACTERS });
+				yield* keepImages;
 				const contentType = CONTENT_TYPES[row.kind];
 				const { size } = yield* blobs
 					.put(key, { stream: Stream.succeed(new TextEncoder().encode(text)), contentType })
@@ -462,7 +478,7 @@ export const make = Effect.gen(function* () {
 						baseVersion: input.baseVersion,
 						baseRevision: input.baseRevision,
 						title: input.title,
-						wanted: () => input.content,
+						prepare: () => Effect.succeed({ wanted: () => input.content, keepImages: Effect.void }),
 						wrongKind: (kind) =>
 							input.kind !== undefined && input.kind !== kind
 								? new FileKindFixed({ kind })
@@ -475,7 +491,7 @@ export const make = Effect.gen(function* () {
 				"edit",
 				changeFile(canChange, approved, {
 					baseVersion: approved.input.baseVersion,
-					wanted: (text) => replacedOnce(text, approved.input),
+					prepare: (kind) => prepareEditText(images, canChange, kind, approved.input),
 					refusedUnchanged: (text) => {
 						const matches = occurrences(text, approved.input.oldText);
 						return matches === 1 ? undefined : new FileEditTextUnmatched({ matches });
@@ -492,7 +508,7 @@ export const layerNoDeps = processLayer(Layer.effect(Service, make));
  * reference, so this is the one the operations share with the rest of the
  * process (see `operations/layer.ts`).
  */
-export const layer = layerNoDeps.pipe(Layer.provide(LiveDocuments.layer));
+export const layer = layerNoDeps.pipe(Layer.provide([LiveDocuments.layer, FileImages.layer]));
 
 /** The new file a `files.write` call without a file id describes, or what it lacks. */
 export const newWrittenFile = (
@@ -730,13 +746,18 @@ function versionTextOf(
 type WrittenFileRow = FileRow & { kind: WrittenFileKind; name: string; currentVersion: number };
 
 /** A bot's change to a live document, as its call asks for it. */
-interface LiveChange<Refusal> {
+interface LiveChange<Refusal, PreparationError> {
 	readonly wrongKind?: (kind: WrittenFileKind) => Refusal | undefined;
 	readonly baseRevision?: string;
 	/** The version the change is based on, which must still be the file's current one. */
 	readonly baseVersion: number;
-	/** The text the document is to read as, given what it reads as now; `undefined` for no change. */
-	readonly wanted: (text: string) => string | undefined;
+	readonly prepare: (kind: WrittenFileKind) => Effect.Effect<
+		{
+			wanted: (text: string) => string | undefined;
+			keepImages: Effect.Effect<void, PreparationError>;
+		},
+		PreparationError
+	>;
 	/**
 	 * Why a change that left the document as it was, which now reads as
 	 * `text`, couldn't be made as asked, if it couldn't.
@@ -764,6 +785,53 @@ const UNCHANGED_NOTES: Record<LiveFileKind, string> = {
 		"That leaves the file reading as it does already, so nothing was changed and no version was written.",
 	slides: `Nothing that changes is something a deck keeps, so the deck is as it was and no version was written. Of CSS a deck keeps only ${DECK_STYLES}. Say so if it matters, rather than writing it again.`,
 };
+
+/** Builds the replacement text before a rewrite. Only a change that will be published keeps its images. */
+const prepareEditText = <P, F>(
+	images: FileImages.Interface,
+	canChange: CanChangeFile<P, F>,
+	kind: WrittenFileKind,
+	{ oldText, newText }: InputOf<"files.edit">,
+) =>
+	Effect.gen(function* () {
+		const prepared = new Map<string, FileImages.PreparedImage>();
+		const parts: string[] = [];
+		let bytes = 0;
+		for (const part of typeof newText === "string" ? [newText] : newText) {
+			if (typeof part === "string") {
+				parts.push(part);
+				continue;
+			}
+			let image = prepared.get(part.imageAttachment);
+			if (!image) {
+				image = yield* images.prepareAttachment(canChange, part.imageAttachment);
+				prepared.set(part.imageAttachment, image);
+				bytes += image.size;
+				if (bytes > MAX_FILE_IMAGES_BYTES)
+					return yield* new FileImagesFull({ maxSize: MAX_FILE_IMAGES_BYTES });
+			}
+			parts.push(imageMarkup(kind, fileImageAddress(image.ids), part.alt));
+		}
+		const replacement = parts.join("");
+		return {
+			wanted: (text: string) => replacedOnce(text, { oldText, newText: replacement }),
+			keepImages: Effect.forEach(prepared.values(), (image) => image.keep, { discard: true }),
+		};
+	});
+
+function imageMarkup(kind: WrittenFileKind, address: string, description: string) {
+	const alt = description.replace(/[\r\n]+/g, " ");
+	if (kind === "markdown") {
+		const escaped = alt.replaceAll("\\", "\\\\").replaceAll("[", "\\[").replaceAll("]", "\\]");
+		return `![${escaped}](${address})`;
+	}
+	const escaped = alt
+		.replaceAll("&", "&amp;")
+		.replaceAll('"', "&quot;")
+		.replaceAll("<", "&lt;")
+		.replaceAll(">", "&gt;");
+	return `<img data-address="${address}" alt="${escaped}">`;
+}
 
 /** How many times `text` appears in `content`. */
 const occurrences = (content: string, text: string) =>

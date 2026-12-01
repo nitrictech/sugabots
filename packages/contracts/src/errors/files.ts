@@ -196,17 +196,20 @@ export class DeckHtmlUnreadable
  */
 export class FileImageNotOfType
 	extends Schema.TaggedError<FileImageNotOfType>()("FileImageNotOfType", {
-		type: fileImageTypeSchema,
+		type: Schema.String,
 	})
 	implements DomainError
 {
 	readonly isRetryable = false;
 	override readonly [ErrorReporter.severity] = "Info" as const;
 	override get message() {
+		if (!Schema.is(fileImageTypeSchema)(this.type)) return `Unsupported image type: ${this.type}`;
 		return `An image said to be ${this.type} holds bytes of another kind`;
 	}
 	get userMessage() {
-		return userText`This image says it is a ${IMAGE_TYPE_NAMES[this.type]}, but its content isn't one.`;
+		return Schema.is(fileImageTypeSchema)(this.type)
+			? userText`This image says it is a ${IMAGE_TYPE_NAMES[this.type]}, but its content isn't one.`
+			: userText`Choose a PNG, JPEG, GIF or WebP image to embed.`;
 	}
 }
 
