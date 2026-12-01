@@ -164,7 +164,7 @@ interface Setting {
 }
 
 /** Something laid out, to draw with its top left at a point. */
-interface Laid {
+export interface Laid {
 	height: number;
 	/** How wide what it draws is, at most the width it was laid out across. */
 	width: number;
@@ -590,12 +590,15 @@ function laidTextblock(
 			piece.kind === "picture"
 				? () => laidImage(piece.image, lined, setting, width)
 				: (partRoom) =>
-						laidLines(
-							inlinesOf(piece.inline, lined.type, setting.measure),
-							lined,
-							setting.measure,
-							{ width, align, balanced },
-							partRoom,
+						stacked(
+							wrappedTextLines(
+								piece.inline,
+								lined,
+								setting.measure,
+								{ width, align, balanced },
+								partRoom,
+							),
+							0,
 						),
 	);
 	return stackedWithin(parts, 0, room);
@@ -628,12 +631,15 @@ function laidImageWords(words: string, around: BlockType, measure: Measure, widt
 	const { padding, radius, color, border } = IMAGE_WORDS_LOOK;
 	const inset = { x: padding.x + 1, y: padding.y + 1 };
 	const type: BlockType = { ...around, type: { ...around.type, color, opacity: 1 } };
-	const lines = laidLines(
-		withWhiteSpaceCollapsed([runOf(words, type.type, [], [])]),
-		type,
-		measure,
-		{ width: Math.max(0, width - 2 * inset.x), align: "left", balanced: false },
-		MOST_MEASURED,
+	const lines = stacked(
+		wrappedLines(
+			withWhiteSpaceCollapsed([runOf(words, type.type, [], [])]),
+			type,
+			measure,
+			{ width: Math.max(0, width - 2 * inset.x), align: "left", balanced: false },
+			MOST_MEASURED,
+		),
+		0,
 	);
 	const box = { width, height: Math.max(around.type.size, lines.height + 2 * inset.y) };
 	return {
@@ -1177,13 +1183,13 @@ const HYPHEN = "-";
  * its spaces, and a line wider than the width starts at its left, as CSS sets
  * them.
  */
-function laidLines(
+function wrappedLines(
 	inlines: readonly Inline[],
 	blockType: BlockType,
 	measure: Measure,
 	{ width, align, balanced }: LineSetting,
 	room: number,
-): Laid {
+): Laid[] {
 	// Each line is a line of its block's own type at least, so this many reach past the room.
 	const strut = lineBoxOf([blockType.type], blockType.lineHeight, measure);
 	const mostLines = Math.max(1, Math.floor(room / (strut.above + strut.below)) + 1);
@@ -1215,23 +1221,30 @@ function laidLines(
 		}
 		lines = fill(high);
 	}
-	if (lines.length === 0) return NOTHING;
-	return stacked(
-		lines.map(({ words, broken }) => {
-			const line = lineOf(words, blockType, broken, measure);
-			const spare = Math.max(0, width - line.width);
-			const indent = align === "center" ? spare / 2 : align === "right" ? spare : 0;
-			const stretch =
-				align === "justify" && broken && line.gaps.size > 0 ? spare / line.gaps.size : 0;
-			return {
-				height: line.above + line.below,
-				width: align === "left" ? line.width : Math.max(width, line.width),
-				baseline: line.above,
-				draw: (pen, x, y) => drawLine(line, x + indent, y, pen, stretch, measure),
-			};
-		}),
-		0,
-	);
+	return lines.map(({ words, broken }) => {
+		const line = lineOf(words, blockType, broken, measure);
+		const spare = Math.max(0, width - line.width);
+		const indent = align === "center" ? spare / 2 : align === "right" ? spare : 0;
+		const stretch =
+			align === "justify" && broken && line.gaps.size > 0 ? spare / line.gaps.size : 0;
+		return {
+			height: line.above + line.below,
+			width: align === "left" ? line.width : Math.max(width, line.width),
+			baseline: line.above,
+			draw: (pen, x, y) => drawLine(line, x + indent, y, pen, stretch, measure),
+		};
+	});
+}
+
+/** Lays out marked text as individual lines, so each can be placed on its own page. */
+export function wrappedTextLines(
+	nodes: readonly Node[],
+	blockType: BlockType,
+	measure: Measure,
+	setting: LineSetting,
+	room = Number.POSITIVE_INFINITY,
+): Laid[] {
+	return wrappedLines(inlinesOf(nodes, blockType.type, measure), blockType, measure, setting, room);
 }
 
 /** `inlines` between their line breaks. */

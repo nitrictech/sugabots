@@ -29,7 +29,7 @@ export const downloadPowerPoint = defineOperation(
 		}),
 );
 
-/** Whoever reaches a deck may save it as a PDF. */
+/** Whoever reaches a document or deck may save it as a PDF. */
 export const downloadPdf = defineOperation(
 	filesContracts["files.downloadPdf"],
 	(principal, input) =>

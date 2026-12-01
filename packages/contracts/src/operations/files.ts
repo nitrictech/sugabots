@@ -162,13 +162,8 @@ const downloadSchema = Schema.Struct({
 	bytes: Schema.Uint8Array,
 });
 
-/**
- * Why a deck's download can fail besides not being reached: the deck holds
- * what no deck can, or its last version, which a deck nobody has opened is
- * drawn from, can't be read whole. It is the deck that stands in the way, not
- * the request, so asking again as it is changes nothing.
- */
-const deckDownloadErrors = [
+/** Downloading requires access to the file and a complete reading of its live content or last version. */
+const liveFileDownloadErrors = [
 	ResourceHidden,
 	BotCannotReach,
 	LiveDocumentUnreadable,
@@ -419,7 +414,7 @@ export const filesContracts = {
 			"A slide deck as a PowerPoint file named after its title, holding what members see in it now and the images it keeps.",
 		input: aLiveFile,
 		output: downloadSchema,
-		errors: deckDownloadErrors,
+		errors: liveFileDownloadErrors,
 		changes: false,
 		http: {
 			kind: "ownEndpoint",
@@ -430,10 +425,10 @@ export const filesContracts = {
 	}),
 	"files.downloadPdf": OperationContract.make("files.downloadPdf", {
 		description:
-			"A slide deck as a PDF named after its title, a page for each slide as members see it now, with the images it keeps.",
+			"A document or slide deck as a PDF named after its title, with its current content and images, excluding pending suggestions. Each slide gets one page.",
 		input: aLiveFile,
 		output: downloadSchema,
-		errors: deckDownloadErrors,
+		errors: liveFileDownloadErrors,
 		changes: false,
 		http: {
 			kind: "ownEndpoint",

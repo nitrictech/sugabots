@@ -1,11 +1,13 @@
 import type { FileImageType, WrittenFile } from "@sugabots/contracts";
 import type { FileImageIds } from "@sugabots/contracts/http";
+import { liveDocumentKind } from "@sugabots/contracts/live-document-text";
 import { backgroundOf } from "@sugabots/contracts/live-slides";
 import { SLIDE_HEIGHT, SLIDE_WIDTH } from "@sugabots/contracts/slide-geometry";
 import type { Node } from "@tiptap/pm/model";
 import { DateTime, Effect } from "effect";
 import { imageSize } from "image-size";
 import PDFDocument from "pdfkit";
+import { drawDocumentPages } from "./document-pdf.ts";
 import type { FileDownloads } from "./downloads.ts";
 import {
 	type Fonts,
@@ -22,8 +24,9 @@ import { arrangedSlide, type Box, type Measure, type Pen, type Size } from "./sl
 export const PDF_CONTENT_TYPE = "application/pdf";
 
 /**
- * `deck`, a `slides` deck as members see it, as a PDF titled as the file
- * is: a page for each of the deck's slides, in order, that is the slide, 16:9
+ * Exports the current live content as a PDF titled after the file.
+ * A document flows over portrait pages with its kept images. A GIF or WebP
+ * is printed as its first frame. A deck has a page for each slide, 16:9
  * and edge to edge, on its background, or white. Each box is drawn at its
  * frame, in the order the slide holds them, turned as it is turned: its fill,
  * its outline and its shape's path, then what it holds, within its padding and
@@ -53,22 +56,26 @@ export const PDF_CONTENT_TYPE = "application/pdf";
 export const pdfFileOf = <E, R>(
 	fonts: Fonts,
 	file: Pick<WrittenFile, "id" | "title">,
-	deck: Node,
+	content: Node,
 	imageOf: (
 		image: FileImageIds,
-		kinds: ReadonlySet<FileImageType>,
+		kinds?: ReadonlySet<FileImageType>,
 	) => Effect.Effect<FileDownloads.Image | undefined, E, R>,
 ): Effect.Effect<Uint8Array, E, R> =>
 	Effect.gen(function* () {
-		const own = ownImagesIn(deck, { fileId: file.id });
+		const own = ownImagesIn(content, { fileId: file.id });
+		const kind = liveDocumentKind(content);
 		const found = yield* Effect.forEach(own, ([address, ids]) =>
-			Effect.map(imageOf(ids, DRAWN_TYPES), (image) => [address, image] as const),
+			Effect.map(
+				imageOf(ids, kind === "slides" ? DRAWN_TYPES : undefined),
+				(image) => [address, image] as const,
+			),
 		);
 		const kept = new Map(
 			found.flatMap(([address, image]) => (image ? [[address, image] as const] : [])),
 		);
 		const createdAt = DateTime.toDateUtc(yield* DateTime.now);
-		return yield* Effect.promise(() => pdfOf(fonts, file.title, deck, kept, createdAt));
+		return yield* Effect.promise(() => pdfOf(fonts, file.title, content, kept, createdAt));
 	});
 
 /** The kinds of image a PDF holds as they are. */
@@ -83,12 +90,11 @@ const PAGE = { width: 720, height: 405 };
 async function pdfOf(
 	fonts: Fonts,
 	title: string,
-	deck: Node,
-	images: ReadonlyMap<string, FileDownloads.Image>,
+	content: Node,
+	images: Map<string, FileDownloads.Image>,
 	createdAt: Date,
 ): Promise<Uint8Array> {
 	const document = new PDFDocument({
-		size: [PAGE.width, PAGE.height],
 		margin: 0,
 		autoFirstPage: false,
 		pdfVersion: "1.4",
@@ -97,6 +103,8 @@ async function pdfOf(
 	});
 	const written = writtenOut(document);
 	const typesetter = typesetterOn(document, fonts);
+	const kind = liveDocumentKind(content);
+	if (kind === "markdown") await convertDocumentImageFrames(images);
 	const drawn = drawnImagesIn(document, images);
 	const measure: Measure = {
 		widthOf: typesetter.widthOf,
@@ -104,6 +112,13 @@ async function pdfOf(
 		imageSizeAt: drawn.sizeAt,
 	};
 	const pen = penOn(document, fonts, typesetter, drawn);
+	if (kind === "markdown") drawDocumentPages(document, content, measure, pen);
+	else drawSlides(document, content, measure, pen);
+	document.end();
+	return written;
+}
+
+function drawSlides(document: PDFKit.PDFDocument, deck: Node, measure: Measure, pen: Pen) {
 	for (const slide of deck.children) {
 		document.addPage({ size: [PAGE.width, PAGE.height], margin: 0 });
 		document.scale(PAGE.width / SLIDE_WIDTH);
@@ -114,8 +129,6 @@ async function pdfOf(
 		}
 		arrangedSlide(slide, measure).draw(pen);
 	}
-	document.end();
-	return written;
 }
 
 /** Everything `document` writes, once it has ended. */
@@ -152,7 +165,29 @@ const MOST_PNG_PIXELS = 25_000_000;
  * its slides reach first: 5.6 seconds to unpack, as measured, and room for
  * twenty-four screenshots of a 4K screen.
  */
-const MOST_PNG_PIXELS_IN_A_DECK = 200_000_000;
+const MOST_PNG_PIXELS_PER_FILE = 200_000_000;
+
+/** Replaces a kept GIF or WebP with its first frame, within the same unpacking limits as PNGs. */
+async function convertDocumentImageFrames(images: Map<string, FileDownloads.Image>) {
+	let pixelsLeft = MOST_PNG_PIXELS_PER_FILE;
+	for (const [address, image] of images) {
+		if (DRAWN_TYPES.has(image.contentType)) continue;
+		const pixels = pixelsInHeader(image.bytes);
+		if (!pixels || pixels > Math.min(pixelsLeft, MOST_PNG_PIXELS)) continue;
+		pixelsLeft -= pixels;
+		const { default: sharp } = await import("sharp");
+		try {
+			const bytes = await sharp(image.bytes, { limitInputPixels: MOST_PNG_PIXELS })
+				.autoOrient()
+				.png()
+				.toBuffer();
+			images.set(address, { bytes, contentType: "image/png" });
+		} catch {
+			// A damaged frame falls back to the image's words, as a damaged PNG does.
+			images.delete(address);
+		}
+	}
+}
 
 /** The most pixels any image may have to be drawn: more than any camera's photo, which only a damaged or made-up header says. */
 const MOST_PIXELS = 200_000_000;
@@ -204,7 +239,7 @@ function drawnImagesIn(
 	images: ReadonlyMap<string, FileDownloads.Image>,
 ): DrawnImages {
 	const decided = new Map<string, OpenedImage | undefined>();
-	let pngPixelsLeft = MOST_PNG_PIXELS_IN_A_DECK;
+	let pngPixelsLeft = MOST_PNG_PIXELS_PER_FILE;
 
 	const drawable = (image: FileDownloads.Image | undefined): OpenedImage | undefined => {
 		if (!image || !DRAWN_TYPES.has(image.contentType)) return undefined;

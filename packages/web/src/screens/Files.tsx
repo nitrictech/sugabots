@@ -613,7 +613,7 @@ export interface LiveEditingView {
  * one's content once the editor is up.
  */
 export interface OfficeFile {
-	/** Saving it as one, and a deck as a PDF too, each a row of Share's exports. */
+	/** The office file and PDF offered in Share's exports. */
 	exports: readonly ExportOption[];
 	/** What the More menu's item that replaces it with a file's content says. */
 	importLabel: string;

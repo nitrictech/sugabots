@@ -30,7 +30,7 @@ import { WORD_CONTENT_TYPE, wordFileOf } from "./word.ts";
 
 /**
  * The files a file members edit live downloads as, for a member to save: a
- * markdown file as a Word file, and a deck as a PowerPoint file or a PDF.
+ * document as a Word file, a deck as a PowerPoint file, and either as a PDF.
  * Each is made from the file as members see it now (see
  * `LiveDocuments.documentAsShown`), with the images it keeps, and named after
  * its title. Whoever reaches the file may download it.
@@ -46,9 +46,9 @@ export interface Interface {
 	 * can, and with `DeckHtmlUnreadable` for a deck nobody has opened whose last
 	 * version can't be read whole.
 	 */
-	readonly powerPoint: <P, F>(reach: ReachesFile<P, F>) => Effect.Effect<Download, DeckRefusal>;
-	/** The deck `reach` is about as a PDF, a page for each slide, failing as `powerPoint` does. */
-	readonly pdf: <P, F>(reach: ReachesFile<P, F>) => Effect.Effect<Download, DeckRefusal>;
+	readonly powerPoint: <P, F>(reach: ReachesFile<P, F>) => Effect.Effect<Download, DownloadRefusal>;
+	/** The document or deck `reach` is about as a PDF. A deck gets one page per slide. */
+	readonly pdf: <P, F>(reach: ReachesFile<P, F>) => Effect.Effect<Download, DownloadRefusal>;
 }
 
 export class Service extends Context.Service<Service, Interface>()("@sugabots/core/FileDownloads") {
@@ -61,7 +61,7 @@ export const make = Effect.gen(function* () {
 	const live = yield* LiveDocuments.Service;
 	const images = yield* FileImages.Service;
 	const ids = yield* Ids.Service;
-	// Read as a deck first needs them, and kept for every deck after, as this is built once for the process.
+	// Each font is loaded on first use and shared by subsequent downloads.
 	const fonts = appFonts();
 
 	/**
@@ -100,7 +100,8 @@ export const make = Effect.gen(function* () {
 	const downloadAs = <P, F, E>(reach: ReachesFile<P, F>, format: Format<E>) =>
 		Effect.gen(function* () {
 			const shown = yield* files.summary(reach);
-			if (shown.kind !== format.kind) return yield* new ResourceHidden({ resource: "file" });
+			if (!format.kinds.some((kind) => kind === shown.kind))
+				return yield* new ResourceHidden({ resource: "file" });
 			const document = yield* live.documentAsShown(reach);
 			const bytes = yield* format
 				.fileOf(shown, document, keptImage(reach))
@@ -113,17 +114,17 @@ export const make = Effect.gen(function* () {
 		});
 
 	const powerPoint: Format = {
-		kind: "slides",
+		kinds: ["slides"],
 		contentType: POWERPOINT_CONTENT_TYPE,
 		extension: "pptx",
 		fileOf: (file, deck, imageOf) => powerPointFileOf(fonts, file, deck, imageOf),
 	};
 
 	const pdf: Format = {
-		kind: "slides",
+		kinds: ["markdown", "slides"],
 		contentType: PDF_CONTENT_TYPE,
 		extension: "pdf",
-		fileOf: (file, deck, imageOf) => pdfFileOf(fonts, file, deck, imageOf),
+		fileOf: (file, document, imageOf) => pdfFileOf(fonts, file, document, imageOf),
 	};
 
 	return Service.of({
@@ -148,8 +149,7 @@ export const layer = layerNoDeps.pipe(
 	Layer.provide(Layer.mergeAll(Files.layer, FileImages.layer, LiveDocuments.layer)),
 );
 
-/** Why a deck can't be downloaded (see `Interface.powerPoint`). */
-type DeckRefusal = ResourceHidden | LiveDocumentUnreadable | DeckHtmlUnreadable;
+type DownloadRefusal = ResourceHidden | LiveDocumentUnreadable | DeckHtmlUnreadable;
 
 /** A file made to save: the file's title with its format's extension, its media type and its bytes. */
 export interface Download {
@@ -167,12 +167,12 @@ export interface Image {
 }
 
 /**
- * What a file of one kind downloads as: its media type and extension, and how
+ * What a live file downloads as: its media type and extension, and how
  * it is made from the document members see and the images the file keeps,
  * asking for an image only of the kinds it draws when it draws only some.
  */
 interface Format<E = never> {
-	readonly kind: LiveFileKind;
+	readonly kinds: readonly LiveFileKind[];
 	readonly contentType: string;
 	readonly extension: string;
 	readonly fileOf: (
@@ -186,7 +186,7 @@ interface Format<E = never> {
 }
 
 const WORD: Format<WordExportFailed> = {
-	kind: "markdown",
+	kinds: ["markdown"],
 	contentType: WORD_CONTENT_TYPE,
 	extension: "docx",
 	fileOf: wordFileOf,

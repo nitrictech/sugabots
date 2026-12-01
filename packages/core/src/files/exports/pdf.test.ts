@@ -1,5 +1,6 @@
 import { crc32, deflateSync } from "node:zlib";
 import { fileImageAddress } from "@sugabots/contracts/http";
+import { documentFromMarkdown } from "@sugabots/contracts/live-document-text";
 import type { Frame } from "@sugabots/contracts/slide-geometry";
 import type { Node } from "@tiptap/pm/model";
 import { Effect } from "effect";
@@ -31,20 +32,20 @@ import {
 /** The app's fonts, read once for every PDF here, as the process reads them once for every deck. */
 const FONTS = appFonts();
 
-/** The PDF of `deck`, made at the start of 1970 by the test clock. */
-const pdfOfDeck = (deck: Node, images = keptImages) =>
+/** The PDF of `content`, made at the start of 1970 by the test clock. */
+const pdfOfContent = (content: Node, images = keptImages) =>
 	Effect.runPromise(
-		pdfFileOf(FONTS, FILE, deck, (image) =>
+		pdfFileOf(FONTS, FILE, content, (image) =>
 			Effect.succeed(images.get(fileImageAddress(image))),
 		).pipe(Effect.provide(TestClock.layer())),
 	);
 
 /** The PDF of the deck `html` reads as, made at the start of 1970 by the test clock. */
-const pdfFile = (html: string) => pdfOfDeck(deckOf(html));
+const pdfFile = (html: string) => pdfOfContent(deckOf(html));
 
 /** The PDF of the deck `html` reads as when the file keeps `images`, by the names their addresses are made from. */
 const pdfWithImages = (html: string, images: Readonly<Record<string, FileDownloads.Image>>) =>
-	pdfOfDeck(
+	pdfOfContent(
 		deckOf(html),
 		new Map(Object.entries(images).map(([name, image]) => [keptImage(name), image])),
 	);
@@ -142,6 +143,7 @@ async function pagesOf(file: Uint8Array) {
 						text: item.str,
 						size: Math.hypot(item.transform[0], item.transform[1]),
 						x: item.transform[4],
+						width: item.width,
 						baseline: item.transform[5],
 					})),
 				/** The colours text and shapes are filled with, and lines drawn in, as `#rrggbb`. */
@@ -194,6 +196,72 @@ const fontsIn = (file: Uint8Array) =>
 			].map(([, name]) => name),
 		),
 	].sort();
+
+describe("a document's PDF", () => {
+	it("continues prose, lists and tables across portrait pages, including a cell taller than a page", async () => {
+		const sentences = Array.from(
+			{ length: 155 },
+			(_, i) => `Paragraph sentence ${i + 1} ends here.`,
+		);
+		const cellLines = Array.from({ length: 72 }, (_, i) => `Milestone ${i + 1}`);
+		const rows = Array.from({ length: 64 }, (_, i) => `| Task ${i + 1} | In progress |`);
+		const content = documentFromMarkdown(
+			[
+				"# Launch review",
+				sentences.join(" "),
+				"### Next steps",
+				"4. Approve the plan\n5. Notify the team",
+				[
+					"| Task | Status |",
+					"| --- | --- |",
+					`| ${cellLines.join("<br>")} | Ready |`,
+					...rows,
+				].join("\n"),
+				"End of the review.",
+			].join("\n\n"),
+		);
+		const pages = await pagesOf(await pdfOfContent(content));
+		const text = pages.map((page) => page.text).join(" ");
+
+		expect(pages.length).toBeGreaterThan(3);
+		expect(text).toContain(sentences.join(" "));
+		expect(text).toMatch(/Next steps 4\. Approve the plan 5\. Notify the team/);
+		expect(text.match(/Milestone \d+/g)).toEqual(cellLines);
+		expect(text.match(/Task \d+/g)).toEqual(rows.map((_, i) => `Task ${i + 1}`));
+		expect(pages.at(-1)?.text).toMatch(/End of the review\.$/);
+		for (const page of pages) {
+			const [, , width = 0, height = 0] = page.size;
+			expect(height).toBeGreaterThan(width);
+			expect(page.text).not.toBe("");
+			expect(
+				page.stretches.filter(
+					(stretch) =>
+						stretch.x < 0 ||
+						stretch.x + stretch.width > width ||
+						stretch.baseline <= 0 ||
+						stretch.baseline + stretch.size > height,
+				),
+			).toEqual([]);
+		}
+	});
+
+	it("embeds each kind of kept image and prints the words of an external image", async () => {
+		const images = new Map(keptImages);
+		images.set(keptImage("gif"), {
+			contentType: "image/gif",
+			bytes: Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64"),
+		});
+		const pictures = [...images.keys()].map((address) => `![Kept picture](${address})`);
+		const content = documentFromMarkdown(
+			[...pictures, "![External picture](https://example.com/photo.jpg)"].join("\n\n"),
+		);
+
+		const [page] = await pagesOf(await pdfOfContent(content, images));
+
+		expect(page?.images).toBe(4);
+		expect(page?.text).toBe("External picture");
+	});
+});
 
 describe("a deck's PDF", () => {
 	it("is a page for each slide, in order, each the size of a 16:9 slide, its words real text", async () => {
@@ -443,7 +511,7 @@ describe("a deck's PDF", () => {
 			),
 		);
 
-		const [slide] = await pagesOf(await pdfOfDeck(deck));
+		const [slide] = await pagesOf(await pdfOfContent(deck));
 
 		const [goals, shipIt] = ["Goals", "Ship it"].map((text) =>
 			slide?.stretches.find((stretch) => stretch.text === text),

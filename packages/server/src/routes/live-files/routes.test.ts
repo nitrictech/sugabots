@@ -24,8 +24,7 @@ import {
 } from "../../http/app.test-support.ts";
 
 /**
- * The routes that keep a live file's images and serve them back, and save a
- * markdown file as a Word file and a deck as a PowerPoint file or a PDF, over
+ * The routes that keep and serve a live file's images and export it as an office file or PDF, over
  * doubles of their operations. What each does, and who may, is decided and
  * tested in core.
  */
@@ -263,10 +262,10 @@ describe.each([
 		contentType: "application/pdf",
 		extension: "pdf",
 	},
-] as const)("saving a deck as a $format", ({ operation, path, contentType, extension }) => {
+] as const)("saving a live file as a $format", ({ operation, path, contentType, extension }) => {
 	const bytes = new TextEncoder().encode("bytes");
 
-	it("offers it to save under the deck's title, as made now, which no browser keeps", async () => {
+	it("offers it to save under the file's title, as made now, which no browser keeps", async () => {
 		const response = await app({
 			[operation]: (_principal: unknown, { fileId }: { fileId: string }) =>
 				fileId === FILE

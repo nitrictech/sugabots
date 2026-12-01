@@ -379,7 +379,7 @@ function EditedLive({
  * what is typed is saved after its title (here never, as the story's copy is
  * sent nowhere), and a bot's suggestion to accept or undo. The versions move
  * into the More menu, beside importing a Word file, and Share saves it as
- * Word too.
+ * Word or PDF.
  */
 export const DocumentEditedLive = meta.story({
 	render: () => <EditedLive />,
@@ -402,6 +402,7 @@ export const DocumentEditedLive = meta.story({
 		const share = await screen.findByRole("dialog", { name: plan.title });
 		await userEvent.click(within(share).getByRole("radio", { name: "Export" }));
 		await waitFor(() => expect(within(share).getByRole("button", { name: /Word/ })).toBeVisible());
+		await expect(within(share).getByRole("button", { name: /PDF/ })).toBeVisible();
 		await expect(within(share).getByRole("button", { name: /Markdown/ })).toBeVisible();
 		await userEvent.keyboard("{Escape}");
 		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

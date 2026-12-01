@@ -128,7 +128,7 @@ export function downloadPowerPoint(fileId: string): void {
 	downloadFrom(client.urls.liveFiles.downloadPowerPoint({ params: { fileId } }));
 }
 
-/** Saves a deck as a PDF, a page for each slide, which the API builds from its live document and names after its title. */
+/** Saves the current document or deck as a PDF named after the file's title. */
 export function downloadPdf(fileId: string): void {
 	downloadFrom(client.urls.liveFiles.downloadPdf({ params: { fileId } }));
 }

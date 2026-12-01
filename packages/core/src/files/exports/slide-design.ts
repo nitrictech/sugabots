@@ -657,10 +657,10 @@ function boundedPath(path: SvgPath): SvgPath | null {
 	return svgPathIn(commands.join(" "));
 }
 
-/** The images in the deck that `file` keeps, once each, by address. */
-export function ownImagesIn(deck: Node, file: { fileId: string }): [string, FileImageIds][] {
+/** The images in `content` that `file` keeps, once each, by address. */
+export function ownImagesIn(content: Node, file: { fileId: string }): [string, FileImageIds][] {
 	const own = new Map<string, FileImageIds>();
-	deck.descendants((node) => {
+	content.descendants((node) => {
 		const address: unknown = node.type.name === "image" ? node.attrs.src : undefined;
 		if (typeof address !== "string") return;
 		const ids = ownImageAt(address, file);

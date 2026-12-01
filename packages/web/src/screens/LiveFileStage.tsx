@@ -289,6 +289,13 @@ const LIVE_EDITORS: Record<LiveFileKind, ComponentType<ComponentProps<typeof Liv
 	slides: LiveDeck,
 };
 
+const pdfExport = (fileId: string) => ({
+	label: "PDF",
+	description: ".pdf file to share or print",
+	Icon: Printer,
+	onSave: () => downloadPdf(fileId),
+});
+
 /** Each kind's office file, saved as and imported from, for the file `fileId`. */
 const OFFICE_FILES: Record<
 	LiveFileKind,
@@ -302,6 +309,7 @@ const OFFICE_FILES: Record<
 				Icon: FileType,
 				onSave: () => downloadWord(fileId),
 			},
+			pdfExport(fileId),
 		],
 		importLabel: "Import from Word (.docx)",
 		accept: ".docx",
@@ -315,12 +323,7 @@ const OFFICE_FILES: Record<
 				Icon: Presentation,
 				onSave: () => downloadPowerPoint(fileId),
 			},
-			{
-				label: "PDF",
-				description: ".pdf file to share or print",
-				Icon: Printer,
-				onSave: () => downloadPdf(fileId),
-			},
+			pdfExport(fileId),
 		],
 		importLabel: "Import from PowerPoint (.pptx)",
 		accept: ".pptx",

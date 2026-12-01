@@ -9,9 +9,8 @@ import { answerAsHttp } from "../../http/errors.ts";
 import { fileResponse } from "../../http/file-response.ts";
 
 /**
- * Keeping a live file's image and reading one, and saving a markdown file as
- * Word and a deck as PowerPoint or a PDF, each its operation. `LiveFilesApi`
- * says why they are written by hand: the bytes are the body, not JSON.
+ * The operations that keep and serve a live file's images and export its
+ * current content as an office file or PDF.
  */
 export const liveFileRoutes = HttpApiBuilder.group(ServerApi, "liveFiles", (handlers) =>
 	Effect.map(operationCaller, (callOperation) => {

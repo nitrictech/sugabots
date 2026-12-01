@@ -52,7 +52,7 @@ export class LiveFilesApi extends HttpApiGroup.make("liveFiles")
 			success: HttpApiSchema.StreamUint8Array(),
 			error: [NotFound, Forbidden, Conflict],
 		}).annotate(ServedOperation, "files.downloadPowerPoint"),
-		/** A deck as a PDF, a page for each slide, to save, named after its title, failing as the PowerPoint file does. */
+		/** A document or deck as a PDF named after its title. A deck gets one page per slide. */
 		HttpApiEndpoint.get("downloadPdf", "/files/:fileId/pdf", {
 			params: aLiveFile,
 			success: HttpApiSchema.StreamUint8Array(),

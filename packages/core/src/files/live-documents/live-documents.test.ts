@@ -24,7 +24,7 @@ import { Effect, Exit, Scope, Stream } from "effect";
 import JSZip from "jszip";
 import { DOMParser } from "linkedom";
 import mammoth from "mammoth";
-import { getDocumentProxy } from "unpdf";
+import { extractImages, extractText, getDocumentProxy } from "unpdf";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { applyUpdate, Doc, encodeStateAsUpdate, XmlElement, type XmlFragment, XmlText } from "yjs";
 import {
@@ -511,14 +511,28 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		kim.destroy();
 	});
 
-	it("saves the file as members see it now, without the suggestions waiting in it, as a Word file", {
+	it("lets a viewer save the live edits to Word and PDF while a suggested change is pending", {
 		timeout: 30_000,
 	}, async () => {
-		const made = await seed("Ship on Friday.");
+		const rows = Array.from({ length: 40 }, (_, index) => `| Task ${index + 1} | Scheduled |`);
+		const made = await seed(
+			["Ship on Friday.\n", "| Task | Status |", "| --- | --- |", ...rows].join("\n"),
+		);
+		const { address } = await registry.call(await signedIn(editorId), "files.keepImage", {
+			fileId: made.id,
+			type: "image/png",
+			content: Stream.make(LAUNCH_PNG),
+		});
 		const kim = await kimJoins(made.id);
-		firstTextOf(kim.document.getXmlFragment("default")).insert(0, "Kim's plan: ");
+		const blocks = kim.document.getXmlFragment("default");
+		firstTextOf(blocks).insert(0, "Kim's plan: ");
+		const picture = new XmlElement("image");
+		picture.setAttribute("src", address);
+		picture.setAttribute("alt", "Launch photo");
+		(blocks.get(0) as XmlElement).push([picture]);
+		await reachedServer(kim);
 		await askFromInside(kim, triggerMessageId);
-		await (
+		const change = await (
 			await allowedChange("files.edit", {
 				fileId: made.id,
 				baseVersion: 1,
@@ -526,14 +540,27 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 				newText: "Monday",
 			})
 		)();
+		expect(change.status).toBe("suggested");
 
-		const word = await registry.call(await signedIn(viewerId), "files.downloadWord", {
-			fileId: made.id,
-		});
+		const viewer = await signedIn(viewerId);
+		const word = await registry.call(viewer, "files.downloadWord", { fileId: made.id });
+		const pdf = await registry.call(viewer, "files.downloadPdf", { fileId: made.id });
 
 		const { value } = await mammoth.extractRawText({ buffer: Buffer.from(word.bytes) });
-		expect(value.trim()).toBe("Kim's plan: Ship on Friday.");
+		expect(value.trim()).toMatch(/^Kim's plan: Ship on Friday\./);
+		expect(value).not.toContain("Monday");
 		expect(word.name).toBe("Launch plan.docx");
+		expect(pdf).toMatchObject({ name: "Launch plan.pdf", contentType: "application/pdf" });
+		const downloaded = await getDocumentProxy(pdf.bytes.slice());
+		const { text } = await extractText(downloaded);
+		expect(text.length).toBeGreaterThan(1);
+		expect(text[0]).toContain("Kim's plan: Ship on Friday.");
+		expect(text.join(" ")).not.toContain("Monday");
+		expect(text.at(-1)).toContain("Task 40");
+		expect(await extractImages(downloaded, 1)).toHaveLength(1);
+		await expect(
+			registry.call(await signedIn(outsiderId), "files.downloadPdf", { fileId: made.id }),
+		).rejects.toMatchObject({ _tag: "ResourceHidden" });
 		kim.destroy();
 	});
 
@@ -1596,9 +1623,10 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			kim.destroy();
 		});
 
-		it("saves a markdown file as no PowerPoint file or PDF, and a deck as no Word file", async () => {
+		it("hides downloads for unsupported file kinds", async () => {
 			const plan = await seed("Ship on Friday.");
 			const deck = await seedDeck(LAUNCH_REVIEW);
+			const page = await seed("<p>Ship on Friday.</p>", "html");
 			const lee = await signedIn(viewerId);
 			const hidden = { _tag: "ResourceHidden" };
 
@@ -1606,7 +1634,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 				registry.call(lee, "files.downloadPowerPoint", { fileId: plan.id }),
 			).rejects.toMatchObject(hidden);
 			await expect(
-				registry.call(lee, "files.downloadPdf", { fileId: plan.id }),
+				registry.call(lee, "files.downloadPdf", { fileId: page.id }),
 			).rejects.toMatchObject(hidden);
 			await expect(
 				registry.call(lee, "files.downloadWord", { fileId: deck.id }),
