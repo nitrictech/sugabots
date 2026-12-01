@@ -34,7 +34,7 @@ import { CONTROL_EVENT_TYPES } from "../database/events/sql.ts";
 import { EventStore } from "../database/events/store.ts";
 import { bot, member, placedChat, project } from "../database/schema.ts";
 import { isUuid } from "../ids/ids.ts";
-import { mayStillBeTold } from "../notifications/recipients.ts";
+import { isStillNews, mayStillBeTold } from "../notifications/recipients.ts";
 import type { Running } from "../operations/operation.ts";
 import type { MemberSession } from "../principal.ts";
 import type { IsMember } from "../proofs/is-member.ts";
@@ -622,9 +622,14 @@ export const make = Effect.gen(function* () {
 						return outcome.kind !== "end";
 					});
 				const sendStored = Effect.fnUntraced(function* (rows: readonly EventStore.StoredOn[]) {
+					const now = yield* Clock.currentTimeMillis;
 					for (const row of rows) {
 						const outcome =
-							row.stream === stream ? yield* decide(row) : yield* control(row.event, row.seq);
+							row.stream !== stream
+								? yield* control(row.event, row.seq)
+								: isOldNews(row, now)
+									? SKIP
+									: yield* decide(row);
 						if (!(yield* send(outcome))) return false;
 					}
 					return true;
@@ -824,6 +829,14 @@ function listensWhereProved(hearing: Hearing, workspace: string | undefined): bo
 }
 
 /** An event as a stream sends it: with its `seq` when it is durable. */
+/**
+ * Whether `row` is a notification no longer worth showing at `nowMillis`, as
+ * one replayed to a member coming back after hours away would be.
+ */
+function isOldNews(row: EventStore.StoredOn, nowMillis: number): boolean {
+	return row.event.type === "notification" && !isStillNews(row.storedAt, nowMillis);
+}
+
 function deliveryOf(seq: number | undefined, event: StreamEvent): Delivery {
 	return seq === undefined ? { event } : { seq, event };
 }

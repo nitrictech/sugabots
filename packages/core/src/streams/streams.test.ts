@@ -1609,6 +1609,30 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 			expect(await resumed.next()).toEqual({ seq: expect.any(Number), event: notification });
 		});
 
+		it("replays only the notifications that are still news to a member coming back after a while", async () => {
+			const world = await staffed();
+			const stream = memberStream(world.ed);
+			await commit(stream, streamEvent("approvals.changed", { toolCallId: randomUUID() }));
+			const since = (await stored.latest([stream])).get(stream);
+			if (since === undefined) throw new Error("The member's stream has no cursor");
+			const notification = (title: string) =>
+				streamEvent("notification", { title, body: "", tag: title, path: "/", chatId: null });
+			await commit(stream, notification("Overnight"));
+			await onDatabase((db) =>
+				db
+					.update(event)
+					.set({ createdAt: sql`now() - interval '1 hour'` })
+					.where(and(eq(event.stream, stream), sql`${event.payload}->>'title' = 'Overnight'`)),
+			);
+			await commit(stream, notification("Just now"));
+
+			const resumed = await follow(await signedIn.member(world.ed), "events.followOwn", { since });
+			onTestFinished(() => resumed.close());
+
+			const heard = await resumed.next();
+			expect(heard !== "ended" && heard.event).toEqual(notification("Just now"));
+		});
+
 		it("replays a notification only to a member who still reaches its chat or can still decide its approval", async () => {
 			const world = await staffed();
 			const notification = (title: string, chatId: string | null) =>

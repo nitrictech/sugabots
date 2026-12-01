@@ -73,7 +73,7 @@ export const make: Effect.Effect<Interface, never, Database> = Effect.gen(functi
 			(db) => db.execute<EventRow>(selectFeedRows(db, feeds, limit), "objects"),
 			signal,
 		);
-		return rows.map(({ seq, stream, payload }) => ({ seq: Number(seq), stream, event: payload }));
+		return rows.map(storedOn);
 	};
 
 	return {
@@ -160,9 +160,7 @@ export const make: Effect.Effect<Interface, never, Database> = Effect.gen(functi
 				);
 			}, signal);
 			if (!rows[0]?.can_replay) return undefined;
-			return rows.flatMap(({ seq, stream, payload }) =>
-				seq === null ? [] : [{ seq: Number(seq), stream, event: payload }],
-			);
+			return rows.flatMap(({ seq, ...row }) => (seq === null ? [] : [storedOn({ seq, ...row })]));
 		},
 
 		async prune(before) {
@@ -218,12 +216,19 @@ const eventSelection = {
 	seq: event.seq,
 	stream: sql<EventStream>`${event.stream}`.as("stream"),
 	payload: event.payload,
+	storedAt: sql<string>`${event.createdAt}`.as("stored_at"),
 };
 
 interface EventRow {
 	seq: string;
 	stream: EventStream;
 	payload: StreamEvent;
+	/** A timestamp, as the driver returns it: text or a `Date`. */
+	stored_at: string | Date;
+}
+
+function storedOn({ seq, stream, payload, stored_at }: EventRow): StoredOn {
+	return { seq: Number(seq), stream, event: payload, storedAt: new Date(stored_at) };
 }
 
 function firstEventOverReplayLimit(db: Executor, feed: Feed, through?: number) {
@@ -288,9 +293,10 @@ export interface Stored {
 	event: StreamEvent;
 }
 
-/** A stored event, and the stream it is on. */
+/** A stored event, the stream it is on, and when it was stored. */
 export interface StoredOn extends Stored {
 	stream: EventStream;
+	storedAt: Date;
 }
 
 /** One stream to read, after `since`, and only `types` of its events where given. */
