@@ -10,7 +10,7 @@ import type {
 } from "@sugabots/contracts";
 import { connectorMarkFor } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
-import { FileText, Monitor, Pencil, RefreshCcw, Settings2 } from "lucide-react";
+import { Monitor, Paperclip, Pencil, RefreshCcw, Settings2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useAutomationActions, useAutomations } from "@/lib/automations.ts";
 import { useChatContext } from "@/lib/chat-query.ts";
@@ -260,7 +260,7 @@ function SharedFiles({
 							className="focus-ring -mx-1.5 flex h-8 items-center gap-2.5 rounded-md px-1.5 transition-colors hover:bg-row-hover max-md:h-11 max-md:gap-3 max-md:active:bg-row-selected"
 						>
 							<span className="grid size-6 shrink-0 place-items-center rounded-sm border border-border-strong text-muted-foreground">
-								<FileText aria-hidden size={12} strokeWidth={2} />
+								<Paperclip aria-hidden size={12} strokeWidth={2} />
 							</span>
 							<span className="min-w-0 flex-1 truncate text-xs text-foreground max-md:text-sm">
 								{file.name}

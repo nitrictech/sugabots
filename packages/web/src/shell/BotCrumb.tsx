@@ -52,13 +52,12 @@ export function CrumbSeparator() {
 const OWNER_PAGE_LABELS = {
 	automations: "Automations",
 	connectors: "Connectors",
+	files: "Files",
 	settings: "Settings",
 } as const;
 
 /**
- * The head of the breadcrumb of an automation, a connector or a page of a
- * project's settings: its bot or project, then that one's `page`, which
- * leads back to it.
+ * Links to the owner and the page that lists the current item.
  */
 export function OwnerPageCrumb({
 	owner,

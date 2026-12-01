@@ -13,6 +13,7 @@ import { API_DID_NOT_ANSWER } from "@/lib/failure.ts";
 import { settingsSectionLink } from "@/lib/links.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { usePanelKeys } from "@/lib/panel-keys.ts";
+import { IS_MAC } from "@/lib/platform.ts";
 import {
 	OwnerLink,
 	ownerName,
@@ -566,8 +567,6 @@ const COPY_KEYS = [
 
 /** The member's input a browser counts as a gesture, letting the page write the clipboard. */
 const GESTURE_EVENTS = ["pointerdown", "keydown"] as const;
-
-const IS_MAC = typeof navigator !== "undefined" && navigator.userAgent.includes("Mac");
 
 /** ⌘ and `code` on a Mac, Ctrl and `code` elsewhere, without the Shift or Alt of a different shortcut. */
 function isCommandShortcut(event: KeyboardEvent, code: string): boolean {
