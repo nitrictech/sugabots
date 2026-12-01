@@ -154,6 +154,7 @@ function AutomationList({
 						row={row}
 						owner={{ bot }}
 						render={<button type="button" onClick={() => onOpen(row.automation.id)} />}
+						onDuplicated={(copy) => onOpen(copy.id)}
 					/>
 				</li>
 			))}

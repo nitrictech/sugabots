@@ -1,11 +1,6 @@
-import {
-	type Automation,
-	type ChatDetails,
-	MAX_AUTOMATION_INSTRUCTIONS_CHARACTERS,
-	MAX_AUTOMATION_NAME_CHARACTERS,
-} from "@sugabots/contracts";
+import { type ChatDetails, MAX_AUTOMATION_INSTRUCTIONS_CHARACTERS } from "@sugabots/contracts";
 import { cn } from "cn";
-import { ChevronRight, Copy, Pencil, Play, Trash2 } from "lucide-react";
+import { ChevronRight, Play } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import { useAutomationActions, useAutomations } from "@/lib/automations.ts";
 import { useAutomationControls } from "@/lib/chats.ts";
@@ -30,22 +25,14 @@ import {
 	DialogFormFooter,
 	DialogFormHeader,
 } from "@/ui/dialog-form.tsx";
-import { DropdownMenuItem } from "@/ui/dropdown-menu.tsx";
 import { InstructionsField } from "@/ui/instructions-field.tsx";
-import { MoreMenu } from "@/ui/more-menu.tsx";
-import { NameDialog } from "@/ui/name-dialog.tsx";
 import { SETTINGS_CARD, SettingsGroup } from "@/ui/settings-page.tsx";
 import { Switch } from "@/ui/switch.tsx";
 import { Tooltip } from "@/ui/tooltip.tsx";
 import { useCommittedDraft } from "@/ui/use-committed-draft.ts";
-import {
-	buildAutomationCopy,
-	DeleteAutomation,
-	InstructionsCard,
-	instructionsNote,
-	type PlacedAutomation,
-} from "./AutomationEditor.tsx";
-import { RUN_OUTCOME_LABELS, type RunOutcome, RunStatus } from "./AutomationRun.tsx";
+import { InstructionsCard, instructionsNote, type PlacedAutomation } from "./AutomationEditor.tsx";
+import { AutomationMoreMenu } from "./AutomationMoreMenu.tsx";
+import { automationOutcome, RUN_OUTCOME_LABELS, RunStatus } from "./AutomationRun.tsx";
 import {
 	buildTriggerDraft,
 	TriggerDialog,
@@ -63,9 +50,7 @@ type PanelStanding = Pick<
 
 /** What the panel has open over the page, if anything. */
 type PanelDialog =
-	| { kind: "rename" }
 	| { kind: "instructions" }
-	| { kind: "delete" }
 	/** A trigger, by its id. */
 	| { kind: "trigger"; triggerId: string }
 	/** A new routine, or another new trigger. */
@@ -100,8 +85,7 @@ export function AutomationPanel({
 	const may = resourcePermissions(owner);
 	// The bot that runs it, which its instructions are written to.
 	const runner = useLeadBot(owner);
-	const automations = useAutomations(projectId).data;
-	const automation = automations?.find((one) => one.id === standing.id);
+	const automation = useAutomations(projectId).data?.find((one) => one.id === standing.id);
 	const controls = useAutomationControls(chatId, standing);
 	const actions = useAutomationActions();
 	const navigateToOwnerPage = useNavigateToOwnerPage();
@@ -123,40 +107,14 @@ export function AutomationPanel({
 		}
 	}
 
-	async function duplicate(original: Automation) {
-		const siblingNames = (automations ?? []).map(({ name }) => name);
-		try {
-			const created = await actions.create.mutateAsync({
-				projectId,
-				json: buildAutomationCopy(original, siblingNames),
-			});
-			await navigateToOwnerPage(owner, {
-				page: "automation",
-				automationId: created.automation.id,
-			});
-		} catch {
-			// The panel shows the error.
-		}
-	}
-
 	const more = mayManage && automation && (
-		<MoreMenu label={`More for ${automation.name}`}>
-			<DropdownMenuItem onClick={() => setDialog({ kind: "rename" })}>
-				<Pencil aria-hidden size={16} />
-				Rename
-			</DropdownMenuItem>
-			<DropdownMenuItem
-				disabled={actions.create.isPending}
-				onClick={() => void duplicate(automation)}
-			>
-				<Copy aria-hidden size={16} />
-				Duplicate
-			</DropdownMenuItem>
-			<DropdownMenuItem variant="destructive" onClick={() => setDialog({ kind: "delete" })}>
-				<Trash2 aria-hidden size={16} />
-				Delete automation
-			</DropdownMenuItem>
-		</MoreMenu>
+		<AutomationMoreMenu
+			owner={owner}
+			automation={automation}
+			chatId={chatId}
+			onDeleted={() => void navigateToOwnerPage(owner, { page: "automations" }, { replace: true })}
+			onFailure={setControlFailure}
+		/>
 	);
 
 	// Why the switch is held, shown in the panel and read with the switch.
@@ -207,7 +165,6 @@ export function AutomationPanel({
 						asPage && "mx-auto w-full max-w-3xl pt-6",
 					)}
 				>
-					{actions.create.error && <Alert>{failureMessage(actions.create.error)}</Alert>}
 					{actions.update.error && <Alert>{failureMessage(actions.update.error)}</Alert>}
 					{controlFailure !== undefined && <Alert>{failureMessage(controlFailure)}</Alert>}
 					{toggleHeldReason && (
@@ -218,7 +175,7 @@ export function AutomationPanel({
 					{!asPage && (
 						<div className={cn(SETTINGS_CARD, "flex h-12 items-center gap-2.5 px-3.5")}>
 							<span className="flex-1">
-								<RunStatus outcome={stateOutcome(standing)} />
+								<RunStatus outcome={automationOutcome(standing)} />
 							</span>
 							{stateSwitch}
 						</div>
@@ -271,20 +228,6 @@ export function AutomationPanel({
 			</div>
 			{automation && (
 				<>
-					<Dialog open={dialog?.kind === "rename"} onOpenChange={(opened) => !opened && close()}>
-						{dialog?.kind === "rename" && (
-							<NameDialog
-								title="Rename automation"
-								name={automation.name}
-								maxLength={MAX_AUTOMATION_NAME_CHARACTERS}
-								placeholder="e.g. Friday pipeline review"
-								onSave={async (name) => {
-									await controls.rename(name);
-									close();
-								}}
-							/>
-						)}
-					</Dialog>
 					<Dialog
 						open={dialog?.kind === "instructions"}
 						onOpenChange={(opened) => !opened && close()}
@@ -317,14 +260,6 @@ export function AutomationPanel({
 							/>
 						)}
 					</Dialog>
-					<DeleteAutomation
-						placed={{ automation, owner }}
-						open={dialog?.kind === "delete"}
-						onOpenChange={(opened) => setDialog(opened ? { kind: "delete" } : undefined)}
-						onDeleted={() =>
-							void navigateToOwnerPage(owner, { page: "automations" }, { replace: true })
-						}
-					/>
 				</>
 			)}
 		</>
@@ -340,7 +275,9 @@ export function AutomationPanel({
 						<span className="flex shrink-0 items-center gap-2">
 							{/* Whether it runs, and running it now, at the top as a page's own actions. */}
 							<span className="flex items-center gap-2 text-muted-foreground text-xs">
-								<span className="max-md:sr-only">{RUN_OUTCOME_LABELS[stateOutcome(standing)]}</span>
+								<span className="max-md:sr-only">
+									{RUN_OUTCOME_LABELS[automationOutcome(standing)]}
+								</span>
 								{stateSwitch}
 							</span>
 							{may.runAutomations && (
@@ -373,12 +310,6 @@ export function AutomationPanel({
 			{settings}
 		</SidePanel>
 	);
-}
-
-/** Whether the automation runs, as the status beside its switch says it. */
-function stateOutcome(standing: PanelStanding): RunOutcome {
-	if (standing.state === "enabled") return "on";
-	return standing.pausedAfterFailures ? "pausedAfterFailures" : "paused";
 }
 
 /** Instructions longer than this are folded to four lines until asked for the rest. */

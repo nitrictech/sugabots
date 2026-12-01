@@ -2,9 +2,10 @@ import { useRender } from "@base-ui/react/use-render";
 import type { Automation, Bot, ListedAutomation } from "@sugabots/contracts";
 import { cn } from "cn";
 import { Plus, RefreshCcw } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { useAutomations } from "@/lib/automations.ts";
 import { useProjectChats } from "@/lib/chats.ts";
+import { failureMessage } from "@/lib/failure.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import {
 	ownerLink,
@@ -15,10 +16,11 @@ import {
 	useLeadBot,
 } from "@/lib/resource-owner.tsx";
 import { automationStartsLabel } from "@/lib/routine-schedule.ts";
-import { outcomeOf, type RunOutcome, RunStatus } from "@/screens/AutomationRun.tsx";
+import { AutomationMoreMenu } from "@/screens/AutomationMoreMenu.tsx";
+import { automationOutcome, RunStatus } from "@/screens/AutomationRun.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { OwnerCrumb } from "@/shell/BotCrumb.tsx";
-import { ListTime, PageHeader } from "@/shell/Page.tsx";
+import { PageHeader } from "@/shell/Page.tsx";
 import { ProblemMark } from "@/ui/attention-dot.tsx";
 import { buttonStyles } from "@/ui/button.tsx";
 import { EmptyState } from "@/ui/empty-state.tsx";
@@ -214,89 +216,125 @@ export function NoAutomations({
 }
 
 /**
- * An automation: the bot that runs it, its name, when it last ran, and under it
- * how it stands: paused, or how its last run went, or when it runs before it
- * has. A paused one is greyer; one whose feed mentions the viewer is bright.
- * It opens the automation's feed, or does what `render` does instead.
+ * An automation: the bot that runs it, its name, the start of its
+ * instructions, and under them whether it runs and when, with a mark when it
+ * is failing and why. A paused one is greyer; one whose feed mentions the
+ * viewer is bright. It opens the automation's own page, or does what `render`
+ * does instead, such as opening its feed beside a chat. Its ⋯, for somebody who may manage it, sits above the row, so no
+ * button is inside the link; a phone has it on the automation's page instead.
  */
 export function AutomationRow({
 	row,
 	owner,
 	render,
+	onDuplicated,
 }: {
 	row: ShownAutomation;
 	/** The bot or project whose automation it is. */
 	owner: ResourceOwner;
 	/** The element the row is, such as a button that opens the automation where the list is. */
 	render?: useRender.RenderProp;
+	/** Opens its copy once Duplicate has made it; its page, unless given. */
+	onDuplicated?: (copy: Automation) => void;
 }) {
+	const [duplicateFailure, setDuplicateFailure] = useState<unknown>();
 	// How it last ran is history, left out for somebody who may not read it.
 	const lastRun = row.status?.latestRun ?? undefined;
-	const paused = row.automation.state === "paused";
-	const status: RunOutcome | undefined = paused
-		? row.automation.pausedAfterFailures
-			? "pausedAfterFailures"
-			: "paused"
-		: lastRun && outcomeOf(lastRun.state, lastRun.posted);
-	// Said only of one whose runs the viewer may read, which has none.
-	const neverRan = !status && row.status?.latestRun === null;
+	const outcome = automationOutcome(row.automation);
+	const paused = outcome !== "on";
 	const when =
 		(row.definition && automationStartsLabel(row.definition)) ??
-		(neverRan ? "Not run yet" : undefined);
+		(row.status?.latestRun === null ? "Not run yet" : undefined);
 	// Gone wrong: its last run failed, or it paused itself after failing again.
 	const problem =
-		status === "failed"
-			? "Its last run failed"
-			: status === "pausedAfterFailures"
-				? "Paused after its runs kept failing"
+		outcome === "pausedAfterFailures"
+			? "Paused after its runs kept failing"
+			: outcome === "on" && lastRun?.state === "failed"
+				? "Its last run failed"
 				: undefined;
 	const why = problem && lastRun?.state === "failed" ? lastRun.error : null;
-	return useRender({
+	const instructions = row.definition?.instructions.trim();
+	const instructionsId = useId();
+	const opener = useRender({
 		render: render ?? ownerLink(owner, { page: "automation", automationId: row.automation.id }),
 		props: {
+			// Its name says which it is and how it stands; its instructions describe it.
+			"aria-describedby": instructions ? instructionsId : undefined,
+			// Its link covers the whole row; the ⋯ sits above it.
 			className:
-				"focus-ring flex w-full gap-2.5 rounded-lg p-2.5 text-left transition-colors hover:bg-row-hover",
+				"focus-ring flex min-w-0 flex-col gap-0.5 rounded-sm text-left after:absolute after:inset-0 after:rounded-lg",
 			children: (
 				<>
-					<BotAvatar
-						color={row.bot.color}
-						eyes={row.bot.eyes}
-						shape={row.bot.shape}
-						size={20}
-						className={cn("shrink-0", paused && "opacity-50")}
-					/>
-					<span className="flex min-w-0 flex-1 flex-col gap-0.5">
-						<span className="flex min-w-0 items-baseline gap-2">
-							<span
-								className={cn(
-									"min-w-0 flex-1 truncate-fade text-xs",
-									row.mentionsYou
-										? "text-foreground"
-										: paused
-											? "text-subtle-foreground"
-											: "text-muted-foreground",
-									row.mentionsYou && "font-semibold",
-								)}
-							>
-								{row.automation.name}
-								{row.mentionsYou && <span className="sr-only">, mentions you</span>}
-							</span>
-							{lastRun && <ListTime at={lastRun.acceptedAt} />}
-							{problem && (
-								<span className="flex shrink-0 self-center">
-									<ProblemMark label={problem} />
-								</span>
+					<span className="flex min-w-0 items-baseline gap-2">
+						<span
+							className={cn(
+								"min-w-0 flex-1 truncate-fade text-xs",
+								row.mentionsYou
+									? "text-foreground"
+									: paused
+										? "text-subtle-foreground"
+										: "text-muted-foreground",
+								row.mentionsYou && "font-semibold",
 							)}
+						>
+							{row.automation.name}
+							{row.mentionsYou && <span className="sr-only">, mentions you</span>}
 						</span>
-						<span className="flex min-w-0 items-center gap-3 text-xs">
-							{status && <RunStatus outcome={status} />}
-							{when && <span className="min-w-0 truncate text-subtle-foreground">{when}</span>}
-						</span>
-						{/* Why, in its own words, so what to do about it is on the list. */}
-						{why && <span className="line-clamp-2 text-destructive-text text-xs">{why}</span>}
+						{problem && (
+							<span className="flex shrink-0 self-center">
+								<ProblemMark label={problem} />
+							</span>
+						)}
 					</span>
+					{instructions && (
+						<span
+							id={instructionsId}
+							aria-hidden
+							className="line-clamp-2 text-subtle-foreground text-xs"
+						>
+							{instructions}
+						</span>
+					)}
+					<span className="flex min-w-0 items-center gap-3 text-xs">
+						<RunStatus outcome={outcome} />
+						{when && <span className="min-w-0 truncate text-subtle-foreground">{when}</span>}
+					</span>
+					{/* Why, in its own words, so what to do about it is on the list. */}
+					{why && <span className="line-clamp-2 text-destructive-text text-xs">{why}</span>}
 				</>
 			),
 		},
 	});
+	return (
+		<div className="relative flex w-full gap-2.5 rounded-lg p-2.5 transition-colors hover:bg-row-hover">
+			<BotAvatar
+				color={row.bot.color}
+				eyes={row.bot.eyes}
+				shape={row.bot.shape}
+				size={20}
+				className={cn("shrink-0", paused && "opacity-50")}
+			/>
+			<div className="flex min-w-0 flex-1 flex-col gap-0.5">
+				{opener}
+				{/* Outside the link, so it isn't read as part of the automation. */}
+				{duplicateFailure !== undefined && (
+					<p role="alert" className="m-0 text-destructive-text text-xs">
+						{failureMessage(duplicateFailure)}
+					</p>
+				)}
+			</div>
+			{resourcePermissions(owner).manageAutomations && row.definition && (
+				<span className="relative flex shrink-0 self-start">
+					<AutomationMoreMenu
+						owner={owner}
+						automation={row.definition}
+						chatId={row.chat?.id}
+						onDuplicated={onDuplicated}
+						onFailure={setDuplicateFailure}
+						className="max-md:hidden"
+					/>
+				</span>
+			)}
+		</div>
+	);
 }

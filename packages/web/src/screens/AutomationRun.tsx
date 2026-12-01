@@ -1,4 +1,5 @@
 import {
+	type AutomationState,
 	type BotParticipant,
 	type ChatDetails,
 	type ChatMessageItem,
@@ -78,6 +79,15 @@ export function outcomeOf(
 	if (state === "failed") return "failed";
 	if (state === "cancelled") return "cancelled";
 	return "running";
+}
+
+/** Whether an automation runs: on, paused, or paused after its runs kept failing. */
+export function automationOutcome(automation: {
+	state: AutomationState;
+	pausedAfterFailures: boolean;
+}): Extract<RunOutcome, "on" | "paused" | "pausedAfterFailures"> {
+	if (automation.state === "enabled") return "on";
+	return automation.pausedAfterFailures ? "pausedAfterFailures" : "paused";
 }
 
 /** How a run went, or whether its automation is on or paused, as a dot and a word. */
