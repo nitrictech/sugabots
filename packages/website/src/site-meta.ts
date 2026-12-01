@@ -22,7 +22,7 @@ export const docsMeta = {
 /** What the blog's index says about the blog, in its page head and its Markdown version. */
 export const blogMeta = {
 	title: "Sugabots blog",
-	description: "What we're changing in Sugabots, and what's coming next.",
+	description: "Updates from the Sugabots team.",
 } as const;
 
 /**

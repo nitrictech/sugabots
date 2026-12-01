@@ -63,10 +63,10 @@ const RETIRED_WORDS: readonly CheckedWord[] = [
 		plural: "channels",
 		replacement: "project",
 		// Others' channels: Slack's `@channel`, which a member writes to mention
-		// everyone in a chat, the Postgres notification channel, and Node's
-		// diagnostics channels.
+		// everyone in a chat, the Postgres notification channel, Node's
+		// diagnostics channels, and RSS's `<channel>`, which is the feed itself.
 		otherMeanings:
-			/@channel|"here", "channel"|handle: "channel"|name: "Channel"|\[\["channel", "reviewer"\]\]|`here` or `channel`|"here and channel"|NOTIFY_CHANNEL|notification channel|diagnostics_channel|diagnosticsChannel|diagnostics channel/g,
+			/@channel|"here", "channel"|handle: "channel"|name: "Channel"|\[\["channel", "reviewer"\]\]|`here` or `channel`|"here and channel"|NOTIFY_CHANNEL|notification channel|diagnostics_channel|diagnosticsChannel|diagnostics channel|<\/?channel>/g,
 		keptIn: [
 			// A colour's red, green and blue channels.
 			/^docker\/computer\/sugabots-desktop-look$/,

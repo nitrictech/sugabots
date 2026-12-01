@@ -1,12 +1,15 @@
-import { createFileRoute, Link, notFound } from "@tanstack/react-router";
+import { createFileRoute, notFound } from "@tanstack/react-router";
 import { cn } from "cn";
-import { ArrowLeftIcon } from "lucide-react";
+import { Clock3Icon } from "lucide-react";
 import { motion } from "motion/react";
+import { Author } from "@/blog/components/post-card";
+import { ShareButtons } from "@/blog/components/share-buttons";
 import { findBlogPost, publishedDate } from "@/blog/posts";
-import { Reveal, riseIn } from "@/components/reveal";
+import { Reveal, RevealItem, riseIn } from "@/components/reveal";
 import { SiteFooter } from "@/components/site-footer";
 import { proseComponents } from "@/docs/components/prose";
-import { pageTop, siteColumn } from "@/layout";
+import { siteColumn } from "@/layout";
+import { pageUrl } from "@/site-meta";
 
 export const Route = createFileRoute("/blog/$slug")({
 	loader: ({ params }) => {
@@ -26,20 +29,14 @@ export const Route = createFileRoute("/blog/$slug")({
 	component: BlogPostPage,
 });
 
-/** The way back to every post, over a post and under it. */
-function AllPosts() {
-	return (
-		<Link
-			to="/blog"
-			className="flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
-		>
-			<ArrowLeftIcon aria-hidden className="size-3.5" />
-			All posts
-		</Link>
-	);
-}
+/** The post's column, the same width in its head and its body. */
+const postColumn = "mx-auto max-w-3xl";
 
-/** A post: its day and title, then its words in one readable column, set larger than the docs'. */
+/**
+ * A post: its title, when it was published and how long it takes to read,
+ * who wrote it beside ways to share it, and then its words in one readable
+ * column under a rule.
+ */
 function BlogPostPage() {
 	const { slug } = Route.useParams();
 	// The loader has already turned an unknown slug away.
@@ -49,32 +46,36 @@ function BlogPostPage() {
 
 	return (
 		<>
-			<main className={siteColumn}>
-				<article className={cn(pageTop, "mx-auto max-w-2xl pb-24")}>
-					<AllPosts />
+			<main>
+				<header className={siteColumn}>
 					{/* Keyed so each post's head plays in as it arrives. */}
-					<Reveal key={slug} className="flex flex-col gap-5 pt-12 pb-6">
-						<motion.time
-							variants={riseIn}
-							dateTime={post.published}
-							className="text-sm text-muted-foreground tabular-nums"
-						>
-							{publishedDate(post.published)}
-						</motion.time>
+					<Reveal key={slug} className={cn(postColumn, "flex flex-col pt-14 sm:pt-20")}>
 						<motion.h1
 							variants={riseIn}
-							className="text-4xl lg:text-5xl/tight font-bold tracking-tight text-balance"
+							className="text-4xl sm:text-5xl lg:text-6xl/none font-bold tracking-tight text-balance"
 						>
 							{post.title}
 						</motion.h1>
+						<RevealItem className="mt-6 flex items-center justify-between gap-4 font-mono text-xs text-landing-muted">
+							<time dateTime={post.published}>{publishedDate(post.published)}</time>
+							<span className="flex items-center gap-2">
+								<Clock3Icon aria-hidden className="size-3.5" />
+								{post.readingMinutes} min read
+							</span>
+						</RevealItem>
+						<RevealItem className="mt-10 flex items-center justify-between gap-4 border-t border-landing-line py-4">
+							<Author className="text-sm text-landing-secondary" />
+							<ShareButtons url={pageUrl(`/blog/${post.slug}`)} title={post.title} />
+						</RevealItem>
 					</Reveal>
-					<div className="text-lg">
-						<Content components={proseComponents} />
-					</div>
-					<div className="mt-16 border-t border-landing-rule pt-8">
-						<AllPosts />
-					</div>
-				</article>
+				</header>
+				<div className="border-t border-landing-line">
+					<article className={siteColumn}>
+						<div className={cn(postColumn, "py-10 text-lg sm:py-14")}>
+							<Content components={proseComponents} />
+						</div>
+					</article>
+				</div>
 			</main>
 			<SiteFooter />
 		</>
