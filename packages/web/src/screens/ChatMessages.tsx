@@ -447,7 +447,6 @@ function ChatMessage({
 	// The actions stay up while their emoji picker is open, as the pointer has left the row for it.
 	const [picking, setPicking] = useState(false);
 	const { author } = message;
-	// Only a run's own chat has its trigger, and the run's panel leaves it out.
 	if (author.kind === "automation_trigger") return null;
 	const authorLink = findAuthorLink?.(author);
 	// A reply with nothing settled yet is only its typing line, under the last message.
@@ -573,8 +572,6 @@ function ChatMessage({
 			aria-label={`${author.name}, ${messageStatus(message, { queued })}`}
 			aria-busy={message.status === "writing"}
 			data-message-id={message.id}
-			// A run's result is where its feed is opened at the run.
-			data-run-chat-id={message.automationResultOf?.chatId}
 			className={cn(
 				"group/message relative flex flex-col px-5 pb-0.5 transition-colors duration-700 motion-reduce:animate-none",
 				side === "mine" && "items-end",

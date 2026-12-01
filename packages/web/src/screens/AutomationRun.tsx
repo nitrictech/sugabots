@@ -15,7 +15,12 @@ import { useMarkedConnectors } from "@/lib/connectors.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { formatClockTime, formatDay } from "@/lib/list-time.ts";
 import { useOwnerOfProject } from "@/lib/owner-of-project.ts";
-import { ownerLinkOptions, resourcePermissions } from "@/lib/resource-owner.tsx";
+import {
+	OwnerLink,
+	ownerLinkOptions,
+	type ResourceOwner,
+	resourcePermissions,
+} from "@/lib/resource-owner.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { Alert } from "@/ui/alert.tsx";
 import { Button, buttonStyles } from "@/ui/button.tsx";
@@ -101,11 +106,33 @@ export function RunStatus({ outcome }: { outcome: RunOutcome }) {
 }
 
 /** The line across the feed where a run starts, naming its day. */
-export function RunDivider({ at }: { at: string }) {
+export function RunDivider({
+	at,
+	owner,
+	chatId,
+}: {
+	at: string;
+	owner: ResourceOwner;
+	chatId: string | undefined;
+}) {
 	const day = formatDay(new Date(at));
 	const words =
 		day === "Today" ? "Run today" : day === "Yesterday" ? "Run yesterday" : `Run on ${day}`;
-	return <LabelledRule className="pt-4 pb-1.5">{words}</LabelledRule>;
+	return (
+		<LabelledRule className="pt-4 pb-1.5">
+			{chatId ? (
+				<OwnerLink
+					owner={owner}
+					to={{ page: "chat", chatId }}
+					className="focus-ring rounded-sm underline underline-offset-2 hover:text-foreground"
+				>
+					{words}
+				</OwnerLink>
+			) : (
+				words
+			)}
+		</LabelledRule>
+	);
 }
 
 /** The line at the foot of an automation's feed saying when it runs next. Nothing while it loads. */
@@ -135,7 +162,6 @@ export function RunMessage({
 	automation,
 	chatId,
 	latest,
-	highlighted = false,
 	mentionable,
 }: {
 	item: RunItem;
@@ -144,8 +170,6 @@ export function RunMessage({
 	chatId: string;
 	/** The newest failure while the automation is still failing, which may be retried. */
 	latest: boolean;
-	/** Pointed out for a moment, as a run jumped to is. */
-	highlighted?: boolean;
 	/** Who the report may mention, drawn as chips. */
 	mentionable: Participant[];
 }) {
@@ -169,12 +193,7 @@ export function RunMessage({
 	return (
 		<article
 			aria-label={`${item.automationName}: ${RUN_OUTCOME_LABELS[outcome]}`}
-			data-run-chat-id={item.chatId}
-			className={cn(
-				"flex gap-3.5 px-5 pt-3.5 pb-0.5 transition-colors duration-700",
-				// Lifted on a soft card, as a bot's message pointed out is.
-				highlighted && "rounded-xl bg-chip",
-			)}
+			className="flex gap-3.5 px-5 pt-3.5 pb-0.5"
 		>
 			<span aria-hidden className="mt-0.5 flex w-9 shrink-0 justify-center">
 				<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={36} />

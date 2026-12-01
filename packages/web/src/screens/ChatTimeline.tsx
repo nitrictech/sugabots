@@ -10,6 +10,7 @@ import { Pause } from "lucide-react";
 import { Fragment } from "react";
 import { useAuthorLinks } from "@/lib/author-links.tsx";
 import { chatFileUrl } from "@/lib/chat-files.ts";
+import type { ChatLocation } from "@/lib/chats.ts";
 import { formatListTime } from "@/lib/list-time.ts";
 import { useReactions } from "@/lib/reactions.ts";
 import { NextRunDivider, RunDivider, RunMessage } from "./AutomationRun.tsx";
@@ -28,6 +29,7 @@ import { queuedBehindReply } from "./queued-messages.ts";
  * feed ends with when it runs next.
  */
 export function ChatTimeline({
+	chatLocation,
 	items,
 	details,
 	host,
@@ -45,6 +47,7 @@ export function ChatTimeline({
 	onReply,
 	onJumpToMessage,
 }: {
+	chatLocation: ChatLocation;
 	items: readonly ChatMessageItem[];
 	details: ChatDetails;
 	/** The bot whose chat it is, as the chat lists it; none in a project's chat. */
@@ -59,7 +62,7 @@ export function ChatTimeline({
 	sending: ReadonlySet<string>;
 	/** Whether the viewer has a draft, so a bot's face waiting to answer stays still. */
 	viewerWriting: boolean;
-	/** A message or run pointed out for a moment, as one jumped to is. */
+	/** A message pointed out for a moment, as one jumped to is. */
 	pointedOut: ChatLogPoint | undefined;
 	/** Whether replies show what they made; off while something is open large beside the chat, when a file's card is only its line. */
 	previews: boolean;
@@ -79,14 +82,27 @@ export function ChatTimeline({
 	// Found across all the messages, not in each part they're shown in, or each part would bring a face of its own alive.
 	const answeringFace = findAnsweringFace(shownMessages, false);
 	const queued = queuedBehindReply(shownMessages, details.queuedSince);
-	const pointedOutMessageId = pointedOutMessageIdIn(shownMessages, pointedOut);
 	const runReplies = runRepliesIn(items);
 	return (
 		<>
 			{groups.map((group) => (
 				<Fragment key={group.key}>
 					{group.separated &&
-						(automationFeed ? <RunDivider at={group.at} /> : <DaySeparator at={group.at} />)}
+						(automationFeed ? (
+							<RunDivider
+								at={group.at}
+								owner={chatLocation}
+								chatId={
+									group.kind === "messages"
+										? group.messages[0]?.automationResultOf?.chatId
+										: group.item.kind === "run"
+											? group.item.chatId
+											: undefined
+								}
+							/>
+						) : (
+							<DaySeparator at={group.at} />
+						))}
 					{group.kind === "messages" ? (
 						<ChatMessages
 							messages={group.messages}
@@ -108,7 +124,7 @@ export function ChatTimeline({
 							viewerId={signedIn.id}
 							namedBotId={host?.id}
 							nameColorsFor={chatId}
-							highlightedMessageId={pointedOutMessageId}
+							highlightedMessageId={pointedOut?.messageId}
 							findAuthorLink={findAuthorLink}
 							onReply={onReply}
 							buildSideLines={(message) => {
@@ -139,9 +155,6 @@ export function ChatTimeline({
 								automation={details.automation}
 								chatId={chatId}
 								latest={details.automation.failed && group.item.id === latestRunId(items)}
-								highlighted={
-									pointedOut?.kind === "run" && pointedOut.runChatId === group.item.chatId
-								}
 								mentionable={mentionable}
 							/>
 						)
@@ -151,20 +164,6 @@ export function ChatTimeline({
 			{details.automation && <NextRunDivider automation={details.automation} />}
 		</>
 	);
-}
-
-/**
- * The message `pointedOut` names among `messages`: the message itself, or for a
- * run, the result it posted.
- */
-function pointedOutMessageIdIn(
-	messages: readonly Message[],
-	pointedOut: ChatLogPoint | undefined,
-): string | undefined {
-	if (pointedOut?.kind === "message") return pointedOut.messageId;
-	if (pointedOut?.kind !== "run") return undefined;
-	return messages.find((message) => message.automationResultOf?.chatId === pointedOut.runChatId)
-		?.id;
 }
 
 /** Each run's result among `items`, by its id, to the run's reply whose work shows over it. */

@@ -69,11 +69,8 @@ export type OwnerPage =
 	/** On a phone, the bot's or project's chats and pages; wider, a bot's new chat or a project's newest. */
 	| { page: "home" }
 	| { page: "newChat" }
-	/**
-	 * A chat, with `runChat`, one of the runs its automation's feed lists, or
-	 * `message`, one of its messages, in view, and `file` open large beside it.
-	 */
-	| { page: "chat"; chatId: string; runChat?: string; message?: string; file?: string }
+	/** A chat, with `message`, one of its messages, in view, and `file` open large beside it. */
+	| { page: "chat"; chatId: string; message?: string; file?: string }
 	| { page: "files" }
 	/** One file, at `version` when one is given, else its current one. */
 	| { page: "file"; fileId: string; version?: number }
@@ -167,14 +164,9 @@ export function ownerLink(owner: ResourceOwner, to: OwnerPage): ReactElement {
 	return <Link {...ownerLinkOptions(owner, to)} />;
 }
 
-/** What a chat's address names of `to`, leaving out what it doesn't, so a link adds no empty `?runChat=`. */
-function chatSearch({
-	runChat,
-	message,
-	file,
-}: Extract<OwnerPage, { page: "chat" }>): ChatLinkSearch {
+/** What a chat's address names of `to`, leaving out what it doesn't, so a link adds no empty `?message=`. */
+function chatSearch({ message, file }: Extract<OwnerPage, { page: "chat" }>): ChatLinkSearch {
 	return {
-		...(runChat === undefined ? {} : { runChat }),
 		...(message === undefined ? {} : { message }),
 		...(file === undefined ? {} : { file }),
 	};

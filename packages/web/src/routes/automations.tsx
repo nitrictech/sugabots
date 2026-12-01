@@ -7,7 +7,6 @@ import {
 	useParams,
 } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import { useProjectChats } from "@/lib/chats.ts";
 import { chatLink } from "@/lib/links.ts";
 import {
 	type ResourceOwner,
@@ -16,12 +15,11 @@ import {
 } from "@/lib/resource-owner.tsx";
 import { BotAutomationRestrictions } from "@/screens/BotRestrictions.tsx";
 import { AutomationsPage } from "@/shell/Automations.tsx";
-import { EmptyState } from "@/ui/empty-state.tsx";
 import { botRoute } from "./bots.tsx";
 import { lazyNamed } from "./lazy-screen.tsx";
 import { useBotRouteOwner, useProjectRouteOwner } from "./owner.ts";
 import { projectRoute } from "./projects.tsx";
-import { decodeRouteId, legacyRunSearch } from "./search.ts";
+import { decodeRouteId, oldRunAddress } from "./search.ts";
 
 const AutomationSetup = lazyNamed(
 	() =>
@@ -68,34 +66,16 @@ function AutomationPage({
 	owner: ResourceOwner | undefined;
 	automationId: string;
 }) {
-	const runSearch = useLocation({ select: (location) => legacyRunSearch(location.search) });
+	const run = useLocation({ select: (location) => oldRunAddress(location.search) });
 	if (!owner) return null;
-	if (runSearch && resourcePermissions(owner).readHistory) {
-		return <LegacyRunRedirect owner={owner} automationId={automationId} search={runSearch} />;
+	if (run && resourcePermissions(owner).readHistory) {
+		const destination =
+			"bot" in owner
+				? chatLink({ bot: owner.bot, chatId: run.chatId })
+				: chatLink({ project: owner.project, chatId: run.chatId });
+		return <Navigate {...destination} search={run.search} replace />;
 	}
 	return <AutomationSetup key={automationId} owner={owner} automationId={automationId} />;
-}
-
-function LegacyRunRedirect({
-	owner,
-	automationId,
-	search,
-}: {
-	owner: ResourceOwner;
-	automationId: string;
-	search: { runChat: string };
-}) {
-	const listed = useProjectChats(resourceProjectId(owner));
-	if (listed.isPending) return null;
-	const feed = listed.data?.automations.find(
-		({ automation }) => automation.id === automationId,
-	)?.chat;
-	if (!feed) return <EmptyState title="Could not open this automation" />;
-	const destination =
-		"bot" in owner
-			? chatLink({ bot: owner.bot, chatId: feed.id }, search)
-			: chatLink({ project: owner.project, chatId: feed.id }, search);
-	return <Navigate {...destination} replace />;
 }
 
 /** A bot's automations, listed as a page. */

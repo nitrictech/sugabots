@@ -28,13 +28,8 @@ const MAX_PAGES_TO_FIND = 10;
 /** How long what was jumped to stays pointed out. */
 const POINTED_OUT_MS = 2000;
 
-/**
- * A place in a chat's log to go to: a message, or an automation's run, by
- * its chat, where its feed shows it, as its result or as how it went.
- */
-export type ChatLogPoint =
-	| { kind: "message"; messageId: string }
-	| { kind: "run"; runChatId: string };
+/** A message in a chat's log to go to. */
+export type ChatLogPoint = { kind: "message"; messageId: string };
 
 /** The pages of a chat's messages, as far as positioning its log needs them. */
 interface MessagePages {
@@ -64,10 +59,6 @@ export interface ChatLogPosition {
 	jumpTo: (messageId: string) => void;
 	/** What was just jumped to, pointed out for a moment. */
 	pointedOut: ChatLogPoint | undefined;
-	/** What was last jumped to, such as the run the chat was opened at. */
-	reached: ChatLogPoint | undefined;
-	/** Whether the point reached by the current jump is still in view. */
-	isReachedInView: () => boolean;
 	/** What could not be found after loading as many older pages as the search allows. */
 	missingPoint: ChatLogPoint | undefined;
 }
@@ -165,27 +156,15 @@ export function useChatLogPosition({
 		});
 	}
 
-	function isReachedInView() {
-		const element = viewport.current;
-		if (!element || !jump.reached) return false;
-		const row = elementOf(element, jump.reached);
-		if (!row || row.checkVisibility?.({ visibilityProperty: true }) === false) return false;
-		const frame = element.getBoundingClientRect();
-		const box = row.getBoundingClientRect();
-		return box.bottom >= frame.top && box.top <= frame.bottom;
-	}
-
 	return {
 		attachViewport,
 		onScroll,
-		latestInView: latestInView && (jumpTarget?.point.kind !== "run" || jump.reached !== undefined),
+		latestInView,
 		settledAtLatest,
 		scrollToLatest,
 		loadOlder,
 		jumpTo,
 		pointedOut: jump.pointedOut,
-		reached: jump.reached,
-		isReachedInView,
 		missingPoint: jump.missingPoint,
 	};
 }
@@ -209,9 +188,9 @@ function useJumpTarget(
 	focus: ChatLogPoint | undefined,
 ): [JumpTarget | undefined, (messageId: string) => void] {
 	const [target, setTarget] = useState(() => jumpTargetOf(focus));
-	const [openedAt, setOpenedAt] = useState(focus && pointKey(focus));
-	if ((focus && pointKey(focus)) !== openedAt) {
-		setOpenedAt(focus && pointKey(focus));
+	const [openedAt, setOpenedAt] = useState(focus?.messageId);
+	if (focus?.messageId !== openedAt) {
+		setOpenedAt(focus?.messageId);
 		setTarget(jumpTargetOf(focus));
 	}
 	return [target, (messageId) => setTarget({ point: { kind: "message", messageId } })];
@@ -221,35 +200,13 @@ function jumpTargetOf(point: ChatLogPoint | undefined): JumpTarget | undefined {
 	return point ? { point } : undefined;
 }
 
-/** The same for the same place, so the address opening it again is not a new request. */
-function pointKey(point: ChatLogPoint): string {
-	return point.kind === "message" ? `message:${point.messageId}` : `run:${point.runChatId}`;
-}
-
-/** Whether `point` is among `items`: the message, or the run's result or the run itself. */
 function isLoaded(items: readonly ChatMessageItem[], point: ChatLogPoint): boolean {
-	if (point.kind === "message") {
-		return messagesIn(items).some((message) => message.id === point.messageId);
-	}
-	return items.some((item) =>
-		item.kind === "message"
-			? item.message.automationResultOf?.chatId === point.runChatId
-			: item.kind === "run" && item.chatId === point.runChatId,
-	);
+	return messagesIn(items).some((message) => message.id === point.messageId);
 }
 
-/**
- * The element the log draws `point` as: a message by its id; a run by its
- * chat, on its result or on the line saying how it went.
- */
 function elementOf(viewport: HTMLElement, point: ChatLogPoint): HTMLElement | undefined {
-	if (point.kind === "message") {
-		return [...viewport.querySelectorAll<HTMLElement>("[data-message-id]")].find(
-			(candidate) => candidate.dataset.messageId === point.messageId,
-		);
-	}
-	return [...viewport.querySelectorAll<HTMLElement>("[data-run-chat-id]")].find(
-		(candidate) => candidate.dataset.runChatId === point.runChatId,
+	return [...viewport.querySelectorAll<HTMLElement>("[data-message-id]")].find(
+		(candidate) => candidate.dataset.messageId === point.messageId,
 	);
 }
 
@@ -257,7 +214,7 @@ function elementOf(viewport: HTMLElement, point: ChatLogPoint): HTMLElement | un
  * Jumps to the target once it is shown, loading older pages until it is, up
  * to a limit, then centres it, moves the focus to it, and points it out for a
  * moment. Each target is jumped to once. Returns what is pointed out, if
- * anything, what was last reached, and whether the search gave up without
+ * anything, and whether the search gave up without
  * finding it.
  */
 export function useJumpToPoint({
@@ -282,7 +239,6 @@ export function useJumpToPoint({
 	onJumped: (element: HTMLElement) => void;
 }): {
 	pointedOut: ChatLogPoint | undefined;
-	reached: ChatLogPoint | undefined;
 	missingPoint: ChatLogPoint | undefined;
 } {
 	const [pointedOut, setPointedOut] = useState<ChatLogPoint>();
@@ -323,7 +279,6 @@ export function useJumpToPoint({
 			: undefined;
 	return {
 		pointedOut,
-		reached: shown && reached === target ? reached?.point : undefined,
 		missingPoint,
 	};
 }
