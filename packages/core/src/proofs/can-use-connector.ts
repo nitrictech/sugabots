@@ -7,7 +7,14 @@ import { ActionForbidden, BotCannotReach, ResourceHidden } from "@sugabots/contr
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { Effect, Result } from "effect";
 import { type Executor, query } from "../database/database.ts";
-import { type ConnectorRow, connector, placedChat, turn } from "../database/schema.ts";
+import {
+	type ConnectorRow,
+	connector,
+	placedChat,
+	project,
+	projectBotConnector,
+	turn,
+} from "../database/schema.ts";
 import { isUuid } from "../ids/ids.ts";
 import type { Principal } from "../principal.ts";
 import { toolsOf } from "../providers/connectors/connector-store.ts";
@@ -46,7 +53,7 @@ const connectorReach = <P, K>(principal: Named<P, Principal>, id: Named<K, strin
 	Effect.gen(function* () {
 		const hidden = new ResourceHidden({ resource: "connector" });
 		const [row] = isUuid(id.value)
-			? yield* query((db) => enabledConnectorRows(db, eq(connector.id, id.value)))
+			? yield* query((db) => enabledConnectorRows(db, principal.value, eq(connector.id, id.value)))
 			: [];
 		if (!row) return yield* hidden;
 		const acting = principal.value;
@@ -58,10 +65,7 @@ const connectorReach = <P, K>(principal: Named<P, Principal>, id: Named<K, strin
 		const mayWrite =
 			acting._tag === "WebhookCall"
 				? true
-				: yield* connectorAccess(
-						acting,
-						yield* query((db) => reachFacts(db, row.projectId, whoActs(acting))),
-					);
+				: yield* connectorAccess(acting, yield* connectorPlaces(acting, row), row.workingProjectId);
 		const reach: ReachesEnabledConnector<P, K> = ReachesEnabledConnectorProof.prove(
 			[principal, id],
 			{
@@ -84,7 +88,9 @@ const connectorToolSettings = {
 	toolAccess: connector.toolAccess,
 };
 
-function enabledConnectorRows(db: Executor, selected: SQL | undefined) {
+function enabledConnectorRows(db: Executor, acting: Principal, selected: SQL | undefined) {
+	const turn =
+		acting._tag === "BotForAsker" || acting._tag === "AutomationRun" ? acting : undefined;
 	return db
 		.select({
 			id: connector.id,
@@ -93,8 +99,24 @@ function enabledConnectorRows(db: Executor, selected: SQL | undefined) {
 			configurationRevision: connector.configurationRevision,
 			handle: connector.handle,
 			...connectorToolSettings,
+			workingProjectId: sql<string | null>`case
+				when ${placedChat.projectId} = ${connector.projectId} or ${projectBotConnector.connectorId} is not null
+				then ${placedChat.projectId}
+			end`,
 		})
 		.from(connector)
+		.leftJoin(placedChat, turn ? eq(placedChat.id, turn.chat) : sql`false`)
+		.leftJoin(
+			projectBotConnector,
+			turn
+				? and(
+						eq(projectBotConnector.projectId, placedChat.projectId),
+						eq(projectBotConnector.connectorId, connector.id),
+						eq(projectBotConnector.botId, turn.bot),
+						eq(projectBotConnector.addressRevision, connector.addressRevision),
+					)
+				: sql`false`,
+		)
 		.where(and(eq(connector.enabled, true), selected));
 }
 
@@ -129,15 +151,26 @@ export const checkConnectorCallSettings = (
 					...connectorToolSettings,
 					enabled: connector.enabled,
 					revision: connector.configurationRevision,
+					onInChatProject: sql<boolean>`(${connector.projectId} = ${placedChat.projectId}
+						or ${projectBotConnector.connectorId} is not null)`,
 				})
 				.from(turn)
 				.innerJoin(placedChat, eq(placedChat.id, turn.chatId))
 				.innerJoin(connector, eq(connector.workspaceId, placedChat.workspaceId))
+				.leftJoin(
+					projectBotConnector,
+					and(
+						eq(projectBotConnector.projectId, placedChat.projectId),
+						eq(projectBotConnector.connectorId, connector.id),
+						eq(projectBotConnector.botId, turn.botId),
+						eq(projectBotConnector.addressRevision, connector.addressRevision),
+					),
+				)
 				.where(and(eq(turn.id, call.turnId), eq(connector.id, call.connectorId)))
 				.limit(1),
 		);
 		if (!current) return "connectorChanged";
-		if (!current.enabled) return "connectorOff";
+		if (!current.enabled || !current.onInChatProject) return "connectorOff";
 		const { access } = readToolSettings(current, remoteToolName, {
 			unlistedReadOnly: approval?.writeOrDelete === false ? true : null,
 		});
@@ -156,8 +189,10 @@ export const checkConnectorApprovalPermission = (
 		const place = yield* query((db) =>
 			reachFacts(
 				db,
-				sql`(select ${connector.projectId}
+				sql`(select case when ${project.defaultOfBotId} = ${turn.botId}
+					then ${placedChat.projectId} else ${connector.projectId} end
 					from ${connector}
+					inner join ${project} on ${project.id} = ${connector.projectId}
 					inner join ${turn} on ${turn.id} = ${call.turnId}
 					inner join ${placedChat} on ${placedChat.id} = ${turn.chatId}
 					where ${connector.id} = ${call.connectorId}
@@ -175,20 +210,41 @@ export const checkConnectorApprovalPermission = (
 		return undefined;
 	});
 
+const connectorPlaces = (
+	acting: Principal,
+	{ projectId, workingProjectId }: { projectId: string; workingProjectId: string | null },
+) =>
+	Effect.gen(function* () {
+		const who = whoActs(acting);
+		const source = yield* query((db) => reachFacts(db, projectId, who));
+		const own =
+			source !== undefined &&
+			(acting._tag === "BotForAsker" || acting._tag === "AutomationRun") &&
+			acting.workspace === source.project.workspace &&
+			source.project.defaultOf?.id === acting.bot;
+		const working =
+			own && workingProjectId && workingProjectId !== projectId
+				? yield* query((db) => reachFacts(db, workingProjectId, who))
+				: source;
+		return { source, own, working };
+	});
+
 const connectorAccess = (
 	acting: Principal,
-	place: Effect.Success<ReturnType<typeof reachFacts>> | undefined,
+	{ source, own, working }: Effect.Success<ReturnType<typeof connectorPlaces>>,
+	workingProjectId: string | null,
 ) =>
 	Effect.gen(function* () {
 		const hidden = new ResourceHidden({ resource: "connector" });
+		if (!source) return yield* hidden;
+		const place = own ? working : source;
 		if (!place) return yield* hidden;
-		const { member, project } = useTurnAdmission(acting, place);
-		const own =
-			(acting._tag === "BotForAsker" || acting._tag === "AutomationRun") &&
-			acting.workspace === project.workspace &&
-			project.defaultOf?.id === acting.bot;
+		const admittedPlace = useTurnAdmission(acting, place);
+		const { member } = admittedPlace;
 		if (own) {
-			if (acting._tag === "BotForAsker" && !memberReaches(member, project)) return yield* hidden;
+			if (!workingProjectId || place.project.id !== workingProjectId) return yield* hidden;
+			if (acting._tag === "BotForAsker" && !memberReaches(member, admittedPlace.project))
+				return yield* hidden;
 		} else {
 			const decision = decideReach(acting, place, undefined);
 			if (decision.kind === "hidden") return yield* hidden;
@@ -200,7 +256,7 @@ const connectorAccess = (
 
 		return (
 			acting._tag === "AutomationRun" ||
-			(member !== undefined && mayInProjectAs(member, project, "project.change"))
+			(member !== undefined && mayInProjectAs(member, admittedPlace.project, "project.change"))
 		);
 	});
 
@@ -216,6 +272,7 @@ export const discoverConnectorRevisions = Effect.fn("Connector.discoverRevisions
 	const rows = yield* query((db) =>
 		enabledConnectorRows(
 			db,
+			acting,
 			and(
 				eq(connector.workspaceId, workspaceId),
 				eq(connector.projectId, projectId),
@@ -223,7 +280,8 @@ export const discoverConnectorRevisions = Effect.fn("Connector.discoverRevisions
 			),
 		),
 	);
-	if (rows.length === 0) return new Map<string, number>();
+	const representative = rows.find((row) => row.workingProjectId !== null) ?? rows[0];
+	if (!representative) return new Map<string, number>();
 	if (acting._tag === "WebhookCall") {
 		return new Map(
 			rows.flatMap((row) =>
@@ -233,9 +291,13 @@ export const discoverConnectorRevisions = Effect.fn("Connector.discoverRevisions
 			),
 		);
 	}
-	const place = yield* query((db) => reachFacts(db, projectId, whoActs(acting)));
-	const allowed =
-		(yield* Effect.option(connectorAccess(acting, place)))._tag === "Some" ? rows : [];
+	const places = yield* connectorPlaces(acting, representative);
+	const allowed = yield* Effect.filter(rows, (row) =>
+		connectorAccess(acting, places, row.workingProjectId).pipe(
+			Effect.as(true),
+			Effect.orElseSucceed(() => false),
+		),
+	);
 	return new Map(allowed.map((row) => [row.id, row.configurationRevision]));
 });
 

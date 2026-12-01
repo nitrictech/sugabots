@@ -7,19 +7,22 @@ import {
 	type Connector,
 	connectorMarkFor,
 	type Project,
+	type ProjectBotConnector,
 	type UnsavedConnector,
 } from "@sugabots/contracts";
+import { isApiFailure } from "@sugabots/sdk";
 import { cn } from "cn";
 import { ArrowUpRight, ChevronDown, ChevronRight, Code, Globe, Info } from "lucide-react";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, useId, useState } from "react";
 import {
 	bearerAuthorization,
 	connectorNeedsAttention,
 	useConnectorActions,
 	useConnectors,
+	useProjectBotConnectors,
+	useSetProjectBotConnectorOn,
 } from "@/lib/connectors.ts";
 import { failureMessage } from "@/lib/failure.ts";
-import { listNames } from "@/lib/name-list.ts";
 import { useProjectBots } from "@/lib/projects.ts";
 import {
 	OwnerLink,
@@ -50,8 +53,11 @@ import {
 	SettingsGroup,
 	SettingsRow,
 	SettingsRowIcon,
+	SettingsValue,
 } from "@/ui/settings-page.tsx";
 import { SpacedText } from "@/ui/spaced-text.tsx";
+import { Switch } from "@/ui/switch.tsx";
+import { Tooltip } from "@/ui/tooltip.tsx";
 import { GitHubConnectStep } from "./GitHubConnect.tsx";
 import { accessSummaryText } from "./tool-access.tsx";
 
@@ -83,7 +89,21 @@ export function ConnectorsSettings({
 	const projectId = resourceProjectId(owner);
 	const connectors = useConnectors(projectId);
 	if (connectors.isPending) return null;
-	if (connectors.isError) return <Alert>{failureMessage(connectors.error)}</Alert>;
+	if (connectors.isError) {
+		return (
+			<div className="flex flex-col items-start gap-2">
+				<Alert>Could not load connectors. {failureMessage(connectors.error)}</Alert>
+				<Button
+					variant="secondary"
+					size="sm"
+					disabled={connectors.isFetching}
+					onClick={() => void connectors.refetch()}
+				>
+					{connectors.isFetching ? "Trying again…" : "Try again"}
+				</Button>
+			</div>
+		);
+	}
 	const listed = connectors.data;
 	const taken = new Set(listed.map((one) => builtInConnectorFor(one.url)?.id));
 
@@ -93,7 +113,7 @@ export function ConnectorsSettings({
 			<SettingsGroup
 				label={"project" in owner ? `${ownerName(owner)}'s own` : undefined}
 				headingLevel={2}
-				note="Bots act as whoever connected each one. Open one to choose for each tool."
+				note="Bots use the credentials saved for each connector. Open a connector to choose what its tools can do."
 			>
 				{listed.map((one) => (
 					<ConnectorRow key={one.id} connector={one} owner={owner} canManage={canManage} />
@@ -120,32 +140,58 @@ export function ConnectorsSettings({
 }
 
 /**
- * The connectors of each of a project's bots, which a bot uses in the
- * project's chats beside the project's own: a row for each bot, naming its
- * own and marking any that needs attention, which opens in place to list them,
- * with Edit in the bot, its own Connectors, for whoever may change them.
+ * The own connectors of each of a project's bots, which live in the bot and
+ * stay off in the project until the workspace's owner or an admin turns each
+ * on there: a
+ * row for each bot that has any, saying how many are on, which opens in place
+ * to list them, each with where it sends data and a switch.
  */
 export function ProjectBotsConnectors({ project }: { project: Project }) {
+	const canManage = resourcePermissions({ project }).manageConnectors;
 	const bots = useProjectBots(project.id);
-	if (!bots.data?.length) return null;
+	const connectors = useProjectBotConnectors(project.id);
+	if (!bots.data || !connectors.data) {
+		// A reload that fails once the rows are shown leaves them in place.
+		const failed = bots.error ?? connectors.error;
+		return failed ? <Alert>{failureMessage(failed)}</Alert> : null;
+	}
+	const listed = connectors.data;
+	const withConnectors = bots.data.filter((bot) => listed.some((one) => one.botId === bot.id));
+	if (withConnectors.length === 0) return null;
 	return (
 		<SettingsGroup
 			label="Its bots' own"
 			headingLevel={2}
-			note={`Each bot also uses its own connectors when it works in ${project.name}.`}
+			note={`A bot's own connectors stay off in ${project.name} until the workspace's owner or an admin turns them on here. While one is on, the bot can send it what it reads in ${project.name}'s chats. If its address changes, it turns off again until one of them turns it back on.`}
 		>
 			<Accordion.Root multiple>
-				{bots.data.map((bot) => (
-					<BotConnectors key={bot.id} bot={bot} />
+				{withConnectors.map((bot) => (
+					<BotConnectors
+						key={bot.id}
+						bot={bot}
+						project={project}
+						connectors={listed.filter((one) => one.botId === bot.id)}
+						canManage={canManage}
+					/>
 				))}
 			</Accordion.Root>
 		</SettingsGroup>
 	);
 }
 
-function BotConnectors({ bot }: { bot: Bot }) {
-	const connectors = useConnectors(bot.defaultProjectId);
-	const listed = connectors.data ?? [];
+function BotConnectors({
+	bot,
+	project,
+	connectors,
+	canManage,
+}: {
+	bot: Bot;
+	project: Project;
+	connectors: readonly ProjectBotConnector[];
+	canManage: boolean;
+}) {
+	const setOn = useSetProjectBotConnectorOn(project.id);
+	const on = connectors.filter((one) => one.on).length;
 	return (
 		<Accordion.Item className="border-border border-b last:border-b-0">
 			<Accordion.Header className="m-0">
@@ -154,17 +200,11 @@ function BotConnectors({ bot }: { bot: Bot }) {
 					className="border-b-0"
 					icon={<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={34} />}
 					label={bot.name}
-					sub={
-						connectors.isError
-							? "Its connectors could not be loaded"
-							: connectors.isPending
-								? "\u00a0"
-								: botConnectorsLine(listed)
-					}
+					sub={on === 0 ? "All off here" : `${on} of ${connectors.length} on here`}
 					trailing={
 						<>
 							<span aria-hidden className="flex shrink-0 gap-1">
-								{listed.slice(0, MARKS_SHOWN).map((one) => (
+								{connectors.slice(0, MARKS_SHOWN).map((one) => (
 									<ConnectorMark
 										key={one.id}
 										markId={connectorMarkFor(one)}
@@ -185,16 +225,27 @@ function BotConnectors({ bot }: { bot: Bot }) {
 			</Accordion.Header>
 			<Accordion.Panel className="h-(--accordion-panel-height) overflow-hidden transition-height duration-200 ease-out data-ending-style:h-0 data-starting-style:h-0 motion-reduce:transition-none">
 				<div className="flex flex-col gap-1 pr-4 pb-3 pl-16">
-					{listed.map((connector) => (
-						<div key={connector.id} className="flex min-w-0 items-center gap-3 py-1.5">
-							<ConnectorMark markId={connectorMarkFor(connector)} name={connector.name} size="md" />
-							<span className="flex min-w-0 flex-col leading-snug">
-								<span className="truncate text-sm text-foreground">{connector.name}</span>
-								<span className="text-pretty text-subtle-foreground text-xs">
-									<SpacedText parts={connectorLineParts(connector)} />
-								</span>
-							</span>
-						</div>
+					{connectors.map((connector) => (
+						<BotConnectorRow
+							key={connector.id}
+							bot={bot}
+							project={project}
+							connector={connector}
+							canManage={canManage}
+							pending={setOn.isPending}
+							refusal={
+								setOn.error && setOn.variables?.connectorId === connector.id
+									? refusalLine(setOn.error, setOn.variables.addressRevision, connector)
+									: undefined
+							}
+							onChange={(on) =>
+								setOn.mutate({
+									connectorId: connector.id,
+									on,
+									addressRevision: connector.addressRevision,
+								})
+							}
+						/>
 					))}
 					{bot.permissions.resources.manageConnectors && (
 						<OwnerLink
@@ -214,18 +265,106 @@ function BotConnectors({ bot }: { bot: Bot }) {
 	);
 }
 
-/** A bot's row's line: its connectors by name, any needing attention in red. */
-function botConnectorsLine(connectors: readonly Connector[]): ReactNode {
-	if (connectors.length === 0) return "None of its own";
-	const failing = connectors.filter(connectorNeedsAttention);
-	const fine = connectors.filter((one) => !failing.includes(one));
-	const needs = failing.length > 0 && (
-		<span className="text-destructive-text">
-			{listNames(failing.map((one) => one.name))} {failing.length === 1 ? "needs" : "need"}{" "}
-			attention
-		</span>
+/**
+ * One of a bot's own connectors in the project: where it sends data, and its
+ * switch, or whether it is on for someone who can't change it. Why turning it
+ * on or off just failed takes the place of its line.
+ */
+function BotConnectorRow({
+	bot,
+	project,
+	connector,
+	canManage,
+	pending,
+	refusal,
+	onChange,
+}: {
+	bot: Bot;
+	project: Project;
+	connector: ProjectBotConnector;
+	canManage: boolean;
+	pending: boolean;
+	refusal: string | undefined;
+	onChange: (on: boolean) => void;
+}) {
+	const lineId = useId();
+	const line = refusal ?? botConnectorLine(connector, canManage);
+	return (
+		<div className="flex min-w-0 items-center gap-3 py-1.5">
+			<ConnectorMark markId={connectorMarkFor(connector)} name={connector.name} size="md" />
+			<span className="flex min-w-0 flex-1 flex-col leading-snug">
+				<span className="truncate text-sm text-foreground">{connector.name}</span>
+				{line !== undefined && (
+					<span
+						id={lineId}
+						className={cn(
+							"text-pretty text-xs",
+							refusal !== undefined || connector.addressChanged
+								? "text-destructive-text"
+								: "text-subtle-foreground",
+						)}
+					>
+						{line}
+					</span>
+				)}
+			</span>
+			{canManage ? (
+				<Tooltip
+					label={
+						connector.on
+							? `Stop ${bot.name} using ${connector.name} in ${project.name}`
+							: `Let ${bot.name} use ${connector.name} in ${project.name}`
+					}
+					side="top"
+				>
+					<Switch
+						checked={connector.on}
+						disabled={pending}
+						aria-label={`${bot.name}'s ${connector.name}`}
+						aria-describedby={line !== undefined ? lineId : undefined}
+						onCheckedChange={onChange}
+					/>
+				</Tooltip>
+			) : (
+				<SettingsValue>{connector.on ? "On" : "Off"}</SettingsValue>
+			)}
+		</div>
 	);
-	return <SpacedText parts={[listNames(fine.map((one) => one.name)), needs]} />;
+}
+
+/**
+ * What a bot's own connector's line says under its name: whether its address
+ * changed since it was turned on here, where it sends data, to those who may
+ * see that, and, to those who can't turn it on or off, who can.
+ */
+function botConnectorLine(connector: ProjectBotConnector, canManage: boolean): string | undefined {
+	if (connector.addressChanged) {
+		const changed =
+			connector.url === null ? "Its address changed" : `Its address changed to ${connector.url}`;
+		return canManage
+			? `${changed}. Turn it on to use the new address`
+			: `${changed}. It's off until the workspace's owner or an admin turns it on again`;
+	}
+	const sendsTo = connector.url === null ? undefined : `Sends data to ${connector.url}`;
+	if (canManage) return sendsTo;
+	const whoChanges = "Only the workspace's owner and admins can change this";
+	return sendsTo ? `${sendsTo}. ${whoChanges}` : whoChanges;
+}
+
+/**
+ * Why turning `connector` on or off failed. When its address changed after
+ * the revision `triedRevision` was shown, the list is read again; once it
+ * has its new address, that is what the line says.
+ */
+function refusalLine(
+	failure: unknown,
+	triedRevision: number,
+	connector: ProjectBotConnector,
+): string {
+	const addressChanged = isApiFailure(failure) && failure.error?._tag === "ConnectorAddressChanged";
+	if (!addressChanged || connector.addressRevision === triedRevision || connector.url === null)
+		return failureMessage(failure);
+	return `Its address is now ${connector.url}. Check it, then turn it on again`;
 }
 
 /** How many of a bot's connectors its row shows the marks of. */

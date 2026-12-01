@@ -163,31 +163,27 @@ describe("an approval request", () => {
 			const url = "https://issues.example.com/mcp";
 			client.api.connectors.list.mockReturnValue(
 				Effect.succeed([
-					addressVisible
-						? {
-								id: connectorId,
-								projectId,
-								workspaceId: "0199a3a0-0000-7000-8000-000000000001",
-								name: "Bot Linear",
-								enabled: true,
-								handle: "linear",
-								kind: "mcp",
-								configurationRevision: revision,
-								url,
-								auth: "header",
-								signedIn: true,
-								status: "untested",
-								lastTestError: null,
-								toolCounts: { allow: 0, ask: 1, off: 0 },
-								connectedBy: null,
-								signedInAs: null,
-								signInExpired: false,
-								secretHeader: null,
-								hasSecret: false,
-								appSettingsUrl: null,
-								createdAt: "2026-09-18T09:00:00.000Z",
-							}
-						: { id: connectorId, name: "Bot Linear", enabled: true, restricted: true },
+					{
+						id: "0199a3a0-0000-7000-8000-000000000004",
+						name: "Project Linear",
+						enabled: false,
+						restricted: true,
+					},
+				]),
+			);
+			client.api.connectors.listProjectBots.mockReturnValue(
+				Effect.succeed([
+					{
+						id: connectorId,
+						name: "Bot Linear",
+						url: addressVisible ? url : null,
+						kind: "mcp",
+						addressRevision: 1,
+						configurationRevision: revision,
+						botId: "0199a3a0-0000-7000-8000-000000000005",
+						on: true,
+						addressChanged: false,
+					},
 				]),
 			);
 			show(
@@ -212,7 +208,7 @@ describe("an approval request", () => {
 				screen.queryByText(
 					"This connector changed after Linear Handler asked. Choosing Allow closes this request and tells Linear Handler why. Ask Linear Handler to try again.",
 				) !== null,
-			).toBe(addressVisible && status === "pending" && revision !== 2);
+			).toBe(status === "pending" && revision !== 2);
 		},
 	);
 

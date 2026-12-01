@@ -1,7 +1,7 @@
 import type {
 	AnsweredApproval,
 	ApprovalRequest,
-	Connector,
+	ProjectBotConnector,
 	ToolCallPart,
 	WorkspaceApprovals,
 } from "@sugabots/contracts";
@@ -9,7 +9,7 @@ import { HttpResponse, http } from "msw";
 import { expect, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { storyApproval } from "@/shell/approval-story.test-support.ts";
-import { revenue } from "@/shell/story-fixtures.test-support.ts";
+import { growthDesk, revenue } from "@/shell/story-fixtures.test-support.ts";
 import { appHandlers, StoryApp, storyWorkspace } from "@/story-app.test-support.tsx";
 
 /*
@@ -56,29 +56,16 @@ const denied = {
 	decidedByName: "Rowan Ellis",
 	decidedAt: "2026-09-18T09:04:00.000Z",
 } as const;
-const botConnector: Connector = {
-	workspaceId: storyWorkspace.id,
-	projectId: revenue.id,
+const botConnector: ProjectBotConnector = {
 	id: "0199a3a0-0000-7000-8000-000000000820",
 	name: "Growth Desk Billing",
 	url: "https://billing.example.com/mcp",
 	kind: "mcp",
-	enabled: true,
-	handle: "stripe",
-	auth: "header",
-	signedIn: true,
-	status: "untested",
-	lastTestError: null,
-	toolCounts: { allow: 0, ask: 1, off: 0 },
-	connectedBy: null,
-	signedInAs: null,
-	signInExpired: false,
-	secretHeader: null,
-	hasSecret: false,
-	appSettingsUrl: null,
-	createdAt: ASKED_AT,
-
+	addressRevision: 1,
 	configurationRevision: 2,
+	botId: growthDesk.id,
+	on: true,
+	addressChanged: false,
 };
 const answerable = request("01", "awaiting_approval", {
 	...pending,
@@ -224,7 +211,9 @@ const meta = preview.meta({
 	beforeEach({ msw }) {
 		msw.use(
 			http.get(`${API}/workspaces/:workspace/chats/approvals`, () => HttpResponse.json(approvals)),
-			http.get(`${API}/projects/${revenue.id}/connectors`, () => HttpResponse.json([botConnector])),
+			http.get(`${API}/projects/${revenue.id}/bot-connectors`, () =>
+				HttpResponse.json([botConnector]),
+			),
 			...appHandlers(),
 		);
 	},
