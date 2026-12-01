@@ -16,6 +16,17 @@ export class FileStale
 	}
 }
 
+export class WordExportFailed
+	extends Schema.TaggedError<WordExportFailed>()("WordExportFailed", { cause: Schema.Defect() })
+	implements DomainError
+{
+	readonly isRetryable = false;
+	override readonly [ErrorReporter.severity] = "Warn" as const;
+	get userMessage() {
+		return userText`This file could not be converted to Word. You can still open and edit it in Sugabots.`;
+	}
+}
+
 export class FileKindFixed
 	extends Schema.TaggedError<FileKindFixed>()("FileKindFixed", {
 		kind: writtenFileKindSchema,
@@ -106,7 +117,7 @@ export class SuggestionBlocked
 }
 
 /**
- * A file that cannot be changed without losing content.
+ * A file that cannot be downloaded or changed without losing content.
  * A bot can still read the readable portion of a partly readable document: it holds
  * content this version of Sugabots can't read, as a newer version's block
  * would be (`partlyReadable`), or it is a deck's that holds what no deck can,
@@ -124,7 +135,7 @@ export class LiveDocumentUnreadable
 		return `A live document can't be read whole: ${this.reason}`;
 	}
 	get userMessage() {
-		return userText`This version of Sugabots cannot read the whole file. Changing it would leave out some content.`;
+		return userText`This version of Sugabots cannot read the whole file. Downloading or changing it would leave out some content.`;
 	}
 }
 

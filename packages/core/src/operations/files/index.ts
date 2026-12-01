@@ -5,8 +5,11 @@
  * no other file.
  */
 
+import { Layer } from "effect";
+import { FileDownloads } from "../../files/exports/downloads.ts";
 import { FileImages } from "../../files/images.ts";
 import { create } from "./create.ts";
+import { downloadWord } from "./download.ts";
 import { editLive } from "./edit-live.ts";
 import { image } from "./image.ts";
 import { keepImage } from "./keep-image.ts";
@@ -27,6 +30,7 @@ export const filesOperations = {
 	"files.editLive": editLive,
 	"files.keepImage": keepImage,
 	"files.image": image,
+	"files.downloadWord": downloadWord,
 };
 
-export const filesLayer = FileImages.layer;
+export const filesLayer = Layer.mergeAll(FileImages.layer, FileDownloads.layer);

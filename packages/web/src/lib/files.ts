@@ -115,6 +115,25 @@ export async function keepFileImage(
 export const fileImageSource = ({ fileId, imageId }: FileImageIds): string =>
 	client.urls.liveFiles.image({ params: { fileId, imageId } });
 
+/**
+ * Saves a markdown file as a Word file, which the API builds from its live
+ * document, holding what everyone has typed, and names after its title.
+ */
+export function downloadWord(fileId: string): void {
+	downloadFrom(client.urls.liveFiles.downloadWord({ params: { fileId } }));
+}
+
+/**
+ * Saves what the API serves at `address`, such as a file members edit live
+ * saved as an office file, under the name the API gives it.
+ */
+function downloadFrom(address: string): void {
+	const link = document.createElement("a");
+	link.href = address;
+	link.download = "";
+	link.click();
+}
+
 /** One version of one page a bot made. */
 export interface PageAt {
 	fileId: string;

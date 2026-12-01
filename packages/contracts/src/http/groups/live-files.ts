@@ -10,7 +10,9 @@ import { ServedOperation } from "../served.ts";
 const aLiveFile = { fileId: uuidOrStringSchema };
 
 /**
- * Images kept in a file members edit live. These endpoints take and serve raw image bytes.
+ * A file members edit live as bytes: the images it keeps, going in and
+ * coming out, and the files it downloads as. Written by hand, because the
+ * bytes are the request's body or the response's, not JSON.
  */
 export class LiveFilesApi extends HttpApiGroup.make("liveFiles")
 	.add(
@@ -35,5 +37,11 @@ export class LiveFilesApi extends HttpApiGroup.make("liveFiles")
 			success: HttpApiSchema.StreamUint8Array(),
 			error: [NotFound, Forbidden],
 		}).annotate(ServedOperation, "files.image"),
+		/** A markdown file as a Word file, to save, named after its title. */
+		HttpApiEndpoint.get("downloadWord", "/files/:fileId/word", {
+			params: aLiveFile,
+			success: HttpApiSchema.StreamUint8Array(),
+			error: [NotFound, Forbidden, Conflict],
+		}).annotate(ServedOperation, "files.downloadWord"),
 	)
 	.middleware(Session) {}

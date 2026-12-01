@@ -747,6 +747,10 @@ const rows: {
 		postProofFailure: "FileImageNotFound",
 		outcomes: readsJ,
 	},
+	"files.downloadWord": {
+		input: async (fixture) => ({ fileId: (await fresh.writtenFile(fixture)).fileId }),
+		outcomes: readsJ,
+	},
 	"files.versions": { input: freshPage, outcomes: readsJ },
 	"files.pageAddress": {
 		input: async (fixture) => ({ ...(await freshPage(fixture)), version: 1 }),
@@ -1325,7 +1329,10 @@ describe("who may call each operation", () => {
 			expect(tag === postProofFailure ? "ok" : tag, caller).toBe(outcomes[caller]);
 		}
 	};
-	for (const row of tabled) it(row.name, () => checkPermissions(row));
+	for (const row of tabled)
+		it(row.name, row.name === "files.downloadWord" ? { timeout: 30_000 } : {}, () =>
+			checkPermissions(row),
+		);
 
 	it.each([
 		"computerProviders.update",

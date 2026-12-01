@@ -2868,6 +2868,22 @@
 				"Unauthorized": 401
 			}
 		},
+		"liveFiles.downloadWord": {
+			"route": "GET /files/:fileId/word",
+			"answers": [
+				200
+			],
+			"params": {
+				"fileId": "string"
+			},
+			"query": {},
+			"body": {},
+			"errors": {
+				"Conflict": 409,
+				"Forbidden": 403,
+				"NotFound": 404
+			}
+		},
 		"liveFiles.image": {
 			"route": "GET /files/:fileId/images/:imageId",
 			"answers": [

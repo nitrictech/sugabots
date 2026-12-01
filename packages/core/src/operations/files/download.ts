@@ -1,0 +1,18 @@
+import { filesContracts } from "@sugabots/contracts/operations/files";
+import { Effect } from "effect";
+import { FileDownloads } from "../../files/exports/downloads.ts";
+import { named } from "../../proofs/proof.ts";
+import { proveReachesWrittenFile } from "../../proofs/reaches-file.ts";
+import { defineOperation } from "../operation.ts";
+
+/** Whoever reaches a markdown file may save it as a Word file. */
+export const downloadWord = defineOperation(
+	filesContracts["files.downloadWord"],
+	(principal, input) =>
+		Effect.gen(function* () {
+			const downloads = yield* FileDownloads.Service;
+			return yield* named(principal, input.fileId.toLowerCase(), (principal, file) =>
+				Effect.flatMap(proveReachesWrittenFile(principal, file), downloads.word),
+			);
+		}),
+);

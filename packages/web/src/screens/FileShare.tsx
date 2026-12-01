@@ -14,9 +14,9 @@ export const fileActionClass =
 
 /** A file a written file can be saved as, as one of Share's export rows. */
 export interface ExportOption {
-	/** What the file is, such as "Markdown". */
+	/** What the file is, such as "Word". */
 	label: string;
-	/** What the member gets, such as "Plain-text .md file". */
+	/** What the member gets, such as "Editable .docx document". */
 	description: string;
 	Icon: LucideIcon;
 	onSave: () => void;

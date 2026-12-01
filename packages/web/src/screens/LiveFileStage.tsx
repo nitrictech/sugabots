@@ -8,12 +8,12 @@ import {
 import { readFileNameChanged } from "@sugabots/contracts/live-document";
 import { useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
-import { MessageSquare } from "lucide-react";
+import { FileType, MessageSquare } from "lucide-react";
 import { type ComponentProps, type ComponentType, useCallback, useEffect, useState } from "react";
 import { useFileChatDraft } from "@/lib/chat-draft.ts";
 import { useProjectChats } from "@/lib/chats.ts";
 import { useComposerAttachments } from "@/lib/composer-attachments.ts";
-import { fileKey, filesKey } from "@/lib/files.ts";
+import { downloadWord, fileKey, filesKey } from "@/lib/files.ts";
 import {
 	ownerName,
 	type ResourceOwner,
@@ -265,6 +265,17 @@ export function LiveFileStageView({
 				),
 				// A phone's header has room for the title or the word beside it, and the title says more.
 				status: <span ref={setStatusSlot} className="max-md:hidden" />,
+				exports:
+					file.kind === "markdown"
+						? [
+								{
+									label: "Word",
+									description: "Editable .docx document",
+									Icon: FileType,
+									onSave: () => downloadWord(file.id),
+								},
+							]
+						: [],
 				present,
 			}}
 		/>

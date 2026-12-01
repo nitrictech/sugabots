@@ -20,6 +20,8 @@ import { EditorState } from "@tiptap/pm/state";
 import { prosemirrorToYXmlFragment, yXmlFragmentToProseMirrorRootNode } from "@tiptap/y-tiptap";
 import { eq, sql } from "drizzle-orm";
 import { Effect, Exit, Scope, Stream } from "effect";
+import JSZip from "jszip";
+import mammoth from "mammoth";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { applyUpdate, Doc, encodeStateAsUpdate, XmlElement, type XmlFragment, XmlText } from "yjs";
 import {
@@ -467,6 +469,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		const made = await seed(paragraph);
 		const kim = await kimJoins(made.id);
 		await askFromInside(kim, triggerMessageId);
+		const who = await signedIn(editorId);
 		const picture = await uploadPicture();
 		const edit = await allowedChange("files.edit", {
 			fileId: made.id,
@@ -498,7 +501,36 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		expect(await botReads(made.id)).toMatchObject({ version: 1, content: paragraph });
 		added.removeAttribute("suggestion");
 		await reachedServer(kim);
-		expect((await botReads(made.id)).content).toContain(address);
+		const word = await registry.call(who, "files.downloadWord", { fileId: made.id });
+		const zip = await JSZip.loadAsync(word.bytes);
+		const [embedded] = zip.file(/^word\/media\/.*\.png$/);
+		expect(await embedded?.async("nodebuffer")).toEqual(LAUNCH_PNG);
+		kim.destroy();
+	});
+
+	it("saves the file as members see it now, without the suggestions waiting in it, as a Word file", {
+		timeout: 30_000,
+	}, async () => {
+		const made = await seed("Ship on Friday.");
+		const kim = await kimJoins(made.id);
+		firstTextOf(kim.document.getXmlFragment("default")).insert(0, "Kim's plan: ");
+		await askFromInside(kim, triggerMessageId);
+		await (
+			await allowedChange("files.edit", {
+				fileId: made.id,
+				baseVersion: 1,
+				oldText: "Friday",
+				newText: "Monday",
+			})
+		)();
+
+		const word = await registry.call(await signedIn(viewerId), "files.downloadWord", {
+			fileId: made.id,
+		});
+
+		const { value } = await mammoth.extractRawText({ buffer: Buffer.from(word.bytes) });
+		expect(value.trim()).toBe("Kim's plan: Ship on Friday.");
+		expect(word.name).toBe("Launch plan.docx");
 		kim.destroy();
 	});
 
@@ -711,6 +743,9 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		});
 
 		expect(read.content).toBe("Ship on Friday.");
+		await expect(
+			registry.call(await signedIn(viewerId), "files.downloadWord", { fileId: made.id }),
+		).rejects.toMatchObject({ _tag: "LiveDocumentUnreadable", reason: "partlyReadable" });
 		await expect(edit()).rejects.toMatchObject({
 			_tag: "LiveDocumentUnreadable",
 			reason: "partlyReadable",
@@ -1497,6 +1532,16 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			await expect(joinFrom(await signedIn(editorId), made.id, DECK_EDITOR)).rejects.toMatchObject(
 				unreadable,
 			);
+		});
+
+		it("hides a deck when asked to download it as Word", async () => {
+			const deck = await seedDeck(LAUNCH_REVIEW);
+			const lee = await signedIn(viewerId);
+			const hidden = { _tag: "ResourceHidden" };
+
+			await expect(
+				registry.call(lee, "files.downloadWord", { fileId: deck.id }),
+			).rejects.toMatchObject(hidden);
 		});
 
 		it.each([

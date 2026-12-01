@@ -4,6 +4,8 @@ import {
 	FileImageNotFound,
 	FileImageNotOfType,
 	FileImagesFull,
+	LiveDocumentUnreadable,
+	WordExportFailed,
 } from "@sugabots/contracts/errors/files";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { fileImageAddress, fileImageIds } from "@sugabots/contracts/http";
@@ -21,7 +23,9 @@ import {
 } from "../../http/app.test-support.ts";
 
 /**
- * The image routes run over doubles of their operations. Storage and reach are
+ * The routes that keep a live file's images and serve them back, and save a
+ * markdown file as a Word file, over
+ * doubles of their operations. What each does, and who may, is decided and
  * tested in core.
  */
 
@@ -189,6 +193,55 @@ describe("serving a file's image", () => {
 
 	it("shows nothing to somebody who isn't signed in", async () => {
 		const response = await keepingOne().request(`${IMAGES}/${"d".repeat(64)}`);
+
+		expect(response.status).toBe(401);
+	});
+});
+
+describe("saving a file as a Word file", () => {
+	it.each([
+		new LiveDocumentUnreadable({ reason: "partlyReadable" }),
+		new WordExportFailed({ cause: new Error("Conversion failed") }),
+	])("answers a Word download refused with $_tag as a conflict", async (error) => {
+		const response = await app({ "files.downloadWord": () => Effect.fail(error) }).request(
+			`/files/${FILE}/word`,
+			{ headers: signedIn },
+		);
+		expect(response.status).toBe(409);
+		expect(await response.json()).toMatchObject({ message: error.userMessage });
+	});
+
+	const WORD = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+	const bytes = new TextEncoder().encode("PK");
+
+	it("offers it to save under the file's title, as made now, which no browser keeps", async () => {
+		const response = await app({
+			"files.downloadWord": (_principal, { fileId }) =>
+				fileId === FILE
+					? Effect.succeed({ name: "Launch plan é.docx", contentType: WORD, bytes })
+					: Effect.fail(new ResourceHidden({ resource: "file" })),
+		}).request(`/files/${FILE}/word`, { headers: signedIn });
+
+		expect(response.status).toBe(200);
+		expect(response.headers.get("content-type")).toBe(WORD);
+		expect(response.headers.get("content-disposition")).toBe(
+			`attachment; filename="Launch plan _.docx"; filename*=UTF-8''Launch%20plan%20%C3%A9.docx`,
+		);
+		expect(response.headers.get("cache-control")).toBe("private, no-store");
+		expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+		expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+	});
+
+	it("answers not found for a file core hides, or one of another kind", async () => {
+		const response = await app({
+			"files.downloadWord": () => Effect.fail(new ResourceHidden({ resource: "file" })),
+		}).request(`/files/${FILE}/word`, { headers: signedIn });
+
+		expect(response.status).toBe(404);
+	});
+
+	it("gives nobody a Word file without a session", async () => {
+		const response = await app({}).request(`/files/${FILE}/word`);
 
 		expect(response.status).toBe(401);
 	});

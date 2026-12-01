@@ -3,10 +3,12 @@ import { MAX_FILE_IMAGE_BYTES, MAX_FILE_IMAGES_BYTES } from "@sugabots/contracts
 import { fileImageAddress, fileImageAt, fileImageIds } from "@sugabots/contracts/http";
 import { eq } from "drizzle-orm";
 import { Effect, Stream } from "effect";
+import JSZip from "jszip";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { seedPage, seedProjectChat } from "../authentication/seed.test-support.ts";
 import { BlobStore } from "../blob-store/blob-store.ts";
-import { blobDeletion } from "../database/schema.ts";
+import { query } from "../database/database.ts";
+import { blobDeletion, fileVersion } from "../database/schema.ts";
 import { closeDatabase, onDatabase, runOnPostgres } from "../database/testing.ts";
 import { type CallOperation, servedOperations } from "../operations/testing.ts";
 import type { MemberSession } from "../principal.ts";
@@ -22,6 +24,7 @@ import {
 import { ChatFileStore } from "./chat-file-store.ts";
 import { Files } from "./files.ts";
 import { FileImages } from "./images.ts";
+import { versionKey } from "./versions.ts";
 
 /**
  * The images a file members edit live keeps, kept and read through their
@@ -250,4 +253,55 @@ describe.skipIf(!process.env.DATABASE_URL)("the images a file keeps, against Pos
 			),
 		).toHaveLength(1);
 	});
+
+	it("holds the images a markdown file keeps in its Word file, leaving out another file's and one that is gone", {
+		timeout: 30_000,
+	}, async () => {
+		const other = await markdownFile();
+		const theirs = await keep(ed, other, "image/gif", GIF);
+		const fileId = await markdownFile();
+		const ours = await keep(ed, fileId, "image/png", PNG);
+		const gone = fileImageIds({ fileId, imageId: "e".repeat(64) });
+		await writeLastVersion(
+			fileId,
+			[
+				"# Launch plan",
+				`![Our chart](${ours.address})`,
+				`![Their chart](${theirs.address})`,
+				`![A chart since deleted](${gone && fileImageAddress(gone)})`,
+			].join("\n\n"),
+		);
+
+		const word = await call(vi, "files.downloadWord", { fileId });
+
+		const zip = await JSZip.loadAsync(word.bytes);
+		const media = Object.values(zip.files)
+			.filter((entry) => entry.name.startsWith("word/media/") && !entry.dir)
+			.map((entry) => entry.name);
+		expect(word).toMatchObject({
+			name: "Launch plan.docx",
+			contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+		});
+		expect(media).toHaveLength(1);
+		expect(media[0]).toMatch(/\.png$/);
+	});
+
+	/**
+	 * Replaces what the file's last version holds with `content`, as a bot
+	 * writing one that shows an image kept since would.
+	 */
+	const writeLastVersion = (fileId: string, content: string) =>
+		runOnPostgres(
+			Effect.gen(function* () {
+				const blobs = yield* BlobStore.Service;
+				const [version] = yield* query((db) =>
+					db.select({ id: fileVersion.id }).from(fileVersion).where(eq(fileVersion.fileId, fileId)),
+				);
+				if (!version) return yield* Effect.die(new Error("The file has no version"));
+				yield* blobs.put(versionKey(fileId, version.id), {
+					stream: Stream.succeed(new TextEncoder().encode(content)),
+					contentType: "text/markdown; charset=utf-8",
+				});
+			}),
+		);
 });

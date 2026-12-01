@@ -600,6 +600,7 @@ export interface LiveEditingView {
 	presence: ReactNode;
 	/** Whether what is being edited is saved, after the title. */
 	status: ReactNode;
+	exports: readonly ExportOption[];
 	/** Presents the deck once its editor is ready. */
 	present?: Present;
 }
@@ -650,7 +651,10 @@ export function FileStageView({
 		/>
 	);
 	const link = () => new URL(fileHref(owner, file.id), window.location.origin).href;
-	const exports: ExportOption[] = [{ ...KEPT_AS[file.kind], onSave: () => downloadFile(file) }];
+	const exports: ExportOption[] = [
+		...(live?.exports ?? []),
+		{ ...KEPT_AS[file.kind], onSave: () => downloadFile(file) },
+	];
 	return (
 		<FileStageFrame
 			file={file}
