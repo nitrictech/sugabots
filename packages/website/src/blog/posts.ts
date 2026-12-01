@@ -18,12 +18,17 @@ export interface BlogPost extends Frontmatter {
 	slug: string;
 	/** The day it was published, as `YYYY-MM-DD`. */
 	published: string;
+	/** About how long it takes to read, in whole minutes. */
+	readingMinutes: number;
 	Content: MDXContent;
 	/** The post as Markdown, headed by its title, date and description, for readers who want it as text. */
 	markdown: string;
 }
 
 const CONTENT_DIRECTORY = "../../content/blog/";
+
+/** How many words a reader gets through in a minute, for a post's reading time. */
+const WORDS_READ_PER_MINUTE = 230;
 
 const modules = import.meta.glob<PostModule>("../../content/blog/*.mdx", { eager: true });
 const sources = import.meta.glob<string>("../../content/blog/*.mdx", {
@@ -50,13 +55,16 @@ function loadPosts(): BlogPost[] {
 		if (!module || source === undefined)
 			throw new Error(`blog/nav.ts lists ${slug}, but ${path} is missing`);
 		const { title, description } = module.frontmatter;
+		const body = pageMarkdown(source);
+		const words = body.split(/\s+/).filter(Boolean).length;
 		return {
 			title,
 			description,
 			slug,
 			published,
+			readingMinutes: Math.max(1, Math.round(words / WORDS_READ_PER_MINUTE)),
 			Content: module.default,
-			markdown: `# ${title}\n\n${publishedDate(published)}\n\n${description}\n\n${pageMarkdown(source)}`,
+			markdown: `# ${title}\n\n${publishedDate(published)}\n\n${description}\n\n${body}`,
 		};
 	});
 	const listed = new Set(posts.map((post) => post.slug));

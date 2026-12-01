@@ -58,14 +58,18 @@ function docsMdx(): Plugin {
 }
 
 /**
- * The files written beside the pages: the sitemap, `llms.txt` and each page's
- * Markdown version for AI agents. No page links to them, so the crawl can't
- * find them.
+ * The files written beside the pages: the sitemap, the blog's feed, `llms.txt`
+ * and each page's Markdown version for AI agents. The crawl only finds what
+ * pages link to, and most of these are linked from nowhere.
  */
 function textFiles() {
-	return ["/sitemap.xml", "/llms.txt", "/llms-full.txt", ...sitePagePaths.map(markdownPath)].map(
-		(path) => ({ path }),
-	);
+	return [
+		"/sitemap.xml",
+		"/blog/feed.xml",
+		"/llms.txt",
+		"/llms-full.txt",
+		...sitePagePaths.map(markdownPath),
+	].map((path) => ({ path }));
 }
 
 /** Writes `_redirects` beside the built files, for Cloudflare to read. */

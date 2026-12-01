@@ -11,6 +11,8 @@ export const DISCORD_PATH = new URL(projectLinks.discord).pathname;
 export const siteLinks = {
 	docs: "/docs",
 	blog: "/blog",
+	/** The blog as an RSS feed, for feed readers. */
+	blogFeed: "/blog/feed.xml",
 	selfHost: "/docs/quickstart",
 	/** The waitlist form in the landing page's Hosted plan, from any page. */
 	waitlist: "/#waitlist",
