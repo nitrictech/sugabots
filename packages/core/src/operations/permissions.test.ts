@@ -288,6 +288,21 @@ const fresh = {
 		);
 		return { chatId, fileId: written.id };
 	},
+	/** A deck Pub wrote, with its content stored. */
+	deck: async (fixture: Fixture) => {
+		const written = await runOnPostgres(
+			Files.seedWrittenFile(
+				{ botId: fixture.a.pub.id, chatId: await fresh.chat(fixture) },
+				{
+					kind: "slides",
+					title: "Review",
+					content:
+						'<section data-slide data-layout="title"><div data-slide-body><div data-slide-box data-role="title"><h1>Review</h1></div></div></section>',
+				},
+			),
+		);
+		return { fileId: written.id };
+	},
 	runChat: async ({ a }: Fixture) => {
 		const automationId = await seedAutomation(a.workspace, a.project);
 		return (await seedRun(a.workspace, automationId, a.pub.id, "manual")).chat;
@@ -751,6 +766,8 @@ const rows: {
 		input: async (fixture) => ({ fileId: (await fresh.writtenFile(fixture)).fileId }),
 		outcomes: readsJ,
 	},
+	"files.downloadPowerPoint": { input: fresh.deck, outcomes: readsJ },
+	"files.downloadPdf": { input: fresh.deck, outcomes: readsJ },
 	"files.versions": { input: freshPage, outcomes: readsJ },
 	"files.pageAddress": {
 		input: async (fixture) => ({ ...(await freshPage(fixture)), version: 1 }),

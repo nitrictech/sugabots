@@ -10,7 +10,8 @@ import { fileResponse } from "../../http/file-response.ts";
 
 /**
  * Keeping a live file's image and reading one, and saving a markdown file as
- * Word, each its operation. The image and Word routes serve raw bytes.
+ * Word and a deck as PowerPoint or a PDF, each its operation. `LiveFilesApi`
+ * says why they are written by hand: the bytes are the body, not JSON.
  */
 export const liveFileRoutes = HttpApiBuilder.group(ServerApi, "liveFiles", (handlers) =>
 	Effect.map(operationCaller, (callOperation) => {
@@ -44,6 +45,18 @@ export const liveFileRoutes = HttpApiBuilder.group(ServerApi, "liveFiles", (hand
 			)
 			.handle("downloadWord", ({ params }) =>
 				callOperation("files.downloadWord", { fileId: params.fileId }).pipe(
+					Effect.map(offered),
+					answerAsHttp,
+				),
+			)
+			.handle("downloadPowerPoint", ({ params }) =>
+				callOperation("files.downloadPowerPoint", { fileId: params.fileId }).pipe(
+					Effect.map(offered),
+					answerAsHttp,
+				),
+			)
+			.handle("downloadPdf", ({ params }) =>
+				callOperation("files.downloadPdf", { fileId: params.fileId }).pipe(
 					Effect.map(offered),
 					answerAsHttp,
 				),

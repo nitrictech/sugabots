@@ -162,6 +162,19 @@ const downloadSchema = Schema.Struct({
 	bytes: Schema.Uint8Array,
 });
 
+/**
+ * Why a deck's download can fail besides not being reached: the deck holds
+ * what no deck can, or its last version, which a deck nobody has opened is
+ * drawn from, can't be read whole. It is the deck that stands in the way, not
+ * the request, so asking again as it is changes nothing.
+ */
+const deckDownloadErrors = [
+	ResourceHidden,
+	BotCannotReach,
+	LiveDocumentUnreadable,
+	DeckHtmlUnreadable,
+] as const;
+
 /** Held back: bytes for a member's browser, where a bot reads the file's text instead. */
 const readByBotsAsText = <const What extends string>(what: What) =>
 	({
@@ -400,5 +413,32 @@ export const filesContracts = {
 			reason: "It answers with the Word file's bytes, as a download named after the file's title.",
 		},
 		botLoop: readByBotsAsText("a Word file's bytes"),
+	}),
+	"files.downloadPowerPoint": OperationContract.make("files.downloadPowerPoint", {
+		description:
+			"A slide deck as a PowerPoint file named after its title, holding what members see in it now and the images it keeps.",
+		input: aLiveFile,
+		output: downloadSchema,
+		errors: deckDownloadErrors,
+		changes: false,
+		http: {
+			kind: "ownEndpoint",
+			reason:
+				"It answers with the PowerPoint file's bytes, as a download named after the file's title.",
+		},
+		botLoop: readByBotsAsText("a PowerPoint file's bytes"),
+	}),
+	"files.downloadPdf": OperationContract.make("files.downloadPdf", {
+		description:
+			"A slide deck as a PDF named after its title, a page for each slide as members see it now, with the images it keeps.",
+		input: aLiveFile,
+		output: downloadSchema,
+		errors: deckDownloadErrors,
+		changes: false,
+		http: {
+			kind: "ownEndpoint",
+			reason: "It answers with the PDF's bytes, as a download named after the file's title.",
+		},
+		botLoop: readByBotsAsText("a PDF's bytes"),
 	}),
 } as const;

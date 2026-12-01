@@ -16,3 +16,27 @@ export const downloadWord = defineOperation(
 			);
 		}),
 );
+
+/** Whoever reaches a deck may save it as a PowerPoint file. */
+export const downloadPowerPoint = defineOperation(
+	filesContracts["files.downloadPowerPoint"],
+	(principal, input) =>
+		Effect.gen(function* () {
+			const downloads = yield* FileDownloads.Service;
+			return yield* named(principal, input.fileId.toLowerCase(), (principal, file) =>
+				Effect.flatMap(proveReachesWrittenFile(principal, file), downloads.powerPoint),
+			);
+		}),
+);
+
+/** Whoever reaches a deck may save it as a PDF. */
+export const downloadPdf = defineOperation(
+	filesContracts["files.downloadPdf"],
+	(principal, input) =>
+		Effect.gen(function* () {
+			const downloads = yield* FileDownloads.Service;
+			return yield* named(principal, input.fileId.toLowerCase(), (principal, file) =>
+				Effect.flatMap(proveReachesWrittenFile(principal, file), downloads.pdf),
+			);
+		}),
+);

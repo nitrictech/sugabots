@@ -9,7 +9,7 @@ import { Layer } from "effect";
 import { FileDownloads } from "../../files/exports/downloads.ts";
 import { FileImages } from "../../files/images.ts";
 import { create } from "./create.ts";
-import { downloadWord } from "./download.ts";
+import { downloadPdf, downloadPowerPoint, downloadWord } from "./download.ts";
 import { editLive } from "./edit-live.ts";
 import { image } from "./image.ts";
 import { keepImage } from "./keep-image.ts";
@@ -31,6 +31,8 @@ export const filesOperations = {
 	"files.keepImage": keepImage,
 	"files.image": image,
 	"files.downloadWord": downloadWord,
+	"files.downloadPowerPoint": downloadPowerPoint,
+	"files.downloadPdf": downloadPdf,
 };
 
 export const filesLayer = Layer.mergeAll(FileImages.layer, FileDownloads.layer);

@@ -1,6 +1,7 @@
 import { MAX_FILE_IMAGE_BYTES, MAX_FILE_IMAGES_BYTES } from "@sugabots/contracts";
 import { FileTooLarge } from "@sugabots/contracts/errors/chats";
 import {
+	DeckHtmlUnreadable,
 	FileImageNotFound,
 	FileImageNotOfType,
 	FileImagesFull,
@@ -24,7 +25,7 @@ import {
 
 /**
  * The routes that keep a live file's images and serve them back, and save a
- * markdown file as a Word file, over
+ * markdown file as a Word file and a deck as a PowerPoint file or a PDF, over
  * doubles of their operations. What each does, and who may, is decided and
  * tested in core.
  */
@@ -242,6 +243,75 @@ describe("saving a file as a Word file", () => {
 
 	it("gives nobody a Word file without a session", async () => {
 		const response = await app({}).request(`/files/${FILE}/word`);
+
+		expect(response.status).toBe(401);
+	});
+});
+
+describe.each([
+	{
+		format: "PowerPoint file",
+		operation: "files.downloadPowerPoint",
+		path: "powerpoint",
+		contentType: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+		extension: "pptx",
+	},
+	{
+		format: "PDF",
+		operation: "files.downloadPdf",
+		path: "pdf",
+		contentType: "application/pdf",
+		extension: "pdf",
+	},
+] as const)("saving a deck as a $format", ({ operation, path, contentType, extension }) => {
+	const bytes = new TextEncoder().encode("bytes");
+
+	it("offers it to save under the deck's title, as made now, which no browser keeps", async () => {
+		const response = await app({
+			[operation]: (_principal: unknown, { fileId }: { fileId: string }) =>
+				fileId === FILE
+					? Effect.succeed({ name: `Launch review é.${extension}`, contentType, bytes })
+					: Effect.fail(new ResourceHidden({ resource: "file" })),
+		}).request(`/files/${FILE}/${path}`, { headers: signedIn });
+
+		expect(response.status).toBe(200);
+		expect(response.headers.get("content-type")).toBe(contentType);
+		expect(response.headers.get("content-disposition")).toBe(
+			`attachment; filename="Launch review _.${extension}"; filename*=UTF-8''Launch%20review%20%C3%A9.${extension}`,
+		);
+		expect(response.headers.get("cache-control")).toBe("private, no-store");
+		expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+	});
+
+	it("answers not found for a file core hides, or one of another kind", async () => {
+		const response = await app({
+			[operation]: () => Effect.fail(new ResourceHidden({ resource: "file" })),
+		}).request(`/files/${FILE}/${path}`, { headers: signedIn });
+
+		expect(response.status).toBe(404);
+	});
+
+	it.each([
+		{
+			case: "a live deck holding what no deck can",
+			error: new LiveDocumentUnreadable({ reason: "notADeck" }),
+		},
+		{
+			case: "a deck whose last version can't be read whole",
+			error: new DeckHtmlUnreadable({ reason: "nestedTooDeeply" }),
+		},
+	])("answers $case as a conflict, saying why", async ({ error }) => {
+		const response = await app({ [operation]: () => Effect.fail(error) }).request(
+			`/files/${FILE}/${path}`,
+			{ headers: signedIn },
+		);
+
+		expect(response.status).toBe(409);
+		expect(await response.json()).toMatchObject({ _tag: "Conflict", message: error.userMessage });
+	});
+
+	it("gives nobody one without a session", async () => {
+		const response = await app({}).request(`/files/${FILE}/${path}`);
 
 		expect(response.status).toBe(401);
 	});

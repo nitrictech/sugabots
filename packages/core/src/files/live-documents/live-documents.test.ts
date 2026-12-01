@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { posix } from "node:path";
 import { applySuggestions } from "@handlewithcare/prosemirror-suggest-changes";
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from "@hocuspocus/provider";
 import {
@@ -21,7 +22,9 @@ import { prosemirrorToYXmlFragment, yXmlFragmentToProseMirrorRootNode } from "@t
 import { eq, sql } from "drizzle-orm";
 import { Effect, Exit, Scope, Stream } from "effect";
 import JSZip from "jszip";
+import { DOMParser } from "linkedom";
 import mammoth from "mammoth";
+import { getDocumentProxy } from "unpdf";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { applyUpdate, Doc, encodeStateAsUpdate, XmlElement, type XmlFragment, XmlText } from "yjs";
 import {
@@ -1350,7 +1353,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			},
 		);
 
-		it("keeps a posted picture in the deck after accepting a replacement of just its paragraph", async () => {
+		it("keeps a posted picture in PowerPoint after accepting a replacement of just its paragraph", async () => {
 			const { fileId, kim, shared, image, edit } = await openDeckForPictureEdit();
 			await attachToRequest(image.imageAttachment);
 			const replacement = `<p>${JSON.stringify([image]).replaceAll("&", "&amp;")}</p>`;
@@ -1369,6 +1372,22 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			).toBe(true);
 			await reachedServer(kim);
 			expect((await botReads(fileId)).content).toContain(address);
+			const deck = await registry.call(await signedIn(editorId), "files.downloadPowerPoint", {
+				fileId: fileId,
+			});
+			const zip = await JSZip.loadAsync(deck.bytes);
+			const xml = async (part: string) =>
+				new DOMParser().parseFromString((await zip.file(part)?.async("string")) ?? "", "text/xml");
+			const slide = await xml("ppt/slides/slide1.xml");
+			const picture = slide.getElementsByTagName("p:pic")[0];
+			const embed = picture?.getElementsByTagName("a:blip")[0]?.getAttribute("r:embed");
+			expect(embed).toBeTruthy();
+			const relationships = await xml("ppt/slides/_rels/slide1.xml.rels");
+			const target = relationships
+				.querySelector(`Relationship[Id="${embed}"]`)
+				?.getAttribute("Target");
+			const media = target ? zip.file(posix.resolve("/ppt/slides", target).slice(1)) : undefined;
+			expect(await media?.async("nodebuffer")).toEqual(LAUNCH_PNG);
 		});
 
 		it("writes a bot's edit to a deck into its live document, keeping the version as the live deck's text", async () => {
@@ -1495,6 +1514,11 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 				_tag: "LiveDocumentUnreadable",
 				reason: "partlyReadable",
 			});
+			for (const operation of ["files.downloadPdf", "files.downloadPowerPoint"] as const) {
+				await expect(
+					registry.call(await signedIn(viewerId), operation, { fileId: made.id }),
+				).rejects.toMatchObject({ _tag: "LiveDocumentUnreadable", reason: "partlyReadable" });
+			}
 			expect(body.toArray().map((block) => (block as XmlElement).nodeName)).toEqual([
 				"slideBox",
 				"slideBox",
@@ -1503,7 +1527,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			kim.destroy();
 		});
 
-		it("refuses to read or edit a live deck holding what no deck can, as a document's paragraph", async () => {
+		it("neither reads, writes nor saves a live deck holding what no deck can, as a document's paragraph", async () => {
 			const made = await seedDeck(LAUNCH_REVIEW);
 			const kim = await kimJoinsDeck(made.id);
 			const paragraph = new XmlElement("paragraph");
@@ -1520,6 +1544,9 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 				newText: "Monday",
 			});
 			await expect(edit()).rejects.toMatchObject(notADeck);
+			await expect(
+				registry.call(await signedIn(viewerId), "files.downloadPowerPoint", { fileId: made.id }),
+			).rejects.toMatchObject(notADeck);
 			expect(kim.document.getXmlFragment("default").length).toBe(3);
 			kim.destroy();
 		});
@@ -1532,13 +1559,55 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			await expect(joinFrom(await signedIn(editorId), made.id, DECK_EDITOR)).rejects.toMatchObject(
 				unreadable,
 			);
+			await expect(
+				registry.call(await signedIn(viewerId), "files.downloadPdf", { fileId: made.id }),
+			).rejects.toMatchObject(unreadable);
 		});
 
-		it("hides a deck when asked to download it as Word", async () => {
+		it("saves a deck as members see it now as a PowerPoint file and a PDF, a slide and a page for each of its slides", async () => {
+			const made = await seedDeck(LAUNCH_REVIEW);
+			const kim = await kimJoinsDeck(made.id);
+			await (
+				await allowedChange("files.write", {
+					fileId: made.id,
+					baseVersion: 1,
+					content: [LAUNCH_REVIEW, slideOf("section", ["title", "<h2>Next steps</h2>"])].join("\n"),
+				})
+			)();
+			const lee = await signedIn(viewerId);
+
+			const powerPoint = await registry.call(lee, "files.downloadPowerPoint", { fileId: made.id });
+			const pdf = await registry.call(lee, "files.downloadPdf", { fileId: made.id });
+
+			expect(powerPoint).toMatchObject({
+				name: "Launch review.pptx",
+				contentType: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+			});
+			const slides = Object.keys((await JSZip.loadAsync(powerPoint.bytes)).files).filter((name) =>
+				/^ppt\/slides\/slide\d+\.xml$/.test(name),
+			);
+			expect(slides.sort()).toEqual([
+				"ppt/slides/slide1.xml",
+				"ppt/slides/slide2.xml",
+				"ppt/slides/slide3.xml",
+			]);
+			expect(pdf).toMatchObject({ name: "Launch review.pdf", contentType: "application/pdf" });
+			expect((await getDocumentProxy(pdf.bytes.slice())).numPages).toBe(3);
+			kim.destroy();
+		});
+
+		it("saves a markdown file as no PowerPoint file or PDF, and a deck as no Word file", async () => {
+			const plan = await seed("Ship on Friday.");
 			const deck = await seedDeck(LAUNCH_REVIEW);
 			const lee = await signedIn(viewerId);
 			const hidden = { _tag: "ResourceHidden" };
 
+			await expect(
+				registry.call(lee, "files.downloadPowerPoint", { fileId: plan.id }),
+			).rejects.toMatchObject(hidden);
+			await expect(
+				registry.call(lee, "files.downloadPdf", { fileId: plan.id }),
+			).rejects.toMatchObject(hidden);
 			await expect(
 				registry.call(lee, "files.downloadWord", { fileId: deck.id }),
 			).rejects.toMatchObject(hidden);

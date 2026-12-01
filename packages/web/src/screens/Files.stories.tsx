@@ -483,7 +483,8 @@ function DeckEditedLiveStage() {
 /**
  * A deck's current version, edited live where it is read, as a document is:
  * its slides beside the stage, and Present beside Share, which starts
- * presenting it from the slide chosen. Share saves the deck as HTML.
+ * presenting it from the slide chosen. Share saves it as PowerPoint or a PDF, which the API
+ * builds from its live document, or as the HTML it is kept as.
  */
 export const DeckEditedLive = meta.story({
 	beforeEach({ msw }) {
@@ -497,10 +498,12 @@ export const DeckEditedLive = meta.story({
 		const share = await screen.findByRole("dialog", { name: deck.title });
 		await userEvent.click(within(share).getByRole("radio", { name: "Export" }));
 		await waitFor(() =>
-			expect(
-				within(share).getByRole("button", { name: /The deck's slides as an \.html file/ }),
-			).toBeVisible(),
+			expect(within(share).getByRole("button", { name: /PowerPoint/ })).toBeVisible(),
 		);
+		await expect(within(share).getByRole("button", { name: /PDF/ })).toBeVisible();
+		await expect(
+			within(share).getByRole("button", { name: /The deck's slides as an \.html file/ }),
+		).toBeVisible();
 		await userEvent.keyboard("{Escape}");
 		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 		await userEvent.click(canvas.getByRole("button", { name: "Present" }));

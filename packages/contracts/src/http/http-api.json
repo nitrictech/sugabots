@@ -2868,6 +2868,38 @@
 				"Unauthorized": 401
 			}
 		},
+		"liveFiles.downloadPdf": {
+			"route": "GET /files/:fileId/pdf",
+			"answers": [
+				200
+			],
+			"params": {
+				"fileId": "string"
+			},
+			"query": {},
+			"body": {},
+			"errors": {
+				"Conflict": 409,
+				"Forbidden": 403,
+				"NotFound": 404
+			}
+		},
+		"liveFiles.downloadPowerPoint": {
+			"route": "GET /files/:fileId/powerpoint",
+			"answers": [
+				200
+			],
+			"params": {
+				"fileId": "string"
+			},
+			"query": {},
+			"body": {},
+			"errors": {
+				"Conflict": 409,
+				"Forbidden": 403,
+				"NotFound": 404
+			}
+		},
 		"liveFiles.downloadWord": {
 			"route": "GET /files/:fileId/word",
 			"answers": [

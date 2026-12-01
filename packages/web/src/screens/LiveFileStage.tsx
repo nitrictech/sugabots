@@ -8,12 +8,12 @@ import {
 import { readFileNameChanged } from "@sugabots/contracts/live-document";
 import { useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
-import { FileType, MessageSquare } from "lucide-react";
+import { FileType, MessageSquare, Presentation, Printer } from "lucide-react";
 import { type ComponentProps, type ComponentType, useCallback, useEffect, useState } from "react";
 import { useFileChatDraft } from "@/lib/chat-draft.ts";
 import { useProjectChats } from "@/lib/chats.ts";
 import { useComposerAttachments } from "@/lib/composer-attachments.ts";
-import { downloadWord, fileKey, filesKey } from "@/lib/files.ts";
+import { downloadPdf, downloadPowerPoint, downloadWord, fileKey, filesKey } from "@/lib/files.ts";
 import {
 	ownerName,
 	type ResourceOwner,
@@ -23,6 +23,7 @@ import {
 import type { CloseStage } from "@/shell/Stage.tsx";
 import { Button } from "@/ui/button.tsx";
 import { FileChatPanel, MIN_FILE_CHAT_WIDTH_PX } from "./FileChatPanel.tsx";
+import type { ExportOption } from "./FileShare.tsx";
 import { type Deletion, FileStageView } from "./Files.tsx";
 import { LiveDeck } from "./LiveDeck.tsx";
 import { LiveDocument } from "./LiveDocument.tsx";
@@ -265,17 +266,7 @@ export function LiveFileStageView({
 				),
 				// A phone's header has room for the title or the word beside it, and the title says more.
 				status: <span ref={setStatusSlot} className="max-md:hidden" />,
-				exports:
-					file.kind === "markdown"
-						? [
-								{
-									label: "Word",
-									description: "Editable .docx document",
-									Icon: FileType,
-									onSave: () => downloadWord(file.id),
-								},
-							]
-						: [],
+				exports: LIVE_EXPORTS[file.kind](file.id),
 				present,
 			}}
 		/>
@@ -290,4 +281,29 @@ export function LiveFileStageView({
 const LIVE_EDITORS: Record<LiveFileKind, ComponentType<ComponentProps<typeof LiveDeck>>> = {
 	markdown: LiveDocument,
 	slides: LiveDeck,
+};
+
+const LIVE_EXPORTS: Record<LiveFileKind, (fileId: string) => readonly ExportOption[]> = {
+	markdown: (fileId) => [
+		{
+			label: "Word",
+			description: "Editable .docx document",
+			Icon: FileType,
+			onSave: () => downloadWord(fileId),
+		},
+	],
+	slides: (fileId) => [
+		{
+			label: "PowerPoint",
+			description: "Editable .pptx presentation",
+			Icon: Presentation,
+			onSave: () => downloadPowerPoint(fileId),
+		},
+		{
+			label: "PDF",
+			description: ".pdf file to share or print",
+			Icon: Printer,
+			onSave: () => downloadPdf(fileId),
+		},
+	],
 };

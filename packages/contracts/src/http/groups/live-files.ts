@@ -43,5 +43,20 @@ export class LiveFilesApi extends HttpApiGroup.make("liveFiles")
 			success: HttpApiSchema.StreamUint8Array(),
 			error: [NotFound, Forbidden, Conflict],
 		}).annotate(ServedOperation, "files.downloadWord"),
+		/**
+		 * A deck as a PowerPoint file, to save, named after its title. A deck that
+		 * can't be read is a conflict: the deck stands in the way, not the request.
+		 */
+		HttpApiEndpoint.get("downloadPowerPoint", "/files/:fileId/powerpoint", {
+			params: aLiveFile,
+			success: HttpApiSchema.StreamUint8Array(),
+			error: [NotFound, Forbidden, Conflict],
+		}).annotate(ServedOperation, "files.downloadPowerPoint"),
+		/** A deck as a PDF, a page for each slide, to save, named after its title, failing as the PowerPoint file does. */
+		HttpApiEndpoint.get("downloadPdf", "/files/:fileId/pdf", {
+			params: aLiveFile,
+			success: HttpApiSchema.StreamUint8Array(),
+			error: [NotFound, Forbidden, Conflict],
+		}).annotate(ServedOperation, "files.downloadPdf"),
 	)
 	.middleware(Session) {}

@@ -123,6 +123,16 @@ export function downloadWord(fileId: string): void {
 	downloadFrom(client.urls.liveFiles.downloadWord({ params: { fileId } }));
 }
 
+/** Saves a deck as a PowerPoint file, which the API builds from its live document and names after its title. */
+export function downloadPowerPoint(fileId: string): void {
+	downloadFrom(client.urls.liveFiles.downloadPowerPoint({ params: { fileId } }));
+}
+
+/** Saves a deck as a PDF, a page for each slide, which the API builds from its live document and names after its title. */
+export function downloadPdf(fileId: string): void {
+	downloadFrom(client.urls.liveFiles.downloadPdf({ params: { fileId } }));
+}
+
 /**
  * Saves what the API serves at `address`, such as a file members edit live
  * saved as an office file, under the name the API gives it.
