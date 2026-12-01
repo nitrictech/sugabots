@@ -1,6 +1,8 @@
 import type { WrittenFileKind } from "@sugabots/contracts";
 import { sql } from "drizzle-orm";
 import {
+	boolean,
+	bytea,
 	check,
 	foreignKey,
 	index,
@@ -12,12 +14,12 @@ import {
 } from "drizzle-orm/pg-core";
 import { chat, message, toolCall } from "../chats/sql.ts";
 import { primaryKey, stamp, updatedStamp } from "../database/sql.ts";
-import { bot, member } from "../workspaces/sql.ts";
+import { bot, member, project } from "../workspaces/sql.ts";
 
 /**
  * Where a file came from, which decides the columns it sets:
- * - `markdown` and `html`: a bot wrote it with its file tools. Its content is
- *   in `file_version`, and it has a title and a current version.
+ * - `markdown`, `slides` and `html`: a versioned file. Its
+ *   content is in `file_version`, and it has a title and a current version.
  * - `attachment`: a member added it to a message, unsent until that message is.
  * - `bot_attachment`: a bot attached it to its reply.
  * - `tool_result`: a tool call's result, too long to give the model whole.
@@ -28,8 +30,8 @@ type FileKind = WrittenFileKind | "attachment" | "bot_attachment" | "tool_result
 export const WRITTEN_FILE_KINDS = ["markdown", "html"] as const satisfies readonly FileKind[];
 
 /**
- * A file a member uploaded or a bot made, in the chat it was uploaded
- * or made in, through which it is reached and with which it goes.
+ * A file belongs to its originating chat, or directly to its project when
+ * created from Files. Deleting its owner deletes the file.
  *
  * A written file's content is in `file_version`, in the blob store under
  * `files/<fileId>` (see `files.ts`); `currentVersion` is the number of the
@@ -41,15 +43,15 @@ export const file = pgTable(
 	"file",
 	{
 		id: primaryKey(),
-		chatId: uuid("chat_id")
-			.notNull()
-			.references(() => chat.id, { onDelete: "cascade" }),
+		chatId: uuid("chat_id").references(() => chat.id, { onDelete: "cascade" }),
+		projectId: uuid("project_id").references(() => project.id, { onDelete: "cascade" }),
 		kind: text("kind").$type<FileKind>().notNull(),
 		/**
 		 * A written file's title; an attachment's name as the member's computer
 		 * had it; a bot's attachment's, as the bot gave it. A tool result has none.
 		 */
 		name: text("name"),
+		nameFromHeading: boolean("name_from_heading").notNull().default(false),
 		/** For all but a written file, whose versions each have their own. */
 		contentType: text("content_type"),
 		/** In bytes. For all but a written file, whose versions each have their own. */
@@ -69,6 +71,9 @@ export const file = pgTable(
 		createdByBotId: uuid("created_by_bot_id").references(() => bot.id, {
 			onDelete: "set null",
 		}),
+		createdByMemberId: uuid("created_by_member_id").references(() => member.id, {
+			onDelete: "set null",
+		}),
 		/** For a written file: the number of its latest version. */
 		currentVersion: integer("current_version"),
 		createdAt: stamp("created_at"),
@@ -76,6 +81,13 @@ export const file = pgTable(
 	},
 	(table) => [
 		index("file_chat_updated_at_idx").on(table.chatId, table.updatedAt),
+		index("file_project_updated_at_idx")
+			.on(table.projectId, table.updatedAt)
+			.where(sql`${table.projectId} is not null`),
+		check(
+			"file_owner_valid",
+			sql`num_nonnulls(${table.chatId}, ${table.projectId}) = 1 and (${table.projectId} is null or ${table.kind} in ('markdown','slides'))`,
+		),
 		index("file_message_idx").on(table.messageId),
 		index("file_message_name_trigram_idx")
 			.using("gin", table.name.op("gin_trgm_ops"))
@@ -84,7 +96,7 @@ export const file = pgTable(
 		uniqueIndex("file_id_kind_idx").on(table.id, table.kind),
 		check(
 			"file_kind_valid",
-			sql`${table.kind} in ('markdown', 'html', 'attachment', 'bot_attachment', 'tool_result')`,
+			sql`${table.kind} in ('markdown', 'slides', 'html', 'attachment', 'bot_attachment', 'tool_result')`,
 		),
 		check(
 			"file_source_valid",
@@ -133,6 +145,7 @@ export const fileVersion = pgTable(
 		/** In bytes. */
 		size: integer("size").notNull(),
 		authorBotId: uuid("author_bot_id").references(() => bot.id, { onDelete: "set null" }),
+		authorMemberId: uuid("author_member_id").references(() => member.id, { onDelete: "set null" }),
 		createdAt: stamp("created_at"),
 	},
 	(table) => [
@@ -142,8 +155,32 @@ export const fileVersion = pgTable(
 			columns: [table.fileId, table.fileKind],
 			foreignColumns: [file.id, file.kind],
 		}).onDelete("cascade"),
-		check("file_version_file_kind_valid", sql`${table.fileKind} in ('markdown', 'html')`),
+		check("file_version_file_kind_valid", sql`${table.fileKind} in ('markdown', 'slides', 'html')`),
 	],
 );
 
 export type FileVersionRow = typeof fileVersion.$inferSelect;
+
+export const fileEditRequest = pgTable(
+	"file_edit_request",
+	{
+		messageId: uuid("message_id")
+			.primaryKey()
+			.references(() => message.id, { onDelete: "cascade" }),
+		fileId: uuid("file_id")
+			.notNull()
+			.references(() => file.id, { onDelete: "cascade" }),
+		botId: uuid("bot_id")
+			.notNull()
+			.references(() => bot.id, { onDelete: "cascade" }),
+		instruction: text("instruction"),
+	},
+	(table) => [index("file_edit_request_file_idx").on(table.fileId)],
+);
+
+export const fileLiveState = pgTable("file_live_state", {
+	fileId: uuid("file_id")
+		.primaryKey()
+		.references(() => file.id, { onDelete: "cascade" }),
+	state: bytea("state").notNull(),
+});

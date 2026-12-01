@@ -21,15 +21,20 @@ export const fileContentSchema = Schema.String.check(
 	Schema.isMaxLength(MAX_FILE_CONTENT_CHARACTERS),
 );
 
-/** Who wrote a version: a bot, or nobody known any more. */
-const fileAuthorSchema = Schema.NullOr(Schema.Struct({ botId: uuidSchema, name: Schema.String }));
+/** The member or bot who wrote the file or version, while their name is available. */
+const fileAuthorSchema = Schema.NullOr(
+	Schema.Union([
+		Schema.Struct({ botId: uuidSchema, name: Schema.String }),
+		Schema.Struct({ memberId: uuidSchema, name: Schema.String }),
+	]),
+);
 export type FileAuthor = typeof fileAuthorSchema.Type;
 
 /** A file a bot wrote with its file tools, kept in versions. */
 const listedWrittenFileSchema = Schema.Struct({
 	id: uuidSchema,
-	/** The chat it was made in. */
-	chatId: uuidSchema,
+	/** The originating chat, or null for a file created directly in Files. */
+	chatId: Schema.NullOr(uuidSchema),
 	kind: writtenFileKindSchema,
 	title: Schema.String,
 	/** The number of the current version, counting from 1. */
