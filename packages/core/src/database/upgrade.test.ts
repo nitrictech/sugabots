@@ -2751,15 +2751,22 @@ it.skipIf(!process.env.DATABASE_URL)(
 				await client.query("begin");
 				try {
 					await client.query(migration);
+					// The chat sits in the default project of Kai's one new assistant, with
+					// its message and attachment still in it.
 					const { rows } = await client.query(
 						`select
-							(select count(*)::integer from chat where id = $1) as chats,
-							(select count(*)::integer from message where id = $2) as messages,
-							(select count(*)::integer from file where id = $3) as attachments,
-							(select count(*)::integer from bot where assistant_of = $4) as assistants`,
+							(select count(*)::integer from bot where assistant_of = $4) as assistants,
+							(select count(*)::integer from placed_chat c
+								join bot b on b.assistant_of = $4 and b.id = c.bot_id
+								join project p on p.id = c.project_id and p.default_of_bot_id = b.id
+								where c.id = $1) as chats_in_its_project,
+							(select count(*)::integer from message where id = $2 and chat_id = $1) as messages,
+							(select count(*)::integer from file where id = $3 and chat_id = $1) as attachments`,
 						[chat, message, attachment, kai],
 					);
-					expect(rows).toEqual([{ chats: 1, messages: 1, attachments: 1, assistants: 1 }]);
+					expect(rows).toEqual([
+						{ assistants: 1, chats_in_its_project: 1, messages: 1, attachments: 1 },
+					]);
 				} finally {
 					await client.query("rollback");
 				}
