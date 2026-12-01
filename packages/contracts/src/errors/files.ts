@@ -139,15 +139,15 @@ export class LiveDocumentUnreadable
 	}
 }
 
-/**
- * Why the HTML a bot wrote for a deck can't be the deck: it holds no slide
- * and nothing a slide could (`saysNothing`), or it can't be read whole (see
- * `DeckUnreadable`).
- */
-const deckHtmlRefusalSchema = Schema.Union([Schema.Literal("saysNothing"), deckUnreadableSchema]);
+/** Reasons to refuse a bot's deck write before changing any slide. */
+const deckHtmlRefusalSchema = Schema.Union([
+	Schema.Literals(["saysNothing", "imagePlacement"]),
+	deckUnreadableSchema,
+]);
 
 /** What a bot is told for each reason its HTML for a deck was refused. */
 const DECK_HTML_REFUSALS: Record<typeof deckHtmlRefusalSchema.Type, UserText> = {
+	imagePlacement: userText`The slide could not embed that picture. Retry file_edit with newText as an array of three parts: the HTML up to and including <p>, the imageAttachment object, and the HTML starting with </p>. The object supplies the whole image. Nothing was changed.`,
 	saysNothing: userText`That HTML holds no slide, nor anything a slide could, so nothing was changed. Write every slide the deck is to have, each a \`<section data-slide>\`; a deck always has at least one.`,
 	nestedTooDeeply: userText`That HTML nests elements far deeper than any slide does, so it can't be read and nothing was changed. Write the slides again as sections, boxes and blocks.`,
 	wordsLost: userText`Some words in that HTML stand where a slide has no place for them, so they would be lost, and nothing was changed. Put every word in a box's headings, paragraphs, lists, tables or quotes, or in a slide's speaker notes.`,

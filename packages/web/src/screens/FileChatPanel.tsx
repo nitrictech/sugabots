@@ -1,4 +1,5 @@
 import { MESSAGE_MAX_LENGTH, type WrittenFile } from "@sugabots/contracts";
+import { cn } from "cn";
 import { Effect } from "effect";
 import { ChevronDown, Plus } from "lucide-react";
 import {
@@ -46,8 +47,10 @@ export function FileChatPanel({
 	owner,
 	bot,
 	readOnly,
+	besideEditor,
 	attachments,
 	memberId,
+	needsDestination,
 	draft,
 	onDraftChange,
 	besideChatId,
@@ -58,8 +61,10 @@ export function FileChatPanel({
 	owner: ResourceOwner;
 	bot: AskedBot;
 	readOnly: boolean;
+	besideEditor: boolean;
 	attachments: ReturnType<typeof useComposerAttachments>;
 	memberId: string;
+	needsDestination: boolean;
 	draft: string;
 	onDraftChange: Dispatch<SetStateAction<string>>;
 	besideChatId?: string;
@@ -75,7 +80,10 @@ export function FileChatPanel({
 	const submissions = useEditSubmissions(file.id, memberId, onPosted);
 	const sending = submissions.entries.some(({ error }) => !error);
 	const recipient = useBot(bot.id);
-	useTypingSignal(fullScreen || readOnly ? undefined : (chatId ?? undefined), draft);
+	useTypingSignal(
+		fullScreen || readOnly || needsDestination ? undefined : (chatId ?? undefined),
+		draft,
+	);
 	const log = useRef<HTMLDivElement>(null);
 	const atBottom = useRef(true);
 	const details = chat.data;
@@ -102,7 +110,7 @@ export function FileChatPanel({
 		: "";
 	const context = `About the ${file.kind === "slides" ? "deck" : "document"} "${file.title}" (file ${file.id}).${followUp}\n\n`;
 	const maxLength = MESSAGE_MAX_LENGTH - context.length;
-	const chatUnavailable = !!chatId && (!details || chat.isError);
+	const chatUnavailable = needsDestination || (!!chatId && (!details || chat.isError));
 	const [uploadError, setUploadError] = useState<string>();
 	async function prepareAttachments(instruction: string) {
 		const startChat = (retryKey: string) =>
@@ -152,13 +160,15 @@ export function FileChatPanel({
 			ref={panel}
 			aria-label="File chat"
 			hidden={fullScreen}
-			data-file-chat
 			style={
 				width === undefined ? undefined : ({ "--file-chat-width": `${width}px` } as CSSProperties)
 			}
-			className="flex min-h-0 min-w-0 basis-1/3 flex-col overflow-hidden border-border border-t bg-background @4xl:relative @4xl:w-file-chat @4xl:flex-none @4xl:overflow-visible @4xl:border-t-0 @4xl:border-r"
+			className={cn(
+				"flex min-h-0 min-w-0 flex-1 flex-col bg-background",
+				besideEditor && "relative w-file-chat flex-none border-r border-border",
+			)}
 		>
-			<div className="hidden @4xl:contents">
+			{besideEditor && (
 				<ResizeHandle
 					label="Resize file chat"
 					pane={panel}
@@ -166,27 +176,32 @@ export function FileChatPanel({
 					min={MIN_FILE_CHAT_WIDTH_PX}
 					onResize={setWidth}
 				/>
-			</div>
+			)}
 			<div className="flex items-center gap-2 border-border border-b px-3 py-2">
 				<h2 className="min-w-0 flex-1 truncate font-semibold text-sm">
-					{!readOnly && bot.chats && (chatId || bot.chats.length > 0) ? (
+					{!readOnly &&
+					file.chatId === null &&
+					(needsDestination || chatId || bot.chats?.length) ? (
 						<DropdownMenu>
 							<DropdownMenuTrigger
-								aria-label={`${title}, switch chat`}
+								aria-label={needsDestination ? "Choose chat for draft" : `${title}, switch chat`}
 								disabled={sending}
 								className="focus-ring inline-flex max-w-full items-center gap-1 rounded-sm px-1 py-1 hover:bg-hover"
 							>
-								<span className="truncate">{title}</span>
+								<span className="truncate">{needsDestination ? "Choose chat" : title}</span>
 								<ChevronDown aria-hidden size={14} className="shrink-0 text-muted-foreground" />
 							</DropdownMenuTrigger>
 							<DropdownMenuContent aria-label="Switch chat" className="max-w-xs">
-								{chatId && (
+								{(chatId || needsDestination) && (
 									<DropdownMenuItem onClick={() => onChooseChat(null)}>
 										<Plus aria-hidden /> New chat
 									</DropdownMenuItem>
 								)}
-								<DropdownMenuRadioGroup value={chatId} onValueChange={onChooseChat}>
-									{bot.chats.map(({ chat }) => (
+								<DropdownMenuRadioGroup
+									value={needsDestination ? undefined : chatId}
+									onValueChange={onChooseChat}
+								>
+									{bot.chats?.map(({ chat }) => (
 										<DropdownMenuRadioItem key={chat.id} value={chat.id}>
 											<span className="truncate">{chat.title}</span>
 										</DropdownMenuRadioItem>
@@ -280,7 +295,9 @@ export function FileChatPanel({
 								maxLength={maxLength}
 								sending={sending || chatUnavailable}
 								held={
-									recipient && !recipient.model ? (
+									needsDestination ? (
+										"Choose a chat for this draft."
+									) : recipient && !recipient.model ? (
 										<BotsWithoutModelNotice bots={[recipient]} />
 									) : attachments.items.length > 0 && !draft.trim() ? (
 										"Describe what the bot should do with the files."

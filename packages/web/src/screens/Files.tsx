@@ -1,3 +1,4 @@
+import { Popover } from "@base-ui/react/popover";
 import {
 	type FileAuthor,
 	isEditedLive,
@@ -26,14 +27,13 @@ import {
 	Trash2,
 	Upload,
 } from "lucide-react";
-import { type CSSProperties, type ReactNode, Suspense, useRef, useState } from "react";
+import { createContext, type ReactNode, Suspense, useContext, useRef, useState } from "react";
 import { chatFileUrl } from "@/lib/chat-files.ts";
 import { API_DID_NOT_ANSWER, failureMessage } from "@/lib/failure.ts";
 import { fileSizeLabel } from "@/lib/file-looks.ts";
 import { useCreateFile, useDeleteFile, useFile, useFiles, useFileVersions } from "@/lib/files.ts";
 import { formatListTime, formatTimeAfterVerb } from "@/lib/list-time.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
-import { FILE_PANE_MIN_WIDTH_PX, usePaneWidth } from "@/lib/pane-width.ts";
 import {
 	OwnerLink,
 	ownerLinkOptions,
@@ -43,8 +43,9 @@ import {
 	resourceProjectId,
 } from "@/lib/resource-owner.tsx";
 import { useSession } from "@/lib/session.ts";
+import { useSidebarHiddenBesideChat } from "@/lib/sidebar-hidden.tsx";
 import { lazyNamed } from "@/routes/lazy-screen.tsx";
-import { OwnerCrumb } from "@/shell/BotCrumb.tsx";
+import { CrumbSeparator, OwnerCrumb, OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
 import { Page } from "@/shell/Page.tsx";
 import { type CloseStage, Stage } from "@/shell/Stage.tsx";
 import { useLeave } from "@/ui/back-button.tsx";
@@ -63,7 +64,7 @@ import { FileRow } from "@/ui/file-row.tsx";
 import { iconButtonClassName } from "@/ui/icon-button.tsx";
 import { IconTile } from "@/ui/icon-tile.tsx";
 import { MoreMenu } from "@/ui/more-menu.tsx";
-import { ResizeHandle } from "@/ui/resize-handle.tsx";
+import { PopoverContent } from "@/ui/popover.tsx";
 import { Tooltip } from "@/ui/tooltip.tsx";
 import { type ExportOption, FileShare } from "./FileShare.tsx";
 import { FILE_KINDS, LoadOutsideRunPage } from "./file-kinds.tsx";
@@ -89,10 +90,8 @@ function authorName(author: FileAuthor, memberCreated: boolean): string {
 }
 
 /**
- * The files uploaded or made in a project's chats, or in a bot's, newest
- * first: the files bots wrote, with the one chosen open beside them at
- * its current version or the one `version` names, and the files sent on
- * messages, which open on their own.
+ * Lists the owner's files, or opens the selected file at the requested version.
+ * Files sent on messages open at their download addresses.
  */
 export function FilesPage({
 	owner,
@@ -111,6 +110,7 @@ export function FilesPage({
 	const { leaveForPage } = useLeave();
 	return (
 		<FileListView
+			key={selectedId}
 			owner={owner}
 			files={fileAccessDenied(error) ? "failed" : (data ?? (isError ? "failed" : "loading"))}
 			newFile={
@@ -150,121 +150,167 @@ export function FilesPage({
 	);
 }
 
-export function FileListView({
-	owner,
-	files,
-	newFile,
-	createError,
-	selectedId,
-	now,
-	children,
-}: {
+interface FileDirectoryProps {
 	owner: ResourceOwner;
 	files: readonly ListedFile[] | Loading;
-	newFile?: ReactNode;
 	createError?: string;
-	/** The file open beside the list, which its row marks. */
 	selectedId?: string;
 	now: Date;
-	/** The file open beside the list, if one is. */
-	children?: ReactNode;
-}) {
-	// As wide as the viewer last dragged it, or most of the page until they do.
-	const [width, setWidth] = usePaneWidth("file");
-	const pane = useRef<HTMLDivElement>(null);
+	onSelect?: () => void;
+}
+
+const FileBreadcrumbContext = createContext<ReactNode>(null);
+
+function FileBreadcrumb({ owner }: { owner: ResourceOwner }) {
+	const sidebarHidden = useSidebarHiddenBesideChat();
 	return (
-		<div className="file-list-layout flex min-h-0 min-w-0 flex-1">
-			<Page
-				title="Files"
-				parent={<OwnerCrumb owner={owner} />}
-				place={{ kind: "owner", owner }}
-				actions={selectedId ? newFile : undefined}
-			>
-				{!selectedId && newFile}
-				{createError && (
-					<p role="alert" className="mx-4 mt-2 text-destructive-text text-xs">
-						{createError}
-					</p>
-				)}
-				{files !== "loading" && files !== "failed" && files.length === 0 ? (
-					<EmptyState
-						title={`No files from ${ownerName(owner)} yet`}
-						page="fill"
-						icon={<FileText strokeWidth={1.75} />}
-					>
-						Documents, slide decks and files shared in chats appear here.
-					</EmptyState>
-				) : (
-					<div className="flex flex-col gap-5 px-4 pt-4 pb-12">
-						{files === "failed" ? (
-							<EmptyState title="Could not load the files">{API_DID_NOT_ANSWER}</EmptyState>
-						) : files === "loading" ? null : (
-							byWhen(files, now).map((group) => (
-								<section
-									key={group.label}
-									aria-label={group.label}
-									className="flex flex-col gap-0.5"
-								>
-									<h2 className="m-0 px-2 pb-1.5 font-medium text-subtle-foreground text-xs">
-										{group.label}
-									</h2>
-									<ul className="m-0 flex list-none flex-col gap-0.5 p-0">
-										{group.files.map((file) => (
-											<li key={file.id}>
-												<ListedFileRow
-													owner={owner}
-													file={file}
-													selected={file.id === selectedId}
-													now={now}
-												/>
-											</li>
-										))}
-									</ul>
-								</section>
-							))
-						)}
-					</div>
-				)}
-			</Page>
-			{children && (
-				// Not positioned on a phone, where this pane has no width: the file covers the page instead.
-				<div
-					ref={pane}
-					style={
-						width === undefined ? undefined : ({ "--pane-width": `${width}px` } as CSSProperties)
-					}
-					className="file-pane flex min-h-0 min-w-0 border-border md:relative md:w-file-pane md:shrink-0 md:border-l"
-				>
-					<ResizeHandle
-						label="Resize the file"
-						pane={pane}
-						edge="start"
-						min={FILE_PANE_MIN_WIDTH_PX}
-						onResize={setWidth}
-					/>
-					{children}
-				</div>
+		<nav
+			aria-label="Breadcrumb"
+			className={cn(
+				"hidden min-w-0 max-w-2/5 items-center gap-1.5 md:flex",
+				sidebarHidden && "ml-8",
 			)}
-		</div>
+		>
+			<OwnerPageCrumb owner={owner} page="files" />
+			<CrumbSeparator />
+		</nav>
 	);
 }
 
-/** A file in the list: one a bot wrote, opened beside the list, or one sent on a message, opened on its own. */
+function FileSwitcher({ title, children }: { title?: string; children: ReactNode }) {
+	return (
+		<Tooltip label="Switch file" closeOnClick>
+			<Popover.Trigger
+				aria-label={title ? `${title}, switch file` : "Switch file"}
+				className="focus-ring flex max-w-full items-center gap-1 rounded-sm px-1 py-1 hover:bg-hover data-popup-open:bg-chip max-md:min-h-11"
+			>
+				<span className="min-w-0 truncate">{children}</span>
+				<ChevronDown aria-hidden size={14} className="shrink-0 text-muted-foreground" />
+			</Popover.Trigger>
+		</Tooltip>
+	);
+}
+
+export function FileListView({
+	newFile,
+	children,
+	...directory
+}: Omit<FileDirectoryProps, "onSelect"> & { newFile?: ReactNode; children?: ReactNode }) {
+	const [open, setOpen] = useState(false);
+	const { owner, selectedId } = directory;
+	if (!selectedId) {
+		return (
+			<Page title="Files" parent={<OwnerCrumb owner={owner} />} place={{ kind: "owner", owner }}>
+				{newFile}
+				<FileDirectory {...directory} />
+			</Page>
+		);
+	}
+	return (
+		<Popover.Root open={open} onOpenChange={setOpen}>
+			<FileBreadcrumbContext value={<FileBreadcrumb owner={owner} />}>
+				{children}
+			</FileBreadcrumbContext>
+			<PopoverContent
+				aria-label="Files"
+				className="flex max-h-(--available-height) w-header-popover flex-col overflow-hidden rounded-xl"
+			>
+				<div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
+					<h2 className="truncate text-sm font-semibold">{ownerName(owner)} files</h2>
+					{newFile}
+				</div>
+				<div className="min-h-0 overflow-y-auto">
+					<FileDirectory {...directory} onSelect={() => setOpen(false)} />
+				</div>
+				<OwnerLink
+					owner={owner}
+					to={{ page: "files" }}
+					className="focus-ring shrink-0 border-t border-border px-4 py-2.5 text-sm font-medium hover:bg-hover"
+				>
+					All files
+				</OwnerLink>
+			</PopoverContent>
+		</Popover.Root>
+	);
+}
+
+function FileDirectory({
+	owner,
+	files,
+	createError,
+	selectedId,
+	now,
+	onSelect,
+}: FileDirectoryProps) {
+	return (
+		<>
+			{createError && (
+				<p role="alert" className="mx-4 mt-2 text-destructive-text text-xs">
+					{createError}
+				</p>
+			)}
+			{files !== "loading" && files !== "failed" && files.length === 0 ? (
+				<EmptyState
+					title={`No files from ${ownerName(owner)} yet`}
+					page={selectedId ? undefined : "fill"}
+					icon={<FileText strokeWidth={1.75} />}
+				>
+					Documents, slide decks and files shared in chats appear here.
+				</EmptyState>
+			) : (
+				<div className={cn("flex flex-col gap-5", selectedId ? "p-2" : "px-4 pt-4 pb-12")}>
+					{files === "failed" ? (
+						<EmptyState title="Could not load the files">{API_DID_NOT_ANSWER}</EmptyState>
+					) : files === "loading" ? (
+						<p role="status" className="px-2 py-1 text-sm text-muted-foreground">
+							Loading files…
+						</p>
+					) : (
+						byWhen(files, now).map((group) => (
+							<section key={group.label} aria-label={group.label} className="flex flex-col gap-0.5">
+								<h2 className="m-0 px-2 pb-1.5 font-medium text-subtle-foreground text-xs">
+									{group.label}
+								</h2>
+								<ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+									{group.files.map((file) => (
+										<li key={file.id}>
+											<ListedFileRow
+												owner={owner}
+												file={file}
+												selected={file.id === selectedId}
+												now={now}
+												onSelect={onSelect}
+											/>
+										</li>
+									))}
+								</ul>
+							</section>
+						))
+					)}
+				</div>
+			)}
+		</>
+	);
+}
+
+/** Written files open in the editor. Message attachments open at their download addresses. */
 function ListedFileRow({
 	owner,
 	file,
 	selected,
 	now,
+	onSelect,
 }: {
 	owner: ResourceOwner;
 	file: ListedFile;
 	selected: boolean;
 	now: Date;
+	onSelect?: () => void;
 }) {
 	return isMessageFile(file) ? (
-		<MessageFileRow file={file} now={now} />
+		<MessageFileRow file={file} now={now} onSelect={onSelect} />
 	) : (
-		<WrittenFileRow owner={owner} file={file} selected={selected} now={now} />
+		<WrittenFileRow owner={owner} file={file} selected={selected} now={now} onSelect={onSelect} />
 	);
 }
 
@@ -274,11 +320,13 @@ function WrittenFileRow({
 	file,
 	selected,
 	now,
+	onSelect,
 }: {
 	owner: ResourceOwner;
 	file: ListedWrittenFile;
 	selected: boolean;
 	now: Date;
+	onSelect?: () => void;
 }) {
 	const kind = FILE_KINDS[file.kind];
 	return (
@@ -293,6 +341,7 @@ function WrittenFileRow({
 					owner={owner}
 					to={{ page: "file", fileId: file.id }}
 					aria-current={selected ? "page" : undefined}
+					onClick={onSelect}
 				/>
 			}
 			icon={
@@ -315,13 +364,28 @@ function WrittenFileRow({
  * A file sent on a message: its name, size, who sent it and when. It opens
  * where the chat serves it, as the message's own link does.
  */
-function MessageFileRow({ file, now }: { file: ListedMessageFile; now: Date }) {
+function MessageFileRow({
+	file,
+	now,
+	onSelect,
+}: {
+	file: ListedMessageFile;
+	now: Date;
+	onSelect?: () => void;
+}) {
 	const author = file.author ?? (file.kind === "attachment" ? "Someone who left" : REMOVED_BOT);
 	return (
 		<FileRow
 			look="list"
 			className="focus-ring transition-colors hover:bg-message-hover"
-			render={<a href={chatFileUrl(file.chatId, file.id)} target="_blank" rel="noreferrer" />}
+			render={
+				<a
+					href={chatFileUrl(file.chatId, file.id)}
+					target="_blank"
+					rel="noreferrer"
+					onClick={onSelect}
+				/>
+			}
 			icon={
 				<IconTile size="md">
 					<Paperclip size={16} strokeWidth={1.75} />
@@ -354,6 +418,7 @@ export function FileStage({
 	onVersionChange: (version: number | undefined) => void;
 	onClose: CloseStage;
 }) {
+	const breadcrumb = useContext(FileBreadcrumbContext);
 	const shown = useFile(fileId, version);
 	const versions = useFileVersions(fileId);
 	const ownerFiles = useFiles(resourceProjectId(owner));
@@ -390,7 +455,13 @@ export function FileStage({
 	};
 	if (hidden || loadFailed) {
 		return (
-			<Stage label="File" icon={null} title="" onClose={onClose}>
+			<Stage
+				label="File"
+				navigation={breadcrumb}
+				icon={null}
+				title={breadcrumb && <FileSwitcher>File</FileSwitcher>}
+				onClose={onClose}
+			>
 				<EmptyState title={hidden ? "No such file here" : "Could not load file"}>
 					{hidden ? "It may have been removed or you may have lost access." : API_DID_NOT_ANSWER}
 				</EmptyState>
@@ -525,7 +596,7 @@ export interface Deletion {
  * versions, so the bar holds only what is used while writing.
  */
 export interface LiveEditingView {
-	hasChat: boolean;
+	openChat?: () => void;
 	/** The editor, shown in place of the file's content. */
 	editor: ReactNode;
 	/** Who else has the file open, first among its controls. */
@@ -611,7 +682,7 @@ export function FileStageView({
 			file={file}
 			editing={editing}
 			present={live?.present}
-			hasChat={live?.hasChat}
+			openChat={live?.openChat}
 			share={<FileShare title={file.title} owner={owner} link={link} exports={exports} />}
 			byline={
 				editing ? undefined : (
@@ -729,7 +800,7 @@ export function FileStageView({
 function FileStageFrame({
 	file,
 	editing,
-	hasChat,
+	openChat,
 	byline,
 	note,
 	primaryAction,
@@ -741,7 +812,7 @@ function FileStageFrame({
 }: {
 	file: ListedWrittenFile | undefined;
 	editing: boolean;
-	hasChat?: boolean;
+	openChat?: () => void;
 	byline?: ReactNode;
 	note?: ReactNode;
 	primaryAction: ReactNode;
@@ -751,40 +822,47 @@ function FileStageFrame({
 	onClose: CloseStage;
 	children: ReactNode;
 }) {
+	const breadcrumb = useContext(FileBreadcrumbContext);
 	const [fullScreen, setFullScreen] = useState(false);
 	const desktop = useMediaQuery(SIDE_BY_SIDE);
 	const Icon = file && FILE_KINDS[file.kind].Icon;
 	const showPresent = editing && file?.kind === "slides";
-	const showChat = fullScreen && hasChat;
+	const showChat = fullScreen && !!openChat;
 	const expandLabel = showChat ? "Show chat" : fullScreen ? "Exit full screen" : "Full screen";
 	const ExpandIcon = showChat ? MessageSquare : fullScreen ? Minimize2 : Maximize2;
+	const title = file?.title ?? (
+		<>
+			<span className="sr-only">File</span>
+			<FileSkeleton className="block h-3 w-28 max-w-full" />
+		</>
+	);
 	return (
 		<Stage
 			label={file?.title ?? "File"}
-			icon={<IconTile size="sm">{Icon && <Icon strokeWidth={2} />}</IconTile>}
-			title={
-				file?.title ?? (
-					<>
-						<span className="sr-only">File</span>
-						<FileSkeleton className="block h-3 w-28 max-w-full" />
-					</>
-				)
-			}
+			navigation={breadcrumb}
+			icon={!breadcrumb && <IconTile size="sm">{Icon && <Icon strokeWidth={2} />}</IconTile>}
+			title={breadcrumb ? <FileSwitcher title={file?.title}>{title}</FileSwitcher> : title}
 			byline={byline}
 			note={note}
 			fullScreen={{ on: desktop && fullScreen, onExit: () => setFullScreen(false) }}
-			actions={
+			toolbar={
 				<>
 					{primaryAction}
-					{showPresent && <PresentButton onClick={present} className="max-md:hidden" />}
-					<span className={cn("contents", showPresent && "max-md:hidden")}>{share}</span>
-					<span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-border-strong max-md:hidden" />
+					{showPresent && <PresentButton onClick={present} />}
+					{share}
+					<span
+						aria-hidden
+						className="flex-1 @4xl/stage-header:mx-1 @4xl/stage-header:h-4 @4xl/stage-header:w-px @4xl/stage-header:flex-none @4xl/stage-header:bg-border-strong"
+					/>
 					<Tooltip label={showChat ? "Exit full screen and show chat" : expandLabel}>
 						<button
 							type="button"
 							aria-label={expandLabel}
-							aria-pressed={hasChat ? undefined : fullScreen}
-							onClick={() => setFullScreen(!fullScreen)}
+							aria-pressed={openChat ? undefined : fullScreen}
+							onClick={() => {
+								if (showChat) openChat();
+								setFullScreen(!fullScreen);
+							}}
 							className={cn(
 								showChat
 									? buttonStyles({ variant: "secondary", size: "sm" })
@@ -801,28 +879,19 @@ function FileStageFrame({
 			}
 			onClose={onClose}
 		>
-			{showPresent && (
-				<div className="flex gap-2 pb-3 md:hidden">
-					<PresentButton onClick={present} className="flex-1 justify-center" />
-					<span className="flex flex-1 [&>*]:flex-1 [&>button]:justify-center">{share}</span>
-				</div>
-			)}
 			{children}
 		</Stage>
 	);
 }
 
 /** Starts presenting the deck, beside its Share, and drawn as Share is. */
-function PresentButton({ onClick, className }: { onClick?: Present; className?: string }) {
+function PresentButton({ onClick }: { onClick?: Present }) {
 	return (
 		<button
 			type="button"
 			disabled={!onClick}
 			onClick={onClick}
-			className={cn(
-				"focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded-sm border border-border-strong bg-chip px-2.5 font-medium text-foreground text-xs transition-colors enabled:hover:bg-hover disabled:text-disabled-foreground max-md:glass max-md:h-11 max-md:rounded-full max-md:border-0 max-md:px-3.5 max-md:active:bg-hover-strong",
-				className,
-			)}
+			className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded-sm border border-border-strong bg-chip px-2.5 font-medium text-foreground text-xs transition-colors enabled:hover:bg-hover disabled:text-disabled-foreground max-md:glass max-md:h-11 max-md:rounded-full max-md:border-0 max-md:px-3.5 max-md:active:bg-hover-strong"
 		>
 			<Play aria-hidden size={13} className="fill-current" />
 			Present

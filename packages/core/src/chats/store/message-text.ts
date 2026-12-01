@@ -97,7 +97,7 @@ export function describeAttachment(
 		fileEdit &&
 		file.size <= MAX_FILE_IMAGE_BYTES &&
 		Schema.is(fileImageTypeSchema)(file.contentType)
-			? `. To place this picture in the file, use ${FILE_EDIT_TOOL} with imageAttachment "${file.id}" in newText`
+			? `. To place this picture in the file, use ${FILE_EDIT_TOOL} with imageAttachment "${file.id}" in newText. Pass newText as an array; the object supplies the whole image, including the img tag in a slide`
 			: "";
 	return `[Attached ${file.name} (${file.contentType}, ${sizeOf(file.size)}) as file ${file.id}, ${reads}${embed}]`;
 }

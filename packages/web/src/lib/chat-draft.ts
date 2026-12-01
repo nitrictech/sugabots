@@ -22,6 +22,41 @@ export function useChatDraft(
 	return [draft, setDraft];
 }
 
+const fileDraftSchema = Schema.Struct({
+	text: Schema.String,
+	chatId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+});
+
+const readFileDraft = Schema.decodeUnknownOption(Schema.fromJsonString(fileDraftSchema));
+
+export function useFileChatDraft(memberId: string, fileId: string, defaultChatId: string | null) {
+	const oldKey = `sugabots-draft-file:${memberId}:${fileId}`;
+	const key = `sugabots-file-chat-draft:${memberId}:${fileId}`;
+	const [state, setState] = useState<typeof fileDraftSchema.Type>(() =>
+		Option.getOrElse(readFileDraft(read(key)), () => ({ text: read(oldKey) })),
+	);
+	const needsDestination = !!state.text && state.chatId === undefined;
+	const chatId = state.chatId === undefined ? defaultChatId : state.chatId;
+	useEffect(() => {
+		if (write(key, state.text.trim() ? JSON.stringify(state) : "")) write(oldKey, "");
+	}, [key, oldKey, state]);
+	function setDraft(update: SetStateAction<string>) {
+		setState((current) => {
+			const text = typeof update === "function" ? update(current.text) : update;
+			if (text === current.text) return current;
+			if (current.chatId !== undefined || current.text) return { ...current, text };
+			return { text, chatId: defaultChatId };
+		});
+	}
+	function chooseChat(id: string | null) {
+		setState((current) => ({ ...current, chatId: id }));
+	}
+	function followPostedChat(id: string) {
+		setState((current) => (current.text.trim() ? current : { ...current, chatId: id }));
+	}
+	return { draft: state.text, setDraft, chatId, chooseChat, followPostedChat, needsDestination };
+}
+
 /**
  * The message the unsent draft in the same chat answers, kept beside it as
  * `useChatDraft` keeps the draft. A stored value that no longer reads as a
@@ -91,15 +126,17 @@ function read(key: string): string {
 	}
 }
 
-function write(key: string, value: string): void {
+function write(key: string, value: string): boolean {
 	try {
 		if (value.trim()) {
 			localStorage.setItem(key, value);
 		} else {
 			localStorage.removeItem(key);
 		}
+		return true;
 	} catch {
 		// Storage can be off. The draft still lasts while the chat is open.
+		return false;
 	}
 }
 

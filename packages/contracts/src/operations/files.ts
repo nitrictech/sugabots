@@ -54,6 +54,11 @@ import { fileBytesSchema } from "./chat-reads.ts";
 import { uploadedBytesSchema } from "./chats.ts";
 import { OperationContract } from "./operation.ts";
 
+export const editImageAttachmentSchema = Schema.Struct({
+	imageAttachment: uuidSchema,
+	alt: fileContentSchema,
+});
+
 const fileId = uuidSchema.annotate({
 	description: "The file's id, from file_list or the write that made it",
 });
@@ -250,7 +255,7 @@ export const filesContracts = {
 	}),
 	"files.edit": OperationContract.make("files.edit", {
 		description:
-			'Change part of a file by replacing oldText with newText. Read the current source with file_read and quote a unique, exact passage as oldText, including HTML entities such as &nbsp; in a slide deck. To put an attached picture below a paragraph in a document, use newText: ["the original paragraph\\n\\n", {"imageAttachment":"the attached file ID","alt":"picture description"}]. The document or deck keeps the image itself. For a long read, find the passage with read_chat_file. If the file reports unreadable content, tell the member and leave it as it is.',
+			'Change part of a file by replacing oldText with newText. Read the current source with file_read and quote a unique, exact passage as oldText, including HTML entities such as &nbsp; in a slide deck. To embed a posted picture, pass newText as a JSON array. Each imageAttachment object inserts the whole image. For a document use ["the original paragraph\\n\\n", {"imageAttachment":"attached file ID","alt":"picture description"}]. To replace the contents of a slide image box use ["<p>", {"imageAttachment":"attached file ID","alt":"picture description"}, "</p>"]. Put any surrounding slide HTML in the string parts. For a long read, find the passage with read_chat_file. If the file reports unreadable content, tell the member and leave it as it is.',
 		input: Schema.Struct({
 			fileId,
 			baseVersion,
@@ -260,12 +265,7 @@ export const filesContracts = {
 			),
 			newText: Schema.Union([
 				fileContentSchema,
-				Schema.Array(
-					Schema.Union([
-						fileContentSchema,
-						Schema.Struct({ imageAttachment: uuidSchema, alt: fileContentSchema }),
-					]),
-				).check(
+				Schema.Array(Schema.Union([fileContentSchema, editImageAttachmentSchema])).check(
 					Schema.isMaxLength(2 * MAX_ATTACHMENTS_PER_MESSAGE + 1),
 					Schema.makeFilter(
 						(parts) =>

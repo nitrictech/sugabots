@@ -146,7 +146,7 @@ const createFile = fn();
 
 /**
  * A project's files, newest first under when each was last updated. One a bot
- * wrote shows its kind, version and who made it, and opens beside the list;
+ * wrote shows its kind, version and who made it, and opens in the editor;
  * one sent on a message shows its size and who sent it, and opens on its own.
  */
 export const List = meta.story({
@@ -183,7 +183,7 @@ export const List = meta.story({
 	},
 });
 
-/** One open beside the list, its row marked. */
+/** Browsing the project's files from an open document, with the current file marked. */
 export const ListWithOneOpen = meta.story({
 	render: () => (
 		<FileListView
@@ -204,14 +204,16 @@ export const ListWithOneOpen = meta.story({
 		</FileListView>
 	),
 	play: async ({ canvas, userEvent }) => {
-		await userEvent.click(canvas.getByRole("button", { name: "New file" }));
+		await expect(canvas.getByRole("heading", { name: "Risks" })).toBeVisible();
+		await userEvent.click(canvas.getByRole("button", { name: `${plan.title}, switch file` }));
+		const browser = within(await screen.findByRole("dialog", { name: "Files" }));
+		await userEvent.click(browser.getByRole("button", { name: "New file" }));
 		await userEvent.click(await screen.findByRole("menuitem", { name: "Slide deck" }));
 		await expect(createFile).toHaveBeenCalledWith("slides");
-		await expect(canvas.getByRole("link", { name: /Q4 outreach plan/ })).toHaveAttribute(
+		await expect(browser.getByRole("link", { name: /Q4 outreach plan/ })).toHaveAttribute(
 			"aria-current",
 			"page",
 		);
-		await expect(canvas.getByRole("heading", { name: "Risks" })).toBeVisible();
 	},
 });
 
@@ -526,7 +528,7 @@ export const DeckEditedLive = meta.story({
 	},
 });
 
-/** A deck opened beside the list, its row marked, at its current version, edited live. */
+/** Browsing files from a live deck and returning to its slide editor. */
 export const ListWithADeckOpen = meta.story({
 	beforeEach: DeckEditedLive.input.beforeEach,
 	render: () => (
@@ -539,11 +541,16 @@ export const ListWithADeckOpen = meta.story({
 			<DeckEditedLiveStage />
 		</FileListView>
 	),
-	play: async ({ canvas }) => {
-		await expect(canvas.getByRole("link", { name: /Q4 outreach review/ })).toHaveAttribute(
+	play: async ({ canvas, userEvent }) => {
+		await expect(canvas.queryByRole("link", { name: /Q4 outreach review/ })).toBeNull();
+		await userEvent.click(canvas.getByRole("button", { name: `${deck.title}, switch file` }));
+		const browser = within(await screen.findByRole("dialog", { name: "Files" }));
+		await expect(browser.getByRole("link", { name: /Q4 outreach review/ })).toHaveAttribute(
 			"aria-current",
 			"page",
 		);
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(screen.queryByRole("dialog", { name: "Files" })).toBeNull());
 		await expect(await canvas.findByRole("navigation", { name: "Slides" })).toBeVisible();
 	},
 });

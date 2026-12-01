@@ -9,13 +9,45 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { linear, pendingAnswer, sam, triager } from "@/api.test-support.tsx";
 import { client } from "@/client.test-support.ts";
 import { FakeRequest, stubAttachmentUploads } from "@/lib/attachment-upload.test-support.ts";
-import { useChatDraft, useReplyDraft } from "@/lib/chat-draft.ts";
+import { useChatDraft, useFileChatDraft, useReplyDraft } from "@/lib/chat-draft.ts";
 import { useComposerAttachments } from "@/lib/composer-attachments.ts";
 import { InRoute } from "@/lib/route.test-support.tsx";
 import { useChatRecipients } from "./chat-recipients.ts";
 import { useMessageSending } from "./message-sending.ts";
 
 vi.mock("@/api.ts", () => import("@/client.test-support.ts"));
+
+describe("file chat drafts", () => {
+	it.each(["chat-b", null])("restores the draft addressed to %s", (destination) => {
+		const open = () => renderHook(() => useFileChatDraft(sam.id, "file-1", "chat-a"));
+		const first = open();
+		act(() => first.result.current.chooseChat(destination));
+		act(() => first.result.current.setDraft("Edit the title"));
+		act(() => first.result.current.followPostedChat("other-chat"));
+		first.unmount();
+		const reopened = open();
+		expect(reopened.result.current).toMatchObject({
+			draft: "Edit the title",
+			chatId: destination,
+			needsDestination: false,
+		});
+		act(() => reopened.result.current.setDraft(""));
+		reopened.unmount();
+		expect(open().result.current.chatId).toBe("chat-a");
+	});
+
+	it("keeps a legacy draft pending until the member chooses its chat", () => {
+		localStorage.setItem(`sugabots-draft-file:${sam.id}:legacy-file`, "Existing draft");
+		const { result } = renderHook(() => useFileChatDraft(sam.id, "legacy-file", "chat-a"));
+		expect(result.current).toMatchObject({ draft: "Existing draft", needsDestination: true });
+		act(() => result.current.chooseChat(null));
+		expect(result.current).toMatchObject({
+			draft: "Existing draft",
+			chatId: null,
+			needsDestination: false,
+		});
+	});
+});
 
 const chatId = "0199a3a0-0000-7000-8000-0000000000e1";
 

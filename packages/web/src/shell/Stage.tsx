@@ -63,11 +63,13 @@ export function StageClose({ onClose }: { onClose: () => void }) {
  */
 export function Stage({
 	label,
+	navigation,
 	icon,
 	title,
 	byline,
 	note,
 	actions,
+	toolbar,
 	fullScreen,
 	parent,
 	onClose,
@@ -75,6 +77,7 @@ export function Stage({
 }: {
 	/** Its name, as assistive technology announces it. */
 	label: string;
+	navigation?: ReactNode;
 	/** An `IconTile`, or another mark of what is shown. */
 	icon: ReactNode;
 	title: ReactNode;
@@ -86,6 +89,8 @@ export function Stage({
 	fullScreen?: { on: boolean; onExit: () => void };
 	/** Controls for what is shown, before Close. */
 	actions?: ReactNode;
+	/** File editing controls that move below the title when the pane is narrow. */
+	toolbar?: ReactNode;
 	/** The view this one was opened from, when it is one level inside another. */
 	parent?: StageParent;
 	onClose: CloseStage;
@@ -99,13 +104,20 @@ export function Stage({
 	return (
 		<section
 			aria-label={label}
+			data-full-screen={fullScreen?.on || undefined}
 			{...keys}
 			className={cn(
-				"flex min-h-0 min-w-0 flex-1 flex-col bg-background outline-none max-md:absolute max-md:inset-0 max-md:z-40",
+				"group/stage flex min-h-0 min-w-0 flex-1 flex-col bg-background outline-none max-md:absolute max-md:inset-0 max-md:z-40",
 				fullScreen?.on && "md:fixed md:inset-0 md:z-40",
 			)}
 		>
-			<header className="flex h-14 shrink-0 items-center gap-2 border-border border-b pr-3 pl-4 max-md:h-auto max-md:border-b-0 max-md:px-4 max-md:pt-safe-or-3 max-md:pb-2">
+			<header
+				className={cn(
+					"@container/stage-header flex shrink-0 items-center gap-x-2 border-border border-b pr-3 pl-4 max-md:border-b-0 max-md:px-4 max-md:pt-safe-or-3 max-md:pb-2",
+					toolbar ? "min-h-14 flex-wrap" : "h-14 max-md:h-auto",
+					navigation && "md:pl-6",
+				)}
+			>
 				{parent && <StageBack parent={parent} />}
 				{/* On a phone it covers the page it was opened from, so it goes back to it, as a phone's pages do. */}
 				{!parent && (
@@ -115,8 +127,15 @@ export function Stage({
 						className="md:hidden"
 					/>
 				)}
+				{navigation}
 				{!parent && <span className="contents max-md:hidden">{icon}</span>}
-				<div className="flex min-w-0 flex-1 flex-col pl-1 leading-snug">
+				<div
+					className={cn(
+						"flex min-w-0 flex-1 flex-col justify-center leading-snug",
+						!navigation && "pl-1",
+						toolbar && "min-h-11",
+					)}
+				>
 					<div className="flex min-w-0 items-baseline gap-2.5">
 						<h2 className="m-0 truncate font-medium text-sm text-foreground max-md:font-semibold max-md:text-base">
 							{title}
@@ -126,7 +145,16 @@ export function Stage({
 					{byline && <p className="m-0 truncate text-subtle-foreground text-xs">{byline}</p>}
 				</div>
 				{actions}
-				<StageClose onClose={() => onClose()} />
+				<div
+					className={
+						toolbar
+							? "flex w-full flex-wrap items-center gap-2 pb-2 @4xl/stage-header:contents"
+							: "contents"
+					}
+				>
+					{toolbar}
+					<StageClose onClose={() => onClose()} />
+				</div>
 			</header>
 			<div className="flex min-h-0 flex-1 flex-col px-6 pt-4 pb-6 max-md:px-3 max-md:pb-tab-bar-offset-3">
 				<StageFullScreen value={fullScreen?.on ?? false}>{children}</StageFullScreen>

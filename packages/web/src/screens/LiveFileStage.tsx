@@ -7,12 +7,13 @@ import {
 } from "@sugabots/contracts";
 import { readFileNameChanged } from "@sugabots/contracts/live-document";
 import { useQueryClient } from "@tanstack/react-query";
+import { cn } from "cn";
 import { FileType, MessageSquare, Presentation, Printer } from "lucide-react";
 import { type ComponentType, useCallback, useEffect, useState } from "react";
+import { useFileChatDraft } from "@/lib/chat-draft.ts";
 import { useProjectChats } from "@/lib/chats.ts";
 import { useComposerAttachments } from "@/lib/composer-attachments.ts";
 import { downloadPdf, downloadPowerPoint, downloadWord, fileKey, filesKey } from "@/lib/files.ts";
-import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import {
 	ownerName,
 	type ResourceOwner,
@@ -47,6 +48,8 @@ interface LiveFileStageProps {
 	onClose: CloseStage;
 	deletion: Deletion | undefined;
 }
+
+const MIN_EDITOR_AND_CHAT_WIDTH_PX = 896;
 
 /**
  * A file members edit live opened large at its current version, edited
@@ -112,16 +115,23 @@ export function LiveFileStageView({
 		leadBot,
 	});
 	const queries = useQueryClient();
-	const desktop = useMediaQuery(SIDE_BY_SIDE);
-	const [phoneChatOpen, setPhoneChatOpen] = useState(false);
-	const chatOpen = desktop || phoneChatOpen;
-	const [draft, setDraft] = useState("");
-	const [chosenChat, chooseChat] = useState<string | null>();
-	const chatId =
-		chosenChat !== undefined ? chosenChat : (besideChatId ?? file.lastEditChatId ?? null);
+	const [chatFitsBeside, setChatFitsBeside] = useState(false);
+	const measureEditor = useCallback((pane: HTMLDivElement | null) => {
+		if (!pane) return;
+		const measure = () => setChatFitsBeside(pane.clientWidth >= MIN_EDITOR_AND_CHAT_WIDTH_PX);
+		measure();
+		const observer = new ResizeObserver(measure);
+		observer.observe(pane);
+		return () => observer.disconnect();
+	}, []);
+	const [compactChatOpen, setCompactChatOpen] = useState(false);
+	const chatOpen = chatFitsBeside || compactChatOpen;
+	const { draft, setDraft, chatId, chooseChat, followPostedChat, needsDestination } =
+		useFileChatDraft(as.id, file.id, file.chatId ?? besideChatId ?? file.lastEditChatId ?? null);
+	const chooseDraftDestination = file.chatId === null && needsDestination;
 	function posted(id: string) {
 		if (file.chatId === null) {
-			chooseChat(id);
+			followPostedChat(id);
 			queries.setQueryData<WrittenFile>(
 				fileKey(file.id),
 				(cached) => cached && { ...cached, lastEditChatId: id },
@@ -146,11 +156,13 @@ export function LiveFileStageView({
 		chatOpen,
 		onPosted: (id: string) => {
 			posted(id);
-			if (!desktop) setPhoneChatOpen(true);
+			if (!chatFitsBeside) setCompactChatOpen(true);
 		},
 	};
 	const attachments = useComposerAttachments(
-		joined?.state === "open" && !joined.readOnly && bot ? bot.chatId : undefined,
+		joined?.state === "open" && !joined.readOnly && bot && !chooseDraftDestination
+			? bot.chatId
+			: undefined,
 	);
 	// A function kept in state is set with one that returns it, or React would call it.
 	const [importFile, setImportFile] = useState<FileImport>();
@@ -185,50 +197,63 @@ export function LiveFileStageView({
 		<FileStageView
 			{...view}
 			live={{
-				hasChat: Boolean(panelBot),
+				openChat: panelBot ? () => setCompactChatOpen(true) : undefined,
 				editor: (
-					<div className="@container flex min-h-0 min-w-0 flex-1">
-						<div className="flex min-h-0 min-w-0 flex-1 flex-col-reverse gap-2 @4xl:flex-row">
-							{chatOpen && panelBot && (
-								<FileChatPanel
-									file={file}
-									owner={owner}
-									bot={panelBot}
-									readOnly={joined.readOnly}
-									attachments={attachments}
-									memberId={as.id}
-									draft={draft}
-									onDraftChange={setDraft}
-									besideChatId={besideChatId}
-									onChooseChat={chooseChat}
-									onPosted={posted}
-								/>
+					<div
+						ref={measureEditor}
+						data-file-chat={panelBot ? "" : undefined}
+						className="@container flex min-h-0 min-w-0 flex-1 gap-2"
+					>
+						{chatOpen && panelBot && (
+							<FileChatPanel
+								file={file}
+								owner={owner}
+								bot={panelBot}
+								readOnly={joined.readOnly}
+								besideEditor={chatFitsBeside}
+								attachments={attachments}
+								memberId={as.id}
+								draft={draft}
+								needsDestination={chooseDraftDestination}
+								onDraftChange={setDraft}
+								besideChatId={besideChatId}
+								onChooseChat={chooseChat}
+								onPosted={posted}
+							/>
+						)}
+						<div
+							className={cn(
+								"flex min-h-0 min-w-0 flex-1 flex-col",
+								panelBot &&
+									!chatFitsBeside &&
+									compactChatOpen &&
+									"hidden group-data-[full-screen]/stage:flex",
 							)}
-							<div className="flex min-h-0 min-w-0 flex-1 flex-col">
-								<Editor
-									key={joined.readOnly ? "reader" : "editor"}
-									joined={joined}
-									title={file.title}
-									as={as}
-									bot={joined.readOnly ? undefined : bot}
-									onImport={onImport}
-									onPresent={onPresent}
-									presenceSlot={presenceSlot}
-									statusSlot={statusSlot}
-								/>
-							</div>
+						>
+							<Editor
+								key={joined.readOnly ? "reader" : "editor"}
+								joined={joined}
+								title={file.title}
+								as={as}
+								bot={joined.readOnly ? undefined : bot}
+								onImport={onImport}
+								onPresent={onPresent}
+								presenceSlot={presenceSlot}
+								statusSlot={statusSlot}
+							/>
 						</div>
 					</div>
 				),
 				presence: (
 					<>
 						<span ref={setPresenceSlot} className="flex items-center gap-2" />
-						{panelBot && !desktop && (
+						{panelBot && !chatFitsBeside && (
 							<Button
 								size="sm"
 								variant={chatOpen ? "muted" : "secondary"}
 								aria-expanded={chatOpen}
-								onClick={() => setPhoneChatOpen(!phoneChatOpen)}
+								className="group-data-[full-screen]/stage:hidden"
+								onClick={() => setCompactChatOpen(!compactChatOpen)}
 							>
 								<MessageSquare aria-hidden />
 								{chatOpen ? "Hide chat" : "Chat"}

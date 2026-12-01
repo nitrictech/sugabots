@@ -133,6 +133,7 @@
 		"effect": "catalog:",
 		"fast-json-stable-stringify": "2.1.0",
 		"fontkit": "^3.0.0",
+		"htmlparser2": "^10.1.0",
 		"image-size": "^1.2.1",
 		"jszip": "^3.10.2",
 		"linkedom": "^0.18.15",

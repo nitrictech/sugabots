@@ -163,7 +163,7 @@ export interface Interface {
 	 * that text changed. Only what it changed is written. Every block it left
 	 * as it was stays as the document holds it, even where its text can't
 	 * say all of that, and what members are typing elsewhere is kept. A
-	 * `change` returning `undefined` changes nothing. `undefined` if the file
+	 * change with undefined content changes nothing. `undefined` if the file
 	 * has no live document, as for `textForBots`.
 	 *
 	 * A change made in the turn answering an edit request for this file, as the message the turn was asked with or one of its steers,
@@ -177,14 +177,19 @@ export interface Interface {
 	 * lose, and `FileContentTooLarge` for a change that would take its text
 	 * past the most a file holds.
 	 */
-	readonly rewrite: <P, F, X>(
+	readonly rewrite: <P, F, X, E>(
 		canChange: CanChangeFile<P, F>,
 		approved: Approved<P, X, [F], "files.write" | "files.edit">,
-		change: (text: string) => string | undefined,
+		change: (text: string) => Effect.Effect<PreparedRewrite<E>, E>,
 		renaming: boolean,
 	) => Effect.Effect<
 		Rewritten | undefined,
-		FileStale | SuggestionBlocked | DeckHtmlRefused | LiveDocumentUnreadable | FileContentTooLarge
+		| E
+		| FileStale
+		| SuggestionBlocked
+		| DeckHtmlRefused
+		| LiveDocumentUnreadable
+		| FileContentTooLarge
 	>;
 }
 
@@ -602,17 +607,27 @@ export const make = Effect.gen(function* () {
 					const unique = yield* ids.next;
 					const revision =
 						"baseRevision" in approved.input ? approved.input.baseRevision : undefined;
-					if (revision !== undefined) {
-						const current = read(document, found.kind);
-						if (
-							current.outcome !== "notADeck" &&
-							contentRevision(textWithoutSuggestions(current.content)) !== revision
-						)
-							return yield* new FileStale({ currentVersion: approved.input.baseVersion ?? 1 });
-					}
-					const rewriting = rewriteIn(document, found.kind, author, unique, change, renaming);
+					const live = read(document, found.kind);
+					if (live.outcome === "notADeck") return yield* refusalFor("notADeck");
+					const text = textWithoutSuggestions(live.content);
+					if (revision !== undefined && contentRevision(text) !== revision)
+						return yield* new FileStale({ currentVersion: approved.input.baseVersion ?? 1 });
+					const prepared = yield* change(text);
+					if (prepared.content === undefined) return { outcome: "unchanged" as const, text };
+					if (live.outcome === "partly") return yield* refusalFor("partlyReadable");
+					const rewriting = rewriteIn(
+						document,
+						found.kind,
+						author,
+						unique,
+						live.content,
+						text,
+						prepared.content,
+						renaming,
+					);
 					if ("refused" in rewriting) return yield* refusalFor(rewriting.refused);
 					if (rewriting.outcome !== "unchanged") {
+						yield* prepared.keepImages;
 						yield* publish(found.id, document, author);
 						yield* Effect.forkIn(hideBotLater(found.id), layerScope);
 					}
@@ -671,6 +686,11 @@ export interface Participant {
 	readonly leave: () => void;
 }
 
+export interface PreparedRewrite<E> {
+	readonly content: string | undefined;
+	readonly keepImages: Effect.Effect<void, E>;
+}
+
 /**
  * What `rewrite` did, with the live document's text after it: `written`
  * into the document; `suggested` to the members in it, so the document
@@ -727,7 +747,7 @@ const opened = (kind: LiveFileKind, text: string): Effect.Effect<Node, DeckHtmlU
 	});
 
 /**
- * `change` made to `document`, a live document of `kind`, by `author`, as
+ * Apply `wanted` to `document`, a live document of `kind`, by `author`, as
  * `rewrite` says: as a suggestion with an id made from `unique` when the
  * author's turn answers an edit request recorded for this file, which is then
  * marked answered. Changes nothing when the change is refused.
@@ -737,20 +757,15 @@ function rewriteIn(
 	kind: LiveFileKind,
 	author: Author,
 	unique: string,
-	change: (text: string) => string | undefined,
+	live: Node,
+	text: string,
+	wanted: string,
 	renaming: boolean,
 ): Rewritten | { readonly refused: Refusal } {
-	const live = read(document, kind);
-	if (live.outcome === "notADeck") return { refused: "notADeck" };
-	const text = textWithoutSuggestions(live.content);
-	const wanted = change(text);
-	if (wanted === undefined) return { outcome: "unchanged", text };
-	// Writing what could be read back would write over what could not.
-	if (live.outcome === "partly") return { refused: "partlyReadable" };
 	const request = author.answering.length > 0;
 	if (request && renaming) return { refused: "title" };
 	const after = changedTo(
-		live.content,
+		live,
 		wanted,
 		request
 			? {

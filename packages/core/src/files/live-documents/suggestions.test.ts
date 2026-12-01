@@ -468,6 +468,16 @@ function expectSettled(after: Node, wanted: string, live: Node) {
 describe("a bot's suggestion in a live deck", () => {
 	const live = deck(GOALS + RISKS);
 
+	it("allows a title change beside an already saved broken image", () => {
+		const broken = GOALS.replace(
+			"On track",
+			'<img alt="Console" data-address="&lt;img data-address=">',
+		);
+		const original = deck(broken);
+		const renamed = broken.replace("<h2>Goals</h2>", "<h2>Launch goals</h2>");
+		expectSettled(suggested(original, renamed), renamed, original);
+	});
+
 	it("rewords a box as a suggestion, leaving every box where it is", () => {
 		const after = suggested(live, (GOALS + RISKS).replace("Ship on Friday", "Ship on Monday"));
 

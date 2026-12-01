@@ -1,14 +1,19 @@
 import { randomUUID } from "node:crypto";
+import { applySuggestions } from "@handlewithcare/prosemirror-suggest-changes";
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from "@hocuspocus/provider";
 import type { FileWriteOutcome, LiveEditorBuiltFor } from "@sugabots/contracts";
-import { deckFromHtml, htmlOfDeck } from "@sugabots/contracts/deck-html";
+import { DECK_SCHEMA, deckFromHtml, htmlOfDeck } from "@sugabots/contracts/deck-html";
 import {
 	type EditRequest,
 	LIVE_DOCUMENT_SCHEMA,
 	readFileNameChanged,
+	suggestionsAsAttributes,
+	suggestionsFromAttributes,
 	writeEditRequest,
 } from "@sugabots/contracts/live-document";
 import type { InputOf } from "@sugabots/contracts/operations";
+import { EditorState } from "@tiptap/pm/state";
+import { prosemirrorToYXmlFragment, yXmlFragmentToProseMirrorRootNode } from "@tiptap/y-tiptap";
 import { eq, sql } from "drizzle-orm";
 import { Effect, Exit, Scope, Stream } from "effect";
 import JSZip from "jszip";
@@ -60,6 +65,11 @@ const DOCUMENT_EDITOR = { schema: LIVE_DOCUMENT_SCHEMA, kind: "markdown" } as co
 
 /** What the web app's editor of a deck says it was built for. */
 const DECK_EDITOR = { schema: LIVE_DOCUMENT_SCHEMA, kind: "slides" } as const;
+
+const LAUNCH_PNG = Buffer.from(
+	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+	"base64",
+);
 
 /** `slides`, each a slide's HTML, as a deck's HTML is written. */
 const deckOf = (...slides: string[]) => htmlOfDeck(deckFromHtml(slides.join("\n"), readHtml));
@@ -207,6 +217,26 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 	/** A deck the bot made in the chat, holding `content`, at its first version. */
 	const seedDeck = (content: string) =>
 		runOnPostgres(Files.seedWrittenFile(by, { kind: "slides", title: "Launch review", content }));
+
+	const uploadPicture = async () =>
+		registry.call(await signedIn(editorId), "chats.uploadFile", {
+			chatId: by.chatId,
+			name: "launch.png",
+			type: "image/png",
+			content: Stream.make(LAUNCH_PNG),
+		});
+
+	const attachToRequest = (fileId: string) =>
+		runOnPostgres(
+			ChatFileStore.Service.use((files) =>
+				files.attach({
+					chatId: by.chatId,
+					uploaderId: editorId,
+					messageId: triggerMessageId,
+					fileIds: [fileId],
+				}),
+			).pipe(Effect.provide(ChatFileStore.layer)),
+		);
 
 	const authenticate = (id: string) =>
 		runOnPostgres(
@@ -388,16 +418,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		const kim = await kimJoins(made.id);
 		await askFromInside(kim, triggerMessageId);
 		const who = await signedIn(editorId);
-		const png = Buffer.from(
-			"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
-			"base64",
-		);
-		const picture = await registry.call(who, "chats.uploadFile", {
-			chatId: by.chatId,
-			name: "launch.png",
-			type: "image/png",
-			content: Stream.make(png),
-		});
+		const picture = await uploadPicture();
 		const edit = await allowedChange("files.edit", {
 			fileId: made.id,
 			baseVersion: 1,
@@ -405,16 +426,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			newText: [`${paragraph}\n\n`, { imageAttachment: picture.id, alt: "Launch photo" }],
 		});
 		await expect(edit()).rejects.toMatchObject({ _tag: "ChatFileNotFound" });
-		await runOnPostgres(
-			ChatFileStore.Service.use((files) =>
-				files.attach({
-					chatId: by.chatId,
-					uploaderId: editorId,
-					messageId: triggerMessageId,
-					fileIds: [picture.id],
-				}),
-			).pipe(Effect.provide(ChatFileStore.layer)),
-		);
+		await attachToRequest(picture.id);
 		expect(await edit()).toMatchObject({ status: "suggested" });
 		const blocks = kim.document.getXmlFragment("default");
 		await until(() => blocks.length === 2);
@@ -429,7 +441,9 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			fileId: made.id,
 			imageId: address.split("/").at(-1) ?? "",
 		});
-		expect(Buffer.concat(await Effect.runPromise(Stream.runCollect(kept.stream)))).toEqual(png);
+		expect(Buffer.concat(await Effect.runPromise(Stream.runCollect(kept.stream)))).toEqual(
+			LAUNCH_PNG,
+		);
 		expect(await edit()).toMatchObject({ status: "suggested" });
 		expect(blocks.length).toBe(2);
 		expect(await botReads(made.id)).toMatchObject({ version: 1, content: paragraph });
@@ -438,7 +452,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		const word = await registry.call(who, "files.downloadWord", { fileId: made.id });
 		const zip = await JSZip.loadAsync(word.bytes);
 		const [embedded] = zip.file(/^word\/media\/.*\.png$/);
-		expect(await embedded?.async("nodebuffer")).toEqual(png);
+		expect(await embedded?.async("nodebuffer")).toEqual(LAUNCH_PNG);
 		kim.destroy();
 	});
 
@@ -1212,6 +1226,88 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			const made = await seedDeck(WRITTEN);
 			return { made, kim: await kimJoinsDeck(made.id) };
 		};
+
+		it.each(["structured", "in a slide image box", "in its paragraph"] as const)(
+			"embeds a posted picture %s",
+			async (placement) => {
+				const paragraph = "<p>Picture goes here</p>";
+				const originalDeck = deckOf(
+					slideOf("title", ["title", "<h1>Launch review</h1>"], ["image", paragraph]),
+				);
+				const made = await seedDeck(originalDeck);
+				const kim = await kimJoinsDeck(made.id);
+				onTestFinished(() => kim.destroy());
+				await askFromInside(kim, triggerMessageId);
+				const at = originalDeck.indexOf(paragraph);
+				const box = originalDeck.slice(
+					originalDeck.lastIndexOf("<div", at),
+					originalDeck.indexOf("</div>", at) + 6,
+				);
+				const block = placement === "in a slide image box" ? box : paragraph;
+				const [before, after] = block.split("Picture goes here");
+				if (before === undefined || after === undefined)
+					throw new Error("Missing test picture placeholder");
+				const who = await signedIn(editorId);
+				const picture = await uploadPicture();
+				const image = { imageAttachment: picture.id, alt: "Console & controllers" };
+				const edit = async (newText: InputOf<"files.edit">["newText"]) =>
+					(
+						await allowedChange("files.edit", {
+							fileId: made.id,
+							baseVersion: 1,
+							oldText: block,
+							newText,
+						})
+					)();
+				const insideAddress = ['<img alt="Handheld console" data-address="', image, '">'];
+				const shared = kim.document.getXmlFragment("default");
+				const original = shared.toString();
+				const replacement =
+					placement === "structured"
+						? [before, image, after]
+						: before + JSON.stringify([image]).replaceAll("&", "&amp;") + after;
+				await expect(edit(replacement)).rejects.toMatchObject({ _tag: "ChatFileNotFound" });
+				await attachToRequest(picture.id);
+				for (const malformed of [
+					`${before}${JSON.stringify(insideAddress)}${after}`,
+					[`${before}<img data-address="`, image, `" alt="Handheld console">${after}`],
+					`${before}Photo: ${JSON.stringify([image])}${after}`,
+					[`${before}Photo<!--`, image, `-->${after}`],
+					[`${before}<img data-address="prefix`, image, `">${after}`],
+				]) {
+					await expect(edit(malformed)).rejects.toMatchObject({
+						_tag: "DeckHtmlRefused",
+						reason: "imagePlacement",
+					});
+				}
+				expect(shared.toString()).toBe(original);
+				expect(await edit(replacement)).toMatchObject({ status: "suggested" });
+				const pictures = () => elementsIn(shared).filter((element) => element.nodeName === "image");
+				await until(() => shared.toString() !== original);
+				expect(shared.toString()).not.toContain('"imageAttachment"');
+				expect(pictures()).toHaveLength(1);
+				const [placed] = pictures();
+				expect(placed?.getAttribute("alt")).toBe(image.alt);
+				const address = String(placed?.getAttribute("src"));
+				expect(address).toMatch(new RegExp(`^/api/files/${made.id}/images/[a-f0-9]{64}$`));
+				expect(await botReads(made.id)).toMatchObject({ content: originalDeck, version: 1 });
+				const doc = suggestionsFromAttributes(
+					yXmlFragmentToProseMirrorRootNode(shared, DECK_SCHEMA),
+				);
+				expect(
+					applySuggestions(EditorState.create({ doc }), (transaction) =>
+						prosemirrorToYXmlFragment(suggestionsAsAttributes(transaction.doc), shared),
+					),
+				).toBe(true);
+				await reachedServer(kim);
+				expect((await botReads(made.id)).content).toContain(address);
+				const deck = await registry.call(who, "files.downloadPowerPoint", { fileId: made.id });
+				const zip = await JSZip.loadAsync(deck.bytes);
+				const media = zip.file(/^ppt\/media\/.*\.png$/);
+				expect(media).toHaveLength(1);
+				expect(await media[0]?.async("nodebuffer")).toEqual(LAUNCH_PNG);
+			},
+		);
 
 		it("writes a bot's edit to a deck into its live document, keeping the version as the live deck's text", async () => {
 			const made = await seedDeck(LAUNCH_REVIEW);
