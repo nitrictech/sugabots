@@ -34,8 +34,10 @@ export function ChatLog({
 	/** Whether the header sits over the log from a tablet up, so the first message starts clear of it. */
 	underHeader?: boolean;
 	/**
-	 * What stays at the foot of the log, such as the composer, with no
-	 * background of its own: the messages scroll on under it.
+	 * What stays at the foot of the log, such as the composer. From a tablet
+	 * up it has the page's background, which the messages fade into just above
+	 * it, so none shows under the composer or the line beneath it. On a phone
+	 * it has none, as the messages scroll on under it and the tabs.
 	 */
 	footer?: ReactNode;
 	children: ReactNode;
@@ -78,7 +80,11 @@ export function ChatLog({
 				{messages.isSuccess && !messages.hasNextPage && intro}
 				{children}
 			</div>
-			{footer && <div className="sticky bottom-0 z-10 shrink-0">{footer}</div>}
+			{footer && (
+				<div className="sticky bottom-0 z-10 shrink-0 md:bg-background md:before:pointer-events-none md:before:absolute md:before:inset-x-0 md:before:bottom-full md:before:h-4 md:before:bg-linear-to-t md:before:from-background">
+					{footer}
+				</div>
+			)}
 		</div>
 	);
 }
