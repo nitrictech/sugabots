@@ -177,11 +177,10 @@ const eventPayloadSchemas = {
 	/** One of the member's tabs says what it is looking at, so their other tabs hold back notifications about it. */
 	presence: presenceSchema,
 	/**
-	 * The first event on a stream that resumes from nowhere, sent once
-	 * the server knows where in the stream it starts: everything after it
-	 * follows. A client fetches its view over REST on hearing it, holding the
-	 * events after it until that view arrives, so a change between its first
-	 * fetch and the stream starting is not lost.
+	 * Marks where live events begin when the client has no resume point or
+	 * replay ends with events the client cannot hear. Its cursor lets the
+	 * client resume from there. The client fetches its view over REST and
+	 * holds the events after `ready` until that view arrives.
 	 */
 	ready: nothing,
 	/**
@@ -200,12 +199,13 @@ type KnownEventType = keyof EventPayloadSchemas;
 const RESET_EVENT_TYPE = "reset" satisfies KnownEventType;
 
 /**
- * State changes. Written to the `event` table, and their `seq` is the SSE `id`,
- * so a client that reconnects with `Last-Event-ID` gets every one it missed.
+ * State changes, and notifications. Written to the `event` table, and their
+ * `seq` is the SSE `id`, so a client that reconnects with `Last-Event-ID` gets
+ * every one it missed. A notification is stored in the transaction that
+ * records it sent, so it is published once however many processes try.
  *
- * Every other type (a reply's delta, somebody typing, a notification,
- * presence) only matters while it is happening: it is sent to live
- * subscribers only and carries no `id`, which per the SSE spec does not
+ * Every other type (a reply's delta, somebody typing, presence) only matters
+ * while it is happening: it is sent to live subscribers only and carries no `id`, which per the SSE spec does not
  * advance the client's last-event-id. A delta lost to a disconnect is
  * recovered from the message row a running turn saves every second, not from
  * a replay.
@@ -230,6 +230,7 @@ const durableEventTypeSchema = Schema.Literals([
 	"reach.changed",
 	"member.changed",
 	"session.ended",
+	"notification",
 	"approvals.changed",
 ] satisfies KnownEventType[]);
 

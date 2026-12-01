@@ -1,8 +1,9 @@
 import type { DurableEventType, EventStream, StreamEvent } from "@sugabots/contracts";
 import type { CommittedEvent } from "./outbox.ts";
-import type { EventStore } from "./store.ts";
+import { EventStore } from "./store.ts";
 
 interface MemoryRow extends EventStore.Stored {
+	event: StreamEvent & { type: DurableEventType };
 	stream: EventStream;
 	createdAt: Date;
 }
@@ -28,6 +29,22 @@ export function inMemoryEventStore({
 }: InMemoryOptions = {}): InMemoryEventStore {
 	const rows: MemoryRow[] = [];
 	let next = 0;
+	const prunedThrough = new Map<EventStream, number>();
+
+	const following = (feeds: ReadonlyArray<EventStore.Feed>, limit: number, through?: number) =>
+		rows
+			.filter(
+				(row) =>
+					(through === undefined || row.seq <= through) &&
+					feeds.some(
+						(feed) =>
+							feed.stream === row.stream &&
+							row.seq > feed.since &&
+							(feed.types === undefined || feed.types.includes(row.event.type)),
+					),
+			)
+			.slice(0, limit)
+			.map(({ seq, stream, event }) => ({ seq, stream, event }));
 
 	return {
 		record(stream, event) {
@@ -44,29 +61,51 @@ export function inMemoryEventStore({
 		},
 
 		async following(feeds, limit) {
-			return rows
-				.filter((row) =>
-					feeds.some(
-						(feed) =>
-							feed.stream === row.stream &&
-							row.seq > feed.since &&
-							(feed.types === undefined || feed.types.some((type) => type === row.event.type)),
-					),
-				)
-				.slice(0, limit)
-				.map(({ seq, stream, event }) => ({ seq, stream, event }));
+			return following(feeds, limit);
 		},
 
-		async latest(stream) {
-			return rows.filter((row) => row.stream === stream).at(-1)?.seq ?? 0;
+		async latest(streams) {
+			return new Map(
+				streams.map((stream) => [
+					stream,
+					rows.findLast(
+						(row) => row.stream === stream && row.seq >= (prunedThrough.get(stream) ?? 0),
+					)?.seq ?? EventStore.buildEmptyCursor(stream, next),
+				]),
+			);
 		},
 
-		async has(stream, seq) {
-			return rows.some((row) => row.stream === stream && row.seq === seq);
+		async replayPage(page, limit) {
+			if ("feed" in page) {
+				return page.feed.since < (prunedThrough.get(page.feed.stream) ?? 0)
+					? undefined
+					: following([page.feed], limit, page.through);
+			}
+			const { stream, cursor, through } = page;
+			const position = EventStore.afterCursor(cursor);
+			const boundary = prunedThrough.get(stream) ?? 0;
+			if (position < boundary) return undefined;
+			const retained =
+				typeof cursor === "string"
+					? cursor === EventStore.buildEmptyCursor(stream, position) &&
+						position <= next &&
+						!rows.some((row) => row.stream === stream && row.seq >= boundary && row.seq <= position)
+					: rows.some((row) => row.seq === cursor && row.stream === stream);
+			if (!retained) return undefined;
+			const replay = following(
+				[{ stream, since: position }],
+				EventStore.MAX_REPLAY_EVENTS + 1,
+				through,
+			);
+			return replay.length > EventStore.MAX_REPLAY_EVENTS ? undefined : replay.slice(0, limit);
 		},
 
 		async prune(before) {
-			const survivors = rows.filter((row) => row.createdAt >= before);
+			const survivors: MemoryRow[] = [];
+			for (const row of rows) {
+				if (row.createdAt >= before) survivors.push(row);
+				else prunedThrough.set(row.stream, Math.max(prunedThrough.get(row.stream) ?? 0, row.seq));
+			}
 			const removed = rows.length - survivors.length;
 			rows.splice(0, rows.length, ...survivors);
 			return removed;

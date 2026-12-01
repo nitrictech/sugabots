@@ -13,7 +13,6 @@ import { noComputers } from "../computers/testing.ts";
 import type { RunEffect } from "../database/database.ts";
 import { EventBus } from "../database/events/bus.ts";
 import { EventStore } from "../database/events/store.ts";
-import { inMemoryEventStore } from "../database/events/testing.ts";
 import { runOnPostgres, type TestInfrastructure } from "../database/testing.ts";
 import { Email } from "../email/email.ts";
 import type { Principal } from "../principal.ts";
@@ -96,6 +95,7 @@ export interface ServedOver {
 	 * default chat services publish to as well.
 	 */
 	readonly bus?: Layer.Layer<EventBus.Service>;
+	readonly eventStore?: EventStore.Interface;
 	/** The models a turn's model request asks; by default none, so any request fails. */
 	readonly models?: Models.Interface;
 	/**
@@ -229,7 +229,7 @@ const parkedConnectorCalls: ConnectorCatalog.Interface = {
 };
 
 async function buildOperationRegistries(over: ServedOver) {
-	const bus = EventBus.inProcess({ store: inMemoryEventStore() });
+	const bus = EventBus.inProcess();
 	const runOn = over.runOn ?? runOnPostgres;
 	const chats = over.chats ?? (await chatServicesForTests(bus, undefined, runOn));
 	const outside = Layer.mergeAll(
@@ -242,7 +242,7 @@ async function buildOperationRegistries(over: ServedOver) {
 		over.bus ?? Layer.succeed(EventBus.Service, bus),
 		Layer.succeed(Models.Service, over.models ?? unusedModel()),
 		// Streams read what they send from the events stored in the test database.
-		EventStore.layer,
+		over.eventStore ? Layer.succeed(EventStore.Service, over.eventStore) : EventStore.layer,
 		over.streamsTiming ? Layer.succeed(Streams.Timing, over.streamsTiming) : Layer.empty,
 	);
 	const approvalCatalog = over.connectorCatalog ?? (over.egress ? undefined : parkedConnectorCalls);

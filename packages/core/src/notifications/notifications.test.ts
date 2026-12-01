@@ -10,16 +10,20 @@ import {
 	type NotificationSettings,
 	type Presence,
 	type StreamEvent,
+	streamEvent,
 } from "@sugabots/contracts";
 import { type UserText, userText } from "@sugabots/errors";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { Cause, Effect, Exit, Layer, Metric, Scope } from "effect";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { askerColumns } from "../authentication/turn-facts.ts";
 import { ChatEvent } from "../chats/events.ts";
 import { seedChat } from "../chats/seed.test-support.ts";
 import { query, transaction } from "../database/database.ts";
+import { Audience } from "../database/events/audience.ts";
 import { EventBus } from "../database/events/bus.ts";
+import { EventOutbox } from "../database/events/outbox.ts";
+import { EventStore } from "../database/events/store.ts";
 import {
 	automation,
 	automationRun,
@@ -34,7 +38,6 @@ import {
 	projectMember,
 	toolCall,
 	turn,
-	workspace,
 } from "../database/schema.ts";
 import {
 	closeDatabase,
@@ -45,7 +48,7 @@ import {
 	waitUntilWaitingOnLocks,
 } from "../database/testing.ts";
 import { createWorkspaceFixture } from "../database/workspace.test-support.ts";
-import { servedOperations } from "../operations/testing.ts";
+import { servedOperations, servedRegistry } from "../operations/testing.ts";
 import { authenticators, principals } from "../proofs/world.test-support.ts";
 import { unimplemented } from "../testing.ts";
 import { seedProject } from "../workspaces/projects/seed.test-support.ts";
@@ -73,11 +76,18 @@ function clockTime(minutes: number): string {
 /** What the service published on the bus, for every test in the file. */
 const published: { stream: EventStream; event: StreamEvent }[] = [];
 
+/** A bus that hands each event published on it, stored or not, to `publishOne`. */
+const busPublishing = (publishOne: (stream: EventStream, event: StreamEvent) => Promise<void>) =>
+	unimplemented(EventBus.Service, {
+		publish: publishOne,
+		publishCommitted: async (committed) => {
+			for (const { stream, event } of committed) await publishOne(stream, event);
+		},
+	});
+
 /** A bus that keeps what is published in `published`. */
-const capturingBus = unimplemented(EventBus.Service, {
-	publish: async (stream, event) => {
-		published.push({ stream, event });
-	},
+const capturingBus = busPublishing(async (stream, event) => {
+	published.push({ stream, event });
 });
 
 /**
@@ -136,10 +146,16 @@ interface NotificationsAs {
  * The service over the test database's own pool, publishing to `published`,
  * with `run` to call it and `close` to stop what it is still sending.
  */
-async function served(bus = capturingBus) {
+async function served(
+	bus = capturingBus,
+	outbox: Layer.Layer<EventOutbox.Service, never, EventBus.Service> = EventOutbox.layer,
+) {
 	const scope = Scope.makeUnsafe();
 	const context = await runOnPostgres(
-		Layer.buildWithScope(Notifications.layer.pipe(Layer.provide(bus)), scope),
+		Layer.buildWithScope(
+			Notifications.layer.pipe(Layer.provide(outbox), Layer.provide(bus)),
+			scope,
+		),
 	);
 	return {
 		run: <A, E>(effect: Effect.Effect<A, E, Notifications.Service | TestInfrastructure>) =>
@@ -195,12 +211,16 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 	const emit = async (...events: ChatEvent[]) => {
 		await (await emitting(...events)).batchEnded;
 	};
+	/** The notifications published for `memberId`, as their stream sends them. */
 	const sentTo = (memberId: string) =>
 		published
 			.filter(
 				({ stream, event }) => stream === memberStream(memberId) && event.type === "notification",
 			)
-			.map(({ event: { type: _type, v: _version, ...notification } }) => notification);
+			.map(({ event }) => {
+				const { type: _type, v: _version, ...notification } = Audience.read(event).event;
+				return notification;
+			});
 
 	let workspaceId: string;
 	let workspaceSlug: string;
@@ -447,101 +467,95 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 		expect(sentTo(members.bob.id)).toEqual([]);
 	});
 
-	it("tells nobody removed from the project while the notification was on its way to them", async () => {
-		const chat = await projectChat();
-		const removing = holdTransaction(
-			Effect.gen(function* () {
-				yield* query((db) =>
-					db
-						.select({ id: workspace.id })
-						.from(workspace)
-						.where(eq(workspace.id, workspaceId))
-						.for("no key update"),
-				);
-				yield* query((db) =>
-					db
-						.delete(projectMember)
-						.where(
-							and(
-								eq(projectMember.projectId, projectId),
-								eq(projectMember.memberId, members.bob.id),
-							),
-						),
-				);
-			}),
-		);
-		await removing.held;
-
-		const { batchEnded } = await emitting(
-			memberPosted(
-				chat,
-				members.ada,
-				`@${handleFromName(members.cy.name)} @${handleFromName(members.bob.name)} the launch moved`,
-			),
-		);
-		// Each notification is checked as it goes, behind the removal under way.
-		await waitUntilWaitingOnLocks(1);
-		await removing.release();
-		await batchEnded;
-
-		expect(sentTo(members.cy.id)).toHaveLength(1);
-		expect(sentTo(members.bob.id)).toEqual([]);
-	});
-
-	it("commits one notification across concurrent handlers and frees the database pool before publishing", async () => {
+	it("replays one committed notification while its live delivery is paused and another handler runs", async () => {
 		const chat = await projectChat();
 		const mention = `@${handleFromName(members.bob.name)}`;
+		const nextMention = `@${handleFromName(members.cy.name)}`;
 		const event = memberPosted(chat, members.ada, `${mention} look`);
-		const next = memberPosted(chat, members.ada, `${mention} next`);
+		const next = memberPosted(chat, members.ada, `${nextMention} next`);
+		const stream = memberStream(members.bob.id);
+		const store = await runOnPostgres(EventStore.make);
+		const freshBus = EventBus.inProcess();
+		const marker = () => streamEvent("approvals.changed", { toolCallId: crypto.randomUUID() });
+		const commit = (event: ReturnType<typeof marker>) =>
+			runOnPostgres(
+				Effect.flatMap(EventOutbox.make, (outbox) => outbox.publish([{ stream, event }])).pipe(
+					Effect.provideService(EventBus.Service, freshBus),
+				),
+			);
+		await commit(marker());
+		const since = (await store.latest([stream])).get(stream);
+		if (since === undefined) throw new Error("The member's stream has no cursor");
+		const { follow } = await servedRegistry({ bus: Layer.succeed(EventBus.Service, freshBus) });
+		const bob = await principals(await authenticators()).member(members.bob.id);
+
 		const publishing = Promise.withResolvers<void>();
 		const unblock = Promise.withResolvers<void>();
 		const sent: unknown[] = [];
-		const bus = unimplemented(EventBus.Service, {
-			publish: async (_stream, event) => {
-				sent.push(event.body);
-				if (sent.length === 1) {
-					publishing.resolve();
-					await unblock.promise;
-				}
+		const bus = EventBus.inProcess({
+			relay: {
+				listen: async () => async () => {},
+				broadcast: async (_stream, { event }) => {
+					sent.push(event.body);
+					if (sent.length === 1) {
+						publishing.resolve();
+						await unblock.promise;
+					}
+				},
 			},
 		});
-		const service = await served(bus);
-		try {
-			const notifications = await service.run(Notifications.Service);
-			await service.run(transaction(notifications.handler([event])));
-			await publishing.promise;
-			const [pool] = await onDatabase((db) =>
-				db.execute<{ held: number }>(
-					sql`
-				select count(*)::int as held from pg_stat_activity
-				where datname = current_database() and state = 'idle in transaction'
-			`,
-					"objects",
-				),
-			);
-			expect(pool?.held).toBe(0);
-
-			const concurrent = joiningWhatItStarts(transaction(notifications.handler([event, next])));
-			await service.run(concurrent.handled);
-			await concurrent.allEnded;
-			expect(sent).toEqual([`${mention} look`, `${mention} next`]);
-		} finally {
+		const service = await served(Layer.succeed(EventBus.Service, bus));
+		const notifications = await service.run(Notifications.Service);
+		const handle = (events: ChatEvent[]) => {
+			const work = joiningWhatItStarts(transaction(notifications.handler(events)));
+			return service.run(work.handled).then(() => work.allEnded);
+		};
+		const first = handle([event]);
+		let second: Promise<void> | undefined;
+		const close = async () => {
 			unblock.resolve();
-			await service.close();
+			await Promise.allSettled([first, second]);
+			await Promise.all([service.close(), bus.close(), freshBus.close()]);
+		};
+		onTestFinished(close);
+		try {
+			await Promise.race([
+				publishing.promise,
+				first.then(() => {
+					throw new Error("The first handler sent no notification");
+				}),
+			]);
+
+			const sentinel = marker();
+			await commit(sentinel);
+			const resumed = await follow(bob, "events.followOwn", { since });
+			try {
+				expect(await resumed.next()).toMatchObject({
+					seq: expect.any(Number),
+					event: { type: "notification", body: `${mention} look` },
+				});
+				expect(await resumed.next()).toMatchObject({ event: sentinel });
+			} finally {
+				await resumed.close();
+			}
+
+			second = handle([event, next]);
+			await second;
+			expect(sent).toEqual([`${mention} look`, `${nextMention} next`]);
+		} finally {
+			await close();
 		}
 	});
 
 	it("records a notification sent once it is published, in a Postgres session of its own", async () => {
 		const chat = await projectChat();
 		let other: ReturnType<typeof holdTransaction> | undefined;
-		const bus = unimplemented(EventBus.Service, {
-			publish: async (stream, event) => {
-				published.push({ stream, event });
-				// Another transaction takes the Postgres session the recording one let go
-				// of, and is rolled back.
-				other = holdTransaction(Effect.void, Effect.die("rolled back"));
-				await other.held;
-			},
+		const bus = busPublishing(async (stream, event) => {
+			published.push({ stream, event });
+			// Another transaction takes the Postgres session the recording one let go
+			// of, and is rolled back.
+			other = holdTransaction(Effect.void, Effect.die("rolled back"));
+			await other.held;
 		});
 		const sending = await served(bus);
 		try {
@@ -582,13 +596,12 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 			);
 		};
 
-		/** Records `events`' notifications without publishing them, as a process whose bus was down. */
+		/** Records `events`' notifications without sending them, as a process that stopped before sending. */
 		const recordedUnsent = async (...events: ChatEvent[]) => {
 			const failing = await served(
-				unimplemented(EventBus.Service, {
-					publish: async () => {
-						throw new Error("The bus is down");
-					},
+				capturingBus,
+				unimplemented(EventOutbox.Service, {
+					publish: () => Effect.die(new Error("The process stopped")),
 				}),
 			);
 			try {
@@ -601,22 +614,27 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 			}
 		};
 
-		it("acknowledges each notification it sends again once it is published, and sends again one it failed to", async () => {
+		it("records each notification it sends again sent, and sends again one it failed to", async () => {
 			const chat = await projectChat();
 			const bob = `@${handleFromName(members.bob.name)}`;
 			const cy = `@${handleFromName(members.cy.name)}`;
 			const mention = `${bob} ${cy} look`;
 			await recordedUnsent(memberPosted(chat, members.ada, mention));
 			await aWhileLater();
-			let publishes = 0;
+			let sends = 0;
 			const failingOnce = await served(
-				unimplemented(EventBus.Service, {
-					publish: async (stream, event) => {
-						publishes += 1;
-						if (publishes === 1) throw new Error("The bus dropped it");
-						published.push({ stream, event });
-					},
-				}),
+				capturingBus,
+				Layer.effect(
+					EventOutbox.Service,
+					Effect.map(EventOutbox.make, (outbox) => ({
+						publish: (pending) => {
+							sends += 1;
+							return sends === 1
+								? Effect.die(new Error("Sending failed"))
+								: outbox.publish(pending);
+						},
+					})),
+				),
 			);
 			try {
 				await failingOnce.run(Effect.flatMap(Notifications.Service, (n) => n.sendLeftBehind));
@@ -660,41 +678,132 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 			expect(sentTo(members.bob.id)).toEqual([]);
 		});
 
-		it("skips notifications another sweep already sent while the first sweep was held up", async () => {
-			const chat = await projectChat();
-			const bob = `@${handleFromName(members.bob.name)}`;
-			const cy = `@${handleFromName(members.cy.name)}`;
-			await recordedUnsent(memberPosted(chat, members.ada, `${bob} ${cy} look`));
+		it.each([
+			{
+				change: "has lost the standing to decide it",
+				set: { role: "viewer" as const },
+			},
+			{ change: "is leaving the workspace", set: { leaving: true } },
+		])("sends an approval again to nobody who $change", async ({ set }) => {
+			// Bob administers the workspace, so he may decide the personal bot's
+			// computer request, though he doesn't reach its chat.
+			await onDatabase((db) =>
+				db.update(botTable).set({ visibility: "personal" }).where(eq(botTable.id, botId)),
+			);
+			await onDatabase((db) =>
+				db.update(membership).set({ role: "admin" }).where(eq(membership.memberId, members.bob.id)),
+			);
+			const chat = await chatWithBot([members.ada.id]);
+			const { turnId, callIds } = await turnWaitingOn(chat, [HOST_REQUEST_TOOL]);
+			await recordedUnsent(
+				ChatEvent.TurnSuspended({ chatId: chat, workspaceId, turnId, approvalCallIds: callIds }),
+			);
+			await onDatabase((db) =>
+				db.update(membership).set(set).where(eq(membership.memberId, members.bob.id)),
+			);
+
 			await aWhileLater();
-			const publishing = Promise.withResolvers<EventStream>();
-			const resume = Promise.withResolvers<void>();
-			let held = false;
-			const first = await served(
-				unimplemented(EventBus.Service, {
-					publish: async (stream, event) => {
-						if (!held) {
-							held = true;
-							publishing.resolve(stream);
-							await resume.promise;
-						}
-						published.push({ stream, event });
-					},
+			const { sendLeftBehind } = await notifications();
+			await run(sendLeftBehind);
+
+			expect(sentTo(members.bob.id)).toEqual([]);
+		});
+
+		it.each<{ change: string; set: () => Partial<typeof toolCall.$inferInsert> }>([
+			{ change: "decided", set: () => ({ approvalStatus: "allowed" }) },
+			{
+				change: "decided and asked about again",
+				set: () => ({ approvalId: crypto.randomUUID(), approvalStatus: "pending" }),
+			},
+		])("sends an approval again to nobody once its call is $change", async ({ set }) => {
+			// Only Ada, who made it, reaches a personal bot, so only she may decide its calls.
+			await onDatabase((db) =>
+				db.update(botTable).set({ visibility: "personal" }).where(eq(botTable.id, botId)),
+			);
+			const chat = await chatWithBot([members.ada.id]);
+			const { turnId, callIds } = await turnWaitingOn(chat, ["post_message"]);
+			await recordedUnsent(
+				ChatEvent.TurnSuspended({ chatId: chat, workspaceId, turnId, approvalCallIds: callIds }),
+			);
+			const [callId] = callIds;
+			if (!callId) throw new Error("No call");
+			await onDatabase((db) => db.update(toolCall).set(set()).where(eq(toolCall.id, callId)));
+
+			await aWhileLater();
+			const { sendLeftBehind } = await notifications();
+			await run(sendLeftBehind);
+
+			expect(sentTo(members.ada.id)).toEqual([]);
+		});
+
+		it("lets only the current sweep send a delivery once its earlier claim expires", async () => {
+			const chat = await projectChat();
+			await onDatabase((db) =>
+				db.insert(projectMember).values({
+					workspaceId,
+					projectId,
+					memberId: members.outsider.id,
 				}),
 			);
-			const sweeping = first.run(Effect.flatMap(Notifications.Service, (n) => n.sendLeftBehind));
-			try {
-				const alreadyPublishing = await publishing.promise;
-				await aWhileLater();
-				await run((await notifications()).sendLeftBehind);
-				resume.resolve();
-				await sweeping;
+			const recipients = [members.bob, members.cy, members.outsider];
+			const mentions = recipients.map(({ name }) => `@${handleFromName(name)}`).join(" ");
+			await recordedUnsent(memberPosted(chat, members.ada, `${mentions} look`));
+			await aWhileLater();
 
-				const otherMember =
-					alreadyPublishing === memberStream(members.bob.id) ? members.cy.id : members.bob.id;
-				expect(sentTo(otherMember)).toHaveLength(1);
+			const startSweep = async () => {
+				const sent: EventStream[] = [];
+				const publishing = Promise.withResolvers<void>();
+				const resume = Promise.withResolvers<void>();
+				onTestFinished(() => resume.resolve());
+				const service = await served(
+					busPublishing(async (stream) => {
+						sent.push(stream);
+						if (sent.length === 1) {
+							publishing.resolve();
+							await resume.promise;
+						}
+					}),
+				);
+				const finished = service.run(
+					Effect.flatMap(Notifications.Service, (n) => n.sendLeftBehind),
+				);
+				return {
+					sent,
+					finished,
+					publishing: Promise.race([
+						publishing.promise,
+						finished.then(() => {
+							throw new Error("The sweep sent no notification");
+						}),
+					]),
+					resume: resume.resolve,
+					close: service.close,
+				};
+			};
+
+			const first = await startSweep();
+			let second: Awaited<ReturnType<typeof startSweep>> | undefined;
+			try {
+				await first.publishing;
+				await aWhileLater();
+				second = await startSweep();
+				await second.publishing;
+
+				first.resume();
+				await first.finished;
+				expect(first.sent).toHaveLength(1);
+
+				second.resume();
+				await second.finished;
+				expect(second.sent).toHaveLength(2);
+				expect([...first.sent, ...second.sent].sort()).toEqual(
+					recipients.map(({ id }) => memberStream(id)).sort(),
+				);
 			} finally {
-				resume.resolve();
-				await first.close();
+				first.resume();
+				second?.resume();
+				await Promise.allSettled([first.finished, second?.finished]);
+				await Promise.all([first.close(), second?.close()]);
 			}
 		});
 
@@ -703,21 +812,15 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 			const mention = `@${handleFromName(members.bob.name)} look`;
 			const stopped = await served();
 			const { handler } = await stopped.run(Notifications.Service);
-			// Who may be told waits on the workspace's lock, which a change of reach holds.
-			const changingReach = holdTransaction(
-				query((db) =>
-					db
-						.select({ id: workspace.id })
-						.from(workspace)
-						.where(eq(workspace.id, workspaceId))
-						.for("update"),
-				),
+			// Recording whom to tell waits for another transaction that locks the deliveries' table.
+			const lockingDeliveries = holdTransaction(
+				query((db) => db.execute(sql`lock table ${notificationDelivery} in exclusive mode`)),
 			);
-			await changingReach.held;
+			await lockingDeliveries.held;
 			await stopped.run(transaction(handler([memberPosted(chat, members.ada, mention)])));
 			await waitUntilWaitingOnLocks(1);
 			const stopping = stopped.close();
-			await changingReach.release();
+			await lockingDeliveries.release();
 			await stopping;
 			const sentBeforeStopping = sentTo(members.bob.id).length;
 
@@ -1281,6 +1384,7 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 					turnId,
 					tool,
 					approvalComputerProjectId: tool === HOST_REQUEST_TOOL ? projectId : null,
+					approvalId: crypto.randomUUID(),
 					approvalStatus: "pending" as const,
 					input: {},
 					atOffset: index,
@@ -1310,7 +1414,7 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 			{
 				title: "Scout needs your approval",
 				body: "To run post_message in Release notes",
-				tag: `approval:${turnId}`,
+				tag: `approval:${callId}`,
 				path: `/${workspaceSlug}/approvals/${callId}`,
 				chatId: chat,
 			},
@@ -1338,7 +1442,7 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 			{
 				title: "Scout needs your approval",
 				body: `To run ${HOST_REQUEST_TOOL} in Launch`,
-				tag: `approval:${turnId}`,
+				tag: `approval:${networkCallId}`,
 				path: `/${workspaceSlug}/approvals/${networkCallId}`,
 				chatId: chat,
 			},
@@ -1347,11 +1451,48 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 			{
 				title: "Scout needs your approval",
 				body: "To run post_message in Launch",
-				tag: `approval:${turnId}`,
+				tag: `approval:${postCallId}`,
 				path: `/${workspaceSlug}/approvals/${postCallId}`,
 				chatId: chat,
 			},
 		]);
+	});
+
+	it("replays a notification for the approval that is still pending", async () => {
+		const chat = await projectChat();
+		const { turnId, callIds } = await turnWaitingOn(chat, ["post_message", "send_digest"]);
+		const [first, second] = callIds;
+		if (!first || !second) throw new Error("Expected two calls");
+		const stream = memberStream(members.ada.id);
+		const store = await runOnPostgres(EventStore.make);
+		const since = (await store.latest([stream])).get(stream);
+		if (since === undefined) throw new Error("The member's stream has no cursor");
+
+		await emit(
+			ChatEvent.TurnSuspended({ chatId: chat, workspaceId, turnId, approvalCallIds: callIds }),
+		);
+		await onDatabase((db) =>
+			db.update(toolCall).set({ approvalStatus: "denied" }).where(eq(toolCall.id, first)),
+		);
+		const marker = streamEvent("approvals.changed", { toolCallId: second });
+		const freshBus = EventBus.inProcess();
+		await runOnPostgres(
+			Effect.flatMap(EventOutbox.make, (outbox) =>
+				outbox.publish([{ stream, event: marker }]),
+			).pipe(Effect.provideService(EventBus.Service, freshBus)),
+		);
+		const { follow } = await servedRegistry({ bus: Layer.succeed(EventBus.Service, freshBus) });
+		const ada = await principals(await authenticators()).member(members.ada.id);
+		const resumed = await follow(ada, "events.followOwn", { since });
+		onTestFinished(() => resumed.close());
+		expect(await resumed.next()).toMatchObject({
+			event: {
+				type: "notification",
+				path: `/${workspaceSlug}/approvals/${second}`,
+				body: "To run send_digest in Launch",
+			},
+		});
+		expect(await resumed.next()).toMatchObject({ event: marker });
 	});
 
 	it("notifies the bound computer project’s manager without disclosing the private chat", async () => {
@@ -1382,7 +1523,7 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 			{
 				title: "Scout needs your approval",
 				body: "To let its computer reach docs.example",
-				tag: `approval:${turnId}`,
+				tag: `approval:${callId}`,
 				path: `/${workspaceSlug}/approvals/${callId}`,
 				chatId: null,
 			},
@@ -1421,7 +1562,7 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 		const asked = {
 			title: "Scout needs your approval",
 			body: "To run post_message in Digest",
-			tag: `approval:${turnId}`,
+			tag: `approval:${callId}`,
 			path: `/${workspaceSlug}/approvals/${callId}`,
 			chatId: expect.any(String),
 		};

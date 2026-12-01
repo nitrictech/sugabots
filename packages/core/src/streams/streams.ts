@@ -9,7 +9,7 @@ import {
 	streamEvent,
 	workspaceStream,
 } from "@sugabots/contracts";
-import type { Delivery } from "@sugabots/contracts/operations/events";
+import type { Delivery, StreamCursor } from "@sugabots/contracts/operations/events";
 import { eq } from "drizzle-orm";
 import {
 	Cause,
@@ -22,6 +22,7 @@ import {
 	Layer,
 	Queue,
 	type Scope,
+	Semaphore,
 	Stream,
 } from "effect";
 import { expiryOf } from "../authentication/session.ts";
@@ -29,9 +30,11 @@ import { namedMemberColumns, toMember } from "../chats/store/participants.ts";
 import { type Database, query, serviceOperations } from "../database/database.ts";
 import { Audience } from "../database/events/audience.ts";
 import { EventBus } from "../database/events/bus.ts";
+import { CONTROL_EVENT_TYPES } from "../database/events/sql.ts";
 import { EventStore } from "../database/events/store.ts";
 import { bot, member, placedChat, project } from "../database/schema.ts";
 import { isUuid } from "../ids/ids.ts";
+import { mayStillBeTold } from "../notifications/recipients.ts";
 import type { Running } from "../operations/operation.ts";
 import type { MemberSession } from "../principal.ts";
 import type { IsMember } from "../proofs/is-member.ts";
@@ -48,8 +51,9 @@ import { processLayer, Tier } from "../tiers.ts";
  * It proves again, naming its values afresh, on each change of who reaches
  * what in its workspace (a `reach.changed` event), and ends once a proof is
  * refused, its session ends (a `session.ended` event) or its session expires.
- * What it sends is decided by its last proof alone: the entrypoint decides
- * nothing about who hears what.
+ * What it sends is decided by its last proof alone, but for a notification on
+ * a member's own stream, which is checked as it is sent: the entrypoint
+ * decides nothing about who hears what.
  *
  * Two things keep it honest, apart from each other:
  *
@@ -63,7 +67,9 @@ import { processLayer, Tier } from "../tiers.ts";
  *   with the stored changes of reach and session ends, each from where it
  *   last read: the bus only wakes it, and brings what isn't stored, such as a
  *   reply's text as it is written. So an event stored after a change of reach
- *   is decided by the proof made on that change, whichever arrived first.
+ *   is decided by the proof made on that change, whichever arrived first, and
+ *   one that isn't stored is decided only once what was stored before it
+ *   arrived has been read.
  */
 export interface Interface {
 	/**
@@ -73,7 +79,11 @@ export interface Interface {
 	readonly hearingIn: <P, W>(reach: ReachSet<P, W>) => Effect.Effect<Hearing>;
 	/** What `reach`'s principal hears on the chat's own stream: everything on it. */
 	readonly hearingChat: <P, C>(reach: ReachesChat<P, C>) => Hearing;
-	/** What the member hears on their own stream: everything on it. */
+	/**
+	 * What the member hears on their own stream: everything on it, but a
+	 * notification only while they still reach its chat or can still decide
+	 * its approval, read as it is sent.
+	 */
 	readonly hearingOwn: <P>(isMember: IsMember<P>) => Hearing;
 	/**
 	 * The chat `chatId` names, by the id it is stored under, and its
@@ -89,7 +99,8 @@ export interface Interface {
 	 * scope is open and the follower may (see {@link Following}). Listens before
 	 * it first proves, so no change of reach slips between; a first refusal
 	 * fails it. The stream it returns ends once it must, dropping whatever it
-	 * hadn't sent; a resume point that is gone gets a `reset` first.
+	 * hadn't sent. A `reset` asks the client to refetch when its resume point
+	 * is gone or the missed events exceed the replay limit.
 	 */
 	readonly follow: <E>(following: Following<E>) => Effect.Effect<Running<Delivery>, E, Scope.Scope>;
 	/**
@@ -159,8 +170,8 @@ export interface Following<E> {
 	/** Who follows it: the end or expiry of their session ends it. */
 	readonly principal: MemberSession;
 	readonly stream: EventStream;
-	/** The client's resume point: the `seq` of the last durable event it heard. */
-	readonly since: number | undefined;
+	/** The client's resume point, from a durable event, ready, or reset. */
+	readonly since: StreamCursor | undefined;
 	/**
 	 * The workspace whose changes of reach make it prove again, found before it
 	 * first proves; none for a member's own stream, which every proof lets
@@ -192,15 +203,14 @@ const READ_AHEAD = 16;
 /** How many stored events a stream, or a watcher, reads at a time. */
 const BATCH = 100;
 
+const SNAPSHOT_TIMEOUT = Duration.seconds(2);
+
 /**
  * How many events that aren't stored, such as a reply's text as it is written,
  * a stream holds for a client that isn't taking them; past that they are
  * dropped, and the client reads the reply from its message instead.
  */
 const UNSTORED_HELD = 256;
-
-/** The events that change what a long-running operation may do: it proves again, or ends. */
-const CONTROL_TYPES: ReadonlyArray<DurableEventType> = ["reach.changed", "session.ended"];
 
 /** What wakes a stream: something stored to read, or an event that isn't stored. */
 type Woken =
@@ -225,6 +235,11 @@ export const make = Effect.gen(function* () {
 	const { catchUp } = yield* Timing;
 	const checkInterval = Duration.toMillis(catchUp) / 2;
 	const operation = yield* serviceOperations<Interface>("Streams");
+
+	const snapshot = (streams: readonly EventStream[]) =>
+		Effect.promise((signal) => store.latest(streams, signal)).pipe(
+			Effect.timeoutOrElse({ duration: SNAPSHOT_TIMEOUT, orElse: () => Effect.undefined }),
+		);
 
 	/**
 	 * Hands each delivery on `stream` to `heard` as the bus makes it, never
@@ -269,25 +284,17 @@ export const make = Effect.gen(function* () {
 			);
 		});
 
-	/** The `seq` of the newest event on each of `streams`, from which reading them begins. */
-	const latestOn = (streams: ReadonlyArray<EventStream>) =>
-		Effect.forEach(streams, (stream) =>
-			Effect.map(
-				Effect.promise(() => store.latest(stream)),
-				(since) => [stream, since] as const,
-			),
-		).pipe(Effect.map((entries) => new Map<EventStream, number>(entries)));
-
 	/** Events stored on `feeds` since each one's `since`, in `seq` order, moving each `since` on. */
 	const readOn = (
 		feeds: Map<EventStream, number>,
 		types: (stream: EventStream) => ReadonlyArray<DurableEventType> | undefined,
 	) =>
 		Effect.map(
-			Effect.promise(() =>
+			Effect.promise((signal) =>
 				store.following(
 					[...feeds].map(([stream, since]) => ({ stream, since, types: types(stream) })),
 					BATCH,
+					signal,
 				),
 			),
 			(rows) => {
@@ -302,13 +309,14 @@ export const make = Effect.gen(function* () {
 	) {
 		const ended = Deferred.makeUnsafe<void>();
 		const end = Effect.asVoid(Deferred.succeed(ended, undefined));
-		const reachChanged = yield* Queue.sliding<void>(1);
-		const onEvent = (event: StreamEvent) => {
+		const reachChanged = yield* Queue.sliding<number | null>(1);
+		const proving = yield* Semaphore.make(1);
+		const onEvent = (event: StreamEvent, seq: number | undefined) => {
 			if (event.type === "session.ended" && endsSession(event, principal)) stop();
-			if (event.type === "reach.changed") Queue.offerUnsafe(reachChanged, undefined);
+			if (event.type === "reach.changed") Queue.offerUnsafe(reachChanged, seq ?? null);
 		};
 		const stop = () => void Deferred.doneUnsafe(ended, Effect.void);
-		const proveAgain = operation("follow", Effect.exit(prove)).pipe(
+		const recheck = operation("follow", Effect.exit(prove)).pipe(
 			Effect.tap((exit) => {
 				if (Exit.isSuccess(exit)) return Effect.void;
 				return Effect.andThen(
@@ -319,6 +327,22 @@ export const make = Effect.gen(function* () {
 				);
 			}),
 		);
+		// Share checks for the same change without making a newer change wait for an older check.
+		let lastControl: { seq: number; check: typeof recheck } | undefined;
+		const proveAgain = (seq?: number) => {
+			if (seq === undefined) return recheck;
+			return proving
+				.withPermits(1)(
+					Effect.gen(function* () {
+						if (lastControl?.seq === seq) return lastControl.check;
+						if (lastControl && seq < lastControl.seq) return recheck;
+						const check = yield* Effect.cached(recheck);
+						lastControl = { seq, check };
+						return check;
+					}),
+				)
+				.pipe(Effect.flatten);
+		};
 		return { ended, end, stop, reachChanged, onEvent, proveAgain };
 	});
 
@@ -352,23 +376,27 @@ export const make = Effect.gen(function* () {
 			}).pipe(Effect.ensuring(life.end));
 			yield* Effect.forkScoped(session);
 
-			const checkReach = (changed: boolean) =>
+			const checkReach = (changed: number | null | undefined) =>
 				Effect.gen(function* () {
 					while (true) {
-						const rows = yield* readOn(controls, () => CONTROL_TYPES);
-						for (const { event } of rows) {
+						const rows = yield* readOn(controls, () => CONTROL_EVENT_TYPES);
+						for (const { event, seq } of rows) {
 							if (event.type === "session.ended" && endsSession(event, principal)) return false;
-							if (event.type === "reach.changed") changed = true;
+							if (event.type === "reach.changed" && changed !== null) {
+								changed = Math.max(seq, changed ?? seq);
+							}
 						}
 						if (rows.length < BATCH) break;
 					}
 					caughtUp();
-					return !changed || Exit.isSuccess(yield* life.proveAgain);
+					return (
+						changed === undefined || Exit.isSuccess(yield* life.proveAgain(changed ?? undefined))
+					);
 				});
 			while (true) {
 				const changed = yield* Effect.raceFirst(
-					Queue.take(life.reachChanged).pipe(Effect.as(true)),
-					Effect.sleep(checkInterval).pipe(Effect.as(false)),
+					Queue.take(life.reachChanged),
+					Effect.sleep(checkInterval).pipe(Effect.as(undefined)),
 				);
 				const holds = yield* Effect.raceFirst(
 					checkReach(changed),
@@ -401,6 +429,13 @@ export const make = Effect.gen(function* () {
 		projects: Map<string, string | undefined>,
 	) =>
 		Effect.gen(function* () {
+			if (hearing.kind === "own") {
+				const told = yield* operation(
+					"follow",
+					query((db) => mayStillBeTold(db, hearing.member, audience)),
+				);
+				return told ? ("heard" satisfies Heard) : ("unheard" satisfies Heard);
+			}
 			if (hearing.kind !== "workspace") return "heard" satisfies Heard;
 			if (audience?.kind !== "chat") return hears(hearing, audience);
 			if (!projects.has(audience.chat)) {
@@ -479,8 +514,11 @@ export const make = Effect.gen(function* () {
 							const { event } = delivery;
 							const controls =
 								(listened === reach && event.type === "reach.changed") ||
-								(listened === own && event.type === "session.ended");
-							if (controls) life.onEvent(event);
+								(listened === own &&
+									event.type === "session.ended" &&
+									endsSession(event, principal));
+							if (controls) life.onEvent(event, delivery.seq);
+							if (listened !== stream && !controls) return;
 							if (delivery.seq !== undefined) {
 								wakeToRead();
 							} else if (listened === stream && unstoredHeld < UNSTORED_HELD) {
@@ -491,34 +529,59 @@ export const make = Effect.gen(function* () {
 						life.stop,
 					);
 				}
-				// Read from where the client left off, or what is stored next, and the
-				// control streams from now: listening began first, so nothing between is missed.
-				const resumes =
-					since !== undefined && (yield* Effect.promise(() => store.has(stream, since)));
-				const feeds = yield* latestOn([stream, ...controlStreams]);
-				if (resumes) feeds.set(stream, since);
-				const watcherControls = yield* latestOn(controlStreams);
+				const endStream = () =>
+					Effect.as(life.end, { stream: Stream.empty, ended: Deferred.await(life.ended) });
+				const reached = yield* operation("follow", prove);
+				if (!listensWhereProved(reached, workspace)) return yield* endStream();
+				const starts = yield* snapshot([stream, ...controlStreams]);
+				const start = starts?.get(stream);
+				if (starts === undefined || start === undefined) return yield* endStream();
+				const startPosition = EventStore.afterCursor(start);
+				const feeds = new Map(
+					[...starts].map(([stream, cursor]) => [stream, EventStore.afterCursor(cursor)]),
+				);
+				const watcherControls = new Map(
+					[...feeds].filter(([feed]) => controlStreams.includes(feed)),
+				);
+				// Changes that committed before the snapshot may be behind its control cursors.
 				const first = yield* operation("follow", prove);
 				const outbox = yield* Queue.bounded<Delivery, Cause.Done>(READ_AHEAD);
 				const expiresAt = yield* operation("follow", expiryOf(principal));
-				if (expiresAt === undefined || !listensWhereProved(first, workspace)) {
-					yield* life.end;
-					return { stream: Stream.empty, ended: Deferred.await(life.ended) };
-				}
+				if (expiresAt === undefined || !listensWhereProved(first, workspace))
+					return yield* endStream();
+				const replay =
+					since === undefined
+						? undefined
+						: yield* Effect.promise((signal) =>
+								store.replayPage(
+									{
+										stream,
+										cursor: since,
+										through: startPosition,
+									},
+									BATCH,
+									signal,
+								),
+							);
+				if (replay && since !== undefined) feeds.set(stream, EventStore.afterCursor(since));
+
+				// Both carry where the stream starts, so a client cut off before
+				// anything else arrives resumes from there.
 				if (since === undefined) {
 					// Where the stream starts is known: whatever the client fetched before
 					// this, it fetches again, and what changes after arrives here.
-					yield* Queue.offer(outbox, { event: streamEvent("ready") });
-				} else if (!resumes) {
-					// The resume point is gone, or was never this stream's: start again.
-					yield* Queue.offer(outbox, { event: streamEvent("reset") });
+					yield* Queue.offer(outbox, { seq: start, event: streamEvent("ready") });
+				} else if (!replay) {
+					yield* Queue.offer(outbox, { seq: start, event: streamEvent("reset") });
 				}
 				let current = first;
-				const proveForSending = Effect.map(life.proveAgain, (exit) => {
-					if (Exit.isFailure(exit)) return false;
-					current = exit.value;
-					return true;
-				});
+				let lastSentPosition = since === undefined ? startPosition : EventStore.afterCursor(since);
+				const proveForSending = (seq?: number) =>
+					Effect.map(life.proveAgain(seq), (exit) => {
+						if (Exit.isFailure(exit)) return false;
+						current = exit.value;
+						return true;
+					});
 				const projects = new Map<string, string | undefined>();
 				/** Projects and bots still unknown after proving again: made and gone since. */
 				const gone = new Set<string>();
@@ -530,50 +593,97 @@ export const make = Effect.gen(function* () {
 						if (event.type === "session.ended") {
 							return endsSession(event, principal) ? END : SKIP;
 						}
-						if (event.type === "reach.changed" && !(yield* proveForSending)) return END;
+						if (event.type === "reach.changed" && !(yield* proveForSending(delivery.seq)))
+							return END;
 						const heard = yield* heardBy(current, audience, projects);
 						if (heard === "heard") return sent;
 						if (heard === "unheard" || (audience && gone.has(idOf(audience)))) return SKIP;
-						if (!(yield* proveForSending)) return END;
+						if (!(yield* proveForSending())) return END;
 						const heardNow = yield* heardBy(current, audience, projects);
 						if (heardNow === "heard") return sent;
 						if (heardNow === "unknown" && audience) gone.add(idOf(audience));
 						return SKIP;
 					});
 				/** What a stored event on a control stream other than the one followed does. */
-				const control = (event: StreamEvent) =>
+				const control = (event: StreamEvent, seq: number) =>
 					Effect.gen(function* () {
 						if (event.type === "session.ended") {
 							return endsSession(event, principal) ? END : SKIP;
 						}
-						if (event.type === "reach.changed" && !(yield* proveForSending)) return END;
+						if (event.type === "reach.changed" && !(yield* proveForSending(seq))) return END;
 						return SKIP;
 					});
 				const send = (outcome: Outcome) =>
 					Effect.gen(function* () {
-						if (outcome.kind === "send") yield* Queue.offer(outbox, outcome.delivery);
+						if (outcome.kind === "send") {
+							yield* Queue.offer(outbox, outcome.delivery);
+							if (typeof outcome.delivery.seq === "number") lastSentPosition = outcome.delivery.seq;
+						}
 						return outcome.kind !== "end";
 					});
+				const sendStored = Effect.fnUntraced(function* (rows: readonly EventStore.StoredOn[]) {
+					for (const row of rows) {
+						const outcome =
+							row.stream === stream ? yield* decide(row) : yield* control(row.event, row.seq);
+						if (!(yield* send(outcome))) return false;
+					}
+					return true;
+				});
 				/** Reads what is stored since it last read, in `seq` order, until none is left. */
 				const readStored = Effect.gen(function* () {
 					while (true) {
 						const rows = yield* readOn(feeds, (feed) =>
-							feed === stream ? undefined : CONTROL_TYPES,
+							feed === stream ? undefined : CONTROL_EVENT_TYPES,
 						);
-						for (const row of rows) {
-							const outcome =
-								row.stream === stream ? yield* decide(row) : yield* control(row.event);
-							if (!(yield* send(outcome))) return false;
-						}
+						if (!(yield* sendStored(rows))) return false;
 						if (rows.length < BATCH) return true;
 					}
 				});
+				const sendReplay = Effect.fnUntraced(function* (firstPage: readonly EventStore.StoredOn[]) {
+					let page = firstPage;
+					while (true) {
+						for (const row of page) feeds.set(row.stream, row.seq);
+						if (!(yield* sendStored(page))) return false;
+						const position = feeds.get(stream) ?? startPosition;
+						if (page.length < BATCH || position >= startPosition) {
+							// Filtered events still need a cursor so the next reconnect starts past them.
+							if (position > lastSentPosition) {
+								yield* Queue.offer(outbox, { seq: position, event: streamEvent("ready") });
+							}
+							return true;
+						}
+						const next = yield* Effect.promise((signal) =>
+							store.replayPage(
+								{
+									feed: { stream, since: position },
+									through: startPosition,
+								},
+								BATCH,
+								signal,
+							),
+						);
+						if (!next) {
+							const starts = yield* snapshot([stream]);
+							const cursor = starts?.get(stream);
+							if (cursor === undefined || !(yield* proveForSending())) return false;
+							feeds.set(stream, EventStore.afterCursor(cursor));
+							yield* Queue.offer(outbox, { seq: cursor, event: streamEvent("reset") });
+							return true;
+						}
+						page = next;
+					}
+				});
 				const sending = Effect.gen(function* () {
+					if (replay && !(yield* sendReplay(replay))) return;
 					wakeToRead();
 					while (true) {
 						const next = yield* Queue.take(woken);
 						if (next.kind === "unstored") {
 							unstoredHeld -= 1;
+							// Stored events this process heard of before it were queued ahead of
+							// it and read first, so a change of reach heard of applies to the
+							// reply text after it. One stored but not yet heard of here is read
+							// when it is, or when the watcher next checks.
 							if (!(yield* send(yield* decide(next.delivery)))) return;
 							continue;
 						}
@@ -602,19 +712,27 @@ export const make = Effect.gen(function* () {
 
 				yield* listen(
 					reach,
-					({ event }) => {
-						if (event.type === "reach.changed") life.onEvent(event);
+					({ event, seq }) => {
+						if (event.type === "reach.changed") life.onEvent(event, seq);
 					},
 					life.stop,
 				);
 				yield* listen(
 					own,
-					({ event }) => {
-						if (event.type === "session.ended") life.onEvent(event);
+					({ event, seq }) => {
+						if (event.type === "session.ended") life.onEvent(event, seq);
 					},
 					life.stop,
 				);
-				const controls = yield* latestOn([reach, own]);
+				yield* operation("keep", prove);
+				const starts = yield* snapshot([reach, own]);
+				if (starts === undefined) {
+					yield* life.end;
+					return Effect.void;
+				}
+				const controls = new Map(
+					[...starts].map(([stream, cursor]) => [stream, EventStore.afterCursor(cursor)]),
+				);
 				yield* operation("keep", prove);
 				const expiresAt = yield* operation("keep", expiryOf(principal));
 				if (expiresAt === undefined) return Effect.void;
@@ -665,6 +783,9 @@ function hears(
 			return among(hearing.projects, audience.project);
 		case "bot":
 			return among(hearing.bots, audience.bot);
+		// Only a member's own stream carries approvals.
+		case "approval":
+			return "unheard";
 	}
 }
 
@@ -682,6 +803,8 @@ function idOf(audience: Audience.Group): string {
 			return audience.project;
 		case "bot":
 			return audience.bot;
+		case "approval":
+			return audience.toolCall;
 		case "workspace":
 			return "";
 	}
