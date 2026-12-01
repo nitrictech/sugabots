@@ -278,12 +278,12 @@ export function SidebarView({
 						onCollapse={onHide}
 					/>
 				)}
-				{!focus && <div aria-hidden className="h-10 shrink-0" />}
+				{!focus && <div aria-hidden className="h-14 shrink-0" />}
 				{/* Named for the view transition that slides one out and the other in. */}
 				{focus ? (
 					<div className="flex min-h-0 flex-1 flex-col view-transition-owner-sidebar">{focus}</div>
 				) : (
-					<div className="scrollbar-on-hover flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 pt-1 pb-3 view-transition-workspace-sidebar">
+					<div className="scrollbar-on-hover flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 pb-3 view-transition-workspace-sidebar">
 						{/* Personal Assistants always lead, above everything they can help with. */}
 						{assistants.length > 0 && (
 							<ul className="m-0 flex list-none flex-col p-0">
