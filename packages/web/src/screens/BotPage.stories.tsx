@@ -428,7 +428,11 @@ export const ProjectChat = meta.story({
 	beforeEach({ msw }) {
 		msw.use(...appHandlers({ projectChatMessages: { [revenue.id]: projectChat } }));
 	},
-	render: () => <StoryApp path={`/${storyWorkspace.slug}/projects/${revenue.slug}`} />,
+	render: () => (
+		<StoryApp
+			path={`/${storyWorkspace.slug}/projects/${revenue.slug}/${storyProjectChatFor(revenue).id}`}
+		/>
+	),
 	play: async ({ canvas }) => {
 		const log = await canvas.findByRole("log", { name: "Chat messages" });
 		await expect(await within(log).findByText(/Drinks on Friday/)).toBeInTheDocument();
@@ -440,7 +444,11 @@ export const ProjectChat = meta.story({
 
 /** A project's chat before anyone has written in it opens on its name and the project it is in. */
 export const ProjectChatEmpty = meta.story({
-	render: () => <StoryApp path={`/${storyWorkspace.slug}/projects/${revenue.slug}`} />,
+	render: () => (
+		<StoryApp
+			path={`/${storyWorkspace.slug}/projects/${revenue.slug}/${storyProjectChatFor(revenue).id}`}
+		/>
+	),
 	play: async ({ canvas }) => {
 		const log = await canvas.findByRole("log", { name: "Chat messages" });
 		await expect(
