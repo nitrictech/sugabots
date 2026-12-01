@@ -22,7 +22,11 @@ import { useNewBot } from "@/shell/NewBot.tsx";
 import { useNewProject } from "@/shell/NewProject.tsx";
 import { OwnerSidebar, type OwnerSidebarPage } from "@/shell/OwnerSidebar.tsx";
 import { type BotStanding, SidebarBot } from "@/shell/SidebarBot.tsx";
-import { type ProjectWithAttention, SidebarProject } from "@/shell/SidebarProject.tsx";
+import {
+	JoinProjectIcon,
+	type ProjectWithAttention,
+	SidebarProject,
+} from "@/shell/SidebarProject.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { ResizeHandle } from "@/ui/resize-handle.tsx";
 import { sidebarRow } from "@/ui/sidebar-row.ts";
@@ -334,7 +338,7 @@ export function SidebarView({
 									aria-current={view === "projects" ? "page" : undefined}
 									className={sidebarRow({ selected: view === "projects" })}
 								>
-									<Hash aria-hidden size={16} strokeWidth={2} className="mx-px shrink-0" />
+									<JoinProjectIcon size={24} />
 									<span className="min-w-0 flex-1 truncate">Join a project</span>
 								</Link>
 							)}

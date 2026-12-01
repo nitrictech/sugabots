@@ -3,11 +3,15 @@ import type { LivelyFace } from "@sugabots/avatars";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { type ReactElement, type ReactNode, useRef } from "react";
-import { botLink, projectLink } from "@/lib/links.ts";
+import { botLink, projectLink, projectsLink } from "@/lib/links.ts";
 import { OWNER_MARK_SIZE_PX, ownerMarkTransition } from "@/lib/owner-mark.ts";
 import { TurnTakingAvatar } from "@/shell/Bot.tsx";
 import { type BotStanding, describeAttention } from "@/shell/SidebarBot.tsx";
-import { ProjectInitial, type ProjectWithAttention } from "@/shell/SidebarProject.tsx";
+import {
+	JoinProjectIcon,
+	ProjectInitial,
+	type ProjectWithAttention,
+} from "@/shell/SidebarProject.tsx";
 import { AttentionDot } from "@/ui/attention-dot.tsx";
 import { Tooltip } from "@/ui/tooltip.tsx";
 
@@ -76,18 +80,32 @@ export function IconRail({
 								</RailItem>
 							</li>
 						))}
-					</ul>
-				</section>
-				<RailDivider />
-				<section aria-label="Bots">
-					<ul className={RAIL_LIST}>
-						{bots.map((standing) => (
-							<li key={standing.bot.id}>
-								<BotPlace standing={standing} current={standing.bot.handle === currentBotHandle} />
+						{projects.length === 0 && (
+							<li>
+								<RailItem label="Browse projects" render={<Link {...projectsLink()} />}>
+									<JoinProjectIcon size={28} />
+								</RailItem>
 							</li>
-						))}
+						)}
 					</ul>
 				</section>
+				{bots.length > 0 && (
+					<>
+						<RailDivider />
+						<section aria-label="Bots">
+							<ul className={RAIL_LIST}>
+								{bots.map((standing) => (
+									<li key={standing.bot.id}>
+										<BotPlace
+											standing={standing}
+											current={standing.bot.handle === currentBotHandle}
+										/>
+									</li>
+								))}
+							</ul>
+						</section>
+					</>
+				)}
 			</div>
 		</nav>
 	);
@@ -138,8 +156,8 @@ function RailItem({
 	label: string;
 	render: ReactElement;
 	/** Whether it is the bot or project open. */
-	current: boolean;
-	attentionMark: ReturnType<typeof describeAttention>;
+	current?: boolean;
+	attentionMark?: ReturnType<typeof describeAttention>;
 	children: ReactNode;
 }) {
 	const link = useRender({

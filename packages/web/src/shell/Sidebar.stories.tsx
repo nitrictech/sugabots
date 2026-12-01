@@ -2,11 +2,17 @@ import { listedChat } from "@sugabots/contracts/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { HttpResponse, http } from "msw";
 import { useState } from "react";
-import { expect, fn, within } from "storybook/test";
+import { expect, fn, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { createQueryClient } from "@/lib/query.ts";
 import { SessionContext } from "@/lib/session.ts";
-import { appHandlers, storyMember, storyProjectChatFor } from "@/story-app.test-support.tsx";
+import {
+	appHandlers,
+	StoryApp,
+	storyMember,
+	storyProjectChatFor,
+	storyWorkspace,
+} from "@/story-app.test-support.tsx";
 import { IconRail } from "./IconRail.tsx";
 import { OwnerSidebar } from "./OwnerSidebar.tsx";
 import { SidebarView } from "./Sidebar.tsx";
@@ -87,6 +93,36 @@ export const Default = meta.story({
 		await expect(canvas.getByRole("group", { name: "Projects" })).toBeVisible();
 		await expect(canvas.getByRole("link", { name: growthDesk.name })).toBeVisible();
 		await expect(canvas.getByRole("link", { name: "Settings" })).toBeVisible();
+	},
+});
+
+/** A member with no projects can open the directory from the expanded sidebar. */
+export const NoProjects = meta.story({
+	beforeEach({ msw }) {
+		msw.use(...appHandlers({ projects: [], bots: [chief, growthDesk] }));
+	},
+	render: () => <StoryApp path={`/${storyWorkspace.slug}/projects`} />,
+	play: async ({ canvas }) => {
+		const join = await canvas.findByRole("link", { name: "Join a project" });
+		await expect(join).toBeVisible();
+		await expect(join).toHaveAttribute("href", `/${storyWorkspace.slug}/projects`);
+	},
+});
+
+/** With a bot open, the same directory is reachable from the rail between the bot faces. */
+export const RailWithNoProjects = meta.story({
+	globals: { viewport: { value: "desktop", isRotated: false } },
+	beforeEach({ msw }) {
+		msw.use(...appHandlers({ projects: [], bots: [chief, growthDesk] }));
+	},
+	render: () => <StoryApp path={`/${storyWorkspace.slug}/bots/${growthDesk.handle}/new`} />,
+	play: async ({ canvas }) => {
+		await waitFor(async () => {
+			const rail = canvas.getByRole("navigation", { name: "Projects and bots" });
+			const browse = within(rail).getByRole("link", { name: "Browse projects" });
+			await expect(browse).toBeVisible();
+			await expect(browse).toHaveAttribute("href", `/${storyWorkspace.slug}/projects`);
+		});
 	},
 });
 
