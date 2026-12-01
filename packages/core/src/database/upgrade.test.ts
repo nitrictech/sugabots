@@ -2716,6 +2716,62 @@ it.skipIf(!process.env.DATABASE_URL)(
 );
 
 it.skipIf(!process.env.DATABASE_URL)(
+	"keeps the chats of a personal pod with nothing else in it, under a new Personal Assistant",
+	async () => {
+		const url = upgradeDatabaseUrl(process.env.DATABASE_URL ?? "", "personal_chat_only");
+		const migration = await readFile(
+			join(MIGRATIONS, "20261125093952_bots_projects_and_chats/migration.sql"),
+			"utf8",
+		);
+		const workspace = "0000000a-0000-4000-8000-000000000030";
+		const kai = "0000000b-0000-4000-8000-000000000030";
+		const pod = "0000000d-0000-4000-8000-000000000030";
+		const chat = "0000000f-0000-4000-8000-000000000030";
+		const message = "00000001-0000-4000-8000-000000000130";
+		const attachment = "00000004-0000-4000-8000-000000000030";
+		try {
+			await recreateDatabase(url);
+			await migrateTo(url, LAST_MAIN_MIGRATION);
+			await withClient(url, async (client) => {
+				// On main, a member could talk in their personal pod with no bot in it,
+				// so the pod holds a chat and nothing else.
+				await client.query(`
+					INSERT INTO "workspace" ("id", "name", "slug") VALUES ('${workspace}', 'Solo', 'solo');
+					INSERT INTO "user" ("id", "name", "email") VALUES ('${kai}', 'Kai Solo', 'kai@example.com');
+					INSERT INTO "workspace_member" ("workspace_id", "user_id", "role") VALUES ('${workspace}', '${kai}', 'member');
+					INSERT INTO "pod" ("id", "workspace_id", "kind", "name", "slug", "owner_id", "created_by_id")
+					VALUES ('${pod}', '${workspace}', 'personal', 'Personal', 'personal', '${kai}', '${kai}');
+					INSERT INTO "thread" ("id", "workspace_id", "pod_id", "host_agent_id", "type", "title", "conversation_id")
+					VALUES ('${chat}', '${workspace}', '${pod}', NULL, 'conversation', 'Weekend', '${chat}');
+					INSERT INTO "message" ("id", "thread_id", "author_user_id", "kind", "status", "parts", "content")
+					VALUES ('${message}', '${chat}', '${kai}', 'text', 'complete', '[{"type":"text","text":"Notes for the weekend."}]', 'Notes for the weekend.');
+					INSERT INTO "thread_file" ("id", "thread_id", "kind", "name", "content_type", "size", "message_id", "position")
+					VALUES ('${attachment}', '${chat}', 'upload', 'packing.txt', 'text/plain', 15, '${message}', 0);
+				`);
+				await client.query("begin");
+				try {
+					await client.query(migration);
+					const { rows } = await client.query(
+						`select
+							(select count(*)::integer from chat where id = $1) as chats,
+							(select count(*)::integer from message where id = $2) as messages,
+							(select count(*)::integer from file where id = $3) as attachments,
+							(select count(*)::integer from bot where assistant_of = $4) as assistants`,
+						[chat, message, attachment, kai],
+					);
+					expect(rows).toEqual([{ chats: 1, messages: 1, attachments: 1, assistants: 1 }]);
+				} finally {
+					await client.query("rollback");
+				}
+			});
+		} finally {
+			await dropDatabase(url);
+		}
+	},
+	UPGRADE_TIMEOUT_MS,
+);
+
+it.skipIf(!process.env.DATABASE_URL)(
 	"assigns existing and fallback leads without rescanning bots or projects for each project",
 	async () => {
 		const url = upgradeDatabaseUrl(process.env.DATABASE_URL ?? "", "project_leads");
@@ -3273,6 +3329,7 @@ function upgradeDatabaseUrl(
 		| "cycle"
 		| "bot_names"
 		| "project_leads"
+		| "personal_chat_only"
 		| "assistant_existing"
 		| "assistant_new"
 		| "collaboration"

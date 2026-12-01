@@ -46,6 +46,8 @@ DROP INDEX "agent_name_idx";--> statement-breakpoint
 DROP INDEX "agent_handle_idx";--> statement-breakpoint
 -- Give a member with no bot of their own a Personal Assistant for their
 -- chats, files, allowed hosts, computer and connectors. They choose its model.
+-- A chat between people in the pod counts too: it is stored as a
+-- `conversation` with no host until it becomes a `pod_chat` below.
 INSERT INTO "agent" ("workspace_id", "pod_id", "name", "handle", "provisioned_key", "color", "face", "created_by_id")
 SELECT "pod"."workspace_id", "pod"."id", 'Personal Assistant', 'personal-assistant', 'personal-assistant',
 	'teal', 'arc', "pod"."owner_id"
@@ -53,7 +55,11 @@ FROM "pod"
 WHERE "pod"."kind" = 'personal'
 	AND (
 		EXISTS (SELECT 1 FROM "artifact" WHERE "artifact"."pod_id" = "pod"."id" AND "artifact"."created_in_thread_id" IS NULL)
-		OR EXISTS (SELECT 1 FROM "thread" WHERE "thread"."pod_id" = "pod"."id" AND "thread"."type" = 'pod_chat')
+		OR EXISTS (
+			SELECT 1 FROM "thread" WHERE "thread"."pod_id" = "pod"."id"
+				AND ("thread"."type" = 'pod_chat'
+					OR ("thread"."type" = 'conversation' AND "thread"."host_agent_id" IS NULL))
+		)
 		OR EXISTS (SELECT 1 FROM "sandbox_pod_allowed_host" WHERE "sandbox_pod_allowed_host"."pod_id" = "pod"."id")
 		OR EXISTS (SELECT 1 FROM "sandbox" WHERE "sandbox"."pod_id" = "pod"."id")
 		OR EXISTS (SELECT 1 FROM "connection" WHERE "connection"."pod_id" = "pod"."id")
