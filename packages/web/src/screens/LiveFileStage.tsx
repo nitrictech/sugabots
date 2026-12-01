@@ -22,7 +22,7 @@ import {
 } from "@/lib/resource-owner.tsx";
 import type { CloseStage } from "@/shell/Stage.tsx";
 import { Button } from "@/ui/button.tsx";
-import { FileChatPanel } from "./FileChatPanel.tsx";
+import { FileChatPanel, MIN_FILE_CHAT_WIDTH_PX } from "./FileChatPanel.tsx";
 import { type Deletion, FileStageView, type OfficeFile } from "./Files.tsx";
 import { LiveDeck } from "./LiveDeck.tsx";
 import { LiveDocument } from "./LiveDocument.tsx";
@@ -49,7 +49,8 @@ interface LiveFileStageProps {
 	deletion: Deletion | undefined;
 }
 
-const MIN_EDITOR_AND_CHAT_WIDTH_PX = 896;
+const MIN_FILE_EDITOR_WIDTH_PX = 648;
+const FILE_PANE_GAP_PX = 8;
 
 /**
  * A file members edit live opened large at its current version, edited
@@ -118,7 +119,10 @@ export function LiveFileStageView({
 	const [chatFitsBeside, setChatFitsBeside] = useState(false);
 	const measureEditor = useCallback((pane: HTMLDivElement | null) => {
 		if (!pane) return;
-		const measure = () => setChatFitsBeside(pane.clientWidth >= MIN_EDITOR_AND_CHAT_WIDTH_PX);
+		const measure = () =>
+			setChatFitsBeside(
+				pane.clientWidth >= MIN_FILE_EDITOR_WIDTH_PX + FILE_PANE_GAP_PX + MIN_FILE_CHAT_WIDTH_PX,
+			);
 		measure();
 		const observer = new ResizeObserver(measure);
 		observer.observe(pane);
@@ -202,7 +206,8 @@ export function LiveFileStageView({
 					<div
 						ref={measureEditor}
 						data-file-chat={panelBot ? "" : undefined}
-						className="@container flex min-h-0 min-w-0 flex-1 gap-2"
+						className="@container flex min-h-0 min-w-0 flex-1"
+						style={{ gap: FILE_PANE_GAP_PX }}
 					>
 						{chatOpen && panelBot && (
 							<FileChatPanel
@@ -210,7 +215,9 @@ export function LiveFileStageView({
 								owner={owner}
 								bot={panelBot}
 								readOnly={joined.readOnly}
-								besideEditor={chatFitsBeside}
+								reservedEditorWidth={
+									chatFitsBeside ? MIN_FILE_EDITOR_WIDTH_PX + FILE_PANE_GAP_PX : undefined
+								}
 								attachments={attachments}
 								memberId={as.id}
 								draft={draft}
@@ -222,6 +229,9 @@ export function LiveFileStageView({
 							/>
 						)}
 						<div
+							style={
+								panelBot && chatFitsBeside ? { minWidth: MIN_FILE_EDITOR_WIDTH_PX } : undefined
+							}
 							className={cn(
 								"flex min-h-0 min-w-0 flex-1 flex-col",
 								panelBot &&

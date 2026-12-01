@@ -3,7 +3,6 @@ import { cn } from "cn";
 import { Effect } from "effect";
 import { ChevronDown, Plus } from "lucide-react";
 import {
-	type CSSProperties,
 	type Dispatch,
 	type SetStateAction,
 	useContext,
@@ -40,14 +39,14 @@ import { type AskedBot, EditSubmissionStatus } from "./live-editor-overlays.tsx"
 import { ModelName } from "./ModelName.tsx";
 import { mentionableIn } from "./mentions.tsx";
 
-const MIN_FILE_CHAT_WIDTH_PX = 240;
+export const MIN_FILE_CHAT_WIDTH_PX = 240;
 
 export function FileChatPanel({
 	file,
 	owner,
 	bot,
 	readOnly,
-	besideEditor,
+	reservedEditorWidth,
 	attachments,
 	memberId,
 	needsDestination,
@@ -61,7 +60,7 @@ export function FileChatPanel({
 	owner: ResourceOwner;
 	bot: AskedBot;
 	readOnly: boolean;
-	besideEditor: boolean;
+	reservedEditorWidth: number | undefined;
 	attachments: ReturnType<typeof useComposerAttachments>;
 	memberId: string;
 	needsDestination: boolean;
@@ -161,14 +160,20 @@ export function FileChatPanel({
 			aria-label="File chat"
 			hidden={fullScreen}
 			style={
-				width === undefined ? undefined : ({ "--file-chat-width": `${width}px` } as CSSProperties)
+				reservedEditorWidth === undefined
+					? undefined
+					: {
+							width: width ?? "min(30%, 20rem)",
+							minWidth: MIN_FILE_CHAT_WIDTH_PX,
+							maxWidth: `min(40%, calc(100% - ${reservedEditorWidth}px))`,
+						}
 			}
 			className={cn(
-				"flex min-h-0 min-w-0 flex-1 flex-col bg-background",
-				besideEditor && "relative w-file-chat flex-none border-r border-border",
+				"flex min-h-0 min-w-0 flex-col bg-background",
+				reservedEditorWidth === undefined ? "flex-1" : "relative flex-none border-r border-border",
 			)}
 		>
-			{besideEditor && (
+			{reservedEditorWidth !== undefined && (
 				<ResizeHandle
 					label="Resize file chat"
 					pane={panel}
