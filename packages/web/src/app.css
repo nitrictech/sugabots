@@ -134,13 +134,21 @@
 	/* A suggestion waiting in a live document, and the selection while editing a link. */
 	--suggestion: light-dark(#2563eb, #60a5fa);
 
-	/* Default colours for slides that follow the app theme. */
+	/*
+	 * A slide of a deck, which follows the theme as a document does, as a deck
+	 * keeps no colours of its own: its ground and words, the softer words under
+	 * a title, the faintest, its one accent, its rules, the tint behind a
+	 * table's header, and the shadow that lifts it off the page while edited.
+	 */
 	--slide-background: light-dark(#ffffff, #151518);
 	--slide-foreground: light-dark(#111113, #ededed);
 	--slide-sub: light-dark(#52525b, #a1a1aa);
+	--slide-faint: light-dark(#6b6b73, #808089);
 	--slide-accent: light-dark(#2563eb, #60a5fa);
 	--slide-rule: light-dark(#e4e4e7, #2e2e33);
 	--slide-tint: light-dark(#f4f4f5, #1c1c20);
+	--slide-shadow:
+		0 0 0 1px var(--border-strong), 0 16px 40px light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.35));
 
 	/*
 	 * A file attached in the composer: the page drawn for a document and the badge
@@ -246,6 +254,9 @@
 	--color-success: var(--success);
 	--color-working: var(--working);
 	--color-suggestion: var(--suggestion);
+	--color-slide-background: var(--slide-background);
+	--color-slide-accent: var(--slide-accent);
+	--color-slide-rule: var(--slide-rule);
 	--color-destructive: var(--destructive);
 	--color-destructive-foreground: var(--destructive-foreground);
 	--color-file-page: var(--file-page);
@@ -969,18 +980,18 @@
  */
 
 /* The cells picked out by dragging across them. */
-.live-document .selectedCell {
+:is(.live-document, .live-deck) .selectedCell {
 	background: color-mix(in srgb, var(--suggestion) 12%, transparent);
 }
 
 /* An image ringed while it is selected. */
-.live-document img.ProseMirror-selectednode {
+:is(.live-document, .live-deck) img.ProseMirror-selectednode {
 	outline: 2px solid var(--suggestion);
 	outline-offset: 2px;
 }
 
 /* An image that isn't the file's own, which is never loaded: its words, in a dashed box. */
-:is(.live-document, .slide-drawing) img:not([src]) {
+:is(.live-document, .live-deck, .slide-drawing) img:not([src]) {
 	min-width: 1em;
 	min-height: 1em;
 	padding: 1px 6px;
@@ -990,19 +1001,19 @@
 }
 
 /* An image a suggestion would add, ringed in the suggestion's colour, or remove, faded and dashed. */
-:is(.live-document, .slide-drawing) ins[data-id] img {
+:is(.live-document, .live-deck, .slide-drawing) ins[data-id] img {
 	outline: 2px solid var(--suggestion);
 	outline-offset: 2px;
 }
 
-:is(.live-document, .slide-drawing) del[data-id] img {
+:is(.live-document, .live-deck, .slide-drawing) del[data-id] img {
 	opacity: 0.45;
 	outline: 2px dashed var(--subtle-foreground);
 	outline-offset: 2px;
 }
 
 /* Highlighted text, in the warning colour, light enough to read through in either theme. */
-:is(.live-document, .slide-drawing, .message-markdown) mark {
+:is(.live-document, .live-deck, .slide-drawing, .message-markdown) mark {
 	padding: 0 2px;
 	border-radius: 2px;
 	background: color-mix(in srgb, var(--warning) 30%, transparent);
@@ -1010,7 +1021,7 @@
 }
 
 /* Someone else's caret, in their colour, with their name above it. */
-.live-document .collaboration-carets__caret {
+:is(.live-document, .live-deck) .collaboration-carets__caret {
 	position: relative;
 	margin: 0 -1px;
 	border-right: 1px solid;
@@ -1019,7 +1030,7 @@
 	word-break: normal;
 }
 
-.live-document .collaboration-carets__label {
+:is(.live-document, .live-deck) .collaboration-carets__label {
 	position: absolute;
 	top: -1.4em;
 	left: -1px;
@@ -1033,14 +1044,14 @@
 }
 
 /* A suggestion, a member's or a bot's: what it would add, and what it would remove, until somebody accepts or undoes it. */
-:is(.live-document, .slide-drawing) ins[data-id] {
+:is(.live-document, .live-deck, .slide-drawing) ins[data-id] {
 	border-radius: 2px;
 	background: color-mix(in srgb, var(--suggestion) 12%, transparent);
 	color: var(--suggestion);
 	text-decoration: none;
 }
 
-:is(.live-document, .slide-drawing) del[data-id] {
+:is(.live-document, .live-deck, .slide-drawing) del[data-id] {
 	color: var(--subtle-foreground);
 	text-decoration: line-through;
 }
@@ -1052,7 +1063,7 @@
 }
 
 /* Keep the selected text visible while the member edits its link. */
-.live-document .edit-target {
+:is(.live-document, .live-deck) .edit-target {
 	border-radius: 3px;
 	outline: 1.5px dashed var(--suggestion);
 	outline-offset: 2px;
@@ -1062,7 +1073,7 @@
 }
 
 /* What goes in an empty block, said in its place until something is written there. */
-.live-document .is-empty::before {
+:is(.live-document, .live-deck) .is-empty::before {
 	content: attr(data-placeholder);
 	/* Out of the flow, so the caret sits at the start of the line and not after the words. */
 	float: left;
@@ -1177,7 +1188,10 @@
 }
 
 /*
- * A slide is laid out in its own
+ * A deck's slide, drawn the same wherever it shows: on the stage while the
+ * deck is edited (`screens/LiveDeck.tsx`), and read only in the strip of
+ * slides, in present mode and wherever a deck is only read
+ * (`screens/slide-drawing.tsx`). Its body is laid out in a slide's own
  * pixels, 960 across and 540 down, in which every length a deck stores is,
  * and scaled as one piece to the width of what holds it. Each box is drawn at
  * its frame, with its fill, border, padding and turn as the schema writes
@@ -1191,11 +1205,12 @@
  * largest at which the slide's text fits. Text given a size of its own is
  * drawn at that size, whatever the step.
  */
+.live-deck section[data-slide],
 .slide-drawing {
 	container-type: inline-size;
 }
 
-.slide-drawing [data-slide-body] {
+:is(.live-deck, .slide-drawing) [data-slide-body] {
 	/* How large a slide is in its own pixels, in which every length a deck stores is. */
 	--slide-width: 960px;
 	--slide-height: 540px;
@@ -1217,7 +1232,7 @@
 	--slide-gap: 2em;
 	width: var(--slide-width);
 	height: var(--slide-height);
-	/* Clip content at the slide's edges. */
+	/* What runs past the slide's edges is cut there, on the stage too. */
 	overflow: clip;
 	transform: scale(var(--slide-scale));
 	transform-origin: 0 0;
@@ -1259,19 +1274,19 @@
 	white-space: break-spaces;
 }
 
-.slide-drawing [data-slide-body] :is(p, ul, ol, li, pre, th, td) {
+:is(.live-deck, .slide-drawing) [data-slide-body] :is(p, ul, ol, li, pre, th, td) {
 	font-size: calc(var(--slide-text-size) * var(--slide-text));
 }
 
-.slide-drawing [data-slide-body] :is(p, ul, ol, pre, blockquote, table) {
+:is(.live-deck, .slide-drawing) [data-slide-body] :is(p, ul, ol, pre, blockquote, table) {
 	margin: 0;
 }
 
-.slide-drawing [data-slide-body] p {
+:is(.live-deck, .slide-drawing) [data-slide-body] p {
 	color: var(--slide-text-color);
 }
 
-.slide-drawing [data-slide-body] :is(h1, h2, h3) {
+:is(.live-deck, .slide-drawing) [data-slide-body] :is(h1, h2, h3) {
 	margin: 0;
 	color: var(--slide-foreground);
 	font-size: calc(var(--slide-heading-size) * var(--slide-text));
@@ -1280,38 +1295,38 @@
 	letter-spacing: var(--slide-heading-tracking);
 }
 
-.slide-drawing [data-slide-body] :is(ul, ol) {
+:is(.live-deck, .slide-drawing) [data-slide-body] :is(ul, ol) {
 	display: flex;
 	flex-direction: column;
 	gap: 0.7em;
 	padding-left: 1.2em;
 }
 
-.slide-drawing [data-slide-body] ul {
+:is(.live-deck, .slide-drawing) [data-slide-body] ul {
 	list-style: disc;
 }
 
-.slide-drawing [data-slide-body] ol {
+:is(.live-deck, .slide-drawing) [data-slide-body] ol {
 	list-style: decimal;
 }
 
-.slide-drawing [data-slide-body] li > :is(ul, ol) {
+:is(.live-deck, .slide-drawing) [data-slide-body] li > :is(ul, ol) {
 	margin-top: 0.5em;
 }
 
-.slide-drawing [data-slide-body] blockquote {
+:is(.live-deck, .slide-drawing) [data-slide-body] blockquote {
 	padding-left: 0.9em;
 	border-left: 0.15em solid var(--slide-rule);
 	--slide-text-color: var(--slide-sub);
 }
 
-.slide-drawing [data-slide-body] a {
+:is(.live-deck, .slide-drawing) [data-slide-body] a {
 	color: inherit;
 	text-decoration: underline;
 	text-underline-offset: 0.15em;
 }
 
-.slide-drawing [data-slide-body] code {
+:is(.live-deck, .slide-drawing) [data-slide-body] code {
 	padding: 0.1em 0.3em;
 	border-radius: 0.25em;
 	background: var(--slide-tint);
@@ -1319,21 +1334,21 @@
 	font-size: 0.875em;
 }
 
-.slide-drawing [data-slide-body] pre {
+:is(.live-deck, .slide-drawing) [data-slide-body] pre {
 	padding: 0.6em 0.8em;
 	border-radius: 0.5em;
 	background: var(--slide-tint);
 	font-size: calc(0.75 * var(--slide-text-size) * var(--slide-text));
 }
 
-.slide-drawing [data-slide-body] pre code {
+:is(.live-deck, .slide-drawing) [data-slide-body] pre code {
 	padding: 0;
 	background: none;
 	font-size: inherit;
 }
 
 /* biome-ignore lint/style/noDescendingSpecificity: it sets none of what an image a suggestion would add or remove is drawn with. */
-.slide-drawing [data-slide-body] img {
+:is(.live-deck, .slide-drawing) [data-slide-body] img {
 	max-width: 100%;
 	height: auto;
 	border-radius: 0.5em;
@@ -1341,14 +1356,14 @@
 }
 
 /* A table on a slide: a tinted header row, and a rule under each row. */
-.slide-drawing [data-slide-body] table {
+:is(.live-deck, .slide-drawing) [data-slide-body] table {
 	width: 100%;
 	border-collapse: collapse;
 	table-layout: fixed;
 	line-height: 1.35;
 }
 
-.slide-drawing [data-slide-body] :is(th, td) {
+:is(.live-deck, .slide-drawing) [data-slide-body] :is(th, td) {
 	--slide-text-size: 1.25;
 	padding: 0.7em 0.8em;
 	border-bottom: 1px solid var(--slide-rule);
@@ -1356,18 +1371,18 @@
 	vertical-align: top;
 }
 
-.slide-drawing [data-slide-body] th {
+:is(.live-deck, .slide-drawing) [data-slide-body] th {
 	--slide-text-color: var(--slide-sub);
 	padding-block: 0.6em;
 	background: var(--slide-tint);
 	font-weight: 600;
 }
 
-.slide-drawing [data-slide-body] tr > td:first-child {
+:is(.live-deck, .slide-drawing) [data-slide-body] tr > td:first-child {
 	font-weight: 500;
 }
 
-.slide-drawing [data-slide-body] :is(th, td) > * + * {
+:is(.live-deck, .slide-drawing) [data-slide-body] :is(th, td) > * + * {
 	margin-top: 0.4em;
 }
 
@@ -1377,12 +1392,12 @@
  * box's role sets them, at the box's full height, set at its top, middle or
  * foot (`data-vertical-align`). A shape's drawing fills the box under it.
  */
-.slide-drawing [data-slide-box] {
+:is(.live-deck, .slide-drawing) [data-slide-box] {
 	position: absolute;
 	box-sizing: border-box;
 }
 
-.slide-drawing [data-box-content] {
+:is(.live-deck, .slide-drawing) [data-box-content] {
 	position: relative;
 	display: flex;
 	height: 100%;
@@ -1390,11 +1405,11 @@
 	gap: var(--slide-gap);
 }
 
-.slide-drawing [data-vertical-align="middle"] > [data-box-content] {
+:is(.live-deck, .slide-drawing) [data-vertical-align="middle"] > [data-box-content] {
 	justify-content: center;
 }
 
-.slide-drawing [data-vertical-align="bottom"] > [data-box-content] {
+:is(.live-deck, .slide-drawing) [data-vertical-align="bottom"] > [data-box-content] {
 	justify-content: flex-end;
 }
 
@@ -1403,7 +1418,7 @@
  * no height, or no width, and a drawing of no size draws nothing, its line
  * past its edge included.
  */
-.slide-drawing [data-slide-box] > svg {
+:is(.live-deck, .slide-drawing) [data-slide-box] > svg {
 	position: absolute;
 	inset: 0;
 	width: 100%;
@@ -1422,17 +1437,13 @@
  * margins, a twentieth of an inch above and below and a tenth either side,
  * in a slide's pixels, which are a file's points.
  */
-.slide-drawing [data-slide-box]:not([data-role]),
+:is(.live-deck, .slide-drawing) [data-slide-box]:not([data-role]),
 [data-slide]:not([data-layout]) [data-slide-box] {
 	--slide-gap: 0.5em;
 }
 
-.slide-drawing [data-slide-box]:not([data-role]) :is(th, td) {
+:is(.live-deck, .slide-drawing) [data-slide-box]:not([data-role]) :is(th, td) {
 	padding: 3.6px 7.2px;
-}
-
-[data-slide][data-layout="image"] [data-role="image"] img {
-	border-radius: 0.75em;
 }
 
 /*
@@ -1441,13 +1452,30 @@
  * the box to its edges, cropped to fit. A line of words in the box, as one
  * typed there, or moved there by a new layout, is a line like any other.
  */
-.slide-drawing [data-role="image"] > [data-box-content] > p:only-child:has(img) {
+:is(.live-deck, .slide-drawing)
+	[data-role="image"]
+	> [data-box-content]
+	> p:only-child:has(img:not(.ProseMirror-separator)) {
 	min-height: 0;
 	flex: 1;
+	/* Only the image takes room: the editor draws a caret's place after it as a line of its own. */
 	line-height: 0;
 }
 
-.slide-drawing [data-role="image"] > [data-box-content] > p:only-child:has(img) > img {
+/* The editor's marks of the caret's places either side of the image, out of the image's way. */
+.live-deck
+	[data-role="image"]
+	> [data-box-content]
+	> p:only-child:has(img:not(.ProseMirror-separator))
+	> .ProseMirror-separator {
+	position: absolute;
+}
+
+:is(.live-deck, .slide-drawing)
+	[data-role="image"]
+	> [data-box-content]
+	> p:only-child:has(img:not(.ProseMirror-separator))
+	> img:not(.ProseMirror-separator) {
 	display: block;
 	width: 100%;
 	height: 100%;
@@ -1457,14 +1485,14 @@
 [data-slide]:not([data-layout])
 	[data-role="image"]
 	> [data-box-content]
-	> p:only-child:has(img)
-	> img {
+	> p:only-child:has(img:not(.ProseMirror-separator))
+	> img:not(.ProseMirror-separator) {
 	border-radius: 0;
 	object-fit: cover;
 }
 
 /* The columns of a slide in two columns, and the text and image of one with an image: smaller, and nearer each other. */
-.slide-drawing
+:is(.live-deck, .slide-drawing)
 :is([data-role="leftColumn"], [data-role="rightColumn"], [data-role="text"], [data-role="image"]) {
 	--slide-text-size: 1.25;
 	--slide-heading-size: 1.375;
@@ -1474,7 +1502,7 @@
 }
 
 /* biome-ignore lint/style/noDescendingSpecificity: it sets the gap in a list, not the margin above a list in another. */
-.slide-drawing
+:is(.live-deck, .slide-drawing)
 	:is([data-role="leftColumn"], [data-role="rightColumn"], [data-role="text"], [data-role="image"])
 	:is(ul, ol) {
 	gap: 0.6em;
@@ -1486,18 +1514,36 @@
  * suggestion's words are: the elements saying so, one in another when a box
  * has several of its attributes changed, are no boxes of their own.
  */
-.slide-drawing [data-slide-body] :is(ins, del, [data-type="modification"]):has([data-slide-box]) {
+:is(.live-deck, .slide-drawing)
+	[data-slide-body]
+	:is(ins, del, [data-type="modification"]):has([data-slide-box]) {
 	/* biome-ignore lint/complexity/noImportantStyles: the suggesting library draws the element with its own inline `display: block`. */
 	display: contents !important;
 }
 
-.slide-drawing [data-slide-body] ins[data-id] > [data-slide-box] {
+/*
+ * A box on the stage that a suggestion would move, resize or restyle, or
+ * whose text it would set or format anew, drawn as the suggestion has it,
+ * ringed by a dashed line in the suggestion's colour, as thin at any scale,
+ * until somebody accepts or undoes it.
+ */
+.live-deck
+	[data-slide-body]
+	:is(
+		[data-type="modification"] > [data-slide-box],
+		[data-slide-box]:has([data-type="modification"])
+	) {
+	outline: calc(1.5px / var(--slide-scale)) dashed var(--suggestion);
+	outline-offset: calc(3px / var(--slide-scale));
+}
+
+:is(.live-deck, .slide-drawing) [data-slide-body] ins[data-id] > [data-slide-box] {
 	border-radius: 0.25em;
 	background: color-mix(in srgb, var(--suggestion) 12%, transparent);
 	color: var(--suggestion);
 }
 
-.slide-drawing [data-slide-body] del[data-id] > [data-slide-box] {
+:is(.live-deck, .slide-drawing) [data-slide-body] del[data-id] > [data-slide-box] {
 	color: var(--subtle-foreground);
 	text-decoration: line-through;
 }
@@ -1582,9 +1628,301 @@
 	line-height: 1.5;
 }
 
+[data-slide][data-layout="image"] [data-role="image"] img {
+	border-radius: 0.75em;
+}
+
 /* Table: a title, and the table under it. */
 [data-slide][data-layout="table"] :is([data-role="title"], [data-role="table"]) {
 	--slide-text-size: 1.25;
+}
+
+/*
+ * The deck in its editor: the slide on the stage, its body lifted off the
+ * page and its notes under it. The other slides stay in the editor, hidden.
+ */
+.live-deck {
+	outline: none;
+}
+
+.live-deck section[data-slide] {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.live-deck section[data-slide].slide-elsewhere {
+	display: none;
+}
+
+/*
+ * The slide's body takes the room it is drawn in, scaled, so its notes follow
+ * it, and keeps its corners as round at any scale. The slide's own element
+ * holds the notes too, so whoever draws the stage paints the slide's colour
+ * behind its body alone (see `deck-stage.ts`).
+ */
+.live-deck [data-slide-body] {
+	--stage-radius: 10px;
+	/* What its boxes are placed in; a drawing's body is placed itself, and so is that already. */
+	position: relative;
+	align-self: flex-start;
+	margin-right: calc(var(--slide-width) * (var(--slide-scale) - 1));
+	margin-bottom: calc(var(--slide-height) * (var(--slide-scale) - 1));
+	border-radius: calc(var(--stage-radius) / var(--slide-scale));
+	box-shadow: var(--slide-shadow);
+}
+
+/*
+ * A box being dragged on the stage (`deck-stage.ts`): drawn where the drag
+ * has it, over the frame its own inline style holds, which stays as it is.
+ * Only an important rule draws over an inline style; a decoration's style
+ * would do it too, but the editor takes each property it sets off the box
+ * when it goes, the box's own frame with it. A shape's outline keeps its
+ * width as the box stretches, as it will once the drag is written and the
+ * shape's path stretched with the box.
+ */
+.live-deck [data-slide-box][data-dragged] {
+	/* biome-ignore lint/complexity/noImportantStyles: over the box's inline frame, as said above. */
+	left: var(--dragged-x) !important;
+	/* biome-ignore lint/complexity/noImportantStyles: over the box's inline frame, as said above. */
+	top: var(--dragged-y) !important;
+	/* biome-ignore lint/complexity/noImportantStyles: over the box's inline frame, as said above. */
+	width: var(--dragged-width) !important;
+	/* biome-ignore lint/complexity/noImportantStyles: over the box's inline frame, as said above. */
+	height: var(--dragged-height) !important;
+}
+
+.live-deck [data-slide-box][data-dragged] > svg > path {
+	vector-effect: non-scaling-stroke;
+}
+
+/* What the stage puts under the body (`deck-stage.ts`): a slide that runs over, and suggestions without room beside it. */
+.live-deck .slide-under {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.live-deck .slide-under:empty {
+	display: none;
+}
+
+.live-deck .slide-overflow {
+	margin: 0;
+	padding: 0 4px;
+	color: var(--warning);
+	font: 13px / 1.45 var(--font-sans);
+}
+
+.live-deck [data-speaker-notes] {
+	padding: 0 4px;
+	color: var(--soft-foreground);
+	font-size: 14px;
+	line-height: 1.5;
+}
+
+.live-deck [data-speaker-notes]::before {
+	content: "Speaker notes";
+	display: block;
+	margin-bottom: 2px;
+	color: var(--subtle-foreground);
+	font-size: 12px;
+}
+
+/* biome-ignore lint/style/noDescendingSpecificity: a slide's notes hold none of its boxes. */
+.live-deck [data-speaker-notes] p + p {
+	margin-top: 0.5em;
+}
+
+@media (width < 48rem) {
+	.live-deck [data-slide-body] {
+		--stage-radius: 8px;
+	}
+
+	.live-deck [data-speaker-notes] {
+		font-size: 16px;
+	}
+}
+
+/*
+ * A slide somebody proposes adding, or giving a new layout or colour, ringed
+ * in the suggestion's colour, or removing, faded.
+ */
+.live-deck ins[data-id]:has(> section[data-slide]) {
+	background: none;
+}
+
+.live-deck :is(ins[data-id], [data-type="modification"]) > section[data-slide] > [data-slide-body] {
+	outline: calc(2px / var(--slide-scale)) dashed var(--suggestion);
+	outline-offset: calc(4px / var(--slide-scale));
+}
+
+.live-deck del[data-id]:has(> section[data-slide]) {
+	color: inherit;
+	text-decoration: none;
+}
+
+.live-deck del[data-id] > section[data-slide] > [data-slide-body] {
+	opacity: 0.5;
+}
+
+/* Where an empty image box's image goes: a dashed area that opens the picker, or takes an image dropped on it. */
+.live-deck .slide-add-image {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 0.75em;
+	border: 1px dashed var(--border-dashed);
+	border-radius: 0.75em;
+	background: var(--slide-tint);
+	color: var(--slide-faint);
+	font: inherit;
+	font-size: calc(0.875 * var(--slide-text));
+	cursor: pointer;
+	transition: color 150ms;
+}
+
+.live-deck .slide-add-image:hover {
+	color: var(--slide-sub);
+}
+
+.live-deck .slide-add-image:focus-visible {
+	outline: 2px solid var(--suggestion);
+	outline-offset: 2px;
+}
+
+.live-deck .slide-add-image svg {
+	width: 2.25em;
+	height: 2.25em;
+}
+
+/*
+ * Moving and resizing the boxes of the slide on the stage, drawn over it
+ * (`screens/box-outlines.tsx`): the box being edited outlined by a hairline
+ * in the slide's accent, with a handle at each corner and side to resize it
+ * from, but for while it is dragged, when the line alone shows its edges; a
+ * fainter outline round a box the pointer is over; along either outline, a
+ * band that moves the box, drawn as nothing itself; and a line across the
+ * slide wherever a box being dragged lines up with something. A box whose
+ * band has the focus is the box being edited, which its outline and handles
+ * show.
+ */
+.box-outlines {
+	position: absolute;
+	z-index: 1;
+	aspect-ratio: 16 / 9;
+	pointer-events: none;
+}
+
+.box-outlines .box-outline {
+	position: absolute;
+}
+
+.box-outlines .box-outline::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	outline: 1px solid var(--border-dashed);
+}
+
+.box-outlines .box-outline[data-editing]::before {
+	outline: 1px solid var(--slide-accent);
+}
+
+/* The box being edited over a box the pointer is over, so its handles are never under the other's band. */
+.box-outlines .box-outline[data-editing] {
+	z-index: 1;
+}
+
+/*
+ * The band along a box's outline: `--band-outside` outside it, which the
+ * outlines are given, and a little way inside, so a press at the very start
+ * of its words still puts the caret there. Only the band takes the pointer,
+ * not what it goes round, and a pen dragging it moves the box rather than
+ * the page.
+ */
+.box-outlines .box-move {
+	--band: calc(var(--band-outside) + 2px);
+	position: absolute;
+	inset: calc(-1 * var(--band-outside));
+	padding: 0;
+	border: 0;
+	outline: none;
+	background: none;
+	cursor: move;
+	pointer-events: auto;
+	touch-action: none;
+	clip-path: polygon(
+		evenodd,
+		0 0,
+		100% 0,
+		100% 100%,
+		0 100%,
+		0 0,
+		var(--band) var(--band),
+		var(--band) calc(100% - var(--band)),
+		calc(100% - var(--band)) calc(100% - var(--band)),
+		calc(100% - var(--band)) var(--band),
+		var(--band) var(--band)
+	);
+}
+
+/* A handle: a small square on the outline, in a larger area that is easier to grab, which a pen drags rather than the page. */
+.box-outlines .box-handle {
+	position: absolute;
+	width: 16px;
+	height: 16px;
+	padding: 3px;
+	border: 0;
+	outline: none;
+	background: none;
+	translate: -50% -50%;
+	pointer-events: auto;
+	touch-action: none;
+}
+
+.box-outlines .box-handle > span {
+	display: block;
+	box-sizing: border-box;
+	width: 10px;
+	height: 10px;
+	border: 1px solid var(--slide-accent);
+	border-radius: 2px;
+	background: var(--slide-background);
+}
+
+.box-outlines .box-handle:focus-visible > span {
+	box-shadow: var(--ring-shadow);
+}
+
+/* A box that a suggestion keeps where it is, whose band says why it doesn't move. */
+.box-outlines .box-outline[data-fixed] .box-move {
+	cursor: not-allowed;
+}
+
+/* Hidden, not gone, while the box is dragged: a handle being dragged keeps the pointer. */
+.box-outlines .box-outline[data-dragging] .box-handle {
+	visibility: hidden;
+}
+
+.box-outlines .box-guide {
+	position: absolute;
+	background: var(--slide-accent);
+}
+
+.box-outlines .box-guide[data-direction="down"] {
+	top: 0;
+	bottom: 0;
+	width: 1px;
+}
+
+.box-outlines .box-guide[data-direction="across"] {
+	right: 0;
+	left: 0;
+	height: 1px;
 }
 
 /* A bot typing: three dots that rise in turn. */
@@ -1706,6 +2044,10 @@
 }
 @utility w-header-popover {
 	width: min(328px, calc(100vw - 2rem));
+}
+@utility w-layout-picker {
+	/* Three of a slide's layouts across, each sketched large enough to tell apart. */
+	width: min(472px, calc(100vw - 2rem));
 }
 @utility min-w-field {
 	min-width: min(100%, 12rem);

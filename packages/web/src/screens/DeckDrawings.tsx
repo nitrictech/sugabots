@@ -7,6 +7,12 @@ import { fileImageSource, type PageAt } from "@/lib/files.ts";
 import { opensUneditableLink, useLinkOpening } from "./live-document-text.tsx";
 import { SlideDrawing } from "./slide-drawing.tsx";
 
+/*
+ * A deck read, not edited: drawn from its HTML, slide by slide, as its
+ * editor draws it. This module holds the editor's libraries, so the views
+ * that show a deck load it only once one is shown (see `file-kinds.tsx`).
+ */
+
 /**
  * Reads a deck's HTML inert, into a page of its own that runs nothing and
  * loads nothing, as a version's HTML may be a bot's.

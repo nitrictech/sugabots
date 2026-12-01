@@ -1,3 +1,4 @@
+import { SLIDE_BOX } from "@sugabots/contracts/live-slides";
 import { DragHandle } from "@tiptap/extension-drag-handle-react";
 import type { Node, ResolvedPos } from "@tiptap/pm/model";
 import { type Editor, useEditorState } from "@tiptap/react";
@@ -129,9 +130,14 @@ function searching(editor: Editor, offeredAt: number | undefined): Searching | n
 	return match ? { from: $from.start(), to: $from.end(), query: match[1] ?? "" } : null;
 }
 
+/** What holds the lines of the page: a document itself, and a deck's slide, in its boxes. */
+const PAGE_REGIONS = new Set(["doc", SLIDE_BOX]);
+
 /** Whether `$from` is in a paragraph of the page's own, not one inside a list, a quote or a cell. */
 const isPageLine = ($from: ResolvedPos) =>
-	$from.depth === 1 && $from.parent.type.name === "paragraph";
+	$from.depth >= 1 &&
+	$from.parent.type.name === "paragraph" &&
+	PAGE_REGIONS.has($from.node($from.depth - 1).type.name);
 
 /**
  * The blocks a line can become, floating under it and narrowed by what is
@@ -169,8 +175,9 @@ export function SlashMenu({
 		if (!typed) setClosedAt(undefined);
 	}, [typed]);
 	const query = typed?.query.trim().toLowerCase() ?? "";
-	const choices = [...BLOCK_KINDS, DIVIDER].filter(({ label }) =>
-		label.toLowerCase().includes(query),
+	// A deck has no divider: a slide holds no line across it.
+	const choices = [...BLOCK_KINDS, ...(editor.schema.nodes.horizontalRule ? [DIVIDER] : [])].filter(
+		({ label }) => label.toLowerCase().includes(query),
 	);
 	const open = typed !== null && typed.from !== closedAt && choices.length > 0;
 	function pick(kind: BlockKind | "divider" | undefined, at: Range) {

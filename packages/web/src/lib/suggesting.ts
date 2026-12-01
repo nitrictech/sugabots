@@ -1,6 +1,9 @@
 import {
 	applySuggestions,
+	isSuggestChangesEnabled,
 	suggestChanges,
+	suggestChangesKey,
+	transformToSuggestionTransaction,
 	withSuggestChanges,
 } from "@handlewithcare/prosemirror-suggest-changes";
 import type { CurrentUser } from "@sugabots/contracts";
@@ -14,7 +17,13 @@ import {
 	suggestionId,
 	suggestionsAsAttributes,
 } from "@sugabots/contracts/live-document";
-import { Extension, getTextBetween, getTextSerializersFromSchema, type Range } from "@tiptap/core";
+import {
+	type Editor,
+	Extension,
+	getTextBetween,
+	getTextSerializersFromSchema,
+	type Range,
+} from "@tiptap/core";
 import { DOMParser, DOMSerializer, type Node, type Schema, type Slice } from "@tiptap/pm/model";
 import {
 	EditorState,
@@ -37,20 +46,44 @@ import { v4 as uuidv4 } from "uuid";
  * so copied suggestions use the same wording in plain text and HTML.
  */
 export function suggestingAs(currentMember: () => Pick<CurrentUser, "id" | "name">) {
-	const newId = () => {
+	const newSuggestionId = () => {
 		const { id, name } = currentMember();
 		return suggestionId(uuidv4(), { kind: "member", memberId: id, name });
 	};
 	return Extension.create({
 		name: "suggesting",
+		addStorage() {
+			return { newSuggestionId };
+		},
 		dispatchTransaction({ transaction, next }) {
-			withSuggestChanges(next, newId).call(this.editor.view, transaction);
+			withSuggestChanges(next, newSuggestionId).call(this.editor.view, transaction);
 		},
 		addProseMirrorPlugins() {
 			return [suggestChanges(), nodeSuggestionsInStep, acceptedOnTheClipboard(this.editor.schema)];
 		},
 	});
 }
+
+declare module "@tiptap/core" {
+	interface Storage {
+		suggesting: { newSuggestionId: () => string };
+	}
+}
+
+/** Groups the steps of a deck change under one suggestion so a member can accept or undo them together. */
+export function dispatchAsOneChange(editor: Editor, change: Transaction): void {
+	const { state, view } = editor;
+	if (!isSuggestChangesEnabled(state)) {
+		view.dispatch(change);
+		return;
+	}
+	const id = editor.storage.suggesting.newSuggestionId();
+	view.dispatch(madeAsItIs(transformToSuggestionTransaction(change, state, () => id)));
+}
+
+/** Skips suggestion tracking for changes to box positions and transactions already turned into suggestions. */
+export const madeAsItIs = (transaction: Transaction): Transaction =>
+	transaction.setMeta(suggestChangesKey, { skip: true });
 
 /** Tiptap's default serializer would put removed words back when the clipboard's plain text is empty. */
 export const SUGGESTING_CORE_EXTENSIONS = { clipboardTextSerializer: false } as const;
