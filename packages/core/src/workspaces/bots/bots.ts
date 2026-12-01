@@ -109,7 +109,6 @@ export interface Interface {
 	 */
 	readonly saveInstructions: <P, B, X>(
 		canManage: CanManageBot<P, B>,
-		written: { readonly instructions: string; readonly description: string },
 		approved: Approved<P, X, [B], "bots.saveInstructions">,
 	) => Effect.Effect<Bot, AssistantInstructionsManaged | BotGone | ResourceHidden | FenceRefusal>;
 	/** The members of the bot, by name: a private bot's, and none of any other. */
@@ -329,7 +328,7 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		saveInstructions: (canManage, written, approved) =>
+		saveInstructions: (canManage, approved) =>
 			operation(
 				"saveInstructions",
 				Effect.gen(function* () {
@@ -340,8 +339,8 @@ export const make = Effect.gen(function* () {
 							// Its asker must still manage the bot as the write commits.
 							yield* holdTurnOf(approved.principal.value);
 							return yield* store.update(workspace, facts.id, {
-								instructions: written.instructions,
-								description: written.description,
+								instructions: approved.input.instructions,
+								description: approved.input.description,
 							});
 						}),
 					).pipe(

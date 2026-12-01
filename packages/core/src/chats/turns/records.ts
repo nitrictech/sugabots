@@ -273,16 +273,12 @@ export const make = Effect.gen(function* () {
 				callsStep,
 				recordedCallIds,
 				approvals: bound.map((approval) => {
-					const decision = withdrawn.has(approval.approvalId)
-						? "withdrawn"
-						: decided.get(approval.approvalId);
-					return {
-						...approval,
-						decision:
-							decision === "allowed" || decision === "denied" || decision === "withdrawn"
-								? decision
-								: "pending",
-					};
+					if (withdrawn.has(approval.approvalId)) return { ...approval, decision: "withdrawn" };
+					const recorded = decided.get(approval.approvalId);
+					if (recorded?.status === "denied") {
+						return { ...approval, decision: "denied", error: recorded.error };
+					}
+					return { ...approval, decision: recorded?.status === "allowed" ? "allowed" : "pending" };
 				}),
 				answered: begun.checkpoint?.answered ?? false,
 				steered: (yield* unreadSteers(runsTurn.turn.value, begun.checkpoint)).length > 0,
@@ -560,7 +556,7 @@ export const make = Effect.gen(function* () {
 			Effect.gen(function* () {
 				const pending = yield* Effect.forEach(approvals, (approval) =>
 					Effect.gen(function* () {
-						const call: ToolCallStore.PendingToolApproval = {
+						const call: Omit<ToolCallStore.PendingToolApproval, "atOffset"> = {
 							id: approval.reopenCallId ?? (yield* ids.next),
 							reopen: approval.reopenCallId !== undefined,
 							approvalId: yield* ids.next,
@@ -570,25 +566,15 @@ export const make = Effect.gen(function* () {
 							input: approval.input,
 							...(approval.reason === undefined ? {} : { reason: approval.reason }),
 							computerProjectId: approval.computerProjectId,
+							resolvedTargets: approval.resolvedTargets,
 							connectorAccess: approval.connectorAccess,
 							binding: approval.binding,
 							writeOrDelete: approval.writeOrDelete,
-							atOffset: 0,
 						};
 						return call;
 					}),
 				);
-				const suspended = yield* turns.suspend(
-					runsTurn,
-					admitted,
-					pending,
-					pending.map(({ approvalId, sdkToolCallId, tool, binding }) => ({
-						approvalId,
-						toolCallId: sdkToolCallId,
-						tool,
-						binding,
-					})),
-				);
+				const suspended = yield* turns.suspend(runsTurn, admitted, pending);
 				return suspended
 					? ({ _tag: "Waiting", approvals: pending.map(({ approvalId }) => approvalId) } as const)
 					: ({ _tag: "NotWaiting" } as const);

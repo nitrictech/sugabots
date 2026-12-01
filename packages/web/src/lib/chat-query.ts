@@ -3,7 +3,9 @@ import {
 	DEFAULT_CHAT_HISTORY_LIMIT,
 	type Message,
 	type ToolApprovalDecision,
+	type ToolCallPart,
 } from "@sugabots/contracts";
+import { isApiFailure } from "@sugabots/sdk";
 import {
 	queryOptions,
 	skipToken,
@@ -154,25 +156,44 @@ export function useChat(chatId: string | undefined) {
 	};
 }
 
-export function useReviewToolCall(chatId: string | null) {
+export function useReviewToolCall(chatId: string | null, approvalId: string | undefined) {
 	const queries = useQueryClient();
-	return useMutation({
+	const refresh = () =>
+		Promise.all([
+			...(chatId ? [queries.invalidateQueries({ queryKey: ["chat", chatId] })] : []),
+			refreshEveryWorkspaceApprovals(queries),
+		]);
+	const review = useMutation({
+		mutationKey: ["review-tool-call", approvalId],
+		/**
+		 * Decides the approval the member was shown on `call`: one asked again
+		 * since has a new approval, which this doesn't decide.
+		 */
 		mutationFn: async ({
-			toolCallId,
+			call,
 			decision,
 		}: {
-			toolCallId: string;
+			call: Pick<ToolCallPart, "id" | "approval">;
 			decision: ToolApprovalDecision["decision"];
 		}) =>
 			Effect.runPromise(
-				client.api.approvals.decide({ params: { toolCallId }, payload: { decision } }),
+				client.api.approvals.decide({
+					params: { toolCallId: call.id },
+					payload: { approvalId: call.approval?.id ?? "", decision },
+				}),
 			),
-		onSuccess: () =>
-			Promise.all([
-				...(chatId ? [queries.invalidateQueries({ queryKey: ["chat", chatId] })] : []),
-				refreshEveryWorkspaceApprovals(queries),
-			]),
+		onSuccess: refresh,
+		onError: (error) => {
+			if (isApiFailure(error) && error._tag === "Conflict") void refresh();
+		},
 	});
+	const current = review.variables?.call.approval?.id === approvalId;
+	return {
+		mutate: review.mutate,
+		isPending: current && review.isPending,
+		isSuccess: current && review.isSuccess,
+		error: current ? review.error : null,
+	};
 }
 
 /**

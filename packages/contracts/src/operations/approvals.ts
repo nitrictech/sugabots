@@ -6,6 +6,7 @@
 import { Schema } from "effect";
 import { toolApprovalDecisionSchema } from "../approvals.ts";
 import { ToolApprovalConflict, ToolApprovalNotFound } from "../errors/approvals.ts";
+import { ConnectorToolsUnavailable } from "../errors/connectors.ts";
 import { ActionForbidden, ResourceHidden } from "../errors/proofs.ts";
 import { uuidOrStringSchema } from "../uuid.ts";
 import { OperationContract } from "./operation.ts";
@@ -13,10 +14,25 @@ import { OperationContract } from "./operation.ts";
 export const approvalsContracts = {
 	"approvals.decide": OperationContract.make("approvals.decide", {
 		description:
-			"Allow or deny a tool call waiting for your approval, as its approver: for a request to change a computer, someone who manages its project; for a personal bot's call, its creator; for an automation's run, an admin or a manager of its bot; otherwise the member the turn acts for.",
-		input: Schema.Struct({ toolCallId: uuidOrStringSchema, ...toolApprovalDecisionSchema.fields }),
+			"Allow or deny the exact tool call shown. For a host request, the workspace's owner and admins decide for a project members made. In a bot's default project, whoever can change the bot's settings decides. For other calls from a personal bot, its creator decides. For other calls made by an automation, the workspace's owner and admins and the bot's creator who can manage it may decide if they can read the run's chat. For other calls, the member whose message the bot is answering decides.",
+		input: Schema.Struct({
+			toolCallId: uuidOrStringSchema,
+			/**
+			 * The approval the member was shown (the call's `approval.id`). A call
+			 * asked again, such as after its computer was replaced, has a new one,
+			 * so a decision on the request it replaced decides nothing.
+			 */
+			approvalId: Schema.String,
+			...toolApprovalDecisionSchema.fields,
+		}),
 		output: Schema.Void,
-		errors: [ResourceHidden, ActionForbidden, ToolApprovalNotFound, ToolApprovalConflict],
+		errors: [
+			ResourceHidden,
+			ActionForbidden,
+			ToolApprovalNotFound,
+			ToolApprovalConflict,
+			ConnectorToolsUnavailable,
+		],
 		changes: true,
 		http: {
 			kind: "offered",

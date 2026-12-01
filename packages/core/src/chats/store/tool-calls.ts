@@ -41,6 +41,21 @@ export function toToolCallPart(
 	row: ToolCallRow,
 	decidedByName: string | null = null,
 ): ToolCallPart {
+	const {
+		automationRoutineId,
+		routineTimeZone,
+		briefBotName,
+		briefProjectName,
+		gitHubRepositoryId,
+		gitHubBaseBranch,
+		gitHubReviewCommit,
+		gitHubReplyCommentId,
+	} = row.approvalResolvedTargets ?? {};
+	const closedBecause = readApprovalClosure(row);
+	const approvalConnector =
+		row.connectorId && row.connectorRevision !== null
+			? { id: row.connectorId, revision: row.connectorRevision }
+			: undefined;
 	return {
 		type: "tool_call",
 		id: row.id,
@@ -48,17 +63,42 @@ export function toToolCallPart(
 		input: row.input,
 		output: row.output ?? null,
 		status: row.status,
-		approval: row.approvalStatus
-			? {
-					status: row.approvalStatus,
-					approvers: approversOf(row.tool),
-					decidedByName,
-					decidedAt: row.decidedAt?.toISOString() ?? null,
-				}
-			: null,
+		approval:
+			row.approvalStatus && row.approvalId
+				? {
+						id: row.approvalId,
+						status: row.approvalStatus,
+						approvers: approversOf(row.tool),
+						decidedByName,
+						decidedAt: row.decidedAt?.toISOString() ?? null,
+						...(closedBecause && { closedBecause }),
+						...(briefBotName && {
+							briefDestination: { botName: briefBotName, projectName: briefProjectName ?? null },
+						}),
+						...(automationRoutineId !== undefined && {
+							routineChange: automationRoutineId === null ? "add" : "replace",
+						}),
+						...(routineTimeZone && { routineTimeZone }),
+						...(gitHubRepositoryId && {
+							gitHub: {
+								repositoryId: gitHubRepositoryId,
+								...(gitHubBaseBranch && { baseBranch: gitHubBaseBranch }),
+								...(gitHubReviewCommit && { reviewCommit: gitHubReviewCommit }),
+								...(gitHubReplyCommentId && { replyCommentId: gitHubReplyCommentId }),
+							},
+						}),
+						...(approvalConnector && { connector: approvalConnector }),
+					}
+				: null,
 		error: row.error,
 		atOffset: row.atOffset,
 		startedAt: row.startedAt.toISOString(),
 		finishedAt: row.finishedAt?.toISOString() ?? null,
 	};
+}
+
+function readApprovalClosure(row: ToolCallRow) {
+	const { approvalStatus, decidedAt, finishedAt, approvalClosedBecause } = row;
+	if (approvalStatus !== "denied" || decidedAt || !finishedAt) return undefined;
+	return approvalClosedBecause ?? undefined;
 }

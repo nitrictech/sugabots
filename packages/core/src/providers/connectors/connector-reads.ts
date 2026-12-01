@@ -138,6 +138,7 @@ function toConnector(
 			enabled: row.enabled,
 			handle: row.handle,
 			kind: row.kind,
+			configurationRevision: row.configurationRevision,
 			url: row.url,
 			auth: row.authKind,
 			signedIn: isSignedIn(row, cipher),

@@ -6,6 +6,7 @@ import { Effect, Schema } from "effect";
 import { turnFacts } from "../../authentication/turn-facts.ts";
 import { query } from "../../database/database.ts";
 import { connector } from "../../database/schema.ts";
+import { type ApprovalCheck, checkApproval } from "../../operations/operation.ts";
 import type { Operations } from "../../operations/registry.ts";
 import type { BotPrincipal } from "../../principal.ts";
 import { approvalNeed, approvalRule } from "../../proofs/approved.ts";
@@ -15,7 +16,6 @@ import type { OfferedTool } from "../tools/connector-catalog.ts";
 import { failed, ToolCallError } from "../tools/failed.ts";
 import { recordedCallOf } from "../tools/recorded-call.ts";
 import { connectorCallInput } from "../tools/tool-search/tool.ts";
-import { checkApproval } from "./approval-check.ts";
 import type { ApprovalBinding } from "./loop-values.ts";
 import { type RecordingOptions, recorded, ToolApprovalRequired } from "./tool-calls/recorded.ts";
 import type { ApprovalAsked, StepTurn } from "./tools.ts";
@@ -61,12 +61,12 @@ export function connectorToolsForStep(
 			return { ...parsed.value, arguments: checked.arguments };
 		});
 
-	const check = (input: InputOf<typeof operation>) =>
-		checkApproval((call) => operations[operation](principal, input, call));
+	const check = (input: InputOf<typeof operation>, approvalCheck?: ApprovalCheck) =>
+		checkApproval((call) => operations[operation](principal, input, call), approvalCheck);
 
 	const approval = (
 		input: unknown,
-		planned?: boolean,
+		phase?: "plan" | "requireApproval",
 	): Effect.Effect<ApprovalAsked | false | undefined> =>
 		Effect.promise(() =>
 			recording.run(
@@ -89,12 +89,17 @@ export function connectorToolsForStep(
 						writeOrDelete: target.writeOrDelete,
 					});
 					if (need === "refused") return false as const;
-					if (!planned && need !== "approver") return undefined;
+					if (phase !== "requireApproval" && need !== "approver") return undefined;
 					const decoded = yield* prepare(target, call.arguments);
 					if ("invalid" in decoded) return false as const;
-					const details = yield* check(decoded);
+					const details = yield* check(
+						decoded,
+						phase === "plan" ? { kind: "approvalCheck", deferConnectorTargets: true } : undefined,
+					);
+
 					if (!details?.connectorAccess) return false as const;
 					if (
+						phase !== "requireApproval" &&
 						approvalNeed(facts, rule, {
 							access: details.connectorAccess,
 							writeOrDelete: details.writeOrDelete,
@@ -157,13 +162,24 @@ export function connectorToolsForStep(
 									Effect.catch((error) =>
 										Effect.gen(function* () {
 											if (error._tag === "ApprovalNeeded" && current) {
-												const details = yield* check(decoded);
-												if (details)
+												const fresh = calls.described(principal, decoded);
+												const reviewed = yield* calls.validateArguments(
+													principal,
+													binding.connectorId,
+													binding.remoteToolName,
+													decoded.arguments,
+												);
+												if ("invalid" in reviewed)
+													return yield* new ToolCallError({
+														userMessage: userText`The connector's tool changed and can no longer use this information. Search for the tool and try again.`,
+													});
+												const details = fresh && (yield* check(decoded));
+												if (fresh && details)
 													return yield* Effect.fail(
 														new ToolApprovalRequired({
 															tool: key,
 															input: decoded.arguments,
-															binding,
+															binding: { ...binding, connectorRevision: fresh.revision },
 															...details,
 															reopenCallId: callId,
 														}),

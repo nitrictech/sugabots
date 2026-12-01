@@ -5,11 +5,27 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { NodeFileSystem } from "@effect/platform-node";
 import { PgClient } from "@effect/sql-pg";
-import { botUpdateSchema } from "@sugabots/contracts";
+import { botUpdateSchema, filesWrittenBy } from "@sugabots/contracts";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
+import { automationsContracts } from "@sugabots/contracts/operations/automations";
+import { chatReadsContracts } from "@sugabots/contracts/operations/chat-reads";
+import { chatsContracts } from "@sugabots/contracts/operations/chats";
+import { WorkflowEngines } from "@sugabots/workflow/engine";
 import { makeWithDefaults } from "drizzle-orm/effect-postgres";
 import { migrate } from "drizzle-orm/effect-postgres/migrator";
-import { ConfigProvider, Effect, Layer, ManagedRuntime, Redacted, Schema, Stream } from "effect";
+import {
+	ConfigProvider,
+	Duration,
+	Effect,
+	Layer,
+	ManagedRuntime,
+	Option,
+	Redacted,
+	Schedule,
+	Schema,
+	Stream,
+} from "effect";
+import { DurableDeferred, Workflow } from "effect/unstable/workflow";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Usage } from "../accounting/usage.ts";
@@ -17,9 +33,14 @@ import { SessionAuthentication } from "../authentication/session.ts";
 import { BlobStore } from "../blob-store/blob-store.ts";
 import { BlobDeletions } from "../blob-store/deletions.ts";
 import { fromFileSystem } from "../blob-store/implementations/filesystem.ts";
+import { Compaction, CompactionRequest } from "../chats/compaction/compaction.workflow.ts";
+import { DesktopViewer } from "../chats/tools/browser/viewer.ts";
+import { TurnRequests } from "../chats/turns/turns.ts";
+import { ComputerSignIn } from "../computers/computer-sign-in.ts";
 import { ChatFileStore } from "../files/chat-file-store.ts";
 import { Files } from "../files/files.ts";
 import { Ids } from "../ids/ids.ts";
+import { viewDesktop } from "../operations/computers/view-desktop.ts";
 import { servedOperations } from "../operations/testing.ts";
 import { usageMonth } from "../operations/workspace/usage-month.ts";
 import type { Principal } from "../principal.ts";
@@ -31,12 +52,19 @@ import {
 	standInGitHub,
 	WEBHOOK_SECRET,
 } from "../providers/connectors/github/github.test-support.ts";
+import { Egress } from "../providers/network/egress.ts";
 import { Secrets } from "../secrets/secrets.ts";
-import { effectRunner, type RunEffect } from "./database.ts";
+import { Streams } from "../streams/streams.ts";
+import { unimplemented } from "../testing.ts";
+import { effectRunner, type RunEffect, transaction } from "./database.ts";
+import { EventBus } from "./events/bus.ts";
+import { EventStore } from "./events/store.ts";
+import { inMemoryEventStore } from "./events/testing.ts";
 import { applyMigrations } from "./migrations.ts";
 import { type TestInfrastructure, testInfrastructure } from "./testing.ts";
 import {
 	bytesQueuedForDeletion,
+	fileToolCalls,
 	LAST_MAIN_MIGRATION,
 	type LegacyFile,
 	legacy,
@@ -46,11 +74,13 @@ import {
 	legacyFiles,
 	legacyKeyOf,
 	legacyMigrationScaleRows,
+	legacyRecordedToolCalls,
 	legacyRows,
 	legacySessions,
 	legacySessionToken,
 	legacySummaryRequest,
 	migrationScale,
+	startedThreadCall,
 } from "./upgrade.test-support.ts";
 
 /**
@@ -83,6 +113,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 		const url = upgradeDatabaseUrl(process.env.DATABASE_URL ?? "", store);
 		let root: string;
 		let upgraded: Upgraded;
+		let submitted: SubmittedToMainsEngine;
 		const github = standInGitHub(mintsTokens);
 		/** The folders queued for deletion as the upgrade left them, before any case works the queue. */
 		let queuedByTheUpgrade: string[];
@@ -97,13 +128,13 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			await migrateTo(url, LAST_MAIN_MIGRATION);
 			await withClient(url, async (client) => {
 				await client.query(legacyRows);
-				await client.query(legacySessions);
 				await seedGitHubApp(client, github.fetch, {
 					connectorId: legacy.familyGitHubConnector,
 					podId: legacy.pods.family,
 					memberId: legacy.members.sam,
 				});
 				await client.query(legacyMigrationScaleRows);
+				await client.query(legacyRecordedToolCalls);
 				await client.query(
 					`with added as (
 						insert into routine (workspace_id, agent_id, name, instructions, state)
@@ -163,6 +194,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 					values ($1, $2, $3, 'github__open_issue', '{}', 'awaiting_approval', 'pending', $4, 0)`,
 					[legacy.threads.trip, WAITING_REPLY, WAITING_TURN, legacy.familyGitHubConnector],
 				);
+				await client.query(legacySessions);
 				const cipher = Secrets.fromKey(Buffer.alloc(32).toString("base64"));
 				await client.query("update routine_trigger set secret_encrypted = $1 where id = $2", [
 					cipher.encrypt(legacy.automaticGitHubWebhook.secret),
@@ -218,6 +250,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 				legacyBots = (await client.query("select id, pod_id from agent")).rows;
 			});
 			await storeLegacyBytes(url, store, root);
+			submitted = await submitToMainsEngine(url);
 			await Effect.runPromise(applyMigrations.pipe(Effect.provide(poolAt(url))));
 			upgraded = startServer(url, store, root);
 			queuedByTheUpgrade = (
@@ -440,6 +473,140 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 				).rejects.toBeInstanceOf(ResourceHidden);
 			}
 		});
+
+		it.each([
+			{
+				place: "new Personal Assistant",
+				computer: legacy.computers.ana,
+				chatId: migrationScale.chatWithoutBots,
+				botId: undefined,
+				members: [legacy.members.ana],
+				outsiders: [legacy.members.sam, legacy.members.pat],
+			},
+			{
+				place: "personal bot",
+				computer: legacy.computers.pat,
+				chatId: legacy.threads.report,
+				botId: legacy.bots.helper,
+				members: [legacy.members.pat],
+				outsiders: [legacy.members.sam, legacy.members.ana],
+			},
+			{
+				place: "private project",
+				computer: legacy.computers.family,
+				chatId: legacy.threads.trip,
+				botId: legacy.bots.planner,
+				members: [legacy.members.sam, legacy.members.pat],
+				outsiders: [legacy.members.ana, legacy.members.lee],
+			},
+		])(
+			"opens the preserved computer's desktop only for members of the $place",
+			async ({ computer, chatId, botId: existingBotId, members, outsiders }) => {
+				let botId: string | undefined = existingBotId;
+				if (!botId) {
+					const [assistant] = await upgraded.rows<{ id: string }>(
+						"select id from bot where assistant_of = $1",
+						[legacy.members.ana],
+					);
+					if (!assistant) throw new Error("Ana has no Personal Assistant");
+					botId = assistant.id;
+					const call = await servedOperations({ runOn: upgraded.run });
+					await call(await upgraded.signIn(legacy.members.ana), "bots.update", {
+						botId,
+						changes: { usesComputer: true },
+					});
+				}
+				const input = { chatId, botId };
+				const openedMachines: string[] = [];
+				const fetchComputer: typeof fetch = async (request) => {
+					const url = new URL(request instanceof Request ? request.url : request.toString());
+					if (url.pathname.endsWith(`/sandboxes/${computer.providerId}`)) {
+						openedMachines.push(computer.providerId);
+						return Response.json({
+							id: computer.providerId,
+							status: { state: "Running" },
+							createdAt: "2026-10-01T00:00:00Z",
+						});
+					}
+					if (url.pathname.includes(`/sandboxes/${computer.providerId}/endpoints/`))
+						return Response.json({ endpoint: "desktop.example.com", headers: {} });
+					if (url.pathname === "/ping") return new Response("ok");
+					if (url.pathname === "/policy")
+						return Response.json({ policy: { defaultAction: "deny", egress: [] } });
+					if (url.pathname === "/credential-vault")
+						return Response.json({ code: "NOT_FOUND", message: "Missing" }, { status: 404 });
+					if (url.pathname.endsWith(`/sandboxes/${computer.providerId}/networkpolicy`))
+						return new Response(null, { status: 204 });
+					throw new Error(`Unexpected computer request to ${url.pathname}`);
+				};
+				const bus = EventBus.inProcess({ store: inMemoryEventStore() });
+				const viewer = await upgraded.run(
+					DesktopViewer.Service.pipe(
+						Effect.provide(
+							DesktopViewer.layer.pipe(
+								Layer.provide([
+									ComputerSignIn.none,
+									unimplemented(Egress.Service, { providers: { for: () => fetchComputer } }),
+								]),
+							),
+						),
+					),
+				);
+				const streams = await upgraded.run(
+					Streams.Service.pipe(
+						Effect.provide(
+							Streams.layer.pipe(
+								Layer.provide([EventStore.layer, Layer.succeed(EventBus.Service, bus)]),
+							),
+						),
+					),
+				);
+				const view = async (member: string) => {
+					const principal = await upgraded.signIn(member);
+					return upgraded.run(
+						Effect.scoped(
+							viewDesktop.run(principal, input, { kind: "request" }).pipe(
+								Effect.flatMap(({ stream }) => Stream.runCollect(stream)),
+								Effect.provideService(DesktopViewer.Service, {
+									...viewer,
+									show: (opened, canUse) =>
+										Effect.succeed({
+											endpoint: {
+												url: `https://desktop.example.com/${opened.computer.id}`,
+												headers: {},
+											},
+											password: "desktop-test",
+											control: canUse.control,
+										}),
+								}),
+								Effect.provideService(Streams.Service, streams),
+							),
+						),
+					);
+				};
+				try {
+					for (const outsider of outsiders) {
+						await expect(view(outsider)).rejects.toBeInstanceOf(ResourceHidden);
+					}
+					expect(openedMachines).toEqual([]);
+					for (const member of members) {
+						expect(await view(member)).toEqual([
+							{
+								endpoint: {
+									url: `https://desktop.example.com/${computer.providerId}`,
+									headers: {},
+								},
+								password: "desktop-test",
+								control: true,
+							},
+						]);
+					}
+					expect(openedMachines).toContain(computer.providerId);
+				} finally {
+					await bus.close();
+				}
+			},
+		);
 
 		it("lets a bot-less shared pod's members read a file written there whose chat is gone, and nobody else", async () => {
 			const call = await servedOperations({ runOn: upgraded.run });
@@ -683,6 +850,248 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 					legacy.threads.general,
 				]),
 			).toEqual([{ started_by_id: legacy.members.sam }]);
+		});
+
+		it("carries the turns and compactions in lanes over, and a message to a held turn's bot finds it", async () => {
+			const lanes = await upgraded.rows<{ workflow: string; payload: unknown }>(
+				`select workflow, payload from (
+					select workflow, payload from lane where payload is not null
+					union all select workflow, payload from lane_request
+				) as held order by workflow, payload->>'triggerMessageId'`,
+			);
+			const decode = {
+				compaction: Schema.decodeUnknownSync(Schema.toCodecJson(CompactionRequest)),
+				turn: Schema.decodeUnknownSync(Schema.toCodecJson(TurnRequests.TurnRequest)),
+			};
+			const held = await upgraded.run(
+				transaction(
+					TurnRequests.holdOpening({ chatId: legacy.threads.trip, botId: legacy.bots.planner }),
+				),
+			);
+
+			expect(
+				lanes.map(({ workflow, payload }) =>
+					workflow === "turn" || workflow === "compaction" ? decode[workflow](payload) : workflow,
+				),
+			).toEqual([
+				expect.objectContaining({ chatId: legacy.threads.trip, botId: legacy.bots.planner }),
+				expect.objectContaining({ reason: "mention", triggerMessageId: legacy.tripMessages.asked }),
+				// A turn a routine asked for, waiting behind it, as an automation's.
+				expect.objectContaining({
+					reason: "automation",
+					triggerMessageId: legacy.tripMessages.answered,
+				}),
+			]);
+			expect(held).toEqual({
+				running: expect.objectContaining({
+					chatId: legacy.threads.trip,
+					botId: legacy.bots.planner,
+				}),
+				opened: true,
+			});
+		});
+
+		it("resumes the work main's engine held by its requests' new names, and forgets a workflow gone", async () => {
+			const resumed = Promise.withResolvers<CompactionRequest>();
+			const engine = ManagedRuntime.make(
+				Compaction.toLayer((request) =>
+					DurableDeferred.await(Paused).pipe(
+						Effect.andThen(Effect.sync(() => resumed.resolve(request))),
+					),
+				).pipe(Layer.provideMerge(engineAt(url))),
+			);
+			try {
+				await engine.runPromise(
+					DurableDeferred.succeed(Paused, {
+						token: DurableDeferred.tokenFromExecutionId(Paused, {
+							workflow: Compaction,
+							executionId: submitted.compaction,
+						}),
+						value: undefined,
+					}),
+				);
+				expect(await resumed.promise).toEqual({
+					chatId: legacy.threads.trip,
+					botId: legacy.bots.planner,
+					sourceMessageId: legacy.tripMessages.answered,
+					readKeptFrom: null,
+				});
+			} finally {
+				await engine.dispose();
+			}
+			const requests = await upgraded.rows<{ entity_type: string; payload: string }>(
+				`select entity_type, payload from cluster_messages
+				 where tag = 'run' and entity_type <> 'Workflow/compaction' order by entity_type`,
+			);
+			expect(requests.map(({ entity_type }) => entity_type)).toEqual(["Workflow/turn"]);
+			expect(
+				Schema.decodeUnknownSync(Schema.toCodecJson(TurnRequests.TurnRequest))(
+					JSON.parse(requests[0]?.payload ?? "null"),
+				),
+			).toEqual({
+				chatId: legacy.threads.trip,
+				botId: legacy.bots.planner,
+				triggerMessageId: legacy.tripMessages.asked,
+				reason: "automation",
+			});
+		});
+
+		it("records every unfinished run as failed, and keeps no lane of a workflow gone", async () => {
+			const workflows = await upgraded.rows<{ workflow: string }>(
+				`select workflow from lane where workflow is not null
+				 union select workflow from lane_request order by 1`,
+			);
+			const runs = await upgraded.rows(
+				`select id, state, error from run where id = any($1) order by id`,
+				[[legacy.routineRuns.running, legacy.routineRuns.waiting, migrationScale.unclaimedRun]],
+			);
+
+			expect(workflows.map(({ workflow }) => workflow)).toEqual(["compaction", "turn"]);
+			expect(runs).toEqual(
+				[legacy.routineRuns.running, legacy.routineRuns.waiting, migrationScale.unclaimedRun].map(
+					(id) => ({
+						id,
+						state: "failed",
+						error: "Stopped when Sugabots was upgraded. Run it again.",
+					}),
+				),
+			);
+		});
+
+		it("keeps both copies of an automation result and links the run from its feed", async () => {
+			expect(
+				await upgraded.rows(
+					`select id, chat_id, run_id, content from message where id = any($1) order by id`,
+					[[migrationScale.feedResult, migrationScale.chatResult]],
+				),
+			).toEqual([
+				{
+					id: migrationScale.feedResult,
+					chat_id: migrationScale.feed,
+					run_id: migrationScale.resultRun,
+					content: "Digest ready.",
+				},
+				{
+					id: migrationScale.chatResult,
+					chat_id: legacy.threads.trip,
+					run_id: null,
+					content: "Digest ready.",
+				},
+			]);
+		});
+
+		it("reads historical Markdown files on both copies of an automation result", async () => {
+			const call = await servedOperations({ runOn: upgraded.run });
+			const sam = await upgraded.signIn(legacy.members.sam);
+			for (const [chatId, messageId] of [
+				[migrationScale.feed, migrationScale.feedResult],
+				[legacy.threads.trip, migrationScale.chatResult],
+			] as const) {
+				const page = await call(sam, "chats.messages", { chatId, limit: 20 });
+				const response = Schema.encodeSync(chatReadsContracts["chats.messages"].output)(page);
+				expect(response.items).toContainEqual(
+					expect.objectContaining({
+						kind: "message",
+						message: expect.objectContaining({
+							id: messageId,
+							parts: [
+								{ type: "text", text: "Digest ready." },
+								{
+									type: "written_file",
+									fileId: migrationScale.files.digest.fileId,
+									kind: "markdown",
+									title: "Daily digest",
+									version: 1,
+								},
+							],
+						}),
+					}),
+				);
+			}
+		});
+
+		const manualRun = {
+			id: migrationScale.resultRun,
+			trigger: {
+				kind: "manual",
+				requestId: migrationScale.resultRun,
+				requestedAt: "2026-10-08T09:00:00.000Z",
+				requestedByMemberId: legacy.members.sam,
+			},
+		};
+
+		it("opens a historical manual run as a run chat", async () => {
+			const call = await servedOperations({ runOn: upgraded.run });
+			const sam = await upgraded.signIn(legacy.members.sam);
+			const chat = await call(sam, "chats.get", { chatId: migrationScale.resultRunChat, limit: 1 });
+			const response = Schema.encodeSync(chatReadsContracts["chats.get"].output)(chat);
+			expect(response.automationRun).toMatchObject(manualRun);
+		});
+
+		it("lists historical manual runs in their automation's project", async () => {
+			const call = await servedOperations({ runOn: upgraded.run });
+			const sam = await upgraded.signIn(legacy.members.sam);
+			const [project] = await upgraded.rows<{ id: string }>(
+				"select id from project where default_of_bot_id = $1",
+				[legacy.bots.planner],
+			);
+			if (!project) throw new Error("Planner has no default project");
+			const page = await call(sam, "automations.projectRuns", { projectId: project.id, limit: 10 });
+			const response = Schema.encodeSync(automationsContracts["automations.projectRuns"].output)(
+				page,
+			);
+			expect(response.items).toContainEqual(expect.objectContaining(manualRun));
+		});
+
+		const readRecordedToolCalls = async () => {
+			const call = await servedOperations({ runOn: upgraded.run });
+			const sam = await upgraded.signIn(legacy.members.sam);
+			const page = await call(sam, "chats.messages", { chatId: legacy.threads.trip, limit: 20 });
+			const reply = page.items.find(
+				(item) => item.kind === "message" && item.message.id === legacy.tripMessages.answered,
+			);
+			return reply?.kind === "message"
+				? reply.message.parts.filter((part) => part.type === "tool_call")
+				: [];
+		};
+
+		it("reads Markdown file tools with their file cards and recorded text", async () => {
+			const calls = await readRecordedToolCalls();
+			const write = calls.find(({ id }) => id === fileToolCalls.write);
+			const read = calls.find(({ id }) => id === fileToolCalls.read);
+			const list = calls.find(({ id }) => id === fileToolCalls.list);
+			const fileId = "00000006-0000-4000-8000-000000000001";
+			const input = { fileId, baseVersion: 1, kind: "markdown", content: "artifactId document" };
+			const written = { fileId, kind: "markdown", title: "artifacts", version: 2 };
+			expect(write).toMatchObject({
+				tool: "file_write",
+				input,
+				output: { status: "written", ...written },
+			});
+			expect(read).toMatchObject({
+				tool: "file_read",
+				input: { fileId },
+				output: { ...written, content: "artifactId" },
+			});
+			expect(list).toMatchObject({
+				tool: "file_list",
+				output: { files: [written] },
+			});
+			expect(filesWrittenBy(calls)).toEqual([{ type: "written_file", ...written }]);
+			expect(
+				await upgraded.rows("select execution_input from tool_call where id = $1", [
+					fileToolCalls.write,
+				]),
+			).toEqual([{ execution_input: input }]);
+		});
+
+		it("reads the link on a reply that started a chat", async () => {
+			const calls = await readRecordedToolCalls();
+			const started = calls.find(({ id }) => id === startedThreadCall);
+			expect(started).toMatchObject({ tool: "start_chat", status: "completed" });
+			expect(
+				Schema.decodeUnknownSync(chatsContracts["chats.startBriefedChat"].output)(started?.output),
+			).toEqual({ chat: { id: legacy.threads.askPlanner, title: "Ask Planner" } });
 		});
 
 		it("leaves the opener unknown when a workspace has no members", async () => {
@@ -1055,6 +1464,108 @@ function sortedReach(reached: readonly Reached[]): string[] {
 }
 
 /** Pauses work main's engine was carrying out, until the test resumes it. */
+const Paused = DurableDeferred.make("upgrade/paused");
+
+/** Main's workflows, as their requests encoded, to submit work through main's engine. */
+const MainCompaction = Workflow.make("compaction", {
+	payload: {
+		threadId: Schema.String,
+		agentId: Schema.String,
+		sourceMessageId: Schema.String,
+		readKeptFrom: Schema.NullOr(Schema.String),
+	},
+	idempotencyKey: (request) => `${request.threadId}/${request.sourceMessageId}`,
+});
+const MainTurn = Workflow.make("turn", {
+	payload: {
+		threadId: Schema.String,
+		agentId: Schema.String,
+		triggerMessageId: Schema.String,
+		reason: Schema.String,
+	},
+	idempotencyKey: (request) => `${request.threadId}/${request.agentId}/${request.triggerMessageId}`,
+});
+const MainRoutine = Workflow.make("routine", {
+	payload: { routineId: Schema.String, executionId: Schema.String },
+	idempotencyKey: (run) => run.executionId,
+});
+
+interface SubmittedToMainsEngine {
+	/** The compaction's execution, the one id main's and today's workflow agree on. */
+	compaction: string;
+}
+
+/**
+ * Work main's engine was carrying out when the upgrade stopped it, each
+ * execution waiting to resume: a compaction, a turn a routine asked for, and
+ * a routine's run.
+ */
+async function submitToMainsEngine(url: string): Promise<SubmittedToMainsEngine> {
+	const waiting = () => DurableDeferred.await(Paused);
+	const engine = ManagedRuntime.make(
+		Layer.mergeAll(
+			MainCompaction.toLayer(waiting),
+			MainTurn.toLayer(waiting),
+			MainRoutine.toLayer(waiting),
+		).pipe(Layer.provideMerge(engineAt(url))),
+	);
+	try {
+		const compaction = await engine.runPromise(
+			MainCompaction.execute(
+				{
+					threadId: legacy.threads.trip,
+					agentId: legacy.bots.planner,
+					sourceMessageId: legacy.tripMessages.answered,
+					readKeptFrom: null,
+				},
+				{ discard: true },
+			).pipe(Effect.tap((id) => untilSuspended(MainCompaction.poll(id)))),
+		);
+		await engine.runPromise(
+			MainTurn.execute(
+				{
+					threadId: legacy.threads.trip,
+					agentId: legacy.bots.planner,
+					triggerMessageId: legacy.tripMessages.asked,
+					reason: "routine",
+				},
+				{ discard: true },
+			).pipe(Effect.tap((id) => untilSuspended(MainTurn.poll(id)))),
+		);
+		await engine.runPromise(
+			MainRoutine.execute(
+				{ routineId: legacy.routine, executionId: legacy.routineRuns.running },
+				{ discard: true },
+			).pipe(Effect.tap((id) => untilSuspended(MainRoutine.poll(id)))),
+		);
+		return { compaction };
+	} finally {
+		await engine.dispose();
+	}
+}
+
+/** Waits for the engine to record an execution suspended, as a stopped process leaves it. */
+const untilSuspended = <R>(
+	polled: Effect.Effect<Option.Option<Workflow.Result<unknown, unknown>>, never, R>,
+) =>
+	polled.pipe(
+		Effect.flatMap((result) =>
+			Option.isSome(result) && result.value._tag === "Suspended"
+				? Effect.void
+				: Effect.fail("not suspended yet"),
+		),
+		Effect.retry({ times: 400, schedule: Schedule.spaced(Duration.millis(25)) }),
+		Effect.orDie,
+	);
+
+/** The server's workflow engine, on the database at `url`. */
+function engineAt(url: string) {
+	return WorkflowEngines.singleRunnerWith({ hostLockWait: Duration.seconds(30) }).pipe(
+		Layer.provideMerge(poolAt(url)),
+	);
+}
+
+/** Where a legacy file is read from now: its chat's folder, which kept the thread's id, or its file's. */
 function keyNow(file: LegacyFile, chatOf: ReadonlyMap<string, string>): BlobStore.Key {
 	return file.kind === "thread"
 		? ChatFileStore.fileKey(chatOf.get(file.fileId) ?? file.threadId, file.fileId)
@@ -1154,6 +1665,7 @@ async function seedGitHubApp(
 	);
 }
 
+/** The server's database and blob store on the upgraded database, started as the server starts them. */
 function startServer(url: string, store: Store, root: string): Upgraded {
 	const env = { DATABASE_URL: url, BLOB_STORE_PROVIDER: store, BLOB_STORE_FILESYSTEM_ROOT: root };
 	const runtime = ManagedRuntime.make(

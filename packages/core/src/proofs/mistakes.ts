@@ -138,7 +138,7 @@ import {
 const proveRealApproved = <
 	P,
 	X,
-	N extends Exclude<ApprovedOperation, "connectors.callTool">,
+	N extends OrdinaryOperation,
 	const Targets extends [unknown, ...unknown[]],
 >(
 	principal: Named<P, Principal>,
@@ -668,20 +668,14 @@ export const projectAutomationsServiceMistakes = named(
 
 			const member = yield* proveIsMember(principal);
 			const settings = { name: "Daily report", instructions: "Write a report.", triggers: [] };
-			const routine = {
-				kind: "routine",
-				schedule: { repeat: "cron", expression: "0 9 * * *" },
-				timezone: "UTC",
-			} as const;
-
 			// @ts-expect-error TS2739 [from type 'CanManageProject<NameA, unknown>'] Reaching the project does not authorize creating an automation.
 			yield* automationsService.create(reach, member, settings);
 
-			// @ts-expect-error TS2739 [from type 'Approved<NameA, unknown, [NameB], "automations.createWithRoutine">'] Creating an automation with a routine requires approval for that call.
-			yield* automationsService.createWithRoutine(canManage, member, settings, routine);
+			// @ts-expect-error TS2740 [from type 'Approved<NameA, unknown, [NameB], "automations.createWithRoutine">'] Creating an automation with a routine requires approval for that call.
+			yield* automationsService.createWithRoutine(canManage, member);
 
-			// @ts-expect-error TS2739 [from type 'Approved<NameA, unknown, [NameB, NameC], "automations.updateInChat">'] Changing an automation from a chat requires approval for that call.
-			yield* automationsService.updateInChat(canManage, automation, target, member, {}, routine);
+			// @ts-expect-error TS2740 [from type 'Approved<NameA, unknown, [NameB, NameC], "automations.updateInChat">'] Changing an automation from a chat requires approval for that call.
+			yield* automationsService.updateInChat(canManage, automation, target, member);
 
 			yield* automationsService.create(canManage, member, settings);
 
@@ -746,7 +740,7 @@ export const membershipServiceMistakes = underWorkspaceLock(principal, "workspac
 			// A member taken out by a write taken out of the transaction that holds the lock.
 			// @ts-expect-error TS2322 [Type 'Effect<{ readonly cleanupPending: boolean; }, SubscriptionInUse, Transaction>' is not assignable to type]
 			const outsideTheLock: Effect.Effect<{ cleanupPending: boolean }, SubscriptionInUse> =
-				membershipService.beginRemoval(canRemove);
+				membershipService.beginRemoval(lock, canRemove);
 
 			// A membership changed by a principal proved in the workspace outside the lock, with no lock of its own.
 			// @ts-expect-error TS2345 [Argument of type 'InWorkspace<NameA, W>' is not assignable to parameter of type 'HoldsWorkspaceLock<unknown, unknown>']
@@ -757,7 +751,7 @@ export const membershipServiceMistakes = underWorkspaceLock(principal, "workspac
 			yield* membershipService.workspaces(lock.principal);
 
 			yield* outsideTheLock;
-			yield* membershipService.beginRemoval(canRemove);
+			yield* membershipService.beginRemoval(lock, canRemove);
 			yield* membershipService.memberships(canRead);
 			yield* membershipService.workspaces(yield* proveIsMember(lock.principal));
 		}),
@@ -855,9 +849,9 @@ export const connectorsServiceMistakes = named(
 
 import {
 	type ApprovalRule,
-	type ApprovedOperation,
 	approvalRule,
 	type OrdinaryApproval,
+	type OrdinaryOperation,
 	proveComputerRequestApproved,
 	proveApproved as proveNamedApproval,
 } from "./approved.ts";
@@ -896,19 +890,18 @@ export const chatServicesMistakes = named(
 					chat,
 				);
 				const canChange = yield* proveRealCanChangeChat(reach);
-				const newFile = { kind: "markdown", title: "Notes", content: "# Notes" } as const;
-				// @ts-expect-error TS2554 [Expected 3 arguments, but got 2.] Writing a file requires approval.
-				yield* filesService.create(canChange, newFile);
+				// @ts-expect-error TS2554 [Expected 2 arguments, but got 1.] Writing a file requires approval.
+				yield* filesService.create(canChange);
 				// @ts-expect-error TS2345 [Argument of type 'CanTakePart<NameA, NameC>' is not assignable to parameter of type 'CanChangeChat<NameA, NameC>'] Taking part does not authorize writing a file.
-				yield* filesService.create(canTakePart, approved, newFile);
+				yield* filesService.create(canTakePart, approved);
 				// @ts-expect-error TS2554 [Expected 2 arguments, but got 1.] Listing written files requires approval.
 				yield* filesService.listWritten(reach);
-				// @ts-expect-error TS2554 [Expected 4 arguments, but got 3.] Resolving a chat requires approval.
-				yield* chatsService.setResolved(reach, true, canChange);
+				// @ts-expect-error TS2554 [Expected 3 arguments, but got 2.] Resolving a chat requires approval.
+				yield* chatsService.setResolved(reach, canChange);
 
 				// `CanChangeChat` proven for another chat, handed over with the reach of this one.
 				// @ts-expect-error TS2345 [Argument of type 'CanChangeChat<NameA, NameD>' is not assignable to parameter of type 'CanChangeChat<NameA, NameC>']
-				yield* chatsService.setResolved(reach, true, changesOther, approved);
+				yield* chatsService.setResolved(reach, changesOther, approved);
 
 				// A message posted as another principal's member, in a chat this one takes part in.
 				// @ts-expect-error TS2345 [Argument of type 'CanTakePart<NameA, NameC>' is not assignable to parameter of type 'CanTakePart<NameB, NameC>']
@@ -933,7 +926,7 @@ export const chatServicesMistakes = named(
 					otherChat,
 				);
 				// @ts-expect-error TS2345 [Argument of type 'ReachesChat<NameA, NameC>' is not assignable to parameter of type 'ReachesChat<NameA, NameD>'] The approval targets a different chat.
-				yield* chatsService.setResolved(reach, true, canChange, approvedElsewhere);
+				yield* chatsService.setResolved(reach, canChange, approvedElsewhere);
 				yield* named({}, (unrelated) => {
 					// @ts-expect-error TS2345 [parameter of type 'Named<NameA, { readonly chatId: string; readonly resolved: boolean;] The named input must match the operation's input.
 					return proveNamedApproval(principal, call, resolveApproval, unrelated, chat);
@@ -946,8 +939,8 @@ export const chatServicesMistakes = named(
 					chat,
 				);
 				// @ts-expect-error TS2345 [parameter of type 'Approved<NameA, NameA, [NameC], "chats.setResolved">] Approval to list files cannot authorize resolving a chat.
-				yield* chatsService.setResolved(reach, true, canChange, approvedList);
-				yield* chatsService.setResolved(reach, true, canChange, approved);
+				yield* chatsService.setResolved(reach, canChange, approvedList);
+				yield* chatsService.setResolved(reach, canChange, approved);
 				yield* chatsService.post(yield* proveIsMember(principal), canTakePart, posted);
 				yield* chatsService.renameChat(reach, "Renamed", yield* proveCanManageChats(reach));
 				yield* chatViewService.messages(reach, firstPage);
@@ -990,21 +983,21 @@ export const decisionMistakes = named(principal, otherPrincipal, "call", (princi
 		const otherMember = yield* proveIsMember(other);
 		const canDecide = yield* proveCanDecide(isMember, call);
 
-		const changesNothing = () => Effect.void;
+		const changesNothing = () => Effect.undefined;
 
 		// A call decided as another principal's member than the approver `CanDecide` found.
 		// @ts-expect-error TS2345 [Argument of type 'CanDecide<NameA, NameC>' is not assignable to parameter of type 'CanDecide<NameB, NameC>']
-		yield* turnControls.decide(otherMember, canDecide, "deny", changesNothing);
+		yield* turnControls.decide(otherMember, canDecide, "approval", "deny", changesNothing);
 
 		// A call decided with no proof that the member is its approver, only its id.
 		// @ts-expect-error TS2740 [from type 'CanDecide<NameA, unknown>']
-		yield* turnControls.decide(isMember, call, "deny", changesNothing);
+		yield* turnControls.decide(isMember, call, "approval", "deny", changesNothing);
 
 		// A host request granted as another member than the approver `CanDecide` found.
 		// @ts-expect-error TS2345 [Argument of type 'CanDecide<NameA, NameC>' is not assignable to parameter of type 'CanDecide<NameB, NameC>']
 		yield* computerNetwork.grantHostRequest(otherMember, canDecide);
 
-		yield* turnControls.decide(isMember, canDecide, "deny", changesNothing);
+		yield* turnControls.decide(isMember, canDecide, "approval", "deny", changesNothing);
 		yield* computerNetwork.grantHostRequest(isMember, canDecide);
 	}),
 );
@@ -1070,7 +1063,7 @@ export const computerUseMistakes = named(
 				yield* proveNamedApproval(
 					principal,
 					call,
-					// @ts-expect-error TS2345 [parameter of type 'ApprovalRule<OrdinaryApproval, "computers.requestHost">] A computer request uses its dedicated approval prover.
+					// @ts-expect-error TS2345 [parameter of type 'ApprovalRule<OrdinaryApproval, OrdinaryOperation>] A computer request uses its dedicated approval prover.
 					approvalRule("computers.requestHost"),
 					host,
 					chat,
@@ -1081,7 +1074,7 @@ export const computerUseMistakes = named(
 				yield* turnComputers.runCommand(otherUses, approved, command);
 
 				// A command run with no proof that the call may run.
-				// @ts-expect-error TS2739 [from type 'Approved<NameA, unknown, [NameC], "computers.runCommand">']
+				// @ts-expect-error TS2740 [from type 'Approved<NameA, unknown, [NameC], "computers.runCommand">']
 				yield* turnComputers.runCommand(canUse, canUse, command);
 
 				// A host request read back with the reach of the chat, not the proof the bot may use its computer.
@@ -1127,13 +1120,12 @@ export const chatFileReadProofMistakes = named(
 			const input = { file: file.value };
 			const rule = approvalRule("chats.readChatFile");
 			const approvedForOther = yield* proveRealApproved(other, call, rule, input, file);
-			// @ts-expect-error TS2554 [Expected 3 arguments, but got 2.] Reading a chat file in a turn requires approval.
-			yield* chatFilesService.readForTurn(reach, {});
+			// @ts-expect-error TS2554 [Expected 2 arguments, but got 1.] Reading a chat file in a turn requires approval.
+			yield* chatFilesService.readForTurn(reach);
 			// @ts-expect-error TS2345 [Argument of type 'ReachesFile<NameA, NameC>' is not assignable to parameter of type 'ReachesFile<NameB, NameC>'] The approval belongs to another principal.
-			yield* chatFilesService.readForTurn(reach, {}, approvedForOther);
+			yield* chatFilesService.readForTurn(reach, approvedForOther);
 			yield* chatFilesService.readForTurn(
 				reach,
-				{},
 				yield* proveRealApproved(principal, call, rule, input, file),
 			);
 		}),
@@ -1235,14 +1227,14 @@ export const webProofMistakes = named(
 				workspace,
 			);
 
-			// @ts-expect-error TS2554 [Expected 3 arguments, but got 2.] Fetching a page requires approval.
-			yield* webService.fetch(canFetch, input);
+			// @ts-expect-error TS2554 [Expected 2 arguments, but got 1.] Fetching a page requires approval.
+			yield* webService.fetch(canFetch);
 			// @ts-expect-error TS2345 [Argument of type 'CanUseWeb<NameA, NameC, "web_search">' is not assignable to parameter of type 'CanUseWeb<NameA, NameC, "web_fetch">'] Search permission does not grant fetch permission.
-			yield* webService.fetch(canSearch, input, approved);
+			yield* webService.fetch(canSearch, approved);
 			// @ts-expect-error TS2345 [Argument of type 'CanUseWeb<NameA, NameC, "web_fetch">' is not assignable to parameter of type 'CanUseWeb<NameB, NameC, "web_fetch">'] Approval from a different principal cannot authorize the fetch.
-			yield* webService.fetch(canFetch, input, otherApproved);
+			yield* webService.fetch(canFetch, otherApproved);
 
-			yield* webService.fetch(canFetch, input, approved);
+			yield* webService.fetch(canFetch, approved);
 		}),
 );
 
@@ -1277,10 +1269,10 @@ declare const approvalExpiryWork: DoesStoredWork<"principal", "approval", "appro
 export const approvalWithdrawalMistakes = underWorkspaceLock(principal, "workspace", (lock) =>
 	Effect.gen(function* () {
 		// @ts-expect-error TS2740 [from type 'HoldsWorkspaceLock<unknown, unknown>'] Withdrawing approvals after reach changes requires the workspace lock.
-		yield* approvalWithdrawals.afterReachChange(lock.workspace);
+		yield* approvalWithdrawals.afterDeletionStarts(lock.workspace);
 		// @ts-expect-error TS2345 [parameter of type 'DoesStoredWork<"principal", "routine", "approvalExpiry">] Approval expiry requires approval-expiry work.
 		yield* approvalWithdrawals.expire(routineWork);
-		yield* approvalWithdrawals.afterReachChange(lock);
+		yield* approvalWithdrawals.afterDeletionStarts(lock);
 		yield* approvalWithdrawals.expire(approvalExpiryWork);
 	}),
 );
@@ -1299,11 +1291,11 @@ declare const otherSearchApproval: RecordedApproval<
 >;
 
 export const connectorSearchMistakes = Effect.gen(function* () {
-	// @ts-expect-error TS2554 [Expected 3 arguments, but got 2.] Connector tool search requires approval.
-	yield* connectorCalls.searchTools(connectorTurn, "issues");
+	// @ts-expect-error TS2554 [Expected 2 arguments, but got 1.] Connector tool search requires approval.
+	yield* connectorCalls.searchTools(connectorTurn);
 	// @ts-expect-error TS2345 [parameter of type 'Approved<"principal", "other call", ["turn"], "connectors.searchToo] The recorded approval belongs to a different turn principal.
-	yield* connectorCalls.searchTools(connectorTurn, otherSearchApproval, "issues");
-	yield* connectorCalls.searchTools(connectorTurn, searchApproval, "issues");
+	yield* connectorCalls.searchTools(connectorTurn, otherSearchApproval);
+	yield* connectorCalls.searchTools(connectorTurn, searchApproval);
 });
 
 export const computerAvailabilityMistake = Effect.gen(function* () {

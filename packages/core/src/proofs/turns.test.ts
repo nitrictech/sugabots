@@ -1,7 +1,8 @@
 import type { JsonValue, ToolApprovalStatus } from "@sugabots/contracts";
 import { connectorToolKey, HOST_REQUEST_TOOL } from "@sugabots/contracts";
+import { ApprovalRefused } from "@sugabots/contracts/errors/proofs";
 import type { InputOf } from "@sugabots/contracts/operations";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -12,8 +13,17 @@ import {
 	seedProject,
 	seedProjectChat,
 	seedTurnAnswering,
+	setRole,
 } from "../authentication/seed.test-support.ts";
-import { connector, projectMember, toolCall, turn } from "../database/schema.ts";
+import { reachesChatFor } from "../authorization/access.ts";
+import {
+	connector,
+	project,
+	projectBot,
+	projectMember,
+	toolCall,
+	turn,
+} from "../database/schema.ts";
 import { closeDatabase, onDatabase, runOnPostgres } from "../database/testing.ts";
 import type { Call } from "../operations/operation.ts";
 import type { Principal } from "../principal.ts";
@@ -24,9 +34,10 @@ import {
 	proveApproved,
 	proveConnectorApproved,
 } from "./approved.ts";
-import { approvalAudience } from "./approvers.ts";
+import { approvalAudience, approvedCalls, approverStandingIn } from "./approvers.ts";
 import { proveCanDecide } from "./can-decide.ts";
 import { proveCanUseConnector } from "./can-use-connector.ts";
+import { proveConnectorCall } from "./connector-call.ts";
 import { proveEndsTurn } from "./ends-turn.ts";
 import { proveIsMember } from "./is-member.ts";
 import { named } from "./proof.ts";
@@ -302,6 +313,18 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 				(await onDatabase((db) => approvalAudience(db, [callId]))).map(({ memberId }) => memberId);
 			expect(await askedOf(assistantsRequest)).toEqual([viewerId]);
 			expect(await askedOf(personalBotsRequest)).toEqual([viewerId]);
+			expect(
+				await onDatabase((db) => approvalAudience(db, [personalBotsRequest], viewerId)),
+			).toEqual([
+				expect.objectContaining({
+					memberId: viewerId,
+					reachesChat: true,
+					calls: [expect.objectContaining({ id: personalBotsRequest })],
+				}),
+			]);
+			expect(
+				await onDatabase((db) => approvalAudience(db, [personalBotsRequest], a.admin)),
+			).toEqual([]);
 		});
 
 		it("lets admins and the run's bot's managers who reach its chat decide a run's call", async () => {
@@ -312,6 +335,63 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			expect(await decides(await as.member(a.ed), callId)).toBe("ok");
 			expect(await decides(await as.member(a.quinn), callId)).toBe("ActionForbidden");
 			expect(await decides(await as.member(a.erin), callId)).toBe("ResourceHidden");
+		});
+
+		it("uses the same bot and project standing for decisions, lists and notifications", async () => {
+			const { a } = world;
+			const privateBot = await seedBot(a.workspace, {
+				createdById: a.quinn,
+				visibility: "private",
+				members: [a.quinn, a.ed],
+			});
+			await onDatabase((db) =>
+				db.insert(projectBot).values({
+					workspaceId: a.workspace,
+					projectId: a.project,
+					botId: privateBot.id,
+				}),
+			);
+			const { run, turnId } = await as.run(a.workspace, a.project, privateBot.id);
+			const runCall = await seedToolCall({ chat: run.chat, turn: turnId, bot: privateBot.id });
+			const computerCall = await seedToolCall(
+				{ chat: run.chat, turn: turnId, bot: privateBot.id },
+				{ tool: HOST_REQUEST_TOOL, computerProjectId: privateBot.defaultProject },
+			);
+			const projectCall = await seedToolCall(
+				{ chat: run.chat, turn: turnId, bot: privateBot.id },
+				{ tool: HOST_REQUEST_TOOL, computerProjectId: a.project },
+			);
+			const cases = [
+				{ call: runCall, expected: [a.quinn, a.admin, a.owner, a.otherAdmin] },
+				{ call: computerCall, expected: [a.quinn, a.admin, a.owner, a.otherAdmin] },
+				{ call: projectCall, expected: [a.admin, a.owner, a.otherAdmin] },
+			];
+
+			const expectApprovers = async (callId: string, expected: readonly string[]) => {
+				const audience = await onDatabase((db) => approvalAudience(db, [callId]));
+				expect(new Set(audience.map(({ memberId }) => memberId))).toEqual(new Set(expected));
+				for (const member of [a.quinn, a.ed, a.vi, a.erin, a.admin, a.owner, a.otherAdmin]) {
+					const shouldApprove = expected.includes(member);
+					expect((await decides(await as.member(member), callId)) === "ok").toBe(shouldApprove);
+					const listed = await onDatabase((db) =>
+						Effect.gen(function* () {
+							const standing = yield* approverStandingIn(db, a.workspace, member, (chat) =>
+								reachesChatFor(chat, member),
+							);
+							const calls = db.select().from(toolCall).where(eq(toolCall.id, callId));
+							return yield* db.execute(approvedCalls(standing, calls), "objects");
+						}),
+					);
+					expect(listed).toHaveLength(shouldApprove ? 1 : 0);
+				}
+			};
+			for (const { call, expected } of cases) await expectApprovers(call, expected);
+
+			await onDatabase((db) =>
+				db.update(project).set({ deleting: true }).where(eq(project.id, privateBot.defaultProject)),
+			);
+			await expectApprovers(runCall, [a.admin, a.owner, a.otherAdmin]);
+			await expectApprovers(computerCall, []);
 		});
 
 		it("lets only its creator decide a Personal Assistant's call", async () => {
@@ -346,12 +426,14 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			tool: "create_issue",
 			approval: { kind: "never" },
 			changes: true,
+			personalBotAsks: true,
 		};
 		const always: ApprovalRule<OrdinaryApproval, "web.search"> = {
 			operation: "web.search",
 			tool: "create_issue",
 			approval: { kind: "always", approvers: "turn" },
 			changes: true,
+			personalBotAsks: true,
 		};
 		const approved = (
 			principal: Principal,
@@ -420,12 +502,11 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			expect(await approveFor(a.otherChat)).toBe("ApprovalRefused");
 		});
 
-		it("runs a call only once an approver still allows it, with the arguments they allowed", async () => {
+		it("runs a call only with its recorded decision and the arguments allowed", async () => {
 			const { a } = world;
 			const edsBot = await as.botFor(a.ed, a.pub.id, a.chat);
 			const pending = await seedApprovalCall(edsBot);
 			const allowed = await seedApprovalCall(edsBot, { status: "allowed", decidedBy: a.ed });
-			const byOwner = await seedApprovalCall(edsBot, { status: "allowed", decidedBy: a.owner });
 			const denied = await seedApprovalCall(edsBot, { status: "denied", decidedBy: a.ed });
 			const otherTool = await seedApprovalCall(edsBot, {
 				status: "allowed",
@@ -438,7 +519,6 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			expect(
 				await decidedBy(edsBot, toolCallOf(allowed), always, { count: 5, query: "Ship it" }),
 			).toBe(a.ed);
-			expect(await approved(edsBot, toolCallOf(byOwner), always, input)).toBe("ApprovalNeeded");
 			expect(
 				await approved(edsBot, toolCallOf(allowed), always, { ...input, query: "Ship all of it" }),
 			).toBe("ApprovalRefused");
@@ -446,6 +526,25 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			expect(await approved(edsBot, toolCallOf(otherTool), always, input)).toBe("ApprovalRefused");
 			const other = await as.botFor(a.ed, a.pub.id, a.chat);
 			expect(await approved(other, toolCallOf(allowed), always, input)).toBe("ApprovalNeeded");
+		});
+
+		it("takes the allowed arguments as the same whatever order their keys come in", async () => {
+			const { a } = world;
+			const edsBot = await as.botFor(a.ed, a.pub.id, a.chat);
+			// Two keys a locale's collation ranks equal, which the database keeps in its own order.
+			const combining = "á";
+			const precomposed = "á";
+			const allowed = await seedApprovalCall(edsBot, {
+				status: "allowed",
+				decidedBy: a.ed,
+				input: { [precomposed]: 2, [combining]: 1 },
+			});
+			const asked = Object.fromEntries<unknown>([
+				[combining, 1],
+				[precomposed, 2],
+			]) as InputOf<"web.search">;
+
+			expect(await decidedBy(edsBot, toolCallOf(allowed), always, asked)).toBe(a.ed);
 		});
 
 		it("follows a connector tool's access as it stands: Allow runs, Ask waits, Off refuses", async () => {
@@ -503,6 +602,127 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			expect(await send("create", "allowed")).toBe("ok");
 		});
 
+		it("reads a connector tool's access as each call starts, not as it was when the call was recorded", async () => {
+			const { a } = world;
+			const edsBot = await as.botFor(a.ed, a.pub.id, a.chat);
+			const connectorId = await seedConnector(a.workspace, a.project, {
+				tools: [{ name: "list", description: null, readOnly: true, destructive: null }],
+			});
+			const [installed] = await onDatabase((db) =>
+				db.select().from(connector).where(eq(connector.id, connectorId)),
+			);
+			if (!installed) throw new Error("No connector");
+			const callId = await seedApprovalCall(edsBot, {
+				tool: connectorToolKey(installed.handle, "list"),
+				input,
+			});
+			await onDatabase((db) =>
+				db
+					.update(toolCall)
+					.set({
+						status: "running",
+						approvalStatus: null,
+						connectorId,
+						connectorRevision: installed.configurationRevision,
+						remoteToolName: "list",
+						sentInExecution: edsBot.executionNumber,
+						writeOrDelete: false,
+					})
+					.where(eq(toolCall.id, callId)),
+			);
+			const starts = async (access: "allow" | "ask" | "off") => {
+				await onDatabase((db) =>
+					db
+						.update(connector)
+						.set({ toolAccess: { list: access } })
+						.where(eq(connector.id, connectorId)),
+				);
+				return outcome(
+					named(
+						edsBot,
+						toolCallOf(callId),
+						connectorId,
+						edsBot.turn,
+						{ connectorId, tool: "list", arguments: input },
+						(principal, call, connector, turn, input) =>
+							Effect.gen(function* () {
+								const use = yield* proveCanUseConnector(principal, connector, "list");
+								yield* proveConnectorApproved(principal, call, input, turn, use);
+							}),
+					),
+				);
+			};
+			expect(await starts("allow")).toBe("ok");
+			expect(await starts("ask")).toBe("ApprovalNeeded");
+			expect(await starts("off")).toBe("ApprovalRefused");
+		});
+
+		it("keeps a decision made before its approver was demoted", async () => {
+			const { a } = world;
+			const { principal, run, turnId } = await as.run(a.workspace, a.project, a.pub.id);
+			const approver = await seedMember(a.workspace, "admin");
+			const allowed = await seedApprovalCall(
+				{ chat: run.chat, turn: turnId, bot: a.pub.id },
+				{ status: "allowed", decidedBy: approver },
+			);
+			expect(await approved(principal, toolCallOf(allowed), always, input)).toBe("ok");
+			await setRole(a.workspace, approver, "editor");
+			expect(await approved(principal, toolCallOf(allowed), always, input)).toBe("ok");
+		});
+
+		it("lets a turn end while GitHub resolves an approval target", async () => {
+			const { a } = world;
+			const principal = await as.botFor(a.ed, a.pub.id, a.chat);
+			const tool = "open_pull_request";
+			const connectorId = await seedConnector(a.workspace, a.project, {
+				toolAccess: { [tool]: "ask" },
+				github: { appCredentialEncrypted: "unused" },
+			});
+			const input = { connectorId, tool, arguments: { repository: "acme/web" } };
+			const lookupStarted = Promise.withResolvers<void>();
+			const baseBranch = Promise.withResolvers<string>();
+			const approval = runOnPostgres(
+				named(
+					principal,
+					principal.turn,
+					connectorId,
+					{ kind: "approvalCheck" } as Call,
+					input,
+					(acting, turnId, connector, calling, input) =>
+						Effect.gen(function* () {
+							const running = yield* proveRunsTurn(acting, turnId);
+							yield* proveConnectorCall(running, connector, calling, input, {
+								revision: 1,
+								described: { name: tool, readOnly: false, destructive: false },
+								resolveApprovalTargets: () =>
+									Effect.tryPromise({
+										try: async () => {
+											lookupStarted.resolve();
+											return { gitHubBaseBranch: await baseBranch.promise };
+										},
+										catch: () => new ApprovalRefused(),
+									}),
+							});
+						}),
+				),
+			);
+			void approval.catch(() => {});
+			try {
+				await Promise.race([lookupStarted.promise, approval]);
+				await onDatabase((db) =>
+					db
+						.update(turn)
+						.set({ status: "done", finishedAt: new Date() })
+						.where(sql`${turn.id} = (select id from ${turn}
+							where ${turn.id} = ${principal.turn} for update nowait)`),
+				);
+			} finally {
+				baseBranch.resolve("main");
+				await approval.catch(() => {});
+			}
+			await expect(approval).rejects.toMatchObject({ _tag: "TurnEnded" });
+		});
+
 		it("makes a personal bot ask its creator before any change, and before every call of a run from outside", async () => {
 			const { a } = world;
 			const request: Call = { kind: "request" };
@@ -513,9 +733,9 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			for (const { bot, chat } of personalBots) {
 				const personalBot = await as.botFor(a.ed, bot.id, chat);
 				expect(await approved(personalBot, request, never, input)).toBe("ApprovalNeeded");
-				expect(await approved(personalBot, request, { ...never, changes: false }, input)).toBe(
-					"ok",
-				);
+				expect(
+					await approved(personalBot, request, { ...never, personalBotAsks: false }, input),
+				).toBe("ok");
 				const allowed = await seedApprovalCall(personalBot, { status: "allowed", decidedBy: a.ed });
 				expect(await approved(personalBot, toolCallOf(allowed), never, input)).toBe("ok");
 
@@ -525,9 +745,9 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 					bot.id,
 					"webhook",
 				);
-				expect(await approved(fromOutside, request, { ...never, changes: false }, input)).toBe(
-					"ApprovalNeeded",
-				);
+				expect(
+					await approved(fromOutside, request, { ...never, personalBotAsks: false }, input),
+				).toBe("ApprovalNeeded");
 			}
 		});
 
@@ -544,21 +764,6 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 				"ApprovalNeeded",
 			);
 			expect(await approved(await briefedBy(a.helper.id), request, never, input)).toBe("ok");
-		});
-
-		it("takes a run's call as approved only from an admin or a manager of its bot", async () => {
-			const { a } = world;
-			const { principal, run, turnId } = await as.run(a.workspace, a.project, a.pub.id);
-			const byAdmin = await seedApprovalCall(
-				{ chat: run.chat, turn: turnId, bot: a.pub.id },
-				{ status: "allowed", decidedBy: a.admin },
-			);
-			const byQuinn = await seedApprovalCall(
-				{ chat: run.chat, turn: turnId, bot: a.pub.id },
-				{ status: "allowed", decidedBy: a.quinn },
-			);
-			expect(await approved(principal, toolCallOf(byAdmin), always, input)).toBe("ok");
-			expect(await approved(principal, toolCallOf(byQuinn), always, input)).toBe("ApprovalNeeded");
 		});
 	});
 });

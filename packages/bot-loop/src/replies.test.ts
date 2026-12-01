@@ -1,21 +1,33 @@
 import { randomUUID } from "node:crypto";
 import { ModelRequests } from "@sugabots/core/accounting/model-requests";
+import {
+	seedMessage,
+	seedProject,
+	seedProjectChat,
+} from "@sugabots/core/authentication/seed.test-support";
 import { startBotChat } from "@sugabots/core/chats/chats/testing";
-import type { ConnectorCatalog } from "@sugabots/core/chats/tools/connector-catalog";
+import { ConnectorCatalog } from "@sugabots/core/chats/tools/connector-catalog";
 import { CALL_TOOL } from "@sugabots/core/chats/tools/tool-search/tool";
 import { aChatWithConnectorAwaitingReply } from "@sugabots/core/chats/turns/testing";
 import { Turns } from "@sugabots/core/chats/turns/turns";
 import { EventBus } from "@sugabots/core/database/events/bus";
 import type { CommittedEvent } from "@sugabots/core/database/events/outbox";
 import { inMemoryEventStore } from "@sugabots/core/database/events/testing";
-import { bot, membership, modelRequest, turn, workspace } from "@sugabots/core/database/schema";
+import {
+	bot,
+	membership,
+	modelRequest,
+	project,
+	turn,
+	workspace,
+} from "@sugabots/core/database/schema";
 import { closeDatabase, onDatabase, runOnPostgres } from "@sugabots/core/database/testing";
 import { asMember } from "@sugabots/core/operations/chats/testing";
 import { Models } from "@sugabots/core/providers/models/models";
 import { emptyRegistry, resolvedModel, streamed } from "@sugabots/core/providers/models/testing";
 import { DisplayName, userText } from "@sugabots/errors";
 import { eq } from "drizzle-orm";
-import { Cause, Duration, Effect, Logger } from "effect";
+import { Cause, Context, Duration, Effect, Logger } from "effect";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Steps from "./steps.ts";
 import {
@@ -199,6 +211,57 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's replies, against Postgres",
 			expect.objectContaining({ type: "message.failed", error: providerDown.userMessage }),
 		);
 	});
+
+	it.each(["its bot", "its project", "its workspace"] as const)(
+		"stops a running turn before its model request once %s starts being deleted",
+		async (deleted) => {
+			const projectId = await seedProject(workspaceId, { leadBotId: botId });
+			const inProject = await seedProjectChat(workspaceId, projectId, adminId);
+			const triggerMessageId = await seedMessage(inProject, { member: adminId });
+			await runOnPostgres(
+				Context.get(loop.services, Turns.Service).ask({
+					chatId: inProject,
+					botId,
+					triggerMessageId,
+					reason: "mention",
+				}),
+			);
+			const startDeletion = () =>
+				onDatabase((db) => {
+					switch (deleted) {
+						case "its bot":
+							return db
+								.update(project)
+								.set({ deleting: true })
+								.where(eq(project.defaultOfBotId, botId));
+						case "its project":
+							return db.update(project).set({ deleting: true }).where(eq(project.id, projectId));
+						case "its workspace":
+							return db
+								.update(workspace)
+								.set({ deleting: true })
+								.where(eq(workspace.id, workspaceId));
+					}
+				});
+			const { model, requests } = scriptedSteps({ text: ["Never sent."] });
+			let deletionStarted = false;
+			const workflow = await loop.runWorkflow(
+				inProject,
+				{ model },
+				{
+					beforeRecord: async (method) => {
+						if (method !== "makeModelRequest" || deletionStarted) return;
+						deletionStarted = true;
+						await startDeletion();
+					},
+				},
+			);
+			await workflow.completed();
+
+			expect(deletionStarted).toBe(true);
+			expect(requests).toEqual([]);
+		},
+	);
 
 	it.each(["model request", "step"] as const)(
 		"shows the log's reference for a defect in a %s",
@@ -491,6 +554,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's replies, against Postgres",
 			return new Promise<void>(() => {});
 		});
 		const neverClose: ConnectorCatalog.Interface = {
+			...ConnectorCatalog.none,
 			forTurn: (...args) =>
 				Effect.map(opened.forTurn(...args), (tools) => ({ ...tools, close: closing })),
 		};

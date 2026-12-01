@@ -1,19 +1,41 @@
 export * as Operations from "./registry.ts";
 
-import type {
-	FailureOf,
-	InputOf,
-	LongRunningOperationName,
-	OperationContracts,
-	OperationName,
-	OutputOf,
-	RequestOperationName,
+import { TriggerSetInSettings } from "@sugabots/contracts/errors/automations";
+import { BotHasNoModel } from "@sugabots/contracts/errors/chats";
+import { BotNotPublic, PersonalBotInProject } from "@sugabots/contracts/errors/projects";
+import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
+import { WebToolOff } from "@sugabots/contracts/errors/web";
+import {
+	botLoopTools,
+	type FailureOf,
+	type InputOf,
+	type LongRunningOperationName,
+	type OperationContracts,
+	type OperationName,
+	type OutputOf,
+	operationContracts,
+	type RequestOperationName,
 } from "@sugabots/contracts/operations";
 import type { DomainError } from "@sugabots/errors";
-import { Context, Effect, Layer, Scope } from "effect";
+import { Context, Effect, Layer, Schema, Scope } from "effect";
+import { principalForApprovalCheck } from "../authentication/approval.ts";
+import { refreshTurnAdmission } from "../authentication/turn-admission.ts";
+import { isBrowserTool } from "../chats/tools/browser/browser.ts";
+import type { Turns } from "../chats/turns/turns.ts";
 import type { Principal } from "../principal.ts";
+import { automationWasRemoved } from "../proofs/automation-in-turn.ts";
+import {
+	checkConnectorApprovalPermission,
+	checkConnectorCallSettings,
+	proveCanReachConnector,
+} from "../proofs/can-use-connector.ts";
+import { briefRecipientChanged } from "../proofs/may-brief.ts";
+import { named } from "../proofs/proof.ts";
+import { fileWasDeleted } from "../proofs/reaches-file.ts";
+import { ToolSwitchedOff } from "../proofs/tool-switches.ts";
+import { ConnectorCalls } from "../providers/connectors/connector-calls.ts";
 import { processLayer, Tier } from "../tiers.ts";
-import { approvalsOperations } from "./approvals/index.ts";
+import { makeDecide } from "./approvals/decide.ts";
 import { automationsOperations } from "./automations/index.ts";
 import { botsOperations } from "./bots/index.ts";
 import { chatReadsOperations } from "./chat-reads/index.ts";
@@ -23,7 +45,15 @@ import { connectorsOperations } from "./connectors/index.ts";
 import { eventsOperations } from "./events/index.ts";
 import { filesOperations } from "./files/index.ts";
 import { notificationsOperations } from "./notifications/index.ts";
-import type { Call, LongRunningOperation, Operation, Running, ServicesOf } from "./operation.ts";
+import {
+	type Call,
+	type LongRunningOperation,
+	type Operation,
+	type Running,
+	runToApproval,
+	type ServicesOf,
+	sameResolvedTargets,
+} from "./operation.ts";
 import { projectsOperations } from "./projects/index.ts";
 import { providersOperations } from "./providers/index.ts";
 import { scheduledWorkOperations } from "./scheduled-work.ts";
@@ -72,8 +102,7 @@ export class LongRunning extends Context.Service<LongRunning, LongRunningInterfa
 	declare readonly [Tier]: "process";
 }
 
-/** Every operation's body, by name: exactly one for each registered contract. */
-const operations = {
+const operationsExceptDecide = {
 	...workspaceOperations,
 	...projectsOperations,
 	...botsOperations,
@@ -85,10 +114,152 @@ const operations = {
 	...connectorsOperations,
 	...providersOperations,
 	...webOperations,
-	...approvalsOperations,
 	...eventsOperations,
 	...notificationsOperations,
 	...scheduledWorkOperations,
+};
+
+const offeredTools = botLoopTools(operationContracts);
+type ApprovalOperationName = (typeof offeredTools)[number]["operation"];
+type ApprovalServices = ServicesOf<(typeof operationsExceptDecide)[ApprovalOperationName]>;
+
+const checkConnectorApprovalSettings = (
+	member: string,
+	call: Turns.ApprovalCall & { readonly connectorId: string },
+) =>
+	Effect.gen(function* () {
+		const permission = yield* checkConnectorApprovalPermission(member, call);
+		return permission ?? (yield* checkConnectorCallSettings(call, call));
+	});
+
+const checkConnectorApprovalTarget = (
+	member: string,
+	call: Turns.ApprovalCall,
+	executionNumber: number,
+) =>
+	Effect.gen(function* () {
+		if (!call.connectorId) return;
+		const decoded = Schema.decodeUnknownResult(operationContracts["connectors.callTool"].input)({
+			connectorId: call.connectorId,
+			tool: call.remoteToolName,
+			arguments: call.executionInput ?? call.input,
+		});
+		if (decoded._tag === "Failure") return "connectorChanged" as const;
+		const principal = yield* principalForApprovalCheck(call.turnId, member, executionNumber);
+		const calls = yield* ConnectorCalls.Service;
+		const matches = yield* named(principal, call.connectorId, (principal, id) =>
+			Effect.gen(function* () {
+				const reach = yield* Effect.option(proveCanReachConnector(principal, id));
+				if (reach._tag === "None" || reach.value.revision !== call.connectorRevision) return false;
+				return yield* calls.checkApproval(
+					reach.value,
+					decoded.success.tool,
+					decoded.success.arguments,
+					call.approvalResolvedTargets,
+				);
+			}),
+		);
+		return matches ? undefined : ("connectorChanged" as const);
+	});
+
+const checkApprovalPermission = (
+	member: string,
+	call: Turns.ApprovalCall,
+	executionNumber: number,
+) =>
+	Effect.gen(function* () {
+		const forbidden = new ActionForbidden({ proof: "CanDecide" });
+		if (call.connectorId) {
+			return yield* checkConnectorApprovalSettings(member, {
+				...call,
+				connectorId: call.connectorId,
+			});
+		}
+
+		const { tool } = call;
+		const recordedInput = call.executionInput ?? call.input;
+		const browserTool = isBrowserTool(tool, true);
+		const name = browserTool
+			? "computers.useBrowser"
+			: offeredTools.find((offered) => offered.tool === tool)?.operation;
+		if (!name || name === "connectors.callTool") return yield* forbidden;
+		const decoded = Schema.decodeUnknownResult(operationContracts[name].input)(
+			browserTool ? { tool, arguments: recordedInput } : recordedInput,
+		);
+		if (decoded._tag === "Failure") return yield* forbidden;
+		if (name.startsWith("computers.")) return;
+
+		const principal = yield* principalForApprovalCheck(call.turnId, member, executionNumber);
+		const operation: RegisteredOperation<ApprovalServices> = operationsExceptDecide[name];
+		const result = yield* Effect.result(
+			runToApproval((check) => operation.run(principal, decoded.success as never, check), {
+				kind: "approvalCheck",
+				forDecision: { recordedTargets: call.approvalResolvedTargets },
+			}),
+		);
+		if (result._tag === "Failure") {
+			if (
+				result.failure instanceof BotNotPublic ||
+				result.failure instanceof PersonalBotInProject ||
+				(result.failure instanceof ResourceHidden && result.failure.resource === "bot")
+			) {
+				if (name === "projects.addBot") return "botCanNoLongerJoinProject" as const;
+				if (name === "projects.create") return "botCanNoLongerLeadProject" as const;
+			}
+			if (result.failure instanceof ToolSwitchedOff || result.failure instanceof WebToolOff)
+				return "toolSwitchedOff" as const;
+			if (name === "automations.updateInChat" && result.failure instanceof TriggerSetInSettings)
+				return "automationRoutineChanged" as const;
+			if (
+				name === "automations.updateInChat" &&
+				result.failure instanceof ResourceHidden &&
+				result.failure.resource === "automation" &&
+				Schema.is(operationContracts["automations.updateInChat"].input)(decoded.success) &&
+				(yield* automationWasRemoved(principal, decoded.success.automationId))
+			)
+				return "automationRemoved" as const;
+			const approvedBot = call.approvalResolvedTargets?.bot;
+			if (
+				name === "chats.startBriefedChat" &&
+				approvedBot &&
+				result.failure instanceof ResourceHidden &&
+				Schema.is(operationContracts["chats.startBriefedChat"].input)(decoded.success) &&
+				(yield* briefRecipientChanged(principal, decoded.success.with, approvedBot))
+			)
+				return "briefDestinationChanged" as const;
+			if (name === "chats.startBriefedChat" && result.failure instanceof BotHasNoModel)
+				return "briefRecipientHasNoModel" as const;
+			if (name === "projects.join" && result.failure instanceof ResourceHidden)
+				return "projectCannotBeJoined" as const;
+			if (
+				(name === "files.write" || name === "files.edit") &&
+				result.failure instanceof ResourceHidden &&
+				result.failure.resource === "file" &&
+				Schema.is(operationContracts[name].input)(decoded.success) &&
+				decoded.success.fileId &&
+				(yield* fileWasDeleted(decoded.success.fileId))
+			)
+				return "fileDeleted" as const;
+			return yield* forbidden;
+		}
+		const checked = result.success;
+		if (
+			checked.resolvedTargets &&
+			!sameResolvedTargets(call.approvalResolvedTargets, checked.resolvedTargets)
+		) {
+			if (name === "chats.startBriefedChat") return "briefDestinationChanged" as const;
+			if (checked.resolvedTargets.routineTimeZone !== call.approvalResolvedTargets?.routineTimeZone)
+				return "automationRoutineTimeZoneChanged" as const;
+			if (name === "automations.updateInChat") return "automationRoutineChanged" as const;
+			return yield* forbidden;
+		}
+		return undefined;
+	});
+
+/** Every operation's body, by name: exactly one for each registered contract. */
+const operations = {
+	...operationsExceptDecide,
+	"approvals.decide": makeDecide(checkApprovalPermission, checkConnectorApprovalTarget),
 } satisfies {
 	readonly [Name in OperationName]: Name extends LongRunningOperationName
 		? LongRunningOperation<OperationContracts[Name], unknown>
@@ -101,13 +272,13 @@ type Operations = typeof operations;
 type Services = ServicesOf<Operations[keyof Operations]>;
 
 /** Any one of the operations, with what its input is forgotten: the registry only passes it on. */
-interface RegisteredOperation {
+interface RegisteredOperation<R = Services | Scope.Scope> {
 	readonly kind: "request" | "longRunning";
 	readonly run: (
 		principal: Principal,
 		input: never,
 		call: Call,
-	) => Effect.Effect<unknown, DomainError, Services | Scope.Scope>;
+	) => Effect.Effect<unknown, DomainError, R>;
 }
 
 /**
@@ -126,9 +297,11 @@ export const make = Effect.gen(function* () {
 			.map(([name, operation]) => [
 				name,
 				(principal: Principal, input: never, call: Call) =>
-					operation
-						.run(principal, input, call)
-						.pipe(Effect.provideContext(context), Effect.withSpan(name)),
+					refreshTurnAdmission(principal).pipe(
+						Effect.flatMap((acting) => operation.run(acting, input, call)),
+						Effect.provideContext(context),
+						Effect.withSpan(name),
+					),
 			]);
 	return Context.make(Service, Object.fromEntries(entriesOf("request")) as Interface).pipe(
 		Context.add(LongRunning, Object.fromEntries(entriesOf("longRunning")) as LongRunningInterface),

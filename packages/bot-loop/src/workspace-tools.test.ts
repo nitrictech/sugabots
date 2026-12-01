@@ -6,7 +6,6 @@ import type { CommittedEvent } from "@sugabots/core/database/events/outbox";
 import {
 	bot,
 	membership,
-	pinnedBot,
 	project,
 	projectBot,
 	projectMember,
@@ -14,6 +13,7 @@ import {
 } from "@sugabots/core/database/schema";
 import { closeDatabase, onDatabase } from "@sugabots/core/database/testing";
 import { asMember } from "@sugabots/core/operations/chats/testing";
+import { authenticators, principals } from "@sugabots/core/proofs/world.test-support";
 import { INTERVIEW_PROMPT } from "@sugabots/core/workspaces/bots/interview-prompt";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
@@ -206,8 +206,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 		});
 
 		describe("a Personal Assistant acting for its member", () => {
-			/** The admin's Personal Assistant, on a model, and a chat with it they wrote in. */
-			const assistantChat = async () => {
+			const anAssistant = async () => {
 				const assistant = await seedBot(workspaceId, {
 					assistantOf: adminId,
 					visibility: "personal",
@@ -215,6 +214,12 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				await onDatabase((db) =>
 					db.update(bot).set({ model: "m" }).where(eq(bot.id, assistant.id)),
 				);
+				return assistant;
+			};
+
+			/** The admin's Personal Assistant, on a model, and a chat with it they wrote in. */
+			const assistantChat = async () => {
+				const assistant = await anAssistant();
 				const started = await startBotChat(chatsAs(adminId), {
 					botId: assistant.id,
 					messageId: crypto.randomUUID(),
@@ -279,7 +284,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			it("makes a project only once its member approves, under the workspace's lock", async () => {
 				const { chat } = await assistantChat();
 				const input = { workspace: workspaceId, name: "Launch", leadBotId: botId };
-				const { model, requests } = calling("create_project", input);
+				const { model, requests } = scriptedSteps(
+					{ calls: [{ toolCallId: "create", toolName: "create_project", input }] },
+					{ calls: [{ toolCallId: "guide", toolName: "workspace_guide", input: {} }] },
+					{ text: ["Done."] },
+				);
 
 				const ran = await loop.runTurn(chat, { model });
 
@@ -302,7 +311,14 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
 				delivered.length = 0;
 				await chatsAs(adminId).decide({ toolCallId: parked.id, decision: "allow_once" });
-				expect(await resumeAt(ran, 1)).toEqual({ _tag: "Finished" });
+				const resumed = await ran.authentication.authenticate(ran.turnId);
+				expect(
+					await ran.steps.step(ran.run.request, resumed, {
+						turnId: ran.turnId,
+						attempt: 0,
+						step: 1,
+					}),
+				).toEqual({ _tag: "Continue" });
 
 				const [made] = await projectsNamed("Launch");
 				expect(made).toMatchObject({ leadBotId: botId });
@@ -321,6 +337,18 @@ describe.skipIf(!process.env.DATABASE_URL)(
 					}),
 				);
 				expect(JSON.stringify(requests[1]?.continuationMessages)).toContain(made?.id);
+				if (!made) throw new Error("The turn did not create the project");
+				await chatsAs(adminId).startProjectChat({
+					projectId: made.id,
+					retryKey: crypto.randomUUID(),
+					message: "Launch is ready for dispatch.",
+				});
+				await expect(
+					loop.call(resumed, "chats.searchHistory", { chat: "all", query: "dispatch" }),
+				).resolves.toMatchObject({
+					messages: [expect.objectContaining({ text: "Launch is ready for dispatch." })],
+				});
+				expect(await resumeAt(ran, 2)).toEqual({ _tag: "Finished" });
 			});
 
 			it("joins a public project and adds a bot to one for its member, each once approved", async () => {
@@ -368,28 +396,249 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				).toHaveLength(1);
 			});
 
-			it("pins and unpins a bot in its member's sidebar, each once approved", async () => {
-				const { assistant } = await assistantChat();
-				const other = await seedBot(workspaceId, { createdById: null });
-				const pinned = () =>
-					onDatabase((db) =>
-						db
-							.select({ memberId: pinnedBot.memberId })
-							.from(pinnedBot)
-							.where(eq(pinnedBot.botId, other.id)),
-					);
-
-				expect(await pinned()).toEqual([]);
-				await approvedInItsOwnChat(adminId, assistant.defaultProject, "pin_bot", {
-					botId: other.id,
+			it.each([
+				{ change: "the project became public", startsPrivate: true },
+				{ change: "the bot became private", startsPrivate: false },
+			])("closes an add-bot approval when $change", async ({ startsPrivate }) => {
+				const editor = await seedMember(workspaceId, "editor");
+				const assistant = await seedBot(workspaceId, {
+					assistantOf: editor,
+					visibility: "personal",
 				});
-				expect(await pinned()).toEqual([{ memberId: adminId }]);
-
-				await approvedInItsOwnChat(adminId, assistant.defaultProject, "unpin_bot", {
-					botId: other.id,
+				await onDatabase((db) =>
+					db.update(bot).set({ model: "m" }).where(eq(bot.id, assistant.id)),
+				);
+				const other = await seedBot(workspaceId, {
+					visibility: startsPrivate ? "private" : "public",
+					createdById: adminId,
+					members: startsPrivate ? [editor] : [],
 				});
-				expect(await pinned()).toEqual([]);
+				const projectId = await seedProject(workspaceId, {
+					leadBotId: botId,
+					members: [editor],
+					visibility: startsPrivate ? "private" : "public",
+				});
+				const member = chatsAs(editor);
+				const { chat } = await member.startProjectChat({
+					projectId: assistant.defaultProject,
+					retryKey: crypto.randomUUID(),
+					message: "Add my bot to the project.",
+				});
+				const { model } = calling("add_bot_to_project", { projectId, botId: other.id });
+				const ran = await loop.runTurn(chat.id, { model });
+				const [parked] = await callsOf(ran.turnId);
+				if (!parked) throw new Error("No call parked");
+				expect(parked).toMatchObject({ approvalStatus: "pending" });
+				const admin = await chatsAs(adminId).principal();
+				if (startsPrivate) {
+					await loop.call(admin, "projects.update", {
+						projectId,
+						changes: { visibility: "public" },
+					});
+				} else {
+					await loop.call(admin, "bots.update", {
+						botId: other.id,
+						changes: { visibility: "private" },
+					});
+				}
+
+				await expect(
+					member.decide({ toolCallId: parked.id, decision: "allow_once" }),
+				).rejects.toMatchObject({
+					_tag: "ToolApprovalConflict",
+					reason: "botCanNoLongerJoinProject",
+				});
+				expect(await member.approvals(workspaceId)).toMatchObject({
+					waiting: [],
+					answered: [
+						{
+							call: {
+								id: parked.id,
+								approval: { closedBecause: "botCanNoLongerJoinProject", decidedAt: null },
+							},
+						},
+					],
+				});
 			});
+
+			it("closes a public project's approval when its proposed lead becomes private", async () => {
+				const { chat } = await assistantChat();
+				const input = { workspace: workspaceId, name: "Launch", leadBotId: botId };
+				const ran = await loop.runTurn(chat, { model: calling("create_project", input).model });
+				const [parked] = await callsOf(ran.turnId);
+				if (!parked) throw new Error("No call parked");
+				expect(parked).toMatchObject({ approvalStatus: "pending" });
+				const member = chatsAs(adminId);
+				await loop.call(await member.principal(), "bots.update", {
+					botId,
+					changes: { visibility: "private" },
+				});
+
+				await expect(
+					member.decide({ toolCallId: parked.id, decision: "allow_once" }),
+				).rejects.toMatchObject({
+					_tag: "ToolApprovalConflict",
+					reason: "botCanNoLongerLeadProject",
+				});
+				expect(await member.approvals(workspaceId)).toMatchObject({
+					waiting: [],
+					answered: [
+						{
+							call: {
+								id: parked.id,
+								approval: { closedBecause: "botCanNoLongerLeadProject", decidedAt: null },
+							},
+						},
+					],
+				});
+				expect(await projectsNamed(input.name)).toEqual([]);
+			});
+
+			it.each(["is deleted", "becomes private"] as const)(
+				"closes a join approval when the project %s",
+				async (change) => {
+					const editor = await seedMember(workspaceId, "editor");
+					const assistant = await seedBot(workspaceId, {
+						assistantOf: editor,
+						visibility: "personal",
+					});
+					await onDatabase((db) =>
+						db.update(bot).set({ model: "m" }).where(eq(bot.id, assistant.id)),
+					);
+					const projectId = await seedProject(workspaceId, {
+						leadBotId: botId,
+						visibility: "public",
+					});
+					const member = chatsAs(editor);
+					const { chat } = await member.startProjectChat({
+						projectId: assistant.defaultProject,
+						retryKey: crypto.randomUUID(),
+						message: "Join the launch project for me.",
+					});
+					const ran = await loop.runTurn(chat.id, {
+						model: calling("join_project", { projectId }).model,
+					});
+					const [parked] = await callsOf(ran.turnId);
+					if (!parked) throw new Error("No call parked");
+					expect(parked).toMatchObject({ approvalStatus: "pending" });
+					const admin = await chatsAs(adminId).principal();
+					if (change === "is deleted") {
+						await loop.call(admin, "projects.remove", { projectId });
+					} else {
+						await loop.call(admin, "projects.update", {
+							projectId,
+							changes: { visibility: "private" },
+						});
+					}
+
+					await expect(
+						member.decide({ toolCallId: parked.id, decision: "allow_once" }),
+					).rejects.toMatchObject({
+						_tag: "ToolApprovalConflict",
+						reason: "projectCannotBeJoined",
+					});
+					expect(await member.approvals(workspaceId)).toMatchObject({
+						waiting: [],
+						answered: [
+							{
+								call: {
+									id: parked.id,
+									approval: { closedBecause: "projectCannotBeJoined", decidedAt: null },
+								},
+							},
+						],
+					});
+				},
+			);
+
+			it("searches a project joined by this turn, including after the turn resumes", async () => {
+				const editor = await seedMember(workspaceId, "editor");
+				const assistant = await seedBot(workspaceId, {
+					assistantOf: editor,
+					visibility: "personal",
+				});
+				await onDatabase((db) =>
+					db.update(bot).set({ model: "m" }).where(eq(bot.id, assistant.id)),
+				);
+				const projectId = await seedProject(workspaceId, {
+					leadBotId: botId,
+					visibility: "public",
+				});
+				const { chat: target } = await chatsAs(adminId).startProjectChat({
+					projectId,
+					retryKey: crypto.randomUUID(),
+					message: "The shipping deadline is Friday.",
+				});
+				const { chat: source } = await chatsAs(editor).startProjectChat({
+					projectId: assistant.defaultProject,
+					retryKey: crypto.randomUUID(),
+					message: "Join the project and find the shipping deadline.",
+				});
+				const { model } = scriptedSteps(
+					{ calls: [{ toolCallId: "join", toolName: "join_project", input: { projectId } }] },
+					{
+						calls: [
+							{
+								toolCallId: "point",
+								toolName: "search_history",
+								input: { chat: target.id, query: "shipping" },
+							},
+							{
+								toolCallId: "list",
+								toolName: "search_history",
+								input: { chat: "all", query: "shipping" },
+							},
+						],
+					},
+					{ text: ["Found the deadline."] },
+				);
+				const ran = await loop.runTurn(source.id, { model });
+				const [parked] = await callsOf(ran.turnId);
+				if (!parked) throw new Error("No call parked");
+				await chatsAs(editor).decide({ toolCallId: parked.id, decision: "allow_once" });
+				expect(await resumeAt(ran, 1)).toEqual({ _tag: "Continue" });
+				const hasDeadline = {
+					messages: [expect.objectContaining({ text: "The shipping deadline is Friday." })],
+				};
+				expect(await callsOf(ran.turnId)).toEqual(
+					expect.arrayContaining([
+						expect.objectContaining({
+							sdkToolCallId: "point",
+							output: expect.objectContaining(hasDeadline),
+						}),
+						expect.objectContaining({
+							sdkToolCallId: "list",
+							output: expect.objectContaining(hasDeadline),
+						}),
+					]),
+				);
+				const resumed = await ran.authentication.authenticate(ran.turnId);
+				await expect(
+					loop.call(resumed, "chats.searchHistory", { chat: target.id, query: "shipping" }),
+				).resolves.toMatchObject(hasDeadline);
+				expect(await resumeAt(ran, 2)).toEqual({ _tag: "Finished" });
+			});
+
+			it.each([
+				["pin_bot", false, true],
+				["unpin_bot", true, false],
+			] as const)(
+				"applies %s to its member's sidebar once approved",
+				async (tool, before, after) => {
+					const assistant = await anAssistant();
+					const other = await seedBot(workspaceId, { createdById: null });
+					const member = await principals(await authenticators()).member(adminId);
+					if (before) await loop.call(member, "bots.pin", { botId: other.id });
+					const pinned = async () =>
+						(await loop.call(member, "bots.list", { workspace: workspaceId })).find(
+							({ id }) => id === other.id,
+						)?.pinned;
+
+					expect(await pinned()).toBe(before);
+					await approvedInItsOwnChat(adminId, assistant.defaultProject, tool, { botId: other.id });
+					expect(await pinned()).toBe(after);
+				},
+			);
 
 			it("is refused a change its member, a viewer, couldn't make themselves", async () => {
 				await onDatabase((db) =>

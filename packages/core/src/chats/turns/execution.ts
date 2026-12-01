@@ -32,7 +32,6 @@ import {
 	helpersWithoutReply,
 	type ReadingLimit,
 	readingLimitOf,
-	turnAskingFor,
 	withinReadingLimit,
 } from "./collaboration.ts";
 import {
@@ -43,8 +42,8 @@ import {
 } from "./context-window.ts";
 import { type Ended, TURN_CANCELLED } from "./lifecycle.ts";
 import type { TurnSetting } from "./loop-values.ts";
-import { answersAlone, type TurnRequest } from "./requests.ts";
-import { type NotRunnable, notRunnable, TurnStore } from "./store.ts";
+import type { TurnRequest } from "./requests.ts";
+import { type Abandonment, type NotRunnable, notRunnable, TurnStore } from "./store.ts";
 
 /**
  * Running a bot's turn: one bot answering one message in a chat.
@@ -90,11 +89,7 @@ export const make = Effect.gen(function* () {
 	 * `ending` says. With no turn to end, members are told of a failure as a
 	 * notice in the chat, so nobody waits on a reply that cannot come.
 	 */
-	const refuseRun = (
-		run: TurnRun,
-		reason: string,
-		ending: { status: "failed" | "cancelled"; userMessage: UserText },
-	) =>
+	const refuseRun = (run: TurnRun, reason: string, ending: Abandonment) =>
 		Effect.gen(function* () {
 			const ended = yield* turns.abandon(run.executionId, { ...ending, handOnSteers: false });
 			if (!ended) {
@@ -131,10 +126,6 @@ export const make = Effect.gen(function* () {
 			const windowTokens = yield* query((db) => loadContextWindow(db, loaded.workspaceId, model));
 			const acceptsImages = yield* modelAcceptsImages(loaded.workspaceId, model);
 			const messages = loaded.messages.reverse().map((stored) => messageFromRelations(stored));
-			// A helper and a hand-back answer for the turn whose reply asked.
-			const askingFor = answersAlone(request.reason)
-				? yield* query((db) => turnAskingFor(db, request.triggerMessageId))
-				: { reason: request.reason };
 			// The bots its reply would ask if it mentioned every one with a model.
 			const modelled = (loaded.project?.bots ?? []).filter(({ model }) => model !== null);
 			const askable = helpersAskedBy({
@@ -198,7 +189,6 @@ export const make = Effect.gen(function* () {
 				workspaceSlug: loaded.workspace.slug,
 				workspaceTimeZone: loaded.workspace.timeZone,
 				askerId,
-				startedFor: askingFor?.reason === "brief" ? loaded.startedById : null,
 				botsToAsk: botsToAsk.map(({ id, name, handle, description }) => ({
 					id,
 					name,
@@ -236,7 +226,13 @@ export const make = Effect.gen(function* () {
 					> {
 						const request = run.request;
 						const loaded = yield* query((db) => loadTurnContext(db, request.chatId, undefined, 0));
-						if (!loaded) return yield* refuseRun(run, "The chat is gone", CANCELLED);
+						if (!loaded) {
+							return yield* refuseRun(run, "The chat is gone", {
+								status: "cancelled",
+								userMessage: TURN_CANCELLED,
+								closedBecause: "chatUnavailable",
+							});
+						}
 						const speaker = speakerIn(loaded, request.botId);
 						if (!speaker) {
 							return yield* refuseRun(run, "The bot does not answer in this chat", {
@@ -321,7 +317,16 @@ export const make = Effect.gen(function* () {
 						const loaded = yield* query((db) =>
 							loadTurnContext(db, request.chatId, readingLimit, MAX_HISTORY_MESSAGES),
 						);
-						const speaker = loaded && speakerIn(loaded, request.botId);
+						const speaker =
+							loaded &&
+							(speakerIn(loaded, request.botId) ??
+								(yield* query((db) =>
+									db.query.bot.findFirst({
+										where: { id: request.botId, workspaceId: loaded.workspaceId },
+										columns: SPEAKER_COLUMNS,
+										with: SPEAKER_RELATIONS,
+									}),
+								)));
 						if (!loaded || !speaker) {
 							return yield* Effect.die(new Error("A running turn's chat or bot is gone"));
 						}
@@ -455,9 +460,6 @@ const loadAutomationInstructions = Effect.fn("TurnExecution.loadAutomationInstru
  */
 const MAX_HISTORY_MESSAGES = 1_000;
 
-/** How a run is refused whose reply nobody needs any more. */
-const CANCELLED = { status: "cancelled", userMessage: TURN_CANCELLED } as const;
-
 /** What members are told when a bot asked to reply in a chat is not in its project. */
 const NOT_HERE = userText`The bot asked to reply doesn't answer here, so it cannot reply.`;
 
@@ -504,7 +506,6 @@ const loadTurnContext = Effect.fn("TurnExecution.loadTurnContext")(function* (
 			botId: true,
 			title: true,
 			kind: true,
-			startedById: true,
 		},
 		with: {
 			workspace: { columns: { name: true, slug: true, timeZone: true } },

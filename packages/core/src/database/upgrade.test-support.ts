@@ -185,6 +185,13 @@ export const migrationScale = {
 	},
 } as const;
 
+export const startedThreadCall = "00000003-0000-4000-8000-000000000124";
+export const fileToolCalls = {
+	write: "00000003-0000-4000-8000-000000000121",
+	read: "00000003-0000-4000-8000-000000000122",
+	list: "00000003-0000-4000-8000-000000000123",
+} as const;
+
 export const legacyFiles: readonly LegacyFile[] = [
 	{
 		kind: "thread",
@@ -697,6 +704,32 @@ INSERT INTO "message" ("id", "thread_id", "author_agent_id", "routine_execution_
 -- The reply and read must go with the direct chat.
 INSERT INTO "message" ("thread_id", "author_user_id", "reply_to_message_id", "kind", "status", "parts", "content")
 VALUES ('${legacy.directMessages.samAndPat}', '${legacy.members.pat}', '00000001-0000-4000-8000-0000000000d1', 'text', 'complete', '[]', 'Got the tickets.');
+`;
+
+export const legacyRecordedToolCalls = `
+INSERT INTO "tool_call" ("id", "thread_id", "message_id", "turn_id", "tool", "input", "execution_input", "output", "status", "at_offset") VALUES
+ ('${fileToolCalls.write}', '${legacy.threads.trip}', '${legacy.tripMessages.answered}', '00000002-0000-4000-8000-000000000001', 'artifact_write',
+  '{"artifactId":"00000006-0000-4000-8000-000000000001","baseVersion":1,"kind":"document","content":"artifactId document"}',
+  '{"artifactId":"00000006-0000-4000-8000-000000000001","baseVersion":1,"kind":"document","content":"artifactId document"}',
+  '{"status":"written","artifactId":"00000006-0000-4000-8000-000000000001","kind":"document","title":"artifacts","version":2}', 'completed', 0),
+ ('${fileToolCalls.read}', '${legacy.threads.trip}', '${legacy.tripMessages.answered}', '00000002-0000-4000-8000-000000000001', 'artifact_read',
+  '{"artifactId":"00000006-0000-4000-8000-000000000001"}', NULL,
+  '{"status":"found","artifactId":"00000006-0000-4000-8000-000000000001","kind":"document","title":"artifacts","version":2,"updatedAt":"2026-10-05T09:02:00.000Z","content":"artifactId"}', 'completed', 0),
+ ('${fileToolCalls.list}', '${legacy.threads.trip}', '${legacy.tripMessages.answered}', '00000002-0000-4000-8000-000000000001', 'artifact_list',
+  '{}', NULL,
+  '{"artifacts":[{"artifactId":"00000006-0000-4000-8000-000000000001","kind":"document","title":"artifacts","version":2,"updatedAt":"2026-10-05T09:02:00.000Z"}]}', 'completed', 0);
+
+INSERT INTO "tool_call" ("id", "thread_id", "message_id", "turn_id", "tool", "input", "output", "status", "mutating", "at_offset") VALUES
+ ('${startedThreadCall}', '${legacy.threads.trip}', '${legacy.tripMessages.answered}', '00000002-0000-4000-8000-000000000001', 'start_thread',
+  '{"title":"Ask Planner","brief":"Plan the trip"}',
+  '{"thread":{"id":"${legacy.threads.askPlanner}","title":"Ask Planner"}}', 'completed', true, 0);
+
+UPDATE "message" SET "parts" = "parts" || jsonb_build_array(
+ jsonb_build_object('type', 'tool_call', 'toolCallId', '${fileToolCalls.write}'),
+ jsonb_build_object('type', 'tool_call', 'toolCallId', '${fileToolCalls.read}'),
+ jsonb_build_object('type', 'tool_call', 'toolCallId', '${fileToolCalls.list}'),
+ jsonb_build_object('type', 'tool_call', 'toolCallId', '${startedThreadCall}')
+) WHERE "id" = '${legacy.tripMessages.answered}';
 `;
 
 export const legacyCyclicCollaboration = `

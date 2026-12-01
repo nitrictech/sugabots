@@ -1,13 +1,13 @@
 export * as ApprovalWithdrawals from "./approval-withdrawals.ts";
 
+import { APPROVAL_LIFETIME_DAYS } from "@sugabots/contracts";
 import { userText } from "@sugabots/errors";
-import { and, asc, eq, exists, isNull, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, exists, isNull, or, type SQL, sql } from "drizzle-orm";
 import { Context, DateTime, Duration, Effect, Layer } from "effect";
-import { turnFacts } from "../../authentication/turn-facts.ts";
 import { type Database, query, transaction } from "../../database/database.ts";
-import { chat, toolCall, turn } from "../../database/schema.ts";
+import { chat, placedChat, project, toolCall, turn, workspace } from "../../database/schema.ts";
 import type { DoesStoredWork } from "../../proofs/does-stored-work.ts";
-import { turnReachesChat } from "../../proofs/facts.ts";
+import { botRemovalStarted } from "../../proofs/facts.ts";
 import type { HoldsWorkspaceLock } from "../../proofs/workspace-lock.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { awaitsDecisions } from "./lifecycle.ts";
@@ -15,7 +15,7 @@ import { TurnSignals } from "./signals.ts";
 import { TurnStore } from "./store.ts";
 
 export interface Interface {
-	readonly afterReachChange: <P, W>(
+	readonly afterDeletionStarts: <P, W>(
 		lock: HoldsWorkspaceLock<P, W>,
 	) => Effect.Effect<void, never, Database>;
 	readonly expire: <P, X>(
@@ -58,16 +58,19 @@ export const make = Effect.gen(function* () {
 		);
 
 	return Service.of({
-		afterReachChange: (lock) =>
+		afterDeletionStarts: (lock) =>
 			Effect.gen(function* () {
 				const waiting = yield* query((db) =>
 					db
 						.select({ id: turn.id })
 						.from(turn)
-						.innerJoin(chat, eq(chat.id, turn.chatId))
+						.innerJoin(placedChat, eq(placedChat.id, turn.chatId))
+						.innerJoin(workspace, eq(workspace.id, placedChat.workspaceId))
+						.leftJoin(project, eq(project.id, placedChat.projectId))
 						.where(
 							and(
-								eq(chat.workspaceId, lock.workspace.value),
+								eq(placedChat.workspaceId, lock.workspace.value),
+								or(workspace.deleting, project.deleting, botRemovalStarted(turn.botId)),
 								eq(turn.status, "waiting"),
 								isNull(turn.endRequested),
 								exists(
@@ -84,7 +87,7 @@ export const make = Effect.gen(function* () {
 						.orderBy(asc(turn.botId), asc(turn.id)),
 				);
 				for (const { id } of waiting) {
-					yield* withdraw(id, "lost_reach", lostChat(id));
+					yield* withdraw(id, "lost_reach", Effect.succeed(true));
 				}
 			}),
 		expire: (work) =>
@@ -109,11 +112,11 @@ export const layer = layerNoDeps.pipe(Layer.provide(TurnStore.layer));
 
 /** What members are told of an approval withdrawn because its turn was asked to end, by why. */
 const WITHDRAWN = {
-	lost_reach: userText`This approval was withdrawn because the turn lost access to its chat.`,
+	lost_reach: userText`This approval was withdrawn because its chat is no longer available.`,
 	approval_expired: userText`This approval expired before anyone decided it.`,
 };
 
-const APPROVAL_LIFETIME = Duration.days(7);
+const APPROVAL_LIFETIME = Duration.days(APPROVAL_LIFETIME_DAYS);
 const EXPIRY_BATCH_SIZE = 100;
 
 export const approvalCutoff = DateTime.now.pipe(
@@ -144,11 +147,3 @@ export const dueApprovals = (condition?: SQL) =>
 				.limit(EXPIRY_BATCH_SIZE),
 		);
 	});
-
-const lostChat = (turnId: string) =>
-	query((db) =>
-		Effect.gen(function* () {
-			const facts = yield* turnFacts(db, turnId);
-			return !facts || !(yield* turnReachesChat(db, facts));
-		}),
-	);

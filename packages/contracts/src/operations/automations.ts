@@ -189,6 +189,7 @@ export const automationsContracts = {
 			tool: "list_automations",
 			offeredIn: "everywhere",
 			approval: { kind: "never" },
+			personalBotAsks: false,
 		},
 	}),
 	"automations.createWithRoutine": OperationContract.make("automations.createWithRoutine", {
@@ -211,6 +212,7 @@ export const automationsContracts = {
 			tool: "create_automation",
 			offeredIn: "chatBounds",
 			approval: { kind: "always", approvers: "turn" },
+			personalBotAsks: true,
 		},
 	}),
 	"automations.updateInChat": OperationContract.make("automations.updateInChat", {
@@ -241,6 +243,7 @@ export const automationsContracts = {
 			tool: "update_automation",
 			offeredIn: "chatBounds",
 			approval: { kind: "always", approvers: "turn" },
+			personalBotAsks: true,
 		},
 	}),
 	"automations.remove": OperationContract.make("automations.remove", {
@@ -261,7 +264,7 @@ export const automationsContracts = {
 	}),
 	"automations.run": OperationContract.make("automations.run", {
 		description:
-			"Run an automation now, outside its routines and triggers. Asking again with the same request id returns that run.",
+			"Start a run by hand, even if the automation is paused. The workspace's owner, admins and editors can start runs in projects they belong to and for bots they can talk to. Viewers can start runs for their own personal bots. Asking again with the same request id returns that run.",
 		input: Schema.Struct({ ...anAutomation, ...manualAutomationRunSchema.fields }),
 		output: acceptedRunSchema,
 		errors: [...refusals, AutomationNotFound, AutomationTriggerConflict, AutomationTriggerRejected],

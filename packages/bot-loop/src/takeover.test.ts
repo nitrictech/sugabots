@@ -1,6 +1,6 @@
 import { toolCallPartSchema } from "@sugabots/contracts/messages";
 import { WEB_FETCH_TOOL } from "@sugabots/contracts/operations/web";
-import type { ConnectorCatalog } from "@sugabots/core/chats/tools/connector-catalog";
+import { ConnectorCatalog } from "@sugabots/core/chats/tools/connector-catalog";
 import { CALL_TOOL } from "@sugabots/core/chats/tools/tool-search/tool";
 import {
 	aChatWithConnectorAwaitingReply,
@@ -15,7 +15,7 @@ import { Models } from "@sugabots/core/providers/models/models";
 import { streamed } from "@sugabots/core/providers/models/testing";
 import { Egress } from "@sugabots/core/providers/network/egress";
 import { unimplemented } from "@sugabots/core/testing";
-import { DisplayName, userText } from "@sugabots/errors";
+import { DisplayName } from "@sugabots/errors";
 import { eq, sql } from "drizzle-orm";
 import { Duration, Effect, Option, Schema } from "effect";
 import { afterAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -433,6 +433,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				let access: "allow" | "ask" | "off" = initialAccess;
 				// Read as each step builds its tools, so a change shows in the next step.
 				const liveWiki: ConnectorCatalog.Interface = {
+					...ConnectorCatalog.none,
 					forTurn: (...args) => wiki(access, wipe).forTurn(...args),
 				};
 				const { model, requests } = scriptedSteps(
@@ -593,7 +594,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			expect(requests).toEqual([]);
 		});
 
-		it("leaves a turn whose asker left to the newer execution, when an older one finds out first", async () => {
+		it("lets only the current execution finish after its asker leaves", async () => {
 			const { model, requests } = scriptedSteps({ text: ["Hello."] });
 			const { steps, authentication } = await loop.loopOver({ model });
 			const { run, opened } = await openTurnInChat(chatId, steps);
@@ -607,13 +608,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			expect(stale).toEqual({ _tag: "Superseded" });
 			expect(await storedTurn(opened.turnId)).toMatchObject({ status: "running" });
 
-			// The newer execution, which still runs the turn, ends it.
 			expect(await steps.step(run.request, second, at)).toEqual({ _tag: "Finished" });
 			expect(await storedTurn(opened.turnId)).toMatchObject({
-				status: "failed",
-				error: userText`This bot can no longer reach this chat, so it stopped.`,
+				status: "done",
 			});
-			expect(requests).toEqual([]);
+			expect(requests).toHaveLength(1);
 		});
 	},
 );
