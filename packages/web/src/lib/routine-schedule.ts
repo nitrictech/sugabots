@@ -10,7 +10,8 @@ import {
 	calendarScheduleLabel,
 	formatTime,
 	inWeekOrder,
-	isWorkingWeek,
+	type NamedDays,
+	namedDays,
 	WEEKDAY_SHORT_NAMES,
 } from "@sugabots/contracts/routine-schedule-label";
 import { listNames } from "@/lib/name-list.ts";
@@ -138,6 +139,13 @@ export function formatDayOfMonth(dayOfMonth: number | "last"): string {
 	return `${dayOfMonth}${suffix}`;
 }
 
+/** Days with a name together, as `scheduleSummary` says them after "every". */
+const NAMED_DAYS_IN_A_SENTENCE: Record<NamedDays, string> = {
+	everyDay: "day",
+	weekdays: "weekday",
+	weekend: "weekend",
+};
+
 /**
  * When a picked schedule runs, as the middle of a sentence: "every day at
  * 9:00", "every 2 weeks on Mon and Thu at 9:00 and 17:30", "every month on
@@ -148,12 +156,14 @@ export function scheduleSummary(schedule: CalendarSchedule): string {
 	switch (schedule.repeat) {
 		case "daily":
 			return `${every(schedule.every, "day")} ${at}`;
-		case "weekly":
-			if (schedule.every === 1 && isWorkingWeek(schedule.days)) return `every weekday ${at}`;
+		case "weekly": {
+			const named = schedule.every === 1 ? namedDays(schedule.days) : undefined;
+			if (named) return `every ${NAMED_DAYS_IN_A_SENTENCE[named]} ${at}`;
 			return `${every(schedule.every, "week")} on ${listNames(
 				inWeekOrder(schedule.days).map((day) => WEEKDAY_SHORT_NAMES[day]),
 				{ maxNamed: Infinity },
 			)} ${at}`;
+		}
 		case "monthly":
 			return `${every(schedule.every, "month")} on the ${formatDayOfMonth(schedule.dayOfMonth)} ${at}`;
 	}

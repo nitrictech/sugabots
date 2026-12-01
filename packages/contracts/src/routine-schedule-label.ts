@@ -18,6 +18,7 @@ export const WEEKDAY_SHORT_NAMES = {
 
 const WEEK_ORDER = Object.keys(WEEKDAY_SHORT_NAMES) as Weekday[];
 const WORKING_DAYS: readonly Weekday[] = ["mon", "tue", "wed", "thu", "fri"];
+const WEEKEND_DAYS: readonly Weekday[] = ["sat", "sun"];
 
 /** A time of day on the 24-hour clock without a leading zero, as the design writes it: "9:00", "18:30". */
 export function formatTime(minutesPastMidnight: number): string {
@@ -32,10 +33,29 @@ export function formatEvery(schedule: CalendarSchedule): string {
 	return `${schedule.every} ${unit}${schedule.every === 1 ? "" : "s"}`;
 }
 
-/** Whether `days` are Monday to Friday, and no others. */
-export function isWorkingWeek(days: readonly Weekday[]): boolean {
-	return days.length === WORKING_DAYS.length && WORKING_DAYS.every((day) => days.includes(day));
+/** Days that have a name together: the whole week, Monday to Friday, or Saturday and Sunday. */
+export type NamedDays = "everyDay" | "weekdays" | "weekend";
+
+const NAMED_DAYS: Record<NamedDays, readonly Weekday[]> = {
+	everyDay: WEEK_ORDER,
+	weekdays: WORKING_DAYS,
+	weekend: WEEKEND_DAYS,
+};
+
+/** The name `days` have together, when they are exactly one of `NamedDays`. */
+export function namedDays(days: readonly Weekday[]): NamedDays | undefined {
+	return (Object.keys(NAMED_DAYS) as NamedDays[]).find(
+		(name) =>
+			days.length === NAMED_DAYS[name].length &&
+			NAMED_DAYS[name].every((day) => days.includes(day)),
+	);
 }
+
+const NAMED_DAYS_LABELS: Record<NamedDays, string> = {
+	everyDay: "Daily",
+	weekdays: "Weekdays",
+	weekend: "Weekends",
+};
 
 /** `days` in the week's order, Monday first. */
 export function inWeekOrder(days: readonly Weekday[]): Weekday[] {
@@ -56,12 +76,13 @@ function repeatLabel(schedule: CalendarSchedule): string {
 	switch (schedule.repeat) {
 		case "daily":
 			return "Daily";
-		case "weekly":
-			return isWorkingWeek(schedule.days)
-				? "Weekdays"
-				: inWeekOrder(schedule.days)
-						.map((day) => WEEKDAY_SHORT_NAMES[day])
-						.join(" ");
+		case "weekly": {
+			const named = namedDays(schedule.days);
+			if (named) return NAMED_DAYS_LABELS[named];
+			return inWeekOrder(schedule.days)
+				.map((day) => WEEKDAY_SHORT_NAMES[day])
+				.join(" ");
+		}
 		case "monthly":
 			return "Monthly";
 	}
