@@ -131,7 +131,7 @@ export const IMAGE_LAYOUT = {
 
 /**
  * Between the blocks of a box for nothing in particular, and of every box on
- * a blank slide, in units of
+ * a blank slide, as a slide imported from a presentation app has, in units of
  * the step: as near as the app spaces a text box's paragraphs.
  */
 const TEXT_BOX_GAP = 0.5;
@@ -592,7 +592,7 @@ export function tableGridOf(table: Node): { columns: number; rows: GridCell[][] 
 
 /*
  * The numbers a deck holds are finite, as the contracts read them, but may be
- * of any size, as bots write them, and the files hold only
+ * of any size, as bots and imported files write them, and the files hold only
  * so much: PptxGenJS reads a position of 100 inches or more as the file's own
  * units, PowerPoint keeps text sizes within a range of its own, and PDFKit
  * throws on a number past 10²¹. So the exports read every number of a deck's

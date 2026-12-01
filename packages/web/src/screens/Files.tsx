@@ -25,8 +25,9 @@ import {
 	Paperclip,
 	Play,
 	Trash2,
+	Upload,
 } from "lucide-react";
-import { createContext, type ReactNode, Suspense, useContext, useState } from "react";
+import { createContext, type ReactNode, Suspense, useContext, useRef, useState } from "react";
 import { chatFileUrl } from "@/lib/chat-files.ts";
 import { API_DID_NOT_ANSWER, failureMessage } from "@/lib/failure.ts";
 import { fileSizeLabel } from "@/lib/file-looks.ts";
@@ -67,7 +68,7 @@ import { PopoverContent } from "@/ui/popover.tsx";
 import { Tooltip } from "@/ui/tooltip.tsx";
 import { type ExportOption, FileShare, fileActionClass } from "./FileShare.tsx";
 import { FILE_KINDS, LoadOutsideRunPage } from "./file-kinds.tsx";
-import type { Present } from "./live-editor.tsx";
+import type { FileImport, Present } from "./live-editor.tsx";
 import { NewFile } from "./NewFile.tsx";
 
 type Loading = "loading" | "failed";
@@ -600,9 +601,26 @@ export interface LiveEditingView {
 	presence: ReactNode;
 	/** Whether what is being edited is saved, after the title. */
 	status: ReactNode;
-	exports: readonly ExportOption[];
+	officeFile: OfficeFile;
 	/** Presents the deck once its editor is ready. */
 	present?: Present;
+}
+
+/**
+ * What is being edited as the file of the office app made for its kind, a
+ * Word document for a markdown file and a PowerPoint file for a deck: saved
+ * as one, which the API builds from the live document, and replaced with
+ * one's content once the editor is up.
+ */
+export interface OfficeFile {
+	/** Saving it as one, and a deck as a PDF too, each a row of Share's exports. */
+	exports: readonly ExportOption[];
+	/** What the More menu's item that replaces it with a file's content says. */
+	importLabel: string;
+	/** The files that item's picker offers. */
+	accept: string;
+	/** Without it, as until the editor is up, there is nothing to import into. */
+	onImport: FileImport | undefined;
 }
 
 /** The file each kind is kept as, as an export says it. */
@@ -639,6 +657,7 @@ export function FileStageView({
 	deletion?: Deletion;
 }) {
 	const [confirmingDelete, setConfirmingDelete] = useState(false);
+	const importedFile = useRef<HTMLInputElement>(null);
 	const fileHref = useFileHref();
 	const editing = Boolean(live || openingEditor);
 	const kind = FILE_KINDS[file.kind];
@@ -652,9 +671,10 @@ export function FileStageView({
 	);
 	const link = () => new URL(fileHref(owner, file.id), window.location.origin).href;
 	const exports: ExportOption[] = [
-		...(live?.exports ?? []),
+		...(live?.officeFile.exports ?? []),
 		{ ...KEPT_AS[file.kind], onSave: () => downloadFile(file) },
 	];
+	const onImport = live?.officeFile.onImport;
 	return (
 		<FileStageFrame
 			file={file}
@@ -717,6 +737,12 @@ export function FileStageView({
 								</DropdownMenuContent>
 							</DropdownMenuSub>
 						)}
+						{live && onImport && (
+							<DropdownMenuItem onClick={() => importedFile.current?.click()}>
+								<Upload aria-hidden />
+								{live.officeFile.importLabel}
+							</DropdownMenuItem>
+						)}
 						{deletion && (
 							<DropdownMenuItem variant="destructive" onClick={() => setConfirmingDelete(true)}>
 								<Trash2 aria-hidden />
@@ -739,6 +765,20 @@ export function FileStageView({
 				</LoadOutsideRunPage>
 			) : (
 				page
+			)}
+			{live && onImport && (
+				// Outside the menu, which is gone by the time the member has chosen a file.
+				<input
+					ref={importedFile}
+					type="file"
+					accept={live.officeFile.accept}
+					hidden
+					onChange={(event) => {
+						const [chosen] = event.target.files ?? [];
+						if (chosen) void onImport(chosen);
+						event.target.value = "";
+					}}
+				/>
 			)}
 			{deletion && (
 				<DeleteDialog

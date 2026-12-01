@@ -44,6 +44,7 @@ const askedBot: AskedBot = {
 	chatId: storyProjectChatFor(revenue).id,
 };
 
+/** What the stage does with an office file's import, or with how to present: nothing, in a story. */
 const ignore = () => {};
 
 /** Starts presenting as soon as the editor says how. */
@@ -81,6 +82,7 @@ function DeckEditedLive({
 					as={storyMember}
 					bot={askedBot}
 					onPresent={onPresent}
+					onImport={ignore}
 					presenceSlot={presenceSlot}
 					statusSlot={statusSlot}
 				/>

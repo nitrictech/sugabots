@@ -4,7 +4,7 @@ import type { Node } from "@tiptap/pm/model";
 /*
  * The sizes a slide's text is drawn at: the size the slide styles give what a
  * box is for, stepped down to fit, or a size of its own (see
- * `slide-text-style.ts`). An element is
+ * `slide-text-style.ts`), as text from a PowerPoint file has. An element is
  * spaced by the size it is drawn at, whatever its text's, so a line, a list
  * and a list's item whose text all has a size of its own are drawn at it too.
  */

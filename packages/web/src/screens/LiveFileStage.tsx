@@ -23,12 +23,12 @@ import {
 import type { CloseStage } from "@/shell/Stage.tsx";
 import { Button } from "@/ui/button.tsx";
 import { FileChatPanel, MIN_FILE_CHAT_WIDTH_PX } from "./FileChatPanel.tsx";
-import type { ExportOption } from "./FileShare.tsx";
-import { type Deletion, FileStageView } from "./Files.tsx";
+import { type Deletion, FileStageView, type OfficeFile } from "./Files.tsx";
 import { LiveDeck } from "./LiveDeck.tsx";
 import { LiveDocument } from "./LiveDocument.tsx";
 import {
 	type Editing,
+	type FileImport,
 	type JoinedDocument,
 	OutOfDateNotice,
 	type Present,
@@ -169,6 +169,11 @@ export function LiveFileStageView({
 		joined?.state === "open" && !joined.readOnly ? bot?.chatId : undefined,
 	);
 	// A function kept in state is set with one that returns it, or React would call it.
+	const [importFile, setImportFile] = useState<FileImport>();
+	const onImport = useCallback(
+		(importer: FileImport | undefined) => setImportFile(() => importer),
+		[],
+	);
 	const [present, setPresent] = useState<Present>();
 	const onPresent = useCallback(
 		(presenter: Present | undefined) => setPresent(() => presenter),
@@ -240,6 +245,7 @@ export function LiveFileStageView({
 								title={file.title}
 								as={as}
 								bot={joined.readOnly ? undefined : bot}
+								onImport={onImport}
 								onPresent={onPresent}
 								presenceSlot={presenceSlot}
 								statusSlot={statusSlot}
@@ -266,7 +272,7 @@ export function LiveFileStageView({
 				),
 				// A phone's header has room for the title or the word beside it, and the title says more.
 				status: <span ref={setStatusSlot} className="max-md:hidden" />,
-				exports: LIVE_EXPORTS[file.kind](file.id),
+				officeFile: OFFICE_FILES[file.kind](file.id, importFile),
 				present,
 			}}
 		/>
@@ -283,27 +289,41 @@ const LIVE_EDITORS: Record<LiveFileKind, ComponentType<ComponentProps<typeof Liv
 	slides: LiveDeck,
 };
 
-const LIVE_EXPORTS: Record<LiveFileKind, (fileId: string) => readonly ExportOption[]> = {
-	markdown: (fileId) => [
-		{
-			label: "Word",
-			description: "Editable .docx document",
-			Icon: FileType,
-			onSave: () => downloadWord(fileId),
-		},
-	],
-	slides: (fileId) => [
-		{
-			label: "PowerPoint",
-			description: "Editable .pptx presentation",
-			Icon: Presentation,
-			onSave: () => downloadPowerPoint(fileId),
-		},
-		{
-			label: "PDF",
-			description: ".pdf file to share or print",
-			Icon: Printer,
-			onSave: () => downloadPdf(fileId),
-		},
-	],
+/** Each kind's office file, saved as and imported from, for the file `fileId`. */
+const OFFICE_FILES: Record<
+	LiveFileKind,
+	(fileId: string, onImport: FileImport | undefined) => OfficeFile
+> = {
+	markdown: (fileId, onImport) => ({
+		exports: [
+			{
+				label: "Word",
+				description: "Editable .docx document",
+				Icon: FileType,
+				onSave: () => downloadWord(fileId),
+			},
+		],
+		importLabel: "Import from Word (.docx)",
+		accept: ".docx",
+		onImport,
+	}),
+	slides: (fileId, onImport) => ({
+		exports: [
+			{
+				label: "PowerPoint",
+				description: "Editable .pptx presentation",
+				Icon: Presentation,
+				onSave: () => downloadPowerPoint(fileId),
+			},
+			{
+				label: "PDF",
+				description: ".pdf file to share or print",
+				Icon: Printer,
+				onSave: () => downloadPdf(fileId),
+			},
+		],
+		importLabel: "Import from PowerPoint (.pptx)",
+		accept: ".pptx",
+		onImport,
+	}),
 };

@@ -691,7 +691,7 @@ interface NodeJson {
 
 const textIn = (node: NodeJson): string => node.text ?? (node.content ?? []).map(textIn).join("");
 
-/** `deck` with each of its nodes as `change` makes it, as bots may write a deck that no HTML reads as. */
+/** `deck` with each of its nodes as `change` makes it, as bots and imported files may write a deck that no HTML reads as. */
 function deckChanged(deck: Node, change: (node: NodeJson) => NodeJson): Node {
 	const changed = (node: NodeJson): NodeJson =>
 		change(node.content ? { ...node, content: node.content.map(changed) } : node);

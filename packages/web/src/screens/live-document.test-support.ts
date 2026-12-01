@@ -1,10 +1,13 @@
+import { createHash } from "node:crypto";
 import { Server } from "@hocuspocus/server";
 import {
+	imageTypeOf,
 	LIVE_EDITOR_REFUSED_CLOSE_CODE,
 	type LiveFileKind,
 	liveEditorQuerySchema,
 	MARKDOWN_FILE_KIND,
 } from "@sugabots/contracts";
+import { fileImageAddress, fileImageIds } from "@sugabots/contracts/http";
 import {
 	LIVE_DOCUMENT_CONTENT,
 	LIVE_DOCUMENT_EDIT_REQUESTS,
@@ -32,13 +35,22 @@ import { applyUpdate, encodeStateAsUpdate, XmlElement } from "yjs";
  * A sync server standing in for the API's live document route in
  * `live-document.test.tsx`, run as its own process because a server can't
  * share one with jsdom's globals. It holds each document or deck asked for,
- * and does to it what the test asks. It refuses an editor built for another schema or
+ * does to one what the test asks, and keeps the images an editor uploads, as
+ * the API's image route does: refusing one whose bytes aren't the kind it
+ * says it is, and keeping none for one document, as if the API couldn't be
+ * reached. As the API does, it refuses an editor built for another schema or
  * kind than the file's, and refuses a member who may not edit the file
  * before the socket opens.
  */
 
+/** An image upload's path, holding the file's id. */
+const IMAGE_UPLOAD = /^\/api\/files\/([^/?]+)\/images\?/;
+
 /** A live document route's path, holding the file's id. */
 const LIVE_ROUTE = /^\/api\/files\/([^/?]+)\/live\?/;
+
+/** The document whose images the stand-in never keeps. */
+const UNREACHABLE_FILE_ID = "0199a3a0-0000-7000-8000-000000000005";
 
 /** The document the stand-in refuses to let the member edit, as the API does a member who may not. */
 const FORBIDDEN_FILE_ID = "0199a3a0-0000-7000-8000-0000000000f0";
@@ -162,6 +174,28 @@ const server = new Server({
 		refusing.handleUpgrade(request, socket, head, (refused) =>
 			refused.close(LIVE_EDITOR_REFUSED_CLOSE_CODE),
 		);
+		return Promise.reject();
+	},
+	onRequest: async ({ request, response }) => {
+		const [, fileId] = IMAGE_UPLOAD.exec(request.url ?? "") ?? [];
+		if (request.method !== "POST" || !fileId) return;
+		const chunks: Buffer[] = [];
+		for await (const chunk of request) chunks.push(chunk);
+		const bytes = Buffer.concat(chunks);
+		const imageId = createHash("sha256").update(bytes).digest("hex");
+		const image = fileImageIds({ fileId, imageId });
+		const type = new URL(request.url ?? "", "http://stand-in").searchParams.get("type");
+		if (fileId === UNREACHABLE_FILE_ID || !image) {
+			response.writeHead(503);
+			response.end();
+		} else if (imageTypeOf(bytes) !== type) {
+			response.writeHead(400);
+			response.end();
+		} else {
+			response.writeHead(201, { "content-type": "application/json" });
+			response.end(JSON.stringify({ address: fileImageAddress(image) }));
+		}
+		// Refusing with nothing is how a hook says it has answered the request itself.
 		return Promise.reject();
 	},
 });
