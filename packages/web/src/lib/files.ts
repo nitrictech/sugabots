@@ -42,9 +42,10 @@ export const fileKey = (fileId: string, version?: number) => [
 ];
 
 /** The files from the chats of the project `projectId`, which for a bot is its default project. */
-export function useFiles(projectId: string) {
+export function useFiles(projectId: string, enabled = true) {
 	return useQuery({
 		queryKey: filesKey(projectId),
+		enabled,
 		queryFn: ({ signal }) =>
 			Effect.runPromise(client.api.files.listInProject({ params: { projectId } }), { signal }),
 		refetchOnMount: "always",

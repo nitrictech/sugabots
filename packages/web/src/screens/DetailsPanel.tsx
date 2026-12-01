@@ -7,6 +7,7 @@ import type {
 	FilePart,
 	Participant,
 	Project,
+	WrittenFileKind,
 } from "@sugabots/contracts";
 import { connectorMarkFor } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
@@ -31,6 +32,7 @@ import { Switch } from "@/ui/switch.tsx";
 import { WarningText } from "@/ui/warning-text.tsx";
 import { ContextMeter, computeUsedPercent } from "./ContextMeter.tsx";
 import { LiveDesktopCard } from "./DesktopViewer.tsx";
+import { FILE_KINDS } from "./file-kinds.tsx";
 import { ModelName } from "./ModelName.tsx";
 import { ParticipantAvatar } from "./ParticipantAvatar.tsx";
 import { ProjectChatActions, type ProjectChatToChange } from "./ProjectChatMenu.tsx";
@@ -106,7 +108,7 @@ export function DetailsPanel({
 					</div>
 				</div>
 				<Context bot={bot} memory={context ?? undefined} />
-				<SharedFiles files={contents.files} buildFileUrl={contents.buildFileUrl} />
+				<SharedFiles {...contents} />
 				<Computer owner={{ bot }} bot={bot} chatId={chatId} onOpen={onOpenDesktop} />
 				{/* From a tablet up, automations are in the bot's sidebar. */}
 				<div className="contents md:hidden">
@@ -147,8 +149,12 @@ function RoundAction({
 /** Who is in a chat, and the files shared in it, each opening where it is served. */
 export interface ChatContents {
 	participants: readonly Participant[];
-	/** The files in the messages loaded so far, oldest first: older pages add theirs as they load. */
-	files: readonly FilePart[];
+	/** Written files and message attachments, oldest first. */
+	files: readonly (
+		| FilePart
+		| { type: "written_file"; id: string; name: string; kind: WrittenFileKind }
+	)[];
+	openWrittenFile: (id: string) => void;
 	buildFileUrl: (fileId: string) => string;
 }
 
@@ -213,7 +219,7 @@ export function ProjectDetails({
 				</div>
 				<Members participants={contents.participants} signedIn={signedIn} />
 				{computer && <Computer owner={{ project }} {...computer} />}
-				<SharedFiles files={contents.files} buildFileUrl={contents.buildFileUrl} />
+				<SharedFiles {...contents} />
 			</div>
 		</SidePanel>
 	);
@@ -243,31 +249,44 @@ function Members({
 function SharedFiles({
 	files,
 	buildFileUrl,
-}: {
-	files: readonly FilePart[];
-	buildFileUrl: (fileId: string) => string;
-}) {
+	openWrittenFile,
+}: Pick<ChatContents, "files" | "buildFileUrl" | "openWrittenFile">) {
 	if (files.length === 0) return null;
 	return (
 		<PanelSection title="Files">
 			<Expandable items={[...files].reverse()} shown={FILES_SHOWN}>
-				{(file) => (
-					<li key={file.id}>
-						<a
-							href={buildFileUrl(file.id)}
-							target="_blank"
-							rel="noreferrer"
-							className="focus-ring -mx-1.5 flex h-8 items-center gap-2.5 rounded-md px-1.5 transition-colors hover:bg-row-hover max-md:h-11 max-md:gap-3 max-md:active:bg-row-selected"
-						>
+				{(file) => {
+					const Icon = file.type === "file" ? FileText : FILE_KINDS[file.kind].Icon;
+					const label = (
+						<>
 							<span className="grid size-6 shrink-0 place-items-center rounded-sm border border-border-strong text-muted-foreground">
-								<FileText aria-hidden size={12} strokeWidth={2} />
+								<Icon aria-hidden size={12} strokeWidth={2} />
 							</span>
 							<span className="min-w-0 flex-1 truncate text-xs text-foreground max-md:text-sm">
 								{file.name}
 							</span>
-						</a>
-					</li>
-				)}
+						</>
+					);
+					const row =
+						"focus-ring -mx-1.5 flex h-8 items-center gap-2.5 rounded-md px-1.5 transition-colors hover:bg-row-hover max-md:h-11 max-md:gap-3 max-md:active:bg-row-selected";
+					return (
+						<li key={file.id}>
+							{file.type === "file" ? (
+								<a href={buildFileUrl(file.id)} target="_blank" rel="noreferrer" className={row}>
+									{label}
+								</a>
+							) : (
+								<button
+									type="button"
+									className={`${row} w-full text-left`}
+									onClick={() => openWrittenFile(file.id)}
+								>
+									{label}
+								</button>
+							)}
+						</li>
+					);
+				}}
 			</Expandable>
 		</PanelSection>
 	);
