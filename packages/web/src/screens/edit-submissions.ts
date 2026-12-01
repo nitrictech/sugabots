@@ -1,3 +1,4 @@
+import type { Message } from "@sugabots/contracts";
 import { filesContracts } from "@sugabots/contracts/operations/files";
 import { Effect, Schema, Struct } from "effect";
 import { useSyncExternalStore } from "react";
@@ -13,6 +14,16 @@ const submissionSchema = Schema.Struct({
 });
 type Submission = typeof submissionSchema.Type;
 type Payload = Submission["payload"];
+
+function startingChat(entries: readonly Submission[], fileId: string, memberId: string) {
+	return entries.some(
+		(entry) =>
+			entry.fileId === fileId &&
+			entry.memberId === memberId &&
+			entry.payload.chatId === null &&
+			entry.error === undefined,
+	);
+}
 
 const storageKey = "sugabots-edit-submissions";
 const decode = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(submissionSchema)));
@@ -53,26 +64,34 @@ function replace(retryKey: string, entry?: Submission) {
 	for (const listener of listeners) listener();
 }
 
-export function useEditSubmissions(fileId: string, memberId: string) {
+export function useEditSubmissions(
+	fileId: string,
+	memberId: string,
+	onPosted?: (chatId: string) => void,
+) {
 	const entries = useSyncExternalStore(subscribe, () => submissions);
 	return {
+		startingChat: startingChat(entries, fileId, memberId),
 		entries: entries.filter((entry) => entry.fileId === fileId && entry.memberId === memberId),
 		dismiss: replace,
 		async send(payload: Payload): Promise<string | undefined> {
+			if (payload.chatId === null && startingChat(submissions, fileId, memberId)) return undefined;
 			const entry = { fileId, memberId, payload };
 			replace(payload.retryKey, entry);
+			let message: Message;
 			try {
-				const message = await Effect.runPromise(
+				message = await Effect.runPromise(
 					client.api.files
 						.requestEdit({ params: { fileId }, payload })
 						.pipe(Effect.timeout("30 seconds")),
 				);
-				replace(payload.retryKey);
-				return message.id;
 			} catch (failure) {
 				replace(payload.retryKey, { ...entry, error: failureMessage(failure) });
 				return undefined;
 			}
+			replace(payload.retryKey);
+			onPosted?.(message.chatId);
+			return message.id;
 		},
 	};
 }

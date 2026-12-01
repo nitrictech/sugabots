@@ -229,6 +229,7 @@ export function toReactions(rows: readonly ReactionRow[]): MessageReaction[] {
 
 /** The relations a relational query follows to read a message as the API shows it. */
 export const messageRelations = {
+	fileEditRequest: { columns: { fileId: true, instruction: true } },
 	authorMember: memberColumns,
 	authorBot: botColumns,
 	toolCalls: {
@@ -262,6 +263,7 @@ type BotIdentity = Pick<schema.BotRow, "id" | "name" | "handle" | "color" | "eye
 
 /** A message row read with `messageRelations`. */
 interface MessageWithRelations extends schema.MessageRow {
+	fileEditRequest: { fileId: string; instruction: string | null } | null;
 	authorMember: MemberIdentity | null;
 	authorBot: BotIdentity | null;
 	toolCalls: Array<schema.ToolCallRow & { decidedBy: { name: string } | null }>;
@@ -298,6 +300,12 @@ export function messageFromRelations(
 	const run = stored.automationRun;
 	return {
 		...shown,
+		...(stored.fileEditRequest?.instruction && {
+			fileEdit: {
+				fileId: stored.fileEditRequest.fileId,
+				instruction: stored.fileEditRequest.instruction,
+			},
+		}),
 		...(turn?.finishedAt ? { finishedAt: turn.finishedAt.toISOString() } : {}),
 		...executionOf(shown.status, turn),
 		...(run ? { automationResultOf: automationResultOf(run) } : {}),

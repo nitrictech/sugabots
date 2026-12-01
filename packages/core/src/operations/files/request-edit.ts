@@ -12,18 +12,24 @@ import { defineOperation } from "../operation.ts";
 export const requestEdit = defineOperation(
 	filesContracts["files.requestEdit"],
 	(principal, input) =>
-		named(principal, input.fileId.toLowerCase(), input.chatId.toLowerCase(), (who, file, chat) =>
+		named(principal, input.fileId.toLowerCase(), (who, file) =>
 			Effect.gen(function* () {
 				const chats = yield* Chats.Service;
 				const member = yield* proveIsMember(who);
 				const edit = yield* proveCanEditFile(yield* proveReachesWrittenFile(who, file));
-				const takePart = yield* proveCanTakePart(yield* proveReachesChat(who, chat));
-				return yield* chats.requestEdit(member, takePart, edit, {
+				const request = {
 					retryKey: input.retryKey,
 					content: input.message,
 					botId: input.botId.toLowerCase(),
 					instruction: input.instruction,
-				});
+				};
+				if (input.chatId === null) return yield* chats.requestEdit(member, null, edit, request);
+				return yield* named(input.chatId.toLowerCase(), (chat) =>
+					Effect.gen(function* () {
+						const takePart = yield* proveCanTakePart(yield* proveReachesChat(who, chat));
+						return yield* chats.requestEdit(member, takePart, edit, request);
+					}),
+				);
 			}),
 		),
 );

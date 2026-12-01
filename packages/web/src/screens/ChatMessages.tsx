@@ -666,7 +666,21 @@ function ChatMessage({
 											/>
 										</header>
 									)}
-									{parts}
+									{message.fileEdit ? (
+										<>
+											<MessageMarkdown
+												text={message.fileEdit.instruction}
+												mentionable={mentionable}
+												writer={writerOf(author)}
+											/>
+											<details className="mt-1 text-xs">
+												<summary className="cursor-pointer">File context</summary>
+												{parts}
+											</details>
+										</>
+									) : (
+										parts
+									)}
 								</div>
 							)}
 						</div>

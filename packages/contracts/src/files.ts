@@ -198,6 +198,8 @@ export type ListedFileVersion = typeof listedFileVersionSchema.Type;
 /** A written file as of one version, with that version's content. */
 export const writtenFileSchema = Schema.Struct({
 	...listedWrittenFileSchema.fields,
+	/** Where the viewing member last requested an edit to this project file. */
+	lastEditChatId: Schema.optionalKey(uuidSchema),
 	content: Schema.String,
 	/** The outside event that started the run where the file was written. */
 	outsideRun: Schema.optionalKey(Schema.Literals(["github", "webhook"])),

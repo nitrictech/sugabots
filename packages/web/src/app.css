@@ -1948,8 +1948,25 @@
 @utility w-file-pane {
 	width: clamp(360px, var(--pane-width, 58%), calc(100% - 320px));
 }
+@media (width >= 48rem) {
+	.file-list-layout:has([data-file-chat]) {
+		> section,
+		> .file-pane > [role="separator"] {
+			display: none;
+		}
+
+		> .file-pane {
+			width: 100%;
+			border-left-width: 0;
+		}
+	}
+}
 @utility w-chat-pane {
 	width: clamp(320px, var(--pane-width, 440px), calc(100% - 360px));
+}
+@utility w-file-chat {
+	width: var(--file-chat-width, min(30%, 20rem));
+	max-width: 40%;
 }
 @utility w-desktop-screen {
 	/* As large as its container allows while keeping the desktop's 4:3 shape. */

@@ -319,7 +319,20 @@ describe("a deck being edited live", () => {
 	});
 });
 
-describe("a document whose live document can't be joined", () => {
+async function openRequest(words: string, bot: { name: string }) {
+	const editor = editorOf(screen.getByText(words, { exact: false }));
+	const start = positionOf(editor, words);
+	editor
+		.chain()
+		.focus()
+		.setTextSelection({ from: start, to: start + words.length })
+		.run();
+	const menu = await screen.findByRole("toolbar", { name: "Selected text" });
+	fireEvent.click(within(menu).getByRole("button", { name: "Edit with bot" }));
+	return await screen.findByRole("textbox", { name: `What ${bot.name} should change` });
+}
+
+describe("the live document stage", () => {
 	const at = "2026-09-18T08:00:00.000Z";
 	const file: WrittenFile & { kind: "markdown" } = {
 		id: FORBIDDEN_FILE_ID,
@@ -345,27 +358,45 @@ describe("a document whose live document can't be joined", () => {
 		);
 	});
 
-	function openStage(fileId: string, onClose = () => {}) {
+	function openStage(
+		fileId: string,
+		{
+			onClose = () => {},
+			chatId = CHAT_ID,
+			lastEditChatId,
+			besideChatId,
+		}: {
+			onClose?: () => void;
+			chatId?: string | null;
+			lastEditChatId?: string;
+			besideChatId?: string;
+		} = {},
+	) {
 		return render(
 			<TooltipProvider>
 				<InRoute>
-					<LiveFileStage
-						owner={{ bot: growthDesk }}
-						file={{ ...file, id: fileId }}
-						as={SAM}
-						versions={[file.shownVersion]}
-						now={new Date(at)}
-						onVersionChange={() => {}}
-						onClose={onClose}
-						deletion={undefined}
-					/>
+					<SessionContext
+						value={{ member: storyMember, error: undefined, refresh: async () => {} }}
+					>
+						<LiveFileStage
+							owner={{ bot: growthDesk }}
+							file={{ ...file, id: fileId, chatId, lastEditChatId }}
+							besideChatId={besideChatId}
+							as={SAM}
+							versions={[file.shownVersion]}
+							now={new Date(at)}
+							onVersionChange={() => {}}
+							onClose={onClose}
+							deletion={undefined}
+						/>
+					</SessionContext>
 				</InRoute>
 			</TooltipProvider>,
 		);
 	}
 	it("consumes Escape in the edit form before the stage handles it", async () => {
 		const close = vi.fn();
-		openStage("0199a3a0-0000-7000-8000-0000000000b5", close);
+		openStage("0199a3a0-0000-7000-8000-0000000000b5", { onClose: close });
 		const editor = editorOf(await screen.findByText("Ship on Friday."));
 		const from = positionOf(editor, "Friday");
 		editor
@@ -392,6 +423,76 @@ describe("a document whose live document can't be joined", () => {
 		await waitFor(() => expect(closed).toHaveBeenCalled());
 		expect(await screen.findByRole("button", { name: "Version 2 of 2" })).toBeDefined();
 		expect(screen.getByText("Ship on Friday, as version 2 has it.")).toBeDefined();
+	});
+
+	it("keeps the phone draft and posts to the chat the project file was opened from", async () => {
+		const sent = vi
+			.spyOn(client.api.files, "requestEdit")
+			.mockReturnValue(Effect.succeed({ id: "request", chatId: CHAT_ID } as Message));
+		vi.spyOn(client.api.events, "reportTyping").mockReturnValue(Effect.void);
+		openStage("0199a3a0-0000-7000-8000-0000000000e5", {
+			chatId: null,
+			besideChatId: CHAT_ID,
+			lastEditChatId: FEED_ID,
+		});
+		fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
+		const name = `Message ${growthDesk.name} about this file`;
+		const composer = await screen.findByRole("textbox", { name });
+		composer.textContent = "Shorten the introduction";
+		fireEvent.input(composer);
+		fireEvent.click(screen.getByRole("button", { name: "Hide chat" }));
+		expect(screen.queryByRole("textbox", { name })).toBeNull();
+		fireEvent.click(screen.getByRole("button", { name: "Chat" }));
+		expect(screen.getByRole("textbox", { name }).textContent).toBe("Shorten the introduction");
+		const send = screen.getByRole("button", { name: "Send message" });
+		await waitFor(() => expect(send).toHaveProperty("disabled", false));
+		fireEvent.click(send);
+		await waitFor(() =>
+			expect(sent.mock.calls[0]?.[0].payload).toMatchObject({
+				chatId: CHAT_ID,
+				instruction: "Shorten the introduction",
+			}),
+		);
+	});
+
+	it("waits for the panel's first chat before sending a second request from selected text", async () => {
+		const first = Promise.withResolvers<Message>();
+		const sent = vi
+			.spyOn(client.api.files, "requestEdit")
+			.mockReturnValueOnce(Effect.promise(() => first.promise))
+			.mockReturnValue(Effect.succeed({ id: "second", chatId: CHAT_ID } as Message));
+		vi.spyOn(client.events, "chat").mockReturnValue({
+			close() {},
+			async *[Symbol.asyncIterator]() {
+				yield* [];
+			},
+		});
+		openStage("0199a3a0-0000-7000-8000-0000000000e6", { chatId: null });
+		fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
+		const composer = screen.getByRole("textbox", {
+			name: `Message ${growthDesk.name} about this file`,
+		});
+		composer.textContent = "Review the plan";
+		fireEvent.input(composer);
+		fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+		await waitFor(() => expect(sent.mock.calls[0]?.[0].payload.chatId).toBeNull());
+		const field = await openRequest("Friday", growthDesk);
+		fireEvent.change(field, { target: { value: "Move to Monday" } });
+		expect(screen.getByRole("button", { name: "Start chat and send" })).toHaveProperty(
+			"disabled",
+			true,
+		);
+		fireEvent.keyDown(field, { key: "Enter" });
+		expect(sent).toHaveBeenCalledTimes(1);
+
+		await act(async () => first.resolve({ id: "first", chatId: CHAT_ID } as Message));
+		fireEvent.click(await screen.findByRole("button", { name: "Send" }));
+		await waitFor(() =>
+			expect(sent.mock.calls[1]?.[0].payload).toMatchObject({
+				chatId: CHAT_ID,
+				instruction: "Move to Monday",
+			}),
+		);
 	});
 
 	it("keeps the open editor through a failed refresh and closes it when access is lost", async () => {
@@ -446,7 +547,7 @@ describe("asking a bot for an edit from inside the document", () => {
 					instruction: payload.instruction,
 				});
 				await recorded;
-				return { id: MESSAGE_ID, chatId: payload.chatId } as Message;
+				return { id: MESSAGE_ID, chatId: payload.chatId ?? CHAT_ID } as Message;
 			}),
 		);
 	});
@@ -458,20 +559,6 @@ describe("asking a bot for an edit from inside the document", () => {
 		const [request] = sent.mock.calls[0] ?? [];
 		if (!request) throw new Error("No message was sent");
 		return request;
-	}
-
-	/** Selects `words`, opens the box for asking the bot about them, and asks for `instruction`. */
-	async function openRequest(words: string, bot: AskedBot) {
-		const editor = editorOf(screen.getByText(words, { exact: false }));
-		const start = positionOf(editor, words);
-		editor
-			.chain()
-			.focus()
-			.setTextSelection({ from: start, to: start + words.length })
-			.run();
-		const menu = await screen.findByRole("toolbar", { name: "Selected text" });
-		fireEvent.click(within(menu).getByRole("button", { name: "Edit with bot" }));
-		return await screen.findByRole("textbox", { name: `What ${bot.name} should change` });
 	}
 
 	async function askAbout(words: string, bot: AskedBot, instruction: string) {
@@ -540,6 +627,9 @@ describe("asking a bot for an edit from inside the document", () => {
 			id: PLANNER_ID,
 			name: "Planner",
 			handle: undefined,
+			projectName: "Marketing",
+			chatId: null,
+			onPosted: vi.fn(),
 			chats: [
 				listedChat({ ...storyChatFor(growthDesk), id: CHAT_ID, title: "Planning" }),
 				listedChat({ ...storyChatFor(growthDesk), id: FEED_ID, title: "Release" }),
@@ -549,8 +639,6 @@ describe("asking a bot for an edit from inside the document", () => {
 		expect(screen.queryByRole("combobox", { name: "Post in" })).toBeNull();
 		const field = await openRequest("Friday", bot);
 		fireEvent.change(field, { target: { value: "Move to Monday" } });
-		fireEvent.keyDown(field, { key: "Enter" });
-		expect(sent).not.toHaveBeenCalled();
 		fireEvent.change(screen.getByRole("combobox", { name: "Post in" }), {
 			target: { value: FEED_ID },
 		});
@@ -561,6 +649,31 @@ describe("asking a bot for an edit from inside the document", () => {
 			botId: PLANNER_ID,
 			instruction: "Move to Monday",
 		});
+	});
+
+	it("starts a chat on send and keeps the project file open for the suggestion", async () => {
+		const bot = {
+			id: PLANNER_ID,
+			name: "Planner",
+			handle: undefined,
+			projectName: "Marketing",
+			chats: [],
+			chatId: null,
+			onPosted: vi.fn(),
+		};
+		await editing("0199a3a0-0000-7000-8000-0000000000bd", bot);
+		const field = await openRequest("Friday", bot);
+		expect(screen.getByText("Sending starts a chat in Marketing.")).toBeDefined();
+		expect(sent).not.toHaveBeenCalled();
+		fireEvent.change(field, { target: { value: "Move to Monday" } });
+		fireEvent.click(screen.getByRole("button", { name: "Start chat and send" }));
+		await screen.findByRole("group", { name: "Planner is working" });
+		expect(sentRequest().payload).toMatchObject({
+			chatId: null,
+			botId: PLANNER_ID,
+			instruction: "Move to Monday",
+		});
+		await waitFor(() => expect(bot.onPosted).toHaveBeenCalledOnce());
 	});
 
 	it("omits oversized surrounding context and refuses an oversized selection before sending", async () => {

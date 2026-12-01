@@ -31,12 +31,21 @@ import {
 	Underline,
 	X,
 } from "lucide-react";
-import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+	type RefObject,
+	useCallback,
+	useContext,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import { v4 as uuidv4 } from "uuid";
 import type { Doc } from "yjs";
 import { chatQuery } from "@/lib/chat-query.ts";
 import { LAYOUT_NAMES } from "@/lib/deck.ts";
 import type { DesignChanges, PendingSuggestion } from "@/lib/suggestions.ts";
+import { StageFullScreen } from "@/shell/Stage.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -68,14 +77,19 @@ import { editTarget } from "./live-editor.tsx";
  * a document's page, the handle beside a block.
  */
 
-/** A chat file has a destination for edit requests. A project file lets the member choose one. */
+/** The bot answering edits, and where the editor sends them. */
 export type AskedBot = {
 	id: string;
 	/** Who answers, as the member is told it. */
 	name: string;
 	/** Shown in the message when addressing the file's creator. Routing uses the bot ID. */
 	handle: string | undefined;
-} & ({ chatId: string } | { chats: readonly ListedChat[] });
+	chatId: string | null;
+	chats?: readonly ListedChat[];
+	projectName?: string;
+	onPosted?: (chatId: string) => void;
+	chatOpen?: boolean;
+};
 
 /**
  * Who a member's edit request goes to, for a file made in the chat
@@ -171,8 +185,9 @@ export function EditorOverlays({
 	blockHandle: boolean;
 }) {
 	const requests = useEditRequests(provider);
+	const fullScreen = useContext(StageFullScreen);
 	const fileId = provider.configuration.name;
-	const submissions = useEditSubmissions(fileId, memberId);
+	const submissions = useEditSubmissions(fileId, memberId, bot?.onPosted);
 	const [anchor, setAnchor] = useState<{
 		retryKey: string;
 		messageId?: string;
@@ -225,7 +240,7 @@ export function EditorOverlays({
 		editor.view.dispatch(editor.state.tr.setMeta(editTarget, null));
 		onAskingChange(undefined);
 	}
-	function ask(bot: AskedBot, chatId: string, instruction: string): string | undefined {
+	function ask(bot: AskedBot, chatId: string | null, instruction: string): string | undefined {
 		if (!asking) return undefined;
 		const message = editRequestMessage({ id: fileId, title }, bot, { ...asking, instruction });
 		if (!message) return "Shorten your selection or instruction and try again.";
@@ -264,6 +279,7 @@ export function EditorOverlays({
 			)}
 			{editable && asking && bot && (
 				<AskBox
+					startingChat={submissions.startingChat}
 					at={asking}
 					bot={bot}
 					writing={asking.selected === ""}
@@ -276,33 +292,7 @@ export function EditorOverlays({
 				/>
 			)}
 			<div className="sticky bottom-2 z-10 flex w-fit max-w-full flex-col gap-1">
-				{submissions.entries.map(({ payload, error }) => (
-					<div
-						key={payload.retryKey}
-						className="flex items-center gap-2 rounded-md border border-border bg-panel p-2 text-xs shadow-popover"
-					>
-						<span className="max-w-48 truncate" title={payload.instruction}>
-							{payload.instruction}
-						</span>
-						{error === undefined ? (
-							"Sending..."
-						) : (
-							<>
-								<span role="alert">{error}</span>
-								<button
-									type="button"
-									className="focus-ring underline"
-									onClick={() => submissions.send(payload)}
-								>
-									Retry
-								</button>
-								<IconButton label="Dismiss" onClick={() => submissions.dismiss(payload.retryKey)}>
-									<X aria-hidden />
-								</IconButton>
-							</>
-						)}
-					</div>
-				))}
+				{(!bot?.chatOpen || fullScreen) && <EditSubmissionStatus submissions={submissions} />}
 				{requests.waiting
 					.filter((request) => request !== anchored)
 					.map((request) => (
@@ -314,6 +304,41 @@ export function EditorOverlays({
 			)}
 		</>
 	);
+}
+
+export function EditSubmissionStatus({
+	submissions,
+}: {
+	submissions: ReturnType<typeof useEditSubmissions>;
+}) {
+	return submissions.entries.map(({ payload, error }) => (
+		<div
+			key={payload.retryKey}
+			className="flex items-center gap-2 rounded-md border border-border bg-panel p-2 text-xs shadow-popover"
+		>
+			<span className="max-w-48 truncate" title={payload.instruction}>
+				{payload.instruction}
+			</span>
+			{error === undefined ? (
+				"Sending..."
+			) : (
+				<>
+					<span role="alert">{error}</span>
+					<button
+						type="button"
+						className="focus-ring underline"
+						onClick={() => submissions.send(payload)}
+						disabled={payload.chatId === null && submissions.startingChat}
+					>
+						Retry
+					</button>
+					<IconButton label="Dismiss" onClick={() => submissions.dismiss(payload.retryKey)}>
+						<X aria-hidden />
+					</IconButton>
+				</>
+			)}
+		</div>
+	));
 }
 
 function WaitingRow({
@@ -781,12 +806,45 @@ function useSelectionMenu(
 /** The space between the text and the box below it, or a suggestion's card above or below it. */
 export const EDIT_OFFER_GAP_PX = 6;
 
+function FileChatDestination({
+	chats,
+	chatId,
+	onChange,
+}: {
+	chats: readonly ListedChat[];
+	chatId: string | null;
+	onChange: (id: string | null) => void;
+}) {
+	if (!chats.length && !chatId) return null;
+	return (
+		<label className="flex items-center gap-2 border-border border-b px-3 py-2 text-muted-foreground text-xs">
+			Post in
+			<select
+				className="focus-ring h-7 min-w-0 flex-1 rounded-md border border-border bg-card px-2 text-foreground"
+				value={chatId ?? ""}
+				onChange={(event) => onChange(event.target.value || null)}
+			>
+				<option value="">New project chat</option>
+				{chatId && !chats.some(({ chat }) => chat.id === chatId) && (
+					<option value={chatId}>Current chat</option>
+				)}
+				{chats.map(({ chat }) => (
+					<option key={chat.id} value={chat.id}>
+						{chat.title}
+					</option>
+				))}
+			</select>
+		</label>
+	);
+}
+
 /**
  * Where a member tells the bot what to change, under the text they selected,
  * or what to write, under the empty line they are on. What the bot does comes
  * back into the document as a suggestion.
  */
 function AskBox({
+	startingChat,
 	at,
 	bot,
 	writing,
@@ -794,11 +852,12 @@ function AskBox({
 	onCancel,
 	onClickAway,
 }: {
+	startingChat: boolean;
 	at: { top: number; left: number };
 	bot: AskedBot;
 	/** Asked from an empty line, for something to be written there, and not about selected text. */
 	writing: boolean;
-	onAsk: (chatId: string, instruction: string) => string | undefined;
+	onAsk: (chatId: string | null, instruction: string) => string | undefined;
 	/** The member pressed Escape in the box, and goes back to the text. */
 	onCancel: () => void;
 	/** The member pressed somewhere else, which is where they are now. */
@@ -806,10 +865,9 @@ function AskBox({
 }) {
 	const [instruction, setInstruction] = useState("");
 	const [notSent, setNotSent] = useState<string>();
-	const [selectedChat, selectChat] = useState("");
-	const chatId =
-		"chatId" in bot ? bot.chatId : bot.chats.find(({ chat }) => chat.id === selectedChat)?.chat.id;
-	const unsendable = !chatId || instruction.trim() === "";
+	const [chosenChat, selectChat] = useState<string | null>();
+	const chatId = chosenChat === undefined ? bot.chatId : chosenChat;
+	const unsendable = instruction.trim() === "" || (chatId === null && startingChat);
 	// The member clicked to open this box, so typing goes here.
 	const field = useRef<HTMLTextAreaElement>(null);
 	useEffect(() => field.current?.focus(), []);
@@ -830,22 +888,11 @@ function AskBox({
 			style={at}
 			className="focus-ring-within absolute z-10 flex w-80 max-w-full flex-col rounded-xl border border-border-strong bg-panel shadow-popover"
 		>
-			{"chats" in bot && (
-				<label className="flex items-center gap-2 border-border border-b px-3 py-2 text-muted-foreground text-xs">
-					Post in
-					<select
-						className="focus-ring h-7 min-w-0 flex-1 rounded-md border border-border bg-card px-2 text-foreground"
-						value={chatId ?? ""}
-						onChange={(event) => selectChat(event.target.value)}
-					>
-						<option value="">Choose a chat</option>
-						{bot.chats.map(({ chat }) => (
-							<option key={chat.id} value={chat.id}>
-								{chat.title}
-							</option>
-						))}
-					</select>
-				</label>
+			{bot.chats && <FileChatDestination chats={bot.chats} chatId={chatId} onChange={selectChat} />}
+			{chatId === null && bot.projectName && (
+				<p className="m-0 border-border border-b px-3 py-2 text-muted-foreground text-xs">
+					Sending starts a chat in {bot.projectName}.
+				</p>
 			)}
 			<div className="flex items-end gap-2 py-1.5 pr-1.5 pl-2.5">
 				<span className="grid size-7 shrink-0 place-items-center text-suggestion">
@@ -873,7 +920,7 @@ function AskBox({
 				/>
 				<button
 					type="button"
-					aria-label="Send"
+					aria-label={chatId === null ? "Start chat and send" : "Send"}
 					disabled={unsendable}
 					onClick={send}
 					className="focus-ring grid size-7 shrink-0 place-items-center rounded-full bg-suggestion text-primary-foreground transition-opacity hover:opacity-90 disabled:bg-chip-strong disabled:text-disabled-foreground"

@@ -267,7 +267,8 @@ export const filesContracts = {
 		description: "Post a request for one bot to suggest an edit to this file.",
 		input: Schema.Struct({
 			fileId,
-			chatId: uuidSchema,
+			/** Null starts a chat in the file's project with this request as its first message. */
+			chatId: Schema.NullOr(uuidSchema),
 			botId: uuidSchema,
 			instruction: newMessageSchema.fields.message.check(Schema.isMinLength(1)),
 			retryKey: uuidSchema,

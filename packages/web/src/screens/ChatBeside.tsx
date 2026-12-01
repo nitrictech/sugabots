@@ -2,7 +2,7 @@ import type { ChatDetails, CurrentUser, FilePart, Message } from "@sugabots/cont
 import { useLocation } from "@tanstack/react-router";
 import { chatFileUrl } from "@/lib/chat-files.ts";
 import { type ChatLocation, placeBot } from "@/lib/chats.ts";
-import { useLeadBot } from "@/lib/resource-owner.tsx";
+import { resourceProjectId, useLeadBot } from "@/lib/resource-owner.tsx";
 import { useLeave } from "@/ui/back-button.tsx";
 import { AutomationPanel } from "./AutomationPanel.tsx";
 import { AutomationsStage, type AutomationsView } from "./AutomationsStage.tsx";
@@ -54,6 +54,12 @@ export function ChatBeside({
 	if (staged?.kind === "file") {
 		return (
 			<FileStage
+				besideChatId={
+					(details.chat.kind === "project_chat" || details.chat.kind === "automation_feed") &&
+					details.chat.projectId === resourceProjectId(owner)
+						? chatId
+						: undefined
+				}
 				owner={owner}
 				fileId={staged.fileId}
 				version={staged.version}

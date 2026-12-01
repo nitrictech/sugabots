@@ -165,18 +165,22 @@ export const fileVersion = pgTable(
 
 export type FileVersionRow = typeof fileVersion.$inferSelect;
 
-export const fileEditRequest = pgTable("file_edit_request", {
-	messageId: uuid("message_id")
-		.primaryKey()
-		.references(() => message.id, { onDelete: "cascade" }),
-	fileId: uuid("file_id")
-		.notNull()
-		.references(() => file.id, { onDelete: "cascade" }),
-	botId: uuid("bot_id")
-		.notNull()
-		.references(() => bot.id, { onDelete: "cascade" }),
-	instruction: text("instruction"),
-});
+export const fileEditRequest = pgTable(
+	"file_edit_request",
+	{
+		messageId: uuid("message_id")
+			.primaryKey()
+			.references(() => message.id, { onDelete: "cascade" }),
+		fileId: uuid("file_id")
+			.notNull()
+			.references(() => file.id, { onDelete: "cascade" }),
+		botId: uuid("bot_id")
+			.notNull()
+			.references(() => bot.id, { onDelete: "cascade" }),
+		instruction: text("instruction"),
+	},
+	(table) => [index("file_edit_request_file_idx").on(table.fileId)],
+);
 
 export const fileLiveState = pgTable("file_live_state", {
 	fileId: uuid("file_id")

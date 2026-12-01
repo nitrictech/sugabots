@@ -597,6 +597,8 @@ export type StepThinking = typeof stepThinkingSchema.Type;
 
 export const messageSchema = Schema.Struct({
 	id: uuidSchema,
+	/** The member's words when the editor included the selection and its context in the message. */
+	fileEdit: Schema.optionalKey(Schema.Struct({ fileId: uuidSchema, instruction: Schema.String })),
 	retryKey: Schema.optional(uuidSchema),
 	chatId: uuidSchema,
 	author: messageAuthorSchema,

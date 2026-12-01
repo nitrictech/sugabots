@@ -19,6 +19,7 @@ import {
 	FileText,
 	History,
 	Maximize2,
+	MessageSquare,
 	Minimize2,
 	Paperclip,
 	Play,
@@ -31,6 +32,7 @@ import { API_DID_NOT_ANSWER, failureMessage } from "@/lib/failure.ts";
 import { fileSizeLabel } from "@/lib/file-looks.ts";
 import { useCreateFile, useDeleteFile, useFile, useFiles, useFileVersions } from "@/lib/files.ts";
 import { formatListTime, formatTimeAfterVerb } from "@/lib/list-time.ts";
+import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { FILE_PANE_MIN_WIDTH_PX, usePaneWidth } from "@/lib/pane-width.ts";
 import {
 	OwnerLink,
@@ -46,6 +48,7 @@ import { OwnerCrumb } from "@/shell/BotCrumb.tsx";
 import { Page } from "@/shell/Page.tsx";
 import { type CloseStage, Stage } from "@/shell/Stage.tsx";
 import { useLeave } from "@/ui/back-button.tsx";
+import { buttonStyles } from "@/ui/button.tsx";
 import { DeleteDialog } from "@/ui/delete-dialog.tsx";
 import {
 	DropdownMenu,
@@ -57,10 +60,11 @@ import {
 } from "@/ui/dropdown-menu.tsx";
 import { EmptyState } from "@/ui/empty-state.tsx";
 import { FileRow } from "@/ui/file-row.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
+import { iconButtonClassName } from "@/ui/icon-button.tsx";
 import { IconTile } from "@/ui/icon-tile.tsx";
 import { MoreMenu } from "@/ui/more-menu.tsx";
 import { ResizeHandle } from "@/ui/resize-handle.tsx";
+import { Tooltip } from "@/ui/tooltip.tsx";
 import { type ExportOption, FileShare } from "./FileShare.tsx";
 import { FILE_KINDS, LoadOutsideRunPage } from "./file-kinds.tsx";
 import type { FileImport, Present } from "./live-editor.tsx";
@@ -169,7 +173,7 @@ export function FileListView({
 	const [width, setWidth] = usePaneWidth("file");
 	const pane = useRef<HTMLDivElement>(null);
 	return (
-		<div className="flex min-h-0 min-w-0 flex-1">
+		<div className="file-list-layout flex min-h-0 min-w-0 flex-1">
 			<Page
 				title="Files"
 				parent={<OwnerCrumb owner={owner} />}
@@ -229,7 +233,7 @@ export function FileListView({
 					style={
 						width === undefined ? undefined : ({ "--pane-width": `${width}px` } as CSSProperties)
 					}
-					className="flex min-h-0 min-w-0 border-border md:relative md:w-file-pane md:shrink-0 md:border-l"
+					className="file-pane flex min-h-0 min-w-0 border-border md:relative md:w-file-pane md:shrink-0 md:border-l"
 				>
 					<ResizeHandle
 						label="Resize the file"
@@ -336,12 +340,14 @@ function MessageFileRow({ file, now }: { file: ListedMessageFile; now: Date }) {
  */
 export function FileStage({
 	owner,
+	besideChatId,
 	fileId,
 	version,
 	onVersionChange,
 	onClose,
 }: {
 	owner: ResourceOwner;
+	besideChatId?: string;
 	fileId: string;
 	version: number | undefined;
 	/** `undefined` for the current version. */
@@ -416,7 +422,7 @@ export function FileStage({
 		if (!member) return <FileStageView {...view} file={file} />;
 		return (
 			<Suspense fallback={<FileStageView {...view} file={file} openingEditor />}>
-				<LiveFileStage {...view} file={file} as={member} />
+				<LiveFileStage {...view} file={file} as={member} besideChatId={besideChatId} />
 			</Suspense>
 		);
 	}
@@ -519,6 +525,7 @@ export interface Deletion {
  * versions, so the bar holds only what is used while writing.
  */
 export interface LiveEditingView {
+	hasChat: boolean;
 	/** The editor, shown in place of the file's content. */
 	editor: ReactNode;
 	/** Who else has the file open, first among its controls. */
@@ -604,6 +611,7 @@ export function FileStageView({
 			file={file}
 			editing={editing}
 			present={live?.present}
+			hasChat={live?.hasChat}
 			share={<FileShare title={file.title} owner={owner} link={link} exports={exports} />}
 			byline={
 				editing ? undefined : (
@@ -721,6 +729,7 @@ export function FileStageView({
 function FileStageFrame({
 	file,
 	editing,
+	hasChat,
 	byline,
 	note,
 	primaryAction,
@@ -732,6 +741,7 @@ function FileStageFrame({
 }: {
 	file: ListedWrittenFile | undefined;
 	editing: boolean;
+	hasChat?: boolean;
 	byline?: ReactNode;
 	note?: ReactNode;
 	primaryAction: ReactNode;
@@ -742,8 +752,12 @@ function FileStageFrame({
 	children: ReactNode;
 }) {
 	const [fullScreen, setFullScreen] = useState(false);
+	const desktop = useMediaQuery(SIDE_BY_SIDE);
 	const Icon = file && FILE_KINDS[file.kind].Icon;
 	const showPresent = editing && file?.kind === "slides";
+	const showChat = fullScreen && hasChat;
+	const expandLabel = showChat ? "Show chat" : fullScreen ? "Exit full screen" : "Full screen";
+	const ExpandIcon = showChat ? MessageSquare : fullScreen ? Minimize2 : Maximize2;
 	return (
 		<Stage
 			label={file?.title ?? "File"}
@@ -758,26 +772,30 @@ function FileStageFrame({
 			}
 			byline={byline}
 			note={note}
-			fullScreen={{ on: fullScreen, onExit: () => setFullScreen(false) }}
+			fullScreen={{ on: desktop && fullScreen, onExit: () => setFullScreen(false) }}
 			actions={
 				<>
 					{primaryAction}
 					{showPresent && <PresentButton onClick={present} className="max-md:hidden" />}
 					<span className={cn("contents", showPresent && "max-md:hidden")}>{share}</span>
 					<span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-border-strong max-md:hidden" />
-					<IconButton
-						label={fullScreen ? "Exit full screen" : "Full screen"}
-						variant="bar"
-						aria-pressed={fullScreen}
-						onClick={() => setFullScreen(!fullScreen)}
-						className="max-md:hidden"
-					>
-						{fullScreen ? (
-							<Minimize2 aria-hidden size={15} strokeWidth={1.75} />
-						) : (
-							<Maximize2 aria-hidden size={15} strokeWidth={1.75} />
-						)}
-					</IconButton>
+					<Tooltip label={showChat ? "Exit full screen and show chat" : expandLabel}>
+						<button
+							type="button"
+							aria-label={expandLabel}
+							aria-pressed={hasChat ? undefined : fullScreen}
+							onClick={() => setFullScreen(!fullScreen)}
+							className={cn(
+								showChat
+									? buttonStyles({ variant: "secondary", size: "sm" })
+									: iconButtonClassName("bar"),
+								"max-md:hidden",
+							)}
+						>
+							<ExpandIcon aria-hidden size={15} strokeWidth={1.75} />
+							{showChat && "Show chat"}
+						</button>
+					</Tooltip>
 					{more}
 				</>
 			}

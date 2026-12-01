@@ -45,6 +45,8 @@ import type { ReachesProject } from "../../proofs/reaches-project.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { INTERVIEW_PROMPT } from "../../workspaces/bots/interview-prompt.ts";
 import { defaultProjectOf } from "../../workspaces/projects/project-reads.ts";
+import { ChatEvents } from "../chat-events.ts";
+import { ChatEvent } from "../events.ts";
 import { FloorControl } from "../floor/floor-control.ts";
 import { memberColumns } from "../store/participants.ts";
 import { ChatStore } from "../store/store.ts";
@@ -128,7 +130,7 @@ export interface Interface {
 	>;
 	readonly requestEdit: <P, C, F>(
 		member: IsMember<P>,
-		takePart: CanTakePart<P, C>,
+		takePart: CanTakePart<P, C> | null,
 		file: CanEditFile<P, F>,
 		request: { retryKey: string; content: string; botId: string; instruction: string },
 	) => Effect.Effect<
@@ -175,6 +177,7 @@ export class Service extends Context.Service<Service, Interface>()("@sugabots/co
 export const make = Effect.gen(function* () {
 	const operation = yield* serviceOperations<Interface>("Chats");
 	const chats = yield* ChatStore.Service;
+	const { emit } = yield* ChatEvents.Service;
 	const floor = yield* FloorControl.Service;
 	const live = yield* LiveDocuments.Service;
 	const turns = yield* Turns.Service;
@@ -224,7 +227,7 @@ export const make = Effect.gen(function* () {
 		},
 	) =>
 		Effect.gen(function* () {
-			const posted = yield* chats.post({
+			const posted = yield* chats.insertMemberPost({
 				retryKey: input.retryKey,
 				chatId: chat.id,
 				author: yield* authorOf(memberId),
@@ -243,7 +246,12 @@ export const make = Effect.gen(function* () {
 					(original?.instruction != null && original.instruction !== edit?.instruction)
 				)
 					return yield* new MessageRetryKeyConflict();
-				return posted.message;
+				return original?.instruction
+					? {
+							...posted.message,
+							fileEdit: { fileId: original.fileId, instruction: original.instruction },
+						}
+					: posted.message;
 			}
 			if (edit) {
 				const [source] = yield* query((db) =>
@@ -267,6 +275,14 @@ export const make = Effect.gen(function* () {
 				)
 					return yield* new ResourceHidden({ resource: "file" });
 			}
+			const fileEdit = edit && {
+				fileId: edit.file.reach.file.value,
+				instruction: edit.instruction,
+			};
+			const message = fileEdit ? { ...posted.message, fileEdit } : posted.message;
+			yield* emit([
+				ChatEvent.MessagePosted({ chatId: chat.id, workspaceId: chat.workspaceId, message }),
+			]);
 			// Something new in a resolved chat is not left where nobody looks.
 			yield* chats.setResolved(chat, false);
 			// Given once the message is known to be new, so sending it again
@@ -276,48 +292,31 @@ export const make = Effect.gen(function* () {
 				poster,
 				edit?.botId,
 			);
-			if (edit) {
+			if (edit && fileEdit) {
 				yield* live.showEditRequest(edit.file, posted.message.id, edit.botId, edit.instruction);
 				yield* query((db) =>
 					db.insert(fileEditRequest).values({
 						messageId: posted.message.id,
-						fileId: edit.file.reach.file.value,
+						...fileEdit,
 						botId: edit.botId,
-						instruction: edit.instruction,
 					}),
 				);
 			}
-			return posted.message;
+			return message;
 		});
 
-	/**
-	 * Starts a chat for `memberId` in the project `place.projectId`, titled
-	 * from its first message, and posts it, giving the floor. Sent again with the same message, it
-	 * returns the chat that key started in the project for that member.
-	 */
-	const startWithMessage = Effect.fnUntraced(function* (
+	const startForMessage = (
 		place: { workspaceId: string; projectId: string },
 		memberId: string,
-		input: { retryKey: string; content: string },
-	) {
-		const chat = yield* chats.startChat({
+		retryKey: string,
+		titleFrom: string,
+	) =>
+		chats.startChat({
 			...place,
 			startedById: memberId,
-			startRetryKey: input.retryKey,
-			title: chatTitleFrom(input.content),
+			startRetryKey: retryKey,
+			title: chatTitleFrom(titleFrom),
 		});
-		// A chat just started has no turn for its first message to steer.
-		const posted = yield* postIn(chat, memberId, undefined, input).pipe(
-			// It neither quotes a message nor carries files, so neither can be missing.
-			Effect.catchTags({
-				DeckHtmlUnreadable: Effect.die,
-				ResourceHidden: Effect.die,
-				ReplyTargetNotFound: Effect.die,
-				UnsentAttachmentsNotFound: Effect.die,
-			}),
-		);
-		return { chat: toProjectChat(chat), message: posted };
-	});
 
 	return Service.of({
 		startInterview: (isMember, _reach, canManage) =>
@@ -348,11 +347,23 @@ export const make = Effect.gen(function* () {
 			operation(
 				"startProjectChat",
 				transaction(
-					startWithMessage(
-						{ workspaceId: reach.workspace, projectId: reach.project.value },
-						isMember.member,
-						first,
-					),
+					Effect.gen(function* () {
+						const chat = yield* startForMessage(
+							{ workspaceId: reach.workspace, projectId: reach.project.value },
+							isMember.member,
+							first.retryKey,
+							first.content,
+						);
+						const message = yield* postIn(chat, isMember.member, undefined, first).pipe(
+							Effect.catchTags({
+								DeckHtmlUnreadable: Effect.die,
+								ResourceHidden: Effect.die,
+								ReplyTargetNotFound: Effect.die,
+								UnsentAttachmentsNotFound: Effect.die,
+							}),
+						);
+						return { chat: toProjectChat(chat), message };
+					}),
 				),
 			),
 
@@ -408,8 +419,17 @@ export const make = Effect.gen(function* () {
 				"requestEdit",
 				transaction(
 					Effect.gen(function* () {
-						const chat = yield* reachedChatOfKind(takePart.reach, OPENABLE_CHAT_KINDS);
-						return yield* postIn(chat, member.member, takePart.reach, {
+						if (!takePart && file.reach.chat !== null)
+							return yield* new ResourceHidden({ resource: "file" });
+						const chat = takePart
+							? yield* reachedChatOfKind(takePart.reach, OPENABLE_CHAT_KINDS)
+							: yield* startForMessage(
+									{ workspaceId: file.reach.workspace, projectId: file.reach.project.id },
+									member.member,
+									request.retryKey,
+									request.instruction,
+								);
+						return yield* postIn(chat, member.member, takePart?.reach, {
 							retryKey: request.retryKey,
 							content: request.content,
 							edit: { file, botId: request.botId, instruction: request.instruction },

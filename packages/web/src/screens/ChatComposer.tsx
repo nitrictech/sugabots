@@ -158,6 +158,7 @@ export function ChatComposer({
 	onValueChange,
 	onSubmit,
 	submitLabel,
+	maxLength = MESSAGE_MAX_LENGTH,
 	sending = false,
 	error,
 	status,
@@ -181,6 +182,7 @@ export function ChatComposer({
 	onValueChange: (value: string) => void;
 	onSubmit: () => void | Promise<void>;
 	submitLabel: string;
+	maxLength?: number;
 	/** A message is on its way, so another cannot be sent yet. */
 	sending?: boolean;
 	error?: ReactNode;
@@ -422,7 +424,7 @@ export function ChatComposer({
 						placeholder={placeholder ?? label}
 						value={value}
 						mentionable={mentionable}
-						maxLength={MESSAGE_MAX_LENGTH}
+						maxLength={maxLength}
 						onValueChange={(next, caret) => {
 							if (completeShortcode(next, caret)) return;
 							onValueChange(next);

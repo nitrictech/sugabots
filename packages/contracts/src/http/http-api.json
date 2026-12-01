@@ -1373,7 +1373,7 @@
 			},
 			"query": {},
 			"body": {
-				"chatId": "uuid",
+				"chatId": "uuid | null",
 				"botId": "uuid",
 				"instruction": "string",
 				"retryKey": "uuid",

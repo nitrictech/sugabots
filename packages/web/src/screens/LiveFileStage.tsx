@@ -7,12 +7,20 @@ import {
 } from "@sugabots/contracts";
 import { readFileNameChanged } from "@sugabots/contracts/live-document";
 import { useQueryClient } from "@tanstack/react-query";
-import { FileType, Presentation, Printer } from "lucide-react";
+import { FileType, MessageSquare, Presentation, Printer } from "lucide-react";
 import { type ComponentType, useCallback, useEffect, useState } from "react";
 import { useProjectChats } from "@/lib/chats.ts";
 import { downloadPdf, downloadPowerPoint, downloadWord, fileKey, filesKey } from "@/lib/files.ts";
-import { type ResourceOwner, resourceProjectId, useLeadBot } from "@/lib/resource-owner.tsx";
+import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
+import {
+	ownerName,
+	type ResourceOwner,
+	resourceProjectId,
+	useLeadBot,
+} from "@/lib/resource-owner.tsx";
 import type { CloseStage } from "@/shell/Stage.tsx";
+import { Button } from "@/ui/button.tsx";
+import { FileChatPanel } from "./FileChatPanel.tsx";
 import { type Deletion, FileStageView, type OfficeFile } from "./Files.tsx";
 import { LiveDeck } from "./LiveDeck.tsx";
 import { LiveDocument } from "./LiveDocument.tsx";
@@ -28,6 +36,7 @@ import { type AskedBot, useAskedBot } from "./live-editor-overlays.tsx";
 
 interface LiveFileStageProps {
 	owner: ResourceOwner;
+	besideChatId?: string;
 	file: WrittenFile & { kind: LiveFileKind };
 	as: Editing;
 	/** Newest first. */
@@ -68,7 +77,7 @@ export function LiveFileStage(props: LiveFileStageProps) {
 			provider.off("stateless", refreshName);
 		};
 	}, [provider, queries, props.file.id, projectId]);
-	return <LiveFileStageView {...props} joined={joined} />;
+	return <LiveFileStageView key={`${props.as.id}:${props.file.id}`} {...props} joined={joined} />;
 }
 
 /**
@@ -80,6 +89,7 @@ export function LiveFileStage(props: LiveFileStageProps) {
  */
 export function LiveFileStageView({
 	owner,
+	besideChatId,
 	file,
 	as,
 	versions,
@@ -94,21 +104,50 @@ export function LiveFileStageView({
 }) {
 	const leadBot = useLeadBot(owner);
 	const projectChats = useProjectChats(file.chatId === null ? resourceProjectId(owner) : undefined);
-	const chats = projectChats.data?.chats ?? [];
+	const chats = projectChats.data?.chats;
 	const chatBot = useAskedBot({
 		chatId: file.chatId ?? undefined,
 		madeBy: file.createdBy,
 		leadBot,
 	});
-	const bot =
-		file.chatId === null && chats.length && leadBot
-			? {
+	const queries = useQueryClient();
+	const desktop = useMediaQuery(SIDE_BY_SIDE);
+	const [phoneChatOpen, setPhoneChatOpen] = useState(false);
+	const chatOpen = desktop || phoneChatOpen;
+	const [draft, setDraft] = useState("");
+	const [chosenChat, chooseChat] = useState<string | null>();
+	const chatId =
+		chosenChat !== undefined ? chosenChat : (besideChatId ?? file.lastEditChatId ?? null);
+	function posted(id: string) {
+		if (file.chatId === null) {
+			chooseChat(id);
+			queries.setQueryData<WrittenFile>(
+				fileKey(file.id),
+				(cached) => cached && { ...cached, lastEditChatId: id },
+			);
+			void projectChats.refetch();
+		}
+		void queries.invalidateQueries({ queryKey: ["chat", id] });
+	}
+	const recipient =
+		file.chatId === null
+			? leadBot && {
 					id: leadBot.id,
 					name: leadBot.name,
 					handle: undefined,
 					chats,
+					chatId,
+					projectName: ownerName(owner),
 				}
 			: chatBot;
+	const bot = recipient && {
+		...recipient,
+		chatOpen,
+		onPosted: (id: string) => {
+			posted(id);
+			if (!desktop) setPhoneChatOpen(true);
+		},
+	};
 	// A function kept in state is set with one that returns it, or React would call it.
 	const [importFile, setImportFile] = useState<FileImport>();
 	const onImport = useCallback(
@@ -141,19 +180,54 @@ export function LiveFileStageView({
 		<FileStageView
 			{...view}
 			live={{
+				hasChat: Boolean(bot),
 				editor: (
-					<Editor
-						joined={joined}
-						title={file.title}
-						as={as}
-						bot={bot}
-						onImport={onImport}
-						onPresent={onPresent}
-						presenceSlot={presenceSlot}
-						statusSlot={statusSlot}
-					/>
+					<div className="@container flex min-h-0 min-w-0 flex-1">
+						<div className="flex min-h-0 min-w-0 flex-1 flex-col-reverse gap-2 @4xl:flex-row">
+							{chatOpen && bot && (
+								<FileChatPanel
+									file={file}
+									owner={owner}
+									bot={bot}
+									memberId={as.id}
+									draft={draft}
+									onDraftChange={setDraft}
+									besideChatId={besideChatId}
+									onChooseChat={chooseChat}
+									onPosted={posted}
+								/>
+							)}
+							<div className="flex min-h-0 min-w-0 flex-1 flex-col">
+								<Editor
+									joined={joined}
+									title={file.title}
+									as={as}
+									bot={bot}
+									onImport={onImport}
+									onPresent={onPresent}
+									presenceSlot={presenceSlot}
+									statusSlot={statusSlot}
+								/>
+							</div>
+						</div>
+					</div>
 				),
-				presence: <span ref={setPresenceSlot} className="flex min-w-16 items-center gap-2" />,
+				presence: (
+					<>
+						<span ref={setPresenceSlot} className="flex items-center gap-2" />
+						{bot && !desktop && (
+							<Button
+								size="sm"
+								variant={chatOpen ? "muted" : "secondary"}
+								aria-expanded={chatOpen}
+								onClick={() => setPhoneChatOpen(!phoneChatOpen)}
+							>
+								<MessageSquare aria-hidden />
+								{chatOpen ? "Hide chat" : "Chat"}
+							</Button>
+						)}
+					</>
+				),
 				// A phone's header has room for the title or the word beside it, and the title says more.
 				status: <span ref={setStatusSlot} className="max-md:hidden" />,
 				officeFile: OFFICE_FILES[file.kind](file.id, importFile),

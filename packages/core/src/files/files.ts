@@ -61,10 +61,12 @@ import {
 	type FileRow,
 	type FileVersionRow,
 	file,
+	fileEditRequest,
 	fileVersion,
 	member,
 	message,
 	placedChat,
+	projectChat,
 	WRITTEN_FILE_KINDS,
 } from "../database/schema.ts";
 import { Ids, isUuid } from "../ids/ids.ts";
@@ -216,10 +218,36 @@ export const make = Effect.gen(function* () {
 	const writtenFileIn = <P, F>(reach: ReachesFile<P, F>) =>
 		requireWrittenFile(reach.file.value, reach.chat);
 
-	const atCurrentVersion = <P, F>(reach: ReachesFile<P, F>) =>
-		Effect.flatMap(writtenFileIn(reach), (found) =>
-			shownOrHidden(atVersion(found, found.file.currentVersion)),
-		);
+	const readVersion = <P, F>(reach: ReachesFile<P, F>, number?: number) =>
+		Effect.gen(function* () {
+			const found = yield* writtenFileIn(reach);
+			const shown = yield* shownOrHidden(atVersion(found, number ?? found.file.currentVersion));
+			const viewer = reach.principal.value;
+			if (
+				reach.chat !== null ||
+				viewer._tag !== "MemberSession" ||
+				!isEditedLive(shown) ||
+				shown.shownVersion.number !== shown.version
+			)
+				return shown;
+			const [last] = yield* query((db) =>
+				db
+					.select({ lastEditChatId: projectChat.chatId })
+					.from(fileEditRequest)
+					.innerJoin(message, eq(message.id, fileEditRequest.messageId))
+					.innerJoin(projectChat, eq(projectChat.chatId, message.chatId))
+					.where(
+						and(
+							eq(fileEditRequest.fileId, shown.id),
+							eq(message.authorMemberId, viewer.member),
+							eq(projectChat.projectId, reach.project.id),
+						),
+					)
+					.orderBy(desc(message.createdAt), desc(message.id))
+					.limit(1),
+			);
+			return { ...shown, ...last };
+		});
 
 	const changeFile = <P, F, X, Refusal>(
 		canChange: CanChangeFile<P, F>,
@@ -341,7 +369,7 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		get: (reach) => operation("get", atCurrentVersion(reach)),
+		get: (reach) => operation("get", readVersion(reach)),
 
 		summary: (reach) =>
 			operation(
@@ -355,14 +383,7 @@ export const make = Effect.gen(function* () {
 				Effect.flatMap(writtenFileIn(reach), (found) => versionsOf(found.file.id)),
 			),
 
-		getVersion: (reach, version) =>
-			operation(
-				"getVersion",
-				Effect.gen(function* () {
-					const found = yield* writtenFileIn(reach);
-					return yield* shownOrHidden(atVersion(found, version));
-				}),
-			),
+		getVersion: (reach, version) => operation("getVersion", readVersion(reach, version)),
 
 		servePage: (reach) =>
 			operation(

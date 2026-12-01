@@ -13,6 +13,7 @@ import { HttpResponse, http } from "msw";
 import { type ReactNode, useEffect, useState } from "react";
 import { expect, fn, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
+import { SessionContext } from "@/lib/session.ts";
 import { chief, growthDesk, revenue } from "@/shell/story-fixtures.test-support.ts";
 import { appHandlers, storyMember, storyProjectChatFor } from "@/story-app.test-support.tsx";
 import {
@@ -652,7 +653,13 @@ function QueryPreview({ children }: { children: ReactNode }) {
 		() => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
 	);
 	useEffect(() => () => queryClient.clear(), [queryClient]);
-	return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+	return (
+		<QueryClientProvider client={queryClient}>
+			<SessionContext value={{ member: storyMember, error: undefined, refresh: async () => {} }}>
+				{children}
+			</SessionContext>
+		</QueryClientProvider>
+	);
 }
 
 const asWritten = (summary: ListedWrittenFile, title = summary.title): FileAsWritten => ({
