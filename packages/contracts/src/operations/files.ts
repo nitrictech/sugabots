@@ -1,5 +1,10 @@
 import { Schema, Stream } from "effect";
-import { FileTooLarge, UploadInterrupted } from "../errors/chats.ts";
+import {
+	BotHasNoModel,
+	FileTooLarge,
+	MessageRetryKeyConflict,
+	UploadInterrupted,
+} from "../errors/chats.ts";
 import {
 	DeckHtmlRefused,
 	DeckHtmlUnreadable,
@@ -38,6 +43,7 @@ import {
 	MAX_FILE_CONTENT_CHARACTERS,
 	writtenFileKindSchema,
 } from "../files.ts";
+import { messageSchema, newMessageSchema } from "../messages.ts";
 import { isoTimestampSchema } from "../timestamps.ts";
 import { uuidOrStringSchema, uuidSchema } from "../uuid.ts";
 import { fileBytesSchema } from "./chat-reads.ts";
@@ -225,6 +231,30 @@ export const filesContracts = {
 		changes: true,
 		http: modelOnly,
 		botLoop: { ...inTurn, tool: FILE_EDIT_TOOL, personalBotAsks: true },
+	}),
+	"files.requestEdit": OperationContract.make("files.requestEdit", {
+		description: "Post a request for one bot to suggest an edit to this file.",
+		input: Schema.Struct({
+			fileId,
+			/** Null starts a chat in the file's project with this request as its first message. */
+			chatId: Schema.NullOr(uuidSchema),
+			botId: uuidSchema,
+			instruction: newMessageSchema.fields.message.check(Schema.isMinLength(1)),
+			retryKey: uuidSchema,
+			message: newMessageSchema.fields.message.check(Schema.isMinLength(1)),
+		}),
+		output: messageSchema,
+		errors: [
+			DeckHtmlUnreadable,
+			ResourceHidden,
+			BotCannotReach,
+			ActionForbidden,
+			BotHasNoModel,
+			MessageRetryKeyConflict,
+		],
+		changes: true,
+		http: { kind: "offered", method: "POST", path: "/files/:fileId/edit-requests", status: 201 },
+		botLoop: { kind: "heldBack", reason: "Members ask for edits from their editor." },
 	}),
 	"files.editLive": OperationContract.makeLongRunning("files.editLive", {
 		description:

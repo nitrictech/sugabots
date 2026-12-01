@@ -20,6 +20,7 @@ import {
 	FileText,
 	History,
 	Maximize2,
+	MessageSquare,
 	Minimize2,
 	Paperclip,
 	Play,
@@ -47,6 +48,7 @@ import { CrumbSeparator, OwnerCrumb, OwnerPageCrumb } from "@/shell/BotCrumb.tsx
 import { Page } from "@/shell/Page.tsx";
 import { type CloseStage, Stage } from "@/shell/Stage.tsx";
 import { useLeave } from "@/ui/back-button.tsx";
+import { buttonStyles } from "@/ui/button.tsx";
 import { DeleteDialog } from "@/ui/delete-dialog.tsx";
 import {
 	DropdownMenu,
@@ -400,12 +402,14 @@ function MessageFileRow({
  */
 export function FileStage({
 	owner,
+	besideChatId,
 	fileId,
 	version,
 	onVersionChange,
 	onClose,
 }: {
 	owner: ResourceOwner;
+	besideChatId?: string;
 	fileId: string;
 	version: number | undefined;
 	/** `undefined` for the current version. */
@@ -486,7 +490,7 @@ export function FileStage({
 		if (!member) return <FileStageView {...view} file={file} />;
 		return (
 			<Suspense fallback={<FileStageView {...view} file={file} openingEditor />}>
-				<LiveFileStage {...view} file={file} as={member} />
+				<LiveFileStage {...view} file={file} as={member} besideChatId={besideChatId} />
 			</Suspense>
 		);
 	}
@@ -589,6 +593,7 @@ export interface Deletion {
  * versions, so the bar holds only what is used while writing.
  */
 export interface LiveEditingView {
+	openChat?: () => void;
 	/** The editor, shown in place of the file's content. */
 	editor: ReactNode;
 	/** Who else has the file open, first among its controls. */
@@ -651,6 +656,7 @@ export function FileStageView({
 			file={file}
 			editing={editing}
 			present={live?.present}
+			openChat={live?.openChat}
 			share={<FileShare title={file.title} owner={owner} link={link} exports={exports} />}
 			byline={
 				editing ? undefined : (
@@ -748,6 +754,7 @@ export function FileStageView({
 function FileStageFrame({
 	file,
 	editing,
+	openChat,
 	byline,
 	note,
 	primaryAction,
@@ -759,6 +766,7 @@ function FileStageFrame({
 }: {
 	file: ListedWrittenFile | undefined;
 	editing: boolean;
+	openChat?: () => void;
 	byline?: ReactNode;
 	note?: ReactNode;
 	primaryAction: ReactNode;
@@ -773,8 +781,9 @@ function FileStageFrame({
 	const desktop = useMediaQuery(SIDE_BY_SIDE);
 	const Icon = file && FILE_KINDS[file.kind].Icon;
 	const showPresent = editing && file?.kind === "slides";
-	const expandLabel = fullScreen ? "Exit full screen" : "Full screen";
-	const ExpandIcon = fullScreen ? Minimize2 : Maximize2;
+	const showChat = fullScreen && !!openChat;
+	const expandLabel = showChat ? "Show chat" : fullScreen ? "Exit full screen" : "Full screen";
+	const ExpandIcon = showChat ? MessageSquare : fullScreen ? Minimize2 : Maximize2;
 	const title = file?.title ?? (
 		<>
 			<span className="sr-only">File</span>
@@ -799,15 +808,24 @@ function FileStageFrame({
 						aria-hidden
 						className="flex-1 @4xl/stage-header:mx-1 @4xl/stage-header:h-4 @4xl/stage-header:w-px @4xl/stage-header:flex-none @4xl/stage-header:bg-border-strong"
 					/>
-					<Tooltip label={expandLabel}>
+					<Tooltip label={showChat ? "Exit full screen and show chat" : expandLabel}>
 						<button
 							type="button"
 							aria-label={expandLabel}
-							aria-pressed={fullScreen}
-							onClick={() => setFullScreen(!fullScreen)}
-							className={cn(iconButtonClassName("bar"), "max-md:hidden")}
+							aria-pressed={openChat ? undefined : fullScreen}
+							onClick={() => {
+								if (showChat) openChat();
+								setFullScreen(!fullScreen);
+							}}
+							className={cn(
+								showChat
+									? buttonStyles({ variant: "secondary", size: "sm" })
+									: iconButtonClassName("bar"),
+								"max-md:hidden",
+							)}
 						>
 							<ExpandIcon aria-hidden size={15} strokeWidth={1.75} />
+							{showChat && "Show chat"}
 						</button>
 					</Tooltip>
 					{more}

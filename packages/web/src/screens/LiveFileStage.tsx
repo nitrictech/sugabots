@@ -7,10 +7,21 @@ import {
 } from "@sugabots/contracts";
 import { readFileNameChanged } from "@sugabots/contracts/live-document";
 import { useQueryClient } from "@tanstack/react-query";
+import { cn } from "cn";
+import { MessageSquare } from "lucide-react";
 import { type ComponentProps, type ComponentType, useCallback, useEffect, useState } from "react";
+import { useFileChatDraft } from "@/lib/chat-draft.ts";
+import { useProjectChats } from "@/lib/chats.ts";
 import { fileKey, filesKey } from "@/lib/files.ts";
-import { type ResourceOwner, resourceProjectId } from "@/lib/resource-owner.tsx";
+import {
+	ownerName,
+	type ResourceOwner,
+	resourceProjectId,
+	useLeadBot,
+} from "@/lib/resource-owner.tsx";
 import type { CloseStage } from "@/shell/Stage.tsx";
+import { Button } from "@/ui/button.tsx";
+import { FileChatPanel, MIN_FILE_CHAT_WIDTH_PX } from "./FileChatPanel.tsx";
 import { type Deletion, FileStageView } from "./Files.tsx";
 import { LiveDeck } from "./LiveDeck.tsx";
 import { LiveDocument } from "./LiveDocument.tsx";
@@ -21,9 +32,11 @@ import {
 	type Present,
 	useJoinedDocument,
 } from "./live-editor.tsx";
+import { useAskedBot } from "./live-editor-overlays.tsx";
 
 interface LiveFileStageProps {
 	owner: ResourceOwner;
+	besideChatId?: string;
 	file: WrittenFile & { kind: LiveFileKind };
 	as: Editing;
 	/** Newest first. */
@@ -33,6 +46,9 @@ interface LiveFileStageProps {
 	onClose: CloseStage;
 	deletion: Deletion | undefined;
 }
+
+const MIN_FILE_EDITOR_WIDTH_PX = 648;
+const FILE_PANE_GAP_PX = 8;
 
 /**
  * A file members edit live opened large at its current version, edited
@@ -76,6 +92,7 @@ export function LiveFileStage(props: LiveFileStageProps) {
  */
 export function LiveFileStageView({
 	owner,
+	besideChatId,
 	file,
 	as,
 	versions,
@@ -88,6 +105,64 @@ export function LiveFileStageView({
 	/** The file's live document as this tab has joined it; nothing until it has begun to. */
 	joined: JoinedDocument | undefined;
 }) {
+	const leadBot = useLeadBot(owner);
+	const projectChats = useProjectChats(file.chatId === null ? resourceProjectId(owner) : undefined);
+	const chats = projectChats.data?.chats;
+	const chatBot = useAskedBot({
+		chatId: file.chatId ?? undefined,
+		madeBy: file.createdBy,
+		leadBot,
+	});
+	const queries = useQueryClient();
+	const [chatFitsBeside, setChatFitsBeside] = useState(false);
+	const measureEditor = useCallback((pane: HTMLDivElement | null) => {
+		if (!pane) return;
+		const measure = () =>
+			setChatFitsBeside(
+				pane.clientWidth >= MIN_FILE_EDITOR_WIDTH_PX + FILE_PANE_GAP_PX + MIN_FILE_CHAT_WIDTH_PX,
+			);
+		measure();
+		const observer = new ResizeObserver(measure);
+		observer.observe(pane);
+		return () => observer.disconnect();
+	}, []);
+	const [compactChatOpen, setCompactChatOpen] = useState(false);
+	const chatOpen = chatFitsBeside || compactChatOpen;
+	const { draft, setDraft, chatId, chooseChat, followPostedChat } = useFileChatDraft(
+		as.id,
+		file.id,
+		file.chatId ?? besideChatId ?? file.lastEditChatId ?? null,
+	);
+	function posted(id: string) {
+		if (file.chatId === null) {
+			followPostedChat(id);
+			queries.setQueryData<WrittenFile>(
+				fileKey(file.id),
+				(cached) => cached && { ...cached, lastEditChatId: id },
+			);
+			void projectChats.refetch();
+		}
+		void queries.invalidateQueries({ queryKey: ["chat", id] });
+	}
+	const recipient =
+		file.chatId === null
+			? leadBot && {
+					id: leadBot.id,
+					name: leadBot.name,
+					handle: undefined,
+					chats,
+					chatId,
+					projectName: ownerName(owner),
+				}
+			: chatBot;
+	const bot = recipient && {
+		...recipient,
+		chatOpen,
+		onPosted: (id: string) => {
+			posted(id);
+			if (!chatFitsBeside) setCompactChatOpen(true);
+		},
+	};
 	// A function kept in state is set with one that returns it, or React would call it.
 	const [present, setPresent] = useState<Present>();
 	const onPresent = useCallback(
@@ -111,22 +186,78 @@ export function LiveFileStageView({
 		);
 	}
 	const Editor = LIVE_EDITORS[file.kind];
+	const panelBot = joined.readOnly && (!bot?.chatId || besideChatId) ? undefined : bot;
 	return (
 		<FileStageView
 			{...view}
 			live={{
+				openChat: panelBot ? () => setCompactChatOpen(true) : undefined,
 				editor: (
-					<Editor
-						key={joined.readOnly ? "reader" : "editor"}
-						joined={joined}
-						title={file.title}
-						as={as}
-						onPresent={onPresent}
-						presenceSlot={presenceSlot}
-						statusSlot={statusSlot}
-					/>
+					<div
+						ref={measureEditor}
+						data-file-chat={panelBot ? "" : undefined}
+						className="@container flex min-h-0 min-w-0 flex-1"
+						style={{ gap: FILE_PANE_GAP_PX }}
+					>
+						{chatOpen && panelBot && (
+							<FileChatPanel
+								file={file}
+								owner={owner}
+								bot={panelBot}
+								readOnly={joined.readOnly}
+								reservedEditorWidth={
+									chatFitsBeside ? MIN_FILE_EDITOR_WIDTH_PX + FILE_PANE_GAP_PX : undefined
+								}
+								memberId={as.id}
+								draft={draft}
+								onDraftChange={setDraft}
+								besideChatId={besideChatId}
+								onChooseChat={chooseChat}
+								onPosted={posted}
+							/>
+						)}
+						<div
+							style={
+								panelBot && chatFitsBeside ? { minWidth: MIN_FILE_EDITOR_WIDTH_PX } : undefined
+							}
+							className={cn(
+								"flex min-h-0 min-w-0 flex-1 flex-col",
+								panelBot &&
+									!chatFitsBeside &&
+									compactChatOpen &&
+									"hidden group-data-[full-screen]/stage:flex",
+							)}
+						>
+							<Editor
+								key={joined.readOnly ? "reader" : "editor"}
+								joined={joined}
+								title={file.title}
+								as={as}
+								bot={joined.readOnly ? undefined : bot}
+								onPresent={onPresent}
+								presenceSlot={presenceSlot}
+								statusSlot={statusSlot}
+							/>
+						</div>
+					</div>
 				),
-				presence: <span ref={setPresenceSlot} className="flex items-center gap-2" />,
+				presence: (
+					<>
+						<span ref={setPresenceSlot} className="flex items-center gap-2" />
+						{panelBot && !chatFitsBeside && (
+							<Button
+								size="sm"
+								variant={chatOpen ? "muted" : "secondary"}
+								aria-expanded={chatOpen}
+								className="group-data-[full-screen]/stage:hidden"
+								onClick={() => setCompactChatOpen(!compactChatOpen)}
+							>
+								<MessageSquare aria-hidden />
+								{chatOpen ? "Hide chat" : "Chat"}
+							</Button>
+						)}
+					</>
+				),
 				// A phone's header has room for the title or the word beside it, and the title says more.
 				status: <span ref={setStatusSlot} className="max-md:hidden" />,
 				present,

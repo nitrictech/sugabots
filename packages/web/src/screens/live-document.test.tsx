@@ -1,10 +1,16 @@
 import { once } from "node:events";
 import { HocuspocusProvider } from "@hocuspocus/provider";
-import type { WrittenFile } from "@sugabots/contracts";
+import {
+	type ChatDetails,
+	MESSAGE_MAX_LENGTH,
+	type Message,
+	type WrittenFile,
+} from "@sugabots/contracts";
 import { NotFound } from "@sugabots/contracts/http";
 import { LIVE_DOCUMENT_CONTENT } from "@sugabots/contracts/live-document";
+import { listedChat } from "@sugabots/contracts/testing";
 import { userText } from "@sugabots/errors";
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
 	act,
 	fireEvent,
@@ -16,6 +22,7 @@ import {
 } from "@testing-library/react";
 import type { Editor } from "@tiptap/core";
 import { Effect } from "effect";
+import type { ReactNode } from "react";
 import {
 	afterAll,
 	afterEach,
@@ -33,13 +40,14 @@ import { fileKey, filesKey } from "@/lib/files.ts";
 import { InRoute } from "@/lib/route.test-support.tsx";
 import { SessionContext } from "@/lib/session.ts";
 import { growthDesk } from "@/shell/story-fixtures.test-support.ts";
-import { storyMember } from "@/story-app.test-support.tsx";
+import { storyChatFor, storyMember } from "@/story-app.test-support.tsx";
 import { TooltipProvider } from "@/ui/tooltip.tsx";
 import { FileStage } from "./Files.tsx";
 import { LiveDeck } from "./LiveDeck.tsx";
 import { LiveDocument } from "./LiveDocument.tsx";
 import { LiveFileStage } from "./LiveFileStage.tsx";
 import { type Editing, useJoinedDocument } from "./live-editor.tsx";
+import { type AskedBot, useAskedBot } from "./live-editor-overlays.tsx";
 
 const { api, origin } = await vi.hoisted(async () => {
 	const { fork } = await import("node:child_process");
@@ -68,7 +76,10 @@ const FORBIDDEN_FILE_ID = "0199a3a0-0000-7000-8000-0000000000f0";
 const DECK_ID = "0199a3a0-0000-7000-8000-0000000000d1";
 const DECK_OPENED_AS_DOCUMENT_ID = "0199a3a0-0000-7000-8000-0000000000d2";
 
+/** The chat a file was made in, and the automation's feed a run's file is asked about in. */
+const PLANNER_ID = "0199a3a0-0000-7000-8000-0000000001b1";
 const CHAT_ID = "0199a3a0-0000-7000-8000-0000000000c1";
+const FEED_ID = "0199a3a0-0000-7000-8000-0000000000c2";
 
 const SAM: Editing = {
 	id: "0199a3a0-0000-7000-8000-0000000000f9",
@@ -92,10 +103,12 @@ function LiveDocumentOn({
 	fileId,
 	title = "Launch plan",
 	as = SAM,
+	bot,
 }: {
 	fileId: string;
 	title?: string;
 	as?: Editing;
+	bot?: AskedBot;
 }) {
 	const joined = useJoinedDocument({ id: fileId, kind: "markdown" }, as.id);
 	if (joined?.state !== "open") return null;
@@ -104,6 +117,7 @@ function LiveDocumentOn({
 			joined={joined}
 			title={title}
 			as={as}
+			bot={bot}
 			presenceSlot={document.body}
 			statusSlot={null}
 		/>
@@ -118,8 +132,8 @@ function renderEditor(props: Parameters<typeof LiveDocumentOn>[0]) {
 	);
 }
 
-async function editing(fileId: string) {
-	const view = renderEditor({ fileId });
+async function editing(fileId: string, bot?: AskedBot) {
+	const view = renderEditor({ fileId, bot });
 	expect(await screen.findByRole("heading", { name: "Launch plan" })).toBeDefined();
 	return view;
 }
@@ -132,7 +146,7 @@ async function markdownOf(fileId: string) {
 }
 
 /** What the stand-in API answers when asked `ask` about `fileId` (see the stand-in). */
-async function answerTo(fileId: string, ask: "count blocks" | "count refusals") {
+async function answerTo(fileId: string, ask: "count blocks" | "count refusals" | "edit requests") {
 	const answer = new Promise((resolve) => api.once("message", resolve));
 	api.send({ fileId, ask });
 	return await answer;
@@ -154,7 +168,10 @@ function positionOf(editor: Editor, words: string): number {
 
 describe("a document being edited live", () => {
 	it("shows the document, then a bot's change to it and the bot's name as it lands", async () => {
-		renderEditor({ fileId: FILE_ID });
+		renderEditor({
+			fileId: FILE_ID,
+			bot: { id: PLANNER_ID, name: "Planner", handle: "planner", chatId: CHAT_ID },
+		});
 
 		expect(await screen.findByRole("heading", { name: "Launch plan" })).toBeDefined();
 		expect(screen.getByText("Ship on Friday.")).toBeDefined();
@@ -243,6 +260,7 @@ function LiveDeckOn({ fileId }: { fileId: string }) {
 			joined={joined}
 			title="Launch review"
 			as={SAM}
+			bot={undefined}
 			onPresent={ignore}
 			presenceSlot={document.body}
 			statusSlot={null}
@@ -287,6 +305,19 @@ describe("a deck being edited live", () => {
 	});
 });
 
+async function openRequest(words: string, bot: { name: string }) {
+	const editor = editorOf(screen.getByText(words, { exact: false }));
+	const start = positionOf(editor, words);
+	editor
+		.chain()
+		.focus()
+		.setTextSelection({ from: start, to: start + words.length })
+		.run();
+	const menu = await screen.findByRole("toolbar", { name: "Selected text" });
+	fireEvent.click(within(menu).getByRole("button", { name: "Edit with bot" }));
+	return await screen.findByRole("textbox", { name: `What ${bot.name} should change` });
+}
+
 describe("the live document stage", () => {
 	const at = "2026-09-18T08:00:00.000Z";
 	const file: WrittenFile & { kind: "markdown" } = {
@@ -308,9 +339,25 @@ describe("the live document stage", () => {
 
 	beforeEach(() => {
 		vi.spyOn(client.api.workspaces, "list").mockReturnValue(Effect.succeed([]));
+		vi.spyOn(client.api.chats, "get").mockReturnValue(
+			Effect.succeed(chatDetails({ rootChatId: CHAT_ID, botIds: [growthDesk.id] })),
+		);
 	});
 
-	function openStage(fileId: string) {
+	function openStage(
+		fileId: string,
+		{
+			onClose = () => {},
+			chatId = CHAT_ID,
+			lastEditChatId,
+			besideChatId,
+		}: {
+			onClose?: () => void;
+			chatId?: string | null;
+			lastEditChatId?: string;
+			besideChatId?: string;
+		} = {},
+	) {
 		return render(
 			<TooltipProvider>
 				<InRoute>
@@ -319,12 +366,13 @@ describe("the live document stage", () => {
 					>
 						<LiveFileStage
 							owner={{ bot: growthDesk }}
-							file={{ ...file, id: fileId }}
+							file={{ ...file, id: fileId, chatId, lastEditChatId }}
+							besideChatId={besideChatId}
 							as={SAM}
 							versions={[file.shownVersion]}
 							now={new Date(at)}
 							onVersionChange={() => {}}
-							onClose={() => {}}
+							onClose={onClose}
 							deletion={undefined}
 						/>
 					</SessionContext>
@@ -332,26 +380,126 @@ describe("the live document stage", () => {
 			</TooltipProvider>,
 		);
 	}
-	it("shows a viewer the live document without offering edits", async () => {
-		openStage("0199a3a0-0000-7000-8000-0000000000f1");
+	it("shows a viewer the live document and its chat without offering edits", async () => {
+		vi.spyOn(client.events, "chat").mockReturnValue({
+			close() {},
+			async *[Symbol.asyncIterator]() {
+				yield* [];
+			},
+		});
+		openStage("0199a3a0-0000-7000-8000-0000000000f1", { chatId: null, lastEditChatId: CHAT_ID });
 		const editor = editorOf(await screen.findByText("Ship on Friday."));
 		expect(editor.isEditable).toBe(false);
 		expect(screen.getByText("View only")).toBeDefined();
 		expect(screen.queryByRole("button", { name: "Editing" })).toBeNull();
 		expect(screen.queryByText("Ship on Friday, as version 2 has it.")).toBeNull();
+		fireEvent.click(screen.getByRole("button", { name: "Chat" }));
+		const chat = within(await screen.findByRole("complementary", { name: "File chat" }));
+		expect(await chat.findByRole("heading", { name: "Launch" })).toBeDefined();
+		expect(chat.queryByRole("textbox")).toBeNull();
+		expect(chat.queryByRole("button", { name: "Send message" })).toBeNull();
+	});
+
+	it("consumes Escape in the edit form before the stage handles it", async () => {
+		const close = vi.fn();
+		openStage("0199a3a0-0000-7000-8000-0000000000b5", { onClose: close });
+		const editor = editorOf(await screen.findByText("Ship on Friday."));
+		const from = positionOf(editor, "Friday");
+		editor
+			.chain()
+			.focus()
+			.setTextSelection({ from, to: from + "Friday".length })
+			.run();
+		const menu = await screen.findByRole("toolbar", { name: "Selected text" });
+		fireEvent.click(within(menu).getByRole("button", { name: "Edit with bot" }));
+		const field = await screen.findByRole("textbox", { name: "What Planner should change" });
+		fireEvent.keyDown(field, { key: "Escape" });
+		expect(close).not.toHaveBeenCalled();
+		expect(field.isConnected).toBe(false);
+		fireEvent.keyDown(editor.view.dom, { key: "Escape" });
+		expect(close).toHaveBeenCalledOnce();
 	});
 
 	it("waits for the live content and falls back to the saved version if the server refuses the member", async () => {
 		const closed = vi.spyOn(HocuspocusProvider.prototype, "onClose");
 		openStage(file.id);
-		await waitFor(() => {
-			expect(screen.getByText("Opening editor")).toBeDefined();
-			expect(screen.queryByText("Ship on Friday, as version 2 has it.")).toBeNull();
-			expect(document.querySelector("[contenteditable]")).toBeNull();
-		});
+		expect(await screen.findByText("Opening editor")).toBeDefined();
+		expect(screen.queryByText("Ship on Friday, as version 2 has it.")).toBeNull();
+		expect(document.querySelector("[contenteditable]")).toBeNull();
 		await waitFor(() => expect(closed).toHaveBeenCalled());
 		expect(await screen.findByRole("button", { name: "Version 2 of 2" })).toBeDefined();
 		expect(screen.getByText("Ship on Friday, as version 2 has it.")).toBeDefined();
+	});
+
+	it("sends a restored phone draft to its original chat after the file is reopened from another chat", async () => {
+		const sent = vi
+			.spyOn(client.api.files, "requestEdit")
+			.mockReturnValue(Effect.succeed({ id: "request", chatId: CHAT_ID } as Message));
+		vi.spyOn(client.api.events, "reportTyping").mockReturnValue(Effect.void);
+		const fileId = "0199a3a0-0000-7000-8000-0000000000e5";
+		const stage = openStage(fileId, {
+			chatId: null,
+			besideChatId: CHAT_ID,
+			lastEditChatId: FEED_ID,
+		});
+		fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
+		const name = `Message ${growthDesk.name} about this file`;
+		const composer = await screen.findByRole("textbox", { name });
+		composer.textContent = "Shorten the introduction";
+		fireEvent.input(composer);
+		stage.unmount();
+		openStage(fileId, { chatId: null, besideChatId: FEED_ID, lastEditChatId: FEED_ID });
+		fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
+		expect(screen.getByRole("textbox", { name }).textContent).toBe("Shorten the introduction");
+		const send = screen.getByRole("button", { name: "Send message" });
+		await waitFor(() => expect(send).toHaveProperty("disabled", false));
+		fireEvent.click(send);
+		await waitFor(() =>
+			expect(sent.mock.calls[0]?.[0].payload).toMatchObject({
+				chatId: CHAT_ID,
+				instruction: "Shorten the introduction",
+			}),
+		);
+	});
+
+	it("waits for the panel's first chat before sending a second request from selected text", async () => {
+		const first = Promise.withResolvers<Message>();
+		const sent = vi
+			.spyOn(client.api.files, "requestEdit")
+			.mockReturnValueOnce(Effect.promise(() => first.promise))
+			.mockReturnValue(Effect.succeed({ id: "second", chatId: CHAT_ID } as Message));
+		vi.spyOn(client.events, "chat").mockReturnValue({
+			close() {},
+			async *[Symbol.asyncIterator]() {
+				yield* [];
+			},
+		});
+		openStage("0199a3a0-0000-7000-8000-0000000000e6", { chatId: null });
+		fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
+		const composer = screen.getByRole("textbox", {
+			name: `Message ${growthDesk.name} about this file`,
+		});
+		composer.textContent = "Review the plan";
+		fireEvent.input(composer);
+		fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+		await waitFor(() => expect(sent.mock.calls[0]?.[0].payload.chatId).toBeNull());
+		const field = await openRequest("Friday", growthDesk);
+		fireEvent.change(field, { target: { value: "Move to Monday" } });
+		expect(screen.getByRole("button", { name: "Start chat and send" })).toHaveProperty(
+			"disabled",
+			true,
+		);
+		fireEvent.keyDown(field, { key: "Enter" });
+		expect(sent).toHaveBeenCalledTimes(1);
+
+		await act(async () => first.resolve({ id: "first", chatId: CHAT_ID } as Message));
+		fireEvent.click(await screen.findByRole("button", { name: "Send" }));
+		await waitFor(() =>
+			expect(sent.mock.calls[1]?.[0].payload).toMatchObject({
+				chatId: CHAT_ID,
+				instruction: "Move to Monday",
+			}),
+		);
 	});
 
 	it("keeps the open editor through a failed refresh and closes it when access is lost", async () => {
@@ -392,6 +540,335 @@ describe("the live document stage", () => {
 		expect(editor.isDestroyed).toBe(true);
 	});
 });
+
+describe("asking a bot for an edit from inside the document", () => {
+	let sent: MockInstance<typeof client.api.files.requestEdit>;
+	beforeEach(() => {
+		sent = vi.spyOn(client.api.files, "requestEdit").mockImplementation(({ params, payload }) =>
+			Effect.promise(async () => {
+				const recorded = new Promise((resolve) => api.once("message", resolve));
+				api.send({
+					fileId: params.fileId,
+					ask: "record request",
+					messageId: MESSAGE_ID,
+					instruction: payload.instruction,
+				});
+				await recorded;
+				return { id: MESSAGE_ID, chatId: payload.chatId ?? CHAT_ID } as Message;
+			}),
+		);
+	});
+	const MESSAGE_ID = "0199a3a0-0000-7000-8000-0000000000e1";
+
+	/** The one message sent, as the API was asked to post it. */
+	function sentRequest() {
+		expect(sent).toHaveBeenCalledTimes(1);
+		const [request] = sent.mock.calls[0] ?? [];
+		if (!request) throw new Error("No message was sent");
+		return request;
+	}
+
+	async function askAbout(words: string, bot: AskedBot, instruction: string) {
+		const field = await openRequest(words, bot);
+		fireEvent.change(field, { target: { value: instruction } });
+		fireEvent.keyDown(field, { key: "Enter" });
+	}
+
+	it("sends the instruction and an explicit recipient together and displays the shared request", async () => {
+		const fileIdAsked = "0199a3a0-0000-7000-8000-0000000000a1";
+		const planner: AskedBot = {
+			id: PLANNER_ID,
+			name: "Planner",
+			handle: "planner",
+			chatId: FEED_ID,
+		};
+		const opened = await editing(fileIdAsked, planner);
+
+		await askAbout("Friday", planner, "Make it Monday");
+
+		expect(await screen.findByRole("group", { name: "Planner is working" })).toBeDefined();
+		const { params, payload } = sentRequest();
+		expect(params.fileId).toBe(fileIdAsked);
+		expect(payload).toMatchObject({
+			chatId: FEED_ID,
+			botId: PLANNER_ID,
+			instruction: "Make it Monday",
+		});
+		expect(payload.message).toBe(
+			[
+				`@planner Please edit the document "Launch plan" (file ${fileIdAsked}).`,
+				'Where: under the heading "Launch plan".',
+				"The text I selected:\n\n> Friday",
+				"The paragraph it is in:\n\n> Ship on Friday.",
+				"What to change: Make it Monday",
+				"Make the change with file_edit. It will be shown to me in the document as a suggestion to accept or undo.",
+			].join("\n\n"),
+		);
+		opened.unmount();
+		await editing(fileIdAsked, planner);
+		const restored = await screen.findByRole("group", { name: "Planner is working" });
+		fireEvent.click(within(restored).getByRole("button", { name: "Stop waiting" }));
+		await waitFor(async () =>
+			expect(await answerTo(fileIdAsked, "edit requests")).toMatchObject({
+				requests: { [MESSAGE_ID]: { answered: true } },
+			}),
+		);
+	});
+
+	it("keeps incidental mentions in selected text and addresses only the chosen bot", async () => {
+		const fileId = "0199a3a0-0000-7000-8000-0000000000a6";
+		const planner = { id: PLANNER_ID, name: "Planner", handle: "planner", chatId: CHAT_ID };
+		await editing(fileId, planner);
+		const editor = editorOf(screen.getByText("Ship on Friday."));
+		editor.commands.setContent("<p>Ask @reviewer about Friday.</p>");
+		await askAbout("@reviewer", planner, "Change the name");
+		await screen.findByRole("group", { name: "Planner is working" });
+		expect(sentRequest().payload).toMatchObject({
+			botId: PLANNER_ID,
+			message: expect.stringContaining("> @reviewer"),
+		});
+	});
+
+	it("chooses the destination chat when sending an edit request from a project file", async () => {
+		const bot = {
+			id: PLANNER_ID,
+			name: "Planner",
+			handle: undefined,
+			projectName: "Marketing",
+			chatId: null,
+			onPosted: vi.fn(),
+			chats: [
+				listedChat({ ...storyChatFor(growthDesk), id: CHAT_ID, title: "Planning" }),
+				listedChat({ ...storyChatFor(growthDesk), id: FEED_ID, title: "Release" }),
+			],
+		};
+		await editing("0199a3a0-0000-7000-8000-0000000000bc", bot);
+		expect(screen.queryByRole("combobox", { name: "Post in" })).toBeNull();
+		const field = await openRequest("Friday", bot);
+		fireEvent.change(field, { target: { value: "Move to Monday" } });
+		fireEvent.change(screen.getByRole("combobox", { name: "Post in" }), {
+			target: { value: FEED_ID },
+		});
+		fireEvent.keyDown(field, { key: "Enter" });
+		await screen.findByRole("group", { name: "Planner is working" });
+		expect(sentRequest().payload).toMatchObject({
+			chatId: FEED_ID,
+			botId: PLANNER_ID,
+			instruction: "Move to Monday",
+		});
+	});
+
+	it("starts a chat on send and keeps the project file open for the suggestion", async () => {
+		const bot = {
+			id: PLANNER_ID,
+			name: "Planner",
+			handle: undefined,
+			projectName: "Marketing",
+			chats: [],
+			chatId: null,
+			onPosted: vi.fn(),
+		};
+		await editing("0199a3a0-0000-7000-8000-0000000000bd", bot);
+		const field = await openRequest("Friday", bot);
+		expect(screen.getByText("Sending starts a chat in Marketing.")).toBeDefined();
+		expect(sent).not.toHaveBeenCalled();
+		fireEvent.change(field, { target: { value: "Move to Monday" } });
+		fireEvent.click(screen.getByRole("button", { name: "Start chat and send" }));
+		await screen.findByRole("group", { name: "Planner is working" });
+		expect(sentRequest().payload).toMatchObject({
+			chatId: null,
+			botId: PLANNER_ID,
+			instruction: "Move to Monday",
+		});
+		await waitFor(() => expect(bot.onPosted).toHaveBeenCalledOnce());
+	});
+
+	it("omits oversized surrounding context and refuses an oversized selection before sending", async () => {
+		const fileId = "0199a3a0-0000-7000-8000-0000000000a7";
+		const planner = { id: PLANNER_ID, name: "Planner", handle: "planner", chatId: CHAT_ID };
+		await editing(fileId, planner);
+		const editor = editorOf(screen.getByText("Ship on Friday."));
+		const long = "x".repeat(MESSAGE_MAX_LENGTH);
+		editor.commands.setContent(`<p>Friday ${long}</p>`);
+		await askAbout(long, planner, "Rewrite");
+		expect(await screen.findByRole("alert")).toHaveProperty(
+			"textContent",
+			expect.stringContaining("Shorten your selection or instruction"),
+		);
+		expect(sent).not.toHaveBeenCalled();
+		fireEvent.keyDown(screen.getByRole("textbox", { name: "What Planner should change" }), {
+			key: "Escape",
+		});
+		await askAbout("Friday", planner, "Rewrite");
+		await screen.findByRole("group", { name: "Planner is working" });
+		expect(sentRequest().payload.message).toContain("> Friday");
+		expect(sentRequest().payload.message.length).toBeLessThanOrEqual(MESSAGE_MAX_LENGTH);
+	});
+
+	it("mentions nobody when the bot that answers is the one the chat's floor picks", async () => {
+		const fileIdAsked = "0199a3a0-0000-7000-8000-0000000000a2";
+		const lead: AskedBot = {
+			id: growthDesk.id,
+			name: "Growth Desk",
+			handle: undefined,
+			chatId: CHAT_ID,
+		};
+		await editing(fileIdAsked, lead);
+
+		await askAbout("Friday", lead, "Make it Monday");
+
+		await waitFor(() => expect(sent).toHaveBeenCalledOnce());
+		const { params, payload } = sentRequest();
+		expect(params.fileId).toBe(fileIdAsked);
+		expect(payload).toMatchObject({ chatId: CHAT_ID, botId: growthDesk.id });
+		expect(payload.message).toMatch(/^Please edit the document "Launch plan"/);
+	});
+
+	it("keeps a newer draft open when an earlier submission fails", async () => {
+		const result = Promise.withResolvers<Message>();
+		sent.mockImplementationOnce(() => Effect.promise(() => result.promise));
+		const planner = { id: PLANNER_ID, name: "Planner", handle: "planner", chatId: CHAT_ID };
+		await editing("0199a3a0-0000-7000-8000-0000000000a5", planner);
+		await askAbout("Friday", planner, "Make it Monday");
+		const field = await openRequest("Ship", planner);
+		fireEvent.change(field, { target: { value: "Use a stronger verb" } });
+		result.reject(new Error("Response lost"));
+		await screen.findByRole("button", { name: "Retry" });
+		expect(screen.getByRole("textbox", { name: "What Planner should change" })).toHaveProperty(
+			"value",
+			"Use a stronger verb",
+		);
+	});
+	it("retries a lost response with the original key and payload", async () => {
+		const fileIdAsked = "0199a3a0-0000-7000-8000-0000000000a3";
+		const record = sent.getMockImplementation();
+		if (!record) throw new Error("Missing edit request handler");
+		sent.mockImplementationOnce((request) =>
+			record(request).pipe(Effect.andThen(Effect.die("Response lost"))),
+		);
+		const planner: AskedBot = {
+			id: PLANNER_ID,
+			name: "Planner",
+			handle: "planner",
+			chatId: CHAT_ID,
+		};
+		await editing(fileIdAsked, planner);
+
+		await askAbout("Friday", planner, "Make it Monday");
+
+		await screen.findByRole("alert");
+		expect(screen.getByText("Make it Monday")).toBeDefined();
+		expect(await answerTo(fileIdAsked, "edit requests")).toMatchObject({
+			requests: { [MESSAGE_ID]: { answered: false } },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+		await screen.findByRole("group", { name: "Planner is working" });
+		await waitFor(() => expect(screen.queryByRole("button", { name: "Retry" })).toBeNull());
+		expect(sent.mock.calls).toHaveLength(2);
+		expect(sent.mock.calls[1]).toEqual(sent.mock.calls[0]);
+	});
+});
+
+describe("who an edit request goes to", () => {
+	const lead = { id: growthDesk.id, name: "Growth Desk" };
+	const maker = { botId: "0199a3a0-0000-7000-8000-0000000001b1", name: "Planner" };
+
+	function askedBot(details: ChatDetails, madeBy: typeof maker | null) {
+		vi.spyOn(client.api.chats, "get").mockReturnValue(Effect.succeed(details));
+		const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+		const wrapper = ({ children }: { children: ReactNode }) => (
+			<QueryClientProvider client={queries}>{children}</QueryClientProvider>
+		);
+		return renderHook(() => useAskedBot({ chatId: CHAT_ID, madeBy, leadBot: lead }), { wrapper });
+	}
+
+	it("is the bot that made the file, mentioned, in the chat it was made in", async () => {
+		const { result } = askedBot(chatDetails({ rootChatId: CHAT_ID, botIds: [maker.botId] }), maker);
+
+		await waitFor(() =>
+			expect(result.current).toEqual({
+				id: PLANNER_ID,
+				name: "Planner",
+				handle: "planner",
+				chatId: CHAT_ID,
+			}),
+		);
+	});
+
+	it("is posted in the automation's feed for a file made in one of its runs", async () => {
+		const { result } = askedBot(chatDetails({ rootChatId: FEED_ID, botIds: [maker.botId] }), maker);
+
+		await waitFor(() => expect(result.current?.chatId).toBe(FEED_ID));
+	});
+
+	it("is the lead bot, mentioning nobody, once the bot that made the file is gone from the project", async () => {
+		const { result } = askedBot(chatDetails({ rootChatId: CHAT_ID, botIds: [] }), maker);
+
+		await waitFor(() =>
+			expect(result.current).toEqual({
+				id: growthDesk.id,
+				name: "Growth Desk",
+				handle: undefined,
+				chatId: CHAT_ID,
+			}),
+		);
+	});
+
+	it("is the lead bot, mentioning nobody, once the bot that made the file is deleted", async () => {
+		const { result } = askedBot(chatDetails({ rootChatId: CHAT_ID, botIds: [maker.botId] }), null);
+
+		await waitFor(() =>
+			expect(result.current).toEqual({
+				id: growthDesk.id,
+				name: "Growth Desk",
+				handle: undefined,
+				chatId: CHAT_ID,
+			}),
+		);
+	});
+});
+
+/** A chat as the API reads it, in the project of `botIds`' bots, its root `rootChatId`. */
+function chatDetails({
+	rootChatId,
+	botIds,
+}: {
+	rootChatId: string;
+	botIds: string[];
+}): ChatDetails {
+	const at = "2026-09-18T08:00:00.000Z";
+	return {
+		chat: {
+			id: CHAT_ID,
+			workspaceId: "0199a3a0-0000-7000-8000-000000000001",
+			projectId: "0199a3a0-0000-7000-8000-0000000000b1",
+			botId: null,
+			rootChatId,
+			kind: "project_chat",
+			title: "Launch",
+			working: false,
+			resolvedAt: null,
+			createdAt: at,
+			updatedAt: at,
+		},
+		automationRun: null,
+		participants: [],
+		projectBots: botIds.map((id) => ({
+			kind: "bot",
+			id,
+			name: "Planner",
+			handle: "planner",
+			color: "green",
+			eyes: "pill",
+			shape: "circle",
+		})),
+		membersReachingProject: [],
+		messages: [],
+		olderMessagesCursor: null,
+		queuedSince: null,
+		reads: [],
+	};
+}
 
 describe("links in the document", () => {
 	const PLAN = "https://example.com/plan?from=doc";

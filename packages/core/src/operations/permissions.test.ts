@@ -721,6 +721,16 @@ const rows: {
 		input: async (fixture) => ({ fileId: (await fresh.writtenFile(fixture)).fileId }),
 		outcomes: readsJ,
 	},
+	"files.requestEdit": {
+		input: async (fixture) => ({
+			...(await fresh.writtenFile(fixture)),
+			botId: fixture.a.pub.id,
+			retryKey: crypto.randomUUID(),
+			instruction: "Change the plan",
+			message: "Change the plan",
+		}),
+		outcomes: { ...memberInJ, viewer: "ActionForbidden" },
+	},
 	"files.image": {
 		input: async (fixture) => ({
 			fileId: (await fresh.writtenFile(fixture)).fileId,

@@ -22,6 +22,38 @@ export function useChatDraft(
 	return [draft, setDraft];
 }
 
+const fileDraftSchema = Schema.Struct({
+	text: Schema.String,
+	chatId: Schema.NullOr(Schema.String),
+});
+
+const readFileDraft = Schema.decodeUnknownOption(Schema.fromJsonString(fileDraftSchema));
+
+export function useFileChatDraft(memberId: string, fileId: string, defaultChatId: string | null) {
+	const key = `sugabots-file-chat-draft:${memberId}:${fileId}`;
+	const [state, setState] = useState(() =>
+		Option.getOrElse(readFileDraft(read(key)), () => ({ text: "", chatId: undefined }) as const),
+	);
+	const chatId = state.chatId === undefined ? defaultChatId : state.chatId;
+	useEffect(() => {
+		write(key, state.text.trim() ? JSON.stringify(state) : "");
+	}, [key, state]);
+	function setDraft(update: SetStateAction<string>) {
+		setState((current) => {
+			const text = typeof update === "function" ? update(current.text) : update;
+			if (text === current.text) return current;
+			return { text, chatId: current.chatId === undefined ? defaultChatId : current.chatId };
+		});
+	}
+	function chooseChat(id: string | null) {
+		setState((current) => ({ ...current, chatId: id }));
+	}
+	function followPostedChat(id: string) {
+		setState((current) => (current.text.trim() ? current : { ...current, chatId: id }));
+	}
+	return { draft: state.text, setDraft, chatId, chooseChat, followPostedChat };
+}
+
 /**
  * The message the unsent draft in the same chat answers, kept beside it as
  * `useChatDraft` keeps the draft. A stored value that no longer reads as a

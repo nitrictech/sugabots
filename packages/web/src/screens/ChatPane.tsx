@@ -188,7 +188,7 @@ export function ChatPane({
 
 	return (
 		// Not positioned on a phone, so a sidebar there covers the chat's header as well as the chat.
-		<div className="flex min-h-0 min-w-0 flex-1 md:relative">
+		<div className="group/chat-stage flex min-h-0 min-w-0 flex-1 md:relative">
 			<div
 				ref={chatColumn}
 				style={
@@ -197,7 +197,7 @@ export function ChatPane({
 						: undefined
 				}
 				className={cn(
-					"relative flex min-w-0 flex-1 flex-col",
+					"relative flex min-w-0 flex-1 flex-col group-has-[[data-file-chat]]/chat-stage:hidden",
 					staged && "md:w-chat-pane md:flex-none md:border-border md:border-r",
 				)}
 			>

@@ -146,7 +146,7 @@ export const deckOf = (html: string): Node => deckFromHtml(html, readHtml);
 export const slideOf = (html: string): Node => deckOf(html).child(0);
 
 /**
- * `deck` with what Growth Desk suggested: the
+ * `deck` with what Growth Desk suggested in answer to an edit request: the
  * first `before` in it replaced with `after`, waiting for a member to accept
  * or undo it.
  */

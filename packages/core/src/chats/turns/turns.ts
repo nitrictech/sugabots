@@ -361,7 +361,7 @@ export const editRequestsAnsweredBy = (turnId: string) =>
 		);
 	});
 
-const editRequestsForTrigger = (
+export const editRequestsForTrigger = (
 	botId: string,
 	chatId: string,
 	triggerMessageId: string,

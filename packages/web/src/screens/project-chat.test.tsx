@@ -153,6 +153,62 @@ beforeEach(() => {
 });
 
 describe("a project's chat", () => {
+	it("opens the project deck requested in chat alongside its uploaded picture", async () => {
+		const deck = {
+			id: "0199a3a0-0000-7000-8000-000000000f01",
+			chatId: null,
+			kind: "slides" as const,
+			title: "Launch deck",
+			version: 1,
+			createdAt: at,
+			updatedAt: at,
+			createdBy: null,
+		};
+		const image = {
+			type: "file" as const,
+			id: "0199a3a0-0000-7000-8000-000000000f02",
+			name: "image.png",
+			contentType: "image/png",
+			size: 100,
+		};
+		const request = {
+			...result,
+			author: robin,
+			parts: [image],
+			fileEdit: { fileId: deck.id, instruction: "Add the image" },
+		};
+		const again = { ...request, id: "0199a3a0-0000-7000-8000-000000000f03", parts: [] };
+		client.api.chats.get.mockReturnValue(
+			Effect.succeed(projectChatDetails({ messages: [request, again] })),
+		);
+		client.api.chats.messages.mockReturnValue(
+			Effect.succeed({
+				items: [request, again].map((message) => ({ kind: "message", message })),
+				nextCursor: null,
+			}),
+		);
+		client.api.files.listInProject.mockReturnValue(
+			Effect.succeed([deck, { ...deck, id: "another-file", title: "Other deck" }]),
+		);
+		client.api.files.get.mockReturnValue(
+			Effect.succeed({
+				...deck,
+				content: "",
+				shownVersion: { number: 1, createdAt: at, author: null },
+			}),
+		);
+		client.api.files.versions.mockReturnValue(Effect.succeed([]));
+		mount(`/suga/projects/${project.slug}/${chatId}`);
+		fireEvent.click(await screen.findByRole("button", { name: "Details" }));
+		const panel = within(await screen.findByRole("complementary", { name: "Details" }));
+		expect(await panel.findByRole("link", { name: image.name })).toHaveProperty("target", "_blank");
+		const open = await panel.findByRole("button", { name: deck.title });
+		expect(panel.queryByText("Other deck")).toBeNull();
+		fireEvent.click(open);
+		await screen.findByRole("heading", { name: deck.title });
+		expect(client.api.files.get).toHaveBeenCalledWith({ params: { fileId: deck.id } });
+	});
+
 	it("shows the project's computer, which its lead bot works on whether or not it has one of its own", async () => {
 		client.api.computerProviders.access.mockReturnValue(Effect.succeed({ enabled: true }));
 		mount(`/suga/projects/${project.slug}/${chatId}`);

@@ -3,7 +3,8 @@ import { useState } from "react";
 import { expect, fn, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { Stage } from "@/shell/Stage.tsx";
-import { storyMember } from "@/story-app.test-support.tsx";
+import { growthDesk, revenue } from "@/shell/story-fixtures.test-support.ts";
+import { storyMember, storyProjectChatFor } from "@/story-app.test-support.tsx";
 import { IconTile } from "@/ui/icon-tile.tsx";
 import {
 	CHART_WORDS,
@@ -20,19 +21,28 @@ import {
 import { LiveDeck } from "./LiveDeck.tsx";
 import { useHeldLiveDocument } from "./live-document-story.test-support.ts";
 import type { Present } from "./live-editor.tsx";
+import type { AskedBot } from "./live-editor-overlays.tsx";
 
 const DECK_TITLE = "Q4 outreach plan";
 
 /**
  * The plan as its live document holds it: five slides of five layouts, one
  * of them a chart, notes under the first two, and on the second a suggestion
- * Growth Desk made.
+ * Growth Desk made in answer to an edit request.
  */
 const outreachDeck = withBotSuggestion(
 	deckOf([TITLE, GOALS, PIPELINE, membersAndBots(), QUOTE].join("")),
 	"40",
 	"60",
 );
+
+/** Growth Desk, which made the deck in the project's chat, where an edit request goes. */
+const askedBot: AskedBot = {
+	id: growthDesk.id,
+	name: growthDesk.name,
+	handle: growthDesk.handle,
+	chatId: storyProjectChatFor(revenue).id,
+};
 
 const ignore = () => {};
 
@@ -69,6 +79,7 @@ function DeckEditedLive({
 					joined={joined}
 					title={DECK_TITLE}
 					as={storyMember}
+					bot={askedBot}
 					onPresent={onPresent}
 					presenceSlot={presenceSlot}
 					statusSlot={statusSlot}

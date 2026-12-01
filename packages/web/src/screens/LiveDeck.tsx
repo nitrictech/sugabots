@@ -69,7 +69,7 @@ import {
 	useLiveEditor,
 	useOthers,
 } from "./live-editor.tsx";
-import { EditorOverlays, SuggestionCard } from "./live-editor-overlays.tsx";
+import { type Asking, EditorOverlays, SuggestionCard } from "./live-editor-overlays.tsx";
 import { SlideStrip } from "./SlideStrip.tsx";
 import { fitSlideText } from "./slide-drawing.tsx";
 import { useSlideMenu } from "./slide-menu.tsx";
@@ -134,7 +134,7 @@ function DeckView({
 	fileId,
 	title,
 	as,
-
+	bot,
 	onPresent,
 	presenceSlot,
 	statusSlot,
@@ -180,7 +180,7 @@ function DeckView({
 	// The positioned element holding the editor, and over it the outlines of the slide's boxes.
 	const stage = useRef<HTMLDivElement>(null);
 	const text = useRef<HTMLElement>(null);
-
+	const [asking, setAsking] = useState<Asking>();
 	const images = useImageAdding(editor, fileId, as.name);
 	useEffect(() => {
 		addImageTo.current = images.add;
@@ -330,7 +330,13 @@ function DeckView({
 								<SlidePager current={current} total={slides.length} onSelect={select} />
 							</div>
 							<div ref={stage} className="relative" {...slideMenu.stageProps}>
-								<LiveDocumentText editor={editor} ref={text} className="min-w-0" page={page} />
+								<LiveDocumentText
+									editor={editor}
+									ref={text}
+									className="min-w-0"
+									page={page}
+									askBoxOpen={asking !== undefined}
+								/>
 								{/* Only for a fine pointer: a touch drag is no move, and on a touch screen the outlines would take taps near a box's edge. */}
 								{boxesEditable && finePointer && deck.followed && (
 									<BoxOutlines
@@ -354,9 +360,15 @@ function DeckView({
 					{editor.isEditable && (
 						<EditorOverlays
 							editor={editor}
+							provider={provider}
 							page={page}
 							slashKeys={slashKeys}
 							editable={editable}
+							bot={bot}
+							title={title}
+							memberId={as.id}
+							asking={asking}
+							onAskingChange={setAsking}
 							blockHandle={false}
 						/>
 					)}

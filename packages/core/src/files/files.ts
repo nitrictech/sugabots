@@ -61,10 +61,12 @@ import {
 	type FileRow,
 	type FileVersionRow,
 	file,
+	fileEditRequest,
 	fileVersion,
 	member,
 	message,
 	placedChat,
+	projectChat,
 	WRITTEN_FILE_KINDS,
 } from "../database/schema.ts";
 import { Ids, isUuid } from "../ids/ids.ts";
@@ -219,7 +221,32 @@ export const make = Effect.gen(function* () {
 	const readVersion = <P, F>(reach: ReachesFile<P, F>, number?: number) =>
 		Effect.gen(function* () {
 			const found = yield* writtenFileIn(reach);
-			return yield* shownOrHidden(atVersion(found, number ?? found.file.currentVersion));
+			const shown = yield* shownOrHidden(atVersion(found, number ?? found.file.currentVersion));
+			const viewer = reach.principal.value;
+			if (
+				reach.chat !== null ||
+				viewer._tag !== "MemberSession" ||
+				!isEditedLive(shown) ||
+				shown.shownVersion.number !== shown.version
+			)
+				return shown;
+			const [last] = yield* query((db) =>
+				db
+					.select({ lastEditChatId: projectChat.chatId })
+					.from(fileEditRequest)
+					.innerJoin(message, eq(message.id, fileEditRequest.messageId))
+					.innerJoin(projectChat, eq(projectChat.chatId, message.chatId))
+					.where(
+						and(
+							eq(fileEditRequest.fileId, shown.id),
+							eq(message.authorMemberId, viewer.member),
+							eq(projectChat.projectId, reach.project.id),
+						),
+					)
+					.orderBy(desc(message.createdAt), desc(message.id))
+					.limit(1),
+			);
+			return { ...shown, ...last };
 		});
 
 	const changeFile = <P, F, X, E>(

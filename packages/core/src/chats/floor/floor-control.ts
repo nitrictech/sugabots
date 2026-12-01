@@ -35,6 +35,7 @@ export interface Interface {
 	readonly giveFloor: <P, C>(
 		committed: FloorMessage,
 		poster: ReachesChat<P, C> | undefined,
+		requestedBotId?: string,
 	) => Effect.Effect<void, BotHasNoModel>;
 	/**
 	 * Asks for the turns bots' messages give (GLOSSARY.md's "Collaboration"):
@@ -148,13 +149,18 @@ export const make = Effect.gen(function* () {
 			for (const request of asks) yield* turns.ask(request);
 		});
 
-	const giveFloor: Interface["giveFloor"] = (committed, poster) =>
+	const giveFloor: Interface["giveFloor"] = (committed, poster, requestedBotId) =>
 		operation(
 			"giveFloor",
 			transaction(
 				Effect.gen(function* () {
 					const scope = yield* query((db) => loadFloorScope(db, committed));
-					const decision = floorOf({ ...scope, content: committed.content });
+					const decision = requestedBotId
+						? {
+								kind: "turns" as const,
+								bots: [{ botId: requestedBotId, reason: "mention" as const }],
+							}
+						: floorOf({ ...scope, content: committed.content });
 					if (decision.kind !== "turns") return;
 					const modelled = new Set(
 						scope.mentionableBots.flatMap((bot) => (bot.hasModel ? [bot.id] : [])),

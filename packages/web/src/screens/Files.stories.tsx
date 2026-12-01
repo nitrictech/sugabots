@@ -15,7 +15,7 @@ import { expect, fn, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { SessionContext } from "@/lib/session.ts";
 import { chief, growthDesk, revenue } from "@/shell/story-fixtures.test-support.ts";
-import { appHandlers, storyMember } from "@/story-app.test-support.tsx";
+import { appHandlers, storyMember, storyProjectChatFor } from "@/story-app.test-support.tsx";
 import {
 	chartImageHandler,
 	DECK_FILE_ID,
@@ -316,7 +316,7 @@ export const ShareAPersonalBotsFile = meta.story({
 	},
 });
 
-/** The plan as its live document holds it, with a suggestion Growth Desk made. */
+/** The plan as its live document holds it, with a suggestion Growth Desk made in answer to an edit request. */
 const editedPlan = liveDocumentSchema(MARKDOWN_FILE_KIND).nodeFromJSON({
 	type: "doc",
 	content: [
@@ -342,10 +342,11 @@ const editedPlan = liveDocumentSchema(MARKDOWN_FILE_KIND).nodeFromJSON({
 	],
 });
 
-/** The plan at its current version, made in the project's chat. */
+/** The plan at its current version, made in the project's chat, where an edit request goes. */
 const livePlan: WrittenFile & { kind: typeof MARKDOWN_FILE_KIND } = {
 	...atVersion(plan, 3, planContent),
 	kind: MARKDOWN_FILE_KIND,
+	chatId: storyProjectChatFor(revenue).id,
 };
 
 function EditedLive({ readOnly = false }: { readOnly?: boolean }) {
@@ -399,7 +400,7 @@ export const DocumentEditedLive = meta.story({
 	},
 });
 
-/** A viewer can follow live changes and read the document's version history. */
+/** A viewer follows the live document and can read the chat where it was created. */
 export const DocumentViewedLive = meta.story({
 	render: () => <EditedLive readOnly />,
 	play: async ({ canvas, userEvent }) => {
@@ -407,6 +408,7 @@ export const DocumentViewedLive = meta.story({
 		await expect(
 			canvas.getByLabelText(plan.title, { selector: "[contenteditable]" }),
 		).toHaveAttribute("contenteditable", "false");
+		await expect(canvas.queryByRole("button", { name: "Send message" })).toBeNull();
 		await userEvent.click(canvas.getByRole("button", { name: "More" }));
 		await waitFor(() =>
 			expect(screen.getByRole("menuitem", { name: "Version history" })).toBeVisible(),
@@ -428,10 +430,11 @@ export const DocumentEditedLiveOnAPhone = meta.story({
 	},
 });
 
-/** The review at its current version, made in the project's chat. */
+/** The review at its current version, made in the project's chat, where an edit request goes. */
 const liveReview: WrittenFile & { kind: "slides" } = {
 	...atVersion(deck, 2, deckContent),
 	kind: "slides",
+	chatId: storyProjectChatFor(revenue).id,
 };
 
 const reviewDeck = deckOf(deckContent);

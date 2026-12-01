@@ -56,7 +56,8 @@ import {
 	XmlText,
 } from "yjs";
 import { BlobStore } from "../../blob-store/blob-store.ts";
-import { editRequestsAnsweredBy } from "../../chats/turns/turns.ts";
+import type { ChatEvent } from "../../chats/events.ts";
+import { editRequestsAnsweredBy, editRequestsForTrigger } from "../../chats/turns/turns.ts";
 import {
 	afterCommit,
 	type Database,
@@ -64,12 +65,13 @@ import {
 	serviceOperations,
 	transaction,
 } from "../../database/database.ts";
-import { bot, file, fileLiveState, fileVersion } from "../../database/schema.ts";
+import type { DomainEvents } from "../../database/events/domain-events.ts";
+import { bot, file, fileEditRequest, fileLiveState, fileVersion } from "../../database/schema.ts";
 import { Ids, isUuid } from "../../ids/ids.ts";
 import type { Principal } from "../../principal.ts";
 import type { Approved } from "../../proofs/approved.ts";
 import type { CanChangeFile } from "../../proofs/can-change-file.ts";
-import { mayEditFile } from "../../proofs/can-edit-file.ts";
+import { type CanEditFile, mayEditFile } from "../../proofs/can-edit-file.ts";
 import { proveIsMember } from "../../proofs/is-member.ts";
 import type { ReachesFile } from "../../proofs/reaches-file.ts";
 import { processLayer, Tier } from "../../tiers.ts";
@@ -104,6 +106,13 @@ import {
 export interface Interface {
 	/** Publishes the new name to connected editors once the file write commits. */
 	readonly notifyNameChanged: (fileId: string, title: string) => Effect.Effect<void>;
+	readonly showEditRequest: <P, F>(
+		edit: CanEditFile<P, F>,
+		messageId: string,
+		botId: string,
+		instruction: string,
+	) => Effect.Effect<void, ResourceHidden | DeckHtmlUnreadable>;
+	readonly settleEditRequests: DomainEvents.Handler<ChatEvent>;
 	/**
 	 * Joins a member to the live document they reach, read-only unless they may change it,
 	 * from an editor built for `builtFor`, which starts from the file's last
@@ -194,6 +203,7 @@ export const make = Effect.gen(function* () {
 				.select({
 					id: file.id,
 					name: file.name,
+					projectId: file.projectId,
 					nameFromHeading: file.nameFromHeading,
 					kind: file.kind,
 				})
@@ -240,7 +250,11 @@ export const make = Effect.gen(function* () {
 				const copy = yield* snapshot(id);
 				if (!copy) return;
 				applyUpdate(copy, encodeStateAsUpdate(document));
-				yield* save(id, encodeStateAsUpdate(copy));
+				if (row.projectId && (yield* removeDeletedRequests(id, copy))) {
+					yield* publish(id, copy);
+				} else {
+					yield* save(id, encodeStateAsUpdate(copy));
+				}
 				if (row.nameFromHeading && isEditedLive(row)) {
 					const reading = read(copy, row.kind);
 					if (reading.outcome === "whole") {
@@ -399,6 +413,61 @@ export const make = Effect.gen(function* () {
 
 	return Service.of({
 		notifyNameChanged,
+		showEditRequest: (edit, messageId, botId, instruction) =>
+			operation(
+				"showEditRequest",
+				transaction(
+					Effect.gen(function* () {
+						const found = yield* lockLiveFile(edit.reach.file.value);
+						let document = yield* snapshot(found.id);
+						if (!document) {
+							document = new Doc();
+							prosemirrorToYXmlFragment(yield* lastVersionOpened(found), fragmentOf(document));
+						}
+						const requests = document.getMap<EditRequest>(LIVE_DOCUMENT_EDIT_REQUESTS);
+						if (requests.has(messageId)) return;
+						const [author] = yield* query((db) =>
+							db.select({ name: bot.name }).from(bot).where(eq(bot.id, botId)),
+						);
+						if (!author) return yield* new ResourceHidden({ resource: "bot" });
+						writeEditRequest(requests, messageId, {
+							instruction,
+							bot: author.name,
+							answered: false,
+						});
+						yield* publish(found.id, document);
+					}),
+				),
+			),
+		settleEditRequests: (events) =>
+			operation(
+				"settleEditRequests",
+				Effect.gen(function* () {
+					for (const event of events) {
+						const ended =
+							event._tag === "TurnCompleted" ||
+							event._tag === "TurnInterrupted" ||
+							event._tag === "TurnStayedSilent" ||
+							(event._tag === "TurnFailed" && !event.willRetry);
+						const requests = ended
+							? yield* editRequestsAnsweredBy(event.turnId)
+							: event._tag === "TurnAbandoned"
+								? yield* editRequestsForTrigger(
+										event.botId,
+										event.chatId,
+										event.triggerMessageId,
+										[],
+									)
+								: [];
+						for (const { fileId, messageId } of requests) {
+							if (!(yield* lockFile(fileId)).length) continue;
+							const document = yield* snapshot(fileId);
+							if (document && markAnswered(document, [messageId])) yield* publish(fileId, document);
+						}
+					}
+				}),
+			),
+
 		join: (reach, builtFor, outgoing) =>
 			operation(
 				"join",
@@ -410,7 +479,14 @@ export const make = Effect.gen(function* () {
 							// An incompatible editor would delete content outside its schema during sync.
 							if (builtFor?.schema !== LIVE_DOCUMENT_SCHEMA || builtFor.kind !== row.kind)
 								return yield* new LiveEditorRefused();
-							if (yield* stored(row.id)) return row.id;
+							// A project file survives deletion of the chat that held its edit request.
+							if (row.projectId) {
+								const copy = yield* snapshot(row.id);
+								if (copy) {
+									if (yield* removeDeletedRequests(row.id, copy)) yield* publish(row.id, copy);
+									return row.id;
+								}
+							} else if (yield* stored(row.id)) return row.id;
 							const seed = new Doc();
 							prosemirrorToYXmlFragment(yield* lastVersionOpened(row), fragmentOf(seed));
 							yield* save(row.id, encodeStateAsUpdate(seed));
@@ -505,14 +581,34 @@ export const layerNoDeps = processLayer(Layer.effect(Service, make));
 /** Needs only the database, the blob store and ids, which the server provides. */
 export const layer = layerNoDeps;
 
+const removeDeletedRequests = (fileId: string, document: Doc) =>
+	Effect.gen(function* () {
+		const entries = document.getMap<EditRequest>(LIVE_DOCUMENT_EDIT_REQUESTS);
+		const waiting = [...entries].filter(([, request]) => request?.answered === false);
+		if (!waiting.length) return false;
+		const rows = yield* query((db) =>
+			db
+				.select({ id: fileEditRequest.messageId })
+				.from(fileEditRequest)
+				.where(eq(fileEditRequest.fileId, fileId)),
+		);
+		const existing = new Set(rows.map(({ id }) => id));
+		const removed = waiting.filter(([id]) => !existing.has(id));
+		for (const [id] of removed) entries.delete(id);
+		return removed.length > 0;
+	});
+
 function markAnswered(document: Doc, ids: readonly string[]) {
+	let changed = false;
 	const entries = document.getMap<EditRequest>(LIVE_DOCUMENT_EDIT_REQUESTS);
 	for (const id of ids) {
 		const entry = editRequestIn(id, entries.get(id));
 		if (entry && !entry.answered) {
 			writeEditRequest(entries, id, { ...entry, answered: true });
+			changed = true;
 		}
 	}
+	return changed;
 }
 
 /** Where a live document's bytes for a member go. */

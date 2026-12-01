@@ -1,14 +1,22 @@
-import type { ChatDetails, CurrentUser, FilePart, Message } from "@sugabots/contracts";
+import {
+	type ChatDetails,
+	type CurrentUser,
+	isMessageFile,
+	type ListedFile,
+	type Message,
+} from "@sugabots/contracts";
 import { useLocation } from "@tanstack/react-router";
 import { chatFileUrl } from "@/lib/chat-files.ts";
 import { type ChatLocation, placeBot } from "@/lib/chats.ts";
-import { useLeadBot } from "@/lib/resource-owner.tsx";
+import { useFiles } from "@/lib/files.ts";
+import { resourceProjectId, useLeadBot } from "@/lib/resource-owner.tsx";
 import { useLeave } from "@/ui/back-button.tsx";
 import { AutomationPanel } from "./AutomationPanel.tsx";
 import { AutomationsStage, type AutomationsView } from "./AutomationsStage.tsx";
 import type { ChatPlace } from "./ChatHeader.tsx";
 import { DesktopStage } from "./DesktopViewer.tsx";
 import { type ChatContents, DetailsPanel, ProjectDetails } from "./DetailsPanel.tsx";
+import { writtenIn } from "./FileCards.tsx";
 import { FileStage } from "./Files.tsx";
 import type { ProjectChatToChange } from "./ProjectChatMenu.tsx";
 import type { Staged, StagedChange } from "./staged.ts";
@@ -49,11 +57,19 @@ export function ChatBeside({
 	const { pathname } = useLocation();
 	const bot = placeBot(owner);
 	const lead = useLeadBot(owner);
+	const detailsOpen = !staged && place.kind === "own" && place.detailsOpen && !details.automation;
+	const projectFiles = useFiles(resourceProjectId(owner), detailsOpen);
 	const closeStage = () => onStagedChange(undefined);
 
 	if (staged?.kind === "file") {
 		return (
 			<FileStage
+				besideChatId={
+					(details.chat.kind === "project_chat" || details.chat.kind === "automation_feed") &&
+					details.chat.projectId === resourceProjectId(owner)
+						? chatId
+						: undefined
+				}
 				owner={owner}
 				fileId={staged.fileId}
 				version={staged.version}
@@ -87,13 +103,6 @@ export function ChatBeside({
 	}
 	if (place.kind !== "own" || !place.detailsOpen) return null;
 	const closeDetails = () => place.onDetailsChange(false);
-	const contents: ChatContents = {
-		participants: details.participants,
-		files: shownMessages.flatMap((message) =>
-			message.parts.filter((part): part is FilePart => part.type === "file"),
-		),
-		buildFileUrl: (fileId) => chatFileUrl(chatId, fileId),
-	};
 	// A project's automation's feed is set up beside it, as a bot's is.
 	if (details.automation) {
 		return (
@@ -105,6 +114,12 @@ export function ChatBeside({
 			/>
 		);
 	}
+	const contents: ChatContents = {
+		participants: details.participants,
+		files: filesInChat(shownMessages, projectFiles.data ?? [], chatId),
+		openWrittenFile: (fileId) => onStagedChange({ kind: "file", fileId }),
+		buildFileUrl: (fileId) => chatFileUrl(chatId, fileId),
+	};
 	if ("project" in owner) {
 		return (
 			<ProjectDetails
@@ -138,4 +153,30 @@ export function ChatBeside({
 			onClose={closeDetails}
 		/>
 	);
+}
+
+/** The chat's own written files and the files its loaded messages share or ask to edit. */
+function filesInChat(
+	messages: readonly Message[],
+	projectFiles: readonly ListedFile[],
+	chatId: string,
+) {
+	const shared = new Map<string, ChatContents["files"][number]>();
+	const written = new Map(
+		projectFiles.filter((file) => !isMessageFile(file)).map((file) => [file.id, file]),
+	);
+	function includeWritten(id: string) {
+		const file = written.get(id);
+		if (!file) return;
+		shared.delete(id);
+		shared.set(id, { type: "written_file", id, name: file.title, kind: file.kind });
+	}
+	for (const file of [...written.values()].reverse())
+		if (file.chatId === chatId) includeWritten(file.id);
+	for (const message of messages) {
+		for (const part of message.parts) if (part.type === "file") shared.set(part.id, part);
+		for (const file of writtenIn(message.parts)) includeWritten(file.fileId);
+		if (message.fileEdit) includeWritten(message.fileEdit.fileId);
+	}
+	return [...shared.values()];
 }

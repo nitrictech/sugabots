@@ -150,7 +150,7 @@ const answered = "I suggested the new target in the plan. The title already read
 
 /**
  * Changes to a live document that wrote no version: one left waiting as a
- * suggestion, and one that changed nothing. Each
+ * suggestion, answering an edit request, and one that changed nothing. Each
  * says so, rather than that the file was edited or rewritten.
  */
 export const FileChangesNotWritten = meta.story({

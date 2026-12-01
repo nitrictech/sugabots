@@ -7,6 +7,7 @@ import {
 } from "@sugabots/contracts";
 import {
 	LIVE_DOCUMENT_CONTENT,
+	LIVE_DOCUMENT_EDIT_REQUESTS,
 	LIVE_DOCUMENT_PARTICIPANT,
 	LIVE_DOCUMENT_SCHEMA,
 } from "@sugabots/contracts/live-document";
@@ -168,11 +169,13 @@ const server = new Server({
 /**
  * What the test asks of the document: a bot's rewrite, or one to `markdown`,
  * a block no editor here can hold, how many blocks it has, what it holds as
- * markdown, or how many editors its route has refused.
+ * markdown, the edit requests it records, or how many editors its route has
+ * refused.
  */
 type Asked = { fileId: string } & (
+	| { ask: "record request"; messageId: string; instruction: string }
 	| { ask: "rewrite"; markdown?: string }
-	| { ask: "unknown block" | "count blocks" | "markdown" | "count refusals" }
+	| { ask: "unknown block" | "count blocks" | "markdown" | "edit requests" | "count refusals" }
 );
 
 process.on("message", async (request: Asked) => {
@@ -192,6 +195,19 @@ process.on("message", async (request: Asked) => {
 					liveDocumentSchema(MARKDOWN_FILE_KIND),
 				);
 				return void process.send?.({ markdown: markdownOfDocument(node) });
+			}
+			if (ask === "record request") {
+				document.getMap(LIVE_DOCUMENT_EDIT_REQUESTS).set(request.messageId, {
+					bot: "Planner",
+					instruction: request.instruction,
+					answered: false,
+				});
+				return void process.send?.("recorded");
+			}
+			if (ask === "edit requests") {
+				return void process.send?.({
+					requests: document.getMap(LIVE_DOCUMENT_EDIT_REQUESTS).toJSON(),
+				});
 			}
 			if (ask === "unknown block") return void content.push([new XmlElement("fromANewerVersion")]);
 			if (request.ask !== "rewrite") return;

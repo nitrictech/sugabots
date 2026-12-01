@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import { ChevronLeft, X } from "lucide-react";
-import type { ReactNode } from "react";
+import { createContext, type ReactNode } from "react";
 import { usePanelKeys } from "@/lib/panel-keys.ts";
 import { BackButton, useLeave } from "@/ui/back-button.tsx";
 import { FLOATING_ON_PHONE, IconButton } from "@/ui/icon-button.tsx";
@@ -11,6 +11,8 @@ import { FLOATING_ON_PHONE, IconButton } from "@/ui/icon-button.tsx";
  * Back from a stage that was the first page opened.
  */
 export type CloseStage = (how?: { replace: boolean }) => void;
+
+export const StageFullScreen = createContext(false);
 
 /**
  * The level a view inside a stage was opened from, such as a project's
@@ -102,9 +104,10 @@ export function Stage({
 	return (
 		<section
 			aria-label={label}
+			data-full-screen={fullScreen?.on || undefined}
 			{...keys}
 			className={cn(
-				"flex min-h-0 min-w-0 flex-1 flex-col bg-background outline-none max-md:absolute max-md:inset-0 max-md:z-40",
+				"group/stage flex min-h-0 min-w-0 flex-1 flex-col bg-background outline-none max-md:absolute max-md:inset-0 max-md:z-40",
 				fullScreen?.on && "md:fixed md:inset-0 md:z-40",
 			)}
 		>
@@ -154,7 +157,7 @@ export function Stage({
 				</div>
 			</header>
 			<div className="flex min-h-0 flex-1 flex-col px-6 pt-4 pb-6 max-md:px-3 max-md:pb-tab-bar-offset-3">
-				{children}
+				<StageFullScreen value={fullScreen?.on ?? false}>{children}</StageFullScreen>
 			</div>
 		</section>
 	);

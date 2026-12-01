@@ -114,13 +114,13 @@ export interface Interface {
 	) => Effect.Effect<schema.PlacedChatRow>;
 	/**
 	 * Posts a member's message with the files they attach, making them a
-	 * participant, and announces it. Posting a message again with the same
+	 * participant. Posting a message again with the same
 	 * `retryKey` for the same author and chat returns the message already posted.
 	 * Reusing it with different content, files or a quote fails.
 	 * Fails with `UnsentAttachmentsNotFound`, posting nothing, when an attachment is not
 	 * one of the author's unsent uploads in the chat.
 	 */
-	readonly post: (input: {
+	readonly insertMemberPost: (input: {
 		retryKey: string;
 		chatId: string;
 		author: MemberIdentity;
@@ -566,9 +566,9 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		post: (input) =>
+		insertMemberPost: (input) =>
 			operation(
-				"post",
+				"insertMemberPost",
 				transaction(
 					Effect.gen(function* () {
 						yield* lockMessageRetry("send", input.chatId, input.author.id, input.retryKey);
@@ -614,7 +614,7 @@ export const make = Effect.gen(function* () {
 							content: input.content,
 							replyToMessageId: input.replyTo,
 						});
-						const placed = yield* touchChat(input.chatId);
+						yield* touchChat(input.chatId);
 						yield* query((db) =>
 							db
 								.insert(chatParticipant)
@@ -631,13 +631,6 @@ export const make = Effect.gen(function* () {
 										fileIds: input.attachments,
 									})).map(toFilePart);
 						const posted = withReplyTo(toMessage(created, author, { files: attached }), replyTo);
-						yield* emit([
-							ChatEvent.MessagePosted({
-								chatId: input.chatId,
-								workspaceId: placed.workspaceId,
-								message: posted,
-							}),
-						]);
 						return { _tag: "Posted", message: posted } as const;
 					}),
 				),

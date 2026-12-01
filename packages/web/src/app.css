@@ -131,7 +131,7 @@
 	--success-text: light-dark(#1a7f37, #4ade80);
 	/* A bot working on a reply, the one blue: its spinner and time in a chat's row. Both pass AA on the rail and on a selected row. */
 	--working: light-dark(#1d4ed8, #60a5fa);
-	/* A suggestion waiting in a live document, and the selection while editing a link. */
+	/* A suggestion waiting in a live document, and the text an edit request is about. */
 	--suggestion: light-dark(#2563eb, #60a5fa);
 
 	/*
@@ -978,7 +978,7 @@
 	background: color-mix(in srgb, var(--suggestion) 55%, transparent);
 }
 
-/* Keep the selected text visible while the member edits its link. */
+/* The text an edit request is about, while the member writes what to change. */
 :is(.live-document, .live-deck) .edit-target {
 	border-radius: 3px;
 	outline: 1.5px dashed var(--suggestion);

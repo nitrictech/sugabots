@@ -1,4 +1,13 @@
-import { Bold, ChevronDown, Italic, Link2, Strikethrough, Type, Underline } from "lucide-react";
+import {
+	Bold,
+	ChevronDown,
+	Italic,
+	Link2,
+	Sparkles,
+	Strikethrough,
+	Type,
+	Underline,
+} from "lucide-react";
 import { expect, screen, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { IconButton } from "@/ui/icon-button.tsx";
@@ -10,10 +19,18 @@ const WINDOW_MARGIN_PX = 16;
 /** How far in from the window's right edge the menu is put, nearer than it fits. */
 const NEAR_RIGHT_EDGE_PX = 48;
 
-/** What the menu for selected text holds: the text's style and formatting. */
+/** What the menu for selected text holds: asking a bot, the text's style, and its formatting. */
 function SelectedTextTools() {
 	return (
 		<>
+			<button
+				type="button"
+				className="focus-ring flex h-6 items-center gap-1.5 rounded-md px-2 font-medium text-suggestion text-xs transition-colors hover:bg-hover"
+			>
+				<Sparkles aria-hidden size={13} />
+				Edit with bot
+			</button>
+			<MenuDivider />
 			<button
 				type="button"
 				aria-label="Text style, now Text"
@@ -82,24 +99,13 @@ export const NearTheRightEdge = meta.story({
 });
 
 /**
- * In a narrow window, as on a zoomed-in phone, the menu fills the room
+ * In a window too narrow for its tools, as a phone's, the menu fills the room
  * between the margins, and its tools wrap onto a second row above the
  * selected words, its foot staying where it was put.
  */
 export const WrapsOnAPhone = meta.story({
 	args: { at: { top: 320, left: 120 } },
-	parameters: {
-		viewport: {
-			options: {
-				zoomedPhone: {
-					name: "Zoomed phone",
-					styles: { width: "240px", height: "480px" },
-					type: "mobile",
-				},
-			},
-		},
-	},
-	globals: { viewport: { value: "zoomedPhone" } },
+	globals: { viewport: { value: "mobile1" } },
 	play: async ({ args }) => {
 		const toolbar = await screen.findByRole("toolbar", { name: "Selected text" });
 		const { left, right, bottom } = toolbar.getBoundingClientRect();

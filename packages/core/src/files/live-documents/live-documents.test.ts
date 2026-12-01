@@ -13,17 +13,27 @@ import { eq, sql } from "drizzle-orm";
 import { Effect, Exit, Scope, Stream } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { applyUpdate, Doc, encodeStateAsUpdate, XmlElement, type XmlFragment, XmlText } from "yjs";
-import { seedMessage, seedTurn } from "../../authentication/seed.test-support.ts";
+import {
+	seedBot,
+	seedMember,
+	seedMessage,
+	seedTurn,
+} from "../../authentication/seed.test-support.ts";
 import { TurnAuthentication } from "../../authentication/turn.ts";
 import { BlobStore } from "../../blob-store/blob-store.ts";
+import { ChatEvent } from "../../chats/events.ts";
 import { seedChat } from "../../chats/seed.test-support.ts";
-import { query } from "../../database/database.ts";
+import { runningTurns } from "../../chats/turns/testing.ts";
+import { query, transaction } from "../../database/database.ts";
 import {
 	bot,
+	chat,
+	chatParticipant,
 	fileEditRequest,
 	fileVersion,
 	message,
 	projectBot,
+	projectChat,
 	projectMember,
 	toolCall,
 	turn,
@@ -92,8 +102,9 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 	let editorId: string;
 	let viewerId: string;
 	let outsiderId: string;
-	/** The turn a case's bot works in. */
+	/** The turn a case's bot works in, and the retry key of the message it was asked with. */
 	let turnId: string;
+	let askedWithKey: string;
 	let triggerMessageId: string;
 	let replyId: string;
 
@@ -160,7 +171,8 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			}),
 		);
 		by = { botId: planner.id, chatId: planning.id };
-		triggerMessageId = await memberMessage(randomUUID());
+		askedWithKey = randomUUID();
+		triggerMessageId = await memberMessage(askedWithKey);
 		turnId = await seedTurn(by.chatId, by.botId, triggerMessageId);
 		replyId = await seedMessage(by.chatId, { bot: by.botId, turn: turnId });
 	});
@@ -810,15 +822,66 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			expect(await registry.call(who, "files.listInProject", { projectId })).toContainEqual(
 				expect.objectContaining(expected),
 			);
-			const editor = kind === "slides" ? await kimJoinsDeck(fileId) : await kimJoins(fileId);
+			const join = () => (kind === "slides" ? kimJoinsDeck(fileId) : kimJoins(fileId));
+			const editor = await join();
 			try {
-				const content = editor.document.getXmlFragment("default");
+				const request = {
+					fileId,
+					chatId: null,
+					botId: by.botId,
+					retryKey: randomUUID(),
+					message: "Draft an outline",
+					instruction: "Draft an outline",
+				};
+				await expect(
+					registry.call(who, "files.requestEdit", { ...request, botId: randomUUID() }),
+				).rejects.toMatchObject({ _tag: "BotHasNoModel" });
+				expect(
+					await onDatabase((db) =>
+						db
+							.select({ id: projectChat.chatId })
+							.from(projectChat)
+							.where(eq(projectChat.startRetryKey, request.retryKey)),
+					),
+				).toHaveLength(0);
+				const [posted, retried] = await Promise.all([
+					registry.call(who, "files.requestEdit", request),
+					registry.call(who, "files.requestEdit", request),
+				]);
+				expect(posted.chatId).not.toBe(by.chatId);
+				expect(await filesAs(editorId).get(fileId)).toMatchObject({
+					lastEditChatId: posted.chatId,
+				});
+				expect(await filesAs(viewerId).get(fileId)).not.toHaveProperty("lastEditChatId");
+				const expectedPost = {
+					id: posted.id,
+					chatId: posted.chatId,
+					fileEdit: { fileId, instruction: request.instruction },
+				};
+				expect(posted).toMatchObject(expectedPost);
+				expect(retried).toMatchObject(expectedPost);
+				const reopenedChat = await registry.call(who, "chats.get", {
+					chatId: posted.chatId,
+					limit: 10,
+				});
+				expect(reopenedChat.messages).toContainEqual(expect.objectContaining(expectedPost));
+				expect(await runOnPostgres(runningTurns(posted.chatId))).toMatchObject([
+					{ request: { triggerMessageId: posted.id, botId: by.botId } },
+				]);
+				await until(() => editor.document.getMap("editRequests").has(posted.id));
+				await onDatabase((db) => db.delete(chat).where(eq(chat.id, posted.chatId)));
+				expect(await filesAs(editorId).get(fileId)).not.toHaveProperty("lastEditChatId");
 				if (kind === "markdown") {
-					const heading = content.get(0) as XmlElement;
+					const heading = editor.document.getXmlFragment("default").get(0) as XmlElement;
 					heading.insert(0, [new XmlText("Planning")]);
-					await until(async () => (await filesAs(viewerId).get(fileId)).title === "Planning");
-				} else {
-					expect(content.get(0)).toMatchObject({ nodeName: "slide" });
+					await until(() => !editor.document.getMap("editRequests").has(posted.id));
+				}
+				const reopened = await join();
+				try {
+					expect(reopened.document.getMap("editRequests").has(posted.id)).toBe(false);
+					await until(() => !editor.document.getMap("editRequests").has(posted.id));
+				} finally {
+					reopened.destroy();
 				}
 			} finally {
 				editor.destroy();
@@ -867,6 +930,101 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		} finally {
 			editor.destroy();
 		}
+	});
+
+	it("commits an edit request with its message and projects its selected bot and instruction", async () => {
+		const made = await seed("Friday.");
+		const kim = await kimJoins(made.id);
+		const [place] = await onDatabase((db) =>
+			db.select().from(projectBot).where(eq(projectBot.botId, by.botId)),
+		);
+		if (!place) throw new Error("Planner is missing its project");
+		const member = await signedIn(await seedMember(place.workspaceId, "admin"));
+		const mentioned = await seedBot(place.workspaceId, { createdById: editorId });
+		const handle = `quoted-${randomUUID()}`;
+		await onDatabase((db) =>
+			db
+				.update(bot)
+				.set({ model: "claude-opus-4-1-20250805", handle })
+				.where(eq(bot.id, mentioned.id)),
+		);
+		await onDatabase((db) =>
+			db.insert(projectBot).values({
+				workspaceId: place.workspaceId,
+				projectId: place.projectId,
+				botId: mentioned.id,
+			}),
+		);
+		const input = {
+			fileId: made.id,
+			chatId: by.chatId,
+			botId: by.botId,
+			retryKey: askedWithKey,
+			message: `Please change the date in the paragraph about @${handle}`,
+			instruction: "Move it to Monday",
+		};
+		await expect(
+			registry.call(member, "files.requestEdit", { ...input, chatId: null }),
+		).rejects.toMatchObject({ _tag: "ResourceHidden" });
+		const posted = await registry.call(member, "files.requestEdit", input);
+		expect((await registry.call(member, "files.requestEdit", input)).id).toBe(posted.id);
+		await until(() => kim.document.getMap("editRequests").has(posted.id));
+		expect(kim.document.getMap("editRequests").get(posted.id)).toEqual({
+			bot: "Planner",
+			instruction: input.instruction,
+			answered: false,
+		});
+		const [row] = await onDatabase((db) =>
+			db.select().from(fileEditRequest).where(eq(fileEditRequest.messageId, posted.id)),
+		);
+		expect(row).toMatchObject({ fileId: made.id, botId: by.botId, instruction: input.instruction });
+		await expect(
+			registry.call(member, "files.requestEdit", { ...input, instruction: "Use Tuesday" }),
+		).rejects.toMatchObject({ _tag: "MessageRetryKeyConflict" });
+		const participants = await onDatabase((db) =>
+			db
+				.select({ id: chatParticipant.botId })
+				.from(chatParticipant)
+				.where(eq(chatParticipant.chatId, by.chatId)),
+		);
+		expect(participants).toContainEqual({ id: by.botId });
+		expect(participants).not.toContainEqual({ id: mentioned.id });
+		// Kim used the same retry key in the same chat. Only the other member's message asked for an edit.
+		const unrelated = await allowedChange("files.edit", {
+			fileId: made.id,
+			baseVersion: 1,
+			oldText: "Friday",
+			newText: "Tuesday",
+		});
+		expect(await unrelated()).toMatchObject({ status: "written" });
+
+		await runOnPostgres(
+			transaction(
+				registry.liveDocuments.settleEditRequests([
+					ChatEvent.TurnAbandoned({
+						chatId: by.chatId,
+						botId: by.botId,
+						triggerMessageId: posted.id,
+						reason: "mention",
+						outcome: { state: "cancelled" },
+					}),
+				]),
+			),
+		);
+		await until(
+			() => kim.document.getMap<EditRequest>("editRequests").get(posted.id)?.answered === true,
+		);
+		await expect(
+			registry.call(member, "files.requestEdit", { ...input, botId: crypto.randomUUID() }),
+		).rejects.toMatchObject({ _tag: "MessageRetryKeyConflict" });
+		await expect(
+			registry.call(member, "files.requestEdit", {
+				...input,
+				retryKey: randomUUID(),
+				botId: crypto.randomUUID(),
+			}),
+		).rejects.toMatchObject({ _tag: "BotHasNoModel" });
+		kim.destroy();
 	});
 
 	it("joins no bot to a live document, nor a member outside the file's project, nor anyone to a page", async () => {

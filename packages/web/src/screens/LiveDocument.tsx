@@ -24,7 +24,12 @@ import {
 	useLiveEditor,
 	useOthers,
 } from "./live-editor.tsx";
-import { EditorOverlays, SuggestionCard } from "./live-editor-overlays.tsx";
+import {
+	type Asking,
+	EDIT_OFFER_GAP_PX,
+	EditorOverlays,
+	SuggestionCard,
+} from "./live-editor-overlays.tsx";
 
 /**
  * A markdown file being edited with everyone else who has it open, members
@@ -39,9 +44,7 @@ export function LiveDocument(props: LiveEditing) {
 	);
 }
 
-const SUGGESTION_GAP_PX = 6;
-
-function LiveEditor({ joined, title, as, presenceSlot, statusSlot }: LiveEditing) {
+function LiveEditor({ joined, title, as, bot, presenceSlot, statusSlot }: LiveEditing) {
 	const { editor, slashKeys, outOfDate } = useLiveEditor({
 		joined,
 		title,
@@ -55,7 +58,7 @@ function LiveEditor({ joined, title, as, presenceSlot, statusSlot }: LiveEditing
 	const others = useOthers(provider);
 	const page = useRef<HTMLDivElement>(null);
 	const text = useRef<HTMLElement>(null);
-
+	const [asking, setAsking] = useState<Asking>();
 	const suggestions = useSuggestions(editor, page, text);
 	const settle = (suggestionId: string, how: "accept" | "reject") =>
 		editor && settlingSuggestion(suggestionId, how)(editor.state, editor.view.dispatch);
@@ -79,13 +82,20 @@ function LiveEditor({ joined, title, as, presenceSlot, statusSlot }: LiveEditing
 					ref={text}
 					className="mx-auto max-w-document pt-14 pb-32 max-md:pt-6"
 					page={page}
+					askBoxOpen={asking !== undefined}
 				/>
 				{!joined.readOnly && (
 					<EditorOverlays
 						editor={editor}
+						provider={provider}
 						page={page}
 						slashKeys={slashKeys}
 						editable={!outOfDate}
+						bot={bot}
+						title={title}
+						memberId={as.id}
+						asking={asking}
+						onAskingChange={setAsking}
 						blockHandle
 					/>
 				)}
@@ -186,9 +196,9 @@ function useSuggestions(
 		}
 		setPlaced(
 			(pending ?? []).map((suggestion) => {
-				const above = downThePage(editor.view.coordsAtPos(suggestion.from).top) - SUGGESTION_GAP_PX;
+				const above = downThePage(editor.view.coordsAtPos(suggestion.from).top) - EDIT_OFFER_GAP_PX;
 				const below =
-					downThePage(editor.view.coordsAtPos(suggestion.to).bottom) + SUGGESTION_GAP_PX;
+					downThePage(editor.view.coordsAtPos(suggestion.to).bottom) + EDIT_OFFER_GAP_PX;
 				return {
 					suggestion,
 					at:

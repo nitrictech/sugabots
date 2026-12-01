@@ -14,6 +14,7 @@ import {
 	type LucideIcon,
 	Minus,
 	Plus,
+	Sparkles,
 	TextQuote,
 	Type,
 } from "lucide-react";
@@ -152,6 +153,7 @@ export function SlashMenu({
 	keys,
 	offeredAt,
 	onOfferEnd,
+	writeWith,
 }: {
 	editor: Editor;
 	/** The scrolling page the menu is placed in. */
@@ -162,6 +164,8 @@ export function SlashMenu({
 	offeredAt: number | undefined;
 	/** The menu opened without a "/" has closed, by a choice, Escape or the member going elsewhere. */
 	onOfferEnd: () => void;
+	/** Starts asking a bot to write on the line, once its search is gone. Without it, there is no bot to ask. */
+	writeWith: { onStart: () => void } | undefined;
 }) {
 	const typed = useEditorState({
 		editor,
@@ -175,14 +179,35 @@ export function SlashMenu({
 		if (!typed) setClosedAt(undefined);
 	}, [typed]);
 	const query = typed?.query.trim().toLowerCase() ?? "";
-	// A deck has no divider: a slide holds no line across it.
-	const choices = [...BLOCK_KINDS, ...(editor.schema.nodes.horizontalRule ? [DIVIDER] : [])].filter(
-		({ label }) => label.toLowerCase().includes(query),
-	);
+	const choices = [
+		...(writeWith
+			? [
+					{
+						key: "write",
+						label: "Write with bot",
+						Icon: Sparkles,
+						typed: undefined,
+						choose: (at: Range) => {
+							editor.chain().focus().deleteRange(at).run();
+							writeWith.onStart();
+						},
+					},
+				]
+			: []),
+		// A deck has no divider: a slide holds no line across it.
+		...[...BLOCK_KINDS, ...(editor.schema.nodes.horizontalRule ? [DIVIDER] : [])].map(
+			({ kind, ...shown }) => ({
+				key: kind,
+				...shown,
+				choose: (at: Range) => void turnInto(editor, kind, at),
+			}),
+		),
+	].filter(({ label }) => label.toLowerCase().includes(query));
 	const open = typed !== null && typed.from !== closedAt && choices.length > 0;
-	function pick(kind: BlockKind | "divider" | undefined, at: Range) {
-		if (!kind) return;
-		turnInto(editor, kind, at);
+	/** Makes the choice, which ends an offer: asking a bot takes this menu away before it could see itself close. */
+	function pick(choice: { choose: (at: Range) => void } | undefined, at: Range) {
+		if (!choice) return;
+		choice.choose(at);
 		onOfferEnd();
 	}
 	// An offer lasts until its menu closes, so the line is ordinary text from then on.
@@ -223,7 +248,7 @@ export function SlashMenu({
 		keys.current = (event) => {
 			if (event.key === "ArrowDown") setLit((lit + 1) % choices.length);
 			else if (event.key === "ArrowUp") setLit((lit - 1 + choices.length) % choices.length);
-			else if (event.key === "Enter") pick(choices[lit]?.kind, typed);
+			else if (event.key === "Enter") pick(choices[lit], typed);
 			else if (event.key === "Escape") setClosedAt(typed.from);
 			else return false;
 			return true;
@@ -243,21 +268,28 @@ export function SlashMenu({
 			onMouseDown={(event) => event.preventDefault()}
 			className="absolute z-10 flex max-h-80 w-72 flex-col gap-px overflow-y-auto rounded-lg border border-border-strong bg-panel p-1 shadow-popover"
 		>
-			{choices.map(({ kind, label, Icon, typed: hint }, index) => (
+			{choices.map(({ key, label, Icon, typed: hint, choose }, index) => (
 				<button
-					key={kind}
+					key={key}
 					type="button"
 					role="option"
 					aria-selected={index === lit}
 					ref={index === lit ? showInMenu : undefined}
 					onMouseEnter={() => setLit(index)}
-					onClick={() => pick(kind, typed)}
+					onClick={() => pick({ choose }, typed)}
 					className={cn(
 						"flex h-8 shrink-0 items-center gap-2.5 rounded-sm px-2 text-left text-foreground text-xs",
 						index === lit && "bg-chip",
+						key === "write" && "font-medium text-suggestion",
 					)}
 				>
-					<BlockIcon Icon={Icon} />
+					{key === "write" ? (
+						<span className="grid size-6 shrink-0 place-items-center">
+							<Icon aria-hidden className="size-3.5" />
+						</span>
+					) : (
+						<BlockIcon Icon={Icon} />
+					)}
 					<span className="min-w-0 flex-1 truncate">{label}</span>
 					<TypedHint typed={hint} />
 				</button>
