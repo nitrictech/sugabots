@@ -49,6 +49,13 @@ const personalBotBy = (createdById: string): BotFacts => ({
 	memberIds: [],
 });
 
+const assistantOf = (memberId: string): BotFacts => ({
+	visibility: "personal",
+	createdById: memberId,
+	assistantOf: memberId,
+	memberIds: [],
+});
+
 /**
  * Every permission of each kind there is.
  *
@@ -363,9 +370,18 @@ describe("bot actions", () => {
 	});
 
 	it.each(NOT_ONLY_ON_PRIVATE_BOTS)(
-		"a viewer may %s on a personal bot of their own, as an editor may",
+		"a viewer may %s on a Personal Assistant of their own, as an editor may",
 		(permission) => {
-			expect(mayOnBot(actor("viewer"), permission, personalBotBy(ALICE))).toBe(true);
+			expect(mayOnBot(actor("viewer"), permission, assistantOf(ALICE))).toBe(true);
+		},
+	);
+
+	it.each(BOT_PERMISSIONS)(
+		"a viewer may %s on another personal bot of their own only to view it",
+		(permission) => {
+			expect(mayOnBot(actor("viewer"), permission, personalBotBy(ALICE))).toBe(
+				VIEWING_A_BOT.includes(permission),
+			);
 		},
 	);
 
