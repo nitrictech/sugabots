@@ -7,8 +7,9 @@ import {
 	MAX_AUTOMATION_NAME_CHARACTERS,
 	type NewAutomation,
 } from "@sugabots/contracts";
-import { type ReactNode, useState } from "react";
+import { type ComponentProps, useId, useState } from "react";
 import { useAutomationActions } from "@/lib/automations.ts";
+import { characterCount } from "@/lib/character-count.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import {
 	ownerName,
@@ -22,7 +23,6 @@ import { DeleteDialog } from "@/ui/delete-dialog.tsx";
 import { Dialog } from "@/ui/dialog.tsx";
 import { InstructionsField } from "@/ui/instructions-field.tsx";
 import {
-	PageBackLink,
 	SettingsFieldRow,
 	SettingsGroup,
 	SettingsPage,
@@ -44,9 +44,6 @@ export interface PlacedAutomation {
 	owner: ResourceOwner;
 }
 
-/** The page an automation shows: its own, or one of the parts that open from it. */
-type AutomationSubpage = "automation" | "instructions";
-
 /**
  * An automation being made for `owner`. Nothing is saved until Create, which
  * opens the new automation's own page; a webhook's secret is made then, and
@@ -67,7 +64,6 @@ export function NewAutomationPage({
 	const [triggers, setTriggers] = useState<readonly DraftedTrigger[]>([]);
 	// The dialog open on a trigger, by its key, or on adding one to a section.
 	const [open, setOpen] = useState<{ key: string } | { adding: TriggerSection }>();
-	const [page, setPage] = useState<AutomationSubpage>("automation");
 	const actions = useAutomationActions();
 	const runner = useLeadBot(owner);
 	const listed = triggers.flatMap(({ key, draft }) => {
@@ -94,24 +90,6 @@ export function NewAutomationPage({
 		}
 	}
 
-	const back = () => setPage("automation");
-	const backLink = (
-		<PageBackLink
-			label={name.trim() || "New automation"}
-			render={<button type="button" onClick={back} />}
-		/>
-	);
-	if (page === "instructions") {
-		return (
-			<InstructionsPage
-				back={backLink}
-				botName={runner?.name}
-				value={instructions}
-				onChange={setInstructions}
-				action={<Button onClick={back}>Done</Button>}
-			/>
-		);
-	}
 	return (
 		<SettingsPage
 			title={name.trim() || "New automation"}
@@ -133,12 +111,11 @@ export function NewAutomationPage({
 					label={"bot" in owner ? "Bot" : "Project"}
 					trailing={<SettingsValue>{ownerName(owner)}</SettingsValue>}
 				/>
-				<OpensRow
-					label="Instructions"
-					value={instructions.trim() === "" ? "Add" : "Edit"}
-					onOpen={() => setPage("instructions")}
-				/>
 			</SettingsGroup>
+			<InstructionsCard
+				value={instructions}
+				onChange={(event) => setInstructions(event.target.value)}
+			/>
 			{(["routines", "triggers"] as const).map((section) => (
 				<TriggersGroup
 					key={section}
@@ -246,59 +223,39 @@ function copyName(name: string, taken: readonly string[]): string {
 	}
 }
 
-/** A row that opens a page of its own, with its value at the end, as a bot's Model and Instructions do. */
-function OpensRow({ label, value, onOpen }: { label: string; value: string; onOpen: () => void }) {
+/**
+ * An automation's instructions, written straight into, under a label inside
+ * the card, with what to say and how much room is left under it while they may
+ * be changed.
+ */
+export function InstructionsCard({
+	value,
+	...field
+}: { value: string } & Omit<ComponentProps<"textarea">, "id" | "className" | "value">) {
+	const id = useId();
 	return (
-		<SettingsRow
-			label={label}
-			trailing={<SettingsValue>{value}</SettingsValue>}
-			chevron
-			onClick={onOpen}
-		/>
+		<SettingsGroup
+			className="flex flex-col gap-1 p-1"
+			note={field.readOnly ? undefined : instructionsNote(value)}
+		>
+			<label htmlFor={id} className="px-2.5 pt-2 text-muted-foreground text-xs">
+				Instructions
+			</label>
+			<InstructionsField
+				id={id}
+				value={value}
+				maxLength={MAX_AUTOMATION_INSTRUCTIONS_CHARACTERS}
+				placeholder="What it should do each time it runs."
+				className="min-h-48 rounded-lg px-2.5 pt-0 pb-2.5 text-sm text-soft-foreground"
+				{...field}
+			/>
+		</SettingsGroup>
 	);
 }
-
-const CHARACTER_COUNT = new Intl.NumberFormat("en");
 
 /** The note under an automation's instructions while they are written: what to say, and how much room is left. */
 export function instructionsNote(instructions: string): string {
-	return `Say what to look at, what to do, and what a good result looks like. ${CHARACTER_COUNT.format(instructions.length)} of ${CHARACTER_COUNT.format(MAX_AUTOMATION_INSTRUCTIONS_CHARACTERS)} characters.`;
-}
-
-/** What an automation tells its bot each time it runs, on a page of its own with room to write. */
-function InstructionsPage({
-	back,
-	botName,
-	value,
-	onChange,
-	action,
-}: {
-	back: ReactNode;
-	botName: string | undefined;
-	value: string;
-	onChange: (value: string) => void;
-	/** What finishes the writing, under it. */
-	action: ReactNode;
-}) {
-	return (
-		<SettingsPage
-			back={back}
-			backOnWide
-			title="Instructions"
-			description={`What ${botName ?? "the bot"} does each time this runs.`}
-		>
-			<SettingsGroup className="p-1" note={instructionsNote(value)}>
-				<InstructionsField
-					value={value}
-					onChange={(event) => onChange(event.target.value)}
-					maxLength={MAX_AUTOMATION_INSTRUCTIONS_CHARACTERS}
-					placeholder="e.g. Summarise this week's replies and flag anything that has stalled."
-					className="min-h-96"
-				/>
-			</SettingsGroup>
-			<div className="flex justify-end">{action}</div>
-		</SettingsPage>
-	);
+	return `Say what to look at, what to do, and what a good result looks like. ${characterCount(instructions.length, MAX_AUTOMATION_INSTRUCTIONS_CHARACTERS)}.`;
 }
 
 export function DeleteAutomation({

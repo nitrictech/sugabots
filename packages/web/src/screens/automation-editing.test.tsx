@@ -206,11 +206,9 @@ async function pickTime(chip: number, minutesPastMidnight: number) {
 
 async function fillNewAutomation(name: string, instructions: string) {
 	fireEvent.change(await screen.findByLabelText("Name"), { target: { value: name } });
-	fireEvent.click(screen.getByRole("button", { name: /^Instructions/ }));
-	fireEvent.change(await screen.findByLabelText("Instructions"), {
+	fireEvent.change(screen.getByRole("textbox", { name: "Instructions" }), {
 		target: { value: instructions },
 	});
-	fireEvent.click(screen.getByRole("button", { name: "Done" }));
 }
 
 describe("a bot's automations", () => {

@@ -41,6 +41,7 @@ import { useCommittedDraft } from "@/ui/use-committed-draft.ts";
 import {
 	buildAutomationCopy,
 	DeleteAutomation,
+	InstructionsCard,
 	instructionsNote,
 	type PlacedAutomation,
 } from "./AutomationEditor.tsx";
@@ -461,22 +462,7 @@ function InlineInstructions({
 	onSave: (instructions: string) => Promise<unknown>;
 }) {
 	const { fieldProps } = useCommittedDraft(instructions, onSave);
-	const id = useId();
-	return (
-		<div className={cn(SETTINGS_CARD, "flex flex-col gap-1 p-1")}>
-			<label htmlFor={id} className="px-2.5 pt-2 text-muted-foreground text-xs">
-				Instructions
-			</label>
-			<InstructionsField
-				id={id}
-				{...fieldProps}
-				readOnly={!editable}
-				maxLength={MAX_AUTOMATION_INSTRUCTIONS_CHARACTERS}
-				placeholder="What it should do each time it runs."
-				className="min-h-48 rounded-lg px-2.5 pt-0 pb-2.5 text-sm text-soft-foreground"
-			/>
-		</div>
-	);
+	return <InstructionsCard {...fieldProps} readOnly={!editable} />;
 }
 
 /**

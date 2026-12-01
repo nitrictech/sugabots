@@ -44,8 +44,7 @@ export function NewAutomation({ owner }: { owner: ResourceOwner }) {
 		);
 	}
 	return (
-		// A group, so its Back can stand aside for one a page inside draws itself, as Instructions does.
-		<div className="group/automation tab-bar-clearance min-h-0 flex-1 overflow-y-auto">
+		<div className="tab-bar-clearance min-h-0 flex-1 overflow-y-auto">
 			<BackToAutomations owner={owner} />
 			<div className="max-md:hidden">
 				<PageHeader
