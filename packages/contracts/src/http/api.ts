@@ -9,8 +9,7 @@ import { ValidateRequest } from "./middleware.ts";
 import { operationGroups } from "./operation-groups.ts";
 import type { RoutesApart } from "./routes-apart.ts";
 
-/** The path under the server's `publicUrl` the API answers at, better-auth's routes included. */
-export const API_BASE_PATH = "/api";
+export { API_BASE_PATH } from "./base-path.ts";
 
 /** The groups written by hand, beside the operations' derived ones. */
 type HandWrittenGroup =

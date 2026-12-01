@@ -153,7 +153,7 @@ export class UploadInterrupted
 }
 
 /** `bytes` as members read a file's size, such as 30 MB or 512 KB. */
-function sizeForMembers(bytes: number): { amount: number; unit: "MB" | "KB" } {
+export function sizeForMembers(bytes: number): { amount: number; unit: "MB" | "KB" } {
 	const mebibytes = bytes / (1024 * 1024);
 	return mebibytes >= 1
 		? { amount: Math.floor(mebibytes), unit: "MB" }
