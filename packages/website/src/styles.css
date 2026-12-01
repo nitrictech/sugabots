@@ -240,6 +240,16 @@ html[data-os="linux"] [data-for-os="linux"] {
 @utility grid-cols-capped-label {
 	grid-template-columns: fit-content(min(180px, 40%)) minmax(0, 1fr);
 }
+/* A blog post's cover: a field of dots, brightest in its lower right corner and fading out from there. */
+@utility bg-cover-dots {
+	background-image: radial-gradient(
+		circle,
+		color-mix(in oklch, var(--color-landing-text) 34%, transparent) 1px,
+		transparent 1.5px
+	);
+	background-size: 9px 9px;
+	mask-image: radial-gradient(ellipse 75% 95% at 95% 100%, black, transparent);
+}
 @utility grid-rows-collapsed {
 	grid-template-rows: 0fr;
 }

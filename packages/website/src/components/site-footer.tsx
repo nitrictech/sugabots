@@ -33,6 +33,8 @@ const columns: readonly { title: string; links: readonly FooterLink[] }[] = [
 		title: "Product",
 		links: [
 			{ label: "Docs", href: siteLinks.docs, cta: "docs" },
+			{ label: "Blog", href: siteLinks.blog, cta: "blog" },
+			{ label: "RSS feed", href: siteLinks.blogFeed },
 			{ label: "Quickstart", href: siteLinks.selfHost, cta: "self_host" },
 			{ label: "Join the waitlist", href: siteLinks.waitlist, cta: "waitlist" },
 		],
