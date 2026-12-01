@@ -12,7 +12,11 @@ import type { FileDownloads } from "./downloads.ts";
 import { wordFileOf } from "./word.ts";
 
 /*
- * Read the Word file back with mammoth and inspect its XML for details the reader omits.
+ * A document's Word file, read back as the web app reads a Word file it
+ * imports, with the same reading of underline, highlight, quotes, code and
+ * page breaks, and its own XML where a reading leaves something out. (The
+ * web import also reads a horizontal line as a divider, which mammoth alone
+ * can't; `live-document.test.tsx` covers that.)
  */
 
 const FILE = {

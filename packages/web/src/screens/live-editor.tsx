@@ -12,6 +12,7 @@ import {
 	LIVE_EDITOR_REFUSED_CLOSE_CODE,
 	LIVE_EDITOR_TOO_LARGE_CLOSE_CODE,
 	type LiveFileKind,
+	MAX_FILE_IMAGE_BYTES,
 } from "@sugabots/contracts";
 import { LiveDocumentApi } from "@sugabots/contracts/http";
 import {
@@ -40,7 +41,7 @@ import { ySyncPluginKey, yXmlFragmentToProsemirrorJSON } from "@tiptap/y-tiptap"
 import { cn } from "cn";
 import { Schema } from "effect";
 import { HttpApiClient } from "effect/unstable/httpapi";
-import { Check, ChevronDown, type LucideIcon, Pencil, PenLine } from "lucide-react";
+import { Check, ChevronDown, type LucideIcon, Pencil, PenLine, X } from "lucide-react";
 import {
 	type ComponentProps,
 	type CSSProperties,
@@ -54,6 +55,8 @@ import {
 import { createPortal } from "react-dom";
 import { applyUpdate, Doc, encodeStateAsUpdate } from "yjs";
 import { apiBaseUrl } from "@/lib/api-url.ts";
+import { failureMessage } from "@/lib/failure.ts";
+import { ImageNotKept } from "@/lib/file-import.ts";
 import { FILE_KIND_DOWNLOADS } from "@/lib/file-kind-catalog.ts";
 import { fileImageSource } from "@/lib/files.ts";
 import { SUGGESTING_CORE_EXTENSIONS, suggestingAs } from "@/lib/suggesting.ts";
@@ -66,6 +69,7 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu.tsx";
+import { IconButton } from "@/ui/icon-button.tsx";
 import { Tooltip } from "@/ui/tooltip.tsx";
 import type { SuggestionsInChat } from "./FileChatSuggestions.tsx";
 import type { Range, TextKeys } from "./LiveDocumentBlocks.tsx";
@@ -124,6 +128,7 @@ export interface LiveEditing {
 	title: string;
 	as: Editing;
 	bot: AskedBot | undefined;
+	onImport: (importFile: FileImport | undefined) => void;
 	presenceSlot: HTMLElement | null;
 	statusSlot: HTMLElement | null;
 	onEditTooLarge?: ((action: "edit" | "paste", excess: number) => void) | undefined;
@@ -579,8 +584,93 @@ export function OutOfDateNotice({ noun }: { noun: EditedNoun }) {
 	);
 }
 
+/** Replaces what is being edited with a file's content, for everyone in it. */
+export type FileImport = (file: File) => Promise<void>;
+
 /** Starts presenting the deck being edited, from the slide on its stage. */
 export type Present = () => void;
+
+/** A kind of file whose content can replace what is edited, as the member is told of it. */
+export interface ImportedFileKind {
+	/** What the file is called, such as "Word file". */
+	name: string;
+	/** What the file is when it can be read, such as "a Word document". */
+	readAs: string;
+}
+
+/**
+ * Gives `onImport`, while `editor` is up, how to replace what it edits with
+ * a file's content by `importFile`, and `undefined` once it goes. Answers the
+ * notice to show at the top of the page: what the last import left out, in
+ * the words `importFile` answers, or why the file wasn't imported, until the
+ * member dismisses it.
+ */
+export function useFileImport({
+	editor,
+	onImport,
+	importFile,
+	kind,
+	noun,
+}: {
+	editor: Editor | null;
+	onImport: (importFile: FileImport | undefined) => void;
+	/** Replaces what `editor` edits with the file's content, answering what it left out, in words, when it left out anything. */
+	importFile: (editor: Editor, file: File, signal: AbortSignal) => Promise<string | undefined>;
+	kind: ImportedFileKind;
+	noun: EditedNoun;
+}): ReactNode {
+	const [notice, setNotice] = useState<string>();
+	useEffect(() => {
+		if (!editor) return;
+		const session = new AbortController();
+		onImport(async (file) => {
+			if (session.signal.aborted || editor.isDestroyed || !editor.isEditable) return;
+			setNotice(undefined);
+			try {
+				const imported = await importFile(editor, file, session.signal);
+				if (!session.signal.aborted) setNotice(imported);
+			} catch (failure) {
+				if (!session.signal.aborted) setNotice(importFailureInWords(failure, kind, noun));
+			}
+		});
+		return () => {
+			session.abort();
+			onImport(undefined);
+		};
+	}, [editor, onImport, importFile, kind, noun]);
+	if (!notice) return null;
+	return (
+		<Notice>
+			<span className="min-w-0 flex-1">{notice}</span>
+			<IconButton label="Dismiss" onClick={() => setNotice(undefined)}>
+				<X aria-hidden />
+			</IconButton>
+		</Notice>
+	);
+}
+
+/** That an import left out `count` images, and which images what is edited shows, as the member is told it. */
+export function imagesLeftOutInWords(
+	count: number,
+	kind: ImportedFileKind,
+	noun: EditedNoun,
+): string {
+	const which =
+		count === 1 ? `1 image in the ${kind.name} was` : `${count} images in the ${kind.name} were`;
+	const megabytes = MAX_FILE_IMAGE_BYTES / BYTES_PER_MEGABYTE;
+	return `${which} left out. A ${noun} shows PNG, JPEG, GIF and WebP images of up to ${megabytes} MB, saved inside the file.`;
+}
+
+const BYTES_PER_MEGABYTE = 1024 * 1024;
+
+/** Why a file wasn't imported, as the member is told it. */
+function importFailureInWords(failure: unknown, kind: ImportedFileKind, noun: EditedNoun): string {
+	const why =
+		failure instanceof ImageNotKept
+			? failureMessage(failure.cause)
+			: `It couldn't be read as ${kind.readAs}`;
+	return `The ${kind.name} wasn't imported, so the ${noun} is as it was. ${why}.`;
+}
 
 /** Everyone else in the document as a row of faces, each ringed in its caret's colour and named on hover. */
 function Others({ others }: { others: readonly Other[] }) {
