@@ -64,6 +64,7 @@ export function Shell() {
 							<Sidebar
 								// Peeking over a chat, it is only borrowed, so it keeps the width it has.
 								resizable={!(sidebarHiding.hidden && sidebarHiding.chatShowing)}
+								onHide={sidebarHiding.chatShowing ? sidebarHiding.hide : undefined}
 							/>
 						</SlidingSidebar>
 						<div className="relative flex min-h-0 min-w-0 flex-1 md:overflow-hidden md:border-border md:border-l md:bg-background">

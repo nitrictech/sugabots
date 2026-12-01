@@ -51,7 +51,13 @@ export type SidebarView = "settings" | "projects";
  * not drag. A phone has `MobileTabBar` and
  * `MobileHome` instead.
  */
-export function Sidebar({ resizable = true }: { resizable?: boolean }) {
+export function Sidebar({
+	resizable = true,
+	onHide,
+}: {
+	resizable?: boolean;
+	onHide?: () => void;
+}) {
 	const { data: projects } = useProjects();
 	const { bots } = useBots();
 	const assistants = ownAssistants(bots);
@@ -95,6 +101,7 @@ export function Sidebar({ resizable = true }: { resizable?: boolean }) {
 				onNewBot={newBot.start}
 				onNewProject={newProject.start}
 				resizable={resizable}
+				onHide={onHide}
 				rail={
 					owner && (
 						<IconRail
@@ -201,6 +208,7 @@ export function SidebarView({
 	onNewBot,
 	onNewProject,
 	resizable = true,
+	onHide,
 	rail,
 	focus,
 	className,
@@ -231,6 +239,7 @@ export function SidebarView({
 	onNewProject?: () => void;
 	/** Whether its edge drags to change its width. */
 	resizable?: boolean;
+	onHide?: () => void;
 	/** At the far left, before it, as the workspace narrows to on a bot's or a project's pages. */
 	rail?: ReactNode;
 	/** Shown in place of the projects and bots, as a bot's or project's own sidebar is on its pages. */
@@ -266,6 +275,7 @@ export function SidebarView({
 						edge="end"
 						min={SIDEBAR_MIN_WIDTH_PX}
 						onResize={setWidth}
+						onCollapse={onHide}
 					/>
 				)}
 				{!focus && <div aria-hidden className="h-10 shrink-0" />}
