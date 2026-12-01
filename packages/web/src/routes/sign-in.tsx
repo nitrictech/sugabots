@@ -144,6 +144,18 @@ export const invitationRoute = createRoute({
 	component: InvitationRoute,
 });
 
+/**
+ * Where invitation emails sent before invitations moved to `/invitations`
+ * link, which still work until they expire.
+ */
+export const legacyInvitationRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/invite/$id",
+	beforeLoad: ({ params }) => {
+		throw redirect({ to: "/invitations/$id", params: { id: params.id }, replace: true });
+	},
+});
+
 function InvitationRoute() {
 	const session = useSession();
 	const { id } = invitationRoute.useParams();

@@ -54,7 +54,13 @@ import {
 } from "./routes/projects.tsx";
 import { type RouterContext, rootRoute } from "./routes/root.tsx";
 import { settingsPageRoute, settingsRoute } from "./routes/settings.tsx";
-import { invitationRoute, joinRoute, resetPasswordRoute, signInRoute } from "./routes/sign-in.tsx";
+import {
+	invitationRoute,
+	joinRoute,
+	legacyInvitationRoute,
+	resetPasswordRoute,
+	signInRoute,
+} from "./routes/sign-in.tsx";
 import {
 	homeRoute,
 	indexRoute,
@@ -77,6 +83,7 @@ import { workspaceSetupRoute } from "./routes/workspace-setup.tsx";
  *   /reset-password           where a password reset email's link lands
  *   /join/$code               where a referral link lands
  *   /invitations/$id
+ *   /invite/$id              where invitations emailed before the move to /invitations land
  *   /connectors/oauth/return        where a connector's sign-in comes back
  *   /connectors/github/return       where installing a project's GitHub app comes back
  *   /workspace-setup         setting up a workspace, the first or another
@@ -129,6 +136,7 @@ const routeTree = rootRoute.addChildren([
 	joinRoute,
 	resetPasswordRoute,
 	invitationRoute,
+	legacyInvitationRoute,
 	signInReturnRoute,
 	gitHubSetupReturnRoute,
 	workspaceSetupRoute,

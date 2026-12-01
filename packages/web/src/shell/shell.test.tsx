@@ -1391,6 +1391,15 @@ describe("routes", () => {
 		});
 	});
 
+	it("opens an invitation from a link emailed before invitations moved to /invitations", async () => {
+		const { router } = mount("/invite/an-invitation", { member: null });
+
+		await screen.findByText(/invited to a workspace/);
+		await waitFor(() => {
+			expect(router.state.location.search).toEqual({ invitation: "an-invitation" });
+		});
+	});
+
 	async function createAccount(name: string, email: string) {
 		fireEvent.click(await screen.findByRole("button", { name: "Create an account" }));
 		fireEvent.change(await screen.findByLabelText("Name"), {
