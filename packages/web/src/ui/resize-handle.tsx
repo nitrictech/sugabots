@@ -3,6 +3,7 @@ import { type KeyboardEvent, type PointerEvent, type RefObject, useState } from 
 
 /** How far an arrow key moves the handle, in pixels. */
 const KEY_STEP_PX = 24;
+const COLLAPSE_BELOW_MIN_RATIO = 0.5;
 
 /**
  * The edge of a pane that drags to resize it, or moves with the arrow keys
@@ -16,6 +17,7 @@ export function ResizeHandle({
 	edge,
 	min,
 	onResize,
+	onCollapse,
 }: {
 	label: string;
 	/** The pane it resizes, measured as a drag starts. */
@@ -24,6 +26,7 @@ export function ResizeHandle({
 	edge: "start" | "end";
 	min: number;
 	onResize: (width: number) => void;
+	onCollapse?: () => void;
 }) {
 	const [dragging, setDragging] = useState(false);
 	// Dragging toward the start widens a pane whose handle is on its start edge.
@@ -38,9 +41,18 @@ export function ResizeHandle({
 		const startX = event.clientX;
 		const startWidth = widthNow();
 		setDragging(true);
-		const move = (moved: globalThis.PointerEvent) =>
-			onResize(Math.max(min, startWidth + sign * (moved.clientX - startX)));
-		const stop = () => {
+		const draggedWidth = (moved: globalThis.PointerEvent) =>
+			startWidth + sign * (moved.clientX - startX);
+		const move = (moved: globalThis.PointerEvent) => onResize(Math.max(min, draggedWidth(moved)));
+		const stop = (stopped: globalThis.PointerEvent) => {
+			if (
+				onCollapse &&
+				stopped.type === "pointerup" &&
+				draggedWidth(stopped) < min * COLLAPSE_BELOW_MIN_RATIO
+			) {
+				onResize(startWidth);
+				onCollapse();
+			}
 			setDragging(false);
 			handle.removeEventListener("pointermove", move);
 			handle.removeEventListener("pointerup", stop);
