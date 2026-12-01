@@ -11,7 +11,7 @@ import type {
 } from "@sugabots/contracts";
 import { connectorMarkFor } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
-import { FileText, Monitor, Pencil, RefreshCcw, Settings2 } from "lucide-react";
+import { Monitor, Paperclip, Pencil, RefreshCcw, Settings2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useAutomationActions, useAutomations } from "@/lib/automations.ts";
 import { useChatContext } from "@/lib/chat-query.ts";
@@ -256,7 +256,7 @@ function SharedFiles({
 		<PanelSection title="Files">
 			<Expandable items={[...files].reverse()} shown={FILES_SHOWN}>
 				{(file) => {
-					const Icon = file.type === "file" ? FileText : FILE_KINDS[file.kind].Icon;
+					const Icon = file.type === "file" ? Paperclip : FILE_KINDS[file.kind].Icon;
 					const label = (
 						<>
 							<span className="grid size-6 shrink-0 place-items-center rounded-sm border border-border-strong text-muted-foreground">
