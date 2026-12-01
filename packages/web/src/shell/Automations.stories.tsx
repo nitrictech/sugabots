@@ -108,6 +108,7 @@ const renewalsAutomation = automation(
 	"paused",
 );
 
+const outboundError = "Gmail refused the connection: the token has expired.";
 const outboundFailure: Run = {
 	id: outbound.run,
 	rootChatId: outbound.feed,
@@ -126,7 +127,7 @@ const outboundFailure: Run = {
 	startedAt: "2026-09-18T06:00:00.000Z",
 	finishedAt: "2026-09-18T06:00:12.000Z",
 	state: "failed",
-	error: "Gmail refused the connection: the token has expired.",
+	error: outboundError,
 	posted: false,
 };
 
@@ -345,6 +346,31 @@ export const AddingTrigger = meta.story({
 		await waitFor(() =>
 			expect(within(dialog).getByRole("button", { name: /^Webhook/ })).toBeVisible(),
 		);
+	},
+});
+
+/**
+ * The bot's automations as a page: each with the start of its instructions,
+ * whether it runs and when, why it is failing, and its ⋯ for someone who
+ * manages them.
+ */
+export const List = meta.story({
+	render: () => <StoryApp path={`/${storyWorkspace.slug}/bots/${growthDesk.handle}/automations`} />,
+	play: async ({ canvas, userEvent }) => {
+		const outboundRow = await canvas.findByRole("link", { name: /^Overnight outbound/ });
+		await expect(outboundRow).toHaveAccessibleDescription(outboundAutomation.instructions);
+		await expect(outboundRow).toHaveTextContent("On");
+		await expect(outboundRow).toHaveTextContent(outboundError);
+		const renewalsRow = canvas.getByRole("link", { name: /^Renewal reminders/ });
+		await expect(renewalsRow).toHaveTextContent("Paused");
+
+		await userEvent.click(canvas.getByRole("button", { name: "More for Overnight outbound" }));
+		const menu = await within(document.body).findByRole("menu");
+		await expect(within(menu).getByRole("menuitem", { name: "Rename" })).toBeInTheDocument();
+		await expect(within(menu).getByRole("menuitem", { name: "Duplicate" })).toBeInTheDocument();
+		await expect(
+			within(menu).getByRole("menuitem", { name: "Delete automation" }),
+		).toBeInTheDocument();
 	},
 });
 
