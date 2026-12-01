@@ -594,6 +594,15 @@
  * as much as its centred column (50rem, `max-w-200`) needs to clear them: none
  * while the chat is wide enough for both, all of them once it is not.
  */
+/*
+ * Details' floating cards keep clear of the chat's scrollbar where the system
+ * always shows one, which takes the gutter beside them; where scrollbars only
+ * show while scrolling it is 0, and they sit at the edge. `ChatPane` measures it.
+ */
+@utility right-clear-scrollbar {
+	right: var(--chat-scrollbar-width, 0px);
+}
+
 @utility pr-clear-details {
 	padding-right: clamp(0px, 2 * 17rem + 50rem - 100%, 17rem);
 }
