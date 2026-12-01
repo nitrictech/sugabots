@@ -49,6 +49,7 @@ import {
 	forMessage,
 	forReply,
 	mayStillBeTold,
+	NEWS_FOR,
 	type WrittenMessage,
 } from "./recipients.ts";
 
@@ -515,9 +516,6 @@ type DeliveryToSend = Pick<
 
 /** How long the process that wrote a notification has to send it before the sweep does. */
 const SEND_GRACE = Duration.seconds(30);
-
-/** How long a notification is still worth sending; past it, one left unsent is dropped. */
-const NEWS_FOR = Duration.minutes(10);
 
 /** How often the sweep looks for notifications left unsent. */
 const SWEEP_INTERVAL = Duration.seconds(30);

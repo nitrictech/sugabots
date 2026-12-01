@@ -12,7 +12,7 @@ import {
 import type { UserText } from "@sugabots/errors";
 import { type AnyColumn, and, eq, inArray, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { Effect } from "effect";
+import { Duration, Effect } from "effect";
 import { membersReachingProject, reachesChatFor } from "../authorization/access.ts";
 import { fixedApprovalInput } from "../chats/tools/approvers.ts";
 import { readCurrentApproval } from "../chats/turns/turns.ts";
@@ -418,6 +418,17 @@ function previewOf(content: string): string {
 function sharedPreview(names: readonly string[]): string {
 	if (names.length === 0) return "";
 	return names.length === 1 ? `Shared ${names[0]}` : `Shared ${names.length} files`;
+}
+
+/**
+ * How long a notification is still worth telling: one left unsent past it is
+ * dropped, and one stored is not sent again when a stream replays it.
+ */
+export const NEWS_FOR = Duration.minutes(10);
+
+/** Whether a notification stored at `storedAtMillis` is still news at `nowMillis`. */
+export function isStillNews(storedAtMillis: number, nowMillis: number): boolean {
+	return nowMillis - storedAtMillis <= Duration.toMillis(NEWS_FOR);
 }
 
 /**

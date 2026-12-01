@@ -34,7 +34,7 @@ import { CONTROL_EVENT_TYPES } from "../database/events/sql.ts";
 import { EventStore } from "../database/events/store.ts";
 import { bot, member, placedChat, project } from "../database/schema.ts";
 import { isUuid } from "../ids/ids.ts";
-import { mayStillBeTold } from "../notifications/recipients.ts";
+import { isStillNews, mayStillBeTold } from "../notifications/recipients.ts";
 import type { Running } from "../operations/operation.ts";
 import type { MemberSession } from "../principal.ts";
 import type { IsMember } from "../proofs/is-member.ts";
@@ -621,10 +621,23 @@ export const make = Effect.gen(function* () {
 						}
 						return outcome.kind !== "end";
 					});
-				const sendStored = Effect.fnUntraced(function* (rows: readonly EventStore.StoredOn[]) {
+				/**
+				 * Sends what the last proof allows of `rows`. Replaying what a client
+				 * missed, it skips notifications no longer news; one read live is
+				 * sent however long a slow client took to read it.
+				 */
+				const sendStored = Effect.fnUntraced(function* (
+					rows: readonly EventStore.StoredOn[],
+					{ replaying }: { replaying: boolean },
+				) {
+					const now = yield* Clock.currentTimeMillis;
 					for (const row of rows) {
 						const outcome =
-							row.stream === stream ? yield* decide(row) : yield* control(row.event, row.seq);
+							row.stream !== stream
+								? yield* control(row.event, row.seq)
+								: replaying && isOldNews(row, now)
+									? SKIP
+									: yield* decide(row);
 						if (!(yield* send(outcome))) return false;
 					}
 					return true;
@@ -635,7 +648,7 @@ export const make = Effect.gen(function* () {
 						const rows = yield* readOn(feeds, (feed) =>
 							feed === stream ? undefined : CONTROL_EVENT_TYPES,
 						);
-						if (!(yield* sendStored(rows))) return false;
+						if (!(yield* sendStored(rows, { replaying: false }))) return false;
 						if (rows.length < BATCH) return true;
 					}
 				});
@@ -643,7 +656,7 @@ export const make = Effect.gen(function* () {
 					let page = firstPage;
 					while (true) {
 						for (const row of page) feeds.set(row.stream, row.seq);
-						if (!(yield* sendStored(page))) return false;
+						if (!(yield* sendStored(page, { replaying: true }))) return false;
 						const position = feeds.get(stream) ?? startPosition;
 						if (page.length < BATCH || position >= startPosition) {
 							// Filtered events still need a cursor so the next reconnect starts past them.
@@ -824,6 +837,14 @@ function listensWhereProved(hearing: Hearing, workspace: string | undefined): bo
 }
 
 /** An event as a stream sends it: with its `seq` when it is durable. */
+/**
+ * Whether `row` is a notification no longer worth showing at `nowMillis`, as
+ * one replayed to a member coming back after hours away would be.
+ */
+function isOldNews(row: EventStore.StoredOn, nowMillis: number): boolean {
+	return row.event.type === "notification" && !isStillNews(row.storedAtMillis, nowMillis);
+}
+
 function deliveryOf(seq: number | undefined, event: StreamEvent): Delivery {
 	return seq === undefined ? { event } : { seq, event };
 }
