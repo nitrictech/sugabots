@@ -206,6 +206,7 @@ describe("a project's chat", () => {
 		expect(panel.queryByText("Other deck")).toBeNull();
 		fireEvent.click(open);
 		await screen.findByRole("heading", { name: deck.title });
+		expect(client.api.files.get).toHaveBeenCalledWith({ params: { fileId: deck.id } });
 	});
 
 	it("shows the project's computer, which its lead bot works on whether or not it has one of its own", async () => {

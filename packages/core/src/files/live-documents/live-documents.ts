@@ -5,7 +5,7 @@ import {
 	type BotColor,
 	type BotEyes,
 	type BotShape,
-	LIVE_FILE_KINDS,
+	isEditedLive,
 	type LiveEditorBuiltFor,
 	type LiveFileKind,
 	MAX_FILE_CONTENT_CHARACTERS,
@@ -14,7 +14,6 @@ import {
 	DeckHtmlRefused,
 	DeckHtmlUnreadable,
 	FileContentTooLarge,
-	FileStale,
 	LiveDocumentUnreadable,
 	LiveEditorRefused,
 	SuggestionBlocked,
@@ -46,7 +45,7 @@ import {
 	yXmlFragmentToProseMirrorRootNode,
 } from "@tiptap/y-tiptap";
 import { and, eq } from "drizzle-orm";
-import { Context, Effect, Layer, Stream } from "effect";
+import { Context, Effect, Layer } from "effect";
 import {
 	applyUpdate,
 	Doc,
@@ -76,7 +75,7 @@ import { type CanEditFile, mayEditFile } from "../../proofs/can-edit-file.ts";
 import { proveIsMember } from "../../proofs/is-member.ts";
 import type { ReachesFile } from "../../proofs/reaches-file.ts";
 import { processLayer, Tier } from "../../tiers.ts";
-import { contentRevision, versionContent } from "../versions.ts";
+import { versionContent } from "../versions.ts";
 import { readHtml } from "./html-reader.ts";
 import {
 	changedTo,
@@ -163,8 +162,8 @@ export interface Interface {
 	 * that text changed. Only what it changed is written. Every block it left
 	 * as it was stays as the document holds it, even where its text can't
 	 * say all of that, and what members are typing elsewhere is kept. A
-	 * change with undefined content changes nothing. `undefined` if the file
-	 * has no live document, as for `textForBots`.
+	 * failed change leaves the document untouched. Returns `undefined` if
+	 * the file has no live document.
 	 *
 	 * A change made in the turn answering an edit request for this file, as the message the turn was asked with or one of its steers,
 	 * waits there as one suggestion, words and how a deck looks alike, which
@@ -184,12 +183,7 @@ export interface Interface {
 		renaming: boolean,
 	) => Effect.Effect<
 		Rewritten | undefined,
-		| E
-		| FileStale
-		| SuggestionBlocked
-		| DeckHtmlRefused
-		| LiveDocumentUnreadable
-		| FileContentTooLarge
+		E | SuggestionBlocked | DeckHtmlRefused | LiveDocumentUnreadable | FileContentTooLarge
 	>;
 }
 
@@ -204,16 +198,6 @@ export const make = Effect.gen(function* () {
 	const layerScope = yield* Effect.scope;
 	// The sync layer's hooks are promises, and run with the services this was built with.
 	const runPromise = Effect.runPromiseWith(yield* Effect.context<Database>());
-
-	/** Read through live blobs written before live state shared the file transaction. */
-	const legacyState = (fileId: string) =>
-		blobs.get(stateKey(fileId)).pipe(
-			Effect.flatMap((blob) => Stream.runCollect(blob.stream)),
-			Effect.map((chunks) => Buffer.concat(chunks)),
-			Effect.catchTag("BlobNotFound", () => Effect.undefined),
-			// A store that can't be reached is an infrastructure fault, as it is for a file's versions.
-			Effect.orDie,
-		);
 
 	const loaded = new Map<string, Document>();
 	const notifyNameChanged = (id: string, title: string) =>
@@ -240,15 +224,12 @@ export const make = Effect.gen(function* () {
 				.for("update"),
 		);
 	const stored = (id: string) =>
-		Effect.gen(function* () {
-			const [row] = yield* query((db) =>
-				db
-					.select({ state: fileLiveState.state })
-					.from(fileLiveState)
-					.where(eq(fileLiveState.fileId, id)),
-			);
-			return row?.state ?? (yield* legacyState(id));
-		});
+		query((db) =>
+			db
+				.select({ state: fileLiveState.state })
+				.from(fileLiveState)
+				.where(eq(fileLiveState.fileId, id)),
+		).pipe(Effect.map(([row]) => row?.state));
 	const snapshot = (id: string) =>
 		Effect.gen(function* () {
 			const state = yield* stored(id);
@@ -286,7 +267,7 @@ export const make = Effect.gen(function* () {
 				} else {
 					yield* save(id, encodeStateAsUpdate(copy));
 				}
-				if (row.nameFromHeading && (row.kind === "markdown" || row.kind === "slides")) {
+				if (row.nameFromHeading && isEditedLive(row)) {
 					const reading = read(copy, row.kind);
 					if (reading.outcome === "whole") {
 						const name = fileNameFromHeading(withoutSuggestions(reading.content));
@@ -384,18 +365,15 @@ export const make = Effect.gen(function* () {
 			const [row] = yield* query((db) =>
 				db.select({ id: file.id, kind: file.kind }).from(file).where(eq(file.id, fileId)),
 			);
-			if (!row || !isLiveKind(row.kind)) return undefined;
-			return { id: row.id, kind: row.kind };
+			return row && isEditedLive(row) ? row : undefined;
 		});
 
-	/** `liveFile`, or `ResourceHidden` when the file isn't one members edit live. */
-	const requireLiveFile = (fileId: string) =>
-		liveFile(fileId).pipe(
-			Effect.filterOrFail(
-				(found) => found !== undefined,
-				() => new ResourceHidden({ resource: "file" }),
-			),
-		);
+	const lockLiveFile = (id: string) =>
+		Effect.gen(function* () {
+			const [row] = isUuid(id) ? yield* lockFile(id) : [];
+			if (!row || !isEditedLive(row)) return yield* new ResourceHidden({ resource: "file" });
+			return row;
+		});
 
 	/** The file's last version, as the live document it opens as. */
 	const lastVersionOpened = ({ id, kind }: LiveFile) =>
@@ -452,9 +430,7 @@ export const make = Effect.gen(function* () {
 				"showEditRequest",
 				transaction(
 					Effect.gen(function* () {
-						const found = yield* requireLiveFile(edit.reach.file.value);
-						if (!(yield* lockFile(found.id)).length)
-							return yield* new ResourceHidden({ resource: "file" });
+						const found = yield* lockLiveFile(edit.reach.file.value);
 						let document = yield* snapshot(found.id);
 						if (!document) {
 							document = new Doc();
@@ -509,26 +485,24 @@ export const make = Effect.gen(function* () {
 				"join",
 				Effect.gen(function* () {
 					yield* proveIsMember(reach.principal);
-					const found = yield* requireLiveFile(reach.file.value);
-					// The sync layer deletes, for everyone, whatever an editor's schema can't hold.
-					if (builtFor?.schema !== LIVE_DOCUMENT_SCHEMA || builtFor.kind !== found.kind) {
-						return yield* new LiveEditorRefused();
-					}
-					yield* transaction(
+					const fileId = yield* transaction(
 						Effect.gen(function* () {
-							const [row] = yield* lockFile(found.id);
-							if (!row) return yield* new ResourceHidden({ resource: "file" });
+							const row = yield* lockLiveFile(reach.file.value);
+							// An incompatible editor would delete content outside its schema during sync.
+							if (builtFor?.schema !== LIVE_DOCUMENT_SCHEMA || builtFor.kind !== row.kind)
+								return yield* new LiveEditorRefused();
 							// A project file survives deletion of the chat that held its edit request.
 							if (row.projectId) {
-								const copy = yield* snapshot(found.id);
+								const copy = yield* snapshot(row.id);
 								if (copy) {
-									if (yield* removeDeletedRequests(found.id, copy)) yield* publish(found.id, copy);
-									return;
+									if (yield* removeDeletedRequests(row.id, copy)) yield* publish(row.id, copy);
+									return row.id;
 								}
-							} else if (yield* stored(found.id)) return;
+							} else if (yield* stored(row.id)) return row.id;
 							const seed = new Doc();
-							prosemirrorToYXmlFragment(yield* lastVersionOpened(found), fragmentOf(seed));
-							yield* save(found.id, encodeStateAsUpdate(seed));
+							prosemirrorToYXmlFragment(yield* lastVersionOpened(row), fragmentOf(seed));
+							yield* save(row.id, encodeStateAsUpdate(seed));
+							return row.id;
 						}),
 					);
 					let open = true;
@@ -547,8 +521,8 @@ export const make = Effect.gen(function* () {
 								return open ? SOCKET_OPEN : SOCKET_CLOSED;
 							},
 						},
-						new Request(`http://live.invalid/${found.id}`),
-						{ fileId: found.id, readOnly: !mayEditFile(reach) },
+						new Request(`http://live.invalid/${fileId}`),
+						{ fileId, readOnly: !mayEditFile(reach) },
 					);
 					return {
 						receive: (bytes: Uint8Array) => {
@@ -582,7 +556,8 @@ export const make = Effect.gen(function* () {
 			operation(
 				"documentAsShown",
 				Effect.gen(function* () {
-					const found = yield* requireLiveFile(reach.file.value);
+					const found = yield* liveFile(reach.file.value);
+					if (!found) return yield* new ResourceHidden({ resource: "file" });
 					const document = yield* snapshot(found.id);
 					if (!document) return yield* lastVersionOpened(found);
 					const live = read(document, found.kind);
@@ -605,15 +580,10 @@ export const make = Effect.gen(function* () {
 					if (!document) return undefined;
 					const author = yield* authorOf(approved.principal.value, found.id);
 					const unique = yield* ids.next;
-					const revision =
-						"baseRevision" in approved.input ? approved.input.baseRevision : undefined;
 					const live = read(document, found.kind);
 					if (live.outcome === "notADeck") return yield* refusalFor("notADeck");
 					const text = textWithoutSuggestions(live.content);
-					if (revision !== undefined && contentRevision(text) !== revision)
-						return yield* new FileStale({ currentVersion: approved.input.baseVersion ?? 1 });
 					const prepared = yield* change(text);
-					if (prepared.content === undefined) return { outcome: "unchanged" as const, text };
 					if (live.outcome === "partly") return yield* refusalFor("partlyReadable");
 					const rewriting = rewriteIn(
 						document,
@@ -687,7 +657,7 @@ export interface Participant {
 }
 
 export interface PreparedRewrite<E> {
-	readonly content: string | undefined;
+	readonly content: string;
 	readonly keepImages: Effect.Effect<void, E>;
 }
 
@@ -726,10 +696,6 @@ interface LiveFile {
 	readonly id: string;
 	readonly kind: LiveFileKind;
 }
-
-const LIVE_KINDS: ReadonlySet<string> = new Set(LIVE_FILE_KINDS);
-
-const isLiveKind = (kind: string): kind is LiveFileKind => LIVE_KINDS.has(kind);
 
 /**
  * `text`, a file's last version, as the live document it opens as (see
@@ -806,7 +772,7 @@ function refusalFor(
 	refused: Refusal,
 ): Effect.Effect<
 	never,
-	FileStale | SuggestionBlocked | DeckHtmlRefused | LiveDocumentUnreadable | FileContentTooLarge
+	SuggestionBlocked | DeckHtmlRefused | LiveDocumentUnreadable | FileContentTooLarge
 > {
 	switch (refused) {
 		case "pendingMove":
@@ -896,9 +862,6 @@ function sizeOf(shared: XmlFragment | XmlElement): { blocks: number; text: numbe
 	}
 	return { blocks, text };
 }
-
-/** Under the file's folder, `files/<fileId>`, which the `file_blob_deletion` trigger queues for deletion with the file. */
-const stateKey = (fileId: string) => BlobStore.key("files", fileId, "live");
 
 /** The caret colour bots are shown with. */
 const BOT_CARET_COLOR = "#0d9488";

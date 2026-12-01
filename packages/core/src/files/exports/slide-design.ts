@@ -1,4 +1,3 @@
-import type { FileImageType } from "@sugabots/contracts";
 import { type CssColor, cssColorIn } from "@sugabots/contracts/css-values";
 import { type FileImageIds, ownImageAt } from "@sugabots/contracts/http";
 import { linkMayGoTo } from "@sugabots/contracts/live-document";
@@ -656,12 +655,6 @@ function boundedPath(path: SvgPath): SvgPath | null {
 		return [letter, ...numbers].join(" ");
 	});
 	return svgPathIn(commands.join(" "));
-}
-
-/** An image a deck keeps: its bytes, and their media type. */
-export interface DeckImage {
-	contentType: FileImageType;
-	bytes: Uint8Array;
 }
 
 /** The images in the deck that `file` keeps, once each, by address. */

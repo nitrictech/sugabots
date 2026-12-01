@@ -56,6 +56,7 @@ import {
 import { IconButton } from "@/ui/icon-button.tsx";
 import { Tooltip } from "@/ui/tooltip.tsx";
 import type { Range, TextKeys } from "./LiveDocumentBlocks.tsx";
+import type { AskedBot } from "./live-editor-overlays.tsx";
 
 /*
  * What every live editor has, whatever kind of file it edits: joining the
@@ -108,6 +109,16 @@ export interface JoinedDocument {
 	readOnly: boolean;
 }
 
+export interface LiveEditing {
+	joined: Omit<JoinedDocument, "state">;
+	title: string;
+	as: Editing;
+	bot: AskedBot | undefined;
+	onImport: (importFile: FileImport | undefined) => void;
+	presenceSlot: HTMLElement | null;
+	statusSlot: HTMLElement | null;
+}
+
 // A closed editor has no socket. Restore its unsaved changes after the same member
 // next joins the same file and the server accepts this editor's schema.
 const unsavedDocuments = new Map<string, Uint8Array>();
@@ -132,29 +143,27 @@ export function useJoinedDocument(
 			name: id,
 			document: new Doc(),
 		});
-		let arrived = false;
-		let joinedForWriting = false;
+		let accessAtSync: typeof provider.authorizedScope | "opening" = "opening";
 		const stand = (state: JoinState) =>
 			setJoined({ provider, file, state, readOnly: provider.authorizedScope === "readonly" });
 		// A demoted editor can have local updates the server never received. Rejoin with a clean copy.
 		provider.on("authenticated", () => {
-			if (arrived && joinedForWriting && provider.authorizedScope === "readonly") {
-				arrived = false;
+			if (accessAtSync === "read-write" && provider.authorizedScope === "readonly") {
+				accessAtSync = "opening";
 				provider.disconnect();
 				stand("opening");
 				reconnect(generation + 1);
 			}
 		});
 		provider.on("synced", () => {
-			joinedForWriting = provider.authorizedScope === "read-write";
-			if (!arrived) {
-				arrived = true;
+			if (accessAtSync === "opening") {
 				const draft = unsavedDocuments.get(draftKey);
 				if (draft) {
 					if (provider.authorizedScope !== "readonly") applyUpdate(provider.document, draft);
 					unsavedDocuments.delete(draftKey);
 				}
 			}
+			accessAtSync = provider.authorizedScope;
 			stand("open");
 		});
 		provider.on("close", ({ event }: onCloseParameters) => {
@@ -163,11 +172,15 @@ export function useJoinedDocument(
 				stand("refused");
 				return;
 			}
-			if (!arrived) stand("unopened");
+			if (accessAtSync === "opening") stand("unopened");
 		});
 		stand("opening");
 		return () => {
-			if (arrived && provider.authorizedScope !== "readonly" && provider.hasUnsyncedChanges) {
+			if (
+				accessAtSync !== "opening" &&
+				provider.authorizedScope !== "readonly" &&
+				provider.hasUnsyncedChanges
+			) {
 				unsavedDocuments.set(draftKey, encodeStateAsUpdate(provider.document));
 			}
 			provider.destroy();
@@ -196,7 +209,7 @@ function liveDocumentAddress({ id, kind }: LiveFile) {
  * The editor on the file `joined` is the live document of, holding the
  * schema of its kind, with what every live editor holds and `extensions`,
  * what this kind's holds besides. `outOfDate` turns true, and the editor stops
- * editing, when the file holds content this editor can't, or the API refused it.
+ * editing, when the file holds content outside its schema.
  */
 export function useLiveEditor({
 	joined,
@@ -205,19 +218,18 @@ export function useLiveEditor({
 	extensions,
 	className,
 }: {
-	joined: JoinedDocument;
+	joined: LiveEditing["joined"];
 	title: string;
 	as: Editing;
 	extensions: Extensions;
 	/** The classes of the editable element. */
 	className: string;
 }) {
-	const { provider, file, state } = joined;
-	const refused = state === "refused";
+	const { provider, file } = joined;
 	const slashKeys = useRef<TextKeys>(undefined);
 	const [unreadable, setUnreadable] = useState(false);
 	const editor = useEditor({
-		editable: !joined.readOnly && !refused && !unreadable,
+		editable: !joined.readOnly && !unreadable,
 		extensions: [
 			...liveDocumentExtensions({
 				kind: file.kind,
@@ -253,10 +265,7 @@ export function useLiveEditor({
 			setUnreadable(true);
 		},
 	});
-	useEffect(() => {
-		if (refused) editor?.setEditable(false);
-	}, [editor, refused]);
-	return { editor, slashKeys, outOfDate: unreadable || refused };
+	return { editor, slashKeys, outOfDate: unreadable };
 }
 
 /** Shows where a block being dragged will land, as a line the style sheet colours. */

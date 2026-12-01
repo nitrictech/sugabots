@@ -7,7 +7,8 @@ import mammoth from "mammoth";
 import { SaxesParser } from "saxes";
 import { beforeAll, describe, expect, it } from "vitest";
 import { Ids } from "../../ids/ids.ts";
-import { type WordImage, wordFileOf } from "./word.ts";
+import type { FileDownloads } from "./downloads.ts";
+import { wordFileOf } from "./word.ts";
 
 /*
  * A document's Word file, read back as the web app reads a Word file it
@@ -48,7 +49,7 @@ function keptImage(type: FileImageType, fileId = FILE.id): string {
 const keptImages = new Map(
 	(Object.keys(IMAGES) as FileImageType[]).map((type) => [
 		keptImage(type).split("/").at(-1),
-		{ contentType: type, bytes: IMAGES[type] } satisfies WordImage,
+		{ contentType: type, bytes: IMAGES[type] } satisfies FileDownloads.Image,
 	]),
 );
 

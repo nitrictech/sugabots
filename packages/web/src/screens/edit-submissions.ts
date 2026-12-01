@@ -18,15 +18,8 @@ const submissionSchema = Schema.Struct({
 type Submission = typeof submissionSchema.Type & { preparing?: boolean; startsChat?: boolean };
 type Payload = Submission["payload"];
 
-function startingChat(entries: readonly Submission[], fileId: string, memberId: string) {
-	return entries.some(
-		(entry) =>
-			entry.fileId === fileId &&
-			entry.memberId === memberId &&
-			(entry.payload.chatId === null || entry.startsChat) &&
-			entry.error === undefined,
-	);
-}
+const startsPendingChat = (entry: Submission) =>
+	(entry.payload.chatId === null || entry.startsChat === true) && entry.error === undefined;
 
 const storageKey = "sugabots-edit-submissions";
 const decode = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(submissionSchema)));
@@ -73,17 +66,13 @@ export function useEditSubmissions(
 	memberId: string,
 	onPosted?: (chatId: string) => void,
 ) {
-	const entries = useSyncExternalStore(subscribe, () => submissions);
+	const forThisFile = (entry: Submission) => entry.fileId === fileId && entry.memberId === memberId;
+	const entries = useSyncExternalStore(subscribe, () => submissions).filter(forThisFile);
 	return {
-		startingChat: startingChat(entries, fileId, memberId),
-		entries: entries.filter((entry) => entry.fileId === fileId && entry.memberId === memberId),
+		startingChat: entries.some(startsPendingChat),
+		entries,
 		dismiss(retryKey: string) {
-			const entry = entries.find(
-				(entry) =>
-					entry.fileId === fileId &&
-					entry.memberId === memberId &&
-					entry.payload.retryKey === retryKey,
-			);
+			const entry = entries.find((entry) => entry.payload.retryKey === retryKey);
 			if (!entry?.error) return;
 			const { chatId, attachments } = entry.payload;
 			if (chatId) for (const id of attachments ?? []) removeChatFile(chatId, id);
@@ -93,8 +82,9 @@ export function useEditSubmissions(
 			payload: Payload,
 			prepareFiles?: () => Promise<{ chatId: string; attachments: string[] } | undefined>,
 		): Promise<string | undefined> {
-			if (payload.chatId === null && startingChat(submissions, fileId, memberId)) return undefined;
 			const startsChat = payload.chatId === null;
+			if (startsChat && submissions.some((entry) => forThisFile(entry) && startsPendingChat(entry)))
+				return undefined;
 			if (prepareFiles) {
 				// A restored retry must include every attachment, even if the tab closes during upload.
 				replace(payload.retryKey, { fileId, memberId, payload, preparing: true });

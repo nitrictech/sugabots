@@ -24,28 +24,25 @@ export function useChatDraft(
 
 const fileDraftSchema = Schema.Struct({
 	text: Schema.String,
-	chatId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	chatId: Schema.NullOr(Schema.String),
 });
 
 const readFileDraft = Schema.decodeUnknownOption(Schema.fromJsonString(fileDraftSchema));
 
 export function useFileChatDraft(memberId: string, fileId: string, defaultChatId: string | null) {
-	const oldKey = `sugabots-draft-file:${memberId}:${fileId}`;
 	const key = `sugabots-file-chat-draft:${memberId}:${fileId}`;
-	const [state, setState] = useState<typeof fileDraftSchema.Type>(() =>
-		Option.getOrElse(readFileDraft(read(key)), () => ({ text: read(oldKey) })),
+	const [state, setState] = useState(() =>
+		Option.getOrElse(readFileDraft(read(key)), () => ({ text: "", chatId: undefined }) as const),
 	);
-	const needsDestination = !!state.text && state.chatId === undefined;
 	const chatId = state.chatId === undefined ? defaultChatId : state.chatId;
 	useEffect(() => {
-		if (write(key, state.text.trim() ? JSON.stringify(state) : "")) write(oldKey, "");
-	}, [key, oldKey, state]);
+		write(key, state.text.trim() ? JSON.stringify(state) : "");
+	}, [key, state]);
 	function setDraft(update: SetStateAction<string>) {
 		setState((current) => {
 			const text = typeof update === "function" ? update(current.text) : update;
 			if (text === current.text) return current;
-			if (current.chatId !== undefined || current.text) return { ...current, text };
-			return { text, chatId: defaultChatId };
+			return { text, chatId: current.chatId === undefined ? defaultChatId : current.chatId };
 		});
 	}
 	function chooseChat(id: string | null) {
@@ -54,7 +51,7 @@ export function useFileChatDraft(memberId: string, fileId: string, defaultChatId
 	function followPostedChat(id: string) {
 		setState((current) => (current.text.trim() ? current : { ...current, chatId: id }));
 	}
-	return { draft: state.text, setDraft, chatId, chooseChat, followPostedChat, needsDestination };
+	return { draft: state.text, setDraft, chatId, chooseChat, followPostedChat };
 }
 
 /**
@@ -126,17 +123,15 @@ function read(key: string): string {
 	}
 }
 
-function write(key: string, value: string): boolean {
+function write(key: string, value: string): void {
 	try {
 		if (value.trim()) {
 			localStorage.setItem(key, value);
 		} else {
 			localStorage.removeItem(key);
 		}
-		return true;
 	} catch {
 		// Storage can be off. The draft still lasts while the chat is open.
-		return false;
 	}
 }
 

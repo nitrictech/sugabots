@@ -10,7 +10,6 @@ import {
 	useRef,
 	useState,
 } from "react";
-import type { KeepImage } from "@/lib/file-import.ts";
 import { keepFileImage } from "@/lib/files.ts";
 import {
 	type PendingSuggestion,
@@ -21,19 +20,16 @@ import { importWordFile } from "@/lib/word-import.ts";
 import { Outline } from "./LiveDocumentOutline.tsx";
 import { LiveDocumentText } from "./live-document-text.tsx";
 import {
-	type Editing,
 	EditorBar,
-	type FileImport,
 	type ImportedFileKind,
 	imagesLeftOutInWords,
-	type JoinedDocument,
+	type LiveEditing,
 	OutOfDateNotice,
 	useFileImport,
 	useLiveEditor,
 	useOthers,
 } from "./live-editor.tsx";
 import {
-	type AskedBot,
 	type Asking,
 	EDIT_OFFER_GAP_PX,
 	EditorOverlays,
@@ -45,66 +41,16 @@ import {
  * and bots: what anyone types appears for all of them, with a caret for
  * each. It saves as it goes, so there is nothing to save.
  */
-export function LiveDocument({
-	joined,
-	title,
-	as,
-	bot,
-	onImport,
-	presenceSlot,
-	statusSlot,
-}: {
-	joined: JoinedDocument;
-	title: string;
-	as: Editing;
-	/** The bot members here can ask for edits, if there is one (see `useAskedBot`). */
-	bot: AskedBot | undefined;
-	/** Given how to replace the document with a Word file's content once the editor is up, and `undefined` when it goes. */
-	onImport: (importWord: FileImport | undefined) => void;
-	/** Where the faces of the others in the document are drawn: a place outside the page, such as its title bar. */
-	presenceSlot: HTMLElement | null;
-	/** Where it says whether everything typed is saved: a place outside the page, such as after its title. */
-	statusSlot: HTMLElement | null;
-}) {
-	const fileId = joined.file.id;
-	const keepImage = useCallback<KeepImage>((image) => keepFileImage(fileId, image), [fileId]);
+export function LiveDocument(props: LiveEditing) {
 	return (
 		<div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-list">
-			<LiveEditor
-				key={fileId}
-				joined={joined}
-				title={title}
-				as={as}
-				bot={bot}
-				keepImage={keepImage}
-				onWordImport={onImport}
-				presenceSlot={presenceSlot}
-				statusSlot={statusSlot}
-			/>
+			<LiveEditor key={props.joined.file.id} {...props} />
 		</div>
 	);
 }
 
-function LiveEditor({
-	joined,
-	title,
-	as,
-	bot,
-	keepImage,
-	onWordImport,
-	presenceSlot,
-	statusSlot,
-}: {
-	joined: JoinedDocument;
-	title: string;
-	as: Editing;
-	bot: AskedBot | undefined;
-	/** Keeps an image from a Word file for the document. */
-	keepImage: KeepImage;
-	onWordImport: (importWord: FileImport | undefined) => void;
-	presenceSlot: HTMLElement | null;
-	statusSlot: HTMLElement | null;
-}) {
+function LiveEditor({ joined, title, as, bot, onImport, presenceSlot, statusSlot }: LiveEditing) {
+	const fileId = joined.file.id;
 	const { editor, slashKeys, outOfDate } = useLiveEditor({
 		joined,
 		title,
@@ -124,16 +70,21 @@ function LiveEditor({
 		editor && settlingSuggestion(suggestionId, how)(editor.state, editor.view.dispatch);
 	const importWord = useCallback(
 		async (editing: Editor, file: File, signal: AbortSignal) => {
-			const { imagesLeftOut } = await importWordFile(editing, file, keepImage, signal);
+			const { imagesLeftOut } = await importWordFile(
+				editing,
+				file,
+				(image) => keepFileImage(fileId, image),
+				signal,
+			);
 			return imagesLeftOut > 0
 				? imagesLeftOutInWords(imagesLeftOut, WORD_FILE, "document")
 				: undefined;
 		},
-		[keepImage],
+		[fileId],
 	);
 	const importNotice = useFileImport({
 		editor: outOfDate || joined.readOnly ? null : editor,
-		onImport: onWordImport,
+		onImport,
 		importFile: importWord,
 		kind: WORD_FILE,
 		noun: "document",

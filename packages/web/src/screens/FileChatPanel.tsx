@@ -49,7 +49,6 @@ export function FileChatPanel({
 	reservedEditorWidth,
 	attachments,
 	memberId,
-	needsDestination,
 	draft,
 	onDraftChange,
 	besideChatId,
@@ -63,7 +62,6 @@ export function FileChatPanel({
 	reservedEditorWidth: number | undefined;
 	attachments: ReturnType<typeof useComposerAttachments>;
 	memberId: string;
-	needsDestination: boolean;
 	draft: string;
 	onDraftChange: Dispatch<SetStateAction<string>>;
 	besideChatId?: string;
@@ -79,10 +77,7 @@ export function FileChatPanel({
 	const submissions = useEditSubmissions(file.id, memberId, onPosted);
 	const sending = submissions.entries.some(({ error }) => !error);
 	const recipient = useBot(bot.id);
-	useTypingSignal(
-		fullScreen || readOnly || needsDestination ? undefined : (chatId ?? undefined),
-		draft,
-	);
+	useTypingSignal(fullScreen || readOnly ? undefined : (chatId ?? undefined), draft);
 	const log = useRef<HTMLDivElement>(null);
 	const atBottom = useRef(true);
 	const details = chat.data;
@@ -109,7 +104,7 @@ export function FileChatPanel({
 		: "";
 	const context = `About the ${file.kind === "slides" ? "deck" : "document"} "${file.title}" (file ${file.id}).${followUp}\n\n`;
 	const maxLength = MESSAGE_MAX_LENGTH - context.length;
-	const chatUnavailable = needsDestination || (!!chatId && (!details || chat.isError));
+	const chatUnavailable = !!chatId && (!details || chat.isError);
 	const [uploadError, setUploadError] = useState<string>();
 	async function prepareAttachments(instruction: string) {
 		const startChat = (retryKey: string) =>
@@ -184,28 +179,23 @@ export function FileChatPanel({
 			)}
 			<div className="flex items-center gap-2 border-border border-b px-3 py-2">
 				<h2 className="min-w-0 flex-1 truncate font-semibold text-sm">
-					{!readOnly &&
-					file.chatId === null &&
-					(needsDestination || chatId || bot.chats?.length) ? (
+					{!readOnly && file.chatId === null && (chatId || bot.chats?.length) ? (
 						<DropdownMenu>
 							<DropdownMenuTrigger
-								aria-label={needsDestination ? "Choose chat for draft" : `${title}, switch chat`}
+								aria-label={`${title}, switch chat`}
 								disabled={sending}
 								className="focus-ring inline-flex max-w-full items-center gap-1 rounded-sm px-1 py-1 hover:bg-hover"
 							>
-								<span className="truncate">{needsDestination ? "Choose chat" : title}</span>
+								<span className="truncate">{title}</span>
 								<ChevronDown aria-hidden size={14} className="shrink-0 text-muted-foreground" />
 							</DropdownMenuTrigger>
 							<DropdownMenuContent aria-label="Switch chat" className="max-w-xs">
-								{(chatId || needsDestination) && (
+								{chatId && (
 									<DropdownMenuItem onClick={() => onChooseChat(null)}>
 										<Plus aria-hidden /> New chat
 									</DropdownMenuItem>
 								)}
-								<DropdownMenuRadioGroup
-									value={needsDestination ? undefined : chatId}
-									onValueChange={onChooseChat}
-								>
+								<DropdownMenuRadioGroup value={chatId} onValueChange={onChooseChat}>
 									{bot.chats?.map(({ chat }) => (
 										<DropdownMenuRadioItem key={chat.id} value={chat.id}>
 											<span className="truncate">{chat.title}</span>
@@ -300,9 +290,7 @@ export function FileChatPanel({
 								maxLength={maxLength}
 								sending={sending || chatUnavailable}
 								held={
-									needsDestination ? (
-										"Choose a chat for this draft."
-									) : recipient && !recipient.model ? (
+									recipient && !recipient.model ? (
 										<BotsWithoutModelNotice bots={[recipient]} />
 									) : attachments.items.length > 0 && !draft.trim() ? (
 										"Describe what the bot should do with the files."

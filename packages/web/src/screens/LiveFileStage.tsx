@@ -9,7 +9,7 @@ import { readFileNameChanged } from "@sugabots/contracts/live-document";
 import { useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
 import { FileType, MessageSquare, Presentation, Printer } from "lucide-react";
-import { type ComponentType, useCallback, useEffect, useState } from "react";
+import { type ComponentProps, type ComponentType, useCallback, useEffect, useState } from "react";
 import { useFileChatDraft } from "@/lib/chat-draft.ts";
 import { useProjectChats } from "@/lib/chats.ts";
 import { useComposerAttachments } from "@/lib/composer-attachments.ts";
@@ -34,7 +34,7 @@ import {
 	type Present,
 	useJoinedDocument,
 } from "./live-editor.tsx";
-import { type AskedBot, useAskedBot } from "./live-editor-overlays.tsx";
+import { useAskedBot } from "./live-editor-overlays.tsx";
 
 interface LiveFileStageProps {
 	owner: ResourceOwner;
@@ -130,9 +130,11 @@ export function LiveFileStageView({
 	}, []);
 	const [compactChatOpen, setCompactChatOpen] = useState(false);
 	const chatOpen = chatFitsBeside || compactChatOpen;
-	const { draft, setDraft, chatId, chooseChat, followPostedChat, needsDestination } =
-		useFileChatDraft(as.id, file.id, file.chatId ?? besideChatId ?? file.lastEditChatId ?? null);
-	const chooseDraftDestination = file.chatId === null && needsDestination;
+	const { draft, setDraft, chatId, chooseChat, followPostedChat } = useFileChatDraft(
+		as.id,
+		file.id,
+		file.chatId ?? besideChatId ?? file.lastEditChatId ?? null,
+	);
 	function posted(id: string) {
 		if (file.chatId === null) {
 			followPostedChat(id);
@@ -164,9 +166,7 @@ export function LiveFileStageView({
 		},
 	};
 	const attachments = useComposerAttachments(
-		joined?.state === "open" && !joined.readOnly && bot && !chooseDraftDestination
-			? bot.chatId
-			: undefined,
+		joined?.state === "open" && !joined.readOnly ? bot?.chatId : undefined,
 	);
 	// A function kept in state is set with one that returns it, or React would call it.
 	const [importFile, setImportFile] = useState<FileImport>();
@@ -221,7 +221,6 @@ export function LiveFileStageView({
 								attachments={attachments}
 								memberId={as.id}
 								draft={draft}
-								needsDestination={chooseDraftDestination}
 								onDraftChange={setDraft}
 								besideChatId={besideChatId}
 								onChooseChat={chooseChat}
@@ -280,26 +279,12 @@ export function LiveFileStageView({
 	);
 }
 
-/** What the stage gives the editor of a file members edit live, whatever its kind. */
-interface LiveEditing {
-	joined: JoinedDocument;
-	title: string;
-	as: Editing;
-	bot: AskedBot | undefined;
-	/** Given how to replace what is edited with an office file's content once the editor is up. */
-	onImport: (importFile: FileImport | undefined) => void;
-	/** Given how to start presenting what is edited once the editor is up, by the editor of a kind that is presented. */
-	onPresent: (present: Present | undefined) => void;
-	presenceSlot: HTMLElement | null;
-	statusSlot: HTMLElement | null;
-}
-
 /**
  * The editor of each kind of file members edit live, which holds the schema
  * of the kind of the file it is given. A kind members come to edit live is a
  * type error here until it has one.
  */
-const LIVE_EDITORS: Record<LiveFileKind, ComponentType<LiveEditing>> = {
+const LIVE_EDITORS: Record<LiveFileKind, ComponentType<ComponentProps<typeof LiveDeck>>> = {
 	markdown: LiveDocument,
 	slides: LiveDeck,
 };

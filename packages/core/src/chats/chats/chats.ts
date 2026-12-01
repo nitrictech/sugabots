@@ -1,11 +1,12 @@
 export * as Chats from "./chats.ts";
 
-import type {
-	AutomationFeed,
-	BotStartedChat,
-	Message,
-	ProjectChat,
-	StartedChat,
+import {
+	type AutomationFeed,
+	type BotStartedChat,
+	isEditedLive,
+	type Message,
+	type ProjectChat,
+	type StartedChat,
 } from "@sugabots/contracts";
 import type {
 	BotHasNoModel,
@@ -287,7 +288,7 @@ export const make = Effect.gen(function* () {
 					(source.projectId
 						? source.projectId !== chat.projectId
 						: (source.destination ?? source.id) !== chat.id) ||
-					(source.kind !== "slides" && source.kind !== "markdown")
+					!isEditedLive(source)
 				)
 					return yield* new ResourceHidden({ resource: "file" });
 			}

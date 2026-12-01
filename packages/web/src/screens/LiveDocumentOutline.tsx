@@ -19,7 +19,6 @@ export function Outline({ editor }: { editor: Editor }) {
 	const headings = useEditorState({
 		editor,
 		selector: ({ editor: current }) => headingsOf(current.state.doc),
-		equalityFn: (before, after) => JSON.stringify(before) === JSON.stringify(after),
 	});
 	// One heading is no outline.
 	if (headings.length < 2) return null;

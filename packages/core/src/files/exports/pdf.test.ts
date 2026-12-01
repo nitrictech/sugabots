@@ -1,16 +1,26 @@
 import { crc32, deflateSync } from "node:zlib";
-import type { FileImageType } from "@sugabots/contracts";
-import { fileImageAddress, fileImageIds } from "@sugabots/contracts/http";
+import { fileImageAddress } from "@sugabots/contracts/http";
 import type { Frame } from "@sugabots/contracts/slide-geometry";
 import type { Node } from "@tiptap/pm/model";
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { getDocumentProxy, getMeta, getResolvedPDFJS } from "unpdf";
 import { describe, expect, it } from "vitest";
+import type { FileDownloads } from "./downloads.ts";
 import { pdfFileOf } from "./pdf.ts";
 import { appFonts } from "./pdf-fonts.ts";
-import type { DeckImage } from "./slide-design.ts";
-import { boxHtml, deckOf, slideHtml } from "./slides.test-support.ts";
+import {
+	boxHtml,
+	bulletsSlide,
+	DECK,
+	deckOf,
+	FILE,
+	imageHtml,
+	keptImage,
+	keptImages,
+	listHtml,
+	slideHtml,
+} from "./slides.test-support.ts";
 
 /*
  * A deck's PDF, read back as a PDF reader reads it: its pages and their size,
@@ -18,152 +28,25 @@ import { boxHtml, deckOf, slideHtml } from "./slides.test-support.ts";
  * colours and the fonts its text is in.
  */
 
-const FILE = {
-	id: "0199a3a0-0000-7000-8000-000000000002",
-	title: "Launch review",
-};
-
 /** The app's fonts, read once for every PDF here, as the process reads them once for every deck. */
 const FONTS = appFonts();
 
-/** Images of each kind a deck keeps: a one-pixel PNG, a two-pixel JPEG, which a PDF holds as they are, and a WebP, which it doesn't. */
-const IMAGES: Partial<Record<FileImageType, Buffer>> = {
-	"image/png": Buffer.from(
-		"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
-		"base64",
-	),
-	"image/jpeg": Buffer.from(
-		"/9j/2wBDABALDA4MChAODQ4SERATGCgaGBYWGDEjJR0oOjM9PDkzODdASFxOQERXRTc4UG1RV19iZ2hnPk1xeXBkeFxlZ2P/2wBDARESEhgVGC8aGi9jQjhCY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2P/wAARCAACAAIDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABQb/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCeApRb/9k=",
-		"base64",
-	),
-	"image/webp": Buffer.from("UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==", "base64"),
-};
-
-/** The address of an image kept for `fileId`, by the id of the kind it is. */
-function keptImage(type: FileImageType, fileId = FILE.id): string {
-	const imageId = Buffer.from(type).toString("hex").padEnd(64, "0").slice(0, 64);
-	const ids = fileImageIds({ fileId, imageId });
-	if (!ids) throw new Error("fixture");
-	return fileImageAddress(ids);
-}
-
-const keptImages = new Map(
-	(Object.entries(IMAGES) as [FileImageType, Buffer][]).map(([type, bytes]) => [
-		keptImage(type).split("/").at(-1),
-		{ contentType: type, bytes } satisfies DeckImage,
-	]),
-);
-
-/** An image's HTML, as a deck keeps one. */
-const imageHtml = (words: string, address: string) =>
-	`<img alt="${words}" data-address="${address}">`;
-
-/** A slide of bullets: its title, and the blocks of the box under it, each where the layout puts it. */
-const bulletsSlide = (title: string, body: string) =>
-	slideHtml([boxHtml(`<h2>${title}</h2>`, { role: "title" }), boxHtml(body, { role: "body" })], {
-		layout: "bullets",
-	});
-
-/** A list's HTML, its items' words each a paragraph. */
-const listHtml = (tag: "ul" | "ol", items: readonly string[]) =>
-	`<${tag}>${items.map((item) => `<li><p>${item}</p></li>`).join("")}</${tag}>`;
-
-/** A deck with a slide of each layout, holding the blocks and marks a slide can, as a bot writes one. */
-const DECK = [
-	slideHtml(
-		[
-			boxHtml("<h1>Launch review</h1>", { role: "title", verticalAlign: "bottom" }),
-			boxHtml("<p>Q3, for the whole team</p>", { role: "subtitle" }),
-		],
-		{ layout: "title", notes: "<p>Welcome everyone.</p>" },
-	),
-	bulletsSlide(
-		"Goals",
-		[
-			"<ul><li><p>Ship <em>live</em> slides</p><ul><li><p>with suggestions</p></li></ul></li>",
-			"<li><p>Keep <strong>everything</strong>, <s>nothing</s> lost: <code>markdown</code>, x<sup>2</sup>, H<sub>2</sub>O, <u>this</u> and <mark>that</mark></p></li>",
-			'<li><p>Read <a href="https://example.com/plan">the plan</a>, not <a href="javascript:alert(1)">this</a></p></li></ul>',
-			'<ol start="3"><li><p>Third</p></li><li><p>Fourth</p></li></ol>',
-			"<blockquote><p>Quoted</p></blockquote>",
-			"<pre><code>bun run dev</code></pre>",
-		].join(""),
-	),
-	slideHtml(
-		[
-			boxHtml("<h2>Members and bots</h2>", { role: "title" }),
-			boxHtml(`<h3>Members</h3>${listHtml("ul", ["Type in the page"])}`, { role: "leftColumn" }),
-			boxHtml(`<h3>Bots</h3>${listHtml("ol", ["Suggest changes"])}`, { role: "rightColumn" }),
-		],
-		{ layout: "columns" },
-	),
-	slideHtml(
-		[
-			boxHtml("<h2>The chart</h2>", { role: "title" }),
-			boxHtml("<p>Sales went up.</p>", { role: "text" }),
-			boxHtml(`<p>${imageHtml("The launch chart", keptImage("image/png"))}</p>`, {
-				role: "image",
-				verticalAlign: "middle",
-			}),
-		],
-		{ layout: "image" },
-	),
-	slideHtml(
-		[
-			boxHtml("<p>Part 2</p>", { role: "label" }),
-			boxHtml("<h2>Where we are</h2>", { role: "title" }),
-		],
-		{ layout: "section" },
-	),
-	slideHtml(
-		[
-			boxHtml("<blockquote><p>Nothing a member writes is lost.</p></blockquote>", {
-				role: "quote",
-			}),
-			boxHtml("<p>The team</p>", { role: "attribution" }),
-		],
-		{ layout: "quote" },
-	),
-	slideHtml(
-		[
-			boxHtml("<h2>Owners</h2>", { role: "title" }),
-			boxHtml(
-				"<table><tr><th><p>Milestone</p></th><th><p>Owner</p></th></tr><tr><td><p>Beta</p></td><td><p>Priya</p></td></tr><tr><td><p>Launch</p></td><td><p>Marco</p></td></tr></table>",
-				{ role: "table" },
-			),
-		],
-		{ layout: "table" },
-	),
-].join("\n");
-
 /** The PDF of `deck`, made at the start of 1970 by the test clock. */
-const pdfOfDeck = (deck: Node) =>
+const pdfOfDeck = (deck: Node, images = keptImages) =>
 	Effect.runPromise(
-		pdfFileOf(FONTS, FILE, deck, (image) => Effect.succeed(keptImages.get(image.imageId))).pipe(
-			Effect.provide(TestClock.layer()),
-		),
+		pdfFileOf(FONTS, FILE, deck, (image) =>
+			Effect.succeed(images.get(fileImageAddress(image))),
+		).pipe(Effect.provide(TestClock.layer())),
 	);
 
 /** The PDF of the deck `html` reads as, made at the start of 1970 by the test clock. */
 const pdfFile = (html: string) => pdfOfDeck(deckOf(html));
 
-/** The address of an image the file keeps under an id made from `name`. */
-function keptImageNamed(name: string): string {
-	const imageId = Buffer.from(name).toString("hex").padEnd(64, "0").slice(0, 64);
-	const ids = fileImageIds({ fileId: FILE.id, imageId });
-	if (!ids) throw new Error("fixture");
-	return fileImageAddress(ids);
-}
-
 /** The PDF of the deck `html` reads as when the file keeps `images`, by the names their addresses are made from. */
-const pdfWithImages = (html: string, images: Readonly<Record<string, DeckImage>>) =>
-	Effect.runPromise(
-		pdfFileOf(FONTS, FILE, deckOf(html), (image) =>
-			Effect.succeed(
-				Object.entries(images).find(
-					([name]) => keptImageNamed(name).split("/").at(-1) === image.imageId,
-				)?.[1],
-			),
-		),
+const pdfWithImages = (html: string, images: Readonly<Record<string, FileDownloads.Image>>) =>
+	pdfOfDeck(
+		deckOf(html),
+		new Map(Object.entries(images).map(([name, image]) => [keptImage(name), image])),
 	);
 
 function pngChunk(type: string, data: Uint8Array): Buffer {
@@ -187,7 +70,7 @@ function png(
 		data,
 		chunks = [],
 	}: { colorType: number; data: Uint8Array; chunks?: readonly Buffer[] },
-): DeckImage {
+): FileDownloads.Image {
 	const header = Buffer.alloc(13);
 	header.writeUInt32BE(width, 0);
 	header.writeUInt32BE(height, 4);
@@ -319,7 +202,7 @@ describe("a deck's PDF", () => {
 		expect(pages.map(({ size }) => size)).toEqual(Array(7).fill([0, 0, 720, 405]));
 		expect(pages.map(({ text }) => text)).toEqual([
 			"Launch review Q3, for the whole team",
-			"Goals Ship live slides with suggestions Keep everything, nothing lost: markdown , x2, H2O, this and that Read the plan, not this 3. Third 4. Fourth Quoted bun run dev",
+			"Goals Ship live slides with suggestions and notes Keep everything, nothing lost: markdown , x2, H2O, this and that Read the plan, not this 3. Third 4. Fourth Quoted bun run dev",
 			"Members and bots Members Type in the page Bots 1. Suggest changes",
 			"The chart Sales went up.",
 			"Part 2 Where we are",
@@ -430,7 +313,7 @@ describe("a deck's PDF", () => {
 			await pdfWithImages(
 				bulletsSlide(
 					"Charts",
-					`<p>${imageHtml("A huge chart", keptImageNamed("huge"))}</p><p>${imageHtml("A screenshot", keptImageNamed("screen"))}</p>`,
+					`<p>${imageHtml("A huge chart", keptImage("huge"))}</p><p>${imageHtml("A screenshot", keptImage("screen"))}</p>`,
 				),
 				{ huge: translucentPng(6000, 4200), screen: rgbaPng(1920, 1080) },
 			),
@@ -441,7 +324,7 @@ describe("a deck's PDF", () => {
 	});
 
 	it("draws a damaged image as its words, and the rest of the deck", async () => {
-		const zeroWideJpeg: DeckImage = {
+		const zeroWideJpeg: FileDownloads.Image = {
 			contentType: "image/jpeg",
 			bytes: Buffer.from([
 				0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x00, 0x02, 0x00, 0x00, 0x03, 0x01, 0x22, 0x00,
@@ -453,7 +336,7 @@ describe("a deck's PDF", () => {
 				[
 					bulletsSlide(
 						"Damaged",
-						`<p>${imageHtml("Bad pixels", keptImageNamed("bad"))}</p><p>${imageHtml("No width", keptImageNamed("zero"))}</p>`,
+						`<p>${imageHtml("Bad pixels", keptImage("bad"))}</p><p>${imageHtml("No width", keptImage("zero"))}</p>`,
 					),
 					bulletsSlide("Next", ""),
 				].join(""),

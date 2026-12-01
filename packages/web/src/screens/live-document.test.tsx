@@ -460,12 +460,13 @@ describe("the live document stage", () => {
 		expect(screen.getByText("Ship on Friday, as version 2 has it.")).toBeDefined();
 	});
 
-	it("keeps the phone draft and posts to the chat the project file was opened from", async () => {
+	it("sends a restored phone draft to its original chat after the file is reopened from another chat", async () => {
 		const sent = vi
 			.spyOn(client.api.files, "requestEdit")
 			.mockReturnValue(Effect.succeed({ id: "request", chatId: CHAT_ID } as Message));
 		vi.spyOn(client.api.events, "reportTyping").mockReturnValue(Effect.void);
-		openStage("0199a3a0-0000-7000-8000-0000000000e5", {
+		const fileId = "0199a3a0-0000-7000-8000-0000000000e5";
+		const stage = openStage(fileId, {
 			chatId: null,
 			besideChatId: CHAT_ID,
 			lastEditChatId: FEED_ID,
@@ -475,9 +476,9 @@ describe("the live document stage", () => {
 		const composer = await screen.findByRole("textbox", { name });
 		composer.textContent = "Shorten the introduction";
 		fireEvent.input(composer);
-		fireEvent.click(screen.getByRole("button", { name: "Hide chat" }));
-		expect(screen.queryByRole("textbox", { name })).toBeNull();
-		fireEvent.click(screen.getByRole("button", { name: "Chat" }));
+		stage.unmount();
+		openStage(fileId, { chatId: null, besideChatId: FEED_ID, lastEditChatId: FEED_ID });
+		fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
 		expect(screen.getByRole("textbox", { name }).textContent).toBe("Shorten the introduction");
 		const send = screen.getByRole("button", { name: "Send message" });
 		await waitFor(() => expect(send).toHaveProperty("disabled", false));

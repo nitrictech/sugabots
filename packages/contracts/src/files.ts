@@ -33,7 +33,7 @@ export const UNTITLED_FILE_NAMES: Record<LiveFileKind, string> = {
 };
 
 /** Whether `file` is of a kind members edit live. */
-export const isEditedLive = <F extends { readonly kind: WrittenFileKind }>(
+export const isEditedLive = <F extends { readonly kind: string }>(
 	file: F,
 ): file is F & { readonly kind: LiveFileKind } =>
 	(LIVE_FILE_KINDS as readonly string[]).includes(file.kind);
@@ -233,7 +233,6 @@ export const fileWrittenSchema = Schema.Struct({
 	title: Schema.String,
 	version: Schema.Int.check(Schema.isGreaterThan(0)),
 });
-export type FileWritten = typeof fileWrittenSchema.Type;
 
 /**
  * What a call to one of `FILE_WRITING_TOOLS` returns for a change that

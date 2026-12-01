@@ -11,6 +11,7 @@ import { imageSize } from "image-size";
 import JSZip from "jszip";
 import PDFDocument from "pdfkit";
 import PptxGenJS from "pptxgenjs";
+import type { FileDownloads } from "./downloads.ts";
 import { type Fonts, metricsOf, typesetterOn } from "./pdf-fonts.ts";
 import {
 	ACCENT,
@@ -25,7 +26,6 @@ import {
 	COLUMN_LOOK,
 	cellInsetOf,
 	contentAreaOf,
-	type DeckImage,
 	drawnAttributesOf,
 	fittedImage,
 	type GridCell,
@@ -76,9 +76,6 @@ import { xmlText } from "./xml-text.ts";
 export const POWERPOINT_CONTENT_TYPE =
 	"application/vnd.openxmlformats-officedocument.presentationml.presentation";
 
-/** An image for the PowerPoint file to hold: its bytes, and their media type. */
-export type PowerPointImage = DeckImage;
-
 /**
  * `deck`, a `slides` deck as members see it, as a PowerPoint file titled as
  * the file is, 16:9, a slide for each of the deck's in order, on its
@@ -115,7 +112,7 @@ export const powerPointFileOf = <E, R>(
 	fonts: Fonts,
 	file: Pick<WrittenFile, "id" | "title">,
 	deck: Node,
-	imageOf: (image: FileImageIds) => Effect.Effect<PowerPointImage | undefined, E, R>,
+	imageOf: (image: FileImageIds) => Effect.Effect<FileDownloads.Image | undefined, E, R>,
 ): Effect.Effect<Uint8Array, E, R> =>
 	Effect.gen(function* () {
 		const own = ownImagesIn(deck, { fileId: file.id });
@@ -284,7 +281,7 @@ const orientationIn = (value: unknown): Orientation =>
 const DRAWN_TYPES: ReadonlySet<FileImageType> = new Set(["image/png", "image/jpeg", "image/gif"]);
 
 /** `image` as the file can hold it: `undefined` when PowerPoint wouldn't draw it, or it can't be read as the image it says it is. */
-function drawable({ contentType, bytes }: PowerPointImage): DrawableImage | undefined {
+function drawable({ contentType, bytes }: FileDownloads.Image): DrawableImage | undefined {
 	if (!DRAWN_TYPES.has(contentType)) return undefined;
 	const size = sizeOf(bytes);
 	if (!size) return undefined;

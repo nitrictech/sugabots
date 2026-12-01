@@ -6,6 +6,7 @@ import type { Node } from "@tiptap/pm/model";
 import { DateTime, Effect } from "effect";
 import { imageSize } from "image-size";
 import PDFDocument from "pdfkit";
+import type { FileDownloads } from "./downloads.ts";
 import {
 	type Fonts,
 	metricsOf,
@@ -14,14 +15,7 @@ import {
 	typesetterOn,
 	widthOfSpaces,
 } from "./pdf-fonts.ts";
-import {
-	BACKGROUND,
-	type DeckImage,
-	isTurned,
-	outlineInsetOf,
-	ownImagesIn,
-	paintOf,
-} from "./slide-design.ts";
+import { BACKGROUND, isTurned, outlineInsetOf, ownImagesIn, paintOf } from "./slide-design.ts";
 import { arrangedSlide, type Box, type Measure, type Pen, type Size } from "./slide-layout.ts";
 
 /** The media type of a PDF. */
@@ -63,7 +57,7 @@ export const pdfFileOf = <E, R>(
 	imageOf: (
 		image: FileImageIds,
 		kinds: ReadonlySet<FileImageType>,
-	) => Effect.Effect<DeckImage | undefined, E, R>,
+	) => Effect.Effect<FileDownloads.Image | undefined, E, R>,
 ): Effect.Effect<Uint8Array, E, R> =>
 	Effect.gen(function* () {
 		const own = ownImagesIn(deck, { fileId: file.id });
@@ -90,7 +84,7 @@ async function pdfOf(
 	fonts: Fonts,
 	title: string,
 	deck: Node,
-	images: ReadonlyMap<string, DeckImage>,
+	images: ReadonlyMap<string, FileDownloads.Image>,
 	createdAt: Date,
 ): Promise<Uint8Array> {
 	const document = new PDFDocument({
@@ -207,12 +201,12 @@ interface DrawnImages {
  */
 function drawnImagesIn(
 	document: PDFKit.PDFDocument,
-	images: ReadonlyMap<string, DeckImage>,
+	images: ReadonlyMap<string, FileDownloads.Image>,
 ): DrawnImages {
 	const decided = new Map<string, OpenedImage | undefined>();
 	let pngPixelsLeft = MOST_PNG_PIXELS_IN_A_DECK;
 
-	const drawable = (image: DeckImage | undefined): OpenedImage | undefined => {
+	const drawable = (image: FileDownloads.Image | undefined): OpenedImage | undefined => {
 		if (!image || !DRAWN_TYPES.has(image.contentType)) return undefined;
 		const pixels = pixelsInHeader(image.bytes);
 		if (pixels === undefined || pixels > MOST_PIXELS) return undefined;

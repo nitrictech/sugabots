@@ -1,5 +1,5 @@
 import type { FileImageType } from "@sugabots/contracts";
-import { type FileImageIds, fileImageAddress, fileImageIds } from "@sugabots/contracts/http";
+import { type FileImageIds, fileImageAddress } from "@sugabots/contracts/http";
 import type { Frame } from "@sugabots/contracts/slide-geometry";
 import type { Node } from "@tiptap/pm/model";
 import { Effect } from "effect";
@@ -10,8 +10,19 @@ import { getDocumentProxy } from "unpdf";
 import { describe, expect, it } from "vitest";
 import { pdfFileOf } from "./pdf.ts";
 import { appFonts } from "./pdf-fonts.ts";
-import { type PowerPointImage, powerPointFileOf } from "./powerpoint.ts";
-import { boxHtml, deckOf, slideHtml } from "./slides.test-support.ts";
+import { powerPointFileOf } from "./powerpoint.ts";
+import {
+	boxHtml,
+	bulletsSlide,
+	DECK,
+	deckOf,
+	FILE,
+	imageHtml,
+	keptImage,
+	keptImages,
+	listHtml,
+	slideHtml,
+} from "./slides.test-support.ts";
 
 /*
  * A deck's PowerPoint file, read back from its XML, as PowerPoint reads it:
@@ -20,125 +31,8 @@ import { boxHtml, deckOf, slideHtml } from "./slides.test-support.ts";
  * PowerPoint makes of what each holds.
  */
 
-const FILE = {
-	id: "0199a3a0-0000-7000-8000-000000000002",
-	title: "Launch review",
-};
-
 /** The app's fonts, read once for every file here, as the process reads them once for every deck. */
 const FONTS = appFonts();
-
-/**
- * Images of the kinds a deck keeps: a one-pixel PNG, which PowerPoint draws, a
- * one-pixel WebP, which it may not, and a phone's photo, a JPEG stored 4
- * pixels across and 2 down whose EXIF says to turn it a quarter clockwise, so
- * it shows 2 across and 4 down.
- */
-const IMAGES: Partial<Record<FileImageType, Buffer>> = {
-	"image/png": Buffer.from(
-		"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
-		"base64",
-	),
-	"image/webp": Buffer.from("UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==", "base64"),
-	"image/jpeg": Buffer.from(
-		"/9j/4QC8RXhpZgAASUkqAAgAAAAGABIBAwABAAAABgAAABoBBQABAAAAVgAAABsBBQABAAAAXgAAACgBAwABAAAAAgAAABMCAwABAAAAAQAAAGmHBAABAAAAZgAAAAAAAAA4YwAA6AMAADhjAADoAwAABgAAkAcABAAAADAyMTABkQcABAAAAAECAwAAoAcABAAAADAxMDABoAMAAQAAAP//AAACoAQAAQAAAAQAAAADoAQAAQAAAAIAAAAAAAAA/9sAQwAQCwwODAoQDg0OEhEQExgoGhgWFhgxIyUdKDozPTw5Mzg3QEhcTkBEV0U3OFBtUVdfYmdoZz5NcXlwZHhcZWdj/9sAQwEREhIYFRgvGhovY0I4QmNjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2Nj/8AAEQgAAgAEAwEiAAIRAQMRAf/EABUAAQEAAAAAAAAAAAAAAAAAAAAF/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/EABUBAQEAAAAAAAAAAAAAAAAAAAQG/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AmgAKt//Z",
-		"base64",
-	),
-};
-
-/** The address of an image kept for `fileId`, by the id of the kind it is. */
-function keptImage(type: FileImageType, fileId = FILE.id): string {
-	const imageId = Buffer.from(type).toString("hex").padEnd(64, "0").slice(0, 64);
-	const ids = fileImageIds({ fileId, imageId });
-	if (!ids) throw new Error("fixture");
-	return fileImageAddress(ids);
-}
-
-/** The images the file keeps, by id. */
-const keptImages = new Map(
-	(Object.entries(IMAGES) as [FileImageType, Buffer][]).map(([type, bytes]) => [
-		keptImage(type).split("/").at(-1),
-		{ contentType: type, bytes } satisfies PowerPointImage,
-	]),
-);
-
-/** An image's HTML, as a deck keeps one. */
-const imageHtml = (words: string, address: string) =>
-	`<img alt="${words}" data-address="${address}">`;
-
-/** A slide of bullets: its title, and the blocks of the box under it, each where the layout puts it. */
-const bulletsSlide = (title: string, body: string) =>
-	slideHtml([boxHtml(`<h2>${title}</h2>`, { role: "title" }), boxHtml(body, { role: "body" })], {
-		layout: "bullets",
-	});
-
-/** A list's HTML, its items' words each a paragraph. */
-const listHtml = (tag: "ul" | "ol", items: readonly string[]) =>
-	`<${tag}>${items.map((item) => `<li><p>${item}</p></li>`).join("")}</${tag}>`;
-
-const TABLE =
-	"<table><tr><th><p>Milestone</p></th><th><p>Owner</p></th></tr><tr><td><p>Beta</p></td><td><p>Priya</p></td></tr><tr><td><p>Launch</p></td><td><p>Marco</p></td></tr></table>";
-
-/** A deck with a slide of each layout, as a bot writes one. */
-const DECK = [
-	slideHtml(
-		[
-			boxHtml("<h1>Launch review</h1>", { role: "title", verticalAlign: "bottom" }),
-			boxHtml("<p>Q3, for the whole team</p>", { role: "subtitle" }),
-		],
-		{
-			layout: "title",
-			notes: "<p>Welcome everyone.</p><p>Say the <strong>new</strong> project's name.</p>",
-		},
-	),
-	bulletsSlide(
-		"Goals",
-		[
-			"<ul><li><p>Ship <em>live</em> slides</p><ul><li><p>with suggestions</p></li><li><p>and notes</p></li></ul></li>",
-			"<li><p>Keep <strong>everything</strong>, <s>nothing</s> lost: <code>markdown</code>, x<sup>2</sup>, H<sub>2</sub>O, <u>this</u> and <mark>that</mark></p></li>",
-			'<li><p>Read <a href="https://example.com/plan">the plan</a>, not <a href="javascript:alert(1)">this</a></p></li></ul>',
-			'<ol start="3"><li><p>Third</p></li><li><p>Fourth</p></li></ol>',
-		].join(""),
-	),
-	slideHtml(
-		[
-			boxHtml("<h2>Members and bots</h2>", { role: "title" }),
-			boxHtml(`<h3>Members</h3>${listHtml("ul", ["Type in the page"])}`, { role: "leftColumn" }),
-			boxHtml(`<h3>Bots</h3>${listHtml("ol", ["Suggest changes"])}`, { role: "rightColumn" }),
-		],
-		{ layout: "columns" },
-	),
-	slideHtml(
-		[
-			boxHtml("<h2>The chart</h2>", { role: "title" }),
-			boxHtml("<p>Sales went up.</p>", { role: "text" }),
-			boxHtml(`<p>${imageHtml("The launch chart", keptImage("image/png"))}</p>`, {
-				role: "image",
-				verticalAlign: "middle",
-			}),
-		],
-		{ layout: "image" },
-	),
-	slideHtml(
-		[
-			boxHtml("<p>Part 2</p>", { role: "label" }),
-			boxHtml("<h2>Where we are</h2>", { role: "title" }),
-		],
-		{ layout: "section" },
-	),
-	slideHtml(
-		[
-			boxHtml("<blockquote><p>Nothing a member writes is lost.</p></blockquote>", {
-				role: "quote",
-			}),
-			boxHtml("<p>The team</p>", { role: "attribution" }),
-		],
-		{ layout: "quote" },
-	),
-	slideHtml([boxHtml("<h2>Owners</h2>", { role: "title" }), boxHtml(TABLE, { role: "table" })], {
-		layout: "table",
-	}),
-].join("\n");
 
 /** The PowerPoint file of `deck`, and the images it asked for. */
 async function powerPointOfDeck(deck: Node) {
@@ -146,7 +40,7 @@ async function powerPointOfDeck(deck: Node) {
 	const file = await Effect.runPromise(
 		powerPointFileOf(FONTS, FILE, deck, (image) => {
 			asked.push(image);
-			return Effect.succeed(keptImages.get(image.imageId));
+			return Effect.succeed(keptImages.get(fileImageAddress(image)));
 		}),
 	);
 	return { file: await JSZip.loadAsync(file), asked };
@@ -329,6 +223,8 @@ describe("a deck's PowerPoint file", () => {
 					"Read the plan, not this",
 					"Third",
 					"Fourth",
+					"Quoted",
+					"bun run dev",
 				],
 			],
 			[
@@ -452,7 +348,9 @@ describe("a deck's PowerPoint file", () => {
 		expect(asked.map(({ fileId }) => fileId)).toEqual([FILE.id, FILE.id]);
 		const media = partsMatching(file, /^ppt\/media\//);
 		expect(media).toHaveLength(1);
-		expect(await file.file(media[0] ?? "")?.async("nodebuffer")).toEqual(IMAGES["image/png"]);
+		expect(await file.file(media[0] ?? "")?.async("nodebuffer")).toEqual(
+			keptImages.get(keptImage("image/png"))?.bytes,
+		);
 		const xml = await slideXml(file, 1);
 		expect(xml.match(/<p:pic>/g)).toHaveLength(1);
 		expect(xml).toMatch(/<p:cNvPr id="\d+" name="[^"]*" descr="The launch chart">/);
@@ -753,7 +651,8 @@ describe("a deck's PowerPoint file", () => {
 			};
 		});
 		const titled = { ...FILE, title: `Launch${unwritable}` };
-		const imageOf = (image: FileImageIds) => Effect.succeed(keptImages.get(image.imageId));
+		const imageOf = (image: FileImageIds) =>
+			Effect.succeed(keptImages.get(fileImageAddress(image)));
 
 		const file = await JSZip.loadAsync(
 			await Effect.runPromise(powerPointFileOf(FONTS, titled, deck, imageOf)),

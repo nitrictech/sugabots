@@ -19,8 +19,11 @@ const readPicture = Schema.decodeUnknownOption(
 );
 
 /** Resolve pictures in the edited range using the surrounding slide boxes as context. */
-export function slideImageReplacementParts(html: string, start: number, end: number) {
-	if (!html.includes("imageAttachment")) return [html];
+export function slideImageReplacementParts(prefix: string, replacement: string, suffix: string) {
+	const html = prefix + replacement + suffix;
+	if (!html.includes("imageAttachment")) return html;
+	const start = prefix.length;
+	const end = start + replacement.length;
 	const fragment = parseDocument(html, { withStartIndices: true, withEndIndices: true });
 	const paragraphs = DomUtils.findAll((element) => element.name === "p", fragment.children);
 	const parts: Array<string | typeof editImageAttachmentSchema.Type> = [];
@@ -49,6 +52,7 @@ export function slideImageReplacementParts(html: string, start: number, end: num
 		parts.push(html.slice(offset, text.startIndex), picture.value[0]);
 		offset = text.endIndex + 1;
 	}
+	if (!parts.length) return html;
 	parts.push(html.slice(offset));
 	return parts;
 }

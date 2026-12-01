@@ -66,7 +66,7 @@ import { IconTile } from "@/ui/icon-tile.tsx";
 import { MoreMenu } from "@/ui/more-menu.tsx";
 import { PopoverContent } from "@/ui/popover.tsx";
 import { Tooltip } from "@/ui/tooltip.tsx";
-import { type ExportOption, FileShare } from "./FileShare.tsx";
+import { type ExportOption, FileShare, fileActionClass } from "./FileShare.tsx";
 import { FILE_KINDS, LoadOutsideRunPage } from "./file-kinds.tsx";
 import type { FileImport, Present } from "./live-editor.tsx";
 import { NewFile } from "./NewFile.tsx";
@@ -133,7 +133,6 @@ export function FilesPage({
 		>
 			{selectedId && (
 				<FileStage
-					key={selectedId}
 					owner={owner}
 					fileId={selectedId}
 					version={version}
@@ -485,8 +484,7 @@ export function FileStage({
 		);
 	}
 	const file = shown.data;
-	// A live file's current version is edited where it is read, by any member who reaches it,
-	// as the API lets them; an earlier version is only read.
+	// The current version opens live with the member's access. Earlier versions open from storage.
 	if (isEditedLive(file) && file.shownVersion.number === file.version) {
 		if (member === undefined && !sessionError)
 			return <FileStageView {...view} file={file} openingEditor />;
@@ -891,7 +889,7 @@ function PresentButton({ onClick }: { onClick?: Present }) {
 			type="button"
 			disabled={!onClick}
 			onClick={onClick}
-			className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded-sm border border-border-strong bg-chip px-2.5 font-medium text-foreground text-xs transition-colors enabled:hover:bg-hover disabled:text-disabled-foreground max-md:glass max-md:h-11 max-md:rounded-full max-md:border-0 max-md:px-3.5 max-md:active:bg-hover-strong"
+			className={cn(fileActionClass, "enabled:hover:bg-hover disabled:text-disabled-foreground")}
 		>
 			<Play aria-hidden size={13} className="fill-current" />
 			Present

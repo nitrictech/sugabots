@@ -45,7 +45,6 @@ import {
 	whereFollowedBoxIs,
 } from "@/lib/deck.ts";
 import { failureMessage } from "@/lib/failure.ts";
-import type { KeepImage } from "@/lib/file-import.ts";
 import { keepFileImage } from "@/lib/files.ts";
 import { type FollowedNode, followNode, keyOfFollowedNode } from "@/lib/followed-node.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
@@ -67,12 +66,10 @@ import { boxPreviewOf, deckStage, drawnSlideBody, slideInView } from "./deck-sta
 import { LayoutPicker } from "./LayoutPicker.tsx";
 import { LiveDocumentText } from "./live-document-text.tsx";
 import {
-	type Editing,
 	EditorBar,
-	type FileImport,
 	type ImportedFileKind,
 	imagesLeftOutInWords,
-	type JoinedDocument,
+	type LiveEditing,
 	Notice,
 	OutOfDateNotice,
 	type Present,
@@ -81,15 +78,14 @@ import {
 	useLiveEditor,
 	useOthers,
 } from "./live-editor.tsx";
-import {
-	type AskedBot,
-	type Asking,
-	EditorOverlays,
-	SuggestionCard,
-} from "./live-editor-overlays.tsx";
+import { type Asking, EditorOverlays, SuggestionCard } from "./live-editor-overlays.tsx";
 import { SlideStrip } from "./SlideStrip.tsx";
 import { fitSlideText } from "./slide-drawing.tsx";
 import { useSlideMenu } from "./slide-menu.tsx";
+
+interface DeckEditing extends LiveEditing {
+	onPresent: (present: Present | undefined) => void;
+}
 
 /**
  * A deck being edited with everyone else who has it open, members and bots,
@@ -97,72 +93,15 @@ import { useSlideMenu } from "./slide-menu.tsx";
  * saves as it goes. Its slides are in a strip beside the stage, which shows
  * the slide being edited, with its notes under it.
  */
-export function LiveDeck({
-	joined,
-	title,
-	as,
-	bot,
-	onPresent,
-	onImport,
-	presenceSlot,
-	statusSlot,
-}: {
-	joined: JoinedDocument;
-	title: string;
-	as: Editing;
-	/** The bot members here can ask for edits, if there is one (see `useAskedBot`). */
-	bot: AskedBot | undefined;
-	/** Given how to start presenting the deck once the editor is up, and `undefined` when it goes. */
-	onPresent: (present: Present | undefined) => void;
-	/** Given how to replace the deck with a PowerPoint file's slides once the editor is up, and `undefined` when it goes. */
-	onImport: (importPowerPoint: FileImport | undefined) => void;
-	/** Where the faces of the others in the deck are drawn: a place outside the page, such as its title bar. */
-	presenceSlot: HTMLElement | null;
-	/** Where it says whether everything typed is saved: a place outside the page, such as after its title. */
-	statusSlot: HTMLElement | null;
-}) {
-	const fileId = joined.file.id;
-	const keepImage = useCallback<KeepImage>((image) => keepFileImage(fileId, image), [fileId]);
+export function LiveDeck(props: DeckEditing) {
 	return (
 		<div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-list">
-			<DeckEditor
-				key={fileId}
-				joined={joined}
-				title={title}
-				as={as}
-				bot={bot}
-				onPresent={onPresent}
-				keepImage={keepImage}
-				onPowerPointImport={onImport}
-				presenceSlot={presenceSlot}
-				statusSlot={statusSlot}
-			/>
+			<DeckEditor key={props.joined.file.id} {...props} />
 		</div>
 	);
 }
 
-function DeckEditor({
-	joined,
-	title,
-	as,
-	bot,
-	onPresent,
-	keepImage,
-	onPowerPointImport,
-	presenceSlot,
-	statusSlot,
-}: {
-	joined: JoinedDocument;
-	title: string;
-	as: Editing;
-	bot: AskedBot | undefined;
-	onPresent: (present: Present | undefined) => void;
-	/** Keeps an image from a PowerPoint file for the deck. */
-	keepImage: KeepImage;
-	onPowerPointImport: (importPowerPoint: FileImport | undefined) => void;
-	presenceSlot: HTMLElement | null;
-	statusSlot: HTMLElement | null;
-}) {
+function DeckEditor({ joined, ...props }: DeckEditing) {
 	// What the stage draws under the slide's body, inside the editor, is put in this.
 	const [underSlide, setUnderSlide] = useState<HTMLElement>();
 	const addImageTo = useRef<(boxPos: BoxPos, file: File | undefined) => void>(undefined);
@@ -177,8 +116,8 @@ function DeckEditor({
 	]);
 	const { editor, slashKeys, outOfDate } = useLiveEditor({
 		joined,
-		title,
-		as,
+		title: props.title,
+		as: props.as,
 		extensions,
 		className: "live-deck",
 	});
@@ -188,14 +127,7 @@ function DeckEditor({
 			editor={editor}
 			provider={joined.provider}
 			fileId={joined.file.id}
-			title={title}
-			as={as}
-			bot={bot}
-			onPresent={onPresent}
-			keepImage={keepImage}
-			onPowerPointImport={onPowerPointImport}
-			presenceSlot={presenceSlot}
-			statusSlot={statusSlot}
+			{...props}
 			slashKeys={slashKeys}
 			outOfDate={outOfDate}
 			underSlide={underSlide}
@@ -213,26 +145,17 @@ function DeckView({
 	as,
 	bot,
 	onPresent,
-	keepImage,
-	onPowerPointImport,
+	onImport,
 	presenceSlot,
 	statusSlot,
 	slashKeys,
 	outOfDate,
 	underSlide,
 	addImageTo,
-}: {
+}: Omit<DeckEditing, "joined"> & {
 	editor: Editor;
 	provider: HocuspocusProvider;
 	fileId: string;
-	title: string;
-	as: Editing;
-	bot: AskedBot | undefined;
-	onPresent: (present: Present | undefined) => void;
-	keepImage: KeepImage;
-	onPowerPointImport: (importPowerPoint: FileImport | undefined) => void;
-	presenceSlot: HTMLElement | null;
-	statusSlot: HTMLElement | null;
 	slashKeys: Parameters<typeof EditorOverlays>[0]["slashKeys"];
 	outOfDate: boolean;
 	/** Drawn under the body of the slide on the stage, inside the editor (see `deck-stage.ts`). */
@@ -279,12 +202,20 @@ function DeckView({
 	}, [editor, onPresent]);
 	const importPowerPoint = useCallback(
 		async (editing: Editor, file: File, signal: AbortSignal) =>
-			leftOutInWords(await importPowerPointFile(editing, file, keepImage, as.name, signal)),
-		[keepImage, as.name],
+			leftOutInWords(
+				await importPowerPointFile(
+					editing,
+					file,
+					(image) => keepFileImage(fileId, image),
+					as.name,
+					signal,
+				),
+			),
+		[fileId, as.name],
 	);
 	const importNotice = useFileImport({
 		editor: outOfDate || !editor.isEditable ? null : editor,
-		onImport: onPowerPointImport,
+		onImport,
 		importFile: importPowerPoint,
 		kind: POWERPOINT_FILE,
 		noun: "deck",

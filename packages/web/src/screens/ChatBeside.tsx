@@ -103,12 +103,6 @@ export function ChatBeside({
 	}
 	if (place.kind !== "own" || !place.detailsOpen) return null;
 	const closeDetails = () => place.onDetailsChange(false);
-	const contents: ChatContents = {
-		participants: details.participants,
-		files: filesInChat(shownMessages, projectFiles.data ?? [], chatId),
-		openWrittenFile: (fileId) => onStagedChange({ kind: "file", fileId }),
-		buildFileUrl: (fileId) => chatFileUrl(chatId, fileId),
-	};
 	// A project's automation's feed is set up beside it, as a bot's is.
 	if (details.automation) {
 		return (
@@ -120,6 +114,12 @@ export function ChatBeside({
 			/>
 		);
 	}
+	const contents: ChatContents = {
+		participants: details.participants,
+		files: filesInChat(shownMessages, projectFiles.data ?? [], chatId),
+		openWrittenFile: (fileId) => onStagedChange({ kind: "file", fileId }),
+		buildFileUrl: (fileId) => chatFileUrl(chatId, fileId),
+	};
 	if ("project" in owner) {
 		return (
 			<ProjectDetails

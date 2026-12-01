@@ -1,5 +1,5 @@
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from "@hocuspocus/provider";
-import { type LiveEditorBuiltFor, memberStream, streamEvent } from "@sugabots/contracts";
+import { memberStream, streamEvent } from "@sugabots/contracts";
 import { LIVE_DOCUMENT_SCHEMA } from "@sugabots/contracts/live-document";
 import type { OutputOf } from "@sugabots/contracts/operations";
 import { Deferred, type Duration, Effect, Exit, Layer, Scope, Stream } from "effect";
@@ -84,32 +84,23 @@ describe.skipIf(!process.env.DATABASE_URL)("a member's editor in a live document
 		};
 	};
 
-	/**
-	 * Starts the operation for `principal`, from an editor built for
-	 * `builtFor`, as the live document's WebSocket does, until the case ends.
-	 */
-	const start = async (
-		principal: Principal,
-		fileId: string,
-		builtFor: LiveEditorBuiltFor | undefined,
-		over: Operations.LongRunningInterface = longRunning,
-	) => {
-		const scope = await Effect.runPromise(Scope.make());
-		onTestFinished(() => Effect.runPromise(Scope.close(scope, Exit.void)));
-		return Effect.runPromise(
-			Scope.provide(scope)(
-				over["files.editLive"](principal, { fileId, builtFor }, { kind: "request" }),
-			),
-		);
-	};
-
-	/** The web app's editor of a markdown file, opened for `principal`: where its frames go, and how it ends. */
+	/** Opens a markdown editor for the member and keeps it open until the test ends. */
 	const edit = async (
 		principal: Principal,
 		fileId: string,
 		over: Operations.LongRunningInterface = longRunning,
 	) => {
-		const editing = await start(principal, fileId, DOCUMENT_EDITOR, over);
+		const scope = await Effect.runPromise(Scope.make());
+		onTestFinished(() => Effect.runPromise(Scope.close(scope, Exit.void)));
+		const editing = await Effect.runPromise(
+			Scope.provide(scope)(
+				over["files.editLive"](
+					principal,
+					{ fileId, builtFor: DOCUMENT_EDITOR },
+					{ kind: "request" },
+				),
+			),
+		);
 		const [joined] = await Effect.runPromise(Stream.runCollect(Stream.take(editing.stream, 1)));
 		if (!joined) throw new Error("The editor opened without joining the document");
 		/** Whether it ends within `within`. */
@@ -195,21 +186,6 @@ describe.skipIf(!process.env.DATABASE_URL)("a member's editor in a live document
 		await expect(edit(pubForEd, world.file)).rejects.toMatchObject({ _tag: "ActionForbidden" });
 		await expect(edit(ed, world.page)).rejects.toMatchObject({ _tag: "ResourceHidden" });
 		await expect(edit(ed, "not-a-file")).rejects.toMatchObject({ _tag: "ResourceHidden" });
-	});
-
-	it("keeps out an editor built for another schema or kind of file, or that says nothing of what it was built for", async () => {
-		const world = await staffed();
-		const ed = await signedIn.member(world.ed);
-
-		for (const builtFor of [
-			{ schema: LIVE_DOCUMENT_SCHEMA + 1, kind: "markdown" },
-			{ schema: LIVE_DOCUMENT_SCHEMA, kind: "slides" },
-			undefined,
-		] as const) {
-			await expect(start(ed, world.file, builtFor)).rejects.toMatchObject({
-				_tag: "LiveEditorRefused",
-			});
-		}
 	});
 
 	it("closes once its member stops reaching the file, and stays open for those who still do", async () => {

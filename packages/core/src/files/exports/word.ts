@@ -9,17 +9,12 @@ import JSZip from "jszip";
 import { DOMParser } from "linkedom";
 import { Marked, type Parser, type Token, type Tokens } from "marked";
 import { Ids } from "../../ids/ids.ts";
+import type { FileDownloads } from "./downloads.ts";
 import { xmlText } from "./xml-text.ts";
 
 /** The media type of a .docx file. */
 export const WORD_CONTENT_TYPE =
 	"application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-
-/** An image for the Word file to hold: its bytes, and their media type. */
-export interface WordImage {
-	contentType: FileImageType;
-	bytes: Uint8Array;
-}
 
 /**
  * `document`, what a `markdown` file holds as members see it, as a Word file
@@ -35,7 +30,7 @@ export interface WordImage {
 export const wordFileOf = <E, R>(
 	file: Pick<WrittenFile, "id" | "title">,
 	document: Node,
-	imageOf: (image: FileImageIds) => Effect.Effect<WordImage | undefined, E, R>,
+	imageOf: (image: FileImageIds) => Effect.Effect<FileDownloads.Image | undefined, E, R>,
 ): Effect.Effect<Uint8Array, E | WordExportFailed, R | Ids.Service> =>
 	Effect.gen(function* () {
 		const tokens = new Marked().lexer(markdownOfDocument(document));
@@ -131,7 +126,10 @@ const UNDECLARED_IMAGE_TYPES: Readonly<Record<string, FileImageType>> = {
  * paragraph of each piece of a cell's text that is formatted differently,
  * such as bold or code, unless the cell holds a paragraph.
  */
-function htmlConverting(inlined: ReadonlyMap<string, WordImage>, markers: Markers): Marked {
+function htmlConverting(
+	inlined: ReadonlyMap<string, FileDownloads.Image>,
+	markers: Markers,
+): Marked {
 	let imageBytesLeft = MAX_FILE_IMAGES_BYTES;
 	return new Marked({
 		renderer: {
@@ -195,7 +193,7 @@ function quoted(parser: Parser, tokens: readonly Token[], marker: string): strin
 const WORD_HIGHLIGHT_YELLOW = "#ffff00";
 
 /** The image as an address that holds its bytes, which the converter reads without fetching anything. */
-const dataAddress = ({ contentType, bytes }: WordImage) =>
+const dataAddress = ({ contentType, bytes }: FileDownloads.Image) =>
 	`data:${contentType};base64,${Buffer.from(bytes).toString("base64")}`;
 
 /**

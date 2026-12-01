@@ -76,7 +76,7 @@ export const make = Effect.gen(function* () {
 		(
 			image: FileImageIds,
 			kinds?: ReadonlySet<FileImageType>,
-		): Effect.Effect<DownloadImage | undefined, ResourceHidden> =>
+		): Effect.Effect<Image | undefined, ResourceHidden> =>
 			images.read(reach, image.imageId).pipe(
 				Effect.flatMap(({ contentType, stream }) =>
 					isImageType(contentType) && (kinds?.has(contentType) ?? true)
@@ -161,7 +161,7 @@ export interface Download {
 const isImageType = Schema.is(fileImageTypeSchema);
 
 /** An image a file keeps, for a download to hold: its bytes, and their media type. */
-interface DownloadImage {
+export interface Image {
 	readonly contentType: FileImageType;
 	readonly bytes: Uint8Array;
 }
@@ -181,7 +181,7 @@ interface Format<E = never> {
 		imageOf: (
 			image: FileImageIds,
 			kinds?: ReadonlySet<FileImageType>,
-		) => Effect.Effect<DownloadImage | undefined, ResourceHidden>,
+		) => Effect.Effect<Image | undefined, ResourceHidden>,
 	) => Effect.Effect<Uint8Array, ResourceHidden | E, Ids.Service>;
 }
 

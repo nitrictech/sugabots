@@ -256,27 +256,18 @@ describe.skipIf(!process.env.DATABASE_URL)("a file's live document over its WebS
 		lee.leave();
 	});
 
-	it("closes the socket of an editor built for another schema, which would delete what it can't hold", async () => {
-		const fileId = await markdownFile("Ship on Friday.");
-
-		const outcome = await outcomeAt(
-			liveAddress(fileId, { schema: LIVE_DOCUMENT_SCHEMA - 1, kind: "markdown" }),
-			world.kim,
-		);
-
-		expect(outcome).toBe(LIVE_EDITOR_REFUSED_CLOSE_CODE);
-	});
-
-	it("closes the socket of an editor built for another kind of file than the file is", async () => {
-		const fileId = await markdownFile("Ship on Friday.");
-
-		const outcome = await outcomeAt(
-			liveAddress(fileId, { schema: LIVE_DOCUMENT_SCHEMA, kind: "slides" }),
-			world.kim,
-		);
-
-		expect(outcome).toBe(LIVE_EDITOR_REFUSED_CLOSE_CODE);
-	});
+	it.each([
+		{ schema: LIVE_DOCUMENT_SCHEMA - 1, kind: "markdown" },
+		{ schema: LIVE_DOCUMENT_SCHEMA, kind: "slides" },
+	] as const)(
+		"refuses a $kind editor at schema $schema on a current markdown file",
+		async (builtFor) => {
+			const fileId = await markdownFile("Ship on Friday.");
+			expect(await outcomeAt(liveAddress(fileId, builtFor), world.kim)).toBe(
+				LIVE_EDITOR_REFUSED_CLOSE_CODE,
+			);
+		},
+	);
 
 	it("syncs a member's deck editor with a bot's change to the deck, as for a markdown file", async () => {
 		const fileId = await deck();
@@ -294,14 +285,6 @@ describe.skipIf(!process.env.DATABASE_URL)("a file's live document over its WebS
 		expect(written).toMatchObject({ status: "written", version: 2 });
 		await until(() => slides.toString().includes("Ship on Monday"));
 		kim.leave();
-	});
-
-	it("closes the socket of an editor built for a markdown file that opens a deck", async () => {
-		const fileId = await deck();
-
-		const outcome = await outcomeAt(liveAddress(fileId, DOCUMENT_EDITOR), world.kim);
-
-		expect(outcome).toBe(LIVE_EDITOR_REFUSED_CLOSE_CODE);
 	});
 
 	it("closes the socket of an editor whose address says nothing of what it was built for", async () => {

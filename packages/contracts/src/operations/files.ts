@@ -333,7 +333,7 @@ export const filesContracts = {
 	}),
 	"files.editLive": OperationContract.makeLongRunning("files.editLive", {
 		description:
-			"Join the live document of a file members edit live, to edit it from your editor with everyone else in it. It stays open while you may still edit the file.",
+			"Join a file from your editor to see live changes. Members with edit access can also write. A change to your access ends the live session.",
 		input: Schema.Struct({
 			fileId: uuidOrStringSchema,
 			/**

@@ -1,4 +1,5 @@
 import { Popover } from "@base-ui/react/popover";
+import { cn } from "cn";
 import { Check, Download, Link2, Lock, type LucideIcon, Users, X } from "lucide-react";
 import { useState } from "react";
 import type { ResourceOwner } from "@/lib/resource-owner.tsx";
@@ -7,6 +8,9 @@ import { iconButtonClassName } from "@/ui/icon-button.tsx";
 import { PopoverContent } from "@/ui/popover.tsx";
 import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
 import { useCopy } from "@/ui/use-copy.ts";
+
+export const fileActionClass =
+	"focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded-sm border border-border-strong bg-chip px-2.5 font-medium text-foreground text-xs transition-colors max-md:glass max-md:h-11 max-md:rounded-full max-md:border-0 max-md:px-3.5 max-md:active:bg-hover-strong";
 
 /** A file a written file can be saved as, as one of Share's export rows. */
 export interface ExportOption {
@@ -41,7 +45,12 @@ export function FileShare({
 	const { who, which } = whoCanOpen(owner);
 	return (
 		<Popover.Root>
-			<Popover.Trigger className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded-sm border border-border-strong bg-chip px-2.5 font-medium text-foreground text-xs transition-colors hover:bg-hover data-popup-open:bg-hover max-md:glass max-md:h-11 max-md:rounded-full max-md:border-0 max-md:px-3.5 max-md:active:bg-hover-strong max-md:data-popup-open:bg-hover-strong">
+			<Popover.Trigger
+				className={cn(
+					fileActionClass,
+					"hover:bg-hover data-popup-open:bg-hover max-md:data-popup-open:bg-hover-strong",
+				)}
+			>
 				<Lock aria-hidden size={13} />
 				Share
 			</Popover.Trigger>
