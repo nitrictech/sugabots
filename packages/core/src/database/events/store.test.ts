@@ -192,7 +192,7 @@ for (const { name, skip, make, backdate } of stores) {
 			const overflow = await append(stream, changed);
 
 			expect(await store.replayPage({ stream, cursor, through }, 1)).toEqual([
-				{ stream, seq: first, event: changed, storedAt: expect.any(Date) },
+				{ stream, seq: first, event: changed, storedAtMillis: expect.any(Number) },
 			]);
 			expect(await store.replayPage({ stream, cursor, through: overflow }, 1)).toBeUndefined();
 		});

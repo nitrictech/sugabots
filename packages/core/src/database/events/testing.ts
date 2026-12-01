@@ -44,7 +44,12 @@ export function inMemoryEventStore({
 					),
 			)
 			.slice(0, limit)
-			.map(({ seq, stream, event, createdAt }) => ({ seq, stream, event, storedAt: createdAt }));
+			.map(({ seq, stream, event, createdAt }) => ({
+				seq,
+				stream,
+				event,
+				storedAtMillis: createdAt.getTime(),
+			}));
 
 	return {
 		record(stream, event) {

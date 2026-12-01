@@ -216,19 +216,21 @@ const eventSelection = {
 	seq: event.seq,
 	stream: sql<EventStream>`${event.stream}`.as("stream"),
 	payload: event.payload,
-	storedAt: sql<string>`${event.createdAt}`.as("stored_at"),
+	// As epoch milliseconds, so reading it depends on no session's date format.
+	storedAtMillis: sql<string>`(extract(epoch from ${event.createdAt}) * 1000)::bigint`.as(
+		"stored_at_millis",
+	),
 };
 
 interface EventRow {
 	seq: string;
 	stream: EventStream;
 	payload: StreamEvent;
-	/** A timestamp, as the driver returns it: text or a `Date`. */
-	stored_at: string | Date;
+	stored_at_millis: string;
 }
 
-function storedOn({ seq, stream, payload, stored_at }: EventRow): StoredOn {
-	return { seq: Number(seq), stream, event: payload, storedAt: new Date(stored_at) };
+function storedOn({ seq, stream, payload, stored_at_millis }: EventRow): StoredOn {
+	return { seq: Number(seq), stream, event: payload, storedAtMillis: Number(stored_at_millis) };
 }
 
 function firstEventOverReplayLimit(db: Executor, feed: Feed, through?: number) {
@@ -293,10 +295,10 @@ export interface Stored {
 	event: StreamEvent;
 }
 
-/** A stored event, the stream it is on, and when it was stored. */
+/** A stored event, the stream it is on, and when it was stored, in epoch milliseconds. */
 export interface StoredOn extends Stored {
 	stream: EventStream;
-	storedAt: Date;
+	storedAtMillis: number;
 }
 
 /** One stream to read, after `since`, and only `types` of its events where given. */

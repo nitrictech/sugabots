@@ -426,9 +426,9 @@ function sharedPreview(names: readonly string[]): string {
  */
 export const NEWS_FOR = Duration.minutes(10);
 
-/** Whether a notification stored at `storedAt` is still news at `nowMillis`. */
-export function isStillNews(storedAt: Date, nowMillis: number): boolean {
-	return nowMillis - storedAt.getTime() <= Duration.toMillis(NEWS_FOR);
+/** Whether a notification stored at `storedAtMillis` is still news at `nowMillis`. */
+export function isStillNews(storedAtMillis: number, nowMillis: number): boolean {
+	return nowMillis - storedAtMillis <= Duration.toMillis(NEWS_FOR);
 }
 
 /**

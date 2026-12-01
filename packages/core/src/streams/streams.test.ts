@@ -1609,28 +1609,62 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 			expect(await resumed.next()).toEqual({ seq: expect.any(Number), event: notification });
 		});
 
-		it("replays only the notifications that are still news to a member coming back after a while", async () => {
+		/** A notification with `title`, about no chat. */
+		const titled = (title: string) =>
+			streamEvent("notification", { title, body: "", tag: title, path: "/", chatId: null });
+
+		/** Stores `title`'s notification on `stream` as if it had been stored `ago` before the test clock's now, returning its sequence. */
+		const storedAgo = async (stream: EventStream, title: string, ago: Duration.Input) => {
+			await commitUnheard(stream, titled(title));
+			const now = await Effect.runPromise(clock.currentTimeMillis);
+			const [stored] = await onDatabase((db) =>
+				db
+					.update(event)
+					.set({ createdAt: new Date(now - Duration.toMillis(ago)) })
+					.where(and(eq(event.stream, stream), sql`${event.payload}->>'title' = ${title}`))
+					.returning({ seq: event.seq }),
+			);
+			if (!stored) throw new Error(`No notification titled ${title} was stored`);
+			return stored.seq;
+		};
+
+		it("replays only the notifications that are still news to a member coming back, and resumes past the rest", async () => {
 			const world = await staffed();
 			const stream = memberStream(world.ed);
 			await commit(stream, streamEvent("approvals.changed", { toolCallId: randomUUID() }));
 			const since = (await stored.latest([stream])).get(stream);
 			if (since === undefined) throw new Error("The member's stream has no cursor");
-			const notification = (title: string) =>
-				streamEvent("notification", { title, body: "", tag: title, path: "/", chatId: null });
-			await commit(stream, notification("Overnight"));
-			await onDatabase((db) =>
-				db
-					.update(event)
-					.set({ createdAt: sql`now() - interval '1 hour'` })
-					.where(and(eq(event.stream, stream), sql`${event.payload}->>'title' = 'Overnight'`)),
-			);
-			await commit(stream, notification("Just now"));
+			await storedAgo(stream, "A minute ago", "1 minute");
+			const overnight = await storedAgo(stream, "Overnight", "8 hours");
 
-			const resumed = await follow(await signedIn.member(world.ed), "events.followOwn", { since });
-			onTestFinished(() => resumed.close());
+			const resumed = await followingOnTestClock(
+				await signedIn.member(world.ed),
+				"events.followOwn",
+				{
+					since,
+				},
+			);
 
 			const heard = await resumed.next();
-			expect(heard !== "ended" && heard.event).toEqual(notification("Just now"));
+			expect(heard !== "ended" && heard.event).toEqual(titled("A minute ago"));
+			expect(await resumed.next()).toEqual({ seq: overnight, event: streamEvent("ready") });
+		});
+
+		it("sends a notification read while following, however long ago it was stored", async () => {
+			const world = await staffed();
+			const stream = memberStream(world.ed);
+			const own = await followingOnTestClock(
+				await signedIn.member(world.ed),
+				"events.followOwn",
+				{},
+			);
+
+			await storedAgo(stream, "Read late", "8 hours");
+			await watcherSleeps.waitForInitialSleeps();
+			await Effect.runPromise(clock.adjust(Duration.toMillis(catchUp) / 2));
+
+			const heard = await own.next();
+			expect(heard !== "ended" && heard.event).toEqual(titled("Read late"));
 		});
 
 		it("replays a notification only to a member who still reaches its chat or can still decide its approval", async () => {
