@@ -6,7 +6,7 @@ import { type DocGroup, docGroups } from "@/docs/nav";
 /** What each page's frontmatter must say. */
 interface Frontmatter {
 	title: string;
-	/** One sentence: the page's lede, its card on the docs home, and its meta description. */
+	/** One sentence: the page's lede and its meta description. */
 	description: string;
 }
 
@@ -22,11 +22,19 @@ export interface Heading {
 	text: string;
 }
 
+/** A part of a page as words to search: its opening, or what's under one of its `##` headings. */
+export interface Section {
+	/** The heading's anchor and words, which the opening has none of. */
+	heading?: Heading;
+	text: string;
+}
+
 export interface DocPage extends Frontmatter {
 	slug: string;
 	group: Pick<DocGroup, "title">;
 	Content: MDXContent;
 	headings: readonly Heading[];
+	sections: readonly Section[];
 	/** The page as Markdown, headed by its title and description, for readers who want to paste it elsewhere. */
 	markdown: string;
 }
@@ -47,21 +55,63 @@ function slugFromPath(path: string) {
 
 const CODE_FENCE = /^(```|~~~)/;
 
-/** The page's `##` headings, with the ids rehype-slug gives them. */
-function secondLevelHeadings(markdown: string): Heading[] {
+/** Lines that are MDX's own, such as a component's tags or an import, rather than the page's words. */
+const MARKUP_LINE = /^\s*(<|import\s|export\s|\{)/;
+
+/**
+ * Markdown lines as words to search. Unlike `plainText`, it keeps
+ * underscores, so names such as `DATABASE_URL` can be found.
+ */
+function searchText(lines: readonly string[]) {
+	return (
+		lines
+			.filter((line) => !MARKUP_LINE.test(line))
+			.join(" ")
+			.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+			.replace(/[`*|>#]/g, " ")
+			// A table's rule under its header row.
+			.replace(/:?-{3,}:?/g, " ")
+			.replace(/\s+/g, " ")
+			.trim()
+	);
+}
+
+/**
+ * The page's `##` headings, with the ids rehype-slug gives them, and its
+ * sections under them as words to search.
+ */
+function outline(markdown: string) {
 	// rehype-slug numbers repeated headings across the whole page, so every level counts.
 	const slugger = new GithubSlugger();
 	const headings: Heading[] = [];
+	const sections: Section[] = [];
+	let heading: Heading | undefined;
+	let lines: string[] = [];
+	const endSection = () => sections.push({ ...(heading && { heading }), text: searchText(lines) });
 	let inCodeFence = false;
 	for (const line of markdown.split("\n")) {
-		if (CODE_FENCE.test(line)) inCodeFence = !inCodeFence;
+		if (CODE_FENCE.test(line)) {
+			inCodeFence = !inCodeFence;
+			continue;
+		}
 		const match = inCodeFence ? null : /^(#{1,6})\s+(.+)$/.exec(line);
-		if (!match?.[1] || !match[2]) continue;
+		if (!match?.[1] || !match[2]) {
+			lines.push(line);
+			continue;
+		}
 		const text = plainText(match[2]);
 		const id = slugger.slug(text);
-		if (match[1].length === 2) headings.push({ id, text });
+		if (match[1].length !== 2) {
+			lines.push(text);
+			continue;
+		}
+		endSection();
+		heading = { id, text };
+		headings.push(heading);
+		lines = [];
 	}
-	return headings;
+	endSection();
+	return { headings, sections };
 }
 
 function loadPages(): DocPage[] {
@@ -80,7 +130,7 @@ function loadPages(): DocPage[] {
 				slug,
 				group: { title: group.title },
 				Content: module.default,
-				headings: secondLevelHeadings(body),
+				...outline(body),
 				markdown: `# ${title}\n\n${description}\n\n${body}`,
 			};
 		}),

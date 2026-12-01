@@ -62,7 +62,7 @@ export function siteMarkdown() {
 	].join("\n\n");
 }
 
-/** The docs home's Markdown version. */
+/** `/docs`'s Markdown version: every docs page, listed. */
 export function docsIndexMarkdown() {
 	return [
 		`# ${docsMeta.title}`,

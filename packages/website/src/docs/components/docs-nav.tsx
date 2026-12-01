@@ -1,24 +1,37 @@
 import { Link, useLocation } from "@tanstack/react-router";
+import { cn } from "cn";
 import { MenuIcon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { docGroups } from "@/docs/nav";
-import { findDocPage } from "@/docs/pages";
+import { docPages, findDocPage } from "@/docs/pages";
+import { docsColumnPadding } from "@/layout";
 
-/** Every docs page, grouped. */
+/** The slug of the page being read: `/docs` itself shows the first page. */
+function useCurrentSlug() {
+	const pathname = useLocation({ select: (location) => location.pathname });
+	const [, , slug] = pathname.replace(/\/+$/, "").split("/");
+	return slug ?? docPages[0]?.slug;
+}
+
+/** Every docs page, grouped, with the one being read marked. */
 function DocsLinks() {
+	const current = useCurrentSlug();
 	return (
-		<div className="flex flex-col gap-7">
+		<div className="flex flex-col gap-8">
 			{docGroups.map((group) => (
 				<section key={group.title} className="flex flex-col gap-2">
-					<h2 className="px-3 text-xs font-medium text-muted-foreground">{group.title}</h2>
+					<h2 className="px-3 text-sm font-semibold text-foreground">{group.title}</h2>
 					<ul className="flex flex-col gap-0.5">
 						{group.pages.map(({ slug }) => (
 							<li key={slug}>
 								<Link
 									to="/docs/$slug"
 									params={{ slug }}
-									className="block rounded-lg px-3 py-1.5 text-sm text-landing-secondary transition-colors hover:bg-landing-bubble hover:text-foreground"
-									activeProps={{ className: "bg-landing-chip text-foreground font-medium" }}
+									aria-current={slug === current ? "page" : undefined}
+									className={cn(
+										"block rounded-lg px-3 py-1.5 text-sm text-landing-muted transition-colors hover:text-foreground",
+										slug === current && "bg-landing-chip font-medium text-foreground",
+									)}
 								>
 									{findDocPage(slug)?.title}
 								</Link>
@@ -36,7 +49,10 @@ export function DocsSidebar() {
 	return (
 		<nav
 			aria-label="Docs"
-			className="sticky top-(--site-header-height) hidden max-h-below-header w-60 shrink-0 overflow-y-auto py-10 pr-2 lg:block"
+			className={cn(
+				"sticky top-(--site-header-height) hidden max-h-below-header w-60 shrink-0 overflow-y-auto pr-2 lg:block",
+				docsColumnPadding,
+			)}
 		>
 			<DocsLinks />
 		</nav>
