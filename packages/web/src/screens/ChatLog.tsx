@@ -14,9 +14,9 @@ export function ChatLog({
 	position,
 	messages,
 	intro,
+	clearsFloatingDetails = false,
 	columnRef,
 	underHeader = false,
-	clearsFloatingDetails = false,
 	footer,
 	children,
 }: {
@@ -30,16 +30,16 @@ export function ChatLog({
 	};
 	/** The top of the chat, shown once there is nothing older to load. */
 	intro: ReactNode;
-	/** The column the messages are in, which a header over them is measured against. */
-	columnRef?: Ref<HTMLDivElement>;
-	/** Whether the header sits over the log from a tablet up, so the first message starts clear of it. */
-	underHeader?: boolean;
 	/**
 	 * Whether Details' floating cards are over the log's right edge, so its
 	 * column makes way for them. The room is inside the scrolling, so the
 	 * scrollbar stays at the edge, beside the cards rather than under them.
 	 */
 	clearsFloatingDetails?: boolean;
+	/** The column the messages are in, which a header over them is measured against. */
+	columnRef?: Ref<HTMLDivElement>;
+	/** Whether the header sits over the log from a tablet up, so the first message starts clear of it. */
+	underHeader?: boolean;
 	/**
 	 * What stays at the foot of the log, such as the composer, with no
 	 * background of its own: the messages scroll on under it.
