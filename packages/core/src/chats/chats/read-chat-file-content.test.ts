@@ -82,6 +82,16 @@ describe("read_chat_file", () => {
 		});
 	});
 
+	it("shows the matching passage when it falls beyond the start of a long line", async () => {
+		const body = "<p>At Contoso (Inc.), we foster&nbsp;collaboration.</p>";
+		const text = `At Contoso IncX\n${"x".repeat(5_000)}${body}${"y".repeat(5_000)}`;
+
+		const result = await read(text, { pattern: "contoso (inc.)" });
+
+		expect(result).toMatchObject({ lines: expect.stringContaining(body), totalLines: 2 });
+		expect(result).toHaveProperty("lines", expect.stringMatching(/^2\t…[^\n]+$/));
+	});
+
 	it("stops short of the character limit as JSON escapes it, at a line it can continue from", async () => {
 		const line = '"\\\u001b'.repeat(250);
 		const text = Array.from({ length: 100 }, () => line).join("\n");

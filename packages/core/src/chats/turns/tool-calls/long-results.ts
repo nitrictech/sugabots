@@ -1,5 +1,7 @@
+import { FILE_READ_TOOL } from "@sugabots/contracts";
 import { READ_CHAT_FILE_TOOL } from "@sugabots/contracts/operations/chat-reads";
-import { Effect, Stream } from "effect";
+import { filesContracts } from "@sugabots/contracts/operations/files";
+import { Effect, Schema, Stream } from "effect";
 import type { BlobStore } from "../../../blob-store/blob-store.ts";
 import type { ChatFileStore, FileDescription } from "../../../files/chat-file-store.ts";
 import { splitLines } from "../../chats/read-chat-file-content.ts";
@@ -65,6 +67,7 @@ export interface ResultFiles {
 
 /** Where a long result is kept: the chat, and the call whose result it is. */
 interface Keeping {
+	tool: string;
 	files: ResultFiles;
 	chatId: string;
 	toolCallId: string;
@@ -73,12 +76,23 @@ interface Keeping {
 /** What the model is given in place of `output`, or `undefined` when `output` is short enough to give whole. */
 const longResultFor = (
 	output: unknown,
-	{ files, chatId, toolCallId }: Keeping,
+	{ tool, files, chatId, toolCallId }: Keeping,
 ): Effect.Effect<LongResult | undefined, FenceRefusal> =>
 	Effect.gen(function* () {
 		const sent = JSON.stringify(output) ?? "";
 		if (sent.length <= MAX_RESULT_CHARACTERS) return undefined;
-		const { text, contentType } = readableText(output);
+		const written = tool === FILE_READ_TOOL && isWrittenFileRead(output) ? output : undefined;
+		const { text, contentType } = written
+			? { text: written.content, contentType: TEXT_TYPE }
+			: readableText(output);
+		const identity = written && {
+			fileId: written.fileId,
+			title: written.title,
+			kind: written.kind,
+			version: written.version,
+			revision: written.revision,
+			updatedAt: written.updatedAt,
+		};
 		const preview = text.slice(0, PREVIEW_CHARACTERS);
 		const write = (kept: string) =>
 			files.write({
@@ -107,6 +121,7 @@ const longResultFor = (
 		);
 		if (!stored) {
 			return {
+				...identity,
 				longResult: true,
 				characters: sent.length,
 				preview,
@@ -119,6 +134,7 @@ const longResultFor = (
 			? `It is kept whole as file ${file.id}`
 			: `Its first ${lines} lines are kept as file ${file.id}; the rest was too large to keep`;
 		return {
+			...identity,
 			longResult: true,
 			file: file.id,
 			characters: sent.length,
@@ -147,6 +163,7 @@ function readableText(output: unknown): { text: string; contentType: string } {
 
 const TEXT_TYPE = "text/plain; charset=utf-8";
 const JSON_TYPE = "application/json";
+const isWrittenFileRead = Schema.is(filesContracts["files.readWritten"].output);
 
 /** The texts of an MCP tool result made only of text parts, or `undefined` for any other value. */
 function mcpTexts(output: unknown): string[] | undefined {

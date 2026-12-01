@@ -24,6 +24,7 @@ import { Authentication } from "../auth/authentication.ts";
 import { requireCookieOrigin, sessionLayer } from "../auth/middleware.ts";
 import { chatFileRoutes } from "../routes/chat-files/routes.ts";
 import { eventStreamRoutes } from "../routes/event-streams/routes.ts";
+import { liveFileRoutes } from "../routes/live-files/routes.ts";
 import { sessionRoutes } from "../routes/session/routes.ts";
 import { signInCallbackRoutes } from "../routes/sign-in-callbacks/routes.ts";
 import { webhookRoutes } from "../routes/webhooks/routes.ts";
@@ -31,6 +32,7 @@ import { ServerApi } from "./api.ts";
 import { contentPageRoutes, onlyPagesOnContentHost } from "./content-pages.ts";
 import { desktopViewerRoutes } from "./desktop-viewer.ts";
 import { failureResponse } from "./errors.ts";
+import { liveDocumentRoutes } from "./live-documents.ts";
 import { operationRoutes } from "./operation-routes.ts";
 import { serveRenamedPaths } from "./renamed-paths.ts";
 import type { HttpServices } from "./services.ts";
@@ -80,6 +82,7 @@ export const apiLayer: Layer.Layer<never, never, HttpServices | ApiInfrastructur
 				operationRoutes,
 				sessionRoutes,
 				chatFileRoutes,
+				liveFileRoutes,
 				signInCallbackRoutes,
 				eventStreamRoutes,
 				webhookRoutes,
@@ -88,6 +91,7 @@ export const apiLayer: Layer.Layer<never, never, HttpServices | ApiInfrastructur
 	),
 	betterAuthRoutes,
 	desktopViewerRoutes,
+	liveDocumentRoutes,
 	contentPageRoutes,
 ).pipe(
 	// Each handler's Effect runs against the process's database, which the

@@ -82,7 +82,8 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 			// The browser's: an iframe's `sandbox` and Content-Security-Policy's.
 			/^packages\/web\/src\/screens\/HtmlFrame\.tsx$/,
 			/^packages\/server\/src\/http\/content-pages(\.test)?\.ts$/,
-			/^packages\/server\/src\/routes\/chat-files\/(file-response|routes\.test)\.ts$/,
+			/^packages\/server\/src\/http\/file-response\.ts$/,
+			/^packages\/server\/src\/routes\/(chat|live)-files\/routes\.test\.ts$/,
 		],
 	},
 	{
@@ -229,10 +230,11 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 	{
 		word: "connection",
 		// Other connections: a socket's, an HTTP request's, a WebSocket's, the
-		// event stream's, a database's, and the computer providers' SDKs' own.
-		// Authorization servers also keep the callback path they registered.
+		// event stream's, a database's, the computer providers' SDKs' own, and
+		// the live documents' sync layer's, Hocuspocus's. Authorization servers
+		// also keep the callback path they registered.
 		otherMeanings:
-			/closeAllConnections|ProviderConnectionLost|ConnectionConfig|connectionConfig|ConnectionOpts|Connections Sugabots makes|viewer's connection|per connection|No connection to|connection never made|dead connection|same connection|(?:[Cc]heck|lost|dropped|refused|open|first|desktop viewer's|hidden page's) (?:the |your )?connection|connection (?:drops|dropped|refused|ended|open|could be made|is made|to (?:one|any other host|the browser|the event stream|\$\{)|holds the computer awake|pool)|(?:A|a) connection (?:to|holds)|direct connection|\/connections\/oauth\/callback\b/g,
+			/addEventListener\("connection",|closeAllConnections|closeConnections|openDirectConnection|handleConnection|ProviderConnectionLost|ConnectionConfig|connectionConfig|ConnectionOpts|Connections Sugabots makes|viewer's connection|per connection|No connection to|connection never made|dead connection|same connection|(?:[Cc]heck|lost|dropped|refused|open|first|desktop viewer's|hidden page's) (?:the |your )?connection|connection (?:drops|dropped|refused|ended|open|could be made|is made|to (?:one|any other host|the browser|the event stream|\$\{)|holds the computer awake|pool)|(?:A|a) connection (?:to|holds)|direct connection|\/connections\/oauth\/callback\b/g,
 		keptIn: [
 			// A model request's socket, made, refused or dropped.
 			/^packages\/core\/src\/providers\/models\/request-failures\.ts$/,
@@ -299,6 +301,15 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 	{
 		word: "tool policy",
 	},
+	{ word: "live copy", plural: "live copies" },
+	{ word: "collaborative document" },
+	{ word: "slideshow" },
+	{
+		word: "tracked change",
+		// The suggesting library's own words for what it keeps.
+		keptIn: [/^patches\/@handlewithcare%2Fprosemirror-suggest-changes@[^/]+\.patch$/],
+	},
+	{ word: "change request" },
 
 	// Architecture
 	{
@@ -576,6 +587,10 @@ const UNCHECKED_WORDS: readonly UncheckedWords[] = [
 			"cloud",
 			"server tool",
 			"remote tool",
+			"presentation",
+			"text box",
+			"element",
+			"master",
 		],
 	},
 	{
@@ -685,6 +700,7 @@ const UNCHECKED_WORDS: readonly UncheckedWords[] = [
 			"recap",
 			"recoverable",
 			"watcher",
+			"page",
 		],
 	},
 	{

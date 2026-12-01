@@ -65,6 +65,9 @@ const OFFERED = "offered-model";
 /** An address on this machine where nothing answers, so a request to it fails at once. */
 const NOWHERE = "http://127.0.0.1:9";
 
+/** The bytes a PNG starts with, all an image's kind is told by. */
+const PNG_SIGNATURE = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
 const PRINCIPALS = [
 	"admin",
 	"editor",
@@ -675,6 +678,10 @@ const rows: {
 	"projects.listBots": { input: inJ, outcomes: readsJ },
 	"chats.projectChats": { input: inJ, outcomes: readsJ },
 	"files.listInProject": { input: inJ, outcomes: readsJ },
+	"files.create": {
+		input: (fixture) => ({ ...inJ(fixture), kind: "markdown" }),
+		outcomes: { ...memberInJ, viewer: "ActionForbidden" },
+	},
 	"automations.list": { input: inJ, outcomes: readsJ },
 	"automations.projectRuns": {
 		input: ({ a }) => ({ projectId: a.project, limit: 20 }),
@@ -714,6 +721,14 @@ const rows: {
 		input: async (fixture) => ({ fileId: (await fresh.writtenFile(fixture)).fileId }),
 		outcomes: readsJ,
 	},
+	"files.image": {
+		input: async (fixture) => ({
+			fileId: (await fresh.writtenFile(fixture)).fileId,
+			imageId: "0".repeat(64),
+		}),
+		postProofFailure: "FileImageNotFound",
+		outcomes: readsJ,
+	},
 	"files.versions": { input: freshPage, outcomes: readsJ },
 	"files.pageAddress": {
 		input: async (fixture) => ({ ...(await freshPage(fixture)), version: 1 }),
@@ -748,6 +763,14 @@ const rows: {
 			content: Stream.make(new TextEncoder().encode("notes")),
 		}),
 		outcomes: memberInJ,
+	},
+	"files.keepImage": {
+		input: async (fixture) => ({
+			fileId: (await fresh.writtenFile(fixture)).fileId,
+			type: "image/png",
+			content: Stream.make(PNG_SIGNATURE),
+		}),
+		outcomes: { ...memberInJ, ...outsideJ, viewer: "ActionForbidden" },
 	},
 	"chats.react": {
 		input: async (fixture) => ({
@@ -1263,7 +1286,13 @@ describe("who may call each operation", () => {
 		await closeDatabase();
 	});
 
-	it.each(tabled)("$name", async ({ name, input, outcomes, postProofFailure, admitAfterInput }) => {
+	const checkPermissions = async ({
+		name,
+		input,
+		outcomes,
+		postProofFailure,
+		admitAfterInput,
+	}: (typeof tabled)[number]) => {
 		// One at a time, so no principal's change races another's.
 		for (const caller of PRINCIPALS) {
 			const target = await input(fixture);
@@ -1277,7 +1306,8 @@ describe("who may call each operation", () => {
 			const tag = await operationOutcome(fixture.call, principal, name, target);
 			expect(tag === postProofFailure ? "ok" : tag, caller).toBe(outcomes[caller]);
 		}
-	});
+	};
+	for (const row of tabled) it(row.name, () => checkPermissions(row));
 
 	it.each([
 		"computerProviders.update",

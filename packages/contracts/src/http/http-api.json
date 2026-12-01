@@ -1267,6 +1267,24 @@
 				"ResourceHidden": 404
 			}
 		},
+		"files.create": {
+			"route": "POST /projects/:projectId/files",
+			"answers": [
+				201
+			],
+			"params": {
+				"projectId": "uuid"
+			},
+			"query": {},
+			"body": {
+				"kind": "\"markdown\" | \"slides\""
+			},
+			"errors": {
+				"ActionForbidden": 403,
+				"BotCannotReach": 403,
+				"ResourceHidden": 404
+			}
+		},
 		"files.get": {
 			"route": "GET /files/:fileId",
 			"answers": [
@@ -2802,6 +2820,42 @@
 			"errors": {
 				"NotFound": 404,
 				"Unauthorized": 401
+			}
+		},
+		"liveFiles.image": {
+			"route": "GET /files/:fileId/images/:imageId",
+			"answers": [
+				200
+			],
+			"params": {
+				"fileId": "string",
+				"imageId": "string"
+			},
+			"query": {},
+			"body": {},
+			"errors": {
+				"Forbidden": 403,
+				"NotFound": 404
+			}
+		},
+		"liveFiles.keepImage": {
+			"route": "POST /files/:fileId/images",
+			"answers": [
+				201
+			],
+			"params": {
+				"fileId": "string"
+			},
+			"query": {
+				"type": "\"image/png\" | \"image/jpeg\" | \"image/gif\" | \"image/webp\""
+			},
+			"body": "byte",
+			"errors": {
+				"BadRequest": 400,
+				"Conflict": 409,
+				"Forbidden": 403,
+				"NotFound": 404,
+				"PayloadTooLarge": 413
 			}
 		},
 		"session.health": {

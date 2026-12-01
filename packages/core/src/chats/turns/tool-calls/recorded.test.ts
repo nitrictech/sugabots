@@ -1,3 +1,4 @@
+import { FILE_READ_TOOL } from "@sugabots/contracts";
 import { READ_CHAT_FILE_TOOL } from "@sugabots/contracts/operations/chat-reads";
 import { userText } from "@sugabots/errors";
 import { jsonSchema, tool } from "ai";
@@ -253,27 +254,36 @@ describe("a recorded tool", () => {
 describe("a recorded tool with a long result", () => {
 	const fileId = "0199a3a0-0000-7000-8000-0000000000f1";
 
-	/** Runs `probe` returning `output`, keeping any file it writes up to `maxSize` bytes. */
-	async function callReturning(output: unknown, maxSize = Number.POSITIVE_INFINITY) {
+	async function callReturning(
+		output: unknown,
+		{ key = "probe", maxSize = Number.POSITIVE_INFINITY }: { key?: string; maxSize?: number } = {},
+	) {
 		const written: Array<{ text: string; contentType: string; toolCallId?: string }> = [];
-		const result = await callWith(output, {
-			write: ({ toolCallId, content }) =>
-				Effect.gen(function* () {
-					const text = yield* Stream.mkString(Stream.decodeText(content.stream));
-					const size = new TextEncoder().encode(text).byteLength;
-					if (size > maxSize) return yield* new ChatFileStore.FileTooLarge({ maxSize });
-					written.push({ text, contentType: content.contentType, toolCallId });
-					return { id: fileId, contentType: content.contentType, size };
-				}),
-		});
+		const result = await callWith(
+			output,
+			{
+				write: ({ toolCallId, content }) =>
+					Effect.gen(function* () {
+						const text = yield* Stream.mkString(Stream.decodeText(content.stream));
+						const size = new TextEncoder().encode(text).byteLength;
+						if (size > maxSize) return yield* new ChatFileStore.FileTooLarge({ maxSize });
+						written.push({ text, contentType: content.contentType, toolCallId });
+						return { id: fileId, contentType: content.contentType, size };
+					}),
+			},
+			key,
+		);
 		return { ...result, written };
 	}
 
-	/** Runs `probe` returning `output`, with its files written to `files`. */
-	async function callWith(output: unknown, files: Pick<ChatFileStore.Interface, "write">) {
+	async function callWith(
+		output: unknown,
+		files: Pick<ChatFileStore.Interface, "write">,
+		key = "probe",
+	) {
 		const recorder = recorderFor();
 		const probe = recorded(
-			"probe",
+			key,
 			tool({ inputSchema: jsonSchema({}), execute: async () => output }),
 			{ recorder, files, run, chatId },
 		);
@@ -316,10 +326,35 @@ describe("a recorded tool with a long result", () => {
 		});
 	});
 
+	it("keeps a large file_read's original source lines and identifies the file to edit", async () => {
+		const section =
+			"<section data-slide><p>At Contoso, we foster&nbsp;collaboration.</p></section>";
+		const content = Array.from({ length: 1_000 }, () => section).join("\n");
+		const file = {
+			fileId: "0199a3a0-0000-7000-8000-0000000000d1",
+			kind: "slides",
+			title: "Pitch deck",
+			version: 3,
+			revision: "deck-revision",
+			updatedAt: "2026-11-30T23:34:12.591Z",
+		};
+
+		const { given, written } = await callReturning(
+			{ status: "found", ...file, content },
+			{ key: FILE_READ_TOOL },
+		);
+
+		expect(given).toMatchObject({ ...file, file: fileId, lines: 1_000 });
+		expect(written).toEqual([
+			{ text: content, contentType: "text/plain; charset=utf-8", toolCallId: callId },
+		]);
+		expect(given.preview).toContain(section);
+	});
+
 	it("keeps the lines of a result that fit in a file when the whole result does not", async () => {
 		const output = Array.from({ length: 10_000 }, (_, index) => `line ${index}`).join("\n");
 
-		const { given, written } = await callReturning(output, 1_000);
+		const { given, written } = await callReturning(output, { maxSize: 1_000 });
 
 		const kept = written[0]?.text ?? "";
 		expect(written).toHaveLength(1);
@@ -375,7 +410,7 @@ describe("a recorded tool with a long result", () => {
 	it("keeps a result within the size limit when the limit falls inside a character", async () => {
 		const output = "é".repeat(MAX_RESULT_CHARACTERS);
 
-		const { given, written } = await callReturning(output, 1_001);
+		const { given, written } = await callReturning(output, { maxSize: 1_001 });
 
 		expect(written[0]?.text).toBe("é".repeat(500));
 		expect(given).toMatchObject({ file: fileId });

@@ -5,7 +5,7 @@ import type {
 	AutomationTriggerAuthor,
 	AutomationTriggerKind,
 	ChatKind,
-	FileWritten,
+	FileWriteOutcome,
 	FloorTurnReason,
 	JsonValue,
 	MessageStatus,
@@ -760,8 +760,12 @@ export const toolCall = pgTable(
 		executionInput: jsonb("execution_input").$type<JsonValue>(),
 		input: jsonb("input").$type<JsonValue>().notNull(),
 		output: jsonb("output").$type<JsonValue>(),
-		/** A file write's receipt, committed with the file before the loop records its outcome. */
-		writtenFileReceipt: jsonb("written_file_receipt").$type<FileWritten>(),
+		/**
+		 * What a file write did, committed with the file's change before the loop
+		 * records its outcome: a version written, or a change to a live document
+		 * or a deck that wrote none.
+		 */
+		writtenFileReceipt: jsonb("written_file_receipt").$type<FileWriteOutcome>(),
 		status: text("status").$type<ToolCallStatus>().notNull().default("running"),
 		error: text("error").$type<UserText>(),
 		/** Whether the tool may have changed something at the other end. */

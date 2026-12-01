@@ -87,6 +87,7 @@ export const workspace = {
 const MANAGER_OF_RESOURCES: ResourcePermissions = {
 	readHistory: true,
 	resolveChats: true,
+	editFiles: true,
 	openSettings: true,
 	deleteFiles: true,
 	manageConnectors: true,
@@ -135,6 +136,7 @@ const VIEWER_IN_PROJECT: ProjectPermissions = {
 	resources: {
 		...USER_OF_RESOURCES,
 		resolveChats: false,
+		editFiles: false,
 		runAutomations: false,
 		useDesktop: false,
 	},

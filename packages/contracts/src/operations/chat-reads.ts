@@ -51,7 +51,7 @@ const aVersion = Schema.Struct({
 });
 
 /** A file's bytes as they are read, which the HTTP API sends on as they come. */
-const fileBytesSchema = Schema.declare(
+export const fileBytesSchema = Schema.declare(
 	(input): input is Stream.Stream<Uint8Array, unknown> => Stream.isStream(input),
 	{ title: "FileBytes" },
 );

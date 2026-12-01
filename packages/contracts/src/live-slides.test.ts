@@ -80,7 +80,7 @@ const TITLE_SHAPE = box({
 	path: svgPathIn("M 0 0 L 400 0 L 400 60 L 0 60 Z"),
 });
 
-/** A shape with no role, as a slide imported from a file holds. */
+/** A shape with no role. */
 const ARROW = box({
 	frame: { x: 700, y: 380, width: 160, height: 80 },
 	fill: cssColorIn("#f59e0b"),

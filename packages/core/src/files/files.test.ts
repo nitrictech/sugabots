@@ -1,7 +1,8 @@
 import { MAX_FILE_CONTENT_CHARACTERS } from "@sugabots/contracts";
+import { deckFromHtml, htmlOfDeck } from "@sugabots/contracts/deck-html";
 import { ApprovalRefused } from "@sugabots/contracts/errors/proofs";
 import type { InputOf } from "@sugabots/contracts/operations";
-import { and, eq, inArray, like } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Effect, Layer, Stream } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PageAuthentication } from "../authentication/page.ts";
@@ -13,7 +14,6 @@ import { BlobDeletions } from "../blob-store/deletions.ts";
 import { seedChat } from "../chats/seed.test-support.ts";
 import { query } from "../database/database.ts";
 import {
-	blob,
 	blobDeletion,
 	bot,
 	chat,
@@ -35,6 +35,7 @@ import { ServerSettings } from "../server-settings/server-settings.ts";
 import { defaultProjectOf } from "../workspaces/projects/project-reads.ts";
 import { ChatFileStore } from "./chat-file-store.ts";
 import { Files } from "./files.ts";
+import { readHtml } from "./live-documents/html-reader.ts";
 import { FilePages } from "./pages.ts";
 
 /** Seals as the test infrastructure's credentials do, to forge tokens in a case. */
@@ -75,6 +76,14 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 		name: Name,
 		input: InputOf<Name>,
 	) => {
+		if (name === "files.write" && input.fileId && !("baseRevision" in input)) {
+			input = {
+				...input,
+				baseRevision: (
+					await call(await authenticate(turnId), "files.readWritten", { fileId: input.fileId })
+				).revision,
+			};
+		}
 		const [row] = await onDatabase((db) =>
 			db
 				.insert(toolCall)
@@ -155,7 +164,8 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 								content: "# Two",
 							});
 			const [first, duplicate] = await Promise.all([write(), write()]);
-			expect(first).toMatchObject({ status: "written", title: "Notes", version: made ? 2 : 1 });
+			if (first.status !== "written") throw new Error("Expected a version written");
+			expect(first).toMatchObject({ title: "Notes", version: made ? 2 : 1 });
 			expect(duplicate).toEqual(first);
 
 			const later = await allowedChange("files.write", {
@@ -686,6 +696,152 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 		});
 	});
 
+	describe("a deck a bot writes, which nobody has opened", () => {
+		/** A deck as a bot writes one by hand: in a page of its own, some boxes left where the layout puts them. */
+		const WRITTEN = `<!DOCTYPE html>
+<html><head><title>Launch review</title></head><body>
+<section data-slide data-layout="bullets">
+  <div data-slide-body>
+    <div data-slide-box data-role="title"><h2>Goals</h2></div>
+    <div data-slide-box data-role="body"><ul><li>Ship on Friday</li></ul></div>
+    <div data-slide-box style="left:680px;top:144px;width:200px;height:96px;background:#0f766e"><p>On track</p></div>
+  </div>
+</section>
+</body></html>`;
+
+		/** `html` as a deck keeps it. */
+		const kept = (html: string) => htmlOfDeck(deckFromHtml(html, readHtml));
+
+		const aDeck = () => seed({ kind: "slides", title: "Launch review", content: WRITTEN });
+
+		it("keeps a new deck as the deck its HTML reads as, not the page it was written in", async () => {
+			const create = await allowedChange("files.write", {
+				kind: "slides",
+				title: "Launch review",
+				content: WRITTEN,
+			});
+
+			const written = await create();
+
+			if (written.status !== "written") throw new Error("Expected a version written");
+			const shown = await filesAs(editorId).get(written.fileId);
+			expect(shown).toMatchObject({ kind: "slides", content: kept(WRITTEN) });
+			expect(shown.content).not.toContain("<!DOCTYPE");
+		});
+
+		it("makes no deck of HTML that says nothing", async () => {
+			const create = await allowedChange("files.write", {
+				kind: "slides",
+				title: "Launch review",
+				content: "<!-- Slides -->",
+			});
+
+			await expect(create()).rejects.toMatchObject({
+				_tag: "DeckHtmlRefused",
+				reason: "saysNothing",
+			});
+			expect(await filesAs(editorId).listInProject(projectId)).toEqual([]);
+		});
+
+		it.each([
+			["empty", "", "saysNothing"],
+			["only a comment", "<!-- The slides go here. -->", "saysNothing"],
+			[
+				"nested too deeply to read",
+				`${"<div>".repeat(20_000)}Goals${"</div>".repeat(20_000)}`,
+				"nestedTooDeeply",
+			],
+		])(
+			"leaves a deck as it was when a bot replaces it with HTML that is %s, saying why",
+			async (_, content, reason) => {
+				const made = await aDeck();
+				const replace = await allowedChange("files.write", {
+					fileId: made.id,
+					baseVersion: 1,
+					content,
+				});
+
+				await expect(replace()).rejects.toMatchObject({ _tag: "DeckHtmlRefused", reason });
+				expect(await filesAs(editorId).get(made.id)).toMatchObject({
+					version: 1,
+					content: kept(WRITTEN),
+				});
+			},
+		);
+
+		it("renames an unopened deck when its slides stay the same", async () => {
+			const made = await aDeck();
+			const { revision } = await call(await authenticate(turnId), "files.readWritten", {
+				fileId: made.id,
+			});
+			const replace = await allowedChange("files.write", {
+				fileId: made.id,
+				baseVersion: 1,
+				baseRevision: revision,
+				title: "Roadmap",
+				content: WRITTEN,
+			});
+			expect(await replace()).toMatchObject({ status: "written", title: "Roadmap", version: 2 });
+			expect(await filesAs(editorId).get(made.id)).toMatchObject({
+				title: "Roadmap",
+				content: kept(WRITTEN),
+			});
+		});
+
+		it("keeps a replacement and an edit as the deck each reads as", async () => {
+			const made = await aDeck();
+			const moved = WRITTEN.replace("Ship on Friday", "Ship on Monday");
+			await (
+				await allowedChange("files.write", { fileId: made.id, baseVersion: 1, content: moved })
+			)();
+			await (
+				await allowedChange("files.edit", {
+					fileId: made.id,
+					baseVersion: 2,
+					oldText: "On track",
+					newText: "Behind",
+				})
+			)();
+
+			const files = filesAs(editorId);
+			expect(await files.getVersion(made.id, 2)).toMatchObject({ content: kept(moved) });
+			expect(await files.get(made.id)).toMatchObject({
+				version: 3,
+				content: kept(moved).replace("On track", "Behind"),
+			});
+		});
+
+		it.each([
+			{
+				case: "the same deck written again",
+				change: (fileId: string) =>
+					allowedChange("files.write", { fileId, baseVersion: 1, content: WRITTEN }),
+			},
+			{
+				case: "an edit that only rounds a box's corners, which a deck doesn't keep",
+				change: (fileId: string) =>
+					allowedChange("files.edit", {
+						fileId,
+						baseVersion: 1,
+						oldText: "background: #0f766e",
+						newText: "background: #0f766e; border-radius: 12px",
+					}),
+			},
+		])("reports $case as unchanged, writing no version", async ({ change }) => {
+			const made = await aDeck();
+			const write = await change(made.id);
+
+			const outcome = await write();
+
+			expect(outcome).toMatchObject({
+				status: "unchanged",
+				note: expect.stringContaining("Of CSS a deck keeps only"),
+			});
+			expect(await write(await authenticate(turnId))).toEqual(outcome);
+			expect(await filesAs(editorId).versions(made.id)).toHaveLength(1);
+		});
+	});
+
 	it("records no version whose content was deleted while its writer was held up", async () => {
 		const stored = Promise.withResolvers<BlobStore.Key>();
 		const resume = Promise.withResolvers<void>();
@@ -733,30 +889,25 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 	});
 
 	it("deletes what a write stored when it never recorded it and the store couldn't take it back", async () => {
+		const orphaned: BlobStore.Key[] = [];
 		const deletesFailing = Layer.effect(
 			BlobStore.Service,
 			Effect.map(BlobStore.Service, (store) =>
 				BlobStore.Service.of({
 					...store,
-					delete: () =>
-						Effect.fail(
+					delete: (key) => {
+						orphaned.push(key);
+						return Effect.fail(
 							new BlobStore.Unavailable({
 								operation: "delete",
 								provider: "postgres",
 								cause: "down",
 							}),
-						),
+						);
+					},
 				}),
 			),
 		);
-		const writtenKeys = async () =>
-			(
-				await onDatabase((db) =>
-					db.select({ key: blob.key }).from(blob).where(like(blob.key, "files/%")),
-				)
-			).map(({ key }) => key);
-		const before = new Set(await writtenKeys());
-
 		// Its bot is gone, so the file can't be recorded.
 		const refused = await runOnPostgres(
 			Effect.exit(
@@ -766,17 +917,20 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 				).pipe(Effect.provide(deletesFailing)),
 			),
 		);
-		const orphaned = (await writtenKeys()).filter((key) => !before.has(key));
+		expect(refused._tag).toBe("Failure");
+		expect(orphaned).toHaveLength(1);
+		const [key] = orphaned;
+		if (!key) throw new Error("The failed write left no blob to delete");
+		const readOrphan = BlobStore.Service.use((store) => store.get(key));
+		expect((await runOnPostgres(readOrphan)).size).toBeGreaterThan(0);
 		await onDatabase((db) =>
 			db
 				.update(blobDeletion)
 				.set({ dueAt: new Date(0) })
-				.where(inArray(blobDeletion.prefix, orphaned as BlobStore.Key[])),
+				.where(eq(blobDeletion.prefix, key)),
 		);
 		await runOnPostgres(BlobDeletions.deleteQueued);
 
-		expect(refused._tag).toBe("Failure");
-		expect(orphaned).toHaveLength(1);
-		expect((await writtenKeys()).filter((key) => !before.has(key))).toEqual([]);
+		expect(await runOnPostgres(Effect.flip(readOrphan))).toMatchObject({ _tag: "BlobNotFound" });
 	});
 });

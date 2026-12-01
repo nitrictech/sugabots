@@ -5,7 +5,7 @@ import { HttpApiBuilder } from "effect/unstable/httpapi";
 import { operationCaller } from "../../auth/middleware.ts";
 import { ServerApi } from "../../http/api.ts";
 import { answerAsHttp } from "../../http/errors.ts";
-import { fileResponse } from "./file-response.ts";
+import { fileResponse } from "../../http/file-response.ts";
 
 /**
  * Uploading a chat's file and reading one, each its operation. `ChatFilesApi`
@@ -31,6 +31,7 @@ export const chatFileRoutes = HttpApiBuilder.group(ServerApi, "chatFiles", (hand
 			)
 			.handle("file", ({ params }) =>
 				callOperation("chats.file", { chatId: params.chatId, fileId: params.fileId }).pipe(
+					// A message's files stay as they were sent.
 					Effect.map(fileResponse),
 					answerAsHttp,
 				),

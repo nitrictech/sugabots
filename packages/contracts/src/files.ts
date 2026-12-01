@@ -10,7 +10,7 @@ export const MAX_FILE_CONTENT_CHARACTERS = 500_000;
  * `markdown` is drawn as text; a `slides` deck as its slides, kept as HTML
  * (see `deck-html.ts`); an `html` page runs in an isolated frame.
  */
-export const writtenFileKindSchema = Schema.Literals(["markdown", "html"]);
+export const writtenFileKindSchema = Schema.Literals(["markdown", "slides", "html"]);
 export type WrittenFileKind = typeof writtenFileKindSchema.Type;
 
 /** The kind of file that keeps a document as markdown, which bots write and members edit live. */
@@ -21,7 +21,10 @@ export const MARKDOWN_FILE_KIND = "markdown" satisfies WrittenFileKind;
  * (see `live-document.ts`): a document kept as markdown, and a slide deck
  * kept as HTML (see `deck-html.ts`). Each holds images of its own.
  */
-export const LIVE_FILE_KINDS = [MARKDOWN_FILE_KIND, "slides"] as const;
+export const LIVE_FILE_KINDS = [
+	MARKDOWN_FILE_KIND,
+	"slides",
+] as const satisfies readonly WrittenFileKind[];
 export type LiveFileKind = (typeof LIVE_FILE_KINDS)[number];
 
 export const UNTITLED_FILE_NAMES: Record<LiveFileKind, string> = {
@@ -213,13 +216,13 @@ export const FILE_TOOLS: ReadonlySet<string> = new Set([
 	FILE_EDIT_TOOL,
 ]);
 
-/** The tools whose completed calls write a file, returning what `fileWrittenSchema` reads. */
+/** The tools whose completed calls change a file, returning what `fileWriteOutcomeSchema` reads. */
 export const FILE_WRITING_TOOLS: ReadonlySet<string> = new Set([FILE_WRITE_TOOL, FILE_EDIT_TOOL]);
 
 /**
- * What a call to one of `FILE_WRITING_TOOLS` returns when it writes: the
- * file, at the version it wrote. The model is told this, and it is recorded
- * as the call's output.
+ * What a call to one of `FILE_WRITING_TOOLS` returns when it writes a
+ * version: the file, at the version it wrote. Only this outcome writes one,
+ * so it alone shows a file under the reply that made it.
  */
 export const fileWrittenSchema = Schema.Struct({
 	status: Schema.Literal("written"),
@@ -228,4 +231,24 @@ export const fileWrittenSchema = Schema.Struct({
 	title: Schema.String,
 	version: Schema.Int.check(Schema.isGreaterThan(0)),
 });
-export type FileWritten = typeof fileWrittenSchema.Type;
+
+/**
+ * What a call to one of `FILE_WRITING_TOOLS` returns for a change that
+ * writes no version: `suggested`, as the turn answers an edit request, so the
+ * change waits in the live document as one suggestion for a member to accept
+ * or undo; or `unchanged`, as it asks for nothing a live document or a deck
+ * doesn't hold already. `note` tells the model what happened and what to do
+ * next.
+ */
+const fileNotWrittenSchema = Schema.Struct({
+	status: Schema.Literals(["suggested", "unchanged"]),
+	note: Schema.String,
+});
+
+/**
+ * What a call to one of `FILE_WRITING_TOOLS` returns, which the model is
+ * told and which is recorded as the call's output: a version written, or a
+ * change that wrote none.
+ */
+export const fileWriteOutcomeSchema = Schema.Union([fileWrittenSchema, fileNotWrittenSchema]);
+export type FileWriteOutcome = typeof fileWriteOutcomeSchema.Type;

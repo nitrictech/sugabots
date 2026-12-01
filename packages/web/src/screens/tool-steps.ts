@@ -105,11 +105,8 @@ export function describeStep(call: ToolCallPart, fileNames: ReadonlyMap<string, 
 		case "file_read":
 			return step("Read", name(output.title), "Read a file");
 		case "file_write":
-			return input.fileId === undefined
-				? step("Created", name(output.title ?? input.title), "Created a file")
-				: step("Rewrote", name(output.title ?? input.title), "Rewrote a file");
 		case "file_edit":
-			return step("Edited", name(output.title), "Edited a file");
+			return describeFileWrite(call.tool, input, output);
 		case "list_automations":
 			return { action: "Listed its automations" };
 		case "create_automation":
@@ -173,6 +170,32 @@ const TOOL_FAMILIES: readonly { icon: StepIcon; tools: readonly string[] }[] = [
 		],
 	},
 ];
+
+/**
+ * What a call that changes a file did: wrote a version of it, or, in a live
+ * document, left its change waiting as a suggestion (`suggested`), or, in a
+ * live document or a deck, changed nothing (`unchanged`), as its output says
+ * (`fileWriteOutcomeSchema`). Only a
+ * version written names the file, as only that output has its title; a
+ * rewrite asked for names the one it asked for.
+ */
+function describeFileWrite(
+	tool: "file_write" | "file_edit",
+	input: Record<string, unknown>,
+	output: Record<string, unknown>,
+): ToolStep {
+	const asked = tool === "file_write" ? input.title : undefined;
+	if (output.status === "suggested") {
+		return step("Suggested a change to", name(asked), "Suggested a change to a file");
+	}
+	if (output.status === "unchanged") {
+		return step("Found nothing to change in", name(asked), "Found nothing to change in a file");
+	}
+	if (tool === "file_edit") return step("Edited", name(output.title), "Edited a file");
+	return input.fileId === undefined
+		? step("Created", name(output.title ?? input.title), "Created a file")
+		: step("Rewrote", name(output.title ?? input.title), "Rewrote a file");
+}
 
 /**
  * A call's input and output as its row shows them opened. Each is text when

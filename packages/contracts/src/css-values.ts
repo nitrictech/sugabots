@@ -1,6 +1,6 @@
 /*
  * CSS values a deck stores and writes into its HTML's inline styles, read
- * from what members' editors, imported files and bots give. A value is kept
+ * from what members' editors and bots give. A value is kept
  * only once it is known to be one declaration's value of its kind and
  * nothing else, as a stored value is written back into a `style` attribute
  * that everybody's browser draws.

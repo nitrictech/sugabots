@@ -29,11 +29,13 @@ import type {
 import type { ConnectorToolsUnavailable } from "@sugabots/contracts/errors/connectors";
 import type { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import type { DomainError, UserText } from "@sugabots/errors";
-import { inArray, type SQLWrapper } from "drizzle-orm";
+import { and, eq, inArray, or, type SQLWrapper, sql } from "drizzle-orm";
 import { Cause, Context, Effect, Exit, Layer, Option } from "effect";
-import { afterCommit, serviceOperations, transaction } from "../../database/database.ts";
+import { afterCommit, query, serviceOperations, transaction } from "../../database/database.ts";
 import {
 	ACTIVE_TURN_STATUSES,
+	fileEditRequest,
+	message,
 	type TurnSteer,
 	type toolCall,
 	turn,
@@ -335,3 +337,51 @@ export const queuedSince = (chatId: SQLWrapper) => waitingSince(chatId, TURN_WOR
 
 /** isActive reports, as a condition for a query, whether a turn is running or waiting on approvals. */
 export const isActive = inArray(turn.status, [...ACTIVE_TURN_STATUSES]);
+
+/** Edit requests to this bot on messages that triggered, steered or joined its turn. */
+export const editRequestsAnsweredBy = (turnId: string) =>
+	Effect.gen(function* () {
+		const [asked] = yield* query((db) =>
+			db
+				.select({
+					botId: turn.botId,
+					chatId: turn.chatId,
+					triggerMessageId: turn.triggerMessageId,
+					steers: turn.steers,
+				})
+				.from(turn)
+				.where(eq(turn.id, turnId)),
+		);
+		if (!asked) return [];
+		return yield* editRequestsForTrigger(
+			asked.botId,
+			asked.chatId,
+			asked.triggerMessageId,
+			asked.steers.map((steer) => steer.messageId),
+		);
+	});
+
+const editRequestsForTrigger = (
+	botId: string,
+	chatId: string,
+	triggerMessageId: string,
+	steers: readonly string[],
+) => {
+	const joined = JSON.stringify([{ botId, triggerMessageId }]);
+	return query((db) =>
+		db
+			.select({ fileId: fileEditRequest.fileId, messageId: message.id })
+			.from(fileEditRequest)
+			.innerJoin(message, eq(fileEditRequest.messageId, message.id))
+			.where(
+				and(
+					eq(message.chatId, chatId),
+					eq(fileEditRequest.botId, botId),
+					or(
+						inArray(message.id, [triggerMessageId, ...steers]),
+						sql`${message.joinedTurns} @> ${joined}::jsonb`,
+					),
+				),
+			),
+	);
+};

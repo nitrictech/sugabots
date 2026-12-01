@@ -63,7 +63,7 @@ const aChat = Schema.Struct({ chatId: uuidOrStringSchema });
 const aReaction = Schema.Struct({ messageId: uuidOrStringSchema, emoji: reactionEmojiSchema });
 
 /** A file's bytes as they arrive, which fail with `UploadInterrupted` if they stop short. */
-const uploadedBytesSchema = Schema.declare(
+export const uploadedBytesSchema = Schema.declare(
 	(input): input is Stream.Stream<Uint8Array, UploadInterrupted> => Stream.isStream(input),
 	{ title: "UploadedBytes" },
 );

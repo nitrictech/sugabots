@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
 	FILE_EDIT_TOOL,
 	FILE_LIST_TOOL,
@@ -247,7 +248,12 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 						{
 							toolCallId: "replace",
 							toolName: FILE_WRITE_TOOL,
-							input: { fileId: report.id, baseVersion: 1, content: "# Final" },
+							input: {
+								fileId: report.id,
+								baseVersion: 1,
+								baseRevision: createHash("sha256").update("# Draft").digest("hex"),
+								content: "# Final",
+							},
 						},
 					],
 				},
@@ -400,7 +406,12 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 					{
 						toolCallId: "replace",
 						toolName: FILE_WRITE_TOOL,
-						input: { fileId: made.id, baseVersion: 1, content: "# Two" },
+						input: {
+							fileId: made.id,
+							baseVersion: 1,
+							baseRevision: createHash("sha256").update("# One").digest("hex"),
+							content: "# Two",
+						},
 					},
 				],
 			},

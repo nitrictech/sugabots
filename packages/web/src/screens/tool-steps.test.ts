@@ -1,7 +1,7 @@
 import type { ToolCallPart } from "@sugabots/contracts";
 import { describe, expect, it } from "vitest";
 import type { MarkedConnector } from "@/lib/connectors.ts";
-import { toolLineText } from "./tool-steps.ts";
+import { describeStep, toolLineText } from "./tool-steps.ts";
 
 let nextId = 0;
 
@@ -115,5 +115,40 @@ describe("a reply's tool line", () => {
 		expect(
 			toolLineText([call("file_edit"), call("file_read"), call("file_write")], markedConnectors),
 		).toBe("Used Files for 6s");
+	});
+});
+
+describe("a call that changes a file, as its step says it", () => {
+	const fileId = "0199a3a0-0000-7000-8000-0000000000f1";
+	const written = { status: "written", fileId, kind: "markdown", title: "Launch plan", version: 4 };
+	const said = (tool: string, input: Record<string, unknown>, output: Record<string, unknown>) => {
+		const { action, subject } = describeStep(call(tool, { input, output }), new Map());
+		return subject ? `${action} ${subject.text}` : action;
+	};
+
+	it("names the file it wrote a version of", () => {
+		expect(said("file_edit", { fileId }, written)).toBe("Edited Launch plan");
+		expect(said("file_write", { fileId, title: "Launch plan" }, written)).toBe(
+			"Rewrote Launch plan",
+		);
+		expect(said("file_write", { title: "Launch plan" }, written)).toBe("Created Launch plan");
+	});
+
+	it("says a change left waiting as a suggestion was suggested, not made", () => {
+		const suggested = { status: "suggested", note: "It waits for a member to accept it." };
+
+		expect(said("file_edit", { fileId }, suggested)).toBe("Suggested a change to a file");
+		expect(said("file_write", { fileId, title: "Launch plan" }, suggested)).toBe(
+			"Suggested a change to Launch plan",
+		);
+	});
+
+	it("says a change that left the file as it was changed nothing", () => {
+		const unchanged = { status: "unchanged", note: "The file already reads that way." };
+
+		expect(said("file_edit", { fileId }, unchanged)).toBe("Found nothing to change in a file");
+		expect(said("file_write", { fileId, title: "Launch plan" }, unchanged)).toBe(
+			"Found nothing to change in Launch plan",
+		);
 	});
 });

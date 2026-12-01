@@ -116,9 +116,11 @@ function resourcePermissionsShown(place: MemberPlace, project: ProjectFacts): Re
 	const restricts =
 		project.defaultOf !== null &&
 		restrictsBot(place.actor, { ...project.defaultOf, systemBot: false });
+	const mayChange = reaches && changesIn({ kind: "member", place }, project);
 	return {
 		readHistory: reaches,
-		resolveChats: reaches && changesIn({ kind: "member", place }, project),
+		editFiles: mayChange,
+		resolveChats: mayChange,
 		// A bot's settings are for whoever manages or restricts it; a project's for anyone in it.
 		openSettings: project.defaultOf
 			? managesBot(place.actor, project.defaultOf) || restricts

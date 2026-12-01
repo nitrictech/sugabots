@@ -98,6 +98,7 @@ describe("what the API tells a member agrees with what its operations let them d
 				talk: shown.permissions.talk,
 				readHistory: resources.readHistory,
 				resolveChats: resources.resolveChats,
+				editFiles: resources.editFiles,
 				manageConnectors: resources.manageConnectors,
 				manageComputer: resources.manageComputer,
 				manageAutomations: resources.manageAutomations,
@@ -119,6 +120,7 @@ describe("what the API tells a member agrees with what its operations let them d
 				}),
 				talk: await allowed(principal, "bots.pin", { botId: bot.id }),
 				readHistory: await allowed(principal, "chats.projectChats", { projectId }),
+				editFiles: await allowed(principal, "files.create", { projectId, kind: "markdown" }),
 				resolveChats: await allowed(principal, "chats.setResolved", { chatId, resolved: true }),
 				manageConnectors: await allowed(principal, "connectors.update", {
 					projectId,
@@ -171,6 +173,7 @@ describe("what the API tells a member agrees with what its operations let them d
 				await tried(member, assistant, pam),
 			);
 			if (!shown) throw new Error("Expected Personal Assistant permissions");
+			expect(shown.editFiles).toBe(true);
 			results.push(shown);
 
 			for (const permission of Object.keys(shown) as Array<keyof typeof shown>) {
@@ -204,6 +207,7 @@ describe("what the API tells a member agrees with what its operations let them d
 			return {
 				readHistory: permissions.resources.readHistory,
 				resolveChats: permissions.resources.resolveChats,
+				editFiles: permissions.resources.editFiles,
 				rename: permissions.rename,
 				manageMembers: permissions.manageMembers,
 				manageAutomations: permissions.resources.manageAutomations,
@@ -219,6 +223,7 @@ describe("what the API tells a member agrees with what its operations let them d
 			const automationId = await seedAutomation(a.workspace, projectId);
 			return {
 				readHistory: await allowed(principal, "chats.projectChats", { projectId }),
+				editFiles: await allowed(principal, "files.create", { projectId, kind: "markdown" }),
 				resolveChats: await allowed(principal, "chats.setResolved", { chatId, resolved: true }),
 				rename: await allowed(principal, "projects.update", {
 					projectId,
@@ -261,6 +266,7 @@ describe("what the API tells a member agrees with what its operations let them d
 			await agrees(a.admin, {
 				readHistory: true,
 				resolveChats: true,
+				editFiles: true,
 				rename: true,
 				manageMembers: true,
 				manageAutomations: true,
@@ -274,6 +280,7 @@ describe("what the API tells a member agrees with what its operations let them d
 			await agrees(a.quinn, {
 				readHistory: true,
 				resolveChats: true,
+				editFiles: true,
 				rename: false,
 				manageMembers: true,
 				manageAutomations: false,
@@ -287,6 +294,7 @@ describe("what the API tells a member agrees with what its operations let them d
 			await agrees(a.vi, {
 				readHistory: true,
 				resolveChats: false,
+				editFiles: false,
 				rename: false,
 				manageMembers: false,
 				manageAutomations: false,

@@ -62,6 +62,7 @@ const PLUGIN_ANIMATION =
 // The media surrounds and swatches use fixed colours even when the app theme changes.
 const ALLOWED_COLOURS: Readonly<Record<string, ReadonlySet<string>>> = {
 	"packages/web/src/screens/MessageFiles.tsx": new Set(["max-md:bg-black"]),
+	"packages/web/src/screens/DeckPresent.tsx": new Set(["bg-black"]),
 	"packages/web/src/shell/SidebarProject.tsx": new Set(["text-black/80"]),
 	"packages/website/src/landing/demo-video.tsx": new Set(["bg-black"]),
 	"packages/website/src/docs/components/code-block.tsx": new Set([
