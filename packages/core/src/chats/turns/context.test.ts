@@ -117,6 +117,7 @@ describe("modelPrompt", () => {
 			const inRun = context();
 			inRun.chat.kind = "run";
 			inRun.reason = reason;
+			inRun.askedByAutomation = true;
 			expect(modelPrompt(inRun, environment()).system).toContain(TRIGGER_DATA_RULE);
 		},
 	);
@@ -226,7 +227,12 @@ describe("modelPrompt", () => {
 
 	it("says nothing of setting up routines in a run", () => {
 		const instruction = modelPrompt(
-			{ ...context(), chat: { ...context().chat, kind: "run" }, reason: "automation" },
+			{
+				...context(),
+				chat: { ...context().chat, kind: "run" },
+				reason: "automation",
+				askedByAutomation: true,
+			},
 			environment({ builtInTools: [] }),
 		).messages.at(-1)?.content;
 
@@ -631,6 +637,7 @@ function context(): EditableContext {
 		reason: "default",
 		windowTokens: 256_000,
 		compaction: undefined,
+		askedByAutomation: false,
 		automationInstructions: new Map(),
 		project: null,
 		workspaceName: "Suga",

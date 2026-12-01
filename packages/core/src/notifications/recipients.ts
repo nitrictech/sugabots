@@ -178,15 +178,11 @@ export const forMessage = Effect.fn("Notifications.forMessage")(function* (
 							? `${authorName} mentioned you in ${place.title}`
 							: `${authorName} in ${place.title}`,
 					body: preview,
-					tag: chatNotificationTag(place.rootChatId),
-					path: chatPath(
-						place,
-						place.rootChatId,
-						automationResult
-							? { runChat: automationResult.chatId }
-							: { message: written.messageId },
-					),
-					chatId: place.rootChatId,
+					tag: chatNotificationTag(automationResult?.chatId ?? written.chatId),
+					path: automationResult
+						? chatPath(place, automationResult.chatId)
+						: chatPath(place, written.chatId, { message: written.messageId }),
+					chatId: automationResult?.chatId ?? written.chatId,
 				},
 			},
 		];
@@ -304,7 +300,7 @@ export const forApprovals = Effect.fn("Notifications.forApprovals")(function* (
 							: `To run ${call.tool}`,
 					tag: `approval:${call.id}`,
 					path: approvalPath(place.workspaceSlug, call.id),
-					chatId: reachesChat ? place.rootChatId : null,
+					chatId: reachesChat ? waiting.chatId : null,
 				},
 			});
 		}
@@ -354,7 +350,7 @@ export const forFailedReply = Effect.fn("Notifications.forFailedReply")(function
  */
 export const forAutomationRun = Effect.fn("Notifications.forAutomationRun")(function* (
 	db: Executor,
-	settled: { chatId: string; rootChatId: string },
+	settled: { chatId: string },
 	now: Date,
 ) {
 	const [run] = yield* db
@@ -396,8 +392,8 @@ export const forAutomationRun = Effect.fn("Notifications.forAutomationRun")(func
 						? (run.error ?? `${run.botName}'s run didn't finish.`)
 						: `${run.botName} finished the run.`,
 					tag: `automation:${settled.chatId}`,
-					path: chatPath(place, settled.rootChatId, { runChat: settled.chatId }),
-					chatId: settled.rootChatId,
+					path: chatPath(place, settled.chatId),
+					chatId: settled.chatId,
 				},
 			}),
 		);

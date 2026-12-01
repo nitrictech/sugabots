@@ -4,6 +4,7 @@ import { FILE_WRITING_TOOLS, filesWrittenBy, textWithoutNarration } from "@sugab
 import { UserText } from "@sugabots/errors";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
+import { askerOfMessage } from "../../authentication/turn-facts.ts";
 import {
 	afterCommit,
 	batchedBeforeCommit,
@@ -14,7 +15,7 @@ import {
 } from "../../database/database.ts";
 import type { DomainEvents } from "../../database/events/domain-events.ts";
 import type * as schema from "../../database/schema.ts";
-import { automationRun, message, toolCall, turn } from "../../database/schema.ts";
+import { automationRun, message, type TurnReason, toolCall, turn } from "../../database/schema.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { ChatEvents } from "../chat-events.ts";
 import { ChatEvent } from "../events.ts";
@@ -107,7 +108,7 @@ export const make = Effect.gen(function* () {
 				if (!run) return;
 				const wasEnding = endingOf(run);
 				const ending = endingAfter(wasEnding, options.outcome);
-				if (ending) yield* turns.stopUnder([run.chatId]);
+				if (ending) yield* turns.stopAutomationTurns([run.chatId]);
 				if (ending && (options.announce || !wasEnding)) {
 					yield* emit([
 						ChatEvent.AutomationWorkCancelled({
@@ -154,8 +155,9 @@ export const make = Effect.gen(function* () {
 						Effect.gen(function* () {
 							if (!endedEarly) return { chatId, announce: false };
 							const run = yield* runOf(chatId);
-							// Another bot's turn is a helper's, which only lets the run settle.
 							if (run?.botId !== endedEarly.botId) return { chatId, announce: false };
+							if (!(yield* belongsToAutomation(chatId, endedEarly)))
+								return { chatId, announce: false };
 							const started = yield* automations.recordEnding(run.id, endedEarly.outcome);
 							return { chatId, announce: started };
 						}),
@@ -217,7 +219,7 @@ export const layer = layerNoDeps.pipe(Layer.provide([AutomationStore.layer, Chat
  */
 function settlementFor(event: ChatEvent): Array<{
 	readonly chatId: string;
-	readonly endedEarly?: { readonly botId: string; readonly outcome: Turns.Ended };
+	readonly endedEarly?: EarlyEnding;
 }> {
 	switch (event._tag) {
 		case "TurnCompleted":
@@ -233,6 +235,7 @@ function settlementFor(event: ChatEvent): Array<{
 							chatId: event.chatId,
 							endedEarly: {
 								botId: event.botId,
+								turnId: event.turnId,
 								outcome: { state: "failed", error: event.userMessage },
 							},
 						},
@@ -241,15 +244,45 @@ function settlementFor(event: ChatEvent): Array<{
 			return [
 				{
 					chatId: event.chatId,
-					endedEarly: { botId: event.botId, outcome: { state: "cancelled" } },
+					endedEarly: { botId: event.botId, turnId: event.turnId, outcome: { state: "cancelled" } },
 				},
 			];
 		case "TurnAbandoned":
-			return [{ chatId: event.chatId, endedEarly: { botId: event.botId, outcome: event.outcome } }];
+			return [
+				{
+					chatId: event.chatId,
+					endedEarly: {
+						botId: event.botId,
+						triggerMessageId: event.triggerMessageId,
+						reason: event.reason,
+						outcome: event.outcome,
+					},
+				},
+			];
 		default:
 			return [];
 	}
 }
+
+type EarlyEnding = { botId: string; outcome: Turns.Ended } & (
+	| { turnId: string }
+	| { triggerMessageId: string; reason: TurnReason }
+);
+
+const belongsToAutomation = (chatId: string, ending: EarlyEnding) =>
+	query((db) =>
+		"turnId" in ending
+			? Effect.map(
+					db
+						.select({ automation: turn.askedByAutomation })
+						.from(turn)
+						.where(eq(turn.id, ending.turnId)),
+					([row]) => row?.automation ?? false,
+				)
+			: ending.reason === "automation"
+				? Effect.succeed(true)
+				: Effect.map(askerOfMessage(db, { chatId, ...ending }), ({ automation }) => automation),
+	);
 
 /** settledAs returns how a run whose work is over ends: as it was ending, or else as its last turn did. */
 function settledAs(
@@ -301,11 +334,13 @@ const lastReplyText = (run: schema.RunRow) =>
 			db
 				.select({ parts: message.parts })
 				.from(message)
+				.innerJoin(turn, eq(turn.id, message.turnId))
 				.where(
 					and(
 						eq(message.chatId, run.chatId),
 						eq(message.authorBotId, run.botId),
 						eq(message.status, "complete"),
+						eq(turn.askedByAutomation, true),
 					),
 				)
 				.orderBy(desc(message.createdAt), desc(message.id))
@@ -321,9 +356,11 @@ const filesWrittenIn = (chatId: string) =>
 			db
 				.select({ tool: toolCall.tool, status: toolCall.status, output: toolCall.output })
 				.from(toolCall)
+				.innerJoin(turn, eq(turn.id, toolCall.turnId))
 				.where(
 					and(
 						eq(toolCall.chatId, chatId),
+						eq(turn.askedByAutomation, true),
 						eq(toolCall.status, "completed"),
 						inArray(toolCall.tool, [...FILE_WRITING_TOOLS]),
 					),
@@ -362,9 +399,10 @@ const stillBusy = (chatId: string, ending: boolean) =>
 					exists (
 						select 1 from ${turn}
 						where ${eq(turn.chatId, chatId)}
+							and ${eq(turn.askedByAutomation, true)}
 							and ${inArray(turn.status, ending ? ["running"] : ["running", "waiting"])}
 					)
-					${ending ? sql`` : sql`or ${Turns.busyIn(sql`${chatId}`)}`}
+					${ending ? sql`` : sql`or ${Turns.automationBusyIn(sql`${chatId}`)}`}
 				) as busy`,
 				"objects",
 			),
@@ -382,7 +420,13 @@ const lastTurnOf = (run: schema.RunRow) =>
 			db
 				.select({ status: turn.status, error: turn.error })
 				.from(turn)
-				.where(and(eq(turn.chatId, run.chatId), eq(turn.botId, run.botId)))
+				.where(
+					and(
+						eq(turn.chatId, run.chatId),
+						eq(turn.botId, run.botId),
+						eq(turn.askedByAutomation, true),
+					),
+				)
 				.orderBy(sql`${turn.finishedAt} desc nulls last`, desc(turn.id))
 				.limit(1),
 		),

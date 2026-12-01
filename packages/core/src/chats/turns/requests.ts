@@ -2,8 +2,9 @@ import { uuidSchema } from "@sugabots/contracts/uuid";
 
 export * as TurnRequests from "./requests.ts";
 
-import { and, asc, eq, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { Context, Effect, Schema, SchemaGetter } from "effect";
+import { answersAutomation } from "../../authentication/turn-facts.ts";
 import { query } from "../../database/database.ts";
 import { Tier } from "../../tiers.ts";
 import { Lanes } from "../../workflows/lanes.ts";
@@ -108,7 +109,9 @@ export const admission = (request: TurnRequest) => ({
 
 /** Whether the turn `request` may join, or be joined by, another waiting for the same member. */
 const joinsWaiting = (request: TurnRequest): request is TurnRequest & { askerId: string } =>
-	!answersAlone(request.reason) && typeof request.askerId === "string";
+	request.reason !== "automation" &&
+	!answersAlone(request.reason) &&
+	typeof request.askerId === "string";
 
 /**
  * Whether the lanes of the chat `chatId` hold a turn for `reason` on the
@@ -207,3 +210,11 @@ export const waitingFor = (request: Pick<TurnRequest, "chatId" | "botId">, asker
 		([waiting]) =>
 			waiting && Schema.decodeUnknownSync(Schema.toCodecJson(TurnRequest))(waiting.payload),
 	);
+
+/** Whether a stored request in a run chat belongs to the automation's work. */
+export const automationRequest = (payload: SQLWrapper) =>
+	sql`(${payload}->>'reason' = 'automation' or ${answersAutomation({
+		chatId: sql`${payload}->>'chatId'`,
+		botId: sql`${payload}->>'botId'`,
+		triggerMessageId: sql`${payload}->>'triggerMessageId'`,
+	})})`;

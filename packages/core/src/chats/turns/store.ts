@@ -305,7 +305,7 @@ export interface Interface {
 	 * Returns the workflow executions of the waiting turns it cancelled, which
 	 * are still waiting and have to be told.
 	 */
-	readonly cancelUnder: (chatIds: readonly string[]) => Effect.Effect<readonly string[]>;
+	readonly cancelAutomationTurns: (chatIds: readonly string[]) => Effect.Effect<readonly string[]>;
 }
 
 export const AUTOMATION_RUN_ENDED = "The automation run has ended";
@@ -836,7 +836,7 @@ export const make = Effect.gen(function* () {
 						never,
 						Database | Transaction
 					> {
-						const refused = yield* admission.refusal(request.chatId);
+						const refused = yield* admission.refusal(request);
 						if (refused === "chatUnavailable") {
 							const retry = yield* lockedTurn(
 								and(
@@ -1182,7 +1182,7 @@ export const make = Effect.gen(function* () {
 						]);
 						return true;
 					}),
-				).pipe(WorkAdmission.withApprovalAdmission(admitted, runsTurn.chat)),
+				).pipe(WorkAdmission.withApprovalAdmission(admitted, runsTurn.turn.value)),
 			),
 
 		staySilent: (runsTurn, completion) =>
@@ -1551,13 +1551,13 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		cancelUnder: (chatIds) =>
+		cancelAutomationTurns: (chatIds) =>
 			operation(
-				"cancelUnder",
+				"cancelAutomationTurns",
 				transaction(
 					Effect.gen(function* () {
 						if (chatIds.length === 0) return [];
-						const under = inArray(turn.chatId, [...chatIds]);
+						const under = and(inArray(turn.chatId, [...chatIds]), eq(turn.askedByAutomation, true));
 						// Settlement runs in a transaction of its own, after its trigger
 						// commits, so whoever holds a waiting turn is not waiting on it.
 						const waiting = yield* query((db) =>
@@ -1981,7 +1981,7 @@ function stateOf(row: {
  * none waits on another in a cycle:
  *
  * 1. An automation run's settlement lock (`lockAutomationSettlement`), which
- *    settling the run takes before it ends the run's turns (`cancelUnder`),
+ *    settling the run takes before it ends the run's turns (`cancelAutomationTurns`),
  *    and admitting work into the run before it opens a turn.
  * 2. The workspace's row: `FOR SHARE` to park calls for approval, ordered
  *    with deletion, which holds the row `FOR NO KEY UPDATE` until it has

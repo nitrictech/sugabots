@@ -1,7 +1,7 @@
 import type { WrittenFilePart } from "@sugabots/contracts";
 import { type UserText, userText } from "@sugabots/errors";
 import { eq } from "drizzle-orm";
-import { Cause, Context, Effect, Layer, Logger } from "effect";
+import { Cause, Context, Effect, Layer, Logger, Stream } from "effect";
 import { WorkflowEngine } from "effect/unstable/workflow";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { seedMessage } from "../../authentication/seed.test-support.ts";
@@ -27,6 +27,7 @@ import {
 	runOnPostgres,
 	waitUntilWaitingOnLocks,
 } from "../../database/testing.ts";
+import { createTestMember } from "../../database/workspace.test-support.ts";
 import { asMember } from "../../operations/chats/testing.ts";
 import { servedOperations } from "../../operations/testing.ts";
 import { unimplemented } from "../../testing.ts";
@@ -40,6 +41,7 @@ import {
 	asTheLoop,
 	completeTurn,
 	endTurn,
+	modelPrompt,
 	type OpenedTurnForTests,
 	parkTurn,
 	prepareTurn,
@@ -289,7 +291,14 @@ describe.skipIf(!process.env.DATABASE_URL)("automation settlement, against Postg
 		if (!earlier) throw new Error("The run asked for no turn");
 		const prepared = await drive(prepareTurn(earlier));
 		await writeFilesIn(prepared, writes);
-		const followUp = await seedMessage(chatId, { member: memberId });
+		const [run] = await onDatabase((db) =>
+			db
+				.select({ id: automationRun.id })
+				.from(automationRun)
+				.where(eq(automationRun.chatId, chatId)),
+		);
+		if (!run) throw new Error("The run is missing");
+		const followUp = await seedMessage(chatId, { run: run.id, triggerKind: "manual" });
 		await runOnPostgres(
 			queueTurnForTests({
 				chatId,
@@ -775,6 +784,121 @@ describe.skipIf(!process.env.DATABASE_URL)("automation settlement, against Postg
 		expect(await executionOf(run.runId)).toMatchObject({ state: "completed" });
 	});
 
+	it("opens a run chat and answers a member after the automation's work finishes", async () => {
+		const { accepted, run } = await aRunningRun(projectId);
+		const chatId = accepted.chatId;
+		const chats = asMember(call, memberId);
+		const [original] = await runOnPostgres(runningTurns(chatId));
+		if (!original) throw new Error("The run did not ask for a turn");
+		const working = await drive(prepareTurn(original));
+		const callId = await drive(
+			recordToolCall(working, {
+				toolCallId: "checked-prices",
+				tool: "web_search",
+				input: { query: "competitor prices" },
+			}),
+		);
+		await drive(
+			asTheLoop(working, (runsTurn) =>
+				Effect.flatMap(ToolCallStore.Service, (calls) =>
+					calls.close(runsTurn, callId, { output: { results: [] } }),
+				),
+			),
+		);
+
+		expect((await chats.get(chatId)).chat).toMatchObject({ id: chatId, kind: "run" });
+		expect((await chats.messages(chatId)).items).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					kind: "message",
+					message: expect.objectContaining({
+						author: expect.objectContaining({ kind: "automation_trigger" }),
+					}),
+				}),
+			]),
+		);
+		const attachment = await chats.chatFiles.upload({
+			chatId,
+			name: "prices.txt",
+			type: "text/plain",
+			stream: Stream.make(new TextEncoder().encode("Competitor price list")),
+		});
+		const question = await chats.send({
+			chatId,
+			retryKey: crypto.randomUUID(),
+			message: "What did you check?",
+			attachments: [attachment.id],
+		});
+		expect(await chats.chatFiles.read({ chatId, fileId: attachment.id })).toMatchObject({
+			id: attachment.id,
+		});
+		expect(
+			(await runOnPostgres(runningTurns(chatId))).map(({ request }) => request.reason),
+		).toEqual(["automation"]);
+
+		await drive(completeTurn(working, "The prices are unchanged."));
+		await runOnPostgres(releaseTurn(original));
+		await announce(ChatEvent.LaneReleased(original.request));
+		expect(await executionOf(run.runId)).toMatchObject({ state: "completed" });
+		const [reply] = await runOnPostgres(runningTurns(chatId));
+		if (!reply) throw new Error("The member's reply did not start");
+		expect(reply.request).toMatchObject({ botId, triggerMessageId: question.id });
+		const prepared = await drive(prepareTurn(reply));
+		expect(prepared.principal).toMatchObject({
+			_tag: "BotForAsker",
+			asker: memberId,
+			askedByAutomation: false,
+		});
+
+		const prompt = modelPrompt(prepared.context, {
+			now: new Date("2026-10-26T00:00:00Z"),
+			builtInTools: [],
+			toolCatalog: undefined,
+			computer: undefined,
+		});
+		expect(prompt.system).toContain("Answer the member's message using the run's history.");
+		const history = prompt.messages.map(({ content }) => content).join("\n");
+		expect(history).toContain("Complete the delegated work.");
+		expect(history).toContain("competitor prices");
+		expect(history).toContain("The prices are unchanged.");
+		expect(history).toContain("What did you check?");
+		await drive(completeTurn(prepared, "I looked up competitor prices."));
+		await runOnPostgres(releaseTurn(reply));
+		await chats.markRead(chatId);
+
+		expect(await chats.get(chatId)).toMatchObject({
+			reads: [expect.objectContaining({ member: expect.objectContaining({ id: memberId }) })],
+			messages: expect.arrayContaining([
+				expect.objectContaining({
+					author: expect.objectContaining({ id: botId }),
+					content: "I looked up competitor prices.",
+				}),
+			]),
+		});
+		expect(await resultsOf(run.runId)).toEqual([
+			expect.objectContaining({
+				message: expect.objectContaining({ content: "The prices are unchanged." }),
+			}),
+		]);
+	});
+
+	it("hides a run chat from someone who cannot reach its project", async () => {
+		const {
+			accepted: { chatId },
+		} = await aRunningRun(projectId);
+		const outsider = await createTestMember({
+			name: "Outsider",
+			email: `${crypto.randomUUID()}@example.com`,
+		});
+		const chats = asMember(call, outsider.id);
+		await expect(chats.get(chatId)).rejects.toMatchObject({ _tag: "ResourceHidden" });
+		await expect(chats.messages(chatId)).rejects.toMatchObject({ _tag: "ResourceHidden" });
+		await expect(chats.markRead(chatId)).rejects.toMatchObject({ _tag: "ResourceHidden" });
+		await expect(
+			chats.send({ chatId, retryKey: crypto.randomUUID(), message: "What happened?" }),
+		).rejects.toMatchObject({ _tag: "ResourceHidden" });
+	});
+
 	it("posts a completed run's last reply in the automation's feed", async () => {
 		const { accepted, run } = await aRunningRun();
 		delivered = [];
@@ -971,7 +1095,10 @@ describe.skipIf(!process.env.DATABASE_URL)("automation settlement, against Postg
 		const [runningTurn] = await runOnPostgres(runningTurns(accepted.chatId));
 		if (!runningTurn) throw new Error("The run asked for no turn");
 		const first = await drive(prepareTurn(runningTurn));
-		const followUp = await seedMessage(accepted.chatId, { member: memberId });
+		const followUp = await seedMessage(accepted.chatId, {
+			run: accepted.runId,
+			triggerKind: "manual",
+		});
 		const secondRun = await runOnPostgres(
 			turnRunFor({ ...runningTurn.request, triggerMessageId: followUp }),
 		);

@@ -1160,16 +1160,16 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 
 			await emit(runSettled(failedRun), runSettled(finishedRun));
 
-			const { chatId: runChat, rootChatId: feed } = failedRun;
+			const { chatId: runChat } = failedRun;
 			const failure = {
 				title: "Digest failed",
 				body: "The calendar could not be read.",
 				tag: `automation:${runChat}`,
 				path:
 					owner === "project"
-						? `/${workspaceSlug}/projects/${projectSlug}/${feed}?runChat=${runChat}`
-						: `/${workspaceSlug}/chats/${feed}?runChat=${runChat}`,
-				chatId: feed,
+						? `/${workspaceSlug}/projects/${projectSlug}/${runChat}`
+						: `/${workspaceSlug}/chats/${runChat}`,
+				chatId: runChat,
 			};
 			expect(sentTo(members.bob.id)).toEqual([failure]);
 			expect(sentTo(members.ada.id)).toEqual([failure]);
@@ -1252,9 +1252,9 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 			{
 				title: "Scout mentioned you in Digest",
 				body: content,
-				tag: chatNotificationTag(feed),
-				path: `/${workspaceSlug}/chats/${feed}?runChat=${runChat}`,
-				chatId: feed,
+				tag: chatNotificationTag(runChat),
+				path: `/${workspaceSlug}/chats/${runChat}`,
+				chatId: runChat,
 			},
 		]);
 		// Everything is what is said in chats; an automation's feed speaks up only for those it mentions.
