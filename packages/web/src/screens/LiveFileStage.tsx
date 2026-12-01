@@ -10,14 +10,21 @@ import { readFileNameChanged, suggestionsFromAttributes } from "@sugabots/contra
 import { textWithoutSuggestions } from "@sugabots/contracts/live-document-text";
 import { useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
-import { MessageSquare } from "lucide-react";
+import { FileType, MessageSquare, Presentation, Printer } from "lucide-react";
 import { type ComponentProps, type ComponentType, useCallback, useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { useFileChatDraft } from "@/lib/chat-draft.ts";
 import { useChatEvents } from "@/lib/chat-events.ts";
 import { useProjectChats } from "@/lib/chats.ts";
 import { useComposerAttachments } from "@/lib/composer-attachments.ts";
-import { downloadBlob, fileKey, filesKey } from "@/lib/files.ts";
+import {
+	downloadBlob,
+	downloadPdf,
+	downloadPowerPoint,
+	downloadWord,
+	fileKey,
+	filesKey,
+} from "@/lib/files.ts";
 import {
 	ownerName,
 	type ResourceOwner,
@@ -30,6 +37,7 @@ import { Button } from "@/ui/button.tsx";
 import { useToastActions } from "@/ui/toast.tsx";
 import { useFileDraftSubmissions } from "./edit-submissions.ts";
 import { FileChatPanel, MIN_FILE_CHAT_WIDTH_PX, useFileChatTypers } from "./FileChatPanel.tsx";
+import type { ExportOption } from "./FileExport.tsx";
 import { type Deletion, FileStageView } from "./Files.tsx";
 import type { FileChatPoint } from "./file-requests.ts";
 import { LiveDeck } from "./LiveDeck.tsx";
@@ -387,6 +395,7 @@ export function LiveFileStageView({
 				status: <span ref={setStatusSlot} className="max-md:hidden" />,
 				// A recovering editor still holds the edits the server refused.
 				readForExport: live.state === "open" ? readForExport : undefined,
+				exports: LIVE_EXPORTS[file.kind](file.id),
 				present,
 			}}
 		/>
@@ -420,4 +429,32 @@ function fileSizeToast(
 const LIVE_EDITORS: Record<LiveFileKind, ComponentType<ComponentProps<typeof LiveDeck>>> = {
 	markdown: LiveDocument,
 	slides: LiveDeck,
+};
+
+const pdfExport = (fileId: string) => ({
+	label: "PDF",
+	description: ".pdf file to share or print",
+	Icon: Printer,
+	onSave: () => downloadPdf(fileId),
+});
+
+const LIVE_EXPORTS: Record<LiveFileKind, (fileId: string) => readonly ExportOption[]> = {
+	markdown: (fileId) => [
+		{
+			label: "Word",
+			description: "Editable .docx document",
+			Icon: FileType,
+			onSave: () => downloadWord(fileId),
+		},
+		pdfExport(fileId),
+	],
+	slides: (fileId) => [
+		{
+			label: "PowerPoint",
+			description: "Editable .pptx presentation",
+			Icon: Presentation,
+			onSave: () => downloadPowerPoint(fileId),
+		},
+		pdfExport(fileId),
+	],
 };

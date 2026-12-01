@@ -1,9 +1,13 @@
 import { MAX_FILE_IMAGE_BYTES, MAX_FILE_IMAGES_BYTES } from "@sugabots/contracts";
 import { FileTooLarge } from "@sugabots/contracts/errors/chats";
 import {
+	DeckHtmlUnreadable,
+	FileExportBusy,
 	FileImageNotFound,
 	FileImageNotOfType,
 	FileImagesFull,
+	LiveDocumentUnreadable,
+	WordExportFailed,
 } from "@sugabots/contracts/errors/files";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { fileImageAddress, fileImageIds } from "@sugabots/contracts/http";
@@ -21,7 +25,8 @@ import {
 } from "../../http/app.test-support.ts";
 
 /**
- * The image routes run over doubles of their operations. Storage and reach are
+ * The routes that keep and serve a live file's images and export it as an office file or PDF, over
+ * doubles of their operations. What each does, and who may, is decided and
  * tested in core.
  */
 
@@ -190,6 +195,128 @@ describe("serving a file's image", () => {
 
 	it("shows nothing to somebody who isn't signed in", async () => {
 		const response = await keepingOne().request(`${IMAGES}/${"d".repeat(64)}`);
+
+		expect(response.status).toBe(401);
+	});
+});
+
+describe("saving a file as a Word file", () => {
+	it.each([
+		{ error: new LiveDocumentUnreadable({ reason: "partlyReadable" }), status: 409 },
+		{ error: new WordExportFailed({ cause: new Error("Conversion failed") }), status: 409 },
+		{ error: new FileExportBusy({}), status: 503 },
+	])(
+		"answers a Word download refused with $error._tag as HTTP $status",
+		async ({ error, status }) => {
+			const response = await app({ "files.downloadWord": () => Effect.fail(error) }).request(
+				`/files/${FILE}/word`,
+				{ headers: signedIn },
+			);
+			expect(response.status).toBe(status);
+			expect(await response.json()).toMatchObject({ message: error.userMessage });
+		},
+	);
+
+	const WORD = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+	const bytes = new TextEncoder().encode("PK");
+
+	it("offers it to save under the file's title, as made now, which no browser keeps", async () => {
+		const response = await app({
+			"files.downloadWord": (_principal, { fileId }) =>
+				fileId === FILE
+					? Effect.succeed({ name: "Launch plan é.docx", contentType: WORD, bytes })
+					: Effect.fail(new ResourceHidden({ resource: "file" })),
+		}).request(`/files/${FILE}/word`, { headers: signedIn });
+
+		expect(response.status).toBe(200);
+		expect(response.headers.get("content-type")).toBe(WORD);
+		expect(response.headers.get("content-disposition")).toBe(
+			`attachment; filename="Launch plan _.docx"; filename*=UTF-8''Launch%20plan%20%C3%A9.docx`,
+		);
+		expect(response.headers.get("cache-control")).toBe("private, no-store");
+		expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+		expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+	});
+
+	it("answers not found for a file core hides, or one of another kind", async () => {
+		const response = await app({
+			"files.downloadWord": () => Effect.fail(new ResourceHidden({ resource: "file" })),
+		}).request(`/files/${FILE}/word`, { headers: signedIn });
+
+		expect(response.status).toBe(404);
+	});
+
+	it("gives nobody a Word file without a session", async () => {
+		const response = await app({}).request(`/files/${FILE}/word`);
+
+		expect(response.status).toBe(401);
+	});
+});
+
+describe.each([
+	{
+		format: "PowerPoint file",
+		operation: "files.downloadPowerPoint",
+		path: "powerpoint",
+		contentType: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+		extension: "pptx",
+	},
+	{
+		format: "PDF",
+		operation: "files.downloadPdf",
+		path: "pdf",
+		contentType: "application/pdf",
+		extension: "pdf",
+	},
+] as const)("saving a live file as a $format", ({ operation, path, contentType, extension }) => {
+	const bytes = new TextEncoder().encode("bytes");
+
+	it("offers it to save under the file's title, as made now, which no browser keeps", async () => {
+		const response = await app({
+			[operation]: (_principal: unknown, { fileId }: { fileId: string }) =>
+				fileId === FILE
+					? Effect.succeed({ name: `Launch review é.${extension}`, contentType, bytes })
+					: Effect.fail(new ResourceHidden({ resource: "file" })),
+		}).request(`/files/${FILE}/${path}`, { headers: signedIn });
+
+		expect(response.status).toBe(200);
+		expect(response.headers.get("content-type")).toBe(contentType);
+		expect(response.headers.get("content-disposition")).toBe(
+			`attachment; filename="Launch review _.${extension}"; filename*=UTF-8''Launch%20review%20%C3%A9.${extension}`,
+		);
+		expect(response.headers.get("cache-control")).toBe("private, no-store");
+		expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+	});
+
+	it("answers not found for a file core hides, or one of another kind", async () => {
+		const response = await app({
+			[operation]: () => Effect.fail(new ResourceHidden({ resource: "file" })),
+		}).request(`/files/${FILE}/${path}`, { headers: signedIn });
+
+		expect(response.status).toBe(404);
+	});
+
+	it.each([
+		{
+			case: "a live deck holding what no deck can",
+			error: new LiveDocumentUnreadable({ reason: "notADeck" }),
+		},
+		{
+			case: "a deck whose last version can't be read whole",
+			error: new DeckHtmlUnreadable({ reason: "nestedTooDeeply" }),
+		},
+	])("answers $case as a conflict, saying why", async ({ error }) => {
+		const response = await app({ [operation]: () => Effect.fail(error) }).request(
+			`/files/${FILE}/${path}`,
+			{ headers: signedIn },
+		);
+
+		expect(response.status).toBe(409);
+		expect(await response.json()).toMatchObject({ _tag: "Conflict", message: error.userMessage });
+	});
+
+	it("gives nobody one without a session", async () => {
+		const response = await app({}).request(`/files/${FILE}/${path}`);
 
 		expect(response.status).toBe(401);
 	});

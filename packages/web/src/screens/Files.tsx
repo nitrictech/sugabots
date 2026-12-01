@@ -621,6 +621,7 @@ export interface LiveEditingView {
 	status: ReactNode;
 	/** Reads accepted text on download, or reports an unreadable file and returns no text. Unavailable during recovery. */
 	readForExport: (() => string | undefined) | undefined;
+	exports: readonly ExportOption[];
 	/** Presents the deck once its editor is ready. */
 	present?: Present;
 }
@@ -675,6 +676,7 @@ export function FileStageView({
 		downloadBlob(new Blob([formatContent(content)], { type }), file.title, extension);
 	}
 	const exports: ExportOption[] = [
+		...(live?.exports ?? []),
 		{ ...KEPT_AS[file.kind], onSave: readForExport && downloadFile },
 	];
 	return (

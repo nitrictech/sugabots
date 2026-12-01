@@ -1,5 +1,6 @@
 import { MAX_FILE_IMAGE_BYTES } from "@sugabots/contracts";
 import { FileTooLarge, UploadInterrupted } from "@sugabots/contracts/errors/chats";
+import type { OutputOf } from "@sugabots/contracts/operations";
 import { Effect, Stream } from "effect";
 import { HttpApiBuilder } from "effect/unstable/httpapi";
 import { operationCaller } from "../../auth/middleware.ts";
@@ -7,10 +8,19 @@ import { ServerApi } from "../../http/api.ts";
 import { answerAsHttp } from "../../http/errors.ts";
 import { fileResponse } from "../../http/file-response.ts";
 
-/** Keeps and serves the images of a file members edit live. */
+/**
+ * The operations that keep and serve a live file's images and export its
+ * current content as an office file or PDF.
+ */
 export const liveFileRoutes = HttpApiBuilder.group(ServerApi, "liveFiles", (handlers) =>
-	Effect.map(operationCaller, (callOperation) =>
-		handlers
+	Effect.map(operationCaller, (callOperation) => {
+		/** A file made to save, offered as an attachment that no browser keeps, as it is made anew each time. */
+		const offered = ({ name, contentType, bytes }: OutputOf<"files.downloadWord">) =>
+			fileResponse(
+				{ name, contentType, size: bytes.byteLength, stream: Stream.succeed(bytes) },
+				"madeOnRequest",
+			);
+		return handlers
 			.handleRaw("keepImage", ({ params, query, request }) =>
 				// Raw, so the image streams to the operation rather than being decoded first.
 				Effect.gen(function* () {
@@ -28,9 +38,27 @@ export const liveFileRoutes = HttpApiBuilder.group(ServerApi, "liveFiles", (hand
 			.handle("image", ({ params }) =>
 				callOperation("files.image", { fileId: params.fileId, imageId: params.imageId }).pipe(
 					// An image's id is the digest of its bytes, so what is at its address never changes.
-					Effect.map(fileResponse),
+					Effect.map((image) => fileResponse(image, "unchanging")),
 					answerAsHttp,
 				),
-			),
-	),
+			)
+			.handle("downloadWord", ({ params }) =>
+				callOperation("files.downloadWord", { fileId: params.fileId }).pipe(
+					Effect.map(offered),
+					answerAsHttp,
+				),
+			)
+			.handle("downloadPowerPoint", ({ params }) =>
+				callOperation("files.downloadPowerPoint", { fileId: params.fileId }).pipe(
+					Effect.map(offered),
+					answerAsHttp,
+				),
+			)
+			.handle("downloadPdf", ({ params }) =>
+				callOperation("files.downloadPdf", { fileId: params.fileId }).pipe(
+					Effect.map(offered),
+					answerAsHttp,
+				),
+			);
+	}),
 );
