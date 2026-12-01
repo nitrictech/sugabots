@@ -37,15 +37,12 @@ export function IconRail({
 	currentBotHandle: string | undefined;
 }) {
 	return (
-		// Laid out as the sidebar's sections are, heading and rows alike, and as
-		// wide as puts each mark's centre where a row's is (its padding, then
-		// half the mark), so a mark moving between them moves only sideways.
 		<nav
 			aria-label="Projects and bots"
 			className="scrollbar-none flex w-16 shrink-0 flex-col overflow-y-auto bg-rail pb-3 max-md:hidden"
 		>
-			<div aria-hidden className="h-10 shrink-0" />
-			<div className="flex flex-col items-center pt-1">
+			<div aria-hidden className="h-14 shrink-0" />
+			<div className="flex flex-col items-center">
 				{assistants.length > 0 && (
 					<ul className={RAIL_LIST}>
 						{assistants.map((assistant) => (
@@ -116,14 +113,9 @@ function BotPlace({ standing, current }: { standing: BotStanding; current: boole
 	);
 }
 
-/**
- * A rule between the rail's groups, centred in the space the sidebar puts
- * between them (the gap between its sections, a section's heading, then the
- * gap above its rows), so the marks on either side line up with its rows.
- */
 function RailDivider() {
 	return (
-		<div aria-hidden className="flex h-12 shrink-0 items-center">
+		<div aria-hidden className="flex h-6 shrink-0 items-center">
 			<span className="h-px w-6 bg-border" />
 		</div>
 	);
