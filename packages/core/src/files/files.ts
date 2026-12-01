@@ -68,20 +68,16 @@ import type { ReachesFile } from "../proofs/reaches-file.ts";
 import type { ReachesPage } from "../proofs/reaches-page.ts";
 import type { ReachesProject } from "../proofs/reaches-project.ts";
 import { processLayer, Tier } from "../tiers.ts";
+import { versionContent, versionKey } from "./versions.ts";
 
 /**
- * The files bots write in versions, for operations that have proved their
- * principal reaches them, and a project's list of files, which also lists
- * those attached to messages in its chats. A written file is reached through
- * the chat it was made in: a project's by the members in the project, a bot's
- * by whoever reaches the bot. One made in an automation's run belongs to the
- * automation's feed, which lists the run. A file on a message is read through
- * its chat (see `chats/chats/chat-files.ts`). Deleting a written file takes
- * managing the chats of its project.
+ * Written files belong to a project. Its Files list also includes files
+ * attached to messages in its chats. Deleting a written file takes managing
+ * the chats of its project.
  */
 export interface Interface {
 	/**
-	 * The files bots wrote in the project `reach` is about, and those attached
+	 * The written files in the project `reach` is about, and those attached
 	 * to messages in its chats, newest change first.
 	 */
 	readonly listInProject: <P, J>(reach: ReachesProject<P, J>) => Effect.Effect<ListedFile[]>;
@@ -524,11 +520,6 @@ const CONTENT_TYPES: Record<WrittenFileKind, string> = {
 	html: "text/html; charset=utf-8",
 };
 
-/** Under the file's folder, `files/<fileId>`, which the `file_blob_deletion` trigger queues for deletion with the file. */
-export function versionKey(fileId: string, versionId: string): BlobStore.Key {
-	return BlobStore.key("files", fileId, "versions", versionId);
-}
-
 interface FoundFile {
 	file: FileRow;
 	creator: FileAuthor;
@@ -552,8 +543,13 @@ const outsideRunIn = (chatId: string) =>
 			run?.triggerKind === "github" || run?.triggerKind === "webhook" ? run.triggerKind : null,
 	);
 
-const authorOf = (row: Pick<BotRow, "id" | "name"> | null): FileAuthor =>
-	row ? { botId: row.id, name: row.name } : null;
+function authorOf(
+	bot: Pick<BotRow, "id" | "name"> | null,
+	member: { id: string; name: string } | null,
+): FileAuthor {
+	if (member) return { memberId: member.id, name: member.name };
+	return bot ? { botId: bot.id, name: bot.name } : null;
+}
 
 /** The written file `fileId`, where `scope` holds of it. */
 const writtenFileWhere = (
@@ -570,7 +566,7 @@ const writtenFileWhere = (
 			return options.lock ? select.for("update", { of: file }) : select;
 		});
 		if (!row) return undefined;
-		return { file: row.file, creator: authorOf(row.creator) };
+		return { file: row.file, creator: authorOf(row.creator, row.memberCreator) };
 	});
 
 const requireWrittenFile = (fileId: string, projectId: string, lock = false) =>
@@ -581,17 +577,23 @@ const requireWrittenFile = (fileId: string, projectId: string, lock = false) =>
 		),
 	);
 
-/** Files with the bot that made each, for a scope to narrow. */
+/** Written files with their creator, for a scope to narrow. */
 const writtenFilesWithCreator = (db: Executor) =>
 	db
-		.select({ file, creator: { id: bot.id, name: bot.name } })
+		.select({
+			file,
+			creator: { id: bot.id, name: bot.name },
+			memberCreator: { id: member.id, name: member.name },
+		})
 		.from(file)
-		.leftJoin(bot, eq(bot.id, file.createdByBotId));
+		.leftJoin(bot, eq(bot.id, file.createdByBotId))
+		.leftJoin(member, eq(member.id, file.createdByMemberId));
 
 const listedWrittenFilesWhere = (scope: SQL) =>
 	Effect.map(
 		query((db) => writtenFilesWithCreator(db).where(scope).orderBy(desc(file.updatedAt))),
-		(rows) => rows.map((row) => toListedWrittenFile(row.file, authorOf(row.creator))),
+		(rows) =>
+			rows.map((row) => toListedWrittenFile(row.file, authorOf(row.creator, row.memberCreator))),
 	);
 
 /**
@@ -633,12 +635,17 @@ const toListedMessageFile = (row: ChatFileRow, author: string | null): ListedMes
 	updatedAt: row.updatedAt.toISOString(),
 });
 
-/** Versions with the bot that wrote each, for a condition to narrow. */
+/** Versions with their author, for a condition to narrow. */
 const versionsWithAuthor = (db: Executor) =>
 	db
-		.select({ version: fileVersion, author: { id: bot.id, name: bot.name } })
+		.select({
+			version: fileVersion,
+			author: { id: bot.id, name: bot.name },
+			memberAuthor: { id: member.id, name: member.name },
+		})
 		.from(fileVersion)
-		.leftJoin(bot, eq(bot.id, fileVersion.authorBotId));
+		.leftJoin(bot, eq(bot.id, fileVersion.authorBotId))
+		.leftJoin(member, eq(member.id, fileVersion.authorMemberId));
 
 const versionsOf = (fileId: string) =>
 	Effect.map(
@@ -647,7 +654,8 @@ const versionsOf = (fileId: string) =>
 				.where(eq(fileVersion.fileId, fileId))
 				.orderBy(desc(fileVersion.number)),
 		),
-		(rows) => rows.map((row) => toListedFileVersion(row.version, authorOf(row.author))),
+		(rows) =>
+			rows.map((row) => toListedFileVersion(row.version, authorOf(row.author, row.memberAuthor))),
 	);
 
 const versionRow = (fileId: string, number: number) =>
@@ -657,7 +665,7 @@ const versionRow = (fileId: string, number: number) =>
 				.where(and(eq(fileVersion.fileId, fileId), eq(fileVersion.number, number)))
 				.limit(1),
 		),
-		([row]) => row && { ...row.version, author: authorOf(row.author) },
+		([row]) => row && { ...row.version, author: authorOf(row.author, row.memberAuthor) },
 	);
 
 /** The file as of version `number`, or `undefined` when it has no such version. */
@@ -665,11 +673,7 @@ const atVersionIn = (blobs: BlobStore.Interface) => (found: FoundFile, number: n
 	Effect.gen(function* () {
 		const version = yield* versionRow(found.file.id, number);
 		if (!version) return undefined;
-		// A row is never without its blob, as a write puts the blob first. A store
-		// that can't be reached is an infrastructure fault, which a member's
-		// request answers as a server error and a bot's tool as a failed call.
-		const stored = yield* blobs.get(versionKey(found.file.id, version.id)).pipe(Effect.orDie);
-		const content = yield* Stream.mkString(Stream.decodeText(stored.stream)).pipe(Effect.orDie);
+		const content = yield* versionContent(blobs, found.file.id, version.id);
 		return toWrittenFile(found, version, version.author, content);
 	});
 

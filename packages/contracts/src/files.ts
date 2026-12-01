@@ -21,14 +21,19 @@ export const fileContentSchema = Schema.String.check(
 	Schema.isMaxLength(MAX_FILE_CONTENT_CHARACTERS),
 );
 
-/** Who wrote a version: a bot, or nobody known any more. */
-const fileAuthorSchema = Schema.NullOr(Schema.Struct({ botId: uuidSchema, name: Schema.String }));
+/** The member or bot who wrote the file or version, while their name is available. */
+const fileAuthorSchema = Schema.NullOr(
+	Schema.Union([
+		Schema.Struct({ botId: uuidSchema, name: Schema.String }),
+		Schema.Struct({ memberId: uuidSchema, name: Schema.String }),
+	]),
+);
 export type FileAuthor = typeof fileAuthorSchema.Type;
 
-/** A file a bot wrote with its file tools, kept in versions. */
+/** A written file and its current version in the project's Files. */
 const listedWrittenFileSchema = Schema.Struct({
 	id: uuidSchema,
-	/** The chat it was made in, or null once that chat is gone: the file stays in its project. */
+	/** Null when the file was created directly in Files or its originating chat was deleted. */
 	chatId: Schema.NullOr(uuidSchema),
 	kind: writtenFileKindSchema,
 	title: Schema.String,
@@ -61,7 +66,7 @@ const listedMessageFileSchema = Schema.Struct({
 });
 export type ListedMessageFile = typeof listedMessageFileSchema.Type;
 
-/** A file in a project's or a bot's Files: one a bot wrote, or one sent on a message. */
+/** A written file or a message attachment in a project's or a bot's Files. */
 export const listedFileSchema = Schema.Union([listedWrittenFileSchema, listedMessageFileSchema]);
 export type ListedFile = typeof listedFileSchema.Type;
 

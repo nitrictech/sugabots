@@ -44,6 +44,7 @@ export const relations = defineRelations(schema, (r) => ({
 		}),
 	},
 	message: {
+		fileEditRequest: r.one.fileEditRequest({ from: r.message.id, to: r.fileEditRequest.messageId }),
 		authorMember: r.one.member({ from: r.message.authorMemberId, to: r.member.id }),
 		authorBot: r.one.bot({ from: r.message.authorBotId, to: r.bot.id }),
 		turn: r.one.turn({ from: r.message.turnId, to: r.turn.id }),

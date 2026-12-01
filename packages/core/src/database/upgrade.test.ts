@@ -50,7 +50,7 @@ import { ComputerSignIn } from "../computers/computer-sign-in.ts";
 import { ProjectComputers } from "../computers/project-computers.ts";
 import { inMemoryComputers } from "../computers/testing.ts";
 import { ChatFileStore } from "../files/chat-file-store.ts";
-import { Files } from "../files/files.ts";
+import { versionKey } from "../files/versions.ts";
 import { Ids } from "../ids/ids.ts";
 import { forMessage } from "../notifications/recipients.ts";
 import { blockHost } from "../operations/computers/block-host.ts";
@@ -2439,7 +2439,7 @@ function engineAt(url: string) {
 function keyNow(file: LegacyFile, chatOf: ReadonlyMap<string, string>): BlobStore.Key {
 	return file.kind === "thread"
 		? ChatFileStore.fileKey(chatOf.get(file.fileId) ?? file.threadId, file.fileId)
-		: Files.versionKey(file.fileId, file.versionId);
+		: versionKey(file.fileId, file.versionId);
 }
 
 function segments(key: string): [string, ...string[]] {

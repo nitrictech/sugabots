@@ -24,16 +24,11 @@ import type { IsMember } from "./is-member.ts";
 import { defineProof, type Named, type Proof } from "./proof.ts";
 import { proveReachesChat } from "./reaches-chat.ts";
 
-/**
- * P reaches the file F, which a bot wrote in versions, as `ReachesChat`
- * decides it for the chat F was made in, or for F's project alone once that
- * chat is gone. Found with the chat and its workspace, which services take
- * from here.
- */
+/** P reaches written file F in its owning project. */
 export interface ReachesFile<P, F> extends Proof<"ReachesFile", [P, F]> {
 	readonly principal: Named<P, Principal>;
 	readonly file: Named<F, string>;
-	/** The chat F was made in, or null once that chat is gone. */
+	/** Null when F was created directly in Files or its originating chat was deleted. */
 	readonly chat: string | null;
 	/** F's workspace. */
 	readonly workspace: string;
