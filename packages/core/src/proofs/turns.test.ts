@@ -305,7 +305,7 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			expect(await decides(await as.member(a.ed), callId)).toBe("ActionForbidden");
 		});
 
-		it("lets a viewer, and nobody else, decide a request to change the computer of a personal bot of their own", async () => {
+		it("lets a viewer, and nobody else, decide a request to change their Personal Assistant's computer, and nobody one of their other personal bots'", async () => {
 			const { a } = world;
 			const viewerId = await seedMember(a.workspace, "viewer");
 			const viewer = await as.member(viewerId);
@@ -329,23 +329,23 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			const assistantsRequest = await requestIn(assistant);
 			const personalBotsRequest = await requestIn(personalBot);
 			expect(await decides(viewer, assistantsRequest)).toBe("ok");
-			expect(await decides(viewer, personalBotsRequest)).toBe("ok");
+			expect(await decides(viewer, personalBotsRequest)).toBe("ActionForbidden");
 			const askedOf = async (callId: string) =>
 				(await onDatabase((db) => approvalAudience(db, [callId]))).map(({ memberId }) => memberId);
 			expect(await askedOf(assistantsRequest)).toEqual([viewerId]);
-			expect(await askedOf(personalBotsRequest)).toEqual([viewerId]);
-			expect(
-				await onDatabase((db) => approvalAudience(db, [personalBotsRequest], viewerId)),
-			).toEqual([
-				expect.objectContaining({
-					memberId: viewerId,
-					reachesChat: true,
-					calls: [expect.objectContaining({ id: personalBotsRequest })],
-				}),
-			]);
-			expect(
-				await onDatabase((db) => approvalAudience(db, [personalBotsRequest], a.admin)),
-			).toEqual([]);
+			expect(await askedOf(personalBotsRequest)).toEqual([]);
+			expect(await onDatabase((db) => approvalAudience(db, [assistantsRequest], viewerId))).toEqual(
+				[
+					expect.objectContaining({
+						memberId: viewerId,
+						reachesChat: true,
+						calls: [expect.objectContaining({ id: assistantsRequest })],
+					}),
+				],
+			);
+			expect(await onDatabase((db) => approvalAudience(db, [assistantsRequest], a.admin))).toEqual(
+				[],
+			);
 		});
 
 		it("lets admins and the run's bot's managers who reach its chat decide a run's call", async () => {

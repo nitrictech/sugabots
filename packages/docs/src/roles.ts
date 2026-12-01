@@ -21,7 +21,7 @@ export const roleAbilities: readonly RoleAbility[] = [
 	{
 		label: "Talk to bots and take part in their chats",
 		roles: EVERYONE,
-		note: "Public bots, private bots they belong to, and their own personal bots. Viewers, of their personal bots, only their Personal Assistants",
+		note: "Public bots, private bots they belong to, and their own personal bots",
 	},
 	{
 		label: "Join public projects and take part",
@@ -72,7 +72,7 @@ export const roleAbilities: readonly RoleAbility[] = [
 	{
 		label: "Answer a request to add an allowed host",
 		roles: EVERYONE,
-		note: "Anyone for their own Personal Assistants. Editors, for their other personal bots, and in the own chats of a public or private bot that they made and can talk to. The owner and admins for public or private bots and projects members made",
+		note: "Anyone for their own Personal Assistants, and anyone but a viewer for their other personal bots. Editors, in the own chats of a public or private bot that they made and can talk to. The owner and admins for public or private bots and projects members made",
 	},
 	{
 		label: "Mark chats resolved and reopen them",
