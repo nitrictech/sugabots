@@ -17,7 +17,7 @@ import {
 	uniqueIndex,
 	uuid,
 } from "drizzle-orm/pg-core";
-import { chat } from "../chats/sql.ts";
+import { chat, toolCall } from "../chats/sql.ts";
 import { primaryKey, stamp, updatedStamp } from "../database/sql.ts";
 import { bot, member, project } from "../workspaces/sql.ts";
 import type { NotificationCause } from "./notifications.ts";
@@ -104,6 +104,16 @@ export const notificationDelivery = pgTable(
 			.notNull()
 			.references(() => member.id, { onDelete: "cascade" }),
 		notification: jsonb("notification").$type<NotificationContent>().notNull(),
+		/**
+		 * The call waiting for approval that this notification asks the member
+		 * to decide, and the approval it asks for (`tool_call.approval_id`);
+		 * both null for any other notification. They may still be told it only
+		 * while that approval waits and they can decide it.
+		 */
+		approvalCallId: uuid("approval_call_id").references(() => toolCall.id, {
+			onDelete: "cascade",
+		}),
+		approvalId: text("approval_id"),
 		createdAt: stamp("created_at"),
 		/** When it went to the member's tabs; null until then, so one that didn't is sent again. */
 		sentAt: timestamp("sent_at", { withTimezone: true }),
@@ -118,6 +128,11 @@ export const notificationDelivery = pgTable(
 		index("notification_delivery_unsent_idx")
 			.on(table.createdAt)
 			.where(sql`${table.sentAt} is null`),
+		index("notification_delivery_approval_call_idx").on(table.approvalCallId),
+		check(
+			"notification_delivery_approval_whole",
+			sql`(${table.approvalCallId} is null) = (${table.approvalId} is null)`,
+		),
 	],
 );
 

@@ -1,7 +1,7 @@
 import type { Bot, NamedMember, SystemBot } from "@sugabots/contracts";
 import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
 import { Effect } from "effect";
-import { reachesBotFor } from "../../authorization/access.ts";
+import { botMemberIds, reachesBotFor } from "../../authorization/access.ts";
 import { type Actor, managesEveryBot } from "../../authorization/permissions.ts";
 import { query } from "../../database/database.ts";
 import { bot, projectBot } from "../../database/schema.ts";
@@ -52,6 +52,7 @@ export const memberFacingBot = (botId: string, actor: Actor) =>
 /** What a bot is shown with: its row, whether `actor` pinned it, its default project and who added it. */
 const shownColumns = (actor: Actor) => ({
 	bot,
+	memberIds: botMemberIds(bot.id),
 	pinned: pinnedBy(bot.id, actor.memberId),
 	defaultProjectId: defaultProjectIdOf(bot.id),
 	createdBy: creatorOf(bot),
@@ -60,6 +61,7 @@ const shownColumns = (actor: Actor) => ({
 function shownTo(
 	row: {
 		bot: typeof bot.$inferSelect;
+		memberIds: readonly string[];
 		pinned: boolean;
 		defaultProjectId: string;
 		createdBy: NamedMember | null;
@@ -70,7 +72,12 @@ function shownTo(
 	return (
 		shown &&
 		toBot(
-			{ ...shown, defaultProjectId: row.defaultProjectId, createdBy: row.createdBy },
+			{
+				...shown,
+				memberIds: row.memberIds,
+				defaultProjectId: row.defaultProjectId,
+				createdBy: row.createdBy,
+			},
 			{ actor, pinned: row.pinned },
 		)
 	);

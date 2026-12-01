@@ -15,6 +15,7 @@ import { and, eq, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
 import { askerOf, type TurnFacts } from "../authentication/turn-facts.ts";
+import { botMemberIds } from "../authorization/access.ts";
 import {
 	type Actor,
 	type BotFacts,
@@ -131,6 +132,7 @@ const reachFactsWhere = (
 				visibility: project.visibility,
 				defaultOfId: defaultOfBot.id,
 				defaultOfVisibility: defaultOfBot.visibility,
+				defaultOfMemberIds: botMemberIds(defaultOfBot.id),
 				defaultOfCreatedBy: defaultOfBot.createdById,
 				defaultOfAssistantOf: defaultOfBot.assistantOf,
 				role: membership.role,
@@ -183,6 +185,7 @@ const reachFactsWhere = (
 							? {
 									id: row.defaultOfId,
 									visibility: row.defaultOfVisibility,
+									memberIds: row.defaultOfMemberIds,
 									createdById: row.defaultOfCreatedBy,
 									assistantOf: row.defaultOfAssistantOf,
 								}
@@ -247,6 +250,7 @@ export const botRecord = (db: Executor, botId: string) =>
 				id: bot.id,
 				workspace: bot.workspaceId,
 				visibility: bot.visibility,
+				memberIds: botMemberIds(bot.id),
 				createdById: bot.createdById,
 				assistantOf: bot.assistantOf,
 				systemBotKey: bot.systemBotKey,
@@ -265,6 +269,7 @@ export const botRecord = (db: Executor, botId: string) =>
 			id: row.id,
 			workspace: row.workspace,
 			visibility: row.visibility,
+			memberIds: row.memberIds,
 			createdById: row.createdById,
 			assistantOf: row.assistantOf,
 			systemBot: row.systemBotKey !== null,

@@ -87,7 +87,7 @@ export function NewBotDialog({ onCreated }: { onCreated: (bot: Bot) => Promise<v
 	const [part, setPart] = useState<Part>("shape");
 	const [chosenModel, setChosenModel] = useState<string>();
 	const create = useCreateBot();
-	const [visibility, setVisibility] = useState<BotVisibility>("public");
+	const [visibility, setVisibility] = useState<Exclude<BotVisibility, "private">>("public");
 	const models = useModels();
 	const offered: readonly OfferedModel[] = models.data?.models ?? [];
 	// The default goes unoffered while a failed test has its provider off.
@@ -826,8 +826,8 @@ function VisibilityChoice({
 	value,
 	onChange,
 }: {
-	value: BotVisibility;
-	onChange: (value: BotVisibility) => void;
+	value: Exclude<BotVisibility, "private">;
+	onChange: (value: Exclude<BotVisibility, "private">) => void;
 }) {
 	return (
 		<RadioGroup

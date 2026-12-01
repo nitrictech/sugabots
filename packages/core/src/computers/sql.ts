@@ -46,6 +46,7 @@ export const computerProvider = pgTable(
 		 * again once the settings or key change.
 		 */
 		managedResources: jsonb("managed_resources").$type<ComputerManagedResources>(),
+		configurationRevision: integer("configuration_revision").notNull().default(0),
 		lastTestedAt: timestamp("last_tested_at", { withTimezone: true }),
 		lastTestError: text("last_test_error"),
 		createdById: uuid("created_by_id").references(() => member.id, { onDelete: "set null" }),
@@ -104,6 +105,10 @@ export const computer = pgTable(
 		diskUsage: jsonb("disk_usage").$type<DiskUsage>(),
 		diskMeasuredAt: timestamp("disk_measured_at", { withTimezone: true }),
 		createdAt: stamp("created_at"),
+		appliedSettings: jsonb("applied_settings").$type<{
+			readonly revision: string;
+			readonly refreshAtMillis: number | null;
+		}>(),
 	},
 	(table) => [
 		foreignKey({
@@ -149,6 +154,7 @@ export const computerLease = pgTable(
 	},
 	(table) => [
 		compositePrimaryKey({ columns: [table.computerId, table.holderKind, table.holderId] }),
+		index("computer_lease_holder_idx").on(table.holderKind, table.holderId),
 		check("computer_lease_holder_kind_check", sql`${table.holderKind} in ('turn', 'viewer')`),
 	],
 );
