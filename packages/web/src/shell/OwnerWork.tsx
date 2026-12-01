@@ -1,4 +1,4 @@
-import type { ChatStatus, ListedChat, Run } from "@sugabots/contracts";
+import type { ChatStatus, ListedChat, Participant, Run } from "@sugabots/contracts";
 import { useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
 import {
@@ -301,11 +301,8 @@ function ChatEntry({
 	const setResolved = useSetResolved(row.chat.id);
 	const mayResolve = resourcePermissions(owner).resolveChats;
 	const { chat } = row;
-	const members = row.participants.filter((participant) => participant.kind === "member");
-	const talking =
-		members.length === 0
-			? "No one yet"
-			: members.map((member) => (member.id === memberId ? "You" : member.name)).join(", ");
+	const participants = participantsShown(row, owner);
+	const talking = participants.length === 0 ? "No one yet" : namesOf(participants, memberId);
 	const unread = row.unreadMessages > 0;
 	const movedAt = new Date(lastMovedAt(row));
 	const needsYou = needsViewer(row);
@@ -367,12 +364,12 @@ function ChatEntry({
 				</span>
 				{/* Who is talking, by their names, for whoever can't see the faces. */}
 				<span className="sr-only">{talking}</span>
-				{(statusBelow || members.length > 0) && (
+				{(statusBelow || participants.length > 0) && (
 					<span className="order-3 flex h-4 min-w-0 items-center justify-between gap-1.5">
-						{members.length > 0 && (
+						{participants.length > 0 && (
 							<span aria-hidden className="flex shrink-0">
 								<ParticipantFaces
-									participants={members}
+									participants={participants}
 									shown={4}
 									size={16}
 									surface="var(--rail)"
@@ -426,10 +423,8 @@ function ResolvedEntry({
 	const hideSidebar = useHideSidebar();
 	const setResolved = useSetResolved(row.chat.id);
 	const mayReopen = resourcePermissions(owner).resolveChats;
-	const members = row.participants.filter((participant) => participant.kind === "member");
-	const talking = members
-		.map((member) => (member.id === memberId ? "You" : member.name))
-		.join(", ");
+	const participants = participantsShown(row, owner);
+	const talking = namesOf(participants, memberId);
 	const movedAt = new Date(lastMovedAt(row));
 	const about = (
 		<SpacedText parts={[talking, formatCount(row.messageCount, "message", "messages")]} />
@@ -450,8 +445,13 @@ function ResolvedEntry({
 					)}
 				>
 					<span aria-hidden className="flex shrink-0 opacity-70">
-						{members.length > 0 ? (
-							<ParticipantFaces participants={members} shown={1} size={16} surface="var(--rail)" />
+						{participants.length > 0 ? (
+							<ParticipantFaces
+								participants={participants}
+								shown={1}
+								size={16}
+								surface="var(--rail)"
+							/>
 						) : (
 							<MessageSquare size={14} strokeWidth={1.75} />
 						)}
@@ -524,6 +524,24 @@ function RunEntry({ run, owner, selected }: { run: Run; owner: ResourceOwner; se
 			<span className="text-subtle-foreground text-xs">Automation run</span>
 		</OwnerLink>
 	);
+}
+
+/**
+ * Who has written in a chat lately, as its row shows them. A bot's own list
+ * leaves the bot out, as every chat in it is with that bot.
+ */
+function participantsShown(row: ListedChat, owner: ResourceOwner): readonly Participant[] {
+	if (!("bot" in owner)) return row.participants;
+	return row.participants.filter(
+		(participant) => !(participant.kind === "bot" && participant.id === owner.bot.id),
+	);
+}
+
+/** The names of `participants`, joined with commas, the viewer `memberId` named as You. */
+function namesOf(participants: readonly Participant[], memberId: string | undefined): string {
+	return participants
+		.map((participant) => (participant.id === memberId ? "You" : participant.name))
+		.join(", ");
 }
 
 /** Whether a chat's title, or the name of somebody in it, has `search` in it, whatever its case. */
