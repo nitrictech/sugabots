@@ -695,7 +695,7 @@ const rows: {
 	"files.listInProject": { input: inJ, outcomes: readsJ },
 	"files.create": {
 		input: (fixture) => ({ ...inJ(fixture), kind: "markdown" }),
-		outcomes: memberInJ,
+		outcomes: { ...memberInJ, viewer: "ActionForbidden" },
 	},
 	"automations.list": { input: inJ, outcomes: readsJ },
 	"automations.projectRuns": {
@@ -744,7 +744,7 @@ const rows: {
 			instruction: "Change the plan",
 			message: "Change the plan",
 		}),
-		outcomes: memberInJ,
+		outcomes: { ...memberInJ, viewer: "ActionForbidden" },
 	},
 	"files.image": {
 		input: async (fixture) => ({
@@ -801,8 +801,7 @@ const rows: {
 			type: "image/png",
 			content: Stream.make(PNG_SIGNATURE),
 		}),
-		// Editing a file takes reaching it, then taking part in its chat as a member signed in.
-		outcomes: { ...memberInJ, ...outsideJ },
+		outcomes: { ...memberInJ, ...outsideJ, viewer: "ActionForbidden" },
 	},
 	"chats.react": {
 		input: async (fixture) => ({

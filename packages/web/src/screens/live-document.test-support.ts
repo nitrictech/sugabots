@@ -59,6 +59,7 @@ const FORBIDDEN_FILE_ID = "0199a3a0-0000-7000-8000-0000000000f0";
 const DECK_IDS = new Set([
 	"0199a3a0-0000-7000-8000-0000000000d1",
 	"0199a3a0-0000-7000-8000-0000000000d2",
+	"0199a3a0-0000-7000-8000-0000000000d3",
 ]);
 
 const kindOf = (fileId: string): LiveFileKind =>
@@ -135,6 +136,11 @@ const server = new Server({
 	port: 0,
 	address: "127.0.0.1",
 	quiet: true,
+	onConnect: async ({ documentName, connectionConfig }) => {
+		connectionConfig.readOnly =
+			documentName === "0199a3a0-0000-7000-8000-0000000000f1" ||
+			documentName === "0199a3a0-0000-7000-8000-0000000000d3";
+	},
 	onLoadDocument: async ({ documentName, document }) => {
 		const saved = savedDocuments.get(documentName);
 		if (saved) {

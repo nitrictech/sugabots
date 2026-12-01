@@ -75,7 +75,7 @@ import type { Approved } from "../proofs/approved.ts";
 import type { CanChangeFile } from "../proofs/can-change-file.ts";
 import type { CanManageChats } from "../proofs/chat-permissions.ts";
 import type { IsMember } from "../proofs/is-member.ts";
-import { type CanChangeChat, takesPartIn } from "../proofs/project-permissions.ts";
+import { type CanChangeChat, changesIn } from "../proofs/project-permissions.ts";
 import type { ReachesChat } from "../proofs/reaches-chat.ts";
 import type { ReachesFile } from "../proofs/reaches-file.ts";
 import type { ReachesPage } from "../proofs/reaches-page.ts";
@@ -339,8 +339,8 @@ export const make = Effect.gen(function* () {
 			operation(
 				"createInProject",
 				Effect.gen(function* () {
-					if (!takesPartIn(reach.as, reach.facts))
-						return yield* new ActionForbidden({ proof: "CanTakePart" });
+					if (!changesIn(reach.as, reach.facts))
+						return yield* new ActionForbidden({ proof: "CanEditFile" });
 					const content = kind === "slides" ? htmlOfDeck(deckFromHtml("", readHtml)) : "# ";
 					const result = yield* createWrittenFile(
 						blobs,

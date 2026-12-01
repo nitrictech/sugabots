@@ -57,7 +57,7 @@ export function deckStage({
 	onAddImage,
 }: {
 	onUnderSlide: (change: (element: HTMLElement | undefined) => HTMLElement | undefined) => void;
-	onAddImage: (boxPos: BoxPos, file: File | undefined) => void;
+	onAddImage: ((boxPos: BoxPos, file: File | undefined) => void) | undefined;
 }) {
 	const underSlide: UnderSlide = {
 		// A new element each time the editor draws one: one it drew before may still be in its old place.
@@ -116,26 +116,28 @@ export function deckStage({
 function decorationsInView(
 	{ node: slide, pos }: SlideAt,
 	underSlide: UnderSlide,
-	onAddImage: (boxPos: BoxPos, file: File | undefined) => void,
+	onAddImage: ((boxPos: BoxPos, file: File | undefined) => void) | undefined,
 ): Decoration[] {
 	const notesStart = pos + notesStartInSlide(slide);
 	const paint = slidePaintOf(slide);
-	const boxes = boxesOf(slide).flatMap((box) =>
-		emptyPartsOf(box.node, pos + box.startInSlide, box.attributes).map(
-			({ node, at: partStart, words }) =>
-				words === ADD_IMAGE
-					? Decoration.widget(partStart + 1, imageArea(onAddImage), {
-							key: "add-image",
-							side: -1,
-							stopEvent: () => true,
-							ignoreSelection: true,
-						})
-					: Decoration.node(partStart, partStart + node.nodeSize, {
-							class: "is-empty",
-							"data-placeholder": words,
-						}),
-		),
-	);
+	const boxes = !onAddImage
+		? []
+		: boxesOf(slide).flatMap((box) =>
+				emptyPartsOf(box.node, pos + box.startInSlide, box.attributes).map(
+					({ node, at: partStart, words }) =>
+						words === ADD_IMAGE
+							? Decoration.widget(partStart + 1, imageArea(onAddImage), {
+									key: "add-image",
+									side: -1,
+									stopEvent: () => true,
+									ignoreSelection: true,
+								})
+							: Decoration.node(partStart, partStart + node.nodeSize, {
+									class: "is-empty",
+									"data-placeholder": words,
+								}),
+				),
+			);
 	return [
 		// The slide's own element holds its notes too: its colour, and the colours for it, go to its body (see `app.css`).
 		...(paint

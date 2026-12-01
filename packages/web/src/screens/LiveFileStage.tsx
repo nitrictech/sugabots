@@ -176,19 +176,21 @@ export function LiveFileStageView({
 		);
 	}
 	const Editor = LIVE_EDITORS[file.kind];
+	const panelBot = joined.readOnly && (!bot?.chatId || besideChatId) ? undefined : bot;
 	return (
 		<FileStageView
 			{...view}
 			live={{
-				hasChat: Boolean(bot),
+				hasChat: Boolean(panelBot),
 				editor: (
 					<div className="@container flex min-h-0 min-w-0 flex-1">
 						<div className="flex min-h-0 min-w-0 flex-1 flex-col-reverse gap-2 @4xl:flex-row">
-							{chatOpen && bot && (
+							{chatOpen && panelBot && (
 								<FileChatPanel
 									file={file}
 									owner={owner}
-									bot={bot}
+									bot={panelBot}
+									readOnly={joined.readOnly}
 									memberId={as.id}
 									draft={draft}
 									onDraftChange={setDraft}
@@ -199,10 +201,11 @@ export function LiveFileStageView({
 							)}
 							<div className="flex min-h-0 min-w-0 flex-1 flex-col">
 								<Editor
+									key={joined.readOnly ? "reader" : "editor"}
 									joined={joined}
 									title={file.title}
 									as={as}
-									bot={bot}
+									bot={joined.readOnly ? undefined : bot}
 									onImport={onImport}
 									onPresent={onPresent}
 									presenceSlot={presenceSlot}
@@ -215,7 +218,7 @@ export function LiveFileStageView({
 				presence: (
 					<>
 						<span ref={setPresenceSlot} className="flex items-center gap-2" />
-						{bot && !desktop && (
+						{panelBot && !desktop && (
 							<Button
 								size="sm"
 								variant={chatOpen ? "muted" : "secondary"}

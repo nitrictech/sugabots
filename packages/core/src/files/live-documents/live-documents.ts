@@ -19,7 +19,7 @@ import {
 	LiveEditorRefused,
 	SuggestionBlocked,
 } from "@sugabots/contracts/errors/files";
-import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
+import { type ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import {
 	type EditRequest,
 	editRequestIn,
@@ -72,7 +72,8 @@ import { Ids, isUuid } from "../../ids/ids.ts";
 import type { Principal } from "../../principal.ts";
 import type { Approved } from "../../proofs/approved.ts";
 import type { CanChangeFile } from "../../proofs/can-change-file.ts";
-import type { CanEditFile } from "../../proofs/can-edit-file.ts";
+import { type CanEditFile, mayEditFile } from "../../proofs/can-edit-file.ts";
+import { proveIsMember } from "../../proofs/is-member.ts";
 import type { ReachesFile } from "../../proofs/reaches-file.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { contentRevision, versionContent } from "../versions.ts";
@@ -114,12 +115,11 @@ export interface Interface {
 	) => Effect.Effect<void, ResourceHidden | DeckHtmlUnreadable>;
 	readonly settleEditRequests: DomainEvents.Handler<ChatEvent>;
 	/**
-	 * Joins the member `canEdit` is about to the live document of its file,
+	 * Joins a member to the live document they reach, read-only unless they may change it,
 	 * from an editor built for `builtFor`, which starts from the file's last
-	 * version if nobody has opened it before. What the document sends them
-	 * goes to `outgoing`, and what they send goes to the participant returned,
-	 * which holds only the file's id: the caller proves again as who reaches
-	 * what changes, and takes them out with `leave`. Fails with
+	 * version if nobody has opened it before. The participant receives frames
+	 * from the member and sends replies through `outgoing`. The caller rechecks
+	 * access and calls `leave` if the member's read or write permission changes. Fails with
 	 * `ResourceHidden` for a file of a kind members don't edit live, with
 	 * `LiveEditorRefused` for an editor built for another schema or kind of
 	 * file than this one's, or that says nothing of what it was built for
@@ -127,10 +127,13 @@ export interface Interface {
 	 * deck's HTML that can't be read whole.
 	 */
 	readonly join: <P, F>(
-		canEdit: CanEditFile<P, F>,
+		reach: ReachesFile<P, F>,
 		builtFor: LiveEditorBuiltFor | undefined,
 		outgoing: Outgoing,
-	) => Effect.Effect<Participant, ResourceHidden | LiveEditorRefused | DeckHtmlUnreadable>;
+	) => Effect.Effect<
+		Participant,
+		ActionForbidden | ResourceHidden | LiveEditorRefused | DeckHtmlUnreadable
+	>;
 	/**
 	 * The file's live document as a bot reads it: as its text, a document's
 	 * markdown or a deck's HTML, without the suggestions pending in it.
@@ -328,8 +331,9 @@ export const make = Effect.gen(function* () {
 			() =>
 				new Hocuspocus<JoinContext>({
 					quiet: true,
-					// One socket carries one file: the one its caller proved the member may edit.
-					onConnect: async ({ documentName, context }) => {
+					// One socket carries one file: the one its caller proved the member reaches.
+					onConnect: async ({ documentName, context, connectionConfig }) => {
+						connectionConfig.readOnly = context.readOnly;
 						if (documentName !== context.fileId) throw new Error("Not this socket's file");
 					},
 					onLoadDocument: async ({ documentName, document }) => {
@@ -495,11 +499,12 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		join: (canEdit, builtFor, outgoing) =>
+		join: (reach, builtFor, outgoing) =>
 			operation(
 				"join",
 				Effect.gen(function* () {
-					const found = yield* requireLiveFile(canEdit.reach.file.value);
+					yield* proveIsMember(reach.principal);
+					const found = yield* requireLiveFile(reach.file.value);
 					// The sync layer deletes, for everyone, whatever an editor's schema can't hold.
 					if (builtFor?.schema !== LIVE_DOCUMENT_SCHEMA || builtFor.kind !== found.kind) {
 						return yield* new LiveEditorRefused();
@@ -538,7 +543,7 @@ export const make = Effect.gen(function* () {
 							},
 						},
 						new Request(`http://live.invalid/${found.id}`),
-						{ fileId: found.id },
+						{ fileId: found.id, readOnly: !mayEditFile(reach) },
 					);
 					return {
 						receive: (bytes: Uint8Array) => {
@@ -693,6 +698,7 @@ interface Author {
 type Refusal = Refused | LiveDocumentUnreadable["reason"] | "tooLarge" | "title";
 
 interface JoinContext {
+	readOnly: boolean;
 	fileId: string;
 }
 

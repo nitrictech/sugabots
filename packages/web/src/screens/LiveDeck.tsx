@@ -170,7 +170,9 @@ function DeckEditor({
 		deckStage({
 			// The editor draws it while it updates, which may be while React renders.
 			onUnderSlide: (change) => queueMicrotask(() => setUnderSlide(change)),
-			onAddImage: (boxPos, file) => addImageTo.current?.(boxPos, file),
+			onAddImage: joined.readOnly
+				? undefined
+				: (boxPos, file) => addImageTo.current?.(boxPos, file),
 		}),
 	]);
 	const { editor, slashKeys, outOfDate } = useLiveEditor({
@@ -281,7 +283,7 @@ function DeckView({
 		[keepImage, as.name],
 	);
 	const importNotice = useFileImport({
-		editor: outOfDate ? null : editor,
+		editor: outOfDate || !editor.isEditable ? null : editor,
 		onImport: onPowerPointImport,
 		importFile: importPowerPoint,
 		kind: POWERPOINT_FILE,
@@ -294,12 +296,12 @@ function DeckView({
 		editor,
 		shown && { from: shown.pos, to: shown.pos + shown.node.nodeSize },
 	);
-	const pending = outOfDate ? [] : suggestions;
+	const pending = outOfDate || !editor.isEditable ? [] : suggestions;
 	const pageWidth = useWidth(page);
 	const beside = pending.length > 0 && pageWidth >= CARDS_BESIDE_MIN_PAGE_PX;
 	const sideBySide = useMediaQuery(SIDE_BY_SIDE);
 	const finePointer = useMediaQuery(FINE_POINTER);
-	const editable = !outOfDate;
+	const editable = !outOfDate && editor.isEditable;
 	// Moved, resized and deleted from their outlines and the slide's menu from Tailwind's `md`, as the strip's slides are dragged.
 	const boxesEditable = shown !== undefined && editable && sideBySide;
 	const slideMenu = useSlideMenu(editor, { slide: shown, editable, boxesEditable });
@@ -455,19 +457,21 @@ function DeckView({
 							</CardsBeside>
 						)}
 					</div>
-					<EditorOverlays
-						editor={editor}
-						provider={provider}
-						page={page}
-						slashKeys={slashKeys}
-						editable={editable}
-						bot={bot}
-						title={title}
-						memberId={as.id}
-						asking={asking}
-						onAskingChange={setAsking}
-						blockHandle={false}
-					/>
+					{editor.isEditable && (
+						<EditorOverlays
+							editor={editor}
+							provider={provider}
+							page={page}
+							slashKeys={slashKeys}
+							editable={editable}
+							bot={bot}
+							title={title}
+							memberId={as.id}
+							asking={asking}
+							onAskingChange={setAsking}
+							blockHandle={false}
+						/>
+					)}
 				</div>
 			</div>
 			{underSlide &&

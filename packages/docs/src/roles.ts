@@ -75,6 +75,11 @@ export const roleAbilities: readonly RoleAbility[] = [
 		note: "Anyone for their own Personal Assistants, and anyone but a viewer for their other personal bots. Editors, in the own chats of a public or private bot that they made and can talk to. The owner and admins for public or private bots and projects members made",
 	},
 	{
+		label: "Create and edit documents and decks, including edits with a bot",
+		roles: EVERYONE,
+		note: "Viewers can do this in their own personal bots' projects. Elsewhere they can read the live files they reach",
+	},
+	{
 		label: "Mark chats resolved and reopen them",
 		roles: EVERYONE,
 		note: "Viewers can do this in chats with their own Personal Assistants",

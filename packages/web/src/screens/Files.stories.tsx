@@ -348,8 +348,8 @@ const livePlan: WrittenFile & { kind: typeof MARKDOWN_FILE_KIND } = {
 	chatId: storyProjectChatFor(revenue).id,
 };
 
-function EditedLive() {
-	const joined = useHeldLiveDocument(livePlan.id, editedPlan);
+function EditedLive({ readOnly = false }: { readOnly?: boolean }) {
+	const joined = useHeldLiveDocument(livePlan.id, editedPlan, livePlan.kind, readOnly);
 	return (
 		<LiveFileStageView
 			owner={{ project: revenue }}
@@ -359,7 +359,7 @@ function EditedLive() {
 			now={now}
 			onVersionChange={fn()}
 			onClose={fn()}
-			deletion={{ pending: false, onDelete: fn() }}
+			deletion={readOnly ? undefined : { pending: false, onDelete: fn() }}
 			joined={joined}
 		/>
 	);
@@ -397,6 +397,25 @@ export const DocumentEditedLive = meta.story({
 		await expect(within(share).getByRole("button", { name: /Markdown/ })).toBeVisible();
 		await userEvent.keyboard("{Escape}");
 		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	},
+});
+
+/** A viewer follows the live document and can read the chat where it was created. */
+export const DocumentViewedLive = meta.story({
+	render: () => <EditedLive readOnly />,
+	play: async ({ canvas, userEvent }) => {
+		await expect(await canvas.findByText("View only")).toBeVisible();
+		await expect(
+			canvas.getByLabelText(plan.title, { selector: "[contenteditable]" }),
+		).toHaveAttribute("contenteditable", "false");
+		await expect(canvas.queryByRole("button", { name: "Send message" })).toBeNull();
+		await userEvent.click(canvas.getByRole("button", { name: "More" }));
+		await waitFor(() =>
+			expect(screen.getByRole("menuitem", { name: "Version history" })).toBeVisible(),
+		);
+		await expect(screen.queryByRole("menuitem", { name: "Import from Word (.docx)" })).toBeNull();
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 	},
 });
 

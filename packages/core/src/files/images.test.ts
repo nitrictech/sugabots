@@ -91,16 +91,19 @@ describe.skipIf(!process.env.DATABASE_URL)("the images a file keeps, against Pos
 			).pipe(Effect.map((entries) => entries.map((entry) => entry.key))),
 		);
 
-	it("keeps an image once, however often or by whom it is kept, at the digest of its bytes", async () => {
+	it("keeps an image once across repeated uploads, at the digest of its bytes", async () => {
 		const fileId = await markdownFile();
 
 		const byEd = await keep(ed, fileId, "image/png", PNG);
-		const byVi = await keep(vi, fileId, "image/png", PNG.subarray(0, 10), PNG.subarray(10));
+		await expect(keep(vi, fileId, "image/png", PNG)).rejects.toMatchObject({
+			_tag: "ActionForbidden",
+		});
+		const repeated = await keep(ed, fileId, "image/png", PNG.subarray(0, 10), PNG.subarray(10));
 
 		const imageId = createHash("sha256").update(PNG).digest("hex");
 		const ids = fileImageIds({ fileId, imageId });
 		expect(ids && byEd.address).toBe(ids && fileImageAddress(ids));
-		expect(byVi).toEqual(byEd);
+		expect(repeated).toEqual(byEd);
 		expect(await keptKeys(fileId)).toEqual([BlobStore.key("files", fileId, "images", imageId)]);
 		expect(await read(ed, fileId, imageId)).toEqual({
 			contentType: "image/png",
@@ -230,7 +233,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the images a file keeps, against Pos
 				),
 			)
 		).id;
-		const { address } = await keep(vi, deck, "image/png", PNG);
+		const { address } = await keep(ed, deck, "image/png", PNG);
 		const admin = await principals(await authenticators()).member(a.admin);
 
 		expect(await read(ed, deck, fileImageAt(address)?.imageId ?? "")).toMatchObject({

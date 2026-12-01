@@ -239,9 +239,9 @@ describe.skipIf(!process.env.DATABASE_URL)("a file's live document over its WebS
 		const lee = await joinAs(world.lee, fileId, "Lee");
 
 		expect(textOf(kim.document)).toBe("Launch planShip on Friday.");
-		firstTextOf(lee.document).insert("Launch plan".length, " (draft 2)");
-		await until(() => textOf(kim.document) === "Launch plan (draft 2)Ship on Friday.");
-		await until(() => !lee.provider.hasUnsyncedChanges);
+		firstTextOf(kim.document).insert("Launch plan".length, " (draft 2)");
+		await until(() => textOf(lee.document) === "Launch plan (draft 2)Ship on Friday.");
+		await until(() => !kim.provider.hasUnsyncedChanges);
 		const written = await botEdits({
 			fileId,
 			baseVersion: 1,

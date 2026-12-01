@@ -132,7 +132,7 @@ function LiveEditor({
 		[keepImage],
 	);
 	const importNotice = useFileImport({
-		editor: outOfDate ? null : editor,
+		editor: outOfDate || joined.readOnly ? null : editor,
 		onImport: onWordImport,
 		importFile: importWord,
 		kind: WORD_FILE,
@@ -161,20 +161,23 @@ function LiveEditor({
 					page={page}
 					askBoxOpen={asking !== undefined}
 				/>
-				<EditorOverlays
-					editor={editor}
-					provider={provider}
-					page={page}
-					slashKeys={slashKeys}
-					editable={!outOfDate}
-					bot={bot}
-					title={title}
-					memberId={as.id}
-					asking={asking}
-					onAskingChange={setAsking}
-					blockHandle
-				/>
-				{!outOfDate &&
+				{!joined.readOnly && (
+					<EditorOverlays
+						editor={editor}
+						provider={provider}
+						page={page}
+						slashKeys={slashKeys}
+						editable={!outOfDate}
+						bot={bot}
+						title={title}
+						memberId={as.id}
+						asking={asking}
+						onAskingChange={setAsking}
+						blockHandle
+					/>
+				)}
+				{!joined.readOnly &&
+					!outOfDate &&
 					suggestions.map(({ suggestion, at }) => (
 						<PlacedSuggestionCard
 							key={suggestion.id}

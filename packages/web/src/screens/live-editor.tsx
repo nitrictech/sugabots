@@ -95,7 +95,7 @@ export interface LiveFile {
  * reached, and `refused` once the API has refused the editor as built for
  * another schema or kind than the file's, after which it stays closed. A
  * browser can't tell why an upgrade was refused, so `unopened` is all it
- * knows of a member the API won't let edit; the editor keeps trying, and is
+ * knows of a member the API won't let join; the editor keeps trying, and is
  * `open` once the document arrives.
  */
 export type JoinState = "opening" | "open" | "unopened" | "refused";
@@ -105,6 +105,7 @@ export interface JoinedDocument {
 	provider: HocuspocusProvider;
 	file: LiveFile;
 	state: JoinState;
+	readOnly: boolean;
 }
 
 // A closed editor has no socket. Restore its unsaved changes after the same member
@@ -122,6 +123,7 @@ export function useJoinedDocument(
 	memberId: string,
 ): JoinedDocument | undefined {
 	const [joined, setJoined] = useState<JoinedDocument>();
+	const [generation, reconnect] = useState(0);
 	useEffect(() => {
 		const file = { id, kind };
 		const draftKey = JSON.stringify([memberId, id, kind]);
@@ -131,13 +133,25 @@ export function useJoinedDocument(
 			document: new Doc(),
 		});
 		let arrived = false;
-		const stand = (state: JoinState) => setJoined({ provider, file, state });
+		let joinedForWriting = false;
+		const stand = (state: JoinState) =>
+			setJoined({ provider, file, state, readOnly: provider.authorizedScope === "readonly" });
+		// A demoted editor can have local updates the server never received. Rejoin with a clean copy.
+		provider.on("authenticated", () => {
+			if (arrived && joinedForWriting && provider.authorizedScope === "readonly") {
+				arrived = false;
+				provider.disconnect();
+				stand("opening");
+				reconnect(generation + 1);
+			}
+		});
 		provider.on("synced", () => {
+			joinedForWriting = provider.authorizedScope === "read-write";
 			if (!arrived) {
 				arrived = true;
 				const draft = unsavedDocuments.get(draftKey);
 				if (draft) {
-					applyUpdate(provider.document, draft);
+					if (provider.authorizedScope !== "readonly") applyUpdate(provider.document, draft);
 					unsavedDocuments.delete(draftKey);
 				}
 			}
@@ -153,14 +167,14 @@ export function useJoinedDocument(
 		});
 		stand("opening");
 		return () => {
-			if (arrived && provider.hasUnsyncedChanges) {
+			if (arrived && provider.authorizedScope !== "readonly" && provider.hasUnsyncedChanges) {
 				unsavedDocuments.set(draftKey, encodeStateAsUpdate(provider.document));
 			}
 			provider.destroy();
 			provider.document.destroy();
 			setJoined(undefined);
 		};
-	}, [id, kind, memberId]);
+	}, [id, kind, memberId, generation]);
 	return joined?.file.id === id && joined.file.kind === kind ? joined : undefined;
 }
 
@@ -203,6 +217,7 @@ export function useLiveEditor({
 	const slashKeys = useRef<TextKeys>(undefined);
 	const [unreadable, setUnreadable] = useState(false);
 	const editor = useEditor({
+		editable: !joined.readOnly && !refused && !unreadable,
 		extensions: [
 			...liveDocumentExtensions({
 				kind: file.kind,
@@ -318,7 +333,7 @@ export function EditorBar({
 	}, [provider]);
 	return (
 		<>
-			{offline && !saved && (
+			{editor.isEditable && offline && !saved && (
 				<Notice>
 					Your changes are waiting in this tab. If you leave this file, reopen it here to finish
 					saving.
@@ -332,7 +347,11 @@ export function EditorBar({
 					</>,
 					presenceSlot,
 				)}
-			{statusSlot && createPortal(saved ? "Saved" : "Saving", statusSlot)}
+			{statusSlot &&
+				createPortal(
+					provider.authorizedScope === "readonly" ? "View only" : saved ? "Saved" : "Saving",
+					statusSlot,
+				)}
 		</>
 	);
 }

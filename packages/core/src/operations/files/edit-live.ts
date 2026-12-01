@@ -1,9 +1,9 @@
-import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
+import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { filesContracts } from "@sugabots/contracts/operations/files";
 import { type Cause, Deferred, Effect, Queue, Stream } from "effect";
 import { LiveDocuments } from "../../files/live-documents/live-documents.ts";
 import type { Principal } from "../../principal.ts";
-import { proveCanEditFile } from "../../proofs/can-edit-file.ts";
+import { mayEditFile } from "../../proofs/can-edit-file.ts";
 import { type Named, named } from "../../proofs/proof.ts";
 import { proveReachesWrittenFile } from "../../proofs/reaches-file.ts";
 import { Streams } from "../../streams/streams.ts";
@@ -12,9 +12,9 @@ import { defineLongRunningOperation } from "../operation.ts";
 
 /**
  * A member's editor in a file's live document: a long-running operation,
- * which joins them to the document once it has proved they may edit the
+ * which joins them to the document once it has proved they reach the
  * file, then proves again, naming its values afresh, each time who reaches
- * what changes, and ends once they may no longer edit it or their session
+ * what changes, and ends when their read or edit access changes or their session
  * ends. The member leaves the document when its caller closes the scope.
  */
 export const editLive = defineLongRunningOperation(
@@ -35,9 +35,9 @@ export const editLive = defineLongRunningOperation(
 			};
 			const joined = yield* named(member, fileId, (principal, file) =>
 				Effect.gen(function* () {
-					const canEdit = yield* proveCanEdit(principal, file);
+					const reach = yield* proveReach(principal, file);
 					const participant = yield* Effect.acquireRelease(
-						live.join(canEdit, input.builtFor, {
+						live.join(reach, input.builtFor, {
 							send: (frame) => {
 								if (
 									bufferedBytes + frame.byteLength > MAX_EDITOR_BUFFER_BYTES ||
@@ -52,7 +52,7 @@ export const editLive = defineLongRunningOperation(
 						}),
 						(participant) => Effect.sync(participant.leave),
 					);
-					return { participant, workspace: canEdit.reach.workspace };
+					return { participant, workspace: reach.workspace, editable: mayEditFile(reach) };
 				}),
 			);
 			// Refused as it starts listening, the member is taken out of the document as the scope closes.
@@ -60,7 +60,13 @@ export const editLive = defineLongRunningOperation(
 				principal: member,
 				workspace: joined.workspace,
 				prove: named(member, fileId, (principal, file) =>
-					Effect.asVoid(proveCanEdit(principal, file)),
+					proveReach(principal, file).pipe(
+						Effect.flatMap((reach) =>
+							mayEditFile(reach) === joined.editable
+								? Effect.void
+								: Effect.fail(new ActionForbidden({ proof: "CanEditFile" })),
+						),
+					),
 				),
 			});
 			const editor = {
@@ -80,11 +86,10 @@ export const editLive = defineLongRunningOperation(
 		}),
 );
 
-/** Whether the member may edit the file: one they don't reach is hidden, as for any member. */
-const proveCanEdit = <P, F>(principal: Named<P, Principal>, file: Named<F, string>) =>
+/** A file outside the member's reach is hidden. */
+const proveReach = <P, F>(principal: Named<P, Principal>, file: Named<F, string>) =>
 	proveReachesWrittenFile(principal, file).pipe(
 		Effect.catchTag("BotCannotReach", () => Effect.fail(new ResourceHidden({ resource: "file" }))),
-		Effect.flatMap(proveCanEditFile),
 	);
 
 const MAX_EDITOR_BUFFER_BYTES = 8 * 1024 * 1024;

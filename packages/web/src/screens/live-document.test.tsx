@@ -297,6 +297,20 @@ function LiveDeckOn({ fileId }: { fileId: string }) {
 }
 
 describe("a deck being edited live", () => {
+	it("lets a viewer page through live slides without editing them", async () => {
+		render(
+			<TooltipProvider>
+				<LiveDeckOn fileId="0199a3a0-0000-7000-8000-0000000000d3" />
+			</TooltipProvider>,
+		);
+		const slide = await screen.findByRole("region", { name: "Current slide" });
+		expect(screen.getByLabelText("Launch review").getAttribute("contenteditable")).toBe("false");
+		expect(screen.queryByRole("button", { name: "Add text box" })).toBeNull();
+		expect(screen.queryByRole("button", { name: "New slide" })).toBeNull();
+		fireEvent.click(within(slide).getByRole("button", { name: "Next slide" }));
+		expect(await within(slide).findByRole("heading", { name: "Goals" })).toBeDefined();
+	});
+
 	it("stops and says to reload when the deck holds a block it cannot, deleting nothing", async () => {
 		render(
 			<TooltipProvider>
@@ -394,6 +408,26 @@ describe("the live document stage", () => {
 			</TooltipProvider>,
 		);
 	}
+	it("shows a viewer the live document and its chat without offering edits", async () => {
+		vi.spyOn(client.events, "chat").mockReturnValue({
+			close() {},
+			async *[Symbol.asyncIterator]() {
+				yield* [];
+			},
+		});
+		openStage("0199a3a0-0000-7000-8000-0000000000f1", { chatId: null, lastEditChatId: CHAT_ID });
+		const editor = editorOf(await screen.findByText("Ship on Friday."));
+		expect(editor.isEditable).toBe(false);
+		expect(screen.getByText("View only")).toBeDefined();
+		expect(screen.queryByRole("button", { name: "Editing" })).toBeNull();
+		expect(screen.queryByText("Ship on Friday, as version 2 has it.")).toBeNull();
+		fireEvent.click(screen.getByRole("button", { name: "Chat" }));
+		const chat = within(await screen.findByRole("complementary", { name: "File chat" }));
+		expect(await chat.findByRole("heading", { name: "Launch" })).toBeDefined();
+		expect(chat.queryByRole("textbox")).toBeNull();
+		expect(chat.queryByRole("button", { name: "Send message" })).toBeNull();
+	});
+
 	it("consumes Escape in the edit form before the stage handles it", async () => {
 		const close = vi.fn();
 		openStage("0199a3a0-0000-7000-8000-0000000000b5", { onClose: close });

@@ -16,7 +16,12 @@ import mammoth from "mammoth";
 import { getDocumentProxy } from "unpdf";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { applyUpdate, Doc, encodeStateAsUpdate, XmlElement, type XmlFragment, XmlText } from "yjs";
-import { seedBot, seedMessage, seedTurn } from "../../authentication/seed.test-support.ts";
+import {
+	seedBot,
+	seedMember,
+	seedMessage,
+	seedTurn,
+} from "../../authentication/seed.test-support.ts";
 import { TurnAuthentication } from "../../authentication/turn.ts";
 import { BlobStore } from "../../blob-store/blob-store.ts";
 import { ChatEvent } from "../../chats/events.ts";
@@ -41,7 +46,6 @@ import { createWorkspaceFixture } from "../../database/workspace.test-support.ts
 import { asMember } from "../../operations/chats/testing.ts";
 import { type CallOperation, servedRegistry } from "../../operations/testing.ts";
 import type { Principal } from "../../principal.ts";
-import { proveCanEditFile } from "../../proofs/can-edit-file.ts";
 import { named } from "../../proofs/proof.ts";
 import { proveReachesWrittenFile } from "../../proofs/reaches-file.ts";
 import { signedIn } from "../../proofs/world.test-support.ts";
@@ -703,14 +707,27 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		).toBeUndefined();
 	});
 
-	it("lets a viewer, who takes part in the file's chat, edit its live document", async () => {
+	it("streams current edits to a viewer and rejects their writes", async () => {
 		const made = await seed("Ship on Friday.");
 		const lee = await joinAs(registry.liveDocuments, await signedIn(viewerId), made.id, "Lee");
-		firstTextOf(lee.document.getXmlFragment("default")).insert(0, "Lee: ");
-		await reachedServer(lee);
-
-		expect(await botReads(made.id)).toMatchObject({ content: "Lee: Ship on Friday." });
-		lee.destroy();
+		const kim = await kimJoins(made.id);
+		try {
+			expect(lee.authorizedScope).toBe("readonly");
+			firstTextOf(kim.document.getXmlFragment("default")).insert(0, "Kim: ");
+			await until(() => textOf(lee.document) === "Kim: Ship on Friday.");
+			firstTextOf(lee.document.getXmlFragment("default")).insert(0, "Lee: ");
+			// Presence from the same socket is handled after the viewer's update.
+			lee.setAwarenessField("user", { name: "Lee reading" });
+			await until(() =>
+				[...(kim.awareness?.getStates().values() ?? [])].some(
+					(s) => s.user?.name === "Lee reading",
+				),
+			);
+			expect(await botReads(made.id)).toMatchObject({ content: "Kim: Ship on Friday." });
+		} finally {
+			kim.destroy();
+			lee.destroy();
+		}
 	});
 
 	/** Joins `principal` to the file's live document from an editor built for `builtFor`, sending nowhere. */
@@ -722,9 +739,8 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		runOnPostgres(
 			named(principal, fileId, (acting, file) =>
 				proveReachesWrittenFile(acting, file).pipe(
-					Effect.flatMap(proveCanEditFile),
-					Effect.flatMap((canEdit) =>
-						registry.liveDocuments.join(canEdit, builtFor, { send: () => {}, close: () => {} }),
+					Effect.flatMap((reach) =>
+						registry.liveDocuments.join(reach, builtFor, { send: () => {}, close: () => {} }),
 					),
 				),
 			),
@@ -951,11 +967,11 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 	it("commits an edit request with its message and projects its selected bot and instruction", async () => {
 		const made = await seed("Friday.");
 		const kim = await kimJoins(made.id);
-		const member = await signedIn(viewerId);
 		const [place] = await onDatabase((db) =>
 			db.select().from(projectBot).where(eq(projectBot.botId, by.botId)),
 		);
 		if (!place) throw new Error("Planner is missing its project");
+		const member = await signedIn(await seedMember(place.workspaceId, "admin"));
 		const mentioned = await seedBot(place.workspaceId, { createdById: editorId });
 		const handle = `quoted-${randomUUID()}`;
 		await onDatabase((db) =>
@@ -1005,7 +1021,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		);
 		expect(participants).toContainEqual({ id: by.botId });
 		expect(participants).not.toContainEqual({ id: mentioned.id });
-		// Kim used the same retry key in the same chat. Only Lee's message asked for an edit.
+		// Kim used the same retry key in the same chat. Only the other member's message asked for an edit.
 		const unrelated = await allowedChange("files.edit", {
 			fileId: made.id,
 			baseVersion: 1,
@@ -1049,7 +1065,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 
 		await expect(
 			joinFrom(await authenticate(turnId), made.id, DOCUMENT_EDITOR),
-		).rejects.toMatchObject({ _tag: "ActionForbidden", proof: "CanEditFile" });
+		).rejects.toMatchObject({ _tag: "ActionForbidden", proof: "IsMember" });
 		await expect(
 			joinFrom(await signedIn(outsiderId), made.id, DOCUMENT_EDITOR),
 		).rejects.toMatchObject({ _tag: "ResourceHidden" });
@@ -1539,9 +1555,8 @@ async function joinAs(
 			void runOnPostgres(
 				named(principal, fileId, (acting, file) =>
 					proveReachesWrittenFile(acting, file).pipe(
-						Effect.flatMap(proveCanEditFile),
-						Effect.flatMap((canEdit) =>
-							live.join(canEdit, builtFor, {
+						Effect.flatMap((reach) =>
+							live.join(reach, builtFor, {
 								send: (bytes) =>
 									this.dispatchEvent(new MessageEvent("message", { data: bytes.slice().buffer })),
 								close: () => this.close(),

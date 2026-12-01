@@ -70,7 +70,18 @@ describe.skipIf(!process.env.DATABASE_URL)("a member's editor in a live document
 				{ kind: "markdown", title: "Launch plan", content: "Ship on Friday." },
 			),
 		);
-		return { admin, ed, vi, erin, pub, project, chat, file: made.id, page: await seedPage(chat) };
+		return {
+			workspace,
+			admin,
+			ed,
+			vi,
+			erin,
+			pub,
+			project,
+			chat,
+			file: made.id,
+			page: await seedPage(chat),
+		};
 	};
 
 	/**
@@ -116,7 +127,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a member's editor in a live document
 		};
 	};
 
-	it("lets in whoever may take part in the file's chat, viewers included, passing the document's frames both ways", async () => {
+	it("streams an editor's changes to a read-only viewer", async () => {
 		const world = await staffed();
 
 		const ed = await edit(await signedIn.member(world.ed), world.file);
@@ -125,16 +136,17 @@ describe.skipIf(!process.env.DATABASE_URL)("a member's editor in a live document
 		const visEditor = await editorOver(vi.joined, world.file);
 
 		expect(textOf(visEditor.document)).toBe("Ship on Friday.");
-		const firstBlock = visEditor.document.getXmlFragment("default").get(0) as XmlElement;
-		(firstBlock.get(0) as XmlText).insert(0, "Vi says: ");
-		await until(() => textOf(edsEditor.document) === "Vi says: Ship on Friday.");
+		expect(visEditor.authorizedScope).toBe("readonly");
+		const firstBlock = edsEditor.document.getXmlFragment("default").get(0) as XmlElement;
+		(firstBlock.get(0) as XmlText).insert(0, "Ed says: ");
+		await until(() => textOf(visEditor.document) === "Ed says: Ship on Friday.");
 		edsEditor.destroy();
 		visEditor.destroy();
 	});
 
 	it("ends a stalled editor while another editor keeps writing", async () => {
 		const world = await staffed();
-		const slow = await edit(await signedIn.member(world.vi), world.file);
+		const slow = await edit(await signedIn.member(world.ed), world.file);
 		const writer = await edit(await signedIn.member(world.ed), world.file);
 		const released = await Effect.runPromise(Deferred.make<void>());
 		let stalled = false;
@@ -212,6 +224,26 @@ describe.skipIf(!process.env.DATABASE_URL)("a member's editor in a live document
 
 		expect(await ed.ends()).toBe(true);
 		expect(await vi.stillOpen()).toBe(true);
+	});
+
+	it("reconnects with read-only access after an editor becomes a viewer", async () => {
+		const world = await staffed();
+		const session = await signedIn.member(world.ed);
+		const before = await edit(session, world.file);
+		const admin = await signedIn.member(world.admin);
+		const memberships = await call(admin, "workspaces.memberships", { workspace: world.workspace });
+		const membership = memberships.find((row) => row.member.id === world.ed);
+		if (!membership) throw new Error("Missing editor membership");
+		await call(admin, "workspaces.changeRole", {
+			workspace: world.workspace,
+			membershipId: membership.id,
+			role: "viewer",
+		});
+		expect(await before.ends()).toBe(true);
+		const after = await edit(session, world.file);
+		const reader = await editorOver(after.joined, world.file);
+		expect(reader.authorizedScope).toBe("readonly");
+		reader.destroy();
 	});
 
 	it("closes when its session ends", async () => {

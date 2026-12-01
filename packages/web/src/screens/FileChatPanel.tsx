@@ -32,6 +32,7 @@ export function FileChatPanel({
 	file,
 	owner,
 	bot,
+	readOnly,
 	memberId,
 	draft,
 	onDraftChange,
@@ -42,6 +43,7 @@ export function FileChatPanel({
 	file: WrittenFile;
 	owner: ResourceOwner;
 	bot: AskedBot;
+	readOnly: boolean;
 	memberId: string;
 	draft: string;
 	onDraftChange: (value: string) => void;
@@ -58,7 +60,7 @@ export function FileChatPanel({
 	const submissions = useEditSubmissions(file.id, memberId, onPosted);
 	const sending = submissions.entries.some(({ error }) => !error);
 	const recipient = useBot(bot.id);
-	useTypingSignal(fullScreen ? undefined : (chatId ?? undefined), draft);
+	useTypingSignal(fullScreen || readOnly ? undefined : (chatId ?? undefined), draft);
 	const log = useRef<HTMLDivElement>(null);
 	const atBottom = useRef(true);
 	const details = chat.data;
@@ -121,7 +123,7 @@ export function FileChatPanel({
 			</div>
 			<div className="flex items-center gap-2 border-border border-b px-3 py-2">
 				<h2 className="min-w-0 flex-1 truncate font-semibold text-sm">
-					{bot.chats && (chatId || bot.chats.length > 0) ? (
+					{!readOnly && bot.chats && (chatId || bot.chats.length > 0) ? (
 						<DropdownMenu>
 							<DropdownMenuTrigger
 								aria-label={`${title}, switch chat`}
@@ -209,27 +211,31 @@ export function FileChatPanel({
 					</p>
 				)}
 			</div>
-			<EditSubmissionStatus submissions={submissions} />
-			<div className="mx-auto w-full max-w-3xl shrink-0 px-4 pb-3 md:px-5 md:pb-4">
-				<ChatComposer
-					label={`Message ${bot.name} about this file`}
-					value={draft}
-					onValueChange={onDraftChange}
-					onSubmit={send}
-					submitLabel="Send message"
-					maxLength={maxLength}
-					sending={sending || chatUnavailable}
-					held={
-						recipient && !recipient.model ? (
-							<BotsWithoutModelNotice bots={[recipient]} />
-						) : (
-							draft.trim().length > maxLength && "Shorten your message to send it."
-						)
-					}
-					model={recipient?.model && <ModelName modelId={recipient.model} />}
-					mentionable={details ? mentionableIn(details) : []}
-				/>
-			</div>
+			{!readOnly && (
+				<>
+					<EditSubmissionStatus submissions={submissions} />
+					<div className="mx-auto w-full max-w-3xl shrink-0 px-4 pb-3 md:px-5 md:pb-4">
+						<ChatComposer
+							label={`Message ${bot.name} about this file`}
+							value={draft}
+							onValueChange={onDraftChange}
+							onSubmit={send}
+							submitLabel="Send message"
+							maxLength={maxLength}
+							sending={sending || chatUnavailable}
+							held={
+								recipient && !recipient.model ? (
+									<BotsWithoutModelNotice bots={[recipient]} />
+								) : (
+									draft.trim().length > maxLength && "Shorten your message to send it."
+								)
+							}
+							model={recipient?.model && <ModelName modelId={recipient.model} />}
+							mentionable={details ? mentionableIn(details) : []}
+						/>
+					</div>
+				</>
+			)}
 		</aside>
 	);
 }

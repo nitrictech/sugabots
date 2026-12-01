@@ -18,6 +18,7 @@ export function useHeldLiveDocument(
 	fileId: string,
 	content: Node,
 	kind: LiveFileKind = MARKDOWN_FILE_KIND,
+	readOnly = false,
 ): JoinedDocument | undefined {
 	const [joined, setJoined] = useState<JoinedDocument>();
 	useEffect(() => {
@@ -28,11 +29,12 @@ export function useHeldLiveDocument(
 			autoConnect: false,
 		});
 		const provider = new HocuspocusProvider({ name: fileId, document, websocketProvider: socket });
-		setJoined({ provider, file: { id: fileId, kind }, state: "open" });
+		provider.authorizedScope = readOnly ? "readonly" : "read-write";
+		setJoined({ provider, file: { id: fileId, kind }, state: "open", readOnly });
 		return () => {
 			provider.destroy();
 			socket.destroy();
 		};
-	}, [fileId, content, kind]);
+	}, [fileId, content, kind, readOnly]);
 	return joined;
 }

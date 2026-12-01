@@ -27,8 +27,8 @@ import { Authentication } from "../auth/authentication.ts";
  * `LIVE_EDITOR_REFUSED_CLOSE_CODE`, which a browser can read where it can't
  * read why an upgrade was refused.
  *
- * The socket closes once the operation ends: the member may no longer edit
- * the file, or their session ended or expired. A server that is stopping
+ * The socket closes when the member loses access to the file, their write
+ * permission changes, or their session ends or expires. A server that is stopping
  * ends it too, before it waits for its open sockets to close: it closes the
  * bus every long-running operation listens on (see `serve.ts`), and the
  * member leaves the document, which keeps what was typed.

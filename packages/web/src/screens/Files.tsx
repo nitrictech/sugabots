@@ -114,7 +114,7 @@ export function FilesPage({
 			owner={owner}
 			files={fileAccessDenied(error) ? "failed" : (data ?? (isError ? "failed" : "loading"))}
 			newFile={
-				resourcePermissions(owner).readHistory && (
+				resourcePermissions(owner).editFiles && (
 					<NewFile
 						compact={Boolean(selectedId)}
 						creating={create.isPending ? create.variables.kind : undefined}

@@ -68,6 +68,9 @@ if (!("DOMRect" in globalThis)) {
  * is noise, not a finding.
  */
 window.scrollTo = () => {};
+if (!Element.prototype.scrollTo) {
+	Element.prototype.scrollTo = () => {};
+}
 
 /*
  * Pointer capture, which the select uses to decide whether a press became
