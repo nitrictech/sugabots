@@ -1,4 +1,5 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { promisify } from "node:util";
 import {
 	WEBHOOK_SECRET_PREFIXES,
 	type WebhookAuth,
@@ -111,18 +112,48 @@ function presentedSecret(auth: SentSecretAuth, headers: Delivery["headers"]): st
 	}
 }
 
+const AUTOMATIC_DELIVERY_ID_HEADERS = [
+	"idempotency-key",
+	"linear-delivery",
+	"x-github-delivery",
+	"x-shopify-webhook-id",
+	"svix-id",
+	"webhook-id",
+];
+
+const deriveLegacySecret = promisify(scrypt);
+
+export async function verifyLegacyBearerSecret(encoded: string, headers: Delivery["headers"]) {
+	const presented = presentedSecret({ kind: "bearer" }, headers);
+	const [algorithm, saltText, digestText] = encoded.split(":");
+	if (presented === undefined || algorithm !== "scrypt" || !saltText || !digestText) return false;
+	const salt = Buffer.from(saltText, "base64url");
+	const expected = Buffer.from(digestText, "base64url");
+	if (salt.length === 0 || expected.length === 0) return false;
+	const actual = (await deriveLegacySecret(presented, salt, expected.length)) as Buffer;
+	return timingSafeEqual(actual, expected);
+}
+
 /**
- * What the delivery calls itself, if anything, so a retry lands on the first
- * delivery's run. A known source names it its own way: GitHub's and Linear's
- * header, Slack's `event_id`, or the `id` of a Stripe event. Any other
- * caller's is in the header `deliveryIdHeader` names, with none to read when
- * that is null or the header is missing or empty.
+ * Automatic detection checks the headers and body in the same order for every
+ * webhook source, so a retry can find a run started before the upgrade.
  */
 export function deliveryIdOf(
 	auth: WebhookAuth,
-	deliveryIdHeader: string | null,
+	deliveryIdHeader: string | null | undefined,
 	{ headers, payload }: Pick<Delivery, "headers" | "payload">,
 ): string | null {
+	if (deliveryIdHeader === undefined) {
+		for (const header of AUTOMATIC_DELIVERY_ID_HEADERS) {
+			if (auth.kind === "api_key" && header === auth.header.toLowerCase()) continue;
+			const value = headerValue(headers, header);
+			if (value) return value;
+		}
+		return (
+			bodyString(payload, "event_id") ??
+			(bodyString(payload, "object") === "event" ? bodyString(payload, "id") : null)
+		);
+	}
 	switch (auth.kind) {
 		case "github":
 			return headerValue(headers, "x-github-delivery");

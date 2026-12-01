@@ -7,7 +7,8 @@ An automation is work a project's [lead bot](/docs/projects) does on its own:
 "every weekday at 8, sort the inbox" or "when the shop gets an order, draft a
 thank-you". The lead bot does it without being asked, in a chat of the
 project, on the project's computer and with the project's
-[connectors](/docs/connectors) as well as its own. It posts what it found in
+[connectors](/docs/connectors), plus those of its own that the project has
+turned on. It posts what it found in
 the **automation feed**, the automation's own chat in the project,
 where its runs are listed too.
 
@@ -16,16 +17,17 @@ leads, so they run on its own computer with its own connectors. They're in the
 bot's **Automations**.
 
 Whoever may change the project makes and changes its automations, and switches
-them on or off: for the own automations of a bot members made, its creator, the
-owner and admins; for a project members made, the owner and admins. Anyone in the
-project, or who can talk to the bot, can see them and, except viewers, choose
-**Start a run**.
+them on or off. The workspace's owner and admins do this for projects members
+made and for public and private bots. The bot's creator can also manage its
+automations if they can talk to it and have a role other than viewer. Anyone
+in the project or who can talk to the bot can see its automations and runs.
+The owner, admins and editors can choose **Start a run** there.
 
-A [personal bot](/docs/bots#public-and-personal)'s automations, a
+A [personal bot](/docs/bots#public-private-and-personal)'s automations, a
 [Personal Assistant](/docs/bots#personal-assistants)'s included, are its
-creator's: only they see them and answer the approvals their runs ask for. The
-owner and admins can only switch them off. A viewer manages and runs their own
-Personal Assistants' automations, but not those of another personal bot they made. A run on a routine, or one started by
+creator's to manage and run, whatever their role. Only the creator can read
+the runs and answer their ordinary tool approvals. The workspace's owner and
+admins can see automation names and whether they're on, and can pause them. A run on a routine, or one started by
 hand, works with the creator's permissions, as the bot does, and asks before it
 changes anything. A run a webhook or GitHub event started works only in the
 bot's own chats and files and with its own connectors, and asks before every
@@ -33,10 +35,8 @@ tool call.
 
 ## Who runs it
 
-Each run is done by the project's lead bot when it starts. Choose another lead,
-and the next run is that bot's. Whoever made the bot doing a run answers the
-approvals it asks for, if they're in the project and not a viewer, as do the
-owner and admins; see [who can answer](/docs/tools-and-approvals#who-can-answer).
+Each run uses the project's lead bot when the run is queued. If you change the
+lead, the new lead handles runs queued after the change.
 
 ## Make an automation
 
@@ -80,8 +80,9 @@ of your choosing, or at several. Have a go:
 
 <RoutineBuilder />
 
-A routine uses the timezone of whoever created the automation, or the
-workspace's when a bot set it up. If Sugabots was down when a run was due, it
+A routine you add in settings uses your browser's time zone and keeps it.
+A routine a bot sets up in chat uses the workspace's time zone.
+If Sugabots was down when a run was due, it
 does one catch-up run rather than all the missed ones, and an automation never
 runs twice at the same time.
 
@@ -91,7 +92,7 @@ Whoever manages a project's automations can also ask a bot in one of its
 chats: "check in with me every morning at 9" or "move the inbox sweep to 10".
 In its own chats, that's the bot's own automations; in a project's chat, the
 project's, which the project's lead bot runs. It sets up, changes or pauses
-their routines, in the workspace's timezone, and links to the automation in its
+their routines, in the workspace's time zone, and links to the automation in its
 reply. Once an automation has more than one routine or trigger, its routine is
 changed in settings. Anyone in the project can ask what automations it has.
 Webhooks, and deleting an automation, stay in **Automations**.
@@ -193,29 +194,32 @@ without waiting for the bot. Otherwise:
 
 A delivery id makes a retry land on the run the first call started, which the
 reply marks `"duplicate": true`. The same id sent with a different body is refused
-with `409`. Where the id comes from depends on the **Source**:
+with `409`.
 
-- **GitHub** and **Linear**: their own delivery header, `X-GitHub-Delivery` or
-  `Linear-Delivery`.
-- **Slack** and **Stripe**: the `event_id` of a Slack event, or the `id` of a Stripe
-  event, in the body.
-- **Generic**: the header you name in **Delivery ID header**, `Idempotency-Key`
-  until you change it. Clear it, and every call starts a run.
+- **Automatic detection** checks these headers in order and uses the first
+  one with a value: `Idempotency-Key`, `Linear-Delivery`, `X-GitHub-Delivery`,
+  `X-Shopify-Webhook-Id`, `Svix-Id` and `Webhook-Id`. If none has a value,
+  it looks for `event_id` in the JSON body, then for `id` when the body has
+  `"object": "event"`.
+- **Use the source’s delivery ID** reads `X-GitHub-Delivery` for GitHub or
+  `Linear-Delivery` for Linear. Slack uses `event_id` from the body, and Stripe
+  uses the `id` of a Stripe event.
+- **Use a header** reads the exact header you name. New generic webhooks
+  start with `Idempotency-Key`. Choose **Every call runs** to skip looking for
+  an ID.
 
 GitHub and generic HMAC sign the body without a timestamp. Their delivery ID
 headers help deduplicate retries. A captured signed request can still be
 replayed, so keep signed requests and signatures out of shared logs.
 
-With no id, or when the header is missing, every call starts a run. A generic
-webhook with an explicit header reads nothing else, so a caller that names its
-deliveries another way, such as `Svix-Id` or `X-Shopify-Webhook-Id`, needs its
-header named here. Authentication headers cannot be used as delivery IDs.
+When the webhook finds no ID, the call starts a new run. The `Authorization`
+header and the header carrying an API key cannot be used as delivery IDs.
 
 <Careful title="Sentry retries aren't deduplicated">
 
 Sentry's `Request-ID` changes with every attempt, so a retry of a Sentry delivery
-starts a second run, whatever **Delivery ID header** says. Leave the field blank
-and let the bot spot the repeat from the alert itself.
+starts a second run. Choose **Every call runs** and let the bot spot the repeat
+from the alert itself.
 
 </Careful>
 
@@ -225,7 +229,5 @@ Each run has a chat of its own with everything the bot did, and shows in the
 automation feed as a line like "Morning inbox sweep ran". A posted
 result links back to its run, under the message. A run that fails or is
 stopped posts nothing; its line says what happened. If a run needs an
-[approval](/docs/tools-and-approvals), only whoever manages the bot doing the
-run, and can see its chat, can answer it: the bot's creator, if they're in the
-project and not a viewer, the owner or an admin; for a personal bot, its
-creator alone, even a viewer. See [who can answer](/docs/tools-and-approvals#who-can-answer).
+[approval](/docs/tools-and-approvals), who can answer depends on the tool and
+the bot that made the call. See [who can answer](/docs/tools-and-approvals#who-can-answer).
