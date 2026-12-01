@@ -154,11 +154,13 @@ export const askForApprovals = (
 	approvals: Parameters<Records["askForApprovals"]>[2],
 ) =>
 	Effect.flatMap(Turns.Records.Service, (records) =>
-		WorkAdmission.underApprovalAdmission(principal.chat, (admitted) =>
-			asRunningTurn(principal, (runs) =>
-				admitted
-					? records.askForApprovals(runs, step, approvals, admitted)
-					: Effect.succeed({ _tag: "NotWaiting" } as const),
-			),
+		WorkAdmission.underApprovalAdmission(
+			{ chatId: principal.chat, turnId: principal.turn },
+			(admitted) =>
+				asRunningTurn(principal, (runs) =>
+					admitted
+						? records.askForApprovals(runs, step, approvals, admitted)
+						: Effect.succeed({ _tag: "NotWaiting" } as const),
+				),
 		),
 	);

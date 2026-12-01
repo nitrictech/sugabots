@@ -1279,6 +1279,18 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			}
 		});
 
+		it("keeps a run's safeguards for a member's follow-up in the chat of a run from outside", async () => {
+			const { a } = world;
+			const request: Call = { kind: "request" };
+			for (const bot of [a.assistant, a.personal]) {
+				const { run } = await as.run(a.workspace, bot.defaultProject, bot.id, "webhook");
+				const followUp = await as.turn(await seedTurnAnswering(run.chat, bot.id, { member: a.ed }));
+				expect(await approved(followUp, request, { ...never, personalBotAsks: false }, input)).toBe(
+					"ApprovalNeeded",
+				);
+			}
+		});
+
 		it("makes a personal bot ask its creator before it shares a file from its computer", async () => {
 			const { a } = world;
 			const personalBot = await as.botFor(a.ed, a.personal.id, a.personalChat);

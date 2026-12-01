@@ -106,8 +106,8 @@ export interface Interface {
 	/**
 	 * Posts the member's message in the chat `canTakePart` is about, with the
 	 * files they uploaded to it, and gives the floor. Posting the same message
-	 * again returns it unchanged. Only a chat members open, a project's chat or
-	 * an automation's feed, takes messages; any other is hidden from this.
+	 * again returns it unchanged. A project's chat, an automation feed or a
+	 * run takes messages.
 	 */
 	readonly post: <P, C>(
 		isMember: IsMember<P>,

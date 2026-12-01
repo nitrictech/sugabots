@@ -21,7 +21,7 @@ import {
 	ReplyTargetNotFound,
 	TooManyReactionEmoji,
 } from "@sugabots/contracts/errors/chats";
-import { and, eq, isNull, lt, ne, sql } from "drizzle-orm";
+import { and, eq, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Context, DateTime, Effect, Layer } from "effect";
 import { query, serviceOperations, transaction, writtenRow } from "../../database/database.ts";
@@ -793,18 +793,25 @@ export const make = Effect.gen(function* () {
 								.select({ at: sql`min(${writing.createdAt})` })
 								.from(writing)
 								.where(and(eq(writing.chatId, chatId), eq(writing.status, "writing")));
-							// An automation's feed lists its runs among its messages, so reading it reads
-							// them too: through when the newest ended, or began while it still runs.
+							// A run's outcome has its own time, both in its chat and where
+							// its feed lists it.
+							const runAt = sql`coalesce(${automationRun.finishedAt}, ${automationRun.acceptedAt})`;
 							const newestRun = db
-								.select({
-									at: sql`max(coalesce(${automationRun.finishedAt}, ${automationRun.acceptedAt}))`,
-								})
+								.select({ at: sql`max(${runAt})` })
 								.from(automationRun)
 								.innerJoin(
 									automationFeed,
 									eq(automationFeed.automationId, automationRun.automationId),
 								)
-								.where(eq(automationFeed.chatId, chatId));
+								.where(
+									or(
+										eq(automationFeed.chatId, chatId),
+										and(
+											eq(automationRun.chatId, chatId),
+											sql`${runAt} < coalesce((${oldestStreaming}), 'infinity')`,
+										),
+									),
+								);
 							return db
 								.select({
 									at: sql<string | null>`greatest(max(${message.createdAt}), (${newestRun}))::text`,

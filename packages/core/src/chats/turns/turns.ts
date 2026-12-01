@@ -45,10 +45,10 @@ import type { CanDecide } from "../../proofs/can-decide.ts";
 import type { IsMember } from "../../proofs/is-member.ts";
 import type { CanInterrupt, CanSteer } from "../../proofs/turn-control.ts";
 import { processLayer, Tier } from "../../tiers.ts";
-import { Lanes, laneBusy, waitingSince } from "../../workflows/lanes.ts";
+import { holdsRequest, Lanes, laneBusy, waitingSince } from "../../workflows/lanes.ts";
 import { makeControls } from "./controls.ts";
 import { logTurnDefect, SYSTEM_TURN_INTERRUPTED } from "./lifecycle.ts";
-import { TURN_WORKFLOW, type TurnRequest } from "./requests.ts";
+import { automationRequest, TURN_WORKFLOW, type TurnRequest } from "./requests.ts";
 import { TurnSignals } from "./signals.ts";
 import { TurnStore } from "./store.ts";
 import { ToolCallStore } from "./tool-calls/store.ts";
@@ -63,12 +63,12 @@ export interface Interface {
 	 */
 	readonly ask: (request: TurnRequest) => Effect.Effect<void>;
 	/**
-	 * Stops the turns in the chats `chatIds`, in the caller's transaction:
+	 * Stops the automation’s turns in the chats `chatIds`, in the caller's transaction:
 	 * cancels those waiting for approvals, tells their workflows once it
 	 * commits, and drops the turns still waiting to start. A running turn is
 	 * left to finish.
 	 */
-	readonly stopUnder: (chatIds: readonly string[]) => Effect.Effect<void>;
+	readonly stopAutomationTurns: (chatIds: readonly string[]) => Effect.Effect<void>;
 	/**
 	 * Records `work` as a system bot's turn: opens the turn, runs `work` with
 	 * its id, and completes it with the prompt size `work` measured, or fails
@@ -133,21 +133,21 @@ export const make = Effect.gen(function* () {
 
 	return {
 		ask: (request) => operation("ask", turns.ask(request)),
-		stopUnder: (chatIds) =>
+		stopAutomationTurns: (chatIds) =>
 			operation(
-				"stopUnder",
+				"stopAutomationTurns",
 				transaction(
 					Effect.gen(function* () {
 						if (chatIds.length === 0) return;
 						// Workflows waiting on approvals or a retry still hold their lanes
 						// until they hear that their turns were cancelled.
-						const stillWaiting = yield* turns.cancelUnder(chatIds);
+						const stillWaiting = yield* turns.cancelAutomationTurns(chatIds);
 						yield* afterCommit(
 							Effect.forEach(stillWaiting, (executionId) => signals.cancel(executionId), {
 								discard: true,
 							}),
 						);
-						yield* lanes.dropWaiting(chatIds, [TURN_WORKFLOW]);
+						yield* lanes.dropWaiting(chatIds, [TURN_WORKFLOW], automationRequest);
 					}),
 				),
 			),
@@ -321,10 +321,11 @@ export const controlsLayer = processLayer(Layer.effect(Controls, makeControls)).
 /** Re-sends cancels lost between their commit and their signal (see `resendLostCancels`). */
 export { cancelSweepLayer, resendLostCancels } from "./cancel-sweep.ts";
 
-/**
- * busyIn reports, as a condition for a query, whether a bot's turn in the
- * chat `chatId` is running or waiting to start.
- */
+/** Whether an automation's turns still have work in the chat's lanes. */
+export const automationBusyIn = (chatId: SQLWrapper) =>
+	holdsRequest(chatId, TURN_WORKFLOW, automationRequest);
+
+/** busyIn reports whether a bot's turn in the chat is running or waiting to start. */
 export const busyIn = (chatId: SQLWrapper) => laneBusy(chatId, [TURN_WORKFLOW]);
 
 /**
