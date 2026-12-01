@@ -1,10 +1,17 @@
-import { type UploadedAttachment, uploadedAttachmentSchema } from "@sugabots/contracts";
+import {
+	attachmentNameSchema,
+	mediaTypeSchema,
+	type UploadedAttachment,
+	uploadedAttachmentSchema,
+} from "@sugabots/contracts";
 import { userText } from "@sugabots/errors";
 import { failureForStatus, failureFromResponse } from "@sugabots/sdk";
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { client } from "@/api.ts";
 
 const decodeUploadedAttachment = Schema.decodeUnknownSync(uploadedAttachmentSchema);
+const decodeAttachmentName = Schema.decodeUnknownOption(attachmentNameSchema);
+const decodeMediaType = Schema.decodeUnknownOption(mediaTypeSchema);
 
 /** An upload that never got an answer from the API: the connection dropped, or it was stopped. */
 // biome-ignore lint/plugin/errors-implement-domain-error: Browser transport signal from XMLHttpRequest.
@@ -89,20 +96,16 @@ export function removeChatFile(chatId: string, fileId: string): void {
 
 /**
  * The address to upload `file` to, or nothing when its name breaks the API's
- * rules. The URL is checked against those rules as it is built. A media type
- * the API won't take is left out, as is a missing one, so the API works the
- * type out from the name.
+ * rules. Its name and type are read as the API reads them, trimmed, before
+ * the URL is built. A media type the API won't take is left out, as is a
+ * missing one, so the API works the type out from the name.
  */
 function buildUploadUrl(chatId: string, file: File): string | undefined {
-	const build = (query: { name: string; type?: string }) => {
-		try {
-			return client.urls.chatFiles.uploadFile({ params: { chatId }, query });
-		} catch {
-			return undefined;
-		}
-	};
-	return (
-		(file.type ? build({ name: file.name, type: file.type }) : undefined) ??
-		build({ name: file.name })
-	);
+	const name = Option.getOrUndefined(decodeAttachmentName(file.name));
+	if (name === undefined) return undefined;
+	const type = Option.getOrUndefined(decodeMediaType(file.type));
+	return client.urls.chatFiles.uploadFile({
+		params: { chatId },
+		query: type === undefined ? { name } : { name, type },
+	});
 }
