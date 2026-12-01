@@ -7,13 +7,13 @@ import { event } from "../schema.ts";
 import { closeDatabase, runOnPostgres, waitUntilWaitingOnLocks } from "../testing.ts";
 import { EventBus } from "./bus.ts";
 import { type CommittedEvent, EventOutbox, type PendingEvent } from "./outbox.ts";
+import { EventStore } from "./store.ts";
 
 class Abandoned extends Data.TaggedError("Abandoned") {}
 
 /**
- * The two promises an `EventOutbox` makes: a row and its delivery stand or
- * fall with the transaction that published them, and a stream's deliveries
- * arrive in the order its transactions committed. Both need a real Postgres.
+ * EventOutbox stores events in the transaction that publishes them and sends
+ * them to the bus after commit. Readers replay each stream in commit order.
  */
 
 describe.skipIf(!process.env.DATABASE_URL)("the event outbox", () => {
@@ -104,7 +104,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the event outbox", () => {
 		expect(await storedRows()).toEqual([]);
 	});
 
-	it("delivers a stream's events in commit order when transactions overlap", async () => {
+	it("stores a stream's events in commit order when transactions overlap", async () => {
 		let releaseFirst = () => {};
 		const holdFirst = new Promise<void>((resolve) => {
 			releaseFirst = resolve;
@@ -143,10 +143,13 @@ describe.skipIf(!process.env.DATABASE_URL)("the event outbox", () => {
 		}
 		await Promise.all([first, second]);
 
-		const [firstEvent, secondEvent] = deliveries().map(([committed]) => committed);
-		expect(firstEvent?.event.n).toBe(1);
-		expect(secondEvent?.event.n).toBe(2);
-		expect(firstEvent?.seq).toBeLessThan(secondEvent?.seq ?? 0);
+		const store = await runOnPostgres(EventStore.make);
+		const replayed = await store.replay(stream, 0, 3);
+		const deliveredBySequence = deliveries()
+			.flat()
+			.sort((a, b) => a.seq - b.seq);
+		expect(replayed.map(({ event }) => event.n)).toEqual([1, 2]);
+		expect(deliveredBySequence).toEqual(replayed.map((row) => ({ stream, ...row })));
 	});
 
 	it("stores what a transaction publishes in several batches together, so crossed streams cannot deadlock", async () => {

@@ -214,8 +214,8 @@ describe("a document being edited live", () => {
 
 		api.send({ fileId: FILE_ID, ask: "rewrite" });
 
-		await waitFor(() => expect(screen.getByText("Ship on Monday.")).toBeDefined());
-		expect(screen.getByRole("img", { name: "Planner" })).toBeDefined();
+		expect(await screen.findByText("Ship on Monday.")).toBeDefined();
+		expect(await screen.findByRole("img", { name: "Planner" })).toBeDefined();
 	});
 
 	it.each(["another file", "version history"])(

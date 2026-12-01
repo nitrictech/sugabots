@@ -12,9 +12,9 @@ export const fileActionClass =
 
 /** A format a written file can be exported as, one of Export's menu items. */
 export interface ExportOption {
-	/** What the file is, such as "Markdown". */
+	/** What the file is, such as "Word". */
 	label: string;
-	/** What the member gets, such as "Plain-text .md file". */
+	/** What the member gets, such as "Editable .docx document". */
 	description: string;
 	Icon: LucideIcon;
 	/** Undefined while this format is unavailable. */

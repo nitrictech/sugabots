@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { posix } from "node:path";
 import { applySuggestions } from "@handlewithcare/prosemirror-suggest-changes";
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from "@hocuspocus/provider";
 import {
@@ -24,6 +25,10 @@ import { EditorState } from "@tiptap/pm/state";
 import { prosemirrorToYXmlFragment, yXmlFragmentToProseMirrorRootNode } from "@tiptap/y-tiptap";
 import { eq, sql } from "drizzle-orm";
 import { Effect, Exit, Scope, Stream } from "effect";
+import JSZip from "jszip";
+import { DOMParser } from "linkedom";
+import mammoth from "mammoth";
+import { extractImages, extractText, getDocumentProxy } from "unpdf";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { applyUpdate, Doc, encodeStateAsUpdate, XmlElement, type XmlFragment, XmlText } from "yjs";
 import {
@@ -499,6 +504,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		const made = await seed(paragraph);
 		const kim = await kimJoins(made.id);
 		await askFromInside(kim, triggerMessageId);
+		const who = await signedIn(editorId);
 		const picture = await uploadPicture();
 		const edit = await allowedChange("files.edit", {
 			fileId: made.id,
@@ -530,7 +536,100 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		expect(await botReads(made.id)).toMatchObject({ version: 1, content: paragraph });
 		added.removeAttribute("suggestion");
 		await reachedServer(kim);
-		expect((await botReads(made.id)).content).toContain(address);
+		const word = await registry.call(who, "files.downloadWord", { fileId: made.id });
+		const zip = await JSZip.loadAsync(word.bytes);
+		const [embedded] = zip.file(/^word\/media\/.*\.png$/);
+		expect(await embedded?.async("nodebuffer")).toEqual(LAUNCH_PNG);
+		kim.destroy();
+	});
+
+	it("limits simultaneous exports across formats before taking another snapshot, and releases a cancelled request's place", async () => {
+		const made = await seed("Launch plan.");
+		const viewer = await signedIn(viewerId);
+		const input = { fileId: made.id };
+		const snapshot = vi
+			.spyOn(registry.liveDocuments, "documentAsShown")
+			.mockReturnValueOnce(Effect.never)
+			.mockReturnValueOnce(Effect.never);
+		const word = new AbortController();
+		const pdf = new AbortController();
+		const first = runOnPostgres(
+			registry.operations["files.downloadWord"](viewer, input, { kind: "request" }),
+			{ signal: word.signal },
+		);
+		const second = runOnPostgres(
+			registry.operations["files.downloadPdf"](viewer, input, { kind: "request" }),
+			{ signal: pdf.signal },
+		);
+		const pending = Promise.allSettled([first, second]);
+		try {
+			await until(() => snapshot.mock.calls.length === 2);
+			await expect(registry.call(viewer, "files.downloadPdf", input)).rejects.toMatchObject({
+				_tag: "FileExportBusy",
+			});
+			expect(snapshot).toHaveBeenCalledTimes(2);
+			word.abort();
+			await expect(first).rejects.toBeDefined();
+			const next = await registry.call(viewer, "files.downloadWord", input);
+			expect(next.name).toBe("Launch plan.docx");
+		} finally {
+			word.abort();
+			pdf.abort();
+			await pending;
+			snapshot.mockRestore();
+		}
+	});
+
+	it("lets a viewer save the live edits to Word and PDF while a suggested change is pending", {
+		timeout: 30_000,
+	}, async () => {
+		const rows = Array.from({ length: 40 }, (_, index) => `| Task ${index + 1} | Scheduled |`);
+		const made = await seed(
+			["Ship on Friday.\n", "| Task | Status |", "| --- | --- |", ...rows].join("\n"),
+		);
+		const { address } = await registry.call(await signedIn(editorId), "files.keepImage", {
+			fileId: made.id,
+			type: "image/png",
+			content: Stream.make(LAUNCH_PNG),
+		});
+		const kim = await kimJoins(made.id);
+		const blocks = kim.document.getXmlFragment("default");
+		firstTextOf(blocks).insert(0, "Kim's plan: ");
+		const picture = new XmlElement("image");
+		picture.setAttribute("src", address);
+		picture.setAttribute("alt", "Launch photo");
+		(blocks.get(0) as XmlElement).push([picture]);
+		await reachedServer(kim);
+		await askFromInside(kim, triggerMessageId);
+		const change = await (
+			await allowedChange("files.edit", {
+				fileId: made.id,
+				baseVersion: 1,
+				oldText: "Friday",
+				newText: "Monday",
+			})
+		)();
+		expect(change.status).toBe("suggested");
+
+		const viewer = await signedIn(viewerId);
+		const word = await registry.call(viewer, "files.downloadWord", { fileId: made.id });
+		const pdf = await registry.call(viewer, "files.downloadPdf", { fileId: made.id });
+
+		const { value } = await mammoth.extractRawText({ buffer: Buffer.from(word.bytes) });
+		expect(value.trim()).toMatch(/^Kim's plan: Ship on Friday\./);
+		expect(value).not.toContain("Monday");
+		expect(word.name).toBe("Launch plan.docx");
+		expect(pdf).toMatchObject({ name: "Launch plan.pdf", contentType: "application/pdf" });
+		const downloaded = await getDocumentProxy(pdf.bytes.slice());
+		const { text } = await extractText(downloaded);
+		expect(text.length).toBeGreaterThan(1);
+		expect(text[0]).toContain("Kim's plan: Ship on Friday.");
+		expect(text.join(" ")).not.toContain("Monday");
+		expect(text.at(-1)).toContain("Task 40");
+		expect(await extractImages(downloaded, 1)).toHaveLength(1);
+		await expect(
+			registry.call(await signedIn(outsiderId), "files.downloadPdf", { fileId: made.id }),
+		).rejects.toMatchObject({ _tag: "ResourceHidden" });
 		kim.destroy();
 	});
 
@@ -716,6 +815,9 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		});
 
 		expect(read.content).toBe("Ship on Friday.");
+		await expect(
+			registry.call(await signedIn(viewerId), "files.downloadWord", { fileId: made.id }),
+		).rejects.toMatchObject({ _tag: "LiveDocumentUnreadable", reason: "partlyReadable" });
 		await expect(edit()).rejects.toMatchObject({
 			_tag: "LiveDocumentUnreadable",
 			reason: "partlyReadable",
@@ -1639,7 +1741,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			},
 		);
 
-		it("keeps a posted picture in the deck after accepting a replacement of just its paragraph", async () => {
+		it("keeps a posted picture in PowerPoint after accepting a replacement of just its paragraph", async () => {
 			const { fileId, kim, shared, image, edit } = await openDeckForPictureEdit();
 			await attachToRequest(image.imageAttachment);
 			const replacement = `<p>${JSON.stringify([image]).replaceAll("&", "&amp;")}</p>`;
@@ -1658,6 +1760,22 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			).toBe(true);
 			await reachedServer(kim);
 			expect((await botReads(fileId)).content).toContain(address);
+			const deck = await registry.call(await signedIn(editorId), "files.downloadPowerPoint", {
+				fileId: fileId,
+			});
+			const zip = await JSZip.loadAsync(deck.bytes);
+			const xml = async (part: string) =>
+				new DOMParser().parseFromString((await zip.file(part)?.async("string")) ?? "", "text/xml");
+			const slide = await xml("ppt/slides/slide1.xml");
+			const picture = slide.getElementsByTagName("p:pic")[0];
+			const embed = picture?.getElementsByTagName("a:blip")[0]?.getAttribute("r:embed");
+			expect(embed).toBeTruthy();
+			const relationships = await xml("ppt/slides/_rels/slide1.xml.rels");
+			const target = relationships
+				.querySelector(`Relationship[Id="${embed}"]`)
+				?.getAttribute("Target");
+			const media = target ? zip.file(posix.resolve("/ppt/slides", target).slice(1)) : undefined;
+			expect(await media?.async("nodebuffer")).toEqual(LAUNCH_PNG);
 		});
 
 		it("writes a bot's edit to a deck into its live document, keeping the version as the live deck's text", async () => {
@@ -1812,6 +1930,11 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 				_tag: "LiveDocumentUnreadable",
 				reason: "partlyReadable",
 			});
+			for (const operation of ["files.downloadPdf", "files.downloadPowerPoint"] as const) {
+				await expect(
+					registry.call(await signedIn(viewerId), operation, { fileId: made.id }),
+				).rejects.toMatchObject({ _tag: "LiveDocumentUnreadable", reason: "partlyReadable" });
+			}
 			expect(body.toArray().map((block) => (block as XmlElement).nodeName)).toEqual([
 				"slideBox",
 				"slideBox",
@@ -1820,7 +1943,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			kim.destroy();
 		});
 
-		it("refuses to read or edit a live deck holding what no deck can, as a document's paragraph", async () => {
+		it("neither reads, writes nor saves a live deck holding what no deck can, as a document's paragraph", async () => {
 			const made = await seedDeck(LAUNCH_REVIEW);
 			const kim = await kimJoinsDeck(made.id);
 			const paragraph = new XmlElement("paragraph");
@@ -1837,6 +1960,9 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 				newText: "Monday",
 			});
 			await expect(edit()).rejects.toMatchObject(notADeck);
+			await expect(
+				registry.call(await signedIn(viewerId), "files.downloadPowerPoint", { fileId: made.id }),
+			).rejects.toMatchObject(notADeck);
 			expect(kim.document.getXmlFragment("default").length).toBe(3);
 			kim.destroy();
 		});
@@ -1849,6 +1975,59 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			await expect(joinFrom(await signedIn(editorId), made.id, DECK_EDITOR)).rejects.toMatchObject(
 				unreadable,
 			);
+			await expect(
+				registry.call(await signedIn(viewerId), "files.downloadPdf", { fileId: made.id }),
+			).rejects.toMatchObject(unreadable);
+		});
+
+		it("saves a deck as members see it now as a PowerPoint file and a PDF, a slide and a page for each of its slides", async () => {
+			const made = await seedDeck(LAUNCH_REVIEW);
+			const kim = await kimJoinsDeck(made.id);
+			await (
+				await allowedChange("files.write", {
+					fileId: made.id,
+					baseVersion: 1,
+					content: [LAUNCH_REVIEW, slideOf("section", ["title", "<h2>Next steps</h2>"])].join("\n"),
+				})
+			)();
+			const lee = await signedIn(viewerId);
+
+			const powerPoint = await registry.call(lee, "files.downloadPowerPoint", { fileId: made.id });
+			const pdf = await registry.call(lee, "files.downloadPdf", { fileId: made.id });
+
+			expect(powerPoint).toMatchObject({
+				name: "Launch review.pptx",
+				contentType: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+			});
+			const slides = Object.keys((await JSZip.loadAsync(powerPoint.bytes)).files).filter((name) =>
+				/^ppt\/slides\/slide\d+\.xml$/.test(name),
+			);
+			expect(slides.sort()).toEqual([
+				"ppt/slides/slide1.xml",
+				"ppt/slides/slide2.xml",
+				"ppt/slides/slide3.xml",
+			]);
+			expect(pdf).toMatchObject({ name: "Launch review.pdf", contentType: "application/pdf" });
+			expect((await getDocumentProxy(pdf.bytes.slice())).numPages).toBe(3);
+			kim.destroy();
+		});
+
+		it("hides downloads for unsupported file kinds", async () => {
+			const plan = await seed("Ship on Friday.");
+			const deck = await seedDeck(LAUNCH_REVIEW);
+			const page = await seed("<p>Ship on Friday.</p>", "html");
+			const lee = await signedIn(viewerId);
+			const hidden = { _tag: "ResourceHidden" };
+
+			await expect(
+				registry.call(lee, "files.downloadPowerPoint", { fileId: plan.id }),
+			).rejects.toMatchObject(hidden);
+			await expect(
+				registry.call(lee, "files.downloadPdf", { fileId: page.id }),
+			).rejects.toMatchObject(hidden);
+			await expect(
+				registry.call(lee, "files.downloadWord", { fileId: deck.id }),
+			).rejects.toMatchObject(hidden);
 		});
 
 		it.each([

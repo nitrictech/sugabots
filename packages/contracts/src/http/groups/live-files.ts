@@ -2,7 +2,14 @@ import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/unstable/httpapi";
 import { FILE_IMAGE_PATH, fileImageTypeSchema } from "../../files.ts";
 import { uuidOrStringSchema } from "../../uuid.ts";
-import { BadRequest, Conflict, Forbidden, NotFound, PayloadTooLarge } from "../errors.ts";
+import {
+	BadRequest,
+	Conflict,
+	Forbidden,
+	NotFound,
+	PayloadTooLarge,
+	ServiceUnavailable,
+} from "../errors.ts";
 import { Session } from "../middleware.ts";
 import { ServedOperation } from "../served.ts";
 
@@ -10,7 +17,9 @@ import { ServedOperation } from "../served.ts";
 const aLiveFile = { fileId: uuidOrStringSchema };
 
 /**
- * Images kept in a file members edit live. These endpoints take and serve raw image bytes.
+ * A file members edit live as bytes: the images it keeps, going in and
+ * coming out, and the files it downloads as. Written by hand, because the
+ * bytes are the request's body or the response's, not JSON.
  */
 export class LiveFilesApi extends HttpApiGroup.make("liveFiles")
 	.add(
@@ -35,5 +44,26 @@ export class LiveFilesApi extends HttpApiGroup.make("liveFiles")
 			success: HttpApiSchema.StreamUint8Array(),
 			error: [NotFound, Forbidden],
 		}).annotate(ServedOperation, "files.image"),
+		/** A markdown file as a Word file, to save, named after its title. */
+		HttpApiEndpoint.get("downloadWord", "/files/:fileId/word", {
+			params: aLiveFile,
+			success: HttpApiSchema.StreamUint8Array(),
+			error: [NotFound, Forbidden, Conflict, ServiceUnavailable],
+		}).annotate(ServedOperation, "files.downloadWord"),
+		/**
+		 * A deck as a PowerPoint file, to save, named after its title. A deck that
+		 * can't be read is a conflict: the deck stands in the way, not the request.
+		 */
+		HttpApiEndpoint.get("downloadPowerPoint", "/files/:fileId/powerpoint", {
+			params: aLiveFile,
+			success: HttpApiSchema.StreamUint8Array(),
+			error: [NotFound, Forbidden, Conflict, ServiceUnavailable],
+		}).annotate(ServedOperation, "files.downloadPowerPoint"),
+		/** A document or deck as a PDF named after its title. A deck gets one page per slide. */
+		HttpApiEndpoint.get("downloadPdf", "/files/:fileId/pdf", {
+			params: aLiveFile,
+			success: HttpApiSchema.StreamUint8Array(),
+			error: [NotFound, Forbidden, Conflict, ServiceUnavailable],
+		}).annotate(ServedOperation, "files.downloadPdf"),
 	)
 	.middleware(Session) {}

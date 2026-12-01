@@ -13,6 +13,7 @@ import {
 	DeckHtmlUnreadable,
 	FileContentTooLarge,
 	FileEditTextUnmatched,
+	FileExportBusy,
 	FileImageNotFound,
 	FileImageNotOfType,
 	FileImagesFull,
@@ -22,6 +23,7 @@ import {
 	LiveDocumentUnreadable,
 	LiveEditorRefused,
 	SuggestionBlocked,
+	WordExportFailed,
 } from "../errors/files.ts";
 import {
 	ActionForbidden,
@@ -151,6 +153,32 @@ const joinedEditorSchema = Schema.Struct({
 		{ title: "LiveDocumentReceiver" },
 	),
 });
+
+/**
+ * A file made from one members edit live, for a member to save: its name,
+ * the file's title with its format's extension, its media type and its bytes.
+ */
+const downloadSchema = Schema.Struct({
+	name: Schema.String,
+	contentType: Schema.String,
+	bytes: Schema.Uint8Array,
+});
+
+/** Downloading requires access to the file and a complete reading of its live content or last version. */
+const liveFileDownloadErrors = [
+	FileExportBusy,
+	ResourceHidden,
+	BotCannotReach,
+	LiveDocumentUnreadable,
+	DeckHtmlUnreadable,
+] as const;
+
+/** Held back: bytes for a member's browser, where a bot reads the file's text instead. */
+const readByBotsAsText = <const What extends string>(what: What) =>
+	({
+		kind: "heldBack",
+		reason: `It is ${what}, for a member's browser; a bot reads a file's text with file_read.`,
+	}) as const;
 
 export const filesContracts = {
 	"files.create": OperationContract.make("files.create", {
@@ -368,10 +396,52 @@ export const filesContracts = {
 			kind: "ownEndpoint",
 			reason: "It answers with the image's bytes, under the image's own media type.",
 		},
-		botLoop: {
-			kind: "heldBack",
-			reason:
-				"It is an image's bytes, for a member's browser; a bot reads a file's text with file_read.",
+		botLoop: readByBotsAsText("an image's bytes"),
+	}),
+	"files.downloadWord": OperationContract.make("files.downloadWord", {
+		description:
+			"A markdown file as a Word file named after its title, holding what members see in it now and the images it keeps.",
+		input: aLiveFile,
+		output: downloadSchema,
+		errors: [
+			ResourceHidden,
+			BotCannotReach,
+			LiveDocumentUnreadable,
+			WordExportFailed,
+			FileExportBusy,
+		],
+		changes: false,
+		http: {
+			kind: "ownEndpoint",
+			reason: "It answers with the Word file's bytes, as a download named after the file's title.",
 		},
+		botLoop: readByBotsAsText("a Word file's bytes"),
+	}),
+	"files.downloadPowerPoint": OperationContract.make("files.downloadPowerPoint", {
+		description:
+			"A slide deck as a PowerPoint file named after its title, holding what members see in it now and the images it keeps.",
+		input: aLiveFile,
+		output: downloadSchema,
+		errors: liveFileDownloadErrors,
+		changes: false,
+		http: {
+			kind: "ownEndpoint",
+			reason:
+				"It answers with the PowerPoint file's bytes, as a download named after the file's title.",
+		},
+		botLoop: readByBotsAsText("a PowerPoint file's bytes"),
+	}),
+	"files.downloadPdf": OperationContract.make("files.downloadPdf", {
+		description:
+			"A document or slide deck as a PDF named after its title, with its current content and images, excluding pending suggestions. Each slide gets one page.",
+		input: aLiveFile,
+		output: downloadSchema,
+		errors: liveFileDownloadErrors,
+		changes: false,
+		http: {
+			kind: "ownEndpoint",
+			reason: "It answers with the PDF's bytes, as a download named after the file's title.",
+		},
+		botLoop: readByBotsAsText("a PDF's bytes"),
 	}),
 } as const;

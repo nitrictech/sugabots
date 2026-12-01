@@ -184,8 +184,9 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 		word: "thread",
 		// A web forum's, GitHub's comments on a pull request's code, and the old
 		// path under which upgraded computers kept files. Sent notifications keep their query key.
+		// Piscina names its pool size options minThreads and maxThreads.
 		otherMeanings:
-			/forum thread|review thread|reviewThreadId|\/workspace\/threads\b|\bthreadPage\b/g,
+			/forum thread|review thread|reviewThreadId|\/workspace\/threads\b|\bthreadPage\b|\b(?:min|max)Threads\b/g,
 	},
 	{ word: "conversation" },
 	{ word: "default bot" },
