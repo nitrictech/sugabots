@@ -598,9 +598,9 @@ describe("a bot's automations", () => {
 		client.api.automations.create.mockReturnValue(
 			Effect.succeed({ automation: webhook.automation, secrets: [] }),
 		);
-		await openPanel(webhook);
+		const { panel } = await openPanel(webhook);
 
-		fireEvent.click(await screen.findByRole("button", { name: "More for Morning brief" }));
+		fireEvent.click(within(panel).getByRole("button", { name: "More for Morning brief" }));
 		fireEvent.click(await screen.findByRole("menuitem", { name: "Duplicate" }));
 
 		await waitFor(() =>
