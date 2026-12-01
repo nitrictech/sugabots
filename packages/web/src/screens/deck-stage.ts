@@ -316,8 +316,8 @@ const TEXT_BOX_WORDS = "Add text";
  * an empty line, the image; in any other, on each empty line but those in a
  * table or code, what the box is for, a heading on a heading, and a quote in
  * a quote. In the title's box, the heading it starts with is the title, and a
- * line under it the subtitle. A box painted as a shape or a panel
- * may be empty by design, and says nothing.
+ * line under it the subtitle. A box painted as a shape or a panel, as one
+ * from a PowerPoint file, may be empty by design, and says nothing.
  */
 function emptyPartsOf(box: Node, start: number, attributes: BoxAttributes): EmptyPart[] {
 	const { role, fill, stroke, path } = attributes;

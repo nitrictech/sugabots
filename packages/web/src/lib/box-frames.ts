@@ -124,8 +124,8 @@ const startsWithin = (start: number, size: number, room: number) => ({
 
 /**
  * Where an edge or corner moved to `at` goes, kept between `least` and
- * `most`: to a line it snapped to exactly, which may be between pixels, and to a whole
- * pixel otherwise. Each is kept to
+ * `most`: to a line it snapped to exactly, which may be between pixels, as an
+ * imported box's edge may be, and to a whole pixel otherwise. Each is kept to
  * a hundredth of a pixel, so adding and taking away lengths leaves no
  * difference too small to see.
  */

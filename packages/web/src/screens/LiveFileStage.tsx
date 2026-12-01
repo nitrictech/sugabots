@@ -37,13 +37,13 @@ import { Button } from "@/ui/button.tsx";
 import { useToastActions } from "@/ui/toast.tsx";
 import { useFileDraftSubmissions } from "./edit-submissions.ts";
 import { FileChatPanel, MIN_FILE_CHAT_WIDTH_PX, useFileChatTypers } from "./FileChatPanel.tsx";
-import type { ExportOption } from "./FileExport.tsx";
-import { type Deletion, FileStageView } from "./Files.tsx";
+import { type Deletion, FileStageView, type OfficeFile } from "./Files.tsx";
 import type { FileChatPoint } from "./file-requests.ts";
 import { LiveDeck } from "./LiveDeck.tsx";
 import { LiveDocument } from "./LiveDocument.tsx";
 import {
 	type Editing,
+	type FileImport,
 	type JoinedDocument,
 	type LiveFile,
 	OutOfDateNotice,
@@ -252,6 +252,11 @@ export function LiveFileStageView({
 	useChatEvents(panelChatId === besideChat?.id ? undefined : panelChatId);
 	const typers = useFileChatTypers({ chatId: panelChatId, botId: panelBot?.id, memberId: as.id });
 	// A function kept in state is set with one that returns it, or React would call it.
+	const [importFile, setImportFile] = useState<FileImport>();
+	const onImport = useCallback(
+		(importer: FileImport | undefined) => setImportFile(() => importer),
+		[],
+	);
 	const [present, setPresent] = useState<Present>();
 	const onPresent = useCallback(
 		(presenter: Present | undefined) => setPresent(() => presenter),
@@ -365,6 +370,7 @@ export function LiveFileStageView({
 										? undefined
 										: { ...bot, botsTyping: typers.filter(({ kind }) => kind === "bot") }
 								}
+								onImport={onImport}
 								onPresent={onPresent}
 								presenceSlot={presenceSlot}
 								statusSlot={statusSlot}
@@ -395,7 +401,10 @@ export function LiveFileStageView({
 				status: <span ref={setStatusSlot} className="max-md:hidden" />,
 				// A recovering editor still holds the edits the server refused.
 				readForExport: live.state === "open" ? readForExport : undefined,
-				exports: LIVE_EXPORTS[file.kind](file.id),
+				officeFile: OFFICE_FILES[file.kind](
+					file.id,
+					live.state === "open" ? importFile : undefined,
+				),
 				present,
 			}}
 		/>
@@ -438,23 +447,37 @@ const pdfExport = (fileId: string) => ({
 	onSave: () => downloadPdf(fileId),
 });
 
-const LIVE_EXPORTS: Record<LiveFileKind, (fileId: string) => readonly ExportOption[]> = {
-	markdown: (fileId) => [
-		{
-			label: "Word",
-			description: "Editable .docx document",
-			Icon: FileType,
-			onSave: () => downloadWord(fileId),
-		},
-		pdfExport(fileId),
-	],
-	slides: (fileId) => [
-		{
-			label: "PowerPoint",
-			description: "Editable .pptx presentation",
-			Icon: Presentation,
-			onSave: () => downloadPowerPoint(fileId),
-		},
-		pdfExport(fileId),
-	],
+/** Each kind's office file, saved as and imported from, for the file `fileId`. */
+const OFFICE_FILES: Record<
+	LiveFileKind,
+	(fileId: string, onImport: FileImport | undefined) => OfficeFile
+> = {
+	markdown: (fileId, onImport) => ({
+		exports: [
+			{
+				label: "Word",
+				description: "Editable .docx document",
+				Icon: FileType,
+				onSave: () => downloadWord(fileId),
+			},
+			pdfExport(fileId),
+		],
+		importLabel: "Import from Word (.docx)",
+		accept: ".docx",
+		onImport,
+	}),
+	slides: (fileId, onImport) => ({
+		exports: [
+			{
+				label: "PowerPoint",
+				description: "Editable .pptx presentation",
+				Icon: Presentation,
+				onSave: () => downloadPowerPoint(fileId),
+			},
+			pdfExport(fileId),
+		],
+		importLabel: "Import from PowerPoint (.pptx)",
+		accept: ".pptx",
+		onImport,
+	}),
 };

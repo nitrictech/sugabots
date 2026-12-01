@@ -1431,7 +1431,7 @@
 
 /*
  * A box for nothing in particular, as a text box added by hand, and any box
- * on a slide of no layout: its blocks nearer
+ * on a slide of no layout, as one from a PowerPoint file: its blocks nearer
  * each other, as a presentation app spaces a text box's paragraphs, and a
  * table's cells in the first as tight as it sets them: PowerPoint's own cell
  * margins, a twentieth of an inch above and below and a tenth either side,
@@ -1448,8 +1448,9 @@
 
 /*
  * A box holding a picture alone, on a line of its own: the picture filling
- * it, whole, in its middle. On a slide of no layout the picture fills
- * the box to its edges, cropped to fit. A line of words in the box, as one
+ * it, whole, in its middle. On a slide of no layout, as one from a
+ * PowerPoint file, the picture fills the box to its edges, cut where it must
+ * be, as a cropped picture is there. A line of words in the box, as one
  * typed there, or moved there by a new layout, is a line like any other.
  */
 :is(.live-deck, .slide-drawing)

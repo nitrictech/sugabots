@@ -215,7 +215,7 @@ export const SLIDE_TEMPLATES = {
 		}),
 	],
 	table: [placed("title", TOP_TITLE), placed("table", UNDER_TOP_TITLE)],
-	/** Nothing, for a slide whose boxes go wherever they are put. */
+	/** Nothing, for a slide whose boxes go wherever they are put, as one imported from a file. */
 	blank: [],
 } as const satisfies Record<SlideLayout, readonly TemplateBox[]>;
 
