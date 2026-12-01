@@ -1,6 +1,7 @@
 import {
 	type ListedWrittenFile,
 	type Message,
+	type Run,
 	type StreamEvent,
 	streamEvent,
 } from "@sugabots/contracts";
@@ -551,26 +552,59 @@ export const FailingAutomation = meta.story({
 	},
 });
 
-/**
- * A failed run opened from its notification: the automation's feed, scrolled
- * to that run and pointed out, with the composer at its foot as in any chat.
- */
+/** A notification opens the failed run's chat, where a member can ask what happened. */
 export const RunOpenedFromNotification = meta.story({
 	beforeEach({ msw }) {
-		msw.use(...failingAutomationHandlers());
+		const chatId = failingAutomation.runs[0] as string;
+		const details = storyChatDetails(growthDesk);
+		const at = "2026-09-17T06:00:00.000Z";
+		const run: Run = {
+			id: "0199a3a0-0000-7000-8000-0000000003b5",
+			automationId: failingAutomation.id,
+			workspaceId: details.chat.workspaceId,
+			botId: growthDesk.id,
+			chatId,
+			rootChatId: failingAutomation.feed,
+			automationName: "Overnight outbound",
+			instructions: "Check overnight outbound mail.",
+			trigger: { kind: "routine", scheduledAt: at, acceptedAt: at },
+			state: "failed",
+			error: "Gmail refused the connection: the token has expired.",
+			posted: false,
+			acceptedAt: at,
+			startedAt: at,
+			finishedAt: at,
+		};
+		msw.use(
+			http.get(`${API}/chats/${chatId}`, () =>
+				HttpResponse.json({
+					...details,
+					chat: {
+						...details.chat,
+						id: chatId,
+						rootChatId: run.rootChatId,
+						kind: "run",
+						title: run.automationName,
+					},
+					automationRun: run,
+				}),
+			),
+			http.get(`${API}/chats/${chatId}/messages`, () =>
+				HttpResponse.json({ items: [], nextCursor: null }),
+			),
+			...appHandlers(),
+		);
 	},
-	render: () => (
-		<StoryApp
-			path={`/${storyWorkspace.slug}/bots/${growthDesk.handle}/chats/${failingAutomation.feed}?runChat=${failingAutomation.runs[0]}`}
-		/>
-	),
-	play: async ({ canvas }) => {
-		const log = await canvas.findByRole("log", { name: "Chat messages" });
-		const [opened] = await within(log).findAllByRole("article", { name: /: Failed$/ });
-		await waitFor(() => expect(opened).toHaveFocus());
+	render: () => <StoryApp path={`/${storyWorkspace.slug}/chats/${failingAutomation.runs[0]}`} />,
+	play: async ({ canvas, userEvent }) => {
 		await expect(
-			canvas.getByLabelText(`Message ${growthDesk.name} about this automation`),
+			await canvas.findByText("Gmail refused the connection: the token has expired."),
 		).toBeVisible();
+		await expect(
+			await canvas.findByRole("textbox", { name: `Message ${growthDesk.name} about this run` }),
+		).toBeVisible();
+		await userEvent.click(canvas.getByText("Run instructions"));
+		await expect(canvas.getByText("Check overnight outbound mail.")).toBeVisible();
 	},
 });
 

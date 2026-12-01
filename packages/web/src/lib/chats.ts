@@ -17,6 +17,7 @@ import {
 	type MessageReplyTo,
 	type NewMessage,
 	type Project,
+	type Run,
 	type StartedChat,
 } from "@sugabots/contracts";
 import {
@@ -204,24 +205,6 @@ function useMarkChatRead(chatId: string | undefined) {
 }
 
 /**
- * Marks an automation run read, by its own chat `runChatId`, while the window
- * has focus and `isInView` reports the run is visible. Checks when
- * `runChatId` is first given and each time the window gains focus.
- */
-export function useMarkRunReadWhileSeen(runChatId: string | undefined, isInView: () => boolean) {
-	const queries = useQueryClient();
-	const workspaceId = useWorkspace().workspace?.id;
-	const { mutate } = useMutation({
-		mutationFn: (chatId: string) =>
-			Effect.runPromise(client.api.chats.markNestedChatRead({ params: { chatId } })),
-		onSuccess: () => refreshListsAndAttention(queries, workspaceId),
-	});
-	useWhileFocused(runChatId, () => {
-		if (runChatId && isInView()) mutate(runChatId);
-	});
-}
-
-/**
  * Marks the chat read while the member can see `newest`, its latest item: the
  * window has focus and `latestInView` holds. Checks when it opens, when
  * `newest` arrives or finishes, when `latestInView` turns true, and when the
@@ -234,9 +217,13 @@ export function useMarkReadWhileSeen(
 	chatId: string | undefined,
 	newest: ChatMessageItem | undefined,
 	latestInView: boolean,
+	runState?: Run["state"],
 ) {
 	const { mutate } = useMarkChatRead(chatId);
-	const seen = chatId && newest && latestInView ? `${chatId}:${readRevision(newest)}` : undefined;
+	const seen =
+		chatId && newest && latestInView
+			? `${chatId}:${readRevision(newest)}:${runState ?? ""}`
+			: undefined;
 	useWhileFocused(seen, () => mutate());
 }
 
@@ -362,11 +349,12 @@ function useChatInProject(
 		...chatQuery(chatId),
 		enabled: chatId !== undefined && list.isSuccess && !listed,
 	});
-	const unlistedKind = unlisted.data?.chat?.kind;
+	const unlistedChat = unlisted.data?.chat;
 	const inProject =
 		listed ||
-		((unlistedKind === "project_chat" || unlistedKind === "automation_feed") &&
-			unlisted.data?.chat?.projectId === projectId);
+		(unlistedChat !== undefined &&
+			unlistedChat.kind !== "system_chat" &&
+			unlistedChat.projectId === projectId);
 	return {
 		inProject,
 		isPending: list.isPending || (list.isSuccess && !listed && unlisted.isPending),
@@ -414,7 +402,7 @@ export function prefetchChat(queries: QueryClient, chatId: string, target?: Chat
 	void queries.prefetchQuery(chatQuery(chatId));
 }
 
-type ChatPageTarget = { message: string } | { runChat: string };
+type ChatPageTarget = { message: string };
 
 /** The chat's pages, newest page first, starting at a linked item or at the latest. */
 function chatMessagesQuery(chatId: string | undefined, target?: ChatPageTarget) {

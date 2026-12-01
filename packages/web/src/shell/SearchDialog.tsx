@@ -684,7 +684,7 @@ function resultGroups(
 							label: said.automationName,
 							detail: [runDay(said.at), earlierRuns(said)],
 							icon: <Zap />,
-							does: { kind: "chat", chatId: said.chatId, search: { runChat: said.runChatId } },
+							does: { kind: "chat", chatId: said.runChatId },
 						},
 					];
 				}

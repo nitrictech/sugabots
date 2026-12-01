@@ -1,5 +1,4 @@
 import type { ChatStatus, ListedChat, Participant, Run } from "@sugabots/contracts";
-import { useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
 import {
 	Check,
@@ -69,8 +68,6 @@ export function OwnerWork({
 }) {
 	const memberId = useSession().member?.id;
 	const searching = search.trim() !== "";
-	// The run its feed is open at, marked in the list.
-	const runInView = useSearch({ strict: false, select: (params) => params.runChat });
 	// Nothing until the chats are in, rather than No chats yet, or runs the chats would push down.
 	if (work.chatsPending) return <div className="flex min-h-0 flex-1 flex-col" />;
 	const { chats, runs } = work;
@@ -127,11 +124,7 @@ export function OwnerWork({
 					>
 						{(run) => (
 							<li key={run.id}>
-								<RunEntry
-									run={run}
-									owner={owner}
-									selected={run.rootChatId === selectedChatId && run.chatId === runInView}
-								/>
+								<RunEntry run={run} owner={owner} selected={run.chatId === selectedChatId} />
 							</li>
 						)}
 					</WorkSection>
@@ -499,7 +492,7 @@ function ResolvedEntry({
 
 /**
  * One run of the automations: how it went and when, and its automation's
- * name. It opens its automation's feed at the run.
+ * name. It opens the run's chat.
  */
 function RunEntry({ run, owner, selected }: { run: Run; owner: ResourceOwner; selected: boolean }) {
 	const hideSidebar = useHideSidebar();
@@ -507,7 +500,7 @@ function RunEntry({ run, owner, selected }: { run: Run; owner: ResourceOwner; se
 	return (
 		<OwnerLink
 			owner={owner}
-			to={{ page: "chat", chatId: run.rootChatId, runChat: run.chatId }}
+			to={{ page: "chat", chatId: run.chatId }}
 			aria-current={selected ? "page" : undefined}
 			onDoubleClick={hideSidebar}
 			className={cn(

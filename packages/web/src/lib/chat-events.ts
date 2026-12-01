@@ -540,6 +540,7 @@ async function applyWorkspaceEvent(
 	switch (update.type) {
 		case "chat.nested_chat_changed":
 			await Promise.all([
+				queries.invalidateQueries({ queryKey: ["chat", update.chatId] }),
 				queries.invalidateQueries({
 					queryKey: ["chat-messages", update.rootChatId],
 				}),

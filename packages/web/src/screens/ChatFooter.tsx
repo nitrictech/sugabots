@@ -70,7 +70,7 @@ export function ChatFooter({
 	return (
 		<div className="mx-auto w-full max-w-3xl shrink-0 px-4 max-md:pb-tab-bar md:px-5 md:pb-4">
 			<ChatComposer
-				label={composerLabel({ audience, automation: !!details.automation, chatName })}
+				label={composerLabel({ audience, chatKind: details.chat.kind, chatName })}
 				model={model && <ModelName modelId={model} />}
 				value={draft}
 				onValueChange={onDraftChange}
@@ -106,20 +106,21 @@ export function ChatFooter({
 /** What the composer is labelled: whom the message goes to. */
 function composerLabel({
 	audience,
-	automation,
+	chatKind,
 	chatName,
 }: {
 	audience: DraftAudience;
-	/** Whether the chat is an automation's feed. */
-	automation: boolean;
+	chatKind: ChatDetails["chat"]["kind"];
 	chatName: string;
 }): string {
 	if (audience.membersOnly && audience.mentions.length > 0) {
 		return `Message ${listNames(audience.mentions.map((member) => member.name))}`;
 	}
 	const { floor } = audience;
-	if (automation && floor.kind === "lead")
-		return `Message ${floor.lead.name} about this automation`;
+	if (floor.kind === "lead") {
+		if (chatKind === "automation_feed") return `Message ${floor.lead.name} about this automation`;
+		if (chatKind === "run") return `Message ${floor.lead.name} about this run`;
+	}
 	return `Message ${chatName}`;
 }
 

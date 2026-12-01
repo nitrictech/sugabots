@@ -2,6 +2,7 @@ import type { Bot, BotParticipant, ChatDetails, Project } from "@sugabots/contra
 import type { ChatLocation } from "@/lib/chats.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
+import { outcomeOf, RunStatus } from "./AutomationRun.tsx";
 import { leadOf } from "./chat-location.ts";
 
 /**
@@ -18,6 +19,24 @@ export function ChatIntro({
 	projectChatName: string;
 	details: ChatDetails;
 }) {
+	if (details.automationRun) {
+		const run = details.automationRun;
+		return (
+			<div className="flex flex-col items-start gap-1.5 px-5 pt-6 pb-4">
+				<h2 className="m-0 font-bold text-xl text-foreground leading-tight">
+					{details.chat.title}
+				</h2>
+				<RunStatus outcome={outcomeOf(run.state, run.posted)} />
+				{run.error && <p className="m-0 text-sm text-body-foreground">{run.error}</p>}
+				<details className="max-w-full text-sm text-body-foreground">
+					<summary className="focus-ring cursor-pointer rounded-sm text-muted-foreground">
+						Run instructions
+					</summary>
+					<p className="mt-2 mb-0 whitespace-pre-wrap wrap-anywhere">{run.instructions}</p>
+				</details>
+			</div>
+		);
+	}
 	if (details.chat.kind === "automation_feed") {
 		return <AutomationFeedIntro title={details.chat.title} lead={leadOf(chatLocation, details)} />;
 	}
