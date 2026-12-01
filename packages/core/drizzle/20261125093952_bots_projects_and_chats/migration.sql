@@ -1070,6 +1070,8 @@ END $$;--> statement-breakpoint
 UPDATE "bot" SET "name" = 'Summariser', "handle" = 'summariser'
 WHERE "system_bot_key" = 'summarise' AND "name" = 'Scribe' AND "handle" = 'scribe';--> statement-breakpoint
 -- The folders a computer's disk was last measured with name each home's bot as `botId`.
+-- Folders too slow to size were kept as null, and Postgres may test either
+-- condition below first, so neither may fail on null: an array's length would.
 UPDATE "computer" SET "disk_usage" = jsonb_set(
 	"disk_usage",
 	'{folders}',
@@ -1083,7 +1085,7 @@ UPDATE "computer" SET "disk_usage" = jsonb_set(
 		FROM jsonb_array_elements("disk_usage" -> 'folders') WITH ORDINALITY AS listed(folder, position)
 	)
 )
-WHERE jsonb_typeof("disk_usage" -> 'folders') = 'array' AND jsonb_array_length("disk_usage" -> 'folders') > 0;--> statement-breakpoint
+WHERE jsonb_typeof("disk_usage" -> 'folders') = 'array' AND "disk_usage" -> 'folders' <> '[]';--> statement-breakpoint
 -- ## Conversations by kind
 -- Each kind of conversation gets its own table, keyed by the conversation's id,
 -- holding what makes it that kind; `thread` becomes `conversation`, holding
