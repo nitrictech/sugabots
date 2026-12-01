@@ -34,6 +34,10 @@ export const approvalSettingsChangeSchema = Schema.Literals([
 	"fileDeleted",
 	"projectCannotBeJoined",
 	"toolSwitchedOff",
+	"noComputerProvider",
+	"computerUseChanged",
+	"computerTargetChanged",
+	"hostBlocked",
 ]);
 
 /** The approval was already decided or its call changed before it could be allowed. */
@@ -76,6 +80,14 @@ export class ToolApprovalConflict
 				return userText`This approval was closed because the project was deleted or can no longer be joined.`;
 			case "toolSwitchedOff":
 				return userText`This approval was closed because the tool is now off.`;
+			case "noComputerProvider":
+				return userText`This approval was closed because the workspace has no enabled computer provider.`;
+			case "computerTargetChanged":
+				return userText`This approval was closed because the computer the bot wanted to use changed.`;
+			case "computerUseChanged":
+				return userText`This approval was closed because the bot can no longer use the computer.`;
+			case "hostBlocked":
+				return userText`This approval was closed because the workspace now blocks the requested host.`;
 			default:
 				return userText`That tool approval has already been decided`;
 		}

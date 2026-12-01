@@ -19,6 +19,7 @@ import {
 } from "@sugabots/contracts/errors/connectors";
 import { and, eq } from "drizzle-orm";
 import { Context, DateTime, Effect, Layer } from "effect";
+import type { ComputerSignIn } from "../../../computers/computer-sign-in.ts";
 import { query, serviceOperations } from "../../../database/database.ts";
 import {
 	type ConnectorRow,
@@ -45,11 +46,10 @@ import { activityOf } from "./github-events.ts";
  * A project's GitHub app (see `github-app.ts`), installed on the account the
  * project works on: the repositories its bots work on there, read in its
  * computer and changed through the connector's tools, which are Sugabots'
- * own, and what happens there, which its app delivers. A project has at most
- * one, since its computer can be signed in to only one account at GitHub; a
- * bot's is its default project's. Each method an operation calls takes the
- * workspace and the project from its proof, and the connector it names only
- * from that project.
+ * own, and what happens there, which its app delivers. A computer signs in to one
+ * app, the one its project owns. A bot's app is its default project's. Each method an operation calls
+ * takes the workspace and project from its proof, and the connector it names
+ * only from that project.
  */
 export interface Interface {
 	/** What the connector's app reaches, to choose the project's repositories from. */
@@ -83,8 +83,10 @@ export interface Interface {
 		target: ReachesConnector<P, J, K>,
 		repository: string,
 	) => Effect.Effect<ConnectorRepositories, NotGitHubConnector>;
-	/** The project's GitHub app used to sign in its computer. */
+	/** The GitHub app owned by the project. */
 	readonly forProject: (project: Project) => Effect.Effect<Connected | undefined>;
+	/** Read-only Git sign-in for the project's computer. */
+	readonly signInComputer: (project: Project) => Effect.Effect<ComputerSignIn.Source | undefined>;
 	readonly forConnector: <P, K>(
 		reach: ReachesEnabledConnector<P, K>,
 	) => Effect.Effect<Connected | undefined>;
@@ -247,6 +249,33 @@ export const make = Effect.gen(function* () {
 
 		forProject: (project) =>
 			operation("forProject", Effect.map(gitHubConnectorForProject(project), connectedTo)),
+
+		signInComputer: (project) =>
+			operation(
+				"signInComputer",
+				Effect.gen(function* () {
+					const connected = connectedTo(yield* gitHubConnectorForProject(project));
+					if (!connected || connected.repositories.length === 0) {
+						return undefined;
+					}
+					return {
+						revision: `${connected.connector.id}/${connected.connector.configurationRevision}`,
+						load: connected
+							.computerSignIn()
+							.pipe(
+								Effect.catch((failure) =>
+									Effect.as(
+										Effect.logWarning(
+											"Couldn't get a read token for a project's GitHub app",
+											failure,
+										),
+										undefined,
+									),
+								),
+							),
+					};
+				}),
+			),
 
 		forConnector: (reach) =>
 			operation(

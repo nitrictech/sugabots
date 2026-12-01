@@ -178,9 +178,15 @@ export function inMemoryComputers(
 	let created = 0;
 	let creationHold: Effect.Effect<void> | undefined;
 	let labelledLookupHold: Effect.Effect<void> | undefined;
+	let networkUpdateHold: Effect.Effect<void> | undefined;
 	const openingHolds = new Map<Computers.ComputerId, Effect.Effect<void>>();
-	let answerCommand = (_computerId: Computers.ComputerId) => 0;
+	let answerCommand = (
+		_computerId: Computers.ComputerId,
+		_command: string,
+		_options: Computers.ExecOptions,
+	) => 0;
 	let destroyFailures = 0;
+	let networkFailures = 0;
 	const missing = (id: Computers.ComputerId) =>
 		new Computers.Missing({ provider: "opensandbox", computerId: id });
 	const unsupported = (call: string) => () =>
@@ -192,10 +198,10 @@ export function inMemoryComputers(
 		held: Map<Computers.ComputerId, Held>,
 	): Computers.Computer => ({
 		id,
-		exec: () =>
+		exec: (command, options) =>
 			Effect.sync(() => {
 				const none = { text: "", truncated: false };
-				return { exitCode: answerCommand(id), stdout: none, stderr: none };
+				return { exitCode: answerCommand(id, command, options), stdout: none, stderr: none };
 			}),
 		readFile: unsupported("readFile"),
 		writeFile: unsupported("writeFile"),
@@ -208,7 +214,15 @@ export function inMemoryComputers(
 		uploadFile: (path, content) => Effect.sync(() => void held.get(id)?.uploads.set(path, content)),
 		endpoint: unsupported("endpoint"),
 		setNetwork: (network) =>
-			Effect.sync(() => {
+			Effect.gen(function* () {
+				if (networkUpdateHold) yield* networkUpdateHold;
+				if (networkFailures > 0) {
+					networkFailures -= 1;
+					return yield* new Computers.Unavailable({
+						provider: "opensandbox",
+						cause: "The computer provider did not update the network",
+					});
+				}
 				held.get(id)?.networks.push(network);
 				for (const wake of networkWaiters.get(id) ?? []) wake(network);
 				networkWaiters.delete(id);
@@ -337,6 +351,16 @@ export function inMemoryComputers(
 		failDestroys: (count: number) => {
 			destroyFailures = count;
 		},
+		failNetworkUpdates: (count: number) => {
+			networkFailures = count;
+		},
+		holdNetworkUpdates: (): ProviderHold => {
+			const { hold, wait } = holdCalls(() => {
+				if (networkUpdateHold === wait) networkUpdateHold = undefined;
+			});
+			networkUpdateHold = wait;
+			return hold;
+		},
 		/** The provider loses the computer, as when its operator deletes it. */
 		lose: (id: Computers.ComputerId) => {
 			for (const inventory of inventories.values()) inventory.delete(id);
@@ -344,7 +368,7 @@ export function inMemoryComputers(
 		/** How many computers the provider has made, at every endpoint, those it no longer has included. */
 		made: () => created,
 		/** The exit code of each command run in the computer with this id from now on; success by default. */
-		answerCommandsWith: (answer: (computerId: Computers.ComputerId) => number) => {
+		answerCommandsWith: (answer: typeof answerCommand) => {
 			answerCommand = answer;
 		},
 		/** Resolves with the next network the computer is given. */

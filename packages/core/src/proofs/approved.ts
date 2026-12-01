@@ -36,9 +36,14 @@ export type ApprovedOperation =
 	| BotLoopOperationName<typeof operationContracts>
 	| "automations.list";
 
+export type ComputerOperation = Exclude<
+	Extract<ApprovedOperation, `computers.${string}`>,
+	"computers.requestHost"
+>;
+
 export type OrdinaryOperation = Exclude<
 	ApprovedOperation,
-	"connectors.callTool" | "computers.requestHost"
+	"connectors.callTool" | "computers.requestHost" | ComputerOperation
 >;
 
 export interface ApprovalRule<
@@ -101,6 +106,7 @@ export interface Approved<
 	readonly input: InputOf<Operation>;
 	/** The member who allowed it; none when it needed no one. */
 	readonly decidedBy: string | null;
+	readonly computer: ComputerApprovalTarget | undefined;
 	readonly sdkToolCallId: string | null;
 	readonly resolvedTargets: ResolvedTargets | undefined;
 	readonly connectorCall:
@@ -111,6 +117,20 @@ export interface Approved<
 				readonly arguments: unknown;
 		  }
 		| undefined;
+}
+
+export type ComputerApprovalTarget = Pick<
+	CanUseChatComputer<unknown, unknown>,
+	"provider" | "computer" | "machine"
+>;
+type ComputerUse<P> = ComputerApprovalTarget & Pick<CanUseChatComputer<P, unknown>, "principal">;
+
+export function computerApprovalTarget({
+	provider,
+	computer,
+	machine,
+}: ComputerApprovalTarget): ComputerApprovalTarget {
+	return { provider, computer, machine };
 }
 
 const ApprovedProof = defineProof("Approved");
@@ -149,7 +169,7 @@ export const proveApproved = <
 /**
  * `proveApproved` for a call whose names and ids stood for `resolvedTargets`
  * when it was checked: an approval given while they stood for others, such as
- * a handle that named another bot, no
+ * a handle that named another bot, or another computer since replaced, no
  * longer covers it, and the call waits for a fresh one.
  */
 export const proveApprovedAsResolved = <
@@ -168,11 +188,29 @@ export const proveApprovedAsResolved = <
 ) => proveApproval(principal, call, rule, input, targets, { resolvedTargets });
 
 /**
+ * `proveApproved` for a bot's work on its chat's computer, as `computerUse`
+ * proved it: an approval covers the computer the project had when it was
+ * given, on the machine it was on then, not one made since in its place, nor
+ * the same computer its provider has since recovered or upgraded onto another
+ * machine.
+ */
+export const proveComputerUseApproved = <P, X, N extends ComputerOperation, I, C>(
+	principal: Named<P, Principal>,
+	call: Named<X, Call>,
+	rule: ApprovalRule<OrdinaryApproval, N>,
+	input: Named<I, InputOf<NoInfer<N>>>,
+	computerUse: CanUseChatComputer<NoInfer<P>, C>,
+	resolveTarget?: Effect.Effect<ResolvedTargets, ApprovalRefused>,
+) =>
+	proveApproval(principal, call, rule, input, [computerUse.chat], { computerUse, resolveTarget });
+
+/**
  * `proveApproved` for a bot's request to reach a host, bound to the project
  * whose computer it asked from, not to that computer: allowing it adds the
  * host to the project's allowed hosts, which are the project's policy for
  * whatever computer it has, so the grant outlasts a reset. Whoever decides
- * must manage the project.
+ * must manage the project, and the bot that asked must still be able to use
+ * its computer when they do.
  */
 export const proveComputerRequestApproved = <P, X, I, C>(
 	principal: Named<P, Principal>,
@@ -193,16 +231,18 @@ export const proveComputerRequestApproved = <P, X, I, C>(
 			)
 		: Effect.fail(new ApprovalRefused());
 
-export const proveConnectorApproved = <P, X, I, T, K>(
+export const proveConnectorApproved = <P, X, I, T, K, C>(
 	principal: Named<P, Principal>,
 	call: Named<X, Call>,
 	input: Named<I, InputOf<"connectors.callTool">>,
 	turn: Named<T, string>,
 	connectorUse: CanUseConnector<NoInfer<P>, K>,
 	{
+		computerUse,
 		resolvedTargets,
 		listingError,
 	}: {
+		computerUse?: CanUseChatComputer<NoInfer<P>, C>;
 		resolvedTargets?: ResolvedTargets | null | undefined;
 		listingError?: ConnectorToolsUnavailable | undefined;
 	} = {},
@@ -215,13 +255,17 @@ export const proveConnectorApproved = <P, X, I, T, K>(
 		[turn, connectorUse.reach.connector],
 		{
 			connectorUse,
+			computerUse,
 			resolveTarget: listingError
 				? Effect.fail(listingError)
 				: resolvedTargets === undefined
 					? undefined
 					: resolvedTargets === null
 						? Effect.fail(new ApprovalRefused())
-						: Effect.succeed(resolvedTargets),
+						: Effect.succeed({
+								...(computerUse && computerApprovalTarget(computerUse)),
+								...resolvedTargets,
+							}),
 		},
 	);
 
@@ -250,18 +294,27 @@ const proveApproval = <
 	targets: NamedTargets<Targets>,
 	{
 		connectorUse,
+		computerUse,
 		computerProjectId,
 		resolvedTargets: otherTargets,
 		resolveTarget,
 	}: {
 		connectorUse?: CanUseConnector<P, K>;
+		computerUse?: ComputerUse<NoInfer<P>> | undefined;
 		computerProjectId?: string;
 		resolvedTargets?: ResolvedTargets;
 		resolveTarget?: Effect.Effect<ResolvedTargets, ApprovalRefused | E> | undefined;
 	} = {},
 ) =>
 	Effect.gen(function* () {
-		const resolveApprovalTargets = resolveTarget ?? Effect.succeed(otherTargets);
+		if (computerUse && computerUse.principal.value !== principal.value)
+			return yield* new ApprovalRefused();
+		const computer = computerUse && computerApprovalTarget(computerUse);
+		const resolveApprovalTargets =
+			resolveTarget ??
+			(rule.operation === "computers.useBrowser"
+				? Effect.fail(new ApprovalRefused())
+				: Effect.succeed(computer ?? otherTargets));
 		const input: InputOf<N> = inputNamed.value;
 		if (typeof input !== "object" || input === null) return yield* new ApprovalRefused();
 		const acting = principal.value;
@@ -294,6 +347,7 @@ const proveApproval = <
 				call: callNamed,
 				input,
 				decidedBy,
+				computer: decidedBy === null ? undefined : computer,
 				sdkToolCallId,
 				resolvedTargets,
 				connectorCall: connectorUse && {
@@ -326,6 +380,7 @@ const proveApproval = <
 			const resolvedTargets = call.forDecision ? otherTargets : yield* resolveApprovalTargets;
 			return yield* ApprovalCheckReached.for({
 				...(computerProjectId && { computerProjectId }),
+				...(call.forDecision && computer && { computerTarget: computer }),
 				...(resolvedTargets && { resolvedTargets }),
 				...(connectorUse && { connectorAccess: connectorUse.access }),
 				writeOrDelete: connectorUse?.writeOrDelete ?? rule.changes,

@@ -3,7 +3,7 @@ export * as DesktopViewer from "./viewer.ts";
 import type { BotColor } from "@sugabots/contracts";
 import { DesktopUnavailable } from "@sugabots/contracts/errors/computers";
 import { userText } from "@sugabots/errors";
-import { and, eq } from "drizzle-orm";
+import { and, eq, not } from "drizzle-orm";
 import { Context, Effect, Layer, type Scope } from "effect";
 import { ComputerProviderStore } from "../../../computers/computer-provider-store.ts";
 import type { Computers } from "../../../computers/computers.ts";
@@ -13,20 +13,23 @@ import {
 	bot as botTable,
 	chatParticipant,
 	computer as computerTable,
+	projectBot,
 } from "../../../database/schema.ts";
 import { Ids } from "../../../ids/ids.ts";
 import type { CanUseComputer } from "../../../proofs/can-use-computer.ts";
-import type { ReachesBot } from "../../../proofs/reaches-bot.ts";
+import { botRemovalStarted } from "../../../proofs/facts.ts";
+import type { Named } from "../../../proofs/proof.ts";
 import type { ReachesChat } from "../../../proofs/reaches-chat.ts";
 import { processLayer, Tier } from "../../../tiers.ts";
-import { placeOf } from "../computer/tools.ts";
+import { loadComputerPlace } from "../computer/folders.ts";
 import { startDesktop } from "./browser.ts";
 
 /**
  * A bot's desktop in a chat, opened by a member to watch or take over: where
  * the browser it drives is shown, on the computer the bot works on there, the
- * chat's project's. Whoever reaches the chat and the bot may watch it, while
- * the bot takes part in the chat and uses computers; whoever may change
+ * chat's project's. Whoever reaches the chat may watch it while the bot takes
+ * part in the chat and uses computers, a private bot they don't reach
+ * included, as they talk to it there; whoever may change
  * things there may take it over, clicking and typing on it. Opening it uses
  * the computer as a turn would, resuming it, or making it if the project has
  * none, and starts the desktop if it isn't running; the computer stays awake
@@ -45,7 +48,7 @@ export interface Interface {
 	 */
 	readonly openComputer: <P, C, B>(
 		chat: ReachesChat<P, C>,
-		bot: ReachesBot<P, B>,
+		bot: Named<B, string>,
 	) => Effect.Effect<OpenedComputer, DesktopUnavailable | Computers.Unavailable, Scope.Scope>;
 	/**
 	 * Starts the bot's desktop on `opened`, and answers where its VNC server
@@ -59,11 +62,12 @@ export interface Interface {
 	/**
 	 * The id of the computer the bot's desktop in the chat is shown on, for
 	 * proving again that the member may still use it: refused once the bot
-	 * left the chat or stopped using its computer, or the computer is gone.
+	 * left the chat, is being deleted, stopped using its computer, or the
+	 * computer is gone.
 	 */
 	readonly stillShown: <P, C, B>(
 		chat: ReachesChat<P, C>,
-		bot: ReachesBot<P, B>,
+		bot: Named<B, string>,
 	) => Effect.Effect<string, DesktopUnavailable>;
 }
 
@@ -98,18 +102,29 @@ export const make = Effect.gen(function* () {
 	const ids = yield* Ids.Service;
 	const operation = yield* serviceOperations<Interface>("DesktopViewer");
 
-	/** Whether the bot is the one the chat is with, or was added to it. */
-	const takesPart = <P, C, B>(chat: ReachesChat<P, C>, bot: ReachesBot<P, B>) =>
-		chat.project.defaultOf?.id === bot.bot.value
+	/**
+	 * Whether the bot is the one the chat is with, or was added to it and is
+	 * still one of its project's bots: a bot that left the project, as one made
+	 * private leaves a public one, no longer works on its computer.
+	 */
+	const takesPart = <P, C, B>(chat: ReachesChat<P, C>, bot: Named<B, string>) =>
+		chat.project.defaultOf?.id === bot.value
 			? Effect.succeed(true)
 			: query((db) =>
 					db
 						.select({ id: chatParticipant.id })
 						.from(chatParticipant)
+						.innerJoin(
+							projectBot,
+							and(
+								eq(projectBot.projectId, chat.project.id),
+								eq(projectBot.botId, chatParticipant.botId),
+							),
+						)
 						.where(
 							and(
 								eq(chatParticipant.chatId, chat.chat.value),
-								eq(chatParticipant.botId, bot.bot.value),
+								eq(chatParticipant.botId, bot.value),
 							),
 						)
 						.limit(1),
@@ -119,7 +134,7 @@ export const make = Effect.gen(function* () {
 	 * The bot, with its colour, once it is found to take part in the chat and
 	 * use a computer there.
 	 */
-	const requireShown = <P, C, B>(chat: ReachesChat<P, C>, bot: ReachesBot<P, B>) =>
+	const requireShown = <P, C, B>(chat: ReachesChat<P, C>, bot: Named<B, string>) =>
 		Effect.gen(function* () {
 			if (!(yield* takesPart(chat, bot))) {
 				return yield* new DesktopUnavailable({ reason: NOT_IN_THIS_CHAT });
@@ -128,7 +143,7 @@ export const make = Effect.gen(function* () {
 				db
 					.select({ usesComputer: botTable.usesComputer, color: botTable.color })
 					.from(botTable)
-					.where(eq(botTable.id, bot.bot.value))
+					.where(and(eq(botTable.id, bot.value), not(botRemovalStarted(botTable.id))))
 					.limit(1),
 			);
 			// The UI hides the desktop then too, but this is what stops a request
@@ -136,7 +151,7 @@ export const make = Effect.gen(function* () {
 			if (!found?.usesComputer) {
 				return yield* new DesktopUnavailable({ reason: NO_COMPUTER });
 			}
-			return { id: bot.bot.value, color: found.color };
+			return { id: bot.value, color: found.color };
 		});
 
 	return Service.of({
@@ -150,11 +165,9 @@ export const make = Effect.gen(function* () {
 					if (!provider) return yield* new DesktopUnavailable({ reason: COMPUTERS_OFF });
 					const holder: ProjectComputers.Holder = { kind: "viewer", id: yield* ids.random };
 					yield* Effect.addFinalizer(() => projectComputers.release(holder));
-					const { computer } = yield* projectComputers.open(place, provider, holder);
-					const id = yield* computerOf(place.projectId);
-					if (id === undefined) return yield* new DesktopUnavailable({ reason: NO_COMPUTER });
+					const { computer, record } = yield* projectComputers.open(place, provider, holder);
 					return {
-						id,
+						id: record,
 						computer,
 						holder,
 						chat: chat.chat.value,
@@ -167,13 +180,14 @@ export const make = Effect.gen(function* () {
 			operation(
 				"show",
 				Effect.gen(function* () {
-					if (canUse.computer.value !== opened.id) {
+					if (canUse.computer.value !== opened.id || canUse.chat !== opened.chat) {
 						return yield* Effect.die(
 							new Error("A desktop was shown with another computer's proof"),
 						);
 					}
 					const turn = { chatId: opened.chat, botId: opened.bot.id, color: opened.bot.color };
-					const desktop = yield* startDesktop(opened.computer, placeOf(turn), turn);
+					const place = yield* loadComputerPlace(turn);
+					const desktop = yield* startDesktop(opened.computer, place, turn);
 					// The watch server ignores input, so a viewer's mouse and keys never
 					// reach the desktop, whatever their client sends.
 					const server = canUse.control ? desktop.control : desktop.watch;
@@ -195,7 +209,11 @@ export const make = Effect.gen(function* () {
 				"stillShown",
 				Effect.gen(function* () {
 					yield* requireShown(chat, bot);
-					const id = yield* computerOf(chat.project.id);
+					// A desktop opened through a provider closes once it is no longer
+					// the workspace's: switched off, or another switched on instead.
+					const provider = yield* providers.enabled(chat.workspace);
+					if (!provider) return yield* new DesktopUnavailable({ reason: COMPUTERS_OFF });
+					const id = yield* computerOf(chat.project.id, provider.id);
 					if (id === undefined) return yield* new DesktopUnavailable({ reason: NO_COMPUTER });
 					return id;
 				}),
@@ -209,13 +227,18 @@ export const layer = layerNoDeps.pipe(
 	Layer.provide([ProjectComputers.layer, ComputerProviderStore.layer]),
 );
 
-/** The id of the project's computer, if it has one. */
-const computerOf = (projectId: string) =>
+/** The id of the project's computer, if it has one, and it was made by the provider `providerId`. */
+const computerOf = (projectId: string, providerId: string) =>
 	query((db) =>
 		db
 			.select({ id: computerTable.id })
 			.from(computerTable)
-			.where(eq(computerTable.projectId, projectId))
+			.where(
+				and(
+					eq(computerTable.projectId, projectId),
+					eq(computerTable.computerProviderId, providerId),
+				),
+			)
 			.limit(1),
 	).pipe(Effect.map(([row]) => row?.id));
 

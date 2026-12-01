@@ -107,6 +107,7 @@ function ApprovalDetail({ found }: { found: ListedRequest }) {
 				</header>
 				<ApprovalDestination
 					botName={bot.name}
+					browserUrl={call.approval?.browserUrl}
 					gitHub={call.approval?.gitHub}
 					briefDestination={call.approval?.briefDestination}
 					routineChange={call.approval?.routineChange}

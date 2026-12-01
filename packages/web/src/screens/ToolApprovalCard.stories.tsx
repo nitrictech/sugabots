@@ -364,6 +364,69 @@ export const ReviewOnAPhoneAsAViewer = meta.story({
 	},
 });
 
+/** BrowserPage shows the address of the tab the bot wants to click in. */
+export const BrowserPage = meta.story({
+	globals: PHONE,
+	args: {
+		call: asking({
+			tool: "browser_click",
+			input: { target: "Submit order" },
+			approval: {
+				id: "approval-1",
+				status: "pending",
+				approvers: "chat",
+				decidedByName: null,
+				decidedAt: null,
+				browserUrl: "https://travel.example.com/checkout",
+			},
+		}),
+		connector: undefined,
+	},
+	play: async ({ canvas, userEvent }) => {
+		await waitFor(() =>
+			expect(canvas.getByText("On the page https://travel.example.com/checkout")).toBeVisible(),
+		);
+		await expect(
+			canvas.getByText(
+				"Allowing this lets Trip Planner act anywhere on this page, which may change before you decide.",
+			),
+		).toBeVisible();
+		await userEvent.click(canvas.getByRole("button", { name: "Review" }));
+		const request = await screen.findByRole("dialog");
+		await expect(request).toHaveTextContent("On the page https://travel.example.com/checkout");
+		await expect(request).toHaveTextContent(
+			"Allowing this lets Trip Planner act anywhere on this page, which may change before you decide.",
+		);
+	},
+});
+
+/** AnsweredBrowserPage is a browser request already answered: its full view no longer says the page may change before you decide. */
+export const AnsweredBrowserPage = meta.story({
+	globals: PHONE,
+	args: {
+		call: asking({
+			tool: "browser_click",
+			input: { target: "Submit order" },
+			status: "completed",
+			approval: {
+				id: "approval-1",
+				status: "allowed",
+				approvers: "chat",
+				decidedByName: "Rowan",
+				decidedAt: "2026-11-10T09:02:00.000Z",
+				browserUrl: "https://travel.example.com/checkout",
+			},
+		}),
+		connector: undefined,
+	},
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(await canvas.findByRole("button", { name: "See request" }));
+		const request = await screen.findByRole("dialog");
+		await expect(request).toHaveTextContent("On the page https://travel.example.com/checkout");
+		await expect(request).not.toHaveTextContent("may change before you decide");
+	},
+});
+
 /** GitHubReviewCommit is a review the bot didn't pin to a commit: the card shows the commit it will review. */
 export const GitHubReviewCommit = meta.story({
 	globals: PHONE,

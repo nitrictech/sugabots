@@ -46,7 +46,14 @@ export const makeDecide = <R, ConnectorRequirements>(
 					input.decision,
 					(approver, call, executionNumber) =>
 						approver.rule === "computerRequest"
-							? network.grantHostRequest(isMember, approver).pipe(Effect.as(undefined))
+							? network.grantHostRequest(isMember, approver).pipe(
+									Effect.as(undefined),
+									Effect.catchTags({
+										NoComputerProvider: () => Effect.succeed("noComputerProvider" as const),
+										ApprovalRefused: () => Effect.succeed("computerUseChanged" as const),
+										ComputerHostBlocked: () => Effect.succeed("hostBlocked" as const),
+									}),
+								)
 							: checkApprovalPermission(isMember.member, call, executionNumber),
 					(call, executionNumber) => checkConnector(isMember.member, call, executionNumber),
 				);

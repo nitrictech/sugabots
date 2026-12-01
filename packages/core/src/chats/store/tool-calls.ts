@@ -44,6 +44,7 @@ export function toToolCallPart(
 	const {
 		automationRoutineId,
 		routineTimeZone,
+		browserUrl,
 		briefBotName,
 		briefProjectName,
 		gitHubRepositoryId,
@@ -72,6 +73,7 @@ export function toToolCallPart(
 						decidedByName,
 						decidedAt: row.decidedAt?.toISOString() ?? null,
 						...(closedBecause && { closedBecause }),
+						...(browserUrl && { browserUrl }),
 						...(briefBotName && {
 							briefDestination: { botName: briefBotName, projectName: briefProjectName ?? null },
 						}),

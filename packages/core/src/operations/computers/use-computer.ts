@@ -1,4 +1,4 @@
-import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
+import { type ApprovalRefused, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import type { InputOf } from "@sugabots/contracts/operations";
 import { computersContracts } from "@sugabots/contracts/operations/computers";
 import { Effect } from "effect";
@@ -8,26 +8,24 @@ import {
 	type ApprovalRule,
 	type Approved,
 	approvalRule,
+	type ComputerOperation,
 	type OrdinaryApproval,
-	proveApproved,
+	proveComputerUseApproved,
 } from "../../proofs/approved.ts";
-import { type CanUseChatComputer, proveCanUseChatComputer } from "../../proofs/can-use-computer.ts";
+import { proveCanUseChatComputer } from "../../proofs/can-use-computer.ts";
 import { named } from "../../proofs/proof.ts";
-import { type Call, defineOperation } from "../operation.ts";
-
-type ComputerOperation =
-	| "computers.runCommand"
-	| "computers.readFile"
-	| "computers.writeFile"
-	| "computers.copyChatFile"
-	| "computers.shareFile"
-	| "computers.useBrowser";
+import {
+	type Call,
+	defineOperation,
+	type ResolvedTargets,
+	unexpectedApprovalProof,
+} from "../operation.ts";
 
 /**
  * A bot's work on its computer: the computer of the project its turn's chat
  * is in. Each call proves the bot may use it, as `CanUseChatComputer`
  * decides, and that the call may run under the tool and turn's approval rules
- * before it does `work`.
+ * before it does `work`, as `proveComputerUseApproved` decides.
  * Any principal but a bot in a turn reaches no computer this way.
  */
 const usingComputer = <N extends ComputerOperation, A, E, R>(
@@ -36,9 +34,12 @@ const usingComputer = <N extends ComputerOperation, A, E, R>(
 	rule: ApprovalRule<OrdinaryApproval, N>,
 	approvalInput: InputOf<NoInfer<N>>,
 	work: <P, C, X>(
-		canUse: CanUseChatComputer<P, C>,
+		step: TurnComputers.CheckedStep<P, C>,
 		approved: Approved<P, X, [C], N>,
 	) => Effect.Effect<A, E, R>,
+	resolveTarget?: <P, C>(
+		step: TurnComputers.CheckedStep<P, C>,
+	) => Effect.Effect<ResolvedTargets, ApprovalRefused>,
 ) =>
 	Effect.gen(function* () {
 		if (principal._tag !== "BotForAsker" && principal._tag !== "AutomationRun") {
@@ -52,10 +53,31 @@ const usingComputer = <N extends ComputerOperation, A, E, R>(
 			(principal, chat, call, approvedInput) =>
 				Effect.gen(function* () {
 					const canUse = yield* proveCanUseChatComputer(principal, chat);
+					if (call.value.kind === "approvalCheck" && call.value.forDecision) {
+						return yield* proveComputerUseApproved(
+							principal,
+							call,
+							rule,
+							approvedInput,
+							canUse,
+						).pipe(Effect.andThen(unexpectedApprovalProof));
+					}
 					const computers = yield* TurnComputers.Service;
-					yield* computers.requireComputer(canUse);
-					const approved = yield* proveApproved(principal, call, rule, approvedInput, chat);
-					return yield* work(canUse, approved);
+					const step = yield* computers.checkStep(canUse);
+					const run = Effect.gen(function* () {
+						const approved = yield* proveComputerUseApproved(
+							principal,
+							call,
+							rule,
+							approvedInput,
+							canUse,
+							resolveTarget?.(step),
+						);
+						return yield* work(step, approved);
+					});
+					return yield* resolveTarget && step.browser
+						? step.browser.calls.withPermits(1)(run)
+						: run;
 				}),
 		);
 	});
@@ -69,7 +91,7 @@ export const runCommand = defineOperation(
 				call,
 				approvalRule("computers.runCommand"),
 				input,
-				(canUse, approved) => computers.runCommand(canUse, approved, input),
+				(step, approved) => computers.runCommand(step, approved),
 			),
 		),
 );
@@ -78,12 +100,8 @@ export const readFile = defineOperation(
 	computersContracts["computers.readFile"],
 	(principal, input, call) =>
 		Effect.flatMap(TurnComputers.Service, (computers) =>
-			usingComputer(
-				principal,
-				call,
-				approvalRule("computers.readFile"),
-				input,
-				(canUse, approved) => computers.readFile(canUse, approved, input),
+			usingComputer(principal, call, approvalRule("computers.readFile"), input, (step, approved) =>
+				computers.readFile(step, approved),
 			),
 		),
 );
@@ -92,12 +110,8 @@ export const writeFile = defineOperation(
 	computersContracts["computers.writeFile"],
 	(principal, input, call) =>
 		Effect.flatMap(TurnComputers.Service, (computers) =>
-			usingComputer(
-				principal,
-				call,
-				approvalRule("computers.writeFile"),
-				input,
-				(canUse, approved) => computers.writeFile(canUse, approved, input),
+			usingComputer(principal, call, approvalRule("computers.writeFile"), input, (step, approved) =>
+				computers.writeFile(step, approved),
 			),
 		),
 );
@@ -111,7 +125,7 @@ export const copyChatFile = defineOperation(
 				call,
 				approvalRule("computers.copyChatFile"),
 				input,
-				(canUse, approved) => computers.copyChatFile(canUse, approved, input),
+				(step, approved) => computers.copyChatFile(step, approved),
 			),
 		),
 );
@@ -120,12 +134,8 @@ export const shareFile = defineOperation(
 	computersContracts["computers.shareFile"],
 	(principal, input, call) =>
 		Effect.flatMap(TurnComputers.Service, (computers) =>
-			usingComputer(
-				principal,
-				call,
-				approvalRule("computers.shareFile"),
-				input,
-				(canUse, approved) => computers.shareFile(canUse, approved, input),
+			usingComputer(principal, call, approvalRule("computers.shareFile"), input, (step, approved) =>
+				computers.shareFile(step, approved),
 			),
 		),
 );
@@ -144,7 +154,8 @@ export const useBrowser = defineOperation(
 				call,
 				approvalRule("computers.useBrowser"),
 				input,
-				(canUse, approved) => computers.useBrowser(canUse, approved, input),
+				(step, approved) => computers.useBrowser(step, approved),
+				(step) => computers.browserTarget(step, input),
 			),
 		),
 );
