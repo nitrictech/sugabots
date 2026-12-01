@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { Effect, Stream } from "effect";
 import { BlobStore } from "../blob-store/blob-store.ts";
 
@@ -22,3 +23,6 @@ export const versionContent = (blobs: BlobStore.Interface, fileId: string, versi
 		const stored = yield* blobs.get(versionKey(fileId, versionId));
 		return yield* Stream.mkString(Stream.decodeText(stored.stream));
 	}).pipe(Effect.orDie);
+
+export const contentRevision = (content: string) =>
+	createHash("sha256").update(content).digest("hex");

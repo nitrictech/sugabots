@@ -60,7 +60,12 @@ export const readWritten = defineOperation(
 							file,
 						);
 						const written = yield* files.readWritten(reach, approved);
-						return { status: "found" as const, ...listing(written), content: written.content };
+						return {
+							status: "found" as const,
+							...listing(written),
+							revision: written.revision,
+							content: written.content,
+						};
 					}),
 			);
 		}),

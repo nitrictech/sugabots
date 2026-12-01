@@ -450,11 +450,14 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				if (request.method === "DELETE") {
 					if (request.headers.get("mcp-session-id") !== "session-2")
 						return new Response(null, { status: 204 });
-					request.signal.addEventListener(
+					const signal = init?.signal;
+					if (!signal) throw new Error("Expected a signal for the session DELETE");
+					signal.throwIfAborted();
+					signal.addEventListener(
 						"abort",
 						() => {
 							deleteAborted();
-							finishDelete.reject(request.signal.reason);
+							finishDelete.reject(signal.reason);
 						},
 						{ once: true },
 					);

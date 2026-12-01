@@ -68,6 +68,9 @@ if (!("DOMRect" in globalThis)) {
  * is noise, not a finding.
  */
 window.scrollTo = () => {};
+if (!Element.prototype.scrollTo) {
+	Element.prototype.scrollTo = () => {};
+}
 
 /*
  * Pointer capture, which the select uses to decide whether a press became
@@ -77,6 +80,12 @@ if (!Element.prototype.hasPointerCapture) {
 	Element.prototype.hasPointerCapture = () => false;
 	Element.prototype.setPointerCapture = () => {};
 	Element.prototype.releasePointerCapture = () => {};
+}
+
+// The boxes of a stretch of text, which a text editor measures to place its menus against the selection.
+if (!Range.prototype.getClientRects) {
+	Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+	Range.prototype.getBoundingClientRect = () => new DOMRect();
 }
 
 // An open listbox scrolls its selected option into view.

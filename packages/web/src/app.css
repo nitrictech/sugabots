@@ -131,6 +131,16 @@
 	--success-text: light-dark(#1a7f37, #4ade80);
 	/* A bot working on a reply, the one blue: its spinner and time in a chat's row. Both pass AA on the rail and on a selected row. */
 	--working: light-dark(#1d4ed8, #60a5fa);
+	/* A suggestion waiting in a live document, and the selection while editing a link. */
+	--suggestion: light-dark(#2563eb, #60a5fa);
+
+	/* Default colours for slides that follow the app theme. */
+	--slide-background: light-dark(#ffffff, #151518);
+	--slide-foreground: light-dark(#111113, #ededed);
+	--slide-sub: light-dark(#52525b, #a1a1aa);
+	--slide-accent: light-dark(#2563eb, #60a5fa);
+	--slide-rule: light-dark(#e4e4e7, #2e2e33);
+	--slide-tint: light-dark(#f4f4f5, #1c1c20);
 
 	/*
 	 * A file attached in the composer: the page drawn for a document and the badge
@@ -235,6 +245,7 @@
 	--color-success-text: var(--success-text);
 	--color-success: var(--success);
 	--color-working: var(--working);
+	--color-suggestion: var(--suggestion);
 	--color-destructive: var(--destructive);
 	--color-destructive-foreground: var(--destructive-foreground);
 	--color-file-page: var(--file-page);
@@ -748,6 +759,49 @@
 	}
 }
 
+/* An image that isn't the file's own, which is never loaded: its words, in a dashed box. */
+:is(.live-document, .slide-drawing) img:not([src]) {
+	min-width: 1em;
+	min-height: 1em;
+	padding: 1px 6px;
+	border: 1px dashed var(--border-strong);
+	border-radius: 4px;
+	color: var(--muted-foreground);
+}
+
+/* An image a suggestion would add, ringed in the suggestion's colour, or remove, faded and dashed. */
+:is(.live-document, .slide-drawing) ins[data-id] img {
+	outline: 2px solid var(--suggestion);
+	outline-offset: 2px;
+}
+
+:is(.live-document, .slide-drawing) del[data-id] img {
+	opacity: 0.45;
+	outline: 2px dashed var(--subtle-foreground);
+	outline-offset: 2px;
+}
+
+/* Highlighted text, in the warning colour, light enough to read through in either theme. */
+:is(.live-document, .slide-drawing, .message-markdown) mark {
+	padding: 0 2px;
+	border-radius: 2px;
+	background: color-mix(in srgb, var(--warning) 30%, transparent);
+	color: inherit;
+}
+
+/* A suggestion, a member's or a bot's: what it would add, and what it would remove, until somebody accepts or undoes it. */
+:is(.live-document, .slide-drawing) ins[data-id] {
+	border-radius: 2px;
+	background: color-mix(in srgb, var(--suggestion) 12%, transparent);
+	color: var(--suggestion);
+	text-decoration: none;
+}
+
+:is(.live-document, .slide-drawing) del[data-id] {
+	color: var(--subtle-foreground);
+	text-decoration: line-through;
+}
+
 /* A link in a message is underlined, in its bot's accent where one is set, so it reads as a link against the words around it. */
 .message-markdown a {
 	color: var(--bot-mono, currentColor);
@@ -851,6 +905,417 @@
 		--reveal-edge: calc(100% + 3rem);
 		overflow: visible;
 	}
+}
+
+/*
+ * A slide is laid out in its own
+ * pixels, 960 across and 540 down, in which every length a deck stores is,
+ * and scaled as one piece to the width of what holds it. Each box is drawn at
+ * its frame, with its fill, border, padding and turn as the schema writes
+ * them inline (see `SlideBox` in `live-slides.ts`), each over those before it.
+ * The slide is painted its own colour, when it has one (`--slide-paint`), and
+ * the theme's otherwise.
+ *
+ * Text is sized in a unit of 16 of the slide's pixels, a 60th of its width.
+ * Each layout, and each box by what it is for (`data-role`), sets the sizes
+ * of what it holds in the unit, drawn at the step `--slide-fit` gives, the
+ * largest at which the slide's text fits. Text given a size of its own is
+ * drawn at that size, whatever the step.
+ */
+.slide-drawing {
+	container-type: inline-size;
+}
+
+.slide-drawing [data-slide-body] {
+	/* How large a slide is in its own pixels, in which every length a deck stores is. */
+	--slide-width: 960px;
+	--slide-height: 540px;
+	/*
+	 * How many of the window's pixels one of the slide's is, at the width
+	 * holding it, as a number: CSS divides no length by another, but the
+	 * tangent of the angle two lengths make is the one over the other.
+	 */
+	--slide-scale: tan(atan2(100cqw, var(--slide-width)));
+	--slide-unit: 16px;
+	--slide-text: calc(var(--slide-unit) * var(--slide-fit, 1));
+	--slide-text-size: 1.5;
+	--slide-text-color: var(--slide-foreground);
+	--slide-heading-size: 2.5;
+	--slide-heading-weight: 600;
+	--slide-heading-leading: 1.15;
+	--slide-heading-tracking: -0.01em;
+	/* Between the blocks a box holds. */
+	--slide-gap: 2em;
+	width: var(--slide-width);
+	height: var(--slide-height);
+	/* Clip content at the slide's edges. */
+	overflow: clip;
+	transform: scale(var(--slide-scale));
+	transform-origin: 0 0;
+	overflow-wrap: break-word;
+	background: var(--slide-paint, var(--slide-background));
+	color: var(--slide-foreground);
+	font-family: var(--font-sans);
+	font-size: var(--slide-text);
+	line-height: 1.4;
+}
+
+/*
+ * A slide of a colour of its own (`--slide-paint`) takes every colour it
+ * doesn't state, as its text's, its lists' markers' and its tables' rules,
+ * from the light scheme on a light colour and from the dark one on a dark
+ * colour, whatever the app's theme, as whatever draws it says
+ * (`slidePaintOf` in `screens/slide-drawing.tsx`).
+ */
+[data-slide-scheme="light"] > [data-slide-body] {
+	color-scheme: light;
+}
+
+[data-slide-scheme="dark"] > [data-slide-body] {
+	color-scheme: dark;
+}
+
+/* A drawing is as tall as the slide is at its width, its corners cutting the slide's. */
+.slide-drawing {
+	position: relative;
+	aspect-ratio: 16 / 9;
+	overflow: hidden;
+}
+
+.slide-drawing [data-slide-body] {
+	position: absolute;
+	top: 0;
+	left: 0;
+	/* As the editor keeps its words, so a drawing breaks its lines where the stage does. */
+	white-space: break-spaces;
+}
+
+.slide-drawing [data-slide-body] :is(p, ul, ol, li, pre, th, td) {
+	font-size: calc(var(--slide-text-size) * var(--slide-text));
+}
+
+.slide-drawing [data-slide-body] :is(p, ul, ol, pre, blockquote, table) {
+	margin: 0;
+}
+
+.slide-drawing [data-slide-body] p {
+	color: var(--slide-text-color);
+}
+
+.slide-drawing [data-slide-body] :is(h1, h2, h3) {
+	margin: 0;
+	color: var(--slide-foreground);
+	font-size: calc(var(--slide-heading-size) * var(--slide-text));
+	font-weight: var(--slide-heading-weight);
+	line-height: var(--slide-heading-leading);
+	letter-spacing: var(--slide-heading-tracking);
+}
+
+.slide-drawing [data-slide-body] :is(ul, ol) {
+	display: flex;
+	flex-direction: column;
+	gap: 0.7em;
+	padding-left: 1.2em;
+}
+
+.slide-drawing [data-slide-body] ul {
+	list-style: disc;
+}
+
+.slide-drawing [data-slide-body] ol {
+	list-style: decimal;
+}
+
+.slide-drawing [data-slide-body] li > :is(ul, ol) {
+	margin-top: 0.5em;
+}
+
+.slide-drawing [data-slide-body] blockquote {
+	padding-left: 0.9em;
+	border-left: 0.15em solid var(--slide-rule);
+	--slide-text-color: var(--slide-sub);
+}
+
+.slide-drawing [data-slide-body] a {
+	color: inherit;
+	text-decoration: underline;
+	text-underline-offset: 0.15em;
+}
+
+.slide-drawing [data-slide-body] code {
+	padding: 0.1em 0.3em;
+	border-radius: 0.25em;
+	background: var(--slide-tint);
+	font-family: var(--font-mono);
+	font-size: 0.875em;
+}
+
+.slide-drawing [data-slide-body] pre {
+	padding: 0.6em 0.8em;
+	border-radius: 0.5em;
+	background: var(--slide-tint);
+	font-size: calc(0.75 * var(--slide-text-size) * var(--slide-text));
+}
+
+.slide-drawing [data-slide-body] pre code {
+	padding: 0;
+	background: none;
+	font-size: inherit;
+}
+
+/* biome-ignore lint/style/noDescendingSpecificity: it sets none of what an image a suggestion would add or remove is drawn with. */
+.slide-drawing [data-slide-body] img {
+	max-width: 100%;
+	height: auto;
+	border-radius: 0.5em;
+	vertical-align: bottom;
+}
+
+/* A table on a slide: a tinted header row, and a rule under each row. */
+.slide-drawing [data-slide-body] table {
+	width: 100%;
+	border-collapse: collapse;
+	table-layout: fixed;
+	line-height: 1.35;
+}
+
+.slide-drawing [data-slide-body] :is(th, td) {
+	--slide-text-size: 1.25;
+	padding: 0.7em 0.8em;
+	border-bottom: 1px solid var(--slide-rule);
+	text-align: left;
+	vertical-align: top;
+}
+
+.slide-drawing [data-slide-body] th {
+	--slide-text-color: var(--slide-sub);
+	padding-block: 0.6em;
+	background: var(--slide-tint);
+	font-weight: 600;
+}
+
+.slide-drawing [data-slide-body] tr > td:first-child {
+	font-weight: 500;
+}
+
+.slide-drawing [data-slide-body] :is(th, td) > * + * {
+	margin-top: 0.4em;
+}
+
+/*
+ * A box on a slide, at its frame, its border and padding inside it. What it
+ * holds is in an element of its own: a column of blocks as far apart as the
+ * box's role sets them, at the box's full height, set at its top, middle or
+ * foot (`data-vertical-align`). A shape's drawing fills the box under it.
+ */
+.slide-drawing [data-slide-box] {
+	position: absolute;
+	box-sizing: border-box;
+}
+
+.slide-drawing [data-box-content] {
+	position: relative;
+	display: flex;
+	height: 100%;
+	flex-direction: column;
+	gap: var(--slide-gap);
+}
+
+.slide-drawing [data-vertical-align="middle"] > [data-box-content] {
+	justify-content: center;
+}
+
+.slide-drawing [data-vertical-align="bottom"] > [data-box-content] {
+	justify-content: flex-end;
+}
+
+/*
+ * A shape's drawing, at least a pixel each way: a straight line's box is of
+ * no height, or no width, and a drawing of no size draws nothing, its line
+ * past its edge included.
+ */
+.slide-drawing [data-slide-box] > svg {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	min-width: 1px;
+	height: 100%;
+	min-height: 1px;
+	overflow: visible;
+	pointer-events: none;
+}
+
+/*
+ * A box for nothing in particular, as a text box added by hand, and any box
+ * on a slide of no layout: its blocks nearer
+ * each other, as a presentation app spaces a text box's paragraphs, and a
+ * table's cells in the first as tight as it sets them: PowerPoint's own cell
+ * margins, a twentieth of an inch above and below and a tenth either side,
+ * in a slide's pixels, which are a file's points.
+ */
+.slide-drawing [data-slide-box]:not([data-role]),
+[data-slide]:not([data-layout]) [data-slide-box] {
+	--slide-gap: 0.5em;
+}
+
+.slide-drawing [data-slide-box]:not([data-role]) :is(th, td) {
+	padding: 3.6px 7.2px;
+}
+
+[data-slide][data-layout="image"] [data-role="image"] img {
+	border-radius: 0.75em;
+}
+
+/*
+ * A box holding a picture alone, on a line of its own: the picture filling
+ * it, whole, in its middle. On a slide of no layout the picture fills
+ * the box to its edges, cropped to fit. A line of words in the box, as one
+ * typed there, or moved there by a new layout, is a line like any other.
+ */
+.slide-drawing [data-role="image"] > [data-box-content] > p:only-child:has(img) {
+	min-height: 0;
+	flex: 1;
+	line-height: 0;
+}
+
+.slide-drawing [data-role="image"] > [data-box-content] > p:only-child:has(img) > img {
+	display: block;
+	width: 100%;
+	height: 100%;
+	object-fit: contain;
+}
+
+[data-slide]:not([data-layout])
+	[data-role="image"]
+	> [data-box-content]
+	> p:only-child:has(img)
+	> img {
+	border-radius: 0;
+	object-fit: cover;
+}
+
+/* The columns of a slide in two columns, and the text and image of one with an image: smaller, and nearer each other. */
+.slide-drawing
+:is([data-role="leftColumn"], [data-role="rightColumn"], [data-role="text"], [data-role="image"]) {
+	--slide-text-size: 1.25;
+	--slide-heading-size: 1.375;
+	--slide-heading-leading: 1.2;
+	--slide-heading-tracking: 0;
+	--slide-gap: 0.9em;
+}
+
+/* biome-ignore lint/style/noDescendingSpecificity: it sets the gap in a list, not the margin above a list in another. */
+.slide-drawing
+	:is([data-role="leftColumn"], [data-role="rightColumn"], [data-role="text"], [data-role="image"])
+	:is(ul, ol) {
+	gap: 0.6em;
+}
+
+/*
+ * Boxes somebody proposes adding, removing or changing, as while a new layout
+ * is suggested, sit in their slide as any box does, each marked as the
+ * suggestion's words are: the elements saying so, one in another when a box
+ * has several of its attributes changed, are no boxes of their own.
+ */
+.slide-drawing [data-slide-body] :is(ins, del, [data-type="modification"]):has([data-slide-box]) {
+	/* biome-ignore lint/complexity/noImportantStyles: the suggesting library draws the element with its own inline `display: block`. */
+	display: contents !important;
+}
+
+.slide-drawing [data-slide-body] ins[data-id] > [data-slide-box] {
+	border-radius: 0.25em;
+	background: color-mix(in srgb, var(--suggestion) 12%, transparent);
+	color: var(--suggestion);
+}
+
+.slide-drawing [data-slide-body] del[data-id] > [data-slide-box] {
+	color: var(--subtle-foreground);
+	text-decoration: line-through;
+}
+
+/*
+ * Each layout's boxes, by what each is for: the boxes its template places,
+ * and no other, so a text box added by hand, or one of another role, looks
+ * the same on a slide of any layout.
+ */
+
+/* Title: a large title, and a subtitle under it. */
+[data-slide][data-layout="title"] :is([data-role="title"], [data-role="subtitle"]) {
+	--slide-heading-size: 3.75;
+	--slide-heading-weight: 700;
+	--slide-heading-leading: 1.1;
+	--slide-heading-tracking: -0.02em;
+	--slide-text-color: var(--slide-sub);
+}
+
+[data-slide][data-layout="title"] [data-role="title"] :is(h1, h2, h3),
+[data-slide][data-layout="image"] [data-role="title"] :is(h1, h2, h3) {
+	text-wrap: balance;
+}
+
+/* Section break: a short accent, a label, and a very large title. */
+[data-slide][data-layout="section"] :is([data-role="label"], [data-role="title"]) {
+	--slide-heading-size: 4;
+	--slide-heading-weight: 700;
+	--slide-heading-leading: 1.05;
+	--slide-heading-tracking: -0.02em;
+	--slide-text-size: 1.25;
+	--slide-text-color: var(--slide-sub);
+	--slide-gap: 1em;
+	--section-accent-height: 0.3em;
+}
+
+/* The accent, over the label wherever the label is, a gap of the label's above it, and gone with it. */
+[data-slide][data-layout="section"] [data-role="label"]::before {
+	content: "";
+	position: absolute;
+	bottom: calc(100% + var(--slide-gap));
+	left: 0;
+	width: 3em;
+	height: var(--section-accent-height);
+	border-radius: 0.15em;
+	background: var(--slide-accent);
+}
+
+[data-slide][data-layout="section"] :is([data-role="label"], [data-role="title"]) p {
+	font-weight: 500;
+}
+
+/* Quote: the quote large, and who said it under it. */
+[data-slide][data-layout="quote"] :is([data-role="quote"], [data-role="attribution"]) {
+	--slide-text-size: 1.25;
+	--slide-text-color: var(--slide-sub);
+}
+
+[data-slide][data-layout="quote"] :is([data-role="quote"], [data-role="attribution"]) blockquote {
+	--slide-text-size: 2.5;
+	--slide-text-color: var(--slide-foreground);
+	padding: 0;
+	border: 0;
+	font-weight: 500;
+	line-height: 1.25;
+	letter-spacing: -0.01em;
+	text-wrap: balance;
+}
+
+/* Two columns: each column's heading ruled off. */
+[data-slide][data-layout="columns"]
+	:is([data-role="leftColumn"], [data-role="rightColumn"])
+	:is(h1, h2, h3) {
+	padding-bottom: 0.6em;
+	border-bottom: 1px solid var(--slide-rule);
+}
+
+/* Image and text: the text beside the image softer, and its lines further apart. */
+[data-slide][data-layout="image"] :is([data-role="text"], [data-role="image"]) {
+	--slide-text-size: 1.375;
+	--slide-text-color: var(--slide-sub);
+	line-height: 1.5;
+}
+
+/* Table: a title, and the table under it. */
+[data-slide][data-layout="table"] :is([data-role="title"], [data-role="table"]) {
+	--slide-text-size: 1.25;
 }
 
 /* A bot typing: three dots that rise in turn. */

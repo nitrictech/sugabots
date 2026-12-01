@@ -1,4 +1,5 @@
 import { FILE_WRITING_TOOLS, type ToolCallPart } from "@sugabots/contracts";
+import type { FileImageIds } from "@sugabots/contracts/http";
 import {
 	type QueryClient,
 	queryOptions,
@@ -75,6 +76,14 @@ export function useDeleteFile() {
 		onSuccess: () => queries.invalidateQueries({ queryKey: ["files"] }),
 	});
 }
+
+/**
+ * Where the page loads an image a file keeps from: the API, wherever it is
+ * served. Like a chat's files, it is loaded with the member's cookie, as far
+ * as the browser sends it to the API's origin.
+ */
+export const fileImageSource = ({ fileId, imageId }: FileImageIds): string =>
+	client.urls.liveFiles.image({ params: { fileId, imageId } });
 
 /** One version of one page a bot made. */
 export interface PageAt {

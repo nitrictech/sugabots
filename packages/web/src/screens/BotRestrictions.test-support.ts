@@ -18,6 +18,7 @@ export const personalBot: Bot = {
 			openSettings: true,
 			readHistory: false,
 			resolveChats: false,
+			editFiles: false,
 			deleteFiles: false,
 			manageConnectors: false,
 			manageComputer: false,

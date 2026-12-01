@@ -13,8 +13,7 @@ import { changedPath, type SvgPath, svgPathIn } from "./svg-path.ts";
 /**
  * What a box is for, which sets how the slide styles draw what it holds,
  * what it says while empty, and where a layout puts it (see
- * `SLIDE_TEMPLATES`). A box for nothing in particular, as most of a slide
- * imported from a file, has none.
+ * `SLIDE_TEMPLATES`). A box for nothing in particular has none.
  */
 export const BOX_ROLES = [
 	"title",

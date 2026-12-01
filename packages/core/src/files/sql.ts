@@ -27,7 +27,11 @@ import { bot, member, project } from "../workspaces/sql.ts";
 type FileKind = WrittenFileKind | "attachment" | "bot_attachment" | "tool_result";
 
 /** The kinds a bot writes with its file tools, which alone have versions. */
-export const WRITTEN_FILE_KINDS = ["markdown", "html"] as const satisfies readonly FileKind[];
+export const WRITTEN_FILE_KINDS = [
+	"markdown",
+	"slides",
+	"html",
+] as const satisfies readonly FileKind[];
 
 /**
  * A file belongs to its originating chat, or directly to its project when

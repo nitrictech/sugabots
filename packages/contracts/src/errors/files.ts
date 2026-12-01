@@ -106,7 +106,7 @@ export class SuggestionBlocked
 }
 
 /**
- * A file that cannot be downloaded or changed without losing content.
+ * A file that cannot be changed without losing content.
  * A bot can still read the readable portion of a partly readable document: it holds
  * content this version of Sugabots can't read, as a newer version's block
  * would be (`partlyReadable`), or it is a deck's that holds what no deck can,
@@ -124,19 +124,19 @@ export class LiveDocumentUnreadable
 		return `A live document can't be read whole: ${this.reason}`;
 	}
 	get userMessage() {
-		return userText`This version of Sugabots cannot read the whole file. Downloading or changing it would leave out some content.`;
+		return userText`This version of Sugabots cannot read the whole file. Changing it would leave out some content.`;
 	}
 }
 
-/** Reasons to refuse a bot's deck write before changing any slide. */
-const deckHtmlRefusalSchema = Schema.Union([
-	Schema.Literals(["saysNothing", "imagePlacement"]),
-	deckUnreadableSchema,
-]);
+/**
+ * Why the HTML a bot wrote for a deck can't be the deck: it holds no slide
+ * and nothing a slide could (`saysNothing`), or it can't be read whole (see
+ * `DeckUnreadable`).
+ */
+const deckHtmlRefusalSchema = Schema.Union([Schema.Literal("saysNothing"), deckUnreadableSchema]);
 
 /** What a bot is told for each reason its HTML for a deck was refused. */
 const DECK_HTML_REFUSALS: Record<typeof deckHtmlRefusalSchema.Type, UserText> = {
-	imagePlacement: userText`The slide could not embed that picture. Retry file_edit with newText as an array of three parts: the HTML up to and including <p>, the imageAttachment object, and the HTML starting with </p>. The object supplies the whole image. Nothing was changed.`,
 	saysNothing: userText`That HTML holds no slide, nor anything a slide could, so nothing was changed. Write every slide the deck is to have, each a \`<section data-slide>\`; a deck always has at least one.`,
 	nestedTooDeeply: userText`That HTML nests elements far deeper than any slide does, so it can't be read and nothing was changed. Write the slides again as sections, boxes and blocks.`,
 	wordsLost: userText`Some words in that HTML stand where a slide has no place for them, so they would be lost, and nothing was changed. Put every word in a box's headings, paragraphs, lists, tables or quotes, or in a slide's speaker notes.`,
@@ -185,20 +185,17 @@ export class DeckHtmlUnreadable
  */
 export class FileImageNotOfType
 	extends Schema.TaggedError<FileImageNotOfType>()("FileImageNotOfType", {
-		type: Schema.String,
+		type: fileImageTypeSchema,
 	})
 	implements DomainError
 {
 	readonly isRetryable = false;
 	override readonly [ErrorReporter.severity] = "Info" as const;
 	override get message() {
-		if (!Schema.is(fileImageTypeSchema)(this.type)) return `Unsupported image type: ${this.type}`;
 		return `An image said to be ${this.type} holds bytes of another kind`;
 	}
 	get userMessage() {
-		return Schema.is(fileImageTypeSchema)(this.type)
-			? userText`This image says it is a ${IMAGE_TYPE_NAMES[this.type]}, but its content isn't one.`
-			: userText`Choose a PNG, JPEG, GIF or WebP image to embed.`;
+		return userText`This image says it is a ${IMAGE_TYPE_NAMES[this.type]}, but its content isn't one.`;
 	}
 }
 

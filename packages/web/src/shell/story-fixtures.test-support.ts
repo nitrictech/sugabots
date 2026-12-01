@@ -25,6 +25,7 @@ const PERMISSIONS: ProjectPermissions = {
 	resources: {
 		readHistory: true,
 		resolveChats: true,
+		editFiles: true,
 		openSettings: true,
 		deleteFiles: true,
 		manageConnectors: true,

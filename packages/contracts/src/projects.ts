@@ -96,6 +96,8 @@ export const resourcePermissionsSchema = Schema.Struct({
 	readHistory: Schema.Boolean,
 	/** Mark its chats resolved, and reopen them. A viewer reads and takes part, but changes neither. */
 	resolveChats: Schema.Boolean,
+	/** Create and edit documents and decks in this project. */
+	editFiles: Schema.Boolean,
 	/** Open its settings: a bot's for whoever may change it, a project's for anyone in it. */
 	openSettings: Schema.Boolean,
 	/** Delete the files made in its chats. */
