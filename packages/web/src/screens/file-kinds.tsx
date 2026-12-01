@@ -17,8 +17,8 @@ interface WrittenFileKindView {
 	/** What it is called beside its title, such as "Document". */
 	label: string;
 	Icon: LucideIcon;
-	/** How Download saves it: as `type`, ending in `.extension`, holding `contentOf` its content. */
-	file: { extension: string; type: string; contentOf: (content: string) => string };
+	/** How Download saves it: as `type`, ending in `.extension`, holding `formatContent` its content. */
+	file: { extension: string; type: string; formatContent: (content: string) => string };
 	/** How wide its card among the messages may grow once expanded, as a Tailwind class. */
 	cardWidth: string;
 	/** Its content, version `at`, in a card among the messages; `undefined` while it loads. */
@@ -69,13 +69,13 @@ export const FILE_KINDS: Record<WrittenFileKind, WrittenFileKindView> = {
 	markdown: {
 		label: FILE_KIND_LABELS.markdown,
 		Icon: FileText,
-		file: { ...FILE_KIND_DOWNLOADS.markdown, contentOf: (content) => content },
+		file: { ...FILE_KIND_DOWNLOADS.markdown, formatContent: (content) => content },
 		// A preview, not the document: wide enough for its tables.
-		cardWidth: "max-w-160",
+		cardWidth: "max-w-2xl",
 		Inline: DocumentPreview,
 		Full: ({ content }) => (
 			<div className="min-h-0 flex-1 overflow-y-auto rounded-xl border border-border bg-list">
-				<article className="mx-auto max-w-190 px-6 py-6 max-md:px-4">
+				<article className="mx-auto max-w-3xl px-6 py-6 max-md:px-4">
 					<MessageMarkdown text={content} mentionable={[]} writer="bot" />
 				</article>
 			</div>
@@ -85,7 +85,7 @@ export const FILE_KINDS: Record<WrittenFileKind, WrittenFileKindView> = {
 		label: FILE_KIND_LABELS.html,
 		Icon: PanelsTopLeft,
 		// Opened from disk, the page still can't reach the network, as in the app's frame.
-		file: { ...FILE_KIND_DOWNLOADS.html, contentOf: withContentPolicy },
+		file: { ...FILE_KIND_DOWNLOADS.html, formatContent: withContentPolicy },
 		// The page itself, running: as much room as the reply's text has.
 		cardWidth: "max-w-none",
 		Inline: LivePage,
@@ -113,7 +113,7 @@ function DocumentPreview({
 			type="button"
 			onClick={onOpen}
 			aria-label={`Open ${title}`}
-			className="focus-ring relative block max-h-42 w-full cursor-zoom-in overflow-hidden px-3.5 py-2 text-left text-xs mask-b-from-60%"
+			className="focus-ring relative block max-h-44 w-full cursor-zoom-in overflow-hidden px-3.5 py-2 text-left text-xs mask-b-from-60%"
 		>
 			<MessageMarkdown text={content} mentionable={[]} writer="bot" />
 		</button>
@@ -168,9 +168,9 @@ function LivePage({
 						className="h-8 border border-border-strong bg-panel shadow-popover"
 					>
 						{expanded ? (
-							<ChevronUp aria-hidden className="size-3.75" />
+							<ChevronUp aria-hidden className="size-4" />
 						) : (
-							<ChevronDown aria-hidden className="size-3.75" />
+							<ChevronDown aria-hidden className="size-4" />
 						)}
 						{expanded ? "Show less" : "Show all"}
 					</Button>
@@ -182,6 +182,6 @@ function LivePage({
 
 function InlineLoading() {
 	return (
-		<div className="grid h-30 place-content-center text-muted-foreground text-xs">Loading…</div>
+		<div className="grid h-32 place-content-center text-muted-foreground text-xs">Loading…</div>
 	);
 }

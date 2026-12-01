@@ -117,7 +117,7 @@ const meta = preview.meta({
 					size: 48_210,
 				},
 			],
-			fileUrlOf: (fileId: string) => `https://files.example/${fileId}`,
+			buildFileUrl: (fileId: string) => `https://files.example/${fileId}`,
 		},
 		onOpenAutomations: fn(),
 		onOpenDesktop: fn(),
@@ -151,7 +151,7 @@ const meta = preview.meta({
 			useEffect(() => () => queryClient.clear(), [queryClient]);
 			return (
 				<QueryClientProvider client={queryClient}>
-					<div className="flex h-215 justify-end bg-background">
+					<div className="flex h-screen justify-end bg-background">
 						<Story />
 					</div>
 				</QueryClientProvider>

@@ -12,7 +12,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import { modelName } from "@/lib/model-providers.ts";
-import { countOf } from "@/lib/name-list.ts";
+import { formatCount } from "@/lib/name-list.ts";
 import { projectPalettes } from "@/lib/project-looks.ts";
 import { PROVIDER_HUES } from "@/lib/provider-hues.ts";
 import {
@@ -31,7 +31,7 @@ import { BotAvatar } from "@/shell/Bot.tsx";
 import { Alert } from "@/ui/alert.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { LetterTile } from "@/ui/letter-tile.tsx";
-import { SegmentedControl } from "@/ui/segmented-control.tsx";
+import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
 import { SETTINGS_CARD, SettingsGroup, SettingsPage } from "@/ui/settings-page.tsx";
 import { Tooltip } from "@/ui/tooltip.tsx";
 import { ProviderTile } from "./ProviderSettings.tsx";
@@ -74,7 +74,7 @@ export function UsageSettings({
 					<Breakdown usage={usage.data} stale={usage.isPlaceholderData} />
 				</>
 			) : (
-				<div aria-hidden className={cn(SETTINGS_CARD, "h-57 animate-pulse")} />
+				<div aria-hidden className={cn(SETTINGS_CARD, "h-56 animate-pulse")} />
 			)}
 		</SettingsPage>
 	);
@@ -95,7 +95,7 @@ function MonthStepper({
 			<IconButton label="Previous month" onClick={() => onChange(shiftMonth(month, -1))}>
 				<ChevronLeft strokeWidth={2} />
 			</IconButton>
-			<span className="min-w-18 text-center font-medium text-xs text-foreground">
+			<span className="min-w-20 text-center font-medium text-xs text-foreground">
 				{monthLabel(month)}
 			</span>
 			<IconButton
@@ -269,12 +269,13 @@ function Breakdown({ usage, stale }: { usage: WorkspaceUsage; stale: boolean }) 
 		<SettingsGroup
 			label="Breakdown"
 			action={
-				<SegmentedControl
-					label="Break the month down by"
-					options={breakdownViews}
-					value={view}
-					onChange={setView}
-				/>
+				<RadioGroup aria-label="Break the month down by" value={view} onValueChange={setView}>
+					{breakdownViews.map((option) => (
+						<RadioGroupItem key={option.value} value={option.value}>
+							{option.label}
+						</RadioGroupItem>
+					))}
+				</RadioGroup>
 			}
 			note={footnote(usage.unknownCostRequests)}
 		>
@@ -322,7 +323,7 @@ function BreakdownLine({ line, largest }: { line: Line; largest: number }) {
 					}}
 				/>
 			</span>
-			<span className="w-18 shrink-0 text-right text-xs text-foreground tabular-nums">
+			<span className="w-20 shrink-0 text-right text-xs text-foreground tabular-nums">
 				{unknown ? (
 					<>
 						<span aria-hidden>—</span>
@@ -344,10 +345,11 @@ type ModelUsage = WorkspaceUsage["models"][number];
  * Every model through one provider shares its colour; past eight they repeat.
  */
 function providerColors(models: readonly ModelUsage[]): (model: ModelUsage) => string {
-	const providerOf = (model: ModelUsage) => model.builtIn ?? model.providerName ?? "removed";
-	const order = [...new Set(models.map(providerOf))];
+	const findProviderName = (model: ModelUsage) => model.builtIn ?? model.providerName ?? "removed";
+	const order = [...new Set(models.map(findProviderName))];
 	return (model) => {
-		const hue = PROVIDER_HUES[order.indexOf(providerOf(model)) % PROVIDER_HUES.length] ?? "blue";
+		const hue =
+			PROVIDER_HUES[order.indexOf(findProviderName(model)) % PROVIDER_HUES.length] ?? "blue";
 		return projectPalettes[hue].swatch;
 	};
 }
@@ -389,7 +391,7 @@ function linesFor(view: BreakdownView, usage: WorkspaceUsage): Line[] {
 				})),
 			);
 		case "model": {
-			const colorOf = providerColors(usage.models);
+			const chooseColor = providerColors(usage.models);
 			return usage.models.map((model) => {
 				const label = modelName({ displayName: model.displayName, modelId: model.model });
 				const providerName =
@@ -400,7 +402,7 @@ function linesFor(view: BreakdownView, usage: WorkspaceUsage): Line[] {
 					icon: <ProviderTile name={providerName} builtIn={model.builtIn} />,
 					label,
 					sub: providerName,
-					color: colorOf(model),
+					color: chooseColor(model),
 					usd: model.usd,
 					unknownCostRequests: model.unknownCostRequests,
 				};
@@ -438,6 +440,6 @@ function footnote(unknownCostRequests: number): string {
 	const unknownCost =
 		unknownCostRequests === 0
 			? ""
-			: ` ${countOf(unknownCostRequests, "request", "requests")} ${unknownCostRequests === 1 ? "has" : "have"} an unknown cost and ${unknownCostRequests === 1 ? "isn't" : "aren't"} included.`;
+			: ` ${formatCount(unknownCostRequests, "request", "requests")} ${unknownCostRequests === 1 ? "has" : "have"} an unknown cost and ${unknownCostRequests === 1 ? "isn't" : "aren't"} included.`;
 	return `Estimated from each provider's published prices.${unknownCost} Your provider bills you directly.`;
 }

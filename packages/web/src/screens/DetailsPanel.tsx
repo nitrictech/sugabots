@@ -10,7 +10,7 @@ import type {
 } from "@sugabots/contracts";
 import { connectorMarkFor } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
-import { FileText, Monitor, Pencil, RefreshCcw } from "lucide-react";
+import { FileText, Monitor, Pencil, RefreshCcw, Settings2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useAutomationActions, useAutomations } from "@/lib/automations.ts";
 import { useChatContext } from "@/lib/chat-query.ts";
@@ -18,7 +18,7 @@ import { useComputerGap } from "@/lib/computer-providers.ts";
 import { usableToolCount, useConnectorActions, useConnectors } from "@/lib/connectors.ts";
 import { useDesktopInUse } from "@/lib/desktop.ts";
 import { botSettingsLink } from "@/lib/links.ts";
-import { countOf } from "@/lib/name-list.ts";
+import { formatCount } from "@/lib/name-list.ts";
 import { projectHeadcount } from "@/lib/project-headcount.ts";
 import type { ResourceOwner } from "@/lib/resource-owner.tsx";
 import { automationStartsLabel } from "@/lib/routine-schedule.ts";
@@ -26,10 +26,10 @@ import { BotAvatar } from "@/shell/Bot.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
 import { Button } from "@/ui/button.tsx";
 import { ConnectorMark } from "@/ui/connector-mark.tsx";
-import { SettingsIcon } from "@/ui/settings-icon.tsx";
-import { Toggle } from "@/ui/toggle.tsx";
+import { SpacedText } from "@/ui/spaced-text.tsx";
+import { Switch } from "@/ui/switch.tsx";
 import { WarningText } from "@/ui/warning-text.tsx";
-import { ContextMeter, usedPercentOf } from "./ContextMeter.tsx";
+import { ContextMeter, computeUsedPercent } from "./ContextMeter.tsx";
 import { LiveDesktopCard } from "./DesktopViewer.tsx";
 import { ModelName } from "./ModelName.tsx";
 import { ParticipantAvatar } from "./ParticipantAvatar.tsx";
@@ -95,7 +95,7 @@ export function DetailsPanel({
 					<div className="flex justify-center gap-7 pt-2">
 						<RoundAction
 							render={<Link {...botSettingsLink(bot)} />}
-							icon={<SettingsIcon size={20} />}
+							icon={<Settings2 size={20} strokeWidth={1.75} />}
 							label="Settings"
 						/>
 						<RoundAction
@@ -106,7 +106,7 @@ export function DetailsPanel({
 					</div>
 				</div>
 				<Context bot={bot} memory={context ?? undefined} />
-				<SharedFiles files={contents.files} fileUrlOf={contents.fileUrlOf} />
+				<SharedFiles files={contents.files} buildFileUrl={contents.buildFileUrl} />
 				<Computer owner={{ bot }} bot={bot} chatId={chatId} onOpen={onOpenDesktop} />
 				{/* From a tablet up, automations are in the bot's sidebar. */}
 				<div className="contents md:hidden">
@@ -149,7 +149,7 @@ export interface ChatContents {
 	participants: readonly Participant[];
 	/** The files in the messages loaded so far, oldest first: older pages add theirs as they load. */
 	files: readonly FilePart[];
-	fileUrlOf: (fileId: string) => string;
+	buildFileUrl: (fileId: string) => string;
 }
 
 /**
@@ -194,7 +194,7 @@ export function ProjectDetails({
 					<div className="flex min-w-0 flex-1 flex-col gap-0.5 leading-snug">
 						<h3 className="m-0 truncate font-semibold text-foreground text-xl">{name}</h3>
 						<p className="m-0 truncate text-sm text-subtle-foreground">
-							{project.name} · {projectHeadcount({ members, bots })}
+							<SpacedText parts={[project.name, projectHeadcount({ members, bots })]} />
 						</p>
 					</div>
 					{toChange && (
@@ -213,7 +213,7 @@ export function ProjectDetails({
 				</div>
 				<Members participants={contents.participants} signedIn={signedIn} />
 				{computer && <Computer owner={{ project }} {...computer} />}
-				<SharedFiles files={contents.files} fileUrlOf={contents.fileUrlOf} />
+				<SharedFiles files={contents.files} buildFileUrl={contents.buildFileUrl} />
 			</div>
 		</SidePanel>
 	);
@@ -242,10 +242,10 @@ function Members({
 /** The files shared in the chat, newest first, each opening as it is served. */
 function SharedFiles({
 	files,
-	fileUrlOf,
+	buildFileUrl,
 }: {
 	files: readonly FilePart[];
-	fileUrlOf: (fileId: string) => string;
+	buildFileUrl: (fileId: string) => string;
 }) {
 	if (files.length === 0) return null;
 	return (
@@ -254,12 +254,12 @@ function SharedFiles({
 				{(file) => (
 					<li key={file.id}>
 						<a
-							href={fileUrlOf(file.id)}
+							href={buildFileUrl(file.id)}
 							target="_blank"
 							rel="noreferrer"
 							className="focus-ring -mx-1.5 flex h-8 items-center gap-2.5 rounded-md px-1.5 transition-colors hover:bg-row-hover max-md:h-11 max-md:gap-3 max-md:active:bg-row-selected"
 						>
-							<span className="grid size-5.5 shrink-0 place-items-center rounded-sm border border-border-strong text-muted-foreground">
+							<span className="grid size-6 shrink-0 place-items-center rounded-sm border border-border-strong text-muted-foreground">
 								<FileText aria-hidden size={12} strokeWidth={2} />
 							</span>
 							<span className="min-w-0 flex-1 truncate text-xs text-foreground max-md:text-sm">
@@ -281,7 +281,7 @@ function ParticipantRow({
 	signedIn: CurrentUser;
 }) {
 	return (
-		<li className="flex h-7.5 items-center gap-2.5 max-md:h-11 max-md:gap-3">
+		<li className="flex h-8 items-center gap-2.5 max-md:h-11 max-md:gap-3">
 			<span aria-hidden className="contents">
 				<ParticipantAvatar participant={participant} size={22} />
 			</span>
@@ -339,15 +339,15 @@ function Automations({
 								</span>
 							)}
 						</button>
-						<Toggle
-							label={`${automation.name} on`}
+						<Switch
+							aria-label={`${automation.name} on`}
 							checked={automation.state === "enabled"}
 							disabled={
 								!bot.permissions.resources.manageAutomations ||
 								(actions.update.isPending &&
 									actions.update.variables?.automationId === automation.id)
 							}
-							onChange={(on) =>
+							onCheckedChange={(on) =>
 								actions.update.mutate({
 									projectId: automation.projectId,
 									automationId: automation.id,
@@ -388,7 +388,7 @@ function Context({ bot, memory }: { bot: Bot; memory: ChatContext | undefined })
 								) : (
 									<Link
 										{...botSettingsLink(bot)}
-										className="focus-ring -mx-1.5 flex h-7.5 items-center gap-2.5 rounded-md px-1.5 transition-colors hover:bg-row-hover max-md:h-11 max-md:gap-3 max-md:active:bg-row-selected"
+										className="focus-ring -mx-1.5 flex h-8 items-center gap-2.5 rounded-md px-1.5 transition-colors hover:bg-row-hover max-md:h-11 max-md:gap-3 max-md:active:bg-row-selected"
 									>
 										<ConnectorMark
 											markId={connectorMarkFor(connector)}
@@ -399,7 +399,7 @@ function Context({ bot, memory }: { bot: Bot; memory: ChatContext | undefined })
 											{connector.name}
 										</span>
 										<span className="shrink-0 text-subtle-foreground text-xs">
-											{countOf(usableToolCount(connector), "tool", "tools")}
+											{formatCount(usableToolCount(connector), "tool", "tools")}
 										</span>
 									</Link>
 								)}
@@ -412,7 +412,7 @@ function Context({ bot, memory }: { bot: Bot; memory: ChatContext | undefined })
 				<div className="flex flex-col gap-1.5 pt-1">
 					<h4 className="m-0 flex font-normal text-subtle-foreground text-xs">
 						<span className="flex-1">Memory</span>
-						<span className="font-mono">{usedPercentOf(memory)}%</span>
+						<span className="font-mono">{computeUsedPercent(memory)}%</span>
 					</h4>
 					<ContextMeter context={memory} />
 				</div>

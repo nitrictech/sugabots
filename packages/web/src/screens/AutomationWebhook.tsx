@@ -11,7 +11,7 @@ import {
 } from "@sugabots/contracts";
 import { Eye, EyeOff, Webhook } from "lucide-react";
 import { type ChangeEvent, type KeyboardEvent, type ReactNode, useId, useState } from "react";
-import { apiBaseUrl } from "@/lib/api-url.ts";
+import { client } from "@/api.ts";
 import {
 	WEBHOOK_ALGORITHM_OPTIONS,
 	WEBHOOK_AUTH_OPTIONS,
@@ -69,7 +69,7 @@ function isSource(kind: WebhookAuthKind): kind is WebhookSource {
 	return (WEBHOOK_SOURCES as readonly string[]).includes(kind);
 }
 
-function sourceOf(auth: WebhookAuth): WebhookSourceChoice {
+function chooseWebhookSource(auth: WebhookAuth): WebhookSourceChoice {
 	return isSource(auth.kind) ? auth.kind : "generic";
 }
 
@@ -128,7 +128,7 @@ export function authNote(auth: WebhookAuth): string {
 		case "linear":
 			return WEBHOOK_SOURCE_NOTES[auth.kind];
 		case "hmac":
-			return `Sign the raw request body with the secret using HMAC ${labelOf(WEBHOOK_ALGORITHM_OPTIONS, auth.algorithm)}, and send the digest in ${auth.header}, written in ${labelOf(WEBHOOK_ENCODING_OPTIONS, auth.encoding).toLowerCase()}. Keep signed requests private. A captured request can be sent again.`;
+			return `Sign the raw request body with the secret using HMAC ${findOptionLabel(WEBHOOK_ALGORITHM_OPTIONS, auth.algorithm)}, and send the digest in ${auth.header}, written in ${findOptionLabel(WEBHOOK_ENCODING_OPTIONS, auth.encoding).toLowerCase()}. Keep signed requests private. A captured request can be sent again.`;
 		case "api_key":
 			return `Send the key in the ${auth.header} header.`;
 		case "bearer":
@@ -259,7 +259,7 @@ export function WebhookGroups({
 }
 
 function webhookAddress(triggerId: string): string {
-	return `${apiBaseUrl}/webhooks/triggers/${triggerId}`;
+	return client.urls.webhooks.trigger({ params: { triggerId } });
 }
 
 /**
@@ -354,7 +354,7 @@ function SourceRow({
 		<SettingsMenuRow
 			label="Source"
 			options={SOURCE_OPTIONS}
-			value={sourceOf(auth)}
+			value={chooseWebhookSource(auth)}
 			mark={(source) => <SourceMark source={source} />}
 			onChange={(source) =>
 				onChange(source === "generic" ? DEFAULT_WEBHOOK_AUTH : { kind: source })
@@ -378,7 +378,7 @@ function SourceMark({ source }: { source: WebhookSourceChoice }) {
 	);
 }
 
-function labelOf<Value extends string>(
+function findOptionLabel<Value extends string>(
 	options: readonly { value: Value; label: string }[],
 	value: Value,
 ): string {
@@ -503,7 +503,7 @@ function SecretField({
 	const label = secretLabel(auth);
 	return (
 		<div className="flex flex-col gap-2 border-border border-b px-4 py-2.5 last:border-b-0">
-			<div className="flex min-h-6.5 items-center gap-3">
+			<div className="flex min-h-7 items-center gap-3">
 				<SettingsFieldLabel htmlFor={id}>{label}</SettingsFieldLabel>
 				<input
 					id={id}

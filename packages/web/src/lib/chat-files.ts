@@ -1,5 +1,6 @@
 import { type UploadedAttachment, uploadedAttachmentSchema } from "@sugabots/contracts";
-import { failureFromResponse } from "@sugabots/sdk";
+import { userText } from "@sugabots/errors";
+import { failureForStatus, failureFromResponse } from "@sugabots/sdk";
 import { Effect, Schema } from "effect";
 import { client } from "@/api.ts";
 
@@ -33,11 +34,18 @@ export function uploadChatFile({
 	signal: AbortSignal;
 }): Promise<UploadedAttachment> {
 	return new Promise((resolve, reject) => {
-		const query = new URLSearchParams({ name: file.name });
-		// Left out when the browser has no type for it, so the API takes one from the name.
-		if (file.type) query.set("type", file.type);
+		const url = buildUploadUrl(chatId, file);
+		if (url === undefined) {
+			reject(
+				failureForStatus(
+					400,
+					userText`This file's name is too long or has characters that can't be uploaded. Rename it and try again`,
+				),
+			);
+			return;
+		}
 		const request = new XMLHttpRequest();
-		request.open("POST", `${client.baseUrl}/chats/${encodeURIComponent(chatId)}/files?${query}`);
+		request.open("POST", url);
 		request.withCredentials = true;
 		request.responseType = "json";
 		request.upload.addEventListener("progress", (event) => {
@@ -67,7 +75,7 @@ export function uploadChatFile({
 
 /** Where a file attached to a message in the chat is served, shown in place or downloaded. */
 export function chatFileUrl(chatId: string, fileId: string): string {
-	return `${client.baseUrl}/chats/${encodeURIComponent(chatId)}/files/${encodeURIComponent(fileId)}`;
+	return client.urls.chatFiles.file({ params: { chatId, fileId } });
 }
 
 /**
@@ -77,4 +85,24 @@ export function chatFileUrl(chatId: string, fileId: string): string {
  */
 export function removeChatFile(chatId: string, fileId: string): void {
 	Effect.runPromise(client.api.chats.removeFile({ params: { chatId, fileId } })).catch(() => {});
+}
+
+/**
+ * The address to upload `file` to, or nothing when its name breaks the API's
+ * rules. The URL is checked against those rules as it is built. A media type
+ * the API won't take is left out, as is a missing one, so the API works the
+ * type out from the name.
+ */
+function buildUploadUrl(chatId: string, file: File): string | undefined {
+	const build = (query: { name: string; type?: string }) => {
+		try {
+			return client.urls.chatFiles.uploadFile({ params: { chatId }, query });
+		} catch {
+			return undefined;
+		}
+	};
+	return (
+		(file.type ? build({ name: file.name, type: file.type }) : undefined) ??
+		build({ name: file.name })
+	);
 }

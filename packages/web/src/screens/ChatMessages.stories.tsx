@@ -55,7 +55,7 @@ function message(id: string, author: Message["author"], content: string): Messag
 const PROJECT = "0199a3a0-0000-7000-8000-00000000000b";
 
 /** Where a file would be served. Most stories have none, so nothing asks for one. */
-const fileUrlOf = (fileId: string) => `/files/${fileId}`;
+const buildFileUrl = (fileId: string) => `/files/${fileId}`;
 
 function toolCall(id: string, tool: string): ToolCallPart {
 	return {
@@ -86,7 +86,7 @@ const meta = preview.meta({
 		participants: [host, member],
 		membersReachingProject: [member, jay],
 		chatKind: "project_chat",
-		fileUrlOf,
+		buildFileUrl,
 	},
 	decorators: [
 		function WithQueries(Story) {
@@ -261,7 +261,7 @@ const sentFilesOnly: Message = {
 	createdAt: "2026-09-22T04:32:00.000Z",
 };
 /** The pictures where they are drawn, and every other file where it would be served. */
-const servedAt = (fileId: string) => pictures.get(fileId) ?? fileUrlOf(fileId);
+const servedAt = (fileId: string) => pictures.get(fileId) ?? buildFileUrl(fileId);
 const stillSending: Message = {
 	...message("0199a3a0-0000-7000-8000-000000000312", member, "Numbers attached"),
 	parts: [{ type: "text", text: "Numbers attached" }, ...attachedFiles.slice(2)],
@@ -274,7 +274,7 @@ const stillSending: Message = {
  */
 export const WithFiles = meta.story({
 	args: {
-		fileUrlOf: servedAt,
+		buildFileUrl: servedAt,
 		messages: [askedWithFiles, sentFilesOnly],
 	},
 	play: async ({ canvas }) => {
@@ -294,12 +294,12 @@ export const WithFiles = meta.story({
 /** A message still being sent: its files show, without links until the API can serve them. */
 export const FilesWhileSending = meta.story({
 	args: {
-		fileUrlOf: servedAt,
+		buildFileUrl: servedAt,
 		messages: [stillSending],
 		sending: new Set([stillSending.id]),
 	},
 	play: async ({ canvas }) => {
-		await expect(canvas.getByText("PDF · 240 KB")).toBeInTheDocument();
+		await expect(canvas.getByText("240 KB")).toBeInTheDocument();
 		await expect(canvas.queryByRole("link", { name: /^Download/ })).toBeNull();
 	},
 });
@@ -642,7 +642,7 @@ export const InTheSidebar = meta.story({
 	},
 	decorators: [
 		(Story) => (
-			<div className="w-95">
+			<div className="w-96">
 				<Story />
 			</div>
 		),
@@ -756,9 +756,9 @@ export const LongCodeBlock = meta.story({
 		if (!body) throw new Error("No code block body");
 		await expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
 		await userEvent.click(canvas.getByRole("button", { name: "Show more" }));
-		await expect(body.scrollHeight).toBe(body.clientHeight);
+		await waitFor(() => expect(body.scrollHeight).toBe(body.clientHeight));
 		await userEvent.click(canvas.getByRole("button", { name: "Show less" }));
-		await expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
+		await waitFor(() => expect(body.scrollHeight).toBeGreaterThan(body.clientHeight));
 	},
 	args: {
 		messages: [
@@ -849,7 +849,7 @@ export const WideTableArriving = meta.story({
 	},
 	// As wide as the nested chat's panel, too narrow for the table, which scrolls inside the message.
 	render: (args) => (
-		<div className="w-140">
+		<div className="w-xl">
 			<LastReplyLandsWhileWatched {...args} />
 		</div>
 	),

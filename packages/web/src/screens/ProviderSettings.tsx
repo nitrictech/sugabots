@@ -47,7 +47,7 @@ import { formatTimeAfterVerb } from "@/lib/list-time.ts";
 import { MODEL_MAKER_NAMES } from "@/lib/model-makers.ts";
 import { modelName, useModelProviders, useProviderActions } from "@/lib/model-providers.ts";
 import { searchModels } from "@/lib/model-search.ts";
-import { capitalise, countOf } from "@/lib/name-list.ts";
+import { capitalise, formatCount } from "@/lib/name-list.ts";
 import { NOT_A_SERVER_ADDRESS, parseProviderBaseUrl } from "@/lib/provider-url.ts";
 import { MODEL_SEARCH_THRESHOLD } from "@/lib/screen-limits.ts";
 import { useSystemBots } from "@/lib/system-bots.ts";
@@ -74,8 +74,8 @@ import {
 import { EmptyState } from "@/ui/empty-state.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { LetterTile } from "@/ui/letter-tile.tsx";
+import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
 import { SearchField } from "@/ui/search-field.tsx";
-import { SegmentedControl } from "@/ui/segmented-control.tsx";
 import {
 	PageBackLink,
 	SettingsAddRow,
@@ -87,8 +87,9 @@ import {
 	SettingsRowIcon,
 	SettingsTestOutcome,
 } from "@/ui/settings-page.tsx";
+import { SpacedText } from "@/ui/spaced-text.tsx";
+import { Switch } from "@/ui/switch.tsx";
 import { TitleTag } from "@/ui/title-tag.tsx";
-import { Toggle } from "@/ui/toggle.tsx";
 import { Tooltip } from "@/ui/tooltip.tsx";
 import { ModelChoiceList } from "./ModelChoiceList.tsx";
 import { ProviderSignInRow } from "./ProviderSignIn.tsx";
@@ -118,7 +119,7 @@ export function ProviderTile({
 	if (!builtIn) return <LetterTile name={name} className={tile} />;
 	return (
 		<SettingsRowIcon className={tile}>
-			<ProviderLogo builtIn={builtIn} className={large ? "size-5.5" : "size-3.5"} />
+			<ProviderLogo builtIn={builtIn} className={large ? "size-6" : "size-3.5"} />
 		</SettingsRowIcon>
 	);
 }
@@ -142,7 +143,7 @@ function BotFaces({ bots }: { bots: readonly Bot[] }) {
 				/>
 			))}
 			{more > 0 && (
-				<span className="-ml-1.5 grid h-5.5 min-w-5.5 place-items-center rounded-full bg-chip px-1 font-semibold text-2xs text-soft-foreground ring-2 ring-settings-card">
+				<span className="-ml-1.5 grid h-6 min-w-6 place-items-center rounded-full bg-chip px-1 font-semibold text-2xs text-soft-foreground ring-2 ring-settings-card">
 					+{more}
 				</span>
 			)}
@@ -211,7 +212,7 @@ function OtherBots({ bots }: { bots: readonly Bot[] }) {
 				tabIndex={0}
 				className="focus-ring cursor-default rounded-sm text-foreground underline decoration-dotted underline-offset-2"
 			>
-				{countOf(bots.length, "other", "others")}
+				{formatCount(bots.length, "other", "others")}
 				<span className="sr-only">: {LIST.format(bots.map((bot) => bot.name))}</span>
 			</span>
 		</Tooltip>
@@ -363,8 +364,8 @@ function ProviderPage({ provider }: { provider: ModelProvider }) {
 	const disconnectError = disconnect.error ?? actions.signOut.error;
 	// Switching a provider off only stops what it offers; removing one deletes
 	// every model it lists, including one held while the provider is off.
-	const held = useHoldersOf(seeded ? offeredModelsOf(provider) : provider.models);
-	const heldOn = useHoldersOf(offeredModelsOf(provider));
+	const held = useCombinedHolders(seeded ? listOfferedModels(provider) : provider.models);
+	const heldOn = useCombinedHolders(listOfferedModels(provider));
 	const usage = useModelUsage();
 	const [checkingUsage, setCheckingUsage] = useState(false);
 	// Kept as they were when the dialog opened: once they move, the provider goes
@@ -382,7 +383,7 @@ function ProviderPage({ provider }: { provider: ModelProvider }) {
 	async function latestStranded() {
 		setCheckingUsage(true);
 		const latest = await usage.latest().finally(() => setCheckingUsage(false));
-		return strandedModelsOf(provider, latest);
+		return findStrandedModels(provider, latest);
 	}
 
 	async function switchOff() {
@@ -430,14 +431,16 @@ function ProviderPage({ provider }: { provider: ModelProvider }) {
 			backOnWide
 			hero={<ProviderTile name={provider.name} builtIn={provider.builtIn} size={44} />}
 			title={provider.name}
-			description={[
-				// A built-in provider every workspace starts with was seeded, not added: its date is when the
-				// workspace got it, not when anybody connected it.
-				!seeded && `Added ${formatTimeAfterVerb(new Date(provider.createdAt), new Date())}`,
-				provider.connectedBy && `Connected by ${provider.connectedBy.name}`,
-			]
-				.filter(Boolean)
-				.join(" · ")}
+			description={
+				<SpacedText
+					parts={[
+						// A built-in provider every workspace starts with was seeded, not added: its date is when the
+						// workspace got it, not when anybody connected it.
+						!seeded && `Added ${formatTimeAfterVerb(new Date(provider.createdAt), new Date())}`,
+						provider.connectedBy && `Connected by ${provider.connectedBy.name}`,
+					]}
+				/>
+			}
 		>
 			<SettingsGroup
 				note={
@@ -451,7 +454,7 @@ function ProviderPage({ provider }: { provider: ModelProvider }) {
 				<SettingsRow
 					label={provider.active ? "On" : "Off"}
 					trailing={
-						<Toggle
+						<Switch
 							checked={provider.active}
 							disabled={
 								actions.update.isPending ||
@@ -459,8 +462,8 @@ function ProviderPage({ provider }: { provider: ModelProvider }) {
 								// Until usage is known, switching off could leave bots on its models unasked.
 								(provider.active && !usage.known)
 							}
-							label={`Use ${provider.name}`}
-							onChange={(active) =>
+							aria-label={`Use ${provider.name}`}
+							onCheckedChange={(active) =>
 								active
 									? actions.update.mutate({ providerId: provider.id, json: { active } })
 									: switchOff()
@@ -545,7 +548,7 @@ function ProviderAccessGroup({ provider, local }: { provider: ModelProvider; loc
 	const signInService = builtInSignInService(provider.builtIn);
 	const error = actions.update.error ?? actions.test.error;
 	const tested = actions.test.data;
-	const held = useHoldersOf(offeredModelsOf(provider));
+	const held = useCombinedHolders(listOfferedModels(provider));
 
 	return (
 		<SettingsGroup
@@ -590,14 +593,19 @@ function ProviderAccessGroup({ provider, local }: { provider: ModelProvider; loc
 				<ProviderFieldRow
 					label="Format"
 					action={
-						<SegmentedControl
-							label="API format"
-							options={API_FORMATS}
+						<RadioGroup
+							aria-label="API format"
 							value={provider.apiFormat}
-							onChange={(apiFormat) =>
+							onValueChange={(apiFormat) =>
 								actions.update.mutate({ providerId: provider.id, json: { apiFormat } })
 							}
-						/>
+						>
+							{API_FORMATS.map((option) => (
+								<RadioGroupItem key={option.value} value={option.value}>
+									{option.label}
+								</RadioGroupItem>
+							))}
+						</RadioGroup>
 					}
 				/>
 			)}
@@ -765,9 +773,9 @@ function ProviderFieldForm({
  * What must keep running on any of `models`, all of them together, or nothing
  * when none is held.
  */
-function useHoldersOf(models: readonly ProviderModel[]): ModelHolders | undefined {
-	const holdersOf = useModelHolders();
-	const held = models.flatMap((model) => holdersOf(model.modelId) ?? []);
+function useCombinedHolders(models: readonly ProviderModel[]): ModelHolders | undefined {
+	const findHolders = useModelHolders();
+	const held = models.flatMap((model) => findHolders(model.modelId) ?? []);
 	if (held.length === 0) return undefined;
 	return {
 		newBots: held.some((holders) => holders.newBots),
@@ -930,8 +938,11 @@ interface StrandedModel {
 }
 
 /** The provider's offered models that bots would be left on if it went off. */
-function strandedModelsOf(provider: ModelProvider, workspaceBots: readonly Bot[]): StrandedModel[] {
-	return offeredModelsOf(provider).flatMap((model) => {
+function findStrandedModels(
+	provider: ModelProvider,
+	workspaceBots: readonly Bot[],
+): StrandedModel[] {
+	return listOfferedModels(provider).flatMap((model) => {
 		const bots = memberFacingBotsOn(workspaceBots, model.modelId);
 		return bots.length > 0 ? [{ model, bots }] : [];
 	});
@@ -968,9 +979,9 @@ function MoveBotsOffProviderDialog({
 		(candidate) => candidate.providerId === provider.id,
 	);
 	const [chosen, setChosen] = useState<Record<string, string>>({});
-	const destinationOf = (modelId: string) => offeredOr(chosen[modelId]);
+	const chooseDestination = (modelId: string) => offeredOr(chosen[modelId]);
 	const moveBots = stranded.flatMap(({ model }) => {
-		const to = destinationOf(model.modelId);
+		const to = chooseDestination(model.modelId);
 		return to ? [{ from: model.modelId, to }] : [];
 	});
 	const [error, setError] = useState<unknown>();
@@ -978,7 +989,7 @@ function MoveBotsOffProviderDialog({
 	const botCount = stranded.reduce((total, { bots }) => total + bots.length, 0);
 	const verb = then === "disconnect" ? "disconnect" : "switch off";
 	const users = [
-		...(botCount > 0 ? [countOf(botCount, "bot", "bots")] : []),
+		...(botCount > 0 ? [formatCount(botCount, "bot", "bots")] : []),
 		...(held ? holderNames(held) : []),
 	];
 	const uses = users.length === 1 && botCount === 1 ? "uses" : "use";
@@ -1026,7 +1037,7 @@ function MoveBotsOffProviderDialog({
 										<MoveToMenu
 											label={`Move ${modelName(model)} bots to`}
 											candidates={candidates}
-											value={destinationOf(model.modelId)}
+											value={chooseDestination(model.modelId)}
 											onChange={(modelId) => setChosen({ ...chosen, [model.modelId]: modelId })}
 										/>
 									}
@@ -1055,14 +1066,14 @@ function MoveBotsOffProviderDialog({
 }
 
 /** The models the provider offers bots: none unless it is usable, connected and switched on. */
-function offeredModelsOf(provider: ModelProvider): ProviderModel[] {
+function listOfferedModels(provider: ModelProvider): ProviderModel[] {
 	return providerIsUsable(provider) ? provider.models.filter((model) => model.enabled) : [];
 }
 
 /** The key, masked once saved; Replace swaps it for a new one. */
 function KeyRow({ provider, optional }: { provider: ModelProvider; optional: boolean }) {
 	const actions = useProviderActions();
-	const held = useHoldersOf(offeredModelsOf(provider));
+	const held = useCombinedHolders(listOfferedModels(provider));
 	const [replacing, setReplacing] = useState(!provider.hasApiKey && !optional);
 	const [apiKey, setApiKey] = useState("");
 
@@ -1159,7 +1170,7 @@ function CapabilityIcons({ model }: { model: ProviderModel }) {
 							<Icon
 								role="img"
 								aria-label={entry.name}
-								className="size-3.25 shrink-0"
+								className="size-3.5 shrink-0"
 								strokeWidth={2}
 							/>
 						</Tooltip>
@@ -1189,7 +1200,7 @@ function ScrollingWhen({ large, children }: { large: boolean; children: ReactNod
 }
 
 /** Who makes a model on a provider that resells many: OpenRouter names it `maker/model`. */
-function makerOf(model: ProviderModel): string | undefined {
+function parseMaker(model: ProviderModel): string | undefined {
 	const slash = model.modelId.indexOf("/");
 	return slash > 0 ? model.modelId.slice(0, slash) : undefined;
 }
@@ -1201,7 +1212,7 @@ function makerLabel(maker: string): string {
 function Models({ provider }: { provider: ModelProvider }) {
 	const actions = useProviderActions();
 	const usage = useModelUsage();
-	const holdersOf = useModelHolders();
+	const findHolders = useModelHolders();
 	const [search, setSearch] = useState("");
 	const [adding, setAdding] = useState(false);
 	const [checkingUsage, setCheckingUsage] = useState(false);
@@ -1227,7 +1238,7 @@ function Models({ provider }: { provider: ModelProvider }) {
 		setCheckingUsage(true);
 		const latest = await usage.latest().finally(() => setCheckingUsage(false));
 		const strandsBots = memberFacingBotsOn(latest, model.modelId).length > 0;
-		if (strandsBots || holdersOf(model.modelId) !== undefined) {
+		if (strandsBots || findHolders(model.modelId) !== undefined) {
 			setMovingOff(model);
 			return;
 		}
@@ -1270,9 +1281,9 @@ function Models({ provider }: { provider: ModelProvider }) {
 				)}
 				{shown.map((model) => {
 					const bots = memberFacingBotsOn(usage.bots, model.modelId);
-					const used = bots.length === 0 ? "Not used yet" : countOf(bots.length, "bot", "bots");
-					const who = large ? makerLabel(makerOf(model) ?? provider.name) : used;
-					const held = model.enabled ? holdersOf(model.modelId) : undefined;
+					const used = bots.length === 0 ? "Not used yet" : formatCount(bots.length, "bot", "bots");
+					const who = large ? makerLabel(parseMaker(model) ?? provider.name) : used;
+					const held = model.enabled ? findHolders(model.modelId) : undefined;
 					return (
 						<SettingsRow
 							key={model.id}
@@ -1294,7 +1305,7 @@ function Models({ provider }: { provider: ModelProvider }) {
 								<>
 									<BotFaces bots={bots} />
 									{custom && <EditCapabilities provider={provider} model={model} />}
-									<Toggle
+									<Switch
 										checked={model.enabled}
 										disabled={
 											!provider.active ||
@@ -1303,8 +1314,8 @@ function Models({ provider }: { provider: ModelProvider }) {
 											// Until usage is known, switching off could leave bots on it unasked.
 											(model.enabled && !usage.known)
 										}
-										label={`Bots can use ${modelName(model)}`}
-										onChange={(enabled) =>
+										aria-label={`Bots can use ${modelName(model)}`}
+										onCheckedChange={(enabled) =>
 											enabled
 												? actions.setModel.mutate({
 														providerId: provider.id,
@@ -1329,7 +1340,7 @@ function Models({ provider }: { provider: ModelProvider }) {
 						provider={provider}
 						model={movingOff}
 						bots={memberFacingBotsOn(usage.bots, movingOff.modelId)}
-						held={holdersOf(movingOff.modelId)}
+						held={findHolders(movingOff.modelId)}
 						done={() => setMovingOff(undefined)}
 					/>
 				)}
@@ -1568,10 +1579,10 @@ function CapabilitiesDialog({
 									label={entry.name}
 									sub={entry.description}
 									trailing={
-										<Toggle
+										<Switch
 											checked={on}
-											label={entry.name}
-											onChange={(next) =>
+											aria-label={entry.name}
+											onCheckedChange={(next) =>
 												setChosen(
 													next
 														? [...chosen, entry.key]

@@ -11,7 +11,7 @@ import { type ReactNode, useState } from "react";
 import { useBots } from "@/lib/bots.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { botSettingsLink, projectBotsLink, projectMembersLink, projectsLink } from "@/lib/links.ts";
-import { countOf } from "@/lib/name-list.ts";
+import { formatCount } from "@/lib/name-list.ts";
 import { projectHeadcount } from "@/lib/project-headcount.ts";
 import {
 	useDeleteProject,
@@ -52,7 +52,7 @@ import {
 	SettingsRowAlert,
 	SettingsValue,
 } from "@/ui/settings-page.tsx";
-import { Toggle } from "@/ui/toggle.tsx";
+import { Switch } from "@/ui/switch.tsx";
 
 /** Which of a project's settings pages is open: its own, its members, or its bots. */
 export type ProjectSettingsSection = "general" | "members" | "bots";
@@ -128,12 +128,16 @@ function ProjectSettingsSectionContent({
 
 function ProjectDetails({ project }: { project: Project }) {
 	const may = project.permissions;
-	// Three mutations, so a failed rename is said under the name, and a failed change to the
-	// lead bot or to the other details (description, visibility, colour) above the page.
+	// Separate mutations, so a failed rename is said under the name, a failed move to public in
+	// its confirmation, and a failed change to the lead bot or to the other details
+	// (description, making it private, colour) above the page.
 	const rename = useUpdateProject(project.id);
 	const updateDetails = useUpdateProject(project.id);
 	const relead = useUpdateProject(project.id);
+	const makePublic = useUpdateProject(project.id);
 	const [confirmingDelete, setConfirmingDelete] = useState(false);
+	const [confirmingPublic, setConfirmingPublic] = useState(false);
+	const isPublic = project.visibility === "public";
 	const remove = useDeleteProject();
 	const router = useRouter();
 	const { leaveForPage } = useLeave();
@@ -208,20 +212,22 @@ function ProjectDetails({ project }: { project: Project }) {
 					<SettingsRow
 						label="Public"
 						sub={
-							project.visibility === "public"
+							isPublic
 								? "Listed for everyone in the workspace to join"
 								: "Only members added to it can see it"
 						}
 						trailing={
-							<Toggle
-								checked={project.visibility === "public"}
+							<Switch
+								checked={isPublic}
 								disabled={updateDetails.isPending}
-								label={project.visibility === "public" ? "Make private" : "Make public"}
-								onChange={(on) =>
-									void updateDetails
-										.mutateAsync({ visibility: on ? "public" : "private" })
-										.catch(() => {})
-								}
+								aria-label={isPublic ? "Make private" : "Make public"}
+								onCheckedChange={(on) => {
+									if (on) {
+										setConfirmingPublic(true);
+										return;
+									}
+									void updateDetails.mutateAsync({ visibility: "private" }).catch(() => {});
+								}}
 							/>
 						}
 					/>
@@ -254,9 +260,31 @@ function ProjectDetails({ project }: { project: Project }) {
 				error={remove.error ? failureMessage(remove.error) : undefined}
 				onDelete={deleteProject}
 			/>
+			<DeleteDialog
+				open={confirmingPublic}
+				onOpenChange={(open) => {
+					setConfirmingPublic(open);
+					if (!open) makePublic.reset();
+				}}
+				title={`Make ${project.name} public?`}
+				description="Everyone in the workspace will be able to see it and join it, and read its chats and files."
+				confirmLabel="Make public"
+				pending={makePublic.isPending}
+				error={makePublic.error ? failureMessage(makePublic.error) : undefined}
+				onDelete={async () => {
+					try {
+						await makePublic.mutateAsync({ visibility: "public" });
+					} catch {
+						return;
+					}
+					setConfirmingPublic(false);
+				}}
+			/>
 		</SettingsPage>
 	);
 }
+
+/** Why a project with private bots can't be made public, and what to do first. */
 
 /**
  * The bots added to the project, which answer there when mentioned, with
@@ -276,7 +304,7 @@ function ProjectBots({ project }: { project: Project }) {
 	const count = bots.data?.length ?? 0;
 	return (
 		<SettingsPage
-			description={`${countOf(count, "bot", "bots")} in ${project.name}`}
+			description={`${formatCount(count, "bot", "bots")} in ${project.name}`}
 			headerAction={
 				may && (
 					<DropdownMenu>

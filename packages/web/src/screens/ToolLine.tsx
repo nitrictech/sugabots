@@ -20,12 +20,12 @@ import { ConnectorMark } from "@/ui/connector-mark.tsx";
 import { ToolCallValue } from "./ToolCallValue.tsx";
 import { awaitsApproval, formatElapsed } from "./tool-activity.ts";
 import {
+	describeNote,
 	describeStep,
-	noteOf,
+	describeToolSource,
 	stepDetails,
 	stepIcon,
 	toolLineText,
-	toolSourceOf,
 	toolStepRuns,
 } from "./tool-steps.ts";
 
@@ -231,7 +231,7 @@ function byToolSource(calls: readonly ToolCallPart[]): ToolCallPart[][] {
 
 /**
  * Calls a bot made one after another in one tool source, as one line saying so:
- * "Used HubSpot for 4s · 3 steps". Opened, the calls, in a list that scrolls
+ * "Used HubSpot for 4s, 3 steps". Opened, the calls, in a list that scrolls
  * once it is long. A single call needs no summary, so is shown as itself.
  */
 function ToolSourceSection({
@@ -296,7 +296,11 @@ function CallMark({ call, connector }: { call: ToolCallPart; connector?: MarkedC
 			{splitToolKey(call.tool).handle === BUILT_IN_HANDLE ? (
 				<BuiltInToolIcon call={call} />
 			) : (
-				<ConnectorMark markId={connector?.markId} name={toolSourceOf(call, connector)} size="xs" />
+				<ConnectorMark
+					markId={connector?.markId}
+					name={describeToolSource(call, connector)}
+					size="xs"
+				/>
 			)}
 		</ActivityIcon>
 	);
@@ -321,7 +325,7 @@ function CallLine({
 	const [inputShown, setInputShown] = useState(false);
 	const connector = markedConnectors.get(splitToolKey(call.tool).handle);
 	const { action, subject } = describeStep(call, fileNames);
-	const note = noteOf(call);
+	const note = describeNote(call);
 	const details = stepDetails(call);
 	return (
 		<ActivityCollapsible>

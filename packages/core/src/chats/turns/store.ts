@@ -6,7 +6,6 @@ import {
 	messagePartsFor,
 	stepThinkingSchema,
 } from "@sugabots/contracts";
-import { type CallPlan, callPlanSchema } from "@sugabots/contracts/turns";
 import { type DomainError, type UserText, userText } from "@sugabots/errors";
 import type { ModelMessage, ToolModelMessage, ToolResultPart } from "ai";
 import { and, asc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
@@ -58,6 +57,7 @@ import {
 	transition,
 	unfinishedCallsMessage,
 } from "./lifecycle.ts";
+import { type CallPlan, callPlanSchema } from "./loop-values.ts";
 import { answersAlone, lockOpening, type TurnRequest, TurnRequests } from "./requests.ts";
 import { ToolCallStore } from "./tool-calls/store.ts";
 import { WorkAdmission } from "./work-admission.ts";
@@ -1672,7 +1672,7 @@ export const ReplyDraft = Schema.Struct({
 });
 export type ReplyDraft = typeof ReplyDraft.Type;
 
-const emptyReply: ReplyDraft = { content: "", toolCalls: [] };
+const emptyReply: Readonly<ReplyDraft> = { content: "", toolCalls: [] };
 
 const MODEL_MESSAGE_ROLES: readonly unknown[] = ["system", "user", "assistant", "tool"];
 
@@ -1779,7 +1779,7 @@ export const TurnCheckpoint = Schema.Struct({
 });
 export type TurnCheckpoint = typeof TurnCheckpoint.Type;
 
-const emptyCheckpoint: TurnCheckpoint = {
+const emptyCheckpoint: Readonly<TurnCheckpoint> = {
 	messages: [],
 	reply: emptyReply,
 	steps: 0,

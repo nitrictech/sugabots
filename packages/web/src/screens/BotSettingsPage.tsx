@@ -22,9 +22,9 @@ import { failureMessage } from "@/lib/failure.ts";
 import { botAutomationsLink, botComputerLink, botConnectorsLink, botsLink } from "@/lib/links.ts";
 import { formatDate } from "@/lib/list-time.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
-import { modelLogoOf } from "@/lib/model-logo.ts";
+import { chooseModelLogo } from "@/lib/model-logo.ts";
 import { modelName } from "@/lib/model-providers.ts";
-import { countOf } from "@/lib/name-list.ts";
+import { formatCount } from "@/lib/name-list.ts";
 import { useWebAccess } from "@/lib/search-provider.ts";
 import { useSession } from "@/lib/session.ts";
 import { useWorkspace } from "@/lib/workspace.ts";
@@ -57,7 +57,7 @@ import {
 	SettingsRowAlert,
 	SettingsValue,
 } from "@/ui/settings-page.tsx";
-import { Toggle } from "@/ui/toggle.tsx";
+import { Switch } from "@/ui/switch.tsx";
 import { useCommittedDraft } from "@/ui/use-committed-draft.ts";
 import { BotAutomations } from "./AutomationEditing.tsx";
 
@@ -228,7 +228,7 @@ function EditableFace({ bot, save, savePending }: { bot: Bot; save: Save; savePe
 				<span
 					aria-hidden
 					// Cut out of the face by a ring of the page's own colour.
-					className="absolute -right-1.5 -bottom-1.5 grid size-5.5 place-items-center rounded-full border-2 border-background bg-chip text-muted-foreground transition-colors group-hover/face:bg-hover group-hover/face:text-foreground"
+					className="absolute -right-1.5 -bottom-1.5 grid size-6 place-items-center rounded-full border-2 border-background bg-chip text-muted-foreground transition-colors group-hover/face:bg-hover group-hover/face:text-foreground"
 				>
 					<Pencil size={11} strokeWidth={2.2} />
 				</span>
@@ -346,14 +346,14 @@ function LookEditor({
 	return (
 		<DialogContent
 			showCloseButton={false}
-			className="max-h-dialog gap-0 overflow-hidden p-0 sm:max-w-170"
+			className="max-h-dialog gap-0 overflow-hidden p-0 sm:max-w-2xl"
 		>
 			<DialogTitle className="sr-only">{bot.name}'s avatar</DialogTitle>
 			<form
 				onSubmit={submit}
-				className="flex min-h-0 min-w-0 flex-col max-md:overflow-y-auto md:h-115 md:flex-row"
+				className="flex min-h-0 min-w-0 flex-col max-md:overflow-y-auto md:h-avatar-editor md:flex-row"
 			>
-				<div className="flex shrink-0 flex-col gap-4 p-6 transition-colors md:w-65" style={stage}>
+				<div className="flex shrink-0 flex-col gap-4 p-6 transition-colors md:w-64" style={stage}>
 					<div className="grid flex-1 place-items-center py-2">
 						<BotAvatar color={avatar.color} eyes={avatar.eyes} shape={avatar.shape} size={88} />
 					</div>
@@ -487,7 +487,7 @@ function Instructions({
 				readOnly={!editable}
 				maxLength={INSTRUCTIONS_MAX_LENGTH}
 				placeholder="No instructions yet."
-				className="min-h-75"
+				className="min-h-72"
 			/>
 		</SettingsGroup>
 	);
@@ -512,7 +512,7 @@ function ModelRow({
 	const offered = data?.models ?? [];
 	const current = offered.find((candidate) => candidate.modelId === model);
 	const switchedOff = model !== null && data !== undefined && current === undefined;
-	const logo = modelLogoOf(model, current?.providerBuiltIn ?? null);
+	const logo = chooseModelLogo(model, current?.providerBuiltIn ?? null);
 	const shownName = current ? modelName(current) : (model ?? "None chosen");
 	return (
 		<SettingsControlRow label="Model">
@@ -540,7 +540,7 @@ function ModelRow({
 								onValueChange={(value) => onChoose(value)}
 							>
 								{offered.map((candidate) => {
-									const mark = modelLogoOf(candidate.modelId, candidate.providerBuiltIn);
+									const mark = chooseModelLogo(candidate.modelId, candidate.providerBuiltIn);
 									return (
 										<DropdownMenuRadioItem key={candidate.modelId} value={candidate.modelId}>
 											{mark && <ProviderLogo builtIn={mark} className="size-3.5" />}
@@ -601,7 +601,7 @@ function BotConnectors({ bot }: { bot: Bot }) {
 							<ConnectorMark markId={connectorMarkFor(connector)} name={connector.name} size="md" />
 						}
 						label={connector.name}
-						sub={countOf(tools, "tool", "tools")}
+						sub={formatCount(tools, "tool", "tools")}
 					/>
 				);
 			})}
@@ -652,11 +652,7 @@ function BuiltInTools({
 		>
 			<ToolRow
 				label="Computer"
-				sub={
-					computersOff
-						? `Computers are off for ${workspaceName}`
-						: "Run commands, browse and edit files on a computer of its own"
-				}
+				sub="Run commands, browse and edit files on a computer of its own"
 				on={bot.usesComputer === true && !computersOff}
 				canChange={bot.permissions.resources.manageComputer}
 				offReason={computersOff ? `Computers are off for ${workspaceName}` : undefined}
@@ -674,7 +670,7 @@ function BuiltInTools({
 			)}
 			<ToolRow
 				label="Web search"
-				sub={webOff ? `Web search is off for ${workspaceName}` : "Look things up and cite pages"}
+				sub="Look things up and cite pages"
 				on={isOn(WEB_TOOLS) && !webOff}
 				canChange={canChange}
 				offReason={webOff ? `Web search is off for ${workspaceName}` : undefined}
@@ -698,8 +694,8 @@ function BuiltInTools({
 
 /**
  * A tool the bot may have, with its switch, or whether it is on for someone
- * who can't change it. Given `offReason`, the switch is held off and disabled,
- * and says why when pointed at.
+ * who can't change it. Given `offReason`, the switch is held off and disabled;
+ * the row's line under its name says why, and the switch is described by it.
  */
 function ToolRow({
 	label,
@@ -716,18 +712,19 @@ function ToolRow({
 	offReason?: string;
 	onChange: (on: boolean) => void;
 }) {
+	const subId = useId();
 	return (
 		<SettingsRow
 			label={offReason ? <span className="text-muted-foreground">{label}</span> : label}
-			sub={sub}
+			sub={<span id={subId}>{offReason ?? sub}</span>}
 			trailing={
 				canChange ? (
-					<Toggle
+					<Switch
 						checked={on}
 						disabled={offReason !== undefined}
-						tooltip={offReason}
-						label={`${on ? "Turn off" : "Turn on"} ${label}`}
-						onChange={onChange}
+						aria-label={`${on ? "Turn off" : "Turn on"} ${label}`}
+						aria-describedby={subId}
+						onCheckedChange={onChange}
 					/>
 				) : (
 					<SettingsValue>{on ? "On" : "Off"}</SettingsValue>

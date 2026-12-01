@@ -74,7 +74,7 @@ export function ChatFooter({
 		interrupt.isPending ||
 		(interrupt.isSuccess && interruptible.every((turnId) => interrupt.variables?.includes(turnId)));
 	return (
-		<div className="mx-auto w-full max-w-200 shrink-0 px-4 max-md:pb-tab-bar md:px-5 md:pb-4">
+		<div className="mx-auto w-full max-w-3xl shrink-0 px-4 max-md:pb-tab-bar md:px-5 md:pb-4">
 			<ChatComposer
 				label={composerLabel({ audience, automation: !!details.automation, chatName })}
 				model={model && <ModelName modelId={model} />}
