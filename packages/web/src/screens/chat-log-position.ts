@@ -197,7 +197,7 @@ function atLatest(element: HTMLElement): boolean {
 }
 
 /** One request to go somewhere in the log. Asking again for the same place is a new request. */
-interface JumpTarget {
+export interface JumpTarget {
 	point: ChatLogPoint;
 }
 
@@ -260,7 +260,7 @@ function elementOf(viewport: HTMLElement, point: ChatLogPoint): HTMLElement | un
  * anything, what was last reached, and whether the search gave up without
  * finding it.
  */
-function useJumpToPoint({
+export function useJumpToPoint({
 	target,
 	shown,
 	ready,

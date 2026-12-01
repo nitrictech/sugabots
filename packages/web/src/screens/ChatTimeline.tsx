@@ -18,6 +18,7 @@ import { ChatMessages, DaySeparator } from "./ChatMessages.tsx";
 import { chatGroupsOf, latestRunId, messagesIn } from "./chat-items.ts";
 import { findAnsweringFace } from "./chat-layout.ts";
 import type { ChatLogPoint } from "./chat-log-position.ts";
+import type { FileRequests } from "./file-requests.ts";
 import { queuedBehindReply } from "./queued-messages.ts";
 
 /**
@@ -40,6 +41,7 @@ export function ChatTimeline({
 	previews,
 	onOpenFile,
 	onOpenDesktop,
+	fileRequests,
 	onReply,
 	onJumpToMessage,
 }: {
@@ -63,6 +65,8 @@ export function ChatTimeline({
 	previews: boolean;
 	onOpenFile: (fileId: string) => void;
 	onOpenDesktop: () => void;
+	/** The files members' edit requests are for, and where View on one goes. */
+	fileRequests: FileRequests;
 	onReply: (message: Message) => void;
 	onJumpToMessage: (messageId: string) => void;
 }) {
@@ -93,6 +97,7 @@ export function ChatTimeline({
 							dividers={false}
 							onOpenFile={onOpenFile}
 							onOpenDesktop={onOpenDesktop}
+							fileRequests={fileRequests}
 							buildFileUrl={(fileId) => chatFileUrl(chatId, fileId)}
 							previews={previews}
 							approvalPermissions={details.permissions}

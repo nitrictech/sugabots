@@ -67,7 +67,9 @@ import {
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu.tsx";
 import { Tooltip } from "@/ui/tooltip.tsx";
+import type { SuggestionsInChat } from "./FileChatSuggestions.tsx";
 import type { Range, TextKeys } from "./LiveDocumentBlocks.tsx";
+import type { AskedBot } from "./live-editor-overlays.tsx";
 
 /*
  * What every live editor has, whatever kind of file it edits: joining the
@@ -121,9 +123,12 @@ export interface LiveEditing {
 	joined: Omit<JoinedDocument, "state">;
 	title: string;
 	as: Editing;
+	bot: AskedBot | undefined;
 	presenceSlot: HTMLElement | null;
 	statusSlot: HTMLElement | null;
 	onEditTooLarge?: ((action: "edit" | "paste", excess: number) => void) | undefined;
+	/** Where the bots' suggestions are listed in the file's chat, while the chat is open. */
+	suggestionsInChat: SuggestionsInChat | undefined;
 }
 
 // A closed editor has no socket. Restore its unsaved changes after the same member
@@ -359,9 +364,13 @@ function limitFileEdits(onRefused: LiveEditing["onEditTooLarge"]) {
 /** Shows where a block being dragged will land, as a line the style sheet colours. */
 const DropLine = Dropcursor.configure({ color: false, width: 3, class: "drop-line" });
 
-/** Keeps the selected link text marked while its address is being edited. */
+/** Carries the text a request is about, or `null` once the request is sent or dropped. */
 export const editTarget = new PluginKey<DecorationSet>("editTarget");
 
+/**
+ * Keeps the text a request is about marked while the member writes their
+ * instruction, when the selection itself has moved into the box.
+ */
 const EditTarget = Extension.create({
 	name: "editTarget",
 	addProseMirrorPlugins() {

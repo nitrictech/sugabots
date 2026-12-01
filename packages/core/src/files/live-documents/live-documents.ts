@@ -70,7 +70,8 @@ import {
 	snapshot as ySnapshot,
 } from "yjs";
 import { BlobStore } from "../../blob-store/blob-store.ts";
-import { editRequestsAnsweredBy } from "../../chats/turns/turns.ts";
+import type { ChatEvent } from "../../chats/events.ts";
+import { editRequestsAnsweredBy, editRequestsForTrigger } from "../../chats/turns/turns.ts";
 import {
 	afterCommit,
 	type Database,
@@ -79,12 +80,13 @@ import {
 	type Transaction,
 	transaction,
 } from "../../database/database.ts";
-import { bot, file, fileLiveState, fileVersion } from "../../database/schema.ts";
+import type { DomainEvents } from "../../database/events/domain-events.ts";
+import { bot, file, fileEditRequest, fileLiveState, fileVersion } from "../../database/schema.ts";
 import { Ids, isUuid } from "../../ids/ids.ts";
 import type { Principal } from "../../principal.ts";
 import type { Approved } from "../../proofs/approved.ts";
 import type { CanChangeFile } from "../../proofs/can-change-file.ts";
-import { mayEditFile } from "../../proofs/can-edit-file.ts";
+import { type CanEditFile, mayEditFile } from "../../proofs/can-edit-file.ts";
 import { proveIsMember } from "../../proofs/is-member.ts";
 import type { ReachesFile } from "../../proofs/reaches-file.ts";
 import { processLayer, Tier } from "../../tiers.ts";
@@ -114,6 +116,13 @@ import { changedTo, type Refused } from "./suggestions.ts";
 export interface Interface {
 	/** Publishes the new name to connected editors once the file write commits. */
 	readonly notifyNameChanged: (fileId: string, title: string) => Effect.Effect<void>;
+	readonly showEditRequest: <P, F>(
+		edit: CanEditFile<P, F>,
+		messageId: string,
+		botId: string,
+		instruction: string,
+	) => Effect.Effect<void, ResourceHidden | DeckHtmlUnreadable>;
+	readonly settleEditRequests: DomainEvents.Handler<ChatEvent>;
 	/**
 	 * Joins a member to the live document they reach, read-only unless they may change it,
 	 * from an editor built for `builtFor`, which starts from the file's last
@@ -154,9 +163,9 @@ export interface Interface {
 	 * failed change leaves the document untouched. Returns `undefined` if
 	 * the file has no live document.
 	 *
-	 * A change made in the turn answering an edit request for this file, as the message the turn was asked with or one of its steers,
-	 * waits there as one suggestion, words and how a deck looks alike, which
-	 * members accept or undo. Any other change is made.
+	 * When the turn is answering an edit request for this file, its change waits
+	 * as a suggestion for members to accept or undo. A request that steers the
+	 * turn applies to changes planned after the model reads it.
 	 *
 	 * Refused, changing nothing: with `SuggestionBlocked` for an edit that would
 	 * overwrite a pending suggestion or a change that cannot be suggested, `DeckHtmlRefused` for a deck's HTML that says
@@ -170,7 +179,7 @@ export interface Interface {
 	readonly rewrite: <P, F, X, E>(
 		canChange: CanChangeFile<P, F>,
 		approved: Approved<P, X, [F], "files.write" | "files.edit">,
-		change: (text: string) => Effect.Effect<string, E>,
+		change: (text: string) => Effect.Effect<PreparedRewrite<E>, E>,
 		renaming: boolean,
 	) => Effect.Effect<
 		Rewritten | undefined,
@@ -286,7 +295,11 @@ export const make = Effect.gen(function* () {
 				const copy = yield* snapshotForWrite(id);
 				if (!copy) return;
 				if (document) applyUpdate(copy, encodeStateAsUpdate(document));
-				yield* save(id, encodeStateAsUpdate(copy));
+				if (yield* removeDeletedRequests(id, copy)) {
+					yield* publish(id, copy);
+				} else {
+					yield* save(id, encodeStateAsUpdate(copy));
+				}
 				if (row.titleFollowsContent && isEditedLive(row)) {
 					const reading = read(copy, row.kind);
 					if (reading.outcome === "whole") {
@@ -333,6 +346,12 @@ export const make = Effect.gen(function* () {
 				}),
 			);
 		});
+	/** Chat keeps the edit request even if its status cannot fit in the live document. */
+	const publishRequestStatus = (id: string, document: Doc) =>
+		publish(id, document).pipe(
+			Effect.as(true),
+			Effect.catchTag("FileTooLarge", () => Effect.succeed(false)),
+		);
 	const hocuspocus = yield* Effect.acquireRelease(
 		Effect.sync(
 			() =>
@@ -478,6 +497,65 @@ export const make = Effect.gen(function* () {
 
 	return Service.of({
 		notifyNameChanged,
+		showEditRequest: (edit, messageId, botId, instruction) =>
+			operation(
+				"showEditRequest",
+				transaction(
+					Effect.gen(function* () {
+						const found = yield* lockLiveFile(edit.reach.file.value);
+						let document = yield* snapshotForWrite(found.id);
+						if (!document) {
+							document = new Doc();
+							prosemirrorToYXmlFragment(yield* lastVersionOpened(found), fragmentOf(document));
+						}
+						const requests = document.getMap<EditRequest>(LIVE_DOCUMENT_EDIT_REQUESTS);
+						if (requests.has(messageId)) return;
+						const [author] = yield* query((db) =>
+							db.select({ name: bot.name }).from(bot).where(eq(bot.id, botId)),
+						);
+						if (!author) return yield* new ResourceHidden({ resource: "bot" });
+						writeEditRequest(requests, messageId, {
+							instruction,
+							bot: author.name,
+							answered: false,
+						});
+						yield* publishRequestStatus(found.id, document);
+					}),
+				),
+			),
+		settleEditRequests: (events) =>
+			operation(
+				"settleEditRequests",
+				Effect.gen(function* () {
+					for (const event of events) {
+						const ended =
+							event._tag === "TurnCompleted" ||
+							event._tag === "TurnInterrupted" ||
+							event._tag === "TurnStayedSilent" ||
+							(event._tag === "TurnFailed" && !event.willRetry);
+						const requests = ended
+							? yield* editRequestsAnsweredBy(event.turnId)
+							: event._tag === "TurnAbandoned"
+								? yield* editRequestsForTrigger(
+										event.botId,
+										event.chatId,
+										event.triggerMessageId,
+										[],
+									)
+								: [];
+						for (const { fileId, messageId } of requests) {
+							if (!(yield* lockFile(fileId)).length) continue;
+							const document = yield* snapshotForWrite(fileId);
+							if (!document || !markAnswered(document, [messageId])) continue;
+							if (yield* publishRequestStatus(fileId, document)) continue;
+							// When there is no room to mark it answered, clear its waiting status.
+							document.getMap(LIVE_DOCUMENT_EDIT_REQUESTS).delete(messageId);
+							yield* publishRequestStatus(fileId, document);
+						}
+					}
+				}),
+			),
+
 		join: (reach, builtFor, outgoing) =>
 			operation(
 				"join",
@@ -489,7 +567,11 @@ export const make = Effect.gen(function* () {
 							// An incompatible editor would delete content outside its schema during sync.
 							if (builtFor?.schema !== LIVE_DOCUMENT_SCHEMA || builtFor.kind !== row.kind)
 								return yield* new LiveEditorRefused();
-							if (yield* stored(row.id)) return row;
+							const copy = yield* snapshotForWrite(row.id);
+							if (copy) {
+								if (yield* removeDeletedRequests(row.id, copy)) yield* publish(row.id, copy);
+								return row;
+							}
 							const seed = new Doc();
 							prosemirrorToYXmlFragment(yield* lastVersionOpened(row), fragmentOf(seed));
 							yield* save(row.id, encodeStateAsUpdate(seed));
@@ -557,7 +639,7 @@ export const make = Effect.gen(function* () {
 					const live = read(document, found.kind);
 					if (live.outcome === "notADeck") return yield* refusalFor("notADeck");
 					const text = textWithoutSuggestions(live.content);
-					const wanted = yield* change(text);
+					const prepared = yield* change(text);
 					if (live.outcome === "partly") return yield* refusalFor("partlyReadable");
 					const rewriting = rewriteIn(
 						document,
@@ -566,12 +648,13 @@ export const make = Effect.gen(function* () {
 						unique,
 						live.content,
 						text,
-						wanted,
+						prepared.content,
 						renaming,
 					);
 					if ("refused" in rewriting) return yield* refusalFor(rewriting.refused);
 					if (rewriting.outcome !== "unchanged") {
 						yield* publish(found.id, document, author);
+						yield* prepared.keepImages;
 						yield* Effect.forkIn(hideBotLater(found.id), layerScope);
 					}
 					return rewriting;
@@ -585,14 +668,34 @@ export const layerNoDeps = processLayer(Layer.effect(Service, make));
 /** Needs only the database, the blob store and ids, which the server provides. */
 export const layer = layerNoDeps;
 
+const removeDeletedRequests = (fileId: string, document: Doc) =>
+	Effect.gen(function* () {
+		const entries = document.getMap<EditRequest>(LIVE_DOCUMENT_EDIT_REQUESTS);
+		const waiting = [...entries].filter(([, request]) => request?.answered === false);
+		if (!waiting.length) return false;
+		const rows = yield* query((db) =>
+			db
+				.select({ id: fileEditRequest.messageId })
+				.from(fileEditRequest)
+				.where(eq(fileEditRequest.fileId, fileId)),
+		);
+		const existing = new Set(rows.map(({ id }) => id));
+		const removed = waiting.filter(([id]) => !existing.has(id));
+		for (const [id] of removed) entries.delete(id);
+		return removed.length > 0;
+	});
+
 function markAnswered(document: Doc, ids: readonly string[]) {
+	let changed = false;
 	const entries = document.getMap<EditRequest>(LIVE_DOCUMENT_EDIT_REQUESTS);
 	for (const id of ids) {
 		const entry = editRequestIn(id, entries.get(id));
 		if (entry && !entry.answered) {
 			writeEditRequest(entries, id, { ...entry, answered: true });
+			changed = true;
 		}
 	}
+	return changed;
 }
 
 /** Where a live document's bytes for a member go. */
@@ -607,6 +710,11 @@ export interface Participant {
 	readonly receive: (bytes: Uint8Array) => void;
 	/** Takes them out of the document, as when their socket closes. */
 	readonly leave: () => void;
+}
+
+export interface PreparedRewrite<E> {
+	readonly content: string;
+	readonly keepImages: Effect.Effect<void, E>;
 }
 
 /**

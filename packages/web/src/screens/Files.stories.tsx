@@ -10,13 +10,20 @@ import { PAGE_CONTENT_POLICY } from "@sugabots/contracts/file-pages";
 import { suggestionId } from "@sugabots/contracts/live-document";
 import { documentFromMarkdown, liveDocumentSchema } from "@sugabots/contracts/live-document-text";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { Node } from "@tiptap/pm/model";
 import { HttpResponse, http } from "msw";
 import { type ReactNode, useEffect, useState } from "react";
 import { expect, fn, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { SessionContext } from "@/lib/session.ts";
-import { growthDesk, revenue } from "@/shell/story-fixtures.test-support.ts";
-import { appHandlers, storyMember } from "@/story-app.test-support.tsx";
+import { growthDesk, revenue, storyBots } from "@/shell/story-fixtures.test-support.ts";
+import {
+	appHandlers,
+	storyMember,
+	storyMessage,
+	storyProjectChatDetails,
+	storyProjectChatFor,
+} from "@/story-app.test-support.tsx";
 import {
 	chartImageHandler,
 	DECK_FILE_ID,
@@ -26,6 +33,7 @@ import {
 	PIPELINE,
 	QUOTE,
 	TITLE,
+	withBotSuggestion,
 } from "./deck-story.test-support.ts";
 import { type FileAsWritten, FileCards, FileCardView } from "./FileCards.tsx";
 import { FileListView, FileStageView } from "./Files.tsx";
@@ -289,7 +297,7 @@ export const Delete = meta.story({
 
 const outreachSuggestion = suggestionId("s1", { kind: "bot", ...writer });
 
-/** The plan as its live document holds it, with a suggestion Growth Desk made. */
+/** The plan as its live document holds it, with a suggestion Growth Desk made in answer to an edit request. */
 const editedPlan = liveDocumentSchema(MARKDOWN_FILE_KIND).nodeFromJSON({
 	type: "doc",
 	content: [
@@ -315,17 +323,25 @@ const editedPlan = liveDocumentSchema(MARKDOWN_FILE_KIND).nodeFromJSON({
 	],
 });
 
-/** The plan at its current version, made in the project's chat. */
+/** The plan at its current version, made in the project's chat, where an edit request goes. */
 const livePlan: WrittenFile & { kind: typeof MARKDOWN_FILE_KIND } = {
 	...atVersion(plan, 3, planContent),
 	kind: MARKDOWN_FILE_KIND,
+	chatId: storyProjectChatFor(revenue).id,
 };
 
-function EditedLive({ readOnly = false }: { readOnly?: boolean }) {
-	const joined = useHeldLiveDocument(livePlan.id, editedPlan, livePlan.kind, readOnly);
+function EditedLive({
+	readOnly = false,
+	file = livePlan,
+}: {
+	readOnly?: boolean;
+	file?: typeof livePlan;
+}) {
+	const joined = useHeldLiveDocument(file.id, editedPlan, file.kind, readOnly);
 	return (
 		<LiveFileStageView
-			file={livePlan}
+			owner={{ project: revenue }}
+			file={file}
 			as={storyMember}
 			versions={versions}
 			now={now}
@@ -337,13 +353,15 @@ function EditedLive({ readOnly = false }: { readOnly?: boolean }) {
 	);
 }
 
+const SUGGESTIONS_IN_CHAT = { name: "Suggested changes to this file" };
+const GROWTH_DESKS = { name: "Suggestion from Growth Desk" };
+
 /**
  * A document's current version, edited live where it is read: the editor in
  * place of its content, how the member's changes land beside Export, whether
  * what is typed is saved after its title (here never, as the story's copy is
- * sent nowhere), and a bot's suggestion to accept or undo. The versions move
- * into the More menu, and Export, opened from the keyboard, saves the
- * document as Markdown.
+ * sent nowhere), and a bot's suggestion to accept or undo in the editor or chat.
+ * Earlier versions are in More. Export opens from the keyboard and saves Markdown.
  */
 export const DocumentEditedLive = meta.story({
 	render: () => <EditedLive />,
@@ -351,9 +369,10 @@ export const DocumentEditedLive = meta.story({
 		const text = await canvas.findByRole("textbox", { name: plan.title });
 		await expect(text).toHaveAttribute("contenteditable", "true");
 		await expect(await canvas.findByText("Saving")).toBeVisible();
-		await expect(
-			await canvas.findByRole("group", { name: "Suggestion from Growth Desk" }),
-		).toBeVisible();
+		const chat = await canvas.findByRole("complementary", { name: "File chat" });
+		const listed = await within(chat).findByRole("region", SUGGESTIONS_IN_CHAT);
+		await expect(within(listed).getByRole("group", GROWTH_DESKS)).toBeVisible();
+		for (const card of canvas.getAllByRole("group", GROWTH_DESKS)) await expect(card).toBeVisible();
 		await expect(canvas.queryByRole("button", { name: /Version 3/ })).toBeNull();
 		await userEvent.click(canvas.getByRole("button", { name: "More" }));
 		await waitFor(() =>
@@ -370,7 +389,28 @@ export const DocumentEditedLive = meta.story({
 	},
 });
 
-/** A viewer can follow live changes and read the document's version history. */
+/** A member picks a brief for a new file chat and writes the instruction that will start the chat. */
+export const FirstEditWithAnAttachment = meta.story({
+	render: () => (
+		<EditedLive file={{ ...livePlan, id: "0199a3a0-0000-7000-8000-0000000000f5", chatId: null }} />
+	),
+	play: async ({ canvas, userEvent }) => {
+		const panel = await canvas.findByRole("complementary", { name: "File chat" });
+		const picker = panel.querySelector<HTMLInputElement>('input[type="file"]');
+		if (!picker) throw new Error("Missing file chat picker");
+		await userEvent.upload(
+			picker,
+			new File(["Launch on Tuesday"], "launch-brief.txt", { type: "text/plain" }),
+		);
+		const chat = within(panel);
+		await expect(chat.getByRole("button", { name: "Send message" })).toBeDisabled();
+		await userEvent.type(chat.getByRole("textbox"), "Update the goals using this brief.");
+		await expect(chat.getByRole("button", { name: "Send message" })).toBeEnabled();
+		await expect(chat.getByRole("heading", { name: /New chat/ })).toBeVisible();
+	},
+});
+
+/** A viewer follows the live document and can read the chat where it was created. */
 export const DocumentViewedLive = meta.story({
 	render: () => <EditedLive readOnly />,
 	play: async ({ canvas, userEvent }) => {
@@ -378,6 +418,7 @@ export const DocumentViewedLive = meta.story({
 		await expect(
 			canvas.getByLabelText(plan.title, { selector: "[contenteditable]" }),
 		).toHaveAttribute("contenteditable", "false");
+		await expect(canvas.queryByRole("button", { name: "Send message" })).toBeNull();
 		await userEvent.click(canvas.getByRole("button", { name: "More" }));
 		await waitFor(() =>
 			expect(screen.getByRole("menuitem", { name: "Version history" })).toBeVisible(),
@@ -387,30 +428,139 @@ export const DocumentViewedLive = meta.story({
 	},
 });
 
+/**
+ * The bot at work on a request in the file's chat: said under the chat's
+ * composer, as in any chat, and nowhere else.
+ */
+export const FileChatWhileTheBotWorks = meta.story({
+	beforeEach({ msw }) {
+		const chatId = storyProjectChatFor(revenue).id;
+		const chatUrl = `${import.meta.env.VITE_API_URL}/chats/${chatId}`;
+		const turnId = "0199a3a0-0000-7000-8000-0000000006f2";
+		const request = storyMessage({
+			id: "f1",
+			chatId,
+			by: "you",
+			text: "Tighten the goals.",
+			at: new Date(Date.now() - 15_000).toISOString(),
+		});
+		const reply = storyMessage({
+			id: "f2",
+			chatId,
+			by: growthDesk,
+			text: "I’m reviewing the goals.",
+			at: new Date(Date.now() - 12_000).toISOString(),
+		});
+		const details = storyProjectChatDetails(revenue, storyBots, [
+			request,
+			{ ...reply, status: "writing" },
+		]);
+		msw.use(
+			http.get(chatUrl, () =>
+				HttpResponse.json({
+					...details,
+					chat: { ...details.chat, working: true },
+					permissions: {
+						...details.permissions,
+						interruptTurns: [{ replyId: reply.id, turnId }],
+					},
+				}),
+			),
+			http.post(
+				`${chatUrl}/turns/${turnId}/interrupt`,
+				() => new HttpResponse(null, { status: 202 }),
+			),
+		);
+	},
+	render: () => <EditedLive />,
+	play: async ({ canvas }) => {
+		const chat = within(await canvas.findByRole("complementary", { name: "File chat" }));
+		const atWork = await chat.findByRole("status", { name: "Growth Desk is typing" });
+		await expect(atWork).toBeVisible();
+		await expect(chat.getByRole("button", { name: "Interrupt reply" })).toBeEnabled();
+		await expect(canvas.getAllByRole("status", { name: /typing/ })).toEqual([atWork]);
+	},
+});
+
+/**
+ * On a phone, with the file's chat closed, the foot of the page says the bot
+ * is at work; opened, the chat says it under its composer instead.
+ */
+export const FileChatWhileTheBotWorksOnAPhone = meta.story({
+	beforeEach: FileChatWhileTheBotWorks.input.beforeEach,
+	render: () => <EditedLive />,
+	globals: { viewport: { value: "mobile1" } },
+	play: async ({ canvas, userEvent }) => {
+		const onPage = await canvas.findByRole("status", { name: "Growth Desk is typing" });
+		await expect(onPage).toBeVisible();
+		await userEvent.click(canvas.getByRole("button", { name: "Chat" }));
+		const chat = within(await canvas.findByRole("complementary", { name: "File chat" }));
+		const atWork = await chat.findByRole("status", { name: "Growth Desk is typing" });
+		await expect(atWork).toBeVisible();
+		await expect(chat.getByRole("button", { name: "Interrupt reply" })).toBeEnabled();
+		await expect(canvas.getAllByRole("status", { name: /typing/ })).toEqual([atWork]);
+	},
+});
+
 /** On a phone the document edited live takes the whole screen, its suggestion as wide as the text. */
 export const DocumentEditedLiveOnAPhone = meta.story({
 	render: () => <EditedLive />,
 	globals: { viewport: { value: "mobile1" } },
 	play: async ({ canvas }) => {
 		await expect(await canvas.findByRole("textbox", { name: plan.title })).toBeVisible();
-		await expect(
-			await canvas.findByRole("group", { name: "Suggestion from Growth Desk" }),
-		).toBeVisible();
+		await expect(await canvas.findByRole("group", GROWTH_DESKS)).toBeVisible();
 	},
 });
 
-/** The review at its current version, made in the project's chat. */
+/**
+ * On a phone, with the chat over the document, the bot's suggestion is
+ * listed above the composer, so a member accepts it without leaving the chat
+ * and finds the document changed once they hide it.
+ */
+export const SuggestionAcceptedInTheChatOnAPhone = meta.story({
+	render: () => <EditedLive />,
+	globals: { viewport: { value: "mobile1" } },
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(await canvas.findByRole("button", { name: "Chat" }));
+		const chat = await canvas.findByRole("complementary", { name: "File chat" });
+		const listed = await within(chat).findByRole("region", SUGGESTIONS_IN_CHAT);
+		const suggestion = within(listed).getByRole("group", GROWTH_DESKS);
+		await expect(suggestion).toHaveTextContent("Growth Desk changed “40” to “60”.");
+		await userEvent.click(within(suggestion).getByRole("button", { name: "Accept" }));
+		await waitFor(() => expect(within(chat).queryByRole("region", SUGGESTIONS_IN_CHAT)).toBeNull());
+		await userEvent.click(canvas.getByRole("button", { name: "Hide chat" }));
+		await expect(await canvas.findByText(/Book 60 discovery calls/)).toBeVisible();
+		await expect(canvas.queryByRole("group", GROWTH_DESKS)).toBeNull();
+	},
+});
+
+/** The review at its current version, made in the project's chat, where an edit request goes. */
 const liveReview: WrittenFile & { kind: "slides" } = {
 	...atVersion(deck, 2, deckContent),
 	kind: "slides",
+	chatId: storyProjectChatFor(revenue).id,
 };
 
 const reviewDeck = deckOf(deckContent);
 
-function DeckEditedLiveStage() {
-	const joined = useHeldLiveDocument(liveReview.id, reviewDeck, "slides");
+/** The review with Growth Desk's suggestions on its second, third and fifth slides, in answer to edit requests. */
+const suggestedReview = (
+	[
+		["40", "60"],
+		["December", "November"],
+		["doubled", "tripled"],
+		["listen", "measure"],
+	] as const
+).reduce(
+	(deck: Node, [before, after], index) => withBotSuggestion(deck, before, after, `s${index + 1}`),
+	reviewDeck,
+);
+
+function DeckEditedLiveStage({ content = reviewDeck }: { content?: Node }) {
+	const joined = useHeldLiveDocument(liveReview.id, content, "slides");
 	return (
 		<LiveFileStageView
+			owner={{ project: revenue }}
 			file={liveReview}
 			as={storyMember}
 			versions={versions}
@@ -444,6 +594,33 @@ export const DeckEditedLive = meta.story({
 		await expect(within(presenting).getByText("1 / 5")).toBeVisible();
 		await userEvent.keyboard("{Escape}");
 		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	},
+});
+
+/**
+ * A deck with Growth Desk's suggestions on several slides, each listed in the
+ * chat with its slide, the list scrolling rather than crowding out the chat.
+ * A slide's button puts it on the stage, and a suggestion on a slide off the
+ * stage is accepted from the chat.
+ */
+export const DeckSuggestionsInTheChat = meta.story({
+	beforeEach: DeckEditedLive.input.beforeEach,
+	render: () => <DeckEditedLiveStage content={suggestedReview} />,
+	play: async ({ canvas, userEvent }) => {
+		const chat = await canvas.findByRole("complementary", { name: "File chat" });
+		const listed = within(await within(chat).findByRole("region", SUGGESTIONS_IN_CHAT));
+		await expect(listed.getAllByRole("group", GROWTH_DESKS)).toHaveLength(4);
+		await userEvent.click(listed.getByRole("button", { name: "Slide 3" }));
+		const current = canvas.getByRole("region", { name: "Current slide" });
+		await expect(
+			await within(current).findByRole("heading", { name: "Pipeline by stage" }),
+		).toBeVisible();
+		const onQuote = listed.getAllByRole("group", GROWTH_DESKS).at(-1);
+		if (!onQuote) throw new Error("The chat lists no suggestions");
+		await expect(onQuote).toHaveTextContent("Growth Desk changed “listen” to “measure”.");
+		await expect(within(onQuote).getByRole("button", { name: "Slide 5" })).toBeVisible();
+		await userEvent.click(within(onQuote).getByRole("button", { name: "Accept" }));
+		await waitFor(() => expect(listed.getAllByRole("group", GROWTH_DESKS)).toHaveLength(3));
 	},
 });
 

@@ -38,6 +38,7 @@ import {
 	resetLayout,
 	type SlidePos,
 	selectSlide,
+	slideIndexAt,
 	slideIndexIn,
 	slidesOf,
 	whereFollowedBoxIs,
@@ -55,6 +56,7 @@ import { IconButton } from "@/ui/icon-button.tsx";
 import { BoxOutlines } from "./box-outlines.tsx";
 import { DeckPresent } from "./DeckPresent.tsx";
 import { boxPreviewOf, deckStage, drawnSlideBody, slideInView } from "./deck-stage.ts";
+import { FileChatSuggestions } from "./FileChatSuggestions.tsx";
 import { LayoutPicker } from "./LayoutPicker.tsx";
 import { LiveDocumentText } from "./live-document-text.tsx";
 import {
@@ -67,7 +69,7 @@ import {
 	useLiveEditor,
 	useOthers,
 } from "./live-editor.tsx";
-import { EditorOverlays, SuggestionCard } from "./live-editor-overlays.tsx";
+import { type Asking, EditorOverlays, SuggestionCard } from "./live-editor-overlays.tsx";
 import { SlideStrip } from "./SlideStrip.tsx";
 import { fitSlideText } from "./slide-drawing.tsx";
 import { useSlideMenu } from "./slide-menu.tsx";
@@ -132,14 +134,17 @@ function DeckView({
 	provider,
 	fileId,
 	title,
+	as,
+	bot,
 	onPresent,
 	presenceSlot,
 	statusSlot,
+	suggestionsInChat,
 	slashKeys,
 	outOfDate,
 	underSlide,
 	addImageTo,
-}: Omit<DeckEditing, "joined" | "as"> & {
+}: Omit<DeckEditing, "joined"> & {
 	editor: Editor;
 	provider: HocuspocusProvider;
 	fileId: string;
@@ -177,7 +182,7 @@ function DeckView({
 	// The positioned element holding the editor, and over it the outlines of the slide's boxes.
 	const stage = useRef<HTMLDivElement>(null);
 	const text = useRef<HTMLElement>(null);
-
+	const [asking, setAsking] = useState<Asking>();
 	const images = useImageAdding(editor, fileId);
 	useEffect(() => {
 		addImageTo.current = images.add;
@@ -250,6 +255,14 @@ function DeckView({
 				presenceSlot={presenceSlot}
 				statusSlot={statusSlot}
 			/>
+			{suggestionsInChat && editable && (
+				<FileChatSuggestions
+					editor={editor}
+					inChat={suggestionsInChat}
+					onSettle={settle}
+					onShow={({ from }) => select(slideIndexAt(editor.state.doc, from))}
+				/>
+			)}
 			{outOfDate && <OutOfDateNotice noun="deck" />}
 			{images.notice && (
 				<DismissibleNotice onDismiss={images.dismiss}>{images.notice}</DismissibleNotice>
@@ -327,7 +340,13 @@ function DeckView({
 								<SlidePager current={current} total={slides.length} onSelect={select} />
 							</div>
 							<div ref={stage} className="relative" {...slideMenu.stageProps}>
-								<LiveDocumentText editor={editor} ref={text} className="min-w-0" page={page} />
+								<LiveDocumentText
+									editor={editor}
+									ref={text}
+									className="min-w-0"
+									page={page}
+									askBoxOpen={asking !== undefined}
+								/>
 								{/* Only for a fine pointer: a touch drag is no move, and on a touch screen the outlines would take taps near a box's edge. */}
 								{boxesEditable && finePointer && deck.followed && (
 									<BoxOutlines
@@ -351,9 +370,15 @@ function DeckView({
 					{editor.isEditable && (
 						<EditorOverlays
 							editor={editor}
+							provider={provider}
 							page={page}
 							slashKeys={slashKeys}
 							editable={editable}
+							bot={bot}
+							title={title}
+							memberId={as.id}
+							asking={asking}
+							onAskingChange={setAsking}
 							blockHandle={false}
 						/>
 					)}

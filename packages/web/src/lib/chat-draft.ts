@@ -22,6 +22,106 @@ export function useChatDraft(
 	return [draft, setDraft];
 }
 
+const fileDraftSchema = Schema.Struct({
+	text: Schema.String,
+	chatId: Schema.NullOr(Schema.String),
+	/** Identifies the first message whose new chat this draft follows, including on retry. */
+	firstMessageKey: Schema.optional(Schema.String),
+});
+
+const readFileDraft = Schema.decodeUnknownOption(Schema.fromJsonString(fileDraftSchema));
+
+function fileDraftKey(memberId: string, fileId: string) {
+	return `sugabots-file-chat-draft:${memberId}:${fileId}`;
+}
+
+/** Records the chat for the saved next message even when the member has closed the file. */
+export function settleFileDraftChat({
+	memberId,
+	fileId,
+	firstMessageKey,
+	chatId,
+}: {
+	memberId: string;
+	fileId: string;
+	firstMessageKey?: string;
+	chatId: string;
+}) {
+	if (!firstMessageKey) return;
+	const key = fileDraftKey(memberId, fileId);
+	const saved = Option.getOrUndefined(readFileDraft(read(key)));
+	if (saved?.chatId === null && saved.firstMessageKey === firstMessageKey)
+		write(key, JSON.stringify({ ...saved, chatId }));
+}
+
+export function useFileChatDraft(memberId: string, fileId: string, defaultChatId: string | null) {
+	const key = fileDraftKey(memberId, fileId);
+	const [state, setState] = useState(() =>
+		Option.getOrElse(
+			readFileDraft(read(key)),
+			() => ({ text: "", chatId: undefined, firstMessageKey: undefined }) as const,
+		),
+	);
+	const chatId = state.chatId === undefined ? defaultChatId : state.chatId;
+	useEffect(() => {
+		write(key, state.text.trim() ? JSON.stringify(state) : "");
+	}, [key, state]);
+	function setDraft(update: SetStateAction<string>) {
+		setState((current) => {
+			const text = typeof update === "function" ? update(current.text) : update;
+			if (text === current.text) return current;
+			return {
+				...current,
+				text,
+				chatId: current.chatId === undefined ? defaultChatId : current.chatId,
+			};
+		});
+	}
+	function chooseChat(id: string | null) {
+		setState(({ text }) => ({ text, chatId: id }));
+	}
+	function rememberFirstMessage(firstMessageKey: string, hasAttachments: boolean) {
+		setState((current) => {
+			const destination = current.chatId === undefined ? defaultChatId : current.chatId;
+			if (destination !== null && (current.text.trim() || hasAttachments)) return current;
+			return { ...current, chatId: destination, firstMessageKey };
+		});
+	}
+	function resumeFirstMessage(firstMessageKey: string) {
+		setState((current) => {
+			// Choosing New chat explicitly sets chatId to null. Only an untouched default follows a retry.
+			if (current.chatId !== undefined || defaultChatId !== null) return current;
+			return { ...current, chatId: null, firstMessageKey };
+		});
+	}
+	function followPostedChat(id: string, firstMessageKey?: string, hasAttachments = false) {
+		setState((current) => {
+			const pendingFirstMessageKey = current.chatId === null ? current.firstMessageKey : undefined;
+			if (pendingFirstMessageKey)
+				return pendingFirstMessageKey === firstMessageKey ? { ...current, chatId: id } : current;
+			if (current.text.trim() || hasAttachments)
+				return current.chatId === undefined ? { ...current, chatId: defaultChatId } : current;
+			if (
+				firstMessageKey &&
+				current.chatId !== undefined &&
+				current.firstMessageKey !== firstMessageKey
+			)
+				return current;
+			return { text: current.text, chatId: id, firstMessageKey };
+		});
+	}
+	return {
+		draft: state.text,
+		setDraft,
+		chatId,
+		chooseChat,
+		rememberFirstMessage,
+		resumeFirstMessage,
+		followPostedChat,
+		startedChatId: state.firstMessageKey ? (state.chatId ?? undefined) : undefined,
+	};
+}
+
 /**
  * The message the unsent draft in the same chat answers, kept beside it as
  * `useChatDraft` keeps the draft. A stored value that no longer reads as a

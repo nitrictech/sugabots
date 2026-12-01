@@ -48,6 +48,7 @@ export function LiveDocumentText({
 	ref,
 	className,
 	page,
+	askBoxOpen,
 }: {
 	editor: Editor;
 	/** The element holding the text. The cards and menus floating over the text are placed against it. */
@@ -55,6 +56,8 @@ export function LiveDocumentText({
 	className: string;
 	/** The page that scrolls the text, out of which a link has no menu. */
 	page: RefObject<HTMLElement | null>;
+	/** Whether the box for asking the bot is open, which the link's menu makes way for. */
+	askBoxOpen: boolean;
 }) {
 	const { open, leaving } = useLinkOpening();
 	function handleClickInText(event: MouseEvent<HTMLElement>) {
@@ -66,7 +69,7 @@ export function LiveDocumentText({
 		if (href) open(href, { addressShown: false });
 	}
 	const editable = editor.isEditable;
-	const menu = useLinkMenu(editor, page, { offered: editable });
+	const menu = useLinkMenu(editor, page, { offered: editable && !askBoxOpen });
 	/** Opens the link whose menu shows on Alt and Enter, before the editor takes the key for a new line. */
 	function openLinkOnKeys(event: KeyboardEvent<HTMLElement>) {
 		if (!menu.shown || !isOpenLinkKeys(event)) return;

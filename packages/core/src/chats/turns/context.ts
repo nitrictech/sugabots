@@ -139,7 +139,7 @@ export function steerPromptMessages(
 ): Models.PromptMessage[] {
 	return steers.flatMap((message) => {
 		const attachments = message.parts.flatMap((part) =>
-			part.type === "file" ? [describeAttachment(part, reader)] : [],
+			part.type === "file" ? [describeAttachment(part, reader, message.fileEdit)] : [],
 		);
 		const authored = authoredMessage(message, reader.botId, attachments);
 		if (!authored) return [];
@@ -234,7 +234,7 @@ function promptMessagesFor(
 	const attachments = isOwnMessage(message, reader.botId)
 		? []
 		: message.parts.flatMap((part) =>
-				part.type === "file" ? [describeAttachment(part, reader)] : [],
+				part.type === "file" ? [describeAttachment(part, reader, message.fileEdit)] : [],
 			);
 	const authored = authoredMessage(message, reader.botId, attachments);
 	const records = message.parts.flatMap((part): string[] => {

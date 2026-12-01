@@ -3,25 +3,31 @@ import {
 	createMemoryHistory,
 	createRootRoute,
 	createRouter,
+	type RouterHistory,
 	RouterProvider,
 } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { createQueryClient } from "@/lib/query.ts";
 import { ToastProvider } from "@/ui/toast.tsx";
 
-/** Renders `children` inside a route, where `useWorkspace` reads the workspace from. */
+/**
+ * Renders `children` inside a route, where `useWorkspace` reads the workspace
+ * from, at `history`'s address, where a test can read where it goes.
+ */
 export function InRoute({
 	children,
 	queries: given,
+	history,
 }: {
 	children: ReactNode;
 	queries?: QueryClient;
+	history?: RouterHistory;
 }) {
 	const [queries] = useState(() => given ?? createQueryClient());
 	const [router] = useState(() =>
 		createRouter({
 			routeTree: createRootRoute({ component: () => children }),
-			history: createMemoryHistory(),
+			history: history ?? createMemoryHistory(),
 		}),
 	);
 	return (

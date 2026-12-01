@@ -18,6 +18,7 @@ import { usePanelKeys } from "@/lib/panel-keys.ts";
 import { growthDesk } from "@/shell/story-fixtures.test-support.ts";
 import { ChatMessages } from "./ChatMessages.tsx";
 import { findAnsweringFace } from "./chat-layout.ts";
+import type { RequestedFile } from "./file-requests.ts";
 import { queuedBehindReply } from "./queued-messages.ts";
 
 const host: Extract<Participant, { kind: "bot" }> = {
@@ -1597,5 +1598,110 @@ export const AnsweredApprovals = meta.story({
 		await expect(canvas.getByText(/Allowed by Sam Rivera/)).toBeInTheDocument();
 		await expect(canvas.getByText(/Denied by Jay Park/)).toBeInTheDocument();
 		await expect(canvas.queryByRole("status")).toBeNull();
+	},
+});
+
+const untitledId = "0199a3a0-0000-7000-8000-000000000c01";
+const launchDeckId = "0199a3a0-0000-7000-8000-000000000c02";
+const requestedFiles: Record<string, RequestedFile> = {
+	[untitledId]: { title: "Untitled", kind: "markdown" },
+	[launchDeckId]: { title: "Launch deck", kind: "slides" },
+};
+
+/**
+ * `author`'s edit request for `fileId`, sent to the host. Its text is what the
+ * editor wrote for the bot, which the chat leaves to the bot.
+ */
+function editRequest(
+	id: string,
+	author: Message["author"],
+	fileId: string,
+	instruction: string,
+): Message {
+	const content = `@${host.handle} Please edit the document (file ${fileId}).\n\nThe text I selected:\n\n> Sugabots is cool\n\nWhat to change: ${instruction}`;
+	return { ...message(id, author, content), fileEdit: { fileId, botId: host.id, instruction } };
+}
+
+const myRequest = editRequest(
+	"0199a3a0-0000-7000-8000-000000000c11",
+	member,
+	untitledId,
+	"Change this to dave is cool",
+);
+const jaysRequest = editRequest(
+	"0199a3a0-0000-7000-8000-000000000c12",
+	jay,
+	launchDeckId,
+	"Add the launch date to the title slide",
+);
+
+/** Where View goes in these stories: nowhere, saying which request it was asked for. */
+const viewRequest = fn();
+
+/**
+ * Members' edit requests, each a card naming the file it is for and the bot it
+ * went to, over the member's own words, with View to go to it.
+ */
+export const EditRequests = meta.story({
+	args: {
+		viewerId: member.id,
+		messages: [
+			myRequest,
+			jaysRequest,
+			reply("0199a3a0-0000-7000-8000-000000000c13", [
+				{ type: "text", text: "Both changes are waiting in their files for you to accept." },
+			]),
+		],
+		fileRequests: {
+			findFile: (fileId) => requestedFiles[fileId],
+			viewOf: (request) => () => viewRequest(request.id),
+		},
+	},
+	play: async ({ canvas, userEvent }) => {
+		const mine = canvas.getByRole("group", {
+			name: "Edit request for “Untitled” sent to Issue Triager",
+		});
+		// Messages rise into place as the chat opens.
+		await waitFor(() =>
+			expect(within(mine).getByText("Change this to dave is cool")).toBeVisible(),
+		);
+		await expect(canvas.queryByText(/Please edit the document/)).toBeNull();
+		const jays = canvas.getByRole("group", {
+			name: "Edit request for “Launch deck” sent to Issue Triager",
+		});
+		await expect(within(jays).getByText(jay.name)).toBeInTheDocument();
+		await userEvent.click(within(jays).getByRole("button", { name: "View" }));
+		await expect(viewRequest).toHaveBeenLastCalledWith(jaysRequest.id);
+	},
+});
+
+/** A request pointed out for a moment, as View or a notification goes to it. */
+export const EditRequestPointedOut = meta.story({
+	args: {
+		viewerId: member.id,
+		messages: [myRequest],
+		highlightedMessageId: myRequest.id,
+		fileRequests: {
+			findFile: (fileId) => requestedFiles[fileId],
+			viewOf: () => () => {},
+		},
+	},
+});
+
+/**
+ * A request whose file isn't listed, while the project's files load or once
+ * it is gone: it names "a file" and offers no View.
+ */
+export const EditRequestForAnUnlistedFile = meta.story({
+	args: {
+		viewerId: member.id,
+		messages: [jaysRequest],
+		fileRequests: { findFile: () => undefined, viewOf: () => undefined },
+	},
+	play: async ({ canvas }) => {
+		const card = canvas.getByRole("group", {
+			name: "Edit request for a file sent to Issue Triager",
+		});
+		await expect(within(card).queryByRole("button", { name: "View" })).toBeNull();
 	},
 });

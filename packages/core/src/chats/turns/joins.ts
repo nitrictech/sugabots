@@ -1,25 +1,27 @@
-/**
- * How a message joins a bot's turn rather than get one of its own. Recording
- * it writes a message by id with no proof, so it is not part of the Turns
- * module's entrypoint: within core, only the floor, which proved the poster
- * reaches the chat, calls it. The package does not export this file.
- */
-
-import { eq, sql } from "drizzle-orm";
+import { and, inArray, ne, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { query } from "../../database/database.ts";
 import { type JoinedTurn, message } from "../../database/schema.ts";
 
 /**
- * Records that the message `messageId` joined the turn of `joined.botId` on
- * `joined.triggerMessageId`, rather than get one of its own, so that turn
- * reads up to it (see `Collaboration.readingLimitOf`). The turns own
- * this write, as it is part of how a turn reads the chat.
+ * Records which messages joined the turn of `botId` on `triggerMessageId` so it
+ * can answer them together, including unread steers handed on from another turn.
  */
-export const recordJoin = (messageId: string, joined: JoinedTurn) =>
-	query((db) =>
+export const recordJoins = (
+	messageIds: readonly string[],
+	{ botId, triggerMessageId }: JoinedTurn,
+) => {
+	const joined = sql`${JSON.stringify([{ botId, triggerMessageId }])}::jsonb`;
+	return query((db) =>
 		db
 			.update(message)
-			.set({ joinedTurns: sql`${message.joinedTurns} || ${JSON.stringify([joined])}::jsonb` })
-			.where(eq(message.id, messageId)),
+			.set({ joinedTurns: sql`${message.joinedTurns} || ${joined}` })
+			.where(
+				and(
+					inArray(message.id, messageIds),
+					ne(message.id, triggerMessageId),
+					sql`not (${message.joinedTurns} @> ${joined})`,
+				),
+			),
 	).pipe(Effect.asVoid);
+};

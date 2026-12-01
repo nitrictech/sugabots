@@ -146,11 +146,11 @@ export const deckOf = (html: string): Node => deckFromHtml(html, readHtml);
 export const slideOf = (html: string): Node => deckOf(html).child(0);
 
 /**
- * `deck` with what Growth Desk suggested: the
+ * `deck` with what Growth Desk suggested in answer to an edit request: the
  * first `before` in it replaced with `after`, waiting for a member to accept
- * or undo it.
+ * or undo it. Each of a deck's suggestions has its own `unique` part of its id.
  */
-export function withBotSuggestion(deck: Node, before: string, after: string): Node {
+export function withBotSuggestion(deck: Node, before: string, after: string, unique = "s1"): Node {
 	let from = -1;
 	deck.descendants((node, position) => {
 		const at = node.isText ? (node.text ?? "").indexOf(before) : -1;
@@ -159,7 +159,7 @@ export function withBotSuggestion(deck: Node, before: string, after: string): No
 	});
 	if (from === -1) throw new Error(`The deck has no "${before}" to suggest a change to`);
 	const { schema } = deck.type;
-	const id = suggestionId("s1", {
+	const id = suggestionId(unique, {
 		kind: "bot",
 		botId: "0199a3a0-0000-7000-8000-000000000001",
 		name: "Growth Desk",

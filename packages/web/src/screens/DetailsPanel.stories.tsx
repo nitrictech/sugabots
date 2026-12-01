@@ -117,6 +117,7 @@ const meta = preview.meta({
 					size: 48_210,
 				},
 			],
+			openWrittenFile: fn(),
 			buildFileUrl: (fileId: string) => `https://files.example/${fileId}`,
 		},
 		onOpenAutomations: fn(),

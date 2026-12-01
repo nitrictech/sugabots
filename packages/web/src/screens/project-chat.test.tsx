@@ -152,7 +152,97 @@ beforeEach(() => {
 	);
 });
 
+/**
+ * The project's chat holding two of Robin's edit requests for the project's
+ * deck, the first with a picture, which the project's Files list beside
+ * another deck.
+ */
+function serveRequestedDeck() {
+	const deck = {
+		id: "0199a3a0-0000-7000-8000-000000000f01",
+		chatId: null,
+		kind: "slides" as const,
+		title: "Launch deck",
+		version: 1,
+		createdAt: at,
+		updatedAt: at,
+		createdBy: null,
+	};
+	const image = {
+		type: "file" as const,
+		id: "0199a3a0-0000-7000-8000-000000000f02",
+		name: "image.png",
+		contentType: "image/png",
+		size: 100,
+	};
+	// Its text is what the editor wrote for the bot; the chat shows the instruction.
+	const request = {
+		...result,
+		author: robin,
+		parts: [image],
+		fileEdit: { fileId: deck.id, botId: lead.id, instruction: "Add the image" },
+	};
+	const again = { ...request, id: "0199a3a0-0000-7000-8000-000000000f03", parts: [] };
+	client.api.chats.get.mockReturnValue(
+		Effect.succeed(projectChatDetails({ messages: [request, again] })),
+	);
+	client.api.chats.messages.mockReturnValue(
+		Effect.succeed({
+			items: [request, again].map((message) => ({ kind: "message", message })),
+			nextCursor: null,
+		}),
+	);
+	client.api.files.listInProject.mockReturnValue(
+		Effect.succeed([deck, { ...deck, id: "another-file", title: "Other deck" }]),
+	);
+	client.api.files.get.mockReturnValue(
+		Effect.succeed({
+			...deck,
+			content: "",
+			shownVersion: { number: 1, createdAt: at, author: null },
+		}),
+	);
+	client.api.files.versions.mockReturnValue(Effect.succeed([]));
+	return { deck, image, request };
+}
+
 describe("a project's chat", () => {
+	it("shows an edit request as a card naming its file and bot, whose View opens the file at the request", async () => {
+		const { deck, image, request } = serveRequestedDeck();
+		const { router } = mount(`/suga/projects/${project.slug}/${chatId}`);
+		const asked = await screen.findAllByRole("group", {
+			name: `Edit request for “${deck.title}” sent to ${lead.name}`,
+		});
+		expect(asked).toHaveLength(2);
+		const first = within(asked[0] as HTMLElement);
+		expect(first.getByText("Add the image")).toBeDefined();
+		expect(screen.queryByText(request.content)).toBeNull();
+		expect(screen.queryByText("File context")).toBeNull();
+		expect(screen.getByRole("button", { name: `Open ${image.name}` })).toBeDefined();
+		expect(first.getByText(robin.name)).toBeDefined();
+
+		fireEvent.click(first.getByRole("button", { name: "View" }));
+		await waitFor(() =>
+			expect(router.state.location.search).toEqual({ file: deck.id, message: request.id }),
+		);
+		expect(router.state.location.pathname).toBe(`/suga/projects/${project.slug}/${chatId}`);
+		await screen.findByRole("heading", { name: deck.title });
+		expect(client.api.files.get).toHaveBeenCalledWith({ params: { fileId: deck.id } });
+	});
+
+	it("opens the project deck requested in chat alongside its uploaded picture", async () => {
+		const { deck, image } = serveRequestedDeck();
+		mount(`/suga/projects/${project.slug}/${chatId}`);
+		fireEvent.click(await screen.findByRole("button", { name: "Details" }));
+		const panel = within(await screen.findByRole("complementary", { name: "Details" }));
+		expect(await panel.findByRole("link", { name: image.name })).toHaveProperty("target", "_blank");
+		const open = await panel.findByRole("button", { name: deck.title });
+		expect(panel.queryByText("Other deck")).toBeNull();
+		fireEvent.click(open);
+		await screen.findByRole("heading", { name: deck.title });
+		expect(client.api.files.get).toHaveBeenCalledWith({ params: { fileId: deck.id } });
+	});
+
 	it("shows the project's computer, which its lead bot works on whether or not it has one of its own", async () => {
 		client.api.computerProviders.access.mockReturnValue(Effect.succeed({ enabled: true }));
 		mount(`/suga/projects/${project.slug}/${chatId}`);

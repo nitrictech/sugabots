@@ -11,6 +11,7 @@ import { editLive } from "./edit-live.ts";
 import { image } from "./image.ts";
 import { keepImage } from "./keep-image.ts";
 import { listWritten, readWritten } from "./read.ts";
+import { requestEdit, startEditChat } from "./request-edit.ts";
 import { servePage } from "./serve-page.ts";
 import { edit, write } from "./write.ts";
 
@@ -21,6 +22,8 @@ export const filesOperations = {
 	"files.readWritten": readWritten,
 	"files.write": write,
 	"files.edit": edit,
+	"files.requestEdit": requestEdit,
+	"files.startEditChat": startEditChat,
 	"files.editLive": editLive,
 	"files.keepImage": keepImage,
 	"files.image": image,
