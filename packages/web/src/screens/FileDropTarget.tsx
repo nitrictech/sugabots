@@ -13,14 +13,15 @@ export function FileDropTarget({
 	className,
 	children,
 }: {
-	onDropFiles: (files: File[]) => void;
+	onDropFiles: ((files: File[]) => void) | undefined;
 	className?: string;
 	children: ReactNode;
 }) {
 	const [filesOver, setFilesOver] = useState(false);
 	// Entering a child leaves its parent, so the area is left only once every enter has its leave.
 	const enters = useRef(0);
-	const takesFiles = (event: DragEvent) => event.dataTransfer.types.includes("Files");
+	const takesFiles = (event: DragEvent) =>
+		!!onDropFiles && event.dataTransfer.types.includes("Files");
 
 	return (
 		// biome-ignore lint/a11y/noStaticElementInteractions: dropping is a pointer shortcut; the composer's + and paste attach the same files from a keyboard.
@@ -48,7 +49,7 @@ export function FileDropTarget({
 				enters.current = 0;
 				setFilesOver(false);
 				const files = [...event.dataTransfer.files];
-				if (files.length > 0) onDropFiles(files);
+				if (files.length > 0) onDropFiles?.(files);
 			}}
 		>
 			{children}

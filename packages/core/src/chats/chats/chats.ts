@@ -129,14 +129,30 @@ export interface Interface {
 		| UnsentAttachmentsNotFound
 		| BotHasNoModel
 	>;
+	/** Reserves a project chat for attachments before the first edit request gives its bot the floor. */
+	readonly startEditChat: <P, F>(
+		member: IsMember<P>,
+		file: CanEditFile<P, F>,
+		first: { retryKey: string; instruction: string },
+	) => Effect.Effect<{ chatId: string }, ResourceHidden>;
 	readonly requestEdit: <P, C, F>(
 		member: IsMember<P>,
 		takePart: CanTakePart<P, C> | null,
 		file: CanEditFile<P, F>,
-		request: { retryKey: string; content: string; botId: string; instruction: string },
+		request: {
+			retryKey: string;
+			content: string;
+			botId: string;
+			instruction: string;
+			attachments?: readonly string[];
+		},
 	) => Effect.Effect<
 		Message,
-		ResourceHidden | MessageRetryKeyConflict | BotHasNoModel | DeckHtmlUnreadable
+		| ResourceHidden
+		| MessageRetryKeyConflict
+		| BotHasNoModel
+		| DeckHtmlUnreadable
+		| UnsentAttachmentsNotFound
 	>;
 	/**
 	 * Marks the project's chat `reach` is about resolved, or reopens it. An
@@ -415,6 +431,21 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
+		startEditChat: (member, file, first) =>
+			operation(
+				"startEditChat",
+				Effect.gen(function* () {
+					if (file.reach.chat !== null) return yield* new ResourceHidden({ resource: "file" });
+					const chat = yield* startForMessage(
+						{ workspaceId: file.reach.workspace, projectId: file.reach.project.id },
+						member.member,
+						first.retryKey,
+						first.instruction,
+					);
+					return { chatId: chat.id };
+				}),
+			),
+
 		requestEdit: (member, takePart, file, request) =>
 			operation(
 				"requestEdit",
@@ -433,13 +464,9 @@ export const make = Effect.gen(function* () {
 						return yield* postIn(chat, member.member, takePart?.reach, {
 							retryKey: request.retryKey,
 							content: request.content,
+							attachments: request.attachments,
 							edit: { file, botId: request.botId, instruction: request.instruction },
-						}).pipe(
-							Effect.catchTags({
-								ReplyTargetNotFound: Effect.die,
-								UnsentAttachmentsNotFound: Effect.die,
-							}),
-						);
+						}).pipe(Effect.catchTag("ReplyTargetNotFound", Effect.die));
 					}),
 				),
 			),

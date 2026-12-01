@@ -721,6 +721,14 @@ const rows: {
 		input: async (fixture) => ({ fileId: (await fresh.writtenFile(fixture)).fileId }),
 		outcomes: readsJ,
 	},
+	"files.startEditChat": {
+		input: async ({ a, call, who }) => ({
+			...(await call(who.ed, "files.create", { projectId: a.project, kind: "markdown" })),
+			retryKey: crypto.randomUUID(),
+			instruction: "Use the attached brief",
+		}),
+		outcomes: { ...memberInJ, viewer: "ActionForbidden" },
+	},
 	"files.requestEdit": {
 		input: async (fixture) => ({
 			...(await fresh.writtenFile(fixture)),

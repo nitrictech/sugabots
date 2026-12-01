@@ -167,7 +167,7 @@ export interface Interface {
 	readonly rewrite: <P, F, X, E>(
 		canChange: CanChangeFile<P, F>,
 		approved: Approved<P, X, [F], "files.write" | "files.edit">,
-		change: (text: string) => Effect.Effect<string, E>,
+		change: (text: string) => Effect.Effect<PreparedRewrite<E>, E>,
 		renaming: boolean,
 	) => Effect.Effect<
 		Rewritten | undefined,
@@ -553,7 +553,7 @@ export const make = Effect.gen(function* () {
 					const live = read(document, found.kind);
 					if (live.outcome === "notADeck") return yield* refusalFor("notADeck");
 					const text = textWithoutSuggestions(live.content);
-					const wanted = yield* change(text);
+					const prepared = yield* change(text);
 					if (live.outcome === "partly") return yield* refusalFor("partlyReadable");
 					const rewriting = rewriteIn(
 						document,
@@ -562,11 +562,12 @@ export const make = Effect.gen(function* () {
 						unique,
 						live.content,
 						text,
-						wanted,
+						prepared.content,
 						renaming,
 					);
 					if ("refused" in rewriting) return yield* refusalFor(rewriting.refused);
 					if (rewriting.outcome !== "unchanged") {
+						yield* prepared.keepImages;
 						yield* publish(found.id, document, author);
 						yield* Effect.forkIn(hideBotLater(found.id), layerScope);
 					}
@@ -623,6 +624,11 @@ export interface Participant {
 	readonly receive: (bytes: Uint8Array) => void;
 	/** Takes them out of the document, as when their socket closes. */
 	readonly leave: () => void;
+}
+
+export interface PreparedRewrite<E> {
+	readonly content: string;
+	readonly keepImages: Effect.Effect<void, E>;
 }
 
 /**

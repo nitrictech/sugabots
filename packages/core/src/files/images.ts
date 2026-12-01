@@ -4,10 +4,11 @@ import { createHash } from "node:crypto";
 import {
 	type FileImageType,
 	imageTypeOf,
-	LIVE_FILE_KINDS,
+	isEditedLive,
 	MAX_FILE_IMAGE_BYTES,
 	MAX_FILE_IMAGES_BYTES,
 } from "@sugabots/contracts";
+import type { ChatFileNotFound } from "@sugabots/contracts/errors/chat-reads";
 import { FileTooLarge, type UploadInterrupted } from "@sugabots/contracts/errors/chats";
 import {
 	FileImageNotFound,
@@ -15,15 +16,18 @@ import {
 	FileImagesFull,
 } from "@sugabots/contracts/errors/files";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
-import { type FileImageIds, fileImageIds } from "@sugabots/contracts/http";
+import { type FileImageIds, fileImageAddress, fileImageIds } from "@sugabots/contracts/http";
+import type { editImageAttachmentSchema } from "@sugabots/contracts/operations/files";
 import { eq } from "drizzle-orm";
 import { Context, Effect, Layer, Stream } from "effect";
 import { BlobStore } from "../blob-store/blob-store.ts";
 import { query, serviceOperations } from "../database/database.ts";
 import { file } from "../database/schema.ts";
+import type { CanChangeFile } from "../proofs/can-change-file.ts";
 import type { CanEditFile } from "../proofs/can-edit-file.ts";
 import type { ReachesFile } from "../proofs/reaches-file.ts";
 import { processLayer, Tier } from "../tiers.ts";
+import { ChatFileStore } from "./chat-file-store.ts";
 
 /**
  * The images a file members edit live keeps, to show in it. Each is kept in
@@ -53,6 +57,14 @@ export interface Interface {
 		FileImageIds,
 		ResourceHidden | FileTooLarge | FileImageNotOfType | FileImagesFull | UploadInterrupted
 	>;
+	/** Resolves posted images to their file addresses. The edit keeps them after it validates their placement. */
+	readonly prepareAttachments: <P, F>(
+		canChange: CanChangeFile<P, F>,
+		parts: readonly (string | typeof editImageAttachmentSchema.Type)[],
+	) => Effect.Effect<
+		PreparedAttachments,
+		ResourceHidden | ChatFileNotFound | FileTooLarge | FileImageNotOfType | FileImagesFull
+	>;
 	/**
 	 * The image the file `reach` is about keeps under `imageId`. Fails with
 	 * `ResourceHidden` for a file of a kind members don't edit live, and with
@@ -74,6 +86,7 @@ export class Service extends Context.Service<Service, Interface>()("@sugabots/co
 export const make = Effect.gen(function* () {
 	const operation = yield* serviceOperations<Interface>("FileImages");
 	const blobs = yield* BlobStore.Service;
+	const chatFiles = yield* ChatFileStore.Service;
 
 	/** `fileId`, when it names a file of a kind members edit live; hidden otherwise. */
 	const liveFileId = (fileId: string) =>
@@ -81,8 +94,38 @@ export const make = Effect.gen(function* () {
 			const [row] = yield* query((db) =>
 				db.select({ kind: file.kind }).from(file).where(eq(file.id, fileId)),
 			);
-			if (!row || !LIVE_KINDS.has(row.kind)) return yield* new ResourceHidden({ resource: "file" });
+			if (!row || !isEditedLive(row)) return yield* new ResourceHidden({ resource: "file" });
 			return fileId;
+		});
+
+	const keepImages = (fileId: string, images: readonly ImageBytes[]) =>
+		Effect.gen(function* () {
+			const kept = yield* blobs.list(imagesFolder(fileId));
+			const missing = new Map(images.map((image) => [imageKey(image.ids), image]));
+			for (const entry of kept) missing.delete(entry.key);
+			if (!missing.size) return;
+			const keptBytes = kept.reduce((total, entry) => total + entry.size, 0);
+			const newBytes = [...missing.values()].reduce(
+				(total, image) => total + image.bytes.byteLength,
+				0,
+			);
+			if (keptBytes + newBytes > MAX_FILE_IMAGES_BYTES) {
+				return yield* new FileImagesFull({ maxSize: MAX_FILE_IMAGES_BYTES });
+			}
+			for (const [key, image] of missing) {
+				yield* blobs
+					.put(key, { stream: Stream.succeed(image.bytes), contentType: image.type })
+					.pipe(Effect.catchTag("BlobTooLarge", ({ maxSize }) => new FileTooLarge({ maxSize })));
+			}
+		}).pipe(Effect.catchTags(storeOutagesAsDefects));
+
+	const readAttachment = (chatId: string, attachmentId: string) =>
+		Effect.gen(function* () {
+			const attachment = yield* chatFiles.readMessageFile({ chatId, fileId: attachmentId });
+			const bytes = yield* readImageBytes(attachment.stream);
+			const type = imageTypeOf(bytes);
+			if (!type) return yield* new FileImageNotOfType({ type: attachment.contentType });
+			return { bytes, type };
 		});
 
 	return Service.of({
@@ -91,26 +134,44 @@ export const make = Effect.gen(function* () {
 				"keep",
 				Effect.gen(function* () {
 					const fileId = yield* liveFileId(canEdit.reach.file.value);
-					// Read whole, as its id is the digest of its bytes; never more than an image may be.
-					const chunks = yield* Stream.runCollect(
-						BlobStore.atMost(image.stream, MAX_FILE_IMAGE_BYTES),
-					).pipe(Effect.catchTag("BlobTooLarge", ({ maxSize }) => new FileTooLarge({ maxSize })));
-					const bytes = Buffer.concat(chunks);
-					// It is served as `image.type`, so its bytes must be that kind of image and nothing else.
-					if (imageTypeOf(bytes) !== image.type) {
+					const bytes = yield* readImageBytes(image.stream);
+					if (imageTypeOf(bytes) !== image.type)
 						return yield* new FileImageNotOfType({ type: image.type });
-					}
 					const ids = idsOf(fileId, bytes);
-					const kept = yield* blobs.list(imagesFolder(fileId));
-					if (kept.some((entry) => entry.key === imageKey(ids))) return ids;
-					const keptBytes = kept.reduce((total, entry) => total + entry.size, 0);
-					if (keptBytes + bytes.byteLength > MAX_FILE_IMAGES_BYTES) {
-						return yield* new FileImagesFull({ maxSize: MAX_FILE_IMAGES_BYTES });
-					}
-					yield* blobs
-						.put(imageKey(ids), { stream: Stream.succeed(bytes), contentType: image.type })
-						.pipe(Effect.catchTag("BlobTooLarge", ({ maxSize }) => new FileTooLarge({ maxSize })));
+					yield* keepImages(fileId, [{ ids, bytes, type: image.type }]);
 					return ids;
+				}),
+			),
+
+		prepareAttachments: (canChange, parts) =>
+			operation(
+				"prepareAttachments",
+				Effect.gen(function* () {
+					if (parts.every((part) => typeof part === "string")) return { parts, keep: Effect.void };
+					const principal = canChange.reach.principal.value;
+					if (principal._tag !== "BotForAsker" && principal._tag !== "AutomationRun")
+						return yield* new ResourceHidden({ resource: "file" });
+					const fileId = yield* liveFileId(canChange.reach.file.value);
+					const byAttachment = new Map<string, ImageBytes>();
+					const resolved: ResolvedPart[] = [];
+					let preparedBytes = 0;
+					for (const part of parts) {
+						if (typeof part === "string") {
+							resolved.push(part);
+							continue;
+						}
+						let image = byAttachment.get(part.imageAttachment);
+						if (!image) {
+							const attachment = yield* readAttachment(principal.chat, part.imageAttachment);
+							image = { ...attachment, ids: idsOf(fileId, attachment.bytes) };
+							preparedBytes += image.bytes.byteLength;
+							if (preparedBytes > MAX_FILE_IMAGES_BYTES)
+								return yield* new FileImagesFull({ maxSize: MAX_FILE_IMAGES_BYTES });
+							byAttachment.set(part.imageAttachment, image);
+						}
+						resolved.push({ address: fileImageAddress(image.ids), alt: part.alt });
+					}
+					return { parts: resolved, keep: keepImages(fileId, [...byAttachment.values()]) };
 				}).pipe(Effect.catchTags(storeOutagesAsDefects)),
 			),
 
@@ -139,8 +200,20 @@ export const make = Effect.gen(function* () {
 
 export const layerNoDeps = processLayer(Layer.effect(Service, make));
 
-/** Needs only the database and the blob store, which the server provides. */
-export const layer = layerNoDeps;
+export const layer = layerNoDeps.pipe(Layer.provide(ChatFileStore.layer));
+
+interface ImageBytes {
+	readonly ids: FileImageIds;
+	readonly bytes: Uint8Array;
+	readonly type: FileImageType;
+}
+
+type ResolvedPart = string | { readonly address: string; readonly alt: string };
+
+interface PreparedAttachments {
+	readonly parts: readonly ResolvedPart[];
+	readonly keep: Effect.Effect<void, FileTooLarge | FileImagesFull>;
+}
 
 /** An image a file keeps, being read: its media type, its size in bytes, and its bytes. */
 export interface KeptImage {
@@ -148,8 +221,6 @@ export interface KeptImage {
 	readonly size: number;
 	readonly stream: Stream.Stream<Uint8Array, FileImageNotFound | BlobStore.Failure>;
 }
-
-const LIVE_KINDS: ReadonlySet<string> = new Set(LIVE_FILE_KINDS);
 
 /**
  * A blob store that cannot be reached, or refuses, is the server's fault, not
@@ -159,6 +230,14 @@ const storeOutagesAsDefects = {
 	BlobStoreUnavailable: Effect.die,
 	BlobStoreRejected: Effect.die,
 } as const;
+
+const readImageBytes = <E extends UploadInterrupted | ChatFileNotFound | BlobStore.Failure>(
+	stream: Stream.Stream<Uint8Array, E>,
+) =>
+	Stream.runCollect(BlobStore.atMost(stream, MAX_FILE_IMAGE_BYTES)).pipe(
+		Effect.map((chunks) => Buffer.concat(chunks)),
+		Effect.catchTag("BlobTooLarge", () => new FileTooLarge({ maxSize: MAX_FILE_IMAGE_BYTES })),
+	);
 
 /** The ids `bytes`, an image for the file `fileId`, are addressed by: the file's, and the SHA-256 of the bytes. */
 function idsOf(fileId: string, bytes: Uint8Array): FileImageIds {

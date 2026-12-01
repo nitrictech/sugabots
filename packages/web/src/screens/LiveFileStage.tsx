@@ -12,6 +12,7 @@ import { MessageSquare } from "lucide-react";
 import { type ComponentProps, type ComponentType, useCallback, useEffect, useState } from "react";
 import { useFileChatDraft } from "@/lib/chat-draft.ts";
 import { useProjectChats } from "@/lib/chats.ts";
+import { useComposerAttachments } from "@/lib/composer-attachments.ts";
 import { fileKey, filesKey } from "@/lib/files.ts";
 import {
 	ownerName,
@@ -163,6 +164,9 @@ export function LiveFileStageView({
 			if (!chatFitsBeside) setCompactChatOpen(true);
 		},
 	};
+	const attachments = useComposerAttachments(
+		joined?.state === "open" && !joined.readOnly ? bot?.chatId : undefined,
+	);
 	// A function kept in state is set with one that returns it, or React would call it.
 	const [present, setPresent] = useState<Present>();
 	const onPresent = useCallback(
@@ -208,6 +212,7 @@ export function LiveFileStageView({
 								reservedEditorWidth={
 									chatFitsBeside ? MIN_FILE_EDITOR_WIDTH_PX + FILE_PANE_GAP_PX : undefined
 								}
+								attachments={attachments}
 								memberId={as.id}
 								draft={draft}
 								onDraftChange={setDraft}

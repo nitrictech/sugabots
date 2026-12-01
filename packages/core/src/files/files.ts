@@ -15,10 +15,14 @@ import {
 	type WrittenFileKind,
 } from "@sugabots/contracts";
 import { deckFromHtml, htmlOfDeck, readDeckHtml } from "@sugabots/contracts/deck-html";
+import type { ChatFileNotFound } from "@sugabots/contracts/errors/chat-reads";
+import type { FileTooLarge } from "@sugabots/contracts/errors/chats";
 import {
 	DeckHtmlRefused,
 	FileContentTooLarge,
 	FileEditTextUnmatched,
+	type FileImageNotOfType,
+	type FileImagesFull,
 	FileKindFixed,
 	FileStale,
 	InvalidFileWrite,
@@ -82,7 +86,12 @@ import type { ReachesPage } from "../proofs/reaches-page.ts";
 import type { ReachesProject } from "../proofs/reaches-project.ts";
 import { reachNarrowed } from "../streams/reach-changes.ts";
 import { processLayer, Tier } from "../tiers.ts";
-import { readHtml } from "./live-documents/html-reader.ts";
+import { FileImages } from "./images.ts";
+import {
+	addsMalformedSlideImage,
+	readHtml,
+	slideImageReplacementParts,
+} from "./live-documents/html-reader.ts";
 import { LiveDocuments } from "./live-documents/live-documents.ts";
 import { contentRevision, versionContent, versionKey } from "./versions.ts";
 
@@ -192,6 +201,10 @@ export interface Interface {
 		| ResourceHidden
 		| FileStale
 		| FileEditTextUnmatched
+		| ChatFileNotFound
+		| FileTooLarge
+		| FileImageNotOfType
+		| FileImagesFull
 		| FileContentTooLarge
 		| DeckHtmlRefused
 		| FenceRefusal
@@ -211,6 +224,7 @@ export const make = Effect.gen(function* () {
 	const blobs = yield* BlobStore.Service;
 	const ids = yield* Ids.Service;
 	const live = yield* LiveDocuments.Service;
+	const images = yield* FileImages.Service;
 	const outbox = yield* EventOutbox.Service;
 	const atVersion = atVersionIn(blobs);
 
@@ -268,12 +282,15 @@ export const make = Effect.gen(function* () {
 				const wrongKind = change.wrongKind?.(row.kind);
 				if (wrongKind) return yield* Effect.fail(wrongKind);
 				const number = yield* nextVersion(found, change.baseVersion);
-				const prepare = (text: string): Effect.Effect<string, E | FileStale> =>
+				const prepare = (
+					text: string,
+				): Effect.Effect<LiveDocuments.PreparedRewrite<E>, E | FileStale> =>
 					change.baseRevision !== undefined && contentRevision(text) !== change.baseRevision
 						? Effect.fail(new FileStale({ currentVersion: row.currentVersion }))
-						: change.prepare(text);
+						: change.prepare(row.kind, text);
 				const renaming = change.title !== undefined && change.title !== row.name;
 				let text: string;
+				let keepVersionImages: Effect.Effect<void, E> = Effect.void;
 				const liveKind = isEditedLive(row) ? row.kind : undefined;
 				const rewritten = liveKind
 					? yield* live.rewrite(canChange, approved, prepare, renaming)
@@ -288,13 +305,15 @@ export const make = Effect.gen(function* () {
 					text = rewritten.text;
 				} else {
 					const current = yield* shownOrHidden(atVersion(found, change.baseVersion));
-					const changed = yield* prepare(current.content);
-					text = yield* versionTextOf(row.kind, changed);
+					const { content: changed, keepImages } = yield* prepare(current.content);
+					text = yield* versionTextOf(row.kind, changed, current.content);
 					if (row.kind === "slides" && !renaming && current.content === text)
 						return { status: "unchanged" as const, note: UNCHANGED_NOTES.slides };
+					keepVersionImages = keepImages;
 				}
 				if (text.length > MAX_FILE_CONTENT_CHARACTERS)
 					return yield* new FileContentTooLarge({ maxCharacters: MAX_FILE_CONTENT_CHARACTERS });
+				yield* keepVersionImages;
 				const contentType = CONTENT_TYPES[row.kind];
 				const { size } = yield* blobs
 					.put(key, { stream: Stream.succeed(new TextEncoder().encode(text)), contentType })
@@ -455,7 +474,7 @@ export const make = Effect.gen(function* () {
 						baseVersion: input.baseVersion,
 						baseRevision: input.baseRevision,
 						title: input.title,
-						prepare: () => Effect.succeed(input.content),
+						prepare: () => Effect.succeed({ content: input.content, keepImages: Effect.void }),
 						wrongKind: (kind) =>
 							input.kind !== undefined && input.kind !== kind
 								? new FileKindFixed({ kind })
@@ -468,7 +487,8 @@ export const make = Effect.gen(function* () {
 				"edit",
 				changeFile(canChange, approved, {
 					baseVersion: approved.input.baseVersion,
-					prepare: (text) => replaceOnce(text, approved.input),
+					prepare: (kind, text) =>
+						prepareEditText(images, ids.random, canChange, kind, approved.input, text),
 				}),
 			),
 	});
@@ -481,7 +501,7 @@ export const layerNoDeps = processLayer(Layer.effect(Service, make));
  * reference, so this is the one the operations share with the rest of the
  * process (see `operations/layer.ts`).
  */
-export const layer = layerNoDeps.pipe(Layer.provide(LiveDocuments.layer));
+export const layer = layerNoDeps.pipe(Layer.provide([LiveDocuments.layer, FileImages.layer]));
 
 /** The new file a `files.write` call without a file id describes, or what it lacks. */
 export const newWrittenFile = (
@@ -702,11 +722,20 @@ type VersionText = string & { readonly [versionTextMade]: true };
 function versionTextOf(
 	kind: WrittenFileKind,
 	content: string,
+	previous?: string,
 ): Effect.Effect<VersionText, DeckHtmlRefused> {
 	if (kind !== "slides") return Effect.succeed(content as VersionText);
 	const reading = readDeckHtml(content, readHtml);
 	switch (reading.outcome) {
 		case "deck":
+			if (
+				addsMalformedSlideImage(reading.deck, () => {
+					if (previous === undefined) return undefined;
+					const prior = readDeckHtml(previous, readHtml);
+					return prior.outcome === "deck" ? prior.deck : undefined;
+				})
+			)
+				return Effect.fail(new DeckHtmlRefused({ reason: "imagePlacement" }));
 			return Effect.succeed(htmlOfDeck(reading.deck) as VersionText);
 		case "nothing":
 			return Effect.fail(new DeckHtmlRefused({ reason: "saysNothing" }));
@@ -724,7 +753,10 @@ interface LiveChange<E> {
 	readonly baseRevision?: string;
 	/** The version the change is based on, which must still be the file's current one. */
 	readonly baseVersion: number;
-	readonly prepare: (text: string) => Effect.Effect<string, E>;
+	readonly prepare: (
+		kind: WrittenFileKind,
+		text: string,
+	) => Effect.Effect<LiveDocuments.PreparedRewrite<E>, E>;
 	/** The file's new title, written with the version. */
 	readonly title?: string | undefined;
 }
@@ -748,12 +780,77 @@ const UNCHANGED_NOTES: Record<LiveFileKind, string> = {
 	slides: `Nothing that changes is something a deck keeps, so the deck is as it was and no version was written. Of CSS a deck keeps only ${DECK_STYLES}. Say so if it matters, rather than writing it again.`,
 };
 
-function replaceOnce(text: string, { oldText, newText }: InputOf<"files.edit">) {
-	const start = text.indexOf(oldText);
-	if (start === -1) return Effect.fail(new FileEditTextUnmatched({ matches: 0 }));
-	if (text.includes(oldText, start + oldText.length))
-		return Effect.fail(new FileEditTextUnmatched({ matches: text.split(oldText).length - 1 }));
-	return Effect.succeed(text.slice(0, start) + newText + text.slice(start + oldText.length));
+/** Builds the replacement text and defers storing its images until the edit validates. */
+const prepareEditText = <P, F>(
+	images: FileImages.Interface,
+	randomId: Ids.Interface["random"],
+	canChange: CanChangeFile<P, F>,
+	kind: WrittenFileKind,
+	{ oldText, newText }: InputOf<"files.edit">,
+	text: string,
+) =>
+	Effect.gen(function* () {
+		const start = text.indexOf(oldText);
+		if (start === -1) return yield* new FileEditTextUnmatched({ matches: 0 });
+		if (text.includes(oldText, start + oldText.length))
+			return yield* new FileEditTextUnmatched({ matches: text.split(oldText).length - 1 });
+		const prefix = text.slice(0, start);
+		const suffix = text.slice(start + oldText.length);
+		const replacementParts =
+			typeof newText !== "string"
+				? [prefix, ...newText, suffix]
+				: kind === "slides"
+					? slideImageReplacementParts(prefix, newText, suffix)
+					: prefix + newText + suffix;
+		if (replacementParts === undefined)
+			return yield* new DeckHtmlRefused({ reason: "imagePlacement" });
+		if (typeof replacementParts === "string")
+			return { content: replacementParts, keepImages: Effect.void };
+		const prepared = yield* images.prepareAttachments(canChange, replacementParts);
+		const placements = new Map<string, string>();
+		const parts: string[] = [];
+		for (const part of prepared.parts) {
+			if (typeof part === "string") {
+				parts.push(part);
+				continue;
+			}
+			if (kind === "slides") {
+				// A picture already on the slide can have the same address. Verify each insertion separately.
+				const marker = `file-edit-image-${yield* randomId}`;
+				placements.set(marker, part.address);
+				parts.push(imageMarkup(kind, marker, part.alt));
+			} else {
+				parts.push(imageMarkup(kind, part.address, part.alt));
+			}
+		}
+		let content = parts.join("");
+		if (placements.size) {
+			const reading = readDeckHtml(content, readHtml);
+			const found = new Set<string>();
+			if (reading.outcome === "deck")
+				reading.deck.descendants((node) => {
+					if (node.type.name === "image") found.add(node.attrs.src);
+				});
+			for (const [marker, address] of placements) {
+				if (!found.has(marker)) return yield* new DeckHtmlRefused({ reason: "imagePlacement" });
+				content = content.replace(marker, address);
+			}
+		}
+		return { content, keepImages: prepared.keep };
+	});
+
+function imageMarkup(kind: WrittenFileKind, address: string, description: string) {
+	const alt = description.replace(/[\r\n]+/g, " ");
+	if (kind === "markdown") {
+		const escaped = alt.replaceAll("\\", "\\\\").replaceAll("[", "\\[").replaceAll("]", "\\]");
+		return `![${escaped}](${address})`;
+	}
+	const escaped = alt
+		.replaceAll("&", "&amp;")
+		.replaceAll('"', "&quot;")
+		.replaceAll("<", "&lt;")
+		.replaceAll(">", "&gt;");
+	return `<img data-address="${address}" alt="${escaped}">`;
 }
 
 /** `row`, read from where only written files are, as one; the `file_source_valid` check keeps it so. */

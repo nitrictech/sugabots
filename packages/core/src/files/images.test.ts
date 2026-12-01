@@ -19,6 +19,7 @@ import {
 	principals,
 	type World,
 } from "../proofs/world.test-support.ts";
+import { ChatFileStore } from "./chat-file-store.ts";
 import { Files } from "./files.ts";
 import { FileImages } from "./images.ts";
 
@@ -152,7 +153,10 @@ describe.skipIf(!process.env.DATABASE_URL)("the images a file keeps, against Pos
 			),
 		);
 		const images = await runOnPostgres(
-			FileImages.make.pipe(Effect.provideService(BlobStore.Service, nearlyFull)),
+			FileImages.make.pipe(
+				Effect.provide(ChatFileStore.layer),
+				Effect.provideService(BlobStore.Service, nearlyFull),
+			),
 		);
 		const keepIn = (type: "image/png" | "image/gif", bytes: Uint8Array) =>
 			runOnPostgres(

@@ -36,6 +36,7 @@ import {
 import { WebSocket as NodeWebSocket } from "ws";
 import { XmlElement, XmlText } from "yjs";
 import { client } from "@/api.ts";
+import { FakeRequest, stubAttachmentUploads } from "@/lib/attachment-upload.test-support.ts";
 import { fileKey, filesKey } from "@/lib/files.ts";
 import { InRoute } from "@/lib/route.test-support.tsx";
 import { SessionContext } from "@/lib/session.ts";
@@ -460,6 +461,64 @@ describe("the live document stage", () => {
 				instruction: "Shorten the introduction",
 			}),
 		);
+	});
+
+	it.each([null, CHAT_ID])("sends the instruction with its file from chat %s", async (chatId) => {
+		stubAttachmentUploads();
+		const start = vi
+			.spyOn(client.api.files, "startEditChat")
+			.mockReturnValue(Effect.succeed({ chatId: CHAT_ID }));
+		const send = vi
+			.spyOn(client.api.files, "requestEdit")
+			.mockReturnValue(Effect.succeed({ id: "request", chatId: CHAT_ID } as Message));
+		vi.spyOn(client.events, "chat").mockReturnValue({
+			close() {},
+			async *[Symbol.asyncIterator]() {
+				yield* [];
+			},
+		});
+		vi.spyOn(client.api.events, "reportTyping").mockReturnValue(Effect.void);
+		openStage("0199a3a0-0000-7000-8000-0000000000b4", {
+			chatId: null,
+			lastEditChatId: chatId ?? undefined,
+		});
+		fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
+		const field = screen.getByRole("textbox", {
+			name: `Message ${growthDesk.name} about this file`,
+		});
+		const brief = new File(["Tuesday"], "brief.txt", { type: "text/plain" });
+		fireEvent.paste(field, { clipboardData: { files: [brief], types: ["Files"] } });
+		expect(await screen.findByRole("button", { name: "Remove brief.txt" })).toBeDefined();
+		fireEvent.click(screen.getByRole("button", { name: "Hide chat" }));
+		fireEvent.click(screen.getByRole("button", { name: "Chat" }));
+		expect(screen.getByRole("button", { name: "Remove brief.txt" })).toBeDefined();
+		const composer = screen.getByRole("textbox", {
+			name: `Message ${growthDesk.name} about this file`,
+		});
+		composer.textContent = "Use the brief for slide 2";
+		fireEvent.input(composer);
+		expect(start).not.toHaveBeenCalled();
+		const submit = screen.getByRole("button", { name: "Send message" });
+		if (chatId === null) {
+			expect(FakeRequest.made).toHaveLength(0);
+			fireEvent.click(submit);
+			await waitFor(() => expect(start).toHaveBeenCalledOnce());
+		} else {
+			expect(submit).toHaveProperty("disabled", true);
+		}
+		await waitFor(() => expect(FakeRequest.made[0]?.url).toContain(`/chats/${CHAT_ID}/files`));
+		expect(send).not.toHaveBeenCalled();
+		const attachment = { id: FILE_ID, name: brief.name, contentType: brief.type, size: brief.size };
+		await act(async () => FakeRequest.made[0]?.answer(201, attachment));
+		if (chatId !== null) fireEvent.click(submit);
+		await waitFor(() =>
+			expect(send.mock.calls[0]?.[0].payload).toMatchObject({
+				chatId: CHAT_ID,
+				instruction: "Use the brief for slide 2",
+				attachments: [FILE_ID],
+			}),
+		);
+		expect(send).toHaveBeenCalledOnce();
 	});
 
 	it("waits for the panel's first chat before sending a second request from selected text", async () => {

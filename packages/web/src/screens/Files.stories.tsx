@@ -349,12 +349,18 @@ const livePlan: WrittenFile & { kind: typeof MARKDOWN_FILE_KIND } = {
 	chatId: storyProjectChatFor(revenue).id,
 };
 
-function EditedLive({ readOnly = false }: { readOnly?: boolean }) {
-	const joined = useHeldLiveDocument(livePlan.id, editedPlan, livePlan.kind, readOnly);
+function EditedLive({
+	readOnly = false,
+	file = livePlan,
+}: {
+	readOnly?: boolean;
+	file?: typeof livePlan;
+}) {
+	const joined = useHeldLiveDocument(file.id, editedPlan, file.kind, readOnly);
 	return (
 		<LiveFileStageView
 			owner={{ project: revenue }}
-			file={livePlan}
+			file={file}
 			as={storyMember}
 			versions={versions}
 			now={now}
@@ -397,6 +403,25 @@ export const DocumentEditedLive = meta.story({
 		);
 		await userEvent.keyboard("{Escape}");
 		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	},
+});
+
+/** A member picks a brief for a new file chat and writes the instruction that will start the chat. */
+export const FirstEditWithAnAttachment = meta.story({
+	render: () => <EditedLive file={{ ...livePlan, chatId: null }} />,
+	play: async ({ canvas, userEvent }) => {
+		const panel = await canvas.findByRole("complementary", { name: "File chat" });
+		const picker = panel.querySelector<HTMLInputElement>('input[type="file"]');
+		if (!picker) throw new Error("Missing file chat picker");
+		await userEvent.upload(
+			picker,
+			new File(["Launch on Tuesday"], "launch-brief.txt", { type: "text/plain" }),
+		);
+		const chat = within(panel);
+		await expect(chat.getByRole("button", { name: "Send message" })).toBeDisabled();
+		await userEvent.type(chat.getByRole("textbox"), "Update the goals using this brief.");
+		await expect(chat.getByRole("button", { name: "Send message" })).toBeEnabled();
+		await expect(chat.getByRole("heading", { name: /New chat/ })).toBeVisible();
 	},
 });
 

@@ -5,7 +5,7 @@ import {
 	suggestChangesKey,
 	transformToSuggestionTransaction,
 } from "@handlewithcare/prosemirror-suggest-changes";
-import type { DeckUnreadable } from "@sugabots/contracts/errors/files";
+import type { DeckHtmlRefused } from "@sugabots/contracts/errors/files";
 import {
 	isSuggestionMark,
 	NODE_SUGGESTION,
@@ -27,7 +27,7 @@ import { Fragment, Mark, type Node, Slice } from "@tiptap/pm/model";
 import { EditorState, type Transaction } from "@tiptap/pm/state";
 import { type Mappable, Transform } from "@tiptap/pm/transform";
 import stringify from "fast-json-stable-stringify";
-import { readHtml } from "./html-reader.ts";
+import { addsMalformedSlideImage, readHtml } from "./html-reader.ts";
 
 /*
  * A bot's change to a live document. The bot reads the document as its
@@ -53,14 +53,8 @@ import { readHtml } from "./html-reader.ts";
 /** How a change is made: at once, or as the suggestion with this id. */
 export type ChangeAs = "edit" | { suggestionId: string };
 
-/**
- * Why the text a bot wrote can't be what the document reads as, in which
- * case nothing is changed: a deck's HTML that holds no slide and nothing a
- * slide could (`saysNothing`), as a deck always has a slide and HTML only
- * says none by mistake; or one that can't be read whole (see
- * `DeckUnreadable`). A document's markdown always reads as a document.
- */
-export type TextRefused = "saysNothing" | DeckUnreadable;
+/** Why a deck cannot take the HTML a bot proposed for it. */
+export type TextRefused = DeckHtmlRefused["reason"];
 
 /**
  * Why a bot's change is refused, none of it made: it was to be a
@@ -106,6 +100,9 @@ export function changedTo(live: Node, wanted: string, as: ChangeAs): Change {
 	if (reading.outcome === "unreadable") return { outcome: "refused", reason: reading.reason };
 	const unsettled = reverted(live);
 	const read = plain(unsettled);
+	if (kind === "slides" && addsMalformedSlideImage(reading.document, () => read)) {
+		return { outcome: "refused", reason: "imagePlacement" };
+	}
 	// The document's own text always reads back as a document of its kind.
 	const shown = liveDocumentFromText(kind, textOfLiveDocument(read), readHtml);
 	const target = withChangesOf(read, shown, reading.document);
