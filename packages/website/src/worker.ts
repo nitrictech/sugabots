@@ -1,11 +1,12 @@
 /**
  * Serves the prerendered site, and each page's Markdown version to requests
- * that prefer `text/markdown`, such as AI agents', and handles the site's
+ * that prefer `text/markdown`, such as AI assistants', and handles the site's
  * redirects. Built by Wrangler, not Vite.
  */
 
 import { MARKDOWN_CONTENT_TYPE, markdownPath, markdownResponse } from "./markdown.ts";
 import { NOT_FOUND_PAGE_PATH } from "./not-found.ts";
+import { renamedDocsPath } from "./renamed-docs.ts";
 import { DISCORD_PATH } from "./site-links.ts";
 import { fileUrl } from "./site-meta.ts";
 
@@ -29,9 +30,11 @@ export default {
 	async fetch(request: Request, env: Env) {
 		const { pathname } = new URL(request.url);
 		if (pathname === DISCORD_PATH || pathname === `${DISCORD_PATH}/`) {
-			// Temporary, so browsers don't keep sending people to a replaced invite.
+			// Temporary, so browsers don't keep sending members to a replaced invite.
 			return Response.redirect(DISCORD_INVITE, 302);
 		}
+		const renamed = renamedDocsPath(pathname);
+		if (renamed) return Response.redirect(new URL(renamed, request.url), 301);
 		// Files such as images, scripts and `llms.txt` are served as they are.
 		if (!isPagePath(pathname)) return env.ASSETS.fetch(request);
 		if (pathname === NOT_FOUND_PAGE_PATH) return notFoundPage(request, env);
@@ -89,7 +92,7 @@ function prefersMarkdown(accept: string) {
 
 const HTTP_QUALITY_VALUE = /^(?:0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?)$/;
 
-/** mediaRangeQualities parses Accept weights, defaulting to 1 when omitted and 0 when invalid. */
+/** Each media range's weight in an Accept header: 1 when it gives none, 0 when it gives a malformed one. */
 function mediaRangeQualities(accept: string) {
 	return new Map(
 		accept.split(",").map((range) => {

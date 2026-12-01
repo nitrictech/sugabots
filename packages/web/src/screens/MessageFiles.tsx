@@ -9,11 +9,19 @@ import {
 	FileText,
 } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
-import { extensionOf, type FileLook, fileLookOf, fileSizeLabel } from "@/lib/file-looks.ts";
+import {
+	classifyFileLook,
+	type FileLook,
+	fileSizeLabel,
+	parseExtension,
+} from "@/lib/file-looks.ts";
 import { CloseButton } from "@/ui/close-button.tsx";
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from "@/ui/dialog.tsx";
+import { FileRow } from "@/ui/file-row.tsx";
 import { FLOATING_ON_PHONE, IconButton } from "@/ui/icon-button.tsx";
+import { IconTile } from "@/ui/icon-tile.tsx";
 import { MiddleTruncated } from "@/ui/middle-truncated.tsx";
+import { SpacedText } from "@/ui/spaced-text.tsx";
 
 /**
  * Where an attached file is served, or undefined while it can't be yet, as
@@ -22,21 +30,27 @@ import { MiddleTruncated } from "@/ui/middle-truncated.tsx";
 export type FileUrlOf = (fileId: string) => string | undefined;
 
 /**
- * The files on a message, a person's or a bot's reply, under its words: its
+ * The files on a message, a member's or a bot's reply, under its words: its
  * images as pictures, each opening full size over the chat, then every other
  * file as a chip to download. A file not served yet shows without a link.
  */
-export function MessageFiles({ files, urlOf }: { files: readonly FilePart[]; urlOf: FileUrlOf }) {
-	const images = files.filter((file) => lookOf(file) === "image");
-	const others = files.filter((file) => lookOf(file) !== "image");
+export function MessageFiles({
+	files,
+	fileUrl,
+}: {
+	files: readonly FilePart[];
+	fileUrl: FileUrlOf;
+}) {
+	const images = files.filter((file) => classifyFilePart(file) === "image");
+	const others = files.filter((file) => classifyFilePart(file) !== "image");
 	return (
 		<div className="flex w-full flex-col items-start gap-1.5 pt-1.5">
-			{images.length > 0 && <ImageGrid images={images} urlOf={urlOf} />}
+			{images.length > 0 && <ImageGrid images={images} fileUrl={fileUrl} />}
 			{others.length > 0 && (
 				<ul className="m-0 flex w-full list-none flex-col gap-1.5 p-0 sm:flex-row sm:flex-wrap">
 					{others.map((file) => (
-						<li key={file.id} className="w-full sm:w-75">
-							<FileChip file={file} url={urlOf(file.id)} />
+						<li key={file.id} className="w-full sm:w-72">
+							<FileChip file={file} url={fileUrl(file.id)} />
 						</li>
 					))}
 				</ul>
@@ -45,19 +59,19 @@ export function MessageFiles({ files, urlOf }: { files: readonly FilePart[]; url
 	);
 }
 
-function lookOf(file: FilePart): FileLook {
-	return fileLookOf({ name: file.name, type: file.contentType });
+function classifyFilePart(file: FilePart): FileLook {
+	return classifyFileLook({ name: file.name, type: file.contentType });
 }
 
 /**
  * One image in a 4:3 frame up to 360 by 270, two side by side, or three to a
  * row, each tile 4:3 and the grid no wider than the chat it is in. Every image
- * is shown. Tiles keep their size before their images load, so the thread
+ * is shown. Tiles keep their size before their images load, so the chat
  * doesn't move as they arrive.
  */
-function ImageGrid({ images, urlOf }: { images: readonly FilePart[]; urlOf: FileUrlOf }) {
+function ImageGrid({ images, fileUrl }: { images: readonly FilePart[]; fileUrl: FileUrlOf }) {
 	const served = images.flatMap((file) => {
-		const url = urlOf(file.id);
+		const url = fileUrl(file.id);
 		return url ? [{ file, url }] : [];
 	});
 	const [openedIndex, setOpenedIndex] = useState(0);
@@ -76,12 +90,12 @@ function ImageGrid({ images, urlOf }: { images: readonly FilePart[]; urlOf: File
 	return (
 		<Dialog>
 			{images.length === 1 && only ? (
-				<div className="aspect-4/3 w-full max-w-90">{tileFor(only, "contain")}</div>
+				<div className="aspect-4/3 w-full max-w-96">{tileFor(only, "contain")}</div>
 			) : (
 				<ul
 					className={cn(
 						"m-0 grid w-full list-none gap-1 p-0",
-						images.length === 2 ? "max-w-80 grid-cols-2" : "max-w-120.5 grid-cols-3",
+						images.length === 2 ? "max-w-80 grid-cols-2" : "max-w-image-grid-3 grid-cols-3",
 					)}
 				>
 					{images.map((file) => (
@@ -146,7 +160,7 @@ function ImageTile({
 				file={file}
 				url={url}
 				variant="round"
-				className="absolute top-1.5 right-1.5 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+				className="absolute top-1.5 right-1.5 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 pointer-coarse:size-11 pointer-coarse:[&_svg]:size-5"
 			/>
 		</div>
 	);
@@ -187,7 +201,7 @@ function ImageViewer({
 			onKeyDown={stepWithArrowKeys}
 			// Stretched to its insets, rather than as tall as the picture: on a phone, the picture
 			// alone on black across the whole screen, as a phone's own photos open.
-			className="inset-4 flex h-auto w-auto max-w-none translate-x-0 translate-y-0 flex-col gap-3 p-3 sm:inset-10 sm:max-w-none max-md:inset-0 max-md:gap-0 max-md:rounded-none max-md:bg-black max-md:scheme-dark max-md:px-0 max-md:pt-safe-or-3 max-md:pb-safe-or-4"
+			className="inset-0 flex h-auto w-auto max-w-none flex-col gap-3 p-3 sm:max-w-none md:inset-10 max-md:gap-0 max-md:rounded-none max-md:bg-black max-md:scheme-dark max-md:px-0 max-md:pt-safe-or-3 max-md:pb-safe-or-4"
 		>
 			{/* On a phone, × at the left and Download at the right, the name between them. */}
 			<div className="flex items-center gap-2 pl-1 max-md:gap-3 max-md:px-4">
@@ -291,21 +305,20 @@ function DownloadButton({
 
 /** A file that isn't a picture: its kind, name and size, and a way to download it once it can be. */
 function FileChip({ file, url }: { file: FilePart; url: string | undefined }) {
-	const extension = extensionOf(file.name).toUpperCase();
+	const extension = parseExtension(file.name).toUpperCase();
 	return (
-		<div className="flex w-full items-center gap-2.5 rounded-lg border border-border bg-card py-2 pr-2 pl-2.5">
-			<span className="grid size-8 shrink-0 place-items-center rounded-md bg-tile text-soft-foreground">
-				<FileLookIcon look={lookOf(file)} />
-			</span>
-			<span className="flex min-h-7.5 min-w-0 flex-1 flex-col justify-center gap-px">
-				<MiddleTruncated text={file.name} className="font-medium text-sm text-foreground" />
-				<span className="text-xs text-subtle-foreground">
-					{extension ? `${extension} · ` : ""}
-					{fileSizeLabel(file.size)}
-				</span>
-			</span>
-			{url && <DownloadButton file={file} url={url} size="lg" />}
-		</div>
+		<FileRow
+			look="card"
+			className="w-full pr-2"
+			icon={
+				<IconTile size="md" tone="tile">
+					<FileLookIcon look={classifyFilePart(file)} />
+				</IconTile>
+			}
+			title={<MiddleTruncated text={file.name} />}
+			subtitle={<SpacedText parts={[extension, fileSizeLabel(file.size)]} />}
+			trailing={url && <DownloadButton file={file} url={url} size="lg" />}
+		/>
 	);
 }
 

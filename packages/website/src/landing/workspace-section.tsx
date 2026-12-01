@@ -8,7 +8,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { ApprovalDemo, HandoffDemo, ModelsDemo, ThreadDemo } from "@/landing/card-demos";
+import { ApprovalDemo, ChatDemo, CollaborationDemo, ModelsDemo } from "@/landing/card-demos";
 import { SectionHeading } from "@/landing/section-heading";
 import { siteColumn } from "@/layout";
 
@@ -24,7 +24,7 @@ const features: readonly [Feature, ...Feature[]] = [
 	{
 		title: "Everyone has the context.",
 		body: "See what was asked, add information, and pick up where someone else left off.",
-		Demo: ThreadDemo,
+		Demo: ChatDemo,
 		bar: "bg-landing-logo-green",
 	},
 	{
@@ -34,9 +34,9 @@ const features: readonly [Feature, ...Feature[]] = [
 		bar: "bg-landing-logo-blue",
 	},
 	{
-		title: "Every handoff is visible.",
+		title: "Every collaboration is visible.",
 		body: "When a bot needs help, it asks another bot on the team. Follow the whole exchange, including what it asked, what came back, and what happens next.",
-		Demo: HandoffDemo,
+		Demo: CollaborationDemo,
 		bar: "bg-landing-logo-red",
 	},
 	{
@@ -109,7 +109,7 @@ export function WorkspaceSection() {
 	};
 
 	return (
-		<section className={cn(siteColumn, "pt-65")}>
+		<section className={cn(siteColumn, "pt-64")}>
 			{/* The stretch of scrolling the section stays pinned for: a turn per feature. */}
 			<div ref={track} className="pinned:h-scroll-scene">
 				{/* Pinned centred in the space under the header, and only as tall as its content, so the next section follows at the usual distance. */}
@@ -123,7 +123,7 @@ export function WorkspaceSection() {
 						lede="Most AI chats are you and a bot. Sugabots is your team and your bots, with one history."
 					/>
 					{/* A steady height while pinned, so opening a longer feature doesn't move the heading. */}
-					<div className="grid grid-cols-1 items-start gap-10 pinned:min-h-100 lg:grid-cols-2 lg:gap-20">
+					<div className="grid grid-cols-1 items-start gap-10 pinned:min-h-96 lg:grid-cols-2 lg:gap-20">
 						{/* Every demo is drawn, stacked, and the open one fades in over the last, so a switch never flashes. */}
 						<DemoStage className="hidden lg:grid">
 							{features.map(({ title, Demo }, index) => (
@@ -163,7 +163,7 @@ export function WorkspaceSection() {
 												aria-controls={panel}
 												onClick={() => pick(index)}
 												className={cn(
-													"w-full cursor-pointer py-5 text-left text-xl/tight font-semibold tracking-normal transition-colors outline-none focus-visible:text-landing-text",
+													"w-full cursor-pointer py-5 text-left text-xl/tight font-semibold tracking-normal transition-colors outline-none focus-visible:text-landing-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-landing-accent focus-visible:outline-solid",
 													isOpen
 														? "text-landing-text"
 														: "text-landing-muted hover:text-landing-text",
@@ -244,7 +244,7 @@ function DemoFrame({
 	children: ReactNode;
 }) {
 	return (
-		<div inert={inert} className={cn("w-full min-w-0 max-w-130 [&>*]:shadow-2xl", className)}>
+		<div inert={inert} className={cn("w-full min-w-0 max-w-lg [&>*]:shadow-2xl", className)}>
 			{children}
 		</div>
 	);

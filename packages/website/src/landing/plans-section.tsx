@@ -10,7 +10,7 @@ import { siteLinks } from "@/site-links";
 /** "Run it yourself, or let us.": self-hosting today beside the hosted version to come. */
 export function PlansSection() {
 	return (
-		<section id="plans" className={cn(siteColumn, "flex flex-col gap-12 pt-40 sm:pt-65")}>
+		<section id="plans" className={cn(siteColumn, "flex flex-col gap-12 pt-40 sm:pt-64")}>
 			<SectionHeading
 				title="Run it yourself, or let us."
 				lede="Same app either way. Start on your own machine today, or get on the list for the hosted version."
@@ -28,7 +28,7 @@ export function PlansSection() {
 				</Plan>
 				<Plan
 					name="Hosted"
-					summary="We run the servers and sandboxes, you bring your keys. Move over from self-hosted when it's ready."
+					summary="We run the servers and computers, you bring your keys. Move over from self-hosted when it's ready."
 					badge="Coming soon"
 				>
 					<div>
@@ -128,11 +128,7 @@ function Plan({ name, summary, badge, children }: PlanProps) {
 			{/* A glow under the pointer, faded in while it's over the card. */}
 			<span
 				aria-hidden
-				className="pointer-events-none absolute inset-0 -z-10 opacity-0 transition-opacity duration-300 group-hover:opacity-100"
-				style={{
-					background:
-						"radial-gradient(420px circle at var(--pointer-x, 50%) var(--pointer-y, 50%), color-mix(in oklch, var(--color-landing-accent) 22%, transparent), transparent 70%)",
-				}}
+				className="pointer-events-none absolute inset-0 -z-10 bg-pointer-glow opacity-0 transition-opacity duration-300 group-hover:opacity-100"
 			/>
 			<div className="flex flex-col gap-2">
 				<div className="flex items-start justify-between gap-4">

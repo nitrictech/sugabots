@@ -44,7 +44,7 @@ const pictures = new Map(
 );
 // Bytes no browser can draw, so the image falls back without asking any server.
 const undrawable = "data:image/heic;base64,AAAAGGZ0eXBoZWljAAAAAA==";
-const urlOf = (fileId: string) =>
+const fileUrl = (fileId: string) =>
 	pictures.get(fileId) ?? (fileId.endsWith("07") ? undrawable : `/files/${fileId}`);
 
 /** An image the browser can't draw: a HEIC photo, which falls back to its name and an icon. */
@@ -54,10 +54,10 @@ const meta = preview.meta({
 	title: "Product/MessageFiles",
 	component: MessageFiles,
 	tags: ["ai-generated"],
-	args: { files: [acmeRequest], urlOf },
+	args: { files: [acmeRequest], fileUrl },
 	decorators: [
 		(Story) => (
-			<div className="max-w-160 bg-background p-5">
+			<div className="max-w-2xl bg-background p-5">
 				<Story />
 			</div>
 		),
@@ -80,7 +80,9 @@ export const ImageOpened = meta.story({
 	play: async ({ canvas, canvasElement }) => {
 		await userEvent.click(canvas.getByRole("button", { name: "Open pricing-page-new.png" }));
 		const viewer = within(canvasElement.ownerDocument.body).getByRole("dialog");
-		await expect(within(viewer).getByRole("img", { name: "pricing-page-new.png" })).toBeVisible();
+		await waitFor(() =>
+			expect(within(viewer).getByRole("img", { name: "pricing-page-new.png" })).toBeVisible(),
+		);
 		await expect(
 			within(viewer).getByRole("link", { name: "Download pricing-page-new.png" }),
 		).toHaveAttribute("download", "pricing-page-new.png");
@@ -110,7 +112,7 @@ export const ImagesSteppedThrough = meta.story({
 	play: async ({ canvas, canvasElement }) => {
 		await userEvent.click(canvas.getByRole("button", { name: "Open pricing-page-new.png" }));
 		const viewer = within(canvasElement.ownerDocument.body).getByRole("dialog");
-		await expect(within(viewer).getByText("2 of 3")).toBeVisible();
+		await waitFor(() => expect(within(viewer).getByText("2 of 3")).toBeVisible());
 
 		await userEvent.click(within(viewer).getByRole("button", { name: "Next image" }));
 		await expect(within(viewer).getByRole("img", { name: "acme-email.png" })).toBeVisible();
@@ -134,13 +136,13 @@ export const ImagesSteppedThroughOnAPhone = meta.story({
 export const UnavailableImages = meta.story({
 	args: {
 		files: [oldPricing, holidayPhoto, newPricing],
-		urlOf: (fileId) => (fileId === oldPricing.id ? undefined : urlOf(fileId)),
+		fileUrl: (fileId) => (fileId === oldPricing.id ? undefined : fileUrl(fileId)),
 	},
 	play: async ({ canvas, canvasElement }) => {
 		await expect(canvas.queryByRole("button", { name: "Open pricing-page-old.png" })).toBeNull();
 		await userEvent.click(canvas.getByRole("button", { name: "Open holiday.heic" }));
 		const viewer = within(canvasElement.ownerDocument.body).getByRole("dialog");
-		await expect(await within(viewer).findByText(/can't be shown here/)).toBeVisible();
+		await waitFor(() => expect(within(viewer).getByText(/can't be shown here/)).toBeVisible());
 		await expect(within(viewer).getByText("1 of 2")).toBeVisible();
 		await userEvent.click(within(viewer).getByRole("button", { name: "Next image" }));
 		await expect(within(viewer).getByRole("img", { name: "pricing-page-new.png" })).toBeVisible();
@@ -156,8 +158,10 @@ export const UnavailableImages = meta.story({
 export const FilesOnly = meta.story({
 	args: { files: [pipeline, brandGuide] },
 	play: async ({ canvas }) => {
-		await expect(canvas.getByText("CSV · 18 KB")).toBeVisible();
-		await expect(canvas.getByText("KEY · 8.5 MB")).toBeVisible();
+		await expect(canvas.getByText("CSV")).toBeVisible();
+		await expect(canvas.getByText("18 KB")).toBeVisible();
+		await expect(canvas.getByText("KEY")).toBeVisible();
+		await expect(canvas.getByText("8.5 MB")).toBeVisible();
 	},
 });
 
@@ -176,6 +180,6 @@ export const ImageThatWontDraw = meta.story({
 
 		await userEvent.click(open);
 		const viewer = within(canvasElement.ownerDocument.body).getByRole("dialog");
-		await expect(await within(viewer).findByText(/can't be shown here/)).toBeVisible();
+		await waitFor(() => expect(within(viewer).getByText(/can't be shown here/)).toBeVisible());
 	},
 });

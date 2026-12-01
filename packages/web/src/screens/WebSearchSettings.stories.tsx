@@ -2,7 +2,7 @@ import type { SearchProvider } from "@sugabots/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { HttpResponse, http } from "msw";
 import { type ReactNode, useEffect, useState } from "react";
-import { expect, screen, waitFor } from "storybook/test";
+import { expect } from "storybook/test";
 import preview from "#storybook/preview";
 import { SettingsPage } from "@/ui/settings-page.tsx";
 import { WebSearchSettings } from "./WebSearchSettings.tsx";
@@ -12,20 +12,19 @@ const workspace = {
 	name: "Suga Workspace",
 	slug: "suga",
 	timeZone: "UTC",
-	setupCompletedAt: "2026-09-01T00:00:00.000Z",
+	setUpAt: "2026-09-01T00:00:00.000Z",
 	createdAt: "2026-09-01T00:00:00.000Z",
 };
 
 const brave: SearchProvider = {
 	id: "0199a3a0-0000-7000-8000-0000000000e1",
 	workspaceId: workspace.id,
-	preset: "brave",
+	builtIn: "brave",
 	name: "Brave Search",
 	baseUrl: "https://api.search.brave.com/res/v1",
 	enabled: false,
 	status: "missing_key",
 	hasApiKey: false,
-	lastTestedAt: null,
 	lastTestError: null,
 	createdAt: "2026-09-14T00:00:00.000Z",
 };
@@ -98,7 +97,7 @@ export const Providers = meta.story({
 		msw.use(
 			answers({
 				...brave,
-				preset: "exa",
+				builtIn: "exa",
 				name: "Exa",
 				baseUrl: "https://api.exa.ai",
 				enabled: true,
@@ -121,12 +120,13 @@ export const NeedsKey = meta.story({
 	beforeEach({ msw }) {
 		msw.use(answers(brave));
 	},
-	play: async ({ canvas, userEvent }) => {
+	play: async ({ canvas }) => {
 		const power = await canvas.findByRole("switch", { name: "Bots can use the web" });
 		await expect(power).toBeDisabled();
 		await expect(canvas.getByPlaceholderText("Paste your key")).toBeInTheDocument();
-		await userEvent.hover(power);
-		await waitFor(() => expect(screen.getByText("Brave Search requires an API key")).toBeVisible());
+		await expect(
+			canvas.getByText("Brave Search needs an API key first. Add it below."),
+		).toBeVisible();
 	},
 });
 

@@ -16,8 +16,12 @@ import {
 	Workflow,
 	WorkflowEngine,
 } from "effect/unstable/workflow";
-import { expect, it } from "vitest";
+import { expect, it, onTestFinished } from "vitest";
 import { Activities } from "./activities.ts";
+
+const EXECUTION_BUDGET_MS = 20_000;
+const RESTART_TEST_TIMEOUT_MS = 30_000;
+const POLL_INTERVAL = Duration.millis(20);
 
 /**
  * The behaviour every engine must share, so that swapping engines is only
@@ -32,7 +36,7 @@ export function conformance(options: {
 	readonly durable: boolean;
 }) {
 	it("memoises activities across a suspension", async () => {
-		await using harness = start(options.engine());
+		const harness = start(options.engine());
 		const key = crypto.randomUUID();
 		const executionId = await harness.run(Suspending.execute({ key }, { discard: true }));
 		await harness.untilSuspended(executionId);
@@ -43,7 +47,7 @@ export function conformance(options: {
 	});
 
 	it("gives an activity its typed input, running it once per input", async () => {
-		await using harness = start(options.engine());
+		const harness = start(options.engine());
 		const key = crypto.randomUUID();
 		const executionId = await harness.run(Inputs.execute({ key }, { discard: true }));
 		await harness.untilSuspended(executionId, Inputs);
@@ -56,7 +60,7 @@ export function conformance(options: {
 	});
 
 	it("keeps the first value sent to a deferred", async () => {
-		await using harness = start(options.engine());
+		const harness = start(options.engine());
 		const key = crypto.randomUUID();
 		const executionId = await harness.run(Suspending.execute({ key }, { discard: true }));
 		await harness.untilSuspended(executionId);
@@ -69,7 +73,7 @@ export function conformance(options: {
 	});
 
 	it("accepts a deferred for an execution that has finished", async () => {
-		await using harness = start(options.engine());
+		const harness = start(options.engine());
 		const key = crypto.randomUUID();
 		const executionId = await harness.run(Suspending.execute({ key }, { discard: true }));
 		await harness.untilSuspended(executionId);
@@ -80,7 +84,7 @@ export function conformance(options: {
 	});
 
 	it("attaches a repeated start to the running execution", async () => {
-		await using harness = start(options.engine());
+		const harness = start(options.engine());
 		const key = crypto.randomUUID();
 		const first = await harness.run(Suspending.execute({ key }, { discard: true }));
 		const second = await harness.run(Suspending.execute({ key }, { discard: true }));
@@ -91,7 +95,7 @@ export function conformance(options: {
 	});
 
 	it("ends a suspended execution when interrupted", async () => {
-		await using harness = start(options.engine());
+		const harness = start(options.engine());
 		const executionId = await harness.run(
 			Suspending.execute({ key: crypto.randomUUID() }, { discard: true }),
 		);
@@ -103,7 +107,7 @@ export function conformance(options: {
 	});
 
 	it("wakes for whichever of several deferreds completes first", async () => {
-		await using harness = start(options.engine());
+		const harness = start(options.engine());
 		const key = crypto.randomUUID();
 		const executionId = await harness.run(Racing.execute({ key }, { discard: true }));
 		await harness.untilSuspended(executionId, Racing);
@@ -122,31 +126,27 @@ export function conformance(options: {
 		expect(runs(key)).toEqual(["second", "first", "cleanup"]);
 	});
 
-	it.runIf(options.durable)("keeps a race's winner across an engine restart", async () => {
-		const key = crypto.randomUUID();
-		const executionId = await (async () => {
-			await using harness = start(options.engine());
-			const id = await harness.run(Racing.execute({ key }, { discard: true }));
-			await harness.untilSuspended(id, Racing);
-			await harness.run(
-				DurableDeferred.succeed(Second, { token: racingToken(Second, id), value: "b" }),
-			);
-			await harness.until(() => runs(key).includes("second"));
-			await harness.untilSuspended(id, Racing);
-			return id;
-		})();
-
-		await using restarted = start(options.engine());
-		await restarted.run(
-			DurableDeferred.succeed(First, { token: racingToken(First, executionId), value: "a" }),
-		);
-
-		expect(await restarted.result(executionId, Racing)).toBe("second:b,first:a");
-		expect(runs(key)).toEqual(["second", "first", "cleanup"]);
-	});
+	it.runIf(options.durable)(
+		"keeps a race's winner across an engine restart",
+		{ timeout: RESTART_TEST_TIMEOUT_MS },
+		async () => {
+			const key = crypto.randomUUID();
+			const result = await resultAcrossRestart(options.engine, Racing, key, {
+				beforeRestart: {
+					deliver: (id) =>
+						DurableDeferred.succeed(Second, { token: racingToken(Second, id), value: "b" }),
+					recorded: () => runs(key).includes("second"),
+				},
+				afterRestart: (id) =>
+					DurableDeferred.succeed(First, { token: racingToken(First, id), value: "a" }),
+			});
+			expect(result).toBe("second:b,first:a");
+			expect(runs(key)).toEqual(["second", "first", "cleanup"]);
+		},
+	);
 
 	it("wakes for a deferred or a timer, whichever comes first", async () => {
-		await using harness = start(options.engine());
+		const harness = start(options.engine());
 		const signalled = await harness.run(
 			Waiting.execute({ key: crypto.randomUUID(), millis: 30_000 }, { discard: true }),
 		);
@@ -170,27 +170,24 @@ export function conformance(options: {
 	});
 
 	it("retries a failing activity within its budget", async () => {
-		await using harness = start(options.engine());
+		const harness = start(options.engine());
 		const key = crypto.randomUUID();
 
 		expect(await harness.run(Flaky.execute({ key, failures: 2 }))).toBe(3);
 	});
 
-	it.runIf(options.durable)("resumes an execution after the engine restarts", async () => {
-		const key = crypto.randomUUID();
-		const executionId = await (async () => {
-			await using harness = start(options.engine());
-			const id = await harness.run(Suspending.execute({ key }, { discard: true }));
-			await harness.untilSuspended(id);
-			return id;
-		})();
-
-		await using restarted = start(options.engine());
-		await restarted.run(DurableDeferred.succeed(Go, { token: goToken(executionId), value: "go" }));
-
-		expect(await restarted.result(executionId)).toBe("before:go:after");
-		expect(runs(key)).toEqual(["before", "after"]);
-	});
+	it.runIf(options.durable)(
+		"resumes an execution after the engine restarts",
+		{ timeout: RESTART_TEST_TIMEOUT_MS },
+		async () => {
+			const key = crypto.randomUUID();
+			const result = await resultAcrossRestart(options.engine, Suspending, key, {
+				afterRestart: (id) => DurableDeferred.succeed(Go, { token: goToken(id), value: "go" }),
+			});
+			expect(result).toBe("before:go:after");
+			expect(runs(key)).toEqual(["before", "after"]);
+		},
+	);
 }
 
 /** What each execution's activities did, shared across engine restarts in one test process. */
@@ -283,20 +280,131 @@ export const goToken = (executionId: string, workflow: Workflows = Suspending) =
 
 type Workflows = typeof Suspending | typeof Racing | typeof Waiting | typeof Inputs;
 
-export const suspendingActivities = Activities.fromService<typeof Suspending.payloadSchema.Type>()(
-	Probe,
-	{ step: { input: Schema.String } },
-);
+function poll<A>(
+	workflow: Workflows,
+	executionId: string,
+	done: (result: Option.Option<Workflow.Result<string, never>>) => A | undefined,
+) {
+	return workflow
+		.poll(executionId)
+		.pipe(Effect.flatMap((result) => Effect.fromOption(Option.fromUndefinedOr(done(result)))));
+}
 
-export const flakyActivities = Activities.fromService<typeof Flaky.payloadSchema.Type>()(Probe, {
-	flaky: { success: Schema.Finite, error: Schema.String },
-});
+function readResult(exit: Exit.Exit<string, never>) {
+	if (Exit.isFailure(exit)) throw new Error(`Execution failed: ${String(exit.cause)}`);
+	return exit.value;
+}
 
-export const racingActivities = Activities.fromService<typeof Racing.payloadSchema.Type>()(Probe, {
+function executionBudget(describe: () => string) {
+	const signal = AbortSignal.timeout(EXECUTION_BUDGET_MS);
+	return async <A>(phase: string, run: (signal: AbortSignal) => Promise<A>) => {
+		try {
+			signal.throwIfAborted();
+			const result = await run(signal);
+			signal.throwIfAborted();
+			return result;
+		} catch (cause) {
+			if (!signal.aborted) throw cause;
+			throw new Error(
+				`${describe()} exceeded its ${EXECUTION_BUDGET_MS} ms budget while ${phase}`,
+				{ cause },
+			);
+		}
+	};
+}
+
+function retryWhileWaiting<A>(attempt: Effect.Effect<A, unknown, WorkflowEngine.WorkflowEngine>) {
+	return attempt.pipe(Effect.retry(Schedule.spaced(POLL_INTERVAL)), Effect.orDie);
+}
+
+async function resultAcrossRestart(
+	engine: () => Layer.Layer<WorkflowEngine.WorkflowEngine, unknown>,
+	workflow: typeof Suspending | typeof Racing,
+	key: string,
+	signals: {
+		readonly beforeRestart?: {
+			readonly deliver: (id: string) => Effect.Effect<void, never, WorkflowEngine.WorkflowEngine>;
+			readonly recorded: () => boolean;
+		};
+		readonly afterRestart: (
+			id: string,
+		) => Effect.Effect<void, never, WorkflowEngine.WorkflowEngine>;
+	},
+) {
+	const executionId = await Effect.runPromise(workflow.executionId({ key }));
+	let lastState = "no state observed";
+	const runPhase = executionBudget(() => `Execution ${executionId} (last state: ${lastState})`);
+	const waitFor = <A>(
+		harness: ReturnType<typeof start<never>>,
+		phase: string,
+		done: (result: Workflow.Result<string, never>) => A | undefined,
+	) =>
+		runPhase(phase, (signal) =>
+			harness.run(
+				retryWhileWaiting(
+					poll(workflow, executionId, (result) => {
+						const state = Option.getOrUndefined(result);
+						lastState = state?._tag ?? "poll returned no state";
+						return state === undefined ? undefined : done(state);
+					}),
+				),
+				{ signal },
+			),
+		);
+	const suspended = (state: Workflow.Result<string, never>) =>
+		state._tag === "Suspended" ? true : undefined;
+
+	const before = start(engine());
+	await runPhase("starting the execution", (signal) =>
+		before.run(workflow.execute({ key }, { discard: true }), { signal }),
+	);
+	await waitFor(before, "waiting for the initial suspension", suspended);
+	const first = signals.beforeRestart;
+	if (first) {
+		await runPhase("delivering the signal before restart", (signal) =>
+			before.run(first.deliver(executionId), { signal }),
+		);
+		await runPhase("waiting for the race winner to be recorded", (signal) =>
+			before.run(
+				retryWhileWaiting(
+					Effect.suspend(() => {
+						if (first.recorded()) return Effect.void;
+						return Effect.fail("not yet");
+					}),
+				),
+				{ signal },
+			),
+		);
+		await waitFor(before, "waiting for suspension after the race winner", suspended);
+	}
+	await runPhase("stopping the engine", (signal) =>
+		Effect.runPromise(Effect.promise(before.stop), { signal }),
+	);
+
+	const after = start(engine());
+	await runPhase("restarting the engine and delivering the signal", (signal) =>
+		after.run(signals.afterRestart(executionId), { signal }),
+	);
+	return readResult(
+		await waitFor(after, "waiting for completion after restart", (state) =>
+			state._tag === "Complete" ? state.exit : undefined,
+		),
+	);
+}
+
+const suspendingActivities = Activities.fromService<typeof Suspending.payloadSchema.Type>()(Probe, {
 	step: { input: Schema.String },
 });
 
-export const inputActivities = Activities.fromService<typeof Inputs.payloadSchema.Type>()(Probe, {
+const flakyActivities = Activities.fromService<typeof Flaky.payloadSchema.Type>()(Probe, {
+	flaky: { success: Schema.Finite, error: Schema.String },
+});
+
+const racingActivities = Activities.fromService<typeof Racing.payloadSchema.Type>()(Probe, {
+	step: { input: Schema.String },
+});
+
+const inputActivities = Activities.fromService<typeof Inputs.payloadSchema.Type>()(Probe, {
 	labelled: { input: Labelled, success: Schema.String },
 });
 
@@ -378,33 +486,34 @@ const workflows = Layer.mergeAll(
 	),
 ).pipe(Layer.provide(probe));
 
-/** A harness over `engine`, whose other services (`R`) the effects it runs may use too. */
+/**
+ * A harness over `engine`, whose other services (`R`) the effects it runs may
+ * use too. Called in a test, which stops it when it ends, unless `stop` did first.
+ */
 export function start<R = never>(engine: Layer.Layer<WorkflowEngine.WorkflowEngine | R, unknown>) {
 	const runtime = ManagedRuntime.make(workflows.pipe(Layer.provideMerge(engine)));
-	const run = <A, E>(effect: Effect.Effect<A, E, WorkflowEngine.WorkflowEngine | R>) =>
-		runtime.runPromise(effect);
-	const retried = <A>(attempt: Effect.Effect<A, unknown, WorkflowEngine.WorkflowEngine>) =>
-		run(
-			attempt.pipe(
-				Effect.retry({ times: 250, schedule: Schedule.spaced(Duration.millis(20)) }),
-				Effect.orDie,
-			),
+	onTestFinished(() => runtime.dispose());
+	const run = runtime.runPromise;
+	const waitFor = <A>(
+		phase: string,
+		attempt: Effect.Effect<A, unknown, WorkflowEngine.WorkflowEngine>,
+		executionId?: string,
+	) =>
+		executionBudget(() => (executionId ? `Execution ${executionId}` : "Execution"))(
+			phase,
+			(signal) => run(retryWhileWaiting(attempt), { signal }),
 		);
 	const pollUntil = <A>(
 		workflow: Workflows,
 		executionId: string,
 		done: (result: Workflow.Result<string, never>) => A | undefined,
 	) =>
-		retried(
-			workflow
-				.poll(executionId)
-				.pipe(
-					Effect.flatMap((result) =>
-						Effect.fromOption(
-							Option.flatMap(result, (value) => Option.fromUndefinedOr(done(value))),
-						),
-					),
-				),
+		waitFor(
+			"waiting for the expected state",
+			poll(workflow, executionId, (result) =>
+				Option.isSome(result) ? done(result.value) : undefined,
+			),
+			executionId,
 		);
 	const completion = (executionId: string, workflow: Workflows = Suspending) =>
 		pollUntil(workflow, executionId, (result) =>
@@ -418,13 +527,14 @@ export function start<R = never>(engine: Layer.Layer<WorkflowEngine.WorkflowEngi
 			),
 		/** Waits, briefly, for something the execution does to become true. */
 		until: (check: () => boolean) =>
-			retried(Effect.suspend(() => (check() ? Effect.void : Effect.fail("not yet")))),
+			waitFor(
+				"waiting for the expected behavior",
+				Effect.suspend(() => (check() ? Effect.void : Effect.fail("not yet"))),
+			),
 		completion,
-		result: async (executionId: string, workflow: Workflows = Suspending) => {
-			const exit = await completion(executionId, workflow);
-			if (Exit.isFailure(exit)) throw new Error(`Execution failed: ${String(exit.cause)}`);
-			return exit.value;
-		},
-		[Symbol.asyncDispose]: () => runtime.dispose(),
+		result: async (executionId: string, workflow: Workflows = Suspending) =>
+			readResult(await completion(executionId, workflow)),
+		/** Stops the engine, as a process stopping does. */
+		stop: () => runtime.dispose(),
 	};
 }

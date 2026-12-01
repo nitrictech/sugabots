@@ -1,11 +1,10 @@
-import type { AgentParticipant, PersonParticipant } from "@sugabots/contracts";
+import type { BotParticipant, MemberParticipant } from "@sugabots/contracts";
 import { cn } from "cn";
 import { listNames } from "@/lib/name-list.ts";
+import { TypingDots } from "@/ui/typing-dots.tsx";
 
-/** Somebody the indicator shows: a bot at work on its reply, or a person writing in the composer. */
-export type Typer =
-	| Pick<AgentParticipant, "kind" | "id" | "name" | "color" | "face">
-	| Pick<PersonParticipant, "kind" | "id" | "name" | "email" | "image">;
+/** Somebody the indicator shows: a bot at work on its reply, or a member writing in the composer. */
+export type Typer = Pick<BotParticipant | MemberParticipant, "kind" | "id" | "name">;
 
 /** Whether there is anybody to show, which `TypingIndicator` needs. */
 export function anyoneTyping<T extends Typer>(
@@ -32,15 +31,11 @@ export function TypingIndicator({
 			role="status"
 			aria-label={label}
 			className={cn(
-				"flex h-6.5 items-center gap-2 px-5 font-medium text-xs text-muted-foreground",
+				"flex h-7 items-center gap-2 px-5 font-medium text-xs text-muted-foreground",
 				className,
 			)}
 		>
-			<span aria-hidden className="typing-dots typing-dots-small">
-				<i />
-				<i />
-				<i />
-			</span>
+			<TypingDots />
 			<span aria-hidden>{label}</span>
 		</div>
 	);

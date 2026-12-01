@@ -5,58 +5,118 @@ import {
 	workspaceRoleLabel,
 } from "@sugabots/contracts";
 
-export interface RoleAbility {
+interface RoleAbility {
 	label: string;
 	roles: readonly WorkspaceRole[];
-	/** When the answer depends on something, like which pods you're in. */
+	/** When the answer depends on something, like which bots you made or which projects you're in. */
 	note?: string;
 }
 
-/**
- * Anyone holds every pod permission in their own Personal pod, whatever their
- * role, so the roles of an ability with this note answer for shared pods.
- */
-const ANYONE_IN_THEIR_PERSONAL_POD = "In shared pods; anyone can in their own Personal pod";
+const EVERYONE = WORKSPACE_ROLES;
+const ALL_BUT_VIEWERS: readonly WorkspaceRole[] = ["owner", "admin", "editor"];
+const ADMINISTRATORS: readonly WorkspaceRole[] = ["owner", "admin"];
 
-/** What each role may do, as packages/core/src/authorization/permissions.ts grants it. */
+/** What each role may do, as the provers in packages/core/src/proofs/ allow it. */
 export const roleAbilities: readonly RoleAbility[] = [
 	{
-		label: "Chat with bots",
-		roles: ["owner", "admin", "member", "viewer"],
-		note: "In pods they're in; the owner and admins reach every shared pod",
+		label: "Talk to bots and take part in their chats",
+		roles: EVERYONE,
+		note: "Public bots, private bots they belong to, and their own personal bots",
 	},
 	{
-		label: "Create and edit bots",
-		roles: ["owner", "admin", "member"],
-		note: ANYONE_IN_THEIR_PERSONAL_POD,
+		label: "Join public projects and take part",
+		roles: EVERYONE,
+		note: "The owner and admins are in every project members made",
+	},
+	{
+		label: "Make their own Personal Assistants",
+		roles: EVERYONE,
+	},
+	{
+		label: "Manage or delete their own Personal Assistants and start their automation runs",
+		roles: EVERYONE,
+		note: "Sugabots keeps each Personal Assistant's instructions and handle fixed",
+	},
+	{
+		label: "Manage or delete their own other personal bots and start their automation runs",
+		roles: ALL_BUT_VIEWERS,
+	},
+	{
+		label: "Create public, private or personal bots",
+		roles: ALL_BUT_VIEWERS,
+	},
+	{
+		label: "Change or delete public and private bots",
+		roles: ALL_BUT_VIEWERS,
+		note: "Editors, for bots they made and can talk to. The owner and admins, for all public and private bots",
+	},
+	{
+		label: "Delete another member's personal bot or switch off its connectors and automations",
+		roles: ADMINISTRATORS,
+	},
+	{
+		label: "Answer approvals from automation runs",
+		roles: EVERYONE,
+		note: "The workspace's owner and admins, and the creator if they can manage the bot doing the run, can answer if they can open the run. The creator answers for their own personal bot. Requests to change a computer follow a separate rule",
+	},
+	{
+		label: "Start automation runs in projects and for public or private bots",
+		roles: ALL_BUT_VIEWERS,
+		note: "Projects they belong to and public or private bots they can talk to. Paused automations can also be started by hand",
 	},
 	{
 		label: "Answer a bot's approval in a chat",
-		roles: ["owner", "admin", "member"],
-		note: ANYONE_IN_THEIR_PERSONAL_POD,
-	},
-	{ label: "Delete bots", roles: ["owner", "admin"], note: ANYONE_IN_THEIR_PERSONAL_POD },
-	{ label: "Create pods", roles: ["owner", "admin"] },
-	{
-		label: "Add and manage connections",
-		roles: ["owner", "admin"],
-		note: ANYONE_IN_THEIR_PERSONAL_POD,
+		roles: EVERYONE,
+		note: "For ordinary tool calls, the member whose message the bot is answering",
 	},
 	{
-		label: "Create and manage routines",
-		roles: ["owner", "admin"],
-		note: ANYONE_IN_THEIR_PERSONAL_POD,
+		label: "Answer a request to add an allowed host",
+		roles: EVERYONE,
+		note: "Anyone for their own Personal Assistants, and anyone but a viewer for their other personal bots. Editors, in the own chats of a public or private bot that they made and can talk to. The owner and admins for public or private bots and projects members made",
 	},
 	{
-		label: "Answer approvals from routine runs",
-		roles: ["owner", "admin"],
-		note: ANYONE_IN_THEIR_PERSONAL_POD,
+		label: "Mark chats resolved and reopen them",
+		roles: EVERYONE,
+		note: "Viewers can do this in chats with their own Personal Assistants",
 	},
-	{ label: "Connect models and web search", roles: ["owner", "admin"] },
-	{ label: "See what the workspace's models cost", roles: ["owner", "admin"] },
-	{ label: "Invite and manage members and viewers", roles: ["owner", "admin"] },
+	{
+		label: "Click and type on a computer's desktop",
+		roles: EVERYONE,
+		note: "Viewers can click and type on their own Personal Assistants' desktops. They can watch other desktops they can reach",
+	},
+	{ label: "Create projects", roles: ALL_BUT_VIEWERS },
+	{
+		label: "Invite and remove members of a private bot",
+		roles: ALL_BUT_VIEWERS,
+		note: "Private bots they belong to. The owner, admins and any creator already in the bot stay members",
+	},
+	{
+		label: "Turn a bot's own connectors on or off for a project",
+		roles: ADMINISTRATORS,
+	},
+	{
+		label: "Invite and remove members, and add and remove bots, in a project",
+		roles: ALL_BUT_VIEWERS,
+		note: "Projects they're in",
+	},
+	{
+		label: "Leave a project",
+		roles: ["editor", "viewer"],
+		note: "The owner and admins stay in every project members made",
+	},
+	{
+		label:
+			"Change project settings, choose the lead bot, delete projects or their files, and manage project connectors, computers and automations",
+		roles: ADMINISTRATORS,
+	},
+	{ label: "See that personal bots exist, but not their chats", roles: ADMINISTRATORS },
+	{ label: "Connect models and web search", roles: ADMINISTRATORS },
+	{ label: "See what the workspace's models cost", roles: ADMINISTRATORS },
+	{ label: "Rename the workspace and set its time zone", roles: ADMINISTRATORS },
+	{ label: "Invite and manage editors and viewers", roles: ADMINISTRATORS },
 	{ label: "Make, unmake and remove admins", roles: ["owner"] },
-	{ label: "Transfer ownership", roles: ["owner"] },
+	{ label: "Hand over ownership", roles: ["owner"] },
+	{ label: "Delete the workspace", roles: ["owner"] },
 ];
 
 /** The roles and what each may do, as Markdown, for readers who can't use the docs' interactive table. */

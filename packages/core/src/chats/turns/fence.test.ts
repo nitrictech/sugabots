@@ -1,0 +1,247 @@
+import { userText } from "@sugabots/errors";
+import { eq } from "drizzle-orm";
+import { Context, Effect } from "effect";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { TurnAuthentication } from "../../authentication/turn.ts";
+import { membership, message, projectChat, toolCall, turn } from "../../database/schema.ts";
+import { closeDatabase, onDatabase, onPostgres, runOnPostgres } from "../../database/testing.ts";
+import { asMember } from "../../operations/chats/testing.ts";
+import { asRunningTurn } from "../../operations/running-turn.ts";
+import { servedOperations } from "../../operations/testing.ts";
+import type { BotPrincipal } from "../../principal.ts";
+import { approvalRule, proveApproved } from "../../proofs/approved.ts";
+import { proveEndsTurn } from "../../proofs/ends-turn.ts";
+import { proveCanChangeChat } from "../../proofs/project-permissions.ts";
+import { named } from "../../proofs/proof.ts";
+import { proveReachesChat } from "../../proofs/reaches-chat.ts";
+import { Chats } from "../chats/chats.ts";
+import { chatServicesForTests } from "../testing.ts";
+import { TurnRecords } from "./records.ts";
+import { TurnStore } from "./store.ts";
+import {
+	aChatAwaitingReply,
+	asTheLoop,
+	endTurn,
+	type OpenedTurnForTests,
+	openTurn,
+	parkTurn,
+	recordToolCall,
+	replyTurnOf,
+	runningTurns,
+	runOver,
+} from "./testing.ts";
+
+/**
+ * The fence on what the bot loop writes for a turn: each write checks, in
+ * its own SQL, that the turn hasn't ended and that its principal is still
+ * the turn's current execution, as its authenticator last raised it.
+ */
+describe.skipIf(!process.env.DATABASE_URL)("a turn's fence, against Postgres", async () => {
+	const services = await chatServicesForTests({ publishCommitted: async () => undefined });
+	const run = runOver(services);
+	const call = await servedOperations({ chats: services });
+	const chatsAs = (memberId: string) => asMember(call, memberId);
+	const authentication = Context.get(services, TurnAuthentication.Service);
+	const turns = onPostgres(Context.get(services, TurnStore.Service));
+	let opened: OpenedTurnForTests;
+
+	afterAll(async () => {
+		await closeDatabase();
+	});
+
+	beforeEach(async () => {
+		const { chatId } = await aChatAwaitingReply(chatsAs);
+		const [running] = await runOnPostgres(runningTurns(chatId));
+		if (!running) throw new Error("no turn running");
+		opened = await run(openTurn(running));
+	});
+
+	/** Writes `text` as the reply, as `principal`'s execution of the turn, and says how it went. */
+	const writeAs = (principal: BotPrincipal, text: string) =>
+		run(
+			Effect.result(
+				asRunningTurn(principal, (runsTurn) =>
+					Effect.flatMap(TurnStore.Service, (turns) =>
+						turns.keepReply(runsTurn, { content: text, toolCalls: [] }),
+					),
+				),
+			),
+		);
+
+	const storedReply = async () => {
+		const [row] = await onDatabase((db) =>
+			db.select().from(message).where(eq(message.id, opened.replyMessageId)),
+		);
+		return row;
+	};
+
+	it("lets the turn's current execution write", async () => {
+		expect((await writeAs(opened.principal, "Hello"))._tag).toBe("Success");
+		expect(await storedReply()).toMatchObject({ content: "Hello" });
+	});
+
+	it("refuses an older execution's writes once the turn resumed, writing nothing", async () => {
+		const resumed = await runOnPostgres(authentication.authenticate(opened.turnId));
+
+		const stale = await writeAs(opened.principal, "From the old process");
+
+		expect(stale).toMatchObject({
+			_tag: "Failure",
+			failure: { _tag: "TurnExecutionSuperseded" },
+		});
+		expect(await storedReply()).toMatchObject({ content: "" });
+		expect((await writeAs(resumed, "From the new one"))._tag).toBe("Success");
+		expect(await storedReply()).toMatchObject({ content: "From the new one" });
+	});
+
+	it("refuses an older execution's tool call between the newer execution loading and asking for approval", async () => {
+		const asked = {
+			toolCallId: "sdk-1",
+			tool: "run_command",
+			input: {},
+			writeOrDelete: true,
+			binding: { kind: "built-in" as const },
+		};
+		await run(
+			asTheLoop(opened, (runsTurn) =>
+				Effect.flatMap(TurnStore.Service, (store) =>
+					store.recordModelRequest(runsTurn, {
+						modelInput: { model: "test", system: "", messages: [] },
+						messages: [],
+						reply: { content: "", toolCalls: [] },
+						calls: [{ ...asked, toolName: asked.tool }],
+						contextTokens: undefined,
+						last: false,
+					}),
+				),
+			),
+		);
+		const newer = {
+			...opened,
+			principal: await runOnPostgres(authentication.authenticate(opened.turnId)),
+		};
+		const loaded = await run(
+			asTheLoop(newer, (runsTurn) =>
+				Effect.flatMap(TurnRecords.Service, (records) => records.load(runsTurn, 0)),
+			),
+		);
+		expect(loaded).toMatchObject({
+			_tag: "Begun",
+			calls: [{ toolCallId: asked.toolCallId }],
+			recordedCallIds: [],
+		});
+
+		await expect(run(recordToolCall(opened, asked))).rejects.toMatchObject({
+			_tag: "TurnExecutionSuperseded",
+		});
+		expect(await run(parkTurn(newer, [asked]))).toMatchObject({ _tag: "Waiting" });
+		expect(
+			await onDatabase((db) =>
+				db.select().from(toolCall).where(eq(toolCall.turnId, opened.turnId)),
+			),
+		).toMatchObject([{ sdkToolCallId: asked.toolCallId, status: "awaiting_approval" }]);
+		const [stored] = await onDatabase((db) =>
+			db.select().from(turn).where(eq(turn.id, opened.turnId)),
+		);
+		expect(stored).toMatchObject({ status: "waiting", writeOrDeleteStarted: false });
+	});
+
+	it("refuses an older execution's ending of the turn, which the newer one carries on", async () => {
+		await runOnPostgres(authentication.authenticate(opened.turnId));
+
+		const stale = await run(
+			Effect.result(
+				named(opened.principal, opened.turnId, (principal, turnId) =>
+					Effect.gen(function* () {
+						const endsTurn = yield* proveEndsTurn(principal, turnId);
+						const records = yield* TurnRecords.Service;
+						return yield* records.endLost(endsTurn, {
+							_tag: "Failed",
+							userMessage: userText`Lost the chat`,
+						});
+					}),
+				),
+			),
+		);
+
+		expect(stale).toMatchObject({
+			_tag: "Failure",
+			failure: { _tag: "TurnExecutionSuperseded" },
+		});
+		const [stored] = await onDatabase((db) =>
+			db.select().from(turn).where(eq(turn.id, opened.turnId)),
+		);
+		expect(stored).toMatchObject({ status: "running" });
+	});
+
+	it("shares no file an older execution's tool attaches once the turn resumed", async () => {
+		await runOnPostgres(authentication.authenticate(opened.turnId));
+
+		await expect(
+			turns.attachFile(
+				{ ...replyTurnOf(opened), executionNumber: opened.principal.executionNumber },
+				{ name: "late.csv", contentType: "text/csv", content: new Uint8Array([0x61]) },
+			),
+		).rejects.toMatchObject({ _tag: "ReplyEnded" });
+		expect(await turns.replyFiles(replyTurnOf(opened))).toEqual([]);
+	});
+
+	it("refuses a write for a turn that has ended as ended, whichever execution asks", async () => {
+		await run(endTurn(opened, { kind: "cancelled" }));
+
+		expect(await writeAs(opened.principal, "Too late")).toMatchObject({
+			_tag: "Failure",
+			failure: { _tag: "TurnEnded" },
+		});
+	});
+
+	it.each(["made a viewer", "removed from the workspace"] as const)(
+		"finishes a call admitted before its asker was %s",
+		async (change) => {
+			const { principal } = opened;
+			if (principal._tag !== "BotForAsker") throw new Error("fixture");
+			const changeMembership = () =>
+				onDatabase((db) =>
+					change === "made a viewer"
+						? db
+								.update(membership)
+								.set({ role: "viewer" })
+								.where(eq(membership.memberId, principal.asker))
+						: db.delete(membership).where(eq(membership.memberId, principal.asker)),
+				);
+			const input = { chatId: principal.chat, resolved: true };
+			const call = { kind: "request" } as const;
+
+			const result = await run(
+				Effect.result(
+					named(principal, principal.chat, call, input, (acting, chat, calling, asked) =>
+						Effect.gen(function* () {
+							const reach = yield* proveReachesChat(acting, chat);
+							const canChange = yield* proveCanChangeChat(reach);
+							const approved = yield* proveApproved(
+								acting,
+								calling,
+								approvalRule("chats.setResolved"),
+								asked,
+								chat,
+							);
+							// The change commits after the call was proved, before it writes.
+							yield* Effect.promise(changeMembership);
+							const chats = yield* Chats.Service;
+							return yield* chats.setResolved(reach, canChange, approved);
+						}),
+					).pipe(Effect.provide(Chats.layer)),
+				),
+			);
+
+			expect(result._tag).toBe("Success");
+			const [stored] = await onDatabase((db) =>
+				db
+					.select({ resolvedAt: projectChat.resolvedAt })
+					.from(projectChat)
+					.where(eq(projectChat.chatId, principal.chat)),
+			);
+			expect(stored?.resolvedAt).not.toBeNull();
+		},
+	);
+});

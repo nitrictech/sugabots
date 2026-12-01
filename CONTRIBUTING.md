@@ -3,7 +3,7 @@
 ## Run from source
 
 This runs PostgreSQL in Docker and the web app and API directly on your
-machine. The application is a React web app, a Hono API, and PostgreSQL.
+machine. The application is a React web app, an API built on Effect's HttpApi, and PostgreSQL.
 
 ### 1. Install the prerequisites
 
@@ -41,7 +41,7 @@ credentials:
 
 ```dotenv
 BETTER_AUTH_SECRET=<output of openssl rand -base64 32>
-CREDENTIALS_ENCRYPTION_KEY=<output of another openssl rand -base64 32>
+SECRETS_ENCRYPTION_KEY=<output of another openssl rand -base64 32>
 ```
 
 Generate each value separately:
@@ -51,7 +51,7 @@ openssl rand -base64 32
 ```
 
 The remaining defaults are ready for a localhost installation. Keep `.env`
-private and backed up. Losing `CREDENTIALS_ENCRYPTION_KEY` makes saved
+private and backed up. Losing `SECRETS_ENCRYPTION_KEY` makes saved
 credentials unreadable; changing `BETTER_AUTH_SECRET` signs everyone
 out.
 
@@ -69,8 +69,8 @@ bun run db:migrate
 ```
 
 PostgreSQL stores its data in the `sugabots_postgres_data` Docker volume, so
-restarting or recreating the container does not remove your data. If you want to
-reset your data, just delete the volume.
+restarting or recreating the container keeps your data. To start fresh, see
+[Reset a database](#reset-a-database).
 
 ### 5. Start Sugabots
 
@@ -83,7 +83,7 @@ when source files change. On its first run, Portless creates a local certificate
 authority, adds it to your system trust store, and may ask for administrator
 access to start its HTTPS proxy.
 
-Open <https://sugabots.localhost>, create an account, and follow the onboarding
+Open <https://sugabots.localhost>, create an account, and follow the workspace setup
 flow. Development email is printed in the terminal, including the verification
 link.
 
@@ -129,7 +129,16 @@ docker compose stop
 
 ### Update an installation
 
-Stop `bun run dev`, then run:
+Stop Sugabots and back up the database, keys and any file volume together
+before updating. Keep the encryption key to read saved credentials and the
+signing key to keep sessions. Back up work on provider computers separately.
+
+If your version is older than the projects release, stop every copy of
+Sugabots before taking the backup. Run the migration once before starting any
+copies of the new server. See
+[Upgrading to projects](https://sugabots.ai/docs/upgrading-to-projects).
+
+For a local installation, run:
 
 ```sh
 git pull --ff-only
@@ -139,21 +148,34 @@ bun run db:migrate
 bun run dev
 ```
 
-Back up your PostgreSQL volume and `.env` before updating an installation that
-contains data you care about.
+If your `.env` uses `CREDENTIALS_ENCRYPTION_KEY`, rename it to
+`SECRETS_ENCRYPTION_KEY` and keep its value so the server can still read saved
+secrets. The old name still works during the upgrade.
 
-### Reset everything
+### Reset a database
 
-The following removes the database volume and all Sugabots data:
+Stop Sugabots or the tests before resetting the database they use. Only reset the
+database named in the settings for the environment you want to clear.
+`DATABASE_URL` names the development database. `TEST_DATABASE_URL` names the
+test template database. When it is unset, the template uses the
+`DATABASE_URL` database name with `_test` appended. Test workers use their own
+numbered copies.
+
+For example, with the local Compose defaults, reset the development database
+named `sugabots` and apply the migrations again:
 
 ```sh
-docker compose down -v
-docker compose up -d
+docker compose exec -T postgres dropdb -U sugabots sugabots
+docker compose exec -T postgres createdb -U sugabots sugabots
 bun run db:migrate
 ```
 
-Do not run `docker compose down -v` unless you intend to delete every account,
-workspace, conversation, and saved credential.
+To reset the default test template only, drop `sugabots_test` and let the
+next test run recreate it:
+
+```sh
+docker compose exec -T postgres dropdb -U sugabots sugabots_test
+```
 
 ### Build the Docker image
 
@@ -174,13 +196,42 @@ bun run check           # lint, typecheck, and test
 bun run build           # build all packages
 bun run format          # apply Biome formatting fixes
 bun run db:studio       # inspect the database with Drizzle Studio
-bun run build:sandbox   # build the sandbox image, as sugabots-sandbox:dev
+bun run build:computer  # build the computer image, as sugabots-computer:dev
 ```
 
-Sandboxes are made from the published image their tag names on its registry,
+`packages/contracts/src/http/http-api.json` records the public HTTP API: each
+endpoint's route, statuses, fields and the status of each error. A test fails
+while it disagrees with the API. After changing the API on purpose, such as
+adding or moving an operation's endpoint, write it again with
+`bun run test --project contracts -u` and review its diff.
+
+`bun run db:compare-migrations <revision>` checks that the migrations after
+`main`'s newest upgrade a database the same way as the ones at a git revision.
+It runs both sets on copies of a database at `main`'s schema, one holding an
+installation's rows and one empty, then compares the copies' schemas and rows.
+Run it after changing a migration that's already been reviewed, such as when
+squashing migrations.
+
+The squashed migration `20261125093952_bots_projects_and_chats` was edited
+after it was first applied. A database that already ran it doesn't run it
+again, so any development, preview or test database built from an earlier copy
+of the branch keeps the old schema. Drop it and make it again. For the local
+development database and the test template (`sugabots_test`, or the database
+your `TEST_DATABASE_URL` names):
+
+```sh
+docker compose exec postgres dropdb -U sugabots --force sugabots
+docker compose exec postgres dropdb -U sugabots --force sugabots_test
+docker compose exec postgres createdb -U sugabots sugabots
+bun run db:migrate
+```
+
+The next test run makes and migrates the test template again.
+
+Computers are made from the published image their tag names on its registry,
 so a local build under the published name is never used. To try one, set the
-OpenSandbox provider's image to `sugabots-sandbox:dev` in the workspace's
-settings. The pods' sandboxes move to it once idle.
+OpenSandbox provider's image to `sugabots-computer:dev` in the workspace's
+settings. Projects' computers move to it once idle.
 
 The API exports traces and logs to any OTLP/HTTP collector set by the tracing
 lines in `.env` (see `.env.example`). For local development,
@@ -193,8 +244,9 @@ lines in `.env` (see `.env.example`). For local development,
 | `packages/errors`    | `DomainError`, user text, and what of a failure may leave the system           |
 | `packages/contracts` | Portable API schemas and shared wire types                                     |
 | `packages/core`      | Domain services, database schema and migrations, and the durable workflows     |
+| `packages/bot-loop`  | The bot loop: the turn workflow and its steps, recording through operations     |
 | `packages/server`    | HTTP API, authentication, configuration, and process composition               |
-| `packages/workflow`  | The workflow engines (in memory, and single-runner on Postgres) and activities |
+| `packages/workflow`  | The workflow engine (single-runner on Postgres) and activities                 |
 | `packages/sdk`       | Typed API, authentication, and reconnecting SSE client                         |
 | `packages/web`       | React and Vite web app                                                         |
 | `packages/docs`      | The docs pages, which the website publishes and bots read                      |
@@ -231,6 +283,7 @@ Commits & PR titles must use `conventional commits` format (i.e. `type(optional 
 
 Storybook is the catalogue of the app's controls, product components, and
 views. Stories live beside the production components in `packages/web/src`.
+Keep story-only support beside the stories in `*.test-support.ts` or `*.test-support.tsx` files.
 
 ### Run Storybook
 
@@ -311,6 +364,6 @@ component barrel.
 
 ### Storybook versions
 
-Storybook packages are pinned to `11.0.0-alpha.1` because stable 10.6's Vitest
+Storybook packages are pinned to `11.0.0-alpha.6` because stable 10.6's Vitest
 addon supports only Vitest 3 and 4, and this repo uses Vitest 5. Upgrade all
 Storybook packages together.

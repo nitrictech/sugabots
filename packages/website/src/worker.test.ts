@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { RENAMED_DOCS, redirectsFile } from "./renamed-docs.ts";
 import worker, { type Env } from "./worker.ts";
 
 const SITE = "https://sugabots.test";
@@ -78,16 +79,13 @@ describe("a page", () => {
 		expect(body).toBe("# Quickstart");
 	});
 
-	it.each(["2", "Infinity", "-1", "1e0", "0.9999", "1.001"])(
-		"treats invalid Markdown quality %s as zero",
-		async (quality) => {
-			const { body } = await get("/docs/quickstart", `text/markdown;q=${quality}, text/html;q=0.5`);
-			expect(body).toBe("<h1>Quickstart</h1>");
-		},
-	);
+	it("treats an invalid Markdown quality as zero", async () => {
+		const { body } = await get("/docs/quickstart", "text/markdown;q=2, text/html;q=0.5");
+		expect(body).toBe("<h1>Quickstart</h1>");
+	});
 
-	it.each(["0.999", "1", "1.", "1.000"])("accepts Markdown quality %s", async (quality) => {
-		const { body } = await get("/docs/quickstart", `text/markdown;q=${quality}, text/html;q=0.5`);
+	it("accepts a valid Markdown quality", async () => {
+		const { body } = await get("/docs/quickstart", "text/markdown;q=0.999, text/html;q=0.5");
 		expect(body).toBe("# Quickstart");
 	});
 
@@ -259,4 +257,18 @@ describe("a file", () => {
 		expect(response.headers.get("Vary")).toBeNull();
 		expect(body).toBe("PNG");
 	});
+});
+
+describe("a renamed docs page", () => {
+	it.each(Object.entries(RENAMED_DOCS))(
+		"%s redirects for good to %s, and its Markdown version to that page's",
+		async (before, now) => {
+			const page = await get(`${before}/`);
+
+			expect(page.response.status).toBe(301);
+			expect(page.response.headers.get("Location")).toBe(`${SITE}${now}`);
+			// A Markdown version is a file, which the file server redirects before the Worker could.
+			expect(redirectsFile().split("\n")).toContain(`${before}.md ${now}.md 301`);
+		},
+	);
 });

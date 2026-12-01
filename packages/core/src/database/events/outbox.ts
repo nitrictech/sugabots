@@ -1,8 +1,9 @@
 export * as EventOutbox from "./outbox.ts";
 
-import type { Channel, DurableEventType, StreamEvent } from "@sugabots/contracts";
+import type { DurableEventType, EventStream, StreamEvent } from "@sugabots/contracts";
 import { sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
+import { processLayer, Tier } from "../../tiers.ts";
 import {
 	afterCommit,
 	batchedBeforeCommit,
@@ -25,7 +26,9 @@ export interface Interface {
 	readonly publish: (pending: readonly PendingEvent[]) => Effect.Effect<void, never, Database>;
 }
 
-export class Service extends Context.Service<Service, Interface>()("@sugabots/core/EventOutbox") {}
+export class Service extends Context.Service<Service, Interface>()("@sugabots/core/EventOutbox") {
+	declare readonly [Tier]: "process";
+}
 
 /**
  * An outbox whose events are delivered through the process's bus. Everything
@@ -42,10 +45,10 @@ export const make = Effect.map(EventBus.Service, (bus) => {
 	return Service.of({ publish: (pending) => transaction(appendBeforeCommit(pending)) });
 });
 
-export const layer = Layer.effect(Service, make);
+export const layer = processLayer(Layer.effect(Service, make));
 
 export interface PendingEvent {
-	channel: Channel;
+	stream: EventStream;
 	event: StreamEvent & { type: DurableEventType };
 }
 
@@ -55,38 +58,43 @@ export interface CommittedEvent extends PendingEvent {
 }
 
 /**
- * Inserts the rows, holding a lock per channel until the transaction ends.
+ * Inserts the rows, holding a lock per stream until the transaction ends.
  *
- * The lock is what gives a channel's events one order: without it two
+ * The lock is what gives a stream's events one order: without it two
  * transactions could take sequence numbers in one order and commit in the
  * other, and a client resuming from the lower id would miss the higher one.
- * Every event of a transaction comes through here at once, and its channels
- * are locked in sorted order, so two transactions touching the same channels
- * cannot deadlock.
+ * The database's `lock_event_streams` takes the locks, as the trigger that
+ * stores `session.ended` when a session is deleted does too, in one order so
+ * that transactions touching the same streams cannot deadlock.
+ *
+ * One statement, so one round trip: each row joins the locking's one row, so the locks are held
+ * before any row takes its `seq`.
  */
 const appendEvents = Effect.fn("EventOutbox.appendEvents")(function* (
 	db: Executor,
 	pending: readonly PendingEvent[],
 ) {
-	for (const channel of [...new Set(pending.map(({ channel }) => channel))].sort()) {
-		yield* db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${channel}, 0))`);
-	}
-
 	if (pending.length === 0) return [];
+	const rows = pending.map(({ stream, event }) => ({ stream, type: event.type, payload: event }));
 	// Postgres numbers and returns the rows of one insert in the order given.
-	const rows = yield* db
-		.insert(event)
-		.values(
-			pending.map((pendingEvent) => ({
-				channel: pendingEvent.channel,
-				type: pendingEvent.event.type,
-				payload: pendingEvent.event,
-			})),
-		)
-		.returning({ seq: event.seq });
+	const inserted = yield* db.execute<{ seq: string | number }>(
+		sql`with pending as (
+				select item, ordinal
+				from jsonb_array_elements(${JSON.stringify(rows)}::jsonb) with ordinality as given(item, ordinal)
+			),
+			locked as materialized (
+				select lock_event_streams(array(select item ->> 'stream' from pending))
+			)
+			insert into ${event} ("stream", "type", "payload")
+			select item ->> 'stream', item ->> 'type', item -> 'payload'
+			from pending cross join locked
+			order by ordinal
+			returning "seq"`,
+		"objects",
+	);
 	return pending.map((pendingEvent, index): CommittedEvent => {
-		const row = rows[index];
+		const row = inserted[index];
 		if (!row) throw new Error(`Storing a ${pendingEvent.event.type} returned no row`);
-		return { ...pendingEvent, seq: row.seq };
+		return { ...pendingEvent, seq: Number(row.seq) };
 	});
 });
