@@ -49,11 +49,15 @@ export type RunOutcome =
 	| "paused"
 	| "pausedAfterFailures";
 
-/** Each outcome in words, as `RunStatus` says it beside its dot. */
+/**
+ * Each outcome in words, as `RunStatus` says it beside its dot. A run's are
+ * each a word for where it got to, so a run that posted and one that had
+ * nothing to report both succeeded: its chat shows which.
+ */
 export const RUN_OUTCOME_LABELS: Record<RunOutcome, string> = {
 	on: "On",
-	posted: "Posted",
-	nothingToReport: "Nothing to report",
+	posted: "Succeeded",
+	nothingToReport: "Succeeded",
 	failed: "Failed",
 	running: "Running",
 	cancelled: "Cancelled",
@@ -64,7 +68,7 @@ export const RUN_OUTCOME_LABELS: Record<RunOutcome, string> = {
 const OUTCOME_DOT: Record<RunOutcome, string> = {
 	on: "bg-success",
 	posted: "bg-success",
-	nothingToReport: "bg-disabled-foreground",
+	nothingToReport: "bg-success",
 	failed: "bg-destructive-text",
 	running: "bg-subtle-foreground",
 	cancelled: "bg-disabled-foreground",
@@ -96,9 +100,11 @@ export function automationOutcome(automation: {
 }
 
 /** How a run went, or whether its automation is on or paused, as a dot and a word. */
-export function RunStatus({ outcome }: { outcome: RunOutcome }) {
+export function RunStatus({ outcome, className }: { outcome: RunOutcome; className?: string }) {
 	return (
-		<span className="inline-flex items-center gap-1.5 text-muted-foreground text-xs">
+		<span
+			className={cn("inline-flex items-center gap-1.5 text-muted-foreground text-xs", className)}
+		>
 			<span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", OUTCOME_DOT[outcome])} />
 			{RUN_OUTCOME_LABELS[outcome]}
 		</span>
@@ -152,7 +158,7 @@ export function NextRunDivider({
  * did, as a chat's reply shows it, then what the reply said, or, when it said
  * nothing, how it went and, when it failed, why.
  * A run that completed and said something needs no word on how it went, and
- * one that completed saying nothing had nothing to report. The latest
+ * one that completed saying nothing says it had nothing to report. The latest
  * failure, while the automation is still failing, offers to run it again or to
  * see to the connector it needs. One still running says so with dots.
  */
@@ -219,7 +225,9 @@ export function RunMessage({
 					<div className="min-w-0 self-stretch break-words text-sm text-body-foreground leading-normal">
 						<MessageMarkdown text={report} mentionable={mentionable} writer="bot" />
 					</div>
-				) : outcome === "nothingToReport" ? null : outcome === "running" ? (
+				) : outcome === "nothingToReport" ? (
+					<p className="m-0 text-muted-foreground text-sm leading-normal">Nothing to report.</p>
+				) : outcome === "running" ? (
 					<TypingDots className="mt-2 text-muted-foreground" />
 				) : (
 					<p className="m-0 text-sm text-body-foreground leading-normal">

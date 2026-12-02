@@ -76,7 +76,8 @@ export function ChatKindHeader({
 		<ChatHeader
 			{...headerPlace}
 			bot={chatLocation.bot}
-			title={details?.chat.title}
+			// A run's chat is stored under the automation's name and when the run began; it shows by the name.
+			title={details?.automationRun?.automationName ?? details?.chat.title}
 			resolved={resolved}
 			members={details?.participants.filter(
 				(participant): participant is MemberParticipant => participant.kind === "member",

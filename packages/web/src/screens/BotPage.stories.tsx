@@ -552,7 +552,13 @@ export const FailingAutomation = meta.story({
 	},
 });
 
-/** A notification opens the failed run's chat, where a member can ask what happened. */
+const failedRunError = "Gmail refused the connection: the token has expired.";
+
+/**
+ * A notification opens the failed run's chat, where a member can ask what
+ * happened: the automation's name over how the run went, what it asked as the
+ * chat's first message, and the bot's failed reply saying why.
+ */
 export const RunOpenedFromNotification = meta.story({
 	beforeEach({ msw }) {
 		const chatId = failingAutomation.runs[0] as string;
@@ -569,11 +575,31 @@ export const RunOpenedFromNotification = meta.story({
 			instructions: "Check overnight outbound mail.",
 			trigger: { kind: "routine", scheduledAt: at, acceptedAt: at },
 			state: "failed",
-			error: "Gmail refused the connection: the token has expired.",
+			error: failedRunError,
 			posted: false,
 			acceptedAt: at,
 			startedAt: at,
 			finishedAt: at,
+		};
+		const asked: Message = {
+			...storyMessage({ id: "b1", chatId, by: growthDesk, text: run.instructions, at }),
+			author: {
+				kind: "automation_trigger",
+				runId: run.id,
+				automationName: run.automationName,
+				triggerKind: "routine",
+			},
+		};
+		const reply: Message = {
+			...storyMessage({
+				id: "b2",
+				chatId,
+				by: growthDesk,
+				text: "I started on the overnight mail but couldn't read it.",
+				at,
+			}),
+			status: "failed",
+			error: failedRunError,
 		};
 		msw.use(
 			http.get(`${API}/chats/${chatId}`, () =>
@@ -584,27 +610,35 @@ export const RunOpenedFromNotification = meta.story({
 						id: chatId,
 						rootChatId: run.rootChatId,
 						kind: "run",
-						title: run.automationName,
+						// As a run's chat is stored: the automation's name and when the run began.
+						title: `${run.automationName} - ${at}`,
 					},
 					automationRun: run,
 				}),
 			),
 			http.get(`${API}/chats/${chatId}/messages`, () =>
-				HttpResponse.json({ items: [], nextCursor: null }),
+				HttpResponse.json({
+					items: [asked, reply].map((message) => ({ kind: "message", message })),
+					nextCursor: null,
+				}),
 			),
 			...appHandlers(),
 		);
 	},
 	render: () => <StoryApp path={`/${storyWorkspace.slug}/chats/${failingAutomation.runs[0]}`} />,
-	play: async ({ canvas, userEvent }) => {
+	play: async ({ canvas }) => {
 		await expect(
-			await canvas.findByText("Gmail refused the connection: the token has expired."),
+			await canvas.findByRole("heading", { level: 2, name: "Overnight outbound" }),
 		).toBeVisible();
+		await expect(canvas.queryByText(/Overnight outbound - /)).toBeNull();
+		const log = await canvas.findByRole("log", { name: "Chat messages" });
+		const opening = await within(log).findByRole("article", { name: /^Overnight outbound, / });
+		await expect(within(opening).getByText("Check overnight outbound mail.")).toBeVisible();
+		// Why it failed is said once, under the reply that failed.
+		await expect(within(log).getAllByText(failedRunError)).toHaveLength(1);
 		await expect(
 			await canvas.findByRole("textbox", { name: `Message ${growthDesk.name} about this run` }),
 		).toBeVisible();
-		await userEvent.click(canvas.getByText("Run instructions"));
-		await expect(canvas.getByText("Check overnight outbound mail.")).toBeVisible();
 	},
 });
 

@@ -11,7 +11,7 @@ import {
 	type ToolCallPart,
 } from "@sugabots/contracts";
 import { cn } from "cn";
-import { CornerUpLeft, Reply } from "lucide-react";
+import { CornerUpLeft, Reply, Zap } from "lucide-react";
 import {
 	type CSSProperties,
 	cloneElement,
@@ -447,7 +447,15 @@ function ChatMessage({
 	// The actions stay up while their emoji picker is open, as the pointer has left the row for it.
 	const [picking, setPicking] = useState(false);
 	const { author } = message;
-	if (author.kind === "automation_trigger") return null;
+	if (author.kind === "automation_trigger") {
+		return (
+			<AutomationAsked
+				message={message}
+				automationName={author.automationName}
+				wordsClassName={WORDS[compact ? "compact" : "regular"]}
+			/>
+		);
+	}
 	const authorLink = findAuthorLink?.(author);
 	// A reply with nothing settled yet is only its typing line, under the last message.
 	if (showsNothingYet(message)) return null;
@@ -723,6 +731,55 @@ function ChatMessage({
 					</div>
 				</div>
 			)}
+		</article>
+	);
+}
+
+/**
+ * What an automation asked its bot, which opens a run's chat: its instructions
+ * in a bubble headed by the automation's name, as someone else's message is,
+ * with only its words to copy.
+ */
+function AutomationAsked({
+	message,
+	automationName,
+	wordsClassName,
+}: {
+	message: Message;
+	automationName: string;
+	wordsClassName: string;
+}) {
+	const words = message.parts
+		.flatMap((part) => (part.type === "text" && part.text ? [part.text] : []))
+		.join("\n\n");
+	return (
+		<article
+			aria-label={`${automationName}, ${messageStatus(message, { queued: false })}`}
+			data-message-id={message.id}
+			className="group/message flex flex-col px-5 pt-6 pb-0.5"
+		>
+			<div className="flex min-w-0 max-w-4/5 flex-col items-start gap-1 max-md:max-w-11/12">
+				<div className="min-w-0 rounded-bubble bg-bubble px-3.5 py-2">
+					<header className="flex items-center gap-1.5 pb-0.5 text-muted-foreground text-xs">
+						<Zap aria-hidden size={FACE_PX.member - 2} />
+						<span className="font-medium">{automationName}</span>
+					</header>
+					<p
+						className={cn(
+							"m-0 min-w-0 whitespace-pre-wrap wrap-anywhere text-body-foreground",
+							wordsClassName,
+						)}
+					>
+						{words}
+					</p>
+				</div>
+				<div className="flex items-center opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100">
+					{words && <CopyIconButton label="Copy text" text={words} side="top" variant="toolbar" />}
+					<span className="px-1.5 text-2xs text-subtle-foreground tabular-nums">
+						<MessageTime createdAt={message.createdAt} />
+					</span>
+				</div>
+			</div>
 		</article>
 	);
 }

@@ -26,7 +26,6 @@ import {
 import { useSession } from "@/lib/session.ts";
 import { useHideSidebar } from "@/lib/sidebar-hidden.tsx";
 import { outcomeOf, RunStatus } from "@/screens/AutomationRun.tsx";
-import { AutomationTriggerIcon } from "@/screens/AutomationTriggerIcon.tsx";
 import { ParticipantFaces } from "@/screens/ParticipantFaces.tsx";
 import { formatElapsed } from "@/screens/tool-activity.ts";
 import { Button } from "@/ui/button.tsx";
@@ -491,11 +490,15 @@ function ResolvedEntry({
 }
 
 /**
- * One run of the automations: how it went and when, and its automation's
- * name. It opens the run's chat.
+ * One run of the automations, on one line: its automation's name, then when
+ * it finished. A run still going, or one that failed or was cancelled, says
+ * so in the time's place, as a chat needing you does; a done run is the usual
+ * case, and its section already says these are runs. It opens the run's chat.
  */
 function RunEntry({ run, owner, selected }: { run: Run; owner: ResourceOwner; selected: boolean }) {
 	const hideSidebar = useHideSidebar();
+	const outcome = outcomeOf(run.state, run.posted);
+	const done = outcome === "posted" || outcome === "nothingToReport";
 	const at = run.finishedAt ?? run.startedAt ?? run.acceptedAt;
 	return (
 		<OwnerLink
@@ -504,28 +507,20 @@ function RunEntry({ run, owner, selected }: { run: Run; owner: ResourceOwner; se
 			aria-current={selected ? "page" : undefined}
 			onDoubleClick={hideSidebar}
 			className={cn(
-				"focus-ring flex min-w-0 flex-col gap-1 rounded-md px-2 py-2 transition-colors",
+				"focus-ring flex min-w-0 items-center justify-between gap-2 rounded-md px-2 py-2 transition-colors",
 				selected ? "bg-row-selected" : "hover:bg-row-hover",
 			)}
 		>
-			<span className="flex min-w-0 items-center gap-1.5 text-subtle-foreground text-xs">
-				<AutomationTriggerIcon
-					kind={run.trigger.kind}
-					aria-hidden
-					size={12}
-					strokeWidth={1.75}
-					className="shrink-0"
-				/>
-				<RunStatus outcome={outcomeOf(run.state, run.posted)} />
-				<span className="flex-1" />
-				<time dateTime={at} className="shrink-0 tabular-nums">
-					{formatListTime(new Date(at), new Date())}
-				</time>
-			</span>
-			<span className="min-w-0 break-words text-soft-foreground text-sm leading-snug">
+			<span className="min-w-0 truncate text-soft-foreground text-sm leading-snug">
 				{run.automationName}
 			</span>
-			<span className="text-subtle-foreground text-xs">Automation run</span>
+			{done ? (
+				<time dateTime={at} className="shrink-0 text-subtle-foreground text-xs tabular-nums">
+					{formatListTime(new Date(at), new Date())}
+				</time>
+			) : (
+				<RunStatus outcome={outcome} className="shrink-0" />
+			)}
 		</OwnerLink>
 	);
 }
