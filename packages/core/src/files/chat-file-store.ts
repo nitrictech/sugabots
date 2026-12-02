@@ -41,7 +41,7 @@ import {
 	blobDeletion,
 	chatFile,
 	message,
-	toolCallResult,
+	toolCallLongResult,
 	unsentAttachment,
 } from "../database/schema.ts";
 import { Ids, isUuid } from "../ids/ids.ts";
@@ -51,7 +51,7 @@ import { processLayer, Tier } from "../tiers.ts";
  * The files kept whole in a chat, each one blob in the chat's folder: those
  * attached to its messages (`chat_file`), which its bots read and members too
  * when a chat serves them, and its tool calls' long results
- * (`tool_call_result`), which its bots read. Their only writer, and their
+ * (`tool_call_long_result`), which its bots read. Their only writer, and their
  * reader but for the files messages show, which `store/file-parts.ts` reads.
  * Files bots write in versions are `files.ts`'s. A file goes when its chat does.
  *
@@ -332,7 +332,7 @@ export const make = Effect.gen(function* () {
 					chatId,
 					content,
 					(kept) =>
-						query((db) => db.insert(toolCallResult).values({ ...kept, chatId, toolCallId })),
+						query((db) => db.insert(toolCallLongResult).values({ ...kept, chatId, toolCallId })),
 					undefined,
 					fence,
 				),
@@ -417,9 +417,9 @@ export const make = Effect.gen(function* () {
 				Effect.gen(function* () {
 					const rows = yield* query((db) =>
 						db
-							.select({ id: toolCallResult.id, toolCallId: toolCallResult.toolCallId })
-							.from(toolCallResult)
-							.where(eq(toolCallResult.chatId, chatId)),
+							.select({ id: toolCallLongResult.id, toolCallId: toolCallLongResult.toolCallId })
+							.from(toolCallLongResult)
+							.where(eq(toolCallLongResult.chatId, chatId)),
 					);
 					return new Map(rows.map(({ id, toolCallId }) => [toolCallId, id]));
 				}),
@@ -613,13 +613,13 @@ const findMessageFile = (chatId: string, fileId: string) =>
 	);
 
 /** A tool call's result kept in the chat. */
-const findToolCallResult = (chatId: string, fileId: string) =>
+const findToolCallLongResult = (chatId: string, fileId: string) =>
 	Effect.map(
 		query((db) =>
 			db
-				.select({ id: toolCallResult.id })
-				.from(toolCallResult)
-				.where(and(eq(toolCallResult.id, fileId), eq(toolCallResult.chatId, chatId))),
+				.select({ id: toolCallLongResult.id })
+				.from(toolCallLongResult)
+				.where(and(eq(toolCallLongResult.id, fileId), eq(toolCallLongResult.chatId, chatId))),
 		),
 		([found]): FoundFile | undefined => found && { id: found.id, name: undefined },
 	);
@@ -627,7 +627,7 @@ const findToolCallResult = (chatId: string, fileId: string) =>
 /** Either file the chat's bots read: one on a message, or a tool call's result. */
 const findMessageFileOrResult = (chatId: string, fileId: string) =>
 	Effect.flatMap(findMessageFile(chatId, fileId), (found) =>
-		found ? Effect.succeed(found) : findToolCallResult(chatId, fileId),
+		found ? Effect.succeed(found) : findToolCallLongResult(chatId, fileId),
 	);
 
 export class TooManyReplyFiles

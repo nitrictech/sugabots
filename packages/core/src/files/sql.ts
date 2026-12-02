@@ -145,13 +145,15 @@ export type ChatFileRow = typeof chatFile.$inferSelect;
 export const unsentAttachment = sql`(${chatFile.kind} = 'attachment' and ${chatFile.messageId} is null)`;
 
 /**
- * A tool call's result, too long to give the model whole, kept as one blob in
- * its chat's folder (see `chat-file-store.ts`) for the bot to read on. Its row
- * goes with its call, as when the reply that made the call starts again; its
- * blob stays until the chat's folder goes.
+ * A tool call's result too long to give the model whole, kept as one blob in
+ * its chat's folder (see `chat-file-store.ts`) for the bot to read on: only
+ * such results are here, while every call's result is in `tool_call.output`.
+ * One too large to keep keeps only its start. Its row goes with its call, as
+ * when the reply that made the call starts again; its blob stays until the
+ * chat's folder goes.
  */
-export const toolCallResult = pgTable(
-	"tool_call_result",
+export const toolCallLongResult = pgTable(
+	"tool_call_long_result",
 	{
 		id: primaryKey(),
 		/** The call's chat, whose folder keeps the result. */
@@ -167,7 +169,7 @@ export const toolCallResult = pgTable(
 		createdAt: stamp("created_at"),
 	},
 	(table) => [
-		index("tool_call_result_chat_idx").on(table.chatId),
-		index("tool_call_result_tool_call_idx").on(table.toolCallId),
+		index("tool_call_long_result_chat_idx").on(table.chatId),
+		index("tool_call_long_result_tool_call_idx").on(table.toolCallId),
 	],
 );

@@ -1,6 +1,6 @@
 -- Edited by hand, keep when regenerating. `file` held three things: files bots
 -- write in versions, files attached to messages, and long tool results. It
--- keeps the first; the others move to `chat_file` and `tool_call_result`. Each
+-- keeps the first; the others move to `chat_file` and `tool_call_long_result`. Each
 -- row keeps its id, so the "file <id>" a bot was told still names it, and its
 -- blob stays at `chats/<chatId>/files/<id>`.
 CREATE TABLE "chat_file" (
@@ -23,7 +23,7 @@ CREATE TABLE "chat_file" (
 			end)
 );
 --> statement-breakpoint
-CREATE TABLE "tool_call_result" (
+CREATE TABLE "tool_call_long_result" (
 	"id" uuid PRIMARY KEY DEFAULT uuidv7(),
 	"chat_id" uuid NOT NULL,
 	"tool_call_id" uuid NOT NULL,
@@ -35,7 +35,7 @@ CREATE TABLE "tool_call_result" (
 INSERT INTO "chat_file" ("id", "chat_id", "kind", "name", "content_type", "size", "uploader_id", "message_id", "position", "created_at", "updated_at")
 SELECT "id", "chat_id", "kind", "name", "content_type", "size", "uploader_id", "message_id", "position", "created_at", "updated_at"
 FROM "file" WHERE "kind" IN ('attachment', 'bot_attachment');--> statement-breakpoint
-INSERT INTO "tool_call_result" ("id", "chat_id", "tool_call_id", "content_type", "size", "created_at")
+INSERT INTO "tool_call_long_result" ("id", "chat_id", "tool_call_id", "content_type", "size", "created_at")
 SELECT "id", "chat_id", "tool_call_id", "content_type", "size", "created_at"
 FROM "file" WHERE "kind" = 'tool_result' AND "tool_call_id" IS NOT NULL;--> statement-breakpoint
 -- A result whose call is gone went with its reply when the reply started
@@ -89,16 +89,16 @@ CREATE INDEX "file_created_in_chat_idx" ON "file" ("created_in_chat_id");--> sta
 CREATE INDEX "chat_file_chat_updated_at_idx" ON "chat_file" ("chat_id","updated_at");--> statement-breakpoint
 CREATE INDEX "chat_file_message_idx" ON "chat_file" ("message_id");--> statement-breakpoint
 CREATE INDEX "chat_file_name_trigram_idx" ON "chat_file" USING gin ("name" gin_trgm_ops) WHERE "message_id" is not null;--> statement-breakpoint
-CREATE INDEX "tool_call_result_chat_idx" ON "tool_call_result" ("chat_id");--> statement-breakpoint
-CREATE INDEX "tool_call_result_tool_call_idx" ON "tool_call_result" ("tool_call_id");--> statement-breakpoint
+CREATE INDEX "tool_call_long_result_chat_idx" ON "tool_call_long_result" ("chat_id");--> statement-breakpoint
+CREATE INDEX "tool_call_long_result_tool_call_idx" ON "tool_call_long_result" ("tool_call_id");--> statement-breakpoint
 ALTER TABLE "chat_file" ADD CONSTRAINT "chat_file_chat_id_chat_id_fkey" FOREIGN KEY ("chat_id") REFERENCES "chat"("id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "chat_file" ADD CONSTRAINT "chat_file_uploader_id_member_id_fkey" FOREIGN KEY ("uploader_id") REFERENCES "member"("id") ON DELETE SET NULL;--> statement-breakpoint
 ALTER TABLE "chat_file" ADD CONSTRAINT "chat_file_message_id_message_id_fkey" FOREIGN KEY ("message_id") REFERENCES "message"("id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "file" ADD CONSTRAINT "file_project_id_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "project"("id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "file" ADD CONSTRAINT "file_created_in_chat_id_chat_id_fkey" FOREIGN KEY ("created_in_chat_id") REFERENCES "chat"("id") ON DELETE SET NULL;--> statement-breakpoint
 ALTER TABLE "file_version" ADD CONSTRAINT "file_version_file_id_file_id_fkey" FOREIGN KEY ("file_id") REFERENCES "file"("id") ON DELETE CASCADE;--> statement-breakpoint
-ALTER TABLE "tool_call_result" ADD CONSTRAINT "tool_call_result_chat_id_chat_id_fkey" FOREIGN KEY ("chat_id") REFERENCES "chat"("id") ON DELETE CASCADE;--> statement-breakpoint
-ALTER TABLE "tool_call_result" ADD CONSTRAINT "tool_call_result_tool_call_id_tool_call_id_fkey" FOREIGN KEY ("tool_call_id") REFERENCES "tool_call"("id") ON DELETE CASCADE;--> statement-breakpoint
+ALTER TABLE "tool_call_long_result" ADD CONSTRAINT "tool_call_long_result_chat_id_chat_id_fkey" FOREIGN KEY ("chat_id") REFERENCES "chat"("id") ON DELETE CASCADE;--> statement-breakpoint
+ALTER TABLE "tool_call_long_result" ADD CONSTRAINT "tool_call_long_result_tool_call_id_tool_call_id_fkey" FOREIGN KEY ("tool_call_id") REFERENCES "tool_call"("id") ON DELETE CASCADE;--> statement-breakpoint
 -- Every file left keeps its versions under `files/<id>`.
 CREATE OR REPLACE FUNCTION queue_deleted_file_blobs() RETURNS trigger
 LANGUAGE plpgsql AS $$

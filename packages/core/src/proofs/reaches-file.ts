@@ -7,7 +7,7 @@ import {
 	file,
 	OPENABLE_CHAT_KINDS,
 	placedChat,
-	toolCallResult,
+	toolCallLongResult,
 	unsentAttachment,
 } from "../database/schema.ts";
 import { isUuid } from "../ids/ids.ts";
@@ -125,12 +125,12 @@ const proveChatFileWhere = <P, F>(
 						)
 						.unionAll(
 							db
-								.select({ chat: toolCallResult.chatId })
-								.from(toolCallResult)
+								.select({ chat: toolCallLongResult.chatId })
+								.from(toolCallLongResult)
 								.where(
 									and(
-										eq(toolCallResult.id, id),
-										inChat ? eq(toolCallResult.chatId, inChat) : undefined,
+										eq(toolCallLongResult.id, id),
+										inChat ? eq(toolCallLongResult.chatId, inChat) : undefined,
 									),
 								),
 						),

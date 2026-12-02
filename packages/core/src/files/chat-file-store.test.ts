@@ -16,7 +16,7 @@ import {
 	message,
 	project,
 	toolCall,
-	toolCallResult,
+	toolCallLongResult,
 	turn,
 } from "../database/schema.ts";
 import {
@@ -178,7 +178,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 		).rejects.toEqual(new ChatFileStore.FileTooLarge({ maxSize: 5 }));
 		expect(
 			await onDatabase((db) =>
-				db.select().from(toolCallResult).where(eq(toolCallResult.chatId, chatId)),
+				db.select().from(toolCallLongResult).where(eq(toolCallLongResult.chatId, chatId)),
 			),
 		).toEqual([]);
 	});
@@ -539,9 +539,9 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 				.where(eq(chatFile.chatId, chatId))
 				.unionAll(
 					db
-						.select({ id: toolCallResult.id })
-						.from(toolCallResult)
-						.where(eq(toolCallResult.chatId, chatId)),
+						.select({ id: toolCallLongResult.id })
+						.from(toolCallLongResult)
+						.where(eq(toolCallLongResult.chatId, chatId)),
 				),
 		);
 		expect(left.map(({ id }) => id).sort()).toEqual([sent.id, result.id].sort());
@@ -620,7 +620,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 
 		expect(
 			await onDatabase((db) =>
-				db.select().from(toolCallResult).where(eq(toolCallResult.id, written.id)),
+				db.select().from(toolCallLongResult).where(eq(toolCallLongResult.id, written.id)),
 			),
 		).toEqual([]);
 		expect(

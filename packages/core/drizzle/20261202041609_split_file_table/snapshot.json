@@ -2,7 +2,7 @@
   "type": "diff",
   "version": "9",
   "dialect": "postgres",
-  "id": "297986e1-8d27-464f-9f39-2d0fc1d6a08f",
+  "id": "57a24c52-a79f-4373-971d-860b75fa84bd",
   "prevIds": [
     "50ca3386-862d-49fb-8f61-e05615ad2fe9"
   ],
@@ -31,15 +31,15 @@
       "statementTarget": [
         "table",
         "public",
-        "tool_call_result"
+        "tool_call_long_result"
       ],
       "writes": [
-        "s|tbl|public.tool_call_result",
-        "n|tbl|public.tool_call_result",
-        "e|tbl|public.tool_call_result",
-        "n|rel|public.tool_call_result",
-        "n|type|public.tool_call_result",
-        "n|rel|public.tool_call_result_pkey"
+        "s|tbl|public.tool_call_long_result",
+        "n|tbl|public.tool_call_long_result",
+        "e|tbl|public.tool_call_long_result",
+        "n|rel|public.tool_call_long_result",
+        "n|type|public.tool_call_long_result",
+        "n|rel|public.tool_call_long_result_pkey"
       ],
       "reads": [
         "n|sch|public"
@@ -654,19 +654,19 @@
       "statementTarget": [
         "index",
         "public",
-        "tool_call_result",
-        "tool_call_result_chat_idx"
+        "tool_call_long_result",
+        "tool_call_long_result_chat_idx"
       ],
       "writes": [
-        "s|idx|public.tool_call_result_chat_idx",
-        "n|idx|public.tool_call_result_chat_idx",
-        "e|idx|public.tool_call_result_chat_idx",
-        "n|rel|public.tool_call_result_chat_idx"
+        "s|idx|public.tool_call_long_result_chat_idx",
+        "n|idx|public.tool_call_long_result_chat_idx",
+        "e|idx|public.tool_call_long_result_chat_idx",
+        "n|rel|public.tool_call_long_result_chat_idx"
       ],
       "reads": [
-        "n|tbl|public.tool_call_result",
+        "n|tbl|public.tool_call_long_result",
         "n|sch|public",
-        "n|col|public.tool_call_result.chat_id"
+        "n|col|public.tool_call_long_result.chat_id"
       ]
     },
     {
@@ -674,19 +674,19 @@
       "statementTarget": [
         "index",
         "public",
-        "tool_call_result",
-        "tool_call_result_tool_call_idx"
+        "tool_call_long_result",
+        "tool_call_long_result_tool_call_idx"
       ],
       "writes": [
-        "s|idx|public.tool_call_result_tool_call_idx",
-        "n|idx|public.tool_call_result_tool_call_idx",
-        "e|idx|public.tool_call_result_tool_call_idx",
-        "n|rel|public.tool_call_result_tool_call_idx"
+        "s|idx|public.tool_call_long_result_tool_call_idx",
+        "n|idx|public.tool_call_long_result_tool_call_idx",
+        "e|idx|public.tool_call_long_result_tool_call_idx",
+        "n|rel|public.tool_call_long_result_tool_call_idx"
       ],
       "reads": [
-        "n|tbl|public.tool_call_result",
+        "n|tbl|public.tool_call_long_result",
         "n|sch|public",
-        "n|col|public.tool_call_result.tool_call_id"
+        "n|col|public.tool_call_long_result.tool_call_id"
       ]
     },
     {
@@ -832,20 +832,20 @@
       "statementTarget": [
         "table",
         "public",
-        "tool_call_result"
+        "tool_call_long_result"
       ],
       "writes": [
-        "s|fk|public.tool_call_result.tool_call_result_chat_id_chat_id_fkey",
-        "n|fk|public.tool_call_result.tool_call_result_chat_id_chat_id_fkey",
-        "e|fk|public.tool_call_result.tool_call_result_chat_id_chat_id_fkey",
-        "n|con|public.tool_call_result.tool_call_result_chat_id_chat_id_fkey"
+        "s|fk|public.tool_call_long_result.tool_call_long_result_chat_id_chat_id_fkey",
+        "n|fk|public.tool_call_long_result.tool_call_long_result_chat_id_chat_id_fkey",
+        "e|fk|public.tool_call_long_result.tool_call_long_result_chat_id_chat_id_fkey",
+        "n|con|public.tool_call_long_result.tool_call_long_result_chat_id_chat_id_fkey"
       ],
       "reads": [
-        "n|tbl|public.tool_call_result",
+        "n|tbl|public.tool_call_long_result",
         "n|sch|public",
         "n|tbl|public.chat",
         "n|sch|public",
-        "n|col|public.tool_call_result.chat_id",
+        "n|col|public.tool_call_long_result.chat_id",
         "n|col|public.chat.id",
         "e|uniqueness|public.chat.id"
       ]
@@ -855,20 +855,20 @@
       "statementTarget": [
         "table",
         "public",
-        "tool_call_result"
+        "tool_call_long_result"
       ],
       "writes": [
-        "s|fk|public.tool_call_result.tool_call_result_tool_call_id_tool_call_id_fkey",
-        "n|fk|public.tool_call_result.tool_call_result_tool_call_id_tool_call_id_fkey",
-        "e|fk|public.tool_call_result.tool_call_result_tool_call_id_tool_call_id_fkey",
-        "n|con|public.tool_call_result.tool_call_result_tool_call_id_tool_call_id_fkey"
+        "s|fk|public.tool_call_long_result.tool_call_long_result_tool_call_id_tool_call_id_fkey",
+        "n|fk|public.tool_call_long_result.tool_call_long_result_tool_call_id_tool_call_id_fkey",
+        "e|fk|public.tool_call_long_result.tool_call_long_result_tool_call_id_tool_call_id_fkey",
+        "n|con|public.tool_call_long_result.tool_call_long_result_tool_call_id_tool_call_id_fkey"
       ],
       "reads": [
-        "n|tbl|public.tool_call_result",
+        "n|tbl|public.tool_call_long_result",
         "n|sch|public",
         "n|tbl|public.tool_call",
         "n|sch|public",
-        "n|col|public.tool_call_result.tool_call_id",
+        "n|col|public.tool_call_long_result.tool_call_id",
         "n|col|public.tool_call.id",
         "e|uniqueness|public.tool_call.id"
       ]
@@ -888,7 +888,7 @@
       "op": "create",
       "row": {
         "schema": "public",
-        "name": "tool_call_result",
+        "name": "tool_call_long_result",
         "isRlsEnabled": false,
         "entityType": "tables"
       }
@@ -1137,7 +1137,7 @@
       "op": "create",
       "row": {
         "schema": "public",
-        "table": "tool_call_result",
+        "table": "tool_call_long_result",
         "name": "id",
         "type": "uuid",
         "typeSchema": null,
@@ -1153,7 +1153,7 @@
       "op": "create",
       "row": {
         "schema": "public",
-        "table": "tool_call_result",
+        "table": "tool_call_long_result",
         "name": "chat_id",
         "type": "uuid",
         "typeSchema": null,
@@ -1169,7 +1169,7 @@
       "op": "create",
       "row": {
         "schema": "public",
-        "table": "tool_call_result",
+        "table": "tool_call_long_result",
         "name": "tool_call_id",
         "type": "uuid",
         "typeSchema": null,
@@ -1185,7 +1185,7 @@
       "op": "create",
       "row": {
         "schema": "public",
-        "table": "tool_call_result",
+        "table": "tool_call_long_result",
         "name": "content_type",
         "type": "text",
         "typeSchema": null,
@@ -1201,7 +1201,7 @@
       "op": "create",
       "row": {
         "schema": "public",
-        "table": "tool_call_result",
+        "table": "tool_call_long_result",
         "name": "size",
         "type": "integer",
         "typeSchema": null,
@@ -1217,7 +1217,7 @@
       "op": "create",
       "row": {
         "schema": "public",
-        "table": "tool_call_result",
+        "table": "tool_call_long_result",
         "name": "created_at",
         "type": "timestamp with time zone",
         "typeSchema": null,
@@ -1370,8 +1370,8 @@
       "op": "create",
       "row": {
         "schema": "public",
-        "table": "tool_call_result",
-        "name": "tool_call_result_chat_idx",
+        "table": "tool_call_long_result",
+        "name": "tool_call_long_result_chat_idx",
         "nameExplicit": true,
         "columns": [
           {
@@ -1394,8 +1394,8 @@
       "op": "create",
       "row": {
         "schema": "public",
-        "table": "tool_call_result",
-        "name": "tool_call_result_tool_call_idx",
+        "table": "tool_call_long_result",
+        "name": "tool_call_long_result_tool_call_idx",
         "nameExplicit": true,
         "columns": [
           {
@@ -1538,8 +1538,8 @@
       "op": "create",
       "row": {
         "schema": "public",
-        "table": "tool_call_result",
-        "name": "tool_call_result_chat_id_chat_id_fkey",
+        "table": "tool_call_long_result",
+        "name": "tool_call_long_result_chat_id_chat_id_fkey",
         "nameExplicit": false,
         "columns": [
           "chat_id"
@@ -1558,8 +1558,8 @@
       "op": "create",
       "row": {
         "schema": "public",
-        "table": "tool_call_result",
-        "name": "tool_call_result_tool_call_id_tool_call_id_fkey",
+        "table": "tool_call_long_result",
+        "name": "tool_call_long_result_tool_call_id_tool_call_id_fkey",
         "nameExplicit": false,
         "columns": [
           "tool_call_id"
@@ -1591,8 +1591,8 @@
       "op": "create",
       "row": {
         "schema": "public",
-        "table": "tool_call_result",
-        "name": "tool_call_result_pkey",
+        "table": "tool_call_long_result",
+        "name": "tool_call_long_result_pkey",
         "columns": [
           "id"
         ],
