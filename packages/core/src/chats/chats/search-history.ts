@@ -173,12 +173,14 @@ function toHistoryMatch(
  *
  * Full-text matches come first, ranked by the better of their two scores;
  * substring-only matches follow. Each expression is the one its index on
- * `message.content` is built on, so the indexes are used.
+ * `message.content` is built on, so the indexes are used. The workspace
+ * search matches messages the same way.
  */
-function wordMatch(words: string) {
+export function wordMatch(words: string) {
 	const english = sql`to_tsvector('english', ${message.content}) @@ websearch_to_tsquery('english', ${words})`;
 	const simple = sql`to_tsvector('simple', ${message.content}) @@ websearch_to_tsquery('simple', ${words})`;
-	const patterns = substringTerms(words).map((term) => `%${escapeLike(term)}%`);
+	const terms = substringTerms(words);
+	const patterns = terms.map((term) => `%${escapeLike(term)}%`);
 	const substring =
 		patterns.length > 0
 			? and(...patterns.map((pattern) => ilike(message.content, pattern)))
@@ -187,14 +189,19 @@ function wordMatch(words: string) {
 		patterns.length > 0
 			? and(...patterns.map((pattern) => ilike(chatFile.name, pattern)))
 			: undefined;
-	const rank = sql`greatest(
+	const fullText = sql<boolean>`(${english}) or (${simple})`;
+	const rank = sql<number>`greatest(
 		ts_rank(to_tsvector('english', ${message.content}), websearch_to_tsquery('english', ${words})),
 		ts_rank(to_tsvector('simple', ${message.content}), websearch_to_tsquery('simple', ${words}))
 	)`;
 	return {
+		/** The words to find as written, without the search syntax. */
+		terms,
 		text: or(english, simple, substring),
 		fileName,
-		best: [desc(sql`(${english}) or (${simple})`), desc(rank)],
+		fullText,
+		rank,
+		best: [desc(fullText), desc(rank)],
 	};
 }
 

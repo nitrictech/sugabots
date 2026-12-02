@@ -1,4 +1,6 @@
+import type { WorkspaceSearchResults } from "@sugabots/contracts/workspace-search";
 import { and, eq, sql } from "drizzle-orm";
+import { Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import {
 	addMembership,
@@ -9,6 +11,7 @@ import {
 	seedWorkspace,
 	unique,
 } from "../../authentication/seed.test-support.ts";
+import { query, transaction } from "../../database/database.ts";
 import { withBoundedReads } from "../../database/read-budget.test-support.ts";
 import {
 	automation,
@@ -16,17 +19,27 @@ import {
 	chatFile,
 	chatParticipant,
 	file,
+	message,
 	projectMember,
 } from "../../database/schema.ts";
 import { copyTestDatabase } from "../../database/test-setup.ts";
-import { closeDatabase, onDatabase } from "../../database/testing.ts";
+import {
+	closeDatabase,
+	holdTransaction,
+	onDatabase,
+	runOnPostgres,
+} from "../../database/testing.ts";
 import { createWorkspaceFixture } from "../../database/workspace.test-support.ts";
 import { operationsForTests } from "../../operations/testing.ts";
 import { authenticators, principals } from "../../proofs/world.test-support.ts";
 import { seedChat } from "../seed.test-support.ts";
 
-/** How many matching chats, files, runs and projects the member's other workspace holds. */
+/** How many matching chats, messages, files, runs and projects the member's other workspace holds. */
 const ELSEWHERE = 10_000;
+
+/** The words shown of the first message found: a chat's best match, or a run's. */
+const firstExcerpt = ({ messages: [first] }: WorkspaceSearchResults) =>
+	first?.kind === "chat" ? first.matches[0].excerpt : first?.excerpt;
 const DATABASE_HOOK_TIMEOUT_MS = 30_000;
 
 /**
@@ -34,7 +47,7 @@ const DATABASE_HOOK_TIMEOUT_MS = 30_000;
  * other workspace holds, however Postgres plans it.
  */
 const withBoundedSearchReads = withBoundedReads(
-	["chat", "project_chat", "file", "chat_file", "run", "project"],
+	["chat", "project_chat", "message", "file", "chat_file", "run", "project"],
 	ELSEWHERE / 10,
 );
 
@@ -148,6 +161,195 @@ describe.skipIf(!process.env.DATABASE_URL)("searching a workspace", () => {
 		]);
 	});
 
+	it("finds the messages the member reaches that say the words, each chat and automation's runs once", async () => {
+		const found = await search(world.member, "pallet");
+
+		expect(found.messages).toEqual([
+			{
+				kind: "chat",
+				projectId: world.project,
+				chatId: world.chat,
+				chatTitle: "Freight in the project",
+				matches: [
+					expect.objectContaining({
+						id: world.upgradedMessage,
+						excerpt: "Pallet note from an upgrade",
+					}),
+					{
+						id: world.palletMessage,
+						author: "Searching member",
+						at: expect.any(String),
+						excerpt: "The pallet count is forty, all wrapped",
+					},
+				],
+				matchCount: 2,
+				moreMatches: false,
+			},
+			expect.objectContaining({
+				kind: "run",
+				projectId: world.project,
+				chatId: world.feed,
+				automationId: world.automation,
+				automationName: "Freight digest",
+				runChatId: world.newestRun,
+				earlierRuns: 2,
+				moreEarlierRuns: false,
+			}),
+		]);
+	});
+
+	it("finds a chat once, with its ten newest matches and how many of its messages matched", async () => {
+		const found = await search(world.member, "breaker");
+
+		expect(found.messages).toContainEqual(
+			expect.objectContaining({
+				kind: "chat",
+				chatId: world.chat,
+				matches: Array.from({ length: 10 }, () =>
+					expect.objectContaining({ excerpt: "Tie breaker" }),
+				),
+				matchCount: 20,
+				moreMatches: false,
+			}),
+		);
+	});
+
+	it("shows a chat's newest matches, though an older one matches better and isn't among them", async () => {
+		const chatId = await titled(
+			world.workspaceId,
+			world.project,
+			"Forklift bookings",
+			world.member,
+		);
+		// Written out of order, so neither the order they were saved in nor their ids is the newest first.
+		const hoursAgo = [7, 2, 9, 4, 1, 10, 5, 3, 8, 6];
+		await onDatabase((db) =>
+			db
+				.insert(message)
+				.values([
+					memberSaid(chatId, world.member, "Forklift, forklift: the forklift is booked", 11),
+					...hoursAgo.map((hours) =>
+						memberSaid(chatId, world.member, `Book the forklift, ${hours} hours ago`, hours),
+					),
+				]),
+		);
+
+		expect((await search(world.member, "forklift")).messages).toContainEqual({
+			kind: "chat",
+			projectId: world.project,
+			chatId,
+			chatTitle: "Forklift bookings",
+			matches: hoursAgo
+				.toSorted((one, other) => one - other)
+				.map((hours) =>
+					expect.objectContaining({ excerpt: `Book the forklift, ${hours} hours ago` }),
+				),
+			matchCount: 11,
+			moreMatches: false,
+		});
+	});
+
+	it("counts an automation's earlier runs that matched up to fifty", async () => {
+		const found = await search(world.member, "stock counted");
+
+		expect(found.messages).toEqual([
+			expect.objectContaining({
+				kind: "run",
+				automationName: "Hourly check",
+				earlierRuns: 50,
+				moreEarlierRuns: true,
+			}),
+		]);
+	});
+
+	it("finds each automation whose runs matched, however many runs another has", async () => {
+		const found = await search(world.member, "stock");
+
+		expect(found.messages.map((found) => found.kind === "run" && found.automationName)).toEqual(
+			expect.arrayContaining(["Hourly check", "Weekly stocktake"]),
+		);
+	});
+
+	it("puts the newest of equal matches first, though written within a millisecond", async () => {
+		const found = await search(world.member, "breaker");
+
+		expect(found.messages.map(({ kind }) => kind)).toEqual(["run", "chat"]);
+		expect(found.messages[0]).toMatchObject({ kind: "run", automationName: "Weekly stocktake" });
+	});
+
+	it("shows the words around the match in a long message", async () => {
+		expect(firstExcerpt(await search(world.member, "tally"))).toMatch(
+			/^….*The crate tally is in\..*…$/,
+		);
+	});
+
+	it("searches messages from three characters, as two are in too many", async () => {
+		expect((await search(world.member, "pa")).messages).toEqual([]);
+	});
+
+	it("leaves a calling transaction's own time limit as it was", async () => {
+		const principal = await signedIn.member(world.member);
+		const setting = await runOnPostgres(
+			transaction(
+				Effect.gen(function* () {
+					yield* query((db) => db.execute(sql`set local statement_timeout = '800ms'`, "objects"));
+					yield* operations["workspaces.search"](
+						principal,
+						{ workspace: world.workspaceId, query: "pallet" },
+						{ kind: "request" },
+					);
+					const [row] = yield* query((db) =>
+						db.execute<{ setting: string }>(
+							sql`select current_setting('statement_timeout') as setting`,
+							"objects",
+						),
+					);
+					return row?.setting;
+				}),
+			),
+		);
+
+		expect(setting).toBe("800ms");
+	});
+
+	it("keeps to a calling transaction's shorter time limit", async () => {
+		const principal = await signedIn.member(world.member);
+		const locked = holdTransaction(
+			query((db) => db.execute(sql`lock table message in access exclusive mode`, "objects")),
+		);
+		await locked.held;
+		const started = performance.now();
+
+		await expect(
+			runOnPostgres(
+				transaction(
+					Effect.andThen(
+						query((db) => db.execute(sql`set local statement_timeout = '200ms'`, "objects")),
+						operations["workspaces.search"](
+							principal,
+							{ workspace: world.workspaceId, query: "pallet" },
+							{ kind: "request" },
+						),
+					),
+				),
+			),
+		).rejects.toMatchObject({ _tag: "SearchTookTooLong" });
+		expect(performance.now() - started).toBeLessThan(2_000);
+		await locked.release();
+	});
+
+	it("gives up on a search that runs past its time limit", async () => {
+		const locked = holdTransaction(
+			query((db) => db.execute(sql`lock table message in access exclusive mode`, "objects")),
+		);
+		await locked.held;
+
+		await expect(search(world.member, "pallet")).rejects.toMatchObject({
+			_tag: "SearchTookTooLong",
+		});
+		await locked.release();
+	}, 15_000);
+
 	it("stops finding a project's chats once the member is taken out of it", async () => {
 		const lead = await seedBot(world.workspaceId, { createdById: world.admin });
 		const leaving = await seedProject(world.workspaceId, {
@@ -165,6 +367,18 @@ describe.skipIf(!process.env.DATABASE_URL)("searching a workspace", () => {
 
 		expect(await chatTitles(world.member, "leaving")).toEqual([]);
 	});
+});
+
+const HOUR_MS = 60 * 60 * 1000;
+
+/** A finished message `authorMemberId` wrote in `chatId`, `hoursAgo` hours ago. */
+const memberSaid = (chatId: string, authorMemberId: string, content: string, hoursAgo: number) => ({
+	chatId,
+	authorMemberId,
+	status: "complete" as const,
+	parts: [{ type: "text" as const, text: content }],
+	content,
+	createdAt: new Date(Date.now() - hoursAgo * HOUR_MS),
 });
 
 /** A chat in `projectId` titled `title`. */
@@ -354,6 +568,152 @@ async function seedWorld() {
 		]),
 	);
 
+	// Messages about pallets: one in the project's chat; one still being
+	// written; one in the other project; and the digest's last three runs,
+	// the newest of which posted its result to the feed.
+	const hour = 60 * 60 * 1000;
+	const said = (
+		chatId: string,
+		content: string,
+		at: Date,
+		fields: Partial<typeof message.$inferInsert> = {},
+	) => ({
+		chatId,
+		authorBotId: publicBot.id,
+		status: "complete" as const,
+		parts: [{ type: "text" as const, text: content }],
+		content,
+		createdAt: at,
+		...fields,
+	});
+	const runs = [
+		await seedRun(workspaceId, digest.id, publicBot.id, "routine", {
+			acceptedAt: new Date(now - 3 * hour),
+		}),
+		await seedRun(workspaceId, digest.id, publicBot.id, "routine", {
+			acceptedAt: new Date(now - 2 * hour),
+		}),
+		await seedRun(workspaceId, digest.id, publicBot.id, "routine", {
+			acceptedAt: new Date(now - hour),
+		}),
+	];
+	const [oldestRun, , newestRun] = runs;
+	if (!oldestRun || !newestRun) throw new Error("fixture");
+	const saidAbout = await onDatabase((db) =>
+		db
+			.insert(message)
+			.values([
+				said(chat, "The pallet count is forty, all wrapped", new Date(now - 4 * hour), {
+					authorBotId: null,
+					authorMemberId: member,
+				}),
+				said(chat, "Counting the pallets now", new Date(now - 4 * hour), { status: "writing" }),
+				said(otherChat, "The hidden pallet count", new Date(now - 4 * hour)),
+				said(
+					chat,
+					`${"Before the count. ".repeat(12)}The crate tally is in. ${"After the count. ".repeat(12)}`,
+					new Date(now - 5 * hour),
+				),
+				...runs.map((ran, index) =>
+					said(ran.chat, `Pallet report ${index + 1}`, new Date(now - (3 - index) * hour)),
+				),
+				// The oldest run said the newest thing, which doesn't make it the newest run.
+				said(oldestRun.chat, "Pallet check, late", new Date(now)),
+				// An upgrade moved a result to the project's chat, run and all.
+				said(chat, "Pallet note from an upgrade", new Date(now - hour / 2), {
+					runId: oldestRun.run,
+				}),
+			])
+			.returning({ id: message.id, content: message.content }),
+	);
+	const idOf = (content: string) => {
+		const found = saidAbout.find((row) => row.content === content);
+		if (!found) throw new Error("fixture");
+		return found.id;
+	};
+	await onDatabase((db) =>
+		db.insert(message).values(
+			said(feed.id, "Pallet summary for today", new Date(now - hour + 1000), {
+				runId: newestRun.run,
+			}),
+		),
+	);
+
+	// An hourly check whose last sixty runs each said the stock was counted.
+	await onDatabase((db) =>
+		db.execute(
+			sql`
+		with hourly as (
+			insert into automation (workspace_id, project_id, name, instructions)
+			values (${workspaceId}::uuid, ${project}::uuid, 'Hourly check', 'Check')
+			returning id
+		), feed_chat as (
+			insert into chat (workspace_id, kind, title) values (${workspaceId}::uuid, 'automation_feed', 'Hourly check')
+			returning id
+		), feed_row as (
+			insert into automation_feed (chat_id, workspace_id, automation_id)
+			select feed_chat.id, ${workspaceId}::uuid, hourly.id from feed_chat cross join hourly
+		), run_chat as (
+			insert into chat (workspace_id, kind, title)
+			select ${workspaceId}::uuid, 'run', 'Hourly check' from generate_series(1, 60)
+			returning id
+		), run_row as (
+			insert into run (automation_id, workspace_id, bot_id, chat_id, trigger_kind,
+				trigger_identity, trigger, automation_name, instructions)
+			select hourly.id, ${workspaceId}::uuid, ${publicBot.id}::uuid, run_chat.id, 'routine',
+				run_chat.id::text,
+				jsonb_build_object('kind', 'routine', 'scheduledAt', now(), 'acceptedAt', now()),
+				'Hourly check', 'Check'
+			from hourly cross join run_chat
+			returning chat_id
+		)
+		insert into message (chat_id, author_bot_id, status, parts, content)
+		select chat_id, ${publicBot.id}::uuid, 'complete', '[]'::jsonb, 'Stock counted, nothing missing'
+		from run_row
+	`,
+			"objects",
+		),
+	);
+
+	// A weekly stocktake with one run, beside the hourly check's sixty.
+	const [stocktake] = await onDatabase((db) =>
+		db
+			.insert(automation)
+			.values({ workspaceId, projectId: project, name: "Weekly stocktake", instructions: "Count" })
+			.returning({ id: automation.id }),
+	);
+	if (!stocktake) throw new Error("fixture");
+	const stocktakeFeed = await onDatabase((db) =>
+		seedChat(db, {
+			workspaceId,
+			kind: "automation_feed",
+			automationId: stocktake.id,
+			title: "Weekly stocktake",
+		}),
+	);
+	const stocktakeRun = await seedRun(workspaceId, stocktake.id, publicBot.id, "routine");
+	await onDatabase((db) =>
+		db.insert(message).values(said(stocktakeRun.chat, "Stock levels fine", new Date(now - hour))),
+	);
+
+	// Twenty messages and the stocktake's result, all in one millisecond: the
+	// result a few hundred microseconds after the others.
+	const sameMillisecond = new Date(now - 7 * hour).toISOString();
+	await onDatabase((db) =>
+		db.execute(
+			sql`
+		insert into message (chat_id, author_bot_id, status, parts, content, created_at, run_id)
+		select ${chat}::uuid, ${publicBot.id}::uuid, 'complete', '[]'::jsonb, 'Tie breaker',
+			${sameMillisecond}::timestamptz + interval '100 microseconds', null
+		from generate_series(1, 20)
+		union all
+		select ${stocktakeFeed.id}::uuid, ${publicBot.id}::uuid, 'complete', '[]'::jsonb, 'Tie breaker',
+			${sameMillisecond}::timestamptz + interval '700 microseconds', ${stocktakeRun.run}::uuid
+	`,
+			"objects",
+		),
+	);
+
 	return {
 		workspaceId,
 		member,
@@ -361,13 +721,18 @@ async function seedWorld() {
 		admin: members.admin.id,
 		project,
 		automation: digest.id,
+		chat,
+		feed: feed.id,
+		palletMessage: idOf("The pallet count is forty, all wrapped"),
+		upgradedMessage: idOf("Pallet note from an upgrade"),
+		newestRun: newestRun.chat,
 	};
 }
 
 /**
  * Thousands of what the searches here look for, in the member's other
- * workspace: chats, and files written in one of them; runs of an automation;
- * and projects. Analysed, so Postgres plans with them.
+ * workspace: chats, and messages and files in one of them; runs of an
+ * automation; and projects. Analysed, so Postgres plans with them.
  */
 async function seedElsewhere(workspaceId: string, projectId: string, botId: string) {
 	await onDatabase((db) =>
@@ -385,6 +750,11 @@ async function seedElsewhere(workspaceId: string, projectId: string, botId: stri
 			insert into file (project_id, created_in_chat_id, kind, title, current_version)
 			select ${projectId}::uuid, (select id from chat_row limit 1), 'markdown',
 				'Manifest elsewhere ' || ordinal, 1
+			from generate_series(1, ${ELSEWHERE}::int) as ordinal
+		), message_row as (
+			insert into message (chat_id, author_bot_id, status, parts, content)
+			select (select id from chat_row limit 1), ${botId}::uuid, 'complete', '[]'::jsonb,
+				'The pallet count elsewhere is ' || ordinal
 			from generate_series(1, ${ELSEWHERE}::int) as ordinal
 		), digest as (
 			insert into automation (workspace_id, project_id, name, instructions)
@@ -412,9 +782,6 @@ async function seedElsewhere(workspaceId: string, projectId: string, botId: stri
 		),
 	);
 	await onDatabase((db) =>
-		db.execute(
-			sql`analyze chat, project_chat, file, chat_file, automation, run, project`,
-			"objects",
-		),
+		db.execute(sql`analyze chat, project_chat, message, file, automation, run, project`, "objects"),
 	);
 }

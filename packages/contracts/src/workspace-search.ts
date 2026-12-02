@@ -60,9 +60,72 @@ const foundMessageFileSchema = Schema.Struct({
 /** A file in a project's Files: one a bot wrote, or one on a message (see `isMessageFile`). */
 const foundFileSchema = Schema.Union([foundWrittenFileSchema, foundMessageFileSchema]);
 
+/** The most earlier runs a found run's message counts. */
+export const EARLIER_RUNS_COUNTED = 50;
+
+/** The most of a found chat's matching messages a search counts. */
+export const MATCHES_COUNTED = 50;
+
+/** A message that says what was searched for: who wrote it, when, and the words around the match. */
+const foundMatchFields = {
+	id: uuidSchema,
+	/** A member's or bot's name, or for what started a run, the automation's. */
+	author: Schema.String,
+	at: isoTimestampSchema,
+	/** The words around the first that matched, or its start when none matched as written. */
+	excerpt: Schema.String,
+};
+
+/**
+ * One of a project's chats or an automation's feed whose messages say what
+ * was searched for, found once, with its newest matches: each opens it there.
+ */
+const foundChatMessagesSchema = Schema.Struct({
+	kind: Schema.Literal("chat"),
+	projectId: uuidSchema,
+	chatId: uuidSchema,
+	chatTitle: Schema.String,
+	/** Its newest matches, as many as a search shows of a chat, newest first. */
+	matches: Schema.NonEmptyArray(Schema.Struct(foundMatchFields)),
+	/** How many of its messages match, counting no more than `MATCHES_COUNTED`. */
+	matchCount: Schema.Int.check(
+		Schema.isGreaterThanOrEqualTo(1),
+		Schema.isLessThanOrEqualTo(MATCHES_COUNTED),
+	),
+	/**
+	 * Whether more may match than `matchCount` counts: more than
+	 * `MATCHES_COUNTED` did, or the search read only the newest of many matches.
+	 */
+	moreMatches: Schema.Boolean,
+});
+
+/**
+ * A message from an automation's runs, found once for the automation: from
+ * the newest run that matched, which its feed opens at.
+ */
+const foundRunMessageSchema = Schema.Struct({
+	kind: Schema.Literal("run"),
+	...foundMatchFields,
+	projectId: uuidSchema,
+	/** The automation's feed, which it opens in. */
+	chatId: uuidSchema,
+	automationId: uuidSchema,
+	automationName: Schema.String,
+	/** The run's own chat, which the feed opens at. */
+	runChatId: uuidSchema,
+	/** How many of the automation's earlier runs matched too, counting no more than `EARLIER_RUNS_COUNTED`. */
+	earlierRuns: Schema.Int.check(
+		Schema.isGreaterThanOrEqualTo(0),
+		Schema.isLessThanOrEqualTo(EARLIER_RUNS_COUNTED),
+	),
+	/** Whether more earlier runs matched than `earlierRuns` counts. */
+	moreEarlierRuns: Schema.Boolean,
+});
+
 /** What a search of a workspace found, each kind best first. */
 export const workspaceSearchResultsSchema = Schema.Struct({
 	chats: Schema.Array(foundChatSchema),
+	messages: Schema.Array(Schema.Union([foundChatMessagesSchema, foundRunMessageSchema])),
 	automations: Schema.Array(foundAutomationSchema),
 	files: Schema.Array(foundFileSchema),
 });

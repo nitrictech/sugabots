@@ -37,6 +37,14 @@ export function violatedUniqueConstraint(failure: unknown): string | undefined {
 	return error?.code === "23505" ? error.constraint : undefined;
 }
 
+/**
+ * Whether Postgres cancelled the statement: it ran past `statement_timeout`,
+ * or somebody cancelled it.
+ */
+export function isCanceledStatement(failure: unknown): boolean {
+	return postgresError(failure)?.code === "57014";
+}
+
 /** Whether Postgres refused this transaction and it can be tried again. */
 export function isRetryableTransactionError(failure: unknown): boolean {
 	const code = postgresError(failure)?.code;

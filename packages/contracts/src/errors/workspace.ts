@@ -202,3 +202,21 @@ export class ReferralsOff
 		return userText`This server does not sign members up by referral.`;
 	}
 }
+
+/**
+ * A search of the workspace ran past its time limit: its words matched too
+ * much to rank in time.
+ */
+export class SearchTookTooLong
+	extends Schema.TaggedError<SearchTookTooLong>()("SearchTookTooLong", {})
+	implements DomainError
+{
+	readonly isRetryable = false;
+	override readonly [ErrorReporter.severity] = "Info" as const;
+	override get message() {
+		return "A search of the workspace ran past its time limit";
+	}
+	get userMessage() {
+		return userText`That search took too long. Try more specific words.`;
+	}
+}
