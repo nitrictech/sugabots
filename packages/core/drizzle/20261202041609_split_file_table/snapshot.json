@@ -2,7 +2,7 @@
   "type": "diff",
   "version": "9",
   "dialect": "postgres",
-  "id": "687a33f2-290c-4c79-9bdf-d59f22f428d7",
+  "id": "297986e1-8d27-464f-9f39-2d0fc1d6a08f",
   "prevIds": [
     "50ca3386-862d-49fb-8f61-e05615ad2fe9"
   ],
@@ -872,25 +872,6 @@
         "n|col|public.tool_call.id",
         "e|uniqueness|public.tool_call.id"
       ]
-    },
-    {
-      "statementType": "add_check",
-      "statementTarget": [
-        "table",
-        "public",
-        "file"
-      ],
-      "writes": [
-        "s|ck|public.file.file_outside_run_valid",
-        "n|ck|public.file.file_outside_run_valid",
-        "e|ck|public.file.file_outside_run_valid",
-        "n|con|public.file.file_outside_run_valid"
-      ],
-      "reads": [
-        "n|tbl|public.file",
-        "n|sch|public",
-        "n|col|public.file.outside_run"
-      ]
     }
   ],
   "deltas": [
@@ -1636,16 +1617,6 @@
         "table": "chat_file",
         "name": "chat_file_source_valid",
         "value": "case \"kind\"\n\t\t\t\twhen 'attachment' then (\"message_id\" is null) = (\"position\" is null)\n\t\t\t\telse \"uploader_id\" is null and \"message_id\" is not null\n\t\t\t\t\tand \"position\" is not null\n\t\t\tend",
-        "entityType": "checks"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "file",
-        "name": "file_outside_run_valid",
-        "value": "\"outside_run\" in ('github', 'webhook')",
         "entityType": "checks"
       }
     },

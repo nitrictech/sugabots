@@ -79,7 +79,6 @@ UPDATE "file" SET "outside_run" = "run"."trigger_kind"
 FROM "run"
 WHERE "run"."chat_id" = "file"."chat_id"
 	AND "run"."trigger_kind" IN ('github', 'webhook');--> statement-breakpoint
-ALTER TABLE "file" ADD CONSTRAINT "file_outside_run_valid" CHECK ("outside_run" in ('github', 'webhook'));--> statement-breakpoint
 -- Its chat is now only where it was made: the file outlives it.
 ALTER TABLE "file" DROP CONSTRAINT "file_chat_id_chat_id_fkey";--> statement-breakpoint
 DROP INDEX "file_chat_updated_at_idx";--> statement-breakpoint

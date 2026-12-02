@@ -46,7 +46,9 @@ export const file = pgTable(
 		/**
 		 * The outside event that started the run it was made in, if one did,
 		 * which members are told of before its page loads. Kept here, as the
-		 * run may go before the file does.
+		 * run may go before the file does. Set from the run's trigger where
+		 * files are written rather than checked by the database, so a new
+		 * outside trigger needs no migration.
 		 */
 		outsideRun: text("outside_run").$type<NonNullable<WrittenFile["outsideRun"]>>(),
 		createdAt: stamp("created_at"),
@@ -55,7 +57,6 @@ export const file = pgTable(
 	(table) => [
 		index("file_project_updated_at_idx").on(table.projectId, table.updatedAt),
 		index("file_created_in_chat_idx").on(table.createdInChatId),
-		check("file_outside_run_valid", sql`${table.outsideRun} in ('github', 'webhook')`),
 	],
 );
 
