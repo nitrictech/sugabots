@@ -25,15 +25,16 @@ import { defineProof, type Named, type Proof } from "./proof.ts";
 import { proveReachesChat } from "./reaches-chat.ts";
 
 /**
- * The file F, which a bot wrote in versions, was made in a chat P reaches,
- * as `ReachesChat` decides it for that chat. Found with the chat and its
- * workspace, which services take from here.
+ * P reaches the file F, which a bot wrote in versions, as `ReachesChat`
+ * decides it for the chat F was made in, or for F's project alone once that
+ * chat is gone. Found with the chat and its workspace, which services take
+ * from here.
  */
 export interface ReachesFile<P, F> extends Proof<"ReachesFile", [P, F]> {
 	readonly principal: Named<P, Principal>;
 	readonly file: Named<F, string>;
-	/** The chat F was made in. */
-	readonly chat: string;
+	/** The chat F was made in, or null once that chat is gone. */
+	readonly chat: string | null;
 	/** F's workspace. */
 	readonly workspace: string;
 	/** F's project. */
@@ -58,10 +59,10 @@ const ReachesChatFileProof = defineProof("ReachesChatFile");
 
 export const proveReachesFile = <P, F>(principal: Named<P, Principal>, fileId: Named<F, string>) =>
 	Effect.gen(function* () {
-		const reached = yield* reachFileInChat(principal, fileId, (id) =>
+		const reached = yield* reachFoundFile(principal, fileId, (id) =>
 			query((db) =>
 				db
-					.select({ chat: file.chatId, project: file.projectId })
+					.select({ chat: file.createdInChatId, project: file.projectId })
 					.from(file)
 					.where(eq(file.id, id))
 					.limit(1),
@@ -109,7 +110,7 @@ const proveChatFileWhere = <P, F>(
 	inChat?: string,
 ) =>
 	Effect.gen(function* () {
-		const reached = yield* reachFileInChat(principal, fileId, (id) =>
+		const reached = yield* reachFoundFile(principal, fileId, (id) =>
 			Effect.map(
 				query((db) =>
 					db
@@ -149,20 +150,20 @@ const proveChatFileWhere = <P, F>(
 		return proof;
 	});
 
-/** Where a file was found: its chat, and its project or what reads it. */
-interface FoundInChat {
-	readonly chat: string;
+/** Where a file was found: its chat, when it has one, and its project or what reads it. */
+interface FoundIn<Chat extends string | null> {
+	readonly chat: Chat;
 	readonly project: string | SQL;
 }
 
 /**
  * What P reaches of the file F that `find` finds, as `ReachesChat` decides it
- * for the chat F is in.
+ * for the chat F is in, or for its project alone when it is in none.
  */
-const reachFileInChat = <P, F>(
+const reachFoundFile = <P, F, Chat extends string | null>(
 	principal: Named<P, Principal>,
 	fileId: Named<F, string>,
-	find: (id: string) => Effect.Effect<readonly FoundInChat[], never, Database>,
+	find: (id: string) => Effect.Effect<readonly FoundIn<Chat>[], never, Database>,
 ) =>
 	Effect.gen(function* () {
 		const acting = principal.value;
@@ -172,7 +173,7 @@ const reachFileInChat = <P, F>(
 		if (!found) return yield* Effect.fail(hidden);
 		const facts = yield* query((db) => reachFacts(db, found.project, whoActs(acting)));
 		if (!facts) return yield* Effect.fail(hidden);
-		const decision = decideReach(acting, facts, found.chat);
+		const decision = decideReach(acting, facts, found.chat ?? undefined);
 		if (decision.kind === "hidden") return yield* Effect.fail(hidden);
 		if (decision.kind === "botCannotReach") {
 			return yield* Effect.fail(new BotCannotReach({ resource: "file" }));

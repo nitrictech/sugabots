@@ -50,7 +50,7 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 	afterAll(closeDatabase);
 
 	const filesIn = (source: string) =>
-		onDatabase((db) => db.select().from(file).where(eq(file.chatId, source)));
+		onDatabase((db) => db.select().from(file).where(eq(file.createdInChatId, source)));
 
 	const makePersonalAssistant = () =>
 		onDatabase((db) =>

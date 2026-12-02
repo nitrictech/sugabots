@@ -2,7 +2,7 @@
   "type": "diff",
   "version": "9",
   "dialect": "postgres",
-  "id": "1f77c2c5-7682-4439-84d7-90a26084215a",
+  "id": "65fe418b-3cf4-4edd-a928-1977acdc06c7",
   "prevIds": [
     "50ca3386-862d-49fb-8f61-e05615ad2fe9"
   ],
@@ -43,6 +43,25 @@
       ],
       "reads": [
         "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "drop_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "file"
+      ],
+      "writes": [
+        "s|fk|public.file.file_thread_id_thread_id_fkey",
+        "n|fk|public.file.file_thread_id_thread_id_fkey",
+        "e|fk|public.file.file_thread_id_thread_id_fkey",
+        "n|con|public.file.file_thread_id_thread_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.file",
+        "n|sch|public",
+        "e|col|public.file.chat_id"
       ]
     },
     {
@@ -123,25 +142,6 @@
       ]
     },
     {
-      "statementType": "rename_column",
-      "statementTarget": [
-        "column",
-        "public",
-        "file",
-        "name"
-      ],
-      "writes": [
-        "s|col|public.file.name",
-        "n|col|public.file.name",
-        "s|col|public.file.title",
-        "n|col|public.file.title"
-      ],
-      "reads": [
-        "n|tbl|public.file",
-        "n|sch|public"
-      ]
-    },
-    {
       "statementType": "drop_check",
       "statementTarget": [
         "table",
@@ -158,6 +158,7 @@
         "n|tbl|public.file",
         "n|sch|public",
         "e|col|public.file.kind",
+        "e|col|public.file.name",
         "e|col|public.file.content_type",
         "e|col|public.file.size",
         "e|col|public.file.tool_call_id",
@@ -188,7 +189,29 @@
       ]
     },
     {
-      "statementType": "rename_index",
+      "statementType": "drop_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "file",
+        "file_chat_updated_at_idx"
+      ],
+      "writes": [
+        "s|idx|public.file_chat_updated_at_idx",
+        "n|idx|public.file_chat_updated_at_idx",
+        "e|idx|public.file_chat_updated_at_idx",
+        "n|rel|public.file_chat_updated_at_idx"
+      ],
+      "reads": [
+        "e|tbl|public.file",
+        "n|sch|public",
+        "e|col|public.file.chat_id",
+        "e|col|public.file.updated_at"
+      ],
+      "sharedWrites": []
+    },
+    {
+      "statementType": "drop_index",
       "statementTarget": [
         "index",
         "public",
@@ -198,17 +221,15 @@
       "writes": [
         "s|idx|public.file_message_idx",
         "n|idx|public.file_message_idx",
-        "n|rel|public.file_message_idx",
-        "s|idx|public.file_project_updated_at_idx",
-        "n|idx|public.file_project_updated_at_idx",
-        "n|rel|public.file_project_updated_at_idx"
+        "e|idx|public.file_message_idx",
+        "n|rel|public.file_message_idx"
       ],
       "reads": [
         "e|tbl|public.file",
         "n|sch|public",
-        "e|col|public.file.project_id",
-        "e|col|public.file.updated_at"
-      ]
+        "e|col|public.file.message_id"
+      ],
+      "sharedWrites": []
     },
     {
       "statementType": "drop_index",
@@ -251,7 +272,7 @@
       "reads": [
         "e|tbl|public.file",
         "n|sch|public",
-        "e|col|public.file.title"
+        "e|col|public.file.name"
       ],
       "sharedWrites": []
     },
@@ -267,6 +288,78 @@
         "s|col|public.file.project_id",
         "n|col|public.file.project_id",
         "e|col|public.file.project_id"
+      ],
+      "reads": [
+        "n|tbl|public.file",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "file",
+        "created_in_chat_id"
+      ],
+      "writes": [
+        "s|col|public.file.created_in_chat_id",
+        "n|col|public.file.created_in_chat_id",
+        "e|col|public.file.created_in_chat_id"
+      ],
+      "reads": [
+        "n|tbl|public.file",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "file",
+        "title"
+      ],
+      "writes": [
+        "s|col|public.file.title",
+        "n|col|public.file.title",
+        "e|col|public.file.title"
+      ],
+      "reads": [
+        "n|tbl|public.file",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "drop_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "file",
+        "chat_id"
+      ],
+      "writes": [
+        "s|col|public.file.chat_id",
+        "n|col|public.file.chat_id",
+        "e|col|public.file.chat_id"
+      ],
+      "reads": [
+        "n|tbl|public.file",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "drop_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "file",
+        "name"
+      ],
+      "writes": [
+        "s|col|public.file.name",
+        "n|col|public.file.name",
+        "e|col|public.file.name"
       ],
       "reads": [
         "n|tbl|public.file",
@@ -405,24 +498,6 @@
         "column",
         "public",
         "file",
-        "title"
-      ],
-      "writes": [
-        "s|colprop|public.file.title.notNull"
-      ],
-      "reads": [
-        "n|tbl|public.file",
-        "n|sch|public",
-        "n|col|public.file.title"
-      ],
-      "sqlHash": "c272d6a93d1d8bea"
-    },
-    {
-      "statementType": "alter_column",
-      "statementTarget": [
-        "column",
-        "public",
-        "file",
         "current_version"
       ],
       "writes": [
@@ -501,6 +576,47 @@
       "statementTarget": [
         "index",
         "public",
+        "file",
+        "file_project_updated_at_idx"
+      ],
+      "writes": [
+        "s|idx|public.file_project_updated_at_idx",
+        "n|idx|public.file_project_updated_at_idx",
+        "e|idx|public.file_project_updated_at_idx",
+        "n|rel|public.file_project_updated_at_idx"
+      ],
+      "reads": [
+        "n|tbl|public.file",
+        "n|sch|public",
+        "n|col|public.file.project_id",
+        "n|col|public.file.updated_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "file",
+        "file_created_in_chat_idx"
+      ],
+      "writes": [
+        "s|idx|public.file_created_in_chat_idx",
+        "n|idx|public.file_created_in_chat_idx",
+        "e|idx|public.file_created_in_chat_idx",
+        "n|rel|public.file_created_in_chat_idx"
+      ],
+      "reads": [
+        "n|tbl|public.file",
+        "n|sch|public",
+        "n|col|public.file.created_in_chat_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
         "tool_call_result",
         "tool_call_result_chat_idx"
       ],
@@ -534,27 +650,6 @@
         "n|tbl|public.tool_call_result",
         "n|sch|public",
         "n|col|public.tool_call_result.tool_call_id"
-      ]
-    },
-    {
-      "statementType": "create_index",
-      "statementTarget": [
-        "index",
-        "public",
-        "file",
-        "file_project_updated_at_idx"
-      ],
-      "writes": [
-        "s|idx|public.file_project_updated_at_idx",
-        "n|idx|public.file_project_updated_at_idx",
-        "e|idx|public.file_project_updated_at_idx",
-        "n|rel|public.file_project_updated_at_idx"
-      ],
-      "reads": [
-        "n|tbl|public.file",
-        "n|sch|public",
-        "n|col|public.file.project_id",
-        "n|col|public.file.updated_at"
       ]
     },
     {
@@ -654,6 +749,29 @@
       "statementTarget": [
         "table",
         "public",
+        "file"
+      ],
+      "writes": [
+        "s|fk|public.file.file_created_in_chat_id_chat_id_fkey",
+        "n|fk|public.file.file_created_in_chat_id_chat_id_fkey",
+        "e|fk|public.file.file_created_in_chat_id_chat_id_fkey",
+        "n|con|public.file.file_created_in_chat_id_chat_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.file",
+        "n|sch|public",
+        "n|tbl|public.chat",
+        "n|sch|public",
+        "n|col|public.file.created_in_chat_id",
+        "n|col|public.chat.id",
+        "e|uniqueness|public.chat.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
         "file_version"
       ],
       "writes": [
@@ -738,20 +856,6 @@
     }
   ],
   "deltas": [
-    {
-      "op": "rename",
-      "key": "columns\u0000[\"public\",\"file\",\"name\"]",
-      "set": {
-        "name": "title"
-      }
-    },
-    {
-      "op": "rename",
-      "key": "indexes\u0000[\"public\",\"file_message_idx\"]",
-      "set": {
-        "name": "file_project_updated_at_idx"
-      }
-    },
     {
       "op": "create",
       "row": {
@@ -966,6 +1070,38 @@
       "op": "create",
       "row": {
         "schema": "public",
+        "table": "file",
+        "name": "created_in_chat_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "file",
+        "name": "title",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
         "table": "tool_call_result",
         "name": "id",
         "type": "uuid",
@@ -1144,6 +1280,61 @@
       "op": "create",
       "row": {
         "schema": "public",
+        "table": "file",
+        "name": "file_project_updated_at_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "project_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "updated_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "file",
+        "name": "file_created_in_chat_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "created_in_chat_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
         "table": "tool_call_result",
         "name": "tool_call_result_chat_idx",
         "nameExplicit": true,
@@ -1272,6 +1463,26 @@
       "op": "create",
       "row": {
         "schema": "public",
+        "table": "file",
+        "name": "file_created_in_chat_id_chat_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "created_in_chat_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "chat",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
         "table": "file_version",
         "name": "file_version_file_id_file_id_fkey",
         "nameExplicit": false,
@@ -1376,6 +1587,14 @@
     },
     {
       "op": "drop",
+      "key": "columns\u0000[\"public\",\"file\",\"chat_id\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"file\",\"name\"]"
+    },
+    {
+      "op": "drop",
       "key": "columns\u0000[\"public\",\"file\",\"content_type\"]"
     },
     {
@@ -1404,11 +1623,23 @@
     },
     {
       "op": "drop",
+      "key": "indexes\u0000[\"public\",\"file_chat_updated_at_idx\"]"
+    },
+    {
+      "op": "drop",
+      "key": "indexes\u0000[\"public\",\"file_message_idx\"]"
+    },
+    {
+      "op": "drop",
       "key": "indexes\u0000[\"public\",\"file_id_kind_idx\"]"
     },
     {
       "op": "drop",
       "key": "indexes\u0000[\"public\",\"file_message_name_trigram_idx\"]"
+    },
+    {
+      "op": "drop",
+      "key": "fks\u0000[\"public\",\"file\",\"file_thread_id_thread_id_fkey\"]"
     },
     {
       "op": "drop",
@@ -1436,38 +1667,9 @@
     },
     {
       "op": "alter",
-      "key": "columns\u0000[\"public\",\"file\",\"title\"]",
-      "set": {
-        "notNull": true
-      }
-    },
-    {
-      "op": "alter",
       "key": "columns\u0000[\"public\",\"file\",\"current_version\"]",
       "set": {
         "notNull": true
-      }
-    },
-    {
-      "op": "alter",
-      "key": "indexes\u0000[\"public\",\"file_project_updated_at_idx\"]",
-      "set": {
-        "columns": [
-          {
-            "value": "project_id",
-            "isExpression": false,
-            "asc": true,
-            "nullsFirst": false,
-            "opclass": null
-          },
-          {
-            "value": "updated_at",
-            "isExpression": false,
-            "asc": true,
-            "nullsFirst": false,
-            "opclass": null
-          }
-        ]
       }
     },
     {

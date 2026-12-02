@@ -954,7 +954,7 @@ const reset = Effect.gen(function* () {
 						.where(
 							and(
 								inArray(
-									file.chatId,
+									file.createdInChatId,
 									db
 										.select({ id: chat.id })
 										.from(chat)

@@ -552,7 +552,7 @@ export async function seedPage(chatId: string, versions = 1): Promise<string> {
 				.insert(file)
 				.values({
 					projectId: chatsProject,
-					chatId,
+					createdInChatId: chatId,
 					kind: "html",
 					title: "Page",
 					currentVersion: versions,

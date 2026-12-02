@@ -8,7 +8,8 @@ import { bot, member, project } from "../workspaces/sql.ts";
 /**
  * A file a bot wrote with its file tools, kept in versions: one of its
  * project's files, made in one of the project's chats. A bot's own files are
- * its default project's. It goes with its project or its chat.
+ * its default project's. It goes with its project, and outlives the chat it
+ * was made in.
  *
  * Its content is in `file_version`, in the blob store under `files/<fileId>`
  * (see `files.ts`), which the `file_blob_deletion` trigger queues for deletion
@@ -23,10 +24,13 @@ export const file = pgTable(
 		projectId: uuid("project_id")
 			.notNull()
 			.references(() => project.id, { onDelete: "cascade" }),
-		/** The chat it was made in: a project's chat, an automation's feed, or a run. */
-		chatId: uuid("chat_id")
-			.notNull()
-			.references(() => chat.id, { onDelete: "cascade" }),
+		/**
+		 * The chat it was made in, a project's chat, an automation's feed or a
+		 * run, until that chat goes.
+		 */
+		createdInChatId: uuid("created_in_chat_id").references(() => chat.id, {
+			onDelete: "set null",
+		}),
 		kind: text("kind").$type<WrittenFileKind>().notNull(),
 		title: text("title").notNull(),
 		/** Kept unset when the bot goes, so the file survives it. */
@@ -40,7 +44,7 @@ export const file = pgTable(
 	},
 	(table) => [
 		index("file_project_updated_at_idx").on(table.projectId, table.updatedAt),
-		index("file_chat_updated_at_idx").on(table.chatId, table.updatedAt),
+		index("file_created_in_chat_idx").on(table.createdInChatId),
 		check("file_kind_valid", sql`${table.kind} in ('markdown', 'html')`),
 	],
 );

@@ -71,7 +71,13 @@ ALTER TABLE "file" ADD COLUMN "project_id" uuid;--> statement-breakpoint
 UPDATE "file" SET "project_id" = "placed_chat"."project_id"
 FROM "placed_chat" WHERE "placed_chat"."id" = "file"."chat_id";--> statement-breakpoint
 ALTER TABLE "file" ALTER COLUMN "project_id" SET NOT NULL;--> statement-breakpoint
+-- Its chat is now only where it was made: the file outlives it.
+ALTER TABLE "file" DROP CONSTRAINT "file_chat_id_chat_id_fkey";--> statement-breakpoint
+DROP INDEX "file_chat_updated_at_idx";--> statement-breakpoint
+ALTER TABLE "file" RENAME COLUMN "chat_id" TO "created_in_chat_id";--> statement-breakpoint
+ALTER TABLE "file" ALTER COLUMN "created_in_chat_id" DROP NOT NULL;--> statement-breakpoint
 CREATE INDEX "file_project_updated_at_idx" ON "file" ("project_id","updated_at");--> statement-breakpoint
+CREATE INDEX "file_created_in_chat_idx" ON "file" ("created_in_chat_id");--> statement-breakpoint
 CREATE INDEX "chat_file_chat_updated_at_idx" ON "chat_file" ("chat_id","updated_at");--> statement-breakpoint
 CREATE INDEX "chat_file_message_idx" ON "chat_file" ("message_id");--> statement-breakpoint
 CREATE INDEX "chat_file_name_trigram_idx" ON "chat_file" USING gin ("name" gin_trgm_ops) WHERE "message_id" is not null;--> statement-breakpoint
@@ -81,6 +87,7 @@ ALTER TABLE "chat_file" ADD CONSTRAINT "chat_file_chat_id_chat_id_fkey" FOREIGN 
 ALTER TABLE "chat_file" ADD CONSTRAINT "chat_file_uploader_id_member_id_fkey" FOREIGN KEY ("uploader_id") REFERENCES "member"("id") ON DELETE SET NULL;--> statement-breakpoint
 ALTER TABLE "chat_file" ADD CONSTRAINT "chat_file_message_id_message_id_fkey" FOREIGN KEY ("message_id") REFERENCES "message"("id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "file" ADD CONSTRAINT "file_project_id_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "project"("id") ON DELETE CASCADE;--> statement-breakpoint
+ALTER TABLE "file" ADD CONSTRAINT "file_created_in_chat_id_chat_id_fkey" FOREIGN KEY ("created_in_chat_id") REFERENCES "chat"("id") ON DELETE SET NULL;--> statement-breakpoint
 ALTER TABLE "file_version" ADD CONSTRAINT "file_version_file_id_file_id_fkey" FOREIGN KEY ("file_id") REFERENCES "file"("id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "tool_call_result" ADD CONSTRAINT "tool_call_result_chat_id_chat_id_fkey" FOREIGN KEY ("chat_id") REFERENCES "chat"("id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "tool_call_result" ADD CONSTRAINT "tool_call_result_tool_call_id_tool_call_id_fkey" FOREIGN KEY ("tool_call_id") REFERENCES "tool_call"("id") ON DELETE CASCADE;--> statement-breakpoint

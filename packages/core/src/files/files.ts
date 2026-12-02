@@ -163,9 +163,9 @@ export const make = Effect.gen(function* () {
 	const ids = yield* Ids.Service;
 	const atVersion = atVersionIn(blobs);
 
-	/** The written file `reach` is about, in the chat it was found in; hidden when it isn't one a bot wrote. */
+	/** The written file `reach` is about, in the project it was found in. */
 	const writtenFileIn = <P, F>(reach: ReachesFile<P, F>) =>
-		requireWrittenFile(reach.file.value, reach.chat);
+		requireWrittenFile(reach.file.value, reach.project.id);
 
 	const atCurrentVersion = <P, F>(reach: ReachesFile<P, F>) =>
 		Effect.flatMap(writtenFileIn(reach), (found) =>
@@ -181,7 +181,7 @@ export const make = Effect.gen(function* () {
 			recordFileWrite(
 				writer,
 				Effect.gen(function* () {
-					const found = yield* requireWrittenFile(before.id, before.chatId, true);
+					const found = yield* requireWrittenFile(before.id, before.projectId, true);
 					const number = yield* nextVersion(found, change.baseVersion);
 					yield* query((db) =>
 						db
@@ -244,7 +244,7 @@ export const make = Effect.gen(function* () {
 			operation(
 				"servePage",
 				Effect.gen(function* () {
-					const found = yield* requireWrittenFile(reach.file.value, reach.chat);
+					const found = yield* requireWrittenFile(reach.file.value, reach.project);
 					const shown = yield* shownOrHidden(atVersion(found, reach.version));
 					return { title: shown.title, html: shown.content };
 				}),
@@ -443,7 +443,7 @@ const createWrittenFile = (
 							.values({
 								id: fileId,
 								projectId: by.projectId,
-								chatId: by.chatId,
+								createdInChatId: by.chatId,
 								kind: input.kind,
 								title: input.title,
 								currentVersion: 1,
@@ -536,7 +536,7 @@ interface FoundFile {
 const authorOf = (row: Pick<BotRow, "id" | "name"> | null): FileAuthor =>
 	row ? { botId: row.id, name: row.name } : null;
 
-/** The written file `fileId` where `scope` holds of it and the chat it was made in. */
+/** The written file `fileId`, where `scope` holds of it. */
 const writtenFileWhere = (
 	fileId: string,
 	scope: SQL | undefined,
@@ -556,8 +556,8 @@ const writtenFileWhere = (
 		return { file: row.file, creator: authorOf(row.creator), outsideRun };
 	});
 
-const requireWrittenFile = (fileId: string, chatId: string, lock = false) =>
-	writtenFileWhere(fileId, eq(file.chatId, chatId), { lock }).pipe(
+const requireWrittenFile = (fileId: string, projectId: string, lock = false) =>
+	writtenFileWhere(fileId, eq(file.projectId, projectId), { lock }).pipe(
 		Effect.filterOrFail(
 			(found) => found !== undefined,
 			() => new ResourceHidden({ resource: "file" }),
@@ -573,7 +573,7 @@ const writtenFilesWithCreator = (db: Executor) =>
 			triggerKind: automationRun.triggerKind,
 		})
 		.from(file)
-		.leftJoin(automationRun, eq(automationRun.chatId, file.chatId))
+		.leftJoin(automationRun, eq(automationRun.chatId, file.createdInChatId))
 		.leftJoin(bot, eq(bot.id, file.createdByBotId));
 
 const listedWrittenFilesWhere = (scope: SQL) =>
@@ -692,7 +692,7 @@ const insertVersion = (
 
 const toListedWrittenFile = (row: FileRow, creator: FileAuthor): ListedWrittenFile => ({
 	id: row.id,
-	chatId: row.chatId,
+	chatId: row.createdInChatId,
 	kind: row.kind,
 	title: row.title,
 	version: row.currentVersion,

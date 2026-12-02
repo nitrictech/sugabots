@@ -16,6 +16,7 @@ import {
 	blob,
 	blobDeletion,
 	bot,
+	chat,
 	file,
 	fileVersion,
 	message,
@@ -511,6 +512,20 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 		await expect(
 			call(await authenticate(elsewhere), "files.readWritten", { fileId: made.id }),
 		).rejects.toMatchObject({
+			_tag: "ResourceHidden",
+		});
+	});
+
+	it("keeps a file in its project once the chat it was made in is gone", async () => {
+		const made = await seed({ kind: "markdown", title: "Plan", content: "# Plan" });
+
+		await onDatabase((db) => db.delete(chat).where(eq(chat.id, by.chatId)));
+
+		expect(await filesAs(editorId).get(made.id)).toMatchObject({ chatId: null, content: "# Plan" });
+		expect((await filesAs(editorId).listInProject(projectId)).map(({ id }) => id)).toEqual([
+			made.id,
+		]);
+		await expect(filesAs(outsiderId).get(made.id)).rejects.toMatchObject({
 			_tag: "ResourceHidden",
 		});
 	});

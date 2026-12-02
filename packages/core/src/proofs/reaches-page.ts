@@ -9,7 +9,8 @@ import { defineProof, type Named, type Proof } from "./proof.ts";
 
 export interface ReachesPage<P, F> extends Proof<"ReachesPage", [P, F]> {
 	readonly file: Named<F, string>;
-	readonly chat: string;
+	/** The page's project. */
+	readonly project: string;
 	readonly version: number;
 }
 
@@ -25,7 +26,7 @@ export const proveReachesPage = <P, F>(principal: Named<P, Principal>, fileId: N
 
 		const [page] = yield* query((db) =>
 			db
-				.select({ chat: file.chatId, project: file.projectId })
+				.select({ project: file.projectId })
 				.from(file)
 				.where(
 					and(
@@ -47,7 +48,7 @@ export const proveReachesPage = <P, F>(principal: Named<P, Principal>, fileId: N
 		}
 		const proof: ReachesPage<P, F> = ReachesPageProof.prove([principal, fileId], {
 			file: fileId,
-			chat: page.chat,
+			project: projectId,
 			version: address.version,
 		});
 		return proof;
