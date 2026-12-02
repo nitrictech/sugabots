@@ -21,6 +21,7 @@ import { useWorkspace } from "@/lib/workspace.ts";
 import { SettingsLayout } from "@/screens/SettingsLayout.tsx";
 import { MobileTabBar } from "@/shell/MobileTabBar.tsx";
 import { NotificationsPrompt } from "@/shell/NotificationsPrompt.tsx";
+import { SearchDialogProvider } from "@/shell/SearchDialog.tsx";
 import { Sidebar } from "@/shell/Sidebar.tsx";
 import { SlidingSidebar } from "@/shell/SlidingSidebar.tsx";
 import { Splash } from "@/shell/Splash.tsx";
@@ -76,7 +77,7 @@ export function Shell() {
 	const settingsOverColumn = settings !== undefined && phone;
 	// Relative, so `sr-only` text deep in a long list can't lengthen the page.
 	return (
-		<>
+		<SearchDialogProvider>
 			{!frameOpen && <Splash />}
 			<div
 				hidden={!frameOpen}
@@ -124,7 +125,7 @@ export function Shell() {
 			{frameOpen && settingsOverPage && (
 				<SettingsLayout page={settings} dialog={{ container: settingsContainer, finalFocus }} />
 			)}
-		</>
+		</SearchDialogProvider>
 	);
 }
 

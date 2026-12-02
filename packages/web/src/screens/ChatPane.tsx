@@ -21,6 +21,7 @@ import {
 import { useComposerAttachments } from "@/lib/composer-attachments.ts";
 import { useFiles } from "@/lib/files.ts";
 import { usePaneWidth } from "@/lib/pane-width.ts";
+import { useRememberOpenedChat } from "@/lib/recent-chats.ts";
 import { resourcePermissions, resourceProjectId, useLeadBot } from "@/lib/resource-owner.tsx";
 import { EmptyState } from "@/ui/empty-state.tsx";
 import { ResizeHandle } from "@/ui/resize-handle.tsx";
@@ -89,6 +90,8 @@ export function ChatPane({
 	const messages = useChatMessages(chatId);
 	const opened = useChat(chatId);
 	const details = opened.data;
+	// Search offers a chat opened on its own page again, before anything is typed.
+	useRememberOpenedChat(signedIn.id, place.kind === "own" ? details?.chat : undefined);
 	useChatEvents(chatId);
 	const notices = useChatNotices(chatId);
 	const optimistic = useOptimisticChatItems(chatId);

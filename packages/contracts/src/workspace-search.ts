@@ -4,8 +4,9 @@ import { isoTimestampSchema } from "./timestamps.ts";
 import { uuidSchema } from "./uuid.ts";
 
 /** The fewest characters a search looks for: one alone is in nearly every name. */
-const MIN_SEARCH_CHARACTERS = 2;
-const MAX_SEARCH_CHARACTERS = 200;
+export const MIN_SEARCH_CHARACTERS = 2;
+/** The most characters a search looks for. */
+export const MAX_SEARCH_CHARACTERS = 200;
 
 /**
  * What a member or a bot typed to search for; the search trims it. Its

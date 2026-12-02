@@ -1,0 +1,548 @@
+import type { WorkspaceSearchResults } from "@sugabots/contracts/workspace-search";
+import { delay, HttpResponse, http } from "msw";
+// The dialog is portalled to the body, so reaching it means `screen`.
+import { expect, screen, spyOn, waitFor, within } from "storybook/test";
+import preview from "#storybook/preview";
+import { chatFileUrl } from "@/lib/chat-files.ts";
+import { IS_MAC } from "@/lib/platform.ts";
+import { chief, engineering, growthDesk, storyBots } from "@/shell/story-fixtures.test-support.ts";
+import {
+	appHandlers,
+	chatPath,
+	StoryApp,
+	storyChatDetails,
+	storyChatFor,
+	storyMember,
+	storyMessage,
+	storyProjectChatFor,
+	storyWorkspace,
+} from "@/story-app.test-support.tsx";
+
+/*
+ * One search for the app, opened from the sidebar or with ⌘K: the chats,
+ * messages, automations and files the member reaches, found by
+ * `workspaces.search` as they type, and below them, always, asking their
+ * Personal Assistant.
+ */
+
+const API = import.meta.env.VITE_API_URL as string;
+const APPROVALS = `/${storyWorkspace.slug}/approvals`;
+const SHORTCUT = IS_MAC ? "{Meta>}k{/Meta}" : "{Control>}k{/Control}";
+const QUESTION = "What did we decide about pricing?";
+/** A question longer than a search looks for. */
+const LONG_QUESTION = `Summarise this for me: ${"The pricing page needs a new plan. ".repeat(6)}`;
+const ASK = /^Ask your Personal Assistant/;
+/** Where this browser keeps the chats the story's member opened last in its workspace. */
+const RECENT_CHATS_KEY = `sugabots-recent-chats:${storyMember.id}:${storyWorkspace.id}`;
+
+const engineeringChat = storyProjectChatFor(engineering);
+const growthChat = storyChatFor(growthDesk);
+
+/** What a search for "launch" finds. */
+const LAUNCH: WorkspaceSearchResults = {
+	chats: [
+		{
+			id: growthChat.id,
+			projectId: growthDesk.defaultProjectId,
+			title: "Launch plan for Q1",
+			resolvedAt: null,
+		},
+		{
+			id: engineeringChat.id,
+			projectId: engineering.id,
+			title: "Launch checklist",
+			resolvedAt: "2026-09-12T09:00:00.000Z",
+		},
+	],
+	messages: [
+		{
+			kind: "chat",
+			projectId: engineering.id,
+			chatId: engineeringChat.id,
+			chatTitle: "Launch checklist",
+			matches: [
+				{
+					id: "0199a3a0-0000-7000-8000-0000000005e1",
+					author: storyMember.name,
+					at: "2026-09-17T10:00:00.000Z",
+					excerpt: "…we could move the launch to Thursday…",
+				},
+				{
+					id: "0199a3a0-0000-7000-8000-0000000005e3",
+					author: chief.name,
+					at: "2026-09-16T15:00:00.000Z",
+					excerpt: "…the launch notes are in the doc now…",
+				},
+				{
+					id: "0199a3a0-0000-7000-8000-0000000005e4",
+					author: storyMember.name,
+					at: "2026-09-12T09:00:00.000Z",
+					excerpt: "Launch review moved to Friday",
+				},
+				{
+					id: "0199a3a0-0000-7000-8000-0000000005e5",
+					author: chief.name,
+					at: "2026-09-10T11:00:00.000Z",
+					excerpt: "…the launch date is still open…",
+				},
+				{
+					id: "0199a3a0-0000-7000-8000-0000000005e6",
+					author: storyMember.name,
+					at: "2026-09-08T16:00:00.000Z",
+					excerpt: "Launch prep starts Monday",
+				},
+			],
+			matchCount: 12,
+			moreMatches: false,
+		},
+		{
+			kind: "run",
+			id: "0199a3a0-0000-7000-8000-0000000005e2",
+			projectId: growthDesk.defaultProjectId,
+			chatId: "0199a3a0-0000-7000-8000-0000000005f1",
+			automationId: "0199a3a0-0000-7000-8000-0000000005a1",
+			automationName: "Weekly launch digest",
+			runChatId: "0199a3a0-0000-7000-8000-0000000005f2",
+			author: "Weekly launch digest",
+			at: "2026-09-14T08:00:00.000Z",
+			excerpt: "Launch readiness: 4 of 6 tasks done",
+			earlierRuns: 12,
+			moreEarlierRuns: false,
+		},
+	],
+	automations: [
+		{
+			id: "0199a3a0-0000-7000-8000-0000000005a1",
+			projectId: growthDesk.defaultProjectId,
+			name: "Weekly launch digest",
+		},
+	],
+	files: [
+		{
+			id: "0199a3a0-0000-7000-8000-0000000005c1",
+			projectId: engineering.id,
+			kind: "markdown",
+			name: "Launch plan.md",
+		},
+		{
+			id: "0199a3a0-0000-7000-8000-0000000005c2",
+			projectId: engineering.id,
+			chatId: engineeringChat.id,
+			kind: "attachment",
+			name: "launch-deck.pdf",
+		},
+	],
+};
+
+const NOTHING: WorkspaceSearchResults = { chats: [], messages: [], automations: [], files: [] };
+
+/** The chat each "Ask" starts: a new one, apart from every chat the app has. */
+const ASKED_CHAT = {
+	...storyChatFor(chief),
+	id: "0199a3a0-0000-7000-8000-0000000005d1",
+	title: QUESTION,
+};
+
+/** The first message an "Ask" started a chat with, and the project it went to. */
+let asked: { projectId: string; message: string } | undefined;
+
+const meta = preview.meta({
+	title: "Views/Search",
+	tags: ["ai-generated"],
+	parameters: { layout: "fullscreen" },
+	beforeEach({ msw }) {
+		asked = undefined;
+		// Each story starts with no chat opened before, as opening one keeps it for search.
+		localStorage.removeItem(RECENT_CHATS_KEY);
+		msw.use(
+			http.post(`${API}/workspaces/:workspace/search`, async ({ request }) => {
+				const { query } = (await request.json()) as { query: string };
+				return HttpResponse.json(query.toLowerCase().includes("launch") ? LAUNCH : NOTHING);
+			}),
+			http.post(`${API}/projects/:projectId/chats`, async ({ request, params }) => {
+				const { message } = (await request.json()) as { message: string };
+				asked = { projectId: String(params.projectId), message };
+				return HttpResponse.json(
+					{
+						chat: ASKED_CHAT,
+						message: storyMessage({
+							id: "a1",
+							chatId: ASKED_CHAT.id,
+							by: "you",
+							text: message,
+							at: "2026-09-18T07:00:00.000Z",
+						}),
+					},
+					{ status: 201 },
+				);
+			}),
+			http.get(`${API}/chats/${ASKED_CHAT.id}`, () => {
+				const details = storyChatDetails(chief);
+				return HttpResponse.json({
+					...details,
+					chat: { ...details.chat, id: ASKED_CHAT.id, rootChatId: ASKED_CHAT.id, title: QUESTION },
+				});
+			}),
+			...appHandlers(),
+		);
+		return () => localStorage.removeItem(RECENT_CHATS_KEY);
+	},
+});
+
+/** The search dialog, once it has finished fading in. */
+async function openedDialog() {
+	const dialog = await screen.findByRole("dialog", { name: "Search" });
+	await waitFor(() => expect(dialog).toBeVisible());
+	return dialog;
+}
+
+/** Opens search with the sidebar's Search, and finds its box. */
+async function openFromTheSidebar(
+	canvas: ReturnType<typeof within>,
+	userEvent: { click: (element: Element) => Promise<void> },
+) {
+	await userEvent.click(await canvas.findByRole("button", { name: "Search" }));
+	const dialog = await openedDialog();
+	return { dialog, box: within(dialog).getByRole("combobox", { name: "Search" }) };
+}
+
+/** Each kind it finds is a group, the best first, and Enter opens the first result. */
+export const Find = meta.story({
+	render: () => <StoryApp path={APPROVALS} />,
+	play: async ({ canvas, userEvent }) => {
+		const { dialog, box } = await openFromTheSidebar(canvas, userEvent);
+		await expect(box).toHaveFocus();
+		await userEvent.type(box, "launch");
+		const first = await within(dialog).findByRole("option", { name: /^Launch plan for Q1/ });
+		for (const kind of ["Chats", "Messages", "Automations", "Files"]) {
+			await expect(within(dialog).getByText(kind)).toBeVisible();
+		}
+		await waitFor(() => expect(first).toHaveAttribute("data-highlighted"));
+		await userEvent.keyboard("{Enter}");
+		await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull());
+		await expect(
+			await canvas.findByRole("textbox", { name: `Message ${growthDesk.name}` }),
+		).toBeVisible();
+	},
+});
+
+/**
+ * Enter pressed before the search has answered what is typed opens nothing, and
+ * asks nothing, whatever an earlier search left highlighted.
+ */
+export const EnterBeforeItAnswers = meta.story({
+	render: () => <StoryApp path={APPROVALS} />,
+	beforeEach({ msw }) {
+		msw.use(
+			http.post(`${API}/workspaces/:workspace/search`, async ({ request }) => {
+				const { query } = (await request.json()) as { query: string };
+				if (!query.includes("launch")) return HttpResponse.json(NOTHING);
+				await delay(400);
+				return HttpResponse.json(LAUNCH);
+			}),
+		);
+	},
+	play: async ({ canvas, userEvent }) => {
+		const { dialog, box } = await openFromTheSidebar(canvas, userEvent);
+		await userEvent.type(box, "pricing");
+		await waitFor(() =>
+			expect(within(dialog).getByRole("status")).toHaveTextContent("Nothing matches"),
+		);
+		await expect(within(dialog).getByRole("option", { name: ASK })).toHaveAttribute(
+			"data-highlighted",
+		);
+		await userEvent.type(box, " launch{Enter}");
+		const first = await within(dialog).findByRole("option", { name: /^Launch plan for Q1/ });
+		await waitFor(() => expect(first).toHaveAttribute("data-highlighted"));
+		await expect(asked).toBeUndefined();
+		await expect(dialog).toBeVisible();
+	},
+});
+
+/**
+ * Arrow keys pressed before the search has answered leave the highlight on the
+ * first row, so the answer's best match is what Enter opens. Home and End
+ * still move the caret.
+ */
+export const ArrowsWaitForTheSearch = meta.story({
+	render: () => <StoryApp path={APPROVALS} />,
+	beforeEach({ msw }) {
+		msw.use(
+			http.post(`${API}/workspaces/:workspace/search`, async ({ request }) => {
+				const { query } = (await request.json()) as { query: string };
+				if (query.includes("plan")) await delay(400);
+				return HttpResponse.json(LAUNCH);
+			}),
+		);
+	},
+	play: async ({ canvas, userEvent }) => {
+		const { dialog, box } = await openFromTheSidebar(canvas, userEvent);
+		await userEvent.type(box, "launch");
+		const first = await within(dialog).findByRole("option", { name: /^Launch plan for Q1/ });
+		await waitFor(() => expect(first).toHaveAttribute("data-highlighted"));
+		await userEvent.type(box, " plan{ArrowDown}{ArrowDown}{Home}");
+		// In the box, Home and End still move the caret, and only the caret.
+		await expect(box).toHaveProperty("selectionStart", 0);
+		await expect(first).toHaveAttribute("data-highlighted");
+		await userEvent.keyboard("{End}");
+		await expect(box).toHaveProperty("selectionStart", "launch plan".length);
+		await expect(first).toHaveAttribute("data-highlighted");
+		const list = within(dialog).getByRole("listbox");
+		await waitFor(() => expect(list).toHaveAttribute("aria-busy", "true"));
+		await waitFor(() => expect(list).toHaveAttribute("aria-busy", "false"));
+		await expect(first).toHaveAttribute("data-highlighted");
+	},
+});
+
+/**
+ * Before anything is typed, search offers the chats the member opened last,
+ * leaving out the one open, and Enter goes back to the latest.
+ */
+export const RecentChats = meta.story({
+	render: () => <StoryApp path={chatPath(growthDesk)} />,
+	play: async ({ canvas, userEvent }) => {
+		const composer = await canvas.findByRole("textbox", { name: `Message ${growthDesk.name}` });
+		await userEvent.keyboard(SHORTCUT);
+		const dialog = await openedDialog();
+		await expect(within(dialog).queryByText("Recent chats")).toBeNull();
+		// Leaves the chat for one of its bot's automations.
+		await userEvent.type(within(dialog).getByRole("combobox", { name: "Search" }), "launch");
+		await userEvent.click(
+			await within(dialog).findByRole("option", {
+				name: new RegExp(`^Weekly launch digest.*${growthDesk.name}`),
+			}),
+		);
+		await waitFor(() => expect(composer).not.toBeInTheDocument());
+		await userEvent.keyboard(SHORTCUT);
+		const again = await openedDialog();
+		await expect(within(again).getByText("Recent chats")).toBeVisible();
+		const recent = within(again).getByRole("option", { name: new RegExp(`^${growthChat.title}`) });
+		await waitFor(() => expect(recent).toHaveAttribute("data-highlighted"));
+		await userEvent.keyboard("{Enter}");
+		await expect(
+			await canvas.findByRole("textbox", { name: `Message ${growthDesk.name}` }),
+		).toBeVisible();
+	},
+});
+
+/**
+ * Before anything is typed, search offers what the member may start: New bot
+ * opens its own dialog once search has closed.
+ */
+export const StartABot = meta.story({
+	render: () => <StoryApp path={APPROVALS} />,
+	play: async ({ canvas, userEvent }) => {
+		const { dialog } = await openFromTheSidebar(canvas, userEvent);
+		await expect(
+			within(dialog).getByRole("option", { name: new RegExp(`^New automation.*${chief.name}`) }),
+		).toBeVisible();
+		await expect(within(dialog).getByRole("option", { name: /^New project/ })).toBeVisible();
+		await userEvent.click(within(dialog).getByRole("option", { name: /^New bot/ }));
+		const newBot = await screen.findByRole("dialog", { name: "New bot" });
+		await waitFor(() => expect(newBot).toBeVisible());
+		await expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull();
+		// Search, gone, gives focus back to nothing, so New bot keeps it, and gives it back to Search.
+		await expect(newBot.contains(document.activeElement)).toBe(true);
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(screen.queryByRole("dialog", { name: "New bot" })).toBeNull());
+		await waitFor(() => expect(canvas.getByRole("button", { name: "Search" })).toHaveFocus());
+	},
+});
+
+/** A resolved chat is found too, and says so. */
+export const ResolvedChat = meta.story({
+	render: () => <StoryApp path={APPROVALS} />,
+	play: async ({ canvas, userEvent }) => {
+		const { dialog, box } = await openFromTheSidebar(canvas, userEvent);
+		await userEvent.type(box, "launch");
+		await expect(
+			await within(dialog).findByRole("option", { name: /^Launch checklist.*Resolved/ }),
+		).toBeVisible();
+	},
+});
+
+/**
+ * A chat's matching messages show under it, newest first: the first three,
+ * then the rest in place when asked for, until something else is typed.
+ */
+export const AChatsMessages = meta.story({
+	render: () => <StoryApp path={APPROVALS} />,
+	play: async ({ canvas, userEvent }) => {
+		const { dialog, box } = await openFromTheSidebar(canvas, userEvent);
+		await userEvent.type(box, "launch");
+		await expect(
+			await within(dialog).findByRole("option", { name: /^Launch checklist.*12 messages match/ }),
+		).toBeVisible();
+		await expect(
+			within(dialog).getByRole("option", { name: /move the launch to Thursday/ }),
+		).toBeVisible();
+		await expect(
+			within(dialog).queryByRole("option", { name: /Launch prep starts Monday/ }),
+		).toBeNull();
+
+		await userEvent.click(within(dialog).getByRole("option", { name: "Show 2 more" }));
+		await expect(
+			within(dialog).getByRole("option", { name: /Launch prep starts Monday/ }),
+		).toBeVisible();
+		await expect(within(dialog).queryByRole("option", { name: "Show 2 more" })).toBeNull();
+		await expect(box).toHaveValue("launch");
+
+		await userEvent.type(box, " ");
+		await expect(within(dialog).getByRole("option", { name: "Show 2 more" })).toBeVisible();
+	},
+});
+
+/** An automation's runs show once, at the newest that matched, with how many earlier ones did. */
+export const AnAutomationsRuns = meta.story({
+	render: () => <StoryApp path={APPROVALS} />,
+	play: async ({ canvas, userEvent }) => {
+		const { dialog, box } = await openFromTheSidebar(canvas, userEvent);
+		await userEvent.type(box, "launch");
+		await expect(
+			await within(dialog).findByRole("option", {
+				name: /^Weekly launch digest.*12 earlier runs match/,
+			}),
+		).toBeVisible();
+	},
+});
+
+/** A file sent on a message opens where its chat serves it, in a new tab. */
+export const AnAttachment = meta.story({
+	render: () => <StoryApp path={APPROVALS} />,
+	play: async ({ canvas, userEvent }) => {
+		const opened = spyOn(window, "open").mockImplementation(() => null);
+		try {
+			const { dialog, box } = await openFromTheSidebar(canvas, userEvent);
+			await userEvent.type(box, "launch");
+			await userEvent.click(
+				await within(dialog).findByRole("option", { name: /^launch-deck\.pdf/ }),
+			);
+			await expect(opened).toHaveBeenCalledWith(
+				chatFileUrl(engineeringChat.id, "0199a3a0-0000-7000-8000-0000000005c2"),
+				"_blank",
+				"noopener,noreferrer",
+			);
+		} finally {
+			opened.mockRestore();
+		}
+	},
+});
+
+/** Nothing matches a question, so Enter asks it of the member's Personal Assistant, in a new chat. */
+export const AskTheAssistant = meta.story({
+	render: () => <StoryApp path={APPROVALS} />,
+	play: async ({ canvas, userEvent }) => {
+		const { dialog, box } = await openFromTheSidebar(canvas, userEvent);
+		await userEvent.type(box, QUESTION);
+		await waitFor(() =>
+			expect(within(dialog).getByRole("status")).toHaveTextContent("Nothing matches"),
+		);
+		const [ask, ...others] = within(dialog).getAllByRole("option");
+		await expect(others).toEqual([]);
+		await expect(ask).toHaveAccessibleName(ASK);
+		await waitFor(() => expect(ask).toHaveAttribute("data-highlighted"));
+		await userEvent.keyboard("{Enter}");
+		await waitFor(() =>
+			expect(asked).toEqual({ projectId: chief.defaultProjectId, message: QUESTION }),
+		);
+		await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull());
+		await expect(
+			await canvas.findByRole("textbox", { name: `Message ${chief.name}` }),
+		).toBeVisible();
+	},
+});
+
+/** Too long to search, what is typed can still be asked of the member's Personal Assistant. */
+export const TooLongToSearch = meta.story({
+	render: () => <StoryApp path={APPROVALS} />,
+	play: async ({ canvas, userEvent }) => {
+		const { dialog, box } = await openFromTheSidebar(canvas, userEvent);
+		await userEvent.click(box);
+		await userEvent.paste(LONG_QUESTION);
+		await expect(within(dialog).getByText(/^Search looks for up to 200 characters/)).toBeVisible();
+		const ask = within(dialog).getByRole("option", { name: ASK });
+		await waitFor(() => expect(ask).toHaveAttribute("data-highlighted"));
+		await userEvent.keyboard("{Enter}");
+		await waitFor(() =>
+			expect(asked).toEqual({ projectId: chief.defaultProjectId, message: LONG_QUESTION.trim() }),
+		);
+	},
+});
+
+/** A search that runs past its time limit says so, and what to do. */
+export const TooSlow = meta.story({
+	render: () => <StoryApp path={APPROVALS} />,
+	beforeEach({ msw }) {
+		msw.use(
+			http.post(`${API}/workspaces/:workspace/search`, () =>
+				HttpResponse.json(
+					{
+						_tag: "ServiceUnavailable",
+						message: "That search took too long. Try more specific words.",
+					},
+					{ status: 503 },
+				),
+			),
+		);
+	},
+	play: async ({ canvas, userEvent }) => {
+		const { dialog, box } = await openFromTheSidebar(canvas, userEvent);
+		await userEvent.type(box, "the");
+		await expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+			"That search took too long. Try more specific words.",
+		);
+		await expect(within(dialog).getByRole("listbox")).toHaveAttribute("aria-busy", "false");
+	},
+});
+
+/** Escape closes it, and the focus goes back to Search. */
+export const Escape = meta.story({
+	render: () => <StoryApp path={APPROVALS} />,
+	play: async ({ canvas, userEvent }) => {
+		await openFromTheSidebar(canvas, userEvent);
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull());
+		await expect(canvas.getByRole("button", { name: "Search" })).toHaveFocus();
+	},
+});
+
+/** ⌘K, or Ctrl+K, opens it anywhere, and closes it again. */
+export const Shortcut = meta.story({
+	render: () => <StoryApp path={APPROVALS} />,
+	play: async ({ canvas, userEvent }) => {
+		await canvas.findByRole("button", { name: "Search" });
+		await userEvent.keyboard(SHORTCUT);
+		await openedDialog();
+		await userEvent.keyboard(SHORTCUT);
+		await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull());
+	},
+});
+
+/** On a phone, its Close button closes it. */
+export const CloseOnAPhone = meta.story({
+	globals: { viewport: { value: "iphone12", isRotated: false } },
+	render: () => <StoryApp path={APPROVALS} />,
+	play: async ({ userEvent }) => {
+		await screen.findByRole("main");
+		await userEvent.keyboard(SHORTCUT);
+		const dialog = await openedDialog();
+		await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+		await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull());
+	},
+});
+
+/** A member with no Personal Assistant has nothing to ask, so a search that finds nothing says only that. */
+export const WithoutAnAssistant = meta.story({
+	render: () => <StoryApp path={APPROVALS} />,
+	beforeEach({ msw }) {
+		msw.use(...appHandlers({ bots: storyBots.filter((bot) => !bot.assistant) }));
+	},
+	play: async ({ canvas, userEvent }) => {
+		const { dialog, box } = await openFromTheSidebar(canvas, userEvent);
+		await userEvent.type(box, "zzz");
+		await waitFor(() =>
+			expect(within(dialog).getByRole("status")).toHaveTextContent("Nothing matches"),
+		);
+		await expect(within(dialog).queryByRole("option")).toBeNull();
+	},
+});

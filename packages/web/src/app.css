@@ -184,6 +184,9 @@
 	--scrim: rgba(0, 0, 0, 0.55);
 	--dialog-max-width: calc(100% - 20px);
 	--dialog-compact-max-width: min(360px, var(--dialog-max-width));
+	/* Search opens part way down, so its box stays put as results come and go, and stops as far from the foot. */
+	--search-dialog-top: min(6rem, 10dvh);
+	--search-dialog-max-height: calc(100dvh - 2 * var(--search-dialog-top));
 	--dialog-shadow:
 		0 30px 80px rgba(0, 0, 0, 0.6),
 		0 0 0 1px light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.06));

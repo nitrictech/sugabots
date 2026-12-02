@@ -114,12 +114,15 @@ function DropdownMenuRadioGroup({ ...props }: MenuPrimitive.RadioGroup.Props) {
 	return <MenuPrimitive.RadioGroup data-slot="dropdown-menu-radio-group" {...props} />;
 }
 
+/** A group label's look, for the groups of a select or listbox. */
+export const MENU_GROUP_LABEL = "px-2.5 pt-2 pb-1 text-xs text-muted-foreground";
+
 /** A quiet heading over the items of the group or radio group it is in, such as a setting's name over its values. */
 function DropdownMenuGroupLabel({ className, ...props }: MenuPrimitive.GroupLabel.Props) {
 	return (
 		<MenuPrimitive.GroupLabel
 			data-slot="dropdown-menu-group-label"
-			className={cn("px-2.5 pt-2 pb-1 text-xs text-muted-foreground", className)}
+			className={cn(MENU_GROUP_LABEL, className)}
 			{...props}
 		/>
 	);

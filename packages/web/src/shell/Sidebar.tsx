@@ -21,6 +21,7 @@ import { IconRail } from "@/shell/IconRail.tsx";
 import { useNewBot } from "@/shell/NewBot.tsx";
 import { useNewProject } from "@/shell/NewProject.tsx";
 import { OwnerSidebar, type OwnerSidebarPage } from "@/shell/OwnerSidebar.tsx";
+import { SearchRow } from "@/shell/SearchDialog.tsx";
 import { type BotStanding, SidebarBot } from "@/shell/SidebarBot.tsx";
 import {
 	JoinProjectIcon,
@@ -288,6 +289,7 @@ export function SidebarView({
 					<div className="flex min-h-0 flex-1 flex-col view-transition-owner-sidebar">{focus}</div>
 				) : (
 					<div className="scrollbar-on-hover flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 pb-3 view-transition-workspace-sidebar">
+						<SearchRow />
 						{/* Personal Assistants always lead, above everything they can help with. */}
 						{assistants.length > 0 && (
 							<ul className="m-0 flex list-none flex-col p-0">

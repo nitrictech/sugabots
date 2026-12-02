@@ -1,0 +1,758 @@
+import { Autocomplete } from "@base-ui/react/autocomplete";
+import { type Bot, isMessageFile, type Project } from "@sugabots/contracts";
+import {
+	MAX_SEARCH_CHARACTERS,
+	MIN_SEARCH_CHARACTERS,
+	type WorkspaceSearchResults,
+} from "@sugabots/contracts/workspace-search";
+import { useQuery } from "@tanstack/react-query";
+import { useNavigate, useParams } from "@tanstack/react-router";
+import { cn } from "cn";
+import { Bot as BotIcon, Hash, MessageSquare, Paperclip, Search, Zap } from "lucide-react";
+import {
+	createContext,
+	Fragment,
+	type KeyboardEvent,
+	type ReactNode,
+	use,
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
+import { findBot, ownAssistants, useBots } from "@/lib/bots.ts";
+import { chatFileUrl } from "@/lib/chat-files.ts";
+import { useChatStarter } from "@/lib/chats.ts";
+import { failureMessage } from "@/lib/failure.ts";
+import { chatByIdLink } from "@/lib/links.ts";
+import { formatDay } from "@/lib/list-time.ts";
+import { ownerOfProject } from "@/lib/owner-of-project.ts";
+import { IS_MAC } from "@/lib/platform.ts";
+import { findProject, useProjects } from "@/lib/projects.ts";
+import { type RecentChat, readRecentChats } from "@/lib/recent-chats.ts";
+import {
+	type OwnerPage,
+	ownerName,
+	type ResourceOwner,
+	resourcePermissions,
+	useNavigateToOwnerPage,
+} from "@/lib/resource-owner.tsx";
+import { useSession } from "@/lib/session.ts";
+import { COMMAND_KEY, isCommandKey } from "@/lib/shortcuts.ts";
+import { useWorkspace } from "@/lib/workspace.ts";
+import { useTypingPaused, workspaceSearchQuery } from "@/lib/workspace-search.ts";
+import { runDay } from "@/screens/AutomationRun.tsx";
+import { FILE_KINDS } from "@/screens/file-kinds.tsx";
+import { BotAvatar } from "@/shell/Bot.tsx";
+import { useNewBot } from "@/shell/NewBot.tsx";
+import { useNewProject } from "@/shell/NewProject.tsx";
+import { Alert } from "@/ui/alert.tsx";
+import { CloseButton } from "@/ui/close-button.tsx";
+import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/ui/dialog.tsx";
+import { MENU_GROUP_LABEL, MENU_ITEM } from "@/ui/dropdown-menu.tsx";
+import { SearchFieldFrame } from "@/ui/search-field.tsx";
+import { sidebarRow } from "@/ui/sidebar-row.ts";
+import { SpacedText } from "@/ui/spaced-text.tsx";
+
+/** Something the dialog shows: a result or recent chat to open, something to start, or asking. */
+interface Row {
+	id: string;
+	label: string;
+	/** Short facts after the label, such as where it is and who wrote it. */
+	detail?: readonly (string | false | undefined)[];
+	icon: ReactNode;
+	/** Whether it is one of the matches shown under the chat before it. */
+	nested?: boolean;
+	does: Choice;
+}
+
+type Choice =
+	/** A chat by its id, at one of its messages when one is named; a run's opens in its feed. */
+	| { kind: "chat"; chatId: string; message?: string }
+	| { kind: "page"; owner: ResourceOwner; to: OwnerPage }
+	/** A file sent on a message, which its chat serves, in a new tab. */
+	| { kind: "url"; url: string }
+	/** What opens a dialog of its own, such as New bot's. */
+	| { kind: "start"; start: () => void }
+	/** The rest of a found chat's matches, shown under it in place. */
+	| { kind: "more"; chatId: string }
+	| { kind: "ask" };
+
+/** As many recent chats as search offers before anything is typed. */
+const RECENT_CHATS_SHOWN = 5;
+
+/** As many of a found chat's matches as show before the member asks for the rest. */
+const MATCHES_SHOWN_FIRST = 3;
+
+interface RowGroup {
+	value: string;
+	items: Row[];
+}
+
+const OpenSearch = createContext<((opener?: HTMLElement) => void) | undefined>(undefined);
+
+/**
+ * Opens the search dialog, which gives focus back to `opener` when it closes;
+ * undefined outside `SearchDialogProvider`.
+ */
+export function useOpenSearch(): ((opener?: HTMLElement) => void) | undefined {
+	return use(OpenSearch);
+}
+
+/** Holds the search dialog for the app inside it, and opens and closes it on ⌘K or Ctrl+K. */
+export function SearchDialogProvider({ children }: { children: ReactNode }) {
+	const workspaceId = useWorkspace().workspace?.id;
+	const [open, setOpen] = useState(false);
+	const isOpen = useRef(false);
+	const popup = useRef<HTMLDivElement>(null);
+	// Safari focuses no button it clicks, so what opened the dialog is kept to give focus back to.
+	const opener = useRef<HTMLElement | null>(null);
+	const newBot = useNewBot();
+	const newProject = useNewProject();
+	// A dialog a choice opens, such as New bot's, opens once search has closed, from what
+	// opened search, and search then gives focus back to nothing, as the new dialog has it.
+	const handOff = useRef<() => void>(undefined);
+	const changeOpen = useCallback((next: boolean) => {
+		isOpen.current = next;
+		setOpen(next);
+	}, []);
+	const openSearch = useCallback(
+		(from?: HTMLElement) => {
+			// Opened again before it has finished closing, what opened it first still gets focus back.
+			const closing = popup.current !== null;
+			if (from || !closing) opener.current = from ?? focusedElement();
+			handOff.current = undefined;
+			changeOpen(true);
+		},
+		[changeOpen],
+	);
+	const closeThen = useCallback(
+		(next: () => void) => {
+			handOff.current = next;
+			changeOpen(false);
+		},
+		[changeOpen],
+	);
+	// Search is of one workspace: moving to another closes it, and drops what it was to open.
+	const openIn = useRef(workspaceId);
+	useEffect(() => {
+		if (openIn.current === workspaceId) return;
+		openIn.current = workspaceId;
+		handOff.current = undefined;
+		changeOpen(false);
+	}, [workspaceId, changeOpen]);
+	useEffect(() => {
+		const onKeyDown = (event: globalThis.KeyboardEvent) => {
+			if (event.defaultPrevented || event.isComposing || !isCommandKey(event, "k")) return;
+			// Another dialog, such as Settings, keeps its keys, so search never opens over it.
+			if (anotherDialogOpen(popup.current)) return;
+			event.preventDefault();
+			if (event.repeat) return;
+			if (isOpen.current) changeOpen(false);
+			else openSearch();
+		};
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, [changeOpen, openSearch]);
+	return (
+		<OpenSearch value={openSearch}>
+			{children}
+			<Dialog
+				open={open}
+				onOpenChange={changeOpen}
+				onOpenChangeComplete={(opened) => {
+					const next = handOff.current;
+					if (opened || !next) return;
+					opener.current?.focus();
+					next();
+				}}
+			>
+				<DialogContent
+					ref={popup}
+					finalFocus={() => (handOff.current ? false : opener.current)}
+					showCloseButton={false}
+					sheetOnPhone
+					// Scrolls whole only where the window is too short to keep asking in view below the rest.
+					className="flex max-h-3/4 flex-col gap-0 overflow-y-auto p-0 sm:max-w-xl md:mt-(--search-dialog-top) md:max-h-(--search-dialog-max-height) lg:max-w-3xl"
+				>
+					<DialogTitle className="sr-only">Search</DialogTitle>
+					{/* Its own for each workspace, so nothing found in one shows in another. */}
+					<SearchPanel
+						key={workspaceId}
+						open={open}
+						close={() => changeOpen(false)}
+						closeThen={closeThen}
+						newBot={newBot.start}
+						newProject={newProject.start}
+					/>
+				</DialogContent>
+			</Dialog>
+			{/* A draft begun from search stays with its workspace, as search's dialogs outlast pages. */}
+			<Fragment key={workspaceId}>
+				{newBot.dialog}
+				{newProject.dialog}
+			</Fragment>
+		</OpenSearch>
+	);
+}
+
+/** The element with focus, if any is: what an open dialog gives focus back to. */
+function focusedElement(): HTMLElement | null {
+	const focused = document.activeElement;
+	return focused instanceof HTMLElement && focused !== document.body ? focused : null;
+}
+
+/** Whether a dialog other than `ours` is open. */
+function anotherDialogOpen(ours: HTMLElement | null): boolean {
+	return Array.from(document.querySelectorAll('[role="dialog"], [role="alertdialog"]')).some(
+		(dialog) => dialog !== ours && !(ours?.contains(dialog) ?? false),
+	);
+}
+
+/** The sidebar's Search, with its shortcut; nothing outside `SearchDialogProvider`. */
+export function SearchRow() {
+	const openSearch = useOpenSearch();
+	if (!openSearch) return null;
+	return (
+		<button
+			type="button"
+			onClick={(event) => openSearch(event.currentTarget)}
+			aria-keyshortcuts={IS_MAC ? "Meta+K" : "Control+K"}
+			className={sidebarRow({})}
+		>
+			<Search aria-hidden size={16} strokeWidth={1.75} className="shrink-0" />
+			<span className="min-w-0 flex-1 truncate text-left">Search</span>
+			<kbd aria-hidden className="font-sans text-muted-foreground text-xs">
+				{COMMAND_KEY}K
+			</kbd>
+		</button>
+	);
+}
+
+/**
+ * The search box, what `workspaces.search` finds for what is typed, and below
+ * it all, always, asking the member's Personal Assistant, which is what Enter
+ * does when nothing matches. Before anything is typed, the chats the member
+ * opened last, and what they may start.
+ */
+function SearchPanel({
+	open,
+	close,
+	closeThen,
+	newBot,
+	newProject,
+}: {
+	open: boolean;
+	close: () => void;
+	/** Closes search, then does `next` once it has. */
+	closeThen: (next: () => void) => void;
+	/** Starts a bot, absent where the member may not make one. */
+	newBot: (() => void) | undefined;
+	/** Starts a project, absent where the member may not make one. */
+	newProject: (() => void) | undefined;
+}) {
+	const workspaceId = useWorkspace().workspace?.id;
+	const memberId = useSession().member?.id;
+	const { bots } = useBots();
+	const { data: projects } = useProjects();
+	const assistant = ownAssistants(bots)[0];
+	const routeParams = useParams({ strict: false });
+	const [recentChats] = useState(() =>
+		memberId && workspaceId ? readRecentChats(memberId, workspaceId) : [],
+	);
+	const [query, setQuery] = useState("");
+	// The chats whose every match the member asked to see, until they type again.
+	const [allMatchesOf, setAllMatchesOf] = useState<ReadonlySet<string>>(new Set());
+	const typed = query.trim();
+	const searched = useTypingPaused(typed);
+	const search = useQuery(workspaceSearchQuery(workspaceId, searched));
+	const tooLong = typed.length > MAX_SEARCH_CHARACTERS;
+	const searchable = typed.length >= MIN_SEARCH_CHARACTERS && !tooLong;
+	const current = searchable && searched === typed;
+	const answered = current && search.data !== undefined && !search.isPlaceholderData;
+	const failed = current && search.isError;
+	// Until what is typed has been searched for, the rows shown are for earlier typing, so
+	// Enter waits rather than open one of them, or ask before the search could find a match.
+	const waiting = searchable && !answered && !failed;
+	const ownerOf = (projectId: string) => ownerOfProject(projectId, bots, projects);
+	const found = searchable && search.data ? resultGroups(search.data, ownerOf, allMatchesOf) : [];
+	const beforeTyping = startingGroups({
+		recentChats: recentChats.filter((recent) => recent.chatId !== routeParams.chat),
+		ownerOf,
+		newBot,
+		newProject,
+		// An automation is made for the bot or project open, or else for the Personal Assistant.
+		automationOwner: [ownerOpen(bots, projects, routeParams), assistant && { bot: assistant }].find(
+			(owner) => owner !== undefined && resourcePermissions(owner).manageAutomations,
+		),
+	});
+	const shown = typed === "" ? beforeTyping : found;
+	const navigate = useNavigate();
+	const navigateToOwnerPage = useNavigateToOwnerPage();
+	// With no assistant there is nothing to ask, and this starts nothing.
+	const asking = useChatStarter({ projectId: assistant?.defaultProjectId ?? "" });
+	const [askFailed, setAskFailed] = useState(false);
+	// Each choice, and each change to what is typed, outdates the choices before it, and so
+	// does closing, so a chat still starting for an Ask never takes the member anywhere since.
+	const latestChoice = useRef(0);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: closing, like leaving for another workspace, outdates every choice.
+	useEffect(
+		() => () => {
+			latestChoice.current += 1;
+		},
+		[open],
+	);
+	const results = useRef<HTMLDivElement>(null);
+
+	const ask: Row | undefined = assistant && {
+		id: "ask",
+		label: "Ask your Personal Assistant",
+		detail: asking.isPending ? ["Starting a chat…"] : undefined,
+		icon: (
+			<BotAvatar color={assistant.color} eyes={assistant.eyes} shape={assistant.shape} size={16} />
+		),
+		does: { kind: "ask" },
+	};
+	const items: RowGroup[] = [...shown, ...(ask ? [{ value: "Ask", items: [ask] }] : [])];
+
+	async function askAssistant(choice: number) {
+		if (!assistant) return;
+		if (typed === "") {
+			close();
+			await navigateToOwnerPage({ bot: assistant }, { page: "newChat" });
+			return;
+		}
+		setAskFailed(false);
+		const started = await asking.start(typed);
+		if (latestChoice.current !== choice) return;
+		if (started.outcome === "refused") setAskFailed(true);
+		if (started.outcome !== "started") return;
+		close();
+		await navigateToOwnerPage({ bot: assistant }, { page: "chat", chatId: started.chat.chat.id });
+	}
+	function choose(row: Row) {
+		const { does } = row;
+		// Asking again while a chat is starting changes nothing, so the first still lands.
+		if (does.kind === "ask" && asking.isPending) return;
+		latestChoice.current += 1;
+		switch (does.kind) {
+			case "chat":
+				close();
+				void navigate(chatByIdLink(does.chatId, does.message ? { message: does.message } : {}));
+				return;
+			case "page":
+				close();
+				void navigateToOwnerPage(does.owner, does.to);
+				return;
+			case "url":
+				close();
+				window.open(does.url, "_blank", "noopener,noreferrer");
+				return;
+			case "start":
+				closeThen(does.start);
+				return;
+			case "more":
+				setAllMatchesOf((chats) => new Set(chats).add(does.chatId));
+				return;
+			case "ask":
+				void askAssistant(latestChoice.current);
+				return;
+		}
+	}
+
+	return (
+		// Caught before Base UI's own handlers, wherever focus is in the dialog.
+		<div
+			className="flex min-h-0 flex-1 flex-col"
+			onKeyDownCapture={(event) => {
+				if (event.key === "Enter" && event.nativeEvent.isComposing) {
+					event.stopPropagation();
+					return;
+				}
+				// The rows shown until the search answers are for earlier typing, so Enter waits
+				// for the answer, and the highlight stays on the first row, for its best match.
+				if (!waiting) return;
+				if (LIST_ENDS.has(event.key)) {
+					// Kept from Base UI, which would move the highlight with them too.
+					event.stopPropagation();
+					moveCaretToEnd(event);
+					return;
+				}
+				if (!KEYS_HELD_WHILE_SEARCHING.has(event.key)) return;
+				event.preventDefault();
+				event.stopPropagation();
+			}}
+		>
+			<Autocomplete.Root
+				open
+				inline
+				mode="list"
+				// The search has already found what matches.
+				filter={null}
+				items={items}
+				value={query}
+				onValueChange={(value, details) => {
+					// Only typing changes what is searched for, not choosing a result.
+					if (details.reason !== "input-change" && details.reason !== "input-clear") return;
+					latestChoice.current += 1;
+					setQuery(value);
+					setAllMatchesOf(new Set());
+					setAskFailed(false);
+					// Base UI does this for a list that scrolls itself; these results scroll inside it.
+					results.current?.scrollTo({ top: 0 });
+				}}
+				itemToStringValue={(row: Row) => row.label}
+				// The first row is highlighted, and each edit moves the highlight back to it: the
+				// best result once the search answers, or asking, when nothing matches.
+				autoHighlight="always"
+				keepHighlight
+				highlightItemOnHover={!waiting}
+			>
+				<div className="flex items-center gap-2 border-border border-b px-4 py-3">
+					<SearchFieldFrame look="plain" className="flex-1">
+						{(inputClassName) => (
+							<Autocomplete.Input
+								aria-label="Search"
+								placeholder="Search chats, messages, automations and files"
+								className={inputClassName}
+							/>
+						)}
+					</SearchFieldFrame>
+					<CloseButton className="md:hidden" render={<DialogClose />} />
+				</div>
+				{/* What the search says, outside the list, which may hold only its options. */}
+				<div className="px-2">
+					{typed.length < MIN_SEARCH_CHARACTERS && shown.length === 0 && (
+						<p className="m-0 px-2.5 py-6 text-center text-muted-foreground text-sm">
+							Find any chat, message, automation or file you can reach.
+						</p>
+					)}
+					{tooLong && (
+						<p className="m-0 px-2.5 py-6 text-center text-muted-foreground text-sm">
+							{`Search looks for up to ${MAX_SEARCH_CHARACTERS} characters. Your Personal Assistant can take more.`}
+						</p>
+					)}
+					{/* Always there, so what it comes to say is announced. */}
+					<div role="status">
+						{answered && found.length === 0 && (
+							<p className="m-0 px-2.5 py-6 text-center text-muted-foreground text-sm">
+								Nothing matches
+							</p>
+						)}
+					</div>
+					{failed && <Alert className="px-2.5 py-2">{failureMessage(search.error)}</Alert>}
+					{askFailed && (
+						<Alert className="px-2.5 py-2">
+							Couldn't start a chat with your Personal Assistant. Try again.
+						</Alert>
+					)}
+				</div>
+				<Autocomplete.List aria-busy={waiting} className="flex min-h-0 flex-1 flex-col">
+					{/* The results scroll on their own, so asking stays below them, never over a result. */}
+					<div
+						ref={results}
+						className="scrollbar-on-hover min-h-0 flex-1 overflow-y-auto px-2 pb-2"
+					>
+						{shown.map((group) => (
+							<Autocomplete.Group key={group.value} items={group.items}>
+								<Autocomplete.GroupLabel className={cn(MENU_GROUP_LABEL, "pt-4")}>
+									{group.value}
+								</Autocomplete.GroupLabel>
+								<Autocomplete.Collection>
+									{(row: Row) => <ResultItem key={row.id} row={row} choose={choose} />}
+								</Autocomplete.Collection>
+							</Autocomplete.Group>
+						))}
+					</div>
+					{ask && (
+						<Autocomplete.Group items={[ask]} className="border-border border-t p-2">
+							<Autocomplete.Collection>
+								{(row: Row) => <ResultItem key={row.id} row={row} choose={choose} />}
+							</Autocomplete.Collection>
+						</Autocomplete.Group>
+					)}
+				</Autocomplete.List>
+			</Autocomplete.Root>
+		</div>
+	);
+}
+
+/** The keys Base UI moves the highlight with, or acts on it with, held while the rows are for earlier typing. */
+const KEYS_HELD_WHILE_SEARCHING: ReadonlySet<string> = new Set(["Enter", "ArrowDown", "ArrowUp"]);
+
+/** The keys that move the highlight to the first row or the last. */
+const LIST_ENDS: ReadonlySet<string> = new Set(["Home", "End"]);
+
+/**
+ * Home or End, kept from Base UI, doing in the box what Base UI does there:
+ * moving the caret to the start or the end, as macOS does not of itself.
+ * With Shift or another modifier, the browser has it. Anywhere else, nothing.
+ */
+function moveCaretToEnd(event: KeyboardEvent<HTMLElement>) {
+	const box = event.target;
+	if (!(box instanceof HTMLInputElement)) {
+		event.preventDefault();
+		return;
+	}
+	if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+	event.preventDefault();
+	const caret = event.key === "Home" ? 0 : box.value.length;
+	box.setSelectionRange(caret, caret);
+	box.scrollLeft = event.key === "Home" ? 0 : box.scrollWidth;
+}
+
+/** A row the keyboard and pointer pick, shaded while highlighted. */
+function ResultItem({ row, choose }: { row: Row; choose: (row: Row) => void }) {
+	return (
+		<Autocomplete.Item
+			value={row}
+			onClick={() => choose(row)}
+			className={cn(
+				MENU_ITEM,
+				"px-3 data-highlighted:bg-row-selected",
+				// Under its chat's icon, on a line down from it.
+				row.nested &&
+					"ps-12 before:absolute before:inset-y-0 before:start-5 before:w-px before:bg-border",
+			)}
+		>
+			{!row.nested && (
+				<span aria-hidden className="flex size-4 shrink-0 items-center justify-center">
+					{row.icon}
+				</span>
+			)}
+			<span className="min-w-0 flex-1 truncate">{row.label}</span>
+			{row.detail && (
+				<SpacedText
+					parts={row.detail}
+					className="ms-8 min-w-0 max-w-1/2 shrink-0 truncate text-muted-foreground text-xs"
+				/>
+			)}
+		</Autocomplete.Item>
+	);
+}
+
+/**
+ * What a search found, as the dialog's groups: each result with where it is,
+ * and what opens it. An automation or a written file opens on its bot's or
+ * project's page, so one whose owner the app hasn't listed is left out. A
+ * chat shows its first matches, and all it was found with once asked for.
+ */
+function resultGroups(
+	found: WorkspaceSearchResults,
+	ownerOf: (projectId: string) => ResourceOwner | undefined,
+	allMatchesOf: ReadonlySet<string>,
+): RowGroup[] {
+	const where = (projectId: string) => {
+		const owner = ownerOf(projectId);
+		return owner && ownerName(owner);
+	};
+	const groups: RowGroup[] = [
+		{
+			value: "Chats",
+			items: found.chats.map((chat) => ({
+				id: `chat:${chat.id}`,
+				label: chat.title,
+				detail: [where(chat.projectId), chat.resolvedAt !== null && "Resolved"],
+				icon: <MessageSquare />,
+				does: { kind: "chat", chatId: chat.id },
+			})),
+		},
+		{
+			value: "Messages",
+			items: found.messages.flatMap((said): Row[] => {
+				if (said.kind === "run") {
+					return [
+						{
+							id: `message:${said.id}`,
+							label: said.automationName,
+							detail: [runDay(said.at), earlierRuns(said)],
+							icon: <Zap />,
+							does: { kind: "chat", chatId: said.runChatId },
+						},
+					];
+				}
+				const place = where(said.projectId);
+				const shownMatches = allMatchesOf.has(said.chatId)
+					? said.matches
+					: said.matches.slice(0, MATCHES_SHOWN_FIRST);
+				const hidden = said.matches.length - shownMatches.length;
+				return [
+					{
+						id: `chat-matches:${said.chatId}`,
+						label: said.chatTitle,
+						detail: [
+							// A bot's own chat is named for it, so its place would say the name again.
+							place !== said.chatTitle && place,
+							howManyMatch(said.matchCount, said.moreMatches, "message matches", "messages match"),
+						],
+						icon: <MessageSquare />,
+						does: { kind: "chat", chatId: said.chatId, message: said.matches[0].id },
+					},
+					...shownMatches.map(
+						(match): Row => ({
+							id: `message:${match.id}`,
+							label: `“${match.excerpt}”`,
+							detail: [match.author, formatDay(new Date(match.at))],
+							icon: null,
+							nested: true,
+							does: { kind: "chat", chatId: said.chatId, message: match.id },
+						}),
+					),
+					...(hidden > 0
+						? [
+								{
+									id: `more-matches:${said.chatId}`,
+									label: `Show ${hidden} more`,
+									icon: null,
+									nested: true,
+									does: { kind: "more", chatId: said.chatId },
+								} satisfies Row,
+							]
+						: []),
+				];
+			}),
+		},
+		{
+			value: "Automations",
+			items: found.automations.flatMap((automation): Row[] => {
+				const owner = ownerOf(automation.projectId);
+				if (!owner) return [];
+				return [
+					{
+						id: `automation:${automation.id}`,
+						label: automation.name,
+						detail: [ownerName(owner)],
+						icon: <Zap />,
+						does: { kind: "page", owner, to: { page: "automation", automationId: automation.id } },
+					},
+				];
+			}),
+		},
+		{
+			value: "Files",
+			items: found.files.flatMap((file): Row[] => {
+				const owner = ownerOf(file.projectId);
+				if (isMessageFile(file)) {
+					return [
+						{
+							id: `file:${file.id}`,
+							label: file.name,
+							detail: [
+								owner && ownerName(owner),
+								file.kind === "attachment" ? "Sent by a member" : "Sent by a bot",
+							],
+							icon: <Paperclip />,
+							does: { kind: "url", url: chatFileUrl(file.chatId, file.id) },
+						},
+					];
+				}
+				if (!owner) return [];
+				const { Icon, label: kindLabel } = FILE_KINDS[file.kind];
+				return [
+					{
+						id: `file:${file.id}`,
+						label: file.name,
+						detail: [ownerName(owner), kindLabel],
+						icon: <Icon />,
+						does: { kind: "page", owner, to: { page: "file", fileId: file.id } },
+					},
+				];
+			}),
+		},
+	];
+	return groups.filter((group) => group.items.length > 0);
+}
+
+/**
+ * What search offers before anything is typed: the chats the member opened
+ * last, each while the app still lists its bot or project, then what they may
+ * start.
+ */
+function startingGroups({
+	recentChats,
+	ownerOf,
+	newBot,
+	newProject,
+	automationOwner,
+}: {
+	recentChats: readonly RecentChat[];
+	ownerOf: (projectId: string) => ResourceOwner | undefined;
+	newBot: (() => void) | undefined;
+	newProject: (() => void) | undefined;
+	automationOwner: ResourceOwner | undefined;
+}): RowGroup[] {
+	const recent = recentChats
+		.flatMap((chat): Row[] => {
+			const owner = ownerOf(chat.projectId);
+			if (!owner) return [];
+			return [
+				{
+					id: `recent:${chat.chatId}`,
+					label: chat.title,
+					detail: [ownerName(owner)],
+					icon: <MessageSquare />,
+					does: { kind: "chat", chatId: chat.chatId },
+				},
+			];
+		})
+		.slice(0, RECENT_CHATS_SHOWN);
+	const start: Row[] = [];
+	if (newBot) {
+		start.push({
+			id: "new-bot",
+			label: "New bot",
+			icon: <BotIcon />,
+			does: { kind: "start", start: newBot },
+		});
+	}
+	if (newProject) {
+		start.push({
+			id: "new-project",
+			label: "New project",
+			icon: <Hash />,
+			does: { kind: "start", start: newProject },
+		});
+	}
+	if (automationOwner) {
+		start.push({
+			id: "new-automation",
+			label: "New automation",
+			detail: [ownerName(automationOwner)],
+			icon: <Zap />,
+			does: { kind: "page", owner: automationOwner, to: { page: "newAutomation" } },
+		});
+	}
+	const groups: RowGroup[] = [
+		{ value: "Recent chats", items: recent },
+		{ value: "Start", items: start },
+	];
+	return groups.filter((group) => group.items.length > 0);
+}
+
+/** The bot or project whose page or chat is open, if one is and the app lists it. */
+function ownerOpen(
+	bots: readonly Bot[] | undefined,
+	projects: readonly Project[] | undefined,
+	open: { bot?: string; project?: string },
+): ResourceOwner | undefined {
+	const bot = open.bot === undefined ? undefined : findBot(bots, open.bot);
+	if (bot) return { bot };
+	const project = open.project === undefined ? undefined : findProject(projects, open.project);
+	return project && { project };
+}
+
+/** How many of an automation's earlier runs matched too, when any did. */
+function earlierRuns(said: { earlierRuns: number; moreEarlierRuns: boolean }): string | undefined {
+	if (said.earlierRuns === 0) return undefined;
+	return howManyMatch(
+		said.earlierRuns,
+		said.moreEarlierRuns,
+		"earlier run matches",
+		"earlier runs match",
+	);
+}
+
+/** A count of what matched, which a search stops at a limit: "1 run matches", "50+ runs match". */
+function howManyMatch(count: number, more: boolean, one: string, many: string): string {
+	return `${count}${more ? "+" : ""} ${count === 1 && !more ? one : many}`;
+}
