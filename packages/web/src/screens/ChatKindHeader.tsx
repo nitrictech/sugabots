@@ -16,8 +16,7 @@ import { ProjectChatMenu, type ProjectChatToChange } from "./ProjectChatMenu.tsx
 /**
  * The bar across the top of a chat, as its kind has it: an automation's
  * feed's, under its project's or bot's automations; a project's chat's, under
- * its project, with its menu; or a bot's chat's, with its bot and who is in it. All
- * but the feed's sit over the chat while `overChat`.
+ * its project, with its menu; or a bot's chat's, with its bot and who is in it.
  */
 export function ChatKindHeader({
 	chatLocation,
@@ -28,7 +27,6 @@ export function ChatKindHeader({
 	projectChatName,
 	projectChatToChange,
 	resolved,
-	overChat,
 	onOpenDesktop,
 }: {
 	chatLocation: ChatLocation;
@@ -44,8 +42,6 @@ export function ChatKindHeader({
 	projectChatToChange: ProjectChatToChange | undefined;
 	/** Whether a project's chat is resolved, and how to change that; absent for any other chat. */
 	resolved: ResolvedToggle | undefined;
-	/** Over the chat, which scrolls up under it, rather than a bar above it. */
-	overChat: boolean;
 	onOpenDesktop: () => void;
 }) {
 	const headerPlace = headerPlaceOf(place, {
@@ -67,7 +63,6 @@ export function ChatKindHeader({
 		return (
 			<PlainChatHeader
 				{...headerPlace}
-				overChat={overChat}
 				cards
 				title={projectChatName}
 				crumbs={<ProjectCrumb project={project} />}
@@ -81,7 +76,6 @@ export function ChatKindHeader({
 		<ChatHeader
 			{...headerPlace}
 			bot={chatLocation.bot}
-			overChat={overChat}
 			title={details?.chat.title}
 			resolved={resolved}
 			members={details?.participants.filter(

@@ -81,7 +81,6 @@ interface DetailsToggle {
  */
 export function ChatHeader({
 	bot,
-	overChat,
 	title,
 	resolved,
 	members = [],
@@ -92,8 +91,6 @@ export function ChatHeader({
 	details,
 }: Omit<HeaderPlace, "parent"> & {
 	bot: Bot;
-	/** Over the chat, which scrolls up under it, rather than a bar of its own above it. */
-	overChat: boolean;
 	/** The chat's title, shown in place of the bot's name once it is loaded. */
 	title?: string;
 	/** Whether the chat is resolved, and how to mark it resolved or reopen it. */
@@ -112,7 +109,6 @@ export function ChatHeader({
 	return (
 		<HeaderBar
 			back={back}
-			plain={overChat}
 			badge={
 				title === undefined ? (
 					<HeaderBadge
@@ -248,21 +244,19 @@ const PHONE_FACE_SIZE_PX = 32;
 
 /**
  * The bar across the top of a chat: the same height and inset as a page's.
- * On a phone each piece floats on its own glass: Back at its left, then
- * `badge` saying whose chat it is, and its controls at its right, with the
- * messages scrolling under them faded out above them.
+ * From a tablet up it is solid, with the messages fading out at its foot
+ * rather than meeting a rule. On a phone each piece floats on its own glass:
+ * Back at its left, then `badge` saying whose chat it is, and its controls at
+ * its right, with the messages scrolling under them faded out above them.
  */
 function HeaderBar({
 	back,
 	parent,
-	plain = false,
 	badge,
 	children,
 }: {
 	back: BackTo;
 	parent?: StageParent;
-	/** Without the rule under it, over the chat, its messages scrolling up under it out of sight. */
-	plain?: boolean;
 	/** What a phone shows after Back: a `HeaderBadge`. */
 	badge: ReactNode;
 	children: ReactNode;
@@ -273,10 +267,10 @@ function HeaderBar({
 		<header
 			className={cn(
 				CHAT_HEADER_CONTAINER,
-				// Over the chat, which scrolls up under it: a solid bar with no rule.
-				plain ? "md:border-b-0 md:bg-background" : "border-border border-b",
+				// Above the log, so its fade covers the messages under it.
+				"relative z-10 md:bg-background md:after:pointer-events-none md:after:absolute md:after:inset-x-0 md:after:top-full md:after:h-4 md:after:bg-linear-to-b md:after:from-background",
 				sidebarHidden ? "md:pl-14" : "md:pl-6",
-				"relative flex h-14 shrink-0 items-center gap-3 pr-4 transition-all duration-300 ease-out max-md:h-auto max-md:border-b-0 max-md:bg-linear-to-b max-md:from-background max-md:from-80% max-md:to-transparent max-md:px-4 max-md:pt-safe-or-3 max-md:pb-2",
+				"flex h-14 shrink-0 items-center gap-3 pr-4 transition-all duration-300 ease-out max-md:h-auto max-md:bg-linear-to-b max-md:from-background max-md:from-80% max-md:to-transparent max-md:px-4 max-md:pt-safe-or-3 max-md:pb-2",
 			)}
 		>
 			{parent ? (
@@ -425,7 +419,6 @@ export function PlainChatHeader({
 	within,
 	face,
 	crumbs,
-	overChat = false,
 	cards = false,
 	back,
 	parent,
@@ -443,8 +436,6 @@ export function PlainChatHeader({
 	within?: string;
 	/** Whose the chat is, as a face, such as an automation's, which a phone shows beside its name. */
 	face?: ReactNode;
-	/** Over the chat, which scrolls up under it, rather than a bar of its own above it. */
-	overChat?: boolean;
 	/** Whether its Details float as cards over the chat, as a chat's do, rather than a column beside it. */
 	cards?: boolean;
 }) {
@@ -453,7 +444,6 @@ export function PlainChatHeader({
 		<HeaderBar
 			back={back}
 			parent={parent}
-			plain={overChat}
 			badge={
 				// A project's chat can be marked resolved, and goes by its title and where it is; anything else by its name.
 				resolved ? (
