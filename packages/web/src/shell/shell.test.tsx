@@ -615,11 +615,13 @@ describe("the sidebar", () => {
 
 	it("makes you no Personal Assistant unasked when you have none, and says so on the workspace's own page", async () => {
 		onWideScreen();
+		localStorage.setItem("sugabots-sidebar-hidden", "true");
 		client.api.bots.list.mockReturnValue(Effect.succeed(bots));
 		mount("/suga");
 
 		await screen.findByText("You have no Personal Assistant");
 		const sidebar = screen.getByRole("navigation", { name: "Sidebar" });
+		expect(sidebar.closest("[inert]")).toBeNull();
 		expect(within(sidebar).queryByRole("link", { name: personalAssistant.name })).toBeNull();
 		expect(client.api.bots.createAssistant).not.toHaveBeenCalled();
 	});
@@ -649,7 +651,8 @@ describe("the sidebar", () => {
 		);
 		mount("/suga");
 
-		await screen.findByText("Could not open your Personal Assistant");
+		await screen.findByText("Could not load your workspace");
+		expect(screen.queryByRole("navigation", { name: "Sidebar" })).toBeNull();
 		client.api.bots.list.mockReturnValue(Effect.succeed([...bots, personalAssistant]));
 		fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 		await screen.findByLabelText(`Message ${personalAssistant.name}`);
@@ -868,6 +871,21 @@ describe("a project's chats", () => {
 		await screen.findByText("What do you need done?");
 		await screen.findByText("Launch");
 		expect(router.state.location.pathname).toBe(`/suga/projects/${sales.slug}`);
+	});
+
+	it("waits for runs before saying the project's work is empty", async () => {
+		onWideScreen();
+		const runs = pendingAnswer();
+		client.api.automations.projectRuns.mockReturnValue(runs.effect);
+		mount(`/suga/projects/${sales.slug}`);
+		await screen.findByLabelText(`Message ${sales.name}`);
+		expect(screen.queryByText("No chats yet")).toBeNull();
+		fireEvent.change(screen.getByLabelText(`Search ${sales.name}'s chats`), {
+			target: { value: "review" },
+		});
+		expect(screen.queryByText("Nothing matches")).toBeNull();
+		runs.answer(Effect.succeed({ items: [], nextCursor: null }));
+		await screen.findByText("Nothing matches");
 	});
 
 	it("lists a scheduled run that started and finished while the project was open", async () => {
@@ -1231,7 +1249,8 @@ describe("routes", () => {
 		const destination = `/suga/bots/${linear.handle}/settings?tab=automations`;
 		const { router } = mount(`/sign-in?returnTo=${encodeURIComponent(destination)}`);
 
-		await screen.findByRole("link", { name: /^Automations/ });
+		const pages = await screen.findByRole("navigation", { name: `${linear.name}'s pages` });
+		await within(pages).findByRole("link", { name: /^Automations/ });
 		expect(router.state.location.href).toBe(destination);
 	});
 
@@ -1595,15 +1614,23 @@ describe("routes", () => {
 		await screen.findByText("No such bot here");
 	});
 
-	it("distinguishes a failed bot roster from an unknown bot", async () => {
-		client.api.bots.list.mockReturnValue(
-			Effect.fail(new Forbidden({ message: userText`Unavailable` })),
-		);
-		mount(linearPage);
+	it.each([linearPage, `/suga/chats/${chatWith(linear).id}`])(
+		"retries the failed sidebar requests before opening %s",
+		async (path) => {
+			const unavailable = Effect.fail(new Forbidden({ message: userText`Unavailable` }));
+			client.api.projects.list.mockReturnValue(unavailable);
+			client.api.computerProviders.access.mockReturnValue(unavailable);
+			mount(path);
 
-		await screen.findByText("Could not load this bot");
-		expect(screen.queryByText("No such bot here")).toBeNull();
-	});
+			await screen.findByText("Could not load your workspace");
+			expect(screen.queryByRole("navigation", { name: "Sidebar" })).toBeNull();
+			client.api.projects.list.mockReturnValue(Effect.succeed(projects));
+			client.api.computerProviders.access.mockReturnValue(Effect.succeed({ enabled: false }));
+			fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+			await screen.findByRole("navigation", { name: `${linear.name}'s pages` });
+			expect(client.api.bots.list).toHaveBeenCalledTimes(1);
+		},
+	);
 
 	it("says so when the project in the address is not there", async () => {
 		mount("/suga/projects/missing");
@@ -1624,9 +1651,10 @@ describe("creating a project", () => {
 		expect(screen.queryByRole("button", { name: "New project" })).toBeNull();
 	});
 
-	/** Opens New project, at the head of the projects. */
+	/** Opens New project, at the head of the projects rather than the sidebar's. */
 	async function openNewProject() {
-		fireEvent.click(await screen.findByRole("button", { name: "New project" }));
+		const page = await screen.findByRole("main");
+		fireEvent.click(await within(page).findByRole("button", { name: "New project" }));
 	}
 
 	/** Chooses Customer Research to lead the project the dialog makes. */
@@ -1707,16 +1735,22 @@ describe("creating a project", () => {
 });
 
 describe("creating a bot", () => {
+	/** New bot at the head of the bots, rather than the sidebar's. */
+	async function newBotButton() {
+		const page = await screen.findByRole("main");
+		return within(page).findByRole("button", { name: "New bot" });
+	}
+
 	it("offers an editor the same New bot action as an admin", async () => {
 		mount("/suga/bots");
 
-		await screen.findByRole("button", { name: "New bot" });
+		await newBotButton();
 		cleanup();
 
 		apiAnswers({ role: "editor" });
 		mount("/suga/bots");
 
-		await screen.findByRole("button", { name: "New bot" });
+		await newBotButton();
 	});
 
 	it("keeps deleting projects to those allowed them", async () => {
@@ -1743,7 +1777,7 @@ describe("creating a bot", () => {
 		};
 		client.api.bots.create.mockReturnValue(Effect.succeed(made));
 		const { router } = mount("/suga/bots");
-		(await screen.findByRole("button", { name: "New bot" })).click();
+		(await newBotButton()).click();
 
 		const dialog = await screen.findByRole("dialog", { name: "New bot" });
 		fireEvent.change(within(dialog).getByLabelText("Name"), {
@@ -1779,7 +1813,7 @@ describe("creating a bot", () => {
 	it("on a phone, chooses the avatar on a page of its own, from the bot's face", async () => {
 		client.api.bots.create.mockReturnValue(Effect.succeed({ ...linear, name: "Scout" }));
 		mount("/suga/bots");
-		(await screen.findByRole("button", { name: "New bot" })).click();
+		(await newBotButton()).click();
 
 		const dialog = await screen.findByRole("dialog", { name: "New bot" });
 		fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Scout" } });
@@ -1804,7 +1838,7 @@ describe("creating a bot", () => {
 			Effect.fail(new Conflict({ message: userText`already exists` })),
 		);
 		mount("/suga/bots");
-		(await screen.findByRole("button", { name: "New bot" })).click();
+		(await newBotButton()).click();
 
 		const dialog = await screen.findByRole("dialog", { name: "New bot" });
 		fireEvent.change(within(dialog).getByLabelText("Name"), {

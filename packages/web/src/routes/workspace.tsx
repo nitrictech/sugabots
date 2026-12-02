@@ -1,9 +1,12 @@
 import type { Workspace, WorkspacePermissions } from "@sugabots/contracts";
-import { createRoute, Navigate, useSearch } from "@tanstack/react-router";
-import { ownAssistants, useBots, useCreateAssistant } from "@/lib/bots.ts";
+import { useQuery } from "@tanstack/react-query";
+import { createRoute, Navigate, Outlet, useMatch, useSearch } from "@tanstack/react-router";
+import { botsQuery, ownAssistants, useBots, useCreateAssistant } from "@/lib/bots.ts";
+import { useComputerAccess } from "@/lib/computer-providers.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { settingsSearchValue, validateSettingsSearch } from "@/lib/open-settings.ts";
+import { useProjects } from "@/lib/projects.ts";
 import { loadFailure } from "@/lib/query.ts";
 import { useWorkspace, useWorkspaceStanding, useWorkspaces } from "@/lib/workspace.ts";
 import { LoadFailure } from "@/shell/LoadFailure.tsx";
@@ -13,17 +16,14 @@ import { Splash } from "@/shell/Splash.tsx";
 import { You } from "@/shell/You.tsx";
 import { Button } from "@/ui/button.tsx";
 import { EmptyState } from "@/ui/empty-state.tsx";
-import { preloadChatScreenForWideLayout } from "./chat.tsx";
-import { lazyNamed } from "./lazy-screen.tsx";
+import { NewChatPage, preloadChatScreensForWideLayout } from "./chat.tsx";
 import { requireSignedIn, rootRoute } from "./root.tsx";
-
-const NewChatPage = lazyNamed(() => import("@/screens/NewChatPage.tsx"), "NewChatPage");
 
 export const indexRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/",
 	beforeLoad: requireSignedIn,
-	loader: preloadChatScreenForWideLayout,
+	loader: preloadChatScreensForWideLayout,
 	component: LandingRoute,
 });
 
@@ -59,7 +59,16 @@ export const shellRoute = createRoute({
 	beforeLoad: requireSignedIn,
 	// Settings open over any page in the workspace, so every one of them can name them.
 	validateSearch: validateSettingsSearch,
-	component: ShellRoute,
+	component: function WorkspaceRoute() {
+		const lookup = useMatch({
+			from: "/$workspace/chats/$chat",
+			shouldThrow: false,
+			select: (match) => match.status,
+		});
+		// The chat lookup has its own retry if it could not read the workspace.
+		if (lookup === "error" || lookup === "pending") return <Outlet />;
+		return <ShellRoute />;
+	},
 });
 
 /**
@@ -72,31 +81,17 @@ export const shellRoute = createRoute({
 export const workspaceIndexRoute = createRoute({
 	getParentRoute: () => shellRoute,
 	path: "/",
-	loader: preloadChatScreenForWideLayout,
+	loader: preloadChatScreensForWideLayout,
 	component: AssistantRoute,
 });
 
 function AssistantRoute() {
-	const { bots, isPending, error, refetch } = useBots();
+	const { bots } = useBots();
 	const [assistant] = ownAssistants(bots);
 	if (assistant) {
 		return (
 			<Panes>
 				<NewChatPage key={assistant.id} owner={{ bot: assistant }} />
-			</Panes>
-		);
-	}
-	if (error) {
-		return (
-			<Panes>
-				<LoadFailure title="Could not open your Personal Assistant" error={error} retry={refetch} />
-			</Panes>
-		);
-	}
-	if (isPending) {
-		return (
-			<Panes>
-				<EmptyState title="Opening your Personal Assistant…" />
 			</Panes>
 		);
 	}
@@ -131,6 +126,9 @@ function ShellRoute() {
 	const workspace = useWorkspace();
 	const workspaces = useWorkspaces();
 	const standing = useWorkspaceStanding();
+	const bots = useQuery(botsQuery(workspace.workspace?.id));
+	const projects = useProjects();
+	const computers = useComputerAccess();
 
 	if (workspace.failure) {
 		return (
@@ -170,6 +168,18 @@ function ShellRoute() {
 			);
 		}
 	}
+	const sidebarQueries = [bots, projects, computers];
+	const failed = sidebarQueries.filter((query) => loadFailure(query));
+	if (failed[0]) {
+		return (
+			<LoadFailure
+				title="Could not load your workspace"
+				error={failed[0].error}
+				retry={() => Promise.all(failed.map((query) => query.refetch()))}
+			/>
+		);
+	}
+	if (sidebarQueries.some((query) => query.isPending)) return <Splash />;
 	return <Shell />;
 }
 

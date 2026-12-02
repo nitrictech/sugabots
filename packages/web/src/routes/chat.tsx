@@ -1,23 +1,29 @@
 import type { CurrentUser } from "@sugabots/contracts";
 import { MessageSquareOff } from "lucide-react";
-import { type ReactNode, Suspense } from "react";
+import type { ReactNode } from "react";
 import type { ChatLocation } from "@/lib/chats.ts";
 import { matchesMedia, SIDE_BY_SIDE } from "@/lib/media.ts";
 import { useSession } from "@/lib/session.ts";
 import type { StagedChange } from "@/screens/staged.ts";
+import { PendingPage } from "@/shell/Shell.tsx";
 import { EmptyState } from "@/ui/empty-state.tsx";
 import { lazyNamed } from "./lazy-screen.tsx";
 import { type ChatSearch, focusOf, stagedOf, stagedSearchOf } from "./search.ts";
 
 export const ChatPage = lazyNamed(() => import("@/screens/ChatPage.tsx"), "ChatPage");
 
+export const NewChatPage = lazyNamed(() => import("@/screens/NewChatPage.tsx"), "NewChatPage");
+
 /**
- * Where a page opens its chat beside the sidebar. On a phone, touching
- * a chat's link preloads it instead, through the chat route's
- * loader.
+ * Starts loading the screens a page opens beside the sidebar: a chat's, and a
+ * new chat's, which a bot's, a project's and the workspace's home open at, so
+ * their code arrives with the sidebar's lists. On a phone, touching a chat's
+ * link preloads it instead, through the chat route's loader.
  */
-export function preloadChatScreenForWideLayout() {
-	if (matchesMedia(SIDE_BY_SIDE)) ChatPage.preload();
+export function preloadChatScreensForWideLayout() {
+	if (!matchesMedia(SIDE_BY_SIDE)) return;
+	ChatPage.preload();
+	NewChatPage.preload();
 }
 
 /** What a chat's address says to open beside it, and how a page changes it. */
@@ -74,7 +80,7 @@ export function ChatScreen<Place>({
 }) {
 	const { member: signedIn } = useSession();
 
-	if (isPending) return null;
+	if (isPending) return <PendingPage />;
 	if (!found) {
 		return (
 			// Lifted a little above the middle, as a project's empty pages are.
@@ -91,9 +97,5 @@ export function ChatScreen<Place>({
 		);
 	}
 	if (!signedIn) return null;
-	return (
-		// The screen's code can arrive after its data. Without a boundary of its
-		// own, React would hide the sidebar with it while it loads.
-		<Suspense fallback={null}>{children(found, signedIn)}</Suspense>
-	);
+	return children(found, signedIn);
 }

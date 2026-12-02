@@ -13,7 +13,6 @@ export function MemberAvatar({
 	className?: string;
 }) {
 	const gravatar = useMemo(() => gravatarUrl(email, size), [email, size]);
-	const [missingGravatar, setMissingGravatar] = useState<string>();
 
 	return (
 		<span
@@ -29,17 +28,25 @@ export function MemberAvatar({
 			) : (
 				<>
 					{initials(name)}
-					{gravatar && gravatar !== missingGravatar && (
-						<img
-							src={gravatar}
-							alt=""
-							className="absolute inset-0 size-full object-cover"
-							onError={() => setMissingGravatar(gravatar)}
-						/>
-					)}
+					<Gravatar key={gravatar} url={gravatar} />
 				</>
 			)}
 		</span>
+	);
+}
+
+function Gravatar({ url }: { url: string }) {
+	const [status, setStatus] = useState<"loading" | "loaded" | "missing">("loading");
+	if (status === "missing") return null;
+	return (
+		<img
+			src={url}
+			alt=""
+			hidden={status === "loading"}
+			className="absolute inset-0 size-full object-cover"
+			onLoad={() => setStatus("loaded")}
+			onError={() => setStatus("missing")}
+		/>
 	);
 }
 

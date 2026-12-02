@@ -1,19 +1,23 @@
-import type { Bot } from "@sugabots/contracts";
+import type { Bot, ChatDetails } from "@sugabots/contracts";
+import { isApiFailure } from "@sugabots/sdk";
 import {
 	createRoute,
 	Link,
-	Navigate,
 	Outlet,
 	redirect,
 	useMatchRoute,
-	useSearch,
+	useRouter,
 } from "@tanstack/react-router";
-import { useBotAtAddress } from "@/lib/bots.ts";
-import { prefetchChat, useAnyChatLocation, useBotChatPlace } from "@/lib/chats.ts";
+import { botsQuery, useBotAtAddress } from "@/lib/bots.ts";
+import { chatQuery } from "@/lib/chat-query.ts";
+import { prefetchChat, useBotChatPlace } from "@/lib/chats.ts";
 import { botAutomationsLink, botConnectorsLink, botSettingsLink, chatLink } from "@/lib/links.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
+import { projectsQuery } from "@/lib/projects.ts";
+import { workspacesQuery } from "@/lib/workspace.ts";
 import { FilesPage } from "@/screens/Files.tsx";
 import { BotsDirectory } from "@/shell/BotsDirectory.tsx";
+import { LoadFailure } from "@/shell/LoadFailure.tsx";
 import { MobileOwner } from "@/shell/MobileHome.tsx";
 import { OwnerNotFound } from "@/shell/OwnerNotFound.tsx";
 import { Panes } from "@/shell/Shell.tsx";
@@ -21,11 +25,11 @@ import { EmptyState } from "@/ui/empty-state.tsx";
 import {
 	ChatPage,
 	ChatScreen,
-	preloadChatScreenForWideLayout,
+	NewChatPage,
+	preloadChatScreensForWideLayout,
 	RoutedChat,
 	type SearchChange,
 } from "./chat.tsx";
-import { lazyNamed } from "./lazy-screen.tsx";
 import { useBotRouteOwner } from "./owner.ts";
 import {
 	type ChatSearch,
@@ -35,8 +39,6 @@ import {
 	validateFileSearch,
 } from "./search.ts";
 import { shellRoute } from "./workspace.tsx";
-
-const NewChatPage = lazyNamed(() => import("@/screens/NewChatPage.tsx"), "NewChatPage");
 
 /** Every bot the member reaches, pinning them to the sidebar, and making another. */
 export const botsRoute = createRoute({
@@ -52,21 +54,20 @@ export const botsRoute = createRoute({
 export const botRoute = createRoute({
 	getParentRoute: () => shellRoute,
 	path: "/bots/$bot",
-	loader: preloadChatScreenForWideLayout,
+	loader: preloadChatScreensForWideLayout,
 	component: BotRoute,
 });
 
 /** A bot's page beside the sidebar. */
 function BotRoute() {
 	const { bot: address } = botRoute.useParams();
-	const { bot, isPending, error } = useBotAtAddress(address);
+	const { bot, error } = useBotAtAddress(address);
 	const matchRoute = useMatchRoute();
 	const onAutomations = Boolean(
 		matchRoute({ to: "/$workspace/bots/$bot/automations", fuzzy: true }),
 	);
 	const onConnectors = Boolean(matchRoute({ to: "/$workspace/bots/$bot/connectors", fuzzy: true }));
 	const onSettings = Boolean(matchRoute({ to: "/$workspace/bots/$bot/settings" }));
-	if (isPending) return <Panes>{null}</Panes>;
 	if (!bot) return <OwnerNotFound kind="bot" error={error} />;
 	// Someone else's personal bot, which an administrator sees listed: it exists, and they may
 	// delete it from its settings and pause its automations, though its chats, what its
@@ -235,26 +236,50 @@ export const chatByIdRoute = createRoute({
 	path: "/chats/$chat",
 	params: { parse: ({ chat }) => ({ chat: decodeRouteId(chat) }) },
 	validateSearch: (search: Record<string, unknown>) => validateChatSearch(search),
-	beforeLoad: redirectRunPageAddress,
-	component: () => {
-		const { chat } = chatByIdRoute.useParams();
-		const search = useSearch({ strict: false }) as ChatSearch;
-		const { found, destinationChatId, isPending, error } = useAnyChatLocation(chat);
-		if (isPending) return <Panes>{null}</Panes>;
-		if (!found || !destinationChatId) {
-			return (
-				<Panes>
-					<EmptyState title={error ? "Could not load this chat" : "Chat not found"} />
-				</Panes>
-			);
+	beforeLoad: async ({ context: { queries }, params, search, location }) => {
+		redirectRunPageAddress({ location });
+		let chat: ChatDetails["chat"];
+		try {
+			chat = (await queries.fetchQuery({ ...chatQuery(params.chat), staleTime: 0 })).chat;
+		} catch (error) {
+			return {
+				title:
+					isApiFailure(error) && error._tag === "NotFound"
+						? "Chat not found"
+						: "Could not load this chat",
+			};
 		}
-		const focus = destinationChatId === chat ? search : { ...search, runChat: chat };
-		const destination =
-			"project" in found
-				? chatLink({ project: found.project, chatId: destinationChatId })
-				: chatLink({ bot: found.bot, chatId: destinationChatId });
-		return <Navigate {...destination} search={focus} replace />;
+		const chatId = chat.kind === "run" ? chat.rootChatId : chat.id;
+		const workspaces = await queries.ensureQueryData(workspacesQuery);
+		const workspace = workspaces.find((one) => one.slug === params.workspace);
+		if (!workspace || workspace.id !== chat.workspaceId || !chatId)
+			return { title: "Chat not found" };
+		const [projects, bots] = await Promise.all([
+			queries.ensureQueryData(projectsQuery(workspace.id)),
+			queries.ensureQueryData(botsQuery(workspace.id)),
+		]);
+		const project = projects.find((one) => one.id === chat.projectId);
+		const bot = bots.find((one) => one.id === chat.botId);
+		const focus = chat.kind === "run" ? { ...search, runChat: chat.id } : search;
+		if (project) throw redirect({ ...chatLink({ project, chatId }), search: focus, replace: true });
+		if (bot) throw redirect({ ...chatLink({ bot, chatId }), search: focus, replace: true });
+		return { title: "Chat not found" };
 	},
+	errorComponent: function ChatLookupFailure({ error }) {
+		const router = useRouter();
+		return (
+			<LoadFailure
+				title="Could not load your workspace"
+				error={error}
+				retry={() => router.invalidate()}
+			/>
+		);
+	},
+	component: () => (
+		<Panes>
+			<EmptyState title={chatByIdRoute.useRouteContext().title} />
+		</Panes>
+	),
 });
 
 export const legacyNotificationChatRoute = createRoute({

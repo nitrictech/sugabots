@@ -1,4 +1,6 @@
-import { screen, waitFor } from "@testing-library/react";
+import { InternalServerError } from "@sugabots/contracts/http";
+import { userText } from "@sugabots/errors";
+import { screen, waitFor, within } from "@testing-library/react";
 import { Effect } from "effect";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
@@ -6,6 +8,8 @@ import {
 	chatDetails,
 	chatWith,
 	mount,
+	onWideScreen,
+	pendingAnswer,
 	prefersReducedMotion,
 	projects,
 	triager,
@@ -71,6 +75,7 @@ describe("a chat's address by its id alone", () => {
 		{ path: "/suga/chats", focus: "file" },
 		{ path: "/suga/activity/launch", focus: "message" },
 	])("goes on from $path to a project's chat, keeping its $focus", async ({ path, focus }) => {
+		onWideScreen();
 		const project = projects[0];
 		if (!project) throw new Error("The fixtures have no project");
 		const chat = {
@@ -79,11 +84,17 @@ describe("a chat's address by its id alone", () => {
 			projectId: project.id,
 			title: "Launch plan",
 		};
-		client.api.chats.get.mockReturnValue(Effect.succeed(chatDetails(triager, chat)));
+		const lookup = pendingAnswer();
+		client.api.chats.get.mockReturnValue(lookup.effect);
 		const target = "0199a3a0-0000-7000-8000-0000000f0001";
 
 		const { router } = mount(`${path}/${chat.id}?${focus}=${target}`);
 
+		await vi.waitFor(() => expect(client.api.chats.get).toHaveBeenCalled());
+		expect(screen.queryByRole("navigation", { name: "Sidebar" })).toBeNull();
+		lookup.answer(Effect.succeed(chatDetails(triager, chat)));
+		const sidebar = await screen.findByRole("navigation", { name: "Sidebar" });
+		within(sidebar).getByRole("navigation", { name: `${project.name}'s pages` });
 		await waitFor(() =>
 			expect(router.state.location.pathname).toBe(`/suga/projects/${project.slug}/${chat.id}`),
 		);
@@ -91,13 +102,21 @@ describe("a chat's address by its id alone", () => {
 		expect(screen.queryByText("Chat not found")).toBeNull();
 	});
 
-	it("shows chat not found when an old notification names an unavailable chat", async () => {
-		const chatId = "0199a3a0-0000-7000-8000-0000000c0001";
-		mount(`/suga/activity/launch/${chatId}`);
+	it.each(["Chat not found", "Could not load this chat"])(
+		"shows %s when a notification cannot open its chat",
+		async (title) => {
+			const chatId = "0199a3a0-0000-7000-8000-0000000c0001";
+			if (title === "Could not load this chat") {
+				client.api.chats.get.mockReturnValue(
+					Effect.fail(new InternalServerError({ message: userText`Unavailable` })),
+				);
+			}
+			mount(`/suga/activity/launch/${chatId}`);
 
-		await screen.findByText("Chat not found");
-		expect(client.api.chats.get).toHaveBeenCalledWith(
-			expect.objectContaining({ params: { chatId } }),
-		);
-	});
+			await screen.findByText(title);
+			expect(client.api.chats.get).toHaveBeenCalledWith(
+				expect.objectContaining({ params: { chatId } }),
+			);
+		},
+	);
 });

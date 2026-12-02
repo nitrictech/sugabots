@@ -50,14 +50,24 @@ describe("MemberAvatar", () => {
 		expect(screen.getByTitle("Juno").textContent).toBe("JU");
 	});
 
-	it("shows the Gravatar for the normalized email", async () => {
-		render(<MemberAvatar member={{ name: "Rowan Ellis", email: " ROWAN@Example.com" }} />);
-
-		await vi.waitFor(() =>
-			expect(screen.getByTitle("Rowan Ellis").querySelector("img")?.getAttribute("src")).toBe(
-				"https://gravatar.com/avatar/d9d745372fba31973b3ba22d208479cdbb4d80fe62434ab86e1e93fb87fefde0?s=128&d=404",
-			),
+	it("shows the normalized email's Gravatar only once the current image loads", () => {
+		const member = { name: "Rowan Ellis", email: " ROWAN@Example.com" };
+		const { rerender } = render(<MemberAvatar member={member} />);
+		const image = () => {
+			const img = screen.getByTitle(member.name).querySelector("img");
+			if (!img) throw new Error("Missing avatar image");
+			return img;
+		};
+		const gravatar = image();
+		expect(gravatar.src).toBe(
+			"https://gravatar.com/avatar/d9d745372fba31973b3ba22d208479cdbb4d80fe62434ab86e1e93fb87fefde0?s=128&d=404",
 		);
+		expect(gravatar.hidden).toBe(true);
+		fireEvent.load(gravatar);
+		expect(image().hidden).toBe(false);
+		rerender(<MemberAvatar member={{ ...member, image: "/photo.png" }} />);
+		rerender(<MemberAvatar member={member} />);
+		expect(image().hidden).toBe(true);
 	});
 
 	it("asks for the same Gravatar image for avatars up to 64 pixels", async () => {

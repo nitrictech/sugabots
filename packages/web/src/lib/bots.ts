@@ -76,11 +76,10 @@ export function findBot(bots: readonly Bot[] | undefined, address: string): Bot 
 /** The bot at `address`, once the roster has loaded. */
 export function useBotAtAddress(address: string): {
 	bot: Bot | undefined;
-	isPending: boolean;
 	error: unknown;
 } {
-	const { bots, isPending, error } = useBots();
-	return { bot: findBot(bots, address), isPending, error };
+	const { bots, error } = useBots();
+	return { bot: findBot(bots, address), error };
 }
 
 /** The bot with `botId`, or `undefined` until the roster has it. */
