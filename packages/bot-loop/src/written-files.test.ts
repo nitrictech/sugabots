@@ -18,7 +18,7 @@ import {
 } from "@sugabots/core/authentication/seed.test-support";
 import { aChatAwaitingReply } from "@sugabots/core/chats/turns/testing";
 import { Turns } from "@sugabots/core/chats/turns/turns";
-import { bot, file, membership, project, projectBot } from "@sugabots/core/database/schema";
+import { bot, chat, file, membership, project, projectBot } from "@sugabots/core/database/schema";
 import { closeDatabase, onDatabase, runOnPostgres } from "@sugabots/core/database/testing";
 import { Files } from "@sugabots/core/files/files";
 import { asMember } from "@sugabots/core/operations/chats/testing";
@@ -50,7 +50,7 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 	afterAll(closeDatabase);
 
 	const filesIn = (source: string) =>
-		onDatabase((db) => db.select().from(file).where(eq(file.chatId, source)));
+		onDatabase((db) => db.select().from(file).where(eq(file.createdInChatId, source)));
 
 	const makePersonalAssistant = () =>
 		onDatabase((db) =>
@@ -111,7 +111,7 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 			}),
 		).toEqual({ _tag: "Finished" });
 		const [made] = await filesIn(chatId);
-		expect(made).toMatchObject({ name: "Notes", currentVersion: 1 });
+		expect(made).toMatchObject({ title: "Notes", currentVersion: 1 });
 		expect(await callsOf(ran.turnId)).toMatchObject([
 			{
 				id: parked.id,
@@ -151,7 +151,7 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 		const [report] = await filesIn(runChat);
 		if (!report) throw new Error("The run did not write its report");
 		expect(report).toMatchObject({
-			name: "Weekly report",
+			title: "Weekly report",
 			currentVersion: 1,
 			createdByBotId: botId,
 		});
@@ -167,7 +167,7 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 	});
 
 	it.each(["github", "webhook"] as const)(
-		"identifies a page written in a %s run",
+		"identifies a page written in a %s run, once the run is gone too",
 		async (outsideRun) => {
 			const runChat = await queueRun(defaultProject, outsideRun);
 			const input = { kind: "html", title: "Report", content: "<p>Weekly report</p>" };
@@ -183,6 +183,9 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 			const files = chatsAs(adminId).files;
 			expect(await files.get(page.id)).toMatchObject({ ...input, outsideRun });
 			expect(await files.getVersion(page.id, 1)).toMatchObject({ ...input, outsideRun });
+
+			await onDatabase((db) => db.delete(chat).where(eq(chat.id, runChat)));
+			expect(await files.get(page.id)).toMatchObject({ ...input, chatId: null, outsideRun });
 		},
 	);
 

@@ -6,7 +6,7 @@ import { Files } from "../../files/files.ts";
 import { approvalRule, proveApproved } from "../../proofs/approved.ts";
 import { named } from "../../proofs/proof.ts";
 import { proveReachesChat } from "../../proofs/reaches-chat.ts";
-import { proveReachesWrittenFile } from "../../proofs/reaches-file.ts";
+import { proveReachesFile } from "../../proofs/reaches-file.ts";
 import { defineOperation } from "../operation.ts";
 
 export const listWritten = defineOperation(
@@ -51,7 +51,7 @@ export const readWritten = defineOperation(
 				input,
 				(principal, file, call, approvedInput) =>
 					Effect.gen(function* () {
-						const reach = yield* proveReachesWrittenFile(principal, file);
+						const reach = yield* proveReachesFile(principal, file);
 						const approved = yield* proveApproved(
 							principal,
 							call,

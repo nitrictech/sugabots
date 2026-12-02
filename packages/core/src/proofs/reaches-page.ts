@@ -2,14 +2,15 @@ import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { and, eq, gte } from "drizzle-orm";
 import { Clock, Effect } from "effect";
 import { query } from "../database/database.ts";
-import { file, placedChat } from "../database/schema.ts";
+import { file } from "../database/schema.ts";
 import type { Principal } from "../principal.ts";
 import { memberReaches, reachFacts } from "./facts.ts";
 import { defineProof, type Named, type Proof } from "./proof.ts";
 
 export interface ReachesPage<P, F> extends Proof<"ReachesPage", [P, F]> {
 	readonly file: Named<F, string>;
-	readonly chat: string;
+	/** The page's project. */
+	readonly project: string;
 	readonly version: number;
 }
 
@@ -25,9 +26,8 @@ export const proveReachesPage = <P, F>(principal: Named<P, Principal>, fileId: N
 
 		const [page] = yield* query((db) =>
 			db
-				.select({ chat: file.chatId, project: placedChat.projectId })
+				.select({ project: file.projectId })
 				.from(file)
-				.innerJoin(placedChat, eq(placedChat.id, file.chatId))
 				.where(
 					and(
 						eq(file.id, address.file),
@@ -36,7 +36,7 @@ export const proveReachesPage = <P, F>(principal: Named<P, Principal>, fileId: N
 					),
 				),
 		);
-		if (!page?.project) return yield* hidden;
+		if (!page) return yield* hidden;
 		const projectId = page.project;
 		const facts = yield* query((db) => reachFacts(db, projectId, { member: address.member }));
 		if (
@@ -48,7 +48,7 @@ export const proveReachesPage = <P, F>(principal: Named<P, Principal>, fileId: N
 		}
 		const proof: ReachesPage<P, F> = ReachesPageProof.prove([principal, fileId], {
 			file: fileId,
-			chat: page.chat,
+			project: projectId,
 			version: address.version,
 		});
 		return proof;

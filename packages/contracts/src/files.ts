@@ -28,8 +28,8 @@ export type FileAuthor = typeof fileAuthorSchema.Type;
 /** A file a bot wrote with its file tools, kept in versions. */
 const listedWrittenFileSchema = Schema.Struct({
 	id: uuidSchema,
-	/** The chat it was made in. */
-	chatId: uuidSchema,
+	/** The chat it was made in, or null once that chat is gone: the file stays in its project. */
+	chatId: Schema.NullOr(uuidSchema),
 	kind: writtenFileKindSchema,
 	title: Schema.String,
 	/** The number of the current version, counting from 1. */

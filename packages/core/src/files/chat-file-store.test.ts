@@ -12,10 +12,11 @@ import {
 	blob,
 	blobDeletion,
 	bot,
-	file,
+	chatFile,
 	message,
 	project,
 	toolCall,
+	toolCallLongResult,
 	turn,
 } from "../database/schema.ts";
 import {
@@ -175,9 +176,11 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 		await expect(
 			capped.write({ chatId, toolCallId: await aToolCall(chatId, botId), content }),
 		).rejects.toEqual(new ChatFileStore.FileTooLarge({ maxSize: 5 }));
-		expect(await onDatabase((db) => db.select().from(file).where(eq(file.chatId, chatId)))).toEqual(
-			[],
-		);
+		expect(
+			await onDatabase((db) =>
+				db.select().from(toolCallLongResult).where(eq(toolCallLongResult.chatId, chatId)),
+			),
+		).toEqual([]);
 	});
 
 	/** A message from `memberId` in `chatId`, that files can be attached to. */
@@ -303,9 +306,9 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 				content: text("too long"),
 			}),
 		).rejects.toEqual(new ChatFileStore.FileTooLarge({ maxSize: 4 }));
-		expect(await onDatabase((db) => db.select().from(file).where(eq(file.chatId, chatId)))).toEqual(
-			[],
-		);
+		expect(
+			await onDatabase((db) => db.select().from(chatFile).where(eq(chatFile.chatId, chatId))),
+		).toEqual([]);
 	});
 
 	it("refuses an upload past its uploader's unsent ones, counting only those", async () => {
@@ -352,7 +355,9 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 		const sent = await upload("sent.txt");
 		await send(chatId, memberId, [sent.id]);
 		const rows = () =>
-			onDatabase((db) => db.select({ id: file.id }).from(file).where(eq(file.chatId, chatId)));
+			onDatabase((db) =>
+				db.select({ id: chatFile.id }).from(chatFile).where(eq(chatFile.chatId, chatId)),
+			);
 
 		await files.removeUnsentAttachment({ chatId, uploaderId: other.memberId, fileId: kept.id });
 		await files.removeUnsentAttachment({ chatId, uploaderId: memberId, fileId: sent.id });
@@ -528,7 +533,16 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 		await files.removeUnsentAttachments(Duration.zero);
 
 		const left = await onDatabase((db) =>
-			db.select({ id: file.id }).from(file).where(eq(file.chatId, chatId)),
+			db
+				.select({ id: chatFile.id })
+				.from(chatFile)
+				.where(eq(chatFile.chatId, chatId))
+				.unionAll(
+					db
+						.select({ id: toolCallLongResult.id })
+						.from(toolCallLongResult)
+						.where(eq(toolCallLongResult.chatId, chatId)),
+				),
 		);
 		expect(left.map(({ id }) => id).sort()).toEqual([sent.id, result.id].sort());
 		expect((await blobsUnder()).sort()).toEqual(
@@ -588,7 +602,25 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 		);
 	});
 
-	it("deletes a chat's blobs once a cascade has deleted the chat", async () => {
+	it("deletes a long result's blob once its call is gone, as when its reply starts again", async () => {
+		const { chatId, botId } = await aChat();
+		const forgottenCallId = await aToolCall(chatId, botId);
+		await files.write({ chatId, toolCallId: forgottenCallId, content: text("gone with its call") });
+		const kept = await files.write({
+			chatId,
+			toolCallId: await aToolCall(chatId, botId),
+			content: text("kept with its call"),
+		});
+
+		await onDatabase((db) => db.delete(toolCall).where(eq(toolCall.id, forgottenCallId)));
+		await runOnPostgres(BlobDeletions.deleteQueued);
+
+		expect(await blobKeysUnder(BlobStore.key("chats", chatId))).toEqual([
+			BlobStore.key("chats", chatId, "files", kept.id),
+		]);
+	});
+
+	it("deletes a chat's blobs once a cascade has deleted the chat, queuing only its folder", async () => {
 		const { chatId, botId } = await aChat();
 		const written = await files.write({
 			chatId,
@@ -604,14 +636,19 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 		);
 		await onDatabase((db) => db.delete(bot).where(eq(bot.id, botId)));
 
-		expect(await onDatabase((db) => db.select().from(file).where(eq(file.id, written.id)))).toEqual(
-			[],
-		);
 		expect(
 			await onDatabase((db) =>
-				db.select().from(blobDeletion).where(eq(blobDeletion.prefix, folder)),
+				db.select().from(toolCallLongResult).where(eq(toolCallLongResult.id, written.id)),
 			),
-		).toHaveLength(1);
+		).toEqual([]);
+		expect(
+			await onDatabase((db) =>
+				db
+					.select({ prefix: blobDeletion.prefix })
+					.from(blobDeletion)
+					.where(like(blobDeletion.prefix, `${folder}%`)),
+			),
+		).toEqual([{ prefix: folder }]);
 		expect(await blobsUnder()).toHaveLength(1);
 
 		await runOnPostgres(BlobDeletions.deleteQueued);

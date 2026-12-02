@@ -4,7 +4,7 @@ import { type DomainError, userText } from "@sugabots/errors";
 import { and, eq, gte } from "drizzle-orm";
 import { Context, DateTime, Effect, ErrorReporter, Layer, Option, Schema } from "effect";
 import { query, serviceOperations } from "../database/database.ts";
-import { chat, file } from "../database/schema.ts";
+import { file, project } from "../database/schema.ts";
 import { FilePages } from "../files/pages.ts";
 import { authenticated, type PageAddress } from "../principal.ts";
 import { Secrets } from "../secrets/secrets.ts";
@@ -58,9 +58,9 @@ export const make = Effect.gen(function* () {
 					}
 					const [page] = yield* query((db) =>
 						db
-							.select({ workspace: chat.workspaceId })
+							.select({ workspace: project.workspaceId })
 							.from(file)
-							.innerJoin(chat, eq(chat.id, file.chatId))
+							.innerJoin(project, eq(project.id, file.projectId))
 							.where(
 								and(eq(file.id, fileId), eq(file.kind, "html"), gte(file.currentVersion, version)),
 							)

@@ -1,0 +1,1715 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "57a24c52-a79f-4373-971d-860b75fa84bd",
+  "prevIds": [
+    "50ca3386-862d-49fb-8f61-e05615ad2fe9"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "chat_file"
+      ],
+      "writes": [
+        "s|tbl|public.chat_file",
+        "n|tbl|public.chat_file",
+        "e|tbl|public.chat_file",
+        "n|rel|public.chat_file",
+        "n|type|public.chat_file",
+        "n|rel|public.chat_file_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "tool_call_long_result"
+      ],
+      "writes": [
+        "s|tbl|public.tool_call_long_result",
+        "n|tbl|public.tool_call_long_result",
+        "e|tbl|public.tool_call_long_result",
+        "n|rel|public.tool_call_long_result",
+        "n|type|public.tool_call_long_result",
+        "n|rel|public.tool_call_long_result_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "drop_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "file"
+      ],
+      "writes": [
+        "s|fk|public.file.file_thread_id_thread_id_fkey",
+        "n|fk|public.file.file_thread_id_thread_id_fkey",
+        "e|fk|public.file.file_thread_id_thread_id_fkey",
+        "n|con|public.file.file_thread_id_thread_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.file",
+        "n|sch|public",
+        "e|col|public.file.chat_id"
+      ]
+    },
+    {
+      "statementType": "drop_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "file"
+      ],
+      "writes": [
+        "s|fk|public.file.file_tool_call_id_tool_call_id_fkey",
+        "n|fk|public.file.file_tool_call_id_tool_call_id_fkey",
+        "e|fk|public.file.file_tool_call_id_tool_call_id_fkey",
+        "n|con|public.file.file_tool_call_id_tool_call_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.file",
+        "n|sch|public",
+        "e|col|public.file.tool_call_id"
+      ]
+    },
+    {
+      "statementType": "drop_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "file"
+      ],
+      "writes": [
+        "s|fk|public.file.file_uploader_id_user_id_fkey",
+        "n|fk|public.file.file_uploader_id_user_id_fkey",
+        "e|fk|public.file.file_uploader_id_user_id_fkey",
+        "n|con|public.file.file_uploader_id_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.file",
+        "n|sch|public",
+        "e|col|public.file.uploader_id"
+      ]
+    },
+    {
+      "statementType": "drop_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "file"
+      ],
+      "writes": [
+        "s|fk|public.file.file_message_id_message_id_fkey",
+        "n|fk|public.file.file_message_id_message_id_fkey",
+        "e|fk|public.file.file_message_id_message_id_fkey",
+        "n|con|public.file.file_message_id_message_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.file",
+        "n|sch|public",
+        "e|col|public.file.message_id"
+      ]
+    },
+    {
+      "statementType": "drop_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "file_version"
+      ],
+      "writes": [
+        "s|fk|public.file_version.file_version_file_fkey",
+        "n|fk|public.file_version.file_version_file_fkey",
+        "e|fk|public.file_version.file_version_file_fkey",
+        "n|con|public.file_version.file_version_file_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.file_version",
+        "n|sch|public",
+        "e|col|public.file_version.file_id",
+        "e|col|public.file_version.file_kind"
+      ]
+    },
+    {
+      "statementType": "drop_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "file"
+      ],
+      "writes": [
+        "s|ck|public.file.file_kind_valid",
+        "n|ck|public.file.file_kind_valid",
+        "e|ck|public.file.file_kind_valid",
+        "n|con|public.file.file_kind_valid"
+      ],
+      "reads": [
+        "n|tbl|public.file",
+        "n|sch|public",
+        "e|col|public.file.kind"
+      ]
+    },
+    {
+      "statementType": "drop_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "file"
+      ],
+      "writes": [
+        "s|ck|public.file.file_source_valid",
+        "n|ck|public.file.file_source_valid",
+        "e|ck|public.file.file_source_valid",
+        "n|con|public.file.file_source_valid"
+      ],
+      "reads": [
+        "n|tbl|public.file",
+        "n|sch|public",
+        "e|col|public.file.kind",
+        "e|col|public.file.name",
+        "e|col|public.file.content_type",
+        "e|col|public.file.size",
+        "e|col|public.file.tool_call_id",
+        "e|col|public.file.message_id",
+        "e|col|public.file.position",
+        "e|col|public.file.created_by_bot_id",
+        "e|col|public.file.current_version",
+        "e|col|public.file.uploader_id"
+      ]
+    },
+    {
+      "statementType": "drop_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "file_version"
+      ],
+      "writes": [
+        "s|ck|public.file_version.file_version_file_kind_valid",
+        "n|ck|public.file_version.file_version_file_kind_valid",
+        "e|ck|public.file_version.file_version_file_kind_valid",
+        "n|con|public.file_version.file_version_file_kind_valid"
+      ],
+      "reads": [
+        "n|tbl|public.file_version",
+        "n|sch|public",
+        "e|col|public.file_version.file_kind"
+      ]
+    },
+    {
+      "statementType": "drop_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "file",
+        "file_chat_updated_at_idx"
+      ],
+      "writes": [
+        "s|idx|public.file_chat_updated_at_idx",
+        "n|idx|public.file_chat_updated_at_idx",
+        "e|idx|public.file_chat_updated_at_idx",
+        "n|rel|public.file_chat_updated_at_idx"
+      ],
+      "reads": [
+        "e|tbl|public.file",
+        "n|sch|public",
+        "e|col|public.file.chat_id",
+        "e|col|public.file.updated_at"
+      ],
+      "sharedWrites": []
+    },
+    {
+      "statementType": "drop_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "file",
+        "file_message_idx"
+      ],
+      "writes": [
+        "s|idx|public.file_message_idx",
+        "n|idx|public.file_message_idx",
+        "e|idx|public.file_message_idx",
+        "n|rel|public.file_message_idx"
+      ],
+      "reads": [
+        "e|tbl|public.file",
+        "n|sch|public",
+        "e|col|public.file.message_id"
+      ],
+      "sharedWrites": []
+    },
+    {
+      "statementType": "drop_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "file",
+        "file_id_kind_idx"
+      ],
+      "writes": [
+        "s|idx|public.file_id_kind_idx",
+        "n|idx|public.file_id_kind_idx",
+        "e|idx|public.file_id_kind_idx",
+        "n|rel|public.file_id_kind_idx"
+      ],
+      "reads": [
+        "n|tbl|public.file",
+        "n|sch|public",
+        "e|col|public.file.id",
+        "e|col|public.file.kind"
+      ],
+      "sharedWrites": [
+        "e|uniqueness|public.file.id.kind"
+      ]
+    },
+    {
+      "statementType": "drop_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "file",
+        "file_message_name_trigram_idx"
+      ],
+      "writes": [
+        "s|idx|public.file_message_name_trigram_idx",
+        "n|idx|public.file_message_name_trigram_idx",
+        "e|idx|public.file_message_name_trigram_idx",
+        "n|rel|public.file_message_name_trigram_idx"
+      ],
+      "reads": [
+        "e|tbl|public.file",
+        "n|sch|public",
+        "e|col|public.file.name"
+      ],
+      "sharedWrites": []
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "file",
+        "project_id"
+      ],
+      "writes": [
+        "s|col|public.file.project_id",
+        "n|col|public.file.project_id",
+        "e|col|public.file.project_id"
+      ],
+      "reads": [
+        "n|tbl|public.file",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "file",
+        "created_in_chat_id"
+      ],
+      "writes": [
+        "s|col|public.file.created_in_chat_id",
+        "n|col|public.file.created_in_chat_id",
+        "e|col|public.file.created_in_chat_id"
+      ],
+      "reads": [
+        "n|tbl|public.file",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "file",
+        "title"
+      ],
+      "writes": [
+        "s|col|public.file.title",
+        "n|col|public.file.title",
+        "e|col|public.file.title"
+      ],
+      "reads": [
+        "n|tbl|public.file",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "file",
+        "outside_run"
+      ],
+      "writes": [
+        "s|col|public.file.outside_run",
+        "n|col|public.file.outside_run",
+        "e|col|public.file.outside_run"
+      ],
+      "reads": [
+        "n|tbl|public.file",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "drop_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "file",
+        "chat_id"
+      ],
+      "writes": [
+        "s|col|public.file.chat_id",
+        "n|col|public.file.chat_id",
+        "e|col|public.file.chat_id"
+      ],
+      "reads": [
+        "n|tbl|public.file",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "drop_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "file",
+        "name"
+      ],
+      "writes": [
+        "s|col|public.file.name",
+        "n|col|public.file.name",
+        "e|col|public.file.name"
+      ],
+      "reads": [
+        "n|tbl|public.file",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "drop_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "file",
+        "content_type"
+      ],
+      "writes": [
+        "s|col|public.file.content_type",
+        "n|col|public.file.content_type",
+        "e|col|public.file.content_type"
+      ],
+      "reads": [
+        "n|tbl|public.file",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "drop_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "file",
+        "size"
+      ],
+      "writes": [
+        "s|col|public.file.size",
+        "n|col|public.file.size",
+        "e|col|public.file.size"
+      ],
+      "reads": [
+        "n|tbl|public.file",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "drop_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "file",
+        "tool_call_id"
+      ],
+      "writes": [
+        "s|col|public.file.tool_call_id",
+        "n|col|public.file.tool_call_id",
+        "e|col|public.file.tool_call_id"
+      ],
+      "reads": [
+        "n|tbl|public.file",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "drop_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "file",
+        "uploader_id"
+      ],
+      "writes": [
+        "s|col|public.file.uploader_id",
+        "n|col|public.file.uploader_id",
+        "e|col|public.file.uploader_id"
+      ],
+      "reads": [
+        "n|tbl|public.file",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "drop_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "file",
+        "message_id"
+      ],
+      "writes": [
+        "s|col|public.file.message_id",
+        "n|col|public.file.message_id",
+        "e|col|public.file.message_id"
+      ],
+      "reads": [
+        "n|tbl|public.file",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "drop_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "file",
+        "position"
+      ],
+      "writes": [
+        "s|col|public.file.position",
+        "n|col|public.file.position",
+        "e|col|public.file.position"
+      ],
+      "reads": [
+        "n|tbl|public.file",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "drop_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "file_version",
+        "file_kind"
+      ],
+      "writes": [
+        "s|col|public.file_version.file_kind",
+        "n|col|public.file_version.file_kind",
+        "e|col|public.file_version.file_kind"
+      ],
+      "reads": [
+        "n|tbl|public.file_version",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "file",
+        "current_version"
+      ],
+      "writes": [
+        "s|colprop|public.file.current_version.notNull"
+      ],
+      "reads": [
+        "n|tbl|public.file",
+        "n|sch|public",
+        "n|col|public.file.current_version"
+      ],
+      "sqlHash": "80efd20fe1450125"
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "chat_file",
+        "chat_file_chat_updated_at_idx"
+      ],
+      "writes": [
+        "s|idx|public.chat_file_chat_updated_at_idx",
+        "n|idx|public.chat_file_chat_updated_at_idx",
+        "e|idx|public.chat_file_chat_updated_at_idx",
+        "n|rel|public.chat_file_chat_updated_at_idx"
+      ],
+      "reads": [
+        "n|tbl|public.chat_file",
+        "n|sch|public",
+        "n|col|public.chat_file.chat_id",
+        "n|col|public.chat_file.updated_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "chat_file",
+        "chat_file_message_idx"
+      ],
+      "writes": [
+        "s|idx|public.chat_file_message_idx",
+        "n|idx|public.chat_file_message_idx",
+        "e|idx|public.chat_file_message_idx",
+        "n|rel|public.chat_file_message_idx"
+      ],
+      "reads": [
+        "n|tbl|public.chat_file",
+        "n|sch|public",
+        "n|col|public.chat_file.message_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "chat_file",
+        "chat_file_name_trigram_idx"
+      ],
+      "writes": [
+        "s|idx|public.chat_file_name_trigram_idx",
+        "n|idx|public.chat_file_name_trigram_idx",
+        "e|idx|public.chat_file_name_trigram_idx",
+        "n|rel|public.chat_file_name_trigram_idx"
+      ],
+      "reads": [
+        "n|tbl|public.chat_file",
+        "n|sch|public",
+        "n|col|public.chat_file.name"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "file",
+        "file_project_updated_at_idx"
+      ],
+      "writes": [
+        "s|idx|public.file_project_updated_at_idx",
+        "n|idx|public.file_project_updated_at_idx",
+        "e|idx|public.file_project_updated_at_idx",
+        "n|rel|public.file_project_updated_at_idx"
+      ],
+      "reads": [
+        "n|tbl|public.file",
+        "n|sch|public",
+        "n|col|public.file.project_id",
+        "n|col|public.file.updated_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "file",
+        "file_created_in_chat_idx"
+      ],
+      "writes": [
+        "s|idx|public.file_created_in_chat_idx",
+        "n|idx|public.file_created_in_chat_idx",
+        "e|idx|public.file_created_in_chat_idx",
+        "n|rel|public.file_created_in_chat_idx"
+      ],
+      "reads": [
+        "n|tbl|public.file",
+        "n|sch|public",
+        "n|col|public.file.created_in_chat_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "tool_call_long_result",
+        "tool_call_long_result_chat_idx"
+      ],
+      "writes": [
+        "s|idx|public.tool_call_long_result_chat_idx",
+        "n|idx|public.tool_call_long_result_chat_idx",
+        "e|idx|public.tool_call_long_result_chat_idx",
+        "n|rel|public.tool_call_long_result_chat_idx"
+      ],
+      "reads": [
+        "n|tbl|public.tool_call_long_result",
+        "n|sch|public",
+        "n|col|public.tool_call_long_result.chat_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "tool_call_long_result",
+        "tool_call_long_result_tool_call_idx"
+      ],
+      "writes": [
+        "s|idx|public.tool_call_long_result_tool_call_idx",
+        "n|idx|public.tool_call_long_result_tool_call_idx",
+        "e|idx|public.tool_call_long_result_tool_call_idx",
+        "n|rel|public.tool_call_long_result_tool_call_idx"
+      ],
+      "reads": [
+        "n|tbl|public.tool_call_long_result",
+        "n|sch|public",
+        "n|col|public.tool_call_long_result.tool_call_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "chat_file"
+      ],
+      "writes": [
+        "s|fk|public.chat_file.chat_file_chat_id_chat_id_fkey",
+        "n|fk|public.chat_file.chat_file_chat_id_chat_id_fkey",
+        "e|fk|public.chat_file.chat_file_chat_id_chat_id_fkey",
+        "n|con|public.chat_file.chat_file_chat_id_chat_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.chat_file",
+        "n|sch|public",
+        "n|tbl|public.chat",
+        "n|sch|public",
+        "n|col|public.chat_file.chat_id",
+        "n|col|public.chat.id",
+        "e|uniqueness|public.chat.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "chat_file"
+      ],
+      "writes": [
+        "s|fk|public.chat_file.chat_file_uploader_id_member_id_fkey",
+        "n|fk|public.chat_file.chat_file_uploader_id_member_id_fkey",
+        "e|fk|public.chat_file.chat_file_uploader_id_member_id_fkey",
+        "n|con|public.chat_file.chat_file_uploader_id_member_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.chat_file",
+        "n|sch|public",
+        "n|tbl|public.member",
+        "n|sch|public",
+        "n|col|public.chat_file.uploader_id",
+        "n|col|public.member.id",
+        "e|uniqueness|public.member.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "chat_file"
+      ],
+      "writes": [
+        "s|fk|public.chat_file.chat_file_message_id_message_id_fkey",
+        "n|fk|public.chat_file.chat_file_message_id_message_id_fkey",
+        "e|fk|public.chat_file.chat_file_message_id_message_id_fkey",
+        "n|con|public.chat_file.chat_file_message_id_message_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.chat_file",
+        "n|sch|public",
+        "n|tbl|public.message",
+        "n|sch|public",
+        "n|col|public.chat_file.message_id",
+        "n|col|public.message.id",
+        "e|uniqueness|public.message.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "file"
+      ],
+      "writes": [
+        "s|fk|public.file.file_project_id_project_id_fkey",
+        "n|fk|public.file.file_project_id_project_id_fkey",
+        "e|fk|public.file.file_project_id_project_id_fkey",
+        "n|con|public.file.file_project_id_project_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.file",
+        "n|sch|public",
+        "n|tbl|public.project",
+        "n|sch|public",
+        "n|col|public.file.project_id",
+        "n|col|public.project.id",
+        "e|uniqueness|public.project.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "file"
+      ],
+      "writes": [
+        "s|fk|public.file.file_created_in_chat_id_chat_id_fkey",
+        "n|fk|public.file.file_created_in_chat_id_chat_id_fkey",
+        "e|fk|public.file.file_created_in_chat_id_chat_id_fkey",
+        "n|con|public.file.file_created_in_chat_id_chat_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.file",
+        "n|sch|public",
+        "n|tbl|public.chat",
+        "n|sch|public",
+        "n|col|public.file.created_in_chat_id",
+        "n|col|public.chat.id",
+        "e|uniqueness|public.chat.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "file_version"
+      ],
+      "writes": [
+        "s|fk|public.file_version.file_version_file_id_file_id_fkey",
+        "n|fk|public.file_version.file_version_file_id_file_id_fkey",
+        "e|fk|public.file_version.file_version_file_id_file_id_fkey",
+        "n|con|public.file_version.file_version_file_id_file_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.file_version",
+        "n|sch|public",
+        "n|tbl|public.file",
+        "n|sch|public",
+        "n|col|public.file_version.file_id",
+        "n|col|public.file.id",
+        "e|uniqueness|public.file.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "tool_call_long_result"
+      ],
+      "writes": [
+        "s|fk|public.tool_call_long_result.tool_call_long_result_chat_id_chat_id_fkey",
+        "n|fk|public.tool_call_long_result.tool_call_long_result_chat_id_chat_id_fkey",
+        "e|fk|public.tool_call_long_result.tool_call_long_result_chat_id_chat_id_fkey",
+        "n|con|public.tool_call_long_result.tool_call_long_result_chat_id_chat_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.tool_call_long_result",
+        "n|sch|public",
+        "n|tbl|public.chat",
+        "n|sch|public",
+        "n|col|public.tool_call_long_result.chat_id",
+        "n|col|public.chat.id",
+        "e|uniqueness|public.chat.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "tool_call_long_result"
+      ],
+      "writes": [
+        "s|fk|public.tool_call_long_result.tool_call_long_result_tool_call_id_tool_call_id_fkey",
+        "n|fk|public.tool_call_long_result.tool_call_long_result_tool_call_id_tool_call_id_fkey",
+        "e|fk|public.tool_call_long_result.tool_call_long_result_tool_call_id_tool_call_id_fkey",
+        "n|con|public.tool_call_long_result.tool_call_long_result_tool_call_id_tool_call_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.tool_call_long_result",
+        "n|sch|public",
+        "n|tbl|public.tool_call",
+        "n|sch|public",
+        "n|col|public.tool_call_long_result.tool_call_id",
+        "n|col|public.tool_call.id",
+        "e|uniqueness|public.tool_call.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "chat_file",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "tool_call_long_result",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_file",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "uuidv7()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_file",
+        "name": "chat_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_file",
+        "name": "kind",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_file",
+        "name": "name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_file",
+        "name": "content_type",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_file",
+        "name": "size",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_file",
+        "name": "uploader_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_file",
+        "name": "message_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_file",
+        "name": "position",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_file",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_file",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "file",
+        "name": "project_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "file",
+        "name": "created_in_chat_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "file",
+        "name": "title",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "file",
+        "name": "outside_run",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "tool_call_long_result",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "uuidv7()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "tool_call_long_result",
+        "name": "chat_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "tool_call_long_result",
+        "name": "tool_call_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "tool_call_long_result",
+        "name": "content_type",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "tool_call_long_result",
+        "name": "size",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "tool_call_long_result",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_file",
+        "name": "chat_file_chat_updated_at_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "chat_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "updated_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_file",
+        "name": "chat_file_message_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "message_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_file",
+        "name": "chat_file_name_trigram_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "name",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": {
+              "name": "gin_trgm_ops",
+              "default": false
+            }
+          }
+        ],
+        "isUnique": false,
+        "where": "\"message_id\" is not null",
+        "with": "",
+        "method": "gin",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "file",
+        "name": "file_project_updated_at_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "project_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "updated_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "file",
+        "name": "file_created_in_chat_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "created_in_chat_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "tool_call_long_result",
+        "name": "tool_call_long_result_chat_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "chat_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "tool_call_long_result",
+        "name": "tool_call_long_result_tool_call_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "tool_call_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_file",
+        "name": "chat_file_chat_id_chat_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "chat_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "chat",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_file",
+        "name": "chat_file_uploader_id_member_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "uploader_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "member",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_file",
+        "name": "chat_file_message_id_message_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "message_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "message",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "file",
+        "name": "file_project_id_project_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "project_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "project",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "file",
+        "name": "file_created_in_chat_id_chat_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "created_in_chat_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "chat",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "file_version",
+        "name": "file_version_file_id_file_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "file_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "file",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "tool_call_long_result",
+        "name": "tool_call_long_result_chat_id_chat_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "chat_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "chat",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "tool_call_long_result",
+        "name": "tool_call_long_result_tool_call_id_tool_call_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "tool_call_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "tool_call",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_file",
+        "name": "chat_file_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "tool_call_long_result",
+        "name": "tool_call_long_result_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_file",
+        "name": "chat_file_kind_valid",
+        "value": "\"kind\" in ('attachment', 'bot_attachment')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_file",
+        "name": "chat_file_source_valid",
+        "value": "case \"kind\"\n\t\t\t\twhen 'attachment' then (\"message_id\" is null) = (\"position\" is null)\n\t\t\t\telse \"uploader_id\" is null and \"message_id\" is not null\n\t\t\t\t\tand \"position\" is not null\n\t\t\tend",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"file\",\"chat_id\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"file\",\"name\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"file\",\"content_type\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"file\",\"size\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"file\",\"tool_call_id\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"file\",\"uploader_id\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"file\",\"message_id\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"file\",\"position\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"file_version\",\"file_kind\"]"
+    },
+    {
+      "op": "drop",
+      "key": "indexes\u0000[\"public\",\"file_chat_updated_at_idx\"]"
+    },
+    {
+      "op": "drop",
+      "key": "indexes\u0000[\"public\",\"file_message_idx\"]"
+    },
+    {
+      "op": "drop",
+      "key": "indexes\u0000[\"public\",\"file_id_kind_idx\"]"
+    },
+    {
+      "op": "drop",
+      "key": "indexes\u0000[\"public\",\"file_message_name_trigram_idx\"]"
+    },
+    {
+      "op": "drop",
+      "key": "fks\u0000[\"public\",\"file\",\"file_thread_id_thread_id_fkey\"]"
+    },
+    {
+      "op": "drop",
+      "key": "fks\u0000[\"public\",\"file\",\"file_tool_call_id_tool_call_id_fkey\"]"
+    },
+    {
+      "op": "drop",
+      "key": "fks\u0000[\"public\",\"file\",\"file_uploader_id_user_id_fkey\"]"
+    },
+    {
+      "op": "drop",
+      "key": "fks\u0000[\"public\",\"file\",\"file_message_id_message_id_fkey\"]"
+    },
+    {
+      "op": "drop",
+      "key": "fks\u0000[\"public\",\"file_version\",\"file_version_file_fkey\"]"
+    },
+    {
+      "op": "drop",
+      "key": "checks\u0000[\"public\",\"file\",\"file_kind_valid\"]"
+    },
+    {
+      "op": "drop",
+      "key": "checks\u0000[\"public\",\"file\",\"file_source_valid\"]"
+    },
+    {
+      "op": "drop",
+      "key": "checks\u0000[\"public\",\"file_version\",\"file_version_file_kind_valid\"]"
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"file\",\"current_version\"]",
+      "set": {
+        "notNull": true
+      }
+    }
+  ]
+}

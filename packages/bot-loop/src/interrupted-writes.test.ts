@@ -183,9 +183,9 @@ describe.skipIf(!process.env.DATABASE_URL)("a tool's writes after an interrupt",
 				),
 			),
 		).rejects.toMatchObject(refusedAsEnded);
-		expect(await onDatabase((db) => db.select().from(file).where(eq(file.chatId, chatId)))).toEqual(
-			[],
-		);
+		expect(
+			await onDatabase((db) => db.select().from(file).where(eq(file.createdInChatId, chatId))),
+		).toEqual([]);
 	});
 
 	it("calls no connector tool", async () => {

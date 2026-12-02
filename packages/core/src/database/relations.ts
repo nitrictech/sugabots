@@ -48,7 +48,7 @@ export const relations = defineRelations(schema, (r) => ({
 		authorBot: r.one.bot({ from: r.message.authorBotId, to: r.bot.id }),
 		turn: r.one.turn({ from: r.message.turnId, to: r.turn.id }),
 		toolCalls: r.many.toolCall({ from: r.message.id, to: r.toolCall.messageId }),
-		files: r.many.file({ from: r.message.id, to: r.file.messageId }),
+		files: r.many.chatFile({ from: r.message.id, to: r.chatFile.messageId }),
 		automationRun: r.one.automationRun({
 			from: r.message.runId,
 			to: r.automationRun.id,

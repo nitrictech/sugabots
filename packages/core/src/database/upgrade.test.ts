@@ -1593,9 +1593,10 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 		it("keeps written files from a folded collaboration and a hostless personal chat", async () => {
 			const { collaboration, personal } = migrationScale.files;
 			expect(
-				await upgraded.rows(`select id, chat_id from file where id = any($1) order by id`, [
-					[collaboration.fileId, personal.fileId],
-				]),
+				await upgraded.rows(
+					`select id, created_in_chat_id as chat_id from file where id = any($1) order by id`,
+					[[collaboration.fileId, personal.fileId]],
+				),
 			).toEqual([
 				{ id: collaboration.fileId, chat_id: legacy.threads.trip },
 				{ id: personal.fileId, chat_id: migrationScale.hostlessPersonalChat },
@@ -1753,7 +1754,9 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 				await upgraded.rows(
 					`select id from chat where id = any($1)
 					 union all select chat_id from message where chat_id = any($1)
-					 union all select chat_id from file where chat_id = any($1)
+					 union all select created_in_chat_id from file where created_in_chat_id = any($1)
+					 union all select chat_id from chat_file where chat_id = any($1)
+					 union all select chat_id from tool_call_long_result where chat_id = any($1)
 					 union all select chat_id from read_cursor where chat_id = any($1)`,
 					[directMessages],
 				),
@@ -1817,7 +1820,9 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 
 		it("serves every file's bytes from where the file is read now", async () => {
 			const files = await upgraded.rows<{ id: string; chat_id: string }>(
-				`select id, chat_id from file`,
+				`select id, created_in_chat_id as chat_id from file
+				 union all select id, chat_id from chat_file
+				 union all select id, chat_id from tool_call_long_result`,
 			);
 			const chatOf = new Map(files.map(({ id, chat_id }) => [id, chat_id]));
 

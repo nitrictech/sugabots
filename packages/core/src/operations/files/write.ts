@@ -7,7 +7,7 @@ import { proveCanChangeFile } from "../../proofs/can-change-file.ts";
 import { proveCanChangeChat } from "../../proofs/project-permissions.ts";
 import { named } from "../../proofs/proof.ts";
 import { proveReachesChat } from "../../proofs/reaches-chat.ts";
-import { proveReachesWrittenFile } from "../../proofs/reaches-file.ts";
+import { proveReachesFile } from "../../proofs/reaches-file.ts";
 import { defineOperation } from "../operation.ts";
 
 export const write = defineOperation(filesContracts["files.write"], (principal, input, call) =>
@@ -43,7 +43,7 @@ export const write = defineOperation(filesContracts["files.write"], (principal, 
 			(principal, chat, file, call, approvedInput) =>
 				Effect.gen(function* () {
 					const working = yield* proveReachesChat(principal, chat);
-					const reach = yield* proveReachesWrittenFile(principal, file);
+					const reach = yield* proveReachesFile(principal, file);
 					const canChange = yield* proveCanChangeFile(working, reach);
 					const approved = yield* proveApproved(principal, call, rule, approvedInput, file);
 					return yield* files.replace(canChange, approved);
@@ -66,7 +66,7 @@ export const edit = defineOperation(filesContracts["files.edit"], (principal, in
 			(principal, chat, file, call, approvedInput) =>
 				Effect.gen(function* () {
 					const working = yield* proveReachesChat(principal, chat);
-					const reach = yield* proveReachesWrittenFile(principal, file);
+					const reach = yield* proveReachesFile(principal, file);
 					const canChange = yield* proveCanChangeFile(working, reach);
 					const approved = yield* proveApproved(
 						principal,

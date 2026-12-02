@@ -7,7 +7,7 @@ import {
 	seedProjectChat,
 	seedTurnAnswering,
 } from "../../authentication/seed.test-support.ts";
-import { file, message, toolCall } from "../../database/schema.ts";
+import { chatFile, message, toolCall } from "../../database/schema.ts";
 import { closeDatabase, onDatabase } from "../../database/testing.ts";
 import type { Principal } from "../../principal.ts";
 import {
@@ -55,7 +55,7 @@ describe("attachments and approvals in a chat", () => {
 	it("hides a file in another chat and a missing file when reading or removing attachments", async () => {
 		const [elsewhere] = await onDatabase((db) =>
 			db
-				.insert(file)
+				.insert(chatFile)
 				.values({
 					chatId: a.otherChat,
 					kind: "attachment",
@@ -64,7 +64,7 @@ describe("attachments and approvals in a chat", () => {
 					contentType: "text/plain",
 					size: 5,
 				})
-				.returning({ id: file.id }),
+				.returning({ id: chatFile.id }),
 		);
 		if (!elsewhere) throw new Error("Expected a file in the other chat");
 		for (const fileId of [elsewhere.id, crypto.randomUUID()]) {
@@ -113,7 +113,7 @@ describe("attachments and approvals in a chat", () => {
 		});
 		const messageId = await seedMessage(chatId, { member: a.ed });
 		await onDatabase((db) =>
-			db.update(file).set({ messageId, position: 0 }).where(eq(file.id, uploaded.id)),
+			db.update(chatFile).set({ messageId, position: 0 }).where(eq(chatFile.id, uploaded.id)),
 		);
 
 		const address = { chatId, fileId: uploaded.id };

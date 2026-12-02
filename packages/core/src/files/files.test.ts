@@ -16,6 +16,7 @@ import {
 	blob,
 	blobDeletion,
 	bot,
+	chat,
 	file,
 	fileVersion,
 	message,
@@ -515,6 +516,20 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 		});
 	});
 
+	it("keeps a file in its project once the chat it was made in is gone", async () => {
+		const made = await seed({ kind: "markdown", title: "Plan", content: "# Plan" });
+
+		await onDatabase((db) => db.delete(chat).where(eq(chat.id, by.chatId)));
+
+		expect(await filesAs(editorId).get(made.id)).toMatchObject({ chatId: null, content: "# Plan" });
+		expect((await filesAs(editorId).listInProject(projectId)).map(({ id }) => id)).toEqual([
+			made.id,
+		]);
+		await expect(filesAs(outsiderId).get(made.id)).rejects.toMatchObject({
+			_tag: "ResourceHidden",
+		});
+	});
+
 	it("lets an admin delete a project's file with its versions, and refuses its members", async () => {
 		const made = await seed({ kind: "markdown", title: "Draft", content: "# One" });
 		await (
@@ -653,7 +668,8 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 
 		const listed = await filesAs(editorId).listInProject(projectId);
 
-		expect(listed.map(({ id }) => id).sort()).toEqual([written.id, sent.id, chart.id].sort());
+		// Newest change first: the chart was attached last, and the brief was attached after the file was written.
+		expect(listed.map(({ id }) => id)).toEqual([chart.id, sent.id, written.id]);
 		expect(listed.find(({ id }) => id === sent.id)).toMatchObject({
 			kind: "attachment",
 			name: "brief.txt",
@@ -712,7 +728,7 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 
 		expect(written._tag).toBe("Failure");
 		expect(
-			await onDatabase((db) => db.select({ id: file.id }).from(file).where(eq(file.name, title))),
+			await onDatabase((db) => db.select({ id: file.id }).from(file).where(eq(file.title, title))),
 		).toEqual([]);
 	});
 
@@ -741,11 +757,11 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 			).map(({ key }) => key);
 		const before = new Set(await writtenKeys());
 
-		// Its chat is gone, so the version can't be recorded.
+		// Its bot is gone, so the file can't be recorded.
 		const refused = await runOnPostgres(
 			Effect.exit(
 				Files.seedWrittenFile(
-					{ ...by, chatId: crypto.randomUUID() },
+					{ ...by, botId: crypto.randomUUID() },
 					{ kind: "markdown", title: "Lost", content: "# Lost" },
 				).pipe(Effect.provide(deletesFailing)),
 			),

@@ -21,7 +21,7 @@ import type { CanTakePart } from "../../proofs/project-permissions.ts";
 import type { Named } from "../../proofs/proof.ts";
 import type {
 	OwnsUnsentAttachment,
-	ReachesFile,
+	ReachesChatFile,
 	ReachesMessageFile,
 } from "../../proofs/reaches-file.ts";
 import { modelAcceptsImages } from "../../providers/model-providers/model-provider-reads.ts";
@@ -68,7 +68,7 @@ export interface Interface {
 		reach: ReachesMessageFile<P, F>,
 	) => Effect.Effect<ChatFileStore.StoredFile, ChatFileNotFound>;
 	readonly readForTurn: <P, F, X>(
-		reach: ReachesFile<P, F>,
+		reach: ReachesChatFile<P, F>,
 		approved: Approved<P, X, [F], "chats.readChatFile">,
 	) => Effect.Effect<OutputOf<"chats.readChatFile">, ResourceHidden>;
 }
