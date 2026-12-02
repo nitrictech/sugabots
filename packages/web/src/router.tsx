@@ -94,7 +94,7 @@ import { workspaceSetupRoute } from "./routes/workspace-setup.tsx";
  *   /$workspace/approvals    every approval across the workspace
  *   /$workspace/approvals/$call   one of them in full, by its tool call's id
  *   /$workspace/projects     every project the member is in or could join
- *   /$workspace/projects/$project   a project, which opens its newest chat, or a new one; on a phone, its sidebar
+ *   /$workspace/projects/$project   a project, starting a chat with its lead bot; on a phone, its sidebar
  *   /$workspace/projects/$project/new   starting a chat from its first message
  *   /$workspace/projects/$project/$chat   one of its chats
  *   /$workspace/projects/$project/files[/$file]   the files made in it
@@ -197,7 +197,7 @@ function isOwnerPath(pathname: string): boolean {
  *
  * Whether the rail was showing is judged by the page the last navigation went
  * to, not the one the router last finished on: a page that sends on to
- * another as it opens, as a project's opens its newest chat, is still opening
+ * another as it opens, as a chat's address by its id does, is still opening
  * when it does, so judged by the page before, it would start a second `rail`
  * transition that cuts the first short.
  */

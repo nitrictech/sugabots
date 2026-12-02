@@ -37,7 +37,7 @@ export function botsLink() {
 	return linkOptions({ from: "/$workspace", to: "./bots" });
 }
 
-/** A project, which opens its newest chat, or says it has none yet. */
+/** A project's own page: on a phone, its chats and pages; on a wider screen, starting a chat with its lead bot. */
 export function projectLink(project: ProjectRef) {
 	return linkOptions({
 		from: "/$workspace",
