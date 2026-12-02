@@ -1,4 +1,4 @@
-import type { ProjectChat } from "@sugabots/contracts";
+import type { ProjectChat, Run } from "@sugabots/contracts";
 import { listedChat } from "@sugabots/contracts/testing";
 import { HttpResponse, http } from "msw";
 import { expect, within } from "storybook/test";
@@ -76,6 +76,62 @@ export const Sorted = meta.story({
 		await expect(canvas.queryByRole("link", resolvedLink)).toBeNull();
 		await userEvent.click(resolved);
 		await expect(canvas.getByRole("link", resolvedLink)).toBeInTheDocument();
+	},
+});
+
+/** A run of Growth Desk's automation, as the runs list has it, ended `state`. */
+function runOf(id: string, state: Run["state"], posted: boolean, at: string): Run {
+	return {
+		id: `0199a3a0-0000-7000-8000-00000000f0${id}`,
+		automationId: "0199a3a0-0000-7000-8000-00000000f000",
+		workspaceId: storyWorkspace.id,
+		botId: growthDesk.id,
+		chatId: `0199a3a0-0000-7000-8000-00000000f1${id}`,
+		rootChatId: "0199a3a0-0000-7000-8000-00000000f100",
+		automationName: `Run ${id}`,
+		instructions: "Check overnight outbound mail.",
+		trigger: { kind: "routine", scheduledAt: at, acceptedAt: at },
+		state,
+		error: state === "failed" ? "Gmail refused the connection." : null,
+		posted,
+		acceptedAt: at,
+		startedAt: at,
+		finishedAt: state === "running" ? null : at,
+	};
+}
+
+/**
+ * Runs lists each run on one line under its automation's name: a run that
+ * succeeded shows only when, and one still running or that failed says so in
+ * its time's place.
+ */
+export const Runs = meta.story({
+	beforeEach({ msw }) {
+		msw.use(
+			http.get(chatsOfGrowthDesk, () => HttpResponse.json({ chats: [], automations: [] })),
+			http.get(`${API}/projects/${growthDesk.defaultProjectId}/runs`, () =>
+				HttpResponse.json({
+					items: [
+						runOf("01", "running", false, "2026-09-18T08:00:00.000Z"),
+						runOf("02", "failed", false, "2026-09-18T07:00:00.000Z"),
+						runOf("03", "completed", true, "2026-09-18T06:00:00.000Z"),
+						runOf("04", "completed", false, "2026-09-17T06:00:00.000Z"),
+					],
+					nextCursor: null,
+				}),
+			),
+			...appHandlers(),
+		);
+	},
+	play: async ({ canvas }) => {
+		const row = async (id: string) => canvas.findByRole("link", { name: new RegExp(`^Run ${id}`) });
+		await expect(await row("01")).toHaveTextContent(/Running$/);
+		await expect(await row("02")).toHaveTextContent(/Failed$/);
+		for (const succeeded of ["03", "04"]) {
+			const link = await row(succeeded);
+			await expect(link).not.toHaveTextContent(/Succeeded|Automation run/);
+			await expect(link.querySelector("time")).not.toBeNull();
+		}
 	},
 });
 
