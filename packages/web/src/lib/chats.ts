@@ -18,7 +18,6 @@ import {
 	type Project,
 	type StartedChat,
 } from "@sugabots/contracts";
-import { isApiFailure } from "@sugabots/sdk";
 import {
 	type InfiniteData,
 	infiniteQueryOptions,
@@ -36,7 +35,6 @@ import { useEffect, useEffectEvent, useRef } from "react";
 import { v4 as uuidv4 } from "uuid";
 import { client } from "@/api.ts";
 import { pollWhileAutomationsRun, useAutomationActions } from "@/lib/automations.ts";
-import { useBots } from "@/lib/bots.ts";
 import { chatQuery } from "@/lib/chat-query.ts";
 import { findProject, useProjects } from "@/lib/projects.ts";
 import type { ResourceOwner } from "@/lib/resource-owner.tsx";
@@ -372,35 +370,6 @@ function useChatInProject(
 		inProject,
 		isPending: list.isPending || (list.isSuccess && !listed && unlisted.isPending),
 		error: list.error ?? unlisted.error,
-	};
-}
-
-/**
- * Where any chat `chatId` is, read from the chat
- * itself: in a project, or a bot's. For a page whose address names only
- * the chat.
- */
-export function useAnyChatLocation(chatId: string): {
-	found: ChatLocation | undefined;
-	destinationChatId: string | null;
-	isPending: boolean;
-	error: unknown;
-} {
-	const projects = useProjects();
-	const roster = useBots();
-	const opened = useQuery(chatQuery(chatId));
-	const details = opened.isSuccess ? opened.data.chat : undefined;
-	const chatMissing = isApiFailure(opened.error) && opened.error._tag === "NotFound";
-	const project = details?.projectId
-		? projects.data?.find((one) => one.id === details.projectId)
-		: undefined;
-	const bot = details?.botId ? roster.bots?.find((one) => one.id === details.botId) : undefined;
-	const found: ChatLocation | undefined = project ? { project } : bot ? { bot } : undefined;
-	return {
-		found,
-		destinationChatId: details?.kind === "run" ? details.rootChatId : chatId,
-		isPending: opened.isPending || projects.isPending || roster.isPending,
-		error: chatMissing ? null : (opened.error ?? projects.error ?? roster.error),
 	};
 }
 

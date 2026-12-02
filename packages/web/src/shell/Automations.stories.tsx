@@ -358,7 +358,10 @@ export const List = meta.story({
 	render: () => <StoryApp path={`/${storyWorkspace.slug}/bots/${growthDesk.handle}/automations`} />,
 	play: async ({ canvas, userEvent }) => {
 		const outboundRow = await canvas.findByRole("link", { name: /^Overnight outbound/ });
-		await expect(outboundRow).toHaveAccessibleDescription(outboundAutomation.instructions);
+		// The row arrives with the bot's chats; the instructions that describe it can come after.
+		await waitFor(() =>
+			expect(outboundRow).toHaveAccessibleDescription(outboundAutomation.instructions),
+		);
 		await expect(outboundRow).toHaveTextContent("On");
 		await expect(outboundRow).toHaveTextContent(outboundError);
 		const renewalsRow = canvas.getByRole("link", { name: /^Renewal reminders/ });

@@ -53,12 +53,14 @@ describe("the workspace's stream", () => {
 		const updates = controlledEventStream();
 		client.events.workspace.mockReturnValue(updates.stream);
 		mount("/suga/projects");
-		await screen.findByRole("button", { name: "New project" });
+		await screen.findAllByRole("button", { name: "New project" });
 
 		demotedToViewer();
 		updates.emit(streamEvent("reach.changed", { about: { kind: "membership", memberId: sam.id } }));
 
-		await waitFor(() => expect(screen.queryByRole("button", { name: "New project" })).toBeNull());
+		await waitFor(() =>
+			expect(screen.queryAllByRole("button", { name: "New project" })).toHaveLength(0),
+		);
 	});
 
 	it.each(["ready", "reset"] as const)(
@@ -67,7 +69,7 @@ describe("the workspace's stream", () => {
 			const updates = controlledEventStream();
 			client.events.workspace.mockReturnValue(updates.stream);
 			mount("/suga/projects");
-			await screen.findByRole("button", { name: "New project" });
+			await screen.findAllByRole("button", { name: "New project" });
 
 			const [listed] = projects;
 			if (!listed) throw new Error("The fixtures have no project");
@@ -83,7 +85,9 @@ describe("the workspace's stream", () => {
 			updates.emit(streamEvent(restart));
 
 			await waitFor(() => expect(screen.getAllByText("Made while away").length).toBeGreaterThan(0));
-			await waitFor(() => expect(screen.queryByRole("button", { name: "New project" })).toBeNull());
+			await waitFor(() =>
+				expect(screen.queryAllByRole("button", { name: "New project" })).toHaveLength(0),
+			);
 		},
 	);
 	/** The workspace's stream, which the server ends for good with `refuse`. */
@@ -126,7 +130,7 @@ describe("the workspace's stream", () => {
 	it("asks again which workspaces and projects the member reaches once it says they reach it no more", async () => {
 		const refuse = refusableWorkspaceStream();
 		mount("/suga/projects");
-		await screen.findByRole("button", { name: "New project" });
+		await screen.findAllByRole("button", { name: "New project" });
 		const asked = {
 			workspaces: client.api.workspaces.list.mock.calls.length,
 			projects: client.api.projects.list.mock.calls.length,
@@ -146,7 +150,7 @@ describe("the workspace's stream", () => {
 		const refuse = refusableWorkspaceStream();
 		const refresh = vi.fn(async () => {});
 		mount("/suga/projects", { refresh });
-		await screen.findByRole("button", { name: "New project" });
+		await screen.findAllByRole("button", { name: "New project" });
 
 		refuse(new Unauthorized({ message: userText`Invalid or expired session` }));
 

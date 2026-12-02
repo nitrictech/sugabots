@@ -65,8 +65,8 @@ const SIDEBAR_RUN_COUNT = 30;
  * The latest runs of a project's automations, newest first, read again while
  * one of them is queued or running.
  */
-export function useProjectRuns(projectId: string): Run[] {
-	const result = useQuery({
+export function useProjectRuns(projectId: string) {
+	return useQuery({
 		queryKey: [AUTOMATIONS_KEY, "project-runs", projectId],
 		queryFn: ({ signal }) =>
 			Effect.runPromise(
@@ -77,8 +77,8 @@ export function useProjectRuns(projectId: string): Run[] {
 				{ signal },
 			),
 		refetchInterval: pollWhileRunning,
+		select: (page) => page.items,
 	});
-	return result.data?.items ?? [];
 }
 
 /**

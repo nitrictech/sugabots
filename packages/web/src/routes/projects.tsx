@@ -14,11 +14,11 @@ import { EmptyState } from "@/ui/empty-state.tsx";
 import {
 	ChatPage,
 	ChatScreen,
-	preloadChatScreenForWideLayout,
+	NewChatPage,
+	preloadChatScreensForWideLayout,
 	RoutedChat,
 	type SearchChange,
 } from "./chat.tsx";
-import { lazyNamed } from "./lazy-screen.tsx";
 import { useProjectRouteOwner } from "./owner.ts";
 import {
 	type ChatSearch,
@@ -28,8 +28,6 @@ import {
 	validateFileSearch,
 } from "./search.ts";
 import { shellRoute } from "./workspace.tsx";
-
-const NewChatPage = lazyNamed(() => import("@/screens/NewChatPage.tsx"), "NewChatPage");
 
 /** Every project the member is in or could join, and making another. */
 export const projectsRoute = createRoute({
@@ -45,16 +43,15 @@ export const projectsRoute = createRoute({
 export const projectRoute = createRoute({
 	getParentRoute: () => shellRoute,
 	path: "/projects/$project",
-	loader: preloadChatScreenForWideLayout,
+	loader: preloadChatScreensForWideLayout,
 	component: ProjectRoute,
 });
 
 /** A project's page beside the sidebar. */
 function ProjectRoute() {
 	const { project: slug } = projectRoute.useParams();
-	const { data: projects, isPending, error } = useProjects();
+	const { data: projects, error } = useProjects();
 	const project = findProject(projects, slug);
-	if (isPending) return <Panes>{null}</Panes>;
 	if (!project) return <OwnerNotFound kind="project" error={error} />;
 	// A public project the member isn't in, opened by its address: what it is, and Join.
 	if (!project.isMember) {

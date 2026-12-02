@@ -1,4 +1,4 @@
-import { createContext, use, useEffect, useState } from "react";
+import { createContext, use, useCallback, useLayoutEffect, useState } from "react";
 
 const STORAGE_KEY = "sugabots-sidebar-hidden";
 
@@ -27,6 +27,10 @@ export const SidebarHidingProvider = SidebarHidingContext.Provider;
 export function useSidebarHidingState(): SidebarHiding {
 	const [hidden, setHidden] = useState(storedHidden);
 	const [chatsShowing, setChatsShowing] = useState(0);
+	const showingChat = useCallback(() => {
+		setChatsShowing((count) => count + 1);
+		return () => setChatsShowing((count) => count - 1);
+	}, []);
 	const choose = (next: boolean) => {
 		setHidden(next);
 		try {
@@ -40,10 +44,7 @@ export function useSidebarHidingState(): SidebarHiding {
 		toggle: () => choose(!hidden),
 		hide: () => choose(true),
 		chatShowing: chatsShowing > 0,
-		showingChat: () => {
-			setChatsShowing((count) => count + 1);
-			return () => setChatsShowing((count) => count - 1);
-		},
+		showingChat,
 	};
 }
 
@@ -53,9 +54,8 @@ export function useSidebarHidingState(): SidebarHiding {
  */
 export function useSidebarHiddenBesideChat(): boolean {
 	const hiding = use(SidebarHidingContext);
-	// Once for as long as the header is up: `showingChat` only counts, so the first one stands for every later one.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: see above.
-	useEffect(() => hiding?.showingChat(), []);
+	const showingChat = hiding?.showingChat;
+	useLayoutEffect(() => showingChat?.(), [showingChat]);
 	return hiding?.hidden ?? false;
 }
 

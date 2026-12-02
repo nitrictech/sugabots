@@ -71,6 +71,8 @@ export function OwnerWork({
 	const searching = search.trim() !== "";
 	// The run its feed is open at, marked in the list.
 	const runInView = useSearch({ strict: false, select: (params) => params.runChat });
+	// Nothing until the chats are in, rather than No chats yet, or runs the chats would push down.
+	if (work.chatsPending) return <div className="flex min-h-0 flex-1 flex-col" />;
 	const { chats, runs } = work;
 	const open = chats
 		.filter((row) => row.chat.resolvedAt === null && chatMatches(row, search))
@@ -81,7 +83,11 @@ export function OwnerWork({
 		.filter((row) => row.chat.resolvedAt !== null && chatMatches(row, search))
 		.toSorted((a, b) => lastMovedAt(b) - lastMovedAt(a));
 	const nothing =
-		!work.chatsFailed && open.length === 0 && shownRuns.length === 0 && resolved.length === 0;
+		!work.chatsFailed &&
+		!work.runsPending &&
+		open.length === 0 &&
+		shownRuns.length === 0 &&
+		resolved.length === 0;
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
 			<div className={cn("flex flex-col gap-3", className)}>
@@ -264,8 +270,10 @@ export function useOwnerWork(owner: ResourceOwner): OwnerWorkList {
 	);
 	return {
 		chats: list.data?.chats ?? [],
+		chatsPending: list.isPending,
 		chatsFailed: list.isError,
-		runs,
+		runs: runs.data ?? [],
+		runsPending: runs.isPending,
 		automationFailing,
 	};
 }
@@ -273,8 +281,11 @@ export function useOwnerWork(owner: ResourceOwner): OwnerWorkList {
 /** What `useOwnerWork` reads for a bot or a project. */
 type OwnerWorkList = {
 	chats: readonly ListedChat[];
+	/** Whether the chats have yet to load; `chats` is empty until they have. */
+	chatsPending: boolean;
 	chatsFailed: boolean;
 	runs: Run[];
+	runsPending: boolean;
 	automationFailing: boolean;
 };
 
