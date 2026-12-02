@@ -64,7 +64,8 @@ ALTER TABLE "file" DROP COLUMN "position";--> statement-breakpoint
 ALTER TABLE "file" RENAME COLUMN "name" TO "title";--> statement-breakpoint
 ALTER TABLE "file" ALTER COLUMN "title" SET NOT NULL;--> statement-breakpoint
 ALTER TABLE "file" ALTER COLUMN "current_version" SET NOT NULL;--> statement-breakpoint
-ALTER TABLE "file" DROP CONSTRAINT "file_kind_valid", ADD CONSTRAINT "file_kind_valid" CHECK ("kind" in ('markdown', 'html'));--> statement-breakpoint
+-- What a file's kind may be is `writtenFileKindSchema`'s to say, so a new kind needs no migration.
+ALTER TABLE "file" DROP CONSTRAINT "file_kind_valid";--> statement-breakpoint
 -- A file is its chat's project's: an automation's, for its feed and runs. Bots
 -- write files only in chats with a project, never in a system bot's.
 ALTER TABLE "file" ADD COLUMN "project_id" uuid;--> statement-breakpoint

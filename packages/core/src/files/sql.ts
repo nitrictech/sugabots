@@ -31,6 +31,10 @@ export const file = pgTable(
 		createdInChatId: uuid("created_in_chat_id").references(() => chat.id, {
 			onDelete: "set null",
 		}),
+		/**
+		 * Checked by `writtenFileKindSchema` where files are written rather than
+		 * by the database, so a new kind needs no migration.
+		 */
 		kind: text("kind").$type<WrittenFileKind>().notNull(),
 		title: text("title").notNull(),
 		/** Kept unset when the bot goes, so the file survives it. */
@@ -51,7 +55,6 @@ export const file = pgTable(
 	(table) => [
 		index("file_project_updated_at_idx").on(table.projectId, table.updatedAt),
 		index("file_created_in_chat_idx").on(table.createdInChatId),
-		check("file_kind_valid", sql`${table.kind} in ('markdown', 'html')`),
 		check("file_outside_run_valid", sql`${table.outsideRun} in ('github', 'webhook')`),
 	],
 );

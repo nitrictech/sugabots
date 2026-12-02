@@ -2,7 +2,7 @@
   "type": "diff",
   "version": "9",
   "dialect": "postgres",
-  "id": "1876cb66-5e03-4c92-8ce9-d233cf7c1405",
+  "id": "687a33f2-290c-4c79-9bdf-d59f22f428d7",
   "prevIds": [
     "50ca3386-862d-49fb-8f61-e05615ad2fe9"
   ],
@@ -139,6 +139,25 @@
         "n|sch|public",
         "e|col|public.file_version.file_id",
         "e|col|public.file_version.file_kind"
+      ]
+    },
+    {
+      "statementType": "drop_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "file"
+      ],
+      "writes": [
+        "s|ck|public.file.file_kind_valid",
+        "n|ck|public.file.file_kind_valid",
+        "e|ck|public.file.file_kind_valid",
+        "n|con|public.file.file_kind_valid"
+      ],
+      "reads": [
+        "n|tbl|public.file",
+        "n|sch|public",
+        "e|col|public.file.kind"
       ]
     },
     {
@@ -872,24 +891,6 @@
         "n|sch|public",
         "n|col|public.file.outside_run"
       ]
-    },
-    {
-      "statementType": "alter_check",
-      "statementTarget": [
-        "table",
-        "public",
-        "file"
-      ],
-      "writes": [
-        "s|ck|public.file.file_kind_valid"
-      ],
-      "reads": [
-        "n|tbl|public.file",
-        "n|sch|public",
-        "n|col|public.file.kind",
-        "e|col|public.file.kind"
-      ],
-      "sqlHash": "ea40e4e916d13ed5"
     }
   ],
   "deltas": [
@@ -1722,6 +1723,10 @@
     },
     {
       "op": "drop",
+      "key": "checks\u0000[\"public\",\"file\",\"file_kind_valid\"]"
+    },
+    {
+      "op": "drop",
       "key": "checks\u0000[\"public\",\"file\",\"file_source_valid\"]"
     },
     {
@@ -1733,13 +1738,6 @@
       "key": "columns\u0000[\"public\",\"file\",\"current_version\"]",
       "set": {
         "notNull": true
-      }
-    },
-    {
-      "op": "alter",
-      "key": "checks\u0000[\"public\",\"file\",\"file_kind_valid\"]",
-      "set": {
-        "value": "\"kind\" in ('markdown', 'html')"
       }
     }
   ]
