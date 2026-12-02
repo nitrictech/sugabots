@@ -17,8 +17,8 @@ interface WrittenFileKindView {
 	/** What it is called beside its title, such as "Document". */
 	label: string;
 	Icon: LucideIcon;
-	/** How Download saves it: as `type`, ending in `.extension`, holding `contentOf` its content. */
-	file: { extension: string; type: string; contentOf: (content: string) => string };
+	/** How Download saves it: as `type`, ending in `.extension`, holding `formatContent` its content. */
+	file: { extension: string; type: string; formatContent: (content: string) => string };
 	/** A preview of its content, version `at`, on a card among the messages; `undefined` while it loads. */
 	Inline: (props: InlineProps) => ReactNode;
 	/** Its content, version `at`, opened large. */
@@ -75,7 +75,7 @@ export const FILE_KINDS: Record<WrittenFileKind, WrittenFileKindView> = {
 	markdown: {
 		label: FILE_KIND_LABELS.markdown,
 		Icon: FileText,
-		file: { ...FILE_KIND_DOWNLOADS.markdown, contentOf: (content) => content },
+		file: { ...FILE_KIND_DOWNLOADS.markdown, formatContent: (content) => content },
 		Inline: DocumentPreview,
 		Full: DocumentFull,
 	},
@@ -90,7 +90,7 @@ export const FILE_KINDS: Record<WrittenFileKind, WrittenFileKindView> = {
 		label: FILE_KIND_LABELS.html,
 		Icon: PanelsTopLeft,
 		// Opened from disk, the page still can't reach the network, as in the app's frame.
-		file: { ...FILE_KIND_DOWNLOADS.html, contentOf: withContentPolicy },
+		file: { ...FILE_KIND_DOWNLOADS.html, formatContent: withContentPolicy },
 		Inline: PagePreview,
 		Full: ({ title, content, at }) => (
 			<div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border">
@@ -101,7 +101,7 @@ export const FILE_KINDS: Record<WrittenFileKind, WrittenFileKindView> = {
 };
 
 /** How tall a card's preview stands, whatever it shows, so every card keeps one shape. */
-const PREVIEW_HEIGHT = { className: "h-42", px: 168 } as const;
+const PREVIEW_HEIGHT = { className: "h-44", px: 176 } as const;
 
 /*
  * A deck is drawn by the editor's libraries, which a chat showing no deck

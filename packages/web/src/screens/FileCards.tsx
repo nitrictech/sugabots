@@ -88,7 +88,7 @@ function FileCard({
 }
 
 /** How wide every card stands, whatever it shows. */
-const CARD_WIDTH = "max-w-115";
+const CARD_WIDTH = "max-w-md";
 
 /**
  * A file among the messages: a preview of its content on top, as its kind

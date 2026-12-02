@@ -867,7 +867,7 @@ export const InlineFailed = meta.story({
 export const LineOnly = meta.story({
 	args: { onOpen: fn() },
 	render: ({ onOpen }) => (
-		<div className="w-full max-w-155 p-6 pl-12.5">
+		<div className="w-full max-w-xl p-6 pl-12">
 			<FileCardView
 				file={asWritten(plan)}
 				botName={writer.name}
@@ -980,7 +980,7 @@ const tallPage = `<!doctype html><html><body style="padding: 16px">${Array.from(
 export const InlinePageTall = meta.story({
 	args: { onOpen: fn() },
 	render: ({ onOpen }) => (
-		<div className="w-full max-w-155 p-6 pl-12.5">
+		<div className="w-full max-w-xl p-6 pl-12">
 			<FileCardView
 				file={asWritten(dashboard, "Every deal")}
 				botName={writer.name}
