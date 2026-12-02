@@ -456,7 +456,7 @@ export function ChatComposer({
 						aria-label={interrupt.label}
 						disabled={interrupt.pending}
 						onClick={interrupt.onInterrupt}
-						className="focus-ring order-4 ml-auto grid size-8 shrink-0 place-items-center rounded-lg bg-destructive text-destructive-foreground transition-opacity hover:opacity-90 disabled:opacity-60 max-md:order-3 max-md:size-9 max-md:rounded-full motion-safe:animate-rise"
+						className="focus-ring order-4 ml-auto grid size-8 shrink-0 place-items-center rounded-full bg-destructive text-destructive-foreground transition-opacity hover:opacity-90 disabled:opacity-60 max-md:order-3 max-md:size-9 motion-safe:animate-rise"
 					>
 						<Square size={11} strokeWidth={0} fill="currentColor" className="max-md:size-3" />
 					</button>
@@ -466,7 +466,7 @@ export function ChatComposer({
 						type="submit"
 						aria-label={submitLabel}
 						disabled={!!held || sending || !canSend(value, attachedFiles)}
-						className="focus-ring order-4 ml-auto grid size-8 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground transition-colors hover:bg-primary-hover disabled:bg-chip-strong max-md:order-3 max-md:size-9 max-md:rounded-full motion-safe:animate-rise"
+						className="focus-ring order-4 ml-auto grid size-8 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground transition-colors hover:bg-primary-hover disabled:bg-chip-strong max-md:order-3 max-md:size-9 motion-safe:animate-rise"
 					>
 						<ArrowUp size={16} strokeWidth={2.25} className="max-md:size-5" />
 					</button>
