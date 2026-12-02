@@ -1,4 +1,4 @@
-import type { WrittenFileKind } from "@sugabots/contracts";
+import type { WrittenFile, WrittenFileKind } from "@sugabots/contracts";
 import { sql } from "drizzle-orm";
 import { check, index, integer, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { chat, message, toolCall } from "../chats/sql.ts";
@@ -39,6 +39,12 @@ export const file = pgTable(
 		}),
 		/** The number of its latest version, counting from 1. */
 		currentVersion: integer("current_version").notNull(),
+		/**
+		 * The outside event that started the run it was made in, if one did,
+		 * which members are told of before its page loads. Kept here, as the
+		 * run may go before the file does.
+		 */
+		outsideRun: text("outside_run").$type<NonNullable<WrittenFile["outsideRun"]>>(),
 		createdAt: stamp("created_at"),
 		updatedAt: updatedStamp("updated_at"),
 	},
@@ -46,6 +52,7 @@ export const file = pgTable(
 		index("file_project_updated_at_idx").on(table.projectId, table.updatedAt),
 		index("file_created_in_chat_idx").on(table.createdInChatId),
 		check("file_kind_valid", sql`${table.kind} in ('markdown', 'html')`),
+		check("file_outside_run_valid", sql`${table.outsideRun} in ('github', 'webhook')`),
 	],
 );
 

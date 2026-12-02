@@ -71,6 +71,14 @@ ALTER TABLE "file" ADD COLUMN "project_id" uuid;--> statement-breakpoint
 UPDATE "file" SET "project_id" = "placed_chat"."project_id"
 FROM "placed_chat" WHERE "placed_chat"."id" = "file"."chat_id";--> statement-breakpoint
 ALTER TABLE "file" ALTER COLUMN "project_id" SET NOT NULL;--> statement-breakpoint
+-- What started the run a file was made in was read through its chat, which
+-- may now go first, so the file keeps it.
+ALTER TABLE "file" ADD COLUMN "outside_run" text;--> statement-breakpoint
+UPDATE "file" SET "outside_run" = "run"."trigger_kind"
+FROM "run"
+WHERE "run"."chat_id" = "file"."chat_id"
+	AND "run"."trigger_kind" IN ('github', 'webhook');--> statement-breakpoint
+ALTER TABLE "file" ADD CONSTRAINT "file_outside_run_valid" CHECK ("outside_run" in ('github', 'webhook'));--> statement-breakpoint
 -- Its chat is now only where it was made: the file outlives it.
 ALTER TABLE "file" DROP CONSTRAINT "file_chat_id_chat_id_fkey";--> statement-breakpoint
 DROP INDEX "file_chat_updated_at_idx";--> statement-breakpoint

@@ -2,7 +2,7 @@
   "type": "diff",
   "version": "9",
   "dialect": "postgres",
-  "id": "65fe418b-3cf4-4edd-a928-1977acdc06c7",
+  "id": "1876cb66-5e03-4c92-8ce9-d233cf7c1405",
   "prevIds": [
     "50ca3386-862d-49fb-8f61-e05615ad2fe9"
   ],
@@ -324,6 +324,24 @@
         "s|col|public.file.title",
         "n|col|public.file.title",
         "e|col|public.file.title"
+      ],
+      "reads": [
+        "n|tbl|public.file",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "file",
+        "outside_run"
+      ],
+      "writes": [
+        "s|col|public.file.outside_run",
+        "n|col|public.file.outside_run",
+        "e|col|public.file.outside_run"
       ],
       "reads": [
         "n|tbl|public.file",
@@ -837,6 +855,25 @@
       ]
     },
     {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "file"
+      ],
+      "writes": [
+        "s|ck|public.file.file_outside_run_valid",
+        "n|ck|public.file.file_outside_run_valid",
+        "e|ck|public.file.file_outside_run_valid",
+        "n|con|public.file.file_outside_run_valid"
+      ],
+      "reads": [
+        "n|tbl|public.file",
+        "n|sch|public",
+        "n|col|public.file.outside_run"
+      ]
+    },
+    {
       "statementType": "alter_check",
       "statementTarget": [
         "table",
@@ -1091,6 +1128,22 @@
         "type": "text",
         "typeSchema": null,
         "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "file",
+        "name": "outside_run",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
         "dimensions": 0,
         "default": null,
         "generated": null,
@@ -1582,6 +1635,16 @@
         "table": "chat_file",
         "name": "chat_file_source_valid",
         "value": "case \"kind\"\n\t\t\t\twhen 'attachment' then (\"message_id\" is null) = (\"position\" is null)\n\t\t\t\telse \"uploader_id\" is null and \"message_id\" is not null\n\t\t\t\t\tand \"position\" is not null\n\t\t\tend",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "file",
+        "name": "file_outside_run_valid",
+        "value": "\"outside_run\" in ('github', 'webhook')",
         "entityType": "checks"
       }
     },

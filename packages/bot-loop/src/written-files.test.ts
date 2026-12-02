@@ -18,7 +18,7 @@ import {
 } from "@sugabots/core/authentication/seed.test-support";
 import { aChatAwaitingReply } from "@sugabots/core/chats/turns/testing";
 import { Turns } from "@sugabots/core/chats/turns/turns";
-import { bot, file, membership, project, projectBot } from "@sugabots/core/database/schema";
+import { bot, chat, file, membership, project, projectBot } from "@sugabots/core/database/schema";
 import { closeDatabase, onDatabase, runOnPostgres } from "@sugabots/core/database/testing";
 import { Files } from "@sugabots/core/files/files";
 import { asMember } from "@sugabots/core/operations/chats/testing";
@@ -167,7 +167,7 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 	});
 
 	it.each(["github", "webhook"] as const)(
-		"identifies a page written in a %s run",
+		"identifies a page written in a %s run, once the run is gone too",
 		async (outsideRun) => {
 			const runChat = await queueRun(defaultProject, outsideRun);
 			const input = { kind: "html", title: "Report", content: "<p>Weekly report</p>" };
@@ -183,6 +183,9 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 			const files = chatsAs(adminId).files;
 			expect(await files.get(page.id)).toMatchObject({ ...input, outsideRun });
 			expect(await files.getVersion(page.id, 1)).toMatchObject({ ...input, outsideRun });
+
+			await onDatabase((db) => db.delete(chat).where(eq(chat.id, runChat)));
+			expect(await files.get(page.id)).toMatchObject({ ...input, chatId: null, outsideRun });
 		},
 	);
 

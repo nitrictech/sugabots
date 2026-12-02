@@ -437,6 +437,7 @@ const createWrittenFile = (
 			recordFileWrite(
 				writer,
 				Effect.gen(function* () {
+					const outsideRun = yield* outsideRunIn(by.chatId);
 					const row = yield* query((db) =>
 						db
 							.insert(file)
@@ -448,6 +449,7 @@ const createWrittenFile = (
 								title: input.title,
 								currentVersion: 1,
 								createdByBotId: by.botId,
+								outsideRun,
 							})
 							.returning(),
 					).pipe(Effect.flatMap(writtenRow("file")));
@@ -530,8 +532,25 @@ export function versionKey(fileId: string, versionId: string): BlobStore.Key {
 interface FoundFile {
 	file: FileRow;
 	creator: FileAuthor;
-	outsideRun?: WrittenFile["outsideRun"];
 }
+
+/**
+ * The outside event that started the run whose chat is `chatId`, if it is
+ * one: a file written there is marked with it for good, as a run writes only
+ * in its own chat.
+ */
+const outsideRunIn = (chatId: string) =>
+	Effect.map(
+		query((db) =>
+			db
+				.select({ triggerKind: automationRun.triggerKind })
+				.from(automationRun)
+				.where(eq(automationRun.chatId, chatId))
+				.limit(1),
+		),
+		([run]) =>
+			run?.triggerKind === "github" || run?.triggerKind === "webhook" ? run.triggerKind : null,
+	);
 
 const authorOf = (row: Pick<BotRow, "id" | "name"> | null): FileAuthor =>
 	row ? { botId: row.id, name: row.name } : null;
@@ -551,9 +570,7 @@ const writtenFileWhere = (
 			return options.lock ? select.for("update", { of: file }) : select;
 		});
 		if (!row) return undefined;
-		const outsideRun =
-			row.triggerKind === "github" || row.triggerKind === "webhook" ? row.triggerKind : undefined;
-		return { file: row.file, creator: authorOf(row.creator), outsideRun };
+		return { file: row.file, creator: authorOf(row.creator) };
 	});
 
 const requireWrittenFile = (fileId: string, projectId: string, lock = false) =>
@@ -564,16 +581,11 @@ const requireWrittenFile = (fileId: string, projectId: string, lock = false) =>
 		),
 	);
 
-/** Files with the bot that made each, and the run each was made in if any, for a scope to narrow. */
+/** Files with the bot that made each, for a scope to narrow. */
 const writtenFilesWithCreator = (db: Executor) =>
 	db
-		.select({
-			file,
-			creator: { id: bot.id, name: bot.name },
-			triggerKind: automationRun.triggerKind,
-		})
+		.select({ file, creator: { id: bot.id, name: bot.name } })
 		.from(file)
-		.leftJoin(automationRun, eq(automationRun.chatId, file.createdInChatId))
 		.leftJoin(bot, eq(bot.id, file.createdByBotId));
 
 const listedWrittenFilesWhere = (scope: SQL) =>
@@ -714,7 +726,7 @@ const toWrittenFile = (
 	content: string,
 ): WrittenFile => ({
 	...toListedWrittenFile(found.file, found.creator),
-	...(found.outsideRun && { outsideRun: found.outsideRun }),
+	...(found.file.outsideRun && { outsideRun: found.file.outsideRun }),
 	content,
 	shownVersion: toListedFileVersion(version, author),
 });
