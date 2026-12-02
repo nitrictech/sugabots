@@ -108,3 +108,22 @@ BEGIN
 	RETURN NULL;
 END;
 $$;
+--> statement-breakpoint
+-- A long result's row goes with its call, as when its reply starts again or
+-- the bot stays silent, and nothing names its blob after that. One deleted
+-- with its chat is left to `chat_blob_deletion`, which queues the whole folder.
+CREATE FUNCTION queue_deleted_tool_call_long_result_blobs() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+	INSERT INTO "blob_deletion" ("prefix")
+	SELECT 'chats/' || "chat_id"::text || '/files/' || "id"::text
+	FROM deleted_results
+	WHERE EXISTS (SELECT 1 FROM "chat" WHERE "chat"."id" = deleted_results."chat_id");
+	RETURN NULL;
+END;
+$$;
+--> statement-breakpoint
+CREATE TRIGGER tool_call_long_result_blob_deletion
+AFTER DELETE ON "tool_call_long_result"
+REFERENCING OLD TABLE AS deleted_results
+FOR EACH STATEMENT EXECUTE FUNCTION queue_deleted_tool_call_long_result_blobs();

@@ -643,7 +643,9 @@ export class TooManyReplyFiles
 
 /**
  * Under the chat's folder, `chats/<chatId>`, which the
- * `chat_blob_deletion` trigger queues for deletion with the chat.
+ * `chat_blob_deletion` trigger queues for deletion with the chat. A tool
+ * call's long result is queued on its own when its call goes first (the
+ * `tool_call_long_result_blob_deletion` trigger).
  */
 export function fileKey(chatId: string, fileId: string): BlobStore.Key {
 	return BlobStore.key("chats", chatId, "files", fileId);

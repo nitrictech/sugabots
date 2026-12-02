@@ -602,7 +602,25 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 		);
 	});
 
-	it("deletes a chat's blobs once a cascade has deleted the chat", async () => {
+	it("deletes a long result's blob once its call is gone, as when its reply starts again", async () => {
+		const { chatId, botId } = await aChat();
+		const forgottenCallId = await aToolCall(chatId, botId);
+		await files.write({ chatId, toolCallId: forgottenCallId, content: text("gone with its call") });
+		const kept = await files.write({
+			chatId,
+			toolCallId: await aToolCall(chatId, botId),
+			content: text("kept with its call"),
+		});
+
+		await onDatabase((db) => db.delete(toolCall).where(eq(toolCall.id, forgottenCallId)));
+		await runOnPostgres(BlobDeletions.deleteQueued);
+
+		expect(await blobKeysUnder(BlobStore.key("chats", chatId))).toEqual([
+			BlobStore.key("chats", chatId, "files", kept.id),
+		]);
+	});
+
+	it("deletes a chat's blobs once a cascade has deleted the chat, queuing only its folder", async () => {
 		const { chatId, botId } = await aChat();
 		const written = await files.write({
 			chatId,
@@ -625,9 +643,12 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 		).toEqual([]);
 		expect(
 			await onDatabase((db) =>
-				db.select().from(blobDeletion).where(eq(blobDeletion.prefix, folder)),
+				db
+					.select({ prefix: blobDeletion.prefix })
+					.from(blobDeletion)
+					.where(like(blobDeletion.prefix, `${folder}%`)),
 			),
-		).toHaveLength(1);
+		).toEqual([{ prefix: folder }]);
 		expect(await blobsUnder()).toHaveLength(1);
 
 		await runOnPostgres(BlobDeletions.deleteQueued);

@@ -149,8 +149,9 @@ export const unsentAttachment = sql`(${chatFile.kind} = 'attachment' and ${chatF
  * its chat's folder (see `chat-file-store.ts`) for the bot to read on: only
  * such results are here, while every call's result is in `tool_call.output`.
  * One too large to keep keeps only its start. Its row goes with its call, as
- * when the reply that made the call starts again; its blob stays until the
- * chat's folder goes.
+ * when the reply that made the call starts again or the bot stays silent, and
+ * the `tool_call_long_result_blob_deletion` trigger then queues its blob for
+ * deletion, or leaves it to the chat's folder when the chat goes too.
  */
 export const toolCallLongResult = pgTable(
 	"tool_call_long_result",
