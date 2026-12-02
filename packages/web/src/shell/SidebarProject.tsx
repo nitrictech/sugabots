@@ -98,6 +98,25 @@ export function PrivateMark() {
 	);
 }
 
+export function JoinProjectIcon({ size }: { size: number }) {
+	return (
+		<svg
+			aria-hidden
+			width={size}
+			height={size}
+			viewBox="0 0 28 28"
+			fill="none"
+			stroke="currentColor"
+			strokeWidth="1.5"
+			strokeLinecap="round"
+			className="shrink-0"
+		>
+			<path d="M8 12h12 M8 16h12 M12 7l-2 14 M18 7l-2 14" />
+			<path d="M20 5h6 M23 2v6" />
+		</svg>
+	);
+}
+
 type ProjectMarkSource = Pick<Project, "name" | "color">;
 
 /** How large a project's mark is drawn, from smallest to largest. */

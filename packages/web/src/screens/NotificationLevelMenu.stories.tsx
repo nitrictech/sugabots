@@ -17,8 +17,10 @@ if (!bot || !project) throw new Error("The story app has no bot or project");
  */
 async function openMenuOf(row: Element) {
 	await waitFor(async () => {
-		await userEvent.pointer({ keys: "[MouseRight]", target: row });
-		await waitFor(() => expect(screen.getByRole("menu")).toBeVisible());
+		if (!screen.queryByRole("menu")) {
+			await userEvent.pointer({ keys: "[MouseRight]", target: row });
+		}
+		await expect(screen.getByRole("menu")).toBeVisible();
 	});
 }
 
