@@ -111,7 +111,7 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 			}),
 		).toEqual({ _tag: "Finished" });
 		const [made] = await filesIn(chatId);
-		expect(made).toMatchObject({ name: "Notes", currentVersion: 1 });
+		expect(made).toMatchObject({ title: "Notes", currentVersion: 1 });
 		expect(await callsOf(ran.turnId)).toMatchObject([
 			{
 				id: parked.id,
@@ -151,7 +151,7 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 		const [report] = await filesIn(runChat);
 		if (!report) throw new Error("The run did not write its report");
 		expect(report).toMatchObject({
-			name: "Weekly report",
+			title: "Weekly report",
 			currentVersion: 1,
 			createdByBotId: botId,
 		});

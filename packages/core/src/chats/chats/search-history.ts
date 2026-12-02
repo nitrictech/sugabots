@@ -6,7 +6,7 @@ import { type Database, type Executor, query } from "../../database/database.ts"
 import {
 	bot,
 	chatCompaction,
-	file,
+	chatFile,
 	type MessageRow,
 	member,
 	message,
@@ -180,7 +180,9 @@ function wordMatch(words: string) {
 			? and(...patterns.map((pattern) => ilike(message.content, pattern)))
 			: undefined;
 	const fileName =
-		patterns.length > 0 ? and(...patterns.map((pattern) => ilike(file.name, pattern))) : undefined;
+		patterns.length > 0
+			? and(...patterns.map((pattern) => ilike(chatFile.name, pattern)))
+			: undefined;
 	const rank = sql`greatest(
 		ts_rank(to_tsvector('english', ${message.content}), websearch_to_tsquery('english', ${words})),
 		ts_rank(to_tsvector('simple', ${message.content}), websearch_to_tsquery('simple', ${words}))
@@ -195,9 +197,9 @@ function wordMatch(words: string) {
 function matchInChat(db: Executor, match: ReturnType<typeof wordMatch>) {
 	if (!match.fileName) return match.text;
 	const named = db
-		.select({ id: file.id })
-		.from(file)
-		.where(and(eq(file.messageId, message.id), match.fileName));
+		.select({ id: chatFile.id })
+		.from(chatFile)
+		.where(and(eq(chatFile.messageId, message.id), match.fileName));
 	return or(match.text, sql`exists (${named})`);
 }
 
@@ -210,7 +212,7 @@ function matchAcrossChats(
 	const named = db
 		.select({ id: message.id })
 		.from(message)
-		.innerJoin(file, eq(file.messageId, message.id))
+		.innerJoin(chatFile, eq(chatFile.messageId, message.id))
 		.where(and(eligibleMessage, match.fileName));
 	return text.union(named);
 }

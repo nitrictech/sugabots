@@ -24,8 +24,7 @@ import {
 	ResourceHidden,
 } from "@sugabots/contracts/errors/proofs";
 import type { InputOf } from "@sugabots/contracts/operations";
-import { and, desc, eq, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { and, desc, eq, type SQL } from "drizzle-orm";
 import { Context, Effect, Layer, Stream } from "effect";
 import { BlobStore } from "../blob-store/blob-store.ts";
 import { BlobDeletions } from "../blob-store/deletions.ts";
@@ -48,6 +47,8 @@ import {
 	automationRun,
 	type BotRow,
 	bot,
+	type ChatFileRow,
+	chatFile,
 	type FileRow,
 	type FileVersionRow,
 	file,
@@ -55,7 +56,6 @@ import {
 	member,
 	message,
 	placedChat,
-	WRITTEN_FILE_KINDS,
 } from "../database/schema.ts";
 import { Ids, isUuid } from "../ids/ids.ts";
 import type { BotPrincipal } from "../principal.ts";
@@ -70,19 +70,19 @@ import type { ReachesProject } from "../proofs/reaches-project.ts";
 import { processLayer, Tier } from "../tiers.ts";
 
 /**
- * Reading files, for operations that have proved their principal reaches
- * them. A file is reached through the chat it was uploaded or made in: a
- * project's by the members in the project, a bot's by whoever reaches the
- * bot. One made in an automation's run belongs to the automation's feed,
- * which lists the run. Only a file a bot wrote is read here, with its
- * versions; a file on a message is read through its chat (see
- * `chats/chats/chat-files.ts`). Deleting a written file takes managing the
- * chats of its project.
+ * The files bots write in versions, for operations that have proved their
+ * principal reaches them, and a project's list of files, which also lists
+ * those attached to messages in its chats. A written file is reached through
+ * the chat it was made in: a project's by the members in the project, a bot's
+ * by whoever reaches the bot. One made in an automation's run belongs to the
+ * automation's feed, which lists the run. A file on a message is read through
+ * its chat (see `chats/chats/chat-files.ts`). Deleting a written file takes
+ * managing the chats of its project.
  */
 export interface Interface {
 	/**
-	 * The files uploaded or made in the chats of the project `reach` is
-	 * about, and what was opened from them, newest change first.
+	 * The files bots wrote in the project `reach` is about, and those attached
+	 * to messages in its chats, newest change first.
 	 */
 	readonly listInProject: <P, J>(reach: ReachesProject<P, J>) => Effect.Effect<ListedFile[]>;
 	/** The written file `reach` is about, at its current version. */
@@ -173,7 +173,7 @@ export const make = Effect.gen(function* () {
 		);
 
 	const appendVersion = (
-		before: WrittenFileRow,
+		before: FileRow,
 		writer: FileWriter,
 		change: { baseVersion: number; content: string; title?: string },
 	) =>
@@ -188,16 +188,16 @@ export const make = Effect.gen(function* () {
 							.update(file)
 							.set({
 								currentVersion: number,
-								...(change.title !== undefined && { name: change.title }),
+								...(change.title !== undefined && { title: change.title }),
 							})
 							.where(eq(file.id, found.file.id)),
 					);
-					yield* insertVersion(found.file, number, stored, writer.principal.bot);
+					yield* insertVersion(found.file.id, number, stored, writer.principal.bot);
 					return {
 						status: "written" as const,
 						fileId: found.file.id,
 						kind: found.file.kind,
-						title: change.title ?? found.file.name,
+						title: change.title ?? found.file.title,
 						version: number,
 					};
 				}),
@@ -206,7 +206,16 @@ export const make = Effect.gen(function* () {
 
 	return Service.of({
 		listInProject: (reach) =>
-			operation("listInProject", listedWhere(eq(listingChat.projectId, reach.project.value))),
+			operation(
+				"listInProject",
+				Effect.map(
+					Effect.all([
+						listedWrittenFilesWhere(eq(file.projectId, reach.project.value)),
+						listedMessageFilesIn(reach.project.value),
+					]),
+					([written, attached]) => [...written, ...attached].sort(newestChangeFirst),
+				),
+			),
 
 		get: (reach) => operation("get", atCurrentVersion(reach)),
 
@@ -252,10 +261,7 @@ export const make = Effect.gen(function* () {
 			),
 
 		listWritten: (reach, _approved) =>
-			operation(
-				"listWritten",
-				listedWrittenFilesWhere(eq(listingChat.projectId, reach.project.id)),
-			),
+			operation("listWritten", listedWrittenFilesWhere(eq(file.projectId, reach.project.id))),
 
 		readWritten: (reach, _approved) => operation("readWritten", atCurrentVersion(reach)),
 
@@ -273,7 +279,7 @@ export const make = Effect.gen(function* () {
 					return yield* createWrittenFile(
 						blobs,
 						ids,
-						{ botId: writer.principal.bot, chatId },
+						{ botId: writer.principal.bot, chatId, projectId: canChange.reach.project.id },
 						input,
 						writer,
 					);
@@ -398,13 +404,22 @@ const nextVersion = ({ file }: FoundFile, baseVersion: number) =>
 		? Effect.succeed(baseVersion + 1)
 		: Effect.fail(new FileStale({ currentVersion: file.currentVersion }));
 
-/** seedWrittenFile creates a file for a scripted showcase or test fixture. */
+/** seedWrittenFile creates a file in the chat's project for a scripted showcase or test fixture. */
 export const seedWrittenFile = (by: { botId: string; chatId: string }, input: NewWrittenFile) =>
 	Effect.gen(function* () {
+		const [placed] = yield* query((db) =>
+			db
+				.select({ projectId: placedChat.projectId })
+				.from(placedChat)
+				.where(eq(placedChat.id, by.chatId)),
+		);
+		if (!placed?.projectId) {
+			return yield* Effect.die(new Error(`Chat ${by.chatId} is in no project to write a file in`));
+		}
 		const { fileId, kind, title, version } = yield* createWrittenFile(
 			yield* BlobStore.Service,
 			yield* Ids.Service,
-			by,
+			{ ...by, projectId: placed.projectId },
 			input,
 		);
 		return { id: fileId, kind, title, version };
@@ -413,7 +428,7 @@ export const seedWrittenFile = (by: { botId: string; chatId: string }, input: Ne
 const createWrittenFile = (
 	blobs: BlobStore.Interface,
 	ids: Ids.Interface,
-	by: { botId: string; chatId: string },
+	by: { botId: string; chatId: string; projectId: string },
 	input: NewWrittenFile,
 	writer?: FileWriter,
 ) =>
@@ -427,22 +442,22 @@ const createWrittenFile = (
 							.insert(file)
 							.values({
 								id: fileId,
+								projectId: by.projectId,
 								chatId: by.chatId,
 								kind: input.kind,
-								name: input.title,
+								title: input.title,
 								currentVersion: 1,
 								createdByBotId: by.botId,
 							})
 							.returning(),
 					).pipe(Effect.flatMap(writtenRow("file")));
-					const written = asWritten(row);
-					yield* insertVersion(written, 1, stored, by.botId);
+					yield* insertVersion(row.id, 1, stored, by.botId);
 					return {
 						status: "written" as const,
-						fileId: written.id,
-						kind: written.kind,
-						title: written.name,
-						version: written.currentVersion,
+						fileId: row.id,
+						kind: row.kind,
+						title: row.title,
+						version: row.currentVersion,
 					};
 				}),
 			),
@@ -512,25 +527,8 @@ export function versionKey(fileId: string, versionId: string): BlobStore.Key {
 	return BlobStore.key("files", fileId, "versions", versionId);
 }
 
-/** A `file` row of a written kind, with the columns that kind sets. */
-type WrittenFileRow = FileRow & { kind: WrittenFileKind; name: string; currentVersion: number };
-
-/** `row`, read from where only written files are, as one; the `file_source_valid` check keeps it so. */
-function asWritten(row: FileRow): WrittenFileRow {
-	if (!isWrittenKind(row.kind) || row.name === null || row.currentVersion === null) {
-		throw new Error(`File ${row.id} is not a written file`);
-	}
-	return row as WrittenFileRow;
-}
-
-function isWrittenKind(kind: FileRow["kind"]): kind is WrittenFileKind {
-	return (WRITTEN_FILE_KINDS as readonly string[]).includes(kind);
-}
-
-const isWritten = inArray(file.kind, [...WRITTEN_FILE_KINDS]);
-
 interface FoundFile {
-	file: WrittenFileRow;
+	file: FileRow;
 	creator: FileAuthor;
 	outsideRun?: WrittenFile["outsideRun"];
 }
@@ -548,14 +546,14 @@ const writtenFileWhere = (
 		if (!isUuid(fileId)) return undefined;
 		const [row] = yield* query((db) => {
 			const select = writtenFilesWithCreator(db)
-				.where(and(eq(file.id, fileId), isWritten, scope))
+				.where(and(eq(file.id, fileId), scope))
 				.limit(1);
 			return options.lock ? select.for("update", { of: file }) : select;
 		});
 		if (!row) return undefined;
 		const outsideRun =
 			row.triggerKind === "github" || row.triggerKind === "webhook" ? row.triggerKind : undefined;
-		return { file: asWritten(row.file), creator: authorOf(row.creator), outsideRun };
+		return { file: row.file, creator: authorOf(row.creator), outsideRun };
 	});
 
 const requireWrittenFile = (fileId: string, chatId: string, lock = false) =>
@@ -566,7 +564,7 @@ const requireWrittenFile = (fileId: string, chatId: string, lock = false) =>
 		),
 	);
 
-/** Files with the chat each was made in and the bot that made it, for a scope to narrow. */
+/** Files with the bot that made each, and the run each was made in if any, for a scope to narrow. */
 const writtenFilesWithCreator = (db: Executor) =>
 	db
 		.select({
@@ -575,78 +573,49 @@ const writtenFilesWithCreator = (db: Executor) =>
 			triggerKind: automationRun.triggerKind,
 		})
 		.from(file)
-		.innerJoin(placedChat, eq(placedChat.id, file.chatId))
-		.innerJoin(listingChat, chatListingIt)
 		.leftJoin(automationRun, eq(automationRun.chatId, file.chatId))
 		.leftJoin(bot, eq(bot.id, file.createdByBotId));
 
-/**
- * The chat that lists a file, joined beside `placedChat`, the chat it was
- * made in: that chat itself, or for an automation's run, the automation's
- * feed.
- */
-const listingChat = alias(placedChat, "listing_chat");
-const chatListingIt = eq(listingChat.id, sql`coalesce(${placedChat.rootChatId}, ${placedChat.id})`);
-
-const listedWrittenFilesWhere = (scope: SQL | undefined) =>
+const listedWrittenFilesWhere = (scope: SQL) =>
 	Effect.map(
-		query((db) =>
-			writtenFilesWithCreator(db).where(and(isWritten, scope)).orderBy(desc(file.updatedAt)),
-		),
-		(rows) => rows.map((row) => toListedWrittenFile(asWritten(row.file), authorOf(row.creator))),
+		query((db) => writtenFilesWithCreator(db).where(scope).orderBy(desc(file.updatedAt))),
+		(rows) => rows.map((row) => toListedWrittenFile(row.file, authorOf(row.creator))),
 	);
 
 /**
- * A file on a message that members can open from a list: a sent attachment or a
- * bot's attachment, in a chat itself rather than in a run listed in one, as
- * only a chat's files are served.
+ * The files on messages in the project's chats that members can open from a
+ * list: sent attachments and bots' attachments, in a chat itself rather than
+ * in a run listed in one, as only a chat's files are served.
  */
-const isListedMessageFile = and(
-	inArray(file.kind, ["attachment", "bot_attachment"]),
-	isNotNull(file.messageId),
-	eq(file.chatId, listingChat.id),
-);
-
-/** The files members see listed where `scope` holds: those bots wrote, and those on messages, newest change first. */
-const listedWhere = (scope: SQL | undefined) =>
+const listedMessageFilesIn = (projectId: string) =>
 	Effect.map(
 		query((db) =>
 			db
-				.select({
-					file,
-					creator: { id: bot.id, name: bot.name },
-					uploader: member.name,
-				})
-				.from(file)
-				.innerJoin(placedChat, eq(placedChat.id, file.chatId))
-				.innerJoin(listingChat, chatListingIt)
-				.leftJoin(message, eq(message.id, file.messageId))
-				// The bot that wrote it, or that attached it to its reply.
-				.leftJoin(bot, eq(bot.id, sql`coalesce(${file.createdByBotId}, ${message.authorBotId})`))
-				.leftJoin(member, eq(member.id, file.uploaderId))
-				.where(and(or(isWritten, isListedMessageFile), scope))
-				.orderBy(desc(file.updatedAt)),
+				.select({ file: chatFile, botName: bot.name, uploaderName: member.name })
+				.from(chatFile)
+				.innerJoin(placedChat, eq(placedChat.id, chatFile.chatId))
+				.innerJoin(message, eq(message.id, chatFile.messageId))
+				.leftJoin(bot, eq(bot.id, message.authorBotId))
+				.leftJoin(member, eq(member.id, chatFile.uploaderId))
+				.where(and(eq(placedChat.projectId, projectId), eq(placedChat.rootChatId, chatFile.chatId)))
+				.orderBy(desc(chatFile.updatedAt)),
 		),
 		(rows) =>
-			rows.map(
-				({ file: row, creator, uploader }): ListedFile =>
-					isWrittenKind(row.kind)
-						? toListedWrittenFile(asWritten(row), authorOf(creator))
-						: toListedMessageFile(
-								row,
-								row.kind === "attachment" ? uploader : (creator?.name ?? null),
-							),
+			rows.map(({ file, botName, uploaderName }) =>
+				toListedMessageFile(file, file.kind === "attachment" ? uploaderName : botName),
 			),
 	);
 
-const toListedMessageFile = (row: FileRow, author: string | null): ListedMessageFile => ({
+/** By `updatedAt`, which every listed file gives as an ISO time in UTC, so its text sorts as its time does. */
+const newestChangeFirst = (a: ListedFile, b: ListedFile) => b.updatedAt.localeCompare(a.updatedAt);
+
+const toListedMessageFile = (row: ChatFileRow, author: string | null): ListedMessageFile => ({
 	id: row.id,
 	chatId: row.chatId,
-	kind: row.kind === "attachment" ? "attachment" : "bot_attachment",
-	// A file on a message always has a name, type and size, by `file_source_valid`.
-	name: row.name ?? "",
-	contentType: row.contentType ?? "",
-	size: row.size ?? 0,
+	kind: row.kind,
+	name: row.name,
+	contentType: row.contentType,
+	size: row.size,
 	author,
 	createdAt: row.createdAt.toISOString(),
 	updatedAt: row.updatedAt.toISOString(),
@@ -702,7 +671,7 @@ const shownOrHidden = <E, R>(shown: Effect.Effect<WrittenFile | undefined, E, R>
 
 /** Records the stored content as the file's version `number`, keeping it from its staged deletion. */
 const insertVersion = (
-	of: WrittenFileRow,
+	fileId: string,
 	number: number,
 	{ versionId, contentType, size, staged }: StoredContent,
 	botId: string,
@@ -711,8 +680,7 @@ const insertVersion = (
 		query((db) =>
 			db.insert(fileVersion).values({
 				id: versionId,
-				fileId: of.id,
-				fileKind: of.kind,
+				fileId,
 				number,
 				contentType,
 				size,
@@ -722,11 +690,11 @@ const insertVersion = (
 		BlobDeletions.keepStaged(staged),
 	);
 
-const toListedWrittenFile = (row: WrittenFileRow, creator: FileAuthor): ListedWrittenFile => ({
+const toListedWrittenFile = (row: FileRow, creator: FileAuthor): ListedWrittenFile => ({
 	id: row.id,
 	chatId: row.chatId,
 	kind: row.kind,
-	title: row.name,
+	title: row.title,
 	version: row.currentVersion,
 	createdBy: creator,
 	createdAt: row.createdAt.toISOString(),

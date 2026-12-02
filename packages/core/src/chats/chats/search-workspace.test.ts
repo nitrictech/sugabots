@@ -125,14 +125,14 @@ describe.skipIf(!process.env.DATABASE_URL)("searching within the reached workspa
 				from generate_series(1, ${UNRELATED_MATCHES}::int) as ordinal
 				returning id, chat_id, content
 			)
-			insert into file (chat_id, message_id, kind, name, content_type, size, position)
+			insert into chat_file (chat_id, message_id, kind, name, content_type, size, position)
 			select chat_id, id, 'bot_attachment', 'freight-manifest.pdf', 'application/pdf', 2048, 0
 			from sent where content = '' or chat_id = ${unrelated.chatId}::uuid
 		`,
 				"objects",
 			),
 		);
-		await onDatabase((db) => db.execute(sql`analyze message, file`, "objects"));
+		await onDatabase((db) => db.execute(sql`analyze message, chat_file`, "objects"));
 
 		const [run] = await runOnPostgres(runningTurns(reached.chatId));
 		if (!run) throw new Error("The chat has no turn");

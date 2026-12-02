@@ -1754,6 +1754,8 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 					`select id from chat where id = any($1)
 					 union all select chat_id from message where chat_id = any($1)
 					 union all select chat_id from file where chat_id = any($1)
+					 union all select chat_id from chat_file where chat_id = any($1)
+					 union all select chat_id from tool_call_result where chat_id = any($1)
 					 union all select chat_id from read_cursor where chat_id = any($1)`,
 					[directMessages],
 				),
@@ -1817,7 +1819,9 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 
 		it("serves every file's bytes from where the file is read now", async () => {
 			const files = await upgraded.rows<{ id: string; chat_id: string }>(
-				`select id, chat_id from file`,
+				`select id, chat_id from file
+				 union all select id, chat_id from chat_file
+				 union all select id, chat_id from tool_call_result`,
 			);
 			const chatOf = new Map(files.map(({ id, chat_id }) => [id, chat_id]));
 

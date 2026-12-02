@@ -2,7 +2,7 @@ import type { InputOf, OutputOf } from "@sugabots/contracts/operations";
 import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 import { EventBus } from "../../database/events/bus.ts";
-import { bot, chatCompaction, file, message } from "../../database/schema.ts";
+import { bot, chatCompaction, chatFile, message } from "../../database/schema.ts";
 import { closeDatabase, onDatabase, runOnPostgres } from "../../database/testing.ts";
 import { asMember } from "../../operations/chats/testing.ts";
 import { servedOperations } from "../../operations/testing.ts";
@@ -159,7 +159,7 @@ describe.skipIf(!process.env.DATABASE_URL)("searching chat history, against Post
 		if (!withText || !filesOnly) throw new Error("Could not create the messages");
 		const attached = await onDatabase((db) =>
 			db
-				.insert(file)
+				.insert(chatFile)
 				.values(
 					[
 						{ messageId: withText.id, name: "contract.pdf", contentType: "application/pdf" },
@@ -173,7 +173,7 @@ describe.skipIf(!process.env.DATABASE_URL)("searching chat history, against Post
 						size: 2048,
 					})),
 				)
-				.returning({ id: file.id, name: file.name }),
+				.returning({ id: chatFile.id, name: chatFile.name }),
 		);
 		const attachmentLine = (name: string, contentType: string) => {
 			const attachedFile = attached.find((file) => file.name === name);

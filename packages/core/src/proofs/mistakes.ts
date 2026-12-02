@@ -112,6 +112,7 @@ import { proveReachesComputerProvider } from "./reaches-computer-provider.ts";
 import { proveReachesConnector } from "./reaches-connector.ts";
 import {
 	proveOwnsUnsentAttachment,
+	proveReachesChatFile,
 	proveReachesFile,
 	proveReachesMessageFile,
 } from "./reaches-file.ts";
@@ -1122,13 +1123,13 @@ export const chatFileReadProofMistakes = named(
 	{ kind: "request" } as const,
 	(principal, other, file, call) =>
 		Effect.gen(function* () {
-			const reach = yield* proveReachesFile(principal, file);
+			const reach = yield* proveReachesChatFile(principal, file);
 			const input = { file: file.value };
 			const rule = approvalRule("chats.readChatFile");
 			const approvedForOther = yield* proveRealApproved(other, call, rule, input, file);
 			// @ts-expect-error TS2554 [Expected 2 arguments, but got 1.] Reading a chat file in a turn requires approval.
 			yield* chatFilesService.readForTurn(reach);
-			// @ts-expect-error TS2345 [Argument of type 'ReachesFile<NameA, NameC>' is not assignable to parameter of type 'ReachesFile<NameB, NameC>'] The approval belongs to another principal.
+			// @ts-expect-error TS2345 [Argument of type 'ReachesChatFile<NameA, NameC>' is not assignable to parameter of type 'ReachesChatFile<NameB, NameC>'] The approval belongs to another principal.
 			yield* chatFilesService.readForTurn(reach, approvedForOther);
 			yield* chatFilesService.readForTurn(
 				reach,

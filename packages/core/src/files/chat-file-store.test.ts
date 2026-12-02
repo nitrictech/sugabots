@@ -12,10 +12,11 @@ import {
 	blob,
 	blobDeletion,
 	bot,
-	file,
+	chatFile,
 	message,
 	project,
 	toolCall,
+	toolCallResult,
 	turn,
 } from "../database/schema.ts";
 import {
@@ -175,9 +176,11 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 		await expect(
 			capped.write({ chatId, toolCallId: await aToolCall(chatId, botId), content }),
 		).rejects.toEqual(new ChatFileStore.FileTooLarge({ maxSize: 5 }));
-		expect(await onDatabase((db) => db.select().from(file).where(eq(file.chatId, chatId)))).toEqual(
-			[],
-		);
+		expect(
+			await onDatabase((db) =>
+				db.select().from(toolCallResult).where(eq(toolCallResult.chatId, chatId)),
+			),
+		).toEqual([]);
 	});
 
 	/** A message from `memberId` in `chatId`, that files can be attached to. */
@@ -303,9 +306,9 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 				content: text("too long"),
 			}),
 		).rejects.toEqual(new ChatFileStore.FileTooLarge({ maxSize: 4 }));
-		expect(await onDatabase((db) => db.select().from(file).where(eq(file.chatId, chatId)))).toEqual(
-			[],
-		);
+		expect(
+			await onDatabase((db) => db.select().from(chatFile).where(eq(chatFile.chatId, chatId))),
+		).toEqual([]);
 	});
 
 	it("refuses an upload past its uploader's unsent ones, counting only those", async () => {
@@ -352,7 +355,9 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 		const sent = await upload("sent.txt");
 		await send(chatId, memberId, [sent.id]);
 		const rows = () =>
-			onDatabase((db) => db.select({ id: file.id }).from(file).where(eq(file.chatId, chatId)));
+			onDatabase((db) =>
+				db.select({ id: chatFile.id }).from(chatFile).where(eq(chatFile.chatId, chatId)),
+			);
 
 		await files.removeUnsentAttachment({ chatId, uploaderId: other.memberId, fileId: kept.id });
 		await files.removeUnsentAttachment({ chatId, uploaderId: memberId, fileId: sent.id });
@@ -528,7 +533,16 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 		await files.removeUnsentAttachments(Duration.zero);
 
 		const left = await onDatabase((db) =>
-			db.select({ id: file.id }).from(file).where(eq(file.chatId, chatId)),
+			db
+				.select({ id: chatFile.id })
+				.from(chatFile)
+				.where(eq(chatFile.chatId, chatId))
+				.unionAll(
+					db
+						.select({ id: toolCallResult.id })
+						.from(toolCallResult)
+						.where(eq(toolCallResult.chatId, chatId)),
+				),
 		);
 		expect(left.map(({ id }) => id).sort()).toEqual([sent.id, result.id].sort());
 		expect((await blobsUnder()).sort()).toEqual(
@@ -604,9 +618,11 @@ describe.skipIf(!process.env.DATABASE_URL)("chat files, against Postgres", () =>
 		);
 		await onDatabase((db) => db.delete(bot).where(eq(bot.id, botId)));
 
-		expect(await onDatabase((db) => db.select().from(file).where(eq(file.id, written.id)))).toEqual(
-			[],
-		);
+		expect(
+			await onDatabase((db) =>
+				db.select().from(toolCallResult).where(eq(toolCallResult.id, written.id)),
+			),
+		).toEqual([]);
 		expect(
 			await onDatabase((db) =>
 				db.select().from(blobDeletion).where(eq(blobDeletion.prefix, folder)),

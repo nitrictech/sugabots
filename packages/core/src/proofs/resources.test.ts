@@ -17,9 +17,9 @@ import {
 } from "../authentication/seed.test-support.ts";
 import {
 	bot,
+	chatFile,
 	computerProvider,
 	connector,
-	file,
 	modelProvider,
 	providerModel,
 	searchProvider,
@@ -40,9 +40,9 @@ import { type Named, named } from "./proof.ts";
 import { proveReachesComputerProvider } from "./reaches-computer-provider.ts";
 import { proveRestrictableConnector } from "./reaches-connector.ts";
 import {
-	proveReachesFileInChat,
+	proveReachesChatFileInChat,
+	proveReachesFile,
 	proveReachesMessageFile,
-	proveReachesWrittenFile,
 } from "./reaches-file.ts";
 import { proveReachesModelProvider, proveReachesProviderModel } from "./reaches-model-provider.ts";
 import { proveRestrictableAutomation } from "./reaches-project-automation.ts";
@@ -93,23 +93,23 @@ describe("resource proofs", () => {
 		} as const;
 		const attachments = await onDatabase((db) =>
 			db
-				.insert(file)
+				.insert(chatFile)
 				.values([upload, { ...upload, messageId: message, position: 0 }])
-				.returning({ id: file.id, message: file.messageId }),
+				.returning({ id: chatFile.id, message: chatFile.messageId }),
 		);
 		const sent = attachments.find((attachment) => attachment.message === message);
 		const unsent = attachments.find((attachment) => attachment.message === null);
 		if (!sent || !unsent) throw new Error("Expected the sent and unsent attachments");
-		const inChat = (chatId: string) =>
+		const inChat = (chatId: string, fileId: string) =>
 			outcome(
-				named(member, chatId, page, (principal, chat, page) =>
-					proveReachesFileInChat(principal, chat, page).pipe(Effect.asVoid),
+				named(member, chatId, fileId, (principal, chat, file) =>
+					proveReachesChatFileInChat(principal, chat, file).pipe(Effect.asVoid),
 				),
 			);
 		const written = (fileId: string) =>
 			outcome(
 				named(member, fileId, (principal, file) =>
-					proveReachesWrittenFile(principal, file).pipe(Effect.asVoid),
+					proveReachesFile(principal, file).pipe(Effect.asVoid),
 				),
 			);
 		const onMessage = (fileId: string) =>
@@ -120,15 +120,19 @@ describe("resource proofs", () => {
 			);
 
 		expect({
-			pageInItsChat: await inChat(a.chat),
-			pageInAnotherChat: await inChat(anotherChat),
+			attachmentInItsChat: await inChat(a.chat, sent.id),
+			attachmentInAnotherChat: await inChat(anotherChat, sent.id),
+			unsentAttachmentInItsChat: await inChat(a.chat, unsent.id),
+			pageAsChatFile: await inChat(a.chat, page),
 			writtenPage: await written(page),
 			uploadedAttachment: await written(unsent.id),
 			sentAttachment: await onMessage(sent.id),
 			unsentAttachment: await onMessage(unsent.id),
 		}).toEqual({
-			pageInItsChat: "ok",
-			pageInAnotherChat: "ResourceHidden",
+			attachmentInItsChat: "ok",
+			attachmentInAnotherChat: "ResourceHidden",
+			unsentAttachmentInItsChat: "ResourceHidden",
+			pageAsChatFile: "ResourceHidden",
 			writtenPage: "ok",
 			uploadedAttachment: "ResourceHidden",
 			sentAttachment: "ok",

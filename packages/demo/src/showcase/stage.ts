@@ -48,7 +48,6 @@ import {
 	type TurnReason,
 	toolCall,
 	turn,
-	WRITTEN_FILE_KINDS,
 	workspace,
 } from "@sugabots/core/database/schema";
 import { Files } from "@sugabots/core/files/files";
@@ -954,7 +953,6 @@ const reset = Effect.gen(function* () {
 						.delete(file)
 						.where(
 							and(
-								inArray(file.kind, [...WRITTEN_FILE_KINDS]),
 								inArray(
 									file.chatId,
 									db

@@ -14,17 +14,7 @@ import {
 	UnsentAttachmentsNotFound,
 } from "@sugabots/contracts/errors/chats";
 import { type DomainError, userText } from "@sugabots/errors";
-import {
-	and,
-	count,
-	eq,
-	inArray,
-	isNotNull,
-	lt,
-	notInArray,
-	type SQLWrapper,
-	sql,
-} from "drizzle-orm";
+import { and, count, eq, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import {
 	Config,
 	Context,
@@ -49,20 +39,21 @@ import {
 } from "../database/database.ts";
 import {
 	blobDeletion,
-	file,
+	chatFile,
 	message,
+	toolCallResult,
 	unsentAttachment,
-	WRITTEN_FILE_KINDS,
 } from "../database/schema.ts";
 import { Ids, isUuid } from "../ids/ids.ts";
 import { processLayer, Tier } from "../tiers.ts";
 
 /**
- * The files kept whole in a chat, which its bots read, and members too
- * when a chat serves them: every `file` but those bots write in
- * versions, which `files.ts` keeps. Their only writer, and their reader but
- * for the files messages show, which `store/file-parts.ts` reads. A file
- * goes when its chat does.
+ * The files kept whole in a chat, each one blob in the chat's folder: those
+ * attached to its messages (`chat_file`), which its bots read and members too
+ * when a chat serves them, and its tool calls' long results
+ * (`tool_call_result`), which its bots read. Their only writer, and their
+ * reader but for the files messages show, which `store/file-parts.ts` reads.
+ * Files bots write in versions are `files.ts`'s. A file goes when its chat does.
  *
  * A file is a tool's result, kept with `write`, a member's attachment, kept with
  * `upload`, or a bot's attachment to its reply, kept with `withReplyFile`. An
@@ -230,11 +221,11 @@ export const make = Effect.gen(function* () {
 			return { described: { id, contentType, size } satisfies FileDescription, staged };
 		});
 
-	/** Keeps `content` as a new file in the chat, its row saying where it came from. */
+	/** Keeps `content` as a new file in the chat, whose row `insertRow` writes. */
 	const keep = <E, G = never>(
 		chatId: string,
 		content: BlobStore.Content<E>,
-		source: FileSource,
+		insertRow: (kept: FileDescription) => Effect.Effect<unknown, never, Database | Transaction>,
 		maxSize = Number.POSITIVE_INFINITY,
 		fence: Effect.Effect<void, G, Database | Transaction> = Effect.void,
 	) =>
@@ -243,7 +234,7 @@ export const make = Effect.gen(function* () {
 			yield* transaction(
 				Effect.gen(function* () {
 					yield* fence;
-					yield* query((db) => db.insert(file).values({ ...described, chatId, ...source }));
+					yield* insertRow(described);
 					yield* BlobDeletions.keepStaged(staged);
 				}),
 			).pipe(Effect.onError(() => removeBlob(chatId, described.id)));
@@ -311,18 +302,17 @@ export const make = Effect.gen(function* () {
 				),
 			);
 
-	/** The file `fileId` in the chat, when its row also matches `which`. */
-	const readWhere = (chatId: string, fileId: string, which: SQLWrapper) =>
+	/** The file `fileId` in the chat, when `find` finds it there. */
+	const readFound = (
+		chatId: string,
+		fileId: string,
+		find: (chatId: string, fileId: string) => Effect.Effect<FoundFile | undefined, never, Database>,
+	) =>
 		Effect.gen(function* () {
 			// The id comes from the model or a URL, and Postgres rejects a uuid
 			// comparison against anything that is not one.
 			if (!isUuid(fileId)) return yield* new FileNotFound({ fileId });
-			const [found] = yield* query((db) =>
-				db
-					.select({ id: file.id, name: file.name })
-					.from(file)
-					.where(and(eq(file.id, fileId), eq(file.chatId, chatId), keptInChat, which)),
-			);
+			const found = yield* find(chatId, fileId);
 			if (!found) return yield* new FileNotFound({ fileId });
 			// A row is never without its blob, as `keep` puts the blob first.
 			const stored = yield* blobs
@@ -331,14 +321,21 @@ export const make = Effect.gen(function* () {
 			const stream = stored.stream.pipe(
 				Stream.catchTag("BlobNotFound", () => Stream.fail(new FileNotFound({ fileId }))),
 			);
-			return { id: found.id, name: found.name ?? undefined, ...stored, stream };
+			return { id: found.id, name: found.name, ...stored, stream };
 		});
 
 	return Service.of({
 		write: ({ chatId, toolCallId, content, fence }) =>
 			operation(
 				"write",
-				keep(chatId, content, { kind: "tool_result", toolCallId }, undefined, fence),
+				keep(
+					chatId,
+					content,
+					(kept) =>
+						query((db) => db.insert(toolCallResult).values({ ...kept, chatId, toolCallId })),
+					undefined,
+					fence,
+				),
 			),
 		upload: ({ chatId, uploaderId, name, maxSize, maxUnsent, content }) =>
 			operation(
@@ -347,25 +344,34 @@ export const make = Effect.gen(function* () {
 					const [{ unsent } = { unsent: 0 }] = yield* query((db) =>
 						db
 							.select({ unsent: count() })
-							.from(file)
+							.from(chatFile)
 							.where(
-								and(eq(file.chatId, chatId), eq(file.uploaderId, uploaderId), unsentAttachment),
+								and(
+									eq(chatFile.chatId, chatId),
+									eq(chatFile.uploaderId, uploaderId),
+									unsentAttachment,
+								),
 							),
 					);
 					if (unsent >= maxUnsent) return yield* new TooManyUnsentAttachments({ maxUnsent });
 					const kept = yield* keep(
 						chatId,
 						content,
-						{ kind: "attachment", uploaderId, name },
+						(kept) =>
+							query((db) =>
+								db
+									.insert(chatFile)
+									.values({ ...kept, chatId, kind: "attachment", uploaderId, name }),
+							),
 						maxSize,
 					);
 					return { ...kept, name };
 				}),
 			),
 		read: ({ chatId, fileId }) =>
-			operation("read", readWhere(chatId, fileId, sql`not ${unsentAttachment}`)),
+			operation("read", readFound(chatId, fileId, findMessageFileOrResult)),
 		readMessageFile: ({ chatId, fileId }) =>
-			operation("readMessageFile", readWhere(chatId, fileId, isNotNull(file.messageId))),
+			operation("readMessageFile", readFound(chatId, fileId, findMessageFile)),
 		attach: ({ chatId, messageId, uploaderId, fileIds }) =>
 			operation(
 				"attach",
@@ -375,27 +381,27 @@ export const make = Effect.gen(function* () {
 						// The ids come from the client, and Postgres rejects a uuid
 						// comparison against anything that is not one.
 						if (!wanted.every(isUuid)) return yield* new UnsentAttachmentsNotFound();
-						const listedPosition = sql`case ${file.id} ${sql.join(
+						const listedPosition = sql`case ${chatFile.id} ${sql.join(
 							wanted.map((id, position) => sql`when ${id}::uuid then ${position}::integer`),
 							sql` `,
 						)} end`;
 						const attached = yield* query((db) =>
 							db
-								.update(file)
+								.update(chatFile)
 								.set({ messageId, position: listedPosition })
 								.where(
 									and(
-										inArray(file.id, wanted),
-										eq(file.chatId, chatId),
-										eq(file.uploaderId, uploaderId),
+										inArray(chatFile.id, wanted),
+										eq(chatFile.chatId, chatId),
+										eq(chatFile.uploaderId, uploaderId),
 										unsentAttachment,
 									),
 								)
 								.returning({
-									id: file.id,
-									name: file.name,
-									contentType: file.contentType,
-									size: file.size,
+									id: chatFile.id,
+									name: chatFile.name,
+									contentType: chatFile.contentType,
+									size: chatFile.size,
 								}),
 						);
 						// Failing rolls back the ones that were found.
@@ -411,13 +417,11 @@ export const make = Effect.gen(function* () {
 				Effect.gen(function* () {
 					const rows = yield* query((db) =>
 						db
-							.select({ id: file.id, toolCallId: file.toolCallId })
-							.from(file)
-							.where(and(eq(file.chatId, chatId), isNotNull(file.toolCallId))),
+							.select({ id: toolCallResult.id, toolCallId: toolCallResult.toolCallId })
+							.from(toolCallResult)
+							.where(eq(toolCallResult.chatId, chatId)),
 					);
-					return new Map(
-						rows.flatMap(({ id, toolCallId }) => (toolCallId ? [[toolCallId, id]] : [])),
-					);
+					return new Map(rows.map(({ id, toolCallId }) => [toolCallId, id]));
 				}),
 			),
 		withReplyFile: ({ chatId, messageId, name, contentType, content }, use) =>
@@ -449,13 +453,13 @@ export const make = Effect.gen(function* () {
 						const [attached] = yield* query((db) =>
 							db
 								.select({ files: count() })
-								.from(file)
-								.where(and(eq(file.messageId, messageId), eq(file.kind, "bot_attachment"))),
+								.from(chatFile)
+								.where(and(eq(chatFile.messageId, messageId), eq(chatFile.kind, "bot_attachment"))),
 						);
 						const position = attached?.files ?? 0;
 						if (position >= MAX_ATTACHMENTS_PER_MESSAGE) return yield* new TooManyReplyFiles();
 						yield* query((db) =>
-							db.insert(file).values({
+							db.insert(chatFile).values({
 								id,
 								chatId,
 								contentType,
@@ -485,9 +489,9 @@ export const make = Effect.gen(function* () {
 					"removeReplyAttachments",
 					query((db) =>
 						db
-							.delete(file)
-							.where(and(eq(file.messageId, messageId), eq(file.kind, "bot_attachment")))
-							.returning({ id: file.id, chatId: file.chatId }),
+							.delete(chatFile)
+							.where(and(eq(chatFile.messageId, messageId), eq(chatFile.kind, "bot_attachment")))
+							.returning({ id: chatFile.id, chatId: chatFile.chatId }),
 					),
 				).pipe(Effect.asVoid),
 			),
@@ -502,16 +506,16 @@ export const make = Effect.gen(function* () {
 						"removeUnsentAttachment",
 						query((db) =>
 							db
-								.delete(file)
+								.delete(chatFile)
 								.where(
 									and(
-										eq(file.id, fileId),
-										eq(file.chatId, chatId),
-										eq(file.uploaderId, uploaderId),
+										eq(chatFile.id, fileId),
+										eq(chatFile.chatId, chatId),
+										eq(chatFile.uploaderId, uploaderId),
 										unsentAttachment,
 									),
 								)
-								.returning({ id: file.id, chatId: file.chatId }),
+								.returning({ id: chatFile.id, chatId: chatFile.chatId }),
 						),
 					);
 				}),
@@ -525,17 +529,17 @@ export const make = Effect.gen(function* () {
 						"removeUnsentAttachments",
 						query((db) =>
 							db
-								.delete(file)
+								.delete(chatFile)
 								.where(
 									and(
 										unsentAttachment,
 										lt(
-											file.createdAt,
+											chatFile.createdAt,
 											sql`now() - make_interval(secs => ${Duration.toSeconds(unsentFor)})`,
 										),
 									),
 								)
-								.returning({ id: file.id, chatId: file.chatId }),
+								.returning({ id: chatFile.id, chatId: chatFile.chatId }),
 						),
 					);
 				}),
@@ -588,17 +592,43 @@ export interface UnsentAttachment extends FileDescription {
 	name: string;
 }
 
-/**
- * A file kept here, as one blob in the chat's folder: not a file a
- * bot wrote, whose versions `files.ts` keeps.
- */
-const keptInChat = notInArray(file.kind, [...WRITTEN_FILE_KINDS]);
+/** A file found in a chat, before its blob is opened: an attachment's name; a tool result has none. */
+interface FoundFile {
+	id: string;
+	name: string | undefined;
+}
 
-/** Which kind of file a row is, with the columns that kind sets. */
-type FileSource =
-	| { kind: "tool_result"; toolCallId: string }
-	| { kind: "attachment"; uploaderId: string; name: string }
-	| { kind: "bot_attachment"; name: string; messageId: string; position: number };
+/** A file on a message in the chat: a sent attachment, or a bot's attachment to its reply. */
+const findMessageFile = (chatId: string, fileId: string) =>
+	Effect.map(
+		query((db) =>
+			db
+				.select({ id: chatFile.id, name: chatFile.name })
+				.from(chatFile)
+				.where(
+					and(eq(chatFile.id, fileId), eq(chatFile.chatId, chatId), isNotNull(chatFile.messageId)),
+				),
+		),
+		([found]): FoundFile | undefined => found,
+	);
+
+/** A tool call's result kept in the chat. */
+const findToolCallResult = (chatId: string, fileId: string) =>
+	Effect.map(
+		query((db) =>
+			db
+				.select({ id: toolCallResult.id })
+				.from(toolCallResult)
+				.where(and(eq(toolCallResult.id, fileId), eq(toolCallResult.chatId, chatId))),
+		),
+		([found]): FoundFile | undefined => found && { id: found.id, name: undefined },
+	);
+
+/** Either file the chat's bots read: one on a message, or a tool call's result. */
+const findMessageFileOrResult = (chatId: string, fileId: string) =>
+	Effect.flatMap(findMessageFile(chatId, fileId), (found) =>
+		found ? Effect.succeed(found) : findToolCallResult(chatId, fileId),
+	);
 
 export class TooManyReplyFiles
 	extends Schema.TaggedError<TooManyReplyFiles>()("TooManyReplyFiles", {})

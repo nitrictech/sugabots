@@ -2,11 +2,11 @@ import type { FilePart } from "@sugabots/contracts";
 import { asc, inArray } from "drizzle-orm";
 import { Effect } from "effect";
 import type { Executor } from "../../database/database.ts";
-import { file } from "../../database/schema.ts";
+import { type ChatFileRow, chatFile } from "../../database/schema.ts";
 
 /**
  * Reading the files attached to messages back into the parts the API hands
- * out. A message does not list its files: each attached `file` row names
+ * out. A message does not list its files: each attached `chat_file` row names
  * its message. Writing them is `files/chat-file-store.ts`.
  */
 
@@ -14,23 +14,10 @@ import { file } from "../../database/schema.ts";
 export const fileColumns = { id: true, name: true, contentType: true, size: true } as const;
 
 /** An attached file, read with {@link fileColumns}. */
-export interface AttachedFileRow {
-	id: string;
-	name: string | null;
-	contentType: string | null;
-	size: number | null;
-}
+export type AttachedFileRow = Pick<ChatFileRow, keyof typeof fileColumns>;
 
-export function toFilePart(row: AttachedFileRow): FilePart {
-	return {
-		type: "file",
-		id: row.id,
-		// The table's checks give every file on a message, an upload or a bot's
-		// attachment, a name, type and size.
-		name: row.name ?? "",
-		contentType: row.contentType ?? "",
-		size: row.size ?? 0,
-	};
+export function toFilePart({ id, name, contentType, size }: AttachedFileRow): FilePart {
+	return { type: "file", id, name, contentType, size };
 }
 
 /** The files on each of these messages, in their order on it, by message id. */
@@ -44,15 +31,15 @@ export const loadFileParts = Effect.fn("FileParts.loadFileParts")(function* (
 	}
 	const rows = yield* db
 		.select({
-			messageId: file.messageId,
-			id: file.id,
-			name: file.name,
-			contentType: file.contentType,
-			size: file.size,
+			messageId: chatFile.messageId,
+			id: chatFile.id,
+			name: chatFile.name,
+			contentType: chatFile.contentType,
+			size: chatFile.size,
 		})
-		.from(file)
-		.where(inArray(file.messageId, [...messageIds]))
-		.orderBy(asc(file.position));
+		.from(chatFile)
+		.where(inArray(chatFile.messageId, [...messageIds]))
+		.orderBy(asc(chatFile.position));
 	for (const { messageId, ...row } of rows) {
 		if (messageId === null) continue;
 		byMessage.set(messageId, [...(byMessage.get(messageId) ?? []), toFilePart(row)]);

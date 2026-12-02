@@ -13,7 +13,7 @@ import {
 
 import { randomUUID } from "node:crypto";
 import type { ConnectorTool, RunTriggerKind, WorkspaceRole } from "@sugabots/contracts";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import type { Computers } from "../computers/computers.ts";
 import { query, transaction } from "../database/database.ts";
@@ -31,6 +31,7 @@ import {
 	invitation,
 	membership,
 	message,
+	placedChat,
 	project,
 	projectBot,
 	projectBotConnector,
@@ -542,13 +543,20 @@ export async function seedComputer(workspaceId: string, projectId: string): Prom
 	return row.id;
 }
 
-/** A bot-made HTML page in `chatId`, with `versions` versions. */
+/** A bot-made HTML page in `chatId`, in its project, with `versions` versions. */
 export async function seedPage(chatId: string, versions = 1): Promise<string> {
+	const chatsProject = sql<string>`(select ${placedChat.projectId} from ${placedChat} where ${placedChat.id} = ${chatId}::uuid)`;
 	const row = only(
 		await onDatabase((db) =>
 			db
 				.insert(file)
-				.values({ chatId, kind: "html", name: "Page", currentVersion: versions })
+				.values({
+					projectId: chatsProject,
+					chatId,
+					kind: "html",
+					title: "Page",
+					currentVersion: versions,
+				})
 				.returning({ id: file.id }),
 		),
 	);
