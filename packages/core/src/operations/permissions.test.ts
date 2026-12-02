@@ -463,6 +463,10 @@ const rows: {
 		input: () => ({}),
 		outcomes: allowing(everyone("ResourceHidden"), IN_MEMBER_BOUNDS),
 	},
+	"workspaces.search": {
+		input: ({ a }) => ({ workspace: a.workspace, query: "chat" }),
+		outcomes: readsA,
+	},
 	"workspaces.memberships": { input: inA, outcomes: readsA },
 	"workspaces.invitations": { input: inA, outcomes: readsA },
 	"system.workspaceAccess": { input: inA, outcomes: readsA },

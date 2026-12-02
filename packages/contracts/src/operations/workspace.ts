@@ -45,6 +45,7 @@ import { referralLinkSchema, resetReferralLinkSchema } from "../referrals.ts";
 import { usageQuerySchema, workspaceUsageSchema } from "../usage.ts";
 import { uuidSchema } from "../uuid.ts";
 import { workspaceGuideSchema } from "../workspace-guide.ts";
+import { workspaceSearchQuerySchema, workspaceSearchResultsSchema } from "../workspace-search.ts";
 import { completeWorkspaceSetupSchema } from "../workspace-setup.ts";
 import { workspaceAccessSchema, workspaceIdOrSlugSchema } from "../workspaces.ts";
 import { OperationContract } from "./operation.ts";
@@ -115,6 +116,21 @@ export const workspaceContracts = {
 			offeredIn: "memberBounds",
 			approval: { kind: "never" },
 			personalBotAsks: false,
+		},
+	}),
+	"workspaces.search": OperationContract.make("workspaces.search", {
+		description:
+			"Find the chats, automations and files you can reach in the workspace whose names hold every word given, best first. A chat is also found by who has taken part in it.",
+		input: Schema.Struct({ workspace: workspaceIdOrSlugSchema, query: workspaceSearchQuerySchema }),
+		output: workspaceSearchResultsSchema,
+		errors: workspaceRefusals,
+		changes: false,
+		// A POST, so what a member searches for stays out of addresses and the logs that keep them.
+		http: { kind: "offered", method: "POST", path: "/workspaces/:workspace/search" },
+		botLoop: {
+			kind: "heldBack",
+			reason:
+				"Its results are sized for the web app's search box; a bot searches chats with search_history until they are cut to fit a turn's context.",
 		},
 	}),
 	"workspaces.list": OperationContract.make("workspaces.list", {

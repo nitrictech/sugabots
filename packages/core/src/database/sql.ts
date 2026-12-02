@@ -19,3 +19,8 @@ export function outerColumn<Value extends SQLWrapper | string>(value: Value): Va
 	if (!is(value, Column)) return value;
 	return sql`${getColumnTable(value)}.${sql.identifier(value.name)}`;
 }
+
+/** `term` with LIKE's wildcards taken literally. */
+export function escapeLike(term: string): string {
+	return term.replace(/[\\%_]/g, (character) => `\\${character}`);
+}
