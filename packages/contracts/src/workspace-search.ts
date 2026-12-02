@@ -7,17 +7,28 @@ import { uuidSchema } from "./uuid.ts";
 const MIN_SEARCH_CHARACTERS = 2;
 const MAX_SEARCH_CHARACTERS = 200;
 
-/** What a member typed to search for, trimmed. */
-export const workspaceSearchQuerySchema = Schema.Trim.check(
-	Schema.isMinLength(MIN_SEARCH_CHARACTERS),
-	Schema.isMaxLength(MAX_SEARCH_CHARACTERS),
+/**
+ * What a member or a bot typed to search for; the search trims it. Its
+ * description comes before its checks, which no JSON schema can show, so a
+ * bot's tool still shows it.
+ */
+export const workspaceSearchQuerySchema = Schema.String.annotate({
+	description: `Words to look for, like "launch plan": ${MIN_SEARCH_CHARACTERS} to ${MAX_SEARCH_CHARACTERS} characters.`,
+}).check(
+	Schema.makeFilter(
+		(query) => {
+			const length = query.trim().length;
+			return length >= MIN_SEARCH_CHARACTERS && length <= MAX_SEARCH_CHARACTERS;
+		},
+		{
+			message: `Expected ${MIN_SEARCH_CHARACTERS} to ${MAX_SEARCH_CHARACTERS} characters, not counting spaces at either end`,
+		},
+	),
 	// Postgres refuses a NUL in text, so a search holding one could only fail.
 	Schema.makeFilter((query) => !query.includes("\u0000"), {
 		message: "Expected no NUL characters",
 	}),
-).annotate({
-	description: `Words to look for, like "launch plan": at least ${MIN_SEARCH_CHARACTERS} characters.`,
-});
+);
 
 /** One of a project's chats, found by its title or by who has taken part in it. */
 const foundChatSchema = Schema.Struct({

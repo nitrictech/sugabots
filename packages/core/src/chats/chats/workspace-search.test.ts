@@ -16,6 +16,7 @@ import { withBoundedReads } from "../../database/read-budget.test-support.ts";
 import {
 	automation,
 	bot,
+	chatCompaction,
 	chatFile,
 	chatParticipant,
 	file,
@@ -31,6 +32,7 @@ import {
 } from "../../database/testing.ts";
 import { createWorkspaceFixture } from "../../database/workspace.test-support.ts";
 import { operationsForTests } from "../../operations/testing.ts";
+import type { BotPrincipal } from "../../principal.ts";
 import { authenticators, principals } from "../../proofs/world.test-support.ts";
 import { seedChat } from "../seed.test-support.ts";
 
@@ -429,6 +431,231 @@ describe.skipIf(!process.env.DATABASE_URL)("searching a workspace", () => {
 		expect(planningAfter).toBe("force_generic_plan");
 	});
 
+	describe("as a bot", () => {
+		/**
+		 * What `principal` finds in the workspace it works in. Proving a bot's
+		 * approval reads more than its search does (see `turnFacts`), so only
+		 * what members search is held to the read budget.
+		 */
+		const searchAs = (principal: BotPrincipal, query: string) =>
+			runOnPostgres(
+				operations["workspaces.searchInChat"](principal, { query }, { kind: "request" }),
+			);
+
+		const titlesFoundBy = async (principal: BotPrincipal, query: string) =>
+			(await searchAs(principal, query)).chats.map(({ title }) => title).sort();
+
+		it("finds only the project of the chat it answers in", async () => {
+			const answering = await signedIn.botFor(world.member, world.publicBot, world.chat);
+
+			const found = await searchAs(answering, "freight");
+			expect(found.chats.map(({ title }) => title)).toEqual(["Freight in the project"]);
+			expect(found.automations.map(({ name }) => name)).toEqual(["Freight digest"]);
+			// Its own chat's files are in its prompt already.
+			const files = await searchAs(answering, "manifest");
+			expect(files.files.map(({ name }) => name).sort()).toEqual([
+				"Manifest report",
+				"manifest-feed.pdf",
+			]);
+			const messages = await searchAs(answering, "pallet");
+			expect(messages.messages.map(({ projectId }) => projectId)).toEqual(
+				messages.messages.map(() => world.project),
+			);
+		});
+
+		it("doesn't find its own chat's messages and files, which its prompt holds, even ones posted since", async () => {
+			const answering = await signedIn.botFor(world.member, world.publicBot, world.chat);
+			const [later] = await onDatabase((db) =>
+				db
+					.insert(message)
+					.values({
+						chatId: world.chat,
+						authorMemberId: world.member,
+						status: "complete",
+						parts: [{ type: "text", text: "Another pallet, for the next turn" }],
+						content: "Another pallet, for the next turn",
+					})
+					.returning({ id: message.id }),
+			);
+			if (!later) throw new Error("fixture");
+			await onDatabase((db) =>
+				db.insert(chatFile).values({
+					chatId: world.chat,
+					messageId: later.id,
+					kind: "attachment",
+					name: "pallet-plan.pdf",
+					contentType: "application/pdf",
+					size: 2048,
+					position: 0,
+					uploaderId: world.member,
+				}),
+			);
+
+			const found = await searchAs(answering, "pallet");
+
+			expect(found.messages.filter(({ chatId }) => chatId === world.chat)).toEqual([]);
+			expect(found.messages).not.toEqual([]);
+			expect(found.files).toEqual([]);
+		});
+
+		it("doesn't find a file it wrote in its own chat, but finds one whose chat is gone", async () => {
+			const answering = await signedIn.botFor(world.member, world.publicBot, world.chat);
+			await onDatabase((db) =>
+				db.insert(file).values([
+					{
+						projectId: world.project,
+						createdInChatId: world.chat,
+						kind: "markdown",
+						title: "Ledger count",
+						currentVersion: 1,
+					},
+					{
+						projectId: world.project,
+						createdInChatId: null,
+						kind: "markdown",
+						title: "Ledger list",
+						currentVersion: 1,
+					},
+				]),
+			);
+
+			const found = await searchAs(answering, "ledger");
+
+			expect(found.files.map(({ name }) => name)).toEqual(["Ledger list"]);
+		});
+
+		it("finds a file sent in its own chat before what its prompt keeps, by when it was sent", async () => {
+			const hour = 60 * 60 * 1000;
+			const started = Date.now();
+			const compacted = await titled(world.workspaceId, world.project, "Compacted", world.member);
+			await onDatabase((db) =>
+				db.insert(chatCompaction).values({
+					chatId: compacted,
+					condensed: "What was said before",
+					historyStartsAt: new Date(started - 3 * hour),
+					keptFrom: new Date(started - hour),
+				}),
+			);
+			const sentWith = async (name: string, at: Date) => {
+				const [carrying] = await onDatabase((db) =>
+					db
+						.insert(message)
+						.values({
+							chatId: compacted,
+							authorMemberId: world.member,
+							status: "complete",
+							parts: [],
+							content: "",
+							createdAt: at,
+						})
+						.returning({ id: message.id }),
+				);
+				if (!carrying) throw new Error("fixture");
+				// Uploaded long before it was sent.
+				await onDatabase((db) =>
+					db.insert(chatFile).values({
+						chatId: compacted,
+						messageId: carrying.id,
+						kind: "attachment",
+						name,
+						contentType: "application/pdf",
+						size: 2048,
+						position: 0,
+						uploaderId: world.member,
+						createdAt: new Date(started - 4 * hour),
+					}),
+				);
+			};
+			await sentWith("crate-early.pdf", new Date(started - 2 * hour));
+			const answering = await signedIn.botFor(world.member, world.publicBot, compacted);
+			await sentWith("crate-late.pdf", new Date(Date.now() + 1000));
+
+			const found = await searchAs(answering, "crate");
+
+			expect(found.files.map(({ name }) => name)).toEqual(["crate-early.pdf"]);
+		});
+
+		it("waits for its member's approval in a run a webhook started", async () => {
+			const { principal: running } = await signedIn.run(
+				world.workspaceId,
+				world.assistantProject,
+				world.ownAssistant,
+				"webhook",
+			);
+
+			await expect(searchAs(running, "freight")).rejects.toMatchObject({
+				_tag: "ApprovalNeeded",
+			});
+		});
+
+		it("finds all its member reaches as a Personal Assistant in its own chat", async () => {
+			const assistant = await signedIn.botFor(
+				world.member,
+				world.ownAssistant,
+				world.assistantChat,
+			);
+
+			expect(await titlesFoundBy(assistant, "freight")).toEqual(
+				await chatTitles(world.member, "freight"),
+			);
+		});
+
+		it("finds only its project in an automation's run", async () => {
+			const { principal: running } = await signedIn.run(
+				world.workspaceId,
+				world.project,
+				world.publicBot,
+			);
+			if (running._tag !== "AutomationRun") throw new Error("Expected a run");
+
+			expect(await titlesFoundBy(running, "freight")).toEqual(["Freight in the project"]);
+		});
+
+		it("gets fewer and shorter results than a member, as each costs it tokens", async () => {
+			const elsewhereInProject = await titled(
+				world.workspaceId,
+				world.project,
+				"Loading bay",
+				world.member,
+			);
+			const answering = await signedIn.botFor(world.member, world.publicBot, elsewhereInProject);
+
+			expect((await searchAs(answering, "pickup")).chats).toHaveLength(5);
+			expect(await chatTitles(world.member, "pickup")).toHaveLength(6);
+			expect(firstExcerpt(await searchAs(answering, "tally"))?.length).toBeLessThanOrEqual(102);
+			expect((await searchAs(answering, "breaker")).messages).toContainEqual(
+				expect.objectContaining({
+					kind: "chat",
+					matches: [expect.objectContaining({ excerpt: "Tie breaker" })],
+					matchCount: 20,
+				}),
+			);
+			// One match of a chat, the newest: not its best, nor the first or last saved.
+			const trolleys = await titled(
+				world.workspaceId,
+				world.project,
+				"Trolley bookings",
+				world.member,
+			);
+			await onDatabase((db) =>
+				db
+					.insert(message)
+					.values([
+						memberSaid(trolleys, world.member, "Trolley, trolley: the trolley is booked", 3),
+						memberSaid(trolleys, world.member, "Book the trolley, 1 hour ago", 1),
+						memberSaid(trolleys, world.member, "Book the trolley, 2 hours ago", 2),
+					]),
+			);
+			expect((await searchAs(answering, "trolley")).messages).toContainEqual(
+				expect.objectContaining({
+					chatId: trolleys,
+					chatTitle: "Trolley bookings",
+					matches: [expect.objectContaining({ excerpt: "Book the trolley, 1 hour ago" })],
+				}),
+			);
+		});
+	});
+
 	it("stops finding a project's chats once the member is taken out of it", async () => {
 		const lead = await seedBot(world.workspaceId, { createdById: world.admin });
 		const leaving = await seedProject(world.workspaceId, {
@@ -520,7 +747,7 @@ async function seedWorld() {
 	await titled(workspaceId, otherProject, "Freight in the other project", other);
 	await titled(workspaceId, publicBot.defaultProject, "Freight with the public bot", other);
 	await titled(workspaceId, privateBot.defaultProject, "Freight with the private bot", other);
-	await titled(
+	const assistantChat = await titled(
 		workspaceId,
 		ownAssistant.defaultProject,
 		"Freight with your Personal Assistant",
@@ -535,6 +762,9 @@ async function seedWorld() {
 	await titled(workspaceId, project, "Settled invoice", member, { resolvedAt: new Date() });
 	await titled(workspaceId, project, "100 crates", member);
 	await titled(workspaceId, project, "Notes -draft", member);
+	for (const slot of [1, 2, 3, 4, 5, 6]) {
+		await titled(workspaceId, project, `Pickup slot ${slot}`, member);
+	}
 
 	const elsewhere = await seedWorkspace();
 	await addMembership(elsewhere, member, "editor");
@@ -798,6 +1028,10 @@ async function seedWorld() {
 		member,
 		viewer: members.viewer.id,
 		admin: members.admin.id,
+		publicBot: publicBot.id,
+		ownAssistant: ownAssistant.id,
+		assistantProject: ownAssistant.defaultProject,
+		assistantChat,
 		project,
 		automation: digest.id,
 		chat,

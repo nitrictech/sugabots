@@ -1,6 +1,21 @@
 import type { OutputOf } from "@sugabots/contracts/operations";
 import { HISTORY_SEARCH_MAX_MATCHES } from "@sugabots/contracts/operations/chat-reads";
-import { and, asc, desc, eq, gte, ilike, inArray, lt, ne, or, type SQL, sql } from "drizzle-orm";
+import {
+	and,
+	asc,
+	desc,
+	eq,
+	gte,
+	ilike,
+	inArray,
+	lt,
+	ne,
+	or,
+	type SQL,
+	type SQLWrapper,
+	sql,
+} from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { DateTime, Effect } from "effect";
 import { type Database, type Executor, query } from "../../database/database.ts";
 import {
@@ -60,10 +75,9 @@ export const searchHistory = Effect.fn("ChatHistory.searchHistory")(function* <P
 		};
 	}
 
-	// Keep the current chat's search before the messages the turn can read in its prompt.
-	const otherChat = searchesCurrentChat ? ne(message.chatId, turnBot.chat) : undefined;
-	const beforeKept = current?.keptFrom ? lt(message.createdAt, current.keptFrom) : undefined;
-	const historyLimit = or(otherChat, beforeKept);
+	const historyLimit = searchesCurrentChat
+		? outsideTurnPrompt(message, turnBot.chat, current?.keptFrom)
+		: undefined;
 	const matching = words ? wordMatch(words, scope.kind) : undefined;
 	const complete = sql`${message.status} = 'complete'`;
 	const eligibleChat =
@@ -138,6 +152,24 @@ export const searchHistory = Effect.fn("ChatHistory.searchHistory")(function* <P
 		more: rows.length > HISTORY_SEARCH_MAX_MATCHES,
 	};
 });
+
+/**
+ * SQL for "a turn in the chat `chatId` finds the message or file `row` only
+ * by searching": one in another chat, or in its own from before `keptFrom`,
+ * where the chat's history stops being kept word for word in the turn's
+ * prompt. The rest of its own chat the turn already reads, and searching it
+ * again could hand the turn what was posted for one after it.
+ */
+export function outsideTurnPrompt(
+	row: { readonly chatId: AnyPgColumn; readonly createdAt: SQLWrapper },
+	chatId: string,
+	keptFrom: Date | null | undefined,
+) {
+	return or(
+		ne(row.chatId, chatId),
+		keptFrom ? sql<boolean>`${row.createdAt} < ${keptFrom.toISOString()}::timestamptz` : undefined,
+	);
+}
 
 /**
  * A found message as a bot is given it: who wrote it, when, and what it said,

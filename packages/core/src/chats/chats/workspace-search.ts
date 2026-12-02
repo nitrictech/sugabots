@@ -34,6 +34,7 @@ import {
 	bot,
 	type ChatFileRow,
 	chat,
+	chatCompaction,
 	chatFile,
 	chatParticipant,
 	file,
@@ -43,10 +44,11 @@ import {
 	projectChat,
 } from "../../database/schema.ts";
 import { among, escapeLike, outerColumn } from "../../database/sql.ts";
+import type { Principal } from "../../principal.ts";
 import type { ReachSet } from "../../proofs/reach-set.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { participantColumns, toParticipant } from "../store/participants.ts";
-import { searchTerms, wordMatch } from "./search-history.ts";
+import { outsideTurnPrompt, searchTerms, wordMatch } from "./search-history.ts";
 
 /**
  * Finds what a member reaches across a workspace, for an operation that
@@ -54,15 +56,17 @@ import { searchTerms, wordMatch } from "./search-history.ts";
  */
 export interface Interface {
 	/**
-	 * What `reach` reaches that `words` find, each kind best first: chats,
-	 * automations and files whose names hold every word, a chat's participants'
-	 * names counting as its own; and messages that say them, an automation's
-	 * runs found once, from the newest run that matched. Fails when the search
-	 * runs past its time limit.
+	 * What `reach` reaches that `words` find, as many of each kind as `size`
+	 * gives, best first: chats, automations and files whose names hold every
+	 * word, a chat's participants' names counting as its own; and messages that
+	 * say them, an automation's runs found once, from the newest run that
+	 * matched. A turn finds none of its own chat's messages its prompt holds.
+	 * Fails when the search runs past its time limit.
 	 */
 	readonly search: <P, W>(
 		reach: ReachSet<P, W>,
 		words: string,
+		size: Size,
 	) => Effect.Effect<WorkspaceSearchResults, SearchTookTooLong>;
 }
 
@@ -76,13 +80,13 @@ export const make = Effect.gen(function* () {
 	const operation = yield* serviceOperations<Interface>("WorkspaceSearch");
 	const searching = yield* Semaphore.make(SEARCHES_AT_ONCE);
 	return Service.of({
-		search: (reach, words) =>
+		search: (reach, words, size) =>
 			operation(
 				"search",
 				searching
 					.withPermits(1)(
 						queryCatching(
-							(db) => withSearchSettings(db, searchIn(db, reach, words)),
+							(db) => withSearchSettings(db, searchIn(db, reach, words.trim(), size)),
 							(failure) => (isCanceledStatement(failure) ? new SearchTookTooLong() : undefined),
 						),
 					)
@@ -121,11 +125,18 @@ const SEARCHES_AT_ONCE = 3;
 /** How long a search may take before it gives up. */
 const TIME_LIMIT_MS = 3_000;
 
-/** The most of each kind a search returns. */
-const FOUND_OF_EACH_KIND = 20;
+/** How much a search returns of each kind, of each chat's matches, and of each message around its match. */
+export interface Size {
+	readonly perKind: number;
+	readonly perChat: number;
+	readonly excerptCharacters: number;
+}
 
-/** The most of a chat's matching messages a search returns, newest first. */
-const FOUND_OF_EACH_CHAT = 10;
+/** What a member's search box has room for. */
+export const forMembers: Size = { perKind: 20, perChat: 10, excerptCharacters: 160 };
+
+/** What a bot's turn gets: fewer and shorter results, as each costs it tokens. */
+export const forTurns: Size = { perKind: 5, perChat: 1, excerptCharacters: 100 };
 
 /**
  * The most matching messages a search ranks, newest first: a common word can
@@ -133,8 +144,7 @@ const FOUND_OF_EACH_CHAT = 10;
  */
 const MESSAGE_CANDIDATES = 2_000;
 
-/** About how much of a message an excerpt shows, and how much of that precedes the match. */
-const EXCERPT_CHARACTERS = 160;
+/** How much of an excerpt precedes its match, at most. */
 const EXCERPT_LEAD = 40;
 
 const NOTHING_FOUND: Readonly<WorkspaceSearchResults> = {
@@ -193,7 +203,7 @@ interface Read {
 }
 
 /** The search, its statements run on `db`, and how much it read. */
-const searchIn = <P, W>(db: Executor, reach: ReachSet<P, W>, words: string) =>
+const searchIn = <P, W>(db: Executor, reach: ReachSet<P, W>, words: string, size: Size) =>
 	Effect.gen(function* () {
 		const nothing = { found: NOTHING_FOUND, read: { projects: 0, chats: 0, messages: 0 } };
 		const names = nameMatch(words);
@@ -201,15 +211,44 @@ const searchIn = <P, W>(db: Executor, reach: ReachSet<P, W>, words: string) =>
 		const projectIds = yield* reachedProjects(db, reach);
 		if (projectIds.length === 0) return nothing;
 		const listing = yield* chatsIn(db, projectIds);
-		const chats = yield* foundChats(db, projectIds, names);
+		const prompt = yield* turnPromptOf(db, reach.principal.value);
+		const chats = yield* foundChats(db, projectIds, names, size);
 		const match = wordMatch(words, "all");
 		// Short words alone, as typed on the way to a longer one, are in too many messages to rank.
 		const messages =
 			match.longTerms.length > 0
-				? yield* foundMessages(db, listing, match)
+				? yield* foundMessages(
+						db,
+						listing,
+						match,
+						prompt && outsideTurnPrompt(message, prompt.chatId, prompt.keptFrom),
+						size,
+					)
 				: { found: [], read: 0 };
-		const automations = yield* foundAutomations(db, projectIds, names);
-		const files = yield* foundFiles(db, projectIds, listing, names);
+		const automations = yield* foundAutomations(db, projectIds, names, size);
+		const files = yield* foundFiles(
+			db,
+			projectIds,
+			listing,
+			names,
+			prompt && {
+				// One whose chat is gone was made in no chat a turn is in.
+				written: or(
+					isNull(file.createdInChatId),
+					outsideTurnPrompt(
+						{ chatId: file.createdInChatId, createdAt: file.createdAt },
+						prompt.chatId,
+						prompt.keptFrom,
+					),
+				),
+				sent: outsideTurnPrompt(
+					{ chatId: chatFile.chatId, createdAt: sentAt },
+					prompt.chatId,
+					prompt.keptFrom,
+				),
+			},
+			size,
+		);
 		const read: Read = {
 			projects: projectIds.length,
 			chats: listing.length,
@@ -228,6 +267,30 @@ const searchIn = <P, W>(db: Executor, reach: ReachSet<P, W>, words: string) =>
 			read,
 		};
 	});
+
+/**
+ * For a turn, its own chat and where that chat's history in its prompt
+ * begins, so its search leaves out the messages and files its prompt holds
+ * (see `outsideTurnPrompt`); nothing for a member, whose search finds all.
+ */
+const turnPromptOf = (db: Executor, principal: Principal) =>
+	Effect.gen(function* () {
+		if (principal._tag !== "BotForAsker" && principal._tag !== "AutomationRun") return undefined;
+		const [compaction] = yield* db
+			.select({ keptFrom: chatCompaction.keptFrom })
+			.from(chatCompaction)
+			.where(eq(chatCompaction.chatId, principal.chat));
+		return { chatId: principal.chat, keptFrom: compaction?.keptFrom ?? null };
+	});
+
+/**
+ * When a file sent on a message came into its chat: when the message was,
+ * which can be long after the file was uploaded.
+ */
+const sentAt = sql`(
+	select carrying.created_at from ${message} as carrying
+	where carrying.id = ${outerColumn(chatFile.messageId)}
+)`;
 
 /** How a search matches a name, and puts the best first. */
 interface NameMatch {
@@ -354,7 +417,7 @@ const chatSearchText = sql`concat_ws(' ', ${chat.title},
 )`;
 
 /** The chats of the reached projects, resolved ones among them, found by `chatSearchText`. */
-const foundChats = (db: Executor, projectIds: readonly string[], match: NameMatch) =>
+const foundChats = (db: Executor, projectIds: readonly string[], match: NameMatch, size: Size) =>
 	db
 		.select({
 			id: chat.id,
@@ -366,10 +429,15 @@ const foundChats = (db: Executor, projectIds: readonly string[], match: NameMatc
 		.innerJoin(chat, eq(chat.id, projectChat.chatId))
 		.where(and(among(projectChat.projectId, projectIds), match.holds(chatSearchText)))
 		.orderBy(match.rank(chat.title), desc(chat.updatedAt), desc(chat.id))
-		.limit(FOUND_OF_EACH_KIND);
+		.limit(size.perKind);
 
 /** The reached projects' automations that are still there, found by name. */
-const foundAutomations = (db: Executor, projectIds: readonly string[], match: NameMatch) =>
+const foundAutomations = (
+	db: Executor,
+	projectIds: readonly string[],
+	match: NameMatch,
+	size: Size,
+) =>
 	db
 		.select({ id: automation.id, projectId: automation.projectId, name: automation.name })
 		.from(automation)
@@ -381,7 +449,7 @@ const foundAutomations = (db: Executor, projectIds: readonly string[], match: Na
 			),
 		)
 		.orderBy(match.rank(automation.name), desc(automation.updatedAt), desc(automation.id))
-		.limit(FOUND_OF_EACH_KIND);
+		.limit(size.perKind);
 
 /**
  * The files the reached projects' Files list, found by name, as
@@ -394,12 +462,20 @@ const foundFiles = (
 	projectIds: readonly string[],
 	listing: readonly ListedChat[],
 	match: NameMatch,
+	searchable: { written?: SQL; sent?: SQL } | undefined,
+	size: Size,
 ) =>
 	Effect.gen(function* () {
 		const projectOf = new Map(listing.map(({ chatId, projectId }) => [chatId, projectId]));
 		const serving = listing.flatMap(({ chatId, inRun }) => (inRun ? [] : [chatId]));
-		const written = yield* writtenFilesNamed(db, projectIds, match, FOUND_OF_EACH_KIND);
-		const sent = yield* messageFilesNamed(db, serving, match, FOUND_OF_EACH_KIND);
+		const written = yield* writtenFilesNamed(
+			db,
+			projectIds,
+			match,
+			size.perKind,
+			searchable?.written,
+		);
+		const sent = yield* messageFilesNamed(db, serving, match, size.perKind, searchable?.sent);
 		return [
 			...written.map(({ rank, updatedAt, ...found }) => ({ rank, updatedAt, found })),
 			...sent.map(({ rank, updatedAt, ...row }) => ({
@@ -409,7 +485,7 @@ const foundFiles = (
 			})),
 		]
 			.sort(bestNamedFirst)
-			.slice(0, FOUND_OF_EACH_KIND)
+			.slice(0, size.perKind)
 			.map(({ found }) => found);
 	});
 
@@ -504,10 +580,16 @@ type FoundMessage = WorkspaceSearchResults["messages"][number];
  * so a busy one can't crowd out the rest; an automation's runs are found once,
  * from the newest that matched.
  */
-const foundMessages = (db: Executor, listing: readonly ListedChat[], match: MessageMatch) =>
+const foundMessages = (
+	db: Executor,
+	listing: readonly ListedChat[],
+	match: MessageMatch,
+	searchable: SQL | undefined,
+	size: Size,
+) =>
 	Effect.gen(function* () {
-		const said = yield* chatMessageCandidates(db, listing, match);
-		const ran = yield* runMatches(db, listing, match);
+		const said = yield* chatMessageCandidates(db, listing, match, searchable);
+		const ran = yield* runMatches(db, listing, match, searchable);
 		const projectOf = new Map(listing.map(({ chatId, projectId }) => [chatId, projectId]));
 		const feedOf = new Map(
 			listing.flatMap(({ chatId, automationId, inRun }) =>
@@ -525,7 +607,7 @@ const foundMessages = (db: Executor, listing: readonly ListedChat[], match: Mess
 						{
 							kind: "chat",
 							candidate: best,
-							shown: candidates.sort(byNewest).slice(0, FOUND_OF_EACH_CHAT),
+							shown: candidates.sort(byNewest).slice(0, size.perChat),
 							matches: candidates.length,
 							chatId,
 							projectId: projectOf.get(chatId) ?? "",
@@ -540,7 +622,7 @@ const foundMessages = (db: Executor, listing: readonly ListedChat[], match: Mess
 			}),
 		]
 			.sort((one, other) => byBestMatch(one.candidate, other.candidate))
-			.slice(0, FOUND_OF_EACH_KIND);
+			.slice(0, size.perKind);
 		const read = said.length + (ran[0]?.matches ?? 0);
 		if (chosen.length === 0) return { found: [], read };
 		const shown = yield* messagesShown(
@@ -549,6 +631,7 @@ const foundMessages = (db: Executor, listing: readonly ListedChat[], match: Mess
 				entry.kind === "chat" ? entry.shown.map(({ id }) => id) : [entry.candidate.id],
 			),
 			match.longTerms,
+			size.excerptCharacters,
 		);
 		const automationNames = yield* automationNamesOf(
 			db,
@@ -671,6 +754,7 @@ const chatMessageCandidates = (
 	db: Executor,
 	listing: readonly ListedChat[],
 	match: MessageMatch,
+	searchable: SQL | undefined,
 ) => {
 	const chats = listing.flatMap(({ chatId, automationId }) =>
 		automationId === null ? [chatId] : [],
@@ -693,6 +777,7 @@ const chatMessageCandidates = (
 				or(among(message.chatId, chats), and(among(message.chatId, feeds), not(resultInItsFeed))),
 				eq(message.status, "complete"),
 				match.text,
+				searchable,
 			),
 		)
 		.orderBy(desc(message.createdAt), desc(message.id))
@@ -707,7 +792,12 @@ const chatMessageCandidates = (
  * matching message is read and grouped here, so one automation's many
  * matches can't hide another's; the time limit bounds how many can be read.
  */
-const runMatches = (db: Executor, listing: readonly ListedChat[], match: MessageMatch) => {
+const runMatches = (
+	db: Executor,
+	listing: readonly ListedChat[],
+	match: MessageMatch,
+	searchable: SQL | undefined,
+) => {
 	const runChats = listing.flatMap(({ chatId, inRun, feedId }) =>
 		inRun && feedId !== null ? [chatId] : [],
 	);
@@ -719,7 +809,8 @@ const runMatches = (db: Executor, listing: readonly ListedChat[], match: Message
 		${match.fullText} as full_text, ${match.rank} as rank, ${automationRun.id} as run_id,
 		${automationRun.chatId} as run_chat_id, ${automationRun.automationId} as automation_id,
 		${automationRun.acceptedAt} as accepted_at`;
-	const finishedMatch = sql`${message.status} = 'complete' and ${match.text ?? sql`false`}`;
+	const finishedMatch = sql`${message.status} = 'complete' and ${match.text ?? sql`false`}
+		and ${searchable ?? sql`true`}`;
 	return Effect.map(
 		db.execute<RunMatchRow>(
 			sql`
@@ -814,12 +905,17 @@ function microsecondsOf(createdAt: SQLWrapper) {
 
 /**
  * Who wrote the messages `ids`, the title of the chat each is in, and about
- * `EXCERPT_CHARACTERS` of each around the first of `terms` it holds as
+ * `characters` of each around the first of `terms` it holds as
  * written, or its start when it holds none, such as when it matched another
  * form of a word. The excerpt is cut in Postgres, so a long reply is never
  * read whole.
  */
-const messagesShown = (db: Executor, ids: readonly string[], terms: readonly string[]) => {
+const messagesShown = (
+	db: Executor,
+	ids: readonly string[],
+	terms: readonly string[],
+	characters: number,
+) => {
 	const firstTerm =
 		terms.length === 0
 			? sql<number | null>`null`
@@ -836,7 +932,7 @@ const messagesShown = (db: Executor, ids: readonly string[], terms: readonly str
 				automationTrigger: message.automationTrigger,
 				...participantColumns,
 				excerptStart: start.mapWith(Number),
-				excerpt: sql<string>`substring(${message.content} from ${start} for ${EXCERPT_CHARACTERS})`,
+				excerpt: sql<string>`substring(${message.content} from ${start} for ${characters})`,
 				contentLength: sql<number>`char_length(${message.content})`.mapWith(Number),
 			})
 			.from(message)
@@ -859,7 +955,7 @@ const messagesShown = (db: Executor, ids: readonly string[], terms: readonly str
 						const by = automationTrigger ?? toParticipant(author);
 						const shown = excerpt.replace(/\s+/g, " ").trim();
 						const cutBefore = excerptStart > 1;
-						const cutAfter = excerptStart - 1 + EXCERPT_CHARACTERS < contentLength;
+						const cutAfter = excerptStart - 1 + characters < contentLength;
 						return [
 							id,
 							{

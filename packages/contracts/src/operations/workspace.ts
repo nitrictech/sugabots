@@ -27,6 +27,7 @@ import {
 	SubscriptionInUse,
 	TimeZoneUnknown,
 } from "../errors/workspace.ts";
+import { FILE_READ_TOOL } from "../files.ts";
 import {
 	acceptedInvitationSchema,
 	invitationPreviewSchema,
@@ -129,9 +130,24 @@ export const workspaceContracts = {
 		// A POST, so what a member searches for stays out of addresses and the logs that keep them.
 		http: { kind: "offered", method: "POST", path: "/workspaces/:workspace/search" },
 		botLoop: {
-			kind: "heldBack",
-			reason:
-				"Its results are sized for the web app's search box; a bot searches chats with search_history until they are cut to fit a turn's context.",
+			kind: "coveredBy",
+			operation: "workspaces.searchInChat",
+			reason: "The tool searches the workspace the bot works in, with fewer and shorter results.",
+		},
+	}),
+	"workspaces.searchInChat": OperationContract.make("workspaces.searchInChat", {
+		description: `Search the workspace you work in, as far as this chat lets you reach: chats, automations and files whose names hold every word, a chat also by who has taken part in it, and messages that say them, other than this chat's recent ones, which you already have. Returns up to 5 of each kind, best first. An automation's runs are found once, at the newest run that matched. Read on with search_history, giving a result's chatId, and for an automation's run also its runChatId, where the run's own messages are; or with ${FILE_READ_TOOL}, giving a written file's id.`,
+		input: Schema.Struct({ query: workspaceSearchQuerySchema }),
+		output: workspaceSearchResultsSchema,
+		errors: [...workspaceRefusals, SearchTookTooLong, ApprovalNeeded, ApprovalRefused],
+		changes: false,
+		http: { kind: "heldBack", reason: "The HTTP API searches a workspace by its id or address." },
+		botLoop: {
+			kind: "offered",
+			tool: "search_workspace",
+			offeredIn: "everywhere",
+			approval: { kind: "never" },
+			personalBotAsks: false,
 		},
 	}),
 	"workspaces.list": OperationContract.make("workspaces.list", {
