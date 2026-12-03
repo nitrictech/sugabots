@@ -750,7 +750,10 @@ export const InAChat = meta.story({
 	},
 });
 
-/** Under a bot's tool line, a deck its reply wrote: its first slide and how many it has, over the line naming it. */
+/**
+ * Under a bot's tool line, a deck its reply wrote: its first slide, cut off
+ * at the preview's height, over the line naming it and how many slides it has.
+ */
 export const DeckInAChat = meta.story({
 	beforeEach({ msw }) {
 		msw.use(
@@ -761,7 +764,7 @@ export const DeckInAChat = meta.story({
 	},
 	render: () => (
 		<QueryPreview>
-			<div className="p-6 pl-12">
+			<div className="w-full p-6 pl-12">
 				<FileCards parts={[written("file_write", deck)]} botName={writer.name} onOpen={fn()} />
 			</div>
 		</QueryPreview>
@@ -769,7 +772,15 @@ export const DeckInAChat = meta.story({
 	play: async ({ canvas }) => {
 		await expect(canvas.getByText("Slides by Growth Desk")).toBeVisible();
 		await expect(await canvas.findByText("5 slides")).toBeVisible();
+		await expect(await canvas.findByText("Q4 outreach plan")).toBeVisible();
 	},
+});
+
+/** At a phone's width the slide shrinks with the card, as one piece. */
+export const DeckInAChatOnAPhone = meta.story({
+	beforeEach: DeckInAChat.input.beforeEach,
+	render: DeckInAChat.input.render,
+	globals: { viewport: { value: "mobile1" } },
 });
 
 /** On a phone, the card fits the screen, with who made it whole on its line. */
@@ -778,9 +789,10 @@ export const InAChatOnAPhone = meta.story({
 	render: InAChat.input.render,
 	globals: { viewport: { value: "mobile1" } },
 	play: async ({ canvas }) => {
-		const maker = canvas.getByText("Document by Growth Desk");
+		// The line's facts truncate together, in the span holding them, not in each fact's own.
+		const facts = canvas.getByText("Document by Growth Desk").parentElement as HTMLElement;
 		const card = canvas.getByRole("article", { name: "Q4 outreach plan" });
-		await expect(maker.scrollWidth).toBeLessThanOrEqual(maker.clientWidth);
+		await expect(facts.scrollWidth).toBeLessThanOrEqual(facts.clientWidth);
 		await expect(card.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);
 	},
 });

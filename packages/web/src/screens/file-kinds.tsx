@@ -21,6 +21,12 @@ interface WrittenFileKindView {
 	file: { extension: string; type: string; formatContent: (content: string) => string };
 	/** A preview of its content, version `at`, on a card among the messages; `undefined` while it loads. */
 	Inline: (props: InlineProps) => ReactNode;
+	/**
+	 * What its card's line says of its content after who made it, such as how
+	 * many slides a deck has. It may suspend while what reads the content
+	 * loads, and the line says nothing more until it has.
+	 */
+	Detail?: (props: { content: string }) => ReactNode;
 	/** Its content, version `at`, opened large. */
 	Full: (props: FullProps) => ReactNode;
 }
@@ -71,6 +77,23 @@ export function LoadOutsideRunPage({
 	);
 }
 
+/*
+ * A deck is drawn by the editor's libraries, which a chat showing no deck
+ * has no need of, so they load with the first deck shown.
+ */
+const FirstSlide = lazyNamed(
+	() => import("./DeckDrawings.tsx").then(({ FirstSlide }) => ({ FirstSlide })),
+	"FirstSlide",
+);
+const SlideCount = lazyNamed(
+	() => import("./DeckDrawings.tsx").then(({ SlideCount }) => ({ SlideCount })),
+	"SlideCount",
+);
+const DeckSlides = lazyNamed(
+	() => import("./DeckDrawings.tsx").then(({ DeckSlides }) => ({ DeckSlides })),
+	"DeckSlides",
+);
+
 export const FILE_KINDS: Record<WrittenFileKind, WrittenFileKindView> = {
 	markdown: {
 		label: FILE_KIND_LABELS.markdown,
@@ -84,6 +107,7 @@ export const FILE_KINDS: Record<WrittenFileKind, WrittenFileKindView> = {
 		Icon: Presentation,
 		file: { ...FILE_KIND_DOWNLOADS.slides, formatContent: (content) => content },
 		Inline: DeckInline,
+		Detail: SlideCount,
 		Full: DeckFull,
 	},
 	html: {
@@ -107,25 +131,14 @@ export const FILE_KINDS: Record<WrittenFileKind, WrittenFileKindView> = {
  */
 const PREVIEW_HEIGHT_PX = 176;
 
-/*
- * A deck is drawn by the editor's libraries, which a chat showing no deck
- * has no need of, so they load with the first deck shown.
- */
-const DeckPreview = lazyNamed(
-	() => import("./DeckDrawings.tsx").then(({ DeckPreview }) => ({ DeckPreview })),
-	"DeckPreview",
-);
-const DeckSlides = lazyNamed(
-	() => import("./DeckDrawings.tsx").then(({ DeckSlides }) => ({ DeckSlides })),
-	"DeckSlides",
-);
-
-/** A deck's first slide in a card among the messages, opening the deck when clicked. */
-function DeckInline({ content, ...shown }: InlineProps) {
+/** A deck's first slide, as a card among the messages previews it (see `PreviewPicture`). */
+function DeckInline({ content, at, onOpen }: InlineProps) {
 	if (content === undefined) return <InlineLoading />;
 	return (
 		<Suspense fallback={<InlineLoading />}>
-			<DeckPreview {...shown} content={content} />
+			<PreviewPicture onOpen={onOpen}>
+				<FirstSlide content={content} at={at} />
+			</PreviewPicture>
 		</Suspense>
 	);
 }
@@ -150,45 +163,41 @@ function DocumentFull({ content, at }: { content: string; at: PageAt }) {
 	);
 }
 
-/**
- * The start of a document, at one height whatever its length so every card
- * keeps its shape, faded out only where it is cut off. It is a picture of the
- * document: nothing in it can be used or focused, and screen readers skip it.
- * Clicked anywhere, it opens in full; the card's own line opens it for the
- * keyboard and names it.
- */
-function DocumentPreview({
-	content,
-	at,
-	onOpen,
-}: {
-	title: string;
-	content: string | undefined;
-	at: PageAt;
-	onOpen: () => void;
-}) {
+/** The start of a document, as a card among the messages previews it (see `PreviewPicture`). */
+function DocumentPreview({ content, at, onOpen }: InlineProps) {
 	if (content === undefined) return <InlineLoading />;
-	return <DocumentStart content={content} at={at} onOpen={onOpen} />;
+	return (
+		<PreviewPicture onOpen={onOpen} className="text-xs">
+			<DocumentMarkdown text={content} file={at} />
+		</PreviewPicture>
+	);
 }
 
-function DocumentStart({
-	content,
-	at,
+/**
+ * What a card previews, at one height whatever its length so every card
+ * keeps its shape, faded out only where it is cut off. It is a picture:
+ * nothing in it can be used or focused, and screen readers skip it. Clicked
+ * anywhere, it opens the file; the card's own line opens it for the keyboard
+ * and names it.
+ */
+function PreviewPicture({
 	onOpen,
+	className,
+	children,
 }: {
-	content: string;
-	at: PageAt;
 	onOpen: () => void;
+	className?: string;
+	children: ReactNode;
 }) {
-	const words = useRef<HTMLDivElement>(null);
+	const shown = useRef<HTMLDivElement>(null);
 	const [cutOff, setCutOff] = useState(false);
 	useLayoutEffect(() => {
-		const written = words.current;
-		if (!written) return;
-		const measure = () => setCutOff(written.offsetHeight > PREVIEW_HEIGHT_PX);
+		const element = shown.current;
+		if (!element) return;
+		const measure = () => setCutOff(element.offsetHeight > PREVIEW_HEIGHT_PX);
 		measure();
 		const observer = new ResizeObserver(measure);
-		observer.observe(written);
+		observer.observe(element);
 		return () => observer.disconnect();
 	}, []);
 	return (
@@ -196,11 +205,11 @@ function DocumentStart({
 		<div
 			onClick={onOpen}
 			style={{ height: PREVIEW_HEIGHT_PX }}
-			className={cn("w-full cursor-pointer overflow-hidden text-xs", cutOff && "mask-b-from-60%")}
+			className={cn("w-full cursor-pointer overflow-hidden", cutOff && "mask-b-from-60%")}
 		>
-			{/* Inert, its links and buttons take no click: one lands on the preview, which opens the file. */}
-			<div ref={words} inert className="px-4 py-3">
-				<DocumentMarkdown text={content} file={at} />
+			{/* Inert, its links and buttons take no click: one lands on the picture, which opens the file. */}
+			<div ref={shown} inert className={cn("px-4 py-3", className)}>
+				{children}
 			</div>
 		</div>
 	);

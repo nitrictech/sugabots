@@ -8,10 +8,11 @@ import {
 import { isApiFailure } from "@sugabots/sdk";
 import { cn } from "cn";
 import { ChevronRight } from "lucide-react";
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { useFile } from "@/lib/files.ts";
 import { Button } from "@/ui/button.tsx";
 import { IconTile } from "@/ui/icon-tile.tsx";
+import { SpacedText } from "@/ui/spaced-text.tsx";
 import { FILE_KINDS, OutsideRunPageNote } from "./file-kinds.tsx";
 
 /** A file as a message shows it: at the version written. */
@@ -144,6 +145,7 @@ export function FileCardView({
 		);
 	}
 	const previewed = preview && content !== "failed";
+	const loadedContent = content === undefined || content === "failed" ? undefined : content;
 	return (
 		<article
 			aria-label={file.title}
@@ -192,9 +194,17 @@ export function FileCardView({
 				</IconTile>
 				<span className="flex min-w-0 flex-1 flex-col gap-0.5">
 					<span className="truncate font-medium text-sm leading-snug">{file.title}</span>
-					<span className="truncate text-muted-foreground text-xs leading-snug">
-						{kind.label} by {botName}
-					</span>
+					<SpacedText
+						parts={[
+							`${kind.label} by ${botName}`,
+							kind.Detail && loadedContent !== undefined && (
+								<Suspense fallback={null}>
+									<kind.Detail content={loadedContent} />
+								</Suspense>
+							),
+						]}
+						className="truncate text-muted-foreground text-xs leading-snug"
+					/>
 				</span>
 				<ChevronRight
 					aria-hidden
