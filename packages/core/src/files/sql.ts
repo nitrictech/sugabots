@@ -1,15 +1,23 @@
 import type { WrittenFile, WrittenFileKind } from "@sugabots/contracts";
 import { sql } from "drizzle-orm";
-import { check, index, integer, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import {
+	boolean,
+	bytea,
+	check,
+	index,
+	integer,
+	pgTable,
+	text,
+	uniqueIndex,
+	uuid,
+} from "drizzle-orm/pg-core";
 import { chat, message, toolCall } from "../chats/sql.ts";
 import { primaryKey, stamp, updatedStamp } from "../database/sql.ts";
 import { bot, member, project } from "../workspaces/sql.ts";
 
 /**
- * A file a bot wrote with its file tools, kept in versions: one of its
- * project's files, made in one of the project's chats. A bot's own files are
- * its default project's. It goes with its project, and outlives the chat it
- * was made in.
+ * A written file belongs to its project and outlives the chat it was made in,
+ * if any. A bot's own files belong to its default project.
  *
  * Its content is in `file_version`, in the blob store under `files/<fileId>`
  * (see `files.ts`), which the `file_blob_deletion` trigger queues for deletion
@@ -37,8 +45,12 @@ export const file = pgTable(
 		 */
 		kind: text("kind").$type<WrittenFileKind>().notNull(),
 		title: text("title").notNull(),
+		titleFollowsContent: boolean("title_follows_content").notNull().default(false),
 		/** Kept unset when the bot goes, so the file survives it. */
 		createdByBotId: uuid("created_by_bot_id").references(() => bot.id, {
+			onDelete: "set null",
+		}),
+		createdByMemberId: uuid("created_by_member_id").references(() => member.id, {
 			onDelete: "set null",
 		}),
 		/** The number of its latest version, counting from 1. */
@@ -78,12 +90,37 @@ export const fileVersion = pgTable(
 		/** In bytes. */
 		size: integer("size").notNull(),
 		authorBotId: uuid("author_bot_id").references(() => bot.id, { onDelete: "set null" }),
+		authorMemberId: uuid("author_member_id").references(() => member.id, { onDelete: "set null" }),
 		createdAt: stamp("created_at"),
 	},
 	(table) => [uniqueIndex("file_version_number_idx").on(table.fileId, table.number)],
 );
 
 export type FileVersionRow = typeof fileVersion.$inferSelect;
+
+export const fileEditRequest = pgTable(
+	"file_edit_request",
+	{
+		messageId: uuid("message_id")
+			.primaryKey()
+			.references(() => message.id, { onDelete: "cascade" }),
+		fileId: uuid("file_id")
+			.notNull()
+			.references(() => file.id, { onDelete: "cascade" }),
+		botId: uuid("bot_id")
+			.notNull()
+			.references(() => bot.id, { onDelete: "cascade" }),
+		instruction: text("instruction").notNull(),
+	},
+	(table) => [index("file_edit_request_file_idx").on(table.fileId)],
+);
+
+export const fileLiveState = pgTable("file_live_state", {
+	fileId: uuid("file_id")
+		.primaryKey()
+		.references(() => file.id, { onDelete: "cascade" }),
+	state: bytea("state").notNull(),
+});
 
 /**
  * Who attached a chat file:
