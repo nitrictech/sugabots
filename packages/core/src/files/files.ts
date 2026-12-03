@@ -272,7 +272,7 @@ export const make = Effect.gen(function* () {
 			const versionId = yield* ids.next;
 			const key = versionKey(id, versionId);
 			const staged = yield* BlobDeletions.stage(key);
-			const write = Effect.gen(function* () {
+			const write = Effect.fnUntraced(function* (store: StoreContent) {
 				const found = yield* requireWrittenFile(id, canChange.reach.project.id, true);
 				const row = found.file;
 				const wrongKind = change.wrongKind?.(row.kind);
@@ -311,9 +311,7 @@ export const make = Effect.gen(function* () {
 					return yield* new FileContentTooLarge({ maxCharacters: MAX_FILE_CONTENT_CHARACTERS });
 				yield* keepVersionImages;
 				const contentType = CONTENT_TYPES[row.kind];
-				const { size } = yield* blobs
-					.put(key, { stream: Stream.succeed(new TextEncoder().encode(text)), contentType })
-					.pipe(Effect.orDie);
+				const { size } = yield* store(contentType, text);
 				const titleFollowsContent = row.titleFollowsContent && !renaming;
 				const title =
 					titleFollowsContent && liveKind
@@ -334,12 +332,9 @@ export const make = Effect.gen(function* () {
 				);
 				return { status: "written" as const, fileId: id, kind: row.kind, title, version: number };
 			});
-			const { receipt } = yield* commitWrittenFile(
-				fileWriteFence(writer),
-				writer.toolCallId,
-				write,
-			).pipe(Effect.onError(() => blobs.delete(key).pipe(Effect.ignore)));
-			return receipt;
+			return yield* storeAndRecord(blobs, key, (store) =>
+				commitWrittenFile(fileWriteFence(writer), writer.toolCallId, write(store)),
+			);
 		});
 
 	return Service.of({
@@ -666,29 +661,44 @@ const withContent = <E, R>(
 		const key = versionKey(fileId, versionId);
 		const contentType = CONTENT_TYPES[kind];
 		const staged = yield* BlobDeletions.stage(key);
-		const discard = blobs.delete(key).pipe(Effect.ignore);
-		return yield* Effect.uninterruptibleMask((restore) =>
-			Effect.gen(function* () {
-				const { size } = yield* restore(
+		return yield* storeAndRecord(blobs, key, (store) =>
+			Effect.flatMap(store(contentType, content), ({ size }) =>
+				record({ versionId, contentType, size, staged }),
+			),
+		);
+	});
+
+/** Stores a version's content under the key `storeAndRecord` was given. */
+type StoreContent = (contentType: string, content: string) => Effect.Effect<{ size: number }>;
+
+/**
+ * Runs `write`, which stores a version's content with the `store` it is
+ * given and records the version, and deletes the content unless `write`
+ * succeeds having used it. Only `store` can be interrupted: once the content
+ * is stored, `write` runs to its end, so an interrupt that arrives while its
+ * transaction commits can't delete content the committed version holds.
+ */
+const storeAndRecord = <A, E, R>(
+	blobs: BlobStore.Interface,
+	key: BlobStore.Key,
+	write: (store: StoreContent) => Effect.Effect<{ receipt: A; usedContent: boolean }, E, R>,
+): Effect.Effect<A, E, R> => {
+	const discard = blobs.delete(key).pipe(Effect.ignore);
+	return Effect.uninterruptibleMask((restore) =>
+		Effect.gen(function* () {
+			const { receipt, usedContent } = yield* write((contentType, content) =>
+				restore(
 					blobs.put(key, {
 						stream: Stream.succeed(new TextEncoder().encode(content)),
 						contentType,
 					}),
-				).pipe(
-					Effect.orDie,
-					Effect.onError(() => discard),
-				);
-				const { receipt, usedContent } = yield* record({
-					versionId,
-					contentType,
-					size,
-					staged,
-				}).pipe(Effect.onError(() => discard));
-				if (!usedContent) yield* discard;
-				return receipt;
-			}),
-		);
-	});
+				).pipe(Effect.orDie),
+			);
+			if (!usedContent) yield* discard;
+			return receipt;
+		}).pipe(Effect.onError(() => discard)),
+	);
+};
 
 /** A version's content as kept in the blob store. */
 interface StoredContent {
