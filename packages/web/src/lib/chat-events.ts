@@ -20,7 +20,12 @@ import { useEffect, useRef, useState } from "react";
 import { v4 as uuidv4 } from "uuid";
 import { client } from "@/api.ts";
 import { refreshAutomations } from "@/lib/automations.ts";
-import { refreshAfterChatChange, removeRepliesGoneFromTimeline } from "@/lib/chats.ts";
+import {
+	findCachedMessage,
+	refreshAfterChatChange,
+	removeRepliesGoneFromTimeline,
+	updateCachedMessage,
+} from "@/lib/chats.ts";
 import { refreshFilesAfter } from "@/lib/files.ts";
 import { changeReactions } from "@/lib/reactions.ts";
 import { useSession } from "@/lib/session.ts";
@@ -316,10 +321,11 @@ async function applyChatEvent(
 			// A turn that stayed silent removed its reply, which the timeline's
 			// pages may still show being written.
 			removeRepliesGoneFromTimeline(queries, chatId, latest.messages);
-			// A reply absent from the chat as fetched once a turn ended was
-			// removed, as a silent turn removes its own; nothing more will add to it.
+			// A reply the cache no longer holds once a turn ended was removed, as
+			// a silent turn removes its own; nothing more will add to it. One
+			// older than the chat's newest messages is still held by its page.
 			for (const messageId of waiting.keys()) {
-				if (!latest.messages.some(({ id }) => id === messageId)) waiting.delete(messageId);
+				if (!findCachedMessage(queries, { id: messageId, chatId })) waiting.delete(messageId);
 			}
 		}
 		addWaitingDeltas(queries, chatId, waiting);
@@ -348,7 +354,7 @@ async function applyChatEvent(
 	let messageId: string;
 	let applyMessage: (message: Message) => Message;
 	if (update.type === "message.delta" || update.type === "message.thinking_delta") {
-		const current = cachedMessage(queries, chatId, update.messageId);
+		const current = findCachedMessage(queries, { id: update.messageId, chatId });
 		if (!current) {
 			// Its reply's creation is still on its way, as a step's first thinking
 			// can overtake it: kept until the reply arrives.
@@ -361,11 +367,13 @@ async function applyChatEvent(
 			// Kept until the text it adds to is here, which is fetched now: its
 			// execution's start, or the text before it, has not arrived yet.
 			keepWaiting(waiting, update);
-			await queries.invalidateQueries({ queryKey: ["chat", chatId] });
+			await queries.invalidateQueries({
+				queryKey: heldByDetails(queries, current) ? ["chat", chatId] : ["chat-messages", chatId],
+			});
 			addWaitingDeltas(queries, chatId, waiting);
 			return;
 		}
-		setMessage(queries, chatId, added);
+		updateCachedMessage(queries, added, () => added);
 		addWaitingDeltas(queries, chatId, waiting);
 		return;
 	}
@@ -421,9 +429,7 @@ async function applyChatEvent(
 		return;
 	}
 
-	queries.setQueryData<ChatDetails>(["chat", chatId], (details) =>
-		details ? updateChatMessage(details, messageId, applyMessage) : details,
-	);
+	updateCachedMessage(queries, { id: messageId, chatId }, applyMessage);
 	if (update.type === "message.execution_started") addWaitingDeltas(queries, chatId, waiting);
 }
 
@@ -473,12 +479,12 @@ function addWaitingDeltas(queries: QueryClient, chatId: string, waiting: Waiting
 			added = false;
 			const next: ReplyDelta[] = [];
 			for (const delta of still) {
-				const current = cachedMessage(queries, chatId, messageId);
+				const current = findCachedMessage(queries, { id: messageId, chatId });
 				const result = current && withDelta(current, delta);
 				if (result === undefined || result === "unplaced") {
 					next.push(delta);
 				} else if (result !== "stale") {
-					setMessage(queries, chatId, result);
+					updateCachedMessage(queries, result, () => result);
 					added = true;
 				}
 			}
@@ -519,18 +525,6 @@ function withDelta(current: Message, delta: ReplyDelta): Message | "stale" | "un
 			{ step, text: combined },
 		].sort((left, right) => left.step - right.step),
 	};
-}
-
-function cachedMessage(queries: QueryClient, chatId: string, messageId: string) {
-	return queries
-		.getQueryData<ChatDetails>(["chat", chatId])
-		?.messages.find((message) => message.id === messageId);
-}
-
-function setMessage(queries: QueryClient, chatId: string, message: Message): void {
-	queries.setQueryData<ChatDetails>(["chat", chatId], (details) =>
-		details ? updateChatMessage(details, message.id, () => message) : details,
-	);
 }
 
 async function applyWorkspaceEvent(
@@ -650,17 +644,13 @@ function comesBefore(message: Message, other: Message): boolean {
 		: message.createdAt < other.createdAt;
 }
 
-function updateChatMessage(
-	details: ChatDetails,
-	messageId: string,
-	update: (message: Message) => Message,
-): ChatDetails {
-	return {
-		...details,
-		messages: details.messages.map((message) =>
-			message.id === messageId ? update(message) : message,
-		),
-	};
+/** Whether the chat's details hold the message, rather than only one of its loaded pages. */
+function heldByDetails(queries: QueryClient, message: Pick<Message, "id" | "chatId">): boolean {
+	return (
+		queries
+			.getQueryData<ChatDetails>(["chat", message.chatId])
+			?.messages.some(({ id }) => id === message.id) ?? false
+	);
 }
 
 /** The message with new text, keeping every tool call where it was made. */

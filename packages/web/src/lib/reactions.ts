@@ -1,12 +1,5 @@
-import type {
-	ChatDetails,
-	ChatMessagesPage,
-	CurrentUser,
-	Message,
-	MessageReaction,
-} from "@sugabots/contracts";
+import type { CurrentUser, Message, MessageReaction } from "@sugabots/contracts";
 import {
-	type InfiniteData,
 	type QueryClient,
 	type QueryKey,
 	useMutation,
@@ -14,6 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { Effect } from "effect";
 import { client } from "@/api.ts";
+import { updateCachedMessage } from "@/lib/chats.ts";
 
 /** One member's emoji on a message, and whether they are adding it or taking it back. */
 interface ReactionChange {
@@ -176,38 +170,13 @@ function messageLoadKeys(message: Pick<Message, "chatId">): QueryKey[] {
 	];
 }
 
-/**
- * Puts `reactions` on the message wherever the cache holds it: its chat, and
- * the chat pages it was loaded in, which an older message may only be in.
- */
 function setMessageReactions(
 	queries: QueryClient,
 	message: Pick<Message, "id" | "chatId">,
 	reactions: MessageReaction[],
 ): void {
-	const withReactions = (current: Message): Message => {
-		if (current.id !== message.id) return current;
-		const { reactions: _previous, ...rest } = current;
-		return reactions.length > 0 ? { ...rest, reactions } : rest;
-	};
-	queries.setQueryData<ChatDetails>(["chat", message.chatId], (details) =>
-		details ? { ...details, messages: details.messages.map(withReactions) } : details,
-	);
-	queries.setQueriesData<InfiniteData<ChatMessagesPage | undefined>>(
-		{ queryKey: ["chat-messages"] },
-		(data) =>
-			data && {
-				...data,
-				pages: data.pages.map(
-					(page) =>
-						page && {
-							...page,
-							items: page.items.map((item) =>
-								item.kind === "message" ? { ...item, message: withReactions(item.message) } : item,
-							),
-						},
-				),
-			},
+	updateCachedMessage(queries, message, ({ reactions: _previous, ...rest }) =>
+		reactions.length > 0 ? { ...rest, reactions } : rest,
 	);
 }
 
