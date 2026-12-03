@@ -2055,9 +2055,6 @@
 @utility min-w-field-wide {
 	min-width: min(100%, 15rem);
 }
-@utility min-w-card-name {
-	min-width: min(10rem, 100%);
-}
 @utility member-markdown {
 	--bot-mono: initial;
 	--bot-tint: initial;

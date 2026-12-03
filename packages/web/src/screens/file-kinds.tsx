@@ -100,8 +100,12 @@ export const FILE_KINDS: Record<WrittenFileKind, WrittenFileKindView> = {
 	},
 };
 
-/** How tall a card's preview stands, whatever it shows, so every card keeps one shape. */
-const PREVIEW_HEIGHT = { className: "h-44", px: 176 } as const;
+/**
+ * How tall a card's preview stands, whatever it shows, so every card keeps one
+ * shape. In pixels, not rems, because a page's preview fades where the
+ * height the page reports, in pixels, passes it.
+ */
+const PREVIEW_HEIGHT_PX = 176;
 
 /*
  * A deck is drawn by the editor's libraries, which a chat showing no deck
@@ -148,9 +152,10 @@ function DocumentFull({ content, at }: { content: string; at: PageAt }) {
 
 /**
  * The start of a document, at one height whatever its length so every card
- * keeps its shape, faded out only where it is cut off. Clicked, it opens in
- * full. The card's own line opens it for the keyboard, so this is for a
- * pointer alone, and a screen reader reads the start as it is.
+ * keeps its shape, faded out only where it is cut off. It is a picture of the
+ * document: nothing in it can be used or focused, and screen readers skip it.
+ * Clicked anywhere, it opens in full; the card's own line opens it for the
+ * keyboard and names it.
  */
 function DocumentPreview({
 	content,
@@ -175,14 +180,12 @@ function DocumentStart({
 	at: PageAt;
 	onOpen: () => void;
 }) {
-	const frame = useRef<HTMLDivElement>(null);
 	const words = useRef<HTMLDivElement>(null);
 	const [cutOff, setCutOff] = useState(false);
 	useLayoutEffect(() => {
-		const shown = frame.current;
 		const written = words.current;
-		if (!shown || !written) return;
-		const measure = () => setCutOff(written.offsetHeight > shown.clientHeight);
+		if (!written) return;
+		const measure = () => setCutOff(written.offsetHeight > PREVIEW_HEIGHT_PX);
 		measure();
 		const observer = new ResizeObserver(measure);
 		observer.observe(written);
@@ -191,15 +194,12 @@ function DocumentStart({
 	return (
 		// biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: a wider place for a pointer to open the file, which the card's line opens for the keyboard.
 		<div
-			ref={frame}
 			onClick={onOpen}
-			className={cn(
-				PREVIEW_HEIGHT.className,
-				"w-full cursor-pointer overflow-hidden text-xs",
-				cutOff && "mask-b-from-60%",
-			)}
+			style={{ height: PREVIEW_HEIGHT_PX }}
+			className={cn("w-full cursor-pointer overflow-hidden text-xs", cutOff && "mask-b-from-60%")}
 		>
-			<div ref={words} className="px-4 py-3">
+			{/* Inert, its links and buttons take no click: one lands on the preview, which opens the file. */}
+			<div ref={words} inert className="px-4 py-3">
 				<DocumentMarkdown text={content} file={at} />
 			</div>
 		</div>
@@ -232,11 +232,10 @@ function PagePreview({
 				// Try again, when the page couldn't be had, is the frame's own to answer.
 				if (!(event.target as Element).closest("button")) onOpen();
 			}}
+			style={{ height: PREVIEW_HEIGHT_PX }}
 			className={cn(
-				PREVIEW_HEIGHT.className,
-				// The page is a picture here, so it takes no pointer; the frame's own buttons still do.
-				"w-full cursor-pointer overflow-hidden [&_iframe]:pointer-events-none",
-				pageHeight > PREVIEW_HEIGHT.px && "mask-b-from-60%",
+				"w-full cursor-pointer overflow-hidden",
+				pageHeight > PREVIEW_HEIGHT_PX && "mask-b-from-60%",
 			)}
 		>
 			<HtmlFrame
@@ -244,8 +243,8 @@ function PagePreview({
 				title={title}
 				at={at}
 				fitHeight
-				maxHeight={Number.POSITIVE_INFINITY}
 				onPageHeight={setPageHeight}
+				asPicture
 			/>
 		</div>
 	);
@@ -254,10 +253,8 @@ function PagePreview({
 function InlineLoading() {
 	return (
 		<div
-			className={cn(
-				PREVIEW_HEIGHT.className,
-				"grid place-content-center text-muted-foreground text-xs",
-			)}
+			style={{ height: PREVIEW_HEIGHT_PX }}
+			className="grid place-content-center text-muted-foreground text-xs"
 		>
 			Loading…
 		</div>
