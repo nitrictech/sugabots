@@ -1,4 +1,4 @@
-import { sessionUserSchema } from "@sugabots/contracts/api";
+import { currentUserSchema } from "@sugabots/contracts/api";
 import { API_BASE_PATH } from "@sugabots/contracts/http";
 import { Schema } from "effect";
 import type { Session } from "electron";
@@ -10,7 +10,7 @@ const ACCOUNT_CHECK_DELAY_MS = 500;
 const HTTP_UNAUTHORIZED = 401;
 
 const isMe = Schema.is(
-	Schema.Struct({ user: sessionUserSchema, workspaces: Schema.Array(SavedWorkspace) }),
+	Schema.Struct({ member: currentUserSchema, workspaces: Schema.Array(SavedWorkspace) }),
 );
 
 export interface SignInWatch {
@@ -40,7 +40,7 @@ export function watchSignIn(
 		const body: unknown = await response.json().catch(() => undefined);
 		if (!isMe(body)) return;
 		report({
-			account: body.user.email,
+			account: body.member.email,
 			workspaces: body.workspaces.map(({ slug, name }) => ({ slug, name })),
 		});
 	};

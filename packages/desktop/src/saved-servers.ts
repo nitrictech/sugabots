@@ -16,7 +16,7 @@ export const SavedWorkspace = Schema.Struct({
 export type SavedWorkspace = typeof SavedWorkspace.Type;
 
 /** Where the web app sets a workspace up, outside its address, naming it by `?workspace=` once it has one. */
-const WORKSPACE_SETUP_PATH = "/onboarding";
+const WORKSPACE_SETUP_PATH = "/workspace-setup";
 
 const SavedServer = Schema.Struct({
 	id: ServerId,
