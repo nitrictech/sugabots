@@ -1,6 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
 import {
-	revertSuggestions,
 	suggestChanges,
 	suggestChangesKey,
 	transformToSuggestionTransaction,
@@ -18,6 +17,7 @@ import {
 	liveDocumentFromText,
 	liveDocumentKind,
 	readLiveDocumentText,
+	revertingSuggestions,
 	textOfLiveDocument,
 } from "@sugabots/contracts/live-document-text";
 import { bodyOf, boxAttributesOf, SLIDE, SLIDE_BOX } from "@sugabots/contracts/live-slides";
@@ -81,18 +81,6 @@ export type Change =
 	| { readonly outcome: "unchanged" }
 	| { readonly outcome: "refused"; readonly reason: Refused };
 
-/** The document as members see it until somebody accepts a suggestion pending in it: every pending suggestion left out. */
-export function withoutSuggestions(document: Node): Node {
-	return plain(reverted(document));
-}
-
-/**
- * The document as a bot reads it, and changes it with `changedTo`: as its
- * text (see `textOfLiveDocument`), without its pending suggestions.
- */
-export const textWithoutSuggestions = (document: Node): string =>
-	textOfLiveDocument(withoutSuggestions(document));
-
 /**
  * `live` changed as a bot asks, by writing `wanted` in place of the text
  * it read, `textWithoutSuggestions(live)`. What it left as it read it stays
@@ -104,7 +92,7 @@ export function changedTo(live: Node, wanted: string, as: ChangeAs): Change {
 	const reading = readLiveDocumentText(kind, wanted, readHtml);
 	if (reading.outcome === "nothing") return { outcome: "refused", reason: "saysNothing" };
 	if (reading.outcome === "unreadable") return { outcome: "refused", reason: reading.reason };
-	const unsettled = reverted(live);
+	const unsettled = revertingSuggestions(live);
 	const read = plain(unsettled);
 	// The document's own text always reads back as a document of its kind.
 	const shown = liveDocumentFromText(kind, textOfLiveDocument(read), readHtml);
@@ -112,7 +100,7 @@ export function changedTo(live: Node, wanted: string, as: ChangeAs): Change {
 	const moved =
 		as === "edit" ? withBoxesMoved(live, read, target, unsettled.mapping.invert()) : undefined;
 	const base = moved ?? live;
-	const revert = moved ? reverted(moved) : unsettled;
+	const revert = moved ? revertingSuggestions(moved) : unsettled;
 	const before = plain(revert);
 	// The differences are places in the document without its suggestions, so each is found in the live one.
 	const inLive = revert.mapping.invert();
@@ -433,21 +421,11 @@ function changedRuns(steps: readonly Step[], runOf: readonly number[]): Set<numb
 }
 
 /**
- * The document a `reverted` transaction leaves, with no block still saying in
+ * The document a suggestion revert leaves, with no block still saying in
  * its attribute that something is suggested for it. Every place in it is
  * where the transaction left it.
  */
 const plain = (revert: Transaction) => suggestionsAsAttributes(revert.doc);
-
-/** The transaction that takes every pending suggestion out of the document, whose mapping says where each place went. */
-function reverted(document: Node): Transaction {
-	const state = EditorState.create({ doc: document });
-	let revert = state.tr;
-	revertSuggestions(state, (transaction) => {
-		revert = transaction;
-	});
-	return revert;
-}
 
 /** A stretch of the document without its suggestions, and what goes in its place. */
 interface Replacement {

@@ -360,15 +360,17 @@ export function htmlOfDeck(deck: Node): string {
 	if (!(SLIDE in schema.nodes) || deck.type !== schema.topNodeType) {
 		throw new RangeError("Only a deck is written as HTML");
 	}
-	const serializer = deckSerializer(schema);
 	// The serializer types its page as the browser's; it builds with what `WritingPage` says alone.
 	const writing = { document: WRITING_PAGE } as unknown as SerializingOptions;
 	return deck.children
 		.map((slide) =>
-			written(serializer.serializeNode(slide, writing) as unknown as WrittenElement, ""),
+			written(DECK_HTML_SERIALIZER.serializeNode(slide, writing) as unknown as WrittenElement, ""),
 		)
 		.join("\n\n");
 }
+
+// Stored HTML uses the file's image addresses. The editor's schema also draws browser URLs for them.
+const DECK_HTML_SERIALIZER = deckSerializer(DECK_SCHEMA);
 
 /** What the serializer is told to write in, named through its own type, as the API is built without the browser's. */
 type SerializingOptions = NonNullable<Parameters<DOMSerializer["serializeNode"]>[1]>;

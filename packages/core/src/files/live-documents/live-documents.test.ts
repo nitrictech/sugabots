@@ -1,17 +1,24 @@
 import { randomUUID } from "node:crypto";
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from "@hocuspocus/provider";
-import type { FileWriteOutcome, LiveEditorBuiltFor } from "@sugabots/contracts";
+import {
+	type FileWriteOutcome,
+	type LiveEditorBuiltFor,
+	MAX_FILE_CONTENT_CHARACTERS,
+	MAX_LIVE_DOCUMENT_BYTES,
+} from "@sugabots/contracts";
 import { deckFromHtml, htmlOfDeck } from "@sugabots/contracts/deck-html";
 import {
 	type EditRequest,
 	LIVE_DOCUMENT_SCHEMA,
+	LIVE_FILE_SIZE_LIMIT_REACHED,
 	readFileNameChanged,
+	suggestionId,
 	writeEditRequest,
 } from "@sugabots/contracts/live-document";
 import type { InputOf } from "@sugabots/contracts/operations";
 import { eq, sql } from "drizzle-orm";
 import { Effect, Exit, Scope, Stream } from "effect";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { applyUpdate, Doc, encodeStateAsUpdate, XmlElement, type XmlFragment, XmlText } from "yjs";
 import { seedMessage, seedTurn } from "../../authentication/seed.test-support.ts";
 import { TurnAuthentication } from "../../authentication/turn.ts";
@@ -22,6 +29,7 @@ import {
 	bot,
 	chat,
 	fileEditRequest,
+	fileLiveState,
 	fileVersion,
 	message,
 	projectBot,
@@ -695,6 +703,287 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		}
 	});
 
+	it("accepts only the edit that fits when two editors type at the markdown limit", async () => {
+		const original = "# Plan".padEnd(MAX_FILE_CONTENT_CHARACTERS - 1, "a");
+		const { id } = await seed(original);
+		const first = await kimJoins(id);
+		const second = await kimJoins(id);
+		const viewer = await joinAs(registry.liveDocuments, await signedIn(viewerId), id, "Lee");
+		const notices: HocuspocusProvider[] = [];
+		for (const editor of [first, second, viewer]) {
+			editor.on("stateless", ({ payload }: { payload: string }) => {
+				if (payload === LIVE_FILE_SIZE_LIMIT_REACHED) notices.push(editor);
+			});
+		}
+		const heading = (editor: HocuspocusProvider) =>
+			firstTextOf(editor.document.getXmlFragment("default"));
+		let expected: string;
+		try {
+			heading(first).insert(0, "B");
+			heading(second).insert(0, "C");
+			await until(() => notices.length > 0);
+			const accepted = notices[0] === first ? "C" : "B";
+			expected = original.replace("# ", `# ${accepted}`);
+			await until(() => heading(viewer).toString() === expected.slice(2));
+			expect(notices).toHaveLength(1);
+			expect(notices[0]).not.toBe(viewer);
+			const rejected = notices[0] === first ? first : second;
+			heading(rejected).delete(0, heading(rejected).length);
+			rejected.setAwarenessField("user", { name: "Rejoining" });
+			await until(() => namesIn(viewer).includes("Rejoining"));
+			expect((await botReads(id)).content === expected).toBe(true);
+		} finally {
+			first.destroy();
+			second.destroy();
+			viewer.destroy();
+		}
+		const later = await servedRegistry();
+		await until(async () => (await botReads(id, later.call)).content === expected);
+	});
+
+	it("keeps a deck suggestion pending when accepting its escaped HTML would exceed the limit", async () => {
+		const { id } = await seedDeck(LAUNCH_REVIEW);
+		const member = await kimJoinsDeck(id);
+		const other = await kimJoinsDeck(id);
+		try {
+			const title = textInSlide(member.document.getXmlFragment("default"), 0);
+			const proposedId = suggestionId("added", { kind: "member", memberId: editorId, name: "Kim" });
+			const proposed = "&".repeat(Math.ceil(MAX_FILE_CONTENT_CHARACTERS / "&amp;".length));
+			title.insert(0, proposed, { insertion: { id: proposedId } });
+			await reachedServer(member);
+			const otherTitle = textInSlide(other.document.getXmlFragment("default"), 0);
+			await until(() => otherTitle.length === title.length);
+			expect((await botReads(id)).content).toBe(LAUNCH_REVIEW);
+
+			const notices: string[] = [];
+			member.on("stateless", ({ payload }: { payload: string }) => notices.push(payload));
+			title.format(0, proposed.length, { insertion: null });
+			await until(() => notices.includes(LIVE_FILE_SIZE_LIMIT_REACHED));
+			expect(otherTitle.toDelta()[0]?.attributes?.insertion).toMatchObject({
+				id: proposedId,
+			});
+			expect((await botReads(id)).content).toBe(LAUNCH_REVIEW);
+		} finally {
+			member.destroy();
+			other.destroy();
+		}
+	});
+
+	it("counts pending suggestions and editor metadata together for members and bots", async () => {
+		const { id } = await seed("# Plan\n\nFriday.");
+		const member = await kimJoins(id);
+		try {
+			const title = firstTextOf(member.document.getXmlFragment("default"));
+			title.insert(0, "x".repeat(MAX_LIVE_DOCUMENT_BYTES - 2048), {
+				insertion: {
+					id: suggestionId("added", { kind: "member", memberId: editorId, name: "Kim" }),
+				},
+			});
+			await reachedServer(member);
+			expect((await botReads(id)).content).toBe("# Plan\n\nFriday.");
+
+			const write = await allowedChange("files.edit", {
+				fileId: id,
+				baseVersion: 1,
+				oldText: "Friday.",
+				newText: "Monday.".repeat(1024),
+			});
+			await expect(write()).rejects.toMatchObject({
+				_tag: "FileTooLarge",
+				maxSize: MAX_LIVE_DOCUMENT_BYTES,
+			});
+
+			const notices: string[] = [];
+			member.on("stateless", ({ payload }: { payload: string }) => notices.push(payload));
+			writeEditRequest(member.document.getMap("editRequests"), triggerMessageId, {
+				bot: "Planner",
+				instruction: "Move it to Monday. ".repeat(256),
+				answered: false,
+			});
+			await until(() => notices.includes(LIVE_FILE_SIZE_LIMIT_REACHED));
+			const other = await kimJoins(id);
+			try {
+				expect(firstTextOf(other.document.getXmlFragment("default")).length).toBe(title.length);
+				expect(other.document.getMap("editRequests").has(triggerMessageId)).toBe(false);
+				expect((await botReads(id)).content).toBe("# Plan\n\nFriday.");
+			} finally {
+				other.destroy();
+			}
+		} finally {
+			member.destroy();
+		}
+	});
+
+	it("bounds the combined size of updates even when a deck holds content its schema cannot read", async () => {
+		const { id } = await seedDeck(LAUNCH_REVIEW);
+		const member = await kimJoinsDeck(id);
+		const other = await kimJoinsDeck(id);
+		try {
+			const paragraph = new XmlElement("paragraph");
+			const words = new XmlText();
+			paragraph.push([words]);
+			member.document.getXmlFragment("default").push([paragraph]);
+			const half = "x".repeat(MAX_LIVE_DOCUMENT_BYTES / 2);
+			words.insert(0, half);
+			await reachedServer(member);
+			const receivedLength = () => {
+				const block = other.document.getXmlFragment("default").toArray().at(-1);
+				const text = block instanceof XmlElement && block.get(0);
+				return text instanceof XmlText ? text.length : undefined;
+			};
+			await until(() => receivedLength() === half.length);
+			const notices: string[] = [];
+			member.on("stateless", ({ payload }: { payload: string }) => notices.push(payload));
+			words.insert(half.length, half);
+			await until(() => notices.includes(LIVE_FILE_SIZE_LIMIT_REACHED));
+			expect(receivedLength()).toBe(half.length);
+		} finally {
+			member.destroy();
+			other.destroy();
+		}
+	});
+
+	it("refuses a first live document that exceeds the byte limit and keeps the saved version", async () => {
+		const { id } = await seed("Plan");
+		const content = "a".repeat(MAX_LIVE_DOCUMENT_BYTES);
+		await writeLastVersion(id, content);
+		await expect(joinFrom(await signedIn(editorId), id, DOCUMENT_EDITOR)).rejects.toMatchObject({
+			_tag: "FileTooLarge",
+			maxSize: MAX_LIVE_DOCUMENT_BYTES,
+		});
+		expect((await botReads(id)).content.length).toBe(content.length);
+		expect(
+			await onDatabase((db) =>
+				db
+					.select({ id: fileLiveState.fileId })
+					.from(fileLiveState)
+					.where(eq(fileLiveState.fileId, id)),
+			),
+		).toHaveLength(0);
+	});
+
+	it("persists a reduction to legacy live state still over its byte limit, and refuses new growth", async () => {
+		const { id } = await seed("Plan");
+		const legacy = new Doc();
+		const paragraph = new XmlElement("paragraph");
+		legacy.getXmlFragment("default").push([paragraph]);
+		paragraph.push([new XmlText("Plan")]);
+		legacy.getText("notes").insert(0, "x".repeat(MAX_LIVE_DOCUMENT_BYTES + 8192));
+		await onDatabase((db) =>
+			db.insert(fileLiveState).values({
+				fileId: id,
+				state: Buffer.from(encodeStateAsUpdate(legacy)),
+			}),
+		);
+		legacy.destroy();
+		const member = await kimJoins(id);
+		try {
+			const notes = member.document.getText("notes");
+			notes.delete(0, 4096);
+			await reachedServer(member);
+			const growText = await allowedChange("files.edit", {
+				fileId: id,
+				baseVersion: 1,
+				oldText: "Plan",
+				newText: "Updated plan for Friday",
+			});
+			await expect(growText()).rejects.toMatchObject({ _tag: "FileTooLarge" });
+			const notices: string[] = [];
+			member.on("stateless", ({ payload }: { payload: string }) => notices.push(payload));
+			notes.insert(0, "More notes".repeat(128));
+			await until(() => notices.includes(LIVE_FILE_SIZE_LIMIT_REACHED));
+		} finally {
+			member.destroy();
+		}
+		await until(async () => {
+			const [saved] = await onDatabase((db) =>
+				db.select().from(fileLiveState).where(eq(fileLiveState.fileId, id)),
+			);
+			if (!saved) return false;
+			const copy = new Doc();
+			applyUpdate(copy, saved.state);
+			return copy.getText("notes").length === MAX_LIVE_DOCUMENT_BYTES + 4096;
+		});
+	});
+
+	it("checks an editor's change against a bot write already saving the last character that fits", async () => {
+		const original = "# Plan\n\n".padEnd(MAX_FILE_CONTENT_CHARACTERS - 1, "a");
+		const { id } = await seed(original);
+		const member = await kimJoins(id);
+		const write = await allowedChange("files.edit", {
+			fileId: id,
+			baseVersion: 1,
+			oldText: "Plan",
+			newText: "Plans",
+		});
+		const saving = Promise.withResolvers<void>();
+		const resume = Promise.withResolvers<void>();
+		const blobs = await runOnPostgres(BlobStore.Service);
+		const put = blobs.put;
+		const paused = vi.spyOn(blobs, "put").mockImplementation((key, content) =>
+			put(key, content).pipe(
+				Effect.tap(() =>
+					Effect.promise(() => {
+						saving.resolve();
+						return resume.promise;
+					}),
+				),
+			),
+		);
+		const notices: string[] = [];
+		member.on("stateless", ({ payload }: { payload: string }) => notices.push(payload));
+		try {
+			const writing = write();
+			await saving.promise;
+			const paragraph = member.document.getXmlFragment("default").get(1) as XmlElement;
+			(paragraph.get(0) as XmlText).insert(0, "A");
+			await new Promise<void>((resolve) => setImmediate(resolve));
+			resume.resolve();
+			expect(await writing).toMatchObject({ status: "written" });
+			await until(() => notices.includes(LIVE_FILE_SIZE_LIMIT_REACHED));
+			expect((await botReads(id)).content === original.replace("Plan", "Plans")).toBe(true);
+		} finally {
+			resume.resolve();
+			paused.mockRestore();
+			member.destroy();
+		}
+	});
+
+	it("allows an oversized markdown file to be shortened in steps and refuses an oversized offline edit on rejoin", async () => {
+		const { id } = await seed("Legacy");
+		await writeLastVersion(id, "a".repeat(MAX_FILE_CONTENT_CHARACTERS + 2));
+		const member = await kimJoins(id);
+		const kept = member.document;
+		const words = firstTextOf(kept.getXmlFragment("default"));
+		try {
+			words.delete(0, 1);
+			await reachedServer(member);
+			expect((await botReads(id)).content.length).toBe(MAX_FILE_CONTENT_CHARACTERS + 1);
+			words.delete(0, 1);
+			await reachedServer(member);
+		} finally {
+			member.destroy();
+		}
+		words.insert(0, "offline");
+
+		const notices: string[] = [];
+		const rejoined = await joinAs(
+			registry.liveDocuments,
+			await signedIn(editorId),
+			id,
+			"Kim",
+			kept,
+			DOCUMENT_EDITOR,
+			(payload) => notices.push(payload),
+		);
+		try {
+			await until(() => notices.includes(LIVE_FILE_SIZE_LIMIT_REACHED));
+			expect((await botReads(id)).content.length).toBe(MAX_FILE_CONTENT_CHARACTERS);
+		} finally {
+			rejoined.destroy();
+		}
+	});
+
 	/** Joins `principal` to the file's live document from an editor built for `builtFor`, sending nowhere. */
 	const joinFrom = (
 		principal: Principal,
@@ -1315,6 +1604,7 @@ async function joinAs(
 	name: string,
 	document = new Doc(),
 	builtFor: LiveEditorBuiltFor = DOCUMENT_EDITOR,
+	onStateless?: (payload: string) => void,
 ) {
 	class SocketToLive extends EventTarget {
 		readyState = 0;
@@ -1357,6 +1647,7 @@ async function joinAs(
 	const provider = new HocuspocusProvider({
 		name: fileId,
 		document,
+		onStateless: ({ payload }) => onStateless?.(payload),
 		websocketProvider: new HocuspocusProviderWebsocket({
 			url: "ws://live.invalid",
 			WebSocketPolyfill: SocketToLive,

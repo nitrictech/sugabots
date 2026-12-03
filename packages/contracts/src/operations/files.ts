@@ -101,6 +101,7 @@ const writeErrors = [
 	FileContentTooLarge,
 	SuggestionBlocked,
 	DeckHtmlRefused,
+	FileTooLarge,
 ] as const;
 
 const modelOnly = {
@@ -239,7 +240,7 @@ export const filesContracts = {
 			builtFor: Schema.optional(liveEditorQuerySchema),
 		}),
 		output: joinedEditorSchema,
-		errors: [ResourceHidden, ActionForbidden, LiveEditorRefused, DeckHtmlUnreadable],
+		errors: [ResourceHidden, ActionForbidden, LiveEditorRefused, DeckHtmlUnreadable, FileTooLarge],
 		http: {
 			kind: "heldBack",
 			reason:

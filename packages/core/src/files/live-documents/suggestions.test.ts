@@ -12,6 +12,8 @@ import {
 	documentFromMarkdown,
 	liveDocumentSchema,
 	markdownOfDocument,
+	textWithoutSuggestions,
+	withoutSuggestions,
 } from "@sugabots/contracts/live-document-text";
 import { bodyOf, boxAttributesOf } from "@sugabots/contracts/live-slides";
 import type { Node } from "@tiptap/pm/model";
@@ -20,12 +22,7 @@ import { prosemirrorToYXmlFragment, yXmlFragmentToProseMirrorRootNode } from "@t
 import { describe, expect, it } from "vitest";
 import { Doc } from "yjs";
 import { readHtml } from "./html-reader.ts";
-import {
-	type ChangeAs,
-	changedTo,
-	textWithoutSuggestions,
-	withoutSuggestions,
-} from "./suggestions.ts";
+import { type ChangeAs, changedTo } from "./suggestions.ts";
 
 const document = (text: string) => documentFromMarkdown(text);
 

@@ -1,6 +1,6 @@
 export * as LiveDocuments from "./live-documents.ts";
 
-import { type Document, Hocuspocus } from "@hocuspocus/server";
+import { type beforeSyncPayload, type Document, Hocuspocus } from "@hocuspocus/server";
 import {
 	type BotColor,
 	type BotEyes,
@@ -9,7 +9,9 @@ import {
 	type LiveEditorBuiltFor,
 	type LiveFileKind,
 	MAX_FILE_CONTENT_CHARACTERS,
+	MAX_LIVE_DOCUMENT_BYTES,
 } from "@sugabots/contracts";
+import { FileTooLarge } from "@sugabots/contracts/errors/chats";
 import {
 	DeckHtmlRefused,
 	DeckHtmlUnreadable,
@@ -27,6 +29,7 @@ import {
 	LIVE_DOCUMENT_EDIT_REQUESTS,
 	LIVE_DOCUMENT_PARTICIPANT,
 	LIVE_DOCUMENT_SCHEMA,
+	LIVE_FILE_SIZE_LIMIT_REACHED,
 	type LiveDocumentParticipant,
 	suggestionId,
 	suggestionsAsAttributes,
@@ -34,9 +37,12 @@ import {
 	writeEditRequest,
 } from "@sugabots/contracts/live-document";
 import {
+	charactersOverEditLimit,
 	fileNameFromHeading,
 	liveDocumentFromText,
 	liveDocumentSchema,
+	textWithoutSuggestions,
+	withoutSuggestions,
 } from "@sugabots/contracts/live-document-text";
 import type { Node } from "@tiptap/pm/model";
 import {
@@ -44,16 +50,18 @@ import {
 	updateYFragment,
 	yXmlFragmentToProseMirrorRootNode,
 } from "@tiptap/y-tiptap";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import {
 	applyUpdate,
 	Doc,
 	encodeStateAsUpdate,
 	mergeUpdates,
+	snapshotContainsUpdate,
 	XmlElement,
 	type XmlFragment,
 	XmlText,
+	snapshot as ySnapshot,
 } from "yjs";
 import { BlobStore } from "../../blob-store/blob-store.ts";
 import { editRequestsAnsweredBy } from "../../chats/turns/turns.ts";
@@ -62,6 +70,7 @@ import {
 	type Database,
 	query,
 	serviceOperations,
+	type Transaction,
 	transaction,
 } from "../../database/database.ts";
 import { bot, file, fileLiveState, fileVersion } from "../../database/schema.ts";
@@ -75,12 +84,7 @@ import type { ReachesFile } from "../../proofs/reaches-file.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { versionContent } from "../versions.ts";
 import { readHtml } from "./html-reader.ts";
-import {
-	changedTo,
-	type Refused,
-	textWithoutSuggestions,
-	withoutSuggestions,
-} from "./suggestions.ts";
+import { changedTo, type Refused } from "./suggestions.ts";
 
 /**
  * A file members edit live while it is being edited: its live document, one
@@ -113,8 +117,8 @@ export interface Interface {
 	 * `ResourceHidden` for a file of a kind members don't edit live, with
 	 * `LiveEditorRefused` for an editor built for another schema or kind of
 	 * file than this one's, or that says nothing of what it was built for
-	 * (`undefined`), and with `DeckHtmlUnreadable` when it starts from a
-	 * deck's HTML that can't be read whole.
+	 * (`undefined`), `DeckHtmlUnreadable` for an unreadable deck, or
+	 * `FileTooLarge` when the initial live document exceeds the storage limit.
 	 */
 	readonly join: <P, F>(
 		reach: ReachesFile<P, F>,
@@ -122,7 +126,7 @@ export interface Interface {
 		outgoing: Outgoing,
 	) => Effect.Effect<
 		Participant,
-		ActionForbidden | ResourceHidden | LiveEditorRefused | DeckHtmlUnreadable
+		ActionForbidden | ResourceHidden | LiveEditorRefused | DeckHtmlUnreadable | FileTooLarge
 	>;
 	/**
 	 * The file's live document as a bot reads it: as its text, a document's
@@ -153,7 +157,9 @@ export interface Interface {
 	 * nothing or can't be read whole, `LiveDocumentUnreadable` when the
 	 * document holds what this version can't read, which a change would
 	 * lose, and `FileContentTooLarge` for a change that would take its text
-	 * past the most a file holds.
+	 * past the most a file holds, or `FileTooLarge` for a change that would
+	 * exceed the stored live document's byte limit. The file stays locked
+	 * until the transaction that records the write completes.
 	 */
 	readonly rewrite: <P, F, X, E>(
 		canChange: CanChangeFile<P, F>,
@@ -162,7 +168,13 @@ export interface Interface {
 		renaming: boolean,
 	) => Effect.Effect<
 		Rewritten | undefined,
-		E | SuggestionBlocked | DeckHtmlRefused | LiveDocumentUnreadable | FileContentTooLarge
+		| E
+		| SuggestionBlocked
+		| DeckHtmlRefused
+		| LiveDocumentUnreadable
+		| FileContentTooLarge
+		| FileTooLarge,
+		Transaction
 	>;
 }
 
@@ -179,6 +191,9 @@ export const make = Effect.gen(function* () {
 	const runPromise = Effect.runPromiseWith(yield* Effect.context<Database>());
 
 	const loaded = new Map<string, Document>();
+	// A server writer marks the open document under the file lock, before taking its copy.
+	// The next member edit reads what committed under that same lock, including after a rollback.
+	const pendingServerWrites = new WeakSet<Document>();
 	const notifyNameChanged = (id: string, title: string) =>
 		afterCommit(
 			Effect.sync(() =>
@@ -220,8 +235,32 @@ export const make = Effect.gen(function* () {
 			if (open) applyUpdate(copy, encodeStateAsUpdate(open));
 			return copy;
 		});
+	const snapshotForWrite = (id: string) => {
+		const open = loaded.get(id);
+		if (open) pendingServerWrites.add(open);
+		return snapshot(id);
+	};
 	const save = (id: string, bytes: Uint8Array) => {
 		const state = Buffer.from(bytes);
+		if (bytes.byteLength > MAX_LIVE_DOCUMENT_BYTES) {
+			// A legacy document may already have shrunk in the editor since its last save.
+			const tooLarge = new FileTooLarge({ maxSize: MAX_LIVE_DOCUMENT_BYTES });
+			const open = loaded.get(id);
+			if (open && bytes.byteLength > encodeStateAsUpdate(open).byteLength)
+				return Effect.fail(tooLarge);
+			return query((db) =>
+				db
+					.update(fileLiveState)
+					.set({ state })
+					.where(
+						and(
+							eq(fileLiveState.fileId, id),
+							sql`octet_length(${fileLiveState.state}) >= ${bytes.byteLength}`,
+						),
+					)
+					.returning({ id: fileLiveState.fileId }),
+			).pipe(Effect.flatMap(([updated]) => (updated ? Effect.void : Effect.fail(tooLarge))));
+		}
 		return query((db) =>
 			db
 				.insert(fileLiveState)
@@ -237,7 +276,7 @@ export const make = Effect.gen(function* () {
 					unsaved.delete(id);
 					return;
 				}
-				const copy = yield* snapshot(id);
+				const copy = yield* snapshotForWrite(id);
 				if (!copy) return;
 				applyUpdate(copy, encodeStateAsUpdate(document));
 				yield* save(id, encodeStateAsUpdate(copy));
@@ -312,6 +351,35 @@ export const make = Effect.gen(function* () {
 							),
 						);
 					},
+					beforeSync: async (sync) => {
+						const { connection, document, payload, type } = sync;
+						if (connection.readOnly || (type !== SYNC_STEP_2 && type !== SYNC_UPDATE)) return;
+						if (
+							type === SYNC_STEP_2 &&
+							payload.byteLength <= MAX_LIVE_DOCUMENT_BYTES &&
+							snapshotContainsUpdate(ySnapshot(document), payload)
+						)
+							return;
+						if (!pendingServerWrites.has(document)) {
+							applyMemberUpdate(sync);
+							return;
+						}
+						// Apply the member edit before releasing the lock so the next writer sees it.
+						await runPromise(
+							transaction(
+								Effect.gen(function* () {
+									if (!(yield* lockFile(document.name)).length) {
+										connection.readOnly = true;
+										return;
+									}
+									const state = yield* stored(document.name);
+									if (state) applyUpdate(document, state);
+									pendingServerWrites.delete(document);
+									applyMemberUpdate(sync);
+								}),
+							),
+						);
+					},
 					onStoreDocument: ({ documentName, document }) =>
 						runPromise(saveEditor(documentName, document)),
 				}),
@@ -325,7 +393,7 @@ export const make = Effect.gen(function* () {
 				instance.flushPendingStores();
 				yield* Effect.forEach(loaded, (document) => saveEditor(document.name, document), {
 					discard: true,
-				});
+				}).pipe(Effect.orDie);
 			}),
 	);
 
@@ -404,17 +472,17 @@ export const make = Effect.gen(function* () {
 				"join",
 				Effect.gen(function* () {
 					yield* proveIsMember(reach.principal);
-					const fileId = yield* transaction(
+					const { id: fileId, kind } = yield* transaction(
 						Effect.gen(function* () {
 							const row = yield* lockLiveFile(reach.file.value);
 							// An incompatible editor would delete content outside its schema during sync.
 							if (builtFor?.schema !== LIVE_DOCUMENT_SCHEMA || builtFor.kind !== row.kind)
 								return yield* new LiveEditorRefused();
-							if (yield* stored(row.id)) return row.id;
+							if (yield* stored(row.id)) return row;
 							const seed = new Doc();
 							prosemirrorToYXmlFragment(yield* lastVersionOpened(row), fragmentOf(seed));
 							yield* save(row.id, encodeStateAsUpdate(seed));
-							return row.id;
+							return row;
 						}),
 					);
 					let open = true;
@@ -434,7 +502,7 @@ export const make = Effect.gen(function* () {
 							},
 						},
 						new Request(`http://live.invalid/${fileId}`),
-						{ fileId, readOnly: !mayEditFile(reach) },
+						{ fileId, kind, readOnly: !mayEditFile(reach) },
 					);
 					return {
 						receive: (bytes: Uint8Array) => {
@@ -468,9 +536,9 @@ export const make = Effect.gen(function* () {
 			operation(
 				"rewrite",
 				Effect.gen(function* () {
-					const found = yield* liveFile(canChange.reach.file.value);
-					if (!found) return undefined;
-					const document = yield* snapshot(found.id);
+					const [found] = yield* lockFile(canChange.reach.file.value);
+					if (!found || !isEditedLive(found)) return undefined;
+					const document = yield* snapshotForWrite(found.id);
 					if (!document) return undefined;
 					const author = yield* authorOf(approved.principal.value, found.id);
 					const unique = yield* ids.next;
@@ -558,6 +626,7 @@ type Refusal = Refused | LiveDocumentUnreadable["reason"] | "tooLarge" | "title"
 interface JoinContext {
 	readOnly: boolean;
 	fileId: string;
+	kind: LiveFileKind;
 }
 
 interface LiveFile {
@@ -660,6 +729,63 @@ function refusalFor(
 
 const fragmentOf = (document: Doc) => document.getXmlFragment(LIVE_DOCUMENT_CONTENT);
 
+// The two y-protocols/sync message types carrying document updates.
+const SYNC_STEP_2 = 1;
+const SYNC_UPDATE = 2;
+
+function applyMemberUpdate({
+	connection,
+	document,
+	context,
+	payload,
+}: beforeSyncPayload<JoinContext>) {
+	if (!memberUpdateFits(document, context.kind, payload)) {
+		// Queued edits from this editor can depend on the rejected update. It rejoins with a fresh document.
+		connection.readOnly = true;
+		connection.sendStateless(LIVE_FILE_SIZE_LIMIT_REACHED);
+		return;
+	}
+	// Hocuspocus awaits beforeSync. Apply the checked update before another editor can check
+	// against the same state. Hocuspocus then reapplies it idempotently and acknowledges it.
+	applyUpdate(document, payload, { source: "connection", connection });
+}
+
+function memberUpdateFits(document: Doc, kind: LiveFileKind, update: Uint8Array): boolean {
+	const state = encodeStateAsUpdate(document);
+	const byteLimit = Math.max(MAX_LIVE_DOCUMENT_BYTES, state.byteLength);
+	if (update.byteLength > byteLimit) return false;
+	const copy = new Doc();
+	applyUpdate(copy, state);
+	const content = fragmentOf(copy);
+	let changesContent = false;
+	content.observeDeep(() => {
+		changesContent = true;
+	});
+	applyUpdate(copy, update);
+	// Reading through the editor schema drops unknown nodes from the copy.
+	// Measure everything that would be stored, including suggestions and the edit request map, first.
+	if (encodeStateAsUpdate(copy).byteLength > byteLimit) return false;
+	if (!changesContent) return true;
+	const after = acceptedTextInCopy(content, kind);
+	if (after === undefined) return true;
+	return (
+		charactersOverEditLimit(after, () => {
+			const before = new Doc();
+			applyUpdate(before, state);
+			return acceptedTextInCopy(fragmentOf(before), kind);
+		}) === 0
+	);
+}
+
+function acceptedTextInCopy(content: XmlFragment, kind: LiveFileKind): string | undefined {
+	const node = readContentInCopy(content, kind);
+	if (kind === "slides" && !fitsSchema(node)) return undefined;
+	return textWithoutSuggestions(node);
+}
+
+const readContentInCopy = (content: XmlFragment, kind: LiveFileKind) =>
+	suggestionsFromAttributes(yXmlFragmentToProseMirrorRootNode(content, liveDocumentSchema(kind)));
+
 /**
  * What a live document's content reads as, told apart so that each caller
  * acts on each:
@@ -692,9 +818,7 @@ function read(document: Doc, kind: LiveFileKind): LiveContent {
 	applyUpdate(copy, encodeStateAsUpdate(document));
 	const shared = copy.getXmlFragment(LIVE_DOCUMENT_CONTENT);
 	const before = sizeOf(shared);
-	const content = suggestionsFromAttributes(
-		yXmlFragmentToProseMirrorRootNode(shared, liveDocumentSchema(kind)),
-	);
+	const content = readContentInCopy(shared, kind);
 	const after = sizeOf(shared);
 	const lost = after.blocks !== before.blocks || after.text !== before.text;
 	const fits = fitsSchema(content);

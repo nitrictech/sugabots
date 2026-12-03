@@ -1,7 +1,10 @@
 import type { Socket as NetworkSocket } from "node:net";
 import { NodeHttpServerRequest } from "@effect/platform-node";
-import { LIVE_EDITOR_REFUSED_CLOSE_CODE, liveEditorQuerySchema } from "@sugabots/contracts";
-import type { LiveEditorRefused } from "@sugabots/contracts/errors/files";
+import {
+	LIVE_EDITOR_REFUSED_CLOSE_CODE,
+	LIVE_EDITOR_TOO_LARGE_CLOSE_CODE,
+	liveEditorQuerySchema,
+} from "@sugabots/contracts";
 import { API_BASE_PATH, liveDocumentEndpoint } from "@sugabots/contracts/http";
 import type { OutputOf } from "@sugabots/contracts/operations";
 import { SessionAuthentication } from "@sugabots/core/authentication/session";
@@ -22,10 +25,9 @@ import { Authentication } from "../auth/authentication.ts";
  * from the session's row. It joins the member to the document before the
  * socket is upgraded, so a refusal is the status the address answers with: 401
  * signed out, 404 hidden or not a file members edit live, 403 forbidden, or
- * 422 a deck that can't be read. An editor built for another schema or kind of
- * file than this one's is let upgrade and then closed with
- * `LIVE_EDITOR_REFUSED_CLOSE_CODE`, which a browser can read where it can't
- * read why an upgrade was refused.
+ * 422 a deck that can't be read. For a schema mismatch or an initial live
+ * document that exceeds the storage limit, the API upgrades the socket and
+ * sends a distinct close code so the browser can stop retrying.
  *
  * The socket closes when the member loses access to the file, their write
  * permission changes, or their session ends or expires. A server that is stopping
@@ -103,7 +105,15 @@ export const liveDocumentRoutes = Layer.effectDiscard(
 						ResourceHidden: () => Effect.succeed(HttpServerResponse.empty({ status: 404 })),
 						ActionForbidden: () => Effect.succeed(HttpServerResponse.empty({ status: 403 })),
 						LiveEditorRefused: (refusal) =>
-							Effect.as(refuseEditor(request, refusal), HttpServerResponse.empty()),
+							Effect.as(
+								refuseEditor(request, LIVE_EDITOR_REFUSED_CLOSE_CODE, refusal.userMessage),
+								HttpServerResponse.empty(),
+							),
+						FileTooLarge: (refusal) =>
+							Effect.as(
+								refuseEditor(request, LIVE_EDITOR_TOO_LARGE_CLOSE_CODE, refusal.userMessage),
+								HttpServerResponse.empty(),
+							),
 						DeckHtmlUnreadable: (failure) =>
 							Effect.succeed(HttpServerResponse.text(failure.userMessage, { status: 422 })),
 					}),
@@ -126,20 +136,16 @@ const decodeBuiltFor = Schema.decodeUnknownOption(liveEditorQuerySchema);
 const BASE = "http://live.invalid";
 
 /**
- * Upgrades the socket of an editor that must not join and closes it with the
- * code that tells it to stop and be reloaded, rather than connect again for
- * ever as it would after a refused upgrade.
+ * Sends a permanent refusal the browser can distinguish from a network outage.
  */
-function refuseEditor(request: HttpServerRequest.HttpServerRequest, refusal: LiveEditorRefused) {
+function refuseEditor(request: HttpServerRequest.HttpServerRequest, code: number, reason: string) {
 	return Effect.scoped(
 		Effect.gen(function* () {
 			const socket = yield* request.upgrade;
 			// Reading opens the socket, which nothing is written to before.
 			yield* socket.reader;
 			const writer = yield* socket.writer;
-			yield* writer.write(
-				new Socket.CloseEvent(LIVE_EDITOR_REFUSED_CLOSE_CODE, refusal.userMessage),
-			);
+			yield* writer.write(new Socket.CloseEvent(code, reason));
 		}),
 	).pipe(Effect.ignore);
 }

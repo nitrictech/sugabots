@@ -4,6 +4,8 @@ import { uuidSchema } from "./uuid.ts";
 
 export const MAX_FILE_TITLE_CHARACTERS = 200;
 export const MAX_FILE_CONTENT_CHARACTERS = 500_000;
+/** Room for the text, pending suggestions and collaboration history in one live document. */
+export const MAX_LIVE_DOCUMENT_BYTES = 4 * 1024 * 1024;
 
 /**
  * What a file a bot writes holds, which decides how it is shown:
@@ -61,6 +63,8 @@ export type LiveEditorBuiltFor = typeof liveEditorQuerySchema.Type;
  * stops and asks to be reloaded instead of connecting again.
  */
 export const LIVE_EDITOR_REFUSED_CLOSE_CODE = 4409;
+/** The saved version is readable, but its initial live document is too large to open. */
+export const LIVE_EDITOR_TOO_LARGE_CLOSE_CODE = 4413;
 
 export const fileTitleSchema = Schema.Trim.check(
 	Schema.isMinLength(1),

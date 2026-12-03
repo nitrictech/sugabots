@@ -15,6 +15,7 @@ import {
 	type WrittenFileKind,
 } from "@sugabots/contracts";
 import { deckFromHtml, htmlOfDeck, readDeckHtml } from "@sugabots/contracts/deck-html";
+import type { FileTooLarge } from "@sugabots/contracts/errors/chats";
 import {
 	DeckHtmlRefused,
 	FileContentTooLarge,
@@ -170,6 +171,7 @@ export interface Interface {
 		| FileStale
 		| FileKindFixed
 		| FileContentTooLarge
+		| FileTooLarge
 		| DeckHtmlRefused
 		| FenceRefusal
 		| LiveRefusal
@@ -186,6 +188,7 @@ export interface Interface {
 		| FileStale
 		| FileEditTextUnmatched
 		| FileContentTooLarge
+		| FileTooLarge
 		| DeckHtmlRefused
 		| FenceRefusal
 		| LiveRefusal
