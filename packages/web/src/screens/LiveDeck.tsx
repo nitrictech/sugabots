@@ -34,7 +34,6 @@ import {
 	changeLayout,
 	LAYOUT_NAMES,
 	moveSlideTo,
-	placeOfMovedSlide,
 	removeSlide,
 	resetLayout,
 	type SlidePos,
@@ -47,7 +46,6 @@ import { failureMessage } from "@/lib/failure.ts";
 import { keepFileImage } from "@/lib/files.ts";
 import { type FollowedNode, followNode, keyOfFollowedNode } from "@/lib/followed-node.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
-import { dispatchAsOneChange } from "@/lib/suggesting.ts";
 import {
 	type PendingSuggestion,
 	pendingSuggestions,
@@ -207,7 +205,7 @@ function DeckView({
 	const slideMenu = useSlideMenu(editor, { slide: shown, editable, boxesEditable });
 	if (!shown) return null;
 	const change = (transaction: Transaction | undefined) => {
-		if (transaction && editor.isEditable) dispatchAsOneChange(editor, transaction);
+		if (transaction && editor.isEditable) editor.view.dispatch(transaction);
 	};
 	/** `index`, a slide's place in the strip or the pager, as the index of the slide there now, if there is one. */
 	const slideNumbered = (index: number) => slideIndexIn(editor.state.doc, index);
@@ -263,7 +261,7 @@ function DeckView({
 			)}
 			<div className="flex min-h-0 flex-1 max-md:flex-col-reverse">
 				<SlideStrip
-					slides={deck.doc.children}
+					editor={editor}
 					current={current}
 					others={others}
 					serializer={serializer}
@@ -277,9 +275,10 @@ function DeckView({
 					onMove={(fromIndex, toIndex) => {
 						const [from, to] = [slideNumbered(fromIndex), slideNumbered(toIndex)];
 						if (from === undefined || to === undefined) return;
-						const before = editor.state.doc;
-						change(moveSlideTo(editor.state, from, to));
-						select(placeOfMovedSlide(before, editor.state.doc, from, to));
+						const moving = moveSlideTo(editor.state, from, to);
+						if (!moving || !editor.isEditable) return;
+						editor.view.dispatch(moving);
+						select(to);
 					}}
 					onRemove={(index) => {
 						const slide = slideNumbered(index);
@@ -616,7 +615,7 @@ function useImageAdding(editor: Editor, fileId: string) {
 			const at = whereFollowedBoxIs(editor.state.doc, box);
 			if (at === undefined) return setNotice(BOX_GONE);
 			const adding = addImage(editor.state, at, { src, alt: file.name.replace(/\.[^.]*$/, "") });
-			if (adding) dispatchAsOneChange(editor, adding);
+			if (adding) editor.view.dispatch(adding);
 		} catch (failure) {
 			setNotice(`The image wasn't added. ${failureMessage(failure)}.`);
 		}

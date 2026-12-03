@@ -1,3 +1,4 @@
+import { isSuggestChangesEnabled } from "@handlewithcare/prosemirror-suggest-changes";
 import {
 	holdsSuggestion,
 	SUGGESTED_DELETION,
@@ -7,10 +8,18 @@ import {
 } from "@sugabots/contracts/live-document";
 import type { SlideLayout } from "@sugabots/contracts/slide-layouts";
 import type { DOMSerializer, Node } from "@tiptap/pm/model";
+import { type Editor, useEditorState } from "@tiptap/react";
 import { cn } from "cn";
 import { ArrowDown, ArrowUp, Ellipsis, PenLine, Plus, Sparkles, Trash2 } from "lucide-react";
-import { type Ref, useContext, useEffect, useMemo, useRef } from "react";
-import { boxesOf, proposedChangeOf } from "@/lib/deck.ts";
+import { type ReactNode, type Ref, useContext, useEffect, useId, useMemo, useRef } from "react";
+import {
+	boxesOf,
+	proposedChangeOf,
+	slideActionBlocked,
+	slideIndexAt,
+	whereFollowedSlideIs,
+} from "@/lib/deck.ts";
+import { type FollowedNode, followTopLevelNodes, keyOfFollowedNode } from "@/lib/followed-node.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { SuggestionAuthorName } from "@/lib/suggestion-author-name.ts";
 import { type PendingSuggestion, pendingSuggestions } from "@/lib/suggestions.ts";
@@ -35,7 +44,7 @@ import { SlideDrawing } from "./slide-drawing.tsx";
  * added after the one on the stage.
  */
 export function SlideStrip({
-	slides,
+	editor,
 	current,
 	others,
 	serializer,
@@ -45,7 +54,7 @@ export function SlideStrip({
 	onMove,
 	onRemove,
 }: {
-	slides: readonly Node[];
+	editor: Editor;
 	/** The index of the slide on the stage. */
 	current: number;
 	others: readonly Other[];
@@ -58,6 +67,15 @@ export function SlideStrip({
 	onMove: (from: number, to: number) => void;
 	onRemove: (index: number) => void;
 }) {
+	const state = useEditorState({
+		editor,
+		selector: ({ editor: current }) => current.state,
+		equalityFn: (before, after) =>
+			before.doc === after?.doc &&
+			isSuggestChangesEnabled(before) === isSuggestChangesEnabled(after),
+	});
+	const slides = state.doc.children;
+	const followedSlides = useMemo(() => followTopLevelNodes(state), [state]);
 	const shown = useRef<HTMLLIElement>(null);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: the slide on the stage is brought into view whenever it changes.
 	useEffect(() => {
@@ -67,14 +85,23 @@ export function SlideStrip({
 	const list = useRef<HTMLOListElement>(null);
 	// Tailwind's `md`, from which the `max-md:` classes below leave the strip a column.
 	const column = useMediaQuery(SIDE_BY_SIDE);
-	const draggable = editable && column;
+	const canReorder = editable && slides.length > 1;
+	const draggable = canReorder && column;
 	const { dragged, dropGap } = useSlideReordering({
 		strip,
 		list,
 		slides,
 		enabled: draggable,
-		onMove,
+		onMove: (from, to) => {
+			// A remote edit can reach the editor before the strip redraws its drop targets.
+			if (state.doc === editor.state.doc) onMove(from, to);
+		},
 	});
+	function actOnSlide(slide: FollowedNode, action: (index: number) => void) {
+		const { doc } = editor.state;
+		const pos = whereFollowedSlideIs(doc, slide);
+		if (pos !== undefined) action(slideIndexAt(doc, pos));
+	}
 	return (
 		<nav
 			ref={strip}
@@ -92,27 +119,37 @@ export function SlideStrip({
 				</LayoutPicker>
 			)}
 			<ol ref={list} className="m-0 flex list-none flex-col gap-2.5 p-0 max-md:flex-row">
-				{slides.map((slide, index) => (
-					<Thumbnail
-						// A slide has no lasting id, so its place is its key; its drawing redraws only when it changes.
-						// biome-ignore lint/suspicious/noArrayIndexKey: see above.
-						key={index}
-						ref={index === current ? shown : undefined}
-						slide={slide}
-						index={index}
-						count={slides.length}
-						current={index === current}
-						others={others.filter((other) => other.slide === index)}
-						serializer={serializer}
-						editable={editable}
-						draggable={draggable}
-						dragged={slide === dragged}
-						dropLine={dropLineOn(index, slides.length, dropGap)}
-						onSelect={onSelect}
-						onMove={onMove}
-						onRemove={onRemove}
-					/>
-				))}
+				{slides.map((node, index) => {
+					const followed = followedSlides[index];
+					const moveBlocked = canReorder ? slideActionBlocked(state, node, "move") : undefined;
+					const menu = editable && followed && (
+						<SlideMenu
+							number={index + 1}
+							first={index === 0}
+							last={index === slides.length - 1}
+							moveBlocked={moveBlocked}
+							deleteBlocked={slideActionBlocked(state, node, "delete")}
+							onMove={(by) => actOnSlide(followed, (from) => onMove(from, from + by))}
+							onRemove={() => actOnSlide(followed, onRemove)}
+						/>
+					);
+					return (
+						<Thumbnail
+							key={followed ? keyOfFollowedNode(followed) : `untracked-${index}`}
+							ref={index === current ? shown : undefined}
+							slide={node}
+							index={index}
+							current={index === current}
+							others={others.filter((other) => other.slide === index)}
+							serializer={serializer}
+							draggable={draggable && !!followed && !moveBlocked}
+							dragged={node === dragged}
+							dropLine={dropLineOn(index, slides.length, dropGap)}
+							onSelect={onSelect}
+							menu={menu}
+						/>
+					);
+				})}
 			</ol>
 			{editable && (
 				<LayoutPicker
@@ -146,26 +183,21 @@ function Thumbnail({
 	ref,
 	slide,
 	index,
-	count,
 	current,
 	others,
 	serializer,
-	editable,
 	draggable,
 	dragged,
 	dropLine,
 	onSelect,
-	onMove,
-	onRemove,
+	menu,
 }: {
 	ref?: Ref<HTMLLIElement>;
 	slide: Node;
 	index: number;
-	count: number;
 	current: boolean;
 	others: readonly Other[];
 	serializer: DOMSerializer;
-	editable: boolean;
 	/** Whether it can be dragged to a new place. */
 	draggable: boolean;
 	/** Whether it is being dragged, and so drawn faint where it is. */
@@ -173,8 +205,7 @@ function Thumbnail({
 	/** Where a line marks the place a dragged slide would land. */
 	dropLine: "above" | "below" | undefined;
 	onSelect: (index: number) => void;
-	onMove: (from: number, to: number) => void;
-	onRemove: (index: number) => void;
+	menu: ReactNode;
 }) {
 	const proposed = proposedChangeOf(slide);
 	const suggestion = useMemo(() => firstSuggestionOn(slide), [slide]);
@@ -259,16 +290,7 @@ function Thumbnail({
 						)}
 					</div>
 				)}
-				{editable && (
-					<SlideMenu
-						number={number}
-						first={index === 0}
-						last={index === count - 1}
-						only={count <= 1}
-						onMove={(by) => onMove(index, index + by)}
-						onRemove={() => onRemove(index)}
-					/>
-				)}
+				{menu}
 			</div>
 		</li>
 	);
@@ -325,18 +347,21 @@ function SlideMenu({
 	number,
 	first,
 	last,
-	only,
+	moveBlocked,
+	deleteBlocked,
 	onMove,
 	onRemove,
 }: {
 	number: number;
 	first: boolean;
 	last: boolean;
-	/** Whether it is the deck's only slide, which a deck can't be without. */
-	only: boolean;
+	moveBlocked: string | undefined;
+	deleteBlocked: string | undefined;
 	onMove: (by: -1 | 1) => void;
 	onRemove: () => void;
 }) {
+	const hint = useId();
+	const reasons = [...new Set([moveBlocked, deleteBlocked])].filter(Boolean).join(" ");
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger
@@ -345,19 +370,24 @@ function SlideMenu({
 			>
 				<Ellipsis aria-hidden size={12} />
 			</DropdownMenuTrigger>
-			<DropdownMenuContent align="end">
-				<DropdownMenuItem disabled={first} onClick={() => onMove(-1)}>
+			<DropdownMenuContent align="end" aria-describedby={reasons ? hint : undefined}>
+				<DropdownMenuItem disabled={first || !!moveBlocked} onClick={() => onMove(-1)}>
 					<ArrowUp aria-hidden />
 					Move up
 				</DropdownMenuItem>
-				<DropdownMenuItem disabled={last} onClick={() => onMove(1)}>
+				<DropdownMenuItem disabled={last || !!moveBlocked} onClick={() => onMove(1)}>
 					<ArrowDown aria-hidden />
 					Move down
 				</DropdownMenuItem>
-				<DropdownMenuItem variant="destructive" disabled={only} onClick={onRemove}>
+				<DropdownMenuItem variant="destructive" disabled={!!deleteBlocked} onClick={onRemove}>
 					<Trash2 aria-hidden />
 					Delete slide
 				</DropdownMenuItem>
+				{reasons && (
+					<p id={hint} className="max-w-56 px-2.5 py-1.5 text-muted-foreground text-xs">
+						{reasons}
+					</p>
+				)}
 			</DropdownMenuContent>
 		</DropdownMenu>
 	);

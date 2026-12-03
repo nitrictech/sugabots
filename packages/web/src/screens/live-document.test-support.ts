@@ -45,6 +45,7 @@ const FORBIDDEN_FILE_ID = "0199a3a0-0000-7000-8000-0000000000f0";
 
 /** The files the stand-in holds as decks. Every other one is a markdown file. */
 const DECK_IDS = new Set([
+	"0199a3a0-0000-7000-8000-0000000000d0",
 	"0199a3a0-0000-7000-8000-0000000000d1",
 	"0199a3a0-0000-7000-8000-0000000000d2",
 	"0199a3a0-0000-7000-8000-0000000000d3",

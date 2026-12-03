@@ -1,5 +1,5 @@
 import type { WrittenFile } from "@sugabots/contracts";
-import { fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { Effect } from "effect";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { apiAnswers, mount, projects } from "@/api.test-support.tsx";
@@ -41,6 +41,36 @@ describe("a file opened by its address", () => {
 		mount(`/suga/projects/${salesProject.slug}/files/${salesPlan.id}`);
 
 		await screen.findByRole("heading", { name: salesPlan.title });
+	});
+
+	it("reads the saved slides at an earlier version's address without joining the live deck", async () => {
+		const deckAt = (number: number, heading: string): WrittenFile => ({
+			...salesPlan,
+			kind: "slides",
+			title: "Launch deck",
+			version: 2,
+			shownVersion: { ...salesPlan.shownVersion, number },
+			content: `<section data-slide data-layout="title"><div data-slide-body><div data-slide-box data-role="title"><h1>${heading}</h1></div></div></section>`,
+		});
+		const current = deckAt(2, "Launch review");
+		const earlier = deckAt(1, "Launch draft");
+		client.api.files.listInProject.mockReturnValue(Effect.succeed([current]));
+		client.api.files.get.mockReturnValue(Effect.succeed(current));
+		client.api.files.getVersion.mockReturnValue(Effect.succeed(earlier));
+		client.api.files.versions.mockReturnValue(
+			Effect.succeed([current.shownVersion, earlier.shownVersion]),
+		);
+		const connect = vi.fn(WebSocket);
+		vi.stubGlobal("WebSocket", connect);
+
+		await import("./DeckDrawings.tsx");
+		mount(`/suga/projects/${salesProject.slug}/files/${current.id}?version=1`);
+
+		await screen.findByRole("heading", { name: "Launch draft" });
+		await act(vi.dynamicImportSettled);
+		expect(connect.mock.calls.map(([url]) => new URL(url).pathname)).not.toContain(
+			`/api/files/${current.id}/live`,
+		);
 	});
 
 	it("loads the HTML from a webhook run only on request", async () => {

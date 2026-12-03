@@ -1,11 +1,6 @@
 import { enableSuggestChanges } from "@handlewithcare/prosemirror-suggest-changes";
 import { deckFromHtml } from "@sugabots/contracts/deck-html";
-import {
-	liveDocumentExtensions,
-	SUGGESTED_DELETION,
-	SUGGESTED_INSERTION,
-	suggestionBy,
-} from "@sugabots/contracts/live-document";
+import { liveDocumentExtensions, SUGGESTED_MODIFICATION } from "@sugabots/contracts/live-document";
 import {
 	bodyOf,
 	boxAttributesOf,
@@ -30,7 +25,6 @@ import {
 	changeLayout,
 	deleteBox,
 	moveSlideTo,
-	placeOfMovedSlide,
 	proposedChangeOf,
 	removeSlide,
 	resetLayout,
@@ -39,8 +33,10 @@ import {
 	setBoxFrame,
 	slideIndexAt,
 	slidesOf,
+	whereFollowedBoxIs,
 } from "./deck.ts";
-import { dispatchAsOneChange, SUGGESTING_CORE_EXTENSIONS, suggestingAs } from "./suggesting.ts";
+import { followNode } from "./followed-node.ts";
+import { asOneSuggestion, SUGGESTING_CORE_EXTENSIONS, suggestingAs } from "./suggesting.ts";
 import { pendingSuggestions, settlingSuggestion } from "./suggestions.ts";
 
 const editors: Editor[] = [];
@@ -190,7 +186,7 @@ function slideStart(deck: Node, index: number): SlidePos {
 	return slide.pos;
 }
 
-/** Makes `change`, which there must be, in `editor`, as the app makes a change to a slide's boxes. */
+/** Applies `change` to `editor`, failing the test if the edit is refused. */
 function make(editor: Editor, change: (state: EditorState) => Transaction | undefined) {
 	const changing = change(editor.state);
 	if (!changing) throw new Error("No change");
@@ -211,7 +207,7 @@ describe("a slide's layout, changed", () => {
 
 		const change = changeLayout(kim.state, slideIndex(0), "columns");
 		if (!change) throw new Error("No change");
-		dispatchAsOneChange(kim, change);
+		kim.view.dispatch(change);
 
 		const goals = sam.state.doc.child(0);
 		expect(goals.attrs.layout).toBe("columns");
@@ -248,7 +244,7 @@ describe("a slide's layout, changed", () => {
 			enableSuggestChanges(kim.state, kim.view.dispatch);
 			const change = changeLayout(kim.state, slideIndex(0), "columns");
 			if (!change) throw new Error("No change");
-			dispatchAsOneChange(kim, change);
+			kim.view.dispatch(change);
 			const [suggestion] = pendingSuggestions(sam.state.doc);
 			if (!suggestion) throw new Error("No suggestion");
 
@@ -268,7 +264,7 @@ describe("a slide's layout, changed", () => {
 		enableSuggestChanges(kim.state, kim.view.dispatch);
 		const change = changeLayout(kim.state, slideIndex(1), "blank");
 		if (!change) throw new Error("No change");
-		dispatchAsOneChange(kim, change);
+		kim.view.dispatch(change);
 		expect(sam.state.doc.child(1).attrs.layout).toBe("blank");
 		const [suggestion] = pendingSuggestions(sam.state.doc);
 		if (!suggestion) throw new Error("No suggestion");
@@ -285,7 +281,7 @@ describe("a slide's layout, changed", () => {
 
 		const change = changeLayout(kim.state, slideIndex(1), "bullets");
 		if (!change) throw new Error("No change");
-		dispatchAsOneChange(kim, change);
+		kim.view.dispatch(change);
 
 		expect(boxContentsOf(sam.state.doc)[1]).toEqual([
 			"heading: Members and bots",
@@ -511,12 +507,12 @@ describe("a suggestion across several slides, settled while a layout suggested b
 		enableSuggestChanges(kim.state, kim.view.dispatch);
 		const layout = changeLayout(kim.state, slideIndex(1), "columns");
 		if (!layout) throw new Error("No change");
-		dispatchAsOneChange(kim, layout);
+		kim.view.dispatch(layout);
 		enableSuggestChanges(sam.state, sam.view.dispatch);
 		const titles = sam.state.tr
 			.insertText(" now", titleEnd(sam.state.doc, 2))
 			.insertText(" now", titleEnd(sam.state.doc, 0));
-		dispatchAsOneChange(sam, titles);
+		sam.view.dispatch(asOneSuggestion(titles));
 		return { kim, sam };
 	}
 
@@ -565,8 +561,10 @@ describe("a suggestion across several slides, settled while a layout suggested b
 });
 
 describe("a deck's slides, moved and removed", () => {
-	it("moves a slide, keeping what it holds", () => {
+	it("moves a slide and undoes the move in one step, keeping what it holds", () => {
 		const { kim, sam } = twoMembers();
+		const original = wordsOf(sam.state.doc);
+		pause(kim);
 
 		const move = moveSlideTo(kim.state, slideIndex(0), slideIndex(1));
 		if (!move) throw new Error("No move");
@@ -578,6 +576,8 @@ describe("a deck's slides, moved and removed", () => {
 		]);
 		expect(moveSlideTo(kim.state, slideIndex(1), slideIndex(2))).toBeUndefined();
 		expect(moveSlideTo(kim.state, slideIndex(1), slideIndex(1))).toBeUndefined();
+		kim.commands.undo();
+		expect(wordsOf(sam.state.doc)).toEqual(original);
 	});
 
 	it.each([
@@ -591,7 +591,7 @@ describe("a deck's slides, moved and removed", () => {
 
 			const move = moveSlideTo(kim.state, slideIndex(from), slideIndex(to));
 			if (!move) throw new Error("No move");
-			dispatchAsOneChange(kim, move);
+			kim.view.dispatch(move);
 
 			expect(titlesOf(sam.state.doc)).toEqual(titles);
 			expect(wordsOf(sam.state.doc).sort()).toEqual(words.sort());
@@ -611,180 +611,89 @@ describe("a deck's slides, moved and removed", () => {
 	});
 });
 
-describe("a slide moved several places as a suggestion", () => {
-	/** Kim, suggesting, moves the slide at `from` in a deck of four to stand at `to`. */
-	function suggestedMove(from: number, to: number) {
+describe("moving or deleting a slide with other members editing", () => {
+	it("leaves the slide in place for the other member to edit while a member suggests", () => {
 		const { kim, sam } = twoMembers({ deck: FOUR });
-		const words = wordsOf(kim.state.doc);
 		enableSuggestChanges(kim.state, kim.view.dispatch);
-		const move = moveSlideTo(kim.state, slideIndex(from), slideIndex(to));
-		if (!move) throw new Error("No move");
-		dispatchAsOneChange(kim, move);
-		return { kim, sam, words };
-	}
+		const move = moveSlideTo(kim.state, slideIndex(0), slideIndex(2));
+		if (move) kim.view.dispatch(move);
 
-	/** Each slide's title, and whether somebody proposes adding or removing it. */
-	const proposalsOf = (deck: Node) =>
-		deck.children.map((slide, index) => [titlesOf(deck)[index], proposedChangeOf(slide)]);
+		sam.view.dispatch(sam.state.tr.insertText(" revised", titleEnd(sam.state.doc, 0)));
 
-	it.each([
-		[
-			"later",
-			0,
-			2,
-			[
-				["Goals", "removing"],
-				["Members and bots", undefined],
-				["Launch", undefined],
-				["Goals", "adding"],
-				["Thanks", undefined],
-			],
-		],
-		[
-			"earlier",
-			3,
-			1,
-			[
-				["Goals", undefined],
-				["Thanks", "adding"],
-				["Members and bots", undefined],
-				["Launch", undefined],
-				["Thanks", "removing"],
-			],
-		],
-	] as const)(
-		"is one suggestion when %s: the slide proposed for removal where it was, and for adding where it goes",
-		(_, from, to, proposals) => {
-			const { sam } = suggestedMove(from, to);
+		expect(titlesOf(kim.state.doc)).toEqual([
+			"Goals revised",
+			"Members and bots",
+			"Launch",
+			"Thanks",
+		]);
+		expect(pendingSuggestions(sam.state.doc)).toEqual([]);
+	});
 
-			expect(proposalsOf(sam.state.doc)).toEqual(proposals);
-			expect(pendingSuggestions(sam.state.doc)).toMatchObject([
-				{
-					by: { kind: "member", memberId: members.Kim.id, name: "Kim" },
-					slides: { adds: true, removes: true },
-				},
+	it.each(["Editing", "Suggesting"])(
+		"in %s mode leaves a slide with another member's pending words where they can be reviewed",
+		(mode) => {
+			const { kim, sam } = twoMembers({ deck: FOUR });
+			enableSuggestChanges(sam.state, sam.view.dispatch);
+			sam.view.dispatch(sam.state.tr.insertText(" too", titleEnd(sam.state.doc, 1)));
+			if (mode === "Suggesting") enableSuggestChanges(kim.state, kim.view.dispatch);
+
+			expect(moveSlideTo(kim.state, slideIndex(1), slideIndex(3))).toBeUndefined();
+			expect(removeSlide(kim.state, slideIndex(1))).toBeUndefined();
+			const [words] = pendingSuggestions(kim.state.doc);
+			if (!words) throw new Error("No suggested words");
+			settlingSuggestion(words.id, "accept")(kim.state, kim.view.dispatch);
+
+			expect(titlesOf(sam.state.doc)).toEqual([
+				"Goals",
+				"Members and bots too",
+				"Launch",
+				"Thanks",
 			]);
 		},
 	);
 
-	it.each([
-		["later", "accepted", 0, 2, "accept", ["Members and bots", "Launch", "Goals", "Thanks"]],
-		["later", "undone", 0, 2, "reject", ["Goals", "Members and bots", "Launch", "Thanks"]],
-		["earlier", "accepted", 3, 1, "accept", ["Goals", "Thanks", "Members and bots", "Launch"]],
-		["earlier", "undone", 3, 1, "reject", ["Goals", "Members and bots", "Launch", "Thanks"]],
-	] as const)(
-		"moved %s and %s, leaves every slide once, in the order it gives",
-		(_, __, from, to, how, titles) => {
-			const { kim, sam, words } = suggestedMove(from, to);
-			const [suggestion] = pendingSuggestions(sam.state.doc);
-			if (!suggestion) throw new Error("No suggestion");
-
-			settlingSuggestion(suggestion.id, how)(sam.state, sam.view.dispatch);
-
-			for (const deck of [sam.state.doc, kim.state.doc]) {
-				expect(pendingSuggestions(deck)).toEqual([]);
-				expect(titlesOf(deck)).toEqual(titles);
-				expect(wordsOf(deck).sort()).toEqual([...words].sort());
+	it.each(["adding", "removing"] as const)(
+		"moves a different slide beside a slide another member is %s, leaving their suggestion to settle",
+		(proposal) => {
+			const { kim, sam } = twoMembers({ deck: FOUR });
+			enableSuggestChanges(sam.state, sam.view.dispatch);
+			if (proposal === "adding") {
+				sam.view.dispatch(addSlide(sam.state, slideIndex(0), "title"));
+			} else {
+				make(sam, (state) => removeSlide(state, slideIndex(1)));
 			}
-		},
-	);
-});
+			const [suggestion] = pendingSuggestions(kim.state.doc);
+			if (!suggestion) throw new Error("No slide suggestion");
 
-describe("a slide moved as a suggestion beside a new slide somebody suggests", () => {
-	/**
-	 * In a deck of four, `proposer` suggests a new slide after the first, so
-	 * it stands second; then Kim, suggesting, moves the slide at `from` to
-	 * stand at `to`.
-	 */
-	function moveBesideNewSlide(proposer: "Kim" | "Sam", from: number, to: number) {
-		const { kim, sam } = twoMembers({ deck: FOUR });
-		const editors = { Kim: kim, Sam: sam };
-		for (const editor of [kim, sam]) enableSuggestChanges(editor.state, editor.view.dispatch);
-		const proposing = editors[proposer];
-		dispatchAsOneChange(proposing, addSlide(proposing.state, slideIndex(0), "title"));
-		const before = titlesOf(kim.state.doc);
-		const move = moveSlideTo(kim.state, slideIndex(from), slideIndex(to));
-		if (!move) throw new Error("No move");
-		dispatchAsOneChange(kim, move);
-		return { kim, sam, before };
-	}
+			expect(removeSlide(kim.state, slideIndex(1))).toBeUndefined();
+			expect(moveSlideTo(kim.state, slideIndex(1), slideIndex(0))).toBeUndefined();
+			const launch = titlesOf(kim.state.doc).indexOf("Launch");
+			make(kim, (state) => moveSlideTo(state, slideIndex(launch), slideIndex(1)));
 
-	/** The suggestions waiting in `deck`, by who made them and what they do to its slides. */
-	const suggestionsIn = (deck: Node) =>
-		pendingSuggestions(deck).map(({ by, slides }) => ({ by: by?.name, ...slides }));
-
-	const NEW_SLIDE = { adds: true, removes: false, layout: undefined };
-	const MOVE = { by: "Kim", adds: true, removes: true, layout: undefined };
-
-	it.each([
-		["lands beside Kim's own", "Kim", 4, 2, ["Goals", "", "Thanks", "Members and bots", "Launch"]],
-		["lands beside Sam's", "Sam", 4, 2, ["Goals", "", "Thanks", "Members and bots", "Launch"]],
-		[
-			"leaves from beside Kim's own",
-			"Kim",
-			2,
-			4,
-			["Goals", "", "Launch", "Thanks", "Members and bots"],
-		],
-		[
-			"leaves from beside Sam's",
-			"Sam",
-			2,
-			4,
-			["Goals", "", "Launch", "Thanks", "Members and bots"],
-		],
-	] as const)(
-		"is a suggestion of its own when it %s, which waits whole however the move is settled",
-		(_, proposer, from, to, moved) => {
-			const { sam, before } = moveBesideNewSlide(proposer, from, to);
-
-			expect(suggestionsIn(sam.state.doc)).toEqual(
-				expect.arrayContaining([{ by: proposer, ...NEW_SLIDE }, MOVE]),
+			expect(titlesOf(sam.state.doc)[1]).toBe("Launch");
+			expect(proposedChangeOf(sam.state.doc.child(2))).toBe(proposal);
+			expect(slideIndexAt(kim.state.doc, kim.state.selection.from)).toBe(1);
+			settlingSuggestion(suggestion.id, proposal === "adding" ? "reject" : "accept")(
+				sam.state,
+				sam.view.dispatch,
 			);
-			expect(suggestionsIn(sam.state.doc)).toHaveLength(2);
-			// The new slide, the moving slide where it was, and where it goes.
-			expect(sam.state.doc.childCount).toBe(6);
 
-			for (const [how, titles] of [
-				["accept", moved],
-				["reject", before],
-			] as const) {
-				const { kim: settler } = moveBesideNewSlide(proposer, from, to);
-				const move = pendingSuggestions(settler.state.doc).find(({ slides }) => slides?.removes);
-				if (!move) throw new Error("No move");
-				settlingSuggestion(move.id, how)(settler.state, settler.view.dispatch);
-
-				expect(titlesOf(settler.state.doc)).toEqual(titles);
-				expect(suggestionsIn(settler.state.doc)).toEqual([{ by: proposer, ...NEW_SLIDE }]);
-				expect(proposedChangeOf(settler.state.doc.child(1))).toBe("adding");
-			}
+			expect(titlesOf(kim.state.doc)).toEqual(
+				proposal === "adding"
+					? ["Goals", "Launch", "Members and bots", "Thanks"]
+					: ["Goals", "Launch", "Thanks"],
+			);
+			expect(pendingSuggestions(kim.state.doc)).toEqual([]);
 		},
 	);
 });
 
 describe("a member's own suggestion, undone and redone", () => {
-	/** Somebody's change as a suggestion, made in their editor. */
-	type Suggest = (editor: Editor) => void;
-
-	/** Applies a deck change as one suggestion from this editor's member. */
-	const asOne =
-		(change: (state: EditorState) => Transaction | undefined): Suggest =>
-		(editor) => {
-			const changing = change(editor.state);
-			if (!changing) throw new Error("No change");
-			dispatchAsOneChange(editor, changing);
-		};
-
-	const SUGGESTIONS: [string, Suggest][] = [
-		[
-			"typing",
-			(editor) =>
-				editor.view.dispatch(editor.state.tr.insertText(" now", titleEnd(editor.state.doc, 0))),
-		],
-		["adding a slide", asOne((state) => addSlide(state, slideIndex(0), "title"))],
-		["removing a slide", asOne((state) => removeSlide(state, slideIndex(1)))],
-		["changing a slide's layout", asOne((state) => changeLayout(state, slideIndex(0), "columns"))],
-		["moving a slide", asOne((state) => moveSlideTo(state, slideIndex(0), slideIndex(2)))],
+	const SUGGESTIONS: [string, (state: EditorState) => Transaction | undefined][] = [
+		["typing", (state) => state.tr.insertText(" now", titleEnd(state.doc, 0))],
+		["adding a slide", (state) => addSlide(state, slideIndex(0), "title")],
+		["removing a slide", (state) => removeSlide(state, slideIndex(1))],
+		["changing a slide's layout", (state) => changeLayout(state, slideIndex(0), "columns")],
 	];
 
 	it.each(SUGGESTIONS)(
@@ -796,7 +705,7 @@ describe("a member's own suggestion, undone and redone", () => {
 			pause(kim);
 			const edited = sam.state.doc.toJSON();
 			enableSuggestChanges(kim.state, kim.view.dispatch);
-			suggest(kim);
+			make(kim, suggest);
 			pause(kim);
 			const suggested = sam.state.doc.toJSON();
 			expect(pendingSuggestions(sam.state.doc)).toHaveLength(1);
@@ -821,7 +730,7 @@ describe("a member's own suggestion, undone and redone", () => {
 			for (const editor of [kim, sam]) enableSuggestChanges(editor.state, editor.view.dispatch);
 			sam.view.dispatch(sam.state.tr.insertText(" too", titleEnd(sam.state.doc, 3)));
 			const samsOnly = kim.state.doc.toJSON();
-			suggest(kim);
+			make(kim, suggest);
 			pause(kim);
 
 			kim.commands.undo();
@@ -893,7 +802,7 @@ describe("slides added or removed as suggestions one beside another", () => {
 			for (const step of [0, 1]) {
 				const changing = change(kim.state, step);
 				if (!changing) throw new Error("No change");
-				dispatchAsOneChange(kim, changing);
+				kim.view.dispatch(changing);
 			}
 			const pending = pendingSuggestions(sam.state.doc);
 			expect(pending).toHaveLength(2);
@@ -908,164 +817,72 @@ describe("slides added or removed as suggestions one beside another", () => {
 	);
 });
 
-describe("a slide put in front of a slide somebody proposes removing", () => {
-	/** A slide's title, whether somebody proposes adding or removing it, and who. */
-	type Proposal = readonly [string, "adding" | "removing" | undefined, string | undefined];
-
-	const SLIDE_PROPOSALS = { [SUGGESTED_INSERTION]: true, [SUGGESTED_DELETION]: true };
-
-	const proposalsOf = (deck: Node): Proposal[] =>
-		deck.children.map((slide, index) => {
-			const mark = slide.marks.find(({ type }) => type.name in SLIDE_PROPOSALS);
-			const by = mark ? suggestionBy(mark.attrs.id)?.name : undefined;
-			return [titlesOf(deck)[index] ?? "", proposedChangeOf(slide), by];
-		});
-
-	/** `proposals` once `who`'s suggestion is accepted, keeping what it adds, or undone, keeping what it removes. */
-	const settled = (proposals: readonly Proposal[], who: string, how: "accept" | "reject") =>
-		proposals.flatMap(([title, change, by]): Proposal[] => {
-			if (by !== who) return [[title, change, by]];
-			const kept = how === "accept" ? change === "adding" : change === "removing";
-			return kept ? [[title, undefined, undefined]] : [];
-		});
-
-	/**
-	 * Kim's change, made where Sam proposes removing the slide at `removing`:
-	 * the deck as it then reads with both suggestions waiting, and where the
-	 * stage shows Kim's slide, as `LiveDeck` picks it, the deck before and after.
-	 */
-	interface InFront {
-		removing: number;
-		change: (state: EditorState) => Transaction | undefined;
-		suggested: Proposal[];
-		shown: (before: Node, after: Node) => number;
-	}
-
-	const IN_FRONT: [string, InFront][] = [
-		[
-			"moved up from its menu",
-			{
-				removing: 1,
-				change: (state) => moveSlideTo(state, slideIndex(2), slideIndex(1)),
-				suggested: [
-					["Goals", undefined, undefined],
-					["Launch", "adding", "Kim"],
-					["Members and bots", "removing", "Sam"],
-					["Launch", "removing", "Kim"],
-					["Thanks", undefined, undefined],
-				],
-				shown: (before, after) => placeOfMovedSlide(before, after, slideIndex(2), slideIndex(1)),
-			},
-		],
-		[
-			// The drag passes `to` for the gap a slide is dropped in: here the gap above the second slide.
-			"dragged up to the gap above it",
-			{
-				removing: 1,
-				change: (state) => moveSlideTo(state, slideIndex(3), slideIndex(1)),
-				suggested: [
-					["Goals", undefined, undefined],
-					["Thanks", "adding", "Kim"],
-					["Members and bots", "removing", "Sam"],
-					["Launch", undefined, undefined],
-					["Thanks", "removing", "Kim"],
-				],
-				shown: (before, after) => placeOfMovedSlide(before, after, slideIndex(3), slideIndex(1)),
-			},
-		],
-		[
-			"dragged down to the gap above it",
-			{
-				removing: 2,
-				change: (state) => moveSlideTo(state, slideIndex(0), slideIndex(1)),
-				suggested: [
-					["Goals", "removing", "Kim"],
-					["Members and bots", undefined, undefined],
-					["Goals", "adding", "Kim"],
-					["Launch", "removing", "Sam"],
-					["Thanks", undefined, undefined],
-				],
-				shown: (before, after) => placeOfMovedSlide(before, after, slideIndex(0), slideIndex(1)),
-			},
-		],
-		[
-			"added after the slide before it",
-			{
-				removing: 1,
-				change: (state) => addSlide(state, slideIndex(0), "title"),
-				suggested: [
-					["Goals", undefined, undefined],
-					["", "adding", "Kim"],
-					["Members and bots", "removing", "Sam"],
-					["Launch", undefined, undefined],
-					["Thanks", undefined, undefined],
-				],
-				// The slide after the one on the stage, which a new slide is added after.
-				shown: () => 1,
-			},
-		],
-	];
-
-	/** Sam proposes removing a slide, then Kim makes `change`, suggesting or editing. */
-	function inFront({ removing, change }: InFront, kimSuggests: boolean) {
+describe("a slide added just before another member's proposed removal", () => {
+	function withProposedRemoval() {
 		const { kim, sam } = twoMembers({ deck: FOUR });
 		enableSuggestChanges(sam.state, sam.view.dispatch);
-		if (kimSuggests) enableSuggestChanges(kim.state, kim.view.dispatch);
-		const removal = removeSlide(sam.state, slideIndex(removing));
-		if (!removal) throw new Error("No removal");
-		dispatchAsOneChange(sam, removal);
-		const before = kim.state.doc;
-		const kims = change(kim.state);
-		if (!kims) throw new Error("No change");
-		dispatchAsOneChange(kim, kims);
-		return { kim, sam, before };
+		make(sam, (state) => removeSlide(state, slideIndex(1)));
+		return { kim, sam };
 	}
 
-	it.each(IN_FRONT)(
-		"stands where Kim puts it when %s as a suggestion, shown on the stage, with Sam's removal waiting",
-		(_, putting) => {
-			const { kim, sam, before } = inFront(putting, true);
+	it("adds the slide immediately in Editing and leaves the removal for review", () => {
+		const { kim, sam } = withProposedRemoval();
+		kim.view.dispatch(addSlide(kim.state, slideIndex(0), "title"));
 
-			expect(proposalsOf(sam.state.doc)).toEqual(putting.suggested);
-			const kims = putting.suggested.find(([, change, by]) => by === "Kim" && change === "adding");
-			expect(proposalsOf(kim.state.doc)[putting.shown(before, kim.state.doc)]).toEqual(kims);
-			expect(pendingSuggestions(sam.state.doc).map(({ by, slides }) => [by?.name, slides])).toEqual(
-				expect.arrayContaining([["Sam", { adds: false, removes: true, layout: undefined }]]),
-			);
+		expect(titlesOf(sam.state.doc)).toEqual(["Goals", "", "Members and bots", "Launch", "Thanks"]);
+		expect(proposedChangeOf(sam.state.doc.child(2))).toBe("removing");
+		expect(pendingSuggestions(sam.state.doc)).toMatchObject([{ by: { name: "Sam" } }]);
+		expect(slideIndexAt(kim.state.doc, kim.state.selection.from)).toBe(1);
+	});
+
+	it.each([
+		["Kim", "accept", ["Goals", "", "Members and bots", "Launch", "Thanks"], "Sam"],
+		["Kim", "reject", ["Goals", "Members and bots", "Launch", "Thanks"], "Sam"],
+		["Sam", "accept", ["Goals", "", "Launch", "Thanks"], "Kim"],
+		["Sam", "reject", ["Goals", "", "Members and bots", "Launch", "Thanks"], "Kim"],
+	] as const)(
+		"settles %s's change with %s and leaves the other pending",
+		(who, how, titles, remaining) => {
+			const { kim, sam } = withProposedRemoval();
+			enableSuggestChanges(kim.state, kim.view.dispatch);
+			kim.view.dispatch(addSlide(kim.state, slideIndex(0), "title"));
+			const toSettle = pendingSuggestions(sam.state.doc).find(({ by }) => by?.name === who);
+			if (!toSettle) throw new Error("No slide suggestion");
+
+			settlingSuggestion(toSettle.id, how)(sam.state, sam.view.dispatch);
+
+			expect(titlesOf(kim.state.doc)).toEqual(titles);
+			expect(pendingSuggestions(kim.state.doc)).toMatchObject([{ by: { name: remaining } }]);
 		},
 	);
+});
 
-	it.each(
-		IN_FRONT.flatMap(([what, putting]) =>
-			(["Kim", "Sam"] as const).flatMap((who) =>
-				(["accept", "reject"] as const).map((how) => [what, who, how, putting] as const),
-			),
-		),
-	)(
-		"when %s, leaves the order a member expects once %s's suggestion is %sed, the other waiting",
-		(_, who, how, putting) => {
-			const { sam } = inFront(putting, true);
-			const settling = pendingSuggestions(sam.state.doc).find(({ by }) => by?.name === who);
-			if (!settling) throw new Error("No suggestion");
+describe("a box followed through another member's changes", () => {
+	it("keeps its slide as another slide moves and disappears when its own slide is deleted", () => {
+		const { kim, sam } = twoMembers({ deck: FOUR });
+		const box = followNode(kim.state, nthBox(kim.state.doc, 2, 0).at);
+		if (!box) throw new Error("No title box on Launch");
 
-			settlingSuggestion(settling.id, how)(sam.state, sam.view.dispatch);
+		make(sam, (state) => moveSlideTo(state, slideIndex(0), slideIndex(3)));
+		expect(whereFollowedBoxIs(kim.state.doc, box)).toBe(nthBox(kim.state.doc, 1, 0).at);
+		expect(nthBox(kim.state.doc, 1, 0).node.textContent).toBe("Launch");
 
-			expect(proposalsOf(sam.state.doc)).toEqual(settled(putting.suggested, who, how));
-			expect(pendingSuggestions(sam.state.doc).map(({ by }) => by?.name)).toEqual([
-				who === "Kim" ? "Sam" : "Kim",
-			]);
-		},
-	);
+		make(sam, (state) => removeSlide(state, slideIndex(1)));
+		expect(whereFollowedBoxIs(kim.state.doc, box)).toBeUndefined();
+	});
 
-	it.each(IN_FRONT)(
-		"stands where Kim puts it when %s while editing, shown on the stage, with Sam's removal waiting",
-		(_, putting) => {
-			const { kim, sam, before } = inFront(putting, false);
+	it("finds the same box when a remote layout suggestion gives it a node mark", () => {
+		const { kim, sam } = twoMembers();
+		const box = followNode(kim.state, nthBox(kim.state.doc, 1, 1).at);
+		if (!box) throw new Error("No left column");
 
-			const made = settled(putting.suggested, "Kim", "accept");
-			expect(proposalsOf(sam.state.doc)).toEqual(made);
-			const kims = putting.suggested.find(([, change, by]) => by === "Kim" && change === "adding");
-			expect(proposalsOf(kim.state.doc)[putting.shown(before, kim.state.doc)]?.[0]).toBe(kims?.[0]);
-		},
-	);
+		enableSuggestChanges(sam.state, sam.view.dispatch);
+		sam.view.dispatch(
+			sam.state.tr.setNodeAttribute(nthBox(sam.state.doc, 1, 1).at, "role", "body"),
+		);
+
+		const marked = nthBox(kim.state.doc, 1, 1);
+		expect(marked.node.marks.map((mark) => mark.type.name)).toContain(SUGGESTED_MODIFICATION);
+		expect(whereFollowedBoxIs(kim.state.doc, box)).toBe(marked.at);
+	});
 });

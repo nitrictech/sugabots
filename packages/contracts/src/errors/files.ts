@@ -85,18 +85,21 @@ const deckUnreadableSchema = Schema.Literals(["nestedTooDeeply", "wordsLost"]);
 export type DeckUnreadable = typeof deckUnreadableSchema.Type;
 
 /**
- * A bot's change would overwrite a pending suggestion, or the requested
- * change affects a file title or content that cannot carry suggestion marks.
+ * A bot's change overlaps a pending suggestion or cannot be represented safely as a suggestion.
  */
 export class SuggestionBlocked
 	extends Schema.TaggedError<SuggestionBlocked>()("SuggestionBlocked", {
-		reason: Schema.optional(Schema.Literals(["pendingMove", "pendingSuggestion", "title"])),
+		reason: Schema.optional(
+			Schema.Literals(["pendingMove", "pendingSuggestion", "slideOrder", "title"]),
+		),
 	})
 	implements DomainError
 {
 	readonly isRetryable = false;
 	override readonly [ErrorReporter.severity] = "Info" as const;
 	get userMessage() {
+		if (this.reason === "slideOrder")
+			return userText`Adding and removing whole slides could discard edits when the suggestions are settled. Ask the member to switch to Editing to move or replace the slides.`;
 		if (this.reason === "title")
 			return userText`A file title cannot be suggested. The title and content were left as they were. To suggest a content change, keep the current title.`;
 		if (this.reason === "pendingMove")

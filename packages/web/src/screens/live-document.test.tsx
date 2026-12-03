@@ -259,6 +259,62 @@ function LiveDeckOn({ fileId }: { fileId: string }) {
 }
 
 describe("a deck being edited live", () => {
+	it("explains why a slide cannot be moved in Suggesting and still offers a suggested deletion", async () => {
+		render(
+			<TooltipProvider>
+				<LiveDeckOn fileId={DECK_ID} />
+			</TooltipProvider>,
+		);
+		fireEvent.click(await screen.findByRole("button", { name: "Editing" }));
+		fireEvent.click(await screen.findByRole("menuitem", { name: /^Suggesting/ }));
+		fireEvent.click(screen.getByRole("button", { name: "More for slide 1" }));
+
+		const menu = await screen.findByRole("menu", {
+			description: "Switch to Editing to move slides.",
+		});
+		expect(
+			within(menu).getByRole("menuitem", { name: "Move down" }).getAttribute("aria-disabled"),
+		).toBe("true");
+		expect(
+			within(menu).getByRole("menuitem", { name: "Delete slide" }).hasAttribute("aria-disabled"),
+		).toBe(false);
+	});
+
+	it("keeps an open thumbnail menu with its slide when another member inserts a slide before it", async () => {
+		const fileId = "0199a3a0-0000-7000-8000-0000000000d0";
+		const { result } = renderHook(() =>
+			useJoinedDocument({ id: fileId, kind: "slides" }, "kim", ignore),
+		);
+		render(
+			<TooltipProvider>
+				<LiveDeckOn fileId={fileId} />
+			</TooltipProvider>,
+		);
+		const strip = within(await screen.findByRole("navigation", { name: "Slides" }));
+		fireEvent.click(await strip.findByRole("button", { name: "More for slide 2" }));
+		await screen.findByRole("menuitem", { name: "Delete slide" });
+
+		await waitFor(() => expect(result.current?.state).toBe("open"));
+		const slides = result.current?.provider.document.getXmlFragment(LIVE_DOCUMENT_CONTENT);
+		const first = slides?.get(0);
+		if (!slides || !(first instanceof XmlElement)) throw new Error("No slide to copy");
+		act(() => slides.insert(0, [first.clone()]));
+		await strip.findByRole("button", { name: "Slide 3: Goals" });
+		fireEvent.click(screen.getByRole("menuitem", { name: "Delete slide" }));
+
+		await waitFor(() => expect(strip.queryByRole("button", { name: /: Goals$/ })).toBeNull());
+		expect(strip.getAllByRole("button", { name: /: Launch review$/ })).toHaveLength(2);
+
+		fireEvent.click(strip.getByRole("button", { name: "More for slide 2" }));
+		await screen.findByRole("menuitem", { name: "Delete slide" });
+		await waitFor(() => expect(slides.length).toBe(2));
+		act(() => slides.delete(1, 1));
+		await waitFor(() =>
+			expect(screen.queryByRole("menuitem", { name: "Delete slide" })).toBeNull(),
+		);
+		expect(strip.getByRole("button", { name: "Slide 1: Launch review" })).toBeDefined();
+	});
+
 	it("lets a viewer page through live slides without editing them", async () => {
 		render(
 			<TooltipProvider>

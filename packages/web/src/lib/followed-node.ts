@@ -42,8 +42,24 @@ export function followNode(state: EditorState, pos: number): FollowedNode | unde
 		if (!(child instanceof XmlElement)) return undefined;
 		holder = child;
 	}
-	return holder instanceof XmlElement && standsFor(binding.mapping.get(holder), node)
-		? { element: holder, binding }
+	return followedElement(binding, holder, node);
+}
+
+/** Follows the top-level nodes of `state` in order, with one pass through the shared document. */
+export function followTopLevelNodes(state: EditorState): (FollowedNode | undefined)[] {
+	const binding: ProsemirrorBinding | undefined = ySyncPluginKey.getState(state)?.binding;
+	if (!binding) return [];
+	const elements = binding.type.toArray();
+	return state.doc.children.map((node, index) => followedElement(binding, elements[index], node));
+}
+
+function followedElement(
+	binding: ProsemirrorBinding,
+	element: unknown,
+	node: Node,
+): FollowedNode | undefined {
+	return element instanceof XmlElement && standsFor(binding.mapping.get(element), node)
+		? { element, binding }
 		: undefined;
 }
 

@@ -176,7 +176,7 @@ export function SuggestionCard({
  * moves, adds and removes a slide's boxes, which go without saying.
  */
 function changeInWords({ removes, adds, slides, design }: PendingSuggestion): string {
-	if (slides?.adds && slides.removes) return "Moved a slide.";
+	if (slides?.adds && slides.removes) return "Added and removed slides.";
 	if (slides?.adds) return "Added a slide.";
 	if (slides?.removes) return "Removed this slide.";
 	if (slides?.layout) return `Changed the layout to ${LAYOUT_NAMES[slides.layout]}.`;

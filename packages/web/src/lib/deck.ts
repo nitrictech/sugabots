@@ -34,7 +34,7 @@ import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { sameFrame } from "./box-frames.ts";
 import { type FollowedNode, whereFollowedNodeIs } from "./followed-node.ts";
 import { nodeOf } from "./schema-nodes.ts";
-import { madeAsItIs } from "./suggesting.ts";
+import { asOneSuggestion, madeAsItIs } from "./suggesting.ts";
 import { suggestedAttributesOf } from "./suggestions.ts";
 
 /*
@@ -235,7 +235,7 @@ export function changeLayout(
 	const laidOut = laidOutAnew(slide.node, layout);
 	// The attribute first, as the API's change does: setting it moves nothing still to be replaced.
 	const changing = state.tr.setNodeAttribute(slide.pos, "layout", layout);
-	return rearrangeBoxes(changing, slide.pos, bodyOf(laidOut).children);
+	return asOneSuggestion(rearrangeBoxes(changing, slide.pos, bodyOf(laidOut).children));
 }
 
 /**
@@ -357,12 +357,21 @@ function changedAttributes(before: Node, after: Node): Partial<BoxAttributes> {
 	) as Partial<BoxAttributes>;
 }
 
-/**
- * Moves the slide at `from` so it stands at `to` among the slides, after the
- * slide now there when it moves later and before it when it moves earlier,
- * keeping the caret in it. `undefined` when either isn't a slide's place, or
- * when they are the same.
- */
+/** Returns the reason a member can't move or delete `slide` in `state`, if any. */
+export function slideActionBlocked(
+	state: EditorState,
+	slide: Node,
+	action: "move" | "delete",
+): string | undefined {
+	if (action === "delete" && state.doc.childCount <= 1) return "A deck needs at least one slide.";
+	// Suggesting a move would leave two editable copies until somebody settles it.
+	if (action === "move" && isSuggestChangesEnabled(state))
+		return "Switch to Editing to move slides.";
+	if (holdsSuggestion(slide)) return "Accept or undo the suggestions on this slide first.";
+	return undefined;
+}
+
+/** Moves the slide at `from` to `to` with the caret in it, if the move is allowed. */
 export function moveSlideTo(
 	state: EditorState,
 	from: SlideIndex,
@@ -370,7 +379,9 @@ export function moveSlideTo(
 ): Transaction | undefined {
 	const slides = slidesOf(state.doc);
 	const [moving, there] = [slides[from], slides[to]];
-	if (!moving || !there || from === to) return undefined;
+	if (!moving || !there || from === to || slideActionBlocked(state, moving.node, "move")) {
+		return undefined;
+	}
 	const { node, pos } = moving;
 	const moved = state.tr;
 	// The step at the later place goes first, so the earlier place hasn't moved for the second.
@@ -383,26 +394,10 @@ export function moveSlideTo(
 	return moved.setSelection(TextSelection.near(moved.doc.resolve(firstBoxPos(movedTo))));
 }
 
-/**
- * Where the slide `moveSlideTo` moved from `from` to `to` stands in `after`,
- * the deck the move made of `before`. Made as a suggestion, the move leaves
- * the slide where it was too, proposed for removal until the move is
- * accepted, so a slide moved later stands one place further on.
- */
-export function placeOfMovedSlide(
-	before: Node,
-	after: Node,
-	from: SlideIndex,
-	to: SlideIndex,
-): SlideIndex {
-	const keptWhereItWas = after.childCount - before.childCount;
-	return (to > from ? to + keptWhereItWas : to) as SlideIndex;
-}
-
-/** Removes the slide at `index`. `undefined` for a deck's last slide, which a deck can't be without. */
+/** Removes the slide at `index` if the deck has another slide and the slide holds no pending suggestions. */
 export function removeSlide(state: EditorState, index: SlideIndex): Transaction | undefined {
 	const slide = slidesOf(state.doc)[index];
-	if (!slide || state.doc.childCount <= 1) return undefined;
+	if (!slide || slideActionBlocked(state, slide.node, "delete")) return undefined;
 	return state.tr.delete(slide.pos, slide.pos + slide.node.nodeSize);
 }
 

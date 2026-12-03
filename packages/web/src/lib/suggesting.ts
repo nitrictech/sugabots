@@ -1,9 +1,7 @@
 import {
 	applySuggestions,
-	isSuggestChangesEnabled,
 	suggestChanges,
 	suggestChangesKey,
-	transformToSuggestionTransaction,
 	withSuggestChanges,
 } from "@handlewithcare/prosemirror-suggest-changes";
 import type { CurrentUser } from "@sugabots/contracts";
@@ -17,13 +15,7 @@ import {
 	suggestionId,
 	suggestionsAsAttributes,
 } from "@sugabots/contracts/live-document";
-import {
-	type Editor,
-	Extension,
-	getTextBetween,
-	getTextSerializersFromSchema,
-	type Range,
-} from "@tiptap/core";
+import { Extension, getTextBetween, getTextSerializersFromSchema, type Range } from "@tiptap/core";
 import { DOMParser, DOMSerializer, type Node, type Schema, type Slice } from "@tiptap/pm/model";
 import {
 	EditorState,
@@ -52,11 +44,13 @@ export function suggestingAs(currentMember: () => Pick<CurrentUser, "id" | "name
 	};
 	return Extension.create({
 		name: "suggesting",
-		addStorage() {
-			return { newSuggestionId };
-		},
 		dispatchTransaction({ transaction, next }) {
-			withSuggestChanges(next, newSuggestionId).call(this.editor.view, transaction);
+			let groupId: string | undefined;
+			const idForStep =
+				transaction.getMeta(GROUP_SUGGESTION_STEPS) === true
+					? () => (groupId ??= newSuggestionId())
+					: newSuggestionId;
+			withSuggestChanges(next, idForStep).call(this.editor.view, transaction);
 		},
 		addProseMirrorPlugins() {
 			return [suggestChanges(), nodeSuggestionsInStep, acceptedOnTheClipboard(this.editor.schema)];
@@ -64,24 +58,13 @@ export function suggestingAs(currentMember: () => Pick<CurrentUser, "id" | "name
 	});
 }
 
-declare module "@tiptap/core" {
-	interface Storage {
-		suggesting: { newSuggestionId: () => string };
-	}
-}
+const GROUP_SUGGESTION_STEPS = "groupSuggestionSteps";
 
-/** Groups the steps of a deck change under one suggestion so a member can accept or undo them together. */
-export function dispatchAsOneChange(editor: Editor, change: Transaction): void {
-	const { state, view } = editor;
-	if (!isSuggestChangesEnabled(state)) {
-		view.dispatch(change);
-		return;
-	}
-	const id = editor.storage.suggesting.newSuggestionId();
-	view.dispatch(madeAsItIs(transformToSuggestionTransaction(change, state, () => id)));
-}
+/** Marks the steps of `transaction` for acceptance or rejection together in Suggesting mode. */
+export const asOneSuggestion = (transaction: Transaction): Transaction =>
+	transaction.setMeta(GROUP_SUGGESTION_STEPS, true);
 
-/** Skips suggestion tracking for changes to box positions and transactions already turned into suggestions. */
+/** Marks an edit to apply immediately, including while the member is suggesting. */
 export const madeAsItIs = (transaction: Transaction): Transaction =>
 	transaction.setMeta(suggestChangesKey, { skip: true });
 

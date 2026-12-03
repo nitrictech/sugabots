@@ -48,8 +48,9 @@ import { readHtml } from "./html-reader.ts";
  * modification mark holding what it was, as a box's frame or a slide's
  * background (`isDesignAttribute`), and a text style changed as its words
  * replaced by themselves restyled. It keeps no node's place among its
- * siblings, so a suggested box move is a removal and an insertion. A direct edit moves the live box
- * (`withBoxesMoved`).
+ * siblings, so a suggested box move is a removal and an insertion. A direct
+ * edit moves the live box (`withBoxesMoved`). Whole slides cannot be moved
+ * by suggestion: a member could edit either copy before it is settled.
  */
 
 /** How a change is made: at once, or as the suggestion with this id. */
@@ -68,10 +69,16 @@ export type TextRefused = "saysNothing" | DeckUnreadable;
  * Why a bot's change is refused, none of it made: it was to be a
  * suggestion, and it changes text that can't carry a suggestion's marks, as
  * inline code and code blocks can't (`unmarkable`); a change overlaps a pending
- * suggestion (`pendingSuggestion`) or a move can't preserve it (`pendingMove`);
+ * suggestion (`pendingSuggestion`), a move can't preserve it (`pendingMove`),
+ * or the bot would propose a slide reorder as a removal and a copy (`slideOrder`);
  * or the text can't be what the document reads as (see `TextRefused`).
  */
-export type Refused = "unmarkable" | "pendingMove" | "pendingSuggestion" | TextRefused;
+export type Refused =
+	| "unmarkable"
+	| "pendingMove"
+	| "pendingSuggestion"
+	| "slideOrder"
+	| TextRefused;
 
 /**
  * What a bot's change did to a live document: `made`, the document after
@@ -157,7 +164,42 @@ export function changedTo(live: Node, wanted: string, as: ChangeAs): Change {
 	}
 	replaceEach(change, replacements);
 	const suggestion = transformToSuggestionTransaction(change, state, () => as.suggestionId, false);
+	if (kind === "slides" && proposesSlideMove(suggestion.doc, as.suggestionId)) {
+		return { outcome: "refused", reason: "slideOrder" };
+	}
 	return { outcome: "suggested", document: suggestion.doc };
+}
+
+/**
+ * A whole-slide addition and removal by the same bot can be the two halves
+ * of a move, even across tool calls and edits to the slide's text. Separate
+ * authors can propose unrelated additions and removals in the same deck.
+ */
+function proposesSlideMove(deck: Node, suggestionId: string): boolean {
+	const markedSlides = (markType: string) =>
+		deck.children.flatMap((slide) =>
+			slide.marks.filter((mark) => mark.type.name === markType).map((mark) => ({ slide, mark })),
+		);
+	const additions = markedSlides(SUGGESTED_INSERTION);
+	const removals = markedSlides(SUGGESTED_DELETION);
+	if (!additions.length || !removals.length) return false;
+	const author = suggestionBy(suggestionId);
+	// Sync mirrors a slide's suggestion marks in this attribute. Compare the
+	// design and children without the marks to recognize the same slide.
+	const contentOf = (slide: Node) =>
+		stringify([{ ...slide.attrs, [NODE_SUGGESTION]: null }, slide.content.toJSON()]);
+	for (const [changes, opposite] of [
+		[additions, removals],
+		[removals, additions],
+	] as const) {
+		const proposed = changes.filter(({ mark }) => mark.attrs.id === suggestionId);
+		if (!proposed.length) continue;
+		if (opposite.some(({ mark }) => mark.attrs.id === suggestionId || sameBot(mark, author)))
+			return true;
+		const oppositeContents = new Set(opposite.map(({ slide }) => contentOf(slide)));
+		if (proposed.some(({ slide }) => oppositeContents.has(contentOf(slide)))) return true;
+	}
+	return false;
 }
 
 /**
