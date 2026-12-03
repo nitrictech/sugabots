@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { query, transaction } from "../database/database.ts";
@@ -127,35 +127,47 @@ describe("TurnAuthentication", () => {
 		expect(size?.briefRecipients).toBe(5_000);
 	});
 
-	it("reaches public bots for a Personal Assistant in a workspace with 35,000 of them", async () => {
+	it("reaches only the public bots in a Personal Assistant's large saved admission", async () => {
 		const workspaceId = await seedWorkspace();
 		const asker = await seedMember(workspaceId, "editor");
 		const assistant = await seedBot(workspaceId, { visibility: "personal", assistantOf: asker });
 		const source = await seedProjectChat(workspaceId, assistant.defaultProject, asker);
-		const publicBots = 35_000;
-		await onDatabase((db) =>
-			db.execute(sql`
-				insert into bot (workspace_id, name, handle, color, eyes, visibility)
-				select ${workspaceId}::uuid, 'Public bot ' || number, 'public-bot-' || number, 'green', 'pill', 'public'
-				from generate_series(1, ${publicBots}) as series(number)
-			`),
-		);
+		const publicBot = await seedBot(workspaceId, { visibility: "public" });
 		const turnId = await seedTurnAnswering(source, assistant.id, { member: asker });
+		const { admission } = await asBotForAsker(turnId);
+		const admittedProject = admission?.projects[publicBot.defaultProject];
+		if (!admission || !admittedProject?.project.defaultOf)
+			throw new Error("Expected the Personal Assistant to admit the public bot's default project");
+
+		// 35,000 bot and project pairs exceed PostgreSQL's 65,535 parameters if each ID is bound
+		// separately. The extra pairs need to be in the admission only.
+		const projects = { ...admission.projects };
+		for (let publicBots = 1; publicBots < 35_000; publicBots++) {
+			projects[randomUUID()] = {
+				...admittedProject,
+				project: { defaultOf: { ...admittedProject.project.defaultOf, id: randomUUID() } },
+			};
+		}
+		await onDatabase((db) =>
+			db
+				.update(turn)
+				.set({ admission: { ...admission, projects } })
+				.where(eq(turn.id, turnId)),
+		);
+		const botAddedAfterAdmission = await seedBot(workspaceId, { visibility: "public" });
 		const principal = await asBotForAsker(turnId);
-		// More admitted ids than Postgres takes as a query's parameters, one each.
 		const reached = await runOnPostgres(
 			named(principal, workspaceId, (acting, workspace) =>
 				Effect.gen(function* () {
 					const reach = proveReachSet(yield* proveInWorkspace(acting, workspace));
 					return yield* query((db) =>
 						db
-							.select({ handle: bot.handle })
+							.select({ id: bot.id, defaultProject: project.id })
 							.from(bot)
 							.innerJoin(project, eq(project.defaultOfBotId, bot.id))
 							.where(
 								and(
-									eq(bot.workspaceId, workspaceId),
-									eq(bot.handle, `public-bot-${publicBots}`),
+									inArray(bot.id, [publicBot.id, botAddedAfterAdmission.id]),
 									reach.reachesBot(bot.id),
 									reach.reachesProject(project.id),
 								),
@@ -164,7 +176,7 @@ describe("TurnAuthentication", () => {
 				}),
 			),
 		);
-		expect(reached).toEqual([{ handle: `public-bot-${publicBots}` }]);
+		expect(reached).toEqual([publicBot]);
 	}, 30_000);
 
 	it("stores only reached projects for a personal bot acting in member bounds", async () => {
