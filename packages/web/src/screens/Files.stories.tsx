@@ -950,13 +950,15 @@ export const InlinePage = meta.story({
 /** A page from a GitHub run stays off until the member loads it. */
 export const PageFromGitHubRun = meta.story({
 	render: () => (
-		<FileCardView
-			file={asWritten(dashboard)}
-			botName={writer.name}
-			content={chartPage}
-			outsideRun="github"
-			onOpen={fn()}
-		/>
+		<div className="w-full max-w-xl p-6 pl-12">
+			<FileCardView
+				file={asWritten(dashboard)}
+				botName={writer.name}
+				content={chartPage}
+				outsideRun="github"
+				onOpen={fn()}
+			/>
+		</div>
 	),
 	play: async ({ canvas, userEvent }) => {
 		await expect(canvas.getByText("Written by a run started by a GitHub event.")).toBeVisible();
