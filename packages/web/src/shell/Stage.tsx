@@ -1,9 +1,10 @@
 import { cn } from "cn";
 import { ChevronLeft, X } from "lucide-react";
-import { createContext, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { usePanelKeys } from "@/lib/panel-keys.ts";
 import { BackButton, useLeave } from "@/ui/back-button.tsx";
 import { FLOATING_ON_PHONE, IconButton } from "@/ui/icon-button.tsx";
+import { StageFullScreen } from "./stage-full-screen.ts";
 
 /**
  * Closes a `Stage`, showing what was open under it. `replace` asks for that in
@@ -11,8 +12,6 @@ import { FLOATING_ON_PHONE, IconButton } from "@/ui/icon-button.tsx";
  * Back from a stage that was the first page opened.
  */
 export type CloseStage = (how?: { replace: boolean }) => void;
-
-export const StageFullScreen = createContext(false);
 
 /**
  * The level a view inside a stage was opened from, such as a project's
@@ -137,7 +136,10 @@ export function Stage({
 					)}
 				>
 					<div className="flex min-w-0 items-baseline gap-2.5">
-						<h2 className="m-0 truncate font-medium text-sm text-foreground max-md:font-semibold max-md:text-base">
+						<h2
+							aria-label={label}
+							className="m-0 truncate font-medium text-sm text-foreground max-md:font-semibold max-md:text-base"
+						>
 							{title}
 						</h2>
 						{note && <span className="shrink-0 text-subtle-foreground text-xs">{note}</span>}

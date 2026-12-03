@@ -77,6 +77,7 @@ import { Ids, isUuid } from "../ids/ids.ts";
 import type { BotPrincipal } from "../principal.ts";
 import type { Approved } from "../proofs/approved.ts";
 import type { CanChangeFile } from "../proofs/can-change-file.ts";
+import type { CanEditFile } from "../proofs/can-edit-file.ts";
 import type { CanManageChats } from "../proofs/chat-permissions.ts";
 import type { IsMember } from "../proofs/is-member.ts";
 import { type CanChangeChat, changesIn } from "../proofs/project-permissions.ts";
@@ -119,6 +120,10 @@ export interface Interface {
 		member: IsMember<P>,
 		kind: LiveFileKind,
 	) => Effect.Effect<{ fileId: string }, ActionForbidden>;
+	readonly rename: <P, F>(
+		edit: CanEditFile<P, F>,
+		title: string,
+	) => Effect.Effect<void, ResourceHidden>;
 	/**
 	 * The written files in the project `reach` is about, and those attached
 	 * to messages in its chats, newest change first.
@@ -360,6 +365,27 @@ export const make = Effect.gen(function* () {
 						);
 					return { fileId: result.fileId };
 				}),
+			),
+		rename: ({ reach }, title) =>
+			operation(
+				"rename",
+				transaction(
+					Effect.gen(function* () {
+						const { file: current } = yield* requireWrittenFile(
+							reach.file.value,
+							reach.project.id,
+							true,
+						);
+						if (current.title === title && !current.titleFollowsContent) return;
+						yield* query((db) =>
+							db
+								.update(file)
+								.set({ title, titleFollowsContent: false })
+								.where(eq(file.id, current.id)),
+						);
+						if (current.title !== title) yield* live.notifyNameChanged(current.id, title);
+					}),
+				),
 			),
 		listInProject: (reach) =>
 			operation(

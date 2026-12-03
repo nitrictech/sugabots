@@ -1363,6 +1363,24 @@
 				"ResourceHidden": 404
 			}
 		},
+		"files.rename": {
+			"route": "PUT /files/:fileId/title",
+			"answers": [
+				204
+			],
+			"params": {
+				"fileId": "uuid"
+			},
+			"query": {},
+			"body": {
+				"title": "string"
+			},
+			"errors": {
+				"ActionForbidden": 403,
+				"BotCannotReach": 403,
+				"ResourceHidden": 404
+			}
+		},
 		"files.requestEdit": {
 			"route": "POST /files/:fileId/edit-requests",
 			"answers": [

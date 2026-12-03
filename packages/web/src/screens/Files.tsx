@@ -1,4 +1,3 @@
-import { Popover } from "@base-ui/react/popover";
 import {
 	type FileAuthor,
 	isEditedLive,
@@ -24,11 +23,12 @@ import {
 	MessageSquare,
 	Minimize2,
 	Paperclip,
+	Pencil,
 	Play,
 	Trash2,
 	Upload,
 } from "lucide-react";
-import { createContext, type ReactNode, Suspense, useContext, useRef, useState } from "react";
+import { type ReactNode, Suspense, useRef, useState } from "react";
 import { chatFileUrl } from "@/lib/chat-files.ts";
 import { API_DID_NOT_ANSWER, failureMessage } from "@/lib/failure.ts";
 import { fileSizeLabel } from "@/lib/file-looks.ts";
@@ -39,6 +39,7 @@ import {
 	useFile,
 	useFiles,
 	useFileVersions,
+	useRenameFile,
 } from "@/lib/files.ts";
 import { formatListTime, formatTimeAfterVerb } from "@/lib/list-time.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
@@ -63,18 +64,16 @@ import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
-	DropdownMenuSub,
-	DropdownMenuSubTrigger,
+	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu.tsx";
 import { EmptyState } from "@/ui/empty-state.tsx";
 import { FileRow } from "@/ui/file-row.tsx";
-import { iconButtonClassName } from "@/ui/icon-button.tsx";
+import { FLOATING_ON_PHONE, iconButtonClassName } from "@/ui/icon-button.tsx";
 import { IconTile } from "@/ui/icon-tile.tsx";
-import { MoreMenu } from "@/ui/more-menu.tsx";
-import { PopoverContent } from "@/ui/popover.tsx";
 import { Tooltip } from "@/ui/tooltip.tsx";
 import { type ExportOption, FileExport, fileActionClass } from "./FileExport.tsx";
+import { FileNameInput } from "./FileNameInput.tsx";
 import { FILE_KINDS, LoadOutsideRunPage } from "./file-kinds.tsx";
 import type { FileChatPoint } from "./file-requests.ts";
 import type { FileImport, Present } from "./live-editor.tsx";
@@ -112,20 +111,33 @@ export function FilesPage({
 	version?: number;
 }) {
 	const projectId = resourceProjectId(owner);
-	const { data, error, isError } = useFiles(projectId);
+	const { data, error, isError } = useFiles(projectId, !selectedId);
 	const create = useCreateFile(projectId);
 	const navigate = useNavigate();
 	const fileHref = useFileHref();
 	const { leaveForPage } = useLeave();
+	if (selectedId) {
+		return (
+			<FileStage
+				key={selectedId}
+				owner={owner}
+				navigation={<FileBreadcrumb owner={owner} />}
+				fileId={selectedId}
+				version={version}
+				onVersionChange={(version) => void navigate({ href: fileHref(owner, selectedId, version) })}
+				onClose={(how) =>
+					how?.replace ? leaveForPage(fileHref(owner)) : void navigate({ href: fileHref(owner) })
+				}
+			/>
+		);
+	}
 	return (
 		<FileListView
-			key={selectedId}
 			owner={owner}
 			files={fileAccessDenied(error) ? "failed" : (data ?? (isError ? "failed" : "loading"))}
 			newFile={
 				resourcePermissions(owner).editFiles && (
 					<NewFile
-						compact={Boolean(selectedId)}
 						creating={create.isPending ? create.variables.kind : undefined}
 						create={(kind) =>
 							create.mutate(
@@ -137,24 +149,8 @@ export function FilesPage({
 				)
 			}
 			createError={create.isError ? failureMessage(create.error) : undefined}
-			selectedId={selectedId}
 			now={new Date()}
-		>
-			{selectedId && (
-				<FileStage
-					owner={owner}
-					fileId={selectedId}
-					version={version}
-					onVersionChange={(version) =>
-						void navigate({ href: fileHref(owner, selectedId, version) })
-					}
-					// Leaving in its place, as a deleted one is left, goes back to the list when that is behind.
-					onClose={(how) =>
-						how?.replace ? leaveForPage(fileHref(owner)) : void navigate({ href: fileHref(owner) })
-					}
-				/>
-			)}
-		</FileListView>
+		/>
 	);
 }
 
@@ -162,14 +158,10 @@ interface FileDirectoryProps {
 	owner: ResourceOwner;
 	files: readonly ListedFile[] | Loading;
 	createError?: string;
-	selectedId?: string;
 	now: Date;
-	onSelect?: () => void;
 }
 
-const FileBreadcrumbContext = createContext<ReactNode>(null);
-
-function FileBreadcrumb({ owner }: { owner: ResourceOwner }) {
+export function FileBreadcrumb({ owner }: { owner: ResourceOwner }) {
 	const sidebarHidden = useSidebarHiddenBesideChat();
 	return (
 		<nav
@@ -185,71 +177,112 @@ function FileBreadcrumb({ owner }: { owner: ResourceOwner }) {
 	);
 }
 
-function FileSwitcher({ title, children }: { title?: string; children: ReactNode }) {
-	return (
-		<Tooltip label="Switch file" closeOnClick>
-			<Popover.Trigger
-				aria-label={title ? `${title}, switch file` : "Switch file"}
-				className="focus-ring flex max-w-full items-center gap-1 rounded-sm px-1 py-1 hover:bg-hover data-popup-open:bg-chip max-md:min-h-11"
-			>
-				<span className="min-w-0 truncate">{children}</span>
-				<ChevronDown aria-hidden size={14} className="shrink-0 text-muted-foreground" />
-			</Popover.Trigger>
-		</Tooltip>
-	);
-}
-
 export function FileListView({
 	newFile,
-	children,
 	...directory
-}: Omit<FileDirectoryProps, "onSelect"> & { newFile?: ReactNode; children?: ReactNode }) {
-	const [open, setOpen] = useState(false);
-	const { owner, selectedId } = directory;
-	if (!selectedId) {
-		return (
-			<Page title="Files" parent={<OwnerCrumb owner={owner} />} place={{ kind: "owner", owner }}>
-				{newFile}
-				<FileDirectory {...directory} />
-			</Page>
-		);
-	}
+}: FileDirectoryProps & { newFile?: ReactNode }) {
+	const { owner } = directory;
 	return (
-		<Popover.Root open={open} onOpenChange={setOpen}>
-			<FileBreadcrumbContext value={<FileBreadcrumb owner={owner} />}>
-				{children}
-			</FileBreadcrumbContext>
-			<PopoverContent
-				aria-label="Files"
-				className="flex max-h-(--available-height) w-header-popover flex-col overflow-hidden rounded-xl"
-			>
-				<div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
-					<h2 className="truncate text-sm font-semibold">{ownerName(owner)} files</h2>
-					{newFile}
-				</div>
-				<div className="min-h-0 overflow-y-auto">
-					<FileDirectory {...directory} onSelect={() => setOpen(false)} />
-				</div>
-				<OwnerLink
-					owner={owner}
-					to={{ page: "files" }}
-					className="focus-ring shrink-0 border-t border-border px-4 py-2.5 text-sm font-medium hover:bg-hover"
-				>
-					All files
-				</OwnerLink>
-			</PopoverContent>
-		</Popover.Root>
+		<Page title="Files" parent={<OwnerCrumb owner={owner} />} place={{ kind: "owner", owner }}>
+			{newFile}
+			<FileDirectory {...directory} />
+		</Page>
 	);
 }
 
-function FileDirectory({
-	owner,
-	files,
-	createError,
-	selectedId,
-	now,
-	onSelect,
-}: FileDirectoryProps) {
+function FileTitle({
+	title,
+	onRename,
+	importFile,
+	onDelete,
+}: {
+	title: string;
+	onRename?: (title: string) => Promise<void>;
+	importFile?: { label: string; choose: () => void };
+	onDelete?: () => void;
+}) {
+	const [editing, setEditing] = useState<string>();
+	const nameButton = useRef<HTMLButtonElement>(null);
+	const input = useRef<HTMLInputElement>(null);
+
+	function startRename() {
+		setEditing(title);
+	}
+	let name = <span className="min-w-0 truncate px-1 py-1">{title}</span>;
+	if (editing !== undefined && onRename) {
+		name = (
+			<span className="min-w-0">
+				<FileNameInput
+					input={input}
+					initialTitle={editing}
+					onRename={onRename}
+					onFinish={(returnFocus) => {
+						setEditing(undefined);
+						if (returnFocus)
+							requestAnimationFrame(() => {
+								if (document.activeElement === document.body) nameButton.current?.focus();
+							});
+					}}
+				/>
+			</span>
+		);
+	} else if (onRename) {
+		name = (
+			<Tooltip label="Rename file" closeOnClick>
+				<button
+					ref={nameButton}
+					type="button"
+					aria-label={`${title}, rename file`}
+					onClick={startRename}
+					className="focus-ring min-w-0 max-w-full cursor-text truncate rounded-sm px-1 py-1 text-left hover:bg-hover max-md:min-h-11"
+				>
+					{title}
+				</button>
+			</Tooltip>
+		);
+	}
+	if (!onRename && !importFile && !onDelete) return name;
+	return (
+		<span className="flex min-w-0 items-center">
+			{name}
+			<DropdownMenu>
+				<Tooltip label="File actions" closeOnClick>
+					<DropdownMenuTrigger
+						aria-label="File actions"
+						className="focus-ring grid size-7 shrink-0 place-items-center rounded-sm text-muted-foreground hover:bg-hover hover:text-foreground data-popup-open:bg-chip max-md:size-11"
+					>
+						<ChevronDown aria-hidden size={14} />
+					</DropdownMenuTrigger>
+				</Tooltip>
+				<DropdownMenuContent
+					aria-label="File actions"
+					finalFocus={editing !== undefined ? input : undefined}
+				>
+					{onRename && (
+						<DropdownMenuItem onClick={startRename}>
+							<Pencil aria-hidden /> Rename file
+						</DropdownMenuItem>
+					)}
+					{importFile && (
+						<DropdownMenuItem onClick={importFile.choose}>
+							<Upload aria-hidden /> {importFile.label}
+						</DropdownMenuItem>
+					)}
+					{onDelete && (
+						<>
+							{(onRename || importFile) && <DropdownMenuSeparator />}
+							<DropdownMenuItem variant="destructive" onClick={onDelete}>
+								<Trash2 aria-hidden /> Delete
+							</DropdownMenuItem>
+						</>
+					)}
+				</DropdownMenuContent>
+			</DropdownMenu>
+		</span>
+	);
+}
+
+function FileDirectory({ owner, files, createError, now }: FileDirectoryProps) {
 	return (
 		<>
 			{createError && (
@@ -260,13 +293,13 @@ function FileDirectory({
 			{files !== "loading" && files !== "failed" && files.length === 0 ? (
 				<EmptyState
 					title={`No files from ${ownerName(owner)} yet`}
-					page={selectedId ? undefined : "fill"}
+					page="fill"
 					icon={<FileText strokeWidth={1.75} />}
 				>
 					Documents, slide decks and files shared in chats appear here.
 				</EmptyState>
 			) : (
-				<div className={cn("flex flex-col gap-5", selectedId ? "p-2" : "px-4 pt-4 pb-12")}>
+				<div className="flex flex-col gap-5 px-4 pt-4 pb-12">
 					{files === "failed" ? (
 						<EmptyState title="Could not load the files">{API_DID_NOT_ANSWER}</EmptyState>
 					) : files === "loading" ? (
@@ -282,13 +315,7 @@ function FileDirectory({
 								<ul className="m-0 flex list-none flex-col gap-0.5 p-0">
 									{group.files.map((file) => (
 										<li key={file.id}>
-											<ListedFileRow
-												owner={owner}
-												file={file}
-												selected={file.id === selectedId}
-												now={now}
-												onSelect={onSelect}
-											/>
+											<ListedFileRow owner={owner} file={file} now={now} />
 										</li>
 									))}
 								</ul>
@@ -305,20 +332,16 @@ function FileDirectory({
 function ListedFileRow({
 	owner,
 	file,
-	selected,
 	now,
-	onSelect,
 }: {
 	owner: ResourceOwner;
 	file: ListedFile;
-	selected: boolean;
 	now: Date;
-	onSelect?: () => void;
 }) {
 	return isMessageFile(file) ? (
-		<MessageFileRow file={file} now={now} onSelect={onSelect} />
+		<MessageFileRow file={file} now={now} />
 	) : (
-		<WrittenFileRow owner={owner} file={file} selected={selected} now={now} onSelect={onSelect} />
+		<WrittenFileRow owner={owner} file={file} now={now} />
 	);
 }
 
@@ -326,32 +349,18 @@ function ListedFileRow({
 function WrittenFileRow({
 	owner,
 	file,
-	selected,
 	now,
-	onSelect,
 }: {
 	owner: ResourceOwner;
 	file: ListedWrittenFile;
-	selected: boolean;
 	now: Date;
-	onSelect?: () => void;
 }) {
 	const kind = FILE_KINDS[file.kind];
 	return (
 		<FileRow
 			look="list"
-			className={cn(
-				"focus-ring transition-colors",
-				selected ? "bg-row-selected" : "hover:bg-message-hover",
-			)}
-			render={
-				<OwnerLink
-					owner={owner}
-					to={{ page: "file", fileId: file.id }}
-					aria-current={selected ? "page" : undefined}
-					onClick={onSelect}
-				/>
-			}
+			className="focus-ring transition-colors hover:bg-message-hover"
+			render={<OwnerLink owner={owner} to={{ page: "file", fileId: file.id }} />}
 			icon={
 				<IconTile size="md">
 					<kind.Icon size={16} strokeWidth={1.75} />
@@ -372,28 +381,13 @@ function WrittenFileRow({
  * A file sent on a message: its name, size, who sent it and when. It opens
  * where the chat serves it, as the message's own link does.
  */
-function MessageFileRow({
-	file,
-	now,
-	onSelect,
-}: {
-	file: ListedMessageFile;
-	now: Date;
-	onSelect?: () => void;
-}) {
+function MessageFileRow({ file, now }: { file: ListedMessageFile; now: Date }) {
 	const author = file.author ?? (file.kind === "attachment" ? "Someone who left" : REMOVED_BOT);
 	return (
 		<FileRow
 			look="list"
 			className="focus-ring transition-colors hover:bg-message-hover"
-			render={
-				<a
-					href={chatFileUrl(file.chatId, file.id)}
-					target="_blank"
-					rel="noreferrer"
-					onClick={onSelect}
-				/>
-			}
+			render={<a href={chatFileUrl(file.chatId, file.id)} target="_blank" rel="noreferrer" />}
 			icon={
 				<IconTile size="md">
 					<Paperclip size={16} strokeWidth={1.75} />
@@ -412,6 +406,7 @@ function MessageFileRow({
  */
 export function FileStage({
 	owner,
+	navigation,
 	besideChat,
 	chatPoint,
 	fileId,
@@ -420,6 +415,7 @@ export function FileStage({
 	onClose,
 }: {
 	owner: ResourceOwner;
+	navigation?: ReactNode;
 	besideChat?: PlacedChat;
 	/** A message to point out in the file's chat, such as the edit request View goes to. */
 	chatPoint?: FileChatPoint;
@@ -429,11 +425,11 @@ export function FileStage({
 	onVersionChange: (version: number | undefined) => void;
 	onClose: CloseStage;
 }) {
-	const breadcrumb = useContext(FileBreadcrumbContext);
 	const shown = useFile(fileId, version);
 	const versions = useFileVersions(fileId);
 	const ownerFiles = useFiles(resourceProjectId(owner));
 	const remove = useDeleteFile();
+	const rename = useRenameFile(fileId);
 	const { member, error: sessionError } = useSession();
 	const mayDelete = resourcePermissions(owner).deleteFiles;
 	// A file another project keeps is not shown here, where its link and Delete would be this owner's.
@@ -451,10 +447,12 @@ export function FileStage({
 		onClose({ replace: true });
 	}
 	const view = {
+		navigation,
 		versions: versions.data ?? [],
 		now: new Date(),
 		onVersionChange,
 		onClose,
+		onRename: resourcePermissions(owner).editFiles ? rename.mutateAsync : undefined,
 		deletion: mayDelete
 			? {
 					pending: remove.isPending,
@@ -465,13 +463,7 @@ export function FileStage({
 	};
 	if (hidden || loadFailed) {
 		return (
-			<Stage
-				label="File"
-				navigation={breadcrumb}
-				icon={null}
-				title={breadcrumb && <FileSwitcher>File</FileSwitcher>}
-				onClose={onClose}
-			>
+			<Stage label="File" navigation={navigation} icon={null} title="File" onClose={onClose}>
 				<EmptyState title={hidden ? "No such file here" : "Could not load file"}>
 					{hidden ? "It may have been removed or you may have lost access." : API_DID_NOT_ANSWER}
 				</EmptyState>
@@ -482,6 +474,7 @@ export function FileStage({
 		const summary = ownersFile && !isMessageFile(ownersFile) ? ownersFile : undefined;
 		return (
 			<LoadingFileStage
+				navigation={navigation}
 				summary={summary}
 				editing={Boolean(
 					member &&
@@ -489,7 +482,6 @@ export function FileStage({
 						isEditedLive(summary) &&
 						(version ?? summary.version) === summary.version,
 				)}
-				canDelete={mayDelete}
 				onClose={onClose}
 			/>
 		);
@@ -534,34 +526,25 @@ const LiveFileStage = lazyNamed(
 );
 
 function LoadingFileStage({
+	navigation,
 	summary,
 	editing,
-	canDelete,
 	onClose,
 }: {
+	navigation?: ReactNode;
 	summary?: ListedWrittenFile;
 	editing: boolean;
-	canDelete: boolean;
 	onClose: CloseStage;
 }) {
 	return (
 		<FileStageFrame
+			navigation={navigation}
 			file={summary}
 			editing={editing}
 			byline={summary && !editing && <FileSkeleton className="my-1 block h-2 w-20" />}
-			primaryAction={
-				editing ? (
-					<FileSkeleton className="h-7 w-16" />
-				) : (
-					<FileSkeleton className="h-7 w-12 max-md:h-11 max-md:rounded-full" />
-				)
-			}
+			presence={editing && <FileSkeleton className="h-7 w-16" />}
 			exportMenu={<FileSkeleton className="h-7 w-24 max-md:h-11 max-md:rounded-full" />}
-			more={
-				(editing || canDelete) && (
-					<FileSkeleton className="size-8 max-md:size-11 max-md:rounded-full" />
-				)
-			}
+			history={<FileSkeleton className="size-8 max-md:size-11 max-md:rounded-full" />}
 			onClose={onClose}
 		>
 			<span role="status" className="sr-only">
@@ -607,11 +590,7 @@ export interface Deletion {
 	onDelete: () => void;
 }
 
-/**
- * What the stage shows of a file being edited live, in place of its content.
- * Who wrote each version and when moves into the More menu with the
- * versions, so the bar holds only what is used while writing.
- */
+/** What the stage shows while a file is open in the live editor. */
 export interface LiveEditingView {
 	openChat?: () => void;
 	/** The editor, shown in place of the file's content. */
@@ -636,7 +615,7 @@ export interface LiveEditingView {
 export interface OfficeFile {
 	/** Additional formats available from the live editor's Export menu. */
 	exports: readonly ExportOption[];
-	/** What the More menu's item that replaces it with a file's content says. */
+	/** Names the format that can replace the editor's content. */
 	importLabel: string;
 	/** The files that item's picker offers. */
 	accept: string;
@@ -653,6 +632,7 @@ const KEPT_AS: Record<WrittenFileKind, Omit<ExportOption, "onSave">> = {
 
 export function FileStageView({
 	file,
+	navigation,
 	versions,
 	now,
 	onVersionChange,
@@ -661,8 +641,10 @@ export function FileStageView({
 	openingEditor,
 	notice,
 	deletion,
+	onRename,
 }: {
 	file: WrittenFile;
+	navigation?: ReactNode;
 	/** Newest first. */
 	versions: readonly ListedFileVersion[];
 	now: Date;
@@ -674,6 +656,7 @@ export function FileStageView({
 	notice?: ReactNode;
 	/** Without it, there is no Delete. */
 	deletion?: Deletion;
+	onRename?: (title: string) => Promise<void>;
 }) {
 	const [confirmingDelete, setConfirmingDelete] = useState(false);
 	const importedFile = useRef<HTMLInputElement>(null);
@@ -702,6 +685,20 @@ export function FileStageView({
 	return (
 		<FileStageFrame
 			file={file}
+			navigation={navigation}
+			title={
+				<FileTitle
+					key={file.id}
+					title={file.title}
+					onRename={openingEditor ? undefined : onRename}
+					importFile={
+						live && onImport
+							? { label: live.officeFile.importLabel, choose: () => importedFile.current?.click() }
+							: undefined
+					}
+					onDelete={deletion ? () => setConfirmingDelete(true) : undefined}
+				/>
+			}
 			editing={editing}
 			present={live?.present}
 			openChat={live?.openChat}
@@ -726,55 +723,14 @@ export function FileStageView({
 					live?.status
 				)
 			}
-			primaryAction={
-				editing ? (
-					openingEditor ? (
-						<FileSkeleton className="h-7 w-16" />
-					) : (
-						live?.presence
-					)
-				) : (
-					<VersionPicker
-						file={file}
-						versions={versions}
-						now={now}
-						onVersionChange={onVersionChange}
-					/>
-				)
-			}
-			more={
-				(editing || deletion) && (
-					<MoreMenu variant="bar">
-						{editing && (
-							<DropdownMenuSub>
-								<DropdownMenuSubTrigger>
-									<History aria-hidden />
-									Version history
-								</DropdownMenuSubTrigger>
-								<DropdownMenuContent side="left" align="start">
-									<VersionItems
-										file={file}
-										versions={versions}
-										now={now}
-										onVersionChange={onVersionChange}
-									/>
-								</DropdownMenuContent>
-							</DropdownMenuSub>
-						)}
-						{live && onImport && (
-							<DropdownMenuItem onClick={() => importedFile.current?.click()}>
-								<Upload aria-hidden />
-								{live.officeFile.importLabel}
-							</DropdownMenuItem>
-						)}
-						{deletion && (
-							<DropdownMenuItem variant="destructive" onClick={() => setConfirmingDelete(true)}>
-								<Trash2 aria-hidden />
-								Delete
-							</DropdownMenuItem>
-						)}
-					</MoreMenu>
-				)
+			presence={openingEditor ? <FileSkeleton className="h-7 w-16" /> : live?.presence}
+			history={
+				<VersionHistory
+					file={file}
+					versions={versions}
+					now={now}
+					onVersionChange={onVersionChange}
+				/>
 			}
 			onClose={onClose}
 		>
@@ -821,30 +777,33 @@ export function FileStageView({
 
 function FileStageFrame({
 	file,
+	navigation,
+	title,
 	editing,
 	openChat,
 	byline,
 	note,
-	primaryAction,
+	presence,
 	present,
 	exportMenu,
-	more,
+	history,
 	onClose,
 	children,
 }: {
 	file: ListedWrittenFile | undefined;
+	navigation?: ReactNode;
+	title?: ReactNode;
 	editing: boolean;
 	openChat?: () => void;
 	byline?: ReactNode;
 	note?: ReactNode;
-	primaryAction: ReactNode;
+	presence?: ReactNode;
 	present?: Present;
 	exportMenu: ReactNode;
-	more: ReactNode;
+	history: ReactNode;
 	onClose: CloseStage;
 	children: ReactNode;
 }) {
-	const breadcrumb = useContext(FileBreadcrumbContext);
 	const [fullScreen, setFullScreen] = useState(false);
 	const desktop = useMediaQuery(SIDE_BY_SIDE);
 	const Icon = file && FILE_KINDS[file.kind].Icon;
@@ -852,24 +811,26 @@ function FileStageFrame({
 	const showChat = fullScreen && !!openChat;
 	const expandLabel = showChat ? "Show chat" : fullScreen ? "Exit full screen" : "Full screen";
 	const ExpandIcon = showChat ? MessageSquare : fullScreen ? Minimize2 : Maximize2;
-	const title = file?.title ?? (
-		<>
-			<span className="sr-only">File</span>
-			<FileSkeleton className="block h-3 w-28 max-w-full" />
-		</>
-	);
 	return (
 		<Stage
 			label={file?.title ?? "File"}
-			navigation={breadcrumb}
-			icon={!breadcrumb && <IconTile size="sm">{Icon && <Icon strokeWidth={2} />}</IconTile>}
-			title={breadcrumb ? <FileSwitcher title={file?.title}>{title}</FileSwitcher> : title}
+			navigation={navigation}
+			icon={!navigation && <IconTile size="sm">{Icon && <Icon strokeWidth={2} />}</IconTile>}
+			title={
+				title ??
+				file?.title ?? (
+					<>
+						<span className="sr-only">File</span>
+						<FileSkeleton className="block h-3 w-28 max-w-full" />
+					</>
+				)
+			}
 			byline={byline}
 			note={note}
 			fullScreen={{ on: desktop && fullScreen, onExit: () => setFullScreen(false) }}
 			toolbar={
 				<>
-					{primaryAction}
+					{presence}
 					{showPresent && <PresentButton onClick={present} />}
 					{exportMenu}
 					<span
@@ -896,7 +857,7 @@ function FileStageFrame({
 							{showChat && "Show chat"}
 						</button>
 					</Tooltip>
-					{more}
+					{history}
 				</>
 			}
 			onClose={onClose}
@@ -921,7 +882,7 @@ function PresentButton({ onClick }: { onClick?: Present }) {
 }
 
 /** Which version is shown, and the others to switch to. */
-function VersionPicker({
+function VersionHistory({
 	file,
 	versions,
 	now,
@@ -936,59 +897,66 @@ function VersionPicker({
 	const isCurrent = shown.number === file.version;
 	return (
 		<DropdownMenu>
-			<DropdownMenuTrigger
-				aria-label={`Version ${shown.number} of ${file.version}`}
-				className={cn(
-					"focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded-sm border border-border-strong pr-2 pl-2.5 text-xs transition-colors hover:bg-row-hover",
-					// Round on glass on a phone, beside its ⋯.
-					"max-md:glass max-md:h-11 max-md:rounded-full max-md:border-0 max-md:pr-3 max-md:pl-3.5 max-md:active:bg-hover-strong max-md:data-popup-open:bg-hover-strong",
-					isCurrent ? "text-soft-foreground" : "text-foreground",
-				)}
+			<Tooltip label="Version history" closeOnClick>
+				<DropdownMenuTrigger
+					aria-label={
+						isCurrent
+							? "Version history"
+							: `Version history, version ${shown.number} of ${file.version}`
+					}
+					disabled={versions.length === 0}
+					className={cn(
+						iconButtonClassName("bar"),
+						FLOATING_ON_PHONE,
+						!isCurrent &&
+							"inline-flex w-auto items-center gap-1.5 px-2 text-xs max-md:w-auto max-md:px-3",
+					)}
+				>
+					<History aria-hidden size={18} />
+					{!isCurrent && (
+						<span>
+							v{shown.number} of {file.version}
+						</span>
+					)}
+				</DropdownMenuTrigger>
+			</Tooltip>
+			<DropdownMenuContent
+				align="end"
+				aria-label="Version history"
+				className="w-64 max-w-(--available-width)"
 			>
-				v{shown.number}
-				{isCurrent ? "" : ` of ${file.version}`}
-				<ChevronDown aria-hidden size={12} className="text-subtle-foreground" />
-			</DropdownMenuTrigger>
-			<DropdownMenuContent align="end">
-				<VersionItems file={file} versions={versions} now={now} onVersionChange={onVersionChange} />
+				{versions.map((version) => (
+					<DropdownMenuItem
+						key={version.number}
+						className="items-start gap-3 px-3 py-2.5"
+						aria-current={version.number === shown.number ? "true" : undefined}
+						onClick={() =>
+							onVersionChange(version.number === file.version ? undefined : version.number)
+						}
+					>
+						<Check
+							aria-hidden
+							className={cn("mt-0.5", version.number !== shown.number && "invisible")}
+						/>
+						<span className="flex min-w-0 flex-1 flex-col gap-0.5">
+							<span className="flex items-baseline justify-between gap-3">
+								<span className="font-medium leading-5">Version {version.number}</span>
+								<time
+									dateTime={version.createdAt}
+									className="shrink-0 whitespace-nowrap text-xs text-subtle-foreground tabular-nums"
+								>
+									{formatListTime(new Date(version.createdAt), now)}
+								</time>
+							</span>
+							<span className="truncate text-xs text-muted-foreground">
+								{byline(version.author, file.chatId === null && version.number === 1)}
+							</span>
+						</span>
+					</DropdownMenuItem>
+				))}
 			</DropdownMenuContent>
 		</DropdownMenu>
 	);
-}
-
-/** A file's versions as menu items, the one shown ticked, each switching to it. */
-function VersionItems({
-	file,
-	versions,
-	now,
-	onVersionChange,
-}: {
-	file: WrittenFile;
-	versions: readonly ListedFileVersion[];
-	now: Date;
-	onVersionChange: (version: number | undefined) => void;
-}) {
-	return versions.map((version) => (
-		<DropdownMenuItem
-			key={version.number}
-			onClick={() => onVersionChange(version.number === file.version ? undefined : version.number)}
-		>
-			<Check
-				aria-hidden
-				className={version.number === file.shownVersion.number ? undefined : "invisible"}
-			/>
-			<span className="flex-1">
-				Version {version.number}
-				<span className="text-muted-foreground">
-					{" "}
-					{byline(version.author, file.chatId === null && version.number === 1)}
-				</span>
-			</span>
-			<time dateTime={version.createdAt} className="text-xs text-subtle-foreground">
-				{formatListTime(new Date(version.createdAt), now)}
-			</time>
-		</DropdownMenuItem>
-	));
 }
 
 interface Group {

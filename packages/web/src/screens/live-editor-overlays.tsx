@@ -47,7 +47,7 @@ import { chatQuery } from "@/lib/chat-query.ts";
 import { LAYOUT_NAMES } from "@/lib/deck.ts";
 import { SuggestionAuthorName } from "@/lib/suggestion-author-name.ts";
 import type { DesignChanges, PendingSuggestion } from "@/lib/suggestions.ts";
-import { StageFullScreen } from "@/shell/Stage.tsx";
+import { StageFullScreen } from "@/shell/stage-full-screen.ts";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
