@@ -36,7 +36,7 @@ import {
 	withBotSuggestion,
 } from "./deck-story.test-support.ts";
 import { type FileAsWritten, FileCards, FileCardView } from "./FileCards.tsx";
-import { FileListView, FileStageView } from "./Files.tsx";
+import { FileBreadcrumb, FileListView, FileStageView } from "./Files.tsx";
 import { PagesFromContentOrigin } from "./HtmlFrame.tsx";
 import { LiveFileStageView } from "./LiveFileStage.tsx";
 import { useHeldLiveDocument } from "./live-document-story.test-support.ts";
@@ -164,7 +164,7 @@ export const List = meta.story({
 			owner={{ project: revenue }}
 			files={[deck, plan, brief, dashboard]}
 			now={now}
-			newFile={<NewFile compact={false} create={createFile} />}
+			newFile={<NewFile create={createFile} />}
 		/>
 	),
 	play: async ({ canvas, userEvent }) => {
@@ -192,36 +192,34 @@ export const List = meta.story({
 	},
 });
 
-/** Browsing the project's files from an open document, with the current file marked. */
+/** A document opened from Files can be renamed in the breadcrumb or from its actions. */
 export const ListWithOneOpen = meta.story({
-	render: () => (
-		<FileListView
-			owner={{ project: revenue }}
-			files={[deck, plan, dashboard]}
-			selectedId={plan.id}
-			newFile={<NewFile compact create={createFile} />}
-			now={now}
-		>
+	render: function OpenDocument() {
+		const [title, setTitle] = useState(plan.title);
+		return (
 			<FileStageView
-				file={atVersion(plan, 3, planContent)}
+				navigation={<FileBreadcrumb owner={{ project: revenue }} />}
+				file={atVersion({ ...plan, title }, 3, planContent)}
 				versions={versions}
 				now={now}
 				onVersionChange={fn()}
 				onClose={fn()}
+				onRename={async (name) => setTitle(name)}
 			/>
-		</FileListView>
-	),
-	play: async ({ canvas, userEvent }) => {
-		await expect(canvas.getByRole("heading", { name: "Risks" })).toBeVisible();
-		await userEvent.click(canvas.getByRole("button", { name: `${plan.title}, switch file` }));
-		const browser = within(await screen.findByRole("dialog", { name: "Files" }));
-		await userEvent.click(browser.getByRole("button", { name: "New file" }));
-		await userEvent.click(await screen.findByRole("menuitem", { name: "Slide deck" }));
-		await expect(createFile).toHaveBeenCalledWith("slides");
-		await expect(browser.getByRole("link", { name: /Q4 outreach plan/ })).toHaveAttribute(
-			"aria-current",
-			"page",
 		);
+	},
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(canvas.getByRole("button", { name: `${plan.title}, rename file` }));
+		await expect(canvas.getByRole("textbox", { name: "File name" })).toHaveFocus();
+		await userEvent.keyboard("{Escape}");
+		await userEvent.click(canvas.getByRole("button", { name: "File actions" }));
+		await userEvent.click(await screen.findByRole("menuitem", { name: "Rename file" }));
+		const input = await canvas.findByRole("textbox", { name: "File name" });
+		await waitFor(() => expect(input).toHaveFocus());
+		await userEvent.keyboard("Outreach brief{Enter}");
+		await expect(
+			await canvas.findByRole("button", { name: "Outreach brief, rename file" }),
+		).toBeVisible();
 	},
 });
 
@@ -257,9 +255,8 @@ export const Document = meta.story({
 					/^Growth Desk \S/.test(element?.textContent ?? "") && element?.tagName === "P",
 			),
 		).toBeVisible();
-		await expect(canvas.getByRole("button", { name: /Version 3/ })).toBeVisible();
-		// Nothing to import or delete here, so there is no menu of more actions.
-		await expect(canvas.queryByRole("button", { name: "More" })).toBeNull();
+		await expect(canvas.getByRole("button", { name: "Version history" })).toBeVisible();
+		await expect(canvas.queryByRole("button", { name: "File actions" })).toBeNull();
 		const exportButton = canvas.getByRole("button", { name: "Export" });
 		await userEvent.click(exportButton);
 		const markdown = await screen.findByRole("menuitem", { name: /^Markdown/ });
@@ -288,7 +285,7 @@ export const Delete = meta.story({
 		/>
 	),
 	play: async ({ args, canvas, userEvent }) => {
-		await userEvent.click(canvas.getByRole("button", { name: "More" }));
+		await userEvent.click(canvas.getByRole("button", { name: "File actions" }));
 		await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
 		const dialog = await screen.findByRole("dialog", { name: "Delete Q4 outreach plan?" });
 		await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
@@ -362,7 +359,7 @@ const GROWTH_DESKS = { name: "Suggestion from Growth Desk" };
  * place of its content, how the member's changes land beside Export, whether
  * what is typed is saved after its title (here never, as the story's copy is
  * sent nowhere), and a bot's suggestion to accept or undo in the editor or chat.
- * Earlier versions and Word import are in More. Export offers Word, PDF and Markdown.
+ * File actions offer Word import. Export offers Word, PDF and Markdown.
  */
 export const DocumentEditedLive = meta.story({
 	render: () => <EditedLive />,
@@ -374,12 +371,10 @@ export const DocumentEditedLive = meta.story({
 		const listed = await within(chat).findByRole("region", SUGGESTIONS_IN_CHAT);
 		await expect(within(listed).getByRole("group", GROWTH_DESKS)).toBeVisible();
 		for (const card of canvas.getAllByRole("group", GROWTH_DESKS)) await expect(card).toBeVisible();
-		await expect(canvas.queryByRole("button", { name: /Version 3/ })).toBeNull();
-		await userEvent.click(canvas.getByRole("button", { name: "More" }));
+		await userEvent.click(canvas.getByRole("button", { name: "File actions" }));
 		await waitFor(() =>
-			expect(screen.getByRole("menuitem", { name: "Version history" })).toBeVisible(),
+			expect(screen.getByRole("menuitem", { name: "Import from Word (.docx)" })).toBeVisible(),
 		);
-		await expect(screen.getByRole("menuitem", { name: "Import from Word (.docx)" })).toBeVisible();
 		await userEvent.keyboard("{Escape}");
 		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 		canvas.getByRole("button", { name: "Export" }).focus();
@@ -424,11 +419,14 @@ export const DocumentViewedLive = meta.story({
 			canvas.getByLabelText(plan.title, { selector: "[contenteditable]" }),
 		).toHaveAttribute("contenteditable", "false");
 		await expect(canvas.queryByRole("button", { name: "Send message" })).toBeNull();
-		await userEvent.click(canvas.getByRole("button", { name: "More" }));
+		await expect(canvas.queryByRole("button", { name: "File actions" })).toBeNull();
+		await userEvent.click(canvas.getByRole("button", { name: "Version history" }));
 		await waitFor(() =>
-			expect(screen.getByRole("menuitem", { name: "Version history" })).toBeVisible(),
+			expect(screen.getByRole("menuitem", { name: /^Version 3/ })).toHaveAttribute(
+				"aria-current",
+				"true",
+			),
 		);
-		await expect(screen.queryByRole("menuitem", { name: "Import from Word (.docx)" })).toBeNull();
 		await userEvent.keyboard("{Escape}");
 		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 	},
@@ -562,10 +560,17 @@ const suggestedReview = (
 	reviewDeck,
 );
 
-function DeckEditedLiveStage({ content = reviewDeck }: { content?: Node }) {
+function DeckEditedLiveStage({
+	content = reviewDeck,
+	navigation,
+}: {
+	content?: Node;
+	navigation?: ReactNode;
+}) {
 	const joined = useHeldLiveDocument(liveReview.id, content, "slides");
 	return (
 		<LiveFileStageView
+			navigation={navigation}
 			owner={{ project: revenue }}
 			file={liveReview}
 			as={storyMember}
@@ -580,7 +585,7 @@ function DeckEditedLiveStage({ content = reviewDeck }: { content?: Node }) {
 }
 
 /**
- * The More menu imports a PowerPoint presentation. Export offers PowerPoint,
+ * File actions offer PowerPoint import. Export offers PowerPoint,
  * PDF and HTML, and Present opens the deck at the selected slide.
  */
 export const DeckEditedLive = meta.story({
@@ -591,7 +596,7 @@ export const DeckEditedLive = meta.story({
 	play: async ({ canvas, userEvent }) => {
 		const slides = await canvas.findByRole("navigation", { name: "Slides" });
 		await expect(within(slides).getByRole("button", { name: /^Slide 1:/ })).toBeVisible();
-		await userEvent.click(canvas.getByRole("button", { name: "More" }));
+		await userEvent.click(canvas.getByRole("button", { name: "File actions" }));
 		await waitFor(() =>
 			expect(
 				screen.getByRole("menuitem", { name: "Import from PowerPoint (.pptx)" }),
@@ -642,29 +647,18 @@ export const DeckSuggestionsInTheChat = meta.story({
 	},
 });
 
-/** Browsing files from a live deck and returning to its slide editor. */
+/** The Files breadcrumb takes a member back to the project from an open deck. */
 export const ListWithADeckOpen = meta.story({
 	beforeEach: DeckEditedLive.input.beforeEach,
 	render: () => (
-		<FileListView
-			owner={{ project: revenue }}
-			files={[deck, plan, dashboard]}
-			selectedId={deck.id}
-			now={now}
-		>
-			<DeckEditedLiveStage />
-		</FileListView>
+		<DeckEditedLiveStage navigation={<FileBreadcrumb owner={{ project: revenue }} />} />
 	),
-	play: async ({ canvas, userEvent }) => {
-		await expect(canvas.queryByRole("link", { name: /Q4 outreach review/ })).toBeNull();
-		await userEvent.click(canvas.getByRole("button", { name: `${deck.title}, switch file` }));
-		const browser = within(await screen.findByRole("dialog", { name: "Files" }));
-		await expect(browser.getByRole("link", { name: /Q4 outreach review/ })).toHaveAttribute(
-			"aria-current",
-			"page",
+	play: async ({ canvas }) => {
+		const breadcrumb = within(canvas.getByRole("navigation", { name: "Breadcrumb" }));
+		await expect(breadcrumb.getByRole("link", { name: "Files" })).toHaveAttribute(
+			"href",
+			expect.stringMatching(/\/files$/),
 		);
-		await userEvent.keyboard("{Escape}");
-		await waitFor(() => expect(screen.queryByRole("dialog", { name: "Files" })).toBeNull());
 		await expect(await canvas.findByRole("navigation", { name: "Slides" })).toBeVisible();
 	},
 });
@@ -682,7 +676,7 @@ export const EarlierVersion = meta.story({
 		/>
 	),
 	play: async ({ args, canvas, userEvent }) => {
-		await userEvent.click(canvas.getByRole("button", { name: /Version 1 of 3/ }));
+		await userEvent.click(canvas.getByRole("button", { name: "Version history, version 1 of 3" }));
 		await userEvent.click(await screen.findByRole("menuitem", { name: /Version 3/ }));
 		await expect(args.onVersionChange).toHaveBeenCalledWith(undefined);
 		// The accessibility check after the story would otherwise catch the

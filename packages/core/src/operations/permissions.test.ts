@@ -697,6 +697,10 @@ const rows: {
 		input: (fixture) => ({ ...inJ(fixture), kind: "markdown" }),
 		outcomes: { ...memberInJ, viewer: "ActionForbidden" },
 	},
+	"files.rename": {
+		input: async (fixture) => ({ ...(await fresh.writtenFile(fixture)), title: "Project plan" }),
+		outcomes: { ...memberInJ, ...outsideJ, viewer: "ActionForbidden" },
+	},
 	"automations.list": { input: inJ, outcomes: readsJ },
 	"automations.projectRuns": {
 		input: ({ a }) => ({ projectId: a.project, limit: 20 }),

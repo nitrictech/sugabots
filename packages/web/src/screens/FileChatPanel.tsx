@@ -24,7 +24,7 @@ import { failureMessage } from "@/lib/failure.ts";
 import { useFiles } from "@/lib/files.ts";
 import { usePaneWidth } from "@/lib/pane-width.ts";
 import { type ResourceOwner, resourceProjectId } from "@/lib/resource-owner.tsx";
-import { StageFullScreen } from "@/shell/Stage.tsx";
+import { StageFullScreen } from "@/shell/stage-full-screen.ts";
 import {
 	DropdownMenu,
 	DropdownMenuContent,

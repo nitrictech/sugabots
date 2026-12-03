@@ -11,7 +11,14 @@ import { textWithoutSuggestions } from "@sugabots/contracts/live-document-text";
 import { useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
 import { FileType, MessageSquare, Presentation, Printer } from "lucide-react";
-import { type ComponentProps, type ComponentType, useCallback, useEffect, useState } from "react";
+import {
+	type ComponentProps,
+	type ComponentType,
+	type ReactNode,
+	useCallback,
+	useEffect,
+	useState,
+} from "react";
 import { flushSync } from "react-dom";
 import { useFileChatDraft } from "@/lib/chat-draft.ts";
 import { useChatEvents } from "@/lib/chat-events.ts";
@@ -55,6 +62,7 @@ import { useAskedBot } from "./live-editor-overlays.tsx";
 
 interface LiveFileStageProps {
 	owner: ResourceOwner;
+	navigation?: ReactNode;
 	besideChat?: PlacedChat;
 	/** A message to point out in the file's chat, such as the edit request View goes to. */
 	chatPoint?: FileChatPoint;
@@ -66,6 +74,7 @@ interface LiveFileStageProps {
 	onVersionChange: (version: number | undefined) => void;
 	onClose: CloseStage;
 	deletion: Deletion | undefined;
+	onRename?: (title: string) => Promise<void>;
 }
 
 const MIN_FILE_EDITOR_WIDTH_PX = 648;
@@ -138,6 +147,7 @@ export function LiveFileStage(props: LiveFileStageProps) {
  * at its current version, as an earlier one is.
  */
 export function LiveFileStageView({
+	navigation,
 	owner,
 	besideChat,
 	chatPoint,
@@ -148,6 +158,7 @@ export function LiveFileStageView({
 	onVersionChange,
 	onClose,
 	deletion,
+	onRename,
 	joined,
 }: LiveFileStageProps & {
 	/** The file's live document as this tab has joined it; nothing until it has begun to. */
@@ -276,11 +287,13 @@ export function LiveFileStageView({
 		: undefined;
 	const view = {
 		file,
+		navigation,
 		versions,
 		now,
 		onVersionChange,
 		onClose,
 		deletion,
+		onRename,
 		notice: joined?.state === "refused" && (
 			<OutOfDateNotice noun={file.kind === "slides" ? "deck" : "document"} />
 		),

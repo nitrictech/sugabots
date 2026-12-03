@@ -5,9 +5,8 @@ import { defineProof, type Proof } from "./proof.ts";
 import type { ReachesFile } from "./reaches-file.ts";
 
 /**
- * P, a member signed in, may edit the file F's live document: type in it,
- * accept or undo its suggestions and keep images in it. This requires permission to change
- * the file's project. Bots use their file tools, as `CanChangeFile` allows.
+ * A signed-in member P who may change file F's project can rename F and edit
+ * its live content. Bots use their file tools under `CanChangeFile`.
  */
 export interface CanEditFile<P, F> extends Proof<"CanEditFile", [P, F]> {
 	readonly reach: ReachesFile<P, F>;

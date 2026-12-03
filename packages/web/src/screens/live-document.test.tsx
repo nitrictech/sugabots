@@ -981,8 +981,7 @@ describe("the live document stage", () => {
 		expect(screen.queryByText("Ship on Friday, as version 2 has it.")).toBeNull();
 		expect(document.querySelector("[contenteditable]")).toBeNull();
 		await waitFor(() => expect(closed).toHaveBeenCalled());
-		expect(await screen.findByRole("button", { name: "Version 2 of 2" })).toBeDefined();
-		expect(screen.getByText("Ship on Friday, as version 2 has it.")).toBeDefined();
+		expect(await screen.findByText("Ship on Friday, as version 2 has it.")).toBeDefined();
 		expect(await exportMarkdown()).toEqual({ name: "Launch plan.md", text: file.content });
 	});
 
