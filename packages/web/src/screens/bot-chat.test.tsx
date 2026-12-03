@@ -805,6 +805,73 @@ describe("a bot's chat", () => {
 		screen.getByText(content);
 	});
 
+	it("goes on writing a reply older than the chat's newest messages, which only a page holds", async () => {
+		const updates = controlledEventStream();
+		client.events.chat.mockReturnValue(updates.stream);
+		const older: Message = {
+			...botMessage,
+			id: "0199a3a0-0000-7000-8000-0000000000fb",
+			status: "writing",
+			content: "Waiting for approval.",
+			parts: [{ type: "text", text: "Waiting for approval." }],
+			createdAt: "2026-09-18T08:30:00.000Z",
+		};
+		client.api.chats.get.mockReturnValue(
+			Effect.succeed(
+				botChatDetails({ messages: [mainMessage, botMessage], olderMessagesCursor: "older" }),
+			),
+		);
+		client.api.chats.messages.mockReturnValue(
+			Effect.succeed({
+				items: [older, mainMessage, botMessage].map((message) => ({
+					kind: "message" as const,
+					message,
+				})),
+				nextCursor: null,
+			}),
+		);
+		mount(chatPage);
+		await screen.findByText(older.content);
+		await waitFor(() => expect(client.events.chat).toHaveBeenCalledWith(chat.id));
+		const reply = { chatId: chat.id, messageId: older.id };
+		const resumedWith = "Waiting for approval. Allowed.";
+
+		// Overtakes the start of the execution that resumes the reply, so it waits for it.
+		updates.emit(
+			streamEvent("message.delta", {
+				...reply,
+				execution: 2,
+				offset: resumedWith.length,
+				text: " Sending.",
+			}),
+		);
+		updates.emit(
+			streamEvent("message.execution_started", {
+				...reply,
+				execution: 2,
+				content: resumedWith,
+				thinking: [],
+			}),
+		);
+		await screen.findByText(`${resumedWith} Sending.`);
+
+		const fetchedBefore = client.api.chats.get.mock.calls.length;
+		updates.emit(
+			streamEvent("message.completed", {
+				...reply,
+				execution: 2,
+				content: "Sent it.",
+				status: "complete",
+				finishedAt: "2026-09-18T09:40:00.000Z",
+			}),
+		);
+		updates.emit(streamEvent("turn.completed", { chatId: chat.id }));
+		await waitFor(() =>
+			expect(client.api.chats.get.mock.calls.length).toBeGreaterThan(fetchedBefore),
+		);
+		await screen.findByText("Sent it.");
+	});
+
 	it("shows the reply that finished while you were elsewhere", async () => {
 		const writing: Message = {
 			...botMessage,

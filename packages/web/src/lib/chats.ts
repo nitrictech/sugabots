@@ -461,6 +461,64 @@ export function removeRepliesGoneFromTimeline(
 	);
 }
 
+/**
+ * The message as the cache holds it: from its chat's details, else from the
+ * chat's loaded pages, which a message older than the details' newest may
+ * only be in.
+ */
+export function findCachedMessage(
+	queries: QueryClient,
+	message: Pick<Message, "id" | "chatId">,
+): Message | undefined {
+	const inDetails = queries
+		.getQueryData<ChatDetails>(chatQuery(message.chatId).queryKey)
+		?.messages.find(({ id }) => id === message.id);
+	if (inDetails) return inDetails;
+	const timeline = queries.getQueryData<InfiniteData<ChatMessagesPage | undefined>>(
+		chatMessagesKey(message.chatId),
+	);
+	for (const page of timeline?.pages ?? []) {
+		for (const item of page?.items ?? []) {
+			if (item.kind === "message" && item.message.id === message.id) return item.message;
+		}
+	}
+	return undefined;
+}
+
+/**
+ * Applies `update` to the message wherever the cache holds it: its chat's
+ * details, and the chat's loaded pages. A change made to only one of them is
+ * lost for a message the other holds alone, or shown only until the one
+ * shown over it is fetched again.
+ */
+export function updateCachedMessage(
+	queries: QueryClient,
+	message: Pick<Message, "id" | "chatId">,
+	update: (message: Message) => Message,
+): void {
+	const updateIfSame = (current: Message) =>
+		current.id === message.id ? update(current) : current;
+	queries.setQueryData<ChatDetails>(chatQuery(message.chatId).queryKey, (details) =>
+		details ? { ...details, messages: details.messages.map(updateIfSame) } : details,
+	);
+	queries.setQueryData<InfiniteData<ChatMessagesPage | undefined>>(
+		chatMessagesKey(message.chatId),
+		(timeline) =>
+			timeline && {
+				...timeline,
+				pages: timeline.pages.map(
+					(page) =>
+						page && {
+							...page,
+							items: page.items.map((item) =>
+								item.kind === "message" ? { ...item, message: updateIfSame(item.message) } : item,
+							),
+						},
+				),
+			},
+	);
+}
+
 export function useChatMessages(chatId: string | undefined) {
 	const query = useInfiniteQuery(chatMessagesQuery(chatId));
 	const items = query.data?.pages
