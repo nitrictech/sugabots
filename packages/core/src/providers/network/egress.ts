@@ -221,7 +221,11 @@ export function createEgressHttpClient({
 			allowPrivateNetwork,
 			lookup,
 		);
-		const key = `${hostname}\n${addresses.map(({ address, family }) => `${family}:${address}`).join(",")}`;
+		// Sorted, because some DNS servers rotate the order of their answer on every lookup.
+		const key = `${hostname}\n${addresses
+			.map(({ address, family }) => `${family}:${address}`)
+			.sort()
+			.join(",")}`;
 		let dispatcher = dispatchers.get(key);
 		if (dispatcher) {
 			dispatchers.delete(key);
@@ -233,7 +237,9 @@ export function createEgressHttpClient({
 				const oldest = dispatchers.entries().next().value;
 				if (oldest) {
 					dispatchers.delete(oldest[0]);
-					await oldest[1].close();
+					// Not awaited: closing waits for the responses it is still serving,
+					// and a computer's command output or an MCP session can last many minutes.
+					void oldest[1].close();
 				}
 			}
 		}
