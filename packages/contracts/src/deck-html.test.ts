@@ -205,12 +205,12 @@ const CASES: { name: string; html: string; writtenBack: string | DeckReading }[]
 	},
 	{
 		name: "suggestions written as HTML",
-		html: `<section data-slide><div data-slide-box><p><ins data-id='"u1:member:Dave"'>x</ins> <ins data-id="u1:member:Dave">y</ins></p></div></section>`,
+		html: `<section data-slide><div data-slide-box><p><ins data-id='"u1:member-id:dave-id:Dave"'>x</ins> <ins data-id="u1:member-id:dave-id:Dave">y</ins></p></div></section>`,
 		writtenBack: looseSlide(["<p>x y</p>"]),
 	},
 	{
 		name: "a suggestion written as a node's attribute",
-		html: `<section data-slide><div data-slide-box><p suggestion="{">x</p><p suggestion='[{"type":"insertion","attrs":{"id":"1:member:Dave"}}]'>y</p></div></section>`,
+		html: `<section data-slide><div data-slide-box><p suggestion="{">x</p><p suggestion='[{"type":"insertion","attrs":{"id":"1:member-id:dave-id:Dave"}}]'>y</p></div></section>`,
 		writtenBack: looseSlide(["<p>x</p>", "<p>y</p>"]),
 	},
 	{

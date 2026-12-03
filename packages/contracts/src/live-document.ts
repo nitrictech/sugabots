@@ -735,26 +735,24 @@ export const liveDocumentExtensions = ({
 	SuggestionSchema,
 ];
 
-type MemberAuthor = { kind: "member"; name: string };
-type BotAuthor = { kind: "bot"; botId: string; name: string };
-
-/** Older bot suggestions keep their display name but cannot establish ownership. */
+/** The author's stable identity and the name to show if they are no longer in the workspace roster. */
 export type SuggestionBy =
-	| MemberAuthor
-	| BotAuthor
-	| { kind: "bot"; botId?: undefined; name: string };
+	| { kind: "member"; memberId: string; name: string }
+	| { kind: "bot"; botId: string; name: string };
 
-export const suggestionId = (unique: string, by: MemberAuthor | BotAuthor): string =>
-	by.kind === "bot" ? `${unique}:bot-id:${by.botId}:${by.name}` : `${unique}:member:${by.name}`;
+export const suggestionId = (unique: string, by: SuggestionBy): string =>
+	by.kind === "bot"
+		? `${unique}:bot-id:${by.botId}:${by.name}`
+		: `${unique}:member-id:${by.memberId}:${by.name}`;
 
-export function suggestionBy(id: unknown): SuggestionBy {
-	const [, kind, ...parts] = typeof id === "string" ? id.split(":") : [];
-	if (kind === "bot-id" && parts[0] && parts.length >= 2) {
-		return { kind: "bot", botId: parts[0], name: parts.slice(1).join(":") };
-	}
-	if (kind === "member") return { kind, name: parts.join(":") };
-	if (kind === "bot") return { kind, name: parts.join(":") };
-	return { kind: "member", name: "Someone" };
+export function suggestionBy(id: unknown): SuggestionBy | undefined {
+	if (typeof id !== "string") return undefined;
+	const [unique, kind, authorId, ...parts] = id.split(":");
+	if (!unique || !authorId || !parts.length) return undefined;
+	const name = parts.join(":");
+	if (kind === "bot-id") return { kind: "bot", botId: authorId, name };
+	if (kind === "member-id") return { kind: "member", memberId: authorId, name };
+	return undefined;
 }
 
 /**
@@ -766,7 +764,7 @@ export function suggestionBy(id: unknown): SuggestionBy {
  * open across an update, must not join: it would delete or write over what
  * newer tabs wrote.
  */
-export const LIVE_DOCUMENT_SCHEMA = 11;
+export const LIVE_DOCUMENT_SCHEMA = 1;
 
 /** The shared type holding the document's content, which the editor's collaboration extension binds to. */
 export const LIVE_DOCUMENT_CONTENT = "default";

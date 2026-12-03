@@ -81,19 +81,23 @@ const STORED_SAMPLES = {
 
 const messageId = "0199a3a0-0000-7000-8000-000000000002";
 const request = { instruction: "Move the title", bot: "Planner", answered: false };
-const author = {
+const bot = {
 	kind: "bot",
 	botId: "0199a3a0-0000-7000-8000-000000000001",
 	name: "Planner: Design",
 } as const;
-const storedAuthorId = "s1:bot-id:0199a3a0-0000-7000-8000-000000000001:Planner: Design";
+const member = {
+	kind: "member",
+	memberId: "0199a3a0-0000-7000-8000-000000000003",
+	name: "Kim: Design",
+} as const;
 
 async function fingerprint(): Promise<string> {
 	const requests = new Map<string, EditRequest>();
 	writeEditRequest(requests, messageId, request);
 	const spec = JSON.stringify({
 		requests: [LIVE_DOCUMENT_EDIT_REQUESTS, ...requests.entries()],
-		author: suggestionId("s1", author),
+		authors: [suggestionId("s1", bot), suggestionId("s2", member)],
 		...Object.fromEntries(
 			LIVE_FILE_KINDS.map((kind) => [kind, syncedSpecOf(liveDocumentSchema(kind))]),
 		),
@@ -107,19 +111,24 @@ async function fingerprint(): Promise<string> {
 }
 
 describe("LIVE_DOCUMENT_SCHEMA", () => {
-	it("reads stored requests and authors, including names with colons from older documents", () => {
+	it("reads stored requests and author identities, including names with colons", () => {
 		expect(editRequestIn(messageId, request)).toEqual(request);
 		expect(editRequestIn("invalid", request)).toBeUndefined();
 		expect(editRequestIn(messageId, null)).toBeUndefined();
 		expect(editRequestIn(messageId, { ...request, answered: "yes" })).toBeUndefined();
-		expect(suggestionBy(storedAuthorId)).toEqual(author);
-		expect(suggestionBy("s1:bot:Planner: Design")).toEqual({ kind: "bot", name: author.name });
+		expect(suggestionBy("s1:bot-id:0199a3a0-0000-7000-8000-000000000001:Planner: Design")).toEqual(
+			bot,
+		);
+		expect(suggestionBy("s2:member-id:0199a3a0-0000-7000-8000-000000000003:Kim: Design")).toEqual(
+			member,
+		);
+		expect(suggestionBy("s3:member-id::Kim")).toBeUndefined();
 	});
 
 	it("changes whenever the nodes, marks or stored values of either kind of live document do", async () => {
 		expect(
 			{ [LIVE_DOCUMENT_SCHEMA]: await fingerprint() },
 			"A live document's nodes or marks, or the shape of a value it stores, changed. Raise LIVE_DOCUMENT_SCHEMA in live-document.ts, so tabs built for the old schema can't join and delete or misread what they can't hold, then record the new number with this fingerprint here.",
-		).toEqual({ 11: "4b37d81606e243c2" });
+		).toEqual({ 1: "1606e8922ca4320a" });
 	});
 });
