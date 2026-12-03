@@ -1,9 +1,10 @@
 import { once } from "node:events";
 import { HocuspocusProvider } from "@hocuspocus/provider";
 import { MAX_FILE_CONTENT_CHARACTERS, type WrittenFile } from "@sugabots/contracts";
-import { NotFound } from "@sugabots/contracts/http";
+import { fileImageAddress, fileImageIds, NotFound } from "@sugabots/contracts/http";
 import {
 	LIVE_DOCUMENT_CONTENT,
+	SUGGESTED_DELETION,
 	SUGGESTED_INSERTION,
 	suggestionId,
 } from "@sugabots/contracts/live-document";
@@ -283,6 +284,110 @@ describe("the live document stage", () => {
 			</TooltipProvider>,
 		);
 	}
+
+	/** Captures the file the browser would download when the member chooses an action. */
+	async function downloadedFrom(choose: () => void | Promise<void>) {
+		const makeUrl = vi.fn((_blob: Blob) => "blob:export");
+		const browserUrl = URL;
+		vi.stubGlobal(
+			"URL",
+			class extends browserUrl {
+				static override createObjectURL = makeUrl;
+			},
+		);
+		const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+		try {
+			await choose();
+			const saved = makeUrl.mock.calls[0]?.[0];
+			const link = click.mock.contexts[0] as HTMLAnchorElement | undefined;
+			return saved && { name: link?.download, text: await saved.text() };
+		} finally {
+			click.mockRestore();
+			vi.stubGlobal("URL", browserUrl);
+		}
+	}
+
+	function markdownExportOption() {
+		fireEvent.click(screen.getByRole("button", { name: "Export" }));
+		return screen.findByRole("menuitem", { name: /^Markdown/ });
+	}
+
+	function exportMarkdown() {
+		return downloadedFrom(async () => {
+			fireEvent.click(await markdownExportOption());
+		});
+	}
+
+	async function expectMarkdownUnavailable() {
+		const option = await markdownExportOption();
+		expect(option.getAttribute("aria-disabled")).toBe("true");
+		fireEvent.keyDown(option, { key: "Escape" });
+		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+	}
+
+	it("exports current Markdown with member edits and without pending suggestions", async () => {
+		const fileId = "0199a3a0-0000-7000-8000-0000000000b4";
+		const chartIds = fileImageIds({ fileId, imageId: "c".repeat(64) });
+		if (!chartIds) throw new Error("Not the ids of an image a file keeps");
+		const chart = fileImageAddress(chartIds);
+		const joining = Promise.withResolvers<null>();
+		vi.spyOn(HocuspocusProvider.prototype, "getToken").mockReturnValueOnce(joining.promise);
+		openStage(fileId);
+		try {
+			await screen.findByText("Opening editor");
+			await expectMarkdownUnavailable();
+		} finally {
+			joining.resolve(null);
+		}
+
+		const editor = editorOf(await screen.findByText("Ship on Friday."));
+		// Another member's change reaches this tab.
+		api.send({
+			fileId,
+			ask: "rewrite",
+			markdown: `# Launch plan\n\nShip on **Friday**.\n\n![Launch chart](${chart})`,
+		});
+		await screen.findByRole("img", { name: "Launch chart" });
+		const member = suggestionId("s3", { kind: "member", memberId: SAM.id, name: SAM.name });
+		act(() => {
+			const { tr, schema } = editor.state;
+			const suggested = (name: string) => schema.mark(name, { id: member });
+			const sentence = positionOf(editor, "Friday") + "Friday.".length;
+			tr.insertText(" Tell sales.", sentence)
+				.insert(
+					sentence + " Tell sales.".length,
+					schema.text(" Maybe Monday.", [suggested(SUGGESTED_INSERTION)]),
+				)
+				.addMark(1, 1 + "Launch ".length, suggested(SUGGESTED_DELETION))
+				.insert(
+					tr.doc.content.size,
+					schema.node("paragraph", null, schema.text("Draft only."), [
+						suggested(SUGGESTED_INSERTION),
+					]),
+				);
+			editor.view.dispatch(tr);
+		});
+
+		expect(await exportMarkdown()).toEqual({
+			name: "Launch plan.md",
+			text: `# Launch plan\n\nShip on **Friday**. Tell sales.\n\n![Launch chart](${chart})`,
+		});
+	});
+
+	it("says to reload in place of exporting a document holding a block it cannot read", async () => {
+		const fileId = "0199a3a0-0000-7000-8000-0000000000b3";
+		openStage(fileId);
+		await screen.findByText("Ship on Friday.");
+		// Somebody on a newer version of the app adds a block this editor has no node for.
+		api.send({ fileId, ask: "unknown block" });
+		await screen.findByText(/Reload to get the latest editor/);
+
+		expect(await exportMarkdown()).toBeUndefined();
+		expect(
+			await screen.findByText("This document can’t be exported here", { selector: "h2" }),
+		).toBeDefined();
+	});
+
 	it("shows current member and bot names on suggestions and keeps their saved names after they leave", async () => {
 		const queries = new QueryClient();
 		vi.mocked(client.api.workspaces.list).mockReturnValue(Effect.succeed([storyWorkspace]));
@@ -351,6 +456,26 @@ describe("the live document stage", () => {
 		expect((await markdownOf(fileId)).trim()).toBe("# Launch plan\n\nShip on Saturday.");
 	});
 
+	it("lets a member suggest more text in a document already at the limit", async () => {
+		const fileId = "0199a3a0-0000-7000-8000-0000000000b5";
+		openStage(fileId);
+		const editor = editorOf(await screen.findByText("Ship on Friday."));
+		const markdown = "# Launch plan\n\nShip on Friday.\n\n".padEnd(
+			MAX_FILE_CONTENT_CHARACTERS,
+			"a",
+		);
+		api.send({ fileId, ask: "rewrite", markdown });
+		await waitFor(() => expect(editor.state.doc.childCount).toBe(3));
+
+		fireEvent.click(screen.getByRole("button", { name: "Editing" }));
+		fireEvent.click(await screen.findByRole("menuitem", { name: /^Suggesting/ }));
+		act(() => {
+			editor.commands.insertContentAt(positionOf(editor, "Friday"), "next ");
+		});
+		expect(await screen.findByRole("group", { name: "Suggestion from Sam" })).toBeDefined();
+		expect(editor.state.doc.child(1).textContent).toBe("Ship on next Friday.");
+	});
+
 	it("recovers the full local draft when undo no longer fits after another member's edit", async () => {
 		const fileId = "0199a3a0-0000-7000-8000-0000000000b8";
 		openStage(fileId);
@@ -377,6 +502,7 @@ describe("the live document stage", () => {
 			).toBeDefined();
 			expect(editorOf(screen.getByText("My notes"))).toBe(editor);
 			expect(screen.queryByText("Opening editor")).toBeNull();
+			await expectMarkdownUnavailable();
 		} finally {
 			rejoin.resolve(null);
 		}
@@ -390,28 +516,15 @@ describe("the live document stage", () => {
 		await screen.findByText("Saved");
 		expect((await markdownOf(fileId)).trim()).toBe("Ship on Saturday.");
 
-		const makeUrl = vi.fn((_blob: Blob) => "blob:draft");
-		const browserUrl = URL;
-		vi.stubGlobal(
-			"URL",
-			class extends browserUrl {
-				static override createObjectURL = makeUrl;
-			},
-		);
-		const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
-		try {
+		const draft = await downloadedFrom(() => {
 			fireEvent.keyDown(window, { key: "F6" });
 			fireEvent.click(screen.getByRole("button", { name: "Download draft" }));
-			expect(click.mock.contexts[0]).toHaveProperty("download", "Launch plan (unsaved).md");
-			const draft = await makeUrl.mock.calls[0]?.[0].text();
-			expect(draft?.split("\n", 4)).toEqual(["# My notes", "", "Ship on Friday.", ""]);
-			expect(draft?.trim().length).toBe(
-				filled.length + "Friday".length + "My notes".length - "Launch plan".length,
-			);
-		} finally {
-			click.mockRestore();
-			vi.stubGlobal("URL", browserUrl);
-		}
+		});
+		expect(draft?.name).toBe("Launch plan (unsaved).md");
+		expect(draft?.text.split("\n", 4)).toEqual(["# My notes", "", "Ship on Friday.", ""]);
+		expect(draft?.text.trim().length).toBe(
+			filled.length + "Friday".length + "My notes".length - "Launch plan".length,
+		);
 	});
 
 	it("shows a viewer the live document without offering edits", async () => {
@@ -421,6 +534,10 @@ describe("the live document stage", () => {
 		expect(screen.getByText("View only")).toBeDefined();
 		expect(screen.queryByRole("button", { name: "Editing" })).toBeNull();
 		expect(screen.queryByText("Ship on Friday, as version 2 has it.")).toBeNull();
+		expect(await exportMarkdown()).toEqual({
+			name: "Launch plan.md",
+			text: "# Launch plan\n\nShip on Friday.",
+		});
 	});
 
 	it("waits for the live content and falls back to the saved version if the server refuses the member", async () => {
@@ -434,6 +551,7 @@ describe("the live document stage", () => {
 		await waitFor(() => expect(closed).toHaveBeenCalled());
 		expect(await screen.findByRole("button", { name: "Version 2 of 2" })).toBeDefined();
 		expect(screen.getByText("Ship on Friday, as version 2 has it.")).toBeDefined();
+		expect(await exportMarkdown()).toEqual({ name: "Launch plan.md", text: file.content });
 	});
 
 	it("keeps the open editor through a failed refresh and closes it when access is lost", async () => {

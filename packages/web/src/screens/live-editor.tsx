@@ -47,6 +47,7 @@ import {
 	type ReactNode,
 	useEffect,
 	useEffectEvent,
+	useLayoutEffect,
 	useRef,
 	useState,
 } from "react";
@@ -55,7 +56,7 @@ import { applyUpdate, Doc, encodeStateAsUpdate } from "yjs";
 import { apiBaseUrl } from "@/lib/api-url.ts";
 import { FILE_KIND_DOWNLOADS } from "@/lib/file-kind-catalog.ts";
 import { fileImageSource } from "@/lib/files.ts";
-import { Suggesting, suggestingAs } from "@/lib/suggesting.ts";
+import { SUGGESTING_CORE_EXTENSIONS, suggestingAs } from "@/lib/suggesting.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { MemberAvatar } from "@/ui/avatar.tsx";
 import { Button } from "@/ui/button.tsx";
@@ -213,12 +214,18 @@ export function useJoinedDocument(
 	return joined?.file.id === id && joined.file.kind === kind ? joined : undefined;
 }
 
+/** Reads a complete snapshot or throws. Converting through JSON leaves unreadable nodes intact in the shared document. */
+export function readLiveDocument(document: Doc, kind: LiveFile["kind"]) {
+	const fragment = document.getXmlFragment(LIVE_DOCUMENT_CONTENT);
+	const node = liveDocumentSchema(kind).nodeFromJSON(yXmlFragmentToProsemirrorJSON(fragment));
+	node.check();
+	return node;
+}
+
 /** Captures the local content, including pending suggestions, before its provider is released. */
 function unsavedFileDraft(document: Doc, kind: LiveFile["kind"]) {
-	const fragment = document.getXmlFragment(LIVE_DOCUMENT_CONTENT);
 	try {
-		const node = liveDocumentSchema(kind).nodeFromJSON(yXmlFragmentToProsemirrorJSON(fragment));
-		node.check();
+		const node = readLiveDocument(document, kind);
 		const { type, extension } = FILE_KIND_DOWNLOADS[kind];
 		return { blob: new Blob([textOfLiveDocument(node)], { type }), extension };
 	} catch {
@@ -272,8 +279,13 @@ export function useLiveEditor({
 	const { provider, file } = joined;
 	const slashKeys = useRef<TextKeys>(undefined);
 	const [unreadable, setUnreadable] = useState(false);
+	const currentMember = useRef(as);
+	useLayoutEffect(() => {
+		currentMember.current = as;
+	}, [as]);
 	const editor = useEditor({
 		editable: !joined.readOnly && !unreadable,
+		enableCoreExtensions: SUGGESTING_CORE_EXTENSIONS,
 		extensions: [
 			...liveDocumentExtensions({
 				kind: file.kind,
@@ -284,7 +296,7 @@ export function useLiveEditor({
 			EditTarget,
 			...extensions,
 			DropLine,
-			Suggesting,
+			suggestingAs(() => currentMember.current),
 			limitFileEdits(onEditTooLarge),
 			Collaboration.configure({ document: provider.document, field: LIVE_DOCUMENT_CONTENT }),
 			CollaborationCaret.configure({
@@ -316,6 +328,8 @@ export function useLiveEditor({
 function limitFileEdits(onRefused: LiveEditing["onEditTooLarge"]) {
 	return Extension.create({
 		name: "fileSizeLimit",
+		// Measure after suggestingAs (default priority 100) has marked the member's edits as suggestions.
+		priority: 90,
 		dispatchTransaction({ transaction, next }) {
 			// Yjs has already applied incoming changes and collaborative undo/redo. The server
 			// checks them against the shared document; a refusal offers the complete local draft.
@@ -369,21 +383,19 @@ const EditTarget = Extension.create({
 export function EditorBar({
 	editor,
 	provider,
-	as,
 	others,
 	presenceSlot,
 	statusSlot,
 }: {
 	editor: Editor;
 	provider: HocuspocusProvider;
-	as: Editing;
 	others: readonly Other[];
 	/** Where the faces of the others are drawn: a place outside the page, such as its title bar. */
 	presenceSlot: HTMLElement | null;
 	/** Where it says whether everything typed is saved: a place outside the page, such as after its title. */
 	statusSlot: HTMLElement | null;
 }) {
-	const [mode, setMode] = useEditingMode(editor, as);
+	const [mode, setMode] = useEditingMode(editor);
 	const saved = useSaved(provider);
 	const [offline, setOffline] = useState(false);
 	useEffect(() => {
@@ -438,8 +450,7 @@ const EDITING_MODES: Record<EditingMode, { label: string; description: string; I
 		},
 	};
 
-function useEditingMode(editor: Editor, { id, name }: Editing) {
-	useEffect(() => suggestingAs(editor, { id, name }), [editor, id, name]);
+function useEditingMode(editor: Editor) {
 	const suggesting = useEditorState({
 		editor,
 		selector: ({ editor: current }) => isSuggestChangesEnabled(current.state),

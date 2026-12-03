@@ -5,7 +5,8 @@ import {
 	type MARKDOWN_FILE_KIND,
 	type WrittenFile,
 } from "@sugabots/contracts";
-import { readFileNameChanged } from "@sugabots/contracts/live-document";
+import { readFileNameChanged, suggestionsFromAttributes } from "@sugabots/contracts/live-document";
+import { textWithoutSuggestions } from "@sugabots/contracts/live-document-text";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { downloadBlob, fileKey, filesKey } from "@/lib/files.ts";
@@ -20,6 +21,7 @@ import {
 	type JoinedDocument,
 	type LiveFile,
 	OutOfDateNotice,
+	readLiveDocument,
 	useJoinedDocument,
 } from "./live-editor.tsx";
 
@@ -130,6 +132,19 @@ export function LiveFileStageView({
 	};
 	if (!live)
 		return <FileStageView {...view} openingEditor={!joined || joined.state === "opening"} />;
+	const readForExport = () => {
+		try {
+			const content = readLiveDocument(live.provider.document, file.kind);
+			return textWithoutSuggestions(suggestionsFromAttributes(content));
+		} catch {
+			add({
+				title: "This document can’t be exported here",
+				description:
+					"It has content this tab can’t read. Reload to get the latest editor, then export it.",
+			});
+			return undefined;
+		}
+	};
 	return (
 		<FileStageView
 			{...view}
@@ -154,6 +169,8 @@ export function LiveFileStageView({
 				presence: <span ref={setPresenceSlot} className="flex items-center gap-2" />,
 				// A phone's header has room for the title or the word beside it, and the title says more.
 				status: <span ref={setStatusSlot} className="max-md:hidden" />,
+				// A recovering editor still holds the edits the server refused.
+				readForExport: live.state === "open" ? readForExport : undefined,
 			}}
 		/>
 	);

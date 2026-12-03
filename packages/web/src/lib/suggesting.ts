@@ -1,14 +1,28 @@
-import { suggestChanges, withSuggestChanges } from "@handlewithcare/prosemirror-suggest-changes";
+import {
+	applySuggestions,
+	suggestChanges,
+	withSuggestChanges,
+} from "@handlewithcare/prosemirror-suggest-changes";
 import type { CurrentUser } from "@sugabots/contracts";
 import {
+	holdsSuggestion,
+	isSuggestionMark,
 	marksOfNodeSuggestion,
 	NODE_SUGGESTION,
 	nodeSuggestion,
 	saysNodeSuggestion,
 	suggestionId,
+	suggestionsAsAttributes,
 } from "@sugabots/contracts/live-document";
-import { type Editor, Extension } from "@tiptap/core";
-import { Plugin } from "@tiptap/pm/state";
+import { Extension, getTextBetween, getTextSerializersFromSchema, type Range } from "@tiptap/core";
+import { DOMParser, DOMSerializer, type Node, type Schema, type Slice } from "@tiptap/pm/model";
+import {
+	EditorState,
+	Plugin,
+	type Selection,
+	TextSelection,
+	type Transaction,
+} from "@tiptap/pm/state";
 import { v4 as uuidv4 } from "uuid";
 
 /*
@@ -18,16 +32,28 @@ import { v4 as uuidv4 } from "uuid";
  */
 
 /**
- * Keeps track of whether this member is suggesting, and turns what they do in
- * the editor into suggestions while they are. The mode is theirs alone: each
- * member in the document chooses their own.
+ * Tracks this editor's suggesting mode. Each new suggestion records the member's
+ * current name and ID. Configure the editor with `SUGGESTING_CORE_EXTENSIONS`
+ * so copied suggestions use the same wording in plain text and HTML.
  */
-export const Suggesting = Extension.create({
-	name: "suggesting",
-	addProseMirrorPlugins() {
-		return [suggestChanges(), nodeSuggestionsInStep];
-	},
-});
+export function suggestingAs(currentMember: () => Pick<CurrentUser, "id" | "name">) {
+	const newId = () => {
+		const { id, name } = currentMember();
+		return suggestionId(uuidv4(), { kind: "member", memberId: id, name });
+	};
+	return Extension.create({
+		name: "suggesting",
+		dispatchTransaction({ transaction, next }) {
+			withSuggestChanges(next, newId).call(this.editor.view, transaction);
+		},
+		addProseMirrorPlugins() {
+			return [suggestChanges(), nodeSuggestionsInStep, acceptedOnTheClipboard(this.editor.schema)];
+		},
+	});
+}
+
+/** Tiptap's default serializer would put removed words back when the clipboard's plain text is empty. */
+export const SUGGESTING_CORE_EXTENSIONS = { clipboardTextSerializer: false } as const;
 
 /**
  * Keeps each node's suggestion marks and the attribute that says them the
@@ -62,18 +88,94 @@ const nodeSuggestionsInStep = new Plugin({
 /** The key the sync layer marks a transaction with, saying whether the change came from somebody else. */
 const FROM_SYNC = "y-sync$";
 
-/**
- * Has `editor` hand every change `member` makes to the suggesting library,
- * which turns it into a suggestion of theirs while they are in suggesting
- * mode and passes it through otherwise. Returns how to stop.
- */
-export function suggestingAs(editor: Editor, member: Pick<CurrentUser, "id" | "name">): () => void {
-	const apply = editor.view.props.dispatchTransaction;
-	editor.view.setProps({
-		dispatchTransaction: withSuggestChanges(
-			(transaction) => apply?.call(editor.view, transaction),
-			() => suggestionId(uuidv4(), { kind: "member", memberId: member.id, name: member.name }),
-		),
+/** Copies the proposed wording. A suggestion ID belongs to the range where the change was made. */
+function acceptedOnTheClipboard(schema: Schema): Plugin {
+	// Rich-text paste can supply its own HTML. Read tracked deletions before Strike reads <del>.
+	const parser = new DOMParser(schema, [
+		{ tag: "del[data-id][data-inline]", ignore: true },
+		{ tag: "ins[data-id]", skip: true },
+		{ tag: "[data-type='modification'][data-id]", skip: true },
+		...DOMParser.fromSchema(schema).rules,
+	]);
+	const serializer = DOMSerializer.fromSchema(schema);
+	const textSerializers = getTextSerializersFromSchema(schema);
+	return new Plugin({
+		props: {
+			clipboardParser: parser,
+			transformCopied(slice, view) {
+				// A node dragged without being selected first goes as it is, as a block dragged by its handle does.
+				if (!holdsSuggestions(slice) || !slice.eq(view.state.selection.content())) return slice;
+				return selectionAccepted(view.state).content;
+			},
+			// As the editor's own does: each range of the selection, as a table's cells are, in document order.
+			clipboardTextSerializer(_slice, view) {
+				const { document, ranges } = selectionAccepted(view.state);
+				const options = { blockSeparator: BLOCK_SEPARATOR, textSerializers };
+				return ranges
+					.sort((one, other) => one.from - other.from)
+					.map((range) => getTextBetween(document, range, options))
+					.join(BLOCK_SEPARATOR);
+			},
+			// As the editor reads pasted text by default, a paragraph for each line with the marks where
+			// it lands, but for a suggestion's: pasted inside one, the text is a change of its own.
+			clipboardTextParser(text, $context, _plain, view) {
+				const marks = $context.marks().filter((mark) => !isSuggestionMark(mark));
+				const page = view.dom.ownerDocument;
+				const lines = page.createElement("div");
+				for (const line of text.split(LINE_BREAKS)) {
+					const paragraph = lines.appendChild(page.createElement("p"));
+					if (line) paragraph.append(serializer.serializeNode(schema.text(line, marks)));
+				}
+				return parser.parseSlice(lines, { preserveWhitespace: true, context: $context });
+			},
+		},
 	});
-	return () => editor.view.setProps({ dispatchTransaction: apply });
+}
+
+/** What the editor's own clipboard text puts between blocks, and between a table's cells. */
+const BLOCK_SEPARATOR = "\n\n";
+
+/** Where pasted text is split into paragraphs, as the editor splits it by default. */
+const LINE_BREAKS = /(?:\r\n?|\n)+/;
+
+/**
+ * What the member has selected, as accepting every pending suggestion would
+ * leave it: its content, and its ranges in `document`, the document so
+ * accepted. A table's cells are a range each.
+ */
+function selectionAccepted(state: EditorState): {
+	document: Node;
+	content: Slice;
+	ranges: Range[];
+} {
+	const { doc, selection } = state;
+	const content = selection.content();
+	if (!holdsSuggestions(content)) return { document: doc, content, ranges: rangesOf(selection) };
+	const accepting = acceptingSuggestions(doc);
+	const document = suggestionsAsAttributes(accepting.doc);
+	if (selection instanceof TextSelection) {
+		// Each end on its own: mapped as a selection, one ending in a block that is removed would be empty.
+		const from = accepting.mapping.map(selection.from);
+		const to = accepting.mapping.map(selection.to);
+		return { document, content: document.slice(from, to, true), ranges: [{ from, to }] };
+	}
+	// A selected node, the whole document, or a table's cells, each of which knows what it holds.
+	const accepted = selection.map(document, accepting.mapping);
+	return { document, content: accepted.content(), ranges: rangesOf(accepted) };
+}
+
+const rangesOf = (selection: Selection): Range[] =>
+	selection.ranges.map(({ $from, $to }) => ({ from: $from.pos, to: $to.pos }));
+
+/** Whether a suggestion waits on anything in `slice`, which accepting it would change. */
+const holdsSuggestions = (slice: Slice) => slice.content.content.some(holdsSuggestion);
+
+/** Accepts every pending suggestion in a copy of `document`. Its mapping locates the editor's positions in the result. */
+function acceptingSuggestions(document: Node): Transaction {
+	const state = EditorState.create({ doc: document });
+	let accepting = state.tr;
+	applySuggestions(state, (transaction) => {
+		accepting = transaction;
+	});
+	return accepting;
 }

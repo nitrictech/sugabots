@@ -17,7 +17,8 @@ export interface ExportOption {
 	/** What the member gets, such as "Plain-text .md file". */
 	description: string;
 	Icon: LucideIcon;
-	onSave: () => void;
+	/** Undefined while this format is unavailable. */
+	onSave: (() => void) | undefined;
 }
 
 /** Export, in an open file's header: the formats the file can be saved as, each saved when chosen. */
@@ -36,7 +37,7 @@ export function FileExport({ exports }: { exports: readonly ExportOption[] }) {
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end">
 				{exports.map(({ label, description, Icon, onSave }) => (
-					<DropdownMenuItem key={label} onClick={onSave}>
+					<DropdownMenuItem key={label} disabled={!onSave} onClick={onSave}>
 						<Icon aria-hidden />
 						<span className="flex min-w-0 flex-1 flex-col">
 							{label}

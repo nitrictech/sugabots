@@ -66,7 +66,6 @@ function LiveEditor({ joined, title, as, presenceSlot, statusSlot, onEditTooLarg
 			<EditorBar
 				editor={editor}
 				provider={provider}
-				as={as}
 				others={others}
 				presenceSlot={presenceSlot}
 				statusSlot={statusSlot}

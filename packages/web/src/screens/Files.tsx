@@ -609,6 +609,8 @@ export interface LiveEditingView {
 	presence: ReactNode;
 	/** Whether what is being edited is saved, after the title. */
 	status: ReactNode;
+	/** Reads accepted text on download, or reports an unreadable file and returns no text. Unavailable during recovery. */
+	readForExport: (() => string | undefined) | undefined;
 }
 
 /** The file each kind is kept as, as an export says it. */
@@ -653,7 +655,16 @@ export function FileStageView({
 			at={{ fileId: file.id, version: shown.number }}
 		/>
 	);
-	const exports: ExportOption[] = [{ ...KEPT_AS[file.kind], onSave: () => downloadFile(file) }];
+	const readForExport = editing ? live?.readForExport : () => file.content;
+	function downloadFile() {
+		const content = readForExport?.();
+		if (content === undefined) return;
+		const { extension, type, formatContent } = kind.file;
+		downloadBlob(new Blob([formatContent(content)], { type }), file.title, extension);
+	}
+	const exports: ExportOption[] = [
+		{ ...KEPT_AS[file.kind], onSave: readForExport && downloadFile },
+	];
 	return (
 		<FileStageFrame
 			file={file}
@@ -918,12 +929,6 @@ function byWhen(files: readonly ListedFile[], now: Date): Group[] {
 		else groups.push({ label, files: [file] });
 	}
 	return groups;
-}
-
-/** Saves the file as shown, as a file named after its title. */
-function downloadFile(file: WrittenFile) {
-	const { extension, type, formatContent } = FILE_KINDS[file.kind].file;
-	downloadBlob(new Blob([formatContent(file.content)], { type }), file.title, extension);
 }
 
 /** When a file in the list last changed, at the row's end. */
