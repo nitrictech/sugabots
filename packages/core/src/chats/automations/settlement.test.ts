@@ -222,6 +222,35 @@ describe.skipIf(!process.env.DATABASE_URL)("automation settlement, against Postg
 		return { ...fixture, helper, helperTurn };
 	}
 
+	/**
+	 * `aRunWithHelper`, with a member's message in the run's chat waiting for
+	 * the run's bot, behind the run's own turn, whose workflow still holds the lane.
+	 */
+	async function aMemberWaitingInARun() {
+		const fixture = await aRunWithHelper();
+		const question = await asMember(call, memberId).send({
+			chatId: fixture.accepted.chatId,
+			retryKey: crypto.randomUUID(),
+			message: "What have you found so far?",
+		});
+		return { ...fixture, question };
+	}
+
+	/** The member's turn on the fixture's message, started as the run's own turn frees its lane. */
+	async function theMembersTurn(fixture: Awaited<ReturnType<typeof aMemberWaitingInARun>>) {
+		await runOnPostgres(releaseTurn(fixture.runningTurn));
+		const membersTurn = (await runOnPostgres(runningTurns(fixture.accepted.chatId))).find(
+			({ request }) => request.triggerMessageId === fixture.question.id,
+		);
+		if (!membersTurn) throw new Error("The member's turn did not start");
+		return membersTurn;
+	}
+
+	const turnOf = async (turnId: string) => {
+		const [row] = await onDatabase((db) => db.select().from(turn).where(eq(turn.id, turnId)));
+		return row;
+	};
+
 	/** The helper's or hand-back's running turn `run` replies `content` and ends, with its lane still held. */
 	async function replyIn(run: TurnRun, content: string) {
 		const prepared = await drive(prepareTurn(run));
@@ -665,6 +694,49 @@ describe.skipIf(!process.env.DATABASE_URL)("automation settlement, against Postg
 			pendingTerminalError: null,
 			finishedAt: expect.any(Date),
 		});
+	});
+
+	it("answers a member's message waiting in the run's chat after the run ends early", async () => {
+		const fixture = await aMemberWaitingInARun();
+
+		await announce(ended(fixture.accepted.chatId, { state: "cancelled" }));
+
+		const answering = await drive(prepareTurn(await theMembersTurn(fixture)));
+		expect(answering.principal).toMatchObject({ asker: memberId, askedByAutomation: false });
+	});
+
+	it("lets a member's turn in the run's chat run on when the run ends early", async () => {
+		const fixture = await aMemberWaitingInARun();
+		const answering = await drive(prepareTurn(await theMembersTurn(fixture)));
+
+		await announce(ended(fixture.accepted.chatId, failed(userText`Helper's model failed`)));
+
+		expect(await turnOf(answering.turnId)).toMatchObject({ status: "running", endRequested: null });
+		await drive(completeTurn(answering, "Nothing yet."));
+		expect(await turnOf(answering.turnId)).toMatchObject({ status: "done" });
+	});
+
+	it("keeps a member's turn in the run's chat waiting for approval when the run ends early", async () => {
+		const fixture = await aMemberWaitingInARun();
+		const answering = await drive(prepareTurn(await theMembersTurn(fixture)));
+		await drive(parkTurn(answering, []));
+		const cancel = vi.fn((_owner: string) => Effect.void);
+		const ending = await chatServicesForTests(bus, {
+			decide: () => Effect.void,
+			withdraw: () => Effect.void,
+			cancel,
+		});
+
+		await runOnPostgres(
+			transaction(
+				Context.get(ending, ChatEvents.Service).emit([
+					ended(fixture.accepted.chatId, { state: "cancelled" }),
+				]),
+			),
+		);
+
+		expect(await turnOf(answering.turnId)).toMatchObject({ status: "waiting", endRequested: null });
+		expect(cancel).not.toHaveBeenCalled();
 	});
 
 	it("refuses to open a turn once a run has started ending", async () => {
