@@ -1,0 +1,223 @@
+diff --git a/dist/commands.js b/dist/commands.js
+--- a/dist/commands.js
++++ b/dist/commands.js
+@@ -42,15 +42,19 @@
+         if (isToRevert) {
+             const { pos: deletionFrom, deleted } = tr.mapping.mapResult(pos);
+             if (deleted) return false;
+-            const deletionTo = findSuggestionMarkEnd(tr.doc.resolve(deletionFrom + child.nodeSize), markTypeToRevert);
++            // Only an inline run carries on past its node. A block is taken
++            // out by itself: a block marked the same way after it belongs to
++            // another suggestion, or is taken out when it is reached.
++            const deletionTo = child.isInline ? findSuggestionMarkEnd(tr.doc.resolve(deletionFrom), markTypeToRevert) : deletionFrom + child.nodeSize;
+             // check if the previous and the next text part is a space
+             // if so, we can delete the whole text part
+             const prevChar = tr.doc.textBetween(deletionFrom - 1, deletionFrom, "x", "x");
+             const nextChar = // textBetween is fine with negative positions (??),
+             // but it errors if passed a position greater than the
+             // size of the doc
+-            deletionTo <= tr.doc.content.size ? tr.doc.textBetween(deletionTo, deletionTo + 1, "x", "x") : "";
+-            const addedRange = prevChar === " " && nextChar === " " ? 1 : 0;
++            deletionTo < tr.doc.content.size ? tr.doc.textBetween(deletionTo, deletionTo + 1, "x", "x") : "";
++            const nextMarks = tr.doc.resolve(deletionTo).nodeAfter?.marks ?? [];
++            const addedRange = prevChar === " " && nextChar === " " && !nextMarks.some((mark)=>mark.attrs["id"] !== undefined) ? 1 : 0;
+             tr.deleteRange(deletionFrom, deletionTo + addedRange);
+             return false;
+         }
+@@ -67,9 +71,9 @@
+         return true;
+     });
+ }
+-function revertModifications(node, pos, tr) {
++function revertModifications(node, pos, tr, suggestionId) {
+     const { modification } = getSuggestionMarks(node.type.schema);
+-    const existingMods = node.marks.filter((mark)=>mark.type === modification);
++    const existingMods = node.marks.filter((mark)=>isModificationOf(modification, suggestionId, mark));
+     for (const mod of existingMods){
+         if (mod.attrs["type"] === "attr" && typeof mod.attrs["attrName"] === "string") {
+             tr.setNodeAttribute(pos, mod.attrs["attrName"], mod.attrs["previousValue"]);
+@@ -86,24 +90,36 @@
+         }
+     }
+ }
++// Whether mark is a modification, and one of suggestion id's when an id is given.
++function isModificationOf(modification, id, mark) {
++    return mark.type === modification && (id === undefined || mark.attrs["id"] === id);
++}
++// A node can carry several modification marks, from different suggestions.
+ function modificationIsInSet(modification, id, marks) {
+-    const mark = modification.isInSet(marks);
+-    if (id === undefined) return mark;
+-    if (mark?.attrs["id"] === id) return mark;
+-    return undefined;
++    return marks.find((mark)=>isModificationOf(modification, id, mark));
++}
++// Removes the modification marks of the node at pos: every one, or only suggestion id's when an id is given.
++function removeModifications(node, pos, tr, modification, id) {
++    if (id !== undefined) {
++        for (const mark of node.marks){
++            if (isModificationOf(modification, id, mark)) tr.removeNodeMark(pos, mark);
++        }
++        return;
++    }
++    let prevLength;
++    do {
++        // https://github.com/ProseMirror/prosemirror/issues/1525
++        prevLength = tr.steps.length;
++        tr.removeNodeMark(pos, modification);
++    }while (tr.steps.length > prevLength);
+ }
+ function applyModificationsToTransform(node, tr, dir, suggestionId, from, to) {
+     const { modification } = getSuggestionMarks(node.type.schema);
+     const isModification = modificationIsInSet(modification, suggestionId, node.marks);
+     if (isModification) {
+-        let prevLength;
+-        do {
+-            // https://github.com/ProseMirror/prosemirror/issues/1525
+-            prevLength = tr.steps.length;
+-            tr.removeNodeMark(0, modification);
+-        }while (tr.steps.length > prevLength);
++        removeModifications(node, 0, tr, modification, suggestionId);
+         if (dir < 0) {
+-            revertModifications(node, 0, tr);
++            revertModifications(node, 0, tr, suggestionId);
+         }
+     }
+     node.descendants((child, pos)=>{
+@@ -117,14 +133,9 @@
+         if (!isModification) {
+             return true;
+         }
+-        let prevLength;
+-        do {
+-            // https://github.com/ProseMirror/prosemirror/issues/1525
+-            prevLength = tr.steps.length;
+-            tr.removeNodeMark(pos, modification);
+-        }while (tr.steps.length > prevLength);
++        removeModifications(child, pos, tr, modification, suggestionId);
+         if (dir < 0) {
+-            revertModifications(child, pos, tr);
++            revertModifications(child, pos, tr, suggestionId);
+         }
+         return true;
+     });
+@@ -193,7 +204,7 @@
+         const { deletion, insertion } = getSuggestionMarks(state.schema);
+         const tr = state.tr;
+         applySuggestionsToTransform(state.doc, tr, insertion, deletion, suggestionId, from, to);
+-        applyModificationsToTransform(tr.doc, tr, 1, undefined, from, to);
++        applyModificationsToTransform(tr.doc, tr, 1, suggestionId, from, to);
+         if (!tr.steps.length) return false;
+         tr.setMeta(suggestChangesKey, {
+             skip: true
+@@ -249,11 +260,11 @@
+         const { deletion, insertion } = getSuggestionMarks(state.schema);
+         const tr = state.tr;
+         applySuggestionsToTransform(state.doc, tr, deletion, insertion, suggestionId, from, to);
++        applyModificationsToTransform(tr.doc, tr, -1, suggestionId, from, to);
+         if (!tr.steps.length) return false;
+         tr.setMeta(suggestChangesKey, {
+             skip: true
+         });
+-        applyModificationsToTransform(tr.doc, tr, -1, undefined, from, to);
+         dispatch?.(tr);
+         return true;
+     };
+diff --git a/dist/findSuggestionMarkEnd.js b/dist/findSuggestionMarkEnd.js
+--- a/dist/findSuggestionMarkEnd.js
++++ b/dist/findSuggestionMarkEnd.js
+@@ -8,7 +8,12 @@
+     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+     while(true){
+         const $afterPos = $pos.doc.resolve(afterPos);
+-        if ($afterPos.depth < 1 || $afterPos.nodeAfter && !markType.isInSet($afterPos.marks())) {
++        if ($afterPos.nodeAfter) {
++            if (!initialDeletionMark.isInSet($afterPos.nodeAfter.marks)) return afterPos;
++            afterPos += $afterPos.nodeAfter.nodeSize;
++            continue;
++        }
++        if ($afterPos.depth < 1) {
+             return $afterPos.pos;
+         }
+         // We're at the end of a node. We need to check
+@@ -24,7 +29,8 @@
+         }
++        if (nextParent?.marks.some((mark)=>mark.attrs["id"] !== undefined && !mark.eq(initialDeletionMark))) return afterPos;
+         let cousinStartPos = afterParentPos + 1;
+         let cousin = nextParent?.firstChild;
+-        while(cousin && !cousin.isLeaf && !markType.isInSet(cousin.marks)){
++        while(cousin && !cousin.isLeaf && !cousin.marks.length){
+             cousin = cousin.firstChild;
+             cousinStartPos++;
+         }
+diff --git a/dist/replaceStep.js b/dist/replaceStep.js
+--- a/dist/replaceStep.js
++++ b/dist/replaceStep.js
+@@ -31,15 +31,18 @@
+  * insertion or deletion marks abut or join existing marks, they
+  * will be joined and given the same ids. Any no-longer-necessary
+  * zero-width spaces will be removed.
+- */ export function suggestReplaceStep(trackedTransaction, state, doc, step, prevSteps, suggestionId) {
++ */ export function suggestReplaceStep(trackedTransaction, state, doc, step, prevSteps, suggestionId, mergeAdjacent = true) {
+     const { deletion, insertion } = getSuggestionMarks(state.schema);
+     // Check for insertion and deletion marks directly
+     // adjacent to this step's boundaries. If they exist,
+     // we'll use their ids, rather than producing a new one
++    // Only inline neighbours count, which a member types or deletes
++    // in runs: a block put in or taken out whole is a suggestion of
++    // its own, not part of whichever suggestion is beside it.
+     const nodeBefore = doc.resolve(step.from).nodeBefore;
+-    const markBefore = nodeBefore?.marks.find((mark)=>mark.type === deletion || mark.type === insertion) ?? null;
++    const markBefore = mergeAdjacent && nodeBefore?.isInline ? nodeBefore.marks.find((mark)=>mark.type === deletion || mark.type === insertion) ?? null : null;
+     const nodeAfter = doc.resolve(step.to).nodeAfter;
+-    const markAfter = nodeAfter?.marks.find((mark)=>mark.type === deletion || mark.type === insertion) ?? null;
++    const markAfter = mergeAdjacent && nodeAfter?.isInline ? nodeAfter.marks.find((mark)=>mark.type === deletion || mark.type === insertion) ?? null : null;
+     const markId = markBefore?.attrs["id"] ?? markAfter?.attrs["id"] ?? suggestionId;
+     const insertedRanges = [];
+     // Rebase this step's boundaries onto the newest doc
+@@ -175,7 +178,11 @@
+         // Don't allow inserting content within an existing deletion
+         // mark. Instead, shift the proposed insertion to the end
+         // of the deletion.
+-        const insertFrom = findSuggestionMarkEnd($to, deletion);
++        // Only a deleted inline run can be split by an insertion: a
++        // block put in front of a block proposed for removal stays
++        // where it was put.
++        const neighbour = $to.nodeAfter ?? $to.nodeBefore;
++        const insertFrom = neighbour && !neighbour.isInline ? $to.pos : findSuggestionMarkEnd($to, deletion);
+         // We execute the insertion normally, on top of all of the existing
+         // tracked changes.
+         trackedTransaction.replace(insertFrom, insertFrom, step.slice);
+diff --git a/dist/withSuggestChanges.js b/dist/withSuggestChanges.js
+--- a/dist/withSuggestChanges.js
++++ b/dist/withSuggestChanges.js
+@@ -51,7 +51,7 @@
+  * deletions from being removed from the document, instead adding
+  * deletion marks, and ensuring that all insertions have insertion
+  * marks.
+- */ export function transformToSuggestionTransaction(originalTransaction, state, generateId) {
++ */ export function transformToSuggestionTransaction(originalTransaction, state, generateId, mergeAdjacent = true) {
+     getSuggestionMarks(state.schema);
+     let suggestionId = generateId ? generateId(state.schema, originalTransaction.docs[0]) : generateNextNumberId(state.schema, originalTransaction.docs[0]);
+     // Create a new transaction from scratch. The original transaction
+@@ -63,7 +63,7 @@
+         // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+         const doc = originalTransaction.docs[i];
+         const stepTracker = getStepHandler(step);
+-        if (stepTracker(trackedTransaction, state, doc, step, originalTransaction.steps.slice(0, i), suggestionId) && i < originalTransaction.steps.length - 1) {
++        if (stepTracker(trackedTransaction, state, doc, step, originalTransaction.steps.slice(0, i), suggestionId, mergeAdjacent) && i < originalTransaction.steps.length - 1) {
+             // If the suggestionId was used by one of the step handlers,
+             // increment it so that it's not reused.
+             if (generateId) {
+diff --git a/dist/withSuggestChanges.d.ts b/dist/withSuggestChanges.d.ts
+--- a/dist/withSuggestChanges.d.ts
++++ b/dist/withSuggestChanges.d.ts
+@@ -12,7 +12,7 @@
+  * deletion marks, and ensuring that all insertions have insertion
+  * marks.
+  */
+-export declare function transformToSuggestionTransaction(originalTransaction: Transaction, state: EditorState, generateId?: (schema: Schema, doc?: Node) => SuggestionId): Transaction;
++export declare function transformToSuggestionTransaction(originalTransaction: Transaction, state: EditorState, generateId?: (schema: Schema, doc?: Node) => SuggestionId, mergeAdjacent?: boolean): Transaction;
+ /**
+  * A `dispatchTransaction` decorator. Wrap your existing `dispatchTransaction`
+  * function with `withSuggestChanges`, or pass no arguments to use the default
