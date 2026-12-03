@@ -121,6 +121,7 @@
 			},
 			"query": {
 				"cursor": "optional string | null",
+				"resolution": "optional \"open\" | \"resolved\" | null",
 				"limit": "optional string | null"
 			},
 			"body": {},

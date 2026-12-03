@@ -95,8 +95,9 @@ export function prepareDiskClearing(
 /**
  * What in `folders` may be cleared, in order: deleted chats, deleted
  * bots' homes, ended automation runs nobody replied in, remaining bots'
- * caches, then resolved chats, last because anything new reopens them. Chats
- * go oldest last turn first. A chat with an active turn is never cleared.
+ * caches, then resolved chats, ended runs' among them, last because anything
+ * new reopens them. Chats go oldest last turn first. A chat with an active
+ * turn is never cleared.
  */
 function clearingOrder(
 	workspaceId: string,
@@ -127,6 +128,7 @@ function clearableChats(workspaceId: string, chatIds: readonly string[]) {
 				.select({
 					id: placedChat.id,
 					runState: automationRun.state,
+					runResolvedAt: automationRun.resolvedAt,
 					membersReplied: sql<boolean>`exists (
 						select 1 from ${message}
 						where ${message.chatId} = ${placedChat.id} and ${message.authorMemberId} is not null
@@ -142,7 +144,7 @@ function clearableChats(workspaceId: string, chatIds: readonly string[]) {
 				.leftJoin(automationRun, eq(automationRun.chatId, placedChat.id))
 				.leftJoin(turn, eq(turn.chatId, placedChat.id))
 				.where(and(eq(placedChat.workspaceId, workspaceId), inArray(placedChat.id, [...chatIds])))
-				.groupBy(placedChat.id, chat.resolvedAt, automationRun.state)
+				.groupBy(placedChat.id, chat.resolvedAt, automationRun.state, automationRun.resolvedAt)
 				.orderBy(sql`max(${turn.startedAt}) nulls first`),
 		);
 		const existing = new Set(found.map((row) => row.id));
@@ -165,9 +167,11 @@ function clearableChats(workspaceId: string, chatIds: readonly string[]) {
 		const finished = found
 			.filter((row) => row.activeTurns === 0)
 			.flatMap((row): Clearable[] => {
-				// A run members replied in is kept as an open chat is, for what their turns left there.
-				if (row.runState && ENDED_RUN_STATES.has(row.runState) && !row.membersReplied) {
-					return [{ chatId: row.id, reason: "automation_run_ended" }];
+				if (row.runState) {
+					if (!ENDED_RUN_STATES.has(row.runState)) return [];
+					if (!row.membersReplied) return [{ chatId: row.id, reason: "automation_run_ended" }];
+					// One members replied in is kept as an open chat is, for what their turns left there.
+					return row.runResolvedAt ? [{ chatId: row.id, reason: "chat_resolved" }] : [];
 				}
 				if (row.chatResolvedAt) return [{ chatId: row.id, reason: "chat_resolved" }];
 				return [];

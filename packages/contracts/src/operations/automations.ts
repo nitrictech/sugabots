@@ -373,7 +373,7 @@ export const automationsContracts = {
 	}),
 	"automations.projectRuns": OperationContract.make("automations.projectRuns", {
 		description:
-			"A page of the runs of every automation of a project, removed ones' included, newest first.",
+			"A page of the runs of every automation of a project, removed ones' included, the latest to move first: by their newest message, else when they were accepted.",
 		input: Schema.Struct({ ...inProject, ...runPageQuerySchema.fields }),
 		output: runPageSchema,
 		errors: [...reachRefusals, InvalidCursor],

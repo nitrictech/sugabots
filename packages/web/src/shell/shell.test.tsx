@@ -32,6 +32,7 @@ import {
 	personalAssistant,
 	projects,
 	sam,
+	serveProjectRuns,
 	settingsOpenIn,
 	systemBots,
 	TestApp,
@@ -918,10 +919,9 @@ describe("a project's chats", () => {
 			acceptedAt: at,
 			startedAt: at,
 			finishedAt: at,
+			resolvedAt: null,
 		};
-		client.api.automations.projectRuns.mockReturnValue(
-			Effect.succeed({ items: [run], nextCursor: null }),
-		);
+		serveProjectRuns([run]);
 		updates.emit(
 			streamEvent("chat.nested_chat_changed", {
 				rootChatId: run.rootChatId,

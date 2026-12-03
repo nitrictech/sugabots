@@ -26,6 +26,7 @@ export function toRun(row: schema.RunRow, rootChatId: string, posted: boolean): 
 		acceptedAt: row.acceptedAt.toISOString(),
 		startedAt: row.startedAt?.toISOString() ?? null,
 		finishedAt: row.finishedAt?.toISOString() ?? null,
+		resolvedAt: row.resolvedAt?.toISOString() ?? null,
 	};
 }
 
