@@ -83,7 +83,9 @@ const longResultFor = (
 		// JSON escapes a string's line breaks, so a text field is kept as itself
 		// to keep its lines to page through.
 		const field = textField(output);
-		const { text, contentType } = readableText(field ? field.text : output);
+		const { text, contentType } = field
+			? { text: field.text, contentType: TEXT_TYPE }
+			: readableText(output);
 		const keptText = field ? `its \`${field.name}\`` : "the result";
 		const preview = text.slice(0, PREVIEW_CHARACTERS);
 		const write = (kept: string) =>
@@ -139,10 +141,21 @@ const longResultFor = (
 /** How long a result's other fields may be, as JSON, to be given whole beside its text field. */
 const MAX_OTHER_FIELDS_CHARACTERS = PREVIEW_CHARACTERS;
 
+/** The fields of a `LongResult`, which would overwrite a result's other fields of the same name. */
+const LONG_RESULT_FIELDS = new Set([
+	"longResult",
+	"characters",
+	"preview",
+	"note",
+	"file",
+	"lines",
+]);
+
 /**
  * The longest string field of an object, such as an HTTP response's body or a
  * file's content, as its text, and its other fields, or `undefined` for any
- * other value or when the other fields are too long to give whole.
+ * other value or when the other fields can't be given whole beside a
+ * `LongResult`'s.
  */
 function textField(
 	output: unknown,
@@ -156,6 +169,7 @@ function textField(
 	const [name, text] = longest;
 	const otherFields = Object.fromEntries(fields.filter(([key]) => key !== name));
 	if (JSON.stringify(otherFields).length > MAX_OTHER_FIELDS_CHARACTERS) return undefined;
+	if (Object.keys(otherFields).some((key) => LONG_RESULT_FIELDS.has(key))) return undefined;
 	return { name, text, otherFields };
 }
 

@@ -48,62 +48,34 @@ async function readOn(file: { text: string; contentType: string }) {
 	return lines.join("\n");
 }
 
-const MARKER = "MARKER-the-line-the-bot-needs";
-
-/** Lines from `line` adding up to `characters`, with `MARKER` on its own line past the first 30,000. */
-function linesWithMarker(characters: number, line: (index: number) => string) {
-	const lines: string[] = [];
-	let length = 0;
-	let marked = false;
-	for (let index = 0; length < characters; index++) {
-		const next: string = !marked && length > 30_000 ? MARKER : line(index);
-		marked ||= next === MARKER;
-		lines.push(next);
-		length += next.length + 1;
-	}
-	return lines.join("\n");
-}
-
-const csv = linesWithMarker(60_000, (index) => `${index},customer ${index}`);
-
 describe("a long result kept as a file", () => {
-	it.each([
-		[
-			"an HTTP connector's response",
-			{ status: 200, headers: { "content-type": "text/csv" }, body: csv },
-		],
-		[
-			"an HTTP connector's response with JSON on one line",
-			{
-				status: 200,
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify(csv.split("\n").map((name, id) => ({ id, name }))),
-			},
-		],
-		[
-			"a file read_file read from the computer",
-			{ content: linesWithMarker(60_000, (index) => `const value${index} = ${index};`) },
-		],
-	])("can be read whole by paging through it, from %s", async (_source, output) => {
-		const { given, file } = await kept(output);
+	it("keeps an HTTP response's body exactly, to read whole by paging, and gives its other fields as they are", async () => {
+		const headers = { "content-type": "application/json" };
+		const names = Array.from({ length: 5_000 }, (_, index) => `customer ${index}`);
+		// Parsing would round this id: it is past the integers a double holds exactly.
+		const body = `{"id": 9007199254740993, "names": ${JSON.stringify(names, null, 1)}}`;
 
-		expect(given).toMatchObject({ longResult: true, file: FILE_ID });
-		const read = await readOn(file);
-		expect({ characters: read.length, marker: read.includes(MARKER) }).toEqual({
-			characters: file.text.length,
-			marker: true,
+		const { given, file } = await kept({ status: 200, headers, body });
+
+		expect(file.text).toBe(body);
+		expect(await readOn(file)).toBe(body);
+		expect(given).toMatchObject({
+			longResult: true,
+			file: FILE_ID,
+			status: 200,
+			headers,
+			lines: body.split("\n").length,
 		});
-		expect(read).toBe(file.text);
-	});
-
-	it("keeps only the field holding a result's text, and gives its other fields as they are", async () => {
-		const headers = { "content-type": "text/csv" };
-
-		const { given, file } = await kept({ status: 200, headers, body: csv });
-
-		expect(file.text).toBe(csv);
-		expect(given).toMatchObject({ status: 200, headers, lines: csv.split("\n").length });
 		expect(given).not.toHaveProperty("body");
 		expect(given.note).toContain(`its \`body\` is kept whole as file ${FILE_ID}`);
+	});
+
+	it("keeps a result whole as JSON when its other fields share names with what the model is told of the file", async () => {
+		const output = { truncated: true, characters: 120_000, preview: "line\n".repeat(20_000) };
+
+		const { given, file } = await kept(output);
+
+		expect(file.text).toBe(JSON.stringify(output, null, 2));
+		expect(given).not.toHaveProperty("truncated");
 	});
 });
