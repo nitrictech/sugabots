@@ -9,6 +9,7 @@ import {
 	automationRun,
 	bot,
 	computerFolderMove,
+	message,
 	placedChat,
 	turn,
 } from "../database/schema.ts";
@@ -93,9 +94,9 @@ export function prepareDiskClearing(
 
 /**
  * What in `folders` may be cleared, in order: deleted chats, deleted
- * bots' homes, ended automation runs, remaining bots' caches, then resolved
- * chats, last because anything new reopens them. Chats go oldest
- * last turn first. A chat with an active turn is never cleared.
+ * bots' homes, ended automation runs nobody replied in, remaining bots'
+ * caches, then resolved chats, last because anything new reopens them. Chats
+ * go oldest last turn first. A chat with an active turn is never cleared.
  */
 function clearingOrder(
 	workspaceId: string,
@@ -126,6 +127,10 @@ function clearableChats(workspaceId: string, chatIds: readonly string[]) {
 				.select({
 					id: placedChat.id,
 					runState: automationRun.state,
+					membersReplied: sql<boolean>`exists (
+						select 1 from ${message}
+						where ${message.chatId} = ${placedChat.id} and ${message.authorMemberId} is not null
+					)`,
 					chatResolvedAt: chat.resolvedAt,
 					activeTurns:
 						sql<number>`count(*) filter (where ${inArray(turn.status, [...ACTIVE_TURN_STATUSES])})`.mapWith(
@@ -160,7 +165,8 @@ function clearableChats(workspaceId: string, chatIds: readonly string[]) {
 		const finished = found
 			.filter((row) => row.activeTurns === 0)
 			.flatMap((row): Clearable[] => {
-				if (row.runState && ENDED_RUN_STATES.has(row.runState)) {
+				// A run members replied in is kept as an open chat is, for what their turns left there.
+				if (row.runState && ENDED_RUN_STATES.has(row.runState) && !row.membersReplied) {
 					return [{ chatId: row.id, reason: "automation_run_ended" }];
 				}
 				if (row.chatResolvedAt) return [{ chatId: row.id, reason: "chat_resolved" }];
