@@ -13,6 +13,7 @@ import {
 	createContext,
 	Fragment,
 	type KeyboardEvent,
+	type MouseEvent,
 	type ReactNode,
 	use,
 	useCallback,
@@ -39,6 +40,7 @@ import {
 } from "@/lib/resource-owner.tsx";
 import { useSession } from "@/lib/session.ts";
 import { COMMAND_KEY, isCommandKey } from "@/lib/shortcuts.ts";
+import { PUT_AWAY } from "@/lib/sidebar-hidden.tsx";
 import { useWorkspace } from "@/lib/workspace.ts";
 import { useTypingPaused, workspaceSearchQuery } from "@/lib/workspace-search.ts";
 import { runDay } from "@/screens/AutomationRun.tsx";
@@ -51,6 +53,7 @@ import { Button } from "@/ui/button.tsx";
 import { CloseButton } from "@/ui/close-button.tsx";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/ui/dialog.tsx";
 import { MENU_GROUP_LABEL, MENU_ITEM } from "@/ui/dropdown-menu.tsx";
+import { IconButton } from "@/ui/icon-button.tsx";
 import { SearchFieldFrame } from "@/ui/search-field.tsx";
 import { sidebarRow } from "@/ui/sidebar-row.ts";
 import { SpacedText } from "@/ui/spaced-text.tsx";
@@ -92,13 +95,33 @@ interface RowGroup {
 
 const OpenSearch = createContext<((opener?: HTMLElement) => void) | undefined>(undefined);
 
+/** The keys that open search, as `aria-keyshortcuts` names them. */
+const SEARCH_KEYS = IS_MAC ? "Meta+K" : "Control+K";
+
 /**
- * Opens the search dialog, which gives focus back to `opener` when it closes;
- * undefined outside `SearchDialogProvider`.
+ * What a button that opens search takes: opening it, which gives focus back
+ * to the button when it closes, and its shortcut. Undefined outside
+ * `SearchDialogProvider`.
  */
-export function useOpenSearch(): ((opener?: HTMLElement) => void) | undefined {
-	return use(OpenSearch);
+export function useSearchTrigger():
+	| {
+			onClick: (event: MouseEvent<HTMLElement>) => void;
+			"aria-keyshortcuts": string;
+			[SEARCH_TRIGGER]: "";
+	  }
+	| undefined {
+	const openSearch = use(OpenSearch);
+	return (
+		openSearch && {
+			onClick: (event) => openSearch(event.currentTarget),
+			"aria-keyshortcuts": SEARCH_KEYS,
+			[SEARCH_TRIGGER]: "",
+		}
+	);
 }
+
+/** Marks each way into search, so closing can find another when the one used is gone. */
+const SEARCH_TRIGGER = "data-search-trigger";
 
 /** Holds the search dialog for the app inside it, and opens and closes it on ⌘K or Ctrl+K. */
 export function SearchDialogProvider({ children }: { children: ReactNode }) {
@@ -164,17 +187,17 @@ export function SearchDialogProvider({ children }: { children: ReactNode }) {
 				onOpenChangeComplete={(opened) => {
 					const next = handOff.current;
 					if (opened || !next) return;
-					opener.current?.focus();
+					returnTarget(opener.current)?.focus();
 					next();
 				}}
 			>
 				<DialogContent
 					ref={popup}
-					finalFocus={() => (handOff.current ? false : opener.current)}
+					finalFocus={() => (handOff.current ? false : returnTarget(opener.current))}
 					showCloseButton={false}
-					sheetOnPhone
-					// Scrolls whole only where the window is too short to keep asking in view below the rest.
-					className="flex max-h-3/4 flex-col gap-0 overflow-y-auto p-0 sm:max-w-xl md:mt-(--search-dialog-top) md:max-h-(--search-dialog-max-height) lg:max-w-3xl"
+					// On a phone, the whole screen from its top down to the keyboard, with asking just above
+					// it. It scrolls whole only where the window is too short to keep asking in view below the rest.
+					className="flex flex-col gap-0 overflow-y-auto p-0 sm:max-w-none md:mt-(--search-dialog-top) md:max-h-(--search-dialog-max-height) md:max-w-xl lg:max-w-3xl max-md:inset-0 max-md:mt-0 max-md:h-visible max-md:max-h-none max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-none"
 				>
 					<DialogTitle className="sr-only">Search</DialogTitle>
 					{/* Its own for each workspace, so nothing found in one shows in another. */}
@@ -197,6 +220,27 @@ export function SearchDialogProvider({ children }: { children: ReactNode }) {
 	);
 }
 
+/**
+ * What closing gives focus back to: what opened search, or, where that is gone or
+ * going, as a peeking sidebar's rail is, or a phone's tabs while typing, another way
+ * into search still on screen.
+ */
+function returnTarget(opener: HTMLElement | null): HTMLElement | null {
+	if (!opener || onScreen(opener)) return opener;
+	return (
+		Array.from(document.querySelectorAll<HTMLElement>(`[${SEARCH_TRIGGER}]`)).find(onScreen) ?? null
+	);
+}
+
+/** Whether `element` is where the member can see it: on the page, drawn, and not put away, even peeking. */
+function onScreen(element: HTMLElement): boolean {
+	return (
+		element.isConnected &&
+		!element.closest(`[inert], [${PUT_AWAY}]`) &&
+		element.getClientRects().length > 0
+	);
+}
+
 /** The element with focus, if any is: what an open dialog gives focus back to. */
 function focusedElement(): HTMLElement | null {
 	const focused = document.activeElement;
@@ -212,21 +256,39 @@ function anotherDialogOpen(ours: HTMLElement | null): boolean {
 
 /** The sidebar's Search, with its shortcut; nothing outside `SearchDialogProvider`. */
 export function SearchRow() {
-	const openSearch = useOpenSearch();
-	if (!openSearch) return null;
+	const trigger = useSearchTrigger();
+	if (!trigger) return null;
 	return (
-		<button
-			type="button"
-			onClick={(event) => openSearch(event.currentTarget)}
-			aria-keyshortcuts={IS_MAC ? "Meta+K" : "Control+K"}
-			className={sidebarRow({})}
-		>
+		<button type="button" {...trigger} className={sidebarRow({})}>
 			<Search aria-hidden size={16} strokeWidth={1.75} className="shrink-0" />
 			<span className="min-w-0 flex-1 truncate text-left">Search</span>
 			<kbd aria-hidden className="font-sans text-muted-foreground text-xs">
 				{COMMAND_KEY}K
 			</kbd>
 		</button>
+	);
+}
+
+/**
+ * Search as an icon, where a header has no room for the sidebar's row: beside
+ * Show sidebar, or in a phone's page header. Nothing outside `SearchDialogProvider`.
+ */
+export function SearchButton({
+	variant,
+	className,
+	children,
+}: {
+	variant?: "bar";
+	className?: string;
+	/** The icon. */
+	children: ReactNode;
+}) {
+	const trigger = useSearchTrigger();
+	if (!trigger) return null;
+	return (
+		<IconButton label="Search" variant={variant} className={className} {...trigger}>
+			{children}
+		</IconButton>
 	);
 }
 
@@ -439,7 +501,7 @@ function SearchPanel({
 				keepHighlight
 				highlightItemOnHover={!waiting}
 			>
-				<div className="flex items-center gap-2 border-border border-b px-4 py-3">
+				<div className="flex items-center gap-2 border-border border-b px-4 py-3 max-md:pt-safe-or-3">
 					<SearchFieldFrame look="plain" className="flex-1">
 						{(inputClassName) => (
 							<Autocomplete.Input
@@ -490,7 +552,11 @@ function SearchPanel({
 					{/* The results scroll on their own, so asking stays below them, never over a result. */}
 					<div
 						ref={results}
-						className="scrollbar-on-hover min-h-0 flex-1 overflow-y-auto px-2 pb-2"
+						className={cn(
+							"scrollbar-on-hover min-h-0 flex-1 overflow-y-auto px-2 pb-2",
+							// Never less than a row while there are rows, which a window too short scrolls to.
+							shown.length > 0 && "min-h-11",
+						)}
 					>
 						{shown.map((group) => (
 							<Autocomplete.Group key={group.value} items={group.items}>
@@ -504,7 +570,10 @@ function SearchPanel({
 						))}
 					</div>
 					{ask && (
-						<Autocomplete.Group items={[ask]} className="border-border border-t p-2">
+						<Autocomplete.Group
+							items={[ask]}
+							className="border-border border-t p-2 max-md:pb-safe-or-2"
+						>
 							<Autocomplete.Collection>
 								{(row: Row) => <ResultItem key={row.id} row={row} choose={choose} />}
 							</Autocomplete.Collection>
@@ -548,6 +617,8 @@ function ResultItem({ row, choose }: { row: Row; choose: (row: Row) => void }) {
 			onClick={() => choose(row)}
 			className={cn(
 				MENU_ITEM,
+				// Sized for a thumb on a phone, as a phone's own lists are.
+				"max-md:min-h-11 max-md:text-base",
 				"px-3 data-highlighted:bg-row-selected",
 				// Under its chat's icon, on a line down from it.
 				row.nested &&

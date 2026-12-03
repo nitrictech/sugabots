@@ -261,7 +261,7 @@ function HeaderBar({
 	badge: ReactNode;
 	children: ReactNode;
 }) {
-	// Clear of the button that brings the sidebar back, which sits in the corner over the chat.
+	// Clear of the buttons that bring the sidebar back and open search, in the corner over the chat.
 	const sidebarHidden = useSidebarHiddenBesideChat();
 	return (
 		<header
@@ -269,7 +269,7 @@ function HeaderBar({
 				CHAT_HEADER_CONTAINER,
 				// Above the log, so its fade covers the messages under it.
 				"relative z-10 md:bg-background md:after:pointer-events-none md:after:absolute md:after:inset-x-0 md:after:top-full md:after:h-4 md:after:bg-linear-to-b md:after:from-background",
-				sidebarHidden ? "md:pl-14" : "md:pl-6",
+				sidebarHidden ? "md:pl-24" : "md:pl-6",
 				"flex h-14 shrink-0 items-center gap-3 pr-4 transition-all duration-300 ease-out max-md:h-auto max-md:bg-linear-to-b max-md:from-background max-md:from-80% max-md:to-transparent max-md:px-4 max-md:pt-safe-or-3 max-md:pb-2",
 			)}
 		>
