@@ -426,7 +426,7 @@ describe("a recorded tool with a long result", () => {
 		expect(short.given).toEqual({ text: "a screenshot", images });
 		expect(short.written).toEqual([]);
 		expect(long.given).toMatchObject({ longResult: true, file: fileId, images });
-		expect(long.written[0]?.text).toBe(JSON.stringify({ text }, null, 2));
+		expect(long.written[0]?.text).toBe(text);
 	});
 
 	it("gives a result at the limit whole", async () => {

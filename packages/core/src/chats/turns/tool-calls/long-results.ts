@@ -1,7 +1,5 @@
-import { FILE_READ_TOOL } from "@sugabots/contracts";
 import { READ_CHAT_FILE_TOOL } from "@sugabots/contracts/operations/chat-reads";
-import { filesContracts } from "@sugabots/contracts/operations/files";
-import { Effect, Schema, Stream } from "effect";
+import { Effect, Stream } from "effect";
 import type { BlobStore } from "../../../blob-store/blob-store.ts";
 import type { ChatFileStore, FileDescription } from "../../../files/chat-file-store.ts";
 import { splitLines } from "../../chats/read-chat-file-content.ts";
@@ -20,7 +18,9 @@ const PREVIEW_CHARACTERS = 2_000;
 
 /**
  * What the model is given in place of a result too long to give it whole: its
- * start, and the file it is kept as, unless the file could not be written.
+ * start, and the file it is kept as, unless the file could not be written. Of
+ * a result whose text is one field, such as an HTTP response's body, only that
+ * field is kept, and the model is given the other fields as they are.
  */
 export type LongResult = {
 	longResult: true;
@@ -67,7 +67,6 @@ export interface ResultFiles {
 
 /** Where a long result is kept: the chat, and the call whose result it is. */
 interface Keeping {
-	tool: string;
 	files: ResultFiles;
 	chatId: string;
 	toolCallId: string;
@@ -76,23 +75,18 @@ interface Keeping {
 /** What the model is given in place of `output`, or `undefined` when `output` is short enough to give whole. */
 const longResultFor = (
 	output: unknown,
-	{ tool, files, chatId, toolCallId }: Keeping,
+	{ files, chatId, toolCallId }: Keeping,
 ): Effect.Effect<LongResult | undefined, FenceRefusal> =>
 	Effect.gen(function* () {
 		const sent = JSON.stringify(output) ?? "";
 		if (sent.length <= MAX_RESULT_CHARACTERS) return undefined;
-		const written = tool === FILE_READ_TOOL && isWrittenFileRead(output) ? output : undefined;
-		const { text, contentType } = written
-			? { text: written.content, contentType: TEXT_TYPE }
+		// JSON escapes a string's line breaks, so a text field is kept as itself
+		// to keep its lines to page through.
+		const field = textField(output);
+		const { text, contentType } = field
+			? { text: field.text, contentType: TEXT_TYPE }
 			: readableText(output);
-		const identity = written && {
-			fileId: written.fileId,
-			title: written.title,
-			kind: written.kind,
-			version: written.version,
-			revision: written.revision,
-			updatedAt: written.updatedAt,
-		};
+		const keptText = field ? `its \`${field.name}\`` : "the result";
 		const preview = text.slice(0, PREVIEW_CHARACTERS);
 		const write = (kept: string) =>
 			files.write({
@@ -121,28 +115,63 @@ const longResultFor = (
 		);
 		if (!stored) {
 			return {
-				...identity,
+				...field?.otherFields,
 				longResult: true,
 				characters: sent.length,
 				preview,
-				note: `The result was ${sent.length} characters, too long to give you whole, and could not be kept to read on, so \`preview\` is only its start.`,
+				note: `The result was ${sent.length} characters, too long to give you whole, and could not be kept to read on, so \`preview\` is only the start of ${keptText}.`,
 			} satisfies LongResult;
 		}
 		const { file, kept, complete } = stored;
 		const lines = splitLines(kept).length;
 		const keptAs = complete
-			? `It is kept whole as file ${file.id}`
-			: `Its first ${lines} lines are kept as file ${file.id}; the rest was too large to keep`;
+			? `${keptText} is kept whole as file ${file.id}`
+			: `the first ${lines} lines of ${keptText} are kept as file ${file.id}; the rest was too large to keep`;
 		return {
-			...identity,
+			...field?.otherFields,
 			longResult: true,
 			file: file.id,
 			characters: sent.length,
 			lines,
 			preview,
-			note: `The result was ${sent.length} characters, too long to give you whole. ${keptAs}, ${lines} lines, and \`preview\` is its start. Read on with ${READ_CHAT_FILE_TOOL}, by line or by searching it with a pattern, rather than calling the tool again.`,
+			note: `The result was ${sent.length} characters, too long to give you whole, so ${keptAs}, ${lines} lines, and \`preview\` is its start. Read on with ${READ_CHAT_FILE_TOOL}, by line or by searching it with a pattern, rather than calling the tool again.`,
 		} satisfies LongResult;
 	});
+
+/** How long a result's other fields may be, as JSON, to be given whole beside its text field. */
+const MAX_OTHER_FIELDS_CHARACTERS = PREVIEW_CHARACTERS;
+
+/** The fields of a `LongResult`, which would overwrite a result's other fields of the same name. */
+const LONG_RESULT_FIELDS = new Set([
+	"longResult",
+	"characters",
+	"preview",
+	"note",
+	"file",
+	"lines",
+]);
+
+/**
+ * The longest string field of an object, such as an HTTP response's body or a
+ * file's content, as its text, and its other fields, or `undefined` for any
+ * other value or when the other fields can't be given whole beside a
+ * `LongResult`'s.
+ */
+function textField(
+	output: unknown,
+): { name: string; text: string; otherFields: Record<string, unknown> } | undefined {
+	if (typeof output !== "object" || output === null || Array.isArray(output)) return undefined;
+	const fields = Object.entries(output);
+	const [longest] = fields
+		.filter((field): field is [string, string] => typeof field[1] === "string")
+		.toSorted(([, a], [, b]) => b.length - a.length);
+	if (!longest) return undefined;
+	const [name, text] = longest;
+	const otherFields = Object.fromEntries(fields.filter(([key]) => key !== name));
+	if (JSON.stringify(otherFields).length > MAX_OTHER_FIELDS_CHARACTERS) return undefined;
+	if (Object.keys(otherFields).some((key) => LONG_RESULT_FIELDS.has(key))) return undefined;
+	return { name, text, otherFields };
+}
 
 /**
  * The result as text with lines to page through. An MCP result's text parts
@@ -163,7 +192,6 @@ function readableText(output: unknown): { text: string; contentType: string } {
 
 const TEXT_TYPE = "text/plain; charset=utf-8";
 const JSON_TYPE = "application/json";
-const isWrittenFileRead = Schema.is(filesContracts["files.readWritten"].output);
 
 /** The texts of an MCP tool result made only of text parts, or `undefined` for any other value. */
 function mcpTexts(output: unknown): string[] | undefined {
