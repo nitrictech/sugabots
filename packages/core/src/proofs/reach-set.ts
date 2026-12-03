@@ -6,7 +6,7 @@ import {
 	reachesProjectFor,
 } from "../authorization/access.ts";
 import { bot, project, projectBot } from "../database/schema.ts";
-import { outerColumn } from "../database/sql.ts";
+import { among, outerColumn } from "../database/sql.ts";
 import type { BotPrincipal, Principal } from "../principal.ts";
 import { admittedProjectReach, botRemovalStarted } from "./facts.ts";
 import type { InWorkspace } from "./in-workspace.ts";
@@ -93,16 +93,6 @@ const projectHasBot = (projectId: string, botId: SQLWrapper) =>
 				))
 	)`;
 
-/**
- * Whether `column` is one of `ids`, sent as one array parameter: an admission
- * can hold a project for every public bot in the workspace, more than
- * Postgres takes as separate parameters.
- */
-const amongAdmitted = (column: SQLWrapper, ids: readonly string[]) =>
-	ids.length === 0
-		? sql<boolean>`false`
-		: sql<boolean>`${outerColumn(column)} = any(${sql.param(ids)}::uuid[])`;
-
 function admittedPredicates(
 	principal: BotPrincipal,
 	admission: NonNullable<BotPrincipal["admission"]>,
@@ -123,15 +113,15 @@ function admittedPredicates(
 		where admitted_project.id = ${outerColumn(projectId)} and not admitted_project.deleting
 	)`;
 	const reachesProject = (projectId: SQLWrapper) =>
-		sql<boolean>`(${amongAdmitted(projectId, reachedProjects)} and ${projectIsActive(projectId)})`;
+		sql<boolean>`(${among(projectId, reachedProjects)} and ${projectIsActive(projectId)})`;
 	return {
 		reachesProject,
 		reachesChat: (chat: ChatColumns) => reachesProject(chat.projectId),
 		reachesBot: (botId: SQLWrapper) =>
-			sql<boolean>`(${amongAdmitted(botId, reachedBots)}
+			sql<boolean>`(${among(botId, reachedBots)}
 				and not ${botRemovalStarted(botId)}
 				and ${principal._tag === "AutomationRun" ? projectIsActive(sql`${principal.bounds.project}::uuid`) : sql`true`}
-				and ${bounds.kind === "member" ? sql`true` : amongAdmitted(botId, admission.chatProjectBotIds)})`,
+				and ${bounds.kind === "member" ? sql`true` : among(botId, admission.chatProjectBotIds)})`,
 	};
 }
 

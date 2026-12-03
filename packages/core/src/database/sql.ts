@@ -20,6 +20,18 @@ export function outerColumn<Value extends SQLWrapper | string>(value: Value): Va
 	return sql`${getColumnTable(value)}.${sql.identifier(value.name)}`;
 }
 
+/**
+ * SQL for "`column` is one of `ids`", sent as one array parameter: Postgres
+ * plans with the ids themselves, and there can be more of them than it takes
+ * as separate parameters. With none it is false, as the driver can't send an
+ * empty array.
+ */
+export function among(column: SQLWrapper, ids: readonly string[]): SQL<boolean> {
+	return ids.length === 0
+		? sql<boolean>`false`
+		: sql<boolean>`${outerColumn(column)} = any(${sql.param(ids)}::uuid[])`;
+}
+
 /** `term` with LIKE's wildcards taken literally. */
 export function escapeLike(term: string): string {
 	return term.replace(/[\\%_]/g, (character) => `\\${character}`);

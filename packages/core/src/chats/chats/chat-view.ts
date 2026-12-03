@@ -59,7 +59,7 @@ import {
 	toolCall,
 	turn,
 } from "../../database/schema.ts";
-import { outerColumn } from "../../database/sql.ts";
+import { among, outerColumn } from "../../database/sql.ts";
 import {
 	type ApproverStanding,
 	approvedCalls,
@@ -539,7 +539,7 @@ const unreadMessageCounts = Effect.fn("ChatView.unreadMessageCounts")(function* 
 		sql`with chat_cutoffs as materialized (
 			select ${chat.id} as chat_id, ${caughtUpAt(db, memberId, chat.id)} as cutoff
 			from ${chat}
-			where ${chat.id} = any(${sql.param(chatIds)}::uuid[])
+			where ${among(chat.id, chatIds)}
 		)
 		select chat_cutoffs.chat_id as "chatId", unread.count
 		from chat_cutoffs

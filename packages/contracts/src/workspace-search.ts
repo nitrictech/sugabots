@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { writtenFileKindSchema } from "./files.ts";
+import { messageFileKindSchema, writtenFileKindSchema } from "./files.ts";
 import { isoTimestampSchema } from "./timestamps.ts";
 import { uuidSchema } from "./uuid.ts";
 
@@ -46,19 +46,19 @@ const foundWrittenFileSchema = Schema.Struct({
 	name: Schema.String,
 });
 
-/** A file sent on a message, in its project's Files, found by the name it was sent with. */
-const foundSentFileSchema = Schema.Struct({
+/** A file on a message, in its project's Files, found by the name it was sent with. */
+const foundMessageFileSchema = Schema.Struct({
 	id: uuidSchema,
 	/** The project whose Files list it. */
 	projectId: uuidSchema,
 	/** The chat it was sent in, which serves it. */
 	chatId: uuidSchema,
-	kind: Schema.Literals(["attachment", "bot_attachment"]),
+	kind: messageFileKindSchema,
 	name: Schema.String,
 });
 
-/** A file in a project's Files: one a bot wrote, or one sent on a message. */
-const foundFileSchema = Schema.Union([foundWrittenFileSchema, foundSentFileSchema]);
+/** A file in a project's Files: one a bot wrote, or one on a message (see `isMessageFile`). */
+const foundFileSchema = Schema.Union([foundWrittenFileSchema, foundMessageFileSchema]);
 
 /** What a search of a workspace found, each kind best first. */
 export const workspaceSearchResultsSchema = Schema.Struct({

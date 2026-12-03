@@ -163,15 +163,16 @@ const listedWrittenFileSchema = Schema.Struct({
 });
 export type ListedWrittenFile = typeof listedWrittenFileSchema.Type;
 
-/**
- * A file on a message: an `attachment` a member sent, or a `bot_attachment`
- * a bot attached to its reply. Its bytes are served at the chat's file address.
- */
+/** A file on a message: an `attachment` a member sent, or a `bot_attachment` a bot attached to its reply. */
+export const messageFileKindSchema = Schema.Literals(["attachment", "bot_attachment"]);
+export type MessageFileKind = typeof messageFileKindSchema.Type;
+
+/** A file on a message. Its bytes are served at the chat's file address. */
 const listedMessageFileSchema = Schema.Struct({
 	id: uuidSchema,
 	/** The chat it was sent in. */
 	chatId: uuidSchema,
-	kind: Schema.Literals(["attachment", "bot_attachment"]),
+	kind: messageFileKindSchema,
 	name: Schema.String,
 	contentType: Schema.String,
 	/** In bytes. */
@@ -188,7 +189,10 @@ export type ListedMessageFile = typeof listedMessageFileSchema.Type;
 export const listedFileSchema = Schema.Union([listedWrittenFileSchema, listedMessageFileSchema]);
 export type ListedFile = typeof listedFileSchema.Type;
 
-export function isMessageFile(file: ListedFile): file is ListedMessageFile {
+/** Whether `file`, as Files lists it or as a search finds it, is one on a message. */
+export function isMessageFile<File extends { readonly kind: string }>(
+	file: File,
+): file is Extract<File, { readonly kind: MessageFileKind }> {
 	return file.kind === "attachment" || file.kind === "bot_attachment";
 }
 

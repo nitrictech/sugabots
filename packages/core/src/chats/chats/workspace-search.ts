@@ -17,7 +17,7 @@ import {
 	project,
 	projectChat,
 } from "../../database/schema.ts";
-import { escapeLike, outerColumn } from "../../database/sql.ts";
+import { among, escapeLike, outerColumn } from "../../database/sql.ts";
 import type { ReachSet } from "../../proofs/reach-set.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 
@@ -116,14 +116,6 @@ function nameTerms(words: string): string[] {
 }
 
 /**
- * SQL for "`column` is one of `ids`", sent as one array parameter, so
- * Postgres plans with the ids themselves. With none it is false, as the
- * driver can't send an empty array.
- */
-const among = (column: SQLWrapper, ids: readonly string[]) =>
-	ids.length === 0 ? sql<boolean>`false` : sql<boolean>`${column} = any(${sql.param(ids)}::uuid[])`;
-
-/**
  * The projects of the workspace `reach` reaches, read first so each kind is
  * read from them rather than from every match in the database. No index on
  * projects covers both kinds, so each is read by its own: the projects members
@@ -205,7 +197,7 @@ const foundAutomations = (db: Executor, projectIds: readonly string[], match: Na
  * projects', and those sent on messages in their chats and automations'
  * feeds, as no chat serves a file sent in a run. The best named come first.
  *
- * The chats that serve sent files are read first and their ids sent with
+ * The chats that serve message files are read first and their ids sent with
  * that query, as the history search sends the chats it searches, so Postgres
  * reads only these chats' files, by their index.
  */
@@ -213,18 +205,18 @@ const foundFiles = (projectIds: readonly string[], match: NameMatch) =>
 	Effect.gen(function* () {
 		const written = yield* query((db) => writtenFilesNamed(db, projectIds, match));
 		const automationIds = yield* query((db) => automationsIn(db, projectIds));
-		const serving = yield* query((db) => chatsServingSentFiles(db, projectIds, automationIds));
+		const serving = yield* query((db) => chatsServingMessageFiles(db, projectIds, automationIds));
 		const projectOf = new Map(serving.map(({ chatId, projectId }) => [chatId, projectId]));
 		const sent =
 			serving.length === 0
 				? []
-				: yield* query((db) => sentFilesNamed(db, [...projectOf.keys()], match));
+				: yield* query((db) => messageFilesNamed(db, [...projectOf.keys()], match));
 		return [
 			...written.map(({ rank, updatedAt, ...found }) => ({ rank, updatedAt, found })),
 			...sent.map(({ rank, updatedAt, ...row }) => ({
 				rank,
 				updatedAt,
-				found: toFoundSentFile(row, projectOf.get(row.chatId)),
+				found: toFoundMessageFile(row, projectOf.get(row.chatId)),
 			})),
 		]
 			.sort(bestNamedFirst)
@@ -265,7 +257,7 @@ const writtenFilesNamed = (db: Executor, projectIds: readonly string[], match: N
  * The chats that serve the files sent on their messages in the reached
  * projects, each with its project: their chats and their automations' feeds.
  */
-const chatsServingSentFiles = (
+const chatsServingMessageFiles = (
 	db: Executor,
 	projectIds: readonly string[],
 	automationIds: readonly string[],
@@ -283,7 +275,7 @@ const chatsServingSentFiles = (
 };
 
 /** The files sent on messages in `chatIds`, by the name they were sent with. */
-const sentFilesNamed = (db: Executor, chatIds: readonly string[], match: NameMatch) =>
+const messageFilesNamed = (db: Executor, chatIds: readonly string[], match: NameMatch) =>
 	db
 		.select({
 			id: chatFile.id,
@@ -323,7 +315,7 @@ function bestNamedFirst(a: RankedFile, b: RankedFile): number {
 }
 
 /** A file sent on a message as the API describes it, in the project whose Files list it. */
-function toFoundSentFile(
+function toFoundMessageFile(
 	row: Pick<ChatFileRow, "id" | "chatId" | "kind" | "name">,
 	projectId: string | undefined,
 ): FoundFile {
