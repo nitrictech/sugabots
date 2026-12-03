@@ -97,6 +97,19 @@ describe("suggesting mode, with somebody else in the document", () => {
 		expect(pendingSuggestions(kim.state.doc)).toEqual([]);
 	});
 
+	it("keeps edits to separate paragraphs in one text transaction independently reviewable", () => {
+		const { kim, sam } = twoMembers();
+		enableSuggestChanges(kim.state, kim.view.dispatch);
+		const secondStart = kim.state.doc.child(0).nodeSize + 1;
+
+		kim.view.dispatch(kim.state.tr.insertText("Also ", secondStart).insertText("Please ", 1));
+
+		expect(pendingSuggestions(sam.state.doc)).toMatchObject([
+			{ adds: "Please " },
+			{ adds: "Also " },
+		]);
+	});
+
 	it("carries a suggestion to add a whole paragraph, which the other rejects", () => {
 		const { kim, sam } = twoMembers();
 		enableSuggestChanges(kim.state, kim.view.dispatch);

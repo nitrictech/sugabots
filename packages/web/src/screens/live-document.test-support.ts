@@ -1,6 +1,7 @@
 import { Server } from "@hocuspocus/server";
 import {
 	LIVE_EDITOR_REFUSED_CLOSE_CODE,
+	type LiveFileKind,
 	liveEditorQuerySchema,
 	MARKDOWN_FILE_KIND,
 } from "@sugabots/contracts";
@@ -15,6 +16,9 @@ import {
 	liveDocumentSchema,
 	markdownOfDocument,
 } from "@sugabots/contracts/live-document-text";
+import type { BoxRole } from "@sugabots/contracts/slide-box";
+import { defaultFrameOf, type SlideLayout } from "@sugabots/contracts/slide-layouts";
+import type { Node } from "@tiptap/pm/model";
 import {
 	prosemirrorToYXmlFragment,
 	updateYFragment,
@@ -27,7 +31,7 @@ import { applyUpdate, encodeStateAsUpdate, XmlElement } from "yjs";
 /*
  * A sync server standing in for the API's live document route in
  * `live-document.test.tsx`, run as its own process because a server can't
- * share one with jsdom's globals. It holds each document asked for,
+ * share one with jsdom's globals. It holds each document or deck asked for,
  * and does to it what the test asks. It refuses an editor built for another schema or
  * kind than the file's, and refuses a member who may not edit the file
  * before the socket opens.
@@ -39,8 +43,74 @@ const LIVE_ROUTE = /^\/api\/files\/([^/?]+)\/live\?/;
 /** The document the stand-in refuses to let the member edit, as the API does a member who may not. */
 const FORBIDDEN_FILE_ID = "0199a3a0-0000-7000-8000-0000000000f0";
 
-/** The API refuses a document editor that tries to open this deck. */
-const DECK_ID = "0199a3a0-0000-7000-8000-0000000000d2";
+/** The files the stand-in holds as decks. Every other one is a markdown file. */
+const DECK_IDS = new Set([
+	"0199a3a0-0000-7000-8000-0000000000d0",
+	"0199a3a0-0000-7000-8000-0000000000d1",
+	"0199a3a0-0000-7000-8000-0000000000d2",
+	"0199a3a0-0000-7000-8000-0000000000d3",
+]);
+
+const kindOf = (fileId: string): LiveFileKind =>
+	DECK_IDS.has(fileId) ? "slides" : MARKDOWN_FILE_KIND;
+
+/**
+ * A slide of `layout` holding a box for each of `boxes`' roles, where the
+ * layout places a box of that role, holding its block, and empty notes, as a
+ * new slide of the layout holds them once typed in.
+ */
+const slideHolding = (layout: SlideLayout, boxes: { role: BoxRole; block: object }[]) => ({
+	type: "slide",
+	attrs: { layout },
+	content: [
+		{
+			type: "slideBody",
+			content: boxes.map(({ role, block }) => ({
+				type: "slideBox",
+				attrs: { role, frame: defaultFrameOf(role, layout) },
+				content: [block],
+			})),
+		},
+		{ type: "speakerNotes", content: [{ type: "paragraph" }] },
+	],
+});
+
+const words = (text: string) => [{ type: "text", text }];
+
+/** What the stand-in holds of each kind of file before anybody changes it. */
+const STARTING_CONTENT: Record<LiveFileKind, () => Node> = {
+	[MARKDOWN_FILE_KIND]: () => documentFromMarkdown("# Launch plan\n\nShip on Friday."),
+	slides: () =>
+		liveDocumentSchema("slides").nodeFromJSON({
+			type: "doc",
+			content: [
+				slideHolding("title", [
+					{
+						role: "title",
+						block: { type: "heading", attrs: { level: 1 }, content: words("Launch review") },
+					},
+				]),
+				slideHolding("bullets", [
+					{
+						role: "title",
+						block: { type: "heading", attrs: { level: 2 }, content: words("Goals") },
+					},
+					{
+						role: "body",
+						block: {
+							type: "bulletList",
+							content: [
+								{
+									type: "listItem",
+									content: [{ type: "paragraph", content: words("Ship on Friday") }],
+								},
+							],
+						},
+					},
+				]),
+			],
+		}),
+};
 
 /** How many editors each file's route has refused. */
 const refusals = new Map<string, number>();
@@ -57,7 +127,9 @@ const server = new Server({
 	address: "127.0.0.1",
 	quiet: true,
 	onConnect: async ({ documentName, connectionConfig }) => {
-		connectionConfig.readOnly = documentName === "0199a3a0-0000-7000-8000-0000000000f1";
+		connectionConfig.readOnly =
+			documentName === "0199a3a0-0000-7000-8000-0000000000f1" ||
+			documentName === "0199a3a0-0000-7000-8000-0000000000d3";
 	},
 	beforeSync: async ({ documentName, connection }) => {
 		if (!refuseNextEditForSize.delete(documentName)) return;
@@ -71,7 +143,7 @@ const server = new Server({
 			return;
 		}
 		prosemirrorToYXmlFragment(
-			documentFromMarkdown("# Launch plan\n\nShip on Friday."),
+			STARTING_CONTENT[kindOf(documentName)](),
 			document.getXmlFragment(LIVE_DOCUMENT_CONTENT),
 		);
 	},
@@ -90,9 +162,7 @@ const server = new Server({
 		const builtFor = decodeBuiltFor(Object.fromEntries(query));
 		const fits = Option.exists(
 			builtFor,
-			({ schema, kind }) =>
-				schema === LIVE_DOCUMENT_SCHEMA &&
-				kind === (fileId === DECK_ID ? "slides" : MARKDOWN_FILE_KIND),
+			({ schema, kind }) => schema === LIVE_DOCUMENT_SCHEMA && kind === kindOf(fileId),
 		);
 		if (fits) return;
 		refusals.set(fileId, (refusals.get(fileId) ?? 0) + 1);

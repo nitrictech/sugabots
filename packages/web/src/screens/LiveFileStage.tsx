@@ -2,32 +2,34 @@ import {
 	isMessageFile,
 	type ListedFile,
 	type ListedFileVersion,
-	type MARKDOWN_FILE_KIND,
+	type LiveFileKind,
 	type WrittenFile,
 } from "@sugabots/contracts";
 import { readFileNameChanged, suggestionsFromAttributes } from "@sugabots/contracts/live-document";
 import { textWithoutSuggestions } from "@sugabots/contracts/live-document-text";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { type ComponentProps, type ComponentType, useCallback, useEffect, useState } from "react";
 import { downloadBlob, fileKey, filesKey } from "@/lib/files.ts";
 import { type ResourceOwner, resourceProjectId } from "@/lib/resource-owner.tsx";
 import { SuggestionAuthorName, useWorkspaceSuggestionNames } from "@/lib/suggestion-author-name.ts";
 import type { CloseStage } from "@/shell/Stage.tsx";
 import { useToastActions } from "@/ui/toast.tsx";
 import { type Deletion, FileStageView } from "./Files.tsx";
+import { LiveDeck } from "./LiveDeck.tsx";
 import { LiveDocument } from "./LiveDocument.tsx";
 import {
 	type Editing,
 	type JoinedDocument,
 	type LiveFile,
 	OutOfDateNotice,
+	type Present,
 	readLiveDocument,
 	useJoinedDocument,
 } from "./live-editor.tsx";
 
 interface LiveFileStageProps {
 	owner: ResourceOwner;
-	file: WrittenFile & { kind: typeof MARKDOWN_FILE_KIND };
+	file: WrittenFile & { kind: LiveFileKind };
 	as: Editing;
 	/** Newest first. */
 	versions: readonly ListedFileVersion[];
@@ -119,6 +121,12 @@ export function LiveFileStageView({
 	const { add, close } = useToastActions();
 	useEffect(() => () => close(fileSizeToastId(file.id)), [close, file.id]);
 	const live = joined?.state === "open" || joined?.state === "recovering" ? joined : undefined;
+	// A function kept in state is set with one that returns it, or React would call it.
+	const [present, setPresent] = useState<Present>();
+	const onPresent = useCallback(
+		(presenter: Present | undefined) => setPresent(() => presenter),
+		[],
+	);
 	const [presenceSlot, setPresenceSlot] = useState<HTMLElement | null>(null);
 	const [statusSlot, setStatusSlot] = useState<HTMLElement | null>(null);
 	const view = {
@@ -128,7 +136,9 @@ export function LiveFileStageView({
 		onVersionChange,
 		onClose,
 		deletion,
-		notice: joined?.state === "refused" && <OutOfDateNotice />,
+		notice: joined?.state === "refused" && (
+			<OutOfDateNotice noun={file.kind === "slides" ? "deck" : "document"} />
+		),
 	};
 	if (!live)
 		return <FileStageView {...view} openingEditor={!joined || joined.state === "opening"} />;
@@ -138,13 +148,17 @@ export function LiveFileStageView({
 			return textWithoutSuggestions(suggestionsFromAttributes(content));
 		} catch {
 			add({
-				title: "This document can’t be exported here",
+				title:
+					file.kind === "slides"
+						? "This deck can’t be exported here"
+						: "This document can’t be exported here",
 				description:
 					"It has content this tab can’t read. Reload to get the latest editor, then export it.",
 			});
 			return undefined;
 		}
 	};
+	const Editor = LIVE_EDITORS[file.kind];
 	return (
 		<FileStageView
 			{...view}
@@ -155,11 +169,12 @@ export function LiveFileStageView({
 						aria-busy={live.state === "recovering"}
 						className="flex min-h-0 min-w-0 flex-1 flex-col"
 					>
-						<LiveDocument
+						<Editor
 							key={`${live.provider.document.guid}:${live.readOnly}`}
 							joined={live}
 							title={file.title}
 							as={as}
+							onPresent={onPresent}
 							presenceSlot={presenceSlot}
 							statusSlot={statusSlot}
 							onEditTooLarge={(action, excess) => add(fileSizeToast(file, { action, excess }))}
@@ -171,6 +186,7 @@ export function LiveFileStageView({
 				status: <span ref={setStatusSlot} className="max-md:hidden" />,
 				// A recovering editor still holds the edits the server refused.
 				readForExport: live.state === "open" ? readForExport : undefined,
+				present,
 			}}
 		/>
 	);
@@ -178,15 +194,29 @@ export function LiveFileStageView({
 
 const fileSizeToastId = (fileId: string) => `file-size:${fileId}`;
 
-function fileSizeToast({ id }: LiveFile, refusal: { action: "paste" | "edit"; excess: number }) {
+function fileSizeToast(
+	{ id, kind }: LiveFile,
+	refusal: { action: "paste" | "edit"; excess: number },
+) {
 	const notice = { id: fileSizeToastId(id), priority: "high" } as const;
+	const noun = kind === "slides" ? "deck" : "document";
 	const pasted = refusal.action === "paste";
 	const amount = refusal.excess.toLocaleString("en");
 	const unit = refusal.excess === 1 ? "character" : "characters";
-	const nextStep = pasted ? "Try a smaller selection." : `Shorten the document to make room.`;
+	const nextStep = pasted ? "Try a smaller selection." : `Shorten the ${noun} to make room.`;
 	return {
 		...notice,
 		title: pasted ? "Paste is too large" : "This edit is too large",
-		description: `That would put this document ${amount} ${unit} over its limit. ${nextStep}`,
+		description: `That would put this ${noun} ${amount} ${unit} over its limit. ${nextStep}`,
 	};
 }
+
+/**
+ * The editor of each kind of file members edit live, which holds the schema
+ * of the kind of the file it is given. A kind members come to edit live is a
+ * type error here until it has one.
+ */
+const LIVE_EDITORS: Record<LiveFileKind, ComponentType<ComponentProps<typeof LiveDeck>>> = {
+	markdown: LiveDocument,
+	slides: LiveDeck,
+};

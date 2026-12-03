@@ -1,12 +1,12 @@
 import { Popover } from "@base-ui/react/popover";
 import {
 	type FileAuthor,
+	isEditedLive,
 	isMessageFile,
 	type ListedFile,
 	type ListedFileVersion,
 	type ListedMessageFile,
 	type ListedWrittenFile,
-	MARKDOWN_FILE_KIND,
 	type WrittenFile,
 	type WrittenFileKind,
 } from "@sugabots/contracts";
@@ -22,6 +22,7 @@ import {
 	Maximize2,
 	Minimize2,
 	Paperclip,
+	Play,
 	Trash2,
 } from "lucide-react";
 import { createContext, type ReactNode, Suspense, useContext, useState } from "react";
@@ -69,8 +70,9 @@ import { IconTile } from "@/ui/icon-tile.tsx";
 import { MoreMenu } from "@/ui/more-menu.tsx";
 import { PopoverContent } from "@/ui/popover.tsx";
 import { Tooltip } from "@/ui/tooltip.tsx";
-import { type ExportOption, FileExport } from "./FileExport.tsx";
+import { type ExportOption, FileExport, fileActionClass } from "./FileExport.tsx";
 import { FILE_KINDS, LoadOutsideRunPage } from "./file-kinds.tsx";
+import type { Present } from "./live-editor.tsx";
 import { NewFile } from "./NewFile.tsx";
 
 type Loading = "loading" | "failed";
@@ -119,10 +121,10 @@ export function FilesPage({
 				resourcePermissions(owner).editFiles && (
 					<NewFile
 						compact={Boolean(selectedId)}
-						creating={create.isPending}
-						create={() =>
+						creating={create.isPending ? create.variables.kind : undefined}
+						create={(kind) =>
 							create.mutate(
-								{ kind: MARKDOWN_FILE_KIND },
+								{ kind },
 								{ onSuccess: ({ fileId }) => void navigate({ href: fileHref(owner, fileId) }) },
 							)
 						}
@@ -294,7 +296,7 @@ function FileDirectory({
 	);
 }
 
-/** Written files open in Files. Message attachments open at their download addresses. */
+/** Written files open in the editor. Message attachments open at their download addresses. */
 function ListedFileRow({
 	owner,
 	file,
@@ -474,7 +476,7 @@ export function FileStage({
 				editing={Boolean(
 					member &&
 						summary &&
-						summary.kind === MARKDOWN_FILE_KIND &&
+						isEditedLive(summary) &&
 						(version ?? summary.version) === summary.version,
 				)}
 				canDelete={mayDelete}
@@ -483,8 +485,8 @@ export function FileStage({
 		);
 	}
 	const file = shown.data;
-	// A document's current version opens live with the member's access.
-	if (isCurrentDocument(file)) {
+	// The current version opens live with the member's access. Earlier versions open from storage.
+	if (isEditedLive(file) && file.shownVersion.number === file.version) {
 		if (member === undefined && !sessionError)
 			return <FileStageView {...view} file={file} openingEditor />;
 		if (!member) return <FileStageView {...view} file={file} />;
@@ -503,12 +505,6 @@ export function FileStage({
 	return <FileStageView {...view} file={file} />;
 }
 
-function isCurrentDocument(
-	file: WrittenFile,
-): file is WrittenFile & { kind: typeof MARKDOWN_FILE_KIND } {
-	return file.kind === MARKDOWN_FILE_KIND && file.shownVersion.number === file.version;
-}
-
 function fileAccessDenied(error: unknown) {
 	return (
 		isApiFailure(error) &&
@@ -517,7 +513,8 @@ function fileAccessDenied(error: unknown) {
 }
 
 /*
- * Load the live editor's libraries when a document first opens for editing.
+ * The editors' libraries are a large part of the app that only a file edited
+ * live needs, so they load with the first one opened.
  */
 const LiveFileStage = lazyNamed(
 	() => import("./LiveFileStage.tsx").then(({ LiveFileStage }) => ({ LiveFileStage })),
@@ -538,6 +535,7 @@ function LoadingFileStage({
 	return (
 		<FileStageFrame
 			file={summary}
+			editing={editing}
 			byline={summary && !editing && <FileSkeleton className="my-1 block h-2 w-20" />}
 			primaryAction={
 				editing ? (
@@ -611,6 +609,8 @@ export interface LiveEditingView {
 	status: ReactNode;
 	/** Reads accepted text on download, or reports an unreadable file and returns no text. Unavailable during recovery. */
 	readForExport: (() => string | undefined) | undefined;
+	/** Presents the deck once its editor is ready. */
+	present?: Present;
 }
 
 /** The file each kind is kept as, as an export says it. */
@@ -668,6 +668,8 @@ export function FileStageView({
 	return (
 		<FileStageFrame
 			file={file}
+			editing={editing}
+			present={live?.present}
 			exportMenu={<FileExport exports={exports} />}
 			byline={
 				editing ? undefined : (
@@ -764,18 +766,22 @@ export function FileStageView({
 
 function FileStageFrame({
 	file,
+	editing,
 	byline,
 	note,
 	primaryAction,
+	present,
 	exportMenu,
 	more,
 	onClose,
 	children,
 }: {
 	file: ListedWrittenFile | undefined;
+	editing: boolean;
 	byline?: ReactNode;
 	note?: ReactNode;
 	primaryAction: ReactNode;
+	present?: Present;
 	exportMenu: ReactNode;
 	more: ReactNode;
 	onClose: CloseStage;
@@ -785,6 +791,7 @@ function FileStageFrame({
 	const [fullScreen, setFullScreen] = useState(false);
 	const desktop = useMediaQuery(SIDE_BY_SIDE);
 	const Icon = file && FILE_KINDS[file.kind].Icon;
+	const showPresent = editing && file?.kind === "slides";
 	const expandLabel = fullScreen ? "Exit full screen" : "Full screen";
 	const ExpandIcon = fullScreen ? Minimize2 : Maximize2;
 	const title = file?.title ?? (
@@ -805,6 +812,7 @@ function FileStageFrame({
 			toolbar={
 				<>
 					{primaryAction}
+					{showPresent && <PresentButton onClick={present} />}
 					{exportMenu}
 					<span
 						aria-hidden
@@ -828,6 +836,20 @@ function FileStageFrame({
 		>
 			{children}
 		</Stage>
+	);
+}
+
+function PresentButton({ onClick }: { onClick?: Present }) {
+	return (
+		<button
+			type="button"
+			disabled={!onClick}
+			onClick={onClick}
+			className={cn(fileActionClass, "enabled:hover:bg-hover disabled:text-disabled-foreground")}
+		>
+			<Play aria-hidden size={13} className="fill-current" />
+			Present
+		</button>
 	);
 }
 

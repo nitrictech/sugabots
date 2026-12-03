@@ -41,6 +41,7 @@ import { growthDesk } from "@/shell/story-fixtures.test-support.ts";
 import { storyMember, storyWorkspace } from "@/story-app.test-support.tsx";
 import { TooltipProvider } from "@/ui/tooltip.tsx";
 import { FileStage } from "./Files.tsx";
+import { LiveDeck } from "./LiveDeck.tsx";
 import { LiveDocument } from "./LiveDocument.tsx";
 import { LiveFileStage } from "./LiveFileStage.tsx";
 import { type Editing, useJoinedDocument } from "./live-editor.tsx";
@@ -68,6 +69,8 @@ vi.mock("@/lib/api-url.ts", () => ({ apiBaseUrl: `${origin}/api` }));
 const FILE_ID = "0199a3a0-0000-7000-8000-000000000002";
 /** A document the stand-in API refuses to let the member edit (see the stand-in). */
 const FORBIDDEN_FILE_ID = "0199a3a0-0000-7000-8000-0000000000f0";
+/** Files the stand-in API holds as decks (see the stand-in); it holds every other as a markdown file. */
+const DECK_ID = "0199a3a0-0000-7000-8000-0000000000d1";
 const DECK_OPENED_AS_DOCUMENT_ID = "0199a3a0-0000-7000-8000-0000000000d2";
 
 const CHAT_ID = "0199a3a0-0000-7000-8000-0000000000c1";
@@ -238,6 +241,115 @@ describe("a document being edited live", () => {
 });
 
 const ignore = () => {};
+
+/** The editor on `fileId`'s deck, as the stage holds it once it has joined the deck's live document. */
+function LiveDeckOn({ fileId }: { fileId: string }) {
+	const joined = useJoinedDocument({ id: fileId, kind: "slides" }, SAM.id, ignore);
+	if (joined?.state !== "open") return null;
+	return (
+		<LiveDeck
+			joined={joined}
+			title="Launch review"
+			as={SAM}
+			onPresent={ignore}
+			presenceSlot={document.body}
+			statusSlot={null}
+		/>
+	);
+}
+
+describe("a deck being edited live", () => {
+	it("explains why a slide cannot be moved in Suggesting and still offers a suggested deletion", async () => {
+		render(
+			<TooltipProvider>
+				<LiveDeckOn fileId={DECK_ID} />
+			</TooltipProvider>,
+		);
+		fireEvent.click(await screen.findByRole("button", { name: "Editing" }));
+		fireEvent.click(await screen.findByRole("menuitem", { name: /^Suggesting/ }));
+		fireEvent.click(screen.getByRole("button", { name: "More for slide 1" }));
+
+		const menu = await screen.findByRole("menu", {
+			description: "Switch to Editing to move slides.",
+		});
+		expect(
+			within(menu).getByRole("menuitem", { name: "Move down" }).getAttribute("aria-disabled"),
+		).toBe("true");
+		expect(
+			within(menu).getByRole("menuitem", { name: "Delete slide" }).hasAttribute("aria-disabled"),
+		).toBe(false);
+	});
+
+	it("keeps an open thumbnail menu with its slide when another member inserts a slide before it", async () => {
+		const fileId = "0199a3a0-0000-7000-8000-0000000000d0";
+		const { result } = renderHook(() =>
+			useJoinedDocument({ id: fileId, kind: "slides" }, "kim", ignore),
+		);
+		render(
+			<TooltipProvider>
+				<LiveDeckOn fileId={fileId} />
+			</TooltipProvider>,
+		);
+		const strip = within(await screen.findByRole("navigation", { name: "Slides" }));
+		fireEvent.click(await strip.findByRole("button", { name: "More for slide 2" }));
+		await screen.findByRole("menuitem", { name: "Delete slide" });
+
+		await waitFor(() => expect(result.current?.state).toBe("open"));
+		const slides = result.current?.provider.document.getXmlFragment(LIVE_DOCUMENT_CONTENT);
+		const first = slides?.get(0);
+		if (!slides || !(first instanceof XmlElement)) throw new Error("No slide to copy");
+		act(() => slides.insert(0, [first.clone()]));
+		await strip.findByRole("button", { name: "Slide 3: Goals" });
+		fireEvent.click(screen.getByRole("menuitem", { name: "Delete slide" }));
+
+		await waitFor(() => expect(strip.queryByRole("button", { name: /: Goals$/ })).toBeNull());
+		expect(strip.getAllByRole("button", { name: /: Launch review$/ })).toHaveLength(2);
+
+		fireEvent.click(strip.getByRole("button", { name: "More for slide 2" }));
+		await screen.findByRole("menuitem", { name: "Delete slide" });
+		await waitFor(() => expect(slides.length).toBe(2));
+		act(() => slides.delete(1, 1));
+		await waitFor(() =>
+			expect(screen.queryByRole("menuitem", { name: "Delete slide" })).toBeNull(),
+		);
+		expect(strip.getByRole("button", { name: "Slide 1: Launch review" })).toBeDefined();
+	});
+
+	it("lets a viewer page through live slides without editing them", async () => {
+		render(
+			<TooltipProvider>
+				<LiveDeckOn fileId="0199a3a0-0000-7000-8000-0000000000d3" />
+			</TooltipProvider>,
+		);
+		const slide = await screen.findByRole("region", { name: "Current slide" });
+		expect(screen.getByLabelText("Launch review").getAttribute("contenteditable")).toBe("false");
+		expect(screen.queryByRole("button", { name: "Add text box" })).toBeNull();
+		expect(screen.queryByRole("button", { name: "New slide" })).toBeNull();
+		fireEvent.click(within(slide).getByRole("button", { name: "Next slide" }));
+		expect(await within(slide).findByRole("heading", { name: "Goals" })).toBeDefined();
+	});
+
+	it("stops and says to reload when the deck holds a block it cannot, deleting nothing", async () => {
+		render(
+			<TooltipProvider>
+				<LiveDeckOn fileId={DECK_ID} />
+			</TooltipProvider>,
+		);
+		const slide = await screen.findByRole("region", { name: "Current slide" });
+		expect(await within(slide).findByRole("heading", { name: "Launch review" })).toBeDefined();
+
+		// Somebody on a newer version of the app adds a block this editor has no node for.
+		api.send({ fileId: DECK_ID, ask: "unknown block" });
+
+		expect(await screen.findByRole("alert")).toHaveProperty(
+			"textContent",
+			expect.stringContaining("Reload to get the latest editor"),
+		);
+		expect(screen.getByLabelText("Launch review").getAttribute("contenteditable")).toBe("false");
+		// Both slides and the block from elsewhere are all still in the deck.
+		expect(await answerTo(DECK_ID, "count blocks")).toEqual({ blocks: 3 });
+	});
+});
 
 describe("the live document stage", () => {
 	const at = "2026-09-18T08:00:00.000Z";

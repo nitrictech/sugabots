@@ -54,7 +54,10 @@ export const PreviewInAChatOnAPhone = meta.story({
 	globals: { viewport: { value: "mobile1" } },
 });
 
-/** The deck's slides at a saved version, including its chart. */
+/**
+ * A deck read, as at an earlier version, which only its current version is
+ * edited at: its slides one under another, each as its editor draws it.
+ */
 export const ReadAtAnEarlierVersion = meta.story({
 	parameters: { layout: "fullscreen" },
 	render: () => (

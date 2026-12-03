@@ -726,6 +726,7 @@ function refusalFor(
 	switch (refused) {
 		case "pendingMove":
 		case "pendingSuggestion":
+		case "slideOrder":
 		case "title":
 			return Effect.fail(new SuggestionBlocked({ reason: refused }));
 		case "unmarkable":

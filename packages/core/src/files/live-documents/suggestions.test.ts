@@ -519,6 +519,56 @@ function expectSettled(after: Node, wanted: string, live: Node) {
 	expect(undone(after).toJSON()).toEqual(live.toJSON());
 }
 
+describe("a bot changing slide order", () => {
+	const goals = GOALS;
+	const members = RISKS.replace("Risks", "Review").replace("None yet", "Members");
+	const launch = members.replace("Members", "Launch");
+	const thanks = RISKS.replace("Risks", "Thanks");
+	const original = deck(goals + members + launch + thanks);
+	const withoutGoals = members + launch + thanks;
+	const withTwoGoals = goals + members + launch + goals + thanks;
+	const later = { suggestionId: "s2:bot-id:planner-id:Planner renamed" };
+	const anotherBot = { suggestionId: "s3:bot-id:reviewer-id:Reviewer" };
+	const refused = { outcome: "refused", reason: "slideOrder" };
+
+	it.each([
+		["keeps the moved slide's text", goals],
+		[
+			"changes the moved slide's title and body",
+			goals.replace("Goals", "Review").replace("Ship on Friday", "New date"),
+		],
+	])("refuses a suggested move that %s and allows the direct edit", (_, moved) => {
+		const wanted = members + launch + moved + thanks;
+		expect(changedTo(original, wanted, SUGGESTION)).toMatchObject(refused);
+		expect(changed(original, wanted, "edit").eq(deck(wanted))).toBe(true);
+	});
+
+	it.each([
+		["removes the source first", withoutGoals, withTwoGoals],
+		["copies the source first", withTwoGoals, withoutGoals],
+	])("refuses the other half of a pending move when a bot %s", (_, first, next) => {
+		const pending = suggested(original, first);
+		expectSettled(pending, first, original);
+		const received = synced(pending);
+		for (const as of [later, anotherBot]) {
+			expect(changedTo(received, next, as)).toMatchObject(refused);
+		}
+	});
+
+	it("keeps separate authors' unrelated whole-slide changes independent", () => {
+		const removed = synced(suggested(original, withoutGoals));
+		const newSlide = goals.replace("Goals", "Decisions");
+		const target = goals + members + launch + newSlide + thanks;
+
+		expect(changedTo(removed, target, later)).toMatchObject(refused);
+		const both = changed(removed, target, anotherBot);
+		expect(suggestionIdsIn(both)).toEqual(
+			new Set([SUGGESTION.suggestionId, anotherBot.suggestionId]),
+		);
+		expect(accepted(both).eq(deck(members + launch + newSlide + thanks))).toBe(true);
+	});
+});
+
 describe("a bot's suggestion in a live deck", () => {
 	const live = deck(GOALS + RISKS);
 

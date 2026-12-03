@@ -11,7 +11,7 @@ import {
 import {
 	LIVE_EDITOR_REFUSED_CLOSE_CODE,
 	LIVE_EDITOR_TOO_LARGE_CLOSE_CODE,
-	type MARKDOWN_FILE_KIND,
+	type LiveFileKind,
 } from "@sugabots/contracts";
 import { LiveDocumentApi } from "@sugabots/contracts/http";
 import {
@@ -69,6 +69,15 @@ import {
 import { Tooltip } from "@/ui/tooltip.tsx";
 import type { Range, TextKeys } from "./LiveDocumentBlocks.tsx";
 
+/*
+ * What every live editor has, whatever kind of file it edits: joining the
+ * file's live document, the editor on it with everyone else's carets, who
+ * else is in it, whether what is typed is saved, and how this member's
+ * changes land. A document's editor (`LiveDocument.tsx`) and a deck's
+ * (`LiveDeck.tsx`) are each built from these, with what floats over the text
+ * (`live-editor-overlays.tsx`).
+ */
+
 /** Who the member is to the others in the document. */
 export interface Editing {
 	id: string;
@@ -76,6 +85,9 @@ export interface Editing {
 	email: string;
 	image?: string | null;
 }
+
+/** What the member calls the file being edited, as its notices and menus say it. */
+export type EditedNoun = "document" | "deck";
 
 /**
  * The file a live editor is on, with its kind, whose schema the editor
@@ -85,7 +97,7 @@ export interface Editing {
  */
 export interface LiveFile {
 	id: string;
-	kind: typeof MARKDOWN_FILE_KIND;
+	kind: LiveFileKind;
 }
 
 /**
@@ -215,7 +227,7 @@ export function useJoinedDocument(
 }
 
 /** Reads a complete snapshot or throws. Converting through JSON leaves unreadable nodes intact in the shared document. */
-export function readLiveDocument(document: Doc, kind: LiveFile["kind"]) {
+export function readLiveDocument(document: Doc, kind: LiveFileKind) {
 	const fragment = document.getXmlFragment(LIVE_DOCUMENT_CONTENT);
 	const node = liveDocumentSchema(kind).nodeFromJSON(yXmlFragmentToProsemirrorJSON(fragment));
 	node.check();
@@ -223,7 +235,7 @@ export function readLiveDocument(document: Doc, kind: LiveFile["kind"]) {
 }
 
 /** Captures the local content, including pending suggestions, before its provider is released. */
-function unsavedFileDraft(document: Doc, kind: LiveFile["kind"]) {
+function unsavedFileDraft(document: Doc, kind: LiveFileKind) {
 	try {
 		const node = readLiveDocument(document, kind);
 		const { type, extension } = FILE_KIND_DOWNLOADS[kind];
@@ -384,12 +396,14 @@ export function EditorBar({
 	editor,
 	provider,
 	others,
+	noun,
 	presenceSlot,
 	statusSlot,
 }: {
 	editor: Editor;
 	provider: HocuspocusProvider;
 	others: readonly Other[];
+	noun: EditedNoun;
 	/** Where the faces of the others are drawn: a place outside the page, such as its title bar. */
 	presenceSlot: HTMLElement | null;
 	/** Where it says whether everything typed is saved: a place outside the page, such as after its title. */
@@ -420,7 +434,7 @@ export function EditorBar({
 				createPortal(
 					<>
 						<Others others={others} />
-						{editor.isEditable && <EditingModePicker mode={mode} onChange={setMode} />}
+						{editor.isEditable && <EditingModePicker mode={mode} noun={noun} onChange={setMode} />}
 					</>,
 					presenceSlot,
 				)}
@@ -436,19 +450,21 @@ export function EditorBar({
 /** How a member's own changes land: made at once, or left as suggestions for the others to accept. */
 type EditingMode = "editing" | "suggesting";
 
-const EDITING_MODES: Record<EditingMode, { label: string; description: string; Icon: LucideIcon }> =
-	{
-		editing: {
-			label: "Editing",
-			description: "Change the document directly.",
-			Icon: Pencil,
-		},
-		suggesting: {
-			label: "Suggesting",
-			description: "Your changes wait for someone to accept them.",
-			Icon: PenLine,
-		},
-	};
+const EDITING_MODES: Record<
+	EditingMode,
+	{ label: string; description: (noun: EditedNoun) => string; Icon: LucideIcon }
+> = {
+	editing: {
+		label: "Editing",
+		description: (noun) => `Change the ${noun} directly.`,
+		Icon: Pencil,
+	},
+	suggesting: {
+		label: "Suggesting",
+		description: () => "Your changes wait for someone to accept them.",
+		Icon: PenLine,
+	},
+};
 
 function useEditingMode(editor: Editor) {
 	const suggesting = useEditorState({
@@ -467,9 +483,11 @@ function useEditingMode(editor: Editor) {
 /** Chooses how this member's changes land, beside the faces of who else is here. */
 function EditingModePicker({
 	mode,
+	noun,
 	onChange,
 }: {
 	mode: EditingMode;
+	noun: EditedNoun;
 	onChange: (mode: EditingMode) => void;
 }) {
 	const { label, Icon } = EDITING_MODES[mode];
@@ -496,7 +514,7 @@ function EditingModePicker({
 							<OptionIcon aria-hidden />
 							<span className="flex flex-1 flex-col">
 								{name}
-								<span className="text-muted-foreground text-xs">{description}</span>
+								<span className="text-muted-foreground text-xs">{description(noun)}</span>
 							</span>
 							<Check aria-hidden className={option === mode ? undefined : "invisible"} />
 						</DropdownMenuItem>
@@ -538,12 +556,12 @@ export function Notice({ children }: { children: ReactNode }) {
  * or the API refused this editor as built for another, and how to get one
  * that can.
  */
-export function OutOfDateNotice() {
+export function OutOfDateNotice({ noun }: { noun: EditedNoun }) {
 	return (
 		<Notice>
 			<span className="min-w-0 flex-1">
-				This document has content this tab can't show, so editing here is off. Reload to get the
-				latest editor. Nothing in the document was changed.
+				This {noun} has content this tab can't show, so editing here is off. Reload to get the
+				latest editor. Nothing in the {noun} was changed.
 			</span>
 			<Button size="sm" onClick={() => window.location.reload()}>
 				Reload
@@ -551,6 +569,9 @@ export function OutOfDateNotice() {
 		</Notice>
 	);
 }
+
+/** Starts presenting the deck being edited, from the slide on its stage. */
+export type Present = () => void;
 
 /** Everyone else in the document as a row of faces, each ringed in its caret's colour and named on hover. */
 function Others({ others }: { others: readonly Other[] }) {
@@ -574,7 +595,7 @@ const OTHER_FACE_PX = 22;
  * Someone's face, ringed in their caret's colour and named for assistive
  * technology. It takes a tooltip's trigger props, so it can be one.
  */
-function Face({
+export function Face({
 	participant,
 	size,
 	className,
@@ -599,10 +620,15 @@ function Face({
 }
 
 /** Someone else in the document, by the tab they are in: one member in two windows is two. */
-interface Other {
+export interface Other {
 	clientId: number;
 	participant: LiveDocumentParticipant;
+	/** The slide they have in front of them, in a deck, as their editor says. */
+	slide: number | undefined;
 }
+
+/** The field of a participant's state in which a deck's editor says which slide they are on. */
+export const SLIDE_SHOWN = "slide";
 
 /** Everyone else in the document, bots included. */
 export function useOthers(provider: HocuspocusProvider): Other[] {
@@ -616,9 +642,16 @@ export function useOthers(provider: HocuspocusProvider): Other[] {
 					const participant = Schema.decodeUnknownOption(liveDocumentParticipantSchema)(
 						state[LIVE_DOCUMENT_PARTICIPANT],
 					);
+					const slide: unknown = state[SLIDE_SHOWN];
 					return clientId === awareness.clientID || participant._tag === "None"
 						? []
-						: [{ clientId, participant: participant.value }];
+						: [
+								{
+									clientId,
+									participant: participant.value,
+									slide: typeof slide === "number" ? slide : undefined,
+								},
+							];
 				}),
 			);
 		read();

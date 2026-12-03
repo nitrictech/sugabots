@@ -9,10 +9,12 @@ import {
 import type { DOMSerializer, Node } from "@tiptap/pm/model";
 import { cn } from "cn";
 import { type CSSProperties, memo, useLayoutEffect, useRef } from "react";
+import { boxesOf } from "@/lib/deck.ts";
 import { drawnTextSizeOf, SIZED_BY_THEIR_TEXT, sizeOfText } from "@/lib/slide-text.ts";
 
 /*
- * Draws one slide of a deck, in a preview or the full deck.
+ * A deck's slide drawn read only, as the stage draws it while it is edited:
+ * in the strip of slides, in present mode and wherever a deck is only read.
  * A slide is laid out in its own pixels, 960 across, and drawn scaled as one
  * piece to the width it is given (see the slide styles in `app.css`), so one
  * drawing serves at any size.
@@ -21,15 +23,27 @@ import { drawnTextSizeOf, SIZED_BY_THEIR_TEXT, sizeOfText } from "@/lib/slide-te
 /** The style property, on an element holding a slide, that sets the size its role-sized text is drawn at. */
 const TEXT_STEP_PROPERTY = "--slide-fit";
 
-const SLIDE_PAINT_PROPERTY = "--slide-paint";
+/**
+ * The style property, on an element holding a slide or on the slide itself,
+ * that says the colour its body is painted, when the slide has one of its
+ * own (`backgroundOf`). The slide's own element holds its notes too, so on
+ * the stage its colour is painted on its body alone.
+ */
+export const SLIDE_PAINT_PROPERTY = "--slide-paint";
 
-const SLIDE_SCHEME_ATTRIBUTE = "data-slide-scheme";
+/**
+ * The attribute, on the element holding a slide's body, that says which of
+ * the theme's colour schemes the colours the body doesn't state are taken
+ * from, its text's, its lists' markers' and its tables' rules among them,
+ * for a slide of a colour of its own (`slidePaintOf`).
+ */
+export const SLIDE_SCHEME_ATTRIBUTE = "data-slide-scheme";
 
 /** One of the theme's colour schemes: dark colours on light, or light on dark. */
-type ColorScheme = "light" | "dark";
+export type ColorScheme = "light" | "dark";
 
 /** How a slide of a colour of its own is painted: that colour, and the colour scheme to draw on it, if one is known. */
-interface SlidePaint {
+export interface SlidePaint {
 	color: CssColor;
 	scheme: ColorScheme | undefined;
 }
@@ -38,9 +52,9 @@ interface SlidePaint {
  * How `slide` is painted when it has a colour of its own (`backgroundOf`):
  * that colour, and the light scheme on a light colour or the dark one on a
  * dark colour, whatever the app's theme, so what it says in no colour of its
- * own reads on it.
+ * own reads on it. The stage and every drawing of a slide paint it so.
  */
-function slidePaintOf(slide: Node): SlidePaint | undefined {
+export function slidePaintOf(slide: Node): SlidePaint | undefined {
 	const color = backgroundOf(slide);
 	return color ? { color, scheme: schemeFor(color) } : undefined;
 }
@@ -139,18 +153,20 @@ function holdsTextSizedByStyles(box: Node): boolean {
 
 /**
  * Draws the text of the slide `slide`, whose body is drawn as `body`, inside
- * `holder`, at the largest step at which it fits. Only the boxes holding text the slide styles
+ * `holder`, at the largest step at which it fits. Answers whether it runs
+ * over even at the smallest. Only the boxes holding text the slide styles
  * size are measured, as text of a size of its own is drawn at it wherever it
  * reaches. Nothing about it is stored: each drawing works it out.
  */
-function fitSlideText(holder: HTMLElement, body: HTMLElement, slide: Node): void {
-	const boxes = bodyOf(slide).children;
-	const stepping = boxes.map(holdsTextSizedByStyles);
-	const worded = boxes.map((node) => node.textContent.trim() !== "");
+export function fitSlideText(holder: HTMLElement, body: HTMLElement, slide: Node): boolean {
+	const boxes = boxesOf(slide);
+	const stepping = boxes.map(({ node }) => holdsTextSizedByStyles(node));
+	const worded = boxes.map(({ node }) => node.textContent.trim() !== "");
 	for (const step of SLIDE_TEXT_STEPS) {
 		holder.style.setProperty(TEXT_STEP_PROPERTY, String(step));
-		if (everyBoxFits(body, stepping, worded)) return;
+		if (everyBoxFits(body, stepping, worded)) return false;
 	}
+	return true;
 }
 
 /**
@@ -260,7 +276,7 @@ const overlap = (one: Frame, other: Frame) =>
 /**
  * Draws each line, list and list's item of `body`, the drawn body of
  * `slide`, whose text all has a size of its own at that size
- * (`drawnTextSizeOf`). They are drawn in the order
+ * (`drawnTextSizeOf`), as the stage draws it. They are drawn in the order
  * the slide holds them.
  */
 function sizeByTheirText(body: HTMLElement, slide: Node) {

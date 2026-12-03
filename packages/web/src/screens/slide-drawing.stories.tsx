@@ -1,10 +1,10 @@
 import { liveDocumentExtensions } from "@sugabots/contracts/live-document";
 import { layoutOf } from "@sugabots/contracts/live-slides";
-import type { SlideLayout } from "@sugabots/contracts/slide-layouts";
 import { getSchema } from "@tiptap/core";
 import { DOMSerializer, type Node } from "@tiptap/pm/model";
 import { expect, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
+import { LAYOUT_NAMES } from "@/lib/deck.ts";
 import {
 	at,
 	BOTS,
@@ -62,22 +62,12 @@ const meta = preview.meta({
 	tags: ["ai-generated"],
 });
 
-const LAYOUT_NAMES: Record<SlideLayout, string> = {
-	title: "Title",
-	bullets: "Title and bullets",
-	columns: "Two columns",
-	image: "Image and text",
-	section: "Section break",
-	quote: "Quote",
-	table: "Table",
-	blank: "Blank",
-};
-
 const EVERY_LAYOUT_SLIDES = EVERY_LAYOUT.map(slideOf);
 
 /**
  * A slide of each layout, its boxes where the layout places them, as a deck
- * a bot writes is drawn in Files.
+ * a bot writes is drawn in the strip of slides, in present mode and wherever
+ * the deck is only read.
  */
 export const EveryLayout = meta.story({
 	render: () => (
@@ -152,7 +142,7 @@ export const ColumnDeleted = meta.story({
 		});
 		const slide = within(figure);
 		await expect(slide.queryByRole("heading", { name: "Members" })).toBeNull();
-		await expect(slide.queryByText("Read the deck together")).toBeNull();
+		await expect(slide.queryByText("Type in the deck together")).toBeNull();
 		const rightColumn = slide.getByRole("heading", { name: "Bots" });
 		await expect(rightColumn).toBeVisible();
 		const drawn = figure.getBoundingClientRect();
@@ -196,7 +186,7 @@ export const TextRunsPastItsBox = meta.story({
 		const figure = canvas.getByRole("figure", {
 			name: "Members and bots, its left column too short",
 		});
-		const lastLine = within(figure).getByText("Open the deck in Files");
+		const lastLine = within(figure).getByText("Present from any slide");
 		await waitFor(() =>
 			expect(lastLine.getBoundingClientRect().bottom).toBeGreaterThan(
 				drawnBoxOf(lastLine).getBoundingClientRect().bottom,
@@ -224,7 +214,7 @@ export const TextSteppedDownToFit = meta.story({
 			name: "Members and bots, its columns one over the other",
 		});
 		const slide = within(figure);
-		const lastLine = slide.getByText("Open the deck in Files");
+		const lastLine = slide.getByText("Present from any slide");
 		const boxBelow = drawnBoxOf(slide.getByRole("heading", { name: "Bots" }));
 		await waitFor(() => expect(Number(textStepOf(figure))).toBeLessThan(1));
 		await expect(lastLine.getBoundingClientRect().bottom).toBeLessThanOrEqual(

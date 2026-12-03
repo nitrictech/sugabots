@@ -1,6 +1,12 @@
 import { deckFromHtml } from "@sugabots/contracts/deck-html";
 import { fileImageAddress, fileImageIds } from "@sugabots/contracts/http";
+import {
+	SUGGESTED_DELETION,
+	SUGGESTED_INSERTION,
+	suggestionId,
+} from "@sugabots/contracts/live-document";
 import type { Node } from "@tiptap/pm/model";
+import { Transform } from "@tiptap/pm/transform";
 import { HttpResponse, http } from "msw";
 import { fileImageSource } from "@/lib/files.ts";
 
@@ -20,7 +26,7 @@ const CHART_SVG =
 	'<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300"><rect width="400" height="300" fill="#eef2ff"/><rect x="40" y="44" width="60" height="216" rx="6" fill="#2563eb"/><rect x="125" y="109" width="60" height="151" rx="6" fill="#2563eb"/><rect x="210" y="186" width="60" height="74" rx="6" fill="#2563eb"/><rect x="295" y="228" width="60" height="32" rx="6" fill="#2563eb"/></svg>';
 
 /** The chart the deck keeps, written into the page as an image. */
-const CHART_IMAGE = `data:image/svg+xml,${encodeURIComponent(CHART_SVG)}`;
+export const CHART_IMAGE = `data:image/svg+xml,${encodeURIComponent(CHART_SVG)}`;
 
 /** Where a drawing in a story loads the deck's images from: the chart, the only image it keeps. */
 export const storyImageSource = (): string => CHART_IMAGE;
@@ -76,7 +82,7 @@ export const GOALS = slideHtml(
 	"Kim owns the discovery calls. Ask for help early.",
 );
 
-const MEMBERS = `<h3>Members</h3>${list("Read the deck together", "Browse earlier versions", "Open the deck in Files")}`;
+const MEMBERS = `<h3>Members</h3>${list("Type in the deck together", "Accept or undo suggestions", "Present from any slide")}`;
 export const BOTS = `<h3>Bots</h3>${list("Suggest edits when asked", "Draft new slides", "Read the speaker's notes")}`;
 
 /** The slide of two columns, its boxes at `frames` when given, in order, and where its layout places them otherwise. */
@@ -134,7 +140,32 @@ export const EVERY_LAYOUT = [
 const readHtml = new DOMParser();
 
 /** The deck `html`, a deck's HTML, says. */
-const deckOf = (html: string): Node => deckFromHtml(html, readHtml);
+export const deckOf = (html: string): Node => deckFromHtml(html, readHtml);
 
 /** The one slide `html`, a deck's HTML, says. */
 export const slideOf = (html: string): Node => deckOf(html).child(0);
+
+/**
+ * `deck` with what Growth Desk suggested: the
+ * first `before` in it replaced with `after`, waiting for a member to accept
+ * or undo it.
+ */
+export function withBotSuggestion(deck: Node, before: string, after: string): Node {
+	let from = -1;
+	deck.descendants((node, position) => {
+		const at = node.isText ? (node.text ?? "").indexOf(before) : -1;
+		if (from === -1 && at !== -1) from = position + at;
+		return from === -1;
+	});
+	if (from === -1) throw new Error(`The deck has no "${before}" to suggest a change to`);
+	const { schema } = deck.type;
+	const id = suggestionId("s1", {
+		kind: "bot",
+		botId: "0199a3a0-0000-7000-8000-000000000001",
+		name: "Growth Desk",
+	});
+	const to = from + before.length;
+	return new Transform(deck)
+		.addMark(from, to, schema.mark(SUGGESTED_DELETION, { id }))
+		.insert(to, schema.text(after, [schema.mark(SUGGESTED_INSERTION, { id })])).doc;
+}

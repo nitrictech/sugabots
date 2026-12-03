@@ -1,6 +1,7 @@
 import {
 	applySuggestions,
 	suggestChanges,
+	suggestChangesKey,
 	withSuggestChanges,
 } from "@handlewithcare/prosemirror-suggest-changes";
 import type { CurrentUser } from "@sugabots/contracts";
@@ -37,20 +38,35 @@ import { v4 as uuidv4 } from "uuid";
  * so copied suggestions use the same wording in plain text and HTML.
  */
 export function suggestingAs(currentMember: () => Pick<CurrentUser, "id" | "name">) {
-	const newId = () => {
+	const newSuggestionId = () => {
 		const { id, name } = currentMember();
 		return suggestionId(uuidv4(), { kind: "member", memberId: id, name });
 	};
 	return Extension.create({
 		name: "suggesting",
 		dispatchTransaction({ transaction, next }) {
-			withSuggestChanges(next, newId).call(this.editor.view, transaction);
+			let groupId: string | undefined;
+			const idForStep =
+				transaction.getMeta(GROUP_SUGGESTION_STEPS) === true
+					? () => (groupId ??= newSuggestionId())
+					: newSuggestionId;
+			withSuggestChanges(next, idForStep).call(this.editor.view, transaction);
 		},
 		addProseMirrorPlugins() {
 			return [suggestChanges(), nodeSuggestionsInStep, acceptedOnTheClipboard(this.editor.schema)];
 		},
 	});
 }
+
+const GROUP_SUGGESTION_STEPS = "groupSuggestionSteps";
+
+/** Marks the steps of `transaction` for acceptance or rejection together in Suggesting mode. */
+export const asOneSuggestion = (transaction: Transaction): Transaction =>
+	transaction.setMeta(GROUP_SUGGESTION_STEPS, true);
+
+/** Marks an edit to apply immediately, including while the member is suggesting. */
+export const madeAsItIs = (transaction: Transaction): Transaction =>
+	transaction.setMeta(suggestChangesKey, { skip: true });
 
 /** Tiptap's default serializer would put removed words back when the clipboard's plain text is empty. */
 export const SUGGESTING_CORE_EXTENSIONS = { clipboardTextSerializer: false } as const;

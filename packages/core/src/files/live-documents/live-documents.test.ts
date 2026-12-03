@@ -1299,6 +1299,34 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			kim.destroy();
 		});
 
+		it("refuses a requested slide reorder before the bot adds any suggestion to the live deck", async () => {
+			const goals = slideOf("bullets", ["title", "<h2>Goals</h2>"]);
+			const members = slideOf("bullets", ["title", "<h2>Members</h2>"]);
+			const launch = slideOf("bullets", ["title", "<h2>Launch</h2>"]);
+			const thanks = slideOf("bullets", ["title", "<h2>Thanks</h2>"]);
+			const made = await seedDeck(deckOf(goals, members, launch, thanks));
+			const kim = await kimJoinsDeck(made.id);
+			await askFromInside(kim, triggerMessageId);
+			const current = await botReads(made.id);
+			const before = kim.document.getXmlFragment("default").toString();
+			const reorder = await allowedChange("files.write", {
+				fileId: made.id,
+				baseVersion: current.version,
+				baseRevision: current.revision,
+				content: deckOf(members, launch, goals, thanks),
+			});
+
+			await expect(reorder()).rejects.toMatchObject({
+				_tag: "SuggestionBlocked",
+				reason: "slideOrder",
+			});
+			expect(await botReads(made.id)).toEqual(current);
+			kim.destroy();
+			const reopened = await kimJoinsDeck(made.id);
+			expect(reopened.document.getXmlFragment("default").toString()).toBe(before);
+			reopened.destroy();
+		});
+
 		it("suggests colouring a slide a bot was asked to from inside the deck, with the words it changes there, as one suggestion every editor sees", async () => {
 			const made = await seedDeck(SIX_SLIDES);
 			const kim = await kimJoinsDeck(made.id);
