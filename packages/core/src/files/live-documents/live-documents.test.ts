@@ -263,6 +263,22 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 	/** Kim's deck editor in the deck's live document, from the process's live documents. */
 	const kimJoinsDeck = (fileId: string) => kimJoins(fileId, registry.liveDocuments, DECK_EDITOR);
 
+	/** Reject subsequent writes to this file, including updates to a row that already exists. */
+	const withSavesRefused = async (fileId: string, check: () => Promise<void>) => {
+		await onDatabase((db) =>
+			db.execute(
+				sql`alter table file_live_state add constraint refuse_test_save check (file_id <> ${fileId}::uuid) not valid`.inlineParams(),
+			),
+		);
+		try {
+			await check();
+		} finally {
+			await onDatabase((db) =>
+				db.execute(sql`alter table file_live_state drop constraint refuse_test_save`),
+			);
+		}
+	};
+
 	/** A posted edit request for a turn already seeded in this file's chat. */
 	const askFromInside = async (editor: HocuspocusProvider, messageId: string) => {
 		const instruction = "Move it to Monday";
@@ -1010,23 +1026,10 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			oldText: "Original",
 			newText: "Revised",
 		});
-		await onDatabase((db) =>
-			db.execute(
-				sql.raw(
-					"alter table file_live_state add constraint refuse_test_save check (file_id <> '" +
-						made.id +
-						"'::uuid) not valid",
-				),
-			),
-		);
-		try {
+		await withSavesRefused(made.id, async () => {
 			await expect(write()).rejects.toThrow();
 			expect((await filesAs(editorId).versions(made.id)).length).toBe(1);
-		} finally {
-			await onDatabase((db) =>
-				db.execute(sql.raw("alter table file_live_state drop constraint refuse_test_save")),
-			);
-		}
+		});
 		const kim = await kimJoins(made.id);
 		expect(textOf(kim.document)).toBe("Original");
 		const receipt = await write();
@@ -1529,6 +1532,37 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			},
 			{ what: "deck", made: () => seedDeck(SIX_SLIDES), text: SIX_SLIDES, builtFor: DECK_EDITOR },
 		];
+
+		it("saves an unloaded file on shutdown even when another file still cannot be saved", async () => {
+			const running = Scope.makeUnsafe();
+			const live = await liveDocumentsIn(running);
+			const openFile = await seed("Still open");
+			const retryFile = await seed("Draft");
+			const openEditor = await kimJoins(openFile.id, live);
+			onTestFinished(() => openEditor.destroy());
+			const leavingEditor = await kimJoins(retryFile.id, live);
+			await withSavesRefused(retryFile.id, async () => {
+				const storeErrors = vi.spyOn(console, "error").mockImplementation(() => {});
+				try {
+					firstTextOf(leavingEditor.document.getXmlFragment("default")).insert(5, " recovered");
+					await reachedServer(leavingEditor);
+					await until(() =>
+						storeErrors.mock.calls.some(([message]) =>
+							String(message).includes("Caught error during storeDocumentHooks"),
+						),
+					);
+				} finally {
+					leavingEditor.destroy();
+					storeErrors.mockRestore();
+				}
+			});
+
+			expect(await textIn(await liveDocumentsIn(), retryFile.id)).toBe("Draft");
+			await withSavesRefused(openFile.id, async () => {
+				await expect(Effect.runPromise(Scope.close(running, Exit.void))).rejects.toThrow();
+				expect(await textIn(await liveDocumentsIn(), retryFile.id)).toBe("Draft recovered");
+			});
+		});
 
 		it.each(unchangedFiles)(
 			"gives an editor that kept a $what nobody changed the same one back after the server restarts, not a second copy",

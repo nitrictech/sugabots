@@ -8,7 +8,9 @@ import type { DeckUnreadable } from "@sugabots/contracts/errors/files";
 import {
 	isSuggestionMark,
 	NODE_SUGGESTION,
+	SUGGESTED_DELETION,
 	SUGGESTED_INSERTION,
+	SUGGESTED_MODIFICATION,
 	type SuggestionBy,
 	suggestionBy,
 	suggestionsAsAttributes,
@@ -65,10 +67,11 @@ export type TextRefused = "saysNothing" | DeckUnreadable;
 /**
  * Why a bot's change is refused, none of it made: it was to be a
  * suggestion, and it changes text that can't carry a suggestion's marks, as
- * a code block's can't (`unmarkable`); moving a block could lose a pending
- * suggestion (`pendingMove`); or the text can't be what the document reads as (see `TextRefused`).
+ * inline code and code blocks can't (`unmarkable`); a change overlaps a pending
+ * suggestion (`pendingSuggestion`) or a move can't preserve it (`pendingMove`);
+ * or the text can't be what the document reads as (see `TextRefused`).
  */
-export type Refused = "unmarkable" | "pendingMove" | TextRefused;
+export type Refused = "unmarkable" | "pendingMove" | "pendingSuggestion" | TextRefused;
 
 /**
  * What a bot's change did to a live document: `made`, the document after
@@ -110,62 +113,111 @@ export function changedTo(live: Node, wanted: string, as: ChangeAs): Change {
 	if (!findDifferences(before, target, 0, found, as === "edit" ? "apart" : "withWords", pending)) {
 		return { outcome: "refused", reason: "pendingMove" };
 	}
-	// An attribute the live node has already, as one an earlier suggestion of the same change gave it, is left as it is.
-	const attributes = found.attributes.filter(
-		({ at, name, value }) => !isDeepStrictEqual(base.nodeAt(inLive.map(at, 1))?.attrs[name], value),
+	const attributes = found.attributes.map((change) => ({
+		...change,
+		at: inLive.map(change.at, 1),
+	}));
+	const author = as === "edit" ? undefined : suggestionBy(as.suggestionId);
+	const replacements = found.replacements.map(({ from, to, slice }) => {
+		const start = inLive.map(from, 1);
+		const end = Math.max(start, inLive.map(to, -1));
+		const [reachFrom, reachTo] = author ? overInsertionsBy(base, start, end, author) : [start, end];
+		return { from: reachFrom, to: reachTo, slice };
+	});
+	const restyles = found.restyles.map(({ from, to, style }) => ({
+		from: inLive.map(from, -1),
+		to: inLive.map(to, 1),
+		style,
+	}));
+	if (as !== "edit" && found.unmarkable) return { outcome: "refused", reason: "unmarkable" };
+	if (pending && overlapsPendingSuggestion(base, replacements, attributes, restyles, author)) {
+		return { outcome: "refused", reason: "pendingSuggestion" };
+	}
+	const changedAttributes = attributes.filter(
+		({ at, name, value }) => !isDeepStrictEqual(base.nodeAt(at)?.attrs[name], value),
 	);
-	const { replacements, restyles } = found;
-	if (replacements.length === 0 && attributes.length === 0 && restyles.length === 0) {
+	if (replacements.length === 0 && changedAttributes.length === 0 && restyles.length === 0) {
 		return moved ? { outcome: "made", document: moved } : { outcome: "unchanged" };
 	}
-	if (as !== "edit" && found.unmarkable) return { outcome: "refused", reason: "unmarkable" };
 	if (as === "edit") {
 		const change = new Transform(base);
-		for (const { at, name, value } of attributes) {
-			change.setNodeAttribute(inLive.map(at, 1), name, value);
+		for (const { at, name, value } of changedAttributes) {
+			change.setNodeAttribute(at, name, value);
 		}
-		for (const restyle of restyles) setTextStyle(change, restyle, inLive);
-		replaceEach(change, replacements, inLive, undefined);
+		for (const restyle of restyles) setTextStyle(change, restyle);
+		replaceEach(change, replacements);
 		return { outcome: "made", document: change.doc };
 	}
 	const off = EditorState.create({ doc: base, plugins: [suggestChanges()] });
 	const state = off.apply(off.tr.setMeta(suggestChangesKey, { enabled: true }));
 	const change = state.tr;
 	// First, as changing an attribute moves nothing still to be changed.
-	for (const { at, name, value } of attributes) {
-		change.setNodeAttribute(inLive.map(at, 1), name, value);
+	for (const { at, name, value } of changedAttributes) {
+		change.setNodeAttribute(at, name, value);
 	}
-	replaceEach(change, replacements, inLive, suggestionBy(as.suggestionId));
+	replaceEach(change, replacements);
 	const suggestion = transformToSuggestionTransaction(change, state, () => as.suggestionId, false);
 	return { outcome: "suggested", document: suggestion.doc };
 }
 
 /**
- * Makes each replacement in `change`, found in the live document by
- * `inLive`, from the end, so that a replacement never moves the places still
- * to be replaced. A replacement stops short of what somebody proposes adding
- * at either edge, which is theirs to settle; but when it is a suggestion of
- * `author`'s, it takes in what they propose adding there already, so a
- * suggestion of theirs made again replaces the one waiting rather than
- * adding beside it.
+ * Checks the live ranges before applying any part of the bot's change. A
+ * structural suggestion may remove its entire subtree when settled. An
+ * attribute suggestion owns only that attribute, so editing words in a box
+ * with a proposed fill is safe.
  */
-function replaceEach(
-	change: Transform,
+function overlapsPendingSuggestion(
+	document: Node,
 	replacements: readonly Replacement[],
-	inLive: Mappable,
+	attributes: readonly AttributeChange[],
+	restyles: readonly Restyle[],
 	author: SuggestionBy | undefined,
-): void {
-	for (const { from, to, slice } of replacements.toReversed()) {
-		const start = inLive.map(from, 1);
-		const end = Math.max(start, inLive.map(to, -1));
-		const [reachFrom, reachTo] = author
-			? overInsertionsBy(change.doc, start, end, author)
-			: [start, end];
-		change.replace(reachFrom, reachTo, slice);
+): boolean {
+	// A matched sibling move reinserts the very same live node, including its suggestions.
+	const carried = new Set(replacements.flatMap(({ slice }) => slice.content.content));
+	function touches(
+		from: number,
+		to: number,
+		conflicts: (mark: Mark, node: Node, at: number) => boolean,
+	): boolean {
+		let overlap = false;
+		document.nodesBetween(from, to, (node, at) => {
+			if (overlap || carried.has(node)) return false;
+			overlap = node.marks.some((mark) => isSuggestionMark(mark) && conflicts(mark, node, at));
+			return !overlap;
+		});
+		return overlap;
 	}
+	const attributeMark = (mark: Mark) =>
+		mark.type.name === SUGGESTED_MODIFICATION && mark.attrs.type === "attr";
+	return (
+		replacements.some(({ from, to }) =>
+			touches(from, to, (mark, node, at) => {
+				const wholeNode = from <= at && at + node.nodeSize <= to;
+				if (attributeMark(mark)) return wholeNode;
+				return !(sameBot(mark, author) && (node.isInline || wholeNode));
+			}),
+		) ||
+		attributes.some(({ at, name, value }) =>
+			touches(at, at + 1, (mark, node, pos) => {
+				if (!attributeMark(mark)) return true;
+				if (pos !== at || mark.attrs.attrName !== name) return false;
+				// The same bot can repeat its own proposal. Another author's value still awaits review.
+				return !(sameBot(mark, author) && isDeepStrictEqual(node.attrs[name], value));
+			}),
+		) ||
+		restyles.some(({ from, to }) =>
+			touches(from, to, (mark, node) => node.isBlock && !attributeMark(mark)),
+		)
+	);
 }
 
-/** `start` and `end`, in `document`, moved out over what `author` proposes adding at either side of them. */
+/** Apply from the end so each replacement keeps its coordinates in the original document. */
+function replaceEach(change: Transform, replacements: readonly Replacement[]): void {
+	for (const { from, to, slice } of replacements.toReversed()) change.replace(from, to, slice);
+}
+
+/** Include the same bot's earlier insertion at either edge so its next suggestion can replace it. */
 function overInsertionsBy(
 	document: Node,
 	start: number,
@@ -187,24 +239,22 @@ function overInsertionsBy(
 
 /** Whether `node` is proposed for adding, in a suggestion of `author`'s. */
 const isInsertionBy = (node: Node, author: SuggestionBy) =>
-	node.marks.some((mark) => {
-		if (mark.type.name !== SUGGESTED_INSERTION) return false;
-		const by = suggestionBy(mark.attrs.id);
-		return by?.kind === "bot" && author.kind === "bot" && by.botId === author.botId;
-	});
+	node.marks.some((mark) => mark.type.name === SUGGESTED_INSERTION && sameBot(mark, author));
+
+function sameBot(mark: Mark, author: SuggestionBy | undefined): boolean {
+	const by = suggestionBy(mark.attrs.id);
+	return by?.kind === "bot" && author?.kind === "bot" && by.botId === author.botId;
+}
 
 /**
- * Gives the stretch of text `restyle` says, found in the live document by
- * `inLive`, the text style it says, and what somebody proposes adding at
- * either edge of it too, so that the line reads in one style however that is
- * settled.
+ * Restyles the live range, including pending words, so the line keeps its
+ * style whether those words are accepted or undone.
  */
-function setTextStyle(change: Transform, { from, to, style }: Restyle, inLive: Mappable): void {
-	const [start, end] = [inLive.map(from, -1), inLive.map(to, 1)];
+function setTextStyle(change: Transform, { from, to, style }: Restyle): void {
 	const textStyle = change.doc.type.schema.marks[TEXT_STYLE];
-	if (!textStyle || end <= start) return;
-	change.removeMark(start, end, textStyle);
-	if (style) change.addMark(start, end, style);
+	if (!textStyle || to <= from) return;
+	change.removeMark(from, to, textStyle);
+	if (style) change.addMark(from, to, style);
 }
 
 /**
@@ -427,7 +477,7 @@ function changedRuns(steps: readonly Step[], runOf: readonly number[]): Set<numb
  */
 const plain = (revert: Transaction) => suggestionsAsAttributes(revert.doc);
 
-/** A stretch of the document without its suggestions, and what goes in its place. */
+/** A stretch of the document and what goes in its place. */
 interface Replacement {
 	from: number;
 	to: number;
@@ -441,7 +491,7 @@ interface AttributeChange {
 	value: unknown;
 }
 
-/** A stretch of a line of the document without its suggestions, and the text style to give it: none to take its style away. */
+/** A stretch of a line and the text style to give it. An absent style removes the current one. */
 interface Restyle {
 	from: number;
 	to: number;
@@ -562,7 +612,11 @@ function findDifferences(
 				to: run.to,
 				slice: new Slice(Fragment.fromArray(run.added), 0, 0),
 			});
-			if (run.added.some((node) => !canHoldSuggestions(node))) found.unmarkable = true;
+			if (
+				styles === "withWords" &&
+				run.added.some((node) => !canHoldMark(node, SUGGESTED_INSERTION))
+			)
+				found.unmarkable = true;
 		}
 		run = undefined;
 	};
@@ -717,7 +771,12 @@ function findTextDifference(
 		to: start + was.length - sameAtEnd,
 		slice: new Slice(after.content.cut(same, becomes.length - sameAtEnd), 0, 0),
 	});
-	if (!canHoldSuggestions(before)) found.unmarkable = true;
+	if (
+		styles === "withWords" &&
+		(!canHoldMark(before.cut(same, was.length - sameAtEnd), SUGGESTED_DELETION) ||
+			!canHoldMark(after.cut(same, becomes.length - sameAtEnd), SUGGESTED_INSERTION))
+	)
+		found.unmarkable = true;
 }
 
 /**
@@ -818,13 +877,21 @@ function restylesOf(
 const sameStyle = (one: Mark | undefined, other: Mark | undefined) =>
 	one === undefined || other === undefined ? one === other : one.eq(other);
 
-/** Whether every line of text in the node can carry a suggestion's marks, which a code block's can't. */
-function canHoldSuggestions(node: Node): boolean {
-	const insertion = node.type.schema.marks[SUGGESTED_INSERTION];
-	if (!insertion) return false;
+/** Checks both the textblock's schema and any inline marks which exclude the suggestion mark. */
+function canHoldMark(
+	node: Node,
+	name: typeof SUGGESTED_INSERTION | typeof SUGGESTED_DELETION,
+): boolean {
+	const mark = node.type.schema.marks[name];
+	if (!mark) return false;
 	let markable = true;
 	const check = (candidate: Node) => {
-		if (candidate.isTextblock && !candidate.type.allowsMarkType(insertion)) markable = false;
+		if (
+			(candidate.isTextblock && !candidate.type.allowsMarkType(mark)) ||
+			candidate.marks.some((existing) => existing.type.excludes(mark))
+		)
+			markable = false;
+		return markable;
 	};
 	check(node);
 	node.descendants(check);

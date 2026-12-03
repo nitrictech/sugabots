@@ -1,4 +1,10 @@
-import { applySuggestions, revertSuggestions } from "@handlewithcare/prosemirror-suggest-changes";
+import {
+	applySuggestions,
+	revertSuggestions,
+	suggestChanges,
+	suggestChangesKey,
+	transformToSuggestionTransaction,
+} from "@handlewithcare/prosemirror-suggest-changes";
 import { MARKDOWN_FILE_KIND } from "@sugabots/contracts";
 import { deckFromHtml } from "@sugabots/contracts/deck-html";
 import {
@@ -16,8 +22,10 @@ import {
 	withoutSuggestions,
 } from "@sugabots/contracts/live-document-text";
 import { bodyOf, boxAttributesOf } from "@sugabots/contracts/live-slides";
+import { lift, wrapIn } from "@tiptap/pm/commands";
 import type { Node } from "@tiptap/pm/model";
-import { EditorState } from "@tiptap/pm/state";
+import { wrapInList } from "@tiptap/pm/schema-list";
+import { type Command, EditorState } from "@tiptap/pm/state";
 import { prosemirrorToYXmlFragment, yXmlFragmentToProseMirrorRootNode } from "@tiptap/y-tiptap";
 import { describe, expect, it } from "vitest";
 import { Doc } from "yjs";
@@ -95,6 +103,18 @@ const MADE_OR_SUGGESTED: [string, ChangeAs][] = [
 	["made", "edit"],
 	["suggested", { suggestionId: "s1:bot-id:planner-id:Planner" }],
 ];
+
+/** Applies a member's editor command in Suggesting mode, including its exact selection boundaries. */
+function memberSuggests(markdown: string, command: Command): Node {
+	const off = EditorState.create({ doc: document(markdown), plugins: [suggestChanges()] });
+	const on = off.apply(off.tr.setMeta(suggestChangesKey, { enabled: true }));
+	let pending: Node | undefined;
+	command(on, (tr) => {
+		pending = transformToSuggestionTransaction(tr, on, () => "s0:member-id:kim-id:Kim").doc;
+	});
+	if (!pending) throw new Error("The member's command made no suggestion");
+	return pending;
+}
 
 /** The children of `after`, by index, that aren't the same as `before`'s in their place. */
 const changedChildren = (before: Node, after: Node) =>
@@ -278,10 +298,62 @@ describe("a bot's suggestion in a live document", () => {
 			reason: "unmarkable",
 		});
 	});
+
+	it.each([
+		["Run the tests.", "Run `bun test` now."],
+		["Run `bun test` now.", "Run the tests."],
+	])("refuses a suggestion that cannot mark the inline code in %s → %s", (original, wanted) => {
+		expect(
+			changedTo(document(original), wanted, { suggestionId: "s1:bot-id:planner-id:Planner" }),
+		).toEqual({ outcome: "refused", reason: "unmarkable" });
+		expect(asMarkdown(changed(document(original), wanted, "edit"))).toBe(wanted);
+	});
+
+	it("can suggest words beside untouched inline code", () => {
+		const original = "Run `bun test` today.";
+		const wanted = "Run `bun test` tomorrow.";
+		const after = suggested(document(original), wanted);
+		expect(asMarkdown(undone(after))).toBe(original);
+		expect(asMarkdown(accepted(after))).toBe(wanted);
+	});
 });
 
 describe("a bot's edit to a live document holding suggestions", () => {
 	const plan = document("# Launch plan\n\nShip on Friday.\n\n- Write the post");
+
+	it.each(MADE_OR_SUGGESTED)(
+		"protects a member's pending words when a bot change is %s",
+		(_, as) => {
+			const pending = memberSuggests("Ship on Friday.", (state, dispatch) => {
+				const friday = 1 + "Ship on ".length;
+				dispatch?.(state.tr.insertText("Monday", friday, friday + "Friday".length));
+				return true;
+			});
+			expect(changedTo(pending, "Ship on Thursday.", as)).toEqual({
+				outcome: "refused",
+				reason: "pendingSuggestion",
+			});
+			const after = changed(pending, "Deploy on Friday.", as);
+			expect(asMarkdown(accepted(after))).toBe("Deploy on Monday.");
+		},
+	);
+
+	it.each([
+		["a list", "Ship on Friday.", wrapInList(document("- Item").child(0).type)],
+		["a quote", "Ship on Friday.", wrapIn(document("> Quote").child(0).type)],
+		["a lifted paragraph", "> Ship on Friday.", lift],
+	] satisfies [string, string, Command][])(
+		"protects a pending conversion to %s",
+		(_, original, command) => {
+			const pending = memberSuggests(original, command);
+			for (const [, as] of MADE_OR_SUGGESTED) {
+				expect(changedTo(pending, original.replace("Friday", "Thursday"), as)).toEqual({
+					outcome: "refused",
+					reason: "pendingSuggestion",
+				});
+			}
+		},
+	);
 
 	it("changes its own paragraph and keeps a suggestion pending in another", () => {
 		const pending = suggested(plan, "# Launch plan\n\nShip on Monday.\n\n- Write the post");
@@ -381,28 +453,13 @@ describe("a bot's change to a live document, suggested again", () => {
 	});
 
 	it.each(["s1:member-id:kim-id:Kim", "s1:bot-id:another-id:Planner"])(
-		"keeps another author's insertion (%s)",
+		"protects another author's replacement (%s)",
 		(id) => {
 			const kims = suggested(plan, onMonday, id);
-
-			const again = suggested(
-				kims,
-				"Ship on Tuesday. Tell support first.",
-				"s2:bot-id:planner-id:Planner",
-			);
-
-			expect(shown(again)[0]).toContain("Monday.");
-			expect(shown(again)[0]).toContain("Tuesday.");
-			const marks = new Map<string, unknown>();
-			again.descendants((node) => {
-				if (node.isText)
-					marks.set(
-						node.textContent,
-						node.marks.find((mark) => mark.type.name === SUGGESTED_INSERTION)?.attrs.id,
-					);
+			expect(changedTo(kims, "Ship on Tuesday. Tell support first.", SUGGESTION)).toEqual({
+				outcome: "refused",
+				reason: "pendingSuggestion",
 			});
-			expect(marks.get("Monday.")).toBe(id);
-			expect(marks.get("Tuesday.")).toBe("s2:bot-id:planner-id:Planner");
 		},
 	);
 });
@@ -613,11 +670,47 @@ describe("a bot's suggestion in a live deck", () => {
 			suggestionId: "s0:member-id:kim-id:Kim",
 		}).document;
 
-		const after = changeOf(kims, box(300, "Ahead"), "edit").document;
+		const after = changeOf(kims, box(300, "Still on track"), "edit").document;
 
 		expect(boxAttributesOf(bodyOf(after.child(0)).child(0)).frame.x).toBe(300);
-		expect(shown(after)[0]).toContain("[+schedule+]");
+		expect(bodyOf(accepted(after).child(0)).child(0).textContent).toBe("Still on schedule");
+		expect(bodyOf(undone(after).child(0)).child(0).textContent).toBe("Still on track");
 	});
+
+	it.each(MADE_OR_SUGGESTED)("protects a pending fill when a bot change is %s", (_, as) => {
+		const original = GOALS + RISKS;
+		const blue = original.replace("background:#0f766e", "background:#0000ff");
+		const red = original.replace("background:#0f766e", "background:#ff0000");
+		const pending = suggested(live, blue, "s0:member-id:kim-id:Kim");
+		for (const wanted of [red, blue]) {
+			expect(changedTo(pending, wanted, as)).toEqual({
+				outcome: "refused",
+				reason: "pendingSuggestion",
+			});
+		}
+		const after = changed(pending, original.replace("left:680px", "left:600px"), as);
+		expect(boxAttributesOf(bodyOf(accepted(after).child(0)).child(2))).toMatchObject({
+			fill: "#0000ff",
+			frame: { x: 600 },
+		});
+		expect(boxAttributesOf(bodyOf(undone(after).child(0)).child(2))).toMatchObject({
+			fill: "#0f766e",
+			frame: { x: as === "edit" ? 600 : 680 },
+		});
+	});
+
+	it.each(MADE_OR_SUGGESTED)(
+		"protects a slide's pending layout when a bot change is %s",
+		(_, as) => {
+			const withLayout = (layout: string) =>
+				GOALS.replace('data-layout="bullets"', `data-layout="${layout}"`) + RISKS;
+			const pending = suggested(live, withLayout("columns"), "s0:member-id:kim-id:Kim");
+			expect(changedTo(pending, withLayout("title"), as)).toEqual({
+				outcome: "refused",
+				reason: "pendingSuggestion",
+			});
+		},
+	);
 });
 
 describe("a bot's edit to a live deck", () => {

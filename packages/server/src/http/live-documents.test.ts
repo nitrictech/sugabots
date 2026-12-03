@@ -33,6 +33,7 @@ import { HttpRouter, HttpServer } from "effect/unstable/http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Doc, type XmlElement, XmlText } from "yjs";
 import { createTestApp, identifiedBy, testRoutes, WEB_ORIGIN } from "./app.test-support.ts";
+import { websocketOptions } from "./serve.ts";
 
 /**
  * A file's live document over its WebSocket, served on a real port over the
@@ -96,7 +97,9 @@ describe.skipIf(!process.env.DATABASE_URL)("a file's live document over its WebS
 				);
 				const context = yield* Layer.buildWithScope(
 					HttpRouter.serve(routes, { disableLogger: true, disableListenLog: true }).pipe(
-						Layer.provideMerge(NodeHttpServer.layer(createServer, { port: 0 })),
+						Layer.provideMerge(
+							NodeHttpServer.layer(createServer, { port: 0, websocket: websocketOptions }),
+						),
 					),
 					scope,
 				);
@@ -254,6 +257,32 @@ describe.skipIf(!process.env.DATABASE_URL)("a file's live document over its WebS
 		await until(() => textOf(lee.document) === "Launch plan (draft 2)Ship on Monday.");
 		kim.leave();
 		lee.leave();
+	});
+
+	it("keeps a viewer's oversized presence out of the document while normal presence and file sync continue", async () => {
+		const content = "Project notes. ".repeat(1000).trimEnd();
+		const fileId = await markdownFile(content);
+		const kim = await joinAs(world.kim, fileId, "Kim");
+		const lee = await joinAs(world.lee, fileId, "Lee");
+		try {
+			const seen = new Set<string>();
+			const oversizedName = "Lee ".repeat(2500);
+			kim.provider.awareness?.on("change", () => {
+				for (const state of kim.provider.awareness?.getStates().values() ?? []) {
+					if (state.user?.name) seen.add(state.user.name);
+				}
+			});
+			lee.provider.setAwarenessField("user", { name: oversizedName });
+			lee.provider.setAwarenessField("user", { name: "Lee reading" });
+			await until(() => seen.has("Lee reading"));
+			expect(seen.has(oversizedName)).toBe(false);
+			expect(textOf(lee.document)).toBe(content);
+			firstTextOf(kim.document).insert(0, "Updated: ");
+			await until(() => textOf(lee.document) === `Updated: ${content}`);
+		} finally {
+			lee.leave();
+			kim.leave();
+		}
 	});
 
 	it.each([

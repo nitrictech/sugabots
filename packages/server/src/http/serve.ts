@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
 import { NodeHttpServer } from "@effect/platform-node";
+import { MAX_LIVE_DOCUMENT_BYTES } from "@sugabots/contracts";
 import { EventBus } from "@sugabots/core/database/events/bus";
 import { processLayer } from "@sugabots/core/tiers";
 import { COMMIT, VERSION } from "@sugabots/core/version";
@@ -15,9 +16,13 @@ import { HttpServer } from "effect/unstable/http";
  */
 const SHUTDOWN_GRACE = Duration.seconds(3);
 
+// A sync message can carry the whole live document plus protocol framing.
+export const websocketOptions = { maxPayload: 2 * MAX_LIVE_DOCUMENT_BYTES };
+
 /** Node's HTTP server on `PORT`, closed with {@link SHUTDOWN_GRACE} when its scope is. */
 export const nodeServerLayer = NodeHttpServer.layerConfig(createServer, {
 	port: Config.Port("PORT").pipe(Config.withDefault(3000)),
+	websocket: Config.succeed(websocketOptions),
 	gracefulShutdownTimeout: Config.succeed(SHUTDOWN_GRACE),
 });
 

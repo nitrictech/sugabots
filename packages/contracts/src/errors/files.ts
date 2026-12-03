@@ -85,12 +85,12 @@ const deckUnreadableSchema = Schema.Literals(["nestedTooDeeply", "wordsLost"]);
 export type DeckUnreadable = typeof deckUnreadableSchema.Type;
 
 /**
- * A change would lose a pending suggestion in a moved block, or the bot
- * must suggest a change to a file title or a block that cannot carry suggestion marks.
+ * A bot's change would overwrite a pending suggestion, or the requested
+ * change affects a file title or content that cannot carry suggestion marks.
  */
 export class SuggestionBlocked
 	extends Schema.TaggedError<SuggestionBlocked>()("SuggestionBlocked", {
-		reason: Schema.optional(Schema.Literals(["pendingMove", "title"])),
+		reason: Schema.optional(Schema.Literals(["pendingMove", "pendingSuggestion", "title"])),
 	})
 	implements DomainError
 {
@@ -101,7 +101,9 @@ export class SuggestionBlocked
 			return userText`A file title cannot be suggested. The title and content were left as they were. To suggest a content change, keep the current title.`;
 		if (this.reason === "pendingMove")
 			return userText`Moving these blocks could lose a pending suggestion. Settle the suggestion before moving them. Nothing was changed.`;
-		return userText`This change answers an edit request, so it has to be shown as a suggestion, and a suggestion can't be shown inside a code block. Nothing was changed. Say so, and ask the member who made the request to change the code block themselves.`;
+		if (this.reason === "pendingSuggestion")
+			return userText`This edit overlaps a pending suggestion. Ask the member to accept or undo that suggestion before retrying the edit.`;
+		return userText`This edit touches inline code or a code block that cannot show the suggestion. Ask the member to edit that code directly.`;
 	}
 }
 
@@ -222,7 +224,7 @@ export class FileImagesFull
 	}
 	get userMessage() {
 		const { amount, unit } = sizeForMembers(this.maxSize);
-		return userText`A file keeps ${amount} ${unit} of images at most, and this image would take it past that.`;
+		return userText`This image would exceed the file's lifetime image limit of ${amount} ${unit}. Each distinct upload counts, including unused images and images removed from the file.`;
 	}
 }
 

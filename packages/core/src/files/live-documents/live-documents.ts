@@ -1,6 +1,12 @@
 export * as LiveDocuments from "./live-documents.ts";
 
-import { type beforeSyncPayload, type Document, Hocuspocus } from "@hocuspocus/server";
+import {
+	type beforeSyncPayload,
+	type Document,
+	Hocuspocus,
+	IncomingMessage,
+	MessageType,
+} from "@hocuspocus/server";
 import {
 	type BotColor,
 	type BotEyes,
@@ -51,7 +57,7 @@ import {
 	yXmlFragmentToProseMirrorRootNode,
 } from "@tiptap/y-tiptap";
 import { and, eq, sql } from "drizzle-orm";
-import { Context, Effect, Layer } from "effect";
+import { Cause, Context, Effect, Exit, Layer } from "effect";
 import {
 	applyUpdate,
 	Doc,
@@ -152,8 +158,8 @@ export interface Interface {
 	 * waits there as one suggestion, words and how a deck looks alike, which
 	 * members accept or undo. Any other change is made.
 	 *
-	 * Refused, changing nothing: with `SuggestionBlocked` for a suggestion of
-	 * what can't carry one, `DeckHtmlRefused` for a deck's HTML that says
+	 * Refused, changing nothing: with `SuggestionBlocked` for an edit that would
+	 * overwrite a pending suggestion or a change that cannot be suggested, `DeckHtmlRefused` for a deck's HTML that says
 	 * nothing or can't be read whole, `LiveDocumentUnreadable` when the
 	 * document holds what this version can't read, which a change would
 	 * lose, and `FileContentTooLarge` for a change that would take its text
@@ -268,7 +274,8 @@ export const make = Effect.gen(function* () {
 				.onConflictDoUpdate({ target: fileLiveState.fileId, set: { state } }),
 		).pipe(Effect.asVoid);
 	};
-	const saveEditor = (id: string, document: Doc) =>
+	// After an editor unloads, snapshotForWrite still includes its last failed save.
+	const saveEditor = (id: string, document: Doc | undefined) =>
 		transaction(
 			Effect.gen(function* () {
 				const [row] = yield* lockFile(id);
@@ -278,7 +285,7 @@ export const make = Effect.gen(function* () {
 				}
 				const copy = yield* snapshotForWrite(id);
 				if (!copy) return;
-				applyUpdate(copy, encodeStateAsUpdate(document));
+				if (document) applyUpdate(copy, encodeStateAsUpdate(document));
 				yield* save(id, encodeStateAsUpdate(copy));
 				if (row.titleFollowsContent && isEditedLive(row)) {
 					const reading = read(copy, row.kind);
@@ -299,6 +306,7 @@ export const make = Effect.gen(function* () {
 		).pipe(
 			Effect.onError(() =>
 				Effect.sync(() => {
+					if (!document) return;
 					const update = encodeStateAsUpdate(document);
 					const previous = unsaved.get(id);
 					unsaved.set(id, previous ? mergeUpdates([previous, update]) : update);
@@ -386,14 +394,17 @@ export const make = Effect.gen(function* () {
 		),
 		(instance) =>
 			Effect.gen(function* () {
-				const loaded = [...instance.documents.values()];
+				const open = new Map(instance.documents);
 				instance.closeConnections();
-				// The sync layer starts its pending stores without waiting for them, so
-				// every document still in memory is stored here too, and waited for.
 				instance.flushPendingStores();
-				yield* Effect.forEach(loaded, (document) => saveEditor(document.name, document), {
-					discard: true,
-				}).pipe(Effect.orDie);
+				// The sync layer starts its stores without waiting. Try every file before reporting
+				// failures, including database defects and writes buffered after the last editor left.
+				const saves = yield* Effect.forEach(new Set([...open.keys(), ...unsaved.keys()]), (id) =>
+					Effect.exit(saveEditor(id, open.get(id))),
+				);
+				const failures = saves.filter(Exit.isFailure).map((save) => save.cause);
+				if (failures.length)
+					return yield* Effect.failCause(failures.reduce(Cause.combine)).pipe(Effect.orDie);
 			}),
 	);
 
@@ -491,7 +502,7 @@ export const make = Effect.gen(function* () {
 							send: (data) => {
 								if (!(data instanceof Uint8Array))
 									throw new Error("Live documents send bytes only");
-								outgoing.send(data);
+								if (presenceFits(data, MAX_PRESENCE_SNAPSHOT_BYTES)) outgoing.send(data);
 							},
 							close: () => {
 								open = false;
@@ -506,7 +517,8 @@ export const make = Effect.gen(function* () {
 					);
 					return {
 						receive: (bytes: Uint8Array) => {
-							if (open) client.handleMessage(bytes);
+							if (open && presenceFits(bytes, MAX_PRESENCE_UPDATE_BYTES))
+								client.handleMessage(bytes);
 						},
 						leave: () => {
 							open = false;
@@ -713,6 +725,7 @@ function refusalFor(
 > {
 	switch (refused) {
 		case "pendingMove":
+		case "pendingSuggestion":
 		case "title":
 			return Effect.fail(new SuggestionBlocked({ reason: refused }));
 		case "unmarkable":
@@ -860,6 +873,22 @@ const BOT_CARET_COLOR = "#0d9488";
 
 /** How long members see a bot's name in the document after it writes. */
 const BOT_SHOWN_FOR = "6 seconds";
+
+const MAX_PRESENCE_UPDATE_BYTES = 8 * 1024;
+// A join sends every caret together. If they don't fit, individual presence updates still follow.
+const MAX_PRESENCE_SNAPSHOT_BYTES = 1024 * 1024;
+
+/** Large sync messages may carry the whole file. Only optional presence can be dropped. */
+function presenceFits(frame: Uint8Array, limit: number): boolean {
+	if (frame.byteLength <= limit) return true;
+	try {
+		const message = new IncomingMessage(frame);
+		message.readVarUint8Array(); // Skip the length-prefixed document address.
+		return message.readVarUint() !== MessageType.Awareness;
+	} catch {
+		return false;
+	}
+}
 
 const SOCKET_OPEN = 1;
 const SOCKET_CLOSED = 3;

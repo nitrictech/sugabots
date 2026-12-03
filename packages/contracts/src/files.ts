@@ -129,7 +129,7 @@ function ascii(text: string): number[] {
 /** The largest image a document or deck keeps, in bytes. */
 export const MAX_FILE_IMAGE_BYTES = 10 * 1024 * 1024;
 
-/** The most a document or deck keeps of images in all, in bytes. */
+/** Lifetime byte limit for distinct images uploaded to a file. Older versions can still refer to them. */
 export const MAX_FILE_IMAGES_BYTES = 50 * 1024 * 1024;
 
 /**

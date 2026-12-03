@@ -123,11 +123,12 @@ describe("keeping an image for a file", () => {
 			message: "This image says it is a PNG, but its content isn't one.",
 		},
 		{
-			case: "an image that would take the file's images past the most it keeps",
+			case: "an image that would exceed the file's lifetime image limit",
 			error: new FileImagesFull({ maxSize: MAX_FILE_IMAGES_BYTES }),
 			status: 409,
 			failure: "Conflict",
-			message: "A file keeps 50 MB of images at most, and this image would take it past that.",
+			message:
+				"This image would exceed the file's lifetime image limit of 50 MB. Each distinct upload counts, including unused images and images removed from the file.",
 		},
 		{
 			case: "a file core hides from the member",
