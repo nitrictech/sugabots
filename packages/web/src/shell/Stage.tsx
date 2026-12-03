@@ -56,41 +56,65 @@ export function StageClose({ onClose }: { onClose: () => void }) {
  * list so it can be talked about while it is looked at. On a phone it covers
  * them.
  * With `parent`, it is a view inside another, and its Back, before the
- * title, returns there, as Escape does; without, Escape closes it.
+ * title, returns there, as Escape does; without, Escape closes it. While
+ * `fullScreen` is on it covers the whole window, and Escape first ends that.
  */
 export function Stage({
 	label,
+	navigation,
 	icon,
 	title,
 	byline,
+	note,
 	actions,
+	toolbar,
+	fullScreen,
 	parent,
 	onClose,
 	children,
 }: {
 	/** Its name, as assistive technology announces it. */
 	label: string;
+	navigation?: ReactNode;
 	/** An `IconTile`, or another mark of what is shown. */
 	icon: ReactNode;
-	title: string;
+	title: ReactNode;
 	/** A quieter line under the title, such as who made it and when. */
 	byline?: ReactNode;
+	/** A quiet word after the title, such as whether what is shown is saved. */
+	note?: ReactNode;
+	/** Covering the whole window, on screens wider than a phone, where it already covers the page. */
+	fullScreen?: { on: boolean; onExit: () => void };
 	/** Controls for what is shown, before Close. */
 	actions?: ReactNode;
+	/** File editing controls that move below the title when the pane is narrow. */
+	toolbar?: ReactNode;
 	/** The view this one was opened from, when it is one level inside another. */
 	parent?: StageParent;
 	onClose: CloseStage;
 	children: ReactNode;
 }) {
 	const { leave } = useLeave();
-	const keys = usePanelKeys<HTMLElement>(() => (parent ? parent.onBack() : onClose()));
+	const keys = usePanelKeys<HTMLElement>(() => {
+		if (fullScreen?.on) return fullScreen.onExit();
+		return parent ? parent.onBack() : onClose();
+	});
 	return (
 		<section
 			aria-label={label}
 			{...keys}
-			className="flex min-h-0 min-w-0 flex-1 flex-col bg-background outline-none max-md:absolute max-md:inset-0 max-md:z-40"
+			className={cn(
+				"flex min-h-0 min-w-0 flex-1 flex-col bg-background outline-none max-md:absolute max-md:inset-0 max-md:z-40",
+				fullScreen?.on && "md:fixed md:inset-0 md:z-40",
+			)}
 		>
-			<header className="flex h-14 shrink-0 items-center gap-2 border-border border-b pr-3 pl-4 max-md:h-auto max-md:border-b-0 max-md:px-4 max-md:pt-safe-or-3 max-md:pb-2">
+			<header
+				className={cn(
+					"@container/stage-header flex shrink-0 items-center gap-x-2 border-border border-b pr-3 pl-4 max-md:border-b-0 max-md:px-4 max-md:pt-safe-or-3 max-md:pb-2",
+					toolbar ? "min-h-14 flex-wrap" : "h-14 max-md:h-auto",
+					navigation && "md:pl-6",
+				)}
+			>
 				{parent && <StageBack parent={parent} />}
 				{/* On a phone it covers the page it was opened from, so it goes back to it, as a phone's pages do. */}
 				{!parent && (
@@ -100,15 +124,34 @@ export function Stage({
 						className="md:hidden"
 					/>
 				)}
+				{navigation}
 				{!parent && <span className="contents max-md:hidden">{icon}</span>}
-				<div className="flex min-w-0 flex-1 flex-col pl-1 leading-snug">
-					<h2 className="m-0 truncate font-medium text-sm text-foreground max-md:font-semibold max-md:text-base">
-						{title}
-					</h2>
+				<div
+					className={cn(
+						"flex min-w-0 flex-1 flex-col justify-center leading-snug",
+						!navigation && "pl-1",
+						toolbar && "min-h-11",
+					)}
+				>
+					<div className="flex min-w-0 items-baseline gap-2.5">
+						<h2 className="m-0 truncate font-medium text-sm text-foreground max-md:font-semibold max-md:text-base">
+							{title}
+						</h2>
+						{note && <span className="shrink-0 text-subtle-foreground text-xs">{note}</span>}
+					</div>
 					{byline && <p className="m-0 truncate text-subtle-foreground text-xs">{byline}</p>}
 				</div>
 				{actions}
-				<StageClose onClose={() => onClose()} />
+				<div
+					className={
+						toolbar
+							? "flex w-full flex-wrap items-center gap-2 pb-2 @4xl/stage-header:contents"
+							: "contents"
+					}
+				>
+					{toolbar}
+					<StageClose onClose={() => onClose()} />
+				</div>
 			</header>
 			<div className="flex min-h-0 flex-1 flex-col px-6 pt-4 pb-6 max-md:px-3 max-md:pb-tab-bar-offset-3">
 				{children}

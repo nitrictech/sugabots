@@ -33,6 +33,7 @@ import { REDUCED_MOTION, SIDE_BY_SIDE } from "@/lib/media.ts";
 import { createQueryClient } from "@/lib/query.ts";
 import type { Session } from "@/lib/session.ts";
 import { AppRouterProvider, createAppRouter } from "@/router.tsx";
+import { ToastProvider } from "@/ui/toast.tsx";
 import { TooltipProvider } from "@/ui/tooltip.tsx";
 
 /**
@@ -729,7 +730,9 @@ export function TestApp({
 	return (
 		<QueryClientProvider client={queries}>
 			<TooltipProvider>
-				<AppRouterProvider router={router} session={session} />
+				<ToastProvider>
+					<AppRouterProvider router={router} session={session} />
+				</ToastProvider>
 			</TooltipProvider>
 		</QueryClientProvider>
 	);

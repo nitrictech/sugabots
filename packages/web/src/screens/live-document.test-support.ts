@@ -1,0 +1,166 @@
+import { Server } from "@hocuspocus/server";
+import {
+	LIVE_EDITOR_REFUSED_CLOSE_CODE,
+	liveEditorQuerySchema,
+	MARKDOWN_FILE_KIND,
+} from "@sugabots/contracts";
+import {
+	LIVE_DOCUMENT_CONTENT,
+	LIVE_DOCUMENT_PARTICIPANT,
+	LIVE_DOCUMENT_SCHEMA,
+	LIVE_FILE_SIZE_LIMIT_REACHED,
+} from "@sugabots/contracts/live-document";
+import {
+	documentFromMarkdown,
+	liveDocumentSchema,
+	markdownOfDocument,
+} from "@sugabots/contracts/live-document-text";
+import {
+	prosemirrorToYXmlFragment,
+	updateYFragment,
+	yXmlFragmentToProseMirrorRootNode,
+} from "@tiptap/y-tiptap";
+import { Option, Schema } from "effect";
+import { WebSocketServer } from "ws";
+import { applyUpdate, encodeStateAsUpdate, XmlElement } from "yjs";
+
+/*
+ * A sync server standing in for the API's live document route in
+ * `live-document.test.tsx`, run as its own process because a server can't
+ * share one with jsdom's globals. It holds each document asked for,
+ * and does to it what the test asks. It refuses an editor built for another schema or
+ * kind than the file's, and refuses a member who may not edit the file
+ * before the socket opens.
+ */
+
+/** A live document route's path, holding the file's id. */
+const LIVE_ROUTE = /^\/api\/files\/([^/?]+)\/live\?/;
+
+/** The document the stand-in refuses to let the member edit, as the API does a member who may not. */
+const FORBIDDEN_FILE_ID = "0199a3a0-0000-7000-8000-0000000000f0";
+
+/** The API refuses a document editor that tries to open this deck. */
+const DECK_ID = "0199a3a0-0000-7000-8000-0000000000d2";
+
+/** How many editors each file's route has refused. */
+const refusals = new Map<string, number>();
+
+/** Opens the socket of an editor it refuses, only to close it saying why. */
+const refusing = new WebSocketServer({ noServer: true });
+
+const decodeBuiltFor = Schema.decodeUnknownOption(liveEditorQuerySchema);
+
+const savedDocuments = new Map<string, Uint8Array>();
+const refuseNextEditForSize = new Set<string>();
+const server = new Server({
+	port: 0,
+	address: "127.0.0.1",
+	quiet: true,
+	onConnect: async ({ documentName, connectionConfig }) => {
+		connectionConfig.readOnly = documentName === "0199a3a0-0000-7000-8000-0000000000f1";
+	},
+	beforeSync: async ({ documentName, connection }) => {
+		if (!refuseNextEditForSize.delete(documentName)) return;
+		connection.readOnly = true;
+		connection.sendStateless(LIVE_FILE_SIZE_LIMIT_REACHED);
+	},
+	onLoadDocument: async ({ documentName, document }) => {
+		const saved = savedDocuments.get(documentName);
+		if (saved) {
+			applyUpdate(document, saved);
+			return;
+		}
+		prosemirrorToYXmlFragment(
+			documentFromMarkdown("# Launch plan\n\nShip on Friday."),
+			document.getXmlFragment(LIVE_DOCUMENT_CONTENT),
+		);
+	},
+	onStoreDocument: async ({ documentName, document }) => {
+		savedDocuments.set(documentName, encodeStateAsUpdate(document));
+	},
+	onUpgrade: async ({ request, socket, head }) => {
+		const [, fileId = ""] = LIVE_ROUTE.exec(request.url ?? "") ?? [];
+		if (fileId === FORBIDDEN_FILE_ID) {
+			socket.once("error", () => socket.destroy());
+			socket.end("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n");
+			// Refusing with nothing is how a hook says it has answered the request itself.
+			return Promise.reject();
+		}
+		const query = new URL(request.url ?? "", "http://stand-in").searchParams;
+		const builtFor = decodeBuiltFor(Object.fromEntries(query));
+		const fits = Option.exists(
+			builtFor,
+			({ schema, kind }) =>
+				schema === LIVE_DOCUMENT_SCHEMA &&
+				kind === (fileId === DECK_ID ? "slides" : MARKDOWN_FILE_KIND),
+		);
+		if (fits) return;
+		refusals.set(fileId, (refusals.get(fileId) ?? 0) + 1);
+		refusing.handleUpgrade(request, socket, head, (refused) =>
+			refused.close(LIVE_EDITOR_REFUSED_CLOSE_CODE),
+		);
+		return Promise.reject();
+	},
+});
+
+/**
+ * What the test asks of the document: a bot's rewrite, or one to `markdown`,
+ * a block no editor here can hold, how many blocks it has, what it holds as
+ * markdown, or how many editors its route has refused.
+ */
+type Asked = { fileId: string } & (
+	| { ask: "rewrite"; markdown?: string }
+	| {
+			ask:
+				| "unknown block"
+				| "count blocks"
+				| "markdown"
+				| "count refusals"
+				| "refuse next edit for size";
+	  }
+);
+
+process.on("message", async (request: Asked) => {
+	const { fileId, ask } = request;
+	if (ask === "count refusals") {
+		return void process.send?.({ refusals: refusals.get(fileId) ?? 0 });
+	}
+	if (ask === "refuse next edit for size") {
+		refuseNextEditForSize.add(fileId);
+		return void process.send?.("ready");
+	}
+	// The document as the stand-in holds it, opened without a socket, as a bot's change reaches it.
+	const direct = await server.hocuspocus.openDirectConnection(fileId);
+	await direct
+		.transact((document) => {
+			const content = document.getXmlFragment(LIVE_DOCUMENT_CONTENT);
+			if (ask === "count blocks") return void process.send?.({ blocks: content.length });
+			if (ask === "markdown") {
+				const node = yXmlFragmentToProseMirrorRootNode(
+					content,
+					liveDocumentSchema(MARKDOWN_FILE_KIND),
+				);
+				return void process.send?.({ markdown: markdownOfDocument(node) });
+			}
+			if (ask === "unknown block") return void content.push([new XmlElement("fromANewerVersion")]);
+			if (request.ask !== "rewrite") return;
+			document.awareness.setLocalState({
+				[LIVE_DOCUMENT_PARTICIPANT]: {
+					name: "Planner",
+					color: "#0d9488",
+					bot: { color: "green", eyes: "pill", shape: "circle" },
+				},
+			});
+			updateYFragment(
+				document,
+				content,
+				documentFromMarkdown(request.markdown ?? "# Launch plan\n\nShip on Monday."),
+				{ mapping: new Map(), isOMark: new Map() },
+			);
+		})
+		.finally(() => direct.disconnect());
+});
+
+process.once("disconnect", () => void server.destroy());
+await server.listen();
+process.send?.(server.address.port);

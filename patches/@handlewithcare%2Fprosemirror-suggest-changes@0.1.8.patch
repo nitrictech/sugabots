@@ -196,7 +196,7 @@ diff --git a/dist/withSuggestChanges.js b/dist/withSuggestChanges.js
   * deletion marks, and ensuring that all insertions have insertion
   * marks.
 - */ export function transformToSuggestionTransaction(originalTransaction, state, generateId) {
-+ */ export function transformToSuggestionTransaction(originalTransaction, state, generateId, mergeAdjacent = true) {
++ */ export function transformToSuggestionTransaction(originalTransaction, state, generateId, mergeAdjacent = originalTransaction.getMeta("paste") !== true) {
      getSuggestionMarks(state.schema);
      let suggestionId = generateId ? generateId(state.schema, originalTransaction.docs[0]) : generateNextNumberId(state.schema, originalTransaction.docs[0]);
      // Create a new transaction from scratch. The original transaction

@@ -1,0 +1,638 @@
+import {
+	disableSuggestChanges,
+	enableSuggestChanges,
+	isSuggestChangesEnabled,
+} from "@handlewithcare/prosemirror-suggest-changes";
+import {
+	HocuspocusProvider,
+	type onCloseParameters,
+	type onStatelessParameters,
+} from "@hocuspocus/provider";
+import {
+	LIVE_EDITOR_REFUSED_CLOSE_CODE,
+	LIVE_EDITOR_TOO_LARGE_CLOSE_CODE,
+	type MARKDOWN_FILE_KIND,
+} from "@sugabots/contracts";
+import { LiveDocumentApi } from "@sugabots/contracts/http";
+import {
+	LIVE_DOCUMENT_CONTENT,
+	LIVE_DOCUMENT_PARTICIPANT,
+	LIVE_DOCUMENT_SCHEMA,
+	LIVE_FILE_SIZE_LIMIT_REACHED,
+	type LiveDocumentParticipant,
+	liveDocumentExtensions,
+	liveDocumentParticipantSchema,
+} from "@sugabots/contracts/live-document";
+import {
+	charactersOverEditLimit,
+	liveDocumentSchema,
+	textOfLiveDocument,
+	textWithoutSuggestions,
+} from "@sugabots/contracts/live-document-text";
+import { Extension, type Extensions } from "@tiptap/core";
+import { Collaboration } from "@tiptap/extension-collaboration";
+import { CollaborationCaret } from "@tiptap/extension-collaboration-caret";
+import { Dropcursor } from "@tiptap/extensions/drop-cursor";
+import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { type Editor, useEditor, useEditorState } from "@tiptap/react";
+import { ySyncPluginKey, yXmlFragmentToProsemirrorJSON } from "@tiptap/y-tiptap";
+import { cn } from "cn";
+import { Schema } from "effect";
+import { HttpApiClient } from "effect/unstable/httpapi";
+import { Check, ChevronDown, type LucideIcon, Pencil, PenLine } from "lucide-react";
+import {
+	type ComponentProps,
+	type CSSProperties,
+	type ReactNode,
+	useEffect,
+	useEffectEvent,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
+import { createPortal } from "react-dom";
+import { applyUpdate, Doc, encodeStateAsUpdate } from "yjs";
+import { apiBaseUrl } from "@/lib/api-url.ts";
+import { FILE_KIND_DOWNLOADS } from "@/lib/file-kind-catalog.ts";
+import { fileImageSource } from "@/lib/files.ts";
+import { SUGGESTING_CORE_EXTENSIONS, suggestingAs } from "@/lib/suggesting.ts";
+import { BotAvatar } from "@/shell/Bot.tsx";
+import { MemberAvatar } from "@/ui/avatar.tsx";
+import { Button } from "@/ui/button.tsx";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/ui/dropdown-menu.tsx";
+import { Tooltip } from "@/ui/tooltip.tsx";
+import type { Range, TextKeys } from "./LiveDocumentBlocks.tsx";
+
+/** Who the member is to the others in the document. */
+export interface Editing {
+	id: string;
+	name: string;
+	email: string;
+	image?: string | null;
+}
+
+/**
+ * The file a live editor is on, with its kind, whose schema the editor
+ * holds. It is one value so the editor can't hold one kind's schema while
+ * joined to a file of another, which would delete, for everyone, whatever
+ * that schema cannot hold.
+ */
+export interface LiveFile {
+	id: string;
+	kind: typeof MARKDOWN_FILE_KIND;
+}
+
+/**
+ * A file starts `opening` and becomes `open` on its first sync. If the server
+ * rejects an oversized update, `recovering` keeps the editor visible until the
+ * saved content arrives. A socket that closes before sync is `unopened` and
+ * retries. A schema or kind mismatch (`refused`) and an oversized initial
+ * document (`tooLarge`) leave the editor closed.
+ */
+export type JoinState = "opening" | "open" | "recovering" | "unopened" | "refused" | "tooLarge";
+
+/** A file's live document as this tab has joined it, with the file, which the editor on it takes its schema from. */
+export interface JoinedDocument {
+	provider: HocuspocusProvider;
+	file: LiveFile;
+	state: JoinState;
+	readOnly: boolean;
+}
+
+export interface LiveEditing {
+	joined: Omit<JoinedDocument, "state">;
+	title: string;
+	as: Editing;
+	presenceSlot: HTMLElement | null;
+	statusSlot: HTMLElement | null;
+	onEditTooLarge?: ((action: "edit" | "paste", excess: number) => void) | undefined;
+}
+
+// A closed editor has no socket. Restore its unsaved changes after the same member
+// next joins the same file and the server accepts this editor's schema.
+const unsavedDocuments = new Map<string, Uint8Array>();
+
+/**
+ * Joins `file`'s live document for as long as it is on screen. The address
+ * tells the API the schema and the kind of file this editor holds, and it
+ * stops if the API refuses it for holding another than the file's. A size
+ * refusal gives the member a copy of their local draft and rejoins the server's document.
+ */
+export function useJoinedDocument(
+	{ id, kind }: LiveFile,
+	memberId: string,
+	onSizeLimitReached: (draft: { blob: Blob; extension: string }) => void,
+): JoinedDocument | undefined {
+	const [joined, setJoined] = useState<JoinedDocument>();
+	const reportSizeLimit = useEffectEvent(onSizeLimitReached);
+	useEffect(() => {
+		const file = { id, kind };
+		const draftKey = JSON.stringify([memberId, id, kind]);
+		let held: HocuspocusProvider | undefined;
+		let accessAtSync: HocuspocusProvider["authorizedScope"] | "opening";
+		let active = join();
+		function releaseHeld() {
+			if (held) destroyEditorProvider(held);
+			held = undefined;
+		}
+		function join(): HocuspocusProvider {
+			const provider = new HocuspocusProvider({
+				url: liveDocumentAddress(file),
+				name: id,
+				document: new Doc(),
+			});
+			const stand = (state: JoinState) =>
+				setJoined({ provider, file, state, readOnly: provider.authorizedScope === "readonly" });
+			accessAtSync = "opening";
+			// Keep the file and chat on screen while fetching the state that won a concurrent edit.
+			if (!held) stand("opening");
+			provider.on("stateless", ({ payload }: onStatelessParameters) => {
+				if (payload !== LIVE_FILE_SIZE_LIMIT_REACHED || provider !== active) return;
+				reportSizeLimit(unsavedFileDraft(provider.document, kind));
+				provider.detach();
+				provider.disconnect();
+				if (accessAtSync === "read-write") {
+					held = provider;
+					stand("recovering");
+				} else {
+					destroyEditorProvider(provider);
+				}
+				active = join();
+			});
+			provider.on("authenticated", () => {
+				if (accessAtSync === "read-write" && provider.authorizedScope === "readonly") {
+					destroyEditorProvider(provider);
+					active = join();
+				}
+			});
+			provider.on("synced", () => {
+				if (accessAtSync === "opening") {
+					const draft = unsavedDocuments.get(draftKey);
+					if (draft) {
+						unsavedDocuments.delete(draftKey);
+						if (provider.authorizedScope !== "readonly") applyUpdate(provider.document, draft);
+					}
+				}
+				accessAtSync = provider.authorizedScope;
+				stand("open");
+				releaseHeld();
+			});
+			provider.on("close", ({ event }: onCloseParameters) => {
+				if (
+					event.code === LIVE_EDITOR_REFUSED_CLOSE_CODE ||
+					event.code === LIVE_EDITOR_TOO_LARGE_CLOSE_CODE
+				) {
+					provider.disconnect();
+					stand(event.code === LIVE_EDITOR_TOO_LARGE_CLOSE_CODE ? "tooLarge" : "refused");
+					releaseHeld();
+				} else if (accessAtSync === "opening") {
+					stand("unopened");
+					releaseHeld();
+				}
+			});
+			return provider;
+		}
+		return () => {
+			if (
+				accessAtSync !== "opening" &&
+				active.authorizedScope !== "readonly" &&
+				active.hasUnsyncedChanges
+			) {
+				unsavedDocuments.set(draftKey, encodeStateAsUpdate(active.document));
+			}
+			destroyEditorProvider(active);
+			releaseHeld();
+			setJoined(undefined);
+		};
+	}, [id, kind, memberId]);
+	return joined?.file.id === id && joined.file.kind === kind ? joined : undefined;
+}
+
+/** Reads a complete snapshot or throws. Converting through JSON leaves unreadable nodes intact in the shared document. */
+export function readLiveDocument(document: Doc, kind: LiveFile["kind"]) {
+	const fragment = document.getXmlFragment(LIVE_DOCUMENT_CONTENT);
+	const node = liveDocumentSchema(kind).nodeFromJSON(yXmlFragmentToProsemirrorJSON(fragment));
+	node.check();
+	return node;
+}
+
+/** Captures the local content, including pending suggestions, before its provider is released. */
+function unsavedFileDraft(document: Doc, kind: LiveFile["kind"]) {
+	try {
+		const node = readLiveDocument(document, kind);
+		const { type, extension } = FILE_KIND_DOWNLOADS[kind];
+		return { blob: new Blob([textOfLiveDocument(node)], { type }), extension };
+	} catch {
+		// A newer editor may have written content this schema cannot export. Keep its original bytes.
+		const bytes = Uint8Array.from(encodeStateAsUpdate(document));
+		return { blob: new Blob([bytes], { type: "application/octet-stream" }), extension: "yjs" };
+	}
+}
+
+function destroyEditorProvider(provider: HocuspocusProvider) {
+	provider.destroy();
+	provider.document.destroy();
+}
+
+const liveDocumentUrls = HttpApiClient.urlBuilder(LiveDocumentApi, { baseUrl: apiBaseUrl });
+
+function liveDocumentAddress({ id, kind }: LiveFile) {
+	// The API lets in only an editor built for the schema the file is kept in, and for its kind.
+	const url = new URL(
+		liveDocumentUrls.liveDocument.open({
+			params: { fileId: id },
+			query: { schema: LIVE_DOCUMENT_SCHEMA, kind },
+		}),
+	);
+	url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+	return url.href;
+}
+
+/**
+ * The editor on the file `joined` is the live document of, holding the
+ * schema of its kind, with what every live editor holds and `extensions`,
+ * what this kind's holds besides. `outOfDate` turns true, and the editor stops
+ * editing, when the file holds content outside its schema.
+ */
+export function useLiveEditor({
+	joined,
+	title,
+	as,
+	extensions,
+	className,
+	onEditTooLarge,
+}: {
+	joined: LiveEditing["joined"];
+	title: string;
+	as: Editing;
+	extensions: Extensions;
+	/** The classes of the editable element. */
+	className: string;
+	onEditTooLarge?: LiveEditing["onEditTooLarge"];
+}) {
+	const { provider, file } = joined;
+	const slashKeys = useRef<TextKeys>(undefined);
+	const [unreadable, setUnreadable] = useState(false);
+	const currentMember = useRef(as);
+	useLayoutEffect(() => {
+		currentMember.current = as;
+	}, [as]);
+	const editor = useEditor({
+		editable: !joined.readOnly && !unreadable,
+		enableCoreExtensions: SUGGESTING_CORE_EXTENSIONS,
+		extensions: [
+			...liveDocumentExtensions({
+				kind: file.kind,
+				undo: false,
+				// The file's own kept images are the only ones it loads.
+				ownImages: { file: { fileId: file.id }, source: fileImageSource },
+			}),
+			EditTarget,
+			...extensions,
+			DropLine,
+			suggestingAs(() => currentMember.current),
+			limitFileEdits(onEditTooLarge),
+			Collaboration.configure({ document: provider.document, field: LIVE_DOCUMENT_CONTENT }),
+			CollaborationCaret.configure({
+				provider,
+				user: {
+					name: as.name,
+					email: as.email,
+					image: as.image,
+					color: caretColor(as.name),
+				} satisfies LiveDocumentParticipant,
+			}),
+		],
+		editorProps: {
+			attributes: { class: className, "aria-label": title },
+			handleKeyDown: (_view, event) => slashKeys.current?.(event) ?? false,
+		},
+		// Without this the sync layer deletes, for everyone, whatever this editor's schema cannot hold.
+		// With it, such content stops this editor instead: it leaves the document and says to reload.
+		enableContentCheck: true,
+		onContentError: ({ editor: stopped, disableCollaboration }) => {
+			disableCollaboration();
+			stopped.setEditable(false);
+			setUnreadable(true);
+		},
+	});
+	return { editor, slashKeys, outOfDate: unreadable };
+}
+
+function limitFileEdits(onRefused: LiveEditing["onEditTooLarge"]) {
+	return Extension.create({
+		name: "fileSizeLimit",
+		// Measure after suggestingAs (default priority 100) has marked the member's edits as suggestions.
+		priority: 90,
+		dispatchTransaction({ transaction, next }) {
+			// Yjs has already applied incoming changes and collaborative undo/redo. The server
+			// checks them against the shared document; a refusal offers the complete local draft.
+			if (!transaction.docChanged || transaction.getMeta(ySyncPluginKey)?.isChangeOrigin)
+				return next(transaction);
+			const excess = charactersOverEditLimit(textWithoutSuggestions(transaction.doc), () =>
+				textWithoutSuggestions(transaction.before),
+			);
+			if (!excess) return next(transaction);
+			onRefused?.(transaction.getMeta("paste") === true ? "paste" : "edit", excess);
+		},
+	});
+}
+
+/** Shows where a block being dragged will land, as a line the style sheet colours. */
+const DropLine = Dropcursor.configure({ color: false, width: 3, class: "drop-line" });
+
+/** Keeps the selected link text marked while its address is being edited. */
+export const editTarget = new PluginKey<DecorationSet>("editTarget");
+
+const EditTarget = Extension.create({
+	name: "editTarget",
+	addProseMirrorPlugins() {
+		return [
+			new Plugin({
+				key: editTarget,
+				state: {
+					init: () => DecorationSet.empty,
+					apply(transaction, marked) {
+						const target: Range | null | undefined = transaction.getMeta(editTarget);
+						if (target === null) return DecorationSet.empty;
+						if (target === undefined) return marked.map(transaction.mapping, transaction.doc);
+						return DecorationSet.create(transaction.doc, [
+							Decoration.inline(target.from, target.to, { class: "edit-target" }),
+						]);
+					},
+				},
+				props: {
+					decorations: (state) => editTarget.getState(state),
+				},
+			}),
+		];
+	},
+});
+
+/**
+ * What goes in the bar above the file while it is edited: the faces of
+ * everyone else in it and how this member's changes land, in `presenceSlot`,
+ * and whether everything typed is saved, in `statusSlot`.
+ */
+export function EditorBar({
+	editor,
+	provider,
+	others,
+	presenceSlot,
+	statusSlot,
+}: {
+	editor: Editor;
+	provider: HocuspocusProvider;
+	others: readonly Other[];
+	/** Where the faces of the others are drawn: a place outside the page, such as its title bar. */
+	presenceSlot: HTMLElement | null;
+	/** Where it says whether everything typed is saved: a place outside the page, such as after its title. */
+	statusSlot: HTMLElement | null;
+}) {
+	const [mode, setMode] = useEditingMode(editor);
+	const saved = useSaved(provider);
+	const [offline, setOffline] = useState(false);
+	useEffect(() => {
+		const lost = () => setOffline(true);
+		const joined = () => setOffline(false);
+		provider.on("close", lost);
+		provider.on("synced", joined);
+		return () => {
+			provider.off("close", lost);
+			provider.off("synced", joined);
+		};
+	}, [provider]);
+	return (
+		<>
+			{editor.isEditable && offline && !saved && (
+				<Notice>
+					Your changes are waiting in this tab. If you leave this file, reopen it here to finish
+					saving.
+				</Notice>
+			)}
+			{presenceSlot &&
+				createPortal(
+					<>
+						<Others others={others} />
+						{editor.isEditable && <EditingModePicker mode={mode} onChange={setMode} />}
+					</>,
+					presenceSlot,
+				)}
+			{statusSlot &&
+				createPortal(
+					provider.authorizedScope === "readonly" ? "View only" : saved ? "Saved" : "Saving",
+					statusSlot,
+				)}
+		</>
+	);
+}
+
+/** How a member's own changes land: made at once, or left as suggestions for the others to accept. */
+type EditingMode = "editing" | "suggesting";
+
+const EDITING_MODES: Record<EditingMode, { label: string; description: string; Icon: LucideIcon }> =
+	{
+		editing: {
+			label: "Editing",
+			description: "Change the document directly.",
+			Icon: Pencil,
+		},
+		suggesting: {
+			label: "Suggesting",
+			description: "Your changes wait for someone to accept them.",
+			Icon: PenLine,
+		},
+	};
+
+function useEditingMode(editor: Editor) {
+	const suggesting = useEditorState({
+		editor,
+		selector: ({ editor: current }) => isSuggestChangesEnabled(current.state),
+	});
+	const mode: EditingMode = suggesting ? "suggesting" : "editing";
+	function setMode(chosen: EditingMode) {
+		const change = chosen === "suggesting" ? enableSuggestChanges : disableSuggestChanges;
+		change(editor.state, editor.view.dispatch);
+		editor.commands.focus();
+	}
+	return [mode, setMode] as const;
+}
+
+/** Chooses how this member's changes land, beside the faces of who else is here. */
+function EditingModePicker({
+	mode,
+	onChange,
+}: {
+	mode: EditingMode;
+	onChange: (mode: EditingMode) => void;
+}) {
+	const { label, Icon } = EDITING_MODES[mode];
+	return (
+		<DropdownMenu>
+			<DropdownMenuTrigger
+				className={cn(
+					"focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded-sm pr-1.5 pl-2 text-xs transition-colors",
+					// Suggesting is lit, so nobody types thinking they are changing the document.
+					mode === "suggesting"
+						? "bg-suggestion/15 font-medium text-suggestion hover:bg-suggestion/25"
+						: "text-soft-foreground hover:bg-hover data-popup-open:bg-hover",
+				)}
+			>
+				<Icon aria-hidden size={13} />
+				{label}
+				<ChevronDown aria-hidden size={12} className="opacity-70" />
+			</DropdownMenuTrigger>
+			<DropdownMenuContent align="end">
+				{(["editing", "suggesting"] as const).map((option) => {
+					const { label: name, description, Icon: OptionIcon } = EDITING_MODES[option];
+					return (
+						<DropdownMenuItem key={option} onClick={() => onChange(option)}>
+							<OptionIcon aria-hidden />
+							<span className="flex flex-1 flex-col">
+								{name}
+								<span className="text-muted-foreground text-xs">{description}</span>
+							</span>
+							<Check aria-hidden className={option === mode ? undefined : "invisible"} />
+						</DropdownMenuItem>
+					);
+				})}
+			</DropdownMenuContent>
+		</DropdownMenu>
+	);
+}
+
+/** Whether everything typed here has reached the API, which keeps the document. */
+function useSaved(provider: HocuspocusProvider) {
+	const [saved, setSaved] = useState(!provider.hasUnsyncedChanges);
+	useEffect(() => {
+		const read = () => setSaved(!provider.hasUnsyncedChanges);
+		read();
+		provider.on("unsyncedChanges", read);
+		return () => {
+			provider.off("unsyncedChanges", read);
+		};
+	}, [provider]);
+	return saved;
+}
+
+/** Something the member should know about the document, in a row across the top of it. */
+export function Notice({ children }: { children: ReactNode }) {
+	return (
+		<div
+			role="alert"
+			className="flex items-center gap-3 border-border border-b bg-chip px-4 py-2 text-foreground text-xs"
+		>
+			{children}
+		</div>
+	);
+}
+
+/**
+ * Says the editor has stopped, as the file holds content this editor can't,
+ * or the API refused this editor as built for another, and how to get one
+ * that can.
+ */
+export function OutOfDateNotice() {
+	return (
+		<Notice>
+			<span className="min-w-0 flex-1">
+				This document has content this tab can't show, so editing here is off. Reload to get the
+				latest editor. Nothing in the document was changed.
+			</span>
+			<Button size="sm" onClick={() => window.location.reload()}>
+				Reload
+			</Button>
+		</Notice>
+	);
+}
+
+/** Everyone else in the document as a row of faces, each ringed in its caret's colour and named on hover. */
+function Others({ others }: { others: readonly Other[] }) {
+	if (others.length === 0) return null;
+	return (
+		<ul aria-label="Also here" className="m-0 mr-1 flex list-none items-center p-0">
+			{others.map(({ clientId, participant }) => (
+				<li key={clientId} className="-ml-1 first:ml-0">
+					<Tooltip label={participant.name}>
+						<Face participant={participant} size={OTHER_FACE_PX} className="border-2 border-list" />
+					</Tooltip>
+				</li>
+			))}
+		</ul>
+	);
+}
+
+const OTHER_FACE_PX = 22;
+
+/**
+ * Someone's face, ringed in their caret's colour and named for assistive
+ * technology. It takes a tooltip's trigger props, so it can be one.
+ */
+function Face({
+	participant,
+	size,
+	className,
+	...props
+}: ComponentProps<"span"> & { participant: LiveDocumentParticipant; size: number }) {
+	return (
+		<span
+			role="img"
+			aria-label={participant.name}
+			{...props}
+			style={{ "--tw-ring-color": participant.color } as CSSProperties}
+			// The faces name themselves natively on hover, which would show beside a tooltip.
+			className={cn("block rounded-full ring-2 [&>*]:pointer-events-none", className)}
+		>
+			{participant.bot ? (
+				<BotAvatar {...participant.bot} size={size} />
+			) : (
+				<MemberAvatar member={{ ...participant, email: participant.email ?? "" }} size={size} />
+			)}
+		</span>
+	);
+}
+
+/** Someone else in the document, by the tab they are in: one member in two windows is two. */
+interface Other {
+	clientId: number;
+	participant: LiveDocumentParticipant;
+}
+
+/** Everyone else in the document, bots included. */
+export function useOthers(provider: HocuspocusProvider): Other[] {
+	const [others, setOthers] = useState<Other[]>([]);
+	useEffect(() => {
+		const awareness = provider.awareness;
+		if (!awareness) return;
+		const read = () =>
+			setOthers(
+				[...awareness.getStates()].flatMap(([clientId, state]) => {
+					const participant = Schema.decodeUnknownOption(liveDocumentParticipantSchema)(
+						state[LIVE_DOCUMENT_PARTICIPANT],
+					);
+					return clientId === awareness.clientID || participant._tag === "None"
+						? []
+						: [{ clientId, participant: participant.value }];
+				}),
+			);
+		read();
+		awareness.on("change", read);
+		return () => awareness.off("change", read);
+	}, [provider]);
+	return others;
+}
+
+/** A caret colour that stays the same for a name, so a member keeps theirs between visits. */
+function caretColor(name: string) {
+	let sum = 0;
+	for (const character of name) sum += character.charCodeAt(0);
+	return CARET_COLORS[sum % CARET_COLORS.length] ?? CARET_COLORS[0];
+}
+
+const CARET_COLORS = ["#7c3aed", "#db2777", "#ea580c", "#2563eb", "#059669"] as const;

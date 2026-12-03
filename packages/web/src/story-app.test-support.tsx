@@ -21,7 +21,7 @@ import {
 } from "@sugabots/contracts/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
-import { HttpResponse, http, type RequestHandler } from "msw";
+import { HttpResponse, http, type RequestHandler, ws } from "msw";
 import { useEffect, useState } from "react";
 import { chatItemCreatedAt } from "@/lib/chats.ts";
 import { createQueryClient } from "@/lib/query.ts";
@@ -39,6 +39,13 @@ import { projectsWithBots, storyBots } from "@/shell/story-fixtures.test-support
 
 const API = import.meta.env.VITE_API_URL as string;
 const api = (path: string) => `${API}${path}`;
+
+/** Opens the saved version in stories where the member cannot join the live editor. */
+export function refuseLiveEditor(fileId: string) {
+	return ws
+		.link(api(`/files/${fileId}/live`))
+		.addEventListener("connection", ({ client }) => client.close());
+}
 
 export const storyMember: CurrentUser = {
 	id: "0199a3a0-0000-7000-8000-000000000009",

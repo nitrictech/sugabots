@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { createQueryClient } from "@/lib/query.ts";
+import { ToastProvider } from "@/ui/toast.tsx";
 
 /** Renders `children` inside a route, where `useWorkspace` reads the workspace from. */
 export function InRoute({
@@ -25,7 +26,9 @@ export function InRoute({
 	);
 	return (
 		<QueryClientProvider client={queries}>
-			<RouterProvider router={router} />
+			<ToastProvider>
+				<RouterProvider router={router} />
+			</ToastProvider>
 		</QueryClientProvider>
 	);
 }

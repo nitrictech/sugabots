@@ -5,6 +5,7 @@ import preview from "#storybook/preview";
 import { engineering, growthDesk, revenue } from "@/shell/story-fixtures.test-support.ts";
 import {
 	appHandlers,
+	refuseLiveEditor,
 	StoryApp,
 	storyChatDetails,
 	storyChatFor,
@@ -142,6 +143,7 @@ const plan: ListedWrittenFile = {
 export const OpenFile = meta.story({
 	beforeEach({ msw }) {
 		msw.use(
+			refuseLiveEditor(plan.id),
 			http.get(`${API}/projects/:projectId/files`, () => HttpResponse.json([plan])),
 			http.get(`${API}/files/:fileId`, () =>
 				HttpResponse.json({
@@ -159,10 +161,10 @@ export const OpenFile = meta.story({
 		<StoryApp path={`/${storyWorkspace.slug}/projects/${revenue.slug}/files/${plan.id}`} />
 	),
 	play: async ({ canvas }) => {
-		const file = await canvas.findByRole("region", { name: "File" });
-		await expect(
-			await within(file).findByText("Book 40 discovery calls with mid-market accounts."),
-		).toBeVisible();
+		const paragraph = await canvas.findByText("Book 40 discovery calls with mid-market accounts.");
+		const file = canvas.getByRole("region", { name: plan.title });
+		await expect(file).toContainElement(paragraph);
+		await expect(paragraph).toBeVisible();
 		await expect(file.getBoundingClientRect().width).toBeGreaterThan(300);
 	},
 });

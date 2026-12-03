@@ -1,4 +1,4 @@
-import { FILE_WRITING_TOOLS, type ToolCallPart } from "@sugabots/contracts";
+import { FILE_WRITING_TOOLS, type LiveFileKind, type ToolCallPart } from "@sugabots/contracts";
 import type { FileImageIds } from "@sugabots/contracts/http";
 import {
 	type QueryClient,
@@ -77,6 +77,16 @@ export function useDeleteFile() {
 	});
 }
 
+export function useCreateFile(projectId: string) {
+	const queries = useQueryClient();
+	return useMutation({
+		mutationKey: ["files", "create", projectId],
+		mutationFn: (payload: { kind: LiveFileKind }) =>
+			Effect.runPromise(client.api.files.create({ params: { projectId }, payload })),
+		onSuccess: () => queries.invalidateQueries({ queryKey: filesKey(projectId) }),
+	});
+}
+
 /**
  * Where the page loads an image a file keeps from: the API, wherever it is
  * served. Like a chat's files, it is loaded with the member's cookie, as far
@@ -84,6 +94,20 @@ export function useDeleteFile() {
  */
 export const fileImageSource = ({ fileId, imageId }: FileImageIds): string =>
 	client.urls.liveFiles.image({ params: { fileId, imageId } });
+
+/** Downloads bytes held in this tab under a file-system-safe name. */
+export function downloadBlob(blob: Blob, title: string, extension: string) {
+	const url = URL.createObjectURL(blob);
+	const name = title.replace(/[\\/:*?"<>|]+/g, "-").trim();
+	const link = document.createElement("a");
+	link.href = url;
+	link.download = name.toLowerCase().endsWith(`.${extension}`) ? name : `${name}.${extension}`;
+	link.click();
+	// Safari can start reading after the click returns.
+	setTimeout(() => URL.revokeObjectURL(url), DOWNLOAD_READ_MS);
+}
+
+const DOWNLOAD_READ_MS = 60_000;
 
 /** One version of one page a bot made. */
 export interface PageAt {
