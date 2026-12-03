@@ -9,7 +9,7 @@ import {
 	principals,
 	type World,
 } from "../../proofs/world.test-support.ts";
-import { createEgressUrlValidator, Egress, urlValidation } from "../../providers/network/egress.ts";
+import { createEgressUrlValidator, Egress } from "../../providers/network/egress.ts";
 import { unimplemented } from "../../testing.ts";
 import { type CallOperation, servedOperations } from "../testing.ts";
 
@@ -36,12 +36,10 @@ describe("the providers operations, for a bot acting for its member", () => {
 		call = await servedOperations({
 			egress: unimplemented(Egress.Service, {
 				providers: { for: () => async () => Response.json({ data: [] }) },
-				validateProviderUrl: urlValidation(
-					createEgressUrlValidator({
-						allowPrivateNetwork: true,
-						lookup: async () => [{ address: "93.184.216.34", family: 4 }],
-					}),
-				),
+				validateProviderUrl: createEgressUrlValidator({
+					allowPrivateNetwork: true,
+					lookup: async () => [{ address: "93.184.216.34", family: 4 }],
+				}),
 				oauth: async () => new Response(null, { status: 503 }),
 				webFetch: async () => new Response(null, { status: 503 }),
 			}),

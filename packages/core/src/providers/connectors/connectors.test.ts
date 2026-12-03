@@ -28,7 +28,7 @@ import { proveReachesConnector } from "../../proofs/reaches-connector.ts";
 import { proveReachesProject } from "../../proofs/reaches-project.ts";
 import { authenticators, principals } from "../../proofs/world.test-support.ts";
 import { unimplemented } from "../../testing.ts";
-import { createEgressUrlValidator, Egress, urlValidation } from "../network/egress.ts";
+import { createEgressUrlValidator, Egress } from "../network/egress.ts";
 import { ConnectorSignIn } from "./connector-sign-in.ts";
 import { ConnectorStore } from "./connector-store.ts";
 import { Connectors } from "./connectors.ts";
@@ -133,7 +133,7 @@ describe.skipIf(!process.env.DATABASE_URL)("connecting a project, against Postgr
 	}: ConnectorsOptions) => {
 		const egress = unimplemented(Egress.Service, {
 			providers: { for: () => egressFetch },
-			validateProviderUrl: urlValidation(createEgressUrlValidator({ allowPrivateNetwork })),
+			validateProviderUrl: createEgressUrlValidator({ allowPrivateNetwork }),
 			oauth: egressFetch,
 			webFetch: egressFetch,
 		});

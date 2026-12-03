@@ -31,7 +31,7 @@ import { servedOperations } from "../../operations/testing.ts";
 import { authenticators, principals } from "../../proofs/world.test-support.ts";
 import { unimplemented } from "../../testing.ts";
 import { BotStore } from "../../workspaces/bots/bot-store.ts";
-import { createEgressUrlValidator, Egress, urlValidation } from "../network/egress.ts";
+import { createEgressUrlValidator, Egress } from "../network/egress.ts";
 import type { DiscoveredModel } from "./dialects/index.ts";
 import { providerIn, providersIn } from "./model-provider-reads.ts";
 import { ModelProviderStore } from "./model-provider-store.ts";
@@ -67,12 +67,10 @@ describe.skipIf(!process.env.DATABASE_URL)("model providers, against Postgres", 
 		const call = await servedOperations({
 			egress: unimplemented(Egress.Service, {
 				providers: { for: () => async (url) => respond(String(url)) },
-				validateProviderUrl: urlValidation(
-					createEgressUrlValidator({
-						allowPrivateNetwork,
-						lookup: async () => [{ address: "93.184.216.34", family: 4 }],
-					}),
-				),
+				validateProviderUrl: createEgressUrlValidator({
+					allowPrivateNetwork,
+					lookup: async () => [{ address: "93.184.216.34", family: 4 }],
+				}),
 				oauth: async () => new Response(null, { status: 503 }),
 				webFetch: async () => new Response(null, { status: 503 }),
 			}),

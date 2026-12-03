@@ -1,8 +1,9 @@
 import diagnosticsChannel from "node:diagnostics_channel";
-import type { Socket } from "node:net";
+import { createServer } from "node:http";
+import type { AddressInfo, Socket } from "node:net";
 import { Effect } from "effect";
 import { Agent, type Dispatcher, Response as UndiciResponse } from "undici";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
 	type ClosableEgressHttpClient,
 	type ClosableEgressHttpClients,
@@ -133,9 +134,12 @@ describe("provider http client", () => {
 		expect(dispatch).toHaveBeenCalledOnce();
 	});
 
-	it("gives each validated address set of a name its own connection pool, reuses it, and closes it with the client", async () => {
+	it("gives each validated address set of a name its own connection pool, reuses it whatever order DNS lists it in, and closes it with the client", async () => {
 		const dispatchers: Dispatcher[] = [];
-		let addresses = [{ address: "93.184.216.34", family: 4 }];
+		let addresses = [
+			{ address: "93.184.216.34", family: 4 },
+			{ address: "93.184.216.35", family: 4 },
+		];
 		const client = httpClient({
 			lookup: async () => addresses,
 			fetch: async (_input, { dispatcher }) => {
@@ -145,8 +149,9 @@ describe("provider http client", () => {
 		});
 
 		await client("https://models.example/v1/models");
+		addresses = addresses.toReversed();
 		await client("https://models.example/v1/chat");
-		addresses = [{ address: "93.184.216.35", family: 4 }];
+		addresses = [{ address: "93.184.216.36", family: 4 }];
 		await client("https://models.example/v1/chat");
 		const [first, again, moved] = dispatchers;
 		await client.close();
@@ -159,6 +164,39 @@ describe("provider http client", () => {
 			true,
 		]);
 	});
+
+	it("answers a request to a new host, within its own time limit, while an older host's response is still being read", async () => {
+		/** `MAX_DISPATCHERS` in egress.ts. */
+		const poolsKept = 100;
+		const server = createServer((request, response) => {
+			if (request.url === "/unfinished") response.write("first");
+			else response.end("ok");
+		});
+		await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+		onTestFinished(() => {
+			server.close();
+			server.closeAllConnections();
+		});
+		const { port } = server.address() as AddressInfo;
+		const client = httpClient({
+			allowPrivateNetwork: true,
+			lookup: async () => [{ address: "127.0.0.1", family: 4 }],
+		});
+
+		const { body } = await client(`http://unfinished.test:${port}/unfinished`);
+		if (!body) throw new Error("The unfinished response must have a body to read");
+		// Held as a caller streaming it would: undici cancels an unread body once its Response is collected.
+		const reader = body.getReader();
+		for (let host = 1; host < poolsKept; host++) {
+			await (await client(`http://host-${host}.test:${port}/ok`)).text();
+		}
+		const answer = client(`http://host-${poolsKept}.test:${port}/ok`, {
+			signal: AbortSignal.timeout(1_000),
+		}).then((response) => response.text());
+
+		await expect(answer).resolves.toBe("ok");
+		await reader.cancel();
+	}, 5_000);
 });
 
 describe("the address a request connects to", () => {
