@@ -23,7 +23,7 @@ export const SLIDE_SIDE_MARGIN = 5 * SLIDE_UNIT;
 /**
  * The least a member may make a box across and down by hand, in a slide's
  * pixels: room for a short word of the smallest text. A box made any other
- * way, as a line imported from a file, may be smaller.
+ * way, such as a line drawn in HTML, may be smaller.
  */
 export const SMALLEST_BOX_BY_HAND = { width: 3 * SLIDE_UNIT, height: 1.5 * SLIDE_UNIT } as const;
 

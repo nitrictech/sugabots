@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
 import { NodeHttpServer } from "@effect/platform-node";
+import { MAX_LIVE_DOCUMENT_BYTES } from "@sugabots/contracts";
 import { EventBus } from "@sugabots/core/database/events/bus";
 import { processLayer } from "@sugabots/core/tiers";
 import { COMMIT, VERSION } from "@sugabots/core/version";
@@ -15,17 +16,22 @@ import { HttpServer } from "effect/unstable/http";
  */
 const SHUTDOWN_GRACE = Duration.seconds(3);
 
+// A sync message can carry the whole live document plus protocol framing.
+export const websocketOptions = { maxPayload: 2 * MAX_LIVE_DOCUMENT_BYTES };
+
 /** Node's HTTP server on `PORT`, closed with {@link SHUTDOWN_GRACE} when its scope is. */
 export const nodeServerLayer = NodeHttpServer.layerConfig(createServer, {
 	port: Config.Port("PORT").pipe(Config.withDefault(3000)),
+	websocket: Config.succeed(websocketOptions),
 	gracefulShutdownTimeout: Config.succeed(SHUTDOWN_GRACE),
 });
 
 /**
  * Says where the server listens and, built after the server, closes before
- * it: its finalizer ends the event streams, so the server's own close does not
- * wait out its grace on them. Each holds a socket open for as long as its
- * browser is there.
+ * it: its finalizer closes the bus, which ends every long-running operation,
+ * the event streams, desktop viewers and live documents' editors, so the
+ * server's own close does not wait out its grace on them. Each holds a socket
+ * open for as long as its browser is there.
  */
 export const listeningLayer = Layer.effectDiscard(
 	Effect.gen(function* () {

@@ -1,0 +1,39 @@
+import { Schema } from "effect";
+import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/unstable/httpapi";
+import { FILE_IMAGE_PATH, fileImageTypeSchema } from "../../files.ts";
+import { uuidOrStringSchema } from "../../uuid.ts";
+import { BadRequest, Conflict, Forbidden, NotFound, PayloadTooLarge } from "../errors.ts";
+import { Session } from "../middleware.ts";
+import { ServedOperation } from "../served.ts";
+
+/** A file members edit live, by its id; one that is no id is answered as one nobody reaches. */
+const aLiveFile = { fileId: uuidOrStringSchema };
+
+/**
+ * Images kept in a file members edit live. These endpoints take and serve raw image bytes.
+ */
+export class LiveFilesApi extends HttpApiGroup.make("liveFiles")
+	.add(
+		/**
+		 * Keeps an image for the file to show. The body is the image's bytes, and
+		 * `type` its media type. Answers the address the file refers to it by;
+		 * the same image kept again answers the same address.
+		 */
+		HttpApiEndpoint.post("keepImage", "/files/:fileId/images", {
+			params: aLiveFile,
+			query: { type: fileImageTypeSchema },
+			payload: Schema.Uint8Array.pipe(HttpApiSchema.asUint8Array()),
+			success: Schema.Struct({ address: Schema.String }).pipe(HttpApiSchema.status(201)),
+			error: [BadRequest, PayloadTooLarge, Conflict, NotFound, Forbidden],
+		}).annotate(ServedOperation, "files.keepImage"),
+		/**
+		 * An image the file keeps, with its own media type. Its id is checked
+		 * where it is read, so an id of no form an image's has is not found.
+		 */
+		HttpApiEndpoint.get("image", FILE_IMAGE_PATH, {
+			params: { ...aLiveFile, imageId: Schema.String },
+			success: HttpApiSchema.StreamUint8Array(),
+			error: [NotFound, Forbidden],
+		}).annotate(ServedOperation, "files.image"),
+	)
+	.middleware(Session) {}

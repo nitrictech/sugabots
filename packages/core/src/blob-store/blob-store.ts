@@ -46,9 +46,12 @@ export interface Interface {
 	/** Removes what is stored under `key`, if anything is. */
 	readonly delete: (key: Key) => Effect.Effect<void, Failure>;
 	/**
-	 * Removes every blob under `prefix`, at any depth. `chats/a` covers
-	 * `chats/a/files/1` but not `chats/ab`.
+	 * Every blob under `prefix`, at any depth, ordered by key. `chats/a`
+	 * covers `chats/a/files/1` but not `chats/ab`, nor the blob stored under
+	 * `chats/a` itself.
 	 */
+	readonly list: (prefix: Key) => Effect.Effect<readonly Entry[], Failure>;
+	/** Removes every blob under `prefix`, matched as `list` matches it. */
 	readonly deletePrefix: (prefix: Key) => Effect.Effect<void, Failure>;
 }
 
@@ -104,11 +107,20 @@ interface Blob {
 	size: number;
 }
 
+/** A blob `list` found. */
+export interface Entry {
+	key: Key;
+	contentType: string;
+	/** In bytes. */
+	size: number;
+}
+
 const PROVIDERS = ["postgres", "filesystem"] as const;
 const blobOperation = Schema.Literals([
 	"put",
 	"get",
 	"delete",
+	"list",
 	"deletePrefix",
 ] satisfies (keyof Interface)[]);
 const blobProvider = Schema.Literals(PROVIDERS);

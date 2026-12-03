@@ -1,11 +1,29 @@
+/**
+ * The files operations' bodies, and the layer of the services they are built
+ * from beyond those the chats' operations build. `registry.ts` gathers the
+ * operations and `layer.ts` the layers, so adding an operation here touches
+ * no other file.
+ */
+
+import { FileImages } from "../../files/images.ts";
+import { create } from "./create.ts";
+import { editLive } from "./edit-live.ts";
+import { image } from "./image.ts";
+import { keepImage } from "./keep-image.ts";
 import { listWritten, readWritten } from "./read.ts";
 import { servePage } from "./serve-page.ts";
 import { edit, write } from "./write.ts";
 
 export const filesOperations = {
+	"files.create": create,
 	"files.servePage": servePage,
 	"files.listWritten": listWritten,
 	"files.readWritten": readWritten,
 	"files.write": write,
 	"files.edit": edit,
+	"files.editLive": editLive,
+	"files.keepImage": keepImage,
+	"files.image": image,
 };
+
+export const filesLayer = FileImages.layer;

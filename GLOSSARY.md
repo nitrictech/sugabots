@@ -91,9 +91,9 @@ A bot's resources are its default project's.
 
 | Term | Meaning | Banned synonyms |
 |---|---|---|
-| **File** | A file in a chat. It is either an **attachment**, which a member added to a message and which stays as it was sent, or one a bot made, such as a document or an HTML page, which belongs to the project and keeps every version. A project's **Files** are those from its chats, so a bot's are those from its own chats. | asset, blob (outside the blob store) |
+| **File** | An **attachment** belongs to the chat where it was sent. A versioned document, **deck** or HTML page belongs to its project and survives deletion of the chat where it was created. Members can also create documents and decks directly in **Files**. A project's **Files** lists both written files and attachments, including for a bot's **default project**. | asset, blob (outside the blob store) |
 | **Page address** | A bot-made page's secret address, which opens only that page and expires after minutes. | sealed address, share link |
-| **Computer** | A machine a project's bots work on: run commands, keep files, use a desktop. A bot working in a project's chat uses the project's computer once its **computer use** is on. An **online computer** runs at the workspace's computer provider and **sleeps** when idle. | VM, container, box, environment, server (a Sugabots installation) |
+| **Computer** | A machine a project's bots work on: run commands, keep files, use a desktop. A bot working in a project's chat uses the project's computer once its **computer use** is on. An **online computer** runs at the workspace's computer provider and **sleeps** when idle. | VM, container, box (a box is on a slide), environment, server (a Sugabots installation) |
 | **Computer provider** | The service the workspace's computers run at. | cloud, backend, host (an allowed host is an address) |
 | **Allowed host** | An internet address a computer may reach, set for the workspace or for one project. Allowing a bot's host request adds the host to its project's allowed hosts: project policy, kept for whatever computer the project has, so a reset keeps it. | whitelist, allowed domain, allowed site |
 | **Blocked host** | An address no computer may reach. | blacklist, denylist, blocked domain |
@@ -121,7 +121,14 @@ A bot's resources are its default project's.
 | **Unknown cost** | A model request's cost when its model's price isn't known: the request is counted, but adds nothing to usage. | unpriced request, free request, no price |
 | **Webhook source** | The known sender a webhook is set up for (GitHub, Stripe, Slack or Linear), whose own signature it checks; or generic. | sender, integration |
 | **Connector augmentation** | Tools Sugabots adds to a connector whose server leaves something undone, such as Linear's, which can't send a file. They are given tool access and approved like the server's own, under the connector's name. | extension, plugin, shim |
-| **File version** | A numbered copy kept each time a bot writes or edits a file. Deleting the file deletes every version. | revision, snapshot |
+| **File version** | A numbered copy kept each time a bot writes or edits a file, unless its change is a **suggestion**, or an unchanged edit or replacement to a deck or an opened markdown file. Deleting the file deletes every version. | revision, snapshot |
+| **Live document** | The shared copy of a markdown file or a deck while members and bots edit it together: one copy every editor changes at once. It is made from the file's last version the first time a member opens the file, and kept from then on. A bot reads it in place of the last version, and a change it makes there is written as the file's next version, unless the change is a **suggestion** or changes nothing. Members who reach the file may read it live. Creating or editing one, asking a bot to edit it, and accepting or undoing suggestions require permission to change its project. | live copy, collaborative document |
+| **Deck** | A file of **slides**, kept as HTML, which members and bots edit as a live document. | presentation, slideshow |
+| **Slide** | One page of a deck, 960 by 540 px, laid out by a **layout**, holding **boxes** and the speaker's notes. | page (a bot's HTML page is a page) |
+| **Box** | A rectangle placed on a slide, holding text, an image, a table or a shape. Later boxes are drawn over earlier ones. | text box, element (HTML's) |
+| **Layout** | A slide's template: the boxes it places, each by its role, such as a title or a body, and where each goes. Choosing a layout in the editor lays out the boxes again. Changing only the layout attribute in HTML leaves explicitly positioned boxes where they are. | master (PowerPoint's) |
+| **Suggestion** | A change waiting in a live document for a member to accept or undo: one a member made while suggesting, or a bot's change in the turn answering an **edit request**. Until it is accepted, a bot reads the file without it. | tracked change |
+| **Edit request** | A member asking a bot for a change from inside a file: a message for the bot that made the file, or the lead bot if the maker is gone, posted in the chat the file was made in (for a file made in a run, its automation's feed), which Sugabots records against the file. The bot's change in the turn answering it is a suggestion; any other change it makes is made at once. | change request |
 | **Trusted host** | A host every computer may reach whatever the settings, such as code hosts and package registries. | default host, built-in allowlist |
 | **Network mode** | Whether computers reach every host except blocked ones (**open**, the default), or only trusted and allowed hosts (**allowed hosts only**). | allowlist mode, firewall |
 | **Host request** | A bot's request, in its chat, to add a host to its project's allowed hosts. A blocked host is refused at once. Approval adds the host for the project, even if its computer is replaced. | network access request, allowlist request |
@@ -245,7 +252,7 @@ These identifiers keep their spelling for compatibility. Migrations, and the tes
 
 ### The `chat` table
 
-Messages, turns, tool calls, compactions, read cursors and files each belong to one chat, so they all point at one shared parent: a `chat` row holding only what every kind has (its workspace, kind, title and times). What makes each kind what it is lives in its own table: `project_chat` (its project, who started it, when it was resolved), `automation_feed` and `system_chat`, keyed by the chat's id, and `run`, which has an id of its own and points at its chat. Say "chat" in code that works the same for every kind; otherwise name the kind.
+Messages, turns, tool calls, compactions, read cursors and chat attachments each belong to one chat, so they all point at one shared parent: a `chat` row holding only what every kind has (its workspace, kind, title and times). What makes each kind what it is lives in its own table: `project_chat` (its project, who started it, when it was resolved), `automation_feed` and `system_chat`, keyed by the chat's id, and `run`, which has an id of its own and points at its chat. Say "chat" in code that works the same for every kind; otherwise name the kind.
 
 ### Spelling in identifiers
 

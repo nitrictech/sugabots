@@ -1,13 +1,21 @@
 import type { WrittenFile, WrittenFileKind } from "@sugabots/contracts";
 import { cn } from "cn";
-import { ChevronDown, ChevronUp, FileText, type LucideIcon, PanelsTopLeft } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import {
+	ChevronDown,
+	ChevronUp,
+	FileText,
+	type LucideIcon,
+	PanelsTopLeft,
+	Presentation,
+} from "lucide-react";
+import { type ReactNode, Suspense, useRef, useState } from "react";
 import { FILE_KIND_DOWNLOADS, FILE_KIND_LABELS } from "@/lib/file-kind-catalog.ts";
 import type { PageAt } from "@/lib/files.ts";
 import { FIT_HEIGHT_PX } from "@/lib/page-frame.ts";
+import { lazyNamed } from "@/routes/lazy-screen.tsx";
 import { Button } from "@/ui/button.tsx";
 import { HtmlFrame, withContentPolicy } from "./HtmlFrame.tsx";
-import { MessageMarkdown } from "./MessageMarkdown.tsx";
+import { DocumentMarkdown } from "./MessageMarkdown.tsx";
 
 /**
  * How each kind of file is shown and saved. A kind added to
@@ -22,14 +30,22 @@ interface WrittenFileKindView {
 	/** How wide its card among the messages may grow once expanded, as a Tailwind class. */
 	cardWidth: string;
 	/** Its content, version `at`, in a card among the messages; `undefined` while it loads. */
-	Inline: (props: {
-		title: string;
-		content: string | undefined;
-		at: PageAt;
-		onOpen: () => void;
-	}) => ReactNode;
+	Inline: (props: InlineProps) => ReactNode;
 	/** Its content, version `at`, opened large. */
-	Full: (props: { title: string; content: string; at: PageAt }) => ReactNode;
+	Full: (props: FullProps) => ReactNode;
+}
+
+interface InlineProps {
+	title: string;
+	content: string | undefined;
+	at: PageAt;
+	onOpen: () => void;
+}
+
+interface FullProps {
+	title: string;
+	content: string;
+	at: PageAt;
 }
 
 export function OutsideRunPageNote({ source }: { source: NonNullable<WrittenFile["outsideRun"]> }) {
@@ -73,13 +89,16 @@ export const FILE_KINDS: Record<WrittenFileKind, WrittenFileKindView> = {
 		// A preview, not the document: wide enough for its tables.
 		cardWidth: "max-w-2xl",
 		Inline: DocumentPreview,
-		Full: ({ content }) => (
-			<div className="min-h-0 flex-1 overflow-y-auto rounded-xl border border-border bg-list">
-				<article className="mx-auto max-w-3xl px-6 py-6 max-md:px-4">
-					<MessageMarkdown text={content} mentionable={[]} writer="bot" />
-				</article>
-			</div>
-		),
+		Full: DocumentFull,
+	},
+	slides: {
+		label: FILE_KIND_LABELS.slides,
+		Icon: Presentation,
+		file: { ...FILE_KIND_DOWNLOADS.slides, formatContent: (content) => content },
+		// A preview, not the deck: its first slide, as wide as a document's preview.
+		cardWidth: "max-w-2xl",
+		Inline: DeckInline,
+		Full: DeckFull,
 	},
 	html: {
 		label: FILE_KIND_LABELS.html,
@@ -97,14 +116,59 @@ export const FILE_KINDS: Record<WrittenFileKind, WrittenFileKindView> = {
 	},
 };
 
+/*
+ * A deck is drawn by the editor's libraries, which a chat showing no deck
+ * has no need of, so they load with the first deck shown.
+ */
+const DeckPreview = lazyNamed(
+	() => import("./DeckDrawings.tsx").then(({ DeckPreview }) => ({ DeckPreview })),
+	"DeckPreview",
+);
+const DeckSlides = lazyNamed(
+	() => import("./DeckDrawings.tsx").then(({ DeckSlides }) => ({ DeckSlides })),
+	"DeckSlides",
+);
+
+/** A deck's first slide in a card among the messages, opening the deck when clicked. */
+function DeckInline({ content, ...shown }: InlineProps) {
+	if (content === undefined) return <InlineLoading />;
+	return (
+		<Suspense fallback={<InlineLoading />}>
+			<DeckPreview {...shown} content={content} />
+		</Suspense>
+	);
+}
+
+/** A deck opened large to read, as at an earlier version, its slides one under another. */
+function DeckFull(shown: FullProps) {
+	return (
+		<Suspense fallback={null}>
+			<DeckSlides {...shown} />
+		</Suspense>
+	);
+}
+
+/** A document opened large, to read. */
+function DocumentFull({ content, at }: { content: string; at: PageAt }) {
+	return (
+		<div className="min-h-0 flex-1 overflow-y-auto rounded-xl border border-border bg-list">
+			<article className="mx-auto max-w-3xl px-6 py-6 max-md:px-4">
+				<DocumentMarkdown text={content} file={at} />
+			</article>
+		</div>
+	);
+}
+
 /** The start of a document, faded out, opening it in full when clicked. */
 function DocumentPreview({
 	title,
 	content,
+	at,
 	onOpen,
 }: {
 	title: string;
 	content: string | undefined;
+	at: PageAt;
 	onOpen: () => void;
 }) {
 	if (content === undefined) return <InlineLoading />;
@@ -115,7 +179,7 @@ function DocumentPreview({
 			aria-label={`Open ${title}`}
 			className="focus-ring relative block max-h-44 w-full cursor-zoom-in overflow-hidden px-3.5 py-2 text-left text-xs mask-b-from-60%"
 		>
-			<MessageMarkdown text={content} mentionable={[]} writer="bot" />
+			<DocumentMarkdown text={content} file={at} />
 		</button>
 	);
 }

@@ -2,6 +2,7 @@ import { HttpApi } from "effect/unstable/httpapi";
 import { type OperationContracts, requireTrue } from "../operations/index.ts";
 import { ChatFilesApi } from "./groups/chat-files.ts";
 import { EventStreamsApi } from "./groups/event-streams.ts";
+import { LiveFilesApi } from "./groups/live-files.ts";
 import { SessionApi } from "./groups/session.ts";
 import { SignInCallbacksApi } from "./groups/sign-in-callbacks.ts";
 import { WebhooksApi } from "./groups/webhooks.ts";
@@ -15,6 +16,7 @@ export { API_BASE_PATH } from "./base-path.ts";
 type HandWrittenGroup =
 	| typeof SessionApi
 	| typeof ChatFilesApi
+	| typeof LiveFilesApi
 	| typeof SignInCallbacksApi
 	| typeof EventStreamsApi
 	| typeof WebhooksApi;
@@ -32,5 +34,5 @@ requireTrue<RoutesApart<OperationContracts, HandWrittenGroup>>();
  */
 export class Api extends HttpApi.make("sugabots")
 	.add(...operationGroups)
-	.add(SessionApi, ChatFilesApi, SignInCallbacksApi, EventStreamsApi, WebhooksApi)
+	.add(SessionApi, ChatFilesApi, LiveFilesApi, SignInCallbacksApi, EventStreamsApi, WebhooksApi)
 	.middleware(ValidateRequest) {}

@@ -641,6 +641,7 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 				resources: {
 					readHistory: true,
 					resolveChats: true,
+					editFiles: true,
 					openSettings: true,
 					deleteFiles: false,
 					manageConnectors: false,

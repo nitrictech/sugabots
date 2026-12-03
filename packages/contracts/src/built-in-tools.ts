@@ -51,25 +51,26 @@ export const builtInToolCatalog: readonly BuiltInToolEntry[] = [
 		key: "file_list",
 		name: "List files",
 		description:
-			"Lists the documents and pages it wrote, and those written in the project it is in.",
+			"Lists the documents, slide decks and pages it wrote, and those written in the project it is in.",
 		usesWeb: false,
 	},
 	{
 		key: "file_read",
 		name: "Read files",
-		description: "Reads a document or page it wrote, or one written in the project it is in.",
+		description:
+			"Reads a document, slide deck or page it wrote, or one written in the project it is in.",
 		usesWeb: false,
 	},
 	{
 		key: "file_write",
 		name: "Write files",
-		description: "Makes a document or HTML page, or saves a new version of one.",
+		description: "Makes a document, slide deck or HTML page, or saves a new version of one.",
 		usesWeb: false,
 	},
 	{
 		key: "file_edit",
 		name: "Edit files",
-		description: "Changes part of a document or HTML page, as a new version.",
+		description: "Changes part of a document, slide deck or HTML page.",
 		usesWeb: false,
 	},
 ];

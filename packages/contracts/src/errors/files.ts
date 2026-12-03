@@ -85,12 +85,12 @@ const deckUnreadableSchema = Schema.Literals(["nestedTooDeeply", "wordsLost"]);
 export type DeckUnreadable = typeof deckUnreadableSchema.Type;
 
 /**
- * A change would lose a pending suggestion in a moved block, or the bot
- * must suggest a change to a file title or a block that cannot carry suggestion marks.
+ * A bot's change would overwrite a pending suggestion, or the requested
+ * change affects a file title or content that cannot carry suggestion marks.
  */
 export class SuggestionBlocked
 	extends Schema.TaggedError<SuggestionBlocked>()("SuggestionBlocked", {
-		reason: Schema.optional(Schema.Literals(["pendingMove", "title"])),
+		reason: Schema.optional(Schema.Literals(["pendingMove", "pendingSuggestion", "title"])),
 	})
 	implements DomainError
 {
@@ -101,12 +101,14 @@ export class SuggestionBlocked
 			return userText`A file title cannot be suggested. The title and content were left as they were. To suggest a content change, keep the current title.`;
 		if (this.reason === "pendingMove")
 			return userText`Moving these blocks could lose a pending suggestion. Settle the suggestion before moving them. Nothing was changed.`;
-		return userText`This change answers an edit request, so it has to be shown as a suggestion, and a suggestion can't be shown inside a code block. Nothing was changed. Say so, and ask the member who made the request to change the code block themselves.`;
+		if (this.reason === "pendingSuggestion")
+			return userText`This edit overlaps a pending suggestion. Ask the member to accept or undo that suggestion before retrying the edit.`;
+		return userText`This edit touches inline code or a code block that cannot show the suggestion. Ask the member to edit that code directly.`;
 	}
 }
 
 /**
- * A file that cannot be downloaded or changed without losing content.
+ * A file that cannot be changed without losing content.
  * A bot can still read the readable portion of a partly readable document: it holds
  * content this version of Sugabots can't read, as a newer version's block
  * would be (`partlyReadable`), or it is a deck's that holds what no deck can,
@@ -124,19 +126,19 @@ export class LiveDocumentUnreadable
 		return `A live document can't be read whole: ${this.reason}`;
 	}
 	get userMessage() {
-		return userText`This version of Sugabots cannot read the whole file. Downloading or changing it would leave out some content.`;
+		return userText`This version of Sugabots cannot read the whole file. Changing it would leave out some content.`;
 	}
 }
 
-/** Reasons to refuse a bot's deck write before changing any slide. */
-const deckHtmlRefusalSchema = Schema.Union([
-	Schema.Literals(["saysNothing", "imagePlacement"]),
-	deckUnreadableSchema,
-]);
+/**
+ * Why the HTML a bot wrote for a deck can't be the deck: it holds no slide
+ * and nothing a slide could (`saysNothing`), or it can't be read whole (see
+ * `DeckUnreadable`).
+ */
+const deckHtmlRefusalSchema = Schema.Union([Schema.Literal("saysNothing"), deckUnreadableSchema]);
 
 /** What a bot is told for each reason its HTML for a deck was refused. */
 const DECK_HTML_REFUSALS: Record<typeof deckHtmlRefusalSchema.Type, UserText> = {
-	imagePlacement: userText`The slide could not embed that picture. Retry file_edit with newText as an array of three parts: the HTML up to and including <p>, the imageAttachment object, and the HTML starting with </p>. The object supplies the whole image. Nothing was changed.`,
 	saysNothing: userText`That HTML holds no slide, nor anything a slide could, so nothing was changed. Write every slide the deck is to have, each a \`<section data-slide>\`; a deck always has at least one.`,
 	nestedTooDeeply: userText`That HTML nests elements far deeper than any slide does, so it can't be read and nothing was changed. Write the slides again as sections, boxes and blocks.`,
 	wordsLost: userText`Some words in that HTML stand where a slide has no place for them, so they would be lost, and nothing was changed. Put every word in a box's headings, paragraphs, lists, tables or quotes, or in a slide's speaker notes.`,
@@ -185,20 +187,17 @@ export class DeckHtmlUnreadable
  */
 export class FileImageNotOfType
 	extends Schema.TaggedError<FileImageNotOfType>()("FileImageNotOfType", {
-		type: Schema.String,
+		type: fileImageTypeSchema,
 	})
 	implements DomainError
 {
 	readonly isRetryable = false;
 	override readonly [ErrorReporter.severity] = "Info" as const;
 	override get message() {
-		if (!Schema.is(fileImageTypeSchema)(this.type)) return `Unsupported image type: ${this.type}`;
 		return `An image said to be ${this.type} holds bytes of another kind`;
 	}
 	get userMessage() {
-		return Schema.is(fileImageTypeSchema)(this.type)
-			? userText`This image says it is a ${IMAGE_TYPE_NAMES[this.type]}, but its content isn't one.`
-			: userText`Choose a PNG, JPEG, GIF or WebP image to embed.`;
+		return userText`This image says it is a ${IMAGE_TYPE_NAMES[this.type]}, but its content isn't one.`;
 	}
 }
 
@@ -225,7 +224,7 @@ export class FileImagesFull
 	}
 	get userMessage() {
 		const { amount, unit } = sizeForMembers(this.maxSize);
-		return userText`A file keeps ${amount} ${unit} of images at most, and this image would take it past that.`;
+		return userText`This image would exceed the file's lifetime image limit of ${amount} ${unit}. Each distinct upload counts, including unused images and images removed from the file.`;
 	}
 }
 

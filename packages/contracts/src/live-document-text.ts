@@ -1,6 +1,8 @@
+import { revertSuggestions } from "@handlewithcare/prosemirror-suggest-changes";
 import { getSchema, type JSONContent } from "@tiptap/core";
 import { MarkdownManager } from "@tiptap/markdown";
 import { Node, type Schema } from "@tiptap/pm/model";
+import { EditorState, type Transaction } from "@tiptap/pm/state";
 import {
 	DECK_SCHEMA,
 	type DeckReading,
@@ -12,10 +14,15 @@ import {
 import {
 	type LiveFileKind,
 	MARKDOWN_FILE_KIND,
+	MAX_FILE_CONTENT_CHARACTERS,
 	MAX_FILE_TITLE_CHARACTERS,
 	UNTITLED_FILE_NAMES,
 } from "./files.ts";
-import { liveDocumentExtensions } from "./live-document.ts";
+import {
+	holdsSuggestion,
+	liveDocumentExtensions,
+	suggestionsAsAttributes,
+} from "./live-document.ts";
 import { SLIDE, SLIDE_BOX } from "./live-slides.ts";
 import { withValidContent } from "./valid-content.ts";
 
@@ -89,6 +96,31 @@ export function readLiveDocumentText(
 /** The live document as text, as its kind is written, which its schema says: a document as markdown, a deck as HTML. */
 export const textOfLiveDocument = (document: Node): string =>
 	liveDocumentKind(document) === "slides" ? htmlOfDeck(document) : markdownOfDocument(document);
+
+/** Reverts pending suggestions in a copy. Its mapping locates the accepted content in the editor. */
+export function revertingSuggestions(document: Node): Transaction {
+	const state = EditorState.create({ doc: document });
+	let revert = state.tr;
+	revertSuggestions(state, (transaction) => {
+		revert = transaction;
+	});
+	return revert;
+}
+
+export const withoutSuggestions = (document: Node): Node =>
+	suggestionsAsAttributes(revertingSuggestions(document).doc);
+
+/** The accepted Markdown or deck HTML, including its formatting. */
+export const textWithoutSuggestions = (document: Node): string =>
+	textOfLiveDocument(holdsSuggestion(document) ? withoutSuggestions(document) : document);
+
+/** An already oversized file can be shortened in steps, and pending suggestions can leave its text unchanged. */
+export function charactersOverEditLimit(after: string, before: () => string | undefined): number {
+	if (after.length <= MAX_FILE_CONTENT_CHARACTERS) return 0;
+	const previous = before();
+	if (previous !== undefined && (after.length < previous.length || after === previous)) return 0;
+	return after.length - MAX_FILE_CONTENT_CHARACTERS;
+}
 
 /**
  * `markdown`, the text of a file that keeps a document as markdown, as a live

@@ -776,6 +776,9 @@ const fileNameChanged = Schema.fromJsonString(
 export const encodeFileNameChanged = Schema.encodeSync(fileNameChanged);
 export const readFileNameChanged = Schema.decodeUnknownOption(fileNameChanged);
 
+/** The editor receives this notice when its edit would exceed the text or live-state size limit. */
+export const LIVE_FILE_SIZE_LIMIT_REACHED = "file-content-too-large";
+
 /** The edit requests displayed to participants, keyed by the asking message's id. */
 export const LIVE_DOCUMENT_EDIT_REQUESTS = "editRequests";
 
