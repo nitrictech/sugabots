@@ -39,13 +39,12 @@ export const READ_INTERRUPTED = userText`The tool stopped before it finished.`;
 export const RESULT_NOT_GIVEN = userText`The tool finished, but its result could not be given to you.`;
 
 async function recordedResult(
-	key: string,
 	call: Exclude<CallRecord, { _tag: "Send" }>,
 	{ files, run, chatId }: Pick<RecordingOptions, "files" | "run" | "chatId">,
 ): Promise<unknown> {
 	if (call._tag !== "Finished") return { status: "failed", error: call.error };
 	if ("error" in call.outcome) return { status: "failed", error: call.outcome.error };
-	return run(forModel(call.outcome.output, { tool: key, files, chatId, toolCallId: call.id }));
+	return run(forModel(call.outcome.output, { files, chatId, toolCallId: call.id }));
 }
 
 // biome-ignore lint/plugin/errors-implement-domain-error: The loop catches this signal to ask for approval again.
@@ -112,7 +111,7 @@ export function recorded(key: string, tool: Tool, options: RecordingOptions): To
 				);
 				return { status: "failed", error: APPROVAL_NO_LONGER_APPLIES } satisfies ToolFailedResult;
 			}
-			if (recorded._tag !== "Send") return recordedResult(key, recorded, options);
+			if (recorded._tag !== "Send") return recordedResult(recorded, options);
 			const opened = recorded.id;
 			let output: unknown;
 			try {
@@ -139,7 +138,7 @@ export function recorded(key: string, tool: Tool, options: RecordingOptions): To
 				return { status: "failed", error } satisfies ToolFailedResult;
 			}
 			try {
-				return await run(forModel(output, { tool: key, files, chatId, toolCallId: opened }));
+				return await run(forModel(output, { files, chatId, toolCallId: opened }));
 			} catch (cause) {
 				// The call is already finished with its output, which stays: only
 				// the model goes without it.
@@ -174,7 +173,7 @@ export function refused(
 				}),
 			);
 			if (recorded._tag === "Finished" || recorded._tag === "Interrupted") {
-				return recordedResult(key, recorded, options);
+				return recordedResult(recorded, options);
 			}
 			if (recorded._tag === "Send") await run(recorder.close(recorded.id, { error: reason }));
 			return { status: "failed", error: reason } satisfies ToolFailedResult;
