@@ -33,12 +33,15 @@ const chatKindSchema = Schema.Literals(["project_chat", "run", "automation_feed"
 export type ChatKind = typeof chatKindSchema.Type;
 
 /**
- * Whether ordinary messages in a chat of `kind` notify members: only a
- * chat's, not an automation feed's or those of the chats bots work
- * in. One exception: an automation's result posted only in its feed notifies
- * the members it mentions, which the notifications check separately.
+ * Whether ordinary messages in a chat of `kind` notify members: a project's
+ * chat's, and a run's, where members ask its bots about the run, but not an
+ * automation feed's or a system bot's. The automation's own work in its run's
+ * chat notifies nobody, as it reaches members through its result. One exception:
+ * an automation's result posted only in its feed notifies the members it
+ * mentions, which the notifications check separately.
  */
-export const notifiesMembers = (kind: ChatKind): kind is "project_chat" => kind === "project_chat";
+export const notifiesMembers = (kind: ChatKind): kind is "project_chat" | "run" =>
+	kind === "project_chat" || kind === "run";
 
 export const chatHistoryQuerySchema = Schema.Struct({
 	cursor: Schema.optional(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200))),
