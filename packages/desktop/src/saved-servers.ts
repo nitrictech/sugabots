@@ -31,7 +31,7 @@ const SavedServer = Schema.Struct({
 export type SavedServer = typeof SavedServer.Type;
 
 const SavedServers = Schema.Struct({
-	/** In the order the person added them. */
+	/** In the order they were added. */
 	servers: Schema.Array(SavedServer),
 	/** The one the app opens. */
 	current: Schema.optional(ServerId),
@@ -46,11 +46,11 @@ export interface SignIn {
 
 const decodeSettings = Schema.decodeUnknownOption(Schema.fromJsonString(SavedServers));
 
-/** The saved servers, or none when the person hasn't added one or the file is unreadable. */
+/** The saved servers, or none when none has been added or the file is unreadable. */
 export async function loadSavedServers(): Promise<SavedServers> {
 	const text = await readFile(settingsPath(), "utf8").catch(() => undefined);
 	const saved = Option.getOrElse(decodeSettings(text), (): SavedServers => ({ servers: [] }));
-	// The file is the person's to edit, so `current` might name a server that isn't saved.
+	// The file is the member's to edit, so `current` might name a server that isn't saved.
 	return withServerOpened(saved, saved.current);
 }
 

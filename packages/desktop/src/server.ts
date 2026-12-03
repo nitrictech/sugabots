@@ -13,7 +13,7 @@ export type FoundServer =
 const isHealthResponse = Schema.is(healthResponseSchema);
 
 /**
- * The origin of the Sugabots server a person typed, once its health endpoint
+ * The origin of the Sugabots server at a typed address, once its health endpoint
  * answers. An address without a scheme is taken to be HTTPS, and any path is dropped.
  */
 export async function findServer(address: string): Promise<FoundServer> {
@@ -33,7 +33,7 @@ export async function findServer(address: string): Promise<FoundServer> {
 	} catch {
 		return {
 			ok: false,
-			message: `Couldn't reach ${url.host}. Check the address and your connection.`,
+			message: `Couldn't reach ${url.host}. Check the address and your network.`,
 		};
 	}
 	if (!isHealthResponse(body)) {
@@ -42,7 +42,7 @@ export async function findServer(address: string): Promise<FoundServer> {
 	return { ok: true, origin: url.origin };
 }
 
-/** `origin` as a person would type it, leaving out the HTTPS that an address without a scheme is taken to be. */
+/** `origin` as it would be typed, leaving out the HTTPS that an address without a scheme is taken to be. */
 export function typedAddress(origin: string): string {
 	const url = new URL(origin);
 	return url.protocol === "https:" ? url.host : origin;
