@@ -49,15 +49,17 @@ import { Button } from "@/ui/button.tsx";
  * `FRAME_TOKENS`).
  *
  * With `fitHeight`, the frame grows to the page's height as the page reports
- * it, up to `maxHeight`; `onPageHeight` hears that height.
+ * it, up to `FIT_HEIGHT_PX.max`; `onPageHeight` hears the page's height, even
+ * past that. The cap is never lifted: a page sized to its frame, as with
+ * `min-height: 100vh` and some padding, grows again with each resize.
  */
 export function HtmlFrame({
 	html,
 	title,
 	at,
 	fitHeight = false,
-	maxHeight = FIT_HEIGHT_PX.max,
 	onPageHeight,
+	asPicture = false,
 	className,
 }: {
 	html: string;
@@ -65,10 +67,14 @@ export function HtmlFrame({
 	/** Which page this is, to load it from the content origin. */
 	at?: PageAt;
 	fitHeight?: boolean;
-	/** In pixels; unbounded with `Infinity`. */
-	maxHeight?: number;
 	/** In pixels. */
 	onPageHeight?: (height: number) => void;
+	/**
+	 * Shown as a picture of the page, which still runs but which the viewer
+	 * can't use: it takes no pointer, focus or scrolling, and screen readers
+	 * skip it.
+	 */
+	asPicture?: boolean;
 	className?: string;
 }) {
 	const frame = useRef<HTMLIFrameElement>(null);
@@ -93,8 +99,10 @@ export function HtmlFrame({
 		if (fitHeight) onPageHeight?.(pageHeight);
 	}, [fitHeight, pageHeight, onPageHeight]);
 
-	const height = fitHeight ? { height: Math.min(pageHeight, maxHeight) } : undefined;
+	const height = fitHeight ? { height: Math.min(pageHeight, FIT_HEIGHT_PX.max) } : undefined;
 	const classes = cn("block w-full border-0 bg-transparent", className);
+	// `scrolling` is obsolete, but still the only way to hide a frame's scrollbars from outside it.
+	const picture = asPicture ? { inert: true, scrolling: "no" } : {};
 	const written = (
 		<iframe
 			ref={frame}
@@ -108,6 +116,7 @@ export function HtmlFrame({
 			loading="lazy"
 			style={height}
 			className={classes}
+			{...picture}
 		/>
 	);
 	if (!fromContentOrigin || !at) return written;
@@ -128,6 +137,7 @@ export function HtmlFrame({
 					referrerPolicy="no-referrer"
 					style={height}
 					className={classes}
+					{...picture}
 					// Not yet in React's types: Chromium's embedded enforcement.
 					{...{ csp: PAGE_CONTENT_POLICY }}
 				/>

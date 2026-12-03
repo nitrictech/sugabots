@@ -4,6 +4,7 @@ import { getSchema } from "@tiptap/core";
 import { DOMSerializer } from "@tiptap/pm/model";
 import { type MouseEvent, useMemo } from "react";
 import { fileImageSource, type PageAt } from "@/lib/files.ts";
+import { formatCount } from "@/lib/name-list.ts";
 import { opensUneditableLink, useLinkOpening } from "./live-document-text.tsx";
 import { SlideDrawing } from "./slide-drawing.tsx";
 
@@ -38,40 +39,24 @@ function useDeck(content: string, { fileId }: PageAt) {
 	return { slides, serializer };
 }
 
-/** A deck's first slide, as wide as its card among the messages, opening the deck when clicked. */
-export function DeckPreview({
-	title,
-	content,
-	at,
-	onOpen,
-}: {
-	title: string;
-	content: string;
-	at: PageAt;
-	onOpen: () => void;
-}) {
+/** A deck's first slide, as wide as what holds it. */
+export function FirstSlide({ content, at }: { content: string; at: PageAt }) {
 	const { slides, serializer } = useDeck(content, at);
 	const [first] = slides;
+	if (!first) return null;
 	return (
-		<button
-			type="button"
-			onClick={onOpen}
-			aria-label={`Open ${title}`}
-			className="focus-ring flex w-full cursor-zoom-in flex-col gap-2 px-3.5 py-3 text-left"
-		>
-			{first && (
-				<SlideDrawing
-					slide={first}
-					serializer={serializer}
-					inert
-					className="w-full overflow-hidden rounded-md ring-1 ring-border-strong"
-				/>
-			)}
-			<span className="text-subtle-foreground text-xs">
-				{slides.length === 1 ? "1 slide" : `${slides.length} slides`}
-			</span>
-		</button>
+		<SlideDrawing
+			slide={first}
+			serializer={serializer}
+			className="w-full overflow-hidden rounded-md ring-1 ring-border-strong"
+		/>
 	);
+}
+
+/** How many slides `content`, a deck's HTML, holds, in words. */
+export function SlideCount({ content }: { content: string }) {
+	const count = useMemo(() => deckFromHtml(content, readHtmlInert).childCount, [content]);
+	return formatCount(count, "slide", "slides");
 }
 
 /** A deck opened large to read, as at an earlier version: its slides one under another. */
