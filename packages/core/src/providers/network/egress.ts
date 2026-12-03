@@ -53,9 +53,9 @@ export const make = Effect.gen(function* () {
 		providers: yield* closedWithLayer(() =>
 			createEgressHttpClients({ allowPrivateNetwork: allowUnsafeWorkspaceUrls }),
 		),
-		validateProviderUrl: urlValidation(
-			createEgressUrlValidator({ allowPrivateNetwork: allowUnsafeWorkspaceUrls }),
-		),
+		validateProviderUrl: createEgressUrlValidator({
+			allowPrivateNetwork: allowUnsafeWorkspaceUrls,
+		}),
 		providerWebSocket: createProviderWebSocket({ allowPrivateNetwork: allowUnsafeWorkspaceUrls }),
 		oauth: yield* closedWithLayer(() =>
 			createEgressHttpClient({ allowPrivateNetwork: allowUnsafeWorkspaceUrls }),
@@ -134,8 +134,6 @@ export function createProviderWebSocket({
 			(socket) => Effect.sync(() => socket.close()),
 		);
 }
-
-type EgressUrlValidator = (value: string) => Promise<void>;
 
 interface ResolvedAddress {
 	address: string;
@@ -354,30 +352,23 @@ function requireUrlUnderBase(value: string, baseUrl: string) {
 }
 
 /**
- * `validate` as an Effect. A lookup that throws rather than answering is a
- * hostname that did not resolve, so every failure is a refusal.
+ * Checks an address under the policy without sending anything to it. A lookup
+ * that throws rather than answering is a hostname that did not resolve, so
+ * every failure is a refusal.
  */
-export function urlValidation(
-	validate: EgressUrlValidator,
-): (url: string) => Effect.Effect<void, EgressRefused> {
+export function createEgressUrlValidator({
+	allowPrivateNetwork = false,
+	lookup = resolveHostname,
+}: Pick<EgressOptions, "allowPrivateNetwork" | "lookup"> = {}): Interface["validateProviderUrl"] {
 	return (url) =>
 		Effect.tryPromise({
-			try: () => validate(url),
+			try: () => resolveEgressUrl(url, allowPrivateNetwork, lookup),
 			catch: egressRefusal,
-		});
+		}).pipe(Effect.asVoid);
 }
 
 function egressRefusal(cause: unknown) {
 	return cause instanceof EgressRefused ? cause : new EgressRefused({ reason: "unresolved" });
-}
-
-export function createEgressUrlValidator({
-	allowPrivateNetwork = false,
-	lookup = resolveHostname,
-}: Pick<EgressOptions, "allowPrivateNetwork" | "lookup"> = {}): EgressUrlValidator {
-	return async (value) => {
-		await resolveEgressUrl(value, allowPrivateNetwork, lookup);
-	};
 }
 
 async function resolveEgressUrl(

@@ -42,7 +42,7 @@ import {
 	principals,
 	type World,
 } from "../proofs/world.test-support.ts";
-import { createEgressUrlValidator, Egress, urlValidation } from "../providers/network/egress.ts";
+import { createEgressUrlValidator, Egress } from "../providers/network/egress.ts";
 import { unimplemented } from "../testing.ts";
 import { type CallOperation, operationOutcome, servedOperations } from "./testing.ts";
 
@@ -1216,12 +1216,10 @@ describe("who may call each operation", () => {
 			accounts: Layer.orDie(Accounts.layer),
 			egress: unimplemented(Egress.Service, {
 				providers: { for: () => async () => Response.json({ data: [] }) },
-				validateProviderUrl: urlValidation(
-					createEgressUrlValidator({
-						allowPrivateNetwork: true,
-						lookup: async () => [{ address: "192.0.2.1", family: 4 }],
-					}),
-				),
+				validateProviderUrl: createEgressUrlValidator({
+					allowPrivateNetwork: true,
+					lookup: async () => [{ address: "192.0.2.1", family: 4 }],
+				}),
 				oauth: async () => new Response(null, { status: 503 }),
 				webFetch: async () => new Response(null, { status: 503 }),
 			}),

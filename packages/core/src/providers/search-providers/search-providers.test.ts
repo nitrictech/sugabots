@@ -7,7 +7,7 @@ import { createWorkspaceFixture } from "../../database/workspace.test-support.ts
 import { servedOperations } from "../../operations/testing.ts";
 import { authenticators, principals } from "../../proofs/world.test-support.ts";
 import { unimplemented } from "../../testing.ts";
-import { createEgressUrlValidator, Egress, urlValidation } from "../network/egress.ts";
+import { createEgressUrlValidator, Egress } from "../network/egress.ts";
 
 /**
  * Choosing and trying a workspace's search provider, through its operations
@@ -37,7 +37,7 @@ describe.skipIf(!process.env.DATABASE_URL)("setting up search, against Postgres"
 		const call = await servedOperations({
 			egress: unimplemented(Egress.Service, {
 				providers: { for: () => (url) => search(String(url)) },
-				validateProviderUrl: urlValidation(createEgressUrlValidator({ allowPrivateNetwork })),
+				validateProviderUrl: createEgressUrlValidator({ allowPrivateNetwork }),
 				oauth: fetch,
 				webFetch: fetch,
 			}),

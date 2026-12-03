@@ -7,7 +7,6 @@ import {
 	createEgressUrlValidator,
 	type EgressDispatch,
 	EgressRefused,
-	urlValidation,
 } from "../../providers/network/egress.ts";
 import { Computers } from "../computers.ts";
 import { fromE2b } from "./e2b.ts";
@@ -32,7 +31,7 @@ function network(dispatch: EgressDispatch) {
 	return {
 		lookup,
 		providers,
-		validateProviderUrl: urlValidation(createEgressUrlValidator({ lookup })),
+		validateProviderUrl: createEgressUrlValidator({ lookup }),
 	};
 }
 

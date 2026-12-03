@@ -32,7 +32,7 @@ import {
 } from "../../proofs/world.test-support.ts";
 import { ConnectorStore } from "../../providers/connectors/connector-store.ts";
 import { encryptAppCredential } from "../../providers/connectors/github/credential.ts";
-import { createEgressUrlValidator, Egress, urlValidation } from "../../providers/network/egress.ts";
+import { createEgressUrlValidator, Egress } from "../../providers/network/egress.ts";
 import { unimplemented } from "../../testing.ts";
 import { type CallOperation, operationOutcome, servedOperations } from "../testing.ts";
 
@@ -59,7 +59,7 @@ const NO_CONNECTOR = "0199a3a0-0000-7000-8000-00000000c0de";
 /** Egress that lets connectors use addresses on this machine, and reaches only those. */
 const localEgress = unimplemented(Egress.Service, {
 	providers: { for: () => fetch },
-	validateProviderUrl: urlValidation(createEgressUrlValidator({ allowPrivateNetwork: true })),
+	validateProviderUrl: createEgressUrlValidator({ allowPrivateNetwork: true }),
 	oauth: fetch,
 	webFetch: fetch,
 });
