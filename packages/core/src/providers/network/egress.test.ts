@@ -218,8 +218,9 @@ describe("the connection pools a client keeps", () => {
 	it("answers a request to a new host, within its own time limit, while an older host's response is still being read", async () => {
 		const client = httpClient({ allowPrivateNetwork: true, lookup: loopback });
 		const unfinished = await client(`http://unfinished.test:${port}/unfinished`);
-		const reader = unfinished.body?.getReader();
-		await reader?.read();
+		if (!unfinished.body) throw new Error("The unfinished response must have a body to hold open");
+		const reader = unfinished.body.getReader();
+		await reader.read();
 		for (let host = 1; host < POOLS_KEPT; host++) {
 			expect(await (await client(`http://host-${host}.test:${port}/ok`)).text()).toBe("ok");
 		}
@@ -229,7 +230,7 @@ describe("the connection pools a client keeps", () => {
 		}).then((response) => response.text());
 
 		await expect(answer).resolves.toBe("ok");
-		await reader?.cancel();
+		await reader.cancel();
 	}, 5_000);
 });
 

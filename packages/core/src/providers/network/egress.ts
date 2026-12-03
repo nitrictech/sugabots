@@ -222,10 +222,11 @@ export function createEgressHttpClient({
 			lookup,
 		);
 		// Sorted, because some DNS servers rotate the order of their answer on every lookup.
-		const key = `${hostname}\n${addresses
+		const addressSet = addresses
 			.map(({ address, family }) => `${family}:${address}`)
 			.sort()
-			.join(",")}`;
+			.join(",");
+		const key = `${hostname}\n${addressSet}`;
 		let dispatcher = dispatchers.get(key);
 		if (dispatcher) {
 			dispatchers.delete(key);
@@ -237,8 +238,8 @@ export function createEgressHttpClient({
 				const oldest = dispatchers.entries().next().value;
 				if (oldest) {
 					dispatchers.delete(oldest[0]);
-					// Not awaited: closing waits for the responses it is still serving,
-					// and a computer's command output or an MCP session can last many minutes.
+					// Not awaited: closing waits for the responses it is still serving, and a
+					// streamed response lasts as long as its reader keeps it open.
 					void oldest[1].close();
 				}
 			}
