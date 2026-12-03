@@ -441,7 +441,7 @@ export const make = Effect.gen(function* () {
 			);
 			const waiting =
 				admission === "coalesced" && keyedBy
-					? yield* TurnRequests.waitingFor(request, keyedBy)
+					? yield* TurnRequests.waitingFor({ ...request, askerId: keyedBy })
 					: undefined;
 			if (admission === "coalesced" && !waiting) {
 				return yield* Effect.die(
