@@ -11,6 +11,7 @@ import { useHideSidebar } from "@/lib/sidebar-hidden.tsx";
 import { MutedMark, NotificationsContextMenu } from "@/screens/NotificationLevelMenu.tsx";
 import { TurnTakingAvatar } from "@/shell/Bot.tsx";
 import { type Attention, AttentionDot, ProblemMark } from "@/ui/attention-dot.tsx";
+import { PrivateMark } from "@/ui/private-mark.tsx";
 import { sidebarRow } from "@/ui/sidebar-row.ts";
 
 /** How a bot stands for the viewer, as the sidebar marks it: its default project's attention mark. */
@@ -21,6 +22,7 @@ export type BotStanding = AttentionMark & { bot: Bot };
  * starting a chat with it on a wider screen. At its end, what is new in it,
  * and beside that an alert while something is wrong that its settings or
  * automations set right. Right-clicked, it offers its notifications.
+ * A private bot's name carries a lock.
  */
 export function SidebarBot({
 	standing,
@@ -51,12 +53,11 @@ export function SidebarBot({
 					<span style={ownerMarkTransition(bot.id)} className="flex shrink-0">
 						<TurnTakingAvatar bot={bot} size={OWNER_MARK_SIZE_PX} faceRef={face} />
 					</span>
-					<span className={cn("min-w-0 flex-1 truncate-fade", attention && "font-semibold")}>
-						{bot.name}
-					</span>
+					<span className={cn("min-w-0 truncate", attention && "font-semibold")}>{bot.name}</span>
+					{bot.visibility === "private" && <PrivateMark />}
 					<MutedMark settings={notificationSettings} place={notificationPlace} />
 					{(attention || problem) && (
-						<span className={cn(END_SLOT, problem && attention && "w-auto gap-1.5")}>
+						<span className={cn("ml-auto", END_SLOT, problem && attention && "w-auto gap-1.5")}>
 							{/* Read after its name, as a row reads what waits in it. */}
 							<span className="sr-only">, </span>
 							<RowAttention unreadMessages={unreadMessages} needsApproval={needsApproval} />

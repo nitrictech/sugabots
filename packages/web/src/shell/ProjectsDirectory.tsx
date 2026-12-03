@@ -6,11 +6,12 @@ import { projectLink } from "@/lib/links.ts";
 import { useJoinProject, useProjects } from "@/lib/projects.ts";
 import { useNewProject } from "@/shell/NewProject.tsx";
 import { DirectoryBody, Page } from "@/shell/Page.tsx";
-import { PrivateMark, ProjectInitial } from "@/shell/SidebarProject.tsx";
+import { ProjectInitial } from "@/shell/SidebarProject.tsx";
 import { Alert } from "@/ui/alert.tsx";
 import { Button } from "@/ui/button.tsx";
 import { EmptyState } from "@/ui/empty-state.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
+import { PrivateMark } from "@/ui/private-mark.tsx";
 import { SettingsGroup, SettingsRow } from "@/ui/settings-page.tsx";
 
 /**

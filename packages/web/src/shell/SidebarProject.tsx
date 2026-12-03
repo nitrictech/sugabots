@@ -1,7 +1,6 @@
 import type { AttentionMark, NotificationSettings, Project } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Lock } from "lucide-react";
 import { projectLink } from "@/lib/links.ts";
 import { ownerMarkTransition } from "@/lib/owner-mark.ts";
 import { problemsLabel, useOwnerProblems } from "@/lib/owner-pages.ts";
@@ -10,6 +9,7 @@ import { MutedMark, NotificationsContextMenu } from "@/screens/NotificationLevel
 import { END_SLOT, hasNews, RowAttention } from "@/shell/SidebarBot.tsx";
 import { ProblemMark } from "@/ui/attention-dot.tsx";
 import { initialOf } from "@/ui/letter-tile.tsx";
+import { PrivateMark } from "@/ui/private-mark.tsx";
 import { sidebarRow } from "@/ui/sidebar-row.ts";
 
 /** A project the viewer is in, with its unread messages, approvals and automation errors. */
@@ -83,19 +83,6 @@ function useProjectProblem({
 	failedAutomations,
 }: ProjectWithAttention): string | undefined {
 	return problemsLabel(useOwnerProblems({ project }, failedAutomations > 0));
-}
-
-/** The lock after a private project's name. */
-export function PrivateMark() {
-	return (
-		<Lock
-			role="img"
-			aria-label="Private"
-			size={11}
-			strokeWidth={2.25}
-			className="shrink-0 text-subtle-foreground"
-		/>
-	);
 }
 
 export function JoinProjectIcon({ size }: { size: number }) {

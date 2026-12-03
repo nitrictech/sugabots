@@ -53,7 +53,7 @@ const meta = preview.meta({
 		projects: projectStandings,
 		bots: [
 			{ bot: growthDesk, ...nothing },
-			{ bot: accountManager, ...nothing, unreadMessages: 2 },
+			{ bot: { ...accountManager, visibility: "private" }, ...nothing, unreadMessages: 2 },
 			{ bot: linearHandler, ...nothing, failedAutomations: 1 },
 		],
 		view: undefined,
@@ -92,6 +92,9 @@ export const Default = meta.story({
 		await expect(canvas.getByRole("link", { name: chief.name })).toBeVisible();
 		await expect(canvas.getByRole("group", { name: "Projects" })).toBeVisible();
 		await expect(canvas.getByRole("link", { name: growthDesk.name })).toBeVisible();
+		await expect(
+			canvas.getByRole("link", { name: new RegExp(`^${accountManager.name} Private`) }),
+		).toBeVisible();
 		await expect(canvas.getByRole("link", { name: "Settings" })).toBeVisible();
 	},
 });
