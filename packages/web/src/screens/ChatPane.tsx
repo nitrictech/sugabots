@@ -147,6 +147,8 @@ export function ChatPane({
 	const projectChat = useListedProjectChat(project, chatId, details?.chat.title);
 	// Beside a file or a computer, the chat is as wide as the viewer last dragged it.
 	const [chatWidth, setChatWidth] = usePaneWidth("staged-chat");
+	// How wide the chat log's scrollbar is, which Details' floating cards keep clear of.
+	const [scrollbarWidth, setScrollbarWidth] = useState(0);
 	const chatColumn = useRef<HTMLDivElement>(null);
 	// An automation's feed keeps its bar; a chat's header sits over it while there is room.
 	const headerOverChat = !details?.automation && !headerCrowded;
@@ -188,7 +190,10 @@ export function ChatPane({
 
 	return (
 		// Not positioned on a phone, so a sidebar there covers the chat's header as well as the chat.
-		<div className="flex min-h-0 min-w-0 flex-1 md:relative">
+		<div
+			className="flex min-h-0 min-w-0 flex-1 md:relative"
+			style={{ "--chat-scrollbar-width": `${scrollbarWidth}px` } as CSSProperties}
+		>
 			<div
 				ref={chatColumn}
 				style={
@@ -226,18 +231,14 @@ export function ChatPane({
 				>
 					{header}
 				</div>
-				<FileDropTarget
-					onDropFiles={attachments.attach}
-					className={cn(
-						"flex min-h-0 flex-1 flex-col transition-all duration-300 ease-out motion-reduce:transition-none",
-						floatingDetails && "md:pr-clear-details",
-					)}
-				>
+				<FileDropTarget onDropFiles={attachments.attach} className="flex min-h-0 flex-1 flex-col">
 					<ChatLog
 						position={position}
 						messages={messages}
 						columnRef={messageColumn}
 						underHeader={headerOverChat}
+						clearsFloatingDetails={floatingDetails}
+						onScrollbarWidthChange={setScrollbarWidth}
 						footer={
 							<ChatFooter
 								chatLocation={chatLocation}

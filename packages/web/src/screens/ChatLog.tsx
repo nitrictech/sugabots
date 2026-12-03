@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import type { ReactNode, Ref } from "react";
+import { type ReactNode, type Ref, useCallback } from "react";
 import { Alert } from "@/ui/alert.tsx";
 import { Button } from "@/ui/button.tsx";
 import type { ChatLogPosition } from "./chat-log-position.ts";
@@ -14,6 +14,8 @@ export function ChatLog({
 	position,
 	messages,
 	intro,
+	clearsFloatingDetails = false,
+	onScrollbarWidthChange,
 	columnRef,
 	underHeader = false,
 	footer,
@@ -29,6 +31,17 @@ export function ChatLog({
 	};
 	/** The top of the chat, shown once there is nothing older to load. */
 	intro: ReactNode;
+	/**
+	 * Whether Details' floating cards are over the log's right edge, so its
+	 * column makes way for them. The room is inside the scrolling, so the
+	 * scrollbar stays at the edge, beside the cards rather than under them.
+	 */
+	clearsFloatingDetails?: boolean;
+	/**
+	 * Told how wide the log's scrollbar is, and again whenever that changes:
+	 * 0 where scrollbars only show while scrolling, or while nothing overflows.
+	 */
+	onScrollbarWidthChange?: (px: number) => void;
 	/** The column the messages are in, which a header over them is measured against. */
 	columnRef?: Ref<HTMLDivElement>;
 	/** Whether the header sits over the log from a tablet up, so the first message starts clear of it. */
@@ -42,13 +55,27 @@ export function ChatLog({
 	footer?: ReactNode;
 	children: ReactNode;
 }) {
+	const { attachViewport } = position;
+	const viewportRef = useCallback(
+		(element: HTMLDivElement | null) => {
+			const detach = attachViewport(element);
+			if (!element || !onScrollbarWidthChange) return detach;
+			const stopReporting = reportScrollbarWidth(element, onScrollbarWidthChange);
+			return () => {
+				stopReporting();
+				detach?.();
+			};
+		},
+		[attachViewport, onScrollbarWidthChange],
+	);
 	return (
 		<div
-			ref={position.attachViewport}
+			ref={viewportRef}
 			onScroll={position.onScroll}
 			className={cn(
-				"flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto pt-3 max-md:pt-safe-offset-16",
+				"flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto pt-3 transition-all duration-300 ease-out max-md:pt-safe-offset-16 motion-reduce:transition-none",
 				underHeader && "md:pt-16",
+				clearsFloatingDetails && "md:pr-clear-details",
 			)}
 		>
 			<div
@@ -87,4 +114,11 @@ export function ChatLog({
 			)}
 		</div>
 	);
+}
+
+/** Calls `report` with how wide `element`'s scrollbar is, now and each time its size or overflow changes it. */
+function reportScrollbarWidth(element: HTMLElement, report: (px: number) => void): () => void {
+	const observer = new ResizeObserver(() => report(element.offsetWidth - element.clientWidth));
+	observer.observe(element);
+	return () => observer.disconnect();
 }
