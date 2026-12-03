@@ -19,8 +19,9 @@ import {
 	useOptimisticChatItems,
 } from "@/lib/chats.ts";
 import { useComposerAttachments } from "@/lib/composer-attachments.ts";
+import { useFiles } from "@/lib/files.ts";
 import { usePaneWidth } from "@/lib/pane-width.ts";
-import { resourcePermissions, useLeadBot } from "@/lib/resource-owner.tsx";
+import { resourcePermissions, resourceProjectId, useLeadBot } from "@/lib/resource-owner.tsx";
 import { EmptyState } from "@/ui/empty-state.tsx";
 import { ResizeHandle } from "@/ui/resize-handle.tsx";
 import type { AutomationsView } from "./AutomationsStage.tsx";
@@ -39,6 +40,12 @@ import { type ChatLogPoint, useChatLogPosition } from "./chat-log-position.ts";
 import { choosesBotsIn, draftAudience, useChatRecipients } from "./chat-recipients.ts";
 import { useChatResolved } from "./chat-resolved.ts";
 import { FileDropTarget } from "./FileDropTarget.tsx";
+import {
+	type FileRequests,
+	isFileRequest,
+	requestedFileIn,
+	useOpenFileRequest,
+} from "./file-requests.ts";
 import { useListedProjectChat } from "./listed-project-chat.ts";
 import { mentionableIn } from "./mentions.tsx";
 import { useMessageSending } from "./message-sending.ts";
@@ -104,6 +111,7 @@ export function ChatPane({
 		: undefined;
 	const items = mergeChatItems(messages.items, optimistic, details?.messages ?? []);
 	const shownMessages = messagesIn(items);
+	const fileRequests = useFileRequests(chatLocation, shownMessages);
 
 	const position = useChatLogPosition({
 		messages,
@@ -187,7 +195,7 @@ export function ChatPane({
 
 	return (
 		// Not positioned on a phone, so a sidebar there covers the chat's header as well as the chat.
-		<div className="flex min-h-0 min-w-0 flex-1 md:relative">
+		<div className="group/chat-stage flex min-h-0 min-w-0 flex-1 md:relative">
 			<div
 				ref={chatColumn}
 				style={
@@ -196,7 +204,7 @@ export function ChatPane({
 						: undefined
 				}
 				className={cn(
-					"relative flex min-w-0 flex-1 flex-col",
+					"relative flex min-w-0 flex-1 flex-col group-has-[[data-replaces-beside-chat]]/chat-stage:hidden",
 					staged && "md:w-chat-pane md:flex-none md:border-border md:border-r",
 				)}
 			>
@@ -281,6 +289,7 @@ export function ChatPane({
 							previews={!staged}
 							onOpenFile={openFile}
 							onOpenDesktop={openDesktop}
+							fileRequests={fileRequests}
 							onReply={replyTo}
 							onJumpToMessage={position.jumpTo}
 						/>
@@ -301,6 +310,7 @@ export function ChatPane({
 				chatId={chatId}
 				signedIn={signedIn}
 				place={place}
+				focus={focus}
 				staged={staged}
 				onStagedChange={onStagedChange}
 				onOpenAutomations={openAutomations}
@@ -310,6 +320,21 @@ export function ChatPane({
 			/>
 		</div>
 	);
+}
+
+/**
+ * The chat's edit requests' files, listed once it shows a request, and View
+ * on each, offered once its file is found among them.
+ */
+function useFileRequests(place: ChatLocation, shownMessages: readonly Message[]): FileRequests {
+	const projectFiles = useFiles(resourceProjectId(place), shownMessages.some(isFileRequest));
+	const openFileRequest = useOpenFileRequest(place);
+	const findFile = requestedFileIn(projectFiles.data);
+	return {
+		findFile,
+		viewOf: (request) =>
+			findFile(request.fileEdit.fileId) ? () => openFileRequest(request) : undefined,
+	};
 }
 
 /** How close a header's title or buttons may come to the chat's column before the header becomes a bar above it. */

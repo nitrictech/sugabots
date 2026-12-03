@@ -241,9 +241,13 @@ export function projectConnectorLink(project: ProjectRef, connector: Pick<Connec
 	});
 }
 
-/** What a chat's address opens with it: one of its runs, by the run's chat, in view, or a file open large. */
+/**
+ * What a chat's address opens with it: one of its runs, by the run's chat,
+ * or one of its messages, in view, and a file open large.
+ */
 export interface ChatLinkSearch {
 	runChat?: string;
+	message?: string;
 	file?: string;
 }
 

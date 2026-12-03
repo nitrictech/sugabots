@@ -3,7 +3,6 @@ import { type Dispatch, type SetStateAction, useMemo } from "react";
 import { useInterruptTurns } from "@/lib/chat-query.ts";
 import type { ChatLocation } from "@/lib/chats.ts";
 import type { ComposerAttachments } from "@/lib/composer-attachments.ts";
-import { failureMessage } from "@/lib/failure.ts";
 import { listNames } from "@/lib/name-list.ts";
 import { BotsWithoutModelNotice, useRequiredRepliers } from "./BotsWithoutModelNotice.tsx";
 import { ChatComposer } from "./ChatComposer.tsx";
@@ -67,12 +66,7 @@ export function ChatFooter({
 	);
 	const held = withoutModel.length > 0;
 	const hint = held ? undefined : replyHint(audience);
-	const interrupt = useInterruptTurns(details.chat.id);
-	const interruptible = (details.permissions?.interruptTurns ?? []).map(({ turnId }) => turnId);
-	// Stopped already, until the replies end: the turns stay listed for the moment they take to.
-	const stopping =
-		interrupt.isPending ||
-		(interrupt.isSuccess && interruptible.every((turnId) => interrupt.variables?.includes(turnId)));
+	const interrupt = useInterruptTurns(details);
 	return (
 		<div className="mx-auto w-full max-w-3xl shrink-0 px-4 max-md:pb-tab-bar md:px-5 md:pb-4">
 			<ChatComposer
@@ -89,19 +83,9 @@ export function ChatFooter({
 				}
 				held={held && <BotsWithoutModelNotice bots={withoutModel} />}
 				error={
-					sending.error ??
-					(interrupt.isError ? failureMessage(interrupt.error) : undefined) ??
-					(resolveFailed ? RESOLVE_FAILURE_MESSAGE : undefined)
+					sending.error ?? interrupt.error ?? (resolveFailed ? RESOLVE_FAILURE_MESSAGE : undefined)
 				}
-				interrupt={
-					interruptible.length > 0
-						? {
-								label: interruptible.length === 1 ? "Interrupt reply" : "Interrupt replies",
-								pending: stopping,
-								onInterrupt: () => interrupt.mutate(interruptible),
-							}
-						: undefined
-				}
+				interrupt={interrupt.action}
 				mentionable={mentionable}
 				replyingTo={
 					replyingTo && { message: replyingTo, onCancel: () => onReplyingToChange(undefined) }

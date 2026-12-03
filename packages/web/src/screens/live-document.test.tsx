@@ -1,6 +1,15 @@
 import { once } from "node:events";
 import { HocuspocusProvider } from "@hocuspocus/provider";
-import { MAX_FILE_CONTENT_CHARACTERS, type WrittenFile } from "@sugabots/contracts";
+import {
+	type ChatDetails,
+	type LiveFileKind,
+	MAX_FILE_CONTENT_CHARACTERS,
+	MESSAGE_MAX_LENGTH,
+	type Message,
+	type StreamEvent,
+	streamEvent,
+	type WrittenFile,
+} from "@sugabots/contracts";
 import { fileImageAddress, fileImageIds, NotFound } from "@sugabots/contracts/http";
 import {
 	LIVE_DOCUMENT_CONTENT,
@@ -8,8 +17,10 @@ import {
 	SUGGESTED_INSERTION,
 	suggestionId,
 } from "@sugabots/contracts/live-document";
+import { listedChat, testMember } from "@sugabots/contracts/testing";
 import { userText } from "@sugabots/errors";
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryHistory, type RouterHistory } from "@tanstack/react-router";
 import {
 	act,
 	fireEvent,
@@ -21,6 +32,7 @@ import {
 } from "@testing-library/react";
 import type { Editor } from "@tiptap/core";
 import { Effect } from "effect";
+import type { ReactNode } from "react";
 import {
 	afterAll,
 	afterEach,
@@ -34,17 +46,26 @@ import {
 import { WebSocket as NodeWebSocket } from "ws";
 import { XmlElement, XmlText } from "yjs";
 import { client } from "@/api.ts";
+import { FakeRequest, stubAttachmentUploads } from "@/lib/attachment-upload.test-support.ts";
+import { projectChatsKey } from "@/lib/chats.ts";
 import { fileKey, filesKey } from "@/lib/files.ts";
 import { InRoute } from "@/lib/route.test-support.tsx";
 import { SessionContext } from "@/lib/session.ts";
 import { growthDesk } from "@/shell/story-fixtures.test-support.ts";
-import { storyMember, storyWorkspace } from "@/story-app.test-support.tsx";
+import {
+	storyChatFor,
+	storyMember,
+	storyMessage,
+	storyWorkspace,
+} from "@/story-app.test-support.tsx";
 import { TooltipProvider } from "@/ui/tooltip.tsx";
 import { FileStage } from "./Files.tsx";
+import type { FileChatPoint } from "./file-requests.ts";
 import { LiveDeck } from "./LiveDeck.tsx";
 import { LiveDocument } from "./LiveDocument.tsx";
 import { LiveFileStage } from "./LiveFileStage.tsx";
 import { type Editing, useJoinedDocument } from "./live-editor.tsx";
+import { type AskedBot, useAskedBot } from "./live-editor-overlays.tsx";
 
 const { api, origin } = await vi.hoisted(async () => {
 	const { fork } = await import("node:child_process");
@@ -73,7 +94,10 @@ const FORBIDDEN_FILE_ID = "0199a3a0-0000-7000-8000-0000000000f0";
 const DECK_ID = "0199a3a0-0000-7000-8000-0000000000d1";
 const DECK_OPENED_AS_DOCUMENT_ID = "0199a3a0-0000-7000-8000-0000000000d2";
 
+/** The chat a file was made in, and the automation's feed a run's file is asked about in. */
+const PLANNER_ID = "0199a3a0-0000-7000-8000-0000000001b1";
 const CHAT_ID = "0199a3a0-0000-7000-8000-0000000000c1";
+const FEED_ID = "0199a3a0-0000-7000-8000-0000000000c2";
 
 const SAM: Editing = {
 	id: "0199a3a0-0000-7000-8000-0000000000f9",
@@ -97,10 +121,12 @@ function LiveDocumentOn({
 	fileId,
 	title = "Launch plan",
 	as = SAM,
+	bot,
 }: {
 	fileId: string;
 	title?: string;
 	as?: Editing;
+	bot?: AskedBot;
 }) {
 	const joined = useJoinedDocument({ id: fileId, kind: "markdown" }, as.id, ignore);
 	if (joined?.state !== "open") return null;
@@ -109,8 +135,10 @@ function LiveDocumentOn({
 			joined={joined}
 			title={title}
 			as={as}
+			bot={bot}
 			presenceSlot={document.body}
 			statusSlot={null}
+			suggestionsInChat={undefined}
 		/>
 	);
 }
@@ -123,8 +151,8 @@ function renderEditor(props: Parameters<typeof LiveDocumentOn>[0]) {
 	);
 }
 
-async function editing(fileId: string) {
-	const view = renderEditor({ fileId });
+async function editing(fileId: string, bot?: AskedBot) {
+	const view = renderEditor({ fileId, bot });
 	expect(await screen.findByRole("heading", { name: "Launch plan" })).toBeDefined();
 	return view;
 }
@@ -139,11 +167,25 @@ async function markdownOf(fileId: string) {
 /** What the stand-in API answers when asked `ask` about `fileId` (see the stand-in). */
 async function answerTo(
 	fileId: string,
-	ask: "count blocks" | "count refusals" | "refuse next edit for size",
+	ask: "count blocks" | "count refusals" | "edit requests" | "refuse next edit for size" | "text",
 ) {
 	const answer = new Promise((resolve) => api.once("message", resolve));
 	api.send({ fileId, ask });
 	return await answer;
+}
+
+/**
+ * Has the stand-in API write into `fileId`'s live document the first
+ * `before` in it replaced with `after`, as the suggestion `suggestionId`,
+ * reaching every editor in it as a bot's answer to an edit request does.
+ */
+async function suggest(
+	fileId: string,
+	suggestion: { suggestionId: string; before: string; after: string },
+) {
+	const written = new Promise((resolve) => api.once("message", resolve));
+	api.send({ fileId, ask: "suggest", ...suggestion });
+	await written;
 }
 
 /** The editor drawing the text, which keeps itself on the element it draws into. */
@@ -162,7 +204,10 @@ function positionOf(editor: Editor, words: string): number {
 
 describe("a document being edited live", () => {
 	it("shows the document, then a bot's change to it and the bot's name as it lands", async () => {
-		renderEditor({ fileId: FILE_ID });
+		renderEditor({
+			fileId: FILE_ID,
+			bot: { id: PLANNER_ID, name: "Planner", handle: "planner", chatId: CHAT_ID },
+		});
 
 		expect(await screen.findByRole("heading", { name: "Launch plan" })).toBeDefined();
 		expect(screen.getByText("Ship on Friday.")).toBeDefined();
@@ -243,7 +288,7 @@ describe("a document being edited live", () => {
 const ignore = () => {};
 
 /** The editor on `fileId`'s deck, as the stage holds it once it has joined the deck's live document. */
-function LiveDeckOn({ fileId }: { fileId: string }) {
+function LiveDeckOn({ fileId, bot }: { fileId: string; bot?: AskedBot }) {
 	const joined = useJoinedDocument({ id: fileId, kind: "slides" }, SAM.id, ignore);
 	if (joined?.state !== "open") return null;
 	return (
@@ -251,9 +296,11 @@ function LiveDeckOn({ fileId }: { fileId: string }) {
 			joined={joined}
 			title="Launch review"
 			as={SAM}
+			bot={bot}
 			onPresent={ignore}
 			presenceSlot={document.body}
 			statusSlot={null}
+			suggestionsInChat={undefined}
 		/>
 	);
 }
@@ -351,6 +398,34 @@ describe("a deck being edited live", () => {
 	});
 });
 
+async function openRequest(words: string, bot: { name: string }) {
+	const editor = editorOf(screen.getByText(words, { exact: false }));
+	return openRequestForRange(editor, words, words, bot);
+}
+
+async function openRequestForRange(
+	editor: Editor,
+	first: string,
+	last: string,
+	bot: { name: string },
+) {
+	editor
+		.chain()
+		.focus()
+		.setTextSelection({
+			from: positionOf(editor, first),
+			to: positionOf(editor, last) + last.length,
+		})
+		.run();
+	return editSelectedText(bot);
+}
+
+async function editSelectedText(bot: { name: string }) {
+	const menu = await screen.findByRole("toolbar", { name: "Selected text" });
+	fireEvent.click(within(menu).getByRole("button", { name: "Edit with bot" }));
+	return await screen.findByRole("textbox", { name: `What ${bot.name} should change` });
+}
+
 describe("the live document stage", () => {
 	const at = "2026-09-18T08:00:00.000Z";
 	const file: WrittenFile & { kind: "markdown" } = {
@@ -372,23 +447,55 @@ describe("the live document stage", () => {
 
 	beforeEach(() => {
 		vi.spyOn(client.api.workspaces, "list").mockReturnValue(Effect.succeed([]));
+		vi.spyOn(client.api.chats, "get").mockReturnValue(
+			Effect.succeed(chatDetails({ rootChatId: CHAT_ID, botIds: [growthDesk.id] })),
+		);
+		// The stage follows the file's chat while the file is open, with the chat shown or not.
+		vi.spyOn(client.events, "chat").mockReturnValue(chatEvents().stream);
 	});
 
-	function openStage(fileId: string, queries?: QueryClient) {
+	function projectChat(id: string): ChatDetails["chat"] {
+		return { ...storyChatFor(growthDesk), id, rootChatId: id, working: false };
+	}
+
+	function openStage(
+		fileId: string,
+		{
+			onClose = () => {},
+			chatId = CHAT_ID,
+			lastEditChatId,
+			besideChat,
+			kind = file.kind,
+			chatPoint,
+			history,
+			queries,
+		}: {
+			onClose?: () => void;
+			chatId?: string | null;
+			lastEditChatId?: string;
+			besideChat?: ChatDetails["chat"];
+			kind?: LiveFileKind;
+			chatPoint?: FileChatPoint;
+			history?: RouterHistory;
+			queries?: QueryClient;
+		} = {},
+	) {
 		return render(
 			<TooltipProvider>
-				<InRoute queries={queries}>
+				<InRoute history={history} queries={queries}>
 					<SessionContext
 						value={{ member: storyMember, error: undefined, refresh: async () => {} }}
 					>
 						<LiveFileStage
 							owner={{ bot: growthDesk }}
-							file={{ ...file, id: fileId }}
+							file={{ ...file, id: fileId, chatId, lastEditChatId, kind }}
+							besideChat={besideChat}
+							chatPoint={chatPoint}
 							as={SAM}
 							versions={[file.shownVersion]}
 							now={new Date(at)}
 							onVersionChange={() => {}}
-							onClose={() => {}}
+							onClose={onClose}
 							deletion={undefined}
 						/>
 					</SessionContext>
@@ -516,7 +623,7 @@ describe("the live document stage", () => {
 		const botRoster = vi
 			.spyOn(client.api.bots, "list")
 			.mockReturnValue(Effect.succeed([{ ...growthDesk, name: "Growth Team" }]));
-		openStage("0199a3a0-0000-7000-8000-0000000000e5", queries);
+		openStage("0199a3a0-0000-7000-8000-0000000000e5", { queries });
 		const editor = editorOf(await screen.findByText("Ship on Friday."));
 		const ship = positionOf(editor, "Ship");
 		const friday = positionOf(editor, "Friday");
@@ -639,8 +746,8 @@ describe("the live document stage", () => {
 		);
 	});
 
-	it("shows a viewer the live document without offering edits", async () => {
-		openStage("0199a3a0-0000-7000-8000-0000000000f1");
+	it("shows a viewer the live document and its chat without offering edits", async () => {
+		openStage("0199a3a0-0000-7000-8000-0000000000f1", { chatId: null, lastEditChatId: CHAT_ID });
 		const editor = editorOf(await screen.findByText("Ship on Friday."));
 		expect(editor.isEditable).toBe(false);
 		expect(screen.getByText("View only")).toBeDefined();
@@ -650,20 +757,656 @@ describe("the live document stage", () => {
 			name: "Launch plan.md",
 			text: "# Launch plan\n\nShip on Friday.",
 		});
+		fireEvent.click(screen.getByRole("button", { name: "Chat" }));
+		const chat = within(await screen.findByRole("complementary", { name: "File chat" }));
+		expect(await chat.findByRole("heading", { name: "Launch" })).toBeDefined();
+		expect(chat.queryByRole("textbox")).toBeNull();
+		expect(chat.queryByRole("button", { name: "Send message" })).toBeNull();
+	});
+
+	it("keeps the open chat when the file was made in a different chat", async () => {
+		openStage("0199a3a0-0000-7000-8000-0000000000e7", { besideChat: projectChat(FEED_ID) });
+		const editor = editorOf(await screen.findByText("Ship on Friday."));
+		const from = positionOf(editor, "Friday");
+		act(() => {
+			editor
+				.chain()
+				.focus()
+				.setTextSelection({ from, to: from + "Friday".length })
+				.run();
+		});
+		const toolbar = within(await screen.findByRole("toolbar", { name: "Selected text" }));
+		expect(toolbar.queryByRole("button", { name: "Edit with bot" })).toBeNull();
+		expect(screen.queryByRole("button", { name: "Chat" })).toBeNull();
+	});
+
+	it.each([
+		{ file: "a file the run created", chatId: CHAT_ID },
+		{ file: "a project file", chatId: null },
+	])("sends requests about $file from an automation run to its feed", async ({ chatId }) => {
+		const feed = { ...projectChat(FEED_ID), kind: "automation_feed" } as const;
+		const run = { ...feed, kind: "run", id: CHAT_ID } as const;
+		const details = chatDetails({ rootChatId: FEED_ID, botIds: [growthDesk.id] });
+		vi.mocked(client.api.chats.get).mockImplementation(({ params }) =>
+			Effect.succeed({ ...details, chat: params.chatId === run.id ? run : feed }),
+		);
+		const send = vi
+			.spyOn(client.api.files, "requestEdit")
+			.mockReturnValue(Effect.succeed({ id: "edit-request", chatId: FEED_ID } as Message));
+		openStage("0199a3a0-0000-7000-8000-0000000007e1", { besideChat: run, chatId });
+		fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
+		const panel = within(screen.getByRole("complementary", { name: "File chat" }));
+		const composer = await panel.findByRole("textbox");
+		composer.textContent = "Add the run's findings";
+		fireEvent.input(composer);
+		const submit = panel.getByRole("button", { name: "Send message" });
+		await waitFor(() => expect(submit).toHaveProperty("disabled", false));
+		fireEvent.click(submit);
+		await waitFor(() => expect(send.mock.calls[0]?.[0].payload.chatId).toBe(feed.id));
+	});
+
+	it("interrupts the reply in the file's chat when the member has permission", async () => {
+		const details = chatAtWork();
+		const turnId = "0199a3a0-0000-7000-8000-000000000fd1";
+		const interrupt = vi.spyOn(client.api.chats, "interruptTurn").mockReturnValue(Effect.void);
+		vi.mocked(client.api.chats.get).mockReturnValue(
+			Effect.succeed({
+				...details,
+				permissions: {
+					approveToolCallsIn: [],
+					approveComputerRequests: false,
+					interruptTurns: [{ replyId: "0199a3a0-0000-7000-8000-0000000000d6", turnId }],
+				},
+			}),
+		);
+		openStage("0199a3a0-0000-7000-8000-0000000000e7", { besideChat: projectChat(CHAT_ID) });
+		fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
+		const panel = within(await screen.findByRole("complementary", { name: "File chat" }));
+		const stop = await panel.findByRole("button", { name: "Interrupt reply" });
+		fireEvent.click(stop);
+		await waitFor(() =>
+			expect(interrupt).toHaveBeenCalledWith({ params: { chatId: CHAT_ID, turnId } }),
+		);
+		expect(stop).toHaveProperty("disabled", true);
+	});
+
+	it("tells a viewer, who has no composer, who is at work at the foot of the chat", async () => {
+		vi.spyOn(client.api.chats, "get").mockReturnValue(Effect.succeed(chatAtWork()));
+		openStage("0199a3a0-0000-7000-8000-0000000000f1", { chatId: null, lastEditChatId: CHAT_ID });
+		fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
+		const chat = within(await screen.findByRole("complementary", { name: "File chat" }));
+		expect(await chat.findByRole("status", { name: "Planner is typing" })).toBeDefined();
+		expect(chat.queryByRole("textbox")).toBeNull();
+	});
+
+	describe("opened at an edit request", () => {
+		const fileId = "0199a3a0-0000-7000-8000-0000000000e7";
+		const otherFile = { ...file, id: "0199a3a0-0000-7000-8000-0000000000e8", title: "Pricing" };
+		const asked = editRequest("0199a3a0-0000-7000-8000-0000000000a1", fileId, "Move it to Monday");
+		const askedElsewhere = editRequest(
+			"0199a3a0-0000-7000-8000-0000000000a2",
+			otherFile.id,
+			"Raise the price",
+		);
+		const point = { chatId: CHAT_ID, messageId: asked.id };
+
+		beforeEach(() => {
+			vi.spyOn(client.api.events, "reportTyping").mockReturnValue(Effect.void);
+			vi.spyOn(client.api.files, "listInProject").mockReturnValue(
+				Effect.succeed([{ ...file, id: fileId }, otherFile]),
+			);
+		});
+
+		function serveRequests(recent: Message[], earlier?: Message) {
+			vi.mocked(client.api.chats.get).mockImplementation(({ params, query }) => {
+				const details = chatDetails({ rootChatId: params.chatId, botIds: [growthDesk.id] });
+				const page = earlier && query.cursor ? [earlier] : recent;
+				return Effect.succeed({
+					...details,
+					chat: { ...details.chat, id: params.chatId },
+					messages: params.chatId === CHAT_ID ? page : [],
+					olderMessagesCursor:
+						params.chatId === CHAT_ID && earlier && !query.cursor ? "older" : null,
+				});
+			});
+		}
+
+		/** The card of the request for `title` in the file's chat. */
+		const requestCard = (title: string) =>
+			screen.findByRole("group", { name: `Edit request for “${title}” sent to Planner` });
+
+		it("opens the file, then finds and highlights an older request in its own chat", async () => {
+			serveRequests([askedElsewhere], asked);
+			openStage(fileId, {
+				chatId: null,
+				besideChat: projectChat(FEED_ID),
+				lastEditChatId: FEED_ID,
+				chatPoint: point,
+			});
+			expect(await screen.findByText("Ship on Friday.")).toBeDefined();
+			expect(screen.queryByRole("complementary", { name: "File chat" })).toBeNull();
+
+			fireEvent.click(screen.getByRole("button", { name: "Chat" }));
+			const card = await requestCard(file.title);
+			expect(within(card).getByText("Move it to Monday")).toBeDefined();
+			expect(screen.queryByText(asked.content)).toBeNull();
+			await waitFor(() => expect(document.activeElement).toBe(card.closest("article")));
+
+			// Reached once: the chat opens at its latest again.
+			fireEvent.click(screen.getByRole("button", { name: "Hide chat" }));
+			fireEvent.click(screen.getByRole("button", { name: "Chat" }));
+			const again = await requestCard(file.title);
+			await new Promise((resolve) => requestAnimationFrame(resolve));
+			expect(document.activeElement).not.toBe(again.closest("article"));
+		});
+
+		it("shows the file from its own request, and goes to another file's request where it was asked", async () => {
+			serveRequests([askedElsewhere, asked]);
+			const history = createMemoryHistory();
+			openStage(fileId, { chatId: null, besideChat: projectChat(CHAT_ID), history });
+			fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
+			fireEvent.click(within(await requestCard(file.title)).getByRole("button", { name: "View" }));
+			expect(screen.queryByRole("complementary", { name: "File chat" })).toBeNull();
+			expect(screen.getByText("Ship on Friday.")).toBeDefined();
+
+			fireEvent.click(screen.getByRole("button", { name: "Chat" }));
+			const elsewhere = await requestCard(otherFile.title);
+			fireEvent.click(within(elsewhere).getByRole("button", { name: "View" }));
+			await waitFor(() =>
+				expect(history.location.pathname).toMatch(
+					new RegExp(`/bots/${growthDesk.handle}/chats/${CHAT_ID}$`),
+				),
+			);
+			expect(history.location.search).toBe(`?message=${askedElsewhere.id}&file=${otherFile.id}`);
+		});
+	});
+
+	it("consumes Escape in the edit form before the stage handles it", async () => {
+		const close = vi.fn();
+		openStage("0199a3a0-0000-7000-8000-0000000000b5", { onClose: close });
+		const editor = editorOf(await screen.findByText("Ship on Friday."));
+		const from = positionOf(editor, "Friday");
+		editor
+			.chain()
+			.focus()
+			.setTextSelection({ from, to: from + "Friday".length })
+			.run();
+		const menu = await screen.findByRole("toolbar", { name: "Selected text" });
+		fireEvent.click(within(menu).getByRole("button", { name: "Edit with bot" }));
+		const field = await screen.findByRole("textbox", { name: "What Planner should change" });
+		fireEvent.keyDown(field, { key: "Escape" });
+		expect(close).not.toHaveBeenCalled();
+		expect(field.isConnected).toBe(false);
+		fireEvent.keyDown(editor.view.dom, { key: "Escape" });
+		expect(close).toHaveBeenCalledOnce();
 	});
 
 	it("waits for the live content and falls back to the saved version if the server refuses the member", async () => {
 		const closed = vi.spyOn(HocuspocusProvider.prototype, "onClose");
 		openStage(file.id);
-		await waitFor(() => {
-			expect(screen.getByText("Opening editor")).toBeDefined();
-			expect(screen.queryByText("Ship on Friday, as version 2 has it.")).toBeNull();
-			expect(document.querySelector("[contenteditable]")).toBeNull();
-		});
+		expect(await screen.findByText("Opening editor")).toBeDefined();
+		expect(screen.queryByText("Ship on Friday, as version 2 has it.")).toBeNull();
+		expect(document.querySelector("[contenteditable]")).toBeNull();
 		await waitFor(() => expect(closed).toHaveBeenCalled());
 		expect(await screen.findByRole("button", { name: "Version 2 of 2" })).toBeDefined();
 		expect(screen.getByText("Ship on Friday, as version 2 has it.")).toBeDefined();
 		expect(await exportMarkdown()).toEqual({ name: "Launch plan.md", text: file.content });
+	});
+
+	it("sends a restored phone draft to its original chat after the file is reopened from another chat", async () => {
+		const sent = vi
+			.spyOn(client.api.files, "requestEdit")
+			.mockReturnValue(Effect.succeed({ id: "request", chatId: CHAT_ID } as Message));
+		vi.spyOn(client.api.events, "reportTyping").mockReturnValue(Effect.void);
+		const fileId = "0199a3a0-0000-7000-8000-0000000000e5";
+		const stage = openStage(fileId, {
+			chatId: null,
+			besideChat: projectChat(CHAT_ID),
+			lastEditChatId: FEED_ID,
+		});
+		fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
+		const name = `Message ${growthDesk.name} about this file`;
+		const composer = await screen.findByRole("textbox", { name });
+		composer.textContent = "Shorten the introduction";
+		fireEvent.input(composer);
+		stage.unmount();
+		openStage(fileId, { chatId: null, besideChat: projectChat(FEED_ID), lastEditChatId: FEED_ID });
+		fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
+		expect(screen.getByRole("textbox", { name }).textContent).toBe("Shorten the introduction");
+		const send = screen.getByRole("button", { name: "Send message" });
+		await waitFor(() => expect(send).toHaveProperty("disabled", false));
+		fireEvent.click(send);
+		await waitFor(() =>
+			expect(sent.mock.calls[0]?.[0].payload).toMatchObject({
+				chatId: CHAT_ID,
+				instruction: "Shorten the introduction",
+			}),
+		);
+	});
+
+	it.each([null, CHAT_ID])("sends the instruction with its file from chat %s", async (chatId) => {
+		stubAttachmentUploads();
+		const start = vi
+			.spyOn(client.api.files, "startEditChat")
+			.mockReturnValue(Effect.succeed({ chatId: CHAT_ID }));
+		const send = vi
+			.spyOn(client.api.files, "requestEdit")
+			.mockReturnValue(Effect.succeed({ id: "request", chatId: CHAT_ID } as Message));
+		vi.spyOn(client.api.events, "reportTyping").mockReturnValue(Effect.void);
+		openStage("0199a3a0-0000-7000-8000-0000000000b4", {
+			chatId: null,
+			lastEditChatId: chatId ?? undefined,
+		});
+		fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
+		const field = screen.getByRole("textbox", {
+			name: `Message ${growthDesk.name} about this file`,
+		});
+		const brief = new File(["Tuesday"], "brief.txt", { type: "text/plain" });
+		fireEvent.paste(field, { clipboardData: { files: [brief], types: ["Files"] } });
+		expect(await screen.findByRole("button", { name: "Remove brief.txt" })).toBeDefined();
+		fireEvent.click(screen.getByRole("button", { name: "Hide chat" }));
+		fireEvent.click(screen.getByRole("button", { name: "Chat" }));
+		expect(screen.getByRole("button", { name: "Remove brief.txt" })).toBeDefined();
+		const composer = screen.getByRole("textbox", {
+			name: `Message ${growthDesk.name} about this file`,
+		});
+		composer.textContent = "Use the brief for slide 2";
+		fireEvent.input(composer);
+		expect(start).not.toHaveBeenCalled();
+		const submit = screen.getByRole("button", { name: "Send message" });
+		if (chatId === null) {
+			expect(FakeRequest.made).toHaveLength(0);
+			fireEvent.click(submit);
+			await waitFor(() => expect(start).toHaveBeenCalledOnce());
+		} else {
+			expect(submit).toHaveProperty("disabled", true);
+		}
+		await waitFor(() => expect(FakeRequest.made[0]?.url).toContain(`/chats/${CHAT_ID}/files`));
+		expect(send).not.toHaveBeenCalled();
+		const attachment = { id: FILE_ID, name: brief.name, contentType: brief.type, size: brief.size };
+		await act(async () => FakeRequest.made[0]?.answer(201, attachment));
+		if (chatId !== null) fireEvent.click(submit);
+		await waitFor(() =>
+			expect(send.mock.calls[0]?.[0].payload).toMatchObject({
+				chatId: CHAT_ID,
+				instruction: "Use the brief for slide 2",
+				attachments: [FILE_ID],
+			}),
+		);
+		expect(send).toHaveBeenCalledOnce();
+	});
+
+	describe("while the first file chat message is sending", () => {
+		async function sendFirstMessage(queries?: QueryClient) {
+			const first = Promise.withResolvers<Message>();
+			const sent = vi
+				.spyOn(client.api.files, "requestEdit")
+				.mockReturnValueOnce(Effect.promise(() => first.promise))
+				.mockReturnValue(Effect.succeed({ id: "second", chatId: CHAT_ID } as Message));
+			vi.spyOn(client.api.events, "reportTyping").mockReturnValue(Effect.void);
+			const openFile = () =>
+				openStage("0199a3a0-0000-7000-8000-0000000000e7", { chatId: null, queries });
+			const stage = openFile();
+			fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
+			const composer = screen.getByRole("textbox", {
+				name: `Message ${growthDesk.name} about this file`,
+			});
+			function write(text: string) {
+				composer.textContent = text;
+				fireEvent.input(composer);
+			}
+			const submit = () => screen.getByRole("button", { name: "Send message" });
+			write("Review the launch plan");
+			fireEvent.click(submit());
+			await waitFor(() => expect(sent.mock.calls[0]?.[0].payload.chatId).toBeNull());
+			const posted = () =>
+				act(async () => first.resolve({ id: "first", chatId: CHAT_ID } as Message));
+			const loseResponse = () => act(async () => first.reject(new Error("Response lost")));
+			return { sent, composer, write, submit, posted, loseResponse, stage, openFile };
+		}
+
+		it("sends text written meanwhile to the chat the first message started", async () => {
+			const { sent, write, submit, posted } = await sendFirstMessage();
+			write("Move the launch to Monday");
+			await posted();
+			await waitFor(() => expect(submit()).toHaveProperty("disabled", false));
+			fireEvent.click(submit());
+			await waitFor(() =>
+				expect(sent.mock.calls[1]?.[0].payload).toMatchObject({
+					chatId: CHAT_ID,
+					instruction: "Move the launch to Monday",
+				}),
+			);
+		});
+
+		it("uploads a file attached meanwhile to the chat the first message started", async () => {
+			stubAttachmentUploads();
+			const { sent, composer, write, submit, posted } = await sendFirstMessage();
+			const brief = new File(["Tuesday"], "brief.txt", { type: "text/plain" });
+			fireEvent.paste(composer, { clipboardData: { files: [brief], types: ["Files"] } });
+			expect(screen.getByRole("button", { name: "Remove brief.txt" })).toBeDefined();
+			await posted();
+			await waitFor(() => expect(FakeRequest.made[0]?.url).toContain(`/chats/${CHAT_ID}/files`));
+			await act(async () =>
+				FakeRequest.made[0]?.answer(201, {
+					id: FILE_ID,
+					name: brief.name,
+					contentType: brief.type,
+					size: brief.size,
+				}),
+			);
+			write("Use the new brief");
+			await waitFor(() => expect(submit()).toHaveProperty("disabled", false));
+			fireEvent.click(submit());
+			await waitFor(() =>
+				expect(sent.mock.calls[1]?.[0].payload).toMatchObject({
+					chatId: CHAT_ID,
+					instruction: "Use the new brief",
+					attachments: [FILE_ID],
+				}),
+			);
+		});
+
+		it("retries the first request with its original key and keeps the follow-up in the resulting chat", async () => {
+			const { sent, write, submit, loseResponse } = await sendFirstMessage();
+			write("Move the launch to Monday");
+			await loseResponse();
+			fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+			await waitFor(() => expect(sent.mock.calls[1]?.[0]).toEqual(sent.mock.calls[0]?.[0]));
+			await waitFor(() => expect(submit()).toHaveProperty("disabled", false));
+			fireEvent.click(submit());
+			await waitFor(() =>
+				expect(sent.mock.calls[2]?.[0].payload).toMatchObject({
+					chatId: CHAT_ID,
+					instruction: "Move the launch to Monday",
+				}),
+			);
+		});
+
+		it.each(["before", "after"])(
+			"keeps the next message typed %s retrying the first post after reopening",
+			async (when) => {
+				const { sent, stage, openFile, loseResponse } = await sendFirstMessage();
+				await loseResponse();
+				stage.unmount();
+				openFile();
+				fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
+				const retry = Promise.withResolvers<Message>();
+				sent.mockReturnValueOnce(Effect.promise(() => retry.promise));
+				const retryButton = await screen.findByRole("button", { name: "Retry" });
+				if (when === "after") fireEvent.click(retryButton);
+				const composer = screen.getByRole("textbox", {
+					name: `Message ${growthDesk.name} about this file`,
+				});
+				composer.textContent = "Move the launch to Monday";
+				fireEvent.input(composer);
+				if (when === "before") fireEvent.click(retryButton);
+				await waitFor(() => expect(sent.mock.calls[1]?.[0]).toEqual(sent.mock.calls[0]?.[0]));
+				await act(async () => retry.resolve({ id: "first", chatId: CHAT_ID } as Message));
+				const submit = screen.getByRole("button", { name: "Send message" });
+				await waitFor(() => expect(submit).toHaveProperty("disabled", false));
+				fireEvent.click(submit);
+				await waitFor(() =>
+					expect(sent.mock.calls[2]?.[0].payload).toMatchObject({
+						chatId: CHAT_ID,
+						instruction: "Move the launch to Monday",
+					}),
+				);
+			},
+		);
+
+		it.each(["before", "after"])(
+			"restores the follow-up when the file reopens %s the first response",
+			async (when) => {
+				const { sent, write, posted, stage, openFile } = await sendFirstMessage();
+				write("Move the launch to Monday");
+				stage.unmount();
+				if (when === "after") await posted();
+				openFile();
+				fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
+				const composer = screen.getByRole("textbox", {
+					name: `Message ${growthDesk.name} about this file`,
+				});
+				expect(composer.textContent).toBe("Move the launch to Monday");
+				if (when === "before") await posted();
+				const submit = screen.getByRole("button", { name: "Send message" });
+				await waitFor(() => expect(submit).toHaveProperty("disabled", false));
+				fireEvent.click(submit);
+				await waitFor(() =>
+					expect(sent.mock.calls[1]?.[0].payload).toMatchObject({
+						chatId: CHAT_ID,
+						instruction: "Move the launch to Monday",
+					}),
+				);
+			},
+		);
+
+		it("sends a follow-up first written after reopening the file to its pending chat", async () => {
+			const { sent, posted, stage, openFile } = await sendFirstMessage();
+			stage.unmount();
+			openFile();
+			fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
+			const composer = screen.getByRole("textbox", {
+				name: `Message ${growthDesk.name} about this file`,
+			});
+			composer.textContent = "Move the launch to Monday";
+			fireEvent.input(composer);
+			await posted();
+			const submit = screen.getByRole("button", { name: "Send message" });
+			await waitFor(() => expect(submit).toHaveProperty("disabled", false));
+			fireEvent.click(submit);
+			await waitFor(() =>
+				expect(sent.mock.calls[1]?.[0].payload).toMatchObject({
+					chatId: CHAT_ID,
+					instruction: "Move the launch to Monday",
+				}),
+			);
+		});
+
+		it("keeps a chat chosen after the first request failed when that request is retried", async () => {
+			const queries = new QueryClient();
+			queries.setQueryData(projectChatsKey(undefined, growthDesk.defaultProjectId), {
+				chats: [listedChat({ ...storyChatFor(growthDesk), id: FEED_ID, title: "Release" })],
+				automations: [],
+			});
+			const { sent, write, submit, loseResponse } = await sendFirstMessage(queries);
+			await loseResponse();
+			const retry = await screen.findByRole("button", { name: "Retry" });
+			fireEvent.click(screen.getByRole("button", { name: "New chat, switch chat" }));
+			fireEvent.click(await screen.findByRole("menuitemradio", { name: "Release" }));
+			fireEvent.click(retry);
+			await waitFor(() => expect(sent.mock.calls[1]?.[0]).toEqual(sent.mock.calls[0]?.[0]));
+			write("Publish the release notes");
+			await waitFor(() => expect(submit()).toHaveProperty("disabled", false));
+			fireEvent.click(submit());
+			await waitFor(() =>
+				expect(sent.mock.calls[2]?.[0].payload).toMatchObject({
+					chatId: FEED_ID,
+					instruction: "Publish the release notes",
+				}),
+			);
+		});
+	});
+
+	describe("files waiting in the file chat", () => {
+		const fieldName = { name: `Message ${growthDesk.name} about this file` };
+		const firstFile = new File(["Monday"], "plan.txt", { type: "text/plain" });
+		const nextFile = new File(["Tuesday"], "dates.txt", { type: "text/plain" });
+		const nextFileId = "0199a3a0-0000-7000-8000-0000000000f2";
+		const compose = () => screen.getByRole("textbox", fieldName);
+		const submit = () => screen.getByRole("button", { name: "Send message" });
+		const attach = (file: File) =>
+			fireEvent.paste(compose(), { clipboardData: { files: [file], types: ["Files"] } });
+		function write(text: string) {
+			compose().textContent = text;
+			fireEvent.input(compose());
+		}
+		async function upload(file: File, id: string) {
+			const request = FakeRequest.made.find((request) => request.body === file);
+			expect(request?.url).toContain(`/chats/${CHAT_ID}/files`);
+			await act(async () =>
+				request?.answer(201, { id, name: file.name, contentType: file.type, size: file.size }),
+			);
+		}
+		beforeEach(() => {
+			stubAttachmentUploads();
+			vi.spyOn(client.api.events, "reportTyping").mockReturnValue(Effect.void);
+			vi.spyOn(client.api.chats, "removeFile").mockReturnValue(Effect.void);
+		});
+
+		it("keeps an attachment addressed to its chat when a request posts in another", async () => {
+			const queries = new QueryClient();
+			queries.setQueryData(projectChatsKey(undefined, growthDesk.defaultProjectId), {
+				chats: [listedChat({ ...storyChatFor(growthDesk), id: FEED_ID, title: "Release" })],
+				automations: [],
+			});
+			const sent = vi
+				.spyOn(client.api.files, "requestEdit")
+				.mockReturnValueOnce(Effect.succeed({ id: "other", chatId: FEED_ID } as Message))
+				.mockReturnValue(Effect.succeed({ id: "next", chatId: CHAT_ID } as Message));
+			openStage("0199a3a0-0000-7000-8000-0000000001e1", {
+				chatId: null,
+				lastEditChatId: CHAT_ID,
+				queries,
+			});
+			fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
+			attach(firstFile);
+			await upload(firstFile, FILE_ID);
+			fireEvent.click(screen.getByRole("button", { name: "Hide chat" }));
+			const field = await openRequest("Friday", growthDesk);
+			fireEvent.change(screen.getByRole("combobox", { name: "Post in" }), {
+				target: { value: FEED_ID },
+			});
+			fireEvent.change(field, { target: { value: "Revise the heading" } });
+			fireEvent.keyDown(field, { key: "Enter" });
+			await waitFor(() => expect(sent.mock.calls[0]?.[0].payload.chatId).toBe(FEED_ID));
+			await screen.findByRole("button", { name: "Remove plan.txt" });
+			write("Use the attached plan");
+			await waitFor(() => expect(submit()).toHaveProperty("disabled", false));
+			fireEvent.click(submit());
+			await waitFor(() =>
+				expect(sent.mock.calls[1]?.[0].payload).toMatchObject({
+					chatId: CHAT_ID,
+					attachments: [FILE_ID],
+				}),
+			);
+		});
+
+		it.each(["start", "upload"])(
+			"keeps a file added during the first %s for the next message",
+			async (during) => {
+				const start = Promise.withResolvers<{ chatId: string }>();
+				const started = vi
+					.spyOn(client.api.files, "startEditChat")
+					.mockReturnValue(Effect.promise(() => start.promise));
+				const sent = vi
+					.spyOn(client.api.files, "requestEdit")
+					.mockReturnValue(Effect.succeed({ id: "request", chatId: CHAT_ID } as Message));
+				openStage("0199a3a0-0000-7000-8000-0000000001e2", { chatId: null });
+				fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
+				attach(firstFile);
+				write("Review the plan");
+				fireEvent.click(submit());
+				await waitFor(() => expect(started).toHaveBeenCalledOnce());
+				if (during === "start") attach(nextFile);
+				await act(async () => start.resolve({ chatId: CHAT_ID }));
+				if (during === "upload") attach(nextFile);
+				await upload(firstFile, FILE_ID);
+				await waitFor(() =>
+					expect(sent.mock.calls[0]?.[0].payload).toMatchObject({
+						instruction: "Review the plan",
+						chatId: CHAT_ID,
+						attachments: [FILE_ID],
+					}),
+				);
+				await upload(nextFile, nextFileId);
+				write("Use the revised dates");
+				await waitFor(() => expect(submit()).toHaveProperty("disabled", false));
+				fireEvent.click(submit());
+				await waitFor(() =>
+					expect(sent.mock.calls[1]?.[0].payload).toMatchObject({
+						instruction: "Use the revised dates",
+						chatId: CHAT_ID,
+						attachments: [nextFileId],
+					}),
+				);
+			},
+		);
+	});
+
+	it("waits for the panel's first chat before sending a second request from selected text", async () => {
+		const first = Promise.withResolvers<Message>();
+		const sent = vi
+			.spyOn(client.api.files, "requestEdit")
+			.mockReturnValueOnce(Effect.promise(() => first.promise))
+			.mockReturnValue(Effect.succeed({ id: "second", chatId: CHAT_ID } as Message));
+		openStage("0199a3a0-0000-7000-8000-0000000000e6", { chatId: null });
+		fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
+		const composer = screen.getByRole("textbox", {
+			name: `Message ${growthDesk.name} about this file`,
+		});
+		composer.textContent = "Review the plan";
+		fireEvent.input(composer);
+		fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+		await waitFor(() => expect(sent.mock.calls[0]?.[0].payload.chatId).toBeNull());
+		const field = await openRequest("Friday", growthDesk);
+		fireEvent.change(field, { target: { value: "Move to Monday" } });
+		expect(screen.getByRole("button", { name: "Start chat and send" })).toHaveProperty(
+			"disabled",
+			true,
+		);
+		fireEvent.keyDown(field, { key: "Enter" });
+		expect(sent).toHaveBeenCalledTimes(1);
+
+		await act(async () => first.resolve({ id: "first", chatId: CHAT_ID } as Message));
+		fireEvent.click(await screen.findByRole("button", { name: "Send" }));
+		await waitFor(() =>
+			expect(sent.mock.calls[1]?.[0].payload).toMatchObject({
+				chatId: CHAT_ID,
+				instruction: "Move to Monday",
+			}),
+		);
+	});
+
+	it("says who is at work in the file's chat in one place: under its composer, or on the page while it is closed", async () => {
+		const asked = chatAtWork();
+		const chats = vi.spyOn(client.api.chats, "get").mockReturnValue(Effect.succeed(asked));
+		const events = chatEvents();
+		vi.spyOn(client.events, "chat").mockReturnValue(events.stream);
+		openStage("0199a3a0-0000-7000-8000-0000000000e7");
+		const atWork = { name: "Planner is typing" };
+		const typing = () => screen.getAllByRole("status", { name: /typing/ });
+
+		// The request is posted and its turn queued, with no reply begun: the chat is closed, so the page says so.
+		expect(await screen.findByRole("status", atWork)).toBeDefined();
+		fireEvent.click(screen.getByRole("button", { name: "Chat" }));
+		const chat = within(await screen.findByRole("complementary", { name: "File chat" }));
+		expect(typing()).toEqual([await chat.findByRole("status", atWork)]);
+
+		// A member writing in the chat is said there, but not on the page, where they would seem to type in the file.
+		const juno = testMember({ id: "0199a3a0-0000-7000-8000-0000000000f8", name: "Juno" });
+		events.emit(streamEvent("member.typing", { chatId: CHAT_ID, member: juno }));
+		const both = await chat.findByRole("status", { name: "Planner and Juno are typing" });
+		expect(typing()).toEqual([both]);
+		fireEvent.click(screen.getByRole("button", { name: "Hide chat" }));
+		expect(typing()).toEqual([screen.getByRole("status", atWork)]);
+
+		const reply = storyMessage({
+			id: "02",
+			chatId: CHAT_ID,
+			by: growthDesk,
+			text: "Done.",
+			at: asked.chat.createdAt,
+		});
+		chats.mockReturnValue(
+			Effect.succeed({
+				...asked,
+				chat: { ...asked.chat, working: false },
+				messages: [...asked.messages, reply],
+			}),
+		);
+		events.emit(streamEvent("turn.completed", { chatId: CHAT_ID }));
+		await waitFor(() => expect(screen.queryByRole("status", atWork)).toBeNull());
 	});
 
 	it("keeps the open editor through a failed refresh and closes it when access is lost", async () => {
@@ -703,7 +1446,701 @@ describe("the live document stage", () => {
 		expect(await screen.findByText("No such file here")).toBeDefined();
 		expect(editor.isDestroyed).toBe(true);
 	});
+
+	describe("with the bots' suggestions listed in its chat", () => {
+		const SUGGESTIONS = { name: "Suggested changes to this file" };
+		const PLANNERS = { name: "Suggestion from Planner" };
+		const byPlanner = (unique: string) =>
+			suggestionId(unique, { kind: "bot", botId: PLANNER_ID, name: "Planner" });
+
+		/** Opens the stage on `fileId` with its chat over the editor, as a phone shows it, and answers the chat. */
+		async function openChat(fileId: string, kind: LiveFileKind = "markdown") {
+			vi.spyOn(client.api.events, "reportTyping").mockReturnValue(Effect.void);
+			openStage(fileId, { kind });
+			fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
+			return within(await screen.findByRole("complementary", { name: "File chat" }));
+		}
+
+		it("accepts and undoes a document's suggestions from the chat, leaving members' to the editor", async () => {
+			const fileId = "0199a3a0-0000-7000-8000-0000000005a1";
+			await suggest(fileId, { suggestionId: byPlanner("s1"), before: "Ship", after: "Launch" });
+			await suggest(fileId, { suggestionId: byPlanner("s2"), before: "Friday", after: "Monday" });
+			await suggest(fileId, {
+				suggestionId: suggestionId("s3", { kind: "member", memberId: storyMember.id, name: "Kim" }),
+				before: "plan",
+				after: "brief",
+			});
+			const chat = await openChat(fileId);
+
+			const listed = within(await chat.findByRole("region", SUGGESTIONS));
+			const [ship, friday, ...others] = listed.getAllByRole("group");
+			if (!ship || !friday) throw new Error("The chat lists fewer than the bot's two suggestions");
+			expect(others).toEqual([]);
+			expect(ship.textContent).toContain("Planner changed “Ship” to “Launch”.");
+			expect(friday.textContent).toContain("Planner changed “Friday” to “Monday”.");
+			fireEvent.click(within(ship).getByRole("button", { name: "Accept" }));
+			fireEvent.click(within(friday).getByRole("button", { name: "Undo" }));
+
+			await waitFor(() => expect(chat.queryByRole("region", SUGGESTIONS)).toBeNull());
+			await waitFor(async () =>
+				expect(await answerTo(fileId, "text")).toEqual({
+					text: expect.stringContaining("\nLaunch on Friday."),
+				}),
+			);
+			expect(screen.getByRole("group", { name: "Suggestion from Kim" })).toBeDefined();
+		});
+
+		it("shows a suggestion on another slide of a deck, and settles it from there", async () => {
+			const fileId = "0199a3a0-0000-7000-8000-0000000000d4";
+			await suggest(fileId, { suggestionId: byPlanner("s1"), before: "review", after: "recap" });
+			await suggest(fileId, { suggestionId: byPlanner("s2"), before: "Friday", after: "Monday" });
+			let chat = await openChat(fileId, "slides");
+			const current = screen.getByRole("region", { name: "Current slide" });
+			expect(within(current).getByRole("heading", { name: /Launch review/ })).toBeDefined();
+
+			const listed = within(await chat.findByRole("region", SUGGESTIONS));
+			const [, onGoals] = listed.getAllByRole("group", PLANNERS);
+			if (!onGoals) throw new Error("The chat lists no suggestion on the second slide");
+			expect(onGoals.textContent).toContain("Planner changed “Friday” to “Monday”.");
+			fireEvent.click(within(onGoals).getByRole("button", { name: "Slide 2" }));
+			// The chat makes way for the editor, which shows the slide.
+			expect(screen.queryByRole("complementary", { name: "File chat" })).toBeNull();
+			expect(await within(current).findByRole("heading", { name: "Goals" })).toBeDefined();
+
+			fireEvent.click(screen.getByRole("button", { name: "Chat" }));
+			chat = within(await screen.findByRole("complementary", { name: "File chat" }));
+			const [onTitle, onGoalsAgain] = await chat.findAllByRole("group", PLANNERS);
+			if (!onTitle || !onGoalsAgain) throw new Error("The chat lost a suggestion");
+			expect(within(onTitle).getByRole("button", { name: "Slide 1" })).toBeDefined();
+			fireEvent.click(within(onGoalsAgain).getByRole("button", { name: "Accept" }));
+			// The first slide's, off the stage now, is undone all the same.
+			fireEvent.click(within(onTitle).getByRole("button", { name: "Undo" }));
+
+			await waitFor(() => expect(chat.queryByRole("region", SUGGESTIONS)).toBeNull());
+			await waitFor(async () => {
+				const { text } = (await answerTo(fileId, "text")) as { text: string };
+				expect(text).toContain("Launch review");
+				expect(text).toContain("Ship on Monday");
+				expect(text).not.toMatch(/recap|Friday/);
+			});
+		});
+
+		it("follows the live document: a suggestion settled elsewhere leaves the chat, and every one does once the editor stops", async () => {
+			const fileId = "0199a3a0-0000-7000-8000-0000000005a2";
+			await suggest(fileId, { suggestionId: byPlanner("s1"), before: "Friday", after: "Monday" });
+			const chat = await openChat(fileId);
+			expect(await chat.findByRole("group", PLANNERS)).toBeDefined();
+
+			// Somebody else accepts it, as the document then holds it.
+			api.send({ fileId, ask: "rewrite", markdown: "# Launch plan\n\nShip on Monday." });
+			await waitFor(() => expect(chat.queryByRole("region", SUGGESTIONS)).toBeNull());
+
+			await suggest(fileId, { suggestionId: byPlanner("s2"), before: "Monday", after: "Tuesday" });
+			expect(await chat.findByRole("group", PLANNERS)).toBeDefined();
+			// Somebody on a newer version of the app adds a block this editor has no node for.
+			api.send({ fileId, ask: "unknown block" });
+			await waitFor(() => expect(chat.queryByRole("region", SUGGESTIONS)).toBeNull());
+			expect(screen.getByText("Tuesday")).toBeDefined();
+		});
+
+		it("lists nothing for a viewer, who may not accept or undo", async () => {
+			const fileId = "0199a3a0-0000-7000-8000-0000000000f2";
+			await suggest(fileId, { suggestionId: byPlanner("s1"), before: "Friday", after: "Monday" });
+			openStage(fileId, { chatId: null, lastEditChatId: CHAT_ID });
+			expect(await screen.findByText("Monday")).toBeDefined();
+			fireEvent.click(screen.getByRole("button", { name: "Chat" }));
+			const chat = within(await screen.findByRole("complementary", { name: "File chat" }));
+			expect(await chat.findByRole("heading", { name: "Launch" })).toBeDefined();
+			expect(chat.queryByRole("region", SUGGESTIONS)).toBeNull();
+			expect(screen.queryByRole("button", { name: "Accept" })).toBeNull();
+		});
+	});
 });
+
+describe("asking a bot for an edit from inside the document", () => {
+	let sent: MockInstance<typeof client.api.files.requestEdit>;
+	beforeEach(() => {
+		sent = vi.spyOn(client.api.files, "requestEdit").mockImplementation(({ params, payload }) =>
+			Effect.promise(async () => {
+				const recorded = new Promise((resolve) => api.once("message", resolve));
+				api.send({
+					fileId: params.fileId,
+					ask: "record request",
+					messageId: MESSAGE_ID,
+					instruction: payload.instruction,
+				});
+				await recorded;
+				return { id: MESSAGE_ID, chatId: payload.chatId ?? CHAT_ID } as Message;
+			}),
+		);
+	});
+	const MESSAGE_ID = "0199a3a0-0000-7000-8000-0000000000e1";
+
+	/** Waits for the request to be posted, when the page stops saying it is sending it. */
+	const posted = () => waitFor(() => expect(screen.queryByText("Sending...")).toBeNull());
+
+	/** The one message sent, as the API was asked to post it. */
+	function sentRequest() {
+		expect(sent).toHaveBeenCalledTimes(1);
+		const [request] = sent.mock.calls[0] ?? [];
+		if (!request) throw new Error("No message was sent");
+		return request;
+	}
+
+	async function askAbout(words: string, bot: AskedBot, instruction: string) {
+		const field = await openRequest(words, bot);
+		fireEvent.change(field, { target: { value: instruction } });
+		fireEvent.keyDown(field, { key: "Enter" });
+	}
+
+	describe("quoting the accepted text", () => {
+		const bot = { id: PLANNER_ID, name: "Planner", handle: "planner", chatId: CHAT_ID };
+		const proposal = suggestionId("quote", { kind: "bot", botId: PLANNER_ID, name: bot.name });
+
+		function submit(field: HTMLElement) {
+			fireEvent.change(field, { target: { value: "Clarify the date" } });
+			fireEvent.keyDown(field, { key: "Enter" });
+		}
+
+		it("quotes a pending replacement and its paragraph and heading as the bot reads them", async () => {
+			const fileId = "0199a3a0-0000-7000-8000-0000000007a1";
+			await editing(fileId, bot);
+			const editor = editorOf(screen.getByText("Ship on Friday."));
+			await suggest(fileId, { suggestionId: proposal, before: "plan", after: "brief" });
+			await suggest(fileId, { suggestionId: proposal, before: "Friday", after: "Monday" });
+			await waitFor(() => expect(positionOf(editor, "Monday")).toBeGreaterThan(0));
+			submit(await openRequestForRange(editor, "Friday", "Monday", bot));
+			await posted();
+			const { message } = sentRequest().payload;
+			expect(message).toContain('Where: under the heading "Launch plan".');
+			expect(message).toContain("The text I selected:\n\n> Friday\n\n");
+			expect(message).toContain("The paragraph it is in:\n\n> Ship on Friday.\n\n");
+		});
+
+		it("quotes the accepted slide number and heading when suggested slides precede the selection", async () => {
+			const fileId = "0199a3a0-0000-7000-8000-0000000000d5";
+			render(
+				<TooltipProvider>
+					<LiveDeckOn fileId={fileId} bot={bot} />
+				</TooltipProvider>,
+			);
+			const slide = within(await screen.findByRole("region", { name: "Current slide" }));
+			fireEvent.click(await slide.findByRole("button", { name: "Next slide" }));
+			const editor = editorOf(await slide.findByRole("heading", { name: "Goals" }));
+			await suggest(fileId, { suggestionId: proposal, before: "Goals", after: "Targets" });
+			await suggest(fileId, { suggestionId: proposal, before: "Friday", after: "Monday" });
+			await waitFor(() => expect(positionOf(editor, "Monday")).toBeGreaterThan(0));
+			act(() => {
+				editor.view.dispatch(
+					editor.state.tr.addNodeMark(0, editor.schema.mark(SUGGESTED_INSERTION, { id: proposal })),
+				);
+			});
+			submit(await openRequestForRange(editor, "Friday", "Monday", bot));
+			await posted();
+			const { message } = sentRequest().payload;
+			expect(message).toContain('Where: on slide 1, under the heading "Goals".');
+			expect(message).toContain("The text I selected:\n\n> Friday\n\n");
+			expect(message).toContain("The paragraph it is in:\n\n> Ship on Friday\n\n");
+		});
+
+		it("refreshes the selection and its context after remote and local edits", async () => {
+			const fileId = "0199a3a0-0000-7000-8000-0000000007a2";
+			await editing(fileId, bot);
+			const editor = editorOf(screen.getByText("Ship on Friday."));
+			const field = await openRequest("on Friday", bot);
+			api.send({ fileId, ask: "rewrite", markdown: "# Release\n\nWe ship on Friday." });
+			await screen.findByText("We ship on Friday.");
+			act(() => {
+				editor.view.dispatch(editor.state.tr.insertText("early ", positionOf(editor, "on Friday")));
+				editor.view.dispatch(editor.state.tr.insertText("Black ", positionOf(editor, "Friday")));
+			});
+			submit(field);
+			await posted();
+			const { message } = sentRequest().payload;
+			expect(message).toContain('Where: under the heading "Release".');
+			expect(message).toContain("The text I selected:\n\n> on Black Friday\n\n");
+			expect(message).toContain("The paragraph it is in:\n\n> We ship early on Black Friday.\n\n");
+		});
+
+		it.each([
+			{
+				destination: "chosen",
+				chosenChat: FEED_ID,
+				fileId: "0199a3a0-0000-7000-8000-0000000007a3",
+			},
+			{
+				destination: "newly opened",
+				chosenChat: undefined,
+				fileId: "0199a3a0-0000-7000-8000-0000000007a7",
+			},
+		])(
+			"sends the instruction to the $destination chat after reselecting words another member replaced",
+			async ({ chosenChat, fileId }) => {
+				const planner = {
+					...bot,
+					chatId: null,
+					chats: [listedChat({ ...storyChatFor(growthDesk), id: FEED_ID, title: "Release" })],
+				};
+				const view = renderEditor({ fileId, bot: planner });
+				await screen.findByText("Ship on Friday.");
+				const field = await openRequest("Friday", bot);
+				if (chosenChat) {
+					fireEvent.change(screen.getByRole("combobox", { name: "Post in" }), {
+						target: { value: chosenChat },
+					});
+				}
+				api.send({
+					fileId,
+					ask: "rewrite",
+					markdown: "# Launch plan\n\nShip on Monday.\n\nDiscuss Friday.",
+				});
+				const paragraph = await screen.findByText("Ship on Monday.");
+				submit(field);
+				expect(await screen.findByRole("alert")).toHaveProperty(
+					"textContent",
+					expect.stringContaining("Select the text again"),
+				);
+				expect(sent).not.toHaveBeenCalled();
+				fireEvent.change(field, { target: { value: "Clarify the new date" } });
+				fireEvent.pointerDown(paragraph);
+				fireEvent.pointerUp(paragraph);
+				view.rerender(
+					<TooltipProvider>
+						<LiveDocumentOn fileId={fileId} bot={{ ...planner, chatId: CHAT_ID }} />
+					</TooltipProvider>,
+				);
+				const retry = await openRequest("Monday", bot);
+				expect(retry).toHaveProperty("value", "Clarify the new date");
+				expect(screen.getByRole("combobox", { name: "Post in" })).toHaveProperty(
+					"value",
+					chosenChat ?? CHAT_ID,
+				);
+				fireEvent.keyDown(retry, { key: "Enter" });
+				await posted();
+				expect(sentRequest().payload).toMatchObject({
+					chatId: chosenChat ?? CHAT_ID,
+					instruction: "Clarify the new date",
+					message: expect.stringContaining("The text I selected:\n\n> Monday\n\n"),
+				});
+				expect(await openRequest("Discuss", bot)).toHaveProperty("value", "");
+				expect(screen.getByRole("combobox", { name: "Post in" })).toHaveProperty("value", CHAT_ID);
+			},
+		);
+
+		it("refuses a replaced paragraph selected between the end and start of its neighbours", async () => {
+			const fileId = "0199a3a0-0000-7000-8000-0000000007a6";
+			await editing(fileId, bot);
+			const editor = editorOf(screen.getByText("Ship on Friday."));
+			editor.commands.setContent("<p>Before</p><p>Friday</p><p>After</p>");
+			editor
+				.chain()
+				.focus()
+				.setTextSelection({
+					from: positionOf(editor, "Before") + "Before".length,
+					to: positionOf(editor, "After"),
+				})
+				.run();
+			const field = await editSelectedText(bot);
+			api.send({ fileId, ask: "rewrite", markdown: "Before\n\nNoon\n\nAfter" });
+			await screen.findByText("Noon");
+			submit(field);
+			expect(sent).not.toHaveBeenCalled();
+			expect(screen.getByRole("alert").textContent).toContain("Select the text again");
+		});
+
+		it("keeps a selection containing only a proposed insertion from becoming a request to write on an empty line", async () => {
+			const fileId = "0199a3a0-0000-7000-8000-0000000007a4";
+			await editing(fileId, bot);
+			const editor = editorOf(screen.getByText("Ship on Friday."));
+			await suggest(fileId, { suggestionId: proposal, before: "Friday", after: "Monday" });
+			await waitFor(() => expect(positionOf(editor, "Monday")).toBeGreaterThan(0));
+			const field = await openRequestForRange(editor, "Monday", "Monday", bot);
+			submit(field);
+			expect(await screen.findByRole("alert")).toHaveProperty(
+				"textContent",
+				expect.stringContaining("suggestion"),
+			);
+			expect(sent).not.toHaveBeenCalled();
+			fireEvent.keyDown(field, { key: "Escape" });
+			expect(await openRequestForRange(editor, "Friday", "Friday", bot)).toHaveProperty(
+				"value",
+				"",
+			);
+		});
+
+		it("locates an empty line by the preceding accepted paragraph at send", async () => {
+			const fileId = "0199a3a0-0000-7000-8000-0000000007a5";
+			await editing(fileId, bot);
+			const editor = editorOf(screen.getByText("Ship on Friday."));
+			await suggest(fileId, { suggestionId: proposal, before: "Friday", after: "Monday" });
+			await waitFor(() => expect(positionOf(editor, "Monday")).toBeGreaterThan(0));
+			act(() => {
+				editor.chain().focus("end").splitBlock().insertContent("/").run();
+			});
+			fireEvent.click(await screen.findByRole("option", { name: "Write with bot" }));
+			const field = await screen.findByRole("textbox", { name: "What Planner should write" });
+			act(() => {
+				const verb = positionOf(editor, "Ship");
+				editor.view.dispatch(editor.state.tr.insertText("Launch", verb, verb + "Ship".length));
+			});
+			submit(field);
+			await posted();
+			expect(sentRequest().payload.message).toContain(
+				"I am on an empty line right after this text:\n\n> Launch on Friday.\n\n",
+			);
+		});
+	});
+
+	it("sends the instruction and an explicit recipient together", async () => {
+		const fileIdAsked = "0199a3a0-0000-7000-8000-0000000000a1";
+		const planner: AskedBot = {
+			id: PLANNER_ID,
+			name: "Planner",
+			handle: "planner",
+			chatId: FEED_ID,
+		};
+		await editing(fileIdAsked, planner);
+
+		await askAbout("Friday", planner, "Make it Monday");
+
+		expect(screen.getByText("Sending...")).toBeDefined();
+		await posted();
+		const { params, payload } = sentRequest();
+		expect(params.fileId).toBe(fileIdAsked);
+		expect(payload).toMatchObject({
+			chatId: FEED_ID,
+			botId: PLANNER_ID,
+			instruction: "Make it Monday",
+		});
+		expect(payload.message).toBe(
+			[
+				`@planner Please edit the document "Launch plan" (file ${fileIdAsked}).`,
+				'Where: under the heading "Launch plan".',
+				"The text I selected:\n\n> Friday",
+				"The paragraph it is in:\n\n> Ship on Friday.",
+				"What to change: Make it Monday",
+				"Make the change with file_edit. It will be shown to me in the document as a suggestion to accept or undo.",
+			].join("\n\n"),
+		);
+	});
+
+	it("keeps incidental mentions in selected text and addresses only the chosen bot", async () => {
+		const fileId = "0199a3a0-0000-7000-8000-0000000000a6";
+		const planner = { id: PLANNER_ID, name: "Planner", handle: "planner", chatId: CHAT_ID };
+		await editing(fileId, planner);
+		const editor = editorOf(screen.getByText("Ship on Friday."));
+		editor.commands.setContent("<p>Ask @reviewer about Friday.</p>");
+		await askAbout("@reviewer", planner, "Change the name");
+		await posted();
+		expect(sentRequest().payload).toMatchObject({
+			botId: PLANNER_ID,
+			message: expect.stringContaining("> @reviewer"),
+		});
+	});
+
+	it("chooses the destination chat when sending an edit request from a project file", async () => {
+		const bot = {
+			id: PLANNER_ID,
+			name: "Planner",
+			handle: undefined,
+			projectName: "Marketing",
+			chatId: null,
+			onPosted: vi.fn(),
+			chats: [
+				listedChat({ ...storyChatFor(growthDesk), id: CHAT_ID, title: "Planning" }),
+				listedChat({ ...storyChatFor(growthDesk), id: FEED_ID, title: "Release" }),
+			],
+		};
+		await editing("0199a3a0-0000-7000-8000-0000000000bc", bot);
+		expect(screen.queryByRole("combobox", { name: "Post in" })).toBeNull();
+		const field = await openRequest("Friday", bot);
+		fireEvent.change(field, { target: { value: "Move to Monday" } });
+		fireEvent.change(screen.getByRole("combobox", { name: "Post in" }), {
+			target: { value: FEED_ID },
+		});
+		fireEvent.keyDown(field, { key: "Enter" });
+		await posted();
+		expect(sentRequest().payload).toMatchObject({
+			chatId: FEED_ID,
+			botId: PLANNER_ID,
+			instruction: "Move to Monday",
+		});
+	});
+
+	it("starts a chat on send and keeps the project file open for the suggestion", async () => {
+		const bot = {
+			id: PLANNER_ID,
+			name: "Planner",
+			handle: undefined,
+			projectName: "Marketing",
+			chats: [],
+			chatId: null,
+			onPosted: vi.fn(),
+		};
+		await editing("0199a3a0-0000-7000-8000-0000000000bd", bot);
+		const field = await openRequest("Friday", bot);
+		expect(screen.getByText("Sending starts a chat in Marketing.")).toBeDefined();
+		expect(sent).not.toHaveBeenCalled();
+		fireEvent.change(field, { target: { value: "Move to Monday" } });
+		fireEvent.click(screen.getByRole("button", { name: "Start chat and send" }));
+		await posted();
+		expect(sentRequest().payload).toMatchObject({
+			chatId: null,
+			botId: PLANNER_ID,
+			instruction: "Move to Monday",
+		});
+		await waitFor(() => expect(bot.onPosted).toHaveBeenCalledOnce());
+	});
+
+	it("omits oversized surrounding context and refuses an oversized selection before sending", async () => {
+		const fileId = "0199a3a0-0000-7000-8000-0000000000a7";
+		const planner = { id: PLANNER_ID, name: "Planner", handle: "planner", chatId: CHAT_ID };
+		await editing(fileId, planner);
+		const editor = editorOf(screen.getByText("Ship on Friday."));
+		const long = "x".repeat(MESSAGE_MAX_LENGTH);
+		editor.commands.setContent(`<p>Friday ${long}</p>`);
+		await askAbout(long, planner, "Rewrite");
+		expect(await screen.findByRole("alert")).toHaveProperty(
+			"textContent",
+			expect.stringContaining("Shorten your selection or instruction"),
+		);
+		expect(sent).not.toHaveBeenCalled();
+		fireEvent.keyDown(screen.getByRole("textbox", { name: "What Planner should change" }), {
+			key: "Escape",
+		});
+		await askAbout("Friday", planner, "Rewrite");
+		await posted();
+		expect(sentRequest().payload.message).toContain("> Friday");
+		expect(sentRequest().payload.message.length).toBeLessThanOrEqual(MESSAGE_MAX_LENGTH);
+	});
+
+	it("mentions nobody when the bot that answers is the one the chat's floor picks", async () => {
+		const fileIdAsked = "0199a3a0-0000-7000-8000-0000000000a2";
+		const lead: AskedBot = {
+			id: growthDesk.id,
+			name: "Growth Desk",
+			handle: undefined,
+			chatId: CHAT_ID,
+		};
+		await editing(fileIdAsked, lead);
+
+		await askAbout("Friday", lead, "Make it Monday");
+
+		await waitFor(() => expect(sent).toHaveBeenCalledOnce());
+		const { params, payload } = sentRequest();
+		expect(params.fileId).toBe(fileIdAsked);
+		expect(payload).toMatchObject({ chatId: CHAT_ID, botId: growthDesk.id });
+		expect(payload.message).toMatch(/^Please edit the document "Launch plan"/);
+	});
+
+	it("keeps a newer draft open when an earlier submission fails", async () => {
+		const result = Promise.withResolvers<Message>();
+		sent.mockImplementationOnce(() => Effect.promise(() => result.promise));
+		const planner = { id: PLANNER_ID, name: "Planner", handle: "planner", chatId: CHAT_ID };
+		await editing("0199a3a0-0000-7000-8000-0000000000a5", planner);
+		await askAbout("Friday", planner, "Make it Monday");
+		const field = await openRequest("Ship", planner);
+		fireEvent.change(field, { target: { value: "Use a stronger verb" } });
+		result.reject(new Error("Response lost"));
+		await screen.findByRole("button", { name: "Retry" });
+		expect(screen.getByRole("textbox", { name: "What Planner should change" })).toHaveProperty(
+			"value",
+			"Use a stronger verb",
+		);
+	});
+	it("retries a lost response with the original key and payload", async () => {
+		const fileIdAsked = "0199a3a0-0000-7000-8000-0000000000a3";
+		const record = sent.getMockImplementation();
+		if (!record) throw new Error("Missing edit request handler");
+		sent.mockImplementationOnce((request) =>
+			record(request).pipe(Effect.andThen(Effect.die("Response lost"))),
+		);
+		const planner: AskedBot = {
+			id: PLANNER_ID,
+			name: "Planner",
+			handle: "planner",
+			chatId: CHAT_ID,
+		};
+		await editing(fileIdAsked, planner);
+
+		await askAbout("Friday", planner, "Make it Monday");
+
+		await screen.findByRole("alert");
+		expect(screen.getByText("Make it Monday")).toBeDefined();
+		expect(await answerTo(fileIdAsked, "edit requests")).toMatchObject({
+			requests: { [MESSAGE_ID]: { answered: false } },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+		await waitFor(() => expect(screen.queryByRole("button", { name: "Retry" })).toBeNull());
+		expect(sent.mock.calls).toHaveLength(2);
+		expect(sent.mock.calls[1]).toEqual(sent.mock.calls[0]);
+	});
+});
+
+describe("who an edit request goes to", () => {
+	const lead = { id: growthDesk.id, name: "Growth Desk" };
+	const maker = { botId: "0199a3a0-0000-7000-8000-0000000001b1", name: "Planner" };
+
+	function askedBot(details: ChatDetails, madeBy: typeof maker | null) {
+		vi.spyOn(client.api.chats, "get").mockReturnValue(Effect.succeed(details));
+		const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+		const wrapper = ({ children }: { children: ReactNode }) => (
+			<QueryClientProvider client={queries}>{children}</QueryClientProvider>
+		);
+		return renderHook(() => useAskedBot({ chatId: CHAT_ID, madeBy, leadBot: lead }), { wrapper });
+	}
+
+	it("is the bot that made the file, mentioned, in the chat it was made in", async () => {
+		const { result } = askedBot(chatDetails({ rootChatId: CHAT_ID, botIds: [maker.botId] }), maker);
+
+		await waitFor(() =>
+			expect(result.current).toEqual({
+				id: PLANNER_ID,
+				name: "Planner",
+				handle: "planner",
+				chatId: CHAT_ID,
+			}),
+		);
+	});
+
+	it("is posted in the automation's feed for a file made in one of its runs", async () => {
+		const { result } = askedBot(chatDetails({ rootChatId: FEED_ID, botIds: [maker.botId] }), maker);
+
+		await waitFor(() => expect(result.current?.chatId).toBe(FEED_ID));
+	});
+
+	it("is the lead bot, mentioning nobody, once the bot that made the file is gone from the project", async () => {
+		const { result } = askedBot(chatDetails({ rootChatId: CHAT_ID, botIds: [] }), maker);
+
+		await waitFor(() =>
+			expect(result.current).toEqual({
+				id: growthDesk.id,
+				name: "Growth Desk",
+				handle: undefined,
+				chatId: CHAT_ID,
+			}),
+		);
+	});
+
+	it("is the lead bot, mentioning nobody, once the bot that made the file is deleted", async () => {
+		const { result } = askedBot(chatDetails({ rootChatId: CHAT_ID, botIds: [maker.botId] }), null);
+
+		await waitFor(() =>
+			expect(result.current).toEqual({
+				id: growthDesk.id,
+				name: "Growth Desk",
+				handle: undefined,
+				chatId: CHAT_ID,
+			}),
+		);
+	});
+});
+
+/** A chat's events as the stage follows them, sent one by one with `emit`. */
+function chatEvents() {
+	const waiting: StreamEvent[] = [];
+	let wake = () => {};
+	let closed = false;
+	return {
+		stream: {
+			close() {
+				closed = true;
+				wake();
+			},
+			async *[Symbol.asyncIterator]() {
+				while (!closed) {
+					const event = waiting.shift();
+					if (event) yield event;
+					else
+						await new Promise<void>((resolve) => {
+							wake = resolve;
+						});
+				}
+			},
+		},
+		emit(event: StreamEvent) {
+			waiting.push(event);
+			wake();
+		},
+	};
+}
+
+/** The file's chat once a member's request in it has started the bot's turn, and before its reply has. */
+function chatAtWork(): ChatDetails {
+	const asked = chatDetails({ rootChatId: CHAT_ID, botIds: [growthDesk.id] });
+	const request = storyMessage({
+		id: "01",
+		chatId: CHAT_ID,
+		by: "you",
+		text: "Fix it",
+		at: asked.chat.createdAt,
+	});
+	return { ...asked, chat: { ...asked.chat, working: true }, messages: [request] };
+}
+
+/** A chat as the API reads it, in the project of `botIds`' bots, its root `rootChatId`. */
+/** Sam's edit request for `fileId`, asking the planner `instruction` in the file's chat. */
+function editRequest(id: string, fileId: string, instruction: string): Message {
+	const content = `@planner Please edit the document (file ${fileId}).\n\nWhat to change: ${instruction}`;
+	return {
+		id,
+		chatId: CHAT_ID,
+		author: {
+			kind: "member",
+			id: SAM.id,
+			name: SAM.name,
+			email: SAM.email,
+			handle: "sam",
+			image: null,
+		},
+		status: "complete",
+		parts: [{ type: "text", text: content }],
+		content,
+		fileEdit: { fileId, botId: growthDesk.id, instruction },
+		createdAt: "2026-09-18T08:00:00.000Z",
+	};
+}
+
+function chatDetails({
+	rootChatId,
+	botIds,
+}: {
+	rootChatId: string;
+	botIds: string[];
+}): ChatDetails {
+	const at = "2026-09-18T08:00:00.000Z";
+	return {
+		chat: {
+			id: CHAT_ID,
+			workspaceId: "0199a3a0-0000-7000-8000-000000000001",
+			projectId: "0199a3a0-0000-7000-8000-0000000000b1",
+			botId: null,
+			rootChatId,
+			kind: "project_chat",
+			title: "Launch",
+			working: false,
+			resolvedAt: null,
+			createdAt: at,
+			updatedAt: at,
+		},
+		automationRun: null,
+		participants: [],
+		projectBots: botIds.map((id) => ({
+			kind: "bot",
+			id,
+			name: "Planner",
+			handle: "planner",
+			color: "green",
+			eyes: "pill",
+			shape: "circle",
+		})),
+		membersReachingProject: [],
+		messages: [],
+		olderMessagesCursor: null,
+		queuedSince: null,
+		reads: [],
+	};
+}
 
 describe("links in the document", () => {
 	const PLAN = "https://example.com/plan?from=doc";

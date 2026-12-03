@@ -7,9 +7,13 @@ import {
 } from "@sugabots/contracts";
 import {
 	LIVE_DOCUMENT_CONTENT,
+	LIVE_DOCUMENT_EDIT_REQUESTS,
 	LIVE_DOCUMENT_PARTICIPANT,
 	LIVE_DOCUMENT_SCHEMA,
 	LIVE_FILE_SIZE_LIMIT_REACHED,
+	SUGGESTED_DELETION,
+	SUGGESTED_INSERTION,
+	suggestionsAsAttributes,
 } from "@sugabots/contracts/live-document";
 import {
 	documentFromMarkdown,
@@ -19,6 +23,7 @@ import {
 import type { BoxRole } from "@sugabots/contracts/slide-box";
 import { defaultFrameOf, type SlideLayout } from "@sugabots/contracts/slide-layouts";
 import type { Node } from "@tiptap/pm/model";
+import { Transform } from "@tiptap/pm/transform";
 import {
 	prosemirrorToYXmlFragment,
 	updateYFragment,
@@ -49,6 +54,15 @@ const DECK_IDS = new Set([
 	"0199a3a0-0000-7000-8000-0000000000d1",
 	"0199a3a0-0000-7000-8000-0000000000d2",
 	"0199a3a0-0000-7000-8000-0000000000d3",
+	"0199a3a0-0000-7000-8000-0000000000d4",
+	"0199a3a0-0000-7000-8000-0000000000d5",
+]);
+
+/** The files the stand-in lets the member read but not edit, as the API does a member who may not change them. */
+const READ_ONLY_IDS = new Set([
+	"0199a3a0-0000-7000-8000-0000000000f1",
+	"0199a3a0-0000-7000-8000-0000000000d3",
+	"0199a3a0-0000-7000-8000-0000000000f2",
 ]);
 
 const kindOf = (fileId: string): LiveFileKind =>
@@ -127,9 +141,7 @@ const server = new Server({
 	address: "127.0.0.1",
 	quiet: true,
 	onConnect: async ({ documentName, connectionConfig }) => {
-		connectionConfig.readOnly =
-			documentName === "0199a3a0-0000-7000-8000-0000000000f1" ||
-			documentName === "0199a3a0-0000-7000-8000-0000000000d3";
+		connectionConfig.readOnly = READ_ONLY_IDS.has(documentName);
 	},
 	beforeSync: async ({ documentName, connection }) => {
 		if (!refuseNextEditForSize.delete(documentName)) return;
@@ -175,20 +187,48 @@ const server = new Server({
 
 /**
  * What the test asks of the document: a bot's rewrite, or one to `markdown`,
- * a block no editor here can hold, how many blocks it has, what it holds as
- * markdown, or how many editors its route has refused.
+ * a suggestion, a block no editor here can hold, how many blocks it has, what
+ * it holds as markdown or as plain text, the edit requests it records, or how
+ * many editors its route has refused.
  */
 type Asked = { fileId: string } & (
+	| { ask: "record request"; messageId: string; instruction: string }
 	| { ask: "rewrite"; markdown?: string }
+	| { ask: "suggest"; suggestionId: string; before: string; after: string }
 	| {
 			ask:
 				| "unknown block"
 				| "count blocks"
 				| "markdown"
-				| "count refusals"
-				| "refuse next edit for size";
+				| "text"
+				| "edit requests"
+				| "refuse next edit for size"
+				| "count refusals";
 	  }
 );
+
+/**
+ * `document` with the first `before` in it replaced with `after` as the
+ * suggestion `suggestionId`, as a bot's answer to an edit request or a
+ * member's change while suggesting is written, waiting to be accepted or undone.
+ */
+function withSuggestion(
+	document: Node,
+	{ suggestionId, before, after }: { suggestionId: string; before: string; after: string },
+): Node {
+	let from = -1;
+	document.descendants((node, position) => {
+		const at = node.isText ? (node.text ?? "").indexOf(before) : -1;
+		if (from === -1 && at !== -1) from = position + at;
+		return from === -1;
+	});
+	if (from === -1) throw new Error(`The document has no "${before}" to suggest a change to`);
+	const { schema } = document.type;
+	const to = from + before.length;
+	return new Transform(document)
+		.addMark(from, to, schema.mark(SUGGESTED_DELETION, { id: suggestionId }))
+		.insert(to, schema.text(after, [schema.mark(SUGGESTED_INSERTION, { id: suggestionId })])).doc;
+}
 
 process.on("message", async (request: Asked) => {
 	const { fileId, ask } = request;
@@ -211,6 +251,37 @@ process.on("message", async (request: Asked) => {
 					liveDocumentSchema(MARKDOWN_FILE_KIND),
 				);
 				return void process.send?.({ markdown: markdownOfDocument(node) });
+			}
+			const live = () =>
+				yXmlFragmentToProseMirrorRootNode(content, liveDocumentSchema(kindOf(fileId)));
+			if (ask === "text") {
+				const node = live();
+				return void process.send?.({ text: node.textBetween(0, node.content.size, "\n") });
+			}
+			if (request.ask === "suggest") {
+				updateYFragment(
+					document,
+					content,
+					suggestionsAsAttributes(withSuggestion(live(), request)),
+					{
+						mapping: new Map(),
+						isOMark: new Map(),
+					},
+				);
+				return void process.send?.("suggested");
+			}
+			if (ask === "record request") {
+				document.getMap(LIVE_DOCUMENT_EDIT_REQUESTS).set(request.messageId, {
+					bot: "Planner",
+					instruction: request.instruction,
+					answered: false,
+				});
+				return void process.send?.("recorded");
+			}
+			if (ask === "edit requests") {
+				return void process.send?.({
+					requests: document.getMap(LIVE_DOCUMENT_EDIT_REQUESTS).toJSON(),
+				});
 			}
 			if (ask === "unknown block") return void content.push([new XmlElement("fromANewerVersion")]);
 			if (request.ask !== "rewrite") return;

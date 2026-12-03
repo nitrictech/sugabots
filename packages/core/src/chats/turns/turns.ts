@@ -338,7 +338,10 @@ export const queuedSince = (chatId: SQLWrapper) => waitingSince(chatId, TURN_WOR
 /** isActive reports, as a condition for a query, whether a turn is running or waiting on approvals. */
 export const isActive = inArray(turn.status, [...ACTIVE_TURN_STATUSES]);
 
-/** Edit requests to this bot on messages that triggered, steered or joined its turn. */
+/**
+ * A running turn answers edit requests on its trigger, joined messages and
+ * steers its model has read. An ended turn settles all requests still with it.
+ */
 export const editRequestsAnsweredBy = (turnId: string) =>
 	Effect.gen(function* () {
 		const [asked] = yield* query((db) =>
@@ -348,6 +351,8 @@ export const editRequestsAnsweredBy = (turnId: string) =>
 					chatId: turn.chatId,
 					triggerMessageId: turn.triggerMessageId,
 					steers: turn.steers,
+					active: isActive,
+					steersRead: sql<string[] | null>`${turn.checkpoint} -> 'steersRead'`,
 				})
 				.from(turn)
 				.where(eq(turn.id, turnId)),
@@ -357,11 +362,11 @@ export const editRequestsAnsweredBy = (turnId: string) =>
 			asked.botId,
 			asked.chatId,
 			asked.triggerMessageId,
-			asked.steers.map((steer) => steer.messageId),
+			asked.active ? (asked.steersRead ?? []) : asked.steers.map((steer) => steer.messageId),
 		);
 	});
 
-const editRequestsForTrigger = (
+export const editRequestsForTrigger = (
 	botId: string,
 	chatId: string,
 	triggerMessageId: string,

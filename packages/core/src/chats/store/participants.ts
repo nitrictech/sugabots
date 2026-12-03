@@ -159,7 +159,11 @@ export const botColumns = {
 /** The columns and relations a relational query reads of a message a reply quotes. */
 export const quotedMessageColumns = {
 	columns: { id: true, content: true, parts: true, automationTrigger: true },
-	with: { authorMember: memberColumns, authorBot: botColumns },
+	with: {
+		authorMember: memberColumns,
+		authorBot: botColumns,
+		fileEditRequest: { columns: { instruction: true } },
+	},
 } as const;
 
 /** A message read with {@link quotedMessageColumns}. */
@@ -167,6 +171,7 @@ interface QuotedMessage
 	extends Pick<schema.MessageRow, "id" | "content" | "parts" | "automationTrigger"> {
 	authorMember: MemberIdentity | null;
 	authorBot: BotIdentity | null;
+	fileEditRequest: { instruction: string } | null;
 }
 
 /** A quoted message as a reply shows it: who wrote it and its spoken text on one line. */
@@ -175,7 +180,7 @@ export function toReplyTo(quoted: QuotedMessage): MessageReplyTo {
 		id: quoted.id,
 		author:
 			quoted.automationTrigger ?? toParticipant(authorRow(quoted.authorMember, quoted.authorBot)),
-		preview: quotedPreview(quoted),
+		preview: quotedPreview({ ...quoted, fileEdit: quoted.fileEditRequest }),
 	};
 }
 
@@ -229,6 +234,7 @@ export function toReactions(rows: readonly ReactionRow[]): MessageReaction[] {
 
 /** The relations a relational query follows to read a message as the API shows it. */
 export const messageRelations = {
+	fileEditRequest: { columns: { fileId: true, botId: true, instruction: true } },
 	authorMember: memberColumns,
 	authorBot: botColumns,
 	toolCalls: {
@@ -262,6 +268,7 @@ type BotIdentity = Pick<schema.BotRow, "id" | "name" | "handle" | "color" | "eye
 
 /** A message row read with `messageRelations`. */
 interface MessageWithRelations extends schema.MessageRow {
+	fileEditRequest: { fileId: string; botId: string; instruction: string } | null;
 	authorMember: MemberIdentity | null;
 	authorBot: BotIdentity | null;
 	toolCalls: Array<schema.ToolCallRow & { decidedBy: { name: string } | null }>;
@@ -298,6 +305,7 @@ export function messageFromRelations(
 	const run = stored.automationRun;
 	return {
 		...shown,
+		...(stored.fileEditRequest && { fileEdit: stored.fileEditRequest }),
 		...(turn?.finishedAt ? { finishedAt: turn.finishedAt.toISOString() } : {}),
 		...executionOf(shown.status, turn),
 		...(run ? { automationResultOf: automationResultOf(run) } : {}),

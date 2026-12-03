@@ -1,14 +1,15 @@
 import { UserText, userText } from "@sugabots/errors";
-import { eq, like } from "drizzle-orm";
+import { eq, inArray, like } from "drizzle-orm";
 import { Context, Effect, Schema } from "effect";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { seedMessage } from "../../authentication/seed.test-support.ts";
 import { BlobStore } from "../../blob-store/blob-store.ts";
 import type { CommittedEvent } from "../../database/events/outbox.ts";
 import { blob, bot, message, turn } from "../../database/schema.ts";
 import { closeDatabase, onDatabase, onPostgres, runOnPostgres } from "../../database/testing.ts";
 import { asMember } from "../../operations/chats/testing.ts";
 import { servedOperations } from "../../operations/testing.ts";
-import { chatServicesForTests } from "../testing.ts";
+import { chatServicesForTests, lanesForTests } from "../testing.ts";
 import { gaveUpAfter, MAX_TURN_RUNS } from "./lifecycle.ts";
 import { TurnRecords } from "./records.ts";
 import { TurnRuns } from "./runs.ts";
@@ -24,6 +25,8 @@ import {
 	replyTurnOf,
 	runningTurns,
 	runOver,
+	turnLane,
+	turnWorkflowForTests,
 	writeReply,
 } from "./testing.ts";
 
@@ -68,6 +71,42 @@ describe.skipIf(!process.env.DATABASE_URL)("turns, against Postgres", async () =
 	};
 
 	const deliveredEvents = () => delivered.map(({ event }) => event);
+
+	it("joins a waiting turn once when asked again, past a turn queued to resume", async () => {
+		const request = opened.run.request;
+		const resuming = await seedMessage(chatId, { member: adminId });
+		await run(
+			Effect.flatMap(lanesForTests, (lanes) =>
+				lanes.admit({
+					key: turnLane(request),
+					subject: chatId,
+					workflow: turnWorkflowForTests,
+					payload: { ...request, triggerMessageId: resuming, askerId: adminId },
+					whenBusy: "resume",
+					resumeRound: "approval",
+				}),
+			),
+		);
+		const waiting = await seedMessage(chatId, { member: adminId });
+		await turns.ask({ ...request, triggerMessageId: waiting });
+		await turns.ask({ ...request, triggerMessageId: waiting });
+		const joining = await seedMessage(chatId, { member: adminId });
+		await turns.ask({ ...request, triggerMessageId: joining });
+		await turns.ask({ ...request, triggerMessageId: joining });
+
+		const messages = await onDatabase((db) =>
+			db
+				.select({ id: message.id, joinedTurns: message.joinedTurns })
+				.from(message)
+				.where(inArray(message.id, [waiting, joining])),
+		);
+		expect(messages).toEqual(
+			expect.arrayContaining([
+				{ id: waiting, joinedTurns: [] },
+				{ id: joining, joinedTurns: [{ botId: request.botId, triggerMessageId: waiting }] },
+			]),
+		);
+	});
 
 	const markActed = (of: OpenedTurnForTests) =>
 		run(

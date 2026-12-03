@@ -512,10 +512,9 @@ export const turn = pgTable(
 		/** Whether the message the turn answers comes back to its automation's trigger, as a run's does. */
 		askedByAutomation: boolean("asked_by_automation").notNull().default(false),
 		/**
-		 * The steers that reached the turn, in the order they did: its asker's
-		 * messages the floor gave its bot while it worked, each with why the floor
-		 * gave it, which the turn reads before its next step rather than each
-		 * getting a turn of its own.
+		 * Its asker's messages that reached the turn while it worked, in arrival
+		 * order, with the reason for each. Unread steers handed on leave this
+		 * list and their messages trigger or join the turn that takes them.
 		 */
 		steers: jsonb("steers").$type<TurnSteer[]>().notNull().default([]),
 		/**

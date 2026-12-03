@@ -54,7 +54,7 @@ import {
 	fenceRefusal,
 	holdTurnForToolWrite,
 } from "./fence.ts";
-import { recordJoin } from "./joins.ts";
+import { recordJoins } from "./joins.ts";
 import {
 	type Ended,
 	endedAs,
@@ -373,8 +373,9 @@ export const make = Effect.gen(function* () {
 	 * Asks for a turn for the unread steers of the turn `turnId`, which is ending
 	 * without answering for good, in the transaction that ends it, before its
 	 * checkpoint, which says which steers it read, goes: a steer either reaches
-	 * its turn or starts one of its own. The new turn answers the latest of
-	 * them, for its asker, and reads the earlier ones before it.
+	 * its turn or starts one of its own. The latest unread steer asks for a
+	 * turn. The others join whichever turn takes it, including one already
+	 * waiting for its asker.
 	 */
 	const handOnUnreadSteers = (turnId: string) =>
 		Effect.gen(function* () {
@@ -397,7 +398,8 @@ export const make = Effect.gen(function* () {
 					? undefined
 					: yield* Schema.decodeUnknownEffect(TurnCheckpoint)(ending.checkpoint).pipe(Effect.orDie);
 			const read = new Set(checkpoint?.steersRead ?? []);
-			const latest = ending.steers.findLast(({ messageId }) => !read.has(messageId));
+			const unread = ending.steers.filter(({ messageId }) => !read.has(messageId));
+			const latest = unread.pop();
 			if (!latest) return;
 			// Only its asker steers a turn, so the new turn acts for them too.
 			yield* ask(
@@ -408,14 +410,26 @@ export const make = Effect.gen(function* () {
 					reason: latest.reason,
 				},
 				ending.askerId,
+				unread.map(({ messageId }) => messageId),
+			);
+			yield* query((db) =>
+				db
+					.update(turn)
+					.set({ steers: ending.steers.filter(({ messageId }) => read.has(messageId)) })
+					.where(eq(turn.id, turnId)),
 			);
 		});
 
 	/**
 	 * Asks for a turn on `request` (see `Turns.ask`), for `askerId` when the
 	 * caller knows who it acts for, else as `askerOfMessage` works it out.
+	 * Any earlier messages handed on with the request join the same turn.
 	 */
-	const ask = (request: TurnRequest, askerId?: string | null) =>
+	const ask = (
+		request: TurnRequest,
+		askerId?: string | null,
+		earlierMessageIds: readonly string[] = [],
+	) =>
 		Effect.gen(function* () {
 			const keyedBy = answersAlone(request.reason)
 				? undefined
@@ -425,15 +439,19 @@ export const make = Effect.gen(function* () {
 			const admission = yield* requests.ask(
 				keyedBy === undefined ? request : { ...request, askerId: keyedBy },
 			);
-			if (admission === "coalesced" && keyedBy) {
-				const joined = yield* TurnRequests.waitingFor(request, keyedBy);
-				if (joined) {
-					yield* recordJoin(request.triggerMessageId, {
-						botId: joined.botId,
-						triggerMessageId: joined.triggerMessageId,
-					});
-				}
+			const waiting =
+				admission === "coalesced" && keyedBy
+					? yield* TurnRequests.waitingFor(request, keyedBy)
+					: undefined;
+			if (admission === "coalesced" && !waiting) {
+				return yield* Effect.die(
+					new Error("A coalesced turn has no waiting request for its asker"),
+				);
 			}
+			const joining = waiting
+				? [...earlierMessageIds, request.triggerMessageId]
+				: earlierMessageIds;
+			if (joining.length) yield* recordJoins(joining, waiting ?? request);
 			if (admission === "waiting") yield* emit([ChatEvent.TurnQueued({ chatId: request.chatId })]);
 		});
 

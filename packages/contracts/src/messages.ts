@@ -438,12 +438,15 @@ export function messagePreview(content: string): string {
 	return `${(atWord > 0 ? cut.slice(0, atWord) : cut).trimEnd()}…`;
 }
 
-/** A message as a reply quotes it: its spoken text, without narration, by `messagePreview`. */
+/** A one-line quotation of the member's instruction or the message's spoken text. */
 export function quotedPreview(message: {
 	parts: readonly { type: string; text?: string }[];
 	content: string;
+	fileEdit?: { instruction: string } | null;
 }): string {
-	return messagePreview(textWithoutNarration(message.parts) || message.content);
+	return messagePreview(
+		message.fileEdit?.instruction ?? (textWithoutNarration(message.parts) || message.content),
+	);
 }
 
 /** The text `markdown` reads as once rendered, without its syntax. */
@@ -597,6 +600,19 @@ export type StepThinking = typeof stepThinkingSchema.Type;
 
 export const messageSchema = Schema.Struct({
 	id: uuidSchema,
+	/**
+	 * Set on a member's edit request: the file it asks to change, the bot it
+	 * went to, and the member's own words, where `content` also holds what the
+	 * editor added for the bot, such as the selection and its context.
+	 */
+	fileEdit: Schema.optionalKey(
+		Schema.Struct({
+			fileId: uuidSchema,
+			/** Older message.created events predate the recipient field. */
+			botId: Schema.optionalKey(uuidSchema),
+			instruction: Schema.String,
+		}),
+	),
 	retryKey: Schema.optional(uuidSchema),
 	chatId: uuidSchema,
 	author: messageAuthorSchema,

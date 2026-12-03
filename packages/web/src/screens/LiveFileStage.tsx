@@ -3,18 +3,35 @@ import {
 	type ListedFile,
 	type ListedFileVersion,
 	type LiveFileKind,
+	type PlacedChat,
 	type WrittenFile,
 } from "@sugabots/contracts";
 import { readFileNameChanged, suggestionsFromAttributes } from "@sugabots/contracts/live-document";
 import { textWithoutSuggestions } from "@sugabots/contracts/live-document-text";
 import { useQueryClient } from "@tanstack/react-query";
+import { cn } from "cn";
+import { MessageSquare } from "lucide-react";
 import { type ComponentProps, type ComponentType, useCallback, useEffect, useState } from "react";
+import { flushSync } from "react-dom";
+import { useFileChatDraft } from "@/lib/chat-draft.ts";
+import { useChatEvents } from "@/lib/chat-events.ts";
+import { useProjectChats } from "@/lib/chats.ts";
+import { useComposerAttachments } from "@/lib/composer-attachments.ts";
 import { downloadBlob, fileKey, filesKey } from "@/lib/files.ts";
-import { type ResourceOwner, resourceProjectId } from "@/lib/resource-owner.tsx";
+import {
+	ownerName,
+	type ResourceOwner,
+	resourceProjectId,
+	useLeadBot,
+} from "@/lib/resource-owner.tsx";
 import { SuggestionAuthorName, useWorkspaceSuggestionNames } from "@/lib/suggestion-author-name.ts";
 import type { CloseStage } from "@/shell/Stage.tsx";
+import { Button } from "@/ui/button.tsx";
 import { useToastActions } from "@/ui/toast.tsx";
+import { useFileDraftSubmissions } from "./edit-submissions.ts";
+import { FileChatPanel, MIN_FILE_CHAT_WIDTH_PX, useFileChatTypers } from "./FileChatPanel.tsx";
 import { type Deletion, FileStageView } from "./Files.tsx";
+import type { FileChatPoint } from "./file-requests.ts";
 import { LiveDeck } from "./LiveDeck.tsx";
 import { LiveDocument } from "./LiveDocument.tsx";
 import {
@@ -26,9 +43,13 @@ import {
 	readLiveDocument,
 	useJoinedDocument,
 } from "./live-editor.tsx";
+import { useAskedBot } from "./live-editor-overlays.tsx";
 
 interface LiveFileStageProps {
 	owner: ResourceOwner;
+	besideChat?: PlacedChat;
+	/** A message to point out in the file's chat, such as the edit request View goes to. */
+	chatPoint?: FileChatPoint;
 	file: WrittenFile & { kind: LiveFileKind };
 	as: Editing;
 	/** Newest first. */
@@ -38,6 +59,9 @@ interface LiveFileStageProps {
 	onClose: CloseStage;
 	deletion: Deletion | undefined;
 }
+
+const MIN_FILE_EDITOR_WIDTH_PX = 648;
+const FILE_PANE_GAP_PX = 8;
 
 /**
  * A file members edit live opened large at its current version, edited
@@ -106,6 +130,9 @@ export function LiveFileStage(props: LiveFileStageProps) {
  * at its current version, as an earlier one is.
  */
 export function LiveFileStageView({
+	owner,
+	besideChat,
+	chatPoint,
 	file,
 	as,
 	versions,
@@ -114,13 +141,108 @@ export function LiveFileStageView({
 	onClose,
 	deletion,
 	joined,
-}: Omit<LiveFileStageProps, "owner"> & {
+}: LiveFileStageProps & {
 	/** The file's live document as this tab has joined it; nothing until it has begun to. */
 	joined: JoinedDocument | undefined;
 }) {
 	const { add, close } = useToastActions();
 	useEffect(() => () => close(fileSizeToastId(file.id)), [close, file.id]);
+	const leadBot = useLeadBot(owner);
+	const projectChats = useProjectChats(file.chatId === null ? resourceProjectId(owner) : undefined);
+	const chats = projectChats.data?.chats;
+	const chatBot = useAskedBot({
+		chatId: file.chatId ?? undefined,
+		madeBy: file.createdBy,
+		leadBot,
+	});
+	const queries = useQueryClient();
+	const [chatFitsBeside, setChatFitsBeside] = useState(false);
+	const measureEditor = useCallback((pane: HTMLDivElement | null) => {
+		if (!pane) return;
+		const measure = () =>
+			setChatFitsBeside(
+				pane.clientWidth >= MIN_FILE_EDITOR_WIDTH_PX + FILE_PANE_GAP_PX + MIN_FILE_CHAT_WIDTH_PX,
+			);
+		measure();
+		const observer = new ResizeObserver(measure);
+		observer.observe(pane);
+		return () => observer.disconnect();
+	}, []);
+	const [compactChatOpen, setCompactChatOpen] = useState(false);
+	const chatOpen = chatFitsBeside || compactChatOpen;
+	const besideRootId =
+		besideChat && besideChat.projectId === resourceProjectId(owner)
+			? (besideChat.rootChatId ?? undefined)
+			: undefined;
+	const fileDraft = useFileChatDraft(
+		as.id,
+		file.id,
+		file.chatId ?? besideRootId ?? file.lastEditChatId ?? null,
+	);
+	const { draft, setDraft, chatId, chooseChat, startedChatId } = fileDraft;
+	// A message to point out shows the file, with its chat on the message's chat
+	// for when the chat is open: beside the file at once, else from Chat.
+	const [pointShown, setPointShown] = useState<string>();
+	const [pointReached, setPointReached] = useState<string>();
+	if (chatPoint && chatPoint.messageId !== pointShown) {
+		setPointShown(chatPoint.messageId);
+		if (file.chatId === null && chatId !== chatPoint.chatId) chooseChat(chatPoint.chatId);
+		setCompactChatOpen(false);
+	}
+	function posted(id: string) {
+		if (file.chatId === null) {
+			queries.setQueryData<WrittenFile>(
+				fileKey(file.id),
+				(cached) => cached && { ...cached, lastEditChatId: id },
+			);
+			void projectChats.refetch();
+		}
+		void queries.invalidateQueries({ queryKey: ["chat", id] });
+	}
+	const recipient =
+		file.chatId === null
+			? leadBot && {
+					id: leadBot.id,
+					name: leadBot.name,
+					handle: undefined,
+					chats,
+					chatId,
+					projectName: ownerName(owner),
+				}
+			: chatBot;
+	// A file made in a chat takes requests only there, or in its automation's feed.
+	const canRequestHere =
+		!besideChat ||
+		(besideRootId !== undefined && (file.chatId === null || chatBot?.chatId === besideRootId));
+	const bot =
+		canRequestHere && recipient
+			? {
+					...recipient,
+					chatOpen,
+					onPosted: (id: string) => {
+						posted(id);
+						if (!chatFitsBeside) setCompactChatOpen(true);
+					},
+				}
+			: undefined;
 	const live = joined?.state === "open" || joined?.state === "recovering" ? joined : undefined;
+	const attachments = useComposerAttachments(
+		live && !live.readOnly ? bot?.chatId : undefined,
+		startedChatId,
+	);
+	useFileDraftSubmissions(
+		file.chatId === null ? file.id : undefined,
+		as.id,
+		fileDraft,
+		attachments.items.length > 0,
+	);
+	// A viewer has the file's chat to read, unless it has none or it is open beside the file already.
+	const panelBot = live?.readOnly && (!bot?.chatId || besideChat) ? undefined : bot;
+	const panelChatId = live ? (panelBot?.chatId ?? undefined) : undefined;
+	// Followed while the panel is closed too, so the page can say who is at work in it. A
+	// chat the file is open beside follows itself, hidden behind the panel as it is.
+	useChatEvents(panelChatId === besideChat?.id ? undefined : panelChatId);
+	const typers = useFileChatTypers({ chatId: panelChatId, botId: panelBot?.id, memberId: as.id });
 	// A function kept in state is set with one that returns it, or React would call it.
 	const [present, setPresent] = useState<Present>();
 	const onPresent = useCallback(
@@ -129,6 +251,16 @@ export function LiveFileStageView({
 	);
 	const [presenceSlot, setPresenceSlot] = useState<HTMLElement | null>(null);
 	const [statusSlot, setStatusSlot] = useState<HTMLElement | null>(null);
+	const [suggestionsList, setSuggestionsList] = useState<HTMLElement | null>(null);
+	const suggestionsInChat = suggestionsList
+		? {
+				list: suggestionsList,
+				showEditor: () => {
+					// The editor must be visible before scrolling to the suggestion.
+					if (!chatFitsBeside) flushSync(() => setCompactChatOpen(false));
+				},
+			}
+		: undefined;
 	const view = {
 		file,
 		versions,
@@ -163,25 +295,94 @@ export function LiveFileStageView({
 		<FileStageView
 			{...view}
 			live={{
+				openChat: panelBot ? () => setCompactChatOpen(true) : undefined,
 				editor: (
 					<div
-						inert={live.state === "recovering"}
-						aria-busy={live.state === "recovering"}
-						className="flex min-h-0 min-w-0 flex-1 flex-col"
+						ref={measureEditor}
+						data-replaces-beside-chat={
+							besideChat && panelBot?.chatId === besideChat.id ? "" : undefined
+						}
+						className="@container flex min-h-0 min-w-0 flex-1"
+						style={{ gap: FILE_PANE_GAP_PX }}
 					>
-						<Editor
-							key={`${live.provider.document.guid}:${live.readOnly}`}
-							joined={live}
-							title={file.title}
-							as={as}
-							onPresent={onPresent}
-							presenceSlot={presenceSlot}
-							statusSlot={statusSlot}
-							onEditTooLarge={(action, excess) => add(fileSizeToast(file, { action, excess }))}
-						/>
+						{chatOpen && panelBot && (
+							<FileChatPanel
+								file={file}
+								owner={owner}
+								bot={panelBot}
+								readOnly={live.readOnly}
+								reservedEditorWidth={
+									chatFitsBeside ? MIN_FILE_EDITOR_WIDTH_PX + FILE_PANE_GAP_PX : undefined
+								}
+								attachments={attachments}
+								memberId={as.id}
+								draft={draft}
+								onDraftChange={setDraft}
+								typers={typers}
+								onChooseChat={chooseChat}
+								onPosted={posted}
+								suggestionsSlot={setSuggestionsList}
+								pointTo={
+									chatPoint &&
+									chatPoint.chatId === panelBot.chatId &&
+									chatPoint.messageId !== pointReached
+										? chatPoint.messageId
+										: undefined
+								}
+								onPointReached={setPointReached}
+								onShowFile={chatFitsBeside ? undefined : () => setCompactChatOpen(false)}
+							/>
+						)}
+						<div
+							inert={live.state === "recovering"}
+							aria-busy={live.state === "recovering"}
+							style={
+								panelBot && chatFitsBeside ? { minWidth: MIN_FILE_EDITOR_WIDTH_PX } : undefined
+							}
+							className={cn(
+								"flex min-h-0 min-w-0 flex-1 flex-col",
+								panelBot &&
+									!chatFitsBeside &&
+									compactChatOpen &&
+									"hidden group-data-[full-screen]/stage:flex",
+							)}
+						>
+							<Editor
+								key={`${live.provider.document.guid}:${live.readOnly}`}
+								joined={live}
+								title={file.title}
+								as={as}
+								bot={
+									live.readOnly || !bot
+										? undefined
+										: { ...bot, botsTyping: typers.filter(({ kind }) => kind === "bot") }
+								}
+								onPresent={onPresent}
+								presenceSlot={presenceSlot}
+								statusSlot={statusSlot}
+								onEditTooLarge={(action, excess) => add(fileSizeToast(file, { action, excess }))}
+								suggestionsInChat={live.state === "open" ? suggestionsInChat : undefined}
+							/>
+						</div>
 					</div>
 				),
-				presence: <span ref={setPresenceSlot} className="flex items-center gap-2" />,
+				presence: (
+					<>
+						<span ref={setPresenceSlot} className="flex items-center gap-2" />
+						{panelBot && !chatFitsBeside && (
+							<Button
+								size="sm"
+								variant={chatOpen ? "muted" : "secondary"}
+								aria-expanded={chatOpen}
+								className="group-data-[full-screen]/stage:hidden"
+								onClick={() => setCompactChatOpen(!compactChatOpen)}
+							>
+								<MessageSquare aria-hidden />
+								{chatOpen ? "Hide chat" : "Chat"}
+							</Button>
+						)}
+					</>
+				),
 				// A phone's header has room for the title or the word beside it, and the title says more.
 				status: <span ref={setStatusSlot} className="max-md:hidden" />,
 				// A recovering editor still holds the edits the server refused.

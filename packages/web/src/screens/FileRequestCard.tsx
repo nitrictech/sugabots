@@ -1,0 +1,79 @@
+import { cn } from "cn";
+import { FileText } from "lucide-react";
+import { type ReactNode, useId } from "react";
+import { Button } from "@/ui/button.tsx";
+import { FILE_KINDS } from "./file-kinds.tsx";
+import type { RequestedFile } from "./file-requests.ts";
+
+/**
+ * A member's edit request among the messages, in place of their bubble: the
+ * file it is for and the bot it went to, then the member's own words, not
+ * what the editor added for the bot. View goes to the request where it was
+ * asked, with its file open beside it.
+ */
+export function FileRequestCard({
+	file,
+	botName,
+	header,
+	instruction,
+	highlighted = false,
+	onView,
+}: {
+	/** The file it is for; a request names "a file" while its project's files load or once it is gone. */
+	file: RequestedFile | undefined;
+	/** The bot it went to, while the chat still lists it. */
+	botName: string | undefined;
+	/** Who wrote it, where the chat heads their run of messages with their name. */
+	header?: ReactNode;
+	/** The member's words, as the chat draws a message's text. */
+	instruction: ReactNode;
+	/** Whether it is pointed out for a moment, as one jumped to is. */
+	highlighted?: boolean;
+	/** Goes to it. Without it, no View is offered, as where its file is already open beside it. */
+	onView?: () => void;
+}) {
+	const summaryId = useId();
+	const Icon = file ? FILE_KINDS[file.kind].Icon : FileText;
+	return (
+		// Named by what it asks of which file, so a screen reader tells one request from the next.
+		// biome-ignore lint/a11y/useSemanticElements: this groups a message's parts, not form controls, so a fieldset is wrong.
+		<div
+			role="group"
+			aria-labelledby={summaryId}
+			className={cn(
+				"flex w-full min-w-0 max-w-80 flex-col gap-1.5 rounded-bubble border border-border bg-card px-3.5 pt-2.5 pb-3 transition-shadow duration-700",
+				highlighted && "ring-2 ring-ring ring-offset-2 ring-offset-background",
+			)}
+		>
+			{header}
+			<p
+				id={summaryId}
+				className="m-0 flex min-w-0 items-start gap-1.5 text-muted-foreground text-xs leading-snug"
+			>
+				<Icon aria-hidden size={14} className="mt-px shrink-0" />
+				<span className="min-w-0 wrap-anywhere">
+					Edit request for{" "}
+					{file ? <span className="font-medium text-foreground">“{file.title}”</span> : "a file"}
+					{botName && (
+						<>
+							{" "}
+							sent to <span className="font-medium text-foreground">{botName}</span>
+						</>
+					)}
+				</span>
+			</p>
+			{instruction}
+			{onView && (
+				<Button
+					variant="muted"
+					size="sm"
+					aria-describedby={summaryId}
+					className="mt-0.5 self-end"
+					onClick={onView}
+				>
+					View
+				</Button>
+			)}
+		</div>
+	);
+}

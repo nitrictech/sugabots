@@ -185,7 +185,8 @@ export const lockOpening = (request: Pick<TurnRequest, "chatId" | "botId">) =>
 /**
  * The turn waiting in the lane of `request` that acts for the member
  * `askerId`, which a request of theirs joins (see `admission`): at most one
- * waits, as each later one joins it.
+ * waits, as each later one joins it. A turn queued to resume after approval
+ * already has its prompt and takes new messages as steers.
  */
 export const waitingFor = (request: Pick<TurnRequest, "chatId" | "botId">, askerId: string) =>
 	Effect.map(
@@ -197,6 +198,7 @@ export const waitingFor = (request: Pick<TurnRequest, "chatId" | "botId">, asker
 					and(
 						eq(laneRequest.laneKey, turnLane(request)),
 						sql`${laneRequest.payload}->>'askerId' = ${askerId}`,
+						sql`${laneRequest.payload}->>'resumeAfterApproval' is null`,
 					),
 				)
 				.orderBy(asc(laneRequest.createdAt), asc(laneRequest.id))

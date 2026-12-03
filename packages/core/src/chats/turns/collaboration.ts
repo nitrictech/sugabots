@@ -5,6 +5,7 @@ import {
 	eq,
 	inArray,
 	notInArray,
+	or,
 	type SQL,
 	type SQLWrapper,
 	sql,
@@ -72,8 +73,8 @@ interface ReadingTurn {
  * How far the turn `reading` reads the chat (see `ReadingLimit`), so a
  * message someone else posts later can't steer it, even through its bot's
  * reply to it. It reads up to the latest message it answers: for a helper,
- * the message that mentioned it; for any other turn, the latest of its
- * asker's messages that joined it, or the one it was asked for. A hand-back
+ * the message that mentioned it; for any other turn, the latest among its
+ * trigger and its asker's messages that joined it. A hand-back
  * reads what the turn that asked for help read, plus its helpers' replies to
  * the message that asked. A turn reads its asker's steers apart, as they reach
  * it. Undefined for a hand-back whose asking message no turn wrote, or with no
@@ -125,7 +126,10 @@ export const readingLimitOf = (
 			.where(
 				and(
 					eq(message.chatId, reading.chatId),
-					sql`${message.joinedTurns} @> ${JSON.stringify([joined])}::jsonb`,
+					or(
+						eq(message.id, reading.triggerMessageId),
+						sql`${message.joinedTurns} @> ${JSON.stringify([joined])}::jsonb`,
+					),
 				),
 			)
 			.orderBy(desc(message.createdAt), desc(message.id))

@@ -1,5 +1,13 @@
 import { Schema, Stream } from "effect";
-import { FileTooLarge, UploadInterrupted } from "../errors/chats.ts";
+import { MAX_ATTACHMENTS_PER_MESSAGE } from "../attachments.ts";
+import { ChatFileNotFound } from "../errors/chat-reads.ts";
+import {
+	BotHasNoModel,
+	FileTooLarge,
+	MessageRetryKeyConflict,
+	UnsentAttachmentsNotFound,
+	UploadInterrupted,
+} from "../errors/chats.ts";
 import {
 	DeckHtmlRefused,
 	DeckHtmlUnreadable,
@@ -38,11 +46,17 @@ import {
 	MAX_FILE_CONTENT_CHARACTERS,
 	writtenFileKindSchema,
 } from "../files.ts";
+import { messageSchema, newMessageSchema } from "../messages.ts";
 import { isoTimestampSchema } from "../timestamps.ts";
 import { uuidOrStringSchema, uuidSchema } from "../uuid.ts";
 import { fileBytesSchema } from "./chat-reads.ts";
 import { uploadedBytesSchema } from "./chats.ts";
 import { OperationContract } from "./operation.ts";
+
+export const editImageAttachmentSchema = Schema.Struct({
+	imageAttachment: uuidSchema,
+	alt: fileContentSchema,
+});
 
 const fileId = uuidSchema.annotate({
 	description: "The file's id, from file_list or the write that made it",
@@ -211,7 +225,7 @@ export const filesContracts = {
 	}),
 	"files.edit": OperationContract.make("files.edit", {
 		description:
-			"Change part of a file by replacing oldText with newText. Read the current source with file_read and quote a unique, exact passage as oldText, including HTML entities such as &nbsp; in a slide deck. For a long result, find the passage with read_chat_file. If the file reports unreadable content, tell the member and leave it as it is.",
+			'Change part of a file by replacing oldText with newText. Read the current source with file_read and quote a unique, exact passage as oldText, including HTML entities such as &nbsp; in a slide deck. To embed a posted picture, pass newText as a JSON array. Each imageAttachment object inserts the whole image. For a document use ["the original paragraph\\n\\n", {"imageAttachment":"attached file ID","alt":"picture description"}]. To replace the contents of a slide image box use ["<p>", {"imageAttachment":"attached file ID","alt":"picture description"}, "</p>"]. Put any surrounding slide HTML in the string parts. For a long read, find the passage with read_chat_file. If the file reports unreadable content, tell the member and leave it as it is.',
 		input: Schema.Struct({
 			fileId,
 			baseVersion,
@@ -219,13 +233,72 @@ export const filesContracts = {
 				Schema.isMinLength(1),
 				Schema.isMaxLength(MAX_FILE_CONTENT_CHARACTERS),
 			),
-			newText: fileContentSchema,
+			newText: Schema.Union([
+				fileContentSchema,
+				Schema.Array(Schema.Union([fileContentSchema, editImageAttachmentSchema])).check(
+					Schema.isMaxLength(2 * MAX_ATTACHMENTS_PER_MESSAGE + 1),
+					Schema.makeFilter(
+						(parts) =>
+							parts.reduce(
+								(length, part) =>
+									length + (typeof part === "string" ? part.length : part.alt.length),
+								0,
+							) <= MAX_FILE_CONTENT_CHARACTERS,
+						{ message: "Replacement text exceeds the file size limit" },
+					),
+				),
+			]),
 		}),
 		output: fileWriteOutcomeSchema,
-		errors: [...writeErrors, FileEditTextUnmatched],
+		errors: [
+			...writeErrors,
+			FileEditTextUnmatched,
+			ChatFileNotFound,
+			FileImageNotOfType,
+			FileImagesFull,
+		],
 		changes: true,
 		http: modelOnly,
 		botLoop: { ...inTurn, tool: FILE_EDIT_TOOL, personalBotAsks: true },
+	}),
+	"files.startEditChat": OperationContract.make("files.startEditChat", {
+		description: "Start the chat for a project file's first edit request with attachments.",
+		input: Schema.Struct({
+			fileId,
+			retryKey: uuidSchema,
+			instruction: newMessageSchema.fields.message.check(Schema.isMinLength(1)),
+		}),
+		output: Schema.Struct({ chatId: uuidSchema }),
+		errors: [ResourceHidden, BotCannotReach, ActionForbidden],
+		changes: true,
+		http: { kind: "offered", method: "POST", path: "/files/:fileId/edit-chats", status: 201 },
+		botLoop: { kind: "heldBack", reason: "Members start file chats from their editor." },
+	}),
+	"files.requestEdit": OperationContract.make("files.requestEdit", {
+		description: "Post a request for one bot to suggest an edit to this file.",
+		input: Schema.Struct({
+			fileId,
+			/** For a file without an originating chat, null starts a project chat with this request. */
+			chatId: Schema.NullOr(uuidSchema),
+			botId: uuidSchema,
+			instruction: newMessageSchema.fields.message.check(Schema.isMinLength(1)),
+			attachments: newMessageSchema.fields.attachments,
+			retryKey: uuidSchema,
+			message: newMessageSchema.fields.message.check(Schema.isMinLength(1)),
+		}),
+		output: messageSchema,
+		errors: [
+			DeckHtmlUnreadable,
+			ResourceHidden,
+			BotCannotReach,
+			ActionForbidden,
+			BotHasNoModel,
+			MessageRetryKeyConflict,
+			UnsentAttachmentsNotFound,
+		],
+		changes: true,
+		http: { kind: "offered", method: "POST", path: "/files/:fileId/edit-requests", status: 201 },
+		botLoop: { kind: "heldBack", reason: "Members ask for edits from their editor." },
 	}),
 	"files.editLive": OperationContract.makeLongRunning("files.editLive", {
 		description:

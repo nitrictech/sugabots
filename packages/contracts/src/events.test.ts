@@ -98,6 +98,20 @@ describe("envelope", () => {
 		).toBe("Success");
 	});
 
+	it("replays an edit request recorded before events included its recipient", () => {
+		const posted = message();
+		const event = {
+			v: EVENT_VERSION,
+			type: "message.created",
+			chatId: posted.chatId,
+			message: {
+				...posted,
+				fileEdit: { fileId: "00000000-0000-4000-8000-000000000009", instruction: "Shorten it" },
+			},
+		};
+		expect(Schema.decodeUnknownSync(chatUpdateEventSchema)(event)).toEqual(event);
+	});
+
 	it("round-trips future event types and unknown payload fields through native decoders", () => {
 		const event = { v: 1, type: "future.event", payload: { nested: [1, "two"] }, extra: true };
 		const parsed = Schema.decodeUnknownSync(streamEventSchema)(event);

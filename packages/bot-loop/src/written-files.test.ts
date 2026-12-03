@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
 	FILE_EDIT_TOOL,
 	FILE_LIST_TOOL,
@@ -13,21 +13,25 @@ import {
 import {
 	seedAutomation,
 	seedBot,
+	seedMessage,
 	seedProject,
 	seedProjectChat,
 	seedRun,
 } from "@sugabots/core/authentication/seed.test-support";
-import { aChatAwaitingReply } from "@sugabots/core/chats/turns/testing";
+import { aChatAwaitingReply, releaseTurn, waitingTurns } from "@sugabots/core/chats/turns/testing";
 import { Turns } from "@sugabots/core/chats/turns/turns";
 import { bot, chat, file, membership, project, projectBot } from "@sugabots/core/database/schema";
 import { closeDatabase, onDatabase, runOnPostgres } from "@sugabots/core/database/testing";
 import { Files } from "@sugabots/core/files/files";
+import { storedEditRequest } from "@sugabots/core/files/live-documents/testing";
 import { asMember } from "@sugabots/core/operations/chats/testing";
 import { operationsForTests } from "@sugabots/core/operations/testing";
+import { Models } from "@sugabots/core/providers/models/models";
+import { DisplayName } from "@sugabots/errors";
 import { and, eq } from "drizzle-orm";
 import { Context } from "effect";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { botLoopOnPostgres, callsOf, scriptedSteps } from "./testing.ts";
+import { botLoopOnPostgres, callsOf, scriptedSteps, toolResultFor } from "./testing.ts";
 
 describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres", async () => {
 	const loop = await botLoopOnPostgres([]);
@@ -57,6 +61,181 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 		onDatabase((db) =>
 			db.update(bot).set({ assistantOf: adminId, visibility: "personal" }).where(eq(bot.id, botId)),
 		);
+
+	describe("edit requests that steer a turn", () => {
+		const draft = () =>
+			runOnPostgres(
+				Files.seedWrittenFile(
+					{ chatId, botId },
+					{ kind: "markdown", title: "Plan", content: "Friday" },
+				),
+			);
+		const requestEdit = async (fileId: string) =>
+			loop.call(await chatsAs(adminId).principal(), "files.requestEdit", {
+				chatId,
+				botId,
+				fileId,
+				retryKey: randomUUID(),
+				message: "Move it to Monday",
+				instruction: "Move it to Monday",
+			});
+		const edit = (
+			toolCallId: string,
+			fileId: string,
+			baseVersion: number,
+			oldText: string,
+			newText: string,
+		) => ({
+			calls: [
+				{ toolCallId, toolName: FILE_EDIT_TOOL, input: { fileId, baseVersion, oldText, newText } },
+			],
+		});
+
+		it("applies a planned edit directly and suggests the edit the next step reads", async () => {
+			const { id } = await draft();
+			const { model, requests } = scriptedSteps(
+				edit("original", id, 1, "Friday", "Saturday"),
+				edit("requested", id, 2, "Saturday", "Monday"),
+				{ text: ["Done."] },
+			);
+			let requestId: string | undefined;
+			let answeredBeforeReading: boolean | undefined;
+			const workflow = await loop.runWorkflow(
+				chatId,
+				{ model },
+				{
+					beforeRecord: async (method) => {
+						if (requests.length !== 1) return;
+						if (method === "recordToolCall") requestId = (await requestEdit(id)).id;
+						if (method === "makeModelRequest" && requestId) {
+							answeredBeforeReading = (await storedEditRequest(id, requestId))?.answered;
+						}
+					},
+				},
+			);
+			await workflow.completed();
+
+			if (!requestId) throw new Error("No edit was requested");
+			expect
+				.soft(toolResultFor(requests[1], "original"))
+				.toMatchObject({ value: { status: "written", version: 2 } });
+			expect(answeredBeforeReading).toBe(false);
+			expect(JSON.stringify(requests[1]?.continuationMessages)).toContain("Move it to Monday");
+			expect(toolResultFor(requests[2], "requested")).toMatchObject({
+				value: { status: "suggested" },
+			});
+			expect((await chatsAs(adminId).files.getVersion(id, 2)).content).toBe("Saturday");
+			expect((await storedEditRequest(id, requestId))?.answered).toBe(true);
+		});
+
+		it("settles a request the model read when the turn ends without a file change", async () => {
+			const { id } = await draft();
+			const { model, requests } = scriptedSteps({ text: ["Please confirm the date."] });
+			let requestId: string | undefined;
+			await loop.runTurn(
+				chatId,
+				{ model },
+				{
+					beforeSteps: async () => {
+						requestId = (await requestEdit(id)).id;
+					},
+				},
+			);
+			if (!requestId) throw new Error("No edit was requested");
+			expect(JSON.stringify(requests[0]?.continuationMessages)).toContain("Move it to Monday");
+			expect((await storedEditRequest(id, requestId))?.answered).toBe(true);
+			expect(await chatsAs(adminId).files.versions(id)).toHaveLength(1);
+		});
+
+		it.each(["interrupted", "failed"] as const)(
+			"keeps an earlier unread edit request waiting until the turn after the %s turn suggests its edit",
+			async (ending) => {
+				const { id } = await draft();
+				const { model } = scriptedSteps(
+					new Models.ProviderQuotaExhausted({
+						provider: DisplayName.fromRecord("Test provider"),
+						model: DisplayName.fromRecord("m"),
+						cause: new Error("402"),
+					}),
+				);
+				let requestId: string | undefined;
+				const first = await loop.runTurn(
+					chatId,
+					{ model },
+					{
+						beforeSteps: async (turnId) => {
+							if (ending === "failed") {
+								const waiting = await seedMessage(chatId, { member: adminId });
+								await runOnPostgres(
+									Context.get(loop.services, Turns.Service).ask({
+										chatId,
+										botId,
+										triggerMessageId: waiting,
+										reason: "mention",
+									}),
+								);
+							}
+							requestId = (await requestEdit(id)).id;
+							await chatsAs(adminId).send({
+								chatId,
+								retryKey: randomUUID(),
+								message: "Also tell me when it is done",
+							});
+							if (ending === "interrupted")
+								await chatsAs(adminId).interruptTurn({ chatId, turnId });
+						},
+					},
+				);
+				if (!requestId) throw new Error("No edit was requested");
+				const afterFirst = await storedEditRequest(id, requestId);
+				await runOnPostgres(releaseTurn(first.run));
+
+				const next = scriptedSteps(edit("requested", id, 1, "Friday", "Monday"), {
+					text: ["Done."],
+				});
+				await loop.runTurn(chatId, { model: next.model });
+
+				expect.soft(afterFirst?.answered).toBe(false);
+				expect(JSON.stringify(next.requests[0]?.messages)).toContain("Move it to Monday");
+				expect(JSON.stringify(next.requests[0]?.messages)).toContain(
+					"Also tell me when it is done",
+				);
+				expect(toolResultFor(next.requests[1], "requested")).toMatchObject({
+					value: { status: "suggested" },
+				});
+				expect(await chatsAs(adminId).files.versions(id)).toHaveLength(1);
+				expect((await storedEditRequest(id, requestId))?.answered).toBe(true);
+			},
+		);
+
+		it("keeps an edit request waiting across a retry and settles it if the bot loses its model", async () => {
+			const { id } = await draft();
+			const { model } = scriptedSteps(
+				new Models.ProviderServerError({
+					provider: DisplayName.fromRecord("Test provider"),
+					model: DisplayName.fromRecord("m"),
+					cause: new Error("503"),
+				}),
+			);
+			let requestId: string | undefined;
+			const first = await loop.runTurn(
+				chatId,
+				{ model },
+				{
+					beforeSteps: async () => {
+						requestId = (await requestEdit(id)).id;
+					},
+				},
+			);
+			if (!requestId) throw new Error("No edit was requested");
+			expect(first.outcomes).toMatchObject([{ _tag: "Retry" }]);
+			expect((await storedEditRequest(id, requestId))?.answered).toBe(false);
+			await onDatabase((db) => db.update(bot).set({ model: null }).where(eq(bot.id, botId)));
+			await first.steps.open(first.run.request, 1);
+			expect((await storedEditRequest(id, requestId))?.answered).toBe(true);
+			expect(await runOnPostgres(waitingTurns({ chatId, botId }))).toEqual([]);
+		});
+	});
 
 	const queueRun = async (projectId: string, trigger: Parameters<typeof seedRun>[3]) => {
 		const automationId = await seedAutomation(workspaceId, projectId);

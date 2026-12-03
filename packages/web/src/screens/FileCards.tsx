@@ -191,7 +191,7 @@ export function FileCardView({
  * Each file the parts show, once: those a posted result carries, and
  * those a reply's calls wrote.
  */
-function writtenIn(parts: readonly MessagePart[]): WrittenFilePart[] {
+export function writtenIn(parts: readonly MessagePart[]): WrittenFilePart[] {
 	const carried = parts.filter((part): part is WrittenFilePart => part.type === "written_file");
 	const calls = parts.filter((part): part is ToolCallPart => part.type === "tool_call");
 	const byId = new Map([...carried, ...filesWrittenBy(calls)].map((file) => [file.fileId, file]));

@@ -17,6 +17,7 @@ import { Effect } from "effect";
 import { client } from "@/api.ts";
 import { mergeChatMessages } from "@/lib/chat-events.ts";
 import { refreshEveryWorkspaceApprovals } from "@/lib/chats.ts";
+import { failureMessage } from "@/lib/failure.ts";
 
 /**
  * What to show of a message fetched while the chat's events keep it current,
@@ -124,6 +125,7 @@ export function useChat(chatId: string | undefined) {
 	const options = chatQuery(chatId);
 	const query = useQuery(options);
 	const older = useMutation({
+		mutationKey: [...options.queryKey, "older"],
 		mutationFn: ({ loadedId, cursor }: { loadedId: string; cursor: string }) =>
 			Effect.runPromise(
 				client.api.chats.get({
@@ -132,7 +134,7 @@ export function useChat(chatId: string | undefined) {
 				}),
 			),
 		onSuccess: (page) => {
-			queries.setQueryData(options.queryKey, (current) =>
+			queries.setQueryData(chatQuery(page.chat.id).queryKey, (current) =>
 				current
 					? {
 							...current,
@@ -197,16 +199,33 @@ export function useReviewToolCall(chatId: string | null, approvalId: string | un
 }
 
 /**
- * Interrupts the turn `turnId` in the chat: the step under way ends at once and
- * the turn ends with what it wrote. How it ends arrives on the chat's stream.
+ * Lets the composer interrupt the turns listed in the member's chat permissions.
+ * After a successful request it waits for the chat stream to remove those turns.
  */
-export function useInterruptTurns(chatId: string) {
-	return useMutation({
-		mutationFn: async (turnIds: readonly string[]) =>
+export function useInterruptTurns(details: ChatDetails | undefined) {
+	const interrupt = useMutation({
+		mutationFn: ({ chatId, turnIds }: { chatId: string; turnIds: string[] }) =>
 			Promise.all(
 				turnIds.map((turnId) =>
 					Effect.runPromise(client.api.chats.interruptTurn({ params: { chatId, turnId } })),
 				),
 			),
 	});
+	const previous =
+		interrupt.variables?.chatId === details?.chat.id ? interrupt.variables : undefined;
+	const error = previous && interrupt.isError ? failureMessage(interrupt.error) : undefined;
+	const turns = details?.permissions?.interruptTurns;
+	if (!details || !turns?.length) return { action: undefined, error };
+	const turnIds = turns.map(({ turnId }) => turnId);
+	return {
+		action: {
+			label: turnIds.length === 1 ? "Interrupt reply" : "Interrupt replies",
+			pending:
+				previous !== undefined &&
+				(interrupt.isPending ||
+					(interrupt.isSuccess && turnIds.every((id) => previous.turnIds.includes(id)))),
+			onInterrupt: () => interrupt.mutate({ chatId: details.chat.id, turnIds }),
+		},
+		error,
+	};
 }

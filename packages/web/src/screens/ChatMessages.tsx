@@ -44,6 +44,8 @@ import {
 } from "./chat-layout.ts";
 import { LiveDesktopCard } from "./DesktopViewer.tsx";
 import { FileCards } from "./FileCards.tsx";
+import { FileRequestCard } from "./FileRequestCard.tsx";
+import { type FileRequests, isFileRequest } from "./file-requests.ts";
 import { type FileUrlOf, MessageFiles } from "./MessageFiles.tsx";
 import { MessageMarkdown, writerOf } from "./MessageMarkdown.tsx";
 import { AddReactionButton, MessageReactions, type Reacting } from "./MessageReactions.tsx";
@@ -81,6 +83,7 @@ export function ChatMessages({
 	dividers = true,
 	onOpenFile,
 	onOpenDesktop,
+	fileRequests,
 	previews = true,
 	approvalPermissions,
 	compact = false,
@@ -131,6 +134,11 @@ export function ChatMessages({
 	 * reply uses the browser. Without it, no screen is shown.
 	 */
 	onOpenDesktop?: () => void;
+	/**
+	 * The files members' edit requests are for, and where View on one goes.
+	 * Without it, a request's card names "a file" and offers no View.
+	 */
+	fileRequests?: FileRequests;
 	/**
 	 * Whether replies show what they made: a card for each file, the
 	 * desktop live. Off while one is open large beside the chat.
@@ -257,6 +265,7 @@ export function ChatMessages({
 							buildFileUrl={buildFileUrl}
 							onOpenFile={onOpenFile}
 							onOpenDesktop={onOpenDesktop}
+							fileRequests={fileRequests}
 							previews={previews}
 						/>
 						{typing && message.author.kind === "bot" && isTyping(message) && (
@@ -271,15 +280,19 @@ export function ChatMessages({
 }
 
 /**
- * Who is typing after `messages`: the bot writing the last of them, and the
- * members writing in the composer.
+ * Who is typing after `messages`: the bot writing the last of them, or else
+ * `pendingReplier` while the last is a member's, and the members writing in
+ * the composer.
  */
 export function typersAfter(
 	messages: readonly Message[],
 	membersTyping: readonly MemberParticipant[],
+	/** The bot whose turn has started on the chat before its reply has been created. */
+	pendingReplier?: Typer,
 ): Typer[] {
 	const last = messages.at(-1);
 	if (last?.author.kind === "bot" && isTyping(last)) return [last.author, ...membersTyping];
+	if (last?.author.kind === "member" && pendingReplier) return [pendingReplier, ...membersTyping];
 	return [...membersTyping];
 }
 
@@ -380,6 +393,7 @@ function ChatMessage({
 	buildFileUrl,
 	onOpenFile,
 	onOpenDesktop,
+	fileRequests,
 	previews,
 	liveFace,
 }: {
@@ -424,6 +438,7 @@ function ChatMessage({
 	buildFileUrl: (fileId: string) => string;
 	onOpenFile?: (fileId: string) => void;
 	onOpenDesktop?: () => void;
+	fileRequests: FileRequests | undefined;
 	previews: boolean;
 	/** Given only where the face of the bot answering is drawn: whether it's typing, and whether the viewer is writing back. */
 	liveFace?: AnsweringFaceState;
@@ -446,9 +461,13 @@ function ChatMessage({
 		...participants,
 		...groupMentionsBy(author, membersReachingProject, chatKind),
 	];
-	const words = segments
-		.flatMap((segment) => (segment.type === "text" && segment.text ? [segment.text] : []))
-		.join("\n\n");
+	// A request's text also holds what the editor added for the bot; its member's words are what is copied.
+	const request = isFileRequest(message) ? message : undefined;
+	const words =
+		request?.fileEdit.instruction ??
+		segments
+			.flatMap((segment) => (segment.type === "text" && segment.text ? [segment.text] : []))
+			.join("\n\n");
 	const finished = message.status === "complete" && !sending;
 	const wordsClassName = cn(
 		"min-w-0 break-words text-body-foreground",
@@ -527,6 +546,20 @@ function ChatMessage({
 	);
 	// The bot the header names carries no head of its own.
 	const headed = startsGroup && !(bot !== undefined && bot.id === namedBotId);
+	const memberHeader = startsGroup && side === "member" && (
+		<header className="flex items-center gap-1.5 pb-0.5 text-xs">
+			{author.kind === "member" && (
+				<span aria-hidden className="flex">
+					<MemberAvatar member={author} size={FACE_PX.member} />
+				</span>
+			)}
+			<AuthorName
+				name={author.name}
+				link={authorLink}
+				colorClassName={nameColorIn(nameColorsFor ?? message.chatId, author.id).text}
+			/>
+		</header>
+	);
 	// Shown with the actions on messages without a head, which would carry it.
 	const followUpTime = !headed && (
 		<span className="px-1 text-2xs text-subtle-foreground tabular-nums">
@@ -642,32 +675,41 @@ function ChatMessage({
 						<div
 							className={cn("relative flex items-end gap-1", side === "mine" && "flex-row-reverse")}
 						>
-							{words && (
-								<div
-									className={cn(
-										"min-w-0 rounded-bubble px-3.5 py-2 transition-shadow duration-700",
-										highlighted && "ring-2 ring-ring ring-offset-2 ring-offset-background",
-										side === "mine" ? "bubble-mine" : "bg-bubble",
-									)}
-								>
-									{startsGroup && side === "member" && (
-										<header className="flex items-center gap-1.5 pb-0.5 text-xs">
-											{author.kind === "member" && (
-												<span aria-hidden className="flex">
-													<MemberAvatar member={author} size={FACE_PX.member} />
-												</span>
-											)}
-											<AuthorName
-												name={author.name}
-												link={authorLink}
-												colorClassName={
-													nameColorIn(nameColorsFor ?? message.chatId, author.id).text
-												}
+							{request ? (
+								<FileRequestCard
+									file={fileRequests?.findFile(request.fileEdit.fileId)}
+									botName={
+										participants.find(
+											(participant) =>
+												participant.kind === "bot" && participant.id === request.fileEdit.botId,
+										)?.name
+									}
+									header={memberHeader}
+									instruction={
+										<div className={wordsClassName}>
+											<MessageMarkdown
+												text={request.fileEdit.instruction}
+												mentionable={mentionable}
+												writer={writerOf(author)}
 											/>
-										</header>
-									)}
-									{parts}
-								</div>
+										</div>
+									}
+									highlighted={highlighted}
+									onView={fileRequests?.viewOf(request)}
+								/>
+							) : (
+								words && (
+									<div
+										className={cn(
+											"min-w-0 rounded-bubble px-3.5 py-2 transition-shadow duration-700",
+											highlighted && "ring-2 ring-ring ring-offset-2 ring-offset-background",
+											side === "mine" ? "bubble-mine" : "bg-bubble",
+										)}
+									>
+										{memberHeader}
+										{parts}
+									</div>
+								)
 							)}
 						</div>
 						{fileList}

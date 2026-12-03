@@ -497,6 +497,18 @@ ${line}`,
 		]) {
 			expect(attached?.content).toContain(field);
 		}
+		input.messages[0] = {
+			...asked,
+			parts: [chart],
+			fileEdit: {
+				fileId: "0199a3a0-0000-7000-8000-0000000000f4",
+				botId: "0199a3a0-0000-7000-8000-0000000000f5",
+				instruction: "Add the chart",
+			},
+		};
+		expect(modelPrompt(input, environment()).messages[0]?.content).toContain(
+			`file_edit with imageAttachment "${chart.id}" in newText`,
+		);
 	});
 
 	it("leaves a bot's own attached files to its tool calls, and describes another's", () => {

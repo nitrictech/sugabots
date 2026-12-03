@@ -15,6 +15,7 @@ import {
 	pendingSuggestions,
 	settlingSuggestion,
 } from "@/lib/suggestions.ts";
+import { FileChatSuggestions } from "./FileChatSuggestions.tsx";
 import { Outline } from "./LiveDocumentOutline.tsx";
 import { LiveDocumentText } from "./live-document-text.tsx";
 import {
@@ -24,7 +25,12 @@ import {
 	useLiveEditor,
 	useOthers,
 } from "./live-editor.tsx";
-import { EditorOverlays, SuggestionCard } from "./live-editor-overlays.tsx";
+import {
+	type Asking,
+	EDIT_OFFER_GAP_PX,
+	EditorOverlays,
+	SuggestionCard,
+} from "./live-editor-overlays.tsx";
 
 /**
  * A markdown file being edited with everyone else who has it open, members
@@ -39,9 +45,16 @@ export function LiveDocument(props: LiveEditing) {
 	);
 }
 
-const SUGGESTION_GAP_PX = 6;
-
-function LiveEditor({ joined, title, as, presenceSlot, statusSlot, onEditTooLarge }: LiveEditing) {
+function LiveEditor({
+	joined,
+	title,
+	as,
+	bot,
+	presenceSlot,
+	statusSlot,
+	suggestionsInChat,
+	onEditTooLarge,
+}: LiveEditing) {
 	const { editor, slashKeys, outOfDate } = useLiveEditor({
 		joined,
 		title,
@@ -56,11 +69,19 @@ function LiveEditor({ joined, title, as, presenceSlot, statusSlot, onEditTooLarg
 	const others = useOthers(provider);
 	const page = useRef<HTMLDivElement>(null);
 	const text = useRef<HTMLElement>(null);
-
+	const [asking, setAsking] = useState<Asking>();
 	const suggestions = useSuggestions(editor, page, text);
 	const settle = (suggestionId: string, how: "accept" | "reject") =>
 		editor && settlingSuggestion(suggestionId, how)(editor.state, editor.view.dispatch);
 	if (!editor) return null;
+	/** Scrolls the page to where `suggestion` starts, a third of the way down it. */
+	const showSuggestion = ({ from }: PendingSuggestion) => {
+		const element = page.current;
+		if (!element) return;
+		const downThePage =
+			editor.view.coordsAtPos(from).top - element.getBoundingClientRect().top + element.scrollTop;
+		element.scrollTo({ top: downThePage - element.clientHeight / 3 });
+	};
 	return (
 		<>
 			<EditorBar
@@ -71,6 +92,14 @@ function LiveEditor({ joined, title, as, presenceSlot, statusSlot, onEditTooLarg
 				presenceSlot={presenceSlot}
 				statusSlot={statusSlot}
 			/>
+			{suggestionsInChat && !joined.readOnly && !outOfDate && (
+				<FileChatSuggestions
+					editor={editor}
+					inChat={suggestionsInChat}
+					onSettle={settle}
+					onShow={showSuggestion}
+				/>
+			)}
 			{outOfDate && <OutOfDateNotice noun="document" />}
 			<div ref={page} className="@container relative min-h-0 flex-1 overflow-y-auto">
 				<Outline editor={editor} />
@@ -79,13 +108,20 @@ function LiveEditor({ joined, title, as, presenceSlot, statusSlot, onEditTooLarg
 					ref={text}
 					className="mx-auto max-w-document pt-14 pb-32 max-md:pt-6"
 					page={page}
+					askBoxOpen={asking !== undefined}
 				/>
 				{!joined.readOnly && (
 					<EditorOverlays
 						editor={editor}
+						provider={provider}
 						page={page}
 						slashKeys={slashKeys}
 						editable={!outOfDate}
+						bot={bot}
+						title={title}
+						memberId={as.id}
+						asking={asking}
+						onAskingChange={setAsking}
 						blockHandle
 					/>
 				)}
@@ -186,9 +222,9 @@ function useSuggestions(
 		}
 		setPlaced(
 			(pending ?? []).map((suggestion) => {
-				const above = downThePage(editor.view.coordsAtPos(suggestion.from).top) - SUGGESTION_GAP_PX;
+				const above = downThePage(editor.view.coordsAtPos(suggestion.from).top) - EDIT_OFFER_GAP_PX;
 				const below =
-					downThePage(editor.view.coordsAtPos(suggestion.to).bottom) + SUGGESTION_GAP_PX;
+					downThePage(editor.view.coordsAtPos(suggestion.to).bottom) + EDIT_OFFER_GAP_PX;
 				return {
 					suggestion,
 					at:

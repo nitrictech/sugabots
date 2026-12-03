@@ -15,6 +15,7 @@ import {
 	botNewAutomationLink,
 	botNewChatLink,
 	botSettingsLink,
+	type ChatLinkSearch,
 	chatLink,
 	projectAutomationLink,
 	projectAutomationsLink,
@@ -68,8 +69,11 @@ export type OwnerPage =
 	/** On a phone, the bot's or project's chats and pages; wider, a bot's new chat or a project's newest. */
 	| { page: "home" }
 	| { page: "newChat" }
-	/** A chat, with `runChat`, one of the runs its automation's feed lists, in view. */
-	| { page: "chat"; chatId: string; runChat?: string }
+	/**
+	 * A chat, with `runChat`, one of the runs its automation's feed lists, or
+	 * `message`, one of its messages, in view, and `file` open large beside it.
+	 */
+	| { page: "chat"; chatId: string; runChat?: string; message?: string; file?: string }
 	| { page: "files" }
 	/** One file, at `version` when one is given, else its current one. */
 	| { page: "file"; fileId: string; version?: number }
@@ -108,7 +112,7 @@ export function ownerLinkOptions(owner: ResourceOwner, to: OwnerPage): OwnerLink
 			case "newChat":
 				return botNewChatLink(bot);
 			case "chat":
-				return chatLink({ bot, chatId: to.chatId }, runChatSearch(to.runChat));
+				return chatLink({ bot, chatId: to.chatId }, chatSearch(to));
 			case "files":
 				return botFilesLink(bot);
 			case "file":
@@ -136,7 +140,7 @@ export function ownerLinkOptions(owner: ResourceOwner, to: OwnerPage): OwnerLink
 		case "newChat":
 			return projectNewChatLink(project);
 		case "chat":
-			return chatLink({ project, chatId: to.chatId }, runChatSearch(to.runChat));
+			return chatLink({ project, chatId: to.chatId }, chatSearch(to));
 		case "files":
 			return projectFilesLink(project);
 		case "file":
@@ -163,9 +167,17 @@ export function ownerLink(owner: ResourceOwner, to: OwnerPage): ReactElement {
 	return <Link {...ownerLinkOptions(owner, to)} />;
 }
 
-/** A run named in its feed's address, or nothing, so a link with none adds no `?runChat=`. */
-function runChatSearch(runChat: string | undefined): { runChat?: string } {
-	return runChat === undefined ? {} : { runChat };
+/** What a chat's address names of `to`, leaving out what it doesn't, so a link adds no empty `?runChat=`. */
+function chatSearch({
+	runChat,
+	message,
+	file,
+}: Extract<OwnerPage, { page: "chat" }>): ChatLinkSearch {
+	return {
+		...(runChat === undefined ? {} : { runChat }),
+		...(message === undefined ? {} : { message }),
+		...(file === undefined ? {} : { file }),
+	};
 }
 
 /** A file's version named in its address, or nothing, so a link to its current one adds no `?version=`. */

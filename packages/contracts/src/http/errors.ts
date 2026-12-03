@@ -188,6 +188,7 @@ export const failureForError = {
 	ConnectorAddressChanged: Conflict,
 	ComputersNotDestroyed: Conflict,
 	ConnectorNameTaken: Conflict,
+	DeckHtmlUnreadable: Conflict,
 	FileImagesFull: Conflict,
 	LeadsProjects: Conflict,
 	MembershipRemovalPending: Conflict,

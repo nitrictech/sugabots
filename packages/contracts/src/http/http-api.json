@@ -1363,6 +1363,52 @@
 				"ResourceHidden": 404
 			}
 		},
+		"files.requestEdit": {
+			"route": "POST /files/:fileId/edit-requests",
+			"answers": [
+				201
+			],
+			"params": {
+				"fileId": "uuid"
+			},
+			"query": {},
+			"body": {
+				"chatId": "uuid | null",
+				"botId": "uuid",
+				"instruction": "string",
+				"attachments": "optional Array<uuid> | null",
+				"retryKey": "uuid",
+				"message": "string"
+			},
+			"errors": {
+				"ActionForbidden": 403,
+				"BotCannotReach": 403,
+				"BotHasNoModel": 409,
+				"DeckHtmlUnreadable": 409,
+				"MessageRetryKeyConflict": 409,
+				"ResourceHidden": 404,
+				"UnsentAttachmentsNotFound": 400
+			}
+		},
+		"files.startEditChat": {
+			"route": "POST /files/:fileId/edit-chats",
+			"answers": [
+				201
+			],
+			"params": {
+				"fileId": "uuid"
+			},
+			"query": {},
+			"body": {
+				"retryKey": "uuid",
+				"instruction": "string"
+			},
+			"errors": {
+				"ActionForbidden": 403,
+				"BotCannotReach": 403,
+				"ResourceHidden": 404
+			}
+		},
 		"files.versions": {
 			"route": "GET /files/:fileId/versions",
 			"answers": [
