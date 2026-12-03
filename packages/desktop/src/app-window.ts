@@ -27,7 +27,7 @@ export interface AppWindowEvents {
 	title(pageTitle: string, id: ServerId): string;
 	/** The shown server's page moved to `url`, by a link or by its own script. */
 	navigated(id: ServerId, url: string): void;
-	/** The person asked to switch workspaces from the page that says a server can't be reached. */
+	/** The member asked to switch workspaces from the page that says a server can't be reached. */
 	switchWorkspace(): void;
 	closed(): void;
 }
@@ -45,7 +45,7 @@ interface UnreachableView {
 
 /**
  * The window that shows one saved server at a time. Each saved server's page
- * runs in its own session, so switching back finds the person still signed
+ * runs in its own session, so switching back finds the member still signed
  * in, and two saves of one server stay signed in to two accounts.
  */
 export class AppWindow {
@@ -191,7 +191,7 @@ export function bringToFront(window: BaseWindow): void {
 	window.focus();
 }
 
-/** Links the app opens in a new tab, such as docs and provider sign-ins, belong in the person's browser. */
+/** Links the app opens in a new tab, such as docs and provider sign-ins, belong in the member's browser. */
 function openInBrowser({ url }: HandlerDetails): WindowOpenHandlerResponse {
 	// Other schemes can launch local programs, and the app shows links bots wrote.
 	const { protocol } = new URL(url);
