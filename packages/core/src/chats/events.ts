@@ -194,6 +194,8 @@ export type ChatEvent = Data.TaggedEnum<{
 	ChatResolvedChanged: {
 		readonly workspaceId: string;
 		readonly chatId: string;
+		/** For a run's chat: its automation's feed, which lists the run. */
+		readonly rootChatId?: string;
 	};
 	/** The Compaction bot compacted the chat's history for its bots. */
 	ChatCompacted: {

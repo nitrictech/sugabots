@@ -80,8 +80,14 @@ export const Sorted = meta.story({
 	},
 });
 
-/** A run of Growth Desk's automation, as the runs list has it, ended `state`. */
-function runOf(id: string, state: Run["state"], posted: boolean, at: string): Run {
+/** A run of Growth Desk's automation, as the runs list has it, ended `state`, and open unless `resolvedAt`. */
+function runOf(
+	id: string,
+	state: Run["state"],
+	posted: boolean,
+	at: string,
+	resolvedAt: string | null = null,
+): Run {
 	return {
 		id: `0199a3a0-0000-7000-8000-00000000f0${id}`,
 		automationId: "0199a3a0-0000-7000-8000-00000000f000",
@@ -98,14 +104,17 @@ function runOf(id: string, state: Run["state"], posted: boolean, at: string): Ru
 		acceptedAt: at,
 		startedAt: at,
 		finishedAt: state === "running" ? null : at,
+		resolvedAt,
 	};
 }
 
 /**
- * Runs lists each run on one line under its automation's name: a run that
+ * Runs lists each open run on one line under its automation's name: a run that
  * succeeded shows only when, and one still running or that failed says so in
  * its time's place. A run whose chat mentions the viewer says Needs you
- * there instead, and one holding messages they haven't read is bold.
+ * there instead, and one holding messages they haven't read is bold. Each
+ * offers Resolve, and a resolved run is folded away with the resolved chats,
+ * offering Reopen.
  */
 export const Runs = meta.story({
 	beforeEach({ msw }) {
@@ -116,7 +125,7 @@ export const Runs = meta.story({
 					automations: [],
 					runs: [
 						{
-							chatId: runOf("05", "completed", true, "").chatId,
+							chatId: runOf("06", "completed", true, "").chatId,
 							unreadMessages: 1,
 							needsApproval: false,
 							mentionsYou: true,
@@ -130,24 +139,27 @@ export const Runs = meta.story({
 					],
 				}),
 			),
-			http.get(`${API}/projects/${growthDesk.defaultProjectId}/runs`, () =>
-				HttpResponse.json({
+			http.get(`${API}/projects/${growthDesk.defaultProjectId}/runs`, ({ request }) => {
+				// Its open runs or its resolved ones, as the sidebar asks for each.
+				const resolved = new URL(request.url).searchParams.get("resolution") === "resolved";
+				return HttpResponse.json({
 					items: [
-						runOf("05", "completed", true, "2026-09-18T09:00:00.000Z"),
+						runOf("06", "completed", true, "2026-09-18T09:00:00.000Z"),
 						runOf("01", "running", false, "2026-09-18T08:00:00.000Z"),
 						runOf("02", "failed", false, "2026-09-18T07:00:00.000Z"),
 						runOf("03", "completed", true, "2026-09-18T06:00:00.000Z"),
 						runOf("04", "completed", false, "2026-09-17T06:00:00.000Z"),
-					],
+						runOf("05", "completed", true, "2026-09-16T06:00:00.000Z", "2026-09-16T09:00:00.000Z"),
+					].filter((run) => (run.resolvedAt !== null) === resolved),
 					nextCursor: null,
-				}),
-			),
+				});
+			}),
 			...appHandlers(),
 		);
 	},
-	play: async ({ canvas }) => {
+	play: async ({ canvas, userEvent }) => {
 		const row = async (id: string) => canvas.findByRole("link", { name: new RegExp(`^Run ${id}`) });
-		await expect(await row("05")).toHaveTextContent(/Needs you to reply$/);
+		await expect(await row("06")).toHaveTextContent(/Needs you to reply$/);
 		await expect(await row("01")).toHaveTextContent(/Running$/);
 		await expect(await row("02")).toHaveTextContent(/Failed$/);
 		for (const succeeded of ["03", "04"]) {
@@ -155,6 +167,13 @@ export const Runs = meta.story({
 			await expect(link).not.toHaveTextContent(/Succeeded|Automation run/);
 			await expect(link.querySelector("time")).not.toBeNull();
 		}
+		await expect(canvas.getByRole("button", { name: "Resolve: Run 03" })).toBeInTheDocument();
+
+		const resolvedRun = { name: /^Run 05/ };
+		await expect(canvas.queryByRole("link", resolvedRun)).toBeNull();
+		await userEvent.click(canvas.getByRole("button", { name: /^Resolved/ }));
+		await expect(canvas.getByRole("link", resolvedRun)).toBeInTheDocument();
+		await expect(canvas.getByRole("button", { name: "Reopen: Run 05" })).toBeInTheDocument();
 	},
 });
 

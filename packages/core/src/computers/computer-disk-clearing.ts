@@ -1,14 +1,18 @@
 import { posix } from "node:path";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import type { RunState } from "@sugabots/contracts";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { type Database, query } from "../database/database.ts";
 import {
 	ACTIVE_TURN_STATUSES,
+	automationRun,
 	bot,
 	computerFolderMove,
 	placedChat,
+	TURN_WORKFLOW,
 	turn,
 } from "../database/schema.ts";
+import { laneBusy } from "../workflows/lanes.ts";
 import { Computers } from "./computers.ts";
 
 /** Caches in each bot's home that clearing may remove. */
@@ -90,9 +94,9 @@ export function prepareDiskClearing(
 
 /**
  * What in `folders` may be cleared, in order: deleted chats, deleted
- * bots' homes, remaining bots' caches, then resolved chats, last because
- * anything new reopens them. Chats
- * go oldest last turn first. A chat with an active turn is never cleared.
+ * bots' homes, remaining bots' caches, then resolved chats. A resolved
+ * run must also have ended. Chats go oldest last turn first, and a chat
+ * with work still to do keeps its folder.
  */
 function clearingOrder(
 	workspaceId: string,
@@ -120,16 +124,23 @@ function clearableChats(workspaceId: string, chatIds: readonly string[]) {
 			db
 				.select({
 					id: placedChat.id,
+					runState: automationRun.state,
+					runResolvedAt: automationRun.resolvedAt,
 					chatResolvedAt: placedChat.resolvedAt,
-					activeTurns:
-						sql<number>`count(*) filter (where ${inArray(turn.status, [...ACTIVE_TURN_STATUSES])})`.mapWith(
-							Number,
-						),
+					hasTurnWork: sql<boolean>`coalesce(bool_or(
+						${or(inArray(turn.status, [...ACTIVE_TURN_STATUSES]), eq(turn.retrying, true))}
+					), false) or ${laneBusy(placedChat.id, [TURN_WORKFLOW])}`,
 				})
 				.from(placedChat)
+				.leftJoin(automationRun, eq(automationRun.chatId, placedChat.id))
 				.leftJoin(turn, eq(turn.chatId, placedChat.id))
 				.where(and(eq(placedChat.workspaceId, workspaceId), inArray(placedChat.id, [...chatIds])))
-				.groupBy(placedChat.id, placedChat.resolvedAt)
+				.groupBy(
+					placedChat.id,
+					placedChat.resolvedAt,
+					automationRun.state,
+					automationRun.resolvedAt,
+				)
 				.orderBy(sql`max(${turn.startedAt}) nulls first`),
 		);
 		const existing = new Set(found.map((row) => row.id));
@@ -150,14 +161,18 @@ function clearableChats(workspaceId: string, chatIds: readonly string[]) {
 			.filter((chatId) => !existing.has(chatId) && !preserved.has(chatId))
 			.map((chatId): Clearable => ({ chatId, reason: "chat_deleted" }));
 		const finished = found
-			.filter((row) => row.activeTurns === 0)
-			.flatMap((row): Clearable[] => {
-				if (row.chatResolvedAt) return [{ chatId: row.id, reason: "chat_resolved" }];
-				return [];
-			});
+			.filter((row) => !row.hasTurnWork)
+			.filter((row) =>
+				row.runState
+					? row.runResolvedAt !== null && ENDED_RUN_STATES.has(row.runState)
+					: row.chatResolvedAt !== null,
+			)
+			.map((row): Clearable => ({ chatId: row.id, reason: "chat_resolved" }));
 		return [...deleted, ...finished];
 	});
 }
+
+const ENDED_RUN_STATES: ReadonlySet<RunState> = new Set(["completed", "failed", "cancelled"]);
 
 /**
  * Deleted bots' homes among `botIds`, and the caches of the rest.

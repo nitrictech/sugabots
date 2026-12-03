@@ -457,6 +457,8 @@ export const runSchema = Schema.Struct({
 	acceptedAt: isoTimestampSchema,
 	startedAt: Schema.NullOr(isoTimestampSchema),
 	finishedAt: Schema.NullOr(isoTimestampSchema),
+	/** When somebody marked its chat resolved; null while it is open. */
+	resolvedAt: Schema.NullOr(isoTimestampSchema),
 });
 
 export type Run = typeof runSchema.Type;
@@ -509,6 +511,8 @@ export const automationListItemSchema = Schema.Union([
 
 export const runPageQuerySchema = Schema.Struct({
 	cursor: Schema.optional(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200))),
+	/** Only the runs whose chats are open, or only those resolved; both when left out. */
+	resolution: Schema.optional(Schema.Literals(["open", "resolved"])),
 	limit: Schema.String.check(Schema.isPattern(/^\d+$/)).pipe(
 		Schema.decodeTo(Schema.FiniteFromString),
 		Schema.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: MAX_RUN_PAGE_LIMIT })),

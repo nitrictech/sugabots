@@ -10,6 +10,7 @@ import {
 	type ProjectChat,
 	type ProjectPermissions,
 	type ResourcePermissions,
+	type Run,
 	type StreamEvent,
 	type SystemBot,
 	type WorkspaceRole,
@@ -564,6 +565,19 @@ export function apiAnswers({ role = "admin" }: { role?: WorkspaceRole } = {}): v
 			})),
 			defaultModel: MODELS[0] ?? null,
 		}),
+	);
+}
+
+/** Answers reads of a project's runs from `runs`, its open runs and its resolved ones apart, as the API lists them. */
+export function serveProjectRuns(runs: readonly Run[]): void {
+	client.api.automations.projectRuns.mockImplementation(
+		({ query }: { query: { resolution?: "open" | "resolved" } }) =>
+			Effect.succeed({
+				items: runs.filter(
+					(run) => (run.resolvedAt === null) === (query.resolution !== "resolved"),
+				),
+				nextCursor: null,
+			}),
 	);
 }
 

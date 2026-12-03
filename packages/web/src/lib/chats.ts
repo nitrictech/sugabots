@@ -36,7 +36,11 @@ import { Effect } from "effect";
 import { useEffect, useEffectEvent, useRef } from "react";
 import { v4 as uuidv4 } from "uuid";
 import { client } from "@/api.ts";
-import { pollWhileAutomationsRun, useAutomationActions } from "@/lib/automations.ts";
+import {
+	pollWhileAutomationsRun,
+	refreshAutomations,
+	useAutomationActions,
+} from "@/lib/automations.ts";
 import { chatQuery } from "@/lib/chat-query.ts";
 import { findProject, useProjects } from "@/lib/projects.ts";
 import type { ResourceOwner } from "@/lib/resource-owner.tsx";
@@ -655,13 +659,15 @@ export function useStartInterview() {
 
 /** Marks the chat resolved, or reopens it. The chat and the lists show it once it has. */
 export function useSetResolved(chatId: string) {
+	const queries = useQueryClient();
 	const refresh = useRefreshChat(chatId);
 	return useMutation({
 		mutationFn: (resolved: boolean) =>
 			Effect.runPromise(
 				client.api.chats.setResolved({ params: { chatId }, payload: { resolved } }),
 			),
-		onSettled: refresh,
+		// A run's chat is listed with its automation's runs, which are read again too.
+		onSettled: () => Promise.all([refresh(), refreshAutomations(queries)]),
 	});
 }
 

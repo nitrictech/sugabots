@@ -21,6 +21,7 @@ import {
 	projects,
 	sam,
 	serveConnectors,
+	serveProjectRuns,
 	writeDraft,
 } from "@/api.test-support.tsx";
 import { client } from "@/client.test-support.ts";
@@ -74,6 +75,7 @@ const run: Run = {
 	acceptedAt: at,
 	startedAt: at,
 	finishedAt: at,
+	resolvedAt: null,
 };
 /** The lead bot's reply in the project's chat. */
 const result: Message = {
@@ -529,9 +531,7 @@ describe("a project's automation feed, at its own address", () => {
 
 	it("opens a run chat from the project's sidebar and shows its own messages and composer", async () => {
 		onWideScreen();
-		client.api.automations.projectRuns.mockReturnValue(
-			Effect.succeed({ items: [run], nextCursor: null }),
-		);
+		serveProjectRuns([run]);
 		client.api.chats.get.mockImplementation(({ params: { chatId } }) =>
 			Effect.succeed(
 				chatId === runChatId
@@ -737,9 +737,7 @@ function serveFailedRun() {
 		error: "The connector refused the request.",
 		posted: false,
 	};
-	client.api.automations.projectRuns.mockReturnValue(
-		Effect.succeed({ items: [failed], nextCursor: null }),
-	);
+	serveProjectRuns([failed]);
 	// Fix connector is offered on the automation's latest run only.
 	client.api.automations.list.mockReturnValue(
 		Effect.succeed([
