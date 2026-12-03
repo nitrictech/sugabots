@@ -102,13 +102,9 @@ export function chatQuery(chatId: string | undefined) {
 					const retained = current.messages.filter(
 						(message) => message.status !== "writing" || fetchedIds.has(message.id),
 					);
-					const retainedOlderMessages = retained.length > latest.messages.length;
 					return {
 						...latest,
 						messages: mergeChatMessages(retained, latest.messages.map(keepStreamedText(current))),
-						olderMessagesCursor: retainedOlderMessages
-							? current.olderMessagesCursor
-							: latest.olderMessagesCursor,
 					};
 				}
 			: skipToken,
@@ -120,40 +116,7 @@ export function chatQuery(chatId: string | undefined) {
  * while it is on screen, and it is fetched again whenever it comes back.
  */
 export function useChat(chatId: string | undefined) {
-	const queries = useQueryClient();
-	const options = chatQuery(chatId);
-	const query = useQuery(options);
-	const older = useMutation({
-		mutationFn: ({ loadedId, cursor }: { loadedId: string; cursor: string }) =>
-			Effect.runPromise(
-				client.api.chats.get({
-					params: { chatId: loadedId },
-					query: { cursor, limit: DEFAULT_CHAT_HISTORY_LIMIT },
-				}),
-			),
-		onSuccess: (page) => {
-			queries.setQueryData(options.queryKey, (current) =>
-				current
-					? {
-							...current,
-							messages: mergeChatMessages(page.messages, current.messages),
-							olderMessagesCursor: page.olderMessagesCursor,
-						}
-					: page,
-			);
-		},
-	});
-
-	return {
-		...query,
-		isLoadingOlder: older.isPending,
-		loadOlderError: older.error,
-		loadOlder: async () => {
-			const cursor = query.data?.olderMessagesCursor;
-			if (!query.data || !cursor) return;
-			await older.mutateAsync({ loadedId: query.data.chat.id, cursor });
-		},
-	};
+	return useQuery(chatQuery(chatId));
 }
 
 export function useReviewToolCall(chatId: string | null, approvalId: string | undefined) {

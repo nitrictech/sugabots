@@ -615,39 +615,11 @@ async function replaceChat(queries: QueryClient, chatId: string): Promise<void> 
 		const latest = await Effect.runPromise(
 			client.api.chats.get({ params: { chatId }, query: { limit: DEFAULT_CHAT_HISTORY_LIMIT } }),
 		);
-		queries.setQueryData<ChatDetails>(["chat", chatId], (current) =>
-			withEarlierPagesKept(current, latest),
-		);
+		queries.setQueryData<ChatDetails>(["chat", chatId], latest);
 	} catch (failure) {
 		if (isSignedOut(failure) || isUnreached(failure)) throw failure;
 		await queries.invalidateQueries({ queryKey: ["chat", chatId] });
 	}
-}
-
-/**
- * `latest`, the chat's newest page as fetched now, after the earlier messages
- * `current` had loaded before it, such as a run's older pages, with the cursor
- * to what comes before them. Only where the two meet: with messages between
- * them unloaded, `latest` alone, which the member loads back from.
- */
-function withEarlierPagesKept(current: ChatDetails | undefined, latest: ChatDetails): ChatDetails {
-	const [oldestLatest] = latest.messages;
-	if (!current || !oldestLatest || latest.olderMessagesCursor === null) return latest;
-	if (!current.messages.some(({ id }) => id === oldestLatest.id)) return latest;
-	const earlier = current.messages.filter((message) => comesBefore(message, oldestLatest));
-	if (earlier.length === 0) return latest;
-	return {
-		...latest,
-		messages: [...earlier, ...latest.messages],
-		olderMessagesCursor: current.olderMessagesCursor,
-	};
-}
-
-/** Whether `message` comes before `other` in the chat, as `mergeChatMessages` orders them. */
-function comesBefore(message: Message, other: Message): boolean {
-	return message.createdAt === other.createdAt
-		? message.id < other.id
-		: message.createdAt < other.createdAt;
 }
 
 function updateChatMessage(
