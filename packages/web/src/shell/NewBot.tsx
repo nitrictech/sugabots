@@ -196,7 +196,7 @@ export function NewBotDialog({ onCreated }: { onCreated: (bot: Bot) => Promise<v
 								placeholder="Name your bot"
 								maxLength={BOT_NAME_MAX_LENGTH}
 								autoComplete="off"
-								className="mt-4 w-full rounded-xl border border-transparent bg-transparent px-3 py-2 text-center font-semibold text-xl text-foreground focus-ring transition-colors placeholder:text-subtle-foreground hover:border-border-strong hover:bg-chip focus-visible:border-border-strong focus-visible:bg-chip"
+								className="mt-4 w-full rounded-xl border border-transparent bg-transparent px-3 py-2 text-center font-semibold text-xl text-foreground tracking-tight focus-ring transition-colors placeholder:text-subtle-foreground hover:border-border-strong hover:bg-chip focus-visible:border-border-strong focus-visible:bg-chip"
 							/>
 							<div className="grid flex-1 place-items-center">
 								<CreationFace avatar={avatar} />
@@ -500,8 +500,8 @@ function ModelPicker({
 						{loading
 							? "Loading models…"
 							: models.length === 0
-								? "No models are switched on yet. Connect one in Settings under Models."
-								: "No models match."}
+								? "No models are turned on yet. Connect one in Settings under Models."
+								: "No models match"}
 					</p>
 				)}
 				{suggested.length > 0 && (

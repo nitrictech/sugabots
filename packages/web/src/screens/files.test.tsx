@@ -93,7 +93,7 @@ describe("a file opened by its address", () => {
 	it("is not shown under another project, whose link and Delete it is not", async () => {
 		mount(`/suga/projects/${teamProject.slug}/files/${salesPlan.id}`);
 
-		await screen.findByText("No such file here");
+		await screen.findByText("File not found");
 		expect(screen.queryByRole("heading", { name: salesPlan.title })).toBeNull();
 	});
 });

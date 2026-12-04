@@ -244,4 +244,4 @@ const computerOf = (projectId: string, providerId: string) =>
 
 const NOT_IN_THIS_CHAT = userText`This bot has no desktop in this chat.`;
 const NO_COMPUTER = userText`This bot doesn't use a computer, so it has no desktop.`;
-const COMPUTERS_OFF = userText`Computers are switched off for this workspace, so there's no desktop to open.`;
+const COMPUTERS_OFF = userText`Computers are turned off for this workspace, so there's no desktop to open.`;

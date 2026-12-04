@@ -226,7 +226,9 @@ function Welcome({ onContinue }: { onContinue: () => void }) {
 						</span>
 					))}
 				</div>
-				<h1 className="m-0 font-bold text-3xl leading-tight tracking-tight">Welcome to Sugabots</h1>
+				<h1 className="m-0 font-semibold text-3xl leading-tight tracking-tight">
+					Welcome to Sugabots
+				</h1>
 				<p className="m-0 text-pretty text-sm text-muted-foreground leading-normal">
 					Bots that work alongside your team, in chats you already know how to use.
 				</p>

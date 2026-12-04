@@ -28,9 +28,9 @@ export const WithNextStep = meta.story({
 
 /** A title alone, where there is nothing more to say. */
 export const TitleOnly = meta.story({
-	args: { title: "No such workspace here", children: undefined },
+	args: { title: "Workspace not found", children: undefined },
 	play: async ({ canvas }) => {
-		await expect(canvas.getByText("No such workspace here")).toBeInTheDocument();
+		await expect(canvas.getByText("Workspace not found")).toBeInTheDocument();
 	},
 });
 

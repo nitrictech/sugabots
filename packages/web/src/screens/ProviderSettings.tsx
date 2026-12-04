@@ -338,7 +338,7 @@ export function ProviderSettings({ providerId }: { providerId: string }) {
 		return (
 			<EmptyState
 				page="min"
-				title={providers.error ? "Couldn't load this provider" : "No such provider"}
+				title={providers.error ? "Couldn't load this provider" : "Provider not found"}
 			>
 				{providers.error
 					? failureMessage(providers.error)
@@ -371,7 +371,7 @@ function ProviderPage({ provider }: { provider: ModelProvider }) {
 	// Kept as they were when the dialog opened: once they move, the provider goes
 	// off and would strand none, emptying the dialog while it disconnects.
 	const [movingBots, setMovingBots] = useState<{
-		action: "switch off" | "disconnect";
+		action: "turn off" | "disconnect";
 		stranded: StrandedModel[];
 		held: ModelHolders | undefined;
 	}>();
@@ -389,7 +389,7 @@ function ProviderPage({ provider }: { provider: ModelProvider }) {
 	async function switchOff() {
 		const stranded = await latestStranded();
 		if (stranded.length > 0 || heldOn) {
-			setMovingBots({ action: "switch off", stranded, held: heldOn });
+			setMovingBots({ action: "turn off", stranded, held: heldOn });
 			return;
 		}
 		actions.update.mutate({ providerId: provider.id, json: { active: false } });
@@ -447,7 +447,7 @@ function ProviderPage({ provider }: { provider: ModelProvider }) {
 					actions.update.error
 						? failureMessage(actions.update.error)
 						: provider.active
-							? "Bots can use the models you switch on below."
+							? "Bots can use the models you turn on below."
 							: "Bots can't use its models while it's off."
 				}
 			>
@@ -966,7 +966,7 @@ function MoveBotsOffProviderDialog({
 	provider: ModelProvider;
 	stranded: readonly StrandedModel[];
 	held: ModelHolders | undefined;
-	then: "switch off" | "disconnect";
+	then: "turn off" | "disconnect";
 	/** What else happens, said as the plain confirmation would. */
 	warning?: string;
 	/** After the bots have moved and the provider is off. */
@@ -987,7 +987,7 @@ function MoveBotsOffProviderDialog({
 	const [error, setError] = useState<unknown>();
 	const [pending, setPending] = useState(false);
 	const botCount = stranded.reduce((total, { bots }) => total + bots.length, 0);
-	const verb = then === "disconnect" ? "disconnect" : "switch off";
+	const verb = then === "disconnect" ? "disconnect" : "turn off";
 	const users = [
 		...(botCount > 0 ? [formatCount(botCount, "bot", "bots")] : []),
 		...(held ? holderNames(held) : []),
@@ -1011,9 +1011,7 @@ function MoveBotsOffProviderDialog({
 	return (
 		<DialogForm width="compact" onSubmit={submit}>
 			<DialogFormHeader
-				title={
-					then === "disconnect" ? `Disconnect ${provider.name}` : `Switch off ${provider.name}`
-				}
+				title={then === "disconnect" ? `Disconnect ${provider.name}` : `Turn off ${provider.name}`}
 			/>
 			<DialogFormBody>
 				<DialogDescription>
@@ -1022,7 +1020,7 @@ function MoveBotsOffProviderDialog({
 				</DialogDescription>
 				{warning && <DialogDescription>{warning}</DialogDescription>}
 				{candidates.length === 0 ? (
-					<Alert>Switch on a model at another provider first, so there's one to move to.</Alert>
+					<Alert>Turn on a model at another provider first, so there's one to move to.</Alert>
 				) : (
 					<SettingsGroup>
 						{stranded.map(({ model, bots }) => {
@@ -1275,7 +1273,7 @@ function Models({ provider }: { provider: ModelProvider }) {
 				{shown.length === 0 && (
 					<SettingsRow
 						label={
-							needle ? "No models match." : "No models yet. Refresh the list once it's connected."
+							needle ? "No models match" : "No models yet. Refresh the list once it's connected."
 						}
 					/>
 				)}
@@ -1407,7 +1405,7 @@ function MoveBotsDialog({
 
 	return (
 		<DialogForm width="compact" onSubmit={submit}>
-			<DialogFormHeader title={`Switch off ${name}`} />
+			<DialogFormHeader title={`Turn off ${name}`} />
 			<DialogFormBody>
 				<DialogDescription>
 					{hasBots
@@ -1421,8 +1419,7 @@ function MoveBotsDialog({
 				{hasBots && <NamedBotFaces bots={bots} label={`Bots on ${name}`} />}
 				{candidates.length === 0 ? (
 					<Alert>
-						{name} is the only model switched on. Switch on another first, so there's one to move
-						to.
+						{name} is the only model turned on. Turn on another first, so there's one to move to.
 					</Alert>
 				) : (
 					<>
@@ -1441,7 +1438,7 @@ function MoveBotsDialog({
 									models={shown}
 									chosen={chosen}
 									onChoose={setPicked}
-									empty="No models match."
+									empty="No models match"
 								/>
 							</DialogFormScroll>
 						)}
@@ -1464,10 +1461,10 @@ function MoveBotsDialog({
 			<DialogFormFooter
 				action={
 					held
-						? "Move and switch off"
+						? "Move and turn off"
 						: bots.length === 1
-							? "Move bot and switch off"
-							: "Move bots and switch off"
+							? "Move bot and turn off"
+							: "Move bots and turn off"
 				}
 				actionDisabled={!chosen || actions.switchOffModel.isPending}
 				onCancel={done}

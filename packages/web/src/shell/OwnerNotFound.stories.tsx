@@ -14,9 +14,9 @@ const meta = preview.meta({
 export const MissingBot = meta.story({
 	render: () => <StoryApp path={`/${storyWorkspace.slug}/bots/old-drafting-desk`} />,
 	play: async ({ canvas }) => {
-		await expect(await canvas.findByText("No such bot here")).toBeVisible();
+		await expect(await canvas.findByText("Bot not found")).toBeVisible();
 		await userEvent.click(canvas.getByText("Browse bots", { selector: "a" }));
-		await expect(canvas.queryByText("No such bot here")).toBeNull();
+		await expect(canvas.queryByText("Bot not found")).toBeNull();
 	},
 });
 
@@ -28,8 +28,8 @@ export const MissingProject = meta.story({
 	},
 	render: () => <StoryApp path={`/${storyWorkspace.slug}/projects/old-roadmap`} />,
 	play: async ({ canvas }) => {
-		await expect(await canvas.findByText("No such project here")).toBeVisible();
+		await expect(await canvas.findByText("Project not found")).toBeVisible();
 		await userEvent.click(canvas.getByText("Browse projects", { selector: "a" }));
-		await expect(canvas.queryByText("No such project here")).toBeNull();
+		await expect(canvas.queryByText("Project not found")).toBeNull();
 	},
 });

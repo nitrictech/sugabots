@@ -89,7 +89,7 @@ export function WorkspaceMemberSettings({
 		const membership = memberships.data?.find((one) => one.id === selectedMembershipId);
 		if (!membership) {
 			return (
-				<EmptyState page="min" title="No such member here">
+				<EmptyState page="min" title="Member not found">
 					They may have left the workspace, or been removed from it.
 				</EmptyState>
 			);

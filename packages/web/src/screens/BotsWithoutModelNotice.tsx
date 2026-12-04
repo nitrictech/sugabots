@@ -46,14 +46,14 @@ function GivingItAModel({ bot }: { bot: Bot }) {
 	const manageProviders = useWorkspacePermissions().manageProviders;
 	const { data: models } = useModels(bot.assistant);
 	if (bot.assistant && models?.models.length === 0) {
-		if (!manageProviders) return "A workspace administrator switches on a model for it.";
+		if (!manageProviders) return "A workspace administrator turns on a model for it.";
 		return (
 			<>
 				<Link
 					{...settingsSectionLink("providers")}
 					className={buttonStyles({ variant: "link", size: "bare" })}
 				>
-					Switch on a model
+					Turn on a model
 				</Link>{" "}
 				to send this.
 			</>

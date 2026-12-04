@@ -758,7 +758,7 @@ function IndividualTools({
 					})}
 					{!anyShown && (
 						<p className="m-0 px-4 py-8 text-center text-xs text-subtle-foreground">
-							No tools match.
+							No tools match
 						</p>
 					)}
 				</div>

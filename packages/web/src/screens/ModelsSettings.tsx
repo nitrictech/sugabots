@@ -208,7 +208,7 @@ function ProviderStateBadge({
 				</SettingsStatusBadge>
 			);
 		case "disabled":
-			return <SettingsStatusBadge tone="off">Disabled</SettingsStatusBadge>;
+			return <SettingsStatusBadge tone="off">Off</SettingsStatusBadge>;
 		case "not_connected":
 			return null;
 	}
@@ -386,10 +386,10 @@ function ModelChoicePage({
 				models={choices}
 				chosen={current}
 				onChoose={pending ? undefined : (modelId) => void chooseModel(modelId)}
-				empty={providers.isPending ? undefined : "No models are switched on yet."}
+				empty={providers.isPending ? undefined : "No models are turned on yet."}
 			/>
 			<p className="mx-0 -mt-5 mb-0 px-0.5 text-subtle-foreground text-xs">
-				Only models that are switched on appear here.
+				Only models that are turned on appear here.
 			</p>
 		</SettingsPage>
 	);

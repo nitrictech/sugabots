@@ -165,7 +165,7 @@ describe("switching off a model bots run on", () => {
 		mount(`/suga/settings/providers/${anthropic.id}`);
 
 		fireEvent.click(await screen.findByRole("switch", { name: `Bots can use ${opus}` }));
-		const dialog = await screen.findByRole("dialog", { name: `Switch off ${opus}` });
+		const dialog = await screen.findByRole("dialog", { name: `Turn off ${opus}` });
 		const moving = within(dialog).getByRole("list", { name: `Bots on ${opus}` });
 		expect(
 			within(moving)
@@ -173,7 +173,7 @@ describe("switching off a model bots run on", () => {
 				.map((face) => face.getAttribute("aria-label")),
 		).toEqual(["Issue Triager", "Linear Handler"]);
 		within(dialog).getByRole("button", { name: sonnet, pressed: true });
-		fireEvent.click(within(dialog).getByRole("button", { name: "Move bots and switch off" }));
+		fireEvent.click(within(dialog).getByRole("button", { name: "Move bots and turn off" }));
 
 		await waitFor(() =>
 			expect(providers.switchOffModel).toHaveBeenCalledWith({
@@ -187,7 +187,7 @@ describe("switching off a model bots run on", () => {
 		);
 		expect(providers.updateModel).not.toHaveBeenCalled();
 		await waitFor(() =>
-			expect(screen.queryByRole("dialog", { name: `Switch off ${opus}` })).toBeNull(),
+			expect(screen.queryByRole("dialog", { name: `Turn off ${opus}` })).toBeNull(),
 		);
 	});
 });
@@ -218,12 +218,12 @@ describe("switching off a provider whose models bots run on", () => {
 		mount(`/suga/settings/providers/${anthropic.id}`);
 
 		fireEvent.click(await screen.findByRole("switch", { name: `Use ${anthropic.name}` }));
-		const dialog = await screen.findByRole("dialog", { name: `Switch off ${anthropic.name}` });
+		const dialog = await screen.findByRole("dialog", { name: `Turn off ${anthropic.name}` });
 		const faces = within(dialog).getByRole("list", { name: `Bots on ${opus}` });
 		within(faces).getByRole("img", { name: "Issue Triager" });
 		within(faces).getByRole("img", { name: "Linear Handler" });
 		within(dialog).getByRole("button", { name: `Move ${opus} bots to: ${sonnet}` });
-		fireEvent.click(within(dialog).getByRole("button", { name: "Move bots and switch off" }));
+		fireEvent.click(within(dialog).getByRole("button", { name: "Move bots and turn off" }));
 
 		await waitFor(() =>
 			expect(providers.switchOff).toHaveBeenCalledWith({
@@ -260,9 +260,9 @@ describe("switching off the model system bots run on", () => {
 		mount(`/suga/settings/providers/${anthropic.id}`);
 
 		fireEvent.click(await screen.findByRole("switch", { name: `Bots can use ${opus}` }));
-		const dialog = await screen.findByRole("dialog", { name: `Switch off ${opus}` });
+		const dialog = await screen.findByRole("dialog", { name: `Turn off ${opus}` });
 		within(dialog).getByRole("button", { name: `Move system bots to: ${sonnet}` });
-		fireEvent.click(within(dialog).getByRole("button", { name: "Move and switch off" }));
+		fireEvent.click(within(dialog).getByRole("button", { name: "Move and turn off" }));
 
 		await waitFor(() =>
 			expect(providers.switchOffModel).toHaveBeenCalledWith({

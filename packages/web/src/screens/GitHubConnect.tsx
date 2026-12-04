@@ -258,7 +258,7 @@ function AddRepositoryDialog({
 								<p className="m-0 px-1 text-muted-foreground text-xs">
 									{!searching
 										? `The connector has every repository the app reaches on ${account}.`
-										: `No repository matches “${query.trim()}”.`}
+										: `No repositories match “${query.trim()}”`}
 								</p>
 							)
 						)}

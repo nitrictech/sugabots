@@ -98,7 +98,7 @@ export function TriggerKindStep({
 									? "Add another connector"
 									: !searching
 										? "No connectors with triggers yet"
-										: `No connector matches “${query.trim()}”`
+										: `No connectors match “${query.trim()}”`
 							}
 							sub={
 								connectorTriggers.length > 0

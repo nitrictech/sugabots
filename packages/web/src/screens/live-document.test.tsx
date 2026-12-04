@@ -1475,7 +1475,7 @@ describe("the live document stage", () => {
 		expect(editorOf(screen.getByText("Ship on Friday."))).toBe(editor);
 		get.mockReturnValue(Effect.fail(new NotFound({ message: userText`File unavailable` })));
 		await act(() => queries.invalidateQueries({ queryKey: fileKey(current.id) }));
-		expect(await screen.findByText("No such file here")).toBeDefined();
+		expect(await screen.findByText("File not found")).toBeDefined();
 		expect(editor.isDestroyed).toBe(true);
 	});
 
@@ -1609,7 +1609,7 @@ describe("asking a bot for an edit from inside the document", () => {
 	const MESSAGE_ID = "0199a3a0-0000-7000-8000-0000000000e1";
 
 	/** Waits for the request to be posted, when the page stops saying it is sending it. */
-	const posted = () => waitFor(() => expect(screen.queryByText("Sending...")).toBeNull());
+	const posted = () => waitFor(() => expect(screen.queryByText("Sending…")).toBeNull());
 
 	/** The one message sent, as the API was asked to post it. */
 	function sentRequest() {
@@ -1835,7 +1835,7 @@ describe("asking a bot for an edit from inside the document", () => {
 
 		await askAbout("Friday", planner, "Make it Monday");
 
-		expect(screen.getByText("Sending...")).toBeDefined();
+		expect(screen.getByText("Sending…")).toBeDefined();
 		await posted();
 		const { params, payload } = sentRequest();
 		expect(params.fileId).toBe(fileIdAsked);

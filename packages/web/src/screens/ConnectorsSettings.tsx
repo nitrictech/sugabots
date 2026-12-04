@@ -561,7 +561,7 @@ function BuiltInConnectorList({
 					)}
 					{matches.length === 0 && searching && (
 						<p className="m-0 px-1 text-muted-foreground text-xs">
-							No connector matches “{query.trim()}”.
+							No connectors match “{query.trim()}”
 						</p>
 					)}
 					<SettingsGroup
