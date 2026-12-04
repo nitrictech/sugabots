@@ -95,7 +95,7 @@ export const make = Effect.gen(function* () {
 				{ discard: true },
 			);
 		}).pipe(
-			// Automations run only in the zones this runtime lists, a narrower set than Postgres knows.
+			// Automations run only in the zones this runtime's Intl knows, and Postgres may know others.
 			Effect.catchTag("InvalidRoutineSchedule", () => Effect.fail(new TimeZoneUnknown())),
 		);
 

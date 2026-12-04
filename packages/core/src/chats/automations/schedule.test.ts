@@ -40,6 +40,22 @@ describe("Routine schedules", () => {
 		]);
 	});
 
+	it("runs in a zone's current name, not only its older spelling", async () => {
+		// Node lists only the older Asia/Calcutta. India is UTC+5:30 all year.
+		const dates = await Effect.runPromise(
+			upcomingOccurrences(
+				{ repeat: "cron", expression: "0 9 * * 1-5" },
+				"Asia/Kolkata",
+				new Date("2026-09-18T00:00:00Z"),
+				2,
+			),
+		);
+		expect(dates.map((date) => date.toISOString())).toEqual([
+			"2026-09-18T03:30:00.000Z",
+			"2026-09-21T03:30:00.000Z",
+		]);
+	});
+
 	it("rejects six-field expressions and unknown timezones", async () => {
 		await expect(
 			Effect.runPromise(
