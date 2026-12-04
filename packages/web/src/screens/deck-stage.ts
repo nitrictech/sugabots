@@ -92,6 +92,7 @@ export function deckStage({
 				boxPreview,
 				new Plugin<Stage>({
 					key: stageKey,
+					view: correctBoxWhitespaceHits,
 					state: {
 						init: (_config, state) => stageOf(state),
 						apply(transaction, stage, _before, state) {
@@ -111,6 +112,86 @@ export function deckStage({
 			];
 		},
 	});
+}
+
+type BoxTextBlock = { from: number; to: number; rect: DOMRect };
+
+/**
+ * Keeps the position under the pointer inside the slide box it is over. A box
+ * is taller than its text, so a press below or beside the text resolves to the
+ * box's edge, and a selection there moves forward into the next box or the
+ * speaker notes. ProseMirror selects on press and while dragging from the
+ * view's own `posAtCoords`, with no prop to adjust it, so this wraps that
+ * method to answer the nearest line in the same box instead.
+ */
+function correctBoxWhitespaceHits(view: EditorView) {
+	const original = view.posAtCoords;
+	const hitAt = original.bind(view);
+	view.posAtCoords = (coords) => {
+		const hit = hitAt(coords);
+		if (!hit || hit.inside < 0 || !view.editable) return hit;
+
+		const { doc } = view.state;
+		const $inside = doc.resolve(hit.inside);
+		if ($inside.nodeAfter?.isAtom) return hit;
+		let depth = $inside.depth;
+		while (depth > 0 && $inside.node(depth).type.name !== SLIDE_BOX) depth--;
+		const box = depth ? $inside.node(depth) : $inside.nodeAfter;
+		if (box?.type.name !== SLIDE_BOX) return hit;
+		const start = depth ? $inside.start(depth) : hit.inside + 1;
+		if (
+			hit.pos >= start &&
+			hit.pos <= start + box.content.size &&
+			doc.resolve(hit.pos).parent.isTextblock
+		) {
+			return hit;
+		}
+
+		// A box boundary can resolve to text in the next box or in the notes.
+		// Find a text position before ProseMirror uses that boundary to create a selection.
+		let lastEnd = start;
+		let lowestBottom = Number.NEGATIVE_INFINITY;
+		let nearest: BoxTextBlock | undefined;
+		let nearestDistance = Number.POSITIVE_INFINITY;
+		box.descendants((node, offset) => {
+			if (!node.isTextblock) return true;
+			const position = start + offset;
+			const element = view.nodeDOM(position);
+			const rect = element instanceof Element ? element.getBoundingClientRect() : undefined;
+			if (!rect?.width || !rect.height) return false;
+
+			const from = position + 1;
+			lastEnd = from + node.content.size;
+			const { left, right, top, bottom } = rect;
+			lowestBottom = Math.max(lowestBottom, bottom);
+			const dx = Math.max(left - coords.left, coords.left - right, 0);
+			const dy = Math.max(top - coords.top, coords.top - bottom, 0);
+			const distance = dx * dx + dy * dy;
+			if (distance < nearestDistance) {
+				nearest = { from, to: lastEnd, rect };
+				nearestDistance = distance;
+			}
+			return false;
+		});
+		if (!nearest) return hit;
+		if (coords.top >= lowestBottom) return { ...hit, pos: lastEnd };
+
+		const { left, right, top, bottom } = nearest.rect;
+		// Client rectangles and ProseMirror's hit test both use scaled viewport pixels.
+		const projected = hitAt({
+			left: Math.max(left, Math.min(coords.left, right - 0.5)),
+			top: Math.max(top, Math.min(coords.top, bottom - 0.5)),
+		});
+		if (projected && projected.pos >= nearest.from && projected.pos <= nearest.to) {
+			return { ...hit, pos: projected.pos, affinity: projected.affinity };
+		}
+		return { ...hit, pos: coords.top < top ? nearest.from : nearest.to };
+	};
+	return {
+		destroy: () => {
+			view.posAtCoords = original;
+		},
+	};
 }
 
 function decorationsInView(

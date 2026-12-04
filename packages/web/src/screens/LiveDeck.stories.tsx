@@ -167,6 +167,60 @@ export const EditedLiveOnAPhone = meta.story({
 	},
 });
 
+/** A press below the subtitle's text places the caret at its end. */
+export const PressingBelowTheSubtitle = meta.story({
+	render: () => <DeckEditedLive />,
+	play: async ({ canvas, userEvent }) => {
+		const current = await canvas.findByRole("region", { name: "Current slide" });
+		const subtitle = await within(current).findByText("Growth Desk, October 2026");
+		await pressBoxAt(subtitle, 0.8, userEvent);
+	},
+});
+
+/** A press in the blank part of the left column places the caret at the end of its last line. */
+export const PressingInTheLeftColumn = meta.story({
+	render: () => <DeckEditedLive />,
+	play: async ({ canvas, userEvent }) => {
+		const slides = await canvas.findByRole("navigation", { name: "Slides" });
+		await userEvent.click(
+			await within(slides).findByRole("button", { name: "Slide 4: Members and bots" }),
+		);
+		const current = canvas.getByRole("region", { name: "Current slide" });
+		const lastLine = await within(current).findByText("Present from any slide");
+		await pressBoxAt(lastLine, 0.5, userEvent);
+	},
+});
+
+async function pressBoxAt(
+	lastLine: HTMLElement,
+	heightFraction: number,
+	userEvent: Pick<ReturnType<typeof import("storybook/test").userEvent.setup>, "pointer">,
+) {
+	const box = lastLine.closest("[data-slide-box]");
+	if (!box) throw new Error("The text must be in a slide box");
+	box.scrollIntoView({ block: "center" });
+	const { left, top, width, height } = box.getBoundingClientRect();
+	const coords = { clientX: left + width / 2, clientY: top + height * heightFraction };
+	const target = document.elementFromPoint(coords.clientX, coords.clientY);
+	if (
+		!target ||
+		!box.contains(target) ||
+		coords.clientY <= lastLine.getBoundingClientRect().bottom
+	) {
+		throw new Error("The press must hit the box below its last line");
+	}
+
+	await userEvent.pointer({ keys: "[MouseLeft>]", target, coords });
+	try {
+		const selection = document.getSelection();
+		await expect(selection?.anchorNode?.parentElement).toBe(lastLine);
+		await expect(selection?.anchorOffset).toBe(lastLine.textContent.length);
+		await expect(selection?.isCollapsed).toBe(true);
+	} finally {
+		await userEvent.pointer({ keys: "[/MouseLeft]", target, coords });
+	}
+}
+
 /**
  * Presenting the deck: a slide at a time on black, as it reads now, with
  * the suggestion still waiting left out, and the arrow keys moving between
