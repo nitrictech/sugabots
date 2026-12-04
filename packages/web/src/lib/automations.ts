@@ -58,21 +58,22 @@ export function pollWhileAutomationsRun(
 		: false;
 }
 
-/** How many of a project's latest runs its sidebar lists among its chats. */
+/** How many of a project's open runs, and of its resolved ones, its sidebar lists among its chats. */
 const SIDEBAR_RUN_COUNT = 30;
 
 /**
- * The latest runs of a project's automations, newest first, read again while
- * one of them is queued or running.
+ * The runs of a project's automations whose chats are open, or resolved as
+ * `resolution` says, the latest to move first, read again while one of them
+ * is queued or running.
  */
-export function useProjectRuns(projectId: string) {
+export function useProjectRuns(projectId: string, resolution: "open" | "resolved") {
 	return useQuery({
-		queryKey: [AUTOMATIONS_KEY, "project-runs", projectId],
+		queryKey: [AUTOMATIONS_KEY, "project-runs", projectId, resolution],
 		queryFn: ({ signal }) =>
 			Effect.runPromise(
 				client.api.automations.projectRuns({
 					params: { projectId },
-					query: { limit: SIDEBAR_RUN_COUNT },
+					query: { limit: SIDEBAR_RUN_COUNT, resolution },
 				}),
 				{ signal },
 			),

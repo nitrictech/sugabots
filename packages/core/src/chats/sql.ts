@@ -348,6 +348,12 @@ export const automationRun = pgTable(
 		acceptedAt: stamp("accepted_at"),
 		startedAt: timestamp("started_at", { withTimezone: true }),
 		finishedAt: timestamp("finished_at", { withTimezone: true }),
+		/**
+		 * When somebody marked the run's chat resolved, as a project's chat is,
+		 * which moves it off the list until something new is posted in it or it
+		 * is reopened.
+		 */
+		resolvedAt: timestamp("resolved_at", { withTimezone: true }),
 		createdAt: stamp("created_at"),
 		updatedAt: updatedStamp("updated_at"),
 	},

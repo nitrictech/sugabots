@@ -1411,6 +1411,48 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 		).rejects.toMatchObject({ _tag: "InvalidCursor" });
 	});
 
+	it("lists a project's open runs apart from its resolved ones, the latest to move first", async () => {
+		const { automation } = await automations.create(
+			{ projectId: ownProjectId },
+			{ name: "Moving runs", instructions: "Handle it.", triggers: [{ kind: "webhook" }] },
+		);
+		const runOnce = () =>
+			automations.run({
+				projectId: ownProjectId,
+				automationId: automation.id,
+				requestId: crypto.randomUUID(),
+			});
+		const oldest = await runOnce();
+		const middle = await runOnce();
+		const newest = await runOnce();
+		const chats = asMember(call, memberId);
+		await chats.send({
+			chatId: oldest.chatId,
+			retryKey: crypto.randomUUID(),
+			message: "Why did this one stop?",
+		});
+		await chats.setResolved({ chatId: newest.chatId, resolved: true });
+
+		const firstOpen = await automations.listProjectRuns(
+			{ projectId: ownProjectId },
+			{ limit: 1, resolution: "open" },
+		);
+		if (!firstOpen.nextCursor) throw new Error("The open runs have no second page");
+		const secondOpen = await automations.listProjectRuns(
+			{ projectId: ownProjectId },
+			{ limit: 1, resolution: "open", cursor: firstOpen.nextCursor },
+		);
+		const resolved = await automations.listProjectRuns(
+			{ projectId: ownProjectId },
+			{ limit: 10, resolution: "resolved" },
+		);
+
+		expect(firstOpen.items.map(({ id }) => id)).toEqual([oldest.runId]);
+		expect(secondOpen.items.map(({ id }) => id)).toEqual([middle.runId]);
+		expect(secondOpen.nextCursor).toBeNull();
+		expect(resolved.items.map(({ id }) => id)).toEqual([newest.runId]);
+	});
+
 	it("lists the runs of every automation of a project, removed ones' included, newest first", async () => {
 		const runOnce = async (as: typeof automations, projectId: string, name: string) => {
 			const { automation } = await as.create(

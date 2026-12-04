@@ -171,7 +171,11 @@ function streamEventsFor(event: ChatEvent): PendingEvent[] {
 		],
 		ChatStarted: ({ workspaceId, chatId }) => [listedChatChanged(workspaceId, chatId)],
 		BriefedChatStarted: ({ workspaceId, chatId }) => [listedChatChanged(workspaceId, chatId)],
-		ChatResolvedChanged: ({ workspaceId, chatId }) => chatChanged(workspaceId, chatId),
+		// A run's chat is listed under its automation, whose runs are read again for it.
+		ChatResolvedChanged: ({ workspaceId, chatId, rootChatId }) =>
+			rootChatId
+				? [...chatChanged(workspaceId, chatId), nestedChatChanged(workspaceId, rootChatId, chatId)]
+				: chatChanged(workspaceId, chatId),
 		ProjectChatChanged: ({ workspaceId, chatId }) => chatChanged(workspaceId, chatId),
 		ChatCompacted: ({ workspaceId, chatId }) => chatChanged(workspaceId, chatId),
 		RunAccepted: ({ workspaceId, rootChatId, chatId }) => [

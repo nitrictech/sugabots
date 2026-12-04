@@ -4,10 +4,10 @@ import {
 	type RestrictableAutomation,
 	type RunPageQuery,
 } from "@sugabots/contracts";
-import { and, asc, desc, eq, isNull, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { type Executor, query } from "../../database/database.ts";
-import { automation, automationRun, placedChat } from "../../database/schema.ts";
+import { automation, automationRun, message, placedChat } from "../../database/schema.ts";
 import { earlierThan, encodeCursor, parseCursor } from "../cursor.ts";
 import { toAutomation, triggersOf } from "./automation.ts";
 import { latestRunOf, listStatusColumns, resultPosted, toListStatus, toRun } from "./execution.ts";
@@ -55,8 +55,8 @@ export const restrictableAutomations = (project: {
 	);
 
 /**
- * A page of the runs of every automation of the project, newest first,
- * removed automations' included.
+ * A page of the runs of every automation of the project, the latest to move
+ * first, removed automations' included.
  */
 export const projectRunsPage = (
 	workspaceId: string,
@@ -83,8 +83,9 @@ const listedRows = (db: Executor, which: SQL | undefined) => {
 };
 
 /**
- * A page of the runs `which` picks, by the run and its automation, newest first. A removed automation keeps
- * its runs, so they are listed as long as it was ever defined.
+ * A page of the runs `which` picks, by the run and its automation, open or
+ * resolved as `page.resolution` asks, the latest to move first. A removed
+ * automation keeps its runs, so they are listed as long as it was ever defined.
  */
 const runsPage = (which: SQL, page: RunPageQuery) =>
 	Effect.gen(function* () {
@@ -93,6 +94,7 @@ const runsPage = (which: SQL, page: RunPageQuery) =>
 			db
 				.select({
 					run: automationRun,
+					movedAt: runMovedAt,
 					rootChatId: placedChat.rootChatId,
 					posted: resultPosted(automationRun.id),
 				})
@@ -102,22 +104,35 @@ const runsPage = (which: SQL, page: RunPageQuery) =>
 				.where(
 					and(
 						which,
-						before ? earlierThan(automationRun.acceptedAt, automationRun.id, before) : undefined,
+						page.resolution === "open" ? isNull(automationRun.resolvedAt) : undefined,
+						page.resolution === "resolved" ? isNotNull(automationRun.resolvedAt) : undefined,
+						before ? earlierThan(runMovedAt, automationRun.id, before) : undefined,
 					),
 				)
-				.orderBy(desc(automationRun.acceptedAt), desc(automationRun.id))
+				.orderBy(desc(runMovedAt), desc(automationRun.id))
 				.limit(page.limit + 1),
 		);
 		const items = rows.slice(0, page.limit);
-		const oldest = items.at(-1)?.run;
+		const last = items.at(-1);
 		return {
 			items: items.map(({ run, rootChatId, posted }) => {
 				if (!rootChatId) throw new Error(`Automation run ${run.id} is in no chat`);
 				return toRun(run, rootChatId, posted);
 			}),
 			nextCursor:
-				rows.length > page.limit && oldest
-					? encodeCursor({ at: oldest.acceptedAt, id: oldest.id })
+				rows.length > page.limit && last
+					? encodeCursor({ at: last.movedAt, id: last.run.id })
 					: null,
 		};
 	});
+
+/**
+ * When a run last moved, as a chat's newest message orders it among chats:
+ * its chat's newest message with words in it, else when it was accepted, so
+ * a run somebody writes in comes back to the top.
+ */
+const runMovedAt = sql<Date>`coalesce(
+	(select max(${message.createdAt}) from ${message}
+		where ${message.chatId} = ${automationRun.chatId} and ${message.content} <> ''),
+	${automationRun.acceptedAt}
+)`.mapWith(automationRun.acceptedAt);

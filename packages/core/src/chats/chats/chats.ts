@@ -46,6 +46,7 @@ import type { ReachesProject } from "../../proofs/reaches-project.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { INTERVIEW_PROMPT } from "../../workspaces/bots/interview-prompt.ts";
 import { defaultProjectOf } from "../../workspaces/projects/project-reads.ts";
+import { AutomationStore } from "../automations/store.ts";
 import { ChatEvents } from "../chat-events.ts";
 import { ChatEvent } from "../events.ts";
 import { FloorControl } from "../floor/floor-control.ts";
@@ -155,8 +156,9 @@ export interface Interface {
 		| UnsentAttachmentsNotFound
 	>;
 	/**
-	 * Marks the project's chat `reach` is about resolved, or reopens it. An
-	 * automation's feed is never resolved, so it is hidden from this.
+	 * Marks the project's chat or run's chat `reach` is about resolved, or
+	 * reopens it. An automation's feed is never resolved, so it is hidden from
+	 * this.
 	 */
 	readonly setResolved: <P, C, X>(
 		reach: ReachesChat<P, C>,
@@ -199,6 +201,13 @@ export const make = Effect.gen(function* () {
 	const live = yield* LiveDocuments.Service;
 	const turns = yield* Turns.Service;
 	const ids = yield* Ids.Service;
+	const automations = yield* AutomationStore.Service;
+
+	/** Marks the project's chat or run's chat `chat` resolved, or reopens it, in the store that keeps it. */
+	const setChatResolved = (chat: PlacedChatRow, resolved: boolean) =>
+		chat.kind === "run"
+			? automations.setResolved(chat.id, resolved)
+			: chats.setResolved(chat, resolved);
 
 	/** The bot `botId`, when `memberId` made it and it is still due its interview: it has no chats. */
 	const dueInterview = (botId: string, memberId: string) =>
@@ -306,7 +315,7 @@ export const make = Effect.gen(function* () {
 				ChatEvent.MessagePosted({ chatId: chat.id, workspaceId: chat.workspaceId, message }),
 			]);
 			// Something new in a resolved chat is not left where nobody looks.
-			yield* chats.setResolved(chat, false);
+			yield* setChatResolved(chat, false);
 			// Given once the message is known to be new, so sending it again
 			// still returns it; a refusal rolls the post back.
 			yield* floor.giveFloor(
@@ -516,8 +525,8 @@ export const make = Effect.gen(function* () {
 					Effect.gen(function* () {
 						const principal = approved.principal.value;
 						yield* holdTurnOf(principal);
-						const chat = yield* reachedChatOfKind(reach, ["project_chat"]);
-						yield* chats.setResolved(chat, approved.input.resolved);
+						const chat = yield* reachedChatOfKind(reach, ["project_chat", "run"]);
+						yield* setChatResolved(chat, approved.input.resolved);
 					}),
 				),
 			),
@@ -551,7 +560,7 @@ export const layerNoDeps = processLayer(Layer.effect(Service, make));
  * `ChatServices.layer` composes with the events they emit.
  */
 export const layer = layerNoDeps.pipe(
-	Layer.provide(Layer.merge(ChatStore.layer, LiveDocuments.layer)),
+	Layer.provide([ChatStore.layer, LiveDocuments.layer, AutomationStore.layer]),
 );
 
 /** The member `memberId` as the author of their messages. */

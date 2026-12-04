@@ -1,11 +1,12 @@
 import { COMPUTER_OPENSANDBOX_DEFAULT_SIZE, type RunState } from "@sugabots/contracts";
+import { eq } from "drizzle-orm";
 import { Effect, Layer, Redacted } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { seedMessage } from "../authentication/seed.test-support.ts";
 import { askerColumns } from "../authentication/turn-facts.ts";
 import { anAutomationAdmin } from "../chats/automations/testing.ts";
 import { seedChat } from "../chats/seed.test-support.ts";
-import { automation, message, type TurnStatus, turn } from "../database/schema.ts";
+import { automation, automationRun, message, type TurnStatus, turn } from "../database/schema.ts";
 import { closeDatabase, onDatabase, runOnPostgres } from "../database/testing.ts";
 import { Ids } from "../ids/ids.ts";
 import { defaultProjectOf } from "../workspaces/projects/project-reads.ts";
@@ -200,6 +201,25 @@ describe.skipIf(!env.DATABASE_URL)("what may be cleared from a computer, against
 			...BOT_CACHES.map((cache) => ({ botId, cache, reason: "bot_cache" })),
 			{ chatId: olderResolved, reason: "chat_resolved" },
 			{ chatId: newerResolved, reason: "chat_resolved" },
+		]);
+	});
+
+	it("clears a run members replied in once it is resolved, with the resolved chats", async () => {
+		const resolvedChat = await aChat(true, at(120));
+		const repliedTo = await anAutomationRun("completed", at(60));
+		await seedMessage(repliedTo, { member: memberId });
+		await onDatabase((db) =>
+			db
+				.update(automationRun)
+				.set({ resolvedAt: at(30) })
+				.where(eq(automationRun.chatId, repliedTo)),
+		);
+
+		const order = await clearable({ chatIds: [repliedTo, resolvedChat], botIds: [] });
+
+		expect(order).toEqual([
+			{ chatId: resolvedChat, reason: "chat_resolved" },
+			{ chatId: repliedTo, reason: "chat_resolved" },
 		]);
 	});
 

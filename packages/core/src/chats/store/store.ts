@@ -92,8 +92,8 @@ export interface Interface {
 	) => Effect.Effect<schema.PlacedChatRow>;
 	/**
 	 * Marks the project's chat `chat` resolved, or reopens it, and announces it
-	 * when that changed it. Only a project's chat is ever resolved, so any
-	 * other chat is left as it is.
+	 * when that changed it. Any other chat is left as it is: a run's is marked
+	 * by `AutomationStore`, which keeps runs.
 	 */
 	readonly setResolved: (
 		chat: Pick<schema.PlacedChatRow, "id" | "workspaceId">,
