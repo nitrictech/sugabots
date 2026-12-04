@@ -70,6 +70,11 @@ export interface ProviderDialect {
 	 * OpenAI-compatible one.
 	 */
 	requestRoot?(baseUrl: string): string;
+	/**
+	 * The id a request names the model by, given the id the listing gave it;
+	 * the listed id itself when absent. The model's price is looked up by it.
+	 */
+	requestModelId?(modelId: string): string;
 	/** Where the listing is, under the discovery root. */
 	listingUrl(root: string): string;
 	/** How the provider wants the key presented. */
