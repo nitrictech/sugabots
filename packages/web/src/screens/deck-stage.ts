@@ -4,7 +4,7 @@ import type { BoxAttributes, BoxRole } from "@sugabots/contracts/slide-box";
 import type { Frame } from "@sugabots/contracts/slide-geometry";
 import { Extension } from "@tiptap/core";
 import type { Node } from "@tiptap/pm/model";
-import { type EditorState, Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
+import { type EditorState, Plugin, PluginKey, Selection, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import {
 	type BoxPos,
@@ -92,6 +92,7 @@ export function deckStage({
 				boxPreview,
 				new Plugin<Stage>({
 					key: stageKey,
+					view: correctBoxWhitespaceHits,
 					state: {
 						init: (_config, state) => stageOf(state),
 						apply(transaction, stage, _before, state) {
@@ -111,6 +112,50 @@ export function deckStage({
 			];
 		},
 	});
+}
+
+/**
+ * Keeps the caret in the slide box under the pointer. A box is taller than its
+ * text, so a press in its empty space resolves to the box's boundary, and a
+ * selection there moves forward into the next box or the speaker notes.
+ * ProseMirror selects on press and while dragging from the view's own
+ * `posAtCoords`, with no prop to adjust it, so this wraps that method to
+ * answer the nearest text position inside the box: its last line's end when
+ * the press is below the text, its first line's start when above.
+ */
+function correctBoxWhitespaceHits(view: EditorView) {
+	const original = view.posAtCoords;
+	view.posAtCoords = (coords) => {
+		const hit = original.call(view, coords);
+		if (!hit || hit.inside < 0 || !view.editable) return hit;
+
+		const { doc } = view.state;
+		if (doc.resolve(hit.pos).parent.inlineContent) return hit;
+
+		const $inside = doc.resolve(hit.inside);
+		if ($inside.nodeAfter?.isAtom) return hit;
+		let depth = $inside.depth;
+		while (depth > 0 && $inside.node(depth).type.name !== SLIDE_BOX) depth--;
+		const box = depth ? $inside.node(depth) : $inside.nodeAfter;
+		if (box?.type.name !== SLIDE_BOX) return hit;
+
+		const start = depth ? $inside.start(depth) : hit.inside + 1;
+		const end = start + box.content.size;
+		const $position = doc.resolve(Math.max(start, Math.min(hit.pos, end)));
+		for (const direction of [-1, 1]) {
+			const selection = Selection.findFrom($position, direction, true);
+			if (selection && selection.from >= start && selection.to <= end) {
+				return { ...hit, pos: selection.head };
+			}
+		}
+		return hit;
+	};
+
+	return {
+		destroy: () => {
+			view.posAtCoords = original;
+		},
+	};
 }
 
 function decorationsInView(
