@@ -5,10 +5,11 @@ import { workspaceSearchQuerySchema } from "./workspace-search.ts";
 describe("workspaceSearchQuerySchema", () => {
 	const decode = Schema.decodeUnknownResult(workspaceSearchQuerySchema);
 
-	it("takes what was typed, trimmed", () => {
-		expect(Schema.decodeUnknownSync(workspaceSearchQuerySchema)("  launch plan ")).toBe(
-			"launch plan",
-		);
+	it("counts characters without the spaces at either end", () => {
+		expect(decode("  a ")._tag).toBe("Failure");
+		expect(decode(" an ")._tag).toBe("Success");
+		expect(decode(` ${"a".repeat(200)} `)._tag).toBe("Success");
+		expect(decode("a".repeat(201))._tag).toBe("Failure");
 	});
 
 	it("refuses a NUL, which the database can't search for", () => {

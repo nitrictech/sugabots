@@ -35,6 +35,7 @@ import { removeMembership } from "./remove-membership.ts";
 import { rename } from "./rename.ts";
 import { resetReferralLink } from "./reset-referral-link.ts";
 import { search } from "./search.ts";
+import { searchInChat } from "./search-in-chat.ts";
 import { timeZone } from "./time-zone.ts";
 import { update } from "./update.ts";
 import { usageMonth } from "./usage-month.ts";
@@ -43,6 +44,7 @@ import { workspaceAccess } from "./workspace-access.ts";
 export const workspaceOperations = {
 	"workspaces.guide": guide,
 	"workspaces.search": search,
+	"workspaces.searchInChat": searchInChat,
 	"workspaces.list": list,
 	"workspaces.create": create,
 	"workspaces.update": update,

@@ -9,7 +9,7 @@ export const search = defineOperation(workspaceContracts["workspaces.search"], (
 	Effect.gen(function* () {
 		const searches = yield* WorkspaceSearch.Service;
 		return yield* readingWorkspace(principal, input.workspace, (canRead) =>
-			searches.search(proveReachSet(canRead.inWorkspace), input.query),
+			searches.search(proveReachSet(canRead.inWorkspace), input.query, WorkspaceSearch.forMembers),
 		);
 	}),
 );

@@ -467,6 +467,7 @@ const rows: {
 		input: ({ a }) => ({ workspace: a.workspace, query: "chat" }),
 		outcomes: readsA,
 	},
+	"workspaces.searchInChat": { input: () => ({ query: "chat" }), outcomes: inItsTurn },
 	"workspaces.memberships": { input: inA, outcomes: readsA },
 	"workspaces.invitations": { input: inA, outcomes: readsA },
 	"system.workspaceAccess": { input: inA, outcomes: readsA },
