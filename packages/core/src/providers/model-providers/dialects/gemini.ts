@@ -14,6 +14,7 @@ export const geminiModelId = (modelId: string) => modelId.replace(/^models\//, "
 export const gemini: ProviderDialect = {
 	...openaiCompatible,
 	requestRoot: (baseUrl) => baseUrl.replace(/\/openai$/, ""),
+	requestModelId: geminiModelId,
 	// The native API reports context overflow in its own words.
 	recognizeFailure: ({ message }) =>
 		/input token count .* exceeds the maximum/i.test(message ?? "")
