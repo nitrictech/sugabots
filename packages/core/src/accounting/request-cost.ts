@@ -38,7 +38,8 @@ export function requestCost(
 	const reported = builtIn?.id === "openrouter" ? openRouterReportedCost(usage) : undefined;
 	if (reported !== undefined) return { usd: reported, source: "provider-reported" };
 
-	const published = registry.cost(dialectFor(provider).requestModelId?.(model) ?? model, provider);
+	const requestedModelId = dialectFor(provider).requestModelId?.(model) ?? model;
+	const published = registry.cost(requestedModelId, provider);
 	if (!published) return undefined;
 	const estimate = estimateCost(usageFromAiSdk(usage), ratesFromModelsDev(published));
 	return estimate._tag === "Priced" ? { usd: estimate.usd, source: registry.version } : undefined;
