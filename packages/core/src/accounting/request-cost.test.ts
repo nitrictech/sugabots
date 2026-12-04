@@ -1,6 +1,6 @@
 import type { LanguageModelUsage } from "ai";
 import { describe, expect, it } from "vitest";
-import type { ProviderIdentity } from "../providers/model-providers/dialects/index.ts";
+import { modelsDev, type ProviderIdentity } from "../providers/model-providers/dialects/index.ts";
 import { requestCost } from "./request-cost.ts";
 
 const usage = (raw?: LanguageModelUsage["raw"]): LanguageModelUsage => ({
@@ -67,5 +67,17 @@ describe("requestCost", () => {
 		expect(requestCost(provider("openrouter"), "priced", usage(), registry)?.source).toBe(
 			"models.dev@test",
 		);
+	});
+
+	it("prices a Gemini model by the id it is requested with, not the id Gemini lists", () => {
+		const gemini = {
+			builtIn: "gemini",
+			baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+			apiFormat: "openai",
+			signedIn: false,
+		} as const;
+		const listed = requestCost(gemini, "models/gemini-2.5-flash", usage(), modelsDev);
+		expect(listed?.usd).toBeCloseTo(0.3 + 0.25);
+		expect(requestCost(gemini, "gemini-2.5-flash", usage(), modelsDev)).toEqual(listed);
 	});
 });

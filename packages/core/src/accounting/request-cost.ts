@@ -7,9 +7,10 @@ import {
 } from "@sugabots/accounting";
 import { providerBuiltIn } from "@sugabots/contracts";
 import type { LanguageModelUsage } from "ai";
-import type {
-	ModelRegistry,
-	ProviderIdentity,
+import {
+	dialectFor,
+	type ModelRegistry,
+	type ProviderIdentity,
 } from "../providers/model-providers/dialects/index.ts";
 import type { ModelRequests } from "./model-requests.ts";
 
@@ -37,7 +38,7 @@ export function requestCost(
 	const reported = builtIn?.id === "openrouter" ? openRouterReportedCost(usage) : undefined;
 	if (reported !== undefined) return { usd: reported, source: "provider-reported" };
 
-	const published = registry.cost(model, provider);
+	const published = registry.cost(dialectFor(provider).requestModelId?.(model) ?? model, provider);
 	if (!published) return undefined;
 	const estimate = estimateCost(usageFromAiSdk(usage), ratesFromModelsDev(published));
 	return estimate._tag === "Priced" ? { usd: estimate.usd, source: registry.version } : undefined;
