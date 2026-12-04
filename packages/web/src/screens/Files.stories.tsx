@@ -396,6 +396,32 @@ export const DocumentEditedLive = meta.story({
 	},
 });
 
+/** The full-screen toggle leaves full screen as it entered it, bringing back the file chat if it was open. */
+export const ExitFullScreen = meta.story({
+	globals: { viewport: { value: "ipad11p" } },
+	render: () => <EditedLive />,
+	play: async ({ canvas, userEvent }) => {
+		const chatButton = await canvas.findByRole("button", { name: "Chat" });
+		const fullScreen = canvas.getByRole("button", { name: "Full screen" });
+		const fileChat = { name: "File chat" };
+
+		await userEvent.click(fullScreen);
+		await expect(fullScreen).toHaveAccessibleName("Exit full screen");
+		await userEvent.click(fullScreen);
+		await expect(fullScreen).toHaveAccessibleName("Full screen");
+		await expect(chatButton).toBeVisible();
+		await expect(canvas.queryByRole("complementary", fileChat)).toBeNull();
+
+		await userEvent.click(chatButton);
+		await expect(canvas.getByRole("complementary", fileChat)).toBeVisible();
+		await userEvent.click(fullScreen);
+		await expect(canvas.queryByRole("complementary", fileChat)).toBeNull();
+		await expect(fullScreen).toHaveAccessibleName("Exit full screen");
+		await userEvent.click(fullScreen);
+		await expect(canvas.getByRole("complementary", fileChat)).toBeVisible();
+	},
+});
+
 /** A member picks a brief for a new file chat and writes the instruction that will start the chat. */
 export const FirstEditWithAnAttachment = meta.story({
 	render: () => (
