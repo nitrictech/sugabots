@@ -475,10 +475,10 @@ export function ChatComposer({
 				)}
 			</div>
 			<div className="flex items-start gap-3 px-1 pt-1.5 text-xs empty:hidden">
-				<div aria-live="polite" className="min-w-0 flex-1 text-destructive-text empty:hidden">
+				<div aria-live="polite" className="min-w-0 text-destructive-text empty:hidden">
 					{error}
 				</div>
-				{!error && status && <div className="min-w-0 flex-1 text-muted-foreground">{status}</div>}
+				{!error && status && <div className="min-w-0 text-muted-foreground">{status}</div>}
 				{held ? (
 					<HeldNote>{held}</HeldNote>
 				) : (
@@ -495,7 +495,7 @@ export function ChatComposer({
  */
 function SendNote({ children }: { children: ReactNode }) {
 	return (
-		<span className="ml-auto min-w-0 truncate text-subtle-foreground text-xs max-md:hidden [@media(hover:none)]:hidden">
+		<span className="min-w-0 flex-1 truncate text-right text-subtle-foreground text-xs max-md:hidden [@media(hover:none)]:hidden">
 			{children}
 		</span>
 	);
