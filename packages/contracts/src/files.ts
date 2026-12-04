@@ -75,25 +75,37 @@ export const fileContentSchema = Schema.String.check(
 	Schema.isMaxLength(MAX_FILE_CONTENT_CHARACTERS),
 );
 
-/**
- * The kinds of image a document or deck keeps to show in it: those every
- * browser draws, and none that can carry script, as SVG can.
- */
-export const fileImageTypeSchema = Schema.Literals([
-	"image/png",
-	"image/jpeg",
-	"image/gif",
-	"image/webp",
-]);
+/** The raster media types both documents and decks keep. */
+export const RASTER_IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
+export type RasterImageType = (typeof RASTER_IMAGE_TYPES)[number];
+export const SVG_TYPE = "image/svg+xml";
+/** The image media types a deck keeps, including SVG for static artwork. */
+export const DECK_IMAGE_TYPES = [...RASTER_IMAGE_TYPES, SVG_TYPE] as const;
+/** Accepts a media type for an image that at least one kind of live file keeps. */
+export const fileImageTypeSchema = Schema.Literals(DECK_IMAGE_TYPES);
 export type FileImageType = typeof fileImageTypeSchema.Type;
 
 /**
- * Which of the kinds a document keeps `bytes` are an image of, told by the
- * signature each kind's files start with, or `undefined` when they start as
- * none of them. What a file is called or said to be doesn't change what its
- * bytes are, and a browser draws an image by its bytes.
+ * imageTypeOf recognizes a raster image by the signature its bytes start with.
+ * For SVG it recognizes the root element name `svg` in UTF-8 XML and leaves
+ * the element's contents unchecked. It returns `undefined` if neither
+ * matches. Only a deck keeps SVG.
  */
 export function imageTypeOf(bytes: Uint8Array): FileImageType | undefined {
+	const raster = rasterImageTypeOf(bytes);
+	if (raster) return raster;
+	if (!/^[\t\n\r <]/.test(UTF8.decode(bytes.subarray(0, 4)))) return undefined;
+	const xml = UTF8.decode(bytes);
+	const prologue = /(?:[\t\n\r ]+|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!DOCTYPE\s+[^<>]*>)/y;
+	let root = 0;
+	while (prologue.exec(xml)) root = prologue.lastIndex;
+	return /^<(?:[^\s<>/:]+:)?svg[\t\n\r />]/.test(xml.slice(root)) ? SVG_TYPE : undefined;
+}
+
+const UTF8 = new TextDecoder();
+
+/** Returns the raster media type whose signature matches the start of `bytes`, or `undefined` if none matches. */
+export function rasterImageTypeOf(bytes: Uint8Array): RasterImageType | undefined {
 	return IMAGE_SIGNATURES.find(({ parts }) =>
 		parts.every(({ at, signature }) =>
 			signature.every((byte, index) => bytes[at + index] === byte),
@@ -106,7 +118,7 @@ export function imageTypeOf(bytes: Uint8Array): FileImageType | undefined {
  * two parts, as its container writes the file's size between them.
  */
 const IMAGE_SIGNATURES: readonly {
-	type: FileImageType;
+	type: RasterImageType;
 	parts: readonly { at: number; signature: readonly number[] }[];
 }[] = [
 	{ type: "image/png", parts: [{ at: 0, signature: [0x89, ...ascii("PNG\r\n"), 0x1a, 0x0a] }] },

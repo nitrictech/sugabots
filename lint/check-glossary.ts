@@ -48,10 +48,11 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 	{
 		word: "channel",
 		// Others' channels: Slack's `@channel`, which a member writes to mention
-		// everyone in a chat, the Postgres notification channel, and Node's
-		// diagnostics channels.
+		// everyone in a chat, the Postgres notification channel, Node's
+		// diagnostics channels, and the colour channels SVG's displacement map
+		// filter reads.
 		otherMeanings:
-			/@channel|"here", "channel"|handle: "channel"|name: "Channel"|\[\["channel", "reviewer"\]\]|`here` or `channel`|"here and channel"|NOTIFY_CHANNEL|notification channel|diagnostics_channel|diagnosticsChannel|diagnostics channel/g,
+			/@channel|"here", "channel"|handle: "channel"|name: "Channel"|\[\["channel", "reviewer"\]\]|`here` or `channel`|"here and channel"|NOTIFY_CHANNEL|notification channel|diagnostics_channel|diagnosticsChannel|diagnostics channel|[xy]ChannelSelector/g,
 		keptIn: [
 			// A colour's red, green and blue channels.
 			/^docker\/computer\/sugabots-desktop-look$/,

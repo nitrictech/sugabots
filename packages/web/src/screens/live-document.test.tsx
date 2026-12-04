@@ -691,6 +691,7 @@ describe("the live document stage", () => {
 		try {
 			await choosePowerPoint();
 			const notice = await screen.findByRole("alert");
+			expect(notice.textContent).toContain("PowerPoint export failed");
 			expect(notice.textContent).toContain(message);
 			expect(click).not.toHaveBeenCalled();
 		} finally {
@@ -757,6 +758,16 @@ describe("the live document stage", () => {
 
 	it("tells the member why a deck whose every slide is skipped has no PDF, and saves one once a slide is presented again", async () => {
 		const fileId = "0199a3a0-0000-7000-8000-0000000000d7";
+		const message =
+			"The export couldn't draw a picture on slide 2. Try again or replace the picture with a PNG.";
+		const send = vi
+			.fn<typeof fetch>()
+			.mockResolvedValueOnce(Response.json({ _tag: "Conflict", message }, { status: 409 }))
+			.mockResolvedValueOnce(
+				new Response("rendered deck", { headers: { "content-type": "application/pdf" } }),
+			);
+		const downloads = createClient({ baseUrl: origin, fetch: send }).api.liveFiles;
+		vi.spyOn(client.api.liveFiles, "downloadPdf").mockImplementation(downloads.downloadPdf);
 		openStage(fileId, { kind: "slides" });
 		const strip = within(await screen.findByRole("navigation", { name: "Slides" }));
 		async function chooseSlideAction(number: number, name: "Skip slide" | "Unskip slide") {
@@ -773,22 +784,22 @@ describe("the live document stage", () => {
 		await waitFor(() =>
 			expect(strip.getAllByRole("button", { name: /, skipped when presenting: / })).toHaveLength(2),
 		);
-		const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
-		try {
+		await savePdf();
+
+		expect(await screen.findByText("Every slide is skipped", { selector: "h2" })).toBeDefined();
+		expect(send).not.toHaveBeenCalled();
+
+		await chooseSlideAction(2, "Unskip slide");
+		await savePdf();
+		const notice = await screen.findByRole("alert");
+		expect(notice.textContent).toContain("PDF export failed");
+		expect(notice.textContent).toContain(message);
+
+		const saved = await downloadedFrom(async (clicked) => {
 			await savePdf();
-
-			expect(await screen.findByText("Every slide is skipped", { selector: "h2" })).toBeDefined();
-			expect(click).not.toHaveBeenCalled();
-
-			await chooseSlideAction(2, "Unskip slide");
-			await savePdf();
-
-			expect(click).toHaveBeenCalledTimes(1);
-			const link = click.mock.contexts[0] as HTMLAnchorElement | undefined;
-			expect(link?.href).toBe(`${origin}/api/files/${fileId}/pdf`);
-		} finally {
-			click.mockRestore();
-		}
+			await clicked;
+		});
+		expect(saved).toEqual({ name: `${file.title}.pdf`, text: "rendered deck" });
 	});
 
 	it("says to reload in place of exporting a document holding a block it cannot read", async () => {
@@ -2836,18 +2847,24 @@ describe("importing a Word file", () => {
 		);
 	});
 
-	it("says so when it leaves out an image of a kind the document doesn't show", async () => {
-		const fileId = "0199a3a0-0000-7000-8000-000000000006";
-		const editor = await editing(fileId);
+	it.each([
+		{ image: "bmp", fileId: "0199a3a0-0000-7000-8000-000000000006" },
+		// A deck keeps an SVG, but a document doesn't.
+		{ image: "svg", fileId: "0199a3a0-0000-7000-8000-00000000000f" },
+	] as const)(
+		"says so when it leaves out an image of a kind the document doesn't show: $image",
+		async ({ image, fileId }) => {
+			const editor = await editing(fileId);
 
-		const file = await wordImportTestFile({ image: "bmp" });
-		await editor.importWord(file);
+			const file = await wordImportTestFile({ image });
+			await editor.importWord(file);
 
-		expect(screen.getByRole("heading", { level: 1, name: "Word import test" })).toBeDefined();
-		expect(screen.queryByRole("img", { name: "A plain blue rectangle" })).toBeNull();
-		const warning = await screen.findByRole("dialog", { name: `Imported ${file.name}` });
-		expect(warning.textContent).toContain("1 image in the Word file was left out.");
-	});
+			expect(screen.getByRole("heading", { level: 1, name: "Word import test" })).toBeDefined();
+			expect(screen.queryByRole("img", { name: "A plain blue rectangle" })).toBeNull();
+			const warning = await screen.findByRole("dialog", { name: `Imported ${file.name}` });
+			expect(warning.textContent).toContain("1 image in the Word file was left out.");
+		},
+	);
 
 	it("keeps an image as the kind its bytes are, whatever the file says it is", async () => {
 		const fileId = "0199a3a0-0000-7000-8000-000000000008";

@@ -12,12 +12,13 @@ import {
 	FileExportBusy,
 	type LiveDocumentUnreadable,
 	type PowerPointTablesTooLarge,
+	SlidePictureExportFailed,
 	WordExportFailed,
 } from "@sugabots/contracts/errors/files";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import type { FileImageIds } from "@sugabots/contracts/http";
 import { liveDocumentKind } from "@sugabots/contracts/live-document-text";
-import { presentedDeckOf } from "@sugabots/contracts/live-slides";
+import { isSkipped, presentedDeckOf } from "@sugabots/contracts/live-slides";
 import type { Node } from "@tiptap/pm/model";
 import { Context, Effect, Layer, Option, Schema, Semaphore, Stream } from "effect";
 import { move, Piscina, transferableSymbol, valueSymbol } from "piscina";
@@ -32,7 +33,8 @@ import {
 	EXPORT_FORMATS,
 	type ExportImage,
 	type ExportInput,
-	NATIVE_PDF_IMAGE_TYPES,
+	type ExportPictureFailure,
+	SLIDE_PDF_IMAGE_TYPES,
 } from "./render-input.ts";
 import { ownImagesIn } from "./slide-design.ts";
 
@@ -85,7 +87,7 @@ export const make = Effect.gen(function* () {
 	const workers = yield* Effect.acquireRelease(
 		Effect.sync(
 			() =>
-				new Piscina<ReturnType<typeof move>, Uint8Array>({
+				new Piscina<ReturnType<typeof move>, Uint8Array | ExportPictureFailure>({
 					filename: new URL("./render-worker.ts", import.meta.url).href,
 					minThreads: 0,
 					maxThreads: 1,
@@ -128,18 +130,17 @@ export const make = Effect.gen(function* () {
 
 	/**
 	 * What the export of the file `reach` is about is made from, its images
-	 * read: the file as members see it now, as much of it as `drawnOf` keeps.
+	 * read: `document`, as much of the file as the export draws.
 	 */
-	const prepare = <P, F, E>(
+	const prepare = <P, F>(
 		reach: ReachesFile<P, F>,
 		file: Pick<WrittenFile, "id" | "title">,
 		extension: ExportInput["format"],
-		drawnOf: (document: Node) => Effect.Effect<Node, E>,
+		document: Node,
 	) =>
 		Effect.gen(function* () {
-			const document = yield* Effect.flatMap(live.documentAsShown(reach), drawnOf);
 			const kind = liveDocumentKind(document);
-			const kinds = extension === "pdf" && kind === "slides" ? NATIVE_PDF_IMAGE_TYPES : undefined;
+			const kinds = extension === "pdf" && kind === "slides" ? SLIDE_PDF_IMAGE_TYPES : undefined;
 			const kept = new Map<string, ExportImage>();
 			const read = keptImage(reach);
 			for (const [, ids] of ownImagesIn(document, { fileId: file.id })) {
@@ -167,18 +168,27 @@ export const make = Effect.gen(function* () {
 			if (!format.kinds.some((kind) => kind === shown.kind))
 				return yield* new ResourceHidden({ resource: "file" });
 			const file = { id: shown.id, title: shown.title };
-			const rendered = yield* prepare(reach, file, extension, drawnOf).pipe(
-				Effect.flatMap((input) => {
-					const task = move({
-						[valueSymbol]: input,
-						[transferableSymbol]: [...input.images.values()].map((image) => image.bytes.buffer),
-					});
-					return Effect.tryPromise((signal) => workers.run(task, { signal })).pipe(
-						Effect.catch((error) => renderFailure(error.cause)),
-					);
-				}),
-				slots.withPermitsIfAvailable(1),
-			);
+			const rendered = yield* Effect.gen(function* () {
+				const document = yield* live.documentAsShown(reach);
+				const drawn = yield* drawnOf(document);
+				const input = yield* prepare(reach, file, extension, drawn);
+				const task = move({
+					[valueSymbol]: input,
+					[transferableSymbol]: [...input.images.values()].map((image) => image.bytes.buffer),
+				});
+				const result = yield* Effect.tryPromise((signal) => workers.run(task, { signal })).pipe(
+					Effect.catch((error) => renderFailure(error.cause)),
+				);
+				if (!("_tag" in result)) return result;
+				const editorSlideNumbers =
+					drawn.childCount === document.childCount
+						? undefined
+						: document.children.flatMap((slide, index) => (isSkipped(slide) ? [] : [index + 1]));
+				return yield* new SlidePictureExportFailed({
+					description: result.description,
+					slideNumber: editorSlideNumbers?.[result.slideNumber - 1] ?? result.slideNumber,
+				});
+			}).pipe(slots.withPermitsIfAvailable(1));
 			if (Option.isNone(rendered)) return yield* new FileExportBusy({});
 			return {
 				name: `${shown.title}.${extension}`,
@@ -196,7 +206,12 @@ export const make = Effect.gen(function* () {
 					"docx",
 					(cause) => Effect.fail(new WordExportFailed({ cause })),
 					Effect.succeed,
-				).pipe(Effect.catchTag("DeckHtmlUnreadable", Effect.die)),
+				).pipe(
+					Effect.catchTags({
+						DeckHtmlUnreadable: Effect.die,
+						SlidePictureExportFailed: Effect.die,
+					}),
+				),
 			),
 		powerPoint: (reach) =>
 			operation(
@@ -224,6 +239,7 @@ type DownloadRefusal =
 	| ResourceHidden
 	| LiveDocumentUnreadable
 	| DeckHtmlUnreadable
+	| SlidePictureExportFailed
 	| FileExportBusy;
 
 /** A file made to save: the file's title with its format's extension, its media type and its bytes. */

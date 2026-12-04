@@ -21,6 +21,8 @@ import {
 	keptImages,
 	listHtml,
 	slideHtml,
+	svgImage,
+	twoSquares,
 } from "./slides.test-support.ts";
 
 /*
@@ -32,12 +34,16 @@ import {
 /** The app's fonts, read once for every PDF here, as the process reads them once for every deck. */
 const FONTS = appFonts();
 
-/** The PDF of `content`, made at the start of 1970 by the test clock. */
+/**
+ * The PDF of `content`, made at the start of 1970 by the test clock, given
+ * those of `images` of the kinds it asks for, as a download reads them.
+ */
 const pdfOfContent = (content: Node, images = keptImages) =>
 	Effect.runPromise(
-		pdfFileOf(FONTS, FILE, content, (image) =>
-			Effect.succeed(images.get(fileImageAddress(image))),
-		).pipe(Effect.provide(TestClock.layer())),
+		pdfFileOf(FONTS, FILE, content, (ids, kinds) => {
+			const image = images.get(fileImageAddress(ids));
+			return Effect.succeed(image && (kinds?.has(image.contentType) ?? true) ? image : undefined);
+		}).pipe(Effect.provide(TestClock.layer())),
 	);
 
 /** The PDF of the deck `html` reads as, made at the start of 1970 by the test clock. */
@@ -109,7 +115,7 @@ const rgbaPng = (width: number, height: number) =>
 
 /** What a reader reads of each page of `file`. */
 async function pagesOf(file: Uint8Array) {
-	const document = await getDocumentProxy(file.slice());
+	const document = await getDocumentProxy(Uint8Array.from(file));
 	const { OPS } = await getResolvedPDFJS();
 	return Promise.all(
 		Array.from({ length: document.numPages }, async (_, index) => {
@@ -160,6 +166,63 @@ async function pagesOf(file: Uint8Array) {
 			};
 		}),
 	);
+}
+
+/** A 2D transform, as PDF writes one: `[a, b, c, d, e, f]`. */
+type Transform = readonly number[];
+
+/** `first`, then `then`, as one transform. */
+const followedBy = ([a = 1, b = 0, c = 0, d = 1, e = 0, f = 0]: Transform, then: Transform) => {
+	const [A = 1, B = 0, C = 0, D = 1, E = 0, F = 0] = then;
+	return [
+		a * A + b * C,
+		a * B + b * D,
+		c * A + d * C,
+		c * B + d * D,
+		e * A + f * C + E,
+		e * B + f * D + F,
+	];
+};
+
+/** What a reader draws of each image on page `number` of `file`: its pixels, and its size on the page, in points. */
+async function imagesOn(file: Uint8Array, number: number) {
+	const document = await getDocumentProxy(Uint8Array.from(file));
+	const { OPS } = await getResolvedPDFJS();
+	const page = await document.getPage(number);
+	const { fnArray, argsArray } = await page.getOperatorList();
+	const saved: Transform[] = [];
+	let transform: Transform = [1, 0, 0, 1, 0, 0];
+	const drawn: Promise<{ width: number; height: number; pixels: Pixels }>[] = [];
+	fnArray.forEach((operator, at) => {
+		const args = argsArray[at];
+		if (operator === OPS.save) saved.push(transform);
+		if (operator === OPS.restore) transform = saved.pop() ?? transform;
+		if (operator === OPS.transform) transform = followedBy(args, transform);
+		if (operator !== OPS.paintImageXObject) return;
+		const [a = 0, b = 0, c = 0, d = 0] = transform;
+		const id: string = args[0];
+		const objects = id.startsWith("g_") ? page.commonObjs : page.objs;
+		// A reader unpacks an image apart from listing what the page draws, and calls back once it has.
+		const pixels = new Promise<Pixels>((resolve) => objects.get(id, resolve));
+		drawn.push(
+			pixels.then((pixels) => ({ width: Math.hypot(a, b), height: Math.hypot(c, d), pixels })),
+		);
+	});
+	return Promise.all(drawn);
+}
+
+/** An image's pixels as a reader unpacks them, each `data.length / (width * height)` bytes. */
+interface Pixels {
+	width: number;
+	height: number;
+	data: Uint8ClampedArray;
+}
+
+/** The colour at a point `across` and `down` `pixels`, as fractions of their width and height, as `#rrggbb`. */
+function colourIn({ width, height, data }: Pixels, across: number, down: number) {
+	const bytesPerPixel = data.length / (width * height);
+	const at = (Math.floor(height * down) * width + Math.floor(width * across)) * bytesPerPixel;
+	return `#${[...data.subarray(at, at + 3)].map((value) => value.toString(16).padStart(2, "0")).join("")}`;
 }
 
 /** A page's height, in points; a reader measures how far up a page something is from its foot. */
@@ -364,6 +427,83 @@ describe("a deck's PDF", () => {
 		expect(slide?.images).toBe(2);
 		expect(slide?.text).toBe("Charts Theirs and A WebP chart");
 		expect(slide?.links).toEqual(["https://example.com/photo"]);
+	});
+
+	it("draws SVGs in their colours and at their displayed sizes", async () => {
+		const file = await pdfWithImages(
+			[
+				slideHtml(
+					[
+						boxHtml(`<p>${imageHtml("Two squares", keptImage("filling"))}</p>`, {
+							role: "image",
+							verticalAlign: "middle",
+						}),
+					],
+					{ layout: "image" },
+				),
+				slideHtml([
+					// Its text 300 of a slide's pixels across, within its padding.
+					boxHtml(
+						["small", "wide", "relative CSS"]
+							.map((name) => `<p>${imageHtml(`Sized by ${name}`, keptImage(name))}</p>`)
+							.join(""),
+						{ frame: { x: 40, y: 10, width: 320, height: 520 }, style: "padding: 10px" },
+					),
+				]),
+			].join(""),
+			{
+				filling: svgImage(twoSquares()),
+				small: svgImage(twoSquares('id="small" width="200" height="100"')),
+				wide: svgImage(twoSquares("", 60)),
+				"relative CSS": svgImage(twoSquares('style="width: 100%; height: auto"', 60)),
+			},
+		);
+
+		const pages = await pagesOf(file);
+		expect(pages.map(({ text, images }) => ({ text, images }))).toEqual([
+			{ text: "", images: 1 },
+			{ text: "", images: 3 },
+		]);
+		const [filling] = await imagesOn(file, 1);
+		const [small, wide, relativeCss] = await imagesOn(file, 2);
+		// Filling the image layout's box, 372 of a slide's pixels across, from its PNG at twice that.
+		expect(filling).toMatchObject({
+			width: expect.closeTo(372 * POINTS_PER_SLIDE_PX, 1),
+			height: expect.closeTo(186 * POINTS_PER_SLIDE_PX, 1),
+			pixels: { width: 744, height: 372 },
+		});
+		// At its own 200 by 100, as the app shows it in a line of text.
+		expect(small).toMatchObject({
+			width: expect.closeTo(200 * POINTS_PER_SLIDE_PX, 1),
+			height: expect.closeTo(100 * POINTS_PER_SLIDE_PX, 1),
+			pixels: { width: 400, height: 200 },
+		});
+		// Given only its viewBox's proportions, by attributes or CSS, as wide as its text, as the app shows it.
+		for (const relative of [wide, relativeCss]) {
+			expect(relative).toMatchObject({
+				width: expect.closeTo(300 * POINTS_PER_SLIDE_PX, 1),
+				height: expect.closeTo(150 * POINTS_PER_SLIDE_PX, 1),
+				pixels: { width: 600, height: 300 },
+			});
+		}
+		const drawn = [filling, small, wide, relativeCss].flatMap((image) => (image ? [image] : []));
+		for (const { pixels } of drawn) {
+			expect(colourIn(pixels, 0.25, 0.5)).toBe("#ff0000");
+			expect(colourIn(pixels, 0.75, 0.5)).toBe("#0000ff");
+		}
+	});
+
+	it("reports the slide and picture when an SVG cannot be drawn", async () => {
+		await expect(
+			pdfWithImages(
+				bulletsSlide("Sales", `<p>${imageHtml("Revenue chart", keptImage("broken"))}</p>`),
+				{ broken: svgImage('<svg xmlns="http://www.w3.org/2000/svg"><rect') },
+			),
+		).rejects.toMatchObject({
+			_tag: "SlidePictureExportFailed",
+			slideNumber: 1,
+			description: "Revenue chart",
+		});
 	});
 
 	it("draws a slide's text a step smaller while it doesn't fit, and cuts off what still runs over, on its one page", async () => {

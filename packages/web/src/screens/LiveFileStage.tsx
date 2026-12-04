@@ -30,8 +30,8 @@ import { useComposerAttachments } from "@/lib/composer-attachments.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import {
 	downloadBlob,
+	downloadDeck,
 	downloadPdf,
-	downloadPowerPoint,
 	downloadWord,
 	fileKey,
 	filesKey,
@@ -339,13 +339,24 @@ export function LiveFileStageView({
 			return undefined;
 		}
 	};
+	const saveDeckAs = (format: "pptx" | "pdf") =>
+		void downloadDeck(file, format).catch((cause) =>
+			add({
+				title: format === "pptx" ? "PowerPoint export failed" : "PDF export failed",
+				description: failureMessage(cause),
+				priority: "high",
+				type: "error",
+				timeout: 0,
+			}),
+		);
 	// The API makes no PDF of a deck whose every slide is skipped, so the member is told why here.
 	const savePdf = () => {
-		if (file.kind === "slides" && everySlideSkipped(live.provider.document)) {
+		if (file.kind !== "slides") return downloadPdf(file.id);
+		if (everySlideSkipped(live.provider.document)) {
 			add(EVERY_SLIDE_SKIPPED);
 			return;
 		}
-		downloadPdf(file.id);
+		saveDeckAs("pdf");
 	};
 	const Editor = LIVE_EDITORS[file.kind];
 	return (
@@ -444,15 +455,7 @@ export function LiveFileStageView({
 				status: <span ref={setStatusSlot} className="max-md:hidden" />,
 				// A recovering editor still holds the edits the server refused.
 				readForExport: live.state === "open" ? readForExport : undefined,
-				officeExports: OFFICE_EXPORTS[file.kind](file, savePdf, (cause) =>
-					add({
-						title: "PowerPoint export failed",
-						description: failureMessage(cause),
-						priority: "high",
-						type: "error",
-						timeout: 0,
-					}),
-				),
+				officeExports: OFFICE_EXPORTS[file.kind](file.id, savePdf, () => saveDeckAs("pptx")),
 				present,
 			}}
 		/>
@@ -517,13 +520,9 @@ const pdfExport = (onSave: () => void) => ({
 /** Each live editor's Office export formats. */
 const OFFICE_EXPORTS: Record<
 	LiveFileKind,
-	(
-		file: Pick<WrittenFile, "id" | "title">,
-		savePdf: () => void,
-		onPowerPointError: (cause: unknown) => void,
-	) => readonly ExportOption[]
+	(fileId: string, savePdf: () => void, savePowerPoint: () => void) => readonly ExportOption[]
 > = {
-	markdown: ({ id: fileId }, savePdf) => [
+	markdown: (fileId, savePdf) => [
 		{
 			label: "Word",
 			description: "Editable .docx document",
@@ -532,12 +531,12 @@ const OFFICE_EXPORTS: Record<
 		},
 		pdfExport(savePdf),
 	],
-	slides: (file, savePdf, onPowerPointError) => [
+	slides: (_fileId, savePdf, savePowerPoint) => [
 		{
 			label: "PowerPoint",
 			description: "Editable .pptx presentation",
 			Icon: Presentation,
-			onSave: () => void downloadPowerPoint(file).catch(onPowerPointError),
+			onSave: savePowerPoint,
 		},
 		pdfExport(savePdf),
 	],

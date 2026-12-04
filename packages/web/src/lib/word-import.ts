@@ -171,7 +171,7 @@ async function keepableImageIn(image: {
 		(read) => new Uint8Array(read),
 		() => undefined,
 	);
-	return bytes && keepableImage(bytes);
+	return bytes && keepableImage(bytes, "markdown");
 }
 
 /**
