@@ -168,7 +168,7 @@ export function LiveFileStageView({
 	useEffect(() => () => close(fileSizeToastId(file.id)), [close, file.id]);
 	const leadBot = useLeadBot(owner);
 	const projectChats = useProjectChats(file.chatId === null ? resourceProjectId(owner) : undefined);
-	const chats = projectChats.data?.chats;
+	const openChats = projectChats.data?.chats.filter(({ chat }) => chat.resolvedAt === null);
 	const chatBot = useAskedBot({
 		chatId: file.chatId ?? undefined,
 		madeBy: file.createdBy,
@@ -193,10 +193,15 @@ export function LiveFileStageView({
 		besideChat && besideChat.projectId === resourceProjectId(owner)
 			? (besideChat.rootChatId ?? undefined)
 			: undefined;
+	// The member's last chat about the file stays the default until the project's chats show it resolved.
+	const lastEditChatId =
+		openChats === undefined || openChats.some(({ chat }) => chat.id === file.lastEditChatId)
+			? file.lastEditChatId
+			: null;
 	const fileDraft = useFileChatDraft(
 		as.id,
 		file.id,
-		file.chatId ?? besideRootId ?? file.lastEditChatId ?? null,
+		file.chatId ?? besideRootId ?? lastEditChatId ?? null,
 	);
 	const { draft, setDraft, chatId, chooseChat, startedChatId } = fileDraft;
 	// A message to point out shows the file, with its chat on the message's chat
@@ -224,7 +229,7 @@ export function LiveFileStageView({
 					id: leadBot.id,
 					name: leadBot.name,
 					handle: undefined,
-					chats,
+					chats: openChats,
 					chatId,
 					projectName: ownerName(owner),
 				}

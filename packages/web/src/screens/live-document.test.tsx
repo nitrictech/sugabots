@@ -486,6 +486,15 @@ describe("the live document stage", () => {
 		return { ...storyChatFor(growthDesk), id, rootChatId: id, working: false };
 	}
 
+	function withProjectChats(...chats: ReturnType<typeof storyChatFor>[]) {
+		const queries = new QueryClient();
+		queries.setQueryData(projectChatsKey(undefined, growthDesk.defaultProjectId), {
+			chats: chats.map((chat) => listedChat(chat)),
+			automations: [],
+		});
+		return queries;
+	}
+
 	function openStage(
 		fileId: string,
 		{
@@ -1011,6 +1020,35 @@ describe("the live document stage", () => {
 		);
 	});
 
+	it("defaults to a new chat when the last edit chat is resolved and offers only open chats", async () => {
+		const chat = storyChatFor(growthDesk);
+		const queries = withProjectChats(
+			{ ...chat, id: CHAT_ID, title: "Planning", resolvedAt: at },
+			{ ...chat, id: FEED_ID, title: "Release" },
+		);
+		openStage("0199a3a0-0000-7000-8000-0000000000b5", {
+			chatId: null,
+			lastEditChatId: CHAT_ID,
+			queries,
+		});
+		await screen.findByText("Ship on Friday.");
+		const field = await openRequest("Friday", growthDesk);
+		const destination = screen.getByRole("combobox", { name: "Post in" });
+		expect(destination).toHaveProperty("value", "");
+		expect(
+			within(destination)
+				.getAllByRole("option")
+				.map((option) => option.textContent),
+		).toEqual(["New project chat", "Release"]);
+		fireEvent.keyDown(field, { key: "Escape" });
+		fireEvent.click(screen.getByRole("button", { name: "Chat" }));
+		fireEvent.click(screen.getByRole("button", { name: "New chat, switch chat" }));
+		const options = within(await screen.findByRole("menu", { name: "Switch chat" }));
+		expect(options.getAllByRole("menuitemradio").map((option) => option.textContent)).toEqual([
+			"Release",
+		]);
+	});
+
 	it.each([null, CHAT_ID])("sends the instruction with its file from chat %s", async (chatId) => {
 		stubAttachmentUploads();
 		const start = vi
@@ -1282,11 +1320,11 @@ describe("the live document stage", () => {
 		});
 
 		it("keeps an attachment addressed to its chat when a request posts in another", async () => {
-			const queries = new QueryClient();
-			queries.setQueryData(projectChatsKey(undefined, growthDesk.defaultProjectId), {
-				chats: [listedChat({ ...storyChatFor(growthDesk), id: FEED_ID, title: "Release" })],
-				automations: [],
-			});
+			const chat = storyChatFor(growthDesk);
+			const queries = withProjectChats(
+				{ ...chat, id: CHAT_ID, title: "Launch" },
+				{ ...chat, id: FEED_ID, title: "Release" },
+			);
 			const sent = vi
 				.spyOn(client.api.files, "requestEdit")
 				.mockReturnValueOnce(Effect.succeed({ id: "other", chatId: FEED_ID } as Message))
