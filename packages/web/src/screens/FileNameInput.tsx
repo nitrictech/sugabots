@@ -48,7 +48,7 @@ export function FileNameInput({
 					exitKey.current = undefined;
 					const title = event.currentTarget.value.trim();
 					if (pending) return;
-					if (key !== "Escape" && title && (title !== initialTitle || key === "Enter")) {
+					if (key !== "Escape" && title && title !== initialTitle) {
 						if (!(await save(() => onRename(title)))) {
 							if (key && document.activeElement === document.body) input.current?.focus();
 							return;

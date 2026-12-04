@@ -152,6 +152,7 @@ const meta = preview.meta({
 });
 
 const createFile = fn();
+const renameFile = fn<(name: string) => void>();
 
 /**
  * A project's files, newest first under when each was last updated. One a bot
@@ -204,7 +205,10 @@ export const ListWithOneOpen = meta.story({
 				now={now}
 				onVersionChange={fn()}
 				onClose={fn()}
-				onRename={async (name) => setTitle(name)}
+				onRename={async (name) => {
+					renameFile(name);
+					setTitle(name);
+				}}
 			/>
 		);
 	},
@@ -212,6 +216,9 @@ export const ListWithOneOpen = meta.story({
 		await userEvent.click(canvas.getByRole("button", { name: `${plan.title}, rename file` }));
 		await expect(canvas.getByRole("textbox", { name: "File name" })).toHaveFocus();
 		await userEvent.keyboard("{Escape}");
+		await userEvent.click(canvas.getByRole("button", { name: `${plan.title}, rename file` }));
+		await userEvent.keyboard("{Enter}");
+		await expect(renameFile).not.toHaveBeenCalledWith(plan.title);
 		await userEvent.click(canvas.getByRole("button", { name: "File actions" }));
 		await userEvent.click(await screen.findByRole("menuitem", { name: "Rename file" }));
 		const input = await canvas.findByRole("textbox", { name: "File name" });
