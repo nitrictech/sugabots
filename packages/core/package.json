@@ -113,7 +113,7 @@
 		"@hocuspocus/server": "^4.9.0",
 		"@modelcontextprotocol/sdk": "^1.32.2",
 		"@mozilla/readability": "^0.6.0",
-		"@opencode-ai/models": "^0.0.135",
+		"@opencode-ai/models": "^0.0.150",
 		"@openrouter/ai-sdk-provider": "^3.1.0",
 		"@sugabots/accounting": "workspace:*",
 		"@sugabots/avatars": "workspace:*",
