@@ -21,7 +21,7 @@ export function OwnerNotFound({ kind, error }: { kind: "bot" | "project"; error:
 	return (
 		<Panes>
 			<EmptyState
-				title={error ? `Could not load this ${kind}` : `No such ${kind} here`}
+				title={error ? `Couldn't load this ${kind}` : `No such ${kind} here`}
 				actions={
 					!error && (
 						<Link

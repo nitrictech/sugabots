@@ -205,6 +205,6 @@ export class NotBotMember
 		return "The member to take out is not one of the bot's members";
 	}
 	get userMessage() {
-		return userText`That member is not one of this bot's members`;
+		return userText`That member isn't one of this bot's members`;
 	}
 }

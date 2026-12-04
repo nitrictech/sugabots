@@ -248,7 +248,7 @@ export const make = Effect.gen(function* () {
 						if (model === null) {
 							return yield* refuseRun(run, "The bot has no model chosen", {
 								status: "failed",
-								userMessage: userText`${UserText.unchecked(speaker.name)} has no model chosen, so it cannot reply. Choose one in its settings.`,
+								userMessage: userText`${UserText.unchecked(speaker.name)} has no model chosen, so it can't reply. Choose one in its settings.`,
 							});
 						}
 						const opened = yield* turns.openReplyTurn({
@@ -461,7 +461,7 @@ const loadAutomationInstructions = Effect.fn("TurnExecution.loadAutomationInstru
 const MAX_HISTORY_MESSAGES = 1_000;
 
 /** What members are told when a bot asked to reply in a chat is not in its project. */
-const NOT_HERE = userText`The bot asked to reply doesn't answer here, so it cannot reply.`;
+const NOT_HERE = userText`The bot asked to reply doesn't answer here, so it can't reply.`;
 
 const SPEAKER_COLUMNS = {
 	id: true,

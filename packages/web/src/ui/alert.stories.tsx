@@ -6,13 +6,13 @@ const meta = preview.meta({
 	title: "Controls/Alert",
 	component: Alert,
 	tags: ["ai-generated"],
-	args: { children: "Models could not be loaded. Close this form and try again." },
+	args: { children: "Models couldn't be loaded. Close this form and try again." },
 });
 
 /** Something went wrong, said in red where it happened, and announced. */
 export const Failure = meta.story({
 	play: async ({ canvas }) => {
-		await expect(canvas.getByRole("alert")).toHaveTextContent("Models could not be loaded");
+		await expect(canvas.getByRole("alert")).toHaveTextContent("Models couldn't be loaded");
 	},
 });
 

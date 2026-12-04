@@ -23,7 +23,7 @@ it("keeps the sidebar and offers a reload when a page's code fails to download",
 	onWideScreen();
 	mount("/suga/settings");
 
-	await screen.findByText("This page could not load");
+	await screen.findByText("This page couldn't load");
 	screen.getByRole("button", { name: "Reload" });
 	const sidebar = screen.getByRole("navigation", { name: "Sidebar", hidden: true });
 	expect(sidebar.closest("[inert]")).not.toBeNull();

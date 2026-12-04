@@ -222,7 +222,7 @@ function testStanding(
 	if (latest) {
 		return (
 			<SettingsTestOutcome good={latest.reachable}>
-				{latest.reachable ? "Search works" : (latest.error ?? "The search did not work.")}
+				{latest.reachable ? "Search works" : (latest.error ?? "The search didn't work.")}
 			</SettingsTestOutcome>
 		);
 	}

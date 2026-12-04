@@ -114,7 +114,7 @@ export const xai: SubscriptionSignIn = {
 			});
 			if (!response.ok) {
 				return yield* new ProviderSignInFailed({
-					userMessage: userText`xAI would not issue a token (${response.status}); sign in again`,
+					userMessage: userText`xAI wouldn't issue a token (${response.status}); sign in again`,
 					cause: new TokenRefused({ status: response.status }),
 				});
 			}

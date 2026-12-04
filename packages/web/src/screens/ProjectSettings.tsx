@@ -108,7 +108,7 @@ function ProjectSettingsSectionContent({
 		case "members":
 			return (
 				<SettingsPage
-					description={`Who is in ${project.name}.`}
+					description={`Who's in ${project.name}.`}
 					headerAction={project.permissions.manageMembers && <AddMembersButton project={project} />}
 				>
 					<Members project={project} />

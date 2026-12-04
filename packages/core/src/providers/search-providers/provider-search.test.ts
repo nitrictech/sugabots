@@ -88,7 +88,7 @@ describe("searching with Brave", () => {
 			)({ query: "q", count: 1 }),
 		).toEqual({
 			ok: false,
-			reason: "Brave Search answered with something that is not a result list",
+			reason: "Brave Search answered with something that isn't a result list",
 		});
 	});
 
@@ -323,7 +323,7 @@ describe("searching with SearXNG", () => {
 			fetch,
 		)({ query: "q", count: 1 });
 
-		expect(result).toEqual({ ok: false, reason: "SearXNG could not be searched" });
+		expect(result).toEqual({ ok: false, reason: "SearXNG couldn't be searched" });
 		error.mockRestore();
 	});
 });

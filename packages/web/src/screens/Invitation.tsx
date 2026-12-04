@@ -30,7 +30,7 @@ function invitationFailureMessage(failure: unknown): string {
 	}
 	return failureMessage(failure, {
 		Forbidden: `Not yours to accept${wrongAccount}`,
-		BadRequest: `This invitation cannot be accepted${wrongAccount}`,
+		BadRequest: `This invitation can't be accepted${wrongAccount}`,
 	});
 }
 
@@ -94,9 +94,7 @@ export function Invitation({ id, onDone }: { id: string; onDone: () => Promise<v
 			await queries.fetchQuery({ ...workspacesQuery, staleTime: 0 });
 			await onDone();
 		} catch (failure) {
-			setError(
-				`The invitation was accepted, but we could not continue. ${failureMessage(failure)}`,
-			);
+			setError(`The invitation was accepted, but we couldn't continue. ${failureMessage(failure)}`);
 			setBusy(false);
 		}
 	}
@@ -114,7 +112,7 @@ export function Invitation({ id, onDone }: { id: string; onDone: () => Promise<v
 
 	if (error !== undefined) {
 		return (
-			<AuthLayout title={joined ? "Invitation accepted" : "This invitation did not work"}>
+			<AuthLayout title={joined ? "Invitation accepted" : "This invitation didn't work"}>
 				<Alert>{error}</Alert>
 				<Button
 					variant="secondary"

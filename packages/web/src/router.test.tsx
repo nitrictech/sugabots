@@ -102,11 +102,11 @@ describe("a chat's address by its id alone", () => {
 		expect(screen.queryByText("Chat not found")).toBeNull();
 	});
 
-	it.each(["Chat not found", "Could not load this chat"])(
+	it.each(["Chat not found", "Couldn't load this chat"])(
 		"shows %s when a notification cannot open its chat",
 		async (title) => {
 			const chatId = "0199a3a0-0000-7000-8000-0000000c0001";
-			if (title === "Could not load this chat") {
+			if (title === "Couldn't load this chat") {
 				client.api.chats.get.mockReturnValue(
 					Effect.fail(new InternalServerError({ message: userText`Unavailable` })),
 				);

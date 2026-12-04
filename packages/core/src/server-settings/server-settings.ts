@@ -78,7 +78,7 @@ export class InvalidConfig
 	readonly isRetryable = false;
 	override readonly [ErrorReporter.severity] = "Warn" as const;
 	get userMessage() {
-		return userText`Sugabots could not start. Ask whoever runs this server to check its addresses.`;
+		return userText`Sugabots couldn't start. Ask whoever runs this server to check its addresses.`;
 	}
 }
 

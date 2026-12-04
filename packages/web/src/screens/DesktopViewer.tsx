@@ -96,7 +96,7 @@ export function DesktopStage({
 			) : missing === null ? (
 				<ComputerScreen chatId={chatId} bot={bot} mayUse={resourcePermissions(owner).useDesktop} />
 			) : access.isError ? (
-				<EmptyState title="Could not check for a computer">{API_DID_NOT_ANSWER}</EmptyState>
+				<EmptyState title="Couldn't check for a computer">{API_DID_NOT_ANSWER}</EmptyState>
 			) : null}
 		</>
 	);

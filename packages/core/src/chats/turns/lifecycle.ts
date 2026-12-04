@@ -241,7 +241,7 @@ export function endedAs(state: TurnState): Ended {
 }
 
 /** Told when the lifecycle finds a failed turn that a write/delete tool call may have changed things for. */
-export const UNCERTAIN_WRITE_OR_DELETE = userText`The reply stopped after a tool that can make changes may have run, so it was not started again. Check what the tool did before asking again.`;
+export const UNCERTAIN_WRITE_OR_DELETE = userText`The reply stopped after a tool that can make changes may have run, so it wasn't started again. Check what the tool did before asking again.`;
 
 const ended = refused("The turn has already ended");
 

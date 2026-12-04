@@ -33,8 +33,7 @@ export const webhookRoutes = HttpApiBuilder.group(ServerApi, "webhooks", (handle
 								message: userText`Automation webhooks require a JSON content type`,
 							});
 						}
-						const invalid = () =>
-							new BadRequest({ message: userText`That is not a valid request` });
+						const invalid = () => new BadRequest({ message: userText`That isn't a valid request` });
 						// The size check has read the body as text already. JSON is UTF-8,
 						// so encoding it again gives the bytes as sent, which a signature covers.
 						const text = yield* Effect.mapError(request.text, invalid);

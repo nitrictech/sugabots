@@ -64,7 +64,7 @@ function schemaErrorAsBadRequest(error: HttpApiError.HttpApiSchemaError) {
 /** The refusal of a request that its endpoint's schemas, or its operation's input, don't admit. */
 export function invalidRequest(issue: SchemaIssue.Issue): BadRequest {
 	return new BadRequest({
-		message: userText`That is not a valid request`,
+		message: userText`That isn't a valid request`,
 		details: issues(issue).issues,
 	});
 }
@@ -78,7 +78,7 @@ function unsupportedMediaTypeAsFailure(response: HttpServerResponse.HttpServerRe
 	if (response.status !== UNSUPPORTED_MEDIA_TYPE) return Effect.succeed(response);
 	return Effect.fail(
 		new UnsupportedMediaType({
-			message: userText`This request's body is not of a type it takes. Send it as JSON`,
+			message: userText`This request's body isn't of a type it takes. Send it as JSON`,
 		}),
 	);
 }

@@ -240,7 +240,7 @@ function DefaultModelRow({ providers }: { providers: readonly ModelProvider[] })
 	return (
 		<DefaultRow
 			label="Default for new bots"
-			description="Any model from a provider that is on"
+			description="Any model from a provider that's on"
 			model={chosenModelName(providers, current)}
 			render={<Link {...settingsLink({ kind: "model", choice: "default" })} />}
 		/>

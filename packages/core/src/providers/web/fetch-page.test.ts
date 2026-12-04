@@ -118,7 +118,7 @@ describe("fetching a page", () => {
 	});
 
 	it.each([
-		["a relative or malformed address", "example.com/page", "The URL is not valid"],
+		["a relative or malformed address", "example.com/page", "The URL isn't valid"],
 		[
 			"a scheme it cannot fetch",
 			"ftp://example.com/file",
@@ -165,7 +165,7 @@ describe("fetching a page", () => {
 
 		expect(await fetcher(fetch)("https://example.com/report.pdf")).toEqual({
 			ok: false,
-			reason: "The page is of a type that cannot be read as text",
+			reason: "The page is of a type that can't be read as text",
 		});
 	});
 

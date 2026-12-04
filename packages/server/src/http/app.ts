@@ -205,7 +205,7 @@ function unknownRouteAsNotFound<E, R>(
 			Effect.succeed(
 				failureResponse(
 					NotFound,
-					new NotFound({ message: userText`There is nothing at this address.` }),
+					new NotFound({ message: userText`There's nothing at this address.` }),
 				),
 			),
 	);

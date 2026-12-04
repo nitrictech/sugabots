@@ -173,7 +173,7 @@ export function postToSignIn(
 				signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 			}),
 		catch: (cause) =>
-			new ProviderSignInFailed({ userMessage: userText`Could not reach ${service}`, cause }),
+			new ProviderSignInFailed({ userMessage: userText`Couldn't reach ${service}`, cause }),
 	});
 }
 

@@ -84,7 +84,7 @@ function OneConnector({ owner, connectorId }: { owner: ResourceOwner; connectorI
 			) : (
 				<EmptyState
 					page="min"
-					title={connectors.isError ? "Could not load this connector" : "No such connector here"}
+					title={connectors.isError ? "Couldn't load this connector" : "No such connector here"}
 				>
 					{connectors.isError
 						? failureMessage(connectors.error)

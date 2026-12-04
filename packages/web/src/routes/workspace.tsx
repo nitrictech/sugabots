@@ -38,7 +38,7 @@ function LandingRoute() {
 	const standing = useWorkspaceStanding();
 	if (failure) {
 		return (
-			<LoadFailure title="Could not load your workspace" error={failure.error} retry={refetch} />
+			<LoadFailure title="Couldn't load your workspace" error={failure.error} retry={refetch} />
 		);
 	}
 	if (isPending) return <Splash />;
@@ -133,7 +133,7 @@ function ShellRoute() {
 	if (workspace.failure) {
 		return (
 			<LoadFailure
-				title="Could not load your workspace"
+				title="Couldn't load your workspace"
 				error={workspace.failure.error}
 				retry={workspace.refetch}
 			/>
@@ -155,7 +155,7 @@ function ShellRoute() {
 		if (standingFailure) {
 			return (
 				<LoadFailure
-					title="Could not load your workspace"
+					title="Couldn't load your workspace"
 					error={standingFailure.error}
 					retry={standing.refetch}
 				/>
@@ -173,7 +173,7 @@ function ShellRoute() {
 	if (failed[0]) {
 		return (
 			<LoadFailure
-				title="Could not load your workspace"
+				title="Couldn't load your workspace"
 				error={failed[0].error}
 				retry={() => Promise.all(failed.map((query) => query.refetch()))}
 			/>

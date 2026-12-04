@@ -302,7 +302,7 @@ function FileDirectory({ owner, files, createError, now }: FileDirectoryProps) {
 			) : (
 				<div className="flex flex-col gap-5 px-4 pt-4 pb-12">
 					{files === "failed" ? (
-						<EmptyState title="Could not load the files">{API_DID_NOT_ANSWER}</EmptyState>
+						<EmptyState title="Couldn't load the files">{API_DID_NOT_ANSWER}</EmptyState>
 					) : files === "loading" ? (
 						<p role="status" className="px-2 py-1 text-sm text-muted-foreground">
 							Loading files…
@@ -465,7 +465,7 @@ export function FileStage({
 	if (hidden || loadFailed) {
 		return (
 			<Stage label="File" navigation={navigation} icon={null} title="File" onClose={onClose}>
-				<EmptyState title={hidden ? "No such file here" : "Could not load file"}>
+				<EmptyState title={hidden ? "No such file here" : "Couldn't load file"}>
 					{hidden ? "It may have been removed or you may have lost access." : API_DID_NOT_ANSWER}
 				</EmptyState>
 			</Stage>

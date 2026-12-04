@@ -43,7 +43,7 @@ class InvalidConfig
 	readonly isRetryable = false;
 	override readonly [ErrorReporter.severity] = "Warn" as const;
 	get userMessage() {
-		return userText`Sugabots could not open its secret store. Ask whoever runs this server to check the encryption key.`;
+		return userText`Sugabots couldn't open its secret store. Ask whoever runs this server to check the encryption key.`;
 	}
 }
 

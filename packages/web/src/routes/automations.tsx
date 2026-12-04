@@ -90,7 +90,7 @@ function LegacyRunRedirect({
 	const feed = listed.data?.automations.find(
 		({ automation }) => automation.id === automationId,
 	)?.chat;
-	if (!feed) return <EmptyState title="Could not open this automation" />;
+	if (!feed) return <EmptyState title="Couldn't open this automation" />;
 	const destination =
 		"bot" in owner
 			? chatLink({ bot: owner.bot, chatId: feed.id }, search)

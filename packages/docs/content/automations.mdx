@@ -214,7 +214,7 @@ headers help deduplicate retries. A captured signed request can still be
 replayed, so keep signed requests and signatures out of shared logs.
 
 When the webhook finds no ID, the call starts a new run. The `Authorization`
-header and the header carrying an API key cannot be used as delivery IDs.
+header and the header carrying an API key can't be used as delivery IDs.
 
 <Careful title="Sentry retries aren't deduplicated">
 

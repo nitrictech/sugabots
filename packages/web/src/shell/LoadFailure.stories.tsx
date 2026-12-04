@@ -10,7 +10,7 @@ const meta = preview.meta({
 	tags: ["ai-generated"],
 	parameters: { layout: "fullscreen" },
 	args: {
-		title: "Could not load your workspace",
+		title: "Couldn't load your workspace",
 		error: new Error("Failed to fetch"),
 		retry: fn(() => Promise.resolve()),
 	},
@@ -26,7 +26,7 @@ const meta = preview.meta({
 /** The request never reached the API, as while a release restarts it. */
 export const Unreachable = meta.story({
 	play: async ({ canvas }) => {
-		await expect(canvas.getByText("Could not reach Sugabots")).toBeInTheDocument();
+		await expect(canvas.getByText("Couldn't reach Sugabots")).toBeInTheDocument();
 		await expect(canvas.getByRole("button", { name: "Try again" })).toBeEnabled();
 	},
 });

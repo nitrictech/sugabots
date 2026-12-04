@@ -60,7 +60,7 @@ export class AutomationTriggerRejected
 		return "The automation does not take this trigger";
 	}
 	get userMessage() {
-		return userText`That automation cannot accept this trigger`;
+		return userText`That automation can't accept this trigger`;
 	}
 }
 
@@ -195,7 +195,7 @@ const ScheduleProblem = Schema.Literals([
 
 const SCHEDULE_PROBLEM_USER_MESSAGES: Record<typeof ScheduleProblem.Type, UserText> = {
 	notFiveFields: userText`Use a five-field cron expression`,
-	unknownTimeZone: userText`That time zone is not recognised`,
+	unknownTimeZone: userText`That time zone isn't recognised`,
 	unparseable: userText`That cron expression is invalid`,
 	neverRuns: userText`That timetable never runs`,
 };
@@ -254,6 +254,6 @@ export class TriggerSetInSettings
 		return "The automation has another routine or a trigger, set up in settings";
 	}
 	get userMessage() {
-		return userText`That automation has more than one routine, or a trigger, which only its Automations page can change. Its name, instructions and whether it is paused can still be changed here.`;
+		return userText`That automation has more than one routine, or a trigger, which only its Automations page can change. Its name, instructions and whether it's paused can still be changed here.`;
 	}
 }

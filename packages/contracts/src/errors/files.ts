@@ -34,7 +34,7 @@ export class WordExportFailed
 	readonly isRetryable = false;
 	override readonly [ErrorReporter.severity] = "Warn" as const;
 	get userMessage() {
-		return userText`This file could not be converted to Word. You can still open and edit it in Sugabots.`;
+		return userText`This file couldn't be converted to Word. You can still open and edit it in Sugabots.`;
 	}
 }
 
@@ -123,12 +123,12 @@ export class SuggestionBlocked
 		if (this.reason === "slideOrder")
 			return userText`Adding and removing whole slides could discard edits when the suggestions are settled. Ask the member to switch to Editing to move or replace the slides.`;
 		if (this.reason === "title")
-			return userText`A file title cannot be suggested. The title and content were left as they were. To suggest a content change, keep the current title.`;
+			return userText`A file title can't be suggested. The title and content were left as they were. To suggest a content change, keep the current title.`;
 		if (this.reason === "pendingMove")
 			return userText`Moving these blocks could lose a pending suggestion. Settle the suggestion before moving them. Nothing was changed.`;
 		if (this.reason === "pendingSuggestion")
 			return userText`This edit overlaps a pending suggestion. Ask the member to accept or undo that suggestion before retrying the edit.`;
-		return userText`This edit touches inline code or a code block that cannot show the suggestion. Ask the member to edit that code directly.`;
+		return userText`This edit touches inline code or a code block that can't show the suggestion. Ask the member to edit that code directly.`;
 	}
 }
 
@@ -151,7 +151,7 @@ export class LiveDocumentUnreadable
 		return `A live document can't be read whole: ${this.reason}`;
 	}
 	get userMessage() {
-		return userText`This version of Sugabots cannot read the whole file. Downloading or changing it would leave out some content.`;
+		return userText`This version of Sugabots can't read the whole file. Downloading or changing it would leave out some content.`;
 	}
 }
 
@@ -163,7 +163,7 @@ const deckHtmlRefusalSchema = Schema.Union([
 
 /** What a bot is told for each reason its HTML for a deck was refused. */
 const DECK_HTML_REFUSALS: Record<typeof deckHtmlRefusalSchema.Type, UserText> = {
-	imagePlacement: userText`The slide could not embed that picture. Retry file_edit with newText as an array of three parts: the HTML up to and including <p>, the imageAttachment object, and the HTML starting with </p>. The object supplies the whole image. Nothing was changed.`,
+	imagePlacement: userText`The slide couldn't embed that picture. Retry file_edit with newText as an array of three parts: the HTML up to and including <p>, the imageAttachment object, and the HTML starting with </p>. The object supplies the whole image. Nothing was changed.`,
 	saysNothing: userText`That HTML holds no slide, nor anything a slide could, so nothing was changed. Write every slide the deck is to have, each a \`<section data-slide>\`; a deck always has at least one.`,
 	nestedTooDeeply: userText`That HTML nests elements far deeper than any slide does, so it can't be read and nothing was changed. Write the slides again as sections, boxes and blocks.`,
 	wordsLost: userText`Some words in that HTML stand where a slide has no place for them, so they would be lost, and nothing was changed. Put every word in a box's headings, paragraphs, lists, tables or quotes, or in a slide's speaker notes.`,
@@ -224,7 +224,7 @@ export class FileImageNotOfType
 	}
 	get userMessage() {
 		return Schema.is(fileImageTypeSchema)(this.type)
-			? userText`This image says it is a ${IMAGE_TYPE_NAMES[this.type]}, but its content isn't one.`
+			? userText`This image says it's a ${IMAGE_TYPE_NAMES[this.type]}, but its content isn't one.`
 			: userText`Choose a PNG, JPEG, GIF or WebP image to embed.`;
 	}
 }

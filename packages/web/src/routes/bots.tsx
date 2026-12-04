@@ -248,7 +248,7 @@ export const chatByIdRoute = createRoute({
 				title:
 					isApiFailure(error) && error._tag === "NotFound"
 						? "Chat not found"
-						: "Could not load this chat",
+						: "Couldn't load this chat",
 			};
 		}
 		const chatId = chat.kind === "run" ? chat.rootChatId : chat.id;
@@ -271,7 +271,7 @@ export const chatByIdRoute = createRoute({
 		const router = useRouter();
 		return (
 			<LoadFailure
-				title="Could not load your workspace"
+				title="Couldn't load your workspace"
 				error={error}
 				retry={() => router.invalidate()}
 			/>

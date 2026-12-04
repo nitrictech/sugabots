@@ -191,7 +191,7 @@ describe("JSON body limit", () => {
 		expect(response.status).toBe(415);
 		expect(await response.json()).toMatchObject({
 			_tag: "UnsupportedMediaType",
-			message: "This request's body is not of a type it takes. Send it as JSON",
+			message: "This request's body isn't of a type it takes. Send it as JSON",
 		});
 		expect(decided).toBe(false);
 	});

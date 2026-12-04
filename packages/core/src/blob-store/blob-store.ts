@@ -155,7 +155,7 @@ export class TooLarge
 		return `Blob exceeds ${this.maxSize} bytes`;
 	}
 	get userMessage() {
-		return userText`The file is larger than ${this.maxSize} bytes and was not saved.`;
+		return userText`The file is larger than ${this.maxSize} bytes and wasn't saved.`;
 	}
 }
 

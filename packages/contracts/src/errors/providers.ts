@@ -159,7 +159,7 @@ export class ModelNotEnabled
 		return `This workspace does not offer the model "${this.model}"`;
 	}
 	get userMessage() {
-		return userText`This workspace does not offer that model`;
+		return userText`This workspace doesn't offer that model`;
 	}
 }
 

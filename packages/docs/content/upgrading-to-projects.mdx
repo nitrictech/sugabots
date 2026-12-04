@@ -40,7 +40,7 @@ file backup.
   members, and stays in the project. Open the new project to find the pod's
   shared chats and computer. To find a bot's own chats, files, connectors
   and automations, open that bot. A creator who was outside the pod at the time
-  of the upgrade stays outside the bot and cannot manage it. The bot's other
+  of the upgrade stays outside the bot and can't manage it. The bot's other
   members (except viewers), the owner or an admin can add them back.
 - **Each project has a lead bot that answers its chats.** In a pod's chats,
   bots only answered when someone mentioned them or replied to them. Now a
@@ -76,12 +76,12 @@ file backup.
   keeps read-only Git sign-in to the selected repositories.
 - **A personal pod's GitHub app goes with its computer.** The bot that gets the
   computer also gets the app, so Git on the computer keeps read-only sign-in
-  to the selected repositories. If there is no computer, the upgrade chooses
+  to the selected repositories. If there's no computer, the upgrade chooses
   among the bots other than the Personal Assistant. It picks the oldest bot
   whose automations use the app, or the oldest bot if none do. The Personal
-  Assistant gets the app if it is the only bot.
+  Assistant gets the app if it's the only bot.
 - **Existing webhook secrets keep working.** A trigger with only a stored
-  bearer digest can still verify calls. The digest cannot reveal the original
+  bearer digest can still verify calls. The digest can't reveal the original
   secret. The workspace owner and admins can read encrypted webhook secrets
   from shared pods. Anyone who manages the automation can replace its secret
   and read the replacement. Update it wherever the webhook is sent from too.
@@ -127,7 +127,7 @@ file backup.
 - **Files and computers.** Files outside direct messages keep their contents.
   A shared pod's computer stays with the project it becomes. A personal pod's
   computer goes to its oldest bot other than a Personal Assistant, or to the
-  Personal Assistant if it is the only bot. If a personal pod has no bots,
+  Personal Assistant if it's the only bot. If a personal pod has no bots,
   its files, computer, allowed hosts and connectors go to a new Personal
   Assistant's default project. Only the member it was made for can reach
   them. They choose its model and can turn on computer use. The new server

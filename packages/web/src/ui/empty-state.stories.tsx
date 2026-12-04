@@ -37,7 +37,7 @@ export const TitleOnly = meta.story({
 /** The ways to fill it, under the line that names them, each on a line of its own. */
 export const WithActions = meta.story({
 	args: {
-		title: "This page could not load",
+		title: "This page couldn't load",
 		children: "Reload the page to try again.",
 		actions: (
 			<>

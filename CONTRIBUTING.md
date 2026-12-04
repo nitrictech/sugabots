@@ -285,6 +285,12 @@ Storybook is the catalogue of the app's controls, product components, and
 views. Stories live beside the production components in `packages/web/src`.
 Keep story-only support beside the stories in `*.test-support.ts` or `*.test-support.tsx` files.
 
+### Contractions
+
+Write contractions in the web app, user messages, the website and the docs:
+`Couldn't load this chat`, not `Could not load this chat`. Text only bots read,
+such as prompts and tool descriptions, isn't covered.
+
 ### Run Storybook
 
 Install the test browser once:
