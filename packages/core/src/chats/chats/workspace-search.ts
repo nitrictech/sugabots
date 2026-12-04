@@ -46,7 +46,7 @@ import { among, escapeLike, outerColumn } from "../../database/sql.ts";
 import type { ReachSet } from "../../proofs/reach-set.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { participantColumns, toParticipant } from "../store/participants.ts";
-import { wordMatch } from "./search-history.ts";
+import { searchTerms, wordMatch } from "./search-history.ts";
 
 /**
  * Finds what a member reaches across a workspace, for an operation that
@@ -82,7 +82,7 @@ export const make = Effect.gen(function* () {
 				searching
 					.withPermits(1)(
 						queryCatching(
-							(db) => timeLimited(db, searchIn(db, reach, words)),
+							(db) => withSearchSettings(db, searchIn(db, reach, words)),
 							(failure) => (isCanceledStatement(failure) ? new SearchTookTooLong() : undefined),
 						),
 					)
@@ -127,9 +127,6 @@ const FOUND_OF_EACH_KIND = 20;
 /** The most of a chat's matching messages a search returns, newest first. */
 const FOUND_OF_EACH_CHAT = 10;
 
-/** Messages are searched from this many characters: fewer are in too many messages to rank. */
-const MIN_MESSAGE_SEARCH_CHARACTERS = 3;
-
 /**
  * The most matching messages a search ranks, newest first: a common word can
  * be in more of a member's own messages than can be ranked in time.
@@ -148,27 +145,45 @@ const NOTHING_FOUND: Readonly<WorkspaceSearchResults> = {
 };
 
 /**
- * `work`, with Postgres holding each of its statements to the time limit too,
- * so a statement stops though the search stopping never reaches it: or to a
- * shorter one a caller's transaction set, which is put back after, as the
- * transaction would keep the search's.
+ * `work`, under a search's settings, put back after for a caller's
+ * transaction, which would otherwise keep them:
+ *
+ * - Postgres holds each statement to the time limit too, so a statement stops
+ *   though the search stopping never reaches it; or to a shorter limit a
+ *   caller's transaction set.
+ * - Each statement is planned for the values it is given. A prepared
+ *   statement run five times in one database session may otherwise be planned
+ *   once without them, for good: not knowing how rare the words are, nor which
+ *   chats, that plan reads every message, run and project there is rather than
+ *   the matches the indexes find.
  */
-const timeLimited = <A>(db: Executor, work: Effect.Effect<A, QueryFailure>) =>
+const withSearchSettings = <A>(db: Executor, work: Effect.Effect<A, QueryFailure>) =>
 	Effect.gen(function* () {
-		const [before] = yield* db.execute<{ ms: string }>(
-			sql`select setting as ms from pg_settings where name = 'statement_timeout'`,
+		const [callers] = yield* db.execute<{ ms: string; planning: string }>(
+			sql`select (select setting from pg_settings where name = 'statement_timeout') as ms,
+				current_setting('plan_cache_mode') as planning`,
 			"objects",
 		);
-		const callers = Number(before?.ms ?? 0);
-		yield* statementTimeout(db, callers > 0 ? Math.min(callers, TIME_LIMIT_MS) : TIME_LIMIT_MS);
+		const callersMs = Number(callers?.ms ?? 0);
+		yield* setSearchSettings(db, {
+			timeoutMs: callersMs > 0 ? Math.min(callersMs, TIME_LIMIT_MS) : TIME_LIMIT_MS,
+			planning: "force_custom_plan",
+		});
 		const done = yield* work;
-		yield* statementTimeout(db, callers);
+		yield* setSearchSettings(db, { timeoutMs: callersMs, planning: callers?.planning ?? "auto" });
 		return done;
 	});
 
-/** Sets the open transaction's `statement_timeout`, in milliseconds; none at 0. */
-const statementTimeout = (db: Executor, ms: number) =>
-	db.execute(sql`select set_config('statement_timeout', ${`${ms}ms`}, true)`, "objects");
+/**
+ * Sets the open transaction's `statement_timeout`, in milliseconds (none at
+ * 0), and its `plan_cache_mode`.
+ */
+const setSearchSettings = (db: Executor, settings: { timeoutMs: number; planning: string }) =>
+	db.execute(
+		sql`select set_config('statement_timeout', ${`${settings.timeoutMs}ms`}, true),
+			set_config('plan_cache_mode', ${settings.planning}, true)`,
+		"objects",
+	);
 
 /** How much a search read, which its span records, never what it looked for. */
 interface Read {
@@ -187,9 +202,11 @@ const searchIn = <P, W>(db: Executor, reach: ReachSet<P, W>, words: string) =>
 		if (projectIds.length === 0) return nothing;
 		const listing = yield* chatsIn(db, projectIds);
 		const chats = yield* foundChats(db, projectIds, names);
+		const match = wordMatch(words);
+		// Short words alone, as typed on the way to a longer one, are in too many messages to rank.
 		const messages =
-			words.length >= MIN_MESSAGE_SEARCH_CHARACTERS
-				? yield* foundMessages(db, listing, wordMatch(words))
+			match.substrings.length > 0
+				? yield* foundMessages(db, listing, match)
 				: { found: [], read: 0 };
 		const automations = yield* foundAutomations(db, projectIds, names);
 		const files = yield* foundFiles(db, projectIds, listing, names);
@@ -222,7 +239,7 @@ interface NameMatch {
 
 /** How to match `words` in names; none when no word is left. */
 function nameMatch(words: string): NameMatch | undefined {
-	const terms = nameTerms(words);
+	const terms = searchTerms(words);
 	if (terms.length === 0) return undefined;
 	const patterns = terms.map((term) => `%${escapeLike(term)}%`);
 	const prefix = `${escapeLike(terms.join(" "))}%`;
@@ -233,18 +250,6 @@ function nameMatch(words: string): NameMatch | undefined {
 		rank: (name) =>
 			sql<number>`case when ${name} ilike ${prefix} then 0 when ${holds(name)} then 1 else 2 end`,
 	};
-}
-
-/**
- * The words a name must hold, each as typed. Quotes only group words, and
- * any name that holds the words they group holds each of them, so they are
- * dropped; but a name may well say `OR` or have a word starting with `-`.
- */
-function nameTerms(words: string): string[] {
-	return words
-		.replaceAll('"', " ")
-		.split(/\s+/)
-		.filter((term) => term !== "");
 }
 
 /**
@@ -543,7 +548,7 @@ const foundMessages = (db: Executor, listing: readonly ListedChat[], match: Mess
 			chosen.flatMap((entry) =>
 				entry.kind === "chat" ? entry.shown.map(({ id }) => id) : [entry.candidate.id],
 			),
-			match.terms,
+			match.substrings,
 		);
 		const automationNames = yield* automationNamesOf(
 			db,

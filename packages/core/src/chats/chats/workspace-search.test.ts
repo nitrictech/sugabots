@@ -283,8 +283,16 @@ describe.skipIf(!process.env.DATABASE_URL)("searching a workspace", () => {
 		);
 	});
 
-	it("searches messages from three characters, as two are in too many", async () => {
+	it("searches messages only for a word of three characters or more, as shorter ones are in too many", async () => {
 		expect((await search(world.member, "pa")).messages).toEqual([]);
+		expect((await search(world.member, "I a")).messages).toEqual([]);
+	});
+
+	it("takes OR and a leading minus in messages as words, not search syntax", async () => {
+		const pallet = (await search(world.member, "pallet")).messages;
+
+		expect((await search(world.member, "-pallet")).messages).toEqual(pallet);
+		expect((await search(world.member, "pallet OR zebra")).messages).toEqual([]);
 	});
 
 	it("leaves a calling transaction's own time limit as it was", async () => {
@@ -349,6 +357,36 @@ describe.skipIf(!process.env.DATABASE_URL)("searching a workspace", () => {
 		});
 		await locked.release();
 	}, 15_000);
+
+	it("plans each search for its words, though Postgres would reuse a plan made without them", async () => {
+		const principal = await signedIn.member(world.member);
+
+		// After five runs of a prepared statement, Postgres may plan it once without its values,
+		// which reads every message of the chats a search reaches. Forced here, not run six times.
+		const { found, planningAfter } = await withBoundedSearchReads(
+			Effect.gen(function* () {
+				yield* query((db) =>
+					db.execute(sql`set local plan_cache_mode = force_generic_plan`, "objects"),
+				);
+				const found = yield* operations["workspaces.search"](
+					principal,
+					{ workspace: world.workspaceId, query: "pallet" },
+					{ kind: "request" },
+				);
+				const [after] = yield* query((db) =>
+					db.execute<{ planning: string }>(
+						sql`select current_setting('plan_cache_mode') as planning`,
+						"objects",
+					),
+				);
+				return { found, planningAfter: after?.planning };
+			}),
+		);
+
+		expect(found).toEqual(await search(world.member, "pallet"));
+		// The calling transaction plans as it chose to again afterwards.
+		expect(planningAfter).toBe("force_generic_plan");
+	});
 
 	it("stops finding a project's chats once the member is taken out of it", async () => {
 		const lead = await seedBot(world.workspaceId, { createdById: world.admin });

@@ -162,14 +162,16 @@ function toHistoryMatch(
 }
 
 /**
- * Which messages match `words`, and how to put the best first. Three ways,
- * any of which will do:
+ * Which messages match `words`, and how to put the best first. Each word is
+ * looked for as written (see `searchTerms`): nothing is search syntax, so `OR`
+ * and a leading `-` are words like any other. Three ways, any of which will do:
  *
  * - English full-text, stemmed, so "hotels" finds "hotel".
  * - Full-text without stemming or stop words, so a word the English rules
  *   drop or change (German "was", a French plural) still matches as written.
- * - Every word as a substring, for scripts written without spaces between
- *   words, which full-text cannot split, and for anything the others miss.
+ * - Every word of `MIN_SUBSTRING_CHARACTERS` or more as a substring, for
+ *   scripts written without spaces between words, which full-text cannot
+ *   split, and for anything the others miss.
  *
  * Full-text matches come first, ranked by the better of their two scores;
  * substring-only matches follow. Each expression is the one its index on
@@ -177,26 +179,29 @@ function toHistoryMatch(
  * search matches messages the same way.
  */
 export function wordMatch(words: string) {
-	const english = sql`to_tsvector('english', ${message.content}) @@ websearch_to_tsquery('english', ${words})`;
-	const simple = sql`to_tsvector('simple', ${message.content}) @@ websearch_to_tsquery('simple', ${words})`;
-	const terms = substringTerms(words);
-	const patterns = terms.map((term) => `%${escapeLike(term)}%`);
+	const terms = searchTerms(words);
+	const plain = terms.join(" ");
+	const english = sql`to_tsvector('english', ${message.content}) @@ plainto_tsquery('english', ${plain})`;
+	const simple = sql`to_tsvector('simple', ${message.content}) @@ plainto_tsquery('simple', ${plain})`;
+	const substrings = terms.filter((term) => term.length >= MIN_SUBSTRING_CHARACTERS);
+	const patterns = substrings.map((term) => `%${escapeLike(term)}%`);
 	const substring =
 		patterns.length > 0
 			? and(...patterns.map((pattern) => ilike(message.content, pattern)))
 			: undefined;
+	// A file's name holds every word, however short: names are few, and some are as short as Q4.pdf.
 	const fileName =
-		patterns.length > 0
-			? and(...patterns.map((pattern) => ilike(chatFile.name, pattern)))
+		terms.length > 0
+			? and(...terms.map((term) => ilike(chatFile.name, `%${escapeLike(term)}%`)))
 			: undefined;
 	const fullText = sql<boolean>`(${english}) or (${simple})`;
 	const rank = sql<number>`greatest(
-		ts_rank(to_tsvector('english', ${message.content}), websearch_to_tsquery('english', ${words})),
-		ts_rank(to_tsvector('simple', ${message.content}), websearch_to_tsquery('simple', ${words}))
+		ts_rank(to_tsvector('english', ${message.content}), plainto_tsquery('english', ${plain})),
+		ts_rank(to_tsvector('simple', ${message.content}), plainto_tsquery('simple', ${plain}))
 	)`;
 	return {
-		/** The words to find as written, without the search syntax. */
-		terms,
+		/** The words found as substrings, as written: those of `MIN_SUBSTRING_CHARACTERS` or more. */
+		substrings,
 		text: or(english, simple, substring),
 		fileName,
 		fullText,
@@ -229,12 +234,18 @@ function matchAcrossChats(
 }
 
 /**
- * The words to find as substrings: quotes dropped, and the search syntax's
- * `OR` and excluded `-words` left out, since a substring cannot say either.
+ * Shorter words are in most messages, so a substring match leaves them out.
+ * They still count in full-text matches, where English drops most anyway.
  */
-function substringTerms(words: string): string[] {
+const MIN_SUBSTRING_CHARACTERS = 3;
+
+/**
+ * The words searched for, each as written. Quotes only group words, and
+ * whatever holds the words they group holds each of them, so they are dropped.
+ */
+export function searchTerms(words: string): string[] {
 	return words
 		.replaceAll('"', " ")
 		.split(/\s+/)
-		.filter((term) => term !== "" && term !== "OR" && !term.startsWith("-"));
+		.filter((term) => term !== "");
 }

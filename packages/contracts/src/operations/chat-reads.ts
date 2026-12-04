@@ -126,7 +126,7 @@ export const chatReadsContracts = {
 			query: Schema.optional(
 				Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(500)).annotate({
 					description:
-						'Words to look for, like "hotel budget". Supports "quoted phrases", OR, and -excluded words.',
+						'Words to look for, like "hotel budget", each as written: messages that say them all.',
 				}),
 			),
 			after: Schema.optional(
