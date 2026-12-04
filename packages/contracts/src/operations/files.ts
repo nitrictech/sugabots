@@ -193,6 +193,18 @@ export const filesContracts = {
 		http: { kind: "offered", method: "POST", path: "/projects/:projectId/files", status: 201 },
 		botLoop: { kind: "heldBack", reason: "Members create files here. Bots use file_write." },
 	}),
+	"files.rename": OperationContract.make("files.rename", {
+		description: "Set a file's title independently of its content.",
+		input: Schema.Struct({
+			fileId: uuidSchema,
+			title: fileTitleSchema.check(Schema.isPattern(/^[^\p{Cc}]*$/u)),
+		}),
+		output: Schema.Void,
+		errors: [ResourceHidden, BotCannotReach, ActionForbidden],
+		changes: true,
+		http: { kind: "offered", method: "PUT", path: "/files/:fileId/title" },
+		botLoop: { kind: "heldBack", reason: "Bots can supply a title with file_write." },
+	}),
 	"files.servePage": OperationContract.make("files.servePage", {
 		description: "Serve the version of an HTML page that its content-origin address opens.",
 		input: Schema.Struct({ fileId }),

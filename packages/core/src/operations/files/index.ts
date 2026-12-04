@@ -14,12 +14,14 @@ import { editLive } from "./edit-live.ts";
 import { image } from "./image.ts";
 import { keepImage } from "./keep-image.ts";
 import { listWritten, readWritten } from "./read.ts";
+import { rename } from "./rename.ts";
 import { requestEdit, startEditChat } from "./request-edit.ts";
 import { servePage } from "./serve-page.ts";
 import { edit, write } from "./write.ts";
 
 export const filesOperations = {
 	"files.create": create,
+	"files.rename": rename,
 	"files.servePage": servePage,
 	"files.listWritten": listWritten,
 	"files.readWritten": readWritten,

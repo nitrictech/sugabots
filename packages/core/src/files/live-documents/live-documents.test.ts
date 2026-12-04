@@ -1271,7 +1271,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 	);
 
 	it.each(["markdown", "slides"] as const)(
-		"names a new %s file from its first title",
+		"follows the first title of a new %s file until a member renames it",
 		async (kind) => {
 			const who = await signedIn(editorId);
 			const { fileId } = await registry.call(who, "files.create", { projectId, kind });
@@ -1291,17 +1291,34 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 				await until(
 					async () => (await filesAs(viewerId).get(fileId)).title === "Launch plan for Friday",
 				);
+				let announced: string | undefined;
+				editor.on("stateless", ({ payload }: { payload: string }) => {
+					const change = readFileNameChanged(payload);
+					if (change._tag === "Some") announced = change.value.title;
+				});
+				await registry.call(who, "files.rename", { fileId, title: "Marketing brief" });
+				await until(() => announced === "Marketing brief");
+				words.insert(words.length, " morning");
+				await reachedServer(editor);
 			} finally {
 				editor.destroy();
 			}
 			const reopened = kind === "slides" ? await kimJoinsDeck(fileId) : await kimJoins(fileId);
 			try {
 				expect(reopened.document.getXmlFragment("default").toString()).toContain(
-					"Launch\0 plan for Friday",
+					"Launch\0 plan for Friday morning",
 				);
 			} finally {
 				reopened.destroy();
 			}
+			const later = await servedRegistry();
+			await until(async () =>
+				(await botReads(fileId, later.call)).content.includes("Friday morning"),
+			);
+			expect(await filesAs(viewerId).get(fileId)).toMatchObject({
+				title: "Marketing brief",
+				version: 1,
+			});
 		},
 		15000,
 	);

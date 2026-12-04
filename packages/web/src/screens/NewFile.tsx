@@ -1,13 +1,6 @@
 import type { LiveFileKind } from "@sugabots/contracts";
 import { cn } from "cn";
 import { FileText, Plus, Presentation } from "lucide-react";
-import { Button } from "@/ui/button.tsx";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuTrigger,
-} from "@/ui/dropdown-menu.tsx";
 
 const starters = [
 	{ kind: "markdown", label: "Document", Icon: FileText, color: "bg-chip text-link" },
@@ -15,36 +8,12 @@ const starters = [
 ] as const;
 
 export function NewFile({
-	compact,
 	creating,
 	create,
 }: {
-	compact: boolean;
 	creating?: LiveFileKind;
 	create: (kind: LiveFileKind) => void;
 }) {
-	if (compact) {
-		return (
-			<DropdownMenu>
-				<DropdownMenuTrigger
-					render={<Button variant="secondary" size="sm" />}
-					disabled={Boolean(creating)}
-					aria-busy={Boolean(creating)}
-				>
-					<Plus aria-hidden="true" />
-					New file
-				</DropdownMenuTrigger>
-				<DropdownMenuContent align="end">
-					{starters.map(({ kind, label, Icon }) => (
-						<DropdownMenuItem key={kind} onClick={() => create(kind)}>
-							<Icon aria-hidden="true" />
-							{label}
-						</DropdownMenuItem>
-					))}
-				</DropdownMenuContent>
-			</DropdownMenu>
-		);
-	}
 	return (
 		<section aria-label="New file" className="mx-4 mt-4 border-border border-b pb-5">
 			<h2 className="mb-2 font-semibold text-foreground text-sm">New file</h2>
