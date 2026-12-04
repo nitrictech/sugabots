@@ -831,7 +831,7 @@ function FileStageFrame({
 					</>
 				)
 			}
-			byline={byline}
+			byline={navigation ? undefined : byline}
 			note={note}
 			fullScreen={{ on: desktop && fullScreen, onExit: () => setFullScreen(false) }}
 			toolbar={

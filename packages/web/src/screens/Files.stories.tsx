@@ -698,22 +698,34 @@ export const EarlierVersion = meta.story({
  */
 export const HtmlPage = meta.story({
 	args: { onClose: fn() },
-	render: ({ onClose }) => (
-		<FileStageView
-			file={atVersion(dashboard, 1, pageContent)}
-			versions={[{ number: 1, author: null, createdAt: dashboard.createdAt }]}
-			now={now}
-			onVersionChange={fn()}
-			onClose={onClose}
-		/>
-	),
+	render: function OpenPage({ onClose }) {
+		const [title, setTitle] = useState(dashboard.title);
+		const file = atVersion({ ...dashboard, title }, 1, pageContent);
+		return (
+			<FileStageView
+				navigation={<FileBreadcrumb owner={{ project: revenue }} />}
+				file={file}
+				versions={[file.shownVersion]}
+				now={now}
+				onVersionChange={fn()}
+				onRename={async (title) => setTitle(title)}
+				onClose={onClose}
+			/>
+		);
+	},
 	play: async ({ args, canvas, userEvent }) => {
+		const back = canvas.queryByRole("button", { name: "Back" });
+		const parent = (back ?? canvas.getByRole("link", { name: "Files" })).getBoundingClientRect();
+		const title = canvas
+			.getByRole("button", { name: `${dashboard.title}, rename file` })
+			.getBoundingClientRect();
+		await expect(title.y + title.height / 2).toBeCloseTo(parent.y + parent.height / 2, 0);
 		const frame = canvas.getByTitle("Pipeline by stage");
 		await expect(frame).toHaveAttribute("sandbox", "allow-scripts");
 		await expect(frame.getAttribute("srcdoc")).toContain(PAGE_CONTENT_POLICY);
 		// An opaque origin: the app cannot reach into the frame, nor the frame out to the app.
 		await expect((frame as HTMLIFrameElement).contentDocument).toBeNull();
-		await userEvent.click(canvas.getByRole("button", { name: "Close" }));
+		await userEvent.click(back ?? canvas.getByRole("button", { name: "Close" }));
 		await expect(args.onClose).toHaveBeenCalled();
 	},
 });
