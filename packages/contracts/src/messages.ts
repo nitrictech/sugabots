@@ -430,23 +430,57 @@ export function messagePreview(content: string): string {
 		content
 			.split("\n")
 			.values()
-			.map((line) => markdownText(line).replace(/\s+/g, " ").trim())
+			.map(plainLine)
 			.find((line) => line !== "") ?? "";
-	if (firstLine.length <= MESSAGE_PREVIEW_CHARACTERS) return firstLine;
-	const cut = firstLine.slice(0, MESSAGE_PREVIEW_CHARACTERS - 1);
-	const atWord = cut.lastIndexOf(" ");
-	return `${(atWord > 0 ? cut.slice(0, atWord) : cut).trimEnd()}…`;
+	return cutAtWord(firstLine, MESSAGE_PREVIEW_CHARACTERS);
 }
 
-/** A one-line quotation of the member's instruction or the message's spoken text. */
-export function quotedPreview(message: {
+/** What a quotation reads of a message. */
+interface Quotable {
 	parts: readonly { type: string; text?: string }[];
 	content: string;
 	fileEdit?: { instruction: string } | null;
-}): string {
-	return messagePreview(
-		message.fileEdit?.instruction ?? (textWithoutNarration(message.parts) || message.content),
-	);
+}
+
+/** A one-line quotation of the member's instruction or the message's spoken text. */
+export function quotedPreview(message: Quotable): string {
+	return messagePreview(quotedText(message));
+}
+
+/**
+ * A quotation with room for a few lines: the member's instruction or the
+ * message's spoken text, its lines run together without their markdown, cut
+ * at a word to fit `characters`.
+ */
+export function quotedProse(message: Quotable, characters: number): string {
+	const lines: string[] = [];
+	let length = 0;
+	for (const line of quotedText(message).split("\n")) {
+		if (length > characters) break;
+		const text = plainLine(line);
+		if (text === "") continue;
+		lines.push(text);
+		length += text.length + 1;
+	}
+	return cutAtWord(lines.join(" "), characters);
+}
+
+/** What a quotation of a message reads from: the member's instruction, or the message's spoken text. */
+function quotedText(message: Quotable): string {
+	return message.fileEdit?.instruction ?? (textWithoutNarration(message.parts) || message.content);
+}
+
+/** One line of markdown as it reads once rendered, with runs of spaces closed up. */
+function plainLine(line: string): string {
+	return markdownText(line).replace(/\s+/g, " ").trim();
+}
+
+/** `text` cut at a word to fit `characters`, with an ellipsis where it was cut. */
+function cutAtWord(text: string, characters: number): string {
+	if (text.length <= characters) return text;
+	const cut = text.slice(0, characters - 1);
+	const atWord = cut.lastIndexOf(" ");
+	return `${(atWord > 0 ? cut.slice(0, atWord) : cut).trimEnd()}…`;
 }
 
 /** The text `markdown` reads as once rendered, without its syntax. */

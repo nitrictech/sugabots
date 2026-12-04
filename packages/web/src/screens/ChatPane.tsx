@@ -33,6 +33,7 @@ import { ChatIntro } from "./ChatIntro.tsx";
 import { ChatKindHeader } from "./ChatKindHeader.tsx";
 import { ChatLog } from "./ChatLog.tsx";
 import { typersAfter } from "./ChatMessages.tsx";
+import { ChatMinimap } from "./ChatMinimap.tsx";
 import { ChatNotices } from "./ChatNotices.tsx";
 import { ChatTimeline } from "./ChatTimeline.tsx";
 import { chatItemRevision, mergeChatItems, messagesIn, sendingIds } from "./chat-items.ts";
@@ -321,6 +322,12 @@ export function ChatPane({
 						)}
 						<ChatNotices notices={notices} />
 					</ChatLog>
+					<ChatMinimap
+						messages={shownMessages}
+						position={position}
+						column={messageColumn}
+						header={headerBox}
+					/>
 				</FileDropTarget>
 			</div>
 			<ChatBeside
