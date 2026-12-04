@@ -992,7 +992,7 @@ describe("the live document stage", () => {
 			lastEditChatId: FEED_ID,
 		});
 		fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
-		const name = `Message ${growthDesk.name} about this file`;
+		const name = `Message ${growthDesk.name}`;
 		const composer = await screen.findByRole("textbox", { name });
 		composer.textContent = "Shorten the introduction";
 		fireEvent.input(composer);
@@ -1026,7 +1026,7 @@ describe("the live document stage", () => {
 		});
 		fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
 		const field = screen.getByRole("textbox", {
-			name: `Message ${growthDesk.name} about this file`,
+			name: `Message ${growthDesk.name}`,
 		});
 		const brief = new File(["Tuesday"], "brief.txt", { type: "text/plain" });
 		fireEvent.paste(field, { clipboardData: { files: [brief], types: ["Files"] } });
@@ -1035,7 +1035,7 @@ describe("the live document stage", () => {
 		fireEvent.click(screen.getByRole("button", { name: "Chat" }));
 		expect(screen.getByRole("button", { name: "Remove brief.txt" })).toBeDefined();
 		const composer = screen.getByRole("textbox", {
-			name: `Message ${growthDesk.name} about this file`,
+			name: `Message ${growthDesk.name}`,
 		});
 		composer.textContent = "Use the brief for slide 2";
 		fireEvent.input(composer);
@@ -1076,7 +1076,7 @@ describe("the live document stage", () => {
 			const stage = openFile();
 			fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
 			const composer = screen.getByRole("textbox", {
-				name: `Message ${growthDesk.name} about this file`,
+				name: `Message ${growthDesk.name}`,
 			});
 			function write(text: string) {
 				composer.textContent = text;
@@ -1163,7 +1163,7 @@ describe("the live document stage", () => {
 				const retryButton = await screen.findByRole("button", { name: "Retry" });
 				if (when === "after") fireEvent.click(retryButton);
 				const composer = screen.getByRole("textbox", {
-					name: `Message ${growthDesk.name} about this file`,
+					name: `Message ${growthDesk.name}`,
 				});
 				composer.textContent = "Move the launch to Monday";
 				fireEvent.input(composer);
@@ -1192,7 +1192,7 @@ describe("the live document stage", () => {
 				openFile();
 				fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
 				const composer = screen.getByRole("textbox", {
-					name: `Message ${growthDesk.name} about this file`,
+					name: `Message ${growthDesk.name}`,
 				});
 				expect(composer.textContent).toBe("Move the launch to Monday");
 				if (when === "before") await posted();
@@ -1214,7 +1214,7 @@ describe("the live document stage", () => {
 			openFile();
 			fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
 			const composer = screen.getByRole("textbox", {
-				name: `Message ${growthDesk.name} about this file`,
+				name: `Message ${growthDesk.name}`,
 			});
 			composer.textContent = "Move the launch to Monday";
 			fireEvent.input(composer);
@@ -1256,7 +1256,7 @@ describe("the live document stage", () => {
 	});
 
 	describe("files waiting in the file chat", () => {
-		const fieldName = { name: `Message ${growthDesk.name} about this file` };
+		const fieldName = { name: `Message ${growthDesk.name}` };
 		const firstFile = new File(["Monday"], "plan.txt", { type: "text/plain" });
 		const nextFile = new File(["Tuesday"], "dates.txt", { type: "text/plain" });
 		const nextFileId = "0199a3a0-0000-7000-8000-0000000000f2";
@@ -1370,7 +1370,7 @@ describe("the live document stage", () => {
 		openStage("0199a3a0-0000-7000-8000-0000000000e6", { chatId: null });
 		fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
 		const composer = screen.getByRole("textbox", {
-			name: `Message ${growthDesk.name} about this file`,
+			name: `Message ${growthDesk.name}`,
 		});
 		composer.textContent = "Review the plan";
 		fireEvent.input(composer);

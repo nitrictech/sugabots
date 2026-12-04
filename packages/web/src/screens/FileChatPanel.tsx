@@ -73,9 +73,9 @@ export function useFileChatTypers({
 }
 
 /**
- * The chat about a file, beside its editor. Who is typing in it, `typers`,
- * shows under the composer as in any chat, or for a viewer, who has no
- * composer, at the foot of the messages.
+ * The chat shown beside a file's editor: the file's own, or a project chat the
+ * member picks. Who is typing in it, `typers`, shows under the composer as in
+ * any chat, or for a viewer, who has no composer, at the foot of the messages.
  */
 export function FileChatPanel({
 	file,
@@ -359,7 +359,7 @@ export function FileChatPanel({
 								</p>
 							)}
 							<ChatComposer
-								label={`Message ${bot.name} about this file`}
+								label={`Message ${bot.name}`}
 								value={draft}
 								attachments={attachments}
 								onValueChange={onDraftChange}
