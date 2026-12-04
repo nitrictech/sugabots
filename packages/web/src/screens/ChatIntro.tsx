@@ -1,7 +1,9 @@
-import type { Bot, BotParticipant, ChatDetails, Project } from "@sugabots/contracts";
+import type { Bot, BotParticipant, ChatDetails, Project, Run } from "@sugabots/contracts";
 import type { ChatLocation } from "@/lib/chats.ts";
+import { formatTimeAfterVerb } from "@/lib/list-time.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
+import { outcomeOf, RunStatus } from "./AutomationRun.tsx";
 import { leadOf } from "./chat-location.ts";
 
 /**
@@ -18,6 +20,9 @@ export function ChatIntro({
 	projectChatName: string;
 	details: ChatDetails;
 }) {
+	if (details.automationRun) {
+		return <RunChatIntro run={details.automationRun} />;
+	}
 	if (details.chat.kind === "automation_feed") {
 		return <AutomationFeedIntro title={details.chat.title} lead={leadOf(chatLocation, details)} />;
 	}
@@ -25,6 +30,25 @@ export function ChatIntro({
 		return <ProjectChatIntro project={chatLocation.project} name={projectChatName} />;
 	}
 	return <BotChatIntro bot={chatLocation.bot} title={details.chat.title} />;
+}
+
+/**
+ * The top of a run's chat, as a bot's chat's: the automation's name, then how
+ * the run went and when. What the automation asked opens the chat as its first
+ * message, and why a run failed shows under the reply that failed.
+ */
+function RunChatIntro({ run }: { run: Run }) {
+	return (
+		<div className="flex flex-col gap-2 px-5 pt-2 pb-3.5">
+			<h2 className="m-0 font-bold text-2xl text-foreground leading-tight tracking-normal text-balance max-md:text-xl">
+				{run.automationName}
+			</h2>
+			<p className="m-0 flex max-w-xl items-center gap-3 text-sm text-muted-foreground leading-normal">
+				<RunStatus outcome={outcomeOf(run.state, run.posted)} className="text-sm" />
+				<span>Run {formatTimeAfterVerb(new Date(run.acceptedAt), new Date())}</span>
+			</p>
+		</div>
+	);
 }
 
 /** The top of an automation's feed: what the automation is called, and the bot that runs it, its project's lead. */

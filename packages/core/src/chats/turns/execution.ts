@@ -121,6 +121,7 @@ export const make = Effect.gen(function* () {
 		speaker: Speaker,
 		model: string,
 		askerId: string | null,
+		askedByAutomation: boolean,
 	) =>
 		Effect.gen(function* () {
 			const windowTokens = yield* query((db) => loadContextWindow(db, loaded.workspaceId, model));
@@ -131,7 +132,7 @@ export const make = Effect.gen(function* () {
 			const askable = helpersAskedBy({
 				chatKind: loaded.kind,
 				authorBotId: speaker.id,
-				mayAsk: request.reason !== "collaboration",
+				mayAsk: request.reason !== "collaboration" && (loaded.kind !== "run" || askedByAutomation),
 				mentionedBotIds: modelled.map(({ id }) => id),
 				alreadyAsked: yield* query((db) => botsAskedBefore(db, replyId)),
 			});
@@ -189,6 +190,7 @@ export const make = Effect.gen(function* () {
 				workspaceSlug: loaded.workspace.slug,
 				workspaceTimeZone: loaded.workspace.timeZone,
 				askerId,
+				askedByAutomation,
 				botsToAsk: botsToAsk.map(({ id, name, handle, description }) => ({
 					id,
 					name,
@@ -299,6 +301,7 @@ export const make = Effect.gen(function* () {
 									reason: turn.reason,
 									model: turn.model,
 									askerId: turn.askerId,
+									askedByAutomation: turn.askedByAutomation,
 									replyId: message.id,
 								})
 								.from(turn)
@@ -337,6 +340,7 @@ export const make = Effect.gen(function* () {
 							speaker,
 							found.model,
 							found.askerId,
+							found.askedByAutomation,
 						);
 					}),
 				),
@@ -412,6 +416,8 @@ export interface TurnContext extends TurnSetting {
 	 * kept them word for word, as many as fit the bot's history limit.
 	 */
 	readonly messages: Message[];
+	/** Whether the turn is part of an automation's work. */
+	readonly askedByAutomation: boolean;
 	/**
 	 * What each automation run whose result is among `messages` was told to do,
 	 * by the run's id, so the bot can say why a result was posted. Each is

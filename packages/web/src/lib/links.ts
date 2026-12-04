@@ -241,12 +241,8 @@ export function projectConnectorLink(project: ProjectRef, connector: Pick<Connec
 	});
 }
 
-/**
- * What a chat's address opens with it: one of its runs, by the run's chat,
- * or one of its messages, in view, and a file open large.
- */
+/** What a chat's address opens with it: one of its messages in view, and a file open large. */
 export interface ChatLinkSearch {
-	runChat?: string;
 	message?: string;
 	file?: string;
 }
@@ -283,8 +279,8 @@ export function chatByIdLink(chatId: string, search: ChatLinkSearch = {}) {
 }
 
 /**
- * A chat where it belongs: a project's chat, or a bot's chat, with
- * `runChat` in view, or `file` open large. Called with either place, it is
+ * A chat where it belongs: in a project or with a bot, with a message in
+ * view or a file open large. Called with either place, it is
  * either; a caller holding one or the other branches.
  */
 export function chatLink(

@@ -147,14 +147,11 @@ export const automationTrigger = pgTable(
 	],
 );
 
-/**
- * The kinds of chat members open and post in: a project's chat (a
- * bot's chats being its default project's) and an automation's feed. The
- * others are opened from one of these.
- */
+/** The kinds of chat members open and post in. */
 export const OPENABLE_CHAT_KINDS = [
 	"project_chat",
 	"automation_feed",
+	"run",
 ] as const satisfies readonly ChatKind[];
 
 /**
@@ -858,8 +855,8 @@ export const placedChat = pgView("placed_chat", {
 	/** The project a chat, an automation's feed or a run is in: the automation's. */
 	projectId: uuid("project_id"),
 	/**
-	 * The chat members open that it is in: its own id on a project's
-	 * chat and an automation's feed; the automation's feed on a run.
+	 * The automation's feed on a run, or the chat's own id on a project's
+	 * chat or an automation's feed.
 	 * Null on a system bot's chat, which serves one rather than
 	 * belonging to one.
 	 */

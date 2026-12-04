@@ -197,8 +197,7 @@ function AnswerGiven({
 }
 
 /**
- * Open chat: the chat a request was asked in, or, for one an automation's run
- * asked, its automation's feed at that run. A project's chat links once
+ * Open chat: the chat a request was asked in. A project's chat links once
  * `project` is known; a request outside any chat has none.
  */
 export function RequestChatLink({
@@ -214,12 +213,7 @@ export function RequestChatLink({
 	if (!request.chatId || !request.rootChatId || (request.projectId !== null && !project))
 		return null;
 	return (
-		<ChatLink
-			project={project ?? null}
-			chatId={request.rootChatId}
-			search={request.chatId === request.rootChatId ? {} : { runChat: request.chatId }}
-			className={className}
-		>
+		<ChatLink project={project ?? null} chatId={request.chatId} className={className}>
 			Open chat
 		</ChatLink>
 	);

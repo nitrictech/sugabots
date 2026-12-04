@@ -2,6 +2,7 @@ import type { BotParticipant, CurrentUser, Message } from "@sugabots/contracts";
 import { quotedPreview } from "@sugabots/contracts";
 import { cn } from "cn";
 import { type CSSProperties, type RefObject, useLayoutEffect, useRef, useState } from "react";
+import { useBot } from "@/lib/bots.ts";
 import { useChatDraft, useReplyDraft } from "@/lib/chat-draft.ts";
 import {
 	useChatEvents,
@@ -15,13 +16,12 @@ import {
 	placeBot,
 	useChatMessages,
 	useMarkReadWhileSeen,
-	useMarkRunReadWhileSeen,
 	useOptimisticChatItems,
 } from "@/lib/chats.ts";
 import { useComposerAttachments } from "@/lib/composer-attachments.ts";
 import { useFiles } from "@/lib/files.ts";
 import { usePaneWidth } from "@/lib/pane-width.ts";
-import { resourcePermissions, resourceProjectId, useLeadBot } from "@/lib/resource-owner.tsx";
+import { resourcePermissions, resourceProjectId } from "@/lib/resource-owner.tsx";
 import { EmptyState } from "@/ui/empty-state.tsx";
 import { ResizeHandle } from "@/ui/resize-handle.tsx";
 import type { AutomationsView } from "./AutomationsStage.tsx";
@@ -72,7 +72,7 @@ export function ChatPane({
 	/** The chat shown. */
 	chatId: string;
 	signedIn: CurrentUser;
-	/** What to jump to and point out, such as the mention or the run it was opened at. */
+	/** What to jump to and point out, such as the mention it was opened at. */
 	focus?: ChatLogPoint;
 	place: ChatPlace;
 	/** Open large beside the chat, in place of any sidebar. */
@@ -81,7 +81,6 @@ export function ChatPane({
 }) {
 	const project = "project" in chatLocation ? chatLocation.project : null;
 	const bot = placeBot(chatLocation) ?? null;
-	const leadHasModel = useLeadBot(chatLocation)?.model != null;
 	const openFile = (fileId: string) => onStagedChange({ kind: "file", fileId });
 	const openDesktop = () => onStagedChange({ kind: "desktop" });
 	const openAutomations = (view: AutomationsView = { kind: "list" }) =>
@@ -89,6 +88,8 @@ export function ChatPane({
 	const messages = useChatMessages(chatId);
 	const opened = useChat(chatId);
 	const details = opened.data;
+	const answeringBot = useBot(details?.automationRun?.botId ?? project?.leadBotId ?? null);
+	const leadHasModel = (answeringBot ?? bot)?.model != null;
 	useChatEvents(chatId);
 	const notices = useChatNotices(chatId);
 	const optimistic = useOptimisticChatItems(chatId);
@@ -120,12 +121,7 @@ export function ChatPane({
 		focus,
 		logReady: details !== undefined && (!bot || host !== undefined),
 	});
-	useMarkReadWhileSeen(chatId, items.at(-1), position.latestInView);
-	// A run jumped to is in view, and read, though the rest of its feed may not be.
-	useMarkRunReadWhileSeen(
-		position.reached?.kind === "run" ? position.reached.runChatId : undefined,
-		position.isReachedInView,
-	);
+	useMarkReadWhileSeen(chatId, items.at(-1), position.latestInView, details?.automationRun?.state);
 	const recipients = useChatRecipients({
 		memberId: signedIn.id,
 		chatId,
@@ -276,6 +272,7 @@ export function ChatPane({
 						}
 					>
 						<ChatTimeline
+							chatLocation={chatLocation}
 							items={items}
 							details={details}
 							host={host}
@@ -295,9 +292,7 @@ export function ChatPane({
 						/>
 						{position.missingPoint && (
 							<p role="status" className="m-0 px-5 py-2 text-center text-muted-foreground text-xs">
-								{position.missingPoint.kind === "run"
-									? "Could not find this run in the feed."
-									: "Could not find the message you opened in this chat."}
+								Could not find the message you opened in this chat.
 							</p>
 						)}
 						<ChatNotices notices={notices} />

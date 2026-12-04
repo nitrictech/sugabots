@@ -98,6 +98,7 @@ export const make = Effect.gen(function* () {
 						and(
 							eq(turn.chatId, request.chatId),
 							eq(turn.botId, request.botId),
+							eq(turn.askedByAutomation, false),
 							inArray(turn.status, [...ACTIVE_TURN_STATUSES]),
 							isNull(turn.endRequested),
 						),
@@ -247,7 +248,9 @@ export const make = Effect.gen(function* () {
 			const helpers = helpersAskedBy({
 				chatKind: replied.chatKind,
 				authorBotId: reply.botId,
-				mayAsk: replied.reason !== "collaboration",
+				mayAsk:
+					replied.reason !== "collaboration" &&
+					(replied.chatKind !== "run" || replied.askedByAutomation),
 				mentionedBotIds: replied.modelledBots.flatMap((bot) =>
 					mentioned.includes(bot.handle) ? [bot.id] : [],
 				),

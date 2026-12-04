@@ -2,8 +2,9 @@ import { uuidSchema } from "@sugabots/contracts/uuid";
 
 export * as TurnRequests from "./requests.ts";
 
-import { and, asc, eq, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { Context, Effect, Schema, SchemaGetter } from "effect";
+import { answersAutomation } from "../../authentication/turn-facts.ts";
 import { query } from "../../database/database.ts";
 import { Tier } from "../../tiers.ts";
 import { Lanes } from "../../workflows/lanes.ts";
@@ -108,7 +109,9 @@ export const admission = (request: TurnRequest) => ({
 
 /** Whether the turn `request` may join, or be joined by, another waiting for the same member. */
 const joinsWaiting = (request: TurnRequest): request is TurnRequest & { askerId: string } =>
-	!answersAlone(request.reason) && typeof request.askerId === "string";
+	request.reason !== "automation" &&
+	!answersAlone(request.reason) &&
+	typeof request.askerId === "string";
 
 /**
  * Whether the lanes of the chat `chatId` hold a turn for `reason` on the
@@ -183,12 +186,14 @@ export const lockOpening = (request: Pick<TurnRequest, "chatId" | "botId">) =>
 	).pipe(Effect.asVoid);
 
 /**
- * The turn waiting in the lane of `request` that acts for the member
- * `askerId`, which a request of theirs joins (see `admission`): at most one
- * waits, as each later one joins it. A turn queued to resume after approval
- * already has its prompt and takes new messages as steers.
+ * The turn waiting in the lane of `request` that `request` joined, as
+ * `admission` decides: at most one waits for its member, as each later one
+ * joins it. Others for the same member may wait too, such as a personal bot's
+ * automation run, which acts for its creator but is never joined. A turn
+ * queued to resume after approval already has its prompt and takes new
+ * messages as steers.
  */
-export const waitingFor = (request: Pick<TurnRequest, "chatId" | "botId">, askerId: string) =>
+export const waitingFor = (request: TurnRequest & { askerId: string }) =>
 	Effect.map(
 		query((db) =>
 			db
@@ -197,13 +202,22 @@ export const waitingFor = (request: Pick<TurnRequest, "chatId" | "botId">, asker
 				.where(
 					and(
 						eq(laneRequest.laneKey, turnLane(request)),
-						sql`${laneRequest.payload}->>'askerId' = ${askerId}`,
+						sql`${laneRequest.payload}->>'askerId' = ${request.askerId}`,
 						sql`${laneRequest.payload}->>'resumeAfterApproval' is null`,
 					),
 				)
-				.orderBy(asc(laneRequest.createdAt), asc(laneRequest.id))
-				.limit(1),
+				.orderBy(asc(laneRequest.createdAt), asc(laneRequest.id)),
 		),
-		([waiting]) =>
-			waiting && Schema.decodeUnknownSync(Schema.toCodecJson(TurnRequest))(waiting.payload),
+		(rows) =>
+			rows
+				.map(({ payload }) => Schema.decodeUnknownSync(Schema.toCodecJson(TurnRequest))(payload))
+				.find(admission(request).joins),
 	);
+
+/** Whether a stored request in a run chat belongs to the automation's work. */
+export const automationRequest = (payload: SQLWrapper) =>
+	sql`(${payload}->>'reason' = 'automation' or ${answersAutomation({
+		chatId: sql`${payload}->>'chatId'`,
+		botId: sql`${payload}->>'botId'`,
+		triggerMessageId: sql`${payload}->>'triggerMessageId'`,
+	})})`;

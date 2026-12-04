@@ -70,6 +70,13 @@ describe.skipIf(!process.env.DATABASE_URL)("turns, against Postgres", async () =
 		return row;
 	};
 
+	const endAutomationWork = async () => {
+		await onDatabase((db) =>
+			db.update(turn).set({ askedByAutomation: true }).where(eq(turn.id, opened.turnId)),
+		);
+		return turns.cancelAutomationTurns([chatId]);
+	};
+
 	const deliveredEvents = () => delivered.map(({ event }) => event);
 
 	it("joins a waiting turn once when asked again, past a turn queued to resume", async () => {
@@ -344,7 +351,7 @@ describe.skipIf(!process.env.DATABASE_URL)("turns, against Postgres", async () =
 	it("cancels a turn somebody asked to stop between its steps once its next step begins", async () => {
 		await run(writeReply(opened, "Halfway."));
 		// The turn's automation run ends while no step runs to hear it.
-		await turns.cancelUnder([chatId]);
+		await endAutomationWork();
 		expect(await storedTurn()).toMatchObject({ status: "running", endRequested: "run_ended" });
 
 		expect(await load(opened, 1)).toEqual({ _tag: "Ended" });
@@ -364,7 +371,7 @@ describe.skipIf(!process.env.DATABASE_URL)("turns, against Postgres", async () =
 	});
 
 	it("ends a turn whose automation run asked it to end as asked, rather than failing it or running it again", async () => {
-		await turns.cancelUnder([chatId]);
+		await endAutomationWork();
 
 		expect(
 			await run(
@@ -396,7 +403,7 @@ describe.skipIf(!process.env.DATABASE_URL)("turns, against Postgres", async () =
 			),
 		).toEqual({ willRetry: true, steered: false });
 
-		expect(await turns.cancelUnder([chatId])).toEqual([opened.run.executionId]);
+		expect(await endAutomationWork()).toEqual([opened.run.executionId]);
 		expect(await storedTurn()).toMatchObject({
 			status: "cancelled",
 			retrying: false,

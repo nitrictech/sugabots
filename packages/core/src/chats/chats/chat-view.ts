@@ -1303,7 +1303,8 @@ const loadMessagesPage = Effect.fn("ChatView.loadMessagesPage")(function* (
 							// The run's own bot's: a helper it asked writes its reply here too, as its own work.
 							where: {
 								RAW: (reply) =>
-									sql`${reply.authorBotId} = (select ${automationRun.botId} from ${automationRun} where ${automationRun.chatId} = ${reply.chatId})`,
+									sql`${reply.authorBotId} = (select ${automationRun.botId} from ${automationRun} where ${automationRun.chatId} = ${reply.chatId})
+									and (${reply.turnId} is null or exists (select 1 from ${turn} where ${turn.id} = ${reply.turnId} and ${turn.askedByAutomation}))`,
 							},
 							orderBy: { createdAt: "desc", id: "desc" },
 							limit: 1,

@@ -131,10 +131,9 @@ export interface WrittenMessage {
 }
 
 /**
- * The notifications a finished message sends. Only chats, a bot's or a
- * project's, notify: automation runs and system bots' chats are bots' work, which reaches members through what they post in
- * those. An automation's result in its automation's feed notifies those it mentions,
- * which is how its bot asks for somebody.
+ * The notifications a finished message sends, in the chats that notify
+ * members (see `notifiesMembers`). An automation's result in its automation's
+ * feed notifies those it mentions, which is how its bot asks for somebody.
  */
 export const forMessage = Effect.fn("Notifications.forMessage")(function* (
 	db: Executor,
@@ -178,15 +177,11 @@ export const forMessage = Effect.fn("Notifications.forMessage")(function* (
 							? `${authorName} mentioned you in ${place.title}`
 							: `${authorName} in ${place.title}`,
 					body: preview,
-					tag: chatNotificationTag(place.rootChatId),
-					path: chatPath(
-						place,
-						place.rootChatId,
-						automationResult
-							? { runChat: automationResult.chatId }
-							: { message: written.messageId },
-					),
-					chatId: place.rootChatId,
+					tag: chatNotificationTag(automationResult?.chatId ?? written.chatId),
+					path: automationResult
+						? chatPath(place, automationResult.chatId)
+						: chatPath(place, written.chatId, { message: written.messageId }),
+					chatId: automationResult?.chatId ?? written.chatId,
 				},
 			},
 		];
@@ -200,7 +195,8 @@ export const forReply = Effect.fn("Notifications.forReply")(function* (
 	now: Date,
 ) {
 	const answering = yield* answeredBy(db, completed.turnId);
-	if (!answering) return [];
+	// The automation's own work reaches members through its result instead.
+	if (!answering || answering.automation) return [];
 	return yield* forMessage(
 		db,
 		{
@@ -218,10 +214,18 @@ export const forReply = Effect.fn("Notifications.forReply")(function* (
 	);
 });
 
-/** The bot taking the turn, and the member whose message it answers, when a member wrote it. */
+/**
+ * The bot taking the turn, the member whose message it answers, when a member
+ * wrote it, and whether the turn is an automation's work.
+ */
 const answeredBy = Effect.fn("Notifications.answeredBy")(function* (db: Executor, turnId: string) {
 	const [answering] = yield* db
-		.select({ memberId: message.authorMemberId, botId: bot.id, botName: bot.name })
+		.select({
+			memberId: message.authorMemberId,
+			botId: bot.id,
+			botName: bot.name,
+			automation: turn.askedByAutomation,
+		})
 		.from(turn)
 		.innerJoin(bot, eq(bot.id, turn.botId))
 		.innerJoin(message, eq(message.id, turn.triggerMessageId))
@@ -304,7 +308,7 @@ export const forApprovals = Effect.fn("Notifications.forApprovals")(function* (
 							: `To run ${call.tool}`,
 					tag: `approval:${call.id}`,
 					path: approvalPath(place.workspaceSlug, call.id),
-					chatId: reachesChat ? place.rootChatId : null,
+					chatId: reachesChat ? waiting.chatId : null,
 				},
 			});
 		}
@@ -339,9 +343,9 @@ export const forFailedReply = Effect.fn("Notifications.forFailedReply")(function
 				notification: {
 					title: `${answering.botName} couldn't finish its reply`,
 					body: failed.userMessage,
-					tag: chatNotificationTag(place.rootChatId),
-					path: chatPath(place, place.rootChatId, { message: failed.messageId }),
-					chatId: place.rootChatId,
+					tag: chatNotificationTag(failed.chatId),
+					path: chatPath(place, failed.chatId, { message: failed.messageId }),
+					chatId: failed.chatId,
 				},
 			}),
 		);
@@ -354,7 +358,7 @@ export const forFailedReply = Effect.fn("Notifications.forFailedReply")(function
  */
 export const forAutomationRun = Effect.fn("Notifications.forAutomationRun")(function* (
 	db: Executor,
-	settled: { chatId: string; rootChatId: string },
+	settled: { chatId: string },
 	now: Date,
 ) {
 	const [run] = yield* db
@@ -396,8 +400,8 @@ export const forAutomationRun = Effect.fn("Notifications.forAutomationRun")(func
 						? (run.error ?? `${run.botName}'s run didn't finish.`)
 						: `${run.botName} finished the run.`,
 					tag: `automation:${settled.chatId}`,
-					path: chatPath(place, settled.rootChatId, { runChat: settled.chatId }),
-					chatId: settled.rootChatId,
+					path: chatPath(place, settled.chatId),
+					chatId: settled.chatId,
 				},
 			}),
 		);
@@ -467,16 +471,19 @@ export const mayStillBeTold = Effect.fn("Notifications.mayStillBeTold")(function
 
 type Place = NonNullable<Effect.Success<ReturnType<typeof placeOf>>>;
 
-/** The chat, the one it is in, and the addresses of its workspace and project, if it has one. */
+/**
+ * The chat, its title, which a run's chat takes from its automation's feed,
+ * and the addresses of its workspace and project, if it has one.
+ */
 const placeOf = Effect.fn("Notifications.placeOf")(function* (db: Executor, chatId: string) {
 	const chat = alias(placedChat, "chat");
 	const [row] = yield* db
 		.select({
+			id: placedChat.id,
 			kind: placedChat.kind,
 			projectId: placedChat.projectId,
 			botId: placedChat.botId,
 			workspaceId: placedChat.workspaceId,
-			rootChatId: sql<string>`coalesce(${placedChat.rootChatId}, ${placedChat.id})`,
 			title: sql<string>`coalesce(${chat.title}, ${placedChat.title})`,
 			/** Null outside a project members made: a bot's chat is reached through the bot. */
 			projectSlug: project.slug,
@@ -512,7 +519,7 @@ const membersReaching = Effect.fn("Notifications.membersReaching")(function* (
 			id: member.id,
 			name: member.name,
 			participant: exists(
-				sql`select 1 from ${chatParticipant} where ${chatParticipant.chatId} = ${place.rootChatId} and ${chatParticipant.memberId} = ${member.id}`,
+				sql`select 1 from ${chatParticipant} where ${chatParticipant.chatId} = ${place.id} and ${chatParticipant.memberId} = ${member.id}`,
 			),
 			// A project muted for a while quiets every bot in it, whatever level the bot has.
 			level: sql<NotificationLevel | null>`coalesce(${mutedOf(projectLevel, now)}, ${mutedOf(botLevel, now)}, ${botLevel.level}, ${projectLevel.level}, ${notificationSettings.level})`,

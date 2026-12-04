@@ -6,8 +6,7 @@ const nobody: Floor = { kind: "nobody" };
  * Who has the floor: which bots, if any, answer a member's message (GLOSSARY.md's
  * "Floor"). The server decides it once the message is sent and asks for the
  * turns; the composer decides it for the draft, to say who will answer and to
- * hold Send while a bot that must answer has no model. Members post in two kinds
- * of chat:
+ * hold Send while a bot that must answer has no model.
  *
  * - A project's chat (`project_chat`), the same rule in every project, a
  *   bot's default project included:
@@ -19,10 +18,8 @@ const nobody: Floor = { kind: "nobody" };
  *   4. Otherwise the lead bot.
  *   Mentions of bots outside the project are ignored, so in a bot's own
  *   chats, where it is the only bot, only it ever answers.
- * - An automation's feed (`automation_feed`), in the automation's project:
- *   1. Mentioning only members: nobody.
- *   2. Otherwise the project's lead bot, which runs the automation, whichever
- *      bots the member mentions: mentions bring in no other bot.
+ * - In an automation feed or run chat, only the lead bot or the run's bot,
+ *   respectively, answers. When the message mentions only members, nobody answers.
  *
  * A bot's message has its own rule, `helpersAskedBy`.
  */
@@ -30,7 +27,8 @@ export function decideFloor(message: AddressedMessage): Floor {
 	switch (message.chatKind) {
 		case "project_chat":
 			return projectChatFloor(message);
-		case "automation_feed": {
+		case "automation_feed":
+		case "run": {
 			const { lead } = message;
 			if (lead === null || message.membersOnly) return nobody;
 			return turnFor(lead.id, message.mentionedBotIds.includes(lead.id) ? "mention" : "default");
@@ -44,8 +42,8 @@ export function decideFloor(message: AddressedMessage): Floor {
 export interface AddressedMessage {
 	chatKind: ChatKind;
 	/**
-	 * The project's lead bot, and whether it has a model, without which it is not
-	 * offered a turn it may decline. Null outside a project.
+	 * The project's lead bot or, in a run chat, the run's bot, with whether it
+	 * has a model. Null outside a project.
 	 */
 	lead: { id: string; hasModel: boolean } | null;
 	/** The project's bots the message mentions, each once; bots outside the project don't count. */

@@ -15,7 +15,12 @@ import { useMarkedConnectors } from "@/lib/connectors.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { formatClockTime, formatDay } from "@/lib/list-time.ts";
 import { useOwnerOfProject } from "@/lib/owner-of-project.ts";
-import { ownerLinkOptions, resourcePermissions } from "@/lib/resource-owner.tsx";
+import {
+	OwnerLink,
+	ownerLinkOptions,
+	type ResourceOwner,
+	resourcePermissions,
+} from "@/lib/resource-owner.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { Alert } from "@/ui/alert.tsx";
 import { Button, buttonStyles } from "@/ui/button.tsx";
@@ -44,11 +49,15 @@ export type RunOutcome =
 	| "paused"
 	| "pausedAfterFailures";
 
-/** Each outcome in words, as `RunStatus` says it beside its dot. */
+/**
+ * Each outcome in words, as `RunStatus` says it beside its dot. A run's are
+ * each a word for where it got to, so a run that posted and one that had
+ * nothing to report both succeeded: its chat shows which.
+ */
 export const RUN_OUTCOME_LABELS: Record<RunOutcome, string> = {
 	on: "On",
-	posted: "Posted",
-	nothingToReport: "Nothing to report",
+	posted: "Succeeded",
+	nothingToReport: "Succeeded",
 	failed: "Failed",
 	running: "Running",
 	cancelled: "Cancelled",
@@ -59,7 +68,7 @@ export const RUN_OUTCOME_LABELS: Record<RunOutcome, string> = {
 const OUTCOME_DOT: Record<RunOutcome, string> = {
 	on: "bg-success",
 	posted: "bg-success",
-	nothingToReport: "bg-disabled-foreground",
+	nothingToReport: "bg-success",
 	failed: "bg-destructive-text",
 	running: "bg-subtle-foreground",
 	cancelled: "bg-disabled-foreground",
@@ -91,9 +100,11 @@ export function automationOutcome(automation: {
 }
 
 /** How a run went, or whether its automation is on or paused, as a dot and a word. */
-export function RunStatus({ outcome }: { outcome: RunOutcome }) {
+export function RunStatus({ outcome, className }: { outcome: RunOutcome; className?: string }) {
 	return (
-		<span className="inline-flex items-center gap-1.5 text-muted-foreground text-xs">
+		<span
+			className={cn("inline-flex items-center gap-1.5 text-muted-foreground text-xs", className)}
+		>
 			<span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", OUTCOME_DOT[outcome])} />
 			{RUN_OUTCOME_LABELS[outcome]}
 		</span>
@@ -101,11 +112,33 @@ export function RunStatus({ outcome }: { outcome: RunOutcome }) {
 }
 
 /** The line across the feed where a run starts, naming its day. */
-export function RunDivider({ at }: { at: string }) {
+export function RunDivider({
+	at,
+	owner,
+	chatId,
+}: {
+	at: string;
+	owner: ResourceOwner;
+	chatId: string | undefined;
+}) {
 	const day = formatDay(new Date(at));
 	const words =
 		day === "Today" ? "Run today" : day === "Yesterday" ? "Run yesterday" : `Run on ${day}`;
-	return <LabelledRule className="pt-4 pb-1.5">{words}</LabelledRule>;
+	return (
+		<LabelledRule className="pt-4 pb-1.5">
+			{chatId ? (
+				<OwnerLink
+					owner={owner}
+					to={{ page: "chat", chatId }}
+					className="focus-ring rounded-sm underline underline-offset-2 hover:text-foreground"
+				>
+					{words}
+				</OwnerLink>
+			) : (
+				words
+			)}
+		</LabelledRule>
+	);
 }
 
 /** The line at the foot of an automation's feed saying when it runs next. Nothing while it loads. */
@@ -125,7 +158,7 @@ export function NextRunDivider({
  * did, as a chat's reply shows it, then what the reply said, or, when it said
  * nothing, how it went and, when it failed, why.
  * A run that completed and said something needs no word on how it went, and
- * one that completed saying nothing had nothing to report. The latest
+ * one that completed saying nothing says it had nothing to report. The latest
  * failure, while the automation is still failing, offers to run it again or to
  * see to the connector it needs. One still running says so with dots.
  */
@@ -135,7 +168,6 @@ export function RunMessage({
 	automation,
 	chatId,
 	latest,
-	highlighted = false,
 	mentionable,
 }: {
 	item: RunItem;
@@ -144,8 +176,6 @@ export function RunMessage({
 	chatId: string;
 	/** The newest failure while the automation is still failing, which may be retried. */
 	latest: boolean;
-	/** Pointed out for a moment, as a run jumped to is. */
-	highlighted?: boolean;
 	/** Who the report may mention, drawn as chips. */
 	mentionable: Participant[];
 }) {
@@ -169,12 +199,7 @@ export function RunMessage({
 	return (
 		<article
 			aria-label={`${item.automationName}: ${RUN_OUTCOME_LABELS[outcome]}`}
-			data-run-chat-id={item.chatId}
-			className={cn(
-				"flex gap-3.5 px-5 pt-3.5 pb-0.5 transition-colors duration-700",
-				// Lifted on a soft card, as a bot's message pointed out is.
-				highlighted && "rounded-xl bg-chip",
-			)}
+			className="flex gap-3.5 px-5 pt-3.5 pb-0.5"
 		>
 			<span aria-hidden className="mt-0.5 flex w-9 shrink-0 justify-center">
 				<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={36} />
@@ -200,7 +225,9 @@ export function RunMessage({
 					<div className="min-w-0 self-stretch break-words text-sm text-body-foreground leading-normal">
 						<MessageMarkdown text={report} mentionable={mentionable} writer="bot" />
 					</div>
-				) : outcome === "nothingToReport" ? null : outcome === "running" ? (
+				) : outcome === "nothingToReport" ? (
+					<p className="m-0 text-muted-foreground text-sm leading-normal">Nothing to report.</p>
+				) : outcome === "running" ? (
 					<TypingDots className="mt-2 text-muted-foreground" />
 				) : (
 					<p className="m-0 text-sm text-body-foreground leading-normal">

@@ -103,7 +103,7 @@ describe("Approvals", () => {
 		screen.getByText(/^Nothing waiting/);
 	});
 
-	it("opens a request raised in an automation's run at the automation's feed, naming the run", async () => {
+	it("links a request raised by an automation to its run chat", async () => {
 		const run = "0199a3a0-0000-7000-8000-0000000003d1";
 		const feed = "0199a3a0-0000-7000-8000-0000000003d2";
 		const inChat = {
@@ -121,14 +121,14 @@ describe("Approvals", () => {
 		serveApprovals({ waiting: [inChat], answered: [] });
 		mount(`/suga/approvals/${inChat.call.id}`);
 		expect((await screen.findByRole("link", { name: "Open chat" })).getAttribute("href")).toBe(
-			`/suga/chats/${feed}?runChat=${run}`,
+			`/suga/chats/${run}`,
 		);
 		cleanup();
 
 		serveApprovals({ waiting: [inProject], answered: [] });
 		mount(`/suga/approvals/${inProject.call.id}`);
 		expect((await screen.findByRole("link", { name: "Open chat" })).getAttribute("href")).toBe(
-			`/suga/projects/${project.slug}/${feed}?runChat=${run}`,
+			`/suga/projects/${project.slug}/${run}`,
 		);
 	});
 });

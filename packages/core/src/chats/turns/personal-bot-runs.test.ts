@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { Context, Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -10,22 +11,27 @@ import {
 	seedWorkspace,
 } from "../../authentication/seed.test-support.ts";
 import { TurnAuthentication } from "../../authentication/turn.ts";
-import { closeDatabase, runOnPostgres } from "../../database/testing.ts";
+import { message } from "../../database/schema.ts";
+import { closeDatabase, onDatabase, runOnPostgres } from "../../database/testing.ts";
 import { asRunningTurn } from "../../operations/running-turn.ts";
+import type { TurnReason } from "../sql.ts";
 import { chatServicesForTests } from "../testing.ts";
 import { TurnRecords } from "./records.ts";
-import { runOver } from "./testing.ts";
+import { runOver, waitingTurns } from "./testing.ts";
+import { Turns } from "./turns.ts";
 
 /**
  * A personal bot's automation runs, a Personal Assistant's included, as a step
  * loads them: they act for its creator, as their turns store, though the
  * message the run answers is the automation's; a run started from outside
- * acts only within its chat.
+ * acts only within its chat. Their creator's own messages in a run's chat
+ * still never join the run's turns.
  */
 describe.skipIf(!process.env.DATABASE_URL)("a personal bot's runs", async () => {
 	const services = await chatServicesForTests({ publishCommitted: async () => undefined });
 	const run = runOver(services);
 	const authentication = Context.get(services, TurnAuthentication.Service);
+	const turns = Context.get(services, Turns.Service);
 	let workspaceId: string;
 	let patId: string;
 	const personalBots: Record<string, { id: string; automation: string }> = {};
@@ -76,5 +82,31 @@ describe.skipIf(!process.env.DATABASE_URL)("a personal bot's runs", async () => 
 	] as const)("loads a %s's %s run's step for its creator", async (kind, startedBy) => {
 		const { loaded } = await loadRunStarted(kind, startedBy);
 		expect(loaded).toMatchObject({ _tag: "Begun", setting: { askerId: patId } });
+	});
+
+	it("keeps its creator's messages out of the run's own waiting turn, which acts for them too", async () => {
+		const bot = personalBots["personal bot"];
+		if (!bot) throw new Error("No personal bot");
+		const started = await seedRun(workspaceId, bot.automation, bot.id, "routine");
+		const ask = (triggerMessageId: string, reason: TurnReason) =>
+			runOnPostgres(turns.ask({ chatId: started.chat, botId: bot.id, triggerMessageId, reason }));
+		// The run's first turn holds the lane, with its next waiting behind it.
+		await ask(started.triggerMessage, "automation");
+		const runsNext = await seedMessage(started.chat, { run: started.run, triggerKind: "routine" });
+		await ask(runsNext, "automation");
+
+		const first = await seedMessage(started.chat, { member: patId });
+		await ask(first, "default");
+		const second = await seedMessage(started.chat, { member: patId });
+		await ask(second, "default");
+
+		expect(await runOnPostgres(waitingTurns({ chatId: started.chat, botId: bot.id }))).toEqual([
+			expect.objectContaining({ triggerMessageId: runsNext, reason: "automation", askerId: patId }),
+			expect.objectContaining({ triggerMessageId: first, askerId: patId }),
+		]);
+		const [joining] = await onDatabase((db) =>
+			db.select({ joinedTurns: message.joinedTurns }).from(message).where(eq(message.id, second)),
+		);
+		expect(joining?.joinedTurns).toEqual([{ botId: bot.id, triggerMessageId: first }]);
 	});
 });

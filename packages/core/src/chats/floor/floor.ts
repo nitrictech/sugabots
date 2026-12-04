@@ -13,6 +13,7 @@ import { Effect } from "effect";
 import { membersReachingProject } from "../../authorization/access.ts";
 import type { Executor, QueryFailure } from "../../database/database.ts";
 import {
+	automationRun,
 	bot,
 	chatParticipant,
 	member,
@@ -98,9 +99,7 @@ export const loadFloorScope = Effect.fn("Floor.loadFloorScope")(function* (
 	const [scope] = yield* db
 		.select({
 			chatKind: placedChat.kind,
-			leadBotId: sql<string | null>`(
-				select ${project.leadBotId} from ${project} where ${project.id} = ${placedChat.projectId}
-			)`,
+			leadBotId: sql<string | null>`coalesce(${automationRun.botId}, ${project.leadBotId})`,
 			mentionableBots: sql<Array<{ id: string; handle: string; hasModel: boolean }>>`(
 				select coalesce(json_agg(json_build_object('id', ${bot.id}, 'handle', ${bot.handle}, 'hasModel', ${bot.model} is not null)), '[]'::json)
 				from ${bot}
@@ -124,12 +123,14 @@ export const loadFloorScope = Effect.fn("Floor.loadFloorScope")(function* (
 				.where(eq(message.id, committed.id))})`,
 		})
 		.from(placedChat)
+		.leftJoin(project, eq(project.id, placedChat.projectId))
+		.leftJoin(automationRun, eq(automationRun.chatId, placedChat.id))
 		.where(eq(placedChat.id, committed.chatId))
 		.limit(1);
 	if (!scope) {
 		return yield* Effect.die(new Error("The chat this message is in no longer exists"));
 	}
-	// A project's lead is always one of its bots (see `ProjectStore`).
+
 	const lead = scope.mentionableBots.find((one) => one.id === scope.leadBotId);
 	return {
 		chatKind: scope.chatKind,
@@ -143,6 +144,7 @@ export const loadFloorScope = Effect.fn("Floor.loadFloorScope")(function* (
 /** The turn that wrote a bot's reply, and what `helpersAskedBy` reads the reply against. */
 interface RepliedTurn {
 	reason: TurnReason | null;
+	askedByAutomation: boolean;
 	/** The message the turn answered: for a helper's turn, the message that asked it. */
 	triggerMessageId: string;
 	chatKind: ChatKind;
@@ -158,6 +160,7 @@ export const loadRepliedTurn = Effect.fn("Floor.loadRepliedTurn")(function* (
 	const [row] = yield* db
 		.select({
 			reason: turn.reason,
+			askedByAutomation: turn.askedByAutomation,
 			triggerMessageId: turn.triggerMessageId,
 			chatKind: placedChat.kind,
 			modelledBots: sql<Array<{ id: string; handle: string }>>`(

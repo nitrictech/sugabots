@@ -231,14 +231,14 @@ function draftFloorOf(
 	},
 ): DraftFloor {
 	if (floor.kind === "nobody") {
-		return chatKind === "automation_feed" && membersOnly && lead
+		return (chatKind === "automation_feed" || chatKind === "run") && membersOnly && lead
 			? { kind: "leadWontReply", lead }
 			: { kind: "nobody" };
 	}
 	const reason = floor.bots[0]?.reason;
 	if (lead && reason === "optional") return { kind: "leadMayReply", lead };
 	// In an automation's feed only the lead answers, whether the draft mentions it or not.
-	if (lead && (reason === "default" || chatKind === "automation_feed")) {
+	if (lead && (reason === "default" || chatKind === "automation_feed" || chatKind === "run")) {
 		return { kind: "lead", lead };
 	}
 	return {
