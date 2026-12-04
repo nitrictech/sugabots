@@ -36,7 +36,9 @@ export function TypingIndicator({
 			)}
 		>
 			<TypingDots />
-			<span aria-hidden>{label}</span>
+			<span aria-hidden className="truncate" title={label}>
+				{label}
+			</span>
 		</div>
 	);
 }
