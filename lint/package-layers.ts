@@ -5,8 +5,9 @@
  *
  * From the bottom: `errors` and `workflow` depend on no package of ours;
  * `contracts` only `errors`; `core` the shared packages beneath it; the bot
- * loop core; the server the bot loop and core; and the web app only the SDK,
- * the contracts and the packages that draw. Core starts turns without knowing
+ * loop core; the server the bot loop and core; the web app only the SDK,
+ * the contracts and the packages that draw; and the desktop app only the
+ * contracts and those. Core starts turns without knowing
  * the bot loop: it declares the services that start and signal turns, and the
  * server provides them from `@sugabots/bot-loop`.
  */
@@ -31,4 +32,5 @@ export const mayDependOn: Readonly<Record<string, readonly string[]>> = {
 	sdk: ["contracts", "errors"],
 	web: ["sdk", "contracts", "errors", ...drawing],
 	website: ["contracts", ...drawing],
+	desktop: ["contracts", ...drawing],
 };
