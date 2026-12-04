@@ -1,13 +1,15 @@
 export { InvalidRoutineSchedule } from "@sugabots/contracts/errors/automations";
 
-import type { Routine } from "@sugabots/contracts";
+import { type Routine, timeZoneSchema } from "@sugabots/contracts";
 import { InvalidRoutineSchedule } from "@sugabots/contracts/errors/automations";
 import { CronExpressionParser } from "cron-parser";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { calendarLatestAtOrBefore, calendarOccurrencesAfter } from "./calendar.ts";
 
+const isTimeZone = Schema.is(timeZoneSchema);
+
 function requireTimeZone(timezone: string) {
-	if (!Intl.supportedValuesOf("timeZone").includes(timezone) && timezone !== "UTC") {
+	if (!isTimeZone(timezone)) {
 		throw new InvalidRoutineSchedule({ reason: "unknownTimeZone" });
 	}
 }

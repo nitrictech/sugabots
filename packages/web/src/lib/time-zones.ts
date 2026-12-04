@@ -9,10 +9,7 @@ export interface TimeZoneChoice {
 	readonly offset: string;
 }
 
-/**
- * Every time zone this browser knows, by name. Automations run only in these,
- * so a workspace moved to one can keep its routines.
- */
+/** Every time zone this browser lists, by name, with UTC. */
 export function timeZoneChoices(now: Date): TimeZoneChoice[] {
 	const zones = Intl.supportedValuesOf("timeZone");
 	const named = zones.includes(DEFAULT_TIME_ZONE) ? zones : [DEFAULT_TIME_ZONE, ...zones];
