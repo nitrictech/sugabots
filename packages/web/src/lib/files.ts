@@ -115,14 +115,37 @@ export async function keepFileImage(
 export const fileImageSource = ({ fileId, imageId }: FileImageIds): string =>
 	client.urls.liveFiles.image({ params: { fileId, imageId } });
 
+/**
+ * Saves a markdown file as a Word file, which the API builds from its live
+ * document, holding what everyone has typed, and names after its title.
+ */
+export function downloadWord(fileId: string): void {
+	downloadFrom(client.urls.liveFiles.downloadWord({ params: { fileId } }));
+}
+
+/** Saves a deck as a PowerPoint file, which the API builds from its live document and names after its title. */
+export function downloadPowerPoint(fileId: string): void {
+	downloadFrom(client.urls.liveFiles.downloadPowerPoint({ params: { fileId } }));
+}
+
+/** Saves the current document or deck as a PDF named after the file's title. */
+export function downloadPdf(fileId: string): void {
+	downloadFrom(client.urls.liveFiles.downloadPdf({ params: { fileId } }));
+}
+
+/** Starts a browser download. For a server URL, the response can supply its own filename. */
+function downloadFrom(address: string, name = ""): void {
+	const link = document.createElement("a");
+	link.href = address;
+	link.download = name;
+	link.click();
+}
+
 /** Downloads bytes held in this tab under a file-system-safe name. */
 export function downloadBlob(blob: Blob, title: string, extension: string) {
 	const url = URL.createObjectURL(blob);
 	const name = title.replace(/[\\/:*?"<>|]+/g, "-").trim();
-	const link = document.createElement("a");
-	link.href = url;
-	link.download = name.toLowerCase().endsWith(`.${extension}`) ? name : `${name}.${extension}`;
-	link.click();
+	downloadFrom(url, name.toLowerCase().endsWith(`.${extension}`) ? name : `${name}.${extension}`);
 	// Safari can start reading after the click returns.
 	setTimeout(() => URL.revokeObjectURL(url), DOWNLOAD_READ_MS);
 }

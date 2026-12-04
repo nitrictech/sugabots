@@ -15,6 +15,14 @@ interface ServedFile {
 }
 
 /**
+ * Whether what is at a file's address stays as it is (`unchanging`), as a
+ * file kept as it was sent does, or an image named by the digest of its
+ * bytes, or is made afresh each time it is asked for (`madeOnRequest`), as a
+ * file a document downloads as is, from what the document holds then.
+ */
+type Lifetime = "unchanging" | "madeOnRequest";
+
+/**
  * Media types a browser may show in place. Anything else, HTML and SVG
  * included, is offered as a download, so a file someone uploaded can never
  * run as a page of the app.
@@ -27,12 +35,21 @@ const SHOWN_IN_PLACE = new Set([
 	"image/avif",
 ]);
 
+/** What a browser may keep of a file, by its lifetime: only a private copy, and of one made on request, none. */
+const CACHING: Record<Lifetime, string> = {
+	unchanging: "private, max-age=31536000, immutable",
+	madeOnRequest: "private, no-store",
+};
+
 /**
  * A file as a response: its own media type, never sniffed for another, shown
  * in place only when it is a common image, and sandboxed should a browser
  * open it anyway. A browser may keep its copy of an unchanging file.
  */
-export function fileResponse(file: ServedFile): HttpServerResponse.HttpServerResponse {
+export function fileResponse(
+	file: ServedFile,
+	lifetime: Lifetime,
+): HttpServerResponse.HttpServerResponse {
 	const shownInPlace = SHOWN_IN_PLACE.has(mediaTypeEssence(file.contentType));
 	return HttpServerResponse.stream(file.stream, {
 		contentType: file.contentType,
@@ -41,7 +58,7 @@ export function fileResponse(file: ServedFile): HttpServerResponse.HttpServerRes
 			"content-disposition": contentDisposition(shownInPlace ? "inline" : "attachment", file.name),
 			"x-content-type-options": "nosniff",
 			"content-security-policy": "sandbox",
-			"cache-control": "private, max-age=31536000, immutable",
+			"cache-control": CACHING[lifetime],
 		},
 	});
 }

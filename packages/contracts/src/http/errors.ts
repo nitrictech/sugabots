@@ -189,8 +189,10 @@ export const failureForError = {
 	ComputersNotDestroyed: Conflict,
 	ConnectorNameTaken: Conflict,
 	DeckHtmlUnreadable: Conflict,
+	FileExportBusy: ServiceUnavailable,
 	FileImagesFull: Conflict,
 	LeadsProjects: Conflict,
+	LiveDocumentUnreadable: Conflict,
 	MembershipRemovalPending: Conflict,
 	MessageNotFinished: Conflict,
 	MessageRetryKeyConflict: Conflict,
@@ -209,6 +211,7 @@ export const failureForError = {
 	TurnEnded: Conflict,
 	TurnExecutionSuperseded: Conflict,
 	UpgradeFailed: Conflict,
+	WordExportFailed: Conflict,
 
 	// Too large to take.
 	FileTooLarge: PayloadTooLarge,

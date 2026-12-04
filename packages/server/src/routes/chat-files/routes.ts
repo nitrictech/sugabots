@@ -32,7 +32,7 @@ export const chatFileRoutes = HttpApiBuilder.group(ServerApi, "chatFiles", (hand
 			.handle("file", ({ params }) =>
 				callOperation("chats.file", { chatId: params.chatId, fileId: params.fileId }).pipe(
 					// A message's files stay as they were sent.
-					Effect.map(fileResponse),
+					Effect.map((file) => fileResponse(file, "unchanging")),
 					answerAsHttp,
 				),
 			),

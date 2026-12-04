@@ -154,6 +154,18 @@ export interface Interface {
 		reach: ReachesFile<P, F>,
 	) => Effect.Effect<string | undefined, LiveDocumentUnreadable>;
 	/**
+	 * The file's live document as members see it until somebody accepts a
+	 * suggestion pending in it, as a file it is saved as draws it; or, when
+	 * nobody has opened it, the document its last version opens as. Fails
+	 * with `ResourceHidden` for a file of a kind members don't edit live, with
+	 * `LiveDocumentUnreadable` for a document that cannot be read whole, and
+	 * with `DeckHtmlUnreadable` for a last version whose HTML can't be read
+	 * whole.
+	 */
+	readonly documentAsShown: <P, F>(
+		reach: ReachesFile<P, F>,
+	) => Effect.Effect<Node, ResourceHidden | LiveDocumentUnreadable | DeckHtmlUnreadable>;
+	/**
 	 * Changes the file's live document as `change` asks, for the bot the
 	 * approved call is made by, showing it to the members in the document:
 	 * `change` is given the document as `textForBots` gives it, and returns
@@ -623,6 +635,24 @@ export const make = Effect.gen(function* () {
 						return yield* new LiveDocumentUnreadable({ reason: "notADeck" });
 					}
 					return textWithoutSuggestions(live.content);
+				}),
+			),
+
+		documentAsShown: (reach) =>
+			operation(
+				"documentAsShown",
+				Effect.gen(function* () {
+					const found = yield* liveFile(reach.file.value);
+					if (!found) return yield* new ResourceHidden({ resource: "file" });
+					const document = yield* snapshot(found.id);
+					if (!document) return yield* lastVersionOpened(found);
+					const live = read(document, found.kind);
+					if (live.outcome === "notADeck") {
+						return yield* new LiveDocumentUnreadable({ reason: "notADeck" });
+					}
+					if (live.outcome === "partly")
+						return yield* new LiveDocumentUnreadable({ reason: "partlyReadable" });
+					return withoutSuggestions(live.content);
 				}),
 			),
 
