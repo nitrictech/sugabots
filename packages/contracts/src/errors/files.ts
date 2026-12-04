@@ -252,7 +252,7 @@ export class FileImagesFull
 	}
 	get userMessage() {
 		const { amount, unit } = sizeForMembers(this.maxSize);
-		return userText`This image would exceed the file's lifetime image limit of ${amount} ${unit}. Each distinct upload counts, including unused images and images removed from the file.`;
+		return userText`Try fewer or smaller images. Removed images still count toward this file's ${amount} ${unit} limit.`;
 	}
 }
 

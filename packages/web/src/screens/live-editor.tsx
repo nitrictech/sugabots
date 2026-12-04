@@ -12,8 +12,10 @@ import {
 	LIVE_EDITOR_REFUSED_CLOSE_CODE,
 	LIVE_EDITOR_TOO_LARGE_CLOSE_CODE,
 	type LiveFileKind,
+	MAX_FILE_CONTENT_CHARACTERS,
 	MAX_FILE_IMAGE_BYTES,
 } from "@sugabots/contracts";
+import { FileContentTooLarge } from "@sugabots/contracts/errors/files";
 import { LiveDocumentApi } from "@sugabots/contracts/http";
 import {
 	LIVE_DOCUMENT_CONTENT,
@@ -41,13 +43,14 @@ import { ySyncPluginKey, yXmlFragmentToProsemirrorJSON } from "@tiptap/y-tiptap"
 import { cn } from "cn";
 import { Schema } from "effect";
 import { HttpApiClient } from "effect/unstable/httpapi";
-import { Check, ChevronDown, type LucideIcon, Pencil, PenLine, X } from "lucide-react";
+import { Check, ChevronDown, type LucideIcon, Pencil, PenLine } from "lucide-react";
 import {
 	type ComponentProps,
 	type CSSProperties,
 	type ReactNode,
 	useEffect,
 	useEffectEvent,
+	useId,
 	useLayoutEffect,
 	useRef,
 	useState,
@@ -69,7 +72,7 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
+import { useToastActions } from "@/ui/toast.tsx";
 import { Tooltip } from "@/ui/tooltip.tsx";
 import type { SuggestionsInChat } from "./FileChatSuggestions.tsx";
 import type { Range, TextKeys } from "./LiveDocumentBlocks.tsx";
@@ -124,7 +127,7 @@ export interface JoinedDocument {
 }
 
 export interface LiveEditing {
-	joined: Omit<JoinedDocument, "state">;
+	joined: JoinedDocument;
 	title: string;
 	as: Editing;
 	bot: AskedBot | undefined;
@@ -361,6 +364,9 @@ function limitFileEdits(onRefused: LiveEditing["onEditTooLarge"]) {
 				textWithoutSuggestions(transaction.before),
 			);
 			if (!excess) return next(transaction);
+			if (transaction.getMeta("uiEvent") === "import") {
+				throw new FileContentTooLarge({ maxCharacters: MAX_FILE_CONTENT_CHARACTERS });
+			}
 			onRefused?.(transaction.getMeta("paste") === true ? "paste" : "edit", excess);
 		},
 	});
@@ -599,54 +605,103 @@ export interface ImportedFileKind {
 }
 
 /**
- * Gives `onImport`, while `editor` is up, how to replace what it edits with
- * a file's content by `importFile`, and `undefined` once it goes. Answers the
- * notice to show at the top of the page: what the last import left out, in
- * the words `importFile` answers, or why the file wasn't imported, until the
- * member dismisses it.
+ * Registers the import while the editor is open. Its toast reports completion
+ * once the live edit has synced, or explains a failed or partial import.
  */
 export function useFileImport({
 	editor,
+	joined,
+	outOfDate,
 	onImport,
 	importFile,
 	kind,
-	noun,
 }: {
 	editor: Editor | null;
+	joined: JoinedDocument;
+	outOfDate: boolean;
 	onImport: (importFile: FileImport | undefined) => void;
-	/** Replaces what `editor` edits with the file's content, answering what it left out, in words, when it left out anything. */
+	/** Resolves with a description of anything left out, or rejects if the file wasn't imported. */
 	importFile: (editor: Editor, file: File, signal: AbortSignal) => Promise<string | undefined>;
 	kind: ImportedFileKind;
-	noun: EditedNoun;
-}): ReactNode {
-	const [notice, setNotice] = useState<string>();
+}): void {
+	const { add, close, update } = useToastActions();
+	const id = useId();
+	const { provider } = joined;
+	const canImport = joined.state === "open" && !joined.readOnly && !outOfDate;
 	useEffect(() => {
-		if (!editor) return;
+		if (!editor || !canImport) return;
 		const session = new AbortController();
+		let importing = false;
 		onImport(async (file) => {
-			if (session.signal.aborted || editor.isDestroyed || !editor.isEditable) return;
-			setNotice(undefined);
+			if (importing || session.signal.aborted || editor.isDestroyed || !editor.isEditable) return;
+			importing = true;
+			add({ id, type: "loading", priority: "low", title: file.name, description: "Importing" });
 			try {
-				const imported = await importFile(editor, file, session.signal);
-				if (!session.signal.aborted) setNotice(imported);
+				const leftOut = await importFile(editor, file, session.signal);
+				if (session.signal.aborted) return;
+				if (provider.hasUnsyncedChanges) {
+					update(id, { description: "Saving" });
+					await waitForFileSave(provider, session.signal);
+				}
+				if (session.signal.aborted) return;
+				// A member who dismissed progress still needs to know if the import lost content or failed.
+				if (leftOut) {
+					add({
+						id,
+						type: "warning",
+						title: `Imported ${file.name}`,
+						description: leftOut,
+						timeout: 0,
+					});
+					return;
+				}
+				update(id, {
+					type: "success",
+					title: file.name,
+					description: "Imported",
+					timeout: undefined,
+				});
 			} catch (failure) {
-				if (!session.signal.aborted) setNotice(importFailureInWords(failure, kind, noun));
+				if (session.signal.aborted) return;
+				add({
+					id,
+					type: "error",
+					priority: "high",
+					timeout: 0,
+					title: "Nothing was imported",
+					description:
+						failure instanceof ImageNotKept
+							? failureMessage(failure.cause)
+							: failure instanceof FileContentTooLarge
+								? `Shorten or split the file you're importing. The limit is ${failure.maxCharacters.toLocaleString("en")} characters.`
+								: `Couldn't read this file as ${kind.readAs}.`,
+				});
+			} finally {
+				importing = false;
 			}
 		});
 		return () => {
 			session.abort();
+			close(id);
 			onImport(undefined);
 		};
-	}, [editor, onImport, importFile, kind, noun]);
-	if (!notice) return null;
-	return (
-		<Notice>
-			<span className="min-w-0 flex-1">{notice}</span>
-			<IconButton label="Dismiss" onClick={() => setNotice(undefined)}>
-				<X aria-hidden />
-			</IconButton>
-		</Notice>
-	);
+	}, [editor, canImport, provider, onImport, importFile, kind, add, close, update, id]);
+}
+
+function waitForFileSave(provider: HocuspocusProvider, signal: AbortSignal) {
+	if (!provider.hasUnsyncedChanges || signal.aborted) return;
+	return new Promise<void>((resolve) => {
+		const finish = () => {
+			provider.off("unsyncedChanges", onChange);
+			signal.removeEventListener("abort", finish);
+			resolve();
+		};
+		const onChange = () => {
+			if (!provider.hasUnsyncedChanges) finish();
+		};
+		provider.on("unsyncedChanges", onChange);
+		signal.addEventListener("abort", finish, { once: true });
+	});
 }
 
 /** That an import left out `count` images, and which images what is edited shows, as the member is told it. */
@@ -662,15 +717,6 @@ export function imagesLeftOutInWords(
 }
 
 const BYTES_PER_MEGABYTE = 1024 * 1024;
-
-/** Why a file wasn't imported, as the member is told it. */
-function importFailureInWords(failure: unknown, kind: ImportedFileKind, noun: EditedNoun): string {
-	const why =
-		failure instanceof ImageNotKept
-			? failureMessage(failure.cause)
-			: `It couldn't be read as ${kind.readAs}`;
-	return `The ${kind.name} wasn't imported, so the ${noun} is as it was. ${why}.`;
-}
 
 /** Everyone else in the document as a row of faces, each ringed in its caret's colour and named on hover. */
 function Others({ others }: { others: readonly Other[] }) {

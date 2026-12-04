@@ -1,4 +1,3 @@
-import type { HocuspocusProvider } from "@hocuspocus/provider";
 import { imageTypeOf, MAX_FILE_IMAGE_BYTES } from "@sugabots/contracts";
 import { holdsSuggestion } from "@sugabots/contracts/live-document";
 import { layoutOf } from "@sugabots/contracts/live-slides";
@@ -126,8 +125,7 @@ function DeckEditor({ joined, ...props }: DeckEditing) {
 	return (
 		<DeckView
 			editor={editor}
-			provider={joined.provider}
-			fileId={joined.file.id}
+			joined={joined}
 			{...props}
 			slashKeys={slashKeys}
 			outOfDate={outOfDate}
@@ -140,8 +138,7 @@ function DeckEditor({ joined, ...props }: DeckEditing) {
 /** The deck's editor once it is up: the strip of slides, and the stage with the slide being edited. */
 function DeckView({
 	editor,
-	provider,
-	fileId,
+	joined,
 	title,
 	as,
 	bot,
@@ -154,10 +151,8 @@ function DeckView({
 	outOfDate,
 	underSlide,
 	addImageTo,
-}: Omit<DeckEditing, "joined"> & {
+}: DeckEditing & {
 	editor: Editor;
-	provider: HocuspocusProvider;
-	fileId: string;
 	slashKeys: Parameters<typeof EditorOverlays>[0]["slashKeys"];
 	outOfDate: boolean;
 	/** Drawn under the body of the slide on the stage, inside the editor (see `deck-stage.ts`). */
@@ -165,6 +160,8 @@ function DeckView({
 	/** Where the stage asks for an image for a slide's empty image box. */
 	addImageTo: RefObject<((boxPos: BoxPos, file: File | undefined) => void) | undefined>;
 }) {
+	const { provider, file } = joined;
+	const fileId = file.id;
 	const others = useOthers(provider);
 	const deck = useEditorState({
 		editor,
@@ -209,12 +206,13 @@ function DeckView({
 			),
 		[fileId],
 	);
-	const importNotice = useFileImport({
-		editor: outOfDate || !editor.isEditable ? null : editor,
+	useFileImport({
+		editor,
+		joined,
+		outOfDate,
 		onImport,
 		importFile: importPowerPoint,
 		kind: POWERPOINT_FILE,
-		noun: "deck",
 	});
 	const slides = slidesOf(deck.doc);
 	const shown = slides[current];
@@ -288,7 +286,6 @@ function DeckView({
 				/>
 			)}
 			{outOfDate && <OutOfDateNotice noun="deck" />}
-			{importNotice}
 			{images.notice && (
 				<DismissibleNotice onDismiss={images.dismiss}>{images.notice}</DismissibleNotice>
 			)}

@@ -31,6 +31,7 @@ import {
 	within,
 } from "@testing-library/react";
 import type { Editor } from "@tiptap/core";
+import { Packer, Paragraph, Document as WordDocument } from "docx";
 import { Effect } from "effect";
 import type { ReactNode } from "react";
 import {
@@ -58,6 +59,7 @@ import {
 	storyMessage,
 	storyWorkspace,
 } from "@/story-app.test-support.tsx";
+import { ToastProvider } from "@/ui/toast.tsx";
 import { TooltipProvider } from "@/ui/tooltip.tsx";
 import { FileStage } from "./Files.tsx";
 import type { FileChatPoint } from "./file-requests.ts";
@@ -162,6 +164,7 @@ function renderEditor(props: Parameters<typeof LiveDocumentOn>[0]) {
 		<TooltipProvider>
 			<LiveDocumentOn {...props} />
 		</TooltipProvider>,
+		{ wrapper: ToastProvider },
 	);
 }
 
@@ -319,17 +322,19 @@ function LiveDeckOn({ fileId, bot }: { fileId: string; bot?: AskedBot }) {
 	const joined = useJoinedDocument({ id: fileId, kind: "slides" }, SAM.id, ignore);
 	if (joined?.state !== "open") return null;
 	return (
-		<LiveDeck
-			joined={joined}
-			title="Launch review"
-			as={SAM}
-			bot={bot}
-			onPresent={ignore}
-			onImport={ignore}
-			presenceSlot={document.body}
-			statusSlot={null}
-			suggestionsInChat={undefined}
-		/>
+		<ToastProvider>
+			<LiveDeck
+				joined={joined}
+				title="Launch review"
+				as={SAM}
+				bot={bot}
+				onPresent={ignore}
+				onImport={ignore}
+				presenceSlot={document.body}
+				statusSlot={null}
+				suggestionsInChat={undefined}
+			/>
+		</ToastProvider>
 	);
 }
 
@@ -2449,12 +2454,22 @@ describe("importing a Word file", () => {
 	/** The address the document keeps an image of `fileId`'s by, as a pattern. */
 	const keptBy = (fileId: string) => `/api/files/${fileId}/images/[0-9a-f]{64}`;
 
+	function pauseFileRead(file: File) {
+		const gate = Promise.withResolvers<void>();
+		const read = file.arrayBuffer.bind(file);
+		vi.spyOn(file, "arrayBuffer").mockImplementation(() => gate.promise.then(read));
+		return gate.resolve;
+	}
+
 	it("brings in everything the document holds, keeping the image, and leaves out the rest", async () => {
 		const fileId = "0199a3a0-0000-7000-8000-000000000004";
 		const editor = await editing(fileId);
+		const source = await wordImportTestFile();
 
-		await editor.importWord(await wordImportTestFile());
+		await editor.importWord(source);
 
+		const complete = await screen.findByRole("dialog", { name: source.name });
+		expect(await within(complete).findByText("Imported")).toBeDefined();
 		expect(screen.getByRole("heading", { level: 1, name: "Word import test" })).toBeDefined();
 		expect(
 			screen.getByRole("heading", { level: 3, name: "2.1.1 A third-level heading" }),
@@ -2534,13 +2549,13 @@ describe("importing a Word file", () => {
 		const fileId = "0199a3a0-0000-7000-8000-000000000006";
 		const editor = await editing(fileId);
 
-		await editor.importWord(await wordImportTestFile({ image: "bmp" }));
+		const file = await wordImportTestFile({ image: "bmp" });
+		await editor.importWord(file);
 
 		expect(screen.getByRole("heading", { level: 1, name: "Word import test" })).toBeDefined();
 		expect(screen.queryByRole("img", { name: "A plain blue rectangle" })).toBeNull();
-		expect((await screen.findByRole("alert")).textContent).toContain(
-			"1 image in the Word file was left out.",
-		);
+		const warning = await screen.findByRole("dialog", { name: `Imported ${file.name}` });
+		expect(warning.textContent).toContain("1 image in the Word file was left out.");
 	});
 
 	it("keeps an image as the kind its bytes are, whatever the file says it is", async () => {
@@ -2552,29 +2567,51 @@ describe("importing a Word file", () => {
 
 		const image = screen.getByRole("img", { name: "A plain blue rectangle" });
 		expect(image.getAttribute("data-address")).toMatch(new RegExp(`^${keptBy(fileId)}$`));
-		expect(screen.queryByRole("alert")).toBeNull();
+		expect(await screen.findByText("Imported")).toBeDefined();
 	});
 
-	it("changes nothing, and says so, when the file isn't one it can read", async () => {
+	it("reports an unreadable file in the same toast that showed its progress", async () => {
 		const fileId = "0199a3a0-0000-7000-8000-000000000007";
 		const editor = await editing(fileId);
+		const file = new File(["not a Word file"], "notes.docx");
+		const resume = pauseFileRead(file);
 
-		await editor.importWord(new File(["not a Word file"], "notes.docx"));
+		const importing = editor.importWord(file);
+		const progress = await screen.findByRole("dialog", { name: file.name });
+		expect(within(progress).getByText("Importing")).toBeDefined();
+		resume();
+		await importing;
 
-		expect((await screen.findByRole("alert")).textContent).toContain(
-			"The Word file wasn't imported, so the document is as it was. It couldn't be read as a Word document.",
-		);
+		expect(await within(progress).findByText("Nothing was imported")).toBeDefined();
+		expect(progress.textContent).toContain("Couldn't read this file as a Word document.");
 		expect(screen.getByText("Ship on Friday.")).toBeDefined();
 	});
 
-	it("changes nothing, and says why, when an image it would keep can't be kept", async () => {
+	it("explains how to shorten an oversized import and keeps the open document", async () => {
+		const editor = await editing("0199a3a0-0000-7000-8000-00000000007c");
+		const source = new WordDocument({
+			sections: [{ children: [new Paragraph("x".repeat(MAX_FILE_CONTENT_CHARACTERS + 1))] }],
+		});
+		await editor.importWord(new File([await Packer.toArrayBuffer(source)], "long.docx"));
+
+		const notice = await screen.findByRole("alert");
+		expect(notice.textContent).toContain("Shorten or split the file you're importing.");
+		expect(notice.textContent).toContain("500,000 characters");
+		expect(screen.getByText("Ship on Friday.")).toBeDefined();
+	});
+
+	it("keeps the document and reports a failed image upload even after progress was dismissed", async () => {
 		const editor = await editing(UNREACHABLE_FILE_ID);
+		const file = await wordImportTestFile();
+		const resume = pauseFileRead(file);
 
-		await editor.importWord(await wordImportTestFile());
+		const importing = editor.importWord(file);
+		const progress = await screen.findByRole("dialog", { name: file.name });
+		fireEvent.click(within(progress).getByLabelText("Dismiss"));
+		resume();
+		await importing;
 
-		expect((await screen.findByRole("alert")).textContent).toContain(
-			"The Word file wasn't imported, so the document is as it was.",
-		);
+		expect((await screen.findByRole("alert")).textContent).toContain("Nothing was imported");
 		expect(screen.getByText("Ship on Friday.")).toBeDefined();
 		expect(screen.queryByRole("heading", { name: "Word import test" })).toBeNull();
 		expect((await markdownOf(UNREACHABLE_FILE_ID)).trim()).toBe("# Launch plan\n\nShip on Friday.");

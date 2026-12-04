@@ -71,7 +71,11 @@ export async function importWordFile(
 	// holds. Checking for content it can't hold, as the editor does with what
 	// others write, would refuse the whole file over one such element.
 	requireEditing(editor, signal);
-	editor.commands.setContent(page.body.innerHTML, { errorOnInvalidContent: false });
+	editor
+		.chain()
+		.setMeta("uiEvent", "import")
+		.setContent(page.body.innerHTML, { errorOnInvalidContent: false })
+		.run();
 	return { imagesLeftOut };
 }
 

@@ -94,12 +94,13 @@ function LiveEditor({
 		},
 		[fileId],
 	);
-	const importNotice = useFileImport({
-		editor: outOfDate || joined.readOnly ? null : editor,
+	useFileImport({
+		editor,
+		joined,
+		outOfDate,
 		onImport,
 		importFile: importWord,
 		kind: WORD_FILE,
-		noun: "document",
 	});
 	if (!editor) return null;
 	/** Scrolls the page to where `suggestion` starts, a third of the way down it. */
@@ -129,7 +130,6 @@ function LiveEditor({
 				/>
 			)}
 			{outOfDate && <OutOfDateNotice noun="document" />}
-			{importNotice}
 			<div ref={page} className="@container relative min-h-0 flex-1 overflow-y-auto">
 				<Outline editor={editor} />
 				<LiveDocumentText

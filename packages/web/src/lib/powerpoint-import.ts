@@ -79,9 +79,11 @@ export async function importPowerPointFile(
 		},
 	);
 	requireEditing(editor, signal);
-	const { tr: replacing, doc } = editor.state;
-	replacing.replaceWith(0, doc.content.size, deck.content);
-	editor.view.dispatch(replacing.setSelection(TextSelection.atStart(replacing.doc)));
+	const { state } = editor;
+	const replacing = state.tr.replaceWith(0, state.doc.content.size, deck.content);
+	editor.view.dispatch(
+		replacing.setMeta("uiEvent", "import").setSelection(TextSelection.atStart(replacing.doc)),
+	);
 	return imported;
 }
 

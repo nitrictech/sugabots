@@ -676,6 +676,7 @@ export function FileStageView({
 	deletion?: Deletion;
 }) {
 	const [confirmingDelete, setConfirmingDelete] = useState(false);
+	const [importing, setImporting] = useState(false);
 	const importedFile = useRef<HTMLInputElement>(null);
 	const editing = Boolean(live || openingEditor);
 	const kind = FILE_KINDS[file.kind];
@@ -762,7 +763,7 @@ export function FileStageView({
 							</DropdownMenuSub>
 						)}
 						{live && onImport && (
-							<DropdownMenuItem onClick={() => importedFile.current?.click()}>
+							<DropdownMenuItem disabled={importing} onClick={() => importedFile.current?.click()}>
 								<Upload aria-hidden />
 								{live.officeFile.importLabel}
 							</DropdownMenuItem>
@@ -799,8 +800,10 @@ export function FileStageView({
 					hidden
 					onChange={(event) => {
 						const [chosen] = event.target.files ?? [];
-						if (chosen) void onImport(chosen);
 						event.target.value = "";
+						if (!chosen || importing) return;
+						setImporting(true);
+						void onImport(chosen).finally(() => setImporting(false));
 					}}
 				/>
 			)}
