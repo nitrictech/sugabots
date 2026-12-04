@@ -211,12 +211,15 @@ export class Rejected
 export type Failure = Unavailable | Rejected;
 
 /**
- * The key naming `segments` as a path. A segment must be non-empty and contain
- * no `/`, so that a prefix cannot reach into a neighbour's path; one that
+ * The key naming `segments` as a path. A segment must be non-empty, contain no
+ * `/` and be neither `.` nor `..`, so that a prefix cannot reach into a
+ * neighbour's path, even in a store that resolves keys as file paths; one that
  * breaks this is a bug in the caller, and throws.
  */
 export function key(...segments: [string, ...string[]]): Key {
-	const invalid = segments.find((segment) => segment === "" || segment.includes("/"));
+	const invalid = segments.find(
+		(segment) => segment === "" || segment.includes("/") || segment === "." || segment === "..",
+	);
 	if (invalid !== undefined) {
 		throw new Error(`Invalid blob key segment ${JSON.stringify(invalid)} in ${segments.join("/")}`);
 	}

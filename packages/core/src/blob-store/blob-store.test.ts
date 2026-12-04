@@ -188,7 +188,7 @@ describe.for(implementations.filter(({ skip }) => !skip))("blob store, on $name"
 	it("keeps a blob and the blobs beneath its key apart", async () => {
 		const folder = aFolder();
 		const parent = BlobStore.key("tests", folder);
-		const child = BlobStore.key("tests", folder, "..");
+		const child = BlobStore.key("tests", folder, ".bytes");
 		await blobs.put(parent, text("parent"));
 		await blobs.put(child, text("child"));
 
@@ -299,5 +299,7 @@ describe("blob keys", () => {
 	it("refuses a segment that would escape its place in the path", () => {
 		expect(() => BlobStore.key("chats", "a/b")).toThrow();
 		expect(() => BlobStore.key("chats", "")).toThrow();
+		expect(() => BlobStore.key("chats", ".")).toThrow();
+		expect(() => BlobStore.key("chats", "..")).toThrow();
 	});
 });
