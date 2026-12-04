@@ -12,6 +12,7 @@ import {
 	message,
 	placedChat,
 } from "../../database/schema.ts";
+import { among, escapeLike } from "../../database/sql.ts";
 import type { Approved } from "../../proofs/approved.ts";
 import type { ReachSet } from "../../proofs/reach-set.ts";
 import type { ReachesChat } from "../../proofs/reaches-chat.ts";
@@ -79,7 +80,10 @@ export const searchHistory = Effect.fn("ChatHistory.searchHistory")(function* <P
 			: undefined;
 	if (reachedChats?.length === 0) return { messages: [], more: false };
 	const inReachedChat = reachedChats
-		? sql`${message.chatId} = any(${sql.param(reachedChats.map(({ id }) => id))}::uuid[])`
+		? among(
+				message.chatId,
+				reachedChats.map(({ id }) => id),
+			)
 		: undefined;
 	const eligibleMessage = and(
 		inReachedChat,
@@ -226,9 +230,4 @@ function substringTerms(words: string): string[] {
 		.replaceAll('"', " ")
 		.split(/\s+/)
 		.filter((term) => term !== "" && term !== "OR" && !term.startsWith("-"));
-}
-
-/** `term` with LIKE's wildcards taken literally. */
-function escapeLike(term: string): string {
-	return term.replace(/[\\%_]/g, (character) => `\\${character}`);
 }

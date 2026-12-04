@@ -2752,6 +2752,23 @@
 				"SubscriptionInUse": 409
 			}
 		},
+		"workspaces.search": {
+			"route": "POST /workspaces/:workspace/search",
+			"answers": [
+				200
+			],
+			"params": {
+				"workspace": "string"
+			},
+			"query": {},
+			"body": {
+				"query": "string"
+			},
+			"errors": {
+				"ActionForbidden": 403,
+				"ResourceHidden": 404
+			}
+		},
 		"workspaces.timeZone": {
 			"route": "GET /workspaces/:workspace/time-zone",
 			"answers": [

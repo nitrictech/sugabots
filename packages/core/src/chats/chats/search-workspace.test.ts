@@ -1,16 +1,9 @@
 import { sql } from "drizzle-orm";
-import { Effect } from "effect";
-import { SqlClient, Statement } from "effect/unstable/sql";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { seedProjectChat } from "../../authentication/seed.test-support.ts";
-import { query, type RunEffect, transaction } from "../../database/database.ts";
+import { withBoundedReads } from "../../database/read-budget.test-support.ts";
 import { copyTestDatabase } from "../../database/test-setup.ts";
-import {
-	closeDatabase,
-	onDatabase,
-	runOnPostgres,
-	type TestInfrastructure,
-} from "../../database/testing.ts";
+import { closeDatabase, onDatabase, runOnPostgres } from "../../database/testing.ts";
 import { asMember } from "../../operations/chats/testing.ts";
 import {
 	type CallOperation,
@@ -24,61 +17,8 @@ import { aChatAwaitingReply, openTurn, runningTurns, runOver } from "../turns/te
 const UNRELATED_MATCHES = 10_000;
 const DATABASE_HOOK_TIMEOUT_MS = 30_000;
 
-const searchReads = query((db) =>
-	db.execute<{ relname: string; read: string }>(
-		sql`
-		select relname, seq_tup_read + idx_tup_fetch as read
-		from pg_stat_xact_user_tables
-		where schemaname = 'public' and relname in ('message', 'file')
-	`,
-		"objects",
-	),
-);
-
-const withBoundedSearchReads: RunEffect<TestInfrastructure> = (effect) =>
-	runOnPostgres(
-		transaction(
-			Effect.gen(function* () {
-				const before = new Map(
-					(yield* searchReads).map(({ relname, read }) => [relname, Number(read)]),
-				);
-				const searchQueries: ReturnType<Statement.Statement<unknown>["compile"]>[] = [];
-				const result = yield* Effect.provideService(
-					effect,
-					Statement.CurrentTransformer,
-					(statement) => {
-						const compiled = statement.compile();
-						if (/\b(?:from|join)\s+"?(?:message|file)\b/i.test(compiled[0])) {
-							searchQueries.push(compiled);
-						}
-						return Effect.succeed(statement);
-					},
-				);
-				const reads = (yield* searchReads).map(({ relname, read }) => ({
-					table: relname,
-					rows: Number(read) - (before.get(relname) ?? 0),
-				}));
-				const budget = UNRELATED_MATCHES / 10;
-				if (reads.some(({ rows }) => rows >= budget)) {
-					const client = yield* SqlClient.SqlClient;
-					const plans = yield* Effect.all(
-						searchQueries.map(([queryText, params]) =>
-							client.unsafe<{ "QUERY PLAN": string }>(
-								`explain (analyze, buffers, timing off) ${queryText}`,
-								params,
-							),
-						),
-					);
-					const formatted = plans.map((plan) => plan.map((row) => row["QUERY PLAN"]).join("\n"));
-					const counts = reads.map(({ table, rows }) => `${rows} ${table} rows`).join(", ");
-					throw new Error(
-						`Read ${counts}, expected fewer than ${budget} per table\n${formatted.join("\n\n")}`,
-					);
-				}
-				return result;
-			}),
-		),
-	);
+/** What a search may read of messages and files: a tenth of the unrelated matches. */
+const withBoundedSearchReads = withBoundedReads(["message", "file"], UNRELATED_MATCHES / 10);
 
 describe.skipIf(!process.env.DATABASE_URL)("searching within the reached workspace", () => {
 	let call: CallOperation;
