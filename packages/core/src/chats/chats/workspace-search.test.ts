@@ -445,9 +445,67 @@ describe.skipIf(!process.env.DATABASE_URL)("searching a workspace", () => {
 		const titlesFoundBy = async (principal: BotPrincipal, query: string) =>
 			(await searchAs(principal, query)).chats.map(({ title }) => title).sort();
 
+		/** A chat in `projectId` saying "tarpaulin", with a file sent on that message and one written there. */
+		const tarpaulinNotes = async (projectId: string) => {
+			const chatId = await titled(world.workspaceId, projectId, "Covers", world.member);
+			const [said] = await onDatabase((db) =>
+				db
+					.insert(message)
+					.values(memberSaid(chatId, world.member, "The tarpaulin order is in", 1))
+					.returning({ id: message.id }),
+			);
+			if (!said) throw new Error("fixture");
+			await onDatabase((db) =>
+				db.insert(chatFile).values({
+					chatId,
+					messageId: said.id,
+					kind: "attachment",
+					name: "tarpaulin-order.pdf",
+					contentType: "application/pdf",
+					size: 2048,
+					position: 0,
+					uploaderId: world.member,
+				}),
+			);
+			await onDatabase((db) =>
+				db.insert(file).values({
+					projectId,
+					createdInChatId: chatId,
+					kind: "markdown",
+					title: "Tarpaulin sizes",
+					currentVersion: 1,
+				}),
+			);
+		};
+
+		/** The projects of the messages found, and each file's name and project, each list sorted. */
+		const placesOf = ({ messages, files }: WorkspaceSearchResults) => ({
+			messages: messages.map(({ projectId }) => projectId).sort(),
+			files: files.map(({ name, projectId }) => `${name} in ${projectId}`).sort(),
+		});
+		/** The files `tarpaulinNotes` made in `projectId`, as `placesOf` gives them. */
+		const tarpaulinFilesIn = (projectId: string) => [
+			`Tarpaulin sizes in ${projectId}`,
+			`tarpaulin-order.pdf in ${projectId}`,
+		];
+
 		it("finds only the project of the chat it answers in", async () => {
 			const answering = await signedIn.botFor(world.member, world.publicBot, world.chat);
+			// The member reaches the public bot's own project too, which the chat's bounds leave out.
+			await tarpaulinNotes(world.project);
+			await tarpaulinNotes(world.publicBotProject);
 
+			expect(placesOf(await search(world.member, "tarpaulin"))).toEqual({
+				messages: [world.project, world.publicBotProject].sort(),
+				files: [
+					...tarpaulinFilesIn(world.project),
+					...tarpaulinFilesIn(world.publicBotProject),
+				].sort(),
+			});
+			expect(placesOf(await searchAs(answering, "tarpaulin"))).toEqual({
+				messages: [world.project],
+				files: tarpaulinFilesIn(world.project).sort(),
+			});
 			const found = await searchAs(answering, "freight");
 			expect(found.chats.map(({ title }) => title)).toEqual(["Freight in the project"]);
 			expect(found.automations.map(({ name }) => name)).toEqual(["Freight digest"]);
@@ -457,33 +515,33 @@ describe.skipIf(!process.env.DATABASE_URL)("searching a workspace", () => {
 				"Manifest report",
 				"manifest-feed.pdf",
 			]);
-			const messages = await searchAs(answering, "pallet");
-			expect(messages.messages.map(({ projectId }) => projectId)).toEqual(
-				messages.messages.map(() => world.project),
-			);
 		});
 
 		it("doesn't find its own chat's messages and files, which its prompt holds, even ones posted since", async () => {
-			const answering = await signedIn.botFor(world.member, world.publicBot, world.chat);
+			const ownChat = await titled(world.workspaceId, world.project, "Packing", world.member);
+			const otherChat = await titled(world.workspaceId, world.project, "Packing too", world.member);
+			await onDatabase((db) =>
+				db
+					.insert(message)
+					.values([
+						memberSaid(ownChat, world.member, "Hamper sizes, before the turn", 1),
+						memberSaid(otherChat, world.member, "Hamper sizes for the other team", 1),
+					]),
+			);
+			const answering = await signedIn.botFor(world.member, world.publicBot, ownChat);
 			const [later] = await onDatabase((db) =>
 				db
 					.insert(message)
-					.values({
-						chatId: world.chat,
-						authorMemberId: world.member,
-						status: "complete",
-						parts: [{ type: "text", text: "Another pallet, for the next turn" }],
-						content: "Another pallet, for the next turn",
-					})
+					.values(memberSaid(ownChat, world.member, "Another hamper, for the next turn", 0))
 					.returning({ id: message.id }),
 			);
 			if (!later) throw new Error("fixture");
 			await onDatabase((db) =>
 				db.insert(chatFile).values({
-					chatId: world.chat,
+					chatId: ownChat,
 					messageId: later.id,
 					kind: "attachment",
-					name: "pallet-plan.pdf",
+					name: "hamper-plan.pdf",
 					contentType: "application/pdf",
 					size: 2048,
 					position: 0,
@@ -491,11 +549,12 @@ describe.skipIf(!process.env.DATABASE_URL)("searching a workspace", () => {
 				}),
 			);
 
-			const found = await searchAs(answering, "pallet");
+			const found = await searchAs(answering, "hamper");
 
-			expect(found.messages.filter(({ chatId }) => chatId === world.chat)).toEqual([]);
-			expect(found.messages).not.toEqual([]);
+			expect(found.messages.map(({ chatId }) => chatId)).toEqual([otherChat]);
 			expect(found.files).toEqual([]);
+			const foundByMember = await search(world.member, "hamper");
+			expect(foundByMember.files.map(({ name }) => name)).toEqual(["hamper-plan.pdf"]);
 		});
 
 		it("doesn't find a file it wrote in its own chat, but finds one whose chat is gone", async () => {
@@ -1029,6 +1088,7 @@ async function seedWorld() {
 		viewer: members.viewer.id,
 		admin: members.admin.id,
 		publicBot: publicBot.id,
+		publicBotProject: publicBot.defaultProject,
 		ownAssistant: ownAssistant.id,
 		assistantProject: ownAssistant.defaultProject,
 		assistantChat,
