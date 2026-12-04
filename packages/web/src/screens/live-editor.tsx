@@ -590,8 +590,13 @@ export function OutOfDateNotice({ noun }: { noun: EditedNoun }) {
 	);
 }
 
-/** Replaces what is being edited with a file's content, for everyone in it. */
-export type FileImport = (file: File) => Promise<void>;
+/**
+ * Replaces what is being edited with a file's content, for everyone in it,
+ * answering how that ended: `refused` when the file couldn't be read or was
+ * too large, which a notice tells the member, and `abandoned` when the
+ * editor was busy with another import, or went, before it finished.
+ */
+export type FileImport = (file: File) => Promise<"imported" | "refused" | "abandoned">;
 
 /** Starts presenting the deck being edited, from the slide on its stage. */
 export type Present = () => void;
@@ -633,17 +638,19 @@ export function useFileImport({
 		const session = new AbortController();
 		let importing = false;
 		onImport(async (file) => {
-			if (importing || session.signal.aborted || editor.isDestroyed || !editor.isEditable) return;
+			if (importing || session.signal.aborted || editor.isDestroyed || !editor.isEditable) {
+				return "abandoned";
+			}
 			importing = true;
 			add({ id, type: "loading", priority: "low", title: file.name, description: "Importing" });
 			try {
 				const leftOut = await importFile(editor, file, session.signal);
-				if (session.signal.aborted) return;
+				if (session.signal.aborted) return "imported";
 				if (provider.hasUnsyncedChanges) {
 					update(id, { description: "Saving" });
 					await waitForFileSave(provider, session.signal);
 				}
-				if (session.signal.aborted) return;
+				if (session.signal.aborted) return "imported";
 				// A member who dismissed progress still needs to know if the import lost content or failed.
 				if (leftOut) {
 					add({
@@ -653,7 +660,7 @@ export function useFileImport({
 						description: leftOut,
 						timeout: 0,
 					});
-					return;
+					return "imported";
 				}
 				update(id, {
 					type: "success",
@@ -661,8 +668,9 @@ export function useFileImport({
 					description: "Imported",
 					timeout: undefined,
 				});
+				return "imported";
 			} catch (failure) {
-				if (session.signal.aborted) return;
+				if (session.signal.aborted) return "abandoned";
 				add({
 					id,
 					type: "error",
@@ -676,13 +684,15 @@ export function useFileImport({
 								? `Shorten or split the file you're importing. The limit is ${failure.maxCharacters.toLocaleString("en")} characters.`
 								: `Couldn't read this file as ${kind.readAs}.`,
 				});
+				return "refused";
 			} finally {
 				importing = false;
 			}
 		});
 		return () => {
 			session.abort();
-			close(id);
+			// Progress goes with the editor. How an import ended stays: a member who left the file still reads it.
+			if (importing) close(id);
 			onImport(undefined);
 		};
 	}, [editor, canImport, provider, onImport, importFile, kind, add, close, update, id]);

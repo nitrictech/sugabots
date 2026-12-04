@@ -21,7 +21,14 @@ import { listedChat, testMember } from "@sugabots/contracts/testing";
 import { userText } from "@sugabots/errors";
 import { createClient } from "@sugabots/sdk";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryHistory, type RouterHistory } from "@tanstack/react-router";
+import {
+	createMemoryHistory,
+	createRootRoute,
+	createRoute,
+	createRouter,
+	type RouterHistory,
+	RouterProvider,
+} from "@tanstack/react-router";
 import {
 	act,
 	fireEvent,
@@ -53,6 +60,7 @@ import { projectChatsKey } from "@/lib/chats.ts";
 import { fileKey, filesKey } from "@/lib/files.ts";
 import { InRoute } from "@/lib/route.test-support.tsx";
 import { SessionContext } from "@/lib/session.ts";
+import * as wordImport from "@/lib/word-import.ts";
 import { growthDesk } from "@/shell/story-fixtures.test-support.ts";
 import {
 	storyChatFor,
@@ -62,7 +70,7 @@ import {
 } from "@/story-app.test-support.tsx";
 import { ToastProvider } from "@/ui/toast.tsx";
 import { TooltipProvider } from "@/ui/tooltip.tsx";
-import { FileStage } from "./Files.tsx";
+import { FileStage, FilesPage } from "./Files.tsx";
 import type { FileChatPoint } from "./file-requests.ts";
 import { LiveDeck } from "./LiveDeck.tsx";
 import { LiveDocument } from "./LiveDocument.tsx";
@@ -2603,6 +2611,126 @@ describe("links in the document", () => {
 		fireEvent.click(link, { detail: 0 });
 
 		await asksBefore(PLAN);
+	});
+});
+
+describe("importing from the Files page", () => {
+	const fileId = "0199a3a0-0000-7000-8000-00000000000a";
+	const directory = `/test/bots/${growthDesk.handle}/files`;
+
+	/** Shows a bot's Files page, with an API that keeps the one file the member makes there. */
+	function showFilesPage() {
+		const at = "2026-09-18T08:00:00.000Z";
+		let created: WrittenFile | undefined;
+		vi.spyOn(client.api.files, "create").mockImplementation(({ payload }) => {
+			created = {
+				id: fileId,
+				kind: payload.kind,
+				chatId: null,
+				version: 1,
+				createdBy: null,
+				title: "Untitled",
+				content: "",
+				createdAt: at,
+				updatedAt: at,
+				shownVersion: { number: 1, author: null, createdAt: at },
+			};
+			return Effect.succeed({ fileId });
+		});
+		vi.spyOn(client.api.files, "rename").mockImplementation(({ params, payload }) => {
+			if (created && created.id === params.fileId) created = { ...created, title: payload.title };
+			return Effect.void;
+		});
+		const removed = vi.spyOn(client.api.files, "remove").mockImplementation(({ params }) => {
+			if (created?.id === params.fileId) created = undefined;
+			return Effect.void;
+		});
+		vi.spyOn(client.api.files, "listInProject").mockImplementation(() =>
+			Effect.succeed(created ? [created] : []),
+		);
+		vi.spyOn(client.api.files, "get").mockImplementation(({ params }) =>
+			created?.id === params.fileId
+				? Effect.succeed(created)
+				: Effect.die(new Error(`Unexpected file ${params.fileId}`)),
+		);
+		vi.spyOn(client.api.files, "versions").mockReturnValue(Effect.succeed([]));
+		vi.spyOn(client.api.workspaces, "list").mockReturnValue(Effect.succeed([]));
+
+		const owner = { bot: growthDesk };
+		const history = createMemoryHistory({ initialEntries: [directory] });
+		const root = createRootRoute();
+		const list = createRoute({
+			getParentRoute: () => root,
+			path: "/$workspace/bots/$bot/files",
+			component: () => <FilesPage owner={owner} />,
+		});
+		const file = createRoute({
+			getParentRoute: () => root,
+			path: "/$workspace/bots/$bot/files/$file",
+			component: () => <FilesPage owner={owner} selectedId={file.useParams().file} />,
+		});
+		const router = createRouter({ routeTree: root.addChildren([list, file]), history });
+		render(
+			<QueryClientProvider
+				client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+			>
+				<TooltipProvider>
+					<ToastProvider>
+						<SessionContext
+							value={{ member: storyMember, error: undefined, refresh: async () => {} }}
+						>
+							<RouterProvider router={router} />
+						</SessionContext>
+					</ToastProvider>
+				</TooltipProvider>
+			</QueryClientProvider>,
+		);
+		return { history, removed };
+	}
+
+	/** Picks `picked` with the Files page's Import. */
+	async function pick(picked: File) {
+		fireEvent.click(await screen.findByRole("button", { name: "Import" }));
+		fireEvent.change(screen.getByLabelText("Word or PowerPoint file"), {
+			target: { files: [picked] },
+		});
+	}
+
+	it("imports a Word file once into a new document named after it", async () => {
+		const { history } = showFilesPage();
+		const source = new WordDocument({
+			sections: [{ children: [new Paragraph("Ship on Friday.")] }],
+		});
+		const picked = new File([await Packer.toArrayBuffer(source)], "Launch notes.docx");
+		const importWord = vi.spyOn(wordImport, "importWordFile");
+		await pick(picked);
+
+		const editor = await screen.findByRole("textbox", { name: "Launch notes" });
+		await within(editor).findByText("Ship on Friday.");
+		await within(await screen.findByRole("dialog", { name: picked.name })).findByText("Imported");
+		expect(history.location.pathname).toBe(`${directory}/${fileId}`);
+
+		await act(() => history.back());
+		await screen.findByRole("button", { name: "Import" });
+		await act(() => history.forward());
+		const reopened = await screen.findByRole("textbox", { name: "Launch notes" });
+		await within(reopened).findByText("Ship on Friday.");
+		expect(importWord).toHaveBeenCalledTimes(1);
+	});
+
+	it("deletes the new file and goes back to the files when the picked file can't be read", async () => {
+		const { history, removed } = showFilesPage();
+		const picked = new File(["Not a Word document"], "Launch notes.docx");
+		await pick(picked);
+
+		const notice = await screen.findByRole("dialog", { name: picked.name });
+		await within(notice).findByText("Nothing was imported");
+		expect(notice.textContent).toContain("Couldn't read this file as a Word document.");
+		await waitFor(() => expect(history.location.pathname).toBe(directory));
+		expect(removed).toHaveBeenCalledWith(expect.objectContaining({ params: { fileId } }));
+		await screen.findByRole("button", { name: "Import" });
+		expect(notice.isConnected).toBe(true);
+		expect(screen.queryByRole("textbox", { name: "Launch notes" })).toBeNull();
 	});
 });
 

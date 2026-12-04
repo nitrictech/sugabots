@@ -1,30 +1,38 @@
 import type { LiveFileKind } from "@sugabots/contracts";
 import { cn } from "cn";
-import { FileText, Plus, Presentation } from "lucide-react";
+import { FileText, Plus, Presentation, Upload } from "lucide-react";
+import { useRef } from "react";
 
 const starters = [
 	{ kind: "markdown", label: "Document", Icon: FileText, color: "bg-chip text-link" },
 	{ kind: "slides", label: "Slide deck", Icon: Presentation, color: "bg-chip text-success-text" },
+	{ kind: "import", label: "Import", Icon: Upload, color: "bg-chip text-muted-foreground" },
 ] as const;
 
 export function NewFile({
 	creating,
 	create,
+	importFile,
 }: {
-	creating?: LiveFileKind;
+	creating?: LiveFileKind | "import";
 	create: (kind: LiveFileKind) => void;
+	importFile: (source: File) => void;
 }) {
+	const picker = useRef<HTMLInputElement>(null);
 	return (
 		<section aria-label="New file" className="mx-4 mt-4 border-border border-b pb-5">
 			<h2 className="mb-2 font-semibold text-foreground text-sm">New file</h2>
-			<div className="grid max-w-xl grid-cols-2 gap-2">
+			<div className="grid max-w-xl grid-cols-2 gap-2 sm:grid-cols-3">
 				{starters.map((starter) => (
 					<button
 						type="button"
 						key={starter.kind}
 						aria-busy={creating === starter.kind}
 						disabled={Boolean(creating)}
-						onClick={() => create(starter.kind)}
+						onClick={() => {
+							if (starter.kind === "import") picker.current?.click();
+							else create(starter.kind);
+						}}
 						className={cn(
 							"focus-ring flex min-w-0 items-center gap-2 rounded-lg border bg-card p-3 text-left text-foreground text-sm hover:bg-hover",
 							creating === starter.kind ? "border-primary" : "border-border",
@@ -39,10 +47,28 @@ export function NewFile({
 							<starter.Icon size={18} aria-hidden="true" />
 						</span>
 						<span className="flex-1 font-medium">{starter.label}</span>
-						<Plus size={14} aria-hidden="true" className="hidden text-subtle-foreground sm:block" />
+						{starter.kind !== "import" && (
+							<Plus
+								size={14}
+								aria-hidden="true"
+								className="hidden text-subtle-foreground sm:block"
+							/>
+						)}
 					</button>
 				))}
 			</div>
+			<input
+				ref={picker}
+				type="file"
+				aria-label="Word or PowerPoint file"
+				accept=".docx,.pptx"
+				hidden
+				onChange={(event) => {
+					const source = event.currentTarget.files?.[0];
+					event.currentTarget.value = "";
+					if (source) importFile(source);
+				}}
+			/>
 		</section>
 	);
 }

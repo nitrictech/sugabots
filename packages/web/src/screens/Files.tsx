@@ -6,6 +6,7 @@ import {
 	type ListedFileVersion,
 	type ListedMessageFile,
 	type ListedWrittenFile,
+	MAX_FILE_TITLE_CHARACTERS,
 	type PlacedChat,
 	type WrittenFile,
 	type WrittenFileKind,
@@ -26,7 +27,6 @@ import {
 	Pencil,
 	Play,
 	Trash2,
-	Upload,
 } from "lucide-react";
 import { type ReactNode, Suspense, useRef, useState } from "react";
 import { chatFileUrl } from "@/lib/chat-files.ts";
@@ -43,6 +43,7 @@ import {
 } from "@/lib/files.ts";
 import { formatListTime, formatTimeAfterVerb } from "@/lib/list-time.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
+import { holdFileImport } from "@/lib/pending-file-import.ts";
 import {
 	OwnerLink,
 	ownerLinkOptions,
@@ -76,7 +77,7 @@ import { type ExportOption, FileExport, fileActionClass } from "./FileExport.tsx
 import { FileNameInput } from "./FileNameInput.tsx";
 import { FILE_KINDS, LoadOutsideRunPage } from "./file-kinds.tsx";
 import type { FileChatPoint } from "./file-requests.ts";
-import type { FileImport, Present } from "./live-editor.tsx";
+import type { Present } from "./live-editor.tsx";
 import { NewFile } from "./NewFile.tsx";
 
 type Loading = "loading" | "failed";
@@ -113,9 +114,38 @@ export function FilesPage({
 	const projectId = resourceProjectId(owner);
 	const { data, error, isError } = useFiles(projectId, !selectedId);
 	const create = useCreateFile(projectId);
+	const rename = useRenameFile();
+	const [importing, setImporting] = useState(false);
+	const [importError, setImportError] = useState<string>();
 	const navigate = useNavigate();
 	const fileHref = useFileHref();
 	const { leaveForPage } = useLeave();
+	async function importAsNewFile(source: File) {
+		const extension = source.name.match(/\.(?:docx|pptx)$/i);
+		if (!extension) {
+			setImportError("Choose a Word (.docx) or PowerPoint (.pptx) file.");
+			return;
+		}
+		const kind = extension[0].toLowerCase() === ".docx" ? "markdown" : "slides";
+		const title = source.name
+			.slice(0, -extension[0].length)
+			.replace(/\p{Cc}/gu, " ")
+			.trim()
+			.slice(0, MAX_FILE_TITLE_CHARACTERS)
+			.trimEnd();
+		setImportError(undefined);
+		setImporting(true);
+		try {
+			const created = await create.mutateAsync({ kind }).catch(() => undefined);
+			if (!created) return;
+			const { fileId } = created;
+			if (title) await rename.mutateAsync({ fileId, title }).catch(() => undefined);
+			holdFileImport(fileId, source);
+			await navigate({ href: fileHref(owner, fileId) }).catch(() => undefined);
+		} finally {
+			setImporting(false);
+		}
+	}
 	if (selectedId) {
 		return (
 			<FileStage
@@ -138,17 +168,19 @@ export function FilesPage({
 			newFile={
 				resourcePermissions(owner).editFiles && (
 					<NewFile
-						creating={create.isPending ? create.variables.kind : undefined}
-						create={(kind) =>
+						creating={importing ? "import" : create.isPending ? create.variables.kind : undefined}
+						importFile={(source) => void importAsNewFile(source)}
+						create={(kind) => {
+							setImportError(undefined);
 							create.mutate(
 								{ kind },
 								{ onSuccess: ({ fileId }) => void navigate({ href: fileHref(owner, fileId) }) },
-							)
-						}
+							);
+						}}
 					/>
 				)
 			}
-			createError={create.isError ? failureMessage(create.error) : undefined}
+			createError={importError ?? (create.isError ? failureMessage(create.error) : undefined)}
 			now={new Date()}
 		/>
 	);
@@ -194,12 +226,10 @@ export function FileListView({
 function FileTitle({
 	title,
 	onRename,
-	importFile,
 	onDelete,
 }: {
 	title: string;
 	onRename?: (title: string) => Promise<void>;
-	importFile?: { label: string; choose: (() => void) | undefined };
 	onDelete?: () => void;
 }) {
 	const [editing, setEditing] = useState<string>();
@@ -242,7 +272,7 @@ function FileTitle({
 			</Tooltip>
 		);
 	}
-	if (!onRename && !importFile && !onDelete) return name;
+	if (!onRename && !onDelete) return name;
 	return (
 		<span className="flex min-w-0 items-center">
 			{name}
@@ -264,14 +294,9 @@ function FileTitle({
 							<Pencil aria-hidden /> Rename file
 						</DropdownMenuItem>
 					)}
-					{importFile && (
-						<DropdownMenuItem disabled={!importFile.choose} onClick={importFile.choose}>
-							<Upload aria-hidden /> {importFile.label}
-						</DropdownMenuItem>
-					)}
 					{onDelete && (
 						<>
-							{(onRename || importFile) && <DropdownMenuSeparator />}
+							{onRename && <DropdownMenuSeparator />}
 							<DropdownMenuItem variant="destructive" onClick={onDelete}>
 								<Trash2 aria-hidden /> Delete
 							</DropdownMenuItem>
@@ -430,7 +455,7 @@ export function FileStage({
 	const versions = useFileVersions(fileId);
 	const ownerFiles = useFiles(resourceProjectId(owner));
 	const remove = useDeleteFile();
-	const rename = useRenameFile(fileId);
+	const rename = useRenameFile();
 	const { member, error: sessionError } = useSession();
 	const mayDelete = resourcePermissions(owner).deleteFiles;
 	// A file another project keeps is not shown here, where its link and Delete would be this owner's.
@@ -453,7 +478,9 @@ export function FileStage({
 		now: new Date(),
 		onVersionChange,
 		onClose,
-		onRename: resourcePermissions(owner).editFiles ? rename.mutateAsync : undefined,
+		onRename: resourcePermissions(owner).editFiles
+			? (title: string) => rename.mutateAsync({ fileId, title })
+			: undefined,
 		deletion: mayDelete
 			? {
 					pending: remove.isPending,
@@ -602,26 +629,9 @@ export interface LiveEditingView {
 	status: ReactNode;
 	/** Reads accepted text on download, or reports an unreadable file and returns no text. Unavailable during recovery. */
 	readForExport: (() => string | undefined) | undefined;
-	officeFile: OfficeFile;
+	officeExports: readonly ExportOption[];
 	/** Presents the deck once its editor is ready. */
 	present?: Present;
-}
-
-/**
- * What is being edited as the file of the office app made for its kind, a
- * Word document for a markdown file and a PowerPoint file for a deck: saved
- * as one, which the API builds from the live document, and replaced with
- * one's content once the editor is up.
- */
-export interface OfficeFile {
-	/** Additional formats available from the live editor's Export menu. */
-	exports: readonly ExportOption[];
-	/** Names the format that can replace the editor's content. */
-	importLabel: string;
-	/** The files that item's picker offers. */
-	accept: string;
-	/** Without it, as until the editor is up, there is nothing to import into. */
-	onImport: FileImport | undefined;
 }
 
 /** The file each kind is kept as, as an export says it. */
@@ -660,8 +670,6 @@ export function FileStageView({
 	onRename?: (title: string) => Promise<void>;
 }) {
 	const [confirmingDelete, setConfirmingDelete] = useState(false);
-	const [importing, setImporting] = useState(false);
-	const importedFile = useRef<HTMLInputElement>(null);
 	const editing = Boolean(live || openingEditor);
 	const kind = FILE_KINDS[file.kind];
 	const shown = file.shownVersion;
@@ -680,10 +688,9 @@ export function FileStageView({
 		downloadBlob(new Blob([formatContent(content)], { type }), file.title, extension);
 	}
 	const exports: ExportOption[] = [
-		...(live?.officeFile.exports ?? []),
+		...(live?.officeExports ?? []),
 		{ ...KEPT_AS[file.kind], onSave: readForExport && downloadFile },
 	];
-	const onImport = live?.officeFile.onImport;
 	return (
 		<FileStageFrame
 			file={file}
@@ -693,14 +700,6 @@ export function FileStageView({
 					key={file.id}
 					title={file.title}
 					onRename={openingEditor ? undefined : onRename}
-					importFile={
-						live && onImport
-							? {
-									label: live.officeFile.importLabel,
-									choose: importing ? undefined : () => importedFile.current?.click(),
-								}
-							: undefined
-					}
 					onDelete={deletion ? () => setConfirmingDelete(true) : undefined}
 				/>
 			}
@@ -750,22 +749,6 @@ export function FileStageView({
 				</LoadOutsideRunPage>
 			) : (
 				page
-			)}
-			{live && onImport && (
-				// Outside the menu, which is gone by the time the member has chosen a file.
-				<input
-					ref={importedFile}
-					type="file"
-					accept={live.officeFile.accept}
-					hidden
-					onChange={(event) => {
-						const [chosen] = event.target.files ?? [];
-						event.target.value = "";
-						if (!chosen || importing) return;
-						setImporting(true);
-						void onImport(chosen).finally(() => setImporting(false));
-					}}
-				/>
 			)}
 			{deletion && (
 				<DeleteDialog

@@ -18,6 +18,7 @@ import {
 	type ReactNode,
 	useCallback,
 	useEffect,
+	useEffectEvent,
 	useState,
 } from "react";
 import { flushSync } from "react-dom";
@@ -35,6 +36,7 @@ import {
 	fileKey,
 	filesKey,
 } from "@/lib/files.ts";
+import { takeFileImport } from "@/lib/pending-file-import.ts";
 import {
 	ownerName,
 	type ResourceOwner,
@@ -47,7 +49,8 @@ import { Button } from "@/ui/button.tsx";
 import { useToastActions } from "@/ui/toast.tsx";
 import { useFileDraftSubmissions } from "./edit-submissions.ts";
 import { FileChatPanel, MIN_FILE_CHAT_WIDTH_PX, useFileChatTypers } from "./FileChatPanel.tsx";
-import { type Deletion, FileStageView, type OfficeFile } from "./Files.tsx";
+import type { ExportOption } from "./FileExport.tsx";
+import { type Deletion, FileStageView } from "./Files.tsx";
 import type { FileChatPoint } from "./file-requests.ts";
 import { LiveDeck } from "./LiveDeck.tsx";
 import { LiveDocument } from "./LiveDocument.tsx";
@@ -271,6 +274,21 @@ export function LiveFileStageView({
 		(importer: FileImport | undefined) => setImportFile(() => importer),
 		[],
 	);
+	// The file was made for this import, so one that refused it is deleted, which goes back to the
+	// files, where the import's notice says why.
+	const deleteRefusedFile = useEffectEvent(() => deletion?.onDelete());
+	useEffect(() => {
+		if (!importFile) return;
+		const source = takeFileImport(file.id);
+		if (!source) return;
+		let left = false;
+		void importFile(source).then((outcome) => {
+			if (outcome === "refused" && !left) deleteRefusedFile();
+		});
+		return () => {
+			left = true;
+		};
+	}, [file.id, importFile]);
 	const [present, setPresent] = useState<Present>();
 	const onPresent = useCallback(
 		(presenter: Present | undefined) => setPresent(() => presenter),
@@ -425,18 +443,14 @@ export function LiveFileStageView({
 				status: <span ref={setStatusSlot} className="max-md:hidden" />,
 				// A recovering editor still holds the edits the server refused.
 				readForExport: live.state === "open" ? readForExport : undefined,
-				officeFile: OFFICE_FILES[file.kind](
-					file,
-					live.state === "open" ? importFile : undefined,
-					savePdf,
-					(cause) =>
-						add({
-							title: "PowerPoint export failed",
-							description: failureMessage(cause),
-							priority: "high",
-							type: "error",
-							timeout: 0,
-						}),
+				officeExports: OFFICE_EXPORTS[file.kind](file, savePdf, (cause) =>
+					add({
+						title: "PowerPoint export failed",
+						description: failureMessage(cause),
+						priority: "high",
+						type: "error",
+						timeout: 0,
+					}),
 				),
 				present,
 			}}
@@ -499,42 +513,31 @@ const pdfExport = (onSave: () => void) => ({
 	onSave,
 });
 
-/** Each live editor's Office export formats and import action. */
-const OFFICE_FILES: Record<
+/** Each live editor's Office export formats. */
+const OFFICE_EXPORTS: Record<
 	LiveFileKind,
 	(
 		file: Pick<WrittenFile, "id" | "title">,
-		onImport: FileImport | undefined,
 		savePdf: () => void,
 		onPowerPointError: (cause: unknown) => void,
-	) => OfficeFile
+	) => readonly ExportOption[]
 > = {
-	markdown: ({ id: fileId }, onImport, savePdf) => ({
-		exports: [
-			{
-				label: "Word",
-				description: "Editable .docx document",
-				Icon: FileType,
-				onSave: () => downloadWord(fileId),
-			},
-			pdfExport(savePdf),
-		],
-		importLabel: "Import from Word (.docx)",
-		accept: ".docx",
-		onImport,
-	}),
-	slides: (file, onImport, savePdf, onPowerPointError) => ({
-		exports: [
-			{
-				label: "PowerPoint",
-				description: "Editable .pptx presentation",
-				Icon: Presentation,
-				onSave: () => void downloadPowerPoint(file).catch(onPowerPointError),
-			},
-			pdfExport(savePdf),
-		],
-		importLabel: "Import from PowerPoint (.pptx)",
-		accept: ".pptx",
-		onImport,
-	}),
+	markdown: ({ id: fileId }, savePdf) => [
+		{
+			label: "Word",
+			description: "Editable .docx document",
+			Icon: FileType,
+			onSave: () => downloadWord(fileId),
+		},
+		pdfExport(savePdf),
+	],
+	slides: (file, savePdf, onPowerPointError) => [
+		{
+			label: "PowerPoint",
+			description: "Editable .pptx presentation",
+			Icon: Presentation,
+			onSave: () => void downloadPowerPoint(file).catch(onPowerPointError),
+		},
+		pdfExport(savePdf),
+	],
 };
