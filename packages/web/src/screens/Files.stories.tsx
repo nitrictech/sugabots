@@ -16,6 +16,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { expect, fn, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { SessionContext } from "@/lib/session.ts";
+import type { CloseStage } from "@/shell/Stage.tsx";
 import { growthDesk, revenue, storyBots } from "@/shell/story-fixtures.test-support.ts";
 import {
 	appHandlers,
@@ -331,9 +332,11 @@ const livePlan: WrittenFile & { kind: typeof MARKDOWN_FILE_KIND } = {
 function EditedLive({
 	readOnly = false,
 	file = livePlan,
+	onClose = fn(),
 }: {
 	readOnly?: boolean;
 	file?: typeof livePlan;
+	onClose?: CloseStage;
 }) {
 	const joined = useHeldLiveDocument(file.id, editedPlan, file.kind, readOnly);
 	return (
@@ -344,7 +347,7 @@ function EditedLive({
 			versions={versions}
 			now={now}
 			onVersionChange={fn()}
-			onClose={fn()}
+			onClose={onClose}
 			deletion={readOnly ? undefined : { pending: false, onDelete: fn() }}
 			joined={joined}
 		/>
@@ -386,6 +389,35 @@ export const DocumentEditedLive = meta.story({
 		await expect(screen.getByRole("menuitem", { name: /^Markdown/ })).toBeVisible();
 		await userEvent.keyboard("{Escape}");
 		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+	},
+});
+
+/** Exiting full screen keeps the document open and restores the previous file chat layout. */
+export const ExitFullScreen = meta.story({
+	args: { onClose: fn() },
+	globals: { viewport: { value: "ipad11p" } },
+	render: ({ onClose }) => <EditedLive onClose={onClose} />,
+	play: async ({ args, canvas, userEvent }) => {
+		const chatButton = await canvas.findByRole("button", { name: "Chat" });
+		const fullScreen = canvas.getByRole("button", { name: "Full screen" });
+		const close = canvas.getByRole("button", { name: "Close" });
+		const fileChat = { name: "File chat" };
+
+		await userEvent.click(fullScreen);
+		await expect(fullScreen).toHaveAccessibleName("Exit full screen");
+		await userEvent.click(fullScreen);
+		await expect(chatButton).toBeVisible();
+		await expect(canvas.queryByRole("complementary", fileChat)).toBeNull();
+
+		await userEvent.click(chatButton);
+		await expect(canvas.getByRole("complementary", fileChat)).toBeVisible();
+		await userEvent.click(fullScreen);
+		await expect(canvas.queryByRole("complementary", fileChat)).toBeNull();
+		await expect(close).toHaveAccessibleName("Exit full screen");
+		await userEvent.click(close);
+		await expect(close).toHaveAccessibleName("Close");
+		await expect(canvas.getByRole("complementary", fileChat)).toBeVisible();
+		await expect(args.onClose).not.toHaveBeenCalled();
 	},
 });
 

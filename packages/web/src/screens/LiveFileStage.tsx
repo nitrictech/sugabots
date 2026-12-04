@@ -321,7 +321,6 @@ export function LiveFileStageView({
 		<FileStageView
 			{...view}
 			live={{
-				openChat: panelBot ? () => setCompactChatOpen(true) : undefined,
 				editor: (
 					<div
 						ref={measureEditor}

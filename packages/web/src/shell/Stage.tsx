@@ -41,12 +41,12 @@ export function StageBack({ parent }: { parent: StageParent }) {
 }
 
 /**
- * Closes a `Stage`, or a view standing in for one, at the right of its header;
- * a phone closes it with Back instead.
+ * Closes a `Stage`, or a view standing in for one, at the right of its header,
+ * or ends its full screen, as `label` says; a phone closes it with Back instead.
  */
-export function StageClose({ onClose }: { onClose: () => void }) {
+export function StageClose({ onClose, label = "Close" }: { onClose: () => void; label?: string }) {
 	return (
-		<IconButton label="Close" variant="bar" onClick={onClose} className="max-md:hidden">
+		<IconButton label={label} variant="bar" onClick={onClose} className="max-md:hidden">
 			<X size={16} strokeWidth={1.75} />
 		</IconButton>
 	);
@@ -58,7 +58,8 @@ export function StageClose({ onClose }: { onClose: () => void }) {
  * them.
  * With `parent`, it is a view inside another, and its Back, before the
  * title, returns there, as Escape does; without, Escape closes it. While
- * `fullScreen` is on it covers the whole window, and Escape first ends that.
+ * `fullScreen` is on it covers the whole window. Escape and the header X
+ * exit full screen and keep the stage open.
  */
 export function Stage({
 	label,
@@ -96,8 +97,9 @@ export function Stage({
 	children: ReactNode;
 }) {
 	const { leave } = useLeave();
+	const exitFullScreen = fullScreen?.on ? fullScreen.onExit : undefined;
 	const keys = usePanelKeys<HTMLElement>(() => {
-		if (fullScreen?.on) return fullScreen.onExit();
+		if (exitFullScreen) return exitFullScreen();
 		return parent ? parent.onBack() : onClose();
 	});
 	return (
@@ -155,7 +157,10 @@ export function Stage({
 					}
 				>
 					{toolbar}
-					<StageClose onClose={() => onClose()} />
+					<StageClose
+						label={exitFullScreen ? "Exit full screen" : undefined}
+						onClose={exitFullScreen ?? (() => onClose())}
+					/>
 				</div>
 			</header>
 			<div className="flex min-h-0 flex-1 flex-col px-6 pt-4 pb-6 max-md:px-3 max-md:pb-tab-bar-offset-3">
