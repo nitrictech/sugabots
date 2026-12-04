@@ -1,6 +1,8 @@
 import { uuidOrStringSchema, uuidSchema } from "@sugabots/contracts/uuid";
+import type { QueryClient } from "@tanstack/react-query";
 import { type ParsedLocation, redirect } from "@tanstack/react-router";
 import { Schema } from "effect";
+import { chatQuery } from "@/lib/chat-query.ts";
 import type { AutomationsView } from "@/screens/AutomationsStage.tsx";
 import type { ChatLogPoint } from "@/screens/chat-log-position.ts";
 import type { Staged } from "@/screens/staged.ts";
@@ -85,9 +87,21 @@ export function oldRunAddress({ runChat, nestedChatPage, ...search }: Record<str
  * project or bot. Runs used to open in their feed, and emails and push
  * notifications already sent still link to them that way.
  */
-export function redirectRunPageAddress({ location }: { location: ParsedLocation }): void {
+export async function redirectRunPageAddress({
+	location,
+	context: { queries },
+	params: { chat },
+}: {
+	location: ParsedLocation;
+	context: { queries: QueryClient };
+	params: { chat: string };
+}): Promise<void> {
 	const destination = oldRunAddress(location.search);
-	if (!destination) return;
+	if (!destination || destination.chatId === chat) return;
+	const details = await queries
+		.ensureQueryData(chatQuery(destination.chatId))
+		.catch(() => undefined);
+	if (details?.chat.kind !== "run" || details.chat.rootChatId !== chat) return;
 	throw redirect({
 		to: `${location.pathname.replace(/[^/]+\/?$/, "")}${destination.chatId}`,
 		search: destination.search,

@@ -228,6 +228,35 @@ describe.skipIf(!process.env.DATABASE_URL)("collaborations, against Postgres", a
 		expect(read).not.toContain(later?.id);
 	});
 
+	it("hands back a second time reading both rounds of asking and answers, not what was posted since", async () => {
+		await post("@asker is the release ready?");
+		const asking = await answer(bots.asker.id, "@helper, what do the prices look like?");
+		const prices = await answer(bots.helper.id, "Prices are unchanged.");
+		const askingAgain = await answer(bots.asker.id, "@scout, is it available?");
+		// Posted straight to the chat, so nobody is asked to answer it.
+		const [later] = await onDatabase((db) =>
+			db
+				.insert(message)
+				.values({
+					chatId,
+					authorMemberId: samId,
+					status: "complete",
+					parts: [{ type: "text", text: "Unrelated: who's up for lunch?" }],
+					content: "Unrelated: who's up for lunch?",
+				})
+				.returning(),
+		);
+		const availability = await answer(bots.scout.id, "It is available.");
+
+		const handingBack = await drive(prepareTurn(await runningTurnOf(bots.asker.id)));
+
+		const read = handingBack.context.messages.map(({ id }) => id);
+		expect(read).toEqual(
+			expect.arrayContaining([asking.id, prices.id, askingAgain.id, availability.id]),
+		);
+		expect(read).not.toContain(later?.id);
+	});
+
 	it("lets the asker steer a helper's turn, which answers for them", async () => {
 		await post("@asker is the release ready?");
 		await answer(bots.asker.id, "@helper, can you check?");

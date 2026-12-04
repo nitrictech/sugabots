@@ -7,6 +7,7 @@ import {
 	useParams,
 } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import { useChat } from "@/lib/chat-query.ts";
 import { chatLink } from "@/lib/links.ts";
 import {
 	type ResourceOwner,
@@ -19,7 +20,7 @@ import { botRoute } from "./bots.tsx";
 import { lazyNamed } from "./lazy-screen.tsx";
 import { useBotRouteOwner, useProjectRouteOwner } from "./owner.ts";
 import { projectRoute } from "./projects.tsx";
-import { decodeRouteId, oldRunAddress } from "./search.ts";
+import { decodeRouteId, oldRunAddress, validateChatSearch } from "./search.ts";
 
 const AutomationSetup = lazyNamed(
 	() =>
@@ -67,13 +68,16 @@ function AutomationPage({
 	automationId: string;
 }) {
 	const run = useLocation({ select: (location) => oldRunAddress(location.search) });
+	const details = useChat(
+		owner && resourcePermissions(owner).readHistory ? run?.chatId : undefined,
+	);
 	if (!owner) return null;
-	if (run && resourcePermissions(owner).readHistory) {
+	if (run && details.data?.automationRun?.automationId === automationId) {
 		const destination =
 			"bot" in owner
 				? chatLink({ bot: owner.bot, chatId: run.chatId })
 				: chatLink({ project: owner.project, chatId: run.chatId });
-		return <Navigate {...destination} search={run.search} replace />;
+		return <Navigate {...destination} search={validateChatSearch(run.search)} replace />;
 	}
 	return <AutomationSetup key={automationId} owner={owner} automationId={automationId} />;
 }

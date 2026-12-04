@@ -14,14 +14,22 @@ export function ChatIntro({
 	chatLocation,
 	projectChatName,
 	details,
+	showsRunError,
 }: {
 	chatLocation: ChatLocation;
 	/** What a project's chat is called, as its project lists it. */
 	projectChatName: string;
 	details: ChatDetails;
+	showsRunError: boolean;
 }) {
 	if (details.automationRun) {
-		return <RunChatIntro run={details.automationRun} />;
+		return (
+			<RunChatIntro
+				run={details.automationRun}
+				showsRunError={showsRunError}
+				canAnswer={leadOf(chatLocation, details) !== undefined}
+			/>
+		);
 	}
 	if (details.chat.kind === "automation_feed") {
 		return <AutomationFeedIntro title={details.chat.title} lead={leadOf(chatLocation, details)} />;
@@ -35,9 +43,17 @@ export function ChatIntro({
 /**
  * The top of a run's chat, as a bot's chat's: the automation's name, then how
  * the run went and when. What the automation asked opens the chat as its first
- * message, and why a run failed shows under the reply that failed.
+ * message. A failure without a visible reply shows its reason here.
  */
-function RunChatIntro({ run }: { run: Run }) {
+function RunChatIntro({
+	run,
+	showsRunError,
+	canAnswer,
+}: {
+	run: Run;
+	showsRunError: boolean;
+	canAnswer: boolean;
+}) {
 	return (
 		<div className="flex flex-col gap-2 px-5 pt-2 pb-3.5">
 			<h2 className="m-0 font-bold text-2xl text-foreground leading-tight tracking-normal text-balance max-md:text-xl">
@@ -47,6 +63,14 @@ function RunChatIntro({ run }: { run: Run }) {
 				<RunStatus outcome={outcomeOf(run.state, run.posted)} className="text-sm" />
 				<span>Run {formatTimeAfterVerb(new Date(run.acceptedAt), new Date())}</span>
 			</p>
+			{run.state === "failed" && run.error && !showsRunError && (
+				<p className="m-0 text-sm text-destructive-text">{run.error}</p>
+			)}
+			{!canAnswer && (
+				<p className="m-0 text-sm text-muted-foreground">
+					The bot that ran this can no longer reply here.
+				</p>
+			)}
 		</div>
 	);
 }

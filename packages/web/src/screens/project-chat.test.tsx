@@ -472,12 +472,29 @@ describe("a project's automation feed, at its own address", () => {
 			participants: [author],
 			projectBots: [author],
 		});
-		client.api.chats.get.mockReturnValue(Effect.succeed(details));
+		client.api.chats.get.mockImplementation(({ params: { chatId } }) =>
+			chatId === runChatId ? Effect.succeed(details) : Effect.die(new Error("Unexpected chat")),
+		);
 		const { router } = mount(`${source}?${search}=${runChatId}`);
 
 		await waitFor(() => expect(router.state.location.href).toBe(destination));
 		expect(router.history.canGoBack()).toBe(false);
 		await screen.findByRole("textbox", { name: `Message ${author.name} about this run` });
+	});
+
+	it("keeps the feed open when an old link names a run from another feed", async () => {
+		const elsewhere = projectChatDetails({
+			chat: { id: runChatId, rootChatId: chatId, kind: "run" },
+			automationRun: run,
+		});
+		client.api.chats.get.mockImplementation(({ params: { chatId } }) =>
+			Effect.succeed(chatId === runChatId ? elsewhere : chats[chatId]),
+		);
+
+		const { router } = mount(`${feedPage}?runChat=${runChatId}`);
+
+		await screen.findByLabelText(`Message ${lead.name} about this automation`);
+		expect(router.state.location.pathname).toBe(feedPage);
 	});
 
 	it("shows its feed under the project's automations, run by the project's lead", async () => {
@@ -554,6 +571,59 @@ describe("a project's automation feed, at its own address", () => {
 
 		const heading = await screen.findByRole("link", { name: /^Run (today|yesterday|on )/ });
 		expect(heading.getAttribute("href")).toBe(runPage);
+	});
+
+	it("shows why a run failed before its bot replied", async () => {
+		const error = "The run stopped before the bot could start.";
+		const details = projectChatDetails({
+			chat: { id: runChatId, rootChatId: feedId, kind: "run" },
+			automationRun: { ...run, state: "failed", startedAt: null, posted: false, error },
+		});
+		client.api.chats.get.mockReturnValue(Effect.succeed(details));
+
+		mount(runPage);
+
+		await screen.findByText(error);
+	});
+
+	it("leaves newer messages unread when a run opens at a missing message, until the member goes to the latest", async () => {
+		const focus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+		try {
+			const details = projectChatDetails({
+				chat: { id: runChatId, rootChatId: feedId, kind: "run" },
+				automationRun: run,
+				messages: [{ ...ranResultsReply, chatId: runChatId }],
+			});
+			client.api.chats.get.mockReturnValue(Effect.succeed(details));
+
+			mount(`${runPage}?message=${crypto.randomUUID()}`);
+
+			await screen.findByText("Couldn't find the message you opened in this chat.");
+			expect(client.api.chats.markRead).not.toHaveBeenCalled();
+
+			fireEvent.click(screen.getByRole("button", { name: "Go to latest" }));
+
+			await waitFor(() => expect(client.api.chats.markRead).toHaveBeenCalled());
+		} finally {
+			focus.mockRestore();
+		}
+	});
+
+	it("explains when the run's bot has left the project", async () => {
+		const details = projectChatDetails({
+			chat: { id: runChatId, rootChatId: feedId, kind: "run" },
+			automationRun: { ...run, botId: other.id },
+			participants: [otherParticipant],
+			projectBots: [leadParticipant],
+		});
+		client.api.chats.get.mockReturnValue(Effect.succeed(details));
+
+		mount(runPage);
+
+		await screen.findByText("The bot that ran this can no longer reply here.");
+		expect(
+			screen.queryByRole("textbox", { name: `Message ${other.name} about this run` }),
+		).toBeNull();
 	});
 
 	it("sends a failed run in the feed to the project's connectors, not its lead bot's", async () => {

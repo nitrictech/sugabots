@@ -1795,6 +1795,30 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 			expect(await unreadForYou()).toBe(0);
 		});
 
+		it("counts a member's message in a run chat until the recipient reads that chat", async () => {
+			const automation = await createAutomation("Daily review", "Review it.");
+			const run = await automation.run();
+			const feed = await automation.openFeed();
+			await asMember(call, administratorId).send({
+				chatId: run.chatId,
+				retryKey: crypto.randomUUID(),
+				message: "@chat-editor can you check this run?",
+			});
+
+			expect(await unreadForYou()).toBe(1);
+			expect((await chats.attentionMarks(workspaceId)).projects[botProjectId]?.unreadMessages).toBe(
+				1,
+			);
+			await chats.markRead(feed.id);
+			expect(await unreadForYou()).toBe(1);
+
+			await chats.markRead(run.chatId);
+			expect(await unreadForYou()).toBe(0);
+			expect(
+				(await chats.attentionMarks(workspaceId)).projects[botProjectId]?.unreadMessages ?? 0,
+			).toBe(0);
+		});
+
 		it("counts an automation run's result that mentions the member only once it is posted", async () => {
 			const created = await automations.create(
 				{ projectId: botProjectId },
@@ -1893,6 +1917,67 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 			await runPosts(run, "@chat-editor the deploy needs your sign-off.");
 
 			expect(await unreadForYou()).toBe(1);
+		});
+
+		it("leaves a reply to a member still being written in a run's chat unread when an older client reads the run", async () => {
+			const created = await automations.create(
+				{ projectId: botProjectId },
+				{ name: "Overnight review", instructions: "Review it.", triggers: [{ kind: "webhook" }] },
+			);
+			const run = await runByHand({
+				projectId: botProjectId,
+				automationId: created.automation.id,
+				requestId: crypto.randomUUID(),
+			});
+			const question = await asMember(call, administratorId).send({
+				chatId: run.chatId,
+				retryKey: crypto.randomUUID(),
+				message: "Did the deploy pass?",
+			});
+			const [answering] = await onDatabase((db) =>
+				db
+					.insert(turn)
+					.values({
+						chatId: run.chatId,
+						botId,
+						triggerMessageId: question.id,
+						status: "running",
+						model: "test/model",
+						startedAt: new Date(),
+						...askerColumns({ chatId: run.chatId, botId, triggerMessageId: question.id }),
+					})
+					.returning({ id: turn.id }),
+			);
+			if (!answering) throw new Error("fixture");
+			const [writing] = await onDatabase((db) =>
+				db
+					.insert(message)
+					.values({
+						chatId: run.chatId,
+						authorBotId: botId,
+						turnId: answering.id,
+						status: "writing",
+						parts: [],
+						content: "",
+					})
+					.returning(),
+			);
+			if (!writing) throw new Error("fixture");
+			await runPosts(run, "All green.");
+			const unreadInProject = async () =>
+				(await chats.attentionMarks(workspaceId)).projects[botProjectId]?.unreadMessages ?? 0;
+
+			await chats.markNestedChatRead(run.chatId);
+			const unreadWhileWriting = await unreadInProject();
+			const reply = "The deploy passed.";
+			await onDatabase((db) =>
+				db
+					.update(message)
+					.set({ status: "complete", parts: [{ type: "text", text: reply }], content: reply })
+					.where(eq(message.id, writing.id)),
+			);
+
+			expect(await unreadInProject()).toBe(unreadWhileWriting + 1);
 		});
 
 		it("reads only the automation run opened, leaving the automation's other runs unread", async () => {

@@ -1,3 +1,4 @@
+import type { RunState } from "@sugabots/contracts";
 import {
 	and,
 	asc,
@@ -14,6 +15,7 @@ import { Effect } from "effect";
 import type { Executor, QueryFailure } from "../../database/database.ts";
 import {
 	ACTIVE_TURN_STATUSES,
+	automationRun,
 	bot,
 	type JoinedTurn,
 	message,
@@ -60,6 +62,24 @@ export const botsAskedBefore = Effect.fn("Collaboration.botsAskedBefore")(functi
 	return new Set(rows.map((row) => row.bot_id));
 });
 
+/** The turn that wrote the message `messageId`, if a turn did. */
+const turnThatWrote = (db: Executor, messageId: string) =>
+	Effect.map(
+		db
+			.select({
+				turnId: turn.id,
+				chatId: turn.chatId,
+				botId: turn.botId,
+				triggerMessageId: turn.triggerMessageId,
+				reason: turn.reason,
+			})
+			.from(message)
+			.innerJoin(turn, eq(turn.id, message.turnId))
+			.where(eq(message.id, messageId))
+			.limit(1),
+		([found]) => found,
+	);
+
 /** A turn, as `readingLimitOf` reads its limit. */
 interface ReadingTurn {
 	readonly turnId: string;
@@ -72,9 +92,11 @@ interface ReadingTurn {
 /**
  * How far the turn `reading` reads the chat (see `ReadingLimit`), so a
  * message someone else posts later can't steer it, even through its bot's
- * reply to it. It reads up to the latest message it answers: for a helper,
- * the message that mentioned it; for any other turn, the latest among its
- * trigger and its asker's messages that joined it. A hand-back
+ * reply to it. A helper reads what the turn that asked it read, plus the
+ * message that mentioned it: a member's message posted while that turn worked
+ * must not reach the helper, which acts for the same asker or run. Any other
+ * turn reads up to the latest among its trigger and its asker's messages that
+ * joined it. A hand-back
  * reads what the turn that asked for help read, plus its helpers' replies to
  * the message that asked. A turn reads its asker's steers apart, as they reach
  * it. Undefined for a hand-back whose asking message no turn wrote, or with no
@@ -87,21 +109,20 @@ export const readingLimitOf = (
 ): Effect.Effect<ReadingLimit | undefined, QueryFailure> =>
 	Effect.gen(function* () {
 		if (reading.reason === "collaboration") {
-			return { upTo: reading.triggerMessageId, ownBotId: reading.botId };
+			const asking = yield* turnThatWrote(db, reading.triggerMessageId);
+			const read =
+				asking?.reason && asking.turnId !== reading.turnId
+					? yield* readingLimitOf(db, { ...asking, reason: asking.reason })
+					: undefined;
+			if (!read) return readingUpTo(reading.triggerMessageId, reading.botId);
+			return {
+				...read,
+				ownBotIds: [...read.ownBotIds, reading.botId],
+				askingMessageIds: [...read.askingMessageIds, reading.triggerMessageId],
+			};
 		}
 		if (reading.reason === "hand_back") {
-			const [asking] = yield* db
-				.select({
-					turnId: turn.id,
-					chatId: turn.chatId,
-					botId: turn.botId,
-					triggerMessageId: turn.triggerMessageId,
-					reason: turn.reason,
-				})
-				.from(message)
-				.innerJoin(turn, eq(turn.id, message.turnId))
-				.where(eq(message.id, reading.triggerMessageId))
-				.limit(1);
+			const asking = yield* turnThatWrote(db, reading.triggerMessageId);
 			if (!asking?.reason || asking.turnId === reading.turnId) return undefined;
 			// No helper's turn on the asking message, as when a migration moved
 			// the helpers' replies into the chat: it reads them all.
@@ -117,7 +138,13 @@ export const readingLimitOf = (
 				.limit(1);
 			if (!helper) return undefined;
 			const read = yield* readingLimitOf(db, { ...asking, reason: asking.reason });
-			return read && { ...read, helpersOf: reading.triggerMessageId };
+			return (
+				read && {
+					...read,
+					askingMessageIds: [...read.askingMessageIds, reading.triggerMessageId],
+					helpersOf: [...read.helpersOf, reading.triggerMessageId],
+				}
+			);
 		}
 		const joined: JoinedTurn = { botId: reading.botId, triggerMessageId: reading.triggerMessageId };
 		const [latest] = yield* db
@@ -134,41 +161,58 @@ export const readingLimitOf = (
 			)
 			.orderBy(desc(message.createdAt), desc(message.id))
 			.limit(1);
-		return { upTo: latest?.id ?? reading.triggerMessageId, ownBotId: reading.botId };
+		return readingUpTo(latest?.id ?? reading.triggerMessageId, reading.botId);
 	});
+
+/** Reading up to the message `upTo`, and the bot `botId`'s replies to what that covers. */
+const readingUpTo = (upTo: string, botId: string): ReadingLimit => ({
+	upTo,
+	ownBotIds: [botId],
+	askingMessageIds: [],
+	helpersOf: [],
+});
 
 /**
  * How far a turn reads the chat: up to the message `upTo`, plus the replies
- * its own bot `ownBotId` wrote to what it reads, and on a hand-back, its
- * helpers' replies to the asking message `helpersOf`.
+ * the bots `ownBotIds` wrote to what it reads (its own, and for a helper its
+ * asker's), the asking messages `askingMessageIds` of the collaborations
+ * behind it, and the helpers' replies to those in `helpersOf`: each asking
+ * message a hand-back follows, back to the first.
  */
 export interface ReadingLimit {
 	readonly upTo: string;
-	readonly ownBotId: string;
-	readonly helpersOf?: string;
+	readonly ownBotIds: readonly string[];
+	readonly askingMessageIds: readonly string[];
+	readonly helpersOf: readonly string[];
 }
 
 /**
  * Whether the message `row` is within `limit`, as a condition for a query: no
  * later in its chat than `limit.upTo`, in the order the chat shows them; a
- * reply of the reading turn's bot to a message no later than that; or on a
- * hand-back, a helper's reply to its asking message.
+ * reply of one of `limit.ownBotIds` to a message no later than that; one of
+ * `limit.askingMessageIds`; or a helper's reply to one of `limit.helpersOf`.
  */
 export const withinReadingLimit = (
 	row: { createdAt: SQLWrapper; id: SQLWrapper; authorBotId: SQLWrapper; turnId: SQLWrapper },
 	limit: ReadingLimit,
 ) => {
 	const upTo = sql`(select ${message.createdAt}, ${message.id} from ${message} where ${message.id} = ${limit.upTo})`;
-	const helpers = limit.helpersOf
-		? sql`exists (
+	const helpers =
+		limit.helpersOf.length > 0
+			? sql`exists (
 			select 1 from ${turn} as helping
 			where helping.id = ${row.turnId}
 				and helping.reason = ${"collaboration" satisfies TurnReason}
-				and helping.trigger_message_id = ${limit.helpersOf}
+				and helping.trigger_message_id in (${uuidList(limit.helpersOf)})
 		)`
-		: sql`false`;
+			: sql`false`;
+	const asking =
+		limit.askingMessageIds.length > 0
+			? sql`${row.id} in (${uuidList(limit.askingMessageIds)})`
+			: sql`false`;
 	return sql`((${row.createdAt}, ${row.id}) <= ${upTo}
-		or (${row.authorBotId} = ${limit.ownBotId} and exists (
+		or ${asking}
+		or (${row.authorBotId} in (${uuidList(limit.ownBotIds)}) and exists (
 			select 1 from ${turn} as replying
 			inner join ${message} as answered on answered.id = replying.trigger_message_id
 			where replying.id = ${row.turnId}
@@ -260,7 +304,8 @@ export const handBackOwed = Effect.fn("Collaboration.handBackOwed")(function* (
 
 /**
  * The earliest message a turn in the chat `chatId` still answers, running,
- * waiting for approvals or to run again, or asked for in a lane: what no
+ * waiting for approvals or to run again, or asked for in a lane, or the
+ * trigger of a run still queued, whose first turn is yet to be asked for: what no
  * compaction may condense, or reach past, so a turn never reads later
  * messages condensed. A helper's and a hand-back's count as the turn that
  * asked for help, whose reading they follow, back through every hand-back
@@ -282,6 +327,11 @@ export const earliestAnsweredByTurnToCome = Effect.fn("Collaboration.earliestAns
 				from ${laneRequest} as waiting
 				join ${lane} on ${lane.key} = waiting.lane_key
 				where ${lane.subject} = ${chatId} and waiting.workflow = ${TURN_WORKFLOW}
+				union all
+				select ${message.id} from ${message}
+				join ${automationRun} on ${automationRun.chatId} = ${message.chatId}
+				where ${message.chatId} = ${chatId} and ${message.automationTrigger} is not null
+					and ${automationRun.state} = ${"queued" satisfies RunState}
 			), answered(id) as (
 				select trigger_id from to_come
 				union
@@ -305,3 +355,9 @@ export const earliestAnsweredByTurnToCome = Effect.fn("Collaboration.earliestAns
 		return found;
 	},
 );
+
+const uuidList = (ids: readonly string[]) =>
+	sql.join(
+		ids.map((id) => sql`${id}::uuid`),
+		sql`, `,
+	);

@@ -13,7 +13,8 @@ import { Tier } from "../../tiers.ts";
  */
 export type Refusal = "chatUnavailable" | "automationEnded";
 
-export type TurnWork = Answering | { readonly chatId: string; readonly turnId: string };
+/** A turn not yet opened, by what it answers, or one opened, by its id alone: its chat is read from it. */
+export type TurnWork = Answering | { readonly turnId: string };
 
 export interface Interface {
 	/**
@@ -38,7 +39,7 @@ export interface ApprovalAdmission {
 
 /** underApprovalAdmission checks that the turn takes work before an approval write. */
 export const underApprovalAdmission = <A, E, R>(
-	work: { readonly chatId: string; readonly turnId: string },
+	work: { readonly turnId: string },
 	body: (admitted: ApprovalAdmission | undefined) => Effect.Effect<A, E, R>,
 ) =>
 	readCommittedTransaction(

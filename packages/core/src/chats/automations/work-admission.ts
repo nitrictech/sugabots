@@ -18,7 +18,8 @@ export const make = Effect.gen(function* () {
 				"refusal",
 				Effect.gen(function* () {
 					yield* Transaction;
-					const { chatId } = work;
+					const chatId = "turnId" in work ? yield* chatOfTurn(work.turnId) : work.chatId;
+					if (chatId === undefined) return "chatUnavailable" as const;
 					const [placed] = yield* query((db) =>
 						db
 							.select({ workspaceId: placedChat.workspaceId, kind: placedChat.kind })
@@ -57,6 +58,14 @@ export const make = Effect.gen(function* () {
 	});
 });
 
+const chatOfTurn = (turnId: string) =>
+	query((db) =>
+		Effect.map(
+			db.select({ chatId: turn.chatId }).from(turn).where(eq(turn.id, turnId)),
+			([row]) => row?.chatId,
+		),
+	);
+
 const isMemberReply = (work: WorkAdmission.TurnWork) =>
 	query((db) =>
 		"turnId" in work
@@ -64,7 +73,7 @@ const isMemberReply = (work: WorkAdmission.TurnWork) =>
 					db
 						.select({ asker: turn.askerId, automation: turn.askedByAutomation })
 						.from(turn)
-						.where(and(eq(turn.id, work.turnId), eq(turn.chatId, work.chatId))),
+						.where(eq(turn.id, work.turnId)),
 					([row]) => row?.asker != null && !row.automation,
 				)
 			: Effect.map(

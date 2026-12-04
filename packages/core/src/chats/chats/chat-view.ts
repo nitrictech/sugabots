@@ -459,8 +459,8 @@ const projectChats = Effect.fn("ChatView.projectChats")(function* (
 });
 
 /**
- * The chats and the automation feeds of every project in the
- * workspace that `reachesProject` reaches, bots' default projects included.
+ * The chats, automation feeds and runs members wrote in of every project in
+ * the workspace that `reachesProject` reaches, bots' default projects included.
  */
 const projectChatsReached = Effect.fn("ChatView.projectChatsReached")(function* (
 	db: Executor,
@@ -483,7 +483,12 @@ const projectChatsReached = Effect.fn("ChatView.projectChatsReached")(function* 
 		.from(automationFeed)
 		.innerJoin(automation, eq(automation.id, automationFeed.automationId))
 		.where(eq(automationFeed.workspaceId, workspaceId));
-	const placed = chats.unionAll(feeds).as("project_chats_and_feeds");
+	const runs = db
+		.select({ id: automationRun.chatId, projectId: automation.projectId })
+		.from(automationRun)
+		.innerJoin(automation, eq(automation.id, automationRun.automationId))
+		.where(and(eq(automationRun.workspaceId, workspaceId), memberWroteIn(automationRun.chatId)));
+	const placed = chats.unionAll(feeds).unionAll(runs).as("project_chats_and_runs");
 	return yield* db
 		.select({ id: placed.id, projectId: reachedProjects.id })
 		.from(reachedProjects)
@@ -534,7 +539,7 @@ const unreadMessageCounts = Effect.fn("ChatView.unreadMessageCounts")(function* 
 	if (chatIds.length === 0) return new Map<string, number>();
 	const rows = yield* db.execute<{ chatId: string; count: number }>(
 		sql`with chat_cutoffs as materialized (
-			select ${chat.id} as chat_id, ${caughtUpAt(db, memberId, chat.id)} as cutoff
+			select ${chat.id} as chat_id, ${chat.kind} as kind, ${caughtUpAt(db, memberId, chat.id)} as cutoff
 			from ${chat}
 			where ${among(chat.id, chatIds)}
 		)
@@ -547,6 +552,7 @@ const unreadMessageCounts = Effect.fn("ChatView.unreadMessageCounts")(function* 
 				and ${message.createdAt} >= coalesce(chat_cutoffs.cutoff, '-infinity'::timestamptz)
 				and coalesce(${message.createdAt} > chat_cutoffs.cutoff, true)
 				and ${finishedWordsFromOthers(memberId)}
+				and ${memberExchangeInRuns(sql`chat_cutoffs.kind`)}
 		) as unread
 		where unread.count > 0`,
 		"objects",
@@ -685,6 +691,25 @@ function finishedWordsFromOthers(memberId: string): SQL {
 }
 
 /**
+ * Whether a member wrote in the chat `chatId`: all a run's chat can hold for
+ * them to read, since the run's own work counts in its feed. Most runs have
+ * none, so the lists of chats to count skip them.
+ */
+function memberWroteIn(chatId: SQLWrapper): SQL {
+	return sql`exists (
+		select 1 from ${message}
+		where ${message.chatId} = ${chatId} and ${message.authorMemberId} is not null
+	)`;
+}
+
+function memberExchangeInRuns(chatKind: SQLWrapper): SQL {
+	return sql`(${chatKind} <> 'run' or ${message.authorMemberId} is not null or exists (
+		select 1 from ${turn} where ${turn.id} = ${message.turnId}
+			and ${turn.askerId} is not null and not ${turn.askedByAutomation}
+	))`;
+}
+
+/**
  * Whether `memberId` has yet to catch up with something that happened in
  * `chatId` at `at`, by `caughtUpAt`.
  */
@@ -753,7 +778,7 @@ function mentions(handle: string): SQL {
 const ATTENTION_WINDOW_DAYS = 30;
 
 /**
- * The newest `limit` messages in the project chats `input.memberId` reaches,
+ * The newest `limit` messages in the project and run chats `input.memberId` reaches,
  * since `input.since`, written by somebody else, that mention them and they
  * have not read, with their authors and where each opens.
  */
@@ -810,15 +835,37 @@ function unreadMentionCandidates(db: Executor, input: AttentionScope) {
 		.where(and(eq(project.workspaceId, input.workspaceId), input.reachesProject(project.id)))
 		.offset(0)
 		.as("mention_projects");
-	const chats = db
+	// The tables themselves rather than `placedChat`, whose joins the planner
+	// misjudges into reading every message in the workspace.
+	const projectChats = db
 		.select({
 			id: projectChat.chatId,
 			projectId: projectChat.projectId,
-			cutoff: caughtUpAt(db, input.memberId, projectChat.chatId).as("cutoff"),
+			kind: sql<string>`'project_chat'`.as("kind"),
+		})
+		.from(projectChat)
+		.where(eq(projectChat.workspaceId, input.workspaceId));
+	const runChats = db
+		.select({
+			id: automationRun.chatId,
+			projectId: automation.projectId,
+			kind: sql<string>`'run'`.as("kind"),
+		})
+		.from(automationRun)
+		.innerJoin(automation, eq(automation.id, automationRun.automationId))
+		.where(
+			and(eq(automationRun.workspaceId, input.workspaceId), memberWroteIn(automationRun.chatId)),
+		);
+	const placed = projectChats.unionAll(runChats).as("mention_chats");
+	const chats = db
+		.select({
+			id: placed.id,
+			projectId: placed.projectId,
+			kind: placed.kind,
+			cutoff: caughtUpAt(db, input.memberId, placed.id).as("cutoff"),
 		})
 		.from(reachedProjects)
-		.innerJoin(projectChat, eq(projectChat.projectId, reachedProjects.id))
-		.where(eq(projectChat.workspaceId, input.workspaceId))
+		.innerJoin(placed, eq(placed.projectId, reachedProjects.id))
 		.offset(0)
 		.as("mention_chat_cutoffs");
 	const candidates = db
@@ -829,6 +876,7 @@ function unreadMentionCandidates(db: Executor, input: AttentionScope) {
 				eq(message.chatId, chats.id),
 				sql`${message.createdAt} > greatest(${input.since.toISOString()}::timestamptz, ${chats.cutoff})`,
 				finishedWordsFromOthers(input.memberId),
+				memberExchangeInRuns(chats.kind),
 				mentions(input.handle),
 			),
 		)

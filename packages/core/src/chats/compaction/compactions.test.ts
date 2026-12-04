@@ -1,15 +1,16 @@
 import { eq } from "drizzle-orm";
 import { Context } from "effect";
 import { afterAll, describe, expect, it } from "vitest";
-import { seedBot, seedModelProvider } from "../../authentication/seed.test-support.ts";
+import { seedBot, seedMessage, seedModelProvider } from "../../authentication/seed.test-support.ts";
 import { EventBus } from "../../database/events/bus.ts";
-import { bot, message } from "../../database/schema.ts";
+import { automation, bot, message } from "../../database/schema.ts";
 import { closeDatabase, onDatabase, onPostgres, runOnPostgres } from "../../database/testing.ts";
 import { asMember } from "../../operations/chats/testing.ts";
 import { servedOperations } from "../../operations/testing.ts";
 import { lane } from "../../workflows/sql.ts";
 import { COMPACT_SYSTEM_BOT } from "../../workspaces/bots/system-bots.ts";
 import { defaultProjectOf } from "../../workspaces/projects/project-reads.ts";
+import { seedChat } from "../seed.test-support.ts";
 import { chatServicesForTests } from "../testing.ts";
 import {
 	aChatAwaitingReply,
@@ -232,6 +233,62 @@ describe.skipIf(!process.env.DATABASE_URL)("compaction, against Postgres", async
 		expect(prepared.transcript.map(({ content }) => content)).toEqual(
 			earlier.slice(3, 5).map(({ content }) => content),
 		);
+	});
+
+	it("condenses nothing of a queued run's chat, so the run's first turn reads its trigger", async () => {
+		const { workspaceId, adminId, botId, projectId } = await chatWithModelWindows(2_560, 640);
+		const [defined] = await onDatabase((db) =>
+			db
+				.insert(automation)
+				.values({ workspaceId, projectId, name: "Checks", instructions: "Check." })
+				.returning(),
+		);
+		if (!defined) throw new Error("Could not create the automation");
+		const requestId = crypto.randomUUID();
+		const runId = crypto.randomUUID();
+		const { id: runChatId } = await onDatabase((db) =>
+			seedChat(db, {
+				workspaceId,
+				kind: "run",
+				title: "Checks",
+				run: {
+					id: runId,
+					automationId: defined.id,
+					botId,
+					triggerKind: "manual",
+					triggerIdentity: requestId,
+					trigger: {
+						kind: "manual",
+						requestId,
+						requestedAt: FIRST_HISTORY_AT.toISOString(),
+						requestedByMemberId: adminId,
+					},
+					automationName: "Checks",
+					instructions: "Check.",
+					state: "queued",
+				},
+			}),
+		);
+		const triggerId = await seedMessage(runChatId, { run: runId, triggerKind: "manual" });
+		await onDatabase((db) =>
+			db
+				.update(message)
+				.set({ createdAt: new Date(FIRST_HISTORY_AT.getTime() - HISTORY_MESSAGE_INTERVAL_MS) })
+				.where(eq(message.id, triggerId)),
+		);
+		// Members talking in the run's chat while it waits behind an earlier run.
+		const talk = await writeHistory({ chatId: runChatId, adminId }, { count: 20, characters: 400 });
+		const newest = talk.at(-1);
+		if (!newest) throw new Error("The members' messages are missing");
+
+		const prepared = await compactions.prepare({
+			chatId: runChatId,
+			botId,
+			sourceMessageId: newest.id,
+			readKeptFrom: null,
+		});
+
+		expect(prepared).toMatchObject({ _tag: "Skipped" });
 	});
 
 	it("sizes compaction to the reader model's window", async () => {

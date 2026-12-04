@@ -837,19 +837,26 @@ export const make = Effect.gen(function* () {
 				transaction(
 					Effect.gen(function* () {
 						// Through when a run ended, so one opened while it ran is news
-						// again once it ends. As text, which keeps the microseconds a
-						// `Date` would drop.
-						const [readUpTo] = yield* query((db) =>
-							db
+						// again once it ends, but short of a reply still being written
+						// in its chat, which counts once it is done. As text, which
+						// keeps the microseconds a `Date` would drop.
+						const [readUpTo] = yield* query((db) => {
+							const writing = alias(message, "writing_message");
+							const oldestWriting = db
+								.select({ at: sql`min(${writing.createdAt})` })
+								.from(writing)
+								.where(and(eq(writing.chatId, nestedChatId), eq(writing.status, "writing")));
+							return db
 								.select({
-									at: sql<
-										string | null
-									>`coalesce(${automationRun.finishedAt}, ${automationRun.acceptedAt})::text`,
+									at: sql<string | null>`least(
+										coalesce(${automationRun.finishedAt}, ${automationRun.acceptedAt}),
+										(${oldestWriting}) - interval '1 microsecond'
+									)::text`,
 								})
 								.from(automationRun)
 								.where(eq(automationRun.chatId, nestedChatId))
-								.limit(1),
-						);
+								.limit(1);
+						});
 						if (!readUpTo?.at) return;
 						yield* readThrough(memberId, nestedChatId, readUpTo.at);
 					}),

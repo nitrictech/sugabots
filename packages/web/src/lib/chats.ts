@@ -217,12 +217,13 @@ export function useMarkReadWhileSeen(
 	chatId: string | undefined,
 	newest: ChatMessageItem | undefined,
 	latestInView: boolean,
+	oldestWritingId: string | undefined,
 	runState?: Run["state"],
 ) {
 	const { mutate } = useMarkChatRead(chatId);
 	const seen =
 		chatId && newest && latestInView
-			? `${chatId}:${readRevision(newest)}:${runState ?? ""}`
+			? `${chatId}:${readRevision(newest)}:${oldestWritingId ?? ""}:${runState ?? ""}`
 			: undefined;
 	useWhileFocused(seen, () => mutate());
 }

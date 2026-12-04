@@ -455,7 +455,7 @@ export const make = Effect.gen(function* () {
 						if (!takePart && file.reach.chat !== null)
 							return yield* new ResourceHidden({ resource: "file" });
 						const chat = takePart
-							? yield* reachedChatOfKind(takePart.reach, OPENABLE_CHAT_KINDS)
+							? yield* reachedChatOfKind(takePart.reach, ["project_chat", "automation_feed"])
 							: yield* startForMessage(
 									{ workspaceId: file.reach.workspace, projectId: file.reach.project.id },
 									member.member,

@@ -35,7 +35,7 @@ import { useBotRouteOwner } from "./owner.ts";
 import {
 	type ChatSearch,
 	decodeRouteId,
-	optionalRouteId,
+	oldRunAddress,
 	redirectRunPageAddress,
 	validateChatSearch,
 	validateFileSearch,
@@ -240,7 +240,7 @@ export const chatByIdRoute = createRoute({
 	params: { parse: ({ chat }) => ({ chat: decodeRouteId(chat) }) },
 	validateSearch: (search: Record<string, unknown>) => validateChatSearch(search),
 	beforeLoad: async ({ context: { queries }, params, search, location }) => {
-		redirectRunPageAddress({ location });
+		await redirectRunPageAddress({ location, context: { queries }, params });
 		let chat: ChatDetails["chat"];
 		try {
 			chat = (await queries.fetchQuery({ ...chatQuery(params.chat), staleTime: 0 })).chat;
@@ -289,10 +289,14 @@ export const legacyNotificationChatRoute = createRoute({
 	path: "/activity/$place/$chat",
 	beforeLoad: ({ params: { workspace, chat }, location }) => {
 		const { threadPage, ...search } = location.search as Record<string, unknown>;
+		const run = oldRunAddress({ nestedChatPage: threadPage });
 		throw redirect({
 			to: "/$workspace/chats/$chat",
-			params: { workspace, chat: optionalRouteId(threadPage) ?? chat },
-			search: validateChatSearch(search),
+			params: { workspace, chat },
+			search: {
+				...validateChatSearch(search),
+				...(run && run.chatId !== chat ? { nestedChatPage: run.chatId } : {}),
+			},
 			replace: true,
 		});
 	},

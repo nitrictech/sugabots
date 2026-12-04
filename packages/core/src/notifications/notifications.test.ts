@@ -1328,7 +1328,7 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 	});
 
 	it("tells members in a run's chat what they're asked and answered there, and nobody of the automation's own work", async () => {
-		const { chatId: runChat } = await automationRunElsewhere();
+		const { chatId: runChat, rootChatId: feed } = await automationRunElsewhere();
 		const [run] = await onDatabase((db) =>
 			db
 				.select({ id: automationRun.id })
@@ -1337,6 +1337,12 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 		);
 		if (!run) throw new Error("fixture");
 		await chooseLevel(members.cy.id, "all");
+		await onDatabase((db) =>
+			db.insert(chatParticipant).values([
+				{ chatId: runChat, memberId: members.bob.id },
+				{ chatId: feed, memberId: members.ada.id },
+			]),
+		);
 		const question = `@${handleFromName(members.bob.name)} did it read the calendar?`;
 		const asked = memberPosted(runChat, members.ada, question);
 		const answered = await botReplied(runChat, "It read the calendar.", members.ada);
@@ -1351,6 +1357,10 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 				path: `/${workspaceSlug}/chats/${runChat}?message=${asked.message.id}`,
 				chatId: runChat,
 			},
+			expect.objectContaining({
+				body: "It read the calendar.",
+				chatId: runChat,
+			}),
 		]);
 		expect(sentTo(members.ada.id)).toEqual([
 			{
@@ -1371,12 +1381,14 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 	it("tells a member that a bot's answer to them in a run's chat failed, linking to that chat", async () => {
 		const { chatId: runChat } = await automationRunElsewhere();
 
-		await emit(await replyFailed(runChat, members.ada));
+		const failed = await replyFailed(runChat, members.ada);
+		await emit(failed);
 
 		expect(sentTo(members.ada.id)).toEqual([
 			expect.objectContaining({
 				title: "Scout couldn't finish its reply",
 				tag: chatNotificationTag(runChat),
+				path: `/${workspaceSlug}/chats/${runChat}?message=${failed.messageId}`,
 				chatId: runChat,
 			}),
 		]);
