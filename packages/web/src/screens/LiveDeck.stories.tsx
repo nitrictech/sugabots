@@ -53,9 +53,7 @@ const deckSkippingAll = deckOf(
 
 /** Growth Desk, which made the deck in the project's chat, where an edit request goes. */
 const askedBot: AskedBot = {
-	id: growthDesk.id,
-	name: growthDesk.name,
-	handle: growthDesk.handle,
+	...growthDesk,
 	chatId: storyProjectChatFor(revenue).id,
 };
 

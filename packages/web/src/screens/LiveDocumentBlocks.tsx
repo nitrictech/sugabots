@@ -1,3 +1,4 @@
+import type { Bot } from "@sugabots/contracts";
 import { SLIDE_BOX } from "@sugabots/contracts/live-slides";
 import { DragHandle } from "@tiptap/extension-drag-handle-react";
 import type { Node, ResolvedPos } from "@tiptap/pm/model";
@@ -14,11 +15,11 @@ import {
 	type LucideIcon,
 	Minus,
 	Plus,
-	Sparkles,
 	TextQuote,
 	Type,
 } from "lucide-react";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { BotAvatar } from "@/shell/Bot.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { Tooltip } from "@/ui/tooltip.tsx";
 
@@ -165,7 +166,7 @@ export function SlashMenu({
 	/** The menu opened without a "/" has closed, by a choice, Escape or the member going elsewhere. */
 	onOfferEnd: () => void;
 	/** Starts asking a bot to write on the line, once its search is gone. Without it, there is no bot to ask. */
-	writeWith: { onStart: () => void } | undefined;
+	writeWith: { bot: Pick<Bot, "color" | "eyes" | "shape">; onStart: () => void } | undefined;
 }) {
 	const typed = useEditorState({
 		editor,
@@ -183,9 +184,9 @@ export function SlashMenu({
 		...(writeWith
 			? [
 					{
-						key: "write",
+						key: "write" as const,
 						label: "Write with bot",
-						Icon: Sparkles,
+						Icon: undefined,
 						typed: undefined,
 						choose: (at: Range) => {
 							editor.chain().focus().deleteRange(at).run();
@@ -285,7 +286,7 @@ export function SlashMenu({
 				>
 					{key === "write" ? (
 						<span className="grid size-6 shrink-0 place-items-center">
-							<Icon aria-hidden className="size-3.5" />
+							{writeWith && <BotAvatar {...writeWith.bot} size={14} />}
 						</span>
 					) : (
 						<BlockIcon Icon={Icon} />

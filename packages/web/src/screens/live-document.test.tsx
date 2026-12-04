@@ -124,6 +124,14 @@ const DECK_OPENED_AS_DOCUMENT_ID = "0199a3a0-0000-7000-8000-0000000000d2";
 
 /** The chat a file was made in, and the automation's feed a run's file is asked about in. */
 const PLANNER_ID = "0199a3a0-0000-7000-8000-0000000001b1";
+const plannerIdentity = {
+	id: PLANNER_ID,
+	name: "Planner",
+	handle: "planner",
+	color: "green",
+	eyes: "pill",
+	shape: "circle",
+} as const;
 const CHAT_ID = "0199a3a0-0000-7000-8000-0000000000c1";
 const FEED_ID = "0199a3a0-0000-7000-8000-0000000000c2";
 
@@ -253,7 +261,7 @@ describe("a document being edited live", () => {
 	it("shows the document, then a bot's change to it and the bot's name as it lands", async () => {
 		renderEditor({
 			fileId: FILE_ID,
-			bot: { id: PLANNER_ID, name: "Planner", handle: "planner", chatId: CHAT_ID },
+			bot: { ...plannerIdentity, chatId: CHAT_ID },
 		});
 
 		expect(await screen.findByRole("heading", { name: "Launch plan" })).toBeDefined();
@@ -1798,7 +1806,7 @@ describe("asking a bot for an edit from inside the document", () => {
 	}
 
 	describe("quoting the accepted text", () => {
-		const bot = { id: PLANNER_ID, name: "Planner", handle: "planner", chatId: CHAT_ID };
+		const bot = { ...plannerIdentity, chatId: CHAT_ID };
 		const proposal = suggestionId("quote", { kind: "bot", botId: PLANNER_ID, name: bot.name });
 
 		function submit(field: HTMLElement) {
@@ -1998,9 +2006,7 @@ describe("asking a bot for an edit from inside the document", () => {
 	it("sends the instruction and an explicit recipient together", async () => {
 		const fileIdAsked = "0199a3a0-0000-7000-8000-0000000000a1";
 		const planner: AskedBot = {
-			id: PLANNER_ID,
-			name: "Planner",
-			handle: "planner",
+			...plannerIdentity,
 			chatId: FEED_ID,
 		};
 		await editing(fileIdAsked, planner);
@@ -2030,7 +2036,7 @@ describe("asking a bot for an edit from inside the document", () => {
 
 	it("keeps incidental mentions in selected text and addresses only the chosen bot", async () => {
 		const fileId = "0199a3a0-0000-7000-8000-0000000000a6";
-		const planner = { id: PLANNER_ID, name: "Planner", handle: "planner", chatId: CHAT_ID };
+		const planner = { ...plannerIdentity, chatId: CHAT_ID };
 		await editing(fileId, planner);
 		const editor = editorOf(screen.getByText("Ship on Friday."));
 		editor.commands.setContent("<p>Ask @reviewer about Friday.</p>");
@@ -2044,8 +2050,7 @@ describe("asking a bot for an edit from inside the document", () => {
 
 	it("chooses the destination chat when sending an edit request from a project file", async () => {
 		const bot = {
-			id: PLANNER_ID,
-			name: "Planner",
+			...plannerIdentity,
 			handle: undefined,
 			projectName: "Marketing",
 			chatId: null,
@@ -2073,8 +2078,7 @@ describe("asking a bot for an edit from inside the document", () => {
 
 	it("starts a chat on send and keeps the project file open for the suggestion", async () => {
 		const bot = {
-			id: PLANNER_ID,
-			name: "Planner",
+			...plannerIdentity,
 			handle: undefined,
 			projectName: "Marketing",
 			chats: [],
@@ -2098,7 +2102,7 @@ describe("asking a bot for an edit from inside the document", () => {
 
 	it("omits oversized surrounding context and refuses an oversized selection before sending", async () => {
 		const fileId = "0199a3a0-0000-7000-8000-0000000000a7";
-		const planner = { id: PLANNER_ID, name: "Planner", handle: "planner", chatId: CHAT_ID };
+		const planner = { ...plannerIdentity, chatId: CHAT_ID };
 		await editing(fileId, planner);
 		const editor = editorOf(screen.getByText("Ship on Friday."));
 		const long = "x".repeat(MESSAGE_MAX_LENGTH);
@@ -2121,8 +2125,7 @@ describe("asking a bot for an edit from inside the document", () => {
 	it("mentions nobody when the bot that answers is the one the chat's floor picks", async () => {
 		const fileIdAsked = "0199a3a0-0000-7000-8000-0000000000a2";
 		const lead: AskedBot = {
-			id: growthDesk.id,
-			name: "Growth Desk",
+			...growthDesk,
 			handle: undefined,
 			chatId: CHAT_ID,
 		};
@@ -2140,7 +2143,7 @@ describe("asking a bot for an edit from inside the document", () => {
 	it("keeps a newer draft open when an earlier submission fails", async () => {
 		const result = Promise.withResolvers<Message>();
 		sent.mockImplementationOnce(() => Effect.promise(() => result.promise));
-		const planner = { id: PLANNER_ID, name: "Planner", handle: "planner", chatId: CHAT_ID };
+		const planner = { ...plannerIdentity, chatId: CHAT_ID };
 		await editing("0199a3a0-0000-7000-8000-0000000000a5", planner);
 		await askAbout("Friday", planner, "Make it Monday");
 		const field = await openRequest("Ship", planner);
@@ -2160,9 +2163,7 @@ describe("asking a bot for an edit from inside the document", () => {
 			record(request).pipe(Effect.andThen(Effect.die("Response lost"))),
 		);
 		const planner: AskedBot = {
-			id: PLANNER_ID,
-			name: "Planner",
-			handle: "planner",
+			...plannerIdentity,
 			chatId: CHAT_ID,
 		};
 		await editing(fileIdAsked, planner);
@@ -2182,7 +2183,6 @@ describe("asking a bot for an edit from inside the document", () => {
 });
 
 describe("who an edit request goes to", () => {
-	const lead = { id: growthDesk.id, name: "Growth Desk" };
 	const maker = { botId: "0199a3a0-0000-7000-8000-0000000001b1", name: "Planner" };
 
 	function askedBot(details: ChatDetails, madeBy: typeof maker | null) {
@@ -2191,7 +2191,9 @@ describe("who an edit request goes to", () => {
 		const wrapper = ({ children }: { children: ReactNode }) => (
 			<QueryClientProvider client={queries}>{children}</QueryClientProvider>
 		);
-		return renderHook(() => useAskedBot({ chatId: CHAT_ID, madeBy, leadBot: lead }), { wrapper });
+		return renderHook(() => useAskedBot({ chatId: CHAT_ID, madeBy, leadBot: growthDesk }), {
+			wrapper,
+		});
 	}
 
 	it("is the bot that made the file, mentioned, in the chat it was made in", async () => {
@@ -2199,9 +2201,7 @@ describe("who an edit request goes to", () => {
 
 		await waitFor(() =>
 			expect(result.current).toMatchObject({
-				id: PLANNER_ID,
-				name: "Planner",
-				handle: "planner",
+				...plannerIdentity,
 				chatId: CHAT_ID,
 			}),
 		);
@@ -2330,13 +2330,9 @@ function chatDetails({
 		automationRun: null,
 		participants: [],
 		projectBots: botIds.map((id) => ({
+			...plannerIdentity,
 			kind: "bot",
 			id,
-			name: "Planner",
-			handle: "planner",
-			color: "green",
-			eyes: "pill",
-			shape: "circle",
 		})),
 		membersReachingProject: [],
 		messages: [],

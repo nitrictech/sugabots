@@ -19,7 +19,6 @@ import {
 	EyeOff,
 	PenLine,
 	Plus,
-	Sparkles,
 	Trash2,
 } from "lucide-react";
 import { type ReactNode, type Ref, useContext, useEffect, useId, useMemo, useRef } from "react";
@@ -33,8 +32,9 @@ import {
 } from "@/lib/deck.ts";
 import { type FollowedNode, followTopLevelNodes, keyOfFollowedNode } from "@/lib/followed-node.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
-import { SuggestionAuthorName } from "@/lib/suggestion-author-name.ts";
+import { SuggestionAuthor } from "@/lib/suggestion-author.ts";
 import { type PendingSuggestion, pendingSuggestions } from "@/lib/suggestions.ts";
+import { BotAvatar } from "@/shell/Bot.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -229,7 +229,8 @@ function Thumbnail({
 	const proposed = proposedChangeOf(slide);
 	const skipped = isSkipped(slide);
 	const suggestion = useMemo(() => firstSuggestionOn(slide), [slide]);
-	const authorName = useContext(SuggestionAuthorName);
+	const authorOf = useContext(SuggestionAuthor);
+	const author = suggestion ? authorOf(suggestion.by) : undefined;
 	const frame = useRef<HTMLDivElement>(null);
 	const cover = useRef<HTMLDivElement>(null);
 	useThumbnailDragging({ frame, cover, slide, enabled: draggable });
@@ -309,14 +310,14 @@ function Thumbnail({
 								/>
 							</Tooltip>
 						))}
-						{suggestion && (
+						{author && (
 							<span
 								role="img"
-								aria-label={`${authorName(suggestion.by)} has a suggestion on this slide`}
+								aria-label={`${author.name} has a suggestion on this slide`}
 								className="grid size-4 place-items-center rounded-full bg-panel text-suggestion ring-1 ring-suggestion/40"
 							>
-								{suggestion.by?.kind === "bot" ? (
-									<Sparkles aria-hidden size={10} />
+								{author.avatar ? (
+									<BotAvatar {...author.avatar} size={12} />
 								) : (
 									<PenLine aria-hidden size={10} />
 								)}
