@@ -6,32 +6,35 @@ import { Effect } from "effect";
 import { isUuid } from "../ids/ids.ts";
 
 /**
- * Where a page read newest first ends, as the opaque token a client sends
- * back for the next page: the last row's timestamp and id.
+ * A row at the edge of a page. Its timestamp and id together distinguish
+ * rows written at the same instant.
  */
 export interface CursorPoint {
-	readonly at: Date;
+	readonly at: string;
 	readonly id: string;
 }
 
-export function encodeCursor(point: CursorPoint): string {
-	return Buffer.from(`${point.at.toISOString()}\n${point.id}`).toString("base64url");
+export function encodeCursor(point: { readonly at: Date | string; readonly id: string }): string {
+	const at = typeof point.at === "string" ? point.at : point.at.toISOString();
+	return Buffer.from(`${at}\n${point.id}`).toString("base64url");
 }
 
 /** The point `cursor` names, or `undefined` when it is not a token `encodeCursor` made. */
 function decodeCursor(cursor: string): CursorPoint | undefined {
 	const decoded = Buffer.from(cursor, "base64url").toString();
 	const [timestamp, id, extra] = decoded.split("\n");
-	const at = timestamp ? new Date(timestamp) : new Date(Number.NaN);
+	// Cursors from PostgreSQL keep all six fractional digits. A JavaScript Date keeps three.
+	const milliseconds = timestamp?.replace(/(\.\d{3})\d{3}Z$/, "$1Z");
+	const at = new Date(milliseconds ?? Number.NaN);
 	const wellFormed =
 		extra === undefined &&
 		timestamp &&
 		id &&
 		isUuid(id) &&
 		!Number.isNaN(at.getTime()) &&
-		at.toISOString() === timestamp &&
+		at.toISOString() === milliseconds &&
 		Buffer.from(decoded).toString("base64url") === cursor;
-	return wellFormed ? { at, id: id.toLowerCase() } : undefined;
+	return wellFormed ? { at: timestamp, id: id.toLowerCase() } : undefined;
 }
 
 /** The point `cursor` names, or `InvalidCursor` when it is not a token `encodeCursor` made. */

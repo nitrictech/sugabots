@@ -532,7 +532,7 @@ describe("a project's automation feed, at its own address", () => {
 		await screen.findByText(`${lead.name} won't reply.`);
 	});
 
-	it("opens at the run a link names, loading older runs until it is there, and points it out", async () => {
+	it("opens at the run a link names and points out its posted result", async () => {
 		serveFeed([earlierRunsResult], [ranResult]);
 		mount(`${feedPage}?runChat=${runChatId}`);
 
@@ -632,22 +632,29 @@ describe("a project's automation feed, at its own address", () => {
 		expect(client.api.chats.markNestedChatRead).not.toHaveBeenCalled();
 	});
 
-	it("stops loading older pages when a run is beyond the automatic search limit", async () => {
-		const newerPages = Array.from({ length: 10 }, (_, page) => [
-			{
+	it("opens a run behind 300 newer feed items without loading the intervening pages", async () => {
+		const newerPages = Array.from({ length: 10 }, (_, page) =>
+			Array.from({ length: 30 }, (_, index) => ({
 				...result,
 				chatId: feedId,
-				id: `0199a3a0-0000-7000-8000-${String(page).padStart(12, "0")}`,
-			},
-		]);
+				id: `0199a3a0-0000-7000-8000-${String(page * 30 + index).padStart(12, "0")}`,
+			})),
+		);
 		serveFeed(...newerPages, [ranResult]);
 		mount(`${feedPage}?runChat=${runChatId}`);
 
-		await screen.findByText("Could not find this run in the feed.");
-		expect(screen.queryByText(ranResult.content)).toBeNull();
-		const loadOlder = screen.getByRole("button", { name: "Load older messages" });
-		fireEvent.click(loadOlder);
-		await screen.findByText(ranResult.content);
+		const posted = (await screen.findByText(ranResult.content)).closest("article");
+		await waitFor(() => expect(document.activeElement).toBe(posted));
+		expect(client.api.chats.messages).not.toHaveBeenCalledWith(
+			expect.objectContaining({ query: expect.objectContaining({ cursor: expect.any(String) }) }),
+		);
+		fireEvent.click(screen.getByRole("button", { name: "Load newer messages" }));
+		await waitFor(() =>
+			expect(client.api.chats.messages).toHaveBeenCalledWith(
+				expect.objectContaining({ query: expect.objectContaining({ after: "9" }) }),
+			),
+		);
+		expect(document.contains(posted)).toBe(true);
 	});
 
 	it("leaves the feed unread if a run link exhausts the search before reaching the run", async () => {
@@ -786,12 +793,28 @@ function serveFeed(...pages: (ChatMessageItem | Message)[][]) {
 	);
 	const usual = client.api.chats.messages.getMockImplementation();
 	client.api.chats.messages.mockImplementation(
-		(request: { params: { chatId: string }; query?: { cursor?: string } }) => {
+		(request: {
+			params: { chatId: string };
+			query?: { cursor?: string; after?: string; runChat?: string };
+		}) => {
 			if (request.params.chatId !== feedId) return usual?.(request);
-			const index = request.query?.cursor ? Number(request.query.cursor) : 0;
+			const { cursor, after, runChat } = request.query ?? {};
+			const index = runChat
+				? Math.max(
+						0,
+						items.findIndex((page) =>
+							page.some((item) =>
+								item.kind === "run"
+									? item.chatId === runChat
+									: item.kind === "message" && item.message.automationResultOf?.chatId === runChat,
+							),
+						),
+					)
+				: Number(cursor ?? after ?? 0);
 			return Effect.succeed({
 				items: items[index] ?? [],
 				nextCursor: index + 1 < items.length ? String(index + 1) : null,
+				...(index > 0 && { newerCursor: String(index - 1) }),
 			});
 		},
 	);

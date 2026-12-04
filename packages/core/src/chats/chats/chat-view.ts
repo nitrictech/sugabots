@@ -79,13 +79,7 @@ import {
 	resultPosted,
 	toListStatus,
 } from "../automations/execution.ts";
-import {
-	type CursorPoint,
-	earlierThan,
-	encodeCursor,
-	type InvalidCursor,
-	parseCursor,
-} from "../cursor.ts";
+import { type CursorPoint, encodeCursor, InvalidCursor, parseCursor } from "../cursor.ts";
 import {
 	authorRow,
 	messageFromRelations,
@@ -309,13 +303,16 @@ export const make = Effect.gen(function* () {
 				Effect.gen(function* () {
 					const chatId = reach.chat.value;
 					yield* Effect.annotateCurrentSpan("chat.id", chatId);
-					// Before the query, so a bad cursor says nothing about the chat.
-					const before = page.cursor ? yield* parseCursor(page.cursor) : undefined;
-					const row = yield* query((db) =>
-						loadMessagesPage(db, { chatId, workspaceId: reach.workspace }, page.limit, before),
+					if ([page.cursor, page.after, page.message, page.runChat].filter(Boolean).length > 1) {
+						return yield* new InvalidCursor();
+					}
+					const token = page.cursor ?? page.after;
+					const cursor = token ? yield* parseCursor(token) : undefined;
+					const result = yield* query((db) =>
+						messagesAt(db, { chatId, workspaceId: reach.workspace }, page, cursor),
 					);
-					if (!row) return yield* new ResourceHidden({ resource: "chat" });
-					return toMessagesPage(row, page.limit);
+					if (!result) return yield* new ResourceHidden({ resource: "chat" });
+					return result;
 				}),
 			),
 	});
@@ -1220,18 +1217,88 @@ function byLatestMessage(left: ListedByLatest, right: ListedByLatest): number {
 	return rightAt.localeCompare(leftAt);
 }
 
-/**
- * A page of the chat `inChat.chatId`, in its workspace: its messages with
- * their authors and parts, and its automation runs, each newest first and one
- * more than the page. Nothing when it is not a chat members open.
- */
+/** Timestamps used to seek keep PostgreSQL's microseconds, including when several items share a millisecond. */
+const cursorTime = (at: SQLWrapper) =>
+	sql<string>`to_char(${at} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+
+type TimelineRange = { side: "before" | "through" | "after"; point: CursorPoint };
+type TimelineChat = { chatId: string; workspaceId: string };
+
+/** Finds the row a link opens, scoped to the chat the member reached. A run opens at its result if its feed holds it. */
+const linkedPoint = Effect.fn("ChatView.linkedPoint")(function* (
+	db: Executor,
+	chatId: string,
+	target: { message: string } | { runChat: string },
+) {
+	if ("message" in target) {
+		const [point] = yield* db
+			.select({ id: message.id, at: cursorTime(message.createdAt) })
+			.from(message)
+			.where(and(eq(message.chatId, chatId), eq(message.id, target.message)));
+		return point;
+	}
+	const [point] = yield* db
+		.select({
+			id: sql<string>`coalesce(${message.id}, ${automationRun.id})`,
+			at: cursorTime(sql`coalesce(${message.createdAt}, ${automationRun.acceptedAt})`),
+		})
+		.from(automationRun)
+		.innerJoin(automationFeed, eq(automationFeed.automationId, automationRun.automationId))
+		.leftJoin(
+			message,
+			and(eq(message.runId, automationRun.id), eq(message.chatId, automationFeed.chatId)),
+		)
+		.where(and(eq(automationRun.chatId, target.runChat), eq(automationFeed.chatId, chatId)));
+	return point;
+});
+
+const messagesAt = Effect.fn("ChatView.messagesAt")(function* (
+	db: Executor,
+	inChat: TimelineChat,
+	page: ChatPageQuery,
+	cursor: CursorPoint | undefined,
+) {
+	const target = page.message
+		? { message: page.message }
+		: page.runChat
+			? { runChat: page.runChat }
+			: undefined;
+	const point = target && (yield* linkedPoint(db, inChat.chatId, target));
+	if (point) {
+		const throughLimit = Math.ceil(page.limit / 2);
+		const through = yield* readTimelineSlice(db, inChat, throughLimit, { side: "through", point });
+		if (!through) return undefined;
+		const after = yield* readTimelineSlice(db, inChat, page.limit - throughLimit, {
+			side: "after",
+			point,
+		});
+		if (!after) return undefined;
+		return messagesPage([...through.items, ...after.items], through.more, after.more);
+	}
+	const side = page.after ? "after" : "before";
+	const slice = yield* readTimelineSlice(db, inChat, page.limit, cursor && { side, point: cursor });
+	if (!slice) return undefined;
+	return messagesPage(
+		slice.items,
+		side === "after" || slice.more,
+		side === "after" ? slice.more : !!cursor,
+	);
+});
+
+/** Fetches one extra item from each timeline source to tell whether paging can continue in `range`. */
 const loadMessagesPage = Effect.fn("ChatView.loadMessagesPage")(function* (
 	db: Executor,
-	inChat: { chatId: string; workspaceId: string },
+	inChat: TimelineChat,
 	limit: number,
-	before: CursorPoint | undefined,
+	range: TimelineRange | undefined,
 ) {
 	const { chatId } = inChat;
+	const order = range?.side === "after" ? "asc" : "desc";
+	const inRange = (at: SQLWrapper, id: SQLWrapper) => {
+		if (!range) return undefined;
+		const operator = { before: sql`<`, through: sql`<=`, after: sql`>` }[range.side];
+		return sql<boolean>`(${at}, ${id}) ${operator} (${range.point.at}::timestamptz, ${range.point.id}::uuid)`;
+	};
 	const chat = yield* db.query.placedChat.findFirst({
 		where: {
 			id: chatId,
@@ -1242,22 +1309,30 @@ const loadMessagesPage = Effect.fn("ChatView.loadMessagesPage")(function* (
 		with: {
 			messages: {
 				limit: limit + 1,
-				orderBy: { createdAt: "desc", id: "desc" },
-				...(before && { where: { RAW: (row) => earlierThan(row.createdAt, row.id, before) } }),
+				orderBy: { createdAt: order, id: order },
+				extras: { cursorAt: (row) => cursorTime(row.createdAt) },
+				...(range && { where: { RAW: (row) => inRange(row.createdAt, row.id) ?? sql`true` } }),
 				with: messageRelations,
 			},
 		},
 	});
 	if (!chat) return undefined;
+	// Once messages alone fill the page, a run beyond their far edge cannot appear on it.
+	// This bounds the scan even in a feed where every run has posted a result.
+	const lastMessage = chat.messages.length > limit ? chat.messages.at(-1) : undefined;
 	const automationRuns = yield* db.query.automationRun.findMany({
 		limit: limit + 1,
-		orderBy: { acceptedAt: "desc", id: "desc" },
+		orderBy: { acceptedAt: order, id: order },
 		where: {
 			RAW: (row) =>
 				and(
 					// Each run of an automation is listed in its feed.
 					sql`${row.automationId} in (select ${automationFeed.automationId} from ${automationFeed} where ${automationFeed.chatId} = ${chatId})`,
-					before && earlierThan(row.acceptedAt, row.id, before),
+					// A result moved to a project chat leaves the run itself as its feed's row.
+					sql`not exists (select 1 from ${message} posted where posted.run_id = ${outerColumn(row.id)} and posted.chat_id = ${chatId})`,
+					inRange(row.acceptedAt, row.id),
+					lastMessage &&
+						sql`(${row.acceptedAt}, ${row.id}) ${order === "asc" ? sql`<=` : sql`>=`} (${lastMessage.cursorAt}::timestamptz, ${lastMessage.id}::uuid)`,
 				) ?? sql`true`,
 		},
 		columns: {
@@ -1269,23 +1344,23 @@ const loadMessagesPage = Effect.fn("ChatView.loadMessagesPage")(function* (
 			state: true,
 			error: true,
 		},
-		extras: { posted: (row) => resultPosted(sql`${row.id}`) },
+		extras: { cursorAt: (row) => cursorTime(row.acceptedAt) },
 	});
 	const pauseAt = sql<Date | null>`coalesce(
 		${automation.pausedAfterFailuresAt},
 		${automation.pauseAfterFailuresPendingAt}
 	)`.mapWith(automation.updatedAt);
 	const [paused] = yield* db
-		.select({ automationId: automation.id, at: pauseAt })
+		.select({ automationId: automation.id, at: pauseAt, cursorAt: cursorTime(pauseAt) })
 		.from(automation)
 		.innerJoin(placedChat, eq(placedChat.automationId, automation.id))
-		.where(and(eq(placedChat.id, chatId), before && earlierThan(pauseAt, automation.id, before)))
+		.where(and(eq(placedChat.id, chatId), inRange(pauseAt, automation.id)))
 		.limit(1);
 	const pausedAfterFailures = paused?.at
-		? { automationId: paused.automationId, at: paused.at }
+		? { automationId: paused.automationId, at: paused.at, cursorAt: paused.cursorAt }
 		: null;
 	const runChatIds = [
-		...automationRuns.filter((run) => !run.posted).map((run) => run.chatId),
+		...automationRuns.map((run) => run.chatId),
 		...chat.messages.flatMap((stored) =>
 			stored.automationRun ? [stored.automationRun.chatId] : [],
 		),
@@ -1320,10 +1395,10 @@ const loadMessagesPage = Effect.fn("ChatView.loadMessagesPage")(function* (
 type LoadedMessagesPage = NonNullable<Effect.Success<ReturnType<typeof loadMessagesPage>>>;
 
 /** The automation `automationId` pausing itself at `at`, as a page lists it, by the automation's id. */
-function pausedCandidate(automationId: string, at: Date) {
+function pausedCandidate(automationId: string, at: Date, cursorAt: string) {
 	return {
 		id: automationId,
-		createdAt: at,
+		at: cursorAt,
 		item: (): ChatMessageItem => ({
 			kind: "automation_paused",
 			id: automationId,
@@ -1332,17 +1407,18 @@ function pausedCandidate(automationId: string, at: Date) {
 	};
 }
 
-/** The sources merged newest first, cut to the page, and put back in reading order. */
-function toMessagesPage(row: LoadedMessagesPage, limit: number) {
+type TimelineEntry = CursorPoint & { item: () => ChatMessageItem };
+
+function timelineEntries(row: LoadedMessagesPage): TimelineEntry[] {
 	/** The reply of the run whose own chat is `runChatId`, once its bot has begun one. */
 	const runReplyIn = (runChatId: string) => {
 		const stored = row.runReplies.get(runChatId);
 		return stored && messageFromRelations(stored, stored.turn);
 	};
-	const candidates = [
+	return [
 		...row.messages.map((stored) => ({
 			id: stored.id,
-			createdAt: stored.createdAt,
+			at: stored.cursorAt,
 			item: (): ChatMessageItem => {
 				const runReply = stored.automationRun && runReplyIn(stored.automationRun.chatId);
 				return {
@@ -1353,38 +1429,58 @@ function toMessagesPage(row: LoadedMessagesPage, limit: number) {
 			},
 		})),
 		...(row.pausedAfterFailures
-			? [pausedCandidate(row.pausedAfterFailures.automationId, row.pausedAfterFailures.at)]
+			? [
+					pausedCandidate(
+						row.pausedAfterFailures.automationId,
+						row.pausedAfterFailures.at,
+						row.pausedAfterFailures.cursorAt,
+					),
+				]
 			: []),
-		// A run that posted its result is shown by the post, which opens the run.
-		...row.automationRuns
-			.filter((run) => !run.posted)
-			.map((run) => ({
+		...row.automationRuns.map((run) => ({
+			id: run.id,
+			at: run.cursorAt,
+			item: (): ChatMessageItem => ({
+				kind: "run",
 				id: run.id,
-				createdAt: run.acceptedAt,
-				item: (): ChatMessageItem => ({
-					kind: "run",
-					id: run.id,
-					chatId: run.chatId,
-					automationName: run.automationName,
-					triggerKind: run.triggerKind,
-					state: run.state,
-					error: run.error,
-					reply: runReplyIn(run.chatId) ?? null,
-					createdAt: run.acceptedAt.toISOString(),
-				}),
-			})),
-	].sort((left, right) =>
-		left.createdAt.getTime() === right.createdAt.getTime()
-			? right.id.localeCompare(left.id)
-			: right.createdAt.getTime() - left.createdAt.getTime(),
-	);
-	const page = candidates.slice(0, limit);
-	const oldest = page.at(-1);
+				chatId: run.chatId,
+				automationName: run.automationName,
+				triggerKind: run.triggerKind,
+				state: run.state,
+				error: run.error,
+				reply: runReplyIn(run.chatId) ?? null,
+				createdAt: run.acceptedAt.toISOString(),
+			}),
+		})),
+	].sort((left, right) => left.at.localeCompare(right.at) || left.id.localeCompare(right.id));
+}
+
+const readTimelineSlice = Effect.fn("ChatView.readTimelineSlice")(function* (
+	db: Executor,
+	inChat: TimelineChat,
+	limit: number,
+	range: TimelineRange | undefined,
+) {
+	const row = yield* loadMessagesPage(db, inChat, limit, range);
+	if (!row) return undefined;
+	const entries = timelineEntries(row);
+	const items =
+		range?.side === "after"
+			? entries.slice(0, limit)
+			: entries.slice(Math.max(0, entries.length - limit));
+	return { items, more: entries.length > limit };
+});
+
+function messagesPage(
+	entries: TimelineEntry[],
+	hasOlder: boolean,
+	hasNewer: boolean,
+): ChatMessagesPage {
+	const oldest = entries[0];
+	const newest = entries.at(-1);
 	return {
-		items: page.reverse().map((candidate) => candidate.item()),
-		nextCursor:
-			candidates.length > limit && oldest
-				? encodeCursor({ at: oldest.createdAt, id: oldest.id })
-				: null,
+		items: entries.map((entry) => entry.item()),
+		nextCursor: hasOlder && oldest ? encodeCursor(oldest) : null,
+		...(hasNewer && newest && { newerCursor: encodeCursor(newest) }),
 	};
 }

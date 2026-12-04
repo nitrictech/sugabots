@@ -200,6 +200,20 @@ describe.skipIf(!process.env.DATABASE_URL)("searching a workspace", () => {
 		]);
 	});
 
+	it("opens a found run in its feed when an upgrade moved its result to a project chat", async () => {
+		const { messages } = await search(world.member, "Pallet check late");
+		const hit = messages.find((item) => item.kind === "run");
+		if (!hit) throw new Error("Expected the run whose message says Pallet check, late");
+		const page = await runOnPostgres(
+			operations["chats.messages"](
+				await signedIn.member(world.member),
+				{ chatId: hit.chatId, runChat: hit.runChatId, limit: 1 },
+				{ kind: "request" },
+			),
+		);
+		expect(page.items).toEqual([expect.objectContaining({ kind: "run", chatId: hit.runChatId })]);
+	});
+
 	it("finds a chat once, with its ten newest matches and how many of its messages matched", async () => {
 		const found = await search(world.member, "breaker");
 

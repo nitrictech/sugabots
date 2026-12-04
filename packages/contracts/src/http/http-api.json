@@ -600,6 +600,9 @@
 			},
 			"query": {
 				"cursor": "optional string | null",
+				"after": "optional string | null",
+				"message": "optional uuid | null",
+				"runChat": "optional uuid | null",
 				"limit": "optional string | null"
 			},
 			"body": {},

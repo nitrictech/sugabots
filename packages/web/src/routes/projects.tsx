@@ -14,6 +14,7 @@ import { EmptyState } from "@/ui/empty-state.tsx";
 import {
 	ChatPage,
 	ChatScreen,
+	chatLoaderDeps,
 	NewChatPage,
 	preloadChatScreensForWideLayout,
 	RoutedChat,
@@ -158,8 +159,9 @@ export const projectChatRoute = createRoute({
 	// decides what of the chat is still fresh.
 	preloadStaleTime: 0,
 	// Also run while the pointer is on a link here, so it is loading before the click.
-	loader: ({ context, params }) => {
-		prefetchChat(context.queries, params.chat);
+	loaderDeps: chatLoaderDeps,
+	loader: ({ context, params, deps }) => {
+		prefetchChat(context.queries, params.chat, deps.target);
 		return ChatPage.preload();
 	},
 	component: () => {

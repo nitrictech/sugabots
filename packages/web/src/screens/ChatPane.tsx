@@ -37,7 +37,7 @@ import { ChatNotices } from "./ChatNotices.tsx";
 import { ChatTimeline } from "./ChatTimeline.tsx";
 import { chatItemRevision, mergeChatItems, messagesIn, sendingIds } from "./chat-items.ts";
 import { leadOf } from "./chat-location.ts";
-import { type ChatLogPoint, useChatLogPosition } from "./chat-log-position.ts";
+import { type ChatLogPoint, useChatLogPosition, useChatLogTarget } from "./chat-log-position.ts";
 import { choosesBotsIn, draftAudience, useChatRecipients } from "./chat-recipients.ts";
 import { useChatResolved } from "./chat-resolved.ts";
 import { FileDropTarget } from "./FileDropTarget.tsx";
@@ -64,6 +64,7 @@ export function ChatPane({
 	chatId,
 	signedIn,
 	focus,
+	onClearFocus,
 	place,
 	staged,
 	onStagedChange,
@@ -75,6 +76,7 @@ export function ChatPane({
 	signedIn: CurrentUser;
 	/** What to jump to and point out, such as the mention or the run it was opened at. */
 	focus?: ChatLogPoint;
+	onClearFocus?: () => void;
 	place: ChatPlace;
 	/** Open large beside the chat, in place of any sidebar. */
 	staged?: Staged;
@@ -87,7 +89,12 @@ export function ChatPane({
 	const openDesktop = () => onStagedChange({ kind: "desktop" });
 	const openAutomations = (view: AutomationsView = { kind: "list" }) =>
 		onStagedChange({ kind: "automations", view });
-	const messages = useChatMessages(chatId);
+	const { target, jumpTo, openLatest } = useChatLogTarget(focus);
+	const point = target?.point;
+	const messages = useChatMessages(
+		chatId,
+		point && (point.kind === "run" ? { runChat: point.runChatId } : { message: point.messageId }),
+	);
 	const opened = useChat(chatId);
 	const details = opened.data;
 	// Search offers a chat opened on its own page again, before anything is typed.
@@ -112,7 +119,11 @@ export function ChatPane({
 					participant.kind === "bot" && participant.id === bot.id,
 			)
 		: undefined;
-	const items = mergeChatItems(messages.items, optimistic, details?.messages ?? []);
+	// An older page and the live messages at the foot can have years between them.
+	const items =
+		messages.hasPreviousPage || (target && !messages.isSuccess)
+			? messages.items
+			: mergeChatItems(messages.items, optimistic, details?.messages ?? []);
 	const shownMessages = messagesIn(items);
 	const fileRequests = useFileRequests(chatLocation, shownMessages);
 
@@ -120,7 +131,11 @@ export function ChatPane({
 		messages,
 		latestItemRevision: chatItemRevision(items.at(-1)),
 		items,
-		focus,
+		target,
+		openLatest: () => {
+			openLatest();
+			if (focus) onClearFocus?.();
+		},
 		logReady: details !== undefined && (!bot || host !== undefined),
 	});
 	useMarkReadWhileSeen(chatId, items.at(-1), position.latestInView);
@@ -280,6 +295,7 @@ export function ChatPane({
 					>
 						<ChatTimeline
 							items={items}
+							atLatestPage={!messages.hasPreviousPage}
 							details={details}
 							host={host}
 							lead={leadOf(chatLocation, details)}
@@ -294,7 +310,7 @@ export function ChatPane({
 							onOpenDesktop={openDesktop}
 							fileRequests={fileRequests}
 							onReply={replyTo}
-							onJumpToMessage={position.jumpTo}
+							onJumpToMessage={jumpTo}
 						/>
 						{position.missingPoint && (
 							<p role="status" className="m-0 px-5 py-2 text-center text-muted-foreground text-xs">

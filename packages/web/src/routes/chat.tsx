@@ -14,6 +14,15 @@ export const ChatPage = lazyNamed(() => import("@/screens/ChatPage.tsx"), "ChatP
 
 export const NewChatPage = lazyNamed(() => import("@/screens/NewChatPage.tsx"), "NewChatPage");
 
+/** The part of a chat address that selects which page of messages to preload. */
+export const chatLoaderDeps = ({ search }: { search: ChatSearch }) => ({
+	target: search.runChat
+		? { runChat: search.runChat }
+		: search.message
+			? { message: search.message }
+			: undefined,
+});
+
 /**
  * Starts loading the screens a page opens beside the sidebar: a chat's, and a
  * new chat's, which a bot's, a project's and the workspace's home open at, so
@@ -62,6 +71,11 @@ function useChatSearchProps(search: ChatSearch, navigate: (change: SearchChange)
 		navigate({ search: (previous) => ({ ...previous, ...stagedSearchOf(staged) }), ...how });
 	return {
 		focus: focusOf(search),
+		onClearFocus: () =>
+			navigate({
+				search: (previous) => ({ ...previous, message: undefined, runChat: undefined }),
+				replace: true,
+			}),
 		staged: stagedOf(search),
 		onStagedChange,
 	};

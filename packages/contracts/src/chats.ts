@@ -18,8 +18,13 @@ import { uuidSchema } from "./uuid.ts";
 export const DEFAULT_CHAT_PAGE_LIMIT = 50;
 export const MAX_CHAT_PAGE_LIMIT = 100;
 
+const pageCursor = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200));
+
 export const chatPageQuerySchema = Schema.Struct({
-	cursor: Schema.optional(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200))),
+	cursor: Schema.optional(pageCursor),
+	after: Schema.optional(pageCursor),
+	message: Schema.optional(uuidSchema),
+	runChat: Schema.optional(uuidSchema),
 	limit: Schema.String.check(Schema.isPattern(/^\d+$/)).pipe(
 		Schema.decodeTo(Schema.FiniteFromString),
 		Schema.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: MAX_CHAT_PAGE_LIMIT })),
@@ -314,6 +319,8 @@ export type ChatMessageItem = typeof chatMessageItemSchema.Type;
 export const chatMessagesPageSchema = Schema.Struct({
 	items: Schema.mutable(Schema.Array(chatMessageItemSchema)),
 	nextCursor: Schema.NullOr(Schema.String),
+	/** Send as `after` to read the next newer items. Absent on the newest page. */
+	newerCursor: Schema.optional(Schema.String),
 });
 
 export type ChatMessagesPage = typeof chatMessagesPageSchema.Type;

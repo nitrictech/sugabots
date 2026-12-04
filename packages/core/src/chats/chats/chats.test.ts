@@ -1582,6 +1582,34 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 		]);
 	});
 
+	it("opens an old message in context and reads either side without skipping messages in the same millisecond", async () => {
+		const current = await aChat();
+		const ids = Array.from({ length: 308 }, () => crypto.randomUUID());
+		await onDatabase((db) =>
+			db.insert(message).values(
+				ids.map((id, index) => ({
+					id,
+					chatId: current.id,
+					authorMemberId: memberId,
+					status: "complete" as const,
+					content: `Message ${index}`,
+					parts: [],
+					createdAt: sql`'2026-09-18T09:00:00Z'::timestamptz + ${index} * interval '1 microsecond'`,
+				})),
+			),
+		);
+		const target = ids[4];
+		if (!target) throw new Error("Expected a message with more than 300 newer messages");
+		const page = await chats.messages(current.id, { message: target, limit: 3 });
+		expect(page.items.map(timelineItemId)).toEqual(ids.slice(3, 6));
+		if (!page.nextCursor || !page.newerCursor) throw new Error("Expected messages on both sides");
+		const older = await chats.messages(current.id, { cursor: page.nextCursor, limit: 3 });
+		const newer = await chats.messages(current.id, { after: page.newerCursor, limit: 3 });
+		expect(older.items.map(timelineItemId)).toEqual(ids.slice(0, 3));
+		expect(older.nextCursor).toBeNull();
+		expect(newer.items.map(timelineItemId)).toEqual(ids.slice(6, 9));
+	});
+
 	it("paginates interleaved messages and automation runs in an automation's feed without gaps", async () => {
 		const automation = await createAutomation("Overnight review", "Review overnight changes.");
 		const accepted = await automation.run();
@@ -1816,9 +1844,17 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 			await botWrites(posted.chatId, "Posted the summary.", 1);
 			await runPosts(posted, "All green overnight.");
 			const feed = (await chats.chats(botProjectId)).automations[0]?.chat;
+			if (!feed) throw new Error("Expected an automation feed");
+			const linked = await chats.messages(feed.id, { runChat: posted.chatId, limit: 1 });
+			expect(linked.items).toEqual([
+				expect.objectContaining({
+					kind: "message",
+					message: expect.objectContaining({ content: "All green overnight." }),
+				}),
+			]);
 
 			// The result's time is the database's, so the two may come in either order.
-			const items = (await chats.messages(feed?.id ?? ""))?.items;
+			const items = (await chats.messages(feed.id)).items;
 			expect(items).toHaveLength(2);
 			expect(items).toEqual(
 				expect.arrayContaining([

@@ -287,7 +287,7 @@ export const chatReadsContracts = {
 	}),
 	"chats.messages": OperationContract.make("chats.messages", {
 		description:
-			"A page of a chat's messages and its automations' runs, newest last, before the cursor given.",
+			"A page of a chat's messages and automation runs, newest last. Give a message id or a run's chat id to open around it, cursor for older items, or after for newer items. With no position, or if the named item is absent, opens at the latest.",
 		input: Schema.Struct({ chatId: uuidOrStringSchema, ...chatPageQuerySchema.fields }),
 		output: chatMessagesPageSchema,
 		errors: [...reachRefusals, InvalidCursor],

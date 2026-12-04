@@ -24,7 +24,7 @@ import { findBot, ownAssistants, useBots } from "@/lib/bots.ts";
 import { chatFileUrl } from "@/lib/chat-files.ts";
 import { useChatStarter } from "@/lib/chats.ts";
 import { failureMessage } from "@/lib/failure.ts";
-import { chatByIdLink } from "@/lib/links.ts";
+import { type ChatLinkSearch, chatByIdLink } from "@/lib/links.ts";
 import { formatDay } from "@/lib/list-time.ts";
 import { ownerOfProject } from "@/lib/owner-of-project.ts";
 import { IS_MAC } from "@/lib/platform.ts";
@@ -69,7 +69,7 @@ interface Row {
 
 type Choice =
 	/** A chat by its id, at one of its messages when one is named; a run's opens in its feed. */
-	| { kind: "chat"; chatId: string; message?: string }
+	| { kind: "chat"; chatId: string; search?: ChatLinkSearch }
 	| { kind: "page"; owner: ResourceOwner; to: OwnerPage }
 	/** A file sent on a message, which its chat serves, in a new tab. */
 	| { kind: "url"; url: string }
@@ -354,7 +354,7 @@ function SearchPanel({
 		switch (does.kind) {
 			case "chat":
 				close();
-				void navigate(chatByIdLink(does.chatId, does.message ? { message: does.message } : {}));
+				void navigate(chatByIdLink(does.chatId, does.search));
 				return;
 			case "page":
 				close();
@@ -606,7 +606,7 @@ function resultGroups(
 							label: said.automationName,
 							detail: [runDay(said.at), earlierRuns(said)],
 							icon: <Zap />,
-							does: { kind: "chat", chatId: said.runChatId },
+							does: { kind: "chat", chatId: said.chatId, search: { runChat: said.runChatId } },
 						},
 					];
 				}
@@ -625,7 +625,7 @@ function resultGroups(
 							howManyMatch(said.matchCount, said.moreMatches, "message matches", "messages match"),
 						],
 						icon: <MessageSquare />,
-						does: { kind: "chat", chatId: said.chatId, message: said.matches[0].id },
+						does: { kind: "chat", chatId: said.chatId, search: { message: said.matches[0].id } },
 					},
 					...shownMatches.map(
 						(match): Row => ({
@@ -634,7 +634,7 @@ function resultGroups(
 							detail: [match.author, formatDay(new Date(match.at))],
 							icon: null,
 							nested: true,
-							does: { kind: "chat", chatId: said.chatId, message: match.id },
+							does: { kind: "chat", chatId: said.chatId, search: { message: match.id } },
 						}),
 					),
 					...(hidden > 0

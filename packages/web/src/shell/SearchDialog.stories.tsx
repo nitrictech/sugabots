@@ -436,6 +436,52 @@ export const AChatsMessages = meta.story({
 	},
 });
 
+/** Selecting a matching message opens its place in the chat, with newer messages still to read. */
+export const OpeningAnOlderMatch = meta.story({
+	render: () => <StoryApp path={APPROVALS} />,
+	beforeEach({ msw }) {
+		const match = storyMessage({
+			id: "e1",
+			chatId: engineeringChat.id,
+			by: "you",
+			text: "We could move the launch to Thursday.",
+			at: "2026-09-17T10:00:00.000Z",
+		});
+		const latest = storyMessage({
+			id: "f0",
+			chatId: engineeringChat.id,
+			by: chief,
+			text: "The release is ready.",
+			at: "2026-10-19T12:00:00.000Z",
+		});
+		msw.use(
+			http.get(`${API}/chats/${engineeringChat.id}/messages`, ({ request }) => {
+				const atMatch = new URL(request.url).searchParams.get("message") === match.id;
+				return HttpResponse.json({
+					items: [{ kind: "message", message: atMatch ? match : latest }],
+					nextCursor: null,
+					...(atMatch && { newerCursor: "after-the-launch-discussion" }),
+				});
+			}),
+		);
+	},
+	play: async ({ canvas, userEvent }) => {
+		await canvas.findByRole("main");
+		await userEvent.keyboard(SHORTCUT);
+		const dialog = await openedDialog();
+		await userEvent.type(within(dialog).getByRole("combobox"), "launch");
+		await userEvent.click(
+			await within(dialog).findByRole("option", { name: /move the launch to Thursday/ }),
+		);
+		const row = (await canvas.findByText("We could move the launch to Thursday.")).closest(
+			"[data-message-id]",
+		);
+		await waitFor(() => expect(row).toHaveFocus());
+		await expect(canvas.getByRole("button", { name: "Load newer messages" })).toBeVisible();
+		await expect(canvas.queryByText("The release is ready.")).toBeNull();
+	},
+});
+
 /** An automation's runs show once, at the newest that matched, with how many earlier ones did. */
 export const AnAutomationsRuns = meta.story({
 	render: () => <StoryApp path={APPROVALS} />,
