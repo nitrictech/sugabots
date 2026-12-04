@@ -883,9 +883,9 @@ describe("a project's chats", () => {
 		fireEvent.change(screen.getByLabelText(`Search ${sales.name}'s chats`), {
 			target: { value: "review" },
 		});
-		expect(screen.queryByText("Nothing matches")).toBeNull();
+		expect(screen.queryByText("No chats match")).toBeNull();
 		runs.answer(Effect.succeed({ items: [], nextCursor: null }));
-		await screen.findByText("Nothing matches");
+		await screen.findByText("No chats match");
 	});
 
 	it("lists a scheduled run that started and finished while the project was open", async () => {
@@ -1045,7 +1045,7 @@ describe("a bot on a phone", () => {
 		client.api.bots.list.mockReturnValue(Effect.succeed([{ ...personalAssistant, model: null }]));
 		mount(`/suga/bots/${personalAssistant.handle}/new`);
 
-		const link = await screen.findByRole("link", { name: "Switch on a model" });
+		const link = await screen.findByRole("link", { name: "Turn on a model" });
 		expect(link.getAttribute("href")).toBe(
 			`/suga/bots/${personalAssistant.handle}/new?settings=providers`,
 		);
@@ -1060,7 +1060,7 @@ describe("a bot on a phone", () => {
 		client.api.bots.list.mockReturnValue(Effect.succeed([{ ...personalAssistant, model: null }]));
 		mount(`/suga/bots/${personalAssistant.handle}/new`);
 
-		await screen.findByText(/A workspace administrator switches on a model for it/);
+		await screen.findByText(/A workspace administrator turns on a model for it/);
 		expect(screen.queryByRole("link", { name: "Choose a model" })).toBeNull();
 	});
 
@@ -1611,7 +1611,7 @@ describe("routes", () => {
 	it("says so when the bot in the address is not there", async () => {
 		mount("/suga/bots/missing");
 
-		await screen.findByText("No such bot here");
+		await screen.findByText("Bot not found");
 	});
 
 	it.each([linearPage, `/suga/chats/${chatWith(linear).id}`])(
@@ -1635,7 +1635,7 @@ describe("routes", () => {
 	it("says so when the project in the address is not there", async () => {
 		mount("/suga/projects/missing");
 
-		await screen.findByText("No such project here");
+		await screen.findByText("Project not found");
 	});
 });
 

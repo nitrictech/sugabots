@@ -126,7 +126,7 @@ export const NoModelYet = meta.story({
 	play: async ({ userEvent }) => {
 		const dialog = await screen.findByRole("dialog", { name: "New bot" });
 		await userEvent.type(within(dialog).getByLabelText("Name"), "Support Desk");
-		await expect(within(dialog).getByText(/No models are switched on yet/)).toBeInTheDocument();
+		await expect(within(dialog).getByText(/No models are turned on yet/)).toBeInTheDocument();
 		await expect(within(dialog).getByRole("button", { name: "Create" })).toBeDisabled();
 	},
 });

@@ -98,7 +98,7 @@ function ApprovalDetail({ found }: { found: ListedRequest }) {
 								{hostRequest?.description ?? `${bot.name} wants to use ${toolSourceName}`}
 								<span className="ms-3 md:hidden">{askedIn}</span>
 							</span>
-							<h1 className="m-0 truncate font-bold text-xl text-foreground leading-tight tracking-normal max-md:whitespace-normal max-md:font-semibold">
+							<h1 className="m-0 truncate font-semibold text-xl text-foreground leading-tight tracking-tight max-md:whitespace-normal">
 								{action}
 							</h1>
 						</div>

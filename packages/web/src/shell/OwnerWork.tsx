@@ -95,7 +95,7 @@ export function OwnerWork({
 				{nothing && (
 					<p className="m-0 flex h-8 items-center gap-2.5 pr-1.5 pl-2 text-sm text-subtle-foreground">
 						<MessageSquare aria-hidden size={15} strokeWidth={1.75} className="shrink-0" />
-						{searching ? "Nothing matches" : "No chats yet"}
+						{searching ? "No chats match" : "No chats yet"}
 					</p>
 				)}
 				{(open.length > 0 || work.chatsFailed) && (
@@ -246,7 +246,7 @@ function WorkSection<Entry>({
 								onClick={() => setAllShown(!allShown)}
 								className="mt-1 px-2"
 							>
-								{allShown ? "Show fewer" : "View all"}
+								{allShown ? "Show fewer" : `Show ${entries.length - ENTRIES_SHOWN} more`}
 							</Button>
 						</li>
 					)}

@@ -594,7 +594,7 @@ describe("a bot's Connectors page", () => {
 		serveConnectors();
 		mount(wikiPage);
 
-		await screen.findByText("No such connector here");
+		await screen.findByText("Connector not found");
 	});
 
 	it("lets an editor see connectors and their tools, with nothing to change", async () => {

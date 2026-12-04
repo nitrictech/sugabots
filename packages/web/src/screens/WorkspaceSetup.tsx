@@ -494,7 +494,7 @@ function ChooseModelStep({
 	return (
 		<form onSubmit={submit} className="flex flex-col gap-5">
 			<AuthHeading title="Choose a model">
-				Your first bot thinks with this. You can switch on more of {provider.name}'s models later.
+				Your first bot thinks with this. You can turn on more of {provider.name}'s models later.
 			</AuthHeading>
 			{choices.length === 0 && signInService ? (
 				<div className="overflow-hidden rounded-panel bg-list">
@@ -523,7 +523,7 @@ function ChooseModelStep({
 					 */}
 					<div className={large ? "h-52 overflow-y-auto" : undefined}>
 						{shown.length === 0 && (
-							<p className="m-0 px-4 py-3 text-muted-foreground text-xs">No models match.</p>
+							<p className="m-0 px-4 py-3 text-muted-foreground text-xs">No models match</p>
 						)}
 						{shown.map((model) => (
 							<label

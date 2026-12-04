@@ -334,7 +334,7 @@ export function EditSubmissionStatus({
 				{payload.instruction}
 			</span>
 			{error === undefined ? (
-				"Sending..."
+				"Sending…"
 			) : (
 				<>
 					<span role="alert">{error}</span>

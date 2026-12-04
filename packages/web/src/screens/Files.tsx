@@ -465,7 +465,7 @@ export function FileStage({
 	if (hidden || loadFailed) {
 		return (
 			<Stage label="File" navigation={navigation} icon={null} title="File" onClose={onClose}>
-				<EmptyState title={hidden ? "No such file here" : "Couldn't load file"}>
+				<EmptyState title={hidden ? "File not found" : "Couldn't load file"}>
 					{hidden ? "It may have been removed or you may have lost access." : API_DID_NOT_ANSWER}
 				</EmptyState>
 			</Stage>

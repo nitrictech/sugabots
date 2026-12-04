@@ -92,7 +92,7 @@ export function ToolCallValue({
 					onClick={() => setOpen(!open)}
 					className="gap-1 py-1"
 				>
-					{open ? "See less" : "See more"}
+					{open ? "Show less" : "Show more"}
 					<ChevronDown
 						aria-hidden
 						className={cn("size-3 transition-transform", open && "rotate-180")}

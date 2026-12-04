@@ -73,7 +73,7 @@ export function Approvals() {
 										// As Open chat is on a request's page, centred and sized for a thumb on a phone.
 										className="focus-ring self-start rounded-sm px-1 font-medium text-xs text-link max-md:self-center max-md:py-2 max-md:text-sm"
 									>
-										Show older
+										Show {answered.length - answeredShown.length} more
 									</button>
 								)}
 							</>

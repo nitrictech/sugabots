@@ -214,7 +214,7 @@ function BotsUsingAComputer() {
 	return (
 		<SettingsGroup
 			label="Bots using a computer"
-			note="Switch a computer on or off in each bot's settings."
+			note="Turn a computer on or off in each bot's settings."
 		>
 			{using.length === 0 && (
 				<SettingsRow label={<span className="text-muted-foreground">None yet</span>} />

@@ -89,7 +89,9 @@ export function DetailsPanel({
 						className="shrink-0"
 					/>
 					<div className="flex min-w-0 flex-col gap-0.5 leading-snug">
-						<h3 className="m-0 truncate font-semibold text-foreground text-xl">{bot.name}</h3>
+						<h3 className="m-0 truncate font-semibold text-foreground text-xl tracking-tight">
+							{bot.name}
+						</h3>
 						<p className="m-0 truncate text-sm text-subtle-foreground">
 							{bot.model ? <ModelName modelId={bot.model} /> : "No model chosen"}
 						</p>
@@ -198,7 +200,9 @@ export function ProjectDetails({
 				<div className="flex flex-col items-center gap-2.5 px-4 pt-1 pb-4 text-center md:hidden">
 					<ProjectInitial project={project} size="xl" />
 					<div className="flex min-w-0 flex-1 flex-col gap-0.5 leading-snug">
-						<h3 className="m-0 truncate font-semibold text-foreground text-xl">{name}</h3>
+						<h3 className="m-0 truncate font-semibold text-foreground text-xl tracking-tight">
+							{name}
+						</h3>
 						<p className="m-0 truncate text-sm text-subtle-foreground">
 							<SpacedText parts={[project.name, projectHeadcount({ members, bots })]} />
 						</p>
@@ -337,7 +341,7 @@ function Automations({
 			title="Automations"
 			end={
 				<Button variant="quiet" size="text" className="rounded-sm" onClick={() => onOpen()}>
-					See all
+					All automations
 				</Button>
 			}
 		>

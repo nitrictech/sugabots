@@ -40,7 +40,7 @@ export function AuthLayout({
 export function AuthHeading({ title, children }: { title: ReactNode; children?: ReactNode }) {
 	return (
 		<>
-			<h1 className="m-0 text-balance text-center font-bold text-3xl leading-tight tracking-tight">
+			<h1 className="m-0 text-balance text-center font-semibold text-3xl leading-tight tracking-tight">
 				{title}
 			</h1>
 			{children !== undefined && (

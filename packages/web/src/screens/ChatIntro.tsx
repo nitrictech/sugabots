@@ -31,7 +31,9 @@ export function ChatIntro({
 function AutomationFeedIntro({ title, lead }: { title: string; lead: BotParticipant | undefined }) {
 	return (
 		<div className="flex flex-col gap-1.5 px-5 pt-6 pb-4">
-			<h2 className="m-0 font-bold text-xl text-foreground leading-tight">{title}</h2>
+			<h2 className="m-0 font-semibold text-xl text-foreground leading-tight tracking-tight">
+				{title}
+			</h2>
 			<p className="m-0 text-xs text-muted-foreground">
 				{lead && `Runs as ${lead.name}. `}Each run posts here.
 			</p>
@@ -43,7 +45,7 @@ function AutomationFeedIntro({ title, lead }: { title: string; lead: BotParticip
 function ProjectChatIntro({ project, name }: { project: Project; name: string }) {
 	return (
 		<div className="flex flex-col gap-2 px-5 pt-2 pb-3.5">
-			<h2 className="m-0 font-bold text-2xl text-foreground leading-tight tracking-normal text-balance max-md:text-xl">
+			<h2 className="m-0 font-semibold text-2xl text-foreground leading-tight tracking-tight text-balance max-md:text-xl">
 				{name}
 			</h2>
 			<p className="m-0 flex max-w-xl items-center gap-2 text-sm text-muted-foreground leading-normal">
@@ -60,7 +62,7 @@ function BotChatIntro({ bot, title }: { bot: Bot; title: string | undefined }) {
 	if (title) {
 		return (
 			<div className="flex flex-col gap-2 px-5 pt-2 pb-3.5">
-				<h2 className="m-0 font-bold text-2xl text-foreground leading-tight tracking-normal text-balance max-md:text-xl">
+				<h2 className="m-0 font-semibold text-2xl text-foreground leading-tight tracking-tight text-balance max-md:text-xl">
 					{title}
 				</h2>
 				<p className="m-0 flex max-w-xl items-center gap-2 text-sm text-muted-foreground leading-normal">
@@ -73,7 +75,7 @@ function BotChatIntro({ bot, title }: { bot: Bot; title: string | undefined }) {
 	return (
 		<div className="flex flex-col gap-2 px-5 pt-2 pb-3.5">
 			<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={64} />
-			<h2 className="m-0 pt-1 font-bold text-2xl text-foreground tracking-normal">{bot.name}</h2>
+			<h2 className="m-0 pt-1 font-semibold text-2xl text-foreground tracking-tight">{bot.name}</h2>
 			<p className="m-0 max-w-xl text-sm text-muted-foreground leading-normal">
 				This is the start of your chat with {bot.name}.{bot.description && ` ${bot.description}`}
 			</p>

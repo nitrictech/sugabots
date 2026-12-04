@@ -80,7 +80,7 @@ export class ModelNotOffered
 		return `No active provider offers the model "${this.model}"`;
 	}
 	get userMessage() {
-		return userText`${this.model} isn't available: it, or the provider that offers it, has been switched off or removed in Models. A workspace admin can switch it back on, or you can choose another model.`;
+		return userText`${this.model} isn't available: it, or the provider that offers it, has been turned off or removed in Models. A workspace admin can turn it back on, or you can choose another model.`;
 	}
 }
 

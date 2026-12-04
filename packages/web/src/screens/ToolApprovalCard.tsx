@@ -306,7 +306,7 @@ export function FoldedRequest({ input }: { input: ToolCallPart["input"] }) {
 				onClick={() => setOpen(!open)}
 				className="gap-1 py-1.5 max-md:hidden"
 			>
-				{open ? "See less" : "See more"}
+				{open ? "Show less" : "Show more"}
 				<ChevronDown
 					aria-hidden
 					className={cn("size-3 transition-transform", open && "rotate-180")}
@@ -499,7 +499,7 @@ function ReviewHeading({ step, bot, headingId }: { step: Step; bot: Asker; headi
 			</span>
 			<h2
 				id={headingId}
-				className="m-0 text-balance font-bold text-xl text-foreground leading-tight wrap-anywhere"
+				className="m-0 text-balance font-semibold text-xl text-foreground leading-tight tracking-tight wrap-anywhere"
 			>
 				{step.action}
 			</h2>

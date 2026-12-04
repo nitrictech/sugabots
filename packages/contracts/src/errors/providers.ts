@@ -129,7 +129,7 @@ export class FetchedModelCapabilitiesImmutable
 		return "A fetched model's capabilities are the provider's to say";
 	}
 	get userMessage() {
-		return userText`The provider says what this model can do; switch capabilities off instead`;
+		return userText`The provider says what this model can do; turn capabilities off instead`;
 	}
 }
 

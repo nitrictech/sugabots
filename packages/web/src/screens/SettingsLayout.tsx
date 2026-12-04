@@ -387,7 +387,9 @@ export function SettingsListGroups() {
 				>
 					<MemberAvatar member={signedIn} size={64} />
 					<span className="flex min-w-0 flex-1 flex-col gap-0.5">
-						<span className="truncate font-semibold text-xl text-foreground">{signedIn.name}</span>
+						<span className="truncate font-semibold text-xl text-foreground tracking-tight">
+							{signedIn.name}
+						</span>
 						<span className="truncate text-sm text-subtle-foreground">
 							Account and notifications
 						</span>

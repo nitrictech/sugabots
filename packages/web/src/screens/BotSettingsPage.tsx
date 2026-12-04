@@ -542,7 +542,7 @@ function ModelRow({
 					<DropdownMenuContent align="start" className="max-h-80 min-w-64 overflow-y-auto">
 						{offered.length === 0 ? (
 							<p className="m-0 px-2.5 py-2 text-muted-foreground text-xs">
-								No models are switched on yet.
+								No models are turned on yet.
 							</p>
 						) : (
 							<DropdownMenuRadioGroup
@@ -567,7 +567,7 @@ function ModelRow({
 				</DropdownMenu>
 				{switchedOff && (
 					<p className="m-0 text-warning text-xs">
-						This model is no longer switched on for the workspace.
+						This model is no longer turned on for the workspace.
 					</p>
 				)}
 			</div>

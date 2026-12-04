@@ -96,7 +96,7 @@ function settingsProblem(
 	if (lead.model === null)
 		return "bot" in owner ? "No model chosen" : `${lead.name} has no model chosen`;
 	if (enabledModels && !enabledModels.some((model) => model.modelId === lead.model)) {
-		return "This model is no longer switched on for the workspace";
+		return "This model is no longer turned on for the workspace";
 	}
 	return undefined;
 }

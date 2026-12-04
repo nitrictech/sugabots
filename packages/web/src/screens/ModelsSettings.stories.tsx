@@ -309,12 +309,12 @@ export const Overview = meta.story({
 	},
 });
 
-/** A provider switched off keeps its key, so it stays in the list, connected but Disabled. */
+/** A provider switched off keeps its key, so it stays in the list, connected but Off. */
 export const SwitchedOff = meta.story({
 	parameters: { providers: [...providers, pausedDeepseek] },
 	play: async ({ canvas }) => {
 		const row = await canvas.findByRole("link", { name: /DeepSeek/ });
-		await expect(row).toHaveTextContent("Disabled");
+		await expect(row).toHaveTextContent("Off");
 		await expect(row).toHaveTextContent("API key set");
 		await expect(row).not.toHaveTextContent("Connected");
 	},
@@ -330,19 +330,19 @@ export const SortedByState = meta.story({
 		const order = canvas
 			.getAllByRole("link")
 			.map((link) => link.textContent ?? "")
-			.filter((text) => /Connected|Didn't answer|Disabled/.test(text))
+			.filter((text) => /Connected|Didn't answer|Off/.test(text))
 			.map((text) => text.match(/^(OpenRouter|Anthropic|OpenAI|Ollama|Groq)/)?.[0]);
 		await expect(order).toEqual(["Anthropic", "OpenAI", "Ollama", "Groq", "OpenRouter"]);
 	},
 });
 
-/** A key that failed its test reads Didn't answer, not Disabled: it wants a new key, not switching on. */
+/** A key that failed its test reads Didn't answer, not Off: it wants a new key, not switching on. */
 export const DidNotAnswer = meta.story({
 	parameters: { providers: [...providers, rejectedGroq] },
 	play: async ({ canvas }) => {
 		const row = await canvas.findByRole("link", { name: /Groq/ });
 		await expect(row).toHaveTextContent("Didn't answer");
-		await expect(row).not.toHaveTextContent("Disabled");
+		await expect(row).not.toHaveTextContent("Off");
 	},
 });
 
@@ -409,7 +409,7 @@ export const SwitchOffModelLongLists = meta.story({
 	render: () => <ProviderSettings providerId={openai.id} />,
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(await canvas.findByRole("switch", { name: "Bots can use GPT-5" }));
-		const dialog = await screen.findByRole("dialog", { name: "Switch off GPT-5" });
+		const dialog = await screen.findByRole("dialog", { name: "Turn off GPT-5" });
 		const faces = within(dialog).getByRole("list", { name: "Bots on GPT-5" });
 		await expect(within(faces).getAllByRole("img")).toHaveLength(7);
 		await userEvent.hover(within(faces).getByText("33 others"));
@@ -422,7 +422,7 @@ export const SwitchOffModelLongLists = meta.story({
 		await expect(within(dialog).queryByRole("button", { name: "Claude Haiku" })).toBeNull();
 		await userEvent.clear(search);
 		await userEvent.type(search, "no such model");
-		await expect(within(dialog).getByText("No models match.")).toBeInTheDocument();
+		await expect(within(dialog).getByText("No models match")).toBeInTheDocument();
 	},
 });
 
@@ -437,7 +437,7 @@ export const SwitchOffDefaultModel = meta.story({
 		await userEvent.click(
 			await canvas.findByRole("switch", { name: "Bots can use Claude Sonnet" }),
 		);
-		const dialog = await screen.findByRole("dialog", { name: "Switch off Claude Sonnet" });
+		const dialog = await screen.findByRole("dialog", { name: "Turn off Claude Sonnet" });
 		await expect(
 			within(dialog).getByText(
 				"These bots use Claude Sonnet, and so do new bots. Choose the model to move them to.",
@@ -450,7 +450,7 @@ export const SwitchOffDefaultModel = meta.story({
 		await expect(
 			within(dialog).getByRole("button", { name: "Move new bots to: Claude Haiku" }),
 		).toBeInTheDocument();
-		await expect(within(dialog).getByRole("button", { name: "Move and switch off" })).toBeEnabled();
+		await expect(within(dialog).getByRole("button", { name: "Move and turn off" })).toBeEnabled();
 	},
 });
 
@@ -462,7 +462,7 @@ export const SwitchOffProviderWithDefaults = meta.story({
 	render: () => <ProviderSettings providerId={anthropic.id} />,
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(await canvas.findByRole("switch", { name: "Use Anthropic" }));
-		const dialog = await screen.findByRole("dialog", { name: "Switch off Anthropic" });
+		const dialog = await screen.findByRole("dialog", { name: "Turn off Anthropic" });
 		await expect(
 			within(dialog).getByText(
 				"5 bots, new bots, and compaction use Anthropic's models. Choose the model each moves to.",
@@ -471,7 +471,7 @@ export const SwitchOffProviderWithDefaults = meta.story({
 		await expect(
 			within(dialog).getByRole("button", { name: "Move system bots to: GPT-5" }),
 		).toBeInTheDocument();
-		await expect(within(dialog).getByRole("button", { name: "Move and switch off" })).toBeEnabled();
+		await expect(within(dialog).getByRole("button", { name: "Move and turn off" })).toBeEnabled();
 	},
 });
 
@@ -484,15 +484,13 @@ export const SwitchOffLastModel = meta.story({
 	render: () => <ProviderSettings providerId={openai.id} />,
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(await canvas.findByRole("switch", { name: "Bots can use GPT-5" }));
-		const dialog = await screen.findByRole("dialog", { name: "Switch off GPT-5" });
+		const dialog = await screen.findByRole("dialog", { name: "Turn off GPT-5" });
 		await expect(
 			within(dialog).getByText(
-				"GPT-5 is the only model switched on. Switch on another first, so there's one to move to.",
+				"GPT-5 is the only model turned on. Turn on another first, so there's one to move to.",
 			),
 		).toBeInTheDocument();
-		await expect(
-			within(dialog).getByRole("button", { name: "Move and switch off" }),
-		).toBeDisabled();
+		await expect(within(dialog).getByRole("button", { name: "Move and turn off" })).toBeDisabled();
 	},
 });
 
@@ -504,7 +502,7 @@ export const SwitchOffModelInUse = meta.story({
 	render: () => <ProviderSettings providerId={openai.id} />,
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(await canvas.findByRole("switch", { name: "Bots can use GPT-5" }));
-		const dialog = await screen.findByRole("dialog", { name: "Switch off GPT-5" });
+		const dialog = await screen.findByRole("dialog", { name: "Turn off GPT-5" });
 		await expect(
 			within(dialog).getByText("This bot uses GPT-5. Choose the model to move it to."),
 		).toBeInTheDocument();
@@ -514,7 +512,7 @@ export const SwitchOffModelInUse = meta.story({
 			within(dialog).getByRole("button", { name: "Claude Sonnet", pressed: true }),
 		).toBeInTheDocument();
 		await expect(
-			within(dialog).getByRole("button", { name: "Move bot and switch off" }),
+			within(dialog).getByRole("button", { name: "Move bot and turn off" }),
 		).toBeEnabled();
 	},
 });
@@ -528,7 +526,7 @@ export const SwitchOffProviderLongLists = meta.story({
 	render: () => <ProviderSettings providerId={openai.id} />,
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(await canvas.findByRole("switch", { name: "Use OpenAI" }));
-		const dialog = await screen.findByRole("dialog", { name: "Switch off OpenAI" });
+		const dialog = await screen.findByRole("dialog", { name: "Turn off OpenAI" });
 		await userEvent.hover(within(dialog).getByText("37 others"));
 		await expect(await screen.findByText("Helper 40")).toBeInTheDocument();
 	},
@@ -560,13 +558,13 @@ export const SwitchOffProviderInUse = meta.story({
 	render: () => <ProviderSettings providerId={openai.id} />,
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(await canvas.findByRole("switch", { name: "Use OpenAI" }));
-		const dialog = await screen.findByRole("dialog", { name: "Switch off OpenAI" });
+		const dialog = await screen.findByRole("dialog", { name: "Turn off OpenAI" });
 		await expect(within(dialog).getByRole("img", { name: "On-call" })).toBeInTheDocument();
 		await expect(
 			within(dialog).getByRole("button", { name: "Move GPT-5 bots to: Claude Sonnet" }),
 		).toBeInTheDocument();
 		await expect(
-			within(dialog).getByRole("button", { name: "Move bots and switch off" }),
+			within(dialog).getByRole("button", { name: "Move bots and turn off" }),
 		).toBeEnabled();
 	},
 });

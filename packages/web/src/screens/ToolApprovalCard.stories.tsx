@@ -115,15 +115,15 @@ export const WaitingOnYou = meta.story({
 		await expect(canvas.getByText("Trip Planner wants to use Google Calendar")).toBeInTheDocument();
 		await expect(canvas.getByRole("button", { name: /^Allow/ })).toBeInTheDocument();
 		await expect(canvas.getByRole("button", { name: /^Deny/ })).toBeInTheDocument();
-		await expect(canvas.getByRole("button", { name: "See more" })).toBeInTheDocument();
+		await expect(canvas.getByRole("button", { name: "Show more" })).toBeInTheDocument();
 	},
 });
 
 /** RequestUnfolded is the whole request read in the card, scrolling inside it past a cap. */
 export const RequestUnfolded = meta.story({
 	play: async ({ canvas, userEvent }) => {
-		await userEvent.click(canvas.getByRole("button", { name: "See more" }));
-		await expect(canvas.getByRole("button", { name: "See less" })).toHaveAttribute(
+		await userEvent.click(canvas.getByRole("button", { name: "Show more" }));
+		await expect(canvas.getByRole("button", { name: "Show less" })).toHaveAttribute(
 			"aria-expanded",
 			"true",
 		);
@@ -290,7 +290,7 @@ export const BigLinearIssueFolded = meta.story({
 export const BigLinearIssueUnfolded = meta.story({
 	args: { call: bigLinearIssue, bot: growthDesk, connector: linear },
 	play: async ({ canvas, userEvent }) => {
-		await userEvent.click(canvas.getByRole("button", { name: "See more" }));
+		await userEvent.click(canvas.getByRole("button", { name: "Show more" }));
 	},
 });
 
