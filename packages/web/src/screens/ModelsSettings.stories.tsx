@@ -487,7 +487,7 @@ export const SwitchOffLastModel = meta.story({
 		const dialog = await screen.findByRole("dialog", { name: "Switch off GPT-5" });
 		await expect(
 			within(dialog).getByText(
-				"GPT-5 is the only model switched on. Switch on another first, so there is one to move to.",
+				"GPT-5 is the only model switched on. Switch on another first, so there's one to move to.",
 			),
 		).toBeInTheDocument();
 		await expect(

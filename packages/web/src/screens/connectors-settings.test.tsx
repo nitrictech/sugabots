@@ -638,7 +638,7 @@ describe("coming back from a connector sign-in", () => {
 		);
 
 		await screen.findByText(
-			"Signing in did not finish: The server's sign-in was refused or cancelled.",
+			"Signing in didn't finish: The server's sign-in was refused or cancelled.",
 		);
 		await waitFor(() => expect(router.state.location.href).toBe(connectorsPage));
 
@@ -654,7 +654,7 @@ describe("coming back from a connector sign-in", () => {
 	it("says what went wrong when the sign-in never reached a bot", async () => {
 		mount("/connectors/oauth/return?oauth_error=unknown_state");
 
-		await screen.findByText("The sign-in could not be found. Try again.");
+		await screen.findByText("The sign-in couldn't be found. Try again.");
 		screen.getByRole("link", { name: "Return to workspace" });
 	});
 

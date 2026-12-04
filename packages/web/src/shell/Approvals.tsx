@@ -38,7 +38,7 @@ export function Approvals() {
 		<Page title="Approvals" place={{ kind: "tab" }}>
 			<div className="flex flex-col gap-3 px-6 pt-6 pb-12 max-md:px-4 max-md:pt-1.5">
 				{approvals.isError && (
-					<p className="m-0 px-1 text-muted-foreground">Approvals could not be loaded.</p>
+					<p className="m-0 px-1 text-muted-foreground">Approvals couldn't be loaded.</p>
 				)}
 				{approvals.isSuccess && (
 					<>

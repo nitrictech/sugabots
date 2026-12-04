@@ -104,7 +104,7 @@ export function OwnerWork({
 						icon={<MessageSquare />}
 						entries={open}
 						searching={searching}
-						note={work.chatsFailed ? "Could not load these chats." : undefined}
+						note={work.chatsFailed ? "Couldn't load these chats." : undefined}
 					>
 						{(row) => (
 							<li key={row.chat.id}>

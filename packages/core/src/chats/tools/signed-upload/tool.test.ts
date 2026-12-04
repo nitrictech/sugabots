@@ -140,7 +140,7 @@ describe("a signed upload tool", () => {
 
 		expect(result).toEqual({
 			status: "failed",
-			error: "There is no file with that id in this chat.",
+			error: "There's no file with that id in this chat.",
 		});
 		expect(sent).toEqual([]);
 	});

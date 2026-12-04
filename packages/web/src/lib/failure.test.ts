@@ -14,13 +14,13 @@ describe("failureMessage", () => {
 	});
 
 	it("says a failure that never reached the API could not reach it, whatever it was", () => {
-		expect(failureMessage(new TypeError("Failed to fetch"))).toBe("Could not reach Sugabots");
+		expect(failureMessage(new TypeError("Failed to fetch"))).toBe("Couldn't reach Sugabots");
 		expect(failureMessage(new TypeError("Failed to fetch"), { Conflict: "Taken" })).toBe(
-			"Could not reach Sugabots",
+			"Couldn't reach Sugabots",
 		);
 	});
 
 	it("says a workspace still loading is not ready, rather than unreachable", () => {
-		expect(failureMessage(new NotReadyError())).toBe("Your workspace is not ready yet");
+		expect(failureMessage(new NotReadyError())).toBe("Your workspace isn't ready yet");
 	});
 });

@@ -137,7 +137,7 @@ function requestTokens(
 		const response = yield* postToSignIn(http, SERVICE, `${ISSUER}/oauth/token`, { form });
 		if (!response.ok) {
 			return yield* new ProviderSignInFailed({
-				userMessage: userText`ChatGPT would not issue a token (${response.status}); sign in again`,
+				userMessage: userText`ChatGPT wouldn't issue a token (${response.status}); sign in again`,
 				cause: new TokenRefused({ status: response.status }),
 			});
 		}

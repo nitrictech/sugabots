@@ -32,7 +32,7 @@ export class SlugShapedLikeUuid
 		return "The workspace address is shaped like a UUID";
 	}
 	get userMessage() {
-		return userText`A workspace address cannot be shaped like a UUID`;
+		return userText`A workspace address can't be shaped like a UUID`;
 	}
 }
 
@@ -81,7 +81,7 @@ export class AlreadyInWorkspace
 		return "A member with the invited address is in the workspace";
 	}
 	get userMessage() {
-		return userText`They are already in this workspace`;
+		return userText`They're already in this workspace`;
 	}
 }
 
@@ -199,7 +199,7 @@ export class ReferralsOff
 		return "Sign-up isn't by referral on this server";
 	}
 	get userMessage() {
-		return userText`This server does not sign members up by referral.`;
+		return userText`This server doesn't sign members up by referral.`;
 	}
 }
 

@@ -625,7 +625,7 @@ describe("a project's automation feed, at its own address", () => {
 
 		const otherRunChatId = earlierRunsResult.automationResultOf?.chatId;
 		await act(() => router.history.push(`${feedPage}?runChat=${otherRunChatId}`));
-		await screen.findByText("Could not find this run in the feed.");
+		await screen.findByText("Couldn't find this run in the feed.");
 		hasFocus.mockReturnValue(true);
 		await act(async () => fireEvent.focus(window));
 
@@ -663,7 +663,7 @@ describe("a project's automation feed, at its own address", () => {
 		serveFeed([earlierRunsResult]);
 		mount(`${feedPage}?runChat=${runChatId}`);
 
-		await screen.findByText("Could not find this run in the feed.");
+		await screen.findByText("Couldn't find this run in the feed.");
 		expect(client.api.chats.markRead).not.toHaveBeenCalled();
 		expect(client.api.chats.markNestedChatRead).not.toHaveBeenCalled();
 	});

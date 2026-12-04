@@ -1251,14 +1251,14 @@ describe("a message a notification opens", () => {
 	it("says so when the message cannot be found in the chat", async () => {
 		mount(opened("0199a3a0-0000-7000-8000-000000000299"));
 
-		await screen.findByText("Could not find the message you opened in this chat.");
+		await screen.findByText("Couldn't find the message you opened in this chat.");
 	});
 
 	it("ignores an address naming something other than a message", async () => {
 		mount(`/suga/chats/${chat.id}?message=a%22b`);
 
 		await screen.findByText(mainMessage.content);
-		expect(screen.queryByText("Could not find the message you opened in this chat.")).toBeNull();
+		expect(screen.queryByText("Couldn't find the message you opened in this chat.")).toBeNull();
 	});
 });
 

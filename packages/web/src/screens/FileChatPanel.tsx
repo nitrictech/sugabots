@@ -292,7 +292,7 @@ export function FileChatPanel({
 				>
 					{chatId && chat.isError ? (
 						<p role="alert" className="px-5 text-sm">
-							Could not load this chat.{" "}
+							Couldn't load this chat.{" "}
 							<button
 								type="button"
 								className="focus-ring underline"
@@ -315,7 +315,7 @@ export function FileChatPanel({
 							)}
 							{chat.loadOlderError && (
 								<p role="alert" className="px-5 text-sm">
-									Could not load earlier messages.
+									Couldn't load earlier messages.
 								</p>
 							)}
 							<ChatMessages
@@ -338,7 +338,7 @@ export function FileChatPanel({
 									role="status"
 									className="m-0 px-5 py-2 text-center text-muted-foreground text-xs"
 								>
-									Could not find the message you opened in this chat.
+									Couldn't find the message you opened in this chat.
 								</p>
 							)}
 						</>

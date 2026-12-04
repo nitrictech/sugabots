@@ -16,7 +16,7 @@ export function PageFailure() {
 		// Fills whichever parent the failed page had: the shell's row, a pane's column, or the whole page.
 		<div className="flex h-full min-w-0 flex-1 bg-background">
 			<EmptyState
-				title="This page could not load"
+				title="This page couldn't load"
 				actions={
 					<Button variant="secondary" onClick={() => window.location.reload()}>
 						Reload

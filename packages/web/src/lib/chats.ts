@@ -597,7 +597,7 @@ export function useSendMessage(chatId: string, signedIn: CurrentUser) {
 }
 
 /** What the composer says when the API did not start a chat. */
-export const CHAT_NOT_STARTED = "The chat was not started. Your draft is still here.";
+export const CHAT_NOT_STARTED = "The chat wasn't started. Your draft is still here.";
 
 /**
  * How starting a chat from a draft went: started; refused by the API; or not

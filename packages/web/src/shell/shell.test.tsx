@@ -460,13 +460,13 @@ describe("the workspace while the API is not answering", () => {
 		});
 
 		screen.getByRole("navigation", { name: "Sidebar" });
-		expect(screen.queryByText("Could not load your workspace")).toBeNull();
+		expect(screen.queryByText("Couldn't load your workspace")).toBeNull();
 	});
 
 	it("says it is trying again for as long as it is, and opens once the API answers", async () => {
 		client.api.workspaces.list.mockReturnValue(notAnswering());
 		mountDuringOutage();
-		await screen.findByText("Could not reach Sugabots");
+		await screen.findByText("Couldn't reach Sugabots");
 
 		const checking = pendingAnswer();
 		client.api.workspaces.list.mockReturnValue(checking.effect);
@@ -651,7 +651,7 @@ describe("the sidebar", () => {
 		);
 		mount("/suga");
 
-		await screen.findByText("Could not load your workspace");
+		await screen.findByText("Couldn't load your workspace");
 		expect(screen.queryByRole("navigation", { name: "Sidebar" })).toBeNull();
 		client.api.bots.list.mockReturnValue(Effect.succeed([...bots, personalAssistant]));
 		fireEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -1534,7 +1534,7 @@ describe("routes", () => {
 
 		await screen.findByText("Invitation accepted");
 		expect((await screen.findByRole("alert")).textContent).toContain(
-			"The invitation was accepted, but we could not continue",
+			"The invitation was accepted, but we couldn't continue",
 		);
 		expect(client.api.workspaces.acceptInvitation).toHaveBeenCalledOnce();
 		fireEvent.click(screen.getByRole("button", { name: "Continue" }));
@@ -1604,7 +1604,7 @@ describe("routes", () => {
 
 		fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
-		expect((await screen.findByRole("alert")).textContent).toContain("Could not reach Sugabots");
+		expect((await screen.findByRole("alert")).textContent).toContain("Couldn't reach Sugabots");
 		expect(refresh).toHaveBeenCalledOnce();
 	});
 
@@ -1622,7 +1622,7 @@ describe("routes", () => {
 			client.api.computerProviders.access.mockReturnValue(unavailable);
 			mount(path);
 
-			await screen.findByText("Could not load your workspace");
+			await screen.findByText("Couldn't load your workspace");
 			expect(screen.queryByRole("navigation", { name: "Sidebar" })).toBeNull();
 			client.api.projects.list.mockReturnValue(Effect.succeed(projects));
 			client.api.computerProviders.access.mockReturnValue(Effect.succeed({ enabled: false }));
@@ -1990,7 +1990,7 @@ describe("workspace settings", () => {
 		});
 		fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
-		await screen.findByText(/not a server address/);
+		await screen.findByText(/isn't a server address/);
 		expect(patched()).not.toHaveBeenCalled();
 	});
 
@@ -2466,7 +2466,7 @@ describe("workspace settings", () => {
 
 		fireEvent.click(screen.getByRole("button", { name: "Continue" }));
 
-		expect((await screen.findByRole("alert")).textContent).toContain("Could not reach Sugabots");
+		expect((await screen.findByRole("alert")).textContent).toContain("Couldn't reach Sugabots");
 		expect((name as HTMLInputElement).value).toBe("Nitric");
 		screen.getByRole("button", { name: "Continue" });
 	});

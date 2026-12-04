@@ -146,7 +146,7 @@ export function connectorToolsForStep(
 						: decodeUnavailable(binding, args);
 					if ("invalid" in decoded)
 						return failed(
-							userText`The arguments do not match the tool’s input schema. Search for the tool and try again.`,
+							userText`The arguments don't match the tool’s input schema. Search for the tool and try again.`,
 						);
 					const writeOrDelete = current?.writeOrDelete ?? false;
 					const send: Tool = {

@@ -325,7 +325,7 @@ function TestConnector({ connector, projectId }: { connector: Connector; project
 		actions.test.variables?.connectorId === connector.id ? actions.test.data : undefined;
 	const reachable = checked ? checked.reachable : connector.status === "error" ? false : undefined;
 	const failure = checked
-		? (checked.error ?? "The server did not answer.")
+		? (checked.error ?? "The server didn't answer.")
 		: (connector.lastTestError ?? "The last check failed.");
 	return (
 		<span className="flex min-w-0 items-center gap-3">

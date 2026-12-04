@@ -105,7 +105,7 @@ export const CouldNotLoad = meta.story({
 		const page = await canvas.findByRole("region", { name: growthDesk.name });
 		// The app retries a failure the API didn't mean before it shows it.
 		await expect(
-			await within(page).findByText("Could not load these chats.", {}, { timeout: 15_000 }),
+			await within(page).findByText("Couldn't load these chats.", {}, { timeout: 15_000 }),
 		).toBeVisible();
 	},
 });

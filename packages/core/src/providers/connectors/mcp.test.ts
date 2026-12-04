@@ -120,7 +120,7 @@ describe("listing a server's tools", () => {
 		expect(found).toMatchObject({
 			ok: false,
 			reason:
-				"The server could not be reached. Check the address and port, and that the server is running",
+				"The server couldn't be reached. Check the address and port, and that the server is running",
 		});
 		expect(JSON.stringify(found.ok ? found : found.reason)).not.toContain(networkDetail);
 	});

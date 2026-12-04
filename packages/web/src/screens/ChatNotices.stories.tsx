@@ -12,11 +12,11 @@ const meta = preview.meta({
 /** OneNotice is a chat told why the bot it asked will not reply. */
 export const OneNotice = meta.story({
 	args: {
-		notices: [{ id: "n1", text: "Growth Desk has no model chosen, so it cannot reply." }],
+		notices: [{ id: "n1", text: "Growth Desk has no model chosen, so it can't reply." }],
 	},
 	play: async ({ canvas }) => {
 		await expect(
-			canvas.getByText("Growth Desk has no model chosen, so it cannot reply."),
+			canvas.getByText("Growth Desk has no model chosen, so it can't reply."),
 		).toBeVisible();
 	},
 });

@@ -92,7 +92,7 @@ export function ConnectorsSettings({
 	if (connectors.isError) {
 		return (
 			<div className="flex flex-col items-start gap-2">
-				<Alert>Could not load connectors. {failureMessage(connectors.error)}</Alert>
+				<Alert>Couldn't load connectors. {failureMessage(connectors.error)}</Alert>
 				<Button
 					variant="secondary"
 					size="sm"
@@ -109,7 +109,7 @@ export function ConnectorsSettings({
 
 	return (
 		<>
-			{signInError && <Alert>Signing in did not finish: {signInError}</Alert>}
+			{signInError && <Alert>Signing in didn't finish: {signInError}</Alert>}
 			<SettingsGroup
 				label={"project" in owner ? `${ownerName(owner)}'s own` : undefined}
 				headingLevel={2}
@@ -714,7 +714,7 @@ function ByUrlStep({
 			setOutcome(
 				tested.reachable
 					? { ok: true }
-					: { ok: false, message: tested.error ?? "The server did not answer." },
+					: { ok: false, message: tested.error ?? "The server didn't answer." },
 			);
 		} catch (failure) {
 			setOutcome({ ok: false, message: failureMessage(failure) });

@@ -125,7 +125,7 @@ describe("keeping an image for a file", () => {
 			error: new FileImageNotOfType({ type: "image/png" }),
 			status: 400,
 			failure: "BadRequest",
-			message: "This image says it is a PNG, but its content isn't one.",
+			message: "This image says it's a PNG, but its content isn't one.",
 		},
 		{
 			case: "an image that would exceed the file's lifetime image limit",

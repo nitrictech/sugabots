@@ -127,7 +127,7 @@ function AutomationList({
 }) {
 	const list = useListedAutomations({ bot });
 	if (list.isError) {
-		return <EmptyState title="Could not load these automations">{API_DID_NOT_ANSWER}</EmptyState>;
+		return <EmptyState title="Couldn't load these automations">{API_DID_NOT_ANSWER}</EmptyState>;
 	}
 	if (list.automations?.length === 0) {
 		return (
@@ -195,7 +195,7 @@ function AutomationFeed({
 			className="flex min-h-0 min-w-0 flex-1 bg-background outline-none max-md:absolute max-md:inset-0 max-md:z-40"
 		>
 			{opened.isError ? (
-				<EmptyState title="Could not open this automation">
+				<EmptyState title="Couldn't open this automation">
 					It may have been removed. Reload this page to try again.
 				</EmptyState>
 			) : (

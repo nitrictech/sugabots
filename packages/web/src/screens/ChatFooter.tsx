@@ -14,7 +14,7 @@ import type { MessageSending } from "./message-sending.ts";
 import { anyoneTyping, type Typer, TypingIndicator } from "./TypingIndicator.tsx";
 
 /** Shown when marking a chat resolved, or reopening it, did not save. */
-const RESOLVE_FAILURE_MESSAGE = "This chat was not marked resolved or reopened. Try again.";
+const RESOLVE_FAILURE_MESSAGE = "This chat wasn't marked resolved or reopened. Try again.";
 /** Every bot a message goes to is named, however many: "Ada, Bea and Cy". */
 const EVERY_NAME = { maxNamed: Number.POSITIVE_INFINITY };
 

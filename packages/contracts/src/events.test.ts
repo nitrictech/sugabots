@@ -85,7 +85,7 @@ describe("envelope", () => {
 			"tool_call.started": { ...ids, messageId: "m1", toolCall: toolCall("running") },
 			"tool_call.completed": { ...ids, messageId: "m1", toolCall: toolCall("completed") },
 			"turn.completed": ids,
-			"chat.notice": { ...ids, notice: "Ada has no model chosen, so it cannot reply." },
+			"chat.notice": { ...ids, notice: "Ada has no model chosen, so it can't reply." },
 		};
 
 		expect(

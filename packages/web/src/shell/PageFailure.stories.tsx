@@ -19,7 +19,7 @@ const meta = preview.meta({
 /** In place of a page that failed to load or render, with the way out. */
 export const Default = meta.story({
 	play: async ({ canvas }) => {
-		await expect(canvas.getByText("This page could not load")).toBeInTheDocument();
+		await expect(canvas.getByText("This page couldn't load")).toBeInTheDocument();
 		await expect(canvas.getByRole("button", { name: "Reload" })).toBeEnabled();
 	},
 });

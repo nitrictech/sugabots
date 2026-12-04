@@ -95,7 +95,7 @@ export class NotInWorkspace
 		return "The member to add is not in the project's workspace";
 	}
 	get userMessage() {
-		return userText`That member is not in this workspace`;
+		return userText`That member isn't in this workspace`;
 	}
 }
 
@@ -110,7 +110,7 @@ export class NotInProject
 		return "The member to take out is not in the project";
 	}
 	get userMessage() {
-		return userText`That member is not in this project`;
+		return userText`That member isn't in this project`;
 	}
 }
 

@@ -471,7 +471,7 @@ describe.skipIf(!process.env.DATABASE_URL)("turns, against Postgres", async () =
 					.returning({ name: bot.name }),
 			);
 			if (!host) throw new Error("no host");
-			return userText`${UserText.unchecked(host.name)} has no model chosen, so it cannot reply. Choose one in its settings.`;
+			return userText`${UserText.unchecked(host.name)} has no model chosen, so it can't reply. Choose one in its settings.`;
 		};
 
 		it("fails the turn it was running, saying why", async () => {

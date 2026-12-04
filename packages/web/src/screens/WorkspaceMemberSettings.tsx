@@ -163,7 +163,7 @@ function Roster({
 			{memberships.isPending ? (
 				<p className="m-0 text-xs text-muted-foreground">Loading members…</p>
 			) : memberships.error ? (
-				<Alert>Members could not be loaded. Reload this page to try again.</Alert>
+				<Alert>Members couldn't be loaded. Reload this page to try again.</Alert>
 			) : (
 				<SettingsGroup label="Members">
 					{memberships.data?.map((membership) => (
@@ -393,7 +393,7 @@ function MemberPage({
 					note={
 						administersWorkspace(role)
 							? "Administrators are in every project."
-							: "The projects they are in, and the public ones they could join."
+							: "The projects they're in, and the public ones they could join."
 					}
 				>
 					{listedProjects.map((project) => (

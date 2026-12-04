@@ -428,7 +428,7 @@ export const make = Effect.gen(function* () {
 			Effect.gen(function* () {
 				const { tool, arguments: input } = approved.input;
 				if (!browser || !isBrowserTool(tool, acceptsImages)) {
-					return failed(userText`There is no browser tool by that name.`);
+					return failed(userText`There's no browser tool by that name.`);
 				}
 				const opened = yield* openAsApproved(computer, approved.computer);
 				if ("status" in opened) return opened;

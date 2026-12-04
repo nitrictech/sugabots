@@ -165,7 +165,7 @@ describe("the chat event stream", () => {
 	});
 
 	it("tells the chat why a reply it asked for is not coming", () => {
-		const noModel = userText`Ada has no model chosen, so it cannot reply.`;
+		const noModel = userText`Ada has no model chosen, so it can't reply.`;
 
 		expect(
 			sent(

@@ -45,7 +45,7 @@ function WorkspaceSetupRoute() {
 	const workspaces = useWorkspaces();
 
 	if (failure) {
-		return <LoadFailure title="Could not start setup" error={failure.error} retry={refetch} />;
+		return <LoadFailure title="Couldn't start setup" error={failure.error} retry={refetch} />;
 	}
 	if (isPending) return <Splash />;
 	return (

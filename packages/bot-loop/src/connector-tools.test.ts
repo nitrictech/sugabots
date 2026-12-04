@@ -1026,7 +1026,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				if (changed === "off") {
 					expect(outcome).toEqual({ _tag: "Finished" });
 					expect(await callsOf(ran.turnId)).toMatchObject([
-						{ error: "The tool was not run because the connector or its tool is now off." },
+						{ error: "The tool wasn't run because the connector or its tool is now off." },
 					]);
 					expect(JSON.stringify(requests[1]?.continuationMessages)).toContain(
 						"its approval no longer applies",

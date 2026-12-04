@@ -71,7 +71,7 @@ export const WrongAccount = meta.story({
 	},
 	play: async ({ canvas }) => {
 		await expect(
-			await canvas.findByRole("heading", { name: "This invitation did not work" }),
+			await canvas.findByRole("heading", { name: "This invitation didn't work" }),
 		).toBeInTheDocument();
 		await expect(canvas.getByRole("alert")).toHaveTextContent(/different address/);
 		await expect(canvas.getByRole("button", { name: "Carry on without it" })).toBeInTheDocument();

@@ -12,7 +12,7 @@ export function unreadableFileRefusal(
 ): Effect.Effect<UserText> {
 	switch (failure._tag) {
 		case "ChatFileNotFound":
-			return Effect.succeed(userText`There is no file with that id in this chat.`);
+			return Effect.succeed(userText`There's no file with that id in this chat.`);
 		case "BlobStoreUnavailable":
 			return Effect.succeed(userText`The file can't be read right now. Try again shortly.`);
 		case "BlobStoreRejected":

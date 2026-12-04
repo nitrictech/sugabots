@@ -219,7 +219,7 @@ function describe(cause: unknown, target: ServerTarget): UserText {
 	if (isServerError(cause)) {
 		return userText`The server turned down the session. Try again later (MCP error ${cause.code})`;
 	}
-	return userText`The server could not be reached. Check the address and port, and that the server is running`;
+	return userText`The server couldn't be reached. Check the address and port, and that the server is running`;
 }
 
 /** isServerError reports whether `cause` is a server's JSON-RPC error answer, not a failure to reach it. */

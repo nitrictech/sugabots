@@ -91,7 +91,7 @@ export function AutomationSetup({
 	if (!automation) {
 		return (
 			<EmptyState
-				title={automations.isError ? "Could not load this automation" : "No such automation"}
+				title={automations.isError ? "Couldn't load this automation" : "No such automation"}
 			>
 				{automations.isError ? API_DID_NOT_ANSWER : "It may have been removed."}
 			</EmptyState>

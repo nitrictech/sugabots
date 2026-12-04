@@ -128,7 +128,7 @@ export function pageFetcher({
 			// Anything else is a fault on our side or the network's: its details go to
 			// the logs, and the model is told only that the page did not arrive.
 			console.error(`Fetching ${requested} failed`, cause);
-			return refused(userText`The page could not be fetched`);
+			return refused(userText`The page couldn't be fetched`);
 		}
 	};
 }
@@ -142,7 +142,7 @@ function webUrl(value: string, base?: URL): { ok: true; url: URL } | Refusal {
 	try {
 		url = new URL(value, base);
 	} catch {
-		return refused(userText`The URL is not valid`);
+		return refused(userText`The URL isn't valid`);
 	}
 	if (url.protocol !== "https:" && url.protocol !== "http:") {
 		return refused(userText`Only http and https addresses can be fetched`);
@@ -178,7 +178,7 @@ async function readPage(
 	if (!kind) {
 		await response.body?.cancel();
 		// The media type is the server's own words, so it is not repeated.
-		return refused(userText`The page is of a type that cannot be read as text`);
+		return refused(userText`The page is of a type that can't be read as text`);
 	}
 	const bytes = await readUpTo(response, limits.maxBytes);
 	if (!bytes) {

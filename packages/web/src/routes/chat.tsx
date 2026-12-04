@@ -100,7 +100,7 @@ export function ChatScreen<Place>({
 			// Lifted a little above the middle, as a project's empty pages are.
 			<div className="flex min-h-0 flex-1 pb-20">
 				<EmptyState
-					title={error ? "Could not load this chat" : "Chat not found"}
+					title={error ? "Couldn't load this chat" : "Chat not found"}
 					icon={<MessageSquareOff strokeWidth={1.75} />}
 				>
 					{error

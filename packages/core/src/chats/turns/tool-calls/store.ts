@@ -557,7 +557,7 @@ export const make = Effect.gen(function* () {
 									ToolCallEvent.Abandon({
 										userMessage:
 											refusal === "connectorOff"
-												? userText`The tool was not run because the connector or its tool is now off.`
+												? userText`The tool wasn't run because the connector or its tool is now off.`
 												: APPROVAL_NO_LONGER_APPLIES,
 										closedBecause: refusal,
 									}),

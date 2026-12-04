@@ -151,7 +151,7 @@ export const ListLoadError = meta.story({
 	},
 	play: async ({ canvas }) => {
 		const retry = await canvas.findByRole("button", { name: "Try again" });
-		await expect(canvas.getByRole("alert")).toHaveTextContent("Could not load connectors");
+		await expect(canvas.getByRole("alert")).toHaveTextContent("Couldn't load connectors");
 		await userEvent.click(retry);
 		await expect(await canvas.findByText("No connectors yet")).toBeVisible();
 	},

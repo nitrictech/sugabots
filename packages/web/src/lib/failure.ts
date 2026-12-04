@@ -2,7 +2,7 @@ import type { ApiFailure } from "@sugabots/contracts/http";
 import { isApiFailure } from "@sugabots/sdk";
 
 /** What a page says when a request it needed never reached the API. */
-export const API_DID_NOT_ANSWER = "Sugabots did not answer. Reload this page to try again.";
+export const API_DID_NOT_ANSWER = "Sugabots didn't answer. Reload this page to try again.";
 
 // biome-ignore lint/plugin/errors-implement-domain-error: The UI uses this signal while its workspace is loading.
 export class NotReadyError extends Error {
@@ -24,10 +24,10 @@ export function failureMessage(
 	instead: Partial<Record<ApiFailure["_tag"], string>> = {},
 ): string {
 	if (failure instanceof NotReadyError) {
-		return "Your workspace is not ready yet";
+		return "Your workspace isn't ready yet";
 	}
 	if (!isApiFailure(failure)) {
-		return "Could not reach Sugabots";
+		return "Couldn't reach Sugabots";
 	}
 	return instead[failure._tag] ?? failure.message;
 }

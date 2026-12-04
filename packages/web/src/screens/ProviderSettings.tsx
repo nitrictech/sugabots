@@ -338,7 +338,7 @@ export function ProviderSettings({ providerId }: { providerId: string }) {
 		return (
 			<EmptyState
 				page="min"
-				title={providers.error ? "Could not load this provider" : "No such provider"}
+				title={providers.error ? "Couldn't load this provider" : "No such provider"}
 			>
 				{providers.error
 					? failureMessage(providers.error)
@@ -376,7 +376,7 @@ function ProviderPage({ provider }: { provider: ModelProvider }) {
 		held: ModelHolders | undefined;
 	}>();
 	const disconnectWarning = seeded
-		? `${signsIn ? "It is signed out" : "Its key is removed"} and bots can no longer use its models. You can connect it again at any time.`
+		? `${signsIn ? "It's signed out" : "Its key is removed"} and bots can no longer use its models. You can connect it again at any time.`
 		: "Bots can no longer use its models. Adding it again means entering its details again.";
 
 	/** The models switching the provider off would leave bots on, from fresh usage. */
@@ -1022,7 +1022,7 @@ function MoveBotsOffProviderDialog({
 				</DialogDescription>
 				{warning && <DialogDescription>{warning}</DialogDescription>}
 				{candidates.length === 0 ? (
-					<Alert>Switch on a model at another provider first, so there is one to move to.</Alert>
+					<Alert>Switch on a model at another provider first, so there's one to move to.</Alert>
 				) : (
 					<SettingsGroup>
 						{stranded.map(({ model, bots }) => {
@@ -1275,7 +1275,7 @@ function Models({ provider }: { provider: ModelProvider }) {
 				{shown.length === 0 && (
 					<SettingsRow
 						label={
-							needle ? "No models match." : "No models yet. Refresh the list once it is connected."
+							needle ? "No models match." : "No models yet. Refresh the list once it's connected."
 						}
 					/>
 				)}
@@ -1421,7 +1421,7 @@ function MoveBotsDialog({
 				{hasBots && <NamedBotFaces bots={bots} label={`Bots on ${name}`} />}
 				{candidates.length === 0 ? (
 					<Alert>
-						{name} is the only model switched on. Switch on another first, so there is one to move
+						{name} is the only model switched on. Switch on another first, so there's one to move
 						to.
 					</Alert>
 				) : (
@@ -1565,7 +1565,7 @@ function CapabilitiesDialog({
 				<DialogDescription className="font-mono">{model.modelId}</DialogDescription>
 				{offered.length === 0 ? (
 					<p className="m-0 text-xs text-muted-foreground">
-						The server lists nothing this model can do, so there is nothing to switch.
+						The server lists nothing this model can do, so there's nothing to switch.
 					</p>
 				) : (
 					<SettingsGroup>

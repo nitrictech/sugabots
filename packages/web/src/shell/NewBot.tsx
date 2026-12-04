@@ -138,7 +138,7 @@ export function NewBotDialog({ onCreated }: { onCreated: (bot: Bot) => Promise<v
 					})}
 				</Alert>
 			)}
-			{models.error && <Alert>Models could not be loaded. Close this and try again.</Alert>}
+			{models.error && <Alert>Models couldn't be loaded. Close this and try again.</Alert>}
 		</>
 	);
 

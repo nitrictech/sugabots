@@ -341,7 +341,7 @@ function jsonSearch<S extends Schema.Decoder<unknown>>(
 			const parsed = Schema.decodeUnknownResult(search.schema)(await response.json());
 			if (parsed._tag === "Failure") {
 				return refused(
-					userText`${search.service} answered with something that is not a result list`,
+					userText`${search.service} answered with something that isn't a result list`,
 				);
 			}
 			return { ok: true, results: search.toResults(parsed.success, request.count) };
@@ -401,7 +401,7 @@ function answer(
 		Effect.catch(({ cause }) => {
 			if (timeout.aborted) {
 				return Effect.succeed(
-					refused(userText`${service} did not answer within ${SEARCH_TIMEOUT_MS / 1000} seconds`),
+					refused(userText`${service} didn't answer within ${SEARCH_TIMEOUT_MS / 1000} seconds`),
 				);
 			}
 			if (cause instanceof EgressRefused) return Effect.succeed(refused(cause.userMessage));
@@ -409,7 +409,7 @@ function answer(
 			// the logs, and the model is told only that the search did not answer.
 			return Effect.as(
 				Effect.logError(`Searching with ${service} failed`, cause),
-				refused(userText`${service} could not be searched`),
+				refused(userText`${service} couldn't be searched`),
 			);
 		}),
 	);
