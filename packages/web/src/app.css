@@ -990,8 +990,12 @@
 	outline-offset: 2px;
 }
 
-/* An image that isn't the file's own, which is never loaded: its words, in a dashed box. */
-:is(.live-document, .live-deck, .slide-drawing) img:not([src]) {
+/*
+ * An image that isn't the file's own, which is never loaded: its words, in a
+ * dashed box. The editor's marks of the caret's places beside an image are
+ * images of no source too, and are left as the editor draws them.
+ */
+:is(.live-document, .live-deck, .slide-drawing) img:not([src]):not(.ProseMirror-separator) {
 	min-width: 1em;
 	min-height: 1em;
 	padding: 1px 6px;
@@ -1000,13 +1004,17 @@
 	color: var(--muted-foreground);
 }
 
-/* An image a suggestion would add, ringed in the suggestion's colour, or remove, faded and dashed. */
-:is(.live-document, .live-deck, .slide-drawing) ins[data-id] img {
+/*
+ * An image a suggestion would add, ringed in the suggestion's colour, or
+ * remove, faded and dashed. The editor's mark of the caret's place after an
+ * image that ends its line is put inside the suggestion with it.
+ */
+:is(.live-document, .live-deck, .slide-drawing) ins[data-id] img:not(.ProseMirror-separator) {
 	outline: 2px solid var(--suggestion);
 	outline-offset: 2px;
 }
 
-:is(.live-document, .live-deck, .slide-drawing) del[data-id] img {
+:is(.live-document, .live-deck, .slide-drawing) del[data-id] img:not(.ProseMirror-separator) {
 	opacity: 0.45;
 	outline: 2px dashed var(--subtle-foreground);
 	outline-offset: 2px;
@@ -1347,7 +1355,6 @@
 	font-size: inherit;
 }
 
-/* biome-ignore lint/style/noDescendingSpecificity: it sets none of what an image a suggestion would add or remove is drawn with. */
 :is(.live-deck, .slide-drawing) [data-slide-body] img {
 	max-width: 100%;
 	height: auto;
