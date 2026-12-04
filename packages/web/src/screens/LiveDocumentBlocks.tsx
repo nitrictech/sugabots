@@ -14,11 +14,17 @@ import {
 	type LucideIcon,
 	Minus,
 	Plus,
-	Sparkles,
 	TextQuote,
 	Type,
 } from "lucide-react";
-import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+	type ReactNode,
+	type RefObject,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { Tooltip } from "@/ui/tooltip.tsx";
 
@@ -165,7 +171,7 @@ export function SlashMenu({
 	/** The menu opened without a "/" has closed, by a choice, Escape or the member going elsewhere. */
 	onOfferEnd: () => void;
 	/** Starts asking a bot to write on the line, once its search is gone. Without it, there is no bot to ask. */
-	writeWith: { onStart: () => void } | undefined;
+	writeWith: { icon: ReactNode; onStart: () => void } | undefined;
 }) {
 	const typed = useEditorState({
 		editor,
@@ -185,7 +191,7 @@ export function SlashMenu({
 					{
 						key: "write",
 						label: "Write with bot",
-						Icon: Sparkles,
+						icon: <span className="grid size-6 shrink-0 place-items-center">{writeWith.icon}</span>,
 						typed: undefined,
 						choose: (at: Range) => {
 							editor.chain().focus().deleteRange(at).run();
@@ -196,9 +202,11 @@ export function SlashMenu({
 			: []),
 		// A deck has no divider: a slide holds no line across it.
 		...[...BLOCK_KINDS, ...(editor.schema.nodes.horizontalRule ? [DIVIDER] : [])].map(
-			({ kind, ...shown }) => ({
+			({ kind, label, Icon, typed }) => ({
 				key: kind,
-				...shown,
+				label,
+				icon: <BlockIcon Icon={Icon} />,
+				typed,
 				choose: (at: Range) => void turnInto(editor, kind, at),
 			}),
 		),
@@ -268,7 +276,7 @@ export function SlashMenu({
 			onMouseDown={(event) => event.preventDefault()}
 			className="absolute z-10 flex max-h-80 w-72 flex-col gap-px overflow-y-auto rounded-lg border border-border-strong bg-panel p-1 shadow-popover"
 		>
-			{choices.map(({ key, label, Icon, typed: hint, choose }, index) => (
+			{choices.map(({ key, label, icon, typed: hint, choose }, index) => (
 				<button
 					key={key}
 					type="button"
@@ -283,13 +291,7 @@ export function SlashMenu({
 						key === "write" && "font-medium text-suggestion",
 					)}
 				>
-					{key === "write" ? (
-						<span className="grid size-6 shrink-0 place-items-center">
-							<Icon aria-hidden className="size-3.5" />
-						</span>
-					) : (
-						<BlockIcon Icon={Icon} />
-					)}
+					{icon}
 					<span className="min-w-0 flex-1 truncate">{label}</span>
 					<TypedHint typed={hint} />
 				</button>

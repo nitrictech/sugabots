@@ -38,7 +38,7 @@ import {
 	resourceProjectId,
 	useLeadBot,
 } from "@/lib/resource-owner.tsx";
-import { SuggestionAuthorName, useWorkspaceSuggestionNames } from "@/lib/suggestion-author-name.ts";
+import { SuggestionAuthor, useWorkspaceSuggestionAuthors } from "@/lib/suggestion-author.ts";
 import type { CloseStage } from "@/shell/Stage.tsx";
 import { Button } from "@/ui/button.tsx";
 import { useToastActions } from "@/ui/toast.tsx";
@@ -85,7 +85,6 @@ const FILE_PANE_GAP_PX = 8;
  * where it is read, once this tab has joined the file's live document.
  */
 export function LiveFileStage(props: LiveFileStageProps) {
-	const authorName = useWorkspaceSuggestionNames();
 	const { add } = useToastActions();
 	const { title } = props.file;
 	const joined = useJoinedDocument(props.file, props.as.id, ({ blob, extension }) => {
@@ -132,11 +131,7 @@ export function LiveFileStage(props: LiveFileStageProps) {
 			provider.off("stateless", refreshName);
 		};
 	}, [provider, queries, props.file.id, projectId]);
-	return (
-		<SuggestionAuthorName value={authorName}>
-			<LiveFileStageView {...props} joined={joined} />
-		</SuggestionAuthorName>
-	);
+	return <LiveFileStageView {...props} joined={joined} />;
 }
 
 /**
@@ -167,6 +162,7 @@ export function LiveFileStageView({
 	const { add, close } = useToastActions();
 	useEffect(() => () => close(fileSizeToastId(file.id)), [close, file.id]);
 	const leadBot = useLeadBot(owner);
+	const authorOf = useWorkspaceSuggestionAuthors();
 	const projectChats = useProjectChats(file.chatId === null ? resourceProjectId(owner) : undefined);
 	const chats = projectChats.data?.chats;
 	const chatBot = useAskedBot({
@@ -223,6 +219,9 @@ export function LiveFileStageView({
 			? leadBot && {
 					id: leadBot.id,
 					name: leadBot.name,
+					color: leadBot.color,
+					eyes: leadBot.eyes,
+					shape: leadBot.shape,
 					handle: undefined,
 					chats,
 					chatId,
@@ -373,23 +372,25 @@ export function LiveFileStageView({
 									"hidden group-data-[full-screen]/stage:flex",
 							)}
 						>
-							<Editor
-								key={`${live.provider.document.guid}:${live.readOnly}`}
-								joined={live}
-								title={file.title}
-								as={as}
-								bot={
-									live.readOnly || !bot
-										? undefined
-										: { ...bot, botsTyping: typers.filter(({ kind }) => kind === "bot") }
-								}
-								onImport={onImport}
-								onPresent={onPresent}
-								presenceSlot={presenceSlot}
-								statusSlot={statusSlot}
-								onEditTooLarge={(action, excess) => add(fileSizeToast(file, { action, excess }))}
-								suggestionsInChat={live.state === "open" ? suggestionsInChat : undefined}
-							/>
+							<SuggestionAuthor value={authorOf}>
+								<Editor
+									key={`${live.provider.document.guid}:${live.readOnly}`}
+									joined={live}
+									title={file.title}
+									as={as}
+									bot={
+										live.readOnly || !bot
+											? undefined
+											: { ...bot, botsTyping: typers.filter(({ kind }) => kind === "bot") }
+									}
+									onImport={onImport}
+									onPresent={onPresent}
+									presenceSlot={presenceSlot}
+									statusSlot={statusSlot}
+									onEditTooLarge={(action, excess) => add(fileSizeToast(file, { action, excess }))}
+									suggestionsInChat={live.state === "open" ? suggestionsInChat : undefined}
+								/>
+							</SuggestionAuthor>
 						</div>
 					</div>
 				),

@@ -2,6 +2,7 @@ import { Presentation } from "lucide-react";
 import { useState } from "react";
 import { expect, fn, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
+import { SuggestionAuthor } from "@/lib/suggestion-author.ts";
 import { Stage } from "@/shell/Stage.tsx";
 import { growthDesk, revenue } from "@/shell/story-fixtures.test-support.ts";
 import { storyMember, storyProjectChatFor } from "@/story-app.test-support.tsx";
@@ -38,9 +39,7 @@ const outreachDeck = withBotSuggestion(
 
 /** Growth Desk, which made the deck in the project's chat, where an edit request goes. */
 const askedBot: AskedBot = {
-	id: growthDesk.id,
-	name: growthDesk.name,
-	handle: growthDesk.handle,
+	...growthDesk,
 	chatId: storyProjectChatFor(revenue).id,
 };
 
@@ -101,9 +100,17 @@ const meta = preview.meta({
 	},
 	decorators: [
 		(Story) => (
-			<div className="flex h-screen min-w-0">
-				<Story />
-			</div>
+			<SuggestionAuthor
+				value={(by) =>
+					by?.kind === "bot" && by.botId === growthDesk.id
+						? { name: growthDesk.name, avatar: growthDesk }
+						: { name: by?.name ?? "Someone" }
+				}
+			>
+				<div className="flex h-screen min-w-0">
+					<Story />
+				</div>
+			</SuggestionAuthor>
 		),
 	],
 });

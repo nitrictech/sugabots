@@ -1,10 +1,10 @@
 import { SLIDE } from "@sugabots/contracts/live-slides";
 import { type Editor, useEditorState } from "@tiptap/react";
-import { Sparkles } from "lucide-react";
+import { ListChecks } from "lucide-react";
 import { useContext } from "react";
 import { createPortal } from "react-dom";
 import { slideIndexAt } from "@/lib/deck.ts";
-import { SuggestionAuthorName } from "@/lib/suggestion-author-name.ts";
+import { SuggestionAuthor } from "@/lib/suggestion-author.ts";
 import { type PendingSuggestion, pendingSuggestions } from "@/lib/suggestions.ts";
 import { SettleButtons, SuggestionSentence } from "./live-editor-overlays.tsx";
 
@@ -45,7 +45,7 @@ export function FileChatSuggestions({
 	/** Shows the suggestion in the editor, once the editor is in view. */
 	onShow: (suggestion: PendingSuggestion) => void;
 }) {
-	const nameOf = useContext(SuggestionAuthorName);
+	const authorOf = useContext(SuggestionAuthor);
 	const listed = useEditorState({
 		editor,
 		selector: ({ editor: current }) => {
@@ -71,7 +71,7 @@ export function FileChatSuggestions({
 			className="flex max-h-48 shrink-0 flex-col border-border border-t"
 		>
 			<h3 className="m-0 flex items-center gap-1.5 px-4 pt-2 pb-1 font-medium text-muted-foreground text-xs">
-				<Sparkles aria-hidden size={13} className="shrink-0 text-suggestion" />
+				<ListChecks aria-hidden size={13} className="shrink-0 text-suggestion" />
 				<span className="min-w-0 flex-1 truncate">{SUGGESTIONS_HEADING}</span>
 				{/* A list says how many it holds to assistive technology itself. */}
 				<span aria-hidden className="tabular-nums">
@@ -80,7 +80,7 @@ export function FileChatSuggestions({
 			</h3>
 			<ul className="m-0 min-h-0 list-none divide-y divide-border overflow-y-auto px-2 pb-1">
 				{listed.map(({ suggestion, slide }) => {
-					const authorName = nameOf(suggestion.by);
+					const { name: authorName } = authorOf(suggestion.by);
 					return (
 						<li key={suggestion.id}>
 							{/* biome-ignore lint/a11y/useSemanticElements: a fieldset draws a border and legend this has no use for. */}

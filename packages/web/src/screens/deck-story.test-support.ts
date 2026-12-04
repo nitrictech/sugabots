@@ -9,6 +9,7 @@ import type { Node } from "@tiptap/pm/model";
 import { Transform } from "@tiptap/pm/transform";
 import { HttpResponse, http } from "msw";
 import { fileImageSource } from "@/lib/files.ts";
+import { growthDesk } from "@/shell/story-fixtures.test-support.ts";
 
 /*
  * The deck the stories show: Growth Desk's Q4 outreach plan, written as a
@@ -161,8 +162,8 @@ export function withBotSuggestion(deck: Node, before: string, after: string, uni
 	const { schema } = deck.type;
 	const id = suggestionId(unique, {
 		kind: "bot",
-		botId: "0199a3a0-0000-7000-8000-000000000001",
-		name: "Growth Desk",
+		botId: growthDesk.id,
+		name: growthDesk.name,
 	});
 	const to = from + before.length;
 	return new Transform(deck)

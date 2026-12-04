@@ -1,15 +1,8 @@
-import {
-	Bold,
-	ChevronDown,
-	Italic,
-	Link2,
-	Sparkles,
-	Strikethrough,
-	Type,
-	Underline,
-} from "lucide-react";
+import { Bold, ChevronDown, Italic, Link2, Strikethrough, Type, Underline } from "lucide-react";
 import { expect, screen, within } from "storybook/test";
 import preview from "#storybook/preview";
+import { BotAvatar } from "@/shell/Bot.tsx";
+import { growthDesk } from "@/shell/story-fixtures.test-support.ts";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { FloatingMenu, MenuDivider } from "./floating-menu.tsx";
 
@@ -27,7 +20,7 @@ function SelectedTextTools() {
 				type="button"
 				className="focus-ring flex h-6 items-center gap-1.5 rounded-md px-2 font-medium text-suggestion text-xs transition-colors hover:bg-hover"
 			>
-				<Sparkles aria-hidden size={13} />
+				<BotAvatar {...growthDesk} size={14} />
 				Edit with bot
 			</button>
 			<MenuDivider />
