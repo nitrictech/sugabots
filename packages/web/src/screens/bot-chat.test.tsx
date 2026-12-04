@@ -1213,10 +1213,14 @@ describe("a message a notification opens", () => {
 	const opened = (messageId: string) => `/suga/chats/${chat.id}?message=${messageId}`;
 
 	beforeEach(() => {
-		client.api.chats.messages.mockImplementation(({ query }: { query?: { cursor?: string } }) =>
+		client.api.chats.messages.mockImplementation(({ query }: { query?: { message?: string } }) =>
 			Effect.succeed(
-				query?.cursor
-					? { items: [{ kind: "message", message: older }], nextCursor: null }
+				query?.message === older.id
+					? {
+							items: [{ kind: "message", message: older }],
+							nextCursor: null,
+							newerCursor: "towards-today",
+						}
 					: {
 							items: [
 								{ kind: "message", message: mainMessage },
@@ -1228,14 +1232,20 @@ describe("a message a notification opens", () => {
 		);
 	});
 
-	it("loads older messages until it reaches the message, and moves the focus to it", async () => {
-		mount(opened(older.id));
+	it("focuses the linked message and leaves the newest messages unread until the member opens them", async () => {
+		const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+		onTestFinished(() => hasFocus.mockRestore());
+		const { router } = mount(opened(older.id));
 
 		const row = (await screen.findByText(older.content)).closest("[data-message-id]");
 		await waitFor(() => expect(document.activeElement).toBe(row));
-		expect(client.api.chats.messages).toHaveBeenCalledWith(
-			expect.objectContaining({ query: expect.objectContaining({ cursor: "older-page" }) }),
-		);
+		expect(screen.queryByText(mainMessage.content)).toBeNull();
+		expect(client.api.chats.markRead).not.toHaveBeenCalled();
+
+		fireEvent.click(screen.getByRole("button", { name: "Go to latest" }));
+		await screen.findByText(mainMessage.content);
+		await waitFor(() => expect(client.api.chats.markRead).toHaveBeenCalled());
+		expect(router.state.location.search).not.toHaveProperty("message");
 	});
 
 	it("says so when the message cannot be found in the chat", async () => {

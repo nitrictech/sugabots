@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import { Search } from "lucide-react";
-import { type KeyboardEvent, useDeferredValue, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useDeferredValue, useState } from "react";
 
 /*
  * A box to search a list by typing, with a magnifier at its start. Escape
@@ -11,24 +11,31 @@ import { type KeyboardEvent, useDeferredValue, useState } from "react";
 const looks = {
 	/** At the top of a dialog's list, as a pill. */
 	dialog: {
-		box: "gap-2 rounded-xl bg-chip px-3",
+		box: "focus-ring-within gap-2 rounded-xl bg-chip px-3",
 		icon: "text-muted-foreground",
 		iconSize: 15,
 		input: "py-2 text-sm placeholder:text-muted-foreground",
 	},
 	/** In a sidebar, as tall as its rows. */
 	sidebar: {
-		box: "h-8 gap-2 rounded-md bg-chip px-2",
+		box: "focus-ring-within h-8 gap-2 rounded-md bg-chip px-2",
 		icon: "text-subtle-foreground",
 		iconSize: 14,
 		input: "text-sm placeholder:text-subtle-foreground",
 	},
 	/** On a settings card, edged in a hairline over the card's fill. */
 	outline: {
-		box: "h-9 gap-2 rounded-lg border border-border-strong bg-background px-2.5",
+		box: "focus-ring-within h-9 gap-2 rounded-lg border border-border-strong bg-background px-2.5",
 		icon: "text-subtle-foreground",
 		iconSize: 14,
 		input: "text-xs placeholder:text-subtle-foreground",
+	},
+	/** Across the top of a search that fills its dialog, bare, over the rule its row draws. */
+	plain: {
+		box: "gap-3",
+		icon: "text-muted-foreground",
+		iconSize: 18,
+		input: "py-1 text-base placeholder:text-muted-foreground",
 	},
 } as const;
 
@@ -53,28 +60,49 @@ export function SearchField({
 	onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
 	className?: string;
 }) {
+	return (
+		<SearchFieldFrame look={look} className={className}>
+			{(inputClassName) => (
+				<input
+					type="search"
+					value={value}
+					onChange={(event) => onChange(event.target.value)}
+					onKeyDown={(event) => {
+						if (event.key !== "Escape" || value === "") return onKeyDown?.(event);
+						// Clearing takes this Escape, so a dialog around the field stays open.
+						event.stopPropagation();
+						onChange("");
+					}}
+					placeholder={placeholder}
+					autoComplete={autoComplete}
+					aria-label={label}
+					className={cn("[&::-webkit-search-cancel-button]:hidden", inputClassName)}
+				/>
+			)}
+		</SearchFieldFrame>
+	);
+}
+
+/**
+ * A search field's frame, with its magnifier, around the input `children`
+ * draws with the class it is given: a plain one in `SearchField`, or one an
+ * autocomplete owns.
+ */
+export function SearchFieldFrame({
+	look = "dialog",
+	className,
+	children,
+}: {
+	look?: keyof typeof looks;
+	className?: string;
+	children: (inputClassName: string) => ReactNode;
+}) {
 	const { box, icon, iconSize, input } = looks[look];
 	return (
-		<label className={cn("focus-ring-within flex min-w-0 items-center", box, className)}>
+		// biome-ignore lint/a11y/noLabelWithoutControl: the control is the input `children` draws, which biome can't see.
+		<label className={cn("flex min-w-0 items-center", box, className)}>
 			<Search aria-hidden size={iconSize} strokeWidth={2} className={cn("shrink-0", icon)} />
-			<input
-				type="search"
-				value={value}
-				onChange={(event) => onChange(event.target.value)}
-				onKeyDown={(event) => {
-					if (event.key !== "Escape" || value === "") return onKeyDown?.(event);
-					// Clearing takes this Escape, so a dialog around the field stays open.
-					event.stopPropagation();
-					onChange("");
-				}}
-				placeholder={placeholder}
-				autoComplete={autoComplete}
-				aria-label={label}
-				className={cn(
-					"min-w-0 flex-1 bg-transparent text-foreground outline-none [&::-webkit-search-cancel-button]:hidden",
-					input,
-				)}
-			/>
+			{children(cn("min-w-0 flex-1 bg-transparent text-foreground outline-none", input))}
 		</label>
 	);
 }

@@ -8,6 +8,8 @@ import {
 	type RefObject,
 	type SetStateAction,
 	useContext,
+	useEffect,
+	useEffectEvent,
 	useLayoutEffect,
 	useMemo,
 	useRef,
@@ -393,11 +395,9 @@ export function FileChatPanel({
 	);
 }
 
-/**
- * Goes to `messageId` in the file's chat as a chat goes to a message it is
- * opened at: loading earlier messages until it is there, as far as a chat
- * searches, then centring and pointing it out.
- */
+/** File chats page through their message history when opening a link to an edit request. */
+const MAX_FILE_CHAT_PAGES_TO_FIND = 10;
+
 function usePointInChat(
 	chat: ReturnType<typeof useChat>,
 	log: RefObject<HTMLDivElement | null>,
@@ -411,26 +411,33 @@ function usePointInChat(
 	const [search, setSearch] = useState({ target, pagesLoaded: 1 });
 	if (target !== search.target) setSearch({ target, pagesLoaded: 1 });
 	const details = chat.data;
-	return useJumpToPoint({
+	const shown = details?.messages.some((message) => message.id === messageId) ?? false;
+	const nextCursor =
+		!shown && !chat.loadOlderError && search.pagesLoaded < MAX_FILE_CHAT_PAGES_TO_FIND
+			? details?.olderMessagesCursor
+			: undefined;
+	const loadOlder = useEffectEvent(() => {
+		void chat.loadOlder().then(
+			() =>
+				setSearch((current) =>
+					current.target === target ? { target, pagesLoaded: current.pagesLoaded + 1 } : current,
+				),
+			() => {},
+		);
+	});
+	useEffect(() => {
+		if (target && nextCursor && !chat.isLoadingOlder) loadOlder();
+	}, [target, nextCursor, chat.isLoadingOlder]);
+	const jump = useJumpToPoint({
 		target,
-		shown: details?.messages.some((message) => message.id === messageId) ?? false,
+		shown,
 		ready: details !== undefined,
 		viewport: log,
-		older:
-			!details || chat.isLoadingOlder
-				? "loading"
-				: details.olderMessagesCursor && !chat.loadOlderError
-					? "available"
-					: "none",
-		loadOlder: () =>
-			chat.loadOlder().then(
-				() =>
-					setSearch((current) =>
-						current.target === target ? { target, pagesLoaded: current.pagesLoaded + 1 } : current,
-					),
-				() => {},
-			),
-		pagesLoaded: search.pagesLoaded,
 		onJumped: onReached,
 	});
+	return {
+		...jump,
+		missingPoint:
+			details && !shown && !nextCursor && !chat.isLoadingOlder ? target?.point : undefined,
+	};
 }

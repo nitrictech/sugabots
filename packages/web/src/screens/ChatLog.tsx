@@ -20,13 +20,19 @@ export function ChatLog({
 	footer,
 	children,
 }: {
-	position: Pick<ChatLogPosition, "attachViewport" | "onScroll" | "settledAtLatest" | "loadOlder">;
+	position: Pick<
+		ChatLogPosition,
+		"attachViewport" | "onScroll" | "settledAtLatest" | "loadOlder" | "scrollToLatest"
+	>;
 	/** How loading the chat's pages of messages stands. */
 	messages: {
 		isError: boolean;
 		isSuccess: boolean;
 		hasNextPage: boolean;
 		isFetchingNextPage: boolean;
+		hasPreviousPage: boolean;
+		isFetchingPreviousPage: boolean;
+		fetchPreviousPage: () => Promise<unknown>;
 	};
 	/** The top of the chat, shown once there is nothing older to load. */
 	intro: ReactNode;
@@ -78,8 +84,8 @@ export function ChatLog({
 					<Button
 						variant="link"
 						size="bare"
-						className="self-center"
-						disabled={messages.isFetchingNextPage}
+						className="self-center max-md:min-h-11"
+						disabled={messages.isFetchingNextPage || messages.isFetchingPreviousPage}
 						onClick={() => void position.loadOlder()}
 					>
 						{messages.isFetchingNextPage ? "Loading…" : "Load older messages"}
@@ -87,6 +93,21 @@ export function ChatLog({
 				)}
 				{messages.isSuccess && !messages.hasNextPage && intro}
 				{children}
+				{messages.hasPreviousPage && (
+					<div className="flex items-center justify-center gap-4 max-md:[&_button]:min-h-11">
+						<Button
+							variant="link"
+							size="bare"
+							disabled={messages.isFetchingPreviousPage || messages.isFetchingNextPage}
+							onClick={() => void messages.fetchPreviousPage()}
+						>
+							{messages.isFetchingPreviousPage ? "Loading…" : "Load newer messages"}
+						</Button>
+						<Button variant="link" size="bare" onClick={position.scrollToLatest}>
+							Go to latest
+						</Button>
+					</div>
+				)}
 			</div>
 			{footer && (
 				<div className="sticky bottom-0 z-10 shrink-0 md:bg-background md:before:pointer-events-none md:before:absolute md:before:inset-x-0 md:before:bottom-full md:before:h-4 md:before:bg-linear-to-t md:before:from-background">

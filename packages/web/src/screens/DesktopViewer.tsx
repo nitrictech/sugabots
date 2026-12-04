@@ -20,6 +20,7 @@ import {
 	type ResourceOwner,
 	resourcePermissions,
 } from "@/lib/resource-owner.tsx";
+import { isCommandShortcut } from "@/lib/shortcuts.ts";
 import { useWorkspacePermissions } from "@/lib/workspace.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { Stage } from "@/shell/Stage.tsx";
@@ -567,12 +568,6 @@ const COPY_KEYS = [
 
 /** The member's input a browser counts as a gesture, letting the page write the clipboard. */
 const GESTURE_EVENTS = ["pointerdown", "keydown"] as const;
-
-/** ⌘ and `code` on a Mac, Ctrl and `code` elsewhere, without the Shift or Alt of a different shortcut. */
-function isCommandShortcut(event: KeyboardEvent, code: string): boolean {
-	const command = IS_MAC ? event.metaKey : event.ctrlKey;
-	return command && !event.shiftKey && !event.altKey && event.code === code;
-}
 
 /**
  * Presses Ctrl and `keysym` on the desktop, the shortcuts its Linux apps know.

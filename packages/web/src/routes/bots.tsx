@@ -25,6 +25,7 @@ import { EmptyState } from "@/ui/empty-state.tsx";
 import {
 	ChatPage,
 	ChatScreen,
+	chatLoaderDeps,
 	NewChatPage,
 	preloadChatScreensForWideLayout,
 	RoutedChat,
@@ -157,8 +158,9 @@ export const chatRoute = createRoute({
 	validateSearch: (search: Record<string, unknown>) => validateChatSearch(search),
 	beforeLoad: redirectRunPageAddress,
 	preloadStaleTime: 0,
-	loader: ({ context, params }) => {
-		prefetchChat(context.queries, params.chat);
+	loaderDeps: chatLoaderDeps,
+	loader: ({ context, params, deps }) => {
+		prefetchChat(context.queries, params.chat, deps.target);
 		return ChatPage.preload();
 	},
 	component: () => {

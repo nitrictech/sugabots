@@ -102,10 +102,13 @@ export function RunStatus({ outcome }: { outcome: RunOutcome }) {
 
 /** The line across the feed where a run starts, naming its day. */
 export function RunDivider({ at }: { at: string }) {
+	return <LabelledRule className="pt-4 pb-1.5">{runDay(at)}</LabelledRule>;
+}
+
+/** The day a run accepted `at` ran, as its feed and search say it: "Run today", "Run on Sep 14". */
+export function runDay(at: string): string {
 	const day = formatDay(new Date(at));
-	const words =
-		day === "Today" ? "Run today" : day === "Yesterday" ? "Run yesterday" : `Run on ${day}`;
-	return <LabelledRule className="pt-4 pb-1.5">{words}</LabelledRule>;
+	return day === "Today" ? "Run today" : day === "Yesterday" ? "Run yesterday" : `Run on ${day}`;
 }
 
 /** The line at the foot of an automation's feed saying when it runs next. Nothing while it loads. */

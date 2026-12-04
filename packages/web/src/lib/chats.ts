@@ -6,6 +6,7 @@ import {
 	type ChatDetails,
 	type ChatMessageItem,
 	type ChatMessagesPage,
+	type ChatPageQuery,
 	type CurrentUser,
 	type FilePart,
 	type FirstChatMessage,
@@ -408,27 +409,31 @@ export function useOpenAutomationFeed(projectId: string | undefined, automationI
  * and for a link the pointer is on, so it is on screen when the click lands.
  * A failure is left for the screen's own queries to meet and show.
  */
-export function prefetchChat(queries: QueryClient, chatId: string): void {
-	void queries.prefetchInfiniteQuery(chatMessagesQuery(chatId));
+export function prefetchChat(queries: QueryClient, chatId: string, target?: ChatPageTarget): void {
+	void queries.prefetchInfiniteQuery(chatMessagesQuery(chatId, target));
 	void queries.prefetchQuery(chatQuery(chatId));
 }
 
-/** The chat, a page at a time, newest page first. */
-function chatMessagesQuery(chatId: string | undefined) {
+type ChatPageTarget = { message: string } | { runChat: string };
+
+/** The chat's pages, newest page first, starting at a linked item or at the latest. */
+function chatMessagesQuery(chatId: string | undefined, target?: ChatPageTarget) {
+	const firstPage: Omit<ChatPageQuery, "limit"> = target ?? {};
 	return infiniteQueryOptions({
-		queryKey: chatMessagesKey(chatId),
+		queryKey: target ? [...chatMessagesKey(chatId), target] : chatMessagesKey(chatId),
 		queryFn: chatId
-			? ({ pageParam, signal }: { pageParam: string | undefined; signal: AbortSignal }) =>
+			? ({ pageParam, signal }) =>
 					Effect.runPromise(
 						client.api.chats.messages({
 							params: { chatId },
-							query: { limit: PAGE_SIZE, cursor: pageParam },
+							query: { limit: PAGE_SIZE, ...pageParam },
 						}),
 						{ signal },
 					)
 			: skipToken,
-		initialPageParam: undefined as string | undefined,
-		getNextPageParam: (page) => page?.nextCursor ?? undefined,
+		initialPageParam: firstPage,
+		getNextPageParam: (page) => (page?.nextCursor ? { cursor: page.nextCursor } : undefined),
+		getPreviousPageParam: (page) => (page?.newerCursor ? { after: page.newerCursor } : undefined),
 	});
 }
 
@@ -449,8 +454,8 @@ export function removeRepliesGoneFromTimeline(
 		item.message.status === "writing" &&
 		!stillThere.has(item.message.id) &&
 		(oldestLatest === undefined || item.message.createdAt >= oldestLatest);
-	queries.setQueryData<InfiniteData<ChatMessagesPage | undefined>>(
-		chatMessagesKey(chatId),
+	queries.setQueriesData<InfiniteData<ChatMessagesPage | undefined>>(
+		{ queryKey: chatMessagesKey(chatId) },
 		(timeline) =>
 			timeline && {
 				...timeline,
@@ -474,12 +479,15 @@ export function findCachedMessage(
 		.getQueryData<ChatDetails>(chatQuery(message.chatId).queryKey)
 		?.messages.find(({ id }) => id === message.id);
 	if (inDetails) return inDetails;
-	const timeline = queries.getQueryData<InfiniteData<ChatMessagesPage | undefined>>(
-		chatMessagesKey(message.chatId),
-	);
-	for (const page of timeline?.pages ?? []) {
-		for (const item of page?.items ?? []) {
-			if (item.kind === "message" && item.message.id === message.id) return item.message;
+	const timelines = queries.getQueriesData<InfiniteData<ChatMessagesPage | undefined>>({
+		queryKey: chatMessagesKey(message.chatId),
+	});
+	for (const [, timeline] of timelines) {
+		for (const page of timeline?.pages ?? []) {
+			const item = page?.items.find(
+				(item) => item.kind === "message" && item.message.id === message.id,
+			);
+			if (item?.kind === "message") return item.message;
 		}
 	}
 	return undefined;
@@ -501,8 +509,8 @@ export function updateCachedMessage(
 	queries.setQueryData<ChatDetails>(chatQuery(message.chatId).queryKey, (details) =>
 		details ? { ...details, messages: details.messages.map(updateIfSame) } : details,
 	);
-	queries.setQueryData<InfiniteData<ChatMessagesPage | undefined>>(
-		chatMessagesKey(message.chatId),
+	queries.setQueriesData<InfiniteData<ChatMessagesPage | undefined>>(
+		{ queryKey: chatMessagesKey(message.chatId) },
 		(timeline) =>
 			timeline && {
 				...timeline,
@@ -519,8 +527,8 @@ export function updateCachedMessage(
 	);
 }
 
-export function useChatMessages(chatId: string | undefined) {
-	const query = useInfiniteQuery(chatMessagesQuery(chatId));
+export function useChatMessages(chatId: string | undefined, target?: ChatPageTarget) {
+	const query = useInfiniteQuery(chatMessagesQuery(chatId, target));
 	const items = query.data?.pages
 		.slice()
 		.reverse()

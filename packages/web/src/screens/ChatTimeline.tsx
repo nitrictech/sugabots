@@ -29,6 +29,7 @@ import { queuedBehindReply } from "./queued-messages.ts";
  */
 export function ChatTimeline({
 	items,
+	atLatestPage,
 	details,
 	host,
 	lead,
@@ -46,6 +47,7 @@ export function ChatTimeline({
 	onJumpToMessage,
 }: {
 	items: readonly ChatMessageItem[];
+	atLatestPage: boolean;
 	details: ChatDetails;
 	/** The bot whose chat it is, as the chat lists it; none in a project's chat. */
 	host: BotParticipant | undefined;
@@ -138,7 +140,9 @@ export function ChatTimeline({
 								bot={lead}
 								automation={details.automation}
 								chatId={chatId}
-								latest={details.automation.failed && group.item.id === latestRunId(items)}
+								latest={
+									atLatestPage && details.automation.failed && group.item.id === latestRunId(items)
+								}
 								highlighted={
 									pointedOut?.kind === "run" && pointedOut.runChatId === group.item.chatId
 								}
@@ -148,7 +152,7 @@ export function ChatTimeline({
 					)}
 				</Fragment>
 			))}
-			{details.automation && <NextRunDivider automation={details.automation} />}
+			{atLatestPage && details.automation && <NextRunDivider automation={details.automation} />}
 		</>
 	);
 }

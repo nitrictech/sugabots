@@ -23,8 +23,6 @@ import { messagesIn } from "./chat-items.ts";
  * a small nudge up is not taken as scrolling away.
  */
 const LATEST_IN_VIEW_TOLERANCE_PX = 48;
-/** How many pages an automatic jump searches, including the newest page. */
-const MAX_PAGES_TO_FIND = 10;
 /** How long what was jumped to stays pointed out. */
 const POINTED_OUT_MS = 2000;
 
@@ -40,9 +38,7 @@ export type ChatLogPoint =
 interface MessagePages {
 	isSuccess: boolean;
 	isPending: boolean;
-	hasNextPage: boolean;
-	isFetchingNextPage: boolean;
-	data?: { pages: readonly unknown[] };
+	hasPreviousPage: boolean;
 	fetchNextPage: () => Promise<unknown>;
 }
 
@@ -60,29 +56,27 @@ export interface ChatLogPosition {
 	scrollToLatest: () => void;
 	/** Loads the next older page, keeping the messages in view where they are. */
 	loadOlder: () => Promise<void>;
-	/** Jumps to the message `messageId`, as a reply's quote asks. */
-	jumpTo: (messageId: string) => void;
 	/** What was just jumped to, pointed out for a moment. */
 	pointedOut: ChatLogPoint | undefined;
 	/** What was last jumped to, such as the run the chat was opened at. */
 	reached: ChatLogPoint | undefined;
 	/** Whether the point reached by the current jump is still in view. */
 	isReachedInView: () => boolean;
-	/** What could not be found after loading as many older pages as the search allows. */
+	/** A linked message or run absent from its chat. */
 	missingPoint: ChatLogPoint | undefined;
 }
 
 /**
  * Keeps a chat's log at its latest message: opened there, and following each
  * new one while the viewer stays at the foot, until they scroll up or jump
- * away: to what the chat was opened at (`focus`), or to a message a quote
- * asks for.
+ * away to a linked message, a run, or a quoted message.
  */
 export function useChatLogPosition({
 	messages,
 	latestItemRevision,
 	items,
-	focus,
+	target,
+	openLatest,
 	logReady,
 }: {
 	messages: MessagePages;
@@ -90,51 +84,43 @@ export function useChatLogPosition({
 	latestItemRevision: string;
 	/** The items loaded, to tell whether what is jumped to is among them. */
 	items: readonly ChatMessageItem[];
-	focus: ChatLogPoint | undefined;
+	target: JumpTarget | undefined;
+	openLatest: () => void;
 	logReady: boolean;
 }): ChatLogPosition {
 	const viewport = useRef<HTMLDivElement>(null);
 	const positionedAtLatest = useRef(false);
 	const followingLatest = useRef(true);
-	const lastScrollTop = useRef(Number.NEGATIVE_INFINITY);
+	const lastScrollTop = useRef<number>(undefined);
 	// Where the log was last scrolled to. `followingLatest` is the intent to stay
 	// at the latest message, which can be set before the scroll that gets there.
 	const [latestInView, setLatestInView] = useState(true);
 
 	useLayoutEffect(() => {
-		if (
-			latestItemRevision &&
-			viewport.current &&
-			(!positionedAtLatest.current || followingLatest.current)
-		) {
-			viewport.current.scrollTop = viewport.current.scrollHeight;
+		const element = viewport.current;
+		if (!latestItemRevision || !element) return;
+		if (!positionedAtLatest.current || followingLatest.current) {
+			element.scrollTop = element.scrollHeight;
 			positionedAtLatest.current = true;
 		}
-	}, [latestItemRevision]);
+		setLatestInView(!messages.hasPreviousPage && atLatest(element));
+	}, [latestItemRevision, messages.hasPreviousPage]);
 
 	const loadOlder = () => loadOlderKeepingPlace(viewport.current, messages.fetchNextPage);
 
 	const settledAtLatest = useSettledAtLatest(viewport, followingLatest, !messages.isPending);
-	const [jumpTarget, jumpTo] = useJumpTarget(focus);
+	const shown = target !== undefined && isLoaded(items, target.point);
 	const jump = useJumpToPoint({
-		target: jumpTarget,
-		shown: jumpTarget !== undefined && isLoaded(items, jumpTarget.point),
-		ready: logReady && settledAtLatest,
+		target,
+		shown,
+		ready: logReady && messages.isSuccess && settledAtLatest,
 		viewport,
-		older:
-			!messages.isSuccess || messages.isFetchingNextPage
-				? "loading"
-				: messages.hasNextPage
-					? "available"
-					: "none",
-		loadOlder,
-		pagesLoaded: messages.data?.pages.length ?? 0,
 		onJumped: (element) => {
 			// Reading back from here: new messages no longer pull the chat to its foot.
 			followingLatest.current = false;
 			positionedAtLatest.current = true;
 			lastScrollTop.current = element.scrollTop;
-			setLatestInView(atLatest(element));
+			setLatestInView(!messages.hasPreviousPage && atLatest(element));
 		},
 	});
 
@@ -152,14 +138,18 @@ export function useChatLogPosition({
 	function onScroll(event: UIEvent<HTMLDivElement>) {
 		const element = event.currentTarget;
 		const atFoot = atLatest(element);
-		if (atFoot) followingLatest.current = true;
-		else if (element.scrollTop < lastScrollTop.current) followingLatest.current = false;
+		if (atFoot) followingLatest.current = !messages.hasPreviousPage;
+		else if (lastScrollTop.current === undefined || element.scrollTop < lastScrollTop.current)
+			followingLatest.current = false;
 		lastScrollTop.current = element.scrollTop;
-		setLatestInView(atFoot);
+		setLatestInView(atFoot && !messages.hasPreviousPage);
 	}
 
 	function scrollToLatest() {
+		if (!viewport.current) return;
+		openLatest();
 		followingLatest.current = true;
+		positionedAtLatest.current = false;
 		requestAnimationFrame(() => {
 			if (viewport.current) viewport.current.scrollTop = viewport.current.scrollHeight;
 		});
@@ -178,15 +168,18 @@ export function useChatLogPosition({
 	return {
 		attachViewport,
 		onScroll,
-		latestInView: latestInView && (jumpTarget?.point.kind !== "run" || jump.reached !== undefined),
+		latestInView:
+			messages.isSuccess &&
+			!messages.hasPreviousPage &&
+			latestInView &&
+			(!target || jump.reached !== undefined),
 		settledAtLatest,
 		scrollToLatest,
 		loadOlder,
-		jumpTo,
 		pointedOut: jump.pointedOut,
 		reached: jump.reached,
 		isReachedInView,
-		missingPoint: jump.missingPoint,
+		missingPoint: messages.isSuccess && !shown ? target?.point : undefined,
 	};
 }
 
@@ -205,16 +198,18 @@ export interface JumpTarget {
  * Where to go: what the chat was opened at, until a reply's quote asks for
  * a message, and again whenever the chat is opened at somewhere new.
  */
-function useJumpTarget(
-	focus: ChatLogPoint | undefined,
-): [JumpTarget | undefined, (messageId: string) => void] {
+export function useChatLogTarget(focus: ChatLogPoint | undefined) {
 	const [target, setTarget] = useState(() => jumpTargetOf(focus));
 	const [openedAt, setOpenedAt] = useState(focus && pointKey(focus));
 	if ((focus && pointKey(focus)) !== openedAt) {
 		setOpenedAt(focus && pointKey(focus));
 		setTarget(jumpTargetOf(focus));
 	}
-	return [target, (messageId) => setTarget({ point: { kind: "message", messageId } })];
+	return {
+		target,
+		jumpTo: (messageId: string) => setTarget({ point: { kind: "message", messageId } }),
+		openLatest: () => setTarget(undefined),
+	};
 }
 
 function jumpTargetOf(point: ChatLogPoint | undefined): JumpTarget | undefined {
@@ -254,20 +249,14 @@ function elementOf(viewport: HTMLElement, point: ChatLogPoint): HTMLElement | un
 }
 
 /**
- * Jumps to the target once it is shown, loading older pages until it is, up
- * to a limit, then centres it, moves the focus to it, and points it out for a
- * moment. Each target is jumped to once. Returns what is pointed out, if
- * anything, what was last reached, and whether the search gave up without
- * finding it.
+ * Centres the target once its row is drawn, moves focus to it and points it out briefly.
+ * Each request moves the viewer once, so they can scroll away after the jump.
  */
 export function useJumpToPoint({
 	target,
 	shown,
 	ready,
 	viewport,
-	older,
-	loadOlder,
-	pagesLoaded,
 	onJumped,
 }: {
 	target: JumpTarget | undefined;
@@ -275,27 +264,16 @@ export function useJumpToPoint({
 	shown: boolean;
 	ready: boolean;
 	viewport: RefObject<HTMLDivElement | null>;
-	/** Whether an older page can be loaded now, is on its way, or there is none. */
-	older: "available" | "loading" | "none";
-	loadOlder: () => Promise<void>;
-	pagesLoaded: number;
 	onJumped: (element: HTMLElement) => void;
 }): {
 	pointedOut: ChatLogPoint | undefined;
 	reached: ChatLogPoint | undefined;
-	missingPoint: ChatLogPoint | undefined;
 } {
 	const [pointedOut, setPointedOut] = useState<ChatLogPoint>();
 	const [reached, setReached] = useState<JumpTarget>();
-	const loadOlderPage = useEffectEvent(() => void loadOlder());
 	const jumpedTo = useEffectEvent(onJumped);
 	useEffect(() => {
-		if (!target || reached === target) return;
-		if (!shown) {
-			if (older === "available" && pagesLoaded < MAX_PAGES_TO_FIND) loadOlderPage();
-			return;
-		}
-		if (!ready) return;
+		if (!target || !shown || !ready || reached === target) return;
 		// In the next frame, after the scroll event from the chat's first move to its
 		// foot, which would otherwise say the chat is following its latest again.
 		const frame = requestAnimationFrame(() => {
@@ -310,21 +288,15 @@ export function useJumpToPoint({
 			setReached(target);
 		});
 		return () => cancelAnimationFrame(frame);
-	}, [target, shown, ready, viewport, older, pagesLoaded, reached]);
+	}, [target, shown, ready, viewport, reached]);
 	useEffect(() => {
 		if (!pointedOut) return;
 		const fade = setTimeout(() => setPointedOut(undefined), POINTED_OUT_MS);
 		return () => clearTimeout(fade);
 	}, [pointedOut]);
-	const searchedEnough = pagesLoaded >= MAX_PAGES_TO_FIND;
-	const missingPoint =
-		!shown && older !== "loading" && (older === "none" || searchedEnough)
-			? target?.point
-			: undefined;
 	return {
 		pointedOut,
 		reached: shown && reached === target ? reached?.point : undefined,
-		missingPoint,
 	};
 }
 
