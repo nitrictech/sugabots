@@ -133,7 +133,7 @@ describe("keeping an image for a file", () => {
 			status: 409,
 			failure: "Conflict",
 			message:
-				"This image would exceed the file's lifetime image limit of 50 MB. Each distinct upload counts, including unused images and images removed from the file.",
+				"Try fewer or smaller images. Removed images still count toward this file's 50 MB limit.",
 		},
 		{
 			case: "a file core hides from the member",

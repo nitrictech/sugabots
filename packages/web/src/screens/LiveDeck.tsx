@@ -1,4 +1,3 @@
-import type { HocuspocusProvider } from "@hocuspocus/provider";
 import { imageTypeOf, MAX_FILE_IMAGE_BYTES } from "@sugabots/contracts";
 import { holdsSuggestion } from "@sugabots/contracts/live-document";
 import { layoutOf } from "@sugabots/contracts/live-slides";
@@ -17,6 +16,7 @@ import {
 import {
 	type ReactNode,
 	type RefObject,
+	useCallback,
 	useEffect,
 	useEffectEvent,
 	useLayoutEffect,
@@ -48,6 +48,11 @@ import { keepFileImage } from "@/lib/files.ts";
 import { type FollowedNode, followNode, keyOfFollowedNode } from "@/lib/followed-node.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import {
+	importPowerPointFile,
+	MAX_IMPORTED_SLIDES,
+	type PowerPointImported,
+} from "@/lib/powerpoint-import.ts";
+import {
 	type PendingSuggestion,
 	pendingSuggestions,
 	settlingSuggestion,
@@ -61,11 +66,14 @@ import { LayoutPicker } from "./LayoutPicker.tsx";
 import { LiveDocumentText } from "./live-document-text.tsx";
 import {
 	EditorBar,
+	type ImportedFileKind,
+	imagesLeftOutInWords,
 	type LiveEditing,
 	Notice,
 	OutOfDateNotice,
 	type Present,
 	SLIDE_SHOWN,
+	useFileImport,
 	useLiveEditor,
 	useOthers,
 } from "./live-editor.tsx";
@@ -117,8 +125,7 @@ function DeckEditor({ joined, ...props }: DeckEditing) {
 	return (
 		<DeckView
 			editor={editor}
-			provider={joined.provider}
-			fileId={joined.file.id}
+			joined={joined}
 			{...props}
 			slashKeys={slashKeys}
 			outOfDate={outOfDate}
@@ -131,12 +138,12 @@ function DeckEditor({ joined, ...props }: DeckEditing) {
 /** The deck's editor once it is up: the strip of slides, and the stage with the slide being edited. */
 function DeckView({
 	editor,
-	provider,
-	fileId,
+	joined,
 	title,
 	as,
 	bot,
 	onPresent,
+	onImport,
 	presenceSlot,
 	statusSlot,
 	suggestionsInChat,
@@ -144,10 +151,8 @@ function DeckView({
 	outOfDate,
 	underSlide,
 	addImageTo,
-}: Omit<DeckEditing, "joined"> & {
+}: DeckEditing & {
 	editor: Editor;
-	provider: HocuspocusProvider;
-	fileId: string;
 	slashKeys: Parameters<typeof EditorOverlays>[0]["slashKeys"];
 	outOfDate: boolean;
 	/** Drawn under the body of the slide on the stage, inside the editor (see `deck-stage.ts`). */
@@ -155,6 +160,8 @@ function DeckView({
 	/** Where the stage asks for an image for a slide's empty image box. */
 	addImageTo: RefObject<((boxPos: BoxPos, file: File | undefined) => void) | undefined>;
 }) {
+	const { provider, file } = joined;
+	const fileId = file.id;
 	const others = useOthers(provider);
 	const deck = useEditorState({
 		editor,
@@ -192,6 +199,21 @@ function DeckView({
 		onPresent(() => setPresenting(slideInView(editor.state)));
 		return () => onPresent(undefined);
 	}, [editor, onPresent]);
+	const importPowerPoint = useCallback(
+		async (editing: Editor, file: File, signal: AbortSignal) =>
+			leftOutInWords(
+				await importPowerPointFile(editing, file, (image) => keepFileImage(fileId, image), signal),
+			),
+		[fileId],
+	);
+	useFileImport({
+		editor,
+		joined,
+		outOfDate,
+		onImport,
+		importFile: importPowerPoint,
+		kind: POWERPOINT_FILE,
+	});
 	const slides = slidesOf(deck.doc);
 	const shown = slides[current];
 	const overflowing = useFittedStage(editor, stage, shown?.pos, shown?.node);
@@ -619,7 +641,7 @@ const CARD_GAP_PX = 12;
 /**
  * Adding an image to a slide's empty image box: from the picker that `add`
  * opens with no file, or from a file dropped there. The image is kept for the
- * deck, then put in the box.
+ * deck as a Word file's images are kept for a document, then put in the box.
  * The box is followed from the moment the image is asked for, through
  * anybody's changes meanwhile, as the member picks a file and as it uploads
  * (see `followNode`), and the member is told if it is gone by the end.
@@ -671,6 +693,38 @@ function useImageAdding(editor: Editor, fileId: string) {
 			/>
 		),
 	};
+}
+
+const POWERPOINT_FILE: ImportedFileKind = {
+	name: "PowerPoint file",
+	readAs: "a PowerPoint presentation",
+};
+
+/** What a PowerPoint file's import left out of the deck, as the member is told it, or `undefined` for nothing. */
+function leftOutInWords({
+	slidesLeftOut,
+	imagesLeftOut,
+	othersLeftOut,
+}: PowerPointImported): string | undefined {
+	const said = [
+		...(slidesLeftOut > 0 ? [slidesLeftOutInWords(slidesLeftOut)] : []),
+		...(imagesLeftOut > 0 ? [imagesLeftOutInWords(imagesLeftOut, POWERPOINT_FILE, "deck")] : []),
+		...(othersLeftOut > 0 ? [othersLeftOutInWords(othersLeftOut)] : []),
+	];
+	return said.length > 0 ? said.join(" ") : undefined;
+}
+
+function slidesLeftOutInWords(count: number): string {
+	const which = count === 1 ? "1 slide was" : `${count} slides were`;
+	return `A deck takes the first ${MAX_IMPORTED_SLIDES} slides of a PowerPoint file, so ${which} left out.`;
+}
+
+function othersLeftOutInWords(count: number): string {
+	const which =
+		count === 1
+			? "1 chart, video, SmartArt graphic or other thing in the PowerPoint file was"
+			: `${count} charts, videos, SmartArt graphics or other things in the PowerPoint file were`;
+	return `${which} left out. A deck keeps a slide's text, shapes, pictures, tables and notes, with their colours, fonts and places.`;
 }
 
 const IMAGE_TYPES = "image/png,image/jpeg,image/gif,image/webp";

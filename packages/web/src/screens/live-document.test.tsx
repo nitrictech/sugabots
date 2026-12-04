@@ -31,6 +31,7 @@ import {
 	within,
 } from "@testing-library/react";
 import type { Editor } from "@tiptap/core";
+import { Packer, Paragraph, Document as WordDocument } from "docx";
 import { Effect } from "effect";
 import type { ReactNode } from "react";
 import {
@@ -58,14 +59,16 @@ import {
 	storyMessage,
 	storyWorkspace,
 } from "@/story-app.test-support.tsx";
+import { ToastProvider } from "@/ui/toast.tsx";
 import { TooltipProvider } from "@/ui/tooltip.tsx";
 import { FileStage } from "./Files.tsx";
 import type { FileChatPoint } from "./file-requests.ts";
 import { LiveDeck } from "./LiveDeck.tsx";
 import { LiveDocument } from "./LiveDocument.tsx";
 import { LiveFileStage } from "./LiveFileStage.tsx";
-import { type Editing, useJoinedDocument } from "./live-editor.tsx";
+import { type Editing, type FileImport, useJoinedDocument } from "./live-editor.tsx";
 import { type AskedBot, useAskedBot } from "./live-editor-overlays.tsx";
+import { LINKED_IMAGE_LINK, wordImportTestFile } from "./word-import-test-file.test-support.ts";
 
 const { api, origin } = await vi.hoisted(async () => {
 	const { fork } = await import("node:child_process");
@@ -87,7 +90,17 @@ const { api, origin } = await vi.hoisted(async () => {
 
 vi.mock("@/lib/api-url.ts", () => ({ apiBaseUrl: `${origin}/api` }));
 
+// The app is bundled with mammoth's build for browsers, which reads a Word file
+// from an `ArrayBuffer`. The build for Node, which tests would get, can't.
+vi.mock("mammoth", async () => {
+	const { createRequire } = await import("node:module");
+	const browserBuild = createRequire(import.meta.url)("mammoth/mammoth.browser.js");
+	return { ...browserBuild, default: browserBuild };
+});
+
 const FILE_ID = "0199a3a0-0000-7000-8000-000000000002";
+/** A document the stand-in API keeps no image for, as when it can't be reached (see the stand-in). */
+const UNREACHABLE_FILE_ID = "0199a3a0-0000-7000-8000-000000000005";
 /** A document the stand-in API refuses to let the member edit (see the stand-in). */
 const FORBIDDEN_FILE_ID = "0199a3a0-0000-7000-8000-0000000000f0";
 /** Files the stand-in API holds as decks (see the stand-in); it holds every other as a markdown file. */
@@ -122,11 +135,13 @@ function LiveDocumentOn({
 	title = "Launch plan",
 	as = SAM,
 	bot,
+	onImport = () => {},
 }: {
 	fileId: string;
 	title?: string;
 	as?: Editing;
 	bot?: AskedBot;
+	onImport?: (importWord: FileImport | undefined) => void;
 }) {
 	const joined = useJoinedDocument({ id: fileId, kind: "markdown" }, as.id, ignore);
 	if (joined?.state !== "open") return null;
@@ -136,6 +151,7 @@ function LiveDocumentOn({
 			title={title}
 			as={as}
 			bot={bot}
+			onImport={onImport}
 			presenceSlot={document.body}
 			statusSlot={null}
 			suggestionsInChat={undefined}
@@ -148,13 +164,23 @@ function renderEditor(props: Parameters<typeof LiveDocumentOn>[0]) {
 		<TooltipProvider>
 			<LiveDocumentOn {...props} />
 		</TooltipProvider>,
+		{ wrapper: ToastProvider },
 	);
 }
 
+/** The editor on `fileId`'s document, once it shows, with how to import a Word file into it. */
 async function editing(fileId: string, bot?: AskedBot) {
-	const view = renderEditor({ fileId, bot });
+	let importWord: FileImport | undefined;
+	const { unmount } = renderEditor({
+		fileId,
+		bot,
+		onImport: (importer) => {
+			importWord = importer;
+		},
+	});
 	expect(await screen.findByRole("heading", { name: "Launch plan" })).toBeDefined();
-	return view;
+	await waitFor(() => expect(importWord).toBeDefined());
+	return { unmount, importWord: (file: File) => importWord?.(file) };
 }
 
 /** What the stand-in API's copy of the document holds, as markdown: what reached everyone else. */
@@ -260,9 +286,12 @@ describe("a document being edited live", () => {
 
 	it("stops and says to reload when the document holds a block it cannot, deleting nothing", async () => {
 		const fileId = "0199a3a0-0000-7000-8000-000000000003";
-		renderEditor({ fileId });
+		const installed = vi.fn<(importer: FileImport | undefined) => void>();
+		renderEditor({ fileId, onImport: installed });
 		expect(await screen.findByRole("heading", { name: "Launch plan" })).toBeDefined();
 
+		const staleImport = installed.mock.lastCall?.[0];
+		expect(staleImport).toBeDefined();
 		// Somebody on a newer version of the app adds a block this editor has no node for.
 		api.send({ fileId, ask: "unknown block" });
 
@@ -270,7 +299,8 @@ describe("a document being edited live", () => {
 			"textContent",
 			expect.stringContaining("Reload to get the latest editor"),
 		);
-		expect(screen.getByLabelText("Launch plan").getAttribute("contenteditable")).toBe("false");
+		expect(installed.mock.lastCall).toEqual([undefined]);
+		await staleImport?.(new File([], "stale.docx"));
 		// The heading, the paragraph and the block from elsewhere are all still in the document.
 		expect(await answerTo(fileId, "count blocks")).toEqual({ blocks: 3 });
 	});
@@ -292,16 +322,19 @@ function LiveDeckOn({ fileId, bot }: { fileId: string; bot?: AskedBot }) {
 	const joined = useJoinedDocument({ id: fileId, kind: "slides" }, SAM.id, ignore);
 	if (joined?.state !== "open") return null;
 	return (
-		<LiveDeck
-			joined={joined}
-			title="Launch review"
-			as={SAM}
-			bot={bot}
-			onPresent={ignore}
-			presenceSlot={document.body}
-			statusSlot={null}
-			suggestionsInChat={undefined}
-		/>
+		<ToastProvider>
+			<LiveDeck
+				joined={joined}
+				title="Launch review"
+				as={SAM}
+				bot={bot}
+				onPresent={ignore}
+				onImport={ignore}
+				presenceSlot={document.body}
+				statusSlot={null}
+				suggestionsInChat={undefined}
+			/>
+		</ToastProvider>
 	);
 }
 
@@ -2414,5 +2447,173 @@ describe("links in the document", () => {
 		fireEvent.click(link, { detail: 0 });
 
 		await asksBefore(PLAN);
+	});
+});
+
+describe("importing a Word file", () => {
+	/** The address the document keeps an image of `fileId`'s by, as a pattern. */
+	const keptBy = (fileId: string) => `/api/files/${fileId}/images/[0-9a-f]{64}`;
+
+	function pauseFileRead(file: File) {
+		const gate = Promise.withResolvers<void>();
+		const read = file.arrayBuffer.bind(file);
+		vi.spyOn(file, "arrayBuffer").mockImplementation(() => gate.promise.then(read));
+		return gate.resolve;
+	}
+
+	it("brings in everything the document holds, keeping the image, and leaves out the rest", async () => {
+		const fileId = "0199a3a0-0000-7000-8000-000000000004";
+		const editor = await editing(fileId);
+		const source = await wordImportTestFile();
+
+		await editor.importWord(source);
+
+		const complete = await screen.findByRole("dialog", { name: source.name });
+		expect(await within(complete).findByText("Imported")).toBeDefined();
+		expect(screen.getByRole("heading", { level: 1, name: "Word import test" })).toBeDefined();
+		expect(
+			screen.getByRole("heading", { level: 3, name: "2.1.1 A third-level heading" }),
+		).toBeDefined();
+		const table = screen.getByRole("table");
+		expect(
+			within(table)
+				.getAllByRole("columnheader")
+				.map((cell) => cell.textContent),
+		).toEqual(["Milestone", "Owner", "Date"]);
+		expect(within(table).getByRole("cell", { name: "Marco" })).toBeDefined();
+		// Kept by the API, and loaded from the API wherever it is, under the address the document keeps.
+		const image = screen.getByRole("img", { name: "A plain blue rectangle" });
+		const kept = keptBy(fileId);
+		expect(image.getAttribute("data-address")).toMatch(new RegExp(`^${kept}$`));
+		expect(image.getAttribute("src")).toMatch(new RegExp(`^${origin}${kept}$`));
+		expect(
+			screen.getByRole("img", { name: "A one-pixel GIF" }).getAttribute("data-address"),
+		).toMatch(new RegExp(`^${kept}$`));
+		expect(
+			screen.getByText("Ship the smallest thing that teaches you something.").closest("blockquote"),
+		).not.toBeNull();
+		expect(screen.queryByText(/PAGE HEADER|PAGE FOOTER/)).toBeNull();
+		expect(screen.queryByRole("alert")).toBeNull();
+
+		const markdown = await markdownOf(fileId);
+		for (const written of [
+			"# Word import test",
+			"## 2.1 A second-level heading",
+			"<u>underlined</u>",
+			"~~struck through~~",
+			"<mark>highlighted text</mark>",
+			"x<sup>2</sup> and H<sub>2</sub>O",
+			"[the launch plan](https://example.com/launch-plan)",
+			"“curly quotes”, an en dash (2024–2026), an ellipsis… and accents (café, naïve, Zürich)",
+			"- Second bullet\n  - Nested under the second",
+			"2. Review it\n   1. With legal",
+			"> Ship the smallest thing that teaches you something.",
+			"| Private beta",
+			`![A plain blue rectangle](/api/files/${fileId}/images/`,
+			`![A one-pixel GIF](/api/files/${fileId}/images/`,
+			"Run `bun run dev` to start the app.",
+			'```\nfunction greet(name) {\n  if (name && name.length < 40) return "<b>" + name;\n}\n```',
+			// The horizontal line Word draws, the line three typed hyphens make, and the page break.
+			"A right-aligned paragraph.\n\n---\n\n---\n\n---\n\n# 9. After the page break",
+		]) {
+			expect(markdown).toContain(written);
+		}
+		expect(markdown).toContain("Formatting the editor has no mark for: red text,");
+		expect(markdown).not.toMatch(/PAGE HEADER|PAGE FOOTER|data:image/);
+	});
+
+	it("brings a linked image, and its link, to everyone else in the document", async () => {
+		const fileId = "0199a3a0-0000-7000-8000-000000000009";
+		const editor = await editing(fileId);
+		const linkAround = (image: HTMLElement) => image.closest("a")?.getAttribute("href");
+
+		await editor.importWord(await wordImportTestFile());
+
+		expect(linkAround(screen.getByRole("img", { name: "A linked image" }))).toBe(LINKED_IMAGE_LINK);
+		const someoneElse = renderEditor({
+			fileId,
+			as: { id: "0199a3a0-0000-7000-8000-0000000000fa", name: "Kim", email: "kim@example.com" },
+		});
+		const received = await within(someoneElse.container).findByRole("img", {
+			name: "A linked image",
+		});
+		expect(linkAround(received)).toBe(LINKED_IMAGE_LINK);
+		expect(await markdownOf(fileId)).toMatch(
+			new RegExp(
+				`\\[!\\[A linked image\\]\\(${keptBy(fileId)}\\)\\]\\(${LINKED_IMAGE_LINK.replaceAll(".", "\\.")}\\)`,
+			),
+		);
+	});
+
+	it("says so when it leaves out an image of a kind the document doesn't show", async () => {
+		const fileId = "0199a3a0-0000-7000-8000-000000000006";
+		const editor = await editing(fileId);
+
+		const file = await wordImportTestFile({ image: "bmp" });
+		await editor.importWord(file);
+
+		expect(screen.getByRole("heading", { level: 1, name: "Word import test" })).toBeDefined();
+		expect(screen.queryByRole("img", { name: "A plain blue rectangle" })).toBeNull();
+		const warning = await screen.findByRole("dialog", { name: `Imported ${file.name}` });
+		expect(warning.textContent).toContain("1 image in the Word file was left out.");
+	});
+
+	it("keeps an image as the kind its bytes are, whatever the file says it is", async () => {
+		const fileId = "0199a3a0-0000-7000-8000-000000000008";
+		const editor = await editing(fileId);
+
+		// The stand-in API, as the API does, refuses an image sent as a kind its bytes aren't.
+		await editor.importWord(await wordImportTestFile({ image: "gif called png" }));
+
+		const image = screen.getByRole("img", { name: "A plain blue rectangle" });
+		expect(image.getAttribute("data-address")).toMatch(new RegExp(`^${keptBy(fileId)}$`));
+		expect(await screen.findByText("Imported")).toBeDefined();
+	});
+
+	it("reports an unreadable file in the same toast that showed its progress", async () => {
+		const fileId = "0199a3a0-0000-7000-8000-000000000007";
+		const editor = await editing(fileId);
+		const file = new File(["not a Word file"], "notes.docx");
+		const resume = pauseFileRead(file);
+
+		const importing = editor.importWord(file);
+		const progress = await screen.findByRole("dialog", { name: file.name });
+		expect(within(progress).getByText("Importing")).toBeDefined();
+		resume();
+		await importing;
+
+		expect(await within(progress).findByText("Nothing was imported")).toBeDefined();
+		expect(progress.textContent).toContain("Couldn't read this file as a Word document.");
+		expect(screen.getByText("Ship on Friday.")).toBeDefined();
+	});
+
+	it("explains how to shorten an oversized import and keeps the open document", async () => {
+		const editor = await editing("0199a3a0-0000-7000-8000-00000000007c");
+		const source = new WordDocument({
+			sections: [{ children: [new Paragraph("x".repeat(MAX_FILE_CONTENT_CHARACTERS + 1))] }],
+		});
+		await editor.importWord(new File([await Packer.toArrayBuffer(source)], "long.docx"));
+
+		const notice = await screen.findByRole("alert");
+		expect(notice.textContent).toContain("Shorten or split the file you're importing.");
+		expect(notice.textContent).toContain("500,000 characters");
+		expect(screen.getByText("Ship on Friday.")).toBeDefined();
+	});
+
+	it("keeps the document and reports a failed image upload even after progress was dismissed", async () => {
+		const editor = await editing(UNREACHABLE_FILE_ID);
+		const file = await wordImportTestFile();
+		const resume = pauseFileRead(file);
+
+		const importing = editor.importWord(file);
+		const progress = await screen.findByRole("dialog", { name: file.name });
+		fireEvent.click(within(progress).getByLabelText("Dismiss"));
+		resume();
+		await importing;
+
+		expect((await screen.findByRole("alert")).textContent).toContain("Nothing was imported");
+		expect(screen.getByText("Ship on Friday.")).toBeDefined();
+		expect(screen.queryByRole("heading", { name: "Word import test" })).toBeNull();
+		expect((await markdownOf(UNREACHABLE_FILE_ID)).trim()).toBe("# Launch plan\n\nShip on Friday.");
 	});
 });

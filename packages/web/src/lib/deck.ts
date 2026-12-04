@@ -481,7 +481,7 @@ const scaleOf = (before: number, after: number) => (before === 0 ? 1 : after / b
 /**
  * `transaction` with the columns of each table in `box`, which starts at
  * `boxPos`, made `scale` times as wide, as its box is. A table whose columns
- * are given widths is drawn that wide
+ * are given widths, as one from a PowerPoint file, is drawn that wide
  * whatever its box's width, so it follows its box only so.
  */
 function columnsStretched(

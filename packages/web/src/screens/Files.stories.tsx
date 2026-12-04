@@ -258,6 +258,7 @@ export const Document = meta.story({
 			),
 		).toBeVisible();
 		await expect(canvas.getByRole("button", { name: /Version 3/ })).toBeVisible();
+		// Nothing to import or delete here, so there is no menu of more actions.
 		await expect(canvas.queryByRole("button", { name: "More" })).toBeNull();
 		const exportButton = canvas.getByRole("button", { name: "Export" });
 		await userEvent.click(exportButton);
@@ -361,7 +362,7 @@ const GROWTH_DESKS = { name: "Suggestion from Growth Desk" };
  * place of its content, how the member's changes land beside Export, whether
  * what is typed is saved after its title (here never, as the story's copy is
  * sent nowhere), and a bot's suggestion to accept or undo in the editor or chat.
- * Earlier versions are in More. Export offers Word, PDF and Markdown.
+ * Earlier versions and Word import are in More. Export offers Word, PDF and Markdown.
  */
 export const DocumentEditedLive = meta.story({
 	render: () => <EditedLive />,
@@ -378,6 +379,7 @@ export const DocumentEditedLive = meta.story({
 		await waitFor(() =>
 			expect(screen.getByRole("menuitem", { name: "Version history" })).toBeVisible(),
 		);
+		await expect(screen.getByRole("menuitem", { name: "Import from Word (.docx)" })).toBeVisible();
 		await userEvent.keyboard("{Escape}");
 		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 		canvas.getByRole("button", { name: "Export" }).focus();
@@ -426,6 +428,7 @@ export const DocumentViewedLive = meta.story({
 		await waitFor(() =>
 			expect(screen.getByRole("menuitem", { name: "Version history" })).toBeVisible(),
 		);
+		await expect(screen.queryByRole("menuitem", { name: "Import from Word (.docx)" })).toBeNull();
 		await userEvent.keyboard("{Escape}");
 		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 	},
@@ -577,8 +580,8 @@ function DeckEditedLiveStage({ content = reviewDeck }: { content?: Node }) {
 }
 
 /**
- * A member can export the current deck as PowerPoint, PDF or HTML and start
- * a presentation from the selected slide.
+ * The More menu imports a PowerPoint presentation. Export offers PowerPoint,
+ * PDF and HTML, and Present opens the deck at the selected slide.
  */
 export const DeckEditedLive = meta.story({
 	beforeEach({ msw }) {
@@ -588,6 +591,14 @@ export const DeckEditedLive = meta.story({
 	play: async ({ canvas, userEvent }) => {
 		const slides = await canvas.findByRole("navigation", { name: "Slides" });
 		await expect(within(slides).getByRole("button", { name: /^Slide 1:/ })).toBeVisible();
+		await userEvent.click(canvas.getByRole("button", { name: "More" }));
+		await waitFor(() =>
+			expect(
+				screen.getByRole("menuitem", { name: "Import from PowerPoint (.pptx)" }),
+			).toBeVisible(),
+		);
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 		await userEvent.click(canvas.getByRole("button", { name: "Export" }));
 		await waitFor(() =>
 			expect(screen.getByRole("menuitem", { name: /^PowerPoint/ })).toBeVisible(),

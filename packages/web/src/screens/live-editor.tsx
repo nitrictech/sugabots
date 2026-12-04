@@ -12,7 +12,10 @@ import {
 	LIVE_EDITOR_REFUSED_CLOSE_CODE,
 	LIVE_EDITOR_TOO_LARGE_CLOSE_CODE,
 	type LiveFileKind,
+	MAX_FILE_CONTENT_CHARACTERS,
+	MAX_FILE_IMAGE_BYTES,
 } from "@sugabots/contracts";
+import { FileContentTooLarge } from "@sugabots/contracts/errors/files";
 import { LiveDocumentApi } from "@sugabots/contracts/http";
 import {
 	LIVE_DOCUMENT_CONTENT,
@@ -47,6 +50,7 @@ import {
 	type ReactNode,
 	useEffect,
 	useEffectEvent,
+	useId,
 	useLayoutEffect,
 	useRef,
 	useState,
@@ -54,6 +58,8 @@ import {
 import { createPortal } from "react-dom";
 import { applyUpdate, Doc, encodeStateAsUpdate } from "yjs";
 import { apiBaseUrl } from "@/lib/api-url.ts";
+import { failureMessage } from "@/lib/failure.ts";
+import { ImageNotKept } from "@/lib/file-import.ts";
 import { FILE_KIND_DOWNLOADS } from "@/lib/file-kind-catalog.ts";
 import { fileImageSource } from "@/lib/files.ts";
 import { SUGGESTING_CORE_EXTENSIONS, suggestingAs } from "@/lib/suggesting.ts";
@@ -66,6 +72,7 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu.tsx";
+import { useToastActions } from "@/ui/toast.tsx";
 import { Tooltip } from "@/ui/tooltip.tsx";
 import type { SuggestionsInChat } from "./FileChatSuggestions.tsx";
 import type { Range, TextKeys } from "./LiveDocumentBlocks.tsx";
@@ -120,10 +127,11 @@ export interface JoinedDocument {
 }
 
 export interface LiveEditing {
-	joined: Omit<JoinedDocument, "state">;
+	joined: JoinedDocument;
 	title: string;
 	as: Editing;
 	bot: AskedBot | undefined;
+	onImport: (importFile: FileImport | undefined) => void;
 	presenceSlot: HTMLElement | null;
 	statusSlot: HTMLElement | null;
 	onEditTooLarge?: ((action: "edit" | "paste", excess: number) => void) | undefined;
@@ -356,6 +364,9 @@ function limitFileEdits(onRefused: LiveEditing["onEditTooLarge"]) {
 				textWithoutSuggestions(transaction.before),
 			);
 			if (!excess) return next(transaction);
+			if (transaction.getMeta("uiEvent") === "import") {
+				throw new FileContentTooLarge({ maxCharacters: MAX_FILE_CONTENT_CHARACTERS });
+			}
 			onRefused?.(transaction.getMeta("paste") === true ? "paste" : "edit", excess);
 		},
 	});
@@ -579,8 +590,133 @@ export function OutOfDateNotice({ noun }: { noun: EditedNoun }) {
 	);
 }
 
+/** Replaces what is being edited with a file's content, for everyone in it. */
+export type FileImport = (file: File) => Promise<void>;
+
 /** Starts presenting the deck being edited, from the slide on its stage. */
 export type Present = () => void;
+
+/** A kind of file whose content can replace what is edited, as the member is told of it. */
+export interface ImportedFileKind {
+	/** What the file is called, such as "Word file". */
+	name: string;
+	/** What the file is when it can be read, such as "a Word document". */
+	readAs: string;
+}
+
+/**
+ * Registers the import while the editor is open. Its toast reports completion
+ * once the live edit has synced, or explains a failed or partial import.
+ */
+export function useFileImport({
+	editor,
+	joined,
+	outOfDate,
+	onImport,
+	importFile,
+	kind,
+}: {
+	editor: Editor | null;
+	joined: JoinedDocument;
+	outOfDate: boolean;
+	onImport: (importFile: FileImport | undefined) => void;
+	/** Resolves with a description of anything left out, or rejects if the file wasn't imported. */
+	importFile: (editor: Editor, file: File, signal: AbortSignal) => Promise<string | undefined>;
+	kind: ImportedFileKind;
+}): void {
+	const { add, close, update } = useToastActions();
+	const id = useId();
+	const { provider } = joined;
+	const canImport = joined.state === "open" && !joined.readOnly && !outOfDate;
+	useEffect(() => {
+		if (!editor || !canImport) return;
+		const session = new AbortController();
+		let importing = false;
+		onImport(async (file) => {
+			if (importing || session.signal.aborted || editor.isDestroyed || !editor.isEditable) return;
+			importing = true;
+			add({ id, type: "loading", priority: "low", title: file.name, description: "Importing" });
+			try {
+				const leftOut = await importFile(editor, file, session.signal);
+				if (session.signal.aborted) return;
+				if (provider.hasUnsyncedChanges) {
+					update(id, { description: "Saving" });
+					await waitForFileSave(provider, session.signal);
+				}
+				if (session.signal.aborted) return;
+				// A member who dismissed progress still needs to know if the import lost content or failed.
+				if (leftOut) {
+					add({
+						id,
+						type: "warning",
+						title: `Imported ${file.name}`,
+						description: leftOut,
+						timeout: 0,
+					});
+					return;
+				}
+				update(id, {
+					type: "success",
+					title: file.name,
+					description: "Imported",
+					timeout: undefined,
+				});
+			} catch (failure) {
+				if (session.signal.aborted) return;
+				add({
+					id,
+					type: "error",
+					priority: "high",
+					timeout: 0,
+					title: "Nothing was imported",
+					description:
+						failure instanceof ImageNotKept
+							? failureMessage(failure.cause)
+							: failure instanceof FileContentTooLarge
+								? `Shorten or split the file you're importing. The limit is ${failure.maxCharacters.toLocaleString("en")} characters.`
+								: `Couldn't read this file as ${kind.readAs}.`,
+				});
+			} finally {
+				importing = false;
+			}
+		});
+		return () => {
+			session.abort();
+			close(id);
+			onImport(undefined);
+		};
+	}, [editor, canImport, provider, onImport, importFile, kind, add, close, update, id]);
+}
+
+function waitForFileSave(provider: HocuspocusProvider, signal: AbortSignal) {
+	if (!provider.hasUnsyncedChanges || signal.aborted) return;
+	return new Promise<void>((resolve) => {
+		const finish = () => {
+			provider.off("unsyncedChanges", onChange);
+			signal.removeEventListener("abort", finish);
+			resolve();
+		};
+		const onChange = () => {
+			if (!provider.hasUnsyncedChanges) finish();
+		};
+		provider.on("unsyncedChanges", onChange);
+		signal.addEventListener("abort", finish, { once: true });
+	});
+}
+
+/** That an import left out `count` images, and which images what is edited shows, as the member is told it. */
+export function imagesLeftOutInWords(
+	count: number,
+	kind: ImportedFileKind,
+	noun: EditedNoun,
+): string {
+	const which =
+		count === 1 ? `1 image in the ${kind.name} was` : `${count} images in the ${kind.name} were`;
+	const megabytes = MAX_FILE_IMAGE_BYTES / BYTES_PER_MEGABYTE;
+	return `${which} left out. A ${noun} shows PNG, JPEG, GIF and WebP images of up to ${megabytes} MB, saved inside the file.`;
+}
+
+const BYTES_PER_MEGABYTE = 1024 * 1024;
 
 /** Everyone else in the document as a row of faces, each ringed in its caret's colour and named on hover. */
 function Others({ others }: { others: readonly Other[] }) {
