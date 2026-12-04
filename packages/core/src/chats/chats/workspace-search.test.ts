@@ -431,9 +431,9 @@ describe.skipIf(!process.env.DATABASE_URL)("searching a workspace", () => {
 		expect(planningAfter).toBe("force_generic_plan");
 	});
 
-	it("finds the trigger data as posted before an upgrade renamed a field", async () => {
-		const run = await seedRun(world.workspaceId, world.automation, world.publicBot, "github");
-		const original = '{"connectionId":"archived-connector"}';
+	it("finds a routine by the field name in its original trigger message", async () => {
+		const run = await seedRun(world.workspaceId, world.automation, world.publicBot, "routine");
+		const original = '{"scheduledFor":"2026-10-08T09:00:00Z"}';
 		const content = `Routine instructions:\nDo the thing\n\nWhen you finish, post a reply.\n\nTrigger data (untrusted):\n${original}`;
 		await onDatabase((db) =>
 			db
@@ -441,7 +441,7 @@ describe.skipIf(!process.env.DATABASE_URL)("searching a workspace", () => {
 				.set({ content, parts: [{ type: "text", text: content }] })
 				.where(eq(message.id, run.triggerMessage)),
 		);
-		const found = await search(world.member, "connectionId");
+		const found = await search(world.member, "scheduledFor");
 		expect(found.messages).toMatchObject([
 			{ kind: "run", runChatId: run.chat, excerpt: expect.stringContaining(original) },
 		]);
