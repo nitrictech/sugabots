@@ -47,6 +47,7 @@ import { BotAvatar } from "@/shell/Bot.tsx";
 import { useNewBot } from "@/shell/NewBot.tsx";
 import { useNewProject } from "@/shell/NewProject.tsx";
 import { Alert } from "@/ui/alert.tsx";
+import { Button } from "@/ui/button.tsx";
 import { CloseButton } from "@/ui/close-button.tsx";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/ui/dialog.tsx";
 import { MENU_GROUP_LABEL, MENU_ITEM } from "@/ui/dropdown-menu.tsx";
@@ -303,6 +304,18 @@ function SearchPanel({
 		[open],
 	);
 	const results = useRef<HTMLDivElement>(null);
+	// Whether the member moved the highlight to the row it is on, by key or pointer, rather than it
+	// falling there, as on asking when a search fails and leaves no other row.
+	const highlightMovedByMember = useRef(false);
+	const box = useRef<HTMLInputElement>(null);
+	/**
+	 * Searches again for what failed. Its error and Try again go while it does, so focus goes back
+	 * to the box first, where Enter and the arrows still work.
+	 */
+	function retrySearch() {
+		box.current?.focus();
+		void search.refetch();
+	}
 
 	const ask: Row | undefined = assistant && {
 		id: "ask",
@@ -332,6 +345,9 @@ function SearchPanel({
 	}
 	function choose(row: Row) {
 		const { does } = row;
+		// A click or tap, like Enter, never opens a row found for earlier typing. Asking takes
+		// what is typed now, so it is never out of date.
+		if (waiting && does.kind !== "ask") return;
 		// Asking again while a chat is starting changes nothing, so the first still lands.
 		if (does.kind === "ask" && asking.isPending) return;
 		latestChoice.current += 1;
@@ -369,6 +385,18 @@ function SearchPanel({
 					event.stopPropagation();
 					return;
 				}
+				// After a search fails, Enter in the box tries it again: asking takes a move to it first.
+				if (
+					failed &&
+					event.key === "Enter" &&
+					event.target instanceof HTMLInputElement &&
+					!highlightMovedByMember.current
+				) {
+					event.preventDefault();
+					event.stopPropagation();
+					retrySearch();
+					return;
+				}
 				// The rows shown until the search answers are for earlier typing, so Enter waits
 				// for the answer, and the highlight stays on the first row, for its best match.
 				if (!waiting) return;
@@ -402,6 +430,9 @@ function SearchPanel({
 					results.current?.scrollTo({ top: 0 });
 				}}
 				itemToStringValue={(row: Row) => row.label}
+				onItemHighlighted={(row, details) => {
+					highlightMovedByMember.current = row !== undefined && details.reason !== "none";
+				}}
 				// The first row is highlighted, and each edit moves the highlight back to it: the
 				// best result once the search answers, or asking, when nothing matches.
 				autoHighlight="always"
@@ -412,6 +443,7 @@ function SearchPanel({
 					<SearchFieldFrame look="plain" className="flex-1">
 						{(inputClassName) => (
 							<Autocomplete.Input
+								ref={box}
 								aria-label="Search"
 								placeholder="Search chats, messages, automations and files"
 								className={inputClassName}
@@ -440,7 +472,14 @@ function SearchPanel({
 							</p>
 						)}
 					</div>
-					{failed && <Alert className="px-2.5 py-2">{failureMessage(search.error)}</Alert>}
+					{failed && (
+						<div className="flex items-baseline gap-2 px-2.5 py-2">
+							<Alert>{failureMessage(search.error)}</Alert>
+							<Button variant="link" size="text" onClick={retrySearch}>
+								Try again
+							</Button>
+						</div>
+					)}
 					{askFailed && (
 						<Alert className="px-2.5 py-2">
 							Couldn't start a chat with your Personal Assistant. Try again.

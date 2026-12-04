@@ -259,6 +259,50 @@ export const EnterBeforeItAnswers = meta.story({
 	},
 });
 
+/** Answers the search a story holds, when the story chooses. */
+let answerHeldSearch: (() => void) | undefined;
+
+/**
+ * A click on a row found for earlier typing, before the search has answered
+ * what is typed now, opens nothing, as Enter does.
+ */
+export const ClickBeforeItAnswers = meta.story({
+	render: () => <StoryApp path={APPROVALS} />,
+	beforeEach({ msw }) {
+		answerHeldSearch = undefined;
+		msw.use(
+			http.post(`${API}/workspaces/:workspace/search`, async ({ request }) => {
+				const { query } = (await request.json()) as { query: string };
+				if (!query.includes("pricing")) return HttpResponse.json(LAUNCH);
+				await new Promise<void>((resolve) => {
+					answerHeldSearch = resolve;
+				});
+				return HttpResponse.json(NOTHING);
+			}),
+		);
+		return () => answerHeldSearch?.();
+	},
+	play: async ({ canvas, userEvent }) => {
+		const { dialog, box } = await openFromTheSidebar(canvas, userEvent);
+		await userEvent.type(box, "launch");
+		const earlier = await within(dialog).findByRole("option", { name: /^Launch plan for Q1/ });
+		await userEvent.type(box, " pricing");
+		await waitFor(() => expect(answerHeldSearch).toBeDefined());
+
+		await userEvent.click(earlier);
+
+		await expect(dialog).toBeVisible();
+		answerHeldSearch?.();
+		await waitFor(() =>
+			expect(within(dialog).getByRole("status")).toHaveTextContent("Nothing matches"),
+		);
+		await expect(dialog).toBeVisible();
+		await expect(
+			canvas.queryByRole("textbox", { name: `Message ${growthDesk.name}` }),
+		).not.toBeInTheDocument();
+	},
+});
+
 /**
  * Arrow keys pressed before the search has answered leave the highlight on the
  * first row, so the answer's best match is what Enter opens. Home and End
@@ -492,6 +536,66 @@ export const TooSlow = meta.story({
 			"That search took too long. Try more specific words.",
 		);
 		await expect(within(dialog).getByRole("listbox")).toHaveAttribute("aria-busy", "false");
+	},
+});
+
+/** Whether the story holds the next search's answer until it calls `answerHeldSearch`. */
+let holdNextSearch = false;
+
+/**
+ * After a search fails, Enter tries it again rather than ask the Personal
+ * Assistant, though asking is the only row left, and so does Try again, which
+ * gives the box the focus back; moving to asking first asks.
+ */
+export const EnterAfterAFailure = meta.story({
+	render: () => <StoryApp path={APPROVALS} />,
+	beforeEach({ msw }) {
+		holdNextSearch = false;
+		answerHeldSearch = undefined;
+		msw.use(
+			http.post(`${API}/workspaces/:workspace/search`, async () => {
+				if (holdNextSearch) {
+					holdNextSearch = false;
+					await new Promise<void>((resolve) => {
+						answerHeldSearch = resolve;
+					});
+				}
+				return HttpResponse.json(
+					{
+						_tag: "ServiceUnavailable",
+						message: "That search took too long. Try more specific words.",
+					},
+					{ status: 503 },
+				);
+			}),
+		);
+		return () => answerHeldSearch?.();
+	},
+	play: async ({ canvas, userEvent }) => {
+		const { dialog, box } = await openFromTheSidebar(canvas, userEvent);
+		/** Waits for the search held to be asked, checks it is pending, and lets it fail again. */
+		const failAgain = async () => {
+			await waitFor(() => expect(answerHeldSearch).toBeDefined());
+			await expect(within(dialog).queryByRole("alert")).toBeNull();
+			answerHeldSearch?.();
+			answerHeldSearch = undefined;
+			await within(dialog).findByRole("alert");
+		};
+		await userEvent.type(box, "launch");
+		await within(dialog).findByRole("alert");
+
+		holdNextSearch = true;
+		await userEvent.keyboard("{Enter}");
+		await failAgain();
+		await expect(asked).toBeUndefined();
+
+		holdNextSearch = true;
+		await userEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
+		await expect(box).toHaveFocus();
+		await failAgain();
+
+		await userEvent.keyboard("{ArrowDown}{Enter}");
+		await waitFor(() => expect(asked?.message).toBe("launch"));
 	},
 });
 
