@@ -174,7 +174,7 @@ export function LiveFileStageView({
 	useEffect(() => () => close(fileSizeToastId(file.id)), [close, file.id]);
 	const leadBot = useLeadBot(owner);
 	const projectChats = useProjectChats(file.chatId === null ? resourceProjectId(owner) : undefined);
-	const chats = projectChats.data?.chats;
+	const openChats = projectChats.data?.chats.filter(({ chat }) => chat.resolvedAt === null);
 	const chatBot = useAskedBot({
 		chatId: file.chatId ?? undefined,
 		madeBy: file.createdBy,
@@ -197,10 +197,16 @@ export function LiveFileStageView({
 	const chatOpen = chatFitsBeside || compactChatOpen;
 	const besideChatId =
 		besideChat && besideChat.projectId === resourceProjectId(owner) ? besideChat.id : undefined;
+	// The member's last chat about the file stays the default until the project's chats show it
+	// resolved. A run's chat isn't among them, so it stays.
+	const lastEditChatResolved =
+		projectChats.data?.chats.some(
+			({ chat }) => chat.id === file.lastEditChatId && chat.resolvedAt !== null,
+		) ?? false;
 	const fileDraft = useFileChatDraft(
 		as.id,
 		file.id,
-		file.chatId ?? besideChatId ?? file.lastEditChatId ?? null,
+		file.chatId ?? besideChatId ?? (lastEditChatResolved ? null : file.lastEditChatId) ?? null,
 	);
 	const { draft, setDraft, chatId, chooseChat, startedChatId } = fileDraft;
 	// A message to point out shows the file, with its chat on the message's chat
@@ -228,7 +234,7 @@ export function LiveFileStageView({
 					id: leadBot.id,
 					name: leadBot.name,
 					handle: undefined,
-					chats,
+					chats: openChats,
 					chatId,
 					projectName: ownerName(owner),
 				}
