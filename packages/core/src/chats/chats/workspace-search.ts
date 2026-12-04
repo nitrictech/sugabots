@@ -202,10 +202,10 @@ const searchIn = <P, W>(db: Executor, reach: ReachSet<P, W>, words: string) =>
 		if (projectIds.length === 0) return nothing;
 		const listing = yield* chatsIn(db, projectIds);
 		const chats = yield* foundChats(db, projectIds, names);
-		const match = wordMatch(words);
+		const match = wordMatch(words, "all");
 		// Short words alone, as typed on the way to a longer one, are in too many messages to rank.
 		const messages =
-			match.substrings.length > 0
+			match.longTerms.length > 0
 				? yield* foundMessages(db, listing, match)
 				: { found: [], read: 0 };
 		const automations = yield* foundAutomations(db, projectIds, names);
@@ -548,7 +548,7 @@ const foundMessages = (db: Executor, listing: readonly ListedChat[], match: Mess
 			chosen.flatMap((entry) =>
 				entry.kind === "chat" ? entry.shown.map(({ id }) => id) : [entry.candidate.id],
 			),
-			match.substrings,
+			match.longTerms,
 		);
 		const automationNames = yield* automationNamesOf(
 			db,
@@ -664,10 +664,8 @@ const resultInItsFeed = sql<boolean>`exists (
 )`;
 
 /**
- * The finished messages said in the reached chats and feeds that say what
- * was searched for, beside the results runs posted there: those that say it
- * as words first, then those with it only inside a word, each newest first,
- * up to how many a search ranks.
+ * The newest finished matches in the reached chats and feeds. Run results
+ * posted in their own feed are ranked with their run.
  */
 const chatMessageCandidates = (
 	db: Executor,
@@ -697,7 +695,7 @@ const chatMessageCandidates = (
 				match.text,
 			),
 		)
-		.orderBy(desc(match.fullText), desc(message.createdAt), desc(message.id))
+		.orderBy(desc(message.createdAt), desc(message.id))
 		.limit(MESSAGE_CANDIDATES);
 };
 

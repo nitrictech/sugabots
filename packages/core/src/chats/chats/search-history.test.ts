@@ -112,6 +112,8 @@ describe.skipIf(!process.env.DATABASE_URL)("searching chat history, against Post
 			"Discount code: 50%_OFF",
 			// "river" only as part of a longer word: a substring match, not a full-text one.
 			"Riverside parking is free.",
+			"Q1 pallet manifest",
+			"Q4 pallet manifest",
 		];
 		await onDatabase((db) =>
 			db.insert(message).values(
@@ -130,6 +132,8 @@ describe.skipIf(!process.env.DATABASE_URL)("searching chat history, against Post
 		expect(await found("hotel booking")).toEqual([said[0]]);
 		expect(await found("was kostet")).toEqual([said[1]]);
 		expect(await found("酒店预算")).toEqual([said[2]]);
+		expect(await found("酒店")).toEqual([said[2]]);
+		expect(await found("Q4 manifest")).toEqual([said[6]]);
 		// Wildcards the bot types are taken literally.
 		expect(await found("50%_OFF")).toEqual([said[3]]);
 		expect(await found("5%OFF")).toEqual([]);

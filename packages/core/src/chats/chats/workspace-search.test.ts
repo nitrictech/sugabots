@@ -249,6 +249,27 @@ describe.skipIf(!process.env.DATABASE_URL)("searching a workspace", () => {
 		});
 	});
 
+	it("keeps a newer substring match when 2,000 older messages match the whole word", async () => {
+		const chatId = await titled(world.workspaceId, world.project, "River survey", world.member);
+		const older = memberSaid(chatId, world.member, "River", 1);
+		const newest = memberSaid(chatId, world.member, "Riverside", 0);
+		try {
+			await onDatabase((db) =>
+				db.insert(message).values([...Array.from({ length: 2_000 }, () => older), newest]),
+			);
+			const found = await runOnPostgres(
+				operations["workspaces.search"](
+					await signedIn.member(world.member),
+					{ workspace: world.workspaceId, query: "river" },
+					{ kind: "request" },
+				),
+			);
+			expect(firstExcerpt(found)).toBe(newest.content);
+		} finally {
+			await onDatabase((db) => db.delete(message).where(eq(message.chatId, chatId)));
+		}
+	});
+
 	it("counts an automation's earlier runs that matched up to fifty", async () => {
 		const found = await search(world.member, "stock counted");
 
@@ -286,6 +307,26 @@ describe.skipIf(!process.env.DATABASE_URL)("searching a workspace", () => {
 	it("searches messages only for a word of three characters or more, as shorter ones are in too many", async () => {
 		expect((await search(world.member, "pa")).messages).toEqual([]);
 		expect((await search(world.member, "I a")).messages).toEqual([]);
+	});
+
+	it("requires short words in both whole-word and substring matches", async () => {
+		await onDatabase((db) =>
+			db
+				.insert(message)
+				.values([
+					memberSaid(world.chat, world.member, "Q1 manifest", 3),
+					memberSaid(world.chat, world.member, "Q4 manifest", 2),
+					memberSaid(world.chat, world.member, "Q4 manifesto", 1),
+					memberSaid(world.chat, world.member, "IT manifest", 0),
+				]),
+		);
+
+		expect((await search(world.member, "Q4 manifest")).messages).toMatchObject([
+			{ matches: [{ excerpt: "Q4 manifesto" }, { excerpt: "Q4 manifest" }] },
+		]);
+		expect((await search(world.member, "IT manifest")).messages).toMatchObject([
+			{ matches: [{ excerpt: "IT manifest" }] },
+		]);
 	});
 
 	it("takes OR and a leading minus in messages as words, not search syntax", async () => {
