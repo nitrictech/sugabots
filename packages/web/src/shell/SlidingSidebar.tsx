@@ -1,8 +1,9 @@
 import { cn } from "cn";
-import { PanelLeft } from "lucide-react";
+import { PanelLeft, Search } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { REDUCED_MOTION, useMediaQuery } from "@/lib/media.ts";
-import type { SidebarHiding } from "@/lib/sidebar-hidden.tsx";
+import { PUT_AWAY, type SidebarHiding } from "@/lib/sidebar-hidden.tsx";
+import { SearchButton } from "@/shell/SearchDialog.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 
 /** How the sidebar's room opens and closes, sliding the page beside it. */
@@ -20,7 +21,7 @@ const PEEK_LINGER_MS = 200;
  * The sidebar, narrowing to nothing and fading as it is put away beside a
  * chat, and widening and fading in as it comes back, so the page beside it
  * slides rather than jumps. Above it, in the corner, the button that does it,
- * which stays where it is either way.
+ * which stays where it is either way, and with the sidebar away, Search.
  *
  * Put away, it peeks: pointing at the button or the window's left edge
  * brings it over the chat, without moving the chat, until the pointer leaves
@@ -67,10 +68,12 @@ export function SlidingSidebar({
 			{hiding.chatShowing && (
 				// As tall as a page's header, bottom border and all, so it centres on the header's line;
 				// 16px in, so its 30px centres over the 62px rail's faces.
-				<div className="absolute top-0 left-4 z-40 flex h-14 items-center border-transparent border-b max-md:hidden">
+				<div className="absolute top-0 left-4 z-40 flex h-14 items-center gap-1 border-transparent border-b max-md:hidden">
 					<IconButton
 						label={hiding.hidden ? "Show sidebar" : "Hide sidebar"}
 						variant="bar"
+						// Its tooltip falls over the rail's Search, just below.
+						tooltipHoverable={false}
 						onMouseEnter={peek.enter}
 						onMouseLeave={peek.leave}
 						onClick={() => {
@@ -82,10 +85,16 @@ export function SlidingSidebar({
 					>
 						<PanelLeft size={16} strokeWidth={1.75} />
 					</IconButton>
+					{hiding.hidden && (
+						<SearchButton variant="bar" className="text-muted-foreground hover:text-foreground">
+							<Search size={16} strokeWidth={1.75} />
+						</SearchButton>
+					)}
 				</div>
 			)}
 			<div
 				inert={hidden && !peeking}
+				{...(hidden && { [PUT_AWAY]: "" })}
 				onTransitionEnd={(event) => {
 					if (event.target === event.currentTarget) setSliding(false);
 				}}

@@ -136,7 +136,7 @@ function useWaitingOnViewer(owner: ResourceOwner): number {
 
 /**
  * From a tablet up, the top of the page: its breadcrumb, the bot or project
- * alone, clear of the sidebar's button while the sidebar is away.
+ * alone, clear of the sidebar's buttons while the sidebar is away.
  */
 function OwnerPageBar({ owner }: { owner: ResourceOwner }) {
 	const sidebarHidden = useSidebarHiddenBesideChat();
@@ -144,7 +144,7 @@ function OwnerPageBar({ owner }: { owner: ResourceOwner }) {
 		<div
 			className={cn(
 				"hidden h-14 shrink-0 items-center pr-4 transition-all duration-300 ease-out md:flex",
-				sidebarHidden ? "pl-14" : "pl-6",
+				sidebarHidden ? "pl-24" : "pl-6",
 			)}
 		>
 			<OwnerCrumb owner={owner} />

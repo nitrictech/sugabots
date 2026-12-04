@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Bot, Hash, Plus } from "lucide-react";
+import { Bot, Hash, Plus, Search } from "lucide-react";
 import type { ReactNode } from "react";
 import { ownAssistants, useBots } from "@/lib/bots.ts";
 import { useAttentionMarks } from "@/lib/chats.ts";
@@ -10,6 +10,7 @@ import { ownerPages } from "@/lib/owner-pages.ts";
 import { useProjects } from "@/lib/projects.ts";
 import { OwnerLink, ownerLink, ownerName, type ResourceOwner } from "@/lib/resource-owner.tsx";
 import { OwnerWork, useOwnerWork } from "@/shell/OwnerWork.tsx";
+import { SearchButton } from "@/shell/SearchDialog.tsx";
 import { sidebarBots } from "@/shell/Sidebar.tsx";
 import { SidebarBot } from "@/shell/SidebarBot.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
@@ -58,7 +59,14 @@ export function MobileHome() {
 	const { attentionMarkOf } = useAttentionMarks();
 	const pinned = sidebarBots(bots ?? []);
 	return (
-		<MobilePage title="Home">
+		<MobilePage
+			title="Home"
+			action={
+				<SearchButton>
+					<Search strokeWidth={2.2} />
+				</SearchButton>
+			}
+		>
 			{assistants.length > 0 && (
 				<ul className="m-0 flex list-none flex-col gap-px p-0">
 					{assistants.map((assistant) => (

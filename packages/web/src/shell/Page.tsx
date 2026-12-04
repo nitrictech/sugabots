@@ -57,8 +57,8 @@ export function DirectoryBody({ children }: { children: ReactNode }) {
  * `actions` at the right: the same in each, so the titles line up. On a
  * phone, a tab's page is titled large, as the tabs' are, and a project's or
  * bot's page has Back to it. From a tablet up, `parent` goes before the title
- * as a breadcrumb, and the header clears the button that brings the sidebar
- * back while the sidebar is put away.
+ * as a breadcrumb, and the header clears the buttons that bring the sidebar
+ * back and open search while the sidebar is put away.
  */
 export function PageHeader({
 	title,
@@ -78,7 +78,7 @@ export function PageHeader({
 		<header
 			className={cn(
 				"flex h-14 shrink-0 items-center gap-3 border-border border-b pr-4 transition-all duration-300 ease-out",
-				sidebarHidden ? "md:pl-14" : "pl-6",
+				sidebarHidden ? "md:pl-24" : "pl-6",
 				"max-md:h-auto max-md:border-b-0 max-md:pt-safe-or-3 max-md:pb-2",
 				tab ? "max-md:gap-0.5 max-md:pr-2 max-md:pl-4" : "max-md:gap-2 max-md:px-4",
 			)}

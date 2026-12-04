@@ -2,6 +2,9 @@ import { createContext, use, useCallback, useLayoutEffect, useState } from "reac
 
 const STORAGE_KEY = "sugabots-sidebar-hidden";
 
+/** Marks the sidebar while it is put away, even while it peeks, as it goes again soon after. */
+export const PUT_AWAY = "data-put-away";
+
 /**
  * Whether the viewer put the sidebar away. Only a chat or a page with a
  * title bar hides it, as only those have room for the button that brings it
@@ -49,7 +52,7 @@ export function useSidebarHidingState(): SidebarHiding {
 }
 
 /**
- * For a chat's or a page's header, which makes way for the button while the
+ * For a chat's or a page's header, which makes way for the buttons while the
  * sidebar is hidden: whether it is. False outside the shell, as in a story.
  */
 export function useSidebarHiddenBesideChat(): boolean {

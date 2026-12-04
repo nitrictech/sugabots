@@ -2,10 +2,12 @@ import { useRender } from "@base-ui/react/use-render";
 import type { LivelyFace } from "@sugabots/avatars";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
+import { Search } from "lucide-react";
 import { type ReactElement, type ReactNode, useRef } from "react";
 import { botLink, projectLink, projectsLink } from "@/lib/links.ts";
 import { OWNER_MARK_SIZE_PX, ownerMarkTransition } from "@/lib/owner-mark.ts";
 import { TurnTakingAvatar } from "@/shell/Bot.tsx";
+import { useSearchTrigger } from "@/shell/SearchDialog.tsx";
 import { type BotStanding, describeAttention } from "@/shell/SidebarBot.tsx";
 import {
 	JoinProjectIcon,
@@ -17,8 +19,8 @@ import { Tooltip } from "@/ui/tooltip.tsx";
 
 /**
  * The workspace's sidebar narrowed to icons, down the far left while a bot or
- * a project is open beside it: the viewer's Personal Assistants first, then
- * each project they are in as its tile, then their bots as faces. Each opens where it
+ * a project is open beside it: Search, then the member's Personal Assistants,
+ * each project they are in as its tile, and their bots as faces. Each opens where it
  * leads; the bot or project open is shaded, and a dot marks what is new or
  * waits on the viewer. Their chats are in the sidebar beside it. A phone has
  * no rail. Its top is left clear for the button that puts the sidebar away,
@@ -40,13 +42,20 @@ export function IconRail({
 	currentProjectSlug: string | undefined;
 	currentBotHandle: string | undefined;
 }) {
+	const search = useSearchTrigger();
 	return (
-		<nav
-			aria-label="Projects and bots"
-			className="scrollbar-none flex w-16 shrink-0 flex-col overflow-y-auto bg-rail pb-3 max-md:hidden"
-		>
+		<div className="scrollbar-none flex w-16 shrink-0 flex-col overflow-y-auto bg-rail pb-3 max-md:hidden">
 			<div aria-hidden className="h-14 shrink-0" />
-			<div className="flex flex-col items-center">
+			{/* Search is of the whole workspace, so it comes before the places, not among them. */}
+			{search && (
+				<div className="flex flex-col items-center">
+					<RailItem label="Search" render={<button type="button" {...search} />}>
+						<Search aria-hidden size={18} strokeWidth={1.75} />
+					</RailItem>
+					<RailDivider />
+				</div>
+			)}
+			<nav aria-label="Projects and bots" className="flex flex-col items-center">
 				{assistants.length > 0 && (
 					<ul className={RAIL_LIST}>
 						{assistants.map((assistant) => (
@@ -106,8 +115,8 @@ export function IconRail({
 						</section>
 					</>
 				)}
-			</div>
-		</nav>
+			</nav>
+		</div>
 	);
 }
 

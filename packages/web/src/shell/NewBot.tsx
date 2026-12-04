@@ -81,6 +81,9 @@ export type Part = "shape" | "eyes";
  * starts by asking its creator what it's for in its first chat.
  */
 export function NewBotDialog({ onCreated }: { onCreated: (bot: Bot) => Promise<void> }) {
+	// Naming the bot is the one thing the dialog cannot guess. Base UI focuses it, once it has
+	// noted what had focus, so closing gives focus back there.
+	const nameField = useRef<HTMLInputElement>(null);
 	const [name, setName] = useState("");
 	const [avatars, setAvatars] = useState(randomAvatars);
 	const [chosenAvatar, setChosenAvatar] = useState(0);
@@ -141,6 +144,7 @@ export function NewBotDialog({ onCreated }: { onCreated: (bot: Bot) => Promise<v
 
 	return (
 		<DialogContent
+			initialFocus={nameField}
 			showCloseButton={false}
 			// On a phone, a page of its own, as tall as what the keyboard leaves.
 			className="max-h-dialog gap-0 overflow-hidden p-0 sm:max-w-3xl max-md:inset-0 max-md:flex max-md:h-visible max-md:max-h-none max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:flex-col max-md:rounded-none"
@@ -185,14 +189,13 @@ export function NewBotDialog({ onCreated }: { onCreated: (bot: Bot) => Promise<v
 							style={stage}
 						>
 							<input
+								ref={nameField}
 								aria-label="Name"
 								value={name}
 								onChange={(event) => setName(event.target.value)}
 								placeholder="Name your bot"
 								maxLength={BOT_NAME_MAX_LENGTH}
 								autoComplete="off"
-								// biome-ignore lint/a11y/noAutofocus: naming the bot is the one thing the dialog cannot guess.
-								autoFocus
 								className="mt-4 w-full rounded-xl border border-transparent bg-transparent px-3 py-2 text-center font-semibold text-xl text-foreground focus-ring transition-colors placeholder:text-subtle-foreground hover:border-border-strong hover:bg-chip focus-visible:border-border-strong focus-visible:bg-chip"
 							/>
 							<div className="grid flex-1 place-items-center">

@@ -32,6 +32,8 @@ const QUESTION = "What did we decide about pricing?";
 /** A question longer than a search looks for. */
 const LONG_QUESTION = `Summarise this for me: ${"The pricing page needs a new plan. ".repeat(6)}`;
 const ASK = /^Ask your Personal Assistant/;
+/** Where this browser keeps whether the sidebar is put away. */
+const SIDEBAR_HIDDEN_KEY = "sugabots-sidebar-hidden";
 /** Where this browser keeps the chats the story's member opened last in its workspace. */
 const RECENT_CHATS_KEY = `sugabots-recent-chats:${storyMember.id}:${storyWorkspace.id}`;
 
@@ -668,16 +670,212 @@ export const Shortcut = meta.story({
 	},
 });
 
-/** On a phone, its Close button closes it. */
-export const CloseOnAPhone = meta.story({
+/** On a phone, Search in Home's header opens it over the whole screen, and Close closes it. */
+export const OnAPhone = meta.story({
 	globals: { viewport: { value: "iphone12", isRotated: false } },
-	render: () => <StoryApp path={APPROVALS} />,
+	render: () => <StoryApp path={`/${storyWorkspace.slug}/home`} />,
 	play: async ({ userEvent }) => {
-		await screen.findByRole("main");
-		await userEvent.keyboard(SHORTCUT);
+		const home = await screen.findByRole("region", { name: "Home" });
+		await userEvent.click(within(home).getByRole("button", { name: "Search" }));
 		const dialog = await openedDialog();
+		// Its layout's size, as it is scaled up to full size while it opens.
+		await expect(dialog.offsetWidth).toBe(window.innerWidth);
+		await expect(dialog.offsetHeight).toBe(window.innerHeight);
+		// The keyboard leaves less of the screen: it ends there, from the top.
+		document.documentElement.style.setProperty("--visible-height", "500px");
+		await waitFor(() => expect(dialog.offsetHeight).toBe(500));
+		await expect(dialog.offsetTop).toBe(0);
+		await expect(within(dialog).getByRole("option", { name: ASK })).toBeVisible();
 		await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
 		await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull());
+	},
+});
+
+/** On a phone, opened from the tabs, which typing puts away, focus goes back to Home's Search. */
+export const BackOnAPhone = meta.story({
+	globals: { viewport: { value: "iphone12", isRotated: false } },
+	render: () => <StoryApp path={`/${storyWorkspace.slug}/home`} />,
+	play: async ({ userEvent }) => {
+		const home = await screen.findByRole("region", { name: "Home" });
+		within(screen.getByRole("navigation", { name: "Tabs" }))
+			.getByRole("link", { name: "Home" })
+			.focus();
+		await userEvent.keyboard(SHORTCUT);
+		await openedDialog();
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(within(home).getByRole("button", { name: "Search" })).toHaveFocus());
+	},
+});
+
+/** On a phone turned on its side, it fills the screen too. */
+export const OnATurnedPhone = meta.story({
+	globals: { viewport: { value: "phoneOnItsSide", isRotated: false } },
+	render: () => <StoryApp path={`/${storyWorkspace.slug}/home`} />,
+	play: async ({ userEvent }) => {
+		const home = await screen.findByRole("region", { name: "Home" });
+		await userEvent.click(within(home).getByRole("button", { name: "Search" }));
+		const dialog = await openedDialog();
+		await expect(dialog.offsetWidth).toBe(window.innerWidth);
+	},
+});
+
+/**
+ * Wide enough for the dialog, as a tablet or a phone on its side is, with a
+ * keyboard leaving little of the screen, it ends above the keyboard, and
+ * scrolls to asking.
+ */
+export const AboveTheKeyboard = meta.story({
+	render: () => <StoryApp path={APPROVALS} />,
+	play: async ({ canvas, userEvent }) => {
+		const { dialog, box } = await openFromTheSidebar(canvas, userEvent);
+		document.documentElement.style.setProperty("--visible-height", "145px");
+		await userEvent.type(box, QUESTION);
+		await waitFor(() =>
+			expect(within(dialog).getByRole("status")).toHaveTextContent("Nothing matches"),
+		);
+		await expect(dialog.offsetTop + dialog.offsetHeight).toBeLessThanOrEqual(145);
+		await expect(dialog.scrollHeight).toBeGreaterThan(dialog.clientHeight);
+	},
+});
+
+/**
+ * Wide enough for the dialog, with a keyboard leaving even less, the results
+ * keep a row, which the dialog scrolls to.
+ */
+export const ResultsAboveTheKeyboard = meta.story({
+	parameters: {
+		a11y: {
+			config: {
+				rules: [
+					// The preview's own, which a story's rules replace: Frimousse numbers its grid from 0.
+					{
+						id: "aria-valid-attr-value",
+						selector: "*:not([frimousse-row]):not([frimousse-emoji])",
+					},
+					// Results that scroll are reached from the box, whose arrow keys scroll the one they
+					// highlight into view. axe asks the region itself to take focus, which no part of a
+					// listbox but its options may.
+					{ id: "scrollable-region-focusable", enabled: false },
+				],
+			},
+		},
+	},
+	render: () => <StoryApp path={APPROVALS} />,
+	play: async ({ canvas, userEvent }) => {
+		const { dialog, box } = await openFromTheSidebar(canvas, userEvent);
+		document.documentElement.style.setProperty("--visible-height", "120px");
+		await userEvent.type(box, "launch");
+		await within(dialog).findByRole("option", { name: /^Launch plan for Q1/ });
+		// The results, which scroll on their own, come first in the list, before asking.
+		const results = within(dialog).getByRole("listbox").firstElementChild;
+		await expect(results?.clientHeight).toBeGreaterThanOrEqual(44);
+	},
+});
+
+/** With a bot open, the rail's Search opens it, and closing gives focus back to it. */
+export const FromTheRail = meta.story({
+	render: () => <StoryApp path={chatPath(growthDesk)} />,
+	play: async ({ canvas, userEvent }) => {
+		await canvas.findByRole("navigation", { name: "Projects and bots" });
+		const search = canvas.getByRole("button", { name: "Search" });
+		await userEvent.click(search);
+		await openedDialog();
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull());
+		await expect(search).toHaveFocus();
+	},
+});
+
+/**
+ * Opened from the rail of a sidebar peeking while put away, which is put away
+ * again by the time search closes, focus goes to the Search beside Show sidebar.
+ */
+export const BackFromAPeek = meta.story({
+	render: () => <StoryApp path={chatPath(growthDesk)} />,
+	beforeEach: putTheSidebarAway,
+	play: async ({ canvas, userEvent }) => {
+		const { rail, corner } = await openFromAPeekingRail(canvas, userEvent);
+		await waitFor(() => expect(rail.closest("[inert]")).not.toBeNull());
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(corner).toHaveFocus());
+	},
+});
+
+/** So it does when search closes while the rail is still going. */
+export const BackFromAPeekAtOnce = meta.story({
+	render: () => <StoryApp path={chatPath(growthDesk)} />,
+	beforeEach: putTheSidebarAway,
+	play: async ({ canvas, userEvent }) => {
+		const { rail, corner } = await openFromAPeekingRail(canvas, userEvent);
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(rail.closest("[inert]")).not.toBeNull());
+		await expect(corner).toHaveFocus();
+	},
+});
+
+/** So does New bot, started from there, once it closes. */
+export const NewBotFromAPeek = meta.story({
+	render: () => <StoryApp path={chatPath(growthDesk)} />,
+	beforeEach: putTheSidebarAway,
+	play: async ({ canvas, userEvent }) => {
+		const { dialog, rail, corner } = await openFromAPeekingRail(canvas, userEvent);
+		await waitFor(() => expect(rail.closest("[inert]")).not.toBeNull());
+		await userEvent.click(within(dialog).getByRole("option", { name: /^New bot/ }));
+		const newBot = await screen.findByRole("dialog", { name: "New bot" });
+		await waitFor(() => expect(newBot).toBeVisible());
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(screen.queryByRole("dialog", { name: "New bot" })).toBeNull());
+		await waitFor(() => expect(corner).toHaveFocus());
+	},
+});
+
+/** Puts the sidebar away, as the member last left it. */
+function putTheSidebarAway() {
+	localStorage.setItem(SIDEBAR_HIDDEN_KEY, "true");
+	return () => localStorage.removeItem(SIDEBAR_HIDDEN_KEY);
+}
+
+/**
+ * Peeks the put-away sidebar, opens search from its rail, and leaves the rail
+ * to be put away again; gives the dialog, the rail's Search, and the Search
+ * beside Show sidebar.
+ */
+async function openFromAPeekingRail(
+	canvas: ReturnType<typeof within>,
+	userEvent: {
+		click: (element: Element) => Promise<void>;
+		hover: (element: Element) => Promise<void>;
+	},
+) {
+	const show = await canvas.findByRole("button", { name: "Show sidebar" });
+	const shown = (): HTMLElement[] =>
+		canvas
+			.getAllByRole("button", { name: "Search" })
+			.filter((button: HTMLElement) => !button.closest("[inert]"));
+	const [corner] = shown();
+	await userEvent.hover(show);
+	await waitFor(() => expect(shown()).toHaveLength(2));
+	const rail = shown().find((button) => button !== corner);
+	if (!corner || !rail) throw new Error("No Search beside Show sidebar, or on the peeking rail");
+	await userEvent.click(rail);
+	const dialog = await openedDialog();
+	await userEvent.hover(dialog);
+	return { dialog, rail, corner };
+}
+
+/** With the sidebar put away beside a chat, Search sits beside Show sidebar. */
+export const BesideShowSidebar = meta.story({
+	render: () => <StoryApp path={chatPath(growthDesk)} />,
+	beforeEach: putTheSidebarAway,
+	play: async ({ canvas, userEvent }) => {
+		await canvas.findByRole("button", { name: "Show sidebar" });
+		// The put-away sidebar's own Search is inert until it comes back.
+		const shown = canvas
+			.getAllByRole("button", { name: "Search" })
+			.filter((button) => !button.closest("[inert]"));
+		await expect(shown).toHaveLength(1);
+		for (const search of shown) await userEvent.click(search);
+		await openedDialog();
 	},
 });
 

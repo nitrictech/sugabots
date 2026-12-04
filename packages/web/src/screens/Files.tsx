@@ -168,7 +168,8 @@ export function FileBreadcrumb({ owner }: { owner: ResourceOwner }) {
 			aria-label="Breadcrumb"
 			className={cn(
 				"hidden min-w-0 max-w-2/5 items-center gap-1.5 md:flex",
-				sidebarHidden && "ml-8",
+				// Clear of the buttons that bring the sidebar back and open search, as other headers are.
+				sidebarHidden && "ml-20",
 			)}
 		>
 			<OwnerPageCrumb owner={owner} page="files" pageLinkClassName="ms-1.5" />

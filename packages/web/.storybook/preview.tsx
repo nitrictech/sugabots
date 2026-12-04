@@ -121,6 +121,12 @@ export default definePreview({
 					styles: { width: "1440px", height: "900px" },
 					type: "desktop",
 				},
+				// Turned, as tests don't, a phone is wider than the devices above, and still has the phone layout.
+				phoneOnItsSide: {
+					name: "Phone on its side",
+					styles: { width: "667px", height: "375px" },
+					type: "mobile",
+				},
 			},
 		},
 		a11y: {
