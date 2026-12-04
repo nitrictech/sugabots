@@ -9,6 +9,7 @@ import {
 import { readFileNameChanged, suggestionsFromAttributes } from "@sugabots/contracts/live-document";
 import { textWithoutSuggestions } from "@sugabots/contracts/live-document-text";
 import { useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
 import { FileType, MessageSquare, Presentation, Printer } from "lucide-react";
 import {
@@ -32,6 +33,7 @@ import {
 	fileKey,
 	filesKey,
 } from "@/lib/files.ts";
+import { takeFileImport } from "@/lib/pending-file-import.ts";
 import {
 	ownerName,
 	type ResourceOwner,
@@ -44,7 +46,8 @@ import { Button } from "@/ui/button.tsx";
 import { useToastActions } from "@/ui/toast.tsx";
 import { useFileDraftSubmissions } from "./edit-submissions.ts";
 import { FileChatPanel, MIN_FILE_CHAT_WIDTH_PX, useFileChatTypers } from "./FileChatPanel.tsx";
-import { type Deletion, FileStageView, type OfficeFile } from "./Files.tsx";
+import type { ExportOption } from "./FileExport.tsx";
+import { type Deletion, FileStageView } from "./Files.tsx";
 import type { FileChatPoint } from "./file-requests.ts";
 import { LiveDeck } from "./LiveDeck.tsx";
 import { LiveDocument } from "./LiveDocument.tsx";
@@ -87,7 +90,9 @@ const FILE_PANE_GAP_PX = 8;
 export function LiveFileStage(props: LiveFileStageProps) {
 	const authorName = useWorkspaceSuggestionNames();
 	const { add } = useToastActions();
-	const { title } = props.file;
+	const { id, title } = props.file;
+	const router = useRouter();
+	const takeImportSource = useCallback(() => takeFileImport(router, id), [router, id]);
 	const joined = useJoinedDocument(props.file, props.as.id, ({ blob, extension }) => {
 		add({
 			title: "Your latest edits couldn’t be saved",
@@ -134,7 +139,7 @@ export function LiveFileStage(props: LiveFileStageProps) {
 	}, [provider, queries, props.file.id, projectId]);
 	return (
 		<SuggestionAuthorName value={authorName}>
-			<LiveFileStageView {...props} joined={joined} />
+			<LiveFileStageView {...props} joined={joined} takeImportSource={takeImportSource} />
 		</SuggestionAuthorName>
 	);
 }
@@ -160,9 +165,12 @@ export function LiveFileStageView({
 	deletion,
 	onRename,
 	joined,
+	takeImportSource,
 }: LiveFileStageProps & {
 	/** The file's live document as this tab has joined it; nothing until it has begun to. */
 	joined: JoinedDocument | undefined;
+	/** Takes, once, the file picked on the Files page to import into this one, when there is one. */
+	takeImportSource?: () => File | undefined;
 }) {
 	const { add, close } = useToastActions();
 	useEffect(() => () => close(fileSizeToastId(file.id)), [close, file.id]);
@@ -268,6 +276,21 @@ export function LiveFileStageView({
 		(importer: FileImport | undefined) => setImportFile(() => importer),
 		[],
 	);
+	useEffect(() => {
+		if (!joined) return;
+		if (joined.readOnly || joined.state === "refused" || joined.state === "tooLarge") {
+			const source = takeImportSource?.();
+			if (source)
+				add({
+					title: "The new file was kept",
+					description: `Could not import “${source.name}” because the editor is unavailable.`,
+				});
+			return;
+		}
+		if (joined.state !== "open" || !importFile) return;
+		const source = takeImportSource?.();
+		if (source) void importFile(source);
+	}, [add, importFile, joined, takeImportSource]);
 	const [present, setPresent] = useState<Present>();
 	const onPresent = useCallback(
 		(presenter: Present | undefined) => setPresent(() => presenter),
@@ -414,10 +437,7 @@ export function LiveFileStageView({
 				status: <span ref={setStatusSlot} className="max-md:hidden" />,
 				// A recovering editor still holds the edits the server refused.
 				readForExport: live.state === "open" ? readForExport : undefined,
-				officeFile: OFFICE_FILES[file.kind](
-					file.id,
-					live.state === "open" ? importFile : undefined,
-				),
+				officeExports: OFFICE_EXPORTS[file.kind](file.id),
 				present,
 			}}
 		/>
@@ -460,37 +480,23 @@ const pdfExport = (fileId: string) => ({
 	onSave: () => downloadPdf(fileId),
 });
 
-/** Each kind's office file, saved as and imported from, for the file `fileId`. */
-const OFFICE_FILES: Record<
-	LiveFileKind,
-	(fileId: string, onImport: FileImport | undefined) => OfficeFile
-> = {
-	markdown: (fileId, onImport) => ({
-		exports: [
-			{
-				label: "Word",
-				description: "Editable .docx document",
-				Icon: FileType,
-				onSave: () => downloadWord(fileId),
-			},
-			pdfExport(fileId),
-		],
-		importLabel: "Import from Word (.docx)",
-		accept: ".docx",
-		onImport,
-	}),
-	slides: (fileId, onImport) => ({
-		exports: [
-			{
-				label: "PowerPoint",
-				description: "Editable .pptx presentation",
-				Icon: Presentation,
-				onSave: () => downloadPowerPoint(fileId),
-			},
-			pdfExport(fileId),
-		],
-		importLabel: "Import from PowerPoint (.pptx)",
-		accept: ".pptx",
-		onImport,
-	}),
+const OFFICE_EXPORTS: Record<LiveFileKind, (fileId: string) => readonly ExportOption[]> = {
+	markdown: (fileId) => [
+		{
+			label: "Word",
+			description: "Editable .docx document",
+			Icon: FileType,
+			onSave: () => downloadWord(fileId),
+		},
+		pdfExport(fileId),
+	],
+	slides: (fileId) => [
+		{
+			label: "PowerPoint",
+			description: "Editable .pptx presentation",
+			Icon: Presentation,
+			onSave: () => downloadPowerPoint(fileId),
+		},
+		pdfExport(fileId),
+	],
 };

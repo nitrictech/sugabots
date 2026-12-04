@@ -164,7 +164,7 @@ export const List = meta.story({
 			owner={{ project: revenue }}
 			files={[deck, plan, brief, dashboard]}
 			now={now}
-			newFile={<NewFile create={createFile} />}
+			newFile={<NewFile create={createFile} importFile={fn()} />}
 		/>
 	),
 	play: async ({ canvas, userEvent }) => {
@@ -359,7 +359,7 @@ const GROWTH_DESKS = { name: "Suggestion from Growth Desk" };
  * place of its content, how the member's changes land beside Export, whether
  * what is typed is saved after its title (here never, as the story's copy is
  * sent nowhere), and a bot's suggestion to accept or undo in the editor or chat.
- * File actions offer Word import. Export offers Word, PDF and Markdown.
+ * Export offers Word, PDF and Markdown.
  */
 export const DocumentEditedLive = meta.story({
 	render: () => <EditedLive />,
@@ -372,9 +372,8 @@ export const DocumentEditedLive = meta.story({
 		await expect(within(listed).getByRole("group", GROWTH_DESKS)).toBeVisible();
 		for (const card of canvas.getAllByRole("group", GROWTH_DESKS)) await expect(card).toBeVisible();
 		await userEvent.click(canvas.getByRole("button", { name: "File actions" }));
-		await waitFor(() =>
-			expect(screen.getByRole("menuitem", { name: "Import from Word (.docx)" })).toBeVisible(),
-		);
+		const actions = await screen.findByRole("menu", { name: "File actions" });
+		await expect(within(actions).queryByRole("menuitem", { name: /^Import/ })).toBeNull();
 		await userEvent.keyboard("{Escape}");
 		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 		canvas.getByRole("button", { name: "Export" }).focus();
@@ -585,7 +584,7 @@ function DeckEditedLiveStage({
 }
 
 /**
- * File actions offer PowerPoint import. Export offers PowerPoint,
+ * Export offers PowerPoint,
  * PDF and HTML, and Present opens the deck at the selected slide.
  */
 export const DeckEditedLive = meta.story({
@@ -596,14 +595,7 @@ export const DeckEditedLive = meta.story({
 	play: async ({ canvas, userEvent }) => {
 		const slides = await canvas.findByRole("navigation", { name: "Slides" });
 		await expect(within(slides).getByRole("button", { name: /^Slide 1:/ })).toBeVisible();
-		await userEvent.click(canvas.getByRole("button", { name: "File actions" }));
-		await waitFor(() =>
-			expect(
-				screen.getByRole("menuitem", { name: "Import from PowerPoint (.pptx)" }),
-			).toBeVisible(),
-		);
-		await userEvent.keyboard("{Escape}");
-		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+		await expect(canvas.queryByRole("button", { name: "File actions" })).toBeNull();
 		await userEvent.click(canvas.getByRole("button", { name: "Export" }));
 		await waitFor(() =>
 			expect(screen.getByRole("menuitem", { name: /^PowerPoint/ })).toBeVisible(),

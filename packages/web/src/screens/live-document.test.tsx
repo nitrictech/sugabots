@@ -20,7 +20,14 @@ import {
 import { listedChat, testMember } from "@sugabots/contracts/testing";
 import { userText } from "@sugabots/errors";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryHistory, type RouterHistory } from "@tanstack/react-router";
+import {
+	createMemoryHistory,
+	createRootRoute,
+	createRoute,
+	createRouter,
+	type RouterHistory,
+	RouterProvider,
+} from "@tanstack/react-router";
 import {
 	act,
 	fireEvent,
@@ -49,8 +56,10 @@ import { client } from "@/api.ts";
 import { FakeRequest, stubAttachmentUploads } from "@/lib/attachment-upload.test-support.ts";
 import { projectChatsKey } from "@/lib/chats.ts";
 import { fileKey, filesKey } from "@/lib/files.ts";
+import * as powerPointImport from "@/lib/powerpoint-import.ts";
 import { InRoute } from "@/lib/route.test-support.tsx";
 import { SessionContext } from "@/lib/session.ts";
+import * as wordImport from "@/lib/word-import.ts";
 import { growthDesk } from "@/shell/story-fixtures.test-support.ts";
 import {
 	storyChatFor,
@@ -58,14 +67,16 @@ import {
 	storyMessage,
 	storyWorkspace,
 } from "@/story-app.test-support.tsx";
+import { ToastProvider } from "@/ui/toast.tsx";
 import { TooltipProvider } from "@/ui/tooltip.tsx";
-import { FileStage } from "./Files.tsx";
+import { FileStage, FilesPage } from "./Files.tsx";
 import type { FileChatPoint } from "./file-requests.ts";
 import { LiveDeck } from "./LiveDeck.tsx";
 import { LiveDocument } from "./LiveDocument.tsx";
 import { LiveFileStage } from "./LiveFileStage.tsx";
 import { type Editing, type FileImport, useJoinedDocument } from "./live-editor.tsx";
 import { type AskedBot, useAskedBot } from "./live-editor-overlays.tsx";
+import { powerPointImportTestFile } from "./powerpoint-import-test-file.test-support.ts";
 import { LINKED_IMAGE_LINK, wordImportTestFile } from "./word-import-test-file.test-support.ts";
 
 const { api, origin } = await vi.hoisted(async () => {
@@ -95,6 +106,8 @@ vi.mock("mammoth", async () => {
 	const browserBuild = createRequire(import.meta.url)("mammoth/mammoth.browser.js");
 	return { ...browserBuild, default: browserBuild };
 });
+
+vi.mock("pptxtojson", () => import("pptxtojson/dist/index.js"));
 
 const FILE_ID = "0199a3a0-0000-7000-8000-000000000002";
 /** A document the stand-in API keeps no image for, as when it can't be reached (see the stand-in). */
@@ -2442,6 +2455,118 @@ describe("links in the document", () => {
 
 		await asksBefore(PLAN);
 	});
+});
+
+describe("importing from Files", () => {
+	it.each([
+		{
+			kind: "markdown",
+			fileId: "0199a3a0-0000-7000-8000-00000000000a",
+			pick: async () =>
+				new File([await (await wordImportTestFile()).arrayBuffer()], "Launch notes.docx"),
+			title: "Launch notes",
+			imported: "Word import test",
+			watchImport: () => vi.spyOn(wordImport, "importWordFile"),
+		},
+		{
+			kind: "slides",
+			fileId: "0199a3a0-0000-7000-8000-0000000000d6",
+			pick: async () => new File([await powerPointImportTestFile()], "Sales.review.PPTX"),
+			title: "Sales.review",
+			imported: "Quarterly review",
+			watchImport: () => vi.spyOn(powerPointImport, "importPowerPointFile"),
+		},
+	] as const)(
+		"creates a $kind file and imports into it once",
+		async ({ kind, fileId, pick, title, imported, watchImport }) => {
+			const source = await pick();
+			const importedFile = watchImport();
+			const at = "2026-09-18T08:00:00.000Z";
+			let created: WrittenFile | undefined;
+			const createFile = vi.spyOn(client.api.files, "create").mockImplementation(({ payload }) => {
+				created = {
+					id: fileId,
+					kind: payload.kind,
+					chatId: null,
+					version: 1,
+					createdBy: null,
+					title: "Untitled",
+					content: "",
+					createdAt: at,
+					updatedAt: at,
+					shownVersion: { number: 1, author: null, createdAt: at },
+				};
+				return Effect.succeed({ fileId });
+			});
+			vi.spyOn(client.api.files, "rename").mockImplementation(({ params, payload }) => {
+				if (created && created.id === params.fileId) created = { ...created, title: payload.title };
+				return Effect.void;
+			});
+			vi.spyOn(client.api.files, "listInProject").mockImplementation(() =>
+				Effect.succeed(created ? [created] : []),
+			);
+			vi.spyOn(client.api.files, "get").mockImplementation(({ params }) =>
+				created?.id === params.fileId
+					? Effect.succeed(created)
+					: Effect.die(new Error(`Unexpected file ${params.fileId}`)),
+			);
+			vi.spyOn(client.api.files, "versions").mockImplementation(() =>
+				Effect.succeed(created ? [created.shownVersion] : []),
+			);
+			vi.spyOn(client.api.workspaces, "list").mockReturnValue(Effect.succeed([]));
+
+			const owner = { bot: growthDesk };
+			const directory = `/test/bots/${growthDesk.handle}/files`;
+			const history = createMemoryHistory({ initialEntries: [directory] });
+			const root = createRootRoute();
+			const workspace = createRoute({ getParentRoute: () => root, path: "/$workspace" });
+			const list = createRoute({
+				getParentRoute: () => workspace,
+				path: "/bots/$bot/files",
+				component: () => <FilesPage owner={owner} />,
+			});
+			const file = createRoute({
+				getParentRoute: () => workspace,
+				path: "/bots/$bot/files/$file",
+				component: () => <FilesPage owner={owner} selectedId={file.useParams().file} />,
+			});
+			const router = createRouter({
+				routeTree: root.addChildren([workspace.addChildren([list, file])]),
+				history,
+			});
+			const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+			render(
+				<QueryClientProvider client={queries}>
+					<TooltipProvider>
+						<ToastProvider>
+							<SessionContext
+								value={{ member: storyMember, error: undefined, refresh: async () => {} }}
+							>
+								<RouterProvider router={router} />
+							</SessionContext>
+						</ToastProvider>
+					</TooltipProvider>
+				</QueryClientProvider>,
+			);
+			fireEvent.click(await screen.findByRole("button", { name: "Import" }));
+			fireEvent.change(screen.getByLabelText("Word or PowerPoint file"), {
+				target: { files: [source] },
+			});
+
+			const text = await screen.findByRole("textbox", { name: title });
+			await waitFor(() => expect(text.textContent).toContain(imported));
+			expect(createFile.mock.calls).toEqual([
+				[{ params: { projectId: growthDesk.defaultProjectId }, payload: { kind } }],
+			]);
+			expect(history.location.pathname).toBe(`${directory}/${fileId}`);
+
+			await act(() => history.back());
+			await screen.findByRole("button", { name: "Import" });
+			await act(() => history.forward());
+			await screen.findByRole("textbox", { name: title });
+			expect(importedFile.mock.calls.map(([, file]) => file)).toEqual([source]);
+		},
+	);
 });
 
 describe("importing a Word file", () => {

@@ -83,10 +83,10 @@ export function useDeleteFile() {
 	});
 }
 
-export function useRenameFile(fileId: string) {
+export function useRenameFile() {
 	const queries = useQueryClient();
 	return useMutation({
-		mutationFn: (title: string) =>
+		mutationFn: ({ fileId, title }: { fileId: string; title: string }) =>
 			Effect.runPromise(client.api.files.rename({ params: { fileId }, payload: { title } })),
 		onSuccess: () => queries.invalidateQueries({ queryKey: ["files"] }),
 	});
