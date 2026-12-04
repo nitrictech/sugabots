@@ -13,7 +13,10 @@ export function useChatResolved(
 	details: ChatDetails | undefined,
 	mayResolve: boolean,
 ): { resolved: ResolvedToggle | undefined; failed: boolean } {
-	const setResolved = useSetResolved(chatId);
+	const setResolved = useSetResolved(
+		chatId,
+		details?.automationRun ? (details.chat.projectId ?? undefined) : undefined,
+	);
 	const resolvedAt =
 		details?.chat.kind === "project_chat"
 			? details.chat.resolvedAt

@@ -1,5 +1,8 @@
 import { ActionForbidden } from "@sugabots/contracts/errors/proofs";
+import { eq } from "drizzle-orm";
 import { Effect } from "effect";
+import { query } from "../database/database.ts";
+import { automationRun } from "../database/schema.ts";
 import {
 	type MemberPlace,
 	mayInProjectAs,
@@ -7,6 +10,7 @@ import {
 	type ProjectFacts,
 	type ReachedAs,
 } from "./facts.ts";
+import { changesIn } from "./project-permissions.ts";
 import { defineProof, type Proof } from "./proof.ts";
 import type { ReachesChat } from "./reaches-chat.ts";
 import type { ReachesFile } from "./reaches-file.ts";
@@ -48,3 +52,34 @@ export const proveCanManageChats = <P, X>(
 	});
 	return Effect.succeed(proof);
 };
+
+/** P can resolve or reopen C. Resolving a run's chat requires a member's authority. */
+export interface CanResolveChat<P, C> extends Proof<"CanResolveChat", [P, C]> {}
+
+const CanResolveChatProof = defineProof("CanResolveChat");
+
+export const proveCanResolveChat = <P, C>(reach: ReachesChat<P, C>) =>
+	Effect.gen(function* () {
+		if (!changesIn(reach.as, reach.project)) {
+			return yield* new ActionForbidden({ proof: "CanResolveChat" });
+		}
+		const principal = reach.principal.value;
+		if (
+			principal._tag === "AutomationRun" ||
+			(principal._tag === "BotForAsker" && principal.askedByAutomation)
+		) {
+			const [run] = yield* query((db) =>
+				db
+					.select({ id: automationRun.id })
+					.from(automationRun)
+					.where(eq(automationRun.chatId, reach.chat.value))
+					.limit(1),
+			);
+			if (run) return yield* new ActionForbidden({ proof: "CanResolveChat" });
+		}
+		const proof: CanResolveChat<P, C> = CanResolveChatProof.prove(
+			[reach.principal, reach.chat],
+			{},
+		);
+		return proof;
+	});

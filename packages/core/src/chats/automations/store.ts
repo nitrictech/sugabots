@@ -144,11 +144,14 @@ export interface Interface {
 	 */
 	readonly resumeAfterFailures: (automationId: string) => Effect.Effect<boolean>;
 	/**
-	 * Marks the run whose chat is `chatId` resolved, or reopens it, and
-	 * announces it to the chat and its automation's feed when that changed it.
-	 * Any other chat is left as it is.
+	 * Marks the run's `chat` resolved, or reopens it, and announces it to the
+	 * chat and its project's runs when that changed it. Any other chat is left
+	 * as it is.
 	 */
-	readonly setResolved: (chatId: string, resolved: boolean) => Effect.Effect<void>;
+	readonly setResolved: (
+		chat: Pick<schema.PlacedChatRow, "id" | "projectId">,
+		resolved: boolean,
+	) => Effect.Effect<void>;
 }
 
 export class Service extends Context.Service<Service, Interface>()(
@@ -206,7 +209,7 @@ export const make = Effect.gen(function* () {
 		});
 
 	return Service.of({
-		setResolved: (chatId, resolved) =>
+		setResolved: (chat, resolved) =>
 			operation(
 				"setResolved",
 				transaction(
@@ -217,7 +220,7 @@ export const make = Effect.gen(function* () {
 								.set({ resolvedAt: resolved ? sql`now()` : null })
 								.where(
 									and(
-										eq(automationRun.chatId, chatId),
+										eq(automationRun.chatId, chat.id),
 										resolved
 											? isNull(automationRun.resolvedAt)
 											: isNotNull(automationRun.resolvedAt),
@@ -229,8 +232,8 @@ export const make = Effect.gen(function* () {
 						yield* emit([
 							ChatEvent.ChatResolvedChanged({
 								workspaceId: changed.workspaceId,
-								chatId,
-								...(yield* listingOf(changed)),
+								chatId: chat.id,
+								...(chat.projectId ? { runProjectId: chat.projectId } : {}),
 							}),
 						]);
 					}),

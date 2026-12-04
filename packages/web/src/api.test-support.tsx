@@ -5,12 +5,12 @@ import {
 	botParticipantOf,
 	type ChatDetails,
 	type CurrentUser,
+	type ListedRun,
 	type ModelProvider,
 	type Project,
 	type ProjectChat,
 	type ProjectPermissions,
 	type ResourcePermissions,
-	type Run,
 	type StreamEvent,
 	type SystemBot,
 	type WorkspaceRole,
@@ -569,12 +569,12 @@ export function apiAnswers({ role = "admin" }: { role?: WorkspaceRole } = {}): v
 }
 
 /** Answers reads of a project's runs from `runs`, its open runs and its resolved ones apart, as the API lists them. */
-export function serveProjectRuns(runs: readonly Run[]): void {
+export function serveProjectRuns(runs: readonly ListedRun[]): void {
 	client.api.automations.projectRuns.mockImplementation(
 		({ query }: { query: { resolution?: "open" | "resolved" } }) =>
 			Effect.succeed({
 				items: runs.filter(
-					(run) => (run.resolvedAt === null) === (query.resolution !== "resolved"),
+					(run) => !query.resolution || (run.resolvedAt === null) === (query.resolution === "open"),
 				),
 				nextCursor: null,
 			}),

@@ -510,6 +510,13 @@ export const automationListItemSchema = Schema.Union([
 ]);
 
 export const runPageQuerySchema = Schema.Struct({
+	/**
+	 * The `nextCursor` of the page before, read with the same `resolution`.
+	 * Any other cursor, such as one from before runs were ordered by when they
+	 * last moved, is refused as `InvalidCursor`: start again from the first
+	 * page. A run that moves while the pages are read may be skipped until
+	 * the first page is read again.
+	 */
 	cursor: Schema.optional(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200))),
 	/** Only the runs whose chats are open, or only those resolved; both when left out. */
 	resolution: Schema.optional(Schema.Literals(["open", "resolved"])),
@@ -521,8 +528,14 @@ export const runPageQuerySchema = Schema.Struct({
 });
 export type RunPageQuery = typeof runPageQuerySchema.Type;
 
+const listedRunSchema = Schema.Struct({
+	...runSchema.fields,
+	lastMovedAt: isoTimestampSchema,
+});
+export type ListedRun = typeof listedRunSchema.Type;
+
 export const runPageSchema = Schema.Struct({
-	items: Schema.mutable(Schema.Array(runSchema)),
+	items: Schema.mutable(Schema.Array(listedRunSchema)),
 	nextCursor: Schema.NullOr(Schema.String),
 });
 export type RunPage = typeof runPageSchema.Type;

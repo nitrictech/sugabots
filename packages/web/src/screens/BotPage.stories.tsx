@@ -596,7 +596,7 @@ export const RunOpenedFromNotification = meta.story({
 				id: "b2",
 				chatId,
 				by: growthDesk,
-				text: "I started on the overnight mail but couldn't sign in to Gmail.",
+				text: "I started on the overnight mail but couldn't read it.",
 				at,
 			}),
 			status: "failed",

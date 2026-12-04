@@ -1,4 +1,4 @@
-import type { ChatStatus, ListedChat, Participant, Run, RunMark } from "@sugabots/contracts";
+import type { ChatStatus, ListedChat, ListedRun, Participant, RunMark } from "@sugabots/contracts";
 import { cn } from "cn";
 import {
 	Check,
@@ -82,7 +82,7 @@ export function OwnerWork({
 			.map((row) => ({ kind: "chat" as const, row, at: lastMovedAt(row) })),
 		...matchingRuns
 			.filter((run) => run.resolvedAt !== null)
-			.map((run) => ({ kind: "run" as const, run, at: Date.parse(runEndedAt(run)) })),
+			.map((run) => ({ kind: "run" as const, run, at: Date.parse(run.lastMovedAt) })),
 	].toSorted((a, b) => b.at - a.at);
 	const nothing =
 		!work.chatsFailed &&
@@ -163,8 +163,9 @@ export function OwnerWork({
 								</li>
 							) : (
 								<li key={item.run.id}>
-									<ResolvedRunEntry
+									<RunEntry
 										run={item.run}
+										mark={work.runMarks.get(item.run.chatId)}
 										owner={owner}
 										selected={item.run.chatId === selectedChatId}
 									/>
@@ -296,12 +297,7 @@ export function useOwnerWork(owner: ResourceOwner): OwnerWorkList {
 /** A resolved chat or run, as the Resolved fold lists them together, by when each last moved. */
 type ResolvedItem =
 	| { kind: "chat"; row: ListedChat; at: number }
-	| { kind: "run"; run: Run; at: number };
-
-/** When a run ended, or how far it got before it was resolved. */
-function runEndedAt(run: Run): string {
-	return run.finishedAt ?? run.startedAt ?? run.acceptedAt;
-}
+	| { kind: "run"; run: ListedRun; at: number };
 
 /** What `useOwnerWork` reads for a bot or a project. */
 type OwnerWorkList = {
@@ -310,7 +306,7 @@ type OwnerWorkList = {
 	chatsPending: boolean;
 	chatsFailed: boolean;
 	/** Its open runs, the latest to move first, then its latest resolved ones. */
-	runs: Run[];
+	runs: ListedRun[];
 	/** How the runs members wrote in stand for the viewer, by the run's chat; see `ProjectChatList.runs`. */
 	runMarks: ReadonlyMap<string, RunMark>;
 	runsPending: boolean;
@@ -526,13 +522,10 @@ function ResolvedEntry({
 }
 
 /**
- * One run of the automations, on one line: its automation's name, bold
- * while its chat holds messages the viewer hasn't read, then when it
- * finished. A run waiting on the viewer says Needs you in the time's place,
- * as a chat does; one still going, or one that failed or was cancelled,
- * says so there; a done run is the usual case, and its section already says
- * these are runs. It opens the run's chat. Pointed at, Resolve takes the
- * time's place, for a member who may resolve it, as it does on a chat.
+ * A run links to its chat and offers the action that changes its resolution.
+ * Open, its name is bold while its chat holds messages the viewer hasn't
+ * read, and it says Needs you in the time's place while it waits on them, as
+ * a chat does; resolved, it is kept quiet.
  */
 function RunEntry({
 	run,
@@ -540,37 +533,53 @@ function RunEntry({
 	owner,
 	selected,
 }: {
-	run: Run;
+	run: ListedRun;
 	mark: RunMark | undefined;
 	owner: ResourceOwner;
 	selected: boolean;
 }) {
 	const hideSidebar = useHideSidebar();
-	const unread = (mark?.unreadMessages ?? 0) > 0;
-	const needsYou = mark !== undefined && (mark.needsApproval || mark.mentionsYou);
-	const setResolved = useSetResolved(run.chatId);
-	const mayResolve = resourcePermissions(owner).resolveChats;
+	const setResolved = useSetResolved(run.chatId, resourceProjectId(owner));
+	const mayChange = resourcePermissions(owner).resolveChats;
+	const resolved = run.resolvedAt !== null;
+	const unread = !resolved && (mark?.unreadMessages ?? 0) > 0;
+	const needsYou = !resolved && mark !== undefined && (mark.needsApproval || mark.mentionsYou);
 	const outcome = outcomeOf(run.state, run.posted);
-	const done = outcome === "posted" || outcome === "nothingToReport";
-	const at = runEndedAt(run);
-	const inTimesPlace = cn("shrink-0", mayResolve && HIDE_TIME_WHEN_ACTION_VISIBLE);
+	const showTime = resolved || outcome === "posted" || outcome === "nothingToReport";
+	// When it last moved, as a chat's row shows, which is what orders it.
+	const at = run.lastMovedAt;
+	const inTimesPlace = cn("shrink-0", mayChange && HIDE_TIME_WHEN_ACTION_VISIBLE);
+
 	return (
-		// The row is its link; Resolve sits over the link's end, as a button can't be inside a link.
 		<div className="group/chat relative">
 			<OwnerLink
 				owner={owner}
 				to={{ page: "chat", chatId: run.chatId }}
 				aria-current={selected ? "page" : undefined}
 				onDoubleClick={hideSidebar}
-				className={cn(
-					"focus-ring flex min-w-0 items-center justify-between gap-2 rounded-md px-2 py-2 transition-colors",
-					selected ? "bg-row-selected" : "group-hover/chat:bg-row-hover",
-				)}
+				className={
+					resolved
+						? cn(
+								sidebarRow({ selected, radius: "md" }),
+								!selected &&
+									"text-subtle-foreground hover:text-soft-foreground group-hover/chat:bg-row-hover group-hover/chat:text-soft-foreground",
+							)
+						: cn(
+								"focus-ring flex min-w-0 items-center justify-between gap-2 rounded-md px-2 py-2 transition-colors",
+								selected ? "bg-row-selected" : "group-hover/chat:bg-row-hover",
+							)
+				}
 			>
+				{resolved && (
+					<span aria-hidden className="flex shrink-0 opacity-70">
+						<Zap size={14} strokeWidth={1.75} />
+					</span>
+				)}
 				<span
 					className={cn(
-						"min-w-0 truncate text-sm leading-snug",
-						unread ? "font-semibold text-foreground" : "text-soft-foreground",
+						"min-w-0 truncate",
+						resolved ? "flex-1" : "text-sm leading-snug",
+						!resolved && (unread ? "font-semibold text-foreground" : "text-soft-foreground"),
 					)}
 				>
 					{run.automationName}
@@ -579,10 +588,14 @@ function RunEntry({
 					<span className={cn(inTimesPlace, "flex justify-end")}>
 						<NeedsYouLabel approval={mark?.needsApproval === true} />
 					</span>
-				) : done ? (
+				) : showTime ? (
 					<time
 						dateTime={at}
-						className={cn(inTimesPlace, "text-subtle-foreground text-xs tabular-nums")}
+						className={cn(
+							inTimesPlace,
+							"text-xs tabular-nums",
+							!resolved && "text-subtle-foreground",
+						)}
 					>
 						{formatListTime(new Date(at), new Date())}
 					</time>
@@ -590,86 +603,35 @@ function RunEntry({
 					<RunStatus outcome={outcome} className={inTimesPlace} />
 				)}
 			</OwnerLink>
-			{mayResolve && (
-				<Button
-					variant="ghost"
-					size="sm"
-					disabled={setResolved.isPending}
-					onClick={() => setResolved.mutate(true)}
-					aria-label={`Resolve: ${run.automationName}`}
-					className={cn(
-						"absolute top-1.5 right-0.5 h-6 gap-1 px-1.5 font-normal text-subtle-foreground text-xs",
-						SHOW_CHAT_ACTION,
-					)}
-				>
-					Resolve
-					<Check aria-hidden strokeWidth={2.25} className="size-3" />
-				</Button>
-			)}
-		</div>
-	);
-}
-
-/**
- * A resolved run, kept quiet as a resolved chat is: its automation's name and
- * when it ended, on one line. Pointed at, Reopen takes the time's place, for a
- * member who may reopen it.
- */
-function ResolvedRunEntry({
-	run,
-	owner,
-	selected,
-}: {
-	run: Run;
-	owner: ResourceOwner;
-	selected: boolean;
-}) {
-	const hideSidebar = useHideSidebar();
-	const setResolved = useSetResolved(run.chatId);
-	const mayReopen = resourcePermissions(owner).resolveChats;
-	const at = runEndedAt(run);
-	return (
-		<div className="group/chat relative">
-			<OwnerLink
-				owner={owner}
-				to={{ page: "chat", chatId: run.chatId }}
-				aria-current={selected ? "page" : undefined}
-				onDoubleClick={hideSidebar}
-				className={cn(
-					sidebarRow({ selected, radius: "md" }),
-					// Shaded while Reopen, over its end, is pointed at too.
-					!selected &&
-						"text-subtle-foreground hover:text-soft-foreground group-hover/chat:bg-row-hover group-hover/chat:text-soft-foreground",
-				)}
-			>
-				<span aria-hidden className="flex shrink-0 opacity-70">
-					<Zap size={14} strokeWidth={1.75} />
-				</span>
-				<span className="min-w-0 flex-1 truncate">{run.automationName}</span>
-				{/* Its place goes to Reopen while the row is pointed at. */}
-				<time
-					dateTime={at}
-					className={cn(
-						"shrink-0 text-xs tabular-nums",
-						mayReopen && HIDE_TIME_WHEN_ACTION_VISIBLE,
-					)}
-				>
-					{formatListTime(new Date(at), new Date())}
-				</time>
-			</OwnerLink>
-			{mayReopen && (
-				<IconButton
-					label={`Reopen: ${run.automationName}`}
-					disabled={setResolved.isPending}
-					onClick={() => setResolved.mutate(false)}
-					className={cn(
-						"absolute top-1 right-1 rounded-md text-subtle-foreground ",
-						SHOW_CHAT_ACTION,
-					)}
-				>
-					<RotateCcw aria-hidden strokeWidth={2} />
-				</IconButton>
-			)}
+			{mayChange &&
+				(resolved ? (
+					<IconButton
+						label={`Reopen: ${run.automationName}`}
+						disabled={setResolved.isPending}
+						onClick={() => setResolved.mutate(false)}
+						className={cn(
+							"absolute top-1 right-1 rounded-md text-subtle-foreground",
+							SHOW_CHAT_ACTION,
+						)}
+					>
+						<RotateCcw aria-hidden strokeWidth={2} />
+					</IconButton>
+				) : (
+					<Button
+						variant="ghost"
+						size="sm"
+						disabled={setResolved.isPending}
+						onClick={() => setResolved.mutate(true)}
+						aria-label={`Resolve: ${run.automationName}`}
+						className={cn(
+							"absolute top-1.5 right-0.5 h-6 gap-1 px-1.5 font-normal text-subtle-foreground text-xs",
+							SHOW_CHAT_ACTION,
+						)}
+					>
+						Resolve
+						<Check aria-hidden strokeWidth={2.25} className="size-3" />
+					</Button>
+				))}
 		</div>
 	);
 }

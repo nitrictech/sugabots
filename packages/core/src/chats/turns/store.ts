@@ -602,7 +602,10 @@ export const make = Effect.gen(function* () {
 	 * tells members why of its unfinished tool calls (see `TurnEndRequest`),
 	 * and announces it was interrupted.
 	 */
-	const stopShort = (locked: Effect.Success<ReturnType<typeof lockRunningTurn>>) =>
+	const stopShort = <P, T>(
+		runsTurn: RunsTurn<P, T>,
+		locked: Effect.Success<ReturnType<typeof lockRunningTurn>>,
+	) =>
 		Effect.gen(function* () {
 			const decided = transition(locked.state, TurnEvent.Cancel());
 			if (decided._tag !== "Next") return;
@@ -617,6 +620,10 @@ export const make = Effect.gen(function* () {
 			});
 			yield* emit([
 				ChatEvent.TurnInterrupted({
+					// Words kept move a run's chat among its project's runs, as a finished reply's do.
+					...(runsTurn.chatKind === "run" && draft.content
+						? { runProjectId: runsTurn.project }
+						: {}),
 					chatId: reply.chatId,
 					workspaceId: reply.workspaceId,
 					turnId: locked.id,
@@ -1259,6 +1266,9 @@ export const make = Effect.gen(function* () {
 						);
 						yield* emit([
 							ChatEvent.TurnCompleted({
+								...(runsTurn.chatKind === "run" && draft.content
+									? { runProjectId: runsTurn.project }
+									: {}),
 								chatId: reply.chatId,
 								workspaceId: reply.workspaceId,
 								turnId: locked.id,
@@ -1284,7 +1294,7 @@ export const make = Effect.gen(function* () {
 						const locked = yield* lockRunningTurn(runsTurn);
 						// A turn asked to end ends as it was asked, rather than failing or running again.
 						if (locked.state.endRequested) {
-							yield* stopShort(locked);
+							yield* stopShort(runsTurn, locked);
 							return false;
 						}
 						const decided = transition(locked.state, TurnEvent.Fail({ userMessage }));
@@ -1331,7 +1341,12 @@ export const make = Effect.gen(function* () {
 			),
 
 		cancel: (runsTurn) =>
-			operation("cancel", transaction(Effect.flatMap(lockRunningTurn(runsTurn), stopShort))),
+			operation(
+				"cancel",
+				transaction(
+					Effect.flatMap(lockRunningTurn(runsTurn), (locked) => stopShort(runsTurn, locked)),
+				),
+			),
 
 		endLost: (endsTurn, ending) =>
 			operation(

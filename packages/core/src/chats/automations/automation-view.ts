@@ -8,7 +8,7 @@ import { and, asc, desc, eq, isNotNull, isNull, type SQL, sql } from "drizzle-or
 import { Effect } from "effect";
 import { type Executor, query } from "../../database/database.ts";
 import { automation, automationRun, message, placedChat } from "../../database/schema.ts";
-import { earlierThan, encodeCursor, parseCursor } from "../cursor.ts";
+import { earlierThan, encodeCursor, InvalidCursor, parseCursor } from "../cursor.ts";
 import { toAutomation, triggersOf } from "./automation.ts";
 import { latestRunOf, listStatusColumns, resultPosted, toListStatus, toRun } from "./execution.ts";
 
@@ -89,7 +89,11 @@ const listedRows = (db: Executor, which: SQL | undefined) => {
  */
 const runsPage = (which: SQL, page: RunPageQuery) =>
 	Effect.gen(function* () {
-		const before = page.cursor ? yield* parseCursor(page.cursor) : undefined;
+		const cursorPrefix = `activity:${page.resolution ?? "all"}:`;
+		if (page.cursor && !page.cursor.startsWith(cursorPrefix)) return yield* new InvalidCursor();
+		const before = page.cursor
+			? yield* parseCursor(page.cursor.slice(cursorPrefix.length))
+			: undefined;
 		const rows = yield* query((db) =>
 			db
 				.select({
@@ -115,13 +119,13 @@ const runsPage = (which: SQL, page: RunPageQuery) =>
 		const items = rows.slice(0, page.limit);
 		const last = items.at(-1);
 		return {
-			items: items.map(({ run, rootChatId, posted }) => {
+			items: items.map(({ run, movedAt, rootChatId, posted }) => {
 				if (!rootChatId) throw new Error(`Automation run ${run.id} is in no chat`);
-				return toRun(run, rootChatId, posted);
+				return { ...toRun(run, rootChatId, posted), lastMovedAt: movedAt.toISOString() };
 			}),
 			nextCursor:
 				rows.length > page.limit && last
-					? encodeCursor({ at: last.movedAt, id: last.run.id })
+					? cursorPrefix + encodeCursor({ at: last.movedAt, id: last.run.id })
 					: null,
 		};
 	});
@@ -129,10 +133,11 @@ const runsPage = (which: SQL, page: RunPageQuery) =>
 /**
  * When a run last moved, as a chat's newest message orders it among chats:
  * its chat's newest message with words in it, else when it was accepted, so
- * a run somebody writes in comes back to the top.
+ * a run somebody writes in comes back to the top. To the millisecond, which
+ * is as precise as a page's cursor keeps it.
  */
-const runMovedAt = sql<Date>`coalesce(
+const runMovedAt = sql<Date>`date_trunc('milliseconds', coalesce(
 	(select max(${message.createdAt}) from ${message}
 		where ${message.chatId} = ${automationRun.chatId} and ${message.content} <> ''),
 	${automationRun.acceptedAt}
-)`.mapWith(automationRun.acceptedAt);
+))`.mapWith(automationRun.acceptedAt);

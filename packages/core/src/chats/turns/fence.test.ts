@@ -10,8 +10,8 @@ import { asRunningTurn } from "../../operations/running-turn.ts";
 import { servedOperations } from "../../operations/testing.ts";
 import type { BotPrincipal } from "../../principal.ts";
 import { approvalRule, proveApproved } from "../../proofs/approved.ts";
+import { proveCanResolveChat } from "../../proofs/chat-permissions.ts";
 import { proveEndsTurn } from "../../proofs/ends-turn.ts";
-import { proveCanChangeChat } from "../../proofs/project-permissions.ts";
 import { named } from "../../proofs/proof.ts";
 import { proveReachesChat } from "../../proofs/reaches-chat.ts";
 import { Chats } from "../chats/chats.ts";
@@ -217,7 +217,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's fence, against Postgres", a
 					named(principal, principal.chat, call, input, (acting, chat, calling, asked) =>
 						Effect.gen(function* () {
 							const reach = yield* proveReachesChat(acting, chat);
-							const canChange = yield* proveCanChangeChat(reach);
+							const canResolve = yield* proveCanResolveChat(reach);
 							const approved = yield* proveApproved(
 								acting,
 								calling,
@@ -228,7 +228,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's fence, against Postgres", a
 							// The change commits after the call was proved, before it writes.
 							yield* Effect.promise(changeMembership);
 							const chats = yield* Chats.Service;
-							return yield* chats.setResolved(reach, canChange, approved);
+							return yield* chats.setResolved(reach, canResolve, approved);
 						}),
 					).pipe(Effect.provide(Chats.layer)),
 				),

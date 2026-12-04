@@ -2,9 +2,9 @@ import {
 	botParticipantOf,
 	type ChatDetails,
 	type ChatMessageItem,
+	type ListedRun,
 	type Message,
 	type ProjectChat,
-	type Run,
 } from "@sugabots/contracts";
 import { Conflict } from "@sugabots/contracts/http";
 import { listedChat, type TestConnector, testMember } from "@sugabots/contracts/testing";
@@ -59,7 +59,7 @@ const chat: ProjectChat = {
 	createdAt: at,
 	updatedAt: at,
 };
-const run: Run = {
+const run: ListedRun = {
 	id: "0199a3a0-0000-7000-8000-0000000003e5",
 	automationId,
 	workspaceId: project.workspaceId,
@@ -76,6 +76,7 @@ const run: Run = {
 	startedAt: at,
 	finishedAt: at,
 	resolvedAt: null,
+	lastMovedAt: at,
 };
 /** The lead bot's reply in the project's chat. */
 const result: Message = {
@@ -731,7 +732,7 @@ function serveFeed(...pages: (ChatMessageItem | Message)[][]) {
  * Fix connector are offered.
  */
 function serveFailedRun() {
-	const failed: Run = {
+	const failed: ListedRun = {
 		...run,
 		state: "failed",
 		error: "The connector refused the request.",

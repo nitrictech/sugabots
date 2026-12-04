@@ -27,6 +27,7 @@ export type ChatEvent = Data.TaggedEnum<{
 		readonly chatId: string;
 		readonly workspaceId: string;
 		readonly message: Message;
+		readonly runProjectId?: string;
 	};
 	/** Somebody reacted to a message or took a reaction back. `reactions` is all it has now. */
 	ReactionsChanged: {
@@ -67,6 +68,7 @@ export type ChatEvent = Data.TaggedEnum<{
 	};
 	/** The turn finished and its reply is complete. */
 	TurnCompleted: {
+		readonly runProjectId?: string;
 		readonly chatId: string;
 		readonly workspaceId: string;
 		readonly turnId: string;
@@ -117,6 +119,8 @@ export type ChatEvent = Data.TaggedEnum<{
 	};
 	/** The turn was cancelled, or found stopped and ended as cancelled, keeping the reply written so far. */
 	TurnInterrupted: {
+		/** The project of the run whose chat it is in, when the words kept move that run. */
+		readonly runProjectId?: string;
 		readonly chatId: string;
 		readonly workspaceId: string;
 		readonly turnId: string;
@@ -194,8 +198,7 @@ export type ChatEvent = Data.TaggedEnum<{
 	ChatResolvedChanged: {
 		readonly workspaceId: string;
 		readonly chatId: string;
-		/** For a run's chat: its automation's feed, which lists the run. */
-		readonly rootChatId?: string;
+		readonly runProjectId?: string;
 	};
 	/** The Compaction bot compacted the chat's history for its bots. */
 	ChatCompacted: {

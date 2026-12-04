@@ -34,10 +34,10 @@ import { Ids } from "../../ids/ids.ts";
 import type { Approved } from "../../proofs/approved.ts";
 import type { CanEditFile } from "../../proofs/can-edit-file.ts";
 import type { CanManageBot } from "../../proofs/can-manage-bot.ts";
-import type { CanManageChats } from "../../proofs/chat-permissions.ts";
+import type { CanManageChats, CanResolveChat } from "../../proofs/chat-permissions.ts";
 import type { IsMember } from "../../proofs/is-member.ts";
 import type { MayBrief } from "../../proofs/may-brief.ts";
-import type { CanChangeChat, CanTakePart } from "../../proofs/project-permissions.ts";
+import type { CanTakePart } from "../../proofs/project-permissions.ts";
 import type { Named } from "../../proofs/proof.ts";
 import type { ReachesAutomation } from "../../proofs/reaches-automation.ts";
 import type { ReachesBot } from "../../proofs/reaches-bot.ts";
@@ -162,7 +162,7 @@ export interface Interface {
 	 */
 	readonly setResolved: <P, C, X>(
 		reach: ReachesChat<P, C>,
-		canChange: CanChangeChat<P, C>,
+		canResolve: CanResolveChat<P, C>,
 		approved: Approved<P, X, [C], "chats.setResolved">,
 	) => Effect.Effect<void, ResourceHidden | FenceRefusal>;
 	readonly startBriefedChat: <P, B, X>(
@@ -196,7 +196,7 @@ export const make = Effect.gen(function* () {
 	/** Marks the project's chat or run's chat `chat` resolved, or reopens it, in the store that keeps it. */
 	const setChatResolved = (chat: PlacedChatRow, resolved: boolean) =>
 		chat.kind === "run"
-			? automations.setResolved(chat.id, resolved)
+			? automations.setResolved(chat, resolved)
 			: chats.setResolved(chat, resolved);
 
 	/** The bot `botId`, when `memberId` made it and it is still due its interview: it has no chats. */
@@ -300,9 +300,16 @@ export const make = Effect.gen(function* () {
 			};
 			const message = fileEdit ? { ...posted.message, fileEdit } : posted.message;
 			yield* emit([
-				ChatEvent.MessagePosted({ chatId: chat.id, workspaceId: chat.workspaceId, message }),
+				ChatEvent.MessagePosted({
+					chatId: chat.id,
+					workspaceId: chat.workspaceId,
+					message,
+					...(chat.kind === "run" && chat.projectId ? { runProjectId: chat.projectId } : {}),
+				}),
 			]);
 			// Something new in a resolved chat is not left where nobody looks.
+			// Before the floor: a run's row is locked before its bot's lane, as
+			// starting the run locks them.
 			yield* setChatResolved(chat, false);
 			// Given once the message is known to be new, so sending it again
 			// still returns it; a refusal rolls the post back.
@@ -506,7 +513,7 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		setResolved: (reach, _canChange, approved) =>
+		setResolved: (reach, _canResolve, approved) =>
 			operation(
 				"setResolved",
 				transaction(

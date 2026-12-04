@@ -33,6 +33,12 @@ export function refreshAutomations(queries: QueryClient) {
 	return queries.invalidateQueries({ queryKey: [AUTOMATIONS_KEY] });
 }
 
+const projectRunsKey = (projectId: string) => [AUTOMATIONS_KEY, "project-runs", projectId] as const;
+
+export function refreshProjectRuns(queries: QueryClient, projectId: string) {
+	return queries.invalidateQueries({ queryKey: projectRunsKey(projectId) });
+}
+
 /** How often the runs are read again while one has not ended, so its status stays current. */
 const RUN_POLL_MS = 3_000;
 
@@ -68,7 +74,7 @@ const SIDEBAR_RUN_COUNT = 30;
  */
 export function useProjectRuns(projectId: string, resolution: "open" | "resolved") {
 	return useQuery({
-		queryKey: [AUTOMATIONS_KEY, "project-runs", projectId, resolution],
+		queryKey: [...projectRunsKey(projectId), resolution],
 		queryFn: ({ signal }) =>
 			Effect.runPromise(
 				client.api.automations.projectRuns({

@@ -280,22 +280,14 @@ describe("the chat event stream", () => {
 		]);
 	});
 
-	it("tells the automation's feed when a run's chat is resolved or reopened, so its runs are read again", () => {
-		const rootChatId = crypto.randomUUID();
-		expect(sent(ChatEvent.ChatResolvedChanged({ workspaceId, chatId, rootChatId }))).toEqual([
-			{
-				stream: chatStream(chatId),
-				event: expect.objectContaining({ type: "chat.changed", chatId }),
-			},
-			{
-				stream: workspaceStream(workspaceId),
-				event: expect.objectContaining({ type: "chat.changed", chatId }),
-			},
-			{
-				stream: workspaceStream(workspaceId),
-				event: expect.objectContaining({ type: "chat.nested_chat_changed", rootChatId, chatId }),
-			},
-		]);
+	it("tells the workspace which project's run list changed when a run chat is resolved", () => {
+		const runProjectId = crypto.randomUUID();
+		expect(
+			sent(ChatEvent.ChatResolvedChanged({ workspaceId, chatId, runProjectId })),
+		).toContainEqual({
+			stream: workspaceStream(workspaceId),
+			event: expect.objectContaining({ type: "chat.changed", chatId, runProjectId }),
+		});
 	});
 });
 

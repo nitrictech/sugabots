@@ -6,7 +6,15 @@ import { seedMessage } from "../authentication/seed.test-support.ts";
 import { askerColumns } from "../authentication/turn-facts.ts";
 import { anAutomationAdmin } from "../chats/automations/testing.ts";
 import { seedChat } from "../chats/seed.test-support.ts";
-import { automation, automationRun, message, type TurnStatus, turn } from "../database/schema.ts";
+import {
+	automation,
+	automationRun,
+	lane,
+	message,
+	TURN_WORKFLOW,
+	type TurnStatus,
+	turn,
+} from "../database/schema.ts";
 import { closeDatabase, onDatabase, runOnPostgres } from "../database/testing.ts";
 import { Ids } from "../ids/ids.ts";
 import { defaultProjectOf } from "../workspaces/projects/project-reads.ts";
@@ -180,14 +188,21 @@ describe.skipIf(!env.DATABASE_URL)("what may be cleared from a computer, against
 		return run.id;
 	}
 
-	it("clears deleted chats' folders, then deleted bots' homes, then bots' caches, then resolved chats', oldest first", async () => {
+	it("clears deleted chats' folders, then deleted bots' homes, then bots' caches, then resolved chats' and ended runs', oldest first", async () => {
 		const deleted = crypto.randomUUID();
 		const deletedBot = crypto.randomUUID();
 		const newerResolved = await aChat(true, at(20));
 		const olderResolved = await aChat(true, at(120));
+		const resolvedRun = await anAutomationRun("completed", at(60));
+		await onDatabase((db) =>
+			db
+				.update(automationRun)
+				.set({ resolvedAt: at(10) })
+				.where(eq(automationRun.chatId, resolvedRun)),
+		);
 
 		const order = await clearable({
-			chatIds: [newerResolved, olderResolved, deleted],
+			chatIds: [newerResolved, resolvedRun, olderResolved, deleted],
 			botIds: [botId, deletedBot],
 		});
 
@@ -196,6 +211,7 @@ describe.skipIf(!env.DATABASE_URL)("what may be cleared from a computer, against
 			{ botId: deletedBot, reason: "bot_deleted" },
 			...BOT_CACHES.map((cache) => ({ botId, cache, reason: "bot_cache" })),
 			{ chatId: olderResolved, reason: "chat_resolved" },
+			{ chatId: resolvedRun, reason: "chat_resolved" },
 			{ chatId: newerResolved, reason: "chat_resolved" },
 		]);
 	});
@@ -231,6 +247,41 @@ describe.skipIf(!env.DATABASE_URL)("what may be cleared from a computer, against
 			chatIds: [open, running, ended, waitingForApproval, repliedTo],
 			botIds: [],
 		});
+
+		expect(order).toEqual([]);
+	});
+
+	it("leaves a resolved run's folder while the run goes on or a turn there is still to finish", async () => {
+		const resolve = (chatId: string) =>
+			onDatabase((db) =>
+				db
+					.update(automationRun)
+					.set({ resolvedAt: at(30) })
+					.where(eq(automationRun.chatId, chatId)),
+			);
+		// Between its turns: none is running, but the run has not ended.
+		const going = await anAutomationRun("running", at(600));
+		await onDatabase((db) =>
+			db
+				.update(turn)
+				.set({ status: "done", finishedAt: at(600) })
+				.where(eq(turn.chatId, going)),
+		);
+		const waitingForApproval = await anAutomationRun("completed", at(600));
+		await aTurn(waitingForApproval, at(600), "waiting");
+		const queued = await anAutomationRun("completed", at(600));
+		await onDatabase((db) =>
+			db.insert(lane).values({
+				key: crypto.randomUUID(),
+				subject: queued,
+				state: "running",
+				workflow: TURN_WORKFLOW,
+				executionId: crypto.randomUUID(),
+			}),
+		);
+		for (const chatId of [going, waitingForApproval, queued]) await resolve(chatId);
+
+		const order = await clearable({ chatIds: [going, waitingForApproval, queued], botIds: [] });
 
 		expect(order).toEqual([]);
 	});

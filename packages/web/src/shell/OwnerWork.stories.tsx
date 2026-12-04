@@ -1,4 +1,4 @@
-import type { ProjectChat, Run } from "@sugabots/contracts";
+import type { ListedRun, ProjectChat, Run } from "@sugabots/contracts";
 import { listedChat } from "@sugabots/contracts/testing";
 import { HttpResponse, http } from "msw";
 import { expect, within } from "storybook/test";
@@ -87,7 +87,7 @@ function runOf(
 	posted: boolean,
 	at: string,
 	resolvedAt: string | null = null,
-): Run {
+): ListedRun {
 	return {
 		id: `0199a3a0-0000-7000-8000-00000000f0${id}`,
 		automationId: "0199a3a0-0000-7000-8000-00000000f000",
@@ -105,6 +105,7 @@ function runOf(
 		startedAt: at,
 		finishedAt: state === "running" ? null : at,
 		resolvedAt,
+		lastMovedAt: at,
 	};
 }
 
@@ -118,10 +119,21 @@ function runOf(
  */
 export const Runs = meta.story({
 	beforeEach({ msw }) {
+		let runs = [
+			runOf("06", "completed", true, "2026-09-18T09:00:00.000Z"),
+			runOf("01", "running", false, "2026-09-18T08:00:00.000Z"),
+			runOf("02", "failed", false, "2026-09-18T07:00:00.000Z"),
+			runOf("03", "completed", true, "2026-09-18T06:00:00.000Z"),
+			runOf("04", "completed", false, "2026-09-17T06:00:00.000Z"),
+			{
+				...runOf("05", "completed", true, "2026-09-16T06:00:00.000Z", "2026-09-18T09:00:00.000Z"),
+				lastMovedAt: "2026-09-18T08:30:00.000Z",
+			},
+		];
 		msw.use(
 			http.get(chatsOfGrowthDesk, () =>
 				HttpResponse.json({
-					chats: [],
+					chats: [listedChat(resolvedChat, { lastMessageAt: "2026-09-17T12:00:00.000Z" })],
 					automations: [],
 					runs: [
 						{
@@ -140,40 +152,50 @@ export const Runs = meta.story({
 				}),
 			),
 			http.get(`${API}/projects/${growthDesk.defaultProjectId}/runs`, ({ request }) => {
-				// Its open runs or its resolved ones, as the sidebar asks for each.
-				const resolved = new URL(request.url).searchParams.get("resolution") === "resolved";
+				const resolution = new URL(request.url).searchParams.get("resolution");
 				return HttpResponse.json({
-					items: [
-						runOf("06", "completed", true, "2026-09-18T09:00:00.000Z"),
-						runOf("01", "running", false, "2026-09-18T08:00:00.000Z"),
-						runOf("02", "failed", false, "2026-09-18T07:00:00.000Z"),
-						runOf("03", "completed", true, "2026-09-18T06:00:00.000Z"),
-						runOf("04", "completed", false, "2026-09-17T06:00:00.000Z"),
-						runOf("05", "completed", true, "2026-09-16T06:00:00.000Z", "2026-09-16T09:00:00.000Z"),
-					].filter((run) => (run.resolvedAt !== null) === resolved),
+					items: runs
+						.filter((run) => !resolution || (run.resolvedAt === null) === (resolution === "open"))
+						.toSorted((a, b) => b.lastMovedAt.localeCompare(a.lastMovedAt)),
 					nextCursor: null,
 				});
+			}),
+			http.put(`${API}/chats/:chatId/resolved`, async ({ params, request }) => {
+				const { resolved } = (await request.json()) as { resolved: boolean };
+				runs = runs.map((run) =>
+					run.chatId === params.chatId
+						? { ...run, resolvedAt: resolved ? "2026-09-18T10:00:00.000Z" : null }
+						: run,
+				);
+				return new HttpResponse(null, { status: 204 });
 			}),
 			...appHandlers(),
 		);
 	},
 	play: async ({ canvas, userEvent }) => {
-		const row = async (id: string) => canvas.findByRole("link", { name: new RegExp(`^Run ${id}`) });
+		const row = (id: string) => canvas.findByRole("link", { name: new RegExp(`^Run ${id}`) });
 		await expect(await row("06")).toHaveTextContent(/Needs you to reply$/);
 		await expect(await row("01")).toHaveTextContent(/Running$/);
 		await expect(await row("02")).toHaveTextContent(/Failed$/);
 		for (const succeeded of ["03", "04"]) {
-			const link = await row(succeeded);
-			await expect(link).not.toHaveTextContent(/Succeeded|Automation run/);
-			await expect(link.querySelector("time")).not.toBeNull();
+			await expect(await row(succeeded)).toHaveAccessibleName(/^Run 0[34] .+/);
 		}
-		await expect(canvas.getByRole("button", { name: "Resolve: Run 03" })).toBeInTheDocument();
 
-		const resolvedRun = { name: /^Run 05/ };
-		await expect(canvas.queryByRole("link", resolvedRun)).toBeNull();
-		await userEvent.click(canvas.getByRole("button", { name: /^Resolved/ }));
-		await expect(canvas.getByRole("link", resolvedRun)).toBeInTheDocument();
-		await expect(canvas.getByRole("button", { name: "Reopen: Run 05" })).toBeInTheDocument();
+		const resolved = canvas.getByRole("button", { name: /^Resolved/ });
+		await expect(canvas.queryByRole("link", { name: /^Run 05/ })).toBeNull();
+		await userEvent.click(resolved);
+		const newest = await row("05");
+		const older = canvas.getByRole("link", { name: new RegExp(`^${resolvedChat.title}`) });
+		await expect(
+			Boolean(newest.compareDocumentPosition(older) & Node.DOCUMENT_POSITION_FOLLOWING),
+		).toBe(true);
+
+		await userEvent.click(canvas.getByRole("button", { name: "Reopen: Run 05" }));
+		await expect(
+			await canvas.findByRole("button", { name: "Resolve: Run 05" }),
+		).toBeInTheDocument();
+		await userEvent.click(canvas.getByRole("button", { name: "Resolve: Run 05" }));
+		await expect(await canvas.findByRole("button", { name: "Reopen: Run 05" })).toBeInTheDocument();
 	},
 });
 

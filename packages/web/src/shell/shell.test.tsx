@@ -1,9 +1,9 @@
 import {
 	type ApprovalRequest,
 	type CurrentUser,
+	type ListedRun,
 	type ModelProvider,
 	type ProviderModel,
-	type Run,
 	streamEvent,
 } from "@sugabots/contracts";
 import { EmailUnverified } from "@sugabots/contracts/errors/workspace";
@@ -905,7 +905,7 @@ describe("a project's chats", () => {
 		await screen.findByText("Launch");
 
 		const at = "2026-09-18T09:00:00.000Z";
-		const run: Run = {
+		const run: ListedRun = {
 			id: "0199a3a0-0000-7000-8000-0000000003e5",
 			automationId: "0199a3a0-0000-7000-8000-0000000003e1",
 			workspaceId: workspace.id,
@@ -922,6 +922,7 @@ describe("a project's chats", () => {
 			startedAt: at,
 			finishedAt: at,
 			resolvedAt: null,
+			lastMovedAt: at,
 		};
 		serveProjectRuns([run]);
 		updates.emit(
@@ -932,12 +933,24 @@ describe("a project's chats", () => {
 		);
 
 		await screen.findByText(run.automationName);
+
+		const olderRun = {
+			...run,
+			id: "0199a3a0-0000-7000-8000-0000000003e8",
+			chatId: "0199a3a0-0000-7000-8000-0000000003e9",
+			automationName: "Earlier pipeline review",
+			acceptedAt: "2026-09-17T09:00:00.000Z",
+		};
+		serveProjectRuns([olderRun, run]);
+		updates.emit(streamEvent("chat.changed", { chatId: olderRun.chatId, runProjectId: sales.id }));
+
+		await screen.findByRole("link", { name: /Earlier pipeline review/ });
 	});
 
 	it("marks a run whose chat waits on the viewer, as the project's mark counts it", async () => {
 		onWideScreen();
 		const at = "2026-09-18T09:00:00.000Z";
-		const run: Run = {
+		const run: ListedRun = {
 			id: "0199a3a0-0000-7000-8000-0000000003e5",
 			automationId: "0199a3a0-0000-7000-8000-0000000003e1",
 			workspaceId: workspace.id,
@@ -953,10 +966,10 @@ describe("a project's chats", () => {
 			acceptedAt: at,
 			startedAt: at,
 			finishedAt: at,
+			resolvedAt: null,
+			lastMovedAt: at,
 		};
-		client.api.automations.projectRuns.mockReturnValue(
-			Effect.succeed({ items: [run], nextCursor: null }),
-		);
+		serveProjectRuns([run]);
 		client.api.chats.projectChats.mockReturnValue(
 			Effect.succeed({
 				chats: [],

@@ -38,7 +38,7 @@ import { v4 as uuidv4 } from "uuid";
 import { client } from "@/api.ts";
 import {
 	pollWhileAutomationsRun,
-	refreshAutomations,
+	refreshProjectRuns,
 	useAutomationActions,
 } from "@/lib/automations.ts";
 import { chatQuery } from "@/lib/chat-query.ts";
@@ -580,10 +580,14 @@ export function useSendMessage(chatId: string, signedIn: CurrentUser) {
 			queries.setQueryData<ChatMessageItem[]>(optimisticMessagesKey(chatId), (items) =>
 				items?.filter((item) => item.kind !== "message" || item.message.id !== input.retryKey),
 			);
+			// Posting reopens a resolved run's chat, which moves it among its project's runs.
+			const details = queries.getQueryData<ChatDetails>(chatQuery(chatId).queryKey);
+			const runProjectId = details?.automationRun ? details.chat.projectId : null;
 			await Promise.all([
 				queries.invalidateQueries({ queryKey: chatMessagesKey(chatId) }),
 				queries.invalidateQueries({ queryKey: chatQuery(chatId).queryKey }),
 				queries.invalidateQueries({ queryKey: projectChatsKey(workspaceId) }),
+				runProjectId && refreshProjectRuns(queries, runProjectId),
 			]);
 		},
 	});
@@ -658,7 +662,7 @@ export function useStartInterview() {
 }
 
 /** Marks the chat resolved, or reopens it. The chat and the lists show it once it has. */
-export function useSetResolved(chatId: string) {
+export function useSetResolved(chatId: string, runProjectId?: string) {
 	const queries = useQueryClient();
 	const refresh = useRefreshChat(chatId);
 	return useMutation({
@@ -667,7 +671,8 @@ export function useSetResolved(chatId: string) {
 				client.api.chats.setResolved({ params: { chatId }, payload: { resolved } }),
 			),
 		// A run's chat is listed with its automation's runs, which are read again too.
-		onSettled: () => Promise.all([refresh(), refreshAutomations(queries)]),
+		onSettled: () =>
+			Promise.all([refresh(), runProjectId && refreshProjectRuns(queries, runProjectId)]),
 	});
 }
 

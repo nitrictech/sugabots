@@ -2,7 +2,7 @@ import { chatsContracts } from "@sugabots/contracts/operations/chats";
 import { Effect } from "effect";
 import { Chats } from "../../chats/chats/chats.ts";
 import { approvalRule, proveApproved } from "../../proofs/approved.ts";
-import { proveCanChangeChat } from "../../proofs/project-permissions.ts";
+import { proveCanResolveChat } from "../../proofs/chat-permissions.ts";
 import { named } from "../../proofs/proof.ts";
 import { proveReachesChat } from "../../proofs/reaches-chat.ts";
 import { defineOperation } from "../operation.ts";
@@ -20,7 +20,7 @@ export const setResolved = defineOperation(
 				(principal, chat, call, approvedInput) =>
 					Effect.gen(function* () {
 						const reach = yield* proveReachesChat(principal, chat);
-						const canChange = yield* proveCanChangeChat(reach);
+						const canResolve = yield* proveCanResolveChat(reach);
 						const approved = yield* proveApproved(
 							principal,
 							call,
@@ -28,7 +28,7 @@ export const setResolved = defineOperation(
 							approvedInput,
 							chat,
 						);
-						return yield* chats.setResolved(reach, canChange, approved);
+						return yield* chats.setResolved(reach, canResolve, approved);
 					}),
 			);
 		}),
