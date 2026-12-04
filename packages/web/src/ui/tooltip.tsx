@@ -36,8 +36,7 @@ export function Tooltip({
 					side={side}
 					align={align}
 					sideOffset={6}
-					// A label, never a target: what it covers, such as the rail's top item, still takes clicks.
-					className="pointer-events-none isolate z-50"
+					className="isolate z-50"
 				>
 					<TooltipPrimitive.Popup className="max-w-60 text-balance rounded-md bg-foreground px-2 py-1 font-sans text-xs text-background shadow-sm">
 						{label}

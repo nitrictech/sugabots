@@ -286,7 +286,14 @@ export function SearchButton({
 	const trigger = useSearchTrigger();
 	if (!trigger) return null;
 	return (
-		<IconButton label="Search" variant={variant} className={className} {...trigger}>
+		<IconButton
+			label="Search"
+			variant={variant}
+			// Beside Show sidebar, its tooltip falls over the rail's Search, just below.
+			tooltipHoverable={false}
+			className={className}
+			{...trigger}
+		>
 			{children}
 		</IconButton>
 	);

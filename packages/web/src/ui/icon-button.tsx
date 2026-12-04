@@ -36,6 +36,12 @@ export interface IconButtonProps extends Omit<ComponentProps<"button">, "childre
 	variant?: IconButtonVariant;
 	side?: "top" | "bottom";
 	/**
+	 * False for a button whose tooltip falls over another control: the pointer
+	 * then passes through the tooltip to that control, rather than holding the
+	 * tooltip open over it.
+	 */
+	tooltipHoverable?: boolean;
+	/**
 	 * Render this element instead of a `<button>`. For a link that looks like
 	 * an icon button — the settings cog is a route, not an action.
 	 */
@@ -84,6 +90,7 @@ export function IconButton({
 	size = "default",
 	variant = "quiet",
 	side = "bottom",
+	tooltipHoverable = true,
 	render,
 	className,
 	...props
@@ -103,7 +110,7 @@ export function IconButton({
 	});
 
 	return (
-		<Tooltip label={label} side={side}>
+		<Tooltip label={label} side={side} disableHoverablePopup={!tooltipHoverable}>
 			{button}
 		</Tooltip>
 	);

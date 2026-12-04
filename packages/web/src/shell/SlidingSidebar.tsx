@@ -72,6 +72,8 @@ export function SlidingSidebar({
 					<IconButton
 						label={hiding.hidden ? "Show sidebar" : "Hide sidebar"}
 						variant="bar"
+						// Its tooltip falls over the rail's Search, just below.
+						tooltipHoverable={false}
 						onMouseEnter={peek.enter}
 						onMouseLeave={peek.leave}
 						onClick={() => {
