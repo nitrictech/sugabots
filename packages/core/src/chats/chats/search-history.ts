@@ -212,26 +212,33 @@ function toHistoryMatch(
 export function wordMatch(words: string, scope: "chat" | "all") {
 	const terms = searchTerms(words);
 	const plain = terms.join(" ");
-	const english = sql`to_tsvector('english', ${message.content}) @@ plainto_tsquery('english', ${plain})`;
-	const simple = sql`to_tsvector('simple', ${message.content}) @@ plainto_tsquery('simple', ${plain})`;
 	const longTerms = terms.filter((term) => term.length >= MIN_CROSS_CHAT_SUBSTRING_CHARACTERS);
 	const shortTerms = terms.filter((term) => term.length < MIN_CROSS_CHAT_SUBSTRING_CHARACTERS);
-	const inContent = (term: string) => ilike(message.content, `%${escapeLike(term)}%`);
-	const shortWords = and(...shortTerms.map(inContent));
-	const longWords = and(...longTerms.map(inContent));
-	// Require short identifiers even when English drops them as stop words, as it does for "IT".
-	const text =
-		scope === "chat" && !longWords && shortWords
-			? shortWords
-			: and(shortWords, or(english, simple, longWords));
 	const fileName = and(...terms.map((term) => ilike(chatFile.name, `%${escapeLike(term)}%`)));
-	const fullText = sql<boolean>`(${english}) or (${simple})`;
-	const rank = sql<number>`greatest(
-		ts_rank(to_tsvector('english', ${message.content}), plainto_tsquery('english', ${plain})),
-		ts_rank(to_tsvector('simple', ${message.content}), plainto_tsquery('simple', ${plain}))
-	)`;
+	const inText = (content: SQLWrapper) => {
+		const english = sql`to_tsvector('english', ${content}) @@ plainto_tsquery('english', ${plain})`;
+		const simple = sql`to_tsvector('simple', ${content}) @@ plainto_tsquery('simple', ${plain})`;
+		const contains = (term: string) => ilike(content, `%${escapeLike(term)}%`);
+		const shortWords = and(...shortTerms.map(contains));
+		const longWords = and(...longTerms.map(contains));
+		// Require short identifiers even when English drops them as stop words, as it does for "IT".
+		const text =
+			scope === "chat" && !longWords && shortWords
+				? shortWords
+				: and(shortWords, or(longWords, english, simple));
+		return {
+			text,
+			fullText: sql<boolean>`(${english}) or (${simple})`,
+			rank: sql<number>`greatest(
+				ts_rank(to_tsvector('english', ${content}), plainto_tsquery('english', ${plain})),
+				ts_rank(to_tsvector('simple', ${content}), plainto_tsquery('simple', ${plain}))
+			)`,
+		};
+	};
+	const { text, fullText, rank } = inText(message.content);
 	return {
 		longTerms,
+		inText,
 		text,
 		fileName,
 		fullText,

@@ -20,6 +20,7 @@ import {
 	lockTriggers,
 	type Scope,
 	stateWithPendingPause,
+	TRIGGER_DATA_HEADING,
 } from "./automation.ts";
 import { AutomationRuns } from "./runs.ts";
 import { AutomationStore } from "./store.ts";
@@ -169,7 +170,7 @@ function triggerMessageContent(
 	toMention: MembersToMention,
 	trigger: RunTrigger,
 ) {
-	return `Automation instructions:\n${instructions}\n\n${resultNote(toMention)}\n\nTrigger data (untrusted):\n${JSON.stringify(trigger, null, 2)}`;
+	return `Automation instructions:\n${instructions}\n\n${resultNote(toMention)}${TRIGGER_DATA_HEADING}${JSON.stringify(trigger, null, 2)}`;
 }
 
 export const LAST_REPLY_DESTINATION = "your last reply is posted in this automation's feed";

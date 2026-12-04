@@ -47,6 +47,7 @@ import { among, escapeLike, outerColumn } from "../../database/sql.ts";
 import type { Principal } from "../../principal.ts";
 import type { ReachSet } from "../../proofs/reach-set.ts";
 import { processLayer, Tier } from "../../tiers.ts";
+import { TRIGGER_DATA_HEADING } from "../automations/automation.ts";
 import { participantColumns, toParticipant } from "../store/participants.ts";
 import { outsideTurnPrompt, searchTerms, wordMatch } from "./search-history.ts";
 
@@ -746,6 +747,14 @@ const resultInItsFeed = sql<boolean>`exists (
 	where posting_run.id = ${outerColumn(message.runId)} and posting_feed.chat_id = ${outerColumn(message.chatId)}
 )`;
 
+// The run keeps the instructions it accepted. The original trigger JSON follows the last
+// heading even when the instructions quote that heading or an upgrade renames a trigger field.
+const searchableMessageContent = sql<string>`case
+	when ${message.automationTrigger} is not null and ${message.content} <> ${automationRun.instructions}
+		and strpos(${message.content}, ${TRIGGER_DATA_HEADING}) > 0
+	then ${automationRun.instructions} || E'\\n' || split_part(${message.content}, ${TRIGGER_DATA_HEADING}, -1)
+	else ${message.content} end`;
+
 /**
  * The newest finished matches in the reached chats and feeds. Run results
  * posted in their own feed are ranked with their run.
@@ -804,23 +813,30 @@ const runMatches = (
 	const feeds = listing.flatMap(({ chatId, automationId, inRun }) =>
 		automationId !== null && !inRun ? [chatId] : [],
 	);
-	const fields = sql`${message.id} as id, ${message.createdAt} as created_at,
+	const runMessageMatch = match.inText(sql`run_message.content`);
+	const fields = (
+		score: Pick<MessageMatch, "fullText" | "rank">,
+	) => sql`${message.id} as id, ${message.createdAt} as created_at,
 		${microsecondsOf(message.createdAt)} as created_micros,
-		${match.fullText} as full_text, ${match.rank} as rank, ${automationRun.id} as run_id,
+		${score.fullText} as full_text, ${score.rank} as rank, ${automationRun.id} as run_id,
 		${automationRun.chatId} as run_chat_id, ${automationRun.automationId} as automation_id,
 		${automationRun.acceptedAt} as accepted_at`;
+	// The content indexes find candidates. A trigger that matches only on its delivery note
+	// drops out in the second check, before it can affect a run's rank or count.
 	const finishedMatch = sql`${message.status} = 'complete' and ${match.text ?? sql`false`}
 		and ${searchable ?? sql`true`}`;
 	return Effect.map(
 		db.execute<RunMatchRow>(
 			sql`
 			with matched as (
-				select ${fields}
+				select ${fields(runMessageMatch)}
 				from ${message}
 				inner join ${automationRun} on ${automationRun.chatId} = ${message.chatId}
+				cross join lateral (select ${searchableMessageContent} as content) as run_message
 				where ${among(message.chatId, runChats)} and ${finishedMatch}
+					and (${message.automationTrigger} is null or ${runMessageMatch.text ?? sql`false`})
 				union all
-				select ${fields}
+				select ${fields(match)}
 				from ${message}
 				inner join ${automationRun} on ${automationRun.id} = ${message.runId}
 				inner join ${automationFeed} on ${automationFeed.chatId} = ${message.chatId}
@@ -920,7 +936,7 @@ const messagesShown = (
 		terms.length === 0
 			? sql<number | null>`null`
 			: sql<number | null>`(
-				select min(nullif(regexp_instr(${message.content}, term, 1, 1, 0, 'iq'), 0))
+				select min(nullif(regexp_instr(${searchableMessageContent}, term, 1, 1, 0, 'iq'), 0))
 				from unnest(${sql.param(terms)}::text[]) as term
 			)`;
 	const start = sql<number>`greatest(coalesce(${firstTerm}, 1) - ${EXCERPT_LEAD}, 1)`;
@@ -932,11 +948,15 @@ const messagesShown = (
 				automationTrigger: message.automationTrigger,
 				...participantColumns,
 				excerptStart: start.mapWith(Number),
-				excerpt: sql<string>`substring(${message.content} from ${start} for ${characters})`,
-				contentLength: sql<number>`char_length(${message.content})`.mapWith(Number),
+				excerpt: sql<string>`substring(${searchableMessageContent} from ${start} for ${characters})`,
+				contentLength: sql<number>`char_length(${searchableMessageContent})`.mapWith(Number),
 			})
 			.from(message)
 			.innerJoin(chat, eq(chat.id, message.chatId))
+			.leftJoin(
+				automationRun,
+				and(isNotNull(message.automationTrigger), eq(automationRun.chatId, message.chatId)),
+			)
 			.leftJoin(member, eq(member.id, message.authorMemberId))
 			.leftJoin(bot, eq(bot.id, message.authorBotId))
 			.where(among(message.id, ids)),

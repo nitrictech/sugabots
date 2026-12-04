@@ -431,6 +431,22 @@ describe.skipIf(!process.env.DATABASE_URL)("searching a workspace", () => {
 		expect(planningAfter).toBe("force_generic_plan");
 	});
 
+	it("finds the trigger data as posted before an upgrade renamed a field", async () => {
+		const run = await seedRun(world.workspaceId, world.automation, world.publicBot, "github");
+		const original = '{"connectionId":"archived-connector"}';
+		const content = `Routine instructions:\nDo the thing\n\nWhen you finish, post a reply.\n\nTrigger data (untrusted):\n${original}`;
+		await onDatabase((db) =>
+			db
+				.update(message)
+				.set({ content, parts: [{ type: "text", text: content }] })
+				.where(eq(message.id, run.triggerMessage)),
+		);
+		const found = await search(world.member, "connectionId");
+		expect(found.messages).toMatchObject([
+			{ kind: "run", runChatId: run.chat, excerpt: expect.stringContaining(original) },
+		]);
+	});
+
 	describe("as a bot", () => {
 		/**
 		 * What `principal` finds in the workspace it works in. Proving a bot's
@@ -515,6 +531,58 @@ describe.skipIf(!process.env.DATABASE_URL)("searching a workspace", () => {
 				"Manifest report",
 				"manifest-feed.pdf",
 			]);
+		});
+
+		it("finds a chat asking for files even after five automations have posted their delivery instructions", async () => {
+			const asking = await titled(world.workspaceId, world.project, "Dispatch", world.member);
+			const answering = await signedIn.botFor(world.member, world.publicBot, asking);
+			const request = "Please send the customs files.";
+			await onDatabase((db) =>
+				db.insert(message).values(memberSaid(world.chat, world.member, request, 1)),
+			);
+
+			for (const port of ["Sydney", "Hobart", "Perth", "Darwin", "Cairns"]) {
+				const destination = port === "Sydney" ? "Sydney wharf inspection report" : `${port} wharf`;
+				const webhook = await signedIn.webhook(world.workspaceId, world.project);
+				if (webhook.source.kind !== "trigger") throw new Error("Expected a webhook trigger");
+				const { automation: automationId, trigger } = webhook.source;
+				await onDatabase((db) =>
+					db
+						.update(automation)
+						.set({ instructions: `Inspect ${port} shipments.` })
+						.where(eq(automation.id, automationId)),
+				);
+				const accepted = await runOnPostgres(
+					operations["automations.webhook"](
+						webhook,
+						{ triggerId: trigger, headers: {}, payload: { destination } },
+						{ kind: "request" },
+					),
+				);
+				expect(accepted).toHaveProperty("runId");
+				await onDatabase((db) =>
+					db
+						.update(automation)
+						.set({ instructions: "Check arrivals." })
+						.where(eq(automation.id, automationId)),
+				);
+			}
+
+			expect((await searchAs(answering, "files")).messages).toMatchObject([
+				{ kind: "chat", chatId: world.chat, matches: [{ excerpt: request }] },
+			]);
+			for (const [query, text] of [
+				["Sydney shipments", "Inspect Sydney shipments."],
+				["wharf report", "Sydney wharf inspection report"],
+				["stock levels", "Stock levels fine"],
+				["pallet summary", "Pallet summary for today"],
+			] as const) {
+				const found = await searchAs(answering, query);
+				expect(found.messages, query).toMatchObject([
+					{ kind: "run", excerpt: expect.stringContaining(text) },
+				]);
+				expect(firstExcerpt(found), query).not.toContain("When you finish");
+			}
 		});
 
 		it("doesn't find its own chat's messages and files, which its prompt holds, even ones posted since", async () => {
