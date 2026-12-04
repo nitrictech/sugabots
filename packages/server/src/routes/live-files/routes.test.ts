@@ -7,12 +7,14 @@ import {
 	FileImageNotOfType,
 	FileImagesFull,
 	LiveDocumentUnreadable,
+	SlidePictureExportFailed,
 	WordExportFailed,
 } from "@sugabots/contracts/errors/files";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { fileImageAddress, fileImageIds } from "@sugabots/contracts/http";
 import { Operations } from "@sugabots/core/operations/registry";
 import { unimplemented } from "@sugabots/core/testing";
+import { DisplayName } from "@sugabots/errors";
 import { Effect, Layer, Stream } from "effect";
 import { describe, expect, it } from "vitest";
 import {
@@ -52,11 +54,13 @@ const app = (operations: Partial<Operations.Interface>) =>
 const signedIn = signedInWith("sam");
 
 const PNG = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+const SVG = new TextEncoder().encode(
+	'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><circle r="1"/></svg>',
+);
 
 const KEPT = fileImageIds({ fileId: FILE, imageId: "d".repeat(64) });
 
-/** A file keeping one image, `PNG`, which it answers every image kept in it with. */
-const keepingOne = () => {
+const keepingOne = (contentType = "image/png", bytes = PNG) => {
 	if (!KEPT) throw new Error("fixture");
 	const kept = KEPT;
 	return app({
@@ -65,9 +69,9 @@ const keepingOne = () => {
 		"files.image": (_principal, { imageId }) =>
 			imageId === kept.imageId
 				? Effect.succeed({
-						contentType: "image/png",
-						size: PNG.byteLength,
-						stream: Stream.succeed(PNG),
+						contentType,
+						size: bytes.byteLength,
+						stream: Stream.succeed(bytes),
 					})
 				: Effect.fail(new FileImageNotFound({ imageId })),
 	});
@@ -91,11 +95,11 @@ describe("keeping an image for a file", () => {
 		expect(await response.json()).toEqual({ address: `/api${IMAGES}/${"d".repeat(64)}` });
 	});
 
-	it("refuses an SVG, which can carry script", async () => {
-		const response = await app({}).request(`${IMAGES}?type=image%2Fsvg%2Bxml`, {
+	it("refuses a type outside the deck image formats", async () => {
+		const response = await app({}).request(`${IMAGES}?type=text%2Fhtml`, {
 			method: "POST",
 			headers: signedIn,
-			body: "<svg/>",
+			body: "<p>hello</p>",
 		});
 
 		expect(response.status).toBe(400);
@@ -163,26 +167,37 @@ describe("keeping an image for a file", () => {
 });
 
 describe("serving a file's image", () => {
-	it("serves the image at the address keeping it answered, as the type it was kept as, in place", async () => {
-		const serving = keepingOne();
-		const kept = await serving.request(`${IMAGES}?type=image%2Fpng`, {
-			method: "POST",
-			headers: signedIn,
-			body: PNG,
-		});
-		const { address } = (await kept.json()) as { address: string };
+	it.each([
+		{ type: "image/png", bytes: PNG, disposition: "inline" },
+		{
+			type: "image/svg+xml",
+			bytes: SVG,
+			disposition: "attachment",
+		},
+	])(
+		"serves a kept $type at the address returned by the upload",
+		async ({ type, bytes, disposition }) => {
+			const serving = keepingOne(type, bytes);
+			const kept = await serving.request(`${IMAGES}?type=${encodeURIComponent(type)}`, {
+				method: "POST",
+				headers: signedIn,
+				body: bytes,
+			});
+			expect(kept.status).toBe(201);
+			const { address } = (await kept.json()) as { address: string };
 
-		const response = await serving.fetch(
-			new Request(new URL(address, BASE_URL), { headers: signedIn }),
-		);
+			const response = await serving.fetch(
+				new Request(new URL(address, BASE_URL), { headers: signedIn }),
+			);
 
-		expect(response.status).toBe(200);
-		expect(response.headers.get("content-type")).toBe("image/png");
-		expect(response.headers.get("content-disposition")).toBe("inline");
-		expect(response.headers.get("x-content-type-options")).toBe("nosniff");
-		expect(response.headers.get("content-security-policy")).toBe("sandbox");
-		expect(new Uint8Array(await response.arrayBuffer())).toEqual(PNG);
-	});
+			expect(response.status).toBe(200);
+			expect(response.headers.get("content-type")).toBe(type);
+			expect(response.headers.get("content-disposition")).toBe(disposition);
+			expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+			expect(response.headers.get("content-security-policy")).toBe("sandbox");
+			expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+		},
+	);
 
 	it("answers not found for an image the file doesn't keep, or an id no image has", async () => {
 		const serving = keepingOne();
@@ -304,6 +319,13 @@ describe.each([
 		{
 			case: "a deck whose last version can't be read whole",
 			error: new DeckHtmlUnreadable({ reason: "nestedTooDeeply" }),
+		},
+		{
+			case: "a chart that cannot be exported",
+			error: new SlidePictureExportFailed({
+				slideNumber: 2,
+				description: DisplayName.fromRecord("Sales by region"),
+			}),
 		},
 	])("answers $case as a conflict, saying why", async ({ error }) => {
 		const response = await app({ [operation]: () => Effect.fail(error) }).request(

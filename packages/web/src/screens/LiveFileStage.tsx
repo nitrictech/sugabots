@@ -24,10 +24,11 @@ import { useFileChatDraft } from "@/lib/chat-draft.ts";
 import { useChatEvents } from "@/lib/chat-events.ts";
 import { useProjectChats } from "@/lib/chats.ts";
 import { useComposerAttachments } from "@/lib/composer-attachments.ts";
+import { failureMessage } from "@/lib/failure.ts";
 import {
 	downloadBlob,
+	downloadDeck,
 	downloadPdf,
-	downloadPowerPoint,
 	downloadWord,
 	fileKey,
 	filesKey,
@@ -415,8 +416,10 @@ export function LiveFileStageView({
 				// A recovering editor still holds the edits the server refused.
 				readForExport: live.state === "open" ? readForExport : undefined,
 				officeFile: OFFICE_FILES[file.kind](
-					file.id,
+					file,
 					live.state === "open" ? importFile : undefined,
+					(cause) =>
+						add({ title: "Export failed", description: failureMessage(cause), priority: "high" }),
 				),
 				present,
 			}}
@@ -453,41 +456,45 @@ const LIVE_EDITORS: Record<LiveFileKind, ComponentType<ComponentProps<typeof Liv
 	slides: LiveDeck,
 };
 
-const pdfExport = (fileId: string) => ({
+const pdfExport = (onSave: () => void) => ({
 	label: "PDF",
 	description: ".pdf file to share or print",
 	Icon: Printer,
-	onSave: () => downloadPdf(fileId),
+	onSave,
 });
 
-/** Each kind's office file, saved as and imported from, for the file `fileId`. */
+/** The export formats and import action available in each editor. */
 const OFFICE_FILES: Record<
 	LiveFileKind,
-	(fileId: string, onImport: FileImport | undefined) => OfficeFile
+	(
+		file: Pick<WrittenFile, "id" | "title">,
+		onImport: FileImport | undefined,
+		onError: (cause: unknown) => void,
+	) => OfficeFile
 > = {
-	markdown: (fileId, onImport) => ({
+	markdown: ({ id }, onImport) => ({
 		exports: [
 			{
 				label: "Word",
 				description: "Editable .docx document",
 				Icon: FileType,
-				onSave: () => downloadWord(fileId),
+				onSave: () => downloadWord(id),
 			},
-			pdfExport(fileId),
+			pdfExport(() => downloadPdf(id)),
 		],
 		importLabel: "Import from Word (.docx)",
 		accept: ".docx",
 		onImport,
 	}),
-	slides: (fileId, onImport) => ({
+	slides: (file, onImport, onError) => ({
 		exports: [
 			{
 				label: "PowerPoint",
 				description: "Editable .pptx presentation",
 				Icon: Presentation,
-				onSave: () => downloadPowerPoint(fileId),
+				onSave: () => void downloadDeck(file, "pptx").catch(onError),
 			},
-			pdfExport(fileId),
+			pdfExport(() => void downloadDeck(file, "pdf").catch(onError)),
 		],
 		importLabel: "Import from PowerPoint (.pptx)",
 		accept: ".pptx",

@@ -6,8 +6,10 @@ import { Effect } from "effect";
 import { imageSize } from "image-size";
 import JSZip from "jszip";
 import { SaxesParser } from "saxes";
+import sharp from "sharp";
 import { getDocumentProxy } from "unpdf";
 import { describe, expect, it } from "vitest";
+import type { FileDownloads } from "./downloads.ts";
 import { pdfFileOf } from "./pdf.ts";
 import { appFonts } from "./pdf-fonts.ts";
 import { powerPointFileOf } from "./powerpoint.ts";
@@ -22,6 +24,8 @@ import {
 	keptImages,
 	listHtml,
 	slideHtml,
+	svgImage,
+	twoSquares,
 } from "./slides.test-support.ts";
 
 /*
@@ -35,12 +39,12 @@ import {
 const FONTS = appFonts();
 
 /** The PowerPoint file of `deck`, and the images it asked for. */
-async function powerPointOfDeck(deck: Node) {
+async function powerPointOfDeck(deck: Node, images = keptImages) {
 	const asked: FileImageIds[] = [];
 	const file = await Effect.runPromise(
 		powerPointFileOf(FONTS, FILE, deck, (image) => {
 			asked.push(image);
-			return Effect.succeed(keptImages.get(fileImageAddress(image)));
+			return Effect.succeed(images.get(fileImageAddress(image)));
 		}),
 	);
 	return { file: await JSZip.loadAsync(file), asked };
@@ -48,6 +52,16 @@ async function powerPointOfDeck(deck: Node) {
 
 /** The PowerPoint file of the deck `html` reads as, and the images it asked for. */
 const powerPointFile = (html: string) => powerPointOfDeck(deckOf(html));
+
+/** The PowerPoint file of the deck `html` reads as when the file keeps `images`, by the names their addresses are made from. */
+const powerPointWithImages = (
+	html: string,
+	images: Readonly<Record<string, FileDownloads.Image>>,
+) =>
+	powerPointOfDeck(
+		deckOf(html),
+		new Map(Object.entries(images).map(([name, image]) => [keptImage(name), image])),
+	);
 
 type File = JSZip;
 
@@ -75,6 +89,48 @@ async function layoutPartOf(file: File, number: number): Promise<string> {
 }
 
 const nameOf = (xml: string) => /<p:cSld name="([^"]*)"/.exec(xml)?.[1];
+
+/**
+ * Each picture on the slide numbered `number`: its words, its box in points,
+ * its turn as PowerPoint writes it, and, by the slide's relationships, the
+ * part its image is held in, the part its SVG is held in, and its link.
+ */
+async function picturesOf(file: File, number: number) {
+	const xml = await slideXml(file, number);
+	const relationships = await partOf(file, `ppt/slides/_rels/slide${number}.xml.rels`);
+	const target = (picture: string, reference: RegExp) => {
+		const id = reference.exec(picture)?.[1];
+		const found = new RegExp(`<Relationship Id="${id}" [^>]*Target="([^"]+)"`).exec(
+			relationships,
+		)?.[1];
+		return found?.replace(/^\.\.\//, "ppt/");
+	};
+	return (xml.match(/<p:pic>[\s\S]*?<\/p:pic>/g) ?? []).map((picture) => ({
+		words: /descr="([^"]*)"/.exec(picture)?.[1],
+		box: boxOf(picture),
+		turn: /<a:xfrm rot="(\d+)">/.exec(picture)?.[1],
+		image: target(picture, /<a:blip r:embed="(rId\d+)"/),
+		svg: target(picture, /<asvg:svgBlip [^>]*r:embed="(rId\d+)"/),
+		link: target(picture, /<a:hlinkClick r:id="(rId\d+)"/),
+	}));
+}
+
+const bytesOf = async (file: File, part: string | undefined) =>
+	(await file.file(part ?? "")?.async("nodebuffer")) ?? Buffer.alloc(0);
+
+/** The colour of the pixel `across` and `down` a share of the way across and down `png`, as `#rrggbb`, and how opaque it is, out of 255. */
+async function colourIn(png: Uint8Array, across: number, down: number) {
+	const { data, info } = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+	const rgbaBytes = 4;
+	const at =
+		(Math.floor(info.height * down) * info.width + Math.floor(info.width * across)) * rgbaBytes;
+	const [red = 0, green = 0, blue = 0, alpha = 255] = data.subarray(at, at + rgbaBytes);
+	const hex = [red, green, blue].map((value) => value.toString(16).padStart(2, "0")).join("");
+	return { colour: `#${hex}`, alpha };
+}
+
+const RED = { colour: "#ff0000", alpha: 255 };
+const BLUE = { colour: "#0000ff", alpha: 255 };
 
 const shapesOf = (xml: string) => xml.match(/<p:sp>[\s\S]*?<\/p:sp>/g) ?? [];
 
@@ -385,6 +441,213 @@ describe("a deck's PowerPoint file", () => {
 		const embedded = await file.file(media[0] ?? "")?.async("nodebuffer");
 		expect(imageSize(embedded ?? Buffer.alloc(0)).orientation).toBe(1);
 	});
+
+	it("holds an SVG as PowerPoint's SVG picture, over a PNG of the same drawing for programs that draw no SVG, each held once however often it is shown", async () => {
+		const squares = keptImage("squares");
+		const { file } = await powerPointWithImages(
+			[
+				slideHtml(
+					[
+						boxHtml("<h2>Chart</h2>", { role: "title" }),
+						boxHtml(`<p>${imageHtml("Two squares", squares)}</p>`, { role: "image" }),
+					],
+					{ layout: "image" },
+				),
+				slideHtml([
+					boxHtml(
+						`<p><a href="https://example.com/squares">${imageHtml("Again", squares)}</a></p>`,
+						{
+							frame: { x: 100, y: 100, width: 400, height: 200 },
+							style: "transform: rotate(90deg)",
+						},
+					),
+				]),
+			].join(""),
+			{ squares: svgImage(twoSquares()) },
+		);
+
+		const [filling] = await picturesOf(file, 1);
+		const [linked] = await picturesOf(file, 2);
+		// Whole within the image layout's box, 372 across and 412 down, in its middle.
+		expect(filling).toMatchObject({
+			words: "Two squares",
+			box: { x: 508, y: expect.closeTo(177, 0), w: 372, h: 186 },
+			turn: undefined,
+		});
+		expect(linked).toMatchObject({
+			words: "Again",
+			box: { w: 200, h: 100 },
+			turn: "5400000",
+			link: "https://example.com/squares",
+		});
+		expect(linked?.image).toBe(filling?.image);
+		expect(linked?.svg).toBe(filling?.svg);
+		expect(partsMatching(file, /^ppt\/media\//).sort()).toEqual(
+			[filling?.image, filling?.svg].sort(),
+		);
+		expect((await bytesOf(file, filling?.svg)).toString()).toBe(twoSquares());
+		// Twice as many pixels across as the largest the deck shows it, the image layout's 372.
+		const png = await bytesOf(file, filling?.image);
+		expect(imageSize(png)).toMatchObject({ type: "png", width: 744, height: 372 });
+		expect(await colourIn(png, 0.25, 0.5)).toEqual(RED);
+		expect(await colourIn(png, 0.75, 0.5)).toEqual(BLUE);
+		expect(await partOf(file, "[Content_Types].xml")).toContain(
+			'<Default Extension="svg" ContentType="image/svg+xml"/>',
+		);
+		for (const part of partsMatching(file, /\.(xml|rels)$/)) {
+			const xml = await partOf(file, part);
+			expect(() => new SaxesParser({ xmlns: true }).write(xml).close(), part).not.toThrow();
+			const ids = [...xml.matchAll(/<Relationship Id="(\w+)"/g)].map(([, id]) => id);
+			expect(new Set(ids).size, part).toBe(ids.length);
+		}
+	});
+
+	it("uses the dimensions of an embedded SVG for layout and keeps its source for re-import", async () => {
+		const pictured = (names: readonly string[]) =>
+			names.map((name) => `<p>${imageHtml(`Sized by ${name}`, keptImage(name))}</p>`).join("");
+		const { file } = await powerPointWithImages(
+			[
+				slideHtml([
+					// Its text 300 of a slide's pixels across, within its padding.
+					boxHtml(pictured(["viewBox", "percentages", "relative CSS"]), {
+						frame: { x: 40, y: 10, width: 320, height: 520 },
+						style: "padding: 10px",
+					}),
+				]),
+				bulletsSlide("Drawings", pictured(["height", "CSS", "default"])),
+				slideHtml([
+					boxHtml(pictured(["stylesheet"]), { frame: { x: 0, y: 0, width: 680, height: 400 } }),
+				]),
+			].join(""),
+			{
+				viewBox: svgImage(twoSquares("", 60)),
+				percentages: svgImage(twoSquares('width="100%" height="100%"', 60)),
+				"relative CSS": svgImage(
+					twoSquares('width="40" style="display: block; width: 100%; height: auto"', 60),
+				),
+				height: svgImage(twoSquares('height="40"', 60)),
+				CSS: svgImage(twoSquares('width="400" style="width: 90px; height: 45px"', 60)),
+				stylesheet: svgImage(
+					twoSquares("", 60).replace("</svg>", "<style>svg{height:40px}</style></svg>"),
+				),
+				default: svgImage(
+					'<svg xmlns="http://www.w3.org/2000/svg"><rect width="150" height="75" fill="#ff0000"/></svg>',
+				),
+			},
+		);
+
+		const pictures = [...(await picturesOf(file, 1)), ...(await picturesOf(file, 2))];
+		expect(pictures.map(({ words, box: { w, h } }) => ({ words, w, h }))).toEqual([
+			{ words: "Sized by viewBox", w: 300, h: 150 },
+			{ words: "Sized by percentages", w: 300, h: 150 },
+			{ words: "Sized by relative CSS", w: 40, h: 20 },
+			{ words: "Sized by height", w: 80, h: 40 },
+			{ words: "Sized by CSS", w: 400, h: 200 },
+			{ words: "Sized by default", w: 300, h: 150 },
+		]);
+		const [viewBox, percentages, relativeCss, , css, unsized] = pictures;
+		const pngs = await Promise.all(pictures.map(({ image }) => bytesOf(file, image)));
+		expect(pngs.map((png) => imageSize(png))).toMatchObject([
+			{ type: "png", width: 600, height: 300 },
+			{ type: "png", width: 600, height: 300 },
+			{ type: "png", width: 80, height: 40 },
+			{ type: "png", width: 160, height: 80 },
+			{ type: "png", width: 800, height: 400 },
+			{ type: "png", width: 600, height: 300 },
+		]);
+		expect(await colourIn(pngs[0] ?? Buffer.alloc(0), 0.25, 0.5)).toEqual(RED);
+		expect(await colourIn(pngs[0] ?? Buffer.alloc(0), 0.75, 0.5)).toEqual(BLUE);
+		// Drawn from the top left of a box of the default size, as a browser draws it.
+		expect(await colourIn(pngs[5] ?? Buffer.alloc(0), 0.25, 0.25)).toEqual(RED);
+		expect((await colourIn(pngs[5] ?? Buffer.alloc(0), 0.75, 0.75)).alpha).toBe(0);
+		expect((await bytesOf(file, unsized?.svg)).toString()).toBe(
+			'<svg xmlns="http://www.w3.org/2000/svg"><rect width="150" height="75" fill="#ff0000"/></svg>',
+		);
+		expect((await bytesOf(file, percentages?.svg)).toString()).toBe(
+			twoSquares('width="100%" height="100%"', 60),
+		);
+		expect((await bytesOf(file, relativeCss?.svg)).toString()).toBe(
+			twoSquares('width="40" style="display: block; width: 100%; height: auto"', 60),
+		);
+		const [styled] = await picturesOf(file, 3);
+		expect(styled?.box).toMatchObject({ w: 680, h: 340 });
+		const fallback = await bytesOf(file, styled?.image);
+		expect(await colourIn(fallback, 0.25, 0.5)).toEqual(RED);
+		expect(await colourIn(fallback, 0.75, 0.5)).toEqual(BLUE);
+		expect(pictures.every(({ svg }) => svg?.endsWith(".svg"))).toBe(true);
+		expect((await bytesOf(file, css?.svg)).toString()).toContain("width: 90px");
+		expect(viewBox?.svg).not.toBe(css?.svg);
+	});
+
+	it("identifies the first affected slide and picture when the PNG fallback cannot be produced", async () => {
+		const broken = imageHtml("Sales by region", keptImage("broken"));
+		await expect(
+			powerPointWithImages(
+				[
+					bulletsSlide("Notes", `<blockquote><p>${broken}</p></blockquote>`),
+					bulletsSlide("Sales", `<p>${broken}</p>`),
+				].join(""),
+				{ broken: svgImage('<svg xmlns="http://www.w3.org/2000/svg"><rect') },
+			),
+		).rejects.toMatchObject({
+			_tag: "SlidePictureExportFailed",
+			slideNumber: 2,
+			description: "Sales by region",
+		});
+	});
+
+	it("draws an SVG of a vast viewBox only as sharp as it is shown", async () => {
+		const { file } = await powerPointWithImages(
+			bulletsSlide("Map", `<p>${imageHtml("The world", keptImage("vast"))}</p>`),
+			{ vast: svgImage(twoSquares("", 500_000)) },
+		);
+
+		const [picture] = await picturesOf(file, 1);
+		const png = await bytesOf(file, picture?.image);
+		// No wider than the body it is in, at twice the pixels across.
+		expect(picture?.box.w).toBeLessThan(960);
+		expect(imageSize(png).width).toBeCloseTo(2 * (picture?.box.w ?? 0), -1);
+		expect(await colourIn(png, 0.25, 0.5)).toEqual(RED);
+		expect(await colourIn(png, 0.75, 0.5)).toEqual(BLUE);
+	});
+
+	it("shares out the pixels a deck's SVGs may be drawn with, so a long deck of large drawings keeps every one, each as sharp as the others", async () => {
+		const count = 26;
+		const names = Array.from({ length: count }, (_, index) => `drawing ${index}`);
+		const { file } = await powerPointWithImages(
+			names
+				.map((name) =>
+					slideHtml([
+						boxHtml(`<p>${imageHtml(name, keptImage(name))}</p>`, {
+							role: "image",
+							frame: { x: 0, y: 0, width: 960, height: 540 },
+						}),
+					]),
+				)
+				.join(""),
+			Object.fromEntries(
+				names.map((name, index) => [
+					name,
+					svgImage(twoSquares(`id="drawing-${index}" width="200" height="100"`)),
+				]),
+			),
+		);
+
+		const pictures = await Promise.all(
+			names.map(async (_, index) => (await picturesOf(file, index + 1))[0]),
+		);
+		expect(pictures.map((picture) => picture?.words)).toEqual(names);
+		const sizes = await Promise.all(
+			pictures.map(async (picture) => imageSize(await bytesOf(file, picture?.image))),
+		);
+		const pixels = sizes.reduce((sum, { width = 0, height = 0 }) => sum + width * height, 0);
+		// 25 slides' worth at twice their size, shared alike among all 26, within rounding to whole pixels.
+		expect(pixels).toBeLessThanOrEqual(25 * 1920 * 1080 * 1.001);
+		expect(new Set(sizes.map(({ width, height }) => `${width}x${height}`)).size).toBe(1);
+		expect(sizes[0]?.width).toBeGreaterThan(1800);
+		expect(pictures.every((picture) => picture?.svg?.endsWith(".svg"))).toBe(true);
+		// It draws and packs 25 slides' worth of PNGs: a few seconds alone, and several times that while every worker is busy.
+	}, 30_000);
 
 	it("puts each slide's speaker notes in its notes, a paragraph each, keeping their bold", async () => {
 		const { file } = await powerPointFile(DECK);

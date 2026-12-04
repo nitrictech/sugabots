@@ -2983,7 +2983,7 @@
 				"fileId": "string"
 			},
 			"query": {
-				"type": "\"image/png\" | \"image/jpeg\" | \"image/gif\" | \"image/webp\""
+				"type": "\"image/png\" | \"image/jpeg\" | \"image/gif\" | \"image/webp\" | \"image/svg+xml\""
 			},
 			"body": "byte",
 			"errors": {

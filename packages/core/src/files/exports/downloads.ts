@@ -10,6 +10,7 @@ import {
 	type DeckHtmlUnreadable,
 	FileExportBusy,
 	type LiveDocumentUnreadable,
+	SlidePictureExportFailed,
 	WordExportFailed,
 } from "@sugabots/contracts/errors/files";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
@@ -27,7 +28,8 @@ import {
 	EXPORT_FORMATS,
 	type ExportImage,
 	type ExportInput,
-	NATIVE_PDF_IMAGE_TYPES,
+	type ExportPictureLocation,
+	SLIDE_PDF_IMAGE_TYPES,
 } from "./render-input.ts";
 import { ownImagesIn } from "./slide-design.ts";
 
@@ -70,7 +72,7 @@ export const make = Effect.gen(function* () {
 	const workers = yield* Effect.acquireRelease(
 		Effect.sync(
 			() =>
-				new Piscina<ReturnType<typeof move>, Uint8Array>({
+				new Piscina<ReturnType<typeof move>, Uint8Array | ExportPictureLocation>({
 					filename: new URL("./render-worker.ts", import.meta.url).href,
 					minThreads: 0,
 					maxThreads: 1,
@@ -119,7 +121,7 @@ export const make = Effect.gen(function* () {
 		Effect.gen(function* () {
 			const document = yield* live.documentAsShown(reach);
 			const kind = liveDocumentKind(document);
-			const kinds = extension === "pdf" && kind === "slides" ? NATIVE_PDF_IMAGE_TYPES : undefined;
+			const kinds = extension === "pdf" && kind === "slides" ? SLIDE_PDF_IMAGE_TYPES : undefined;
 			const kept = new Map<string, ExportImage>();
 			const read = keptImage(reach);
 			for (const [, ids] of ownImagesIn(document, { fileId: file.id })) {
@@ -158,6 +160,8 @@ export const make = Effect.gen(function* () {
 				slots.withPermitsIfAvailable(1),
 			);
 			if (Option.isNone(rendered)) return yield* new FileExportBusy({});
+			if ("slideNumber" in rendered.value)
+				return yield* renderFailure(new SlidePictureExportFailed(rendered.value));
 			return {
 				name: `${shown.title}.${extension}`,
 				contentType: format.contentType,
@@ -173,8 +177,8 @@ export const make = Effect.gen(function* () {
 					Effect.catchTag("DeckHtmlUnreadable", Effect.die),
 				),
 			),
-		powerPoint: (reach) => operation("powerPoint", downloadAs(reach, "pptx", Effect.die)),
-		pdf: (reach) => operation("pdf", downloadAs(reach, "pdf", Effect.die)),
+		powerPoint: (reach) => operation("powerPoint", downloadAs(reach, "pptx", slideExportFailure)),
+		pdf: (reach) => operation("pdf", downloadAs(reach, "pdf", slideExportFailure)),
 	});
 });
 
@@ -193,7 +197,11 @@ type DownloadRefusal =
 	| ResourceHidden
 	| LiveDocumentUnreadable
 	| DeckHtmlUnreadable
+	| SlidePictureExportFailed
 	| FileExportBusy;
+
+const slideExportFailure = (cause: unknown) =>
+	cause instanceof SlidePictureExportFailed ? Effect.fail(cause) : Effect.die(cause);
 
 /** A file made to save: the file's title with its format's extension, its media type and its bytes. */
 export interface Download {

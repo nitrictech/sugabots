@@ -1,3 +1,4 @@
+import { MAX_FILE_IMAGE_BYTES } from "@sugabots/contracts";
 import JSZip from "jszip";
 import PptxGenJS from "pptxgenjs";
 import { png } from "./word-import-test-file.test-support.ts";
@@ -200,6 +201,70 @@ function testPresentation(): PptxGenJS {
 }
 
 const pictureData = () => `image/png;base64,${Buffer.from(TEST_PICTURE).toString("base64")}`;
+
+/** A static SVG, a red square, which the SVG file keeps beside `TEST_SVG_PNG`. */
+export const TEST_SVG = svgOf('<rect width="10" height="10" fill="#dc2626"/>');
+
+/** Another static SVG, a red circle, which the SVG file keeps beside `TEST_SVG_PNG` too. */
+export const TEST_OTHER_SVG = svgOf('<circle cx="5" cy="5" r="5" fill="#dc2626"/>');
+
+/** The PNG the SVG file keeps of `TEST_SVG` and of `TEST_OTHER_SVG`, for apps that draw no SVG. */
+export const TEST_SVG_PNG = new Uint8Array(png(10, 10, [220, 38, 38]));
+
+/** A static SVG, a green triangle, which the SVG file keeps with no PNG of it. */
+export const TEST_SVG_ALONE = svgOf('<path d="M5 0 10 10H0Z" fill="#16a34a"/>');
+
+/** A static SVG drawing `drawing`, 10 units square. */
+function svgOf(drawing: string): Uint8Array {
+	return new Uint8Array(
+		Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">${drawing}</svg>`),
+	);
+}
+
+/**
+ * A PowerPoint file of pictures inserted as SVG. The first slide holds
+ * `TEST_SVG` and `TEST_OTHER_SVG`, each kept beside a PNG of it, as
+ * PowerPoint keeps one, the same `TEST_SVG_PNG`, and a picture of that PNG
+ * alone. The second holds `TEST_SVG_ALONE`, kept in place of its PNG too, as
+ * PptxGenJS writes one. With `largeSvg`, `TEST_SVG` is larger than a deck
+ * keeps.
+ */
+export async function powerPointSvgTestFile({ largeSvg = false } = {}): Promise<ArrayBuffer> {
+	const presentation = new PptxGenJS();
+	presentation.layout = "LAYOUT_WIDE";
+	const picture = (type: "svg+xml" | "png", image: Uint8Array, altText: string) => ({
+		data: `image/${type};base64,${Buffer.from(image).toString("base64")}`,
+		...LEFT_BOX,
+		altText,
+	});
+	const shapes = presentation.addSlide();
+	shapes.addImage(picture("svg+xml", TEST_SVG, "A red square"));
+	shapes.addImage(picture("svg+xml", TEST_OTHER_SVG, "A red circle"));
+	shapes.addImage(picture("png", TEST_SVG_PNG, "A red square, drawn"));
+	presentation.addSlide().addImage(picture("svg+xml", TEST_SVG_ALONE, "A green triangle"));
+	const zip = await JSZip.loadAsync(await presentation.write({ outputType: "uint8array" }));
+	const relationshipsPart = "ppt/slides/_rels/slide1.xml.rels";
+	const relationships = (await zip.file(relationshipsPart)?.async("string")) ?? "";
+	const targetOf = (extension: string) =>
+		new RegExp(`Target="\\.\\./(media/[^"]+\\.${extension})"`).exec(relationships)?.[1];
+	const [pngTarget, svgTarget] = [targetOf("png"), targetOf("svg")];
+	if (!pngTarget || !svgTarget)
+		throw new Error("PptxGenJS wrote the first slide's pictures without their images");
+	// Each picture on the first slide shows the first's PNG, where PptxGenJS writes each its own.
+	zip.file(
+		relationshipsPart,
+		relationships.replaceAll(/Target="\.\.\/media\/[^"]+\.png"/g, `Target="../${pngTarget}"`),
+	);
+	zip.file(`ppt/${pngTarget}`, TEST_SVG_PNG);
+	if (largeSvg) zip.file(`ppt/${svgTarget}`, svgLargerThanADeckKeeps(), { compression: "DEFLATE" });
+	return zip.generateAsync({ type: "arraybuffer" });
+}
+
+/** A static SVG of a red square larger than a deck keeps, padded with spaces. */
+function svgLargerThanADeckKeeps(): Uint8Array {
+	const padding = " ".repeat(MAX_FILE_IMAGE_BYTES + 1 - TEST_SVG.byteLength);
+	return new Uint8Array(Buffer.concat([Buffer.from(padding), TEST_SVG]));
+}
 
 /** A paragraph's properties, which PptxGenJS writes before each of its runs, and PowerPoint once, first. */
 const PARAGRAPH_PROPERTIES = /<a:pPr\b[^>]*?(?:\/>|>[\s\S]*?<\/a:pPr>)/g;

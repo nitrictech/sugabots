@@ -1,9 +1,12 @@
 import { enableSuggestChanges } from "@handlewithcare/prosemirror-suggest-changes";
-import { MARKDOWN_FILE_KIND } from "@sugabots/contracts";
+import { MARKDOWN_FILE_KIND, MAX_FILE_IMAGES_BYTES } from "@sugabots/contracts";
+import { FileImageNotOfType, FileImagesFull } from "@sugabots/contracts/errors/files";
+import { failureForError } from "@sugabots/contracts/http";
 import { liveDocumentExtensions } from "@sugabots/contracts/live-document";
 import { liveDocumentSchema, markdownOfDocument } from "@sugabots/contracts/live-document-text";
 import { backgroundOf, bodyOf, boxAttributesOf, layoutOf } from "@sugabots/contracts/live-slides";
 import { TEXT_STYLE } from "@sugabots/contracts/slide-text-style";
+import { type DomainError, toPublicError } from "@sugabots/errors";
 import { Editor, type JSONContent } from "@tiptap/core";
 import type { Node } from "@tiptap/pm/model";
 import { beforeAll, describe, expect, it, vi } from "vitest";
@@ -13,8 +16,13 @@ import { SUGGESTING_CORE_EXTENSIONS, suggestingAs } from "@/lib/suggesting.ts";
 import { pendingSuggestions, settlingSuggestion } from "@/lib/suggestions.ts";
 import {
 	powerPointImportTestFile,
+	powerPointSvgTestFile,
 	TEST_LINK,
+	TEST_OTHER_SVG,
 	TEST_PICTURE,
+	TEST_SVG,
+	TEST_SVG_ALONE,
+	TEST_SVG_PNG,
 } from "./powerpoint-import-test-file.test-support.ts";
 
 /*
@@ -239,5 +247,82 @@ describe("importing a PowerPoint file", () => {
 		await expect(
 			deckFromPowerPoint(new Uint8Array(notPowerPoint).buffer, schema, async () => "/images/1"),
 		).rejects.toThrow();
+	});
+});
+
+/** `error` as the API answers it, which is how keeping an image fails. */
+const answered = (error: FileImageNotOfType | FileImagesFull) =>
+	new failureForError[error._tag]({
+		message: error.userMessage,
+		error: toPublicError<DomainError>(error),
+	});
+
+describe("importing pictures a PowerPoint file keeps as SVG", () => {
+	let file: ArrayBuffer;
+	beforeAll(async () => {
+		file = await powerPointSvgTestFile();
+	});
+
+	it("keeps each as its own SVG, rather than the PNG beside it, which a picture of that PNG alone keeps", async () => {
+		const { deck, kept, imagesLeftOut } = await imported(file);
+
+		expect(kept).toEqual([
+			{ type: "image/svg+xml", bytes: TEST_SVG },
+			{ type: "image/svg+xml", bytes: TEST_OTHER_SVG },
+			{ type: "image/png", bytes: TEST_SVG_PNG },
+			{ type: "image/svg+xml", bytes: TEST_SVG_ALONE },
+		]);
+		expect([boxesOn(deck, 0).map(markdownOf), boxesOn(deck, 1).map(markdownOf)]).toEqual([
+			[
+				"![A red square](/images/1)",
+				"![A red circle](/images/2)",
+				"![A red square, drawn](/images/3)",
+			],
+			["![A green triangle](/images/4)"],
+		]);
+		expect(imagesLeftOut).toBe(0);
+	});
+
+	it("keeps the PNG beside an SVG the API refuses, once, and leaves out one with no PNG, counting it", async () => {
+		const refused = answered(new FileImageNotOfType({ type: "image/svg+xml" }));
+		const kept: KeepableImage[] = [];
+
+		const { deck, imagesLeftOut } = await deckFromPowerPoint(file, schema, async (image) => {
+			if (image.type === "image/svg+xml") throw refused;
+			kept.push(image);
+			return `/images/${kept.length}`;
+		});
+
+		expect(kept).toEqual([{ type: "image/png", bytes: TEST_SVG_PNG }]);
+		expect(boxesOn(deck, 0).map(markdownOf)).toEqual([
+			"![A red square](/images/1)",
+			"![A red circle](/images/1)",
+			"![A red square, drawn](/images/1)",
+		]);
+		expect(boxesOn(deck, 1)).toEqual([]);
+		expect(imagesLeftOut).toBe(1);
+	});
+
+	it("keeps the PNG beside an SVG larger than a deck keeps", async () => {
+		const { deck, kept } = await imported(await powerPointSvgTestFile({ largeSvg: true }));
+		const [square] = boxesOn(deck, 0);
+		if (!square) throw new Error("The red square's slide lost its picture");
+
+		expect(kept[0]).toEqual({ type: "image/png", bytes: TEST_SVG_PNG });
+		expect(markdownOf(square)).toBe("![A red square](/images/1)");
+	});
+
+	it("fails, with why, when an SVG can't be kept for another reason, rather than keeping its PNG", async () => {
+		const full = answered(new FileImagesFull({ maxSize: MAX_FILE_IMAGES_BYTES }));
+		const sent: KeepableImage[] = [];
+
+		const importing = deckFromPowerPoint(file, schema, async (image) => {
+			sent.push(image);
+			throw full;
+		});
+
+		await expect(importing).rejects.toBeInstanceOf(ImageNotKept);
+		await expect(importing).rejects.toHaveProperty("cause", full);
+		expect(sent).toEqual([{ type: "image/svg+xml", bytes: TEST_SVG }]);
 	});
 });

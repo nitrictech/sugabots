@@ -24,7 +24,21 @@ describe("imageTypeOf", () => {
 		expect(imageTypeOf(bytes("RIFF", [26, 0, 0, 0], "WAVEfmt "))).toBeUndefined();
 		expect(imageTypeOf(bytes("GIF88a"))).toBeUndefined();
 		expect(imageTypeOf(bytes([0x89], "PNG"))).toBeUndefined();
-		expect(imageTypeOf(bytes("<svg xmlns='http://www.w3.org/2000/svg'/>"))).toBeUndefined();
+		expect(imageTypeOf(bytes("<!-- <svg/> --><html><svg/></html>"))).toBeUndefined();
+		expect(imageTypeOf(bytes("<svgDrawing/>"))).toBeUndefined();
 		expect(imageTypeOf(new Uint8Array())).toBeUndefined();
+	});
+
+	it("recognizes a deck's SVG after its UTF-8 byte order mark, XML declaration and comments", () => {
+		expect(imageTypeOf(bytes("<svg xmlns='http://www.w3.org/2000/svg'/>"))).toBe("image/svg+xml");
+		expect(
+			imageTypeOf(bytes([0xef, 0xbb, 0xbf], '<?xml version="1.0"?>\n<!-- logo -->\n<svg/>')),
+		).toBe("image/svg+xml");
+	});
+
+	it("recognizes a namespace-qualified SVG root", () => {
+		expect(imageTypeOf(bytes('<ns0:svg xmlns:ns0="http://www.w3.org/2000/svg"/>'))).toBe(
+			"image/svg+xml",
+		);
 	});
 });

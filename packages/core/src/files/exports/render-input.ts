@@ -1,4 +1,5 @@
 import type { FileImageType, LiveFileKind, WrittenFile } from "@sugabots/contracts";
+import type { SlidePictureExportFailed } from "@sugabots/contracts/errors/files";
 import type { Schema } from "effect";
 
 export const EXPORT_FORMATS = {
@@ -19,6 +20,12 @@ export const NATIVE_PDF_IMAGE_TYPES: ReadonlySet<FileImageType> = new Set([
 	"image/jpeg",
 ]);
 
+/** The kinds of image a deck's PDF draws: those PDFKit embeds, and SVG, as a PNG of its drawing (`svg-images.ts`). */
+export const SLIDE_PDF_IMAGE_TYPES: ReadonlySet<FileImageType> = new Set([
+	...NATIVE_PDF_IMAGE_TYPES,
+	"image/svg+xml",
+]);
+
 /** The snapshot and owned image buffers sent to a worker after the reader's access check. */
 export interface ExportInput {
 	readonly format: keyof typeof EXPORT_FORMATS;
@@ -32,3 +39,6 @@ export interface ExportImage {
 	readonly contentType: FileImageType;
 	readonly bytes: Uint8Array<ArrayBuffer>;
 }
+
+/** Plain fields retain the picture's location when the worker sends the failure to the HTTP process. */
+export type ExportPictureLocation = Pick<SlidePictureExportFailed, "slideNumber" | "description">;

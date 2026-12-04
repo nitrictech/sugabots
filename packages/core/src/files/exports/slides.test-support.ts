@@ -97,6 +97,20 @@ const images: FileDownloads.Image[] = [
 	},
 ];
 
+/** An SVG a deck keeps, as static artwork. */
+export const svgImage = (svg: string): FileDownloads.Image => ({
+	contentType: "image/svg+xml",
+	bytes: Buffer.from(svg),
+});
+
+/**
+ * A drawing of a red square beside a blue one, each `side` of its viewBox's
+ * units across, sized as `attributes` on its root say: by default, 200 by
+ * 100 CSS pixels.
+ */
+export const twoSquares = (attributes = 'width="200" height="100"', side = 1) =>
+	`<svg xmlns="http://www.w3.org/2000/svg" ${attributes} viewBox="0 0 ${2 * side} ${side}"><rect width="${side}" height="${side}" fill="#ff0000"/><rect x="${side}" width="${side}" height="${side}" fill="#0000ff"/></svg>`;
+
 /** The address of an image kept for `fileId`, under an id made from `name`. */
 export function keptImage(name: string, fileId = FILE.id): string {
 	const imageId = Buffer.from(name).toString("hex").padEnd(64, "0").slice(0, 64);

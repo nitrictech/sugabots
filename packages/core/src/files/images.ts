@@ -5,6 +5,7 @@ import {
 	type FileImageType,
 	imageTypeOf,
 	isEditedLive,
+	type LiveFileKind,
 	MAX_FILE_IMAGE_BYTES,
 	MAX_FILE_IMAGES_BYTES,
 } from "@sugabots/contracts";
@@ -28,6 +29,7 @@ import type { CanEditFile } from "../proofs/can-edit-file.ts";
 import type { ReachesFile } from "../proofs/reaches-file.ts";
 import { processLayer, Tier } from "../tiers.ts";
 import { ChatFileStore } from "./chat-file-store.ts";
+import { rewriteAsStaticSvg } from "./static-svg.ts";
 
 /**
  * The images a file members edit live keeps, to show in it. Each is kept in
@@ -37,6 +39,9 @@ import { ChatFileStore } from "./chat-file-store.ts";
  * twice is kept once. Whoever may edit the file keeps one, and whoever
  * reaches it reads them. The blob store failing to keep or open an image is
  * the server's fault, not the member's: a defect.
+ *
+ * Only a deck keeps SVGs, each written again as static artwork (see
+ * `rewriteAsStaticSvg`), and its id is the digest of what is kept.
  */
 export interface Interface {
 	/**
@@ -45,8 +50,8 @@ export interface Interface {
 	 * with `ResourceHidden` for a file of a kind members don't edit live, with
 	 * `FileTooLarge` past `MAX_FILE_IMAGE_BYTES` or what the blob store keeps,
 	 * with `FileImageNotOfType` when its bytes aren't an image of
-	 * `image.type`, with `FileImagesFull` when the file's images would come to
-	 * more than `MAX_FILE_IMAGES_BYTES`, and with `UploadInterrupted` when its
+	 * `image.type` the file keeps, with `FileImagesFull` when the file's
+	 * images would come to more than `MAX_FILE_IMAGES_BYTES`, and with `UploadInterrupted` when its
 	 * bytes stop short. Images kept at the same moment may each pass that
 	 * check, so it bounds them only roughly.
 	 */
@@ -57,7 +62,10 @@ export interface Interface {
 		FileImageIds,
 		ResourceHidden | FileTooLarge | FileImageNotOfType | FileImagesFull | UploadInterrupted
 	>;
-	/** Resolves posted images to their file addresses. The edit keeps them after it validates their placement. */
+	/**
+	 * Resolves posted images to their file addresses. The edit keeps them after it validates their placement.
+	 * Fails with `FileImageNotOfType` for a posted file that isn't an image the file keeps.
+	 */
 	readonly prepareAttachments: <P, F>(
 		canChange: CanChangeFile<P, F>,
 		parts: readonly (string | typeof editImageAttachmentSchema.Type)[],
@@ -88,14 +96,14 @@ export const make = Effect.gen(function* () {
 	const blobs = yield* BlobStore.Service;
 	const chatFiles = yield* ChatFileStore.Service;
 
-	/** `fileId`, when it names a file of a kind members edit live; hidden otherwise. */
-	const liveFileId = (fileId: string) =>
+	/** The file `fileId` names, when it is of a kind members edit live; hidden otherwise. */
+	const liveFile = (fileId: string) =>
 		Effect.gen(function* () {
 			const [row] = yield* query((db) =>
 				db.select({ kind: file.kind }).from(file).where(eq(file.id, fileId)),
 			);
 			if (!row || !isEditedLive(row)) return yield* new ResourceHidden({ resource: "file" });
-			return fileId;
+			return { id: fileId, kind: row.kind };
 		});
 
 	const keepImages = (fileId: string, images: readonly ImageBytes[]) =>
@@ -119,13 +127,16 @@ export const make = Effect.gen(function* () {
 			}
 		}).pipe(Effect.catchTags(storeOutagesAsDefects));
 
-	const readAttachment = (chatId: string, attachmentId: string) =>
+	const readAttachment = (chatId: string, attachmentId: string, kind: LiveFileKind) =>
 		Effect.gen(function* () {
 			const attachment = yield* chatFiles.readMessageFile({ chatId, fileId: attachmentId });
 			const bytes = yield* readImageBytes(attachment.stream);
-			const type = imageTypeOf(bytes);
-			if (!type) return yield* new FileImageNotOfType({ type: attachment.contentType });
-			return { bytes, type };
+			const image = imageKeptBy(kind, bytes);
+			if (!image)
+				return yield* new FileImageNotOfType({
+					type: imageTypeOf(bytes) ?? attachment.contentType,
+				});
+			return image;
 		});
 
 	return Service.of({
@@ -133,12 +144,11 @@ export const make = Effect.gen(function* () {
 			operation(
 				"keep",
 				Effect.gen(function* () {
-					const fileId = yield* liveFileId(canEdit.reach.file.value);
-					const bytes = yield* readImageBytes(image.stream);
-					if (imageTypeOf(bytes) !== image.type)
-						return yield* new FileImageNotOfType({ type: image.type });
-					const ids = idsOf(fileId, bytes);
-					yield* keepImages(fileId, [{ ids, bytes, type: image.type }]);
+					const keeping = yield* liveFile(canEdit.reach.file.value);
+					const kept = imageKeptBy(keeping.kind, yield* readImageBytes(image.stream));
+					if (kept?.type !== image.type) return yield* new FileImageNotOfType({ type: image.type });
+					const ids = idsOf(keeping.id, kept.bytes);
+					yield* keepImages(keeping.id, [{ ids, ...kept }]);
 					return ids;
 				}),
 			),
@@ -151,7 +161,7 @@ export const make = Effect.gen(function* () {
 					const principal = canChange.reach.principal.value;
 					if (principal._tag !== "BotForAsker" && principal._tag !== "AutomationRun")
 						return yield* new ResourceHidden({ resource: "file" });
-					const fileId = yield* liveFileId(canChange.reach.file.value);
+					const changing = yield* liveFile(canChange.reach.file.value);
 					const byAttachment = new Map<string, ImageBytes>();
 					const resolved: ResolvedPart[] = [];
 					let preparedBytes = 0;
@@ -162,8 +172,12 @@ export const make = Effect.gen(function* () {
 						}
 						let image = byAttachment.get(part.imageAttachment);
 						if (!image) {
-							const attachment = yield* readAttachment(principal.chat, part.imageAttachment);
-							image = { ...attachment, ids: idsOf(fileId, attachment.bytes) };
+							const attachment = yield* readAttachment(
+								principal.chat,
+								part.imageAttachment,
+								changing.kind,
+							);
+							image = { ...attachment, ids: idsOf(changing.id, attachment.bytes) };
 							preparedBytes += image.bytes.byteLength;
 							if (preparedBytes > MAX_FILE_IMAGES_BYTES)
 								return yield* new FileImagesFull({ maxSize: MAX_FILE_IMAGES_BYTES });
@@ -171,7 +185,7 @@ export const make = Effect.gen(function* () {
 						}
 						resolved.push({ address: fileImageAddress(image.ids), alt: part.alt });
 					}
-					return { parts: resolved, keep: keepImages(fileId, [...byAttachment.values()]) };
+					return { parts: resolved, keep: keepImages(changing.id, [...byAttachment.values()]) };
 				}).pipe(Effect.catchTags(storeOutagesAsDefects)),
 			),
 
@@ -179,7 +193,7 @@ export const make = Effect.gen(function* () {
 			operation(
 				"read",
 				Effect.gen(function* () {
-					const ids = fileImageIds({ fileId: yield* liveFileId(reach.file.value), imageId });
+					const ids = fileImageIds({ fileId: (yield* liveFile(reach.file.value)).id, imageId });
 					if (!ids) return yield* new FileImageNotFound({ imageId });
 					const stored = yield* blobs
 						.get(imageKey(ids))
@@ -238,6 +252,21 @@ const readImageBytes = <E extends UploadInterrupted | ChatFileNotFound | BlobSto
 		Effect.map((chunks) => Buffer.concat(chunks)),
 		Effect.catchTag("BlobTooLarge", () => new FileTooLarge({ maxSize: MAX_FILE_IMAGE_BYTES })),
 	);
+
+/**
+ * The image `bytes` are, as a file of `kind` keeps it, or `undefined` when it
+ * keeps none of them: a picture as it is, and an SVG, which only a deck
+ * keeps, written again as static artwork.
+ */
+function imageKeptBy(
+	kind: LiveFileKind,
+	bytes: Uint8Array,
+): { readonly type: FileImageType; readonly bytes: Uint8Array } | undefined {
+	const type = imageTypeOf(bytes);
+	if (type !== "image/svg+xml") return type && { type, bytes };
+	const svg = kind === "slides" ? rewriteAsStaticSvg(bytes) : undefined;
+	return svg && { type, bytes: svg };
+}
 
 /** The ids `bytes`, an image for the file `fileId`, are addressed by: the file's, and the SHA-256 of the bytes. */
 function idsOf(fileId: string, bytes: Uint8Array): FileImageIds {
