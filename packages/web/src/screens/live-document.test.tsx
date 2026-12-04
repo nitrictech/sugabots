@@ -2544,18 +2544,24 @@ describe("importing a Word file", () => {
 		);
 	});
 
-	it("says so when it leaves out an image of a kind the document doesn't show", async () => {
-		const fileId = "0199a3a0-0000-7000-8000-000000000006";
-		const editor = await editing(fileId);
+	it.each([
+		{ image: "bmp", fileId: "0199a3a0-0000-7000-8000-000000000006" },
+		// A deck keeps an SVG, but a document doesn't.
+		{ image: "svg", fileId: "0199a3a0-0000-7000-8000-00000000000f" },
+	] as const)(
+		"says so when it leaves out an image of a kind the document doesn't show: $image",
+		async ({ image, fileId }) => {
+			const editor = await editing(fileId);
 
-		const file = await wordImportTestFile({ image: "bmp" });
-		await editor.importWord(file);
+			const file = await wordImportTestFile({ image });
+			await editor.importWord(file);
 
-		expect(screen.getByRole("heading", { level: 1, name: "Word import test" })).toBeDefined();
-		expect(screen.queryByRole("img", { name: "A plain blue rectangle" })).toBeNull();
-		const warning = await screen.findByRole("dialog", { name: `Imported ${file.name}` });
-		expect(warning.textContent).toContain("1 image in the Word file was left out.");
-	});
+			expect(screen.getByRole("heading", { level: 1, name: "Word import test" })).toBeDefined();
+			expect(screen.queryByRole("img", { name: "A plain blue rectangle" })).toBeNull();
+			const warning = await screen.findByRole("dialog", { name: `Imported ${file.name}` });
+			expect(warning.textContent).toContain("1 image in the Word file was left out.");
+		},
+	);
 
 	it("keeps an image as the kind its bytes are, whatever the file says it is", async () => {
 		const fileId = "0199a3a0-0000-7000-8000-000000000008";

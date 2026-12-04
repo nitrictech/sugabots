@@ -4,6 +4,7 @@ import { applySuggestions } from "@handlewithcare/prosemirror-suggest-changes";
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from "@hocuspocus/provider";
 import {
 	type FileWriteOutcome,
+	imageTypeOf,
 	type LiveEditorBuiltFor,
 	MAX_FILE_CONTENT_CHARACTERS,
 	MAX_FILE_IMAGES_BYTES,
@@ -230,12 +231,13 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 	const seedDeck = (content: string) =>
 		runOnPostgres(Files.seedWrittenFile(by, { kind: "slides", title: "Launch review", content }));
 
-	const uploadPicture = async () =>
+	const launchPicture = { name: "launch.png", type: "image/png", bytes: LAUNCH_PNG };
+	const uploadPicture = async ({ name, type, bytes } = launchPicture) =>
 		registry.call(await signedIn(editorId), "chats.uploadFile", {
 			chatId: by.chatId,
-			name: "launch.png",
-			type: "image/png",
-			content: Stream.make(LAUNCH_PNG),
+			name,
+			type,
+			content: Stream.make(bytes),
 		});
 
 	const attachToRequest = (...fileIds: string[]) =>
@@ -448,6 +450,31 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		expect((blocks.get(1) as XmlElement).getAttribute("suggestion")).toContain("insertion");
 		expect(await botReads(made.id)).toMatchObject({ version: 1, content: "Ship on Friday." });
 		kim.destroy();
+	});
+
+	it("refuses a posted SVG in a document, which keeps only pictures", async () => {
+		const text = "Launch logo";
+		const { id: fileId } = await seed(text);
+		const logo = await uploadPicture({
+			name: "logo.svg",
+			type: "image/svg+xml",
+			bytes: Buffer.from(
+				'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1" fill="red"/></svg>',
+			),
+		});
+		await attachToRequest(logo.id);
+		const edit = await allowedChange("files.edit", {
+			fileId,
+			baseVersion: 1,
+			oldText: text,
+			newText: [{ imageAttachment: logo.id, alt: "Launch logo" }],
+		});
+
+		await expect(edit()).rejects.toMatchObject({
+			_tag: "FileImageNotOfType",
+			type: "image/svg+xml",
+		});
+		expect(await botReads(fileId)).toMatchObject({ version: 1, content: text });
 	});
 
 	it("refuses a two-image edit before storing either image when only the first fits", async () => {
@@ -1696,17 +1723,35 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			slideOf("title", ["title", "<h1>Launch review</h1>"], ["image", pictureParagraph]),
 		);
 
-		async function openDeckForPictureEdit() {
+		async function openDeckForPictureEdit(pictureFile = launchPicture) {
 			const { id: fileId } = await seedDeck(deckWithImageBox);
 			const kim = await kimJoinsDeck(fileId);
 			onTestFinished(() => kim.destroy());
 			await askFromInside(kim, triggerMessageId);
-			const picture = await uploadPicture();
+			const picture = await uploadPicture(pictureFile);
 			const image = { imageAttachment: picture.id, alt: "Console & controllers" };
 			const edit = async (oldText: string, newText: InputOf<"files.edit">["newText"]) =>
 				(await allowedChange("files.edit", { fileId, baseVersion: 1, oldText, newText }))();
 			return { fileId, kim, shared: kim.document.getXmlFragment("default"), image, edit };
 		}
+
+		it("refuses a posted SVG a deck can't keep as static artwork, leaving the slide intact", async () => {
+			const { shared, image, edit } = await openDeckForPictureEdit({
+				name: "page.svg",
+				type: "image/svg+xml",
+				bytes: Buffer.from(
+					'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><foreignObject width="1" height="1"><p xmlns="http://www.w3.org/1999/xhtml">Hi</p></foreignObject></svg>',
+				),
+			});
+			const original = shared.toString();
+			await attachToRequest(image.imageAttachment);
+
+			await expect(edit(pictureParagraph, ["<p>", image, "</p>"])).rejects.toMatchObject({
+				_tag: "FileImageNotOfType",
+				type: "image/svg+xml",
+			});
+			expect(shared.toString()).toBe(original);
+		});
 
 		it("refuses an unposted picture and leaves the slide intact when a replacement does not produce an image", async () => {
 			const { shared, image, edit } = await openDeckForPictureEdit();
@@ -1758,42 +1803,63 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			},
 		);
 
-		it("keeps a posted picture in PowerPoint after accepting a replacement of just its paragraph", async () => {
-			const { fileId, kim, shared, image, edit } = await openDeckForPictureEdit();
-			await attachToRequest(image.imageAttachment);
-			const replacement = `<p>${JSON.stringify([image]).replaceAll("&", "&amp;")}</p>`;
-			expect(await edit(pictureParagraph, replacement)).toMatchObject({ status: "suggested" });
-			await until(() => elementsIn(shared).some((node) => node.nodeName === "image"));
-			const pictures = elementsIn(shared).filter((node) => node.nodeName === "image");
-			expect(pictures.map((node) => node.getAttribute("alt"))).toEqual([image.alt]);
-			const address = String(pictures[0]?.getAttribute("src"));
-			expect(address).toMatch(new RegExp(`^/api/files/${fileId}/images/[a-f0-9]{64}$`));
-			expect(await botReads(fileId)).toMatchObject({ content: deckWithImageBox, version: 1 });
-			const doc = suggestionsFromAttributes(yXmlFragmentToProseMirrorRootNode(shared, DECK_SCHEMA));
-			expect(
-				applySuggestions(EditorState.create({ doc }), (transaction) =>
-					prosemirrorToYXmlFragment(suggestionsAsAttributes(transaction.doc), shared),
+		it.each([
+			launchPicture,
+			{
+				name: "launch.svg",
+				type: "image/svg+xml",
+				bytes: Buffer.from(
+					'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><rect width="20" height="20" fill="red"/><circle cx="30" cy="10" r="10" fill="blue"/></svg>',
 				),
-			).toBe(true);
-			await reachedServer(kim);
-			expect((await botReads(fileId)).content).toContain(address);
-			const deck = await registry.call(await signedIn(editorId), "files.downloadPowerPoint", {
-				fileId: fileId,
-			});
-			const zip = await JSZip.loadAsync(deck.bytes);
-			const xml = async (part: string) =>
-				new DOMParser().parseFromString((await zip.file(part)?.async("string")) ?? "", "text/xml");
-			const slide = await xml("ppt/slides/slide1.xml");
-			const picture = slide.getElementsByTagName("p:pic")[0];
-			const embed = picture?.getElementsByTagName("a:blip")[0]?.getAttribute("r:embed");
-			expect(embed).toBeTruthy();
-			const relationships = await xml("ppt/slides/_rels/slide1.xml.rels");
-			const target = relationships
-				.querySelector(`Relationship[Id="${embed}"]`)
-				?.getAttribute("Target");
-			const media = target ? zip.file(posix.resolve("/ppt/slides", target).slice(1)) : undefined;
-			expect(await media?.async("nodebuffer")).toEqual(LAUNCH_PNG);
-		});
+			},
+		])(
+			"keeps a posted $name in exports after the member accepts its paragraph",
+			{ timeout: 30_000 },
+			async (pictureFile) => {
+				const { fileId, kim, shared, image, edit } = await openDeckForPictureEdit(pictureFile);
+				await attachToRequest(image.imageAttachment);
+				const replacement = `<p>${JSON.stringify([image]).replaceAll("&", "&amp;")}</p>`;
+				expect(await edit(pictureParagraph, replacement)).toMatchObject({ status: "suggested" });
+				await until(() => elementsIn(shared).some((node) => node.nodeName === "image"));
+				const pictures = elementsIn(shared).filter((node) => node.nodeName === "image");
+				expect(pictures.map((node) => node.getAttribute("alt"))).toEqual([image.alt]);
+				const address = String(pictures[0]?.getAttribute("src"));
+				expect(address).toMatch(new RegExp(`^/api/files/${fileId}/images/[a-f0-9]{64}$`));
+				expect(await botReads(fileId)).toMatchObject({ content: deckWithImageBox, version: 1 });
+				const doc = suggestionsFromAttributes(
+					yXmlFragmentToProseMirrorRootNode(shared, DECK_SCHEMA),
+				);
+				expect(
+					applySuggestions(EditorState.create({ doc }), (transaction) =>
+						prosemirrorToYXmlFragment(suggestionsAsAttributes(transaction.doc), shared),
+					),
+				).toBe(true);
+				await reachedServer(kim);
+				expect((await botReads(fileId)).content).toContain(address);
+				const viewer = await signedIn(viewerId);
+				const deck = await registry.call(viewer, "files.downloadPowerPoint", { fileId });
+				const zip = await JSZip.loadAsync(deck.bytes);
+				const xml = async (part: string) =>
+					new DOMParser().parseFromString(
+						(await zip.file(part)?.async("string")) ?? "",
+						"text/xml",
+					);
+				const slide = await xml("ppt/slides/slide1.xml");
+				const picture = slide.getElementsByTagName("p:pic")[0];
+				const embed = picture?.getElementsByTagName("a:blip")[0]?.getAttribute("r:embed");
+				expect(embed).toBeTruthy();
+				const relationships = await xml("ppt/slides/_rels/slide1.xml.rels");
+				const target = relationships
+					.querySelector(`Relationship[Id="${embed}"]`)
+					?.getAttribute("Target");
+				const media = target ? zip.file(posix.resolve("/ppt/slides", target).slice(1)) : undefined;
+				const png = await media?.async("nodebuffer");
+				expect(png && imageTypeOf(png)).toBe("image/png");
+				if (pictureFile.type === "image/png") expect(png).toEqual(LAUNCH_PNG);
+				const pdf = await registry.call(viewer, "files.downloadPdf", { fileId });
+				expect(await extractImages(await getDocumentProxy(pdf.bytes), 1)).toHaveLength(1);
+			},
+		);
 
 		it("writes a bot's edit to a deck into its live document, keeping the version as the live deck's text", async () => {
 			const made = await seedDeck(LAUNCH_REVIEW);

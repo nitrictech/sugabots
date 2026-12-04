@@ -1,4 +1,4 @@
-import { imageTypeOf, MAX_FILE_IMAGE_BYTES } from "@sugabots/contracts";
+import { DECK_IMAGE_TYPES, imageTypeOf, MAX_FILE_IMAGE_BYTES } from "@sugabots/contracts";
 import { holdsSuggestion } from "@sugabots/contracts/live-document";
 import { layoutOf } from "@sugabots/contracts/live-slides";
 import type { SlideLayout } from "@sugabots/contracts/slide-layouts";
@@ -653,9 +653,10 @@ function useImageAdding(editor: Editor, fileId: string) {
 	async function keep(box: FollowedNode, file: File) {
 		setNotice(undefined);
 		try {
+			if (file.size > MAX_FILE_IMAGE_BYTES) return setNotice(IMAGE_REFUSED);
 			const bytes = new Uint8Array(await file.arrayBuffer());
 			const type = imageTypeOf(bytes);
-			if (!type || bytes.byteLength > MAX_FILE_IMAGE_BYTES) return setNotice(IMAGE_REFUSED);
+			if (!type) return setNotice(IMAGE_REFUSED);
 			if (editor.isDestroyed || !editor.isEditable) return;
 			const src = await keepFileImage(fileId, { type, bytes });
 			if (editor.isDestroyed || !editor.isEditable) return;
@@ -682,7 +683,7 @@ function useImageAdding(editor: Editor, fileId: string) {
 			<input
 				ref={input}
 				type="file"
-				accept={IMAGE_TYPES}
+				accept={DECK_IMAGE_TYPES.join(",")}
 				hidden
 				onChange={(event) => {
 					const [file] = event.target.files ?? [];
@@ -727,8 +728,6 @@ function othersLeftOutInWords(count: number): string {
 	return `${which} left out. A deck keeps a slide's text, shapes, pictures, tables and notes, with their colours, fonts and places.`;
 }
 
-const IMAGE_TYPES = "image/png,image/jpeg,image/gif,image/webp";
-
 const BOX_GONE = "The image wasn't added. The box it was for was deleted while it uploaded.";
 
-const IMAGE_REFUSED = `That file isn't an image a deck can show. A deck shows PNG, JPEG, GIF and WebP images of up to ${MAX_FILE_IMAGE_BYTES / (1024 * 1024)} MB.`;
+const IMAGE_REFUSED = `Choose a PNG, JPEG, GIF, WebP or static SVG image up to ${MAX_FILE_IMAGE_BYTES / (1024 * 1024)} MB.`;

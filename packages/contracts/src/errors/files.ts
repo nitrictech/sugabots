@@ -1,4 +1,4 @@
-import { type DomainError, type UserText, userText } from "@sugabots/errors";
+import { DisplayName, type DomainError, type UserText, userText } from "@sugabots/errors";
 import { ErrorReporter, Schema } from "effect";
 import { type FileImageType, fileImageTypeSchema, writtenFileKindSchema } from "../files.ts";
 import { sizeForMembers } from "./chats.ts";
@@ -24,6 +24,22 @@ export class FileExportBusy
 	override readonly [ErrorReporter.severity] = "Info" as const;
 	get userMessage() {
 		return userText`Other files are being exported. Try exporting again shortly.`;
+	}
+}
+
+export class SlidePictureExportFailed
+	extends Schema.TaggedError<SlidePictureExportFailed>()("SlidePictureExportFailed", {
+		slideNumber: Schema.Int,
+		description: DisplayName.schema,
+	})
+	implements DomainError
+{
+	readonly isRetryable = true;
+	override readonly [ErrorReporter.severity] = "Info" as const;
+	get userMessage() {
+		return this.description
+			? userText`The export could not draw “${this.description}” on slide ${this.slideNumber}. Try again or replace the picture with a PNG.`
+			: userText`The export could not draw a picture on slide ${this.slideNumber}. Try again or replace the picture with a PNG.`;
 	}
 }
 
@@ -205,11 +221,7 @@ export class DeckHtmlUnreadable
 	}
 }
 
-/**
- * An image a member asked a file to keep said it was of `type`, but its
- * bytes are another kind of image, or none: it would be served as `type`,
- * so it must be one.
- */
+/** The file cannot keep the supplied bytes as an image of the named type. */
 export class FileImageNotOfType
 	extends Schema.TaggedError<FileImageNotOfType>()("FileImageNotOfType", {
 		type: Schema.String,
@@ -219,13 +231,16 @@ export class FileImageNotOfType
 	readonly isRetryable = false;
 	override readonly [ErrorReporter.severity] = "Info" as const;
 	override get message() {
+		if (this.type === "image/svg+xml") return "The file cannot keep this picture as a static SVG";
 		if (!Schema.is(fileImageTypeSchema)(this.type)) return `Unsupported image type: ${this.type}`;
 		return `An image said to be ${this.type} holds bytes of another kind`;
 	}
 	get userMessage() {
+		if (this.type === "image/svg+xml")
+			return userText`Decks can embed self-contained SVG shapes and text. For artwork that uses animation, HTML or embedded pictures, export it as PNG.`;
 		return Schema.is(fileImageTypeSchema)(this.type)
 			? userText`This image says it is a ${IMAGE_TYPE_NAMES[this.type]}, but its content isn't one.`
-			: userText`Choose a PNG, JPEG, GIF or WebP image to embed.`;
+			: userText`Choose a PNG, JPEG, GIF or WebP image to embed. Decks also accept static SVG images.`;
 	}
 }
 
@@ -235,6 +250,7 @@ const IMAGE_TYPE_NAMES = {
 	"image/jpeg": "JPEG",
 	"image/gif": "GIF",
 	"image/webp": "WebP",
+	"image/svg+xml": "SVG",
 } as const satisfies Record<FileImageType, string>;
 
 /** A file's images would come to more than `maxSize` bytes, the most it keeps of them in all. */

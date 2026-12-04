@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto";
-import { MAX_FILE_IMAGE_BYTES, MAX_FILE_IMAGES_BYTES } from "@sugabots/contracts";
+import {
+	type FileImageType,
+	MAX_FILE_IMAGE_BYTES,
+	MAX_FILE_IMAGES_BYTES,
+} from "@sugabots/contracts";
 import { fileImageAddress, fileImageAt, fileImageIds } from "@sugabots/contracts/http";
 import { eq } from "drizzle-orm";
 import { Effect, Stream } from "effect";
@@ -42,6 +46,16 @@ const PNG = Buffer.from(
 /** A one-pixel GIF. */
 const GIF = Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64");
 
+/** A two-colour SVG with a script, which a browser opening it as a page would run. */
+const SVG_WITH_SCRIPT = Buffer.from(
+	'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 1" onload="alert(1)"><script>alert(2)</script><rect width="1" height="1" fill="red"/><rect x="1" width="1" height="1" fill="blue"/></svg>',
+);
+
+/** An SVG drawing HTML, which a deck can't keep as static artwork. */
+const SVG_WITH_HTML = Buffer.from(
+	'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><foreignObject width="1" height="1"><p xmlns="http://www.w3.org/1999/xhtml">Hi</p></foreignObject></svg>',
+);
+
 describe.skipIf(!process.env.DATABASE_URL)("the images a file keeps, against Postgres", () => {
 	let a: World["a"];
 	let call: CallOperation;
@@ -69,11 +83,27 @@ describe.skipIf(!process.env.DATABASE_URL)("the images a file keeps, against Pos
 			)
 		).id;
 
+	/** A deck Pub made in a new chat in J, holding a title slide. */
+	const deckFile = async () =>
+		(
+			await runOnPostgres(
+				Files.seedWrittenFile(
+					{ botId: a.pub.id, chatId: await seedProjectChat(a.workspace, a.project, a.ed) },
+					{
+						kind: "slides",
+						title: "Launch review",
+						content:
+							'<section data-slide data-layout="title"><div data-slide-body><div data-slide-box data-role="title"><h1>Launch review</h1></div></div></section>',
+					},
+				),
+			)
+		).id;
+
 	/** `principal` keeps `chunks`, sent one after another, as an image of `type` in the file. */
 	const keep = (
 		principal: MemberSession,
 		fileId: string,
-		type: "image/png" | "image/gif",
+		type: FileImageType,
 		...chunks: Uint8Array[]
 	) => call(principal, "files.keepImage", { fileId, type, content: Stream.fromIterable(chunks) });
 
@@ -224,19 +254,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the images a file keeps, against Pos
 	});
 
 	it("keeps an image for a deck, as for a markdown file, and queues the deck's images for deletion with it", async () => {
-		const deck = (
-			await runOnPostgres(
-				Files.seedWrittenFile(
-					{ botId: a.pub.id, chatId: await seedProjectChat(a.workspace, a.project, a.ed) },
-					{
-						kind: "slides",
-						title: "Launch review",
-						content:
-							'<section data-slide data-layout="title"><div data-slide-body><div data-slide-box data-role="title"><h1>Launch review</h1></div></div></section>',
-					},
-				),
-			)
-		).id;
+		const deck = await deckFile();
 		const { address } = await keep(ed, deck, "image/png", PNG);
 		const admin = await principals(await authenticators()).member(a.admin);
 
@@ -252,6 +270,36 @@ describe.skipIf(!process.env.DATABASE_URL)("the images a file keeps, against Pos
 					.where(eq(blobDeletion.prefix, BlobStore.key("files", deck))),
 			),
 		).toHaveLength(1);
+	});
+
+	it("keeps an SVG for a deck as static artwork, at the digest of what it keeps", async () => {
+		const deck = await deckFile();
+
+		const { address } = await keep(ed, deck, "image/svg+xml", SVG_WITH_SCRIPT);
+
+		const imageId = fileImageAt(address)?.imageId ?? "";
+		const kept = await read(vi, deck, imageId);
+		const svg = new TextDecoder().decode(kept.bytes);
+		expect(kept.contentType).toBe("image/svg+xml");
+		expect(createHash("sha256").update(kept.bytes).digest("hex")).toBe(imageId);
+		expect(svg).not.toMatch(/alert|script|onload/);
+		expect(svg).toContain('<rect x="1" width="1" height="1" fill="blue"/>');
+	});
+
+	it("refuses an SVG for a markdown file, and one a deck can't keep as static artwork, keeping nothing", async () => {
+		const markdown = await markdownFile();
+		const deck = await deckFile();
+
+		await expect(keep(ed, markdown, "image/svg+xml", SVG_WITH_SCRIPT)).rejects.toMatchObject({
+			_tag: "FileImageNotOfType",
+			type: "image/svg+xml",
+		});
+		await expect(keep(ed, deck, "image/svg+xml", SVG_WITH_HTML)).rejects.toMatchObject({
+			_tag: "FileImageNotOfType",
+			type: "image/svg+xml",
+		});
+		expect(await keptKeys(markdown)).toEqual([]);
+		expect(await keptKeys(deck)).toEqual([]);
 	});
 
 	it("holds the images a markdown file keeps in its Word file, leaving out another file's and one that is gone", {

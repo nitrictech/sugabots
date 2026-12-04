@@ -29,9 +29,9 @@ import JSZip from "jszip";
  */
 
 /**
- * The file, with its first image as a PNG, as a BMP, a kind of image a
- * document doesn't keep, or as a GIF the file says is a PNG. A GIF and an
- * image inside a link to `LINKED_IMAGE_LINK` follow it.
+ * The file, with its first image as a PNG, as a BMP or an SVG the file says
+ * is a PNG, kinds of image a document doesn't keep, or as a GIF the file says
+ * is a PNG. A GIF and an image inside a link to `LINKED_IMAGE_LINK` follow it.
  */
 export async function wordImportTestFile({
 	image = "png",
@@ -54,6 +54,7 @@ interface Picture {
 const TEST_IMAGES = {
 	png: () => ({ type: "png", data: png(320, 120, [47, 111, 235]) }),
 	bmp: () => ({ type: "bmp", data: ONE_PIXEL_BMP }),
+	svg: () => ({ type: "png", data: BLUE_RECTANGLE_SVG }),
 	"gif called png": () => ({ type: "png", data: ONE_PIXEL_GIF }),
 } satisfies Record<string, () => Picture>;
 
@@ -134,6 +135,11 @@ export function png(width: number, height: number, [red, green, blue]: [number, 
 		chunk("IEND", Buffer.alloc(0)),
 	]);
 }
+
+/** A static SVG of a blue rectangle, a kind of image a document doesn't keep, though a deck does. */
+const BLUE_RECTANGLE_SVG = Buffer.from(
+	'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 120"><rect width="320" height="120" fill="#2f6feb"/></svg>',
+);
 
 /** A one-pixel blue BMP, a kind of image a document doesn't keep. */
 const ONE_PIXEL_BMP = Buffer.from(

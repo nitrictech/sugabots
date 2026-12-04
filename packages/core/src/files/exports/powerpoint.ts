@@ -1,4 +1,5 @@
 import { type FileImageType, MAX_FILE_IMAGES_BYTES, type WrittenFile } from "@sugabots/contracts";
+import type { SlidePictureExportFailed } from "@sugabots/contracts/errors/files";
 import type { FileImageIds } from "@sugabots/contracts/http";
 import { backgroundOf, bodyOf, layoutOf, notesOf } from "@sugabots/contracts/live-slides";
 import type { BoxAttributes, BoxRole } from "@sugabots/contracts/slide-box";
@@ -70,6 +71,7 @@ import {
 	rowHeightsOf,
 	type Size,
 } from "./slide-layout.ts";
+import { SVG_TYPE, type SvgImage, svgImagesIn } from "./svg-images.ts";
 import { xmlText } from "./xml-text.ts";
 
 /**
@@ -93,8 +95,11 @@ import { xmlText } from "./xml-text.ts";
  * from 1 at least, and a slide's speaker notes are its notes. A table is
  * PowerPoint's own, on its grid (`tableGridOf`). An image the deck keeps is
  * held in the file, as `imageOf` gives it, with its words, when it is a PNG,
- * JPEG or GIF; any other image comes out as its words. A quote is its
- * paragraphs in grey italics, and a code block its lines in a monospace font.
+ * JPEG or GIF. An SVG is a picture of the SVG as PowerPoint holds one, over a
+ * PNG of its drawing that a program drawing no SVG shows instead, both held
+ * once however often the deck shows it (`withSvgPictures`). Any other image
+ * comes out as its words. A quote is its paragraphs in grey italics, and a
+ * code block its lines in a monospace font.
  *
  * PowerPoint's text holds no table or picture, so a box holding either is its
  * shape with what it holds stacked on it, each piece as tall as the app sets
@@ -109,14 +114,21 @@ export const powerPointFileOf = <E, R>(
 	file: Pick<WrittenFile, "id" | "title">,
 	deck: Node,
 	imageOf: (image: FileImageIds) => Effect.Effect<FileDownloads.Image | undefined, E, R>,
-): Effect.Effect<Uint8Array, E, R> =>
+): Effect.Effect<Uint8Array, E | SlidePictureExportFailed, R> =>
 	Effect.gen(function* () {
 		const own = ownImagesIn(deck, { fileId: file.id });
 		const found = yield* Effect.forEach(own, ([address, ids]) =>
-			Effect.map(imageOf(ids), (image) => [address, image && drawable(image)] as const),
+			Effect.map(imageOf(ids), (image) => [address, image] as const),
 		);
-		const drawn = new Map(
+		const kept = new Map(
 			found.flatMap(([address, image]) => (image ? [[address, image] as const] : [])),
+		);
+		const svgs = yield* svgImagesIn(deck, kept, HOLDING_NO_PICTURE);
+		const drawn = new Map(
+			[...kept].flatMap(([address, image]) => {
+				const each = drawable(image, svgs.get(address));
+				return each ? [[address, each] as const] : [];
+			}),
 		);
 		const { presentation, slides } = presentationOf(
 			file.title,
@@ -235,7 +247,8 @@ const transparencyOf = ({ opacity }: Paint) => Math.round((1 - opacity) * 100);
 
 /** An image the file can hold: as PptxGenJS takes it, with its size in pixels. */
 interface DrawableImage {
-	data: string;
+	/** Raster data for PptxGenJS, or the SVG and PNG written together in the finished file. */
+	source: string | SvgImage;
 	/** Its size as it is stored. */
 	width: number;
 	height: number;
@@ -276,15 +289,23 @@ const orientationIn = (value: unknown): Orientation =>
  */
 const DRAWN_TYPES: ReadonlySet<FileImageType> = new Set(["image/png", "image/jpeg", "image/gif"]);
 
-/** `image` as the file can hold it: `undefined` when PowerPoint wouldn't draw it, or it can't be read as the image it says it is. */
-function drawable({ contentType, bytes }: FileDownloads.Image): DrawableImage | undefined {
+/**
+ * `image` as the file can hold it, an SVG with `svg`, the PNG of its drawing:
+ * `undefined` when PowerPoint wouldn't draw it, it can't be read as the image
+ * it says it is, or it is an SVG with no PNG.
+ */
+function drawable(
+	{ contentType, bytes }: FileDownloads.Image,
+	svg: SvgImage | undefined,
+): DrawableImage | undefined {
+	if (contentType === SVG_TYPE) return svg && drawableSvg(svg);
 	if (!DRAWN_TYPES.has(contentType)) return undefined;
 	const size = sizeOf(bytes);
 	if (!size) return undefined;
 	const { width, height, orientation } = size;
 	const stored = orientation === 1 ? bytes : withOrientationUpright(bytes);
 	return {
-		data: `${contentType};base64,${Buffer.from(stored).toString("base64")}`,
+		source: `${contentType};base64,${Buffer.from(stored).toString("base64")}`,
 		width,
 		height,
 		orientation,
@@ -292,6 +313,15 @@ function drawable({ contentType, bytes }: FileDownloads.Image): DrawableImage | 
 		byteLength: bytes.byteLength,
 	};
 }
+
+/** Lay out the picture at its SVG size, independently of the fallback's pixel density. */
+const drawableSvg = (source: SvgImage): DrawableImage => ({
+	source,
+	...source.pngSize,
+	orientation: 1,
+	upright: source.size,
+	byteLength: source.png.byteLength + source.svg.byteLength,
+});
 
 function sizeOf(
 	bytes: Uint8Array,
@@ -376,16 +406,21 @@ function pictureAt(image: DrawableImage, shown: Box, frame: Frame, degrees: numb
  * Draws the image at an address, when it is one the file holds, or gives
  * `undefined` for its words instead. Each drawing counts against the most a
  * deck keeps of images, so an image placed many times can't make the file
- * hold more than that.
+ * hold more than that. An SVG image counts only the first time, as the file
+ * holds it once however often it is drawn (`withSvgPictures`).
  */
 type ImageDrawer = (address: unknown) => DrawableImage | undefined;
 
 function imageDrawer(drawn: ReadonlyMap<string, DrawableImage>): ImageDrawer {
 	let bytesLeft = MAX_FILE_IMAGES_BYTES;
+	const svgsHeld = new Set<DrawableImage>();
 	return (address) => {
 		const image = typeof address === "string" ? drawn.get(address) : undefined;
-		if (!image || image.byteLength > bytesLeft) return undefined;
-		bytesLeft -= image.byteLength;
+		if (!image) return undefined;
+		const bytes = svgsHeld.has(image) ? 0 : image.byteLength;
+		if (bytes > bytesLeft) return undefined;
+		bytesLeft -= bytes;
+		if (typeof image.source !== "string") svgsHeld.add(image);
 		return image;
 	};
 }
@@ -413,6 +448,8 @@ interface DrawnSlide {
 	titled: boolean;
 	/** How many section break accent bars it holds (`ACCENT_BAR_NAME`). */
 	accentBars: number;
+	/** The source of each named SVG picture on this slide. */
+	svgPictures: readonly SvgImage[];
 }
 
 /** The layout every slide is on, as PowerPoint names one holding a title alone. */
@@ -482,10 +519,16 @@ function addSlide(
 ): DrawnSlide {
 	const layout = layoutOf(slide);
 	const { step } = arrangedSlide(slide, measure);
-	const added = presentation.addSlide({ masterName: LAYOUT_NAME });
+	const writing: SlideWriting = {
+		slide: presentation.addSlide({ masterName: LAYOUT_NAME }),
+		svgPictures: [],
+	};
 	const background = paintOf(backgroundOf(slide));
 	if (background) {
-		added.background = { color: background.color, transparency: transparencyOf(background) };
+		writing.slide.background = {
+			color: background.color,
+			transparency: transparencyOf(background),
+		};
 	}
 	const boxes = bodyOf(slide).children.map((box): BoxToAdd => {
 		const alone = imageFillingBox(box);
@@ -501,13 +544,36 @@ function addSlide(
 	});
 	const title = titleBoxIn(boxes);
 	boxes.forEach((box, index) => {
-		addBox(added, box, { layout, step, title: index === title }, measure);
+		addBox(writing, box, { layout, step, title: index === title }, measure);
 	});
 	return {
 		notes: notesOf(slide).children,
 		titled: title !== -1,
 		accentBars: boxes.filter(({ attributes }) => hasAccentBar(layout, attributes.role)).length,
+		svgPictures: writing.svgPictures,
 	};
+}
+
+interface SlideWriting {
+	slide: PptxGenJS.Slide;
+	svgPictures: SvgImage[];
+}
+
+/** PptxGenJS copies media for every placement. Use one transparent pixel per SVG placement until the final pair is written. */
+const SVG_PLACEHOLDER =
+	"image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNgYAAAAAMAASsJTYQAAAAASUVORK5CYII=";
+
+function addPicture(
+	{ slide, svgPictures }: SlideWriting,
+	image: DrawableImage,
+	options: Omit<PptxGenJS.ImageProps, "data" | "path">,
+) {
+	if (typeof image.source === "string") {
+		slide.addImage({ ...options, data: image.source });
+		return;
+	}
+	const number = svgPictures.push(image.source);
+	slide.addImage({ ...options, data: SVG_PLACEHOLDER, objectName: `SVG ${number}` });
 }
 
 /**
@@ -579,17 +645,18 @@ function textAlone(parts: readonly Part[]): readonly Node[] | undefined {
  * bar, which is over its label, empty or not.
  */
 function addBox(
-	slide: PptxGenJS.Slide,
+	writing: SlideWriting,
 	{ attributes, filling, parts }: BoxToAdd,
 	{ layout, step, title }: { layout: SlideLayout; step: number; title: boolean },
 	measure: Measure,
 ) {
+	const { slide } = writing;
 	const { frame, role, rotation, verticalAlign } = attributes;
 	const look = shapeLookOf(attributes);
 	const drawn = look.fill !== undefined || look.stroke !== undefined;
 	if (filling) {
 		if (drawn) slide.addShape(look.path ? FREEFORM : "rect", shapeOptions(attributes, look));
-		addFillingPicture(slide, filling, attributes, imageFitOf(layout));
+		addFillingPicture(writing, filling, attributes, imageFitOf(layout));
 		return;
 	}
 	const setting = settingIn(layout, role, step);
@@ -619,7 +686,7 @@ function addBox(
 	addAccentBar();
 	const area = contentAreaOf(attributes);
 	const placing: Placing = { layout, role, step, width: area.width };
-	stack(slide, { ...attributes, area }, parts, setting, placing, measure);
+	stack(writing, { ...attributes, area }, parts, setting, placing, measure);
 }
 
 /**
@@ -635,7 +702,7 @@ const SHAPE_TO_CROP = 10;
  * as fits, or over all of it, its picture cropped about its middle to it.
  */
 function addFillingPicture(
-	slide: PptxGenJS.Slide,
+	writing: SlideWriting,
 	{ image, words }: { image: DrawableImage; words: string },
 	attributes: BoxAttributes,
 	fit: ImageFit,
@@ -646,17 +713,12 @@ function addFillingPicture(
 	if (!(area.width > 0 && area.height > 0)) return;
 	if (fit === "contain") {
 		const shown = boxOf(fittedImage(image.upright, area, "contain"));
-		slide.addImage({
-			data: image.data,
-			...pictureAt(image, shown, frame, rotation),
-			altText: words,
-		});
+		addPicture(writing, image, { ...pictureAt(image, shown, frame, rotation), altText: words });
 		return;
 	}
 	const placed = pictureAt(image, boxOf(area), frame, rotation);
 	const longest = Math.max(image.width, image.height);
-	slide.addImage({
-		data: image.data,
+	addPicture(writing, image, {
 		...placed,
 		w: (SHAPE_TO_CROP * image.width) / longest,
 		h: (SHAPE_TO_CROP * image.height) / longest,
@@ -783,7 +845,7 @@ const wordsOf = (image: Node) => xmlText(String(image.attrs.alt ?? ""));
  * and images as large as the app draws them.
  */
 function stack(
-	slide: PptxGenJS.Slide,
+	writing: SlideWriting,
 	{
 		frame,
 		rotation,
@@ -795,6 +857,7 @@ function stack(
 	placing: Placing,
 	measure: Measure,
 ) {
+	const { slide } = writing;
 	const heights = parts.map((part) => heightOfPart(part, setting, placing, measure));
 	const gaps = parts.map((part, index) => (index > 0 && part.apart ? setting.blockGap : 0));
 	const total = [...heights, ...gaps].reduce((sum, each) => sum + each, 0);
@@ -825,8 +888,7 @@ function stack(
 			const shown = placedImage(part.image, slot);
 			// PptxGenJS gives a picture of no width or height a size of its own, where the app draws nothing.
 			if (shown.w > 0 && shown.h > 0) {
-				slide.addImage({
-					data: part.image.data,
+				addPicture(writing, part.image, {
 					...pictureAt(part.image, shown, frame, rotation),
 					altText: part.words,
 					...pictureLinkTo(part.link),
@@ -1632,20 +1694,23 @@ const within = (value: number, { least, most }: { least: number; most: number })
 
 /**
  * `file`, as PptxGenJS writes it, with what it writes otherwise than
- * PowerPoint does made as PowerPoint writes it: each slide's paragraphs with
- * their properties once and their end marks the size of their text, each
- * shape with an id of its own, an image without words given none, the empty
- * title PptxGenJS adds to each slide from its layout left out and the box
- * that is the slide's title made its title placeholder in its place, and a
- * section break's accent bar marked as decorative, which PptxGenJS has no
- * option for; each slide's notes as their paragraphs, which it writes as one
- * run; no layout but the deck's; and no entries for folders.
+ * PowerPoint does made as PowerPoint writes it: each picture of an SVG image
+ * showing the SVG over its PNG (`withSvgPictures`), which PptxGenJS can't
+ * write with a PNG of its own; each slide's paragraphs with their properties
+ * once and their end marks the size of their text, each shape with an id of
+ * its own, an image without words given none, the empty title PptxGenJS adds
+ * to each slide from its layout left out and the box that is the slide's
+ * title made its title placeholder in its place, and a section break's
+ * accent bar marked as decorative, which PptxGenJS has no option for; each
+ * slide's notes as their paragraphs, which it writes as one run; no layout
+ * but the deck's; and no entries for folders.
  */
 async function withPowerPointsOwnForms(
 	file: Awaited<ReturnType<PptxGenJS["write"]>>,
 	slides: readonly DrawnSlide[],
 ): Promise<Uint8Array> {
 	const zip = await JSZip.loadAsync(file);
+	await withSvgPictures(zip, slides);
 	await Promise.all([
 		...slides.map((slide, index) =>
 			rewritten(zip, `ppt/slides/slide${index + 1}.xml`, (xml) => inOwnForms(xml, slide)),
@@ -1677,10 +1742,97 @@ const DEFAULT_LAYOUT = "slideLayout1.xml";
 const MASTER = "ppt/slideMasters/slideMaster1.xml";
 
 async function rewritten(zip: JSZip, path: string, change: (xml: string) => string) {
+	zip.file(path, change(await partText(zip, path)));
+}
+
+async function partText(zip: JSZip, path: string): Promise<string> {
 	const part = zip.file(path);
 	if (!part) throw new Error(`PptxGenJS wrote no ${path}`);
-	zip.file(path, change(await part.async("string")));
+	return part.async("string");
 }
+
+/*
+ * In Node, PptxGenJS cannot supply a rendered fallback for an SVG. Reserve a
+ * PNG picture so the writer assigns its placement and hyperlink normally.
+ */
+
+/** PowerPoint's SVG picture, and the extension of a picture's image that holds it, which PowerPoint reads it under alone. */
+const SVG_PICTURE_NAMESPACE = "http://schemas.microsoft.com/office/drawing/2016/SVG/main";
+const SVG_PICTURE_EXTENSION = "{96DAC541-7B7A-43D3-8B79-37D633B846F1}";
+
+const IMAGE_RELATIONSHIP =
+	"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
+
+/** Match the picture name assigned by addPicture and the PNG relationship belonging to that picture. */
+const SVG_PICTURE =
+	/(<p:cNvPr id="\d+" name="SVG (\d+)"[^>]*>[\s\S]*?<\/p:nvPicPr>\s*<p:blipFill><a:blip r:embed="(rId\d+)">[\s\S]*?)<\/a:blip>/g;
+
+/** Where SVG's media type is declared, which PptxGenJS declares in every file. */
+const SVG_CONTENT_TYPE = /<Default Extension="svg" ContentType="image\/svg\+xml"\/>/g;
+
+/**
+ * Replace each placeholder with the chart's PNG and attach its SVG using
+ * PowerPoint's picture extension. Every placement shares the same two media files.
+ */
+async function withSvgPictures(zip: JSZip, slides: readonly DrawnSlide[]) {
+	const held = new Map<SvgImage, { png: string; svg: string }>();
+	for (const [index, { svgPictures }] of slides.entries()) {
+		if (svgPictures.length === 0) continue;
+		const slidePath = `ppt/slides/slide${index + 1}.xml`;
+		const relationshipsPath = `ppt/slides/_rels/slide${index + 1}.xml.rels`;
+		let relationships = await partText(zip, relationshipsPath);
+		let lastId = Math.max(
+			...[...relationships.matchAll(/ Id="rId(\d+)"/g)].map(([, id]) => Number(id)),
+		);
+		const xml = replacedExactly(
+			await partText(zip, slidePath),
+			SVG_PICTURE,
+			svgPictures.length,
+			(_match, picture: string, number: string, id: string) => {
+				const shown = svgPictures[Number(number) - 1];
+				if (!shown) throw new Error(`Unknown SVG picture ${number} on slide ${index + 1}`);
+				const written = pngRelationship(relationships, id);
+				let media = held.get(shown);
+				if (media) {
+					relationships = relationships.replace(
+						written.element,
+						written.element.replace(written.target, media.png),
+					);
+					zip.remove(mediaPart(written.target));
+				} else {
+					media = { png: written.target, svg: written.target.replace(/\.png$/, ".svg") };
+					zip.file(mediaPart(media.png), shown.png);
+					zip.file(mediaPart(media.svg), shown.svg);
+					held.set(shown, media);
+				}
+				lastId += 1;
+				relationships = relationships.replace(
+					"</Relationships>",
+					`<Relationship Id="rId${lastId}" Type="${IMAGE_RELATIONSHIP}" Target="${media.svg}"/></Relationships>`,
+				);
+				return `${picture}<a:extLst><a:ext uri="${SVG_PICTURE_EXTENSION}"><asvg:svgBlip xmlns:asvg="${SVG_PICTURE_NAMESPACE}" r:embed="rId${lastId}"/></a:ext></a:extLst></a:blip>`;
+			},
+		);
+		zip.file(slidePath, xml);
+		zip.file(relationshipsPath, relationships);
+	}
+	if (held.size === 0) return;
+	await rewritten(zip, "[Content_Types].xml", (xml) =>
+		replacedExactly(xml, SVG_CONTENT_TYPE, 1, (declared) => declared),
+	);
+}
+
+/** The relationship of `relationships` with `id`, a PNG's, as PptxGenJS writes one: itself, and the PNG it targets. */
+function pngRelationship(relationships: string, id: string) {
+	const found = new RegExp(
+		`<Relationship Id="${id}" Type="[^"]+/image" Target="(\\.\\./media/[^"/]+\\.png)"/>`,
+	).exec(relationships);
+	if (!found?.[1]) throw new Error(`PptxGenJS wrote no PNG for the picture's ${id}`);
+	return { element: found[0], target: found[1] };
+}
+
+/** The part a slide's relationship to `target`, one of the file's media, holds. */
+const mediaPart = (target: string) => `ppt/${target.slice("../".length)}`;
 
 /** The words PptxGenJS gives an image that has none, the name it files an image's bytes under. */
 const MADE_UP_IMAGE_WORDS = ' descr="preencoded.png"';

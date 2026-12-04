@@ -713,7 +713,9 @@ export function imagesLeftOutInWords(
 	const which =
 		count === 1 ? `1 image in the ${kind.name} was` : `${count} images in the ${kind.name} were`;
 	const megabytes = MAX_FILE_IMAGE_BYTES / BYTES_PER_MEGABYTE;
-	return `${which} left out. A ${noun} shows PNG, JPEG, GIF and WebP images of up to ${megabytes} MB, saved inside the file.`;
+	const formats =
+		noun === "deck" ? "PNG, JPEG, GIF, WebP and static SVG" : "PNG, JPEG, GIF and WebP";
+	return `${which} left out. A ${noun} shows ${formats} images of up to ${megabytes} MB, saved inside the file.`;
 }
 
 const BYTES_PER_MEGABYTE = 1024 * 1024;
