@@ -21,6 +21,7 @@ import {
 	NotReadyToFinish,
 	OwnerStays,
 	ReferralsOff,
+	SearchTookTooLong,
 	SlugShapedLikeUuid,
 	SlugTaken,
 	SubscriptionInUse,
@@ -120,10 +121,10 @@ export const workspaceContracts = {
 	}),
 	"workspaces.search": OperationContract.make("workspaces.search", {
 		description:
-			"Find the chats, automations and files you can reach in the workspace whose names hold every word given, best first. A chat is also found by who has taken part in it.",
+			"Find what you can reach in the workspace by the words given, best first: chats, automations and files whose names hold every word, a chat also by who has taken part in it, and messages that say them. An automation's runs are found once, at the newest run that matched.",
 		input: Schema.Struct({ workspace: workspaceIdOrSlugSchema, query: workspaceSearchQuerySchema }),
 		output: workspaceSearchResultsSchema,
-		errors: workspaceRefusals,
+		errors: [...workspaceRefusals, SearchTookTooLong],
 		changes: false,
 		// A POST, so what a member searches for stays out of addresses and the logs that keep them.
 		http: { kind: "offered", method: "POST", path: "/workspaces/:workspace/search" },

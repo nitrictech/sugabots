@@ -2766,7 +2766,8 @@
 			},
 			"errors": {
 				"ActionForbidden": 403,
-				"ResourceHidden": 404
+				"ResourceHidden": 404,
+				"SearchTookTooLong": 503
 			}
 		},
 		"workspaces.timeZone": {

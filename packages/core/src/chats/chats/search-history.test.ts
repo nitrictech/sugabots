@@ -112,6 +112,8 @@ describe.skipIf(!process.env.DATABASE_URL)("searching chat history, against Post
 			"Discount code: 50%_OFF",
 			// "river" only as part of a longer word: a substring match, not a full-text one.
 			"Riverside parking is free.",
+			"Q1 pallet manifest",
+			"Q4 pallet manifest",
 		];
 		await onDatabase((db) =>
 			db.insert(message).values(
@@ -130,11 +132,16 @@ describe.skipIf(!process.env.DATABASE_URL)("searching chat history, against Post
 		expect(await found("hotel booking")).toEqual([said[0]]);
 		expect(await found("was kostet")).toEqual([said[1]]);
 		expect(await found("酒店预算")).toEqual([said[2]]);
+		expect(await found("酒店")).toEqual([said[2]]);
+		expect(await found("Q4 manifest")).toEqual([said[6]]);
 		// Wildcards the bot types are taken literally.
 		expect(await found("50%_OFF")).toEqual([said[3]]);
 		expect(await found("5%OFF")).toEqual([]);
 		// A full-text match ranks above one found only as a substring, even a newer one.
 		expect(await found("river")).toEqual([said[0], said[4]]);
+		// Nothing is search syntax: a leading minus and OR are words like any other.
+		expect(await found("-hotel")).toEqual(await found("hotel"));
+		expect(await found("hotel OR zebra")).toEqual([]);
 	});
 
 	it("finds the files a message carried, even one with nothing else in it", async () => {
@@ -144,7 +151,7 @@ describe.skipIf(!process.env.DATABASE_URL)("searching chat history, against Post
 			db
 				.insert(message)
 				.values(
-					["Here is the signed contract", ""].map((content, index) => ({
+					["Here is the signed contract", "", ""].map((content, index) => ({
 						chatId: chatId,
 						authorMemberId: memberId,
 						status: "complete" as const,
@@ -155,8 +162,8 @@ describe.skipIf(!process.env.DATABASE_URL)("searching chat history, against Post
 				)
 				.returning({ id: message.id }),
 		);
-		const [withText, filesOnly] = sent;
-		if (!withText || !filesOnly) throw new Error("Could not create the messages");
+		const [withText, filesOnly, quarterOnly] = sent;
+		if (!withText || !filesOnly || !quarterOnly) throw new Error("Could not create the messages");
 		const attached = await onDatabase((db) =>
 			db
 				.insert(chatFile)
@@ -164,6 +171,7 @@ describe.skipIf(!process.env.DATABASE_URL)("searching chat history, against Post
 					[
 						{ messageId: withText.id, name: "contract.pdf", contentType: "application/pdf" },
 						{ messageId: filesOnly.id, name: "chart.png", contentType: "image/png" },
+						{ messageId: quarterOnly.id, name: "Q4.pdf", contentType: "application/pdf" },
 					].map((file) => ({
 						...file,
 						chatId: chatId,
@@ -193,6 +201,11 @@ describe.skipIf(!process.env.DATABASE_URL)("searching chat history, against Post
 			`Here is the signed contract\n${attachmentLine("contract.pdf", "application/pdf")}`,
 		]);
 		expect(matchText(await searchFor({ chat: "all", query: "chart.png" }))).toEqual([chart]);
+		// A name holds every word, however short.
+		const quarter = attachmentLine("Q4.pdf", "application/pdf");
+		expect(matchText(await searchFor({ query: "Q4" }))).toEqual([quarter]);
+		expect(matchText(await searchFor({ chat: "all", query: "Q4" }))).toEqual([quarter]);
+		expect(matchText(await searchFor({ query: "Q4 chart" }))).toEqual([]);
 		expect(matchText(await searchFor({ after: started.toISOString() }))).toContain(chart);
 	});
 });

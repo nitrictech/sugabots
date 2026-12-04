@@ -217,6 +217,7 @@ export const failureForError = {
 	FileTooLarge: PayloadTooLarge,
 
 	ConnectorToolsUnavailable: ServiceUnavailable,
+	SearchTookTooLong: ServiceUnavailable,
 
 	// What was asked for can't be done as asked.
 	AdministratorInEveryPrivateBot: BadRequest,

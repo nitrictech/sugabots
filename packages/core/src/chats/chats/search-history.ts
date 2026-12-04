@@ -64,7 +64,7 @@ export const searchHistory = Effect.fn("ChatHistory.searchHistory")(function* <P
 	const otherChat = searchesCurrentChat ? ne(message.chatId, turnBot.chat) : undefined;
 	const beforeKept = current?.keptFrom ? lt(message.createdAt, current.keptFrom) : undefined;
 	const historyLimit = or(otherChat, beforeKept);
-	const matching = words ? wordMatch(words) : undefined;
+	const matching = words ? wordMatch(words, scope.kind) : undefined;
 	const complete = sql`${message.status} = 'complete'`;
 	const eligibleChat =
 		scope.kind === "all"
@@ -162,39 +162,49 @@ function toHistoryMatch(
 }
 
 /**
- * Which messages match `words`, and how to put the best first. Three ways,
- * any of which will do:
+ * Which messages match `words`, and how to put the best first. Each word is
+ * looked for as written (see `searchTerms`): nothing is search syntax, so `OR`
+ * and a leading `-` are words like any other. Three ways, any of which will do:
  *
  * - English full-text, stemmed, so "hotels" finds "hotel".
  * - Full-text without stemming or stop words, so a word the English rules
  *   drop or change (German "was", a French plural) still matches as written.
- * - Every word as a substring, for scripts written without spaces between
- *   words, which full-text cannot split, and for anything the others miss.
+ * - Every word as a substring, including words inside unsegmented text.
+ *   Across chats, at least one word must be long enough for a substring search.
  *
  * Full-text matches come first, ranked by the better of their two scores;
  * substring-only matches follow. Each expression is the one its index on
- * `message.content` is built on, so the indexes are used.
+ * `message.content` is built on, so the indexes are used. The workspace
+ * search matches messages the same way.
  */
-function wordMatch(words: string) {
-	const english = sql`to_tsvector('english', ${message.content}) @@ websearch_to_tsquery('english', ${words})`;
-	const simple = sql`to_tsvector('simple', ${message.content}) @@ websearch_to_tsquery('simple', ${words})`;
-	const patterns = substringTerms(words).map((term) => `%${escapeLike(term)}%`);
-	const substring =
-		patterns.length > 0
-			? and(...patterns.map((pattern) => ilike(message.content, pattern)))
-			: undefined;
-	const fileName =
-		patterns.length > 0
-			? and(...patterns.map((pattern) => ilike(chatFile.name, pattern)))
-			: undefined;
-	const rank = sql`greatest(
-		ts_rank(to_tsvector('english', ${message.content}), websearch_to_tsquery('english', ${words})),
-		ts_rank(to_tsvector('simple', ${message.content}), websearch_to_tsquery('simple', ${words}))
+export function wordMatch(words: string, scope: "chat" | "all") {
+	const terms = searchTerms(words);
+	const plain = terms.join(" ");
+	const english = sql`to_tsvector('english', ${message.content}) @@ plainto_tsquery('english', ${plain})`;
+	const simple = sql`to_tsvector('simple', ${message.content}) @@ plainto_tsquery('simple', ${plain})`;
+	const longTerms = terms.filter((term) => term.length >= MIN_CROSS_CHAT_SUBSTRING_CHARACTERS);
+	const shortTerms = terms.filter((term) => term.length < MIN_CROSS_CHAT_SUBSTRING_CHARACTERS);
+	const inContent = (term: string) => ilike(message.content, `%${escapeLike(term)}%`);
+	const shortWords = and(...shortTerms.map(inContent));
+	const longWords = and(...longTerms.map(inContent));
+	// Require short identifiers even when English drops them as stop words, as it does for "IT".
+	const text =
+		scope === "chat" && !longWords && shortWords
+			? shortWords
+			: and(shortWords, or(english, simple, longWords));
+	const fileName = and(...terms.map((term) => ilike(chatFile.name, `%${escapeLike(term)}%`)));
+	const fullText = sql<boolean>`(${english}) or (${simple})`;
+	const rank = sql<number>`greatest(
+		ts_rank(to_tsvector('english', ${message.content}), plainto_tsquery('english', ${plain})),
+		ts_rank(to_tsvector('simple', ${message.content}), plainto_tsquery('simple', ${plain}))
 	)`;
 	return {
-		text: or(english, simple, substring),
+		longTerms,
+		text,
 		fileName,
-		best: [desc(sql`(${english}) or (${simple})`), desc(rank)],
+		fullText,
+		rank,
+		best: [desc(fullText), desc(rank)],
 	};
 }
 
@@ -221,13 +231,16 @@ function matchAcrossChats(
 	return text.union(named);
 }
 
+/** A shorter substring alone can occur in too many messages to search across chats. */
+const MIN_CROSS_CHAT_SUBSTRING_CHARACTERS = 3;
+
 /**
- * The words to find as substrings: quotes dropped, and the search syntax's
- * `OR` and excluded `-words` left out, since a substring cannot say either.
+ * The words searched for, each as written. Quotes only group words, and
+ * whatever holds the words they group holds each of them, so they are dropped.
  */
-function substringTerms(words: string): string[] {
+export function searchTerms(words: string): string[] {
 	return words
 		.replaceAll('"', " ")
 		.split(/\s+/)
-		.filter((term) => term !== "" && term !== "OR" && !term.startsWith("-"));
+		.filter((term) => term !== "");
 }
