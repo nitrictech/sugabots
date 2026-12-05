@@ -145,7 +145,7 @@
 		"pptxgenjs": "4.0.1",
 		"sharp": "0.35.6",
 		"turndown": "^7.2.5",
-		"undici": "7.30.1",
+		"undici": "8.14.1",
 		"yjs": "^13.6.33"
 	},
 	"devDependencies": {
