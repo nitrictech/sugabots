@@ -134,7 +134,7 @@
 		"fast-json-stable-stringify": "2.1.0",
 		"fontkit": "^3.0.0",
 		"htmlparser2": "^10.1.0",
-		"image-size": "^1.2.1",
+		"image-size": "^2.3.0",
 		"jszip": "^3.10.2",
 		"linkedom": "^0.18.15",
 		"marked": "^18.4.0",
