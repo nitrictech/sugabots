@@ -1,6 +1,8 @@
+import type { Bot, MemberParticipant, Message } from "@sugabots/contracts";
+import { testMember } from "@sugabots/contracts/testing";
 import { expect, within } from "storybook/test";
 import preview from "#storybook/preview";
-import { growthDesk, revenue } from "@/shell/story-fixtures.test-support.ts";
+import { accountManager, growthDesk, revenue } from "@/shell/story-fixtures.test-support.ts";
 import {
 	appHandlers,
 	chatPath,
@@ -39,6 +41,60 @@ const messagesInChat = [
 		text: "Drafted both. They're ready for a last look.",
 		at: "2026-09-18T06:07:00.000Z",
 	}),
+];
+
+const projectChatId = storyProjectChatFor(revenue).id;
+const samRivera = testMember({ id: "0199a3a0-0000-7000-8000-000000000002", name: "Sam Rivera" });
+const jayYoung = testMember({ id: "0199a3a0-0000-7000-8000-000000000012", name: "Jay Young" });
+
+/** The `index`th message in the Revenue project's chat, a minute after the one before it. */
+function projectChatMessage(index: number, by: Bot | "you", text: string): Message {
+	return storyMessage({
+		id: `b${index.toString(16)}`,
+		chatId: projectChatId,
+		by,
+		text,
+		at: `2026-09-18T09:${String(10 + index).padStart(2, "0")}:00.000Z`,
+	});
+}
+
+/** As `projectChatMessage`, written by another of the project's members. */
+function memberMessage(index: number, member: MemberParticipant, text: string): Message {
+	return { ...projectChatMessage(index, "you", text), author: member };
+}
+
+const membersAndBotsTalking = [
+	memberMessage(
+		0,
+		samRivera,
+		"Fernhill replied about the annual tier. They want 20% off if they sign this month.",
+	),
+	projectChatMessage(
+		1,
+		growthDesk,
+		"They're at 40 seats and growing about 10% a month, so 10% off still keeps the deal above target.",
+	),
+	projectChatMessage(2, "you", "Let's offer 10% and a quarterly check-in on seat growth."),
+	projectChatMessage(
+		3,
+		accountManager,
+		"I've drafted the reply with the 10% offer and the check-in. It's ready for a look.",
+	),
+	memberMessage(4, jayYoung, "Brightwater asked for a discount on the same tier."),
+	projectChatMessage(
+		5,
+		growthDesk,
+		"Brightwater has 12 seats and hasn't grown since spring. I'd hold the list price and offer onboarding help instead.",
+	),
+	memberMessage(6, samRivera, "Agreed. Can you draft that one too?"),
+	projectChatMessage(7, growthDesk, "Done. Both drafts are in the pricing folder."),
+	projectChatMessage(8, "you", "Send Fernhill's today and hold Brightwater's until Monday."),
+	projectChatMessage(
+		9,
+		accountManager,
+		"Fernhill's reply is sent, and Brightwater's goes out Monday at 9am.",
+	),
+	memberMessage(10, jayYoung, "Thanks. I'll update the pipeline once they answer."),
 ];
 
 const meta = preview.meta({
@@ -86,6 +142,34 @@ export const ProjectChat = meta.story({
 		const title = storyProjectChatFor(revenue).title;
 		await expect(await canvas.findByRole("heading", { name: title, level: 1 })).toBeVisible();
 		await expect(canvas.getByRole("textbox", { name: /^Message / })).toBeVisible();
+	},
+});
+
+/**
+ * LongProjectChat is a project's chat where several members and bots talk. Beside
+ * the log, a mark stands for each member's message: pointing at one, or moving
+ * along them from the keyboard, shows what was said and the reply.
+ */
+export const LongProjectChat = meta.story({
+	globals: { viewport: { value: "desktop", isRotated: false } },
+	beforeEach({ msw }) {
+		msw.use(...appHandlers({ projectChatMessages: { [revenue.id]: membersAndBotsTalking } }));
+	},
+	render: () => (
+		<StoryApp path={`/${storyWorkspace.slug}/projects/${revenue.slug}/${projectChatId}`} />
+	),
+	play: async ({ canvas, userEvent }) => {
+		const strip = await canvas.findByRole("button", { name: "Jump to a message" });
+		strip.focus();
+		await userEvent.keyboard("{End}");
+		await expect(strip).toHaveAccessibleName(
+			"Jump to message: Thanks. I'll update the pipeline once they answer.",
+		);
+		await userEvent.keyboard("{ArrowUp}");
+		await expect(strip).toHaveAccessibleName(
+			"Jump to message: Send Fernhill's today and hold Brightwater's until Monday.",
+		);
+		await expect(canvas.getByRole("button", { name: "Next message" })).toBeDisabled();
 	},
 });
 

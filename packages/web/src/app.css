@@ -2056,6 +2056,10 @@
 @utility w-chat-line {
 	width: calc(100% - 8px);
 }
+@utility h-minimap-strip {
+	/* 8px between a chat minimap's `--marks` marks, until it is as tall as fits clear of the header and the composer. */
+	height: min(calc((var(--marks) - 1) * 8px), max(4rem, 100% - 14.75rem));
+}
 @utility w-layout-picker {
 	/* Three of a slide's layouts across, each sketched large enough to tell apart. */
 	width: min(472px, calc(100vw - 2rem));

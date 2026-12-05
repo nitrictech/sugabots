@@ -826,7 +826,7 @@ interface QuoteTone {
 }
 
 /** The colour of a quote of `author`'s message: their name's colour in this chat, or a bot's own colour. */
-function chooseQuoteTone(author: MessageReplyTo["author"], chatId: string): QuoteTone {
+export function chooseQuoteTone(author: MessageReplyTo["author"], chatId: string): QuoteTone {
 	if (author.kind === "member") return nameColorIn(chatId, author.id);
 	if (author.kind === "bot") {
 		return {
