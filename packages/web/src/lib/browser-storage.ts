@@ -1,12 +1,5 @@
 import { Option, Schema } from "effect";
 
-/*
- * Reading and writing small values in this browser's storage. The browser can
- * turn storage off, or fill it, and then every access throws: here a read
- * finds nothing and a write is dropped, so the app works as if nothing was
- * ever kept, and each caller decides what holds in memory meanwhile.
- */
-
 /** `localStorage` lasts between visits; `sessionStorage` lasts while the tab is open. */
 export type BrowserStorage = "localStorage" | "sessionStorage";
 
@@ -35,6 +28,44 @@ export function readStoredJson<S extends Schema.Decoder<unknown>, Fallback>(
 		Schema.decodeUnknownOption(Schema.fromJsonString(schema))(text),
 		() => fallback,
 	);
+}
+
+/**
+ * A value kept under `key` in localStorage that every component, in every
+ * tab, follows: give `subscribe` and `get` to `useSyncExternalStore`. A value
+ * storage refuses still holds in this tab until another tab writes one.
+ */
+export function createSharedStoredValue<Value extends string | null>(
+	key: string,
+	parse: (stored: string | null) => Value,
+) {
+	const listeners = new Set<() => void>();
+	let current = parse(readStored(key));
+	let refused = false;
+	return {
+		get: (): Value => current,
+		set(next: Value): void {
+			current = next;
+			refused = !writeStored(key, next);
+			for (const listener of listeners) listener();
+		},
+		subscribe(listener: () => void): () => void {
+			if (!refused) current = parse(readStored(key));
+			listeners.add(listener);
+			// Fired only in the other tabs, when one writes; that value is newer than one refused here.
+			function syncStorage(event: StorageEvent) {
+				if (event.key !== key && event.key !== null) return;
+				refused = false;
+				current = parse(event.key === key ? event.newValue : readStored(key));
+				listener();
+			}
+			window.addEventListener("storage", syncStorage);
+			return () => {
+				listeners.delete(listener);
+				window.removeEventListener("storage", syncStorage);
+			};
+		},
+	};
 }
 
 /** Keeps `text` under `key`, or removes the key for null. False when storage is off or full. */
