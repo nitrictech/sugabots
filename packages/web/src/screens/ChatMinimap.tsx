@@ -12,8 +12,10 @@ import {
 	type MouseEvent,
 	type RefObject,
 	useCallback,
+	useEffect,
 	useLayoutEffect,
 	useMemo,
+	useRef,
 	useState,
 } from "react";
 import { matchesMedia, REDUCED_MOTION } from "@/lib/media.ts";
@@ -91,7 +93,7 @@ export function ChatMinimap({
 }: {
 	/** The chat's messages loaded, oldest first. */
 	messages: readonly Message[];
-	position: Pick<ChatLogPosition, "viewport" | "latestInView" | "scrollToMessage">;
+	position: Pick<ChatLogPosition, "viewport" | "scrollToMessage">;
 	/** The column the messages are in; the minimap keeps to the room left of it. */
 	column: RefObject<HTMLDivElement | null>;
 	/** The chat's header: while it is over the log, what it covers is out of view, and a message jumped to is kept clear of it. */
@@ -121,7 +123,7 @@ function Minimap({
 	marks: readonly Mark[];
 	/** The ids of the messages loaded, space-separated. */
 	loadedIds: string;
-	position: Pick<ChatLogPosition, "viewport" | "latestInView" | "scrollToMessage">;
+	position: Pick<ChatLogPosition, "viewport" | "scrollToMessage">;
 	column: RefObject<HTMLDivElement | null>;
 	header: RefObject<HTMLElement | null>;
 }) {
@@ -155,7 +157,7 @@ function MinimapStrip({
 	marks: readonly Mark[];
 	/** The ids of the messages loaded, space-separated. */
 	loadedIds: string;
-	position: Pick<ChatLogPosition, "viewport" | "latestInView" | "scrollToMessage">;
+	position: Pick<ChatLogPosition, "viewport" | "scrollToMessage">;
 	widthPx: number;
 	/** Whether it stays shown, rather than showing only while hovered or focused. */
 	staysShown: boolean;
@@ -163,7 +165,14 @@ function MinimapStrip({
 	headerOverlapPx: number;
 }) {
 	const markIds = marks.map((mark) => mark.message.id).join(" ");
-	const places = useMessagePlaces(position.viewport, markIds, loadedIds, headerOverlapPx);
+	// Next stops once the last message loaded is in view, whoever wrote it.
+	const lastId = loadedIds.split(" ").at(-1) ?? "";
+	const places = useMessagePlaces(
+		position.viewport,
+		`${markIds} ${lastId}`,
+		loadedIds,
+		headerOverlapPx,
+	);
 	const placesForCurrent = useMessagePlaces(
 		position.viewport,
 		markIds,
@@ -173,6 +182,9 @@ function MinimapStrip({
 	const wheelTarget = useWheelScrollsLog(position.viewport);
 	const [pointedAt, setPointedAt] = useState<number>();
 	const [pressStart, setPressStart] = useState<PressStart>();
+	const stopWaitingForRelease = useRef<() => void>(undefined);
+	// Gone mid-press, as when the window narrows, it stops listening for the release.
+	useEffect(() => () => stopWaitingForRelease.current?.(), []);
 
 	const lastIndex = marks.length - 1;
 	const topOf = (index: number) => `${(index / lastIndex) * 100}%`;
@@ -187,9 +199,10 @@ function MinimapStrip({
 	const notePress = (start: PressStart) => {
 		if (pressStart) return;
 		setPressStart(start);
-		whenMouseReleased(() => setPressStart(undefined));
+		stopWaitingForRelease.current = whenMouseReleased(() => setPressStart(undefined));
 	};
 	const current = currentMarkIndex(marks, placesForCurrent);
+	const lastInView = places.get(lastId) === "visible";
 	const pointed = pointedAt === undefined ? undefined : marks[pointedAt];
 	const pointedMessage = pointed?.message;
 	const label = useMemo(
@@ -204,7 +217,7 @@ function MinimapStrip({
 		<div
 			ref={wheelTarget}
 			className={cn(
-				"absolute top-1/2 z-20 h-minimap-strip -translate-y-1/2",
+				"group/minimap absolute top-1/2 z-20 h-minimap-strip -translate-y-1/2",
 				pressStart === "elsewhere" && "pointer-events-none",
 				!staysShown &&
 					"hidden opacity-0 transition-opacity duration-150 hover:opacity-100 focus-within:opacity-100 pointer-fine:block motion-reduce:transition-none",
@@ -276,7 +289,7 @@ function MinimapStrip({
 			</button>
 			<MinimapArrow
 				direction="next"
-				to={current === undefined || position.latestInView ? undefined : marks[current + 1]}
+				to={current === undefined || lastInView ? undefined : marks[current + 1]}
 				takesPointer={arrowsTakePointer}
 				onStep={jumpTo}
 			/>
@@ -285,7 +298,7 @@ function MinimapStrip({
 	);
 }
 
-/** Above or below the strip, a step to the message before or after the one in view, shown while pointed at or focused. */
+/** Above or below the strip, a step to the message before or after the one in view, shown while the minimap is pointed at or focused. */
 function MinimapArrow({
 	direction,
 	to,
@@ -302,8 +315,8 @@ function MinimapArrow({
 	return (
 		<span
 			className={cn(
-				"absolute left-1 z-10 inline-flex -translate-x-1/2 opacity-0 transition-opacity duration-150 hover:opacity-100 focus-within:opacity-100 motion-reduce:transition-none",
-				!takesPointer && "pointer-events-none",
+				"absolute left-1 z-10 inline-flex -translate-x-1/2 opacity-0 transition-opacity duration-150 group-focus-within/minimap:opacity-100 motion-reduce:transition-none",
+				takesPointer ? "group-hover/minimap:opacity-100" : "pointer-events-none",
 				previous ? "bottom-full mb-1.5" : "top-full mt-1.5",
 			)}
 		>
@@ -394,28 +407,28 @@ function markAfterKey(
 	return undefined;
 }
 
-/** What a message says, cut at a word to fit `characters`, or the names of its files when it says nothing. */
+/** What a message says, cut at a word to fit `characters`, or the names of all its files when it says nothing. */
 function textOf(message: Message, characters: number): string {
-	return (
-		quotedProse(message, characters) ||
-		listNames(
-			message.parts
-				.filter(isAttached)
-				.map((part) => (part.type === "file" ? part.name : part.title)),
-		)
-	);
+	const prose = quotedProse(message, characters);
+	if (prose) return prose;
+	const names = message.parts
+		.filter(isAttached)
+		.map((part) => (part.type === "file" ? part.name : part.title));
+	// Every name rather than a count of the rest: the card's lines cut what doesn't fit.
+	return listNames(names, { maxNamed: names.length });
 }
 
-/** Calls `released` once no mouse button is held, wherever the pointer has gone. */
-function whenMouseReleased(released: () => void): void {
+/** Calls `released` once no mouse button is held, wherever the pointer has gone, unless the function it returns stops it first. */
+function whenMouseReleased(released: () => void): () => void {
+	const waiting = new AbortController();
 	const check = (event: globalThis.MouseEvent) => {
 		if (event.buttons !== 0) return;
-		window.removeEventListener("mouseup", check);
-		window.removeEventListener("mousemove", check);
+		waiting.abort();
 		released();
 	};
-	window.addEventListener("mouseup", check);
-	window.addEventListener("mousemove", check);
+	window.addEventListener("mouseup", check, { signal: waiting.signal });
+	window.addEventListener("mousemove", check, { signal: waiting.signal });
+	return () => waiting.abort();
 }
 
 /**
