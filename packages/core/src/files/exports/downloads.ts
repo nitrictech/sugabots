@@ -10,11 +10,13 @@ import {
 	type DeckHtmlUnreadable,
 	FileExportBusy,
 	type LiveDocumentUnreadable,
+	type PowerPointTablesTooLarge,
 	WordExportFailed,
 } from "@sugabots/contracts/errors/files";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import type { FileImageIds } from "@sugabots/contracts/http";
 import { liveDocumentKind } from "@sugabots/contracts/live-document-text";
+import type { Node } from "@tiptap/pm/model";
 import { Context, Effect, Layer, Option, Schema, Semaphore, Stream } from "effect";
 import { move, Piscina, transferableSymbol, valueSymbol } from "piscina";
 import { serviceOperations } from "../../database/database.ts";
@@ -23,6 +25,7 @@ import { processLayer, Tier } from "../../tiers.ts";
 import { Files } from "../files.ts";
 import { FileImages } from "../images.ts";
 import { LiveDocuments } from "../live-documents/live-documents.ts";
+import { requireTablesFitPowerPoint } from "./powerpoint-tables.ts";
 import {
 	EXPORT_FORMATS,
 	type ExportImage,
@@ -49,10 +52,14 @@ export interface Interface {
 	/**
 	 * The deck `reach` is about as a PowerPoint file; any other kind is hidden.
 	 * Fails with `LiveDocumentUnreadable` for a live deck holding what no deck
-	 * can, and with `DeckHtmlUnreadable` for a deck nobody has opened whose last
-	 * version can't be read whole.
+	 * can, with `DeckHtmlUnreadable` for a deck nobody has opened whose last
+	 * version can't be read whole, and with `PowerPointTablesTooLarge` for a
+	 * deck whose tables would be too large for the file, before any of it is
+	 * written.
 	 */
-	readonly powerPoint: <P, F>(reach: ReachesFile<P, F>) => Effect.Effect<Download, DownloadRefusal>;
+	readonly powerPoint: <P, F>(
+		reach: ReachesFile<P, F>,
+	) => Effect.Effect<Download, DownloadRefusal | PowerPointTablesTooLarge>;
 	/** The document or deck `reach` is about as a PDF. A deck gets one page per slide. */
 	readonly pdf: <P, F>(reach: ReachesFile<P, F>) => Effect.Effect<Download, DownloadRefusal>;
 }
@@ -111,13 +118,20 @@ export const make = Effect.gen(function* () {
 				}),
 			);
 
-	const prepare = <P, F>(
+	/**
+	 * What the worker renders the file `reach` is about from: the file as
+	 * members see it now, and the images it keeps. `admit` may refuse the file
+	 * first, before any of its images are read or the worker is given it.
+	 */
+	const prepare = <P, F, A>(
 		reach: ReachesFile<P, F>,
 		file: Pick<WrittenFile, "id" | "title">,
 		extension: ExportInput["format"],
+		admit: (document: Node) => Effect.Effect<void, A>,
 	) =>
 		Effect.gen(function* () {
 			const document = yield* live.documentAsShown(reach);
+			yield* admit(document);
 			const kind = liveDocumentKind(document);
 			const kinds = extension === "pdf" && kind === "slides" ? NATIVE_PDF_IMAGE_TYPES : undefined;
 			const kept = new Map<string, ExportImage>();
@@ -135,17 +149,23 @@ export const make = Effect.gen(function* () {
 			} satisfies ExportInput;
 		});
 
-	const downloadAs = <P, F, E>(
+	const downloadAs = <P, F, E, A = never>(
 		reach: ReachesFile<P, F>,
 		extension: ExportInput["format"],
 		renderFailure: (cause: unknown) => Effect.Effect<never, E>,
+		admit: (document: Node) => Effect.Effect<void, A> = () => Effect.void,
 	) =>
 		Effect.gen(function* () {
 			const format = EXPORT_FORMATS[extension];
 			const shown = yield* files.summary(reach);
 			if (!format.kinds.some((kind) => kind === shown.kind))
 				return yield* new ResourceHidden({ resource: "file" });
-			const rendered = yield* prepare(reach, { id: shown.id, title: shown.title }, extension).pipe(
+			const rendered = yield* prepare(
+				reach,
+				{ id: shown.id, title: shown.title },
+				extension,
+				admit,
+			).pipe(
 				Effect.flatMap((input) => {
 					const task = move({
 						[valueSymbol]: input,
@@ -173,7 +193,8 @@ export const make = Effect.gen(function* () {
 					Effect.catchTag("DeckHtmlUnreadable", Effect.die),
 				),
 			),
-		powerPoint: (reach) => operation("powerPoint", downloadAs(reach, "pptx", Effect.die)),
+		powerPoint: (reach) =>
+			operation("powerPoint", downloadAs(reach, "pptx", Effect.die, requireTablesFitPowerPoint)),
 		pdf: (reach) => operation("pdf", downloadAs(reach, "pdf", Effect.die)),
 	});
 });

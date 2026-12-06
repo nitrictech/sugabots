@@ -38,6 +38,36 @@ export class WordExportFailed
 	}
 }
 
+/**
+ * A deck's tables would come to more than `maxCells` cells in a PowerPoint
+ * file, the most its export writes, from the table `rows` by `columns` on
+ * slide `slide` on, counting from the deck's first slide. PowerPoint gives
+ * each row of a table a cell for every column of its widest row, and a
+ * merged cell one for every column it spans, so a few merged cells can make
+ * a table of many more cells than it shows.
+ */
+export class PowerPointTablesTooLarge
+	extends Schema.TaggedError<PowerPointTablesTooLarge>()("PowerPointTablesTooLarge", {
+		/** Counted from 1. */
+		slide: Schema.Int,
+		rows: Schema.Int,
+		columns: Schema.Int,
+		maxCells: Schema.Int,
+	})
+	implements DomainError
+{
+	readonly isRetryable = false;
+	override readonly [ErrorReporter.severity] = "Info" as const;
+	override get message() {
+		return `A deck's tables would come to more than ${this.maxCells} PowerPoint cells, from slide ${this.slide}'s table of ${this.rows} rows by ${this.columns} columns`;
+	}
+	get userMessage() {
+		const rows = this.rows === 1 ? "row" : "rows";
+		const columns = this.columns === 1 ? "column" : "columns";
+		return userText`Slide ${this.slide} has a table of ${this.rows} ${rows} by ${this.columns} ${columns}, which takes this deck's tables past the ${this.maxCells} cells a PowerPoint export can hold. Each row gets a cell for every column of the widest row, and a merged cell counts each column it spans. Make merged cells span fewer columns, remove rows or columns, or move some tables to another deck.`;
+	}
+}
+
 export class FileKindFixed
 	extends Schema.TaggedError<FileKindFixed>()("FileKindFixed", {
 		kind: writtenFileKindSchema,
