@@ -39,17 +39,13 @@ export class WordExportFailed
 }
 
 /**
- * A deck's tables would come to more than `maxCells` cells in a PowerPoint
- * file, the most its export writes, from the table `rows` by `columns` on
- * slide `slide` on, counting from the deck's first slide. PowerPoint gives
- * each row of a table a cell for every column of its widest row, and a
- * merged cell one for every column it spans, so a few merged cells can make
- * a table of many more cells than it shows.
+ * The table that takes a deck over its PowerPoint export budget. Both the
+ * slide number and the table's number on that slide start at one.
  */
 export class PowerPointTablesTooLarge
 	extends Schema.TaggedError<PowerPointTablesTooLarge>()("PowerPointTablesTooLarge", {
-		/** Counted from 1. */
 		slide: Schema.Int,
+		table: Schema.Int,
 		rows: Schema.Int,
 		columns: Schema.Int,
 		maxCells: Schema.Int,
@@ -59,12 +55,12 @@ export class PowerPointTablesTooLarge
 	readonly isRetryable = false;
 	override readonly [ErrorReporter.severity] = "Info" as const;
 	override get message() {
-		return `A deck's tables would come to more than ${this.maxCells} PowerPoint cells, from slide ${this.slide}'s table of ${this.rows} rows by ${this.columns} columns`;
+		return `Table ${this.table} on slide ${this.slide} (${this.rows} × ${this.columns}) exceeds the deck's ${this.maxCells}-cell PowerPoint budget`;
 	}
 	get userMessage() {
 		const rows = this.rows === 1 ? "row" : "rows";
 		const columns = this.columns === 1 ? "column" : "columns";
-		return userText`Slide ${this.slide} has a table of ${this.rows} ${rows} by ${this.columns} ${columns}, which takes this deck's tables past the ${this.maxCells} cells a PowerPoint export can hold. Each row gets a cell for every column of the widest row, and a merged cell counts each column it spans. Make merged cells span fewer columns, remove rows or columns, or move some tables to another deck.`;
+		return userText`Table ${this.table} on slide ${this.slide} (${this.rows} ${rows} by ${this.columns} ${columns}) takes this deck over the PowerPoint export limit of ${this.maxCells} table cells. Make merged cells narrower, remove rows or columns, or move a table to another deck.`;
 	}
 }
 

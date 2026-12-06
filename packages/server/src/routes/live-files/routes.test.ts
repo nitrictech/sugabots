@@ -285,6 +285,7 @@ describe.each([
 		expect(response.headers.get("content-disposition")).toBe(
 			`attachment; filename="Launch review _.${extension}"; filename*=UTF-8''Launch%20review%20%C3%A9.${extension}`,
 		);
+		expect(response.headers.get("access-control-expose-headers")).toBe("content-disposition");
 		expect(response.headers.get("cache-control")).toBe("private, no-store");
 		expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
 	});
@@ -327,8 +328,9 @@ describe("saving a deck as a PowerPoint file", () => {
 	it("answers a deck whose tables are too large for the file as a conflict, naming the table and how to shrink it", async () => {
 		const error = new PowerPointTablesTooLarge({
 			slide: 2,
-			rows: 21,
-			columns: 40_000,
+			table: 3,
+			rows: 18,
+			columns: 24,
 			maxCells: 20_000,
 		});
 
@@ -341,7 +343,7 @@ describe("saving a deck as a PowerPoint file", () => {
 		expect(await response.json()).toMatchObject({
 			_tag: "Conflict",
 			message:
-				"Slide 2 has a table of 21 rows by 40000 columns, which takes this deck's tables past the 20000 cells a PowerPoint export can hold. Each row gets a cell for every column of the widest row, and a merged cell counts each column it spans. Make merged cells span fewer columns, remove rows or columns, or move some tables to another deck.",
+				"Table 3 on slide 2 (18 rows by 24 columns) takes this deck over the PowerPoint export limit of 20000 table cells. Make merged cells narrower, remove rows or columns, or move a table to another deck.",
 			error: { _tag: "PowerPointTablesTooLarge", isRetryable: false },
 		});
 	});

@@ -2,6 +2,7 @@ import { MAX_FILE_IMAGE_BYTES } from "@sugabots/contracts";
 import { FileTooLarge, UploadInterrupted } from "@sugabots/contracts/errors/chats";
 import type { OutputOf } from "@sugabots/contracts/operations";
 import { Effect, Stream } from "effect";
+import { HttpServerResponse } from "effect/unstable/http";
 import { HttpApiBuilder } from "effect/unstable/httpapi";
 import { operationCaller } from "../../auth/middleware.ts";
 import { ServerApi } from "../../http/api.ts";
@@ -19,7 +20,7 @@ export const liveFileRoutes = HttpApiBuilder.group(ServerApi, "liveFiles", (hand
 			fileResponse(
 				{ name, contentType, size: bytes.byteLength, stream: Stream.succeed(bytes) },
 				"madeOnRequest",
-			);
+			).pipe(HttpServerResponse.setHeader("access-control-expose-headers", "content-disposition"));
 		return handlers
 			.handleRaw("keepImage", ({ params, query, request }) =>
 				// Raw, so the image streams to the operation rather than being decoded first.
