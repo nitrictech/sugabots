@@ -401,7 +401,6 @@
   },
   "patchedDependencies": {
     "@handlewithcare/prosemirror-suggest-changes@0.1.8": "patches/@handlewithcare%2Fprosemirror-suggest-changes@0.1.8.patch",
-    "e2b@2.67.1": "patches/e2b@2.67.1.patch",
   },
   "catalog": {
     "@effect/platform-node": "4.0.0-rc.117",

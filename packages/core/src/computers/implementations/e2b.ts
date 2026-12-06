@@ -11,12 +11,7 @@ import {
 } from "e2b";
 import { Duration, Effect, Redacted } from "effect";
 import type { Ids } from "../../ids/ids.ts";
-import {
-	type Egress,
-	type EgressHttpClient,
-	EgressRefused,
-	workspaceUrlRefusal,
-} from "../../providers/network/egress.ts";
+import { type Egress, EgressRefused, workspaceUrlRefusal } from "../../providers/network/egress.ts";
 import { Computers } from "../computers.ts";
 
 /**
@@ -50,17 +45,12 @@ export const fromE2b = (
 	egress: Pick<Egress.Interface, "providers" | "validateProviderUrl">,
 ): Computers.Provider => {
 	const connectionConfig = new ConnectionConfig(access.endpoints);
-	const apiFetch: EgressHttpClient = (input, init) =>
-		egress.providers.for({ baseUrl: connectionConfig.apiUrl })(input, init);
-	const computerOrigin = connectionConfig.sandboxUrl && new URL(connectionConfig.sandboxUrl).origin;
-	const envdFetch: EgressHttpClient = computerOrigin
-		? (input, init) => egress.providers.for({ baseUrl: computerOrigin })(input, init)
-		: Computers.fetchComputerEndpoint(egress);
+	// E2B's SDK makes its requests with its own client rather than Egress's,
+	// since it takes no other. E2B Embed's addresses are checked when they are
+	// saved and by `check`, not on every request.
 	const options = (): ConnectionOpts => ({
 		apiKey: Redacted.value(access.apiKey),
 		...access.endpoints,
-		apiFetch,
-		envdFetch,
 	});
 	const unavailable = (cause: unknown) =>
 		new Computers.Unavailable({
