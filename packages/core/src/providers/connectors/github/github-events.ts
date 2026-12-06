@@ -32,7 +32,7 @@ export function activityOf(
 		sender: sender.login,
 		comment: null,
 		...details,
-		text: details.text === null ? null : details.text.slice(0, MAX_TEXT_CHARACTERS),
+		text: details.text === null ? null : cutToMaxCharacters(details.text),
 	});
 	switch (event) {
 		case "pull_request":
@@ -150,6 +150,17 @@ const REVIEW_STATES: Readonly<Record<string, string>> = {
 
 function aboutPullRequest(pullRequest: typeof PullRequest.Type) {
 	return { number: pullRequest.number, title: pullRequest.title, branch: pullRequest.head.ref };
+}
+
+const ENDS_IN_HIGH_SURROGATE = /[\uD800-\uDBFF]$/;
+
+/**
+ * The start of `text`, at most `MAX_TEXT_CHARACTERS` long, ending before any
+ * emoji the limit would split: Postgres's `jsonb` refuses half a surrogate pair.
+ */
+function cutToMaxCharacters(text: string) {
+	const cut = text.slice(0, MAX_TEXT_CHARACTERS);
+	return ENDS_IN_HIGH_SURROGATE.test(cut) ? cut.slice(0, -1) : cut;
 }
 
 const Common = Schema.Struct({

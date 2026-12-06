@@ -97,6 +97,23 @@ describe("GitHub's events", () => {
 		});
 	});
 
+	it("cuts a description to its first 4,000 characters, before an emoji the limit would split", () => {
+		const opened = (body: string) =>
+			activityOf(
+				"pull_request",
+				{
+					action: "opened",
+					repository,
+					sender: { login: "octocat" },
+					pull_request: { ...pullRequest, body },
+				},
+				APP,
+			)?.text;
+
+		expect(opened(`${"x".repeat(3_998)}🚀${"y".repeat(100)}`)).toBe(`${"x".repeat(3_998)}🚀`);
+		expect(opened(`${"x".repeat(3_999)}🚀${"y".repeat(100)}`)).toBe("x".repeat(3_999));
+	});
+
 	it("leaves out what the project's own app did, so an automation can't set itself off", () => {
 		const activity = activityOf(
 			"push",
