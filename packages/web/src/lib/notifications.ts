@@ -15,6 +15,7 @@ import { Effect, Schema } from "effect";
 import { useEffect, useState } from "react";
 import { v4 as uuidv4 } from "uuid";
 import { client } from "@/api.ts";
+import { readStored, writeStored } from "@/lib/browser-storage.ts";
 import { MUTE_LENGTHS, type MuteLength } from "@/lib/notification-choices.ts";
 import { useSession } from "@/lib/session.ts";
 import { refreshEveryWorkspaceApprovals } from "./chats.ts";
@@ -193,20 +194,11 @@ function browserNotifications(): BrowserNotifications {
 }
 
 function readTurnedOn(): boolean {
-	try {
-		return localStorage.getItem(TURNED_ON_KEY) !== null;
-	} catch {
-		return false;
-	}
+	return readStored(TURNED_ON_KEY) !== null;
 }
 
 function writeTurnedOn(on: boolean) {
-	try {
-		if (on) localStorage.setItem(TURNED_ON_KEY, "1");
-		else localStorage.removeItem(TURNED_ON_KEY);
-	} catch {
-		// Storage can be off. Notifications then stay off in this browser.
-	}
+	writeStored(TURNED_ON_KEY, on ? "1" : null);
 }
 
 /**

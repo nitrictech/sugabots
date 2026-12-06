@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { readStored, writeStored } from "@/lib/browser-storage.ts";
 
 const STORAGE_KEY_PREFIX = "sugabots-pane-width:";
 
@@ -18,20 +19,12 @@ export function usePaneWidth(name: string): [number | undefined, (width: number)
 	const change = (next: number) => {
 		const rounded = Math.round(next);
 		setWidth(rounded);
-		try {
-			localStorage.setItem(key, String(rounded));
-		} catch {
-			// Storage can be off. The pane still keeps its width until the page is left.
-		}
+		writeStored(key, String(rounded));
 	};
 	return [width, change];
 }
 
 function storedWidth(key: string): number | undefined {
-	try {
-		const stored = Number(localStorage.getItem(key));
-		return Number.isFinite(stored) && stored > 0 ? stored : undefined;
-	} catch {
-		return undefined;
-	}
+	const stored = Number(readStored(key));
+	return Number.isFinite(stored) && stored > 0 ? stored : undefined;
 }

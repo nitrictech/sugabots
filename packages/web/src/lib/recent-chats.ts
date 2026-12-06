@@ -1,6 +1,7 @@
 import type { PlacedChat } from "@sugabots/contracts";
-import { Option, Schema } from "effect";
+import { Schema } from "effect";
 import { useEffect } from "react";
+import { readStoredJson, writeStored } from "@/lib/browser-storage.ts";
 
 /** More than search shows, so leaving out the open chat, or one no longer reached, still fills it. */
 const MAX_KEPT = 10;
@@ -14,22 +15,13 @@ const recentChatSchema = Schema.Struct({
 /** A chat a member opened on its own page, as search offers it again. */
 export type RecentChat = typeof recentChatSchema.Type;
 
-const decodeRecentChats = Schema.decodeUnknownOption(Schema.Array(recentChatSchema));
-
 /**
  * The chats one member last opened in a workspace, newest first, kept in this
  * browser's localStorage the way recent emoji are. Without storage, or with
  * what it holds unreadable, there are none.
  */
 export function readRecentChats(memberId: string, workspaceId: string): readonly RecentChat[] {
-	try {
-		const stored: unknown = JSON.parse(
-			localStorage.getItem(recentChatsKey(memberId, workspaceId)) ?? "[]",
-		);
-		return Option.getOrElse(decodeRecentChats(stored), () => []);
-	} catch {
-		return [];
-	}
+	return readStoredJson(recentChatsKey(memberId, workspaceId), Schema.Array(recentChatSchema), []);
 }
 
 /**
@@ -46,14 +38,10 @@ export function useRememberOpenedChat(
 		const earlier = readRecentChats(memberId, chat.workspaceId).filter(
 			(recent) => recent.chatId !== chat.id,
 		);
-		try {
-			localStorage.setItem(
-				recentChatsKey(memberId, chat.workspaceId),
-				JSON.stringify([opened, ...earlier].slice(0, MAX_KEPT)),
-			);
-		} catch {
-			// Storage can be off. Search then has no recent chats to offer.
-		}
+		writeStored(
+			recentChatsKey(memberId, chat.workspaceId),
+			JSON.stringify([opened, ...earlier].slice(0, MAX_KEPT)),
+		);
 	}, [memberId, chat]);
 }
 

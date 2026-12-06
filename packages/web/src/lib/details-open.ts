@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { readStored, writeStored } from "@/lib/browser-storage.ts";
 import { matchesMedia, PANEL_BESIDE } from "@/lib/media.ts";
 
 const STORAGE_KEY = "sugabots-details-open";
@@ -15,21 +16,12 @@ export function useDetailsOpen(): [boolean, (open: boolean) => void] {
 		setOpen(next);
 		// Only where it sits beside the chat: closing it over the chat on a phone is not a preference.
 		if (!matchesMedia(PANEL_BESIDE)) return;
-		try {
-			if (next) localStorage.removeItem(STORAGE_KEY);
-			else localStorage.setItem(STORAGE_KEY, "closed");
-		} catch {
-			// Storage can be off. It still opens and closes for this chat.
-		}
+		writeStored(STORAGE_KEY, next ? null : "closed");
 	}, []);
 	return [open, change];
 }
 
 /** Open unless it was last closed; open is the default, so only closed is stored. */
 function wasLeftOpen(): boolean {
-	try {
-		return localStorage.getItem(STORAGE_KEY) !== "closed";
-	} catch {
-		return true;
-	}
+	return readStored(STORAGE_KEY) !== "closed";
 }

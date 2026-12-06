@@ -18,6 +18,7 @@ import { useNavigate, useParams } from "@tanstack/react-router";
 import { Effect, Option, Schema } from "effect";
 import { useSyncExternalStore } from "react";
 import { client } from "@/api.ts";
+import { createSharedStoredValue } from "@/lib/browser-storage.ts";
 import { failureMessage, NotReadyError } from "@/lib/failure.ts";
 import { loadFailure } from "@/lib/query.ts";
 
@@ -33,7 +34,10 @@ import { loadFailure } from "@/lib/query.ts";
  * all "which one was I in" needs to do.
  */
 
-const KEY = "sugabots-workspace";
+const chosenWorkspaceId = createSharedStoredValue<string | null>(
+	"sugabots-workspace",
+	(stored) => stored,
+);
 
 /** Every workspace this member belongs to, in the order the API lists them. */
 export const workspacesQuery = queryOptions({
@@ -381,7 +385,11 @@ export function useWorkspace(): {
 } {
 	const workspaces = useWorkspaces();
 	const { data, isPending, refetch } = workspaces;
-	const chosen = useSyncExternalStore(subscribe, read, read);
+	const chosen = useSyncExternalStore(
+		chosenWorkspaceId.subscribe,
+		chosenWorkspaceId.get,
+		chosenWorkspaceId.get,
+	);
 	const slug = useParams({ strict: false, select: (params) => params.workspace });
 
 	return {
@@ -397,17 +405,7 @@ export function useWorkspace(): {
 
 /** Switches workspace. Every `useWorkspace` in the tree re-renders. */
 export function chooseWorkspace(workspaceId: string): void {
-	selectedWorkspaceId = workspaceId;
-	try {
-		localStorage.setItem(KEY, workspaceId);
-		storageWriteFailed = false;
-	} catch {
-		storageWriteFailed = true;
-		// Storage can be off. The choice still holds for this session.
-	}
-	for (const listener of listeners) {
-		listener();
-	}
+	chosenWorkspaceId.set(workspaceId);
 }
 
 /**
@@ -460,38 +458,4 @@ export function useWorkspaceStanding() {
 					})
 			: skipToken,
 	});
-}
-
-const listeners = new Set<() => void>();
-let selectedWorkspaceId = storedWorkspaceId();
-let storageWriteFailed = false;
-
-function subscribe(listener: () => void): () => void {
-	if (!storageWriteFailed) {
-		selectedWorkspaceId = storedWorkspaceId();
-	}
-	listeners.add(listener);
-	function syncStorage(event: StorageEvent) {
-		if (event.key !== KEY && event.key !== null) return;
-		storageWriteFailed = false;
-		selectedWorkspaceId = event.key === KEY ? event.newValue : storedWorkspaceId();
-		listener();
-	}
-	window.addEventListener("storage", syncStorage);
-	return () => {
-		listeners.delete(listener);
-		window.removeEventListener("storage", syncStorage);
-	};
-}
-
-function read(): string | null {
-	return selectedWorkspaceId;
-}
-
-function storedWorkspaceId(): string | null {
-	try {
-		return localStorage.getItem(KEY);
-	} catch {
-		return null;
-	}
 }

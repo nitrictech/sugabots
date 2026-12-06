@@ -1,5 +1,6 @@
 import { BellRing } from "lucide-react";
 import { useState } from "react";
+import { readStored, writeStored } from "@/lib/browser-storage.ts";
 import { useBrowserNotifications } from "@/lib/notifications.ts";
 import { Button } from "@/ui/button.tsx";
 import { CloseButton } from "@/ui/close-button.tsx";
@@ -19,11 +20,7 @@ export function NotificationsPrompt() {
 
 	function dismiss() {
 		setDismissed(true);
-		try {
-			localStorage.setItem(DISMISSED_KEY, "1");
-		} catch {
-			// Storage can be off. The prompt stays away until the page reloads.
-		}
+		writeStored(DISMISSED_KEY, "1");
 	}
 
 	return (
@@ -44,9 +41,5 @@ export function NotificationsPrompt() {
 }
 
 function readDismissed(): boolean {
-	try {
-		return localStorage.getItem(DISMISSED_KEY) !== null;
-	} catch {
-		return false;
-	}
+	return readStored(DISMISSED_KEY) !== null;
 }

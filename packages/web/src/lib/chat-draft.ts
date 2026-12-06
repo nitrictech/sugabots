@@ -1,6 +1,7 @@
 import { type MessageReplyTo, messageReplyToSchema } from "@sugabots/contracts";
-import { Option, Schema } from "effect";
+import { Schema } from "effect";
 import { type Dispatch, type SetStateAction, useEffect, useState } from "react";
+import { readStored, readStoredJson, writeStored } from "@/lib/browser-storage.ts";
 
 /**
  * The unsent message in one member's chat, kept in localStorage
@@ -13,7 +14,7 @@ export function useChatDraft(
 	chatId: string,
 ): [string, Dispatch<SetStateAction<string>>] {
 	const key = draftKey(memberId, chatId);
-	const [draft, setDraft] = useState(() => read(key));
+	const [draft, setDraft] = useState(() => readStored(key) ?? "");
 
 	useEffect(() => {
 		write(key, draft);
@@ -28,8 +29,6 @@ const fileDraftSchema = Schema.Struct({
 	/** Identifies the first message whose new chat this draft follows, including on retry. */
 	firstMessageKey: Schema.optional(Schema.String),
 });
-
-const readFileDraft = Schema.decodeUnknownOption(Schema.fromJsonString(fileDraftSchema));
 
 function fileDraftKey(memberId: string, fileId: string) {
 	return `sugabots-file-chat-draft:${memberId}:${fileId}`;
@@ -49,7 +48,7 @@ export function settleFileDraftChat({
 }) {
 	if (!firstMessageKey) return;
 	const key = fileDraftKey(memberId, fileId);
-	const saved = Option.getOrUndefined(readFileDraft(read(key)));
+	const saved = readStoredJson(key, fileDraftSchema, undefined);
 	if (saved?.chatId === null && saved.firstMessageKey === firstMessageKey)
 		write(key, JSON.stringify({ ...saved, chatId }));
 }
@@ -57,10 +56,11 @@ export function settleFileDraftChat({
 export function useFileChatDraft(memberId: string, fileId: string, defaultChatId: string | null) {
 	const key = fileDraftKey(memberId, fileId);
 	const [state, setState] = useState(() =>
-		Option.getOrElse(
-			readFileDraft(read(key)),
-			() => ({ text: "", chatId: undefined, firstMessageKey: undefined }) as const,
-		),
+		readStoredJson(key, fileDraftSchema, {
+			text: "",
+			chatId: undefined,
+			firstMessageKey: undefined,
+		} as const),
 	);
 	const chatId = state.chatId === undefined ? defaultChatId : state.chatId;
 	useEffect(() => {
@@ -132,7 +132,9 @@ export function useReplyDraft(
 	chatId: string,
 ): [MessageReplyTo | undefined, Dispatch<SetStateAction<MessageReplyTo | undefined>>] {
 	const key = `sugabots-draft-reply:${draftPlace(memberId, chatId)}`;
-	const [replyTo, setReplyTo] = useState(() => decodeReplyTo(read(key)));
+	const [replyTo, setReplyTo] = useState(() =>
+		readStoredJson(key, messageReplyToSchema, undefined),
+	);
 
 	useEffect(() => {
 		write(key, replyTo ? JSON.stringify(replyTo) : "");
@@ -151,7 +153,9 @@ export function useTakenOffRecipients(
 	chatId: string,
 ): [TakenOffRecipients, Dispatch<SetStateAction<TakenOffRecipients>>] {
 	const key = `sugabots-draft-taken-off:${draftPlace(memberId, chatId)}`;
-	const [takenOff, setTakenOff] = useState(() => decodeTakenOff(read(key)));
+	const [takenOff, setTakenOff] = useState(() =>
+		readStoredJson(key, takenOffRecipientsSchema, NONE_TAKEN_OFF),
+	);
 
 	useEffect(() => {
 		write(key, takenOff.botIds.length > 0 ? JSON.stringify(takenOff) : "");
@@ -167,40 +171,11 @@ const takenOffRecipientsSchema = Schema.Struct({
 
 type TakenOffRecipients = typeof takenOffRecipientsSchema.Type;
 
-const decodeStoredTakenOff = Schema.decodeUnknownOption(
-	Schema.fromJsonString(takenOffRecipientsSchema),
-);
+const NONE_TAKEN_OFF: TakenOffRecipients = { botIds: [] };
 
-function decodeTakenOff(stored: string): TakenOffRecipients {
-	return Option.getOrElse(stored ? decodeStoredTakenOff(stored) : Option.none(), () => ({
-		botIds: [],
-	}));
-}
-
-const decodeStoredReplyTo = Schema.decodeUnknownOption(Schema.fromJsonString(messageReplyToSchema));
-
-function decodeReplyTo(stored: string): MessageReplyTo | undefined {
-	return stored ? Option.getOrUndefined(decodeStoredReplyTo(stored)) : undefined;
-}
-
-function read(key: string): string {
-	try {
-		return localStorage.getItem(key) ?? "";
-	} catch {
-		return "";
-	}
-}
-
+/** Keeps `value`, or removes the key when it's blank, so only chats with something waiting take up room. */
 function write(key: string, value: string): void {
-	try {
-		if (value.trim()) {
-			localStorage.setItem(key, value);
-		} else {
-			localStorage.removeItem(key);
-		}
-	} catch {
-		// Storage can be off. The draft still lasts while the chat is open.
-	}
+	writeStored(key, value.trim() ? value : null);
 }
 
 /** Where `useChatDraft` keeps one member's draft in one chat. */

@@ -4,8 +4,8 @@ import {
 	LivelinessContext,
 	livelinessLevels,
 } from "@sugabots/avatars";
-import type { ReactNode } from "react";
-import { useLocalStorage } from "usehooks-ts";
+import { type ReactNode, useSyncExternalStore } from "react";
+import { createSharedStoredValue } from "@/lib/browser-storage.ts";
 
 /*
  * How much bots' faces move, as the viewer chose in settings. It's kept in
@@ -13,18 +13,14 @@ import { useLocalStorage } from "usehooks-ts";
  * in any tab, sees a change at once.
  */
 
-const KEY = "sugabots-liveliness";
-
-const storage = {
-	serializer: (liveliness: Liveliness) => liveliness,
-	deserializer: (stored: string) =>
-		livelinessLevels.find((level) => level === stored) ?? defaultLiveliness,
-};
+const chosen = createSharedStoredValue<Liveliness>(
+	"sugabots-liveliness",
+	(stored) => livelinessLevels.find((level) => level === stored) ?? defaultLiveliness,
+);
 
 /** The viewer's chosen liveliness, and what changes it. */
 export function useLivelinessChoice(): [Liveliness, (next: Liveliness) => void] {
-	const [liveliness, setLiveliness] = useLocalStorage(KEY, defaultLiveliness, storage);
-	return [liveliness, setLiveliness];
+	return [useSyncExternalStore(chosen.subscribe, chosen.get), chosen.set];
 }
 
 /** Gives every bot face inside it the viewer's chosen liveliness. */

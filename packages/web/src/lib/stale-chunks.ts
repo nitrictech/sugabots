@@ -1,3 +1,5 @@
+import { readStored, writeStored } from "@/lib/browser-storage.ts";
+
 /**
  * A deploy replaces every hashed chunk, so a tab opened before it fails to load
  * any chunk it has not fetched yet. This reloads the page when that happens,
@@ -14,30 +16,14 @@ export function reloadWhenADeployReplacesChunks(): void {
 			// The reload would fail too, replacing the app with the browser's offline page.
 			return;
 		}
-		const reloadedAt = Number(readReloadedAt());
+		const reloadedAt = Number(readStored(RELOADED_AT_KEY, "sessionStorage"));
 		if (Date.now() - reloadedAt < RELOAD_COOLDOWN_MS) {
 			return;
 		}
-		writeReloadedAt(String(Date.now()));
+		writeStored(RELOADED_AT_KEY, String(Date.now()), "sessionStorage");
 		window.location.reload();
 	});
 }
 
 const RELOADED_AT_KEY = "stale-chunk-reloaded-at";
 const RELOAD_COOLDOWN_MS = 10_000;
-
-function readReloadedAt(): string | null {
-	try {
-		return sessionStorage.getItem(RELOADED_AT_KEY);
-	} catch {
-		return null;
-	}
-}
-
-function writeReloadedAt(value: string): void {
-	try {
-		sessionStorage.setItem(RELOADED_AT_KEY, value);
-	} catch {
-		// Storage can be off. The reload still happens, only without the guard.
-	}
-}
