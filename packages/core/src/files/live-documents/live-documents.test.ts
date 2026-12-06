@@ -2039,10 +2039,21 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			const lee = await signedIn(viewerId);
 			// A PowerPoint file holds a table as rows by its widest row's columns, and writes at most 20,000 such cells.
 			const refusals = [
-				{ deck: deckOf(title, salesSlide(wideTable(20))), slide: 2, rows: 20, columns: 1001 },
 				{
-					deck: deckOf(title, salesSlide(wideTable(10)), salesSlide(wideTable(10))),
+					deck: deckOf(title, salesSlide(wideTable(20))),
+					slide: 2,
+					table: 1,
+					rows: 20,
+					columns: 1001,
+				},
+				{
+					deck: deckOf(
+						title,
+						salesSlide(wideTable(10)),
+						salesSlide(`<table><tr><td><p>A</p></td></tr></table>${wideTable(10)}`),
+					),
 					slide: 3,
+					table: 2,
 					rows: 10,
 					columns: 1001,
 				},

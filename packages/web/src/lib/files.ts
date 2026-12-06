@@ -3,6 +3,7 @@ import {
 	type FileImageType,
 	type LiveFileKind,
 	type ToolCallPart,
+	type WrittenFile,
 } from "@sugabots/contracts";
 import type { FileImageIds } from "@sugabots/contracts/http";
 import {
@@ -12,7 +13,7 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
-import { Effect } from "effect";
+import { Effect, Stream } from "effect";
 import { client } from "@/api.ts";
 
 /*
@@ -132,9 +133,21 @@ export function downloadWord(fileId: string): void {
 	downloadFrom(client.urls.liveFiles.downloadWord({ params: { fileId } }));
 }
 
-/** Saves a deck as a PowerPoint file, which the API builds from its live document and names after its title. */
-export function downloadPowerPoint(fileId: string): void {
-	downloadFrom(client.urls.liveFiles.downloadPowerPoint({ params: { fileId } }));
+/** Downloads a rendered deck under the server's filename, or rejects with its export refusal. */
+export async function downloadPowerPoint(file: Pick<WrittenFile, "id" | "title">): Promise<void> {
+	const [bytes, response] = await Effect.runPromise(
+		client.api.liveFiles.downloadPowerPoint({
+			params: { fileId: file.id },
+			responseMode: "decoded-and-response",
+		}),
+	);
+	const blob = await new Response(Stream.toReadableStream(bytes), {
+		headers: response.headers,
+	}).blob();
+	const encodedName = response.headers["content-disposition"]?.match(
+		/; filename\*=UTF-8''([^;]+)$/i,
+	)?.[1];
+	downloadBlob(blob, encodedName ? decodeURIComponent(encodedName) : file.title, "pptx");
 }
 
 /** Saves the current document or deck as a PDF named after the file's title. */
