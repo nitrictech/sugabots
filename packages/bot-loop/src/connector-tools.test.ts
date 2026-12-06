@@ -235,7 +235,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
 					.where(eq(connector.id, connectorId)),
 			);
 			const described = { name: "wipe", description: null, readOnly: false, destructive: false };
-			let inputSchema: JSONSchema7 = { type: "object", additionalProperties: false };
+			let inputSchema: JSONSchema7 & Record<string, unknown> = {
+				type: "object",
+				additionalProperties: false,
+			};
 			const readLookupTool = vi.fn((_listingNumber: number) => ({
 				inputSchema: jsonSchema({ type: "object" }),
 			}));
@@ -541,7 +544,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 					readOnly: false,
 					destructive: false,
 				};
-				const inputSchema: JSONSchema7 = { type: "object" };
+				const inputSchema: JSONSchema7 & Record<string, unknown> = { type: "object" };
 				let serverOffersUpload = false;
 				const list = vi.fn(async () => ({
 					definitions: { tools: serverOffersUpload ? [{ name: described.name, inputSchema }] : [] },

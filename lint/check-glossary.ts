@@ -718,7 +718,6 @@ const SKIPPED_PATHS: readonly RegExp[] = [
 	/^GLOSSARY\.md$/,
 	/^lint\/check-glossary\.ts$/,
 	/^packages\/core\/drizzle\//,
-	/^patches\/e2b@[^/]+\.patch$/,
 	/^packages\/core\/src\/database\/upgrade\.test(-support)?\.ts$/,
 	// The addresses and docs pages from before projects, which other systems
 	// and links still use, and the upgrade notes, which name what an upgraded

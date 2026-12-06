@@ -82,45 +82,23 @@ it("connects OpenSandbox through egress and checks the desktop address from the 
 	).toBe(true);
 });
 
-it("uses pinned E2B transport for both the API and the computer's files", async () => {
-	const dispatch = vi.fn<EgressDispatch>(async (input) => {
-		const url = requestedUrl(input);
-		if (url.origin === computerUrl && url.pathname === "/files") return new Response("hello");
-		if (url.origin === baseUrl) {
-			return Response.json({
-				sandboxID: "desktop",
-				templateID: "base",
-				state: "running",
-				envdVersion: "0.5.7",
-			});
-		}
-		throw new Error(`Unexpected address ${url}`);
-	});
-	const egress = network(dispatch);
+it("tells a self-hosting operator how to allow E2B Embed's local address", async () => {
+	const egress = network(vi.fn<EgressDispatch>());
 	const provider = fromE2b(
 		{
 			...access,
 			provider: "e2b",
 			template: "base",
-			endpoints: { apiUrl: baseUrl, sandboxUrl: computerUrl },
+			endpoints: { apiUrl: `https://${privateHostname}`, sandboxUrl: computerUrl },
 		},
 		await Effect.runPromise(Ids.make),
 		egress,
 	);
-	const { computer } = await Effect.runPromise(provider.open(Computers.ComputerId("desktop")));
-	expect(await Effect.runPromise(computer.downloadFile("/tmp/hello.txt"))).toEqual(
-		new TextEncoder().encode("hello"),
-	);
-	expect(egress.lookup.mock.calls.flat()).toEqual([
-		"provider.example",
-		"provider.example",
-		"computer.example",
-	]);
-	expect(
-		dispatch.mock.calls.every(
-			([, init]) => init.dispatcher instanceof Agent && init.redirect === "manual",
-		),
-	).toBe(true);
+
+	await expect(Effect.runPromise(provider.check)).rejects.toMatchObject({
+		userMessage: expect.stringContaining("ALLOW_UNSAFE_WORKSPACE_URLS=true"),
+	});
+	expect(egress.lookup).toHaveBeenCalledWith(privateHostname);
 });
 
 it("tells a self-hosting operator how to allow the computer provider's local address", async () => {

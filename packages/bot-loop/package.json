@@ -15,7 +15,7 @@
 		"@sugabots/core": "workspace:*",
 		"@sugabots/errors": "workspace:*",
 		"@sugabots/workflow": "workspace:*",
-		"ai": "^7.0.173",
+		"ai": "^7.1.1",
 		"effect": "catalog:"
 	},
 	"devDependencies": {
