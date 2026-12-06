@@ -11,19 +11,12 @@ import type { InputOf, RequestOperationName } from "@sugabots/contracts/operatio
 import { and, eq } from "drizzle-orm";
 import { type Context, Effect, Layer } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { seedModelProvider } from "../../authentication/seed.test-support.ts";
 import { Turns } from "../../chats/turns/turns.ts";
 import { Computers } from "../../computers/computers.ts";
 import { ProjectComputers } from "../../computers/project-computers.ts";
 import { EventOutbox } from "../../database/events/outbox.ts";
-import {
-	bot,
-	member,
-	membership,
-	modelProvider,
-	project,
-	providerModel,
-	workspaceDefaultModel,
-} from "../../database/schema.ts";
+import { bot, member, membership, project, workspaceDefaultModel } from "../../database/schema.ts";
 import {
 	closeDatabase,
 	holdTransaction,
@@ -184,32 +177,13 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 		workspaceId = space.id;
 		creatorId = somebody.id;
 		administration = botsAs(creatorId);
-		const [provider] = await onDatabase((db) =>
-			db
-				.insert(modelProvider)
-				.values({
-					workspaceId,
-					name: "Models",
-					baseUrl: "https://models.example/v1",
-					apiFormat: "openai",
-					active: true,
-				})
-				.returning(),
-		);
-		if (!provider) throw new Error("could not create the fixtures");
-		await onDatabase((db) =>
-			db.insert(providerModel).values([
-				{ workspaceId, providerId: provider.id, modelId: OFFERED, enabled: true, source: "manual" },
-				{
-					workspaceId,
-					providerId: provider.id,
-					modelId: ALSO_OFFERED,
-					enabled: true,
-					source: "manual",
-				},
-				{ workspaceId, providerId: provider.id, modelId: "switched-off", source: "manual" },
-			]),
-		);
+		await seedModelProvider(workspaceId, {
+			models: [
+				{ modelId: OFFERED },
+				{ modelId: ALSO_OFFERED },
+				{ modelId: "switched-off", enabled: false },
+			],
+		});
 	});
 
 	it("creates a bot on a model the workspace offers", async () => {

@@ -1,8 +1,13 @@
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { seedBot, seedMember, unique } from "../../authentication/seed.test-support.ts";
+import {
+	seedBot,
+	seedMember,
+	seedModelProvider,
+	unique,
+} from "../../authentication/seed.test-support.ts";
 import { query } from "../../database/database.ts";
-import { bot, membership, modelProvider, project, providerModel } from "../../database/schema.ts";
+import { bot, membership, project } from "../../database/schema.ts";
 import { closeDatabase, holdTransaction, onDatabase } from "../../database/testing.ts";
 import type { Principal } from "../../principal.ts";
 import {
@@ -39,28 +44,7 @@ describe("the bots operations, beyond who may call them", () => {
 		call = await servedOperations();
 		as = principals(await authenticators());
 		who = await everyKindOfPrincipal(world, as);
-		const [provider] = await onDatabase((db) =>
-			db
-				.insert(modelProvider)
-				.values({
-					workspaceId: a.workspace,
-					name: "Models",
-					baseUrl: "https://models.example/v1",
-					apiFormat: "openai",
-					active: true,
-				})
-				.returning(),
-		);
-		if (!provider) throw new Error("could not create the model provider");
-		await onDatabase((db) =>
-			db.insert(providerModel).values({
-				workspaceId: a.workspace,
-				providerId: provider.id,
-				modelId: OFFERED,
-				enabled: true,
-				source: "manual",
-			}),
-		);
+		await seedModelProvider(a.workspace, { models: [{ modelId: OFFERED }] });
 	});
 
 	afterAll(async () => {

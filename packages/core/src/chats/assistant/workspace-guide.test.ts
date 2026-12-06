@@ -3,15 +3,13 @@ import type { InputOf } from "@sugabots/contracts/operations";
 import { userText } from "@sugabots/errors";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { seedProjectChat } from "../../authentication/seed.test-support.ts";
+import { seedModelProvider, seedProjectChat } from "../../authentication/seed.test-support.ts";
 import {
 	automation,
 	membership,
 	message,
-	modelProvider,
 	project,
 	projectMember,
-	providerModel,
 	readCursor,
 } from "../../database/schema.ts";
 import { closeDatabase, onDatabase, runOnPostgres } from "../../database/testing.ts";
@@ -59,28 +57,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a Personal Assistant's workspace gui
 		workspaceSlug = made.slug;
 		adaId = ada.id;
 		samId = samRow.id;
-		const [provider] = await onDatabase((db) =>
-			db
-				.insert(modelProvider)
-				.values({
-					workspaceId,
-					name: "Models",
-					baseUrl: "https://models.example/v1",
-					apiFormat: "openai",
-					active: true,
-				})
-				.returning(),
-		);
-		if (!provider) throw new Error("fixture");
-		await onDatabase((db) =>
-			db.insert(providerModel).values({
-				workspaceId,
-				providerId: provider.id,
-				modelId: "test-model",
-				enabled: true,
-				source: "manual",
-			}),
-		);
+		await seedModelProvider(workspaceId, { models: [{ modelId: "test-model" }] });
 	});
 
 	/** The bots operations these cases make bots with, called for `memberId` signed in. */

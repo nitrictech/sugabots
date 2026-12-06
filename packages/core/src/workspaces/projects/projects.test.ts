@@ -22,7 +22,7 @@ import type { InputOf, RequestOperationName } from "@sugabots/contracts/operatio
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { seedProjectChat } from "../../authentication/seed.test-support.ts";
+import { seedModelProvider, seedProjectChat } from "../../authentication/seed.test-support.ts";
 import { ProjectComputers } from "../../computers/project-computers.ts";
 import { recordingFirstComputer } from "../../computers/testing.ts";
 import { query } from "../../database/database.ts";
@@ -33,11 +33,9 @@ import {
 	computerProvider,
 	membership,
 	message,
-	modelProvider,
 	pinnedBot,
 	project,
 	projectMember,
-	providerModel,
 } from "../../database/schema.ts";
 import {
 	closeDatabase,
@@ -207,32 +205,7 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 		otherLeadId = otherLead.id;
 
 		// The model the cases make bots on.
-		const [provider] = await onDatabase((db) =>
-			db
-				.insert(modelProvider)
-				.values({
-					workspaceId,
-					name: "Models",
-					baseUrl: "https://models.example/v1",
-					apiFormat: "openai",
-					active: true,
-				})
-				.returning(),
-		);
-		if (!provider) {
-			throw new Error("could not create the test model provider");
-		}
-		await onDatabase((db) =>
-			db.insert(providerModel).values(
-				["test-model"].map((modelId) => ({
-					workspaceId,
-					providerId: provider.id,
-					modelId,
-					enabled: true,
-					source: "manual" as const,
-				})),
-			),
-		);
+		await seedModelProvider(workspaceId, { models: [{ modelId: "test-model" }] });
 	});
 
 	describe("creating", () => {

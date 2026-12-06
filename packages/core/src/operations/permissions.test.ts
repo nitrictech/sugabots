@@ -15,6 +15,7 @@ import {
 	seedInvitation,
 	seedMember,
 	seedMessage,
+	seedModelProvider,
 	seedPage,
 	seedProject,
 	seedProjectChat,
@@ -27,9 +28,7 @@ import {
 	bot,
 	computerProvider,
 	membership,
-	modelProvider,
 	projectMember,
-	providerModel,
 	searchProvider,
 } from "../database/schema.ts";
 import { closeDatabase, onDatabase, runOnPostgres } from "../database/testing.ts";
@@ -350,33 +349,12 @@ const fresh = {
 	},
 	/** A model provider of A with no credential, and one model. */
 	modelProvider: async ({ a }: Fixture) => {
-		const [row] = await onDatabase((db) =>
-			db
-				.insert(modelProvider)
-				.values({
-					workspaceId: a.workspace,
-					name: `Models ${unique()}`,
-					baseUrl: "https://models.example/v1",
-					apiFormat: "openai",
-					active: true,
-				})
-				.returning({ id: modelProvider.id }),
-		);
-		if (!row) throw new Error("Expected a model provider");
-		const [model] = await onDatabase((db) =>
-			db
-				.insert(providerModel)
-				.values({
-					workspaceId: a.workspace,
-					providerId: row.id,
-					modelId: `model-${unique()}`,
-					enabled: true,
-					source: "manual",
-				})
-				.returning({ id: providerModel.id }),
-		);
-		if (!model) throw new Error("Expected a model");
-		return { workspace: a.workspace, providerId: row.id, modelId: model.id };
+		const provider = await seedModelProvider(a.workspace, {
+			models: [{ modelId: `model-${unique()}` }],
+		});
+		const [modelId] = provider.models;
+		if (!modelId) throw new Error("Expected a model");
+		return { workspace: a.workspace, providerId: provider.id, modelId };
 	},
 	/** The membership of a new editor of A. */
 	membership: async ({ a }: Fixture) => {
@@ -1294,28 +1272,7 @@ describe("who may call each operation", () => {
 			systemWork: who.computerSleep,
 			page: who.page,
 		};
-		const [provider] = await onDatabase((db) =>
-			db
-				.insert(modelProvider)
-				.values({
-					workspaceId: a.workspace,
-					name: "Models",
-					baseUrl: "https://models.example/v1",
-					apiFormat: "openai",
-					active: true,
-				})
-				.returning({ id: modelProvider.id }),
-		);
-		if (!provider) throw new Error("Expected a model provider");
-		await onDatabase((db) =>
-			db.insert(providerModel).values({
-				workspaceId: a.workspace,
-				providerId: provider.id,
-				modelId: OFFERED,
-				enabled: true,
-				source: "manual",
-			}),
-		);
+		await seedModelProvider(a.workspace, { models: [{ modelId: OFFERED }] });
 		// Every bot answers, so a call reaches whatever it proves after finding the bot's model.
 		await onDatabase((db) =>
 			db.update(bot).set({ model: OFFERED }).where(eq(bot.workspaceId, a.workspace)),

@@ -4,7 +4,12 @@ import { and, eq, isNotNull } from "drizzle-orm";
 import { Effect, type Layer } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Accounts } from "../../accounts/accounts.ts";
-import { seedAutomation, seedBot, seedRoutine } from "../../authentication/seed.test-support.ts";
+import {
+	seedAutomation,
+	seedBot,
+	seedModelProvider,
+	seedRoutine,
+} from "../../authentication/seed.test-support.ts";
 import { SystemWorkAuthentication } from "../../authentication/system-work.ts";
 import { ComputerProviderStore } from "../../computers/computer-provider-store.ts";
 import { Computers } from "../../computers/computers.ts";
@@ -20,10 +25,8 @@ import {
 	invitation,
 	member,
 	membership,
-	modelProvider,
 	project,
 	projectMember,
-	providerModel,
 	searchProvider,
 	workspaceDefaultModel,
 	workspace as workspaceTable,
@@ -372,32 +375,9 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 	it("starts somebody joining on another model the workspace offers while it does not offer its default", async () => {
 		const { ada, workspace } = await workspaceOfAda();
 		const bob = await newMember("Bob");
-		const [provider] = await onDatabase((db) =>
-			db
-				.insert(modelProvider)
-				.values({
-					workspaceId: workspace.id,
-					name: "Models",
-					baseUrl: "https://models.example/v1",
-					apiFormat: "openai",
-					active: true,
-				})
-				.returning(),
-		);
-		if (!provider) throw new Error("could not create the model provider");
-		await onDatabase((db) =>
-			db.insert(providerModel).values(
-				[
-					{ modelId: "offered", enabled: true },
-					{ modelId: "switched-off", enabled: false },
-				].map((model) => ({
-					...model,
-					workspaceId: workspace.id,
-					providerId: provider.id,
-					source: "manual" as const,
-				})),
-			),
-		);
+		await seedModelProvider(workspace.id, {
+			models: [{ modelId: "offered" }, { modelId: "switched-off", enabled: false }],
+		});
 		await onDatabase((db) =>
 			db
 				.insert(workspaceDefaultModel)
