@@ -297,6 +297,8 @@ Read and write `localStorage` and `sessionStorage` through
 `packages/web/src/lib/browser-storage.ts`, which handles storage being off and
 decodes JSON with a Schema. Decide in each module what holds in memory
 meanwhile, whose the key is, and whether other components or tabs follow it.
+The theme script in `packages/web/index.html` reads storage itself, as it runs
+before the app's modules load.
 
 ### Run Storybook
 

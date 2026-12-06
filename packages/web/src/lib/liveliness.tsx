@@ -37,11 +37,16 @@ function choose(next: Liveliness): void {
 
 function subscribe(listener: () => void): () => void {
 	listeners.add(listener);
-	// Fired in the other tabs when one of them writes storage; a change to another key reads the same.
-	window.addEventListener("storage", listener);
+	// Fired only in the other tabs, when one of them chooses; that choice is newer than one storage refused here.
+	function syncStorage(event: StorageEvent) {
+		if (event.key !== KEY && event.key !== null) return;
+		unstored = undefined;
+		listener();
+	}
+	window.addEventListener("storage", syncStorage);
 	return () => {
 		listeners.delete(listener);
-		window.removeEventListener("storage", listener);
+		window.removeEventListener("storage", syncStorage);
 	};
 }
 

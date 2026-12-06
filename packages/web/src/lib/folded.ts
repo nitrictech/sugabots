@@ -21,5 +21,6 @@ export function useFolded(): [ReadonlySet<string>, (key: string) => void] {
 }
 
 function storedFolded(): ReadonlySet<string> {
-	return new Set(readStoredJson(STORAGE_KEY, Schema.Array(Schema.String), []));
+	const stored: readonly unknown[] = readStoredJson(STORAGE_KEY, Schema.Array(Schema.Unknown), []);
+	return new Set(stored.filter((key) => typeof key === "string"));
 }

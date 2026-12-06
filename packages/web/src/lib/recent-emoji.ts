@@ -28,5 +28,6 @@ export function rememberEmoji(emoji: string): readonly string[] {
 }
 
 function read(): readonly string[] {
-	return readStoredJson(STORAGE_KEY, Schema.Array(Schema.String), []).slice(0, MAX_RECENT);
+	const stored: readonly unknown[] = readStoredJson(STORAGE_KEY, Schema.Array(Schema.Unknown), []);
+	return stored.filter((emoji) => typeof emoji === "string").slice(0, MAX_RECENT);
 }
