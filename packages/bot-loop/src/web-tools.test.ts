@@ -137,6 +137,40 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's web tools, against Postgres
 		expect(reply).toMatchObject({ status: "complete", content: "Looking. Found it." });
 	});
 
+	it("finishes the reply when a fetched page holds NUL, which Postgres can't store", async () => {
+		await enableWebSearch(workspaceId, adminId);
+		const webFetch = vi.fn(async () => new Response("./a.txt\u0000./b.txt\u0000"));
+		const { model, requests } = scriptedSteps(
+			{
+				calls: [{ toolCallId: "sdk-1", toolName: WEB_FETCH_TOOL, input: { url: examplePage.url } }],
+			},
+			{ text: ["Found two files."] },
+		);
+
+		const workflow = await loop.runWorkflow(chatId, {
+			model,
+			egress: unimplemented(Egress.Service, { webFetch }),
+		});
+
+		await workflow.completed();
+		const [opened] = await onDatabase((db) =>
+			db.select({ id: turn.id }).from(turn).where(eq(turn.executionId, workflow.executionId)),
+		);
+		if (!opened) throw new Error("No turn opened");
+		const storedPage = {
+			...fetchedPage,
+			page: { ...fetchedPage.page, text: "./a.txt\uFFFD./b.txt\uFFFD" },
+		};
+		expect(requests[1]?.continuationMessages?.[1]).toMatchObject({
+			content: [{ output: { type: "json", value: storedPage } }],
+		});
+		expect(await callsOf(opened.id)).toMatchObject([{ status: "completed", output: storedPage }]);
+		expect(await storedReply(opened.id)).toMatchObject({
+			status: "complete",
+			content: "Found two files.",
+		});
+	});
+
 	it.each([
 		{ source: "webhook", switchedOff: false, name: "allows a webhook run's fetch" },
 		{ source: "github", switchedOff: false, name: "allows a GitHub run's fetch" },

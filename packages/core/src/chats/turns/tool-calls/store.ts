@@ -19,6 +19,7 @@ import {
 	transaction,
 	writtenRow,
 } from "../../../database/database.ts";
+import { storableJsonText, storableString } from "../../../database/jsonb.ts";
 import {
 	chat,
 	member,
@@ -696,7 +697,7 @@ export const make = Effect.gen(function* () {
 export const layer = processLayer(Layer.effect(Service, make));
 
 /** Stored inputs and outputs are cut at this many characters of JSON. */
-const MAX_STORED_JSON_CHARACTERS = 64_000;
+export const MAX_STORED_JSON_CHARACTERS = 64_000;
 
 type ToolCallOutcome = { output: unknown } | { error: UserText };
 
@@ -732,23 +733,18 @@ type BeganExecution =
 	| { readonly _tag: "Refused"; readonly reason: string };
 
 export function inputShownInFull(input: unknown): boolean {
-	return storedJsonText(input).length <= MAX_STORED_JSON_CHARACTERS;
-}
-
-/** The JSON a stored input or output is cut from. */
-function storedJsonText(value: unknown): string {
-	return JSON.stringify(value ?? null) ?? "null";
+	return storableJsonText(input).length <= MAX_STORED_JSON_CHARACTERS;
 }
 
 function boundedJson(value: unknown): JsonValue {
-	const text = storedJsonText(value);
+	const text = storableJsonText(value);
 	if (text.length <= MAX_STORED_JSON_CHARACTERS) {
 		return JSON.parse(text);
 	}
 	return {
 		truncated: true,
 		characters: text.length,
-		preview: text.slice(0, MAX_STORED_JSON_CHARACTERS),
+		preview: storableString(text.slice(0, MAX_STORED_JSON_CHARACTERS)),
 	};
 }
 

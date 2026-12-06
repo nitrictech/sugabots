@@ -22,6 +22,7 @@ import {
 	transaction,
 	writtenRow,
 } from "../../database/database.ts";
+import { storableJsonText } from "../../database/jsonb.ts";
 import {
 	ACTIVE_TURN_STATUSES,
 	chat,
@@ -634,7 +635,10 @@ export const make = Effect.gen(function* () {
 		query((db) =>
 			db
 				.update(turn)
-				.set({ checkpoint: Schema.encodeSync(TurnCheckpoint)(checkpoint) })
+				.set({
+					// Passed as text so a checkpoint holding megabytes of images is serialized once.
+					checkpoint: sql`${storableJsonText(Schema.encodeSync(TurnCheckpoint)(checkpoint))}::jsonb`,
+				})
 				.where(eq(turn.id, turnId)),
 		);
 
