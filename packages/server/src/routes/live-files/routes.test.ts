@@ -7,6 +7,7 @@ import {
 	FileImageNotOfType,
 	FileImagesFull,
 	LiveDocumentUnreadable,
+	PowerPointTablesTooLarge,
 	WordExportFailed,
 } from "@sugabots/contracts/errors/files";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
@@ -319,5 +320,29 @@ describe.each([
 		const response = await app({}).request(`/files/${FILE}/${path}`);
 
 		expect(response.status).toBe(401);
+	});
+});
+
+describe("saving a deck as a PowerPoint file", () => {
+	it("answers a deck whose tables are too large for the file as a conflict, naming the table and how to shrink it", async () => {
+		const error = new PowerPointTablesTooLarge({
+			slide: 2,
+			rows: 21,
+			columns: 40_000,
+			maxCells: 20_000,
+		});
+
+		const response = await app({ "files.downloadPowerPoint": () => Effect.fail(error) }).request(
+			`/files/${FILE}/powerpoint`,
+			{ headers: signedIn },
+		);
+
+		expect(response.status).toBe(409);
+		expect(await response.json()).toMatchObject({
+			_tag: "Conflict",
+			message:
+				"Slide 2 has a table of 21 rows by 40000 columns, which takes this deck's tables past the 20000 cells a PowerPoint export can hold. Each row gets a cell for every column of the widest row, and a merged cell counts each column it spans. Make merged cells span fewer columns, remove rows or columns, or move some tables to another deck.",
+			error: { _tag: "PowerPointTablesTooLarge", isRetryable: false },
+		});
 	});
 });

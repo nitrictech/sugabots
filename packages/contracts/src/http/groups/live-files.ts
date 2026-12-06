@@ -52,7 +52,8 @@ export class LiveFilesApi extends HttpApiGroup.make("liveFiles")
 		}).annotate(ServedOperation, "files.downloadWord"),
 		/**
 		 * A deck as a PowerPoint file, to save, named after its title. A deck that
-		 * can't be read is a conflict: the deck stands in the way, not the request.
+		 * can't be read, or whose tables are too large for the file, is a
+		 * conflict: the deck stands in the way, not the request.
 		 */
 		HttpApiEndpoint.get("downloadPowerPoint", "/files/:fileId/powerpoint", {
 			params: aLiveFile,

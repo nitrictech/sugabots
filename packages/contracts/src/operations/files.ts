@@ -22,6 +22,7 @@ import {
 	InvalidFileWrite,
 	LiveDocumentUnreadable,
 	LiveEditorRefused,
+	PowerPointTablesTooLarge,
 	SuggestionBlocked,
 	WordExportFailed,
 } from "../errors/files.ts";
@@ -434,7 +435,7 @@ export const filesContracts = {
 			"A slide deck as a PowerPoint file named after its title, holding what members see in it now and the images it keeps.",
 		input: aLiveFile,
 		output: downloadSchema,
-		errors: liveFileDownloadErrors,
+		errors: [...liveFileDownloadErrors, PowerPointTablesTooLarge],
 		changes: false,
 		http: {
 			kind: "ownEndpoint",
