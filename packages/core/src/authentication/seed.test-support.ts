@@ -31,12 +31,14 @@ import {
 	invitation,
 	membership,
 	message,
+	modelProvider,
 	placedChat,
 	project,
 	projectBot,
 	projectBotConnector,
 	projectChat,
 	projectMember,
+	providerModel,
 	session,
 	type ToolAccess,
 	type TurnReason,
@@ -541,6 +543,57 @@ export async function seedComputer(workspaceId: string, projectId: string): Prom
 		),
 	);
 	return row.id;
+}
+
+export interface SeededModelProvider {
+	readonly id: string;
+	/** Its models' row ids, in the order they were given. */
+	readonly models: readonly string[];
+}
+
+/** An active model provider of `workspaceId` with no credential, offering `models`, each enabled unless said otherwise. */
+export async function seedModelProvider(
+	workspaceId: string,
+	fields: {
+		readonly models?: readonly {
+			readonly modelId: string;
+			readonly enabled?: boolean;
+			readonly contextLength?: number;
+		}[];
+	} = {},
+): Promise<SeededModelProvider> {
+	const provider = only(
+		await onDatabase((db) =>
+			db
+				.insert(modelProvider)
+				.values({
+					workspaceId,
+					name: `Models ${unique()}`,
+					baseUrl: "https://models.example/v1",
+					apiFormat: "openai",
+					active: true,
+				})
+				.returning({ id: modelProvider.id }),
+		),
+	);
+	const models = fields.models ?? [];
+	if (models.length === 0) return { id: provider.id, models: [] };
+	const rows = await onDatabase((db) =>
+		db
+			.insert(providerModel)
+			.values(
+				models.map(({ modelId, enabled = true, contextLength }) => ({
+					workspaceId,
+					providerId: provider.id,
+					modelId,
+					enabled,
+					contextLength,
+					source: "manual" as const,
+				})),
+			)
+			.returning({ id: providerModel.id }),
+	);
+	return { id: provider.id, models: rows.map((row) => row.id) };
 }
 
 /** A bot-made HTML page in `chatId`, in its project, with `versions` versions. */

@@ -9,7 +9,6 @@ import {
 	type Project,
 	type ProjectChat,
 	type SystemBot,
-	type WorkspacePermissions,
 	type WorkspaceRole,
 } from "@sugabots/contracts";
 import {
@@ -18,6 +17,7 @@ import {
 	listedConnector,
 	type TestConnector,
 	testMember,
+	testWorkspacePermissions,
 } from "@sugabots/contracts/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
@@ -114,49 +114,6 @@ const systemBots: SystemBot[] = (["compact"] as const).map((key) => ({
 	shape: "circle",
 	model: storyModel.modelId,
 }));
-
-const NO_PERMISSIONS: WorkspacePermissions = {
-	createProjects: false,
-	createBots: false,
-	updateWorkspace: false,
-	manageProviders: false,
-	manageMembers: false,
-	chooseSystemModel: false,
-	manageUsage: false,
-	manageAdmins: false,
-	handOverOwnership: false,
-	deleteWorkspace: false,
-};
-
-/** What each role may do in the workspace, as the API's grant tables decide it. */
-const PERMISSIONS_BY_ROLE: Record<WorkspaceRole, WorkspacePermissions> = {
-	owner: {
-		createProjects: true,
-		createBots: true,
-		updateWorkspace: true,
-		manageProviders: true,
-		manageMembers: true,
-		chooseSystemModel: true,
-		manageUsage: true,
-		manageAdmins: true,
-		handOverOwnership: true,
-		deleteWorkspace: true,
-	},
-	admin: {
-		createProjects: true,
-		createBots: true,
-		updateWorkspace: true,
-		manageProviders: true,
-		manageMembers: true,
-		chooseSystemModel: true,
-		manageUsage: true,
-		manageAdmins: false,
-		handOverOwnership: false,
-		deleteWorkspace: false,
-	},
-	editor: NO_PERMISSIONS,
-	viewer: NO_PERMISSIONS,
-};
 
 /** What a bot's first chat holds: its messages, and who is in it. */
 export function storyChatDetails(bot: Bot, messages: Message[] = []): ChatDetails {
@@ -356,7 +313,7 @@ export function appHandlers(data: StoryAppData = {}): RequestHandler[] {
 		http.get(api("/workspaces/:workspace/me"), () =>
 			HttpResponse.json({
 				role: data.role ?? "owner",
-				permissions: PERMISSIONS_BY_ROLE[data.role ?? "owner"],
+				permissions: testWorkspacePermissions(data.role ?? "owner"),
 			}),
 		),
 		http.get(api("/workspaces/:workspace/projects"), () => HttpResponse.json(projects)),

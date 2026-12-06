@@ -2,15 +2,14 @@ import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { NoModelChosen } from "@sugabots/contracts/errors/workspace";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { seedBot, seedMember, seedWorkspace } from "../../authentication/seed.test-support.ts";
-import { query } from "../../database/database.ts";
 import {
-	bot,
-	modelProvider,
-	providerModel,
-	workspace,
-	workspaceDefaultModel,
-} from "../../database/schema.ts";
+	seedBot,
+	seedMember,
+	seedModelProvider,
+	seedWorkspace,
+} from "../../authentication/seed.test-support.ts";
+import { query } from "../../database/database.ts";
+import { bot, workspace, workspaceDefaultModel } from "../../database/schema.ts";
 import {
 	closeDatabase,
 	holdTransaction,
@@ -60,30 +59,7 @@ describe.skipIf(!process.env.DATABASE_URL)("workspace setup, against Postgres", 
 		workspaceId = madeWorkspace.id;
 		adminId = admin.id;
 		editorId = editor.id;
-		const [provider] = await onDatabase((db) =>
-			db
-				.insert(modelProvider)
-				.values({
-					workspaceId,
-					builtIn: null,
-					name: "Test provider",
-					baseUrl: "https://models.example.com",
-					apiFormat: "openai",
-					active: true,
-					createdById: adminId,
-				})
-				.returning(),
-		);
-		if (!provider) throw new Error("could not create model provider");
-		await onDatabase((db) =>
-			db.insert(providerModel).values({
-				workspaceId,
-				providerId: provider.id,
-				modelId: "model",
-				enabled: true,
-				source: "manual",
-			}),
-		);
+		await seedModelProvider(workspaceId, { models: [{ modelId: "model" }] });
 		const madeBots = await onDatabase((db) =>
 			db
 				.insert(bot)

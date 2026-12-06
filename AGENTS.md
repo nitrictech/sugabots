@@ -56,6 +56,7 @@ Follow `packages/core/src/email/email.ts`:
 - Use the smallest test boundary that exercises the real risk; include real integrations when wiring or persistence matters.
 - Prefer fast, deterministic real dependencies. Use doubles at existing external boundaries when necessary; don't add production abstractions solely for mocking.
 - Prefer types, static checks, or stronger coverage over adding new tests. Tests should survive behavior-preserving refactors.
+- Backend tests seed rows through the helpers in `packages/core/src`: `authentication/seed.test-support.ts` for one row and what it needs (`seedBot`, `seedMessage`, `seedTurn`, …); `proofs/world.test-support.ts`'s `buildWorld()` for a whole authorization scenario; `database/workspace.test-support.ts` for a workspace with named members and, optionally, a project; and `chats/seed.test-support.ts` or `workspaces/projects/seed.test-support.ts`, which take the caller's executor, so they also work inside a transaction the test owns. Insert inline only into the table under test or for values no helper takes. When several tests need the same rows and no helper makes them, add a helper rather than copying the insert.
 
 ## UI development
 

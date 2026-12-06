@@ -21,6 +21,7 @@ import {
 	listedConnector,
 	type TestConnector,
 	testMember,
+	testWorkspacePermissions,
 } from "@sugabots/contracts/testing";
 import { userText } from "@sugabots/errors";
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -544,18 +545,7 @@ export function apiAnswers({ role = "admin" }: { role?: WorkspaceRole } = {}): v
 	client.api.workspaceAccess.mockReturnValue(
 		Effect.succeed({
 			role,
-			permissions: {
-				createProjects: role !== "viewer",
-				createBots: role !== "viewer",
-				updateWorkspace: administersWorkspace(role),
-				manageProviders: administersWorkspace(role),
-				manageMembers: administersWorkspace(role),
-				chooseSystemModel: administersWorkspace(role),
-				manageUsage: administersWorkspace(role),
-				manageAdmins: role === "owner",
-				handOverOwnership: role === "owner",
-				deleteWorkspace: role === "owner",
-			},
+			permissions: testWorkspacePermissions(role),
 		}),
 	);
 	client.api.modelProviders.list.mockReturnValue(Effect.succeed(modelProviders));

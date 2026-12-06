@@ -1,9 +1,9 @@
 import { eq } from "drizzle-orm";
 import { Context } from "effect";
 import { afterAll, describe, expect, it } from "vitest";
-import { seedBot } from "../../authentication/seed.test-support.ts";
+import { seedBot, seedModelProvider } from "../../authentication/seed.test-support.ts";
 import { EventBus } from "../../database/events/bus.ts";
-import { bot, message, modelProvider, providerModel } from "../../database/schema.ts";
+import { bot, message } from "../../database/schema.ts";
 import { closeDatabase, onDatabase, onPostgres, runOnPostgres } from "../../database/testing.ts";
 import { asMember } from "../../operations/chats/testing.ts";
 import { servedOperations } from "../../operations/testing.ts";
@@ -47,33 +47,12 @@ describe.skipIf(!process.env.DATABASE_URL)("compaction, against Postgres", async
 		await onDatabase((db) =>
 			db.update(bot).set({ model: COMPACTOR_MODEL }).where(eq(bot.id, compactor.id)),
 		);
-		const [provider] = await onDatabase((db) =>
-			db
-				.insert(modelProvider)
-				.values({
-					workspaceId,
-					name: "Models",
-					baseUrl: "https://models.example/v1",
-					apiFormat: "openai",
-					active: true,
-				})
-				.returning({ id: modelProvider.id }),
-		);
-		if (!provider) throw new Error("Could not create the model provider");
-		await onDatabase((db) =>
-			db.insert(providerModel).values(
-				[
-					{ modelId: READER_MODEL, contextLength: readerTokens },
-					{ modelId: COMPACTOR_MODEL, contextLength: compactorTokens },
-				].map((model) => ({
-					...model,
-					workspaceId,
-					providerId: provider.id,
-					enabled: true,
-					source: "manual" as const,
-				})),
-			),
-		);
+		await seedModelProvider(workspaceId, {
+			models: [
+				{ modelId: READER_MODEL, contextLength: readerTokens },
+				{ modelId: COMPACTOR_MODEL, contextLength: compactorTokens },
+			],
+		});
 		const [run] = await runOnPostgres(runningTurns(chatId));
 		if (!run) throw new Error("The chat has no turn");
 		return {
