@@ -8,6 +8,11 @@ import {
 	toolAccessCountsOf,
 } from "./connectors.ts";
 import type { MemberParticipant } from "./messages.ts";
+import {
+	administersWorkspace,
+	type WorkspacePermissions,
+	type WorkspaceRole,
+} from "./workspaces.ts";
 
 /**
  * A member as the API shows them, for tests and stories. The handle is derived
@@ -84,5 +89,23 @@ export function listedChat(
 		mentionsYou: false,
 		status: null,
 		...standing,
+	};
+}
+
+/** What a member with `role` may do in the workspace, as the server grants it. */
+export function testWorkspacePermissions(role: WorkspaceRole): WorkspacePermissions {
+	const administers = administersWorkspace(role);
+	const owns = role === "owner";
+	return {
+		createProjects: role !== "viewer",
+		createBots: role !== "viewer",
+		updateWorkspace: administers,
+		manageProviders: administers,
+		manageMembers: administers,
+		chooseSystemModel: administers,
+		manageUsage: administers,
+		manageAdmins: owns,
+		handOverOwnership: owns,
+		deleteWorkspace: owns,
 	};
 }
