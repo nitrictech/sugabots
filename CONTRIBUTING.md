@@ -291,6 +291,13 @@ Write contractions in the web app, user messages, the website and the docs:
 `Couldn't load this chat`, not `Could not load this chat`. Text only bots read,
 such as prompts and tool descriptions, isn't covered.
 
+### Browser storage
+
+Read and write `localStorage` and `sessionStorage` through
+`packages/web/src/lib/browser-storage.ts`, which handles storage being off and
+decodes JSON with a Schema. Decide in each module what holds in memory
+meanwhile, whose the key is, and whether other components or tabs follow it.
+
 ### Run Storybook
 
 Install the test browser once:

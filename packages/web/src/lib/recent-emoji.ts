@@ -1,4 +1,6 @@
+import { Schema } from "effect";
 import { useState } from "react";
+import { readStoredJson, writeStored } from "@/lib/browser-storage.ts";
 
 const STORAGE_KEY = "sugabots-recent-emoji";
 
@@ -21,25 +23,10 @@ export function useRecentEmoji(): [readonly string[], (emoji: string) => void] {
 /** Records `emoji` as the one chosen last, and gives the recent emoji with it. */
 export function rememberEmoji(emoji: string): readonly string[] {
 	const next = [emoji, ...read().filter((used) => used !== emoji)].slice(0, MAX_RECENT);
-	write(next);
+	writeStored(STORAGE_KEY, JSON.stringify(next));
 	return next;
 }
 
-function read(): string[] {
-	try {
-		const stored: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "[]");
-		return Array.isArray(stored)
-			? stored.filter((emoji) => typeof emoji === "string").slice(0, MAX_RECENT)
-			: [];
-	} catch {
-		return [];
-	}
-}
-
-function write(recent: readonly string[]): void {
-	try {
-		localStorage.setItem(STORAGE_KEY, JSON.stringify(recent));
-	} catch {
-		// Storage can be off. The picker then has no recent emoji to show.
-	}
+function read(): readonly string[] {
+	return readStoredJson(STORAGE_KEY, Schema.Array(Schema.String), []).slice(0, MAX_RECENT);
 }

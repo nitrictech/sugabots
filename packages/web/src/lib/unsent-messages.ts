@@ -6,6 +6,7 @@ import {
 } from "@sugabots/contracts";
 import { Option, Schema } from "effect";
 import { useSyncExternalStore } from "react";
+import { readStored, writeStored } from "@/lib/browser-storage.ts";
 
 /**
  * A message sent from the composer that the API was not heard to have: what
@@ -67,7 +68,7 @@ export function useUnsentMessages(memberId: string, chatId: string): UnsentMessa
 	const key = keyOf(memberId, chatId);
 	const stored = useSyncExternalStore(
 		(listener) => subscribe(key, listener),
-		() => readStored(key),
+		() => readUnsent(key),
 	);
 	return {
 		waiting: [
@@ -155,15 +156,10 @@ const unstorable = new Map<string, Stored>();
 
 const decode = Schema.decodeUnknownOption(Schema.fromJsonString(storedSchema));
 
-function readStored(key: string): Stored {
+function readUnsent(key: string): Stored {
 	const kept = unstorable.get(key);
 	if (kept) return kept;
-	let text = "";
-	try {
-		text = localStorage.getItem(key) ?? "";
-	} catch {
-		return EMPTY;
-	}
+	const text = readStored(key) ?? "";
 	const cached = read.get(key);
 	if (cached?.text === text) return cached.stored;
 	const stored = Option.getOrElse(text ? decode(text) : Option.none(), () => EMPTY);
@@ -172,15 +168,10 @@ function readStored(key: string): Stored {
 }
 
 function update(key: string, change: (stored: Stored) => Stored): void {
-	const next = change(readStored(key));
+	const next = change(readUnsent(key));
 	const empty = next.sending.length === 0 && next.waiting.length === 0 && !next.restored;
-	try {
-		if (empty) localStorage.removeItem(key);
-		else localStorage.setItem(key, JSON.stringify(next));
-		unstorable.delete(key);
-	} catch {
-		unstorable.set(key, next);
-	}
+	if (writeStored(key, empty ? null : JSON.stringify(next))) unstorable.delete(key);
+	else unstorable.set(key, next);
 	for (const listener of listeners.get(key) ?? []) listener();
 }
 

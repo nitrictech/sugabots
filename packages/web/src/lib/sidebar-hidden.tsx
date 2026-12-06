@@ -1,4 +1,5 @@
 import { createContext, use, useCallback, useLayoutEffect, useState } from "react";
+import { readStored, writeStored } from "@/lib/browser-storage.ts";
 
 const STORAGE_KEY = "sugabots-sidebar-hidden";
 
@@ -36,11 +37,7 @@ export function useSidebarHidingState(): SidebarHiding {
 	}, []);
 	const choose = (next: boolean) => {
 		setHidden(next);
-		try {
-			localStorage.setItem(STORAGE_KEY, String(next));
-		} catch {
-			// Storage can be off. The sidebar still stays as chosen until the page is left.
-		}
+		writeStored(STORAGE_KEY, String(next));
 	};
 	return {
 		hidden,
@@ -72,9 +69,5 @@ export function useHideSidebar(): () => void {
 }
 
 function storedHidden(): boolean {
-	try {
-		return localStorage.getItem(STORAGE_KEY) === "true";
-	} catch {
-		return false;
-	}
+	return readStored(STORAGE_KEY) === "true";
 }

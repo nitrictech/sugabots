@@ -18,6 +18,7 @@ import { useNavigate, useParams } from "@tanstack/react-router";
 import { Effect, Option, Schema } from "effect";
 import { useSyncExternalStore } from "react";
 import { client } from "@/api.ts";
+import { readStored, writeStored } from "@/lib/browser-storage.ts";
 import { failureMessage, NotReadyError } from "@/lib/failure.ts";
 import { loadFailure } from "@/lib/query.ts";
 
@@ -398,13 +399,7 @@ export function useWorkspace(): {
 /** Switches workspace. Every `useWorkspace` in the tree re-renders. */
 export function chooseWorkspace(workspaceId: string): void {
 	selectedWorkspaceId = workspaceId;
-	try {
-		localStorage.setItem(KEY, workspaceId);
-		storageWriteFailed = false;
-	} catch {
-		storageWriteFailed = true;
-		// Storage can be off. The choice still holds for this session.
-	}
+	storageWriteFailed = !writeStored(KEY, workspaceId);
 	for (const listener of listeners) {
 		listener();
 	}
@@ -489,9 +484,5 @@ function read(): string | null {
 }
 
 function storedWorkspaceId(): string | null {
-	try {
-		return localStorage.getItem(KEY);
-	} catch {
-		return null;
-	}
+	return readStored(KEY);
 }

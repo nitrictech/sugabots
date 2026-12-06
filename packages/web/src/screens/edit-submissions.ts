@@ -3,6 +3,7 @@ import { filesContracts } from "@sugabots/contracts/operations/files";
 import { Effect, Schema, Struct } from "effect";
 import { useEffectEvent, useLayoutEffect, useSyncExternalStore } from "react";
 import { client } from "@/api.ts";
+import { readStoredJson, writeStored } from "@/lib/browser-storage.ts";
 import { settleFileDraftChat, type useFileChatDraft } from "@/lib/chat-draft.ts";
 import { removeChatFile } from "@/lib/chat-files.ts";
 import { isFileGoneRefusal } from "@/lib/composer-attachments.ts";
@@ -25,20 +26,10 @@ const startsFileChat = (entry: Submission) =>
 const startsPendingChat = (entry: Submission) => startsFileChat(entry) && entry.error === undefined;
 
 const storageKey = "sugabots-edit-submissions";
-const decode = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(submissionSchema)));
 function restore(): Submission[] {
-	try {
-		const saved = decode(sessionStorage.getItem(storageKey));
-		if (saved._tag === "Some") {
-			return saved.value.map((entry) => ({
-				...entry,
-				error: entry.error ?? "Delivery unconfirmed.",
-			}));
-		}
-	} catch {
-		// Storage can be disabled. Requests still survive navigation in this tab.
-	}
-	return [];
+	return readStoredJson(storageKey, Schema.Array(submissionSchema), [], "sessionStorage").map(
+		(entry) => ({ ...entry, error: entry.error ?? "Delivery unconfirmed." }),
+	);
 }
 
 let submissions = restore();
@@ -62,13 +53,9 @@ function notify(event?: FileEditEvent) {
 function replace(retryKey: string, entry?: Submission, event?: FileEditEvent) {
 	submissions = submissions.filter(({ payload }) => payload.retryKey !== retryKey);
 	if (entry) submissions.push(entry);
-	try {
-		const ready = submissions.filter((submission) => !submission.preparing);
-		if (ready.length) sessionStorage.setItem(storageKey, JSON.stringify(ready));
-		else sessionStorage.removeItem(storageKey);
-	} catch {
-		// The in-memory copy also covers a full storage quota.
-	}
+	// `submissions` still holds what storage refuses, so it lasts in this tab until a reload.
+	const ready = submissions.filter((submission) => !submission.preparing);
+	writeStored(storageKey, ready.length ? JSON.stringify(ready) : null, "sessionStorage");
 	notify(event);
 }
 

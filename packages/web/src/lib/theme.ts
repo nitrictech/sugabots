@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { readStored, writeStored } from "@/lib/browser-storage.ts";
 
 /**
  * Dark, light, or whatever the machine is set to.
@@ -25,27 +26,15 @@ export function useTheme(): [Theme, (next: Theme) => void] {
 
 	const setTheme = useCallback((next: Theme) => {
 		setThemeState(next);
-		try {
-			if (next === "dark") {
-				localStorage.removeItem(KEY);
-			} else {
-				localStorage.setItem(KEY, next);
-			}
-		} catch {
-			// Storage can be off. The theme still applies for this session.
-		}
+		writeStored(KEY, next === "dark" ? null : next);
 	}, []);
 
 	return [theme, setTheme];
 }
 
 function read(): Theme {
-	try {
-		const stored = localStorage.getItem(KEY);
-		return stored === "light" || stored === "system" ? stored : "dark";
-	} catch {
-		return "dark";
-	}
+	const stored = readStored(KEY);
+	return stored === "light" || stored === "system" ? stored : "dark";
 }
 
 /** Draws the page in `theme`, by the root element's `data-theme`. */

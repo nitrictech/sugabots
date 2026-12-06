@@ -1,4 +1,6 @@
+import { Schema } from "effect";
 import { useState } from "react";
+import { readStoredJson, writeStored } from "@/lib/browser-storage.ts";
 
 const STORAGE_KEY = "sugabots-folded";
 
@@ -13,21 +15,11 @@ export function useFolded(): [ReadonlySet<string>, (key: string) => void] {
 		const next = new Set(storedFolded());
 		if (!next.delete(key)) next.add(key);
 		setFolded(next);
-		try {
-			if (next.size === 0) localStorage.removeItem(STORAGE_KEY);
-			else localStorage.setItem(STORAGE_KEY, JSON.stringify([...next]));
-		} catch {
-			// Storage can be off. It still folds until the page is left.
-		}
+		writeStored(STORAGE_KEY, next.size === 0 ? null : JSON.stringify([...next]));
 	};
 	return [folded, toggle];
 }
 
 function storedFolded(): ReadonlySet<string> {
-	try {
-		const stored: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "[]");
-		return new Set(Array.isArray(stored) ? stored.filter((key) => typeof key === "string") : []);
-	} catch {
-		return new Set();
-	}
+	return new Set(readStoredJson(STORAGE_KEY, Schema.Array(Schema.String), []));
 }
