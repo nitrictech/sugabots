@@ -885,9 +885,9 @@ describe("a project's chats", () => {
 		fireEvent.change(screen.getByLabelText(`Search ${sales.name}'s chats`), {
 			target: { value: "review" },
 		});
-		expect(screen.queryByText("No chats match")).toBeNull();
+		expect(screen.queryByText("No chats match “review”")).toBeNull();
 		runs.answer(Effect.succeed({ items: [], nextCursor: null }));
-		await screen.findByText("No chats match");
+		await screen.findByText("No chats match “review”");
 	});
 
 	it("lists a scheduled run that started and finished while the project was open", async () => {

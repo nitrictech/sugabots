@@ -47,7 +47,7 @@ import {
 } from "@/ui/dialog-form.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
-import { SearchField, useSearchFilter } from "@/ui/search-field.tsx";
+import { noMatchesLabel, SearchField, useSearchFilter } from "@/ui/search-field.tsx";
 import {
 	SettingsFieldRow,
 	SettingsGroup,
@@ -561,7 +561,7 @@ function BuiltInConnectorList({
 					)}
 					{matches.length === 0 && searching && (
 						<p className="m-0 px-1 text-muted-foreground text-xs">
-							No connectors match “{query.trim()}”
+							{noMatchesLabel("connectors", query)}
 						</p>
 					)}
 					<SettingsGroup

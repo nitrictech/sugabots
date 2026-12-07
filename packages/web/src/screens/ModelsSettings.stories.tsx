@@ -422,7 +422,7 @@ export const SwitchOffModelLongLists = meta.story({
 		await expect(within(dialog).queryByRole("button", { name: "Claude Haiku" })).toBeNull();
 		await userEvent.clear(search);
 		await userEvent.type(search, "no such model");
-		await expect(within(dialog).getByText("No models match")).toBeInTheDocument();
+		await expect(within(dialog).getByText("No models match “no such model”")).toBeInTheDocument();
 	},
 });
 

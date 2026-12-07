@@ -140,3 +140,9 @@ export function matchesSearch(
 	const needle = query.trim().toLowerCase();
 	return needle === "" || fields.some((field) => field?.toLowerCase().includes(needle) ?? false);
 }
+
+/** What a search that found nothing says, naming what was typed: `No models match “opus”`. */
+export function noMatchesLabel(plural: string, query: string): string {
+	const typed = query.trim();
+	return typed === "" ? `No ${plural} match` : `No ${plural} match “${typed}”`;
+}

@@ -30,7 +30,7 @@ import { ParticipantFaces } from "@/screens/ParticipantFaces.tsx";
 import { formatElapsed } from "@/screens/tool-activity.ts";
 import { Button } from "@/ui/button.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
-import { matchesSearch } from "@/ui/search-field.tsx";
+import { matchesSearch, noMatchesLabel } from "@/ui/search-field.tsx";
 import { sidebarRow } from "@/ui/sidebar-row.ts";
 import { SpacedText } from "@/ui/spaced-text.tsx";
 import { Tooltip } from "@/ui/tooltip.tsx";
@@ -97,7 +97,9 @@ export function OwnerWork({
 				{nothing && (
 					<p className="m-0 flex h-8 items-center gap-2.5 pr-1.5 pl-2 text-sm text-subtle-foreground">
 						<MessageSquare aria-hidden size={15} strokeWidth={1.75} className="shrink-0" />
-						{searching ? "No chats match" : "No chats yet"}
+						<span className="min-w-0 truncate">
+							{searching ? noMatchesLabel("chats", search) : "No chats yet"}
+						</span>
 					</p>
 				)}
 				{(open.length > 0 || work.chatsFailed) && (

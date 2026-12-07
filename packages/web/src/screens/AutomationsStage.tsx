@@ -196,7 +196,7 @@ function AutomationFeed({
 		>
 			{opened.isError ? (
 				<EmptyState title="Couldn't open this automation">
-					It may have been removed. Reload this page to try again.
+					It may have been removed. Reload the page to try again.
 				</EmptyState>
 			) : (
 				opened.data && (

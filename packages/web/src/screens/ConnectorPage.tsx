@@ -32,7 +32,7 @@ import { MemberAvatar } from "@/ui/avatar.tsx";
 import { Button } from "@/ui/button.tsx";
 import { ConnectorMark } from "@/ui/connector-mark.tsx";
 import { DeleteDialog } from "@/ui/delete-dialog.tsx";
-import { SearchField, useSearchFilter } from "@/ui/search-field.tsx";
+import { noMatchesLabel, SearchField, useSearchFilter } from "@/ui/search-field.tsx";
 import {
 	PageBackLink,
 	SETTINGS_CARD,
@@ -758,7 +758,7 @@ function IndividualTools({
 					})}
 					{!anyShown && (
 						<p className="m-0 px-4 py-8 text-center text-xs text-subtle-foreground">
-							No tools match
+							{noMatchesLabel("tools", search.query)}
 						</p>
 					)}
 				</div>

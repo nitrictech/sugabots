@@ -163,7 +163,7 @@ function Roster({
 			{memberships.isPending ? (
 				<p className="m-0 text-xs text-muted-foreground">Loading members…</p>
 			) : memberships.error ? (
-				<Alert>Members couldn't be loaded. Reload this page to try again.</Alert>
+				<Alert>Members couldn't be loaded. Reload the page to try again.</Alert>
 			) : (
 				<SettingsGroup label="Members">
 					{memberships.data?.map((membership) => (

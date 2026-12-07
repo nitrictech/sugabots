@@ -49,7 +49,7 @@ export const NothingFound = meta.story({
 		await canvas.findByRole("gridcell", { name: "Grinning face" });
 		await userEvent.click(canvas.getByRole("searchbox", { name: "Search emoji" }));
 		await userEvent.keyboard("zzzzqq");
-		await expect(await canvas.findByText("No emoji found")).toBeVisible();
+		await expect(await canvas.findByText("No emoji match “zzzzqq”")).toBeVisible();
 	},
 });
 

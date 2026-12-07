@@ -10,7 +10,8 @@ import {
 } from "@tanstack/react-router";
 import { botsQuery, useBotAtAddress } from "@/lib/bots.ts";
 import { chatQuery } from "@/lib/chat-query.ts";
-import { prefetchChat, useBotChatPlace } from "@/lib/chats.ts";
+import { CHAT_NOT_FOUND_REASON, prefetchChat, useBotChatPlace } from "@/lib/chats.ts";
+import { API_DID_NOT_ANSWER } from "@/lib/failure.ts";
 import { botAutomationsLink, botConnectorsLink, botSettingsLink, chatLink } from "@/lib/links.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { projectsQuery } from "@/lib/projects.ts";
@@ -245,16 +246,14 @@ export const chatByIdRoute = createRoute({
 		try {
 			chat = (await queries.fetchQuery({ ...chatQuery(params.chat), staleTime: 0 })).chat;
 		} catch (error) {
-			return {
-				title:
-					isApiFailure(error) && error._tag === "NotFound"
-						? "Chat not found"
-						: "Couldn't load this chat",
-			};
+			return isApiFailure(error) && error._tag === "NotFound"
+				? { title: "Chat not found", reason: CHAT_NOT_FOUND_REASON }
+				: { title: "Couldn't load this chat", reason: API_DID_NOT_ANSWER };
 		}
 		const workspaces = await queries.ensureQueryData(workspacesQuery);
 		const workspace = workspaces.find((one) => one.slug === params.workspace);
-		if (!workspace || workspace.id !== chat.workspaceId) return { title: "Chat not found" };
+		if (!workspace || workspace.id !== chat.workspaceId)
+			return { title: "Chat not found", reason: CHAT_NOT_FOUND_REASON };
 		const [projects, bots] = await Promise.all([
 			queries.ensureQueryData(projectsQuery(workspace.id)),
 			queries.ensureQueryData(botsQuery(workspace.id)),
@@ -265,7 +264,7 @@ export const chatByIdRoute = createRoute({
 		const chatId = chat.id;
 		if (project) throw redirect({ ...chatLink({ project, chatId }), search, replace: true });
 		if (bot) throw redirect({ ...chatLink({ bot, chatId }), search, replace: true });
-		return { title: "Chat not found" };
+		return { title: "Chat not found", reason: CHAT_NOT_FOUND_REASON };
 	},
 	errorComponent: function ChatLookupFailure({ error }) {
 		const router = useRouter();
@@ -277,11 +276,14 @@ export const chatByIdRoute = createRoute({
 			/>
 		);
 	},
-	component: () => (
-		<Panes>
-			<EmptyState title={chatByIdRoute.useRouteContext().title} />
-		</Panes>
-	),
+	component: function ChatNotFound() {
+		const { title, reason } = chatByIdRoute.useRouteContext();
+		return (
+			<Panes>
+				<EmptyState title={title}>{reason}</EmptyState>
+			</Panes>
+		);
+	},
 });
 
 export const legacyNotificationChatRoute = createRoute({

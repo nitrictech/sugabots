@@ -145,7 +145,9 @@ function ShellRoute() {
 		return workspaces.data?.length === 0 ? (
 			<Navigate to="/workspace-setup" replace />
 		) : (
-			<EmptyState title="Workspace not found" />
+			<EmptyState title="Workspace not found">
+				It may have been deleted, or you're not a member of it.
+			</EmptyState>
 		);
 	}
 	if (workspace.workspace.setUpAt === null) {
