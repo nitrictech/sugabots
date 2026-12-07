@@ -38,6 +38,7 @@ import {
 	resetLayout,
 	type SlidePos,
 	selectSlide,
+	setSlideSkipped,
 	slideIndexAt,
 	slideIndexIn,
 	slidesOf,
@@ -314,6 +315,10 @@ function DeckView({
 						if (!moving || !editor.isEditable) return;
 						editor.view.dispatch(moving);
 						select(to);
+					}}
+					onSkip={(index, skipped) => {
+						const slide = slideNumbered(index);
+						if (slide !== undefined) change(setSlideSkipped(editor.state, slide, skipped));
 					}}
 					onRemove={(index) => {
 						const slide = slideNumbered(index);

@@ -5,6 +5,7 @@ import {
 	bodyOf,
 	boxAttributesOf,
 	FIRST_BOX_IN_SLIDE,
+	isSkipped,
 	layoutOf,
 	SLIDE_BODY,
 } from "@sugabots/contracts/live-slides";
@@ -31,6 +32,8 @@ import {
 	type SlideIndex,
 	type SlidePos,
 	setBoxFrame,
+	setSlideSkipped,
+	skipBlocked,
 	slideIndexAt,
 	slidesOf,
 	whereFollowedBoxIs,
@@ -299,6 +302,63 @@ describe("a slide's layout, changed", () => {
 
 		expect(changeLayout(kim.state, slideIndex(0), "quote")).toBeUndefined();
 	});
+});
+
+describe("a slide skipped when presenting", () => {
+	it("is skipped at once for everyone while editing, keeping all on it, presented again when turned off, and back after one undo", () => {
+		const { kim, sam } = twoMembers();
+		const words = wordsOf(sam.state.doc);
+		pause(kim);
+		const before = sam.state.doc.toJSON();
+
+		make(kim, (state) => setSlideSkipped(state, slideIndex(1), true));
+		pause(kim);
+
+		expect(sam.state.doc.children.map(isSkipped)).toEqual([false, true]);
+		expect(wordsOf(sam.state.doc)).toEqual(words);
+		expect(pendingSuggestions(sam.state.doc)).toEqual([]);
+		expect(setSlideSkipped(kim.state, slideIndex(1), true)).toBeUndefined();
+		kim.commands.undo();
+		expect(sam.state.doc.toJSON()).toEqual(before);
+
+		make(sam, (state) => setSlideSkipped(state, slideIndex(0), true));
+		make(sam, (state) => setSlideSkipped(state, slideIndex(0), false));
+		expect(kim.state.doc.children.map(isSkipped)).toEqual([false, false]);
+	});
+
+	it.each([
+		["accepted", "accept", [true, false]],
+		["undone", "reject", [false, false]],
+	] as const)(
+		"is a suggestion while suggesting, which holds off another change to it until it is %s",
+		(_, how, skipped) => {
+			const { kim, sam } = twoMembers();
+			enableSuggestChanges(kim.state, kim.view.dispatch);
+
+			make(kim, (state) => setSlideSkipped(state, slideIndex(0), true));
+
+			expect(sam.state.doc.children.map(isSkipped)).toEqual([true, false]);
+			const [suggestion, ...others] = pendingSuggestions(sam.state.doc);
+			if (!suggestion) throw new Error("No suggestion");
+			expect(others).toEqual([]);
+			expect(suggestion).toMatchObject({
+				by: { kind: "member", memberId: members.Kim.id },
+				slides: { skipped: true },
+			});
+			expect(skipBlocked(sam.state.doc.child(0))).toBe(
+				"Accept or undo the suggestion on this slide to change whether it's skipped.",
+			);
+			expect(setSlideSkipped(sam.state, slideIndex(0), false)).toBeUndefined();
+
+			settlingSuggestion(suggestion.id, how)(sam.state, sam.view.dispatch);
+
+			for (const deck of [sam.state.doc, kim.state.doc]) {
+				expect(deck.children.map(isSkipped)).toEqual(skipped);
+				expect(pendingSuggestions(deck)).toEqual([]);
+			}
+			expect(skipBlocked(sam.state.doc.child(0))).toBeUndefined();
+		},
+	);
 });
 
 /** The goals' list moved down. */

@@ -101,6 +101,25 @@ const LAUNCH_REVIEW = deckOf(
 	),
 );
 
+/**
+ * What each slide of the PowerPoint file `file` says of showing it,
+ * PowerPoint's `show`, in the order of its slides: `"0"` for one PowerPoint
+ * hides, and `undefined` for one that says nothing, which it shows.
+ */
+async function shownSettingsOfSlides(file: Uint8Array): Promise<(string | undefined)[]> {
+	const zip = await JSZip.loadAsync(file);
+	const numberOf = (name: string) => Number(/(\d+)\.xml$/.exec(name)?.[1]);
+	const slides = Object.keys(zip.files)
+		.filter((name) => /^ppt\/slides\/slide\d+\.xml$/.test(name))
+		.sort((one, other) => numberOf(one) - numberOf(other));
+	return Promise.all(
+		slides.map(async (name) => {
+			const xml = (await zip.file(name)?.async("string")) ?? "";
+			return /<p:sld\b[^>]*?\sshow="([^"]*)"/.exec(xml)?.[1];
+		}),
+	);
+}
+
 /** Six slides, each with every box its layout places, empty or not. */
 const SIX_SLIDES = deckOf(
 	slideOf("title", ["title", "<h1>Launch review</h1>"], ["subtitle", "<p></p>"]),
@@ -2027,6 +2046,40 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			expect(pdf).toMatchObject({ name: "Launch review.pdf", contentType: "application/pdf" });
 			expect((await getDocumentProxy(pdf.bytes.slice())).numPages).toBe(3);
 			kim.destroy();
+		});
+
+		it("leaves a slide skipped when presenting out of the deck's PDF but keeps it hidden in its PowerPoint file, and makes no PDF when every slide is skipped", async () => {
+			const skipped = (slide: string) =>
+				slide.replace("<section data-slide", "<section data-slide data-skipped");
+			const backup = skipped(slideOf("section", ["title", "<h2>Backup figures</h2>"]));
+			const closing = slideOf("section", ["title", "<h2>Thank you</h2>"]);
+			const made = await seedDeck(deckOf(LAUNCH_REVIEW, backup, closing));
+			const lee = await signedIn(viewerId);
+
+			const pdf = await registry.call(lee, "files.downloadPdf", { fileId: made.id });
+			const powerPoint = await registry.call(lee, "files.downloadPowerPoint", { fileId: made.id });
+
+			const { text } = await extractText(await getDocumentProxy(pdf.bytes.slice()));
+			expect(text.map((page) => page.replace(/\s+/g, " ").trim())).toEqual([
+				"Launch review",
+				"Goals Ship on Friday",
+				"Thank you",
+			]);
+			expect(await shownSettingsOfSlides(powerPoint.bytes)).toEqual([
+				undefined,
+				undefined,
+				"0",
+				undefined,
+			]);
+
+			const allSkipped = await seedDeck(skipped(slideOf("title", ["title", "<h1>Draft</h1>"])));
+			await expect(
+				registry.call(lee, "files.downloadPdf", { fileId: allSkipped.id }),
+			).rejects.toMatchObject({ _tag: "EverySlideSkipped" });
+			const hiddenOnly = await registry.call(lee, "files.downloadPowerPoint", {
+				fileId: allSkipped.id,
+			});
+			expect(await shownSettingsOfSlides(hiddenOnly.bytes)).toEqual(["0"]);
 		});
 
 		it("hides downloads for unsupported file kinds", async () => {

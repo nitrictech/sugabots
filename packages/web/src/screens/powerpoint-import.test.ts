@@ -2,20 +2,32 @@ import { enableSuggestChanges } from "@handlewithcare/prosemirror-suggest-change
 import { MARKDOWN_FILE_KIND } from "@sugabots/contracts";
 import { liveDocumentExtensions } from "@sugabots/contracts/live-document";
 import { liveDocumentSchema, markdownOfDocument } from "@sugabots/contracts/live-document-text";
-import { backgroundOf, bodyOf, boxAttributesOf, layoutOf } from "@sugabots/contracts/live-slides";
+import {
+	backgroundOf,
+	bodyOf,
+	boxAttributesOf,
+	isSkipped,
+	layoutOf,
+} from "@sugabots/contracts/live-slides";
 import { TEXT_STYLE } from "@sugabots/contracts/slide-text-style";
 import { Editor, type JSONContent } from "@tiptap/core";
 import type { Node } from "@tiptap/pm/model";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { ImageNotKept, type KeepableImage } from "@/lib/file-import.ts";
-import { deckFromPowerPoint, importPowerPointFile } from "@/lib/powerpoint-import.ts";
+import {
+	deckFromPowerPoint,
+	importPowerPointFile,
+	MAX_IMPORTED_SLIDES,
+} from "@/lib/powerpoint-import.ts";
 import { SUGGESTING_CORE_EXTENSIONS, suggestingAs } from "@/lib/suggesting.ts";
 import { pendingSuggestions, settlingSuggestion } from "@/lib/suggestions.ts";
 import {
+	hidingTestFile,
 	powerPointImportTestFile,
 	TEST_LINK,
 	TEST_PICTURE,
 } from "./powerpoint-import-test-file.test-support.ts";
+import { png } from "./word-import-test-file.test-support.ts";
 
 /*
  * What a PowerPoint file's import keeps: each slide as the file draws it, a
@@ -239,5 +251,83 @@ describe("importing a PowerPoint file", () => {
 		await expect(
 			deckFromPowerPoint(new Uint8Array(notPowerPoint).buffer, schema, async () => "/images/1"),
 		).rejects.toThrow();
+	});
+});
+
+describe("importing a PowerPoint file that hides slides", () => {
+	/** What each slide of `deck` says, on it and in its notes, and whether it is skipped when presenting. */
+	const slidesOf = (deck: Node) =>
+		deck.children.map((slide) => ({
+			slide: bodyOf(slide).children.map(markdownOf).join("\n"),
+			notes: markdownOf(slide.child(1)),
+			skipped: isSkipped(slide),
+		}));
+
+	it("keeps each slide the file hides, with its notes and pictures, skipped when presenting, in the order the file presents them", async () => {
+		const shownPicture = new Uint8Array(png(40, 30, [22, 163, 74]));
+		const hiddenPicture = new Uint8Array(png(40, 30, [220, 38, 38]));
+
+		const { deck, kept, ...leftOut } = await imported(
+			await hidingTestFile([
+				{ words: "Opening" },
+				// Hidden as PowerPoint writes it, and as the other ways a file may say so.
+				{ words: "Backup figures", show: "0", picture: hiddenPicture },
+				{ words: "Plan", show: "1", picture: shownPicture },
+				{ words: "Internal only", show: "false" },
+				{ words: "Spare", show: " false " },
+				{ words: "Close", show: "true" },
+			]),
+		);
+
+		expect(slidesOf(deck)).toEqual([
+			{ slide: "**Opening**", notes: "Opening", skipped: false },
+			{
+				slide: "**Backup figures**\n![Backup figures](/images/1)",
+				notes: "Backup figures",
+				skipped: true,
+			},
+			{ slide: "**Plan**\n![Plan](/images/2)", notes: "Plan", skipped: false },
+			{ slide: "**Internal only**", notes: "Internal only", skipped: true },
+			{ slide: "**Spare**", notes: "Spare", skipped: true },
+			{ slide: "**Close**", notes: "Close", skipped: false },
+		]);
+		expect(kept).toEqual([
+			{ type: "image/png", bytes: hiddenPicture },
+			{ type: "image/png", bytes: shownPicture },
+		]);
+		expect(leftOut).toEqual({ slidesLeftOut: 0, imagesLeftOut: 0, othersLeftOut: 0 });
+	});
+
+	it("keeps every slide of a file that hides them all, each skipped when presenting", async () => {
+		const { deck } = await imported(
+			await hidingTestFile([
+				{ words: "Backup figures", show: "0" },
+				{ words: "Internal only", show: "false" },
+			]),
+		);
+
+		expect(slidesOf(deck).map(({ notes, skipped }) => ({ notes, skipped }))).toEqual([
+			{ notes: "Backup figures", skipped: true },
+			{ notes: "Internal only", skipped: true },
+		]);
+	});
+
+	it("takes the most slides a deck takes, hidden ones among them, and counts those past it as left out", async () => {
+		const slides = Array.from({ length: MAX_IMPORTED_SLIDES + 3 }, (_slide, index) => ({
+			words: `Slide ${index + 1}`,
+			show: index === 1 || index === MAX_IMPORTED_SLIDES + 2 ? "0" : undefined,
+		}));
+
+		const { deck, slidesLeftOut } = await imported(await hidingTestFile(slides));
+
+		expect(deck.childCount).toBe(MAX_IMPORTED_SLIDES);
+		const read = slidesOf(deck);
+		expect(read.slice(0, 3).map(({ notes, skipped }) => ({ notes, skipped }))).toEqual([
+			{ notes: "Slide 1", skipped: false },
+			{ notes: "Slide 2", skipped: true },
+			{ notes: "Slide 3", skipped: false },
+		]);
+		expect(read.at(-1)?.notes).toBe(`Slide ${MAX_IMPORTED_SLIDES}`);
+		expect(slidesLeftOut).toBe(3);
 	});
 });

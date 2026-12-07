@@ -764,7 +764,7 @@ export function suggestionBy(id: unknown): SuggestionBy | undefined {
  * open across an update, must not join: it would delete or write over what
  * newer tabs wrote.
  */
-export const LIVE_DOCUMENT_SCHEMA = 1;
+export const LIVE_DOCUMENT_SCHEMA = 2;
 
 /** The shared type holding the document's content, which the editor's collaboration extension binds to. */
 export const LIVE_DOCUMENT_CONTENT = "default";

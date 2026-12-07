@@ -38,6 +38,18 @@ export class WordExportFailed
 	}
 }
 
+/** A deck's PDF was asked for while every slide is skipped, which would leave it no page. */
+export class EverySlideSkipped
+	extends Schema.TaggedError<EverySlideSkipped>()("EverySlideSkipped", {})
+	implements DomainError
+{
+	readonly isRetryable = false;
+	override readonly [ErrorReporter.severity] = "Info" as const;
+	get userMessage() {
+		return userText`Every slide in this deck is skipped when presenting, so its PDF would have no pages. Turn off Skip when presenting on a slide to include it.`;
+	}
+}
+
 export class FileKindFixed
 	extends Schema.TaggedError<FileKindFixed>()("FileKindFixed", {
 		kind: writtenFileKindSchema,

@@ -1,3 +1,4 @@
+import type { Node } from "@tiptap/pm/model";
 import { Presentation } from "lucide-react";
 import { useState } from "react";
 import { expect, fn, screen, waitFor, within } from "storybook/test";
@@ -15,6 +16,7 @@ import {
 	membersAndBots,
 	PIPELINE,
 	QUOTE,
+	skipped,
 	TITLE,
 	withBotSuggestion,
 } from "./deck-story.test-support.ts";
@@ -36,6 +38,19 @@ const outreachDeck = withBotSuggestion(
 	"60",
 );
 
+/**
+ * The plan with its title slide and its chart skipped when presenting, as
+ * when the speaker means to leave them out of this run of it.
+ */
+const deckSkippingTwo = deckOf(
+	[skipped(TITLE), GOALS, skipped(PIPELINE), membersAndBots(), QUOTE].join(""),
+);
+
+/** The plan with every slide skipped when presenting. */
+const deckSkippingAll = deckOf(
+	[TITLE, GOALS, PIPELINE, membersAndBots(), QUOTE].map(skipped).join(""),
+);
+
 /** Growth Desk, which made the deck in the project's chat, where an edit request goes. */
 const askedBot: AskedBot = {
 	id: growthDesk.id,
@@ -55,11 +70,13 @@ const presentAtOnce = (present: Present | undefined) => present?.();
  * with the deck held in the story, so what is typed is never saved.
  */
 function DeckEditedLive({
+	deck = outreachDeck,
 	onPresent = ignore,
 }: {
+	deck?: Node;
 	onPresent?: (present: Present | undefined) => void;
 }) {
-	const joined = useHeldLiveDocument(DECK_FILE_ID, outreachDeck, "slides");
+	const joined = useHeldLiveDocument(DECK_FILE_ID, deck, "slides");
 	const [presenceSlot, setPresenceSlot] = useState<HTMLElement | null>(null);
 	const [statusSlot, setStatusSlot] = useState<HTMLElement | null>(null);
 	return (
@@ -199,5 +216,92 @@ export const LeavingPresentMode = meta.story({
 		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 		const current = canvas.getByRole("region", { name: "Current slide" });
 		await expect(within(current).getByText("Slide 3 of 5")).toBeInTheDocument();
+	},
+});
+
+/**
+ * Slides skipped when presenting stay in the strip, faded and marked, and
+ * read out as skipped. A slide's menu skips it, or presents it again.
+ */
+export const SkippingSlides = meta.story({
+	render: () => <DeckEditedLive deck={deckSkippingTwo} />,
+	play: async ({ canvas, userEvent }) => {
+		const slides = within(await canvas.findByRole("navigation", { name: "Slides" }));
+		const names = () =>
+			slides
+				.getAllByRole("button", { name: /^Slide \d/ })
+				.map((slide) => slide.getAttribute("aria-label"));
+		await waitFor(() =>
+			expect(names()).toEqual([
+				`Slide 1, skipped when presenting: ${DECK_TITLE}`,
+				"Slide 2: Goals",
+				"Slide 3, skipped when presenting: Pipeline by stage",
+				"Slide 4: Members and bots",
+				"Slide 5: Ship the small thing first, then listen.",
+			]),
+		);
+
+		await userEvent.click(slides.getByRole("button", { name: "More for slide 3" }));
+		const skip = await screen.findByRole("menuitemcheckbox", { name: "Skip when presenting" });
+		await expect(skip).toBeChecked();
+		await userEvent.click(skip);
+		await waitFor(() => expect(names()[2]).toBe("Slide 3: Pipeline by stage"));
+		await expect(skip).not.toBeChecked();
+	},
+});
+
+/** The skipped slides in the light theme, faded on white. */
+export const SkippingSlidesInLight = meta.story({
+	render: () => <DeckEditedLive deck={deckSkippingTwo} />,
+	globals: { theme: "light" },
+});
+
+/**
+ * Presenting passes over the skipped slides: started on the skipped title
+ * slide it shows the first slide it presents, counts only those, and leaves
+ * with the slide it was on chosen on the stage.
+ */
+export const PresentingPastSkippedSlides = meta.story({
+	render: () => <DeckEditedLive deck={deckSkippingTwo} onPresent={presentAtOnce} />,
+	play: async ({ canvas, userEvent }) => {
+		const presenting = await screen.findByRole("dialog", { name: `Presenting ${DECK_TITLE}` });
+		await expect(await within(presenting).findByRole("heading", { name: "Goals" })).toBeVisible();
+		await expect(within(presenting).getByText("1 / 3")).toBeVisible();
+		await expect(within(presenting).getByRole("button", { name: "Previous slide" })).toBeDisabled();
+		await userEvent.keyboard("{ArrowRight}");
+		await expect(
+			within(presenting).getByRole("heading", { name: "Members and bots" }),
+		).toBeVisible();
+		await expect(within(presenting).getByText("2 / 3")).toBeVisible();
+		await userEvent.keyboard("{End}");
+		await expect(within(presenting).getByText("3 / 3")).toBeVisible();
+		await expect(within(presenting).getByRole("button", { name: "Next slide" })).toBeDisabled();
+		await userEvent.keyboard("{ArrowLeft}");
+		await expect(within(presenting).getByText("2 / 3")).toBeVisible();
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		const current = canvas.getByRole("region", { name: "Current slide" });
+		await expect(within(current).getByText("Slide 4 of 5")).toBeInTheDocument();
+	},
+});
+
+/**
+ * With every slide skipped there is nothing to present: no slide of the
+ * deck shows, it says so and how to present one, and Exit stays in sight.
+ */
+export const PresentingEverySlideSkipped = meta.story({
+	render: () => <DeckEditedLive deck={deckSkippingAll} onPresent={presentAtOnce} />,
+	play: async ({ canvas, userEvent }) => {
+		const presenting = await screen.findByRole("dialog", {
+			name: `Presenting ${DECK_TITLE}`,
+			description: /^Every slide is skipped/,
+		});
+		await expect(within(presenting).queryByRole("heading")).toBeNull();
+		await expect(within(presenting).queryByRole("button", { name: "Next slide" })).toBeNull();
+		await expect(within(presenting).getByRole("button", { name: /Exit/ })).toBeVisible();
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		const current = canvas.getByRole("region", { name: "Current slide" });
+		await expect(within(current).getByText("Slide 1 of 5")).toBeInTheDocument();
 	},
 });

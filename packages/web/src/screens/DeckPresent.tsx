@@ -1,4 +1,5 @@
-import { DOMSerializer } from "@tiptap/pm/model";
+import { isSkipped } from "@sugabots/contracts/live-slides";
+import { DOMSerializer, type Node } from "@tiptap/pm/model";
 import { type Editor, useEditorState } from "@tiptap/react";
 import { cn } from "cn";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
@@ -9,6 +10,7 @@ import {
 	type RefObject,
 	useCallback,
 	useEffect,
+	useId,
 	useMemo,
 	useRef,
 	useState,
@@ -23,7 +25,10 @@ import { SlideDrawing } from "./slide-drawing.tsx";
  * with the controls in a pill under it that fades while the pointer rests.
  * It shows the deck as it reads now and as others change it: content
  * somebody proposes adding is not on the slides, what they propose removing
- * still is, and a slide proposed as new is passed over. It takes the whole
+ * still is, and a slide proposed as new is passed over, as is a slide skipped
+ * when presenting. Started on a skipped slide, it shows the next slide it
+ * presents, or else the last. A deck whose every slide is skipped shows none
+ * of them, but says so, with the way to present one. It takes the whole
  * screen where the browser lets it, and covers the window where it doesn't.
  * Leaving it, `onExit` is told which slide it was on, by its place in the
  * deck being edited.
@@ -41,26 +46,23 @@ export function DeckPresent({
 	onExit: (at: number) => void;
 }) {
 	const deck = useEditorState({ editor, selector: ({ editor: current }) => current.state.doc });
-	const slides = useMemo(() => asItReadsNow(deck).children, [deck]);
-	// Which slide of the deck being edited each slide presented is, in order.
-	const inDeck = useMemo(
-		() =>
-			slidesOf(deck)
-				.filter(({ node }) => proposedChangeOf(node) !== "adding")
-				.map(({ index }) => index),
-		[deck],
-	);
+	const presented = useMemo(() => presentedSlidesOf(deck), [deck]);
 	const serializer = useMemo(() => DOMSerializer.fromSchema(editor.schema), [editor]);
-	const [chosen, setChosen] = useState(() => inDeck.filter((index) => index < startAt).length);
-	const at = Math.max(0, Math.min(chosen, slides.length - 1));
-	const last = slides.length - 1;
-	const slide = slides[at];
+	const [chosen, setChosen] = useState(
+		() => presented.filter(({ inDeck }) => inDeck < startAt).length,
+	);
+	const last = presented.length - 1;
+	const at = Math.max(0, Math.min(chosen, last));
+	const shown = presented[at];
 	const go = (to: number) => setChosen(Math.max(0, Math.min(to, last)));
-	const exit = () => onExit(inDeck[at] ?? startAt);
+	const exit = () => onExit(shown?.inDeck ?? startAt);
 
 	const screen = useRef<HTMLDivElement>(null);
 	useFullScreen(screen, exit);
-	const resting = useResting();
+	const awake = useResting();
+	// With nothing to present, the way out stays in sight.
+	const resting = awake.resting && shown !== undefined;
+	const nothingShown = useId();
 
 	function handleKey(event: KeyboardEvent) {
 		// A focused control in the pill answers Enter and Space itself.
@@ -88,36 +90,57 @@ export function DeckPresent({
 			role="dialog"
 			aria-modal="true"
 			aria-label={`Presenting ${title}`}
+			aria-describedby={shown ? undefined : nothingShown}
 			tabIndex={-1}
 			onKeyDown={handleKey}
 			onClick={handleClick}
-			onPointerMove={resting.wake}
+			onPointerMove={awake.wake}
 			className={cn(
 				"fixed inset-0 z-50 flex items-center justify-center bg-black outline-none",
-				resting.resting && "cursor-none",
+				resting && "cursor-none",
 			)}
 		>
-			<div className="w-full" style={{ maxWidth: "calc(100dvh * 16 / 9)" }}>
-				{slide && <SlideDrawing slide={slide} serializer={serializer} />}
-			</div>
+			{shown ? (
+				<div className="w-full" style={{ maxWidth: "calc(100dvh * 16 / 9)" }}>
+					<SlideDrawing slide={shown.slide} serializer={serializer} />
+				</div>
+			) : (
+				<div
+					id={nothingShown}
+					className="mx-4 flex max-w-sm flex-col gap-1.5 rounded-xl border border-border-strong bg-panel px-6 py-5 text-center text-foreground shadow-popover"
+				>
+					<p className="font-medium">Every slide is skipped</p>
+					<p className="text-soft-foreground text-sm">
+						There's nothing to present. To present a slide, open its menu in the strip and turn off
+						Skip when presenting.
+					</p>
+				</div>
+			)}
 			<div
 				role="toolbar"
 				aria-label="Presenting"
 				className={cn(
 					"absolute bottom-6 left-1/2 flex -translate-x-1/2 items-center gap-0.5 rounded-full border border-border-strong bg-panel p-1 text-foreground text-xs shadow-popover transition-opacity duration-300 focus-within:opacity-100",
-					resting.resting && "pointer-events-none opacity-0",
+					resting && "pointer-events-none opacity-0",
 				)}
 			>
-				<PillButton label="Previous slide" disabled={at === 0} onClick={() => go(at - 1)}>
-					<ChevronLeft aria-hidden size={16} />
-				</PillButton>
-				<span aria-live="polite" className="min-w-11 text-center text-soft-foreground tabular-nums">
-					{at + 1} / {slides.length}
-				</span>
-				<PillButton label="Next slide" disabled={at === last} onClick={() => go(at + 1)}>
-					<ChevronRight aria-hidden size={16} />
-				</PillButton>
-				<span aria-hidden className="mx-1 h-4 w-px bg-border-strong" />
+				{shown && (
+					<>
+						<PillButton label="Previous slide" disabled={at === 0} onClick={() => go(at - 1)}>
+							<ChevronLeft aria-hidden size={16} />
+						</PillButton>
+						<span
+							aria-live="polite"
+							className="min-w-11 text-center text-soft-foreground tabular-nums"
+						>
+							{at + 1} / {presented.length}
+						</span>
+						<PillButton label="Next slide" disabled={at === last} onClick={() => go(at + 1)}>
+							<ChevronRight aria-hidden size={16} />
+						</PillButton>
+						<span aria-hidden className="mx-1 h-4 w-px bg-border-strong" />
+					</>
+				)}
 				<button
 					type="button"
 					onClick={exit}
@@ -132,6 +155,29 @@ export function DeckPresent({
 		</div>,
 		document.body,
 	);
+}
+
+/** A slide presented, as the deck reads now, and its place in the deck being edited. */
+interface PresentedSlide {
+	slide: Node;
+	inDeck: number;
+}
+
+/**
+ * The slides of `deck` that are presented, in order, each as the deck reads
+ * now (`asItReadsNow`), with its place in `deck`: every slide but one
+ * proposed as new, which doesn't read in it yet, and one skipped when
+ * presenting (`isSkipped`).
+ */
+function presentedSlidesOf(deck: Node): PresentedSlide[] {
+	const readNow = asItReadsNow(deck).children;
+	const inDeck = slidesOf(deck)
+		.filter(({ node }) => proposedChangeOf(node) !== "adding")
+		.map(({ index }) => index);
+	return readNow.flatMap((slide, index) => {
+		const place = inDeck[index];
+		return place === undefined || isSkipped(slide) ? [] : [{ slide, inDeck: place }];
+	});
 }
 
 /** What each key does while presenting: moves by a slide, or goes to the first or the last. */

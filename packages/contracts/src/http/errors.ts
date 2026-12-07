@@ -189,6 +189,7 @@ export const failureForError = {
 	ComputersNotDestroyed: Conflict,
 	ConnectorNameTaken: Conflict,
 	DeckHtmlUnreadable: Conflict,
+	EverySlideSkipped: Conflict,
 	FileExportBusy: ServiceUnavailable,
 	FileImagesFull: Conflict,
 	LeadsProjects: Conflict,
