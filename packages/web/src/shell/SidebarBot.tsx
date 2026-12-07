@@ -5,13 +5,12 @@ import { cn } from "cn";
 import { useRef } from "react";
 import { botLink } from "@/lib/links.ts";
 import { formatCount } from "@/lib/name-list.ts";
-import { OWNER_MARK_SIZE_PX, ownerMarkTransition } from "@/lib/owner-mark.ts";
 import { problemsLabel, useOwnerProblems } from "@/lib/owner-pages.ts";
 import { useHideSidebar } from "@/lib/sidebar-hidden.tsx";
 import { MutedMark, NotificationsContextMenu } from "@/screens/NotificationLevelMenu.tsx";
 import { TurnTakingAvatar } from "@/shell/Bot.tsx";
+import { lockLabel, OWNER_MARK_SIZE_PX, OwnerMark } from "@/shell/OwnerMark.tsx";
 import { type Attention, AttentionDot, ProblemMark } from "@/ui/attention-dot.tsx";
-import { PrivateMark } from "@/ui/private-mark.tsx";
 import { sidebarRow } from "@/ui/sidebar-row.ts";
 
 /** How a bot stands for the viewer, as the sidebar marks it: its default project's attention mark. */
@@ -22,7 +21,8 @@ export type BotStanding = AttentionMark & { bot: Bot };
  * starting a chat with it on a wider screen. At its end, what is new in it,
  * and beside that an alert while something is wrong that its settings or
  * automations set right. Right-clicked, it offers its notifications.
- * A private bot's name carries a lock.
+ * A private bot's face carries a lock at its corner, as a personal bot's
+ * does unless it is a Personal Assistant.
  */
 export function SidebarBot({
 	standing,
@@ -39,6 +39,7 @@ export function SidebarBot({
 	const hideSidebar = useHideSidebar();
 	const problem = problemsLabel(useOwnerProblems({ bot }, failedAutomations > 0));
 	const attention = hasNews(standing);
+	const lock = lockLabel({ bot });
 	const notificationPlace = { kind: "bot", id: bot.id } as const;
 	return (
 		<li className="flex flex-col">
@@ -50,11 +51,11 @@ export function SidebarBot({
 					onPointerEnter={() => face.current?.hop()}
 					className={cn(sidebarRow({ selected, phone: true }), attention && "text-foreground")}
 				>
-					<span style={ownerMarkTransition(bot.id)} className="flex shrink-0">
+					<OwnerMark ownerId={bot.id} lock={lock}>
 						<TurnTakingAvatar bot={bot} size={OWNER_MARK_SIZE_PX} faceRef={face} />
-					</span>
+					</OwnerMark>
 					<span className={cn("min-w-0 truncate", attention && "font-semibold")}>{bot.name}</span>
-					{bot.visibility === "private" && <PrivateMark />}
+					{lock && <span className="sr-only">{lock}</span>}
 					<MutedMark settings={notificationSettings} place={notificationPlace} />
 					{(attention || problem) && (
 						<span className={cn("ml-auto", END_SLOT, problem && attention && "w-auto gap-1.5")}>

@@ -25,6 +25,7 @@ import {
 	growthDesk,
 	linearHandler,
 	revenue,
+	tripPlanner,
 } from "./story-fixtures.test-support.ts";
 
 const suga = {
@@ -37,10 +38,25 @@ const suga = {
 
 const nothing = { unreadMessages: 0, needsApproval: false, failedAutomations: 0 };
 
+/*
+ * Revenue and Account Manager are private and Trip Planner is personal, so each
+ * carries a lock, in the sidebar and on the rail. Chief carries none: it is
+ * personal too, but every Personal Assistant is.
+ */
+const privateRevenue = { ...revenue, visibility: "private" as const };
+const privateAccountManager = { ...accountManager, visibility: "private" as const };
+
 const projectStandings = [
-	{ project: revenue, ...nothing },
+	{ project: privateRevenue, ...nothing },
 	{ project: engineering, ...nothing, unreadMessages: 4 },
 	{ project: design, ...nothing, needsApproval: true },
+];
+
+const botStandings = [
+	{ bot: growthDesk, ...nothing },
+	{ bot: privateAccountManager, ...nothing, unreadMessages: 2 },
+	{ bot: linearHandler, ...nothing, failedAutomations: 1 },
+	{ bot: tripPlanner, ...nothing },
 ];
 
 const meta = preview.meta({
@@ -51,11 +67,7 @@ const meta = preview.meta({
 	args: {
 		assistants: [{ bot: chief, ...nothing }],
 		projects: projectStandings,
-		bots: [
-			{ bot: growthDesk, ...nothing },
-			{ bot: { ...accountManager, visibility: "private" }, ...nothing, unreadMessages: 2 },
-			{ bot: linearHandler, ...nothing, failedAutomations: 1 },
-		],
+		bots: botStandings,
 		view: undefined,
 		workspace: suga,
 		workspaces: [suga],
@@ -85,16 +97,23 @@ const meta = preview.meta({
 /**
  * Default: the workspace's sidebar, as on Approvals or a page of the workspace's
  * own: the Personal Assistant first, then the projects and the bots, and Settings
- * in the foot. Opening a project narrows it to the rail; see Owner open.
+ * in the foot. A private project or bot, and a personal bot, carries a lock at
+ * the corner of its tile or face. Opening a project narrows it to the rail; see
+ * Owner open.
  */
 export const Default = meta.story({
 	play: async ({ canvas }) => {
 		await expect(canvas.getByRole("link", { name: chief.name })).toBeVisible();
-		await expect(canvas.getByRole("group", { name: "Projects" })).toBeVisible();
+		const projects = canvas.getByRole("group", { name: "Projects" });
+		await expect(projects).toBeVisible();
+		await expect(
+			within(projects).getByRole("link", { name: `${revenue.name} Private` }),
+		).toBeVisible();
 		await expect(canvas.getByRole("link", { name: growthDesk.name })).toBeVisible();
 		await expect(
 			canvas.getByRole("link", { name: new RegExp(`^${accountManager.name} Private`) }),
 		).toBeVisible();
+		await expect(canvas.getByRole("link", { name: `${tripPlanner.name} Personal` })).toBeVisible();
 		await expect(canvas.getByRole("link", { name: "Settings" })).toBeVisible();
 	},
 });
@@ -158,18 +177,21 @@ const revenueOpen = {
 		<IconRail
 			assistants={[{ bot: chief, ...nothing }]}
 			projects={projectStandings}
-			bots={[{ bot: growthDesk, ...nothing }]}
+			bots={botStandings}
 			currentProjectSlug={revenue.slug}
 			currentBotHandle={undefined}
 		/>
 	),
-	focus: <OwnerSidebar owner={{ project: revenue }} selectedChatId={undefined} page={undefined} />,
+	focus: (
+		<OwnerSidebar owner={{ project: privateRevenue }} selectedChatId={undefined} page={undefined} />
+	),
 };
 
 /**
  * Owner open: on Revenue's pages the workspace narrows to the rail, with
  * Revenue shaded, and beside it Revenue's own sidebar in place of the
- * projects and bots.
+ * projects and bots. The rail carries the sidebar's locks, and names each
+ * after the place's name: Private project, Private bot or Personal bot.
  */
 export const OwnerOpen = meta.story({
 	beforeEach({ msw }) {
@@ -179,10 +201,19 @@ export const OwnerOpen = meta.story({
 	args: revenueOpen,
 	play: async ({ canvas }) => {
 		const rail = canvas.getByRole("navigation", { name: "Projects and bots" });
-		await expect(within(rail).getByRole("link", { name: revenue.name })).toHaveAttribute(
-			"aria-current",
-			"page",
-		);
+		await expect(
+			within(rail).getByRole("link", { name: `${revenue.name}, Private project` }),
+		).toHaveAttribute("aria-current", "page");
+		await expect(within(rail).getByRole("link", { name: chief.name })).toBeVisible();
+		await expect(within(rail).getByRole("link", { name: growthDesk.name })).toBeVisible();
+		await expect(
+			within(rail).getByRole("link", {
+				name: `${accountManager.name}, Private bot, 2 unread messages`,
+			}),
+		).toBeVisible();
+		await expect(
+			within(rail).getByRole("link", { name: `${tripPlanner.name}, Personal bot` }),
+		).toBeVisible();
 		await expect(canvas.getByRole("navigation", { name: `${revenue.name}'s pages` })).toBeVisible();
 		await expect(canvas.queryByRole("group", { name: "Projects" })).toBeNull();
 	},
