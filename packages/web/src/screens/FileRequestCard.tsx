@@ -46,21 +46,22 @@ export function FileRequestCard({
 			)}
 		>
 			{header}
+			{/* The icon goes with the file's name inside the sentence, so a wrapped line starts at the card's edge. */}
 			<p
 				id={summaryId}
-				className="m-0 flex min-w-0 items-start gap-1.5 text-muted-foreground text-xs leading-snug"
+				className="m-0 min-w-0 wrap-anywhere text-muted-foreground text-xs leading-snug"
 			>
-				<Icon aria-hidden size={14} className="mt-px shrink-0" />
-				<span className="min-w-0 wrap-anywhere">
-					Edit request for{" "}
-					{file ? <span className="font-medium text-foreground">“{file.title}”</span> : "a file"}
-					{botName && (
-						<>
-							{" "}
-							sent to <span className="font-medium text-foreground">{botName}</span>
-						</>
-					)}
+				Edit request for{" "}
+				<span className={file && "font-medium text-foreground"}>
+					<Icon aria-hidden size={13} className="mr-0.5 inline align-text-bottom" />
+					{file ? `“${file.title}”` : "a file"}
 				</span>
+				{botName && (
+					<>
+						{" "}
+						sent to <span className="font-medium text-foreground">{botName}</span>
+					</>
+				)}
 			</p>
 			{instruction}
 			{onView && (
