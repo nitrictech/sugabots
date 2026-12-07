@@ -15,6 +15,7 @@ import {
 	useFollowContentGrowth,
 	useSettledAtLatest,
 } from "@/lib/follow-latest.ts";
+import { matchesMedia, REDUCED_MOTION } from "@/lib/media.ts";
 import { messagesIn } from "./chat-items.ts";
 
 /**
@@ -41,6 +42,8 @@ interface MessagePages {
 export interface ChatLogPosition {
 	/** For the log's `ref`: the element that scrolls. */
 	attachViewport: (element: HTMLDivElement | null) => (() => void) | undefined;
+	/** The element that scrolls, once the log has attached it. */
+	viewport: RefObject<HTMLDivElement | null>;
 	/** For the log's `onScroll`. */
 	onScroll: (event: UIEvent<HTMLDivElement>) => void;
 	/** Whether the log was last scrolled to its latest message. */
@@ -49,6 +52,12 @@ export interface ChatLogPosition {
 	settledAtLatest: boolean;
 	/** Goes to the latest message, and follows new ones from there. */
 	scrollToLatest: () => void;
+	/**
+	 * Glides, or moves at once for a viewer who asks for less motion, until the
+	 * message `messageId` sits `offsetPx` below the log's top. Moving up this
+	 * way stops new messages pulling the chat to its foot.
+	 */
+	scrollToMessage: (messageId: string, offsetPx: number) => void;
 	/** Loads the next older page, keeping the messages in view where they are. */
 	loadOlder: () => Promise<void>;
 	/** What was just jumped to, pointed out for a moment. */
@@ -107,9 +116,7 @@ export function useChatLogPosition({
 		ready: logReady && messages.isSuccess && settledAtLatest,
 		viewport,
 		onJumped: (element) => {
-			// Reading back from here: new messages no longer pull the chat to its foot.
-			followingLatest.current = false;
-			positionedAtLatest.current = true;
+			leaveLatest();
 			lastScrollTop.current = element.scrollTop;
 			setLatestInView(!messages.hasPreviousPage && atLatest(element));
 		},
@@ -126,14 +133,37 @@ export function useChatLogPosition({
 		};
 	}, []);
 
+	// Reading back from here: new messages no longer pull the chat to its foot.
+	function leaveLatest() {
+		followingLatest.current = false;
+		positionedAtLatest.current = true;
+	}
+
 	function onScroll(event: UIEvent<HTMLDivElement>) {
 		const element = event.currentTarget;
 		const atFoot = atLatest(element);
-		if (atFoot) followingLatest.current = !messages.hasPreviousPage;
-		else if (lastScrollTop.current === undefined || element.scrollTop < lastScrollTop.current)
-			followingLatest.current = false;
+		const last = lastScrollTop.current;
+		const movedUp = last !== undefined && element.scrollTop < last;
+		// Moving up near the foot leaves following as it was, as a glide away from the latest starts there.
+		if (atFoot && !movedUp) followingLatest.current = !messages.hasPreviousPage;
+		else if (!atFoot && (last === undefined || movedUp)) followingLatest.current = false;
 		lastScrollTop.current = element.scrollTop;
 		setLatestInView(atFoot && !messages.hasPreviousPage);
+	}
+
+	function scrollToMessage(messageId: string, offsetPx: number) {
+		const element = viewport.current;
+		const row = element && elementOf(element, { kind: "message", messageId });
+		if (!element || !row) return;
+		const top = Math.max(
+			0,
+			Math.min(
+				element.scrollHeight - element.clientHeight,
+				scrollTopPlacing(element, row, offsetPx),
+			),
+		);
+		if (top < element.scrollTop) leaveLatest();
+		element.scrollTo({ top, behavior: matchesMedia(REDUCED_MOTION) ? "instant" : "smooth" });
 	}
 
 	function scrollToLatest() {
@@ -148,6 +178,7 @@ export function useChatLogPosition({
 
 	return {
 		attachViewport,
+		viewport,
 		onScroll,
 		latestInView:
 			messages.isSuccess &&
@@ -156,6 +187,7 @@ export function useChatLogPosition({
 			(!target || jump.reached !== undefined),
 		settledAtLatest,
 		scrollToLatest,
+		scrollToMessage,
 		loadOlder,
 		pointedOut: jump.pointedOut,
 		missingPoint: messages.isSuccess && !shown ? target?.point : undefined,
@@ -200,7 +232,7 @@ function isLoaded(items: readonly ChatMessageItem[], point: ChatLogPoint): boole
 }
 
 function elementOf(viewport: HTMLElement, point: ChatLogPoint): HTMLElement | undefined {
-	return [...viewport.querySelectorAll<HTMLElement>("[data-message-id]")].find(
+	return [...messageRowsIn(viewport)].find(
 		(candidate) => candidate.dataset.messageId === point.messageId,
 	);
 }
@@ -265,5 +297,88 @@ export function useJumpToPoint({
 function centreIn(scroller: HTMLElement, row: HTMLElement) {
 	const frame = scroller.getBoundingClientRect();
 	const box = row.getBoundingClientRect();
-	scroller.scrollTop += box.top - frame.top - (frame.height - box.height) / 2;
+	scroller.scrollTop = scrollTopPlacing(scroller, row, (frame.height - box.height) / 2);
+}
+
+/** Where `scroller` scrolls to for `row` to sit `offsetPx` below its top. */
+function scrollTopPlacing(scroller: HTMLElement, row: HTMLElement, offsetPx: number): number {
+	return (
+		scroller.scrollTop +
+		row.getBoundingClientRect().top -
+		scroller.getBoundingClientRect().top -
+		offsetPx
+	);
+}
+
+/** The rows the log draws its messages as, each carrying its message's id. */
+function messageRowsIn(viewport: HTMLElement): NodeListOf<HTMLElement> {
+	return viewport.querySelectorAll<HTMLElement>("[data-message-id]");
+}
+
+/** Where a message's row is against the part of the log in view. */
+export type MessagePlace = "above" | "visible" | "below";
+
+/**
+ * Where each message `messageIds` names is against the part of the log in
+ * view, from `topInsetPx` below its top, such as below what the header
+ * covers, followed as it scrolls. A row can be drawn afresh as others load
+ * around it, so the rows are found again whenever `loadedIds` changes.
+ */
+export function useMessagePlaces(
+	viewport: RefObject<HTMLDivElement | null>,
+	/** The ids of the messages to follow, space-separated. */
+	messageIds: string,
+	/** The ids of all the messages loaded, space-separated. */
+	loadedIds: string,
+	topInsetPx: number,
+): ReadonlyMap<string, MessagePlace> {
+	const [places, setPlaces] = useState<ReadonlyMap<string, MessagePlace>>(() => new Map());
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `loadedIds` finds the rows again whenever messages load.
+	useEffect(() => {
+		const element = viewport.current;
+		if (!element) return;
+		const followed = new Set(messageIds.split(" "));
+		const rows = [...messageRowsIn(element)].filter((row) =>
+			followed.has(row.dataset.messageId ?? ""),
+		);
+		const found = new Map<string, MessagePlace>();
+		const observer = new IntersectionObserver(
+			(entries) => {
+				for (const entry of entries) {
+					const id = (entry.target as HTMLElement).dataset.messageId;
+					if (id) found.set(id, placeOf(entry));
+				}
+				setPlaces(new Map(found));
+			},
+			{ root: element, rootMargin: `${-topInsetPx}px 0px 0px 0px` },
+		);
+		const observeRows = () => {
+			for (const row of rows) {
+				observer.unobserve(row);
+				observer.observe(row);
+			}
+		};
+		observeRows();
+		// The observer reports a row only as it crosses into or out of view, so a
+		// scroll further than the view is tall can carry a row past it unreported.
+		// Observed again, every row is reported where it is now.
+		let scrolledFrom = element.scrollTop;
+		const onScroll = () => {
+			if (Math.abs(element.scrollTop - scrolledFrom) >= element.clientHeight - topInsetPx) {
+				observeRows();
+			}
+			scrolledFrom = element.scrollTop;
+		};
+		element.addEventListener("scroll", onScroll, { passive: true });
+		return () => {
+			element.removeEventListener("scroll", onScroll);
+			observer.disconnect();
+		};
+	}, [viewport, messageIds, loadedIds, topInsetPx]);
+	return places;
+}
+
+function placeOf(entry: IntersectionObserverEntry): MessagePlace {
+	if (entry.isIntersecting) return "visible";
+	return entry.boundingClientRect.top < (entry.rootBounds?.top ?? 0) ? "above" : "below";
 }

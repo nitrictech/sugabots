@@ -36,6 +36,14 @@ if (!("ResizeObserver" in globalThis)) {
 	} as unknown as typeof ResizeObserver;
 }
 
+if (!("IntersectionObserver" in globalThis)) {
+	globalThis.IntersectionObserver = class {
+		observe(): void {}
+		unobserve(): void {}
+		disconnect(): void {}
+	} as unknown as typeof IntersectionObserver;
+}
+
 if (!("DOMRect" in globalThis)) {
 	globalThis.DOMRect = class {
 		constructor(
