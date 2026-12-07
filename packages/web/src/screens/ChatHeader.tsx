@@ -1,7 +1,7 @@
 import type { Bot, MemberParticipant, Project } from "@sugabots/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
-import { CircleCheck, List, Monitor, PanelRight, RefreshCcw, RotateCcw } from "lucide-react";
+import { CircleCheck, List, Monitor, PanelRight, RefreshCcw, Undo2 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { botLink, projectLink } from "@/lib/links.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
@@ -232,7 +232,7 @@ function ChatMenu({
 			<DropdownMenuItem
 				onClick={isResolved ? () => void onChange(false) : () => void markResolved()}
 			>
-				{isResolved ? <RotateCcw aria-hidden size={16} /> : <CircleCheck aria-hidden size={16} />}
+				{isResolved ? <Undo2 aria-hidden size={16} /> : <CircleCheck aria-hidden size={16} />}
 				{isResolved ? "Reopen" : "Resolve"}
 			</DropdownMenuItem>
 		</MoreMenu>
@@ -500,7 +500,7 @@ function ResolveButton({ isResolved, onChange }: Required<ResolvedToggle>) {
 			className={HEADER_ICON_CLASS_NAME}
 		>
 			{isResolved ? (
-				<RotateCcw size={16} strokeWidth={1.75} />
+				<Undo2 size={16} strokeWidth={1.75} />
 			) : (
 				<CircleCheck size={16} strokeWidth={1.75} />
 			)}

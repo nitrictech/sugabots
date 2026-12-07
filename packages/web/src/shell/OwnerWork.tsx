@@ -8,7 +8,7 @@ import {
 	LoaderCircle,
 	MessageSquare,
 	Reply,
-	RotateCcw,
+	Undo2,
 	Zap,
 } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
@@ -77,13 +77,18 @@ export function OwnerWork({
 	const matchingRuns = runs.filter((run) => matchesSearch([run.automationName], search));
 	// The latest to move first, as the API lists them.
 	const shownRuns = matchingRuns.filter((run) => run.resolvedAt === null);
+	// The latest resolved first.
 	const resolved: ResolvedItem[] = [
-		...chats
-			.filter((row) => row.chat.resolvedAt !== null && chatMatches(row, search))
-			.map((row) => ({ kind: "chat" as const, row, at: lastMovedAt(row) })),
-		...matchingRuns
-			.filter((run) => run.resolvedAt !== null)
-			.map((run) => ({ kind: "run" as const, run, at: Date.parse(run.lastMovedAt) })),
+		...chats.flatMap((row) =>
+			row.chat.resolvedAt !== null && chatMatches(row, search)
+				? [{ kind: "chat" as const, row, at: Date.parse(row.chat.resolvedAt) }]
+				: [],
+		),
+		...matchingRuns.flatMap((run) =>
+			run.resolvedAt !== null
+				? [{ kind: "run" as const, run, at: Date.parse(run.resolvedAt) }]
+				: [],
+		),
 	].toSorted((a, b) => b.at - a.at);
 	const nothing =
 		!work.chatsFailed &&
@@ -159,6 +164,7 @@ export function OwnerWork({
 								<li key={item.row.chat.id}>
 									<ResolvedEntry
 										row={item.row}
+										resolvedAt={new Date(item.at)}
 										owner={owner}
 										memberId={memberId}
 										selected={item.row.chat.id === selectedChatId}
@@ -450,17 +456,19 @@ function ChatEntry({
 }
 
 /**
- * A resolved chat, kept quiet: who is in it, its title and when it last moved, on
+ * A resolved chat, kept quiet: who is in it, its title and when it was resolved, on
  * one line, the rest said when it is pointed at. Pointed at, Reopen takes
  * the time's place, for a member who may reopen it.
  */
 function ResolvedEntry({
 	row,
+	resolvedAt,
 	owner,
 	memberId,
 	selected,
 }: {
 	row: ListedChat;
+	resolvedAt: Date;
 	owner: ResourceOwner;
 	memberId: string | undefined;
 	selected: boolean;
@@ -470,7 +478,6 @@ function ResolvedEntry({
 	const mayReopen = resourcePermissions(owner).resolveChats;
 	const participants = participantsShown(row, owner);
 	const talking = namesOf(participants, memberId);
-	const movedAt = new Date(lastMovedAt(row));
 	const about = (
 		<SpacedText parts={[talking, formatCount(row.messageCount, "message", "messages")]} />
 	);
@@ -504,13 +511,13 @@ function ResolvedEntry({
 					<span className="min-w-0 flex-1 truncate">{row.chat.title}</span>
 					{/* Its place goes to Reopen while the row is pointed at. */}
 					<time
-						dateTime={movedAt.toISOString()}
+						dateTime={resolvedAt.toISOString()}
 						className={cn(
 							"shrink-0 text-xs tabular-nums",
 							mayReopen && HIDE_TIME_WHEN_ACTION_VISIBLE,
 						)}
 					>
-						{formatListTime(movedAt, new Date())}
+						{formatListTime(resolvedAt, new Date())}
 					</time>
 				</OwnerLink>
 			</Tooltip>
@@ -524,7 +531,7 @@ function ResolvedEntry({
 						SHOW_CHAT_ACTION,
 					)}
 				>
-					<RotateCcw aria-hidden strokeWidth={2} />
+					<Undo2 aria-hidden strokeWidth={2} />
 				</IconButton>
 			)}
 		</div>
@@ -556,8 +563,8 @@ function RunEntry({
 	const needsYou = !resolved && mark !== undefined && (mark.needsApproval || mark.mentionsYou);
 	const outcome = outcomeOf(run.state, run.posted);
 	const showTime = resolved || outcome === "posted" || outcome === "nothingToReport";
-	// When it last moved, as a chat's row shows, which is what orders it.
-	const at = run.lastMovedAt;
+	// When it was resolved, or else when it last moved, as a chat's row shows; it is what orders it.
+	const at = run.resolvedAt ?? run.lastMovedAt;
 	const inTimesPlace = cn("shrink-0", mayChange && HIDE_TIME_WHEN_ACTION_VISIBLE);
 
 	return (
@@ -624,7 +631,7 @@ function RunEntry({
 							SHOW_CHAT_ACTION,
 						)}
 					>
-						<RotateCcw aria-hidden strokeWidth={2} />
+						<Undo2 aria-hidden strokeWidth={2} />
 					</IconButton>
 				) : (
 					<Button
