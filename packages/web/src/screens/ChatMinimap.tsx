@@ -289,7 +289,7 @@ function MinimapStrip({
 			</button>
 			<MinimapArrow
 				direction="next"
-				to={current === undefined || lastInView ? undefined : marks[current + 1]}
+				to={lastInView ? undefined : marks[current === undefined ? 0 : current + 1]}
 				takesPointer={arrowsTakePointer}
 				onStep={jumpTo}
 			/>
