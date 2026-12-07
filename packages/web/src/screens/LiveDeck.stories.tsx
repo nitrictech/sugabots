@@ -8,6 +8,9 @@ import { growthDesk, revenue } from "@/shell/story-fixtures.test-support.ts";
 import { storyMember, storyProjectChatFor } from "@/story-app.test-support.tsx";
 import { IconTile } from "@/ui/icon-tile.tsx";
 import {
+	at,
+	box,
+	CHART_LINE,
 	CHART_WORDS,
 	chartImageHandler,
 	DECK_FILE_ID,
@@ -17,6 +20,7 @@ import {
 	PIPELINE,
 	QUOTE,
 	skipped,
+	slideHtml,
 	TITLE,
 	withBotSuggestion,
 } from "./deck-story.test-support.ts";
@@ -49,6 +53,17 @@ const deckSkippingTwo = deckOf(
 /** The plan with every slide skipped when presenting. */
 const deckSkippingAll = deckOf(
 	[TITLE, GOALS, PIPELINE, membersAndBots(), QUOTE].map(skipped).join(""),
+);
+
+/**
+ * A title slide with the chart in a box of no role, as one added by hand,
+ * right above the title's box.
+ */
+const deckWithChartAboveTitle = deckOf(
+	slideHtml("title", [
+		`<div data-slide-box style="${at(80, 64, 224, 168)}">${CHART_LINE}</div>`,
+		box("title", "<h1>Pipeline by stage</h1>", { style: at(80, 232, 800, 80) }),
+	]),
 );
 
 /** Growth Desk, which made the deck in the project's chat, where an edit request goes. */
@@ -232,6 +247,26 @@ async function pressBelowLastLine(
 		await userEvent.pointer({ keys: "[/MouseLeft]", target, coords });
 	}
 }
+
+/**
+ * A picture in a box of no role is drawn on the stage where the strip draws
+ * it: at the top of its box, clear of the title under it.
+ */
+export const PictureAboveTheTitle = meta.story({
+	render: () => <DeckEditedLive deck={deckWithChartAboveTitle} />,
+	play: async ({ canvas }) => {
+		const current = await canvas.findByRole("region", { name: "Current slide" });
+		const picture = await within(current).findByRole<HTMLImageElement>("img", {
+			name: CHART_WORDS,
+		});
+		// Until it has loaded it has no height, and would be clear of the title wherever it started.
+		await waitFor(() => expect(picture.naturalHeight).toBeGreaterThan(0));
+		const title = within(current).getByRole("heading", { name: "Pipeline by stage" });
+		await expect(picture.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+			title.getBoundingClientRect().top + 1,
+		);
+	},
+});
 
 /**
  * Presenting the deck: a slide at a time on black, as it reads now, with
