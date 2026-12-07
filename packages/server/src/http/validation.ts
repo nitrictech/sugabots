@@ -14,8 +14,8 @@ import {
 	HttpServerRequest,
 	type HttpServerResponse,
 	UrlParams,
-} from "effect/unstable/http";
-import { type HttpApiEndpoint, HttpApiError } from "effect/unstable/httpapi";
+} from "effect/http";
+import { type HttpApiEndpoint, HttpApiError } from "effect/http-api";
 import { failureResponse } from "./errors.ts";
 
 export const MAX_JSON_BODY_BYTES = 64 * 1024;

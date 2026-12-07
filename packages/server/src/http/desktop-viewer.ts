@@ -13,8 +13,8 @@ import { ServerSettings } from "@sugabots/core/server-settings/server-settings";
 import { processLayer } from "@sugabots/core/tiers";
 import { type DomainError, userText } from "@sugabots/errors";
 import { Context, Duration, Effect, ErrorReporter, Layer, Schema, Stream } from "effect";
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/unstable/http";
-import { Socket } from "effect/unstable/socket";
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import { Socket } from "effect/socket";
 import { Authentication } from "../auth/authentication.ts";
 
 /**

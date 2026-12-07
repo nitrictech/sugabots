@@ -5,7 +5,7 @@ import { promising } from "@sugabots/core/database/testing";
 import type { BotPrincipal } from "@sugabots/core/principal";
 import { Lanes } from "@sugabots/core/workflows/lanes";
 import { Cause, Clock, Duration, Effect, Layer, ManagedRuntime, Schema } from "effect";
-import { DurableDeferred, type WorkflowEngine } from "effect/unstable/workflow";
+import { DurableDeferred, WorkflowEngine } from "effect/workflow";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import * as Signals from "./signals.ts";
 import { controlledClock, observedExecution } from "./testing.ts";
@@ -61,6 +61,16 @@ const request = (): TurnRequest => ({
 	reason: "mention",
 });
 
+it("addresses a turn by its execution ID from Effect rc.117", () => {
+	const executionId = Lanes.executionId(Turn, {
+		chatId: "00000000-0000-4000-8000-000000000001",
+		botId: "00000000-0000-4000-8000-000000000002",
+		triggerMessageId: "00000000-0000-4000-8000-000000000003",
+		reason: "mention",
+	});
+	expect(executionId).toBe("ecd7888c4cf5bc79840701d451bca737");
+});
+
 /**
  * Starts the turn workflow for `asked` on a memory engine and a clock of its
  * own, until the case finishes, with the fakes standing in for its steps,
@@ -69,7 +79,7 @@ const request = (): TurnRequest => ({
  * waits for of it.
  */
 async function started(asked: TurnRequest) {
-	const executionId = await Effect.runPromise(Turn.executionId(asked));
+	const executionId = Lanes.executionId(Turn, asked);
 	const execution = observedExecution(executionId);
 	const time = await controlledClock();
 	const runtime = ManagedRuntime.make(
@@ -109,7 +119,11 @@ async function started(asked: TurnRequest) {
 	);
 	onTestFinished(() => runtime.dispose());
 	const signals = await runtime.runPromise(Signals.make);
-	await runtime.runPromise(Turn.execute(asked, { discard: true }));
+	await runtime.runPromise(
+		Effect.flatMap(WorkflowEngine.WorkflowEngine, (engine) =>
+			engine.execute(Turn, { executionId, payload: asked, discard: true }),
+		),
+	);
 	return {
 		executionId,
 		time,

@@ -9,8 +9,8 @@ import {
 } from "@sugabots/contracts/operations/events";
 import type { Running } from "@sugabots/core/operations/operation";
 import { Context, Deferred, Duration, Effect, Exit, Schedule, Schema, Scope, Stream } from "effect";
-import { HttpServerResponse } from "effect/unstable/http";
-import { HttpApiBuilder } from "effect/unstable/httpapi";
+import { HttpServerResponse } from "effect/http";
+import { HttpApiBuilder } from "effect/http-api";
 import { longRunningCaller } from "../../auth/middleware.ts";
 import { ServerApi } from "../../http/api.ts";
 import { asHttpError, memberOnly } from "../../http/errors.ts";

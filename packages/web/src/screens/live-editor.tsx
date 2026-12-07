@@ -42,7 +42,7 @@ import { type Editor, useEditor, useEditorState } from "@tiptap/react";
 import { ySyncPluginKey, yXmlFragmentToProsemirrorJSON } from "@tiptap/y-tiptap";
 import { cn } from "cn";
 import { Schema } from "effect";
-import { HttpApiClient } from "effect/unstable/httpapi";
+import { HttpApiClient } from "effect/http-api";
 import { Check, ChevronDown, type LucideIcon, Pencil, PenLine } from "lucide-react";
 import {
 	type ComponentProps,

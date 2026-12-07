@@ -3,7 +3,7 @@ import { SessionAuthentication } from "@sugabots/core/authentication/session";
 import { Operations } from "@sugabots/core/operations/registry";
 import { unimplemented } from "@sugabots/core/testing";
 import { Effect, Layer, Logger, References, Schema } from "effect";
-import { HttpRouter } from "effect/unstable/http";
+import { HttpRouter } from "effect/http";
 import { describe, expect, it } from "vitest";
 import type { MemberResolver } from "./app.test-support.ts";
 import {

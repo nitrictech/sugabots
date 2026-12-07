@@ -4,12 +4,7 @@ import {
 } from "@sugabots/contracts";
 import { API_BASE_PATH } from "@sugabots/contracts/http";
 import { Effect } from "effect";
-import {
-	FindMyWay,
-	HttpRouter,
-	HttpServerRequest,
-	type HttpServerResponse,
-} from "effect/unstable/http";
+import { FindMyWay, HttpRouter, HttpServerRequest, type HttpServerResponse } from "effect/http";
 
 /**
  * API paths that other systems were given before pods became projects, each

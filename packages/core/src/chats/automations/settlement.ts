@@ -16,6 +16,7 @@ import type { DomainEvents } from "../../database/events/domain-events.ts";
 import type * as schema from "../../database/schema.ts";
 import { automationRun, message, toolCall, turn } from "../../database/schema.ts";
 import { processLayer, Tier } from "../../tiers.ts";
+import { Lanes } from "../../workflows/lanes.ts";
 import { ChatEvents } from "../chat-events.ts";
 import { ChatEvent } from "../events.ts";
 import { ChatStore } from "../store/store.ts";
@@ -186,7 +187,7 @@ export const make = Effect.gen(function* () {
 				"failRun",
 				transaction(
 					Effect.gen(function* () {
-						const referenceId = yield* Automation.executionId(run);
+						const referenceId = Lanes.executionId(Automation, run);
 						const error = UserText.unchecked(
 							`The automation run stopped unexpectedly. Reference: ${referenceId}.`,
 						);

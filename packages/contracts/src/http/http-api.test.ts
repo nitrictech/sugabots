@@ -1,5 +1,5 @@
 import { Schema, SchemaAST } from "effect";
-import { HttpApi } from "effect/unstable/httpapi";
+import { HttpApi } from "effect/http-api";
 import { expect, it } from "vitest";
 import { operationContracts } from "../operations/index.ts";
 import { Api } from "./api.ts";
@@ -84,7 +84,9 @@ function recordOf(api: typeof Api) {
 }
 
 const statusOf = (schema: Schema.Top): number =>
-	SchemaAST.resolveAt<number>("httpApiStatus")(schema.ast) ?? 200;
+	SchemaAST.resolveAt<number>("httpApiStatus")(schema.ast) ??
+	schema.ast.context?.annotations?.httpApiStatus ??
+	200;
 
 const identifierOf = (schema: Schema.Top): string =>
 	SchemaAST.resolveAt<string>("identifier")(schema.ast) ?? describeSchema(schema, {});

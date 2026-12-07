@@ -8,7 +8,7 @@ import { Operations } from "@sugabots/core/operations/registry";
 import { unimplemented } from "@sugabots/core/testing";
 import type { DomainError } from "@sugabots/errors";
 import { Context, Effect, Layer } from "effect";
-import { HttpApi } from "effect/unstable/httpapi";
+import { HttpApi } from "effect/http-api";
 import { describe, expect, it } from "vitest";
 import { ServerApi } from "./api.ts";
 import {

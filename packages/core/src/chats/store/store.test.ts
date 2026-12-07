@@ -2,7 +2,7 @@ import { chatStream, handleFromName } from "@sugabots/contracts";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { eq } from "drizzle-orm";
 import { Cause } from "effect";
-import { isSqlError } from "effect/unstable/sql/SqlError";
+import { isSqlError } from "effect/sql/SqlError";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { askerColumns } from "../../authentication/turn-facts.ts";
 import { EventBus } from "../../database/events/bus.ts";

@@ -2,7 +2,7 @@ import { MAX_FILE_IMAGE_BYTES } from "@sugabots/contracts";
 import { FileTooLarge, UploadInterrupted } from "@sugabots/contracts/errors/chats";
 import type { OutputOf } from "@sugabots/contracts/operations";
 import { Effect, Stream } from "effect";
-import { HttpApiBuilder } from "effect/unstable/httpapi";
+import { HttpApiBuilder } from "effect/http-api";
 import { operationCaller } from "../../auth/middleware.ts";
 import { ServerApi } from "../../http/api.ts";
 import { answerAsHttp } from "../../http/errors.ts";

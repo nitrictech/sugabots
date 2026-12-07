@@ -12,8 +12,8 @@ import {
 	Option,
 	Schema,
 } from "effect";
-import type { SqlClient } from "effect/unstable/sql";
-import { isSqlError, type SqlError } from "effect/unstable/sql/SqlError";
+import type { SqlClient } from "effect/sql";
+import { isSqlError, type SqlError } from "effect/sql/SqlError";
 import { processLayer, Tier } from "../tiers.ts";
 import { relations } from "./relations.ts";
 

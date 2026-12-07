@@ -3,7 +3,7 @@ import type { Bot } from "@sugabots/contracts";
 import { DesktopViewerApi } from "@sugabots/contracts/http";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { HttpApiClient } from "effect/unstable/httpapi";
+import { HttpApiClient } from "effect/http-api";
 import { Keyboard, Monitor } from "lucide-react";
 import { type FormEvent, type Ref, type RefObject, useEffect, useRef, useState } from "react";
 import { apiBaseUrl } from "@/lib/api-url.ts";

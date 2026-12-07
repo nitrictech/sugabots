@@ -6,7 +6,7 @@ import { Operations } from "@sugabots/core/operations/registry";
 import type { WebhookCall } from "@sugabots/core/principal";
 import { unimplemented } from "@sugabots/core/testing";
 import { Context, Effect, Exit, Layer, Scope } from "effect";
-import { HttpRouter, HttpServer } from "effect/unstable/http";
+import { HttpRouter, HttpServer } from "effect/http";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { testRoutes } from "./app.test-support.ts";
 import { MAX_JSON_BODY_BYTES } from "./validation.ts";

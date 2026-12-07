@@ -1,7 +1,7 @@
 export * as Activities from "./activities.ts";
 
 import { type Context, Effect, Option, Schema } from "effect";
-import { Activity } from "effect/unstable/workflow";
+import { Activity } from "effect/workflow";
 
 /**
  * A workflow's activities, each one a method of a service, called with the

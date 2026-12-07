@@ -13,7 +13,7 @@ import { Egress } from "@sugabots/core/providers/network/egress";
 import { ServerSettings } from "@sugabots/core/server-settings/server-settings";
 import { unimplemented } from "@sugabots/core/testing";
 import { Effect, Layer } from "effect";
-import { Cookies, HttpRouter, HttpServer } from "effect/unstable/http";
+import { Cookies, HttpRouter, HttpServer } from "effect/http";
 import { Authentication } from "../auth/authentication.ts";
 import { apiLayer } from "./app.ts";
 import type { HttpServices } from "./services.ts";

@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/unstable/httpapi";
+import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 import { CONNECTOR_SIGN_IN_CALLBACK_PATH } from "../../connectors.ts";
 import { GITHUB_APP_INSTALLED_PATH, GITHUB_APP_MADE_PATH } from "../../github.ts";
 import { NotFound } from "../errors.ts";

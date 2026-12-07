@@ -1,5 +1,5 @@
 import { Context } from "effect";
-import { HttpApiMiddleware } from "effect/unstable/httpapi";
+import { HttpApiMiddleware } from "effect/http-api";
 import type { CurrentUser } from "../api.ts";
 import { Tier } from "../tiers.ts";
 import {

@@ -2,7 +2,7 @@ import { Activities } from "@sugabots/workflow/activities";
 import { WorkflowEngines } from "@sugabots/workflow/engine";
 import { eq, sql } from "drizzle-orm";
 import { Context, Duration, Effect, Layer, ManagedRuntime, Option, Schedule, Schema } from "effect";
-import { DurableDeferred, Workflow, WorkflowEngine } from "effect/unstable/workflow";
+import { DurableDeferred, Workflow, WorkflowEngine } from "effect/workflow";
 import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { type Database, layer as databaseLayer, query, transaction } from "../database/database.ts";
 import { Lanes } from "./lanes.ts";
@@ -107,7 +107,7 @@ const waitingIn = (key: string) =>
 	runtime.runPromise(
 		query((db) => db.select().from(laneRequest).where(eq(laneRequest.laneKey, key))),
 	);
-const executionIdOf = (key: string, request: string) => run(Held.executionId({ key, request }));
+const executionIdOf = (key: string, request: string) => Lanes.executionId(Held, { key, request });
 
 afterAll(() => runtime.dispose());
 
@@ -125,7 +125,7 @@ describe.skipIf(!process.env.DATABASE_URL)("lanes", () => {
 		expect(row).toMatchObject({
 			state: "running",
 			workflow: Held._tag,
-			executionId: await executionIdOf(key, "a"),
+			executionId: executionIdOf(key, "a"),
 		});
 		const polled = await run(Held.poll(row?.executionId ?? ""));
 		expect(Option.isSome(polled) && polled.value._tag).toBe("Suspended");
@@ -157,14 +157,14 @@ describe.skipIf(!process.env.DATABASE_URL)("lanes", () => {
 			);
 		}
 
-		await run(service.release({ key, executionId: await executionIdOf(key, "a") }));
+		await run(service.release({ key, executionId: executionIdOf(key, "a") }));
 		expect(await laneOf(key)).toMatchObject({
 			state: "running",
-			executionId: await executionIdOf(key, "b"),
+			executionId: executionIdOf(key, "b"),
 		});
 		expect(await waitingIn(key)).toEqual([]);
 
-		await run(service.release({ key, executionId: await executionIdOf(key, "b") }));
+		await run(service.release({ key, executionId: executionIdOf(key, "b") }));
 		expect(await laneOf(key)).toMatchObject({ state: "idle", executionId: null });
 	});
 
@@ -181,22 +181,22 @@ describe.skipIf(!process.env.DATABASE_URL)("lanes", () => {
 				}),
 			);
 		const release = async (request: string) =>
-			run(service.release({ key, executionId: await executionIdOf(key, request) }));
+			run(service.release({ key, executionId: executionIdOf(key, request) }));
 		await admit("asking", "queue");
 		await admit("other", "queue");
 		await release("asking");
-		expect(await laneOf(key)).toMatchObject({ executionId: await executionIdOf(key, "other") });
+		expect(await laneOf(key)).toMatchObject({ executionId: executionIdOf(key, "other") });
 		await admit("older", "queue");
 		expect(await admit("asking", "resume")).toBe("waiting");
 		expect(await admit("asking", "resume")).toBe("waiting");
 		expect(await admit("your next turn", "coalesce")).toBe("coalesced");
 		expect(await waitingIn(key)).toHaveLength(2);
 		await release("other");
-		expect(await laneOf(key)).toMatchObject({ executionId: await executionIdOf(key, "older") });
+		expect(await laneOf(key)).toMatchObject({ executionId: executionIdOf(key, "older") });
 		expect(resumed).not.toContain(key);
 		await release("older");
 		await vi.waitFor(() => expect(resumed).toContain(key));
-		expect(await laneOf(key)).toMatchObject({ executionId: await executionIdOf(key, "asking") });
+		expect(await laneOf(key)).toMatchObject({ executionId: executionIdOf(key, "asking") });
 		expect(await waitingIn(key)).toEqual([]);
 	});
 
@@ -209,7 +209,7 @@ describe.skipIf(!process.env.DATABASE_URL)("lanes", () => {
 			"waiting",
 		);
 
-		await run(service.release({ key, executionId: await executionIdOf(key, "same") }));
+		await run(service.release({ key, executionId: executionIdOf(key, "same") }));
 
 		expect(await laneOf(key)).toMatchObject({ state: "idle", executionId: null });
 		expect(await waitingIn(key)).toEqual([]);
@@ -220,7 +220,7 @@ describe.skipIf(!process.env.DATABASE_URL)("lanes", () => {
 		const service = await lanes();
 		const payload = { key, request: "finished" };
 		await run(service.admit({ key, workflow: Done, payload, whenBusy: "queue" }));
-		const executionId = await run(Done.executionId(payload));
+		const executionId = Lanes.executionId(Done, payload);
 		await run(
 			Done.poll(executionId).pipe(
 				Effect.flatMap((result) =>
@@ -245,11 +245,11 @@ describe.skipIf(!process.env.DATABASE_URL)("lanes", () => {
 			service.admit({ key, workflow: Held, payload: { key, request: "a" }, whenBusy: "queue" }),
 		);
 
-		await run(service.release({ key, executionId: await executionIdOf(key, "someone else") }));
+		await run(service.release({ key, executionId: executionIdOf(key, "someone else") }));
 
 		expect(await laneOf(key)).toMatchObject({
 			state: "running",
-			executionId: await executionIdOf(key, "a"),
+			executionId: executionIdOf(key, "a"),
 		});
 	});
 
@@ -266,7 +266,7 @@ describe.skipIf(!process.env.DATABASE_URL)("lanes", () => {
 				}),
 			);
 		const release = async (request: string) =>
-			run(service.release({ key, executionId: await executionIdOf(key, request) }));
+			run(service.release({ key, executionId: executionIdOf(key, request) }));
 		await admit("asking", "queue");
 		await admit("other", "queue");
 		await release("asking");
@@ -309,13 +309,13 @@ describe.skipIf(!process.env.DATABASE_URL)("lanes", () => {
 		);
 		expect(await busy()).toBe(true);
 
-		await run(service.release({ key, executionId: await executionIdOf(key, "a") }));
+		await run(service.release({ key, executionId: executionIdOf(key, "a") }));
 		expect(await busy()).toBe(false);
 	});
 
 	it("starts again a lane a crash left starting", async () => {
 		const key = crypto.randomUUID();
-		const executionId = await executionIdOf(key, "a");
+		const executionId = executionIdOf(key, "a");
 		await runtime.runPromise(
 			query((db) =>
 				db.insert(lane).values({
@@ -339,7 +339,7 @@ describe.skipIf(!process.env.DATABASE_URL)("lanes", () => {
 	it("repairs the other lanes when one holds a workflow no process runs", async () => {
 		const gone = crypto.randomUUID();
 		const crashed = crypto.randomUUID();
-		const executionId = await executionIdOf(crashed, "a");
+		const executionId = executionIdOf(crashed, "a");
 		const longAgo = sql`now() - interval '1 day'`;
 		await runtime.runPromise(
 			query((db) =>
@@ -395,7 +395,7 @@ describe.skipIf(!process.env.DATABASE_URL)("lanes", () => {
 			await run(
 				(await lanes()).admit({ key: payload.key, workflow: Ending, payload, whenBusy: "queue" }),
 			);
-			const executionId = await run(Ending.executionId(payload));
+			const executionId = Lanes.executionId(Ending, payload);
 			await vi.waitFor(async () => {
 				const polled = await run(Ending.poll(executionId));
 				expect(Option.isSome(polled) && polled.value._tag).toBe("Suspended");
@@ -478,8 +478,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			onTestFinished(() => durable.dispose());
 			const key = crypto.randomUUID();
 			const service = await durable.runPromise(Effect.service(Lanes.Service));
-			const executionOf = (request: string) =>
-				durable.runPromise(Held.executionId({ key, request }));
+			const executionOf = (request: string) => Lanes.executionId(Held, { key, request });
 			const admit = (request: string, resume = false) =>
 				durable.runPromise(
 					service.admit({
@@ -493,11 +492,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				);
 			await admit("asking");
 			await admit("other");
-			await durable.runPromise(service.release({ key, executionId: await executionOf("asking") }));
+			await durable.runPromise(service.release({ key, executionId: executionOf("asking") }));
 			expect(await admit("asking", true)).toBe("waiting");
 
 			// Granted in a transaction that goes on, as ending a turn does.
-			const other = await executionOf("other");
+			const other = executionOf("other");
 			await durable.runPromise(
 				transaction(
 					Effect.andThen(

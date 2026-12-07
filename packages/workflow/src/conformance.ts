@@ -9,13 +9,7 @@ import {
 	Schedule,
 	Schema,
 } from "effect";
-import {
-	Activity,
-	DurableClock,
-	DurableDeferred,
-	Workflow,
-	WorkflowEngine,
-} from "effect/unstable/workflow";
+import { Activity, DurableClock, DurableDeferred, Workflow, WorkflowEngine } from "effect/workflow";
 import { expect, it, onTestFinished } from "vitest";
 import { Activities } from "./activities.ts";
 

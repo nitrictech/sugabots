@@ -1,7 +1,7 @@
 import { MAX_ATTACHMENT_BYTES } from "@sugabots/contracts";
 import { FileTooLarge, UploadInterrupted } from "@sugabots/contracts/errors/chats";
 import { Effect, Stream } from "effect";
-import { HttpApiBuilder } from "effect/unstable/httpapi";
+import { HttpApiBuilder } from "effect/http-api";
 import { operationCaller } from "../../auth/middleware.ts";
 import { ServerApi } from "../../http/api.ts";
 import { answerAsHttp } from "../../http/errors.ts";

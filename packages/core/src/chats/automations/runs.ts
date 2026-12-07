@@ -1,7 +1,7 @@
 export * as AutomationRuns from "./runs.ts";
 
 import { Context, Effect, Layer } from "effect";
-import { WorkflowEngine } from "effect/unstable/workflow";
+import { WorkflowEngine } from "effect/workflow";
 import { afterCommit } from "../../database/database.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { Lanes } from "../../workflows/lanes.ts";

@@ -1,6 +1,6 @@
 import type { StreamEvent } from "@sugabots/contracts";
 import { Api } from "@sugabots/contracts/http";
-import { HttpApiClient } from "effect/unstable/httpapi";
+import { HttpApiClient } from "effect/http-api";
 import { vi } from "vitest";
 
 /**

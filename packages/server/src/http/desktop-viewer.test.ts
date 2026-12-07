@@ -4,12 +4,7 @@ import { answerChallenge } from "@sugabots/core/chats/tools/browser/vnc-authenti
 import { Operations } from "@sugabots/core/operations/registry";
 import { unimplemented } from "@sugabots/core/testing";
 import { Context, Effect, Exit, Layer, Scope, Stream } from "effect";
-import {
-	HttpRouter,
-	HttpServer,
-	HttpServerRequest,
-	HttpServerResponse,
-} from "effect/unstable/http";
+import { HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
 	createTestApp,

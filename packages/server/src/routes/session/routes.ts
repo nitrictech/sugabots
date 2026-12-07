@@ -1,8 +1,8 @@
 import { CurrentUserOfRequest } from "@sugabots/contracts/http";
 import { COMMIT, VERSION } from "@sugabots/core/version";
 import { Effect } from "effect";
-import { HttpEffect, HttpServerRequest, HttpServerResponse } from "effect/unstable/http";
-import { HttpApiBuilder } from "effect/unstable/httpapi";
+import { HttpEffect, HttpServerRequest, HttpServerResponse } from "effect/http";
+import { HttpApiBuilder } from "effect/http-api";
 import { Authentication } from "../../auth/authentication.ts";
 import { operationCaller } from "../../auth/middleware.ts";
 import { ServerApi } from "../../http/api.ts";

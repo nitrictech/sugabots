@@ -1,5 +1,5 @@
 import { Duration, Effect, identity, type Redacted } from "effect";
-import { HttpClient, HttpClientRequest } from "effect/unstable/http";
+import { HttpClient, HttpClientRequest } from "effect/http";
 import { Email } from "../email.ts";
 
 export interface WebhookConfig {

@@ -1,6 +1,6 @@
 import { Clock, Duration, Effect, Fiber, Layer, ManagedRuntime } from "effect";
 import { TestClock } from "effect/testing";
-import { WorkflowEngine } from "effect/unstable/workflow";
+import { WorkflowEngine } from "effect/workflow";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Lanes } from "../../workflows/lanes.ts";
 import {
@@ -67,7 +67,15 @@ describe("the automation workflow", () => {
 	let released: PromiseWithResolvers<void>;
 	let runtime: ReturnType<typeof makeRuntime>;
 	const execute = (asked: AutomationRun) =>
-		runtime.runPromise(Automation.execute(asked, { discard: true }));
+		runtime.runPromise(
+			Effect.flatMap(WorkflowEngine.WorkflowEngine, (engine) =>
+				engine.execute(Automation, {
+					executionId: Lanes.executionId(Automation, asked),
+					payload: asked,
+					discard: true,
+				}),
+			),
+		);
 
 	beforeEach(() => {
 		sleeping = Promise.withResolvers<Duration.Duration>();

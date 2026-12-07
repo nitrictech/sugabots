@@ -1,5 +1,5 @@
 import { Context, Effect, Schema } from "effect";
-import { Workflow, WorkflowEngine } from "effect/unstable/workflow";
+import { Workflow, WorkflowEngine } from "effect/workflow";
 import { describe, expect, it } from "vitest";
 import { Activities } from "./activities.ts";
 

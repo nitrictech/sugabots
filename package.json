@@ -8,12 +8,12 @@
 		"packages/*"
 	],
 	"catalog": {
-		"@effect/platform-node": "4.0.0-rc.117",
-		"@effect/sql-pg": "4.0.0-rc.117",
+		"@effect/platform-node": "4.2.1",
+		"@effect/sql-pg": "4.2.1",
 		"@types/pg": "^8.23.1",
 		"better-auth": "^1.7.29",
 		"drizzle-orm": "1.0.0-rc.5",
-		"effect": "4.0.0-rc.117",
+		"effect": "4.2.1",
 		"vite": "^8.4.1",
 		"vite-plugin-static-copy": "^4.1.1"
 	},

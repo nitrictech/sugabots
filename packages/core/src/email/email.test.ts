@@ -1,5 +1,5 @@
 import { Cause, ConfigProvider, Effect, Exit, Layer } from "effect";
-import { HttpClient, type HttpClientRequest, HttpClientResponse } from "effect/unstable/http";
+import { HttpClient, type HttpClientRequest, HttpClientResponse } from "effect/http";
 import { describe, expect, it } from "vitest";
 import { ServerSettings } from "../server-settings/server-settings.ts";
 import { Email } from "./email.ts";

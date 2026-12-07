@@ -8,7 +8,7 @@ import {
 	HttpServerRespondable,
 	HttpServerResponse,
 	HttpStaticServer,
-} from "effect/unstable/http";
+} from "effect/http";
 
 /** The web app's build output, which the image lays out beside the server. */
 const WEB_ROOT = fileURLToPath(new URL("../../../web/dist/", import.meta.url));

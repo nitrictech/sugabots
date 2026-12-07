@@ -13,6 +13,7 @@ import {
 	servedOperations,
 } from "../../operations/testing.ts";
 import { authenticators, principals } from "../../proofs/world.test-support.ts";
+import { Lanes } from "../../workflows/lanes.ts";
 import { lane } from "../../workflows/sql.ts";
 import { defaultProjectOf } from "../../workspaces/projects/project-reads.ts";
 import { lanesForTests } from "../testing.ts";
@@ -68,9 +69,7 @@ export const runningRun = (automationId: string) =>
 /** Frees the automation's lane, as its run's last step does, starting its next run. */
 export const releaseRun = (run: AutomationRun) =>
 	Effect.flatMap(lanesForTests, (lanes) =>
-		Effect.flatMap(Automation.executionId(run), (executionId) =>
-			lanes.release({ key: automationLane(run), executionId }),
-		),
+		lanes.release({ key: automationLane(run), executionId: Lanes.executionId(Automation, run) }),
 	);
 
 /**

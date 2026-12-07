@@ -2,7 +2,7 @@ import { ActionForbidden } from "@sugabots/contracts/errors/proofs";
 import { type ApiFailure, type ApiFailureClass, failureForError } from "@sugabots/contracts/http";
 import { type DomainError, toPublicError } from "@sugabots/errors";
 import { Effect, Schema, SchemaAST } from "effect";
-import { HttpServerResponse } from "effect/unstable/http";
+import { HttpServerResponse } from "effect/http";
 
 /**
  * Turns an operation's errors into the API's, choosing each one's class, and

@@ -19,13 +19,7 @@ import { Tier } from "@sugabots/core/tiers";
 import { Lanes } from "@sugabots/core/workflows/lanes";
 import { Activities } from "@sugabots/workflow/activities";
 import { Cause, Context, Duration, Effect, Exit, Schema } from "effect";
-import {
-	Activity,
-	DurableClock,
-	DurableDeferred,
-	Workflow,
-	WorkflowEngine,
-} from "effect/unstable/workflow";
+import { Activity, DurableClock, DurableDeferred, Workflow, WorkflowEngine } from "effect/workflow";
 
 const { TurnRequest, TURN_WORKFLOW, executionKey, turnLane } = Turns.TurnRequests;
 type TurnRequest = Turns.TurnRequests.TurnRequest;
@@ -321,9 +315,10 @@ const releaseForApproval = (request: TurnRequest, name: string) =>
 		name: `releaseForApproval/${name}`,
 		execute: Effect.gen(function* () {
 			const lanes = yield* Lanes.Service;
+			const { executionId } = yield* WorkflowEngine.WorkflowInstance;
 			yield* lanes.release({
 				key: turnLane(request),
-				executionId: yield* Turn.executionId(request),
+				executionId,
 			});
 		}),
 	});

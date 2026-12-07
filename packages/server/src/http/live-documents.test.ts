@@ -29,7 +29,7 @@ import { servedRegistry } from "@sugabots/core/operations/testing";
 import { authenticators, principals } from "@sugabots/core/proofs/world.test-support";
 import { unimplemented } from "@sugabots/core/testing";
 import { Context, Effect, Exit, Layer, Schema, Scope } from "effect";
-import { HttpRouter, HttpServer } from "effect/unstable/http";
+import { HttpRouter, HttpServer } from "effect/http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Doc, type XmlElement, XmlText } from "yjs";
 import { createTestApp, identifiedBy, testRoutes, WEB_ORIGIN } from "./app.test-support.ts";

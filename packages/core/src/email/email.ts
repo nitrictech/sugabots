@@ -2,7 +2,7 @@ export * as Email from "./email.ts";
 
 import { type DomainError, userText } from "@sugabots/errors";
 import { Config, Context, Effect, ErrorReporter, Layer, Option, Schema } from "effect";
-import { FetchHttpClient } from "effect/unstable/http";
+import { FetchHttpClient } from "effect/http";
 import { ServerSettings } from "../server-settings/server-settings.ts";
 import { processLayer, Tier } from "../tiers.ts";
 import { fromConsole } from "./implementations/console.ts";

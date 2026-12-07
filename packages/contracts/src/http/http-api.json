@@ -120,8 +120,8 @@
 				"projectId": "uuid"
 			},
 			"query": {
-				"cursor": "optional string | null",
-				"limit": "optional string | null"
+				"cursor": "optional string",
+				"limit": "optional string"
 			},
 			"body": {},
 			"errors": {
@@ -531,8 +531,8 @@
 				"chatId": "string"
 			},
 			"query": {
-				"cursor": "optional string | null",
-				"limit": "optional string | null"
+				"cursor": "optional string",
+				"limit": "optional string"
 			},
 			"body": {},
 			"errors": {
@@ -599,11 +599,11 @@
 				"chatId": "string"
 			},
 			"query": {
-				"cursor": "optional string | null",
-				"after": "optional string | null",
-				"message": "optional uuid | null",
-				"runChat": "optional uuid | null",
-				"limit": "optional string | null"
+				"cursor": "optional string",
+				"after": "optional string",
+				"message": "optional uuid",
+				"runChat": "optional uuid",
+				"limit": "optional string"
 			},
 			"body": {},
 			"errors": {
@@ -821,7 +821,7 @@
 			},
 			"query": {},
 			"body": {
-				"host": "unknown"
+				"host": "string"
 			},
 			"errors": {
 				"ActionForbidden": 403,
@@ -838,7 +838,7 @@
 			},
 			"query": {},
 			"body": {
-				"host": "unknown"
+				"host": "string"
 			},
 			"errors": {
 				"ActionForbidden": 403,
@@ -955,7 +955,7 @@
 			],
 			"params": {
 				"workspace": "string",
-				"host": "unknown"
+				"host": "string"
 			},
 			"query": {},
 			"body": {},
@@ -1006,7 +1006,7 @@
 			],
 			"params": {
 				"workspace": "string",
-				"host": "unknown"
+				"host": "string"
 			},
 			"query": {},
 			"body": {},
@@ -1977,7 +1977,7 @@
 			},
 			"query": {},
 			"body": {
-				"host": "unknown"
+				"host": "string"
 			},
 			"errors": {
 				"ActionForbidden": 403,
@@ -2023,7 +2023,7 @@
 			],
 			"params": {
 				"projectId": "uuid",
-				"host": "unknown"
+				"host": "string"
 			},
 			"query": {},
 			"body": {},
@@ -2854,7 +2854,7 @@
 			},
 			"query": {
 				"name": "string",
-				"type": "optional string | null"
+				"type": "optional string"
 			},
 			"body": "byte",
 			"errors": {
@@ -3035,8 +3035,8 @@
 			],
 			"params": {},
 			"query": {
-				"installation_id": "optional string | null",
-				"state": "optional string | null"
+				"installation_id": "optional string",
+				"state": "optional string"
 			},
 			"body": {},
 			"errors": {}
@@ -3048,8 +3048,8 @@
 			],
 			"params": {},
 			"query": {
-				"code": "optional string | null",
-				"state": "optional string | null"
+				"code": "optional string",
+				"state": "optional string"
 			},
 			"body": {},
 			"errors": {}
@@ -3061,10 +3061,10 @@
 			],
 			"params": {},
 			"query": {
-				"code": "optional string | null",
-				"state": "optional string | null",
-				"error": "optional string | null",
-				"error_description": "optional string | null"
+				"code": "optional string",
+				"state": "optional string",
+				"error": "optional string",
+				"error_description": "optional string"
 			},
 			"body": {},
 			"errors": {
