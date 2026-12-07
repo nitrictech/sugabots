@@ -242,11 +242,8 @@ export const SkippingSlides = meta.story({
 		);
 
 		await userEvent.click(slides.getByRole("button", { name: "More for slide 3" }));
-		const skip = await screen.findByRole("menuitemcheckbox", { name: "Skip when presenting" });
-		await expect(skip).toBeChecked();
-		await userEvent.click(skip);
+		await userEvent.click(await screen.findByRole("menuitem", { name: "Unskip slide" }));
 		await waitFor(() => expect(names()[2]).toBe("Slide 3: Pipeline by stage"));
-		await expect(skip).not.toBeChecked();
 	},
 });
 

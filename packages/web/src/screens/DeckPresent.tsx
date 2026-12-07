@@ -111,8 +111,7 @@ export function DeckPresent({
 				>
 					<p className="font-medium">Every slide is skipped</p>
 					<p className="text-soft-foreground text-sm">
-						There's nothing to present. To present a slide, open its menu in the strip and turn off
-						Skip when presenting.
+						To include a slide in the presentation, open its menu and choose Unskip slide.
 					</p>
 				</div>
 			)}

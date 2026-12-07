@@ -46,7 +46,7 @@ export class EverySlideSkipped
 	readonly isRetryable = false;
 	override readonly [ErrorReporter.severity] = "Info" as const;
 	get userMessage() {
-		return userText`Every slide in this deck is skipped when presenting, so its PDF would have no pages. Turn off Skip when presenting on a slide to include it.`;
+		return userText`Every slide in this deck is skipped, so its PDF would have no pages. To include a slide, open its menu and choose Unskip slide.`;
 	}
 }
 
