@@ -38,6 +38,32 @@ export class WordExportFailed
 	}
 }
 
+/**
+ * The table that takes a deck over its PowerPoint export budget. Both the
+ * slide number and the table's number on that slide start at one.
+ */
+export class PowerPointTablesTooLarge
+	extends Schema.TaggedError<PowerPointTablesTooLarge>()("PowerPointTablesTooLarge", {
+		slide: Schema.Int,
+		table: Schema.Int,
+		rows: Schema.Int,
+		columns: Schema.Int,
+		maxCells: Schema.Int,
+	})
+	implements DomainError
+{
+	readonly isRetryable = false;
+	override readonly [ErrorReporter.severity] = "Info" as const;
+	override get message() {
+		return `Table ${this.table} on slide ${this.slide} (${this.rows} × ${this.columns}) exceeds the deck's ${this.maxCells}-cell PowerPoint budget`;
+	}
+	get userMessage() {
+		const rows = this.rows === 1 ? "row" : "rows";
+		const columns = this.columns === 1 ? "column" : "columns";
+		return userText`Table ${this.table} on slide ${this.slide} (${this.rows} ${rows} by ${this.columns} ${columns}) takes this deck over the PowerPoint export limit of ${this.maxCells} table cells. Make merged cells narrower, remove rows or columns, or move a table to another deck.`;
+	}
+}
+
 export class FileKindFixed
 	extends Schema.TaggedError<FileKindFixed>()("FileKindFixed", {
 		kind: writtenFileKindSchema,

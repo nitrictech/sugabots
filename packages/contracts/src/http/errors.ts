@@ -198,6 +198,7 @@ export const failureForError = {
 	MessageRetryKeyConflict: Conflict,
 	ModelInUse: Conflict,
 	ModelProviderNameConflict: Conflict,
+	PowerPointTablesTooLarge: Conflict,
 	ProjectHasGitHubConnector: Conflict,
 	ProjectHasPrivateBots: Conflict,
 	ProjectSlugTaken: Conflict,

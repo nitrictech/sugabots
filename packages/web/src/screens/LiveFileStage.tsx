@@ -24,6 +24,7 @@ import { useFileChatDraft } from "@/lib/chat-draft.ts";
 import { useChatEvents } from "@/lib/chat-events.ts";
 import { useProjectChats } from "@/lib/chats.ts";
 import { useComposerAttachments } from "@/lib/composer-attachments.ts";
+import { failureMessage } from "@/lib/failure.ts";
 import {
 	downloadBlob,
 	downloadPdf,
@@ -415,8 +416,16 @@ export function LiveFileStageView({
 				// A recovering editor still holds the edits the server refused.
 				readForExport: live.state === "open" ? readForExport : undefined,
 				officeFile: OFFICE_FILES[file.kind](
-					file.id,
+					file,
 					live.state === "open" ? importFile : undefined,
+					(cause) =>
+						add({
+							title: "PowerPoint export failed",
+							description: failureMessage(cause),
+							priority: "high",
+							type: "error",
+							timeout: 0,
+						}),
 				),
 				present,
 			}}
@@ -460,12 +469,16 @@ const pdfExport = (fileId: string) => ({
 	onSave: () => downloadPdf(fileId),
 });
 
-/** Each kind's office file, saved as and imported from, for the file `fileId`. */
+/** Each live editor's Office export formats and import action. */
 const OFFICE_FILES: Record<
 	LiveFileKind,
-	(fileId: string, onImport: FileImport | undefined) => OfficeFile
+	(
+		file: Pick<WrittenFile, "id" | "title">,
+		onImport: FileImport | undefined,
+		onExportError: (cause: unknown) => void,
+	) => OfficeFile
 > = {
-	markdown: (fileId, onImport) => ({
+	markdown: ({ id: fileId }, onImport) => ({
 		exports: [
 			{
 				label: "Word",
@@ -479,15 +492,15 @@ const OFFICE_FILES: Record<
 		accept: ".docx",
 		onImport,
 	}),
-	slides: (fileId, onImport) => ({
+	slides: (file, onImport, onExportError) => ({
 		exports: [
 			{
 				label: "PowerPoint",
 				description: "Editable .pptx presentation",
 				Icon: Presentation,
-				onSave: () => downloadPowerPoint(fileId),
+				onSave: () => void downloadPowerPoint(file).catch(onExportError),
 			},
-			pdfExport(fileId),
+			pdfExport(file.id),
 		],
 		importLabel: "Import from PowerPoint (.pptx)",
 		accept: ".pptx",

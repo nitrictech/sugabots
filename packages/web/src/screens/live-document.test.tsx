@@ -19,6 +19,7 @@ import {
 } from "@sugabots/contracts/live-document";
 import { listedChat, testMember } from "@sugabots/contracts/testing";
 import { userText } from "@sugabots/errors";
+import { createClient } from "@sugabots/sdk";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, type RouterHistory } from "@tanstack/react-router";
 import {
@@ -538,7 +539,7 @@ describe("the live document stage", () => {
 	}
 
 	/** Captures the file the browser would download when the member chooses an action. */
-	async function downloadedFrom(choose: () => void | Promise<void>) {
+	async function downloadedFrom(choose: (clicked: Promise<void>) => void | Promise<void>) {
 		const makeUrl = vi.fn((_blob: Blob) => "blob:export");
 		const browserUrl = URL;
 		vi.stubGlobal(
@@ -547,9 +548,12 @@ describe("the live document stage", () => {
 				static override createObjectURL = makeUrl;
 			},
 		);
-		const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+		const clicked = Promise.withResolvers<void>();
+		const click = vi
+			.spyOn(HTMLAnchorElement.prototype, "click")
+			.mockImplementation(clicked.resolve);
 		try {
-			await choose();
+			await choose(clicked.promise);
 			const saved = makeUrl.mock.calls[0]?.[0];
 			const link = click.mock.contexts[0] as HTMLAnchorElement | undefined;
 			return saved && { name: link?.download, text: await saved.text() };
@@ -576,6 +580,52 @@ describe("the live document stage", () => {
 		fireEvent.keyDown(option, { key: "Escape" });
 		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 	}
+
+	it("shows a refused PowerPoint table in the editor and downloads the next successful export under its server filename", async () => {
+		const message =
+			"Table 2 on slide 3 takes this deck over the PowerPoint export limit. Remove rows or columns.";
+		const send = vi
+			.fn<typeof fetch>()
+			.mockResolvedValueOnce(Response.json({ _tag: "Conflict", message }, { status: 409 }))
+			.mockResolvedValueOnce(
+				new Response("rendered deck", {
+					headers: {
+						"content-type":
+							"application/vnd.openxmlformats-officedocument.presentationml.presentation",
+						"content-disposition":
+							"attachment; filename=\"R_sum_.pptx\"; filename*=UTF-8''R%C3%A9sum%C3%A9.pptx",
+					},
+				}),
+			);
+		const downloads = createClient({ baseUrl: origin, fetch: send }).api.liveFiles;
+		vi.spyOn(client.api.liveFiles, "downloadPowerPoint").mockImplementation(
+			downloads.downloadPowerPoint,
+		);
+		openStage("0199a3a0-0000-7000-8000-0000000000d9", { kind: "slides" });
+		await screen.findByRole("navigation", { name: "Slides" });
+		async function choosePowerPoint() {
+			fireEvent.click(screen.getByRole("button", { name: "Export" }));
+			fireEvent.click(await screen.findByRole("menuitem", { name: /^PowerPoint/ }));
+		}
+
+		const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+		try {
+			await choosePowerPoint();
+			const notice = await screen.findByRole("alert");
+			expect(notice.textContent).toContain(message);
+			expect(click).not.toHaveBeenCalled();
+		} finally {
+			click.mockRestore();
+		}
+		const saved = await downloadedFrom(async (clicked) => {
+			await choosePowerPoint();
+			await clicked;
+		});
+		expect(saved).toEqual({
+			name: "Résumé.pptx",
+			text: "rendered deck",
+		});
+	});
 
 	it("exports current Markdown with member edits and without pending suggestions", async () => {
 		const fileId = "0199a3a0-0000-7000-8000-0000000000b4";

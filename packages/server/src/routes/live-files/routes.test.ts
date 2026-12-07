@@ -7,6 +7,7 @@ import {
 	FileImageNotOfType,
 	FileImagesFull,
 	LiveDocumentUnreadable,
+	PowerPointTablesTooLarge,
 	WordExportFailed,
 } from "@sugabots/contracts/errors/files";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
@@ -284,6 +285,7 @@ describe.each([
 		expect(response.headers.get("content-disposition")).toBe(
 			`attachment; filename="Launch review _.${extension}"; filename*=UTF-8''Launch%20review%20%C3%A9.${extension}`,
 		);
+		expect(response.headers.get("access-control-expose-headers")).toBe("content-disposition");
 		expect(response.headers.get("cache-control")).toBe("private, no-store");
 		expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
 	});
@@ -319,5 +321,30 @@ describe.each([
 		const response = await app({}).request(`/files/${FILE}/${path}`);
 
 		expect(response.status).toBe(401);
+	});
+});
+
+describe("saving a deck as a PowerPoint file", () => {
+	it("answers a deck whose tables are too large for the file as a conflict, naming the table and how to shrink it", async () => {
+		const error = new PowerPointTablesTooLarge({
+			slide: 2,
+			table: 3,
+			rows: 18,
+			columns: 24,
+			maxCells: 20_000,
+		});
+
+		const response = await app({ "files.downloadPowerPoint": () => Effect.fail(error) }).request(
+			`/files/${FILE}/powerpoint`,
+			{ headers: signedIn },
+		);
+
+		expect(response.status).toBe(409);
+		expect(await response.json()).toMatchObject({
+			_tag: "Conflict",
+			message:
+				"Table 3 on slide 2 (18 rows by 24 columns) takes this deck over the PowerPoint export limit of 20000 table cells. Make merged cells narrower, remove rows or columns, or move a table to another deck.",
+			error: { _tag: "PowerPointTablesTooLarge", isRetryable: false },
+		});
 	});
 });

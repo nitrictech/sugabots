@@ -2029,6 +2029,59 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			kim.destroy();
 		});
 
+		it("refuses a deck whose tables would be too large for a PowerPoint file, naming the table that takes them past, and saves the next deck", async () => {
+			/** `rows` rows by 1,001 columns: a cell merged across 1,000 columns and a total, then rows of one cell. */
+			const wideTable = (rows: number) =>
+				`<table><tr><td colspan="1000"><p>Q</p></td><td><p>Total</p></td></tr>${"<tr><td><p>North</p></td></tr>".repeat(rows - 1)}</table>`;
+			const salesSlide = (table: string) =>
+				slideOf("bullets", ["title", "<h2>Sales</h2>"], ["body", table]);
+			const title = slideOf("title", ["title", "<h1>Launch review</h1>"]);
+			const lee = await signedIn(viewerId);
+			// A PowerPoint file holds a table as rows by its widest row's columns, and writes at most 20,000 such cells.
+			const refusals = [
+				{
+					deck: deckOf(title, salesSlide(wideTable(20))),
+					slide: 2,
+					table: 1,
+					rows: 20,
+					columns: 1001,
+				},
+				{
+					deck: deckOf(
+						title,
+						salesSlide(wideTable(10)),
+						salesSlide(`<table><tr><td><p>A</p></td></tr></table>${wideTable(10)}`),
+					),
+					slide: 3,
+					table: 2,
+					rows: 10,
+					columns: 1001,
+				},
+			];
+
+			for (const { deck, ...table } of refusals) {
+				const made = await seedDeck(deck);
+				await expect(
+					registry.call(lee, "files.downloadPowerPoint", { fileId: made.id }),
+				).rejects.toMatchObject({ _tag: "PowerPointTablesTooLarge", ...table, maxCells: 20_000 });
+			}
+			const next = await seedDeck(
+				deckOf(
+					title,
+					salesSlide(
+						'<table><tr><th colspan="2"><p>Region</p></th><th><p>Total</p></th></tr><tr><td><p>North</p></td></tr></table>',
+					),
+				),
+			);
+			const powerPoint = await registry.call(lee, "files.downloadPowerPoint", { fileId: next.id });
+
+			const slide = await (await JSZip.loadAsync(powerPoint.bytes))
+				.file("ppt/slides/slide2.xml")
+				?.async("string");
+			expect(slide).toContain('gridSpan="2"');
+			expect(slide).toContain("North");
+		});
+
 		it("hides downloads for unsupported file kinds", async () => {
 			const plan = await seed("Ship on Friday.");
 			const deck = await seedDeck(LAUNCH_REVIEW);
