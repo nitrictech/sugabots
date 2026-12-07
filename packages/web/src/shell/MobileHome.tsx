@@ -15,6 +15,7 @@ import { sidebarBots } from "@/shell/Sidebar.tsx";
 import { SidebarBot } from "@/shell/SidebarBot.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
+import { SectionLabel } from "@/ui/section-label.tsx";
 import { sidebarRow } from "@/ui/sidebar-row.ts";
 
 /** A row of Home on a phone, sized for a thumb. */
@@ -153,7 +154,9 @@ export function MobileOwner({ owner }: { owner: ResourceOwner }) {
 function HomeSection({ label, children }: { label: string; children: ReactNode }) {
 	return (
 		<section aria-label={label} className="flex flex-col gap-px">
-			<h2 className="m-0 px-3 pb-1 font-medium text-subtle-foreground text-xs">{label}</h2>
+			<SectionLabel headingLevel={2} className="px-3 pb-1">
+				{label}
+			</SectionLabel>
 			{children}
 		</section>
 	);

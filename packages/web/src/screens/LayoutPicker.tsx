@@ -5,6 +5,7 @@ import { RotateCcw } from "lucide-react";
 import { type CSSProperties, type ReactNode, useState } from "react";
 import { LAYOUT_NAMES } from "@/lib/deck.ts";
 import { PopoverContent } from "@/ui/popover.tsx";
+import { SectionLabel } from "@/ui/section-label.tsx";
 
 /**
  * The layouts a slide can have, each drawn as a sketch of where its parts
@@ -44,9 +45,9 @@ export function LayoutPicker({
 				{children}
 			</Popover.Trigger>
 			<PopoverContent className="flex w-layout-picker flex-col gap-1.5 rounded-xl p-2.5">
-				<Popover.Title className="m-0 px-1.5 pt-1 pb-0.5 font-normal text-subtle-foreground text-xs">
+				<SectionLabel render={<Popover.Title />} className="px-1.5 pt-1 pb-0.5">
 					{heading}
-				</Popover.Title>
+				</SectionLabel>
 				{unavailable ? (
 					<p className="m-0 px-1.5 pb-1.5 text-soft-foreground text-xs">{unavailable}</p>
 				) : (

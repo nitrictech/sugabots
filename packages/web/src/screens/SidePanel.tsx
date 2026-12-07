@@ -6,6 +6,7 @@ import { usePanelKeys } from "@/lib/panel-keys.ts";
 import { BackButton } from "@/ui/back-button.tsx";
 import { Button } from "@/ui/button.tsx";
 import { CloseButton } from "@/ui/close-button.tsx";
+import { SectionLabel } from "@/ui/section-label.tsx";
 
 /**
  * The column beside a chat: its Details, or an automation's panel. Only a
@@ -155,7 +156,9 @@ export function PanelSection({
 	return (
 		<section className="flex flex-col gap-2.5 border-border border-t px-5 py-4 max-md:gap-2 max-md:border-t-0 max-md:px-4 max-md:py-2.5">
 			<div className="flex items-center gap-2 max-md:px-1">
-				<h3 className="m-0 flex-1 font-medium text-subtle-foreground text-xs">{title}</h3>
+				<SectionLabel headingLevel={3} className="flex-1">
+					{title}
+				</SectionLabel>
 				{end}
 			</div>
 			{children && (

@@ -55,6 +55,7 @@ import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/ui/dialog.tsx
 import { MENU_GROUP_LABEL, MENU_ITEM } from "@/ui/dropdown-menu.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { SearchFieldFrame } from "@/ui/search-field.tsx";
+import { SectionLabel } from "@/ui/section-label.tsx";
 import { sidebarRow } from "@/ui/sidebar-row.ts";
 import { SpacedText } from "@/ui/spaced-text.tsx";
 
@@ -567,9 +568,12 @@ function SearchPanel({
 					>
 						{shown.map((group) => (
 							<Autocomplete.Group key={group.value} items={group.items}>
-								<Autocomplete.GroupLabel className={cn(MENU_GROUP_LABEL, "pt-4")}>
+								<SectionLabel
+									render={<Autocomplete.GroupLabel />}
+									className={cn(MENU_GROUP_LABEL, "pt-4")}
+								>
 									{group.value}
-								</Autocomplete.GroupLabel>
+								</SectionLabel>
 								<Autocomplete.Collection>
 									{(row: Row) => <ResultItem key={row.id} row={row} choose={choose} />}
 								</Autocomplete.Collection>

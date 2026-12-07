@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import { slideIndexAt } from "@/lib/deck.ts";
 import { SuggestionAuthor } from "@/lib/suggestion-author.ts";
 import { type PendingSuggestion, pendingSuggestions } from "@/lib/suggestions.ts";
+import { SectionLabel } from "@/ui/section-label.tsx";
 import { SettleButtons, SuggestionSentence } from "./live-editor-overlays.tsx";
 
 /**
@@ -70,14 +71,14 @@ export function FileChatSuggestions({
 			aria-label={SUGGESTIONS_HEADING}
 			className="flex max-h-48 shrink-0 flex-col border-border border-t"
 		>
-			<h3 className="m-0 flex items-center gap-1.5 px-4 pt-2 pb-1 font-medium text-muted-foreground text-xs">
+			<SectionLabel headingLevel={3} className="flex items-center gap-1.5 px-4 pt-2 pb-1">
 				<ListChecks aria-hidden size={13} className="shrink-0 text-suggestion" />
 				<span className="min-w-0 flex-1 truncate">{SUGGESTIONS_HEADING}</span>
 				{/* A list says how many it holds to assistive technology itself. */}
 				<span aria-hidden className="tabular-nums">
 					{listed.length}
 				</span>
-			</h3>
+			</SectionLabel>
 			<ul className="m-0 min-h-0 list-none divide-y divide-border overflow-y-auto px-2 pb-1">
 				{listed.map(({ suggestion, slide }) => {
 					const { name: authorName } = authorOf(suggestion.by);
