@@ -1368,6 +1368,18 @@
 	vertical-align: bottom;
 }
 
+/*
+ * The editor's marks of the caret's places beside an image, out of the
+ * line. An image on a slide is a block, so in the line the mark before one
+ * would be a blank line of its own above it, pushing it down from where a
+ * drawing of the slide places it. Out of the line the marks take no room,
+ * and the caret still stops at them. A line break is the only other thing
+ * the editor marks so, and beside one a mark takes no room either way.
+ */
+.live-deck [data-slide-body] .ProseMirror-separator {
+	position: absolute;
+}
+
 /* A table on a slide: a tinted header row, and a rule under each row. */
 :is(.live-deck, .slide-drawing) [data-slide-body] table {
 	width: 100%;
@@ -1474,15 +1486,6 @@
 	flex: 1;
 	/* Only the image takes room: the editor draws a caret's place after it as a line of its own. */
 	line-height: 0;
-}
-
-/* The editor's marks of the caret's places either side of the image, out of the image's way. */
-.live-deck
-	[data-role="image"]
-	> [data-box-content]
-	> p:only-child:has(img:not(.ProseMirror-separator))
-	> .ProseMirror-separator {
-	position: absolute;
 }
 
 :is(.live-deck, .slide-drawing)

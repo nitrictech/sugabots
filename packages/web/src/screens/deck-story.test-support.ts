@@ -101,12 +101,13 @@ export const membersAndBots = (frames: string[] = []) =>
 /** What the image slide's chart shows, as its words say it. */
 export const CHART_WORDS = "Deals at each stage, from lead to won";
 
+/** The chart alone on a line, as a box holding it holds it. */
+export const CHART_LINE = `<p><img alt="${CHART_WORDS}" data-address="${fileImageAddress(chartIds)}"></p>`;
+
 export const PIPELINE = slideHtml("image", [
 	box("title", "<h2>Pipeline by stage</h2>", { align: "bottom" }),
 	box("text", "<p>Leads doubled since July, and twice as many reach a proposal.</p>"),
-	box("image", `<p><img alt="${CHART_WORDS}" data-address="${fileImageAddress(chartIds)}"></p>`, {
-		align: "middle",
-	}),
+	box("image", CHART_LINE, { align: "middle" }),
 ]);
 
 export const PART_TWO_TITLE = box("title", "<h2>What we build next</h2>", { align: "bottom" });
