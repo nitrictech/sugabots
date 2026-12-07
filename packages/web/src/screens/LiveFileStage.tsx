@@ -490,7 +490,7 @@ function everySlideSkipped(document: Doc): boolean {
 const EVERY_SLIDE_SKIPPED = {
 	title: "Every slide is skipped",
 	description:
-		"A PDF holds the slides a deck presents. Turn off Skip when presenting on a slide to include it.",
+		"To include a slide in the PDF, open its menu and choose Unskip slide.",
 };
 
 const pdfExport = (onSave: () => void) => ({

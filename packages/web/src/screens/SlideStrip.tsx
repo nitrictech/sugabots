@@ -15,6 +15,7 @@ import {
 	ArrowDown,
 	ArrowUp,
 	Ellipsis,
+	Eye,
 	EyeOff,
 	PenLine,
 	Plus,
@@ -36,7 +37,6 @@ import { SuggestionAuthorName } from "@/lib/suggestion-author-name.ts";
 import { type PendingSuggestion, pendingSuggestions } from "@/lib/suggestions.ts";
 import {
 	DropdownMenu,
-	DropdownMenuCheckboxItem,
 	DropdownMenuContent,
 	DropdownMenuItem,
 	DropdownMenuTrigger,
@@ -394,7 +394,6 @@ function SlideMenu({
 	first: boolean;
 	last: boolean;
 	moveBlocked: string | undefined;
-	/** Whether the slide is skipped when presenting, which ticks Skip when presenting. */
 	skipped: boolean;
 	skipBlocked: string | undefined;
 	deleteBlocked: string | undefined;
@@ -421,13 +420,10 @@ function SlideMenu({
 					<ArrowDown aria-hidden />
 					Move down
 				</DropdownMenuItem>
-				<DropdownMenuCheckboxItem
-					checked={skipped}
-					disabled={!!skipBlocked}
-					onCheckedChange={onSkip}
-				>
-					Skip when presenting
-				</DropdownMenuCheckboxItem>
+				<DropdownMenuItem disabled={!!skipBlocked} onClick={() => onSkip(!skipped)}>
+					{skipped ? <Eye aria-hidden /> : <EyeOff aria-hidden />}
+					{skipped ? "Unskip slide" : "Skip slide"}
+				</DropdownMenuItem>
 				<DropdownMenuItem variant="destructive" disabled={!!deleteBlocked} onClick={onRemove}>
 					<Trash2 aria-hidden />
 					Delete slide

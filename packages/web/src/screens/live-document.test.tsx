@@ -394,14 +394,12 @@ describe("a deck being edited live", () => {
 		await waitFor(async () => expect(await skippedSaved(fileId)).toEqual([false, true, false]));
 
 		fireEvent.click(strip.getByRole("button", { name: "More for slide 2" }));
-		const skip = await screen.findByRole("menuitemcheckbox", { name: "Skip when presenting" });
-		expect(skip.getAttribute("aria-checked")).toBe("true");
-		fireEvent.click(skip);
+		fireEvent.click(await screen.findByRole("menuitem", { name: "Unskip slide" }));
 
 		await waitFor(() => expect(slideNames()[1]).toBe("Slide 2: Backup figures"));
-		expect(skip.getAttribute("aria-checked")).toBe("false");
 		await waitFor(async () => expect(await skippedSaved(fileId)).toEqual([false, false, false]));
-		fireEvent.click(skip);
+		fireEvent.click(strip.getByRole("button", { name: "More for slide 2" }));
+		fireEvent.click(await screen.findByRole("menuitem", { name: "Skip slide" }));
 		await waitFor(async () => expect(await skippedSaved(fileId)).toEqual([false, true, false]));
 	});
 
@@ -753,20 +751,17 @@ describe("the live document stage", () => {
 		const fileId = "0199a3a0-0000-7000-8000-0000000000d7";
 		openStage(fileId, { kind: "slides" });
 		const strip = within(await screen.findByRole("navigation", { name: "Slides" }));
-		/** Ticks or clears Skip when presenting in the menu of slide `number`, and closes the menu. */
-		async function toggleSkipping(number: number) {
+		async function chooseSlideAction(number: number, name: "Skip slide" | "Unskip slide") {
 			fireEvent.click(await strip.findByRole("button", { name: `More for slide ${number}` }));
-			const skip = await screen.findByRole("menuitemcheckbox", { name: "Skip when presenting" });
-			fireEvent.click(skip);
-			fireEvent.keyDown(skip, { key: "Escape" });
+			fireEvent.click(await screen.findByRole("menuitem", { name }));
 			await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 		}
 		async function savePdf() {
 			fireEvent.click(screen.getByRole("button", { name: "Export" }));
 			fireEvent.click(await screen.findByRole("menuitem", { name: /^PDF/ }));
 		}
-		await toggleSkipping(1);
-		await toggleSkipping(2);
+		await chooseSlideAction(1, "Skip slide");
+		await chooseSlideAction(2, "Skip slide");
 		await waitFor(() =>
 			expect(strip.getAllByRole("button", { name: /, skipped when presenting: / })).toHaveLength(2),
 		);
@@ -777,7 +772,7 @@ describe("the live document stage", () => {
 			expect(await screen.findByText("Every slide is skipped", { selector: "h2" })).toBeDefined();
 			expect(click).not.toHaveBeenCalled();
 
-			await toggleSkipping(2);
+			await chooseSlideAction(2, "Unskip slide");
 			await savePdf();
 
 			expect(click).toHaveBeenCalledTimes(1);
