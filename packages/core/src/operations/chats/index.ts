@@ -10,7 +10,6 @@ import { Chats } from "../../chats/chats/chats.ts";
 import { Reactions } from "../../chats/reactions/reactions.ts";
 import { Files } from "../../files/files.ts";
 import { interruptTurn } from "./interrupt-turn.ts";
-import { markNestedChatRead } from "./mark-nested-chat-read.ts";
 import { markRead } from "./mark-read.ts";
 import { openAutomationFeed } from "./open-automation-feed.ts";
 import { react } from "./react.ts";
@@ -33,7 +32,6 @@ export const chatsOperations = {
 	"chats.renameChat": renameChat,
 	"chats.setResolved": setResolved,
 	"chats.markRead": markRead,
-	"chats.markNestedChatRead": markNestedChatRead,
 	"chats.send": send,
 	"chats.uploadFile": uploadFile,
 	"chats.removeFile": removeFile,

@@ -97,6 +97,7 @@ function serveAutomation(one: BotsAutomation, others: readonly Automation[] = []
 	);
 	client.api.chats.projectChats.mockReturnValue(
 		Effect.succeed({
+			runs: [],
 			chats: [],
 			automations: [
 				{

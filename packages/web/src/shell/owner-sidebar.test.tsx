@@ -33,7 +33,7 @@ describe("a project's own sidebar", () => {
 		onWideScreen();
 		let resolvedAt: string | null = null;
 		client.api.chats.projectChats.mockImplementation(() =>
-			Effect.succeed({ chats: [listedChat({ ...chat, resolvedAt })], automations: [] }),
+			Effect.succeed({ chats: [listedChat({ ...chat, resolvedAt })], automations: [], runs: [] }),
 		);
 		client.api.chats.setResolved.mockImplementation(() => {
 			resolvedAt = "2026-09-19T08:00:00.000Z";
@@ -64,6 +64,7 @@ describe("a project's own sidebar", () => {
 		});
 		client.api.chats.projectChats.mockImplementation(() =>
 			Effect.succeed({
+				runs: [],
 				chats: [
 					listedChat(titled("Deploy", "f1"), {
 						status: { kind: "working", since: minutesAgo(20) },

@@ -525,6 +525,7 @@ export function apiAnswers({ role = "admin" }: { role?: WorkspaceRole } = {}): v
 		({ params }: { params: { projectId: string } }) => {
 			const bot = reachable.find((one) => one.defaultProjectId === params.projectId);
 			return Effect.succeed({
+				runs: [],
 				chats: bot ? [listedChat(chatWith(bot))] : [],
 				automations: [],
 			});

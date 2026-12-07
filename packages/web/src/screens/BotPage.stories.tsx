@@ -659,6 +659,7 @@ export const NamedChat = meta.story({
 			http.get(`${API}/projects/${revenue.id}/chats`, () =>
 				HttpResponse.json({
 					automations: [],
+					runs: [],
 					chats: [listedChat(storyProjectChatFor(revenue)), listedChat(pricingChat)],
 				}),
 			),
@@ -717,6 +718,7 @@ export const ChatStatuses = meta.story({
 			http.get(`${API}/projects/${revenue.id}/chats`, () =>
 				HttpResponse.json({
 					automations: [],
+					runs: [],
 					chats: [
 						{
 							...listedChat(titled("Deploy the pricing page", "e1")),

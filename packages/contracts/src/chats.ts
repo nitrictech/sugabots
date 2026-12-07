@@ -24,7 +24,6 @@ export const chatPageQuerySchema = Schema.Struct({
 	cursor: Schema.optional(pageCursor),
 	after: Schema.optional(pageCursor),
 	message: Schema.optional(uuidSchema),
-	runChat: Schema.optional(uuidSchema),
 	limit: Schema.String.check(Schema.isPattern(/^\d+$/)).pipe(
 		Schema.decodeTo(Schema.FiniteFromString),
 		Schema.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: MAX_CHAT_PAGE_LIMIT })),
@@ -232,6 +231,24 @@ const listedAutomationSchema = Schema.Struct({
 export type ListedAutomation = typeof listedAutomationSchema.Type;
 
 /**
+ * How one of a project's automation runs stands for the member, by the
+ * run's own chat: what members and bots said to each other there. The run's
+ * own work counts in its automation's feed.
+ */
+const runMarkSchema = Schema.Struct({
+	/** The run's own chat. */
+	chatId: uuidSchema,
+	/** As a listed chat counts them (see `ListedChat.unreadMessages`). */
+	unreadMessages: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+	/** A tool call in the run's chat is waiting for a decision the member may make. */
+	needsApproval: Schema.Boolean,
+	/** A message the member has not read in the run's chat mentions them. */
+	mentionsYou: Schema.Boolean,
+});
+
+export type RunMark = typeof runMarkSchema.Type;
+
+/**
  * A project's chats, resolved ones among them, the newest message
  * first, each with how it stands for the member, and its automations, by
  * name. A bot's are its default project's.
@@ -239,6 +256,11 @@ export type ListedAutomation = typeof listedAutomationSchema.Type;
 export const projectChatListSchema = Schema.Struct({
 	chats: Schema.mutable(Schema.Array(listedChatSchema)),
 	automations: Schema.mutable(Schema.Array(listedAutomationSchema)),
+	/**
+	 * Its runs with something unread, waiting on the member or mentioning
+	 * them, as the project's mark counts them; any other run is left out.
+	 */
+	runs: Schema.mutable(Schema.Array(runMarkSchema)),
 });
 
 export type ProjectChatList = typeof projectChatListSchema.Type;

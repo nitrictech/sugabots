@@ -229,6 +229,7 @@ function automationsAnswer(items: BotsAutomation[]) {
 		http.get(`${API}/projects/:projectId/chats`, ({ params }) =>
 			HttpResponse.json({
 				chats: [],
+				runs: [],
 				automations: items
 					.filter((item) => item.bot.defaultProjectId === params.projectId)
 					.map(({ automation, bot }) => ({

@@ -133,6 +133,7 @@ const outboundFailure: Run = {
 
 const chatList: ProjectChatList = {
 	chats: [],
+	runs: [],
 	automations: [
 		{
 			automation: {
@@ -202,7 +203,7 @@ function automationHandlers() {
 			HttpResponse.json(
 				params.projectId === growthDesk.defaultProjectId
 					? chatList
-					: { chats: [], automations: [] },
+					: { chats: [], automations: [], runs: [] },
 			),
 		),
 		http.get(`${API}/projects/:projectId/automations`, ({ params }) =>

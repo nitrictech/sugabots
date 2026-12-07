@@ -180,15 +180,6 @@ export interface Interface {
 	 */
 	readonly markRead: (memberId: string, chatId: string) => Effect.Effect<void>;
 	/**
-	 * Records that `memberId` has read an automation run as a nested chat, by
-	 * its own chat `nestedChatId`: that chat up to when the run began, or up
-	 * to when it ended once it has. The chat it is listed in, and what was
-	 * written in the run's chat since, stay as they were. Tells the run
-	 * chat's watchers when that moved them on. Never moves anyone back, and
-	 * does nothing for any other chat.
-	 */
-	readonly markNestedChatRead: (memberId: string, nestedChatId: string) => Effect.Effect<void>;
-	/**
 	 * Adds the member's reaction to a finished message, and announces what the
 	 * message has now. A reaction already there changes nothing and is not
 	 * announced. A new emoji past `MAX_REACTION_EMOJI_PER_MESSAGE` fails.
@@ -827,38 +818,6 @@ export const make = Effect.gen(function* () {
 						});
 						if (!newest?.at) return;
 						yield* readThrough(memberId, chatId, newest.at);
-					}),
-				),
-			),
-
-		markNestedChatRead: (memberId, nestedChatId) =>
-			operation(
-				"markNestedChatRead",
-				transaction(
-					Effect.gen(function* () {
-						// Through when a run ended, so one opened while it ran is news
-						// again once it ends, but short of a reply still being written
-						// in its chat, which counts once it is done. As text, which
-						// keeps the microseconds a `Date` would drop.
-						const [readUpTo] = yield* query((db) => {
-							const writing = alias(message, "writing_message");
-							const oldestWriting = db
-								.select({ at: sql`min(${writing.createdAt})` })
-								.from(writing)
-								.where(and(eq(writing.chatId, nestedChatId), eq(writing.status, "writing")));
-							return db
-								.select({
-									at: sql<string | null>`least(
-										coalesce(${automationRun.finishedAt}, ${automationRun.acceptedAt}),
-										(${oldestWriting}) - interval '1 microsecond'
-									)::text`,
-								})
-								.from(automationRun)
-								.where(eq(automationRun.chatId, nestedChatId))
-								.limit(1);
-						});
-						if (!readUpTo?.at) return;
-						yield* readThrough(memberId, nestedChatId, readUpTo.at);
 					}),
 				),
 			),

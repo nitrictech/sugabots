@@ -261,7 +261,7 @@ export const ChatsThatNeedYou = meta.story({
 	beforeEach({ msw }) {
 		msw.use(
 			http.get("*/projects/:projectId/chats", () =>
-				HttpResponse.json({ chats: revenueChats, automations: [] }),
+				HttpResponse.json({ chats: revenueChats, automations: [], runs: [] }),
 			),
 			...appHandlers(),
 		);

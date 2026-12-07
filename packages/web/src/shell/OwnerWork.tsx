@@ -1,4 +1,4 @@
-import type { ChatStatus, ListedChat, Participant, Run } from "@sugabots/contracts";
+import type { ChatStatus, ListedChat, Participant, Run, RunMark } from "@sugabots/contracts";
 import { cn } from "cn";
 import {
 	Check,
@@ -123,7 +123,12 @@ export function OwnerWork({
 					>
 						{(run) => (
 							<li key={run.id}>
-								<RunEntry run={run} owner={owner} selected={run.chatId === selectedChatId} />
+								<RunEntry
+									run={run}
+									mark={work.runMarks.get(run.chatId)}
+									owner={owner}
+									selected={run.chatId === selectedChatId}
+								/>
 							</li>
 						)}
 					</WorkSection>
@@ -265,6 +270,7 @@ export function useOwnerWork(owner: ResourceOwner): OwnerWorkList {
 		chatsPending: list.isPending,
 		chatsFailed: list.isError,
 		runs: runs.data ?? [],
+		runMarks: new Map(list.data?.runs.map((mark) => [mark.chatId, mark])),
 		runsPending: runs.isPending,
 		automationFailing,
 	};
@@ -277,6 +283,8 @@ type OwnerWorkList = {
 	chatsPending: boolean;
 	chatsFailed: boolean;
 	runs: Run[];
+	/** How the runs members wrote in stand for the viewer, by the run's chat; see `ProjectChatList.runs`. */
+	runMarks: ReadonlyMap<string, RunMark>;
 	runsPending: boolean;
 	automationFailing: boolean;
 };
@@ -490,13 +498,27 @@ function ResolvedEntry({
 }
 
 /**
- * One run of the automations, on one line: its automation's name, then when
- * it finished. A run still going, or one that failed or was cancelled, says
- * so in the time's place, as a chat needing you does; a done run is the usual
- * case, and its section already says these are runs. It opens the run's chat.
+ * One run of the automations, on one line: its automation's name, bold
+ * while its chat holds messages the viewer hasn't read, then when it
+ * finished. A run waiting on the viewer says Needs you in the time's place,
+ * as a chat does; one still going, or one that failed or was cancelled,
+ * says so there; a done run is the usual case, and its section already says
+ * these are runs. It opens the run's chat.
  */
-function RunEntry({ run, owner, selected }: { run: Run; owner: ResourceOwner; selected: boolean }) {
+function RunEntry({
+	run,
+	mark,
+	owner,
+	selected,
+}: {
+	run: Run;
+	mark: RunMark | undefined;
+	owner: ResourceOwner;
+	selected: boolean;
+}) {
 	const hideSidebar = useHideSidebar();
+	const unread = (mark?.unreadMessages ?? 0) > 0;
+	const needsYou = mark !== undefined && (mark.needsApproval || mark.mentionsYou);
 	const outcome = outcomeOf(run.state, run.posted);
 	const done = outcome === "posted" || outcome === "nothingToReport";
 	const at = run.finishedAt ?? run.startedAt ?? run.acceptedAt;
@@ -511,10 +533,19 @@ function RunEntry({ run, owner, selected }: { run: Run; owner: ResourceOwner; se
 				selected ? "bg-row-selected" : "hover:bg-row-hover",
 			)}
 		>
-			<span className="min-w-0 truncate text-soft-foreground text-sm leading-snug">
+			<span
+				className={cn(
+					"min-w-0 truncate text-sm leading-snug",
+					unread ? "font-semibold text-foreground" : "text-soft-foreground",
+				)}
+			>
 				{run.automationName}
 			</span>
-			{done ? (
+			{needsYou ? (
+				<span className="flex shrink-0 justify-end">
+					<NeedsYouLabel approval={mark?.needsApproval === true} />
+				</span>
+			) : done ? (
 				<time dateTime={at} className="shrink-0 text-subtle-foreground text-xs tabular-nums">
 					{formatListTime(new Date(at), new Date())}
 				</time>

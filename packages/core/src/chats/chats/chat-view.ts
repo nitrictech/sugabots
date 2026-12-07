@@ -12,6 +12,7 @@ import type {
 	ChatStatus,
 	ListedChat,
 	ProjectChatList,
+	RunMark,
 	WorkspaceApprovals,
 } from "@sugabots/contracts";
 import {
@@ -103,8 +104,9 @@ import { toAutomationFeed, toProjectChat } from "./chat.ts";
 export interface Interface {
 	/**
 	 * The chats and automations of the project `reach` is about, a bot's
-	 * default project included, as the member acting sees them: nobody, who
-	 * has read nothing, for a principal acting for no member.
+	 * default project included, and how its runs that members wrote in stand,
+	 * as the member acting sees them: nobody, who has read nothing, for a
+	 * principal acting for no member.
 	 */
 	readonly chats: <P, J>(reach: ReachesProject<P, J>) => Effect.Effect<ProjectChatList>;
 	/**
@@ -189,6 +191,7 @@ export const make = Effect.gen(function* () {
 							owned.flatMap((row) => (row.feed ? [row.feed.id] : [])),
 						),
 					);
+					const runs = yield* runMarks(memberId, approver, projectId);
 					const automations = owned.map((row) => ({
 						automation: {
 							id: row.automation.id,
@@ -202,7 +205,7 @@ export const make = Effect.gen(function* () {
 						mentionsYou: row.feed !== null && feedMentions.has(row.feed.id),
 						status: toListStatus(row),
 					}));
-					return { chats, automations };
+					return { chats, automations, runs };
 				}),
 			),
 
@@ -303,7 +306,7 @@ export const make = Effect.gen(function* () {
 				Effect.gen(function* () {
 					const chatId = reach.chat.value;
 					yield* Effect.annotateCurrentSpan("chat.id", chatId);
-					if ([page.cursor, page.after, page.message, page.runChat].filter(Boolean).length > 1) {
+					if ([page.cursor, page.after, page.message].filter(Boolean).length > 1) {
 						return yield* new InvalidCursor();
 					}
 					const token = page.cursor ?? page.after;
@@ -404,6 +407,32 @@ const listedChats = Effect.fn("ChatView.listedChats")(function* (
 		};
 	});
 	return listed.sort(byLatestMessage);
+});
+
+/**
+ * How the project's runs that members wrote in stand for `memberId`, as the
+ * project's own mark counts them: each with something unread, waiting on
+ * them, or mentioning them. The rest of a run's work counts in its feed.
+ */
+const runMarks = Effect.fn("ChatView.runMarks")(function* (
+	memberId: string,
+	approver: LoadsApproverStanding | undefined,
+	projectId: string,
+) {
+	const runChats = yield* query((db) =>
+		db
+			.select({ chatId: automationRun.chatId })
+			.from(automationRun)
+			.innerJoin(automation, eq(automation.id, automationRun.automationId))
+			.where(and(eq(automation.projectId, projectId), memberWroteIn(automationRun.chatId))),
+	);
+	const chatIds = runChats.map(({ chatId }) => chatId);
+	const marksOf = yield* chatMarks(memberId, approver, chatIds);
+	const mentioning = yield* query((db) => unreadMentionsIn(db, memberId, chatIds));
+	return chatIds.flatMap((chatId): RunMark[] => {
+		const mark = { chatId, ...marksOf(chatId), mentionsYou: mentioning.has(chatId) };
+		return mark.unreadMessages > 0 || mark.needsApproval || mark.mentionsYou ? [mark] : [];
+	});
 });
 
 /** A project's attention mark before any of its chats or automations is counted. */
@@ -1272,31 +1301,16 @@ const cursorTime = (at: SQLWrapper) =>
 type TimelineRange = { side: "before" | "through" | "after"; point: CursorPoint };
 type TimelineChat = { chatId: string; workspaceId: string };
 
-/** Finds the row a link opens, scoped to the chat the member reached. A run opens at its result if its feed holds it. */
+/** Finds the message a link opens, scoped to the chat the member reached. */
 const linkedPoint = Effect.fn("ChatView.linkedPoint")(function* (
 	db: Executor,
 	chatId: string,
-	target: { message: string } | { runChat: string },
+	messageId: string,
 ) {
-	if ("message" in target) {
-		const [point] = yield* db
-			.select({ id: message.id, at: cursorTime(message.createdAt) })
-			.from(message)
-			.where(and(eq(message.chatId, chatId), eq(message.id, target.message)));
-		return point;
-	}
 	const [point] = yield* db
-		.select({
-			id: sql<string>`coalesce(${message.id}, ${automationRun.id})`,
-			at: cursorTime(sql`coalesce(${message.createdAt}, ${automationRun.acceptedAt})`),
-		})
-		.from(automationRun)
-		.innerJoin(automationFeed, eq(automationFeed.automationId, automationRun.automationId))
-		.leftJoin(
-			message,
-			and(eq(message.runId, automationRun.id), eq(message.chatId, automationFeed.chatId)),
-		)
-		.where(and(eq(automationRun.chatId, target.runChat), eq(automationFeed.chatId, chatId)));
+		.select({ id: message.id, at: cursorTime(message.createdAt) })
+		.from(message)
+		.where(and(eq(message.chatId, chatId), eq(message.id, messageId)));
 	return point;
 });
 
@@ -1306,12 +1320,7 @@ const messagesAt = Effect.fn("ChatView.messagesAt")(function* (
 	page: ChatPageQuery,
 	cursor: CursorPoint | undefined,
 ) {
-	const target = page.message
-		? { message: page.message }
-		: page.runChat
-			? { runChat: page.runChat }
-			: undefined;
-	const point = target && (yield* linkedPoint(db, inChat.chatId, target));
+	const point = page.message && (yield* linkedPoint(db, inChat.chatId, page.message));
 	if (point) {
 		const throughLimit = Math.ceil(page.limit / 2);
 		const through = yield* readTimelineSlice(db, inChat, throughLimit, { side: "through", point });

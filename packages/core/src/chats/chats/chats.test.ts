@@ -891,7 +891,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 		if (!unjoined) throw new Error("Could not create the project");
 
 		await expect(chats.chats(unjoined.id)).rejects.toMatchObject({ _tag: "ResourceHidden" });
-		expect(await chats.chats(projectId)).toEqual({ chats: [], automations: [] });
+		expect(await chats.chats(projectId)).toEqual({ chats: [], automations: [], runs: [] });
 	});
 
 	describe("the interview a new bot starts with its creator", () => {
@@ -1819,6 +1819,28 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 			).toBe(0);
 		});
 
+		it("marks a run in the project's list with what its chat holds for the member, as the project's mark counts it", async () => {
+			const automation = await createAutomation("Daily review", "Review it.");
+			const run = await automation.run();
+			await automation.run();
+			await asMember(call, administratorId).send({
+				chatId: run.chatId,
+				retryKey: crypto.randomUUID(),
+				message: "@chat-editor can you check this run?",
+			});
+
+			expect((await chats.chats(botProjectId)).runs).toEqual([
+				{ chatId: run.chatId, unreadMessages: 1, needsApproval: false, mentionsYou: true },
+			]);
+			expect((await chats.attentionMarks(workspaceId)).projects[botProjectId]?.unreadMessages).toBe(
+				1,
+			);
+
+			await chats.markRead(run.chatId);
+
+			expect((await chats.chats(botProjectId)).runs).toEqual([]);
+		});
+
 		it("counts an automation run's result that mentions the member only once it is posted", async () => {
 			const created = await automations.create(
 				{ projectId: botProjectId },
@@ -1869,14 +1891,6 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 			await runPosts(posted, "All green overnight.");
 			const feed = (await chats.chats(botProjectId)).automations[0]?.chat;
 			if (!feed) throw new Error("Expected an automation feed");
-			const linked = await chats.messages(feed.id, { runChat: posted.chatId, limit: 1 });
-			expect(linked.items).toEqual([
-				expect.objectContaining({
-					kind: "message",
-					message: expect.objectContaining({ content: "All green overnight." }),
-				}),
-			]);
-
 			// The result's time is the database's, so the two may come in either order.
 			const items = (await chats.messages(feed.id)).items;
 			expect(items).toHaveLength(2);
@@ -1900,105 +1914,6 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 					},
 				]),
 			);
-		});
-
-		it("makes a run opened while it ran news again once it posts its result", async () => {
-			const created = await automations.create(
-				{ projectId: botProjectId },
-				{ name: "Overnight review", instructions: "Review it.", triggers: [{ kind: "webhook" }] },
-			);
-			const run = await runByHand({
-				projectId: botProjectId,
-				automationId: created.automation.id,
-				requestId: crypto.randomUUID(),
-			});
-			await chats.markNestedChatRead(run.chatId);
-
-			await runPosts(run, "@chat-editor the deploy needs your sign-off.");
-
-			expect(await unreadForYou()).toBe(1);
-		});
-
-		it("leaves a reply to a member still being written in a run's chat unread when an older client reads the run", async () => {
-			const created = await automations.create(
-				{ projectId: botProjectId },
-				{ name: "Overnight review", instructions: "Review it.", triggers: [{ kind: "webhook" }] },
-			);
-			const run = await runByHand({
-				projectId: botProjectId,
-				automationId: created.automation.id,
-				requestId: crypto.randomUUID(),
-			});
-			const question = await asMember(call, administratorId).send({
-				chatId: run.chatId,
-				retryKey: crypto.randomUUID(),
-				message: "Did the deploy pass?",
-			});
-			const [answering] = await onDatabase((db) =>
-				db
-					.insert(turn)
-					.values({
-						chatId: run.chatId,
-						botId,
-						triggerMessageId: question.id,
-						status: "running",
-						model: "test/model",
-						startedAt: new Date(),
-						...askerColumns({ chatId: run.chatId, botId, triggerMessageId: question.id }),
-					})
-					.returning({ id: turn.id }),
-			);
-			if (!answering) throw new Error("fixture");
-			const [writing] = await onDatabase((db) =>
-				db
-					.insert(message)
-					.values({
-						chatId: run.chatId,
-						authorBotId: botId,
-						turnId: answering.id,
-						status: "writing",
-						parts: [],
-						content: "",
-					})
-					.returning(),
-			);
-			if (!writing) throw new Error("fixture");
-			await runPosts(run, "All green.");
-			const unreadInProject = async () =>
-				(await chats.attentionMarks(workspaceId)).projects[botProjectId]?.unreadMessages ?? 0;
-
-			await chats.markNestedChatRead(run.chatId);
-			const unreadWhileWriting = await unreadInProject();
-			const reply = "The deploy passed.";
-			await onDatabase((db) =>
-				db
-					.update(message)
-					.set({ status: "complete", parts: [{ type: "text", text: reply }], content: reply })
-					.where(eq(message.id, writing.id)),
-			);
-
-			expect(await unreadInProject()).toBe(unreadWhileWriting + 1);
-		});
-
-		it("reads only the automation run opened, leaving the automation's other runs unread", async () => {
-			const automation = await createAutomation("Overnight review", "Review it.");
-
-			const earlier = await automation.run();
-			const opened = await automation.run();
-			const later = await automation.run();
-			for (const run of [earlier, opened, later]) await runPosts(run, "@chat-editor all green.");
-
-			await chats.markNestedChatRead(opened.chatId);
-
-			expect(await unreadForYou()).toBe(2);
-		});
-
-		it("refuses a chat that is not an automation run", async () => {
-			const current = await aChat();
-
-			await expect(chats.markNestedChatRead(current.id)).rejects.toMatchObject({
-				_tag: "ResourceHidden",
-			});
 		});
 
 		it("counts an automation run read with the automation's feed it is listed in", async () => {

@@ -118,7 +118,7 @@ it("opens a chat with the sidebar already put away when its chats take longer to
 	const sidebar = screen.queryByRole("navigation", { name: "Sidebar" });
 	if (sidebar) expect(sidebar.closest("[inert]")).not.toBeNull();
 
-	held.answer(Effect.succeed({ chats: [], automations: [] }));
+	held.answer(Effect.succeed({ chats: [], automations: [], runs: [] }));
 	await screen.findByRole("button", { name: "Show sidebar" });
 	const room = document.querySelector('nav[aria-label="Sidebar"]')?.closest<HTMLElement>("[inert]");
 	expect(room?.style.width).toBe("0px");

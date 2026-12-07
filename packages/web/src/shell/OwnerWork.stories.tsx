@@ -59,6 +59,7 @@ export const Sorted = meta.story({
 						listedChat(resolvedChat),
 					],
 					automations: [],
+					runs: [],
 				}),
 			),
 			...appHandlers(),
@@ -103,15 +104,36 @@ function runOf(id: string, state: Run["state"], posted: boolean, at: string): Ru
 /**
  * Runs lists each run on one line under its automation's name: a run that
  * succeeded shows only when, and one still running or that failed says so in
- * its time's place.
+ * its time's place. A run whose chat mentions the viewer says Needs you
+ * there instead, and one holding messages they haven't read is bold.
  */
 export const Runs = meta.story({
 	beforeEach({ msw }) {
 		msw.use(
-			http.get(chatsOfGrowthDesk, () => HttpResponse.json({ chats: [], automations: [] })),
+			http.get(chatsOfGrowthDesk, () =>
+				HttpResponse.json({
+					chats: [],
+					automations: [],
+					runs: [
+						{
+							chatId: runOf("05", "completed", true, "").chatId,
+							unreadMessages: 1,
+							needsApproval: false,
+							mentionsYou: true,
+						},
+						{
+							chatId: runOf("03", "completed", true, "").chatId,
+							unreadMessages: 2,
+							needsApproval: false,
+							mentionsYou: false,
+						},
+					],
+				}),
+			),
 			http.get(`${API}/projects/${growthDesk.defaultProjectId}/runs`, () =>
 				HttpResponse.json({
 					items: [
+						runOf("05", "completed", true, "2026-09-18T09:00:00.000Z"),
 						runOf("01", "running", false, "2026-09-18T08:00:00.000Z"),
 						runOf("02", "failed", false, "2026-09-18T07:00:00.000Z"),
 						runOf("03", "completed", true, "2026-09-18T06:00:00.000Z"),
@@ -125,6 +147,7 @@ export const Runs = meta.story({
 	},
 	play: async ({ canvas }) => {
 		const row = async (id: string) => canvas.findByRole("link", { name: new RegExp(`^Run ${id}`) });
+		await expect(await row("05")).toHaveTextContent(/Needs you to reply$/);
 		await expect(await row("01")).toHaveTextContent(/Running$/);
 		await expect(await row("02")).toHaveTextContent(/Failed$/);
 		for (const succeeded of ["03", "04"]) {
@@ -139,7 +162,9 @@ export const Runs = meta.story({
 export const NoChatsYet = meta.story({
 	beforeEach({ msw }) {
 		msw.use(
-			http.get(chatsOfGrowthDesk, () => HttpResponse.json({ chats: [], automations: [] })),
+			http.get(chatsOfGrowthDesk, () =>
+				HttpResponse.json({ chats: [], automations: [], runs: [] }),
+			),
 			...appHandlers(),
 		);
 	},

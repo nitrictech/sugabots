@@ -136,7 +136,7 @@ const chats: Record<string, ChatDetails> = {
 beforeEach(() => {
 	apiAnswers();
 	client.api.chats.projectChats.mockReturnValue(
-		Effect.succeed({ chats: [listedChat(chat)], automations: [] }),
+		Effect.succeed({ chats: [listedChat(chat)], automations: [], runs: [] }),
 	);
 	client.api.chats.get.mockImplementation(({ params }: { params: { chatId: string } }) =>
 		Effect.succeed(chats[params.chatId]),
@@ -713,24 +713,10 @@ function serveFeed(...pages: (ChatMessageItem | Message)[][]) {
 	);
 	const usual = client.api.chats.messages.getMockImplementation();
 	client.api.chats.messages.mockImplementation(
-		(request: {
-			params: { chatId: string };
-			query?: { cursor?: string; after?: string; runChat?: string };
-		}) => {
+		(request: { params: { chatId: string }; query?: { cursor?: string; after?: string } }) => {
 			if (request.params.chatId !== feedId) return usual?.(request);
-			const { cursor, after, runChat } = request.query ?? {};
-			const index = runChat
-				? Math.max(
-						0,
-						items.findIndex((page) =>
-							page.some((item) =>
-								item.kind === "run"
-									? item.chatId === runChat
-									: item.kind === "message" && item.message.automationResultOf?.chatId === runChat,
-							),
-						),
-					)
-				: Number(cursor ?? after ?? 0);
+			const { cursor, after } = request.query ?? {};
+			const index = Number(cursor ?? after ?? 0);
 			return Effect.succeed({
 				items: items[index] ?? [],
 				nextCursor: index + 1 < items.length ? String(index + 1) : null,

@@ -175,16 +175,6 @@ export interface Interface {
 		isMember: IsMember<P>,
 		reach: ReachesChat<P, C>,
 	) => Effect.Effect<void, ResourceHidden>;
-	/**
-	 * Records that the member has read one automation run, opened as a page of
-	 * its own, by its own chat, which `reach` is about, leaving the chat it is
-	 * listed in, and what was written in the run's chat since it began,
-	 * unread. Other chats are hidden from this.
-	 */
-	readonly markNestedChatRead: <P, C>(
-		isMember: IsMember<P>,
-		reach: ReachesChat<P, C>,
-	) => Effect.Effect<void, ResourceHidden>;
 }
 
 export class Service extends Context.Service<Service, Interface>()("@sugabots/core/Chats") {
@@ -528,16 +518,6 @@ export const make = Effect.gen(function* () {
 				transaction(
 					Effect.flatMap(reachedChatOfKind(reach, OPENABLE_CHAT_KINDS), (chat) =>
 						chats.markRead(isMember.member, chat.id),
-					),
-				),
-			),
-
-		markNestedChatRead: (isMember, reach) =>
-			operation(
-				"markNestedChatRead",
-				transaction(
-					Effect.flatMap(reachedChatOfKind(reach, ["run"]), (chat) =>
-						chats.markNestedChatRead(isMember.member, chat.id),
 					),
 				),
 			),
