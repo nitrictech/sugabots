@@ -400,6 +400,32 @@ describe("a deck's PowerPoint file", () => {
 		expect(textOf(await partOf(file, "ppt/notesSlides/notesSlide2.xml"))).not.toContain("Welcome");
 	});
 
+	it("keeps a slide skipped when presenting, with its notes, hidden as PowerPoint hides one, even when every slide is", async () => {
+		const { file } = await powerPointFile(
+			[
+				slideHtml([boxHtml("<p>Opening</p>")]),
+				slideHtml([boxHtml("<p>Backup figures</p>")], {
+					skipped: true,
+					notes: "<p>Only if asked.</p>",
+				}),
+			].join(""),
+		);
+		const { file: allHidden } = await powerPointFile(
+			slideHtml([boxHtml("<p>Draft</p>")], { skipped: true }),
+		);
+
+		const slides = await slidesOf(file);
+		expect(slides.map((xml) => /<p:sld\b[^>]*>/.exec(xml)?.[0].includes(' show="0"'))).toEqual([
+			false,
+			true,
+		]);
+		expect(textOf(slides[1] ?? "")).toContain("Backup figures");
+		expect(textOf(await partOf(file, "ppt/notesSlides/notesSlide2.xml"))).toContain(
+			"Only if asked.",
+		);
+		expect(await slideXml(allHidden, 1)).toMatch(/<p:sld\b[^>]* show="0"/);
+	});
+
 	it("stacks what PowerPoint's text can't hold, as a table, apart from the text around it in its box", async () => {
 		const { file } = await powerPointFile(
 			slideHtml(

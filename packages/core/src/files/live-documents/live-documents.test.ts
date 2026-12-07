@@ -91,6 +91,9 @@ const slideOf = (layout: string, ...boxes: [role: string, content: string][]) =>
 		.map(([role, content]) => `<div data-slide-box data-role="${role}">${content}</div>`)
 		.join("")}</div></section>`;
 
+const skippedSlide = (slide: string) =>
+	slide.replace("<section data-slide", "<section data-slide data-skipped");
+
 /** A deck of a title slide and a slide of goals. */
 const LAUNCH_REVIEW = deckOf(
 	slideOf("title", ["title", "<h1>Launch review</h1>"]),
@@ -100,6 +103,25 @@ const LAUNCH_REVIEW = deckOf(
 		["body", "<ul><li><p>Ship on Friday</p></li></ul>"],
 	),
 );
+
+/**
+ * What each slide of the PowerPoint file `file` says of showing it,
+ * PowerPoint's `show`, in the order of its slides: `"0"` for one PowerPoint
+ * hides, and `undefined` for one that says nothing, which it shows.
+ */
+async function shownSettingsOfSlides(file: Uint8Array): Promise<(string | undefined)[]> {
+	const zip = await JSZip.loadAsync(file);
+	const numberOf = (name: string) => Number(/(\d+)\.xml$/.exec(name)?.[1]);
+	const slides = Object.keys(zip.files)
+		.filter((name) => /^ppt\/slides\/slide\d+\.xml$/.test(name))
+		.sort((one, other) => numberOf(one) - numberOf(other));
+	return Promise.all(
+		slides.map(async (name) => {
+			const xml = (await zip.file(name)?.async("string")) ?? "";
+			return /<p:sld\b[^>]*?\sshow="([^"]*)"/.exec(xml)?.[1];
+		}),
+	);
+}
 
 /** Six slides, each with every box its layout places, empty or not. */
 const SIX_SLIDES = deckOf(
@@ -2029,7 +2051,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			kim.destroy();
 		});
 
-		it("refuses a deck whose tables would be too large for a PowerPoint file, naming the table that takes them past, and saves the next deck", async () => {
+		it("counts tables on skipped slides toward the PowerPoint limit, names the table that exceeds it, and saves the next deck", async () => {
 			/** `rows` rows by 1,001 columns: a cell merged across 1,000 columns and a total, then rows of one cell. */
 			const wideTable = (rows: number) =>
 				`<table><tr><td colspan="1000"><p>Q</p></td><td><p>Total</p></td></tr>${"<tr><td><p>North</p></td></tr>".repeat(rows - 1)}</table>`;
@@ -2040,7 +2062,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			// A PowerPoint file holds a table as rows by its widest row's columns, and writes at most 20,000 such cells.
 			const refusals = [
 				{
-					deck: deckOf(title, salesSlide(wideTable(20))),
+					deck: deckOf(title, skippedSlide(salesSlide(wideTable(20)))),
 					slide: 2,
 					table: 1,
 					rows: 20,
@@ -2080,6 +2102,40 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 				?.async("string");
 			expect(slide).toContain('gridSpan="2"');
 			expect(slide).toContain("North");
+		});
+
+		it("leaves a slide skipped when presenting out of the deck's PDF but keeps it hidden in its PowerPoint file, and makes no PDF when every slide is skipped", async () => {
+			const backup = skippedSlide(slideOf("section", ["title", "<h2>Backup figures</h2>"]));
+			const closing = slideOf("section", ["title", "<h2>Thank you</h2>"]);
+			const made = await seedDeck(deckOf(LAUNCH_REVIEW, backup, closing));
+			const lee = await signedIn(viewerId);
+
+			const pdf = await registry.call(lee, "files.downloadPdf", { fileId: made.id });
+			const powerPoint = await registry.call(lee, "files.downloadPowerPoint", { fileId: made.id });
+
+			const { text } = await extractText(await getDocumentProxy(pdf.bytes.slice()));
+			expect(text.map((page) => page.replace(/\s+/g, " ").trim())).toEqual([
+				"Launch review",
+				"Goals Ship on Friday",
+				"Thank you",
+			]);
+			expect(await shownSettingsOfSlides(powerPoint.bytes)).toEqual([
+				undefined,
+				undefined,
+				"0",
+				undefined,
+			]);
+
+			const allSkipped = await seedDeck(
+				skippedSlide(slideOf("title", ["title", "<h1>Draft</h1>"])),
+			);
+			await expect(
+				registry.call(lee, "files.downloadPdf", { fileId: allSkipped.id }),
+			).rejects.toMatchObject({ _tag: "EverySlideSkipped" });
+			const hiddenOnly = await registry.call(lee, "files.downloadPowerPoint", {
+				fileId: allSkipped.id,
+			});
+			expect(await shownSettingsOfSlides(hiddenOnly.bytes)).toEqual(["0"]);
 		});
 
 		it("hides downloads for unsupported file kinds", async () => {

@@ -10,6 +10,7 @@ import {
 	readDeckHtml,
 } from "./deck-html.ts";
 import { NODE_SUGGESTION } from "./live-document.ts";
+import { isSkipped } from "./live-slides.ts";
 
 /** Reads HTML as the API does, with linkedom. */
 const reader: HtmlReader = new DOMParser();
@@ -302,6 +303,27 @@ describe("a deck's HTML", () => {
 		expect(deckFromHtml(html, reader).toJSON()).toEqual(deck.toJSON());
 		const imported = html.replaceAll("<a ", '<a class="from-another-page" ');
 		expect(htmlOfDeck(deckFromHtml(imported, reader))).toBe(html);
+	});
+
+	it("keeps which slides are skipped when presenting, and skips none a deck says nothing of", () => {
+		const deck = deckFromHtml(
+			[
+				`<section data-slide><div data-slide-box><p>Opening</p></div></section>`,
+				`<section data-slide data-skipped><div data-slide-box><p>Backup figures</p></div></section>`,
+				// As a bot writing it by hand may say a slide isn't skipped.
+				`<section data-slide data-skipped="false"><div data-slide-box><p>Close</p></div></section>`,
+			].join(""),
+			reader,
+		);
+
+		expect(deck.children.map(isSkipped)).toEqual([false, true, false]);
+		const html = htmlOfDeck(deck);
+		expect(html.match(/<section\b[^>]*>/g)).toEqual([
+			"<section data-slide>",
+			"<section data-slide data-skipped>",
+			"<section data-slide>",
+		]);
+		expect(deckFromHtml(html, reader).toJSON()).toEqual(deck.toJSON());
 	});
 
 	it.each(CASES)("reads $name as what it says, losing none of it", ({ html, writtenBack }) => {

@@ -6,15 +6,26 @@ import {
 	SUGGESTED_MODIFICATION,
 	suggestionBy,
 } from "@sugabots/contracts/live-document";
+import { isSkipped } from "@sugabots/contracts/live-slides";
 import type { SlideLayout } from "@sugabots/contracts/slide-layouts";
 import type { DOMSerializer, Node } from "@tiptap/pm/model";
 import { type Editor, useEditorState } from "@tiptap/react";
 import { cn } from "cn";
-import { ArrowDown, ArrowUp, Ellipsis, PenLine, Plus, Sparkles, Trash2 } from "lucide-react";
+import {
+	ArrowDown,
+	ArrowUp,
+	Ellipsis,
+	EyeOff,
+	PenLine,
+	Plus,
+	Sparkles,
+	Trash2,
+} from "lucide-react";
 import { type ReactNode, type Ref, useContext, useEffect, useId, useMemo, useRef } from "react";
 import {
 	boxesOf,
 	proposedChangeOf,
+	skipBlocked,
 	slideActionBlocked,
 	slideIndexAt,
 	whereFollowedSlideIs,
@@ -25,6 +36,7 @@ import { SuggestionAuthorName } from "@/lib/suggestion-author-name.ts";
 import { type PendingSuggestion, pendingSuggestions } from "@/lib/suggestions.ts";
 import {
 	DropdownMenu,
+	DropdownMenuCheckboxItem,
 	DropdownMenuContent,
 	DropdownMenuItem,
 	DropdownMenuTrigger,
@@ -38,9 +50,10 @@ import { SlideDrawing } from "./slide-drawing.tsx";
 /**
  * A deck's slides in order, each drawn small from the deck as it is now, with
  * the one on the stage ringed: a column beside the stage, or a row under it
- * on a phone. Each says who else is on it, and whether a suggestion waits in
- * it, and has a menu to move it or delete it. In the column a slide can also
- * be dragged to a new place; on a phone the menu is the way. A new slide is
+ * on a phone. Each says who else is on it, whether a suggestion waits in it,
+ * and whether it is skipped when presenting, and has a menu to move it, skip
+ * it or present it again, or delete it. In the column a slide can also be
+ * dragged to a new place; on a phone the menu is the way. A new slide is
  * added after the one on the stage.
  */
 export function SlideStrip({
@@ -52,6 +65,7 @@ export function SlideStrip({
 	onSelect,
 	onAdd,
 	onMove,
+	onSkip,
 	onRemove,
 }: {
 	editor: Editor;
@@ -65,6 +79,8 @@ export function SlideStrip({
 	onAdd: (layout: SlideLayout) => void;
 	/** Moves the slide at `from` to stand at `to`. */
 	onMove: (from: number, to: number) => void;
+	/** Skips the slide at `index` when presenting, or presents it again. */
+	onSkip: (index: number, skipped: boolean) => void;
 	onRemove: (index: number) => void;
 }) {
 	const state = useEditorState({
@@ -128,8 +144,11 @@ export function SlideStrip({
 							first={index === 0}
 							last={index === slides.length - 1}
 							moveBlocked={moveBlocked}
+							skipped={isSkipped(node)}
+							skipBlocked={skipBlocked(node)}
 							deleteBlocked={slideActionBlocked(state, node, "delete")}
 							onMove={(by) => actOnSlide(followed, (from) => onMove(from, from + by))}
+							onSkip={(skipped) => actOnSlide(followed, (index) => onSkip(index, skipped))}
 							onRemove={() => actOnSlide(followed, onRemove)}
 						/>
 					);
@@ -208,6 +227,7 @@ function Thumbnail({
 	menu: ReactNode;
 }) {
 	const proposed = proposedChangeOf(slide);
+	const skipped = isSkipped(slide);
 	const suggestion = useMemo(() => firstSuggestionOn(slide), [slide]);
 	const authorName = useContext(SuggestionAuthorName);
 	const frame = useRef<HTMLDivElement>(null);
@@ -246,13 +266,26 @@ function Thumbnail({
 					proposed === "removing" && "opacity-50",
 				)}
 			>
-				<SlideDrawing slide={slide} serializer={serializer} inert className="rounded-md" />
+				<SlideDrawing
+					slide={slide}
+					serializer={serializer}
+					inert
+					className={cn("rounded-md", skipped && "opacity-40")}
+				/>
+				{skipped && (
+					<span
+						aria-hidden
+						className="pointer-events-none absolute top-1 left-1 grid size-4 place-items-center rounded-full bg-panel text-soft-foreground ring-1 ring-border-strong"
+					>
+						<EyeOff size={10} />
+					</span>
+				)}
 				{/* biome-ignore lint/a11y/useSemanticElements: Firefox starts a drag on a <button> only from its text, and this one, with none, covers the whole thumbnail. */}
 				<div
 					ref={cover}
 					role="button"
 					tabIndex={0}
-					aria-label={`Slide ${number}${PROPOSED_WORDS[proposed ?? "none"]}: ${titleOf(slide)}`}
+					aria-label={`Slide ${number}${PROPOSED_WORDS[proposed ?? "none"]}${skipped ? SKIPPED_WORDS : ""}: ${titleOf(slide)}`}
 					aria-current={current ? "true" : undefined}
 					onClick={() => onSelect(index)}
 					onKeyDown={(event) => {
@@ -313,6 +346,8 @@ const SUGGESTION_NAMES = {
 
 const PROPOSED_WORDS = { adding: ", proposed", removing: ", proposed for removal", none: "" };
 
+const SKIPPED_WORDS = ", skipped when presenting";
+
 const THUMBNAIL_FACE_PX = 14;
 
 /**
@@ -342,26 +377,33 @@ function firstWordsIn(node: Node): string {
 	return words;
 }
 
-/** Moving a slide in the deck, or deleting it, from a ⋯ on its thumbnail. */
+/** Moving a slide in the deck, skipping it when presenting, or deleting it, from a ⋯ on its thumbnail. */
 function SlideMenu({
 	number,
 	first,
 	last,
 	moveBlocked,
+	skipped,
+	skipBlocked,
 	deleteBlocked,
 	onMove,
+	onSkip,
 	onRemove,
 }: {
 	number: number;
 	first: boolean;
 	last: boolean;
 	moveBlocked: string | undefined;
+	/** Whether the slide is skipped when presenting, which ticks Skip when presenting. */
+	skipped: boolean;
+	skipBlocked: string | undefined;
 	deleteBlocked: string | undefined;
 	onMove: (by: -1 | 1) => void;
+	onSkip: (skipped: boolean) => void;
 	onRemove: () => void;
 }) {
 	const hint = useId();
-	const reasons = [...new Set([moveBlocked, deleteBlocked])].filter(Boolean).join(" ");
+	const reasons = [...new Set([moveBlocked, skipBlocked, deleteBlocked])].filter(Boolean).join(" ");
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger
@@ -379,6 +421,13 @@ function SlideMenu({
 					<ArrowDown aria-hidden />
 					Move down
 				</DropdownMenuItem>
+				<DropdownMenuCheckboxItem
+					checked={skipped}
+					disabled={!!skipBlocked}
+					onCheckedChange={onSkip}
+				>
+					Skip when presenting
+				</DropdownMenuCheckboxItem>
 				<DropdownMenuItem variant="destructive" disabled={!!deleteBlocked} onClick={onRemove}>
 					<Trash2 aria-hidden />
 					Delete slide

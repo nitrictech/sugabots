@@ -129,6 +129,6 @@ describe("LIVE_DOCUMENT_SCHEMA", () => {
 		expect(
 			{ [LIVE_DOCUMENT_SCHEMA]: await fingerprint() },
 			"A live document's nodes or marks, or the shape of a value it stores, changed. Raise LIVE_DOCUMENT_SCHEMA in live-document.ts, so tabs built for the old schema can't join and delete or misread what they can't hold, then record the new number with this fingerprint here.",
-		).toEqual({ 1: "1606e8922ca4320a" });
+		).toEqual({ 2: "159f893f8884f47d" });
 	});
 });

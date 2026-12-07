@@ -43,6 +43,10 @@ export const slideHtml = (layout: string, boxes: string[], notes?: string) =>
 		notes ? `<aside data-speaker-notes><p>${notes}</p></aside>` : ""
 	}</section>`;
 
+/** `slide`, a slide's HTML, skipped when presenting. */
+export const skipped = (slide: string) =>
+	slide.replace("<section data-slide", "<section data-slide data-skipped");
+
 /**
  * A box for `role` holding `html`, where its layout places it unless `style`
  * says where, its blocks at the edge `align` says.

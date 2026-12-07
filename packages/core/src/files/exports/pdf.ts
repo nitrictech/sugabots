@@ -1,7 +1,7 @@
 import type { FileImageType, WrittenFile } from "@sugabots/contracts";
 import type { FileImageIds } from "@sugabots/contracts/http";
 import { liveDocumentKind } from "@sugabots/contracts/live-document-text";
-import { backgroundOf } from "@sugabots/contracts/live-slides";
+import { backgroundOf, presentedDeckOf } from "@sugabots/contracts/live-slides";
 import { SLIDE_HEIGHT, SLIDE_WIDTH } from "@sugabots/contracts/slide-geometry";
 import type { Node } from "@tiptap/pm/model";
 import { DateTime, Effect } from "effect";
@@ -24,8 +24,11 @@ import { arrangedSlide, type Box, type Measure, type Pen, type Size } from "./sl
 /**
  * Exports the current live content as a PDF titled after the file.
  * A document flows over portrait pages with its kept images. A GIF or WebP
- * is printed as its first frame. A deck has a page for each slide, 16:9
- * and edge to edge, on its background, or white. Each box is drawn at its
+ * is printed as its first frame. A deck has a page for each slide it
+ * presents, a slide skipped when presenting left out with all on it
+ * (`presentedDeckOf`), 16:9 and edge to edge, on its background, or white;
+ * one that presents none has no PDF, and dies, as its download refuses it
+ * before it is drawn (`FileDownloads.pdf`). Each box is drawn at its
  * frame, in the order the slide holds them, turned as it is turned: its fill,
  * its outline and its shape's path, then what it holds, within its padding and
  * where its vertical alignment sits it (`slide-layout.ts`). Its text is real
@@ -61,8 +64,10 @@ export const pdfFileOf = <E, R>(
 	) => Effect.Effect<FileDownloads.Image | undefined, E, R>,
 ): Effect.Effect<Uint8Array, E, R> =>
 	Effect.gen(function* () {
-		const own = ownImagesIn(content, { fileId: file.id });
 		const kind = liveDocumentKind(content);
+		const drawn = kind === "slides" ? presentedDeckOf(content) : content;
+		if (!drawn) return yield* Effect.die(new Error("A deck that presents no slide has no PDF"));
+		const own = ownImagesIn(drawn, { fileId: file.id });
 		const found = yield* Effect.forEach(own, ([address, ids]) =>
 			Effect.map(
 				imageOf(ids, kind === "slides" ? NATIVE_PDF_IMAGE_TYPES : undefined),
@@ -73,7 +78,7 @@ export const pdfFileOf = <E, R>(
 			found.flatMap(([address, image]) => (image ? [[address, image] as const] : [])),
 		);
 		const createdAt = DateTime.toDateUtc(yield* DateTime.now);
-		return yield* Effect.promise(() => pdfOf(fonts, file.title, content, kept, createdAt));
+		return yield* Effect.promise(() => pdfOf(fonts, file.title, drawn, kept, createdAt));
 	});
 
 /**

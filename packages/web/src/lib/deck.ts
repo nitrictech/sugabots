@@ -11,6 +11,7 @@ import {
 	bodyOf,
 	boxAttributesOf,
 	FIRST_BOX_IN_SLIDE,
+	isSkipped,
 	laidOutAnew,
 	layoutOf,
 	newBox,
@@ -356,6 +357,36 @@ function changedAttributes(before: Node, after: Node): Partial<BoxAttributes> {
 		),
 	) as Partial<BoxAttributes>;
 }
+
+/**
+ * Why a member can't skip `slide` when presenting, or present it again, now:
+ * a suggestion waits to do one or the other, and rejecting it would put back
+ * what it replaced, undoing a change made in the meantime.
+ */
+export function skipBlocked(slide: Node): string | undefined {
+	return suggestedAttributesOf(slide).has(SKIPPED)
+		? "Accept or undo the suggestion on this slide to change whether it's skipped."
+		: undefined;
+}
+
+/**
+ * Skips the slide at `index` when the deck is presented, or presents it again
+ * (`isSkipped`), as one change, which one undo takes back. While the member
+ * is suggesting it is a suggestion, as a change of layout is. `undefined`
+ * when the slide is so already, or `skipBlocked` says why it can't change.
+ */
+export function setSlideSkipped(
+	state: EditorState,
+	index: SlideIndex,
+	skipped: boolean,
+): Transaction | undefined {
+	const slide = slidesOf(state.doc)[index];
+	if (!slide || isSkipped(slide.node) === skipped || skipBlocked(slide.node)) return undefined;
+	return asOneSuggestion(state.tr.setNodeAttribute(slide.pos, SKIPPED, skipped));
+}
+
+/** The attribute of a slide that says whether it is skipped (`isSkipped`). */
+const SKIPPED = "skipped";
 
 /** Returns the reason a member can't move or delete `slide` in `state`, if any. */
 export function slideActionBlocked(

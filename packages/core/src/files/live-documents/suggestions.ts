@@ -574,9 +574,12 @@ const BOX_DESIGN: Readonly<Record<keyof BoxAttributes, true>> = {
 /** The attributes of a paragraph or heading that say how a deck's text looks (see `slide-text-style.ts`). */
 const LINE_DESIGN: ReadonlySet<string> = new Set(["textAlign", "lineHeight"]);
 
-/** The attributes of each kind of node that say how a deck looks, by the node's name. */
+/**
+ * The attributes of each kind of node that say how a deck looks, by the
+ * node's name, with whether a slide is skipped when the deck is presented.
+ */
 const DESIGN_ATTRIBUTES: Readonly<Record<string, ReadonlySet<string>>> = {
-	[SLIDE]: new Set(["layout", "background"]),
+	[SLIDE]: new Set(["layout", "background", "skipped"]),
 	[SLIDE_BOX]: new Set(Object.keys(BOX_DESIGN)),
 	paragraph: LINE_DESIGN,
 	heading: LINE_DESIGN,
@@ -584,8 +587,8 @@ const DESIGN_ATTRIBUTES: Readonly<Record<string, ReadonlySet<string>>> = {
 
 /**
  * Whether `name` is an attribute of `node` that says how a deck looks: a
- * slide's layout and background, any of a box's (see `BoxAttributes`), and a
- * line's alignment and line height. A change to one is a change of the node
+ * slide's layout, background and whether it is skipped, any of a box's (see
+ * `BoxAttributes`), and a line's alignment and line height. A change to one is a change of the node
  * where it is; a change to any other attribute, as a heading's level, or one
  * this list doesn't know, replaces the node.
  */
