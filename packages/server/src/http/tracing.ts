@@ -1,7 +1,7 @@
 import { API_BASE_PATH } from "@sugabots/contracts/http";
 import { Layer } from "effect";
-import { FindMyWay, HttpMiddleware, type HttpServerRequest } from "effect/unstable/http";
-import { HttpApi } from "effect/unstable/httpapi";
+import { FindMyWay, HttpMiddleware, type HttpServerRequest } from "effect/http";
+import { HttpApi } from "effect/http-api";
 import { ServerApi } from "./api.ts";
 
 /**

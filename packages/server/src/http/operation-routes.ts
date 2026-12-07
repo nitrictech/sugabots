@@ -9,7 +9,7 @@ import {
 	operationContracts,
 } from "@sugabots/contracts/operations";
 import { Effect, Layer, Schema } from "effect";
-import { HttpApiBuilder, type HttpApiGroup } from "effect/unstable/httpapi";
+import { HttpApiBuilder, type HttpApiGroup } from "effect/http-api";
 import { operationCaller } from "../auth/middleware.ts";
 import { ServerApi } from "./api.ts";
 import { answerAsHttp } from "./errors.ts";

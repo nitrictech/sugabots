@@ -6,7 +6,7 @@
 import { uuidSchema } from "@sugabots/contracts/uuid";
 import { Activities } from "@sugabots/workflow/activities";
 import { Context, Effect, Schema } from "effect";
-import { Workflow } from "effect/unstable/workflow";
+import { Workflow } from "effect/workflow";
 import { Tier } from "../../tiers.ts";
 import { Lanes } from "../../workflows/lanes.ts";
 

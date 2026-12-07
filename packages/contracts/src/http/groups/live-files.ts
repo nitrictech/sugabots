@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/unstable/httpapi";
+import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 import { FILE_IMAGE_PATH, fileImageTypeSchema } from "../../files.ts";
 import { uuidOrStringSchema } from "../../uuid.ts";
 import {

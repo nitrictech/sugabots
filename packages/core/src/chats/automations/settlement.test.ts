@@ -2,7 +2,7 @@ import type { WrittenFilePart } from "@sugabots/contracts";
 import { type UserText, userText } from "@sugabots/errors";
 import { eq } from "drizzle-orm";
 import { Cause, Context, Effect, Layer, Logger } from "effect";
-import { WorkflowEngine } from "effect/unstable/workflow";
+import { WorkflowEngine } from "effect/workflow";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { seedMessage } from "../../authentication/seed.test-support.ts";
 import { SystemWorkAuthentication } from "../../authentication/system-work.ts";
@@ -405,8 +405,14 @@ describe.skipIf(!process.env.DATABASE_URL)("automation settlement, against Postg
 			Layer.provideMerge(WorkflowEngine.layerMemory),
 			Layer.provideMerge(Logger.layer([logger])),
 		);
+		const payload = { automationId: automation.id, runId };
 		await runOnPostgres(
-			Automation.execute({ automationId: automation.id, runId }).pipe(Effect.provide(workflow)),
+			Effect.flatMap(WorkflowEngine.WorkflowEngine, (engine) =>
+				engine.execute(Automation, {
+					executionId: Lanes.executionId(Automation, payload),
+					payload,
+				}),
+			).pipe(Effect.provide(workflow)),
 		);
 
 		const { automationRun } = await asMember(call, memberId).get(chatId);
@@ -972,9 +978,7 @@ describe.skipIf(!process.env.DATABASE_URL)("automation settlement, against Postg
 		if (!runningTurn) throw new Error("The run asked for no turn");
 		const first = await drive(prepareTurn(runningTurn));
 		const followUp = await seedMessage(accepted.chatId, { member: memberId });
-		const secondRun = await runOnPostgres(
-			turnRunFor({ ...runningTurn.request, triggerMessageId: followUp }),
-		);
+		const secondRun = turnRunFor({ ...runningTurn.request, triggerMessageId: followUp });
 		const second = await drive(prepareTurn(secondRun));
 
 		let arrivals = 0;

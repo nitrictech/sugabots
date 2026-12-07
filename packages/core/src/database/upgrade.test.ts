@@ -28,7 +28,7 @@ import {
 	Schema,
 	Stream,
 } from "effect";
-import { DurableDeferred, Workflow } from "effect/unstable/workflow";
+import { DurableDeferred, Workflow, WorkflowEngine } from "effect/workflow";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Usage } from "../accounting/usage.ts";
@@ -81,6 +81,7 @@ import { Egress } from "../providers/network/egress.ts";
 import { Secrets } from "../secrets/secrets.ts";
 import { Streams } from "../streams/streams.ts";
 import { unimplemented } from "../testing.ts";
+import { Lanes } from "../workflows/lanes.ts";
 import { effectRunner, query, type RunEffect, transaction } from "./database.ts";
 import { EventBus } from "./events/bus.ts";
 import { EventStore } from "./events/store.ts";
@@ -1925,8 +1926,9 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 							naturalBrowsing: false,
 							acceptsImages: false,
 						});
-						const [folderReads] = yield* Effect.scoped(
-							transaction(
+						// The step's finalizers must run before the transaction closes.
+						const [folderReads] = yield* transaction(
+							Effect.scoped(
 								step.pipe(
 									Effect.andThen(
 										query((db) =>
@@ -2379,35 +2381,37 @@ async function submitToMainsEngine(url: string): Promise<SubmittedToMainsEngine>
 			MainRoutine.toLayer(waiting),
 		).pipe(Layer.provideMerge(engineAt(url))),
 	);
+	const submit = <
+		Name extends string,
+		Payload extends Workflow.AnyStructSchema & { readonly EncodingServices: never },
+	>(
+		workflow: Workflow.Workflow<Name, Payload, typeof Schema.Void, typeof Schema.Never>,
+		payload: Payload["Type"],
+	) => {
+		const executionId = Lanes.executionId(workflow, payload);
+		return engine.runPromise(
+			Effect.flatMap(WorkflowEngine.WorkflowEngine, (engine) =>
+				engine.execute(workflow, { executionId, payload, discard: true }),
+			).pipe(Effect.tap(() => untilSuspended(workflow.poll(executionId)))),
+		);
+	};
 	try {
-		const compaction = await engine.runPromise(
-			MainCompaction.execute(
-				{
-					threadId: legacy.threads.trip,
-					agentId: legacy.bots.planner,
-					sourceMessageId: legacy.tripMessages.answered,
-					readKeptFrom: null,
-				},
-				{ discard: true },
-			).pipe(Effect.tap((id) => untilSuspended(MainCompaction.poll(id)))),
-		);
-		await engine.runPromise(
-			MainTurn.execute(
-				{
-					threadId: legacy.threads.trip,
-					agentId: legacy.bots.planner,
-					triggerMessageId: legacy.tripMessages.asked,
-					reason: "routine",
-				},
-				{ discard: true },
-			).pipe(Effect.tap((id) => untilSuspended(MainTurn.poll(id)))),
-		);
-		await engine.runPromise(
-			MainRoutine.execute(
-				{ routineId: legacy.routine, executionId: legacy.routineRuns.running },
-				{ discard: true },
-			).pipe(Effect.tap((id) => untilSuspended(MainRoutine.poll(id)))),
-		);
+		const compaction = await submit(MainCompaction, {
+			threadId: legacy.threads.trip,
+			agentId: legacy.bots.planner,
+			sourceMessageId: legacy.tripMessages.answered,
+			readKeptFrom: null,
+		});
+		await submit(MainTurn, {
+			threadId: legacy.threads.trip,
+			agentId: legacy.bots.planner,
+			triggerMessageId: legacy.tripMessages.asked,
+			reason: "routine",
+		});
+		await submit(MainRoutine, {
+			routineId: legacy.routine,
+			executionId: legacy.routineRuns.running,
+		});
 		return { compaction };
 	} finally {
 		await engine.dispose();

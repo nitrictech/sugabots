@@ -10,8 +10,8 @@ import {
 	ShardingConfig,
 	SqlMessageStorage,
 	SqlRunnerStorage,
-} from "effect/unstable/cluster";
-import { SqlClient } from "effect/unstable/sql";
+} from "effect/cluster";
+import { SqlClient } from "effect/sql";
 
 /**
  * The engine the server runs workflows on. Workflow code depends only on

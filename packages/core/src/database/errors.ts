@@ -1,5 +1,5 @@
 import { Cause } from "effect";
-import { isSqlError } from "effect/unstable/sql/SqlError";
+import { isSqlError } from "effect/sql/SqlError";
 
 interface PostgresError {
 	code?: string;

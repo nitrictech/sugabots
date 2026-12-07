@@ -1,4 +1,4 @@
-import { HttpApi } from "effect/unstable/httpapi";
+import { HttpApi } from "effect/http-api";
 import { type OperationContracts, requireTrue } from "../operations/index.ts";
 import { ChatFilesApi } from "./groups/chat-files.ts";
 import { EventStreamsApi } from "./groups/event-streams.ts";

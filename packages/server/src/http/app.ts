@@ -18,8 +18,8 @@ import {
 	HttpServerError,
 	HttpServerRequest,
 	HttpServerResponse,
-} from "effect/unstable/http";
-import { HttpApiBuilder } from "effect/unstable/httpapi";
+} from "effect/http";
+import { HttpApiBuilder } from "effect/http-api";
 import { Authentication } from "../auth/authentication.ts";
 import { requireCookieOrigin, sessionLayer } from "../auth/middleware.ts";
 import { chatFileRoutes } from "../routes/chat-files/routes.ts";

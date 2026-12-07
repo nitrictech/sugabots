@@ -9,7 +9,7 @@
 import { uuidSchema } from "@sugabots/contracts/uuid";
 import { Activities } from "@sugabots/workflow/activities";
 import { Context, Duration, Effect, Schema } from "effect";
-import { DurableClock, DurableDeferred, Workflow } from "effect/unstable/workflow";
+import { DurableClock, DurableDeferred, Workflow } from "effect/workflow";
 import { Tier } from "../../tiers.ts";
 import { Lanes } from "../../workflows/lanes.ts";
 
@@ -83,12 +83,10 @@ export const automationWorkflow = Lanes.workflow(Automation, {
 
 /** Tells a run's workflow that settlement recorded how it ended. */
 export const signalSettled = (run: AutomationRun) =>
-	Effect.flatMap(Automation.executionId(run), (executionId) =>
-		DurableDeferred.succeed(automationSettled, {
-			token: DurableDeferred.tokenFromExecutionId(automationSettled, {
-				workflow: Automation,
-				executionId,
-			}),
-			value: undefined,
+	DurableDeferred.succeed(automationSettled, {
+		token: DurableDeferred.tokenFromExecutionId(automationSettled, {
+			workflow: Automation,
+			executionId: Lanes.executionId(Automation, run),
 		}),
-	);
+		value: undefined,
+	});

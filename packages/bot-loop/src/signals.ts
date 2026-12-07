@@ -1,7 +1,7 @@
 import { Turns } from "@sugabots/core/chats/turns/turns";
 import { processLayer } from "@sugabots/core/tiers";
 import { Effect, Layer, type Schema } from "effect";
-import { DurableDeferred, WorkflowEngine } from "effect/unstable/workflow";
+import { DurableDeferred, WorkflowEngine } from "effect/workflow";
 import { approvalDecided, approvalWithdrawn, interruptRequested, Turn } from "./turn.workflow.ts";
 
 /**

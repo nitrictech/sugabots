@@ -1,4 +1,4 @@
-import type { HttpApiGroup } from "effect/unstable/httpapi";
+import type { HttpApiGroup } from "effect/http-api";
 import type { OfferedRoute, OperationContract, RoutePattern } from "../operations/index.ts";
 
 /** Where `Endpoint` answers, as `<method> <path>`, matched as the router matches it. */

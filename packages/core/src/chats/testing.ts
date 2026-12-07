@@ -1,5 +1,5 @@
 import { Effect, Layer, ManagedRuntime } from "effect";
-import { DurableDeferred, WorkflowEngine } from "effect/unstable/workflow";
+import { DurableDeferred, WorkflowEngine } from "effect/workflow";
 import { noComputers } from "../computers/testing.ts";
 import type { RunEffect } from "../database/database.ts";
 import { EventBus } from "../database/events/bus.ts";

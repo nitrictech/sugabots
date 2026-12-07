@@ -1,6 +1,6 @@
 import { mediaTypeEssence } from "@sugabots/contracts";
 import type { Stream } from "effect";
-import { HttpServerResponse } from "effect/unstable/http";
+import { HttpServerResponse } from "effect/http";
 
 /**
  * A file being served: its bytes, their media type and size, and the name it

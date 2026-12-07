@@ -1,9 +1,10 @@
 export * as Lanes from "./lanes.ts";
 
+import { createHash } from "node:crypto";
 import type { Activities } from "@sugabots/workflow/activities";
 import { and, asc, eq, lt, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { Context, Duration, Effect, Exit, Layer, Option, Schema } from "effect";
-import { Activity, DurableDeferred, type Workflow, WorkflowEngine } from "effect/unstable/workflow";
+import { Activity, DurableDeferred, type Workflow, WorkflowEngine } from "effect/workflow";
 import { afterCommit, Database, query, transaction } from "../database/database.ts";
 import { processLayer, Tier } from "../tiers.ts";
 import { lane, laneRequest } from "./sql.ts";
@@ -80,6 +81,20 @@ export type Admission = "started" | "waiting" | "coalesced" | "replaced";
 export class Service extends Context.Service<Service, Interface>()("@sugabots/core/Lanes") {
 	declare readonly [Tier]: "process";
 }
+
+/**
+ * The execution ID of a decoded request, using the hash format already stored
+ * in Postgres. Effect derives a different ID, so pass this ID explicitly when
+ * starting or signalling a lane workflow.
+ */
+export const executionId = <W extends Workflow.Any>(
+	workflow: W,
+	payload: NoInfer<W["payloadSchema"]["Type"]>,
+): string =>
+	createHash("sha256")
+		.update(`${workflow._tag}-${workflow.idempotencyKey(payload)}`)
+		.digest("hex")
+		.slice(0, 32);
 
 /**
  * The engine's methods take a fully typed workflow, but a lane only knows
@@ -256,18 +271,18 @@ export const make = (workflows: ReadonlyArray<Workflow.Any>) =>
 			alreadyExecuting = false,
 		) =>
 			Effect.gen(function* () {
-				const executionId = yield* workflow.executionId(decodePayload(workflow, payload));
+				const id = executionId(workflow, decodePayload(workflow, payload));
 				const round = approvalResumeRound(payload);
 				const state = alreadyExecuting || typeof round === "string" ? "running" : "starting";
 				yield* query((db) =>
 					db
 						.update(lane)
-						.set({ state, workflow: workflow._tag, executionId, payload })
+						.set({ state, workflow: workflow._tag, executionId: id, payload })
 						.where(eq(lane.key, key)),
 				);
 				if (alreadyExecuting) return;
 				if (typeof round !== "string") {
-					yield* startAfterCommit(key, workflow, executionId, payload);
+					yield* startAfterCommit(key, workflow, id, payload);
 					return;
 				}
 				// The durable grant and the handoff commit together. A replay can
@@ -276,7 +291,7 @@ export const make = (workflows: ReadonlyArray<Workflow.Any>) =>
 				const grant = DurableDeferred.succeed(granted, {
 					token: DurableDeferred.tokenFromExecutionId(granted, {
 						workflow: general(workflow),
-						executionId,
+						executionId: id,
 					}),
 					value: undefined,
 				}).pipe(Effect.provideService(WorkflowEngine.WorkflowEngine, engine));
@@ -285,9 +300,7 @@ export const make = (workflows: ReadonlyArray<Workflow.Any>) =>
 				// transaction commits, and missing it there, waits for its next
 				// poll, seconds later. Sent again once committed, the grant wakes
 				// the execution at once; the first sent stands.
-				yield* afterCommit(
-					grant.pipe(Effect.andThen(releaseIfFinished(key, workflow, executionId))),
-				);
+				yield* afterCommit(grant.pipe(Effect.andThen(releaseIfFinished(key, workflow, id))));
 			});
 
 		const admit: Interface["admit"] = ({
@@ -313,7 +326,7 @@ export const make = (workflows: ReadonlyArray<Workflow.Any>) =>
 					const [current] = yield* query((db) =>
 						db.select().from(lane).where(eq(lane.key, key)).for("update"),
 					);
-					const resuming = whenBusy === "resume" ? yield* workflow.executionId(payload) : undefined;
+					const resuming = whenBusy === "resume" ? executionId(workflow, payload) : undefined;
 					if (resuming && current?.executionId === resuming) return "started" as const;
 					if (current?.state === "idle") {
 						yield* occupy(key, workflow, encoded, whenBusy === "resume");
@@ -334,7 +347,7 @@ export const make = (workflows: ReadonlyArray<Workflow.Any>) =>
 						for (const candidate of allWaiting) {
 							if (candidate.workflow !== workflow._tag) continue;
 							const queued = decodePayload(workflow, candidate.payload) as typeof payload;
-							if ((yield* workflow.executionId(queued)) !== resuming) continue;
+							if (executionId(workflow, queued) !== resuming) continue;
 							if (resumeRound && approvalResumeRound(candidate.payload) !== resumeRound) {
 								yield* query((db) =>
 									db
@@ -393,17 +406,18 @@ export const make = (workflows: ReadonlyArray<Workflow.Any>) =>
 					);
 					if (!next) return undefined;
 					const workflow = workflowNamed(next.workflow);
-					const executionId = yield* workflow.executionId(decodePayload(workflow, next.payload));
-					if (executionId !== releasing) return next;
+					if (executionId(workflow, decodePayload(workflow, next.payload)) !== releasing) {
+						return next;
+					}
 					yield* query((db) => db.delete(laneRequest).where(eq(laneRequest.id, next.id)));
 				}
 			});
 
 		/**
-		 * Drops the requests waiting in the lane for the execution
-		 * `executionId`; the caller holds the lane's row lock.
+		 * Drops the requests waiting in the lane for the execution releasing it.
+		 * The caller holds the lane's row lock.
 		 */
-		const dropRequestsOf = (key: string, executionId: string) =>
+		const dropRequestsOf = (key: string, releasing: string) =>
 			Effect.gen(function* () {
 				const waiting = yield* query((db) =>
 					db
@@ -417,8 +431,8 @@ export const make = (workflows: ReadonlyArray<Workflow.Any>) =>
 				);
 				for (const request of waiting) {
 					const workflow = workflowNamed(request.workflow);
-					const queued = yield* workflow.executionId(decodePayload(workflow, request.payload));
-					if (queued !== executionId) continue;
+					const queued = executionId(workflow, decodePayload(workflow, request.payload));
+					if (queued !== releasing) continue;
 					yield* query((db) => db.delete(laneRequest).where(eq(laneRequest.id, request.id)));
 				}
 			});
@@ -568,7 +582,7 @@ export const workflow = <
 			name: RELEASE_LANE,
 			execute: Effect.gen(function* () {
 				const lanes = yield* Service;
-				const executionId = yield* definition.executionId(payload);
+				const { executionId } = yield* WorkflowEngine.WorkflowInstance;
 				yield* lanes.release({ key: options.lane(payload), executionId });
 			}),
 		});

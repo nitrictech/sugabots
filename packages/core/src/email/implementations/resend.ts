@@ -1,5 +1,5 @@
 import { Duration, Effect, type Redacted } from "effect";
-import { HttpClient, HttpClientRequest } from "effect/unstable/http";
+import { HttpClient, HttpClientRequest } from "effect/http";
 import { Email } from "../email.ts";
 
 const SEND_URL = "https://api.resend.com/emails";

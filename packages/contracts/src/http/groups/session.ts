@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { HttpApiEndpoint, HttpApiGroup } from "effect/unstable/httpapi";
+import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import { currentUserSchema, healthResponseSchema, memberNameSchema } from "../../api.ts";
 import { meSchema } from "../../me.ts";
 import { Unauthorized } from "../errors.ts";

@@ -20,7 +20,7 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError } from "better-auth/api";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Config, Context, Effect, ErrorReporter, Layer, Option, Redacted, Schema } from "effect";
-import { Cookies } from "effect/unstable/http";
+import { Cookies } from "effect/http";
 import { Pool } from "pg";
 
 /**

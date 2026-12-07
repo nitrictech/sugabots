@@ -22,7 +22,7 @@ import type { MemberSession } from "@sugabots/core/principal";
 import { processLayer } from "@sugabots/core/tiers";
 import { userText } from "@sugabots/errors";
 import { Effect, Layer, type Scope } from "effect";
-import { Cookies, HttpEffect, HttpServerRequest, HttpServerResponse } from "effect/unstable/http";
+import { Cookies, HttpEffect, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { failureResponse } from "../http/errors.ts";
 import { Authentication } from "./authentication.ts";
 

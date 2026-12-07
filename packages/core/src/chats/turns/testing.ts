@@ -14,6 +14,7 @@ import type { RunsTurn } from "../../proofs/runs-turn.ts";
 import { Models } from "../../providers/models/models.ts";
 import { unusedModel } from "../../providers/models/testing.ts";
 import { unimplemented } from "../../testing.ts";
+import { Lanes } from "../../workflows/lanes.ts";
 import { lane, laneRequest } from "../../workflows/sql.ts";
 import { startBotChat } from "../chats/testing.ts";
 import { lanesForTests } from "../testing.ts";
@@ -80,11 +81,10 @@ export const queueTurnForTests = (request: TurnRequest) =>
 	);
 
 /** The run of the turn `request` asks for, by the workflow execution running it. */
-export const turnRunFor = (request: TurnRequest) =>
-	Effect.map(
-		turnWorkflowForTests.executionId(request),
-		(executionId): TurnRun => ({ executionId, request }),
-	);
+export const turnRunFor = (request: TurnRequest): TurnRun => ({
+	executionId: Lanes.executionId(turnWorkflowForTests, request),
+	request,
+});
 
 /** The turns running in the chat, each as its workflow runs it. */
 export const runningTurns = (chatId: string) =>
@@ -95,9 +95,7 @@ export const runningTurns = (chatId: string) =>
 			.where(
 				and(eq(lane.subject, chatId), eq(lane.workflow, TURN_WORKFLOW), ne(lane.state, "idle")),
 			),
-	).pipe(
-		Effect.flatMap((rows) => Effect.forEach(rows, (row) => turnRunFor(decodeRequest(row.payload)))),
-	);
+	).pipe(Effect.map((rows) => rows.map((row) => turnRunFor(decodeRequest(row.payload)))));
 
 /** The turns asked for while the bot's turn in the chat runs, oldest first. */
 export const waitingTurns = (request: Pick<TurnRequest, "chatId" | "botId">) =>

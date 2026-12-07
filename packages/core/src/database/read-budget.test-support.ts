@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { Effect } from "effect";
-import { SqlClient, Statement } from "effect/unstable/sql";
+import { SqlClient, Statement } from "effect/sql";
 import { query, type RunEffect, transaction } from "./database.ts";
 import { runOnPostgres, type TestInfrastructure } from "./testing.ts";
 

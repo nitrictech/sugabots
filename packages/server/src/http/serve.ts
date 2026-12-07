@@ -5,7 +5,7 @@ import { EventBus } from "@sugabots/core/database/events/bus";
 import { processLayer } from "@sugabots/core/tiers";
 import { COMMIT, VERSION } from "@sugabots/core/version";
 import { Config, Duration, Effect, Layer } from "effect";
-import { HttpServer } from "effect/unstable/http";
+import { HttpServer } from "effect/http";
 
 /**
  * How long a client gets to finish what it was sent before its socket is cut.

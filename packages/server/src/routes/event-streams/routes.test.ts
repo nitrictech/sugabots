@@ -8,7 +8,7 @@ import { Operations } from "@sugabots/core/operations/registry";
 import type { MemberSession } from "@sugabots/core/principal";
 import { unimplemented } from "@sugabots/core/testing";
 import { type Cause, Context, Deferred, Effect, Exit, Layer, Queue, Scope, Stream } from "effect";
-import { HttpRouter, HttpServer } from "effect/unstable/http";
+import { HttpRouter, HttpServer } from "effect/http";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import {
 	createTestApp,

@@ -1,5 +1,5 @@
 import { Api } from "@sugabots/contracts/http";
-import { HttpApi } from "effect/unstable/httpapi";
+import { HttpApi } from "effect/http-api";
 import { describe, expect, it } from "vitest";
 import { createTestApp, identifiedBy } from "./app.test-support.ts";
 

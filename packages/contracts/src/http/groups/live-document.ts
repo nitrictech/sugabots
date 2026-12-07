@@ -1,4 +1,4 @@
-import { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/unstable/httpapi";
+import { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import { liveEditorQuerySchema } from "../../files.ts";
 import { uuidOrStringSchema } from "../../uuid.ts";
 

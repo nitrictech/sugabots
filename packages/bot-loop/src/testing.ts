@@ -46,7 +46,7 @@ import {
 	Scope,
 } from "effect";
 import { TestClock } from "effect/testing";
-import { WorkflowEngine } from "effect/unstable/workflow";
+import { WorkflowEngine } from "effect/workflow";
 import { onTestFinished } from "vitest";
 import * as Signals from "./signals.ts";
 import * as Steps from "./steps.ts";
@@ -673,7 +673,11 @@ export async function botLoopOnPostgres(
 			run.executionId,
 			await runtime.runPromise(Effect.service(Turns.TurnSignals.Service)),
 		);
-		await runtime.runPromise(Turn.execute(run.request, { discard: true }));
+		await runtime.runPromise(
+			Effect.flatMap(WorkflowEngine.WorkflowEngine, (engine) =>
+				engine.execute(Turn, { executionId: run.executionId, payload: run.request, discard: true }),
+			),
+		);
 		return {
 			...run,
 			suspended: execution.suspended,

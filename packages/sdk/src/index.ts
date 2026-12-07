@@ -1,7 +1,7 @@
 import { Api as ApiDefinition } from "@sugabots/contracts/http";
 import { Effect, Layer } from "effect";
-import { FetchHttpClient, HttpClient } from "effect/unstable/http";
-import { HttpApiClient } from "effect/unstable/httpapi";
+import { FetchHttpClient, HttpClient } from "effect/http";
+import { HttpApiClient } from "effect/http-api";
 import { type AuthApi, createAuthApi } from "./auth.ts";
 import { createEventsApi, type EventsApi } from "./events.ts";
 

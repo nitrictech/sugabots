@@ -28,7 +28,7 @@ import { ServerSettings } from "@sugabots/core/server-settings/server-settings";
 import { Lanes } from "@sugabots/core/workflows/lanes";
 import { WorkflowEngines } from "@sugabots/workflow/engine";
 import { Duration, Layer } from "effect";
-import { HttpRouter } from "effect/unstable/http";
+import { HttpRouter } from "effect/http";
 import { Authentication } from "./auth/authentication.ts";
 import { apiLayer } from "./http/app.ts";
 import { webAppLayer } from "./http/mount.ts";

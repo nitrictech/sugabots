@@ -1,7 +1,7 @@
 import { PgClient } from "@effect/sql-pg";
 import { Config, Duration, Effect, Layer, ManagedRuntime } from "effect";
-import { SqlClient } from "effect/unstable/sql";
-import { DurableDeferred, WorkflowEngine } from "effect/unstable/workflow";
+import { SqlClient } from "effect/sql";
+import { DurableDeferred, WorkflowEngine } from "effect/workflow";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { conformance, Go, goToken, Suspending, start } from "./conformance.ts";
 import { WorkflowEngines } from "./engine.ts";

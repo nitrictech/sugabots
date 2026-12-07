@@ -5,19 +5,9 @@ import { Ids } from "@sugabots/core/ids/ids";
 import { RunningTurn } from "@sugabots/core/operations/running-turn";
 import type { BotPrincipal } from "@sugabots/core/principal";
 import { processLayer } from "@sugabots/core/tiers";
+import { Lanes } from "@sugabots/core/workflows/lanes";
 import { type UserText, userText } from "@sugabots/errors";
-import {
-	Array as Arr,
-	DateTime,
-	Duration,
-	Effect,
-	Exit,
-	Layer,
-	Option,
-	Ref,
-	Result,
-	Schedule,
-} from "effect";
+import { Array as Arr, DateTime, Duration, Effect, Exit, Layer, Option, Ref, Result } from "effect";
 import {
 	type StepOutcome,
 	type StepPlace,
@@ -86,8 +76,10 @@ const layerWith = ({ stepTimeout, checkEvery }: Timing) =>
 			const tools = yield* Turns.Tools.Service;
 			const events = yield* EventBus.Service;
 
-			const runOf = (request: Turns.TurnRequests.TurnRequest) =>
-				Effect.map(Turn.executionId(request), (executionId) => ({ executionId, request }));
+			const runOf = (request: Turns.TurnRequests.TurnRequest) => ({
+				executionId: Lanes.executionId(Turn, request),
+				request,
+			});
 
 			/**
 			 * endLost ends the turn after lost reach or a defect, honouring any
@@ -378,7 +370,7 @@ const layerWith = ({ stepTimeout, checkEvery }: Timing) =>
 									});
 									// An approver must see the whole input they allow, so a call whose
 									// input the approval card can't show in full is refused, not asked.
-									const [tooLarge, shown] = Arr.partition(asks, (ask) =>
+									const [shown, tooLarge] = Arr.partition(asks, (ask) =>
 										Turns.inputShownInFull(ask.input) ? Result.succeed(ask) : Result.fail(ask),
 									);
 									yield* Effect.forEach(tooLarge, ({ reopenCallId }) =>
@@ -470,25 +462,22 @@ const layerWith = ({ stepTimeout, checkEvery }: Timing) =>
 						requested ? Effect.succeed("stopped" as const) : Effect.never,
 					),
 				);
-				// Suspended so each check reads the turn again rather than replaying one answer.
-				const read = Effect.suspend(() => runs.standing(turnId)).pipe(
-					Effect.map((standing) => {
+				const read = Effect.gen(function* () {
+					while (true) {
+						const standing = yield* runs.standing(turnId);
 						if (standing._tag === "StopRequested") return "stopped" as const;
 						if (standing._tag === "Ended" || standing._tag === "Retrying") return "ended" as const;
-						return standing.executionNumber === execution ? undefined : ("superseded" as const);
-					}),
-					Effect.repeat({
-						schedule: Schedule.spaced(checkEvery),
-						until: (stop): stop is NonNullable<typeof stop> => stop !== undefined,
-					}),
-				);
+						if (standing.executionNumber !== execution) return "superseded" as const;
+						yield* Effect.sleep(checkEvery);
+					}
+				});
 				return Effect.raceFirst(heard, read);
 			};
 
 			return TurnActivities.of({
 				open: (request, _attempt) =>
 					Effect.gen(function* () {
-						const opened = yield* runs.open(yield* runOf(request));
+						const opened = yield* runs.open(runOf(request));
 						return opened._tag === "Opened"
 							? ({ _tag: "Opened", turnId: opened.turnId } as const)
 							: ({ _tag: "NotRunnable" } as const);
@@ -537,20 +526,18 @@ const layerWith = ({ stepTimeout, checkEvery }: Timing) =>
 						return yield* endLost(principal, { _tag: "Failed", userMessage });
 					}),
 				unauthenticated: (request, _attempt) =>
-					Effect.flatMap(runOf(request), (run) =>
-						runs.abandon(run, {
-							status: "failed",
-							userMessage: NOBODY_TO_ACT_FOR,
-							handOnSteers: false,
-						}),
-					),
-				abandon: (request) =>
-					Effect.flatMap(runOf(request), (run) =>
-						runs.abandon(run, {
-							status: "failed",
-							userMessage: turnStoppedUnexpectedly(run.executionId),
-						}),
-					),
+					runs.abandon(runOf(request), {
+						status: "failed",
+						userMessage: NOBODY_TO_ACT_FOR,
+						handOnSteers: false,
+					}),
+				abandon: (request) => {
+					const run = runOf(request);
+					return runs.abandon(run, {
+						status: "failed",
+						userMessage: turnStoppedUnexpectedly(run.executionId),
+					});
+				},
 				announceReleased: (request) => runs.announceReleased(request),
 			});
 		}),

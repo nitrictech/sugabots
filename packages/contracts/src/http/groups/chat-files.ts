@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/unstable/httpapi";
+import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 import { uploadAttachmentQuerySchema, uploadedAttachmentSchema } from "../../attachments.ts";
 import { uuidOrStringSchema } from "../../uuid.ts";
 import { BadRequest, Conflict, Forbidden, NotFound, PayloadTooLarge } from "../errors.ts";

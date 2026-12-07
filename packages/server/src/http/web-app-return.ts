@@ -1,4 +1,4 @@
-import { HttpServerResponse } from "effect/unstable/http";
+import { HttpServerResponse } from "effect/http";
 
 /**
  * A redirect back to the web app at `path`, from a sign-in or setup that went

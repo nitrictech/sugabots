@@ -2,7 +2,7 @@ import { resetEvent, type StreamEvent, streamEventSchema } from "@sugabots/contr
 import { Api, type ApiFailure, InternalServerError } from "@sugabots/contracts/http";
 import { type UserText, userText } from "@sugabots/errors";
 import { Schema } from "effect";
-import { HttpApiClient } from "effect/unstable/httpapi";
+import { HttpApiClient } from "effect/http-api";
 import { createParser } from "eventsource-parser";
 import { failureFromResponse } from "./errors.ts";
 

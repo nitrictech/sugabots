@@ -6,7 +6,7 @@
  */
 
 import { Effect, Layer, type Schema } from "effect";
-import { DurableDeferred, Workflow, WorkflowEngine } from "effect/unstable/workflow";
+import { DurableDeferred, Workflow, WorkflowEngine } from "effect/workflow";
 import { Lanes } from "../workflows/lanes.ts";
 import { Turns } from "./turns/turns.ts";
 
