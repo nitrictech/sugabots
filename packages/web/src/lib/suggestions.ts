@@ -74,6 +74,7 @@ export interface SlideChanges {
 /** The suggestions waiting in the document, in the order they appear. */
 export function pendingSuggestions(document: Node): PendingSuggestion[] {
 	const pending = new Map<string, PendingSuggestion>();
+	const countedUntil = new Map<string, number>();
 	document.descendants((node, position) => {
 		for (const mark of node.marks) {
 			if (!SUGGESTION_MARKS.has(mark.type.name)) continue;
@@ -86,8 +87,14 @@ export function pendingSuggestions(document: Node): PendingSuggestion[] {
 				from: position,
 				to: position,
 			};
-			// A block or image marked whole carries the mark itself, and its text carries none.
-			const text = wordsOf(node).replaceAll(UNSEEN, "");
+			const end = position + node.nodeSize;
+			const markKey = `${mark.type.name}:${id}`;
+			let text = "";
+			// A marked block's words include its descendants, even when they carry the same mark.
+			if (position >= (countedUntil.get(markKey) ?? 0)) {
+				text = wordsOf(node).replaceAll(UNSEEN, "");
+				countedUntil.set(markKey, end);
+			}
 			pending.set(id, {
 				...suggestion,
 				removes:
@@ -97,7 +104,7 @@ export function pendingSuggestions(document: Node): PendingSuggestion[] {
 				adds:
 					mark.type.name === SUGGESTED_INSERTION ? joined(suggestion.adds, text) : suggestion.adds,
 				from: Math.min(suggestion.from, position),
-				to: Math.max(suggestion.to, position + node.nodeSize),
+				to: Math.max(suggestion.to, end),
 				...(node.type.name === SLIDE ? { slides: slideChanges(suggestion.slides, mark) } : {}),
 				...(isAttributeChange(mark)
 					? { design: designChanges(suggestion.design, node, position, mark) }

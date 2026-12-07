@@ -310,16 +310,20 @@ function keepingWhiteSpace(rule: TagParseRule): TagParseRule {
 }
 
 /**
- * A deck's HTML read as its schema reads HTML, but for two things: a
+ * DECK_PARSER reads a deck's HTML as its schema does, with three exceptions. A
  * suggestion's marks are never read, as a deck's HTML holds none and one
- * written into it would be a forged or broken suggestion; and a paragraph or
+ * written into it would be a forged or broken suggestion. A paragraph or
  * heading saying `white-space: pre-wrap` (`keepsWhiteSpace`) keeps its spaces
  * as they are, as the deck's HTML writes one whose spaces HTML would close up.
+ * An image without an address is kept so edits can distinguish new ones from existing ones.
  */
 const DECK_PARSER = new ProseMirrorParser(
 	DECK_SCHEMA,
 	ProseMirrorParser.fromSchema(DECK_SCHEMA).rules.flatMap((rule) => {
 		if (rule.mark && SUGGESTION_MARKS.includes(rule.mark)) return [];
+		if (isTagRule(rule) && rule.tag === "img[data-address]") {
+			return [{ ...rule, tag: `${rule.tag}, img:not([src])` }];
+		}
 		if (isTagRule(rule) && rule.node && TEXT_BLOCKS.includes(rule.node)) {
 			return [keepingWhiteSpace(rule), rule];
 		}

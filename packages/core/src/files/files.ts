@@ -34,7 +34,11 @@ import {
 	ApprovalRefused,
 	ResourceHidden,
 } from "@sugabots/contracts/errors/proofs";
-import { fileNameFromHeading, liveDocumentFromText } from "@sugabots/contracts/live-document-text";
+import {
+	fileNameFromHeading,
+	liveDocumentFromText,
+	readLiveDocumentText,
+} from "@sugabots/contracts/live-document-text";
 import type { InputOf } from "@sugabots/contracts/operations";
 import { DECK_STYLES } from "@sugabots/contracts/operations/files";
 import { and, desc, eq, inArray, type SQL } from "drizzle-orm";
@@ -291,14 +295,20 @@ export const make = Effect.gen(function* () {
 						: change.prepare(row.kind, text);
 				const renaming = change.title !== undefined && change.title !== row.title;
 				let text: string;
+				let pictureNote: string | undefined;
 				let keepVersionImages: Effect.Effect<void, E> = Effect.void;
 				const liveKind = isEditedLive(row) ? row.kind : undefined;
 				const rewritten = liveKind
 					? yield* live.rewrite(canChange, approved, prepare, renaming)
 					: undefined;
 				if (rewritten && liveKind) {
+					pictureNote = embeddedPicturesNote(rewritten.embeddedPictureAltTexts);
 					if (rewritten.outcome === "suggested") {
-						return { status: "suggested" as const, note: SUGGESTED_NOTES[liveKind] };
+						const note = SUGGESTED_NOTES[liveKind];
+						return {
+							status: "suggested" as const,
+							note: pictureNote ? `${pictureNote} ${note}` : note,
+						};
 					}
 					if (rewritten.outcome === "unchanged" && !renaming) {
 						return { status: "unchanged" as const, note: UNCHANGED_NOTES[liveKind] };
@@ -306,11 +316,12 @@ export const make = Effect.gen(function* () {
 					text = rewritten.text;
 				} else {
 					const current = yield* shownOrHidden(atVersion(found, change.baseVersion));
-					const { content: changed, keepImages } = yield* prepare(current.content);
-					text = yield* versionTextOf(row.kind, changed, current.content);
+					const prepared = yield* prepare(current.content);
+					text = yield* versionTextOf(row.kind, prepared.content, current.content);
 					if (row.kind === "slides" && !renaming && current.content === text)
 						return { status: "unchanged" as const, note: UNCHANGED_NOTES.slides };
-					keepVersionImages = keepImages;
+					keepVersionImages = prepared.keepImages;
+					pictureNote = embeddedPicturesNote(prepared.embeddedPictureAltTexts);
 				}
 				if (text.length > MAX_FILE_CONTENT_CHARACTERS)
 					return yield* new FileContentTooLarge({ maxCharacters: MAX_FILE_CONTENT_CHARACTERS });
@@ -335,7 +346,14 @@ export const make = Effect.gen(function* () {
 					{ versionId, contentType, size, staged },
 					{ botId: writer.principal.bot },
 				);
-				return { status: "written" as const, fileId: id, kind: row.kind, title, version: number };
+				return {
+					status: "written" as const,
+					fileId: id,
+					kind: row.kind,
+					title,
+					version: number,
+					...(pictureNote ? { note: pictureNote } : {}),
+				};
 			});
 			return yield* storeAndRecord(blobs, key, (store) =>
 				commitWrittenFile(fileWriteFence(writer), writer.toolCallId, write(store)),
@@ -487,7 +505,12 @@ export const make = Effect.gen(function* () {
 						baseVersion: input.baseVersion,
 						baseRevision: input.baseRevision,
 						title: input.title,
-						prepare: () => Effect.succeed({ content: input.content, keepImages: Effect.void }),
+						prepare: () =>
+							Effect.succeed({
+								content: input.content,
+								keepImages: Effect.void,
+								embeddedPictureAltTexts: [],
+							}),
 						wrongKind: (kind) =>
 							input.kind !== undefined && input.kind !== kind
 								? new FileKindFixed({ kind })
@@ -818,7 +841,28 @@ const UNCHANGED_NOTES: Record<LiveFileKind, string> = {
 	slides: `Nothing that changes is something a deck keeps, so the deck is as it was and no version was written. Of CSS a deck keeps only ${DECK_STYLES}. Say so if it matters, rather than writing it again.`,
 };
 
-/** Builds the replacement text and defers storing its images until the edit validates. */
+const ALT_TEXT_LIST = new Intl.ListFormat("en");
+
+/**
+ * What a bot is told of the pictures its edit embedded, by their alt text,
+ * or nothing when it embedded none. A bot reads a suggested change back as
+ * the file was, so this is how it knows the pictures went in.
+ */
+function embeddedPicturesNote(altTexts: readonly string[]): string | undefined {
+	if (altTexts.length === 0) return undefined;
+	const pictures = altTexts.length === 1 ? "1 picture" : `${altTexts.length} pictures`;
+	const descriptions = ALT_TEXT_LIST.format(altTexts.map((alt) => JSON.stringify(alt)));
+	return `Embedded ${pictures}, with alt text ${descriptions}.`;
+}
+
+/**
+ * prepareEditText replaces oldText and defers storing pictures until the edit validates.
+ * Each placement is written with a marker of its own and found by it when the text is read
+ * back, because an address can't tell placements apart: the file may already hold the same
+ * picture, and one attachment can be placed twice, as in a paragraph and as literal text in
+ * code. Only placements that read back as images are reported. A deck requires every
+ * placement to read back as an image.
+ */
 const prepareEditText = <P, F>(
 	images: FileImages.Interface,
 	randomId: Ids.Interface["random"],
@@ -843,38 +887,35 @@ const prepareEditText = <P, F>(
 		if (replacementParts === undefined)
 			return yield* new DeckHtmlRefused({ reason: "imagePlacement" });
 		if (typeof replacementParts === "string")
-			return { content: replacementParts, keepImages: Effect.void };
+			return { content: replacementParts, keepImages: Effect.void, embeddedPictureAltTexts: [] };
 		const prepared = yield* images.prepareAttachments(canChange, replacementParts);
-		const placements = new Map<string, string>();
+		const placements: { marker: string; address: string; alt: string }[] = [];
 		const parts: string[] = [];
 		for (const part of prepared.parts) {
 			if (typeof part === "string") {
 				parts.push(part);
 				continue;
 			}
-			if (kind === "slides") {
-				// A picture already on the slide can have the same address. Verify each insertion separately.
-				const marker = `file-edit-image-${yield* randomId}`;
-				placements.set(marker, part.address);
-				parts.push(imageMarkup(kind, marker, part.alt));
-			} else {
-				parts.push(imageMarkup(kind, part.address, part.alt));
-			}
+			const marker = `file-edit-image-${yield* randomId}`;
+			placements.push({ marker, ...part });
+			parts.push(imageMarkup(kind, marker, part.alt));
 		}
 		let content = parts.join("");
-		if (placements.size) {
-			const reading = readDeckHtml(content, readHtml);
-			const found = new Set<string>();
-			if (reading.outcome === "deck")
-				reading.deck.descendants((node) => {
-					if (node.type.name === "image") found.add(node.attrs.src);
+		const imageSources = new Set<string>();
+		if (placements.length && kind !== "html") {
+			const reading = readLiveDocumentText(kind, content, readHtml);
+			if (reading.outcome === "read")
+				reading.document.descendants((node) => {
+					if (node.type.name === "image") imageSources.add(node.attrs.src);
 				});
-			for (const [marker, address] of placements) {
-				if (!found.has(marker)) return yield* new DeckHtmlRefused({ reason: "imagePlacement" });
-				content = content.replace(marker, address);
-			}
 		}
-		return { content, keepImages: prepared.keep };
+		const embeddedPictureAltTexts: string[] = [];
+		for (const { marker, address, alt } of placements) {
+			if (imageSources.has(marker)) embeddedPictureAltTexts.push(alt);
+			else if (kind === "slides") return yield* new DeckHtmlRefused({ reason: "imagePlacement" });
+			content = content.replace(marker, address);
+		}
+		return { content, keepImages: prepared.keep, embeddedPictureAltTexts };
 	});
 
 function imageMarkup(kind: WrittenFileKind, address: string, description: string) {

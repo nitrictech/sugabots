@@ -682,12 +682,12 @@ export const make = Effect.gen(function* () {
 						renaming,
 					);
 					if ("refused" in rewriting) return yield* refusalFor(rewriting.refused);
-					if (rewriting.outcome !== "unchanged") {
-						yield* publish(found.id, document, author);
-						yield* prepared.keepImages;
-						yield* Effect.forkIn(hideBotLater(found.id), layerScope);
-					}
-					return rewriting;
+					if (rewriting.outcome === "unchanged")
+						return { ...rewriting, embeddedPictureAltTexts: [] };
+					yield* publish(found.id, document, author);
+					yield* prepared.keepImages;
+					yield* Effect.forkIn(hideBotLater(found.id), layerScope);
+					return { ...rewriting, embeddedPictureAltTexts: prepared.embeddedPictureAltTexts };
 				}),
 			),
 	});
@@ -745,6 +745,8 @@ export interface Participant {
 export interface PreparedRewrite<E> {
 	readonly content: string;
 	readonly keepImages: Effect.Effect<void, E>;
+	/** The alt text of inserted pictures that read back as image nodes, in insertion order. */
+	readonly embeddedPictureAltTexts: readonly string[];
 }
 
 /**
@@ -756,6 +758,8 @@ export interface PreparedRewrite<E> {
 export interface Rewritten {
 	readonly outcome: "written" | "suggested" | "unchanged";
 	readonly text: string;
+	/** The alt text of each picture the change embedded; none when it left the document unchanged. */
+	readonly embeddedPictureAltTexts: readonly string[];
 }
 
 /**
@@ -814,7 +818,7 @@ function rewriteIn(
 	text: string,
 	wanted: string,
 	renaming: boolean,
-): Rewritten | { readonly refused: Refusal } {
+): Pick<Rewritten, "outcome" | "text"> | { readonly refused: Refusal } {
 	const request = author.answering.length > 0;
 	if (request && renaming) return { refused: "title" };
 	const after = changedTo(
