@@ -260,7 +260,8 @@ export function SearchRow() {
 	const trigger = useSearchTrigger();
 	if (!trigger) return null;
 	return (
-		<button type="button" {...trigger} className={sidebarRow({})}>
+		// The sidebar's list scrolls, and would squash the row to fit instead of scrolling.
+		<button type="button" {...trigger} className={sidebarRow({ className: "shrink-0" })}>
 			<Search aria-hidden size={16} strokeWidth={1.75} className="shrink-0" />
 			<span className="min-w-0 flex-1 truncate text-left">Search</span>
 			<kbd aria-hidden className="font-sans text-muted-foreground text-xs">
