@@ -1,4 +1,5 @@
 import { cn } from "cn";
+import { ArrowDown } from "lucide-react";
 import type { ReactNode, Ref } from "react";
 import { Alert } from "@/ui/alert.tsx";
 import { Button } from "@/ui/button.tsx";
@@ -8,7 +9,8 @@ import type { ChatLogPosition } from "./chat-log-position.ts";
  * The scrolling log of a chat's messages, in a centred column of reading
  * width, anchored to its foot, so a short chat sits just above `footer`.
  * Above `children`, a way to load older messages while there are any, and
- * `intro` once there are none.
+ * `intro` once there are none. Scrolled up from the foot, Go to latest floats
+ * just above `footer`.
  */
 export function ChatLog({
 	position,
@@ -22,7 +24,12 @@ export function ChatLog({
 }: {
 	position: Pick<
 		ChatLogPosition,
-		"attachViewport" | "onScroll" | "settledAtLatest" | "loadOlder" | "scrollToLatest"
+		| "attachViewport"
+		| "onScroll"
+		| "footInView"
+		| "settledAtLatest"
+		| "loadOlder"
+		| "scrollToLatestFrom"
 	>;
 	/** How loading the chat's pages of messages stands. */
 	messages: {
@@ -103,7 +110,11 @@ export function ChatLog({
 						>
 							{messages.isFetchingPreviousPage ? "Loading…" : "Load newer messages"}
 						</Button>
-						<Button variant="link" size="bare" onClick={position.scrollToLatest}>
+						<Button
+							variant="link"
+							size="bare"
+							onClick={(event) => position.scrollToLatestFrom(event.currentTarget)}
+						>
 							Go to latest
 						</Button>
 					</div>
@@ -111,6 +122,21 @@ export function ChatLog({
 			</div>
 			{footer && (
 				<div className="sticky bottom-0 z-10 shrink-0 md:bg-background md:before:pointer-events-none md:before:absolute md:before:inset-x-0 md:before:bottom-full md:before:h-4 md:before:bg-linear-to-t md:before:from-background">
+					{position.settledAtLatest && !position.footInView && (
+						<div className="pointer-events-none absolute inset-x-0 bottom-full flex justify-center pb-3">
+							<Button
+								variant="ghost"
+								size="sm"
+								className="glass pointer-events-auto rounded-full text-foreground max-md:h-11 max-md:px-4 max-md:text-sm max-md:active:bg-hover-strong"
+								// Keeps the focus, and so the cursor, in the draft.
+								onMouseDown={(event) => event.preventDefault()}
+								onClick={(event) => position.scrollToLatestFrom(event.currentTarget)}
+							>
+								<ArrowDown aria-hidden />
+								Go to latest
+							</Button>
+						</div>
+					)}
 					{footer}
 				</div>
 			)}

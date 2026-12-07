@@ -48,10 +48,18 @@ export interface ChatLogPosition {
 	onScroll: (event: UIEvent<HTMLDivElement>) => void;
 	/** Whether the log was last scrolled to its latest message. */
 	latestInView: boolean;
+	/** Whether the log was last scrolled to its foot, the end of the messages loaded. */
+	footInView: boolean;
 	/** Whether the log has reached its latest since it opened; on a phone it is hidden until then. */
 	settledAtLatest: boolean;
-	/** Goes to the latest message, and follows new ones from there. */
+	/** Goes to the latest message, gliding unless the viewer asks for less motion, and follows new ones from there. */
 	scrollToLatest: () => void;
+	/**
+	 * Goes to the latest message as `scrollToLatest` does, from `control`, which is
+	 * gone once the log is there: if it has the focus, the focus moves on to the
+	 * latest message once that's drawn, as it does to a message jumped to.
+	 */
+	scrollToLatestFrom: (control: HTMLElement) => void;
 	/**
 	 * Glides, or moves at once for a viewer who asks for less motion, until the
 	 * message `messageId` sits `offsetPx` below the log's top. Moving up this
@@ -94,7 +102,9 @@ export function useChatLogPosition({
 	const lastScrollTop = useRef<number>(undefined);
 	// Where the log was last scrolled to. `followingLatest` is the intent to stay
 	// at the latest message, which can be set before the scroll that gets there.
-	const [latestInView, setLatestInView] = useState(true);
+	const [footInView, setFootInView] = useState(true);
+	// Whether the focus moves on to the latest message once that's drawn; see `scrollToLatestFrom`.
+	const [handingFocusToLatest, setHandingFocusToLatest] = useState(false);
 
 	useLayoutEffect(() => {
 		const element = viewport.current;
@@ -103,8 +113,8 @@ export function useChatLogPosition({
 			element.scrollTop = element.scrollHeight;
 			positionedAtLatest.current = true;
 		}
-		setLatestInView(!messages.hasPreviousPage && atLatest(element));
-	}, [latestItemRevision, messages.hasPreviousPage]);
+		setFootInView(atLatest(element));
+	}, [latestItemRevision]);
 
 	const loadOlder = () => loadOlderKeepingPlace(viewport.current, messages.fetchNextPage);
 
@@ -118,9 +128,19 @@ export function useChatLogPosition({
 		onJumped: (element) => {
 			leaveLatest();
 			lastScrollTop.current = element.scrollTop;
-			setLatestInView(!messages.hasPreviousPage && atLatest(element));
+			setFootInView(atLatest(element));
 		},
 	});
+
+	useEffect(() => {
+		const element = viewport.current;
+		const atLatestPage = messages.isSuccess && !messages.hasPreviousPage && !target;
+		if (!handingFocusToLatest || !element || !atLatestPage) return;
+		const latest = messagesIn(items).at(-1);
+		const row = latest && elementOf(element, { kind: "message", messageId: latest.id });
+		if (row) focusRow(row);
+		setHandingFocusToLatest(false);
+	}, [handingFocusToLatest, messages.isSuccess, messages.hasPreviousPage, target, items]);
 
 	useFollowContentGrowth(viewport, followingLatest);
 	const attachViewport = useCallback((element: HTMLDivElement | null) => {
@@ -148,7 +168,7 @@ export function useChatLogPosition({
 		if (atFoot && !movedUp) followingLatest.current = !messages.hasPreviousPage;
 		else if (!atFoot && (last === undefined || movedUp)) followingLatest.current = false;
 		lastScrollTop.current = element.scrollTop;
-		setLatestInView(atFoot && !messages.hasPreviousPage);
+		setFootInView(atFoot);
 	}
 
 	function scrollToMessage(messageId: string, offsetPx: number) {
@@ -172,8 +192,18 @@ export function useChatLogPosition({
 		followingLatest.current = true;
 		positionedAtLatest.current = false;
 		requestAnimationFrame(() => {
-			if (viewport.current) viewport.current.scrollTop = viewport.current.scrollHeight;
+			const element = viewport.current;
+			if (!element) return;
+			element.scrollTo({
+				top: element.scrollHeight,
+				behavior: matchesMedia(REDUCED_MOTION) ? "instant" : "smooth",
+			});
 		});
+	}
+
+	function scrollToLatestFrom(control: HTMLElement) {
+		if (control.contains(document.activeElement)) setHandingFocusToLatest(true);
+		scrollToLatest();
 	}
 
 	return {
@@ -183,10 +213,12 @@ export function useChatLogPosition({
 		latestInView:
 			messages.isSuccess &&
 			!messages.hasPreviousPage &&
-			latestInView &&
+			footInView &&
 			(!target || jump.reached !== undefined),
+		footInView,
 		settledAtLatest,
 		scrollToLatest,
+		scrollToLatestFrom,
 		scrollToMessage,
 		loadOlder,
 		pointedOut: jump.pointedOut,
@@ -270,8 +302,7 @@ export function useJumpToPoint({
 			const row = element && elementOf(element, target.point);
 			if (!element || !row) return;
 			centreIn(element, row);
-			row.tabIndex = -1;
-			row.focus({ preventScroll: true });
+			focusRow(row);
 			jumpedTo(element);
 			setPointedOut(target.point);
 			setReached(target);
@@ -308,6 +339,12 @@ function scrollTopPlacing(scroller: HTMLElement, row: HTMLElement, offsetPx: num
 		scroller.getBoundingClientRect().top -
 		offsetPx
 	);
+}
+
+/** Moves the focus to `row` without scrolling, as the log places its rows itself. */
+function focusRow(row: HTMLElement) {
+	row.tabIndex = -1;
+	row.focus({ preventScroll: true });
 }
 
 /** The rows the log draws its messages as, each carrying its message's id. */
