@@ -26,6 +26,7 @@ import { failureMessage } from "@/lib/failure.ts";
 import { useFiles } from "@/lib/files.ts";
 import { usePaneWidth } from "@/lib/pane-width.ts";
 import { type ResourceOwner, resourceProjectId } from "@/lib/resource-owner.tsx";
+import { BotAvatar } from "@/shell/Bot.tsx";
 import { StageFullScreen } from "@/shell/stage-full-screen.ts";
 import {
 	DropdownMenu,
@@ -281,6 +282,13 @@ export function FileChatPanel({
 						title
 					)}
 				</h2>
+				{/* Who answers here, which a new chat's title doesn't say. */}
+				<span className="flex min-w-0 max-w-1/2 shrink-0 items-center gap-1.5 text-muted-foreground text-xs">
+					<span aria-hidden className="flex shrink-0">
+						<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={16} />
+					</span>
+					<span className="min-w-0 truncate">{bot.name}</span>
+				</span>
 			</div>
 			<FileDropTarget
 				onDropFiles={readOnly ? undefined : attachments.attach}
