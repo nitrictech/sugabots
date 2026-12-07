@@ -7,7 +7,8 @@ import {
 	type WrittenFile,
 } from "@sugabots/contracts";
 import { readFileNameChanged, suggestionsFromAttributes } from "@sugabots/contracts/live-document";
-import { textWithoutSuggestions } from "@sugabots/contracts/live-document-text";
+import { textWithoutSuggestions, withoutSuggestions } from "@sugabots/contracts/live-document-text";
+import { presentedDeckOf } from "@sugabots/contracts/live-slides";
 import { useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
 import { FileType, MessageSquare, Presentation, Printer } from "lucide-react";
@@ -20,6 +21,7 @@ import {
 	useState,
 } from "react";
 import { flushSync } from "react-dom";
+import type { Doc } from "yjs";
 import { useFileChatDraft } from "@/lib/chat-draft.ts";
 import { useChatEvents } from "@/lib/chat-events.ts";
 import { useProjectChats } from "@/lib/chats.ts";
@@ -317,6 +319,14 @@ export function LiveFileStageView({
 			return undefined;
 		}
 	};
+	// The API makes no PDF of a deck whose every slide is skipped, so the member is told why here.
+	const savePdf = () => {
+		if (file.kind === "slides" && everySlideSkipped(live.provider.document)) {
+			add(EVERY_SLIDE_SKIPPED);
+			return;
+		}
+		downloadPdf(file.id);
+	};
 	const Editor = LIVE_EDITORS[file.kind];
 	return (
 		<FileStageView
@@ -418,6 +428,7 @@ export function LiveFileStageView({
 				officeFile: OFFICE_FILES[file.kind](
 					file,
 					live.state === "open" ? importFile : undefined,
+					savePdf,
 					(cause) =>
 						add({
 							title: "PowerPoint export failed",
@@ -462,11 +473,30 @@ const LIVE_EDITORS: Record<LiveFileKind, ComponentType<ComponentProps<typeof Liv
 	slides: LiveDeck,
 };
 
-const pdfExport = (fileId: string) => ({
+/**
+ * Whether every slide of the deck `document` holds is skipped when
+ * presenting, as members see it now, without its pending suggestions:
+ * `false` when this tab can't read it, which leaves the API to say.
+ */
+function everySlideSkipped(document: Doc): boolean {
+	try {
+		const deck = suggestionsFromAttributes(readLiveDocument(document, "slides"));
+		return presentedDeckOf(withoutSuggestions(deck)) === undefined;
+	} catch {
+		return false;
+	}
+}
+
+const EVERY_SLIDE_SKIPPED = {
+	title: "Every slide is skipped",
+	description: "To include a slide in the PDF, open its menu and choose Unskip slide.",
+};
+
+const pdfExport = (onSave: () => void) => ({
 	label: "PDF",
 	description: ".pdf file to share or print",
 	Icon: Printer,
-	onSave: () => downloadPdf(fileId),
+	onSave,
 });
 
 /** Each live editor's Office export formats and import action. */
@@ -475,10 +505,11 @@ const OFFICE_FILES: Record<
 	(
 		file: Pick<WrittenFile, "id" | "title">,
 		onImport: FileImport | undefined,
-		onExportError: (cause: unknown) => void,
+		savePdf: () => void,
+		onPowerPointError: (cause: unknown) => void,
 	) => OfficeFile
 > = {
-	markdown: ({ id: fileId }, onImport) => ({
+	markdown: ({ id: fileId }, onImport, savePdf) => ({
 		exports: [
 			{
 				label: "Word",
@@ -486,21 +517,21 @@ const OFFICE_FILES: Record<
 				Icon: FileType,
 				onSave: () => downloadWord(fileId),
 			},
-			pdfExport(fileId),
+			pdfExport(savePdf),
 		],
 		importLabel: "Import from Word (.docx)",
 		accept: ".docx",
 		onImport,
 	}),
-	slides: (file, onImport, onExportError) => ({
+	slides: (file, onImport, savePdf, onPowerPointError) => ({
 		exports: [
 			{
 				label: "PowerPoint",
 				description: "Editable .pptx presentation",
 				Icon: Presentation,
-				onSave: () => void downloadPowerPoint(file).catch(onExportError),
+				onSave: () => void downloadPowerPoint(file).catch(onPowerPointError),
 			},
-			pdfExport(file.id),
+			pdfExport(savePdf),
 		],
 		importLabel: "Import from PowerPoint (.pptx)",
 		accept: ".pptx",

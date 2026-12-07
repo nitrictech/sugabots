@@ -69,6 +69,7 @@ import { LiveDocument } from "./LiveDocument.tsx";
 import { LiveFileStage } from "./LiveFileStage.tsx";
 import { type Editing, type FileImport, useJoinedDocument } from "./live-editor.tsx";
 import { type AskedBot, useAskedBot } from "./live-editor-overlays.tsx";
+import { hidingTestFile } from "./powerpoint-import-test-file.test-support.ts";
 import { LINKED_IMAGE_LINK, wordImportTestFile } from "./word-import-test-file.test-support.ts";
 
 const { api, origin } = await vi.hoisted(async () => {
@@ -98,6 +99,11 @@ vi.mock("mammoth", async () => {
 	const browserBuild = createRequire(import.meta.url)("mammoth/mammoth.browser.js");
 	return { ...browserBuild, default: browserBuild };
 });
+
+// The app is bundled with pptxtojson's ES module, which Vite takes by its
+// `module` field. Node takes its UMD build by `main`, whose exports it can't
+// find by name.
+vi.mock("pptxtojson", () => import("pptxtojson/dist/index.js"));
 
 const FILE_ID = "0199a3a0-0000-7000-8000-000000000002";
 /** A document the stand-in API keeps no image for, as when it can't be reached (see the stand-in). */
@@ -194,7 +200,13 @@ async function markdownOf(fileId: string) {
 /** What the stand-in API answers when asked `ask` about `fileId` (see the stand-in). */
 async function answerTo(
 	fileId: string,
-	ask: "count blocks" | "count refusals" | "edit requests" | "refuse next edit for size" | "text",
+	ask:
+		| "count blocks"
+		| "count refusals"
+		| "edit requests"
+		| "refuse next edit for size"
+		| "text"
+		| "html",
 ) {
 	const answer = new Promise((resolve) => api.once("message", resolve));
 	api.send({ fileId, ask });
@@ -319,7 +331,15 @@ describe("a document being edited live", () => {
 const ignore = () => {};
 
 /** The editor on `fileId`'s deck, as the stage holds it once it has joined the deck's live document. */
-function LiveDeckOn({ fileId, bot }: { fileId: string; bot?: AskedBot }) {
+function LiveDeckOn({
+	fileId,
+	bot,
+	onImport = ignore,
+}: {
+	fileId: string;
+	bot?: AskedBot;
+	onImport?: (importPowerPoint: FileImport | undefined) => void;
+}) {
 	const joined = useJoinedDocument({ id: fileId, kind: "slides" }, SAM.id, ignore);
 	if (joined?.state !== "open") return null;
 	return (
@@ -330,7 +350,7 @@ function LiveDeckOn({ fileId, bot }: { fileId: string; bot?: AskedBot }) {
 				as={SAM}
 				bot={bot}
 				onPresent={ignore}
-				onImport={ignore}
+				onImport={onImport}
 				presenceSlot={document.body}
 				statusSlot={null}
 				suggestionsInChat={undefined}
@@ -340,6 +360,49 @@ function LiveDeckOn({ fileId, bot }: { fileId: string; bot?: AskedBot }) {
 }
 
 describe("a deck being edited live", () => {
+	it("imports the slides a PowerPoint file hides as skipped, and skips a slide or presents it again from its menu, for everyone", async () => {
+		const fileId = "0199a3a0-0000-7000-8000-0000000000d6";
+		let importPowerPoint: FileImport | undefined;
+		render(
+			<TooltipProvider>
+				<LiveDeckOn
+					fileId={fileId}
+					onImport={(importer) => {
+						importPowerPoint = importer;
+					}}
+				/>
+			</TooltipProvider>,
+		);
+		await waitFor(() => expect(importPowerPoint).toBeDefined());
+		const bytes = await hidingTestFile([
+			{ words: "Opening" },
+			{ words: "Backup figures", show: "0" },
+			{ words: "Close" },
+		]);
+
+		await act(() => importPowerPoint?.(new File([bytes], "review.pptx")));
+
+		const strip = within(screen.getByRole("navigation", { name: "Slides" }));
+		const slideNames = () => strip.getAllByRole("button", { name: /^Slide \d/ }).map(nameOfElement);
+		await waitFor(() =>
+			expect(slideNames()).toEqual([
+				"Slide 1: Opening",
+				"Slide 2, skipped when presenting: Backup figures",
+				"Slide 3: Close",
+			]),
+		);
+		await waitFor(async () => expect(await skippedSaved(fileId)).toEqual([false, true, false]));
+
+		fireEvent.click(strip.getByRole("button", { name: "More for slide 2" }));
+		fireEvent.click(await screen.findByRole("menuitem", { name: "Unskip slide" }));
+
+		await waitFor(() => expect(slideNames()[1]).toBe("Slide 2: Backup figures"));
+		await waitFor(async () => expect(await skippedSaved(fileId)).toEqual([false, false, false]));
+		fireEvent.click(strip.getByRole("button", { name: "More for slide 2" }));
+		fireEvent.click(await screen.findByRole("menuitem", { name: "Skip slide" }));
+		await waitFor(async () => expect(await skippedSaved(fileId)).toEqual([false, true, false]));
+	});
+
 	it("explains why a slide cannot be moved in Suggesting and still offers a suggested deletion", async () => {
 		render(
 			<TooltipProvider>
@@ -431,6 +494,14 @@ describe("a deck being edited live", () => {
 		expect(await answerTo(DECK_ID, "count blocks")).toEqual({ blocks: 3 });
 	});
 });
+
+/** Whether each slide of the deck `fileId`, as the stand-in API saves it, is skipped when presenting. */
+async function skippedSaved(fileId: string): Promise<boolean[]> {
+	const { html } = (await answerTo(fileId, "html")) as { html: string };
+	return (html.match(/<section\b[^>]*>/g) ?? []).map((tag) => /\sdata-skipped\b/.test(tag));
+}
+
+const nameOfElement = (element: HTMLElement) => element.getAttribute("aria-label");
 
 async function openRequest(words: string, bot: { name: string }) {
 	const editor = editorOf(screen.getByText(words, { exact: false }));
@@ -674,6 +745,42 @@ describe("the live document stage", () => {
 			name: "Launch plan.md",
 			text: `# Launch plan\n\nShip on **Friday**. Tell sales.\n\n![Launch chart](${chart})`,
 		});
+	});
+
+	it("tells the member why a deck whose every slide is skipped has no PDF, and saves one once a slide is presented again", async () => {
+		const fileId = "0199a3a0-0000-7000-8000-0000000000d7";
+		openStage(fileId, { kind: "slides" });
+		const strip = within(await screen.findByRole("navigation", { name: "Slides" }));
+		async function chooseSlideAction(number: number, name: "Skip slide" | "Unskip slide") {
+			fireEvent.click(await strip.findByRole("button", { name: `More for slide ${number}` }));
+			fireEvent.click(await screen.findByRole("menuitem", { name }));
+			await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+		}
+		async function savePdf() {
+			fireEvent.click(screen.getByRole("button", { name: "Export" }));
+			fireEvent.click(await screen.findByRole("menuitem", { name: /^PDF/ }));
+		}
+		await chooseSlideAction(1, "Skip slide");
+		await chooseSlideAction(2, "Skip slide");
+		await waitFor(() =>
+			expect(strip.getAllByRole("button", { name: /, skipped when presenting: / })).toHaveLength(2),
+		);
+		const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+		try {
+			await savePdf();
+
+			expect(await screen.findByText("Every slide is skipped", { selector: "h2" })).toBeDefined();
+			expect(click).not.toHaveBeenCalled();
+
+			await chooseSlideAction(2, "Unskip slide");
+			await savePdf();
+
+			expect(click).toHaveBeenCalledTimes(1);
+			const link = click.mock.contexts[0] as HTMLAnchorElement | undefined;
+			expect(link?.href).toBe(`${origin}/api/files/${fileId}/pdf`);
+		} finally {
+			click.mockRestore();
+		}
 	});
 
 	it("says to reload in place of exporting a document holding a block it cannot read", async () => {

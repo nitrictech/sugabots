@@ -89,7 +89,9 @@ export async function importPowerPointFile(
 
 /**
  * A PowerPoint file's slides as a deck of `schema`, a slide for each of the
- * file's, in order, each looking as it does in the file: a slide of no
+ * file's, in the order it presents them, each looking as it does in the
+ * file, and skipped when presenting (`isSkipped`) where the file hides it,
+ * as PowerPoint skips it when presenting: a slide of no
  * layout (`blank`), on the file's colour for it (see `slideColorOf`),
  * holding a box for each thing on it, where the file puts it, in the order
  * the file draws them, its master's and layout's graphics first. A file of a
@@ -132,7 +134,8 @@ export async function importPowerPointFile(
  * a slide, an outline's dashes and arrowheads, a box's words flipped or set
  * upright, a paragraph's indents and the space around it.
  *
- * Fails when the file can't be read as a PowerPoint file, or with
+ * Fails when the file can't be read as a PowerPoint file, as when which of
+ * its slides it hides can't be, which would present them, or with
  * `ImageNotKept` when an image the deck would keep couldn't be: importing
  * without it would take it from the deck for everyone.
  */
@@ -146,15 +149,15 @@ export async function deckFromPowerPoint(
 		imageMode: "base64",
 		singleLineSpacingFactor: SINGLE_LINE_SPACING,
 	});
-	const shapes = await shapesOnSlides(file);
+	const fileSlides = await withFactsOfSlides(slides, file);
 	const placing = placingOf(size);
 	const keep = imageKeeper(keepImage);
-	const kept = slides.slice(0, MAX_IMPORTED_SLIDES);
+	const kept = fileSlides.slice(0, MAX_IMPORTED_SLIDES);
 	let imagesLeftOut = 0;
 	let othersLeftOut = 0;
 	const deckSlides: Node[] = [];
-	for (const [index, slide] of kept.entries()) {
-		const read = readSlide(slide, shapes[index] ?? new Map(), placing, schema);
+	for (const { slide, facts } of kept) {
+		const read = readSlide(slide, facts.shapes, placing, schema);
 		othersLeftOut += read.othersLeftOut;
 		const boxes: Node[] = [];
 		for (const piece of read.pieces) {
@@ -170,6 +173,7 @@ export async function deckFromPowerPoint(
 			nodeOf(schema, SLIDE, [nodeOf(schema, SLIDE_BODY, boxes), notesOf(slide.note, schema)], {
 				layout: "blank",
 				background: slideColorOf(slide.fill),
+				skipped: facts.hidden,
 			}),
 		);
 	}
@@ -179,7 +183,7 @@ export async function deckFromPowerPoint(
 		deckSlides.length > 0 ? deckSlides : [newSlide(schema, "title")],
 	);
 	deck.check();
-	return { deck, slidesLeftOut: slides.length - kept.length, imagesLeftOut, othersLeftOut };
+	return { deck, slidesLeftOut: fileSlides.length - kept.length, imagesLeftOut, othersLeftOut };
 }
 
 /**
@@ -983,55 +987,127 @@ function bytesOf(dataUrl: string): Uint8Array | undefined {
 }
 
 /*
- * Reading what the library leaves out of the file's slides: which shapes are
- * placeholders, and of what, the words an image is given, and which shapes
- * are marked as decorative.
+ * Reading what the library leaves out of the file's slides: which slides the
+ * file hides, which shapes are placeholders, and of what, the words an image
+ * is given, and which shapes are marked as decorative.
  */
 
 const PRESENTATION_NAMESPACE = "http://schemas.openxmlformats.org/presentationml/2006/main";
 const RELATIONSHIP_NAMESPACE =
 	"http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const SLIDE_RELATIONSHIP = `${RELATIONSHIP_NAMESPACE}/slide`;
 const DECORATIVE_NAMESPACE = "http://schemas.microsoft.com/office/drawing/2017/decorative";
 
+/** A slide of the file, as the library reads it, with what the file says of it that the library doesn't. */
+interface SlideWithFacts {
+	slide: SlideInFile;
+	facts: SlideFacts;
+}
+
+/** What the file says of one of its slides that the library doesn't: whether it hides it, and of its own shapes, by each shape's id. */
+interface SlideFacts {
+	hidden: boolean;
+	shapes: ReadonlyMap<string, ShapeInFile>;
+}
+
 /**
- * What the file says of each slide's shapes, in the order of its slides, as
- * the library orders them, by each shape's id. Empty for a file that can't be
- * read so, whose slides are then read without it.
+ * `slides`, the library's reading of `file`, each with what the file says of
+ * it. Fails when that can't be read, or doesn't match `slides` one for one,
+ * as a slide the file hides could then be presented.
  */
-async function shapesOnSlides(file: ArrayBuffer): Promise<Map<string, ShapeInFile>[]> {
-	try {
-		const { default: JSZip } = await import("jszip");
-		const zip = await JSZip.loadAsync(file);
-		const read = async (path: string) =>
-			new DOMParser().parseFromString(
-				(await zip.file(path)?.async("string")) ?? "",
-				"application/xml",
-			);
-		const relationships = await read("ppt/_rels/presentation.xml.rels");
-		const targets = new Map(
-			[...relationships.getElementsByTagName("Relationship")].map((relationship) => [
+async function withFactsOfSlides(
+	slides: readonly SlideInFile[],
+	file: ArrayBuffer,
+): Promise<SlideWithFacts[]> {
+	const factsOfSlides = await slideFactsIn(file);
+	if (factsOfSlides.length !== slides.length) {
+		throw new Error("The file's slides don't match what it says of them");
+	}
+	return slides.flatMap((slide, index) => {
+		const facts = factsOfSlides[index];
+		return facts ? [{ slide, facts }] : [];
+	});
+}
+
+/**
+ * What the file says of each of its slides, in the order it presents them,
+ * as the library orders them: by the presentation's list of them, each the
+ * part its relationship names. Fails for a slide whose part can't be read as
+ * one.
+ */
+async function slideFactsIn(file: ArrayBuffer): Promise<SlideFacts[]> {
+	const { default: JSZip } = await import("jszip");
+	const zip = await JSZip.loadAsync(file);
+	const read = async (path: string) =>
+		new DOMParser().parseFromString(
+			(await zip.file(path)?.async("string")) ?? "",
+			"application/xml",
+		);
+	const relationships = await read("ppt/_rels/presentation.xml.rels");
+	const targets = new Map(
+		[...relationships.getElementsByTagName("Relationship")]
+			.filter(
+				(relationship) =>
+					relationship.getAttribute("Type") === SLIDE_RELATIONSHIP &&
+					relationship.getAttribute("TargetMode") !== "External",
+			)
+			.map((relationship) => [
 				relationship.getAttribute("Id"),
 				relationship.getAttribute("Target"),
 			]),
-		);
-		const slides = [
-			...(await read("ppt/presentation.xml")).getElementsByTagNameNS(
-				PRESENTATION_NAMESPACE,
-				"sldId",
-			),
-		].map((slide) => targets.get(slide.getAttributeNS(RELATIONSHIP_NAMESPACE, "id")));
-		return await Promise.all(
-			slides.map(async (target) => (target ? shapesIn(await read(partAt(target))) : new Map())),
-		);
-	} catch {
-		return [];
+	);
+	const [slideList] = (await read("ppt/presentation.xml")).getElementsByTagNameNS(
+		PRESENTATION_NAMESPACE,
+		"sldIdLst",
+	);
+	const slideIds = [...(slideList?.getElementsByTagNameNS(PRESENTATION_NAMESPACE, "sldId") ?? [])];
+	return await Promise.all(
+		slideIds.map(async (slideId) => {
+			const target = targets.get(slideId.getAttributeNS(RELATIONSHIP_NAMESPACE, "id"));
+			const slide = target ? (await read(partAt(target))).documentElement : undefined;
+			if (slide?.namespaceURI !== PRESENTATION_NAMESPACE || slide.localName !== "sld") {
+				throw new Error(`The file's slide ${target ?? "with no part"} can't be read`);
+			}
+			return {
+				// A slide the file says nothing of showing is shown.
+				hidden: xmlBooleanIn(slide.getAttribute("show")) === false,
+				shapes: shapesIn(slide),
+			};
+		}),
+	);
+}
+
+/**
+ * The part a target of the presentation's relationships names, as the
+ * library finds it: from the package's root, or from `ppt/`, with each `.`
+ * and `..` in it followed.
+ */
+function partAt(target: string): string {
+	const path = target.replaceAll("\\", "/");
+	const parts = path.startsWith("/") ? [] : ["ppt"];
+	for (const segment of path.split("/")) {
+		if (segment === "" || segment === ".") continue;
+		if (segment === "..") parts.pop();
+		else parts.push(segment);
+	}
+	return parts.join("/");
+}
+
+/** What `value`, an XML Schema boolean, says, its spaces aside: `undefined` for none, or anything else. */
+function xmlBooleanIn(value: string | null): boolean | undefined {
+	switch (value?.trim()) {
+		case "1":
+		case "true":
+			return true;
+		case "0":
+		case "false":
+			return false;
+		default:
+			return undefined;
 	}
 }
 
-/** The part a target of the presentation's relationships names: from the package's root, or from `ppt/`. */
-const partAt = (target: string) => (target.startsWith("/") ? target.slice(1) : `ppt/${target}`);
-
-function shapesIn(slide: Document): Map<string, ShapeInFile> {
+function shapesIn(slide: Element): Map<string, ShapeInFile> {
 	return new Map(
 		[...slide.getElementsByTagNameNS(PRESENTATION_NAMESPACE, "cNvPr")].map((properties) => {
 			const placeholder = properties.parentElement?.getElementsByTagNameNS(
@@ -1053,6 +1129,6 @@ function shapesIn(slide: Document): Map<string, ShapeInFile> {
 
 /** Whether a shape's `properties` hold PowerPoint's mark for a shape that only decorates the slide. */
 const isMarkedDecorative = (properties: Element) =>
-	[...properties.getElementsByTagNameNS(DECORATIVE_NAMESPACE, "decorative")].some((mark) =>
-		["1", "true"].includes(mark.getAttribute("val") ?? ""),
+	[...properties.getElementsByTagNameNS(DECORATIVE_NAMESPACE, "decorative")].some(
+		(mark) => xmlBooleanIn(mark.getAttribute("val")) === true,
 	);

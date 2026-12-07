@@ -51,13 +51,19 @@ interface SlideHtml {
 	background?: string;
 	/** Its speaker notes' HTML. */
 	notes?: string;
+	/** Whether it is skipped when presenting. */
+	skipped?: boolean;
 }
 
 /** A slide's HTML, holding `boxes`, each a box's HTML (`boxHtml`). */
-export function slideHtml(boxes: readonly string[], { layout, background, notes }: SlideHtml = {}) {
+export function slideHtml(
+	boxes: readonly string[],
+	{ layout, background, notes, skipped }: SlideHtml = {},
+) {
 	return [
 		"<section data-slide",
 		layout ? ` data-layout="${layout}"` : "",
+		skipped ? " data-skipped" : "",
 		background ? ` style="background: ${background}"` : "",
 		`><div data-slide-body>${boxes.join("")}</div>`,
 		notes ? `<aside data-speaker-notes>${notes}</aside>` : "",

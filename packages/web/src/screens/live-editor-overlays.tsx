@@ -466,6 +466,8 @@ function changeInWords({ removes, adds, slides, design }: PendingSuggestion): st
 	if (slides?.adds) return "Added a slide.";
 	if (slides?.removes) return "Removed this slide.";
 	if (slides?.layout) return `Changed the layout to ${LAYOUT_NAMES[slides.layout]}.`;
+	if (slides?.skipped === true) return "Skipped this slide when presenting.";
+	if (slides?.skipped === false) return "Stopped skipping this slide when presenting.";
 	const sentences = [wordsChangeInWords(removes, adds), design && designChangeInWords(design)];
 	const said = sentences.filter((sentence) => typeof sentence === "string" && sentence !== "");
 	return said.length > 0 ? said.join(" ") : "Changed the formatting.";

@@ -21,7 +21,7 @@ import {
 	textWithoutSuggestions,
 	withoutSuggestions,
 } from "@sugabots/contracts/live-document-text";
-import { bodyOf, boxAttributesOf } from "@sugabots/contracts/live-slides";
+import { bodyOf, boxAttributesOf, isSkipped } from "@sugabots/contracts/live-slides";
 import { lift, wrapIn } from "@tiptap/pm/commands";
 import type { Node } from "@tiptap/pm/model";
 import { wrapInList } from "@tiptap/pm/schema-list";
@@ -648,6 +648,29 @@ describe("a bot's suggestion in a live deck", () => {
 		const badge = bodyOf(slide).child(2);
 		expect(badge.marks.map((mark) => mark.attrs.attrName).toSorted()).toEqual(["fill", "frame"]);
 		expectSettled(after.document, wanted + RISKS, live);
+	});
+
+	it("suggests skipping a slide when presenting on the slide where it is, and skips it at once as an edit", () => {
+		const wanted = GOALS.replace('data-layout="bullets">', 'data-layout="bullets" data-skipped>');
+
+		const suggestedSkip = changeOf(live, wanted + RISKS, SUGGESTION);
+		const editedSkip = changeOf(live, wanted + RISKS, "edit");
+
+		// The slide stays, with what is typed in it, its mark keeping that it was presented.
+		const slide = suggestedSkip.document.child(0);
+		expect(isSkipped(slide)).toBe(true);
+		expect(slide.marks.map((mark) => mark.attrs)).toEqual([
+			{
+				id: "s1:bot-id:planner-id:Planner",
+				type: "attr",
+				attrName: "skipped",
+				previousValue: false,
+				newValue: true,
+			},
+		]);
+		expect(boxMarks(suggestedSkip.document, 0)).toEqual([[], [], []]);
+		expectSettled(suggestedSkip.document, wanted + RISKS, live);
+		expect(editedSkip.document.toJSON()).toEqual(deck(wanted + RISKS).toJSON());
 	});
 
 	it("removes an empty subtitle and adds a shape as two boxes, not one turned into the other", () => {

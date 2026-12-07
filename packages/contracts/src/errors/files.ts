@@ -64,6 +64,18 @@ export class PowerPointTablesTooLarge
 	}
 }
 
+/** A deck's PDF was asked for while every slide is skipped, which would leave it no page. */
+export class EverySlideSkipped
+	extends Schema.TaggedError<EverySlideSkipped>()("EverySlideSkipped", {})
+	implements DomainError
+{
+	readonly isRetryable = false;
+	override readonly [ErrorReporter.severity] = "Info" as const;
+	get userMessage() {
+		return userText`Every slide in this deck is skipped, so its PDF would have no pages. To include a slide, open its menu and choose Unskip slide.`;
+	}
+}
+
 export class FileKindFixed
 	extends Schema.TaggedError<FileKindFixed>()("FileKindFixed", {
 		kind: writtenFileKindSchema,

@@ -1,6 +1,12 @@
 import { type FileImageType, MAX_FILE_IMAGES_BYTES, type WrittenFile } from "@sugabots/contracts";
 import type { FileImageIds } from "@sugabots/contracts/http";
-import { backgroundOf, bodyOf, layoutOf, notesOf } from "@sugabots/contracts/live-slides";
+import {
+	backgroundOf,
+	bodyOf,
+	isSkipped,
+	layoutOf,
+	notesOf,
+} from "@sugabots/contracts/live-slides";
 import type { BoxAttributes, BoxRole } from "@sugabots/contracts/slide-box";
 import { type Frame, SLIDE_UNIT } from "@sugabots/contracts/slide-geometry";
 import { defaultFrameOf, type SlideLayout } from "@sugabots/contracts/slide-layouts";
@@ -75,7 +81,8 @@ import { xmlText } from "./xml-text.ts";
 /**
  * `deck`, a `slides` deck as members see it, as a PowerPoint file titled as
  * the file is, 16:9, a slide for each of the deck's in order, on its
- * background, or white. Each box is a shape at its frame, in the order the
+ * background, or white, a slide skipped when presenting hidden as PowerPoint
+ * hides one, which it keeps and skips when presenting. Each box is a shape at its frame, in the order the
  * slide holds them, turned as it is turned: filled and outlined as it is, its
  * path as PowerPoint's own freeform, and what it holds within its padding,
  * where its vertical alignment sits it. A slide's first title box that holds
@@ -483,6 +490,7 @@ function addSlide(
 	const layout = layoutOf(slide);
 	const { step } = arrangedSlide(slide, measure);
 	const added = presentation.addSlide({ masterName: LAYOUT_NAME });
+	added.hidden = isSkipped(slide);
 	const background = paintOf(backgroundOf(slide));
 	if (background) {
 		added.background = { color: background.color, transparency: transparencyOf(background) };

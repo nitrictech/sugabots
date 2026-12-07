@@ -44,7 +44,8 @@ import { changedPath, joinedPaths, pathOfShape, type SvgPath } from "./svg-path.
  * below it. A box holds the blocks a document does, and says where it sits,
  * what it is for and how it is drawn (`BoxAttributes`); later boxes draw over
  * earlier ones. A slide says the layout it was last laid out by, a template
- * of boxes (`SLIDE_TEMPLATES`), and its background. The nodes here are a
+ * of boxes (`SLIDE_TEMPLATES`), its background, and whether it is skipped
+ * when the deck is presented (`isSkipped`). The nodes here are a
  * deck's alone, so a document can't hold a slide.
  *
  * The schema's HTML is the form a deck is read and written in outside the
@@ -100,6 +101,26 @@ export function boxAttributesOf(box: Node): BoxAttributes {
 	return boxAttributesIn(box.attrs);
 }
 
+/**
+ * Whether the slide is skipped: kept in the deck, and edited as any other,
+ * but passed over when the deck is presented or saved as a PDF. Throws a
+ * `RangeError` for any node but a slide.
+ */
+export function isSkipped(slide: Node): boolean {
+	expectType(slide, SLIDE, "Whether a slide is skipped");
+	return slide.attrs.skipped === true;
+}
+
+/**
+ * `deck` as it is presented, and as its PDF draws it: its slides that aren't
+ * skipped (`isSkipped`), in order. `undefined` when every slide is skipped,
+ * which leaves nothing to present.
+ */
+export function presentedDeckOf(deck: Node): Node | undefined {
+	const presented = deck.children.filter((slide) => !isSkipped(slide));
+	return presented.length > 0 ? deck.copy(Fragment.fromArray(presented)) : undefined;
+}
+
 /** `slide`'s body, the first of what it holds, which holds its boxes. Throws a `RangeError` for any node but a slide. */
 export function bodyOf(slide: Node): Node {
 	expectType(slide, SLIDE, "A body");
@@ -125,12 +146,15 @@ export const Deck = Document.extend({ content: `${SLIDE}+` });
 /**
  * A slide: its body (`bodyOf`), which holds its boxes, and the speaker's
  * notes for it (`notesOf`). Drawn, it is a section saying its layout, unless
- * that is `blank`, and its background, as `background`, when it has one:
+ * that is `blank`, its background, as `background`, when it has one, and
+ * `data-skipped` when it is skipped (`isSkipped`):
  *
- *     <section data-slide data-layout="title" style="background: #0f172a">
+ *     <section data-slide data-layout="title" data-skipped style="background: #0f172a">
  *
  * The section holds the notes too, so whatever draws the slide draws its
- * background behind its body alone (`backgroundOf`).
+ * background behind its body alone (`backgroundOf`). Read from HTML, a slide
+ * whose `data-skipped` says `false` or `0` is not skipped, as a bot writing
+ * it by hand may say so.
  */
 export const Slide = SchemaNode.create({
 	name: SLIDE,
@@ -153,6 +177,11 @@ export const Slide = SchemaNode.create({
 				return color ? { style: `background: ${color}` } : {};
 			},
 		},
+		skipped: {
+			default: false,
+			parseHTML: (element) => skippedIn(element.getAttribute(SKIPPED_ATTRIBUTE)),
+			renderHTML: ({ skipped }) => (skipped === true ? { [SKIPPED_ATTRIBUTE]: "" } : {}),
+		},
 	}),
 	parseHTML: () => [{ tag: "section[data-slide]" }],
 	renderHTML: ({ HTMLAttributes }) => [
@@ -161,6 +190,12 @@ export const Slide = SchemaNode.create({
 		0,
 	],
 });
+
+const SKIPPED_ATTRIBUTE = "data-skipped";
+
+/** Whether a slide's `data-skipped`, `value`, says it is skipped: present, and saying neither `false` nor `0`. */
+const skippedIn = (value: string | null): boolean =>
+	value !== null && !["false", "0"].includes(value.trim().toLowerCase());
 
 /** The colour an element's style gives its background, when that is a colour alone. */
 const backgroundIn = (element: PageElement): CssColor | null =>
