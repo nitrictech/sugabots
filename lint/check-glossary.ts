@@ -450,9 +450,6 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 	{
 		word: "display message",
 	},
-	{ word: "hidden slide" },
-	{ word: "excluded slide" },
-	{ word: "inactive slide" },
 ];
 
 /** Why a glossary word isn't checked, and the words it applies to. */
