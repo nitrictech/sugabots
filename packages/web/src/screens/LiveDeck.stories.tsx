@@ -1,7 +1,7 @@
 import type { Node } from "@tiptap/pm/model";
 import { Presentation } from "lucide-react";
 import { useState } from "react";
-import { expect, fn, screen, waitFor, within } from "storybook/test";
+import { expect, fn, screen, type UserEventObject, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { Stage } from "@/shell/Stage.tsx";
 import { growthDesk, revenue } from "@/shell/story-fixtures.test-support.ts";
@@ -183,6 +183,57 @@ export const EditedLiveOnAPhone = meta.story({
 		await expect(within(slides).getByRole("button", { name: "New slide" })).toBeVisible();
 	},
 });
+
+/** A press below the subtitle's text places the caret at its end. */
+export const PressingBelowTheSubtitle = meta.story({
+	render: () => <DeckEditedLive />,
+	play: async ({ canvas, userEvent }) => {
+		const current = await canvas.findByRole("region", { name: "Current slide" });
+		const subtitle = await within(current).findByText("Growth Desk, October 2026");
+		await pressBelowLastLine(subtitle, userEvent);
+	},
+});
+
+/** A press in the blank part of the left column places the caret at the end of its last line. */
+export const PressingInTheLeftColumn = meta.story({
+	render: () => <DeckEditedLive />,
+	play: async ({ canvas, userEvent }) => {
+		const slides = await canvas.findByRole("navigation", { name: "Slides" });
+		await userEvent.click(
+			await within(slides).findByRole("button", { name: "Slide 4: Members and bots" }),
+		);
+		const current = canvas.getByRole("region", { name: "Current slide" });
+		const lastLine = await within(current).findByText("Present from any slide");
+		await pressBelowLastLine(lastLine, userEvent);
+	},
+});
+
+async function pressBelowLastLine(
+	lastLine: HTMLElement,
+	userEvent: Pick<UserEventObject, "pointer">,
+) {
+	const box = lastLine.closest("[data-slide-box]");
+	if (!box) throw new Error("The text must be in a slide box");
+	box.scrollIntoView({ block: "center" });
+	const { left, width, bottom } = box.getBoundingClientRect();
+	const textBottom = lastLine.getBoundingClientRect().bottom;
+	if (textBottom >= bottom) throw new Error("The box must have room below its last line");
+	const coords = { clientX: left + width / 2, clientY: (textBottom + bottom) / 2 };
+	const target = document.elementFromPoint(coords.clientX, coords.clientY);
+	if (!target || !box.contains(target)) {
+		throw new Error("The press must hit the box below its last line");
+	}
+
+	await userEvent.pointer({ keys: "[MouseLeft>]", target, coords });
+	try {
+		const selection = document.getSelection();
+		await expect(selection?.anchorNode?.parentElement).toBe(lastLine);
+		await expect(selection?.anchorOffset).toBe(lastLine.textContent.length);
+		await expect(selection?.isCollapsed).toBe(true);
+	} finally {
+		await userEvent.pointer({ keys: "[/MouseLeft]", target, coords });
+	}
+}
 
 /**
  * Presenting the deck: a slide at a time on black, as it reads now, with
