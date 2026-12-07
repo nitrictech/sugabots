@@ -121,11 +121,11 @@ export function useAskedBot({
 	const { data } = useQuery(chatQuery(chatId));
 	// A system bot's chat, which belongs to no project's chats, takes no requests.
 	if (!data || data.chat.rootChatId === null) return undefined;
-	const postedIn = data.chat.id;
+	const postedIn = { chatId: data.chat.id, rootChatId: data.chat.rootChatId };
 	const maker =
 		madeBy && "botId" in madeBy && data.projectBots.find((bot) => bot.id === madeBy.botId);
-	if (maker) return { id: maker.id, name: maker.name, handle: maker.handle, chatId: postedIn };
-	return leadBot && { id: leadBot.id, name: leadBot.name, handle: undefined, chatId: postedIn };
+	if (maker) return { id: maker.id, name: maker.name, handle: maker.handle, ...postedIn };
+	return leadBot && { id: leadBot.id, name: leadBot.name, handle: undefined, ...postedIn };
 }
 
 /**

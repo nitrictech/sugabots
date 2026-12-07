@@ -614,10 +614,12 @@ const unreadMentionsIn = Effect.fn("ChatView.unreadMentionsIn")(function* (
 	const rows = yield* db
 		.selectDistinct({ chatId: message.chatId })
 		.from(message)
+		.innerJoin(chat, eq(chat.id, message.chatId))
 		.where(
 			and(
 				inArray(message.chatId, [...chatIds]),
 				finishedWordsFromOthers(memberId),
+				memberExchangeInRuns(chat.kind),
 				mentions(handle),
 				unreadBy(db, memberId, { chatId: message.chatId, at: message.createdAt }),
 			),
@@ -1239,8 +1241,9 @@ type LoadsApproverStanding = Effect.Effect<ApproverStanding, never, Database>;
 
 /**
  * Those of `chatIds`, chats the member reaches, with a tool call waiting for
- * a decision they may make, by the approver rule `approvals.decide` checks.
- * Their standing, `approver`, is loaded only when a call waits in one.
+ * a decision they may make, by the approver rule `approvals.decide` checks: in
+ * the chat itself or, for an automation's feed, in one of its runs. Their
+ * standing, `approver`, is loaded only when a call waits in one.
  */
 const chatsAwaitingDecisionBy = Effect.fn("ChatView.chatsAwaitingDecisionBy")(function* (
 	approver: LoadsApproverStanding,
@@ -1249,7 +1252,7 @@ const chatsAwaitingDecisionBy = Effect.fn("ChatView.chatsAwaitingDecisionBy")(fu
 	if (chatIds.length === 0) return new Set<string>();
 	const asking = alias(placedChat, "asking_chat");
 	const waitsIn = and(
-		inArray(asking.rootChatId, [...chatIds]),
+		or(inArray(asking.id, [...chatIds]), inArray(asking.rootChatId, [...chatIds])),
 		eq(toolCall.approvalStatus, "pending"),
 	);
 	const [waiting] = yield* query((db) =>
@@ -1264,12 +1267,17 @@ const chatsAwaitingDecisionBy = Effect.fn("ChatView.chatsAwaitingDecisionBy")(fu
 	const standing = yield* approver;
 	const awaiting = yield* query((db) =>
 		db
-			.selectDistinct({ rootChatId: asking.rootChatId })
+			.selectDistinct({ id: asking.id, rootChatId: asking.rootChatId })
 			.from(toolCall)
 			.innerJoin(asking, eq(asking.id, toolCall.chatId))
 			.where(pendingCallsApprovedBy(db, standing, asking, waitsIn)),
 	);
-	return new Set(awaiting.flatMap(({ rootChatId }) => (rootChatId ? [rootChatId] : [])));
+	const listed = new Set(chatIds);
+	return new Set(
+		awaiting.flatMap(({ id, rootChatId }) =>
+			[id, rootChatId].filter((chatId) => chatId !== null && listed.has(chatId)),
+		),
+	);
 });
 
 /**

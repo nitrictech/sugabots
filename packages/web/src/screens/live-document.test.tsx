@@ -979,11 +979,12 @@ describe("the live document stage", () => {
 	});
 
 	it.each([
-		{ file: "a file the run created", chatId: CHAT_ID },
-		{ file: "a project file", chatId: null },
+		{ file: "a file the run created", chatId: CHAT_ID, beside: "run" },
+		{ file: "a project file", chatId: null, beside: "run" },
+		{ file: "a file the run created, opened from its feed", chatId: CHAT_ID, beside: "feed" },
 	])(
 		"sends requests about $file from an automation run to the run's own chat",
-		async ({ chatId }) => {
+		async ({ chatId, beside }) => {
 			const feed = { ...projectChat(FEED_ID), kind: "automation_feed" } as const;
 			const run = { ...feed, kind: "run", id: CHAT_ID } as const;
 			const details = chatDetails({ rootChatId: FEED_ID, botIds: [growthDesk.id] });
@@ -993,7 +994,10 @@ describe("the live document stage", () => {
 			const send = vi
 				.spyOn(client.api.files, "requestEdit")
 				.mockReturnValue(Effect.succeed({ id: "edit-request", chatId: run.id } as Message));
-			openStage("0199a3a0-0000-7000-8000-0000000007e1", { besideChat: run, chatId });
+			openStage("0199a3a0-0000-7000-8000-0000000007e1", {
+				besideChat: beside === "run" ? run : feed,
+				chatId,
+			});
 			fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
 			const panel = within(screen.getByRole("complementary", { name: "File chat" }));
 			const composer = await panel.findByRole("textbox");
@@ -2199,6 +2203,7 @@ describe("who an edit request goes to", () => {
 				name: "Planner",
 				handle: "planner",
 				chatId: CHAT_ID,
+				rootChatId: CHAT_ID,
 			}),
 		);
 	});
@@ -2218,6 +2223,7 @@ describe("who an edit request goes to", () => {
 				name: "Growth Desk",
 				handle: undefined,
 				chatId: CHAT_ID,
+				rootChatId: CHAT_ID,
 			}),
 		);
 	});
@@ -2231,6 +2237,7 @@ describe("who an edit request goes to", () => {
 				name: "Growth Desk",
 				handle: undefined,
 				chatId: CHAT_ID,
+				rootChatId: CHAT_ID,
 			}),
 		);
 	});

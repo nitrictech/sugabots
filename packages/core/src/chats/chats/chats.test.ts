@@ -1822,23 +1822,40 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 		it("marks a run in the project's list with what its chat holds for the member, as the project's mark counts it", async () => {
 			const automation = await createAutomation("Daily review", "Review it.");
 			const run = await automation.run();
-			await automation.run();
+			const untouched = await automation.run();
+			// A run's own work counts in its feed, not on its row.
+			await botWrites(untouched.chatId, "@chat-editor the deploy needs your sign-off.", 1);
 			await asMember(call, administratorId).send({
 				chatId: run.chatId,
 				retryKey: crypto.randomUUID(),
 				message: "@chat-editor can you check this run?",
 			});
+			const projectUnread = async () =>
+				(await chats.attentionMarks(workspaceId)).projects[botProjectId]?.unreadMessages ?? 0;
 
 			expect((await chats.chats(botProjectId)).runs).toEqual([
 				{ chatId: run.chatId, unreadMessages: 1, needsApproval: false, mentionsYou: true },
 			]);
-			expect((await chats.attentionMarks(workspaceId)).projects[botProjectId]?.unreadMessages).toBe(
-				1,
-			);
+			expect(await projectUnread()).toBe(1);
 
 			await chats.markRead(run.chatId);
+			await botWrites(run.chatId, "@chat-editor the run found two failures.", 2);
 
 			expect((await chats.chats(botProjectId)).runs).toEqual([]);
+			expect(await projectUnread()).toBe(0);
+		});
+
+		it("marks a run waiting on a tool call the member may decide, as the project's mark does", async () => {
+			const automation = await createAutomation("Daily review", "Review it.");
+			const run = await automation.run();
+			await askForApproval(run.chatId);
+
+			expect((await chats.chats(botProjectId)).runs).toEqual([
+				expect.objectContaining({ chatId: run.chatId, needsApproval: true }),
+			]);
+			expect((await chats.attentionMarks(workspaceId)).projects[botProjectId]).toMatchObject({
+				needsApproval: true,
+			});
 		});
 
 		it("counts an automation run's result that mentions the member only once it is posted", async () => {

@@ -1603,6 +1603,29 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		).toMatchObject({ chatId: ran.chat, fileEdit: { fileId: made.id } });
 	});
 
+	it("reopens a project file at the run's chat it was last asked about in", async () => {
+		const who = await signedIn(editorId);
+		const automationId = await seedAutomation(workspaceId, projectId);
+		await onDatabase((db) =>
+			seedChat(db, { workspaceId, kind: "automation_feed", automationId, title: "Feed" }),
+		);
+		const ran = await seedRun(workspaceId, automationId, by.botId, "manual", {
+			state: "completed",
+		});
+		const { fileId } = await registry.call(who, "files.create", { projectId, kind: "markdown" });
+
+		await registry.call(who, "files.requestEdit", {
+			fileId,
+			chatId: ran.chat,
+			botId: by.botId,
+			retryKey: randomUUID(),
+			message: "Add the run's findings",
+			instruction: "Add the run's findings",
+		});
+
+		expect(await filesAs(editorId).get(fileId)).toMatchObject({ lastEditChatId: ran.chat });
+	});
+
 	it("commits an edit request with its message and projects its selected bot and instruction", async () => {
 		const made = await seed("Friday.");
 		const kim = await kimJoins(made.id);

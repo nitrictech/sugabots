@@ -233,10 +233,14 @@ export function LiveFileStageView({
 					projectName: ownerName(owner),
 				}
 			: chatBot;
-	// A file made in a chat takes requests only there.
+	// A file made in a chat takes requests only there, also when opened beside
+	// the feed its run posted it to.
 	const canRequestHere =
 		!besideChat ||
-		(besideChatId !== undefined && (file.chatId === null || chatBot?.chatId === besideChatId));
+		(besideChatId !== undefined &&
+			(file.chatId === null ||
+				chatBot?.chatId === besideChatId ||
+				chatBot?.rootChatId === besideChatId));
 	const bot =
 		canRequestHere && recipient
 			? {
