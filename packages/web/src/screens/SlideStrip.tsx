@@ -14,7 +14,7 @@ import { cn } from "cn";
 import {
 	ArrowDown,
 	ArrowUp,
-	Ellipsis,
+	EllipsisVertical,
 	Eye,
 	EyeOff,
 	PenLine,
@@ -272,10 +272,11 @@ function Thumbnail({
 					inert
 					className={cn("rounded-md", skipped && "opacity-40")}
 				/>
+				{/* Below the menu's ⋮, which has the top-left corner. */}
 				{skipped && (
 					<span
 						aria-hidden
-						className="pointer-events-none absolute top-1 left-1 grid size-4 place-items-center rounded-full bg-panel text-soft-foreground ring-1 ring-border-strong"
+						className="pointer-events-none absolute bottom-1 left-1 grid size-4 place-items-center rounded-full bg-panel text-soft-foreground ring-1 ring-border-strong"
 					>
 						<EyeOff size={10} />
 					</span>
@@ -297,7 +298,7 @@ function Thumbnail({
 					className="focus-ring absolute inset-0 cursor-pointer rounded-md"
 				/>
 				{(others.length > 0 || suggestion) && (
-					<div className="pointer-events-none absolute top-1 right-1 flex items-center gap-1">
+					<div className="pointer-events-none absolute top-1 right-1 left-7 -m-px flex items-center justify-end gap-1 overflow-hidden p-px">
 						{others.map(({ clientId, participant }) => (
 							<Tooltip key={clientId} label={`${participant.name} is on this slide`}>
 								<Face
@@ -377,7 +378,7 @@ function firstWordsIn(node: Node): string {
 	return words;
 }
 
-/** Moving a slide in the deck, skipping it when presenting, or deleting it, from a ⋯ on its thumbnail. */
+/** Moving a slide in the deck, skipping it when presenting, or deleting it, from a menu on its thumbnail. */
 function SlideMenu({
 	number,
 	first,
@@ -407,11 +408,11 @@ function SlideMenu({
 		<DropdownMenu>
 			<DropdownMenuTrigger
 				aria-label={`More for slide ${number}`}
-				className="focus-ring absolute right-1 bottom-1 grid size-5 place-items-center rounded-full bg-panel text-soft-foreground opacity-0 ring-1 ring-border-strong transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100 data-popup-open:opacity-100 max-md:opacity-100"
+				className="focus-ring absolute top-1 left-1 grid size-5 place-items-center rounded-sm bg-panel text-soft-foreground opacity-0 ring-1 ring-border-strong transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100 data-popup-open:opacity-100 max-md:opacity-100"
 			>
-				<Ellipsis aria-hidden size={12} />
+				<EllipsisVertical aria-hidden size={12} />
 			</DropdownMenuTrigger>
-			<DropdownMenuContent align="end" aria-describedby={reasons ? hint : undefined}>
+			<DropdownMenuContent aria-describedby={reasons ? hint : undefined}>
 				<DropdownMenuItem disabled={first || !!moveBlocked} onClick={() => onMove(-1)}>
 					<ArrowUp aria-hidden />
 					Move up
