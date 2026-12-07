@@ -1823,7 +1823,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 			const automation = await createAutomation("Daily review", "Review it.");
 			const run = await automation.run();
 			const untouched = await automation.run();
-			// A run's own work counts in its feed, not on its row.
+			// A run nobody wrote in stays off the list, whatever its own work says.
 			await botWrites(untouched.chatId, "@chat-editor the deploy needs your sign-off.", 1);
 			await asMember(call, administratorId).send({
 				chatId: run.chatId,

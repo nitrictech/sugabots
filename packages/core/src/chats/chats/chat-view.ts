@@ -733,6 +733,13 @@ function memberWroteIn(chatId: SQLWrapper): SQL {
 	)`;
 }
 
+/**
+ * Whether a message counts for members where it was written, in a chat of
+ * kind `chatKind`: any message outside a run's chat, and in one only what
+ * members wrote or a bot's reply to a member there. The run's own work counts
+ * in its automation's feed instead, so unread counts, mention marks and the
+ * mention list all leave it out of the run's chat.
+ */
 function memberExchangeInRuns(chatKind: SQLWrapper): SQL {
 	return sql`(${chatKind} <> 'run' or ${message.authorMemberId} is not null or exists (
 		select 1 from ${turn} where ${turn.id} = ${message.turnId}

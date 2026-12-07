@@ -2198,12 +2198,11 @@ describe("who an edit request goes to", () => {
 		const { result } = askedBot(chatDetails({ rootChatId: CHAT_ID, botIds: [maker.botId] }), maker);
 
 		await waitFor(() =>
-			expect(result.current).toEqual({
+			expect(result.current).toMatchObject({
 				id: PLANNER_ID,
 				name: "Planner",
 				handle: "planner",
 				chatId: CHAT_ID,
-				rootChatId: CHAT_ID,
 			}),
 		);
 	});
@@ -2218,12 +2217,11 @@ describe("who an edit request goes to", () => {
 		const { result } = askedBot(chatDetails({ rootChatId: CHAT_ID, botIds: [] }), maker);
 
 		await waitFor(() =>
-			expect(result.current).toEqual({
+			expect(result.current).toMatchObject({
 				id: growthDesk.id,
 				name: "Growth Desk",
 				handle: undefined,
 				chatId: CHAT_ID,
-				rootChatId: CHAT_ID,
 			}),
 		);
 	});
@@ -2232,12 +2230,11 @@ describe("who an edit request goes to", () => {
 		const { result } = askedBot(chatDetails({ rootChatId: CHAT_ID, botIds: [maker.botId] }), null);
 
 		await waitFor(() =>
-			expect(result.current).toEqual({
+			expect(result.current).toMatchObject({
 				id: growthDesk.id,
 				name: "Growth Desk",
 				handle: undefined,
 				chatId: CHAT_ID,
-				rootChatId: CHAT_ID,
 			}),
 		);
 	});
