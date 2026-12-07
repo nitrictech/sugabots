@@ -143,6 +143,15 @@ export interface Interface {
 	 * failing. `true` when it did, so when its routines next run is due to be set again.
 	 */
 	readonly resumeAfterFailures: (automationId: string) => Effect.Effect<boolean>;
+	/**
+	 * Marks the run's `chat` resolved, or reopens it, and announces it to the
+	 * chat and its project's runs when that changed it. Any other chat is left
+	 * as it is.
+	 */
+	readonly setResolved: (
+		chat: Pick<schema.PlacedChatRow, "id" | "projectId">,
+		resolved: boolean,
+	) => Effect.Effect<void>;
 }
 
 export class Service extends Context.Service<Service, Interface>()(
@@ -200,6 +209,37 @@ export const make = Effect.gen(function* () {
 		});
 
 	return Service.of({
+		setResolved: (chat, resolved) =>
+			operation(
+				"setResolved",
+				transaction(
+					Effect.gen(function* () {
+						const [changed] = yield* query((db) =>
+							db
+								.update(automationRun)
+								.set({ resolvedAt: resolved ? sql`now()` : null })
+								.where(
+									and(
+										eq(automationRun.chatId, chat.id),
+										resolved
+											? isNull(automationRun.resolvedAt)
+											: isNotNull(automationRun.resolvedAt),
+									),
+								)
+								.returning(),
+						);
+						if (!changed) return;
+						yield* emit([
+							ChatEvent.ChatResolvedChanged({
+								workspaceId: changed.workspaceId,
+								chatId: chat.id,
+								...(chat.projectId ? { runProjectId: chat.projectId } : {}),
+							}),
+						]);
+					}),
+				),
+			),
+
 		resumeAfterFailures: (automationId) =>
 			operation(
 				"resumeAfterFailures",

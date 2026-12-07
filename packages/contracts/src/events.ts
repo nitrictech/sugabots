@@ -151,7 +151,7 @@ const eventPayloadSchemas = {
 	 * the chat's stream it means refetch the chat; on
 	 * its workspace's, that what lists show of it may be out of date.
 	 */
-	"chat.changed": Schema.Struct({ chatId }),
+	"chat.changed": Schema.Struct({ chatId, runProjectId: Schema.optionalKey(uuidSchema) }),
 	/** A chat nested under `rootChatId` changed: an automation run in it. */
 	"chat.nested_chat_changed": Schema.Struct({ rootChatId: uuidSchema, chatId }),
 	/**

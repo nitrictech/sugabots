@@ -82,7 +82,7 @@ import { proveCanRestrictBot, proveCanRestrictBotsProject } from "./can-restrict
 import { proveCanUseChatComputer } from "./can-use-computer.ts";
 import type { CanUseConnector } from "./can-use-connector.ts";
 import { proveCanUseWeb } from "./can-use-web.ts";
-import { proveCanManageChats } from "./chat-permissions.ts";
+import { proveCanManageChats, proveCanResolveChat } from "./chat-permissions.ts";
 import {
 	proveDeletionRecorded,
 	proveProjectDeletionRecorded,
@@ -875,7 +875,7 @@ export const chatServicesMistakes = named(
 		named({ kind: "request" } as const, (call) =>
 			Effect.gen(function* () {
 				const reach = yield* proveRealReachesChat(principal, chat);
-				const changesOther = yield* proveRealCanChangeChat(
+				const resolvesOther = yield* proveCanResolveChat(
 					yield* proveRealReachesChat(principal, otherChat),
 				);
 				const canTakePart = yield* proveRealCanTakePart(reach);
@@ -892,6 +892,7 @@ export const chatServicesMistakes = named(
 					chat,
 				);
 				const canChange = yield* proveRealCanChangeChat(reach);
+				const canResolve = yield* proveCanResolveChat(reach);
 				// @ts-expect-error TS2554 [Expected 2 arguments, but got 1.] Writing a file requires approval.
 				yield* filesService.create(canChange);
 				// @ts-expect-error TS2345 [Argument of type 'CanTakePart<NameA, NameC>' is not assignable to parameter of type 'CanChangeChat<NameA, NameC>'] Taking part does not authorize writing a file.
@@ -899,11 +900,11 @@ export const chatServicesMistakes = named(
 				// @ts-expect-error TS2554 [Expected 2 arguments, but got 1.] Listing written files requires approval.
 				yield* filesService.listWritten(reach);
 				// @ts-expect-error TS2554 [Expected 3 arguments, but got 2.] Resolving a chat requires approval.
-				yield* chatsService.setResolved(reach, canChange);
+				yield* chatsService.setResolved(reach, canResolve);
 
-				// `CanChangeChat` proven for another chat, handed over with the reach of this one.
-				// @ts-expect-error TS2345 [Argument of type 'CanChangeChat<NameA, NameD>' is not assignable to parameter of type 'CanChangeChat<NameA, NameC>']
-				yield* chatsService.setResolved(reach, changesOther, approved);
+				// `CanResolveChat` proven for another chat, handed over with the reach of this one.
+				// @ts-expect-error TS2345 [Argument of type 'CanResolveChat<NameA, NameD>' is not assignable to parameter of type 'CanResolveChat<NameA, NameC>']
+				yield* chatsService.setResolved(reach, resolvesOther, approved);
 
 				// A message posted as another principal's member, in a chat this one takes part in.
 				// @ts-expect-error TS2345 [Argument of type 'CanTakePart<NameA, NameC>' is not assignable to parameter of type 'CanTakePart<NameB, NameC>']
@@ -928,7 +929,7 @@ export const chatServicesMistakes = named(
 					otherChat,
 				);
 				// @ts-expect-error TS2345 [Argument of type 'ReachesChat<NameA, NameC>' is not assignable to parameter of type 'ReachesChat<NameA, NameD>'] The approval targets a different chat.
-				yield* chatsService.setResolved(reach, canChange, approvedElsewhere);
+				yield* chatsService.setResolved(reach, canResolve, approvedElsewhere);
 				yield* named({}, (unrelated) => {
 					// @ts-expect-error TS2345 [parameter of type 'Named<NameA, { readonly chatId: string; readonly resolved: boolean;] The named input must match the operation's input.
 					return proveNamedApproval(principal, call, resolveApproval, unrelated, chat);
@@ -941,8 +942,8 @@ export const chatServicesMistakes = named(
 					chat,
 				);
 				// @ts-expect-error TS2345 [parameter of type 'Approved<NameA, NameA, [NameC], "chats.setResolved">] Approval to list files cannot authorize resolving a chat.
-				yield* chatsService.setResolved(reach, canChange, approvedList);
-				yield* chatsService.setResolved(reach, canChange, approved);
+				yield* chatsService.setResolved(reach, canResolve, approvedList);
+				yield* chatsService.setResolved(reach, canResolve, approved);
 				yield* chatsService.post(yield* proveIsMember(principal), canTakePart, posted);
 				yield* chatsService.renameChat(reach, "Renamed", yield* proveCanManageChats(reach));
 				yield* chatViewService.messages(reach, firstPage);

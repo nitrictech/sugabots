@@ -9,7 +9,7 @@ import { query } from "../../database/database.ts";
 import { Tier } from "../../tiers.ts";
 import { Lanes } from "../../workflows/lanes.ts";
 import { lane, laneRequest } from "../../workflows/sql.ts";
-import { type TurnReason, turn } from "../sql.ts";
+import { TURN_WORKFLOW, type TurnReason, turn } from "../sql.ts";
 
 /**
  * Asking for a bot's turn. Core decides when a turn is asked for and how it
@@ -30,8 +30,7 @@ export class Service extends Context.Service<Service, Interface>()("@sugabots/co
 	declare readonly [Tier]: "process";
 }
 
-/** The name of the workflow that runs a turn, under which its lanes hold it. */
-export const TURN_WORKFLOW = "turn";
+export { TURN_WORKFLOW };
 
 /**
  * A hand-back as the workflows started before hand-backs had their name

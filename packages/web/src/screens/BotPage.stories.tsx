@@ -580,6 +580,7 @@ export const RunOpenedFromNotification = meta.story({
 			acceptedAt: at,
 			startedAt: at,
 			finishedAt: at,
+			resolvedAt: null,
 		};
 		const asked: Message = {
 			...storyMessage({ id: "b1", chatId, by: growthDesk, text: run.instructions, at }),
@@ -639,6 +640,8 @@ export const RunOpenedFromNotification = meta.story({
 		await expect(
 			await canvas.findByRole("textbox", { name: `Message ${growthDesk.name} about this run` }),
 		).toBeVisible();
+		// Resolved as a project's chat is, from its header.
+		await expect(canvas.getByRole("button", { name: "Resolve" })).toBeVisible();
 	},
 });
 

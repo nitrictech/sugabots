@@ -1,3 +1,4 @@
+import type { ChatKind } from "@sugabots/contracts";
 import { ResourceHidden, TurnEnded } from "@sugabots/contracts/errors/proofs";
 import { eq, or, sql } from "drizzle-orm";
 import { Effect } from "effect";
@@ -17,6 +18,7 @@ export interface RunsTurn<P, T> extends Proof<"RunsTurn", [P, T]> {
 	readonly turn: Named<T, string>;
 	/** T's chat, and its workspace, which services take from here. */
 	readonly chat: string;
+	readonly chatKind: ChatKind;
 	readonly workspace: string;
 	readonly project: string;
 	/** Which execution of T P is, which each write it guards checks is still the current one. */
@@ -37,6 +39,7 @@ export const proveRunsTurn = <P, T>(principal: Named<P, Principal>, turnId: Name
 				.select({
 					status: turn.status,
 					project: placedChat.projectId,
+					chatKind: placedChat.kind,
 					// Admission fixes what the turn may reach, but deletion takes the place it runs in away.
 					deleting: sql<boolean>`${or(workspace.deleting, project.deleting, botRemovalStarted(turn.botId))}`,
 				})
@@ -54,6 +57,7 @@ export const proveRunsTurn = <P, T>(principal: Named<P, Principal>, turnId: Name
 			principal,
 			turn: turnId,
 			chat: acting.chat,
+			chatKind: found.chatKind,
 			workspace: acting.workspace,
 			project: found.project,
 			execution: acting.executionNumber,

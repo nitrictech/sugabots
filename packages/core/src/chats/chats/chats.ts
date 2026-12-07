@@ -34,10 +34,10 @@ import { Ids } from "../../ids/ids.ts";
 import type { Approved } from "../../proofs/approved.ts";
 import type { CanEditFile } from "../../proofs/can-edit-file.ts";
 import type { CanManageBot } from "../../proofs/can-manage-bot.ts";
-import type { CanManageChats } from "../../proofs/chat-permissions.ts";
+import type { CanManageChats, CanResolveChat } from "../../proofs/chat-permissions.ts";
 import type { IsMember } from "../../proofs/is-member.ts";
 import type { MayBrief } from "../../proofs/may-brief.ts";
-import type { CanChangeChat, CanTakePart } from "../../proofs/project-permissions.ts";
+import type { CanTakePart } from "../../proofs/project-permissions.ts";
 import type { Named } from "../../proofs/proof.ts";
 import type { ReachesAutomation } from "../../proofs/reaches-automation.ts";
 import type { ReachesBot } from "../../proofs/reaches-bot.ts";
@@ -46,6 +46,7 @@ import type { ReachesProject } from "../../proofs/reaches-project.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { INTERVIEW_PROMPT } from "../../workspaces/bots/interview-prompt.ts";
 import { defaultProjectOf } from "../../workspaces/projects/project-reads.ts";
+import { AutomationStore } from "../automations/store.ts";
 import { ChatEvents } from "../chat-events.ts";
 import { ChatEvent } from "../events.ts";
 import { FloorControl } from "../floor/floor-control.ts";
@@ -155,12 +156,13 @@ export interface Interface {
 		| UnsentAttachmentsNotFound
 	>;
 	/**
-	 * Marks the project's chat `reach` is about resolved, or reopens it. An
-	 * automation's feed is never resolved, so it is hidden from this.
+	 * Marks the project's chat or run's chat `reach` is about resolved, or
+	 * reopens it. An automation's feed is never resolved, so it is hidden from
+	 * this.
 	 */
 	readonly setResolved: <P, C, X>(
 		reach: ReachesChat<P, C>,
-		canChange: CanChangeChat<P, C>,
+		canResolve: CanResolveChat<P, C>,
 		approved: Approved<P, X, [C], "chats.setResolved">,
 	) => Effect.Effect<void, ResourceHidden | FenceRefusal>;
 	readonly startBriefedChat: <P, B, X>(
@@ -189,6 +191,13 @@ export const make = Effect.gen(function* () {
 	const live = yield* LiveDocuments.Service;
 	const turns = yield* Turns.Service;
 	const ids = yield* Ids.Service;
+	const automations = yield* AutomationStore.Service;
+
+	/** Marks the project's chat or run's chat `chat` resolved, or reopens it, in the store that keeps it. */
+	const setChatResolved = (chat: PlacedChatRow, resolved: boolean) =>
+		chat.kind === "run"
+			? automations.setResolved(chat, resolved)
+			: chats.setResolved(chat, resolved);
 
 	/** The bot `botId`, when `memberId` made it and it is still due its interview: it has no chats. */
 	const dueInterview = (botId: string, memberId: string) =>
@@ -291,10 +300,17 @@ export const make = Effect.gen(function* () {
 			};
 			const message = fileEdit ? { ...posted.message, fileEdit } : posted.message;
 			yield* emit([
-				ChatEvent.MessagePosted({ chatId: chat.id, workspaceId: chat.workspaceId, message }),
+				ChatEvent.MessagePosted({
+					chatId: chat.id,
+					workspaceId: chat.workspaceId,
+					message,
+					...(chat.kind === "run" && chat.projectId ? { runProjectId: chat.projectId } : {}),
+				}),
 			]);
 			// Something new in a resolved chat is not left where nobody looks.
-			yield* chats.setResolved(chat, false);
+			// Before the floor: a run's row is locked before its bot's lane, as
+			// starting the run locks them.
+			yield* setChatResolved(chat, false);
 			// Given once the message is known to be new, so sending it again
 			// still returns it; a refusal rolls the post back.
 			yield* floor.giveFloor(
@@ -497,15 +513,15 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		setResolved: (reach, _canChange, approved) =>
+		setResolved: (reach, _canResolve, approved) =>
 			operation(
 				"setResolved",
 				transaction(
 					Effect.gen(function* () {
 						const principal = approved.principal.value;
 						yield* holdTurnOf(principal);
-						const chat = yield* reachedChatOfKind(reach, ["project_chat"]);
-						yield* chats.setResolved(chat, approved.input.resolved);
+						const chat = yield* reachedChatOfKind(reach, ["project_chat", "run"]);
+						yield* setChatResolved(chat, approved.input.resolved);
 					}),
 				),
 			),
@@ -529,7 +545,7 @@ export const layerNoDeps = processLayer(Layer.effect(Service, make));
  * `ChatServices.layer` composes with the events they emit.
  */
 export const layer = layerNoDeps.pipe(
-	Layer.provide(Layer.merge(ChatStore.layer, LiveDocuments.layer)),
+	Layer.provide([ChatStore.layer, LiveDocuments.layer, AutomationStore.layer]),
 );
 
 /** The member `memberId` as the author of their messages. */

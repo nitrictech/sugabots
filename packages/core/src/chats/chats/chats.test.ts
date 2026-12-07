@@ -434,6 +434,40 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 		expect(await resolvedAt()).toBeNull();
 	});
 
+	it("marks a run's chat resolved, and reopens it by hand or when somebody writes in it", async () => {
+		const automation = await createAutomation("Overnight review", "Review it.");
+		const { chatId } = await automation.run();
+		const resolvedAt = async () => (await chats.get(chatId))?.automationRun?.resolvedAt;
+
+		await chats.setResolved({ chatId, resolved: true });
+		expect(await resolvedAt()).toEqual(expect.any(String));
+		await chats.setResolved({ chatId, resolved: false });
+		expect(await resolvedAt()).toBeNull();
+
+		await chats.setResolved({ chatId, resolved: true });
+		await chats.send({ chatId, retryKey: crypto.randomUUID(), message: "What did you find?" });
+		expect(await resolvedAt()).toBeNull();
+	});
+
+	it("does not let an automation resolve another run's chat", async () => {
+		const automation = await createAutomation("Overnight review", "Review it.");
+		const { chatId } = await automation.run();
+		const other = await automation.run();
+		const { startRun } = Context.get(services, AutomationRunner.Service);
+		await startRunning(onPostgres({ startRun }), automation.automationId);
+		const [working] = await runOnPostgres(runningTurns(chatId));
+		if (!working) throw new Error("The run did not start a turn");
+		const { principal } = await drive(prepareTurn(working));
+
+		await expect(
+			call(principal, "chats.setResolved", {
+				chatId: other.chatId,
+				resolved: true,
+			}),
+		).rejects.toMatchObject({ _tag: "ActionForbidden", proof: "CanResolveChat" });
+		expect((await chats.get(other.chatId)).automationRun?.resolvedAt).toBeNull();
+	});
+
 	it("says when a message the member has not read mentions them", async () => {
 		const current = await aChat();
 		const mentioned = async () => (await listedChat(current.id))?.mentionsYou;

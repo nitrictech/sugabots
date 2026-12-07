@@ -348,6 +348,12 @@ export const automationRun = pgTable(
 		acceptedAt: stamp("accepted_at"),
 		startedAt: timestamp("started_at", { withTimezone: true }),
 		finishedAt: timestamp("finished_at", { withTimezone: true }),
+		/**
+		 * When somebody marked the run's chat resolved, as a project's chat is,
+		 * which moves it off the list until something new is posted in it or it
+		 * is reopened.
+		 */
+		resolvedAt: timestamp("resolved_at", { withTimezone: true }),
 		createdAt: stamp("created_at"),
 		updatedAt: updatedStamp("updated_at"),
 	},
@@ -458,6 +464,9 @@ export type TurnStatus = "running" | "waiting" | "done" | "failed" | "cancelled"
  */
 const TURN_END_REQUESTS = ["interrupted", "run_ended", "lost_reach", "approval_expired"] as const;
 export type TurnEndRequest = (typeof TURN_END_REQUESTS)[number];
+
+/** The name of the workflow that runs a turn, under which its lanes hold it. */
+export const TURN_WORKFLOW = "turn";
 
 /** The statuses of a turn that has not ended. */
 export const ACTIVE_TURN_STATUSES = ["running", "waiting"] as const satisfies readonly TurnStatus[];

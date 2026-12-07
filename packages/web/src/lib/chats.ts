@@ -36,7 +36,11 @@ import { Effect } from "effect";
 import { useEffect, useEffectEvent, useRef } from "react";
 import { v4 as uuidv4 } from "uuid";
 import { client } from "@/api.ts";
-import { pollWhileAutomationsRun, useAutomationActions } from "@/lib/automations.ts";
+import {
+	pollWhileAutomationsRun,
+	refreshProjectRuns,
+	useAutomationActions,
+} from "@/lib/automations.ts";
 import { chatQuery } from "@/lib/chat-query.ts";
 import { findProject, useProjects } from "@/lib/projects.ts";
 import type { ResourceOwner } from "@/lib/resource-owner.tsx";
@@ -576,10 +580,14 @@ export function useSendMessage(chatId: string, signedIn: CurrentUser) {
 			queries.setQueryData<ChatMessageItem[]>(optimisticMessagesKey(chatId), (items) =>
 				items?.filter((item) => item.kind !== "message" || item.message.id !== input.retryKey),
 			);
+			// Posting reopens a resolved run's chat, which moves it among its project's runs.
+			const details = queries.getQueryData<ChatDetails>(chatQuery(chatId).queryKey);
+			const runProjectId = details?.automationRun ? details.chat.projectId : null;
 			await Promise.all([
 				queries.invalidateQueries({ queryKey: chatMessagesKey(chatId) }),
 				queries.invalidateQueries({ queryKey: chatQuery(chatId).queryKey }),
 				queries.invalidateQueries({ queryKey: projectChatsKey(workspaceId) }),
+				runProjectId && refreshProjectRuns(queries, runProjectId),
 			]);
 		},
 	});
@@ -654,14 +662,17 @@ export function useStartInterview() {
 }
 
 /** Marks the chat resolved, or reopens it. The chat and the lists show it once it has. */
-export function useSetResolved(chatId: string) {
+export function useSetResolved(chatId: string, runProjectId?: string) {
+	const queries = useQueryClient();
 	const refresh = useRefreshChat(chatId);
 	return useMutation({
 		mutationFn: (resolved: boolean) =>
 			Effect.runPromise(
 				client.api.chats.setResolved({ params: { chatId }, payload: { resolved } }),
 			),
-		onSettled: refresh,
+		// A run's chat is listed with its automation's runs, which are read again too.
+		onSettled: () =>
+			Promise.all([refresh(), runProjectId && refreshProjectRuns(queries, runProjectId)]),
 	});
 }
 

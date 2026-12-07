@@ -173,7 +173,7 @@ export const chatsContracts = {
 	}),
 	"chats.setResolved": OperationContract.make("chats.setResolved", {
 		description:
-			"Mark a project's chat resolved, or reopen it. When acting for an asker, do this only when they ask, normally in this chat. A resolved chat reopens when somebody writes in it.",
+			"Mark a project's chat or a run's chat resolved, or reopen it. An automation cannot resolve or reopen a run's chat. When acting for an asker, do this only when they ask, normally in this chat. A resolved chat reopens when somebody writes in it.",
 		input: Schema.Struct({ chatId: uuidOrStringSchema, resolved: Schema.Boolean }),
 		output: Schema.Void,
 		errors: [...refusals, ...approvalAndFenceRefusals],

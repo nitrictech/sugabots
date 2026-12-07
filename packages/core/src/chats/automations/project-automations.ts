@@ -238,8 +238,8 @@ export interface Interface {
 		AutomationNotFound | AutomationTriggerConflict | AutomationTriggerRejected
 	>;
 	/**
-	 * A page of the runs of every automation of the project, newest first,
-	 * removed automations' included.
+	 * A page of the runs of every automation of the project, the latest to
+	 * move first, removed automations' included.
 	 */
 	readonly projectRuns: <P, J>(
 		canReadRuns: CanReadProjectRuns<P, J>,

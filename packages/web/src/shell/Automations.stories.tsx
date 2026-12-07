@@ -126,6 +126,7 @@ const outboundFailure: Run = {
 	acceptedAt: "2026-09-18T06:00:00.000Z",
 	startedAt: "2026-09-18T06:00:00.000Z",
 	finishedAt: "2026-09-18T06:00:12.000Z",
+	resolvedAt: null,
 	state: "failed",
 	error: outboundError,
 	posted: false,

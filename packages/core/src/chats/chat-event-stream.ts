@@ -55,9 +55,9 @@ export const approvalHandler =
  */
 function streamEventsFor(event: ChatEvent): PendingEvent[] {
 	return ChatEvent.$match(event, {
-		MessagePosted: ({ chatId, workspaceId, message }) => [
+		MessagePosted: ({ chatId, workspaceId, message, runProjectId }) => [
 			onChat(chatId, streamEvent("message.created", { chatId, message })),
-			listedChatChanged(workspaceId, chatId),
+			listedChatChanged(workspaceId, chatId, runProjectId),
 		],
 		ReactionsChanged: ({ chatId, messageId, reactions }) => [
 			onChat(
@@ -94,7 +94,15 @@ function streamEventsFor(event: ChatEvent): PendingEvent[] {
 				}),
 			),
 		],
-		TurnCompleted: ({ chatId, workspaceId, messageId, execution, content, finishedAt }) => [
+		TurnCompleted: ({
+			chatId,
+			workspaceId,
+			messageId,
+			execution,
+			content,
+			finishedAt,
+			runProjectId,
+		}) => [
 			onChat(
 				chatId,
 				streamEvent("message.completed", {
@@ -107,7 +115,7 @@ function streamEventsFor(event: ChatEvent): PendingEvent[] {
 				}),
 			),
 			onChat(chatId, streamEvent("turn.completed", { chatId })),
-			listedChatChanged(workspaceId, chatId),
+			listedChatChanged(workspaceId, chatId, runProjectId),
 		],
 		// Refresh the chat after the empty reply is removed.
 		TurnStayedSilent: ({ chatId, workspaceId }) => [
@@ -123,7 +131,15 @@ function streamEventsFor(event: ChatEvent): PendingEvent[] {
 			// The chat stops working only once nobody runs the turn again.
 			...(willRetry ? [] : [listedChatChanged(workspaceId, chatId)]),
 		],
-		TurnInterrupted: ({ chatId, workspaceId, messageId, execution, content, finishedAt }) => [
+		TurnInterrupted: ({
+			chatId,
+			workspaceId,
+			messageId,
+			execution,
+			content,
+			finishedAt,
+			runProjectId,
+		}) => [
 			onChat(
 				chatId,
 				streamEvent("message.completed", {
@@ -136,7 +152,7 @@ function streamEventsFor(event: ChatEvent): PendingEvent[] {
 				}),
 			),
 			onChat(chatId, streamEvent("turn.completed", { chatId })),
-			listedChatChanged(workspaceId, chatId),
+			listedChatChanged(workspaceId, chatId, runProjectId),
 		],
 		TurnQueued: ({ chatId }) => [onChat(chatId, streamEvent("chat.changed", { chatId }))],
 		TurnInterruptRequested: ({ chatId, turnId }) => [
@@ -171,7 +187,8 @@ function streamEventsFor(event: ChatEvent): PendingEvent[] {
 		],
 		ChatStarted: ({ workspaceId, chatId }) => [listedChatChanged(workspaceId, chatId)],
 		BriefedChatStarted: ({ workspaceId, chatId }) => [listedChatChanged(workspaceId, chatId)],
-		ChatResolvedChanged: ({ workspaceId, chatId }) => chatChanged(workspaceId, chatId),
+		ChatResolvedChanged: ({ workspaceId, chatId, runProjectId }) =>
+			chatChanged(workspaceId, chatId, runProjectId),
 		ProjectChatChanged: ({ workspaceId, chatId }) => chatChanged(workspaceId, chatId),
 		ChatCompacted: ({ workspaceId, chatId }) => chatChanged(workspaceId, chatId),
 		RunAccepted: ({ workspaceId, rootChatId, chatId }) => [
@@ -194,18 +211,25 @@ function notice(chatId: string, userMessage: UserText): PendingEvent {
 }
 
 /** For a change no more specific event on the chat's stream describes. */
-function chatChanged(workspaceId: string, chatId: string): PendingEvent[] {
+function chatChanged(workspaceId: string, chatId: string, runProjectId?: string): PendingEvent[] {
 	return [
 		onChat(chatId, streamEvent("chat.changed", { chatId })),
-		listedChatChanged(workspaceId, chatId),
+		listedChatChanged(workspaceId, chatId, runProjectId),
 	];
 }
 
 /** Tells the lists showing the chat, for those who reach it, that it changed. */
-function listedChatChanged(workspaceId: string, chatId: string): PendingEvent {
+function listedChatChanged(
+	workspaceId: string,
+	chatId: string,
+	runProjectId?: string,
+): PendingEvent {
 	return {
 		stream: workspaceStream(workspaceId),
-		event: Audience.forChat(chatId, streamEvent("chat.changed", { chatId })),
+		event: Audience.forChat(
+			chatId,
+			streamEvent("chat.changed", { chatId, ...(runProjectId ? { runProjectId } : {}) }),
+		),
 	};
 }
 

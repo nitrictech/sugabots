@@ -19,7 +19,7 @@ import { Effect, Schema } from "effect";
 import { useEffect, useRef, useState } from "react";
 import { v4 as uuidv4 } from "uuid";
 import { client } from "@/api.ts";
-import { refreshAutomations } from "@/lib/automations.ts";
+import { refreshAutomations, refreshProjectRuns } from "@/lib/automations.ts";
 import {
 	findCachedMessage,
 	refreshAfterChatChange,
@@ -552,7 +552,10 @@ async function applyWorkspaceEvent(
 			return;
 		case "chat.changed":
 			// A message, a reply, or an approval asked for may change how a chat stands in the lists.
-			await refreshAfterChatChange(queries, workspaceId);
+			await Promise.all([
+				refreshAfterChatChange(queries, workspaceId),
+				update.runProjectId && refreshProjectRuns(queries, update.runProjectId),
+			]);
 			return;
 		case "reach.changed":
 			await refreshAfterReachChange(queries, workspaceId);

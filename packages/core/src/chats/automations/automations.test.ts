@@ -15,7 +15,7 @@ import { WebhookRefused } from "@sugabots/contracts/errors/automations";
 import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import type { InputOf, RequestOperationName } from "@sugabots/contracts/operations";
 import { userText } from "@sugabots/errors";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { Context, Effect, Layer, type Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
@@ -1408,6 +1408,75 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 					cursor: "not-a-cursor",
 				},
 			),
+		).rejects.toMatchObject({ _tag: "InvalidCursor" });
+	});
+
+	it("lists a project's open runs apart from its resolved ones, the latest to move first", async () => {
+		const { automation } = await automations.create(
+			{ projectId: ownProjectId },
+			{ name: "Moving runs", instructions: "Handle it.", triggers: [{ kind: "webhook" }] },
+		);
+		const runOnce = () =>
+			automations.run({
+				projectId: ownProjectId,
+				automationId: automation.id,
+				requestId: crypto.randomUUID(),
+			});
+		const oldest = await runOnce();
+		const middle = await runOnce();
+		const newest = await runOnce();
+		const chats = asMember(call, memberId);
+		const question = await chats.send({
+			chatId: oldest.chatId,
+			retryKey: crypto.randomUUID(),
+			message: "Why did this one stop?",
+		});
+		const otherQuestion = await chats.send({
+			chatId: middle.chatId,
+			retryKey: crypto.randomUUID(),
+			message: "Can you explain this one?",
+		});
+		await onDatabase((db) =>
+			db
+				.update(message)
+				.set({ createdAt: sql`timestamptz '2099-01-01 00:00:01+00'` })
+				.where(eq(message.id, question.id)),
+		);
+		await onDatabase((db) =>
+			db
+				.update(message)
+				.set({ createdAt: sql`timestamptz '2099-01-01 00:00:00.123456+00'` })
+				.where(eq(message.id, otherQuestion.id)),
+		);
+		await chats.setResolved({ chatId: newest.chatId, resolved: true });
+
+		const firstOpen = await automations.listProjectRuns(
+			{ projectId: ownProjectId },
+			{ limit: 1, resolution: "open" },
+		);
+		if (!firstOpen.nextCursor) throw new Error("The open runs have no second page");
+		const secondOpen = await automations.listProjectRuns(
+			{ projectId: ownProjectId },
+			{ limit: 1, resolution: "open", cursor: firstOpen.nextCursor },
+		);
+		const resolved = await automations.listProjectRuns(
+			{ projectId: ownProjectId },
+			{ limit: 10, resolution: "resolved" },
+		);
+
+		// The run accepted first moved last, so it leads.
+		expect(firstOpen.items.map(({ id }) => id)).toEqual([oldest.runId]);
+		expect(secondOpen.items.map(({ id }) => id)).toEqual([middle.runId]);
+		expect(secondOpen.items[0]?.lastMovedAt).toBe("2099-01-01T00:00:00.123Z");
+		expect(secondOpen.nextCursor).toBeNull();
+		expect(resolved.items.map(({ id }) => id)).toEqual([newest.runId]);
+		const [listed] = firstOpen.items;
+		if (!listed) throw new Error("The open runs have no first page");
+		// A cursor from before runs were ordered by when they moved, which a
+		// client sends without a resolution: it restarts from the first page.
+		const oldCursor = Buffer.from(`${listed.acceptedAt}\n${listed.id}`).toString("base64url");
+		await expect(
+			automations.listProjectRuns({ projectId: ownProjectId }, { limit: 1, cursor: oldCursor }),
 		).rejects.toMatchObject({ _tag: "InvalidCursor" });
 	});
 

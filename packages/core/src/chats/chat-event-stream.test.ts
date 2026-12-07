@@ -279,6 +279,16 @@ describe("the chat event stream", () => {
 			},
 		]);
 	});
+
+	it("tells the workspace which project's run list changed when a run chat is resolved", () => {
+		const runProjectId = crypto.randomUUID();
+		expect(
+			sent(ChatEvent.ChatResolvedChanged({ workspaceId, chatId, runProjectId })),
+		).toContainEqual({
+			stream: workspaceStream(workspaceId),
+			event: expect.objectContaining({ type: "chat.changed", chatId, runProjectId }),
+		});
+	});
 });
 
 const toolCall: ToolCallPart = {
