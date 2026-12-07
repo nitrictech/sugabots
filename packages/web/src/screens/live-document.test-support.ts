@@ -22,6 +22,7 @@ import {
 	documentFromMarkdown,
 	liveDocumentSchema,
 	markdownOfDocument,
+	textOfLiveDocument,
 } from "@sugabots/contracts/live-document-text";
 import type { BoxRole } from "@sugabots/contracts/slide-box";
 import { defaultFrameOf, type SlideLayout } from "@sugabots/contracts/slide-layouts";
@@ -68,6 +69,8 @@ const DECK_IDS = new Set([
 	"0199a3a0-0000-7000-8000-0000000000d3",
 	"0199a3a0-0000-7000-8000-0000000000d4",
 	"0199a3a0-0000-7000-8000-0000000000d5",
+	"0199a3a0-0000-7000-8000-0000000000d6",
+	"0199a3a0-0000-7000-8000-0000000000d7",
 	"0199a3a0-0000-7000-8000-0000000000d9",
 ]);
 
@@ -236,6 +239,7 @@ type Asked = { fileId: string } & (
 				| "count blocks"
 				| "markdown"
 				| "text"
+				| "html"
 				| "edit requests"
 				| "refuse next edit for size"
 				| "count refusals";
@@ -293,6 +297,7 @@ process.on("message", async (request: Asked) => {
 				const node = live();
 				return void process.send?.({ text: node.textBetween(0, node.content.size, "\n") });
 			}
+			if (ask === "html") return void process.send?.({ html: textOfLiveDocument(live()) });
 			if (request.ask === "suggest") {
 				updateYFragment(
 					document,

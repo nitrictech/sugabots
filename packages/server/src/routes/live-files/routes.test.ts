@@ -2,6 +2,7 @@ import { MAX_FILE_IMAGE_BYTES, MAX_FILE_IMAGES_BYTES } from "@sugabots/contracts
 import { FileTooLarge } from "@sugabots/contracts/errors/chats";
 import {
 	DeckHtmlUnreadable,
+	EverySlideSkipped,
 	FileExportBusy,
 	FileImageNotFound,
 	FileImageNotOfType,
@@ -346,5 +347,18 @@ describe("saving a deck as a PowerPoint file", () => {
 				"Table 3 on slide 2 (18 rows by 24 columns) takes this deck over the PowerPoint export limit of 20000 table cells. Make merged cells narrower, remove rows or columns, or move a table to another deck.",
 			error: { _tag: "PowerPointTablesTooLarge", isRetryable: false },
 		});
+	});
+});
+
+describe("saving a deck as a PDF", () => {
+	it("answers a deck whose every slide is skipped as a conflict, saying why", async () => {
+		const error = new EverySlideSkipped({});
+		const response = await app({ "files.downloadPdf": () => Effect.fail(error) }).request(
+			`/files/${FILE}/pdf`,
+			{ headers: signedIn },
+		);
+
+		expect(response.status).toBe(409);
+		expect(await response.json()).toMatchObject({ _tag: "Conflict", message: error.userMessage });
 	});
 });

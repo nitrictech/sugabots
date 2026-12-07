@@ -199,7 +199,64 @@ function testPresentation(): PptxGenJS {
 	return presentation;
 }
 
-const pictureData = () => `image/png;base64,${Buffer.from(TEST_PICTURE).toString("base64")}`;
+const pictureData = (picture: Uint8Array = TEST_PICTURE) =>
+	`image/png;base64,${Buffer.from(picture).toString("base64")}`;
+
+/** A slide of a `hidingTestFile`. */
+export interface TestSlide {
+	/** What the slide says, on it and in its notes. */
+	words: string;
+	/**
+	 * What the file says of showing the slide, PowerPoint's `show`, as `"0"`
+	 * for one it hides: nothing, by default, for one it shows.
+	 */
+	show?: string;
+	/** A picture on the slide, a PNG's bytes, given its words for what it shows. */
+	picture?: Uint8Array;
+}
+
+/**
+ * A file of `slides`, in the order it presents them, each saying its words
+ * and showing its picture, if it has one. Their parts are numbered the other
+ * way round, as a file whose slides were moved may number them, so only the
+ * file's list of its slides says which is which.
+ */
+export async function hidingTestFile(slides: readonly TestSlide[]): Promise<ArrayBuffer> {
+	const presentation = new PptxGenJS();
+	presentation.layout = "LAYOUT_WIDE";
+	for (const { words, picture } of slides.toReversed()) {
+		const slide = presentation.addSlide();
+		title(slide, words);
+		if (picture) slide.addImage({ data: pictureData(picture), ...BODY_BOX, altText: words });
+		slide.addNotes(words);
+	}
+	const zip = await JSZip.loadAsync(await presentation.write({ outputType: "uint8array" }));
+	const shows = slides.toReversed().map(({ show }) => show);
+	for (const [index, show] of shows.entries()) {
+		const path = `ppt/slides/slide${index + 1}.xml`;
+		const xml = (await zip.file(path)?.async("string")) ?? "";
+		zip.file(
+			path,
+			xml.replace(/<p:sld\b[^>]*>/, (tag) => withShow(tag, show)),
+		);
+	}
+	const listing = (await zip.file("ppt/presentation.xml")?.async("string")) ?? "";
+	zip.file(
+		"ppt/presentation.xml",
+		listing.replace(
+			/(<p:sldIdLst>)([\s\S]*?)(<\/p:sldIdLst>)/,
+			(_list, open: string, ids: string, close: string) =>
+				`${open}${(ids.match(/<p:sldId\b[^>]*\/>/g) ?? []).toReversed().join("")}${close}`,
+		),
+	);
+	return zip.generateAsync({ type: "arraybuffer" });
+}
+
+/** A slide's opening `tag`, saying `show`, or nothing of showing the slide. */
+const withShow = (tag: string, show: string | undefined) => {
+	const without = tag.replace(/\sshow="[^"]*"/, "");
+	return show === undefined ? without : without.replace(/>$/, ` show="${show}">`);
+};
 
 /** A paragraph's properties, which PptxGenJS writes before each of its runs, and PowerPoint once, first. */
 const PARAGRAPH_PROPERTIES = /<a:pPr\b[^>]*?(?:\/>|>[\s\S]*?<\/a:pPr>)/g;

@@ -279,6 +279,32 @@ describe("a deck's PDF", () => {
 		]);
 	});
 
+	it("leaves out each slide skipped when presenting, with all on it, never reading its images", async () => {
+		const asked: string[] = [];
+		const deck = deckOf(
+			[
+				slideHtml([boxHtml("<p>Opening</p>")]),
+				slideHtml(
+					[boxHtml(`<p>Backup figures ${imageHtml("Backup chart", keptImage("image/png"))}</p>`)],
+					{ skipped: true },
+				),
+				slideHtml([boxHtml("<p>Close</p>")]),
+			].join(""),
+		);
+
+		const file = await Effect.runPromise(
+			pdfFileOf(FONTS, FILE, deck, (image) => {
+				asked.push(fileImageAddress(image));
+				return Effect.succeed(keptImages.get(fileImageAddress(image)));
+			}).pipe(Effect.provide(TestClock.layer())),
+		);
+
+		const pages = await pagesOf(file);
+		expect(pages.map(({ text }) => text)).toEqual(["Opening", "Close"]);
+		expect(pages.map(({ images }) => images)).toEqual([0, 0]);
+		expect(asked).toEqual([]);
+	});
+
 	it("holds the app's fonts at the weights its slides draw, and none of the speaker notes", async () => {
 		const file = await pdfFile(DECK);
 

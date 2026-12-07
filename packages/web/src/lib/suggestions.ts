@@ -58,12 +58,17 @@ export interface BoxDesignChange {
 	restyled: boolean;
 }
 
-/** What a suggestion would do to whole slides of a deck: add one, remove one, or lay one out anew. */
+/**
+ * What a suggestion would do to whole slides of a deck: add one, remove one,
+ * lay one out anew, or skip one when presenting or present it again.
+ */
 export interface SlideChanges {
 	adds: boolean;
 	removes: boolean;
 	/** The layout it would give a slide. */
 	layout: SlideLayout | undefined;
+	/** Whether it would skip a slide when presenting (`true`) or present it again (`false`). */
+	skipped: boolean | undefined;
 }
 
 /** The suggestions waiting in the document, in the order they appear. */
@@ -152,12 +157,19 @@ function designChanges(
 
 /** `changes` with what `mark`, on a slide, adds to them. */
 function slideChanges(changes: SlideChanges | undefined, mark: Mark): SlideChanges {
-	const { adds, removes, layout } = changes ?? { adds: false, removes: false, layout: undefined };
+	const { adds, removes, layout, skipped } = changes ?? {
+		adds: false,
+		removes: false,
+		layout: undefined,
+		skipped: undefined,
+	};
 	const laidOut: unknown = mark.attrs.attrName === "layout" ? mark.attrs.newValue : undefined;
+	const skipping: unknown = mark.attrs.attrName === "skipped" ? mark.attrs.newValue : undefined;
 	return {
 		adds: adds || mark.type.name === SUGGESTED_INSERTION,
 		removes: removes || mark.type.name === SUGGESTED_DELETION,
 		layout: isSlideLayout(laidOut) ? laidOut : layout,
+		skipped: typeof skipping === "boolean" ? skipping : skipped,
 	};
 }
 

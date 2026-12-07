@@ -8,6 +8,7 @@ import {
 } from "@sugabots/contracts";
 import {
 	type DeckHtmlUnreadable,
+	EverySlideSkipped,
 	FileExportBusy,
 	type LiveDocumentUnreadable,
 	type PowerPointTablesTooLarge,
@@ -16,6 +17,7 @@ import {
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import type { FileImageIds } from "@sugabots/contracts/http";
 import { liveDocumentKind } from "@sugabots/contracts/live-document-text";
+import { presentedDeckOf } from "@sugabots/contracts/live-slides";
 import type { Node } from "@tiptap/pm/model";
 import { Context, Effect, Layer, Option, Schema, Semaphore, Stream } from "effect";
 import { move, Piscina, transferableSymbol, valueSymbol } from "piscina";
@@ -60,8 +62,14 @@ export interface Interface {
 	readonly powerPoint: <P, F>(
 		reach: ReachesFile<P, F>,
 	) => Effect.Effect<Download, DownloadRefusal | PowerPointTablesTooLarge>;
-	/** The document or deck `reach` is about as a PDF. A deck gets one page per slide. */
-	readonly pdf: <P, F>(reach: ReachesFile<P, F>) => Effect.Effect<Download, DownloadRefusal>;
+	/**
+	 * The document or deck `reach` is about as a PDF. A deck gets one page per
+	 * slide it presents, leaving out the slides skipped when presenting, and
+	 * fails with `EverySlideSkipped` when that leaves none.
+	 */
+	readonly pdf: <P, F>(
+		reach: ReachesFile<P, F>,
+	) => Effect.Effect<Download, DownloadRefusal | EverySlideSkipped>;
 }
 
 export class Service extends Context.Service<Service, Interface>()("@sugabots/core/FileDownloads") {
@@ -119,19 +127,17 @@ export const make = Effect.gen(function* () {
 			);
 
 	/**
-	 * What the worker renders the file `reach` is about from: the file as
-	 * members see it now, and the images it keeps. `admit` may refuse the file
-	 * first, before any of its images are read or the worker is given it.
+	 * What the export of the file `reach` is about is made from, its images
+	 * read: the file as members see it now, as much of it as `drawnOf` keeps.
 	 */
-	const prepare = <P, F, A>(
+	const prepare = <P, F, E>(
 		reach: ReachesFile<P, F>,
 		file: Pick<WrittenFile, "id" | "title">,
 		extension: ExportInput["format"],
-		admit: (document: Node) => Effect.Effect<void, A>,
+		drawnOf: (document: Node) => Effect.Effect<Node, E>,
 	) =>
 		Effect.gen(function* () {
-			const document = yield* live.documentAsShown(reach);
-			yield* admit(document);
+			const document = yield* Effect.flatMap(live.documentAsShown(reach), drawnOf);
 			const kind = liveDocumentKind(document);
 			const kinds = extension === "pdf" && kind === "slides" ? NATIVE_PDF_IMAGE_TYPES : undefined;
 			const kept = new Map<string, ExportImage>();
@@ -149,23 +155,19 @@ export const make = Effect.gen(function* () {
 			} satisfies ExportInput;
 		});
 
-	const downloadAs = <P, F, E, A = never>(
+	const downloadAs = <P, F, E, D>(
 		reach: ReachesFile<P, F>,
 		extension: ExportInput["format"],
 		renderFailure: (cause: unknown) => Effect.Effect<never, E>,
-		admit: (document: Node) => Effect.Effect<void, A> = () => Effect.void,
+		drawnOf: (document: Node) => Effect.Effect<Node, D>,
 	) =>
 		Effect.gen(function* () {
 			const format = EXPORT_FORMATS[extension];
 			const shown = yield* files.summary(reach);
 			if (!format.kinds.some((kind) => kind === shown.kind))
 				return yield* new ResourceHidden({ resource: "file" });
-			const rendered = yield* prepare(
-				reach,
-				{ id: shown.id, title: shown.title },
-				extension,
-				admit,
-			).pipe(
+			const file = { id: shown.id, title: shown.title };
+			const rendered = yield* prepare(reach, file, extension, drawnOf).pipe(
 				Effect.flatMap((input) => {
 					const task = move({
 						[valueSymbol]: input,
@@ -189,13 +191,21 @@ export const make = Effect.gen(function* () {
 		word: (reach) =>
 			operation(
 				"word",
-				downloadAs(reach, "docx", (cause) => Effect.fail(new WordExportFailed({ cause }))).pipe(
-					Effect.catchTag("DeckHtmlUnreadable", Effect.die),
-				),
+				downloadAs(
+					reach,
+					"docx",
+					(cause) => Effect.fail(new WordExportFailed({ cause })),
+					Effect.succeed,
+				).pipe(Effect.catchTag("DeckHtmlUnreadable", Effect.die)),
 			),
 		powerPoint: (reach) =>
-			operation("powerPoint", downloadAs(reach, "pptx", Effect.die, requireTablesFitPowerPoint)),
-		pdf: (reach) => operation("pdf", downloadAs(reach, "pdf", Effect.die)),
+			operation(
+				"powerPoint",
+				downloadAs(reach, "pptx", Effect.die, (deck) =>
+					Effect.as(requireTablesFitPowerPoint(deck), deck),
+				),
+			),
+		pdf: (reach) => operation("pdf", downloadAs(reach, "pdf", Effect.die, printedOf)),
 	});
 });
 
@@ -221,6 +231,17 @@ export interface Download {
 	readonly name: string;
 	readonly contentType: string;
 	readonly bytes: Uint8Array;
+}
+
+/**
+ * What of `document` its PDF draws: a document whole, and a deck as it is
+ * presented (`presentedDeckOf`), so a skipped slide's images aren't even
+ * read, or `EverySlideSkipped` when that leaves no slide.
+ */
+function printedOf(document: Node): Effect.Effect<Node, EverySlideSkipped> {
+	if (liveDocumentKind(document) !== "slides") return Effect.succeed(document);
+	const presented = presentedDeckOf(document);
+	return presented ? Effect.succeed(presented) : Effect.fail(new EverySlideSkipped({}));
 }
 
 const isImageType = Schema.is(fileImageTypeSchema);
