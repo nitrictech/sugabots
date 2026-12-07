@@ -20,6 +20,7 @@ import {
 	SLIDE,
 	SLIDE_BODY,
 	SLIDE_BOX,
+	SPEAKER_NOTES,
 	setBoxAttributes,
 } from "@sugabots/contracts/live-slides";
 import type { BoxAttributes } from "@sugabots/contracts/slide-box";
@@ -30,8 +31,16 @@ import {
 	SLIDE_WIDTH,
 } from "@sugabots/contracts/slide-geometry";
 import type { SlideLayout } from "@sugabots/contracts/slide-layouts";
+import { findParentNodeClosestToPos } from "@tiptap/core";
 import type { Node } from "@tiptap/pm/model";
-import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
+import {
+	EditorState,
+	NodeSelection,
+	Selection,
+	TextSelection,
+	type Transaction,
+} from "@tiptap/pm/state";
+import { cellAround } from "@tiptap/pm/tables";
 import { sameFrame } from "./box-frames.ts";
 import { type FollowedNode, whereFollowedNodeIs } from "./followed-node.ts";
 import { nodeOf } from "./schema-nodes.ts";
@@ -214,6 +223,61 @@ export function selectSlide(state: EditorState, index: SlideIndex): Transaction 
 	const slide = slidesOf(state.doc)[index];
 	if (!slide) return undefined;
 	return state.tr.setSelection(TextSelection.near(state.doc.resolve(firstBoxPos(slide.pos))));
+}
+
+/**
+ * Selects all the text of the box the selection is in, or of the slide's
+ * notes when it is in them: a text selection from the first place text can go
+ * there to the last, or to the end of the last line with something on it
+ * where a table would cut the selection short otherwise (`endKeptByTables`). A
+ * box selected whole has its text selected. `undefined` anywhere else, such
+ * as across two boxes, and in a box with nowhere text can go.
+ */
+export function selectAllOfBoxOrNotes(state: EditorState): Transaction | undefined {
+	const range = boxOrNotesContentRange(state.selection);
+	if (!range) return undefined;
+	const { doc } = state;
+	const first = Selection.findFrom(doc.resolve(range.start), 1, true);
+	const last = Selection.findFrom(doc.resolve(range.end), -1, true);
+	// With nowhere text can go in the range, the search forward goes on past its end,
+	// and the search back before its start.
+	if (!first || !last || first.from > range.end || last.to < range.start) return undefined;
+	const end = endKeptByTables(doc, first.from, last.to);
+	return state.tr.setSelection(TextSelection.create(doc, first.from, end));
+}
+
+/**
+ * Where a text selection from `from` to `to`, the end of a line, can end and
+ * be kept whole. The editing of tables (prosemirror-tables) cuts a text
+ * selection back to the line it starts on when its ends are in different
+ * cells of a table, or only one is in a cell, and it ends on an empty line.
+ * Such a selection ends instead at the end of the last line in it with
+ * something on it, or at `from` when none has; any other ends at `to`.
+ */
+function endKeptByTables(doc: Node, from: number, to: number): number {
+	const $from = doc.resolve(from);
+	const $to = doc.resolve(to);
+	if (cellAround($from)?.pos === cellAround($to)?.pos || $to.parentOffset > 0) return to;
+	let end = from;
+	doc.nodesBetween(from, to, (node, pos) => {
+		if (!node.isTextblock) return true;
+		if (node.content.size > 0) end = pos + node.nodeSize - 1;
+		return false;
+	});
+	return end;
+}
+
+/** Where what's inside the box or notes holding all of `selection` starts and ends, if a box or notes does. */
+function boxOrNotesContentRange(selection: Selection): { start: number; end: number } | undefined {
+	if (selection instanceof NodeSelection && selection.node.type.name === SLIDE_BOX) {
+		return { start: selection.from + 1, end: selection.to - 1 };
+	}
+	const holder = findParentNodeClosestToPos(selection.$from, (node) =>
+		[SLIDE_BOX, SPEAKER_NOTES].includes(node.type.name),
+	);
+	if (!holder) return undefined;
+	const end = holder.start + holder.node.content.size;
+	return selection.to <= end ? { start: holder.start, end } : undefined;
 }
 
 /**

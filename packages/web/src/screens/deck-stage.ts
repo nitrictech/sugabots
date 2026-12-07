@@ -13,6 +13,7 @@ import {
 	type SlideAt,
 	type SlideIndex,
 	type SlidePos,
+	selectAllOfBoxOrNotes,
 	slideIndexAt,
 	slidesOf,
 } from "@/lib/deck.ts";
@@ -50,7 +51,10 @@ export const slideInView = (state: EditorState): SlideIndex =>
  * tells `onUnderSlide` which element that is now, as a change to the one it
  * was: a new one each time it draws one, and none once the one there is gone.
  * `onAddImage` is asked for an image for an empty image box, starting at
- * `boxPos`, with the file dropped there if one was.
+ * `boxPos`, with the file dropped there if one was. Ctrl+A, or Cmd+A on a
+ * Mac, selects as `selectAllOfBoxOrNotes` does, and where that selects
+ * nothing, it leaves the selection as it is: never the whole deck, whose
+ * selection would end on its last slide and show that one.
  */
 export function deckStage({
 	onUnderSlide,
@@ -87,6 +91,15 @@ export function deckStage({
 	};
 	return Extension.create({
 		name: "deckStage",
+		addKeyboardShortcuts: () => ({
+			// Tried before the editor's own select all: that comes from a core extension, listed before
+			// this one, and of extensions at the same priority, the one listed later has its keys tried first.
+			"Mod-a": ({ editor }) => {
+				const selecting = selectAllOfBoxOrNotes(editor.state);
+				if (selecting) editor.view.dispatch(selecting);
+				return true;
+			},
+		}),
 		addProseMirrorPlugins() {
 			return [
 				boxPreview,
