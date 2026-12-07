@@ -6,13 +6,15 @@ import {
 } from "@sugabots/contracts";
 import { userText } from "@sugabots/errors";
 import { and, desc, eq, inArray, like, sql } from "drizzle-orm";
-import { Context, Stream } from "effect";
+import { Context, Effect, Layer, Stream } from "effect";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { askerColumns } from "../../authentication/turn-facts.ts";
+import { query } from "../../database/database.ts";
 import { EventBus } from "../../database/events/bus.ts";
 import {
 	automationRun,
 	bot,
+	chat,
 	chatParticipant,
 	event,
 	laneRequest,
@@ -26,7 +28,13 @@ import {
 	toolCall,
 	turn,
 } from "../../database/schema.ts";
-import { closeDatabase, onDatabase, onPostgres, runOnPostgres } from "../../database/testing.ts";
+import {
+	closeDatabase,
+	holdTransaction,
+	onDatabase,
+	onPostgres,
+	runOnPostgres,
+} from "../../database/testing.ts";
 import {
 	addTestMemberships,
 	createTestMember,
@@ -40,6 +48,7 @@ import { INTERVIEW_PROMPT } from "../../workspaces/bots/interview-prompt.ts";
 import { defaultProjectOf } from "../../workspaces/projects/project-reads.ts";
 import { seedProject } from "../../workspaces/projects/seed.test-support.ts";
 import { AutomationRunner } from "../automations/automation-runner.ts";
+import { AutomationStore } from "../automations/store.ts";
 import {
 	automationsAs,
 	manualRunsOver,
@@ -447,6 +456,106 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 		await chats.setResolved({ chatId, resolved: true });
 		await chats.send({ chatId, retryKey: crypto.randomUUID(), message: "What did you find?" });
 		expect(await resolvedAt()).toBeNull();
+	});
+
+	/**
+	 * Resolves or reopens a chat through the store that keeps it, in a
+	 * transaction held open until released.
+	 */
+	const resolvingHeldOpen = (
+		resolve: Effect.Effect<void, never, ChatStore.Service | AutomationStore.Service>,
+	) =>
+		holdTransaction(
+			resolve.pipe(
+				Effect.provide(Layer.merge(ChatStore.layer, AutomationStore.layer)),
+				Effect.provideContext(services),
+			),
+		);
+
+	it("reopens a chat written in while a resolve of it has yet to commit", async () => {
+		const { chat: current } = await startBotChat(chats, {
+			botId,
+			messageId: crypto.randomUUID(),
+			content: "Can you check the renewal numbers?",
+		});
+		const resolving = resolvingHeldOpen(
+			ChatStore.Service.use((store) => store.setResolved({ id: current.id, workspaceId }, true)),
+		);
+		await resolving.held;
+
+		const writing = chats.send({
+			chatId: current.id,
+			retryKey: crypto.randomUUID(),
+			message: "One more thing",
+		});
+		// Waiting on the resolve, or already done without it.
+		await Promise.race([writing, resolving.waitForWaiters(1)]);
+		await resolving.release();
+		await writing;
+
+		expect((await listedChat(current.id))?.chat.resolvedAt).toBeNull();
+	});
+
+	it("reopens a run's chat written in while a resolve of it has yet to commit", async () => {
+		const automation = await createAutomation("Overnight review", "Review it.");
+		const { chatId } = await automation.run();
+		const resolving = resolvingHeldOpen(
+			AutomationStore.Service.use((store) =>
+				store.setResolved({ id: chatId, projectId: botProjectId }, true),
+			),
+		);
+		await resolving.held;
+
+		const writing = chats.send({
+			chatId,
+			retryKey: crypto.randomUUID(),
+			message: "What did you find?",
+		});
+		// Waiting on the resolve, or already done without it.
+		await Promise.race([writing, resolving.waitForWaiters(1)]);
+		await resolving.release();
+		await writing;
+
+		expect((await chats.get(chatId)).automationRun?.resolvedAt).toBeNull();
+	});
+
+	it("takes a member's post and its bot reopening the chat at once, waiting rather than deadlocking", async () => {
+		const started = await startBotChat(chats, {
+			botId,
+			messageId: crypto.randomUUID(),
+			content: "Can you check the renewal numbers?",
+		});
+		const [run] = await runOnPostgres(runningTurns(started.chat.id));
+		if (!run) throw new Error("The chat's bot was not asked");
+		const { principal } = await drive(prepareTurn(run));
+		await chats.setResolved({ chatId: started.chat.id, resolved: true });
+		// Another write to the chat holds it, so the post and then the bot queue behind it.
+		const holding = holdTransaction(
+			query((db) =>
+				db
+					.select({ id: chat.id })
+					.from(chat)
+					.where(eq(chat.id, started.chat.id))
+					.for("no key update"),
+			),
+		);
+		await holding.held;
+
+		const writing = chats.send({
+			chatId: started.chat.id,
+			retryKey: crypto.randomUUID(),
+			message: "One more thing",
+		});
+		await holding.waitForWaiters(1);
+		const reopening = call(principal, "chats.setResolved", {
+			chatId: started.chat.id,
+			resolved: false,
+		});
+		await holding.waitForWaiters(2);
+		await holding.release();
+
+		await Promise.all([writing, reopening]);
+		expect((await listedChat(started.chat.id))?.chat.resolvedAt).toBeNull();
 	});
 
 	it("does not let an automation resolve another run's chat", async () => {

@@ -1995,6 +1995,11 @@ function stateOf(row: {
  * Every transaction that works on turns takes its locks in one order, so
  * none waits on another in a cycle:
  *
+ * 0. The chat's row, before its resolution (`project_chat` or the run's row):
+ *    a member's post, resolving or reopening the chat, and a bot doing so
+ *    before its turn's fence. Settling a run takes its automation's feed's
+ *    row last, to post the result there, holding only the run's own turns
+ *    and lanes, which a post in the feed never takes.
  * 1. An automation run's settlement lock (`lockAutomationSettlement`), which
  *    settling the run takes before it ends the run's turns (`cancelAutomationTurns`),
  *    and admitting work into the run before it opens a turn.
