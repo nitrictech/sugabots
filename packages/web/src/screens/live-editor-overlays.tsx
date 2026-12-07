@@ -1,5 +1,6 @@
 import type { HocuspocusProvider } from "@hocuspocus/provider";
 import {
+	type Bot,
 	FILE_EDIT_TOOL,
 	type FileAuthor,
 	type ListedChat,
@@ -27,7 +28,6 @@ import {
 	Link2,
 	type LucideIcon,
 	PenLine,
-	Sparkles,
 	Strikethrough,
 	Underline,
 	X,
@@ -45,8 +45,9 @@ import { v4 as uuidv4 } from "uuid";
 import { compareRelativePositions, type RelativePosition } from "yjs";
 import { chatQuery } from "@/lib/chat-query.ts";
 import { LAYOUT_NAMES } from "@/lib/deck.ts";
-import { SuggestionAuthorName } from "@/lib/suggestion-author-name.ts";
+import { SuggestionAuthor } from "@/lib/suggestion-author.ts";
 import type { DesignChanges, PendingSuggestion } from "@/lib/suggestions.ts";
+import { BotAvatar } from "@/shell/Bot.tsx";
 import { StageFullScreen } from "@/shell/stage-full-screen.ts";
 import {
 	DropdownMenu,
@@ -80,11 +81,10 @@ import { anyoneTyping, type Typer, TypingIndicator } from "./TypingIndicator.tsx
  * the handle beside a block.
  */
 
+type BotIdentity = Pick<Bot, "id" | "name" | "color" | "eyes" | "shape">;
+
 /** The bot answering edits, and where the editor sends them. */
-export type AskedBot = {
-	id: string;
-	/** Who answers, as the member is told it. */
-	name: string;
+export type AskedBot = BotIdentity & {
 	/** Shown in the message when addressing the file's creator. Routing uses the bot ID. */
 	handle: string | undefined;
 	chatId: string | null;
@@ -116,16 +116,16 @@ export function useAskedBot({
 }: {
 	chatId: string | undefined;
 	madeBy: FileAuthor;
-	leadBot: { id: string; name: string } | undefined;
-}) {
+	leadBot: BotIdentity | undefined;
+}): (AskedBot & { rootChatId: string }) | undefined {
 	const { data } = useQuery(chatQuery(chatId));
 	// A system bot's chat, which belongs to no project's chats, takes no requests.
 	if (!data || data.chat.rootChatId === null) return undefined;
 	const postedIn = { chatId: data.chat.id, rootChatId: data.chat.rootChatId };
 	const maker =
 		madeBy && "botId" in madeBy && data.projectBots.find((bot) => bot.id === madeBy.botId);
-	if (maker) return { id: maker.id, name: maker.name, handle: maker.handle, ...postedIn };
-	return leadBot && { id: leadBot.id, name: leadBot.name, handle: undefined, ...postedIn };
+	if (maker) return { ...maker, ...postedIn };
+	return leadBot && { ...leadBot, handle: undefined, ...postedIn };
 }
 
 /**
@@ -278,14 +278,14 @@ export function EditorOverlays({
 					keys={slashKeys}
 					offeredAt={blocksOfferedAt}
 					onOfferEnd={endBlocksOffer}
-					writeWith={bot ? { onStart: startAskingToWrite } : undefined}
+					writeWith={bot ? { bot, onStart: startAskingToWrite } : undefined}
 				/>
 			)}
 			{offer && (
 				<SelectionMenu
 					editor={editor}
 					at={offer.menu}
-					editWith={bot ? { name: bot.name, onStart: startAsking } : undefined}
+					editWith={bot ? { bot, onStart: startAsking } : undefined}
 					onHold={setMenuHeld}
 				/>
 			)}
@@ -374,14 +374,10 @@ export function SuggestionCard({
 	onAccept: () => void;
 	onUndo: () => void;
 }) {
-	const authorName = useContext(SuggestionAuthorName)(suggestion.by);
+	const { name: authorName, avatar } = useContext(SuggestionAuthor)(suggestion.by);
 	const mark = (
 		<span className="grid size-7 shrink-0 place-items-center rounded-full bg-suggestion/15 text-suggestion">
-			{suggestion.by?.kind === "bot" ? (
-				<Sparkles aria-hidden size={14} />
-			) : (
-				<PenLine aria-hidden size={14} />
-			)}
+			{avatar ? <BotAvatar {...avatar} size={16} /> : <PenLine aria-hidden size={14} />}
 		</span>
 	);
 	const settle = <SettleButtons onAccept={onAccept} onUndo={onUndo} />;
@@ -529,7 +525,7 @@ function SelectionMenu({
 	/** Where in the window the menu's bottom left corner goes. */
 	at: { top: number; left: number };
 	/** The bot that can be asked to change the selected text, and how to start asking it. Without it, there is none. */
-	editWith: { name: string; onStart: () => void } | undefined;
+	editWith: { bot: BotIdentity; onStart: () => void } | undefined;
 	/**
 	 * Told to keep the menu up while the member is in a part of it that takes
 	 * the focus from the text: the dropdown of kinds, or the box for a link.
@@ -570,13 +566,13 @@ function SelectionMenu({
 				<>
 					{editWith && (
 						<>
-							<Tooltip side="top" label={`Ask ${editWith.name}`}>
+							<Tooltip side="top" label={`Ask ${editWith.bot.name}`}>
 								<button
 									type="button"
 									onClick={editWith.onStart}
 									className="focus-ring flex h-6 items-center gap-1.5 rounded-md px-2 font-medium text-suggestion text-xs transition-colors hover:bg-hover"
 								>
-									<Sparkles aria-hidden size={13} />
+									<BotAvatar {...editWith.bot} size={14} />
 									Edit with bot
 								</button>
 							</Tooltip>
@@ -965,8 +961,8 @@ function AskBox({
 				</p>
 			)}
 			<div className="flex items-end gap-2 py-1.5 pr-1.5 pl-2.5">
-				<span className="grid size-7 shrink-0 place-items-center text-suggestion">
-					<Sparkles aria-hidden size={14} />
+				<span className="grid size-7 shrink-0 place-items-center">
+					<BotAvatar {...bot} size={16} />
 				</span>
 				<textarea
 					ref={field}

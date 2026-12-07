@@ -16,6 +16,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { expect, fn, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { SessionContext } from "@/lib/session.ts";
+import { SuggestionAuthor, useWorkspaceSuggestionAuthors } from "@/lib/suggestion-author.ts";
 import { growthDesk, revenue, storyBots } from "@/shell/story-fixtures.test-support.ts";
 import {
 	appHandlers,
@@ -854,10 +855,15 @@ function QueryPreview({ children }: { children: ReactNode }) {
 	return (
 		<QueryClientProvider client={queryClient}>
 			<SessionContext value={{ member: storyMember, error: undefined, refresh: async () => {} }}>
-				{children}
+				<SuggestionAuthors>{children}</SuggestionAuthors>
 			</SessionContext>
 		</QueryClientProvider>
 	);
+}
+
+function SuggestionAuthors({ children }: { children: ReactNode }) {
+	const authorOf = useWorkspaceSuggestionAuthors();
+	return <SuggestionAuthor value={authorOf}>{children}</SuggestionAuthor>;
 }
 
 const asWritten = (summary: ListedWrittenFile, title = summary.title): FileAsWritten => ({

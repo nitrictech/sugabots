@@ -43,7 +43,7 @@ import {
 	resourceProjectId,
 	useLeadBot,
 } from "@/lib/resource-owner.tsx";
-import { SuggestionAuthorName, useWorkspaceSuggestionNames } from "@/lib/suggestion-author-name.ts";
+import { SuggestionAuthor, useWorkspaceSuggestionAuthors } from "@/lib/suggestion-author.ts";
 import type { CloseStage } from "@/shell/Stage.tsx";
 import { Button } from "@/ui/button.tsx";
 import { useToastActions } from "@/ui/toast.tsx";
@@ -91,7 +91,7 @@ const FILE_PANE_GAP_PX = 8;
  * where it is read, once this tab has joined the file's live document.
  */
 export function LiveFileStage(props: LiveFileStageProps) {
-	const authorName = useWorkspaceSuggestionNames();
+	const authorOf = useWorkspaceSuggestionAuthors();
 	const { add } = useToastActions();
 	const { title } = props.file;
 	const joined = useJoinedDocument(props.file, props.as.id, ({ blob, extension }) => {
@@ -139,9 +139,9 @@ export function LiveFileStage(props: LiveFileStageProps) {
 		};
 	}, [provider, queries, props.file.id, projectId]);
 	return (
-		<SuggestionAuthorName value={authorName}>
+		<SuggestionAuthor value={authorOf}>
 			<LiveFileStageView {...props} joined={joined} />
-		</SuggestionAuthorName>
+		</SuggestionAuthor>
 	);
 }
 
@@ -225,8 +225,7 @@ export function LiveFileStageView({
 	const recipient =
 		file.chatId === null
 			? leadBot && {
-					id: leadBot.id,
-					name: leadBot.name,
+					...leadBot,
 					handle: undefined,
 					chats,
 					chatId,
