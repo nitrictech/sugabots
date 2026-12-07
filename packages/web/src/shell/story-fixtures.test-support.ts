@@ -125,6 +125,8 @@ export const deputy = bot("Deputy", "teal", "pill", "squircle", {
 	visibility: "personal",
 	createdAt: "2026-10-01T00:00:00.000Z",
 });
+/** A personal bot the viewer made that is not a Personal Assistant, which is not in `storyBots`. */
+export const tripPlanner = bot("Trip Planner", "amber", "dot", "star", { visibility: "personal" });
 
 export const revenue = project("a1", "Revenue", "green", growthDesk, 3);
 export const engineering = project("a2", "Engineering", "blue", linearHandler, 2);

@@ -2,14 +2,13 @@ import type { AttentionMark, NotificationSettings, Project } from "@sugabots/con
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { projectLink } from "@/lib/links.ts";
-import { ownerMarkTransition } from "@/lib/owner-mark.ts";
 import { problemsLabel, useOwnerProblems } from "@/lib/owner-pages.ts";
 import { projectPalettes } from "@/lib/project-looks.ts";
 import { MutedMark, NotificationsContextMenu } from "@/screens/NotificationLevelMenu.tsx";
+import { lockLabel, OwnerMark } from "@/shell/OwnerMark.tsx";
 import { END_SLOT, hasNews, RowAttention } from "@/shell/SidebarBot.tsx";
 import { ProblemMark } from "@/ui/attention-dot.tsx";
 import { initialOf } from "@/ui/letter-tile.tsx";
-import { PrivateMark } from "@/ui/private-mark.tsx";
 import { sidebarRow } from "@/ui/sidebar-row.ts";
 
 /** A project the viewer is in, with its unread messages, approvals and automation errors. */
@@ -21,7 +20,7 @@ export type ProjectWithAttention = AttentionMark & { project: Project };
  * with an alert beside that while something is wrong that its settings or
  * automations set right, as a bot's row has, and is shaded while the page
  * open is in it. Right-clicked, it offers its notifications. A private
- * project's name carries a lock.
+ * project's tile carries a lock at its corner.
  */
 export function SidebarProject({
 	projectWithAttention,
@@ -38,7 +37,7 @@ export function SidebarProject({
 	const problem = useProjectProblem(projectWithAttention);
 	const attention = hasNews(projectWithAttention);
 	const notificationPlace = { kind: "project", id: project.id } as const;
-	const isPrivate = project.visibility === "private";
+	const lock = lockLabel({ project });
 	return (
 		<NotificationsContextMenu settings={notificationSettings} place={notificationPlace}>
 			<Link
@@ -46,9 +45,9 @@ export function SidebarProject({
 				aria-current={selected ? "page" : undefined}
 				className={cn("group/project", sidebarRow({ selected }))}
 			>
-				<span style={ownerMarkTransition(project.id)} className="flex shrink-0">
+				<OwnerMark ownerId={project.id} lock={lock}>
 					<ProjectInitial project={project} size="nav" />
-				</span>
+				</OwnerMark>
 				<span
 					className={cn(
 						"min-w-0 truncate",
@@ -59,7 +58,7 @@ export function SidebarProject({
 				>
 					{project.name}
 				</span>
-				{isPrivate && <PrivateMark />}
+				{lock && <span className="sr-only">{lock}</span>}
 				<MutedMark settings={notificationSettings} place={notificationPlace} />
 				{(attention || problem) && (
 					<span className={cn("ml-auto", END_SLOT, problem && attention && "w-auto gap-1.5")}>

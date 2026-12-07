@@ -5,8 +5,8 @@ import { cn } from "cn";
 import { Search } from "lucide-react";
 import { type ReactElement, type ReactNode, useRef } from "react";
 import { botLink, projectLink, projectsLink } from "@/lib/links.ts";
-import { OWNER_MARK_SIZE_PX, ownerMarkTransition } from "@/lib/owner-mark.ts";
 import { TurnTakingAvatar } from "@/shell/Bot.tsx";
+import { lockDescription, lockLabel, OWNER_MARK_SIZE_PX, OwnerMark } from "@/shell/OwnerMark.tsx";
 import { useSearchTrigger } from "@/shell/SearchDialog.tsx";
 import { type BotStanding, describeAttention } from "@/shell/SidebarBot.tsx";
 import {
@@ -74,19 +74,10 @@ export function IconRail({
 					<ul className={RAIL_LIST}>
 						{projects.map((projectWithAttention) => (
 							<li key={projectWithAttention.project.id}>
-								<RailItem
-									label={projectWithAttention.project.name}
-									render={<Link {...projectLink(projectWithAttention.project)} />}
+								<ProjectPlace
+									projectWithAttention={projectWithAttention}
 									current={projectWithAttention.project.slug === currentProjectSlug}
-									attentionMark={describeAttention(projectWithAttention)}
-								>
-									<span
-										style={ownerMarkTransition(projectWithAttention.project.id)}
-										className="flex"
-									>
-										<ProjectInitial project={projectWithAttention.project} size="nav" />
-									</span>
-								</RailItem>
+								/>
 							</li>
 						))}
 						{projects.length === 0 && (
@@ -126,16 +117,42 @@ export function IconRail({
  */
 function BotPlace({ standing, current }: { standing: BotStanding; current: boolean }) {
 	const face = useRef<LivelyFace>(null);
+	const owner = { bot: standing.bot };
 	return (
 		<RailItem
 			label={standing.bot.name}
+			lockDescription={lockDescription(owner)}
 			render={<Link {...botLink(standing.bot)} onPointerEnter={() => face.current?.hop()} />}
 			current={current}
 			attentionMark={describeAttention(standing)}
 		>
-			<span style={ownerMarkTransition(standing.bot.id)} className="flex">
+			<OwnerMark ownerId={standing.bot.id} lock={lockLabel(owner)}>
 				<TurnTakingAvatar bot={standing.bot} size={OWNER_MARK_SIZE_PX} faceRef={face} />
-			</span>
+			</OwnerMark>
+		</RailItem>
+	);
+}
+
+/** A project on the rail, as its tile: the same tile as its sidebar row. */
+function ProjectPlace({
+	projectWithAttention,
+	current,
+}: {
+	projectWithAttention: ProjectWithAttention;
+	current: boolean;
+}) {
+	const { project } = projectWithAttention;
+	return (
+		<RailItem
+			label={project.name}
+			lockDescription={lockDescription({ project })}
+			render={<Link {...projectLink(project)} />}
+			current={current}
+			attentionMark={describeAttention(projectWithAttention)}
+		>
+			<OwnerMark ownerId={project.id} lock={lockLabel({ project })}>
+				<ProjectInitial project={project} size="nav" />
+			</OwnerMark>
 		</RailItem>
 	);
 }
@@ -153,16 +170,20 @@ const RAIL_LIST = "m-0 flex list-none flex-col items-center gap-px p-0";
 
 /**
  * One place on the rail: `children` as its mark, named by a tooltip, shaded
- * while it is open, with a dot at its corner for `attentionMark`.
+ * while it is open, with a dot at its corner for `attentionMark`. For a mark
+ * with a lock, the tooltip says `lockDescription` on a dimmer line under the
+ * name, and a screen reader hears it after the name.
  */
 function RailItem({
 	label,
+	lockDescription,
 	render,
 	current,
 	attentionMark,
 	children,
 }: {
 	label: string;
+	lockDescription?: string;
 	render: ReactElement;
 	/** Whether it is the bot or project open. */
 	current?: boolean;
@@ -184,6 +205,7 @@ function RailItem({
 					{children}
 					<span className="sr-only">
 						{label}
+						{lockDescription && `, ${lockDescription}`}
 						{attentionMark && `, ${attentionMark.label}`}
 					</span>
 					{attentionMark && (
@@ -197,7 +219,15 @@ function RailItem({
 		},
 	});
 	return (
-		<Tooltip label={label} side="right">
+		<Tooltip
+			label={
+				<>
+					{label}
+					{lockDescription && <span className="block opacity-70">{lockDescription}</span>}
+				</>
+			}
+			side="right"
+		>
 			{link}
 		</Tooltip>
 	);
