@@ -1,7 +1,7 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { CatchBoundary, Link, Navigate } from "@tanstack/react-router";
 import { cn } from "cn";
-import { ChevronRight, X } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import {
 	cloneElement,
 	Fragment,
@@ -45,8 +45,8 @@ import { PageFailure } from "@/shell/PageFailure.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
 import { MemberAvatar } from "@/ui/avatar.tsx";
 import { isPlainClick, useBackToLinkedPage } from "@/ui/back-button.tsx";
+import { CloseButton } from "@/ui/close-button.tsx";
 import { Dialog } from "@/ui/dialog.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
 import { ResizeHandle } from "@/ui/resize-handle.tsx";
 import { SectionLabel } from "@/ui/section-label.tsx";
 import {
@@ -164,13 +164,11 @@ function SettingsClose({ close }: { close: () => void }) {
 		/>
 	);
 	return (
-		<IconButton
+		<CloseButton
 			label="Close settings"
 			render={to}
 			className="absolute top-2.5 right-3 z-10 hidden md:inline-grid"
-		>
-			<X aria-hidden />
-		</IconButton>
+		/>
 	);
 }
 
