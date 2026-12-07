@@ -48,6 +48,7 @@ import { isPlainClick, useBackToLinkedPage } from "@/ui/back-button.tsx";
 import { Dialog } from "@/ui/dialog.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { ResizeHandle } from "@/ui/resize-handle.tsx";
+import { SectionLabel } from "@/ui/section-label.tsx";
 import {
 	type BackTarget,
 	CompactBackBar,
@@ -310,9 +311,9 @@ function NavigationGroup({ label, children }: { label: string; children: ReactNo
 		<div role="group" aria-labelledby={headingId} className="flex flex-col gap-px">
 			{/* A sidebar row's height, so the first heading lines up with the sidebar's first row across from it. */}
 			<div className="flex h-8 items-center gap-2 pr-1.5 pl-2">
-				<h2 id={headingId} className="m-0 flex-1 font-medium text-subtle-foreground text-xs">
+				<SectionLabel headingLevel={2} id={headingId} className="flex-1">
 					{label}
-				</h2>
+				</SectionLabel>
 			</div>
 			{children}
 		</div>

@@ -31,6 +31,7 @@ import { formatElapsed } from "@/screens/tool-activity.ts";
 import { Button } from "@/ui/button.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { matchesSearch, noMatchesLabel } from "@/ui/search-field.tsx";
+import { SectionLabel } from "@/ui/section-label.tsx";
 import { sidebarRow } from "@/ui/sidebar-row.ts";
 import { SpacedText } from "@/ui/spaced-text.tsx";
 import { Tooltip } from "@/ui/tooltip.tsx";
@@ -218,19 +219,26 @@ function WorkSection<Entry>({
 			<h2 className="m-0 font-normal text-xs">
 				{searching ? (
 					// A search shows everything it found, so there is nothing to fold.
-					<span className="flex h-7 items-center gap-2 px-2 text-subtle-foreground [&_svg]:size-3.5">
+					<SectionLabel
+						render={<span />}
+						className="flex h-7 items-center gap-2 px-2 [&_svg]:size-3.5"
+					>
 						{icon}
 						<span id={labelId} className="flex-1">
 							{title}
 						</span>
 						<span className="tabular-nums">{entries.length}</span>
-					</span>
+					</SectionLabel>
 				) : (
-					<Button
-						variant="quiet"
-						size="text"
-						aria-expanded={open}
-						onClick={() => setOpen(!open)}
+					<SectionLabel
+						render={
+							<Button
+								variant="quiet"
+								size="text"
+								aria-expanded={open}
+								onClick={() => setOpen(!open)}
+							/>
+						}
 						className="h-7 w-full gap-2 rounded-sm px-2 [&_svg]:size-3.5"
 					>
 						{icon}
@@ -246,7 +254,7 @@ function WorkSection<Entry>({
 								!open && "-rotate-90",
 							)}
 						/>
-					</Button>
+					</SectionLabel>
 				)}
 			</h2>
 			{unfolded && (

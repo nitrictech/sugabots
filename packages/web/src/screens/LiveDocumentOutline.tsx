@@ -1,6 +1,7 @@
 import type { Node } from "@tiptap/pm/model";
 import { type Editor, useEditorState } from "@tiptap/react";
 import { cn } from "cn";
+import { SectionLabel } from "@/ui/section-label.tsx";
 
 /** A heading of the document, and where it starts. */
 interface Heading {
@@ -34,7 +35,9 @@ export function Outline({ editor }: { editor: Editor }) {
 				aria-label="On this page"
 				className="pointer-events-auto absolute top-14 left-6 flex w-48 flex-col gap-0.5"
 			>
-				<span className="px-2 pb-1.5 text-subtle-foreground text-xs">On this page</span>
+				<SectionLabel render={<span />} className="px-2 pb-1.5">
+					On this page
+				</SectionLabel>
 				{headings.map(({ pos, level, text }) => (
 					<button
 						key={pos}

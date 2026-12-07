@@ -54,8 +54,10 @@ import {
 	DropdownMenuContent,
 	DropdownMenuItem,
 	DropdownMenuTrigger,
+	MENU_GROUP_LABEL,
 } from "@/ui/dropdown-menu.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
+import { SectionLabel } from "@/ui/section-label.tsx";
 import { Tooltip } from "@/ui/tooltip.tsx";
 import { useEditSubmissions } from "./edit-submissions.ts";
 import { FloatingMenu, MENU_GAP_PX, MenuDivider } from "./floating-menu.tsx";
@@ -638,7 +640,9 @@ function BlockKindPicker({
 				</DropdownMenuTrigger>
 			</Tooltip>
 			<DropdownMenuContent align="start" className="min-w-56">
-				<p className="m-0 px-2.5 pt-2 pb-1 text-muted-foreground text-xs">Turn into</p>
+				<SectionLabel render={<p />} className={MENU_GROUP_LABEL}>
+					Turn into
+				</SectionLabel>
 				{BLOCK_KINDS.map(({ kind, label, Icon, typed }) => (
 					<DropdownMenuItem key={kind} onClick={() => turnInto(editor, kind)}>
 						<BlockIcon Icon={Icon} />

@@ -17,6 +17,7 @@ import { awaitsApproval } from "@/screens/tool-activity.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { ListTime, Page } from "@/shell/Page.tsx";
 import { ConnectorMark } from "@/ui/connector-mark.tsx";
+import { SectionLabel } from "@/ui/section-label.tsx";
 import { SpacedText } from "@/ui/spaced-text.tsx";
 
 /** How many answered requests show before Show older. */
@@ -113,9 +114,12 @@ function NothingWaiting() {
  */
 function SectionHeading({ children }: { children: string }) {
 	return (
-		<h2 className="m-0 px-1 font-medium text-subtle-foreground text-xs max-md:-mb-0.5 max-md:px-0.5 max-md:text-muted-foreground max-md:leading-normal">
+		<SectionLabel
+			headingLevel={2}
+			className="px-1 max-md:-mb-0.5 max-md:px-0.5 max-md:leading-normal"
+		>
 			{children}
-		</h2>
+		</SectionLabel>
 	);
 }
 

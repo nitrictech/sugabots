@@ -70,6 +70,7 @@ import { EmptyState } from "@/ui/empty-state.tsx";
 import { FileRow } from "@/ui/file-row.tsx";
 import { FLOATING_ON_PHONE, IconButton, iconButtonClassName } from "@/ui/icon-button.tsx";
 import { IconTile } from "@/ui/icon-tile.tsx";
+import { SectionLabel } from "@/ui/section-label.tsx";
 import { Tooltip } from "@/ui/tooltip.tsx";
 import { type ExportOption, FileExport, fileActionClass } from "./FileExport.tsx";
 import { FileNameInput } from "./FileNameInput.tsx";
@@ -333,9 +334,9 @@ function FileDirectory({ owner, files, createError, now }: FileDirectoryProps) {
 					) : (
 						byWhen(files, now).map((group) => (
 							<section key={group.label} aria-label={group.label} className="flex flex-col gap-0.5">
-								<h2 className="m-0 px-2 pb-1.5 font-medium text-subtle-foreground text-xs">
+								<SectionLabel headingLevel={2} className="px-2 pb-1.5">
 									{group.label}
-								</h2>
+								</SectionLabel>
 								<ul className="m-0 flex list-none flex-col gap-0.5 p-0">
 									{group.files.map((file) => (
 										<li key={file.id}>

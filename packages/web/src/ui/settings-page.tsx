@@ -14,6 +14,7 @@ import {
 } from "@/ui/dropdown-menu.tsx";
 import { LetterTile } from "@/ui/letter-tile.tsx";
 import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
+import { SectionLabel } from "@/ui/section-label.tsx";
 import { useCommittedDraft } from "@/ui/use-committed-draft.ts";
 
 /*
@@ -193,7 +194,6 @@ export function SettingsGroup({
 	children: ReactNode;
 	className?: string;
 }) {
-	const Heading = headingLevel === 2 ? "h2" : "h3";
 	const headingId = useId();
 	return (
 		// Named by its label, so a screen reader can move between a page's groups by name.
@@ -201,12 +201,9 @@ export function SettingsGroup({
 			{(label || action) && (
 				<div className={cn("flex items-center gap-2 px-0.5", description ? "pb-1" : "pb-2.5")}>
 					{label && (
-						<Heading
-							id={headingId}
-							className="m-0 min-w-0 flex-1 font-medium text-xs text-muted-foreground"
-						>
+						<SectionLabel headingLevel={headingLevel} id={headingId} className="min-w-0 flex-1">
 							{label}
-						</Heading>
+						</SectionLabel>
 					)}
 					{action}
 				</div>
@@ -625,7 +622,9 @@ export function SettingsRadioList<Id extends string>({
 	const name = useId();
 	return (
 		<fieldset className="m-0 flex min-w-0 flex-col border-0 p-0" disabled={disabled}>
-			<legend className="px-0.5 pb-2.5 font-medium text-xs text-muted-foreground">{legend}</legend>
+			<SectionLabel render={<legend />} className="px-0.5 pb-2.5">
+				{legend}
+			</SectionLabel>
 			<div className={SETTINGS_CARD}>
 				{options.map((option) => (
 					<label key={option.id} className={SETTINGS_RADIO_ROW}>

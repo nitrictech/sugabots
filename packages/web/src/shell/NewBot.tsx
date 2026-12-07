@@ -44,6 +44,7 @@ import { IconButton } from "@/ui/icon-button.tsx";
 import { LetterTile } from "@/ui/letter-tile.tsx";
 import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
 import { noMatchesLabel, SearchField, useSearchFilter } from "@/ui/search-field.tsx";
+import { SectionLabel } from "@/ui/section-label.tsx";
 import { SettingsRadioMark } from "@/ui/settings-page.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs.tsx";
 
@@ -537,10 +538,10 @@ function ModelGroup({
 }) {
 	return (
 		<section aria-label={label} className="flex flex-col pb-2">
-			<h3 className="m-0 flex items-center gap-2 px-2 pt-2 pb-1.5 font-medium text-xs text-muted-foreground">
+			<SectionLabel headingLevel={3} className="flex items-center gap-2 px-2 pt-2 pb-1.5">
 				{mark}
 				{label}
-			</h3>
+			</SectionLabel>
 			{children}
 		</section>
 	);

@@ -8,6 +8,7 @@ import { Suspense, useState } from "react";
 import { resolveEmojiData } from "@/lib/emoji.ts";
 import { useRecentEmoji } from "@/lib/recent-emoji.ts";
 import { noMatchesLabel } from "@/ui/search-field.tsx";
+import { SectionLabel } from "@/ui/section-label.tsx";
 
 /*
  * A searchable grid of every emoji, by category, with a skin tone to pick
@@ -52,7 +53,7 @@ export function EmojiPicker({
 				</div>
 				{recent.length > 0 && !search && (
 					<section aria-label="Recent">
-						<div className={CATEGORY_HEADER}>Recent</div>
+						<SectionLabel className={CATEGORY_HEADER}>Recent</SectionLabel>
 						<div className="flex px-1.5">
 							{recent.map((emoji) => (
 								<Suspense
@@ -102,7 +103,7 @@ export function EmojiPicker({
 	);
 }
 
-const CATEGORY_HEADER = "px-3 pt-2 pb-1 font-semibold text-subtle-foreground text-xs";
+const CATEGORY_HEADER = "px-3 pt-2 pb-1";
 
 const EMOJI_BUTTON = "flex size-8 items-center justify-center rounded-sm text-xl";
 
@@ -113,9 +114,9 @@ const EMOJI_BUTTON = "flex size-8 items-center justify-center rounded-sm text-xl
  */
 const LIST_PARTS: EmojiPickerListComponents = {
 	CategoryHeader: ({ category, ...props }) => (
-		<div className={cn(CATEGORY_HEADER, "bg-panel")} {...props}>
+		<SectionLabel render={<div {...props} />} className={cn(CATEGORY_HEADER, "bg-panel")}>
 			{category.label}
-		</div>
+		</SectionLabel>
 	),
 	Row: ({ children, ...props }) => (
 		<div className="scroll-my-1.5 px-1.5" {...props}>
