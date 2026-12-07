@@ -284,6 +284,46 @@ export const SendingReturnsToLatest = meta.story({
 	},
 });
 
+/** Reading back from the latest message offers Go to latest above the composer; at the latest there's none. */
+export const ReadingBackOffersGoToLatest = meta.story({
+	beforeEach({ msw }) {
+		msw.use(...historyHandlers());
+	},
+	play: async ({ canvas }) => {
+		const viewport = await chatViewport(canvas);
+		await waitFor(() => expect(distanceFromLatest(viewport)).toBeLessThan(2));
+		await expect(canvas.queryByRole("button", { name: "Go to latest" })).toBeNull();
+
+		await scrollBack(viewport);
+
+		await expect(await canvas.findByRole("button", { name: "Go to latest" })).toBeVisible();
+	},
+});
+
+/** Go to latest pressed from the keyboard brings back the latest message and hands it the focus. */
+export const GoToLatestFromTheKeyboard = meta.story({
+	beforeEach({ msw }) {
+		msw.use(...historyHandlers());
+	},
+	play: async ({ canvas, userEvent }) => {
+		const viewport = await chatViewport(canvas);
+		await waitFor(() => expect(distanceFromLatest(viewport)).toBeLessThan(2));
+		const latest = within(viewport)
+			.getByText(/^Outbound review 24:/)
+			.closest("[data-message-id]");
+		await scrollBack(viewport);
+
+		(await canvas.findByRole("button", { name: "Go to latest" })).focus();
+		await userEvent.keyboard("{Enter}");
+
+		await waitFor(() => expect(latest).toHaveFocus());
+		await waitFor(() => {
+			expect(distanceFromLatest(viewport)).toBeLessThan(2);
+			expect(canvas.queryByRole("button", { name: "Go to latest" })).toBeNull();
+		});
+	},
+});
+
 /**
  * A connector whose sign-in expired: the composer says the bot can't use it,
  * with a sign-in straight from there. Closing

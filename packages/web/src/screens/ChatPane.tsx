@@ -323,7 +323,7 @@ export function ChatPane({
 									variant="quiet"
 									size="text"
 									className="rounded-sm text-xs"
-									onClick={position.scrollToLatest}
+									onClick={(event) => position.scrollToLatestFrom(event.currentTarget)}
 								>
 									Go to latest
 								</Button>
