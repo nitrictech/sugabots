@@ -134,9 +134,13 @@ export function downloadWord(fileId: string): void {
 }
 
 /** Downloads a rendered deck under the server's filename, or rejects with its export refusal. */
-export async function downloadPowerPoint(file: Pick<WrittenFile, "id" | "title">): Promise<void> {
+export async function downloadDeck(
+	file: Pick<WrittenFile, "id" | "title">,
+	format: "pptx" | "pdf",
+): Promise<void> {
+	const method = format === "pptx" ? "downloadPowerPoint" : "downloadPdf";
 	const [bytes, response] = await Effect.runPromise(
-		client.api.liveFiles.downloadPowerPoint({
+		client.api.liveFiles[method]({
 			params: { fileId: file.id },
 			responseMode: "decoded-and-response",
 		}),
@@ -147,10 +151,10 @@ export async function downloadPowerPoint(file: Pick<WrittenFile, "id" | "title">
 	const encodedName = response.headers["content-disposition"]?.match(
 		/; filename\*=UTF-8''([^;]+)$/i,
 	)?.[1];
-	downloadBlob(blob, encodedName ? decodeURIComponent(encodedName) : file.title, "pptx");
+	downloadBlob(blob, encodedName ? decodeURIComponent(encodedName) : file.title, format);
 }
 
-/** Saves the current document or deck as a PDF named after the file's title. */
+/** Saves a document as a PDF named after the file's title. */
 export function downloadPdf(fileId: string): void {
 	downloadFrom(client.urls.liveFiles.downloadPdf({ params: { fileId } }));
 }

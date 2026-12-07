@@ -7,6 +7,7 @@ import {
 	type Message,
 	type MessageReplyTo,
 	messageAuthorName,
+	SVG_TYPE,
 	type ToolCallPart,
 	type WrittenFilePart,
 } from "@sugabots/contracts";
@@ -93,11 +94,12 @@ export function describeAttachment(
 	const reads = usesComputer
 		? `which ${READ_CHAT_FILE_TOOL} reads, or ${COPY_FILE_TO_COMPUTER_TOOL} copies`
 		: `which ${READ_CHAT_FILE_TOOL} reads`;
+	const destination = file.contentType === SVG_TYPE ? "a slide deck" : "the file";
 	const embed =
 		fileEdit &&
 		file.size <= MAX_FILE_IMAGE_BYTES &&
 		Schema.is(fileImageTypeSchema)(file.contentType)
-			? `. To place this picture in the file, use ${FILE_EDIT_TOOL} with imageAttachment "${file.id}" in newText. Pass newText as an array; the object supplies the whole image, including the img tag in a slide`
+			? `. To place this picture in ${destination}, use ${FILE_EDIT_TOOL} with imageAttachment "${file.id}" in newText. Pass newText as an array. The object supplies the whole image, including the img tag in a slide`
 			: "";
 	return `[Attached ${file.name} (${file.contentType}, ${sizeOf(file.size)}) as file ${file.id}, ${reads}${embed}]`;
 }

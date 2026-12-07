@@ -1,4 +1,4 @@
-import type { FileImageType } from "@sugabots/contracts";
+import { type FileImageType, RASTER_IMAGE_TYPES, type RasterImageType } from "@sugabots/contracts";
 import { type FileImageIds, fileImageAddress, fileImageIds } from "@sugabots/contracts/http";
 import { documentFromMarkdown } from "@sugabots/contracts/live-document-text";
 import { Effect } from "effect";
@@ -25,7 +25,7 @@ const FILE = {
 };
 
 /** One-pixel images of each kind a document keeps. */
-const IMAGES: Record<FileImageType, Buffer> = {
+const IMAGES: Record<RasterImageType, Buffer> = {
 	"image/png": Buffer.from(
 		"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
 		"base64",
@@ -48,7 +48,7 @@ function keptImage(type: FileImageType, fileId = FILE.id): string {
 
 /** The images the file keeps, by id: one of each kind. */
 const keptImages = new Map(
-	(Object.keys(IMAGES) as FileImageType[]).map((type) => [
+	RASTER_IMAGE_TYPES.map((type) => [
 		keptImage(type).split("/").at(-1),
 		{ contentType: type, bytes: IMAGES[type] } satisfies FileDownloads.Image,
 	]),
@@ -173,13 +173,12 @@ describe("a document's Word file", () => {
 	});
 
 	it("holds every kind of image the document keeps, each declared as the kind it is", async () => {
-		const types = Object.keys(IMAGES) as FileImageType[];
 		const { file } = await wordFile(
-			types.map((type) => `![A chart](${keptImage(type)})`).join("\n\n"),
+			RASTER_IMAGE_TYPES.map((type) => `![A chart](${keptImage(type)})`).join("\n\n"),
 		);
 
 		const html = await readBack(file);
-		for (const type of types) {
+		for (const type of RASTER_IMAGE_TYPES) {
 			expect(html).toContain(
 				`<img alt="A chart" src="data:${type};base64,${IMAGES[type].toString("base64")}" />`,
 			);

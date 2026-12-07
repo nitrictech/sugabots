@@ -214,6 +214,7 @@ export const failureForError = {
 	TurnExecutionSuperseded: Conflict,
 	UpgradeFailed: Conflict,
 	WordExportFailed: Conflict,
+	SlidePictureExportFailed: Conflict,
 
 	// Too large to take.
 	FileTooLarge: PayloadTooLarge,

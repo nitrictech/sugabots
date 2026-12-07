@@ -1,4 +1,10 @@
-import { type FileImageType, imageTypeOf, MAX_FILE_IMAGE_BYTES } from "@sugabots/contracts";
+import {
+	type FileImageType,
+	imageTypeOf,
+	type LiveFileKind,
+	MAX_FILE_IMAGE_BYTES,
+	rasterImageTypeOf,
+} from "@sugabots/contracts";
 import type { Editor } from "@tiptap/core";
 
 /*
@@ -12,7 +18,11 @@ export interface KeepableImage {
 	bytes: Uint8Array;
 }
 
-/** Keeps an image for the document or deck, answering the address it shows the image from. */
+/**
+ * Keeps an image for the document or deck, answering the address it shows
+ * the image from. Fails with the API's failure, or with what kept it from
+ * reaching the API.
+ */
 export type KeepImage = (image: KeepableImage) => Promise<string>;
 
 /**
@@ -28,14 +38,12 @@ export class ImageNotKept extends Error {
 }
 
 /**
- * `bytes`, an image in the file, as the document or deck would keep it, as
- * the kind its bytes are, whatever the file says it is, or `undefined` for one
- * it doesn't keep: of a kind it can't show, such as a Windows metafile, or
- * larger than it keeps.
+ * Reads the format from the bytes. Oversized images and unrecognized formats
+ * are left out of the import.
  */
-export function keepableImage(bytes: Uint8Array): KeepableImage | undefined {
+export function keepableImage(bytes: Uint8Array, kind: LiveFileKind): KeepableImage | undefined {
 	if (bytes.byteLength > MAX_FILE_IMAGE_BYTES) return undefined;
-	const type = imageTypeOf(bytes);
+	const type = kind === "slides" ? imageTypeOf(bytes) : rasterImageTypeOf(bytes);
 	return type && { type, bytes };
 }
 

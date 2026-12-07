@@ -1,4 +1,4 @@
-import { MAX_FILE_IMAGE_BYTES } from "@sugabots/contracts";
+import { MAX_FILE_IMAGE_BYTES, SVG_TYPE } from "@sugabots/contracts";
 import { type CssColor, cssColorIn } from "@sugabots/contracts/css-values";
 import { linkMayGoTo } from "@sugabots/contracts/live-document";
 import {
@@ -21,9 +21,11 @@ import { type Frame, frameIn, SLIDE_HEIGHT, SLIDE_WIDTH } from "@sugabots/contra
 import { defaultFrameOf } from "@sugabots/contracts/slide-layouts";
 import { TEXT_STYLE } from "@sugabots/contracts/slide-text-style";
 import { changedPath, type SvgPath, svgPathIn } from "@sugabots/contracts/svg-path";
+import { isApiFailure } from "@sugabots/sdk";
 import type { Editor } from "@tiptap/core";
 import { Fragment, type Mark, type Node, type Schema } from "@tiptap/pm/model";
 import { TextSelection } from "@tiptap/pm/state";
+import type JSZip from "jszip";
 import type {
 	Element as ElementOnSlide,
 	Fill,
@@ -31,7 +33,13 @@ import type {
 	TableCell,
 	Table as TableInFile,
 } from "pptxtojson";
-import { ImageNotKept, type KeepImage, keepableImage, requireEditing } from "./file-import.ts";
+import {
+	ImageNotKept,
+	type KeepableImage,
+	type KeepImage,
+	keepableImage,
+	requireEditing,
+} from "./file-import.ts";
 import { nodeOf } from "./schema-nodes.ts";
 
 /** What an import of a PowerPoint file left out. */
@@ -40,7 +48,8 @@ export interface PowerPointImported {
 	slidesLeftOut: number;
 	/**
 	 * How many images on the file's slides the deck didn't keep: of a kind it
-	 * can't show, larger than it keeps, or linked from outside the file.
+	 * can't show, larger than it keeps, an SVG the API refuses with no other
+	 * image of it in the file, or linked from outside the file.
 	 */
 	imagesLeftOut: number;
 	/**
@@ -111,7 +120,10 @@ export async function importPowerPointFile(
  *   line its run, which way the file flips it.
  * - A picture is kept, with the words the file gives for what it shows,
  *   filling its box, a cropped one by being cut to the box's shape about its
- *   middle.
+ *   middle. For a picture on the slide itself, an embedded SVG is kept in
+ *   preference to its PNG, so it stays sharp at any size. If the API refuses
+ *   the SVG as static artwork, the picture keeps its PNG. Pictures inherited
+ *   from a slide layout or master keep the PNG.
  * - A table keeps its cells' words and its columns' widths, its first row
  *   its header, drawn as the deck draws one. A merged cell's words are in
  *   the first of the cells it spans, and the rest are empty, so no words are
@@ -257,9 +269,14 @@ const hasArea = (frame: Frame | undefined): frame is Frame =>
 /** `value` to a hundredth, as precise as a slide's pixels need be. */
 const hundredths = (value: number) => Math.round(value * 100) / 100;
 
-/** An image in the file: its bytes as a data URL, empty for one linked from outside the file, and the words the file gives for what it shows. */
+/**
+ * An image in the file: its bytes as a data URL, empty for one linked from
+ * outside the file, the SVG it is a PNG of, if the file keeps that too, and
+ * the words the file gives for what it shows.
+ */
 interface ImageInFile {
 	dataUrl: string;
+	svg: SvgInFile | undefined;
 	altText: string;
 }
 
@@ -268,11 +285,24 @@ type Piece =
 	| { kind: "box"; box: Node }
 	| { kind: "image"; attributes: NewBoxAttributes; image: ImageInFile };
 
-/** What the file says of a shape that the library doesn't: the placeholder it is, if one, the words it gives for what an image shows, and whether it only decorates the slide. */
+/**
+ * What the file says of a shape that the library doesn't: the placeholder it
+ * is, if one, the words it gives for what an image shows, whether it only
+ * decorates the slide, and the SVG of a picture inserted as one, which
+ * PowerPoint keeps beside a PNG of it, for apps that draw no SVG, the image
+ * the library reads.
+ */
 interface ShapeInFile {
 	placeholder: string | undefined;
 	altText: string | undefined;
 	decorative: boolean;
+	svg: SvgInFile | undefined;
+}
+
+/** An SVG in the file: the part that holds it, and its bytes, read when asked for (see `bytesWithinLimitOf`). */
+interface SvgInFile {
+	part: string;
+	read: () => Promise<Uint8Array | undefined>;
 }
 
 /** Placeholders that say where a slide is, or when, rather than what it says. */
@@ -379,7 +409,7 @@ function readElement(
 					stroke: strokeOf(element.borderWidth, element.borderColor, placing),
 					rotation: element.rotate || 0,
 				},
-				image: { dataUrl: element.base64, altText: shape?.altText ?? "" },
+				image: { dataUrl: element.base64, svg: shape?.svg, altText: shape?.altText ?? "" },
 			};
 		default:
 			return "left out";
@@ -937,27 +967,54 @@ const plain = (inline: Node): Node =>
 /**
  * Keeps an image of the file's with `keepImage`, once however many slides
  * show it, answering its address, or `undefined` for one the deck doesn't
- * keep (`keepableImage`), or one linked from outside the file. Fails with
+ * keep (`keepableImage`), an SVG the API refuses (`isRefusedSvg`), or one
+ * linked from outside the file. When the slide picture supplies an SVG it
+ * takes precedence over the picture's data URL. Fails with
  * `ImageNotKept` when one the deck would keep couldn't be.
  */
 function imageKeeper(keepImage: KeepImage): (image: ImageInFile) => Promise<string | undefined> {
-	const kept = new Map<string, Promise<string | undefined>>();
-	const keep = async (dataUrl: string) => {
-		const bytes = bytesOf(dataUrl);
-		const keepable = bytes && keepableImage(bytes);
-		if (!keepable) return undefined;
+	const keptSvgs = new Map<string, Promise<string | undefined>>();
+	const keptImages = new Map<string, Promise<string | undefined>>();
+	const keepUnlessRefused = async (image: KeepableImage | undefined) => {
+		if (!image) return undefined;
 		try {
-			return await keepImage(keepable);
+			return await keepImage(image);
 		} catch (failure) {
+			if (isRefusedSvg(image, failure)) return undefined;
 			throw new ImageNotKept(failure);
 		}
 	};
-	return ({ dataUrl }) => {
-		const keeping = kept.get(dataUrl) ?? keep(dataUrl);
-		kept.set(dataUrl, keeping);
-		return keeping;
+	const keepSvg = async ({ read }: SvgInFile) => {
+		const bytes = await read();
+		const image = bytes && keepableImage(bytes, "slides");
+		return image?.type === SVG_TYPE ? keepUnlessRefused(image) : undefined;
+	};
+	const keepDataUrl = (dataUrl: string) => {
+		const bytes = bytesOf(dataUrl);
+		return keepUnlessRefused(bytes && keepableImage(bytes, "slides"));
+	};
+	return async ({ dataUrl, svg }) => {
+		const keptSvg = svg && (await once(keptSvgs, svg.part, () => keepSvg(svg)));
+		return keptSvg ?? once(keptImages, dataUrl, () => keepDataUrl(dataUrl));
 	};
 }
+
+/** What `make` answers for `key`, made the first time it is asked for and kept in `made`. */
+function once<Value>(made: Map<string, Value>, key: string, make: () => Value): Value {
+	const value = made.get(key) ?? make();
+	made.set(key, value);
+	return value;
+}
+
+/**
+ * Reports whether the API refused `image` as an SVG it can't keep as static
+ * artwork. The failure's tag is enough to tell: the importer reads each
+ * image's type from its own bytes and sends it to a deck, so the only reason
+ * the API gives `FileImageNotOfType` for an SVG is that it can't keep it as
+ * static artwork.
+ */
+const isRefusedSvg = (image: KeepableImage, failure: unknown) =>
+	image.type === SVG_TYPE && isApiFailure(failure) && failure.error?._tag === "FileImageNotOfType";
 
 /**
  * The longest a data URL of an image a deck keeps can be: its bytes, at most
@@ -989,7 +1046,8 @@ function bytesOf(dataUrl: string): Uint8Array | undefined {
 /*
  * Reading what the library leaves out of the file's slides: which slides the
  * file hides, which shapes are placeholders, and of what, the words an image
- * is given, and which shapes are marked as decorative.
+ * is given, which shapes are marked as decorative, and the SVGs of pictures
+ * inserted as SVG.
  */
 
 const PRESENTATION_NAMESPACE = "http://schemas.openxmlformats.org/presentationml/2006/main";
@@ -997,6 +1055,9 @@ const RELATIONSHIP_NAMESPACE =
 	"http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const SLIDE_RELATIONSHIP = `${RELATIONSHIP_NAMESPACE}/slide`;
 const DECORATIVE_NAMESPACE = "http://schemas.microsoft.com/office/drawing/2017/decorative";
+const SVG_NAMESPACE = "http://schemas.microsoft.com/office/drawing/2016/SVG/main";
+
+const PRESENTATION_PART = "ppt/presentation.xml";
 
 /** A slide of the file, as the library reads it, with what the file says of it that the library doesn't. */
 interface SlideWithFacts {
@@ -1036,61 +1097,28 @@ async function withFactsOfSlides(
  * one.
  */
 async function slideFactsIn(file: ArrayBuffer): Promise<SlideFacts[]> {
-	const { default: JSZip } = await import("jszip");
-	const zip = await JSZip.loadAsync(file);
-	const read = async (path: string) =>
-		new DOMParser().parseFromString(
-			(await zip.file(path)?.async("string")) ?? "",
-			"application/xml",
-		);
-	const relationships = await read("ppt/_rels/presentation.xml.rels");
-	const targets = new Map(
-		[...relationships.getElementsByTagName("Relationship")]
-			.filter(
-				(relationship) =>
-					relationship.getAttribute("Type") === SLIDE_RELATIONSHIP &&
-					relationship.getAttribute("TargetMode") !== "External",
-			)
-			.map((relationship) => [
-				relationship.getAttribute("Id"),
-				relationship.getAttribute("Target"),
-			]),
-	);
-	const [slideList] = (await read("ppt/presentation.xml")).getElementsByTagNameNS(
+	const { default: Zip } = await import("jszip");
+	const zip = await Zip.loadAsync(file);
+	const targets = await relationshipsOf(zip, PRESENTATION_PART, SLIDE_RELATIONSHIP);
+	const [slideList] = (await xmlIn(zip, PRESENTATION_PART)).getElementsByTagNameNS(
 		PRESENTATION_NAMESPACE,
 		"sldIdLst",
 	);
 	const slideIds = [...(slideList?.getElementsByTagNameNS(PRESENTATION_NAMESPACE, "sldId") ?? [])];
 	return await Promise.all(
-		slideIds.map(async (slideId) => {
-			const target = targets.get(slideId.getAttributeNS(RELATIONSHIP_NAMESPACE, "id"));
-			const slide = target ? (await read(partAt(target))).documentElement : undefined;
-			if (slide?.namespaceURI !== PRESENTATION_NAMESPACE || slide.localName !== "sld") {
-				throw new Error(`The file's slide ${target ?? "with no part"} can't be read`);
+		slideIds.map(async (slideId, index) => {
+			const part = targets.get(slideId.getAttributeNS(RELATIONSHIP_NAMESPACE, "id") ?? "");
+			const slide = part ? (await xmlIn(zip, part)).documentElement : undefined;
+			if (!part || slide?.namespaceURI !== PRESENTATION_NAMESPACE || slide.localName !== "sld") {
+				throw new Error(`The file's slide ${part ?? "with no part"} can't be read`);
 			}
 			return {
 				// A slide the file says nothing of showing is shown.
 				hidden: xmlBooleanIn(slide.getAttribute("show")) === false,
-				shapes: shapesIn(slide),
+				shapes: index < MAX_IMPORTED_SLIDES ? await shapesIn(zip, part, slide) : new Map(),
 			};
 		}),
 	);
-}
-
-/**
- * The part a target of the presentation's relationships names, as the
- * library finds it: from the package's root, or from `ppt/`, with each `.`
- * and `..` in it followed.
- */
-function partAt(target: string): string {
-	const path = target.replaceAll("\\", "/");
-	const parts = path.startsWith("/") ? [] : ["ppt"];
-	for (const segment of path.split("/")) {
-		if (segment === "" || segment === ".") continue;
-		if (segment === "..") parts.pop();
-		else parts.push(segment);
-	}
-	return parts.join("/");
 }
 
 /** What `value`, an XML Schema boolean, says, its spaces aside: `undefined` for none, or anything else. */
@@ -1107,13 +1135,26 @@ function xmlBooleanIn(value: string | null): boolean | undefined {
 	}
 }
 
-function shapesIn(slide: Element): Map<string, ShapeInFile> {
+async function shapesIn(
+	zip: JSZip,
+	part: string,
+	slide: Element,
+): Promise<Map<string, ShapeInFile>> {
+	const parts = slide.getElementsByTagNameNS(SVG_NAMESPACE, "svgBlip").length
+		? await relationshipsOf(zip, part)
+		: undefined;
+	const svgIn = (relationship: string) => {
+		const part = parts?.get(relationship);
+		const file = part === undefined ? null : zip.file(part);
+		return file ? { part: file.name, read: () => bytesWithinLimitOf(file) } : undefined;
+	};
 	return new Map(
 		[...slide.getElementsByTagNameNS(PRESENTATION_NAMESPACE, "cNvPr")].map((properties) => {
 			const placeholder = properties.parentElement?.getElementsByTagNameNS(
 				PRESENTATION_NAMESPACE,
 				"ph",
 			)[0];
+			const svg = svgImageOf(properties)?.getAttributeNS(RELATIONSHIP_NAMESPACE, "embed");
 			return [
 				properties.getAttribute("id") ?? "",
 				{
@@ -1121,6 +1162,7 @@ function shapesIn(slide: Element): Map<string, ShapeInFile> {
 					placeholder: placeholder && (placeholder.getAttribute("type") ?? "obj"),
 					altText: properties.getAttribute("descr") ?? undefined,
 					decorative: isMarkedDecorative(properties),
+					svg: svg ? svgIn(svg) : undefined,
 				},
 			];
 		}),
@@ -1132,3 +1174,100 @@ const isMarkedDecorative = (properties: Element) =>
 	[...properties.getElementsByTagNameNS(DECORATIVE_NAMESPACE, "decorative")].some(
 		(mark) => xmlBooleanIn(mark.getAttribute("val")) === true,
 	);
+
+/**
+ * The SVG of the picture whose `properties` these are (`svgBlip`), among the
+ * extensions of the image it shows, if it is a picture inserted as SVG. A
+ * group's are its pictures', so a group has none.
+ */
+function svgImageOf(properties: Element): Element | undefined {
+	const picture = properties.parentElement?.parentElement;
+	if (picture?.namespaceURI !== PRESENTATION_NAMESPACE || picture.localName !== "pic") {
+		return undefined;
+	}
+	return picture.getElementsByTagNameNS(SVG_NAMESPACE, "svgBlip")[0];
+}
+
+/** The part of `zip` named `name`, read as XML: an empty document for a part it doesn't have. */
+async function xmlIn(zip: JSZip, name: string): Promise<Document> {
+	const xml = (await zip.file(name)?.async("string")) ?? "";
+	return new DOMParser().parseFromString(xml, "application/xml");
+}
+
+/**
+ * The parts the part named `name` relates to, by each relationship's id,
+ * none outside the file, such as a picture linked from the web.
+ */
+async function relationshipsOf(
+	zip: JSZip,
+	name: string,
+	type?: string,
+): Promise<Map<string, string>> {
+	const folder = name.slice(0, name.lastIndexOf("/") + 1);
+	const relationships = await xmlIn(zip, `${folder}_rels/${name.slice(folder.length)}.rels`);
+	return new Map(
+		[...relationships.getElementsByTagName("Relationship")]
+			.filter(
+				(relationship) =>
+					relationship.getAttribute("TargetMode") !== "External" &&
+					(type === undefined || relationship.getAttribute("Type") === type),
+			)
+			.map((relationship) => [
+				relationship.getAttribute("Id") ?? "",
+				partNamed(relationship.getAttribute("Target") ?? "", folder),
+			]),
+	);
+}
+
+/** The part `target`, a relationship's target, names: from the package's root, or from `folder`. */
+function partNamed(target: string, folder: string): string {
+	const path = target.replaceAll("\\", "/");
+	const segments = path.startsWith("/") ? [] : folder.split("/").filter(Boolean);
+	for (const segment of path.split("/")) {
+		if (segment === "..") segments.pop();
+		else if (segment !== "." && segment !== "") segments.push(segment);
+	}
+	return segments.join("/");
+}
+
+/**
+ * A part of the file, read a piece at a time. JSZip documents this, but its
+ * types leave it out.
+ */
+interface StreamedPart {
+	internalStream(type: "uint8array"): JSZip.JSZipStreamHelper<Uint8Array>;
+}
+
+/**
+ * The bytes of `file`, or `undefined` for a file that can't be read, or one
+ * larger than an image a deck keeps (`MAX_FILE_IMAGE_BYTES`), which is read no
+ * further once it is.
+ */
+function bytesWithinLimitOf(file: JSZip.JSZipObject): Promise<Uint8Array | undefined> {
+	return new Promise((resolve) => {
+		const pieces: Uint8Array[] = [];
+		let size = 0;
+		const stream = (file as JSZip.JSZipObject & StreamedPart).internalStream("uint8array");
+		stream
+			.on("data", (piece) => {
+				size += piece.byteLength;
+				if (size <= MAX_FILE_IMAGE_BYTES) {
+					pieces.push(piece);
+					return;
+				}
+				stream.pause();
+				resolve(undefined);
+			})
+			.on("error", () => resolve(undefined))
+			.on("end", () => {
+				const bytes = new Uint8Array(size);
+				let at = 0;
+				for (const piece of pieces) {
+					bytes.set(piece, at);
+					at += piece.byteLength;
+				}
+				resolve(bytes);
+			})
+			.resume();
+	});
+}

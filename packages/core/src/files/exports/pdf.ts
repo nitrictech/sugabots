@@ -1,4 +1,5 @@
-import type { FileImageType, WrittenFile } from "@sugabots/contracts";
+import { type FileImageType, SVG_TYPE, type WrittenFile } from "@sugabots/contracts";
+import type { SlidePictureExportFailed } from "@sugabots/contracts/errors/files";
 import type { FileImageIds } from "@sugabots/contracts/http";
 import { liveDocumentKind } from "@sugabots/contracts/live-document-text";
 import { backgroundOf, presentedDeckOf } from "@sugabots/contracts/live-slides";
@@ -17,9 +18,10 @@ import {
 	typesetterOn,
 	widthOfSpaces,
 } from "./pdf-fonts.ts";
-import { NATIVE_PDF_IMAGE_TYPES } from "./render-input.ts";
+import { NATIVE_PDF_IMAGE_TYPES, SLIDE_PDF_IMAGE_TYPES } from "./render-input.ts";
 import { BACKGROUND, isTurned, outlineInsetOf, ownImagesIn, paintOf } from "./slide-design.ts";
 import { arrangedSlide, type Box, type Measure, type Pen, type Size } from "./slide-layout.ts";
+import { svgImagesIn } from "./svg-images.ts";
 
 /**
  * Exports the current live content as a PDF titled after the file.
@@ -41,8 +43,9 @@ import { arrangedSlide, type Box, type Measure, type Pen, type Size } from "./sl
  * deck keeps is drawn upright, as its EXIF orientation says, filling its box
  * when it is alone in a box of the image role (`imageFitOf`), when it is a PNG
  * or a JPEG PDFKit can read and hold, within the pixels a deck may have
- * unpacked to draw it (`drawnImagesIn`); any other image is its words in a
- * dashed box, as the app shows an image it doesn't load. Either is on a line
+ * unpacked to draw it (`drawnImagesIn`), or an SVG, drawn as a PNG of it as
+ * sharp as the deck shows it (`svgImagesIn`); any other image is its words in
+ * a dashed box, as the app shows an image it doesn't load. Either is on a line
  * of its own, between the words around it, where the app sets it in the line
  * beside them (`piecesOfTextblock`). Speaker notes are left out.
  *
@@ -62,7 +65,7 @@ export const pdfFileOf = <E, R>(
 		image: FileImageIds,
 		kinds?: ReadonlySet<FileImageType>,
 	) => Effect.Effect<FileDownloads.Image | undefined, E, R>,
-): Effect.Effect<Uint8Array, E, R> =>
+): Effect.Effect<Uint8Array, E | SlidePictureExportFailed, R> =>
 	Effect.gen(function* () {
 		const kind = liveDocumentKind(content);
 		const drawn = kind === "slides" ? presentedDeckOf(content) : content;
@@ -70,7 +73,7 @@ export const pdfFileOf = <E, R>(
 		const own = ownImagesIn(drawn, { fileId: file.id });
 		const found = yield* Effect.forEach(own, ([address, ids]) =>
 			Effect.map(
-				imageOf(ids, kind === "slides" ? NATIVE_PDF_IMAGE_TYPES : undefined),
+				imageOf(ids, kind === "slides" ? SLIDE_PDF_IMAGE_TYPES : undefined),
 				(image) => [address, image] as const,
 			),
 		);
@@ -78,7 +81,8 @@ export const pdfFileOf = <E, R>(
 			found.flatMap(([address, image]) => (image ? [[address, image] as const] : [])),
 		);
 		const createdAt = DateTime.toDateUtc(yield* DateTime.now);
-		return yield* Effect.promise(() => pdfOf(fonts, file.title, drawn, kept, createdAt));
+		const images = kind === "slides" ? yield* withSvgsAsPngs(drawn, kept) : kept;
+		return yield* Effect.promise(() => pdfOf(fonts, file.title, drawn, images, createdAt));
 	});
 
 /**
@@ -91,7 +95,7 @@ async function pdfOf(
 	fonts: Fonts,
 	title: string,
 	content: Node,
-	images: Map<string, FileDownloads.Image>,
+	images: Map<string, PdfImage>,
 	createdAt: Date,
 ): Promise<Uint8Array> {
 	const document = new PDFDocument({
@@ -189,6 +193,28 @@ async function convertDocumentImageFrames(images: Map<string, FileDownloads.Imag
 	}
 }
 
+/** An image as the PDF draws it, and the size it is shown at, when it isn't its pixels': a PNG of an SVG is shown at the SVG's size. */
+type PdfImage = FileDownloads.Image & { shownSize?: Size };
+
+/** Gives PDFKit a PNG for each SVG placed on a slide, with its display size in CSS pixels. */
+function withSvgsAsPngs(
+	deck: Node,
+	images: ReadonlyMap<string, FileDownloads.Image>,
+): Effect.Effect<Map<string, PdfImage>, SlidePictureExportFailed> {
+	return Effect.map(
+		svgImagesIn(deck, images),
+		(svgs) =>
+			new Map(
+				[...images].flatMap(([address, image]): [string, PdfImage][] => {
+					if (image.contentType !== SVG_TYPE) return [[address, image]];
+					const svg = svgs.get(address);
+					if (!svg) return [];
+					return [[address, { contentType: "image/png", bytes: svg.png, shownSize: svg.size }]];
+				}),
+			),
+	);
+}
+
 /** The most pixels any image may have to be drawn: more than any camera's photo, which only a damaged or made-up header says. */
 const MOST_PIXELS = 200_000_000;
 
@@ -236,7 +262,7 @@ interface DrawnImages {
  */
 function drawnImagesIn(
 	document: PDFKit.PDFDocument,
-	images: ReadonlyMap<string, FileDownloads.Image>,
+	images: ReadonlyMap<string, PdfImage>,
 ): DrawnImages {
 	const decided = new Map<string, OpenedImage | undefined>();
 	let pngPixelsLeft = MOST_PNG_PIXELS_PER_FILE;
@@ -261,6 +287,8 @@ function drawnImagesIn(
 		sizeAt(address) {
 			const image = at(address);
 			if (!image) return undefined;
+			const shown = images.get(address)?.shownSize;
+			if (shown) return shown;
 			const sideways = (image.orientation ?? 1) > 4;
 			return sideways
 				? { width: image.height, height: image.width }
