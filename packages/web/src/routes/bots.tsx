@@ -35,6 +35,7 @@ import { useBotRouteOwner } from "./owner.ts";
 import {
 	type ChatSearch,
 	decodeRouteId,
+	oldRunAddress,
 	redirectRunPageAddress,
 	validateChatSearch,
 	validateFileSearch,
@@ -239,7 +240,7 @@ export const chatByIdRoute = createRoute({
 	params: { parse: ({ chat }) => ({ chat: decodeRouteId(chat) }) },
 	validateSearch: (search: Record<string, unknown>) => validateChatSearch(search),
 	beforeLoad: async ({ context: { queries }, params, search, location }) => {
-		redirectRunPageAddress({ location });
+		await redirectRunPageAddress({ location, context: { queries }, params });
 		let chat: ChatDetails["chat"];
 		try {
 			chat = (await queries.fetchQuery({ ...chatQuery(params.chat), staleTime: 0 })).chat;
@@ -251,20 +252,19 @@ export const chatByIdRoute = createRoute({
 						: "Couldn't load this chat",
 			};
 		}
-		const chatId = chat.kind === "run" ? chat.rootChatId : chat.id;
 		const workspaces = await queries.ensureQueryData(workspacesQuery);
 		const workspace = workspaces.find((one) => one.slug === params.workspace);
-		if (!workspace || workspace.id !== chat.workspaceId || !chatId)
-			return { title: "Chat not found" };
+		if (!workspace || workspace.id !== chat.workspaceId) return { title: "Chat not found" };
 		const [projects, bots] = await Promise.all([
 			queries.ensureQueryData(projectsQuery(workspace.id)),
 			queries.ensureQueryData(botsQuery(workspace.id)),
 		]);
 		const project = projects.find((one) => one.id === chat.projectId);
 		const bot = bots.find((one) => one.id === chat.botId);
-		const focus = chat.kind === "run" ? { ...search, runChat: chat.id } : search;
-		if (project) throw redirect({ ...chatLink({ project, chatId }), search: focus, replace: true });
-		if (bot) throw redirect({ ...chatLink({ bot, chatId }), search: focus, replace: true });
+		// A run's chat opens as a chat, as any other does.
+		const chatId = chat.id;
+		if (project) throw redirect({ ...chatLink({ project, chatId }), search, replace: true });
+		if (bot) throw redirect({ ...chatLink({ bot, chatId }), search, replace: true });
 		return { title: "Chat not found" };
 	},
 	errorComponent: function ChatLookupFailure({ error }) {
@@ -288,11 +288,15 @@ export const legacyNotificationChatRoute = createRoute({
 	getParentRoute: () => shellRoute,
 	path: "/activity/$place/$chat",
 	beforeLoad: ({ params: { workspace, chat }, location }) => {
-		const search: Record<string, unknown> = location.search;
+		const { threadPage, ...search } = location.search as Record<string, unknown>;
+		const run = oldRunAddress({ nestedChatPage: threadPage });
 		throw redirect({
 			to: "/$workspace/chats/$chat",
 			params: { workspace, chat },
-			search: validateChatSearch({ ...search, runChat: search.threadPage }),
+			search: {
+				...validateChatSearch(search),
+				...(run && run.chatId !== chat ? { nestedChatPage: run.chatId } : {}),
+			},
 			replace: true,
 		});
 	},

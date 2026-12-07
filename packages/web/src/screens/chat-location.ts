@@ -2,14 +2,15 @@ import type { BotParticipant, ChatDetails } from "@sugabots/contracts";
 import type { ChatLocation } from "@/lib/chats.ts";
 
 /**
- * The lead bot of the project a chat is in, as the chat lists
- * it: the bot itself in one of a bot's chats, which are its default
- * project's. Undefined until the chat lists it.
+ * The bot that normally answers in the chat: the project's lead or the run's bot. Undefined until the chat lists it.
  */
 export function leadOf(
 	place: ChatLocation,
-	details: Pick<ChatDetails, "participants" | "projectBots">,
+	details: Pick<ChatDetails, "participants" | "projectBots" | "automationRun">,
 ): BotParticipant | undefined {
+	if (details.automationRun) {
+		return details.projectBots.find(({ id }) => id === details.automationRun?.botId);
+	}
 	const leadId = "project" in place ? place.project.leadBotId : place.bot.id;
 	return [...details.projectBots, ...details.participants].find(
 		(participant): participant is BotParticipant =>

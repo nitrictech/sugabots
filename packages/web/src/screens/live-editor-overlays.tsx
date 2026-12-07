@@ -103,8 +103,8 @@ export type AskedBot = {
 
 /**
  * Who a member's edit request goes to, for a file made in the chat
- * `chatId`, and where it is posted: in that chat, or for a file made in an
- * automation's run, in the automation's feed. The bot that made the file is
+ * `chatId`, and where it is posted: in that chat, a run's among them, where
+ * the bot answering has the run's own work to go on. The bot that made the file is
  * mentioned while it is one of the project's bots. Otherwise nobody is, and
  * the project's lead bot answers, as the floor has it. `undefined` until the
  * chat is read, or with no bot to answer.
@@ -119,12 +119,13 @@ export function useAskedBot({
 	leadBot: { id: string; name: string } | undefined;
 }) {
 	const { data } = useQuery(chatQuery(chatId));
-	const postedIn = data?.chat.rootChatId;
-	if (!data || !postedIn) return undefined;
+	// A system bot's chat, which belongs to no project's chats, takes no requests.
+	if (!data || data.chat.rootChatId === null) return undefined;
+	const postedIn = { chatId: data.chat.id, rootChatId: data.chat.rootChatId };
 	const maker =
 		madeBy && "botId" in madeBy && data.projectBots.find((bot) => bot.id === madeBy.botId);
-	if (maker) return { id: maker.id, name: maker.name, handle: maker.handle, chatId: postedIn };
-	return leadBot && { id: leadBot.id, name: leadBot.name, handle: undefined, chatId: postedIn };
+	if (maker) return { id: maker.id, name: maker.name, handle: maker.handle, ...postedIn };
+	return leadBot && { id: leadBot.id, name: leadBot.name, handle: undefined, ...postedIn };
 }
 
 /**

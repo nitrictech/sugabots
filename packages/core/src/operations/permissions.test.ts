@@ -813,10 +813,6 @@ const rows: {
 		outcomes: memberInJ,
 	},
 	"chats.markRead": { input: freshChat, outcomes: memberInJ },
-	"chats.markNestedChatRead": {
-		input: async (fixture) => ({ chatId: await fresh.runChat(fixture) }),
-		outcomes: memberInJ,
-	},
 	"events.reportTyping": { input: freshChat, outcomes: memberInJ },
 	"chats.interruptTurn": {
 		input: async (fixture) => {

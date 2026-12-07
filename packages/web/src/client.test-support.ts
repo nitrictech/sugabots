@@ -129,7 +129,6 @@ export const client = {
 			attentionMarks: vi.fn(),
 			approvals: vi.fn(),
 			markRead: vi.fn(),
-			markNestedChatRead: vi.fn(),
 			startInterview: vi.fn(),
 			openAutomationFeed: vi.fn(),
 			startProjectChat: vi.fn(),

@@ -14,7 +14,7 @@ import type { TurnBounds } from "../principal.ts";
  */
 
 import type { RunTriggerKind } from "@sugabots/contracts";
-import { eq, isNotNull, sql } from "drizzle-orm";
+import { eq, isNotNull, type SQLWrapper, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
 import { personalBotCreator } from "../authorization/permissions.ts";
@@ -147,6 +147,11 @@ export const turnFacts = (db: Executor, turnId: string) =>
 		return facts;
 	});
 
+/**
+ * Whether the turn is in a run a webhook or GitHub started. A member's
+ * follow-up in that run's chat counts too: it reads the same untrusted
+ * trigger data as the run's own work, so it keeps the run's safeguards.
+ */
 export function startedFromOutside(facts: TurnFacts) {
 	return facts.run?.startedBy === "webhook" || facts.run?.startedBy === "github";
 }
@@ -222,5 +227,11 @@ export const askerColumns = (answering: Answering) => ({
 	askedByAutomation: sql<boolean>`(select automation from ${turnAsker(answering)})`,
 });
 
-const turnAsker = ({ chatId, botId, triggerMessageId }: Answering) =>
-	sql`turn_asker(${chatId}::uuid, ${triggerMessageId}::uuid, ${botId}::uuid)`;
+/** answersAutomation reports whether a turn on this message is part of an automation's work. */
+export const answersAutomation = (answering: AnsweringValues) =>
+	sql<boolean>`exists (select 1 from ${turnAsker(answering)} where automation)`;
+
+type AnsweringValues = { [Key in keyof Answering]: string | SQLWrapper };
+
+const turnAsker = ({ chatId, botId, triggerMessageId }: AnsweringValues) =>
+	sql`turn_asker((${chatId})::uuid, (${triggerMessageId})::uuid, (${botId})::uuid)`;

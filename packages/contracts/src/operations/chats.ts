@@ -196,16 +196,6 @@ export const chatsContracts = {
 		http: { kind: "offered", method: "POST", path: "/chats/:chatId/read" },
 		botLoop: membersOwn,
 	}),
-	"chats.markNestedChatRead": OperationContract.make("chats.markNestedChatRead", {
-		description:
-			"Record that you have read one automation run, by its own chat, leaving the feed it is listed in unread.",
-		input: aChat,
-		output: Schema.Void,
-		errors: refusals,
-		changes: true,
-		http: { kind: "offered", method: "POST", path: "/nested-chats/:chatId/read" },
-		botLoop: membersOwn,
-	}),
 	"chats.send": OperationContract.make("chats.send", {
 		description:
 			"Post a message in a chat, with files you uploaded to it, quoting the message it replies to. The bots it asks then answer. Sending it again returns it unchanged.",

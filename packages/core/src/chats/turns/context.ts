@@ -102,11 +102,13 @@ export const TRIGGER_DATA_RULE =
 
 /**
  * What a turn in an automation run is told of its trigger message, whose
- * data is untrusted, whatever the turn: the run's bot follows the
- * instructions in it, and a helper answers that bot.
+ * data is untrusted. A follow-up reads the trigger as part of the run's history.
  */
 function inRun(context: TurnContext): string | undefined {
 	if (context.chat.kind !== "run") return undefined;
+	if (!context.askedByAutomation) {
+		return `This chat contains an automation run. Answer the member's message using the run's history. The trigger message records what the automation was asked to do; ${TRIGGER_DATA_RULE}`;
+	}
 	return context.reason === "collaboration"
 		? `This is an automation run. The trigger message holds the automation's snapshotted instructions to the bot that asked you, and its trigger data; ${TRIGGER_DATA_RULE}`
 		: `This is an automation run. Follow the snapshotted automation instructions in the trigger message; ${TRIGGER_DATA_RULE}`;

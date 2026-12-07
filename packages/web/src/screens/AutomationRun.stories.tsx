@@ -50,6 +50,16 @@ export const EndedEarly = meta.story({
 	},
 });
 
+/** NothingToReport records a run that succeeded without saying anything, and says why it posted nothing. */
+export const NothingToReport = meta.story({
+	args: { item: { ...endedEarly, state: "completed" } },
+	play: async ({ canvas }) => {
+		await expect(
+			canvas.getByRole("article", { name: "Overnight outbound: Succeeded" }),
+		).toHaveTextContent("Nothing to report.");
+	},
+});
+
 /** ShowsItsWork draws the work a run's reply did over what it said, opening to its steps. */
 export const ShowsItsWork = meta.story({
 	args: {

@@ -37,7 +37,7 @@ import {
 import { fileNameFromHeading, liveDocumentFromText } from "@sugabots/contracts/live-document-text";
 import type { InputOf } from "@sugabots/contracts/operations";
 import { DECK_STYLES } from "@sugabots/contracts/operations/files";
-import { and, desc, eq, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, type SQL } from "drizzle-orm";
 import { Context, Effect, Layer, Stream } from "effect";
 import { BlobStore } from "../blob-store/blob-store.ts";
 import { BlobDeletions } from "../blob-store/deletions.ts";
@@ -71,7 +71,6 @@ import {
 	member,
 	message,
 	placedChat,
-	projectChat,
 } from "../database/schema.ts";
 import { Ids, isUuid } from "../ids/ids.ts";
 import type { BotPrincipal } from "../principal.ts";
@@ -247,15 +246,16 @@ export const make = Effect.gen(function* () {
 				return shown;
 			const [last] = yield* query((db) =>
 				db
-					.select({ lastEditChatId: projectChat.chatId })
+					.select({ lastEditChatId: placedChat.id })
 					.from(fileEditRequest)
 					.innerJoin(message, eq(message.id, fileEditRequest.messageId))
-					.innerJoin(projectChat, eq(projectChat.chatId, message.chatId))
+					.innerJoin(placedChat, eq(placedChat.id, message.chatId))
 					.where(
 						and(
 							eq(fileEditRequest.fileId, shown.id),
 							eq(message.authorMemberId, viewer.member),
-							eq(projectChat.projectId, reach.project.id),
+							inArray(placedChat.kind, ["project_chat", "run"]),
+							eq(placedChat.projectId, reach.project.id),
 						),
 					)
 					.orderBy(desc(message.createdAt), desc(message.id))

@@ -514,7 +514,7 @@ export const make = Effect.gen(function* () {
 						Database | Transaction
 					> {
 						// Settlement locks the automation run before it locks any turn.
-						const refused = yield* admission.refusal(runsTurn.chat);
+						const refused = yield* admission.refusal({ turnId: runsTurn.turn.value });
 						if (refused === "chatUnavailable") return refusedExecution("The chat is unavailable");
 						if (refused === "automationEnded") {
 							return refusedExecution("The automation run takes no more work");

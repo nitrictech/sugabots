@@ -1,5 +1,4 @@
-import type { ChatStatus, ListedChat, Participant, Run } from "@sugabots/contracts";
-import { useSearch } from "@tanstack/react-router";
+import type { ChatStatus, ListedChat, Participant, Run, RunMark } from "@sugabots/contracts";
 import { cn } from "cn";
 import {
 	Check,
@@ -27,7 +26,6 @@ import {
 import { useSession } from "@/lib/session.ts";
 import { useHideSidebar } from "@/lib/sidebar-hidden.tsx";
 import { outcomeOf, RunStatus } from "@/screens/AutomationRun.tsx";
-import { AutomationTriggerIcon } from "@/screens/AutomationTriggerIcon.tsx";
 import { ParticipantFaces } from "@/screens/ParticipantFaces.tsx";
 import { formatElapsed } from "@/screens/tool-activity.ts";
 import { Button } from "@/ui/button.tsx";
@@ -69,8 +67,6 @@ export function OwnerWork({
 }) {
 	const memberId = useSession().member?.id;
 	const searching = search.trim() !== "";
-	// The run its feed is open at, marked in the list.
-	const runInView = useSearch({ strict: false, select: (params) => params.runChat });
 	// Nothing until the chats are in, rather than No chats yet, or runs the chats would push down.
 	if (work.chatsPending) return <div className="flex min-h-0 flex-1 flex-col" />;
 	const { chats, runs } = work;
@@ -129,8 +125,9 @@ export function OwnerWork({
 							<li key={run.id}>
 								<RunEntry
 									run={run}
+									mark={work.runMarks.get(run.chatId)}
 									owner={owner}
-									selected={run.rootChatId === selectedChatId && run.chatId === runInView}
+									selected={run.chatId === selectedChatId}
 								/>
 							</li>
 						)}
@@ -273,6 +270,7 @@ export function useOwnerWork(owner: ResourceOwner): OwnerWorkList {
 		chatsPending: list.isPending,
 		chatsFailed: list.isError,
 		runs: runs.data ?? [],
+		runMarks: new Map(list.data?.runs.map((mark) => [mark.chatId, mark])),
 		runsPending: runs.isPending,
 		automationFailing,
 	};
@@ -285,6 +283,8 @@ type OwnerWorkList = {
 	chatsPending: boolean;
 	chatsFailed: boolean;
 	runs: Run[];
+	/** How the runs members wrote in stand for the viewer, by the run's chat; see `ProjectChatList.runs`. */
+	runMarks: ReadonlyMap<string, RunMark>;
 	runsPending: boolean;
 	automationFailing: boolean;
 };
@@ -498,41 +498,60 @@ function ResolvedEntry({
 }
 
 /**
- * One run of the automations: how it went and when, and its automation's
- * name. It opens its automation's feed at the run.
+ * One run of the automations, on one line: its automation's name, bold
+ * while its chat holds messages the viewer hasn't read, then when it
+ * finished. A run waiting on the viewer says Needs you in the time's place,
+ * as a chat does; one still going, or one that failed or was cancelled,
+ * says so there; a done run is the usual case, and its section already says
+ * these are runs. It opens the run's chat.
  */
-function RunEntry({ run, owner, selected }: { run: Run; owner: ResourceOwner; selected: boolean }) {
+function RunEntry({
+	run,
+	mark,
+	owner,
+	selected,
+}: {
+	run: Run;
+	mark: RunMark | undefined;
+	owner: ResourceOwner;
+	selected: boolean;
+}) {
 	const hideSidebar = useHideSidebar();
+	const unread = (mark?.unreadMessages ?? 0) > 0;
+	const needsYou = mark !== undefined && (mark.needsApproval || mark.mentionsYou);
+	const outcome = outcomeOf(run.state, run.posted);
+	const done = outcome === "posted" || outcome === "nothingToReport";
 	const at = run.finishedAt ?? run.startedAt ?? run.acceptedAt;
 	return (
 		<OwnerLink
 			owner={owner}
-			to={{ page: "chat", chatId: run.rootChatId, runChat: run.chatId }}
+			to={{ page: "chat", chatId: run.chatId }}
 			aria-current={selected ? "page" : undefined}
 			onDoubleClick={hideSidebar}
 			className={cn(
-				"focus-ring flex min-w-0 flex-col gap-1 rounded-md px-2 py-2 transition-colors",
+				"focus-ring flex min-w-0 items-center justify-between gap-2 rounded-md px-2 py-2 transition-colors",
 				selected ? "bg-row-selected" : "hover:bg-row-hover",
 			)}
 		>
-			<span className="flex min-w-0 items-center gap-1.5 text-subtle-foreground text-xs">
-				<AutomationTriggerIcon
-					kind={run.trigger.kind}
-					aria-hidden
-					size={12}
-					strokeWidth={1.75}
-					className="shrink-0"
-				/>
-				<RunStatus outcome={outcomeOf(run.state, run.posted)} />
-				<span className="flex-1" />
-				<time dateTime={at} className="shrink-0 tabular-nums">
-					{formatListTime(new Date(at), new Date())}
-				</time>
-			</span>
-			<span className="min-w-0 break-words text-soft-foreground text-sm leading-snug">
+			<span
+				className={cn(
+					"min-w-0 truncate text-sm leading-snug",
+					unread ? "font-semibold text-foreground" : "text-soft-foreground",
+				)}
+			>
 				{run.automationName}
 			</span>
-			<span className="text-subtle-foreground text-xs">Automation run</span>
+			{needsYou ? (
+				<span className="flex shrink-0 justify-end">
+					<NeedsYouLabel approval={mark?.needsApproval === true} />
+				</span>
+			) : done ? (
+				<time dateTime={at} className="shrink-0 text-subtle-foreground text-xs tabular-nums">
+					{formatListTime(new Date(at), new Date())}
+				</time>
+			) : (
+				<RunStatus outcome={outcome} className="shrink-0" />
+			)}
 		</OwnerLink>
 	);
 }

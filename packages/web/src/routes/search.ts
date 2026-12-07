@@ -1,6 +1,8 @@
 import { uuidOrStringSchema, uuidSchema } from "@sugabots/contracts/uuid";
+import type { QueryClient } from "@tanstack/react-query";
 import { type ParsedLocation, redirect } from "@tanstack/react-router";
 import { Schema } from "effect";
+import { chatQuery } from "@/lib/chat-query.ts";
 import type { AutomationsView } from "@/screens/AutomationsStage.tsx";
 import type { ChatLogPoint } from "@/screens/chat-log-position.ts";
 import type { Staged } from "@/screens/staged.ts";
@@ -50,8 +52,6 @@ export interface ChatSearch {
 	automations?: string;
 	/** A message to jump to in the chat, such as the mention a notification is about. */
 	message?: string;
-	/** An automation's run to jump to in its feed, by the run's chat, as a notification or the sidebar opens it. */
-	runChat?: string;
 }
 
 export const validateChatSearch = (search: Record<string, unknown>): ChatSearch => {
@@ -59,7 +59,6 @@ export const validateChatSearch = (search: Record<string, unknown>): ChatSearch 
 	const automations = parseAutomationsView(search.automations);
 	return {
 		...idParam(search, "message"),
-		...idParam(search, "runChat"),
 		...(file
 			? { file, ...validateFileSearch(search) }
 			: search.desktop === true
@@ -70,32 +69,42 @@ export const validateChatSearch = (search: Record<string, unknown>): ChatSearch 
 	};
 };
 
-/** Where in the chat its address opens it: at a run, or at a message. */
+/** The message a chat's address opens it at. */
 export const focusOf = (search: ChatSearch): ChatLogPoint | undefined =>
-	search.runChat
-		? { kind: "run", runChatId: search.runChat }
-		: search.message
-			? { kind: "message", messageId: search.message }
-			: undefined;
+	search.message ? { kind: "message", messageId: search.message } : undefined;
 
-export function legacyRunSearch(search: Record<string, unknown>) {
-	const { nestedChatPage, ...rest } = search;
-	if (typeof nestedChatPage !== "string") return;
-	return { ...rest, runChat: decodeRouteId(nestedChatPage) };
+/**
+ * The run an old feed address names, as `?runChat=` or the older
+ * `?nestedChatPage=`, with the rest of its search; or nothing.
+ */
+export function oldRunAddress({ runChat, nestedChatPage, ...search }: Record<string, unknown>) {
+	const chatId = idParam({ chatId: runChat ?? nestedChatPage }, "chatId").chatId;
+	return chatId ? { chatId, search } : undefined;
 }
 
 /**
- * Before a run opened in its feed it opened as a page of its own, named in its
- * feed's address as `?nestedChatPage=`, and emails and push notifications
- * already sent still link that way: such an address goes on, in its place, to
- * the feed with the run named as `?runChat=`.
+ * Sends a feed address naming a run on to the run's own chat, in the same
+ * project or bot. Runs used to open in their feed, and emails and push
+ * notifications already sent still link to them that way.
  */
-export function redirectRunPageAddress({ location }: { location: ParsedLocation }): void {
-	const search = legacyRunSearch(location.search);
-	if (!search) return;
+export async function redirectRunPageAddress({
+	location,
+	context: { queries },
+	params: { chat },
+}: {
+	location: ParsedLocation;
+	context: { queries: QueryClient };
+	params: { chat: string };
+}): Promise<void> {
+	const destination = oldRunAddress(location.search);
+	if (!destination || destination.chatId === chat) return;
+	const details = await queries
+		.ensureQueryData(chatQuery(destination.chatId))
+		.catch(() => undefined);
+	if (details?.chat.kind !== "run" || details.chat.rootChatId !== chat) return;
 	throw redirect({
-		to: location.pathname,
-		search,
+		to: `${location.pathname.replace(/[^/]+\/?$/, "")}${destination.chatId}`,
+		search: destination.search,
 		hash: location.hash,
 		replace: true,
 	});

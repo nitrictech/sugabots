@@ -25,11 +25,10 @@ describe("turn admission", () => {
 			expect(alone.whenBusy).toBe("queue");
 			expect(admission(request({})).joins(request({ reason }))).toBe(false);
 		}
-		const runs = admission(request({ reason: "automation", askerId: null }));
+		// A personal bot's run acts for its creator, whose own messages still never join it.
+		const runs = admission(request({ reason: "automation" }));
 		expect(runs.whenBusy).toBe("queue");
-		expect(admission(request({})).joins(request({ reason: "automation", askerId: null }))).toBe(
-			false,
-		);
+		expect(admission(request({})).joins(request({ reason: "automation" }))).toBe(false);
 	});
 
 	it("joins nothing for a request stored before its asker was", () => {

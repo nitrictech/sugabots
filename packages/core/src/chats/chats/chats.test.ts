@@ -891,7 +891,7 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 		if (!unjoined) throw new Error("Could not create the project");
 
 		await expect(chats.chats(unjoined.id)).rejects.toMatchObject({ _tag: "ResourceHidden" });
-		expect(await chats.chats(projectId)).toEqual({ chats: [], automations: [] });
+		expect(await chats.chats(projectId)).toEqual({ chats: [], automations: [], runs: [] });
 	});
 
 	describe("the interview a new bot starts with its creator", () => {
@@ -1795,6 +1795,69 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 			expect(await unreadForYou()).toBe(0);
 		});
 
+		it("counts a member's message in a run chat until the recipient reads that chat", async () => {
+			const automation = await createAutomation("Daily review", "Review it.");
+			const run = await automation.run();
+			const feed = await automation.openFeed();
+			await asMember(call, administratorId).send({
+				chatId: run.chatId,
+				retryKey: crypto.randomUUID(),
+				message: "@chat-editor can you check this run?",
+			});
+
+			expect(await unreadForYou()).toBe(1);
+			expect((await chats.attentionMarks(workspaceId)).projects[botProjectId]?.unreadMessages).toBe(
+				1,
+			);
+			await chats.markRead(feed.id);
+			expect(await unreadForYou()).toBe(1);
+
+			await chats.markRead(run.chatId);
+			expect(await unreadForYou()).toBe(0);
+			expect(
+				(await chats.attentionMarks(workspaceId)).projects[botProjectId]?.unreadMessages ?? 0,
+			).toBe(0);
+		});
+
+		it("marks a run in the project's list with what its chat holds for the member, as the project's mark counts it", async () => {
+			const automation = await createAutomation("Daily review", "Review it.");
+			const run = await automation.run();
+			const untouched = await automation.run();
+			// A run nobody wrote in stays off the list, whatever its own work says.
+			await botWrites(untouched.chatId, "@chat-editor the deploy needs your sign-off.", 1);
+			await asMember(call, administratorId).send({
+				chatId: run.chatId,
+				retryKey: crypto.randomUUID(),
+				message: "@chat-editor can you check this run?",
+			});
+			const projectUnread = async () =>
+				(await chats.attentionMarks(workspaceId)).projects[botProjectId]?.unreadMessages ?? 0;
+
+			expect((await chats.chats(botProjectId)).runs).toEqual([
+				{ chatId: run.chatId, unreadMessages: 1, needsApproval: false, mentionsYou: true },
+			]);
+			expect(await projectUnread()).toBe(1);
+
+			await chats.markRead(run.chatId);
+			await botWrites(run.chatId, "@chat-editor the run found two failures.", 2);
+
+			expect((await chats.chats(botProjectId)).runs).toEqual([]);
+			expect(await projectUnread()).toBe(0);
+		});
+
+		it("marks a run waiting on a tool call the member may decide, as the project's mark does", async () => {
+			const automation = await createAutomation("Daily review", "Review it.");
+			const run = await automation.run();
+			await askForApproval(run.chatId);
+
+			expect((await chats.chats(botProjectId)).runs).toEqual([
+				expect.objectContaining({ chatId: run.chatId, needsApproval: true }),
+			]);
+			expect((await chats.attentionMarks(workspaceId)).projects[botProjectId]).toMatchObject({
+				needsApproval: true,
+			});
+		});
+
 		it("counts an automation run's result that mentions the member only once it is posted", async () => {
 			const created = await automations.create(
 				{ projectId: botProjectId },
@@ -1845,14 +1908,6 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 			await runPosts(posted, "All green overnight.");
 			const feed = (await chats.chats(botProjectId)).automations[0]?.chat;
 			if (!feed) throw new Error("Expected an automation feed");
-			const linked = await chats.messages(feed.id, { runChat: posted.chatId, limit: 1 });
-			expect(linked.items).toEqual([
-				expect.objectContaining({
-					kind: "message",
-					message: expect.objectContaining({ content: "All green overnight." }),
-				}),
-			]);
-
 			// The result's time is the database's, so the two may come in either order.
 			const items = (await chats.messages(feed.id)).items;
 			expect(items).toHaveLength(2);
@@ -1876,44 +1931,6 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 					},
 				]),
 			);
-		});
-
-		it("makes a run opened while it ran news again once it posts its result", async () => {
-			const created = await automations.create(
-				{ projectId: botProjectId },
-				{ name: "Overnight review", instructions: "Review it.", triggers: [{ kind: "webhook" }] },
-			);
-			const run = await runByHand({
-				projectId: botProjectId,
-				automationId: created.automation.id,
-				requestId: crypto.randomUUID(),
-			});
-			await chats.markNestedChatRead(run.chatId);
-
-			await runPosts(run, "@chat-editor the deploy needs your sign-off.");
-
-			expect(await unreadForYou()).toBe(1);
-		});
-
-		it("reads only the automation run opened, leaving the automation's other runs unread", async () => {
-			const automation = await createAutomation("Overnight review", "Review it.");
-
-			const earlier = await automation.run();
-			const opened = await automation.run();
-			const later = await automation.run();
-			for (const run of [earlier, opened, later]) await runPosts(run, "@chat-editor all green.");
-
-			await chats.markNestedChatRead(opened.chatId);
-
-			expect(await unreadForYou()).toBe(2);
-		});
-
-		it("refuses a chat that is not an automation run", async () => {
-			const current = await aChat();
-
-			await expect(chats.markNestedChatRead(current.id)).rejects.toMatchObject({
-				_tag: "ResourceHidden",
-			});
 		});
 
 		it("counts an automation run read with the automation's feed it is listed in", async () => {

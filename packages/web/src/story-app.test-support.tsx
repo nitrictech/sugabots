@@ -340,14 +340,13 @@ export function appHandlers(data: StoryAppData = {}): RequestHandler[] {
 			}),
 		),
 		http.post(api("/chats/:chatId/read"), () => new HttpResponse(null, { status: 204 })),
-		http.post(api("/nested-chats/:chatId/read"), () => new HttpResponse(null, { status: 204 })),
 		http.get(api("/projects/:projectId/chats"), ({ params }) => {
 			const projectId = String(params.projectId);
 			const project = projects.find((one) => one.id === projectId);
 			const bot = bots.find((one) => one.defaultProjectId === projectId);
 			const chat = project ? storyProjectChatFor(project) : bot ? storyChatFor(bot) : undefined;
 			if (!chat) return new HttpResponse(null, { status: 404 });
-			return HttpResponse.json({ chats: [listedChat(chat)], automations: [] });
+			return HttpResponse.json({ chats: [listedChat(chat)], automations: [], runs: [] });
 		}),
 		http.get(api("/chats/:chatId/messages"), ({ params }) => {
 			const bot = botForChat(String(params.chatId));

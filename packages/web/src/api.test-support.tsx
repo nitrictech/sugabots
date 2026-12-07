@@ -430,7 +430,6 @@ export function apiAnswers({ role = "admin" }: { role?: WorkspaceRole } = {}): v
 	);
 	client.api.chats.approvals.mockReturnValue(Effect.succeed({ waiting: [], answered: [] }));
 	client.api.chats.markRead.mockReturnValue(Effect.succeed(undefined));
-	client.api.chats.markNestedChatRead.mockReturnValue(Effect.succeed(undefined));
 	client.api.events.reportTyping.mockReturnValue(Effect.succeed(undefined));
 	client.api.notifications.reportPresence.mockReturnValue(Effect.succeed(undefined));
 	client.api.notifications.settings.mockReturnValue(
@@ -526,6 +525,7 @@ export function apiAnswers({ role = "admin" }: { role?: WorkspaceRole } = {}): v
 		({ params }: { params: { projectId: string } }) => {
 			const bot = reachable.find((one) => one.defaultProjectId === params.projectId);
 			return Effect.succeed({
+				runs: [],
 				chats: bot ? [listedChat(chatWith(bot))] : [],
 				automations: [],
 			});

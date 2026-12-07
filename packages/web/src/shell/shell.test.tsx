@@ -859,6 +859,7 @@ describe("a project's chats", () => {
 		onWideScreen();
 		client.api.chats.projectChats.mockReturnValue(
 			Effect.succeed({
+				runs: [],
 				chats: [
 					chatIn("0199a3a0-0000-7000-8000-0000000000f1", "Launch"),
 					chatIn("0199a3a0-0000-7000-8000-0000000000f2", "Pricing"),
@@ -894,6 +895,7 @@ describe("a project's chats", () => {
 		client.events.workspace.mockReturnValue(updates.stream);
 		client.api.chats.projectChats.mockReturnValue(
 			Effect.succeed({
+				runs: [],
 				chats: [chatIn("0199a3a0-0000-7000-8000-0000000000f1", "Launch")],
 				automations: [],
 			}),
@@ -930,6 +932,44 @@ describe("a project's chats", () => {
 		);
 
 		await screen.findByText(run.automationName);
+	});
+
+	it("marks a run whose chat waits on the viewer, as the project's mark counts it", async () => {
+		onWideScreen();
+		const at = "2026-09-18T09:00:00.000Z";
+		const run: Run = {
+			id: "0199a3a0-0000-7000-8000-0000000003e5",
+			automationId: "0199a3a0-0000-7000-8000-0000000003e1",
+			workspaceId: workspace.id,
+			botId: "0199a3a0-0000-7000-8000-0000000000b1",
+			chatId: "0199a3a0-0000-7000-8000-0000000003e6",
+			rootChatId: "0199a3a0-0000-7000-8000-0000000003e7",
+			automationName: "Morning pipeline review",
+			instructions: "Review the pipeline.",
+			trigger: { kind: "routine", scheduledAt: at, acceptedAt: at },
+			state: "completed",
+			error: null,
+			posted: true,
+			acceptedAt: at,
+			startedAt: at,
+			finishedAt: at,
+		};
+		client.api.automations.projectRuns.mockReturnValue(
+			Effect.succeed({ items: [run], nextCursor: null }),
+		);
+		client.api.chats.projectChats.mockReturnValue(
+			Effect.succeed({
+				chats: [],
+				automations: [],
+				runs: [{ chatId: run.chatId, unreadMessages: 1, needsApproval: false, mentionsYou: true }],
+			}),
+		);
+		mount(`/suga/projects/${sales.slug}`);
+
+		const row = (await screen.findByText(run.automationName)).closest("a");
+		if (!row) throw new Error("The run is listed without its link");
+		expect(within(row).getByText("Needs you")).toBeTruthy();
+		expect(row.textContent).toContain("to reply");
 	});
 
 	it("starts the first chat of a project with none from its first message, as a bot's page does", async () => {

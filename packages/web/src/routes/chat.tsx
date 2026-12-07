@@ -16,11 +16,7 @@ export const NewChatPage = lazyNamed(() => import("@/screens/NewChatPage.tsx"), 
 
 /** The part of a chat address that selects which page of messages to preload. */
 export const chatLoaderDeps = ({ search }: { search: ChatSearch }) => ({
-	target: search.runChat
-		? { runChat: search.runChat }
-		: search.message
-			? { message: search.message }
-			: undefined,
+	target: search.message ? { message: search.message } : undefined,
 });
 
 /**
@@ -64,7 +60,7 @@ export function RoutedChat({
 
 /**
  * What a chat's address keeps open with it, as its page's props: the
- * run or message jumped to and what is open large, changed through `navigate`.
+ * message jumped to and what is open large, changed through `navigate`.
  */
 function useChatSearchProps(search: ChatSearch, navigate: (change: SearchChange) => void) {
 	const onStagedChange: StagedChange = (staged, how) =>
@@ -73,7 +69,7 @@ function useChatSearchProps(search: ChatSearch, navigate: (change: SearchChange)
 		focus: focusOf(search),
 		onClearFocus: () =>
 			navigate({
-				search: (previous) => ({ ...previous, message: undefined, runChat: undefined }),
+				search: (previous) => ({ ...previous, message: undefined }),
 				replace: true,
 			}),
 		staged: stagedOf(search),

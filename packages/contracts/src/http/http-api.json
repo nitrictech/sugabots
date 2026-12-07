@@ -558,22 +558,6 @@
 				"ResourceHidden": 404
 			}
 		},
-		"chats.markNestedChatRead": {
-			"route": "POST /nested-chats/:chatId/read",
-			"answers": [
-				204
-			],
-			"params": {
-				"chatId": "string"
-			},
-			"query": {},
-			"body": {},
-			"errors": {
-				"ActionForbidden": 403,
-				"BotCannotReach": 403,
-				"ResourceHidden": 404
-			}
-		},
 		"chats.markRead": {
 			"route": "POST /chats/:chatId/read",
 			"answers": [
@@ -602,7 +586,6 @@
 				"cursor": "optional string",
 				"after": "optional string",
 				"message": "optional uuid",
-				"runChat": "optional uuid",
 				"limit": "optional string"
 			},
 			"body": {},

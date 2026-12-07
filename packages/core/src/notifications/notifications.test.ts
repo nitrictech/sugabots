@@ -330,17 +330,27 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 	 * The bot's turn answering `askerId`, finished with `content`. Nobody in
 	 * the project asks, unless a test says who did.
 	 */
+	/** The bot's reply to a message by `askedBy`: a member, or the trigger of the run `run`. */
 	const botReplied = async (
 		chatId: string,
 		content: string,
-		askerId: { id: string } = members.outsider,
+		askedBy: { id: string } | { run: string } = members.outsider,
 	) => {
 		const asked = crypto.randomUUID();
 		await onDatabase((db) =>
 			db.insert(message).values({
 				id: asked,
 				chatId,
-				authorMemberId: askerId.id,
+				...("run" in askedBy
+					? {
+							automationTrigger: {
+								kind: "automation_trigger" as const,
+								runId: askedBy.run,
+								automationName: "Digest",
+								triggerKind: "manual" as const,
+							},
+						}
+					: { authorMemberId: askedBy.id }),
 				status: "complete",
 				parts: [],
 				content: "Can you help?",
@@ -1160,16 +1170,16 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 
 			await emit(runSettled(failedRun), runSettled(finishedRun));
 
-			const { chatId: runChat, rootChatId: feed } = failedRun;
+			const { chatId: runChat } = failedRun;
 			const failure = {
 				title: "Digest failed",
 				body: "The calendar could not be read.",
 				tag: `automation:${runChat}`,
 				path:
 					owner === "project"
-						? `/${workspaceSlug}/projects/${projectSlug}/${feed}?runChat=${runChat}`
-						: `/${workspaceSlug}/chats/${feed}?runChat=${runChat}`,
-				chatId: feed,
+						? `/${workspaceSlug}/projects/${projectSlug}/${runChat}`
+						: `/${workspaceSlug}/chats/${runChat}`,
+				chatId: runChat,
 			};
 			expect(sentTo(members.bob.id)).toEqual([failure]);
 			expect(sentTo(members.ada.id)).toEqual([failure]);
@@ -1252,59 +1262,61 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 			{
 				title: "Scout mentioned you in Digest",
 				body: content,
-				tag: chatNotificationTag(feed),
-				path: `/${workspaceSlug}/chats/${feed}?runChat=${runChat}`,
-				chatId: feed,
+				tag: chatNotificationTag(runChat),
+				path: `/${workspaceSlug}/chats/${runChat}`,
+				chatId: runChat,
 			},
 		]);
 		// Everything is what is said in chats; an automation's feed speaks up only for those it mentions.
 		expect(sentTo(members.cy.id)).toEqual([]);
 	});
 
+	/** The bot's reply to `asker`'s message in `chat` failing, for good. */
+	const replyFailed = async (chat: string, asker: { id: string }) => {
+		const asked = crypto.randomUUID();
+		await onDatabase((db) =>
+			db.insert(message).values({
+				id: asked,
+				chatId: chat,
+				authorMemberId: asker.id,
+				status: "complete",
+				parts: [],
+				content: "Draft the notes",
+			}),
+		);
+		const turnId = crypto.randomUUID();
+		await onDatabase((db) =>
+			db.insert(turn).values({
+				id: turnId,
+				chatId: chat,
+				botId: botId,
+				triggerMessageId: asked,
+				status: "failed",
+				error: userText`The model could not be reached.`,
+				model: "test/model",
+				startedAt: new Date(),
+				...askerColumns({ chatId: chat, botId: botId, triggerMessageId: asked }),
+			}),
+		);
+		return ChatEvent.TurnFailed({
+			chatId: chat,
+			workspaceId,
+			turnId,
+			botId: botId,
+			messageId: crypto.randomUUID(),
+			execution: 1,
+			userMessage: userText`The model is unavailable.`,
+			willRetry: false,
+		});
+	};
+
 	it("tells the member a bot was answering that its reply failed, unless they turned that off", async () => {
 		const chat = await chatWithBot([members.ada.id, members.bob.id]);
-		const failedTurn = async (asker: { id: string }) => {
-			const asked = crypto.randomUUID();
-			await onDatabase((db) =>
-				db.insert(message).values({
-					id: asked,
-					chatId: chat,
-					authorMemberId: asker.id,
-					status: "complete",
-					parts: [],
-					content: "Draft the notes",
-				}),
-			);
-			const turnId = crypto.randomUUID();
-			await onDatabase((db) =>
-				db.insert(turn).values({
-					id: turnId,
-					chatId: chat,
-					botId: botId,
-					triggerMessageId: asked,
-					status: "failed",
-					error: userText`The model could not be reached.`,
-					model: "test/model",
-					startedAt: new Date(),
-					...askerColumns({ chatId: chat, botId: botId, triggerMessageId: asked }),
-				}),
-			);
-			return ChatEvent.TurnFailed({
-				chatId: chat,
-				workspaceId,
-				turnId,
-				botId: botId,
-				messageId: crypto.randomUUID(),
-				execution: 1,
-				userMessage: userText`The model is unavailable.`,
-				willRetry: false,
-			});
-		};
 		await as(members.bob.id, (service) =>
 			service.updatePreferences(preferences({ turnFailures: false })),
 		);
 
-		await emit(await failedTurn(members.ada), await failedTurn(members.bob));
+		await emit(await replyFailed(chat, members.ada), await replyFailed(chat, members.bob));
 
 		expect(sentTo(members.ada.id)).toEqual([
 			expect.objectContaining({
@@ -1313,6 +1325,73 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 			}),
 		]);
 		expect(sentTo(members.bob.id)).toEqual([]);
+	});
+
+	it("tells members in a run's chat what they're asked and answered there, and nobody of the automation's own work", async () => {
+		const { chatId: runChat, rootChatId: feed } = await automationRunElsewhere();
+		const [run] = await onDatabase((db) =>
+			db
+				.select({ id: automationRun.id })
+				.from(automationRun)
+				.where(eq(automationRun.chatId, runChat)),
+		);
+		if (!run) throw new Error("fixture");
+		await chooseLevel(members.cy.id, "all");
+		await onDatabase((db) =>
+			db.insert(chatParticipant).values([
+				{ chatId: runChat, memberId: members.bob.id },
+				{ chatId: feed, memberId: members.ada.id },
+			]),
+		);
+		const question = `@${handleFromName(members.bob.name)} did it read the calendar?`;
+		const asked = memberPosted(runChat, members.ada, question);
+		const answered = await botReplied(runChat, "It read the calendar.", members.ada);
+
+		await emit(asked, answered, await botReplied(runChat, "The digest is ready.", { run: run.id }));
+
+		expect(sentTo(members.bob.id)).toEqual([
+			{
+				title: `${members.ada.name} mentioned you in Digest`,
+				body: question,
+				tag: chatNotificationTag(runChat),
+				path: `/${workspaceSlug}/chats/${runChat}?message=${asked.message.id}`,
+				chatId: runChat,
+			},
+			expect.objectContaining({
+				body: "It read the calendar.",
+				chatId: runChat,
+			}),
+		]);
+		expect(sentTo(members.ada.id)).toEqual([
+			{
+				title: "Scout in Digest",
+				body: "It read the calendar.",
+				tag: chatNotificationTag(runChat),
+				path: `/${workspaceSlug}/chats/${runChat}?message=${answered.messageId}`,
+				chatId: runChat,
+			},
+		]);
+		// Everything, for somebody who chose it, is still only what was said to and by members.
+		expect(sentTo(members.cy.id).map(({ body }) => body)).toEqual([
+			question,
+			"It read the calendar.",
+		]);
+	});
+
+	it("tells a member that a bot's answer to them in a run's chat failed, linking to that chat", async () => {
+		const { chatId: runChat } = await automationRunElsewhere();
+
+		const failed = await replyFailed(runChat, members.ada);
+		await emit(failed);
+
+		expect(sentTo(members.ada.id)).toEqual([
+			expect.objectContaining({
+				title: "Scout couldn't finish its reply",
+				tag: chatNotificationTag(runChat),
+				path: `/${workspaceSlug}/chats/${runChat}?message=${failed.messageId}`,
+				chatId: runChat,
+			}),
+		]);
 	});
 
 	/**

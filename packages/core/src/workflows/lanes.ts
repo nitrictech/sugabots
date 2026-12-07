@@ -53,6 +53,7 @@ export interface Interface {
 	readonly dropWaiting: (
 		subjects: ReadonlyArray<string>,
 		workflows: ReadonlyArray<string>,
+		matches?: (payload: SQLWrapper) => SQL,
 	) => Effect.Effect<void>;
 	/** Repairs lanes a crash left behind. Run periodically, by one process at a time. */
 	readonly reconcile: Effect.Effect<void>;
@@ -163,7 +164,11 @@ export const holdsRequest = (
 	))`;
 
 /** The statement behind `Interface.dropWaiting`. */
-const dropWaitingStatement = (subjects: ReadonlyArray<string>, workflows: ReadonlyArray<string>) =>
+const dropWaitingStatement = (
+	subjects: ReadonlyArray<string>,
+	workflows: ReadonlyArray<string>,
+	matches?: (payload: SQLWrapper) => SQL,
+) =>
 	sql`delete from ${laneRequest}
 		where ${laneRequest.id} in (
 			select waiting.id from ${laneRequest} waiting
@@ -176,6 +181,7 @@ const dropWaitingStatement = (subjects: ReadonlyArray<string>, workflows: Readon
 					workflows.map((name) => sql`${name}`),
 					sql`, `,
 				)})
+				and ${matches?.(sql`waiting.payload`) ?? sql`true`}
 			for update of waiting skip locked
 		)`;
 
@@ -515,10 +521,10 @@ export const make = (workflows: ReadonlyArray<Workflow.Any>) =>
 			}
 		}).pipe(provide);
 
-		const dropWaiting: Interface["dropWaiting"] = (subjects, workflows) =>
+		const dropWaiting: Interface["dropWaiting"] = (subjects, workflows, matches) =>
 			subjects.length === 0
 				? Effect.void
-				: query((db) => db.execute(dropWaitingStatement(subjects, workflows))).pipe(
+				: query((db) => db.execute(dropWaitingStatement(subjects, workflows, matches))).pipe(
 						Effect.asVoid,
 						provide,
 					);

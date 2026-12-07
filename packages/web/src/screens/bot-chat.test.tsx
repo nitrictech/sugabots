@@ -84,6 +84,7 @@ function chatList({ listed }: { listed: boolean }) {
 	return Effect.succeed({
 		chats: listed ? [listedChat(chat)] : [],
 		automations: [],
+		runs: [],
 	});
 }
 

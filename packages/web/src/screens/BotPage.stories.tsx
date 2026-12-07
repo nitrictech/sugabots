@@ -1,6 +1,7 @@
 import {
 	type ListedWrittenFile,
 	type Message,
+	type Run,
 	type StreamEvent,
 	streamEvent,
 } from "@sugabots/contracts";
@@ -551,25 +552,92 @@ export const FailingAutomation = meta.story({
 	},
 });
 
+const failedRunError = "Gmail refused the connection: the token has expired.";
+
 /**
- * A failed run opened from its notification: the automation's feed, scrolled
- * to that run and pointed out, with the composer at its foot as in any chat.
+ * A notification opens the failed run's chat, where a member can ask what
+ * happened: the automation's name over how the run went, what it asked as the
+ * chat's first message, and the bot's failed reply saying why.
  */
 export const RunOpenedFromNotification = meta.story({
 	beforeEach({ msw }) {
-		msw.use(...failingAutomationHandlers());
+		const chatId = failingAutomation.runs[0] as string;
+		const details = storyChatDetails(growthDesk);
+		const at = "2026-09-17T06:00:00.000Z";
+		const run: Run = {
+			id: "0199a3a0-0000-7000-8000-0000000003b5",
+			automationId: failingAutomation.id,
+			workspaceId: details.chat.workspaceId,
+			botId: growthDesk.id,
+			chatId,
+			rootChatId: failingAutomation.feed,
+			automationName: "Overnight outbound",
+			instructions: "Check overnight outbound mail.",
+			trigger: { kind: "routine", scheduledAt: at, acceptedAt: at },
+			state: "failed",
+			error: failedRunError,
+			posted: false,
+			acceptedAt: at,
+			startedAt: at,
+			finishedAt: at,
+		};
+		const asked: Message = {
+			...storyMessage({ id: "b1", chatId, by: growthDesk, text: run.instructions, at }),
+			author: {
+				kind: "automation_trigger",
+				runId: run.id,
+				automationName: run.automationName,
+				triggerKind: "routine",
+			},
+		};
+		const reply: Message = {
+			...storyMessage({
+				id: "b2",
+				chatId,
+				by: growthDesk,
+				text: "I started on the overnight mail but couldn't read it.",
+				at,
+			}),
+			status: "failed",
+			error: failedRunError,
+		};
+		msw.use(
+			http.get(`${API}/chats/${chatId}`, () =>
+				HttpResponse.json({
+					...details,
+					chat: {
+						...details.chat,
+						id: chatId,
+						rootChatId: run.rootChatId,
+						kind: "run",
+						// As a run's chat is stored: the automation's name and when the run began.
+						title: `${run.automationName} - ${at}`,
+					},
+					automationRun: run,
+				}),
+			),
+			http.get(`${API}/chats/${chatId}/messages`, () =>
+				HttpResponse.json({
+					items: [asked, reply].map((message) => ({ kind: "message", message })),
+					nextCursor: null,
+				}),
+			),
+			...appHandlers(),
+		);
 	},
-	render: () => (
-		<StoryApp
-			path={`/${storyWorkspace.slug}/bots/${growthDesk.handle}/chats/${failingAutomation.feed}?runChat=${failingAutomation.runs[0]}`}
-		/>
-	),
+	render: () => <StoryApp path={`/${storyWorkspace.slug}/chats/${failingAutomation.runs[0]}`} />,
 	play: async ({ canvas }) => {
-		const log = await canvas.findByRole("log", { name: "Chat messages" });
-		const [opened] = await within(log).findAllByRole("article", { name: /: Failed$/ });
-		await waitFor(() => expect(opened).toHaveFocus());
 		await expect(
-			canvas.getByLabelText(`Message ${growthDesk.name} about this automation`),
+			await canvas.findByRole("heading", { level: 2, name: "Overnight outbound" }),
+		).toBeVisible();
+		await expect(canvas.queryByText(/Overnight outbound - /)).toBeNull();
+		const log = await canvas.findByRole("log", { name: "Chat messages" });
+		const opening = await within(log).findByRole("article", { name: /^Overnight outbound, / });
+		await expect(within(opening).getByText("Check overnight outbound mail.")).toBeVisible();
+		// Why it failed is said once, under the reply that failed.
+		await expect(within(log).getAllByText(failedRunError)).toHaveLength(1);
+		await expect(
+			await canvas.findByRole("textbox", { name: `Message ${growthDesk.name} about this run` }),
 		).toBeVisible();
 	},
 });
@@ -591,6 +659,7 @@ export const NamedChat = meta.story({
 			http.get(`${API}/projects/${revenue.id}/chats`, () =>
 				HttpResponse.json({
 					automations: [],
+					runs: [],
 					chats: [listedChat(storyProjectChatFor(revenue)), listedChat(pricingChat)],
 				}),
 			),
@@ -649,6 +718,7 @@ export const ChatStatuses = meta.story({
 			http.get(`${API}/projects/${revenue.id}/chats`, () =>
 				HttpResponse.json({
 					automations: [],
+					runs: [],
 					chats: [
 						{
 							...listedChat(titled("Deploy the pricing page", "e1")),

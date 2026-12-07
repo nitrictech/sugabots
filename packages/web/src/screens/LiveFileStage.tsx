@@ -195,14 +195,12 @@ export function LiveFileStageView({
 	}, []);
 	const [compactChatOpen, setCompactChatOpen] = useState(false);
 	const chatOpen = chatFitsBeside || compactChatOpen;
-	const besideRootId =
-		besideChat && besideChat.projectId === resourceProjectId(owner)
-			? (besideChat.rootChatId ?? undefined)
-			: undefined;
+	const besideChatId =
+		besideChat && besideChat.projectId === resourceProjectId(owner) ? besideChat.id : undefined;
 	const fileDraft = useFileChatDraft(
 		as.id,
 		file.id,
-		file.chatId ?? besideRootId ?? file.lastEditChatId ?? null,
+		file.chatId ?? besideChatId ?? file.lastEditChatId ?? null,
 	);
 	const { draft, setDraft, chatId, chooseChat, startedChatId } = fileDraft;
 	// A message to point out shows the file, with its chat on the message's chat
@@ -235,10 +233,14 @@ export function LiveFileStageView({
 					projectName: ownerName(owner),
 				}
 			: chatBot;
-	// A file made in a chat takes requests only there, or in its automation's feed.
+	// A file made in a chat takes requests only there, also when opened beside
+	// the feed its run posted it to.
 	const canRequestHere =
 		!besideChat ||
-		(besideRootId !== undefined && (file.chatId === null || chatBot?.chatId === besideRootId));
+		(besideChatId !== undefined &&
+			(file.chatId === null ||
+				chatBot?.chatId === besideChatId ||
+				chatBot?.rootChatId === besideChatId));
 	const bot =
 		canRequestHere && recipient
 			? {

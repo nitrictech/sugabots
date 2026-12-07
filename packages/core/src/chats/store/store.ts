@@ -21,7 +21,7 @@ import {
 	ReplyTargetNotFound,
 	TooManyReactionEmoji,
 } from "@sugabots/contracts/errors/chats";
-import { and, eq, isNull, lt, ne, sql } from "drizzle-orm";
+import { and, eq, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Context, DateTime, Effect, Layer } from "effect";
 import { query, serviceOperations, transaction, writtenRow } from "../../database/database.ts";
@@ -179,15 +179,6 @@ export interface Interface {
 	 * began. Never moves anyone back.
 	 */
 	readonly markRead: (memberId: string, chatId: string) => Effect.Effect<void>;
-	/**
-	 * Records that `memberId` has read an automation run as a nested chat, by
-	 * its own chat `nestedChatId`: that chat up to when the run began, or up
-	 * to when it ended once it has. The chat it is listed in, and what was
-	 * written in the run's chat since, stay as they were. Tells the run
-	 * chat's watchers when that moved them on. Never moves anyone back, and
-	 * does nothing for any other chat.
-	 */
-	readonly markNestedChatRead: (memberId: string, nestedChatId: string) => Effect.Effect<void>;
 	/**
 	 * Adds the member's reaction to a finished message, and announces what the
 	 * message has now. A reaction already there changes nothing and is not
@@ -793,18 +784,25 @@ export const make = Effect.gen(function* () {
 								.select({ at: sql`min(${writing.createdAt})` })
 								.from(writing)
 								.where(and(eq(writing.chatId, chatId), eq(writing.status, "writing")));
-							// An automation's feed lists its runs among its messages, so reading it reads
-							// them too: through when the newest ended, or began while it still runs.
+							// A run's outcome has its own time, both in its chat and where
+							// its feed lists it.
+							const runAt = sql`coalesce(${automationRun.finishedAt}, ${automationRun.acceptedAt})`;
 							const newestRun = db
-								.select({
-									at: sql`max(coalesce(${automationRun.finishedAt}, ${automationRun.acceptedAt}))`,
-								})
+								.select({ at: sql`max(${runAt})` })
 								.from(automationRun)
 								.innerJoin(
 									automationFeed,
 									eq(automationFeed.automationId, automationRun.automationId),
 								)
-								.where(eq(automationFeed.chatId, chatId));
+								.where(
+									or(
+										eq(automationFeed.chatId, chatId),
+										and(
+											eq(automationRun.chatId, chatId),
+											sql`${runAt} < coalesce((${oldestStreaming}), 'infinity')`,
+										),
+									),
+								);
 							return db
 								.select({
 									at: sql<string | null>`greatest(max(${message.createdAt}), (${newestRun}))::text`,
@@ -820,31 +818,6 @@ export const make = Effect.gen(function* () {
 						});
 						if (!newest?.at) return;
 						yield* readThrough(memberId, chatId, newest.at);
-					}),
-				),
-			),
-
-		markNestedChatRead: (memberId, nestedChatId) =>
-			operation(
-				"markNestedChatRead",
-				transaction(
-					Effect.gen(function* () {
-						// Through when a run ended, so one opened while it ran is news
-						// again once it ends. As text, which keeps the microseconds a
-						// `Date` would drop.
-						const [readUpTo] = yield* query((db) =>
-							db
-								.select({
-									at: sql<
-										string | null
-									>`coalesce(${automationRun.finishedAt}, ${automationRun.acceptedAt})::text`,
-								})
-								.from(automationRun)
-								.where(eq(automationRun.chatId, nestedChatId))
-								.limit(1),
-						);
-						if (!readUpTo?.at) return;
-						yield* readThrough(memberId, nestedChatId, readUpTo.at);
 					}),
 				),
 			),

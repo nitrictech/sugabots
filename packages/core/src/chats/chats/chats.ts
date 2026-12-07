@@ -106,8 +106,8 @@ export interface Interface {
 	/**
 	 * Posts the member's message in the chat `canTakePart` is about, with the
 	 * files they uploaded to it, and gives the floor. Posting the same message
-	 * again returns it unchanged. Only a chat members open, a project's chat or
-	 * an automation's feed, takes messages; any other is hidden from this.
+	 * again returns it unchanged. A project's chat, an automation feed or a
+	 * run takes messages.
 	 */
 	readonly post: <P, C>(
 		isMember: IsMember<P>,
@@ -172,16 +172,6 @@ export interface Interface {
 	 * newest finished message. Only a chat members open; any other is hidden.
 	 */
 	readonly markRead: <P, C>(
-		isMember: IsMember<P>,
-		reach: ReachesChat<P, C>,
-	) => Effect.Effect<void, ResourceHidden>;
-	/**
-	 * Records that the member has read one automation run, opened as a page of
-	 * its own, by its own chat, which `reach` is about, leaving the chat it is
-	 * listed in, and what was written in the run's chat since it began,
-	 * unread. Other chats are hidden from this.
-	 */
-	readonly markNestedChatRead: <P, C>(
 		isMember: IsMember<P>,
 		reach: ReachesChat<P, C>,
 	) => Effect.Effect<void, ResourceHidden>;
@@ -281,17 +271,15 @@ export const make = Effect.gen(function* () {
 							kind: file.kind,
 							projectId: file.projectId,
 							createdInChatId: file.createdInChatId,
-							rootChatId: placedChat.rootChatId,
 						})
 						.from(file)
-						.leftJoin(placedChat, eq(placedChat.id, file.createdInChatId))
 						.where(eq(file.id, edit.file.reach.file.value)),
 				);
+				// A file made in a chat, a run's among them, takes requests there alone.
 				if (
 					!source ||
 					source.projectId !== chat.projectId ||
-					(source.createdInChatId !== null &&
-						(source.rootChatId ?? source.createdInChatId) !== chat.id) ||
+					(source.createdInChatId !== null && source.createdInChatId !== chat.id) ||
 					!isEditedLive(source)
 				)
 					return yield* new ResourceHidden({ resource: "file" });
@@ -528,16 +516,6 @@ export const make = Effect.gen(function* () {
 				transaction(
 					Effect.flatMap(reachedChatOfKind(reach, OPENABLE_CHAT_KINDS), (chat) =>
 						chats.markRead(isMember.member, chat.id),
-					),
-				),
-			),
-
-		markNestedChatRead: (isMember, reach) =>
-			operation(
-				"markNestedChatRead",
-				transaction(
-					Effect.flatMap(reachedChatOfKind(reach, ["run"]), (chat) =>
-						chats.markNestedChatRead(isMember.member, chat.id),
 					),
 				),
 			),

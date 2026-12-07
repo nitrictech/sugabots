@@ -2,8 +2,9 @@ export * as AutomationWorkAdmission from "./work-admission.ts";
 
 import { and, eq, isNull, or } from "drizzle-orm";
 import { Effect, Layer } from "effect";
+import { askerOfMessage } from "../../authentication/turn-facts.ts";
 import { query, serviceOperations, Transaction } from "../../database/database.ts";
-import { placedChat, project, workspace } from "../../database/schema.ts";
+import { placedChat, project, turn, workspace } from "../../database/schema.ts";
 import { processLayer } from "../../tiers.ts";
 import { WorkAdmission } from "../turns/turns.ts";
 import { automationAcceptsWork } from "./execution.ts";
@@ -12,19 +13,24 @@ import { automationAcceptsWork } from "./execution.ts";
 export const make = Effect.gen(function* () {
 	const operation = yield* serviceOperations<WorkAdmission.Interface>("AutomationWorkAdmission");
 	return WorkAdmission.Service.of({
-		refusal: (chatId) =>
+		refusal: (work) =>
 			operation(
 				"refusal",
 				Effect.gen(function* () {
 					yield* Transaction;
+					const chatId = "turnId" in work ? yield* chatOfTurn(work.turnId) : work.chatId;
+					if (chatId === undefined) return "chatUnavailable" as const;
 					const [placed] = yield* query((db) =>
 						db
-							.select({ workspaceId: placedChat.workspaceId })
+							.select({ workspaceId: placedChat.workspaceId, kind: placedChat.kind })
 							.from(placedChat)
 							.where(eq(placedChat.id, chatId)),
 					);
 					if (!placed) return "chatUnavailable" as const;
-					const acceptsAutomationWork = yield* automationAcceptsWork(chatId);
+					const acceptsAutomationWork =
+						placed.kind !== "run" ||
+						(yield* isMemberReply(work)) ||
+						(yield* automationAcceptsWork(chatId));
 					const [open] = yield* query((db) =>
 						db
 							.select({ id: workspace.id })
@@ -51,5 +57,29 @@ export const make = Effect.gen(function* () {
 			),
 	});
 });
+
+const chatOfTurn = (turnId: string) =>
+	query((db) =>
+		Effect.map(
+			db.select({ chatId: turn.chatId }).from(turn).where(eq(turn.id, turnId)),
+			([row]) => row?.chatId,
+		),
+	);
+
+const isMemberReply = (work: WorkAdmission.TurnWork) =>
+	query((db) =>
+		"turnId" in work
+			? Effect.map(
+					db
+						.select({ asker: turn.askerId, automation: turn.askedByAutomation })
+						.from(turn)
+						.where(eq(turn.id, work.turnId)),
+					([row]) => row?.asker != null && !row.automation,
+				)
+			: Effect.map(
+					askerOfMessage(db, work),
+					({ askerId, automation }) => askerId !== null && !automation,
+				),
+	);
 
 export const layer = processLayer(Layer.effect(WorkAdmission.Service, make));

@@ -568,7 +568,7 @@ export type NotificationCause =
 			readonly messageId: string;
 			readonly userMessage: UserText;
 	  }
-	| { readonly kind: "run"; readonly chatId: string; readonly rootChatId: string };
+	| { readonly kind: "run"; readonly chatId: string };
 
 type PendingNotification = typeof pendingNotification.$inferSelect;
 
@@ -630,7 +630,7 @@ function causeOf(event: NotifyingEvent): NotificationCause {
 				userMessage: event.userMessage,
 			};
 		case "RunSettled":
-			return { kind: "run", chatId: event.chatId, rootChatId: event.rootChatId };
+			return { kind: "run", chatId: event.chatId };
 	}
 }
 

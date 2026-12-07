@@ -1,6 +1,7 @@
 import { COMPUTER_OPENSANDBOX_DEFAULT_SIZE, type RunState } from "@sugabots/contracts";
 import { Effect, Layer, Redacted } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { seedMessage } from "../authentication/seed.test-support.ts";
 import { askerColumns } from "../authentication/turn-facts.ts";
 import { anAutomationAdmin } from "../chats/automations/testing.ts";
 import { seedChat } from "../chats/seed.test-support.ts";
@@ -71,19 +72,27 @@ describe.skipIf(!env.DATABASE_URL)("what may be cleared from a computer, against
 		return clearing.cleared;
 	};
 
-	async function aTurn(chatId: string, startedAt: Date, status: TurnStatus = "done") {
-		const [trigger] = await onDatabase((db) =>
-			db
-				.insert(message)
-				.values({
-					chatId,
-					authorMemberId: memberId,
-					status: "complete",
-					parts: [],
-					content: "Go.",
-				})
-				.returning(),
-		);
+	/** A turn on `triggerMessageId`, or on a member's message it posts first. */
+	async function aTurn(
+		chatId: string,
+		startedAt: Date,
+		status: TurnStatus = "done",
+		triggerMessageId?: string,
+	) {
+		const [trigger] = triggerMessageId
+			? [{ id: triggerMessageId }]
+			: await onDatabase((db) =>
+					db
+						.insert(message)
+						.values({
+							chatId,
+							authorMemberId: memberId,
+							status: "complete",
+							parts: [],
+							content: "Go.",
+						})
+						.returning(),
+				);
 		if (!trigger) throw new Error("Could not create a turn's trigger");
 		const [taken] = await onDatabase((db) =>
 			db
@@ -138,6 +147,7 @@ describe.skipIf(!env.DATABASE_URL)("what may be cleared from a computer, against
 		);
 		if (!defined) throw new Error("Could not create an automation run");
 		const requestId = crypto.randomUUID();
+		const runId = crypto.randomUUID();
 		const ended = state === "completed" || state === "failed" || state === "cancelled";
 		const run = await onDatabase((db) =>
 			seedChat(db, {
@@ -145,6 +155,7 @@ describe.skipIf(!env.DATABASE_URL)("what may be cleared from a computer, against
 				kind: "run",
 				title: "Checks",
 				run: {
+					id: runId,
 					automationId: defined.id,
 					botId,
 					triggerKind: "manual",
@@ -163,28 +174,25 @@ describe.skipIf(!env.DATABASE_URL)("what may be cleared from a computer, against
 				},
 			}),
 		);
-		await aTurn(run.id, startedAt, ended ? "done" : "running");
+		const trigger = await seedMessage(run.id, { run: runId, triggerKind: "manual" });
+		await aTurn(run.id, startedAt, ended ? "done" : "running", trigger);
 		return run.id;
 	}
 
-	it("clears deleted chats' folders, then deleted bots' homes, then ended runs', then bots' caches, then resolved chats', oldest first", async () => {
+	it("clears deleted chats' folders, then deleted bots' homes, then bots' caches, then resolved chats', oldest first", async () => {
 		const deleted = crypto.randomUUID();
 		const deletedBot = crypto.randomUUID();
-		const newerRun = await anAutomationRun("completed", at(30));
-		const olderRun = await anAutomationRun("failed", at(90));
 		const newerResolved = await aChat(true, at(20));
 		const olderResolved = await aChat(true, at(120));
 
 		const order = await clearable({
-			chatIds: [newerResolved, newerRun, olderResolved, deleted, olderRun],
+			chatIds: [newerResolved, olderResolved, deleted],
 			botIds: [botId, deletedBot],
 		});
 
 		expect(order).toEqual([
 			{ chatId: deleted, reason: "chat_deleted" },
 			{ botId: deletedBot, reason: "bot_deleted" },
-			{ chatId: olderRun, reason: "automation_run_ended" },
-			{ chatId: newerRun, reason: "automation_run_ended" },
 			...BOT_CACHES.map((cache) => ({ botId, cache, reason: "bot_cache" })),
 			{ chatId: olderResolved, reason: "chat_resolved" },
 			{ chatId: newerResolved, reason: "chat_resolved" },
@@ -194,9 +202,15 @@ describe.skipIf(!env.DATABASE_URL)("what may be cleared from a computer, against
 	it("leaves the folders of chats that may still be worked in", async () => {
 		const open = await aChat(false, at(600));
 		const running = await anAutomationRun("running", at(600));
+		const ended = await anAutomationRun("failed", at(600));
 		const waitingForApproval = await aChat(true, at(600), "waiting");
+		const repliedTo = await anAutomationRun("completed", at(600));
+		await seedMessage(repliedTo, { member: memberId });
 
-		const order = await clearable({ chatIds: [open, running, waitingForApproval], botIds: [] });
+		const order = await clearable({
+			chatIds: [open, running, ended, waitingForApproval, repliedTo],
+			botIds: [],
+		});
 
 		expect(order).toEqual([]);
 	});

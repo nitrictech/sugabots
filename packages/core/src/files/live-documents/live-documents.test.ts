@@ -32,10 +32,12 @@ import { extractImages, extractText, getDocumentProxy } from "unpdf";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { applyUpdate, Doc, encodeStateAsUpdate, XmlElement, type XmlFragment, XmlText } from "yjs";
 import {
+	seedAutomation,
 	seedBot,
 	seedMember,
 	seedMessage,
 	seedProjectChat,
+	seedRun,
 	seedTurn,
 } from "../../authentication/seed.test-support.ts";
 import { TurnAuthentication } from "../../authentication/turn.ts";
@@ -1561,6 +1563,67 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		expect(await registry.call(member, "chats.get", { ...started, limit: 1 })).toMatchObject({
 			messages: [],
 		});
+	});
+
+	it("takes a request about a file a run made in the run's own chat, not its automation's feed", async () => {
+		const member = await signedIn(editorId);
+		const automationId = await seedAutomation(workspaceId, projectId);
+		const feed = await onDatabase((db) =>
+			seedChat(db, { workspaceId, kind: "automation_feed", automationId, title: "Feed" }),
+		);
+		const ran = await seedRun(workspaceId, automationId, by.botId, "manual", {
+			state: "completed",
+		});
+		const made = await runOnPostgres(
+			Files.seedWrittenFile(
+				{ botId: by.botId, chatId: ran.chat },
+				{ kind: "markdown", title: "Run notes", content: "Ship on Friday." },
+			),
+		);
+		const request = {
+			fileId: made.id,
+			botId: by.botId,
+			message: "Change Friday to Monday",
+			instruction: "Change Friday to Monday",
+		};
+
+		await expect(
+			registry.call(member, "files.requestEdit", {
+				...request,
+				retryKey: randomUUID(),
+				chatId: feed.id,
+			}),
+		).rejects.toMatchObject({ _tag: "ResourceHidden" });
+		expect(
+			await registry.call(member, "files.requestEdit", {
+				...request,
+				retryKey: randomUUID(),
+				chatId: ran.chat,
+			}),
+		).toMatchObject({ chatId: ran.chat, fileEdit: { fileId: made.id } });
+	});
+
+	it("reopens a project file at the run's chat it was last asked about in", async () => {
+		const who = await signedIn(editorId);
+		const automationId = await seedAutomation(workspaceId, projectId);
+		await onDatabase((db) =>
+			seedChat(db, { workspaceId, kind: "automation_feed", automationId, title: "Feed" }),
+		);
+		const ran = await seedRun(workspaceId, automationId, by.botId, "manual", {
+			state: "completed",
+		});
+		const { fileId } = await registry.call(who, "files.create", { projectId, kind: "markdown" });
+
+		await registry.call(who, "files.requestEdit", {
+			fileId,
+			chatId: ran.chat,
+			botId: by.botId,
+			retryKey: randomUUID(),
+			message: "Add the run's findings",
+			instruction: "Add the run's findings",
+		});
+
+		expect(await filesAs(editorId).get(fileId)).toMatchObject({ lastEditChatId: ran.chat });
 	});
 
 	it("commits an edit request with its message and projects its selected bot and instruction", async () => {
