@@ -5,6 +5,7 @@ import {
 } from "@handlewithcare/prosemirror-suggest-changes";
 import { MARKDOWN_FILE_KIND } from "@sugabots/contracts";
 import { liveDocumentExtensions } from "@sugabots/contracts/live-document";
+import { FIRST_BOX_IN_SLIDE, SLIDE_BOX } from "@sugabots/contracts/live-slides";
 import { getSchema } from "@tiptap/core";
 import type { Node } from "@tiptap/pm/model";
 import { EditorState, type Transaction } from "@tiptap/pm/state";
@@ -12,6 +13,7 @@ import { describe, expect, it } from "vitest";
 import { pendingSuggestions, settlingSuggestion } from "./suggestions.ts";
 
 const schema = getSchema(liveDocumentExtensions({ kind: MARKDOWN_FILE_KIND, undo: false }));
+const deckSchema = getSchema(liveDocumentExtensions({ kind: "slides", undo: false }));
 
 const paragraph = (words: string) => schema.node("paragraph", null, [schema.text(words)]);
 const document = (...blocks: Node[]) => schema.node("doc", null, blocks);
@@ -180,6 +182,49 @@ describe("a suggestion, settled by a member", () => {
 			{ id: imageId, adds: "The launch chart" },
 			{ id: tableId, adds: "Milestone Owner Beta Priya" },
 		]);
+	});
+
+	it.each(["adds", "removes"] as const)(
+		"names the picture once when a suggestion %s its slide box",
+		(change) => {
+			const image = deckSchema.node("image", { alt: "Launch logo" });
+			const box = deckSchema.node(
+				SLIDE_BOX,
+				{ role: "image" },
+				deckSchema.node("paragraph", null, image),
+			);
+			const empty = EditorState.create({ schema: deckSchema });
+			const at = FIRST_BOX_IN_SLIDE;
+			const editing = suggesting(
+				change === "adds" ? empty.doc : empty.tr.insert(at, box).doc,
+				"Kim",
+			);
+
+			editing.suggest((transaction) =>
+				change === "adds" ? transaction.insert(at, box) : transaction.delete(at, at + box.nodeSize),
+			);
+
+			expect(pendingSuggestions(editing.doc)).toMatchObject([{ [change]: "Launch logo" }]);
+		},
+	);
+
+	it("lists an added list item's words once", () => {
+		const item = (words: string) => schema.node("listItem", null, paragraph(words));
+		const list = schema.node("bulletList", null, item("One"));
+		const editing = suggesting(document(list), "Kim");
+		editing.suggest((change) => change.insert(list.nodeSize - 1, item("Two")));
+
+		expect(pendingSuggestions(editing.doc)).toMatchObject([{ adds: "Two" }]);
+	});
+
+	it("names the picture once when a suggestion adds its paragraph to a document", () => {
+		const editing = plan();
+		const image = schema.node("image", { alt: "Launch logo" });
+		editing.suggest((change) =>
+			change.insert(change.doc.content.size, schema.node("paragraph", null, image)),
+		);
+
+		expect(pendingSuggestions(editing.doc)).toMatchObject([{ adds: "Launch logo" }]);
 	});
 
 	it("leaves other suggestions waiting", () => {

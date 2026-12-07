@@ -269,8 +269,12 @@ const fileNotWrittenSchema = Schema.Struct({
 
 /**
  * What a call to one of `FILE_WRITING_TOOLS` returns, which the model is
- * told and which is recorded as the call's output: a version written, or a
- * change that wrote none.
+ * told and which is recorded as the call's output: a version written, with a
+ * `note` when there is more to tell the model than the version says, as the
+ * pictures an edit embedded; or a change that wrote none.
  */
-export const fileWriteOutcomeSchema = Schema.Union([fileWrittenSchema, fileNotWrittenSchema]);
+export const fileWriteOutcomeSchema = Schema.Union([
+	Schema.Struct({ ...fileWrittenSchema.fields, note: Schema.optionalKey(Schema.String) }),
+	fileNotWrittenSchema,
+]);
 export type FileWriteOutcome = typeof fileWriteOutcomeSchema.Type;

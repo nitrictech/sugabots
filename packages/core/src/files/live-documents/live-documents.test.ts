@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { posix } from "node:path";
 import { applySuggestions } from "@handlewithcare/prosemirror-suggest-changes";
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from "@hocuspocus/provider";
@@ -390,6 +390,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		await until(() => textOf(kim.document).includes("Ship on Monday."));
 		expect(textOf(kim.document)).toBe("Launch plan (draft 2)Ship on Monday.");
 		expect(written).toMatchObject({ status: "written", version: 2 });
+		expect(written).not.toHaveProperty("note");
 		expect(await filesAs(editorId).getVersion(made.id, 2)).toMatchObject({
 			content: "# Launch plan (draft 2)\n\nShip on Monday.",
 		});
@@ -438,7 +439,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 
 		expect(outcome).toMatchObject({
 			status: "suggested",
-			note: expect.stringContaining("suggestion"),
+			note: expect.stringMatching(/^This change answers an edit request.*suggestion/),
 		});
 		// Kim's editor holds both wordings, marked; the file still reads as it did.
 		await until(() => textOf(kim.document).includes("Monday."));
@@ -565,7 +566,13 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		});
 		await expect(edit()).rejects.toMatchObject({ _tag: "ChatFileNotFound" });
 		await attachToRequest(picture.id);
-		expect(await edit()).toMatchObject({ status: "suggested" });
+		const outcome = await edit();
+		expect(outcome).toMatchObject({
+			status: "suggested",
+			note: expect.stringContaining(
+				'Embedded 1 picture, with alt text "Launch photo". This change answers an edit request',
+			),
+		});
 		const blocks = kim.document.getXmlFragment("default");
 		await until(() => blocks.length === 2);
 		const added = blocks.get(1) as XmlElement;
@@ -582,7 +589,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		expect(Buffer.concat(await Effect.runPromise(Stream.runCollect(kept.stream)))).toEqual(
 			LAUNCH_PNG,
 		);
-		expect(await edit()).toMatchObject({ status: "suggested" });
+		expect(await edit()).toEqual(outcome);
 		expect(blocks.length).toBe(2);
 		expect(await botReads(made.id)).toMatchObject({ version: 1, content: paragraph });
 		added.removeAttribute("suggestion");
@@ -592,6 +599,64 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		const [embedded] = zip.file(/^word\/media\/.*\.png$/);
 		expect(await embedded?.async("nodebuffer")).toEqual(LAUNCH_PNG);
 		kim.destroy();
+	});
+
+	it("reports both embedded pictures when writing an edit directly", async () => {
+		const { id: fileId } = await seed("Logos");
+		const picture = await uploadPicture();
+		await attachToRequest(picture.id);
+		const edit = await allowedChange("files.edit", {
+			fileId,
+			baseVersion: 1,
+			oldText: "Logos",
+			newText: [
+				{ imageAttachment: picture.id, alt: "Launch logo" },
+				"\n\n",
+				{ imageAttachment: picture.id, alt: 'Logo marked "draft"' },
+			],
+		});
+
+		const outcome = await edit();
+		expect(outcome).toMatchObject({
+			status: "written",
+			note: 'Embedded 2 pictures, with alt text "Launch logo" and "Logo marked \\"draft\\"".',
+		});
+		expect(await edit()).toEqual(outcome);
+	});
+
+	it("reports only pictures outside fenced code when writing a document edit", async () => {
+		const { id: fileId } = await seed("Logos");
+		const picture = await uploadPicture();
+		await attachToRequest(picture.id);
+		const fencedExample = ["~~~\n", { imageAttachment: picture.id, alt: "Logo example" }, "\n~~~"];
+		const edit = await allowedChange("files.edit", {
+			fileId,
+			baseVersion: 1,
+			oldText: "Logos",
+			newText: [{ imageAttachment: picture.id, alt: "Launch [logo]" }, "\n\n", ...fencedExample],
+		});
+
+		const outcome = await edit();
+		const { content } = await botReads(fileId);
+		const imageId = createHash("sha256").update(LAUNCH_PNG).digest("hex");
+		const address = `/api/files/${fileId}/images/${imageId}`;
+		expect(content).toBe(
+			`![Launch \\[logo\\]](${address})\n\n~~~\n![Logo example](${address})\n~~~`,
+		);
+		expect(outcome).toMatchObject({
+			status: "written",
+			note: 'Embedded 1 picture, with alt text "Launch [logo]".',
+		});
+
+		const fenceOnly = await allowedChange("files.edit", {
+			fileId,
+			baseVersion: 2,
+			oldText: content,
+			newText: fencedExample,
+		});
+		const fencedOutcome = await fenceOnly();
+		expect(fencedOutcome.status).toBe("written");
+		expect(fencedOutcome).not.toHaveProperty("note");
 	});
 
 	it("limits simultaneous exports across formats before taking another snapshot, and releases a cancelled request's place", async () => {
@@ -1807,6 +1872,8 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		const deckWithImageBox = deckOf(
 			slideOf("title", ["title", "<h1>Launch review</h1>"], ["image", pictureParagraph]),
 		);
+		const slideBody = "<div data-slide-body>";
+		const bodyWithNewBox = (text: string) => `${slideBody}<div data-slide-box><p>${text}</p></div>`;
 
 		async function openDeckForPictureEdit(pictureFile = launchPicture) {
 			const { id: fileId } = await seedDeck(deckWithImageBox);
@@ -1846,14 +1913,22 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 				_tag: "ChatFileNotFound",
 			});
 			await attachToRequest(image.imageAttachment);
-			for (const replacement of [
-				`<p>${JSON.stringify(misplaced)}</p>`,
-				['<p><img data-address="', image, '" alt="Handheld console"></p>'],
-				`<p>Photo: ${JSON.stringify([image])}</p>`,
-				["<p>Photo<!--", image, "--></p>"],
-				['<p><img data-address="prefix', image, '"></p>'],
-			]) {
-				await expect(edit(pictureParagraph, replacement)).rejects.toMatchObject({
+			for (const [oldText, replacement] of [
+				[pictureParagraph, `<p>${JSON.stringify(misplaced)}</p>`],
+				[pictureParagraph, ['<p><img data-address="', image, '" alt="Handheld console"></p>']],
+				[pictureParagraph, `<p>Photo: ${JSON.stringify([image])}</p>`],
+				[pictureParagraph, ["<p>Photo<!--", image, "--></p>"]],
+				[pictureParagraph, ['<p><img data-address="prefix', image, '"></p>']],
+				[slideBody, bodyWithNewBox(`, ${JSON.stringify(image)}, "`)],
+				[
+					slideBody,
+					`${slideBody}<div data-slide-box data-role="image" style="left: 80px; top: 56px; width: 150px; height: 150px"><img alt="Launch logo" data-address=""></div>`,
+				],
+				[pictureParagraph, '<p><img alt="Launch logo"></p>'],
+				[pictureParagraph, '<p><img alt="Launch logo" data-address="   "></p>'],
+				[pictureParagraph, `<ul><li><p>${JSON.stringify(image)}</p></li></ul>`],
+			] as const) {
+				await expect(edit(oldText, replacement)).rejects.toMatchObject({
 					_tag: "DeckHtmlRefused",
 					reason: "imagePlacement",
 				});
@@ -1861,32 +1936,38 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			expect(shared.toString()).toBe(original);
 		});
 
-		it.each(["structured replacement", "whole image box"])(
-			"embeds a posted picture from a %s",
-			async (placement) => {
-				const { shared, image, edit } = await openDeckForPictureEdit();
-				await attachToRequest(image.imageAttachment);
-				const at = deckWithImageBox.indexOf(pictureParagraph);
-				const box = deckWithImageBox.slice(
-					deckWithImageBox.lastIndexOf("<div", at),
-					deckWithImageBox.indexOf("</div>", at) + "</div>".length,
-				);
-				const outcome =
-					placement === "whole image box"
-						? await edit(
-								box,
-								box.replace("Picture goes here", JSON.stringify([image]).replaceAll("&", "&amp;")),
-							)
-						: await edit(pictureParagraph, ["<p>", image, "</p>"]);
-				expect(outcome).toMatchObject({ status: "suggested" });
-				await until(() => elementsIn(shared).some((node) => node.nodeName === "image"));
-				expect(
-					elementsIn(shared)
-						.filter((node) => node.nodeName === "image")
-						.map((node) => node.getAttribute("alt")),
-				).toEqual([image.alt]);
-			},
-		);
+		it.each([
+			"structured replacement",
+			"whole image box",
+			"bare picture object in a new box",
+		] as const)("embeds a posted picture from a %s", async (placement) => {
+			const { shared, image, edit } = await openDeckForPictureEdit();
+			await attachToRequest(image.imageAttachment);
+			const at = deckWithImageBox.indexOf(pictureParagraph);
+			const box = deckWithImageBox.slice(
+				deckWithImageBox.lastIndexOf("<div", at),
+				deckWithImageBox.indexOf("</div>", at) + "</div>".length,
+			);
+			const pictureText = JSON.stringify(image).replaceAll("&", "&amp;");
+			const placePicture = {
+				"structured replacement": () => edit(pictureParagraph, ["<p>", image, "</p>"]),
+				"whole image box": () => edit(box, box.replace("Picture goes here", `[${pictureText}]`)),
+				"bare picture object in a new box": () => edit(slideBody, bodyWithNewBox(pictureText)),
+			};
+			const outcome = await placePicture[placement]();
+			expect(outcome).toMatchObject({
+				status: "suggested",
+				note: expect.stringContaining(
+					`Embedded 1 picture, with alt text "${image.alt}". This change answers an edit request`,
+				),
+			});
+			await until(() => elementsIn(shared).some((node) => node.nodeName === "image"));
+			expect(
+				elementsIn(shared)
+					.filter((node) => node.nodeName === "image")
+					.map((node) => node.getAttribute("alt")),
+			).toEqual([image.alt]);
+		});
 
 		it.each([
 			launchPicture,
