@@ -1,11 +1,12 @@
 import {
+	type Bot,
 	type ListedWrittenFile,
 	type Message,
 	type Run,
 	type StreamEvent,
 	streamEvent,
 } from "@sugabots/contracts";
-import { listedChat, testMember } from "@sugabots/contracts/testing";
+import { listedChat, type TestConnector, testMember } from "@sugabots/contracts/testing";
 import { delay, HttpResponse, http } from "msw";
 import { expect, screen, userEvent, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
@@ -506,8 +507,25 @@ const failingAutomation = {
 	runs: ["0199a3a0-0000-7000-8000-0000000003b3", "0199a3a0-0000-7000-8000-0000000003b4"],
 };
 
-/** The automation's feed, with its two failed runs and the line saying it paused itself. */
-function failingAutomationHandlers() {
+const failedRunError = "Gmail refused the connection: the token has expired.";
+
+/** Growth Desk's Gmail, whose sign-in expired, which its overnight runs needed. */
+const expiredGmail = expiredConnector(4, "Gmail", "https://gmail.mcp.example/mcp");
+
+/**
+ * The automation's feed, with its two failed runs, each saying `error`, and
+ * the line saying it paused itself, over the app with Growth Desk's
+ * `connectors`, and `bots` as the roster when given.
+ */
+function failingAutomationHandlers({
+	error,
+	connectors = [],
+	bots,
+}: {
+	error: string;
+	connectors?: readonly TestConnector[];
+	bots?: Bot[];
+}) {
 	const feed = {
 		...storyChatDetails(growthDesk),
 		chat: {
@@ -532,7 +550,7 @@ function failingAutomationHandlers() {
 		automationName: "Overnight outbound",
 		triggerKind: "routine",
 		state: "failed",
-		error: "Gmail refused the connection: the token has expired.",
+		error,
 		reply: null,
 		createdAt: at,
 	});
@@ -552,7 +570,8 @@ function failingAutomationHandlers() {
 				nextCursor: null,
 			}),
 		),
-		...appHandlers(),
+		...connectorHandlers(connectors),
+		...appHandlers(bots ? { bots } : {}),
 	];
 }
 
@@ -570,7 +589,7 @@ const failingAutomationFeed = () => (
  */
 export const FailingAutomation = meta.story({
 	beforeEach({ msw }) {
-		msw.use(...failingAutomationHandlers());
+		msw.use(...failingAutomationHandlers({ error: failedRunError, connectors: [expiredGmail] }));
 	},
 	render: failingAutomationFeed,
 	play: async ({ canvas, userEvent }) => {
@@ -583,6 +602,9 @@ export const FailingAutomation = meta.story({
 		await expect(
 			within(failures[1] as HTMLElement).getByRole("button", { name: "Retry" }),
 		).toBeVisible();
+		await expect(
+			await within(failures[1] as HTMLElement).findByRole("link", { name: "Fix connector" }),
+		).toBeVisible();
 		await expect(within(log).getAllByText(/^Run (today|yesterday|on )/)).toHaveLength(2);
 		await expect(
 			within(log).getByText("Paused after two failed runs in a row."),
@@ -592,7 +614,35 @@ export const FailingAutomation = meta.story({
 	},
 });
 
-const failedRunError = "Gmail refused the connection: the token has expired.";
+/**
+ * The same automation failing because Growth Desk's model was switched off:
+ * the latest run offers Choose another model beside Retry, and no connector
+ * to fix, as none needs it.
+ */
+export const FailingAutomationWithItsModelSwitchedOff = meta.story({
+	tags: ["ai-generated"],
+	beforeEach({ msw }) {
+		msw.use(
+			...failingAutomationHandlers({
+				error:
+					"claude-sonnet-4-5 isn't available: it, or the provider that offers it, has been turned off or removed in Models. A workspace admin can turn it back on, or you can choose another model.",
+				bots: storyBots.map((bot) =>
+					bot.id === growthDesk.id ? { ...bot, model: "claude-sonnet-4-5" } : bot,
+				),
+			}),
+		);
+	},
+	render: failingAutomationFeed,
+	play: async ({ canvas }) => {
+		const log = await canvas.findByRole("log", { name: "Chat messages" });
+		const [, latest] = await within(log).findAllByRole("article", { name: /: Failed$/ });
+		const run = within(latest as HTMLElement);
+		await expect(
+			await run.findByRole("link", { name: `Choose another model for ${growthDesk.name}` }),
+		).toBeVisible();
+		await expect(run.queryByRole("link", { name: "Fix connector" })).toBeNull();
+	},
+});
 
 /**
  * A notification opens the failed run's chat, where a member can ask what

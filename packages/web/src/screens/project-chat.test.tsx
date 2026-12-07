@@ -299,6 +299,22 @@ describe("a project's chat", () => {
 		expect(screen.queryByText(/has no model yet/)).toBeNull();
 	});
 
+	it("warns of a bot whose model is switched off rather than promising its reply, and still sends", async () => {
+		client.api.bots.list.mockReturnValue(
+			Effect.succeed(
+				bots.map((bot) => (bot.id === other.id ? { ...bot, model: "claude-sonnet-4-5" } : bot)),
+			),
+		);
+		mount(`/suga/projects/${project.slug}/${chatId}`);
+		const composer = await screen.findByRole("textbox");
+
+		writeDraft(composer, `@${other.handle} can you check?`);
+		await screen.findByText(`${other.name}'s model is turned off, so it can't reply.`);
+		expect(screen.queryByText(`${other.name} will reply here.`)).toBeNull();
+		const send = screen.getByRole("button", { name: "Send message" }) as HTMLButtonElement;
+		expect(send.disabled).toBe(false);
+	});
+
 	it("names a bot once when the draft both replies to it and mentions it", async () => {
 		mount(`/suga/projects/${project.slug}/${chatId}`);
 		const composer = await screen.findByRole("textbox");
@@ -635,13 +651,14 @@ describe("a project's automation feed, at its own address", () => {
 		expect(fix.getAttribute("href")).toBe(`/suga/projects/${project.slug}/connectors`);
 	});
 
-	it("offers no Retry on a failed run to a viewer, who may not run it", async () => {
+	it("offers a viewer neither Retry nor Fix connector on a failed run, as they may do neither", async () => {
 		apiAnswers({ role: "viewer" });
 		serveFailedRun();
 		mount(feedPage);
 
-		await screen.findByRole("link", { name: "Fix connector" });
+		await screen.findByText("The connector refused the request.");
 		expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+		expect(screen.queryByRole("link", { name: "Fix connector" })).toBeNull();
 	});
 
 	it("says why a retry of a failed run was refused", async () => {
@@ -728,8 +745,9 @@ function serveFeed(...pages: (ChatMessageItem | Message)[][]) {
 }
 
 /**
- * Serves the run as one that failed, the automation's latest, where Retry and
- * Fix connector are offered.
+ * Serves the run as one that failed, the automation's latest, where Retry and,
+ * as one of the project's connectors needs signing in again, Fix connector
+ * are offered.
  */
 function serveFailedRun() {
 	const failed: ListedRun = {
@@ -739,6 +757,7 @@ function serveFailedRun() {
 		posted: false,
 	};
 	serveProjectRuns([failed]);
+	serveConnectors(expiredConnector("0199a3a0-0000-7000-8000-0000000003f7", project.id, "Linear"));
 	// Fix connector is offered on the automation's latest run only.
 	client.api.automations.list.mockReturnValue(
 		Effect.succeed([

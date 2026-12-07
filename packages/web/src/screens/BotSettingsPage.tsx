@@ -15,6 +15,7 @@ import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { ArrowUpRight, ChevronDown, Pencil } from "lucide-react";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import {
+	isModelSwitchedOff,
 	useBotMembers,
 	useDeleteBot,
 	useModels,
@@ -521,7 +522,7 @@ function ModelRow({
 	const { data } = useModels();
 	const offered = data?.models ?? [];
 	const current = offered.find((candidate) => candidate.modelId === model);
-	const switchedOff = model !== null && data !== undefined && current === undefined;
+	const switchedOff = isModelSwitchedOff(model, data?.models);
 	const logo = chooseModelLogo(model, current?.providerBuiltIn ?? null);
 	const shownName = current ? modelName(current) : (model ?? "None chosen");
 	return (

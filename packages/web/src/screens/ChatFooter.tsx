@@ -4,6 +4,7 @@ import { useInterruptTurns } from "@/lib/chat-query.ts";
 import type { ChatLocation } from "@/lib/chats.ts";
 import type { ComposerAttachments } from "@/lib/composer-attachments.ts";
 import { listNames } from "@/lib/name-list.ts";
+import { BotsWithModelSwitchedOffNotice } from "./BotsWithModelSwitchedOffNotice.tsx";
 import { BotsWithoutModelNotice, useRequiredRepliers } from "./BotsWithoutModelNotice.tsx";
 import { ChatComposer } from "./ChatComposer.tsx";
 import { ConnectorsNotice } from "./ConnectorsNotice.tsx";
@@ -23,7 +24,9 @@ const EVERY_NAME = { maxNamed: Number.POSITIVE_INFINITY };
  * under it who is typing, or else which bots will reply when that is not
  * simply the lead. While a bot that
  * must reply to the draft has no model, the server would refuse it, so the
- * composer says so in place of the reply hint and holds Send.
+ * composer says so in place of the reply hint and holds Send. While one has a
+ * model the workspace no longer offers, a strip over the draft says it can't
+ * reply, so the reply hint is left out, though the message still sends.
  */
 export function ChatFooter({
 	chatLocation,
@@ -59,13 +62,13 @@ export function ChatFooter({
 	resolveFailed: boolean;
 	typers: readonly Typer[];
 }) {
-	const { withoutModel, model } = useRequiredRepliers(audience.floor);
+	const { withoutModel, withModelSwitchedOff, model } = useRequiredRepliers(audience.floor);
 	const mentionable = useMemo(
 		() => composerMentionable(details, signedIn, details.chat.kind),
 		[details, signedIn],
 	);
 	const held = withoutModel.length > 0;
-	const hint = held ? undefined : replyHint(audience);
+	const hint = held || withModelSwitchedOff.length > 0 ? undefined : replyHint(audience);
 	const interrupt = useInterruptTurns(details);
 	return (
 		<div className="mx-auto w-full max-w-3xl shrink-0 px-4 max-md:pb-tab-bar md:px-5 md:pb-4">
@@ -97,7 +100,12 @@ export function ChatFooter({
 					onClearInherited: recipients.clearAddressed,
 				}}
 				attachments={attachments}
-				notice={<ConnectorsNotice owner={chatLocation} />}
+				notice={
+					<>
+						<BotsWithModelSwitchedOffNotice bots={withModelSwitchedOff} />
+						<ConnectorsNotice owner={chatLocation} />
+					</>
+				}
 			/>
 		</div>
 	);

@@ -10,8 +10,9 @@ import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { useState } from "react";
 import { nextRunWords, useAutomations } from "@/lib/automations.ts";
+import { isModelSwitchedOff, useBot, useModels } from "@/lib/bots.ts";
 import { useAutomationControls } from "@/lib/chats.ts";
-import { useMarkedConnectors } from "@/lib/connectors.ts";
+import { useAnyConnectorNeedsAttention, useMarkedConnectors } from "@/lib/connectors.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { formatClockTime, formatDay } from "@/lib/list-time.ts";
 import { useOwnerOfProject } from "@/lib/owner-of-project.ts";
@@ -27,6 +28,7 @@ import { Button, buttonStyles } from "@/ui/button.tsx";
 import { LabelledRule } from "@/ui/labelled-rule.tsx";
 import { TitleTag } from "@/ui/title-tag.tsx";
 import { TypingDots } from "@/ui/typing-dots.tsx";
+import { ChooseAnotherModel } from "./BotsWithModelSwitchedOffNotice.tsx";
 import { MessageMarkdown } from "./MessageMarkdown.tsx";
 import { WorkedFor } from "./ToolLine.tsx";
 
@@ -163,8 +165,11 @@ export function NextRunDivider({
  * nothing, how it went and, when it failed, why.
  * A run that completed and said something needs no word on how it went, and
  * one that completed saying nothing says it had nothing to report. The latest
- * failure, while the automation is still failing, offers to run it again or to
- * see to the connector it needs. One still running says so with dots.
+ * failure, while the automation is still failing, offers to run it again, and
+ * to set right what stops the next run when that's known here: another model,
+ * for whoever may change its bot, when the bot's model is switched off; the
+ * connectors, for whoever may manage them, when one needs attention. One still
+ * running says so with dots.
  */
 export function RunMessage({
 	item,
@@ -187,6 +192,15 @@ export function RunMessage({
 	const owner = useOwnerOfProject(automation.projectId);
 	const markedConnectorsOf = useMarkedConnectors([bot.id], automation.projectId);
 	const mayRun = owner !== undefined && resourcePermissions(owner).runAutomations;
+	const mayFixConnectors = owner !== undefined && resourcePermissions(owner).manageConnectors;
+	// The bot that runs it, as the roster has it, with its model and what the member may change.
+	const runner = useBot(bot.id);
+	const modelSwitchedOff = isModelSwitchedOff(runner?.model, useModels().data?.models);
+	// Its runs use the project's connectors and the bot's own, as the project's chats do.
+	const someConnectorNeedsAttention = useAnyConnectorNeedsAttention([
+		automation.projectId,
+		...(runner ? [runner.defaultProjectId] : []),
+	]);
 	const [retryFailure, setRetryFailure] = useState<unknown>();
 	const outcome = outcomeOf(item.state, false);
 	async function retry() {
@@ -249,7 +263,8 @@ export function RunMessage({
 								Retry
 							</Button>
 						)}
-						{owner && (
+						{runner && modelSwitchedOff && <ChooseAnotherModel bot={runner} />}
+						{owner && mayFixConnectors && someConnectorNeedsAttention && (
 							<Link
 								{...ownerLinkOptions(owner, { page: "connectors" })}
 								className={buttonStyles({ variant: "secondary", size: "sm" })}

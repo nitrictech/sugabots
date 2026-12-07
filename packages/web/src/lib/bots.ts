@@ -124,6 +124,20 @@ export function usePinBot() {
 	});
 }
 
+/**
+ * Whether a bot's `model` is missing from the models the workspace offers,
+ * `offered`, so the bot can't reply until the model is turned back on or
+ * another is chosen. Not while the offered models are loading, nor for a bot
+ * with no model.
+ */
+export function isModelSwitchedOff(
+	model: string | null | undefined,
+	offered: readonly { modelId: string }[] | undefined,
+): boolean {
+	if (model == null || offered === undefined) return false;
+	return !offered.some((one) => one.modelId === model);
+}
+
 export function useModels(enabled = true) {
 	const workspaceId = useWorkspace().workspace?.id;
 	return useQuery({

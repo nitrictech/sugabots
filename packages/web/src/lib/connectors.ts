@@ -165,6 +165,17 @@ export function useMarkedConnectors(
 	};
 }
 
+/**
+ * Whether any connector of the projects `projectIds` needs attention (see
+ * `connectorNeedsAttention`), as far as their lists have loaded.
+ */
+export function useAnyConnectorNeedsAttention(projectIds: readonly string[]): boolean {
+	const lists = useQueries({
+		queries: [...new Set(projectIds)].map((one) => connectorsQuery(one)),
+	});
+	return lists.some((list) => list.data?.some(connectorNeedsAttention) ?? false);
+}
+
 function markedConnectorsByHandle(connectors: readonly Connector[]): Map<string, MarkedConnector> {
 	return new Map(
 		connectors.map((connector) => [

@@ -15,6 +15,7 @@ import { useSession } from "@/lib/session.ts";
 import { useSidebarHiddenBesideChat } from "@/lib/sidebar-hidden.tsx";
 import { WatchingAvatar } from "@/shell/Bot.tsx";
 import { OwnerCrumb } from "@/shell/BotCrumb.tsx";
+import { BotsWithModelSwitchedOffNotice } from "./BotsWithModelSwitchedOffNotice.tsx";
 import { BotsWithoutModelNotice, useRequiredRepliers } from "./BotsWithoutModelNotice.tsx";
 import { ChatComposer } from "./ChatComposer.tsx";
 import { backToOwner, PlainChatHeader } from "./ChatHeader.tsx";
@@ -55,7 +56,7 @@ export function NewChatPage({ owner }: { owner: ResourceOwner }) {
 			)
 		: [];
 	// The first message is a chat's like any other, so the floor's rule says who must reply to it.
-	const { withoutModel, model } = useRequiredRepliers(
+	const { withoutModel, withModelSwitchedOff, model } = useRequiredRepliers(
 		draftAudience({
 			draft,
 			chatKind: "project_chat",
@@ -113,6 +114,7 @@ export function NewChatPage({ owner }: { owner: ResourceOwner }) {
 							submitLabel="Start chat"
 							sending={chats.isPending}
 							held={withoutModel.length > 0 && <BotsWithoutModelNotice bots={withoutModel} />}
+							notice={<BotsWithModelSwitchedOffNotice bots={withModelSwitchedOff} />}
 							error={failed ? CHAT_NOT_STARTED : undefined}
 							mentionable={mentionable}
 						/>

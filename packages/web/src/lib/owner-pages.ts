@@ -1,6 +1,6 @@
 import type { Bot } from "@sugabots/contracts";
 import { Folder, type LucideIcon, Monitor, Settings2, Wrench, Zap } from "lucide-react";
-import { useModels } from "@/lib/bots.ts";
+import { isModelSwitchedOff, useModels } from "@/lib/bots.ts";
 import {
 	type OwnerPage,
 	type ResourceOwner,
@@ -95,7 +95,7 @@ function settingsProblem(
 	if (!lead) return undefined;
 	if (lead.model === null)
 		return "bot" in owner ? "No model chosen" : `${lead.name} has no model chosen`;
-	if (enabledModels && !enabledModels.some((model) => model.modelId === lead.model)) {
+	if (isModelSwitchedOff(lead.model, enabledModels)) {
 		return "This model is no longer turned on for the workspace";
 	}
 	return undefined;
