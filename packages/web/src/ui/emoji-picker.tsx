@@ -7,6 +7,7 @@ import {
 import { Suspense, useState } from "react";
 import { resolveEmojiData } from "@/lib/emoji.ts";
 import { useRecentEmoji } from "@/lib/recent-emoji.ts";
+import { noMatchesLabel } from "@/ui/search-field.tsx";
 
 /*
  * A searchable grid of every emoji, by category, with a skin tone to pick
@@ -75,7 +76,7 @@ export function EmojiPicker({
 					Loading…
 				</EmojiPickerPrimitive.Loading>
 				<EmojiPickerPrimitive.Empty className="absolute inset-0 flex items-center justify-center text-muted-foreground text-xs">
-					No emoji found
+					{({ search }) => noMatchesLabel("emoji", search)}
 				</EmojiPickerPrimitive.Empty>
 				<EmojiPickerPrimitive.List className="select-none pb-1.5" components={LIST_PARTS} />
 			</EmojiPickerPrimitive.Viewport>

@@ -19,6 +19,7 @@ import {
 	useOptimisticChatItems,
 } from "@/lib/chats.ts";
 import { useComposerAttachments } from "@/lib/composer-attachments.ts";
+import { API_DID_NOT_ANSWER } from "@/lib/failure.ts";
 import { useFiles } from "@/lib/files.ts";
 import { usePaneWidth } from "@/lib/pane-width.ts";
 import { useRememberOpenedChat } from "@/lib/recent-chats.ts";
@@ -195,9 +196,7 @@ export function ChatPane({
 			<div className="flex min-w-0 flex-1 flex-col">
 				{header}
 				{!opened.isPending && (
-					<EmptyState title="Couldn't load this chat">
-						Sugabots didn't answer. Reload this page to try again.
-					</EmptyState>
+					<EmptyState title="Couldn't load this chat">{API_DID_NOT_ANSWER}</EmptyState>
 				)}
 			</div>
 		);

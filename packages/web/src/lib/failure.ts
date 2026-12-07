@@ -2,7 +2,7 @@ import type { ApiFailure } from "@sugabots/contracts/http";
 import { isApiFailure } from "@sugabots/sdk";
 
 /** What a page says when a request it needed never reached the API. */
-export const API_DID_NOT_ANSWER = "Sugabots didn't answer. Reload this page to try again.";
+export const API_DID_NOT_ANSWER = "Couldn't reach Sugabots. Reload the page to try again.";
 
 // biome-ignore lint/plugin/errors-implement-domain-error: The UI uses this signal while its workspace is loading.
 export class NotReadyError extends Error {

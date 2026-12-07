@@ -77,7 +77,7 @@ export function ChatLog({
 			>
 				{messages.isError && (
 					<div className="px-5">
-						<Alert>Messages couldn't be loaded. Reload this page to try again.</Alert>
+						<Alert>Messages couldn't be loaded. Reload the page to try again.</Alert>
 					</div>
 				)}
 				{messages.hasNextPage && (

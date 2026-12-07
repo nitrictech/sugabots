@@ -19,7 +19,7 @@ import {
 	DialogFormStep,
 } from "@/ui/dialog-form.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
-import { SearchField, useSearchFilter } from "@/ui/search-field.tsx";
+import { noMatchesLabel, SearchField, useSearchFilter } from "@/ui/search-field.tsx";
 import {
 	SettingsAddRow,
 	SettingsControlRow,
@@ -258,7 +258,7 @@ function AddRepositoryDialog({
 								<p className="m-0 px-1 text-muted-foreground text-xs">
 									{!searching
 										? `The connector has every repository the app reaches on ${account}.`
-										: `No repositories match “${query.trim()}”`}
+										: noMatchesLabel("repositories", query)}
 								</p>
 							)
 						)}

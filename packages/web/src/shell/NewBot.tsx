@@ -43,7 +43,7 @@ import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/ui/dialog.tsx
 import { IconButton } from "@/ui/icon-button.tsx";
 import { LetterTile } from "@/ui/letter-tile.tsx";
 import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
-import { SearchField, useSearchFilter } from "@/ui/search-field.tsx";
+import { noMatchesLabel, SearchField, useSearchFilter } from "@/ui/search-field.tsx";
 import { SettingsRadioMark } from "@/ui/settings-page.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs.tsx";
 
@@ -501,7 +501,7 @@ function ModelPicker({
 							? "Loading models…"
 							: models.length === 0
 								? "No models are turned on yet. Connect one in Settings under Models."
-								: "No models match"}
+								: noMatchesLabel("models", search)}
 					</p>
 				)}
 				{suggested.length > 0 && (

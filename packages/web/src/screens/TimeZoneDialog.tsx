@@ -24,7 +24,7 @@ import {
 	DialogFormStep,
 } from "@/ui/dialog-form.tsx";
 import { Note } from "@/ui/note.tsx";
-import { SearchField, useSearchFilter } from "@/ui/search-field.tsx";
+import { noMatchesLabel, SearchField, useSearchFilter } from "@/ui/search-field.tsx";
 import { SettingsGroup, SettingsRow, SettingsValue } from "@/ui/settings-page.tsx";
 
 /**
@@ -162,7 +162,7 @@ function TimeZoneStep({
 						<SettingsGroup>
 							{search.matches.map(zoneRow)}
 							{search.matches.length === 0 && (
-								<SettingsRow label={`No time zone matches “${search.query.trim()}”`} />
+								<SettingsRow label={noMatchesLabel("time zones", search.query)} />
 							)}
 						</SettingsGroup>
 					)}

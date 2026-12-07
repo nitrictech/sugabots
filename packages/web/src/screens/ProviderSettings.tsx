@@ -75,7 +75,7 @@ import { EmptyState } from "@/ui/empty-state.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { LetterTile } from "@/ui/letter-tile.tsx";
 import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
-import { SearchField } from "@/ui/search-field.tsx";
+import { noMatchesLabel, SearchField } from "@/ui/search-field.tsx";
 import {
 	PageBackLink,
 	SettingsAddRow,
@@ -1273,7 +1273,9 @@ function Models({ provider }: { provider: ModelProvider }) {
 				{shown.length === 0 && (
 					<SettingsRow
 						label={
-							needle ? "No models match" : "No models yet. Refresh the list once it's connected."
+							needle
+								? noMatchesLabel("models", search)
+								: "No models yet. Refresh the list once it's connected."
 						}
 					/>
 				)}
@@ -1438,7 +1440,7 @@ function MoveBotsDialog({
 									models={shown}
 									chosen={chosen}
 									onChoose={setPicked}
-									empty="No models match"
+									empty={noMatchesLabel("models", search)}
 								/>
 							</DialogFormScroll>
 						)}

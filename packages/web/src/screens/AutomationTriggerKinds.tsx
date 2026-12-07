@@ -18,7 +18,7 @@ import {
 	DialogFormScroll,
 	DialogFormStep,
 } from "@/ui/dialog-form.tsx";
-import { SearchField, useSearchFilter } from "@/ui/search-field.tsx";
+import { noMatchesLabel, SearchField, useSearchFilter } from "@/ui/search-field.tsx";
 import { SettingsGroup, SettingsRow, SettingsRowIcon } from "@/ui/settings-page.tsx";
 import { AutomationTriggerIcon } from "./AutomationTriggerIcon.tsx";
 
@@ -98,7 +98,7 @@ export function TriggerKindStep({
 									? "Add another connector"
 									: !searching
 										? "No connectors with triggers yet"
-										: `No connectors match “${query.trim()}”`
+										: noMatchesLabel("connectors", query)
 							}
 							sub={
 								connectorTriggers.length > 0

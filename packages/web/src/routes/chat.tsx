@@ -1,7 +1,8 @@
 import type { CurrentUser } from "@sugabots/contracts";
 import { MessageSquareOff } from "lucide-react";
 import type { ReactNode } from "react";
-import type { ChatLocation } from "@/lib/chats.ts";
+import { CHAT_NOT_FOUND_REASON, type ChatLocation } from "@/lib/chats.ts";
+import { API_DID_NOT_ANSWER } from "@/lib/failure.ts";
 import { matchesMedia, SIDE_BY_SIDE } from "@/lib/media.ts";
 import { useSession } from "@/lib/session.ts";
 import type { StagedChange } from "@/screens/staged.ts";
@@ -99,9 +100,7 @@ export function ChatScreen<Place>({
 					title={error ? "Couldn't load this chat" : "Chat not found"}
 					icon={<MessageSquareOff strokeWidth={1.75} />}
 				>
-					{error
-						? "Reload the page, or check that the API is running."
-						: "It was removed, or you're not in it."}
+					{error ? API_DID_NOT_ANSWER : CHAT_NOT_FOUND_REASON}
 				</EmptyState>
 			</div>
 		);
