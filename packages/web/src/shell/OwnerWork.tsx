@@ -324,12 +324,11 @@ type OwnerWorkList = {
 };
 
 /**
- * One of the open chats, on three lines: how many messages it holds, with
- * when it last moved at the end, or Needs you while it waits on the viewer,
- * or Working while a bot works in it; its title; then the faces of who is
- * talking in it, with what its bots are doing at the end, left out when there
- * is neither. Pointed at, Resolve takes the time's place, for a member who
- * may resolve it.
+ * One of the open chats, on two lines: its title, with when it last moved at
+ * the end, or Needs you while it waits on the viewer, or Working while a bot
+ * works in it; then the faces of who is talking in it and how many messages
+ * it holds, with what its bots are doing at the end. Pointed at, Resolve takes
+ * the time's place, for a member who may resolve it.
  */
 function ChatEntry({
 	row,
@@ -374,17 +373,15 @@ function ChatEntry({
 					selected ? "bg-row-selected" : "group-hover/chat:bg-row-hover",
 				)}
 			>
-				{/* First to be read, so the link is named by it; shown under the count and time. */}
-				<span
-					className={cn(
-						"order-2 min-w-0 truncate text-sm leading-snug",
-						unread ? "font-semibold text-foreground" : "text-soft-foreground",
-					)}
-				>
-					{chat.title}
-				</span>
-				<span className="order-1 flex h-5 min-w-0 items-center justify-between gap-2">
-					<MessageCount count={row.messageCount} />
+				<span className="flex h-5 min-w-0 items-center justify-between gap-2">
+					<span
+						className={cn(
+							"min-w-0 truncate text-sm leading-snug",
+							unread ? "font-semibold text-foreground" : "text-soft-foreground",
+						)}
+					>
+						{chat.title}
+					</span>
 					{/* Its place goes to Resolve while the row is pointed at, so it is held as wide as Resolve. */}
 					{inTimesPlace ? (
 						<span
@@ -409,25 +406,24 @@ function ChatEntry({
 				</span>
 				{/* Who is talking, by their names, for whoever can't see the faces. */}
 				<span className="sr-only">{talking}</span>
-				{(statusBelow || participants.length > 0) && (
-					<span className="order-3 flex h-4 min-w-0 items-center justify-between gap-1.5">
-						{participants.length > 0 && (
-							<span aria-hidden className="flex shrink-0">
-								<ParticipantFaces
-									participants={participants}
-									shown={4}
-									size={16}
-									surface="var(--rail)"
-								/>
-							</span>
-						)}
-						{statusBelow && (
-							<span className="ml-auto flex min-w-0">
-								<ChatStatusLabel status={statusBelow} />
-							</span>
-						)}
-					</span>
-				)}
+				<span className="flex h-4 min-w-0 items-center gap-2">
+					{participants.length > 0 && (
+						<span aria-hidden className="flex shrink-0">
+							<ParticipantFaces
+								participants={participants}
+								shown={4}
+								size={16}
+								surface="var(--rail)"
+							/>
+						</span>
+					)}
+					<MessageCount count={row.messageCount} />
+					{statusBelow && (
+						<span className="ml-auto flex min-w-0">
+							<ChatStatusLabel status={statusBelow} />
+						</span>
+					)}
+				</span>
 			</OwnerLink>
 			{mayResolve && (
 				<Button
