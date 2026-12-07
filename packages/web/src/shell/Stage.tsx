@@ -61,6 +61,9 @@ export function StageClose({ onClose }: { onClose: () => void }) {
  */
 const TITLE_ROOM_BESIDE_TOOLBAR = "max-w-48 min-w-full";
 
+/** The space a stage leaves around what it shows. */
+export const STAGE_BODY_PADDING = "p-6 max-md:px-3 max-md:pt-4 max-md:pb-tab-bar-offset-3";
+
 /**
  * Something a bot made or is doing, opened large beside its chat or a
  * list so it can be talked about while it is looked at. On a phone it covers
@@ -79,6 +82,7 @@ export function Stage({
 	actions,
 	toolbar,
 	fullScreen,
+	bare,
 	parent,
 	onClose,
 	children,
@@ -95,6 +99,8 @@ export function Stage({
 	note?: ReactNode;
 	/** Covering the whole window, on screens wider than a phone, where it already covers the page. */
 	fullScreen?: { on: boolean; onExit: () => void };
+	/** What is shown reaches the stage's edges, and leaves `STAGE_BODY_PADDING` around its own parts. */
+	bare?: boolean;
 	/** Controls for what is shown, before Close. */
 	actions?: ReactNode;
 	/** Controls for what is shown, before Close, that take a row below the title where they don't fit beside it. */
@@ -178,7 +184,7 @@ export function Stage({
 					<StageClose onClose={() => onClose()} />
 				</div>
 			</header>
-			<div className="flex min-h-0 flex-1 flex-col px-6 pt-4 pb-6 max-md:px-3 max-md:pb-tab-bar-offset-3">
+			<div className={cn("flex min-h-0 flex-1 flex-col", !bare && STAGE_BODY_PADDING)}>
 				<StageFullScreen value={fullScreen?.on ?? false}>{children}</StageFullScreen>
 			</div>
 		</section>

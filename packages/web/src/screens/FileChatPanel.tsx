@@ -235,7 +235,10 @@ export function FileChatPanel({
 			}
 			className={cn(
 				"flex min-h-0 min-w-0 flex-col bg-background",
-				reservedEditorWidth === undefined ? "flex-1" : "relative flex-none border-r border-border",
+				// Covering the file, it reaches the foot of a phone's screen, where the tab bar is.
+				reservedEditorWidth === undefined
+					? "flex-1 max-md:pb-tab-bar"
+					: "relative flex-none border-border border-r",
 			)}
 		>
 			{reservedEditorWidth !== undefined && (

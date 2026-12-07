@@ -745,6 +745,8 @@ const LiveFileJoin = lazyNamed(
 
 interface OpeningFileEditor {
 	content: ReactNode;
+	/** Its content leaves the stage's padding around its own parts. */
+	bare: boolean;
 	presence: ReactNode;
 }
 
@@ -755,6 +757,7 @@ function openingFileEditor(
 	const content = <FileContentSkeleton kind={kind} />;
 	return {
 		content: panes ? panes.withEditor(content) : content,
+		bare: Boolean(panes),
 		presence: (
 			<>
 				<FileSkeleton className="h-7 w-16" />
@@ -863,6 +866,7 @@ export function FileStageView({
 }) {
 	const [confirmingDelete, setConfirmingDelete] = useState(false);
 	const editing = Boolean(live || openingEditor);
+	const bare = Boolean(live) || openingEditor?.bare;
 	if (!file)
 		return (
 			<FileStageFrame
@@ -871,6 +875,7 @@ export function FileStageView({
 				editing={editing}
 				byline={summary && !editing && <FileSkeleton className="my-1 block h-2 w-20" />}
 				presence={openingEditor?.presence}
+				bare={bare}
 				exportMenu={<FileSkeleton className="h-7 w-24 max-md:h-11 max-md:rounded-full" />}
 				history={<FileSkeleton className="size-8 max-md:size-11 max-md:rounded-full" />}
 				onClose={onClose}
@@ -938,6 +943,7 @@ export function FileStageView({
 				)
 			}
 			presence={openingEditor?.presence ?? live?.presence}
+			bare={bare}
 			history={
 				<VersionHistory
 					file={file}
@@ -983,6 +989,7 @@ function FileStageFrame({
 	byline,
 	note,
 	presence,
+	bare,
 	present,
 	exportMenu,
 	history,
@@ -996,6 +1003,8 @@ function FileStageFrame({
 	byline?: ReactNode;
 	note?: ReactNode;
 	presence?: ReactNode;
+	/** The live editor is shown, which pads itself so its chat reaches the stage's edges. */
+	bare?: boolean;
 	present?: Present;
 	exportMenu: ReactNode;
 	history: ReactNode;
@@ -1025,6 +1034,7 @@ function FileStageFrame({
 			byline={navigation ? undefined : byline && <span className="ps-1">{byline}</span>}
 			note={note}
 			fullScreen={{ on: desktop && fullScreen, onExit: () => setFullScreen(false) }}
+			bare={bare}
 			toolbar={
 				<>
 					{presence}
