@@ -981,27 +981,30 @@ describe("the live document stage", () => {
 	it.each([
 		{ file: "a file the run created", chatId: CHAT_ID },
 		{ file: "a project file", chatId: null },
-	])("sends requests about $file from an automation run to its feed", async ({ chatId }) => {
-		const feed = { ...projectChat(FEED_ID), kind: "automation_feed" } as const;
-		const run = { ...feed, kind: "run", id: CHAT_ID } as const;
-		const details = chatDetails({ rootChatId: FEED_ID, botIds: [growthDesk.id] });
-		vi.mocked(client.api.chats.get).mockImplementation(({ params }) =>
-			Effect.succeed({ ...details, chat: params.chatId === run.id ? run : feed }),
-		);
-		const send = vi
-			.spyOn(client.api.files, "requestEdit")
-			.mockReturnValue(Effect.succeed({ id: "edit-request", chatId: FEED_ID } as Message));
-		openStage("0199a3a0-0000-7000-8000-0000000007e1", { besideChat: run, chatId });
-		fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
-		const panel = within(screen.getByRole("complementary", { name: "File chat" }));
-		const composer = await panel.findByRole("textbox");
-		composer.textContent = "Add the run's findings";
-		fireEvent.input(composer);
-		const submit = panel.getByRole("button", { name: "Send message" });
-		await waitFor(() => expect(submit).toHaveProperty("disabled", false));
-		fireEvent.click(submit);
-		await waitFor(() => expect(send.mock.calls[0]?.[0].payload.chatId).toBe(feed.id));
-	});
+	])(
+		"sends requests about $file from an automation run to the run's own chat",
+		async ({ chatId }) => {
+			const feed = { ...projectChat(FEED_ID), kind: "automation_feed" } as const;
+			const run = { ...feed, kind: "run", id: CHAT_ID } as const;
+			const details = chatDetails({ rootChatId: FEED_ID, botIds: [growthDesk.id] });
+			vi.mocked(client.api.chats.get).mockImplementation(({ params }) =>
+				Effect.succeed({ ...details, chat: params.chatId === run.id ? run : feed }),
+			);
+			const send = vi
+				.spyOn(client.api.files, "requestEdit")
+				.mockReturnValue(Effect.succeed({ id: "edit-request", chatId: run.id } as Message));
+			openStage("0199a3a0-0000-7000-8000-0000000007e1", { besideChat: run, chatId });
+			fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
+			const panel = within(screen.getByRole("complementary", { name: "File chat" }));
+			const composer = await panel.findByRole("textbox");
+			composer.textContent = "Add the run's findings";
+			fireEvent.input(composer);
+			const submit = panel.getByRole("button", { name: "Send message" });
+			await waitFor(() => expect(submit).toHaveProperty("disabled", false));
+			fireEvent.click(submit);
+			await waitFor(() => expect(send.mock.calls[0]?.[0].payload.chatId).toBe(run.id));
+		},
+	);
 
 	it("interrupts the reply in the file's chat when the member has permission", async () => {
 		const details = chatAtWork();
@@ -2200,10 +2203,10 @@ describe("who an edit request goes to", () => {
 		);
 	});
 
-	it("is posted in the automation's feed for a file made in one of its runs", async () => {
+	it("is posted in the run's own chat for a file made in one of an automation's runs", async () => {
 		const { result } = askedBot(chatDetails({ rootChatId: FEED_ID, botIds: [maker.botId] }), maker);
 
-		await waitFor(() => expect(result.current?.chatId).toBe(FEED_ID));
+		await waitFor(() => expect(result.current?.chatId).toBe(CHAT_ID));
 	});
 
 	it("is the lead bot, mentioning nobody, once the bot that made the file is gone from the project", async () => {

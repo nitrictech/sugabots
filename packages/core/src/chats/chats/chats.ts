@@ -271,17 +271,15 @@ export const make = Effect.gen(function* () {
 							kind: file.kind,
 							projectId: file.projectId,
 							createdInChatId: file.createdInChatId,
-							rootChatId: placedChat.rootChatId,
 						})
 						.from(file)
-						.leftJoin(placedChat, eq(placedChat.id, file.createdInChatId))
 						.where(eq(file.id, edit.file.reach.file.value)),
 				);
+				// A file made in a chat, a run's among them, takes requests there alone.
 				if (
 					!source ||
 					source.projectId !== chat.projectId ||
-					(source.createdInChatId !== null &&
-						(source.rootChatId ?? source.createdInChatId) !== chat.id) ||
+					(source.createdInChatId !== null && source.createdInChatId !== chat.id) ||
 					!isEditedLive(source)
 				)
 					return yield* new ResourceHidden({ resource: "file" });
@@ -445,7 +443,7 @@ export const make = Effect.gen(function* () {
 						if (!takePart && file.reach.chat !== null)
 							return yield* new ResourceHidden({ resource: "file" });
 						const chat = takePart
-							? yield* reachedChatOfKind(takePart.reach, ["project_chat", "automation_feed"])
+							? yield* reachedChatOfKind(takePart.reach, OPENABLE_CHAT_KINDS)
 							: yield* startForMessage(
 									{ workspaceId: file.reach.workspace, projectId: file.reach.project.id },
 									member.member,
