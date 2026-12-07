@@ -117,7 +117,7 @@ export const FILE_KINDS: Record<WrittenFileKind, WrittenFileKindView> = {
 		file: { ...FILE_KIND_DOWNLOADS.html, formatContent: withContentPolicy },
 		Inline: PagePreview,
 		Full: ({ title, content, at }) => (
-			<div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border">
+			<div className="flex min-h-0 flex-1 flex-col">
 				<HtmlFrame html={content} title={title} at={at} className="min-h-0 flex-1" />
 			</div>
 		),
@@ -130,6 +130,9 @@ export const FILE_KINDS: Record<WrittenFileKind, WrittenFileKindView> = {
  * height the page reports, in pixels, passes it.
  */
 const PREVIEW_HEIGHT_PX = 176;
+
+/** Keeps a page's preview off the card's border, as a document's `px-4` does. */
+const PREVIEW_INSET_PX = 16;
 
 /** A deck's first slide, as a card among the messages previews it (see `PreviewPicture`). */
 function DeckInline({ content, at, onOpen }: InlineProps) {
@@ -254,6 +257,7 @@ function PagePreview({
 				fitHeight
 				onPageHeight={setPageHeight}
 				asPicture
+				insetPx={PREVIEW_INSET_PX}
 			/>
 		</div>
 	);

@@ -37,15 +37,29 @@ export const PAGE_HEIGHT_REPORT = `<script>${pageHeightObserver(
 		`parent.postMessage({ type: "${PAGE_HEIGHT_MESSAGE}", height: ${heightExpression} }, "*")`,
 )}</script>`;
 
-/** The app's colour scheme and tokens, as `--name: value;` declarations, that a page is drawn with. */
+/**
+ * The app's colour scheme and tokens, as `--name: value;` declarations, that
+ * a page is drawn with, and how far its content sits from its frame's edges.
+ */
 export interface PageTheme {
 	colorScheme: string;
 	tokens: string;
+	/** In pixels. A page's own `body` padding replaces it. */
+	insetPx: number;
 }
 
-/** The stylesheet a page gets its theme from, on a transparent ground. */
-export function pageThemeCss({ colorScheme, tokens }: PageTheme): string {
-	return `:root { color-scheme: ${colorScheme}; ${tokens} } html, body { background: transparent; } body { margin: 0; color: var(--body-foreground); font-family: var(--font-sans); }`;
+/**
+ * The stylesheet a page gets its theme from, on a transparent ground. Values
+ * may be strings so `PAGE_THEME_FROM_FRAGMENT` can splice in its own. The
+ * inset is inside the body's box, so a page sized to `height: 100%` still
+ * fits its frame.
+ */
+export function pageThemeCss({
+	colorScheme,
+	tokens,
+	insetPx,
+}: Record<keyof PageTheme, string | number>): string {
+	return `:root { color-scheme: ${colorScheme}; ${tokens} } html, body { background: transparent; } body { box-sizing: border-box; margin: 0; padding: ${insetPx}px; color: var(--body-foreground); font-family: var(--font-sans); }`;
 }
 
 /**
@@ -56,8 +70,14 @@ export function pageThemeCss({ colorScheme, tokens }: PageTheme): string {
  */
 export const PAGE_THEME_FROM_FRAGMENT = (() => {
 	// `pageThemeCss` with the fragment's values spliced in where the page runs.
-	// biome-ignore lint/suspicious/noTemplateCurlyInString: these become the page script's own template substitutions.
-	const css = pageThemeCss({ colorScheme: "${theme.colorScheme}", tokens: "${theme.tokens}" });
+	// A fragment from an app older than the inset has none, so its page gets none.
+	// biome-ignore-start lint/suspicious/noTemplateCurlyInString: these become the page script's own template substitutions.
+	const css = pageThemeCss({
+		colorScheme: "${theme.colorScheme}",
+		tokens: "${theme.tokens}",
+		insetPx: "${Number(theme.insetPx) || 0}",
+	});
+	// biome-ignore-end lint/suspicious/noTemplateCurlyInString: these become the page script's own template substitutions.
 	return `<script>(() => { const sheet = document.createElement("style"); const apply = () => { try { const theme = JSON.parse(decodeURIComponent(location.hash.slice(1))); sheet.textContent = \`${css}\`; } catch {} }; apply(); document.head.prepend(sheet); addEventListener("hashchange", apply); })();</script>`;
 })();
 

@@ -60,6 +60,7 @@ export function HtmlFrame({
 	fitHeight = false,
 	onPageHeight,
 	asPicture = false,
+	insetPx = 0,
 	className,
 }: {
 	html: string;
@@ -75,11 +76,13 @@ export function HtmlFrame({
 	 * skip it.
 	 */
 	asPicture?: boolean;
+	/** How far the page's content sits from the frame's edges, in pixels, unless the page pads its own `body`. */
+	insetPx?: number;
 	className?: string;
 }) {
 	const frame = useRef<HTMLIFrameElement>(null);
 	const [pageHeight, setPageHeight] = useState<number>(FIT_HEIGHT_PX.min);
-	const theme = useAppTheme();
+	const theme: PageTheme = { ...useAppTheme(), insetPx };
 	const fromContentOrigin = useContext(PagesFromContentOrigin);
 
 	useEffect(() => {
@@ -225,7 +228,7 @@ function useSeen(element: RefObject<HTMLElement | null>): boolean {
  * The app's colour scheme and tokens, read from the root element and read
  * again when the theme there changes.
  */
-function useAppTheme(): PageTheme {
+function useAppTheme(): Omit<PageTheme, "insetPx"> {
 	const colorScheme = useSyncExternalStore(onRootThemeChange, rootColorScheme);
 	const [tokens] = useState(rootTokens);
 	return { colorScheme, tokens };
