@@ -501,6 +501,16 @@ export const make = Effect.gen(function* () {
 				"setResolved",
 				transaction(
 					Effect.gen(function* () {
+						// Locked as posting locks it, before its resolution is read, so
+						// a post waits for this change rather than reopening from what
+						// was committed before it.
+						yield* query((db) =>
+							db
+								.select({ id: chat.id })
+								.from(chat)
+								.where(eq(chat.id, marked.id))
+								.for("no key update"),
+						);
 						const changed = yield* query((db) =>
 							db
 								.update(projectChat)

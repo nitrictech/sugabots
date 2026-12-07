@@ -518,10 +518,12 @@ export const make = Effect.gen(function* () {
 				"setResolved",
 				transaction(
 					Effect.gen(function* () {
-						const principal = approved.principal.value;
-						yield* holdTurnOf(principal);
 						const chat = yield* reachedChatOfKind(reach, ["project_chat", "run"]);
+						// The chat is locked before the bot's turn, as a member's post
+						// locks it before the floor locks turns. A turn that has ended
+						// fails the fence, rolling the change back.
 						yield* setChatResolved(chat, approved.input.resolved);
+						yield* holdTurnOf(approved.principal.value);
 					}),
 				),
 			),
