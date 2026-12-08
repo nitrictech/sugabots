@@ -1,4 +1,4 @@
-import { MESSAGE_MAX_LENGTH, type WrittenFile } from "@sugabots/contracts";
+import { MESSAGE_MAX_LENGTH } from "@sugabots/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import { Effect } from "effect";
@@ -40,10 +40,11 @@ import { BotsWithoutModelNotice } from "./BotsWithoutModelNotice.tsx";
 import { ChatComposer } from "./ChatComposer.tsx";
 import { ChatMessages, typersAfter } from "./ChatMessages.tsx";
 import { type JumpTarget, useJumpToPoint } from "./chat-log-position.ts";
+import { EditSubmissionStatus } from "./EditSubmissionStatus.tsx";
 import { useEditSubmissions } from "./edit-submissions.ts";
 import { FileDropTarget } from "./FileDropTarget.tsx";
+import type { AskedBot, FileChatFile } from "./file-chat.ts";
 import { type FileRequests, requestedFileIn, useOpenFileRequest } from "./file-requests.ts";
-import { type AskedBot, EditSubmissionStatus } from "./live-editor-overlays.tsx";
 import { ModelName } from "./ModelName.tsx";
 import { mentionableIn } from "./mentions.tsx";
 import { anyoneTyping, type Typer, TypingIndicator } from "./TypingIndicator.tsx";
@@ -97,7 +98,7 @@ export function FileChatPanel({
 	onPointReached,
 	onShowFile,
 }: {
-	file: WrittenFile;
+	file: FileChatFile;
 	owner: ResourceOwner;
 	bot: AskedBot;
 	readOnly: boolean;

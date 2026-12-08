@@ -70,13 +70,12 @@ import {
 } from "@/story-app.test-support.tsx";
 import { ToastProvider } from "@/ui/toast.tsx";
 import { TooltipProvider } from "@/ui/tooltip.tsx";
-import { FileStage, FilesPage } from "./Files.tsx";
+import { FileEditorStage, FileStage, FilesPage } from "./Files.tsx";
+import { type AskedBot, useAskedBot } from "./file-chat.ts";
 import type { FileChatPoint } from "./file-requests.ts";
 import { LiveDeck } from "./LiveDeck.tsx";
 import { LiveDocument } from "./LiveDocument.tsx";
-import { LiveFileStage } from "./LiveFileStage.tsx";
 import { type Editing, type FileImport, useJoinedDocument } from "./live-editor.tsx";
-import { type AskedBot, useAskedBot } from "./live-editor-overlays.tsx";
 import { hidingTestFile } from "./powerpoint-import-test-file.test-support.ts";
 import {
 	LINKED_IMAGE_LINK,
@@ -803,23 +802,30 @@ describe("the live document stage", () => {
 			queries?: QueryClient;
 		} = {},
 	) {
+		const currentFile = { ...file, id: fileId, chatId, lastEditChatId, kind };
 		return render(
 			<TooltipProvider>
 				<InRoute history={history} queries={queries}>
 					<SessionContext
 						value={{ member: storyMember, error: undefined, refresh: async () => {} }}
 					>
-						<LiveFileStage
-							owner={{ bot: growthDesk }}
-							file={{ ...file, id: fileId, chatId, lastEditChatId, kind }}
-							besideChat={besideChat}
-							chatPoint={chatPoint}
+						<FileEditorStage
+							place={{
+								file: currentFile,
+								owner: { bot: growthDesk },
+								memberId: SAM.id,
+								besideChat,
+								chatPoint,
+							}}
+							listed={undefined}
+							file={currentFile}
 							as={SAM}
-							versions={[file.shownVersion]}
-							now={new Date(at)}
-							onVersionChange={() => {}}
-							onClose={onClose}
-							deletion={undefined}
+							view={{
+								versions: [file.shownVersion],
+								now: new Date(at),
+								onVersionChange: () => {},
+								onClose,
+							}}
 						/>
 					</SessionContext>
 				</InRoute>
@@ -1333,7 +1339,8 @@ describe("the live document stage", () => {
 			fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
 			fireEvent.click(within(await requestCard(file.title)).getByRole("button", { name: "View" }));
 			expect(screen.queryByRole("complementary", { name: "File chat" })).toBeNull();
-			expect(screen.getByText("Ship on Friday.")).toBeDefined();
+			// The chat is there while the editor joins, so View can show the file before it has.
+			expect(await screen.findByText("Ship on Friday.")).toBeDefined();
 
 			fireEvent.click(screen.getByRole("button", { name: "Chat" }));
 			const elsewhere = await requestCard(otherFile.title);
@@ -1376,6 +1383,31 @@ describe("the live document stage", () => {
 		await waitFor(() => expect(closed).toHaveBeenCalled());
 		expect(await screen.findByText("Ship on Friday, as version 2 has it.")).toBeDefined();
 		expect(await exportMarkdown()).toEqual({ name: "Launch plan.md", text: file.content });
+	});
+
+	it("keeps the file's chat, and what is typed in it, as the editor joins", async () => {
+		vi.spyOn(client.api.events, "reportTyping").mockReturnValue(Effect.void);
+		const joining = Promise.withResolvers<null>();
+		vi.spyOn(HocuspocusProvider.prototype, "getToken").mockReturnValueOnce(joining.promise);
+		openStage("0199a3a0-0000-7000-8000-0000000000ea", { besideChat: projectChat(CHAT_ID) });
+		const name = "Message Planner about this file";
+		let panel: HTMLElement;
+		let composer: HTMLElement;
+		try {
+			fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
+			panel = await screen.findByRole("complementary", { name: "File chat" });
+			composer = await within(panel).findByRole("textbox", { name });
+			composer.textContent = "Shorten the introduction";
+			fireEvent.input(composer);
+			expect(screen.getByText("Opening editor")).toBeDefined();
+		} finally {
+			joining.resolve(null);
+		}
+
+		await screen.findByText("Ship on Friday.");
+		expect(screen.getByRole("complementary", { name: "File chat" })).toBe(panel);
+		expect(within(panel).getByRole("textbox", { name })).toBe(composer);
+		expect(composer.textContent).toBe("Shorten the introduction");
 	});
 
 	it("sends a restored phone draft to its original chat after the file is reopened from another chat", async () => {

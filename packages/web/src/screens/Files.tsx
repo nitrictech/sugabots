@@ -6,6 +6,7 @@ import {
 	type ListedFileVersion,
 	type ListedMessageFile,
 	type ListedWrittenFile,
+	type LiveFileKind,
 	MAX_FILE_TITLE_CHARACTERS,
 	type PlacedChat,
 	type WrittenFile,
@@ -27,7 +28,7 @@ import {
 	Play,
 	Trash2,
 } from "lucide-react";
-import { type ReactNode, Suspense, useRef, useState } from "react";
+import { type ReactNode, Suspense, useCallback, useRef, useState } from "react";
 import { chatFileUrl } from "@/lib/chat-files.ts";
 import { API_DID_NOT_ANSWER, failureMessage } from "@/lib/failure.ts";
 import { fileSizeLabel } from "@/lib/file-looks.ts";
@@ -72,11 +73,21 @@ import { FLOATING_ON_PHONE, IconButton, iconButtonClassName } from "@/ui/icon-bu
 import { IconTile } from "@/ui/icon-tile.tsx";
 import { SectionLabel } from "@/ui/section-label.tsx";
 import { Tooltip } from "@/ui/tooltip.tsx";
+import { useFileEditorPanes } from "./FileEditorPanes.tsx";
 import { type ExportOption, FileExport, fileActionClass } from "./FileExport.tsx";
 import { FileNameInput } from "./FileNameInput.tsx";
+import {
+	type FileChat,
+	type FileChatFile,
+	type FileChatPlace,
+	type ReturnedDraft,
+	useFileChat,
+} from "./file-chat.ts";
 import { FILE_KINDS, LoadOutsideRunPage } from "./file-kinds.tsx";
 import type { FileChatPoint } from "./file-requests.ts";
-import type { Present } from "./live-editor.tsx";
+import type { JoinedLiveFile, LiveFileExports } from "./LiveFileEditor.tsx";
+import type { Editing, Present } from "./live-editor.tsx";
+import { OutOfDateNotice } from "./live-editor-notices.tsx";
 import { NewFile } from "./NewFile.tsx";
 
 type Loading = "loading" | "failed";
@@ -441,7 +452,7 @@ export function FileStage({
 }: {
 	owner: ResourceOwner;
 	navigation?: ReactNode;
-	besideChat?: PlacedChat;
+	besideChat?: BesideFileChat;
 	/** A message to point out in the file's chat, such as the edit request View goes to. */
 	chatPoint?: FileChatPoint;
 	fileId: string;
@@ -450,9 +461,11 @@ export function FileStage({
 	onVersionChange: (version: number | undefined) => void;
 	onClose: CloseStage;
 }) {
+	const projectId = resourceProjectId(owner);
 	const shown = useFile(fileId, version);
+	const preview = useFile(fileId, besideChat?.card?.version, false);
 	const versions = useFileVersions(fileId);
-	const ownerFiles = useFiles(resourceProjectId(owner));
+	const ownerFiles = useFiles(projectId);
 	const remove = useDeleteFile();
 	const rename = useRenameFile();
 	const { member, error: sessionError } = useSession();
@@ -497,43 +510,220 @@ export function FileStage({
 			</Stage>
 		);
 	}
-	if (!ownersFile || !shown.data) {
-		const summary = ownersFile && !isMessageFile(ownersFile) ? ownersFile : undefined;
+	const file = ownersFile && shown.data;
+	const listed = ownersFile && !isMessageFile(ownersFile) ? ownersFile : undefined;
+	const loading = (openingEditor?: OpeningFileEditor) => (
+		<FileStageView {...view} file={undefined} summary={listed} openingEditor={openingEditor} />
+	);
+	const openingFile = file ?? listed ?? fileFromChat(besideChat, projectId, shown.data, preview);
+	const shownVersion = file?.shownVersion.number ?? version;
+	const memberId =
+		member?.id ?? (member === undefined && !sessionError ? besideChat?.memberId : undefined);
+	if (
+		openingFile &&
+		isEditedLive(openingFile) &&
+		(shownVersion === undefined || shownVersion === openingFile.version)
+	) {
+		if (!file && !besideChat)
+			return loading(member ? openingFileEditor(openingFile.kind) : undefined);
+		const currentFile = file && isEditedLive(file) ? file : undefined;
+		if (memberId) {
+			return (
+				<FileEditorStage
+					key={`${memberId}:${fileId}`}
+					place={{
+						file: openingFile,
+						owner,
+						memberId,
+						besideChat: besideChat?.chat,
+						returnDraft: besideChat?.returnDraft,
+						chatPoint,
+					}}
+					listed={listed}
+					file={currentFile}
+					as={member ?? undefined}
+					view={view}
+				/>
+			);
+		}
+		if (currentFile && member === undefined && !sessionError)
+			return (
+				<FileStageView
+					{...view}
+					file={currentFile}
+					openingEditor={openingFileEditor(currentFile.kind)}
+				/>
+			);
+	}
+	return file ? <FileStageView {...view} file={file} /> : loading();
+}
+
+interface BesideFileChat {
+	chat: PlacedChat;
+	memberId: string;
+	card?: { version: number; created?: FileChatFile };
+	returnDraft?: (draft: ReturnedDraft) => void;
+}
+
+/** A file card and its numbered preview can place the chat before the project's file list arrives. */
+function fileFromChat(
+	beside: BesideFileChat | undefined,
+	projectId: string,
+	shown: WrittenFile | undefined,
+	preview: Pick<ReturnType<typeof useFile>, "data" | "error">,
+): (FileChatFile & { version?: number }) | undefined {
+	if (!beside || beside.chat.projectId !== projectId) return undefined;
+	if (!beside.card) return shown?.chatId === beside.chat.id ? shown : undefined;
+	return (
+		shown ?? (fileAccessDenied(preview.error) ? undefined : (preview.data ?? beside.card.created))
+	);
+}
+
+type EditedFile = WrittenFile & { kind: LiveFileKind };
+
+/**
+ * A file members edit live opened large at its current version, joining
+ * its live document once its content and the member are known. The stage is
+ * laid out for the editor from the first frame.
+ */
+export function FileEditorStage({
+	place,
+	listed,
+	file,
+	as,
+	view,
+}: {
+	place: FileChatPlace;
+	listed: ListedWrittenFile | undefined;
+	file: EditedFile | undefined;
+	as: Editing | undefined;
+	view: FileStageControls;
+}) {
+	const chat = useFileChat(place);
+	const [joined, setJoined] = useState<JoinedLiveFile>();
+	const joining = file !== undefined && as !== undefined;
+	return (
+		<>
+			{joining && (
+				<Suspense fallback={null}>
+					<LiveFileJoin
+						file={file}
+						memberId={as.id}
+						projectId={resourceProjectId(place.owner)}
+						onJoinedChange={setJoined}
+					/>
+				</Suspense>
+			)}
+			<FileEditorStageView
+				{...view}
+				chat={chat}
+				summary={listed}
+				file={file}
+				as={as}
+				joined={joined}
+			/>
+		</>
+	);
+}
+
+/**
+ * The stage of a file members edit live, holding the editor on `joined` in
+ * place of the file's content once it is open, with who else is in it and
+ * whether what is typed is saved. Until then, the editor's place and the
+ * file's chat are laid out as they will be, so the chat stays where it is as
+ * the editor arrives. While the live document can't be joined, as when the API
+ * refuses the member or can't be reached, the file is read instead, at its
+ * current version, as an earlier one is.
+ */
+export function FileEditorStageView({
+	chat,
+	summary,
+	file,
+	as,
+	joined,
+	...controls
+}: FileStageControls & {
+	chat: FileChat;
+	/** The file as its project lists it, which names it while its content loads. */
+	summary: ListedWrittenFile | undefined;
+	/** The file at its current version, once loaded. */
+	file: EditedFile | undefined;
+	as: Editing | undefined;
+	/** The file's live document as this tab has joined it; nothing until it has begun to. */
+	joined: JoinedLiveFile | undefined;
+}) {
+	const opened = joined?.document;
+	const live = opened?.state === "open" || opened?.state === "recovering" ? opened : undefined;
+	const closed = opened !== undefined && !live && opened.state !== "opening";
+	const panes = useFileEditorPanes(
+		chat,
+		closed ? "closed" : live ? (live.readOnly ? "view" : "edit") : "opening",
+	);
+	const [presenceSlot, setPresenceSlot] = useState<HTMLElement | null>(null);
+	const [statusSlot, setStatusSlot] = useState<HTMLElement | null>(null);
+	// A function kept in state is set with one that returns it, or React would call it.
+	const [present, setPresent] = useState<Present>();
+	const onPresent = useCallback(
+		(presenter: Present | undefined) => setPresent(() => presenter),
+		[],
+	);
+	const [exports, setExports] = useState<LiveFileExports>();
+	if (file && closed) {
+		const noun = file.kind === "slides" ? "deck" : "document";
 		return (
-			<LoadingFileStage
-				navigation={navigation}
-				summary={summary}
-				editing={Boolean(
-					member &&
-						summary &&
-						isEditedLive(summary) &&
-						(version ?? summary.version) === summary.version,
-				)}
-				onClose={onClose}
+			<FileStageView
+				{...controls}
+				file={file}
+				notice={opened?.state === "refused" && <OutOfDateNotice noun={noun} />}
 			/>
 		);
 	}
-	const file = shown.data;
-	// The current version opens live with the member's access. Earlier versions open from storage.
-	if (isEditedLive(file) && file.shownVersion.number === file.version) {
-		if (member === undefined && !sessionError)
-			return <FileStageView {...view} file={file} openingEditor />;
-		if (!member) return <FileStageView {...view} file={file} />;
+	if (!file || !as || !joined || !live) {
+		const openingEditor = openingFileEditor(chat.file.kind, panes);
 		return (
-			<Suspense fallback={<FileStageView {...view} file={file} openingEditor />}>
-				<LiveFileStage
-					key={`${member.id}:${file.id}`}
-					{...view}
-					owner={owner}
-					file={file}
-					as={member}
-					besideChat={besideChat}
-					chatPoint={chatPoint}
-				/>
-			</Suspense>
+			<FileStageView
+				{...controls}
+				file={file}
+				summary={summary}
+				openingEditor={file || summary || panes.replacesBesideChat ? openingEditor : undefined}
+			/>
 		);
 	}
-	return <FileStageView {...view} file={file} />;
+	const { Editor } = joined;
+	return (
+		<FileStageView
+			{...controls}
+			file={file}
+			live={{
+				editor: panes.withEditor(
+					<Editor
+						joined={live}
+						file={file}
+						as={as}
+						bot={panes.editorBot}
+						presenceSlot={presenceSlot}
+						statusSlot={statusSlot}
+						suggestionsInChat={live.state === "open" ? panes.suggestionsInChat : undefined}
+						onPresent={onPresent}
+						onExportsChange={setExports}
+						onImportRefused={controls.deletion?.onDelete}
+					/>,
+					live.state === "recovering",
+				),
+				presence: (
+					<>
+						<span ref={setPresenceSlot} className="flex items-center gap-2" />
+						{panes.toggleChat}
+					</>
+				),
+				// A phone's header has room for the title or the word beside it, and the title says more.
+				status: <span ref={setStatusSlot} className="max-md:hidden" />,
+				readForExport: exports?.readForExport,
+				officeExports: exports?.officeExports ?? [],
+				present,
+			}}
+		/>
+	);
 }
 
 function fileAccessDenied(error: unknown) {
@@ -545,41 +735,33 @@ function fileAccessDenied(error: unknown) {
 
 /*
  * The editors' libraries are a large part of the app that only a file edited
- * live needs, so they load with the first one opened.
+ * live needs, so they load with the first one opened. The join hands the
+ * stage its editor, from the same load, so nothing waits on the editor alone.
  */
-const LiveFileStage = lazyNamed(
-	() => import("./LiveFileStage.tsx").then(({ LiveFileStage }) => ({ LiveFileStage })),
-	"LiveFileStage",
+const LiveFileJoin = lazyNamed(
+	() => import("./LiveFileEditor.tsx").then(({ LiveFileJoin }) => ({ LiveFileJoin })),
+	"LiveFileJoin",
 );
 
-function LoadingFileStage({
-	navigation,
-	summary,
-	editing,
-	onClose,
-}: {
-	navigation?: ReactNode;
-	summary?: ListedWrittenFile;
-	editing: boolean;
-	onClose: CloseStage;
-}) {
-	return (
-		<FileStageFrame
-			navigation={navigation}
-			file={summary}
-			editing={editing}
-			byline={summary && !editing && <FileSkeleton className="my-1 block h-2 w-20" />}
-			presence={editing && <FileSkeleton className="h-7 w-16" />}
-			exportMenu={<FileSkeleton className="h-7 w-24 max-md:h-11 max-md:rounded-full" />}
-			history={<FileSkeleton className="size-8 max-md:size-11 max-md:rounded-full" />}
-			onClose={onClose}
-		>
-			<span role="status" className="sr-only">
-				Loading file
-			</span>
-			<FileContentSkeleton kind={summary?.kind} />
-		</FileStageFrame>
-	);
+interface OpeningFileEditor {
+	content: ReactNode;
+	presence: ReactNode;
+}
+
+function openingFileEditor(
+	kind: WrittenFileKind,
+	panes?: ReturnType<typeof useFileEditorPanes>,
+): OpeningFileEditor {
+	const content = <FileContentSkeleton kind={kind} />;
+	return {
+		content: panes ? panes.withEditor(content) : content,
+		presence: (
+			<>
+				<FileSkeleton className="h-7 w-16" />
+				{panes?.toggleChat}
+			</>
+		),
+	};
 }
 
 function FileContentSkeleton({ kind }: { kind?: WrittenFile["kind"] }) {
@@ -639,8 +821,26 @@ const KEPT_AS: Record<WrittenFileKind, Omit<ExportOption, "onSave">> = {
 	html: { label: "Web page", description: ".html file that opens in a browser", Icon: FileText },
 };
 
+interface FileStageControls {
+	navigation?: ReactNode;
+	/** Newest first. */
+	versions: readonly ListedFileVersion[];
+	now: Date;
+	onVersionChange: (version: number | undefined) => void;
+	onClose: CloseStage;
+	/** Without it, there is no Delete. */
+	deletion?: Deletion;
+	onRename?: (title: string) => Promise<void>;
+}
+
+/**
+ * A file opened large, with its controls: read at the version shown, or
+ * edited live. While its content loads, placeholders stand in for it, in
+ * the places it will take.
+ */
 export function FileStageView({
 	file,
+	summary,
 	navigation,
 	versions,
 	now,
@@ -651,24 +851,37 @@ export function FileStageView({
 	notice,
 	deletion,
 	onRename,
-}: {
-	file: WrittenFile;
-	navigation?: ReactNode;
-	/** Newest first. */
-	versions: readonly ListedFileVersion[];
-	now: Date;
-	onVersionChange: (version: number | undefined) => void;
-	onClose: CloseStage;
+}: FileStageControls & {
+	/** Nothing while its content loads. */
+	file: WrittenFile | undefined;
+	/** The file as its project lists it, which names it while its content loads. */
+	summary?: ListedWrittenFile;
 	/** Without it, the file is read, at the version shown. */
 	live?: LiveEditingView;
-	openingEditor?: boolean;
+	openingEditor?: OpeningFileEditor;
 	notice?: ReactNode;
-	/** Without it, there is no Delete. */
-	deletion?: Deletion;
-	onRename?: (title: string) => Promise<void>;
 }) {
 	const [confirmingDelete, setConfirmingDelete] = useState(false);
 	const editing = Boolean(live || openingEditor);
+	if (!file)
+		return (
+			<FileStageFrame
+				navigation={navigation}
+				file={summary}
+				editing={editing}
+				byline={summary && !editing && <FileSkeleton className="my-1 block h-2 w-20" />}
+				presence={openingEditor?.presence}
+				exportMenu={<FileSkeleton className="h-7 w-24 max-md:h-11 max-md:rounded-full" />}
+				history={<FileSkeleton className="size-8 max-md:size-11 max-md:rounded-full" />}
+				onClose={onClose}
+			>
+				<span role="status" className="sr-only">
+					Loading file
+				</span>
+				{/* Second, as a loaded file's content is, so a chat beside it stays mounted as that arrives. */}
+				{openingEditor?.content ?? <FileContentSkeleton kind={summary?.kind} />}
+			</FileStageFrame>
+		);
 	const kind = FILE_KINDS[file.kind];
 	const shown = file.shownVersion;
 	const page = (
@@ -679,12 +892,12 @@ export function FileStageView({
 		/>
 	);
 	const readForExport = editing ? live?.readForExport : () => file.content;
-	function downloadFile() {
+	const downloadFile = () => {
 		const content = readForExport?.();
 		if (content === undefined) return;
 		const { extension, type, formatContent } = kind.file;
 		downloadBlob(new Blob([formatContent(content)], { type }), file.title, extension);
-	}
+	};
 	const exports: ExportOption[] = [
 		...(live?.officeExports ?? []),
 		{ ...KEPT_AS[file.kind], onSave: readForExport && downloadFile },
@@ -724,7 +937,7 @@ export function FileStageView({
 					live?.status
 				)
 			}
-			presence={openingEditor ? <FileSkeleton className="h-7 w-16" /> : live?.presence}
+			presence={openingEditor?.presence ?? live?.presence}
 			history={
 				<VersionHistory
 					file={file}
@@ -739,7 +952,7 @@ export function FileStageView({
 			{live ? (
 				live.editor
 			) : openingEditor ? (
-				<FileContentSkeleton kind={file.kind} />
+				openingEditor.content
 			) : file.kind === "html" && file.outsideRun ? (
 				<LoadOutsideRunPage key={`${file.id}:${shown.number}`} source={file.outsideRun}>
 					{page}

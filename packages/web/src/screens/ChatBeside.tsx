@@ -1,14 +1,16 @@
 import {
 	type ChatDetails,
 	type CurrentUser,
+	filesWrittenBy,
 	isMessageFile,
 	type ListedFile,
 	type Message,
 } from "@sugabots/contracts";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "@tanstack/react-router";
 import { chatFileUrl } from "@/lib/chat-files.ts";
 import { type ChatLocation, placeBot } from "@/lib/chats.ts";
-import { useFiles } from "@/lib/files.ts";
+import { fileKey, useFiles } from "@/lib/files.ts";
 import { resourceProjectId, useLeadBot } from "@/lib/resource-owner.tsx";
 import { useLeave } from "@/ui/back-button.tsx";
 import { AutomationPanel } from "./AutomationPanel.tsx";
@@ -19,6 +21,7 @@ import { DesktopStage } from "./DesktopViewer.tsx";
 import { type ChatContents, DetailsPanel, ProjectDetails } from "./DetailsPanel.tsx";
 import { writtenIn } from "./FileCards.tsx";
 import { FileStage } from "./Files.tsx";
+import type { FileChatFile, ReturnedDraft } from "./file-chat.ts";
 import type { ProjectChatToChange } from "./ProjectChatMenu.tsx";
 import type { Staged, StagedChange } from "./staged.ts";
 
@@ -36,6 +39,7 @@ export function ChatBeside({
 	staged,
 	onStagedChange,
 	onOpenAutomations,
+	returnDraft,
 	shownMessages,
 	projectChatName,
 	projectChatToChange,
@@ -50,6 +54,8 @@ export function ChatBeside({
 	staged: Staged | undefined;
 	onStagedChange: StagedChange;
 	onOpenAutomations: (view?: AutomationsView) => void;
+	/** Puts what was typed in a file's chat, while it stood in for this chat, in this chat's composer. */
+	returnDraft: (draft: ReturnedDraft) => void;
 	/** The messages loaded so far, whose files Details lists. */
 	shownMessages: readonly Message[];
 	/** What a project's chat is called, as its project lists it. */
@@ -58,6 +64,7 @@ export function ChatBeside({
 	projectChatToChange: ProjectChatToChange | undefined;
 }) {
 	const { leaveFor } = useLeave();
+	const queries = useQueryClient();
 	const { pathname } = useLocation();
 	const bot = placeBot(owner);
 	const lead = useLeadBot(owner);
@@ -66,9 +73,11 @@ export function ChatBeside({
 	const closeStage = () => onStagedChange(undefined);
 
 	if (staged?.kind === "file") {
+		const listed = projectFiles.data?.some((file) => file.id === staged.fileId);
+		const card = listed ? undefined : stagedFileCard(shownMessages, staged.fileId, queries);
 		return (
 			<FileStage
-				besideChat={details.chat}
+				besideChat={{ chat: details.chat, memberId: signedIn.id, card, returnDraft }}
 				owner={owner}
 				fileId={staged.fileId}
 				version={staged.version}
@@ -153,6 +162,33 @@ export function ChatBeside({
 			onClose={closeDetails}
 		/>
 	);
+}
+
+function stagedFileCard(messages: readonly Message[], fileId: string, queries: QueryClient) {
+	let previewVersion: number | undefined;
+	let created: FileChatFile | undefined;
+	for (const { parts, author, chatId } of messages) {
+		for (const part of parts) {
+			if (part.type !== "written_file" && part.type !== "tool_call") continue;
+			const card = part.type === "written_file" ? part : filesWrittenBy([part])[0];
+			if (card?.fileId !== fileId) continue;
+			if (
+				previewVersion === undefined ||
+				queries.getQueryState(fileKey(fileId, card.version))?.status === "success"
+			)
+				previewVersion = card.version;
+			// Version one on a writing call was created here. A card carried by a feed was written in its run.
+			if (part.type === "tool_call" && card.version === 1 && author.kind === "bot")
+				created = {
+					id: fileId,
+					kind: card.kind,
+					title: card.title,
+					chatId,
+					createdBy: { botId: author.id, name: author.name },
+				};
+		}
+	}
+	return previewVersion === undefined ? undefined : { version: previewVersion, created };
 }
 
 /** The chat's own written files and the files its loaded messages share or ask to edit. */

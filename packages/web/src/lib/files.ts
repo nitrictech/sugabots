@@ -54,9 +54,10 @@ export function useFiles(projectId: string, enabled = true) {
 }
 
 /** The file at `version`, or at its current version when none is given. */
-export function useFile(fileId: string, version?: number) {
+export function useFile(fileId: string, version?: number, enabled = true) {
 	return useQuery({
 		...fileQuery(fileId, version),
+		enabled,
 		refetchOnMount: version === undefined ? "always" : true,
 	});
 }

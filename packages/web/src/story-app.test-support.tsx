@@ -47,6 +47,13 @@ export function refuseLiveEditor(fileId: string) {
 		.addEventListener("connection", ({ client }) => client.close());
 }
 
+/** Keeps the live editor joining until `refused` settles, then refuses the member as `refuseLiveEditor` does. */
+export function holdLiveEditor(fileId: string, refused: Promise<void>) {
+	return ws
+		.link(api(`/files/${fileId}/live`))
+		.addEventListener("connection", ({ client }) => void refused.then(() => client.close()));
+}
+
 export const storyMember: CurrentUser = {
 	id: "0199a3a0-0000-7000-8000-000000000009",
 	name: "Rowan Ellis",

@@ -24,10 +24,10 @@ import {
 	TITLE,
 	withBotSuggestion,
 } from "./deck-story.test-support.ts";
+import type { AskedBot } from "./file-chat.ts";
 import { LiveDeck } from "./LiveDeck.tsx";
 import { useHeldLiveDocument } from "./live-document-story.test-support.ts";
 import type { Present } from "./live-editor.tsx";
-import type { AskedBot } from "./live-editor-overlays.tsx";
 
 const DECK_TITLE = "Q4 outreach plan";
 
