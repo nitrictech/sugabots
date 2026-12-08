@@ -46,11 +46,7 @@ const exportImageSchema = Schema.Struct({
 });
 export type ExportImage = typeof exportImageSchema.Type;
 
-/**
- * What a Word or PowerPoint file is given of an image: a raster image by its
- * header alone, as the file holds a placeholder of its size until it is sent
- * (`placeholderOf`), or an SVG whole, since its drawing needs all of it.
- */
+/** What a Word or PowerPoint file is given of an image: a raster image's header, or an SVG whole. */
 const officeImageSchema = Schema.Union([
 	rasterHeaderSchema,
 	Schema.Struct({ contentType: Schema.Literal(SVG_TYPE), bytes: Transferable.Uint8Array }),
@@ -83,11 +79,7 @@ const snapshotFields = {
 	document: documentJsonSchema,
 };
 
-/**
- * The snapshot and owned image buffers sent to a worker after the reader's
- * access check: a PDF's images whole, and a Word or PowerPoint file's as
- * `OfficeImage`s.
- */
+/** The snapshot and its images sent to a worker after the reader's access check. */
 const exportInputSchema = Schema.Union([
 	Schema.Struct({
 		format: Schema.Literal("pdf"),
@@ -104,10 +96,8 @@ export type ExportInput = typeof exportInputSchema.Type;
 
 /**
  * What the export worker (`render-worker.ts`) does: draw an `ExportInput` as
- * its format's file, whose bytes move back rather than being copied: a PDF
- * whole, and a Word or PowerPoint file with a placeholder for each image
- * (`OfficePackage`). A `SlidePictureExportFailed` numbers the slides of the
- * deck as it was drawn.
+ * its format's file, whose bytes move back rather than being copied. A
+ * `SlidePictureExportFailed` numbers the slides of the deck as it was drawn.
  */
 export const ExportRenders = RpcGroup.make(
 	Rpc.make("RenderExport", {

@@ -6,16 +6,10 @@ import { describe, expect, it } from "vitest";
 import { placeholderOf, type RasterHeader } from "./image-headers.ts";
 import { type OfficePackage, placedImagesIn, withImagesStreamedIn } from "./package-images.ts";
 
-/*
- * A Word or PowerPoint file sent with its images streamed into it, read from
- * its start, as a reader that streams a ZIP reads it, rather than from its
- * directory at the end.
- */
-
 const IMAGE_ID = "a".repeat(64);
 const OTHER_IMAGE_IDS = [..."bcdefgh"].map((letter) => letter.repeat(64));
 
-/** The images a download that has stopped taking its bytes holds: the one on its way out, the one queued after it, and the one JSZip reads before it pauses. */
+// A stalled download holds the image going out, the one queued after it, and the one JSZip reads before pausing.
 const HELD_AT_MOST = 3;
 
 /** An image's bytes, made up. */

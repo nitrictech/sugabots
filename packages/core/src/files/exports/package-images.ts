@@ -5,7 +5,7 @@ import * as Transferable from "effect/workers/Transferable";
 import JSZip from "jszip";
 import { placeholderOf, type RasterHeader } from "./image-headers.ts";
 
-/** The part holding the placeholder for `imageId`, and whether the image's EXIF orientation is reset when it is put there (`withOrientationUpright`). */
+/** Where `imageId`'s placeholder is, and whether its EXIF orientation is reset when it is put there. */
 const packagedImageSchema = Schema.Struct({
 	part: Schema.String,
 	imageId: Schema.String,
@@ -13,11 +13,7 @@ const packagedImageSchema = Schema.Struct({
 });
 export type PackagedImage = typeof packagedImageSchema.Type;
 
-/**
- * A Word or PowerPoint file holding a placeholder for each image
- * (`placeholderOf`), and where those placeholders are. Its bytes move from
- * the worker that made it, so they must fill their own buffer.
- */
+/** A Word or PowerPoint file with a placeholder per image, and where they are; its bytes must fill their own buffer. */
 export const officePackageSchema = Schema.Struct({
 	bytes: Transferable.Uint8Array,
 	images: Schema.Array(packagedImageSchema),
@@ -48,10 +44,8 @@ export async function placedImagesIn(
 const latin1 = (bytes: Uint8Array) => Buffer.from(bytes).toString("latin1");
 
 /**
- * The bytes of `office` with each image in place of its placeholder, each
- * read from `imageBytes` only when its part is reached. Each image is read
- * whole and stored uncompressed, so its size and checksum go in the part's
- * header, before its bytes, as readers that stream a ZIP need.
+ * `office` with each image read into its placeholder's part as it is reached,
+ * stored with its size and checksum before its bytes, as streaming ZIP readers need.
  */
 export function withImagesStreamedIn<E>(
 	office: OfficePackage,
@@ -82,12 +76,7 @@ export function withImagesStreamedIn<E>(
 	);
 }
 
-/**
- * `zip`'s bytes, pausing JSZip, and so its image reads, whenever the
- * download hasn't taken what it was given. JSZip's own `generateNodeStream`
- * reads on ahead of a download that has stopped taking bytes, and can't be
- * destroyed when it goes.
- */
+// JSZip's own generateNodeStream reads ahead of a stalled download and can't be destroyed.
 function zippedOf(zip: JSZip): Readable {
 	const zipping = zip.generateInternalStream({
 		type: "nodebuffer",
@@ -123,13 +112,7 @@ const APP1 = 0xe1;
 const ORIENTATION_TAG = 0x0112;
 const AS_STORED = 1;
 
-/**
- * A copy of `bytes`, a JPEG's, whose EXIF says its orientation is as it is
- * stored, its pixels as they were: the file turns and mirrors the picture
- * itself (`pictureAt`), which a program that turns a picture by its EXIF, as
- * some do, would otherwise do a second time. `bytes` itself when it says no
- * orientation.
- */
+/** A copy of the JPEG `bytes` whose EXIF says it is upright, as the file turns it itself (`pictureAt`). */
 function withOrientationUpright(bytes: Uint8Array): Uint8Array {
 	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 	for (let at = 2; at + 4 <= bytes.length && bytes[at] === 0xff; ) {

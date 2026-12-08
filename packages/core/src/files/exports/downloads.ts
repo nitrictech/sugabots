@@ -111,12 +111,9 @@ export const make = Effect.gen(function* () {
 		);
 
 	/**
-	 * An image the file `reach` is about keeps, as a download holds it:
-	 * `undefined` once it is gone, as when it was deleted with the file while
-	 * it was read, or when its bytes are of no kind a file keeps, or of none of
-	 * `kinds` for a download that draws only those, which leaves it out. An
-	 * image kept as a kind outside `kinds` is not read. Also gives a stream
-	 * that reads its bytes again, which still works after the operation ends.
+	 * An image the file `reach` is about keeps, read whole, and a stream that
+	 * reads it again after the operation ends: `undefined` when gone or not of
+	 * `kinds`.
 	 */
 	const keptImage =
 		<P, F>(reach: ReachesFile<P, F>) =>
@@ -140,11 +137,7 @@ export const make = Effect.gen(function* () {
 				Effect.catchTag("FileImageNotFound", () => Effect.succeed(undefined)),
 			);
 
-	/**
-	 * What the export of the file `reach` is about is made from, its images
-	 * read: `document`, as much of the file as the export draws. For a Word or
-	 * PowerPoint file, also a stream of each image's bytes by id.
-	 */
+	/** `document`'s export input, its images read, and a stream of each image's bytes by id. */
 	const prepare = <P, F>(
 		reach: ReachesFile<P, F>,
 		file: Pick<WrittenFile, "id" | "title">,

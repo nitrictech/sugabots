@@ -28,12 +28,7 @@ export function rasterHeaderOf(bytes: Uint8Array): RasterHeader | undefined {
 	return { contentType, byteLength: bytes.byteLength, width, height, orientation };
 }
 
-/**
- * What Word's and PowerPoint's writers are given in place of an image, so
- * the file they write stays small. They read only its size, so it is a PNG
- * header of the image's size, whatever its kind, ending with the image's id
- * so each image's placeholder is its own.
- */
+/** A PNG header of the image's size, ending with its id, that Word's and PowerPoint's writers take in its place. */
 export function placeholderOf({ width, height }: RasterHeader, imageId: string): Uint8Array {
 	const size = Buffer.alloc(13);
 	size.writeUInt32BE(width, 0);
