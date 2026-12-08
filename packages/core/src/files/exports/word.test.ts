@@ -9,6 +9,8 @@ import { SaxesParser } from "saxes";
 import { beforeAll, describe, expect, it } from "vitest";
 import { Ids } from "../../ids/ids.ts";
 import type { FileDownloads } from "./downloads.ts";
+import { officeFileOf } from "./exports.test-support.ts";
+import { officeImageIn } from "./render-input.ts";
 import { wordFileOf } from "./word.ts";
 
 /*
@@ -57,11 +59,15 @@ const keptImages = new Map(
 /** The Word file of the document `markdown` reads as, and the images it asked for. */
 async function wordFile(markdown: string, title = FILE.title) {
 	const asked: FileImageIds[] = [];
-	const file = await Effect.runPromise(
+	const office = await Effect.runPromise(
 		wordFileOf({ ...FILE, title }, documentFromMarkdown(markdown), (image) => {
 			asked.push(image);
-			return Effect.succeed(keptImages.get(image.imageId));
+			const kept = keptImages.get(image.imageId);
+			return Effect.succeed(kept && officeImageIn(Uint8Array.from(kept.bytes)));
 		}).pipe(Effect.provide(Ids.layer)),
+	);
+	const file = await officeFileOf(office, (imageId) =>
+		Effect.succeed(keptImages.get(imageId)?.bytes),
 	);
 	return { file, asked };
 }

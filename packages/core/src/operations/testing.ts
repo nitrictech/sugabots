@@ -43,9 +43,18 @@ export function operationOutcome<Name extends RequestOperationName>(
 	return requestOutcome(call(principal, name, input));
 }
 
+/** An operation's output stream, which needs no services. */
+const isOutputStream = (value: unknown): value is Stream.Stream<unknown, Error> =>
+	Stream.isStream(value);
+
+/** `ok` when `request` succeeds, reading any output stream to its end; otherwise the tag it failed with. */
 export async function requestOutcome(request: Promise<unknown>): Promise<string> {
 	try {
-		await request;
+		const output = await request;
+		if (typeof output === "object" && output !== null && "stream" in output) {
+			const { stream } = output;
+			if (isOutputStream(stream)) await Effect.runPromise(Stream.runDrain(stream));
+		}
 		return "ok";
 	} catch (failure) {
 		if (

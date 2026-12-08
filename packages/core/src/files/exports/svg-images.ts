@@ -6,6 +6,7 @@ import { DisplayName } from "@sugabots/errors";
 import type { Node } from "@tiptap/pm/model";
 import { Effect } from "effect";
 import type { FileDownloads } from "./downloads.ts";
+import type { RasterHeader } from "./image-headers.ts";
 import {
 	contentAreaOf,
 	drawnAttributesOf,
@@ -73,7 +74,7 @@ const CSS_PIXELS_PER_PIXEL_READ = 72 / CSS_DENSITY;
 /** Renders one bounded PNG per distinct SVG at its largest placement in the deck. */
 export const svgImagesIn = (
 	deck: Node,
-	images: ReadonlyMap<string, FileDownloads.Image>,
+	images: ReadonlyMap<string, FileDownloads.Image | RasterHeader>,
 	blocksShownAsText?: ReadonlySet<string>,
 ) =>
 	Effect.gen(function* () {
@@ -211,7 +212,7 @@ interface PlacedSvg {
 /** Speaker notes and blocks the writer renders as text do not need PNG fallbacks. */
 function placedSvgs(
 	deck: Node,
-	images: ReadonlyMap<string, FileDownloads.Image>,
+	images: ReadonlyMap<string, FileDownloads.Image | RasterHeader>,
 	blocksShownAsText?: ReadonlySet<string>,
 ) {
 	const placed = new Map<string, PlacedSvg>();

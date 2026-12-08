@@ -69,6 +69,7 @@ import { named } from "../../proofs/proof.ts";
 import { proveReachesFile } from "../../proofs/reaches-file.ts";
 import { signedIn } from "../../proofs/world.test-support.ts";
 import { ChatFileStore } from "../chat-file-store.ts";
+import { downloaded } from "../exports/exports.test-support.ts";
 import { Files } from "../files.ts";
 import { versionKey } from "../versions.ts";
 import { readHtml } from "./html-reader.ts";
@@ -594,7 +595,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		expect(await botReads(made.id)).toMatchObject({ version: 1, content: paragraph });
 		added.removeAttribute("suggestion");
 		await reachedServer(kim);
-		const word = await registry.call(who, "files.downloadWord", { fileId: made.id });
+		const word = await downloaded(registry.call(who, "files.downloadWord", { fileId: made.id }));
 		const zip = await JSZip.loadAsync(word.bytes);
 		const [embedded] = zip.file(/^word\/media\/.*\.png$/);
 		expect(await embedded?.async("nodebuffer")).toEqual(LAUNCH_PNG);
@@ -686,7 +687,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			expect(snapshot).toHaveBeenCalledTimes(2);
 			word.abort();
 			await expect(first).rejects.toBeDefined();
-			const next = await registry.call(viewer, "files.downloadWord", input);
+			const next = await downloaded(registry.call(viewer, "files.downloadWord", input));
 			expect(next.name).toBe("Launch plan.docx");
 		} finally {
 			word.abort();
@@ -728,21 +729,21 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		expect(change.status).toBe("suggested");
 
 		const viewer = await signedIn(viewerId);
-		const word = await registry.call(viewer, "files.downloadWord", { fileId: made.id });
-		const pdf = await registry.call(viewer, "files.downloadPdf", { fileId: made.id });
+		const word = await downloaded(registry.call(viewer, "files.downloadWord", { fileId: made.id }));
+		const pdf = await downloaded(registry.call(viewer, "files.downloadPdf", { fileId: made.id }));
 
 		const { value } = await mammoth.extractRawText({ buffer: Buffer.from(word.bytes) });
 		expect(value.trim()).toMatch(/^Kim's plan: Ship on Friday\./);
 		expect(value).not.toContain("Monday");
 		expect(word.name).toBe("Launch plan.docx");
 		expect(pdf).toMatchObject({ name: "Launch plan.pdf", contentType: "application/pdf" });
-		const downloaded = await getDocumentProxy(pdf.bytes.slice());
-		const { text } = await extractText(downloaded);
+		const read = await getDocumentProxy(pdf.bytes.slice());
+		const { text } = await extractText(read);
 		expect(text.length).toBeGreaterThan(1);
 		expect(text[0]).toContain("Kim's plan: Ship on Friday.");
 		expect(text.join(" ")).not.toContain("Monday");
 		expect(text.at(-1)).toContain("Task 40");
-		expect(await extractImages(downloaded, 1)).toHaveLength(1);
+		expect(await extractImages(read, 1)).toHaveLength(1);
 		await expect(
 			registry.call(await signedIn(outsiderId), "files.downloadPdf", { fileId: made.id }),
 		).rejects.toMatchObject({ _tag: "ResourceHidden" });
@@ -2003,7 +2004,9 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 				await reachedServer(kim);
 				expect((await botReads(fileId)).content).toContain(address);
 				const viewer = await signedIn(viewerId);
-				const deck = await registry.call(viewer, "files.downloadPowerPoint", { fileId });
+				const deck = await downloaded(
+					registry.call(viewer, "files.downloadPowerPoint", { fileId }),
+				);
 				const zip = await JSZip.loadAsync(deck.bytes);
 				const xml = async (part: string) =>
 					new DOMParser().parseFromString(
@@ -2022,7 +2025,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 				const png = await media?.async("nodebuffer");
 				expect(png && imageTypeOf(png)).toBe("image/png");
 				if (pictureFile.type === "image/png") expect(png).toEqual(LAUNCH_PNG);
-				const pdf = await registry.call(viewer, "files.downloadPdf", { fileId });
+				const pdf = await downloaded(registry.call(viewer, "files.downloadPdf", { fileId }));
 				expect(await extractImages(await getDocumentProxy(pdf.bytes), 1)).toHaveLength(1);
 			},
 		);
@@ -2241,8 +2244,10 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			)();
 			const lee = await signedIn(viewerId);
 
-			const powerPoint = await registry.call(lee, "files.downloadPowerPoint", { fileId: made.id });
-			const pdf = await registry.call(lee, "files.downloadPdf", { fileId: made.id });
+			const powerPoint = await downloaded(
+				registry.call(lee, "files.downloadPowerPoint", { fileId: made.id }),
+			);
+			const pdf = await downloaded(registry.call(lee, "files.downloadPdf", { fileId: made.id }));
 
 			expect(powerPoint).toMatchObject({
 				name: "Launch review.pptx",
@@ -2305,7 +2310,9 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 					),
 				),
 			);
-			const powerPoint = await registry.call(lee, "files.downloadPowerPoint", { fileId: next.id });
+			const powerPoint = await downloaded(
+				registry.call(lee, "files.downloadPowerPoint", { fileId: next.id }),
+			);
 
 			const slide = await (await JSZip.loadAsync(powerPoint.bytes))
 				.file("ppt/slides/slide2.xml")
@@ -2320,8 +2327,10 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			const made = await seedDeck(deckOf(LAUNCH_REVIEW, backup, closing));
 			const lee = await signedIn(viewerId);
 
-			const pdf = await registry.call(lee, "files.downloadPdf", { fileId: made.id });
-			const powerPoint = await registry.call(lee, "files.downloadPowerPoint", { fileId: made.id });
+			const pdf = await downloaded(registry.call(lee, "files.downloadPdf", { fileId: made.id }));
+			const powerPoint = await downloaded(
+				registry.call(lee, "files.downloadPowerPoint", { fileId: made.id }),
+			);
 
 			const { text } = await extractText(await getDocumentProxy(pdf.bytes.slice()));
 			expect(text.map((page) => page.replace(/\s+/g, " ").trim())).toEqual([
@@ -2342,9 +2351,9 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			await expect(
 				registry.call(lee, "files.downloadPdf", { fileId: allSkipped.id }),
 			).rejects.toMatchObject({ _tag: "EverySlideSkipped" });
-			const hiddenOnly = await registry.call(lee, "files.downloadPowerPoint", {
-				fileId: allSkipped.id,
-			});
+			const hiddenOnly = await downloaded(
+				registry.call(lee, "files.downloadPowerPoint", { fileId: allSkipped.id }),
+			);
 			expect(await shownSettingsOfSlides(hiddenOnly.bytes)).toEqual(["0"]);
 		});
 

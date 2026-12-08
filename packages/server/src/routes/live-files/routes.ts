@@ -16,11 +16,10 @@ import { fileResponse } from "../../http/file-response.ts";
 export const liveFileRoutes = HttpApiBuilder.group(ServerApi, "liveFiles", (handlers) =>
 	Effect.map(operationCaller, (callOperation) => {
 		/** A file made to save, offered as an attachment that no browser keeps, as it is made anew each time. */
-		const offered = ({ name, contentType, bytes }: OutputOf<"files.downloadWord">) =>
-			fileResponse(
-				{ name, contentType, size: bytes.byteLength, stream: Stream.succeed(bytes) },
-				"madeOnRequest",
-			).pipe(HttpServerResponse.setHeader("access-control-expose-headers", "content-disposition"));
+		const offered = (download: OutputOf<"files.downloadWord">) =>
+			fileResponse(download, "madeOnRequest").pipe(
+				HttpServerResponse.setHeader("access-control-expose-headers", "content-disposition"),
+			);
 		return handlers
 			.handleRaw("keepImage", ({ params, query, request }) =>
 				// Raw, so the image streams to the operation rather than being decoded first.

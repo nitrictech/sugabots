@@ -249,7 +249,11 @@ describe("saving a file as a Word file", () => {
 		const response = await app({
 			"files.downloadWord": (_principal, { fileId }) =>
 				fileId === FILE
-					? Effect.succeed({ name: "Launch plan é.docx", contentType: WORD, bytes })
+					? Effect.succeed({
+							name: "Launch plan é.docx",
+							contentType: WORD,
+							stream: Stream.make(bytes.subarray(0, 1), bytes.subarray(1)),
+						})
 					: Effect.fail(new ResourceHidden({ resource: "file" })),
 		}).request(`/files/${FILE}/word`, { headers: signedIn });
 
@@ -300,7 +304,11 @@ describe.each([
 		const response = await app({
 			[operation]: (_principal: unknown, { fileId }: { fileId: string }) =>
 				fileId === FILE
-					? Effect.succeed({ name: `Launch review é.${extension}`, contentType, bytes })
+					? Effect.succeed({
+							name: `Launch review é.${extension}`,
+							contentType,
+							stream: Stream.make(bytes.subarray(0, 2), bytes.subarray(2)),
+						})
 					: Effect.fail(new ResourceHidden({ resource: "file" })),
 		}).request(`/files/${FILE}/${path}`, { headers: signedIn });
 

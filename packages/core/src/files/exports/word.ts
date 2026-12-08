@@ -1,4 +1,9 @@
-import { type FileImageType, MAX_FILE_IMAGES_BYTES, type WrittenFile } from "@sugabots/contracts";
+import {
+	type FileImageType,
+	MAX_FILE_IMAGES_BYTES,
+	SVG_TYPE,
+	type WrittenFile,
+} from "@sugabots/contracts";
 import { allowedHtmlTag } from "@sugabots/contracts/document-markdown";
 import { WordExportFailed } from "@sugabots/contracts/errors/files";
 import { type FileImageIds, ownImageAt } from "@sugabots/contracts/http";
@@ -9,7 +14,9 @@ import JSZip from "jszip";
 import { DOMParser } from "linkedom";
 import { Marked, type Parser, type Token, type Tokens } from "marked";
 import { Ids } from "../../ids/ids.ts";
-import type { FileDownloads } from "./downloads.ts";
+import { placeholderOf, type RasterHeader } from "./image-headers.ts";
+import { type OfficePackage, placedImagesIn } from "./package-images.ts";
+import type { OfficeImage } from "./render-input.ts";
 import { linkInFile } from "./slide-design.ts";
 import { xmlText } from "./xml-text.ts";
 
@@ -18,7 +25,7 @@ import { xmlText } from "./xml-text.ts";
  * titled as the file is, made from its markdown: headings, lists, quotes,
  * links, code, tables and dividers as Word's own, in Word's default styles,
  * with underline, superscript, subscript and highlight. An image the file
- * keeps is held in the Word file, as `imageOf` gives it, whichever kind it
+ * keeps is held in the Word file, as its placeholder, whichever kind it
  * is, inside its link when it has one. Word shows a PNG, JPEG or GIF; a WebP
  * only where that version of Word reads WebP. Any other image, and raw HTML
  * but for the tags the editor writes, come out as their text. A code block's
@@ -27,16 +34,18 @@ import { xmlText } from "./xml-text.ts";
 export const wordFileOf = <E, R>(
 	file: Pick<WrittenFile, "id" | "title">,
 	document: Node,
-	imageOf: (image: FileImageIds) => Effect.Effect<FileDownloads.Image | undefined, E, R>,
-): Effect.Effect<Uint8Array, E | WordExportFailed, R | Ids.Service> =>
+	imageOf: (image: FileImageIds) => Effect.Effect<OfficeImage | undefined, E, R>,
+): Effect.Effect<OfficePackage, E | WordExportFailed, R | Ids.Service> =>
 	Effect.gen(function* () {
 		const tokens = new Marked().lexer(markdownOfDocument(document));
 		const own = ownImagesIn(tokens, { fileId: file.id });
 		const found = yield* Effect.forEach(own, ([address, ids]) =>
-			Effect.map(imageOf(ids), (image) => [address, image] as const),
+			Effect.map(imageOf(ids), (image) => [address, ids.imageId, image] as const),
 		);
 		const inlined = new Map(
-			found.flatMap(([address, image]) => (image ? [[address, image] as const] : [])),
+			found.flatMap(([address, imageId, header]) =>
+				header && header.contentType !== SVG_TYPE ? [[address, { imageId, header }] as const] : [],
+			),
 		);
 		const ids = yield* Ids.Service;
 		const markers: Markers = {
@@ -52,11 +61,13 @@ export const wordFileOf = <E, R>(
 			try: () => htmlToDocx(xmlText(html), null, {}),
 			catch: (cause) => new WordExportFailed({ cause }),
 		});
+		const headers = new Map([...inlined.values()].map(({ imageId, header }) => [imageId, header]));
 		return yield* Effect.promise(async () =>
 			withWordsOwnForms(
 				converted instanceof Blob ? await converted.arrayBuffer() : converted,
 				markers,
 				file.title,
+				headers,
 			),
 		);
 	});
@@ -123,10 +134,7 @@ const UNDECLARED_IMAGE_TYPES: Readonly<Record<string, FileImageType>> = {
  * paragraph of each piece of a cell's text that is formatted differently,
  * such as bold or code, unless the cell holds a paragraph.
  */
-function htmlConverting(
-	inlined: ReadonlyMap<string, FileDownloads.Image>,
-	markers: Markers,
-): Marked {
+function htmlConverting(inlined: ReadonlyMap<string, InlinedImage>, markers: Markers): Marked {
 	let imageBytesLeft = MAX_FILE_IMAGES_BYTES;
 	return new Marked({
 		renderer: {
@@ -140,9 +148,9 @@ function htmlConverting(
 			},
 			image: ({ href, text }) => {
 				const image = inlined.get(href);
-				if (!image || image.bytes.byteLength > imageBytesLeft) return escapeHtml(text);
-				imageBytesLeft -= image.bytes.byteLength;
-				return `<img src="${dataAddress(image)}" alt="${escapeHtml(text)}">`;
+				if (!image || image.header.byteLength > imageBytesLeft) return escapeHtml(text);
+				imageBytesLeft -= image.header.byteLength;
+				return `<img src="${placeholderAddress(image)}" alt="${escapeHtml(text)}">`;
 			},
 			html: ({ text }) => {
 				const tag = allowedHtmlTag(text);
@@ -197,9 +205,14 @@ function quoted(parser: Parser, tokens: readonly Token[], marker: string): strin
 /** The yellow a highlight is shaded with on its way through the converter, Word's own highlight colour. */
 const WORD_HIGHLIGHT_YELLOW = "#ffff00";
 
-/** The image as an address that holds its bytes, which the converter reads without fetching anything. */
-const dataAddress = ({ contentType, bytes }: FileDownloads.Image) =>
-	`data:${contentType};base64,${Buffer.from(bytes).toString("base64")}`;
+interface InlinedImage {
+	readonly imageId: string;
+	readonly header: RasterHeader;
+}
+
+/** The image's placeholder as a data address, which the converter reads without fetching anything. */
+const placeholderAddress = ({ imageId, header }: InlinedImage) =>
+	`data:${header.contentType};base64,${Buffer.from(placeholderOf(header, imageId)).toString("base64")}`;
 
 /**
  * `file` with what the converter can't write made as Word writes it, so Word
@@ -212,13 +225,15 @@ const dataAddress = ({ contentType, bytes }: FileDownloads.Image) =>
  * Preformatted style, which the file then defines; each highlight's shading
  * made Word's highlight, which its highlight button knows, as it doesn't
  * shading; each image's words put where Word reads them; and each kind of
- * image it holds declared.
+ * image it holds declared. Also says which parts hold the placeholders of
+ * `images`.
  */
 async function withWordsOwnForms(
 	file: ArrayBuffer | Uint8Array,
 	markers: Markers,
 	title: string,
-): Promise<Uint8Array> {
+	images: ReadonlyMap<string, RasterHeader>,
+): Promise<OfficePackage> {
 	const zip = await JSZip.loadAsync(file);
 	const body = zip.file(DOCUMENT_PART);
 	const contentTypes = zip.file(CONTENT_TYPES_PART);
@@ -244,8 +259,15 @@ async function withWordsOwnForms(
 	zip.file(CONTENT_TYPES_PART, declared);
 	const styles = zip.file(STYLES_PART);
 	if (styles) zip.file(STYLES_PART, withWordsOwnStyles(await styles.async("string"), rewritten));
-	return zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
+	const placed = await placedImagesIn(zip, MEDIA_FOLDER, images);
+	const bytes = new Uint8Array(
+		await zip.generateAsync({ type: "arraybuffer", compression: "DEFLATE" }),
+	);
+	return { bytes, images: placed };
 }
+
+/** Where a .docx keeps its images. */
+const MEDIA_FOLDER = "word/media/";
 
 /** Where a .docx keeps its body, its styles, and the kind of each of its parts. */
 const DOCUMENT_PART = "word/document.xml";

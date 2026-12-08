@@ -10,6 +10,7 @@ import sharp from "sharp";
 import { getDocumentProxy } from "unpdf";
 import { describe, expect, it } from "vitest";
 import type { FileDownloads } from "./downloads.ts";
+import { keptImagesOf, officeFileOf } from "./exports.test-support.ts";
 import { pdfFileOf } from "./pdf.ts";
 import { appFonts } from "./pdf-fonts.ts";
 import { powerPointFileOf } from "./powerpoint.ts";
@@ -41,13 +42,15 @@ const FONTS = appFonts();
 /** The PowerPoint file of `deck`, and the images it asked for. */
 async function powerPointOfDeck(deck: Node, images = keptImages) {
 	const asked: FileImageIds[] = [];
-	const file = await Effect.runPromise(
+	const { imageOf, imageBytes } = keptImagesOf(images, FILE.id);
+	const office = await Effect.runPromise(
 		powerPointFileOf(FONTS, FILE, deck, (image) => {
 			asked.push(image);
-			return Effect.succeed(images.get(fileImageAddress(image)));
+			return imageOf(image);
 		}),
 	);
-	return { file: await JSZip.loadAsync(file), asked };
+	const file = await officeFileOf(office, imageBytes);
+	return { file: await JSZip.loadAsync(file, { checkCRC32: true }), asked };
 }
 
 /** The PowerPoint file of the deck `html` reads as, and the images it asked for. */
@@ -948,11 +951,13 @@ describe("a deck's PowerPoint file", () => {
 			};
 		});
 		const titled = { ...FILE, title: `Launch${unwritable}` };
-		const imageOf = (image: FileImageIds) =>
-			Effect.succeed(keptImages.get(fileImageAddress(image)));
+		const { imageOf, imageBytes } = keptImagesOf(keptImages, FILE.id);
 
 		const file = await JSZip.loadAsync(
-			await Effect.runPromise(powerPointFileOf(FONTS, titled, deck, imageOf)),
+			await officeFileOf(
+				await Effect.runPromise(powerPointFileOf(FONTS, titled, deck, imageOf)),
+				imageBytes,
+			),
 		);
 		const parts = partsMatching(file, /\.(xml|rels)$/);
 		expect(parts.length).toBeGreaterThan(0);
@@ -972,7 +977,11 @@ describe("a deck's PowerPoint file", () => {
 			"1",
 			"32767",
 		]);
-		const pdf = await Effect.runPromise(pdfFileOf(FONTS, titled, deck, imageOf));
+		const pdf = await Effect.runPromise(
+			pdfFileOf(FONTS, titled, deck, (image) =>
+				Effect.succeed(keptImages.get(fileImageAddress(image))),
+			),
+		);
 		expect(Buffer.from(pdf.subarray(0, 5)).toString()).toBe("%PDF-");
 	});
 });
