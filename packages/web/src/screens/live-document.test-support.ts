@@ -72,6 +72,10 @@ const DECK_IDS = new Set([
 	"0199a3a0-0000-7000-8000-0000000000d6",
 	"0199a3a0-0000-7000-8000-0000000000d7",
 	"0199a3a0-0000-7000-8000-0000000000d9",
+	"0199a3a0-0000-7000-8000-0000000000da",
+	"0199a3a0-0000-7000-8000-0000000000dc",
+	"0199a3a0-0000-7000-8000-0000000000dd",
+	"0199a3a0-0000-7000-8000-0000000000de",
 ]);
 
 /** The files the stand-in lets the member read but not edit, as the API does a member who may not change them. */

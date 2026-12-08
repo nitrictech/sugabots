@@ -3,8 +3,9 @@ import { holdsSuggestion } from "@sugabots/contracts/live-document";
 import { layoutOf } from "@sugabots/contracts/live-slides";
 import type { SlideLayout } from "@sugabots/contracts/slide-layouts";
 import { DOMSerializer, type Node } from "@tiptap/pm/model";
-import type { Transaction } from "@tiptap/pm/state";
+import type { EditorState, Transaction } from "@tiptap/pm/state";
 import { type Editor, useEditorState } from "@tiptap/react";
+import { yUndoPluginKey } from "@tiptap/y-tiptap";
 import {
 	ChevronDown,
 	ChevronLeft,
@@ -27,15 +28,19 @@ import {
 import { createPortal } from "react-dom";
 import {
 	addImage,
+	addImageBox,
 	addSlide,
+	addTableBox,
 	addTextBox,
 	type BoxPos,
 	canResetLayout,
 	changeLayout,
+	type ImageSize,
 	LAYOUT_NAMES,
 	moveSlideTo,
 	removeSlide,
 	resetLayout,
+	type SlidePoint,
 	type SlidePos,
 	selectSlide,
 	setSlideSkipped,
@@ -43,6 +48,7 @@ import {
 	slideIndexIn,
 	slidesOf,
 	whereFollowedBoxIs,
+	whereFollowedSlideIs,
 } from "@/lib/deck.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { keepFileImage } from "@/lib/files.ts";
@@ -58,6 +64,12 @@ import {
 	pendingSuggestions,
 	settlingSuggestion,
 } from "@/lib/suggestions.ts";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/ui/dropdown-menu.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { BoxOutlines } from "./box-outlines.tsx";
 import { DeckPresent } from "./DeckPresent.tsx";
@@ -81,7 +93,7 @@ import {
 import { type Asking, EditorOverlays, SuggestionCard } from "./live-editor-overlays.tsx";
 import { SlideStrip } from "./SlideStrip.tsx";
 import { fitSlideText } from "./slide-drawing.tsx";
-import { useSlideMenu } from "./slide-menu.tsx";
+import { NEW_BOXES, type NewBoxKind, useSlideMenu } from "./slide-menu.tsx";
 
 interface DeckEditing extends LiveEditing {
 	onPresent: (present: Present | undefined) => void;
@@ -104,14 +116,14 @@ export function LiveDeck(props: DeckEditing) {
 function DeckEditor({ joined, ...props }: DeckEditing) {
 	// What the stage draws under the slide's body, inside the editor, is put in this.
 	const [underSlide, setUnderSlide] = useState<HTMLElement>();
-	const addImageTo = useRef<(boxPos: BoxPos, file: File | undefined) => void>(undefined);
+	const addImageToBox = useRef<(boxPos: BoxPos, file: File | undefined) => void>(undefined);
 	const [extensions] = useState(() => [
 		deckStage({
 			// The editor draws it while it updates, which may be while React renders.
 			onUnderSlide: (change) => queueMicrotask(() => setUnderSlide(change)),
 			onAddImage: joined.readOnly
 				? undefined
-				: (boxPos, file) => addImageTo.current?.(boxPos, file),
+				: (boxPos, file) => addImageToBox.current?.(boxPos, file),
 		}),
 	]);
 	const { editor, slashKeys, outOfDate } = useLiveEditor({
@@ -131,7 +143,7 @@ function DeckEditor({ joined, ...props }: DeckEditing) {
 			slashKeys={slashKeys}
 			outOfDate={outOfDate}
 			underSlide={underSlide}
-			addImageTo={addImageTo}
+			addImageToBox={addImageToBox}
 		/>
 	);
 }
@@ -151,7 +163,7 @@ function DeckView({
 	slashKeys,
 	outOfDate,
 	underSlide,
-	addImageTo,
+	addImageToBox,
 }: DeckEditing & {
 	editor: Editor;
 	slashKeys: Parameters<typeof EditorOverlays>[0]["slashKeys"];
@@ -159,7 +171,7 @@ function DeckView({
 	/** Drawn under the body of the slide on the stage, inside the editor (see `deck-stage.ts`). */
 	underSlide: HTMLElement | undefined;
 	/** Where the stage asks for an image for a slide's empty image box. */
-	addImageTo: RefObject<((boxPos: BoxPos, file: File | undefined) => void) | undefined>;
+	addImageToBox: RefObject<((boxPos: BoxPos, file: File | undefined) => void) | undefined>;
 }) {
 	const { provider, file } = joined;
 	const fileId = file.id;
@@ -193,7 +205,7 @@ function DeckView({
 	const [asking, setAsking] = useState<Asking>();
 	const images = useImageAdding(editor, fileId);
 	useEffect(() => {
-		addImageTo.current = images.add;
+		addImageToBox.current = images.addToBox;
 	});
 	const [presenting, setPresenting] = useState<number>();
 	useEffect(() => {
@@ -230,7 +242,35 @@ function DeckView({
 	const editable = !outOfDate && editor.isEditable;
 	// Moved, resized and deleted from their outlines and the slide's menu from Tailwind's `md`, as the strip's slides are dragged.
 	const boxesEditable = shown !== undefined && editable && sideBySide;
-	const slideMenu = useSlideMenu(editor, { slide: shown, editable, boxesEditable });
+	/**
+	 * Adds a box of `kind` to `slide`, its top left corner at `at`, or,
+	 * without it, where a box with no place said goes: for text or a table at
+	 * once, with the caret in it, returning `true` for the editor to take the
+	 * focus so the member can type there; for an image, once the member has
+	 * picked one and it has uploaded.
+	 */
+	function addBoxTo(slide: FollowedNode, kind: NewBoxKind, at: SlidePoint | undefined): boolean {
+		if (kind === "image") {
+			images.addAsBox(slide, at);
+			return false;
+		}
+		const add = kind === "text" ? addTextBox : addTableBox;
+		const slidePos = whereFollowedSlideIs(editor.state.doc, slide);
+		const adding = slidePos === undefined ? undefined : add(editor.state, slidePos, at);
+		if (!adding || !editor.isEditable) return false;
+		editor.view.dispatch(adding);
+		return true;
+	}
+	/** Whether the Add to slide menu added a box to type in, which takes the focus once the menu closes. */
+	const typeInAddedBox = useRef(false);
+	const slideMenu = useSlideMenu(editor, {
+		slide: shown,
+		editable,
+		boxesEditable,
+		onAddBox: (slide, kind, at) => {
+			if (addBoxTo(slide, kind, at)) editor.view.focus();
+		},
+	});
 	if (!shown) return null;
 	const change = (transaction: Transaction | undefined) => {
 		if (transaction && editor.isEditable) editor.view.dispatch(transaction);
@@ -261,13 +301,7 @@ function DeckView({
 		const resetting = resetLayout(editor.state, current);
 		if (resetting) editor.view.dispatch(resetting);
 	}
-	/** Adds a text box to the slide shown, where one with no place said goes, to type in at once. */
-	function addShownTextBox() {
-		const adding = shown && addTextBox(editor.state, shown.pos, undefined);
-		if (!adding) return;
-		editor.view.dispatch(adding);
-		editor.view.focus();
-	}
+	const followedShown = deck.followed;
 	return (
 		<>
 			<EditorBar
@@ -354,14 +388,42 @@ function DeckView({
 									</LayoutPicker>
 								)}
 								{editable && (
-									<IconButton
-										label="Add text box"
-										variant="bar"
-										className="size-8 max-md:size-11"
-										onClick={addShownTextBox}
-									>
-										<SquarePlus aria-hidden size={16} strokeWidth={1.75} />
-									</IconButton>
+									<DropdownMenu>
+										<IconButton
+											label="Add to slide"
+											variant="bar"
+											render={<DropdownMenuTrigger />}
+											className="size-8 data-popup-open:bg-chip max-md:size-11"
+										>
+											<SquarePlus aria-hidden size={16} strokeWidth={1.75} />
+										</IconButton>
+										<DropdownMenuContent
+											className="min-w-40"
+											// Where the menu gives the focus back as it closes: its button, unless it added a box to type in.
+											finalFocus={() => {
+												if (!typeInAddedBox.current) return true;
+												typeInAddedBox.current = false;
+												// The editor's own focus, which puts the browser's caret where the editor's is, as focusing its element alone may not.
+												editor.view.focus();
+												return false;
+											}}
+										>
+											{NEW_BOXES.map(({ kind, name, Icon }) => (
+												<DropdownMenuItem
+													key={kind}
+													// Straight from the click, as a browser opens its file picker only in answer to one.
+													onClick={() => {
+														typeInAddedBox.current =
+															followedShown !== undefined &&
+															addBoxTo(followedShown, kind, undefined);
+													}}
+												>
+													<Icon aria-hidden />
+													{name}
+												</DropdownMenuItem>
+											))}
+										</DropdownMenuContent>
+									</DropdownMenu>
 								)}
 								<span className="flex-1" />
 								<SlidePager current={current} total={slides.length} onSelect={select} />
@@ -644,45 +706,75 @@ const CARD_HEIGHT_PX = 136;
 const CARD_GAP_PX = 12;
 
 /**
- * Adding an image to a slide's empty image box: from the picker that `add`
- * opens with no file, or from a file dropped there. The image is kept for the
- * deck as a Word file's images are kept for a document, then put in the box.
- * The box is followed from the moment the image is asked for, through
- * anybody's changes meanwhile, as the member picks a file and as it uploads
- * (see `followNode`), and the member is told if it is gone by the end.
+ * Where an image the member adds goes: into an empty image box, or onto a
+ * slide, in a box of its own, its top left corner at `at`, or, without it,
+ * where a box with no place said goes. Each is followed through anybody's
+ * changes (see `followNode`).
+ */
+type ImageDestination =
+	| { kind: "box"; box: FollowedNode }
+	| { kind: "slide"; slide: FollowedNode; at: SlidePoint | undefined };
+
+/** What the member is told when where an image was going is gone, before it uploads or once it has. */
+const DESTINATION_GONE: Record<ImageDestination["kind"], string> = {
+	box: "The image wasn't added. The box it was for was deleted.",
+	slide: "The image wasn't added. The slide it was for was deleted.",
+};
+
+/**
+ * Adding an image to a deck: into a slide's empty image box, from the picker
+ * that `addToBox` opens with no file, or from a file dropped there; or onto a
+ * slide, in a box of its own, from the picker `addAsBox` opens. An image the
+ * browser can't decode is refused. Any other is kept for the deck as a Word
+ * file's images are kept for a document, then put where it goes. Where it
+ * goes is followed from the moment the image is asked for, through anybody's
+ * changes meanwhile, as the member picks a file and as it uploads (see
+ * `followNode`), and the member is told if it is gone just before the image
+ * uploads or by the end.
  */
 function useImageAdding(editor: Editor, fileId: string) {
 	const [notice, setNotice] = useState<string>();
 	const input = useRef<HTMLInputElement>(null);
-	const pickingFor = useRef<FollowedNode>(undefined);
-	async function keep(box: FollowedNode, file: File) {
+	const pickingFor = useRef<ImageDestination>(undefined);
+	const editable = () => !editor.isDestroyed && editor.isEditable;
+	async function keep(destination: ImageDestination, file: File) {
 		setNotice(undefined);
 		try {
 			if (file.size > MAX_FILE_IMAGE_BYTES) return setNotice(IMAGE_REFUSED);
 			const bytes = new Uint8Array(await file.arrayBuffer());
 			const type = imageTypeOf(bytes);
 			if (!type) return setNotice(IMAGE_REFUSED);
-			if (editor.isDestroyed || !editor.isEditable) return;
+			const decoded = await decodedImage(bytes, type);
+			if (!decoded) return setNotice(IMAGE_UNREADABLE);
+			if (!editable()) return;
+			if (!isThere(editor.state.doc, destination)) {
+				return setNotice(DESTINATION_GONE[destination.kind]);
+			}
 			const src = await keepFileImage(fileId, { type, bytes });
-			if (editor.isDestroyed || !editor.isEditable) return;
-			const at = whereFollowedBoxIs(editor.state.doc, box);
-			if (at === undefined) return setNotice(BOX_GONE);
-			const adding = addImage(editor.state, at, { src, alt: file.name.replace(/\.[^.]*$/, "") });
-			if (adding) editor.view.dispatch(adding);
+			if (!editable()) return;
+			const alt = file.name.replace(/\.[^.]*$/, "");
+			const adding = imageAdding(editor.state, destination, { ...decoded, src, alt });
+			if (adding === "gone") return setNotice(DESTINATION_GONE[destination.kind]);
+			if (adding) dispatchAsOwnUndoStep(editor, adding);
 		} catch (failure) {
 			setNotice(`The image wasn't added. ${failureMessage(failure)}.`);
 		}
 	}
+	/** Asks for an image for `destination`: the file dropped, if one was, or one the member picks. */
+	function askFor(destination: ImageDestination, file: File | undefined) {
+		if (file) return void keep(destination, file);
+		pickingFor.current = destination;
+		input.current?.click();
+	}
 	return {
 		notice,
 		dismiss: () => setNotice(undefined),
-		add: (boxPos: BoxPos, file: File | undefined) => {
-			if (editor.isDestroyed || !editor.isEditable) return;
-			const box = followNode(editor.state, boxPos);
-			if (!box) return;
-			if (file) return void keep(box, file);
-			pickingFor.current = box;
-			input.current?.click();
+		addToBox: (boxPos: BoxPos, file: File | undefined) => {
+			const box = editable() ? followNode(editor.state, boxPos) : undefined;
+			if (box) askFor({ kind: "box", box }, file);
+		},
+		addAsBox: (slide: FollowedNode, at: SlidePoint | undefined) => {
+			if (editable()) askFor({ kind: "slide", slide, at }, undefined);
 		},
 		picker: (
 			<input
@@ -692,13 +784,79 @@ function useImageAdding(editor: Editor, fileId: string) {
 				hidden
 				onChange={(event) => {
 					const [file] = event.target.files ?? [];
-					const box = pickingFor.current;
-					if (file && box !== undefined) void keep(box, file);
+					const destination = pickingFor.current;
+					if (file && destination !== undefined) void keep(destination, file);
 					event.target.value = "";
 				}}
 			/>
 		),
 	};
+}
+
+/**
+ * Makes `transaction` in `editor` as a change one undo takes back alone. The
+ * collaboration's undo takes back together the changes made within half a
+ * second of each other (Yjs's `captureTimeout`), as the keys typed in a word
+ * are. An image arrives once it has uploaded, whatever the member is doing
+ * then, so it would be taken back with what they typed just before it or
+ * just after.
+ */
+function dispatchAsOwnUndoStep(editor: Editor, transaction: Transaction) {
+	const undoing = yUndoPluginKey.getState(editor.state)?.undoManager;
+	undoing?.stopCapturing();
+	editor.view.dispatch(transaction);
+	undoing?.stopCapturing();
+}
+
+/**
+ * The change putting `image` where `destination` says, in `state`: `"gone"`
+ * when that is gone, and `undefined` when it is there but can't take it.
+ */
+function imageAdding(
+	state: EditorState,
+	destination: ImageDestination,
+	{ src, alt, naturalSize }: { src: string; alt: string; naturalSize: ImageSize | undefined },
+): Transaction | "gone" | undefined {
+	if (destination.kind === "box") {
+		const boxPos = whereFollowedBoxIs(state.doc, destination.box);
+		return boxPos === undefined ? "gone" : addImage(state, boxPos, { src, alt });
+	}
+	const slidePos = whereFollowedSlideIs(state.doc, destination.slide);
+	if (slidePos === undefined) return "gone";
+	return addImageBox(state, slidePos, destination.at, { src, alt, naturalSize });
+}
+
+/** Whether where `destination` says is still in `doc`. */
+function isThere(doc: Node, destination: ImageDestination): boolean {
+	const place =
+		destination.kind === "box"
+			? whereFollowedBoxIs(doc, destination.box)
+			: whereFollowedSlideIs(doc, destination.slide);
+	return place !== undefined;
+}
+
+/**
+ * The image `bytes`, of `type`, once the browser has decoded it: how big it
+ * is in its own pixels, `undefined` when it has no size of its own, as a
+ * drawing in SVG may not. `undefined` when the browser can't decode it, as
+ * when the file is damaged or cut short.
+ */
+async function decodedImage(
+	bytes: Uint8Array,
+	type: string,
+): Promise<{ naturalSize: ImageSize | undefined } | undefined> {
+	const address = URL.createObjectURL(new Blob([bytes as BlobPart], { type }));
+	const image = new Image();
+	image.src = address;
+	try {
+		await image.decode();
+	} catch {
+		return undefined;
+	} finally {
+		URL.revokeObjectURL(address);
+	}
+	const { naturalWidth: width, naturalHeight: height } = image;
+	return { naturalSize: width > 0 && height > 0 ? { width, height } : undefined };
 }
 
 const POWERPOINT_FILE: ImportedFileKind = {
@@ -733,6 +891,7 @@ function othersLeftOutInWords(count: number): string {
 	return `${which} left out. A deck keeps a slide's text, shapes, pictures, tables and notes, with their colours, fonts and places.`;
 }
 
-const BOX_GONE = "The image wasn't added. The box it was for was deleted while it uploaded.";
-
 const IMAGE_REFUSED = `Choose a PNG, JPEG, GIF, WebP or static SVG image up to ${MAX_FILE_IMAGE_BYTES / (1024 * 1024)} MB.`;
+
+const IMAGE_UNREADABLE =
+	"The image wasn't added. Your browser couldn't read it, so it may be damaged.";

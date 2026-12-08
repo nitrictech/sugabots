@@ -1,6 +1,6 @@
 import { enableSuggestChanges } from "@handlewithcare/prosemirror-suggest-changes";
-import { deckFromHtml } from "@sugabots/contracts/deck-html";
-import { liveDocumentExtensions, SUGGESTED_MODIFICATION } from "@sugabots/contracts/live-document";
+import { cssColorIn } from "@sugabots/contracts/css-values";
+import { SUGGESTED_MODIFICATION } from "@sugabots/contracts/live-document";
 import {
 	bodyOf,
 	boxAttributesOf,
@@ -8,23 +8,27 @@ import {
 	isSkipped,
 	layoutOf,
 	SLIDE_BODY,
+	setBoxAttributes,
 } from "@sugabots/contracts/live-slides";
-import type { Frame } from "@sugabots/contracts/slide-geometry";
+import { type Frame, SLIDE_HEIGHT, SLIDE_WIDTH } from "@sugabots/contracts/slide-geometry";
 import { templateBoxOf } from "@sugabots/contracts/slide-layouts";
-import { Editor } from "@tiptap/core";
-import { Collaboration } from "@tiptap/extension-collaboration";
+import type { Editor } from "@tiptap/core";
 import type { Node } from "@tiptap/pm/model";
 import { type EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { yUndoPluginKey } from "@tiptap/y-tiptap";
-import { afterEach, describe, expect, it } from "vitest";
-import { applyUpdate, Doc, encodeStateAsUpdate, encodeStateVector } from "yjs";
+import { describe, expect, it } from "vitest";
+import { members, twoMembersIn } from "./deck.test-support.ts";
 import {
+	addImageBox,
 	addSlide,
+	addTableBox,
+	addTextBox,
 	BOX_DELETION_BLOCKED_WORDS,
 	type BoxIndex,
 	boxDeletionBlocked,
 	changeLayout,
 	deleteBox,
+	type ImageSize,
 	moveSlideTo,
 	proposedChangeOf,
 	removeSlide,
@@ -35,20 +39,13 @@ import {
 	setSlideSkipped,
 	skipBlocked,
 	slideIndexAt,
+	slidePoint,
 	slidesOf,
 	whereFollowedBoxIs,
 } from "./deck.ts";
 import { followNode } from "./followed-node.ts";
-import { asOneSuggestion, SUGGESTING_CORE_EXTENSIONS, suggestingAs } from "./suggesting.ts";
+import { asOneSuggestion } from "./suggesting.ts";
 import { pendingSuggestions, settlingSuggestion } from "./suggestions.ts";
-
-const editors: Editor[] = [];
-afterEach(() => {
-	for (const editor of editors.splice(0)) editor.destroy();
-});
-
-/** Reads a deck's HTML inert, as the app does. */
-const readHtml = new DOMParser();
 
 /** A slide of `layout` holding `boxes`, as a deck's HTML writes it, each box where its layout places it. */
 const slide = (layout: string, ...boxes: string[]) =>
@@ -72,53 +69,9 @@ const MEMBERS = slide(
 	box("rightColumn", list("Bots suggest")),
 );
 const DECK = GOALS + MEMBERS;
-const members = {
-	Kim: { id: "kim-id", name: "Kim" },
-	Sam: { id: "sam-id", name: "Sam" },
-} as const;
 
-/**
- * Two members in one live deck, `deck` in its HTML, each in their own editor,
- * with what either does reaching the other, but for what they do `apart`.
- */
-function twoMembers({ deck = DECK }: { deck?: string } = {}) {
-	const [kims, sams] = [new Doc(), new Doc()];
-	let inTouch = true;
-	kims.on("update", (update, origin) => {
-		if (inTouch && origin !== "sync") applyUpdate(sams, update, "sync");
-	});
-	sams.on("update", (update, origin) => {
-		if (inTouch && origin !== "sync") applyUpdate(kims, update, "sync");
-	});
-	const editorOf = (document: Doc, name: keyof typeof members) => {
-		const editor = new Editor({
-			element: window.document.createElement("div"),
-			enableCoreExtensions: SUGGESTING_CORE_EXTENSIONS,
-			extensions: [
-				...liveDocumentExtensions({ kind: "slides", undo: false }),
-				suggestingAs(() => members[name]),
-				Collaboration.configure({ document }),
-			],
-		});
-		editors.push(editor);
-		return editor;
-	};
-	const [kim, sam] = [editorOf(kims, "Kim"), editorOf(sams, "Sam")];
-	kim.commands.setContent(deckFromHtml(deck, readHtml).toJSON());
-	/**
-	 * Runs `meanwhile` with Kim's and Sam's editors out of touch, so neither
-	 * has what the other does until it ends, as when both change the deck at
-	 * once; then brings each what the other did.
-	 */
-	const apart = (meanwhile: () => void) => {
-		inTouch = false;
-		meanwhile();
-		inTouch = true;
-		applyUpdate(sams, encodeStateAsUpdate(kims, encodeStateVector(sams)), "sync");
-		applyUpdate(kims, encodeStateAsUpdate(sams, encodeStateVector(kims)), "sync");
-	};
-	return { kim, sam, apart };
-}
+/** Kim and Sam in one live deck (`twoMembersIn`), `deck` in its HTML, or `DECK` with none given. */
+const twoMembers = ({ deck = DECK }: { deck?: string } = {}) => twoMembersIn(deck);
 
 /** `index` as a slide's index, for a slide the test's deck has there, or for a place it has none, as a stale index would be. */
 const slideIndex = (index: number) => index as SlideIndex;
@@ -480,6 +433,240 @@ describe("a box deleted from its slide", () => {
 
 		expect(sam.state.doc.toJSON()).toEqual(edited);
 		expect(kim.state.doc.toJSON()).toEqual(edited);
+	});
+});
+
+/** An image a member adds, as it is once kept for the deck, and how big it is in its own pixels. */
+const CHART = { src: "/files/deck/images/chart.png", alt: "Sales chart" };
+const chartSized = (naturalSize: ImageSize | undefined) => ({
+	...CHART,
+	naturalSize,
+});
+
+/** Whether any of `one` lies under `other`. */
+const framesOverlap = (one: Frame, other: Frame) =>
+	one.x < other.x + other.width &&
+	other.x < one.x + one.width &&
+	one.y < other.y + other.height &&
+	other.y < one.y + one.height;
+
+/** The first place text can go in the box at `box` of the slide at `slide`. */
+const firstTextIn = (deck: Node, slide: number, box: number) =>
+	TextSelection.near(deck.resolve(nthBox(deck, slide, box).at + 1)).from;
+
+describe("a box added to a slide by hand", () => {
+	it("holding text, goes in the slide's middle with no place said, and with its top left corner at the place said, kept on the slide", () => {
+		const { kim } = twoMembers({ deck: THANKS });
+
+		make(kim, (state) => addTextBox(state, slideStart(state.doc, 0), undefined));
+		make(kim, (state) => addTextBox(state, slideStart(state.doc, 0), slidePoint(100.4, 50)));
+		make(kim, (state) =>
+			addTextBox(state, slideStart(state.doc, 0), slidePoint(SLIDE_WIDTH, SLIDE_HEIGHT)),
+		);
+
+		const [middle, placed, inCorner] = framesOn(kim.state.doc, 0).slice(1);
+		if (!middle || !placed || !inCorner) throw new Error("Not every box was added");
+		expect(middle.x + middle.width / 2).toBe(SLIDE_WIDTH / 2);
+		expect(middle.y + middle.height / 2).toBe(SLIDE_HEIGHT / 2);
+		expect(placed).toMatchObject({ x: 100, y: 50 });
+		expect(inCorner).toMatchObject({
+			x: SLIDE_WIDTH - inCorner.width,
+			y: SLIDE_HEIGHT - inCorner.height,
+		});
+	});
+
+	it("holding text, then another holding a table, both with no place said, puts the second clear of the first", () => {
+		const { kim } = twoMembers({ deck: THANKS });
+
+		make(kim, (state) => addTextBox(state, slideStart(state.doc, 0), undefined));
+		make(kim, (state) => addTableBox(state, slideStart(state.doc, 0), undefined));
+
+		const [earlier, later] = framesOn(kim.state.doc, 0).slice(1);
+		if (!earlier || !later) throw new Error("Not every box was added");
+		expect(framesOverlap(earlier, later)).toBe(false);
+	});
+
+	it("holding a table starts it as the Table layout's box does, with the caret in its first cell", () => {
+		const { kim, sam } = twoMembers();
+
+		make(kim, (state) => addTableBox(state, slideStart(state.doc, 0), undefined));
+		kim.view.dispatch(kim.state.tr.insertText("Quarter"));
+
+		const added = nthBox(sam.state.doc, 0, 2).node;
+		expect(boxAttributesOf(added).role).toBeNull();
+		const [table, ...others] = added.children;
+		expect(others).toEqual([]);
+		expect(
+			table?.children.map((row) => row.children.map((cell) => [cell.type.name, cell.textContent])),
+		).toEqual([
+			[
+				["tableHeader", "Quarter"],
+				["tableHeader", ""],
+				["tableHeader", ""],
+			],
+			[
+				["tableCell", ""],
+				["tableCell", ""],
+				["tableCell", ""],
+			],
+			[
+				["tableCell", ""],
+				["tableCell", ""],
+				["tableCell", ""],
+			],
+		]);
+	});
+
+	it("holding an image is a box for an image whose only line holds only the image, leaving the caret where it was", () => {
+		const { kim, sam } = twoMembers();
+		const caret = titleEnd(kim.state.doc, 0);
+		kim.view.dispatch(kim.state.tr.setSelection(TextSelection.create(kim.state.doc, caret)));
+
+		make(kim, (state) =>
+			addImageBox(state, slideStart(state.doc, 0), undefined, chartSized(undefined)),
+		);
+
+		const added = nthBox(sam.state.doc, 0, 2).node;
+		expect(boxAttributesOf(added).role).toBe("image");
+		const [line, ...others] = added.toJSON().content;
+		expect(others).toEqual([]);
+		expect(line).toMatchObject({ type: "paragraph", content: [{ type: "image", attrs: CHART }] });
+		expect(line.content).toHaveLength(1);
+		expect(kim.state.selection.from).toBe(caret);
+	});
+
+	it.each([
+		[
+			"a large image smaller, to fit half the slide each way, in its proportions",
+			2000,
+			1000,
+			480,
+			240,
+		],
+		["a tall image smaller, to fit half the slide's height", 600, 1200, 135, 270],
+		["a tiny image larger, so it can be seen and taken hold of", 16, 16, 48, 48],
+		[
+			"a long, thin image in its proportions, though its shorter side is then under the least",
+			1000,
+			50,
+			480,
+			24,
+		],
+	] as const)("frames %s", (_, naturalWidth, naturalHeight, width, height) => {
+		const { kim } = twoMembers({ deck: THANKS });
+
+		make(kim, (state) =>
+			addImageBox(
+				state,
+				slideStart(state.doc, 0),
+				slidePoint(0, 0),
+				chartSized({ width: naturalWidth, height: naturalHeight }),
+			),
+		);
+
+		expect(framesOn(kim.state.doc, 0)[1]).toMatchObject({ width, height });
+	});
+
+	it("frames an image with no size of its own, as a drawing may have, 4 by 3", () => {
+		const { kim } = twoMembers({ deck: THANKS });
+
+		make(kim, (state) =>
+			addImageBox(state, slideStart(state.doc, 0), slidePoint(0, 0), chartSized(undefined)),
+		);
+
+		const frame = framesOn(kim.state.doc, 0)[1];
+		expect(frame && frame.width / frame.height).toBe(4 / 3);
+	});
+});
+
+describe("a box added to a slide by hand, deleted while the member suggests", () => {
+	it.each([
+		["text", addTextBox],
+		["a table", addTableBox],
+	] as const)(
+		"holding %s, is deleted at once, for everybody, by any member, while it is empty",
+		(_, add) => {
+			const { kim, sam } = twoMembers();
+			for (const editor of [kim, sam]) enableSuggestChanges(editor.state, editor.view.dispatch);
+			make(sam, (state) => add(state, slideStart(state.doc, 0), undefined));
+
+			make(kim, (state) => deleteBox(state, slideStart(state.doc, 0), boxIndex(2)));
+
+			expect(bodyOf(sam.state.doc.child(0)).childCount).toBe(2);
+			expect(pendingSuggestions(sam.state.doc)).toEqual([]);
+		},
+	);
+
+	/** Changes another member makes to the table Kim added to the first slide, the third box on it. */
+	const OTHERS_CHANGES: [string, (state: EditorState) => Transaction][] = [
+		["they type in it", (state) => state.tr.insertText("Q1", firstTextIn(state.doc, 0, 2))],
+		[
+			"they fill it",
+			(state) =>
+				setBoxAttributes(state.tr, nthBox(state.doc, 0, 2).at, {
+					fill: cssColorIn("#f59e0b"),
+				}),
+		],
+	];
+
+	it.each(OTHERS_CHANGES)(
+		"holding a table, can't be deleted once it isn't empty, as when another member %s",
+		(_, change) => {
+			const { kim, sam } = twoMembers();
+			make(kim, (state) => addTableBox(state, slideStart(state.doc, 0), undefined));
+			make(sam, change);
+			enableSuggestChanges(kim.state, kim.view.dispatch);
+
+			expect(deleteBox(kim.state, slideStart(kim.state.doc, 0), boxIndex(2))).toBeUndefined();
+			expect(boxDeletionBlocked(kim.state, nthBox(kim.state.doc, 0, 2).node)).toBe("suggesting");
+		},
+	);
+
+	it("holding an image, can't be deleted, and is taken back whole by one undo instead", () => {
+		const { kim, sam } = twoMembers();
+		enableSuggestChanges(kim.state, kim.view.dispatch);
+		const before = sam.state.doc.toJSON();
+		pause(kim);
+		make(kim, (state) =>
+			addImageBox(state, slideStart(state.doc, 0), undefined, chartSized(undefined)),
+		);
+		pause(kim);
+		expect(boxDeletionBlocked(kim.state, nthBox(kim.state.doc, 0, 2).node)).toBe("suggesting");
+		expect(deleteBox(kim.state, slideStart(kim.state.doc, 0), boxIndex(2))).toBeUndefined();
+
+		kim.commands.undo();
+
+		expect(sam.state.doc.toJSON()).toEqual(before);
+		expect(kim.state.doc.toJSON()).toEqual(before);
+	});
+});
+
+describe("a box that draws nothing, deleted while the member suggests", () => {
+	/** A deck of one slide, holding one box, unpainted and for nothing in particular, that holds `html`. */
+	const deckWithBoxHolding = (html: string) => slide("blank", `<div data-slide-box>${html}</div>`);
+
+	it("is deleted at once, for everybody, while it holds only empty lines", () => {
+		const { kim, sam } = twoMembers({ deck: deckWithBoxHolding("<p></p><p></p>") });
+		enableSuggestChanges(kim.state, kim.view.dispatch);
+
+		make(kim, (state) => deleteBox(state, slideStart(state.doc, 0), boxIndex(0)));
+
+		expect(bodyOf(sam.state.doc.child(0)).childCount).toBe(0);
+		expect(pendingSuggestions(sam.state.doc)).toEqual([]);
+	});
+
+	it.each([
+		["an empty bulleted list, whose bullet shows", "<ul><li><p></p></li></ul>"],
+		[
+			"a table with an empty bulleted list in a cell",
+			"<table><tr><td><ul><li><p></p></li></ul></td><td><p></p></td></tr></table>",
+		],
+	])("can't be deleted while it holds %s", (_, html) => {
+		const { kim } = twoMembers({ deck: deckWithBoxHolding(html) });
+		enableSuggestChanges(kim.state, kim.view.dispatch);
+
+		expect(deleteBox(kim.state, slideStart(kim.state.doc, 0), boxIndex(0))).toBeUndefined();
+		expect(boxDeletionBlocked(kim.state, nthBox(kim.state.doc, 0, 0).node)).toBe("suggesting");
 	});
 });
 

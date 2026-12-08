@@ -78,7 +78,11 @@ import { LiveFileStage } from "./LiveFileStage.tsx";
 import { type Editing, type FileImport, useJoinedDocument } from "./live-editor.tsx";
 import { type AskedBot, useAskedBot } from "./live-editor-overlays.tsx";
 import { hidingTestFile } from "./powerpoint-import-test-file.test-support.ts";
-import { LINKED_IMAGE_LINK, wordImportTestFile } from "./word-import-test-file.test-support.ts";
+import {
+	LINKED_IMAGE_LINK,
+	png,
+	wordImportTestFile,
+} from "./word-import-test-file.test-support.ts";
 
 const { api, origin } = await vi.hoisted(async () => {
 	const { fork } = await import("node:child_process");
@@ -483,10 +487,178 @@ describe("a deck being edited live", () => {
 		);
 		const slide = await screen.findByRole("region", { name: "Current slide" });
 		expect(screen.getByLabelText("Launch review").getAttribute("contenteditable")).toBe("false");
-		expect(screen.queryByRole("button", { name: "Add text box" })).toBeNull();
+		expect(screen.queryByRole("button", { name: "Add to slide" })).toBeNull();
 		expect(screen.queryByRole("button", { name: "New slide" })).toBeNull();
 		fireEvent.click(within(slide).getByRole("button", { name: "Next slide" }));
 		expect(await within(slide).findByRole("heading", { name: "Goals" })).toBeDefined();
+	});
+
+	describe("adding an image from the menu over the slide", () => {
+		/** The file the browser was last given an address for, which it decodes. */
+		let addressed: Blob | undefined;
+		beforeEach(() => {
+			const browserUrl = URL;
+			vi.stubGlobal(
+				"URL",
+				class extends browserUrl {
+					static override createObjectURL = (file: Blob) => {
+						addressed = file;
+						return "blob:picked";
+					};
+					static override revokeObjectURL = ignore;
+				},
+			);
+			// jsdom decodes no image. A browser decodes a whole PNG file, which ends with its closing
+			// chunk, and refuses one cut short.
+			Object.defineProperty(HTMLImageElement.prototype, "decode", {
+				configurable: true,
+				value: async () => {
+					const bytes = new Uint8Array(await (addressed ?? new Blob()).arrayBuffer());
+					const end = bytes.slice(-PNG_END.length);
+					if (end.length < PNG_END.length || end.some((byte, index) => byte !== PNG_END[index])) {
+						throw new DOMException("Cannot decode the image.", "EncodingError");
+					}
+				},
+			});
+		});
+		afterEach(() => {
+			Reflect.deleteProperty(HTMLImageElement.prototype, "decode");
+			addressed = undefined;
+		});
+
+		/** A whole PNG file the member picks, 4 by 3 pixels of blue. */
+		const chart = () => new File([png(4, 3, [47, 111, 235])], "chart.png");
+
+		/**
+		 * Opens the deck `fileId` and, from its Add to slide menu, the image picker,
+		 * as the member does: the slide on the stage, and how to pick a file.
+		 */
+		async function openImagePicker(fileId: string) {
+			const { container } = render(
+				<TooltipProvider>
+					<LiveDeckOn fileId={fileId} />
+				</TooltipProvider>,
+			);
+			const slide = await screen.findByRole("region", { name: "Current slide" });
+			await within(slide).findByRole("heading", { name: "Launch review" });
+			fireEvent.click(await screen.findByRole("button", { name: "Add to slide" }));
+			fireEvent.click(await screen.findByRole("menuitem", { name: "Image" }));
+			const picker = container.querySelector<HTMLInputElement>("input[type=file]");
+			if (!picker) throw new Error("No image picker");
+			return {
+				slide,
+				pick: (file: File) => fireEvent.change(picker, { target: { files: [file] } }),
+			};
+		}
+
+		/**
+		 * Holds back each image the member uploads until `release`, then sends it on
+		 * to the stand-in API, through a client of its own: the app's keeps the
+		 * stand-in for its route that an earlier test put there.
+		 */
+		function holdingUploads() {
+			const { keepImage } = createClient({ baseUrl: `${origin}/api` }).api.liveFiles;
+			const released = Promise.withResolvers<void>();
+			const upload = vi.spyOn(client.api.liveFiles, "keepImage").mockImplementation((request) =>
+				Effect.andThen(
+					Effect.promise(() => released.promise),
+					keepImage(request),
+				),
+			);
+			return { upload, release: () => released.resolve() };
+		}
+
+		/** How many boxes the slide on the stage, `slide`, draws. */
+		const boxesOn = (slide: HTMLElement) => slide.querySelectorAll("[data-slide-box]").length;
+
+		it("refuses an image the browser can't decode, though it starts as an image does, and adds no box for it", async () => {
+			const { upload } = holdingUploads();
+			const { slide, pick } = await openImagePicker(DECK_ID);
+			const boxes = boxesOn(slide);
+			const cutShort = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+			pick(new File([cutShort], "chart.png"));
+
+			expect(
+				await screen.findByText(
+					"The image wasn't added. Your browser couldn't read it, so it may be damaged.",
+				),
+			).toBeDefined();
+			expect(boxesOn(slide)).toBe(boxes);
+			expect(upload).not.toHaveBeenCalled();
+		});
+
+		it("adds a picked image in a box of its own on the slide, once it has uploaded, for everyone", async () => {
+			const fileId = "0199a3a0-0000-7000-8000-0000000000da";
+			const { upload, release } = holdingUploads();
+			const { slide, pick } = await openImagePicker(fileId);
+			const boxes = boxesOn(slide);
+
+			pick(chart());
+			await waitFor(() => expect(upload).toHaveBeenCalledOnce());
+			expect(boxesOn(slide)).toBe(boxes);
+			release();
+
+			expect(await within(slide).findByRole("img", { name: "chart" })).toBeDefined();
+			expect(boxesOn(slide)).toBe(boxes + 1);
+			await waitFor(async () =>
+				expect(await answerTo(fileId, "html")).toMatchObject({
+					html: expect.stringMatching(
+						new RegExp(
+							`data-role="image".*\\n\\s*<p><img alt="chart" data-address="/api/files/${fileId}/images/[0-9a-f]{64}"></p>`,
+						),
+					),
+				}),
+			);
+		});
+
+		it("adds the image nowhere when another member deletes its slide while it uploads, and says so", async () => {
+			const fileId = "0199a3a0-0000-7000-8000-0000000000dc";
+			const { upload, release } = holdingUploads();
+			const { slide, pick } = await openImagePicker(fileId);
+
+			pick(chart());
+			await waitFor(() => expect(upload).toHaveBeenCalledOnce());
+			await kimDeletesFirstSlide(fileId, slide);
+			release();
+
+			expect(
+				await screen.findByText("The image wasn't added. The slide it was for was deleted."),
+			).toBeDefined();
+			const { html } = (await answerTo(fileId, "html")) as { html: string };
+			expect(html).not.toContain("<img");
+		});
+
+		it.each([
+			["just after the member types", "the image", "0199a3a0-0000-7000-8000-0000000000dd"],
+			["just before the member types", "what they typed", "0199a3a0-0000-7000-8000-0000000000de"],
+		] as const)(
+			"keeps an image that lands %s apart from their typing, so one undo takes back %s alone",
+			async (_, undone, fileId) => {
+				const { upload, release } = holdingUploads();
+				const { slide, pick } = await openImagePicker(fileId);
+				const title = within(slide).getByRole("heading", { name: "Launch review" });
+				const editor = editorOf(title);
+				const type = () =>
+					editor.view.dispatch(
+						editor.state.tr.insertText("Our ", positionOf(editor, "Launch review")),
+					);
+				pick(chart());
+				await waitFor(() => expect(upload).toHaveBeenCalledOnce());
+
+				if (undone === "the image") type();
+				release();
+				await within(slide).findByRole("img", { name: "chart" });
+				if (undone === "what they typed") type();
+				act(() => {
+					editor.commands.undo();
+				});
+
+				const imageKept = undone === "what they typed";
+				expect(within(slide).queryByRole("img", { name: "chart" }) !== null).toBe(imageKept);
+				expect(title.textContent).toBe(imageKept ? "Launch review" : "Our Launch review");
+			},
+		);
 	});
 
 	it("stops and says to reload when the deck holds a block it cannot, deleting nothing", async () => {
@@ -510,6 +682,26 @@ describe("a deck being edited live", () => {
 		expect(await answerTo(DECK_ID, "count blocks")).toEqual({ blocks: 3 });
 	});
 });
+
+/** How a PNG file ends: its closing chunk's name, IEND, and checksum. */
+const PNG_END = [0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82];
+
+/**
+ * Has another member, Kim, delete the first slide of the deck `fileId`, the
+ * one on the stage, `slide`, and waits until the slide after it is there.
+ */
+async function kimDeletesFirstSlide(fileId: string, slide: HTMLElement) {
+	const { result } = renderHook(() =>
+		useJoinedDocument({ id: fileId, kind: "slides" }, "kim", ignore),
+	);
+	await waitFor(() => expect(result.current?.state).toBe("open"));
+	const joined = result.current;
+	if (joined?.state !== "open") throw new Error("Kim never joined the deck");
+	const slides = joined.provider.document.getXmlFragment(LIVE_DOCUMENT_CONTENT);
+	await waitFor(() => expect(slides.length).toBe(2));
+	act(() => slides.delete(0, 1));
+	await within(slide).findByRole("heading", { name: "Goals" });
+}
 
 /** Whether each slide of the deck `fileId`, as the stand-in API saves it, is skipped when presenting. */
 async function skippedSaved(fileId: string): Promise<boolean[]> {

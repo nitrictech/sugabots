@@ -16,6 +16,7 @@ import {
 	layoutOf,
 	newBox,
 	newSlide,
+	newTable,
 	resetToTemplate,
 	SLIDE,
 	SLIDE_BODY,
@@ -23,7 +24,7 @@ import {
 	SPEAKER_NOTES,
 	setBoxAttributes,
 } from "@sugabots/contracts/live-slides";
-import type { BoxAttributes } from "@sugabots/contracts/slide-box";
+import type { BoxAttributes, BoxRole } from "@sugabots/contracts/slide-box";
 import {
 	type Frame,
 	SLIDE_HEIGHT,
@@ -601,34 +602,38 @@ function columnsStretched(
 /**
  * Why a box can't be deleted now: the member is suggesting, and a deletion
  * is made at once, never as a suggestion, as where a box sits is, so a box
- * showing anything can't be deleted then; or a suggestion waits in the box,
+ * that isn't empty can't be deleted then; or a suggestion waits in the box,
  * which deleting what it holds would lose.
  */
 export type BoxDeletionBlocked = "suggesting" | "suggestionPending";
 
 export function boxDeletionBlocked(state: EditorState, box: Node): BoxDeletionBlocked | undefined {
 	if (holdsSuggestion(box)) return "suggestionPending";
-	if (isSuggestChangesEnabled(state) && !showsNothing(box)) return "suggesting";
+	if (isSuggestChangesEnabled(state) && !isEmptyBox(box)) return "suggesting";
 	return undefined;
 }
 
 /**
- * Whether `box` shows nothing: an empty line alone, and no fill, outline or
- * shape, as a text box added and left empty, which is added at once even
- * while the member is suggesting (`addTextBox`), and so can be deleted then.
+ * Whether `box` draws nothing: no fill, outline or shape, and holding only
+ * empty lines, or one table every cell of which holds only empty lines, as a
+ * box for text or a table added by hand and left so, which is added at once
+ * even while the member is suggesting (`addBox`), and so can be deleted then.
+ * Any other block draws something even when empty, as a list's bullet or a
+ * quote's bar does.
  */
-function showsNothing(box: Node): boolean {
+function isEmptyBox(box: Node): boolean {
 	const { fill, stroke, path } = boxAttributesOf(box);
-	const [line] = box.children;
-	return (
-		!fill &&
-		!stroke &&
-		!path &&
-		box.childCount === 1 &&
-		line?.type.name === "paragraph" &&
-		line.content.size === 0
-	);
+	if (fill || stroke || path) return false;
+	const [only] = box.children;
+	if (box.childCount === 1 && only?.type.name === "table") {
+		return only.children.every((row) => row.children.every(holdsOnlyEmptyLines));
+	}
+	return holdsOnlyEmptyLines(box);
 }
+
+/** Whether every block `holder` holds is a paragraph with nothing on it. */
+const holdsOnlyEmptyLines = (holder: Node) =>
+	holder.children.every((block) => block.type.name === "paragraph" && block.content.size === 0);
 
 /** Why a box can't be deleted now, as the member is told it. */
 export const BOX_DELETION_BLOCKED_WORDS: Record<BoxDeletionBlocked, string> = {
@@ -675,63 +680,207 @@ export type SlidePoint = { readonly x: number; readonly y: number } & {
 /** The point `x` across and `y` down a slide, in its pixels. */
 export const slidePoint = (x: number, y: number): SlidePoint => ({ x, y }) as SlidePoint;
 
-/** How big a text box added by hand is: room for a line of a few words. */
-const NEW_TEXT_BOX = { width: 20 * SLIDE_UNIT, height: 3 * SLIDE_UNIT } as const;
+/** How big a box is across and down, in a slide's pixels. */
+type BoxSize = Pick<Frame, "width" | "height">;
 
-/** How far down from one another text boxes added with no place said go: a box's height and a unit, so one doesn't cover the last. */
-const NEW_TEXT_BOX_STEP = NEW_TEXT_BOX.height + SLIDE_UNIT;
+/** How big a box for text added by hand is: room for a line of a few words. */
+const NEW_TEXT_BOX: BoxSize = { width: 20 * SLIDE_UNIT, height: 3 * SLIDE_UNIT };
+
+/** How big a table added by hand is: room for a few words in each of its three columns, and a line in each of its three rows. */
+const NEW_TABLE_BOX: BoxSize = { width: 30 * SLIDE_UNIT, height: 11 * SLIDE_UNIT };
+
+/** The most of its slide an image added by hand takes: half of it each way. */
+const LARGEST_NEW_IMAGE_BOX: BoxSize = { width: SLIDE_WIDTH / 2, height: SLIDE_HEIGHT / 2 };
+
+/** The least the shorter side of an image added by hand is, in a slide's pixels, so a tiny image can still be seen and taken hold of. */
+const NEW_IMAGE_BOX_SHORTER_SIDE = 3 * SLIDE_UNIT;
+
+/** How big an image added by hand is when it has no size of its own, as a drawing in SVG may not: 4 by 3. */
+const NEW_UNSIZED_IMAGE_BOX: BoxSize = { width: 20 * SLIDE_UNIT, height: 15 * SLIDE_UNIT };
 
 /**
- * Adds an empty text box, for nothing in particular, to the slide starting
- * at `slidePos`, over its other boxes, with the caret in it: its top left
- * corner at `at`, kept on the slide, or, without one, in the slide's middle,
- * or a step down from a box there already. Like setting a box's
- * frame, it is made at once, even while the member is suggesting: it holds
- * no words until they type them, and so can be deleted while it holds none
- * (`boxDeletionBlocked`). `undefined` when no slide starts there.
+ * Adds an empty box for text, for nothing in particular, to the slide
+ * starting at `slidePos`, with the caret in it: where `addBox` puts a box. It
+ * holds no words until the member types them, and so can be deleted while it
+ * holds none (`boxDeletionBlocked`). `undefined` when no slide starts there.
  */
 export function addTextBox(
 	state: EditorState,
 	slidePos: SlidePos,
 	at: SlidePoint | undefined,
 ): Transaction | undefined {
-	const slide = state.doc.nodeAt(slidePos);
-	if (slide?.type.name !== SLIDE) return undefined;
-	const { width, height } = NEW_TEXT_BOX;
-	const onSlide = ({ x, y }: { x: number; y: number }): Frame => ({
-		x: Math.round(Math.min(Math.max(x, 0), SLIDE_WIDTH - width)),
-		y: Math.round(Math.min(Math.max(y, 0), SLIDE_HEIGHT - height)),
-		width,
-		height,
-	});
-	const frame = at ? onSlide(at) : freeMiddleFrame(slide, onSlide);
-	const box = newBox(state.schema, { frame }, []);
-	// The end of the slide's body, past the slide's own start and the boxes it holds.
-	const end = slidePos + 1 + bodyOf(slide).nodeSize - 1;
-	const adding = state.tr.insert(end, box);
-	return madeAsItIs(adding.setSelection(TextSelection.create(adding.doc, inside(end))));
+	const added = addBox(state, slidePos, at, { role: null, content: [], size: NEW_TEXT_BOX });
+	return added && withCaretIn(added);
 }
 
 /**
- * Where a text box added to `slide` with no place said goes: the slide's
- * middle, or the first place a step down from it, and from each box added so
- * before, where no box of `slide` has its top left corner, as far down as
- * the slide goes, and its middle again past that. `onSlide` frames a new box
- * with its corner at a point, kept on the slide.
+ * Adds an empty table, a row of headers over two rows, in three columns, as
+ * the Table layout's box starts with (`newTable`), in a box of its own for
+ * nothing in particular, to the slide starting at `slidePos`, with the caret
+ * in its first cell: where `addBox` puts a box. `undefined` when no slide
+ * starts there.
  */
-function freeMiddleFrame(slide: Node, onSlide: (corner: { x: number; y: number }) => Frame): Frame {
-	const taken = new Set(boxesOf(slide).map(({ attributes: { frame } }) => `${frame.x} ${frame.y}`));
-	const middle = onSlide({
-		x: (SLIDE_WIDTH - NEW_TEXT_BOX.width) / 2,
-		y: (SLIDE_HEIGHT - NEW_TEXT_BOX.height) / 2,
-	});
-	let frame = middle;
-	while (taken.has(`${frame.x} ${frame.y}`)) {
-		const next = onSlide({ x: frame.x, y: frame.y + NEW_TEXT_BOX_STEP });
-		if (sameFrame(next, frame)) return middle;
-		frame = next;
+export function addTableBox(
+	state: EditorState,
+	slidePos: SlidePos,
+	at: SlidePoint | undefined,
+): Transaction | undefined {
+	const table = newTable(state.schema);
+	const added = addBox(state, slidePos, at, { role: null, content: [table], size: NEW_TABLE_BOX });
+	return added && withCaretIn(added);
+}
+
+/** How big an image is, across and down, in its own pixels. */
+export interface ImageSize {
+	readonly width: number;
+	readonly height: number;
+}
+
+/**
+ * Adds the image `src`, its words `alt`, in a box of its own, for an image,
+ * to the slide starting at `slidePos`: where `addBox` puts a box. The image is
+ * all its only line holds, so it fills the box (see `app.css`), and the box
+ * has its proportions (`newImageBoxSize`), from `naturalSize`, if it says.
+ * The caret stays where it was, as the member may have gone on to another
+ * slide while the image uploaded. `undefined` when no slide starts there.
+ */
+export function addImageBox(
+	state: EditorState,
+	slidePos: SlidePos,
+	at: SlidePoint | undefined,
+	{ src, alt, naturalSize }: { src: string; alt: string; naturalSize: ImageSize | undefined },
+): Transaction | undefined {
+	const line = nodeOf(
+		state.schema,
+		"paragraph",
+		nodeOf(state.schema, "image", undefined, { src, alt }),
+	);
+	const size = newImageBoxSize(naturalSize);
+	return addBox(state, slidePos, at, { role: "image", content: [line], size })?.adding;
+}
+
+/**
+ * How big a box for an image `naturalSize` big is when it is added, in the
+ * image's proportions as near as whole pixels go: as big as the image, or
+ * larger where its shorter side would be under `NEW_IMAGE_BOX_SHORTER_SIDE`,
+ * then made smaller to fit in `LARGEST_NEW_IMAGE_BOX`, which a long, thin
+ * image's shorter side may leave under that. The proportions give way where
+ * that leaves a side under a pixel, which is made a pixel, so the box can be
+ * seen, as a 4000 by 2 image's box is 480 by 1. An image with no size of its
+ * own is `NEW_UNSIZED_IMAGE_BOX`.
+ */
+function newImageBoxSize(naturalSize: ImageSize | undefined): BoxSize {
+	const { width = 0, height = 0 } = naturalSize ?? {};
+	if (!(width > 0 && height > 0)) return NEW_UNSIZED_IMAGE_BOX;
+	const seen = Math.max(1, NEW_IMAGE_BOX_SHORTER_SIDE / Math.min(width, height));
+	const fitting = Math.min(
+		LARGEST_NEW_IMAGE_BOX.width / width,
+		LARGEST_NEW_IMAGE_BOX.height / height,
+	);
+	const scale = Math.min(seen, fitting);
+	return {
+		width: Math.max(1, Math.round(width * scale)),
+		height: Math.max(1, Math.round(height * scale)),
+	};
+}
+
+/** A box to add by hand: what it is for, what it holds, and how big it is. */
+interface BoxToAdd {
+	role: BoxRole | null;
+	content: readonly Node[];
+	size: BoxSize;
+}
+
+/** The change adding a box (`addBox`), and where the box starts in its document. */
+interface AddingBox {
+	adding: Transaction;
+	boxPos: BoxPos;
+}
+
+/**
+ * Adds a box for `role`, holding `content`, `size` big, to the slide starting
+ * at `slidePos`, over its other boxes: its top left corner at `at`, kept on
+ * the slide, or, without it, where a box with no place said goes
+ * (`freeMiddleFrame`). Like setting a box's frame, it is made at once, for
+ * everybody, even while the member is suggesting, so a box for text or a
+ * table can be deleted the same way while it is still empty
+ * (`boxDeletionBlocked`). `undefined` when no slide starts there.
+ */
+function addBox(
+	state: EditorState,
+	slidePos: SlidePos,
+	at: SlidePoint | undefined,
+	{ role, content, size }: BoxToAdd,
+): AddingBox | undefined {
+	const slide = state.doc.nodeAt(slidePos);
+	if (slide?.type.name !== SLIDE) return undefined;
+	const frame = at ? frameOnSlide(at, size) : freeMiddleFrame(slide, size);
+	const box = newBox(state.schema, { frame, role }, content);
+	// The end of the slide's body, past the slide's own start and the boxes it holds.
+	const boxPos = (slidePos + 1 + bodyOf(slide).nodeSize - 1) as BoxPos;
+	return { adding: madeAsItIs(state.tr.insert(boxPos, box)), boxPos };
+}
+
+/** The change adding a box, with the caret at the first place text can go in the box. */
+const withCaretIn = ({ adding, boxPos }: AddingBox): Transaction =>
+	adding.setSelection(TextSelection.near(adding.doc.resolve(boxPos + 1)));
+
+/** A frame `size` big with its top left corner at the point `x` across and `y` down, or as near it as keeps it on the slide. */
+const frameOnSlide = ({ x, y }: { x: number; y: number }, { width, height }: BoxSize): Frame => ({
+	x: Math.round(Math.min(Math.max(x, 0), SLIDE_WIDTH - width)),
+	y: Math.round(Math.min(Math.max(y, 0), SLIDE_HEIGHT - height)),
+	width,
+	height,
+});
+
+/**
+ * Where a box `size` big added to `slide` with no place said goes: the first
+ * of the places such a box may go (`middlePlaces`) where it covers the least
+ * of the boxes added so before it, those each at one of those places for its
+ * own size. So a run of boxes for text goes in the slide's middle, then a
+ * step down from each, and in the middle again once they reach the slide's
+ * foot; and a box of another size goes clear of the boxes added so where the
+ * slide has room for it, and else over as little of them as it can. A box
+ * anywhere else, as one a layout placed, is no box added so, and the new box
+ * may go over it.
+ */
+function freeMiddleFrame(slide: Node, size: BoxSize): Frame {
+	const addedSo = boxesOf(slide)
+		.map(({ attributes }) => attributes.frame)
+		.filter((frame) => middlePlaces(frame).some((place) => sameFrame(place, frame)));
+	const coveredAt = (place: Frame) =>
+		addedSo.reduce((covered, frame) => covered + overlapArea(place, frame), 0);
+	return middlePlaces(size).reduce((best, place) =>
+		coveredAt(place) < coveredAt(best) ? place : best,
+	);
+}
+
+/**
+ * The places a box `size` big added with no place said may go, in the order
+ * they are tried: across the slide's middle, at its middle, then a step down
+ * at a time, as far down as the slide goes. A step is the box's height and a
+ * unit, so a box at one place doesn't cover one at the place before.
+ */
+function middlePlaces(size: BoxSize): Frame[] {
+	const step = size.height + SLIDE_UNIT;
+	let place = frameOnSlide(
+		{ x: (SLIDE_WIDTH - size.width) / 2, y: (SLIDE_HEIGHT - size.height) / 2 },
+		size,
+	);
+	const places = [place];
+	for (;;) {
+		const below = frameOnSlide({ x: place.x, y: place.y + step }, size);
+		if (sameFrame(below, place)) return places;
+		places.push(below);
+		place = below;
 	}
-	return frame;
+}
+
+/** How much of a slide lies under both `one` and `other`, in its square pixels. */
+function overlapArea(one: Frame, other: Frame): number {
+	const across = Math.min(one.x + one.width, other.x + other.width) - Math.max(one.x, other.x);
+	const down = Math.min(one.y + one.height, other.y + other.height) - Math.max(one.y, other.y);
+	return Math.max(0, across) * Math.max(0, down);
 }
 
 /**
