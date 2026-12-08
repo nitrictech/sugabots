@@ -74,10 +74,9 @@ import {
 import { EmptyState } from "@/ui/empty-state.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { Input } from "@/ui/input.tsx";
-import { Label } from "@/ui/label.tsx";
 import { LetterTile } from "@/ui/letter-tile.tsx";
-import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
 import { noMatchesLabel, SearchField } from "@/ui/search-field.tsx";
+import { SegmentedControl } from "@/ui/segmented-control.tsx";
 import {
 	PageBackLink,
 	SettingsAddRow,
@@ -591,20 +590,14 @@ function ProviderAccessGroup({ provider, local }: { provider: ModelProvider; loc
 				<ProviderFieldRow
 					label="Format"
 					action={
-						<RadioGroup
+						<SegmentedControl
 							aria-label="API format"
 							value={provider.apiFormat}
 							onValueChange={(apiFormat) =>
 								actions.update.mutate({ providerId: provider.id, json: { apiFormat } })
 							}
-						>
-							{API_FORMATS.map((option) => (
-								<Label key={option.value}>
-									<RadioGroupItem value={option.value} />
-									{option.label}
-								</Label>
-							))}
-						</RadioGroup>
+							options={API_FORMATS}
+						/>
 					}
 				/>
 			)}

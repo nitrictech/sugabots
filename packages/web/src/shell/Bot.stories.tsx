@@ -4,8 +4,7 @@ import { useRef, useState } from "react";
 import { expect } from "storybook/test";
 import preview from "#storybook/preview";
 import { Button } from "@/ui/button.tsx";
-import { Label } from "@/ui/label.tsx";
-import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
+import { SegmentedControl } from "@/ui/segmented-control.tsx";
 import { BotAvatar } from "./Bot.tsx";
 
 const meta = preview.meta({
@@ -143,19 +142,12 @@ export const Lively = meta.story({
 					>
 						Hop
 					</Button>
-					<RadioGroup
+					<SegmentedControl
 						aria-label="Mood"
 						value={mood}
 						onValueChange={setMood}
-						className="flex w-auto gap-4"
-					>
-						{moodOptions.map((option) => (
-							<Label key={option.value}>
-								<RadioGroupItem value={option.value} />
-								{option.label}
-							</Label>
-						))}
-					</RadioGroup>
+						options={moodOptions}
+					/>
 				</div>
 				<div className="grid w-fit grid-cols-7 gap-6">
 					{botShapes.map((shape, index) => (

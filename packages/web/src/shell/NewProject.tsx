@@ -25,8 +25,7 @@ import {
 	DialogFormFooter,
 	DialogFormHeader,
 } from "@/ui/dialog-form.tsx";
-import { Label } from "@/ui/label.tsx";
-import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
+import { SegmentedControl } from "@/ui/segmented-control.tsx";
 import { SettingsControlRow, SettingsFieldRow, SettingsGroup } from "@/ui/settings-page.tsx";
 
 /**
@@ -107,7 +106,7 @@ export function NewProjectDialog({
 						/>
 					</SettingsControlRow>
 					<SettingsControlRow label="Who can join">
-						<RadioGroup
+						<SegmentedControl
 							aria-label="Who can join"
 							value={visibility}
 							onValueChange={(chosen) => {
@@ -118,17 +117,11 @@ export function NewProjectDialog({
 									setLeadBotId(null);
 								}
 							}}
-						>
-							{[
+							options={[
 								{ value: "public", label: "Anyone" },
 								{ value: "private", label: "Invited only" },
-							].map((option) => (
-								<Label key={option.value}>
-									<RadioGroupItem value={option.value} />
-									{option.label}
-								</Label>
-							))}
-						</RadioGroup>
+							]}
+						/>
 					</SettingsControlRow>
 					<SettingsControlRow label="Colour">
 						<ProjectColourPicker value={color} onChange={setChosenColor} />

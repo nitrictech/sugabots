@@ -54,9 +54,8 @@ import {
 	DialogFormStep,
 } from "@/ui/dialog-form.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
-import { Label } from "@/ui/label.tsx";
-import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
 import { noMatchesLabel, SearchField, useSearchFilter } from "@/ui/search-field.tsx";
+import { SegmentedControl } from "@/ui/segmented-control.tsx";
 import {
 	SettingsFieldRow,
 	SettingsGroup,
@@ -783,22 +782,16 @@ function ByUrlStep({
 					<SettingsRow
 						label="Sign in with"
 						trailing={
-							<RadioGroup
+							<SegmentedControl
 								aria-label="How to sign in to the server"
 								value={method}
 								onValueChange={clearingOutcome(setMethod)}
-								className="flex w-auto gap-4"
-							>
-								{(isEndpoint
-									? signInMethodOptions.filter((option) => option.value !== "oauth")
-									: signInMethodOptions
-								).map((option) => (
-									<Label key={option.value}>
-										<RadioGroupItem value={option.value} />
-										{option.label}
-									</Label>
-								))}
-							</RadioGroup>
+								options={
+									isEndpoint
+										? signInMethodOptions.filter((option) => option.value !== "oauth")
+										: signInMethodOptions
+								}
+							/>
 						}
 					/>
 					{method === "token" && (

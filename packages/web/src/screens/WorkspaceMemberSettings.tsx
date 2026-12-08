@@ -44,9 +44,8 @@ import {
 import { EmptyState } from "@/ui/empty-state.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { Input } from "@/ui/input.tsx";
-import { Label } from "@/ui/label.tsx";
 import { MemberAvatar } from "@/ui/member-avatar.tsx";
-import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
+import { SegmentedControl } from "@/ui/segmented-control.tsx";
 import {
 	PageBackLink,
 	SettingsAddButton,
@@ -369,21 +368,14 @@ function MemberPage({
 					label="Role"
 					trailing={
 						mayManageThem ? (
-							<RadioGroup
+							<SegmentedControl
 								aria-label={`Role for ${membership.member.name}`}
 								value={role}
 								onValueChange={(next) =>
 									updateRole.mutate({ membershipId: membership.id, role: next })
 								}
-								className="flex w-auto gap-4"
-							>
-								{roleOptions(canManageAdmins).map((option) => (
-									<Label key={option.value}>
-										<RadioGroupItem value={option.value} />
-										{option.label}
-									</Label>
-								))}
-							</RadioGroup>
+								options={roleOptions(canManageAdmins)}
+							/>
 						) : (
 							<SettingsValue>{workspaceRoleLabel(role)}</SettingsValue>
 						)
@@ -565,19 +557,12 @@ function InviteMembersDialog({
 					<SettingsRow
 						label="Role"
 						trailing={
-							<RadioGroup
+							<SegmentedControl
 								aria-label="Role"
 								value={role}
 								onValueChange={setRole}
-								className="flex w-auto gap-4"
-							>
-								{roleOptions(canManageAdmins).map((option) => (
-									<Label key={option.value}>
-										<RadioGroupItem value={option.value} />
-										{option.label}
-									</Label>
-								))}
-							</RadioGroup>
+								options={roleOptions(canManageAdmins)}
+							/>
 						}
 					/>
 				</SettingsGroup>

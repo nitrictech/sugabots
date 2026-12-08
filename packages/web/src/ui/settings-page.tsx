@@ -13,10 +13,9 @@ import {
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu.tsx";
 import { Input } from "@/ui/input.tsx";
-import { Label } from "@/ui/label.tsx";
 import { LetterTile } from "@/ui/letter-tile.tsx";
-import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
 import { SectionLabel } from "@/ui/section-label.tsx";
+import { SegmentedControl } from "@/ui/segmented-control.tsx";
 import { useCommittedDraft } from "@/ui/use-committed-draft.ts";
 
 /*
@@ -427,20 +426,13 @@ export function SettingsChoiceRow<Value extends string>({
 	return (
 		<div className={cn(SETTINGS_ROW, "py-2.5 max-sm:flex-col max-sm:items-stretch max-sm:gap-2")}>
 			<SettingsFieldLabel>{label}</SettingsFieldLabel>
-			<RadioGroup
+			<SegmentedControl
 				aria-label={label}
-				// Null, not undefined, keeps the group controlled while no option is chosen.
 				value={value ?? null}
-				onValueChange={(next) => next !== null && onChange(next)}
-				className="flex w-auto gap-4 sm:ml-auto max-sm:w-full"
-			>
-				{options.map((option) => (
-					<Label key={option.value}>
-						<RadioGroupItem value={option.value} />
-						{option.label}
-					</Label>
-				))}
-			</RadioGroup>
+				onValueChange={onChange}
+				className="sm:ml-auto max-sm:w-full"
+				options={options}
+			/>
 		</div>
 	);
 }

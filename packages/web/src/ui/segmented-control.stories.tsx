@@ -1,8 +1,7 @@
 import { useState } from "react";
 import { expect } from "storybook/test";
 import preview from "#storybook/preview";
-import { Label } from "./label.tsx";
-import { RadioGroup, RadioGroupItem } from "./radio-group.tsx";
+import { SegmentedControl } from "./segmented-control.tsx";
 
 const themes = [
 	{ value: "dark", label: "Dark" },
@@ -13,20 +12,18 @@ const themes = [
 function Theme({ disabled = false }: { disabled?: boolean }) {
 	const [value, setValue] = useState<(typeof themes)[number]["value"]>("dark");
 	return (
-		<RadioGroup aria-label="Theme" value={value} onValueChange={setValue} disabled={disabled}>
-			{themes.map((option) => (
-				<Label key={option.value}>
-					<RadioGroupItem value={option.value} />
-					{option.label}
-				</Label>
-			))}
-		</RadioGroup>
+		<SegmentedControl
+			aria-label="Theme"
+			value={value}
+			onValueChange={setValue}
+			disabled={disabled}
+			options={themes}
+		/>
 	);
 }
 
 const meta = preview.meta({
-	title: "Controls/RadioGroup",
-	component: RadioGroup,
+	title: "Controls/SegmentedControl",
 	render: () => <Theme />,
 });
 

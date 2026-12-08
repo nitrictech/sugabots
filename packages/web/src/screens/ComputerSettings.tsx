@@ -32,9 +32,8 @@ import { ownerLink, ownerName, type ResourceOwner } from "@/lib/resource-owner.t
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { Alert } from "@/ui/alert.tsx";
 import { DeleteDialog } from "@/ui/delete-dialog.tsx";
-import { Label } from "@/ui/label.tsx";
 import { Note } from "@/ui/note.tsx";
-import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
+import { SegmentedControl } from "@/ui/segmented-control.tsx";
 import {
 	SETTINGS_CARD,
 	SettingsGroup,
@@ -180,21 +179,15 @@ function ComputerGroups({ providers }: { providers: readonly ComputerProvider[] 
 						}
 						sub={networkSummary(settings)}
 						trailing={
-							<RadioGroup
+							<SegmentedControl
 								aria-label="Network"
 								value={settings.networkMode ?? COMPUTER_NETWORK_MODE_DEFAULT}
 								onValueChange={(networkMode) =>
 									void configure({ settings: { ...settings, networkMode } })
 								}
 								disabled={pending}
-							>
-								{networkModes.map((option) => (
-									<Label key={option.value}>
-										<RadioGroupItem value={option.value} />
-										{option.label}
-									</Label>
-								))}
-							</RadioGroup>
+								options={networkModes}
+							/>
 						}
 					/>
 				}

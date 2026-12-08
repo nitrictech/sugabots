@@ -42,11 +42,10 @@ import { CloseButton } from "@/ui/close-button.tsx";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/ui/dialog.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { Input } from "@/ui/input.tsx";
-import { Label } from "@/ui/label.tsx";
 import { LetterTile } from "@/ui/letter-tile.tsx";
-import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
 import { noMatchesLabel, SearchField, useSearchFilter } from "@/ui/search-field.tsx";
 import { SectionLabel } from "@/ui/section-label.tsx";
+import { SegmentedControl } from "@/ui/segmented-control.tsx";
 import { SettingsRadioMark } from "@/ui/settings-page.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs.tsx";
 
@@ -858,20 +857,14 @@ function VisibilityChoice({
 	const meaning = useId();
 	return (
 		<div className="flex w-full flex-col gap-1.5">
-			<RadioGroup
+			<SegmentedControl
 				aria-label="Who can see it"
 				aria-describedby={meaning}
 				value={value}
 				onValueChange={onChange}
-				className="flex gap-4"
-			>
-				{VISIBILITY_OPTIONS.map((option) => (
-					<Label key={option.value}>
-						<RadioGroupItem value={option.value} />
-						{option.label}
-					</Label>
-				))}
-			</RadioGroup>
+				className="w-full"
+				options={VISIBILITY_OPTIONS}
+			/>
 			<p id={meaning} className="text-muted-foreground text-xs">
 				{VISIBILITY_MEANINGS[value]}
 			</p>

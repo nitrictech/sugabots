@@ -30,9 +30,8 @@ import { useWorkspace } from "@/lib/workspace.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { Alert } from "@/ui/alert.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
-import { Label } from "@/ui/label.tsx";
 import { LetterTile } from "@/ui/letter-tile.tsx";
-import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
+import { SegmentedControl } from "@/ui/segmented-control.tsx";
 import { SETTINGS_CARD, SettingsGroup, SettingsPage } from "@/ui/settings-page.tsx";
 import { Tip } from "@/ui/tip.tsx";
 import { ProviderTile } from "./ProviderSettings.tsx";
@@ -270,19 +269,12 @@ function Breakdown({ usage, stale }: { usage: WorkspaceUsage; stale: boolean }) 
 		<SettingsGroup
 			label="Breakdown"
 			action={
-				<RadioGroup
+				<SegmentedControl
 					aria-label="Break the month down by"
 					value={view}
 					onValueChange={setView}
-					className="flex w-auto gap-4"
-				>
-					{breakdownViews.map((option) => (
-						<Label key={option.value}>
-							<RadioGroupItem value={option.value} />
-							{option.label}
-						</Label>
-					))}
-				</RadioGroup>
+					options={breakdownViews}
+				/>
 			}
 			note={footnote(usage.unknownCostRequests)}
 		>

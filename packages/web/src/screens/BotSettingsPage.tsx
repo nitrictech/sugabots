@@ -54,9 +54,8 @@ import {
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu.tsx";
 import { Input } from "@/ui/input.tsx";
-import { Label } from "@/ui/label.tsx";
 import { MemberAvatar } from "@/ui/member-avatar.tsx";
-import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
+import { SegmentedControl } from "@/ui/segmented-control.tsx";
 import {
 	SettingsControlRow,
 	SettingsDanger,
@@ -797,7 +796,7 @@ function VisibilityRow({ bot }: { bot: Bot }) {
 				sub={VISIBILITY_MEANINGS[current]}
 				trailing={
 					bot.permissions.update ? (
-						<RadioGroup
+						<SegmentedControl
 							aria-label="Visibility"
 							value={current}
 							onValueChange={(chosen) => {
@@ -805,17 +804,11 @@ function VisibilityRow({ bot }: { bot: Bot }) {
 								setSwitching(chosen);
 								setAsking(true);
 							}}
-							className="flex w-auto gap-4"
-						>
-							<Label>
-								<RadioGroupItem value="public" />
-								Public
-							</Label>
-							<Label>
-								<RadioGroupItem value="private" />
-								Private
-							</Label>
-						</RadioGroup>
+							options={[
+								{ value: "public", label: "Public" },
+								{ value: "private", label: "Private" },
+							]}
+						/>
 					) : (
 						<SettingsValue>{current === "public" ? "Public" : "Private"}</SettingsValue>
 					)

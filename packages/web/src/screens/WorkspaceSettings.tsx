@@ -30,9 +30,8 @@ import {
 import { Alert } from "@/ui/alert.tsx";
 import { Button } from "@/ui/button.tsx";
 import { DeleteDialog } from "@/ui/delete-dialog.tsx";
-import { Label } from "@/ui/label.tsx";
 import { MemberAvatar } from "@/ui/member-avatar.tsx";
-import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
+import { SegmentedControl } from "@/ui/segmented-control.tsx";
 import {
 	SettingsControlRow,
 	SettingsDanger,
@@ -261,19 +260,7 @@ const themes: readonly { value: Theme; label: string }[] = [
 function ThemeChoice() {
 	const [theme, setTheme] = useTheme();
 	return (
-		<RadioGroup
-			aria-label="Theme"
-			value={theme}
-			onValueChange={setTheme}
-			className="flex w-auto gap-4"
-		>
-			{themes.map((option) => (
-				<Label key={option.value}>
-					<RadioGroupItem value={option.value} />
-					{option.label}
-				</Label>
-			))}
-		</RadioGroup>
+		<SegmentedControl aria-label="Theme" value={theme} onValueChange={setTheme} options={themes} />
 	);
 }
 
@@ -291,19 +278,12 @@ const livelinessOptions = livelinessLevels.map((level) => ({
 function LivelinessChoice() {
 	const [liveliness, setLiveliness] = useLivelinessChoice();
 	return (
-		<RadioGroup
+		<SegmentedControl
 			aria-label="Animations"
 			value={liveliness}
 			onValueChange={setLiveliness}
-			className="flex w-auto gap-4"
-		>
-			{livelinessOptions.map((option) => (
-				<Label key={option.value}>
-					<RadioGroupItem value={option.value} />
-					{option.label}
-				</Label>
-			))}
-		</RadioGroup>
+			options={livelinessOptions}
+		/>
 	);
 }
 
