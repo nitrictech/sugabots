@@ -54,6 +54,7 @@ export function AutomationsPage({
 		<IconButton
 			label="New automation"
 			shape="square"
+			floatsOnPhone
 			render={ownerLink(owner, { page: "newAutomation" })}
 		>
 			<Plus size={16} strokeWidth={1.75} />

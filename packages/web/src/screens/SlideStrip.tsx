@@ -413,7 +413,7 @@ function SlideMenu({
 			>
 				<EllipsisVertical aria-hidden size={12} />
 			</DropdownMenuTrigger>
-			<DropdownMenuContent aria-describedby={reasons ? hint : undefined}>
+			<DropdownMenuContent aria-describedby={reasons ? hint : undefined} className="w-auto">
 				<DropdownMenuItem disabled={first || !!moveBlocked} onClick={() => onMove(-1)}>
 					<ArrowUp aria-hidden />
 					Move up

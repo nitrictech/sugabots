@@ -3,6 +3,7 @@ import { Ellipsis } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/ui/button.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/ui/dropdown-menu.tsx";
+import { FLOATING_ON_PHONE } from "@/ui/icon-button.tsx";
 
 /**
  * The ⋯ button that opens a menu of something's less common actions, such as
@@ -23,7 +24,13 @@ export function MoreMenu({
 		<DropdownMenu>
 			<DropdownMenuTrigger
 				aria-label={label}
-				render={<Button variant="ghost" size="icon-sm" className={cn("rounded-full", className)} />}
+				render={
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						className={cn("rounded-full", FLOATING_ON_PHONE, className)}
+					/>
+				}
 			>
 				<Ellipsis aria-hidden />
 			</DropdownMenuTrigger>

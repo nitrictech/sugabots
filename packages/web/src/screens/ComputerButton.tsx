@@ -49,6 +49,7 @@ export function ChatComputer({
 		<IconButton
 			label="Computer"
 			shape="square"
+			floatsOnPhone
 			onClick={onOpen}
 			className="md:@2xl/chat-header:w-auto md:@2xl/chat-header:px-2.5"
 		>

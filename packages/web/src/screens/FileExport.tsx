@@ -35,7 +35,7 @@ export function FileExport({ exports }: { exports: readonly ExportOption[] }) {
 				Export
 				<ChevronDown aria-hidden size={12} className="text-subtle-foreground" />
 			</DropdownMenuTrigger>
-			<DropdownMenuContent align="end">
+			<DropdownMenuContent align="end" className="w-auto">
 				{exports.map(({ label, description, Icon, onSave }) => (
 					<DropdownMenuItem key={label} disabled={!onSave} onClick={onSave}>
 						<Icon aria-hidden />

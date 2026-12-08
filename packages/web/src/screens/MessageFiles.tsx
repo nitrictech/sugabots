@@ -200,7 +200,7 @@ function ImageViewer({
 			onKeyDown={stepWithArrowKeys}
 			// Stretched to its insets, rather than as tall as the picture: on a phone, the picture
 			// alone on black across the whole screen, as a phone's own photos open.
-			className="inset-0 flex h-auto w-auto max-w-none flex-col gap-3 p-3 sm:max-w-none md:inset-10 max-md:gap-0 max-md:rounded-none max-md:bg-black max-md:scheme-dark max-md:px-0 max-md:pt-safe-or-3 max-md:pb-safe-or-4"
+			className="inset-0 flex h-auto w-auto max-w-none translate-x-0 translate-y-0 flex-col gap-3 p-3 sm:max-w-none md:inset-10 max-md:gap-0 max-md:rounded-none max-md:bg-black max-md:scheme-dark max-md:px-0 max-md:pt-safe-or-3 max-md:pb-safe-or-4"
 		>
 			{/* On a phone, × at the left and Download at the right, the name between them. */}
 			<div className="flex items-center gap-2 pl-1 max-md:gap-3 max-md:px-4">
@@ -215,7 +215,7 @@ function ImageViewer({
 						</span>
 					)}
 				</DialogTitle>
-				<DownloadButton file={file} url={url} className="max-md:order-3" />
+				<DownloadButton file={file} url={url} floatsOnPhone className="max-md:order-3" />
 				<CloseButton render={<DialogClose />} className="max-md:order-1" />
 			</div>
 			<div
@@ -227,10 +227,20 @@ function ImageViewer({
 				<ViewerPicture key={file.id} file={file} url={url} />
 				{images.length > 1 && (
 					<>
-						<IconButton label="Previous image" onClick={showPrevious} className="absolute left-3">
+						<IconButton
+							label="Previous image"
+							floatsOnPhone
+							onClick={showPrevious}
+							className="absolute left-3"
+						>
 							<ChevronLeft aria-hidden />
 						</IconButton>
-						<IconButton label="Next image" onClick={showNext} className="absolute right-3">
+						<IconButton
+							label="Next image"
+							floatsOnPhone
+							onClick={showNext}
+							className="absolute right-3"
+						>
 							<ChevronRight aria-hidden />
 						</IconButton>
 					</>
@@ -264,15 +274,18 @@ function ViewerPicture({ file, url }: { file: FilePart; url: string }) {
 function DownloadButton({
 	file,
 	url,
+	floatsOnPhone,
 	className,
 }: {
 	file: FilePart;
 	url: string;
+	floatsOnPhone?: boolean;
 	className?: string;
 }) {
 	return (
 		<IconButton
 			label={`Download ${file.name}`}
+			floatsOnPhone={floatsOnPhone}
 			className={className}
 			render={<a href={url} download={file.name} />}
 		>

@@ -70,7 +70,7 @@ import {
 } from "@/ui/dropdown-menu.tsx";
 import { EmptyState } from "@/ui/empty-state.tsx";
 import { FileRow } from "@/ui/file-row.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
+import { FLOATING_ON_PHONE, IconButton } from "@/ui/icon-button.tsx";
 import { IconTile } from "@/ui/icon-tile.tsx";
 import { SectionLabel } from "@/ui/section-label.tsx";
 import { Tip } from "@/ui/tip.tsx";
@@ -298,6 +298,7 @@ function FileTitle({
 				</Tip>
 				<DropdownMenuContent
 					aria-label="File actions"
+					className="w-auto"
 					finalFocus={editing !== undefined ? input : undefined}
 				>
 					{onRename && (
@@ -1099,7 +1100,13 @@ function VersionHistory({
 							: `Version history, version ${shown.number} of ${file.version}`
 					}
 					disabled={versions.length === 0}
-					render={<Button variant="ghost" size={isCurrent ? "icon" : "sm"} />}
+					render={
+						<Button
+							variant="ghost"
+							size={isCurrent ? "icon" : "sm"}
+							className={cn(FLOATING_ON_PHONE, !isCurrent && "max-md:w-auto max-md:px-3")}
+						/>
+					}
 				>
 					<History aria-hidden size={18} />
 					{!isCurrent && (

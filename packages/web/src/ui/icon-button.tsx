@@ -12,6 +12,8 @@ export interface IconButtonProps extends Omit<ComponentProps<"button">, "childre
 	size?: "icon" | "icon-xs" | "icon-sm" | "icon-lg";
 	/** A circle, unless it sits in a bar or toolbar of squared controls. */
 	shape?: "round" | "square";
+	/** For a control in a page's header: on a phone, where the header floats over the page, round on glass at 44px, as Back is there. */
+	floatsOnPhone?: boolean;
 	side?: "top" | "bottom";
 	/**
 	 * False for a button whose tooltip falls over another control: the pointer
@@ -23,12 +25,17 @@ export interface IconButtonProps extends Omit<ComponentProps<"button">, "childre
 	render?: useRender.RenderProp;
 }
 
+/** How a header's control floats over a phone's page, darker while pressed or while the menu it opens is open. */
+export const FLOATING_ON_PHONE =
+	"max-md:size-11 max-md:rounded-full max-md:text-foreground max-md:glass max-md:[&_svg:not([class*='size-'])]:size-5 max-md:active:bg-hover-strong max-md:data-popup-open:bg-hover-strong";
+
 /** A button that is only an icon, drawn as `Button` is, so `label` names it and is its tooltip. */
 export function IconButton({
 	label,
 	variant = "ghost",
 	size = "icon-sm",
 	shape = "round",
+	floatsOnPhone = false,
 	side = "bottom",
 	tooltipHoverable = true,
 	render,
@@ -46,6 +53,7 @@ export function IconButton({
 			className: cn(
 				buttonVariants({ variant, size }),
 				shape === "round" && "rounded-full",
+				floatsOnPhone && FLOATING_ON_PHONE,
 				className,
 			),
 			...props,

@@ -263,7 +263,7 @@ export function FileChatPanel({
 								<span className="truncate">{title}</span>
 								<ChevronDown aria-hidden size={14} className="shrink-0 text-muted-foreground" />
 							</DropdownMenuTrigger>
-							<DropdownMenuContent aria-label="Switch chat" className="max-w-xs">
+							<DropdownMenuContent aria-label="Switch chat" className="w-auto max-w-xs">
 								{chatId && (
 									<DropdownMenuItem onClick={() => onChooseChat(null)}>
 										<Plus aria-hidden /> New chat

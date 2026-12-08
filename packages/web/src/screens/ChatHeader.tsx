@@ -496,6 +496,7 @@ function ResolveButton({ isResolved, onChange }: Required<ResolvedToggle>) {
 		<IconButton
 			label={isResolved ? "Reopen" : "Resolve"}
 			shape="square"
+			floatsOnPhone
 			onClick={() => void onChange(!isResolved)}
 		>
 			{isResolved ? (

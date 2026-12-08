@@ -12,7 +12,7 @@ export function CloseButton({
 	...props
 }: Omit<IconButtonProps, "children" | "variant" | "size" | "label"> & { label?: string }) {
 	return (
-		<IconButton label={label} {...props}>
+		<IconButton label={label} floatsOnPhone {...props}>
 			<X aria-hidden />
 		</IconButton>
 	);

@@ -551,6 +551,16 @@
 }
 
 /*
+ * shadcn's menus and lists of options keep the arrow over their items. Ours
+ * show the pointer, as everything else that can be clicked does. Outside a
+ * layer, so it wins over the `cursor-default` those components set.
+ */
+[role^="menuitem"]:not([data-disabled]),
+[role="option"]:not([data-disabled]) {
+	cursor: pointer;
+}
+
+/*
  * iOS Safari zooms the page into any field whose text is under 16px when it is
  * focused, and stays zoomed. Outside a layer, so it wins over each field's own
  * size; touch screens only, so a desktop keeps the design's sizes.

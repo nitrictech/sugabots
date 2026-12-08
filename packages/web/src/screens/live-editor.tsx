@@ -546,7 +546,7 @@ function EditingModePicker({
 				{label}
 				<ChevronDown aria-hidden size={12} className="opacity-70" />
 			</DropdownMenuTrigger>
-			<DropdownMenuContent align="end">
+			<DropdownMenuContent align="end" className="w-auto">
 				{(["editing", "suggesting"] as const).map((option) => {
 					const { label: name, description, Icon: OptionIcon } = EDITING_MODES[option];
 					return (

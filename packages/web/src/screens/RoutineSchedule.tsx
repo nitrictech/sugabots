@@ -250,7 +250,7 @@ function TimeSelect({
 			<SelectTrigger aria-label={label} size="sm">
 				<SelectValue />
 			</SelectTrigger>
-			<SelectContent alignItemWithTrigger={false} align="start">
+			<SelectContent alignItemWithTrigger={false} align="start" className="max-h-popover">
 				{options.map((option) => (
 					<SelectItem key={option} value={option} disabled={taken.includes(option)}>
 						{formatTime(option)}

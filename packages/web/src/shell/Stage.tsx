@@ -32,6 +32,7 @@ export function StageBack({ parent }: { parent: StageParent }) {
 		<IconButton
 			label={`Back to ${parent.name}`}
 			shape="square"
+			floatsOnPhone
 			onClick={parent.onBack}
 			className="-ml-1.5"
 		>
