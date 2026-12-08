@@ -664,34 +664,38 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		const made = await seed("Launch plan.");
 		const viewer = await signedIn(viewerId);
 		const input = { fileId: made.id };
-		const snapshot = vi
-			.spyOn(registry.liveDocuments, "documentAsShown")
-			.mockReturnValueOnce(Effect.never)
-			.mockReturnValueOnce(Effect.never);
-		const word = new AbortController();
-		const pdf = new AbortController();
-		const first = runOnPostgres(
-			registry.operations["files.downloadWord"](viewer, input, { kind: "request" }),
-			{ signal: word.signal },
-		);
-		const second = runOnPostgres(
-			registry.operations["files.downloadPdf"](viewer, input, { kind: "request" }),
-			{ signal: pdf.signal },
-		);
-		const pending = Promise.allSettled([first, second]);
+		const admitted = 4;
+		const snapshot = vi.spyOn(registry.liveDocuments, "documentAsShown");
+		for (let index = 0; index < admitted; index++) snapshot.mockReturnValueOnce(Effect.never);
+		const requests = (["files.downloadWord", "files.downloadPdf"] as const)
+			.flatMap((operation) => [operation, operation])
+			.map((operation) => {
+				const cancel = new AbortController();
+				const { signal } = cancel;
+				const request =
+					operation === "files.downloadWord"
+						? runOnPostgres(registry.operations[operation](viewer, input, { kind: "request" }), {
+								signal,
+							})
+						: runOnPostgres(registry.operations[operation](viewer, input, { kind: "request" }), {
+								signal,
+							});
+				return { cancel, request };
+			});
+		const [word] = requests;
+		const pending = Promise.allSettled(requests.map(({ request }) => request));
 		try {
-			await until(() => snapshot.mock.calls.length === 2);
+			await until(() => snapshot.mock.calls.length === admitted);
 			await expect(registry.call(viewer, "files.downloadPdf", input)).rejects.toMatchObject({
 				_tag: "FileExportBusy",
 			});
-			expect(snapshot).toHaveBeenCalledTimes(2);
-			word.abort();
-			await expect(first).rejects.toBeDefined();
+			expect(snapshot).toHaveBeenCalledTimes(admitted);
+			word?.cancel.abort();
+			await expect(word?.request).rejects.toBeDefined();
 			const next = await downloaded(registry.call(viewer, "files.downloadWord", input));
 			expect(next.name).toBe("Launch plan.docx");
 		} finally {
-			word.abort();
-			pdf.abort();
+			for (const { cancel } of requests) cancel.abort();
 			await pending;
 			snapshot.mockRestore();
 		}

@@ -430,9 +430,11 @@ const STALLED_PDF = "60 seconds";
 
 /**
  * How many exports may be under way at once, from reading the snapshot until
- * the render ends, which a PDF's does only once it is sent.
+ * the render ends, which a PDF's does only once it is sent. Each holds about
+ * its largest image at once: four, each of 50 MiB of images, took at most
+ * 470 MiB more than the idle process, as measured.
  */
-const MAX_ADMITTED_EXPORTS = 2;
+const MAX_ADMITTED_EXPORTS = 4;
 
 // The worker keeps the fonts and renderers it has loaded until it goes unused this long.
 const RENDER_WORKER_IDLE_TIME = Duration.seconds(30);

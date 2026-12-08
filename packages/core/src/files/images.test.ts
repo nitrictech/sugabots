@@ -364,13 +364,12 @@ describe.skipIf(!process.env.DATABASE_URL)("the images a file keeps, against Pos
 		);
 		const pdf = () => call(vi, "files.downloadPdf", { fileId });
 
-		const left = await pdf();
-		const read = await pdf();
+		const [left, ...read] = [await pdf(), await pdf(), await pdf(), await pdf()];
 		await expect(pdf()).rejects.toMatchObject({ _tag: "FileExportBusy" });
-		await Effect.runPromise(Stream.runHead(left.stream));
+		if (left) await Effect.runPromise(Stream.runHead(left.stream));
 		const next = await eventuallyAdmitted(pdf);
 
-		for (const download of [read, next]) {
+		for (const download of [...read, next]) {
 			const document = await getDocumentProxy((await downloaded(download)).bytes);
 			expect(await extractImages(document, 1)).toHaveLength(3);
 		}
