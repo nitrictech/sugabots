@@ -8,7 +8,6 @@ import { fileKey } from "@/lib/files.ts";
 import {
 	ownerName,
 	type ResourceOwner,
-	resourcePermissions,
 	resourceProjectId,
 	useLeadBot,
 } from "@/lib/resource-owner.tsx";
@@ -67,19 +66,11 @@ export type FileChatFile = Pick<
 	"id" | "title" | "kind" | "chatId" | "createdBy" | "lastEditChatId"
 >;
 
-/** What was typed in a file's chat while it stood in for the chat beside the file. */
-export interface ReturnedDraft {
-	text: string;
-	files: readonly File[];
-}
-
 export interface FileChatPlace {
 	file: FileChatFile;
 	owner: ResourceOwner;
 	memberId: string;
 	besideChat?: PlacedChat;
-	/** Puts what was typed in the file's chat in its place back in `besideChat`'s own composer. */
-	returnDraft?: (draft: ReturnedDraft) => void;
 	chatPoint?: FileChatPoint;
 }
 
@@ -90,14 +81,7 @@ export interface FileChatPlace {
  */
 export type FileEditorAccess = "opening" | "view" | "edit" | "closed";
 
-export function useFileChat({
-	file,
-	owner,
-	memberId,
-	besideChat,
-	returnDraft,
-	chatPoint,
-}: FileChatPlace) {
+export function useFileChat({ file, owner, memberId, besideChat, chatPoint }: FileChatPlace) {
 	const projectId = resourceProjectId(owner);
 	const besideChatId = besideChat?.projectId === projectId ? besideChat.id : undefined;
 	const leadBot = useLeadBot(owner);
@@ -157,21 +141,18 @@ export function useFileChat({
 		memberId,
 		fileDraft,
 		posted,
-		returnDraft,
+		/** Where the editor's requests go, panel or not. */
+		bot,
 		/**
-		 * The file's chat beside its editor, or nothing. While the editor joins,
-		 * it is there only in place of the chat beside the file, and whoever may
-		 * change the project's files has its composer, until the editor says
-		 * what the API allows.
+		 * The file's chat beside its editor, or nothing: none while the editor
+		 * joins, and none beside the file's own chat, which stays as it is.
 		 */
 		panelFor(access: FileEditorAccess) {
-			if (!bot || access === "closed") return undefined;
-			const readOnly =
-				access === "opening" ? !resourcePermissions(owner).editFiles : access === "view";
+			if (!bot || access === "closed" || access === "opening") return undefined;
+			if (besideChatId !== undefined && bot.chatId === besideChatId) return undefined;
+			const readOnly = access === "view";
 			if (readOnly && (besideChat || !bot.chatId)) return undefined;
-			const replacesBesideChat = besideChatId !== undefined && bot.chatId === besideChatId;
-			if (access === "opening" && !replacesBesideChat) return undefined;
-			return { bot, replacesBesideChat, readOnly };
+			return { bot, readOnly };
 		},
 		compactChatOpen,
 		setCompactChatOpen,

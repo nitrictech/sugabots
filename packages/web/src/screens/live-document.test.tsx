@@ -1206,8 +1206,6 @@ describe("the live document stage", () => {
 	});
 
 	it.each([
-		{ file: "a file the run created", chatId: CHAT_ID, beside: "run" },
-		{ file: "a project file", chatId: null, beside: "run" },
 		{ file: "a file the run created, opened from its feed", chatId: CHAT_ID, beside: "feed" },
 	])(
 		"sends requests about $file from an automation run to the run's own chat",
@@ -1237,6 +1235,27 @@ describe("the live document stage", () => {
 		},
 	);
 
+	it("leaves the chat it is open beside as that chat, and asks for edits from selected text there", async () => {
+		const send = vi
+			.spyOn(client.api.files, "requestEdit")
+			.mockReturnValueOnce(Effect.succeed({ id: "edit-request", chatId: CHAT_ID } as Message))
+			.mockReturnValueOnce(Effect.die(new Error("Response lost")));
+		openStage("0199a3a0-0000-7000-8000-0000000000e9", { besideChat: projectChat(CHAT_ID) });
+		await screen.findByText("Ship on Friday.");
+		expect(screen.queryByRole("complementary", { name: "File chat" })).toBeNull();
+		expect(screen.queryByRole("button", { name: "Chat" })).toBeNull();
+		const field = await openRequest("Friday", plannerIdentity);
+		fireEvent.change(field, { target: { value: "Move it to Monday" } });
+		fireEvent.keyDown(field, { key: "Enter" });
+		await waitFor(() => expect(send.mock.calls[0]?.[0].payload.chatId).toBe(CHAT_ID));
+
+		// The chat has no record of a request that went unconfirmed, so the editor says so.
+		const again = await openRequest("Ship", plannerIdentity);
+		fireEvent.change(again, { target: { value: "Use a stronger verb" } });
+		fireEvent.keyDown(again, { key: "Enter" });
+		expect(await screen.findByRole("button", { name: "Retry" })).toBeDefined();
+	});
+
 	it("interrupts the reply in the file's chat when the member has permission", async () => {
 		const details = chatAtWork();
 		const turnId = "0199a3a0-0000-7000-8000-000000000fd1";
@@ -1251,7 +1270,7 @@ describe("the live document stage", () => {
 				},
 			}),
 		);
-		openStage("0199a3a0-0000-7000-8000-0000000000e7", { besideChat: projectChat(CHAT_ID) });
+		openStage("0199a3a0-0000-7000-8000-0000000000e7");
 		fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
 		const panel = within(await screen.findByRole("complementary", { name: "File chat" }));
 		const stop = await panel.findByRole("button", { name: "Interrupt reply" });
@@ -1335,7 +1354,7 @@ describe("the live document stage", () => {
 		it("shows the file from its own request, and goes to another file's request where it was asked", async () => {
 			serveRequests([askedElsewhere, asked]);
 			const history = createMemoryHistory();
-			openStage(fileId, { chatId: null, besideChat: projectChat(CHAT_ID), history });
+			openStage(fileId, { chatId: null, lastEditChatId: CHAT_ID, history });
 			fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
 			fireEvent.click(within(await requestCard(file.title)).getByRole("button", { name: "View" }));
 			expect(screen.queryByRole("complementary", { name: "File chat" })).toBeNull();
@@ -1385,42 +1404,13 @@ describe("the live document stage", () => {
 		expect(await exportMarkdown()).toEqual({ name: "Launch plan.md", text: file.content });
 	});
 
-	it("keeps the file's chat, and what is typed in it, as the editor joins", async () => {
-		vi.spyOn(client.api.events, "reportTyping").mockReturnValue(Effect.void);
-		const joining = Promise.withResolvers<null>();
-		vi.spyOn(HocuspocusProvider.prototype, "getToken").mockReturnValueOnce(joining.promise);
-		openStage("0199a3a0-0000-7000-8000-0000000000ea", { besideChat: projectChat(CHAT_ID) });
-		const name = "Message Planner about this file";
-		let panel: HTMLElement;
-		let composer: HTMLElement;
-		try {
-			fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
-			panel = await screen.findByRole("complementary", { name: "File chat" });
-			composer = await within(panel).findByRole("textbox", { name });
-			composer.textContent = "Shorten the introduction";
-			fireEvent.input(composer);
-			expect(screen.getByText("Opening editor")).toBeDefined();
-		} finally {
-			joining.resolve(null);
-		}
-
-		await screen.findByText("Ship on Friday.");
-		expect(screen.getByRole("complementary", { name: "File chat" })).toBe(panel);
-		expect(within(panel).getByRole("textbox", { name })).toBe(composer);
-		expect(composer.textContent).toBe("Shorten the introduction");
-	});
-
 	it("sends a restored phone draft to its original chat after the file is reopened from another chat", async () => {
 		const sent = vi
 			.spyOn(client.api.files, "requestEdit")
 			.mockReturnValue(Effect.succeed({ id: "request", chatId: CHAT_ID } as Message));
 		vi.spyOn(client.api.events, "reportTyping").mockReturnValue(Effect.void);
 		const fileId = "0199a3a0-0000-7000-8000-0000000000e5";
-		const stage = openStage(fileId, {
-			chatId: null,
-			besideChat: projectChat(CHAT_ID),
-			lastEditChatId: FEED_ID,
-		});
+		const stage = openStage(fileId, { chatId: null, lastEditChatId: CHAT_ID });
 		fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
 		const name = `Message ${growthDesk.name} about this file`;
 		const composer = await screen.findByRole("textbox", { name });

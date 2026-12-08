@@ -1,13 +1,6 @@
 import { cn } from "cn";
 import { MessageSquare } from "lucide-react";
-import {
-	type ReactNode,
-	useCallback,
-	useEffectEvent,
-	useLayoutEffect,
-	useRef,
-	useState,
-} from "react";
+import { type ReactNode, useCallback, useState } from "react";
 import { flushSync } from "react-dom";
 import { useChatEvents } from "@/lib/chat-events.ts";
 import { useComposerAttachments } from "@/lib/composer-attachments.ts";
@@ -46,31 +39,17 @@ export function useFileEditorPanes(chat: FileChat, access: FileEditorAccess) {
 		fileDraft,
 		attachments.items.length > 0,
 	);
-	// While this composer stands in for the chat beside the file, that chat's own is out of sight.
-	// An editor that can't be joined brings that chat back, which takes what was typed here.
-	const standsInForBesideChat = useRef(false);
-	const returnDraft = useEffectEvent(() => {
-		const files = attachments.items.map(({ file }) => file);
-		if (!chat.returnDraft || (!fileDraft.draft.trim() && files.length === 0)) return;
-		chat.returnDraft({ text: fileDraft.draft, files });
-		fileDraft.setDraft("");
-	});
-	useLayoutEffect(() => {
-		if (access === "closed" && standsInForBesideChat.current) returnDraft();
-		standsInForBesideChat.current = chatOpen && !!panel?.replacesBesideChat && !panel.readOnly;
-	});
 	const panelChatId = bot?.chatId ?? undefined;
-	// The chat beside the stage follows its own events even while its column is hidden.
-	useChatEvents(panel?.replacesBesideChat ? undefined : panelChatId);
+	useChatEvents(panelChatId);
 	const typers = useFileChatTypers({ chatId: panelChatId, botId: bot?.id, memberId });
 	const [suggestionsList, setSuggestionsList] = useState<HTMLElement | null>(null);
 	return {
-		replacesBesideChat: !!panel?.replacesBesideChat,
 		editorBot:
-			access === "edit" && bot
+			access === "edit" && chat.bot
 				? {
-						...bot,
-						chatOpen,
+						...chat.bot,
+						// Without the panel, how a request went is said in the editor.
+						chatOpen: chatOpen && panel !== undefined,
 						botsTyping: typers.filter(({ kind }) => kind === "bot"),
 						onPosted: (id: string) => {
 							chat.posted(id);
@@ -105,11 +84,7 @@ export function useFileEditorPanes(chat: FileChat, access: FileEditorAccess) {
 					<div className={cn("flex min-h-0 flex-1 flex-col", STAGE_BODY_PADDING)}>{editor}</div>
 				);
 			return (
-				<div
-					ref={measureEditor}
-					data-replaces-beside-chat={panel?.replacesBesideChat ? "" : undefined}
-					className="@container flex min-h-0 min-w-0 flex-1"
-				>
+				<div ref={measureEditor} className="@container flex min-h-0 min-w-0 flex-1">
 					{chatOpen && panel && (
 						<FileChatPanel
 							file={file}

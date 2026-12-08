@@ -44,7 +44,6 @@ import { type ChatLogPoint, useChatLogPosition, useChatLogTarget } from "./chat-
 import { choosesBotsIn, draftAudience, useChatRecipients } from "./chat-recipients.ts";
 import { useChatResolved } from "./chat-resolved.ts";
 import { FileDropTarget } from "./FileDropTarget.tsx";
-import type { ReturnedDraft } from "./file-chat.ts";
 import {
 	type FileRequests,
 	isFileRequest,
@@ -208,18 +207,13 @@ export function ChatPane({
 		if (message.author.kind === "automation_trigger") return;
 		setReplyingTo({ id: message.id, author: message.author, preview: quotedPreview(message) });
 	}
-	/** Adds what was typed in a file's chat, while it stood in for this one, after what was typed here. */
-	function takeBackDraft({ text, files }: ReturnedDraft) {
-		if (text.trim()) setDraft((current) => (current.trim() ? `${current}\n${text}` : text));
-		if (files.length > 0) attachments.attach(files);
-	}
 	// A chat's Details float as cards under the header's button; from a tablet up the chat makes way for them.
 	const floatingDetails =
 		place.kind === "own" && place.detailsOpen && !staged && !details.automation;
 
 	return (
 		// Not positioned on a phone, so a sidebar there covers the chat's header as well as the chat.
-		<div className="group/chat-stage flex min-h-0 min-w-0 flex-1 md:relative">
+		<div className="flex min-h-0 min-w-0 flex-1 md:relative">
 			<div
 				ref={chatColumn}
 				style={
@@ -228,7 +222,7 @@ export function ChatPane({
 						: undefined
 				}
 				className={cn(
-					"relative flex min-w-0 flex-1 flex-col group-has-[[data-replaces-beside-chat]]/chat-stage:hidden",
+					"relative flex min-w-0 flex-1 flex-col",
 					staged && "md:w-chat-pane md:flex-none md:border-border md:border-r",
 				)}
 			>
@@ -355,7 +349,6 @@ export function ChatPane({
 				staged={staged}
 				onStagedChange={onStagedChange}
 				onOpenAutomations={openAutomations}
-				returnDraft={takeBackDraft}
 				shownMessages={shownMessages}
 				projectChatName={projectChat.name}
 				projectChatToChange={projectChat.toChange}

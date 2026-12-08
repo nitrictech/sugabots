@@ -1316,17 +1316,13 @@ let sendContent = () => {};
 let refuseEditor = () => {};
 
 /**
- * A file the member may change opens laid out for its editor from the first
- * frame, while the editor joins: its chat in place of this one, as wide as
- * the member last left it, with a composer for asking the bot to change the
- * file. What is typed there stays as the file's content arrives. When the
- * editor can't be joined, the file is read beside this chat, which comes back
- * with what was typed in its own composer.
+ * A file the member may change opens beside this chat, which stays as it is
+ * while the editor joins. When the editor can't be joined, the file is read
+ * beside the chat instead.
  */
 export const FileWhileItsEditorJoins = meta.story({
 	globals: { viewport: { value: "desktop" } },
 	beforeEach({ msw }) {
-		localStorage.setItem("sugabots-pane-width:file-chat", "320");
 		const contentSent = Promise.withResolvers<void>();
 		const refused = Promise.withResolvers<void>();
 		sendContent = contentSent.resolve;
@@ -1343,29 +1339,18 @@ export const FileWhileItsEditorJoins = meta.story({
 		await userEvent.click(
 			within(card).getAllByRole("button", { name: `Open ${pricing.title}` })[0] as HTMLElement,
 		);
-		const panel = canvas.getByRole("complementary", { name: "File chat" });
-		await expect(panel).toBeVisible();
-		await expect(panel).toHaveStyle({ width: "320px" });
-		await expect(canvas.queryByRole("log", { name: "Chat messages" })).toBeNull();
+		const chat = canvas.getByRole("log", { name: "Chat messages" });
+		await expect(chat).toBeVisible();
 		await expect(canvas.getByText("Loading file")).toBeInTheDocument();
-		const composer = within(panel).getByRole("textbox", {
-			name: `Message ${growthDesk.name} about this file`,
-		});
-		await userEvent.type(composer, "Add a column for discounts");
+		await expect(canvas.queryByRole("complementary", { name: "File chat" })).toBeNull();
 
 		sendContent();
 		await expect(await canvas.findByText("Opening editor")).toBeInTheDocument();
-		await expect(canvas.getByRole("complementary", { name: "File chat" })).toBe(panel);
-		await expect(composer).toHaveTextContent("Add a column for discounts");
-		await expect(canvas.queryByRole("log", { name: "Chat messages" })).toBeNull();
+		await expect(chat).toBeVisible();
 
 		refuseEditor();
 		await expect(await canvas.findByRole("columnheader", { name: "Annual" })).toBeVisible();
-		await expect(canvas.queryByRole("complementary", { name: "File chat" })).toBeNull();
-		await expect(canvas.getByRole("log", { name: "Chat messages" })).toBeVisible();
-		await expect(
-			canvas.getByRole("textbox", { name: `Message ${growthDesk.name}` }),
-		).toHaveTextContent("Add a column for discounts");
+		await expect(chat).toBeVisible();
 	},
 });
 
