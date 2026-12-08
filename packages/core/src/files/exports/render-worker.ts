@@ -32,7 +32,6 @@ const renderOffice = Effect.fnUntraced(function* (
 	return yield* powerPointFileOf(fonts, input.file, documentOf(input), imagesOf(input));
 });
 
-/** `input`'s PDF, its bytes sent as they are made, each written once the last is taken. */
 const renderPdf = ({
 	input,
 	images,
@@ -67,11 +66,7 @@ const pdfOf = (
 			),
 	);
 
-/**
- * The bytes of an image the process sending the PDF reads, asked for by id
- * on `port`, one at a time. The process ends the render instead of answering
- * when it can't read one.
- */
+// One ask at a time: the server ends the render instead of answering one it can't read.
 function imageBytesAskedOn(port: MessagePort) {
 	let answered: ((bytes: Uint8Array) => void) | undefined;
 	port.on("message", (bytes: Uint8Array) => answered?.(bytes));

@@ -111,14 +111,12 @@ export const make = Effect.gen(function* () {
 		),
 		idleTimeToLive: RENDER_WORKER_IDLE_TIME,
 	});
-	/** Where what outlives the request that started it runs: a PDF's render. */
+	// A PDF's render outlives the request that started it.
 	const scope = yield* Effect.scope;
 
 	/**
-	 * An image the file `reach` is about keeps: what an export is given of it,
-	 * read whole once, and a stream that reads its bytes again, which still
-	 * works after the operation ends. `undefined` when it is gone, or of no
-	 * kind a file keeps, or of none of `kinds` when given.
+	 * What an export is given of an image, read whole, and a stream that reads
+	 * it again after the operation ends: `undefined` when gone or not of `kinds`.
 	 */
 	const exportImage =
 		<P, F>(reach: ReachesFile<P, F>) =>
@@ -139,10 +137,6 @@ export const make = Effect.gen(function* () {
 				Effect.catchTag("FileImageNotFound", () => Effect.succeed(undefined)),
 			);
 
-	/**
-	 * What the export of `document` is made from: its input for the render
-	 * worker, and a stream of each image's bytes by id.
-	 */
 	const prepare = <P, F>(
 		reach: ReachesFile<P, F>,
 		file: Pick<WrittenFile, "id" | "title">,
@@ -175,11 +169,6 @@ export const make = Effect.gen(function* () {
 			};
 		});
 
-	/**
-	 * Renders `input`'s Word or PowerPoint file with placeholders for its
-	 * images, which are swapped in as it is sent. A request that goes ends the
-	 * render, at the next point the renderer waits.
-	 */
 	const startedOffice = (
 		input: ExportInput & { readonly format: "docx" | "pptx" },
 		imageStream: (imageId: string) => ImageStream,
@@ -196,11 +185,6 @@ export const make = Effect.gen(function* () {
 			),
 		);
 
-	/**
-	 * `input`'s PDF as the render worker makes it, each of its bytes once the
-	 * last are taken, answering its asks for its images' bytes as it goes. An
-	 * image that can't be read ends the render, and fails the stream.
-	 */
 	const pdfBytes = (
 		input: ExportInput & { readonly format: "pdf" },
 		imageStream: (imageId: string) => ImageStream,
@@ -222,9 +206,8 @@ export const make = Effect.gen(function* () {
 	type PdfFailure = Stream.Error<ReturnType<typeof pdfBytes>> | Cause.TimeoutError;
 
 	/**
-	 * Starts `input`'s PDF and waits for its first bytes, or for its render to
-	 * fail before any. A download that goes, or takes none of its bytes for
-	 * `STALLED_PDF`, ends the render.
+	 * Waits for the PDF's first bytes, so a render that fails before sending
+	 * any fails the request rather than the download.
 	 */
 	const startedPdf = (
 		input: ExportInput & { readonly format: "pdf" },
@@ -255,12 +238,7 @@ export const make = Effect.gen(function* () {
 		| Effect.Error<ReturnType<typeof startedOffice>>
 		| Effect.Error<ReturnType<typeof startedPdf>>;
 
-	/**
-	 * Runs `start` holding one of the slots, which it keeps until the export
-	 * it starts has ended (`Started.ended`): `None`, without running it, when
-	 * none is free. When `start` fails or is interrupted, it has left nothing
-	 * running, and the slot is freed then.
-	 */
+	/** Runs `start` in a free slot, held until its export has ended: `None` when none is free. */
 	const slotted = <E, R>(start: Effect.Effect<Started, E, R>) =>
 		Effect.uninterruptibleMask((restore) =>
 			Effect.gen(function* () {
@@ -384,7 +362,7 @@ export interface Download {
 	readonly stream: Stream.Stream<Uint8Array, FileImageNotFound>;
 }
 
-/** An export under way: its bytes, as they are made, and what ends once nothing of its render is left running. */
+/** `ended` once nothing of the export's render is left running. */
 interface Started {
 	readonly stream: Stream.Stream<Uint8Array, FileImageNotFound>;
 	readonly ended: Effect.Effect<void>;
@@ -392,14 +370,9 @@ interface Started {
 
 type ImageStream = Stream.Stream<Uint8Array, FileImageNotFound>;
 
-/** The whole of the image `stream` reads, in a buffer of its own. */
 const wholeImage = (stream: ImageStream) =>
 	Effect.map(Stream.runCollect(stream), (chunks) => owned(Buffer.concat(chunks)));
 
-/**
- * Answers each image a PDF's render asks for on `port` (`ExportRenders`)
- * with its bytes, failing when one can't be read.
- */
 const imagesAnsweredOn = (port: MessagePort, imageStream: (imageId: string) => ImageStream) =>
 	Stream.callback<string>((asked) =>
 		Effect.sync(() => port.on("message", (imageId: string) => Queue.offerUnsafe(asked, imageId))),
@@ -421,19 +394,10 @@ function printedOf(document: Node): Effect.Effect<Node, EverySlideSkipped> {
 
 const isImageType = Schema.is(fileImageTypeSchema);
 
-/**
- * How long a PDF's render may wait for its download to take its bytes before
- * it is ended, as when its request went before its bytes were sent, so a
- * render no one reads frees its slot.
- */
+// A render whose download stops taking its bytes for this long ends, freeing its slot.
 const STALLED_PDF = "60 seconds";
 
-/**
- * How many exports may be under way at once, from reading the snapshot until
- * the render ends, which a PDF's does only once it is sent. Each holds about
- * its largest image at once: four, each of 50 MiB of images, took at most
- * 470 MiB more than the idle process, as measured.
- */
+// Each export holds about its largest image: four, of 50 MiB of images each, added at most 470 MiB.
 const MAX_ADMITTED_EXPORTS = 4;
 
 // The worker keeps the fonts and renderers it has loaded until it goes unused this long.

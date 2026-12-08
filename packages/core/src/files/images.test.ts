@@ -45,10 +45,7 @@ const PNG = Buffer.from(
 	"base64",
 );
 
-/**
- * A byte for each of a PDF's charts, appended to `PNG` so each is an image of
- * its own: more charts than its render reads ahead of its download.
- */
+// One byte per chart, appended to `PNG` so each is its own image: more than a render reads ahead.
 const CHART_MARKS = [1, 2, 3, 4, 5, 6, 7, 8];
 
 /** A one-pixel GIF. */

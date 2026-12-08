@@ -47,12 +47,7 @@ const exportSvgSchema = Schema.Struct({
 });
 export type ExportSvg = typeof exportSvgSchema.Type;
 
-/**
- * What the render worker is given of an image: a raster image by its header
- * alone, its bytes read only when the export reaches it, or an SVG whole,
- * since its drawing needs all of it. An SVG's bytes move to the worker, so
- * they must fill their own buffer.
- */
+/** What the render worker is given of an image: a raster image's header, or an SVG whole. */
 const exportImageSchema = Schema.Union([rasterHeaderSchema, exportSvgSchema]);
 export type ExportImage = typeof exportImageSchema.Type;
 
@@ -125,12 +120,9 @@ const pdfInputSchema = Schema.Struct({ format: Schema.Literal("pdf"), ...snapsho
 export type ExportInput = typeof officeInputSchema.Type | typeof pdfInputSchema.Type;
 
 /**
- * What the export worker (`render-worker.ts`) does. It draws a Word or
- * PowerPoint file with a placeholder for each image (`OfficePackage`), and a
- * PDF as a stream of its bytes, each sent once the last is taken. A PDF asks
- * on its `images` port for each raster image's bytes, one at a time, by id,
- * and is answered with them. Bytes move rather than being copied. A
- * `SlidePictureExportFailed` numbers the slides of the deck as it was drawn.
+ * What the export worker (`render-worker.ts`) does. A PDF streams back,
+ * asking on its `images` port for each raster image's bytes by id. A
+ * `SlidePictureExportFailed` numbers the deck's slides as drawn.
  */
 export const ExportRenders = RpcGroup.make(
 	Rpc.make("RenderOffice", {

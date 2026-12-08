@@ -58,12 +58,10 @@ import { type SvgImage, svgImagesIn } from "./svg-images.ts";
  * reads such marks copies.
  *
  * `imageOf` is asked only for images of the kinds a PDF draws, and answers
- * `undefined` for one of another kind without reading it. Each image's bytes
- * are read with `imageBytes`, one image at a time, in the order the file holds
- * them, and put in the PDF as soon as they are read, before anything is laid
- * out; the PDF's bytes are given to `write` as they are made, the next only
- * once it has taken them.
- * The text is set in `fonts`, which the renderer reuses across downloads.
+ * `undefined` for one of another kind without reading it. Each image is read
+ * with `imageBytes`, one at a time, and the PDF's bytes go to `write` as they
+ * are made. The text is set in `fonts`, which the renderer reuses across
+ * downloads.
  */
 export const pdfFileOf = <E, R>(
 	fonts: Fonts,
@@ -98,10 +96,6 @@ export const pdfFileOf = <E, R>(
  */
 const PAGE = { width: 720, height: 405 };
 
-/**
- * Puts each image `content` draws in the PDF, read one at a time and sent as
- * soon as it is in, then lays `content` out and draws it, and sends the rest.
- */
 const pdfOf = (
 	fonts: Fonts,
 	title: string,
@@ -147,10 +141,8 @@ function drawSlides(document: PDFKit.PDFDocument, deck: Node, measure: Measure, 
 }
 
 /**
- * What `document` writes, given to `write` once `flush` runs: a part as
- * large as `WHOLE_PART_BYTES`, such as an image's, as it is, and the parts
- * between gathered into one piece, as each piece may be a message from the
- * render worker. `end` ends the document and sends the rest of it.
+ * Hands what `document` writes to `write` on `flush`, small parts gathered
+ * into one piece, as each piece is a message from the render worker.
  */
 function sentOn(document: PDFKit.PDFDocument, write: (bytes: Uint8Array) => Effect.Effect<void>) {
 	const waiting: Uint8Array[] = [];
@@ -178,7 +170,7 @@ function sentOn(document: PDFKit.PDFDocument, write: (bytes: Uint8Array) => Effe
 	};
 }
 
-/** The smallest part sent as it is rather than copied into a piece with the parts around it. */
+/** Parts this big are sent alone rather than copied into a piece. */
 const WHOLE_PART_BYTES = 64 * 1024;
 
 function gathered(parts: readonly Uint8Array[]): Uint8Array[] {
@@ -207,8 +199,7 @@ const hex = (color: string) => `#${color}`;
  * again. Unpacking one here took 28 milliseconds and 11.5 MB at peak for each
  * million pixels, so the pixels a PNG may have, and a deck's PNGs may have in
  * all, are bounded, by its header, before PDFKit reads more of it. A GIF or
- * WebP in a document is unpacked to a PNG of its first frame to be drawn, so
- * it is bounded as a PNG is.
+ * WebP, drawn as a PNG of its first frame, is bounded as a PNG is.
  */
 
 /**
@@ -228,22 +219,14 @@ const MOST_PNG_PIXELS_PER_FILE = 200_000_000;
 /** The most pixels any image may have to be drawn: more than any camera's photo, which only a damaged or made-up header says. */
 const MOST_PIXELS = 200_000_000;
 
-/**
- * An image a PDF may draw: what its header says, the size it is shown at
- * when it isn't its pixels' (a PNG of an SVG is shown at the SVG's size), and
- * its bytes, read when it is put in the PDF: `undefined` once it has gone.
- */
+/** An image a PDF may draw, and the size it is shown at when it isn't its pixels' (an SVG's PNG). */
 interface PdfImage {
 	readonly header: Pick<RasterHeader, "contentType" | "width" | "height">;
 	readonly shownSize?: Size;
 	readonly bytes: Effect.Effect<Uint8Array | undefined>;
 }
 
-/**
- * The images `kept` as a PDF draws them, by address, in the order the file
- * holds them: each raster image as it is, and each SVG as its PNG in `svgs`,
- * at its display size in CSS pixels. An SVG without one is left out.
- */
+/** `kept` as the PDF draws them, in file order: each SVG as its PNG in `svgs`, left out without one. */
 function pdfImagesOf(
 	kept: KeptImages,
 	svgs: ReadonlyMap<string, SvgImage>,
@@ -299,12 +282,9 @@ interface DrawnImages {
 }
 
 /**
- * Reads each of `images` and puts it in `document`, one at a time, running
- * `flush` after each, so its bytes are sent before the next is read. One is
- * drawn when its header gives a size that is neither empty nor past the
- * pixels it may have, the file's PNGs have room for its pixels still, and
- * PDFKit reads it and puts it in the document. Anything else about it, from
- * damaged data to a header that lies, leaves it to be drawn as its words.
+ * Puts each of `images` in `document`, one at a time, running `flush` after
+ * each. One past the pixel limits, or that PDFKit can't read, is drawn as its
+ * words.
  */
 const embeddedImagesIn = (
 	document: PDFKit.PDFDocument,
