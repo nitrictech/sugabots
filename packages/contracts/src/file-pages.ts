@@ -37,23 +37,15 @@ export const PAGE_HEIGHT_REPORT = `<script>${pageHeightObserver(
 		`parent.postMessage({ type: "${PAGE_HEIGHT_MESSAGE}", height: ${heightExpression} }, "*")`,
 )}</script>`;
 
-/**
- * The app's colour scheme and tokens, as `--name: value;` declarations, that
- * a page is drawn with, and how far its content sits from its frame's edges.
- */
+/** The app's colour scheme and tokens, as `--name: value;` declarations, that a page is drawn with. */
 export interface PageTheme {
 	colorScheme: string;
 	tokens: string;
-	/** In pixels. A page's own `body` padding replaces it. */
+	/** In pixels; a page's own `body` padding replaces it. */
 	insetPx: number;
 }
 
-/**
- * The stylesheet a page gets its theme from, on a transparent ground. Values
- * may be strings so `PAGE_THEME_FROM_FRAGMENT` can splice in its own. The
- * inset is inside the body's box, so a page sized to `height: 100%` still
- * fits its frame.
- */
+/** The stylesheet a page gets its theme from, on a transparent ground. */
 export function pageThemeCss({
 	colorScheme,
 	tokens,
@@ -70,7 +62,6 @@ export function pageThemeCss({
  */
 export const PAGE_THEME_FROM_FRAGMENT = (() => {
 	// `pageThemeCss` with the fragment's values spliced in where the page runs.
-	// A fragment from an app older than the inset has none, so its page gets none.
 	// biome-ignore-start lint/suspicious/noTemplateCurlyInString: these become the page script's own template substitutions.
 	const css = pageThemeCss({
 		colorScheme: "${theme.colorScheme}",

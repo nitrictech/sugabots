@@ -76,7 +76,7 @@ export function HtmlFrame({
 	 * skip it.
 	 */
 	asPicture?: boolean;
-	/** How far the page's content sits from the frame's edges, in pixels, unless the page pads its own `body`. */
+	/** In pixels; a page's own `body` padding replaces it. */
 	insetPx?: number;
 	className?: string;
 }) {

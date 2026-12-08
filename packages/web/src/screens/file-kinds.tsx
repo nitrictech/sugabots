@@ -131,7 +131,6 @@ export const FILE_KINDS: Record<WrittenFileKind, WrittenFileKindView> = {
  */
 const PREVIEW_HEIGHT_PX = 176;
 
-/** Keeps a page's preview off the card's border, as a document's `px-4` does. */
 const PREVIEW_INSET_PX = 16;
 
 /** A deck's first slide, as a card among the messages previews it (see `PreviewPicture`). */
