@@ -32,6 +32,7 @@ import { ownerLink, ownerName, type ResourceOwner } from "@/lib/resource-owner.t
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { Alert } from "@/ui/alert.tsx";
 import { DeleteDialog } from "@/ui/delete-dialog.tsx";
+import { Label } from "@/ui/label.tsx";
 import { Note } from "@/ui/note.tsx";
 import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
 import {
@@ -63,7 +64,8 @@ const networkModes: readonly { value: ComputerNetworkMode; label: string }[] = [
 export function ComputerSettings() {
 	const providers = useComputerProviders();
 	if (providers.isPending) return null;
-	if (providers.isError) return <Alert>{failureMessage(providers.error)}</Alert>;
+	if (providers.isError)
+		return <Alert variant="destructive">{failureMessage(providers.error)}</Alert>;
 	return <ComputerGroups providers={providers.data} />;
 }
 
@@ -165,7 +167,7 @@ function ComputerGroups({ providers }: { providers: readonly ComputerProvider[] 
 					if (configured) await actions.remove.mutateAsync(configured.id);
 				}}
 			/>
-			{error && <Alert>{error}</Alert>}
+			{error && <Alert variant="destructive">{error}</Alert>}
 			<ComputerNetworkSection
 				modeRow={
 					<SettingsRow
@@ -187,9 +189,10 @@ function ComputerGroups({ providers }: { providers: readonly ComputerProvider[] 
 								disabled={pending}
 							>
 								{networkModes.map((option) => (
-									<RadioGroupItem key={option.value} value={option.value}>
+									<Label key={option.value}>
+										<RadioGroupItem value={option.value} />
 										{option.label}
-									</RadioGroupItem>
+									</Label>
 								))}
 							</RadioGroup>
 						}

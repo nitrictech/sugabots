@@ -64,15 +64,15 @@ import { fileImageSource } from "@/lib/files.ts";
 import { SUGGESTING_CORE_EXTENSIONS, suggestingAs } from "@/lib/suggesting.ts";
 import { removeTablesWithoutCells } from "@/lib/tables-without-cells.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
-import { MemberAvatar } from "@/ui/avatar.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu.tsx";
+import { MemberAvatar } from "@/ui/member-avatar.tsx";
+import { Tip } from "@/ui/tip.tsx";
 import { useToastActions } from "@/ui/toast.tsx";
-import { Tooltip } from "@/ui/tooltip.tsx";
 import type { SuggestionsInChat } from "./FileChatSuggestions.tsx";
 import type { AskedBot } from "./file-chat.ts";
 import type { Range, TextKeys } from "./LiveDocumentBlocks.tsx";
@@ -726,9 +726,9 @@ function Others({ others }: { others: readonly Other[] }) {
 		<ul aria-label="Also here" className="m-0 mr-1 flex list-none items-center p-0">
 			{others.map(({ clientId, participant }) => (
 				<li key={clientId} className="-ml-1 first:ml-0">
-					<Tooltip label={participant.name}>
+					<Tip label={participant.name}>
 						<Face participant={participant} size={OTHER_FACE_PX} className="border-2 border-list" />
-					</Tooltip>
+					</Tip>
 				</li>
 			))}
 		</ul>

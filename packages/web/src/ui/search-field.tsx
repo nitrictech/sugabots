@@ -1,5 +1,6 @@
+import { Search } from "lucide-react";
 import { type KeyboardEvent, useDeferredValue, useState } from "react";
-import { Input } from "@/ui/input.tsx";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group.tsx";
 
 /** A box to search a list by typing. Escape clears it. */
 export function SearchField({
@@ -22,21 +23,25 @@ export function SearchField({
 	className?: string;
 }) {
 	return (
-		<Input
-			type="search"
-			value={value}
-			onChange={(event) => onChange(event.target.value)}
-			onKeyDown={(event) => {
-				if (event.key !== "Escape" || value === "") return onKeyDown?.(event);
-				// Clearing takes this Escape, so a dialog around the field stays open.
-				event.stopPropagation();
-				onChange("");
-			}}
-			placeholder={placeholder}
-			autoComplete={autoComplete}
-			aria-label={label}
-			className={className}
-		/>
+		<InputGroup className={className}>
+			<InputGroupAddon>
+				<Search aria-hidden />
+			</InputGroupAddon>
+			<InputGroupInput
+				type="search"
+				value={value}
+				onChange={(event) => onChange(event.target.value)}
+				onKeyDown={(event) => {
+					if (event.key !== "Escape" || value === "") return onKeyDown?.(event);
+					// Clearing takes this Escape, so a dialog around the field stays open.
+					event.stopPropagation();
+					onChange("");
+				}}
+				placeholder={placeholder}
+				autoComplete={autoComplete}
+				aria-label={label}
+			/>
+		</InputGroup>
 	);
 }
 

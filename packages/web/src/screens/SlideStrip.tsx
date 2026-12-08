@@ -41,7 +41,7 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu.tsx";
-import { Tooltip } from "@/ui/tooltip.tsx";
+import { Tip } from "@/ui/tip.tsx";
 import { LayoutPicker } from "./LayoutPicker.tsx";
 import { Face, type Other } from "./live-editor.tsx";
 import { useSlideReordering, useThumbnailDragging } from "./slide-dragging.ts";
@@ -301,14 +301,14 @@ function Thumbnail({
 				{(others.length > 0 || suggestion) && (
 					<div className="pointer-events-none absolute top-1 right-1 left-7 -m-px flex items-center justify-end gap-1 overflow-hidden p-px">
 						{others.map(({ clientId, participant }) => (
-							<Tooltip key={clientId} label={`${participant.name} is on this slide`}>
+							<Tip key={clientId} label={`${participant.name} is on this slide`}>
 								<Face
 									participant={participant}
 									size={THUMBNAIL_FACE_PX}
 									aria-label={`${participant.name} is on this slide`}
 									className="pointer-events-auto"
 								/>
-							</Tooltip>
+							</Tip>
 						))}
 						{author && (
 							<span

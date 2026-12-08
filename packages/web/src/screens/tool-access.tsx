@@ -1,5 +1,6 @@
 import type { ConnectorAccess, ToolAccessCounts } from "@sugabots/contracts";
 import { TOOL_ACCESS_LABELS } from "@/lib/tool-access-labels.ts";
+import { Label } from "@/ui/label.tsx";
 import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
 
 /*
@@ -57,11 +58,17 @@ export function AccessToggle({
 		);
 	}
 	return (
-		<RadioGroup aria-label={label} value={value} onValueChange={onChange}>
+		<RadioGroup
+			aria-label={label}
+			value={value}
+			onValueChange={onChange}
+			className="flex w-auto gap-4"
+		>
 			{toolOptions.map((option) => (
-				<RadioGroupItem key={option.value} value={option.value}>
+				<Label key={option.value}>
+					<RadioGroupItem value={option.value} />
 					{option.label}
-				</RadioGroupItem>
+				</Label>
 			))}
 		</RadioGroup>
 	);

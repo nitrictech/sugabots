@@ -103,7 +103,9 @@ export function FilterGroup({
 					At most {MAX_WEBHOOK_FILTER_TESTS} tests.
 				</p>
 			)}
-			{saving.failure !== undefined && <Alert>{failureMessage(saving.failure)}</Alert>}
+			{saving.failure !== undefined && (
+				<Alert variant="destructive">{failureMessage(saving.failure)}</Alert>
+			)}
 		</SettingsGroup>
 	);
 }

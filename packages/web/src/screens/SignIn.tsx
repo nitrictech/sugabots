@@ -186,7 +186,7 @@ export function SignIn({
 					</FormRow>
 				</div>
 
-				{error !== undefined && <Alert>{error}</Alert>}
+				{error !== undefined && <Alert variant="destructive">{error}</Alert>}
 
 				<Button type="submit" size="lg" disabled={busy} className="w-full">
 					{isNew ? "Create account" : "Sign in"}

@@ -240,7 +240,9 @@ export function RunMessage({
 					</p>
 				)}
 				{latest && outcome === "failed" && retryFailure !== undefined && (
-					<Alert className="mt-2">{failureMessage(retryFailure)}</Alert>
+					<Alert variant="destructive" className="mt-2">
+						{failureMessage(retryFailure)}
+					</Alert>
 				)}
 				{latest && outcome === "failed" && (
 					<div className="mt-2 flex gap-2">

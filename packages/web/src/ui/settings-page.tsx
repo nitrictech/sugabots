@@ -13,6 +13,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu.tsx";
 import { Input } from "@/ui/input.tsx";
+import { Label } from "@/ui/label.tsx";
 import { LetterTile } from "@/ui/letter-tile.tsx";
 import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
 import { SectionLabel } from "@/ui/section-label.tsx";
@@ -431,16 +432,13 @@ export function SettingsChoiceRow<Value extends string>({
 				// Null, not undefined, keeps the group controlled while no option is chosen.
 				value={value ?? null}
 				onValueChange={(next) => next !== null && onChange(next)}
-				className="sm:ml-auto max-sm:w-full"
+				className="flex w-auto gap-4 sm:ml-auto max-sm:w-full"
 			>
 				{options.map((option) => (
-					<RadioGroupItem
-						key={option.value}
-						value={option.value}
-						className="max-sm:flex-1 max-sm:text-center"
-					>
+					<Label key={option.value}>
+						<RadioGroupItem value={option.value} />
 						{option.label}
-					</RadioGroupItem>
+					</Label>
 				))}
 			</RadioGroup>
 		</div>
@@ -567,7 +565,7 @@ export function SettingsRowButton({
 export function SettingsRowAlert({ children }: { children: ReactNode }) {
 	return (
 		<div className="border-border border-b px-4 py-3 last:border-b-0">
-			<Alert>{children}</Alert>
+			<Alert variant="destructive">{children}</Alert>
 		</div>
 	);
 }

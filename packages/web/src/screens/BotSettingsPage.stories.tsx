@@ -173,7 +173,10 @@ export const ContactCard = meta.story({
 		await expect(canvas.getByRole("textbox", { name: "Description" })).toBeInTheDocument();
 		// No computers are set up for the workspace, so the bot's is off and can't be turned on.
 		await waitFor(() =>
-			expect(canvas.getByRole("switch", { name: "Turn on Computer" })).toBeDisabled(),
+			expect(canvas.getByRole("switch", { name: "Turn on Computer" })).toHaveAttribute(
+				"aria-disabled",
+				"true",
+			),
 		);
 		const computer = canvas.getByRole("switch", { name: "Turn on Computer" });
 		await expect(computer).toHaveAttribute("aria-checked", "false");

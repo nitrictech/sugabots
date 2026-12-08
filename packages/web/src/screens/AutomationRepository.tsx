@@ -61,12 +61,13 @@ export function RepositoryGroups({
 	const connectorId = connectors.data?.find((one) => one.kind === "github")?.id;
 	const { repositories } = useConnectorRepositories(projectId, connectorId);
 	if (connectors.isPending) return null;
-	if (connectors.isError) return <Alert>{failureMessage(connectors.error)}</Alert>;
+	if (connectors.isError)
+		return <Alert variant="destructive">{failureMessage(connectors.error)}</Alert>;
 	const chosen = draft.repository;
 	const usesDifferentApp = chosen !== undefined && chosen.connectorId !== connectorId;
 	if (!usesDifferentApp && connectorId && repositories.isPending) return null;
 	if (!usesDifferentApp && repositories.isError)
-		return <Alert>{failureMessage(repositories.error)}</Alert>;
+		return <Alert variant="destructive">{failureMessage(repositories.error)}</Alert>;
 	const choices = connectorId ? (repositories.data?.repositories ?? []) : [];
 	const connectGitHubNote = (
 		<Note>
@@ -119,7 +120,7 @@ export function RepositoryGroups({
 					))}
 			</SettingsGroup>
 			{usesDifferentApp && repositories.isError && (
-				<Alert>{failureMessage(repositories.error)}</Alert>
+				<Alert variant="destructive">{failureMessage(repositories.error)}</Alert>
 			)}
 			{usesDifferentApp &&
 				(!connectorId || (repositories.isSuccess && choices.length === 0)) &&

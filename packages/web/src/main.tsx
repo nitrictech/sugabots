@@ -50,7 +50,7 @@ function SessionRouter({ session }: { session: Session }) {
 
 	return (
 		<QueryClientProvider client={queries}>
-			<TooltipProvider>
+			<TooltipProvider delay={400}>
 				<ToastProvider>
 					<LivelinessProvider>
 						<PagesFromContentOrigin value={true}>

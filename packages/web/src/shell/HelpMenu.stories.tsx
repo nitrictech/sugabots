@@ -1,5 +1,5 @@
 // The dialog is portalled to the body, so reaching it means `screen`.
-import { expect, screen, within } from "storybook/test";
+import { expect, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import type { RunningBuild } from "@/lib/help.ts";
 import { Dialog } from "@/ui/dialog.tsx";
@@ -30,9 +30,9 @@ const meta = preview.meta({
 export const Release = meta.story({
 	play: async () => {
 		const dialog = await screen.findByRole("dialog", { name: "Sugabots" });
-		await expect(within(dialog).getByText("0.2.0")).toBeVisible();
-		await expect(within(dialog).getByText("338298a")).toBeVisible();
-		await expect(within(dialog).getByText("Chrome 141")).toBeVisible();
+		await waitFor(() => expect(within(dialog).getByText("0.2.0")).toBeVisible());
+		await waitFor(() => expect(within(dialog).getByText("338298a")).toBeVisible());
+		await waitFor(() => expect(within(dialog).getByText("Chrome 141")).toBeVisible());
 		await expect(within(dialog).getByRole("button", { name: "Copy debug info" })).toBeEnabled();
 	},
 });
@@ -42,9 +42,11 @@ export const Unversioned = meta.story({
 	args: { running: known("unknown") },
 	play: async () => {
 		const dialog = await screen.findByRole("dialog", { name: "Sugabots" });
-		await expect(within(dialog).getByText("Unknown")).toBeVisible();
-		await expect(within(dialog).getByText("Not recorded")).toBeVisible();
-		await expect(within(dialog).getByText(/say how you installed Sugabots/)).toBeVisible();
+		await waitFor(() => expect(within(dialog).getByText("Unknown")).toBeVisible());
+		await waitFor(() => expect(within(dialog).getByText("Not recorded")).toBeVisible());
+		await waitFor(() =>
+			expect(within(dialog).getByText(/say how you installed Sugabots/)).toBeVisible(),
+		);
 	},
 });
 

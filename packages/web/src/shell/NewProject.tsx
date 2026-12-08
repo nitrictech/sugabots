@@ -25,6 +25,7 @@ import {
 	DialogFormFooter,
 	DialogFormHeader,
 } from "@/ui/dialog-form.tsx";
+import { Label } from "@/ui/label.tsx";
 import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
 import { SettingsControlRow, SettingsFieldRow, SettingsGroup } from "@/ui/settings-page.tsx";
 
@@ -122,9 +123,10 @@ export function NewProjectDialog({
 								{ value: "public", label: "Anyone" },
 								{ value: "private", label: "Invited only" },
 							].map((option) => (
-								<RadioGroupItem key={option.value} value={option.value}>
+								<Label key={option.value}>
+									<RadioGroupItem value={option.value} />
 									{option.label}
-								</RadioGroupItem>
+								</Label>
 							))}
 						</RadioGroup>
 					</SettingsControlRow>
@@ -134,7 +136,7 @@ export function NewProjectDialog({
 				</SettingsGroup>
 
 				{create.error && (
-					<Alert>
+					<Alert variant="destructive">
 						{failureMessage(create.error, {
 							Conflict: "A project with that name already exists. Try another name.",
 							Forbidden: "You can't make a project in this workspace.",

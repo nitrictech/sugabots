@@ -1,21 +1,21 @@
 import { Info } from "lucide-react";
 import { expect, screen } from "storybook/test";
 import preview from "#storybook/preview";
+import { Tip } from "@/ui/tip.tsx";
 import { IconButton } from "./icon-button.tsx";
-import { Tooltip } from "./tooltip.tsx";
 
 const meta = preview.meta({
 	title: "Controls/Tooltip",
-	component: Tooltip,
+	component: Tip,
 	tags: ["ai-generated"],
 	args: { label: "Details", children: <span /> },
 	render: (args) => (
 		<div className="p-12">
-			<Tooltip {...args}>
+			<Tip {...args}>
 				<IconButton label="Details">
 					<Info />
 				</IconButton>
-			</Tooltip>
+			</Tip>
 		</div>
 	),
 });

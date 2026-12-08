@@ -52,9 +52,8 @@ import { Alert } from "@/ui/alert.tsx";
 import { Button } from "@/ui/button.tsx";
 import { CloseButton } from "@/ui/close-button.tsx";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/ui/dialog.tsx";
-import { MENU_GROUP_LABEL, MENU_ITEM } from "@/ui/dropdown-menu.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
-import { Input } from "@/ui/input.tsx";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group.tsx";
 import { SectionLabel } from "@/ui/section-label.tsx";
 import { sidebarRow } from "@/ui/sidebar-row.ts";
 import { SpacedText } from "@/ui/spaced-text.tsx";
@@ -198,7 +197,7 @@ export function SearchDialogProvider({ children }: { children: ReactNode }) {
 					showCloseButton={false}
 					// On a phone, the whole screen from its top down to the keyboard, with asking just above
 					// it. It scrolls whole only where the window is too short to keep asking in view below the rest.
-					className="flex flex-col gap-0 overflow-y-auto p-0 sm:max-w-none md:mt-(--search-dialog-top) md:max-h-(--search-dialog-max-height) md:max-w-xl lg:max-w-3xl max-md:inset-0 max-md:mt-0 max-md:h-visible max-md:max-h-none max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-none"
+					className="top-0 flex translate-y-0 flex-col gap-0 overflow-y-auto p-0 sm:max-w-none md:mt-(--search-dialog-top) md:max-h-(--search-dialog-max-height) md:max-w-xl lg:max-w-3xl max-md:inset-0 max-md:mt-0 max-md:h-visible max-md:max-h-none max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-none"
 				>
 					<DialogTitle className="sr-only">Search</DialogTitle>
 					{/* Its own for each workspace, so nothing found in one shows in another. */}
@@ -508,12 +507,17 @@ function SearchPanel({
 				highlightItemOnHover={!waiting}
 			>
 				<div className="flex items-center gap-2 border-border border-b px-4 py-3 max-md:pt-safe-or-3">
-					<Autocomplete.Input
-						ref={box}
-						aria-label="Search"
-						placeholder="Search chats, messages, automations and files"
-						render={<Input className="flex-1" />}
-					/>
+					<InputGroup className="flex-1">
+						<InputGroupAddon>
+							<Search aria-hidden />
+						</InputGroupAddon>
+						<Autocomplete.Input
+							ref={box}
+							aria-label="Search"
+							placeholder="Search chats, messages, automations and files"
+							render={<InputGroupInput />}
+						/>
+					</InputGroup>
 					<CloseButton className="md:hidden" render={<DialogClose />} />
 				</div>
 				{/* What the search says, outside the list, which may hold only its options. */}
@@ -538,14 +542,14 @@ function SearchPanel({
 					</div>
 					{failed && (
 						<div className="flex items-baseline gap-2 px-2.5 py-2">
-							<Alert>{failureMessage(search.error)}</Alert>
+							<Alert variant="destructive">{failureMessage(search.error)}</Alert>
 							<Button variant="link" size="xs" onClick={retrySearch}>
 								Try again
 							</Button>
 						</div>
 					)}
 					{askFailed && (
-						<Alert className="px-2.5 py-2">
+						<Alert variant="destructive" className="px-2.5 py-2">
 							Couldn't start a chat with your Personal Assistant. Try again.
 						</Alert>
 					)}
@@ -562,10 +566,7 @@ function SearchPanel({
 					>
 						{shown.map((group) => (
 							<Autocomplete.Group key={group.value} items={group.items}>
-								<SectionLabel
-									render={<Autocomplete.GroupLabel />}
-									className={cn(MENU_GROUP_LABEL, "pt-4")}
-								>
+								<SectionLabel render={<Autocomplete.GroupLabel />} className="px-2.5 pt-4 pb-1">
 									{group.value}
 								</SectionLabel>
 								<Autocomplete.Collection>
@@ -621,7 +622,7 @@ function ResultItem({ row, choose }: { row: Row; choose: (row: Row) => void }) {
 			value={row}
 			onClick={() => choose(row)}
 			className={cn(
-				MENU_ITEM,
+				"flex cursor-default items-center gap-2 rounded-md py-1.5 text-sm outline-none",
 				// Sized for a thumb on a phone, as a phone's own lists are.
 				"max-md:min-h-11 max-md:text-base",
 				"px-3 data-highlighted:bg-row-selected",

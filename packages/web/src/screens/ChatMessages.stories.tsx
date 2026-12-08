@@ -159,7 +159,7 @@ export const ThinkingWhileWriting = meta.story({
 	parameters: writingStoryParameters,
 	beforeEach: freezeWritingClock,
 	play: async ({ canvas, userEvent }) => {
-		await expect(canvas.getByText("Working for 12s")).toBeVisible();
+		await waitFor(() => expect(canvas.getByText("Working for 12s")).toBeVisible());
 		await userEvent.click(canvas.getByRole("button", { name: /^Thought:/, expanded: false }));
 		await waitFor(() => expect(canvas.getByText(thinkingStep)).toBeVisible());
 	},
@@ -378,7 +378,9 @@ export const AutomationResultOnlyFile = meta.story({
 	args: { onOpenFile: fn(), messages: [tractionResult([tractionCard])] },
 	play: async ({ canvas }) => {
 		await waitFor(() => expect(canvas.getByText("Document by Issue Triager")).toBeVisible());
-		await expect(canvas.getByRole("button", { name: "Open Weekly traction" })).toBeVisible();
+		await waitFor(() =>
+			expect(canvas.getByRole("button", { name: "Open Weekly traction" })).toBeVisible(),
+		);
 	},
 });
 
@@ -1304,7 +1306,7 @@ export const MentionCards = meta.story({
 		await userEvent.click(sam);
 		const samCard = await page.findByRole("dialog", { name: /Sam Rivera/ });
 		await waitFor(() => expect(within(samCard).getByText("@sam-rivera")).toBeVisible());
-		await expect(within(samCard).getByText("Admin")).toBeVisible();
+		await waitFor(() => expect(within(samCard).getByText("Admin")).toBeVisible());
 		await userEvent.keyboard("{Escape}");
 		await waitFor(() => expect(page.queryByRole("dialog")).toBeNull());
 		await waitFor(() => expect(sam).toHaveFocus());
@@ -1328,7 +1330,7 @@ export const MentionCards = meta.story({
 		await expect(within(notified).getAllByRole("listitem")).toHaveLength(5);
 		await waitFor(() => expect(within(notified).getByText("Sam Rivera")).toBeVisible());
 		await expect(within(hereCard).queryByText("Jay Park")).toBeNull();
-		await expect(within(hereCard).getByText("and 2 more")).toBeVisible();
+		await waitFor(() => expect(within(hereCard).getByText("and 2 more")).toBeVisible());
 		await userEvent.keyboard("{Escape}");
 		await waitFor(() => expect(page.queryByRole("dialog")).toBeNull());
 
@@ -1444,7 +1446,9 @@ export const Reactions = meta.story({
 		const party = canvas.getByRole("button", { name: /^🎉 1: Jay Park reacted with 🎉$/ });
 		await expect(party).toHaveAttribute("aria-pressed", "false");
 		await userEvent.hover(party);
-		await expect(await screen.findByText("Jay Park reacted with 🎉")).toBeVisible();
+		await waitFor(async () =>
+			expect(await screen.findByText("Jay Park reacted with 🎉")).toBeVisible(),
+		);
 		await userEvent.click(party);
 		await expect(args.reacting?.onToggle).toHaveBeenCalledWith(reactedTo, "🎉");
 	},

@@ -196,7 +196,7 @@ export const PublicHeldByPrivateBots = meta.story({
 		await expect(
 			await canvas.findByText(/Account Manager is a private bot in it/),
 		).toBeInTheDocument();
-		await expect(visibility).toBeDisabled();
+		await expect(visibility).toHaveAttribute("aria-disabled", "true");
 		await expect(visibility).toHaveAccessibleDescription(/Account Manager is a private bot in it/);
 	},
 });

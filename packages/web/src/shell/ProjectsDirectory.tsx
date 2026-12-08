@@ -39,8 +39,8 @@ export function ProjectsDirectory() {
 			}
 		>
 			<DirectoryBody>
-				{error && <Alert>{failureMessage(error)}</Alert>}
-				{join.error && <Alert>{failureMessage(join.error)}</Alert>}
+				{error && <Alert variant="destructive">{failureMessage(error)}</Alert>}
+				{join.error && <Alert variant="destructive">{failureMessage(join.error)}</Alert>}
 				{!isPending && projects?.length === 0 && (
 					<EmptyState title="No projects yet">
 						{newProject.start

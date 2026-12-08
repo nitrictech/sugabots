@@ -20,7 +20,7 @@ import { BotAvatar } from "@/shell/Bot.tsx";
 import { Alert } from "@/ui/alert.tsx";
 import { DeleteDialog } from "@/ui/delete-dialog.tsx";
 import { SettingsGroup, SettingsRow, SettingsValue } from "@/ui/settings-page.tsx";
-import { Tooltip } from "@/ui/tooltip.tsx";
+import { Tip } from "@/ui/tip.tsx";
 import { DiskMeter, DiskPercent, diskSummary } from "./ComputerDisk.tsx";
 import { ProjectComputerNetworkSettings } from "./ProjectComputerNetworkSettings.tsx";
 
@@ -42,7 +42,8 @@ export function ProjectComputerSettings({
 	const projectId = resourceProjectId(owner);
 	const computer = useProjectComputer(projectId);
 	if (computer.isPending) return null;
-	if (computer.isError) return <Alert>{failureMessage(computer.error)}</Alert>;
+	if (computer.isError)
+		return <Alert variant="destructive">{failureMessage(computer.error)}</Alert>;
 	const shown = computer.data;
 	if (!shown.providerEnabled && shown.computer.kind === "none") return null;
 	return (
@@ -206,11 +207,11 @@ function DiskGroup({ disk, bots }: { disk: ComputerDisk | null; bots: readonly B
 					<>
 						<DiskMeter disk={disk} label="Disk used" />
 						Measured{" "}
-						<Tooltip label={formatFullTimestamp(disk.measuredAt)} side="top">
+						<Tip label={formatFullTimestamp(disk.measuredAt)} side="top">
 							<time dateTime={disk.measuredAt} className="hover:underline">
 								{formatListTimeInSentence(new Date(disk.measuredAt), new Date())}
 							</time>
-						</Tooltip>
+						</Tip>
 					</>
 				}
 				trailing={<DiskPercent disk={disk} />}

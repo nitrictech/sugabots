@@ -8,7 +8,7 @@ import {
 	workspaceRoleLabel,
 } from "@sugabots/contracts";
 import { Link, useRouter } from "@tanstack/react-router";
-import { X } from "lucide-react";
+import { CircleCheck, X } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import { memberSettingsLink, settingsSectionLink } from "@/lib/links.ts";
@@ -30,8 +30,7 @@ import {
 	useWorkspaceInvitations,
 } from "@/lib/workspace.ts";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
-import { Alert, Success } from "@/ui/alert.tsx";
-import { MemberAvatar } from "@/ui/avatar.tsx";
+import { Alert } from "@/ui/alert.tsx";
 import { useBackToLinkedPage, useLeave } from "@/ui/back-button.tsx";
 import { Button } from "@/ui/button.tsx";
 import { DeleteDialog } from "@/ui/delete-dialog.tsx";
@@ -45,6 +44,8 @@ import {
 import { EmptyState } from "@/ui/empty-state.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { Input } from "@/ui/input.tsx";
+import { Label } from "@/ui/label.tsx";
+import { MemberAvatar } from "@/ui/member-avatar.tsx";
 import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
 import {
 	PageBackLink,
@@ -157,14 +158,17 @@ function Roster({
 			}
 		>
 			{cleanupPending && (
-				<Success>
+				<Alert role="status">
+					<CircleCheck aria-hidden />
 					Member removed. Their Personal Assistants’ computer cleanup will finish in the background.
-				</Success>
+				</Alert>
 			)}
 			{memberships.isPending ? (
 				<p className="m-0 text-xs text-muted-foreground">Loading members…</p>
 			) : memberships.error ? (
-				<Alert>Members couldn't be loaded. Reload the page to try again.</Alert>
+				<Alert variant="destructive">
+					Members couldn't be loaded. Reload the page to try again.
+				</Alert>
 			) : (
 				<SettingsGroup label="Members">
 					{memberships.data?.map((membership) => (
@@ -371,11 +375,13 @@ function MemberPage({
 								onValueChange={(next) =>
 									updateRole.mutate({ membershipId: membership.id, role: next })
 								}
+								className="flex w-auto gap-4"
 							>
 								{roleOptions(canManageAdmins).map((option) => (
-									<RadioGroupItem key={option.value} value={option.value}>
+									<Label key={option.value}>
+										<RadioGroupItem value={option.value} />
 										{option.label}
-									</RadioGroupItem>
+									</Label>
 								))}
 							</RadioGroup>
 						) : (
@@ -559,18 +565,24 @@ function InviteMembersDialog({
 					<SettingsRow
 						label="Role"
 						trailing={
-							<RadioGroup aria-label="Role" value={role} onValueChange={setRole}>
+							<RadioGroup
+								aria-label="Role"
+								value={role}
+								onValueChange={setRole}
+								className="flex w-auto gap-4"
+							>
 								{roleOptions(canManageAdmins).map((option) => (
-									<RadioGroupItem key={option.value} value={option.value}>
+									<Label key={option.value}>
+										<RadioGroupItem value={option.value} />
 										{option.label}
-									</RadioGroupItem>
+									</Label>
 								))}
 							</RadioGroup>
 						}
 					/>
 				</SettingsGroup>
 				{failed.length > 0 && (
-					<Alert>
+					<Alert variant="destructive">
 						{failed.map((failure) => (
 							<span key={failure.email} className="block">
 								{failure.email}: {failure.reason}

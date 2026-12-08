@@ -2339,7 +2339,7 @@ describe("workspace settings", () => {
 
 		const toggle = await screen.findByRole("switch", { name: `${juno.name} is in Suga-Team` });
 		// Disabled until the project's members have loaded.
-		await waitFor(() => expect((toggle as HTMLButtonElement).disabled).toBe(false));
+		await waitFor(() => expect(toggle.hasAttribute("data-disabled")).toBe(false));
 		fireEvent.click(toggle);
 
 		await waitFor(() =>
@@ -2473,7 +2473,7 @@ describe("workspace settings", () => {
 		expect(screen.queryByRole("button", { name: "Remove from workspace" })).toBeNull();
 		expect(
 			(await screen.findByRole("switch", { name: `${juno.name} is in Suga-Team` })).hasAttribute(
-				"disabled",
+				"data-disabled",
 			),
 		).toBe(true);
 	});

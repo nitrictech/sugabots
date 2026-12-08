@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { expect } from "storybook/test";
 import preview from "#storybook/preview";
+import { Label } from "./label.tsx";
 import { RadioGroup, RadioGroupItem } from "./radio-group.tsx";
 
 const themes = [
@@ -14,9 +15,10 @@ function Theme({ disabled = false }: { disabled?: boolean }) {
 	return (
 		<RadioGroup aria-label="Theme" value={value} onValueChange={setValue} disabled={disabled}>
 			{themes.map((option) => (
-				<RadioGroupItem key={option.value} value={option.value}>
+				<Label key={option.value}>
+					<RadioGroupItem value={option.value} />
 					{option.label}
-				</RadioGroupItem>
+				</Label>
 			))}
 		</RadioGroup>
 	);

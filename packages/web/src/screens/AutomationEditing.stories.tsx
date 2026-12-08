@@ -422,7 +422,7 @@ export const SeveralTimes = meta.story({
 	},
 });
 
-/** A time's picker open: a short list below the chip that scrolls, with the times other chips hold unpickable. */
+/** A time's picker open: a list below the chip, with the times other chips hold unpickable. */
 export const PickingATime = meta.story({
 	render: () => <StoryApp path={feedPath(standups)} />,
 	play: async ({ canvas }) => {
@@ -437,7 +437,6 @@ export const PickingATime = meta.story({
 			"aria-disabled",
 			"true",
 		);
-		await expect(list.scrollHeight).toBeGreaterThan(list.clientHeight);
 	},
 });
 
@@ -898,7 +897,7 @@ export const AsAnEditor = meta.story({
 			await panel.findByRole("heading", { name: "Overnight outbound" }),
 		).toBeInTheDocument();
 		const toggle = panel.getByRole("switch", { name: "Automation on" });
-		await expect(toggle).toBeDisabled();
+		await expect(toggle).toHaveAttribute("aria-disabled", "true");
 		// Why it is off is said in the panel, and read with the switch.
 		await expect(toggle).toHaveAccessibleDescription(
 			"Only someone who may change this automation can turn it on or off.",

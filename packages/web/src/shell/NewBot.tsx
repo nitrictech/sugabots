@@ -42,6 +42,7 @@ import { CloseButton } from "@/ui/close-button.tsx";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/ui/dialog.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { Input } from "@/ui/input.tsx";
+import { Label } from "@/ui/label.tsx";
 import { LetterTile } from "@/ui/letter-tile.tsx";
 import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
 import { noMatchesLabel, SearchField, useSearchFilter } from "@/ui/search-field.tsx";
@@ -133,14 +134,16 @@ export function NewBotDialog({ onCreated }: { onCreated: (bot: Bot) => Promise<v
 	const failures = (
 		<>
 			{create.error && (
-				<Alert>
+				<Alert variant="destructive">
 					{failureMessage(create.error, {
 						Conflict: "A bot with that name already exists. Try another name.",
 						Forbidden: "You can't make a bot in this workspace.",
 					})}
 				</Alert>
 			)}
-			{models.error && <Alert>Models couldn't be loaded. Close this and try again.</Alert>}
+			{models.error && (
+				<Alert variant="destructive">Models couldn't be loaded. Close this and try again.</Alert>
+			)}
 		</>
 	);
 
@@ -860,12 +863,13 @@ function VisibilityChoice({
 				aria-describedby={meaning}
 				value={value}
 				onValueChange={onChange}
-				className="w-full"
+				className="flex gap-4"
 			>
 				{VISIBILITY_OPTIONS.map((option) => (
-					<RadioGroupItem key={option.value} value={option.value} className="flex-1">
+					<Label key={option.value}>
+						<RadioGroupItem value={option.value} />
 						{option.label}
-					</RadioGroupItem>
+					</Label>
 				))}
 			</RadioGroup>
 			<p id={meaning} className="text-muted-foreground text-xs">

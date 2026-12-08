@@ -28,9 +28,10 @@ import {
 	useWorkspaceTimeZone,
 } from "@/lib/workspace.ts";
 import { Alert } from "@/ui/alert.tsx";
-import { MemberAvatar } from "@/ui/avatar.tsx";
 import { Button } from "@/ui/button.tsx";
 import { DeleteDialog } from "@/ui/delete-dialog.tsx";
+import { Label } from "@/ui/label.tsx";
+import { MemberAvatar } from "@/ui/member-avatar.tsx";
 import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
 import {
 	SettingsControlRow,
@@ -110,7 +111,9 @@ export function WorkspaceSettings({
 							{may.manageProviders ? (
 								<WebSearchSettings />
 							) : (
-								<Alert>Only workspace administrators can manage web search.</Alert>
+								<Alert variant="destructive">
+									Only workspace administrators can manage web search.
+								</Alert>
 							)}
 						</SettingsPage>
 					)}
@@ -122,7 +125,9 @@ export function WorkspaceSettings({
 							{may.manageProviders ? (
 								<ComputerSettings />
 							) : (
-								<Alert>Only workspace administrators can manage computers.</Alert>
+								<Alert variant="destructive">
+									Only workspace administrators can manage computers.
+								</Alert>
 							)}
 						</SettingsPage>
 					)}
@@ -131,14 +136,14 @@ export function WorkspaceSettings({
 							<UsageSettings />
 						) : (
 							<SettingsPage title="Usage">
-								<Alert>
+								<Alert variant="destructive">
 									Only workspace administrators can see what the workspace's models cost.
 								</Alert>
 							</SettingsPage>
 						))}
 					{section === "providers" && (
 						<SettingsPage title="Models">
-							<Alert>Only workspace administrators can manage models.</Alert>
+							<Alert variant="destructive">Only workspace administrators can manage models.</Alert>
 						</SettingsPage>
 					)}
 				</>
@@ -256,11 +261,17 @@ const themes: readonly { value: Theme; label: string }[] = [
 function ThemeChoice() {
 	const [theme, setTheme] = useTheme();
 	return (
-		<RadioGroup aria-label="Theme" value={theme} onValueChange={setTheme}>
+		<RadioGroup
+			aria-label="Theme"
+			value={theme}
+			onValueChange={setTheme}
+			className="flex w-auto gap-4"
+		>
 			{themes.map((option) => (
-				<RadioGroupItem key={option.value} value={option.value}>
+				<Label key={option.value}>
+					<RadioGroupItem value={option.value} />
 					{option.label}
-				</RadioGroupItem>
+				</Label>
 			))}
 		</RadioGroup>
 	);
@@ -280,11 +291,17 @@ const livelinessOptions = livelinessLevels.map((level) => ({
 function LivelinessChoice() {
 	const [liveliness, setLiveliness] = useLivelinessChoice();
 	return (
-		<RadioGroup aria-label="Animations" value={liveliness} onValueChange={setLiveliness}>
+		<RadioGroup
+			aria-label="Animations"
+			value={liveliness}
+			onValueChange={setLiveliness}
+			className="flex w-auto gap-4"
+		>
 			{livelinessOptions.map((option) => (
-				<RadioGroupItem key={option.value} value={option.value}>
+				<Label key={option.value}>
+					<RadioGroupItem value={option.value} />
 					{option.label}
-				</RadioGroupItem>
+				</Label>
 			))}
 		</RadioGroup>
 	);

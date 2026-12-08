@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "tw-animate-css";
 @import "tailwindcss-safe-area";
 @import "@fontsource-variable/rubik";
 @import "@fontsource-variable/jetbrains-mono";
@@ -117,7 +118,7 @@
 	--reaction-mine-foreground: var(--foreground);
 
 	/* Red is only for errors and delete. */
-	--destructive: #f0505e;
+	--destructive: light-dark(#d32f45, #f4606c);
 	/* Text and marks on a destructive fill, such as the ! on a failed run. */
 	--destructive-foreground: #fff;
 	/*
@@ -256,6 +257,11 @@
 	--color-secondary: var(--chip);
 	--color-secondary-foreground: var(--foreground);
 	--color-muted: var(--hover);
+	--color-accent: var(--hover);
+	--color-accent-foreground: var(--foreground);
+	--color-popover: var(--panel);
+	--color-popover-foreground: var(--foreground);
+	--color-card-foreground: var(--foreground);
 	--color-ring: var(--ring);
 	--color-meter: var(--meter);
 	--color-rail-count: var(--rail-count);
@@ -527,6 +533,7 @@
 
 	button:not(:disabled),
 	[role="button"]:not([aria-disabled="true"]),
+	[role="switch"]:not([aria-disabled="true"]),
 	a[href],
 	summary,
 	input[type="radio"]:not(:disabled) {

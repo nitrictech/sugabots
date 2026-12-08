@@ -39,9 +39,8 @@ import {
 import { cutOrCopy, type PasteForm, pasteInto, readClipboard } from "@/lib/editor-clipboard.ts";
 import { type FollowedNode, followNode } from "@/lib/followed-node.ts";
 import { IS_MAC } from "@/lib/platform.ts";
+import { ContextMenu, ContextMenuContent } from "@/ui/context-menu.tsx";
 import {
-	ContextMenu,
-	ContextMenuContent,
 	DropdownMenuItem,
 	DropdownMenuSeparator,
 	DropdownMenuShortcut,
@@ -286,7 +285,7 @@ export function useSlideMenu(
 
 	const menu = (
 		<ContextMenu open={open} onOpenChange={setOpen}>
-			<ContextMenuContent anchor={opened?.anchor} density="compact" className="min-w-48 max-w-80">
+			<ContextMenuContent anchor={opened?.anchor} className="min-w-48 max-w-80">
 				{editable && (
 					<DropdownMenuItem
 						disabled={opened?.nothingSelected}

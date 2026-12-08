@@ -34,7 +34,7 @@ import { matchesSearch, noMatchesLabel } from "@/ui/search-field.tsx";
 import { SectionLabel } from "@/ui/section-label.tsx";
 import { sidebarRow } from "@/ui/sidebar-row.ts";
 import { SpacedText } from "@/ui/spaced-text.tsx";
-import { Tooltip } from "@/ui/tooltip.tsx";
+import { Tip } from "@/ui/tip.tsx";
 
 const HIDE_TIME_WHEN_ACTION_VISIBLE =
 	"group-has-focus-visible/chat:invisible group-hover/chat:invisible [@media(hover:none)]:invisible";
@@ -472,7 +472,7 @@ function ResolvedEntry({
 	);
 	return (
 		<div className="group/chat relative">
-			<Tooltip label={about} side="right" align="start">
+			<Tip label={about} side="right" align="start">
 				<OwnerLink
 					owner={owner}
 					to={{ page: "chat", chatId: row.chat.id }}
@@ -509,7 +509,7 @@ function ResolvedEntry({
 						{formatListTime(movedAt, new Date())}
 					</time>
 				</OwnerLink>
-			</Tooltip>
+			</Tip>
 			{mayReopen && (
 				<IconButton
 					label={`Reopen: ${row.chat.title}`}

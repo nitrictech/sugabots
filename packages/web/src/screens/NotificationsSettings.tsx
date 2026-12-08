@@ -45,7 +45,7 @@ export function NotificationsSettings() {
 	return (
 		<SettingsPage title="Notifications" description="What Sugabots tells you about, and when.">
 			<ThisBrowser />
-			{error && <Alert>{failureMessage(error)}</Alert>}
+			{error && <Alert variant="destructive">{failureMessage(error)}</Alert>}
 			{settings && (
 				<>
 					<NotifyAbout settings={settings} />

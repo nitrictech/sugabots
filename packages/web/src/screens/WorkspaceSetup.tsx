@@ -162,7 +162,7 @@ function WorkspaceSetupSteps({ session, workspace, onAddress, onCancel }: Worksp
 				<p className="m-0 text-center text-muted-foreground">Loading your setup…</p>
 			) : failure ? (
 				<div className="flex flex-col gap-4">
-					<Alert>{failureMessage(failure)}</Alert>
+					<Alert variant="destructive">{failureMessage(failure)}</Alert>
 					<Button
 						variant="secondary"
 						onClick={() => void Promise.all([models.refetch(), refetch()])}
@@ -328,7 +328,7 @@ function WorkspaceStep({
 				placeholder={firstName ? `e.g. ${firstName}'s bots` : "e.g. Acme"}
 			/>
 			{(create.error || update.error) && (
-				<Alert>
+				<Alert variant="destructive">
 					{failureMessage(create.error ?? update.error, {
 						Conflict: "That workspace address is already taken.",
 					})}
@@ -408,7 +408,7 @@ function ConnectProviderStep({
 					))}
 				</SettingsGroup>
 			)}
-			{update.error && <Alert>{failureMessage(update.error)}</Alert>}
+			{update.error && <Alert variant="destructive">{failureMessage(update.error)}</Alert>}
 			<Button
 				size="lg"
 				className="w-full"
@@ -496,7 +496,7 @@ function ChooseModelStep({
 					<ProviderSignInRow provider={provider} service={signInService} />
 				</div>
 			) : choices.length === 0 ? (
-				<Alert>
+				<Alert variant="destructive">
 					{provider.name} lists no models yet. Check it has some, or use another provider.
 				</Alert>
 			) : (
@@ -542,7 +542,7 @@ function ChooseModelStep({
 					</div>
 				</fieldset>
 			)}
-			{choose.error && <Alert>{failureMessage(choose.error)}</Alert>}
+			{choose.error && <Alert variant="destructive">{failureMessage(choose.error)}</Alert>}
 			<Button type="submit" size="lg" className="w-full" disabled={!chosen || choose.isPending}>
 				{choose.isPending ? "Saving…" : "Continue"}
 			</Button>
@@ -616,8 +616,12 @@ function BotStep({
 				maxLength={BOT_NAME_MAX_LENGTH}
 				placeholder="Give it a name"
 			/>
-			{!model && <Alert>Choose a model first, so the bot has something to think with.</Alert>}
-			{create.error && <Alert>{failureMessage(create.error)}</Alert>}
+			{!model && (
+				<Alert variant="destructive">
+					Choose a model first, so the bot has something to think with.
+				</Alert>
+			)}
+			{create.error && <Alert variant="destructive">{failureMessage(create.error)}</Alert>}
 			<Button
 				type="submit"
 				size="lg"
@@ -728,7 +732,7 @@ function InviteMembersStep({
 				/>
 			</div>
 			{failed.length > 0 && (
-				<Alert>
+				<Alert variant="destructive">
 					{failed.map((failure) => (
 						<span key={failure.email} className="block">
 							{failure.email}: {failure.reason}
@@ -802,7 +806,7 @@ function ReadyStep({ workspace, bot }: { workspace: { id: string; slug: string }
 					</div>
 				</div>
 			</div>
-			{complete.error && <Alert>{failureMessage(complete.error)}</Alert>}
+			{complete.error && <Alert variant="destructive">{failureMessage(complete.error)}</Alert>}
 			<Button
 				size="lg"
 				className="w-full"

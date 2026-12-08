@@ -28,7 +28,7 @@ import {
 import { SETTINGS_CARD, SettingsGroup } from "@/ui/settings-page.tsx";
 import { Switch } from "@/ui/switch.tsx";
 import { Textarea } from "@/ui/textarea.tsx";
-import { Tooltip } from "@/ui/tooltip.tsx";
+import { Tip } from "@/ui/tip.tsx";
 import { useCommittedDraft } from "@/ui/use-committed-draft.ts";
 import { InstructionsCard, instructionsNote, type PlacedAutomation } from "./AutomationEditor.tsx";
 import { AutomationMoreMenu } from "./AutomationMoreMenu.tsx";
@@ -125,11 +125,7 @@ export function AutomationPanel({
 			: "Only someone who may change this automation can turn it on or off.";
 	const toggleHeldReasonId = useId();
 	const stateSwitch = (
-		<Tooltip
-			label={active ? "Pause automation" : "Resume automation"}
-			side="top"
-			disabled={!mayToggle}
-		>
+		<Tip label={active ? "Pause automation" : "Resume automation"} side="top" disabled={!mayToggle}>
 			{/* On a wrapper, because a disabled switch receives no pointer events. */}
 			<span className="inline-flex shrink-0">
 				<Switch
@@ -140,7 +136,7 @@ export function AutomationPanel({
 					onCheckedChange={(on) => void control(() => controls.setPaused(!on))}
 				/>
 			</span>
-		</Tooltip>
+		</Tip>
 	);
 
 	// On a phone, across from Back at the top, as a phone's page has its actions; else beside the name.
@@ -165,8 +161,12 @@ export function AutomationPanel({
 						asPage && "mx-auto w-full max-w-3xl pt-6",
 					)}
 				>
-					{actions.update.error && <Alert>{failureMessage(actions.update.error)}</Alert>}
-					{controlFailure !== undefined && <Alert>{failureMessage(controlFailure)}</Alert>}
+					{actions.update.error && (
+						<Alert variant="destructive">{failureMessage(actions.update.error)}</Alert>
+					)}
+					{controlFailure !== undefined && (
+						<Alert variant="destructive">{failureMessage(controlFailure)}</Alert>
+					)}
 					{toggleHeldReason && (
 						<p id={toggleHeldReasonId} className="m-0 text-muted-foreground text-xs">
 							{toggleHeldReason}
@@ -426,7 +426,7 @@ function AutomationTriggerDialog({
 				editing?.kind === "webhook" ? (
 					<>
 						{actions.updateTrigger.error && (
-							<Alert>{failureMessage(actions.updateTrigger.error)}</Alert>
+							<Alert variant="destructive">{failureMessage(actions.updateTrigger.error)}</Alert>
 						)}
 						<WebhookGroups
 							placed={placed}
@@ -518,7 +518,7 @@ function InstructionsDialog({
 						className="min-h-60"
 					/>
 				</SettingsGroup>
-				{failure !== undefined && <Alert>{failureMessage(failure)}</Alert>}
+				{failure !== undefined && <Alert variant="destructive">{failureMessage(failure)}</Alert>}
 			</DialogFormBody>
 			<DialogFormFooter
 				action={saving ? "Saving…" : "Save"}

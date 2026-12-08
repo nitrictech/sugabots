@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { expect } from "storybook/test";
 import preview from "#storybook/preview";
 import { Button } from "@/ui/button.tsx";
+import { Label } from "@/ui/label.tsx";
 import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
 import { BotAvatar } from "./Bot.tsx";
 
@@ -142,11 +143,17 @@ export const Lively = meta.story({
 					>
 						Hop
 					</Button>
-					<RadioGroup aria-label="Mood" value={mood} onValueChange={setMood}>
+					<RadioGroup
+						aria-label="Mood"
+						value={mood}
+						onValueChange={setMood}
+						className="flex w-auto gap-4"
+					>
 						{moodOptions.map((option) => (
-							<RadioGroupItem key={option.value} value={option.value}>
+							<Label key={option.value}>
+								<RadioGroupItem value={option.value} />
 								{option.label}
-							</RadioGroupItem>
+							</Label>
 						))}
 					</RadioGroup>
 				</div>

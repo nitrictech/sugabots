@@ -21,7 +21,7 @@ import {
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
-import { Tooltip } from "@/ui/tooltip.tsx";
+import { Tip } from "@/ui/tip.tsx";
 
 /**
  * What a block of the document can be, in the order the menus list them:
@@ -347,11 +347,11 @@ export function BlockHandle({
 			>
 				<Plus aria-hidden />
 			</IconButton>
-			<Tooltip side="top" label="Drag to move">
+			<Tip side="top" label="Drag to move">
 				<span className="grid h-7 w-5 cursor-grab place-items-center rounded-md text-subtle-foreground transition-colors hover:bg-hover hover:text-foreground">
 					<GripVertical aria-hidden className="size-4" />
 				</span>
-			</Tooltip>
+			</Tip>
 		</DragHandle>
 	);
 }

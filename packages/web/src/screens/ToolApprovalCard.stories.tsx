@@ -192,7 +192,7 @@ export const ClosedAfterAllow = meta.story({
 		await waitFor(() => expect(request).toHaveTextContent(outcome));
 		await expect(screen.queryByRole("button", { name: "Allow: Create event" })).toBeNull();
 		await userEvent.click(screen.getByRole("button", { name: "Close" }));
-		await expect(await canvas.findByText(outcome)).toBeVisible();
+		await waitFor(async () => expect(await canvas.findByText(outcome)).toBeVisible());
 	},
 });
 

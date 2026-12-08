@@ -20,7 +20,8 @@ import { SettingsControlRow, SettingsGroup, SettingsRow } from "@/ui/settings-pa
 export function ComputerNetworkSection({ modeRow }: { modeRow: ReactNode }) {
 	const { settings, addHost, removeHost, blockHost, unblockHost } = useComputerNetwork();
 	if (settings.isPending) return null;
-	if (settings.isError) return <Alert>{failureMessage(settings.error)}</Alert>;
+	if (settings.isError)
+		return <Alert variant="destructive">{failureMessage(settings.error)}</Alert>;
 	const changes = [addHost, removeHost, blockHost, unblockHost];
 	return (
 		<ComputerNetworkGroups
@@ -122,7 +123,7 @@ export function ComputerNetworkGroups({
 					<AddHostRow label="Block host" action="Block" disabled={pending} onAdd={onBlock} />
 				</SettingsGroup>
 			)}
-			{error !== undefined && <Alert>{failureMessage(error)}</Alert>}
+			{error !== undefined && <Alert variant="destructive">{failureMessage(error)}</Alert>}
 		</>
 	);
 }

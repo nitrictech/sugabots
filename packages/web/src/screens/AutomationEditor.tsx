@@ -126,7 +126,9 @@ export function NewAutomationPage({
 					onAdd={() => setOpen({ adding: section })}
 				/>
 			))}
-			{actions.create.error && <Alert>{failureMessage(actions.create.error)}</Alert>}
+			{actions.create.error && (
+				<Alert variant="destructive">{failureMessage(actions.create.error)}</Alert>
+			)}
 			{/* At the foot, once it has been set up, where a form ends. */}
 			<div className="flex justify-end gap-2">
 				<Button variant="secondary" onClick={onCancel} disabled={actions.create.isPending}>

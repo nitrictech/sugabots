@@ -40,7 +40,6 @@ import { BotCrumb } from "@/shell/BotCrumb.tsx";
 import { type Avatar, AvatarStep, type Part } from "@/shell/NewBot.tsx";
 import { Page } from "@/shell/Page.tsx";
 import { Alert } from "@/ui/alert.tsx";
-import { MemberAvatar } from "@/ui/avatar.tsx";
 import { useLeave } from "@/ui/back-button.tsx";
 import { Button } from "@/ui/button.tsx";
 import { CloseButton } from "@/ui/close-button.tsx";
@@ -55,6 +54,8 @@ import {
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu.tsx";
 import { Input } from "@/ui/input.tsx";
+import { Label } from "@/ui/label.tsx";
+import { MemberAvatar } from "@/ui/member-avatar.tsx";
 import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
 import {
 	SettingsControlRow,
@@ -132,7 +133,7 @@ function BotSettings({ bot }: { bot: Bot }) {
 					: whoseBot(bot, bot.assistant ? "Personal Assistant" : "personal bot")
 			}
 		>
-			{update.error && <Alert>{failureMessage(update.error)}</Alert>}
+			{update.error && <Alert variant="destructive">{failureMessage(update.error)}</Alert>}
 			{may.talk && (
 				<>
 					<SettingsGroup label="Profile">
@@ -344,7 +345,7 @@ function LookEditor({
 					</header>
 					<div className="flex shrink-0 flex-col items-center gap-3 px-4 pt-2 pb-5" style={stage}>
 						<BotAvatar color={avatar.color} eyes={avatar.eyes} shape={avatar.shape} size={88} />
-						{failure && <Alert>{failure}</Alert>}
+						{failure && <Alert variant="destructive">{failure}</Alert>}
 					</div>
 					<div className="flex min-h-0 flex-1 flex-col overflow-y-auto border-border border-t bg-panel">
 						{avatarStep}
@@ -368,7 +369,7 @@ function LookEditor({
 					<div className="grid flex-1 place-items-center py-2">
 						<BotAvatar color={avatar.color} eyes={avatar.eyes} shape={avatar.shape} size={88} />
 					</div>
-					{failure && <Alert>{failure}</Alert>}
+					{failure && <Alert variant="destructive">{failure}</Alert>}
 					<div className="flex justify-end gap-2">
 						<Button type="button" variant="secondary" size="sm" onClick={done}>
 							Cancel
@@ -804,9 +805,16 @@ function VisibilityRow({ bot }: { bot: Bot }) {
 								setSwitching(chosen);
 								setAsking(true);
 							}}
+							className="flex w-auto gap-4"
 						>
-							<RadioGroupItem value="public">Public</RadioGroupItem>
-							<RadioGroupItem value="private">Private</RadioGroupItem>
+							<Label>
+								<RadioGroupItem value="public" />
+								Public
+							</Label>
+							<Label>
+								<RadioGroupItem value="private" />
+								Private
+							</Label>
 						</RadioGroup>
 					) : (
 						<SettingsValue>{current === "public" ? "Public" : "Private"}</SettingsValue>

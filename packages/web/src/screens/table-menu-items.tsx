@@ -1,5 +1,4 @@
 import type { Editor } from "@tiptap/react";
-import { cn } from "cn";
 import {
 	Columns2PlusLeft,
 	Columns2PlusRight,
@@ -16,7 +15,7 @@ import {
 	tableChangesAt,
 	whereFollowedTableCellsAre,
 } from "@/lib/deck-table.ts";
-import { DropdownMenuItem, DropdownMenuSeparator, MENU_GROUP_LABEL } from "@/ui/dropdown-menu.tsx";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/ui/dropdown-menu.tsx";
 
 /** What the menu calls each change, and its icon. */
 const ITEMS: Record<TableChange, { label: string; Icon: LucideIcon; variant?: "destructive" }> = {
@@ -57,7 +56,9 @@ export function TableMenuItems({ editor, cells }: { editor: Editor; cells: Follo
 		<>
 			<DropdownMenuSeparator />
 			{shared && (
-				<p className={cn(MENU_GROUP_LABEL, "m-0")}>{TABLE_CHANGE_BLOCKED_WORDS[shared]}</p>
+				<p className="m-0 px-1.5 py-1 font-medium text-muted-foreground text-xs">
+					{TABLE_CHANGE_BLOCKED_WORDS[shared]}
+				</p>
 			)}
 			{changes.map(({ change, blocked }) => {
 				const { label, Icon, variant } = ITEMS[change];

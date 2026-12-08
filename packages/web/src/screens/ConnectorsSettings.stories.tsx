@@ -153,7 +153,7 @@ export const ListLoadError = meta.story({
 		const retry = await canvas.findByRole("button", { name: "Try again" });
 		await expect(canvas.getByRole("alert")).toHaveTextContent("Couldn't load connectors");
 		await userEvent.click(retry);
-		await expect(await canvas.findByText("No connectors yet")).toBeVisible();
+		await waitFor(async () => expect(await canvas.findByText("No connectors yet")).toBeVisible());
 	},
 });
 
@@ -324,7 +324,9 @@ export const Phone = meta.story({
 	globals: { viewport: { value: "iphone12", isRotated: false } },
 	play: async ({ canvas }) => {
 		const github = await canvas.findByRole("article", { name: "GitHub" });
-		await expect(within(github).getByText("Custom: 2 allowed, 1 ask first, 1 off")).toBeVisible();
+		await waitFor(() =>
+			expect(within(github).getByText("Custom: 2 allowed, 1 ask first, 1 off")).toBeVisible(),
+		);
 		await expect(within(github).queryByRole("button", { name: /all tools/ })).toBeNull();
 	},
 });
@@ -382,9 +384,9 @@ export const BotsOwnConnectors = meta.story({
 			"Sends data to https://billing.example.com/v1",
 		);
 		billing.focus();
-		await expect(
-			await screen.findByText("Let Growth Desk use Billing API in Revenue"),
-		).toBeVisible();
+		await waitFor(async () =>
+			expect(await screen.findByText("Let Growth Desk use Billing API in Revenue")).toBeVisible(),
+		);
 		await userEvent.click(billing);
 		await expect(
 			await canvas.findByRole("switch", { name: "Growth Desk's Billing API", checked: true }),
@@ -515,7 +517,9 @@ export const BotsOwnConnectorReloadFailed = meta.story({
 		await expect(
 			canvas.getByRole("switch", { name: "Growth Desk's Billing API" }),
 		).toHaveAccessibleDescription(addressChangedRefusal);
-		await expect(canvas.getByRole("switch", { name: "Growth Desk's Notion" })).toBeVisible();
+		await waitFor(() =>
+			expect(canvas.getByRole("switch", { name: "Growth Desk's Notion" })).toBeVisible(),
+		);
 		await expect(canvas.queryByRole("alert")).toBeNull();
 	},
 });

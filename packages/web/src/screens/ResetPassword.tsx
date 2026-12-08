@@ -72,7 +72,7 @@ export function ForgotPassword({
 					</FormRow>
 				</div>
 
-				{error !== undefined && <Alert>{error}</Alert>}
+				{error !== undefined && <Alert variant="destructive">{error}</Alert>}
 
 				<Button type="submit" size="lg" disabled={busy} className="w-full">
 					Send reset link
@@ -152,7 +152,7 @@ export function ResetPassword({
 					</FormRow>
 				</div>
 
-				{error !== undefined && <Alert>{error}</Alert>}
+				{error !== undefined && <Alert variant="destructive">{error}</Alert>}
 
 				<Button type="submit" size="lg" disabled={busy} className="w-full">
 					Change password

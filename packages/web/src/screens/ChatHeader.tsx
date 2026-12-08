@@ -11,9 +11,8 @@ import { useSidebarHiddenBesideChat } from "@/lib/sidebar-hidden.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { BotCrumb, CrumbSeparator } from "@/shell/BotCrumb.tsx";
 import { StageBack, type StageParent } from "@/shell/Stage.tsx";
-import { MemberAvatar } from "@/ui/avatar.tsx";
 import { BACK_BUTTON, BackChevron, isPlainClick, useLeave } from "@/ui/back-button.tsx";
-import { Dialog } from "@/ui/dialog.tsx";
+import { Drawer } from "@/ui/drawer.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -21,6 +20,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
+import { MemberAvatar } from "@/ui/member-avatar.tsx";
 import { MoreMenu } from "@/ui/more-menu.tsx";
 import { SpacedText } from "@/ui/spaced-text.tsx";
 import { CHAT_HEADER_CONTAINER, ChatComputer } from "./ComputerButton.tsx";
@@ -191,7 +191,7 @@ export function ChatHeader({
 			)}
 			{details && <DetailsButton {...details} cards />}
 			{trailing}
-			<Dialog open={computerOpen} onOpenChange={setComputerOpen}>
+			<Drawer open={computerOpen} onOpenChange={setComputerOpen}>
 				<ComputerSheet
 					bot={bot}
 					chatId={chatId}
@@ -201,7 +201,7 @@ export function ChatHeader({
 						onOpenDesktop();
 					}}
 				/>
-			</Dialog>
+			</Drawer>
 		</HeaderBar>
 	);
 }

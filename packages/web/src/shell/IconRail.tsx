@@ -15,7 +15,7 @@ import {
 	type ProjectWithAttention,
 } from "@/shell/SidebarProject.tsx";
 import { AttentionDot } from "@/ui/attention-dot.tsx";
-import { Tooltip } from "@/ui/tooltip.tsx";
+import { Tip } from "@/ui/tip.tsx";
 
 /**
  * The workspace's sidebar narrowed to icons, down the far left while a bot or
@@ -219,7 +219,7 @@ function RailItem({
 		},
 	});
 	return (
-		<Tooltip
+		<Tip
 			label={
 				<>
 					{label}
@@ -229,6 +229,6 @@ function RailItem({
 			side="right"
 		>
 			{link}
-		</Tooltip>
+		</Tip>
 	);
 }

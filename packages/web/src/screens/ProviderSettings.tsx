@@ -74,6 +74,7 @@ import {
 import { EmptyState } from "@/ui/empty-state.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { Input } from "@/ui/input.tsx";
+import { Label } from "@/ui/label.tsx";
 import { LetterTile } from "@/ui/letter-tile.tsx";
 import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
 import { noMatchesLabel, SearchField } from "@/ui/search-field.tsx";
@@ -90,8 +91,8 @@ import {
 } from "@/ui/settings-page.tsx";
 import { SpacedText } from "@/ui/spaced-text.tsx";
 import { Switch } from "@/ui/switch.tsx";
+import { Tip } from "@/ui/tip.tsx";
 import { TitleTag } from "@/ui/title-tag.tsx";
-import { Tooltip } from "@/ui/tooltip.tsx";
 import { ModelChoiceList } from "./ModelChoiceList.tsx";
 import { ProviderSignInRow } from "./ProviderSignIn.tsx";
 import { ProviderFieldRow, savedKeyMask, valueText } from "./provider-field-row.tsx";
@@ -203,11 +204,7 @@ function NamedBotFaces({
 /** "N others", naming them on hover or keyboard focus. */
 function OtherBots({ bots }: { bots: readonly Bot[] }) {
 	return (
-		<Tooltip
-			label={<OtherBotsList bots={bots} />}
-			side="top"
-			onOpenChange={nameOnKeyboardFocusOnly}
-		>
+		<Tip label={<OtherBotsList bots={bots} />} side="top" onOpenChange={nameOnKeyboardFocusOnly}>
 			<span
 				// biome-ignore lint/a11y/noNoninteractiveTabindex: its names show only on hover or focus, so it must be reachable from the keyboard.
 				tabIndex={0}
@@ -216,7 +213,7 @@ function OtherBots({ bots }: { bots: readonly Bot[] }) {
 				{formatCount(bots.length, "other", "others")}
 				<span className="sr-only">: {LIST.format(bots.map((bot) => bot.name))}</span>
 			</span>
-		</Tooltip>
+		</Tip>
 	);
 }
 
@@ -263,7 +260,7 @@ function OtherBotsList({ bots }: { bots: readonly Bot[] }) {
 /** A dialog opened by pointer focuses its first trigger; only keyboard focus should open its tooltip. */
 function nameOnKeyboardFocusOnly(
 	open: boolean,
-	details: Parameters<NonNullable<ComponentProps<typeof Tooltip>["onOpenChange"]>>[1],
+	details: Parameters<NonNullable<ComponentProps<typeof Tip>["onOpenChange"]>>[1],
 ) {
 	if (
 		open &&
@@ -278,7 +275,7 @@ function nameOnKeyboardFocusOnly(
 function NamedBotFace({ bot, size }: { bot: Bot; size: number }) {
 	const face = useRef<LivelyFace>(null);
 	return (
-		<Tooltip label={bot.name} side="top" onOpenChange={nameOnKeyboardFocusOnly}>
+		<Tip label={bot.name} side="top" onOpenChange={nameOnKeyboardFocusOnly}>
 			<span
 				role="img"
 				aria-label={bot.name}
@@ -290,7 +287,7 @@ function NamedBotFace({ bot, size }: { bot: Bot; size: number }) {
 			>
 				<TurnTakingAvatar bot={bot} size={size} faceRef={face} />
 			</span>
-		</Tooltip>
+		</Tip>
 	);
 }
 
@@ -602,9 +599,10 @@ function ProviderAccessGroup({ provider, local }: { provider: ModelProvider; loc
 							}
 						>
 							{API_FORMATS.map((option) => (
-								<RadioGroupItem key={option.value} value={option.value}>
+								<Label key={option.value}>
+									<RadioGroupItem value={option.value} />
 									{option.label}
-								</RadioGroupItem>
+								</Label>
 							))}
 						</RadioGroup>
 					}
@@ -1018,7 +1016,9 @@ function MoveBotsOffProviderDialog({
 				</DialogDescription>
 				{warning && <DialogDescription>{warning}</DialogDescription>}
 				{candidates.length === 0 ? (
-					<Alert>Turn on a model at another provider first, so there's one to move to.</Alert>
+					<Alert variant="destructive">
+						Turn on a model at another provider first, so there's one to move to.
+					</Alert>
 				) : (
 					<SettingsGroup>
 						{stranded.map(({ model, bots }) => {
@@ -1050,7 +1050,7 @@ function MoveBotsOffProviderDialog({
 						)}
 					</SettingsGroup>
 				)}
-				{error !== undefined && <Alert>{failureMessage(error)}</Alert>}
+				{error !== undefined && <Alert variant="destructive">{failureMessage(error)}</Alert>}
 			</DialogFormBody>
 			<DialogFormFooter
 				action={held ? `Move and ${verb}` : `Move bots and ${verb}`}
@@ -1162,14 +1162,14 @@ function CapabilityIcons({ model }: { model: ProviderModel }) {
 				.map((entry) => {
 					const Icon = capabilityIcons[entry.key];
 					return (
-						<Tooltip key={entry.key} label={entry.name}>
+						<Tip key={entry.key} label={entry.name}>
 							<Icon
 								role="img"
 								aria-label={entry.name}
 								className="size-3.5 shrink-0"
 								strokeWidth={2}
 							/>
-						</Tooltip>
+						</Tip>
 					);
 				})}
 		</>
@@ -1417,7 +1417,7 @@ function MoveBotsDialog({
 				</DialogDescription>
 				{hasBots && <NamedBotFaces bots={bots} label={`Bots on ${name}`} />}
 				{candidates.length === 0 ? (
-					<Alert>
+					<Alert variant="destructive">
 						{name} is the only model turned on. Turn on another first, so there's one to move to.
 					</Alert>
 				) : (
@@ -1453,7 +1453,7 @@ function MoveBotsDialog({
 					</>
 				)}
 				{actions.switchOffModel.error && (
-					<Alert>{failureMessage(actions.switchOffModel.error)}</Alert>
+					<Alert variant="destructive">{failureMessage(actions.switchOffModel.error)}</Alert>
 				)}
 			</DialogFormBody>
 			<DialogFormFooter
@@ -1591,7 +1591,9 @@ function CapabilitiesDialog({
 						})}
 					</SettingsGroup>
 				)}
-				{actions.updateModel.error && <Alert>{failureMessage(actions.updateModel.error)}</Alert>}
+				{actions.updateModel.error && (
+					<Alert variant="destructive">{failureMessage(actions.updateModel.error)}</Alert>
+				)}
 			</DialogFormBody>
 			<DialogFormFooter
 				action="Save"

@@ -30,10 +30,11 @@ import { useWorkspace } from "@/lib/workspace.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { Alert } from "@/ui/alert.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
+import { Label } from "@/ui/label.tsx";
 import { LetterTile } from "@/ui/letter-tile.tsx";
 import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
 import { SETTINGS_CARD, SettingsGroup, SettingsPage } from "@/ui/settings-page.tsx";
-import { Tooltip } from "@/ui/tooltip.tsx";
+import { Tip } from "@/ui/tip.tsx";
 import { ProviderTile } from "./ProviderSettings.tsx";
 
 /**
@@ -59,7 +60,7 @@ export function UsageSettings({
 	return (
 		<SettingsPage title="Usage" description="What bots have cost so far this month.">
 			{usage.error ? (
-				<Alert>{failureMessage(usage.error)}</Alert>
+				<Alert variant="destructive">{failureMessage(usage.error)}</Alert>
 			) : usage.data && timeZone ? (
 				<>
 					<UsageSummary
@@ -189,7 +190,7 @@ function DailySpend({ days, today }: { days: readonly UsageDay[]; today: string 
 						<span className="h-0.5 w-full rounded bg-chip" />
 					</span>
 				) : (
-					<Tooltip
+					<Tip
 						key={day.date}
 						side="top"
 						delay={0}
@@ -228,7 +229,7 @@ function DailySpend({ days, today }: { days: readonly UsageDay[]; today: string 
 								/>
 							</span>
 						</button>
-					</Tooltip>
+					</Tip>
 				),
 			)}
 		</div>
@@ -269,11 +270,17 @@ function Breakdown({ usage, stale }: { usage: WorkspaceUsage; stale: boolean }) 
 		<SettingsGroup
 			label="Breakdown"
 			action={
-				<RadioGroup aria-label="Break the month down by" value={view} onValueChange={setView}>
+				<RadioGroup
+					aria-label="Break the month down by"
+					value={view}
+					onValueChange={setView}
+					className="flex w-auto gap-4"
+				>
 					{breakdownViews.map((option) => (
-						<RadioGroupItem key={option.value} value={option.value}>
+						<Label key={option.value}>
+							<RadioGroupItem value={option.value} />
 							{option.label}
-						</RadioGroupItem>
+						</Label>
 					))}
 				</RadioGroup>
 			}

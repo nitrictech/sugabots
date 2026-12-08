@@ -73,7 +73,7 @@ import { FileRow } from "@/ui/file-row.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { IconTile } from "@/ui/icon-tile.tsx";
 import { SectionLabel } from "@/ui/section-label.tsx";
-import { Tooltip } from "@/ui/tooltip.tsx";
+import { Tip } from "@/ui/tip.tsx";
 import { useFileEditorPanes } from "./FileEditorPanes.tsx";
 import { type ExportOption, FileExport, fileActionClass } from "./FileExport.tsx";
 import { FileNameInput } from "./FileNameInput.tsx";
@@ -270,7 +270,7 @@ function FileTitle({
 		);
 	} else if (onRename) {
 		name = (
-			<Tooltip label="Rename file" closeOnClick>
+			<Tip label="Rename file" closeOnClick>
 				<button
 					ref={nameButton}
 					type="button"
@@ -280,7 +280,7 @@ function FileTitle({
 				>
 					{title}
 				</button>
-			</Tooltip>
+			</Tip>
 		);
 	}
 	if (!onRename && !onDelete) return name;
@@ -288,14 +288,14 @@ function FileTitle({
 		<span className="flex min-w-0 items-center">
 			{name}
 			<DropdownMenu>
-				<Tooltip label="File actions" closeOnClick>
+				<Tip label="File actions" closeOnClick>
 					<DropdownMenuTrigger
 						aria-label="File actions"
 						className="focus-ring grid size-7 shrink-0 place-items-center rounded-sm text-muted-foreground hover:bg-hover hover:text-foreground data-popup-open:bg-chip max-md:size-11"
 					>
 						<ChevronDown aria-hidden size={14} />
 					</DropdownMenuTrigger>
-				</Tooltip>
+				</Tip>
 				<DropdownMenuContent
 					aria-label="File actions"
 					finalFocus={editing !== undefined ? input : undefined}
@@ -1091,7 +1091,7 @@ function VersionHistory({
 	const isCurrent = shown.number === file.version;
 	return (
 		<DropdownMenu>
-			<Tooltip label="Version history" closeOnClick>
+			<Tip label="Version history" closeOnClick>
 				<DropdownMenuTrigger
 					aria-label={
 						isCurrent
@@ -1108,7 +1108,7 @@ function VersionHistory({
 						</span>
 					)}
 				</DropdownMenuTrigger>
-			</Tooltip>
+			</Tip>
 			<DropdownMenuContent
 				align="end"
 				aria-label="Version history"

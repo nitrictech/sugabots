@@ -45,7 +45,7 @@ export function LeavingDialog({
 }) {
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent sheetOnPhone>
+			<DialogContent>
 				<div className="flex flex-col gap-1.5">
 					<DialogTitle>{wording.title}</DialogTitle>
 					<DialogDescription>{wording.description}</DialogDescription>

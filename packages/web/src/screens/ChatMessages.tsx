@@ -27,11 +27,11 @@ import { type MarkedConnector, useMarkedConnectors } from "@/lib/connectors.ts";
 import { formatClockTime, formatDay, formatFullTimestamp } from "@/lib/list-time.ts";
 import { BROWSER_TOOL_PREFIX, splitToolKey } from "@/lib/tool-names.ts";
 import { BotAvatar, WatchingAvatar } from "@/shell/Bot.tsx";
-import { MemberAvatar } from "@/ui/avatar.tsx";
 import { CopyIconButton } from "@/ui/copy-icon-button.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { LabelledRule } from "@/ui/labelled-rule.tsx";
-import { Tooltip } from "@/ui/tooltip.tsx";
+import { MemberAvatar } from "@/ui/member-avatar.tsx";
+import { Tip } from "@/ui/tip.tsx";
 import {
 	type AnsweringFace,
 	isTyping,
@@ -998,11 +998,11 @@ function nameColorIn(chatId: string, memberId: string): QuoteTone {
 
 function MessageTime({ createdAt }: { createdAt: string }) {
 	return (
-		<Tooltip label={formatFullTimestamp(createdAt)} side="top">
+		<Tip label={formatFullTimestamp(createdAt)} side="top">
 			<time dateTime={createdAt} className="whitespace-nowrap hover:underline">
 				{formatClockTime(new Date(createdAt))}
 			</time>
-		</Tooltip>
+		</Tip>
 	);
 }
 

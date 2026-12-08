@@ -21,7 +21,6 @@ import {
 import { matchesMedia, REDUCED_MOTION } from "@/lib/media.ts";
 import { listNames } from "@/lib/name-list.ts";
 import { IconButton } from "@/ui/icon-button.tsx";
-import { POPOVER_SURFACE } from "@/ui/popover.tsx";
 import { chooseQuoteTone } from "./ChatMessages.tsx";
 import { type ChatLogPosition, type MessagePlace, useMessagePlaces } from "./chat-log-position.ts";
 
@@ -342,8 +341,7 @@ function MarkPreview({ mark, top }: { mark: Mark; top: string }) {
 		<div
 			aria-hidden
 			className={cn(
-				POPOVER_SURFACE,
-				"pointer-events-none absolute left-8 flex w-80 -translate-y-1/2 flex-col gap-1 p-3 text-sm",
+				"pointer-events-none absolute left-8 flex w-80 -translate-y-1/2 flex-col gap-1 rounded-lg bg-popover p-3 text-popover-foreground text-sm shadow-md ring-1 ring-foreground/10",
 			)}
 			style={{ top }}
 		>

@@ -45,13 +45,12 @@ import {
 	DropdownMenuContent,
 	DropdownMenuItem,
 	DropdownMenuTrigger,
-	MENU_GROUP_LABEL,
 } from "@/ui/dropdown-menu.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { NativeSelect, NativeSelectOption } from "@/ui/native-select.tsx";
 import { SectionLabel } from "@/ui/section-label.tsx";
 import { Textarea } from "@/ui/textarea.tsx";
-import { Tooltip } from "@/ui/tooltip.tsx";
+import { Tip } from "@/ui/tip.tsx";
 import { EditSubmissionStatus } from "./EditSubmissionStatus.tsx";
 import { useEditSubmissions } from "./edit-submissions.ts";
 import type { AskedBot } from "./file-chat.ts";
@@ -479,7 +478,7 @@ function SelectionMenu({
 				<>
 					{editWith && (
 						<>
-							<Tooltip side="top" label={`Ask ${editWith.bot.name}`}>
+							<Tip side="top" label={`Ask ${editWith.bot.name}`}>
 								<button
 									type="button"
 									onClick={editWith.onStart}
@@ -488,7 +487,7 @@ function SelectionMenu({
 									<BotAvatar {...editWith.bot} size={14} />
 									Edit with bot
 								</button>
-							</Tooltip>
+							</Tip>
 							<MenuDivider />
 						</>
 					)}
@@ -540,7 +539,7 @@ function BlockKindPicker({
 	const shown = BLOCK_KINDS.find(({ kind }) => kind === current) ?? BLOCK_KINDS[0];
 	return (
 		<DropdownMenu onOpenChange={onOpenChange}>
-			<Tooltip side="top" label="Text style">
+			<Tip side="top" label="Text style">
 				<DropdownMenuTrigger
 					aria-label={`Text style, now ${shown.label}`}
 					className="focus-ring flex h-6 items-center gap-1.5 rounded-md pr-1 pl-1.5 text-foreground text-xs transition-colors hover:bg-hover data-popup-open:bg-hover"
@@ -549,9 +548,9 @@ function BlockKindPicker({
 					{shown.label}
 					<ChevronDown aria-hidden size={12} className="text-subtle-foreground" />
 				</DropdownMenuTrigger>
-			</Tooltip>
+			</Tip>
 			<DropdownMenuContent align="start" className="min-w-56">
-				<SectionLabel render={<p />} className={MENU_GROUP_LABEL}>
+				<SectionLabel render={<p />} className="px-2.5 pt-2 pb-1">
 					Turn into
 				</SectionLabel>
 				{BLOCK_KINDS.map(({ kind, label, Icon, typed }) => (

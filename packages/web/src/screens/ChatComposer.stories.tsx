@@ -146,7 +146,9 @@ export const SelectMention = meta.story({
 	play: async ({ canvas, userEvent, args }) => {
 		const input = canvas.getByRole("textbox", { name: "Message Growth Desk" });
 		await userEvent.type(input, "Ask @");
-		await expect(canvas.getByRole("listbox", { name: "Who to mention" })).toBeVisible();
+		await waitFor(() =>
+			expect(canvas.getByRole("listbox", { name: "Who to mention" })).toBeVisible(),
+		);
 		// The three members and bots, then @here and @channel.
 		await expect(canvas.getAllByRole("option")).toHaveLength(5);
 		await userEvent.type(input, "ri");
@@ -159,7 +161,7 @@ export const SelectMention = meta.story({
 		await userEvent.keyboard("{Enter}");
 		await expect(args.onValueChange).toHaveBeenLastCalledWith("Ask @sam-rivera ");
 		// The chosen member shows in the draft as a chip of their name.
-		await expect(within(input).getByText("@sam-rivera")).toBeVisible();
+		await waitFor(() => expect(within(input).getByText("@sam-rivera")).toBeVisible());
 		await expect(canvas.queryByRole("listbox")).not.toBeInTheDocument();
 		await expect(args.onSubmit).not.toHaveBeenCalled();
 		// A name is matched as it is written, spaces and all.
@@ -180,7 +182,9 @@ export const SelectGroupMention = meta.story({
 		await userEvent.type(input, "Heads up @cha");
 		await expect(canvas.getAllByRole("option")).toHaveLength(1);
 		// Sam is everyone else in the project.
-		await expect(canvas.getByRole("option", { name: /Notifies 1 member/ })).toBeVisible();
+		await waitFor(() =>
+			expect(canvas.getByRole("option", { name: /Notifies 1 member/ })).toBeVisible(),
+		);
 		await userEvent.keyboard("{Enter}");
 		await expect(args.onValueChange).toHaveBeenLastCalledWith("Heads up @channel ");
 		await expect(within(input).getByText("@channel")).toHaveAttribute("data-mention", "@channel");
@@ -206,7 +210,7 @@ export const DismissMention = meta.story({
 	play: async ({ canvas, userEvent }) => {
 		const input = canvas.getByRole("textbox", { name: "Message Growth Desk" });
 		await userEvent.type(input, "@sam");
-		await expect(canvas.getByRole("listbox")).toBeVisible();
+		await waitFor(() => expect(canvas.getByRole("listbox")).toBeVisible());
 		await userEvent.keyboard("{Escape}");
 		await expect(canvas.queryByRole("listbox")).not.toBeInTheDocument();
 		await expect(input.textContent).toBe("@sam");
@@ -228,13 +232,13 @@ export const EditMention = meta.story({
 	play: async ({ args, canvas, userEvent }) => {
 		const input = canvas.getByRole("textbox", { name: "Message Growth Desk" });
 		await userEvent.type(input, "@sam");
-		await expect(canvas.getByRole("listbox")).toBeVisible();
+		await waitFor(() => expect(canvas.getByRole("listbox")).toBeVisible());
 		await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
 		await expect(args.onValueChange).toHaveBeenLastCalledWith("@sam\n");
 
 		await userEvent.clear(input);
 		await userEvent.type(input, "@sam-rivera hello");
-		await expect(within(input).getByText("@sam-rivera")).toBeVisible();
+		await waitFor(() => expect(within(input).getByText("@sam-rivera")).toBeVisible());
 		await expect(args.onValueChange).toHaveBeenLastCalledWith("@sam-rivera hello");
 		await userEvent.keyboard("{Backspace>7/}");
 		await expect(within(input).queryByText("@sam-rivera")).not.toBeInTheDocument();
@@ -312,7 +316,7 @@ export const WhileABotReplies = meta.story({
 		await expect(args.interrupt?.onInterrupt).toHaveBeenCalled();
 		await userEvent.type(canvas.getByRole("textbox"), "Check the tests too");
 		await expect(canvas.queryByRole("button", { name: "Interrupt reply" })).toBeNull();
-		await expect(canvas.getByRole("button", { name: "Send message" })).toBeVisible();
+		await waitFor(() => expect(canvas.getByRole("button", { name: "Send message" })).toBeVisible());
 	},
 });
 
@@ -339,7 +343,7 @@ export const TextAgainstAChip = meta.story({
 	play: async ({ args, canvas, userEvent }) => {
 		const input = canvas.getByRole("textbox", { name: "Message Growth Desk" });
 		await userEvent.type(input, "@issue-triager we can start");
-		await expect(within(input).getByText("Issue Triager")).toBeVisible();
+		await waitFor(() => expect(within(input).getByText("Issue Triager")).toBeVisible());
 		// To just after the space that follows the chip, which goes.
 		await userEvent.keyboard("{ArrowLeft>12/}{Backspace}");
 		await expect(input.textContent).toBe("@Issue Triagerwe can start");
@@ -352,7 +356,7 @@ export const MentionChip = meta.story({
 	args: { value: "@issue-triager can you check the quote?" },
 	play: async ({ canvas }) => {
 		const input = canvas.getByRole("textbox", { name: "Message Growth Desk" });
-		await expect(within(input).getByText("Issue Triager")).toBeVisible();
+		await waitFor(() => expect(within(input).getByText("Issue Triager")).toBeVisible());
 		await expect(input.textContent).toBe("@Issue Triager can you check the quote?");
 	},
 });
@@ -396,9 +400,11 @@ export const MentionCardsInTheDraft = meta.story({
 		const input = canvas.getByRole("textbox", { name: "Message Growth Desk" });
 		await userEvent.click(within(input).getByRole("button", { name: /Issue Triager/ }));
 		const botCard = await page.findByRole("dialog", { name: /Issue Triager/ });
-		await expect(
-			await within(botCard).findByText("Sorts new issues by area and urgency."),
-		).toBeVisible();
+		await waitFor(async () =>
+			expect(
+				await within(botCard).findByText("Sorts new issues by area and urgency."),
+			).toBeVisible(),
+		);
 		await userEvent.keyboard("{Escape}");
 		await waitFor(() => expect(page.queryByRole("dialog")).toBeNull());
 
@@ -473,7 +479,7 @@ export const ReplyingTo = meta.story({
 		},
 	},
 	play: async ({ args, canvas, userEvent }) => {
-		await expect(canvas.getByText("Issue Triager")).toBeVisible();
+		await waitFor(() => expect(canvas.getByText("Issue Triager")).toBeVisible());
 		await userEvent.click(canvas.getByRole("button", { name: /^Stop replying to / }));
 		await expect(args.replyingTo?.onCancel).toHaveBeenCalledTimes(1);
 		await userEvent.click(canvas.getByRole("textbox", { name: "Message Growth Desk" }));
@@ -605,7 +611,7 @@ export const FailedBlocksSend = meta.story({
 	play: async ({ args, canvas, userEvent }) => {
 		await expect(canvas.getByRole("button", { name: "Send message" })).toBeDisabled();
 		await expect(canvas.getByText("Remove or retry the file that failed")).toBeInTheDocument();
-		await expect(canvas.getByText(/The upload didn't finish/)).toBeVisible();
+		await waitFor(() => expect(canvas.getByText(/The upload didn't finish/)).toBeVisible());
 		const retry = canvas.getByRole("button", { name: "Retry q3-board-pack-v2.pdf" });
 		await expect(retry).toHaveAccessibleDescription(
 			"q3-board-pack-v2.pdf: The upload didn't finish. Check your connection and retry.",
@@ -622,7 +628,9 @@ export const FailedBlocksSend = meta.story({
 export const RefusedFile = meta.story({
 	args: { attachments: withFiles([acmeRequest, installerRefused]) },
 	play: async ({ canvas }) => {
-		await expect(canvas.getByText(/This kind of file can't be attached/)).toBeVisible();
+		await waitFor(() =>
+			expect(canvas.getByText(/This kind of file can't be attached/)).toBeVisible(),
+		);
 		await expect(canvas.getByText("Remove the file that failed")).toBeInTheDocument();
 		await expect(
 			canvas.queryByRole("button", { name: "Retry setup-helper.exe" }),

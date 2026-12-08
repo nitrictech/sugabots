@@ -1,18 +1,16 @@
 import { ClipboardPaste, ClipboardType, Copy, RotateCcw, Scissors, Trash2 } from "lucide-react";
 import { expect, fn, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
-import { Button } from "./button.tsx";
+import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/ui/context-menu.tsx";
 import {
-	ContextMenu,
-	ContextMenuContent,
-	ContextMenuTrigger,
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
 	DropdownMenuSeparator,
 	DropdownMenuShortcut,
 	DropdownMenuTrigger,
-} from "./dropdown-menu.tsx";
+} from "@/ui/dropdown-menu.tsx";
+import { Button } from "./button.tsx";
 
 const meta = preview.meta({
 	title: "Controls/DropdownMenu",
@@ -62,7 +60,7 @@ export const CompactContextMenu = meta.story({
 			<ContextMenuTrigger className="grid h-40 w-80 place-items-center rounded-lg border border-border-dashed text-muted-foreground text-sm">
 				Right-click here
 			</ContextMenuTrigger>
-			<ContextMenuContent density="compact" className="min-w-48 max-w-80">
+			<ContextMenuContent className="min-w-48 max-w-80">
 				<DropdownMenuItem>
 					<Scissors aria-hidden />
 					Cut

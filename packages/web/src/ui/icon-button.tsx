@@ -2,7 +2,7 @@ import { useRender } from "@base-ui/react/use-render";
 import { cn } from "cn";
 import type { ComponentProps, ReactNode } from "react";
 import { buttonVariants } from "@/ui/button.tsx";
-import { Tooltip } from "@/ui/tooltip.tsx";
+import { Tip } from "@/ui/tip.tsx";
 
 export interface IconButtonProps extends Omit<ComponentProps<"button">, "children"> {
 	/** Names the button for assistive technology, and is the tooltip text. */
@@ -52,8 +52,8 @@ export function IconButton({
 		},
 	});
 	return (
-		<Tooltip label={label} side={side} disableHoverablePopup={!tooltipHoverable}>
+		<Tip label={label} side={side} disableHoverablePopup={!tooltipHoverable}>
 			{button}
-		</Tooltip>
+		</Tip>
 	);
 }

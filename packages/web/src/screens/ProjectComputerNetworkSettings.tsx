@@ -21,7 +21,7 @@ export function ProjectComputerNetworkSettings({ owner }: { owner: ResourceOwner
 	const { network, addHost, removeHost } = useProjectComputerNetwork(resourceProjectId(owner));
 	const [showingWorkspace, setShowingWorkspace] = useState(false);
 	if (network.isPending) return null;
-	if (network.isError) return <Alert>{failureMessage(network.error)}</Alert>;
+	if (network.isError) return <Alert variant="destructive">{failureMessage(network.error)}</Alert>;
 
 	const { mode, blocking, workspaceHosts, addedHosts } = network.data;
 	if (mode === "open") {
@@ -78,7 +78,7 @@ export function ProjectComputerNetworkSettings({ owner }: { owner: ResourceOwner
 					onClick={() => setShowingWorkspace((showing) => !showing)}
 				/>
 			</SettingsGroup>
-			{error && <Alert>{failureMessage(error)}</Alert>}
+			{error && <Alert variant="destructive">{failureMessage(error)}</Alert>}
 		</>
 	);
 }

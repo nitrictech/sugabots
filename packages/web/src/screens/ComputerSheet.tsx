@@ -2,7 +2,6 @@ import type { Bot } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Monitor } from "lucide-react";
-import { type PointerEvent, useRef, useState } from "react";
 import { useUpdateBot } from "@/lib/bots.ts";
 import { useComputerGap } from "@/lib/computer-providers.ts";
 import { failureMessage } from "@/lib/failure.ts";
@@ -10,7 +9,7 @@ import { settingsSectionLink } from "@/lib/links.ts";
 import { useWorkspacePermissions } from "@/lib/workspace.ts";
 import { Alert } from "@/ui/alert.tsx";
 import { Button, buttonVariants } from "@/ui/button.tsx";
-import { DialogContent, DialogTitle, SheetHandle } from "@/ui/dialog.tsx";
+import { DrawerContent, DrawerTitle } from "@/ui/drawer.tsx";
 import { EmptyState } from "@/ui/empty-state.tsx";
 import { DesktopScreen } from "./DesktopViewer.tsx";
 
@@ -33,7 +32,6 @@ export function ComputerSheet({
 	/** Closes the sheet, when it is pulled down. */
 	onDismiss: () => void;
 }) {
-	const drag = useDragToDismiss(onDismiss);
 	const missing = useComputerGap({ bot });
 	const may = useWorkspacePermissions();
 	const update = useUpdateBot(bot.id);
@@ -42,21 +40,8 @@ export function ComputerSheet({
 	const title = `${bot.name}'s computer`;
 
 	return (
-		<DialogContent
-			sheetOnPhone
-			showCloseButton={false}
-			className={cn("gap-4 pt-0", !drag.dragging && "transition-transform duration-200")}
-			style={{ transform: drag.offset > 0 ? `translateY(${drag.offset}px)` : undefined }}
-		>
-			{/* Pulled down past a little way, it goes; let go short of that, it springs back. */}
-			<div
-				aria-hidden
-				{...drag.handlers}
-				className="-mx-4 flex h-6 cursor-grab touch-none justify-center pt-2 active:cursor-grabbing"
-			>
-				<SheetHandle />
-			</div>
-			<DialogTitle className="sr-only">{title}</DialogTitle>
+		<DrawerContent>
+			<DrawerTitle className="sr-only">{title}</DrawerTitle>
 			{missing === null ? (
 				<div className="flex flex-col gap-3">
 					<button
@@ -86,7 +71,9 @@ export function ComputerSheet({
 								>
 									Turn on computer
 								</Button>
-								{update.error && <Alert>{failureMessage(update.error)}</Alert>}
+								{update.error && (
+									<Alert variant="destructive">{failureMessage(update.error)}</Alert>
+								)}
 							</>
 						)
 					}
@@ -118,39 +105,6 @@ export function ComputerSheet({
 						: "Ask a workspace admin to set them up."}
 				</EmptyState>
 			) : null}
-		</DialogContent>
+		</DrawerContent>
 	);
-}
-
-/** How far down, in pixels, a sheet is pulled before letting go closes it. */
-const DISMISS_DISTANCE_PX = 80;
-
-/**
- * Pulling a sheet down by its handle: how far it is pulled, for it to follow
- * the finger, and `onDismiss` once it is let go far enough down.
- */
-function useDragToDismiss(onDismiss: () => void) {
-	const start = useRef<number | null>(null);
-	const [offset, setOffset] = useState(0);
-	const end = () => {
-		if (start.current === null) return;
-		start.current = null;
-		if (offset > DISMISS_DISTANCE_PX) onDismiss();
-		setOffset(0);
-	};
-	return {
-		offset,
-		dragging: start.current !== null,
-		handlers: {
-			onPointerDown: (event: PointerEvent) => {
-				start.current = event.clientY;
-				event.currentTarget.setPointerCapture(event.pointerId);
-			},
-			onPointerMove: (event: PointerEvent) => {
-				if (start.current !== null) setOffset(Math.max(0, event.clientY - start.current));
-			},
-			onPointerUp: end,
-			onPointerCancel: end,
-		},
-	};
 }

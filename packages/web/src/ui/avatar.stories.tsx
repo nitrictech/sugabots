@@ -1,6 +1,6 @@
 import { expect } from "storybook/test";
 import preview from "#storybook/preview";
-import { MemberAvatar } from "./avatar.tsx";
+import { MemberAvatar } from "@/ui/member-avatar.tsx";
 
 /** A photo drawn inline, so the story needs nothing from the network. */
 const PHOTO = `data:image/svg+xml;utf8,${encodeURIComponent(

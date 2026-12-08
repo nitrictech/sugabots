@@ -79,7 +79,7 @@ export function GitHubConnectStep({
 						/>
 					</SettingsControlRow>
 				</SettingsGroup>
-				{make.error && <Alert>{failureMessage(make.error)}</Alert>}
+				{make.error && <Alert variant="destructive">{failureMessage(make.error)}</Alert>}
 			</DialogFormBody>
 			<DialogFormFooter
 				onCancel={done}
@@ -117,7 +117,8 @@ export function GitHubRepositoriesGroup({
 	);
 	const [choosing, setChoosing] = useState(false);
 	if (repositories.isPending) return null;
-	if (repositories.isError) return <Alert>{failureMessage(repositories.error)}</Alert>;
+	if (repositories.isError)
+		return <Alert variant="destructive">{failureMessage(repositories.error)}</Alert>;
 	const { account, repositories: listed } = repositories.data;
 	if (!account) return null;
 	return (
@@ -163,7 +164,9 @@ export function GitHubRepositoriesGroup({
 				))}
 				{canManage && <SettingsAddRow label="Add repository" onClick={() => setChoosing(true)} />}
 			</SettingsGroup>
-			{(add.error ?? remove.error) && <Alert>{failureMessage(add.error ?? remove.error)}</Alert>}
+			{(add.error ?? remove.error) && (
+				<Alert variant="destructive">{failureMessage(add.error ?? remove.error)}</Alert>
+			)}
 			<Dialog open={choosing} onOpenChange={setChoosing}>
 				{choosing && (
 					<AddRepositoryDialog
@@ -228,8 +231,8 @@ function AddRepositoryDialog({
 				<DialogFormHeader title={`Add from ${account}`} />
 				<DialogFormBody>
 					<SearchField label="Search repositories" value={query} onChange={setQuery} />
-					{error !== undefined && <Alert>{failureMessage(error)}</Alert>}
-					{reached.error && <Alert>{failureMessage(reached.error)}</Alert>}
+					{error !== undefined && <Alert variant="destructive">{failureMessage(error)}</Alert>}
+					{reached.error && <Alert variant="destructive">{failureMessage(reached.error)}</Alert>}
 					<DialogFormScroll height="repos">
 						{shown.length > 0 ? (
 							<SettingsGroup>

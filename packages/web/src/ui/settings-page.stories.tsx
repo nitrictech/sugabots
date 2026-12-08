@@ -2,6 +2,7 @@ import { Repeat } from "lucide-react";
 import { useState } from "react";
 import { expect, fn } from "storybook/test";
 import preview from "#storybook/preview";
+import { Label } from "@/ui/label.tsx";
 import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
 import {
 	PageBackLink,
@@ -19,15 +20,21 @@ import { Switch } from "./switch.tsx";
 function Theme() {
 	const [theme, setTheme] = useState<"dark" | "light" | "system">("dark");
 	return (
-		<RadioGroup aria-label="Theme" value={theme} onValueChange={setTheme}>
+		<RadioGroup
+			aria-label="Theme"
+			value={theme}
+			onValueChange={setTheme}
+			className="flex w-auto gap-4"
+		>
 			{[
 				{ value: "dark", label: "Dark" },
 				{ value: "light", label: "Light" },
 				{ value: "system", label: "System" },
 			].map((option) => (
-				<RadioGroupItem key={option.value} value={option.value}>
+				<Label key={option.value}>
+					<RadioGroupItem value={option.value} />
 					{option.label}
-				</RadioGroupItem>
+				</Label>
 			))}
 		</RadioGroup>
 	);

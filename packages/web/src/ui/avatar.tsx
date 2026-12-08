@@ -1,80 +1,92 @@
-import { sha256 } from "@noble/hashes/sha2.js";
-import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
+"use client";
+
+import { Avatar as AvatarPrimitive } from "@base-ui/react/avatar";
 import { cn } from "cn";
-import { useMemo, useState } from "react";
+import type * as React from "react";
 
-export function MemberAvatar({
-	member: { name, email, image },
-	size = 32,
+function Avatar({
 	className,
-}: {
-	member: { name: string; email: string; image?: string | null };
-	size?: number;
-	className?: string;
+	size = "default",
+	...props
+}: AvatarPrimitive.Root.Props & {
+	size?: "default" | "sm" | "lg";
 }) {
-	const gravatar = useMemo(() => gravatarUrl(email, size), [email, size]);
-
 	return (
-		<span
-			title={name}
+		<AvatarPrimitive.Root
+			data-slot="avatar"
+			data-size={size}
 			className={cn(
-				"relative grid shrink-0 place-items-center overflow-hidden rounded-full bg-member-avatar font-bold text-member-avatar-foreground",
+				"group/avatar relative flex size-8 shrink-0 rounded-full select-none after:absolute after:inset-0 after:rounded-full after:border after:border-border after:mix-blend-darken data-[size=lg]:size-10 data-[size=sm]:size-6 dark:after:mix-blend-lighten",
 				className,
 			)}
-			style={{ width: size, height: size, fontSize: Math.max(9, Math.round(size * 0.34)) }}
-		>
-			{image ? (
-				<img src={image} alt="" className="size-full object-cover" />
-			) : (
-				<>
-					{initials(name)}
-					<Gravatar key={gravatar} url={gravatar} />
-				</>
-			)}
-		</span>
-	);
-}
-
-function Gravatar({ url }: { url: string }) {
-	const [status, setStatus] = useState<"loading" | "loaded" | "missing">("loading");
-	if (status === "missing") return null;
-	return (
-		<img
-			src={url}
-			alt=""
-			hidden={status === "loading"}
-			className="absolute inset-0 size-full object-cover"
-			onLoad={() => setStatus("loaded")}
-			onError={() => setStatus("missing")}
+			{...props}
 		/>
 	);
 }
 
-/** Drawn at twice the displayed size so it stays sharp on high-density screens. */
-const GRAVATAR_PIXEL_RATIO = 2;
-
-/**
- * Avatars up to this many CSS pixels all ask Gravatar for the same image, so a
- * member's image is downloaded once however many sizes the page shows it at.
- */
-const LARGEST_SHARED_GRAVATAR_PX = 64;
-
-/**
- * gravatarUrl returns the address of `email`'s Gravatar image, sharp when shown
- * at `size` CSS pixels. The address is the same for every `size` up to
- * `LARGEST_SHARED_GRAVATAR_PX`. It answers 404 when `email` has no Gravatar,
- * rather than serving a generated placeholder.
- */
-function gravatarUrl(email: string, size: number): string {
-	// Not `crypto.subtle`: browsers leave it undefined on pages served over plain HTTP.
-	const hash = bytesToHex(sha256(utf8ToBytes(email.trim().toLowerCase())));
-	const requestedPx = Math.max(size, LARGEST_SHARED_GRAVATAR_PX) * GRAVATAR_PIXEL_RATIO;
-	return `https://gravatar.com/avatar/${hash}?s=${requestedPx}&d=404`;
+function AvatarImage({ className, ...props }: AvatarPrimitive.Image.Props) {
+	return (
+		<AvatarPrimitive.Image
+			data-slot="avatar-image"
+			className={cn("aspect-square size-full rounded-full object-cover", className)}
+			{...props}
+		/>
+	);
 }
 
-function initials(name: string): string {
-	const parts = name.trim().split(/\s+/).filter(Boolean);
-	const first = parts[0] ?? "?";
-	const last = parts.length > 1 ? (parts[parts.length - 1] ?? "") : "";
-	return (last ? first.slice(0, 1) + last.slice(0, 1) : first.slice(0, 2)).toUpperCase();
+function AvatarFallback({ className, ...props }: AvatarPrimitive.Fallback.Props) {
+	return (
+		<AvatarPrimitive.Fallback
+			data-slot="avatar-fallback"
+			className={cn(
+				"flex size-full items-center justify-center rounded-full bg-muted text-sm text-muted-foreground group-data-[size=sm]/avatar:text-xs",
+				className,
+			)}
+			{...props}
+		/>
+	);
 }
+
+function AvatarBadge({ className, ...props }: React.ComponentProps<"span">) {
+	return (
+		<span
+			data-slot="avatar-badge"
+			className={cn(
+				"absolute right-0 bottom-0 z-10 inline-flex items-center justify-center rounded-full bg-primary text-primary-foreground bg-blend-color ring-2 ring-background select-none",
+				"group-data-[size=sm]/avatar:size-2 group-data-[size=sm]/avatar:[&>svg]:hidden",
+				"group-data-[size=default]/avatar:size-2.5 group-data-[size=default]/avatar:[&>svg]:size-2",
+				"group-data-[size=lg]/avatar:size-3 group-data-[size=lg]/avatar:[&>svg]:size-2",
+				className,
+			)}
+			{...props}
+		/>
+	);
+}
+
+function AvatarGroup({ className, ...props }: React.ComponentProps<"div">) {
+	return (
+		<div
+			data-slot="avatar-group"
+			className={cn(
+				"group/avatar-group flex -space-x-2 *:data-[slot=avatar]:ring-2 *:data-[slot=avatar]:ring-background",
+				className,
+			)}
+			{...props}
+		/>
+	);
+}
+
+function AvatarGroupCount({ className, ...props }: React.ComponentProps<"div">) {
+	return (
+		<div
+			data-slot="avatar-group-count"
+			className={cn(
+				"relative flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-sm text-muted-foreground ring-2 ring-background group-has-data-[size=lg]/avatar-group:size-10 group-has-data-[size=sm]/avatar-group:size-6 [&>svg]:size-4 group-has-data-[size=lg]/avatar-group:[&>svg]:size-5 group-has-data-[size=sm]/avatar-group:[&>svg]:size-3",
+				className,
+			)}
+			{...props}
+		/>
+	);
+}
+
+export { Avatar, AvatarBadge, AvatarFallback, AvatarGroup, AvatarGroupCount, AvatarImage };

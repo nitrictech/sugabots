@@ -43,10 +43,10 @@ import { lazyNamed } from "@/routes/lazy-screen.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { PageFailure } from "@/shell/PageFailure.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
-import { MemberAvatar } from "@/ui/avatar.tsx";
 import { isPlainClick, useBackToLinkedPage } from "@/ui/back-button.tsx";
 import { CloseButton } from "@/ui/close-button.tsx";
 import { Dialog } from "@/ui/dialog.tsx";
+import { MemberAvatar } from "@/ui/member-avatar.tsx";
 import { ResizeHandle } from "@/ui/resize-handle.tsx";
 import { SectionLabel } from "@/ui/section-label.tsx";
 import {

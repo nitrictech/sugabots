@@ -48,9 +48,11 @@ export function BotsDirectory() {
 			}
 		>
 			<DirectoryBody>
-				{error ? <Alert>{failureMessage(error)}</Alert> : null}
-				{pin.error ? <Alert>{failureMessage(pin.error)}</Alert> : null}
-				{newAssistant.error ? <Alert>{failureMessage(newAssistant.error)}</Alert> : null}
+				{error ? <Alert variant="destructive">{failureMessage(error)}</Alert> : null}
+				{pin.error ? <Alert variant="destructive">{failureMessage(pin.error)}</Alert> : null}
+				{newAssistant.error ? (
+					<Alert variant="destructive">{failureMessage(newAssistant.error)}</Alert>
+				) : null}
 				{!isPending && !error && (
 					<SettingsGroup
 						label="Yours"

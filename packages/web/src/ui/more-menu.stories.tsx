@@ -1,7 +1,7 @@
 import { Download, Trash2 } from "lucide-react";
 import { expect, screen, waitFor } from "storybook/test";
 import preview from "#storybook/preview";
-import { DropdownMenuItem } from "./dropdown-menu.tsx";
+import { DropdownMenuItem } from "@/ui/dropdown-menu.tsx";
 import { MoreMenu } from "./more-menu.tsx";
 
 const meta = preview.meta({

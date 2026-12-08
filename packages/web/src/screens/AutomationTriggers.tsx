@@ -343,7 +343,7 @@ export function TriggerDialog({
 							/>
 						)}
 					</DialogFormScroll>
-					{failure !== undefined && <Alert>{failureMessage(failure)}</Alert>}
+					{failure !== undefined && <Alert variant="destructive">{failureMessage(failure)}</Alert>}
 				</DialogFormBody>
 				<DialogFormFooter
 					beside={
