@@ -117,9 +117,7 @@ export const FILE_KINDS: Record<WrittenFileKind, WrittenFileKindView> = {
 		file: { ...FILE_KIND_DOWNLOADS.html, formatContent: withContentPolicy },
 		Inline: PagePreview,
 		Full: ({ title, content, at }) => (
-			<div className="flex min-h-0 flex-1 flex-col">
-				<HtmlFrame html={content} title={title} at={at} className="min-h-0 flex-1" />
-			</div>
+			<HtmlFrame html={content} title={title} at={at} className="min-h-0 flex-1" />
 		),
 	},
 };
@@ -130,8 +128,6 @@ export const FILE_KINDS: Record<WrittenFileKind, WrittenFileKindView> = {
  * height the page reports, in pixels, passes it.
  */
 const PREVIEW_HEIGHT_PX = 176;
-
-const PREVIEW_INSET_PX = 16;
 
 /** A deck's first slide, as a card among the messages previews it (see `PreviewPicture`). */
 function DeckInline({ content, at, onOpen }: InlineProps) {
@@ -245,7 +241,7 @@ function PagePreview({
 			}}
 			style={{ height: PREVIEW_HEIGHT_PX }}
 			className={cn(
-				"w-full cursor-pointer overflow-hidden",
+				"w-full cursor-pointer overflow-hidden px-4 py-3",
 				pageHeight > PREVIEW_HEIGHT_PX && "mask-b-from-60%",
 			)}
 		>
@@ -256,7 +252,6 @@ function PagePreview({
 				fitHeight
 				onPageHeight={setPageHeight}
 				asPicture
-				insetPx={PREVIEW_INSET_PX}
 			/>
 		</div>
 	);
