@@ -4,6 +4,7 @@ import { type ReactNode, useCallback, useState } from "react";
 import { flushSync } from "react-dom";
 import { useChatEvents } from "@/lib/chat-events.ts";
 import { useComposerAttachments } from "@/lib/composer-attachments.ts";
+import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { STAGE_BODY_PADDING } from "@/shell/Stage.tsx";
 import { Button } from "@/ui/button.tsx";
 import { useFileDraftSubmissions } from "./edit-submissions.ts";
@@ -41,7 +42,13 @@ export function useFileEditorPanes(chat: FileChat, access: FileEditorAccess) {
 	);
 	const panelChatId = bot?.chatId ?? undefined;
 	useChatEvents(panelChatId);
-	const typers = useFileChatTypers({ chatId: panelChatId, botId: bot?.id, memberId });
+	// On a phone the file covers the chat beside it, so the editor says who is at work there.
+	const phone = !useMediaQuery(SIDE_BY_SIDE);
+	const typers = useFileChatTypers({
+		chatId: panel || phone ? (chat.bot?.chatId ?? undefined) : undefined,
+		botId: chat.bot?.id,
+		memberId,
+	});
 	const [suggestionsList, setSuggestionsList] = useState<HTMLElement | null>(null);
 	return {
 		editorBot:

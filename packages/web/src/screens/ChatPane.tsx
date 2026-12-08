@@ -21,6 +21,7 @@ import {
 import { useComposerAttachments } from "@/lib/composer-attachments.ts";
 import { API_DID_NOT_ANSWER } from "@/lib/failure.ts";
 import { useFiles } from "@/lib/files.ts";
+import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { usePaneWidth } from "@/lib/pane-width.ts";
 import { useRememberOpenedChat } from "@/lib/recent-chats.ts";
 import { resourcePermissions, resourceProjectId } from "@/lib/resource-owner.tsx";
@@ -92,6 +93,8 @@ export function ChatPane({
 	const openAutomations = (view: AutomationsView = { kind: "list" }) =>
 		onStagedChange({ kind: "automations", view });
 	const { target, jumpTo, openLatest } = useChatLogTarget(focus);
+	// On a phone what is open large covers the chat, which goes to its message once that is put away.
+	const coveredByStage = !useMediaQuery(SIDE_BY_SIDE) && staged !== undefined;
 	const messages = useChatMessages(chatId, target && { message: target.point.messageId });
 	const opened = useChat(chatId);
 	const details = opened.data;
@@ -136,7 +139,7 @@ export function ChatPane({
 			openLatest();
 			if (focus) onClearFocus?.();
 		},
-		logReady: details !== undefined && (!bot || host !== undefined),
+		logReady: details !== undefined && (!bot || host !== undefined) && !coveredByStage,
 	});
 	const oldestWriting = shownMessages.find(({ status }) => status === "writing");
 	useMarkReadWhileSeen(

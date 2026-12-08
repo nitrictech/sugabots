@@ -1252,6 +1252,12 @@ describe("the live document stage", () => {
 		expect(await screen.findByRole("button", { name: "Retry" })).toBeDefined();
 	});
 
+	it("says in the editor who is at work in the chat it covers on a phone", async () => {
+		vi.spyOn(client.api.chats, "get").mockReturnValue(Effect.succeed(chatAtWork()));
+		openStage("0199a3a0-0000-7000-8000-0000000000eb", { besideChat: projectChat(CHAT_ID) });
+		expect(await screen.findByRole("status", { name: "Planner is typing" })).toBeDefined();
+	});
+
 	it("interrupts the reply in the file's chat when the member has permission", async () => {
 		const details = chatAtWork();
 		const turnId = "0199a3a0-0000-7000-8000-000000000fd1";
