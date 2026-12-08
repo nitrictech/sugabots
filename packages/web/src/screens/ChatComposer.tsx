@@ -37,7 +37,7 @@ import {
 } from "@/ui/dropdown-menu.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { SectionLabel } from "@/ui/section-label.tsx";
-import { Tooltip } from "@/ui/tooltip.tsx";
+import { Tip } from "@/ui/tip.tsx";
 import { AttachmentTray, LeftOutNote } from "./ComposerAttachments.tsx";
 import { MentionEditor, type MentionEditorHandle } from "./MentionEditor.tsx";
 import { MentionChip, type MentionTarget, mentionTargetKey } from "./mentions.tsx";
@@ -586,7 +586,7 @@ function RemovableChip({
 	onRemove: () => void;
 }) {
 	return (
-		<Tooltip label={label} side="top">
+		<Tip label={label} side="top">
 			<button
 				type="button"
 				aria-label={label}
@@ -605,7 +605,7 @@ function RemovableChip({
 					}
 				/>
 			</button>
-		</Tooltip>
+		</Tip>
 	);
 }
 
@@ -630,8 +630,8 @@ function AttachButton({
 	const afterClose = useRef<() => void>(undefined);
 	const input = (
 		<input
-			ref={picker}
 			type="file"
+			ref={picker}
 			multiple
 			hidden
 			onChange={(event) => {

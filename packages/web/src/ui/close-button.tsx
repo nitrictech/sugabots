@@ -1,6 +1,5 @@
-import { cn } from "cn";
 import { X } from "lucide-react";
-import { FLOATING_ON_PHONE, IconButton, type IconButtonProps } from "@/ui/icon-button.tsx";
+import { IconButton, type IconButtonProps } from "@/ui/icon-button.tsx";
 
 /**
  * The X that closes a pane, sidebar, sheet or page: a filled circle, like the
@@ -10,17 +9,11 @@ import { FLOATING_ON_PHONE, IconButton, type IconButtonProps } from "@/ui/icon-b
  */
 export function CloseButton({
 	label = "Close",
-	className,
 	...props
 }: Omit<IconButtonProps, "children" | "variant" | "size" | "label"> & { label?: string }) {
 	return (
-		<IconButton
-			label={label}
-			variant="round"
-			className={cn(FLOATING_ON_PHONE, className)}
-			{...props}
-		>
-			<X aria-hidden size={16} strokeWidth={2.2} />
+		<IconButton label={label} floatsOnPhone {...props}>
+			<X aria-hidden />
 		</IconButton>
 	);
 }

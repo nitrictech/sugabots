@@ -21,7 +21,7 @@ export function ProjectChatMenu(chat: ProjectChatToChange) {
 	return (
 		<ProjectChatActions {...chat}>
 			{({ rename }) => (
-				<MoreMenu label={`More for ${chat.name}`} variant="bar" className="size-8 max-md:hidden">
+				<MoreMenu label={`More for ${chat.name}`} className="size-8 max-md:hidden">
 					<DropdownMenuItem onClick={rename}>
 						<Pencil aria-hidden size={16} />
 						Rename chat

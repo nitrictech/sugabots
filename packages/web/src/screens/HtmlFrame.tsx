@@ -191,7 +191,7 @@ function AddressedPage({
 				style={placeholderStyle}
 				className={cn(className, "flex flex-col items-center justify-center gap-3")}
 			>
-				<Alert>This page couldn't be loaded.</Alert>
+				<Alert variant="destructive">This page couldn't be loaded.</Alert>
 				<Button
 					variant="secondary"
 					size="sm"

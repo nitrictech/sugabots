@@ -52,7 +52,11 @@ export function DeleteDialog({
 						<DialogDescription className="text-xs text-pretty leading-normal">
 							{description}
 						</DialogDescription>
-						{error && <Alert className="mt-2 text-left">{error}</Alert>}
+						{error && (
+							<Alert variant="destructive" className="mt-2 text-left">
+								{error}
+							</Alert>
+						)}
 					</div>
 					<div className="flex border-border-strong border-t">
 						<button

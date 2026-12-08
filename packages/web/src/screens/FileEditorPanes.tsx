@@ -11,14 +11,14 @@ import {
 import { flushSync } from "react-dom";
 import { useChatEvents } from "@/lib/chat-events.ts";
 import { useComposerAttachments } from "@/lib/composer-attachments.ts";
+import { STAGE_BODY_PADDING } from "@/shell/Stage.tsx";
 import { Button } from "@/ui/button.tsx";
 import { useFileDraftSubmissions } from "./edit-submissions.ts";
 import { FileChatPanel, MIN_FILE_CHAT_WIDTH_PX, useFileChatTypers } from "./FileChatPanel.tsx";
 import type { FileChat, FileEditorAccess } from "./file-chat.ts";
 
-const MIN_FILE_EDITOR_WIDTH_PX = 648;
-const FILE_PANE_GAP_PX = 8;
-const RESERVED_EDITOR_WIDTH_PX = MIN_FILE_EDITOR_WIDTH_PX + FILE_PANE_GAP_PX;
+/** The narrowest the editor is shown beside its chat, with the stage's padding either side of it. */
+const MIN_FILE_EDITOR_PANE_WIDTH_PX = 696;
 
 export function useFileEditorPanes(chat: FileChat, access: FileEditorAccess) {
 	const { owner, file, fileDraft, memberId, compactChatOpen, setCompactChatOpen } = chat;
@@ -29,7 +29,7 @@ export function useFileEditorPanes(chat: FileChat, access: FileEditorAccess) {
 	const measureEditor = useCallback((pane: HTMLDivElement | null) => {
 		if (!pane) return;
 		const measure = () =>
-			setChatFitsBeside(pane.clientWidth >= RESERVED_EDITOR_WIDTH_PX + MIN_FILE_CHAT_WIDTH_PX);
+			setChatFitsBeside(pane.clientWidth >= MIN_FILE_EDITOR_PANE_WIDTH_PX + MIN_FILE_CHAT_WIDTH_PX);
 		measure();
 		const observer = new ResizeObserver(measure);
 		observer.observe(pane);
@@ -90,7 +90,7 @@ export function useFileEditorPanes(chat: FileChat, access: FileEditorAccess) {
 		toggleChat: panel && !chatFitsBeside && (
 			<Button
 				size="sm"
-				variant={chatOpen ? "muted" : "secondary"}
+				variant={chatOpen ? "secondary" : "outline"}
 				aria-expanded={chatOpen}
 				className="group-data-[full-screen]/stage:hidden"
 				onClick={() => setCompactChatOpen(!compactChatOpen)}
@@ -100,13 +100,15 @@ export function useFileEditorPanes(chat: FileChat, access: FileEditorAccess) {
 			</Button>
 		),
 		withEditor(editor: ReactNode, recovering = false) {
-			if (opening && !panel) return editor;
+			if (opening && !panel)
+				return (
+					<div className={cn("flex min-h-0 flex-1 flex-col", STAGE_BODY_PADDING)}>{editor}</div>
+				);
 			return (
 				<div
 					ref={measureEditor}
 					data-replaces-beside-chat={panel?.replacesBesideChat ? "" : undefined}
 					className="@container flex min-h-0 min-w-0 flex-1"
-					style={{ gap: FILE_PANE_GAP_PX }}
 				>
 					{chatOpen && panel && (
 						<FileChatPanel
@@ -114,7 +116,7 @@ export function useFileEditorPanes(chat: FileChat, access: FileEditorAccess) {
 							owner={owner}
 							bot={panel.bot}
 							readOnly={panel.readOnly}
-							reservedEditorWidth={chatFitsBeside ? RESERVED_EDITOR_WIDTH_PX : undefined}
+							reservedEditorWidth={chatFitsBeside ? MIN_FILE_EDITOR_PANE_WIDTH_PX : undefined}
 							attachments={attachments}
 							memberId={memberId}
 							draft={fileDraft.draft}
@@ -131,9 +133,12 @@ export function useFileEditorPanes(chat: FileChat, access: FileEditorAccess) {
 					<div
 						inert={recovering}
 						aria-busy={recovering}
-						style={panel && chatFitsBeside ? { minWidth: MIN_FILE_EDITOR_WIDTH_PX } : undefined}
+						style={
+							panel && chatFitsBeside ? { minWidth: MIN_FILE_EDITOR_PANE_WIDTH_PX } : undefined
+						}
 						className={cn(
 							"flex min-h-0 min-w-0 flex-1 flex-col",
+							STAGE_BODY_PADDING,
 							panel &&
 								!chatFitsBeside &&
 								compactChatOpen &&

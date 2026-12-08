@@ -42,6 +42,6 @@ export const PersonalBotConnectors = meta.story({
 		).toBeEnabled();
 		await expect(
 			canvas.getByRole("switch", { name: "Turn off Slack", checked: false }),
-		).toBeDisabled();
+		).toHaveAttribute("aria-disabled", "true");
 	},
 });

@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import { CircleAlert } from "lucide-react";
-import { Tooltip } from "@/ui/tooltip.tsx";
+import { Tip } from "@/ui/tip.tsx";
 
 /*
  * The marks a row or a rail item carries for what waits in it. Each state has
@@ -36,18 +36,18 @@ export function AttentionDot({
 	);
 	if (label === undefined) return <span aria-hidden className={dotClassName} />;
 	return (
-		<Tooltip label={label} side="right">
+		<Tip label={label} side="right">
 			<span className={dotClassName}>
 				<span className="sr-only">{label}</span>
 			</span>
-		</Tooltip>
+		</Tip>
 	);
 }
 
 /** A warning mark at a row's end for what is wrong there, named by `label` in a tooltip and for a screen reader. */
 export function ProblemMark({ label }: { label: string }) {
 	return (
-		<Tooltip label={label} side="right">
+		<Tip label={label} side="right">
 			<CircleAlert
 				role="img"
 				aria-label={label}
@@ -55,6 +55,6 @@ export function ProblemMark({ label }: { label: string }) {
 				strokeWidth={2}
 				className="shrink-0 text-destructive-text"
 			/>
-		</Tooltip>
+		</Tip>
 	);
 }

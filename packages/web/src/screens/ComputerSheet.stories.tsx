@@ -4,7 +4,7 @@ import { expect, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { growthDesk } from "@/shell/story-fixtures.test-support.ts";
 import { storyChatFor } from "@/story-app.test-support.tsx";
-import { Dialog } from "@/ui/dialog.tsx";
+import { Drawer } from "@/ui/drawer.tsx";
 import { ComputerSheet } from "./ComputerSheet.tsx";
 
 const meta = preview.meta({
@@ -25,9 +25,9 @@ const meta = preview.meta({
 			});
 			return (
 				<QueryClientProvider client={client}>
-					<Dialog open>
+					<Drawer open>
 						<Story />
-					</Dialog>
+					</Drawer>
 				</QueryClientProvider>
 			);
 		},

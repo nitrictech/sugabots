@@ -12,7 +12,15 @@ import {
 } from "@sugabots/contracts";
 import { isApiFailure } from "@sugabots/sdk";
 import { cn } from "cn";
-import { ArrowUpRight, ChevronDown, ChevronRight, Code, Globe, Info } from "lucide-react";
+import {
+	ArrowUpRight,
+	ChevronDown,
+	ChevronRight,
+	CircleCheck,
+	Code,
+	Globe,
+	Info,
+} from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import {
 	bearerAuthorization,
@@ -33,8 +41,8 @@ import {
 	useNavigateToOwnerPage,
 } from "@/lib/resource-owner.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
-import { Alert, Success } from "@/ui/alert.tsx";
-import { Button, buttonStyles } from "@/ui/button.tsx";
+import { Alert } from "@/ui/alert.tsx";
+import { Button, buttonVariants } from "@/ui/button.tsx";
 import { ConnectorMark } from "@/ui/connector-mark.tsx";
 import { Dialog } from "@/ui/dialog.tsx";
 import {
@@ -46,8 +54,8 @@ import {
 	DialogFormStep,
 } from "@/ui/dialog-form.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
-import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
 import { noMatchesLabel, SearchField, useSearchFilter } from "@/ui/search-field.tsx";
+import { SegmentedControl } from "@/ui/segmented-control.tsx";
 import {
 	SettingsFieldRow,
 	SettingsGroup,
@@ -57,7 +65,7 @@ import {
 } from "@/ui/settings-page.tsx";
 import { SpacedText } from "@/ui/spaced-text.tsx";
 import { Switch } from "@/ui/switch.tsx";
-import { Tooltip } from "@/ui/tooltip.tsx";
+import { Tip } from "@/ui/tip.tsx";
 import { GitHubConnectStep } from "./GitHubConnect.tsx";
 import { accessSummaryText } from "./tool-access.tsx";
 
@@ -92,7 +100,9 @@ export function ConnectorsSettings({
 	if (connectors.isError) {
 		return (
 			<div className="flex flex-col items-start gap-2">
-				<Alert>Couldn't load connectors. {failureMessage(connectors.error)}</Alert>
+				<Alert variant="destructive">
+					Couldn't load connectors. {failureMessage(connectors.error)}
+				</Alert>
 				<Button
 					variant="secondary"
 					size="sm"
@@ -109,7 +119,7 @@ export function ConnectorsSettings({
 
 	return (
 		<>
-			{signInError && <Alert>Signing in didn't finish: {signInError}</Alert>}
+			{signInError && <Alert variant="destructive">Signing in didn't finish: {signInError}</Alert>}
 			<SettingsGroup
 				label={"project" in owner ? `${ownerName(owner)}'s own` : undefined}
 				headingLevel={2}
@@ -153,7 +163,7 @@ export function ProjectBotsConnectors({ project }: { project: Project }) {
 	if (!bots.data || !connectors.data) {
 		// A reload that fails once the rows are shown leaves them in place.
 		const failed = bots.error ?? connectors.error;
-		return failed ? <Alert>{failureMessage(failed)}</Alert> : null;
+		return failed ? <Alert variant="destructive">{failureMessage(failed)}</Alert> : null;
 	}
 	const listed = connectors.data;
 	const withConnectors = bots.data.filter((bot) => listed.some((one) => one.botId === bot.id));
@@ -252,7 +262,7 @@ function BotConnectors({
 							owner={{ bot }}
 							to={{ page: "connectors" }}
 							className={cn(
-								buttonStyles({ size: "sm", variant: "secondary" }),
+								buttonVariants({ size: "sm", variant: "secondary" }),
 								"mt-1.5 self-start",
 							)}
 						>
@@ -309,7 +319,7 @@ function BotConnectorRow({
 				)}
 			</span>
 			{canManage ? (
-				<Tooltip
+				<Tip
 					label={
 						connector.on
 							? `Stop ${bot.name} using ${connector.name} in ${project.name}`
@@ -324,7 +334,7 @@ function BotConnectorRow({
 						aria-describedby={line !== undefined ? lineId : undefined}
 						onCheckedChange={onChange}
 					/>
-				</Tooltip>
+				</Tip>
 			) : (
 				<SettingsValue>{connector.on ? "On" : "Off"}</SettingsValue>
 			)}
@@ -569,7 +579,7 @@ function BuiltInConnectorList({
 						action={
 							<IconButton
 								label="For a service that offers its tools as an MCP server. The service gives you the address to paste."
-								size="sm"
+								size="icon-xs"
 								side="top"
 							>
 								<Info strokeWidth={2} />
@@ -638,7 +648,9 @@ function BuiltInConnectorStep({
 					<ConnectorMark markId={builtIn.id} name={builtIn.name} />
 					<span className="text-xs text-muted-foreground">{builtIn.description}</span>
 				</div>
-				{actions.connect.error && <Alert>{failureMessage(actions.connect.error)}</Alert>}
+				{actions.connect.error && (
+					<Alert variant="destructive">{failureMessage(actions.connect.error)}</Alert>
+				)}
 				<Button
 					type="submit"
 					size="lg"
@@ -770,20 +782,16 @@ function ByUrlStep({
 					<SettingsRow
 						label="Sign in with"
 						trailing={
-							<RadioGroup
+							<SegmentedControl
 								aria-label="How to sign in to the server"
 								value={method}
 								onValueChange={clearingOutcome(setMethod)}
-							>
-								{(isEndpoint
-									? signInMethodOptions.filter((option) => option.value !== "oauth")
-									: signInMethodOptions
-								).map((option) => (
-									<RadioGroupItem key={option.value} value={option.value}>
-										{option.label}
-									</RadioGroupItem>
-								))}
-							</RadioGroup>
+								options={
+									isEndpoint
+										? signInMethodOptions.filter((option) => option.value !== "oauth")
+										: signInMethodOptions
+								}
+							/>
 						}
 					/>
 					{method === "token" && (
@@ -817,7 +825,14 @@ function ByUrlStep({
 					)}
 				</SettingsGroup>
 				{outcome &&
-					(outcome.ok ? <Success>Connector answered</Success> : <Alert>{outcome.message}</Alert>)}
+					(outcome.ok ? (
+						<Alert role="status">
+							<CircleCheck aria-hidden />
+							Connector answered
+						</Alert>
+					) : (
+						<Alert variant="destructive">{outcome.message}</Alert>
+					))}
 			</DialogFormBody>
 			<DialogFormFooter
 				beside={

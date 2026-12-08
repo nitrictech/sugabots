@@ -1,7 +1,7 @@
 import type { Bot, NotificationSettings, Workspace } from "@sugabots/contracts";
 import { Link, useMatchRoute, useParams } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Bot as BotIcon, ChevronRight, Hash, Plus, Settings2 } from "lucide-react";
+import { Bot as BotIcon, Hash, Plus, Settings2 } from "lucide-react";
 import { type CSSProperties, type ReactNode, useRef } from "react";
 import { findBot, ownAssistants, useBots } from "@/lib/bots.ts";
 import { useAttentionMarks } from "@/lib/chats.ts";
@@ -28,6 +28,7 @@ import {
 	type ProjectWithAttention,
 	SidebarProject,
 } from "@/shell/SidebarProject.tsx";
+import { FoldSection } from "@/ui/fold-section.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { ResizeHandle } from "@/ui/resize-handle.tsx";
 import { sidebarRow } from "@/ui/sidebar-row.ts";
@@ -308,18 +309,19 @@ export function SidebarView({
 						<FoldSection
 							title="Projects"
 							open={!folded.has(PROJECTS_FOLD)}
-							onToggle={() => toggleFolded(PROJECTS_FOLD)}
+							onOpenChange={() => toggleFolded(PROJECTS_FOLD)}
+							role="group"
 							action={
 								<>
 									<IconButton
 										label="Browse projects"
-										size="sm"
+										size="icon-xs"
 										render={<Link {...projectsLink()} />}
 									>
 										<Hash strokeWidth={2.2} />
 									</IconButton>
 									{onNewProject && (
-										<IconButton label="New project" size="sm" onClick={onNewProject}>
+										<IconButton label="New project" size="icon-xs" onClick={onNewProject}>
 											<Plus strokeWidth={2.2} />
 										</IconButton>
 									)}
@@ -348,14 +350,15 @@ export function SidebarView({
 						<FoldSection
 							title="Bots"
 							open={!folded.has(BOTS_FOLD)}
-							onToggle={() => toggleFolded(BOTS_FOLD)}
+							onOpenChange={() => toggleFolded(BOTS_FOLD)}
+							role="group"
 							action={
 								<>
-									<IconButton label="Browse bots" size="sm" render={<Link {...botsLink()} />}>
+									<IconButton label="Browse bots" size="icon-xs" render={<Link {...botsLink()} />}>
 										<BotIcon strokeWidth={2.2} />
 									</IconButton>
 									{onNewBot && (
-										<IconButton label="New bot" size="sm" onClick={onNewBot}>
+										<IconButton label="New bot" size="icon-xs" onClick={onNewBot}>
 											<Plus strokeWidth={2.2} />
 										</IconButton>
 									)}
@@ -391,7 +394,7 @@ export function SidebarView({
 							label="Settings"
 							side="top"
 							aria-current={view === "settings" ? "page" : undefined}
-							variant="row"
+							shape="square"
 							render={<Link {...settingsLink()} />}
 							className="size-7 text-muted-foreground [&_svg]:size-4"
 						>
@@ -408,61 +411,3 @@ export function SidebarView({
 /** What the sidebar remembers the Projects and Bots headings folded by. */
 const PROJECTS_FOLD = "projects";
 const BOTS_FOLD = "bots";
-
-/**
- * One of the sidebar's sections, Projects or Bots, beneath a heading that is
- * only its name and folds it away, with a chevron after the name and `action`
- * at its end while the heading is pointed at.
- */
-function FoldSection({
-	title,
-	open,
-	onToggle,
-	action,
-	children,
-}: {
-	title: string;
-	open: boolean;
-	onToggle: () => void;
-	action?: ReactNode;
-	children: ReactNode;
-}) {
-	return (
-		// A group rather than a region: the sidebar is already a landmark, and a page beside it
-		// may have its own region of the same name, such as a settings group of projects.
-		// biome-ignore lint/a11y/useSemanticElements: this groups links, not form controls, so a fieldset is wrong.
-		<div role="group" aria-label={title} className="flex flex-col gap-px">
-			<div className="group/section flex h-8 items-center rounded-sm pr-1.5">
-				<h2 className="m-0 flex min-w-0 flex-1 font-normal">
-					<button
-						type="button"
-						aria-expanded={open}
-						onClick={onToggle}
-						// The whole bar but its buttons folds the section, not just its name.
-						className="focus-ring flex h-8 min-w-0 flex-1 items-center gap-1 rounded-sm pl-2 text-left"
-					>
-						<span className="min-w-0 truncate font-medium text-muted-foreground text-xs group-hover/section:text-foreground">
-							{title}
-						</span>
-						<ChevronRight
-							aria-hidden
-							size={12}
-							strokeWidth={2.25}
-							className={cn(
-								"invisible shrink-0 text-muted-foreground transition-transform group-hover/section:visible group-has-focus-visible/section:visible",
-								open && "rotate-90",
-							)}
-						/>
-					</button>
-				</h2>
-				{action && (
-					<span className="flex items-center opacity-0 transition-opacity group-hover/section:opacity-100 group-has-focus-visible/section:opacity-100">
-						{action}
-					</span>
-				)}
-			</div>
-			{/* Level with the heading, not nested under it. */}
-			{open && <div className="flex flex-col gap-px">{children}</div>}
-		</div>
-	);
-}

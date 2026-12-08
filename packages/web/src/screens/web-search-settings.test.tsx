@@ -113,7 +113,7 @@ describe("the Web search settings", () => {
 		await screen.findByRole("heading", { name: "Brave Search" });
 		const power = await searchSwitch();
 		await waitFor(() => expect(power.getAttribute("aria-checked")).toBe("false"));
-		expect(power).toHaveProperty("disabled", true);
+		expect(power.hasAttribute("data-disabled")).toBe(true);
 	});
 
 	it("holds the switch off until a provider that needs a key has one", async () => {
@@ -127,7 +127,7 @@ describe("the Web search settings", () => {
 		);
 		mount("/suga/settings/search");
 
-		expect(await searchSwitch()).toHaveProperty("disabled", true);
+		expect((await searchSwitch()).hasAttribute("data-disabled")).toBe(true);
 		screen.getByText("Brave Search needs an API key first. Add it below.");
 		const key = screen.getByLabelText("API key");
 		key.focus();
@@ -141,7 +141,7 @@ describe("the Web search settings", () => {
 		await screen.findByText("••••••••");
 
 		const power = await searchSwitch();
-		await waitFor(() => expect(power).toHaveProperty("disabled", false));
+		await waitFor(() => expect(power.hasAttribute("data-disabled")).toBe(false));
 		fireEvent.click(power);
 
 		await waitFor(() => expect(route.update).toHaveBeenCalledTimes(2));

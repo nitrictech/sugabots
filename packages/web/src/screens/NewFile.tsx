@@ -58,8 +58,8 @@ export function NewFile({
 				))}
 			</div>
 			<input
-				ref={picker}
 				type="file"
+				ref={picker}
 				aria-label="Word or PowerPoint file"
 				accept=".docx,.pptx"
 				hidden

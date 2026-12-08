@@ -104,7 +104,7 @@ export function NewChatPage({ owner }: { owner: ResourceOwner }) {
 					{bot && (
 						<ChatComposer
 							label={`Message ${name}`}
-							placeholder={`Ask ${bot.name} to…`}
+							placeholder={`Ask ${bot.name} to draft a document, research a topic, fix a bug…`}
 							tall
 							model={model && <ModelName modelId={model} />}
 							value={draft}
@@ -156,5 +156,5 @@ function OwnerPageBar({ owner }: { owner: ResourceOwner }) {
 function greetingFor(waiting: number): string {
 	if (waiting === 1) return "One thing needs you first";
 	if (waiting > 1) return `${waiting} things need you first`;
-	return "What do you need done?";
+	return "What do you need help with?";
 }

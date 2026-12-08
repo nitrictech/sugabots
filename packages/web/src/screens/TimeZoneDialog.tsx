@@ -172,7 +172,7 @@ function TimeZoneStep({
 						All routines on {timeZonePlace(current)} time will now run in whichever zone you pick.
 					</Note>
 				)}
-				{change.error && <Alert>{failureMessage(change.error)}</Alert>}
+				{change.error && <Alert variant="destructive">{failureMessage(change.error)}</Alert>}
 			</DialogFormBody>
 			<DialogFormFooter
 				action={change.isPending ? "Saving…" : "Save"}

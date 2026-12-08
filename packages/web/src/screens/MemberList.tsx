@@ -5,7 +5,6 @@ import { failureMessage } from "@/lib/failure.ts";
 import { useSession } from "@/lib/session.ts";
 import { useMemberships } from "@/lib/workspace.ts";
 import { Alert } from "@/ui/alert.tsx";
-import { MemberAvatar } from "@/ui/avatar.tsx";
 import { DeleteDialog } from "@/ui/delete-dialog.tsx";
 import {
 	DropdownMenu,
@@ -14,6 +13,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
+import { MemberAvatar } from "@/ui/member-avatar.tsx";
 import {
 	SettingsAddButton,
 	SettingsGroup,
@@ -198,7 +198,7 @@ export function AddMembersMenu({
 					)}
 				</DropdownMenuContent>
 			</DropdownMenu>
-			{error ? <Alert>{failureMessage(error)}</Alert> : null}
+			{error ? <Alert variant="destructive">{failureMessage(error)}</Alert> : null}
 		</div>
 	);
 }

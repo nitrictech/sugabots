@@ -1,7 +1,7 @@
 import type { AutomationTriggerInput } from "@sugabots/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
-import { expect, fn, screen, within } from "storybook/test";
+import { expect, fn, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { growthDesk } from "@/shell/story-fixtures.test-support.ts";
 import { Dialog } from "@/ui/dialog.tsx";
@@ -65,8 +65,10 @@ export const Routines = meta.story({
 export const NothingStartsIt = meta.story({
 	args: { section: "triggers", triggers: [] },
 	play: async ({ canvas }) => {
-		await expect(canvas.getByText("No triggers")).toBeVisible();
-		await expect(canvas.getByText("It runs only when someone runs it.")).toBeVisible();
+		await waitFor(() => expect(canvas.getByText("No triggers")).toBeVisible());
+		await waitFor(() =>
+			expect(canvas.getByText("It runs only when someone runs it.")).toBeVisible(),
+		);
 	},
 });
 
@@ -105,7 +107,7 @@ export const EditingARoutine = meta.story({
 	),
 	play: async ({ userEvent }) => {
 		const dialog = await screen.findByRole("dialog");
-		await expect(within(dialog).getByRole("button", { name: "Save" })).toBeVisible();
+		await waitFor(() => expect(within(dialog).getByRole("button", { name: "Save" })).toBeVisible());
 		await userEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
 		await expect(removeRoutine).toHaveBeenCalled();
 	},

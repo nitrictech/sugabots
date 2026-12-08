@@ -49,7 +49,7 @@ export function NameDialog({
 						maxLength={maxLength}
 					/>
 				</SettingsGroup>
-				{failure !== undefined && <Alert>{failureMessage(failure)}</Alert>}
+				{failure !== undefined && <Alert variant="destructive">{failureMessage(failure)}</Alert>}
 			</DialogFormBody>
 			<DialogFormFooter
 				action="Save"

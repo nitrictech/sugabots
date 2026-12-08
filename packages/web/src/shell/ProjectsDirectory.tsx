@@ -32,15 +32,15 @@ export function ProjectsDirectory() {
 			place={{ kind: "tab" }}
 			actions={
 				newProject.start && (
-					<IconButton label="New project" variant="bar" onClick={newProject.start}>
+					<IconButton label="New project" shape="square" onClick={newProject.start}>
 						<Plus size={16} strokeWidth={1.75} />
 					</IconButton>
 				)
 			}
 		>
 			<DirectoryBody>
-				{error && <Alert>{failureMessage(error)}</Alert>}
-				{join.error && <Alert>{failureMessage(join.error)}</Alert>}
+				{error && <Alert variant="destructive">{failureMessage(error)}</Alert>}
+				{join.error && <Alert variant="destructive">{failureMessage(join.error)}</Alert>}
 				{!isPending && projects?.length === 0 && (
 					<EmptyState title="No projects yet">
 						{newProject.start

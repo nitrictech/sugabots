@@ -26,6 +26,7 @@ import { failureMessage } from "@/lib/failure.ts";
 import { useFiles } from "@/lib/files.ts";
 import { usePaneWidth } from "@/lib/pane-width.ts";
 import { type ResourceOwner, resourceProjectId } from "@/lib/resource-owner.tsx";
+import { BotAvatar } from "@/shell/Bot.tsx";
 import { StageFullScreen } from "@/shell/stage-full-screen.ts";
 import {
 	DropdownMenu,
@@ -235,7 +236,10 @@ export function FileChatPanel({
 			}
 			className={cn(
 				"flex min-h-0 min-w-0 flex-col bg-background",
-				reservedEditorWidth === undefined ? "flex-1" : "relative flex-none border-r border-border",
+				// Covering the file, it reaches the foot of a phone's screen, where the tab bar is.
+				reservedEditorWidth === undefined
+					? "flex-1 max-md:pb-tab-bar"
+					: "relative flex-none border-border border-r",
 			)}
 		>
 			{reservedEditorWidth !== undefined && (
@@ -259,7 +263,7 @@ export function FileChatPanel({
 								<span className="truncate">{title}</span>
 								<ChevronDown aria-hidden size={14} className="shrink-0 text-muted-foreground" />
 							</DropdownMenuTrigger>
-							<DropdownMenuContent aria-label="Switch chat" className="max-w-xs">
+							<DropdownMenuContent aria-label="Switch chat" className="w-auto max-w-xs">
 								{chatId && (
 									<DropdownMenuItem onClick={() => onChooseChat(null)}>
 										<Plus aria-hidden /> New chat
@@ -278,6 +282,13 @@ export function FileChatPanel({
 						title
 					)}
 				</h2>
+				{/* Who answers here, which a new chat's title doesn't say. */}
+				<span className="flex min-w-0 max-w-1/2 shrink-0 items-center gap-1.5 text-muted-foreground text-xs">
+					<span aria-hidden className="flex shrink-0">
+						<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={16} />
+					</span>
+					<span className="min-w-0 truncate">{bot.name}</span>
+				</span>
 			</div>
 			<FileDropTarget
 				onDropFiles={readOnly ? undefined : attachments.attach}

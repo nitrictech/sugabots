@@ -23,7 +23,7 @@ import {
 } from "@/lib/resource-owner.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { Alert } from "@/ui/alert.tsx";
-import { Button, buttonStyles } from "@/ui/button.tsx";
+import { Button, buttonVariants } from "@/ui/button.tsx";
 import { LabelledRule } from "@/ui/labelled-rule.tsx";
 import { TitleTag } from "@/ui/title-tag.tsx";
 import { TypingDots } from "@/ui/typing-dots.tsx";
@@ -240,7 +240,9 @@ export function RunMessage({
 					</p>
 				)}
 				{latest && outcome === "failed" && retryFailure !== undefined && (
-					<Alert className="mt-2">{failureMessage(retryFailure)}</Alert>
+					<Alert variant="destructive" className="mt-2">
+						{failureMessage(retryFailure)}
+					</Alert>
 				)}
 				{latest && outcome === "failed" && (
 					<div className="mt-2 flex gap-2">
@@ -252,7 +254,7 @@ export function RunMessage({
 						{owner && (
 							<Link
 								{...ownerLinkOptions(owner, { page: "connectors" })}
-								className={buttonStyles({ variant: "secondary", size: "sm" })}
+								className={buttonVariants({ variant: "secondary", size: "sm" })}
 							>
 								Fix connector
 							</Link>

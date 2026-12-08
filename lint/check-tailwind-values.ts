@@ -54,7 +54,36 @@ const STYLE_LENGTH_PROPERTIES = new Set([
 ]);
 const FIXED_LENGTH = /^-?(?:\d+|\d*\.\d+)(?:px|rem)$/;
 
-// Only the website imports tw-animate-css.
+// shadcn's components, as its CLI installs them. They stay as upstream writes them, bracketed
+// values and tw-animate-css classes included, so the CLI can install them again. Where one
+// differs from upstream, a comment at the change says what to restore after installing it again.
+const SHADCN_COMPONENTS = new Set(
+	[
+		"alert",
+		"avatar",
+		"button",
+		"context-menu",
+		"dialog",
+		"drawer",
+		"dropdown-menu",
+		"input",
+		"input-group",
+		"kbd",
+		"label",
+		"native-select",
+		"popover",
+		"progress",
+		"radio-group",
+		"scroll-area",
+		"select",
+		"switch",
+		"tabs",
+		"textarea",
+		"tooltip",
+	].map((name) => `packages/web/src/ui/${name}.tsx`),
+);
+
+// Outside shadcn's components, only the website uses tw-animate-css.
 const WEB_SOURCE = "packages/web/src/";
 const PLUGIN_ANIMATION =
 	/^(?:animate-(?:in|out)|(?:fade|zoom|spin)-(?:in|out)(?:-.+)?|slide-(?:in-from|out-to)-.+)$/;
@@ -180,6 +209,7 @@ if (import.meta.main) {
 			if (!entry.isFile() || !/\.tsx?$/.test(entry.name)) continue;
 			const path = join(entry.parentPath, entry.name);
 			const file = relative(root, path);
+			if (SHADCN_COMPONENTS.has(file)) continue;
 			for (const { token, line } of tailwindValueViolations(file, readFileSync(path, "utf8"))) {
 				console.error(
 					`${file}:${line}  ${token}  Use a defined Tailwind utility or a named CSS token.`,

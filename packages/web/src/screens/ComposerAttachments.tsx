@@ -358,7 +358,6 @@ function UploadProgress({ name, fraction }: { name: string; fraction: number }) 
 			aria-label={`Uploading ${name}`}
 			value={Math.round(fraction * 100)}
 			className="absolute inset-x-0 bottom-0 z-2"
-			trackClassName="rounded-none bg-border-strong"
 		/>
 	);
 }

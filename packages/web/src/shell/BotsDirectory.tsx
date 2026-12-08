@@ -41,16 +41,18 @@ export function BotsDirectory() {
 			place={{ kind: "tab" }}
 			actions={
 				newBot.start && (
-					<IconButton label="New bot" variant="bar" onClick={newBot.start}>
+					<IconButton label="New bot" shape="square" onClick={newBot.start}>
 						<Plus size={16} strokeWidth={1.75} />
 					</IconButton>
 				)
 			}
 		>
 			<DirectoryBody>
-				{error ? <Alert>{failureMessage(error)}</Alert> : null}
-				{pin.error ? <Alert>{failureMessage(pin.error)}</Alert> : null}
-				{newAssistant.error ? <Alert>{failureMessage(newAssistant.error)}</Alert> : null}
+				{error ? <Alert variant="destructive">{failureMessage(error)}</Alert> : null}
+				{pin.error ? <Alert variant="destructive">{failureMessage(pin.error)}</Alert> : null}
+				{newAssistant.error ? (
+					<Alert variant="destructive">{failureMessage(newAssistant.error)}</Alert>
+				) : null}
 				{!isPending && !error && (
 					<SettingsGroup
 						label="Yours"
@@ -58,7 +60,7 @@ export function BotsDirectory() {
 						action={
 							<IconButton
 								label="New Personal Assistant"
-								size="sm"
+								size="icon-xs"
 								className="max-md:size-11"
 								disabled={newAssistant.isPending}
 								onClick={newAssistant.start}
@@ -154,7 +156,7 @@ function BotRow({
 				!usable ? null : onPin ? (
 					<IconButton
 						label={bot.pinned ? `Unpin ${bot.name}` : `Pin ${bot.name}`}
-						size="sm"
+						size="icon-xs"
 						disabled={pinning}
 						onClick={() => onPin(!bot.pinned)}
 					>

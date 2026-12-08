@@ -58,6 +58,7 @@ import { Button } from "@/ui/button.tsx";
 import { DeleteDialog } from "@/ui/delete-dialog.tsx";
 import { Dialog } from "@/ui/dialog.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
+import { Input } from "@/ui/input.tsx";
 import { noMatchesLabel, SearchField, useSearchFilter } from "@/ui/search-field.tsx";
 import { SettingsGroup, SettingsRow } from "@/ui/settings-page.tsx";
 import { AuthBackButton, AuthHeading, QuietLink } from "./AuthLayout.tsx";
@@ -161,7 +162,7 @@ function WorkspaceSetupSteps({ session, workspace, onAddress, onCancel }: Worksp
 				<p className="m-0 text-center text-muted-foreground">Loading your setup…</p>
 			) : failure ? (
 				<div className="flex flex-col gap-4">
-					<Alert>{failureMessage(failure)}</Alert>
+					<Alert variant="destructive">{failureMessage(failure)}</Alert>
 					<Button
 						variant="secondary"
 						onClick={() => void Promise.all([models.refetch(), refetch()])}
@@ -265,7 +266,7 @@ function WorkspaceSetupFrame({
 				{onCancel && (
 					<Button
 						variant="link"
-						size="bare"
+						size="xs"
 						onClick={onCancel}
 						className="col-start-3 justify-self-end text-sm"
 					>
@@ -279,10 +280,6 @@ function WorkspaceSetupFrame({
 		</main>
 	);
 }
-
-/** A field standing on its own in a step, as a rounded box, rather than in a `FormRow`. */
-const STANDALONE_FIELD =
-	"focus-ring w-full rounded-2xl bg-list px-4 py-3.5 text-sm text-foreground outline-none placeholder:text-muted-foreground";
 
 function WorkspaceStep({
 	workspace,
@@ -322,18 +319,16 @@ function WorkspaceStep({
 			<AuthHeading title="Name your workspace">
 				It's just you for now. You can invite members later.
 			</AuthHeading>
-			<input
+			<Input
 				aria-label="Workspace name"
-				// biome-ignore lint/a11y/noAutofocus: the step asks one question, and this is it.
 				autoFocus
 				value={name}
 				onChange={(event) => setName(event.target.value)}
 				maxLength={WORKSPACE_NAME_MAX_LENGTH}
 				placeholder={firstName ? `e.g. ${firstName}'s bots` : "e.g. Acme"}
-				className={STANDALONE_FIELD}
 			/>
 			{(create.error || update.error) && (
-				<Alert>
+				<Alert variant="destructive">
 					{failureMessage(create.error ?? update.error, {
 						Conflict: "That workspace address is already taken.",
 					})}
@@ -413,7 +408,7 @@ function ConnectProviderStep({
 					))}
 				</SettingsGroup>
 			)}
-			{update.error && <Alert>{failureMessage(update.error)}</Alert>}
+			{update.error && <Alert variant="destructive">{failureMessage(update.error)}</Alert>}
 			<Button
 				size="lg"
 				className="w-full"
@@ -501,7 +496,7 @@ function ChooseModelStep({
 					<ProviderSignInRow provider={provider} service={signInService} />
 				</div>
 			) : choices.length === 0 ? (
-				<Alert>
+				<Alert variant="destructive">
 					{provider.name} lists no models yet. Check it has some, or use another provider.
 				</Alert>
 			) : (
@@ -547,7 +542,7 @@ function ChooseModelStep({
 					</div>
 				</fieldset>
 			)}
-			{choose.error && <Alert>{failureMessage(choose.error)}</Alert>}
+			{choose.error && <Alert variant="destructive">{failureMessage(choose.error)}</Alert>}
 			<Button type="submit" size="lg" className="w-full" disabled={!chosen || choose.isPending}>
 				{choose.isPending ? "Saving…" : "Continue"}
 			</Button>
@@ -614,16 +609,19 @@ function BotStep({
 					onEyesChange={setEyes}
 				/>
 			</div>
-			<input
+			<Input
 				aria-label="Name"
 				value={name}
 				onChange={(event) => setName(event.target.value)}
 				maxLength={BOT_NAME_MAX_LENGTH}
 				placeholder="Give it a name"
-				className={STANDALONE_FIELD}
 			/>
-			{!model && <Alert>Choose a model first, so the bot has something to think with.</Alert>}
-			{create.error && <Alert>{failureMessage(create.error)}</Alert>}
+			{!model && (
+				<Alert variant="destructive">
+					Choose a model first, so the bot has something to think with.
+				</Alert>
+			)}
+			{create.error && <Alert variant="destructive">{failureMessage(create.error)}</Alert>}
 			<Button
 				type="submit"
 				size="lg"
@@ -702,7 +700,7 @@ function InviteMembersStep({
 			<AuthHeading title="Bring your friends">
 				Invite members to your workspace. You can add them to projects later.
 			</AuthHeading>
-			<div className="focus-ring-within flex min-h-14 flex-wrap items-center gap-1.5 rounded-2xl bg-list px-3 py-2.5">
+			<div className="flex flex-wrap items-center gap-1.5">
 				{emails.map((email) => (
 					<span
 						key={email}
@@ -710,7 +708,7 @@ function InviteMembersStep({
 					>
 						{email}
 						<IconButton
-							size="sm"
+							size="icon-xs"
 							label={`Remove ${email}`}
 							onClick={() => setEmails((current) => current.filter((one) => one !== email))}
 							className="size-5 text-soft-foreground [&_svg]:size-2.5"
@@ -722,19 +720,19 @@ function InviteMembersStep({
 				<label htmlFor={inputId} className="sr-only">
 					Email addresses
 				</label>
-				<input
+				<Input
 					id={inputId}
 					value={draft}
 					onChange={(event) => setDraft(event.target.value)}
 					onKeyDown={onKeyDown}
 					onBlur={addDraft}
-					placeholder={count === 0 ? "Email addresses" : ""}
+					placeholder="Email addresses"
 					disabled={sending}
-					className="min-w-40 flex-1 bg-transparent px-1 py-1.5 text-sm text-foreground outline-none placeholder:text-muted-foreground"
+					className="min-w-40 flex-1"
 				/>
 			</div>
 			{failed.length > 0 && (
-				<Alert>
+				<Alert variant="destructive">
 					{failed.map((failure) => (
 						<span key={failure.email} className="block">
 							{failure.email}: {failure.reason}
@@ -808,7 +806,7 @@ function ReadyStep({ workspace, bot }: { workspace: { id: string; slug: string }
 					</div>
 				</div>
 			</div>
-			{complete.error && <Alert>{failureMessage(complete.error)}</Alert>}
+			{complete.error && <Alert variant="destructive">{failureMessage(complete.error)}</Alert>}
 			<Button
 				size="lg"
 				className="w-full"

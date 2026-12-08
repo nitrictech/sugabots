@@ -381,7 +381,7 @@ function ModelChoicePage({
 
 	return (
 		<SettingsPage back={<BackToModels />} backOnWide title={title} description={description}>
-			{error !== undefined && <Alert>{failureMessage(error)}</Alert>}
+			{error !== undefined && <Alert variant="destructive">{failureMessage(error)}</Alert>}
 			<ModelChoiceList
 				models={choices}
 				chosen={current}
@@ -592,9 +592,9 @@ function BuiltInStep({
 					)}
 				</SettingsGroup>
 				{local && baseUrl.trim() !== "" && typedBaseUrl === undefined && (
-					<Alert>{NOT_A_SERVER_ADDRESS}</Alert>
+					<Alert variant="destructive">{NOT_A_SERVER_ADDRESS}</Alert>
 				)}
-				{error !== undefined && <Alert>{failureMessage(error)}</Alert>}
+				{error !== undefined && <Alert variant="destructive">{failureMessage(error)}</Alert>}
 			</DialogFormBody>
 			<DialogFormFooter
 				action={signsIn ? "Continue" : "Add"}
@@ -676,7 +676,7 @@ function CustomProviderStep({
 						secret
 					/>
 				</SettingsGroup>
-				{error !== undefined && <Alert>{failureMessage(error)}</Alert>}
+				{error !== undefined && <Alert variant="destructive">{failureMessage(error)}</Alert>}
 			</DialogFormBody>
 			<DialogFormFooter
 				action="Add"

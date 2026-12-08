@@ -7,7 +7,7 @@ const botNames = ["Growth Desk", "Issue Triager"];
 const meta = preview.meta({
 	title: "Controls/SearchField",
 	component: SearchField,
-	args: { label: "Search bots", look: "sidebar", value: "", onChange: () => {} },
+	args: { label: "Search bots", value: "", onChange: () => {} },
 });
 
 /** FilterBots narrows the list as a member types and restores it when Escape clears the search. */

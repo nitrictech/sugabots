@@ -24,14 +24,12 @@ import {
 	useMuteNotifications,
 	useSetNotificationLevel,
 } from "@/lib/notifications.ts";
+import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/ui/context-menu.tsx";
 import {
-	ContextMenu,
-	ContextMenuContent,
-	ContextMenuTrigger,
 	DropdownMenu,
 	DropdownMenuContent,
-	DropdownMenuGroupLabel,
 	DropdownMenuItem,
+	DropdownMenuLabel,
 	DropdownMenuRadioGroup,
 	DropdownMenuRadioItem,
 	DropdownMenuSeparator,
@@ -197,7 +195,7 @@ function LevelChoices({
 	const FollowedIcon = LEVEL_ICONS[followed];
 	return (
 		<DropdownMenuRadioGroup value={levelChosenFor(settings, place) ?? FOLLOW}>
-			{label && <DropdownMenuGroupLabel>{label}</DropdownMenuGroupLabel>}
+			{label && <DropdownMenuLabel>{label}</DropdownMenuLabel>}
 			<DropdownMenuRadioItem
 				value={FOLLOW}
 				closeOnClick

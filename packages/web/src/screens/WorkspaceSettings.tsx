@@ -28,10 +28,10 @@ import {
 	useWorkspaceTimeZone,
 } from "@/lib/workspace.ts";
 import { Alert } from "@/ui/alert.tsx";
-import { MemberAvatar } from "@/ui/avatar.tsx";
 import { Button } from "@/ui/button.tsx";
 import { DeleteDialog } from "@/ui/delete-dialog.tsx";
-import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
+import { MemberAvatar } from "@/ui/member-avatar.tsx";
+import { SegmentedControl } from "@/ui/segmented-control.tsx";
 import {
 	SettingsControlRow,
 	SettingsDanger,
@@ -110,7 +110,9 @@ export function WorkspaceSettings({
 							{may.manageProviders ? (
 								<WebSearchSettings />
 							) : (
-								<Alert>Only workspace administrators can manage web search.</Alert>
+								<Alert variant="destructive">
+									Only workspace administrators can manage web search.
+								</Alert>
 							)}
 						</SettingsPage>
 					)}
@@ -122,7 +124,9 @@ export function WorkspaceSettings({
 							{may.manageProviders ? (
 								<ComputerSettings />
 							) : (
-								<Alert>Only workspace administrators can manage computers.</Alert>
+								<Alert variant="destructive">
+									Only workspace administrators can manage computers.
+								</Alert>
 							)}
 						</SettingsPage>
 					)}
@@ -131,14 +135,14 @@ export function WorkspaceSettings({
 							<UsageSettings />
 						) : (
 							<SettingsPage title="Usage">
-								<Alert>
+								<Alert variant="destructive">
 									Only workspace administrators can see what the workspace's models cost.
 								</Alert>
 							</SettingsPage>
 						))}
 					{section === "providers" && (
 						<SettingsPage title="Models">
-							<Alert>Only workspace administrators can manage models.</Alert>
+							<Alert variant="destructive">Only workspace administrators can manage models.</Alert>
 						</SettingsPage>
 					)}
 				</>
@@ -256,13 +260,7 @@ const themes: readonly { value: Theme; label: string }[] = [
 function ThemeChoice() {
 	const [theme, setTheme] = useTheme();
 	return (
-		<RadioGroup aria-label="Theme" value={theme} onValueChange={setTheme}>
-			{themes.map((option) => (
-				<RadioGroupItem key={option.value} value={option.value}>
-					{option.label}
-				</RadioGroupItem>
-			))}
-		</RadioGroup>
+		<SegmentedControl aria-label="Theme" value={theme} onValueChange={setTheme} options={themes} />
 	);
 }
 
@@ -280,13 +278,12 @@ const livelinessOptions = livelinessLevels.map((level) => ({
 function LivelinessChoice() {
 	const [liveliness, setLiveliness] = useLivelinessChoice();
 	return (
-		<RadioGroup aria-label="Animations" value={liveliness} onValueChange={setLiveliness}>
-			{livelinessOptions.map((option) => (
-				<RadioGroupItem key={option.value} value={option.value}>
-					{option.label}
-				</RadioGroupItem>
-			))}
-		</RadioGroup>
+		<SegmentedControl
+			aria-label="Animations"
+			value={liveliness}
+			onValueChange={setLiveliness}
+			options={livelinessOptions}
+		/>
 	);
 }
 
@@ -365,7 +362,7 @@ function ReferralLinkSettings() {
 					</span>
 					<Button
 						variant="ghost"
-						size="bare"
+						size="xs"
 						disabled={reset.isPending}
 						onClick={() => reset.mutate()}
 						className="rounded-md px-1 py-0.5 text-xs"

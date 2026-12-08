@@ -11,7 +11,6 @@ import {
 	relativePositionToAbsolutePosition,
 	ySyncPluginKey,
 } from "@tiptap/y-tiptap";
-import { cn } from "cn";
 import {
 	ArrowUp,
 	Bold,
@@ -45,11 +44,12 @@ import {
 	DropdownMenuContent,
 	DropdownMenuItem,
 	DropdownMenuTrigger,
-	MENU_GROUP_LABEL,
 } from "@/ui/dropdown-menu.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
+import { NativeSelect, NativeSelectOption } from "@/ui/native-select.tsx";
 import { SectionLabel } from "@/ui/section-label.tsx";
-import { Tooltip } from "@/ui/tooltip.tsx";
+import { Textarea } from "@/ui/textarea.tsx";
+import { Tip } from "@/ui/tip.tsx";
 import { EditSubmissionStatus } from "./EditSubmissionStatus.tsx";
 import { useEditSubmissions } from "./edit-submissions.ts";
 import type { AskedBot } from "./file-chat.ts";
@@ -477,7 +477,7 @@ function SelectionMenu({
 				<>
 					{editWith && (
 						<>
-							<Tooltip side="top" label={`Ask ${editWith.bot.name}`}>
+							<Tip side="top" label={`Ask ${editWith.bot.name}`}>
 								<button
 									type="button"
 									onClick={editWith.onStart}
@@ -486,7 +486,7 @@ function SelectionMenu({
 									<BotAvatar {...editWith.bot} size={14} />
 									Edit with bot
 								</button>
-							</Tooltip>
+							</Tip>
 							<MenuDivider />
 						</>
 					)}
@@ -504,6 +504,9 @@ function SelectionMenu({
 	);
 }
 
+/** A step stronger than an icon button's own shade while it is on, to read on the menu's fill. */
+const SHADED_ON_THE_MENU = "aria-pressed:bg-hover-strong aria-pressed:hover:bg-hover-strong";
+
 /** Opens the box for a link, lit while the selected text is one. */
 function LinkButton({ editor, onClick }: { editor: Editor; onClick: () => void }) {
 	const linked = useEditorState({
@@ -516,7 +519,7 @@ function LinkButton({ editor, onClick }: { editor: Editor; onClick: () => void }
 			side="top"
 			aria-pressed={linked}
 			onClick={onClick}
-			className={cn(linked && "bg-hover-strong text-foreground")}
+			className={SHADED_ON_THE_MENU}
 		>
 			<Link2 aria-hidden />
 		</IconButton>
@@ -538,7 +541,7 @@ function BlockKindPicker({
 	const shown = BLOCK_KINDS.find(({ kind }) => kind === current) ?? BLOCK_KINDS[0];
 	return (
 		<DropdownMenu onOpenChange={onOpenChange}>
-			<Tooltip side="top" label="Text style">
+			<Tip side="top" label="Text style">
 				<DropdownMenuTrigger
 					aria-label={`Text style, now ${shown.label}`}
 					className="focus-ring flex h-6 items-center gap-1.5 rounded-md pr-1 pl-1.5 text-foreground text-xs transition-colors hover:bg-hover data-popup-open:bg-hover"
@@ -547,9 +550,9 @@ function BlockKindPicker({
 					{shown.label}
 					<ChevronDown aria-hidden size={12} className="text-subtle-foreground" />
 				</DropdownMenuTrigger>
-			</Tooltip>
+			</Tip>
 			<DropdownMenuContent align="start" className="min-w-56">
-				<SectionLabel render={<p />} className={MENU_GROUP_LABEL}>
+				<SectionLabel render={<p />} className="px-2.5 pt-2 pb-1">
 					Turn into
 				</SectionLabel>
 				{BLOCK_KINDS.map(({ kind, label, Icon, typed }) => (
@@ -588,7 +591,7 @@ function FormatButton({
 			side="top"
 			aria-pressed={active}
 			onClick={toggle}
-			className={cn(active && "bg-hover-strong text-foreground")}
+			className={SHADED_ON_THE_MENU}
 		>
 			<Icon aria-hidden />
 		</IconButton>
@@ -792,24 +795,26 @@ function FileChatDestination({
 }) {
 	if (!chats.length && !chatId) return null;
 	return (
-		<label className="flex items-center gap-2 border-border border-b px-3 py-2 text-muted-foreground text-xs">
-			Post in
-			<select
-				className="focus-ring h-7 min-w-0 flex-1 rounded-md border border-border bg-card px-2 text-foreground"
+		<div className="flex items-center gap-2 border-border border-b px-3 py-2 text-muted-foreground text-xs">
+			<span aria-hidden>Post in</span>
+			<NativeSelect
+				aria-label="Post in"
+				size="sm"
+				className="min-w-0 flex-1"
 				value={chatId ?? ""}
 				onChange={(event) => onChange(event.target.value || null)}
 			>
-				<option value="">New project chat</option>
+				<NativeSelectOption value="">New project chat</NativeSelectOption>
 				{chatId && !chats.some(({ chat }) => chat.id === chatId) && (
-					<option value={chatId}>Current chat</option>
+					<NativeSelectOption value={chatId}>Current chat</NativeSelectOption>
 				)}
 				{chats.map(({ chat }) => (
-					<option key={chat.id} value={chat.id}>
+					<NativeSelectOption key={chat.id} value={chat.id}>
 						{chat.title}
-					</option>
+					</NativeSelectOption>
 				))}
-			</select>
-		</label>
+			</NativeSelect>
+		</div>
 	);
 }
 
@@ -865,7 +870,7 @@ function AskBox({
 		<div
 			ref={box}
 			style={at}
-			className="focus-ring-within absolute z-10 flex w-80 max-w-full flex-col rounded-xl border border-border-strong bg-panel shadow-popover"
+			className="absolute z-10 flex w-80 max-w-full flex-col rounded-xl border border-border-strong bg-panel shadow-popover"
 		>
 			{bot.chats && <FileChatDestination chats={bot.chats} chatId={chatId} onChange={selectChat} />}
 			{chatId === null && bot.projectName && (
@@ -877,7 +882,7 @@ function AskBox({
 				<span className="grid size-7 shrink-0 place-items-center">
 					<BotAvatar {...bot} size={16} />
 				</span>
-				<textarea
+				<Textarea
 					ref={field}
 					rows={1}
 					aria-label={`What ${bot.name} should ${writing ? "write" : "change"}`}
@@ -895,7 +900,7 @@ function AskBox({
 							send();
 						}
 					}}
-					className="field-sizing-content max-h-40 min-w-0 flex-1 resize-none bg-transparent py-1 text-foreground text-sm outline-none placeholder:text-subtle-foreground"
+					className="max-h-40 min-h-8 flex-1 resize-none"
 				/>
 				<button
 					type="button"

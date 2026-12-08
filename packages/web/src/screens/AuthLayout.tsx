@@ -55,7 +55,7 @@ export function AuthHeading({ title, children }: { title: ReactNode; children?: 
 /** Back, at a page's top left, to the page or step before. */
 export function AuthBackButton({ onClick }: { onClick: () => void }) {
 	return (
-		<Button variant="link" size="bare" onClick={onClick} className="gap-0.5 text-sm">
+		<Button variant="link" size="xs" onClick={onClick} className="gap-0.5 text-sm">
 			<ChevronLeft aria-hidden strokeWidth={2.4} className="size-4" />
 			Back
 		</Button>
@@ -65,15 +65,11 @@ export function AuthBackButton({ onClick }: { onClick: () => void }) {
 /** A quieter way on, under a form: Forgot password, Skip for now. */
 export function QuietLink({ onClick, children }: { onClick: () => void; children: ReactNode }) {
 	return (
-		<Button variant="ghost" size="bare" onClick={onClick} className="self-center p-1.5 text-sm">
+		<Button variant="ghost" size="xs" onClick={onClick} className="self-center p-1.5 text-sm">
 			{children}
 		</Button>
 	);
 }
-
-/** A field inside a `FormRow`, filling the row after its label. */
-export const fieldClass =
-	"min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground";
 
 /** One labelled field in the form's card, as every form in the app lays them out. */
 export function FormRow({
@@ -86,7 +82,7 @@ export function FormRow({
 	children: ReactNode;
 }) {
 	return (
-		<div className="flex items-center gap-3 border-border border-b px-4 py-3.5 last:border-b-0 focus-within:bg-panel">
+		<div className="flex items-center gap-3 border-border border-b px-4 py-3.5 last:border-b-0">
 			<label htmlFor={id} className="w-24 shrink-0 text-sm text-muted-foreground">
 				{label}
 			</label>

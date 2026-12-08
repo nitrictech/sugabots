@@ -12,9 +12,10 @@ import {
 	DropdownMenuRadioItem,
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu.tsx";
+import { Input } from "@/ui/input.tsx";
 import { LetterTile } from "@/ui/letter-tile.tsx";
-import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
 import { SectionLabel } from "@/ui/section-label.tsx";
+import { SegmentedControl } from "@/ui/segmented-control.tsx";
 import { useCommittedDraft } from "@/ui/use-committed-draft.ts";
 
 /*
@@ -312,7 +313,7 @@ export function SettingsFieldRow({
 	const id = useId();
 	return (
 		<SettingsControlRow label={label} htmlFor={id}>
-			<input
+			<Input
 				id={id}
 				type={secret ? "password" : "text"}
 				autoComplete={secret ? "new-password" : "off"}
@@ -320,10 +321,7 @@ export function SettingsFieldRow({
 				onChange={(event) => onChange(event.target.value)}
 				placeholder={placeholder}
 				maxLength={maxLength}
-				className={cn(
-					"min-w-0 flex-1 bg-transparent text-xs rounded-sm text-foreground focus-ring placeholder:text-subtle-foreground",
-					mono && "font-mono",
-				)}
+				className={cn("flex-1", mono && "font-mono")}
 			/>
 		</SettingsControlRow>
 	);
@@ -361,12 +359,12 @@ export function SettingsNameRow({
 	return (
 		<>
 			<SettingsControlRow label={label} htmlFor={id}>
-				<input
+				<Input
 					id={id}
 					{...fieldProps}
 					maxLength={maxLength}
 					autoComplete="off"
-					className="-ml-2.5 h-8 min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-2.5 text-xs text-foreground outline-none hover:border-border-strong focus-visible:border-ring focus-visible:bg-settings-row-hover"
+					className="flex-1"
 				/>
 			</SettingsControlRow>
 			{error && <SettingsRowAlert>{error}</SettingsRowAlert>}
@@ -428,23 +426,13 @@ export function SettingsChoiceRow<Value extends string>({
 	return (
 		<div className={cn(SETTINGS_ROW, "py-2.5 max-sm:flex-col max-sm:items-stretch max-sm:gap-2")}>
 			<SettingsFieldLabel>{label}</SettingsFieldLabel>
-			<RadioGroup
+			<SegmentedControl
 				aria-label={label}
-				// Null, not undefined, keeps the group controlled while no option is chosen.
 				value={value ?? null}
-				onValueChange={(next) => next !== null && onChange(next)}
+				onValueChange={onChange}
 				className="sm:ml-auto max-sm:w-full"
-			>
-				{options.map((option) => (
-					<RadioGroupItem
-						key={option.value}
-						value={option.value}
-						className="max-sm:flex-1 max-sm:text-center"
-					>
-						{option.label}
-					</RadioGroupItem>
-				))}
-			</RadioGroup>
+				options={options}
+			/>
 		</div>
 	);
 }
@@ -569,7 +557,7 @@ export function SettingsRowButton({
 export function SettingsRowAlert({ children }: { children: ReactNode }) {
 	return (
 		<div className="border-border border-b px-4 py-3 last:border-b-0">
-			<Alert>{children}</Alert>
+			<Alert variant="destructive">{children}</Alert>
 		</div>
 	);
 }

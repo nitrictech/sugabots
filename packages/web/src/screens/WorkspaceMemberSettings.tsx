@@ -8,7 +8,7 @@ import {
 	workspaceRoleLabel,
 } from "@sugabots/contracts";
 import { Link, useRouter } from "@tanstack/react-router";
-import { X } from "lucide-react";
+import { CircleCheck, X } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import { memberSettingsLink, settingsSectionLink } from "@/lib/links.ts";
@@ -30,8 +30,7 @@ import {
 	useWorkspaceInvitations,
 } from "@/lib/workspace.ts";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
-import { Alert, Success } from "@/ui/alert.tsx";
-import { MemberAvatar } from "@/ui/avatar.tsx";
+import { Alert } from "@/ui/alert.tsx";
 import { useBackToLinkedPage, useLeave } from "@/ui/back-button.tsx";
 import { Button } from "@/ui/button.tsx";
 import { DeleteDialog } from "@/ui/delete-dialog.tsx";
@@ -44,7 +43,9 @@ import {
 } from "@/ui/dialog-form.tsx";
 import { EmptyState } from "@/ui/empty-state.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
-import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
+import { Input } from "@/ui/input.tsx";
+import { MemberAvatar } from "@/ui/member-avatar.tsx";
+import { SegmentedControl } from "@/ui/segmented-control.tsx";
 import {
 	PageBackLink,
 	SettingsAddButton,
@@ -156,14 +157,17 @@ function Roster({
 			}
 		>
 			{cleanupPending && (
-				<Success>
+				<Alert role="status">
+					<CircleCheck aria-hidden />
 					Member removed. Their Personal Assistants’ computer cleanup will finish in the background.
-				</Success>
+				</Alert>
 			)}
 			{memberships.isPending ? (
 				<p className="m-0 text-xs text-muted-foreground">Loading members…</p>
 			) : memberships.error ? (
-				<Alert>Members couldn't be loaded. Reload the page to try again.</Alert>
+				<Alert variant="destructive">
+					Members couldn't be loaded. Reload the page to try again.
+				</Alert>
 			) : (
 				<SettingsGroup label="Members">
 					{memberships.data?.map((membership) => (
@@ -250,7 +254,6 @@ function Invitations({
 								</Button>
 								<IconButton
 									label={`Revoke the invitation for ${invitation.email}`}
-									variant="quiet"
 									disabled={cancel.isPending}
 									onClick={() => cancel.mutate(invitation.id)}
 								>
@@ -365,19 +368,14 @@ function MemberPage({
 					label="Role"
 					trailing={
 						mayManageThem ? (
-							<RadioGroup
+							<SegmentedControl
 								aria-label={`Role for ${membership.member.name}`}
 								value={role}
 								onValueChange={(next) =>
 									updateRole.mutate({ membershipId: membership.id, role: next })
 								}
-							>
-								{roleOptions(canManageAdmins).map((option) => (
-									<RadioGroupItem key={option.value} value={option.value}>
-										{option.label}
-									</RadioGroupItem>
-								))}
-							</RadioGroup>
+								options={roleOptions(canManageAdmins)}
+							/>
 						) : (
 							<SettingsValue>{workspaceRoleLabel(role)}</SettingsValue>
 						)
@@ -547,31 +545,29 @@ function InviteMembersDialog({
 				<label htmlFor={emailsId} className="sr-only">
 					Email addresses
 				</label>
-				<input
+				<Input
 					id={emailsId}
 					value={text}
 					onChange={(event) => setText(event.target.value)}
 					placeholder="Email addresses, separated by commas"
 					disabled={sending}
 					autoComplete="off"
-					className="focus-ring w-full rounded-xl border border-settings-card-border bg-settings-card px-4 py-3.5 text-xs text-foreground leading-5 outline-none placeholder:text-muted-foreground"
 				/>
 				<SettingsGroup note={workspaceRoleDescription(role)}>
 					<SettingsRow
 						label="Role"
 						trailing={
-							<RadioGroup aria-label="Role" value={role} onValueChange={setRole}>
-								{roleOptions(canManageAdmins).map((option) => (
-									<RadioGroupItem key={option.value} value={option.value}>
-										{option.label}
-									</RadioGroupItem>
-								))}
-							</RadioGroup>
+							<SegmentedControl
+								aria-label="Role"
+								value={role}
+								onValueChange={setRole}
+								options={roleOptions(canManageAdmins)}
+							/>
 						}
 					/>
 				</SettingsGroup>
 				{failed.length > 0 && (
-					<Alert>
+					<Alert variant="destructive">
 						{failed.map((failure) => (
 							<span key={failure.email} className="block">
 								{failure.email}: {failure.reason}

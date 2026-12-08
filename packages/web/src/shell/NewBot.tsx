@@ -41,10 +41,11 @@ import { Button } from "@/ui/button.tsx";
 import { CloseButton } from "@/ui/close-button.tsx";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/ui/dialog.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
+import { Input } from "@/ui/input.tsx";
 import { LetterTile } from "@/ui/letter-tile.tsx";
-import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
 import { noMatchesLabel, SearchField, useSearchFilter } from "@/ui/search-field.tsx";
 import { SectionLabel } from "@/ui/section-label.tsx";
+import { SegmentedControl } from "@/ui/segmented-control.tsx";
 import { SettingsRadioMark } from "@/ui/settings-page.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs.tsx";
 
@@ -132,14 +133,16 @@ export function NewBotDialog({ onCreated }: { onCreated: (bot: Bot) => Promise<v
 	const failures = (
 		<>
 			{create.error && (
-				<Alert>
+				<Alert variant="destructive">
 					{failureMessage(create.error, {
 						Conflict: "A bot with that name already exists. Try another name.",
 						Forbidden: "You can't make a bot in this workspace.",
 					})}
 				</Alert>
 			)}
-			{models.error && <Alert>Models couldn't be loaded. Close this and try again.</Alert>}
+			{models.error && (
+				<Alert variant="destructive">Models couldn't be loaded. Close this and try again.</Alert>
+			)}
 		</>
 	);
 
@@ -189,7 +192,7 @@ export function NewBotDialog({ onCreated }: { onCreated: (bot: Bot) => Promise<v
 							className="flex w-72 shrink-0 flex-col items-center gap-5 p-6 transition-colors"
 							style={stage}
 						>
-							<input
+							<Input
 								ref={nameField}
 								aria-label="Name"
 								value={name}
@@ -197,7 +200,7 @@ export function NewBotDialog({ onCreated }: { onCreated: (bot: Bot) => Promise<v
 								placeholder="Name your bot"
 								maxLength={BOT_NAME_MAX_LENGTH}
 								autoComplete="off"
-								className="mt-4 w-full rounded-xl border border-transparent bg-transparent px-3 py-2 text-center font-semibold text-xl text-foreground tracking-tight focus-ring transition-colors placeholder:text-subtle-foreground hover:border-border-strong hover:bg-chip focus-visible:border-border-strong focus-visible:bg-chip"
+								className="mt-4 text-center"
 							/>
 							<div className="grid flex-1 place-items-center">
 								<CreationFace avatar={avatar} />
@@ -340,7 +343,7 @@ function PhoneNewBot({
 				</button>
 				{!customising && (
 					<>
-						<input
+						<Input
 							aria-label="Name"
 							value={name}
 							onChange={(event) => onNameChange(event.target.value)}
@@ -349,7 +352,6 @@ function PhoneNewBot({
 							placeholder="Name your bot"
 							maxLength={BOT_NAME_MAX_LENGTH}
 							autoComplete="off"
-							className="h-12 w-full rounded-xl border border-border-strong bg-panel px-4 text-base text-foreground outline-none placeholder:text-subtle-foreground focus:border-primary-tint-border"
 						/>
 						{alerts}
 					</>
@@ -492,7 +494,6 @@ function ModelPicker({
 					}}
 					placeholder={`Search ${formatCount(models.length, "model", "models")}`}
 					autoComplete="off"
-					className="h-10 gap-2 rounded-lg border border-border-strong bg-transparent"
 				/>
 			</div>
 			<div ref={list} className="min-h-0 flex-1 overflow-y-auto px-3 pb-4 max-md:max-h-96">
@@ -856,19 +857,14 @@ function VisibilityChoice({
 	const meaning = useId();
 	return (
 		<div className="flex w-full flex-col gap-1.5">
-			<RadioGroup
+			<SegmentedControl
 				aria-label="Who can see it"
 				aria-describedby={meaning}
 				value={value}
 				onValueChange={onChange}
 				className="w-full"
-			>
-				{VISIBILITY_OPTIONS.map((option) => (
-					<RadioGroupItem key={option.value} value={option.value} className="flex-1">
-						{option.label}
-					</RadioGroupItem>
-				))}
-			</RadioGroup>
+				options={VISIBILITY_OPTIONS}
+			/>
 			<p id={meaning} className="text-muted-foreground text-xs">
 				{VISIBILITY_MEANINGS[value]}
 			</p>

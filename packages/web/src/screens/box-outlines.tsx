@@ -50,7 +50,7 @@ import {
 } from "@/lib/deck.ts";
 import { type FollowedNode, followNode, keyOfFollowedNode } from "@/lib/followed-node.ts";
 import { IS_MAC } from "@/lib/platform.ts";
-import { Tooltip } from "@/ui/tooltip.tsx";
+import { Tip } from "@/ui/tip.tsx";
 import { drawnSlideBody, previewingBox, withoutBoxPreview } from "./deck-stage.ts";
 
 /*
@@ -610,7 +610,7 @@ function BoxOutline({
 			{...{ [OUTLINED_BOX_ATTRIBUTE]: box }}
 			style={outlineStyle(frame)}
 		>
-			<Tooltip label={BOX_FRAME_BLOCKED_WORDS} disabled={!fixed}>
+			<Tip label={BOX_FRAME_BLOCKED_WORDS} disabled={!fixed}>
 				<button
 					type="button"
 					className="box-move"
@@ -620,7 +620,7 @@ function BoxOutline({
 					onKeyDown={(event) => onKeyDown(event, undefined)}
 					{...focusing}
 				/>
-			</Tooltip>
+			</Tip>
 			{editing &&
 				!fixed &&
 				HANDLES.map((handle) => (

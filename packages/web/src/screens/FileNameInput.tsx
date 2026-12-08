@@ -2,6 +2,7 @@ import { MAX_FILE_TITLE_CHARACTERS } from "@sugabots/contracts";
 import { type RefObject, useId, useLayoutEffect, useRef } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import { useSaving } from "@/lib/saving.ts";
+import { Input } from "@/ui/input.tsx";
 
 export function FileNameInput({
 	initialTitle,
@@ -24,7 +25,7 @@ export function FileNameInput({
 
 	return (
 		<>
-			<input
+			<Input
 				ref={input}
 				aria-label="File name"
 				aria-invalid={failure !== undefined || undefined}
@@ -33,7 +34,7 @@ export function FileNameInput({
 				maxLength={MAX_FILE_TITLE_CHARACTERS}
 				readOnly={pending}
 				enterKeyHint="done"
-				className="field-sizing-content min-w-20 max-w-full rounded-sm border border-border-strong bg-list px-1 py-1 text-foreground outline-none focus:border-primary max-md:min-h-11"
+				className="field-sizing-content w-auto min-w-20 max-w-full"
 				onChange={clearFailure}
 				onKeyDown={(event) => {
 					if (event.nativeEvent.isComposing || (event.key !== "Enter" && event.key !== "Escape"))

@@ -1,4 +1,3 @@
-import { Select } from "@base-ui/react/select";
 import {
 	type CalendarSchedule,
 	MAX_EVERY_DAYS,
@@ -6,8 +5,7 @@ import {
 	MAX_EVERY_WEEKS,
 } from "@sugabots/contracts";
 import { formatEvery, formatTime } from "@sugabots/contracts/routine-schedule-label";
-import { cn } from "cn";
-import { Check, Minus, Plus, X } from "lucide-react";
+import { Minus, Plus, X } from "lucide-react";
 import {
 	canAddTime,
 	DAY_OPTIONS,
@@ -20,8 +18,8 @@ import {
 	withRepeat,
 } from "@/lib/routine-schedule.ts";
 import { Button } from "@/ui/button.tsx";
-import { MENU_ITEM, MENU_POPUP } from "@/ui/dropdown-menu.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/select.tsx";
 import {
 	SettingsChoiceRow,
 	SettingsControlRow,
@@ -242,52 +240,24 @@ function TimeSelect({
 	onChange: (time: number) => void;
 }) {
 	return (
-		<Select.Root
+		<Select
 			value={value}
 			itemToStringLabel={formatTime}
 			onValueChange={(picked) => {
 				if (picked !== null) onChange(picked);
 			}}
 		>
-			<Select.Trigger
-				aria-label={label}
-				className="focus-ring cursor-pointer rounded-lg py-1.5 pr-1 pl-3 font-semibold text-sm text-foreground tabular-nums"
-			>
-				<Select.Value />
-			</Select.Trigger>
-			<Select.Portal>
-				<Select.Positioner
-					className="isolate z-50 outline-none"
-					alignItemWithTrigger={false}
-					align="start"
-					sideOffset={6}
-				>
-					<Select.Popup
-						className={cn(
-							MENU_POPUP,
-							"max-h-popover min-w-(--anchor-width) scrollbar-gutter-stable",
-						)}
-					>
-						{options.map((option) => (
-							<Select.Item
-								key={option}
-								value={option}
-								disabled={taken.includes(option)}
-								className={cn(MENU_ITEM, "min-h-8 gap-3 py-1.5 pr-2 tabular-nums")}
-							>
-								<Select.ItemText className="flex-1">{formatTime(option)}</Select.ItemText>
-								{/* Holds the tick's room on every row, so the list is as wide with it as without. */}
-								<span className="flex size-4 shrink-0 text-link">
-									<Select.ItemIndicator className="flex">
-										<Check aria-hidden className="size-4" />
-									</Select.ItemIndicator>
-								</span>
-							</Select.Item>
-						))}
-					</Select.Popup>
-				</Select.Positioner>
-			</Select.Portal>
-		</Select.Root>
+			<SelectTrigger aria-label={label} size="sm">
+				<SelectValue />
+			</SelectTrigger>
+			<SelectContent alignItemWithTrigger={false} align="start" className="max-h-popover">
+				{options.map((option) => (
+					<SelectItem key={option} value={option} disabled={taken.includes(option)}>
+						{formatTime(option)}
+					</SelectItem>
+				))}
+			</SelectContent>
+		</Select>
 	);
 }
 
@@ -319,7 +289,7 @@ function StepperRow({
 	return (
 		<SettingsControlRow label={label}>
 			<span className="flex flex-1 items-center justify-end gap-3">
-				<IconButton variant="round" label={lessLabel} onClick={onLess} disabled={!onLess}>
+				<IconButton label={lessLabel} onClick={onLess} disabled={!onLess}>
 					<Minus strokeWidth={2.4} />
 				</IconButton>
 				<output
@@ -328,7 +298,7 @@ function StepperRow({
 				>
 					{value}
 				</output>
-				<IconButton variant="round" label={moreLabel} onClick={onMore} disabled={!onMore}>
+				<IconButton label={moreLabel} onClick={onMore} disabled={!onMore}>
 					<Plus strokeWidth={2.4} />
 				</IconButton>
 			</span>

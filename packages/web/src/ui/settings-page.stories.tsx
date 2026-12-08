@@ -2,7 +2,7 @@ import { Repeat } from "lucide-react";
 import { useState } from "react";
 import { expect, fn } from "storybook/test";
 import preview from "#storybook/preview";
-import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
+import { SegmentedControl } from "@/ui/segmented-control.tsx";
 import {
 	PageBackLink,
 	SettingsDanger,
@@ -19,17 +19,16 @@ import { Switch } from "./switch.tsx";
 function Theme() {
 	const [theme, setTheme] = useState<"dark" | "light" | "system">("dark");
 	return (
-		<RadioGroup aria-label="Theme" value={theme} onValueChange={setTheme}>
-			{[
+		<SegmentedControl
+			aria-label="Theme"
+			value={theme}
+			onValueChange={setTheme}
+			options={[
 				{ value: "dark", label: "Dark" },
 				{ value: "light", label: "Light" },
 				{ value: "system", label: "System" },
-			].map((option) => (
-				<RadioGroupItem key={option.value} value={option.value}>
-					{option.label}
-				</RadioGroupItem>
-			))}
-		</RadioGroup>
+			]}
+		/>
 	);
 }
 

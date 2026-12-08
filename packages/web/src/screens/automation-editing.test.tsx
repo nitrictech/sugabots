@@ -202,7 +202,7 @@ async function pickTime(chip: number, minutesPastMidnight: number) {
 	const option = await screen.findByRole("option", { name: formatTime(minutesPastMidnight) });
 	fireEvent.pointerDown(option, { pointerType: "mouse" });
 	fireEvent.click(option);
-	await waitFor(() => expect(trigger.textContent).toBe(formatTime(minutesPastMidnight)));
+	await waitFor(() => expect(trigger.textContent).toContain(formatTime(minutesPastMidnight)));
 }
 
 async function fillNewAutomation(name: string, instructions: string) {
@@ -972,10 +972,9 @@ describe("a bot's automations", () => {
 		expect(within(panel).queryByRole("button", { name: "Start a run" })).toBeNull();
 		expect(within(panel).queryByRole("button", { name: /^More for / })).toBeNull();
 		expect(screen.queryByRole("link", { name: "New automation" })).toBeNull();
-		expect(within(panel).getByRole("switch", { name: "Automation on" })).toHaveProperty(
-			"disabled",
-			true,
-		);
+		expect(
+			within(panel).getByRole("switch", { name: "Automation on" }).hasAttribute("data-disabled"),
+		).toBe(true);
 
 		within(panel).getByText("Weekdays at 8:00");
 		expect(within(panel).queryByRole("button", { name: /^Weekdays at 8:00/ })).toBeNull();
@@ -1014,7 +1013,7 @@ describe("a bot's automations", () => {
 		);
 		mount(automationPage(morningBrief));
 		const off = await screen.findByRole("switch", { name: `Pause ${name}` });
-		expect(off).toHaveProperty("disabled", false);
+		expect(off.hasAttribute("data-disabled")).toBe(false);
 		expect(screen.queryByLabelText("Instructions")).toBeNull();
 		expect(screen.queryByRole("button", { name: "Start a run" })).toBeNull();
 		expect(client.api.chats.projectChats).not.toHaveBeenCalled();

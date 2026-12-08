@@ -37,6 +37,7 @@ import { resourcePermissions } from "@/lib/resource-owner.tsx";
 import { ConnectorMark } from "@/ui/connector-mark.tsx";
 import { CopyIconButton } from "@/ui/copy-icon-button.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
+import { Input } from "@/ui/input.tsx";
 import {
 	SettingsControlRow,
 	SettingsFieldLabel,
@@ -233,7 +234,7 @@ export function WebhookGroups({
 			<SettingsGroup>
 				<SettingsControlRow label="Address">
 					<code className="min-w-0 flex-1 truncate font-mono text-xs text-foreground">{url}</code>
-					<CopyIconButton label="Copy address" text={url} size="lg" />
+					<CopyIconButton label="Copy address" text={url} size="icon" />
 				</SettingsControlRow>
 				<SourceRow
 					auth={auth}
@@ -503,14 +504,14 @@ function CommittedFieldRow({
 	const id = useId();
 	return (
 		<SettingsControlRow label={label} htmlFor={id}>
-			<input
+			<Input
 				id={id}
 				{...fieldProps}
 				disabled={pending}
 				autoComplete="off"
 				spellCheck={false}
 				placeholder={placeholder}
-				className="focus-ring -mx-1 -my-1 min-w-0 flex-1 rounded-md bg-transparent px-2 py-1 font-mono text-xs text-foreground placeholder:text-muted-foreground"
+				className="flex-1 font-mono"
 			/>
 		</SettingsControlRow>
 	);
@@ -615,24 +616,28 @@ function SecretField({
 		<div className="flex flex-col gap-2 border-border border-b px-4 py-2.5 last:border-b-0">
 			<div className="flex min-h-7 items-center gap-3">
 				<SettingsFieldLabel htmlFor={id}>{label}</SettingsFieldLabel>
-				<input
+				<Input
 					id={id}
 					type={shown ? "text" : "password"}
 					{...field}
 					autoComplete="off"
 					spellCheck={false}
 					placeholder={secretPlaceholder(auth)}
-					className="focus-ring -mx-1 -my-1 min-w-0 flex-1 rounded-md bg-transparent px-2 py-1 font-mono text-xs text-foreground placeholder:font-sans placeholder:text-sm placeholder:text-muted-foreground"
+					className="flex-1 font-mono"
 				/>
 				{field.value !== "" && (
 					<>
-						<IconButton label={shown ? "Hide" : "Show"} size="lg" onClick={() => setShown(!shown)}>
+						<IconButton
+							label={shown ? "Hide" : "Show"}
+							size="icon"
+							onClick={() => setShown(!shown)}
+						>
 							{shown ? <EyeOff /> : <Eye />}
 						</IconButton>
 						<CopyIconButton
 							label={`Copy ${label.toLowerCase()}`}
 							text={field.value.trim()}
-							size="lg"
+							size="icon"
 						/>
 					</>
 				)}

@@ -300,7 +300,7 @@ export function FoldedRequest({ input }: { input: ToolCallPart["input"] }) {
 			</div>
 			<Button
 				variant="link"
-				size="text"
+				size="xs"
 				aria-expanded={open}
 				aria-controls={bodyId}
 				onClick={() => setOpen(!open)}
@@ -540,7 +540,7 @@ export function Answer({
 	);
 	const deny = (
 		<Button
-			variant="muted"
+			variant="secondary"
 			disabled={pending}
 			onClick={() => onDecide("deny")}
 			aria-label={`Deny: ${actionLabel}`}
@@ -671,7 +671,7 @@ function EntryList({ entries, depth }: { entries: unknown[]; depth: number }) {
 			{entries.length > ENTRIES_SHOWN && (
 				<Button
 					variant="link"
-					size="text"
+					size="xs"
 					onClick={() => setShowAll((was) => !was)}
 					className="ml-7 font-semibold"
 				>

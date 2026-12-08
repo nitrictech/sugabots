@@ -113,7 +113,7 @@ export function Invitation({ id, onDone }: { id: string; onDone: () => Promise<v
 	if (error !== undefined) {
 		return (
 			<AuthLayout title={joined ? "Invitation accepted" : "This invitation didn't work"}>
-				<Alert>{error}</Alert>
+				<Alert variant="destructive">{error}</Alert>
 				<Button
 					variant="secondary"
 					size="lg"

@@ -6,8 +6,8 @@ import { type ReactNode, useEffect, useState } from "react";
 import { useAttentionCounts } from "@/lib/chats.ts";
 import { useOpenSettings } from "@/lib/open-settings.ts";
 import { useSession } from "@/lib/session.ts";
-import { MemberAvatar } from "@/ui/avatar.tsx";
 import { CountBadge } from "@/ui/count-badge.tsx";
+import { MemberAvatar } from "@/ui/member-avatar.tsx";
 
 /** The phone's three places, along the foot of the screen, in their order there. */
 const TABS = ["home", "approvals", "you"] as const;

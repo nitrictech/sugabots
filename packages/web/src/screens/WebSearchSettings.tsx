@@ -35,7 +35,8 @@ import { TextEntryRow } from "./text-entry-row.tsx";
 export function WebSearchSettings() {
 	const provider = useSearchProvider();
 	if (provider.isPending) return null;
-	if (provider.isError) return <Alert>{failureMessage(provider.error)}</Alert>;
+	if (provider.isError)
+		return <Alert variant="destructive">{failureMessage(provider.error)}</Alert>;
 	return <WebSearchGroups provider={provider.data ?? null} />;
 }
 
@@ -130,7 +131,7 @@ function WebSearchGroups({ provider }: { provider: SearchProvider | null }) {
 					</div>
 				)}
 			</div>
-			{error && <Alert>{error}</Alert>}
+			{error && <Alert variant="destructive">{error}</Alert>}
 		</>
 	);
 }

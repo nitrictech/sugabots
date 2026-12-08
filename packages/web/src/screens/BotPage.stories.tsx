@@ -437,7 +437,7 @@ export const SignInExpiredOnAPhone = meta.story({
 export const ProjectOpensNewChat = meta.story({
 	render: () => <StoryApp path={`/${storyWorkspace.slug}/projects/${revenue.slug}`} />,
 	play: async ({ canvas }) => {
-		await expect(await canvas.findByText("What do you need done?")).toBeVisible();
+		await expect(await canvas.findByText("What do you need help with?")).toBeVisible();
 		const list = await canvas.findByRole("region", { name: "Chats" });
 		await expect(await within(list).findByRole("link", { name: /^Planning/ })).not.toHaveAttribute(
 			"aria-current",

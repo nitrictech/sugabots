@@ -34,7 +34,7 @@ export const Disabled = meta.story({
 	args: { disabled: true },
 });
 
-/** Quiet text, as Show more beside a list, at the size of a row's small text. */
-export const QuietText = meta.story({
-	args: { variant: "quiet", size: "text", children: "Show more" },
+/** Link reads as text, as Show more beside a list. */
+export const LinkText = meta.story({
+	args: { variant: "link", size: "xs", children: "Show more" },
 });

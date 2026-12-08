@@ -13,6 +13,7 @@ import { useSaving } from "@/lib/saving.ts";
 import { Alert } from "@/ui/alert.tsx";
 import { Button } from "@/ui/button.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
+import { Input } from "@/ui/input.tsx";
 import { SettingsAddRow, SettingsGroup, SettingsRow } from "@/ui/settings-page.tsx";
 import { Textarea } from "@/ui/textarea.tsx";
 
@@ -102,7 +103,9 @@ export function FilterGroup({
 					At most {MAX_WEBHOOK_FILTER_TESTS} tests.
 				</p>
 			)}
-			{saving.failure !== undefined && <Alert>{failureMessage(saving.failure)}</Alert>}
+			{saving.failure !== undefined && (
+				<Alert variant="destructive">{failureMessage(saving.failure)}</Alert>
+			)}
 		</SettingsGroup>
 	);
 }
@@ -137,7 +140,7 @@ function FilterTestEditor({
 			<label htmlFor={pathId} className="text-foreground text-xs">
 				JSON path
 			</label>
-			<input
+			<Input
 				id={pathId}
 				value={path}
 				onChange={(event) => setPath(event.target.value)}
@@ -145,7 +148,7 @@ function FilterTestEditor({
 				autoComplete="off"
 				spellCheck={false}
 				placeholder="data.labels.name"
-				className="focus-ring min-w-0 rounded-md border border-border bg-list px-3 py-2 font-mono text-foreground text-xs"
+				className="font-mono"
 			/>
 			{values.map((value, index) => (
 				<div key={value.id} className="flex items-start gap-2">
@@ -162,7 +165,7 @@ function FilterTestEditor({
 								),
 							)
 						}
-						className="min-h-10 rounded-md border-border px-3 py-2 font-mono text-xs"
+						className="min-h-8 font-mono"
 					/>
 					<IconButton
 						label={`Remove value ${index + 1}`}

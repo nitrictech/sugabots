@@ -1,14 +1,14 @@
 import { expect, screen, waitFor } from "storybook/test";
 import preview from "#storybook/preview";
-import { Button } from "./button.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
-	DropdownMenuGroupLabel,
+	DropdownMenuLabel,
 	DropdownMenuRadioGroup,
 	DropdownMenuRadioItem,
 	DropdownMenuTrigger,
-} from "./dropdown-menu.tsx";
+} from "@/ui/dropdown-menu.tsx";
+import { Button } from "./button.tsx";
 import { SectionLabel } from "./section-label.tsx";
 import { sidebarRow } from "./sidebar-row.ts";
 
@@ -43,7 +43,7 @@ export const InAMenu = meta.story({
 			<DropdownMenuTrigger render={<Button variant="secondary">Notifications</Button>} />
 			<DropdownMenuContent className="min-w-56">
 				<DropdownMenuRadioGroup defaultValue="mentions">
-					<DropdownMenuGroupLabel>Notify you about…</DropdownMenuGroupLabel>
+					<DropdownMenuLabel>Notify you about…</DropdownMenuLabel>
 					<DropdownMenuRadioItem value="all">Everything</DropdownMenuRadioItem>
 					<DropdownMenuRadioItem value="mentions">Mentions and replies</DropdownMenuRadioItem>
 					<DropdownMenuRadioItem value="nothing">Nothing</DropdownMenuRadioItem>

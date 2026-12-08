@@ -72,7 +72,7 @@ function Restrictions({
 	return (
 		<Page title={title} parent={<BotCrumb bot={bot} />} place={{ kind: "owner", owner: { bot } }}>
 			<SettingsPage>
-				{error != null && <Alert>{failureMessage(error)}</Alert>}
+				{error != null && <Alert variant="destructive">{failureMessage(error)}</Alert>}
 				<SettingsGroup label="Turn off" headingLevel={2}>
 					{children}
 				</SettingsGroup>

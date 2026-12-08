@@ -272,6 +272,10 @@ export const Document = meta.story({
 		// Once it has opened, which it fades in to do.
 		await waitFor(() => expect(markdown).toBeVisible());
 		await expect(markdown).toHaveTextContent("Plain-text .md file");
+		// The menu is as wide as its items, not as narrow as Export, so what a format is stays on one line.
+		const description = document.createRange();
+		description.selectNodeContents(within(markdown).getByText("Plain-text .md file"));
+		await expect(description.getClientRects()).toHaveLength(1);
 		await userEvent.keyboard("{Escape}");
 		// The accessibility check after the story would otherwise catch the
 		// menu's focus guards while it is still closing.

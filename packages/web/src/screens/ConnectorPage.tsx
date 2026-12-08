@@ -28,10 +28,11 @@ import {
 import { TOOL_ACCESS_LABELS } from "@/lib/tool-access-labels.ts";
 import { wordsFromKey } from "@/lib/tool-names.ts";
 import { Alert } from "@/ui/alert.tsx";
-import { MemberAvatar } from "@/ui/avatar.tsx";
 import { Button } from "@/ui/button.tsx";
 import { ConnectorMark } from "@/ui/connector-mark.tsx";
 import { DeleteDialog } from "@/ui/delete-dialog.tsx";
+import { Input } from "@/ui/input.tsx";
+import { MemberAvatar } from "@/ui/member-avatar.tsx";
 import { noMatchesLabel, SearchField, useSearchFilter } from "@/ui/search-field.tsx";
 import {
 	PageBackLink,
@@ -152,7 +153,7 @@ function ConnectorCard({
 				connector.connectedBy ? `Connected by ${connector.connectedBy.name}` : `For ${name}`
 			}
 		>
-			{error && <Alert>{failureMessage(error)}</Alert>}
+			{error && <Alert variant="destructive">{failureMessage(error)}</Alert>}
 			{canManage && (
 				<SettingsGroup label="Access" headingLevel={2}>
 					<SettingsRow
@@ -430,16 +431,15 @@ function SecretForm({
 			onSubmit={save}
 			className="flex min-h-14 items-center gap-3 border-border border-b px-4 py-2.5 last:border-b-0"
 		>
-			<input
+			<Input
 				aria-label={`${connector.name} secret`}
 				type="password"
 				autoComplete="off"
-				// biome-ignore lint/a11y/noAutofocus: opened by asking to change it, so typing is next.
 				autoFocus
 				value={secret}
 				onChange={(event) => setSecret(event.target.value)}
 				placeholder={needsToken ? "Paste the access token" : "Paste the new secret"}
-				className="min-w-0 flex-1 bg-transparent font-mono text-xs rounded-sm text-foreground focus-ring placeholder:text-subtle-foreground"
+				className="flex-1 font-mono"
 			/>
 			<Button type="button" size="sm" variant="ghost" onClick={done}>
 				Cancel
@@ -531,7 +531,7 @@ function ToolSettings({
 			</div>
 		);
 	}
-	if (tools.isError) return <Alert>{failureMessage(tools.error)}</Alert>;
+	if (tools.isError) return <Alert variant="destructive">{failureMessage(tools.error)}</Alert>;
 	const kinds = toolKinds(tools.data.tools);
 	if (kinds.length === 0) {
 		return (
@@ -697,7 +697,7 @@ function IndividualTools({
 			title="Individual tools"
 			description={`Set a tool of ${connector.name} differently from its group.`}
 		>
-			{Boolean(error) && <Alert>{failureMessage(error)}</Alert>}
+			{Boolean(error) && <Alert variant="destructive">{failureMessage(error)}</Alert>}
 			{/* One card, searched from its top and read down: a long list scrolls inside it rather than lengthening the page. */}
 			<section aria-label="Tools" className={SETTINGS_CARD}>
 				{/* Above the list and as solid as the card, so no row shows past the list's top as it scrolls. */}
@@ -705,7 +705,6 @@ function IndividualTools({
 					<SearchField
 						label="Search tools"
 						placeholder={`Search ${tools.length} ${connector.name} tools`}
-						look="outline"
 						value={search.query}
 						onChange={search.setQuery}
 					/>

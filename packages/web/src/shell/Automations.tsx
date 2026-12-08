@@ -22,9 +22,9 @@ import { BotAvatar } from "@/shell/Bot.tsx";
 import { OwnerCrumb } from "@/shell/BotCrumb.tsx";
 import { PageHeader } from "@/shell/Page.tsx";
 import { ProblemMark } from "@/ui/attention-dot.tsx";
-import { buttonStyles } from "@/ui/button.tsx";
+import { buttonVariants } from "@/ui/button.tsx";
 import { EmptyState } from "@/ui/empty-state.tsx";
-import { FLOATING_ON_PHONE, IconButton } from "@/ui/icon-button.tsx";
+import { IconButton } from "@/ui/icon-button.tsx";
 
 /**
  * A bot's or a project's automations as a page, each with how it stands. One
@@ -53,9 +53,9 @@ export function AutomationsPage({
 	const newAutomation = resourcePermissions(owner).manageAutomations && (
 		<IconButton
 			label="New automation"
-			variant="bar"
+			shape="square"
+			floatsOnPhone
 			render={ownerLink(owner, { page: "newAutomation" })}
-			className={FLOATING_ON_PHONE}
 		>
 			<Plus size={16} strokeWidth={1.75} />
 		</IconButton>
@@ -192,7 +192,7 @@ export function NoAutomations({
 	const newAutomation = useRender({
 		enabled: create !== undefined,
 		render: create?.newAutomation,
-		props: { className: buttonStyles({ size: "sm" }), children: "New automation" },
+		props: { className: buttonVariants({ size: "sm" }), children: "New automation" },
 	});
 	return (
 		<EmptyState

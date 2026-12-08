@@ -19,6 +19,7 @@ import {
 	DialogFormStep,
 } from "@/ui/dialog-form.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
+import { Input } from "@/ui/input.tsx";
 import { noMatchesLabel, SearchField, useSearchFilter } from "@/ui/search-field.tsx";
 import {
 	SettingsAddRow,
@@ -66,7 +67,7 @@ export function GitHubConnectStep({
 				</div>
 				<SettingsGroup note="The organization whose repositories the project works on. Leave it empty for your own account. Making an app for an organization takes an owner or app manager there.">
 					<SettingsControlRow label="Organization" htmlFor={id}>
-						<input
+						<Input
 							id={id}
 							type="text"
 							autoComplete="off"
@@ -74,11 +75,11 @@ export function GitHubConnectStep({
 							value={organization}
 							onChange={(event) => setOrganization(event.target.value)}
 							placeholder="Optional"
-							className="min-w-0 flex-1 bg-transparent text-sm rounded-sm text-foreground focus-ring placeholder:text-muted-foreground"
+							className="flex-1"
 						/>
 					</SettingsControlRow>
 				</SettingsGroup>
-				{make.error && <Alert>{failureMessage(make.error)}</Alert>}
+				{make.error && <Alert variant="destructive">{failureMessage(make.error)}</Alert>}
 			</DialogFormBody>
 			<DialogFormFooter
 				onCancel={done}
@@ -116,7 +117,8 @@ export function GitHubRepositoriesGroup({
 	);
 	const [choosing, setChoosing] = useState(false);
 	if (repositories.isPending) return null;
-	if (repositories.isError) return <Alert>{failureMessage(repositories.error)}</Alert>;
+	if (repositories.isError)
+		return <Alert variant="destructive">{failureMessage(repositories.error)}</Alert>;
 	const { account, repositories: listed } = repositories.data;
 	if (!account) return null;
 	return (
@@ -162,7 +164,9 @@ export function GitHubRepositoriesGroup({
 				))}
 				{canManage && <SettingsAddRow label="Add repository" onClick={() => setChoosing(true)} />}
 			</SettingsGroup>
-			{(add.error ?? remove.error) && <Alert>{failureMessage(add.error ?? remove.error)}</Alert>}
+			{(add.error ?? remove.error) && (
+				<Alert variant="destructive">{failureMessage(add.error ?? remove.error)}</Alert>
+			)}
 			<Dialog open={choosing} onOpenChange={setChoosing}>
 				{choosing && (
 					<AddRepositoryDialog
@@ -227,8 +231,8 @@ function AddRepositoryDialog({
 				<DialogFormHeader title={`Add from ${account}`} />
 				<DialogFormBody>
 					<SearchField label="Search repositories" value={query} onChange={setQuery} />
-					{error !== undefined && <Alert>{failureMessage(error)}</Alert>}
-					{reached.error && <Alert>{failureMessage(reached.error)}</Alert>}
+					{error !== undefined && <Alert variant="destructive">{failureMessage(error)}</Alert>}
+					{reached.error && <Alert variant="destructive">{failureMessage(reached.error)}</Alert>}
 					<DialogFormScroll height="repos">
 						{shown.length > 0 ? (
 							<SettingsGroup>

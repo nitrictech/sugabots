@@ -81,7 +81,7 @@ const meta = preview.meta({
 export const Off = meta.story({
 	play: async ({ canvas }) => {
 		const power = await canvas.findByRole("switch", { name: "Bots can use a computer" });
-		await expect(power).toBeDisabled();
+		await expect(power).toHaveAttribute("aria-disabled", "true");
 		await expect(canvas.getByText(/Computers are experimental/)).toBeInTheDocument();
 		await expect(
 			canvas.getByText("OpenSandbox needs an API key first. Add it below."),

@@ -86,7 +86,7 @@ export function ToolCallValue({
 			{long && (
 				<Button
 					variant="link"
-					size="text"
+					size="xs"
 					aria-expanded={open}
 					aria-controls={bodyId}
 					onClick={() => setOpen(!open)}

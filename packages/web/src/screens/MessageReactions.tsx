@@ -10,7 +10,7 @@ import { SmilePlus } from "lucide-react";
 import { listNames } from "@/lib/name-list.ts";
 import { EmojiPickerPopover } from "@/ui/emoji-picker-popover.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
-import { Tooltip } from "@/ui/tooltip.tsx";
+import { Tip } from "@/ui/tip.tsx";
 
 /** How the member reading reacts to messages: who they are, so their own reactions show as theirs, and what changes them. */
 export interface Reacting {
@@ -59,7 +59,7 @@ export function MessageReactions({
 				);
 				return (
 					<li key={reaction.emoji} className="flex">
-						<Tooltip label={who} side="top">
+						<Tip label={who} side="top">
 							{reacting ? (
 								<button
 									type="button"
@@ -76,7 +76,7 @@ export function MessageReactions({
 									<span className="sr-only">{label}</span>
 								</span>
 							)}
-						</Tooltip>
+						</Tip>
 					</li>
 				);
 			})}
@@ -113,7 +113,7 @@ export function AddReactionButton({
 		<EmojiPickerPopover
 			label="Add reaction"
 			trigger={
-				<IconButton label="Add reaction" side="top" variant="toolbar">
+				<IconButton label="Add reaction" shape="square" side="top">
 					<SmilePlus aria-hidden />
 				</IconButton>
 			}

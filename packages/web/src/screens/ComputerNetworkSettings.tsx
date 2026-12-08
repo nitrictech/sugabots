@@ -6,6 +6,7 @@ import { failureMessage } from "@/lib/failure.ts";
 import { Alert } from "@/ui/alert.tsx";
 import { Button } from "@/ui/button.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
+import { Input } from "@/ui/input.tsx";
 import { SettingsControlRow, SettingsGroup, SettingsRow } from "@/ui/settings-page.tsx";
 
 /**
@@ -19,7 +20,8 @@ import { SettingsControlRow, SettingsGroup, SettingsRow } from "@/ui/settings-pa
 export function ComputerNetworkSection({ modeRow }: { modeRow: ReactNode }) {
 	const { settings, addHost, removeHost, blockHost, unblockHost } = useComputerNetwork();
 	if (settings.isPending) return null;
-	if (settings.isError) return <Alert>{failureMessage(settings.error)}</Alert>;
+	if (settings.isError)
+		return <Alert variant="destructive">{failureMessage(settings.error)}</Alert>;
 	const changes = [addHost, removeHost, blockHost, unblockHost];
 	return (
 		<ComputerNetworkGroups
@@ -121,7 +123,7 @@ export function ComputerNetworkGroups({
 					<AddHostRow label="Block host" action="Block" disabled={pending} onAdd={onBlock} />
 				</SettingsGroup>
 			)}
-			{error !== undefined && <Alert>{failureMessage(error)}</Alert>}
+			{error !== undefined && <Alert variant="destructive">{failureMessage(error)}</Alert>}
 		</>
 	);
 }
@@ -206,7 +208,7 @@ export function AddHostRow({
 	return (
 		<form onSubmit={submit}>
 			<SettingsControlRow label={label} htmlFor={id}>
-				<input
+				<Input
 					id={id}
 					type="text"
 					autoComplete="off"
@@ -214,9 +216,9 @@ export function AddHostRow({
 					value={draft}
 					onChange={(event) => setDraft(event.target.value)}
 					placeholder="api.example.com or *.example.com"
-					className="min-w-0 flex-1 bg-transparent font-mono text-xs rounded-sm text-foreground focus-ring placeholder:text-muted-foreground"
+					className="flex-1 font-mono"
 				/>
-				<Button type="submit" variant="link" size="text" disabled={disabled || draft.trim() === ""}>
+				<Button type="submit" variant="link" size="xs" disabled={disabled || draft.trim() === ""}>
 					{action}
 				</Button>
 			</SettingsControlRow>

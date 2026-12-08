@@ -3,7 +3,6 @@ import { Link } from "@tanstack/react-router";
 import { Check, LogOut, Plus, UserPlus, UserRound } from "lucide-react";
 import { settingsSectionLink } from "@/lib/links.ts";
 import { chooseWorkspace } from "@/lib/workspace.ts";
-import { MemberAvatar } from "@/ui/avatar.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -14,6 +13,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu.tsx";
 import { initialOf } from "@/ui/letter-tile.tsx";
+import { MemberAvatar } from "@/ui/member-avatar.tsx";
 
 /**
  * You, at the foot of the sidebar. The menu names you, leads to your

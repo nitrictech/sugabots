@@ -33,7 +33,7 @@ import { BotAvatar } from "@/shell/Bot.tsx";
 import { Alert } from "@/ui/alert.tsx";
 import { DeleteDialog } from "@/ui/delete-dialog.tsx";
 import { Note } from "@/ui/note.tsx";
-import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
+import { SegmentedControl } from "@/ui/segmented-control.tsx";
 import {
 	SETTINGS_CARD,
 	SettingsGroup,
@@ -63,7 +63,8 @@ const networkModes: readonly { value: ComputerNetworkMode; label: string }[] = [
 export function ComputerSettings() {
 	const providers = useComputerProviders();
 	if (providers.isPending) return null;
-	if (providers.isError) return <Alert>{failureMessage(providers.error)}</Alert>;
+	if (providers.isError)
+		return <Alert variant="destructive">{failureMessage(providers.error)}</Alert>;
 	return <ComputerGroups providers={providers.data} />;
 }
 
@@ -165,7 +166,7 @@ function ComputerGroups({ providers }: { providers: readonly ComputerProvider[] 
 					if (configured) await actions.remove.mutateAsync(configured.id);
 				}}
 			/>
-			{error && <Alert>{error}</Alert>}
+			{error && <Alert variant="destructive">{error}</Alert>}
 			<ComputerNetworkSection
 				modeRow={
 					<SettingsRow
@@ -178,20 +179,15 @@ function ComputerGroups({ providers }: { providers: readonly ComputerProvider[] 
 						}
 						sub={networkSummary(settings)}
 						trailing={
-							<RadioGroup
+							<SegmentedControl
 								aria-label="Network"
 								value={settings.networkMode ?? COMPUTER_NETWORK_MODE_DEFAULT}
 								onValueChange={(networkMode) =>
 									void configure({ settings: { ...settings, networkMode } })
 								}
 								disabled={pending}
-							>
-								{networkModes.map((option) => (
-									<RadioGroupItem key={option.value} value={option.value}>
-										{option.label}
-									</RadioGroupItem>
-								))}
-							</RadioGroup>
+								options={networkModes}
+							/>
 						}
 					/>
 				}

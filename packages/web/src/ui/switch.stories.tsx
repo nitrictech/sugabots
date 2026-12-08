@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { expect, fn, screen, waitFor } from "storybook/test";
 import preview from "#storybook/preview";
+import { Tip } from "@/ui/tip.tsx";
 import { Switch } from "./switch.tsx";
-import { Tooltip } from "./tooltip.tsx";
 
 function Switchable({ initial }: { initial: boolean }) {
 	const [on, setOn] = useState(initial);
@@ -47,11 +47,11 @@ export const Disabled = meta.story({
 export const DisabledWithTooltip = meta.story({
 	args: { checked: false, disabled: true },
 	render: (args) => (
-		<Tooltip label="Ask a workspace admin to turn on web access first." side="top">
+		<Tip label="Ask a workspace admin to turn on web access first." side="top">
 			<span className="inline-flex shrink-0">
 				<Switch {...args} />
 			</span>
-		</Tooltip>
+		</Tip>
 	),
 	play: async ({ canvas, args, userEvent }) => {
 		const control = canvas.getByRole("switch");

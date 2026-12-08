@@ -326,8 +326,8 @@ export function ChatPane({
 							<p role="status" className="m-0 px-5 py-2 text-center text-muted-foreground text-xs">
 								Couldn't find the message you opened in this chat.{" "}
 								<Button
-									variant="quiet"
-									size="text"
+									variant="ghost"
+									size="xs"
 									className="rounded-sm text-xs"
 									onClick={(event) => position.scrollToLatestFrom(event.currentTarget)}
 								>

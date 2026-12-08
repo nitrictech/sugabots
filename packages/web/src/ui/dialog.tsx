@@ -1,6 +1,8 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { cn } from "cn";
-import { CloseButton } from "@/ui/close-button.tsx";
+import { XIcon } from "lucide-react";
+import * as React from "react";
+import { Button } from "@/ui/button";
 
 function Dialog({ ...props }: DialogPrimitive.Root.Props) {
 	return <DialogPrimitive.Root data-slot="dialog" {...props} />;
@@ -19,73 +21,88 @@ function DialogClose({ ...props }: DialogPrimitive.Close.Props) {
 }
 
 function DialogOverlay({ className, ...props }: DialogPrimitive.Backdrop.Props) {
-	const defaults =
-		"fixed inset-0 isolate z-50 bg-scrim motion-safe:transition-opacity motion-safe:duration-100 motion-safe:data-starting-style:opacity-0 motion-safe:data-ending-style:opacity-0";
 	return (
 		<DialogPrimitive.Backdrop
 			data-slot="dialog-overlay"
-			className={
-				typeof className === "function"
-					? (state) => cn(defaults, className(state))
-					: cn(defaults, className)
-			}
+			className={cn(
+				"fixed inset-0 isolate z-50 bg-black/10 duration-100 supports-backdrop-filter:backdrop-blur-xs data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
+				className,
+			)}
 			{...props}
 		/>
 	);
 }
 
-/** Pins the dialog to the bottom edge at full width below the `sm` breakpoint, undoing the centring. */
-const sheetOnPhoneClassName =
-	"max-sm:top-auto max-sm:max-w-full max-sm:rounded-b-none max-sm:pb-safe-or-5";
-
 function DialogContent({
 	className,
 	children,
 	showCloseButton = true,
-	sheetOnPhone = false,
 	...props
 }: DialogPrimitive.Popup.Props & {
 	showCloseButton?: boolean;
-	/** On a phone, rise from the bottom edge as a sheet instead of floating in the middle. */
-	sheetOnPhone?: boolean;
 }) {
-	const defaults = cn(
-		"fixed inset-0 z-50 m-auto grid h-fit w-full max-w-(--dialog-max-width) gap-4 rounded-(--radius-dialog) bg-panel p-4 text-foreground text-xs shadow-dialog outline-none sm:max-w-sm motion-safe:transition motion-safe:duration-100 motion-safe:data-starting-style:scale-95 motion-safe:data-starting-style:opacity-0 motion-safe:data-ending-style:scale-95 motion-safe:data-ending-style:opacity-0",
-		sheetOnPhone && sheetOnPhoneClassName,
-	);
 	return (
 		<DialogPortal>
 			{/*
 			 * `forceRender` because Base UI drops a nested dialog's backdrop, on the
 			 * assumption that the dialog under it already dims the page. A
-			 * confirmation opened from inside another dialog would otherwise sit
-			 * over that dialog undimmed. On a dialog that is not nested the flag
-			 * changes nothing.
+			 * confirmation opened from inside another dialog would otherwise sit over
+			 * that dialog undimmed. On a dialog that is not nested the flag changes
+			 * nothing. shadcn's CLI installs this file without it, so put it back
+			 * after installing the file again.
 			 */}
 			<DialogOverlay forceRender />
-			{/*
-			 * Centred by its margins rather than moved back by half its size: half
-			 * an odd height is half a pixel, so the text drawn there while it zooms
-			 * in would jump to the whole pixel when the zoom ends.
-			 */}
 			<DialogPrimitive.Popup
 				data-slot="dialog-content"
-				className={
-					typeof className === "function"
-						? (state) => cn(defaults, className(state))
-						: cn(defaults, className)
-				}
+				className={cn(
+					"fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-popover p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+					className,
+				)}
 				{...props}
 			>
 				{children}
 				{showCloseButton && (
-					<CloseButton
-						className="absolute top-2.5 right-2.5 max-md:top-3.5 max-md:right-3.5"
-						render={<DialogPrimitive.Close data-slot="dialog-close" />}
-					/>
+					<DialogPrimitive.Close
+						data-slot="dialog-close"
+						render={<Button variant="ghost" className="absolute top-2 right-2" size="icon-sm" />}
+					>
+						<XIcon />
+						<span className="sr-only">Close</span>
+					</DialogPrimitive.Close>
 				)}
 			</DialogPrimitive.Popup>
 		</DialogPortal>
+	);
+}
+
+function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
+	return (
+		<div data-slot="dialog-header" className={cn("flex flex-col gap-2", className)} {...props} />
+	);
+}
+
+function DialogFooter({
+	className,
+	showCloseButton = false,
+	children,
+	...props
+}: React.ComponentProps<"div"> & {
+	showCloseButton?: boolean;
+}) {
+	return (
+		<div
+			data-slot="dialog-footer"
+			className={cn(
+				"-mx-4 -mb-4 flex flex-col-reverse gap-2 rounded-b-xl border-t bg-muted/50 p-4 sm:flex-row sm:justify-end",
+				className,
+			)}
+			{...props}
+		>
+			{children}
+			{showCloseButton && (
+				<DialogPrimitive.Close render={<Button variant="outline" />}>Close</DialogPrimitive.Close>
+			)}
+		</div>
 	);
 }
 
@@ -93,7 +110,7 @@ function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
 	return (
 		<DialogPrimitive.Title
 			data-slot="dialog-title"
-			className={cn("font-semibold text-sm text-foreground leading-snug", className)}
+			className={cn("text-base leading-none font-medium", className)}
 			{...props}
 		/>
 	);
@@ -104,18 +121,11 @@ function DialogDescription({ className, ...props }: DialogPrimitive.Description.
 		<DialogPrimitive.Description
 			data-slot="dialog-description"
 			className={cn(
-				"text-muted-foreground text-xs *:[a]:underline *:[a]:underline-offset-3 *:[a]:hover:text-foreground",
+				"text-sm text-muted-foreground *:[a]:underline *:[a]:underline-offset-3 *:[a]:hover:text-foreground",
 				className,
 			)}
 			{...props}
 		/>
-	);
-}
-
-/** The grab bar at the top of a sheet a phone pulls up from the bottom. `className` places it. */
-function SheetHandle({ className }: { className?: string }) {
-	return (
-		<span aria-hidden className={cn("h-1 w-9 shrink-0 rounded-full bg-border-strong", className)} />
 	);
 }
 
@@ -124,7 +134,10 @@ export {
 	DialogClose,
 	DialogContent,
 	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogOverlay,
+	DialogPortal,
 	DialogTitle,
 	DialogTrigger,
-	SheetHandle,
 };

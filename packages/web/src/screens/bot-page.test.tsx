@@ -575,10 +575,9 @@ describe("an admin", () => {
 		mount(page);
 
 		await waitFor(() =>
-			expect(screen.getByRole("switch", { name: "Turn on Web search" })).toHaveProperty(
-				"disabled",
-				true,
-			),
+			expect(
+				screen.getByRole("switch", { name: "Turn on Web search" }).hasAttribute("data-disabled"),
+			).toBe(true),
 		);
 		expect(
 			screen.getByRole("switch", { name: "Turn on Web search" }).getAttribute("aria-checked"),

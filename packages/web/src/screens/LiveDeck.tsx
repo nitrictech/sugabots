@@ -390,9 +390,9 @@ function DeckView({
 									<DropdownMenu>
 										<IconButton
 											label="Add to slide"
-											variant="bar"
+											shape="square"
 											render={<DropdownMenuTrigger />}
-											className="size-8 data-popup-open:bg-chip max-md:size-11"
+											className="size-8 max-md:size-11"
 										>
 											<SquarePlus aria-hidden size={16} strokeWidth={1.75} />
 										</IconButton>
@@ -777,8 +777,8 @@ function useImageAdding(editor: Editor, fileId: string) {
 		},
 		picker: (
 			<input
-				ref={input}
 				type="file"
+				ref={input}
 				accept={DECK_IMAGE_TYPES.join(",")}
 				hidden
 				onChange={(event) => {

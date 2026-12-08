@@ -55,7 +55,7 @@ export function HelpMenu() {
 				<IconButton
 					label="Help"
 					side="top"
-					variant="row"
+					shape="square"
 					render={<DropdownMenuTrigger />}
 					className="size-7 rounded-sm [&_svg]:size-4"
 				>
@@ -137,7 +137,7 @@ export function AboutDialog({
 	const details = debugDetails(running, environment);
 	const known = running.state === "known" ? running.build : undefined;
 	return (
-		<DialogContent sheetOnPhone className="gap-4 p-5 pt-6 sm:max-w-96">
+		<DialogContent>
 			<div className="flex flex-col items-center gap-2.5">
 				<SugabotsMark className="size-14" />
 				<DialogTitle className="text-sm">Sugabots</DialogTitle>

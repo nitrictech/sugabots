@@ -507,7 +507,7 @@ export const SwitchOffModelInUse = meta.story({
 			within(dialog).getByText("This bot uses GPT-5. Choose the model to move it to."),
 		).toBeInTheDocument();
 		await userEvent.hover(within(dialog).getByRole("img", { name: "On-call" }));
-		await expect(await screen.findByText("On-call")).toBeVisible();
+		await waitFor(async () => expect(await screen.findByText("On-call")).toBeVisible());
 		await expect(
 			within(dialog).getByRole("button", { name: "Claude Sonnet", pressed: true }),
 		).toBeInTheDocument();
@@ -615,8 +615,8 @@ export const ChatgptSignIn = meta.story({
 			"https://openai.com/policies/terms-of-use/#registration-and-access",
 		);
 		await userEvent.click(within(warning).getByRole("button", { name: "Sign in" }));
-		await expect(await canvas.findByText("ABCD-1234")).toBeVisible();
-		await expect(canvas.getByRole("button", { name: "Copy code" })).toBeVisible();
+		await waitFor(async () => expect(await canvas.findByText("ABCD-1234")).toBeVisible());
+		await waitFor(() => expect(canvas.getByRole("button", { name: "Copy code" })).toBeVisible());
 		await expect(canvas.getByRole("link", { name: "Open sign-in page" })).toHaveAttribute(
 			"href",
 			"https://auth.openai.com/codex/device",
@@ -652,8 +652,8 @@ export const SupergrokSignIn = meta.story({
 			"https://x.ai/legal/terms-of-service",
 		);
 		await userEvent.click(within(warning).getByRole("button", { name: "Sign in" }));
-		await expect(await canvas.findByText("GWJA-VZAE")).toBeVisible();
-		await expect(canvas.getByText(/Open xAI's sign-in page/)).toBeVisible();
+		await waitFor(async () => expect(await canvas.findByText("GWJA-VZAE")).toBeVisible());
+		await waitFor(() => expect(canvas.getByText(/Open xAI's sign-in page/)).toBeVisible());
 	},
 });
 
@@ -746,7 +746,7 @@ export const AddChatgpt = meta.story({
 		const dialog = await screen.findByRole("dialog", { name: "Add provider" });
 		await userEvent.click(within(dialog).getByRole("button", { name: /^ChatGPT/ }));
 		const step = await screen.findByRole("dialog", { name: "ChatGPT" });
-		await expect(within(step).getByText("Sign in after you continue")).toBeVisible();
+		await waitFor(() => expect(within(step).getByText("Sign in after you continue")).toBeVisible());
 		await expect(within(step).queryByText("API key")).toBeNull();
 		await userEvent.click(within(step).getByRole("button", { name: "Continue" }));
 		await expect(chatgptAdded).toHaveBeenCalledWith(chatgpt);

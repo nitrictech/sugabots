@@ -1,10 +1,14 @@
 @import "tailwindcss";
+@import "tw-animate-css";
 @import "tailwindcss-safe-area";
 @import "@fontsource-variable/rubik";
 @import "@fontsource-variable/jetbrains-mono";
 /* Streamdown builds its markdown elements from Tailwind utilities; scan them in. */
 @source "../node_modules/streamdown/dist/*.js";
 @source "../../provider-logos/src";
+
+@custom-variant data-horizontal (&[data-orientation="horizontal"]);
+@custom-variant data-vertical (&[data-orientation="vertical"]);
 
 :root {
 	/*
@@ -75,6 +79,9 @@
 	--border-subtle: light-dark(var(--color-zinc-100), var(--color-zinc-900));
 	--border: light-dark(var(--color-zinc-200), var(--color-zinc-800));
 	--border-strong: light-dark(var(--color-zinc-300), var(--color-zinc-700));
+	/* A field's edge, and its fill once mixed in faintly. */
+	--input: var(--border-strong);
+	--secondary: var(--chip);
 	--border-dashed: light-dark(#d4d4d8, #3f3f46);
 	/*
 	 * The `glass` of a phone's floating controls, over whatever scrolls under
@@ -115,7 +122,7 @@
 	--reaction-mine-foreground: var(--foreground);
 
 	/* Red is only for errors and delete. */
-	--destructive: #f0505e;
+	--destructive: light-dark(#d32f45, #f4606c);
 	/* Text and marks on a destructive fill, such as the ! on a failed run. */
 	--destructive-foreground: #fff;
 	/*
@@ -250,6 +257,15 @@
 	--color-primary-foreground: var(--primary-foreground);
 	--color-primary-hover: var(--primary-hover);
 	--color-primary-tint-border: var(--primary-tint-border);
+	--color-input: var(--input);
+	--color-secondary: var(--chip);
+	--color-secondary-foreground: var(--foreground);
+	--color-muted: var(--hover);
+	--color-accent: var(--hover);
+	--color-accent-foreground: var(--foreground);
+	--color-popover: var(--panel);
+	--color-popover-foreground: var(--foreground);
+	--color-card-foreground: var(--foreground);
 	--color-ring: var(--ring);
 	--color-meter: var(--meter);
 	--color-rail-count: var(--rail-count);
@@ -521,6 +537,7 @@
 
 	button:not(:disabled),
 	[role="button"]:not([aria-disabled="true"]),
+	[role="switch"]:not([aria-disabled="true"]),
 	a[href],
 	summary,
 	input[type="radio"]:not(:disabled) {
@@ -530,6 +547,30 @@
 	button:disabled,
 	[role="button"][aria-disabled="true"] {
 		cursor: default;
+	}
+}
+
+/*
+ * shadcn's menus and lists of options keep the arrow over their items. Ours
+ * show the pointer, as everything else that can be clicked does. Outside a
+ * layer, so it wins over the `cursor-default` those components set.
+ */
+[role^="menuitem"]:not([data-disabled]),
+[role="option"]:not([data-disabled]) {
+	cursor: pointer;
+}
+
+/*
+ * shadcn's dialogs, sheets, menus, popovers and tooltips zoom, slide and fade
+ * as they open and close. Asked for less motion, they appear and go at once.
+ * Base UI marks whatever it opens and closes with these attributes, so this
+ * covers each of them without naming it. Outside a layer, so it wins over the
+ * animations those components set.
+ */
+@media (prefers-reduced-motion: reduce) {
+	:is([data-open], [data-closed], [data-starting-style], [data-ending-style]) {
+		animation: none;
+		transition: none;
 	}
 }
 

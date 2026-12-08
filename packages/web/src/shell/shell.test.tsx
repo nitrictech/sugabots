@@ -870,7 +870,7 @@ describe("a project's chats", () => {
 		);
 		const { router } = mount(`/suga/projects/${sales.slug}`);
 
-		await screen.findByText("What do you need done?");
+		await screen.findByText("What do you need help with?");
 		await screen.findByText("Launch");
 		expect(router.state.location.pathname).toBe(`/suga/projects/${sales.slug}`);
 	});
@@ -996,7 +996,7 @@ describe("a project's chats", () => {
 		);
 		const { router } = mount(`/suga/projects/${sales.slug}`);
 
-		await screen.findByText("What do you need done?");
+		await screen.findByText("What do you need help with?");
 		const composer = await screen.findByLabelText(`Message ${sales.name}`);
 		composer.textContent = "Plan the kickoff";
 		fireEvent.input(composer);
@@ -2339,7 +2339,7 @@ describe("workspace settings", () => {
 
 		const toggle = await screen.findByRole("switch", { name: `${juno.name} is in Suga-Team` });
 		// Disabled until the project's members have loaded.
-		await waitFor(() => expect((toggle as HTMLButtonElement).disabled).toBe(false));
+		await waitFor(() => expect(toggle.hasAttribute("data-disabled")).toBe(false));
 		fireEvent.click(toggle);
 
 		await waitFor(() =>
@@ -2473,7 +2473,7 @@ describe("workspace settings", () => {
 		expect(screen.queryByRole("button", { name: "Remove from workspace" })).toBeNull();
 		expect(
 			(await screen.findByRole("switch", { name: `${juno.name} is in Suga-Team` })).hasAttribute(
-				"disabled",
+				"data-disabled",
 			),
 		).toBe(true);
 	});

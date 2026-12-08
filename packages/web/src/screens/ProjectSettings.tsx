@@ -162,8 +162,10 @@ function ProjectDetails({ project }: { project: Project }) {
 			title={project.name}
 			description={headcount}
 		>
-			{updateDetails.error && <Alert>{failureMessage(updateDetails.error)}</Alert>}
-			{relead.error && <Alert>{failureMessage(relead.error)}</Alert>}
+			{updateDetails.error && (
+				<Alert variant="destructive">{failureMessage(updateDetails.error)}</Alert>
+			)}
+			{relead.error && <Alert variant="destructive">{failureMessage(relead.error)}</Alert>}
 			{may.rename && (
 				<SettingsGroup
 					label="Lead bot"
@@ -343,7 +345,7 @@ function ProjectBots({ project }: { project: Project }) {
 				)
 			}
 		>
-			{place.error && <Alert>{failureMessage(place.error)}</Alert>}
+			{place.error && <Alert variant="destructive">{failureMessage(place.error)}</Alert>}
 			<SettingsGroup>
 				{count === 0 && (
 					<SettingsRow

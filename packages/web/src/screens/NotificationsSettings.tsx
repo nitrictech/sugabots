@@ -27,6 +27,7 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu.tsx";
+import { Input } from "@/ui/input.tsx";
 import {
 	SettingsChoiceRow,
 	SettingsControlRow,
@@ -44,7 +45,7 @@ export function NotificationsSettings() {
 	return (
 		<SettingsPage title="Notifications" description="What Sugabots tells you about, and when.">
 			<ThisBrowser />
-			{error && <Alert>{failureMessage(error)}</Alert>}
+			{error && <Alert variant="destructive">{failureMessage(error)}</Alert>}
 			{settings && (
 				<>
 					<NotifyAbout settings={settings} />
@@ -265,13 +266,13 @@ function TimeInput({
 	onChange: (value: string) => void;
 }) {
 	return (
-		<input
+		<Input
 			id={id}
 			type="time"
 			value={value}
 			// A time being typed is empty until it is whole.
 			onChange={(event) => event.target.value && onChange(event.target.value)}
-			className="ml-auto bg-transparent text-sm rounded-sm text-foreground focus-ring"
+			className="ml-auto w-auto"
 		/>
 	);
 }

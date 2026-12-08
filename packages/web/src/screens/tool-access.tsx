@@ -1,6 +1,6 @@
 import type { ConnectorAccess, ToolAccessCounts } from "@sugabots/contracts";
 import { TOOL_ACCESS_LABELS } from "@/lib/tool-access-labels.ts";
-import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
+import { SegmentedControl } from "@/ui/segmented-control.tsx";
 
 /*
  * Allowed, Ask first and Off as a connector's settings show them: a line
@@ -57,12 +57,11 @@ export function AccessToggle({
 		);
 	}
 	return (
-		<RadioGroup aria-label={label} value={value} onValueChange={onChange}>
-			{toolOptions.map((option) => (
-				<RadioGroupItem key={option.value} value={option.value}>
-					{option.label}
-				</RadioGroupItem>
-			))}
-		</RadioGroup>
+		<SegmentedControl
+			aria-label={label}
+			value={value}
+			onValueChange={onChange}
+			options={toolOptions}
+		/>
 	);
 }

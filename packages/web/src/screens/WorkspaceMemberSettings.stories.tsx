@@ -269,7 +269,9 @@ export const Reading = meta.story({
 		await expect(await canvas.findByRole("heading", { name: "Sam Park" })).toBeInTheDocument();
 		await expect(canvas.getByText("Viewer")).toBeInTheDocument();
 		await expect(canvas.queryByRole("radio", { name: "Viewer" })).toBeNull();
-		await expect(canvas.getByRole("switch", { name: "Sam Park is in Engineering" })).toBeDisabled();
+		await expect(
+			canvas.getByRole("switch", { name: "Sam Park is in Engineering" }),
+		).toHaveAttribute("aria-disabled", "true");
 		await expect(canvas.queryByRole("button", { name: "Remove from workspace" })).toBeNull();
 	},
 });

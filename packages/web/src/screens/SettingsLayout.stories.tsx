@@ -53,6 +53,8 @@ export const DeleteWorkspace = meta.story({
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(await canvas.findByRole("button", { name: "Delete workspace" }));
 		const dialog = await screen.findByRole("dialog", { name: /^Delete .+\?$/ });
+		// Settings is a dialog too, and is dimmed under this one by this one's own backdrop.
+		await expect(document.querySelector('[data-slot="dialog-overlay"]')).toBeInTheDocument();
 		// The dialog moves focus to Cancel just after it appears.
 		await waitFor(() =>
 			expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus(),

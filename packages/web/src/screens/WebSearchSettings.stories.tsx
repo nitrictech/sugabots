@@ -122,7 +122,7 @@ export const NeedsKey = meta.story({
 	},
 	play: async ({ canvas }) => {
 		const power = await canvas.findByRole("switch", { name: "Bots can use the web" });
-		await expect(power).toBeDisabled();
+		await expect(power).toHaveAttribute("aria-disabled", "true");
 		await expect(canvas.getByPlaceholderText("Paste your key")).toBeInTheDocument();
 		await expect(
 			canvas.getByText("Brave Search needs an API key first. Add it below."),

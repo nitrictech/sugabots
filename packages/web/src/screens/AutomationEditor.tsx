@@ -21,7 +21,6 @@ import { Alert } from "@/ui/alert.tsx";
 import { Button } from "@/ui/button.tsx";
 import { DeleteDialog } from "@/ui/delete-dialog.tsx";
 import { Dialog } from "@/ui/dialog.tsx";
-import { InstructionsField } from "@/ui/instructions-field.tsx";
 import {
 	SettingsFieldRow,
 	SettingsGroup,
@@ -29,6 +28,7 @@ import {
 	SettingsRow,
 	SettingsValue,
 } from "@/ui/settings-page.tsx";
+import { Textarea } from "@/ui/textarea.tsx";
 import {
 	buildTriggerDraft,
 	buildTriggerInput,
@@ -126,7 +126,9 @@ export function NewAutomationPage({
 					onAdd={() => setOpen({ adding: section })}
 				/>
 			))}
-			{actions.create.error && <Alert>{failureMessage(actions.create.error)}</Alert>}
+			{actions.create.error && (
+				<Alert variant="destructive">{failureMessage(actions.create.error)}</Alert>
+			)}
 			{/* At the foot, once it has been set up, where a form ends. */}
 			<div className="flex justify-end gap-2">
 				<Button variant="secondary" onClick={onCancel} disabled={actions.create.isPending}>
@@ -241,12 +243,12 @@ export function InstructionsCard({
 			<label htmlFor={id} className="px-2.5 pt-2 text-muted-foreground text-xs">
 				Instructions
 			</label>
-			<InstructionsField
+			<Textarea
 				id={id}
 				value={value}
 				maxLength={MAX_AUTOMATION_INSTRUCTIONS_CHARACTERS}
 				placeholder="What it should do each time it runs."
-				className="min-h-48 rounded-lg px-2.5 pt-0 pb-2.5 text-sm text-soft-foreground"
+				className="min-h-48"
 				{...field}
 			/>
 		</SettingsGroup>

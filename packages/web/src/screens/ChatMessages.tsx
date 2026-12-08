@@ -27,11 +27,11 @@ import { type MarkedConnector, useMarkedConnectors } from "@/lib/connectors.ts";
 import { formatClockTime, formatDay, formatFullTimestamp } from "@/lib/list-time.ts";
 import { BROWSER_TOOL_PREFIX, splitToolKey } from "@/lib/tool-names.ts";
 import { BotAvatar, WatchingAvatar } from "@/shell/Bot.tsx";
-import { MemberAvatar } from "@/ui/avatar.tsx";
 import { CopyIconButton } from "@/ui/copy-icon-button.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { LabelledRule } from "@/ui/labelled-rule.tsx";
-import { Tooltip } from "@/ui/tooltip.tsx";
+import { MemberAvatar } from "@/ui/member-avatar.tsx";
+import { Tip } from "@/ui/tip.tsx";
 import {
 	type AnsweringFace,
 	isTyping,
@@ -774,7 +774,7 @@ function AutomationAsked({
 					</p>
 				</div>
 				<div className="flex items-center opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100">
-					{words && <CopyIconButton label="Copy text" text={words} side="top" variant="toolbar" />}
+					{words && <CopyIconButton label="Copy text" shape="square" text={words} side="top" />}
 					<span className="px-1.5 text-2xs text-subtle-foreground tabular-nums">
 						<MessageTime createdAt={message.createdAt} />
 					</span>
@@ -804,12 +804,12 @@ function MessageActions({
 }) {
 	return (
 		<>
-			{words && <CopyIconButton label="Copy text" text={words} side="top" variant="toolbar" />}
+			{words && <CopyIconButton label="Copy text" shape="square" text={words} side="top" />}
 			{reacting && (
 				<AddReactionButton message={message} reacting={reacting} onOpenChange={onPickingChange} />
 			)}
 			{onReply && (
-				<IconButton label="Reply" side="top" variant="toolbar" onClick={() => onReply(message)}>
+				<IconButton label="Reply" shape="square" side="top" onClick={() => onReply(message)}>
 					<Reply aria-hidden />
 				</IconButton>
 			)}
@@ -998,11 +998,11 @@ function nameColorIn(chatId: string, memberId: string): QuoteTone {
 
 function MessageTime({ createdAt }: { createdAt: string }) {
 	return (
-		<Tooltip label={formatFullTimestamp(createdAt)} side="top">
+		<Tip label={formatFullTimestamp(createdAt)} side="top">
 			<time dateTime={createdAt} className="whitespace-nowrap hover:underline">
 				{formatClockTime(new Date(createdAt))}
 			</time>
-		</Tooltip>
+		</Tip>
 	);
 }
 

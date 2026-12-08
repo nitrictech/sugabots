@@ -1,8 +1,7 @@
 import { Toast, type UseToastManagerReturnValue } from "@base-ui/react/toast";
 import { CircleAlert, CircleCheck, Info, LoaderCircle, TriangleAlert, X } from "lucide-react";
 import { createContext, type ReactNode, use, useMemo } from "react";
-import { buttonStyles } from "./button.tsx";
-import { iconButtonClassName } from "./icon-button.tsx";
+import { Button } from "./button.tsx";
 
 const ToastActionsContext = createContext<Pick<
 	UseToastManagerReturnValue,
@@ -64,15 +63,13 @@ function ToastNotice({ toast }: Pick<Toast.Root.Props, "toast">) {
 					<Toast.Title className="text-sm font-medium" />
 					<Toast.Description className="mt-1 text-xs text-soft-foreground" />
 					{toast.actionProps && (
-						<Toast.Action
-							className={`mt-2 ${buttonStyles({ variant: "secondary", size: "sm" })}`}
-						/>
+						<Toast.Action render={<Button variant="secondary" size="sm" className="mt-2" />} />
 					)}
 				</div>
 				<Toast.Close
 					aria-label="Dismiss"
 					aria-hidden={false}
-					className={iconButtonClassName("quiet", "sm")}
+					render={<Button variant="ghost" size="icon-xs" />}
 				>
 					<X aria-hidden />
 				</Toast.Close>

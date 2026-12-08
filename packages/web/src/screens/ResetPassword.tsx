@@ -4,9 +4,10 @@ import { client } from "@/api.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { requestPasswordReset } from "@/lib/password-reset.ts";
 import { PASSWORD_MIN_LENGTH, PASSWORD_PLACEHOLDER } from "@/lib/passwords.ts";
-import { AuthLayout, FormRow, fieldClass } from "@/screens/AuthLayout.tsx";
+import { AuthLayout, FormRow } from "@/screens/AuthLayout.tsx";
 import { Alert } from "@/ui/alert.tsx";
 import { Button } from "@/ui/button.tsx";
+import { Input } from "@/ui/input.tsx";
 
 /**
  * Ask for a reset link. The answer is the same whether or not the address has
@@ -58,7 +59,7 @@ export function ForgotPassword({
 			<form onSubmit={submit} className="flex flex-col gap-3.5">
 				<div className="overflow-hidden rounded-panel bg-list">
 					<FormRow id="email" label="Email">
-						<input
+						<Input
 							id="email"
 							type="email"
 							value={email}
@@ -66,12 +67,12 @@ export function ForgotPassword({
 							autoComplete="email"
 							placeholder="you@company.com"
 							required
-							className={fieldClass}
+							className="flex-1"
 						/>
 					</FormRow>
 				</div>
 
-				{error !== undefined && <Alert>{error}</Alert>}
+				{error !== undefined && <Alert variant="destructive">{error}</Alert>}
 
 				<Button type="submit" size="lg" disabled={busy} className="w-full">
 					Send reset link
@@ -137,7 +138,7 @@ export function ResetPassword({
 			<form onSubmit={submit} className="flex flex-col gap-3.5">
 				<div className="overflow-hidden rounded-panel bg-list">
 					<FormRow id="password" label="Password">
-						<input
+						<Input
 							id="password"
 							type="password"
 							value={password}
@@ -146,12 +147,12 @@ export function ResetPassword({
 							placeholder={PASSWORD_PLACEHOLDER}
 							minLength={PASSWORD_MIN_LENGTH}
 							required
-							className={fieldClass}
+							className="flex-1"
 						/>
 					</FormRow>
 				</div>
 
-				{error !== undefined && <Alert>{error}</Alert>}
+				{error !== undefined && <Alert variant="destructive">{error}</Alert>}
 
 				<Button type="submit" size="lg" disabled={busy} className="w-full">
 					Change password
