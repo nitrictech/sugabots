@@ -1,5 +1,5 @@
 import type { FileImageType } from "@sugabots/contracts";
-import { type FileImageIds, fileImageAddress } from "@sugabots/contracts/http";
+import type { FileImageIds } from "@sugabots/contracts/http";
 import type { Frame } from "@sugabots/contracts/slide-geometry";
 import type { Node } from "@tiptap/pm/model";
 import { Effect } from "effect";
@@ -9,8 +9,7 @@ import { SaxesParser } from "saxes";
 import sharp from "sharp";
 import { getDocumentProxy } from "unpdf";
 import { describe, expect, it } from "vitest";
-import type { FileDownloads } from "./downloads.ts";
-import { keptImagesOf, officeFileOf } from "./exports.test-support.ts";
+import { type KeptBytes, keptImagesOf, officeFileOf, writtenBy } from "./exports.test-support.ts";
 import { pdfFileOf } from "./pdf.ts";
 import { appFonts } from "./pdf-fonts.ts";
 import { powerPointFileOf } from "./powerpoint.ts";
@@ -57,10 +56,7 @@ async function powerPointOfDeck(deck: Node, images = keptImages) {
 const powerPointFile = (html: string) => powerPointOfDeck(deckOf(html));
 
 /** The PowerPoint file of the deck `html` reads as when the file keeps `images`, by the names their addresses are made from. */
-const powerPointWithImages = (
-	html: string,
-	images: Readonly<Record<string, FileDownloads.Image>>,
-) =>
+const powerPointWithImages = (html: string, images: Readonly<Record<string, KeptBytes>>) =>
 	powerPointOfDeck(
 		deckOf(html),
 		new Map(Object.entries(images).map(([name, image]) => [keptImage(name), image])),
@@ -203,7 +199,16 @@ function boxOf(shape: string) {
  */
 async function pdfStepOf(html: string, fullSize: number): Promise<number> {
 	const file = await Effect.runPromise(
-		pdfFileOf(FONTS, FILE, deckOf(html), () => Effect.undefined),
+		writtenBy((write) =>
+			pdfFileOf(
+				FONTS,
+				FILE,
+				deckOf(html),
+				() => Effect.undefined,
+				() => Effect.undefined,
+				write,
+			),
+		),
 	);
 	const page = await (await getDocumentProxy(file.slice())).getPage(1);
 	const last = (await page.getTextContent()).items
@@ -978,9 +983,7 @@ describe("a deck's PowerPoint file", () => {
 			"32767",
 		]);
 		const pdf = await Effect.runPromise(
-			pdfFileOf(FONTS, titled, deck, (image) =>
-				Effect.succeed(keptImages.get(fileImageAddress(image))),
-			),
+			writtenBy((write) => pdfFileOf(FONTS, titled, deck, imageOf, imageBytes, write)),
 		);
 		expect(Buffer.from(pdf.subarray(0, 5)).toString()).toBe("%PDF-");
 	});

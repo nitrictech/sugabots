@@ -2,14 +2,13 @@ import { type FileImageType, SVG_TYPE, type WrittenFile } from "@sugabots/contra
 import type { SlidePictureExportFailed } from "@sugabots/contracts/errors/files";
 import type { FileImageIds } from "@sugabots/contracts/http";
 import { liveDocumentKind } from "@sugabots/contracts/live-document-text";
-import { backgroundOf, presentedDeckOf } from "@sugabots/contracts/live-slides";
+import { backgroundOf, bodyOf, presentedDeckOf } from "@sugabots/contracts/live-slides";
 import { SLIDE_HEIGHT, SLIDE_WIDTH } from "@sugabots/contracts/slide-geometry";
 import type { Node } from "@tiptap/pm/model";
 import { DateTime, Effect } from "effect";
-import { imageSize } from "image-size";
 import PDFDocument from "pdfkit";
 import { drawDocumentPages } from "./document-pdf.ts";
-import type { FileDownloads } from "./downloads.ts";
+import type { RasterHeader } from "./image-headers.ts";
 import {
 	type Fonts,
 	metricsOf,
@@ -18,10 +17,15 @@ import {
 	typesetterOn,
 	widthOfSpaces,
 } from "./pdf-fonts.ts";
-import { NATIVE_PDF_IMAGE_TYPES, SLIDE_PDF_IMAGE_TYPES } from "./render-input.ts";
-import { BACKGROUND, isTurned, outlineInsetOf, ownImagesIn, paintOf } from "./slide-design.ts";
+import {
+	type ExportImage,
+	type KeptImages,
+	keptImagesIn,
+	SLIDE_PDF_IMAGE_TYPES,
+} from "./render-input.ts";
+import { BACKGROUND, isTurned, outlineInsetOf, paintOf } from "./slide-design.ts";
 import { arrangedSlide, type Box, type Measure, type Pen, type Size } from "./slide-layout.ts";
-import { svgImagesIn } from "./svg-images.ts";
+import { type SvgImage, svgImagesIn } from "./svg-images.ts";
 
 /**
  * Exports the current live content as a PDF titled after the file.
@@ -43,7 +47,7 @@ import { svgImagesIn } from "./svg-images.ts";
  * deck keeps is drawn upright, as its EXIF orientation says, filling its box
  * when it is alone in a box of the image role (`imageFitOf`), when it is a PNG
  * or a JPEG PDFKit can read and hold, within the pixels a deck may have
- * unpacked to draw it (`drawnImagesIn`), or an SVG, drawn as a PNG of it as
+ * unpacked to draw it (`embeddedImagesIn`), or an SVG, drawn as a PNG of it as
  * sharp as the deck shows it (`svgImagesIn`); any other image is its words in
  * a dashed box, as the app shows an image it doesn't load. Either is on a line
  * of its own, between the words around it, where the app sets it in the line
@@ -54,8 +58,12 @@ import { svgImagesIn } from "./svg-images.ts";
  * reads such marks copies.
  *
  * `imageOf` is asked only for images of the kinds a PDF draws, and answers
- * `undefined` for one of another kind without reading it. The text is set in
- * `fonts`, which the renderer reuses across downloads.
+ * `undefined` for one of another kind without reading it. Each image's bytes
+ * are read with `imageBytes`, one image at a time, in the order the file holds
+ * them, and put in the PDF as soon as they are read, before anything is laid
+ * out; the PDF's bytes are given to `write` as they are made, the next only
+ * once it has taken them.
+ * The text is set in `fonts`, which the renderer reuses across downloads.
  */
 export const pdfFileOf = <E, R>(
 	fonts: Fonts,
@@ -64,25 +72,24 @@ export const pdfFileOf = <E, R>(
 	imageOf: (
 		image: FileImageIds,
 		kinds?: ReadonlySet<FileImageType>,
-	) => Effect.Effect<FileDownloads.Image | undefined, E, R>,
-): Effect.Effect<Uint8Array, E | SlidePictureExportFailed, R> =>
+	) => Effect.Effect<ExportImage | undefined, E, R>,
+	imageBytes: (imageId: string) => Effect.Effect<Uint8Array | undefined>,
+	write: (bytes: Uint8Array) => Effect.Effect<void>,
+): Effect.Effect<void, E | SlidePictureExportFailed, R> =>
 	Effect.gen(function* () {
 		const kind = liveDocumentKind(content);
 		const drawn = kind === "slides" ? presentedDeckOf(content) : content;
 		if (!drawn) return yield* Effect.die(new Error("A deck that presents no slide has no PDF"));
-		const own = ownImagesIn(drawn, { fileId: file.id });
-		const found = yield* Effect.forEach(own, ([address, ids]) =>
-			Effect.map(
-				imageOf(ids, kind === "slides" ? SLIDE_PDF_IMAGE_TYPES : undefined),
-				(image) => [address, image] as const,
-			),
+		const kinds = kind === "slides" ? SLIDE_PDF_IMAGE_TYPES : undefined;
+		// A deck's speaker notes aren't drawn, so the images in them aren't read.
+		const shown = kind === "slides" ? drawn.children.map(bodyOf) : [drawn];
+		const found = yield* Effect.forEach(shown, (node) =>
+			keptImagesIn(node, file.id, (ids) => imageOf(ids, kinds)),
 		);
-		const kept = new Map(
-			found.flatMap(([address, image]) => (image ? [[address, image] as const] : [])),
-		);
+		const kept: KeptImages = new Map(found.flatMap((images) => [...images]));
 		const createdAt = DateTime.toDateUtc(yield* DateTime.now);
-		const images = kind === "slides" ? yield* withSvgsAsPngs(drawn, kept) : kept;
-		return yield* Effect.promise(() => pdfOf(fonts, file.title, drawn, images, createdAt));
+		const svgs = kind === "slides" ? yield* svgImagesIn(drawn, kept) : new Map<string, SvgImage>();
+		yield* pdfOf(fonts, file.title, drawn, pdfImagesOf(kept, svgs, imageBytes), createdAt, write);
 	});
 
 /**
@@ -91,36 +98,40 @@ export const pdfFileOf = <E, R>(
  */
 const PAGE = { width: 720, height: 405 };
 
-async function pdfOf(
+/**
+ * Puts each image `content` draws in the PDF, read one at a time and sent as
+ * soon as it is in, then lays `content` out and draws it, and sends the rest.
+ */
+const pdfOf = (
 	fonts: Fonts,
 	title: string,
 	content: Node,
-	images: Map<string, PdfImage>,
+	images: ReadonlyMap<string, PdfImage>,
 	createdAt: Date,
-): Promise<Uint8Array> {
-	const document = new PDFDocument({
-		margin: 0,
-		autoFirstPage: false,
-		pdfVersion: "1.4",
-		displayTitle: true,
-		info: { Title: title, CreationDate: createdAt },
+	write: (bytes: Uint8Array) => Effect.Effect<void>,
+) =>
+	Effect.gen(function* () {
+		const document = new PDFDocument({
+			margin: 0,
+			autoFirstPage: false,
+			pdfVersion: "1.4",
+			displayTitle: true,
+			info: { Title: title, CreationDate: createdAt },
+		});
+		const output = sentOn(document, write);
+		const typesetter = typesetterOn(document, fonts);
+		const drawn = yield* embeddedImagesIn(document, images, output.flush);
+		const measure: Measure = {
+			widthOf: typesetter.widthOf,
+			metricsOf: (family) => metricsOf(fonts, family),
+			imageSizeAt: drawn.sizeAt,
+		};
+		const pen = penOn(document, fonts, typesetter, drawn);
+		if (liveDocumentKind(content) === "markdown")
+			drawDocumentPages(document, content, measure, pen);
+		else drawSlides(document, content, measure, pen);
+		yield* output.end;
 	});
-	const written = writtenOut(document);
-	const typesetter = typesetterOn(document, fonts);
-	const kind = liveDocumentKind(content);
-	if (kind === "markdown") await convertDocumentImageFrames(images);
-	const drawn = drawnImagesIn(document, images);
-	const measure: Measure = {
-		widthOf: typesetter.widthOf,
-		metricsOf: (family) => metricsOf(fonts, family),
-		imageSizeAt: drawn.sizeAt,
-	};
-	const pen = penOn(document, fonts, typesetter, drawn);
-	if (kind === "markdown") drawDocumentPages(document, content, measure, pen);
-	else drawSlides(document, content, measure, pen);
-	document.end();
-	return written;
-}
 
 function drawSlides(document: PDFKit.PDFDocument, deck: Node, measure: Measure, pen: Pen) {
 	for (const slide of deck.children) {
@@ -135,14 +146,55 @@ function drawSlides(document: PDFKit.PDFDocument, deck: Node, measure: Measure, 
 	}
 }
 
-/** Everything `document` writes, once it has ended. */
-function writtenOut(document: PDFKit.PDFDocument): Promise<Uint8Array> {
-	const chunks: Buffer[] = [];
-	document.on("data", (chunk: Buffer) => chunks.push(chunk));
-	return new Promise((resolve, reject) => {
-		document.on("end", () => resolve(Buffer.concat(chunks)));
-		document.on("error", reject);
-	});
+/**
+ * What `document` writes, given to `write` once `flush` runs: a part as
+ * large as `WHOLE_PART_BYTES`, such as an image's, as it is, and the parts
+ * between gathered into one piece, as each piece may be a message from the
+ * render worker. `end` ends the document and sends the rest of it.
+ */
+function sentOn(document: PDFKit.PDFDocument, write: (bytes: Uint8Array) => Effect.Effect<void>) {
+	const waiting: Uint8Array[] = [];
+	let ended = false;
+	// PDFKit's stream would hand on its bytes only from a later tick, so they are taken as it pushes each.
+	for (let written = document.read(); written !== null; written = document.read()) {
+		waiting.push(written);
+	}
+	document.push = (bytes: Uint8Array | null) => {
+		if (bytes === null) ended = true;
+		else waiting.push(bytes);
+		return true;
+	};
+	const flush = Effect.suspend(() =>
+		Effect.forEach(gathered(waiting.splice(0)), write, { discard: true }),
+	);
+	return {
+		flush,
+		end: Effect.suspend(() => {
+			document.end();
+			// Every object the document holds is written as it is made, so it ends at once.
+			if (!ended) return Effect.die(new Error("PDFKit didn't end the PDF when asked"));
+			return flush;
+		}),
+	};
+}
+
+/** The smallest part sent as it is rather than copied into a piece with the parts around it. */
+const WHOLE_PART_BYTES = 64 * 1024;
+
+function gathered(parts: readonly Uint8Array[]): Uint8Array[] {
+	const pieces: Uint8Array[] = [];
+	let small: Uint8Array[] = [];
+	for (const part of parts) {
+		if (part.byteLength < WHOLE_PART_BYTES) {
+			small.push(part);
+			continue;
+		}
+		if (small.length > 0) pieces.push(Buffer.concat(small));
+		pieces.push(part);
+		small = [];
+	}
+	if (small.length > 0) pieces.push(Buffer.concat(small));
+	return pieces;
 }
 
 const hex = (color: string) => `#${color}`;
@@ -154,7 +206,9 @@ const hex = (color: string) => `#${color}`;
  * unpacked whole, its transparency split from its colours, and both packed
  * again. Unpacking one here took 28 milliseconds and 11.5 MB at peak for each
  * million pixels, so the pixels a PNG may have, and a deck's PNGs may have in
- * all, are bounded, by its header, before PDFKit reads more of it.
+ * all, are bounded, by its header, before PDFKit reads more of it. A GIF or
+ * WebP in a document is unpacked to a PNG of its first frame to be drawn, so
+ * it is bounded as a PNG is.
  */
 
 /**
@@ -165,58 +219,48 @@ const hex = (color: string) => `#${color}`;
 const MOST_PNG_PIXELS = 25_000_000;
 
 /**
- * The most pixels a deck's PNGs may have in all to be drawn, the first ones
- * its slides reach first: 5.6 seconds to unpack, as measured, and room for
+ * The most pixels a file's PNGs may have in all to be drawn, the first ones
+ * the file holds first: 5.6 seconds to unpack, as measured, and room for
  * twenty-four screenshots of a 4K screen.
  */
 const MOST_PNG_PIXELS_PER_FILE = 200_000_000;
 
-/** Replaces a kept GIF or WebP with its first frame, within the same unpacking limits as PNGs. */
-async function convertDocumentImageFrames(images: Map<string, FileDownloads.Image>) {
-	let pixelsLeft = MOST_PNG_PIXELS_PER_FILE;
-	for (const [address, image] of images) {
-		if (NATIVE_PDF_IMAGE_TYPES.has(image.contentType)) continue;
-		const pixels = pixelsInHeader(image.bytes);
-		if (!pixels || pixels > Math.min(pixelsLeft, MOST_PNG_PIXELS)) continue;
-		pixelsLeft -= pixels;
-		const { default: sharp } = await import("sharp");
-		try {
-			const bytes = await sharp(image.bytes, { limitInputPixels: MOST_PNG_PIXELS })
-				.autoOrient()
-				.png()
-				.toBuffer();
-			images.set(address, { bytes, contentType: "image/png" });
-		} catch {
-			// A damaged frame falls back to the image's words, as a damaged PNG does.
-			images.delete(address);
-		}
-	}
-}
-
-/** An image as the PDF draws it, and the size it is shown at, when it isn't its pixels': a PNG of an SVG is shown at the SVG's size. */
-type PdfImage = FileDownloads.Image & { shownSize?: Size };
-
-/** Gives PDFKit a PNG for each SVG placed on a slide, with its display size in CSS pixels. */
-function withSvgsAsPngs(
-	deck: Node,
-	images: ReadonlyMap<string, FileDownloads.Image>,
-): Effect.Effect<Map<string, PdfImage>, SlidePictureExportFailed> {
-	return Effect.map(
-		svgImagesIn(deck, images),
-		(svgs) =>
-			new Map(
-				[...images].flatMap(([address, image]): [string, PdfImage][] => {
-					if (image.contentType !== SVG_TYPE) return [[address, image]];
-					const svg = svgs.get(address);
-					if (!svg) return [];
-					return [[address, { contentType: "image/png", bytes: svg.png, shownSize: svg.size }]];
-				}),
-			),
-	);
-}
-
 /** The most pixels any image may have to be drawn: more than any camera's photo, which only a damaged or made-up header says. */
 const MOST_PIXELS = 200_000_000;
+
+/**
+ * An image a PDF may draw: what its header says, the size it is shown at
+ * when it isn't its pixels' (a PNG of an SVG is shown at the SVG's size), and
+ * its bytes, read when it is put in the PDF: `undefined` once it has gone.
+ */
+interface PdfImage {
+	readonly header: Pick<RasterHeader, "contentType" | "width" | "height">;
+	readonly shownSize?: Size;
+	readonly bytes: Effect.Effect<Uint8Array | undefined>;
+}
+
+/**
+ * The images `kept` as a PDF draws them, by address, in the order the file
+ * holds them: each raster image as it is, and each SVG as its PNG in `svgs`,
+ * at its display size in CSS pixels. An SVG without one is left out.
+ */
+function pdfImagesOf(
+	kept: KeptImages,
+	svgs: ReadonlyMap<string, SvgImage>,
+	imageBytes: (imageId: string) => Effect.Effect<Uint8Array | undefined>,
+): Map<string, PdfImage> {
+	return new Map(
+		[...kept].flatMap(([address, { imageId, image }]): [string, PdfImage][] => {
+			if (image.contentType !== SVG_TYPE) {
+				return [[address, { header: image, bytes: Effect.suspend(() => imageBytes(imageId)) }]];
+			}
+			const svg = svgs.get(address);
+			if (!svg) return [];
+			const header = { contentType: "image/png", ...svg.pngSize } as const;
+			return [[address, { header, shownSize: svg.size, bytes: Effect.succeed(svg.png) }]];
+		}),
+	);
+}
 
 /** An image PDFKit has read, which it holds once however often it is drawn. */
 interface OpenedImage {
@@ -228,6 +272,8 @@ interface OpenedImage {
 	embed(document: PDFKit.PDFDocument): void;
 	/** The object it is put in, once it is; `offset` is where in the file once the object is written. */
 	obj?: { offset?: number; end(): void };
+	/** A PNG's transparency, packed, which PDFKit keeps once it has written it. */
+	alphaChannel?: unknown;
 }
 
 /** PDFKit's reading of an image ahead of drawing it, which its typings leave out. */
@@ -244,7 +290,7 @@ function requireImageReading(
 	}
 }
 
-/** The images a deck keeps as a PDF draws them. */
+/** The images a file keeps as a PDF draws them. */
 interface DrawnImages {
 	/** The image at `address`, in the document and ready to draw: `undefined` for one that is drawn as its words. */
 	at(address: string): OpenedImage | undefined;
@@ -253,68 +299,74 @@ interface DrawnImages {
 }
 
 /**
- * The images the deck keeps that `document` draws. Whether one is drawn is
- * decided once, the first time a slide's layout reaches it: when it is of a
- * kind a PDF holds, its header gives a size that is neither empty nor past
- * the pixels it may have, the deck's PNGs have room for its pixels still,
- * and PDFKit reads it and puts it in the document. Anything else about it,
- * from damaged data to a header that lies, leaves it to be drawn as its words.
+ * Reads each of `images` and puts it in `document`, one at a time, running
+ * `flush` after each, so its bytes are sent before the next is read. One is
+ * drawn when its header gives a size that is neither empty nor past the
+ * pixels it may have, the file's PNGs have room for its pixels still, and
+ * PDFKit reads it and puts it in the document. Anything else about it, from
+ * damaged data to a header that lies, leaves it to be drawn as its words.
  */
-function drawnImagesIn(
+const embeddedImagesIn = (
 	document: PDFKit.PDFDocument,
 	images: ReadonlyMap<string, PdfImage>,
-): DrawnImages {
-	const decided = new Map<string, OpenedImage | undefined>();
-	let pngPixelsLeft = MOST_PNG_PIXELS_PER_FILE;
-
-	const drawable = (image: FileDownloads.Image | undefined): OpenedImage | undefined => {
-		if (!image || !NATIVE_PDF_IMAGE_TYPES.has(image.contentType)) return undefined;
-		const pixels = pixelsInHeader(image.bytes);
-		if (pixels === undefined || pixels > MOST_PIXELS) return undefined;
-		if (image.contentType === "image/png") {
-			if (pixels > MOST_PNG_PIXELS || pixels > pngPixelsLeft) return undefined;
-			pngPixelsLeft -= pixels;
+	flush: Effect.Effect<void>,
+) =>
+	Effect.gen(function* () {
+		const embedded = new Map<string, OpenedImage>();
+		let pngPixelsLeft = MOST_PNG_PIXELS_PER_FILE;
+		for (const [address, image] of images) {
+			const { contentType, width, height } = image.header;
+			const pixels = width * height;
+			if (!(pixels >= 1) || pixels > MOST_PIXELS) continue;
+			if (contentType !== "image/jpeg") {
+				if (pixels > MOST_PNG_PIXELS || pixels > pngPixelsLeft) continue;
+				pngPixelsLeft -= pixels;
+			}
+			const bytes = yield* image.bytes;
+			const png =
+				!bytes || contentType === "image/png" || contentType === "image/jpeg"
+					? bytes
+					: yield* firstFrameOf(bytes);
+			const opened = png && embeddedIn(document, png);
+			if (opened) embedded.set(address, opened);
+			yield* flush;
 		}
-		return embeddedIn(document, image.bytes);
-	};
+		return {
+			at: (address) => embedded.get(address),
+			sizeAt(address) {
+				const image = embedded.get(address);
+				if (!image) return undefined;
+				const shown = images.get(address)?.shownSize;
+				if (shown) return shown;
+				const sideways = (image.orientation ?? 1) > 4;
+				return sideways
+					? { width: image.height, height: image.width }
+					: { width: image.width, height: image.height };
+			},
+		} satisfies DrawnImages;
+	});
 
-	const at = (address: string) => {
-		if (!decided.has(address)) decided.set(address, drawable(images.get(address)));
-		return decided.get(address);
-	};
-	return {
-		at,
-		sizeAt(address) {
-			const image = at(address);
-			if (!image) return undefined;
-			const shown = images.get(address)?.shownSize;
-			if (shown) return shown;
-			const sideways = (image.orientation ?? 1) > 4;
-			return sideways
-				? { width: image.height, height: image.width }
-				: { width: image.width, height: image.height };
-		},
-	};
-}
-
-/** How many pixels an image's header says it has: `undefined` when it can't be read, or says none. */
-function pixelsInHeader(bytes: Uint8Array): number | undefined {
-	try {
-		const { width = 0, height = 0 } = imageSize(bytes);
-		return width >= 1 && height >= 1 ? width * height : undefined;
-	} catch {
-		return undefined;
-	}
-}
+/** A PNG of the first frame of the GIF or WebP `bytes`, turned upright: `undefined` when it can't be read within the pixels a PNG may have. */
+const firstFrameOf = (bytes: Uint8Array) =>
+	Effect.promise(() => import("sharp")).pipe(
+		Effect.flatMap(({ default: sharp }) =>
+			Effect.tryPromise(() =>
+				sharp(bytes, { limitInputPixels: MOST_PNG_PIXELS }).autoOrient().png().toBuffer(),
+			),
+		),
+		Effect.orElseSucceed(() => undefined),
+	);
 
 /** The image `bytes` hold, read by PDFKit and put in `document`: `undefined` when PDFKit can't do either. */
 function embeddedIn(document: PDFKit.PDFDocument, bytes: Uint8Array): OpenedImage | undefined {
 	requireImageReading(document);
 	let image: OpenedImage | undefined;
 	try {
-		image = document.openImage(Buffer.from(bytes));
+		image = document.openImage(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
 		if (!(image.width >= 1 && image.height >= 1)) return undefined;
 		image.embed(document);
+		// It is drawn by its object alone from now on.
+		image.alphaChannel = undefined;
 		return image;
 	} catch {
 		// One that fails partway leaves its object unwritten, which the document waits for before it ends.

@@ -26,7 +26,7 @@ import PptxGenJS from "pptxgenjs";
 import { placeholderOf, type RasterHeader } from "./image-headers.ts";
 import { type OfficePackage, placedImagesIn } from "./package-images.ts";
 import { type Fonts, metricsOf, typesetterOn } from "./pdf-fonts.ts";
-import type { OfficeImage } from "./render-input.ts";
+import { type ExportImage, keptImagesIn } from "./render-input.ts";
 import {
 	ACCENT,
 	accentBarOver,
@@ -56,7 +56,6 @@ import {
 	listStartOf,
 	type OwnTextStyle,
 	outlineInsetOf,
-	ownImagesIn,
 	ownTextStyleOf,
 	type Paint,
 	paintOf,
@@ -126,26 +125,17 @@ export const powerPointFileOf = <E, R>(
 	fonts: Fonts,
 	file: Pick<WrittenFile, "id" | "title">,
 	deck: Node,
-	imageOf: (image: FileImageIds) => Effect.Effect<OfficeImage | undefined, E, R>,
+	imageOf: (image: FileImageIds) => Effect.Effect<ExportImage | undefined, E, R>,
 ): Effect.Effect<OfficePackage, E | SlidePictureExportFailed, R> =>
 	Effect.gen(function* () {
-		const own = ownImagesIn(deck, { fileId: file.id });
-		const found = yield* Effect.forEach(own, ([address, ids]) =>
-			Effect.map(
-				imageOf(ids),
-				(image) => [address, image && { ...image, imageId: ids.imageId }] as const,
-			),
-		);
-		const kept = new Map(
-			found.flatMap(([address, image]) => (image ? [[address, image] as const] : [])),
-		);
+		const kept = yield* keptImagesIn(deck, file.id, imageOf);
 		const svgs = yield* svgImagesIn(deck, kept, HOLDING_NO_PICTURE);
 		const drawn = new Map(
-			[...kept].flatMap(([address, image]) => {
+			[...kept].flatMap(([address, { imageId, image }]) => {
 				const svg = svgs.get(address);
 				const each = svg
 					? drawableSvg(svg)
-					: image.contentType !== SVG_TYPE && drawable(image, image.imageId);
+					: image.contentType !== SVG_TYPE && drawable(image, imageId);
 				return each ? [[address, each] as const] : [];
 			}),
 		);
@@ -160,8 +150,8 @@ export const powerPointFileOf = <E, R>(
 				await presentation.write({ outputType: "uint8array" }),
 				slides,
 				new Map(
-					[...kept.values()].flatMap((image) =>
-						image.contentType === SVG_TYPE ? [] : [[image.imageId, image] as const],
+					[...kept.values()].flatMap(({ imageId, image }) =>
+						image.contentType === SVG_TYPE ? [] : [[imageId, image] as const],
 					),
 				),
 			),

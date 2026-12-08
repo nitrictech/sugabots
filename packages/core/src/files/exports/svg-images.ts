@@ -5,8 +5,7 @@ import { type Frame, SLIDE_HEIGHT, SLIDE_WIDTH } from "@sugabots/contracts/slide
 import { DisplayName } from "@sugabots/errors";
 import type { Node } from "@tiptap/pm/model";
 import { Effect } from "effect";
-import type { FileDownloads } from "./downloads.ts";
-import type { RasterHeader } from "./image-headers.ts";
+import type { ExportImage } from "./render-input.ts";
 import {
 	contentAreaOf,
 	drawnAttributesOf,
@@ -71,15 +70,17 @@ const MAX_ERROR_DESCRIPTION_CHARACTERS = 200;
 const CSS_DENSITY = 96;
 const CSS_PIXELS_PER_PIXEL_READ = 72 / CSS_DENSITY;
 
+type DeckImages = ReadonlyMap<string, { readonly image: ExportImage }>;
+
 /** Renders one bounded PNG per distinct SVG at its largest placement in the deck. */
 export const svgImagesIn = (
 	deck: Node,
-	images: ReadonlyMap<string, FileDownloads.Image | RasterHeader>,
+	images: DeckImages,
 	blocksShownAsText?: ReadonlySet<string>,
 ) =>
 	Effect.gen(function* () {
 		const drawn = new Map<string, SvgImage>();
-		if (![...images.values()].some((image) => image.contentType === SVG_TYPE)) return drawn;
+		if (![...images.values()].some(({ image }) => image.contentType === SVG_TYPE)) return drawn;
 		const { default: sharp } = yield* Effect.promise(() => import("sharp"));
 		const deadline = performance.now() + DRAWING_SECONDS * 1000;
 		const secondsLeft = () => Math.ceil((deadline - performance.now()) / 1000);
@@ -210,11 +211,7 @@ interface PlacedSvg {
 }
 
 /** Speaker notes and blocks the writer renders as text do not need PNG fallbacks. */
-function placedSvgs(
-	deck: Node,
-	images: ReadonlyMap<string, FileDownloads.Image | RasterHeader>,
-	blocksShownAsText?: ReadonlySet<string>,
-) {
+function placedSvgs(deck: Node, images: DeckImages, blocksShownAsText?: ReadonlySet<string>) {
 	const placed = new Map<string, PlacedSvg>();
 	for (const [index, slide] of deck.children.entries()) {
 		const fit = imageFitOf(layoutOf(slide));
@@ -225,7 +222,7 @@ function placedSvgs(
 				if (blocksShownAsText?.has(node.type.name)) return false;
 				if (node.type.name !== "image" || typeof node.attrs.src !== "string") return true;
 				const address = node.attrs.src;
-				const image = images.get(address);
+				const image = images.get(address)?.image;
 				if (image?.contentType !== SVG_TYPE) return false;
 				let picture = placed.get(address);
 				if (!picture) {

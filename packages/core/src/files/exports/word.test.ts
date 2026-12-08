@@ -8,9 +8,8 @@ import mammoth from "mammoth";
 import { SaxesParser } from "saxes";
 import { beforeAll, describe, expect, it } from "vitest";
 import { Ids } from "../../ids/ids.ts";
-import type { FileDownloads } from "./downloads.ts";
-import { officeFileOf } from "./exports.test-support.ts";
-import { officeImageIn } from "./render-input.ts";
+import { type KeptBytes, officeFileOf } from "./exports.test-support.ts";
+import { exportImageIn } from "./render-input.ts";
 import { wordFileOf } from "./word.ts";
 
 /*
@@ -52,7 +51,7 @@ function keptImage(type: FileImageType, fileId = FILE.id): string {
 const keptImages = new Map(
 	RASTER_IMAGE_TYPES.map((type) => [
 		keptImage(type).split("/").at(-1),
-		{ contentType: type, bytes: IMAGES[type] } satisfies FileDownloads.Image,
+		{ contentType: type, bytes: IMAGES[type] } satisfies KeptBytes,
 	]),
 );
 
@@ -63,7 +62,7 @@ async function wordFile(markdown: string, title = FILE.title) {
 		wordFileOf({ ...FILE, title }, documentFromMarkdown(markdown), (image) => {
 			asked.push(image);
 			const kept = keptImages.get(image.imageId);
-			return Effect.succeed(kept && officeImageIn(Uint8Array.from(kept.bytes)));
+			return Effect.succeed(kept && exportImageIn(Uint8Array.from(kept.bytes)));
 		}).pipe(Effect.provide(Ids.layer)),
 	);
 	const file = await officeFileOf(office, (imageId) =>
