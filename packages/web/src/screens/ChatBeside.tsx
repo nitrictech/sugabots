@@ -21,7 +21,7 @@ import { DesktopStage } from "./DesktopViewer.tsx";
 import { type ChatContents, DetailsPanel, ProjectDetails } from "./DetailsPanel.tsx";
 import { writtenIn } from "./FileCards.tsx";
 import { FileStage } from "./Files.tsx";
-import type { FileChatFile, ReturnedDraft } from "./file-chat.ts";
+import type { FileChatFile } from "./file-chat.ts";
 import type { ProjectChatToChange } from "./ProjectChatMenu.tsx";
 import type { Staged, StagedChange } from "./staged.ts";
 
@@ -39,7 +39,6 @@ export function ChatBeside({
 	staged,
 	onStagedChange,
 	onOpenAutomations,
-	returnDraft,
 	shownMessages,
 	projectChatName,
 	projectChatToChange,
@@ -54,8 +53,6 @@ export function ChatBeside({
 	staged: Staged | undefined;
 	onStagedChange: StagedChange;
 	onOpenAutomations: (view?: AutomationsView) => void;
-	/** Puts what was typed in a file's chat, while it stood in for this chat, in this chat's composer. */
-	returnDraft: (draft: ReturnedDraft) => void;
 	/** The messages loaded so far, whose files Details lists. */
 	shownMessages: readonly Message[];
 	/** What a project's chat is called, as its project lists it. */
@@ -77,7 +74,7 @@ export function ChatBeside({
 		const card = listed ? undefined : stagedFileCard(shownMessages, staged.fileId, queries);
 		return (
 			<FileStage
-				besideChat={{ chat: details.chat, memberId: signedIn.id, card, returnDraft }}
+				besideChat={{ chat: details.chat, memberId: signedIn.id, card }}
 				owner={owner}
 				fileId={staged.fileId}
 				version={staged.version}

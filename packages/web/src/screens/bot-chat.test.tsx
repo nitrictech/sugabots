@@ -9,7 +9,7 @@ import {
 import { InternalServerError, NotFound, Unauthorized } from "@sugabots/contracts/http";
 import { listedChat, testMember } from "@sugabots/contracts/testing";
 import { userText } from "@sugabots/errors";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Effect } from "effect";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
@@ -1247,6 +1247,21 @@ describe("a message a notification opens", () => {
 		await screen.findByText(mainMessage.content);
 		await waitFor(() => expect(client.api.chats.markRead).toHaveBeenCalled());
 		expect(router.state.location.search).not.toHaveProperty("message");
+	});
+
+	it("goes to the linked message on a phone once the file open over the chat is closed", async () => {
+		const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+		onTestFinished(() => hasFocus.mockRestore());
+		client.api.files.get.mockReturnValue(Effect.never);
+		mount(`${opened(older.id)}&file=0199a3a0-0000-7000-8000-0000000000f7`);
+
+		const row = (await screen.findByText(older.content)).closest("[data-message-id]");
+		await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+		expect(document.activeElement).not.toBe(row);
+
+		fireEvent.click(screen.getByRole("button", { name: "Close" }));
+		await waitFor(() => expect(document.activeElement).toBe(row));
+		expect(client.api.chats.markRead).not.toHaveBeenCalled();
 	});
 
 	it("says so when the message cannot be found in the chat", async () => {

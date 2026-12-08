@@ -77,13 +77,7 @@ import { Tip } from "@/ui/tip.tsx";
 import { useFileEditorPanes } from "./FileEditorPanes.tsx";
 import { type ExportOption, FileExport, fileActionClass } from "./FileExport.tsx";
 import { FileNameInput } from "./FileNameInput.tsx";
-import {
-	type FileChat,
-	type FileChatFile,
-	type FileChatPlace,
-	type ReturnedDraft,
-	useFileChat,
-} from "./file-chat.ts";
+import { type FileChat, type FileChatFile, type FileChatPlace, useFileChat } from "./file-chat.ts";
 import { FILE_KINDS, LoadOutsideRunPage } from "./file-kinds.tsx";
 import type { FileChatPoint } from "./file-requests.ts";
 import type { JoinedLiveFile, LiveFileExports } from "./LiveFileEditor.tsx";
@@ -538,7 +532,6 @@ export function FileStage({
 						owner,
 						memberId,
 						besideChat: besideChat?.chat,
-						returnDraft: besideChat?.returnDraft,
 						chatPoint,
 					}}
 					listed={listed}
@@ -564,7 +557,6 @@ interface BesideFileChat {
 	chat: PlacedChat;
 	memberId: string;
 	card?: { version: number; created?: FileChatFile };
-	returnDraft?: (draft: ReturnedDraft) => void;
 }
 
 /** A file card and its numbered preview can place the chat before the project's file list arrives. */
@@ -631,9 +623,8 @@ export function FileEditorStage({
 /**
  * The stage of a file members edit live, holding the editor on `joined` in
  * place of the file's content once it is open, with who else is in it and
- * whether what is typed is saved. Until then, the editor's place and the
- * file's chat are laid out as they will be, so the chat stays where it is as
- * the editor arrives. While the live document can't be joined, as when the API
+ * whether what is typed is saved. Until then, the editor's place is held.
+ * While the live document can't be joined, as when the API
  * refuses the member or can't be reached, the file is read instead, at its
  * current version, as an earlier one is.
  */
@@ -687,7 +678,7 @@ export function FileEditorStageView({
 				{...controls}
 				file={file}
 				summary={summary}
-				openingEditor={file || summary || panes.replacesBesideChat ? openingEditor : undefined}
+				openingEditor={file || summary ? openingEditor : undefined}
 			/>
 		);
 	}

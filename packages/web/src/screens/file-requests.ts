@@ -44,8 +44,7 @@ export function requestedFileIn(
 
 /**
  * Goes to an edit request where it was asked: its chat, with its file open
- * large beside it and the request pointed out in the file's chat. A file
- * open beside its chat shows that chat in place of the chat's own column.
+ * large beside it and the request pointed out in the chat.
  */
 export function useOpenFileRequest(owner: ResourceOwner): (request: FileRequest) => void {
 	const navigateToOwnerPage = useNavigateToOwnerPage();
