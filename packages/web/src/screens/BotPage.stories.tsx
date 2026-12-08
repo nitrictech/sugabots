@@ -292,8 +292,10 @@ export const ReadingBackOffersGoToLatest = meta.story({
 	},
 	play: async ({ canvas }) => {
 		const viewport = await chatViewport(canvas);
-		await waitFor(() => expect(distanceFromLatest(viewport)).toBeLessThan(2));
-		await expect(canvas.queryByRole("button", { name: "Go to latest" })).toBeNull();
+		await waitFor(() => {
+			expect(distanceFromLatest(viewport)).toBeLessThan(2);
+			expect(canvas.queryByRole("button", { name: "Go to latest" })).toBeNull();
+		});
 
 		await scrollBack(viewport);
 
