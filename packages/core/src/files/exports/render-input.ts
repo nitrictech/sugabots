@@ -8,8 +8,9 @@ import {
 } from "@sugabots/contracts";
 import { SlidePictureExportFailed, WordExportFailed } from "@sugabots/contracts/errors/files";
 import { Predicate, Schema, SchemaGetter } from "effect";
-import { Rpc, RpcGroup } from "effect/rpc";
-import { Transferable } from "effect/workers";
+import * as Rpc from "effect/rpc/Rpc";
+import * as RpcGroup from "effect/rpc/RpcGroup";
+import * as Transferable from "effect/workers/Transferable";
 
 export const EXPORT_FORMATS = {
 	docx: {

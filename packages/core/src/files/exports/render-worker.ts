@@ -1,9 +1,10 @@
-import { NodeRuntime, NodeWorkerRunner } from "@effect/platform-node";
+import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
+import * as NodeWorkerRunner from "@effect/platform-node/NodeWorkerRunner";
 import type { SlidePictureExportFailed, WordExportFailed } from "@sugabots/contracts/errors/files";
 import type { FileImageIds } from "@sugabots/contracts/http";
 import { liveDocumentSchema } from "@sugabots/contracts/live-document-text";
 import { Effect, Layer } from "effect";
-import { RpcServer } from "effect/rpc";
+import * as RpcServer from "effect/rpc/RpcServer";
 import { Ids } from "../../ids/ids.ts";
 import { appFonts } from "./pdf-fonts.ts";
 import { type ExportInput, ExportRenders } from "./render-input.ts";
