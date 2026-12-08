@@ -159,6 +159,8 @@ function ImageTile({
 			<DownloadButton
 				file={file}
 				url={url}
+				// Filled, to show over whatever the picture is.
+				variant="secondary"
 				className="absolute top-1.5 right-1.5 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 pointer-coarse:size-11 pointer-coarse:[&_svg]:size-5"
 			/>
 		</div>
@@ -274,17 +276,20 @@ function ViewerPicture({ file, url }: { file: FilePart; url: string }) {
 function DownloadButton({
 	file,
 	url,
+	variant,
 	floatsOnPhone,
 	className,
 }: {
 	file: FilePart;
 	url: string;
+	variant?: "secondary";
 	floatsOnPhone?: boolean;
 	className?: string;
 }) {
 	return (
 		<IconButton
 			label={`Download ${file.name}`}
+			variant={variant}
 			floatsOnPhone={floatsOnPhone}
 			className={className}
 			render={<a href={url} download={file.name} />}

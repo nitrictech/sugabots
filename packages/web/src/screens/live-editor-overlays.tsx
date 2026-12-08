@@ -11,7 +11,6 @@ import {
 	relativePositionToAbsolutePosition,
 	ySyncPluginKey,
 } from "@tiptap/y-tiptap";
-import { cn } from "cn";
 import {
 	ArrowUp,
 	Bold,
@@ -505,6 +504,9 @@ function SelectionMenu({
 	);
 }
 
+/** A step stronger than an icon button's own shade while it is on, to read on the menu's fill. */
+const SHADED_ON_THE_MENU = "aria-pressed:bg-hover-strong aria-pressed:hover:bg-hover-strong";
+
 /** Opens the box for a link, lit while the selected text is one. */
 function LinkButton({ editor, onClick }: { editor: Editor; onClick: () => void }) {
 	const linked = useEditorState({
@@ -517,7 +519,7 @@ function LinkButton({ editor, onClick }: { editor: Editor; onClick: () => void }
 			side="top"
 			aria-pressed={linked}
 			onClick={onClick}
-			className={cn(linked && "bg-hover-strong text-foreground")}
+			className={SHADED_ON_THE_MENU}
 		>
 			<Link2 aria-hidden />
 		</IconButton>
@@ -589,7 +591,7 @@ function FormatButton({
 			side="top"
 			aria-pressed={active}
 			onClick={toggle}
-			className={cn(active && "bg-hover-strong text-foreground")}
+			className={SHADED_ON_THE_MENU}
 		>
 			<Icon aria-hidden />
 		</IconButton>

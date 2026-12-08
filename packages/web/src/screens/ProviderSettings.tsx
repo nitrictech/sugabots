@@ -856,7 +856,7 @@ function MoveToMenu({
 				<span className="truncate">{name}</span>
 				<ChevronDown aria-hidden size={14} className="shrink-0 text-muted-foreground" />
 			</DropdownMenuTrigger>
-			<DropdownMenuContent align="end" className="max-h-80 min-w-48">
+			<DropdownMenuContent align="end" className="max-h-80 w-auto min-w-48">
 				<DropdownMenuRadioGroup
 					value={value}
 					onValueChange={(modelId: string) => onChange(modelId)}

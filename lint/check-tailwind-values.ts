@@ -55,7 +55,8 @@ const STYLE_LENGTH_PROPERTIES = new Set([
 const FIXED_LENGTH = /^-?(?:\d+|\d*\.\d+)(?:px|rem)$/;
 
 // shadcn's components, as its CLI installs them. They stay as upstream writes them, bracketed
-// values and tw-animate-css classes included, so the CLI can install them again.
+// values and tw-animate-css classes included, so the CLI can install them again. Where one
+// differs from upstream, a comment at the change says what to restore after installing it again.
 const SHADCN_COMPONENTS = new Set(
 	[
 		"alert",

@@ -561,6 +561,20 @@
 }
 
 /*
+ * shadcn's dialogs, sheets, menus, popovers and tooltips zoom, slide and fade
+ * as they open and close. Asked for less motion, they appear and go at once.
+ * Base UI marks whatever it opens and closes with these attributes, so this
+ * covers each of them without naming it. Outside a layer, so it wins over the
+ * animations those components set.
+ */
+@media (prefers-reduced-motion: reduce) {
+	:is([data-open], [data-closed], [data-starting-style], [data-ending-style]) {
+		animation: none;
+		transition: none;
+	}
+}
+
+/*
  * iOS Safari zooms the page into any field whose text is under 16px when it is
  * focused, and stays zoomed. Outside a layer, so it wins over each field's own
  * size; touch screens only, so a desktop keeps the design's sizes.

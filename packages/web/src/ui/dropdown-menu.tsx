@@ -15,6 +15,13 @@ function DropdownMenuTrigger({ ...props }: MenuPrimitive.Trigger.Props) {
 	return <MenuPrimitive.Trigger data-slot="dropdown-menu-trigger" {...props} />;
 }
 
+/**
+ * DropdownMenuContent is the menu's list of items, as wide as what opens it.
+ * Opened from an icon or a short word, give it `className="w-auto"` so it is
+ * as wide as its items. Opened from a field its list should line up with,
+ * leave it. shadcn's CLI installs this file without this comment, so put it
+ * back after installing the file again.
+ */
 function DropdownMenuContent({
 	align = "start",
 	alignOffset = 0,

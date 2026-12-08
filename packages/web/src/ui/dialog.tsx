@@ -43,7 +43,15 @@ function DialogContent({
 }) {
 	return (
 		<DialogPortal>
-			<DialogOverlay />
+			{/*
+			 * `forceRender` because Base UI drops a nested dialog's backdrop, on the
+			 * assumption that the dialog under it already dims the page. A
+			 * confirmation opened from inside another dialog would otherwise sit over
+			 * that dialog undimmed. On a dialog that is not nested the flag changes
+			 * nothing. shadcn's CLI installs this file without it, so put it back
+			 * after installing the file again.
+			 */}
+			<DialogOverlay forceRender />
 			<DialogPrimitive.Popup
 				data-slot="dialog-content"
 				className={cn(

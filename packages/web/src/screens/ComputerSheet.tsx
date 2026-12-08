@@ -9,7 +9,7 @@ import { settingsSectionLink } from "@/lib/links.ts";
 import { useWorkspacePermissions } from "@/lib/workspace.ts";
 import { Alert } from "@/ui/alert.tsx";
 import { Button, buttonVariants } from "@/ui/button.tsx";
-import { DrawerContent, DrawerTitle } from "@/ui/drawer.tsx";
+import { DrawerContent, DrawerSwipeHandle, DrawerTitle } from "@/ui/drawer.tsx";
 import { EmptyState } from "@/ui/empty-state.tsx";
 import { DesktopScreen } from "./DesktopViewer.tsx";
 
@@ -40,7 +40,13 @@ export function ComputerSheet({
 	const title = `${bot.name}'s computer`;
 
 	return (
-		<DrawerContent>
+		<DrawerContent className="px-4 pb-safe-or-5">
+			{/*
+			 * Drawn here in a stronger colour, because the bar `Drawer` draws for
+			 * `showSwipeHandle` is too faint to see on the dark theme. Leave
+			 * `showSwipeHandle` off the `Drawer` around this sheet, or it has two.
+			 */}
+			<DrawerSwipeHandle className="mb-4 after:bg-border-strong" />
 			<DrawerTitle className="sr-only">{title}</DrawerTitle>
 			{missing === null ? (
 				<div className="flex flex-col gap-3">
