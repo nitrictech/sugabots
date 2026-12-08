@@ -630,8 +630,8 @@ function AttachButton({
 	const afterClose = useRef<() => void>(undefined);
 	const input = (
 		<input
-			ref={picker}
 			type="file"
+			ref={picker}
 			multiple
 			hidden
 			onChange={(event) => {

@@ -54,7 +54,7 @@ import {
 	DropdownMenuRadioItem,
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu.tsx";
-import { InstructionsField } from "@/ui/instructions-field.tsx";
+import { Input } from "@/ui/input.tsx";
 import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
 import {
 	SettingsControlRow,
@@ -66,6 +66,7 @@ import {
 	SettingsValue,
 } from "@/ui/settings-page.tsx";
 import { Switch } from "@/ui/switch.tsx";
+import { Textarea } from "@/ui/textarea.tsx";
 import { useCommittedDraft } from "@/ui/use-committed-draft.ts";
 import { BotAutomations } from "./AutomationEditing.tsx";
 import { AddMembersMenu, MemberRows } from "./MemberList.tsx";
@@ -443,13 +444,7 @@ function ProfileField({
 			{editable ? (
 				// In a box of its own, so anything put beside the field, as some browser extensions do, can't take room from the row.
 				<div className="min-w-0 flex-1">
-					<input
-						id={id}
-						{...fieldProps}
-						placeholder={placeholder}
-						maxLength={maxLength}
-						className="h-8 w-full min-w-0 rounded-md border border-border-strong bg-settings-row-hover px-2.5 text-xs text-foreground outline-none placeholder:text-subtle-foreground focus-visible:border-ring"
-					/>
+					<Input id={id} {...fieldProps} placeholder={placeholder} maxLength={maxLength} />
 				</div>
 			) : (
 				<span id={id} className="min-w-0 flex-1 text-xs text-muted-foreground">
@@ -492,7 +487,8 @@ function Instructions({
 					: undefined
 			}
 		>
-			<InstructionsField
+			<Textarea
+				aria-label="Instructions"
 				{...fieldProps}
 				readOnly={!editable}
 				maxLength={INSTRUCTIONS_MAX_LENGTH}

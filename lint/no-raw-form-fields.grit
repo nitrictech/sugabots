@@ -1,0 +1,22 @@
+language js(typescript)
+
+// A text field is `Input` from `@/ui/input.tsx`, a text box `Textarea` from `@/ui/textarea.tsx`
+// and a native menu `NativeSelect` from `@/ui/native-select.tsx`: shadcn's components, which the
+// theme styles, so every field looks and focuses alike. Only `packages/web/src/ui` draws the
+// elements themselves. A radio, a checkbox or a file picker is not a field, and says so first.
+or {
+	JsxSelfClosingElement(),
+	JsxOpeningElement()
+} as $element where {
+	or {
+		and {
+			$element <: r"<(?:input|textarea|select)\b[\s\S]*",
+			! $element <: r"<input\s+type=\"(?:radio|checkbox|file)\"[\s\S]*",
+			register_diagnostic(span=$element, severity="error", message="Use `Input` from `@/ui/input.tsx`, `Textarea` from `@/ui/textarea.tsx` or `NativeSelect` from `@/ui/native-select.tsx`, not the element itself. A radio, checkbox or file picker puts its `type` first.")
+		},
+		and {
+			$element <: r"<(?:Input|Textarea|NativeSelect|SearchField)\b[\s\S]*className=[\s\S]*?[\"'` ](?:[a-z-]+:)*(?:border|bg-|rounded|ring|shadow|outline|p[xytrbl]?-\d|h-\d|size-|text-(?:xs|sm|base|lg|xl|[0-9]xl|foreground|[a-z]+-foreground)|placeholder:)[\s\S]*",
+			register_diagnostic(span=$element, severity="error", message="Give a field layout classes only, such as its width or `flex-1`. Its edge, fill, corners, padding, height, text and focus ring come from the theme in `app.css`, so every field matches.")
+		}
+	}
+}

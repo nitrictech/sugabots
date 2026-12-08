@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import { Button } from "@/ui/button.tsx";
+import { Input } from "@/ui/input.tsx";
 import { SettingsControlRow } from "@/ui/settings-page.tsx";
 import { savedKeyMask } from "./provider-field-row.tsx";
 
@@ -69,7 +70,7 @@ export function TextEntryRow({
 					)}
 				</>
 			) : (
-				<input
+				<Input
 					id={id}
 					type={secret ? "password" : "text"}
 					autoComplete="off"
@@ -86,7 +87,7 @@ export function TextEntryRow({
 							setReplacing(false);
 						}
 					}}
-					className="focus-ring min-w-0 flex-1 rounded-md bg-transparent font-mono text-xs text-foreground placeholder:text-subtle-foreground"
+					className="flex-1 font-mono"
 				/>
 			)}
 		</SettingsControlRow>

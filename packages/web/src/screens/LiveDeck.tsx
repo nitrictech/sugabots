@@ -777,8 +777,8 @@ function useImageAdding(editor: Editor, fileId: string) {
 		},
 		picker: (
 			<input
-				ref={input}
 				type="file"
+				ref={input}
 				accept={DECK_IMAGE_TYPES.join(",")}
 				hidden
 				onChange={(event) => {

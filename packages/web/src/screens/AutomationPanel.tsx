@@ -25,9 +25,9 @@ import {
 	DialogFormFooter,
 	DialogFormHeader,
 } from "@/ui/dialog-form.tsx";
-import { InstructionsField } from "@/ui/instructions-field.tsx";
 import { SETTINGS_CARD, SettingsGroup } from "@/ui/settings-page.tsx";
 import { Switch } from "@/ui/switch.tsx";
+import { Textarea } from "@/ui/textarea.tsx";
 import { Tooltip } from "@/ui/tooltip.tsx";
 import { useCommittedDraft } from "@/ui/use-committed-draft.ts";
 import { InstructionsCard, instructionsNote, type PlacedAutomation } from "./AutomationEditor.tsx";
@@ -509,12 +509,13 @@ function InstructionsDialog({
 					What {botName} does each time this runs.
 				</p>
 				<SettingsGroup className="p-1" note={instructionsNote(draft)}>
-					<InstructionsField
+					<Textarea
+						aria-label="Instructions"
 						value={draft}
 						onChange={(event) => setDraft(event.target.value)}
 						maxLength={MAX_AUTOMATION_INSTRUCTIONS_CHARACTERS}
 						placeholder="e.g. Summarise this week's replies and flag anything that has stalled."
-						className="p-3 text-sm"
+						className="min-h-60"
 					/>
 				</SettingsGroup>
 				{failure !== undefined && <Alert>{failureMessage(failure)}</Alert>}

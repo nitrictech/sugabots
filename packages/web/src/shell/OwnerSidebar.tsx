@@ -64,7 +64,6 @@ export function OwnerSidebar({
 				<div aria-hidden className="mx-2 my-1.5 h-px bg-border" />
 				<div className="flex items-center gap-1">
 					<SearchField
-						look="sidebar"
 						label={`Search ${name}'s chats`}
 						placeholder="Search"
 						value={search}

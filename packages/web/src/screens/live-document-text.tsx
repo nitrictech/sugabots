@@ -17,6 +17,7 @@ import {
 import { IS_MAC } from "@/lib/platform.ts";
 import { CopyIconButton } from "@/ui/copy-icon-button.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
+import { Input } from "@/ui/input.tsx";
 import { Tooltip } from "@/ui/tooltip.tsx";
 import { FloatingMenu, MENU_GAP_PX, MenuDivider } from "./floating-menu.tsx";
 import { isInApp, LeavingDialog, LINK_WORDING } from "./leaving-the-app.tsx";
@@ -421,7 +422,7 @@ export function LinkBox({
 				onDone();
 			}}
 		>
-			<input
+			<Input
 				ref={field}
 				aria-label="Link address"
 				placeholder="Paste a link"
@@ -434,7 +435,7 @@ export function LinkBox({
 						onDone();
 					}
 				}}
-				className="h-6 w-64 rounded-md bg-transparent px-2 text-foreground text-xs outline-none placeholder:text-subtle-foreground"
+				className="w-64"
 			/>
 			<IconButton label={address.trim() === "" ? "Remove link" : "Link"} type="submit">
 				<Check aria-hidden />

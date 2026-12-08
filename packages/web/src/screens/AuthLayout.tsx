@@ -71,10 +71,6 @@ export function QuietLink({ onClick, children }: { onClick: () => void; children
 	);
 }
 
-/** A field inside a `FormRow`, filling the row after its label. */
-export const fieldClass =
-	"min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground";
-
 /** One labelled field in the form's card, as every form in the app lays them out. */
 export function FormRow({
 	id,
@@ -86,7 +82,7 @@ export function FormRow({
 	children: ReactNode;
 }) {
 	return (
-		<div className="flex items-center gap-3 border-border border-b px-4 py-3.5 last:border-b-0 focus-within:bg-panel">
+		<div className="flex items-center gap-3 border-border border-b px-4 py-3.5 last:border-b-0">
 			<label htmlFor={id} className="w-24 shrink-0 text-sm text-muted-foreground">
 				{label}
 			</label>

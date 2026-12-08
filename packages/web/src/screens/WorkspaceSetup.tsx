@@ -58,6 +58,7 @@ import { Button } from "@/ui/button.tsx";
 import { DeleteDialog } from "@/ui/delete-dialog.tsx";
 import { Dialog } from "@/ui/dialog.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
+import { Input } from "@/ui/input.tsx";
 import { noMatchesLabel, SearchField, useSearchFilter } from "@/ui/search-field.tsx";
 import { SettingsGroup, SettingsRow } from "@/ui/settings-page.tsx";
 import { AuthBackButton, AuthHeading, QuietLink } from "./AuthLayout.tsx";
@@ -280,10 +281,6 @@ function WorkspaceSetupFrame({
 	);
 }
 
-/** A field standing on its own in a step, as a rounded box, rather than in a `FormRow`. */
-const STANDALONE_FIELD =
-	"focus-ring w-full rounded-2xl bg-list px-4 py-3.5 text-sm text-foreground outline-none placeholder:text-muted-foreground";
-
 function WorkspaceStep({
 	workspace,
 	firstName,
@@ -322,15 +319,13 @@ function WorkspaceStep({
 			<AuthHeading title="Name your workspace">
 				It's just you for now. You can invite members later.
 			</AuthHeading>
-			<input
+			<Input
 				aria-label="Workspace name"
-				// biome-ignore lint/a11y/noAutofocus: the step asks one question, and this is it.
 				autoFocus
 				value={name}
 				onChange={(event) => setName(event.target.value)}
 				maxLength={WORKSPACE_NAME_MAX_LENGTH}
 				placeholder={firstName ? `e.g. ${firstName}'s bots` : "e.g. Acme"}
-				className={STANDALONE_FIELD}
 			/>
 			{(create.error || update.error) && (
 				<Alert>
@@ -614,13 +609,12 @@ function BotStep({
 					onEyesChange={setEyes}
 				/>
 			</div>
-			<input
+			<Input
 				aria-label="Name"
 				value={name}
 				onChange={(event) => setName(event.target.value)}
 				maxLength={BOT_NAME_MAX_LENGTH}
 				placeholder="Give it a name"
-				className={STANDALONE_FIELD}
 			/>
 			{!model && <Alert>Choose a model first, so the bot has something to think with.</Alert>}
 			{create.error && <Alert>{failureMessage(create.error)}</Alert>}
@@ -702,7 +696,7 @@ function InviteMembersStep({
 			<AuthHeading title="Bring your friends">
 				Invite members to your workspace. You can add them to projects later.
 			</AuthHeading>
-			<div className="focus-ring-within flex min-h-14 flex-wrap items-center gap-1.5 rounded-2xl bg-list px-3 py-2.5">
+			<div className="flex flex-wrap items-center gap-1.5">
 				{emails.map((email) => (
 					<span
 						key={email}
@@ -722,15 +716,15 @@ function InviteMembersStep({
 				<label htmlFor={inputId} className="sr-only">
 					Email addresses
 				</label>
-				<input
+				<Input
 					id={inputId}
 					value={draft}
 					onChange={(event) => setDraft(event.target.value)}
 					onKeyDown={onKeyDown}
 					onBlur={addDraft}
-					placeholder={count === 0 ? "Email addresses" : ""}
+					placeholder="Email addresses"
 					disabled={sending}
-					className="min-w-40 flex-1 bg-transparent px-1 py-1.5 text-sm text-foreground outline-none placeholder:text-muted-foreground"
+					className="min-w-40 flex-1"
 				/>
 			</div>
 			{failed.length > 0 && (

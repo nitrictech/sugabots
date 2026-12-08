@@ -523,6 +523,7 @@ function KeyboardField({
 		if (viewer.current) viewer.current.focusOnClick = takesFocus;
 	};
 	return (
+		// biome-ignore lint/plugin/no-raw-form-fields: nobody sees it; it only takes the keyboard's typing for the desktop.
 		<textarea
 			ref={ref}
 			aria-label="Type on the desktop"

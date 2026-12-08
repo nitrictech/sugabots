@@ -19,6 +19,7 @@ import {
 	DialogFormStep,
 } from "@/ui/dialog-form.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
+import { Input } from "@/ui/input.tsx";
 import { noMatchesLabel, SearchField, useSearchFilter } from "@/ui/search-field.tsx";
 import {
 	SettingsAddRow,
@@ -66,7 +67,7 @@ export function GitHubConnectStep({
 				</div>
 				<SettingsGroup note="The organization whose repositories the project works on. Leave it empty for your own account. Making an app for an organization takes an owner or app manager there.">
 					<SettingsControlRow label="Organization" htmlFor={id}>
-						<input
+						<Input
 							id={id}
 							type="text"
 							autoComplete="off"
@@ -74,7 +75,7 @@ export function GitHubConnectStep({
 							value={organization}
 							onChange={(event) => setOrganization(event.target.value)}
 							placeholder="Optional"
-							className="min-w-0 flex-1 bg-transparent text-sm rounded-sm text-foreground focus-ring placeholder:text-muted-foreground"
+							className="flex-1"
 						/>
 					</SettingsControlRow>
 				</SettingsGroup>

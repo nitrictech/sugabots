@@ -12,6 +12,7 @@ import {
 	DropdownMenuRadioItem,
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu.tsx";
+import { Input } from "@/ui/input.tsx";
 import { LetterTile } from "@/ui/letter-tile.tsx";
 import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
 import { SectionLabel } from "@/ui/section-label.tsx";
@@ -312,7 +313,7 @@ export function SettingsFieldRow({
 	const id = useId();
 	return (
 		<SettingsControlRow label={label} htmlFor={id}>
-			<input
+			<Input
 				id={id}
 				type={secret ? "password" : "text"}
 				autoComplete={secret ? "new-password" : "off"}
@@ -320,10 +321,7 @@ export function SettingsFieldRow({
 				onChange={(event) => onChange(event.target.value)}
 				placeholder={placeholder}
 				maxLength={maxLength}
-				className={cn(
-					"min-w-0 flex-1 bg-transparent text-xs rounded-sm text-foreground focus-ring placeholder:text-subtle-foreground",
-					mono && "font-mono",
-				)}
+				className={cn("flex-1", mono && "font-mono")}
 			/>
 		</SettingsControlRow>
 	);
@@ -361,12 +359,12 @@ export function SettingsNameRow({
 	return (
 		<>
 			<SettingsControlRow label={label} htmlFor={id}>
-				<input
+				<Input
 					id={id}
 					{...fieldProps}
 					maxLength={maxLength}
 					autoComplete="off"
-					className="-ml-2.5 h-8 min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-2.5 text-xs text-foreground outline-none hover:border-border-strong focus-visible:border-ring focus-visible:bg-settings-row-hover"
+					className="flex-1"
 				/>
 			</SettingsControlRow>
 			{error && <SettingsRowAlert>{error}</SettingsRowAlert>}

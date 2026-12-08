@@ -44,6 +44,7 @@ import {
 } from "@/ui/dialog-form.tsx";
 import { EmptyState } from "@/ui/empty-state.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
+import { Input } from "@/ui/input.tsx";
 import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
 import {
 	PageBackLink,
@@ -547,14 +548,13 @@ function InviteMembersDialog({
 				<label htmlFor={emailsId} className="sr-only">
 					Email addresses
 				</label>
-				<input
+				<Input
 					id={emailsId}
 					value={text}
 					onChange={(event) => setText(event.target.value)}
 					placeholder="Email addresses, separated by commas"
 					disabled={sending}
 					autoComplete="off"
-					className="focus-ring w-full rounded-xl border border-settings-card-border bg-settings-card px-4 py-3.5 text-xs text-foreground leading-5 outline-none placeholder:text-muted-foreground"
 				/>
 				<SettingsGroup note={workspaceRoleDescription(role)}>
 					<SettingsRow

@@ -73,6 +73,7 @@ import {
 } from "@/ui/dropdown-menu.tsx";
 import { EmptyState } from "@/ui/empty-state.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
+import { Input } from "@/ui/input.tsx";
 import { LetterTile } from "@/ui/letter-tile.tsx";
 import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
 import { noMatchesLabel, SearchField } from "@/ui/search-field.tsx";
@@ -650,9 +651,6 @@ export const API_FORMATS = [
 	{ value: "anthropic", label: "Anthropic" },
 ] as const;
 
-const fieldText =
-	"w-full min-w-0 bg-transparent font-mono text-xs rounded-sm text-foreground focus-ring placeholder:text-muted-foreground";
-
 function EditableRow({
 	label,
 	value,
@@ -758,7 +756,7 @@ function ProviderFieldForm({
 					</span>
 				}
 			>
-				<input aria-label={fieldLabel} autoComplete="off" className={fieldText} {...field} />
+				<Input aria-label={fieldLabel} autoComplete="off" className="font-mono" {...field} />
 				{problem && (
 					<span role="alert" className="block pt-1 text-destructive-text text-xs">
 						{problem}
@@ -1263,7 +1261,6 @@ function Models({ provider }: { provider: ModelProvider }) {
 					<SearchField
 						label="Search models"
 						placeholder={`Search ${provider.models.length} models`}
-						look="outline"
 						value={search}
 						onChange={setSearch}
 					/>
@@ -1429,7 +1426,6 @@ function MoveBotsDialog({
 							<SearchField
 								label="Search models"
 								placeholder={`Search ${candidates.length} models`}
-								look="outline"
 								value={search}
 								onChange={setSearch}
 							/>

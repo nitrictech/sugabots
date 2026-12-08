@@ -54,7 +54,7 @@ import { CloseButton } from "@/ui/close-button.tsx";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/ui/dialog.tsx";
 import { MENU_GROUP_LABEL, MENU_ITEM } from "@/ui/dropdown-menu.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
-import { SearchFieldFrame } from "@/ui/search-field.tsx";
+import { Input } from "@/ui/input.tsx";
 import { SectionLabel } from "@/ui/section-label.tsx";
 import { sidebarRow } from "@/ui/sidebar-row.ts";
 import { SpacedText } from "@/ui/spaced-text.tsx";
@@ -511,16 +511,12 @@ function SearchPanel({
 				highlightItemOnHover={!waiting}
 			>
 				<div className="flex items-center gap-2 border-border border-b px-4 py-3 max-md:pt-safe-or-3">
-					<SearchFieldFrame look="plain" className="flex-1">
-						{(inputClassName) => (
-							<Autocomplete.Input
-								ref={box}
-								aria-label="Search"
-								placeholder="Search chats, messages, automations and files"
-								className={inputClassName}
-							/>
-						)}
-					</SearchFieldFrame>
+					<Autocomplete.Input
+						ref={box}
+						aria-label="Search"
+						placeholder="Search chats, messages, automations and files"
+						render={<Input className="flex-1" />}
+					/>
 					<CloseButton className="md:hidden" render={<DialogClose />} />
 				</div>
 				{/* What the search says, outside the list, which may hold only its options. */}

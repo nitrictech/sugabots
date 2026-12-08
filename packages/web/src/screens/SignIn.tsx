@@ -5,11 +5,12 @@ import { type FormEvent, useState } from "react";
 import { client } from "@/api.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { PASSWORD_MIN_LENGTH, PASSWORD_PLACEHOLDER } from "@/lib/passwords.ts";
-import { AuthLayout, FormRow, fieldClass, QuietLink } from "@/screens/AuthLayout.tsx";
+import { AuthLayout, FormRow, QuietLink } from "@/screens/AuthLayout.tsx";
 import { ForgotPassword } from "@/screens/ResetPassword.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { Alert } from "@/ui/alert.tsx";
 import { Button } from "@/ui/button.tsx";
+import { Input } from "@/ui/input.tsx";
 
 /**
  * Sign in, or create an account, with a password. A sign-in link by email is
@@ -148,18 +149,18 @@ export function SignIn({
 				<div className="overflow-hidden rounded-panel bg-list">
 					{isNew && (
 						<FormRow id="name" label="Name">
-							<input
+							<Input
 								id="name"
 								value={name}
 								onChange={(event) => setName(event.target.value)}
 								autoComplete="name"
 								required
-								className={fieldClass}
+								className="flex-1"
 							/>
 						</FormRow>
 					)}
 					<FormRow id="email" label="Email">
-						<input
+						<Input
 							id="email"
 							type="email"
 							value={email}
@@ -167,11 +168,11 @@ export function SignIn({
 							autoComplete="email"
 							placeholder="you@company.com"
 							required
-							className={fieldClass}
+							className="flex-1"
 						/>
 					</FormRow>
 					<FormRow id="password" label="Password">
-						<input
+						<Input
 							id="password"
 							type="password"
 							value={password}
@@ -180,7 +181,7 @@ export function SignIn({
 							placeholder={isNew ? PASSWORD_PLACEHOLDER : undefined}
 							minLength={PASSWORD_MIN_LENGTH}
 							required
-							className={fieldClass}
+							className="flex-1"
 						/>
 					</FormRow>
 				</div>

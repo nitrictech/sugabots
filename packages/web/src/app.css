@@ -75,6 +75,8 @@
 	--border-subtle: light-dark(var(--color-zinc-100), var(--color-zinc-900));
 	--border: light-dark(var(--color-zinc-200), var(--color-zinc-800));
 	--border-strong: light-dark(var(--color-zinc-300), var(--color-zinc-700));
+	/* A field's edge, and its fill once mixed in faintly. */
+	--input: var(--border-strong);
 	--border-dashed: light-dark(#d4d4d8, #3f3f46);
 	/*
 	 * The `glass` of a phone's floating controls, over whatever scrolls under
@@ -250,6 +252,7 @@
 	--color-primary-foreground: var(--primary-foreground);
 	--color-primary-hover: var(--primary-hover);
 	--color-primary-tint-border: var(--primary-tint-border);
+	--color-input: var(--input);
 	--color-ring: var(--ring);
 	--color-meter: var(--meter);
 	--color-rail-count: var(--rail-count);
