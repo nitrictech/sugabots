@@ -7,6 +7,9 @@
 @source "../node_modules/streamdown/dist/*.js";
 @source "../../provider-logos/src";
 
+@custom-variant data-horizontal (&[data-orientation="horizontal"]);
+@custom-variant data-vertical (&[data-orientation="vertical"]);
+
 :root {
 	/*
 	 * Dark is the primary theme. `data-theme="light"` picks light, and
@@ -78,6 +81,7 @@
 	--border-strong: light-dark(var(--color-zinc-300), var(--color-zinc-700));
 	/* A field's edge, and its fill once mixed in faintly. */
 	--input: var(--border-strong);
+	--secondary: var(--chip);
 	--border-dashed: light-dark(#d4d4d8, #3f3f46);
 	/*
 	 * The `glass` of a phone's floating controls, over whatever scrolls under
