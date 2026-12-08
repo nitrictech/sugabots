@@ -2,7 +2,6 @@ import type { ChatStatus, ListedChat, ListedRun, Participant, RunMark } from "@s
 import { cn } from "cn";
 import {
 	Check,
-	ChevronDown,
 	Clock,
 	Hand,
 	LoaderCircle,
@@ -11,7 +10,7 @@ import {
 	RotateCcw,
 	Zap,
 } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useProjectRuns } from "@/lib/automations.ts";
 import { lastMovedAt, needsViewer, useProjectChats, useSetResolved } from "@/lib/chats.ts";
 import { formatListTime } from "@/lib/list-time.ts";
@@ -29,9 +28,9 @@ import { outcomeOf, RunStatus } from "@/screens/AutomationRun.tsx";
 import { ParticipantFaces } from "@/screens/ParticipantFaces.tsx";
 import { formatElapsed } from "@/screens/tool-activity.ts";
 import { Button } from "@/ui/button.tsx";
+import { FoldSection } from "@/ui/fold-section.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { matchesSearch, noMatchesLabel } from "@/ui/search-field.tsx";
-import { SectionLabel } from "@/ui/section-label.tsx";
 import { sidebarRow } from "@/ui/sidebar-row.ts";
 import { SpacedText } from "@/ui/spaced-text.tsx";
 import { Tip } from "@/ui/tip.tsx";
@@ -211,72 +210,34 @@ function WorkSection<Entry>({
 }) {
 	const [open, setOpen] = useState(startsOpen);
 	const [allShown, setAllShown] = useState(false);
-	const unfolded = open || searching;
 	const shown = allShown || searching ? entries : entries.slice(0, ENTRIES_SHOWN);
-	const labelId = useId();
 	return (
-		<section aria-labelledby={labelId} className="flex flex-col gap-1">
-			<h2 className="m-0 font-normal text-xs">
-				{searching ? (
-					// A search shows everything it found, so there is nothing to fold.
-					<SectionLabel
-						render={<span />}
-						className="flex h-7 items-center gap-2 px-2 [&_svg]:size-3.5"
-					>
-						{icon}
-						<span id={labelId} className="flex-1">
-							{title}
-						</span>
-						<span className="tabular-nums">{entries.length}</span>
-					</SectionLabel>
-				) : (
-					<SectionLabel
-						render={
-							<Button
-								variant="ghost"
-								size="xs"
-								aria-expanded={open}
-								onClick={() => setOpen(!open)}
-							/>
-						}
-						className="h-7 w-full gap-2 rounded-sm px-2 [&_svg]:size-3.5"
-					>
-						{icon}
-						<span id={labelId} className="flex-1 text-left">
-							{title}
-						</span>
-						<span className="tabular-nums">{entries.length}</span>
-						<ChevronDown
-							aria-hidden
-							strokeWidth={2}
-							className={cn(
-								"size-3.5 transition-transform motion-reduce:transition-none",
-								!open && "-rotate-90",
-							)}
-						/>
-					</SectionLabel>
+		<FoldSection
+			title={title}
+			icon={icon}
+			count={entries.length}
+			open={open}
+			onOpenChange={setOpen}
+			locked={searching}
+		>
+			<ul className={cn("m-0 flex list-none flex-col gap-px p-0", listClassName)}>
+				{shown.map(children)}
+				{note && <li className="px-2 py-1 text-subtle-foreground text-xs">{note}</li>}
+				{!searching && entries.length > ENTRIES_SHOWN && (
+					<li>
+						<Button
+							variant="ghost"
+							size="xs"
+							aria-expanded={allShown}
+							onClick={() => setAllShown(!allShown)}
+							className="mt-1 px-2"
+						>
+							{allShown ? "Show fewer" : `Show ${entries.length - ENTRIES_SHOWN} more`}
+						</Button>
+					</li>
 				)}
-			</h2>
-			{unfolded && (
-				<ul className={cn("m-0 flex list-none flex-col gap-px p-0", listClassName)}>
-					{shown.map(children)}
-					{note && <li className="px-2 py-1 text-subtle-foreground text-xs">{note}</li>}
-					{!searching && entries.length > ENTRIES_SHOWN && (
-						<li>
-							<Button
-								variant="ghost"
-								size="xs"
-								aria-expanded={allShown}
-								onClick={() => setAllShown(!allShown)}
-								className="mt-1 px-2"
-							>
-								{allShown ? "Show fewer" : `Show ${entries.length - ENTRIES_SHOWN} more`}
-							</Button>
-						</li>
-					)}
-				</ul>
-			)}
-		</section>
+			</ul>
+		</FoldSection>
 	);
 }
 
