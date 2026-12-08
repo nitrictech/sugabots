@@ -808,7 +808,8 @@ function FileStageFrame({
 					</>
 				)
 			}
-			byline={navigation ? undefined : byline}
+			// Set in as far as the name, which keeps room around itself to shade when pointed at.
+			byline={navigation ? undefined : byline && <span className="ps-1">{byline}</span>}
 			note={note}
 			fullScreen={{ on: desktop && fullScreen, onExit: () => setFullScreen(false) }}
 			toolbar={
@@ -816,10 +817,8 @@ function FileStageFrame({
 					{presence}
 					{showPresent && <PresentButton onClick={present} />}
 					{exportMenu}
-					<span
-						aria-hidden
-						className="flex-1 @4xl/stage-header:mx-1 @4xl/stage-header:h-4 @4xl/stage-header:w-px @4xl/stage-header:flex-none @4xl/stage-header:bg-border-strong"
-					/>
+					{/* Sets the controls for how the file is shown apart, at the row's end when the toolbar has its own. */}
+					<span aria-hidden className="min-w-2 flex-1" />
 					<IconButton
 						label={fullScreen ? "Exit full screen" : "Full screen"}
 						variant="bar"

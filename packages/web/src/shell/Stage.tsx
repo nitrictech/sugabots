@@ -52,6 +52,15 @@ export function StageClose({ onClose }: { onClose: () => void }) {
 	);
 }
 
+/*
+ * On a line of the title's block, the room the block asks for beside a
+ * toolbar: the line's own width, up to `max-w-48`. The toolbar takes a row of
+ * its own only when the header can't give the block that. `min-w-full` then
+ * lets the line fill the block however wide it is, since a least width beats a
+ * greatest one, and a percentage counts for nothing in the room asked for.
+ */
+const TITLE_ROOM_BESIDE_TOOLBAR = "max-w-48 min-w-full";
+
 /**
  * Something a bot made or is doing, opened large beside its chat or a
  * list so it can be talked about while it is looked at. On a phone it covers
@@ -88,7 +97,7 @@ export function Stage({
 	fullScreen?: { on: boolean; onExit: () => void };
 	/** Controls for what is shown, before Close. */
 	actions?: ReactNode;
-	/** File editing controls that move below the title when the pane is narrow. */
+	/** Controls for what is shown, before Close, that take a row below the title where they don't fit beside it. */
 	toolbar?: ReactNode;
 	/** The view this one was opened from, when it is one level inside another. */
 	parent?: StageParent;
@@ -112,7 +121,7 @@ export function Stage({
 		>
 			<header
 				className={cn(
-					"@container/stage-header flex shrink-0 items-center gap-x-2 border-border border-b pr-3 pl-4 max-md:border-b-0 max-md:px-4 max-md:pt-safe-or-3 max-md:pb-2",
+					"flex shrink-0 items-center gap-x-2 border-border border-b pr-3 pl-4 max-md:border-b-0 max-md:px-4 max-md:pt-safe-or-3 max-md:pb-2",
 					toolbar ? "min-h-14 flex-wrap" : "h-14 max-md:h-auto",
 					navigation && "md:pl-6",
 				)}
@@ -130,12 +139,18 @@ export function Stage({
 				{!parent && <span className="contents max-md:hidden">{icon}</span>}
 				<div
 					className={cn(
-						"flex min-w-0 flex-1 flex-col justify-center leading-snug",
+						"flex min-w-0 flex-col justify-center leading-snug",
 						!navigation && "pl-1",
-						toolbar && "min-h-11",
+						// Beside a toolbar the title takes the spare width, by growing far more than it.
+						toolbar ? "min-h-11 grow-999" : "flex-1",
 					)}
 				>
-					<div className="flex min-w-0 items-baseline gap-2.5">
+					<div
+						className={cn(
+							"flex items-baseline gap-2.5",
+							toolbar ? TITLE_ROOM_BESIDE_TOOLBAR : "min-w-0",
+						)}
+					>
 						<h2
 							aria-label={label}
 							className="m-0 truncate font-medium text-sm text-foreground max-md:font-semibold max-md:text-base"
@@ -144,15 +159,20 @@ export function Stage({
 						</h2>
 						{note && <span className="shrink-0 text-subtle-foreground text-xs">{note}</span>}
 					</div>
-					{byline && <p className="m-0 truncate text-subtle-foreground text-xs">{byline}</p>}
+					{byline && (
+						<p
+							className={cn(
+								"m-0 truncate text-subtle-foreground text-xs",
+								toolbar && TITLE_ROOM_BESIDE_TOOLBAR,
+							)}
+						>
+							{byline}
+						</p>
+					)}
 				</div>
 				{actions}
 				<div
-					className={
-						toolbar
-							? "flex w-full flex-wrap items-center gap-2 pb-2 @4xl/stage-header:contents"
-							: "contents"
-					}
+					className={toolbar ? "flex min-h-11 flex-auto flex-wrap items-center gap-2" : "contents"}
 				>
 					{toolbar}
 					<StageClose onClose={() => onClose()} />
