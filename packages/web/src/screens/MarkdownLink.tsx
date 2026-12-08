@@ -1,9 +1,11 @@
+import { useRouter } from "@tanstack/react-router";
 import type { Element } from "hast";
 import { toString as hastToString } from "hast-util-to-string";
 import { ImageIcon } from "lucide-react";
 import { normalizeUri } from "micromark-util-sanitize-uri";
 import { type ComponentProps, type MouseEvent, type ReactNode, useState } from "react";
 import type { ExtraProps } from "streamdown";
+import { apiBaseUrl } from "@/lib/api-url.ts";
 import { isPlainClick } from "@/ui/back-button.tsx";
 import { FileRow } from "@/ui/file-row.tsx";
 import { IconTile } from "@/ui/icon-tile.tsx";
@@ -13,7 +15,7 @@ import { isInApp, LeavingDialog, type LeavingWording, LINK_WORDING } from "./lea
  * MarkdownLink draws a link in a message's markdown as a real anchor, so
  * middle-click, Ctrl or Cmd-click and the browser's hover preview all work.
  * A plain click on a link off the app may ask first, showing the whole address;
- * see `asks`. A link back into the app opens without asking.
+ * see `asks`. A link to a page in the app opens in this tab without asking.
  */
 export function MarkdownLink({
 	href,
@@ -85,9 +87,9 @@ const IMAGE_WORDING: LeavingWording = {
 };
 
 /**
- * AnchorThatAsks draws a real anchor to `href`, opening in a new tab. When
- * `asks`, a plain click on it off the app shows `wording` and the whole
- * address first; a link back into the app opens without asking.
+ * AnchorThatAsks draws a real anchor to `href`. A link to a page in the app
+ * opens in this tab; any other opens in a new tab and, when `asks` and it is
+ * off the app, a plain click on it shows `wording` and the whole address first.
  */
 function AnchorThatAsks({
 	href,
@@ -100,21 +102,43 @@ function AnchorThatAsks({
 	asks: boolean;
 	wording: LeavingWording;
 }) {
+	const router = useRouter();
 	const [confirming, setConfirming] = useState(false);
-	function askBeforeLeaving(event: MouseEvent<HTMLAnchorElement>) {
+	const page = pageInApp(href);
+	function openHereOrAsk(event: MouseEvent<HTMLAnchorElement>) {
 		// A middle or modified click is the reader choosing where the link opens, so it is theirs to make unasked.
-		if (!asks || isInApp(href) || !isPlainClick(event)) return;
-		event.preventDefault();
-		setConfirming(true);
+		if (!isPlainClick(event)) return;
+		if (page !== undefined) {
+			event.preventDefault();
+			void router.navigate({ href: page });
+		} else if (asks && !isInApp(href)) {
+			event.preventDefault();
+			setConfirming(true);
+		}
 	}
 	return (
 		<>
-			<a {...anchor} href={href} target="_blank" rel="noreferrer" onClick={askBeforeLeaving}>
+			<a
+				{...anchor}
+				href={href}
+				target={page === undefined ? "_blank" : undefined}
+				rel="noreferrer"
+				onClick={openHereOrAsk}
+			>
 				{children}
 			</a>
 			<LeavingDialog href={href} wording={wording} open={confirming} onOpenChange={setConfirming} />
 		</>
 	);
+}
+
+/** The path of the app's page that `href` opens, or nothing when it leads off the app or to the API. */
+function pageInApp(href: string): string | undefined {
+	const url = URL.parse(href, window.location.href);
+	if (url?.origin !== window.location.origin) return undefined;
+	const address = url.origin + url.pathname;
+	if (address === apiBaseUrl || address.startsWith(`${apiBaseUrl}/`)) return undefined;
+	return url.pathname + url.search + url.hash;
 }
 
 /*
