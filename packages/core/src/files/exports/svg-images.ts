@@ -1,6 +1,6 @@
 import { SVG_TYPE } from "@sugabots/contracts";
 import { SlidePictureExportFailed } from "@sugabots/contracts/errors/files";
-import { bodyOf, layoutOf } from "@sugabots/contracts/live-slides";
+import { bodyOf, imageFillingBox, layoutOf } from "@sugabots/contracts/live-slides";
 import { type Frame, SLIDE_HEIGHT, SLIDE_WIDTH } from "@sugabots/contracts/slide-geometry";
 import { DisplayName } from "@sugabots/errors";
 import type { Node } from "@tiptap/pm/model";
@@ -12,7 +12,6 @@ import {
 	drawnAttributesOf,
 	fittedImage,
 	type ImageFit,
-	imageFillingBox,
 	imageFitOf,
 } from "./slide-design.ts";
 import type { Size } from "./slide-layout.ts";

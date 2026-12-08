@@ -4,7 +4,14 @@ import type { BoxAttributes, BoxRole } from "@sugabots/contracts/slide-box";
 import type { Frame } from "@sugabots/contracts/slide-geometry";
 import { Extension } from "@tiptap/core";
 import type { Node } from "@tiptap/pm/model";
-import { type EditorState, Plugin, PluginKey, Selection, type Transaction } from "@tiptap/pm/state";
+import {
+	type EditorState,
+	NodeSelection,
+	Plugin,
+	PluginKey,
+	Selection,
+	type Transaction,
+} from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import {
 	type BoxPos,
@@ -54,7 +61,8 @@ export const slideInView = (state: EditorState): SlideIndex =>
  * `boxPos`, with the file dropped there if one was. Ctrl+A, or Cmd+A on a
  * Mac, selects as `selectAllOfBoxOrNotes` does, and where that selects
  * nothing, it leaves the selection as it is: never the whole deck, whose
- * selection would end on its last slide and show that one.
+ * selection would end on its last slide and show that one. While the deck
+ * can be edited, the editor drags no image (see `refuseImageDrag`).
  */
 export function deckStage({
 	onUnderSlide,
@@ -120,6 +128,7 @@ export function deckStage({
 					},
 					props: {
 						decorations: (state) => stageKey.getState(state)?.decorations,
+						handleDOMEvents: { dragstart: refuseImageDrag },
 					},
 				}),
 			];
@@ -169,6 +178,30 @@ function correctBoxWhitespaceHits(view: EditorView) {
 			view.posAtCoords = original;
 		},
 	};
+}
+
+/**
+ * Refuses a drag, in a deck the member can edit, that starts on an image,
+ * which the browser drags as it does any image, or while an image is
+ * selected. Dropped, the editor would move the image wherever it was let go:
+ * into another box's words, or, over the slide around its boxes, into a new
+ * box of its own, leaving its box empty. An image alone in its box moves the
+ * box instead (see `box-outlines.tsx`). A selection holding words and an
+ * image is still dragged, image and all, from its words.
+ *
+ * Taking the event skips the editor's own handling of a drag, which is what
+ * ends its handling of the press: the press goes on as one that drags
+ * nothing, so once the pointer has moved a little, the caret follows it until
+ * it is let go, and let go where it was pressed, it selects the image.
+ */
+function refuseImageDrag(view: EditorView, event: DragEvent): boolean {
+	if (!view.editable) return false;
+	const { selection } = view.state;
+	const pressedOnImage = event.target instanceof HTMLImageElement;
+	const imageSelected = selection instanceof NodeSelection && selection.node.type.name === "image";
+	if (!pressedOnImage && !imageSelected) return false;
+	event.preventDefault();
+	return true;
 }
 
 function decorationsInView(

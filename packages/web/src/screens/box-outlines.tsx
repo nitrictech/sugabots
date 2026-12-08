@@ -1,8 +1,8 @@
-import { boxAttributesOf, layoutOf } from "@sugabots/contracts/live-slides";
+import { boxAttributesOf, imageAloneIn, layoutOf } from "@sugabots/contracts/live-slides";
 import type { BoxRole } from "@sugabots/contracts/slide-box";
 import { type Frame, SLIDE_HEIGHT, SLIDE_WIDTH } from "@sugabots/contracts/slide-geometry";
 import type { Node } from "@tiptap/pm/model";
-import { TextSelection } from "@tiptap/pm/state";
+import { NodeSelection, TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { type Editor, useEditorState } from "@tiptap/react";
 import {
@@ -18,6 +18,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { flushSync } from "react-dom";
 import {
 	type Arranged,
 	HANDLES,
@@ -62,14 +63,20 @@ import { drawnSlideBody, previewingBox, withoutBoxPreview } from "./deck-stage.t
  * is in the first of them: the box holding the caret is edited only once the
  * member presses the pointer, or a key, on the stage. Dragging a box's
  * outline moves it, snapping to what it comes close to lining up with,
- * and dragging inside it selects its words, as ever. With its outline
- * focused, by a click or by Tab, the arrow keys move it, Delete or Backspace
- * deletes it, one box a press however long the key is held, and Escape goes
- * back to its words. Each of its controls says so in words to assistive
- * technology, which is told where a box a key moved now is, and why a box
- * can't be deleted when it can't. The slide's menu, right-clicking its
- * outline or its words, offers to delete it too (see `slide-menu.tsx`), and
- * the box stays outlined while the menu is open for it. Pressed on an
+ * and dragging inside it selects its words, as ever. A box holding an image
+ * alone (`imageAloneIn`) is grabbed by the image, so a mouse's or a pen's
+ * press on the image is one on the box's outline, which is drawn for it first
+ * if it isn't: a drag moves the box, and a click focuses its outline, or, on
+ * an image with a link, selects the image, which shows its link's menu. A
+ * right-click or a touch on the image is left to the editor, as is a press
+ * on the image of a box that a suggestion keeps where it is. With its
+ * outline focused, by a click or by Tab, the arrow keys move it, Delete or
+ * Backspace deletes it, one box a press however long the key is held, and
+ * Escape goes back to its words. Each of its controls says so in words to
+ * assistive technology, which is told where a box a key moved now is, and
+ * why a box can't be deleted when it can't. The slide's menu, right-clicking
+ * its outline or its words, offers to delete it too (see `slide-menu.tsx`),
+ * and the box stays outlined while the menu is open for it. Pressed on an
  * outline, which is outside the editor, the keys that undo and redo in the
  * editor (`historyKey`) undo and redo there too. A box that a suggestion
  * waits to move, resize or reshape (`frameWaitsOnSuggestion`) has no
@@ -211,16 +218,39 @@ export function BoxOutlines({
 		const area = overlay.current?.getBoundingClientRect();
 		setHovered(area ? boxUnder(frames, area, event) : undefined);
 	});
+	/**
+	 * Takes a press on an image alone in its box (`boxOfImagePressed`) as one
+	 * on the box's band. The band may not be drawn yet, as when no move of the
+	 * pointer has said it is over the box, so the box is outlined, at once, as
+	 * the one the pointer is over, before its band takes the press. Let go
+	 * without a drag, the press was a click on the image, which selects an image
+	 * with a link.
+	 */
+	const pressImage = useEffectEvent((event: globalThis.PointerEvent) => {
+		if (!canDragBox(event)) return;
+		const box = boxOfImagePressed(editor.view, slide, event.target);
+		const followed = box === undefined ? undefined : followedBoxes[box];
+		if (box === undefined || !followed) return;
+		flushSync(() => setHovered(box));
+		const band = overlay.current?.querySelector<HTMLElement>(
+			`[${OUTLINED_BOX_ATTRIBUTE}="${box}"] .box-move`,
+		);
+		if (!band) return;
+		startDrag(event, band, followed, undefined, () => selectLinkedImageIn(editor, followed));
+	});
 	useEffect(() => {
 		const element = stage.current;
 		if (!element) return;
 		const move = (event: globalThis.PointerEvent) => hover(event);
 		const leave = () => setHovered(undefined);
+		const press = (event: globalThis.PointerEvent) => pressImage(event);
 		element.addEventListener("pointermove", move);
 		element.addEventListener("pointerleave", leave);
+		element.addEventListener("pointerdown", press);
 		return () => {
 			element.removeEventListener("pointermove", move);
 			element.removeEventListener("pointerleave", leave);
+			element.removeEventListener("pointerdown", press);
 		};
 	}, [stage]);
 
@@ -356,7 +386,7 @@ export function BoxOutlines({
 							setFocused((now) => (focusing ? key : now === key ? undefined : now))
 						}
 						onDragStart={(event, handle) => {
-							if (!fixed) startDrag(event, followed, handle);
+							if (!fixed) startDrag(event, event.currentTarget, followed, handle);
 						}}
 						onKeyDown={(event, handle) => actOnKey(event, followed, handle)}
 					/>
@@ -403,15 +433,24 @@ interface BoxDrag {
 	cancel: () => void;
 }
 
+/** What a drag needs of the press starting it, as a pointer event, the browser's or React's, gives it. */
+type Press = ClientPoint &
+	Pick<globalThis.PointerEvent, "button" | "pointerType" | "pointerId" | "preventDefault">;
+
+/** Whether `press` can drag a box: one of the main button of a mouse or a pen, not a finger. */
+const canDragBox = (press: Press) => press.button === 0 && press.pointerType !== "touch";
+
 /**
  * Dragging the boxes of `slide`, the slide on the stage, by their outlines:
  * the drag under way, if there is one, the place on the slide now of the box
  * it drags, which others' changes can shift, and how to start one from a
- * press on the outline of the box `followed`, or on its `handle`. The drag is
- * the pointer's wherever it goes, whatever becomes of the element pressed,
- * and keeps to its box through anybody's changes, as they go on drawing
- * theirs. It ends, unwritten, once the box is gone from the slide, or once
- * the outlines go.
+ * press on the outline of the box `followed`, or on its `handle`, with
+ * `control`, the band or the handle, taking the pointer and the focus, and
+ * `onClick` told when the press is let go having dragged nothing. The
+ * drag is the pointer's wherever it goes, whatever becomes of the element
+ * pressed, and keeps to its box through anybody's changes, as they go on
+ * drawing theirs. It ends, unwritten, once the box is gone from the slide, or
+ * once the outlines go.
  */
 function useBoxDrag(editor: Editor, slide: SlideAt) {
 	const [drag, setDrag] = useState<BoxDrag>();
@@ -427,18 +466,19 @@ function useBoxDrag(editor: Editor, slide: SlideAt) {
 	}, [boxGone, cancelDrag]);
 
 	function startDrag(
-		event: PointerEvent<HTMLElement>,
+		event: Press,
+		control: HTMLElement,
 		followed: FollowedNode,
 		handle: Handle | undefined,
+		onClick?: () => void,
 	) {
-		if (event.button !== 0 || event.pointerType === "touch" || drag) return;
+		if (!canDragBox(event) || drag) return;
 		const start = drawnSlide(editor.view, slide);
 		const startPlace = placeOfFollowedBox(editor.state.doc, followed);
 		const startBox = startPlace && editor.state.doc.nodeAt(startPlace.boxPos);
 		if (!start || !startPlace || !startBox) return;
 		const startFrame = boxAttributesOf(startBox).frame;
 		event.preventDefault();
-		const control = event.currentTarget;
 		const { pointerId } = event;
 		control.focus({ preventScroll: true });
 		control.setPointerCapture(pointerId);
@@ -494,7 +534,11 @@ function useBoxDrag(editor: Editor, slide: SlideAt) {
 			window.removeEventListener("scroll", follow, true);
 			if (control.hasPointerCapture(pointerId)) control.releasePointerCapture(pointerId);
 			setDrag(undefined);
-			if (!arranged || editor.isDestroyed) return;
+			if (editor.isDestroyed) return;
+			if (!arranged) {
+				if (outcome === "write") onClick?.();
+				return;
+			}
 			const place = placeOfFollowedBox(editor.state.doc, followed);
 			const placing =
 				outcome === "write" && place
@@ -752,6 +796,42 @@ function boxUnder(
 			y <= frame.y + frame.height + reachSlidePx,
 	);
 	return index < 0 ? undefined : (index as BoxIndex);
+}
+
+/**
+ * The box of `slide` whose image `target`, pressed, is, when the box holds
+ * the image alone (`imageAloneIn`), and no suggestion keeps the box where it
+ * is (`frameWaitsOnSuggestion`). The editor draws the boxes, so the box
+ * pressed is the one drawn over any others there.
+ */
+function boxOfImagePressed(
+	view: EditorView,
+	slide: SlideAt,
+	target: EventTarget | null,
+): BoxIndex | undefined {
+	if (!(target instanceof HTMLImageElement) || !view.dom.contains(target)) return undefined;
+	const pos = view.posAtDOM(target, 0);
+	const index = boxHolding(view.state.doc, pos, slide.index);
+	const box = index === undefined ? undefined : boxesOf(slide.node)[index];
+	if (!box || frameWaitsOnSuggestion(box.node)) return undefined;
+	// The image itself, not the editor's mark of the caret's place after it, which it draws as an image too.
+	return imageAloneIn(box.node) === view.state.doc.nodeAt(pos) ? box.index : undefined;
+}
+
+/**
+ * Selects the image the box `followed` holds alone, when it has a link, and
+ * gives the slide's words the focus: its link's menu shows over a linked
+ * image selected there (see `live-document-text.tsx`). Any other box is left
+ * as it is.
+ */
+function selectLinkedImageIn(editor: Editor, followed: FollowedNode) {
+	const { state, view } = editor;
+	const place = placeOfFollowedBox(state.doc, followed);
+	const box = place && state.doc.nodeAt(place.boxPos);
+	if (!place || !box || !imageAloneIn(box)?.attrs.link) return;
+	// Past the box's start, then its paragraph's, where the image is.
+	view.dispatch(state.tr.setSelection(NodeSelection.create(state.doc, place.boxPos + 2)));
+	view.focus();
 }
 
 /**

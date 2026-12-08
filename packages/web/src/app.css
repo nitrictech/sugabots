@@ -1477,6 +1477,8 @@
  * PowerPoint file, the picture fills the box to its edges, cut where it must
  * be, as a cropped picture is there. A line of words in the box, as one
  * typed there, or moved there by a new layout, is a line like any other.
+ * The files a deck is saved as find it with `imageFillingBox` in the
+ * contracts, which is to agree with these selectors.
  */
 :is(.live-deck, .slide-drawing)
 	[data-role="image"]
