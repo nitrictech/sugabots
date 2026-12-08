@@ -72,7 +72,6 @@ import { ToastProvider } from "@/ui/toast.tsx";
 import { TooltipProvider } from "@/ui/tooltip.tsx";
 import { FileEditorStage, FileStage, FilesPage } from "./Files.tsx";
 import { type AskedBot, useAskedBot } from "./file-chat.ts";
-import type { FileChatPoint } from "./file-requests.ts";
 import { LiveDeck } from "./LiveDeck.tsx";
 import { LiveDocument } from "./LiveDocument.tsx";
 import { type Editing, type FileImport, useJoinedDocument } from "./live-editor.tsx";
@@ -788,7 +787,6 @@ describe("the live document stage", () => {
 			lastEditChatId,
 			besideChat,
 			kind = file.kind,
-			chatPoint,
 			history,
 			queries,
 		}: {
@@ -797,7 +795,6 @@ describe("the live document stage", () => {
 			lastEditChatId?: string;
 			besideChat?: ChatDetails["chat"];
 			kind?: LiveFileKind;
-			chatPoint?: FileChatPoint;
 			history?: RouterHistory;
 			queries?: QueryClient;
 		} = {},
@@ -815,7 +812,6 @@ describe("the live document stage", () => {
 								owner: { bot: growthDesk },
 								memberId: SAM.id,
 								besideChat,
-								chatPoint,
 							}}
 							listed={undefined}
 							file={currentFile}
@@ -1299,7 +1295,6 @@ describe("the live document stage", () => {
 			otherFile.id,
 			"Raise the price",
 		);
-		const point = { chatId: CHAT_ID, messageId: asked.id };
 
 		beforeEach(() => {
 			vi.spyOn(client.api.events, "reportTyping").mockReturnValue(Effect.void);
@@ -1308,16 +1303,13 @@ describe("the live document stage", () => {
 			);
 		});
 
-		function serveRequests(recent: Message[], earlier?: Message) {
-			vi.mocked(client.api.chats.get).mockImplementation(({ params, query }) => {
+		function serveRequests(messages: Message[]) {
+			vi.mocked(client.api.chats.get).mockImplementation(({ params }) => {
 				const details = chatDetails({ rootChatId: params.chatId, botIds: [growthDesk.id] });
-				const page = earlier && query.cursor ? [earlier] : recent;
 				return Effect.succeed({
 					...details,
 					chat: { ...details.chat, id: params.chatId },
-					messages: params.chatId === CHAT_ID ? page : [],
-					olderMessagesCursor:
-						params.chatId === CHAT_ID && earlier && !query.cursor ? "older" : null,
+					messages: params.chatId === CHAT_ID ? messages : [],
 				});
 			});
 		}
@@ -1325,31 +1317,6 @@ describe("the live document stage", () => {
 		/** The card of the request for `title` in the file's chat. */
 		const requestCard = (title: string) =>
 			screen.findByRole("group", { name: `Edit request for “${title}” sent to Planner` });
-
-		it("opens the file, then finds and highlights an older request in its own chat", async () => {
-			serveRequests([askedElsewhere], asked);
-			openStage(fileId, {
-				chatId: null,
-				besideChat: projectChat(FEED_ID),
-				lastEditChatId: FEED_ID,
-				chatPoint: point,
-			});
-			expect(await screen.findByText("Ship on Friday.")).toBeDefined();
-			expect(screen.queryByRole("complementary", { name: "File chat" })).toBeNull();
-
-			fireEvent.click(screen.getByRole("button", { name: "Chat" }));
-			const card = await requestCard(file.title);
-			expect(within(card).getByText("Move it to Monday")).toBeDefined();
-			expect(screen.queryByText(asked.content)).toBeNull();
-			await waitFor(() => expect(document.activeElement).toBe(card.closest("article")));
-
-			// Reached once: the chat opens at its latest again.
-			fireEvent.click(screen.getByRole("button", { name: "Hide chat" }));
-			fireEvent.click(screen.getByRole("button", { name: "Chat" }));
-			const again = await requestCard(file.title);
-			await new Promise((resolve) => requestAnimationFrame(resolve));
-			expect(document.activeElement).not.toBe(again.closest("article"));
-		});
 
 		it("shows the file from its own request, and goes to another file's request where it was asked", async () => {
 			serveRequests([askedElsewhere, asked]);

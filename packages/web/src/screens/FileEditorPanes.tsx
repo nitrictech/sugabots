@@ -79,7 +79,7 @@ export function useFileEditorPanes(chat: FileChat, access: FileEditorAccess) {
 			</Button>
 		),
 		withEditor(editor: ReactNode, recovering = false) {
-			if (opening && !panel)
+			if (opening)
 				return (
 					<div className={cn("flex min-h-0 flex-1 flex-col", STAGE_BODY_PADDING)}>{editor}</div>
 				);
@@ -100,8 +100,6 @@ export function useFileEditorPanes(chat: FileChat, access: FileEditorAccess) {
 							onChooseChat={fileDraft.chooseChat}
 							onPosted={chat.posted}
 							suggestionsSlot={setSuggestionsList}
-							pointTo={opening ? undefined : chat.pointTo}
-							onPointReached={chat.onPointReached}
 							onShowFile={chatFitsBeside ? undefined : () => setCompactChatOpen(false)}
 						/>
 					)}

@@ -1280,9 +1280,8 @@ const fileHandlers = ({
  * A file the bot made, as a card in its reply. Opening it shows it large
  * beside the chat, and Close puts it away. While it is open, its card in the
  * chat is only its line, without the preview, and there is no Details, whose
- * place it has taken. The file opens laid out for its editor, with its chat in
- * place of this one; as the editor can't be joined here, it is read instead,
- * beside this chat.
+ * place it has taken. As the editor can't be joined here, the file is read
+ * instead.
  */
 export const OpenFile = meta.story({
 	beforeEach({ msw }) {
@@ -1315,10 +1314,13 @@ export const OpenFile = meta.story({
 let sendContent = () => {};
 let refuseEditor = () => {};
 
+/** What was last sent in the chat as a message, as the API received it. */
+let sentBesideFile: string | undefined;
+
 /**
  * A file the member may change opens beside this chat, which stays as it is
- * while the editor joins. When the editor can't be joined, the file is read
- * beside the chat instead.
+ * while the editor joins: what is typed in it is a message in this chat. When
+ * the editor can't be joined, the file is read beside the chat instead.
  */
 export const FileWhileItsEditorJoins = meta.story({
 	globals: { viewport: { value: "desktop" } },
@@ -1327,7 +1329,13 @@ export const FileWhileItsEditorJoins = meta.story({
 		const refused = Promise.withResolvers<void>();
 		sendContent = contentSent.resolve;
 		refuseEditor = refused.resolve;
+		sentBesideFile = undefined;
 		msw.use(
+			http.post(`${API}/chats/:chatId/messages`, async ({ request }) => {
+				sentBesideFile = ((await request.json()) as { message: string }).message;
+				const message = said("62", "you", sentBesideFile, "2026-09-18T06:10:00.000Z");
+				return HttpResponse.json(message, { status: 201 });
+			}),
 			...fileHandlers({
 				liveEditor: holdLiveEditor(pricing.id, refused.promise),
 				contentSent: contentSent.promise,
@@ -1347,6 +1355,10 @@ export const FileWhileItsEditorJoins = meta.story({
 		sendContent();
 		await expect(await canvas.findByText("Opening editor")).toBeInTheDocument();
 		await expect(chat).toBeVisible();
+		const composer = canvas.getByRole("textbox", { name: `Message ${growthDesk.name}` });
+		await userEvent.type(composer, "Add a column for discounts");
+		await userEvent.click(canvas.getByRole("button", { name: "Send message" }));
+		await waitFor(() => expect(sentBesideFile).toBe("Add a column for discounts"));
 
 		refuseEditor();
 		await expect(await canvas.findByRole("columnheader", { name: "Annual" })).toBeVisible();

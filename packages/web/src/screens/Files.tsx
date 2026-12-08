@@ -623,9 +623,8 @@ export function FileEditorStage({
 /**
  * The stage of a file members edit live, holding the editor on `joined` in
  * place of the file's content once it is open, with who else is in it and
- * whether what is typed is saved. Until then, the editor's place and the
- * file's chat are laid out as they will be, so the chat stays where it is as
- * the editor arrives. While the live document can't be joined, as when the API
+ * whether what is typed is saved. Until then, the editor's place is held.
+ * While the live document can't be joined, as when the API
  * refuses the member or can't be reached, the file is read instead, at its
  * current version, as an earlier one is.
  */

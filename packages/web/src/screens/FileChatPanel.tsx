@@ -5,13 +5,9 @@ import { Effect } from "effect";
 import { ChevronDown, Plus } from "lucide-react";
 import {
 	type Dispatch,
-	type RefObject,
 	type SetStateAction,
 	useContext,
-	useEffect,
-	useEffectEvent,
 	useLayoutEffect,
-	useMemo,
 	useRef,
 	useState,
 } from "react";
@@ -40,7 +36,6 @@ import { ResizeHandle } from "@/ui/resize-handle.tsx";
 import { BotsWithoutModelNotice } from "./BotsWithoutModelNotice.tsx";
 import { ChatComposer } from "./ChatComposer.tsx";
 import { ChatMessages, typersAfter } from "./ChatMessages.tsx";
-import { type JumpTarget, useJumpToPoint } from "./chat-log-position.ts";
 import { EditSubmissionStatus } from "./EditSubmissionStatus.tsx";
 import { useEditSubmissions } from "./edit-submissions.ts";
 import { FileDropTarget } from "./FileDropTarget.tsx";
@@ -95,8 +90,6 @@ export function FileChatPanel({
 	onChooseChat,
 	onPosted,
 	suggestionsSlot,
-	pointTo,
-	onPointReached,
 	onShowFile,
 }: {
 	file: FileChatFile;
@@ -113,10 +106,6 @@ export function FileChatPanel({
 	onPosted: (id: string) => void;
 	/** Takes the element between the messages and the composer where the file's editor lists its bots' suggestions. */
 	suggestionsSlot: (element: HTMLElement | null) => void;
-	/** A message of the chat to go to and point out, such as the edit request View went to. */
-	pointTo?: string;
-	/** Says `pointTo` was reached, so the chat isn't taken back to it when it opens again. */
-	onPointReached?: (messageId: string) => void;
 	/**
 	 * Shows the file where the chat covers it, as the compact chat does. Without
 	 * it, View is offered only on requests for other files.
@@ -148,10 +137,6 @@ export function FileChatPanel({
 		if (atBottom.current) log.current.scrollTop = log.current.scrollHeight;
 		lastChat.current = latest.chatId;
 	}, [latest]);
-	const jump = usePointInChat(chat, log, pointTo, () => {
-		atBottom.current = false;
-		if (pointTo) onPointReached?.(pointTo);
-	});
 	const hasOtherFileRequest =
 		details?.messages.some(({ fileEdit }) => fileEdit && fileEdit.fileId !== file.id) ?? false;
 	const projectFiles = useFiles(resourceProjectId(owner), hasOtherFileRequest);
@@ -341,18 +326,7 @@ export function FileChatPanel({
 								approvalPermissions={details.permissions}
 								buildFileUrl={(id) => chatFileUrl(chatId, id)}
 								fileRequests={fileRequests}
-								highlightedMessageId={
-									jump.pointedOut?.kind === "message" ? jump.pointedOut.messageId : undefined
-								}
 							/>
-							{jump.missingPoint && (
-								<p
-									role="status"
-									className="m-0 px-5 py-2 text-center text-muted-foreground text-xs"
-								>
-									Couldn't find the message you opened in this chat.
-								</p>
-							)}
 						</>
 					) : (
 						<p className="px-5 text-muted-foreground text-sm">
@@ -405,51 +379,4 @@ export function FileChatPanel({
 			</FileDropTarget>
 		</aside>
 	);
-}
-
-/** File chats page through their message history when opening a link to an edit request. */
-const MAX_FILE_CHAT_PAGES_TO_FIND = 10;
-
-function usePointInChat(
-	chat: ReturnType<typeof useChat>,
-	log: RefObject<HTMLDivElement | null>,
-	messageId: string | undefined,
-	onReached: () => void,
-) {
-	const target = useMemo<JumpTarget | undefined>(
-		() => (messageId ? { point: { kind: "message", messageId } } : undefined),
-		[messageId],
-	);
-	const [search, setSearch] = useState({ target, pagesLoaded: 1 });
-	if (target !== search.target) setSearch({ target, pagesLoaded: 1 });
-	const details = chat.data;
-	const shown = details?.messages.some((message) => message.id === messageId) ?? false;
-	const nextCursor =
-		!shown && !chat.loadOlderError && search.pagesLoaded < MAX_FILE_CHAT_PAGES_TO_FIND
-			? details?.olderMessagesCursor
-			: undefined;
-	const loadOlder = useEffectEvent(() => {
-		void chat.loadOlder().then(
-			() =>
-				setSearch((current) =>
-					current.target === target ? { target, pagesLoaded: current.pagesLoaded + 1 } : current,
-				),
-			() => {},
-		);
-	});
-	useEffect(() => {
-		if (target && nextCursor && !chat.isLoadingOlder) loadOlder();
-	}, [target, nextCursor, chat.isLoadingOlder]);
-	const jump = useJumpToPoint({
-		target,
-		shown,
-		ready: details !== undefined,
-		viewport: log,
-		onJumped: onReached,
-	});
-	return {
-		...jump,
-		missingPoint:
-			details && !shown && !nextCursor && !chat.isLoadingOlder ? target?.point : undefined,
-	};
 }

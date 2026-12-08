@@ -99,7 +99,6 @@ export function useFileChat({ file, owner, memberId, besideChat, chatPoint }: Fi
 	);
 	const [compactChatOpen, setCompactChatOpen] = useState(false);
 	const [pointShown, setPointShown] = useState<string>();
-	const [pointReached, setPointReached] = useState<string>();
 	if (chatPoint && chatPoint.messageId !== pointShown) {
 		setPointShown(chatPoint.messageId);
 		if (file.chatId === null && fileDraft.chatId !== chatPoint.chatId)
@@ -156,11 +155,6 @@ export function useFileChat({ file, owner, memberId, besideChat, chatPoint }: Fi
 		},
 		compactChatOpen,
 		setCompactChatOpen,
-		pointTo:
-			chatPoint && chatPoint.chatId === bot?.chatId && chatPoint.messageId !== pointReached
-				? chatPoint.messageId
-				: undefined,
-		onPointReached: setPointReached,
 	};
 }
 
