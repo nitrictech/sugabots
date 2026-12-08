@@ -348,6 +348,16 @@ for a single value they all follow, use its `createSharedStoredValue`.
 The theme script in `packages/web/index.html` reads storage itself, as it runs
 before the app's modules load.
 
+### Icons
+
+Icons come from `@nitric/suga-icons`, which draws them for 16px with 1px
+strokes. Show an icon at the size it's drawn for: 16px, or its 12px or 20px
+drawing (`X12`, `Plus20`) where the set has one, rather than scaling it with a
+class.
+
+For new shadcn components, follow the [installation steps](#install-a-shadcn-primitive)
+to convert the generated imports and preserve accessible names.
+
 ### Run Storybook
 
 Install the test browser once:
