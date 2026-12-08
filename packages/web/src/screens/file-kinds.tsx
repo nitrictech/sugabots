@@ -117,9 +117,7 @@ export const FILE_KINDS: Record<WrittenFileKind, WrittenFileKindView> = {
 		file: { ...FILE_KIND_DOWNLOADS.html, formatContent: withContentPolicy },
 		Inline: PagePreview,
 		Full: ({ title, content, at }) => (
-			<div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border">
-				<HtmlFrame html={content} title={title} at={at} className="min-h-0 flex-1" />
-			</div>
+			<HtmlFrame html={content} title={title} at={at} className="min-h-0 flex-1" />
 		),
 	},
 };
@@ -243,7 +241,7 @@ function PagePreview({
 			}}
 			style={{ height: PREVIEW_HEIGHT_PX }}
 			className={cn(
-				"w-full cursor-pointer overflow-hidden",
+				"w-full cursor-pointer overflow-hidden px-4 py-3",
 				pageHeight > PREVIEW_HEIGHT_PX && "mask-b-from-60%",
 			)}
 		>
