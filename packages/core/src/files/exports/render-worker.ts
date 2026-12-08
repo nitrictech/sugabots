@@ -35,7 +35,8 @@ const renderExport = Effect.fnUntraced(function* (input: ExportInput) {
 	return Uint8Array.from(yield* render);
 });
 
-RpcServer.layer(ExportRenders).pipe(
+// A defect fails only the render it came from, not every render the client has asked for.
+RpcServer.layer(ExportRenders, { disableFatalDefects: true }).pipe(
 	Layer.provide(ExportRenders.toLayer({ RenderExport: renderExport })),
 	Layer.provide(RpcServer.layerProtocolWorkerRunner),
 	Layer.provide(NodeWorkerRunner.layer),

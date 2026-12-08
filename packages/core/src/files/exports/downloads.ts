@@ -93,10 +93,17 @@ export const make = Effect.gen(function* () {
 		),
 		idleTimeToLive: RENDER_WORKER_IDLE_TIME,
 	});
+	// One render at a time has the worker. The renderers can't stop partway, so a
+	// cancelled render, or one whose worker failed, ends that worker, and the next
+	// render waits for it to go before starting another.
+	const workerTurn = yield* Semaphore.make(1);
 	const render = (input: ExportInput) =>
 		RcRef.get(renderWorker).pipe(
 			Effect.flatMap((worker) => worker.RenderExport(input)),
+			Effect.onInterrupt(() => RcRef.invalidate(renderWorker)),
+			Effect.tapErrorTag("RpcClientError", () => RcRef.invalidate(renderWorker)),
 			Effect.scoped,
+			workerTurn.withPermits(1),
 		);
 
 	/**
