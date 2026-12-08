@@ -82,14 +82,13 @@ import {
 	type ImportedFileKind,
 	imagesLeftOutInWords,
 	type LiveEditing,
-	Notice,
-	OutOfDateNotice,
 	type Present,
 	SLIDE_SHOWN,
 	useFileImport,
 	useLiveEditor,
 	useOthers,
 } from "./live-editor.tsx";
+import { Notice, OutOfDateNotice } from "./live-editor-notices.tsx";
 import { type Asking, EditorOverlays, SuggestionCard } from "./live-editor-overlays.tsx";
 import { SlideStrip } from "./SlideStrip.tsx";
 import { fitSlideText } from "./slide-drawing.tsx";

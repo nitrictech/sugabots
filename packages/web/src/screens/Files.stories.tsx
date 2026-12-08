@@ -37,9 +37,10 @@ import {
 	withBotSuggestion,
 } from "./deck-story.test-support.ts";
 import { type FileAsWritten, FileCards, FileCardView } from "./FileCards.tsx";
-import { FileBreadcrumb, FileListView, FileStageView } from "./Files.tsx";
+import { FileBreadcrumb, FileEditorStageView, FileListView, FileStageView } from "./Files.tsx";
+import { useFileChat } from "./file-chat.ts";
 import { PagesFromContentOrigin } from "./HtmlFrame.tsx";
-import { LiveFileStageView } from "./LiveFileStage.tsx";
+import { LiveFileEditor } from "./LiveFileEditor.tsx";
 import { useHeldLiveDocument } from "./live-document-story.test-support.ts";
 import { NewFile } from "./NewFile.tsx";
 
@@ -344,9 +345,11 @@ function EditedLive({
 	file?: typeof livePlan;
 }) {
 	const joined = useHeldLiveDocument(file.id, editedPlan, file.kind, readOnly);
+	const chat = useFileChat({ file, owner: { project: revenue }, memberId: storyMember.id });
 	return (
-		<LiveFileStageView
-			owner={{ project: revenue }}
+		<FileEditorStageView
+			chat={chat}
+			summary={undefined}
 			file={file}
 			as={storyMember}
 			versions={versions}
@@ -354,7 +357,7 @@ function EditedLive({
 			onVersionChange={fn()}
 			onClose={fn()}
 			deletion={readOnly ? undefined : { pending: false, onDelete: fn() }}
-			joined={joined}
+			joined={joined && { document: joined, Editor: LiveFileEditor }}
 		/>
 	);
 }
@@ -601,10 +604,16 @@ function DeckEditedLiveStage({
 	navigation?: ReactNode;
 }) {
 	const joined = useHeldLiveDocument(liveReview.id, content, "slides");
+	const chat = useFileChat({
+		file: liveReview,
+		owner: { project: revenue },
+		memberId: storyMember.id,
+	});
 	return (
-		<LiveFileStageView
+		<FileEditorStageView
 			navigation={navigation}
-			owner={{ project: revenue }}
+			chat={chat}
+			summary={undefined}
 			file={liveReview}
 			as={storyMember}
 			versions={versions}
@@ -612,7 +621,7 @@ function DeckEditedLiveStage({
 			onVersionChange={fn()}
 			onClose={fn()}
 			deletion={undefined}
-			joined={joined}
+			joined={joined && { document: joined, Editor: LiveFileEditor }}
 		/>
 	);
 }

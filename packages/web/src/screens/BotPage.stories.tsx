@@ -6,7 +6,7 @@ import {
 	streamEvent,
 } from "@sugabots/contracts";
 import { listedChat, testMember } from "@sugabots/contracts/testing";
-import { delay, HttpResponse, http } from "msw";
+import { delay, HttpResponse, http, type WebSocketHandler } from "msw";
 import { expect, screen, userEvent, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { growthDesk, revenue, storyBots } from "@/shell/story-fixtures.test-support.ts";
@@ -14,6 +14,7 @@ import {
 	appHandlers,
 	chatPath,
 	connectorHandlers,
+	holdLiveEditor,
 	refuseLiveEditor,
 	StoryApp,
 	storyChatDetails,
@@ -1245,7 +1246,14 @@ const madePricing: Message = {
 	],
 };
 
-const fileHandlers = () => {
+const fileHandlers = ({
+	liveEditor = refuseLiveEditor(pricing.id),
+	contentSent = Promise.resolve(),
+}: {
+	liveEditor?: WebSocketHandler;
+	/** Until it settles, the file's current version is on its way. */
+	contentSent?: Promise<void>;
+} = {}) => {
 	const files = `${API}/files/:fileId`;
 	const shown = {
 		...pricing,
@@ -1254,12 +1262,15 @@ const fileHandlers = () => {
 	};
 	return [
 		...appHandlers({ messages: { [growthDesk.id]: [...saidInChat, madePricing] } }),
-		refuseLiveEditor(pricing.id),
+		liveEditor,
 		// The bot's files, which the file opened must be among to be shown as the bot's.
 		http.get(`${API}/projects/:projectId/files`, ({ params }) =>
 			HttpResponse.json(params.projectId === growthDesk.defaultProjectId ? [pricing] : []),
 		),
-		http.get(files, () => HttpResponse.json(shown)),
+		http.get(files, async () => {
+			await contentSent;
+			return HttpResponse.json(shown);
+		}),
 		http.get(`${files}/versions/:version`, () => HttpResponse.json(shown)),
 		http.get(`${files}/versions`, () => HttpResponse.json([shown.shownVersion])),
 	];
@@ -1269,7 +1280,9 @@ const fileHandlers = () => {
  * A file the bot made, as a card in its reply. Opening it shows it large
  * beside the chat, and Close puts it away. While it is open, its card in the
  * chat is only its line, without the preview, and there is no Details, whose
- * place it has taken.
+ * place it has taken. The file opens laid out for its editor, with its chat in
+ * place of this one; as the editor can't be joined here, it is read instead,
+ * beside this chat.
  */
 export const OpenFile = meta.story({
 	beforeEach({ msw }) {
@@ -1284,13 +1297,75 @@ export const OpenFile = meta.story({
 		const stage = canvas.getByRole("region", { name: pricing.title });
 		await expect(stage).toContainElement(annual);
 		await expect(annual).toBeVisible();
-		const line = await canvas.findByRole("article", { name: pricing.title });
+		await expect(canvas.queryByRole("complementary", { name: "File chat" })).toBeNull();
+		const log = canvas.getByRole("log", { name: "Chat messages" });
+		await expect(log).toBeVisible();
+		const line = within(log).getByRole("article", { name: pricing.title });
 		await expect(within(line).queryByRole("columnheader", { name: "Annual" })).toBeNull();
-		await expect(within(line).getByRole("button", { name: `Open ${pricing.title}` })).toBeVisible();
+		// The chat's messages rise into view again as it comes back.
+		const open = within(line).getByRole("button", { name: `Open ${pricing.title}` });
+		await waitFor(() => expect(open).toBeVisible());
 		await expect(canvas.queryByRole("button", { name: "Details" })).toBeNull();
 		await userEvent.click(within(stage).getByRole("button", { name: "Close" }));
 		await expect(await canvas.findByRole("button", { name: "Details" })).toBeVisible();
 		await expect(canvas.queryByRole("region", { name: pricing.title })).toBeNull();
+	},
+});
+
+let sendContent = () => {};
+let refuseEditor = () => {};
+
+/**
+ * A file the member may change opens laid out for its editor from the first
+ * frame, while the editor joins: its chat in place of this one, as wide as
+ * the member last left it, with a composer for asking the bot to change the
+ * file. What is typed there stays as the file's content arrives. When the
+ * editor can't be joined, the file is read beside this chat, which comes back
+ * with what was typed in its own composer.
+ */
+export const FileWhileItsEditorJoins = meta.story({
+	globals: { viewport: { value: "desktop" } },
+	beforeEach({ msw }) {
+		localStorage.setItem("sugabots-pane-width:file-chat", "320");
+		const contentSent = Promise.withResolvers<void>();
+		const refused = Promise.withResolvers<void>();
+		sendContent = contentSent.resolve;
+		refuseEditor = refused.resolve;
+		msw.use(
+			...fileHandlers({
+				liveEditor: holdLiveEditor(pricing.id, refused.promise),
+				contentSent: contentSent.promise,
+			}),
+		);
+	},
+	play: async ({ canvas }) => {
+		const card = await canvas.findByRole("article", { name: pricing.title });
+		await userEvent.click(
+			within(card).getAllByRole("button", { name: `Open ${pricing.title}` })[0] as HTMLElement,
+		);
+		const panel = canvas.getByRole("complementary", { name: "File chat" });
+		await expect(panel).toBeVisible();
+		await expect(panel).toHaveStyle({ width: "320px" });
+		await expect(canvas.queryByRole("log", { name: "Chat messages" })).toBeNull();
+		await expect(canvas.getByText("Loading file")).toBeInTheDocument();
+		const composer = within(panel).getByRole("textbox", {
+			name: `Message ${growthDesk.name} about this file`,
+		});
+		await userEvent.type(composer, "Add a column for discounts");
+
+		sendContent();
+		await expect(await canvas.findByText("Opening editor")).toBeInTheDocument();
+		await expect(canvas.getByRole("complementary", { name: "File chat" })).toBe(panel);
+		await expect(composer).toHaveTextContent("Add a column for discounts");
+		await expect(canvas.queryByRole("log", { name: "Chat messages" })).toBeNull();
+
+		refuseEditor();
+		await expect(await canvas.findByRole("columnheader", { name: "Annual" })).toBeVisible();
+		await expect(canvas.queryByRole("complementary", { name: "File chat" })).toBeNull();
+		await expect(canvas.getByRole("log", { name: "Chat messages" })).toBeVisible();
+		await expect(
+			canvas.getByRole("textbox", { name: `Message ${growthDesk.name}` }),
+		).toHaveTextContent("Add a column for discounts");
 	},
 });
 

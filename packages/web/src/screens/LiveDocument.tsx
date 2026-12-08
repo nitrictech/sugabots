@@ -25,11 +25,11 @@ import {
 	type ImportedFileKind,
 	imagesLeftOutInWords,
 	type LiveEditing,
-	OutOfDateNotice,
 	useFileImport,
 	useLiveEditor,
 	useOthers,
 } from "./live-editor.tsx";
+import { OutOfDateNotice } from "./live-editor-notices.tsx";
 import {
 	type Asking,
 	EDIT_OFFER_GAP_PX,

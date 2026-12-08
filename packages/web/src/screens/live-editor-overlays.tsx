@@ -1,14 +1,7 @@
 import type { HocuspocusProvider } from "@hocuspocus/provider";
-import {
-	type Bot,
-	FILE_EDIT_TOOL,
-	type FileAuthor,
-	type ListedChat,
-	MESSAGE_MAX_LENGTH,
-} from "@sugabots/contracts";
+import { FILE_EDIT_TOOL, type ListedChat, MESSAGE_MAX_LENGTH } from "@sugabots/contracts";
 import { revertingSuggestions } from "@sugabots/contracts/live-document-text";
 import { SLIDE, SLIDE_BOX, SPEAKER_NOTES } from "@sugabots/contracts/live-slides";
-import { useQuery } from "@tanstack/react-query";
 import type { Node, ResolvedPos } from "@tiptap/pm/model";
 import { TextSelection } from "@tiptap/pm/state";
 import { type Editor, useEditorState } from "@tiptap/react";
@@ -30,7 +23,6 @@ import {
 	PenLine,
 	Strikethrough,
 	Underline,
-	X,
 } from "lucide-react";
 import {
 	type RefObject,
@@ -43,7 +35,6 @@ import {
 } from "react";
 import { v4 as uuidv4 } from "uuid";
 import { compareRelativePositions, type RelativePosition } from "yjs";
-import { chatQuery } from "@/lib/chat-query.ts";
 import { LAYOUT_NAMES } from "@/lib/deck.ts";
 import { SuggestionAuthor } from "@/lib/suggestion-author.ts";
 import type { DesignChanges, PendingSuggestion } from "@/lib/suggestions.ts";
@@ -59,7 +50,9 @@ import {
 import { IconButton } from "@/ui/icon-button.tsx";
 import { SectionLabel } from "@/ui/section-label.tsx";
 import { Tooltip } from "@/ui/tooltip.tsx";
+import { EditSubmissionStatus } from "./EditSubmissionStatus.tsx";
 import { useEditSubmissions } from "./edit-submissions.ts";
+import type { AskedBot } from "./file-chat.ts";
 import { FloatingMenu, MENU_GAP_PX, MenuDivider } from "./floating-menu.tsx";
 import {
 	BLOCK_KINDS,
@@ -74,7 +67,7 @@ import {
 } from "./LiveDocumentBlocks.tsx";
 import { LinkBox } from "./live-document-text.tsx";
 import { editTarget } from "./live-editor.tsx";
-import { anyoneTyping, type Typer, TypingIndicator } from "./TypingIndicator.tsx";
+import { anyoneTyping, TypingIndicator } from "./TypingIndicator.tsx";
 
 /*
  * What floats over a live editor's text, the same in a document and in a
@@ -82,53 +75,6 @@ import { anyoneTyping, type Typer, TypingIndicator } from "./TypingIndicator.tsx
  * edit, and the card a suggestion is settled from; and on a document's page,
  * the handle beside a block.
  */
-
-type BotIdentity = Pick<Bot, "id" | "name" | "color" | "eyes" | "shape">;
-
-/** The bot answering edits, and where the editor sends them. */
-export type AskedBot = BotIdentity & {
-	/** Shown in the message when addressing the file's creator. Routing uses the bot ID. */
-	handle: string | undefined;
-	chatId: string | null;
-	chats?: readonly ListedChat[];
-	projectName?: string;
-	onPosted?: (chatId: string) => void;
-	/** Whether the chat is on screen, where it says how requests are going; the page says so while it is not. */
-	chatOpen?: boolean;
-	/**
-	 * The bots writing a reply in the chat, which the page says while the chat
-	 * is not on screen. Members typing there are left to the chat: on the page,
-	 * a member said to be typing would read as typing in the file.
-	 */
-	botsTyping?: readonly Typer[];
-};
-
-/**
- * Who a member's edit request goes to, for a file made in the chat
- * `chatId`, and where it is posted: in that chat, a run's among them, where
- * the bot answering has the run's own work to go on. The bot that made the file is
- * mentioned while it is one of the project's bots. Otherwise nobody is, and
- * the project's lead bot answers, as the floor has it. `undefined` until the
- * chat is read, or with no bot to answer.
- */
-export function useAskedBot({
-	chatId,
-	madeBy,
-	leadBot,
-}: {
-	chatId: string | undefined;
-	madeBy: FileAuthor;
-	leadBot: BotIdentity | undefined;
-}): (AskedBot & { rootChatId: string }) | undefined {
-	const { data } = useQuery(chatQuery(chatId));
-	// A system bot's chat, which belongs to no project's chats, takes no requests.
-	if (!data || data.chat.rootChatId === null) return undefined;
-	const postedIn = { chatId: data.chat.id, rootChatId: data.chat.rootChatId };
-	const maker =
-		madeBy && "botId" in madeBy && data.projectBots.find((bot) => bot.id === madeBy.botId);
-	if (maker) return { ...maker, ...postedIn };
-	return leadBot && { ...leadBot, handle: undefined, ...postedIn };
-}
 
 /**
  * The text a request is about, with where it sits in the document, for the
@@ -323,43 +269,6 @@ export function EditorOverlays({
 	);
 }
 
-export function EditSubmissionStatus({
-	submissions,
-}: {
-	submissions: ReturnType<typeof useEditSubmissions>;
-}) {
-	return submissions.entries.map(({ payload, error, needsAttachments }) => (
-		<div
-			key={payload.retryKey}
-			className="flex items-center gap-2 rounded-md border border-border bg-panel p-2 text-xs shadow-popover"
-		>
-			<span className="max-w-48 truncate" title={payload.instruction}>
-				{payload.instruction}
-			</span>
-			{error === undefined ? (
-				"Sending…"
-			) : (
-				<>
-					<span role="alert">{error}</span>
-					{!needsAttachments && (
-						<button
-							type="button"
-							className="focus-ring underline"
-							onClick={() => submissions.send(payload)}
-							disabled={payload.chatId === null && submissions.startingChat}
-						>
-							Retry
-						</button>
-					)}
-					<IconButton label="Dismiss" onClick={() => submissions.dismiss(payload.retryKey)}>
-						<X aria-hidden />
-					</IconButton>
-				</>
-			)}
-		</div>
-	));
-}
-
 /**
  * A suggestion said in words, with undoing or accepting it: a `card` for the
  * margin beside the text, or a `bar` as wide as the text, which says whose
@@ -527,7 +436,7 @@ function SelectionMenu({
 	/** Where in the window the menu's bottom left corner goes. */
 	at: { top: number; left: number };
 	/** The bot that can be asked to change the selected text, and how to start asking it. Without it, there is none. */
-	editWith: { bot: BotIdentity; onStart: () => void } | undefined;
+	editWith: { bot: AskedBot; onStart: () => void } | undefined;
 	/**
 	 * Told to keep the menu up while the member is in a part of it that takes
 	 * the focus from the text: the dropdown of kinds, or the box for a link.

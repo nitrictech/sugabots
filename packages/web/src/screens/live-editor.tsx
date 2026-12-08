@@ -47,7 +47,6 @@ import { Check, ChevronDown, type LucideIcon, Pencil, PenLine } from "lucide-rea
 import {
 	type ComponentProps,
 	type CSSProperties,
-	type ReactNode,
 	useEffect,
 	useEffectEvent,
 	useId,
@@ -66,7 +65,6 @@ import { SUGGESTING_CORE_EXTENSIONS, suggestingAs } from "@/lib/suggesting.ts";
 import { removeTablesWithoutCells } from "@/lib/tables-without-cells.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { MemberAvatar } from "@/ui/avatar.tsx";
-import { Button } from "@/ui/button.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -76,8 +74,9 @@ import {
 import { useToastActions } from "@/ui/toast.tsx";
 import { Tooltip } from "@/ui/tooltip.tsx";
 import type { SuggestionsInChat } from "./FileChatSuggestions.tsx";
+import type { AskedBot } from "./file-chat.ts";
 import type { Range, TextKeys } from "./LiveDocumentBlocks.tsx";
-import type { AskedBot } from "./live-editor-overlays.tsx";
+import { Notice } from "./live-editor-notices.tsx";
 
 /*
  * What every live editor has, whatever kind of file it edits: joining the
@@ -578,37 +577,6 @@ function useSaved(provider: HocuspocusProvider) {
 		};
 	}, [provider]);
 	return saved;
-}
-
-/** Something the member should know about the document, in a row across the top of it. */
-export function Notice({ children }: { children: ReactNode }) {
-	return (
-		<div
-			role="alert"
-			className="flex items-center gap-3 border-border border-b bg-chip px-4 py-2 text-foreground text-xs"
-		>
-			{children}
-		</div>
-	);
-}
-
-/**
- * Says the editor has stopped, as the file holds content this editor can't,
- * or the API refused this editor as built for another, and how to get one
- * that can.
- */
-export function OutOfDateNotice({ noun }: { noun: EditedNoun }) {
-	return (
-		<Notice>
-			<span className="min-w-0 flex-1">
-				This {noun} has content this tab can't show, so editing here is off. Reload to get the
-				latest editor. Nothing in the {noun} was changed.
-			</span>
-			<Button size="sm" onClick={() => window.location.reload()}>
-				Reload
-			</Button>
-		</Notice>
-	);
 }
 
 /**
