@@ -6,7 +6,6 @@ import { DisplayName } from "@sugabots/errors";
 import type { Node } from "@tiptap/pm/model";
 import { Effect } from "effect";
 import type { FileDownloads } from "./downloads.ts";
-import type { ExportPictureFailure } from "./render-input.ts";
 import {
 	contentAreaOf,
 	drawnAttributesOf,
@@ -23,7 +22,7 @@ import type { Size } from "./slide-layout.ts";
  * PNG of the drawing, drawn by sharp (librsvg) as sharp as the deck shows it.
  */
 
-type PictureLocation = Omit<ExportPictureFailure, "_tag">;
+type PictureLocation = Pick<SlidePictureExportFailed, "slideNumber" | "description">;
 
 /** An SVG image a deck keeps, as the files draw it: the SVG, and a PNG of its drawing. */
 export interface SvgImage {

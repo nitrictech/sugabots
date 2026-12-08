@@ -1,11 +1,16 @@
 import {
 	type FileImageType,
+	fileImageTypeSchema,
+	LIVE_FILE_KINDS,
 	type LiveFileKind,
 	SVG_TYPE,
-	type WrittenFile,
+	writtenFileSchema,
 } from "@sugabots/contracts";
-import type { SlidePictureExportFailed } from "@sugabots/contracts/errors/files";
-import type { Schema } from "effect";
+import { SlidePictureExportFailed, WordExportFailed } from "@sugabots/contracts/errors/files";
+import { Predicate, Schema, SchemaGetter } from "effect";
+import * as Rpc from "effect/rpc/Rpc";
+import * as RpcGroup from "effect/rpc/RpcGroup";
+import * as Transferable from "effect/workers/Transferable";
 
 export const EXPORT_FORMATS = {
 	docx: {
@@ -31,22 +36,46 @@ export const SLIDE_PDF_IMAGE_TYPES: ReadonlySet<FileImageType> = new Set([
 	SVG_TYPE,
 ]);
 
+/** An image sent to a worker. Its bytes move there, so they must fill their own buffer. */
+const exportImageSchema = Schema.Struct({
+	contentType: fileImageTypeSchema,
+	bytes: Transferable.Uint8Array,
+});
+export type ExportImage = typeof exportImageSchema.Type;
+
+/**
+ * A document's JSON as ProseMirror writes it, sent to a worker as structured
+ * clone carries it: unchecked, as JSON would refuse an attribute left
+ * `undefined` or `NaN`.
+ */
+const documentJsonSchema = Schema.declare((u): u is Schema.JsonObject => Predicate.isObject(u), {
+	expected: "a document's JSON",
+	toCodecJson: () =>
+		Schema.link()(Schema.Any, {
+			decode: SchemaGetter.passthrough(),
+			encode: SchemaGetter.passthrough(),
+		}),
+});
+
 /** The snapshot and owned image buffers sent to a worker after the reader's access check. */
-export interface ExportInput {
-	readonly format: keyof typeof EXPORT_FORMATS;
-	readonly kind: LiveFileKind;
-	readonly file: Pick<WrittenFile, "id" | "title">;
-	readonly document: Schema.JsonObject;
-	readonly images: ReadonlyMap<string, ExportImage>;
-}
+const exportInputSchema = Schema.Struct({
+	format: Schema.Literals(["docx", "pptx", "pdf"]),
+	kind: Schema.Literals(LIVE_FILE_KINDS),
+	file: Schema.Struct({ id: writtenFileSchema.fields.id, title: writtenFileSchema.fields.title }),
+	document: documentJsonSchema,
+	images: Schema.ReadonlyMap(Schema.String, exportImageSchema),
+});
+export type ExportInput = typeof exportInputSchema.Type;
 
-export interface ExportImage {
-	readonly contentType: FileImageType;
-	readonly bytes: Uint8Array<ArrayBuffer>;
-}
-
-/** The tagged failure the worker can send through structured clone, with the location of the picture it couldn't draw. */
-export type ExportPictureFailure = Pick<
-	SlidePictureExportFailed,
-	"_tag" | "slideNumber" | "description"
->;
+/**
+ * What the export worker (`render-worker.ts`) does: draw an `ExportInput` as
+ * its format's file, whose bytes move back rather than being copied. A
+ * `SlidePictureExportFailed` numbers the slides of the deck as it was drawn.
+ */
+export const ExportRenders = RpcGroup.make(
+	Rpc.make("RenderExport", {
+		payload: exportInputSchema,
+		success: Transferable.Uint8Array,
+		error: Schema.Union([SlidePictureExportFailed, WordExportFailed]),
+	}),
+);

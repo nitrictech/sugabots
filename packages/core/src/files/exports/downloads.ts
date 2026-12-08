@@ -1,5 +1,7 @@
 export * as FileDownloads from "./downloads.ts";
 
+import { Worker } from "node:worker_threads";
+import { NodeWorker } from "@effect/platform-node";
 import {
 	type FileImageType,
 	fileImageTypeSchema,
@@ -20,8 +22,8 @@ import type { FileImageIds } from "@sugabots/contracts/http";
 import { liveDocumentKind } from "@sugabots/contracts/live-document-text";
 import { isSkipped, presentedDeckOf } from "@sugabots/contracts/live-slides";
 import type { Node } from "@tiptap/pm/model";
-import { Context, Effect, Layer, Option, Schema, Semaphore, Stream } from "effect";
-import { move, Piscina, transferableSymbol, valueSymbol } from "piscina";
+import { Context, Duration, Effect, Layer, Option, RcRef, Schema, Semaphore, Stream } from "effect";
+import { RpcClient } from "effect/rpc";
 import { serviceOperations } from "../../database/database.ts";
 import type { ReachesFile } from "../../proofs/reaches-file.ts";
 import { processLayer, Tier } from "../../tiers.ts";
@@ -33,7 +35,7 @@ import {
 	EXPORT_FORMATS,
 	type ExportImage,
 	type ExportInput,
-	type ExportPictureFailure,
+	ExportRenders,
 	SLIDE_PDF_IMAGE_TYPES,
 } from "./render-input.ts";
 import { ownImagesIn } from "./slide-design.ts";
@@ -84,19 +86,25 @@ export const make = Effect.gen(function* () {
 	const live = yield* LiveDocuments.Service;
 	const images = yield* FileImages.Service;
 	const slots = yield* Semaphore.make(MAX_ADMITTED_EXPORTS);
-	const workers = yield* Effect.acquireRelease(
-		Effect.sync(
-			() =>
-				new Piscina<ReturnType<typeof move>, Uint8Array | ExportPictureFailure>({
-					filename: new URL("./render-worker.ts", import.meta.url).href,
-					minThreads: 0,
-					maxThreads: 1,
-					maxQueue: 1,
-					idleTimeout: 30_000,
-				}),
+	const renderWorker = yield* RcRef.make({
+		acquire: RpcClient.make(ExportRenders).pipe(
+			Effect.provideServiceEffect(RpcClient.Protocol, RpcClient.makeProtocolWorker({ size: 1 })),
+			Effect.orDie,
 		),
-		(pool) => Effect.tryPromise(() => pool.destroy()).pipe(Effect.orDie),
-	);
+		idleTimeToLive: RENDER_WORKER_IDLE_TIME,
+	});
+	// One render at a time has the worker. The renderers can't stop partway, so a
+	// cancelled render, or one whose worker failed, ends that worker, and the next
+	// render waits for it to go before starting another.
+	const workerTurn = yield* Semaphore.make(1);
+	const render = (input: ExportInput) =>
+		RcRef.get(renderWorker).pipe(
+			Effect.flatMap((worker) => worker.RenderExport(input)),
+			Effect.onInterrupt(() => RcRef.invalidate(renderWorker)),
+			Effect.tapErrorTag("RpcClientError", () => RcRef.invalidate(renderWorker)),
+			Effect.scoped,
+			workerTurn.withPermits(1),
+		);
 
 	/**
 	 * An image the file `reach` is about keeps, as a download holds it:
@@ -172,22 +180,27 @@ export const make = Effect.gen(function* () {
 				const document = yield* live.documentAsShown(reach);
 				const drawn = yield* drawnOf(document);
 				const input = yield* prepare(reach, file, extension, drawn);
-				const task = move({
-					[valueSymbol]: input,
-					[transferableSymbol]: [...input.images.values()].map((image) => image.bytes.buffer),
-				});
-				const result = yield* Effect.tryPromise((signal) => workers.run(task, { signal })).pipe(
-					Effect.catch((error) => renderFailure(error.cause)),
+				return yield* render(input).pipe(
+					Effect.catchTags({
+						SlidePictureExportFailed: ({ description, slideNumber }) => {
+							const editorSlideNumbers =
+								drawn.childCount === document.childCount
+									? undefined
+									: document.children.flatMap((slide, index) =>
+											isSkipped(slide) ? [] : [index + 1],
+										);
+							return Effect.fail(
+								new SlidePictureExportFailed({
+									description,
+									slideNumber: editorSlideNumbers?.[slideNumber - 1] ?? slideNumber,
+								}),
+							);
+						},
+						WordExportFailed: ({ cause }) => renderFailure(cause),
+						RpcClientError: renderFailure,
+					}),
+					Effect.catchDefect(renderFailure),
 				);
-				if (!("_tag" in result)) return result;
-				const editorSlideNumbers =
-					drawn.childCount === document.childCount
-						? undefined
-						: document.children.flatMap((slide, index) => (isSkipped(slide) ? [] : [index + 1]));
-				return yield* new SlidePictureExportFailed({
-					description: result.description,
-					slideNumber: editorSlideNumbers?.[result.slideNumber - 1] ?? result.slideNumber,
-				});
 			}).pipe(slots.withPermitsIfAvailable(1));
 			if (Option.isNone(rendered)) return yield* new FileExportBusy({});
 			return {
@@ -227,12 +240,19 @@ export const make = Effect.gen(function* () {
 export const layerNoDeps = processLayer(Layer.effect(Service, make));
 
 /**
- * With the files it reads and the images they keep, and the live documents
- * they are drawn from, the one copy the process holds (see
- * `operations/layer.ts`).
+ * With the files it reads and the images they keep, the live documents they
+ * are drawn from and the worker they are drawn in, the one copy the process
+ * holds (see `operations/layer.ts`).
  */
 export const layer = layerNoDeps.pipe(
-	Layer.provide(Layer.mergeAll(Files.layer, FileImages.layer, LiveDocuments.layer)),
+	Layer.provide(
+		Layer.mergeAll(
+			Files.layer,
+			FileImages.layer,
+			LiveDocuments.layer,
+			NodeWorker.layer(() => new Worker(new URL("./render-worker.ts", import.meta.url))),
+		),
+	),
 );
 
 type DownloadRefusal =
@@ -270,3 +290,6 @@ export interface Image {
 
 // One export renders while at most one other request holds a snapshot and its images.
 const MAX_ADMITTED_EXPORTS = 2;
+
+// The worker keeps the fonts and renderers it has loaded until it goes unused this long.
+const RENDER_WORKER_IDLE_TIME = Duration.seconds(30);
