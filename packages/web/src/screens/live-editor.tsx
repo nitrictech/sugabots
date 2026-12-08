@@ -63,6 +63,7 @@ import { ImageNotKept } from "@/lib/file-import.ts";
 import { FILE_KIND_DOWNLOADS } from "@/lib/file-kind-catalog.ts";
 import { fileImageSource } from "@/lib/files.ts";
 import { SUGGESTING_CORE_EXTENSIONS, suggestingAs } from "@/lib/suggesting.ts";
+import { removeTablesWithoutCells } from "@/lib/tables-without-cells.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { MemberAvatar } from "@/ui/avatar.tsx";
 import { Button } from "@/ui/button.tsx";
@@ -172,6 +173,7 @@ export function useJoinedDocument(
 				name: id,
 				document: new Doc(),
 			});
+			removeTablesWithoutCellsWhileEditing(provider, kind);
 			const stand = (state: JoinState) =>
 				setJoined({ provider, file, state, readOnly: provider.authorizedScope === "readonly" });
 			accessAtSync = "opening";
@@ -237,6 +239,25 @@ export function useJoinedDocument(
 		};
 	}, [id, kind, memberId]);
 	return joined?.file.id === id && joined.file.kind === kind ? joined : undefined;
+}
+
+/**
+ * From now on, has `provider`'s copy of a file of `kind` remove each table
+ * on a deck's slide that members' changes at once leave without cells, while
+ * the server lets this member change the file (`removeTablesWithoutCells`).
+ * Call it before an editor joins the copy, so the removals come before the
+ * editor reads a change. The server says whether the member may change the
+ * file before it sends any of it. A member who may only read keeps their
+ * copy as the server's: an editor's removal reaches them as any other change
+ * does, and the server would refuse theirs.
+ */
+export function removeTablesWithoutCellsWhileEditing(
+	provider: Pick<HocuspocusProvider, "document" | "authorizedScope">,
+	kind: LiveFileKind,
+): void {
+	// Only a deck's tables have rows and columns that members delete, and so can empty at once.
+	if (kind !== "slides") return;
+	removeTablesWithoutCells(provider.document, () => provider.authorizedScope === "read-write");
 }
 
 /** Reads a complete snapshot or throws. Converting through JSON leaves unreadable nodes intact in the shared document. */

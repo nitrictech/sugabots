@@ -1,5 +1,6 @@
 import { getStyleProperty, mergeAttributes, Node as SchemaNode } from "@tiptap/core";
 import { Document } from "@tiptap/extension-document";
+import { createTable } from "@tiptap/extension-table";
 import {
 	type DOMOutputSpec,
 	Fragment,
@@ -592,33 +593,40 @@ export function setBoxAttributes<T extends Transform>(
 /** The level of a slide's title: a title slide's is the deck's own, a level one heading, and every other's level two. */
 const titleLevel = (layout: SlideLayout) => (layout === "title" ? 1 : 2);
 
-/** How many columns a table on a new slide has. */
+/** How many columns a new table has. */
 const NEW_TABLE_COLUMNS = 3;
+
+/** How many rows a new table has: its row of headers and two more. */
+const NEW_TABLE_ROWS = 3;
+
+/**
+ * A new empty table of `schema`: a row of headers over two rows, in
+ * `NEW_TABLE_COLUMNS` columns, each cell holding an empty paragraph, as a
+ * table box on a new slide starts, and as a table a member adds to a slide by
+ * hand does.
+ */
+export const newTable = (schema: Schema): Node =>
+	createTable(schema, NEW_TABLE_ROWS, NEW_TABLE_COLUMNS, true);
 
 /**
  * What a box of `role` on a slide of `layout` holds while nothing is typed in
  * it, so what is typed there is what the box is for: an empty heading at the
  * slide's title level for a title, an empty bulleted list for a body, an
- * empty table, a row of headers over two rows, for a table, an empty quote
- * for a quote, and an empty paragraph for any other. The editor names an
- * empty box with words that are not stored.
+ * empty table (`newTable`) for a table, an empty quote for a quote, and an
+ * empty paragraph for any other. The editor names an empty box with words
+ * that are not stored.
  */
 function startingContent(schema: Schema, layout: SlideLayout, role: BoxRole): Node {
 	const node = (name: string, content?: Node | Node[], attributes?: Record<string, unknown>) =>
 		nodeType(schema, name).create(attributes ?? null, content);
 	const paragraph = () => node("paragraph");
-	const row = (cell: "tableHeader" | "tableCell") =>
-		node(
-			"tableRow",
-			Array.from({ length: NEW_TABLE_COLUMNS }, () => node(cell, paragraph())),
-		);
 	switch (role) {
 		case "title":
 			return node("heading", undefined, { level: titleLevel(layout) });
 		case "body":
 			return node("bulletList", node("listItem", paragraph()));
 		case "table":
-			return node("table", [row("tableHeader"), row("tableCell"), row("tableCell")]);
+			return newTable(schema);
 		case "quote":
 			return node("blockquote", paragraph());
 		default:

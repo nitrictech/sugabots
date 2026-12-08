@@ -335,12 +335,21 @@ const LiveTable = Table.extend({
 });
 
 /**
+ * The narrowest a slide's table draws a column, in pixels, whatever width its
+ * cells give it, so a table is drawn as wide as its columns so drawn.
+ */
+export const NARROWEST_SLIDE_TABLE_COLUMN = 25;
+
+/**
  * Each kind's table: a document's in a wrapper that scrolls sideways when it
  * is wider than the page, and a slide's as wide as its box, in none.
  */
 const KIND_TABLES: Record<LiveFileKind, typeof LiveTable> = {
 	[MARKDOWN_FILE_KIND]: LiveTable.configure({ renderWrapper: true }),
-	slides: LiveTable.configure({ renderWrapper: false }),
+	slides: LiveTable.configure({
+		renderWrapper: false,
+		cellMinWidth: NARROWEST_SLIDE_TABLE_COLUMN,
+	}),
 };
 
 /*

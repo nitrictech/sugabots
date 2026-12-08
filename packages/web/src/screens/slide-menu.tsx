@@ -1,20 +1,22 @@
 import { SPEAKER_NOTES } from "@sugabots/contracts/live-slides";
 import { SLIDE_WIDTH } from "@sugabots/contracts/slide-geometry";
-import { TextSelection } from "@tiptap/pm/state";
+import { type Selection, TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import type { Editor } from "@tiptap/react";
 import {
 	ClipboardPaste,
 	ClipboardType,
 	Copy,
+	ImageIcon,
+	type LucideIcon,
 	RotateCcw,
 	Scissors,
-	SquarePlus,
+	Table,
 	Trash2,
+	Type,
 } from "lucide-react";
 import { type MouseEvent, type PointerEvent, useRef, useState } from "react";
 import {
-	addTextBox,
 	BOX_DELETION_BLOCKED_WORDS,
 	type BoxIndex,
 	boxDeletionBlocked,
@@ -28,6 +30,12 @@ import {
 	slidePoint,
 	whereFollowedSlideIs,
 } from "@/lib/deck.ts";
+import {
+	type FollowedTableCells,
+	followTableCells,
+	selectedTableCells,
+	selectsWordsAcrossCells,
+} from "@/lib/deck-table.ts";
 import { cutOrCopy, type PasteForm, pasteInto, readClipboard } from "@/lib/editor-clipboard.ts";
 import { type FollowedNode, followNode } from "@/lib/followed-node.ts";
 import { IS_MAC } from "@/lib/platform.ts";
@@ -41,6 +49,7 @@ import {
 import { deleteBoxFocusingWords, outlinedBoxOf } from "./box-outlines.tsx";
 import { drawnSlideBody } from "./deck-stage.ts";
 import { DRAWN_BOX } from "./slide-drawing.tsx";
+import { TableMenuItems } from "./table-menu-items.tsx";
 
 /*
  * The menu of the slide on a deck's stage, which right-clicking the slide
@@ -48,10 +57,17 @@ import { DRAWN_BOX } from "./slide-drawing.tsx";
  * selected, on a box's outline, on the slide around its boxes, or in its
  * notes. It cuts, copies and pastes as the keyboard's shortcuts do, deletes
  * the box it was opened on, as the Delete key does on the box's outline,
- * adds a text box where it was opened, and resets the slide's layout.
+ * adds text, an image or a table, each in a box of its own, where it was
+ * opened, and resets the slide's layout.
  * Right-clicking words outside the selection first puts the caret there, so
  * a paste goes where the member clicked; anywhere else, a right-click leaves
  * the selection as it is.
+ *
+ * Right-clicked in a table's cell on the slide, or opened by the keyboard
+ * there, it also adds and deletes the table's rows and columns where the
+ * selected cells are, or the cell with the caret (`TableMenuItems`). Words
+ * selected across cells are no cells selected: right-clicking a cell among
+ * them puts the caret in it.
  *
  * Shift held while right-clicking opens the browser's menu instead, which
  * has its spelling suggestions, and a long press on a touch screen is left to
@@ -73,6 +89,25 @@ const KEYS = IS_MAC
 
 const NOTHING_TO_PASTE = "The clipboard has no text to paste.";
 
+/** What a member adds to a slide by hand, each in a box of its own. */
+export type NewBoxKind = "text" | "image" | "table";
+
+/**
+ * What the menus offer to add to a slide, in the order they offer it: what
+ * the menu over the slide calls it, what the slide's menu calls adding it, and
+ * its icon.
+ */
+export const NEW_BOXES: readonly {
+	kind: NewBoxKind;
+	name: string;
+	adding: string;
+	Icon: LucideIcon;
+}[] = [
+	{ kind: "text", name: "Text", adding: "Add text", Icon: Type },
+	{ kind: "image", name: "Image", adding: "Add image", Icon: ImageIcon },
+	{ kind: "table", name: "Table", adding: "Add table", Icon: Table },
+];
+
 /** Where on the stage the menu was opened: on the slide, or in its notes, which have no boxes and no layout. */
 type Region = "slide" | "notes";
 
@@ -81,7 +116,7 @@ interface MenuTarget {
 	region: Region;
 	/** The box it was opened on: the one right-clicked, or whose outline has the focus. */
 	box: BoxIndex | undefined;
-	/** Whether it was opened on words, where a right-click puts the caret. */
+	/** Whether it was opened on words: where a right-click puts the caret, or at the caret by the keyboard. */
 	onWords: boolean;
 }
 
@@ -100,10 +135,17 @@ interface OpenedMenu {
 	 * followed through anybody's changes, so it deletes no other.
 	 */
 	box: FollowedNode | undefined;
-	/** Where on the slide, in its pixels, it was opened by the pointer, where a text box it adds goes. */
+	/** Where on the slide, in its pixels, it was opened by the pointer, where a box it adds goes. */
 	at: SlidePoint | undefined;
 	/** The slide it was opened on, followed through anybody's changes, so it acts on no other. */
 	slide: FollowedNode | undefined;
+	/**
+	 * The cells of a table where it offers to change the table's rows and
+	 * columns, when it was opened in them on the slide and the deck can be
+	 * changed here: those selected, or the one with the caret, followed
+	 * through anybody's changes, so it changes no others.
+	 */
+	tableCells: FollowedTableCells | undefined;
 	/** Whether nothing was selected, which leaves nothing to cut or copy. */
 	nothingSelected: boolean;
 	/** What had the focus, which an item that moves it to the words gives back. */
@@ -117,8 +159,10 @@ interface OpenedMenu {
  * the box it is open for, if it is, which its outline marks. `editable` says
  * whether the deck can be changed here: where it can't, the menu only
  * copies. `boxesEditable` says whether the slide's boxes can be edited here,
- * as their outlines are drawn. `notice` is what to tell the member when the
- * browser refused what they chose, until they dismiss it.
+ * as their outlines are drawn. `onAddBox` adds a box of a kind to the slide
+ * the menu was opened on, its top left corner where it was opened, if it
+ * was opened on the slide by the pointer. `notice` is what to tell the member
+ * when the browser refused what they chose, until they dismiss it.
  */
 export function useSlideMenu(
 	editor: Editor,
@@ -126,7 +170,13 @@ export function useSlideMenu(
 		slide,
 		editable,
 		boxesEditable,
-	}: { slide: SlideAt | undefined; editable: boolean; boxesEditable: boolean },
+		onAddBox,
+	}: {
+		slide: SlideAt | undefined;
+		editable: boolean;
+		boxesEditable: boolean;
+		onAddBox: (slide: FollowedNode, kind: NewBoxKind, at: SlidePoint | undefined) => void;
+	},
 ) {
 	const [open, setOpen] = useState(false);
 	const [opened, setOpened] = useState<OpenedMenu>();
@@ -148,16 +198,24 @@ export function useSlideMenu(
 		event.preventDefault();
 		const openedOn = target.box === undefined ? undefined : boxesOf(slide.node)[target.box];
 		const box = openedOn && followNode(view.state, slide.pos + openedOn.startInSlide);
-		if (!byKeyboard && target.onWords && editable) putCaretAtPointer(view, event);
+		const inCell = !byKeyboard && event.target.closest(DRAWN_CELL) !== null;
+		if (!byKeyboard && target.onWords && editable) putCaretAtPointer(view, event, inCell);
+		// Right-clicked anywhere else in a box, below its table too, the caret goes to the nearest words,
+		// which may be in a cell the member didn't click.
+		const tableCells =
+			editable && target.region === "slide" && target.onWords && (byKeyboard || inCell)
+				? selectedTableCells(view.state)
+				: undefined;
 		setOpened({
 			anchor: byKeyboard
 				? keyboardAnchor(view, slide, event.target)
 				: pointAt(event.clientX, event.clientY),
 			region: target.region,
 			box: boxesEditable ? box : undefined,
-			// Opened in the notes, a text box it adds goes where one with no place said does.
+			// Opened in the notes, a box it adds goes where one with no place said does.
 			at: byKeyboard || target.region !== "slide" ? undefined : pointOnSlide(view, slide, event),
 			slide: followNode(view.state, slide.pos),
+			tableCells: tableCells && followTableCells(view.state, tableCells),
 			nothingSelected: view.state.selection.empty,
 			focused: document.activeElement,
 		});
@@ -211,12 +269,9 @@ export function useSlideMenu(
 		if (resetting) editor.view.dispatch(resetting);
 	}
 
-	function addTextBoxFromMenu() {
-		const on = slideOpenedOn();
-		const adding = on && addTextBox(editor.state, on.pos, opened?.at);
-		if (!adding) return;
-		editor.view.dispatch(adding);
-		editor.view.focus();
+	/** Adds a box of `kind` where the menu was opened, if the slide it was opened on is still on the stage. */
+	function addBoxFromMenu(kind: NewBoxKind) {
+		if (opened?.slide && slideOpenedOn()) onAddBox(opened.slide, kind, opened.at);
 	}
 
 	const onSlide = editable && opened?.region === "slide";
@@ -226,7 +281,7 @@ export function useSlideMenu(
 	const boxNode = boxPlace ? editor.state.doc.nodeAt(boxPlace.boxPos) : undefined;
 	const deletionBlocked = boxNode && boxDeletionBlocked(editor.state, boxNode);
 	// Wherever it was opened on the slide, its notes too, as a slide with no boxes leaves the caret nowhere else.
-	const offersTextBox = editable && opened !== undefined;
+	const offersBoxes = editable && opened !== undefined;
 	const offersReset = onSlide && slide !== undefined && canResetLayout(slide.node);
 
 	const menu = (
@@ -264,13 +319,14 @@ export function useSlideMenu(
 						</DropdownMenuItem>
 					</>
 				)}
-				{(offersTextBox || offersReset) && <DropdownMenuSeparator />}
-				{offersTextBox && (
-					<DropdownMenuItem onClick={addTextBoxFromMenu}>
-						<SquarePlus aria-hidden />
-						Add text box
-					</DropdownMenuItem>
-				)}
+				{(offersBoxes || offersReset) && <DropdownMenuSeparator />}
+				{offersBoxes &&
+					NEW_BOXES.map(({ kind, adding, Icon }) => (
+						<DropdownMenuItem key={kind} onClick={() => addBoxFromMenu(kind)}>
+							<Icon aria-hidden />
+							{adding}
+						</DropdownMenuItem>
+					))}
 				{box !== undefined && boxNode && (
 					<DropdownMenuItem
 						variant="destructive"
@@ -294,6 +350,9 @@ export function useSlideMenu(
 						<RotateCcw aria-hidden />
 						Reset layout
 					</DropdownMenuItem>
+				)}
+				{onSlide && opened?.tableCells && (
+					<TableMenuItems editor={editor} cells={opened.tableCells} />
 				)}
 			</ContextMenuContent>
 		</ContextMenu>
@@ -328,6 +387,9 @@ const RIGHT_BUTTON = 2;
 
 /** How the editor draws a slide's notes. */
 const DRAWN_NOTES = "[data-speaker-notes]";
+
+/** How the editor draws a table's cell. */
+const DRAWN_CELL = "td, th";
 
 /**
  * What right-clicking `element` opens the menu on: a box's outline, a box's
@@ -364,7 +426,7 @@ function keyboardTarget(
 	const { $head } = view.state.selection;
 	// A deck holds slides, which hold their body and then their notes.
 	const inNotes = $head.depth >= 2 && $head.node(2).type.name === SPEAKER_NOTES;
-	return { region: inNotes ? "notes" : "slide", box: undefined, onWords: false };
+	return { region: inNotes ? "notes" : "slide", box: undefined, onWords: true };
 }
 
 /** Where the keyboard's menu key opens the menu: at the outline with the focus, or under the caret. */
@@ -399,12 +461,21 @@ function pointOnSlide(
 
 /**
  * Gives the words the focus, and puts the caret where the right-click was,
- * unless that is in what is selected, which a right-click there keeps.
+ * unless that is in what is selected, which a right-click there keeps. In a
+ * table's cell (`inCell`), words selected across cells aren't kept: they
+ * select no cells, so the caret goes in the cell clicked, where the menu's
+ * table items act.
  */
-function putCaretAtPointer(view: EditorView, { clientX, clientY }: MouseEvent) {
+function putCaretAtPointer(view: EditorView, { clientX, clientY }: MouseEvent, inCell: boolean) {
 	view.focus();
 	const at = view.posAtCoords({ left: clientX, top: clientY });
+	if (!at) return;
 	const { selection, doc } = view.state;
-	if (!at || (!selection.empty && at.pos >= selection.from && at.pos <= selection.to)) return;
+	const keeps = isSelectedAt(selection, at.pos) && !(inCell && selectsWordsAcrossCells(selection));
+	if (keeps) return;
 	view.dispatch(view.state.tr.setSelection(TextSelection.near(doc.resolve(at.pos))));
 }
+
+/** Whether `pos` is in what `selection` selects: in any of its ranges, as each of a table's selected cells is one. */
+const isSelectedAt = (selection: Selection, pos: number) =>
+	!selection.empty && selection.ranges.some(({ $from, $to }) => pos >= $from.pos && pos <= $to.pos);

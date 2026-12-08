@@ -140,10 +140,10 @@ const meta = preview.meta({
 
 /**
  * A deck edited live: its slides in a strip beside the stage, the slide
- * chosen on the stage with its speaker notes under it, its layout and a new
- * text box above it, and a pager. A slide in the strip with a bot's
- * suggestion waiting on it says so, and on the stage its card offers to
- * accept or undo it. Nothing has been typed, so it says it is saved; what
+ * chosen on the stage with its speaker notes under it, above it its layout,
+ * a menu adding text, an image or a table to it, and a pager. A slide in the
+ * strip with a bot's suggestion waiting on it says so, and on the stage its
+ * card offers to accept or undo it. Nothing has been typed, so it says it is saved; what
  * is typed here is never saved, so it then says it is saving.
  */
 export const EditedLive = meta.story({
@@ -194,6 +194,19 @@ export const EditedLiveOnAPhone = meta.story({
 		await expect(await within(current).findByRole("heading", { name: DECK_TITLE })).toBeVisible();
 		const slides = canvas.getByRole("navigation", { name: "Slides" });
 		await expect(within(slides).getByRole("button", { name: "New slide" })).toBeVisible();
+	},
+});
+
+/** The menu above the slide, open: what a member can add to the slide by hand. */
+export const AddingToTheSlide = meta.story({
+	render: () => <DeckEditedLive />,
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(await canvas.findByRole("button", { name: "Add to slide" }));
+		const menu = within(await screen.findByRole("menu"));
+		for (const name of ["Text", "Image", "Table"]) {
+			// The menu fades in, so its items aren't visible the moment it opens.
+			await waitFor(() => expect(menu.getByRole("menuitem", { name })).toBeVisible());
+		}
 	},
 });
 
