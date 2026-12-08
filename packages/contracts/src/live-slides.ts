@@ -103,6 +103,34 @@ export function boxAttributesOf(box: Node): BoxAttributes {
 }
 
 /**
+ * The image `box`, one of a slide's boxes, holds alone, with a link or
+ * without: when the box is of the image role and holds one paragraph holding
+ * the image and nothing else. `undefined` for any other box. On a deck's
+ * stage, pressing such an image moves its box. Throws a `RangeError` for any
+ * node but a box.
+ */
+export function imageAloneIn(box: Node): Node | undefined {
+	if (boxAttributesOf(box).role !== "image" || box.childCount !== 1) return undefined;
+	const paragraph = box.child(0);
+	if (paragraph.type.name !== "paragraph" || paragraph.childCount !== 1) return undefined;
+	const image = paragraph.child(0);
+	return image.type.name === "image" ? image : undefined;
+}
+
+/**
+ * The image `box`, one of a slide's boxes, holds alone (`imageAloneIn`) when
+ * it fills the box, as one with no link does. An image with a link is drawn
+ * inside the link, so it is in the text, as any other image is. `undefined`
+ * for any other box. The web app's slide styles draw such an image filling
+ * its box (see `app.css`), as do the files a deck is saved as. Throws a
+ * `RangeError` for any node but a box.
+ */
+export function imageFillingBox(box: Node): Node | undefined {
+	const image = imageAloneIn(box);
+	return image && !image.attrs.link ? image : undefined;
+}
+
+/**
  * Whether the slide is skipped: kept in the deck, and edited as any other,
  * but passed over when the deck is presented or saved as a PDF. Throws a
  * `RangeError` for any node but a slide.

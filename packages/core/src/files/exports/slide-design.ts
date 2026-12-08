@@ -286,20 +286,6 @@ export type ImageFit = "contain" | "cover";
 export const imageFitOf = (layout: SlideLayout): ImageFit =>
 	layout === "blank" ? "cover" : "contain";
 
-/**
- * The image `box` holds alone, when it fills the box (`imageFitOf`): when the
- * box is of the image role and holds one paragraph holding the image and
- * nothing else. An image with a link is drawn inside the link, so it is in
- * the text, as any other image is. `undefined` for any other box.
- */
-export function imageFillingBox(box: Node): Node | undefined {
-	if (boxAttributesOf(box).role !== "image" || box.childCount !== 1) return undefined;
-	const paragraph = box.child(0);
-	if (paragraph.type.name !== "paragraph" || paragraph.childCount !== 1) return undefined;
-	const image = paragraph.child(0);
-	return image.type.name === "image" && !image.attrs.link ? image : undefined;
-}
-
 /** A piece of a paragraph's or heading's line as the files draw it: words, or a picture between them. */
 export type TextblockPiece =
 	| { kind: "words"; inline: readonly Node[] }

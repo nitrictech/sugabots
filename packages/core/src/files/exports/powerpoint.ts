@@ -4,6 +4,7 @@ import type { FileImageIds } from "@sugabots/contracts/http";
 import {
 	backgroundOf,
 	bodyOf,
+	imageFillingBox,
 	isSkipped,
 	layoutOf,
 	notesOf,
@@ -38,7 +39,6 @@ import {
 	type GridCell,
 	hasAccentBar,
 	type ImageFit,
-	imageFillingBox,
 	imageFitOf,
 	insetsOf,
 	isEmptyTextblock,

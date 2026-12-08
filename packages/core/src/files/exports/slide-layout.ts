@@ -1,4 +1,9 @@
-import { bodyOf, layoutOf, SLIDE_TEXT_STEPS } from "@sugabots/contracts/live-slides";
+import {
+	bodyOf,
+	imageFillingBox,
+	layoutOf,
+	SLIDE_TEXT_STEPS,
+} from "@sugabots/contracts/live-slides";
 import type { BoxRole } from "@sugabots/contracts/slide-box";
 import {
 	type Frame,
@@ -25,7 +30,6 @@ import {
 	HIGHLIGHT,
 	hasAccentBar,
 	IMAGE_WORDS_LOOK,
-	imageFillingBox,
 	imageFitOf,
 	imageRadiusOf,
 	LINK_UNDERLINE_OFFSET,
