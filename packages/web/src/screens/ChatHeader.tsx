@@ -20,7 +20,7 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu.tsx";
-import { FLOATING_ON_PHONE, IconButton } from "@/ui/icon-button.tsx";
+import { IconButton } from "@/ui/icon-button.tsx";
 import { MoreMenu } from "@/ui/more-menu.tsx";
 import { SpacedText } from "@/ui/spaced-text.tsx";
 import { CHAT_HEADER_CONTAINER, ChatComputer } from "./ComputerButton.tsx";
@@ -224,7 +224,7 @@ function ChatMenu({
 		if (await onChange(true)) place.leave();
 	};
 	return (
-		<MoreMenu label="More for this chat" variant="bar" className="md:hidden">
+		<MoreMenu label="More for this chat" className="md:hidden">
 			<DropdownMenuItem onClick={onOpenDesktop}>
 				<Monitor aria-hidden size={16} />
 				Computer
@@ -394,10 +394,10 @@ function DetailsButton({ open, onChange, cards = false }: DetailsToggle & { card
 	return (
 		<IconButton
 			label="Details"
-			variant="bar"
+			shape="square"
 			aria-pressed={open}
 			onClick={() => onChange(!open)}
-			className={cn(HEADER_ICON_CLASS_NAME, "max-md:hidden")}
+			className="max-md:hidden"
 		>
 			{cards ? <List size={18} strokeWidth={1.75} /> : <PanelRight size={16} strokeWidth={1.75} />}
 		</IconButton>
@@ -495,9 +495,8 @@ function ResolveButton({ isResolved, onChange }: Required<ResolvedToggle>) {
 	return (
 		<IconButton
 			label={isResolved ? "Reopen" : "Resolve"}
-			variant="bar"
+			shape="square"
 			onClick={() => void onChange(!isResolved)}
-			className={HEADER_ICON_CLASS_NAME}
 		>
 			{isResolved ? (
 				<RotateCcw size={16} strokeWidth={1.75} />
@@ -507,15 +506,6 @@ function ResolveButton({ isResolved, onChange }: Required<ResolvedToggle>) {
 		</IconButton>
 	);
 }
-
-/**
- * An icon button in a chat's header, quieter until pointed at, and shaded
- * while what it opens is open. On a phone, round on glass.
- */
-const HEADER_ICON_CLASS_NAME = cn(
-	"text-muted-foreground hover:text-foreground aria-pressed:bg-row-selected aria-pressed:text-foreground",
-	FLOATING_ON_PHONE,
-);
 
 /**
  * The round Back a phone shows at the left of a page's header, to the list

@@ -340,7 +340,7 @@ function Automations({
 		<PanelSection
 			title="Automations"
 			end={
-				<Button variant="quiet" size="text" className="rounded-sm" onClick={() => onOpen()}>
+				<Button variant="ghost" size="xs" className="rounded-sm" onClick={() => onOpen()}>
 					All automations
 				</Button>
 			}

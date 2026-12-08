@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { useBots, useModels } from "@/lib/bots.ts";
 import { botSettingsLink, settingsSectionLink } from "@/lib/links.ts";
 import { useWorkspacePermissions } from "@/lib/workspace.ts";
-import { buttonStyles } from "@/ui/button.tsx";
+import { buttonVariants } from "@/ui/button.tsx";
 import { WarningText } from "@/ui/warning-text.tsx";
 import { type DraftFloor, requiredRepliers } from "./chat-recipients.ts";
 
@@ -51,7 +51,7 @@ function GivingItAModel({ bot }: { bot: Bot }) {
 			<>
 				<Link
 					{...settingsSectionLink("providers")}
-					className={buttonStyles({ variant: "link", size: "bare" })}
+					className={buttonVariants({ variant: "link", size: "xs" })}
 				>
 					Turn on a model
 				</Link>{" "}
@@ -62,7 +62,7 @@ function GivingItAModel({ bot }: { bot: Bot }) {
 	if (!bot.permissions.update) return "Somebody who can change this bot chooses its model.";
 	return (
 		<>
-			<Link {...botSettingsLink(bot)} className={buttonStyles({ variant: "link", size: "bare" })}>
+			<Link {...botSettingsLink(bot)} className={buttonVariants({ variant: "link", size: "xs" })}>
 				Choose a model
 			</Link>{" "}
 			to send this.

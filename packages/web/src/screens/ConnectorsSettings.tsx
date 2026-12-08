@@ -34,7 +34,7 @@ import {
 } from "@/lib/resource-owner.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { Alert, Success } from "@/ui/alert.tsx";
-import { Button, buttonStyles } from "@/ui/button.tsx";
+import { Button, buttonVariants } from "@/ui/button.tsx";
 import { ConnectorMark } from "@/ui/connector-mark.tsx";
 import { Dialog } from "@/ui/dialog.tsx";
 import {
@@ -252,7 +252,7 @@ function BotConnectors({
 							owner={{ bot }}
 							to={{ page: "connectors" }}
 							className={cn(
-								buttonStyles({ size: "sm", variant: "secondary" }),
+								buttonVariants({ size: "sm", variant: "secondary" }),
 								"mt-1.5 self-start",
 							)}
 						>
@@ -569,7 +569,7 @@ function BuiltInConnectorList({
 						action={
 							<IconButton
 								label="For a service that offers its tools as an MCP server. The service gives you the address to paste."
-								size="sm"
+								size="icon-xs"
 								side="top"
 							>
 								<Info strokeWidth={2} />

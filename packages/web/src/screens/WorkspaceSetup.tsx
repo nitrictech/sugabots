@@ -266,7 +266,7 @@ function WorkspaceSetupFrame({
 				{onCancel && (
 					<Button
 						variant="link"
-						size="bare"
+						size="xs"
 						onClick={onCancel}
 						className="col-start-3 justify-self-end text-sm"
 					>
@@ -704,7 +704,7 @@ function InviteMembersStep({
 					>
 						{email}
 						<IconButton
-							size="sm"
+							size="icon-xs"
 							label={`Remove ${email}`}
 							onClick={() => setEmails((current) => current.filter((one) => one !== email))}
 							className="size-5 text-soft-foreground [&_svg]:size-2.5"

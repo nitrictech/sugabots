@@ -313,13 +313,13 @@ export function SidebarView({
 								<>
 									<IconButton
 										label="Browse projects"
-										size="sm"
+										size="icon-xs"
 										render={<Link {...projectsLink()} />}
 									>
 										<Hash strokeWidth={2.2} />
 									</IconButton>
 									{onNewProject && (
-										<IconButton label="New project" size="sm" onClick={onNewProject}>
+										<IconButton label="New project" size="icon-xs" onClick={onNewProject}>
 											<Plus strokeWidth={2.2} />
 										</IconButton>
 									)}
@@ -351,11 +351,11 @@ export function SidebarView({
 							onToggle={() => toggleFolded(BOTS_FOLD)}
 							action={
 								<>
-									<IconButton label="Browse bots" size="sm" render={<Link {...botsLink()} />}>
+									<IconButton label="Browse bots" size="icon-xs" render={<Link {...botsLink()} />}>
 										<BotIcon strokeWidth={2.2} />
 									</IconButton>
 									{onNewBot && (
-										<IconButton label="New bot" size="sm" onClick={onNewBot}>
+										<IconButton label="New bot" size="icon-xs" onClick={onNewBot}>
 											<Plus strokeWidth={2.2} />
 										</IconButton>
 									)}
@@ -391,7 +391,7 @@ export function SidebarView({
 							label="Settings"
 							side="top"
 							aria-current={view === "settings" ? "page" : undefined}
-							variant="row"
+							shape="square"
 							render={<Link {...settingsLink()} />}
 							className="size-7 text-muted-foreground [&_svg]:size-4"
 						>

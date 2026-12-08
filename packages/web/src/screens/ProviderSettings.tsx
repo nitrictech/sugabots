@@ -690,7 +690,7 @@ function EditableRow({
 			<ProviderFieldRow
 				label={label}
 				action={
-					<Button variant="link" size="text" onClick={() => setDraft(value)}>
+					<Button variant="link" size="xs" onClick={() => setDraft(value)}>
 						Change
 					</Button>
 				}
@@ -745,11 +745,11 @@ function ProviderFieldForm({
 				label={label}
 				action={
 					<span className="flex shrink-0 items-center gap-3">
-						<Button variant="link" size="text" type="submit" disabled={submitDisabled}>
+						<Button variant="link" size="xs" type="submit" disabled={submitDisabled}>
 							{submitLabel}
 						</Button>
 						{onCancel && (
-							<Button variant="ghost" size="text" type="button" onClick={onCancel}>
+							<Button variant="ghost" size="xs" type="button" onClick={onCancel}>
 								Cancel
 							</Button>
 						)}
@@ -1098,7 +1098,7 @@ function KeyRow({ provider, optional }: { provider: ModelProvider; optional: boo
 						{optional && provider.hasApiKey && (
 							<Button
 								variant="ghost"
-								size="text"
+								size="xs"
 								disabled={actions.update.isPending || held !== undefined}
 								title={held && heldReason(held, "one of its models")}
 								onClick={() =>
@@ -1108,7 +1108,7 @@ function KeyRow({ provider, optional }: { provider: ModelProvider; optional: boo
 								Remove
 							</Button>
 						)}
-						<Button variant="link" size="text" onClick={() => setReplacing(true)}>
+						<Button variant="link" size="xs" onClick={() => setReplacing(true)}>
 							{provider.hasApiKey ? "Replace" : "Add"}
 						</Button>
 					</span>
@@ -1247,7 +1247,7 @@ function Models({ provider }: { provider: ModelProvider }) {
 			action={
 				<Button
 					variant="link"
-					size="text"
+					size="xs"
 					disabled={actions.discoverModels.isPending || providerLacksCredential(provider)}
 					onClick={() => actions.discoverModels.mutate({ providerId: provider.id })}
 				>

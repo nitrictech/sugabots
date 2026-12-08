@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { API_DID_NOT_ANSWER } from "@/lib/failure.ts";
 import { botsLink, projectsLink } from "@/lib/links.ts";
 import { Panes } from "@/shell/Shell.tsx";
-import { buttonStyles } from "@/ui/button.tsx";
+import { buttonVariants } from "@/ui/button.tsx";
 import { EmptyState } from "@/ui/empty-state.tsx";
 
 /** Why the viewer may find no bot or project at an address that names one. */
@@ -28,7 +28,7 @@ export function OwnerNotFound({ kind, error }: { kind: "bot" | "project"; error:
 					!error && (
 						<Link
 							{...(kind === "bot" ? botsLink() : projectsLink())}
-							className={buttonStyles({ variant: "secondary", size: "sm" })}
+							className={buttonVariants({ variant: "secondary", size: "sm" })}
 						>
 							{kind === "bot" ? "Browse bots" : "Browse projects"}
 						</Link>

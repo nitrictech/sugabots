@@ -10,7 +10,7 @@ import {
 	resourceProjectId,
 	useLeadBot,
 } from "@/lib/resource-owner.tsx";
-import { Button, buttonStyles } from "@/ui/button.tsx";
+import { Button, buttonVariants } from "@/ui/button.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { WarningText } from "@/ui/warning-text.tsx";
 import { ComposerStrip } from "./ChatComposer.tsx";
@@ -135,7 +135,7 @@ function SignInAgain({
 			owner={owner}
 			to={{ page: "connectors" }}
 			aria-label={`Open connectors${forWhom}`}
-			className={buttonStyles({ variant: "secondary", size: "sm" })}
+			className={buttonVariants({ variant: "secondary", size: "sm" })}
 		>
 			<span className="max-md:hidden">Open connectors</span>
 			<span className="md:hidden">Open</span>

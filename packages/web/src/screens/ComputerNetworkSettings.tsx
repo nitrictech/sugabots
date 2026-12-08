@@ -217,7 +217,7 @@ export function AddHostRow({
 					placeholder="api.example.com or *.example.com"
 					className="flex-1 font-mono"
 				/>
-				<Button type="submit" variant="link" size="text" disabled={disabled || draft.trim() === ""}>
+				<Button type="submit" variant="link" size="xs" disabled={disabled || draft.trim() === ""}>
 					{action}
 				</Button>
 			</SettingsControlRow>

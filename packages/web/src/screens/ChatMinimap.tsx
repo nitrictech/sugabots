@@ -323,7 +323,7 @@ function MinimapArrow({
 			<IconButton
 				label={previous ? "Previous message" : "Next message"}
 				side={previous ? "top" : "bottom"}
-				size="sm"
+				size="icon-xs"
 				disabled={!to}
 				onClick={() => to && onStep(to)}
 			>

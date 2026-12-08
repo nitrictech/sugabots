@@ -60,11 +60,11 @@ export function TextEntryRow({
 					<span id={id} className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
 						{savedKeyMask}
 					</span>
-					<Button variant="link" size="text" onClick={() => setReplacing(true)} disabled={disabled}>
+					<Button variant="link" size="xs" onClick={() => setReplacing(true)} disabled={disabled}>
 						Replace
 					</Button>
 					{onRemove && (
-						<Button variant="destructive" size="text" onClick={onRemove} disabled={disabled}>
+						<Button variant="destructive" size="xs" onClick={onRemove} disabled={disabled}>
 							Remove
 						</Button>
 					)}

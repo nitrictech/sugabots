@@ -66,7 +66,7 @@ export function FileRequestCard({
 			{instruction}
 			{onView && (
 				<Button
-					variant="muted"
+					variant="secondary"
 					size="sm"
 					aria-describedby={summaryId}
 					className="mt-0.5 self-end"

@@ -1,4 +1,4 @@
-import { Button, buttonStyles } from "@/ui/button.tsx";
+import { Button, buttonVariants } from "@/ui/button.tsx";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/ui/dialog.tsx";
 
 /*
@@ -59,7 +59,7 @@ export function LeavingDialog({
 						href={href}
 						target="_blank"
 						rel="noreferrer"
-						className={buttonStyles({ size: "sm" })}
+						className={buttonVariants({ size: "sm" })}
 						onClick={() => onOpenChange(false)}
 					>
 						{wording.open}

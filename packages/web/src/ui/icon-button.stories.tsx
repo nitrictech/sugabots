@@ -13,20 +13,12 @@ const meta = preview.meta({
 		onClick: fn(),
 	},
 	argTypes: {
-		variant: { control: "select", options: ["quiet", "bar", "round"] },
-		size: { control: "select", options: ["sm", "default", "lg"] },
+		variant: { control: "select", options: ["ghost", "secondary", "destructive"] },
+		size: { control: "select", options: ["icon-xs", "icon-sm", "icon", "icon-lg"] },
 	},
 });
 
-/** Quiet keeps secondary actions compact while retaining a label and tooltip. */
-export const Quiet = meta.story({});
-
-/** Bar sits in the header across the top of a list, chat or sidebar, such as a sidebar's Close. */
-export const Bar = meta.story({
-	args: { variant: "bar", children: <Settings2 size={16} strokeWidth={2} /> },
-});
-
-/** Round is a filled circle, for a Close or a ⋯ beside other controls. */
-export const Round = meta.story({ args: { variant: "round" } });
+/** Ghost keeps secondary actions compact while retaining a label and tooltip. */
+export const Ghost = meta.story({});
 
 export const Disabled = meta.story({ args: { disabled: true } });

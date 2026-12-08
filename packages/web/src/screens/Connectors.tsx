@@ -50,7 +50,7 @@ function ConnectorList({ owner, signInError }: { owner: ResourceOwner; signInErr
 			place={{ kind: "owner", owner }}
 			actions={
 				canManage && (
-					<IconButton label="Add connector" variant="bar" onClick={() => setAdding(true)}>
+					<IconButton label="Add connector" shape="square" onClick={() => setAdding(true)}>
 						<Plus size={16} strokeWidth={1.75} />
 					</IconButton>
 				)

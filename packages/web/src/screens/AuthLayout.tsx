@@ -55,7 +55,7 @@ export function AuthHeading({ title, children }: { title: ReactNode; children?: 
 /** Back, at a page's top left, to the page or step before. */
 export function AuthBackButton({ onClick }: { onClick: () => void }) {
 	return (
-		<Button variant="link" size="bare" onClick={onClick} className="gap-0.5 text-sm">
+		<Button variant="link" size="xs" onClick={onClick} className="gap-0.5 text-sm">
 			<ChevronLeft aria-hidden strokeWidth={2.4} className="size-4" />
 			Back
 		</Button>
@@ -65,7 +65,7 @@ export function AuthBackButton({ onClick }: { onClick: () => void }) {
 /** A quieter way on, under a form: Forgot password, Skip for now. */
 export function QuietLink({ onClick, children }: { onClick: () => void; children: ReactNode }) {
 	return (
-		<Button variant="ghost" size="bare" onClick={onClick} className="self-center p-1.5 text-sm">
+		<Button variant="ghost" size="xs" onClick={onClick} className="self-center p-1.5 text-sm">
 			{children}
 		</Button>
 	);

@@ -70,7 +70,11 @@ export function OwnerSidebar({
 						onChange={setSearch}
 						className="flex-1"
 					/>
-					<IconButton label="New chat" variant="row" render={ownerLink(owner, { page: "newChat" })}>
+					<IconButton
+						label="New chat"
+						shape="square"
+						render={ownerLink(owner, { page: "newChat" })}
+					>
 						<SquarePen aria-hidden />
 					</IconButton>
 				</div>

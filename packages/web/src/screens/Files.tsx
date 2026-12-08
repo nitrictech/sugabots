@@ -59,6 +59,7 @@ import { CrumbSeparator, OwnerCrumb, OwnerPageCrumb } from "@/shell/BotCrumb.tsx
 import { Page } from "@/shell/Page.tsx";
 import { type CloseStage, Stage } from "@/shell/Stage.tsx";
 import { useLeave } from "@/ui/back-button.tsx";
+import { Button } from "@/ui/button.tsx";
 import { DeleteDialog } from "@/ui/delete-dialog.tsx";
 import {
 	DropdownMenu,
@@ -69,7 +70,7 @@ import {
 } from "@/ui/dropdown-menu.tsx";
 import { EmptyState } from "@/ui/empty-state.tsx";
 import { FileRow } from "@/ui/file-row.tsx";
-import { FLOATING_ON_PHONE, IconButton, iconButtonClassName } from "@/ui/icon-button.tsx";
+import { IconButton } from "@/ui/icon-button.tsx";
 import { IconTile } from "@/ui/icon-tile.tsx";
 import { SectionLabel } from "@/ui/section-label.tsx";
 import { Tooltip } from "@/ui/tooltip.tsx";
@@ -1044,7 +1045,7 @@ function FileStageFrame({
 					<span aria-hidden className="min-w-2 flex-1" />
 					<IconButton
 						label={fullScreen ? "Exit full screen" : "Full screen"}
-						variant="bar"
+						shape="square"
 						onClick={() => setFullScreen(!fullScreen)}
 						className="max-md:hidden"
 					>
@@ -1098,12 +1099,7 @@ function VersionHistory({
 							: `Version history, version ${shown.number} of ${file.version}`
 					}
 					disabled={versions.length === 0}
-					className={cn(
-						iconButtonClassName("bar"),
-						FLOATING_ON_PHONE,
-						!isCurrent &&
-							"inline-flex w-auto items-center gap-1.5 px-2 text-xs max-md:w-auto max-md:px-3",
-					)}
+					render={<Button variant="ghost" size={isCurrent ? "icon" : "sm"} />}
 				>
 					<History aria-hidden size={18} />
 					{!isCurrent && (

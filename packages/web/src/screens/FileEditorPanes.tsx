@@ -90,7 +90,7 @@ export function useFileEditorPanes(chat: FileChat, access: FileEditorAccess) {
 		toggleChat: panel && !chatFitsBeside && (
 			<Button
 				size="sm"
-				variant={chatOpen ? "muted" : "secondary"}
+				variant={chatOpen ? "secondary" : "outline"}
 				aria-expanded={chatOpen}
 				className="group-data-[full-screen]/stage:hidden"
 				onClick={() => setCompactChatOpen(!compactChatOpen)}

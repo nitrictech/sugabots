@@ -32,7 +32,7 @@ export function ProjectsDirectory() {
 			place={{ kind: "tab" }}
 			actions={
 				newProject.start && (
-					<IconButton label="New project" variant="bar" onClick={newProject.start}>
+					<IconButton label="New project" shape="square" onClick={newProject.start}>
 						<Plus size={16} strokeWidth={1.75} />
 					</IconButton>
 				)

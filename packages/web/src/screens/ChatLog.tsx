@@ -90,7 +90,7 @@ export function ChatLog({
 				{messages.hasNextPage && (
 					<Button
 						variant="link"
-						size="bare"
+						size="xs"
 						className="self-center max-md:min-h-11"
 						disabled={messages.isFetchingNextPage || messages.isFetchingPreviousPage}
 						onClick={() => void position.loadOlder()}
@@ -104,7 +104,7 @@ export function ChatLog({
 					<div className="flex items-center justify-center gap-4 max-md:[&_button]:min-h-11">
 						<Button
 							variant="link"
-							size="bare"
+							size="xs"
 							disabled={messages.isFetchingPreviousPage || messages.isFetchingNextPage}
 							onClick={() => void messages.fetchPreviousPage()}
 						>
@@ -112,7 +112,7 @@ export function ChatLog({
 						</Button>
 						<Button
 							variant="link"
-							size="bare"
+							size="xs"
 							onClick={(event) => position.scrollToLatestFrom(event.currentTarget)}
 						>
 							Go to latest

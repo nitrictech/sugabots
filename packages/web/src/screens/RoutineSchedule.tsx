@@ -319,7 +319,7 @@ function StepperRow({
 	return (
 		<SettingsControlRow label={label}>
 			<span className="flex flex-1 items-center justify-end gap-3">
-				<IconButton variant="round" label={lessLabel} onClick={onLess} disabled={!onLess}>
+				<IconButton label={lessLabel} onClick={onLess} disabled={!onLess}>
 					<Minus strokeWidth={2.4} />
 				</IconButton>
 				<output
@@ -328,7 +328,7 @@ function StepperRow({
 				>
 					{value}
 				</output>
-				<IconButton variant="round" label={moreLabel} onClick={onMore} disabled={!onMore}>
+				<IconButton label={moreLabel} onClick={onMore} disabled={!onMore}>
 					<Plus strokeWidth={2.4} />
 				</IconButton>
 			</span>

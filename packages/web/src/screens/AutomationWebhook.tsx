@@ -234,7 +234,7 @@ export function WebhookGroups({
 			<SettingsGroup>
 				<SettingsControlRow label="Address">
 					<code className="min-w-0 flex-1 truncate font-mono text-xs text-foreground">{url}</code>
-					<CopyIconButton label="Copy address" text={url} size="lg" />
+					<CopyIconButton label="Copy address" text={url} size="icon" />
 				</SettingsControlRow>
 				<SourceRow
 					auth={auth}
@@ -627,13 +627,17 @@ function SecretField({
 				/>
 				{field.value !== "" && (
 					<>
-						<IconButton label={shown ? "Hide" : "Show"} size="lg" onClick={() => setShown(!shown)}>
+						<IconButton
+							label={shown ? "Hide" : "Show"}
+							size="icon"
+							onClick={() => setShown(!shown)}
+						>
 							{shown ? <EyeOff /> : <Eye />}
 						</IconButton>
 						<CopyIconButton
 							label={`Copy ${label.toLowerCase()}`}
 							text={field.value.trim()}
-							size="lg"
+							size="icon"
 						/>
 					</>
 				)}

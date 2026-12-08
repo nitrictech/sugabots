@@ -55,7 +55,7 @@ export function HelpMenu() {
 				<IconButton
 					label="Help"
 					side="top"
-					variant="row"
+					shape="square"
 					render={<DropdownMenuTrigger />}
 					className="size-7 rounded-sm [&_svg]:size-4"
 				>

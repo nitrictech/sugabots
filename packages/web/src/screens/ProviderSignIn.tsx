@@ -9,7 +9,7 @@ import { ExternalLink, RefreshCw, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import { useProviderActions } from "@/lib/model-providers.ts";
-import { Button, buttonStyles } from "@/ui/button.tsx";
+import { Button, buttonVariants } from "@/ui/button.tsx";
 import { CopyIconButton } from "@/ui/copy-icon-button.tsx";
 import { Dialog, DialogDescription } from "@/ui/dialog.tsx";
 import {
@@ -74,7 +74,7 @@ export function ProviderSignInRow({
 						provider.signedIn ? (
 							<Button
 								variant="ghost"
-								size="text"
+								size="xs"
 								disabled={actions.signOut.isPending || signOutBlocked !== undefined}
 								title={signOutBlocked}
 								onClick={() => actions.signOut.mutate({ providerId: provider.id })}
@@ -84,7 +84,7 @@ export function ProviderSignInRow({
 						) : (
 							<Button
 								variant="link"
-								size="text"
+								size="xs"
 								disabled={actions.startSignIn.isPending}
 								onClick={() => setWarning(true)}
 							>
@@ -222,7 +222,7 @@ function SignInCode({
 					href={started.verificationUrl}
 					target="_blank"
 					rel="noreferrer"
-					className={buttonStyles({ variant: "secondary", size: "sm" })}
+					className={buttonVariants({ variant: "secondary", size: "sm" })}
 				>
 					<ExternalLink aria-hidden /> Open sign-in page
 				</a>

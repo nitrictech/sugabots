@@ -774,7 +774,7 @@ function AutomationAsked({
 					</p>
 				</div>
 				<div className="flex items-center opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100">
-					{words && <CopyIconButton label="Copy text" text={words} side="top" variant="toolbar" />}
+					{words && <CopyIconButton label="Copy text" shape="square" text={words} side="top" />}
 					<span className="px-1.5 text-2xs text-subtle-foreground tabular-nums">
 						<MessageTime createdAt={message.createdAt} />
 					</span>
@@ -804,12 +804,12 @@ function MessageActions({
 }) {
 	return (
 		<>
-			{words && <CopyIconButton label="Copy text" text={words} side="top" variant="toolbar" />}
+			{words && <CopyIconButton label="Copy text" shape="square" text={words} side="top" />}
 			{reacting && (
 				<AddReactionButton message={message} reacting={reacting} onOpenChange={onPickingChange} />
 			)}
 			{onReply && (
-				<IconButton label="Reply" side="top" variant="toolbar" onClick={() => onReply(message)}>
+				<IconButton label="Reply" shape="square" side="top" onClick={() => onReply(message)}>
 					<Reply aria-hidden />
 				</IconButton>
 			)}

@@ -1,9 +1,8 @@
 import type { Bot } from "@sugabots/contracts";
-import { cn } from "cn";
 import { Monitor } from "lucide-react";
 import { useComputerGap } from "@/lib/computer-providers.ts";
 import { useDesktopInUse } from "@/lib/desktop.ts";
-import { FLOATING_ON_PHONE, IconButton } from "@/ui/icon-button.tsx";
+import { IconButton } from "@/ui/icon-button.tsx";
 import { LiveDot } from "@/ui/live-dot.tsx";
 
 /**
@@ -49,12 +48,9 @@ export function ChatComputer({
 	return (
 		<IconButton
 			label="Computer"
-			variant="bar"
+			shape="square"
 			onClick={onOpen}
-			className={cn(
-				"text-muted-foreground hover:text-foreground md:@2xl/chat-header:flex md:@2xl/chat-header:w-auto md:@2xl/chat-header:gap-1.5 md:@2xl/chat-header:px-2.5",
-				FLOATING_ON_PHONE,
-			)}
+			className="md:@2xl/chat-header:w-auto md:@2xl/chat-header:px-2.5"
 		>
 			<Monitor size={16} strokeWidth={1.75} />
 			<span className="hidden font-medium text-xs md:@2xl/chat-header:inline">Computer</span>

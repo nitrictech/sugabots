@@ -354,8 +354,8 @@ function Instructions({
 				<h4 className="m-0 flex-1 font-normal text-xs text-muted-foreground">Instructions</h4>
 				{onEdit && (
 					<Button
-						variant="quiet"
-						size="text"
+						variant="ghost"
+						size="xs"
 						aria-label="Edit instructions"
 						onClick={onEdit}
 						className="gap-0.5 text-muted-foreground"

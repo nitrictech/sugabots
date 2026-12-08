@@ -371,8 +371,8 @@ function CallLine({
 						</p>
 					)}
 					<Button
-						variant="quiet"
-						size="text"
+						variant="ghost"
+						size="xs"
 						aria-expanded={inputShown}
 						onClick={() => setInputShown(!inputShown)}
 						className="self-start"

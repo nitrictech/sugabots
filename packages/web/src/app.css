@@ -253,6 +253,9 @@
 	--color-primary-hover: var(--primary-hover);
 	--color-primary-tint-border: var(--primary-tint-border);
 	--color-input: var(--input);
+	--color-secondary: var(--chip);
+	--color-secondary-foreground: var(--foreground);
+	--color-muted: var(--hover);
 	--color-ring: var(--ring);
 	--color-meter: var(--meter);
 	--color-rail-count: var(--rail-count);

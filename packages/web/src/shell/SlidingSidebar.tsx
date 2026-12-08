@@ -71,7 +71,7 @@ export function SlidingSidebar({
 				<div className="absolute top-0 left-4 z-40 flex h-14 items-center gap-1 border-transparent border-b max-md:hidden">
 					<IconButton
 						label={hiding.hidden ? "Show sidebar" : "Hide sidebar"}
-						variant="bar"
+						shape="square"
 						// Its tooltip falls over the rail's Search, just below.
 						tooltipHoverable={false}
 						onMouseEnter={peek.enter}
@@ -86,7 +86,7 @@ export function SlidingSidebar({
 						<PanelLeft size={16} strokeWidth={1.75} />
 					</IconButton>
 					{hiding.hidden && (
-						<SearchButton variant="bar" className="text-muted-foreground hover:text-foreground">
+						<SearchButton className="text-muted-foreground hover:text-foreground">
 							<Search size={16} strokeWidth={1.75} />
 						</SearchButton>
 					)}

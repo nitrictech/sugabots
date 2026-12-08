@@ -365,7 +365,7 @@ function ReferralLinkSettings() {
 					</span>
 					<Button
 						variant="ghost"
-						size="bare"
+						size="xs"
 						disabled={reset.isPending}
 						onClick={() => reset.mutate()}
 						className="rounded-md px-1 py-0.5 text-xs"

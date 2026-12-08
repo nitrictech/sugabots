@@ -24,7 +24,7 @@ import { isCommandShortcut } from "@/lib/shortcuts.ts";
 import { useWorkspacePermissions } from "@/lib/workspace.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { Stage } from "@/shell/Stage.tsx";
-import { Button, buttonStyles } from "@/ui/button.tsx";
+import { Button, buttonVariants } from "@/ui/button.tsx";
 import { CloseButton } from "@/ui/close-button.tsx";
 import { EmptyState } from "@/ui/empty-state.tsx";
 import { IconTile } from "@/ui/icon-tile.tsx";
@@ -71,7 +71,7 @@ export function DesktopStage({
 							<span className="mt-5 flex justify-center">
 								<Link
 									{...settingsSectionLink("computers")}
-									className={buttonStyles({ size: "sm" })}
+									className={buttonVariants({ size: "sm" })}
 								>
 									Set up computers
 								</Link>

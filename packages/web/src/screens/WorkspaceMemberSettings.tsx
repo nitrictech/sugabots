@@ -251,7 +251,6 @@ function Invitations({
 								</Button>
 								<IconButton
 									label={`Revoke the invitation for ${invitation.email}`}
-									variant="quiet"
 									disabled={cancel.isPending}
 									onClick={() => cancel.mutate(invitation.id)}
 								>

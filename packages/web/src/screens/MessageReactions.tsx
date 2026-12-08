@@ -113,7 +113,7 @@ export function AddReactionButton({
 		<EmojiPickerPopover
 			label="Add reaction"
 			trigger={
-				<IconButton label="Add reaction" side="top" variant="toolbar">
+				<IconButton label="Add reaction" shape="square" side="top">
 					<SmilePlus aria-hidden />
 				</IconButton>
 			}

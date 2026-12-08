@@ -276,11 +276,9 @@ export function SearchRow() {
  * Show sidebar, or in a phone's page header. Nothing outside `SearchDialogProvider`.
  */
 export function SearchButton({
-	variant,
 	className,
 	children,
 }: {
-	variant?: "bar";
 	className?: string;
 	/** The icon. */
 	children: ReactNode;
@@ -290,7 +288,6 @@ export function SearchButton({
 	return (
 		<IconButton
 			label="Search"
-			variant={variant}
 			// Beside Show sidebar, its tooltip falls over the rail's Search, just below.
 			tooltipHoverable={false}
 			className={className}
@@ -542,7 +539,7 @@ function SearchPanel({
 					{failed && (
 						<div className="flex items-baseline gap-2 px-2.5 py-2">
 							<Alert>{failureMessage(search.error)}</Alert>
-							<Button variant="link" size="text" onClick={retrySearch}>
+							<Button variant="link" size="xs" onClick={retrySearch}>
 								Try again
 							</Button>
 						</div>

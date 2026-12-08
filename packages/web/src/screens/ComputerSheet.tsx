@@ -9,7 +9,7 @@ import { failureMessage } from "@/lib/failure.ts";
 import { settingsSectionLink } from "@/lib/links.ts";
 import { useWorkspacePermissions } from "@/lib/workspace.ts";
 import { Alert } from "@/ui/alert.tsx";
-import { Button, buttonStyles } from "@/ui/button.tsx";
+import { Button, buttonVariants } from "@/ui/button.tsx";
 import { DialogContent, DialogTitle, SheetHandle } from "@/ui/dialog.tsx";
 import { EmptyState } from "@/ui/empty-state.tsx";
 import { DesktopScreen } from "./DesktopViewer.tsx";
@@ -106,7 +106,7 @@ export function ComputerSheet({
 								{...settingsSectionLink("computers")}
 								// Settings open over the chat, which keeps this sheet open unless it closes too.
 								onClick={onDismiss}
-								className={cn(buttonStyles(), "h-11 w-full")}
+								className={cn(buttonVariants(), "h-11 w-full")}
 							>
 								Set up computers
 							</Link>

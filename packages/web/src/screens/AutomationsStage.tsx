@@ -97,7 +97,7 @@ export function AutomationsStage({
 				bot.permissions.resources.manageAutomations && (
 					<IconButton
 						label="New automation"
-						variant="bar"
+						shape="square"
 						onClick={() => onViewChange({ kind: "new" })}
 					>
 						<Plus size={16} strokeWidth={1.75} />

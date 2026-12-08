@@ -3,7 +3,7 @@ import { ChevronLeft, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { usePanelKeys } from "@/lib/panel-keys.ts";
 import { BackButton, useLeave } from "@/ui/back-button.tsx";
-import { FLOATING_ON_PHONE, IconButton } from "@/ui/icon-button.tsx";
+import { IconButton } from "@/ui/icon-button.tsx";
 import { StageFullScreen } from "./stage-full-screen.ts";
 
 /**
@@ -31,9 +31,9 @@ export function StageBack({ parent }: { parent: StageParent }) {
 	return (
 		<IconButton
 			label={`Back to ${parent.name}`}
-			variant="bar"
+			shape="square"
 			onClick={parent.onBack}
-			className={cn("-ml-1.5 text-muted-foreground hover:text-foreground", FLOATING_ON_PHONE)}
+			className="-ml-1.5"
 		>
 			<ChevronLeft size={18} strokeWidth={2} />
 		</IconButton>
@@ -46,7 +46,7 @@ export function StageBack({ parent }: { parent: StageParent }) {
  */
 export function StageClose({ onClose }: { onClose: () => void }) {
 	return (
-		<IconButton label="Close" variant="bar" onClick={onClose} className="max-md:hidden">
+		<IconButton label="Close" shape="square" onClick={onClose} className="max-md:hidden">
 			<X size={16} strokeWidth={1.75} />
 		</IconButton>
 	);

@@ -37,7 +37,7 @@ export function SidePanel({
 	headerless?: boolean;
 	/** Cards floating beside the chat rather than a column, from a tablet up. */
 	floating?: boolean;
-	/** Buttons for what the side panel shows, beside its Close; each an `IconButton` with `variant="bar"`. */
+	/** Buttons for what the side panel shows, beside its Close; each an `IconButton` with `shape="square"`. */
 	actions?: ReactNode;
 	className?: string;
 	children: ReactNode;
@@ -194,8 +194,8 @@ export function Expandable<Item>({
 export function ShowMore({ open, onToggle }: { open: boolean; onToggle: () => void }) {
 	return (
 		<Button
-			variant="quiet"
-			size="text"
+			variant="ghost"
+			size="xs"
 			aria-expanded={open}
 			onClick={onToggle}
 			className="self-start rounded-sm"

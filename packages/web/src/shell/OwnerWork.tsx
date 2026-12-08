@@ -233,8 +233,8 @@ function WorkSection<Entry>({
 					<SectionLabel
 						render={
 							<Button
-								variant="quiet"
-								size="text"
+								variant="ghost"
+								size="xs"
 								aria-expanded={open}
 								onClick={() => setOpen(!open)}
 							/>
@@ -264,8 +264,8 @@ function WorkSection<Entry>({
 					{!searching && entries.length > ENTRIES_SHOWN && (
 						<li>
 							<Button
-								variant="quiet"
-								size="text"
+								variant="ghost"
+								size="xs"
 								aria-expanded={allShown}
 								onClick={() => setAllShown(!allShown)}
 								className="mt-1 px-2"
