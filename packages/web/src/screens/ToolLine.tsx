@@ -309,7 +309,7 @@ function CallMark({ call, connector }: { call: ToolCallPart; connector?: MarkedC
 /** One of the product's own tools, by what it does. */
 function BuiltInToolIcon({ call }: { call: ToolCallPart }) {
 	const Icon = stepIcon(call);
-	return <Icon className="size-4" />;
+	return <Icon />;
 }
 
 /** One call: its mark, what it did to what, and how it went; opened, what came back. */

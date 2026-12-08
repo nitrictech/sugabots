@@ -308,6 +308,17 @@ for a single value they all follow, use its `createSharedStoredValue`.
 The theme script in `packages/web/index.html` reads storage itself, as it runs
 before the app's modules load.
 
+### Icons
+
+Icons come from `@nitric/suga-icons`, which draws them for 16px with 1px
+strokes. Show an icon at the size it's drawn for: 16px, or its 12px or 20px
+drawing (`X12`, `Plus20`) where the set has one, rather than scaling it with a
+class.
+
+The shadcn CLI writes `lucide-react` imports into the components it adds, as
+`components.json` can't name this set. Swap them for the same icons from
+`@nitric/suga-icons`.
+
 ### Run Storybook
 
 Install the test browser once:
