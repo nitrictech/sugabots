@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { Option, Schema } from "effect";
 import { app, safeStorage } from "electron";
 import { McpSignIn } from "./mcp-sign-in.ts";
+import { TrustedFolder } from "./trusted-folders.ts";
 
 /**
  * Names one member of one server, as whom this machine is a linked computer:
@@ -39,8 +40,8 @@ const StoredMember = Schema.Struct({
 	/** The member removed this machine from their linked computers, so the app doesn't link it until they ask. */
 	linkRemoved: Schema.optional(Schema.Boolean),
 	mcpServers: Schema.Array(StoredLocalMcpServer),
-	/** The folders the member trusts the app's own tools to work in, by real path. */
-	trustedFolders: Schema.optional(Schema.Array(Schema.String)),
+	/** The folders the member trusts the app's own tools to work in. */
+	trustedFolders: Schema.optional(Schema.Array(TrustedFolder)),
 });
 type StoredMember = typeof StoredMember.Type;
 
@@ -103,11 +104,11 @@ export class LinkedComputerSettings {
 		});
 	}
 
-	trustedFolders(key: MemberKey): readonly string[] {
+	trustedFolders(key: MemberKey): readonly TrustedFolder[] {
 		return this.#stored[key]?.trustedFolders ?? [];
 	}
 
-	setTrustedFolders(key: MemberKey, trustedFolders: readonly string[]): Promise<void> {
+	setTrustedFolders(key: MemberKey, trustedFolders: readonly TrustedFolder[]): Promise<void> {
 		this.#stored = { ...this.#stored, [key]: { ...this.#member(key), trustedFolders } };
 		return this.#write();
 	}

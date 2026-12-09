@@ -1,7 +1,9 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { accessSync, constants, realpathSync } from "node:fs";
+import { accessSync, constants, realpathSync, statSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
 import { homedir, tmpdir, userInfo } from "node:os";
-import { delimiter, dirname, isAbsolute, join, relative, sep } from "node:path";
+import { delimiter, dirname, isAbsolute, join, parse } from "node:path";
+import { isInside } from "./trusted-folders.ts";
 
 /** The most of each of a command's stdout and stderr kept; the rest is counted and dropped. */
 export const MAX_OUTPUT_BYTES = 256 * 1024;
@@ -36,11 +38,19 @@ export interface CommandResult {
 	readonly stderr: CapturedOutput;
 }
 
+/** How to start one command, and what to tidy up after it. */
+interface PreparedCommand {
+	readonly file: string;
+	readonly args: readonly string[];
+	readonly env: NodeJS.ProcessEnv;
+	readonly cleanUp: () => Promise<void>;
+}
+
 const MISSING_BUBBLEWRAP =
 	"Commands are off on this computer until bubblewrap is installed. Install the bubblewrap package, which provides `bwrap`, then try again.";
 
-/** Where an app started from a desktop menu may find programs its PATH leaves out. */
-const FALLBACK_PROGRAM_FOLDERS = ["/usr/bin", "/bin", "/run/current-system/sw/bin"];
+/** Where the system keeps `bwrap`, which a command can't write to; looked in before PATH. */
+const SYSTEM_PROGRAM_FOLDERS = ["/usr/bin", "/bin", "/run/current-system/sw/bin"];
 
 /** The system, read-only inside bubblewrap: what any program needs to run, on NixOS and on other distributions. */
 const SYSTEM_PATHS = [
@@ -63,22 +73,52 @@ const SYSTEM_PATHS = [
 /** Read-only inside bubblewrap, under the otherwise hidden home directory: who the member is to git. */
 const HOME_READ_ONLY = [".gitconfig", ".config/git"];
 
-/** The writable folders outside the trusted ones that the Seatbelt profile allows, for temporary files and terminals. */
-const MACOS_WRITABLE_SUBPATHS = ["/private/tmp", "/private/var/folders", "/dev/fd"];
+/** Where a command inside bubblewrap keeps temporary files: its own /tmp. */
+const BUBBLEWRAP_TEMPORARY_FOLDER = "/tmp";
+
+/** The writable places outside the trusted folders and the command's own temporary folder that the Seatbelt profile allows. */
+const MACOS_WRITABLE_SUBPATHS = ["/private/tmp", "/dev/fd"];
+const MACOS_WRITABLE_FILES = ["/dev/null", "/dev/zero", "/dev/dtracehelper", "/dev/tty"];
 /** macOS's program that runs another confined by a Seatbelt profile. */
 const SEATBELT_PROGRAM = "/usr/bin/sandbox-exec";
-const MACOS_WRITABLE_FILES = ["/dev/null", "/dev/zero", "/dev/dtracehelper", "/dev/tty"];
 
-/** How this machine confines commands now; asked each time, so installing bubblewrap takes effect without a restart. */
-export function currentConfinement(): Confinement {
+/** The environment a command gets, beside HOME and TMPDIR, which the app sets: nothing that could carry a secret or a socket. */
+const PASSED_ENVIRONMENT = ["PATH", "USER", "LOGNAME", "SHELL", "LANG", "TERM"];
+/** Windows needs a few more to start programs at all. */
+const PASSED_WINDOWS_ENVIRONMENT = [
+	"PATH",
+	"PATHEXT",
+	"SYSTEMROOT",
+	"SYSTEMDRIVE",
+	"WINDIR",
+	"COMSPEC",
+	"USERNAME",
+	"USERPROFILE",
+	"HOMEDRIVE",
+	"HOMEPATH",
+	"TEMP",
+	"TMP",
+];
+
+/** The `bwrap` found last, by its real path, kept while it stays outside every trusted folder. */
+let foundBubblewrap: string | undefined;
+
+/**
+ * How this machine confines commands now. Bubblewrap is looked for again
+ * whenever the one found before is missing or now inside `trustedFolders`,
+ * so installing it takes effect without a restart.
+ */
+export function currentConfinement(trustedFolders: readonly string[] = []): Confinement {
 	if (process.platform === "darwin") return { kind: "seatbelt" };
 	if (process.platform === "win32") return { kind: "unconfined" };
 	if (process.platform !== "linux") {
 		return { kind: "unavailable", reason: `Commands aren't supported on ${process.platform}.` };
 	}
-	const bwrap = findProgram("bwrap");
-	return bwrap
-		? { kind: "bubblewrap", bwrap }
+	if (!foundBubblewrap || !isUsableBubblewrap(foundBubblewrap, trustedFolders)) {
+		foundBubblewrap = findBubblewrap(trustedFolders);
+	}
+	return foundBubblewrap
+		? { kind: "bubblewrap", bwrap: foundBubblewrap }
 		: { kind: "unavailable", reason: MISSING_BUBBLEWRAP };
 }
 
@@ -95,11 +135,23 @@ export async function runConfinedCommand(options: {
 	readonly timeoutMs: number;
 	readonly signal: AbortSignal;
 }): Promise<CommandResult | { readonly refused: string }> {
-	const confinement = currentConfinement();
+	const confinement = currentConfinement(options.trustedFolders);
 	if (confinement.kind === "unavailable") return { refused: confinement.reason };
-	const { file, args } = confinedProgram(confinement, options);
+	const prepared = await prepareCommand(confinement, options);
+	try {
+		return await runPrepared(prepared, options);
+	} finally {
+		await prepared.cleanUp();
+	}
+}
+
+function runPrepared(
+	{ file, args, env }: PreparedCommand,
+	options: { readonly folder: string; readonly timeoutMs: number; readonly signal: AbortSignal },
+): Promise<CommandResult> {
 	const child = spawn(file, args, {
 		cwd: options.folder,
+		env,
 		// Its own process group, so the whole tree can be killed at once.
 		detached: process.platform !== "win32",
 		stdio: ["ignore", "pipe", "pipe"],
@@ -138,40 +190,52 @@ export async function runConfinedCommand(options: {
 	});
 }
 
-/** The program and arguments that run `command` in the member's shell under `confinement`. */
-function confinedProgram(
+/** The program, arguments and environment that run `command` in the member's shell under `confinement`. */
+async function prepareCommand(
 	confinement: Exclude<Confinement, { kind: "unavailable" }>,
 	{
 		command,
 		folder,
 		trustedFolders,
 	}: { command: string; folder: string; trustedFolders: readonly string[] },
-): { file: string; args: string[] } {
+): Promise<PreparedCommand> {
+	const nothingToCleanUp = async () => {};
 	if (confinement.kind === "unconfined") {
-		const shell = process.env.ComSpec ?? "cmd.exe";
-		return { file: shell, args: ["/d", "/s", "/c", `"${command}"`] };
+		return {
+			file: process.env.ComSpec ?? "cmd.exe",
+			args: ["/d", "/s", "/c", `"${command}"`],
+			env: passedEnvironment(PASSED_WINDOWS_ENVIRONMENT),
+			cleanUp: nothingToCleanUp,
+		};
 	}
 	const shell = memberShell();
 	if (confinement.kind === "seatbelt") {
-		// A login shell, since an app opened from the Finder starts with a PATH that leaves out Homebrew and the like.
+		// Its own temporary folder, rather than the member's, which holds every app's temporary files.
+		const temporary = await mkdtemp(join(realTemporaryFolder(), "sugabots-command-"));
 		return {
 			file: SEATBELT_PROGRAM,
-			args: [...seatbeltArgs(trustedFolders), shell, "-lc", command],
+			// A login shell, since an app opened from the Finder starts with a PATH that leaves out Homebrew and the like.
+			args: [...seatbeltArgs(trustedFolders, temporary), shell, "-lc", command],
+			env: commandEnvironment(homedir(), temporary),
+			cleanUp: () => rm(temporary, { recursive: true, force: true }),
 		};
 	}
-	// Not a login shell: the home directory it would read its profile from is hidden, and the app's PATH is the member's.
+	// Not a login shell: the home directory it would read its profile from is hidden, and PATH is the member's.
 	return {
 		file: confinement.bwrap,
 		args: [...bubblewrapArgs(trustedFolders, folder, shell), shell, "-c", command],
+		env: commandEnvironment(homedir(), BUBBLEWRAP_TEMPORARY_FOLDER),
+		cleanUp: nothingToCleanUp,
 	};
 }
 
 /**
  * Bubblewrap's arguments: the system read-only, the trusted folders
- * read-write, an empty home directory apart from git's settings and the
- * folders on PATH under it, a private /tmp, and processes, IPC and a session
- * of its own, so a command can't type into the terminal that started the app.
- * The network is shared.
+ * read-write, an empty home directory apart from git's settings, the folders
+ * on PATH under it and the shell's own folder, a private /tmp, and processes,
+ * IPC and a session of its own, so a command can't type into the terminal
+ * that started the app. The network is shared. The root is never bound, so
+ * nothing outside these is there at all.
  */
 function bubblewrapArgs(
 	trustedFolders: readonly string[],
@@ -182,8 +246,9 @@ function bubblewrapArgs(
 	const homeReadOnly = [
 		...HOME_READ_ONLY.map((path) => join(home, path)),
 		...pathFoldersUnder(home),
-		...installRoot(shell),
-	];
+		...shellFolder(shell),
+	].filter((path) => !isRoot(path));
+	const emptyHome = isRoot(home) ? [] : ["--tmpfs", home];
 	return [
 		"--die-with-parent",
 		"--new-session",
@@ -196,10 +261,9 @@ function bubblewrapArgs(
 		"--dev",
 		"/dev",
 		"--tmpfs",
-		"/tmp",
+		BUBBLEWRAP_TEMPORARY_FOLDER,
 		...SYSTEM_PATHS.flatMap((path) => ["--ro-bind-try", path, path]),
-		"--tmpfs",
-		home,
+		...emptyHome,
 		...homeReadOnly.flatMap((path) => ["--ro-bind-try", path, path]),
 		...trustedFolders.flatMap((path) => ["--bind", path, path]),
 		"--chdir",
@@ -208,9 +272,9 @@ function bubblewrapArgs(
 	];
 }
 
-/** The Seatbelt program's arguments: everything may be read, and only the trusted folders, temporary folders and terminals written. */
-function seatbeltArgs(trustedFolders: readonly string[]): string[] {
-	const writable = [...MACOS_WRITABLE_SUBPATHS, realTemporaryFolder(), ...trustedFolders];
+/** The Seatbelt program's arguments: everything may be read, and only the trusted folders, the command's temporary folder, /tmp and terminals written. */
+function seatbeltArgs(trustedFolders: readonly string[], temporary: string): string[] {
+	const writable = [...MACOS_WRITABLE_SUBPATHS, temporary, ...trustedFolders];
 	// Paths go in as parameters, so none needs quoting inside the profile.
 	const parameters = writable.flatMap((path, index) => ["-D", `WRITABLE_${index}=${path}`]);
 	const subpaths = writable.map((_path, index) => `(subpath (param "WRITABLE_${index}"))`);
@@ -224,23 +288,36 @@ function seatbeltArgs(trustedFolders: readonly string[]): string[] {
 	return ["-p", profile, ...parameters];
 }
 
+/** The app's environment cut down to {@link PASSED_ENVIRONMENT} and the locale, with the command's own HOME and TMPDIR. */
+function commandEnvironment(home: string, temporary: string): NodeJS.ProcessEnv {
+	return { ...passedEnvironment(PASSED_ENVIRONMENT), HOME: home, TMPDIR: temporary };
+}
+
+/** The app's variables named in `names`, compared without case as Windows does, and the locale's `LC_*`. */
+function passedEnvironment(names: readonly string[]): NodeJS.ProcessEnv {
+	const passed = new Set(names.map((name) => name.toUpperCase()));
+	return Object.fromEntries(
+		Object.entries(process.env).filter(
+			([name, value]) =>
+				value !== undefined && (passed.has(name.toUpperCase()) || name.startsWith("LC_")),
+		),
+	);
+}
+
 function memberShell(): string {
 	return process.env.SHELL || userInfo().shell || "/bin/sh";
 }
 
-/** The folders on PATH under `home`, such as `~/.local/bin` or `~/.nix-profile/bin`. */
+/** The absolute folders on PATH under `home`, such as `~/.local/bin` or `~/.nix-profile/bin`. */
 function pathFoldersUnder(home: string): string[] {
-	return (process.env.PATH ?? "").split(delimiter).filter((folder) => {
-		const fromHome = relative(home, folder);
-		const outside = fromHome === ".." || fromHome.startsWith(`..${sep}`) || isAbsolute(fromHome);
-		return folder !== "" && fromHome !== "" && !outside;
-	});
+	return pathFolders().filter((folder) => folder !== home && isInside(home, folder));
 }
 
-/** The folder a program installed outside the system lives in, two levels up from where its links lead. */
-function installRoot(program: string): string[] {
+/** The folder the shell's program is in, when it isn't already inside a mounted system path. */
+function shellFolder(shell: string): string[] {
 	try {
-		return [dirname(dirname(realpathSync(program)))];
+		const folder = dirname(realpathSync(shell));
+		return SYSTEM_PATHS.some((system) => isInside(system, folder)) ? [] : [folder];
 	} catch {
 		return [];
 	}
@@ -254,17 +331,45 @@ function realTemporaryFolder(): string {
 	}
 }
 
-function findProgram(name: string): string | undefined {
-	const folders = [...(process.env.PATH ?? "").split(delimiter), ...FALLBACK_PROGRAM_FOLDERS];
-	for (const folder of folders) {
-		if (!folder) continue;
-		const candidate = join(folder, name);
+/**
+ * `bwrap` by its real path, from the system's folders first, then from PATH's
+ * absolute folders: never one inside a trusted folder, where a command could
+ * have put a program that runs everything unconfined.
+ */
+function findBubblewrap(trustedFolders: readonly string[]): string | undefined {
+	for (const folder of [...SYSTEM_PROGRAM_FOLDERS, ...pathFolders()]) {
 		try {
-			accessSync(candidate, constants.X_OK);
-			return candidate;
+			const program = realpathSync(join(folder, "bwrap"));
+			if (isUsableBubblewrap(program, trustedFolders, folder)) return program;
 		} catch {}
 	}
 	return undefined;
+}
+
+function isUsableBubblewrap(
+	program: string,
+	trustedFolders: readonly string[],
+	foundIn = dirname(program),
+): boolean {
+	try {
+		accessSync(program, constants.X_OK);
+		if (!statSync(program).isFile()) return false;
+		const realFolder = realpathSync(foundIn);
+		return !trustedFolders.some(
+			(trusted) => isInside(trusted, program) || isInside(trusted, realFolder),
+		);
+	} catch {
+		return false;
+	}
+}
+
+/** PATH's folders that are absolute; a relative one names a different folder in each working folder. */
+function pathFolders(): string[] {
+	return (process.env.PATH ?? "").split(delimiter).filter((folder) => isAbsolute(folder));
+}
+
+function isRoot(path: string): boolean {
+	return parse(path).root === path;
 }
 
 /** Keeps the first {@link MAX_OUTPUT_BYTES} of `stream` and counts the rest, reading it all so the program never blocks on a full pipe. */

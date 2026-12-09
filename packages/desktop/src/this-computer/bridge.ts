@@ -12,7 +12,7 @@ export interface ThisComputerBridge {
 	/** Links this machine again for a member who removed it from their linked computers, or whose server refused it. */
 	linkAgain(memberKey: string): Promise<void>;
 	/** Asks the member for a folder to trust, with the system's folder picker. */
-	addTrustedFolder(memberKey: string): Promise<void>;
+	addTrustedFolder(memberKey: string): Promise<TrustFolderResult>;
 	removeTrustedFolder(memberKey: string, folder: string): Promise<void>;
 }
 
@@ -37,8 +37,18 @@ export interface SignedInAccount {
 	readonly link: LinkState;
 	readonly mcpServers: readonly LocalMcpServerSummary[];
 	/** The folders the member trusts the app's own tools to work in, by real path. */
-	readonly trustedFolders: readonly string[];
+	readonly trustedFolders: readonly TrustedFolderState[];
 }
+
+/** A trusted folder, and whether it was moved or replaced since the member trusted it, which stops the tools using it. */
+export interface TrustedFolderState {
+	readonly path: string;
+	readonly changed: boolean;
+}
+
+export type TrustFolderResult =
+	| { readonly ok: true }
+	| { readonly ok: false; readonly message: string };
 
 /**
  * `removed` when the member removed this machine from their linked computers,

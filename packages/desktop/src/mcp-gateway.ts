@@ -9,6 +9,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { callFolderTool, FOLDER_TOOLS_HANDLE, folderTools } from "./folder-tools.ts";
 import type { LocalMcpServers, LocalMcpServerTools } from "./local-mcp-servers.ts";
+import type { TrustedFolder } from "./trusted-folders.ts";
 
 /** The only path the app's own MCP server answers at. */
 const GATEWAY_PATH = "/mcp";
@@ -33,7 +34,7 @@ const HTTP_METHOD_NOT_ALLOWED = 405;
  */
 export async function serveMcpGateway(
 	servers: LocalMcpServers,
-	trustedFolders: readonly string[],
+	trustedFolders: readonly TrustedFolder[],
 	request: Request,
 	version: string,
 ): Promise<Response> {

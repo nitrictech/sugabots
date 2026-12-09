@@ -1,4 +1,3 @@
-import { realpath } from "node:fs/promises";
 import { app } from "electron";
 import { savedServerSession } from "./app-window.ts";
 import { currentConfinement } from "./confined-commands.ts";
@@ -18,7 +17,10 @@ import type {
 	LinkState,
 	SignedInAccount,
 	ThisComputerState,
+	TrustedFolderState,
+	TrustFolderResult,
 } from "./this-computer/bridge.ts";
+import { folderToTrust, verifyTrustedFolders } from "./trusted-folders.ts";
 
 /** What the linked computers leave to the rest of the app. */
 export interface LinkedComputersEvents {
@@ -153,21 +155,28 @@ export class LinkedComputers {
 		return { accounts: await Promise.all(accounts), commands: commandsSummary() };
 	}
 
-	/** Trusts `folder`, by its real path, for the member's tools; a folder already trusted is left as it is. */
-	async addTrustedFolder(key: MemberKey, folder: string): Promise<void> {
-		const real = await realpath(folder);
-		const trusted = this.#settings.trustedFolders(key);
-		if (trusted.includes(real)) return;
-		await this.#settings.setTrustedFolders(key, [...trusted, real]);
+	/**
+	 * Trusts `folder` for the member's tools, as the folder at its real path now.
+	 * Trusting a folder at a path already trusted trusts whatever is there now,
+	 * as the member must after it was moved or replaced.
+	 */
+	async addTrustedFolder(key: MemberKey, folder: string): Promise<TrustFolderResult> {
+		const trusting = await folderToTrust(folder);
+		if (!trusting.ok) return trusting;
+		const others = this.#settings
+			.trustedFolders(key)
+			.filter((each) => each.path !== trusting.folder.path);
+		await this.#settings.setTrustedFolders(key, [...others, trusting.folder]);
 		this.#events.changed();
+		return { ok: true };
 	}
 
-	async removeTrustedFolder(key: MemberKey, folder: string): Promise<void> {
+	async removeTrustedFolder(key: MemberKey, path: string): Promise<void> {
 		const trusted = this.#settings.trustedFolders(key);
-		if (!trusted.includes(folder)) return;
+		if (!trusted.some((folder) => folder.path === path)) return;
 		await this.#settings.setTrustedFolders(
 			key,
-			trusted.filter((each) => each !== folder),
+			trusted.filter((folder) => folder.path !== path),
 		);
 		this.#events.changed();
 	}
@@ -183,8 +192,14 @@ export class LinkedComputers {
 			label: serverLabel(saved, server),
 			link: this.#linkStatus(key),
 			mcpServers: (await this.localServers(key)).list(),
-			trustedFolders: this.#settings.trustedFolders(key),
+			trustedFolders: await this.#trustedFolderStates(key),
 		};
+	}
+
+	async #trustedFolderStates(key: MemberKey): Promise<TrustedFolderState[]> {
+		const trusted = this.#settings.trustedFolders(key);
+		const { changed } = await verifyTrustedFolders(trusted);
+		return trusted.map(({ path }) => ({ path, changed: changed.includes(path) }));
 	}
 
 	#linkStatus(key: MemberKey): LinkState {

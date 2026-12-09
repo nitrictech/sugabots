@@ -1,5 +1,18 @@
-import { lstat, mkdir, open, readdir, realpath, stat, writeFile } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
+import { randomUUID } from "node:crypto";
+import { constants } from "node:fs";
+import {
+	chmod,
+	lstat,
+	mkdir,
+	open,
+	readdir,
+	realpath,
+	rename,
+	rm,
+	stat,
+	writeFile,
+} from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, parse } from "node:path";
 import {
 	type CallToolResult,
 	ErrorCode,
@@ -14,6 +27,13 @@ import {
 	MAX_OUTPUT_BYTES,
 	runConfinedCommand,
 } from "./confined-commands.ts";
+import {
+	isInside,
+	isRemotePath,
+	type TrustedFolder,
+	type VerifiedFolders,
+	verifyTrustedFolders,
+} from "./trusted-folders.ts";
 
 /** The handle the app's own tools are listed under, which no local MCP server may take. */
 export const FOLDER_TOOLS_HANDLE = "files";
@@ -26,6 +46,19 @@ const DEFAULT_READ_BYTES = 256 * 1024;
 const MAX_READ_BYTES = 1024 * 1024;
 
 const MAX_LISTED_ENTRIES = 1000;
+
+/**
+ * How a file is opened for reading: never through a symlink, since its path
+ * was already followed to the real file, and without waiting on a FIFO or
+ * device that appeared there since. Windows has neither flag.
+ */
+const READ_FLAGS =
+	process.platform === "win32"
+		? constants.O_RDONLY
+		: constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+
+/** What separates a path's names: either slash on Windows, only `/` elsewhere, where `\` may be part of a name. */
+const NAME_SEPARATORS = process.platform === "win32" ? /[\\/]+/ : /\/+/;
 
 const RunCommandInput = Schema.Struct({
 	folder: Schema.String,
@@ -45,9 +78,9 @@ type Resolved =
 	| { readonly ok: false; readonly message: string };
 
 /** The app's own tools for working in `trustedFolders`, named without their handle; none without a trusted folder. */
-export function folderTools(trustedFolders: readonly string[]): Tool[] {
+export function folderTools(trustedFolders: readonly TrustedFolder[]): Tool[] {
 	if (trustedFolders.length === 0) return [];
-	const folders = `Trusted folders on this computer: ${trustedFolders.join(", ")}.`;
+	const folders = `Trusted folders on this computer: ${trustedFolders.map(({ path }) => path).join(", ")}.`;
 	const path = { type: "string", description: "An absolute path inside a trusted folder." };
 	return [
 		{
@@ -106,18 +139,21 @@ export function folderTools(trustedFolders: readonly string[]): Tool[] {
 }
 
 /**
- * Calls the app's tool `toolName`. Every path is followed through its
- * symlinks first and refused unless it lies inside one of `trustedFolders`.
+ * Calls the app's tool `toolName`. The trusted folders are checked to be the
+ * folders the member trusted, and every path is followed through its symlinks
+ * and refused unless it lies inside one of those that are.
  */
 export async function callFolderTool(
-	trustedFolders: readonly string[],
+	trustedFolders: readonly TrustedFolder[],
 	toolName: string,
 	args: Record<string, unknown> | undefined,
 	signal: AbortSignal,
 ): Promise<CallToolResult> {
 	const call = toolCall(toolName, args, signal);
 	try {
-		return await call(trustedFolders);
+		const folders = await verifyTrustedFolders(trustedFolders);
+		if (folders.roots.length === 0) return toolError(changedFoldersNote(folders));
+		return await call(folders);
 	} catch (error) {
 		// Such as a file the member can't read: the bot is told, as it would be by a server's tool.
 		return toolError(error instanceof Error ? error.message : String(error));
@@ -129,23 +165,23 @@ function toolCall(
 	toolName: string,
 	args: Record<string, unknown> | undefined,
 	signal: AbortSignal,
-): (trustedFolders: readonly string[]) => Promise<CallToolResult> {
+): (folders: VerifiedFolders) => Promise<CallToolResult> {
 	switch (toolName) {
 		case "run_command": {
 			const input = decodeInput(RunCommandInput, args);
-			return (trustedFolders) => runCommand(trustedFolders, input, signal);
+			return (folders) => runCommand(folders, input, signal);
 		}
 		case "read_file": {
 			const input = decodeInput(ReadFileInput, args);
-			return (trustedFolders) => readFile(trustedFolders, input);
+			return (folders) => readFile(folders, input);
 		}
 		case "write_file": {
 			const input = decodeInput(WriteFileInput, args);
-			return (trustedFolders) => writeTextFile(trustedFolders, input);
+			return (folders) => writeTextFile(folders, input);
 		}
 		case "list_folder": {
 			const input = decodeInput(ListFolderInput, args);
-			return (trustedFolders) => listFolder(trustedFolders, input);
+			return (folders) => listFolder(folders, input);
 		}
 		default:
 			throw new McpError(ErrorCode.InvalidParams, `No tool ${FOLDER_TOOLS_HANDLE}__${toolName}`);
@@ -168,11 +204,11 @@ function commandConfinement(): string {
 }
 
 async function runCommand(
-	trustedFolders: readonly string[],
+	folders: VerifiedFolders,
 	input: typeof RunCommandInput.Type,
 	signal: AbortSignal,
 ): Promise<CallToolResult> {
-	const folder = await resolveExisting(trustedFolders, input.folder);
+	const folder = await resolveExisting(folders, input.folder);
 	if (!folder.ok) return toolError(folder.message);
 	if (!(await stat(folder.path)).isDirectory()) return toolError(`${input.folder} isn't a folder.`);
 	const timeoutSeconds = Math.min(
@@ -182,7 +218,7 @@ async function runCommand(
 	const result = await runConfinedCommand({
 		command: input.command,
 		folder: folder.path,
-		trustedFolders: await realTrustedFolders(trustedFolders),
+		trustedFolders: folders.roots,
 		timeoutMs: timeoutSeconds * 1000,
 		signal,
 	});
@@ -218,40 +254,71 @@ function outputText({ text, totalBytes }: CapturedOutput): string {
 	return `${text}\n[Cut: the first ${MAX_OUTPUT_BYTES} of ${totalBytes} bytes.]`;
 }
 
+/**
+ * Reads the start of a regular file as UTF-8 text. The file opened must be
+ * the one checked, so a path swapped for a FIFO, a device or a symlink since
+ * is refused rather than read.
+ */
 async function readFile(
-	trustedFolders: readonly string[],
+	folders: VerifiedFolders,
 	input: typeof ReadFileInput.Type,
 ): Promise<CallToolResult> {
-	const file = await resolveExisting(trustedFolders, input.path);
+	const file = await resolveExisting(folders, input.path);
 	if (!file.ok) return toolError(file.message);
-	const { size } = await stat(file.path);
+	const checked = await lstat(file.path);
+	if (!checked.isFile()) return toolError(`${input.path} isn't a file.`);
 	const maxBytes = Math.min(
 		Math.max(Math.floor(input.maxBytes ?? DEFAULT_READ_BYTES), 1),
 		MAX_READ_BYTES,
 	);
-	const handle = await open(file.path, "r");
+	const handle = await open(file.path, READ_FLAGS);
 	try {
-		if (!(await handle.stat()).isFile()) return toolError(`${input.path} isn't a file.`);
-		const buffer = Buffer.alloc(Math.min(size, maxBytes));
+		const opened = await handle.stat();
+		if (!opened.isFile() || opened.dev !== checked.dev || opened.ino !== checked.ino) {
+			return toolError(`${input.path} changed while it was being read.`);
+		}
+		const buffer = Buffer.alloc(Math.min(opened.size, maxBytes));
 		const { bytesRead } = await handle.read(buffer, 0, buffer.byteLength, 0);
-		const bytes = buffer.subarray(0, bytesRead);
-		if (bytes.includes(0))
-			return toolError(`${input.path} looks binary (${size} bytes), so it isn't shown.`);
-		const cut = size > bytesRead ? `\n[Cut: the first ${bytesRead} of ${size} bytes.]` : "";
-		return { content: [{ type: "text", text: `${bytes.toString("utf8")}${cut}` }] };
+		const cut = opened.size > bytesRead;
+		let text: string;
+		try {
+			// Streaming when cut, so a character split by the cut isn't taken for bad UTF-8.
+			text = new TextDecoder("utf-8", { fatal: true }).decode(buffer.subarray(0, bytesRead), {
+				stream: cut,
+			});
+		} catch {
+			return toolError(`${input.path} isn't UTF-8 text (${opened.size} bytes), so it isn't shown.`);
+		}
+		const note = cut ? `\n[Cut: the first ${bytesRead} of ${opened.size} bytes.]` : "";
+		return { content: [{ type: "text", text: `${text}${note}` }] };
 	} finally {
 		await handle.close();
 	}
 }
 
+/**
+ * Writes to a new file beside the destination, then renames it over the
+ * destination, so a hard link the destination shares with a file outside the
+ * trusted folders is left pointing at the old contents.
+ */
 async function writeTextFile(
-	trustedFolders: readonly string[],
+	folders: VerifiedFolders,
 	input: typeof WriteFileInput.Type,
 ): Promise<CallToolResult> {
-	const file = await resolveForWrite(trustedFolders, input.path);
+	const file = await resolveForWrite(folders, input.path);
 	if (!file.ok) return toolError(file.message);
-	await mkdir(dirname(file.path), { recursive: true });
-	await writeFile(file.path, input.content, "utf8");
+	const folder = dirname(file.path);
+	await mkdir(folder, { recursive: true });
+	const replaced = await stat(file.path).catch(() => undefined);
+	const temporary = join(folder, `.${basename(file.path)}.${randomUUID()}.tmp`);
+	try {
+		await writeFile(temporary, input.content, { encoding: "utf8", flag: "wx" });
+		if (replaced) await chmod(temporary, replaced.mode & 0o7777);
+		await rename(temporary, file.path);
+	} catch (error) {
+		await rm(temporary, { force: true });
+		throw error;
+	}
 	return {
 		content: [
 			{ type: "text", text: `Wrote ${Buffer.byteLength(input.content)} bytes to ${file.path}.` },
@@ -260,10 +327,10 @@ async function writeTextFile(
 }
 
 async function listFolder(
-	trustedFolders: readonly string[],
+	folders: VerifiedFolders,
 	input: typeof ListFolderInput.Type,
 ): Promise<CallToolResult> {
-	const folder = await resolveExisting(trustedFolders, input.path);
+	const folder = await resolveExisting(folders, input.path);
 	if (!folder.ok) return toolError(folder.message);
 	if (!(await stat(folder.path)).isDirectory()) return toolError(`${input.path} isn't a folder.`);
 	const entries = (await readdir(folder.path, { withFileTypes: true })).sort((a, b) =>
@@ -282,74 +349,73 @@ async function listFolder(
 	return { content: [{ type: "text", text }] };
 }
 
-/** `target`, which must exist, followed through its symlinks, when that lies inside a trusted folder. */
-async function resolveExisting(
-	trustedFolders: readonly string[],
-	target: string,
-): Promise<Resolved> {
+/** Why `target` is refused before anything on disk is looked at, if it is. */
+function refusedBeforeLooking(target: string): Resolved | undefined {
+	if (isRemotePath(target)) {
+		return { ok: false, message: `${target} is on another computer or a device, so it's refused.` };
+	}
 	if (!isAbsolute(target)) return { ok: false, message: `${target} isn't an absolute path.` };
+	return undefined;
+}
+
+/** `target`, which must exist, followed through its symlinks, when that lies inside a trusted folder. */
+async function resolveExisting(folders: VerifiedFolders, target: string): Promise<Resolved> {
+	const refused = refusedBeforeLooking(target);
+	if (refused) return refused;
 	const real = await realpath(target).catch(() => undefined);
 	if (!real) return { ok: false, message: `${target} doesn't exist.` };
-	return insideTrusted(trustedFolders, target, real);
+	return insideTrusted(folders, target, real);
 }
 
 /**
- * Where writing `target` would write, when that lies inside a trusted folder:
- * the file a symlink at `target` leads to, or `target` under its nearest
- * folder that exists, followed through its symlinks.
+ * Where writing `target` would write, when that lies inside a trusted folder.
+ * Each name that exists is followed through its symlinks before the next is
+ * added, and only names that don't exist are added as they are, so no link
+ * can lead the write anywhere the check didn't see. `.` and `..` are refused.
  */
-async function resolveForWrite(
-	trustedFolders: readonly string[],
-	target: string,
-): Promise<Resolved> {
-	if (!isAbsolute(target)) return { ok: false, message: `${target} isn't an absolute path.` };
-	const existing = await lstat(target).catch(() => undefined);
-	if (existing?.isDirectory()) return { ok: false, message: `${target} is a folder.` };
-	if (existing) {
-		const real = await realpath(target).catch(() => undefined);
+async function resolveForWrite(folders: VerifiedFolders, target: string): Promise<Resolved> {
+	const refused = refusedBeforeLooking(target);
+	if (refused) return refused;
+	const { root } = parse(target);
+	const names = target
+		.slice(root.length)
+		.split(NAME_SEPARATORS)
+		.filter((name) => name !== "");
+	if (names.length === 0) return { ok: false, message: `${target} is a folder.` };
+	if (names.some((name) => name === "." || name === "..")) {
+		return { ok: false, message: `${target} has . or .. in it. Give the path without them.` };
+	}
+	let current = root;
+	for (const [index, name] of names.entries()) {
+		const next = join(current, name);
+		const found = await lstat(next).catch(() => undefined);
+		if (!found) return insideTrusted(folders, target, join(next, ...names.slice(index + 1)));
+		const real = await realpath(next).catch(() => undefined);
 		// A symlink to nothing would have the write make its target, wherever it is.
-		if (!real)
-			return { ok: false, message: `${target} is a link to something that doesn't exist.` };
-		return insideTrusted(trustedFolders, target, real);
+		if (!real) return { ok: false, message: `${next} is a link to something that doesn't exist.` };
+		const isFolder = (await stat(real)).isDirectory();
+		const last = index === names.length - 1;
+		if (last && isFolder) return { ok: false, message: `${target} is a folder.` };
+		if (last) return insideTrusted(folders, target, real);
+		if (!isFolder) return { ok: false, message: `${next} isn't a folder.` };
+		current = real;
 	}
-	const missing: string[] = [basename(target)];
-	let ancestor = dirname(target);
-	for (;;) {
-		const real = await realpath(ancestor).catch(() => undefined);
-		if (real) return insideTrusted(trustedFolders, target, join(real, ...missing));
-		const parent = dirname(ancestor);
-		if (parent === ancestor) return { ok: false, message: `${target} has no folder that exists.` };
-		missing.unshift(basename(ancestor));
-		ancestor = parent;
-	}
+	return { ok: false, message: `${target} is a folder.` };
 }
 
-async function insideTrusted(
-	trustedFolders: readonly string[],
-	target: string,
-	real: string,
-): Promise<Resolved> {
-	const folders = await realTrustedFolders(trustedFolders);
-	const inside = folders.some((folder) => {
-		const fromFolder = relative(folder, real);
-		const outside =
-			fromFolder === ".." || fromFolder.startsWith(`..${sep}`) || isAbsolute(fromFolder);
-		return !outside;
-	});
-	if (inside) return { ok: true, path: real };
+function insideTrusted(folders: VerifiedFolders, target: string, real: string): Resolved {
+	if (folders.roots.some((root) => isInside(root, real))) return { ok: true, path: real };
 	const leadsTo = real === target ? "" : ` (it leads to ${real})`;
+	const changed = folders.changed.length > 0 ? ` ${changedFoldersNote(folders)}` : "";
 	return {
 		ok: false,
-		message: `${target}${leadsTo} isn't inside a trusted folder. Trusted folders on this computer: ${trustedFolders.join(", ")}.`,
+		message: `${target}${leadsTo} isn't inside a trusted folder. Trusted folders on this computer: ${folders.roots.join(", ")}.${changed}`,
 	};
 }
 
-/** The trusted folders that still exist, by their real paths now. */
-async function realTrustedFolders(trustedFolders: readonly string[]): Promise<string[]> {
-	const real = await Promise.all(
-		trustedFolders.map((folder) => realpath(folder).catch(() => undefined)),
-	);
-	return real.filter((folder) => folder !== undefined);
+/** Which trusted folders can't be used until the member trusts them again. */
+function changedFoldersNote({ changed }: VerifiedFolders): string {
+	return `${changed.join(", ")} moved or changed since the member trusted ${changed.length === 1 ? "it" : "them"}, so the tools won't use ${changed.length === 1 ? "it" : "them"} until the member trusts ${changed.length === 1 ? "it" : "them"} again in the Sugabots app.`;
 }
 
 function decodeInput<A>(

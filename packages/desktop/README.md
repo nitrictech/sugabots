@@ -34,16 +34,22 @@ server stops the app linking it for that account until you link it again in
 that window.
 
 The same window trusts folders, picked with the system's folder picker and
-also kept only on this machine. With at least one, the gateway also offers
-the app's own tools under `files`: `run_command`, `read_file`, `write_file`
-and `list_folder`. Every path is followed through its symlinks and refused
-unless it lies inside a trusted folder. Commands run through your shell, for
-up to four minutes, and are killed with everything they started when they
-time out or are cancelled. On Linux they run in bubblewrap, which shows the
-system read-only, the trusted folders read-write and little of the home
-folder; without `bwrap` installed, commands are refused. On macOS they run
-confined by macOS, writing only to the trusted and temporary folders. On Windows
-they run unconfined, and the window says so.
+also kept only on this machine; a drive's root, the home folder and the
+folders holding it can't be trusted. Each is kept with its identity, and one
+moved or replaced since isn't used until it's trusted again. With at least
+one, the gateway also offers the app's own tools under `files`:
+`run_command`, `read_file`, `write_file` and `list_folder`. Every path is
+followed through its symlinks and refused unless it lies inside a trusted
+folder, and network paths are refused on Windows before they're looked at.
+Commands run through your shell with only a few environment variables (PATH,
+HOME, TMPDIR, USER, LOGNAME, SHELL, LANG, `LC_*`, TERM), for up to four
+minutes, and are killed with everything they started when they time out or
+are cancelled. On Linux they run in bubblewrap, taken from the system's
+folders or PATH but never from a trusted folder, which shows the system
+read-only, the trusted folders read-write and little of the home folder;
+without `bwrap` installed, commands are refused. On macOS they run confined
+by macOS, writing only to the trusted folders, a temporary folder of their
+own and `/tmp`. On Windows they run unconfined, and the window says so.
 
 Closing the window leaves the app running in the tray; launching it again
 reopens the window, and the tray's Quit ends it.

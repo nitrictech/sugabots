@@ -70,23 +70,33 @@ function trustedFoldersList(account: SignedInAccount, commands: CommandsSummary)
 		const item = document.createElement("li");
 		const remove = button("Remove", () => {
 			remove.disabled = true;
-			void window.thisComputer.removeTrustedFolder(account.memberKey, folder);
+			void window.thisComputer.removeTrustedFolder(account.memberKey, folder.path);
 		});
 		remove.classList.add("secondary");
 		const actions = document.createElement("div");
 		actions.className = "row";
 		actions.append(remove);
-		item.append(paragraph(folder, "name"), actions);
+		item.append(paragraph(folder.path, "name"));
+		if (folder.changed) {
+			const changed =
+				"Moved or replaced since you trusted it, so your bots can't use it. Trust it again to use what's there now.";
+			item.append(paragraph(changed, "error"));
+		}
+		item.append(actions);
 		folders.append(item);
 	}
 	const intro =
 		account.trustedFolders.length === 0
 			? "Trust a folder to let your personal bots run commands and read and write files in it."
 			: "Your personal bots can run commands and read and write files in these folders.";
-	const add = button(
-		"Trust a folder…",
-		() => void window.thisComputer.addTrustedFolder(account.memberKey),
-	);
+	const error = paragraph("", "error");
+	error.setAttribute("role", "alert");
+	const add = button("Trust a folder…", async () => {
+		add.disabled = true;
+		const result = await window.thisComputer.addTrustedFolder(account.memberKey);
+		add.disabled = false;
+		error.textContent = result.ok ? "" : result.message;
+	});
 	add.classList.add("secondary");
 	const confinement = paragraph(commands.text, commands.warning ? "error" : "detail");
 	part.append(
@@ -94,6 +104,7 @@ function trustedFoldersList(account: SignedInAccount, commands: CommandsSummary)
 		paragraph(intro, "detail"),
 		folders,
 		add,
+		error,
 		confinement,
 	);
 	return part;
