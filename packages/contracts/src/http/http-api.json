@@ -2971,6 +2971,25 @@
 				"Unauthorized": 401
 			}
 		},
+		"liveFiles.downloadBoard": {
+			"route": "GET /files/:fileId/board.zip",
+			"answers": [
+				200
+			],
+			"params": {
+				"fileId": "string"
+			},
+			"query": {
+				"version": "optional string"
+			},
+			"body": {},
+			"errors": {
+				"BadRequest": 400,
+				"Forbidden": 403,
+				"NotFound": 404,
+				"ServiceUnavailable": 503
+			}
+		},
 		"liveFiles.downloadPdf": {
 			"route": "GET /files/:fileId/pdf",
 			"answers": [

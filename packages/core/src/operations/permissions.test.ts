@@ -755,6 +755,7 @@ const rows: {
 	},
 	"files.downloadPowerPoint": { input: fresh.deck, outcomes: readsJ },
 	"files.downloadPdf": { input: fresh.deck, outcomes: readsJ },
+	"files.downloadBoard": { testedIn: "files/boards/boards.test.ts" },
 	"files.versions": { input: freshPage, outcomes: readsJ },
 	"files.pageAddress": {
 		input: async (fixture) => ({ ...(await freshPage(fixture)), version: 1 }),

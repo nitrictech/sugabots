@@ -14,6 +14,7 @@ import {
 	type CSSProperties,
 	createContext,
 	type ReactNode,
+	type Ref,
 	type RefObject,
 	useContext,
 	useEffect,
@@ -230,8 +231,18 @@ export function SandboxedFrame({
 	);
 }
 
-/** BoardView mounts the frame once the artboard is near the viewport. */
-export function ArtboardFrame({ fileId, artboard }: { fileId: string; artboard: Artboard }) {
+/** The board shows a picture by default. Playback also keeps a ref to verify message sources. */
+export function ArtboardFrame({
+	fileId,
+	artboard,
+	asPicture = true,
+	ref,
+}: {
+	fileId: string;
+	artboard: Artboard;
+	asPicture?: boolean;
+	ref?: Ref<HTMLIFrameElement>;
+}) {
 	const page = useArtboardPage(fileId, artboard.revision);
 	if (!page.data)
 		return page.isError ? (
@@ -241,10 +252,11 @@ export function ArtboardFrame({ fileId, artboard }: { fileId: string; artboard: 
 		);
 	return (
 		<SandboxedFrame
-			asPicture
+			asPicture={asPicture}
+			ref={ref}
 			policy={ARTBOARD_CONTENT_POLICY}
 			title={artboard.name}
-			className="pointer-events-none block size-full border-0 scheme-light"
+			className={cn("block size-full border-0 scheme-light", asPicture && "pointer-events-none")}
 			{...("url" in page.data
 				? { src: page.data.url }
 				: { srcDoc: withContentPolicy(page.data.html, ARTBOARD_CONTENT_POLICY) })}

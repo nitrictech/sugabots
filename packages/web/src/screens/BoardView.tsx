@@ -1,6 +1,6 @@
 import type { Artboard, ArtboardPlace, Board } from "@sugabots/contracts/boards";
-import { Maximize, Minus, Plus } from "lucide-react";
-import { memo, type ReactNode, useRef, useState } from "react";
+import { Maximize, Minus, Play, Plus } from "lucide-react";
+import { memo, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import {
 	type ReactZoomPanPinchRef,
 	TransformComponent,
@@ -10,6 +10,7 @@ import {
 import { IconButton } from "@/ui/icon-button.tsx";
 import { ResizeHandle } from "@/ui/resize-handle.tsx";
 import { ArtboardInspector } from "./ArtboardInspector.tsx";
+import { BoardPlayback } from "./BoardPlayback.tsx";
 
 const MIN_INSPECTOR_WIDTH_PX = 224;
 const MIN_SCALE = 0.02;
@@ -61,16 +62,56 @@ function pointOnBoard(view: ReactZoomPanPinchRef, pointer: ClientPoint): BoardPo
 		y: (pointer.clientY - (rect?.top ?? 0) - positionY) / scale,
 	};
 }
+interface ArtboardActions {
+	enter: () => void;
+	play?: (opener: HTMLButtonElement) => void;
+}
+
 interface Props {
 	fileId?: string;
 	toolbar?: ReactNode;
 	overlay?: ReactNode;
-	renderControls?: (artboard: Artboard, point: PointOnBoard, enter: () => void) => ReactNode;
+	renderControls?: (artboard: Artboard, point: PointOnBoard, actions: ArtboardActions) => ReactNode;
 	onCursor?: (point: BoardPoint | null) => void;
 	onEscape?: () => void;
 	board: Board;
 	/** Drawn at the artboard's own size, inside a view-only surface. */
 	renderArtboard: (artboard: Artboard) => ReactNode;
+}
+
+export function BoardView({ fileId, ...props }: Props) {
+	const [playingId, setPlayingId] = useState<string>();
+	const returnFocus = useRef<HTMLButtonElement>(null);
+	const artboards = props.board.artboards;
+	const playing = artboards.find((artboard) => artboard.id === playingId);
+	const open = Boolean(fileId && playing);
+	useLayoutEffect(() => {
+		if (!open && returnFocus.current) {
+			returnFocus.current.focus();
+			returnFocus.current = null;
+			setPlayingId(undefined);
+		}
+	}, [open]);
+	function play(artboard: Artboard, opener: HTMLButtonElement) {
+		returnFocus.current = opener;
+		setPlayingId(artboard.id);
+	}
+	return (
+		<div className="relative isolate h-full min-h-0">
+			<div className="h-full" inert={open}>
+				<BoardOverview {...props} fileId={fileId} onPlay={fileId ? play : undefined} />
+			</div>
+			{fileId && playing && (
+				<BoardPlayback
+					fileId={fileId}
+					artboards={artboards}
+					artboard={playing}
+					onOpen={setPlayingId}
+					onClose={() => setPlayingId(undefined)}
+				/>
+			)}
+		</div>
+	);
 }
 
 const ArtboardContent = memo(function ArtboardContent({
@@ -81,7 +122,7 @@ const ArtboardContent = memo(function ArtboardContent({
 });
 
 /** Fills a sized container. A single transform keeps each HTML page laid out in board pixels. */
-export function BoardView({
+function BoardOverview({
 	fileId,
 	board,
 	renderArtboard,
@@ -90,7 +131,8 @@ export function BoardView({
 	renderControls,
 	onCursor,
 	onEscape,
-}: Props) {
+	onPlay,
+}: Props & { onPlay?: (artboard: Artboard, opener: HTMLButtonElement) => void }) {
 	const [minScale, setMinScale] = useState(MIN_SCALE);
 	const [editing, setEditing] = useState<string>();
 	const pane = useRef<HTMLElement>(null);
@@ -99,7 +141,8 @@ export function BoardView({
 	const [panel, setPanel] = useState<HTMLElement | null>(null);
 	const inspecting = fileId && board.artboards.some((a) => a.id === editing);
 	const [scale, setScale] = useState(0);
-	if (!board.artboards.length && !renderControls)
+	const first = board.artboards[0];
+	if (!first && !renderControls)
 		return (
 			<div className="grid h-full place-items-center text-sm text-muted-foreground">
 				No artboards yet.
@@ -158,6 +201,15 @@ export function BoardView({
 				>
 					<div className="flex flex-wrap items-center justify-end gap-1 border-b border-border bg-background px-2 py-1">
 						{toolbar}
+						{onPlay && first && (
+							<IconButton
+								label="Play prototype"
+								shape="square"
+								onClick={(event) => onPlay(first, event.currentTarget)}
+							>
+								<Play />
+							</IconButton>
+						)}
 						<IconButton
 							label="Zoom out"
 							shape="square"
@@ -237,11 +289,10 @@ export function BoardView({
 										}}
 									>
 										{editing === artboard.id && fileId ? null : renderControls ? (
-											renderControls(
-												artboard,
-												(pointer) => pointOnBoard(view, pointer),
-												() => fileId && setEditing(artboard.id),
-											)
+											renderControls(artboard, (pointer) => pointOnBoard(view, pointer), {
+												enter: () => fileId && setEditing(artboard.id),
+												play: onPlay && ((opener) => onPlay(artboard, opener)),
+											})
 										) : (
 											<button
 												type="button"

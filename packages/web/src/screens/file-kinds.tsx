@@ -25,8 +25,8 @@ interface WrittenFileKindView {
 	/** What it is called beside its title, such as "Document". */
 	label: string;
 	Icon: LucideIcon;
-	/** How Download saves it: as `type`, ending in `.extension`, holding `formatContent` its content. */
-	file: { extension: string; type: string; formatContent: (content: string) => string };
+	/** How a download made in the browser formats the file and names its extension. */
+	file?: { extension: string; type: string; formatContent: (content: string) => string };
 	/** A preview of its content, version `at`, on a card among the messages; `undefined` while it loads. */
 	Inline: (props: InlineProps) => ReactNode;
 	/**
@@ -110,7 +110,6 @@ export const FILE_KINDS: Record<WrittenFileKind, WrittenFileKindView> = {
 	board: {
 		label: FILE_KIND_LABELS.board,
 		Icon: LayoutDashboard,
-		file: { ...FILE_KIND_DOWNLOADS.board, formatContent: (content) => content },
 		Inline: () => null,
 		fillsStage: true,
 		Detail: ({ content }) => {

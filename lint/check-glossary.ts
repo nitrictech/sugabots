@@ -86,6 +86,8 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 			/^packages\/server\/src\/http\/content-pages(\.test)?\.ts$/,
 			/^packages\/server\/src\/http\/file-response\.ts$/,
 			/^packages\/server\/src\/routes\/(chat|live)-files\/routes\.test\.ts$/,
+			// An exported board's gallery frames its artboards with the browser's sandbox.
+			/^packages\/core\/src\/files\/exports\/board-zip\.ts$/,
 		],
 	},
 	{

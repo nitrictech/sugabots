@@ -161,6 +161,16 @@ export function downloadPdf(fileId: string): void {
 	downloadFrom(client.urls.liveFiles.downloadPdf({ params: { fileId } }));
 }
 
+/** Saves a board as standalone HTML at its live or numbered version. */
+export function downloadBoard(fileId: string, version: number | undefined): void {
+	downloadFrom(
+		client.urls.liveFiles.downloadBoard({
+			params: { fileId },
+			query: version === undefined ? {} : { version },
+		}),
+	);
+}
+
 /** Starts a browser download. For a server URL, the response can supply its own filename. */
 function downloadFrom(address: string, name = ""): void {
 	const link = document.createElement("a");

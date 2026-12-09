@@ -14,8 +14,10 @@ export const FILE_KIND_LABELS: Record<WrittenFileKind, string> = {
 };
 
 /** How Download saves it: as `type`, ending in `.extension`; a deck as its slides, in the HTML it is kept as. */
-export const FILE_KIND_DOWNLOADS: Record<WrittenFileKind, { extension: string; type: string }> = {
-	board: { extension: "json", type: "application/json" },
+export const FILE_KIND_DOWNLOADS: Record<
+	Exclude<WrittenFileKind, "board">,
+	{ extension: string; type: string }
+> = {
 	markdown: { extension: "md", type: "text/markdown" },
 	slides: { extension: "html", type: "text/html" },
 	html: { extension: "html", type: "text/html" },

@@ -66,5 +66,16 @@ export class LiveFilesApi extends HttpApiGroup.make("liveFiles")
 			success: HttpApiSchema.StreamUint8Array(),
 			error: [NotFound, Forbidden, Conflict, ServiceUnavailable],
 		}).annotate(ServedOperation, "files.downloadPdf"),
+		/** A board as a ZIP of standalone HTML, at its live or numbered version. */
+		HttpApiEndpoint.get("downloadBoard", "/files/:fileId/board.zip", {
+			params: aLiveFile,
+			query: {
+				version: Schema.optionalKey(
+					Schema.NumberFromString.check(Schema.isInt(), Schema.isGreaterThan(0)),
+				),
+			},
+			success: HttpApiSchema.StreamUint8Array(),
+			error: [BadRequest, NotFound, Forbidden, ServiceUnavailable],
+		}).annotate(ServedOperation, "files.downloadBoard"),
 	)
 	.middleware(Session) {}

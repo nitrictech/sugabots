@@ -59,6 +59,12 @@ export const liveFileRoutes = HttpApiBuilder.group(ServerApi, "liveFiles", (hand
 					Effect.map(offered),
 					answerAsHttp,
 				),
+			)
+			.handle("downloadBoard", ({ params, query }) =>
+				callOperation("files.downloadBoard", { fileId: params.fileId, ...query }).pipe(
+					Effect.map(offered),
+					answerAsHttp,
+				),
 			);
 	}),
 );

@@ -11,7 +11,7 @@ import {
 	sendLiveArtboardToBack,
 } from "@sugabots/contracts/live-board";
 import { Schema } from "effect";
-import { BringToFront, MousePointer2, Pencil, SendToBack, Trash2 } from "lucide-react";
+import { BringToFront, MousePointer2, Pencil, Play, SendToBack, Trash2 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Awareness } from "y-protocols/awareness";
 import type { Doc } from "yjs";
@@ -160,7 +160,7 @@ function JoinedBoard({ fileId, doc, awareness, renderArtboard, mayChange }: Prop
 					)}
 				</>
 			}
-			renderControls={(a, point, enter) => (
+			renderControls={(a, point, { enter, play }) => (
 				<>
 					<button
 						type="button"
@@ -202,6 +202,17 @@ function JoinedBoard({ fileId, doc, awareness, renderArtboard, mayChange }: Prop
 							{a.name}
 						</span>
 					</button>
+					{play && single === a.id && (
+						<IconButton
+							label={`Play ${a.name}`}
+							shape="square"
+							className="absolute bottom-full left-full z-30 origin-bottom-left bg-background"
+							style={{ transform: inverseZoom }}
+							onClick={(event) => play(event.currentTarget)}
+						>
+							<Play />
+						</IconButton>
+					)}
 					{mayChange && selected.includes(a.id) && gesture.handles(a, point)}
 					{mayChange && renaming === a.id && (
 						<Input

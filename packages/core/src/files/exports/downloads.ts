@@ -3,6 +3,7 @@ export * as FileDownloads from "./downloads.ts";
 import { MessageChannel, type MessagePort, Worker } from "node:worker_threads";
 import { NodeWorker } from "@effect/platform-node";
 import { type FileImageType, fileImageTypeSchema, type WrittenFile } from "@sugabots/contracts";
+import { boardFromText } from "@sugabots/contracts/boards";
 import {
 	type DeckHtmlUnreadable,
 	EverySlideSkipped,
@@ -34,12 +35,14 @@ import {
 	Stream,
 } from "effect";
 import { RpcClient } from "effect/rpc";
+import { BlobStore } from "../../blob-store/blob-store.ts";
 import { serviceOperations } from "../../database/database.ts";
 import type { ReachesFile } from "../../proofs/reaches-file.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { Files } from "../files.ts";
 import { FileImages } from "../images.ts";
 import { LiveDocuments } from "../live-documents/live-documents.ts";
+import { boardZip } from "./board-zip.ts";
 import { withImagesStreamedIn } from "./package-images.ts";
 import { requireTablesFitPowerPoint } from "./powerpoint-tables.ts";
 import {
@@ -88,6 +91,11 @@ export interface Interface {
 	readonly pdf: <P, F>(
 		reach: ReachesFile<P, F>,
 	) => Effect.Effect<Download, DownloadRefusal | EverySlideSkipped>;
+	/** A board's live arrangement or a numbered version, with its artboards as offline HTML. */
+	readonly board: <P, F>(
+		reach: ReachesFile<P, F>,
+		version?: number,
+	) => Effect.Effect<Download, ResourceHidden | FileExportBusy>;
 }
 
 export class Service extends Context.Service<Service, Interface>()("@sugabots/core/FileDownloads") {
@@ -99,6 +107,7 @@ export const make = Effect.gen(function* () {
 	const files = yield* Files.Service;
 	const live = yield* LiveDocuments.Service;
 	const images = yield* FileImages.Service;
+	const blobs = yield* BlobStore.Service;
 	const slots = yield* Semaphore.make(MAX_ADMITTED_EXPORTS);
 	const renderWorker = yield* RcRef.make({
 		acquire: RpcClient.make(ExportRenders).pipe(
@@ -323,6 +332,31 @@ export const make = Effect.gen(function* () {
 				),
 			),
 		pdf: (reach) => operation("pdf", downloadAs(reach, "pdf", Effect.die, printedOf)),
+		board: (reach, version) =>
+			operation(
+				"board",
+				Effect.gen(function* () {
+					const file = yield* version === undefined
+						? files.get(reach)
+						: files.getVersion(reach, version);
+					if (file.kind !== "board") return yield* new ResourceHidden({ resource: "file" });
+					const liveBoard = version === undefined ? yield* live.boardForBots(reach) : undefined;
+					const bytes = yield* boardZip(blobs, file, liveBoard ?? boardFromText(file.content));
+					return {
+						name: `${file.title}.zip`,
+						contentType: "application/zip",
+						stream: Stream.succeed(bytes),
+					};
+				}).pipe(
+					slots.withPermitsIfAvailable(1),
+					Effect.flatMap(
+						Option.match({
+							onNone: () => Effect.fail(new FileExportBusy({})),
+							onSome: Effect.succeed,
+						}),
+					),
+				),
+			),
 	});
 });
 

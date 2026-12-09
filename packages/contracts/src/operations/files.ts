@@ -194,6 +194,7 @@ Nothing external is fetched. Use system font stacks, CSS and inline SVG. Label p
 Use the preloaded Alpine.js CSP build for interactions: x-data, x-for, x-if, x-show, x-text, :attr/x-bind, @event/x-on and x-model. Register components with <script>document.addEventListener('alpine:init', () => { Alpine.data('name', () => ({ ... })) })</script>. In attribute expressions use only property access, method calls, comparisons, ternaries, a = b, n++ and string +. Move logic that needs arrows, template literals, += or globals such as Math or window into component methods.
 Declare tweakable design properties (colors, spacing, counts) once: <script type="application/json" data-artboard-props>{"accent":{"type":"color","label":"Accent","default":"#2563eb"}}</script>. Use color, number with min/max/step, text, boolean or choice with options. Keep copy in the HTML. Read properties with $store.props.accent in markup or Alpine.store('props').accent in methods.
 Use real buttons, links and labeled inputs, text contrast of at least 4.5:1 and inline stroke SVG icons. Avoid emoji.
+Link artboards with href="#artboard=<id>" when the target exists (use its id from file_read or a write result), or its URL-encoded name otherwise, to make clickable prototypes.
 For changes, read the HTML with artboard_read or use the revision from your last write. Pass that revision as baseRevision. Prefer artboard_edit for small changes. If a member changed the artboard, a stale change is refused: read again and redo the change.`;
 
 type ArtboardWriteTarget =
@@ -598,5 +599,17 @@ export const filesContracts = {
 			reason: "It answers with the PDF's bytes, as a download named after the file's title.",
 		},
 		botLoop: readByBotsAsText("a PDF's bytes"),
+	}),
+	"files.downloadBoard": OperationContract.make("files.downloadBoard", {
+		description: "A board as a ZIP of standalone HTML artboards at its live or numbered version.",
+		input: Schema.Struct({ ...aLiveFile.fields, version: Schema.optionalKey(baseVersion) }),
+		output: downloadSchema,
+		errors: [ResourceHidden, BotCannotReach, FileExportBusy],
+		changes: false,
+		http: {
+			kind: "ownEndpoint",
+			reason: "It answers with ZIP bytes, as a download named after the board's title.",
+		},
+		botLoop: readByBotsAsText("a board ZIP's bytes"),
 	}),
 } as const;

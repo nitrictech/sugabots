@@ -11,6 +11,7 @@ import type { InputOf } from "@sugabots/contracts/operations";
 import { eq } from "drizzle-orm";
 import { Effect, Stream } from "effect";
 import { TestClock } from "effect/testing";
+import JSZip from "jszip";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Doc, encodeStateAsUpdate } from "yjs";
 import { PageAuthentication } from "../../authentication/page.ts";
@@ -243,8 +244,10 @@ describe.skipIf(!process.env.DATABASE_URL)("board versions", () => {
 			html: editedHtml,
 		});
 	});
-	it("reads an artboard from its persisted live arrangement or a named file version", async () => {
-		await add("Home", "<h1>Home</h1>");
+	it("reads and exports a board from its persisted live arrangement or a named file version", async () => {
+		const homeHtml = '<h1>Home</h1><a href="#artboard=Home%21">Next</a>';
+		await add("Home", homeHtml);
+		await add("Home!", "<h1>Next</h1>");
 		const { artboards } = await current();
 		const [home] = artboards;
 		if (!home) throw new Error("Missing artboard");
@@ -262,10 +265,56 @@ describe.skipIf(!process.env.DATABASE_URL)("board versions", () => {
 		);
 		expect(numbered.version).toBe(1);
 		expect(boardFromText(numbered.content)).toEqual(EMPTY_BOARD);
-		expect(await call("boards.read", input)).toMatchObject({ x: 160, html: "<h1>Home</h1>" });
+		expect(await call("boards.read", input)).toMatchObject({ x: 160, html: homeHtml });
 		expect(await call("boards.read", { ...input, version: 2 })).toMatchObject({
 			x: home.x,
-			html: "<h1>Home</h1>",
+			html: homeHtml,
+		});
+		const serve = await servedOperations();
+		const member = await signedIn(memberId);
+		const unpack = async (version?: number) => {
+			const download = await serve(member, "files.downloadBoard", {
+				fileId,
+				...(version === undefined ? {} : { version }),
+			});
+			expect(download).toMatchObject({ name: "Designs.zip", contentType: "application/zip" });
+			return JSZip.loadAsync(await Effect.runPromise(Stream.mkUint8Array(download.stream)));
+		};
+		const zip = await unpack();
+		expect(Object.keys(zip.files).sort()).toEqual([
+			"artboards/home-2.html",
+			"artboards/home.html",
+			"board.json",
+			"index.html",
+		]);
+		const gallery = await zip.file("index.html")?.async("string");
+		for (const [filename, html] of [
+			["home.html", homeHtml],
+			["home-2.html", "<h1>Next</h1>"],
+		] as const) {
+			const artboard = await zip.file(`artboards/${filename}`)?.async("string");
+			expect(artboard).toContain(html);
+			expect(artboard).toContain("3.17.6");
+			expect(artboard).toContain("window.parent === window");
+			expect(artboard).toContain('["Home!","./home-2.html"]');
+			expect(artboard).toContain("Content-Security-Policy");
+			expect(artboard).not.toContain("https://cdn.jsdelivr.net");
+			expect(gallery).toContain(`href="artboards/${filename}"`);
+		}
+		expect(await zip.file("board.json")?.async("string")).toContain('"x":160');
+		const saved = await unpack(2);
+		expect(Object.keys(saved.files).sort()).toEqual([
+			"artboards/home.html",
+			"board.json",
+			"index.html",
+		]);
+		expect(await saved.file("board.json")?.async("string")).toContain(`"x":${home.x}`);
+		await expect(serve(principal, "files.downloadBoard", { fileId })).rejects.toMatchObject({
+			_tag: "ResourceHidden",
+		});
+		const outsider = await signedIn(await seedMember(await seedWorkspace(), "admin"));
+		await expect(serve(outsider, "files.downloadBoard", { fileId })).rejects.toMatchObject({
+			_tag: "ResourceHidden",
 		});
 		await expect(
 			runOnPostgres(

@@ -1,19 +1,34 @@
+import { ARTBOARD_OPEN_MESSAGE, artboardLinkRuntime, type Board } from "@sugabots/contracts/boards";
 import { boardFromLive, seedLiveBoard } from "@sugabots/contracts/live-board";
 import { LIVE_DOCUMENT_PARTICIPANT } from "@sugabots/contracts/live-document";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { HttpResponse, http } from "msw";
 import { useEffect, useState } from "react";
-import { expect, fn, mocked, screen, within } from "storybook/test";
+import { expect, fn, mocked, screen, waitFor, within } from "storybook/test";
 import { Awareness } from "y-protocols/awareness";
 import { Doc } from "yjs";
 import preview from "#storybook/preview";
+import { createQueryClient } from "@/lib/query.ts";
 import { artboardHtml, festivalBoard } from "./board-story.test-support.ts";
-import { HtmlFrame } from "./HtmlFrame.tsx";
+import { ArtboardFrame, HtmlFrame } from "./HtmlFrame.tsx";
 import { LiveBoard } from "./LiveBoard.tsx";
 
-function BoardStory({ mayChange, onReady }: { mayChange: boolean; onReady: (doc: Doc) => void }) {
+function BoardStory({
+	mayChange,
+	onReady,
+	fileId,
+	board = festivalBoard,
+}: {
+	mayChange: boolean;
+	onReady: (doc: Doc) => void;
+	fileId?: string;
+	board?: Board;
+}) {
+	const [queries] = useState(createQueryClient);
 	const [session, setSession] = useState<{ doc: Doc; awareness: Awareness }>();
 	useEffect(() => {
 		const doc = new Doc();
-		seedLiveBoard(doc, festivalBoard);
+		seedLiveBoard(doc, board);
 		const awareness = new Awareness(doc);
 		awareness.states.set(doc.clientID + 1, {
 			[LIVE_DOCUMENT_PARTICIPANT]: { name: "Ari", color: "#2563eb" },
@@ -23,19 +38,26 @@ function BoardStory({ mayChange, onReady }: { mayChange: boolean; onReady: (doc:
 		setSession({ doc, awareness });
 		onReady(doc);
 		return () => doc.destroy();
-	}, [onReady]);
+	}, [board, onReady]);
 	return (
-		<div className="h-dvh">
-			{session && (
-				<LiveBoard
-					{...session}
-					mayChange={mayChange}
-					renderArtboard={(a) => (
-						<HtmlFrame title={a.name} html={artboardHtml(a)} asPicture className="h-full" />
-					)}
-				/>
-			)}
-		</div>
+		<QueryClientProvider client={queries}>
+			<div className="h-dvh">
+				{session && (
+					<LiveBoard
+						{...session}
+						fileId={fileId}
+						mayChange={mayChange}
+						renderArtboard={(a) =>
+							fileId ? (
+								<ArtboardFrame fileId={fileId} artboard={a} />
+							) : (
+								<HtmlFrame title={a.name} html={artboardHtml(a)} asPicture className="h-full" />
+							)
+						}
+					/>
+				)}
+			</div>
+		</QueryClientProvider>
 	);
 }
 const meta = preview.meta({
@@ -108,5 +130,80 @@ export const Arrange = meta.story({
 		await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 		await expect(read()).toBeUndefined();
 		await expect(canvas.queryByRole("button", { name: "Admission" })).toBeNull();
+	},
+});
+
+const prototypeBoard = { artboards: festivalBoard.artboards.slice(0, 2) };
+const prototypeFileId = "0199a3a0-0000-7000-8000-123456789000";
+
+/** A member can follow a link from the festival program to the mobile ticket. */
+export const Prototype = meta.story({
+	args: { fileId: prototypeFileId, board: prototypeBoard },
+	beforeEach({ msw }) {
+		msw.use(
+			http.get(
+				`https://api.storybook.test/files/${prototypeFileId}/artboards/:revision/page`,
+				({ params }) => {
+					const artboard = prototypeBoard.artboards.find(
+						({ revision }) => revision === params.revision,
+					);
+					if (!artboard) return new HttpResponse(null, { status: 404 });
+					const program = artboard === prototypeBoard.artboards[0];
+					const html = artboardHtml(artboard).replace(
+						"<footer>",
+						`
+				<style>h1 { margin: .3em 0 }</style>
+				<script>${artboardLinkRuntime()}
+				addEventListener("message", ({ data }) => {
+					if (data === "click-prototype-link") document.querySelector("[data-story-link]").click();
+				});</script>
+				${program ? '<a style="color:inherit;font-size:.65em" href="#artboard=Mobile%20ticket"><span data-story-link>Open ticket</span></a>' : '<button data-story-link data-artboard-link="Festival program">Back to program</button>'}<footer>`,
+					);
+					return HttpResponse.json({ html });
+				},
+			),
+		);
+	},
+	play: async ({ canvas, userEvent }) => {
+		const prototype = await canvas.findByRole("button", { name: "Play prototype" });
+		await userEvent.click(prototype);
+		const dialog = await canvas.findByRole("dialog", { name: "Prototype playback" });
+		const playing = within(dialog);
+		const program = 'iframe[title="Festival program"]';
+		const overviewFrame = await waitFor(() => {
+			const frame = canvas
+				.getByLabelText("Board viewport")
+				.querySelector<HTMLIFrameElement>(program);
+			if (!frame?.contentWindow) throw new Error("Program picture hasn't loaded");
+			return frame.contentWindow;
+		});
+		const attempt = fn();
+		function receive(event: MessageEvent) {
+			if (event.source === overviewFrame && event.data?.type === ARTBOARD_OPEN_MESSAGE) attempt();
+		}
+		window.addEventListener("message", receive);
+		try {
+			await waitFor(() => {
+				overviewFrame.postMessage("click-prototype-link", "*");
+				return expect(attempt).toHaveBeenCalled();
+			});
+			await expect(playing.getByRole("heading", { name: "Festival program" })).toBeVisible();
+		} finally {
+			window.removeEventListener("message", receive);
+		}
+		// The iframe has an opaque origin, so ask the fixture to click from inside it.
+		await waitFor(() => {
+			dialog
+				.querySelector<HTMLIFrameElement>(program)
+				?.contentWindow?.postMessage("click-prototype-link", "*");
+			return expect(playing.getByRole("heading", { name: "Mobile ticket" })).toBeVisible();
+		});
+		await userEvent.click(playing.getByRole("button", { name: "Previous artboard" }));
+		await expect(playing.getByRole("heading", { name: "Festival program" })).toBeVisible();
+		await userEvent.keyboard("{Escape}");
+		await expect(prototype).toHaveFocus();
+		await userEvent.click(canvas.getByRole("button", { name: "Mobile ticket" }));
+		await userEvent.click(canvas.getByRole("button", { name: "Play Mobile ticket" }));
+		await expect(canvas.getByRole("heading", { name: "Mobile ticket" })).toBeVisible();
 	},
 });

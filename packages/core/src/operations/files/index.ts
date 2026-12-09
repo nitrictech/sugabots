@@ -11,7 +11,7 @@ import { FileDownloads } from "../../files/exports/downloads.ts";
 import { FileImages } from "../../files/images.ts";
 import * as board from "./boards.ts";
 import { create } from "./create.ts";
-import { downloadPdf, downloadPowerPoint, downloadWord } from "./download.ts";
+import { downloadBoard, downloadPdf, downloadPowerPoint, downloadWord } from "./download.ts";
 import { editLive } from "./edit-live.ts";
 import { image } from "./image.ts";
 import { keepImage } from "./keep-image.ts";
@@ -44,6 +44,7 @@ export const filesOperations = {
 	"files.downloadWord": downloadWord,
 	"files.downloadPowerPoint": downloadPowerPoint,
 	"files.downloadPdf": downloadPdf,
+	"files.downloadBoard": downloadBoard,
 };
 
 export const filesLayer = Layer.mergeAll(Boards.layer, FileImages.layer, FileDownloads.layer);

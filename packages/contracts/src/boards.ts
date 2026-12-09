@@ -82,6 +82,46 @@ export const boardSchema = Schema.Struct({
 });
 export type Board = typeof boardSchema.Type;
 
+export const ARTBOARD_OPEN_MESSAGE = "artboard:open";
+export const ARTBOARD_ESCAPE_MESSAGE = "artboard:escape";
+
+/**
+ * Lets a played artboard follow its links to other artboards: inside the
+ * app, by asking its host to open the artboard identified by id or name (or to close playback,
+ * on Escape); opened on its own, as from an exported board, by opening that
+ * artboard's file from `artboardFiles`, artboard id or name to relative path.
+ */
+export const artboardLinkRuntime = (artboardFiles: ReadonlyMap<string, string> = new Map()) => `
+(() => {
+const artboardFiles = new Map(${JSON.stringify([...artboardFiles]).replaceAll("<", "\\u003c")});
+document.addEventListener("click", (event) => {
+	if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+	if (!(event.target instanceof Element)) return;
+	const prefix = "#artboard=";
+	const link = event.target.closest('a[href^="' + prefix + '"], [data-artboard-link]');
+	if (!link) return;
+	let name = link.getAttribute("data-artboard-link");
+	if (name === null) {
+		try { name = decodeURIComponent(link.getAttribute("href").slice(prefix.length)); }
+		catch { return; }
+	}
+	if (!name) return;
+	if (window.parent === window) {
+		const file = artboardFiles.get(name);
+		if (!file) return;
+		event.preventDefault();
+		window.location.assign(file);
+		return;
+	}
+	event.preventDefault();
+	parent.postMessage({ type: "${ARTBOARD_OPEN_MESSAGE}", name }, "*");
+});
+document.addEventListener("keydown", (event) => {
+	if (event.key === "Escape" && !event.defaultPrevented && window.parent !== window)
+		parent.postMessage({ type: "${ARTBOARD_ESCAPE_MESSAGE}" }, "*");
+});
+})();`;
+
 /** A board as a file version keeps it, as JSON text. */
 export const boardTextSchema = Schema.fromJsonString(boardSchema);
 export const boardFromText = Schema.decodeUnknownSync(boardTextSchema);

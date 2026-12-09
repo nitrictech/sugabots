@@ -18,6 +18,7 @@ import { cn } from "cn";
 import {
 	Check,
 	ChevronDown,
+	FileArchive,
 	FileCode,
 	FileText,
 	History,
@@ -34,6 +35,7 @@ import { API_DID_NOT_ANSWER, failureMessage } from "@/lib/failure.ts";
 import { fileSizeLabel } from "@/lib/file-looks.ts";
 import {
 	downloadBlob,
+	downloadBoard,
 	useCreateFile,
 	useDeleteFile,
 	useFile,
@@ -482,6 +484,7 @@ export function FileStage({
 	}
 	const view = {
 		navigation,
+		version,
 		versions: versions.data ?? [],
 		now: new Date(),
 		onVersionChange,
@@ -811,12 +814,7 @@ export interface LiveEditingView {
 }
 
 /** The file each kind is kept as, as an export says it. */
-const KEPT_AS: Record<WrittenFileKind, Omit<ExportOption, "onSave">> = {
-	board: {
-		label: "Board JSON",
-		description: "Artboard names, places, sizes and revisions",
-		Icon: FileCode,
-	},
+const KEPT_AS: Record<Exclude<WrittenFileKind, "board">, Omit<ExportOption, "onSave">> = {
 	markdown: { label: "Markdown", description: "Plain-text .md file", Icon: FileCode },
 	slides: { label: "HTML", description: "The deck's slides as an .html file", Icon: FileCode },
 	html: { label: "Web page", description: ".html file that opens in a browser", Icon: FileText },
@@ -824,6 +822,8 @@ const KEPT_AS: Record<WrittenFileKind, Omit<ExportOption, "onSave">> = {
 
 interface FileStageControls {
 	navigation?: ReactNode;
+	/** The requested version, or undefined for the live board. */
+	version?: number | undefined;
 	/** Newest first. */
 	versions: readonly ListedFileVersion[];
 	now: Date;
@@ -843,6 +843,7 @@ export function FileStageView({
 	file,
 	summary,
 	navigation,
+	version,
 	versions,
 	now,
 	onVersionChange,
@@ -899,13 +900,24 @@ export function FileStageView({
 	const readForExport = editing ? live?.readForExport : () => file.content;
 	const downloadFile = () => {
 		const content = readForExport?.();
-		if (content === undefined) return;
+		if (content === undefined || !kind.file) return;
 		const { extension, type, formatContent } = kind.file;
 		downloadBlob(new Blob([formatContent(content)], { type }), file.title, extension);
 	};
 	const exports: ExportOption[] = [
 		...(live?.officeExports ?? []),
-		{ ...KEPT_AS[file.kind], onSave: readForExport && downloadFile },
+		file.kind === "board"
+			? {
+					label: "HTML (.zip)",
+					description: "Offline gallery and standalone artboards",
+					Icon: FileArchive,
+					onSave: () =>
+						downloadBoard(
+							file.id,
+							version ?? (shown.number === file.version ? undefined : shown.number),
+						),
+				}
+			: { ...KEPT_AS[file.kind], onSave: readForExport && downloadFile },
 	];
 	return (
 		<FileStageFrame
