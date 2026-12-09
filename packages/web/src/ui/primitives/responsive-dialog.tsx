@@ -189,23 +189,28 @@ function ResponsiveDialogDescription(props: ComponentProps<typeof DialogDescript
 }
 
 /**
- * Everything between the header and footer: the only part that scrolls.
- * `flush` drops its inset, for content that reaches the dialog's edges.
+ * Everything between the header and footer: the only part that scrolls, with
+ * its scrollbar at the dialog's edge. `pinned`, such as a search, stays above it.
+ * `flush` drops the scrolling part's inset, for content that reaches the dialog's edges.
  */
 function ResponsiveDialogBody({
+	pinned,
 	flush = false,
 	className,
 	...props
-}: ComponentProps<"div"> & { flush?: boolean }) {
+}: ComponentProps<"div"> & { pinned?: ReactNode; flush?: boolean }) {
 	return (
-		<div
-			className={cn(
-				"flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto",
-				!flush && "px-4 pb-4",
-				className,
-			)}
-			{...props}
-		/>
+		<>
+			{pinned && <div className="flex shrink-0 flex-col gap-4 px-4 pb-4">{pinned}</div>}
+			<div
+				className={cn(
+					"flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto",
+					!flush && "px-4 pb-4",
+					className,
+				)}
+				{...props}
+			/>
+		</>
 	);
 }
 

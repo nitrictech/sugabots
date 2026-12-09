@@ -12,15 +12,7 @@ import {
 } from "@sugabots/contracts";
 import { isApiFailure } from "@sugabots/sdk";
 import { cn } from "cn";
-import {
-	ArrowUpRight,
-	ChevronDown,
-	ChevronRight,
-	CircleCheck,
-	Code,
-	Globe,
-	Info,
-} from "lucide-react";
+import { ArrowUpRight, ChevronDown, ChevronRight, CircleCheck, Code, Globe } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import {
 	bearerAuthorization,
@@ -48,7 +40,6 @@ import { SettingsFieldRow, SettingsGroup, SettingsRow } from "@/ui/patterns/sett
 import { Tip } from "@/ui/patterns/tip.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
-import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { RowIcon, RowValue } from "@/ui/primitives/list-row.tsx";
 import {
 	ResponsiveDialog,
@@ -485,7 +476,7 @@ function AddConnectorDialog({
 }) {
 	const [choice, setChoice] = useState<Choice>();
 	return (
-		<ResponsiveDialogContent>
+		<ResponsiveDialogContent width="wide">
 			{choice === "github" ? (
 				<GitHubConnectStep projectId={projectId} onBack={() => setChoice(undefined)} />
 			) : choice === "custom" || choice === "http" ? (
@@ -543,66 +534,55 @@ function BuiltInConnectorList({
 	]);
 	return (
 		<>
-			<ResponsiveDialogHeader title={`Add to ${addingTo}`} />
+			<ResponsiveDialogHeader title={`Add a connector to ${addingTo}`} />
 
-			<ResponsiveDialogBody>
-				<SearchField label="Search connectors" value={query} onChange={setQuery} />
-				<div className="flex flex-col gap-5 md:max-h-picker md:overflow-y-auto">
-					{matches.length > 0 && (
-						<SettingsGroup>
-							{matches.map((offered) => (
-								<SettingsRow
-									key={offered.id}
-									icon={<ConnectorMark markId={offered.id} name={offered.name} size="tile" />}
-									label={offered.name}
-									sub={offered.description}
-									chevron
-									onClick={() => onChoose(offered.choice)}
-								/>
-							))}
-						</SettingsGroup>
-					)}
-					{matches.length === 0 && searching && (
-						<p className="m-0 px-1 text-muted-foreground text-xs">
-							{noMatchesLabel("connectors", query)}
-						</p>
-					)}
-					<SettingsGroup
-						label="Something else"
-						action={
-							<IconButton
-								label="For a service that offers its tools as an MCP server. The service gives you the address to paste."
-								size="icon-xs"
-								side="top"
-							>
-								<Info strokeWidth={2} />
-							</IconButton>
-						}
-					>
-						<SettingsRow
-							icon={
-								<RowIcon size="lg">
-									<Code size={15} strokeWidth={2.2} />
-								</RowIcon>
-							}
-							label="Connect by URL"
-							sub="Another service's tools, from the link it gives you"
-							chevron
-							onClick={() => onChoose("custom")}
-						/>
-						<SettingsRow
-							icon={
-								<RowIcon size="lg">
-									<Globe size={15} strokeWidth={2.2} />
-								</RowIcon>
-							}
-							label="HTTP endpoint"
-							sub="Any web API, by its base address"
-							chevron
-							onClick={() => onChoose("http")}
-						/>
+			<ResponsiveDialogBody
+				pinned={<SearchField label="Search connectors" value={query} onChange={setQuery} />}
+				className="gap-5 md:max-h-picker"
+			>
+				{matches.length > 0 && (
+					<SettingsGroup label="Built in">
+						{matches.map((offered) => (
+							<SettingsRow
+								key={offered.id}
+								icon={<ConnectorMark markId={offered.id} name={offered.name} size="tile" />}
+								label={offered.name}
+								sub={offered.description}
+								chevron
+								onClick={() => onChoose(offered.choice)}
+							/>
+						))}
 					</SettingsGroup>
-				</div>
+				)}
+				{matches.length === 0 && searching && (
+					<p className="m-0 px-1 text-muted-foreground text-xs">
+						{noMatchesLabel("connectors", query)}
+					</p>
+				)}
+				<SettingsGroup label="Custom">
+					<SettingsRow
+						icon={
+							<RowIcon size="lg">
+								<Code size={15} strokeWidth={2.2} />
+							</RowIcon>
+						}
+						label="Connect by URL"
+						sub="A service's tools, from the MCP server address it gives you"
+						chevron
+						onClick={() => onChoose("custom")}
+					/>
+					<SettingsRow
+						icon={
+							<RowIcon size="lg">
+								<Globe size={15} strokeWidth={2.2} />
+							</RowIcon>
+						}
+						label="HTTP endpoint"
+						sub="Any web API, by its base address"
+						chevron
+						onClick={() => onChoose("http")}
+					/>
+				</SettingsGroup>
 			</ResponsiveDialogBody>
 			<ResponsiveDialogFooter />
 		</>
