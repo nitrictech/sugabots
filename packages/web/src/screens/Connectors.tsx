@@ -1,5 +1,5 @@
 import { Plus } from "lucide-react";
-import { useConnectors } from "@/lib/connectors.ts";
+import { useConnectors, useProjectBotConnectors } from "@/lib/connectors.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import {
 	ownerLink,
@@ -14,7 +14,7 @@ import { EmptyState } from "@/ui/empty-state.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { SettingsPage } from "@/ui/settings-page.tsx";
 import { ConnectorPage } from "./ConnectorPage.tsx";
-import { ConnectorsSettings, ProjectBotsConnectors } from "./ConnectorsSettings.tsx";
+import { ConnectorsSettings, NoConnectors, ProjectBotsConnectors } from "./ConnectorsSettings.tsx";
 
 /**
  * A bot's or a project's connectors, as one of its own pages beside its
@@ -42,6 +42,12 @@ export function ConnectorsPage({
 
 function ConnectorList({ owner, signInError }: { owner: ResourceOwner; signInError?: string }) {
 	const canManage = resourcePermissions(owner).manageConnectors;
+	const projectId = resourceProjectId(owner);
+	const own = useConnectors(projectId);
+	const botsOwn = useProjectBotConnectors(projectId, "project" in owner);
+	// With nothing at all to list, the empty state fills the page, as Automations' does.
+	const none =
+		!signInError && own.data?.length === 0 && ("bot" in owner || botsOwn.data?.length === 0);
 	return (
 		<Page
 			title="Connectors"
@@ -59,10 +65,14 @@ function ConnectorList({ owner, signInError }: { owner: ResourceOwner; signInErr
 				)
 			}
 		>
-			<SettingsPage>
-				<ConnectorsSettings owner={owner} signInError={signInError} />
-				{"project" in owner && <ProjectBotsConnectors project={owner.project} />}
-			</SettingsPage>
+			{none ? (
+				<NoConnectors owner={owner} page="fill" />
+			) : (
+				<SettingsPage>
+					<ConnectorsSettings owner={owner} signInError={signInError} />
+					{"project" in owner && <ProjectBotsConnectors project={owner.project} />}
+				</SettingsPage>
+			)}
 		</Page>
 	);
 }

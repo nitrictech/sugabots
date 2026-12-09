@@ -647,7 +647,7 @@ describe("coming back from a connector sign-in", () => {
 			params: { workspace: "suga", bot: triager.handle },
 		});
 		await screen.findByRole("navigation", { name: `${triager.name}'s pages` });
-		await screen.findByRole("link", { name: "Add connector" });
+		await screen.findByText(`No connectors for ${triager.name} yet`);
 		expect(screen.queryByText(/Signing in did not finish/)).toBeNull();
 	});
 
