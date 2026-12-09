@@ -423,6 +423,8 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 	{ word: "service bot" },
 	{ word: "setup wizard" },
 	{ word: "shell access" },
+	{ word: "local machine" },
+	{ word: "paired machine" },
 	{ word: "shim" },
 	{ word: "subtask" },
 	{ word: "system tool" },
@@ -472,6 +474,7 @@ const UNCHECKED_WORDS: readonly UncheckedWords[] = [
 		why: "it is another system's own word, such as an API's, a library's, a protocol's or a model provider's",
 		words: [
 			"streaming",
+			"device",
 			"reasoning",
 			"snapshot",
 			"vnc",
