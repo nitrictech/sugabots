@@ -290,8 +290,7 @@ export function FoldedRequest({ input }: { input: ToolCallPart["input"] }) {
 					"focus-ring w-full min-w-0 border-border-dashed border-l-2 pl-2.5",
 					foldable && FOLDED_CLASSES_ON_PHONE,
 					folded && FOLDED_CLASSES,
-					open &&
-						"md:max-h-tool-input md:overflow-y-auto md:overscroll-contain md:pr-1.5 md:scrollbar-thin",
+					open && "md:max-h-tool-input md:overflow-y-auto md:overscroll-contain md:pr-1.5",
 				)}
 			>
 				<div ref={content}>

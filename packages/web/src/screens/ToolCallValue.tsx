@@ -64,7 +64,7 @@ export function ToolCallValue({
 					"focus-ring w-full min-w-0 rounded-md bg-chip text-xs",
 					failed ? "text-destructive-text" : "text-soft-foreground",
 					previewing
-						? "max-h-(--preview-height) overflow-y-auto overscroll-contain scrollbar-thin"
+						? "max-h-(--preview-height) overflow-y-auto overscroll-contain"
 						: "overflow-hidden",
 				)}
 			>
