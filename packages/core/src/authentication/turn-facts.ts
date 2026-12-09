@@ -13,7 +13,7 @@ import type { TurnBounds } from "../principal.ts";
  * automation's trigger posted, and a personal bot's act for its creator.
  */
 
-import type { RunTriggerKind } from "@sugabots/contracts";
+import type { ChatKind, RunTriggerKind } from "@sugabots/contracts";
 import { eq, isNotNull, type SQLWrapper, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
@@ -36,6 +36,7 @@ import { isUuid } from "../ids/ids.ts";
 export interface TurnFacts {
 	readonly turn: string;
 	readonly chat: string;
+	readonly chatKind: ChatKind;
 	readonly workspace: string;
 	readonly bot: string;
 	readonly status: TurnStatus;
@@ -85,6 +86,7 @@ export const turnFacts = (db: Executor, turnId: string) =>
 			.select({
 				turn: turn.id,
 				chat: turn.chatId,
+				chatKind: placedChat.kind,
 				bot: turn.botId,
 				status: turn.status,
 				retrying: turn.retrying,
@@ -119,6 +121,7 @@ export const turnFacts = (db: Executor, turnId: string) =>
 		const facts: TurnFacts = {
 			turn: row.turn,
 			chat: row.chat,
+			chatKind: row.chatKind,
 			workspace: row.workspace,
 			bot: row.bot,
 			status: row.status,

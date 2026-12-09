@@ -18,6 +18,7 @@ import {
 	seedWorkspace,
 } from "@sugabots/core/authentication/seed.test-support";
 import { SessionAuthentication } from "@sugabots/core/authentication/session";
+import { ConnectorCatalog } from "@sugabots/core/chats/tools/connector-catalog";
 import { query } from "@sugabots/core/database/database";
 import { EventBus } from "@sugabots/core/database/events/bus";
 import { EventStore } from "@sugabots/core/database/events/store";
@@ -36,10 +37,10 @@ import {
 } from "@sugabots/core/database/testing";
 import { gatewayReply } from "@sugabots/core/linked-computers/gateway.test-support";
 import { LinkedComputerLinks } from "@sugabots/core/linked-computers/linked-computer-links";
-import { offerLinkedComputerTools } from "@sugabots/core/linked-computers/tools";
 import { Operations } from "@sugabots/core/operations/registry";
 import { servedRegistry } from "@sugabots/core/operations/testing";
 import { authenticators, principals } from "@sugabots/core/proofs/world.test-support";
+import { ConnectorCalls } from "@sugabots/core/providers/connectors/connector-calls";
 import { unimplemented } from "@sugabots/core/testing";
 import { eq, sql } from "drizzle-orm";
 import { Context, Effect, Exit, Layer, ManagedRuntime, Schema, Scope } from "effect";
@@ -199,7 +200,27 @@ describe.skipIf(!process.env.DATABASE_URL)("linked computers over HTTP and WebSo
 		const chat = await seedProjectChat(workspace, bot.defaultProject, memberId);
 		const principal = await principals(await authenticators()).botFor(memberId, bot.id, chat);
 		const links = await callingProcess.runPromise(LinkedComputerLinks.Service);
-		const listing = runOnPostgres(offerLinkedComputerTools(links, principal, []));
+		const calls = ConnectorCalls.from(ConnectorCatalog.none, links);
+		const listing = runOnPostgres(
+			calls
+				.offer(
+					principal,
+					{
+						projectId: bot.defaultProject,
+						ownProjectId: bot.defaultProject,
+					},
+					{
+						files: { read: () => Effect.die("No file expected") },
+						computer: undefined,
+						computerSignsIn: false,
+					},
+				)
+				.pipe(
+					Effect.ensuring(
+						calls.release({ turn: principal.turn, executionNumber: principal.executionNumber }),
+					),
+				),
+		);
 		let listed = false;
 		while (!listed) {
 			const frame = await link.next();
@@ -226,7 +247,7 @@ describe.skipIf(!process.env.DATABASE_URL)("linked computers over HTTP and WebSo
 				});
 			link.send({ type: "end", id: frame.id });
 		}
-		expect((await listing).tools).toMatchObject({
+		expect((await listing).linkedComputers?.tools).toMatchObject({
 			gateway__notes__read: { linkedComputer: computer.id, writeOrDelete: false },
 			gateway__notes__write: { linkedComputer: computer.id, writeOrDelete: true },
 		});

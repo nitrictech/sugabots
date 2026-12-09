@@ -16,7 +16,7 @@ import { LinkedComputerLinks } from "../../linked-computers/linked-computer-link
 import {
 	type LinkedComputerCatalog,
 	linkedComputerRowsFor,
-	offerLinkedComputerTools,
+	linkedComputerToolOffers,
 } from "../../linked-computers/tools.ts";
 import type { BotPrincipal } from "../../principal.ts";
 import type { Approved } from "../../proofs/approved.ts";
@@ -109,6 +109,7 @@ export function from(
 	links?: LinkedComputerLinks.Interface,
 ): Interface {
 	const turns = new Map<string, TurnConnectors>();
+	const offerLinked = links && linkedComputerToolOffers(links);
 	const find = (principal: BotPrincipal, connectorId: string, name: string) => {
 		const turn = turns.get(principal.turn);
 		if (turn?.executionNumber !== principal.executionNumber) return undefined;
@@ -176,9 +177,8 @@ export function from(
 					turn.sessions,
 				);
 				const linkedComputers =
-					links &&
-					(yield* offerLinkedComputerTools(
-						links,
+					offerLinked &&
+					(yield* offerLinked(
 						principal,
 						catalog.handles ?? Object.values(catalog.tools).map(({ handle }) => handle),
 					));

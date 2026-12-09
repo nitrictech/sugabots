@@ -1,6 +1,8 @@
 import { Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
+	seedAutomation,
+	seedAutomationFeed,
 	seedBot,
 	seedMember,
 	seedProjectChat,
@@ -15,7 +17,7 @@ import { authenticators, principals } from "../proofs/world.test-support.ts";
 import { unimplemented } from "../testing.ts";
 import { LinkedComputerLinks } from "./linked-computer-links.ts";
 import { linkedComputer } from "./sql.ts";
-import { offerLinkedComputerTools } from "./tools.ts";
+import { linkedComputerToolOffers } from "./tools.ts";
 
 describe("linked computers in a turn", () => {
 	let workspace: string;
@@ -66,8 +68,9 @@ describe("linked computers in a turn", () => {
 	};
 	const ownTurn = async (bot = personal) =>
 		as.botFor(creator, bot.id, await seedProjectChat(workspace, bot.defaultProject, creator));
+	const offers = linkedComputerToolOffers(noLink);
 	const offer = (principal: BotPrincipal, handles: string[] = []) =>
-		runOnPostgres(offerLinkedComputerTools(noLink, principal, handles));
+		runOnPostgres(offers(principal, handles));
 	const call = (principal: BotPrincipal, linkedComputer = computer) =>
 		runOnPostgres(
 			callTool
@@ -148,16 +151,34 @@ describe("linked computers in a turn", () => {
 		await refused(principal);
 	});
 
-	it.each(["webhook", "routine", "manual"] as const)(
-		"checks the bounds of a %s run",
+	it("keeps linked computers out of an automation's feed", async () => {
+		const automation = await seedAutomation(workspace, personal.defaultProject);
+		const feed = await seedAutomationFeed(workspace, automation);
+		await refused(await as.botFor(creator, personal.id, feed));
+	});
+
+	it.each(["webhook", "github"] as const)(
+		"refuses a %s run and the creator's reply in its chat",
 		async (kind) => {
-			const { principal } = await as.run(workspace, personal.defaultProject, personal.id, kind);
+			const { principal, run } = await as.run(
+				workspace,
+				personal.defaultProject,
+				personal.id,
+				kind,
+			);
 			if (principal._tag !== "AutomationRun" && principal._tag !== "BotForAsker")
 				throw new Error("Expected an automation run");
-			if (kind === "webhook") await refused(principal);
-			else expect((await offer(principal)).tools).toHaveProperty("office__local__read");
+			await refused(principal);
+			await refused(await as.botFor(creator, personal.id, run.chat));
 		},
 	);
+
+	it.each(["routine", "manual"] as const)("checks the bounds of a %s run", async (kind) => {
+		const { principal } = await as.run(workspace, personal.defaultProject, personal.id, kind);
+		if (principal._tag !== "AutomationRun" && principal._tag !== "BotForAsker")
+			throw new Error("Expected an automation run");
+		expect((await offer(principal)).tools).toHaveProperty("office__local__read");
+	});
 
 	it("offers the offline listing with a unique handle and fails calls with the offline error", async () => {
 		const duplicate = await addComputer(creator);

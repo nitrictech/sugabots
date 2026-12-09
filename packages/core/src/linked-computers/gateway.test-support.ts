@@ -20,6 +20,7 @@ export function gatewayReply(
 	request: { method: string; body: string | null },
 	call: (params: { name: string; arguments?: unknown }) => Response = () =>
 		Response.json({ content: [{ type: "text", text: "A note" }] }),
+	tools: ServerToolDefinitions = gatewayTools,
 ) {
 	if (request.method !== "POST" || !request.body) return new Response(null, { status: 405 });
 	const rpc = JSON.parse(request.body);
@@ -40,7 +41,7 @@ export function gatewayReply(
 		case "notifications/initialized":
 			return new Response(null, { status: 202 });
 		case "tools/list":
-			return answer({ tools: gatewayTools });
+			return answer({ tools });
 		case "tools/call": {
 			const response = call(rpc.params);
 			return response.headers.get("content-type") === "text/event-stream"

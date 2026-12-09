@@ -51,7 +51,7 @@ export interface ServerSession {
 	list(signal?: AbortSignal): Promise<ServerListing>;
 	/** run calls `name` from `listing` without listing the tools again. */
 	run(
-		listing: ServerListing,
+		listing: Pick<ServerListing, "definitions">,
 		name: string,
 		input: unknown,
 		options: ToolExecutionOptions<unknown>,

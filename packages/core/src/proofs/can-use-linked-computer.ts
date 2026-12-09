@@ -33,6 +33,7 @@ export const proveCanUseLinkedComputers = <P>(principal: Named<P, Principal>) =>
 			facts.workspace !== acting.workspace ||
 			(acting._tag === "BotForAsker" && acting.asker !== facts.personalBotCreator) ||
 			(acting._tag === "AutomationRun" && acting.run !== facts.run?.run) ||
+			facts.chatKind === "automation_feed" ||
 			facts.startedByBrief ||
 			facts.reason === "brief" ||
 			!hasMemberBounds(facts)
@@ -48,6 +49,7 @@ const toolListing = {
 	id: linkedComputer.id,
 	name: linkedComputer.name,
 	tools: linkedComputer.tools,
+	toolsListedAt: linkedComputer.toolsListedAt,
 	online: isOnline,
 };
 
@@ -55,6 +57,7 @@ type LinkedComputerToolsRow = {
 	id: string;
 	name: string;
 	tools: (typeof linkedComputer.$inferSelect)["tools"];
+	toolsListedAt: Date | null;
 	online: boolean;
 };
 

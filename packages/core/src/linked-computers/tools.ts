@@ -12,20 +12,22 @@ import {
 import { ApprovalRefused } from "@sugabots/contracts/errors/proofs";
 import type { JSONSchema7 } from "ai";
 import { eq, sql } from "drizzle-orm";
-import { Effect } from "effect";
+import { Clock, Duration, Effect } from "effect";
+import { LISTING_FAILURE_LIFETIME, LISTING_LIFETIME } from "../chats/tools/connector-catalog.ts";
 import { Turns } from "../chats/turns/turns.ts";
 import { type Database, query, transaction } from "../database/database.ts";
 import type { BotPrincipal } from "../principal.ts";
 import type { Approved } from "../proofs/approved.ts";
 import {
+	type CanUseLinkedComputer,
 	linkedComputersFor,
+	proveCanUseLinkedComputer,
 	proveCanUseLinkedComputers,
 } from "../proofs/can-use-linked-computer.ts";
 import { named } from "../proofs/proof.ts";
 import type { RunsTurn } from "../proofs/runs-turn.ts";
 import {
 	connectServer,
-	type ServerListing,
 	type ServerSession,
 	type ServerToolDefinitions,
 } from "../providers/connectors/mcp.ts";
@@ -49,10 +51,11 @@ export interface LinkedComputerCatalog {
 
 const gatewayUrl = "http://linked-computer/mcp";
 
-export function openGateway(
+export function openGateway<P, C>(
 	links: LinkedComputerLinks.Interface,
-	computer: { id: string; online: boolean },
+	use: CanUseLinkedComputer<P, C>,
 ) {
+	const { computer } = use;
 	if (!computer.online) return Effect.fail(new Offline());
 	return Effect.acquireRelease(
 		gatewayRequest(async () => {
@@ -92,19 +95,24 @@ export const runGatewayTool = <P, T, X, C>(
 	running: RunsTurn<P, T>,
 	approved: Approved<NoInfer<P>, X, [C], "linkedComputers.callTool">,
 	session: ServerSession,
-	listing: ServerListing,
+	tool: ServerToolDefinitions[number],
 ) =>
 	Effect.gen(function* () {
 		const call = approved.call.value;
 		if (call.kind !== "toolCall") return yield* new ApprovalRefused();
 		yield* transaction(Turns.holdTurnForToolWrite(running));
 		return yield* gatewayRequest((signal) =>
-			session.run(listing, approved.input.tool, approved.input.arguments, {
-				toolCallId: approved.sdkToolCallId ?? call.toolCall,
-				messages: [],
-				abortSignal: signal,
-				context: undefined,
-			}),
+			session.run(
+				{ definitions: { tools: [tool] } },
+				approved.input.tool,
+				approved.input.arguments,
+				{
+					toolCallId: approved.sdkToolCallId ?? call.toolCall,
+					messages: [],
+					abortSignal: signal,
+					context: undefined,
+				},
+			),
 		).pipe(
 			Effect.catchTag("LinkedComputerUnknownOutcome", (error) =>
 				Effect.gen(function* () {
@@ -117,13 +125,33 @@ export const runGatewayTool = <P, T, X, C>(
 		);
 	});
 
-export const recordListing = (id: string, tools: ServerToolDefinitions) =>
-	query((db) =>
-		db
-			.update(linkedComputer)
-			.set({ tools, toolsListedAt: sql`clock_timestamp()` })
-			.where(eq(linkedComputer.id, id)),
+export function listingIsFresh(
+	computer: { tools: ServerToolDefinitions | null; toolsListedAt: Date | null },
+	now: number,
+) {
+	return (
+		computer.tools !== null &&
+		computer.toolsListedAt !== null &&
+		now - computer.toolsListedAt.getTime() < Duration.toMillis(LISTING_LIFETIME)
 	);
+}
+
+export const refreshGatewayListing = <P, C>(
+	use: CanUseLinkedComputer<P, C>,
+	session: ServerSession,
+) =>
+	Effect.gen(function* () {
+		const {
+			definitions: { tools },
+		} = yield* gatewayRequest(session.list);
+		yield* query((db) =>
+			db
+				.update(linkedComputer)
+				.set({ tools, toolsListedAt: sql`clock_timestamp()` })
+				.where(eq(linkedComputer.id, use.computer.id)),
+		);
+		return tools;
+	});
 
 export function gatewayToolWritesOrDeletes(tool: ServerToolDefinitions[number]) {
 	return connectorToolWritesOrDeletes({ readOnly: tool.annotations?.readOnlyHint ?? null });
@@ -137,60 +165,80 @@ export const linkedComputerRowsFor = (principal: BotPrincipal) =>
 		),
 	);
 
-export const offerLinkedComputerTools = (
-	links: LinkedComputerLinks.Interface,
-	principal: BotPrincipal,
-	connectorHandles: Iterable<string>,
-): Effect.Effect<LinkedComputerCatalog, never, Database> =>
-	Effect.gen(function* () {
-		const taken = new Set(connectorHandles);
-		const computers = (yield* linkedComputerRowsFor(principal)).map((computer) => {
-			const slug = slugify(computer.name) || "computer";
-			let handle = slug;
-			for (let suffix = 2; taken.has(handle); suffix++) handle = `${slug}-${suffix}`;
-			taken.add(handle);
-			return { ...computer, handle };
-		});
-		const listings = yield* Effect.forEach(
-			computers,
-			(computer) =>
-				Effect.scoped(
-					Effect.gen(function* () {
-						if (!computer.online) return computer.tools ?? [];
-						const session = yield* openGateway(links, computer);
-						const { definitions } = yield* gatewayRequest(session.list);
-						yield* recordListing(computer.id, definitions.tools);
-						return definitions.tools;
-					}),
-				).pipe(
-					Effect.catch((error) =>
-						Effect.logWarning("Couldn't list a linked computer's tools", {
-							linkedComputer: computer.id,
-							error,
-						}).pipe(Effect.as(computer.tools ?? [])),
-					),
-					Effect.map((tools) =>
-						tools.map(
-							(tool) =>
-								[
-									connectorToolKey(computer.handle, tool.name),
-									{
-										linkedComputer: computer.id,
-										handle: computer.handle,
-										remoteToolName: tool.name,
-										description: tool.description ?? "",
-										inputSchema: tool.inputSchema as JSONSchema7,
-										access: "allow",
-										writeOrDelete: gatewayToolWritesOrDeletes(tool),
-									} satisfies OfferedLinkedComputerTool,
-								] as const,
+export function linkedComputerToolOffers(links: LinkedComputerLinks.Interface) {
+	const failedUntil = new Map<string, number>();
+	return (
+		principal: BotPrincipal,
+		connectorHandles: Iterable<string>,
+	): Effect.Effect<LinkedComputerCatalog, never, Database> =>
+		Effect.gen(function* () {
+			const now = yield* Clock.currentTimeMillis;
+			for (const [id, until] of failedUntil) {
+				if (until <= now) failedUntil.delete(id);
+			}
+			const taken = new Set(connectorHandles);
+			const computers = (yield* linkedComputerRowsFor(principal)).map((computer) => {
+				const slug = slugify(computer.name) || "computer";
+				let handle = slug;
+				for (let suffix = 2; taken.has(handle); suffix++) handle = `${slug}-${suffix}`;
+				taken.add(handle);
+				return { ...computer, handle };
+			});
+			const listings = yield* Effect.forEach(
+				computers,
+				(computer) =>
+					Effect.scoped(
+						Effect.gen(function* () {
+							if (!computer.online || listingIsFresh(computer, now) || failedUntil.has(computer.id))
+								return computer.tools ?? [];
+							return yield* named(principal, computer.id, (acting, id) =>
+								Effect.gen(function* () {
+									const use = yield* proveCanUseLinkedComputer(acting, id);
+									if (listingIsFresh(use.computer, now)) return use.computer.tools ?? [];
+									const session = yield* openGateway(links, use);
+									return yield* refreshGatewayListing(use, session);
+								}),
+							);
+						}),
+					).pipe(
+						Effect.catch((error) =>
+							Effect.gen(function* () {
+								if (error._tag === "ResourceHidden") return [];
+								const failedAt = yield* Clock.currentTimeMillis;
+								failedUntil.set(
+									computer.id,
+									failedAt + Duration.toMillis(LISTING_FAILURE_LIFETIME),
+								);
+								yield* Effect.logWarning("Couldn't list a linked computer's tools", {
+									linkedComputer: computer.id,
+									error,
+								});
+								return computer.tools ?? [];
+							}),
+						),
+						Effect.map((tools) =>
+							tools.map(
+								(tool) =>
+									[
+										connectorToolKey(computer.handle, tool.name),
+										{
+											linkedComputer: computer.id,
+											handle: computer.handle,
+											remoteToolName: tool.name,
+											description: tool.description ?? "",
+											inputSchema: tool.inputSchema as JSONSchema7,
+											access: "allow",
+											writeOrDelete: gatewayToolWritesOrDeletes(tool),
+										} satisfies OfferedLinkedComputerTool,
+									] as const,
+							),
 						),
 					),
-				),
-			{ concurrency: 4 },
-		);
-		return {
-			computers: computers.map(({ name, handle, online }) => ({ name, handle, online })),
-			tools: Object.fromEntries(listings.flat()),
-		};
-	});
+				{ concurrency: 4 },
+			);
+			return {
+				computers: computers.map(({ name, handle, online }) => ({ name, handle, online })),
+				tools: Object.fromEntries(listings.flat()),
+			};
+		});
+}

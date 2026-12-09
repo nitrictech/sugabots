@@ -16,13 +16,18 @@ import {
 	seedWorkspace,
 } from "../authentication/seed.test-support.ts";
 import { query, transaction } from "./database.ts";
-import { turn } from "./schema.ts";
+import { projectChat, turn } from "./schema.ts";
 import { closeDatabase, onDatabase, runOnPostgres } from "./testing.ts";
 
 /** The migration that moved `main`'s installations to bots and projects, whose steps these are. */
 const UPGRADE = join(
 	dirname(fileURLToPath(import.meta.url)),
 	"../../drizzle/20261125093952_bots_projects_and_chats/migration.sql",
+);
+
+const LINKED_COMPUTERS_UPGRADE = join(
+	dirname(fileURLToPath(import.meta.url)),
+	"../../drizzle/20261209003743_linked_computer_tools/migration.sql",
 );
 
 /** A step's heading in the migration: a comment line of its own, starting the step. */
@@ -32,8 +37,8 @@ const STEP_HEADING = "-- ## ";
  * The statements of the migration's step headed `step` that fill in rows it
  * found, as it runs them.
  */
-function backfillsOf(step: string): string[] {
-	const statements = readFileSync(UPGRADE, "utf8")
+function backfillsOf(step: string, migration = UPGRADE): string[] {
+	const statements = readFileSync(migration, "utf8")
 		.split("--> statement-breakpoint")
 		.map((statement) => statement.split("\n"));
 	const inStep: string[][] = [];
@@ -132,10 +137,6 @@ describe.skipIf(!process.env.DATABASE_URL)("the asker backfills", () => {
 		);
 	});
 
-	afterAll(async () => {
-		await closeDatabase();
-	});
-
 	const stored = async (turnId: string | undefined) => {
 		const [row] = await onDatabase((db) =>
 			db
@@ -174,5 +175,55 @@ describe.skipIf(!process.env.DATABASE_URL)("the asker backfills", () => {
 			endRequested: "lost_reach",
 		});
 		expect(await stored(turns.nobodyEnded)).toMatchObject({ endRequested: null });
+	});
+});
+
+afterAll(closeDatabase);
+
+describe.skipIf(!process.env.DATABASE_URL)("the briefed chat backfill", () => {
+	it("marks chats with an opening brief or a brief turn", async () => {
+		const workspace = await seedWorkspace();
+		const member = await seedMember(workspace, "editor");
+		const bot = await seedBot(workspace, { visibility: "personal", createdById: member });
+		const briefingBot = await seedBot(workspace);
+		const makeChat = () => seedProjectChat(workspace, bot.defaultProject, member);
+		const waitingForTurn = await makeChat();
+		await seedMessage(waitingForTurn, { bot: briefingBot.id });
+
+		const withBriefTurn = await makeChat();
+		await seedMessage(withBriefTurn, { member });
+		const brief = await seedMessage(withBriefTurn, { bot: briefingBot.id });
+		await seedTurn(withBriefTurn, bot.id, brief, { reason: "brief", status: "done" });
+
+		const ordinary = await makeChat();
+		await seedMessage(ordinary, { member });
+		await seedMessage(ordinary, { bot: briefingBot.id });
+
+		await runOnPostgres(
+			transaction(
+				Effect.forEach(
+					backfillsOf("", LINKED_COMPUTERS_UPGRADE),
+					(statement) => query((db) => db.execute(sql.raw(statement))),
+					{ discard: true },
+				),
+			),
+		);
+
+		const rows = await onDatabase((db) =>
+			db
+				.select({
+					chat: projectChat.chatId,
+					startedByBrief: projectChat.startedByBrief,
+				})
+				.from(projectChat)
+				.where(inArray(projectChat.chatId, [waitingForTurn, withBriefTurn, ordinary])),
+		);
+		expect(
+			Object.fromEntries(rows.map(({ chat, startedByBrief }) => [chat, startedByBrief])),
+		).toEqual({
+			[waitingForTurn]: true,
+			[withBriefTurn]: true,
+			[ordinary]: false,
+		});
 	});
 });

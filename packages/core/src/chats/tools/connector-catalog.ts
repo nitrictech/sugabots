@@ -258,7 +258,7 @@ export const layer = layerNoDeps.pipe(
 export const LISTING_LIFETIME = Duration.minutes(15);
 
 /** Spares turns the wait for a server that just failed to answer. */
-const FAILURE_LIFETIME = Duration.minutes(1);
+export const LISTING_FAILURE_LIFETIME = Duration.minutes(1);
 
 interface KeptListing {
 	listing: ServerListing;
@@ -511,7 +511,7 @@ export function from({
 						const failed = failedListings.get(target.connectorId);
 						if (
 							failed?.revision === target.configurationRevision &&
-							now - failed.at < Duration.toMillis(FAILURE_LIFETIME)
+							now - failed.at < Duration.toMillis(LISTING_FAILURE_LIFETIME)
 						) {
 							return needsSignIn(failed.error.cause) ? ("sign_in_expired" as const) : failed.error;
 						}

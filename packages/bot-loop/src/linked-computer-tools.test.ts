@@ -1,10 +1,10 @@
 import { UnknownOutcome } from "@sugabots/contracts/errors/linked-computers";
-import { seedSession } from "@sugabots/core/authentication/seed.test-support";
+import { seedMember, seedSession } from "@sugabots/core/authentication/seed.test-support";
 import { CALL_TOOL, TOOL_SEARCH } from "@sugabots/core/chats/tools/tool-search/tool";
 import { aChatAwaitingReply } from "@sugabots/core/chats/turns/testing";
 import { linkedComputer } from "@sugabots/core/database/schema";
 import { closeDatabase, onDatabase } from "@sugabots/core/database/testing";
-import { gatewayReply } from "@sugabots/core/linked-computers/gateway.test-support";
+import { gatewayReply, gatewayTools } from "@sugabots/core/linked-computers/gateway.test-support";
 import type { LinkedComputerLinks } from "@sugabots/core/linked-computers/linked-computer-links";
 import { asMember } from "@sugabots/core/operations/chats/testing";
 import { eq } from "drizzle-orm";
@@ -45,19 +45,23 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			input: { tool: `office__notes__${tool}`, arguments: {} },
 		});
 
-		function linksTo(call: (id: string, name: string) => Response): LinkedComputerLinks.Interface {
+		function linksTo(
+			call: (id: string, name: string) => Response,
+			onRequest?: (method: string) => Promise<void> | void,
+			tools?: () => typeof gatewayTools,
+		): LinkedComputerLinks.Interface {
 			return {
 				serve: () => Effect.die("No socket expected"),
 				online: () => Effect.succeed(true),
 				fetchFor: (id) => async (input, init) => {
 					const request = new Request(input, init);
 					expect(new URL(request.url).pathname).toBe("/mcp");
+					const body = request.body ? await request.text() : null;
+					if (body) await onRequest?.(JSON.parse(body).method);
 					return gatewayReply(
-						{
-							method: request.method,
-							body: request.body ? await request.text() : null,
-						},
+						{ method: request.method, body },
 						({ name }) => call(id, name),
+						tools?.(),
 					);
 				},
 			};
@@ -80,7 +84,13 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				{ calls: [send("read")] },
 				{ text: ["Here is the note."] },
 			);
-			const ran = await loop.runTurn(chatId, { model, linkedComputerLinks: linksTo(call) });
+			const methods = vi.fn();
+			const ran = await loop.runTurn(chatId, {
+				model,
+				linkedComputerLinks: linksTo(call, methods),
+			});
+			expect(methods.mock.calls.filter(([method]) => method === "tools/list")).toHaveLength(1);
+			expect(methods.mock.calls.filter(([method]) => method === "initialize")).toHaveLength(2);
 			expect(ran.outcomes.at(-1)).toEqual({ _tag: "Finished" });
 			expect(call).toHaveBeenCalledExactlyOnceWith(computer, "notes__read");
 			const recorded = await callsOf(ran.turnId);
@@ -107,7 +117,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 		it.each([false, true])(
 			"binds an approved write to its linked computer (handle rebound: %s)",
 			async (rebound) => {
-				const { chatId, adminId } = await aChatAwaitingReply(chatsAs, "personal");
+				const { chatId, adminId, workspaceId } = await aChatAwaitingReply(chatsAs, "personal");
 				const computer = await addComputer(adminId);
 				const call = vi.fn(() => Response.json({ content: [{ type: "text", text: "Saved" }] }));
 				const { model } = scriptedSteps({ calls: [send("write")] }, { text: ["Done."] });
@@ -122,6 +132,13 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				});
 				expect(call).not.toHaveBeenCalled();
 				if (!parked) throw new Error("The write did not wait for approval");
+				if (!rebound) {
+					const anotherAdmin = await seedMember(workspaceId, "admin");
+					await expect(
+						chatsAs(anotherAdmin).decide({ toolCallId: parked.id, decision: "allow_once" }),
+					).rejects.toMatchObject({ _tag: "ResourceHidden" });
+					expect((await callsOf(ran.turnId))[0]?.approvalStatus).toBe("pending");
+				}
 				await chatsAs(adminId).decide({ toolCallId: parked.id, decision: "allow_once" });
 				if (rebound) {
 					await onDatabase((db) =>
@@ -141,6 +158,45 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				}
 			},
 		);
+
+		it("asks for approval when a read becomes a write before dispatch", async () => {
+			const { chatId, adminId } = await aChatAwaitingReply(chatsAs, "personal");
+			const computer = await addComputer(adminId);
+			const call = vi.fn(() => Response.json({ content: [{ type: "text", text: "Saved" }] }));
+			let sessionsInitialized = 0;
+			const links = linksTo(
+				call,
+				async (method) => {
+					if (method !== "initialize" || ++sessionsInitialized !== 2) return;
+					// The model planned a read. Its listing expires as the call opens its session.
+					await onDatabase((db) =>
+						db
+							.update(linkedComputer)
+							.set({ toolsListedAt: new Date(0) })
+							.where(eq(linkedComputer.id, computer)),
+					);
+				},
+				() =>
+					gatewayTools.map((tool) =>
+						sessionsInitialized >= 2 ? { ...tool, annotations: { readOnlyHint: false } } : tool,
+					),
+			);
+			const { model } = scriptedSteps({ calls: [send("read")] }, { text: ["Done."] });
+			const ran = await loop.runTurn(chatId, { model, linkedComputerLinks: links });
+			expect(ran.outcomes.at(-1)).toMatchObject({ _tag: "Waiting" });
+			expect(call).not.toHaveBeenCalled();
+			const [parked] = await callsOf(ran.turnId);
+			expect(parked).toMatchObject({
+				tool: "office__notes__read",
+				status: "awaiting_approval",
+				writeOrDelete: true,
+				approvalResolvedTargets: { linkedComputer: computer, linkedComputerTool: "notes__read" },
+			});
+			if (!parked) throw new Error("The changed tool did not wait for approval");
+			await chatsAs(adminId).decide({ toolCallId: parked.id, decision: "allow_once" });
+			expect(await resumeAt(ran, 1)).toEqual({ _tag: "Finished" });
+			expect(call).toHaveBeenCalledExactlyOnceWith(computer, "notes__read");
+		});
 
 		it.each([false, true])(
 			"records an unknown outcome once (streamed response: %s)",
