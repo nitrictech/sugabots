@@ -5,7 +5,7 @@ import {
 	MAX_STICKY_NOTES,
 	type StickyNote,
 } from "@sugabots/contracts/boards";
-import { Maximize, Minus, Play, Plus } from "lucide-react";
+import { Maximize, Minus, Play, Plus, Redo2, Undo2 } from "lucide-react";
 import { memo, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import {
 	type ReactZoomPanPinchRef,
@@ -17,6 +17,7 @@ import { Button } from "@/ui/button.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { ResizeHandle } from "@/ui/resize-handle.tsx";
 import { ArtboardInspector } from "./ArtboardInspector.tsx";
+import { useArtboardEdits } from "./artboard-edits.ts";
 import { BoardPlayback } from "./BoardPlayback.tsx";
 import { BoardStickyNote, NOTE_MIN_HEIGHT, type NoteControls } from "./BoardStickyNote.tsx";
 
@@ -77,6 +78,7 @@ interface ArtboardActions {
 
 interface Props {
 	fileId?: string;
+	mayChange?: boolean;
 	toolbar?: ReactNode;
 	onAddNote?: (center: BoardPoint) => void;
 	noteControls?: (note: StickyNote) => NoteControls;
@@ -134,6 +136,7 @@ const ArtboardContent = memo(function ArtboardContent({
 /** Fills a sized container. A single transform keeps each HTML page laid out in board pixels. */
 function BoardOverview({
 	fileId,
+	mayChange = false,
 	board,
 	renderArtboard,
 	toolbar,
@@ -145,13 +148,15 @@ function BoardOverview({
 	onEscape,
 	onPlay,
 }: Props & { onPlay?: (artboard: Artboard, opener: HTMLButtonElement) => void }) {
+	const editsFor = useArtboardEdits(fileId);
 	const [minScale, setMinScale] = useState(MIN_SCALE);
 	const [editing, setEditing] = useState<string>();
 	const pane = useRef<HTMLElement>(null);
 	const [width, setWidth] = useState(304);
 	const [panelOpen, setPanelOpen] = useState(false);
 	const [panel, setPanel] = useState<HTMLElement | null>(null);
-	const inspecting = fileId && board.artboards.some((a) => a.id === editing);
+	const inspecting = fileId && board.artboards.find((a) => a.id === editing);
+	const edits = inspecting && mayChange ? editsFor(inspecting) : undefined;
 	const [scale, setScale] = useState(0);
 	const first = board.artboards[0];
 	if (!first && !board.notes.length && !renderControls)
@@ -199,6 +204,7 @@ function BoardOverview({
 					aria-label="Board"
 					className="flex h-full min-h-0 flex-col"
 					onKeyDown={(event) => {
+						if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
 						if (event.key === "Escape") {
 							setEditing(undefined);
 							onEscape?.();
@@ -240,6 +246,26 @@ function BoardOverview({
 							>
 								Add note
 							</Button>
+						)}
+						{edits && (
+							<>
+								<IconButton
+									label="Undo"
+									shape="square"
+									disabled={edits.disabled || !edits.history.undo.length}
+									onClick={() => void edits.change("undo")}
+								>
+									<Undo2 />
+								</IconButton>
+								<IconButton
+									label="Redo"
+									shape="square"
+									disabled={edits.disabled || !edits.history.redo.length}
+									onClick={() => void edits.change("redo")}
+								>
+									<Redo2 />
+								</IconButton>
+							</>
 						)}
 						{toolbar}
 						{onPlay && first && (
@@ -379,6 +405,8 @@ function BoardOverview({
 										{editing === artboard.id && fileId && panel ? (
 											<ArtboardInspector
 												key={artboard.revision}
+												edits={edits}
+												scale={scale}
 												fileId={fileId}
 												artboard={artboard}
 												panel={panel}

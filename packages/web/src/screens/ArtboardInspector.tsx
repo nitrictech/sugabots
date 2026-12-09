@@ -1,17 +1,26 @@
 import { inspectedProperties } from "@sugabots/contracts/artboard-inspection";
+import type { ArtboardPatch } from "@sugabots/contracts/artboard-patch";
 import type { ArtboardLayer } from "@sugabots/contracts/artboard-source";
 import type { Artboard } from "@sugabots/contracts/boards";
 import { ARTBOARD_CONTENT_POLICY } from "@sugabots/contracts/file-pages";
+import { MAX_FILE_CONTENT_CHARACTERS } from "@sugabots/contracts/files";
 import { Option, Schema } from "effect";
 import { SlidersHorizontal } from "lucide-react";
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useArtboardLayers, useArtboardPage } from "@/lib/files.ts";
 import { Button } from "@/ui/button.tsx";
 import { CloseButton } from "@/ui/close-button.tsx";
+import { DropdownMenuItem } from "@/ui/dropdown-menu.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
+import { MoreMenu } from "@/ui/more-menu.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs.tsx";
+import { Textarea } from "@/ui/textarea.tsx";
+import { ArtboardProperties, ToolbarStyles } from "./ArtboardProperties.tsx";
+import type { ArtboardEdits } from "./artboard-edits.ts";
+import { ElementGeometry, elementGeometry, geometryEdits } from "./ElementGeometry.tsx";
 import { ElementToolbar } from "./ElementToolbar.tsx";
+import { arrowShift } from "./frame-controls.tsx";
 import { FrameError, SandboxedFrame, withContentPolicy } from "./HtmlFrame.tsx";
 
 const bounded = Schema.String.check(Schema.isMaxLength(512));
@@ -41,6 +50,21 @@ const ready = Schema.is(
 );
 const message = Schema.Union([
 	Schema.Struct({ ...envelope, type: Schema.Literals(["attached", "leave"]) }),
+	Schema.Struct({ ...envelope, type: Schema.Literal("discard"), editKey: bounded }),
+	Schema.Struct({
+		...envelope,
+		type: Schema.Literal("draft"),
+		editKey: bounded,
+		id: Schema.Int,
+		text: Schema.String.check(Schema.isMaxLength(MAX_FILE_CONTENT_CHARACTERS)),
+		done: Schema.Boolean,
+	}),
+	Schema.Struct({
+		...envelope,
+		type: Schema.Literal("requestText"),
+		editKey: bounded,
+		id: Schema.Int,
+	}),
 	Schema.Struct({
 		...envelope,
 		type: Schema.Literals(["hover", "select"]),
@@ -50,6 +74,10 @@ const message = Schema.Union([
 	Schema.Struct({
 		...envelope,
 		type: Schema.Literal("measurement"),
+		hasText: Schema.Boolean,
+		alt: bounded,
+		geometrySupported: Schema.Boolean,
+		origin: Schema.NullOr(Schema.Tuple([bounded, bounded])),
 		selectedId: Schema.NullOr(Schema.Int),
 		hover: target,
 		selected: target,
@@ -62,6 +90,8 @@ const message = Schema.Union([
 ]);
 const decode = Schema.decodeUnknownOption(message, { onExcessProperty: "error" });
 type Props = {
+	edits?: ArtboardEdits;
+	scale: number;
 	artboard: Artboard;
 	panelOpen: boolean;
 	setPanelOpen: (open: boolean) => void;
@@ -80,6 +110,8 @@ export function ArtboardInspector({ fileId, ...props }: Props & { fileId: string
 }
 
 function InspectionFrame({
+	edits,
+	scale,
 	artboard,
 	panelOpen,
 	setPanelOpen,
@@ -92,10 +124,23 @@ function InspectionFrame({
 	const [session, setSession] = useState<string>();
 	const [state, setState] = useState<Extract<typeof message.Type, { type: "measurement" }>>();
 	const rows = useMemo(() => new Map(layers.map((layer) => [layer.id, layer])), [layers]);
+	const focusSelection = useEffectEvent(() =>
+		(edits ? surface.current : frame.current)?.focus({ preventScroll: true }),
+	);
 	const leaveArtboard = useEffectEvent(leave);
-	const documentSession = useRef<{ id: string; attached: boolean }>(undefined);
+	const documentSession = useRef<{ id: string; editKey: string; attached: boolean }>(undefined);
 	function documentLoaded() {
-		documentSession.current = { id: crypto.randomUUID(), attached: false };
+		documentSession.current = {
+			id: crypto.randomUUID(),
+			editKey: crypto.randomUUID(),
+			attached: false,
+		};
+		editingId.current = undefined;
+		setEditing(false);
+		if (edits?.history.draft?.revision === artboard.revision) {
+			edits.history.refusedText = edits.history.draft.text;
+			edits.history.draft = undefined;
+		}
 		setState(undefined);
 		setSession(undefined);
 	}
@@ -112,6 +157,7 @@ function InspectionFrame({
 					{
 						version: 1,
 						type: "init",
+						editKey: current.editKey,
 						session: sessionId,
 						artboard: artboard.id,
 						revision: artboard.revision,
@@ -133,12 +179,14 @@ function InspectionFrame({
 			if (m.type === "attached") {
 				if (current.attached) return;
 				current.attached = true;
-				frame.current?.focus({ preventScroll: true });
+				focusSelection();
 				setSession(sessionId);
 				return;
 			}
 			if (!current.attached) return;
+			if ("editKey" in m && m.editKey !== current.editKey) return;
 			if ("id" in m && m.id !== null && !rows.has(m.id)) return;
+			onObservation(m);
 			if (m.type === "leave") leaveArtboard();
 			if (
 				m.type === "measurement" &&
@@ -151,6 +199,127 @@ function InspectionFrame({
 		window.addEventListener("message", receive);
 		return () => window.removeEventListener("message", receive);
 	}, [artboard.id, artboard.revision, rows]);
+	const layer = rows.get(state?.selectedId ?? -1);
+	const geometry =
+		layer?.styleEditable &&
+		state?.origin &&
+		state.styles &&
+		elementGeometry({
+			...Object.fromEntries(inspectedProperties.map((key, i) => [key, state.styles?.[i]])),
+			left: state.origin[0],
+			top: state.origin[1],
+		});
+	const [dragging, setDragging] = useState(false);
+	const [editing, setEditing] = useState(false);
+	const unsavedText =
+		edits?.history.draft && edits.history.draft.revision !== artboard.revision
+			? edits.history.draft.text
+			: undefined;
+	const refusedText = editing ? undefined : edits?.history.refusedText;
+	const notice = edits?.history.notice;
+	useEffect(() => {
+		if (unsavedText !== undefined || refusedText !== undefined || notice) setPanelOpen(true);
+	}, [unsavedText, refusedText, notice, setPanelOpen]);
+	const draftId = useId();
+	const editingId = useRef<number>(undefined);
+	const surface = useRef<HTMLFieldSetElement>(null);
+	function send(type: string, id?: number) {
+		frame.current?.contentWindow?.postMessage(
+			{ version: 1, session, artboard: artboard.id, revision: artboard.revision, type, id },
+			"*",
+		);
+	}
+	const inspect = useEffectEvent((id: number) => send("inspect", id));
+	const follow = edits?.history.selection;
+	useEffect(() => {
+		if (session && follow?.revision === artboard.revision && follow.nodeId !== undefined)
+			inspect(follow.nodeId);
+	}, [session, follow, artboard.revision]);
+	function begin(id: number) {
+		if (!edits || edits.disabled || !rows.get(id)?.textEditable) return;
+		if (editingId.current !== undefined) return;
+		setEditing(true);
+		editingId.current = id;
+		frame.current?.focus({ preventScroll: true });
+		send("beginText", id);
+	}
+	const onObservation = useEffectEvent((m: typeof message.Type) => {
+		if (
+			m.type === "requestText" &&
+			(document.activeElement === frame.current || document.activeElement === surface.current)
+		)
+			begin(m.id);
+		if (m.type === "discard" && editingId.current !== undefined) {
+			edits?.discardRefusedText();
+			if (document.activeElement === frame.current) focusSelection();
+			editingId.current = undefined;
+			setEditing(false);
+		}
+		if (
+			m.type === "select" &&
+			edits &&
+			editingId.current === undefined &&
+			document.activeElement === frame.current
+		)
+			surface.current?.focus({ preventScroll: true });
+		if (m.type === "draft" && m.id === editingId.current && edits && rows.get(m.id)?.textEditable) {
+			edits.history.draft = { revision: artboard.revision, text: m.text };
+			if (m.done) {
+				if (document.activeElement === frame.current) focusSelection();
+				editingId.current = undefined;
+				setEditing(false);
+				void edits.change({ nodeId: m.id, edits: [{ op: "setText", text: m.text }] });
+			}
+		}
+	});
+	function commit(changes: ArtboardPatch["edits"]) {
+		return layer ? edits?.change({ nodeId: layer.id, edits: changes }) : undefined;
+	}
+	function shortcut(e: React.KeyboardEvent) {
+		if (
+			!edits ||
+			edits.disabled ||
+			e.defaultPrevented ||
+			e.nativeEvent.isComposing ||
+			e.nativeEvent.keyCode === 229
+		)
+			return;
+		if (e.key === "Escape" && editing) {
+			edits.discardRefusedText();
+			e.stopPropagation();
+			editingId.current = undefined;
+			send("cancelText");
+			setEditing(false);
+			return;
+		}
+		if (
+			(e.target as Element).closest(
+				'input,textarea,select,[role="radio"],[role="menuitem"],[contenteditable=true]',
+			)
+		)
+			return;
+		const mod = e.ctrlKey || e.metaKey,
+			key = e.key.toLowerCase();
+		if (mod && key === "z") void edits.change(e.shiftKey ? "redo" : "undo");
+		else if (!layer) return;
+		else if (mod && key === "d")
+			void edits.change({ nodeId: layer.id, edits: [{ op: "duplicate" }] });
+		else if (key === "delete" || key === "backspace")
+			void edits.change({ nodeId: layer.id, edits: [{ op: "remove" }] });
+		else if (
+			key === "enter" &&
+			(e.target === surface.current ||
+				(e.target as Element).closest('ul button[aria-pressed="true"]'))
+		)
+			begin(layer.id);
+		else if (geometry && key.startsWith("arrow") && !(e.target as Element).closest("ul")) {
+			const by = arrowShift(e);
+			const changes = by && geometryEdits(geometry, by);
+			if (changes) void commit(changes);
+		} else return;
+		e.preventDefault();
+		e.stopPropagation();
+	}
 	const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
 	const selectedId = state?.selectedId;
 	useEffect(() => {
@@ -159,7 +328,13 @@ function InspectionFrame({
 	}, [selectedId, panelOpen, panel]);
 	const depths = new Map<number, number>();
 	return (
-		<div className="relative size-full overflow-hidden">
+		<fieldset
+			aria-label="Artboard selection"
+			ref={surface}
+			tabIndex={-1}
+			onKeyDown={shortcut}
+			className="relative size-full overflow-hidden"
+		>
 			<SandboxedFrame
 				policy={ARTBOARD_CONTENT_POLICY}
 				ref={frame}
@@ -186,6 +361,15 @@ function InspectionFrame({
 								outlineStyle: i === 0 ? "dashed" : "solid",
 							}}
 						>
+							{i === 1 && geometry && edits && !edits.disabled && !editing && (
+								<ElementGeometry
+									key={box.instance}
+									onDraggingChange={setDragging}
+									geometry={geometry}
+									scale={scale}
+									commit={commit}
+								/>
+							)}
 							{i === 0 && box.id !== state?.selectedId && (
 								<span className="absolute bottom-full left-0 whitespace-nowrap bg-background px-1 text-xs">
 									{rows.get(box.id)?.label}
@@ -194,8 +378,18 @@ function InspectionFrame({
 						</div>
 					),
 			)}
-			{anchor && state?.selected && (
+			{anchor && !dragging && !editing && state?.selected && (
 				<ElementToolbar anchor={anchor}>
+					{edits && layer?.styleEditable && state.styles && (
+						<fieldset disabled={edits.disabled} className="contents">
+							<ToolbarStyles
+								key={layer.id}
+								hasText={state.hasText}
+								styles={state.styles}
+								commit={(edit) => commit([edit])}
+							/>
+						</fieldset>
+					)}
 					<IconButton
 						label="Open the Properties panel"
 						shape="square"
@@ -204,6 +398,24 @@ function InspectionFrame({
 					>
 						<SlidersHorizontal />
 					</IconButton>
+					{edits && layer && (
+						<MoreMenu label="More element actions">
+							<DropdownMenuItem
+								disabled={edits.disabled}
+								onClick={() =>
+									void edits.change({ nodeId: layer.id, edits: [{ op: "duplicate" }] })
+								}
+							>
+								Duplicate
+							</DropdownMenuItem>
+							<DropdownMenuItem
+								disabled={edits.disabled}
+								onClick={() => void edits.change({ nodeId: layer.id, edits: [{ op: "remove" }] })}
+							>
+								Delete
+							</DropdownMenuItem>
+						</MoreMenu>
+					)}
 				</ElementToolbar>
 			)}
 			{panelOpen &&
@@ -229,19 +441,7 @@ function InspectionFrame({
 												disabled={!session}
 												className="w-full justify-start aria-pressed:bg-row-selected"
 												style={{ paddingLeft: Math.min(depth, 12) * 8 }}
-												onClick={() =>
-													frame.current?.contentWindow?.postMessage(
-														{
-															version: 1,
-															artboard: artboard.id,
-															revision: artboard.revision,
-															session,
-															type: "inspect",
-															id: layer.id,
-														},
-														"*",
-													)
-												}
+												onClick={() => send("inspect", layer.id)}
 											>
 												<span className="truncate">{layer.label}</span>
 												{(layer.template !== null || layer.tag === "template") && (
@@ -252,10 +452,37 @@ function InspectionFrame({
 									);
 								})}
 							</ul>
+							{unsavedText !== undefined && (
+								<label htmlFor={`${draftId}-unsaved`}>
+									Your unsaved text
+									<Textarea id={`${draftId}-unsaved`} readOnly value={unsavedText} />
+								</label>
+							)}
+							{refusedText !== undefined && (
+								<label htmlFor={draftId}>
+									Previous text draft
+									<Textarea id={draftId} value={refusedText} readOnly />
+								</label>
+							)}
+							{notice && <p role="alert">{notice}</p>}
+							{edits && layer && state?.styles && (
+								<div key={layer.id}>
+									{!state.geometrySupported && <p>Moving and resizing needs a newer browser</p>}
+									<fieldset className="min-w-0" disabled={edits.disabled}>
+										<ArtboardProperties
+											layer={layer}
+											styles={state.styles}
+											hasText={state.hasText}
+											alt={state.alt}
+											commit={(edit) => commit([edit])}
+										/>
+									</fieldset>
+								</div>
+							)}
 						</TabsContent>
 					</Tabs>,
 					panel,
 				)}
-		</div>
+		</fieldset>
 	);
 }

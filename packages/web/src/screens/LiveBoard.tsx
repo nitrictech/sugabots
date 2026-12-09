@@ -122,6 +122,7 @@ function JoinedBoard({ fileId, doc, awareness, renderArtboard, mayChange }: Prop
 	return (
 		<BoardView
 			fileId={fileId}
+			mayChange={mayChange}
 			board={displayed}
 			renderArtboard={renderArtboard}
 			onEscape={() => {

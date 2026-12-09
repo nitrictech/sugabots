@@ -1,4 +1,7 @@
+import { inspectionScript } from "@sugabots/contracts/artboard-inspection";
+import { indexArtboard, markedHtml } from "@sugabots/contracts/artboard-source";
 import { ARTBOARD_OPEN_MESSAGE, artboardLinkRuntime, type Board } from "@sugabots/contracts/boards";
+import { withLeadingTags } from "@sugabots/contracts/file-pages";
 import { boardFromLive, seedLiveBoard } from "@sugabots/contracts/live-board";
 import { LIVE_DOCUMENT_PARTICIPANT } from "@sugabots/contracts/live-document";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -154,6 +157,56 @@ export const Arrange = meta.story({
 
 const prototypeBoard = { artboards: festivalBoard.artboards.slice(0, 2), notes: [] };
 const prototypeFileId = "0199a3a0-0000-7000-8000-123456789000";
+
+/** Selecting a layout or its image exposes the controls for that layer. */
+export const TicketArtwork = meta.story({
+	args: {
+		board: { artboards: festivalBoard.artboards.slice(1, 2), notes: [] },
+		fileId: prototypeFileId,
+		mayChange: true,
+	},
+	beforeEach({ msw }) {
+		const revisionPath = `https://api.storybook.test/files/${prototypeFileId}/artboards/:revision`;
+		const ticket = festivalBoard.artboards[1];
+		if (!ticket) throw new Error("Missing ticket fixture");
+		const source = artboardHtml(ticket).replace(
+			"<footer>",
+			'<section id="artwork" style="display:grid"><img alt="Festival poster"></section><footer>',
+		);
+		const index = indexArtboard(source);
+		const marked = markedHtml(source, index);
+		msw.use(
+			http.get(`${revisionPath}/page`, () =>
+				HttpResponse.json({
+					html: withLeadingTags(
+						marked.html,
+						inspectionScript(marked.markerName) +
+							`<script>addEventListener("message",event=>{
+   if(event.source===parent && event.data==="select-artwork") document.getElementById("artwork").click();
+  });</script>`,
+					),
+				}),
+			),
+			http.get(`${revisionPath}/layers`, () => HttpResponse.json(index.layers)),
+		);
+	},
+	play: async ({ canvas, canvasElement, userEvent }) => {
+		await userEvent.dblClick(canvas.getByRole("button", { name: "Mobile ticket" }));
+		await waitFor(() => {
+			canvasElement.querySelector("iframe")?.contentWindow?.postMessage("select-artwork", "*");
+			expect(canvas.getByRole("button", { name: "Open the Properties panel" })).toBeVisible();
+		});
+		await userEvent.click(canvas.getByRole("button", { name: "Open the Properties panel" }));
+		const layout = await canvas.findByRole("button", { name: "section#artwork" });
+		await waitFor(() => expect(layout).toBeEnabled());
+		await userEvent.click(layout);
+		await expect(await canvas.findByLabelText("Padding")).toBeVisible();
+		await expect(canvas.queryByLabelText("Size")).toBeNull();
+		await userEvent.click(canvas.getByRole("button", { name: "img" }));
+		await expect(await canvas.findByLabelText("Alt text")).toHaveValue("Festival poster");
+		await expect(canvas.getByLabelText("Padding")).toBeVisible();
+	},
+});
 
 /** A member can follow a link from the festival program to the mobile ticket. */
 export const Prototype = meta.story({
