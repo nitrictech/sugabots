@@ -292,7 +292,9 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 	 * function that makes it in the execution given, by default the one
 	 * current when the call was made.
 	 */
-	const allowedChange = async <Name extends "files.write" | "files.edit" | "boards.arrange">(
+	const allowedChange = async <
+		Name extends "files.write" | "files.edit" | "boards.arrange" | "boards.write",
+	>(
 		name: Name,
 		input: InputOf<Name>,
 		inTurn = turnId,
@@ -374,6 +376,53 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		await reachedServer(editor);
 	};
 
+	it("publishes a hand edit to the connected editor without writing a file version", async () => {
+		const { id: fileId } = await runOnPostgres(
+			Files.seedWrittenFile(by, {
+				kind: "board",
+				title: "Designs",
+				content: textOfBoard({ artboards: [] }),
+			}),
+		);
+		const write = await (
+			await allowedChange("boards.write", { fileId, name: "Home", html: "<p>Hi</p>" })
+		)();
+		if (write.status !== "written" || !write.artboard) throw new Error("Expected an artboard");
+		const { id: artboardId, revision: baseRevision } = write.artboard;
+		const kim = await kimJoins(fileId, registry.liveDocuments, {
+			kind: "board",
+			schema: LIVE_BOARD_SCHEMA,
+		});
+		try {
+			const input = {
+				fileId,
+				artboardId,
+				baseRevision,
+				patch: { nodeId: 0, edits: [{ op: "setText", text: "Hello" }] },
+			} as const;
+			const viewer = await signedIn(viewerId);
+			await expect(registry.call(viewer, "boards.editArtboard", input)).rejects.toMatchObject({
+				_tag: "ActionForbidden",
+			});
+			const { revision } = await registry.call(
+				await signedIn(editorId),
+				"boards.editArtboard",
+				input,
+			);
+			await until(() => boardFromLive(kim.document).artboards[0]?.revision === revision);
+			await expect(
+				registry.call(viewer, "boards.restoreArtboardRevision", {
+					fileId,
+					artboardId,
+					from: revision,
+					to: baseRevision,
+				}),
+			).rejects.toMatchObject({ _tag: "ActionForbidden" });
+			expect(await filesAs(editorId).versions(fileId)).toHaveLength(2);
+		} finally {
+			kim.destroy();
+		}
+	});
 	it("writes the live arrangement with a bot change, rolling back and replaying the receipt", async () => {
 		const artboard = {
 			id: randomUUID(),
@@ -2752,14 +2801,17 @@ async function joinAs(
 		}
 	}
 
+	const websocketProvider = new HocuspocusProviderWebsocket({
+		url: "ws://live.invalid",
+		WebSocketPolyfill: SocketToLive,
+	});
+	// The editor detaches from a supplied socket, which otherwise keeps reconnecting.
+	onTestFinished(() => websocketProvider.destroy());
 	const provider = new HocuspocusProvider({
 		name: fileId,
 		document,
 		onStateless: ({ payload }) => onStateless?.(payload),
-		websocketProvider: new HocuspocusProviderWebsocket({
-			url: "ws://live.invalid",
-			WebSocketPolyfill: SocketToLive,
-		}),
+		websocketProvider,
 	});
 	const synced = new Promise((resolve) => provider.on("synced", resolve));
 	// A provider handed its socket doesn't start listening to it by itself.

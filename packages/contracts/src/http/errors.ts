@@ -192,6 +192,7 @@ export const failureForError = {
 	EverySlideSkipped: Conflict,
 	FileExportBusy: ServiceUnavailable,
 	FileImagesFull: Conflict,
+	FileStale: Conflict,
 	LeadsProjects: Conflict,
 	LiveDocumentUnreadable: Conflict,
 	MembershipRemovalPending: Conflict,
@@ -217,6 +218,7 @@ export const failureForError = {
 	SlidePictureExportFailed: Conflict,
 
 	// Too large to take.
+	FileContentTooLarge: PayloadTooLarge,
 	FileTooLarge: PayloadTooLarge,
 
 	ConnectorToolsUnavailable: ServiceUnavailable,
@@ -226,6 +228,7 @@ export const failureForError = {
 	AdministratorInEveryPrivateBot: BadRequest,
 	AdministratorInEveryProject: BadRequest,
 	CreatorInOwnPrivateBot: BadRequest,
+	ArtboardPatchRefused: BadRequest,
 	AssistantHandleFixed: BadRequest,
 	AssistantInstructionsManaged: BadRequest,
 	AutomationRepositoryNotConnected: BadRequest,

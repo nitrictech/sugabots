@@ -120,6 +120,7 @@ export const FILE_KINDS: Record<WrittenFileKind, WrittenFileKindView> = {
 		Full: ({ content, at }) => (
 			<div className="min-h-0 flex-1">
 				<BoardView
+					fileId={at.fileId}
 					board={boardFromText(content)}
 					renderArtboard={(artboard) => <ArtboardFrame fileId={at.fileId} artboard={artboard} />}
 				/>

@@ -23,6 +23,7 @@ import { type BoardPoint, BoardView } from "./BoardView.tsx";
 import { Others, useAwarenessOthers } from "./live-editor.tsx";
 
 interface Props {
+	fileId?: string;
 	doc: Doc;
 	awareness: Awareness;
 	mayChange: boolean;
@@ -36,7 +37,7 @@ export function LiveBoard(props: Props) {
 	return <JoinedBoard key={`${props.doc.clientID}-${props.mayChange}`} {...props} />;
 }
 
-function JoinedBoard({ doc, awareness, renderArtboard, mayChange }: Props) {
+function JoinedBoard({ fileId, doc, awareness, renderArtboard, mayChange }: Props) {
 	const [board, setBoard] = useState(() => boardFromLive(doc));
 	useEffect(() => {
 		const read = () => setBoard(boardFromLive(doc));
@@ -99,6 +100,7 @@ function JoinedBoard({ doc, awareness, renderArtboard, mayChange }: Props) {
 	}
 	return (
 		<BoardView
+			fileId={fileId}
 			board={displayed}
 			renderArtboard={renderArtboard}
 			onEscape={() => {
@@ -158,7 +160,7 @@ function JoinedBoard({ doc, awareness, renderArtboard, mayChange }: Props) {
 					)}
 				</>
 			}
-			renderControls={(a, point) => (
+			renderControls={(a, point, enter) => (
 				<>
 					<button
 						type="button"
@@ -178,8 +180,14 @@ function JoinedBoard({ doc, awareness, renderArtboard, mayChange }: Props) {
 						}}
 						onDoubleClick={(e) => {
 							if (mayChange && e.target !== e.currentTarget) setRenaming(a.id);
+							else enter();
 						}}
 						onKeyDown={(e) => {
+							if (e.key === "Enter" && selected.includes(a.id) && fileId) {
+								e.preventDefault();
+								enter();
+								return;
+							}
 							if (!mayChange || !selected.includes(a.id)) return;
 							if (e.key === "Backspace" || e.key === "Delete") {
 								e.preventDefault();

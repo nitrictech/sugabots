@@ -28,7 +28,21 @@ export const artboardPage = defineOperation(
 			return yield* named(principal, input.fileId.toLowerCase(), (principal, file) =>
 				Effect.gen(function* () {
 					const reach = yield* proveReachesFile(principal, file);
-					return yield* pages.artboardPage(reach, input.revision);
+					return yield* pages.artboardPage(reach, input.revision, input.mode);
+				}),
+			);
+		}),
+);
+
+export const artboardLayers = defineOperation(
+	chatReadsContracts["boards.artboardLayers"],
+	(principal, input) =>
+		Effect.gen(function* () {
+			const pages = yield* FilePages.Service;
+			return yield* named(principal, input.fileId.toLowerCase(), (principal, file) =>
+				Effect.gen(function* () {
+					const reach = yield* proveReachesFile(principal, file);
+					return yield* pages.artboardLayers(reach, input.revision);
 				}),
 			);
 		}),

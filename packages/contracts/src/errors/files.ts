@@ -370,3 +370,31 @@ export class LiveEditorRefused
 		return userText`This editor was made for another version of Sugabots. Reload to get the one this file needs.`;
 	}
 }
+
+export class ArtboardPatchRefused
+	extends Schema.TaggedError<ArtboardPatchRefused>()("ArtboardPatchRefused", {
+		reason: Schema.Literals([
+			"invalid-patch",
+			"missing-node",
+			"malformed-html",
+			"bound-style",
+			"unsupported-style",
+			"invalid-property",
+			"invalid-value",
+			"protected-text",
+			"invalid-attribute",
+			"unsafe-duplicate",
+			"overlapping-edits",
+			"size-limit",
+			"verification-failed",
+			"text-diff-limit",
+		]),
+	})
+	implements DomainError
+{
+	readonly isRetryable = false;
+	override readonly [ErrorReporter.severity] = "Info" as const;
+	get userMessage() {
+		return userText`This change couldn't be applied to the artboard.`;
+	}
+}

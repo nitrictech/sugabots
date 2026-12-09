@@ -184,6 +184,7 @@ function LiveBoardFile({ joined, as, onExportsChange }: LiveFileEditorProps) {
 		awareness && (
 			<div className="min-h-0 flex-1">
 				<LiveBoard
+					fileId={file.id}
 					doc={document}
 					awareness={awareness}
 					mayChange={provider.authorizedScope === "read-write"}

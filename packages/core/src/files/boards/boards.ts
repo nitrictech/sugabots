@@ -12,6 +12,7 @@ import {
 	textOfBoard,
 } from "@sugabots/contracts/boards";
 import {
+	ArtboardPatchRefused,
 	BoardChangeRefused,
 	FileContentTooLarge,
 	FileEditTextUnmatched,
@@ -24,6 +25,7 @@ import { serviceOperations } from "../../database/database.ts";
 import { Ids } from "../../ids/ids.ts";
 import type { Approved } from "../../proofs/approved.ts";
 import type { CanChangeFile } from "../../proofs/can-change-file.ts";
+import type { CanEditFile } from "../../proofs/can-edit-file.ts";
 import type { CanChangeChat } from "../../proofs/project-permissions.ts";
 import type { ReachesFile } from "../../proofs/reaches-file.ts";
 import { processLayer, Tier } from "../../tiers.ts";
@@ -31,15 +33,18 @@ import { createFileInChat, Files, reviseWrittenFile } from "../files.ts";
 import { LiveDocuments } from "../live-documents/live-documents.ts";
 import { contentRevision } from "../versions.ts";
 import { artboardKey, readArtboardHtml } from "./artboard-html.ts";
+import { applyArtboardPatch } from "./artboard-patch.ts";
 
 /**
- * The changes bots make to boards, and how one artboard is read. Each change
+ * Member hand edits change the live revision. A bot change also
  * writes the board's next file version under the file's row lock. A change to
  * one artboard names the revision it was made on, and is refused once that
  * artboard shows another; changes to other artboards made meanwhile don't
  * conflict. A change that leaves the board as it was writes no version.
  */
 export interface Interface {
+	readonly editArtboard: MemberChange<"boards.editArtboard">;
+	readonly restoreArtboardRevision: MemberChange<"boards.restoreArtboardRevision">;
 	/** Creates an empty board in the bot's chat's project. */
 	readonly create: <P, C, X>(
 		chat: CanChangeChat<P, C>,
@@ -74,16 +79,16 @@ export const make = Effect.gen(function* () {
 	const operation = yield* serviceOperations<Interface>("Boards");
 
 	/** Keeps `html` under its revision, unless the artboard already shows it. */
-	const keepHtml = (fileId: string, artboard: Artboard, html: string, previous?: Artboard) =>
+	const keepHtml = (fileId: string, revision: string, html: string, previousRevision?: string) =>
 		Effect.gen(function* () {
 			if (html.length > MAX_FILE_CONTENT_CHARACTERS)
 				return yield* new FileContentTooLarge({ maxCharacters: MAX_FILE_CONTENT_CHARACTERS });
-			if (artboard.revision === previous?.revision) return;
+			if (revision === previousRevision) return;
 			// An older version may hold this revision too, so its copy is never staged for
 			// deletion or discarded when the write fails. One the write leaves behind goes
 			// with the file's folder when the file is deleted.
 			yield* blobs
-				.put(artboardKey(fileId, artboard.revision), {
+				.put(artboardKey(fileId, revision), {
 					contentType: "text/html; charset=utf-8",
 					stream: Stream.succeed(new TextEncoder().encode(html)),
 				})
@@ -119,6 +124,37 @@ export const make = Effect.gen(function* () {
 		);
 
 	return Service.of({
+		editArtboard: (edit, { artboardId, baseRevision, patch }) =>
+			operation(
+				"editArtboard",
+				Effect.gen(function* () {
+					const fileId = edit.reach.file.value;
+					const base = yield* readArtboardHtml(blobs, fileId, baseRevision);
+					const { html, nodeId } = yield* Effect.try({
+						try: () => applyArtboardPatch(base, patch),
+						catch: (error) => {
+							if (error instanceof ArtboardPatchRefused) return error;
+							throw error;
+						},
+					});
+					const revision = contentRevision(html);
+					yield* keepHtml(fileId, revision, html, baseRevision);
+					yield* live.swapArtboardRevision(edit, artboardId, baseRevision, revision);
+					return {
+						revision,
+						...(nodeId === null ? {} : { nodeId }),
+						undo: { artboardId, before: baseRevision, after: revision },
+					};
+				}),
+			),
+		restoreArtboardRevision: (edit, { artboardId, from, to }) =>
+			operation(
+				"restoreArtboardRevision",
+				Effect.gen(function* () {
+					yield* readArtboardHtml(blobs, edit.reach.file.value, to);
+					yield* live.swapArtboardRevision(edit, artboardId, from, to);
+				}),
+			),
 		create: (chat, approved) =>
 			operation(
 				"create",
@@ -139,7 +175,7 @@ export const make = Effect.gen(function* () {
 						if (artboardId !== undefined) {
 							const previous = yield* artboardAt(board, artboardId, baseRevision, version);
 							const artboard = { ...previous, ...fields, revision };
-							yield* keepHtml(fileId, artboard, html, previous);
+							yield* keepHtml(fileId, artboard.revision, html, previous.revision);
 							return { board: withArtboard(board, artboard), artboard };
 						}
 						if (board.artboards.length >= MAX_ARTBOARDS)
@@ -156,7 +192,7 @@ export const make = Effect.gen(function* () {
 								reason:
 									"There is no room beside the artboards. Give the new artboard an x position.",
 							});
-						yield* keepHtml(fileId, artboard, html);
+						yield* keepHtml(fileId, revision, html);
 						return { board: withArtboard(board, artboard), artboard };
 					}),
 				),
@@ -176,7 +212,7 @@ export const make = Effect.gen(function* () {
 							return yield* new FileEditTextUnmatched({ matches: parts.length - 1 });
 						const html = parts.join(newText);
 						const artboard = { ...previous, revision: contentRevision(html) };
-						yield* keepHtml(fileId, artboard, html, previous);
+						yield* keepHtml(fileId, artboard.revision, html, previous.revision);
 						return { board: withArtboard(board, artboard), artboard };
 					}),
 				),
@@ -220,6 +256,11 @@ export const make = Effect.gen(function* () {
 export const layerNoDeps = processLayer(Layer.effect(Service, make));
 
 export const layer = layerNoDeps.pipe(Layer.provide([Files.layer, LiveDocuments.layer]));
+
+type MemberChange<N extends "boards.editArtboard" | "boards.restoreArtboardRevision"> = <P, F>(
+	edit: CanEditFile<P, F>,
+	input: Omit<InputOf<N>, "fileId">,
+) => Effect.Effect<OutputOf<N>, FailureOf<N>>;
 
 type ChangeName = "boards.write" | "boards.edit" | "boards.arrange";
 

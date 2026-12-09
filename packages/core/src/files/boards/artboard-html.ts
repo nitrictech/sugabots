@@ -1,5 +1,8 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { inspectionScript } from "@sugabots/contracts/artboard-inspection";
+import { indexArtboard, markedHtml } from "@sugabots/contracts/artboard-source";
+import type { ArtboardMode } from "@sugabots/contracts/boards";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { withLeadingTags } from "@sugabots/contracts/file-pages";
 import { Effect, Stream } from "effect";
@@ -52,6 +55,10 @@ ${alpine}
 }, { once: true });
 </script>`;
 
-export function servedArtboard(html: string) {
+export function servedArtboard(html: string, mode?: ArtboardMode) {
+	if (mode === "edit") {
+		const marked = markedHtml(html, indexArtboard(html));
+		return withLeadingTags(marked.html, runtime + inspectionScript(marked.markerName));
+	}
 	return withLeadingTags(html, runtime);
 }

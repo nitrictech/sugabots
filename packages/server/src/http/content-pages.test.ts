@@ -7,13 +7,19 @@ import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
 import { BASE_URL, createTestApp, WEB_ORIGIN } from "./app.test-support.ts";
 
+const editCopy =
+	'<!doctype html><script>parent.postMessage({version:1,type:"ready"},"*")</script><p data-sb-node="15">chart</p>';
 const CONTENT_ORIGIN = "https://pages.example-content.com";
 
 /** As long as a sealed token: over the 100 characters the router allows a path parameter. */
 const SEALED = `v1.${"x".repeat(220)}`;
 
 /** The app with pages at `CONTENT_ORIGIN`, where the token `SEALED` opens a page and any other is unavailable. */
-const withPages = (contentOrigin: string | undefined = CONTENT_ORIGIN, revision?: string) =>
+const withPages = (
+	contentOrigin: string | undefined = CONTENT_ORIGIN,
+	revision?: string,
+	mode?: "edit",
+) =>
 	createTestApp(
 		Layer.mergeAll(
 			Layer.succeed(
@@ -33,15 +39,23 @@ const withPages = (contentOrigin: string | undefined = CONTENT_ORIGIN, revision?
 									member: "0199a3a0-0000-7000-8000-0000000000a0",
 									workspace: "0199a3a0-0000-7000-8000-000000000001",
 									file: "0199a3a0-0000-7000-8000-000000000002",
-									target: revision ? { revision } : { version: 1 },
+									target: revision ? { revision, ...(mode && { mode }) } : { version: 1 },
 									expiresAt: 60_000,
 								}),
 							)
 						: Effect.fail(new PageAuthentication.PageAddressUnavailable()),
 			}),
 			unimplemented(Operations.Service, {
-				"files.servePage": () =>
-					Effect.succeed({ title: "Chart", html: "<!doctype html><p>chart</p>" }),
+				"files.servePage": (principal) =>
+					Effect.succeed({
+						title: "Chart",
+						html:
+							principal._tag === "PageAddress" &&
+							"revision" in principal.target &&
+							principal.target.mode === "edit"
+								? editCopy
+								: "<!doctype html><p>chart</p>",
+					}),
 			}),
 		),
 	);
@@ -71,6 +85,15 @@ describe("pages on the content origin", () => {
 		);
 		expect(response.headers.get("content-security-policy")).toContain("sandbox allow-scripts");
 		expect(await response.text()).toBe("<!doctype html><p>chart</p>");
+	});
+	it("preserves the bridge and markers of an edit copy under the artboard sandbox", async () => {
+		const response = await get(
+			withPages(CONTENT_ORIGIN, "a".repeat(64), "edit"),
+			CONTENT_ORIGIN,
+			`/pages/${SEALED}`,
+		);
+		expect(response.headers.get("content-security-policy")).toContain("sandbox allow-scripts");
+		expect(await response.text()).toBe(editCopy);
 	});
 	it("answers an expired or forged address with not found", async () => {
 		expect((await get(withPages(), CONTENT_ORIGIN, "/pages/forged")).status).toBe(404);

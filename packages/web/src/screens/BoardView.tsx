@@ -1,6 +1,6 @@
 import type { Artboard, ArtboardPlace, Board } from "@sugabots/contracts/boards";
 import { Maximize, Minus, Plus } from "lucide-react";
-import { memo, type ReactNode, useState } from "react";
+import { memo, type ReactNode, useRef, useState } from "react";
 import {
 	type ReactZoomPanPinchRef,
 	TransformComponent,
@@ -8,7 +8,10 @@ import {
 	Virtualize,
 } from "react-zoom-pan-pinch";
 import { IconButton } from "@/ui/icon-button.tsx";
+import { ResizeHandle } from "@/ui/resize-handle.tsx";
+import { ArtboardInspector } from "./ArtboardInspector.tsx";
 
+const MIN_INSPECTOR_WIDTH_PX = 224;
 const MIN_SCALE = 0.02;
 const MAX_SCALE = 4;
 // Room in viewport pixels for the name above the topmost artboard.
@@ -59,9 +62,10 @@ function pointOnBoard(view: ReactZoomPanPinchRef, pointer: ClientPoint): BoardPo
 	};
 }
 interface Props {
+	fileId?: string;
 	toolbar?: ReactNode;
 	overlay?: ReactNode;
-	renderControls?: (artboard: Artboard, point: PointOnBoard) => ReactNode;
+	renderControls?: (artboard: Artboard, point: PointOnBoard, enter: () => void) => ReactNode;
 	onCursor?: (point: BoardPoint | null) => void;
 	onEscape?: () => void;
 	board: Board;
@@ -78,6 +82,7 @@ const ArtboardContent = memo(function ArtboardContent({
 
 /** Fills a sized container. A single transform keeps each HTML page laid out in board pixels. */
 export function BoardView({
+	fileId,
 	board,
 	renderArtboard,
 	toolbar,
@@ -87,6 +92,12 @@ export function BoardView({
 	onEscape,
 }: Props) {
 	const [minScale, setMinScale] = useState(MIN_SCALE);
+	const [editing, setEditing] = useState<string>();
+	const pane = useRef<HTMLElement>(null);
+	const [width, setWidth] = useState(304);
+	const [panelOpen, setPanelOpen] = useState(false);
+	const [panel, setPanel] = useState<HTMLElement | null>(null);
+	const inspecting = fileId && board.artboards.some((a) => a.id === editing);
 	const [scale, setScale] = useState(0);
 	if (!board.artboards.length && !renderControls)
 		return (
@@ -123,7 +134,10 @@ export function BoardView({
 					aria-label="Board"
 					className="flex h-full min-h-0 flex-col"
 					onKeyDown={(event) => {
-						if (event.key === "Escape") onEscape?.();
+						if (event.key === "Escape") {
+							setEditing(undefined);
+							onEscape?.();
+						}
 						if (!(event.ctrlKey || event.metaKey)) return;
 						switch (event.key) {
 							case "+":
@@ -167,84 +181,149 @@ export function BoardView({
 							<Maximize />
 						</IconButton>
 					</div>
-					{!board.artboards.length && (
-						<p className="text-center text-muted-foreground">No artboards yet.</p>
-					)}
-					<TransformComponent
-						wrapperStyle={{
-							width: "100%",
-							height: "100%",
-							minHeight: 0,
-							backgroundImage: "radial-gradient(var(--border) 1px, transparent 1px)",
-							backgroundSize: "16px 16px",
-						}}
-						wrapperProps={{
-							tabIndex: 0,
-							role: "region",
-							"aria-label": "Board viewport",
-							onPointerLeave: () => onCursor?.(null),
-							onPointerMove: (event) => {
-								if (!onCursor) return;
-								const rect = event.currentTarget.getBoundingClientRect();
-								if (
-									event.clientX < rect.left ||
-									event.clientX >= rect.right ||
-									event.clientY < rect.top ||
-									event.clientY >= rect.bottom
-								)
-									onCursor(null);
-								else onCursor(pointOnBoard(view, event));
-							},
-							onPointerDown: (event) => {
-								if (!(event.target instanceof Element && event.target.closest("button,input")))
-									event.currentTarget.focus({ preventScroll: true });
-							},
-						}}
-						contentStyle={{ position: "relative", width: "100%", height: "100%" }}
-					>
-						{board.artboards.map((artboard) => (
-							<div
-								key={artboard.id}
-								className="absolute isolate bg-artboard shadow-sm"
-								style={{
-									left: artboard.x,
-									top: artboard.y,
-									width: artboard.width,
-									height: artboard.height,
+					<div className="flex min-h-0 min-w-0 flex-1">
+						<div className="relative min-w-0 flex-1">
+							{!board.artboards.length && (
+								<p className="pointer-events-none absolute inset-0 grid place-items-center text-center text-muted-foreground">
+									No artboards yet.
+								</p>
+							)}
+
+							<TransformComponent
+								wrapperStyle={{
+									width: "100%",
+									height: "100%",
+									minHeight: 0,
+									backgroundImage: "radial-gradient(var(--border) 1px, transparent 1px)",
+									backgroundSize: "16px 16px",
 								}}
+								wrapperProps={{
+									tabIndex: 0,
+									role: "region",
+									"aria-label": "Board viewport",
+									onPointerLeave: () => onCursor?.(null),
+									onPointerMove: (event) => {
+										if (!onCursor) return;
+										const rect = event.currentTarget.getBoundingClientRect();
+										if (
+											event.clientX < rect.left ||
+											event.clientX >= rect.right ||
+											event.clientY < rect.top ||
+											event.clientY >= rect.bottom
+										)
+											onCursor(null);
+										else onCursor(pointOnBoard(view, event));
+									},
+									onPointerDown: (event) => {
+										if (!event.currentTarget.contains(event.target as Node)) return;
+										if (event.target instanceof Element && !event.target.closest("[data-artboard]"))
+											setEditing(undefined);
+										if (!(event.target instanceof Element && event.target.closest("button,input")))
+											event.currentTarget.focus({ preventScroll: true });
+									},
+								}}
+								contentStyle={{ position: "relative", width: "100%", height: "100%" }}
 							>
-								{renderControls ? (
-									renderControls(artboard, (pointer) => pointOnBoard(view, pointer))
-								) : (
-									<button
-										type="button"
-										className="absolute bottom-full left-0 origin-bottom-left truncate rounded-t bg-background px-1.5 py-1 text-left text-xs text-muted-foreground"
+								{board.artboards.map((artboard) => (
+									<div
+										key={artboard.id}
+										data-artboard={artboard.id}
+										className="absolute isolate bg-artboard shadow-sm"
 										style={{
-											transform: "scale(calc(1 / var(--board-scale, 1)))",
-											maxWidth: "calc(100% * var(--board-scale, 1))",
-										}}
-										aria-label={`Zoom to ${artboard.name}`}
-										onDoubleClick={() => fit(view, artboard)}
-										onClick={(event) => {
-											if (event.detail === 0) fit(view, artboard);
+											left: artboard.x,
+											top: artboard.y,
+											width: artboard.width,
+											height: artboard.height,
 										}}
 									>
-										{artboard.name}
-									</button>
-								)}
-								<Virtualize
-									{...artboard}
-									margin={160}
-									className="pointer-events-none size-full overflow-hidden"
-								>
-									{artboard.width * scale >= 96 && (
-										<ArtboardContent artboard={artboard} renderArtboard={renderArtboard} />
-									)}
-								</Virtualize>
-							</div>
-						))}
-						{overlay}
-					</TransformComponent>
+										{editing === artboard.id && fileId ? null : renderControls ? (
+											renderControls(
+												artboard,
+												(pointer) => pointOnBoard(view, pointer),
+												() => fileId && setEditing(artboard.id),
+											)
+										) : (
+											<button
+												type="button"
+												className={
+													fileId
+														? "absolute inset-0 z-10 focus-visible:outline-ring"
+														: "absolute bottom-full left-0 origin-bottom-left truncate rounded-t bg-background px-1.5 py-1 text-left text-xs text-muted-foreground"
+												}
+												style={{
+													transform: fileId ? undefined : "scale(calc(1 / var(--board-scale, 1)))",
+													maxWidth: "calc(100% * var(--board-scale, 1))",
+												}}
+												aria-label={fileId ? artboard.name : `Zoom to ${artboard.name}`}
+												onDoubleClick={() =>
+													fileId ? setEditing(artboard.id) : fit(view, artboard)
+												}
+												onClick={(event) => {
+													if (event.detail === 0)
+														fileId ? setEditing(artboard.id) : fit(view, artboard);
+												}}
+											>
+												<span
+													className={
+														fileId
+															? "absolute bottom-full left-0 origin-bottom-left bg-background px-1 text-xs"
+															: undefined
+													}
+													style={
+														fileId
+															? { transform: "scale(calc(1 / var(--board-scale, 1)))" }
+															: undefined
+													}
+												>
+													{artboard.name}
+												</span>
+											</button>
+										)}
+										{editing === artboard.id && fileId && panel ? (
+											<ArtboardInspector
+												key={artboard.revision}
+												fileId={fileId}
+												artboard={artboard}
+												panel={panel}
+												panelOpen={panelOpen}
+												setPanelOpen={setPanelOpen}
+												leave={() => setEditing(undefined)}
+											/>
+										) : (
+											<Virtualize
+												{...artboard}
+												margin={160}
+												className="pointer-events-none size-full overflow-hidden"
+											>
+												{artboard.width * scale >= 96 && (
+													<ArtboardContent artboard={artboard} renderArtboard={renderArtboard} />
+												)}
+											</Virtualize>
+										)}
+									</div>
+								))}
+								{overlay}
+							</TransformComponent>
+						</div>
+						{inspecting && (
+							<aside
+								ref={pane}
+								hidden={!panelOpen}
+								aria-label="Artboard inspector"
+								style={{ width }}
+								className="relative max-w-2/3 flex-none border-l sm:max-w-1/2 border-border bg-background"
+							>
+								<ResizeHandle
+									label="Resize artboard inspector"
+									pane={pane}
+									edge="start"
+									min={MIN_INSPECTOR_WIDTH_PX}
+									onResize={setWidth}
+								/>
+								<div ref={setPanel} className="h-full overflow-auto p-3 text-sm" />
+							</aside>
+						)}
+					</div>
 				</section>
 			)}
 		</TransformWrapper>

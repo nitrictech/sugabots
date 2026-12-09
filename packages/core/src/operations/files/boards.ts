@@ -6,6 +6,7 @@ import { Boards } from "../../files/boards/boards.ts";
 import type { Principal } from "../../principal.ts";
 import { approvalRule, proveApproved } from "../../proofs/approved.ts";
 import { proveCanChangeFile } from "../../proofs/can-change-file.ts";
+import { proveCanEditFile } from "../../proofs/can-edit-file.ts";
 import { proveCanChangeChat } from "../../proofs/project-permissions.ts";
 import { named } from "../../proofs/proof.ts";
 import { proveReachesChat } from "../../proofs/reaches-chat.ts";
@@ -102,3 +103,27 @@ export const read = defineOperation(filesContracts["boards.read"], (principal, i
 	}),
 );
 const writingForbidden = () => new ActionForbidden({ proof: "CanWriteFileInTurn" });
+
+export const editArtboard = defineOperation(
+	filesContracts["boards.editArtboard"],
+	(principal, input) =>
+		named(principal, input.fileId.toLowerCase(), (who, file) =>
+			Effect.gen(function* () {
+				const boards = yield* Boards.Service;
+				const edit = yield* proveCanEditFile(yield* proveReachesFile(who, file));
+				return yield* boards.editArtboard(edit, input);
+			}),
+		),
+);
+
+export const restoreArtboardRevision = defineOperation(
+	filesContracts["boards.restoreArtboardRevision"],
+	(principal, input) =>
+		named(principal, input.fileId.toLowerCase(), (who, file) =>
+			Effect.gen(function* () {
+				const boards = yield* Boards.Service;
+				const edit = yield* proveCanEditFile(yield* proveReachesFile(who, file));
+				return yield* boards.restoreArtboardRevision(edit, input);
+			}),
+		),
+);

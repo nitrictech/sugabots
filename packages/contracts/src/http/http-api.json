@@ -265,8 +265,8 @@
 				"WebhookSecretTooShort": 400
 			}
 		},
-		"boards.artboardPage": {
-			"route": "GET /files/:fileId/artboards/:revision/page",
+		"boards.artboardLayers": {
+			"route": "GET /files/:fileId/artboards/:revision/layers",
 			"answers": [
 				200
 			],
@@ -278,6 +278,70 @@
 			"body": {},
 			"errors": {
 				"BotCannotReach": 403,
+				"ResourceHidden": 404
+			}
+		},
+		"boards.artboardPage": {
+			"route": "GET /files/:fileId/artboards/:revision/page",
+			"answers": [
+				200
+			],
+			"params": {
+				"fileId": "uuid",
+				"revision": "string"
+			},
+			"query": {
+				"mode": "optional \"view\" | \"edit\""
+			},
+			"body": {},
+			"errors": {
+				"BotCannotReach": 403,
+				"ResourceHidden": 404
+			}
+		},
+		"boards.editArtboard": {
+			"route": "POST /files/:fileId/artboards/:artboardId/edits",
+			"answers": [
+				200
+			],
+			"params": {
+				"fileId": "uuid",
+				"artboardId": "uuid"
+			},
+			"query": {},
+			"body": {
+				"baseRevision": "string",
+				"patch": "{ nodeId: integer; edits: [{ op: \"setText\"; text: string } | { op: \"setStyle\"; property: string; value: string | null } | { op: \"setAttribute\"; name: \"title\" | \"alt\" | \"aria-label\"; value: string } | { op: \"remove\" } | { op: \"duplicate\" }] }"
+			},
+			"errors": {
+				"ActionForbidden": 403,
+				"ArtboardPatchRefused": 400,
+				"BotCannotReach": 403,
+				"FileContentTooLarge": 413,
+				"FileStale": 409,
+				"FileTooLarge": 413,
+				"ResourceHidden": 404
+			}
+		},
+		"boards.restoreArtboardRevision": {
+			"route": "POST /files/:fileId/artboards/:artboardId/revision",
+			"answers": [
+				204
+			],
+			"params": {
+				"fileId": "uuid",
+				"artboardId": "uuid"
+			},
+			"query": {},
+			"body": {
+				"from": "string",
+				"to": "string"
+			},
+			"errors": {
+				"ActionForbidden": 403,
+				"BotCannotReach": 403,
+				"FileStale": 409,
+				"FileTooLarge": 413,
 				"ResourceHidden": 404
 			}
 		},

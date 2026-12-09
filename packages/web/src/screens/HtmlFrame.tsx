@@ -185,7 +185,7 @@ function AddressedPage({
 	return <div ref={placeholder} style={placeholderStyle} className={className} />;
 }
 
-function FrameError({
+export function FrameError({
 	query,
 	style,
 	className,
@@ -212,7 +212,7 @@ function FrameError({
 	);
 }
 
-function SandboxedFrame({
+export function SandboxedFrame({
 	asPicture,
 	policy = PAGE_CONTENT_POLICY,
 	...props

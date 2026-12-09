@@ -1,4 +1,5 @@
 import { Schema, Stream } from "effect";
+import { artboardPatchSchema } from "../artboard-patch.ts";
 import { MAX_ATTACHMENTS_PER_MESSAGE } from "../attachments.ts";
 import { artboardSchema, MAX_ARTBOARDS } from "../boards.ts";
 import { ChatFileNotFound } from "../errors/chat-reads.ts";
@@ -10,6 +11,7 @@ import {
 	UploadInterrupted,
 } from "../errors/chats.ts";
 import {
+	ArtboardPatchRefused,
 	BoardChangeRefused,
 	DeckHtmlRefused,
 	DeckHtmlUnreadable,
@@ -221,7 +223,35 @@ const boardWrite = {
 		FileContentTooLarge,
 	],
 } as const;
+const memberArtboardChange = {
+	changes: true,
+	botLoop: { kind: "heldBack", reason: "Members edit artboards by hand here." },
+	errors: [ResourceHidden, BotCannotReach, ActionForbidden, FileStale, FileTooLarge],
+} as const;
 export const filesContracts = {
+	"boards.editArtboard": OperationContract.make("boards.editArtboard", {
+		...memberArtboardChange,
+		description: "Apply a hand edit to an artboard at its current revision.",
+		input: Schema.Struct({ fileId, artboardId, baseRevision, patch: artboardPatchSchema }),
+		output: Schema.Struct({
+			revision: baseRevision,
+			nodeId: Schema.optionalKey(Schema.Int),
+			undo: Schema.Struct({ artboardId, before: baseRevision, after: baseRevision }),
+		}),
+		errors: [...memberArtboardChange.errors, ArtboardPatchRefused, FileContentTooLarge],
+		http: { kind: "offered", method: "POST", path: "/files/:fileId/artboards/:artboardId/edits" },
+	}),
+	"boards.restoreArtboardRevision": OperationContract.make("boards.restoreArtboardRevision", {
+		...memberArtboardChange,
+		description: "Restore a kept revision while the artboard still shows the expected revision.",
+		input: Schema.Struct({ fileId, artboardId, from: baseRevision, to: baseRevision }),
+		output: Schema.Void,
+		http: {
+			kind: "offered",
+			method: "POST",
+			path: "/files/:fileId/artboards/:artboardId/revision",
+		},
+	}),
 	"boards.create": OperationContract.make("boards.create", {
 		...boardWrite,
 		botLoop: { ...inTurn, tool: "board_create", personalBotAsks: true },

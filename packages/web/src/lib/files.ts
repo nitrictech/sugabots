@@ -214,14 +214,17 @@ export function usePageAddress(
 }
 
 /** A mounted artboard keeps its address across board versions until its own HTML changes. */
-export function useArtboardPage(fileId: string, revision: string) {
+export function useArtboardPage(fileId: string, revision: string, mode: "view" | "edit" = "view") {
 	const frameId = useId();
 	return useQuery({
-		queryKey: ["artboard-pages", fileId, revision, frameId],
+		queryKey: ["artboard-pages", fileId, revision, mode, frameId],
 		queryFn: ({ signal }) =>
-			Effect.runPromise(client.api.boards.artboardPage({ params: { fileId, revision } }), {
-				signal,
-			}),
+			Effect.runPromise(
+				client.api.boards.artboardPage({ params: { fileId, revision }, query: { mode } }),
+				{
+					signal,
+				},
+			),
 		staleTime: Infinity,
 		gcTime: 0,
 	});
@@ -233,5 +236,16 @@ export function useFileVersions(fileId: string) {
 		queryFn: ({ signal }) =>
 			Effect.runPromise(client.api.files.versions({ params: { fileId } }), { signal }),
 		refetchOnMount: "always",
+	});
+}
+
+export function useArtboardLayers(fileId: string, revision: string) {
+	return useQuery({
+		queryKey: ["artboard-layers", fileId, revision],
+		queryFn: ({ signal }) =>
+			Effect.runPromise(client.api.boards.artboardLayers({ params: { fileId, revision } }), {
+				signal,
+			}),
+		staleTime: Infinity,
 	});
 }

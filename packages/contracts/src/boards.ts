@@ -42,6 +42,19 @@ export const artboardNameSchema = Schema.Trim.check(
  */
 export const artboardRevisionSchema = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/));
 
+export const artboardModeSchema = Schema.Literals(["view", "edit"]);
+export type ArtboardMode = typeof artboardModeSchema.Type;
+export const artboardLayerSchema = Schema.Struct({
+	id: Schema.Int,
+	parent: Schema.NullOr(Schema.Int),
+	tag: Schema.String,
+	label: Schema.String,
+	template: Schema.NullOr(Schema.Int),
+	conditionalTemplate: Schema.NullOr(Schema.Int),
+	textEditable: Schema.Boolean,
+	styleEditable: Schema.Boolean,
+});
+
 export const artboardSchema = Schema.Struct({
 	id: uuidSchema,
 	name: artboardNameSchema,

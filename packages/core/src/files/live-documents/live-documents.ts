@@ -25,6 +25,7 @@ import {
 	DeckHtmlRefused,
 	DeckHtmlUnreadable,
 	FileContentTooLarge,
+	FileStale,
 	LiveDocumentUnreadable,
 	LiveEditorRefused,
 	SuggestionBlocked,
@@ -126,6 +127,12 @@ import { changedTo, type Refused } from "./suggestions.ts";
 export interface Interface {
 	/** Reads an opened board for an artboard read. */
 	readonly boardForBots: <P, F>(reach: ReachesFile<P, F>) => Effect.Effect<Board | undefined>;
+	readonly swapArtboardRevision: <P, F>(
+		edit: CanEditFile<P, F>,
+		artboardId: string,
+		from: string,
+		to: string,
+	) => Effect.Effect<void, FileTooLarge | FileStale | ResourceHidden>;
 	/** Called under the file row lock. Commits the live change with the next version and receipt. */
 	readonly changeBoard: <P, F, E>(
 		canChange: CanChangeFile<P, F>,
@@ -259,6 +266,7 @@ export const make = Effect.gen(function* () {
 					id: file.id,
 					title: file.title,
 					titleFollowsContent: file.titleFollowsContent,
+					currentVersion: file.currentVersion,
 					kind: file.kind,
 				})
 				.from(file)
@@ -701,6 +709,33 @@ export const make = Effect.gen(function* () {
 					const copy = yield* snapshot(row.id);
 					return copy && boardFromLive(copy);
 				}),
+			),
+		swapArtboardRevision: (edit, artboardId, from, to) =>
+			operation(
+				"swapArtboardRevision",
+				transaction(
+					Effect.gen(function* () {
+						const row = yield* lockLiveFile(edit.reach.file.value);
+						if (row.kind !== "board") return yield* new ResourceHidden({ resource: "file" });
+						const copy = yield* snapshotForWrite(row.id);
+						const board = copy
+							? boardFromLive(copy)
+							: boardFromText(yield* lastVersionText(row.id));
+						const artboard = board.artboards.find((current) => current.id === artboardId);
+						if (!artboard) return yield* new ResourceHidden({ resource: "file" });
+						if (artboard.revision !== from)
+							return yield* new FileStale({ currentVersion: row.currentVersion });
+						const changed = {
+							artboards: board.artboards.map((current) =>
+								current.id === artboardId ? { ...current, revision: to } : current,
+							),
+						};
+						const document = copy ?? new Doc();
+						if (copy) writeBoardToLive(copy, changed);
+						else seedLiveBoard(document, changed);
+						yield* publish(row.id, document);
+					}),
+				),
 			),
 		changeBoard: (canChange, change) =>
 			operation(

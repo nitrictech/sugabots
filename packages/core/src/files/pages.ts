@@ -1,6 +1,11 @@
 export * as FilePages from "./pages.ts";
 
-import { artboardRevisionSchema } from "@sugabots/contracts/boards";
+import { type ArtboardLayer, indexArtboard } from "@sugabots/contracts/artboard-source";
+import {
+	type ArtboardMode,
+	artboardModeSchema,
+	artboardRevisionSchema,
+} from "@sugabots/contracts/boards";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { uuidSchema } from "@sugabots/contracts/uuid";
 import { Context, DateTime, Effect, Layer, Schema } from "effect";
@@ -32,6 +37,10 @@ export interface Interface {
 		reach: ReachesFile<P, F>,
 		version: number,
 	) => Effect.Effect<string | undefined, ResourceHidden>;
+	readonly artboardLayers: <P, F>(
+		reach: ReachesFile<P, F>,
+		revision: string,
+	) => Effect.Effect<readonly ArtboardLayer[], ResourceHidden>;
 	/**
 	 * Opens a kept HTML revision of the board. Returns a short-lived address
 	 * on the content origin, or the HTML with its runtime for an inline frame.
@@ -39,6 +48,7 @@ export interface Interface {
 	readonly artboardPage: <P, F>(
 		reach: ReachesFile<P, F>,
 		revision: string,
+		mode?: ArtboardMode,
 	) => Effect.Effect<{ url: string } | { html: string }, ResourceHidden>;
 }
 
@@ -70,26 +80,34 @@ export const make = Effect.gen(function* () {
 			const token = secrets.encrypt(JSON.stringify(address), SECRET_PURPOSE);
 			return `${contentOrigin}${PAGE_PATH}/${token}`;
 		});
+	const readRevision = <P, F>(reach: ReachesFile<P, F>, revision: string) =>
+		Effect.gen(function* () {
+			if (reach.as.kind !== "member") return yield* new ResourceHidden({ resource: "file" });
+			const file = yield* files.summary(reach);
+			if (file.kind !== "board") return yield* new ResourceHidden({ resource: "file" });
+			const html = yield* readArtboardHtml(blobs, file.id, revision);
+			return { html, memberId: reach.as.place.actor.memberId };
+		});
 	return Service.of({
-		artboardPage: (reach, revision) =>
+		artboardLayers: (reach, revision) =>
+			operation(
+				"artboardLayers",
+				readRevision(reach, revision).pipe(Effect.map(({ html }) => indexArtboard(html).layers)),
+			),
+		artboardPage: (reach, revision, mode) =>
 			operation(
 				"artboardPage",
 				Effect.gen(function* () {
-					if (reach.as.kind !== "member") return yield* new ResourceHidden({ resource: "file" });
-					const file = yield* files.summary(reach);
-					if (file.kind !== "board") return yield* new ResourceHidden({ resource: "file" });
-					const html = yield* readArtboardHtml(blobs, file.id, revision);
+					const { html, memberId } = yield* readRevision(reach, revision);
 					if (serverSettings.contentOrigin)
 						return {
-							url: yield* issueAddress(
-								serverSettings.contentOrigin,
-								file.id,
-								reach.as.place.actor.memberId,
-								{ revision },
-							),
+							url: yield* issueAddress(serverSettings.contentOrigin, reach.file.value, memberId, {
+								revision,
+								...(mode && { mode }),
+							}),
 						};
 					return {
-						html: servedArtboard(html),
+						html: servedArtboard(html, mode),
 					};
 				}),
 			),
@@ -136,7 +154,11 @@ const addressFields = {
 
 export const pageAddressSchema = Schema.Union([
 	Schema.Struct({ ...addressFields, version: Schema.Int.check(Schema.isGreaterThan(0)) }),
-	Schema.Struct({ ...addressFields, revision: artboardRevisionSchema }),
+	Schema.Struct({
+		...addressFields,
+		revision: artboardRevisionSchema,
+		mode: Schema.optionalKey(artboardModeSchema),
+	}),
 ]);
 
 type PageAddress = typeof pageAddressSchema.Type;

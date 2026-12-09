@@ -6,7 +6,7 @@
  */
 
 import { Schema, Stream } from "effect";
-import { artboardRevisionSchema } from "../boards.ts";
+import { artboardLayerSchema, artboardModeSchema, artboardRevisionSchema } from "../boards.ts";
 import {
 	attentionCountsSchema,
 	attentionMarksSchema,
@@ -375,7 +375,11 @@ export const chatReadsContracts = {
 	"boards.artboardPage": OperationContract.make("boards.artboardPage", {
 		description:
 			"Where a member opens one revision of an artboard, or its HTML when no content origin is set.",
-		input: Schema.Struct({ ...aWrittenFile.fields, revision: artboardRevisionSchema }),
+		input: Schema.Struct({
+			...aWrittenFile.fields,
+			revision: artboardRevisionSchema,
+			mode: Schema.optionalKey(artboardModeSchema),
+		}),
 		output: Schema.Union([
 			Schema.Struct({ url: Schema.String }),
 			Schema.Struct({ html: Schema.String }),
@@ -388,6 +392,15 @@ export const chatReadsContracts = {
 			path: "/files/:fileId/artboards/:revision/page",
 		},
 		botLoop: { kind: "heldBack", reason: "Members open an artboard in the web app." },
+	}),
+	"boards.artboardLayers": OperationContract.make("boards.artboardLayers", {
+		description: "The source elements of a kept artboard revision.",
+		input: Schema.Struct({ ...aWrittenFile.fields, revision: artboardRevisionSchema }),
+		output: Schema.Array(artboardLayerSchema),
+		errors: reachRefusals,
+		changes: false,
+		http: { kind: "offered", method: "GET", path: "/files/:fileId/artboards/:revision/layers" },
+		botLoop: { kind: "heldBack", reason: "Members inspect elements on the board." },
 	}),
 	"files.pageAddress": OperationContract.make("files.pageAddress", {
 		description:

@@ -138,6 +138,29 @@ describe.skipIf(!process.env.DATABASE_URL)("board versions", () => {
 		expect(served.html).toContain("<h1>Original design</h1>");
 		expect(served.html).not.toContain("--body-foreground");
 		expect(served.html).not.toContain("sugabots:frame-height");
+		expect(served.html).not.toContain("data-sb-node");
+		const editPage = await serve(member, "boards.artboardPage", { ...input, mode: "edit" });
+		if (!("url" in editPage)) throw new Error("Expected an edit page address");
+		const editAddress = await runOnPostgres(
+			PageAuthentication.Service.use((p) =>
+				p.open(new URL(editPage.url).pathname.slice("/pages/".length)),
+			).pipe(Effect.provide(PageAuthentication.layer)),
+		);
+		expect(editAddress.target).toEqual({ revision, mode: "edit" });
+		const edit = await serve(editAddress, "files.servePage", { fileId });
+		expect(edit.html).toContain('<h1 data-sb-node="15">Original design</h1>');
+		expect(edit.html).toContain('post("attached")');
+		expect(
+			await runOnPostgres(
+				operations["boards.artboardPage"](member, { ...input, mode: "edit" }, { kind: "request" }),
+			),
+		).toEqual({ html: edit.html });
+		expect(await serve(member, "boards.artboardLayers", input)).toMatchObject([
+			{ id: 15, parent: null, label: "h1 Original design" },
+		]);
+		await expect(serve(principal, "boards.artboardLayers", input)).rejects.toMatchObject({
+			_tag: "ResourceHidden",
+		});
 		const fallback = await runOnPostgres(
 			operations["boards.artboardPage"](member, input, { kind: "request" }),
 		);
@@ -159,8 +182,65 @@ describe.skipIf(!process.env.DATABASE_URL)("board versions", () => {
 		await onDatabase((db) =>
 			db.update(project).set({ deleting: true }).where(eq(project.id, projectId)),
 		);
+		await expect(serve(member, "boards.artboardLayers", input)).rejects.toMatchObject({
+			_tag: "ResourceHidden",
+		});
 		await expect(serve(address, "files.servePage", { fileId })).rejects.toMatchObject({
 			_tag: "ResourceHidden",
+		});
+	});
+	it("edits an unopened board and restores the exact HTML while the artboard still shows the expected revision", async () => {
+		const html = "\uFEFF<!doctype html>\r\n<p title='greeting'>Hi</p>";
+		await add("Greeting", html);
+		const [artboard] = (await current()).artboards;
+		if (!artboard) throw new Error("Missing artboard");
+		const member = await signedIn(memberId);
+		const target = { fileId, artboardId: artboard.id };
+		const request = { kind: "request" } as const;
+		const edit = (nodeId: number) =>
+			runOnPostgres(
+				operations["boards.editArtboard"](
+					member,
+					{
+						...target,
+						baseRevision: artboard.revision,
+						patch: { nodeId, edits: [{ op: "setText", text: "Hello" }] },
+					},
+					request,
+				),
+			);
+		const restore = (from: string, to: string) =>
+			runOnPostgres(
+				operations["boards.restoreArtboardRevision"](member, { ...target, from, to }, request),
+			);
+		const nodeId = html.indexOf("<p");
+		await expect(edit(999)).rejects.toMatchObject({
+			_tag: "ArtboardPatchRefused",
+			reason: "missing-node",
+		});
+		const result = await edit(nodeId);
+		const { before, after } = result.undo;
+		expect(result).toEqual({
+			revision: after,
+			nodeId,
+			undo: { artboardId: artboard.id, before: artboard.revision, after },
+		});
+		const editedHtml = html.replace("Hi", "Hello");
+		await expect(edit(nodeId)).rejects.toMatchObject({ _tag: "FileStale" });
+		await expect(
+			call("boards.write", { ...target, baseRevision: before, html: "overwritten" }),
+		).rejects.toMatchObject({ _tag: "FileStale" });
+		await expect(restore(after, "0".repeat(64))).rejects.toMatchObject({ _tag: "ResourceHidden" });
+		expect(await call("boards.read", target)).toMatchObject({ html: editedHtml, revision: after });
+		await restore(after, before);
+		expect(await call("boards.read", target)).toMatchObject({ html, revision: before });
+		await expect(restore(after, before)).rejects.toMatchObject({ _tag: "FileStale" });
+		await restore(before, after);
+		expect(await call("boards.read", target)).toMatchObject({ html: editedHtml, revision: after });
+		expect((await current()).version).toBe(2);
+		await add("Second", "two");
+		expect(await call("boards.read", { ...target, version: 3 })).toMatchObject({
+			html: editedHtml,
 		});
 	});
 	it("reads an artboard from its persisted live arrangement or a named file version", async () => {

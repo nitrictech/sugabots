@@ -33,7 +33,10 @@ import { type CanUseConnector, connectorApprovalNeedsRefresh } from "./can-use-c
 import { defineProof, type Named, type Proof } from "./proof.ts";
 import { toolIsOn, toolSwitchedOff, toolSwitchFor } from "./tool-switches.ts";
 
-export type BoardOperation = Extract<keyof typeof filesContracts, `boards.${string}`>;
+export type BoardOperation = Extract<
+	BotLoopOperationName<typeof filesContracts>,
+	`boards.${string}`
+>;
 
 export type ApprovedOperation =
 	| BotLoopOperationName<typeof operationContracts>

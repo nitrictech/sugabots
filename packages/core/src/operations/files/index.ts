@@ -22,6 +22,8 @@ import { servePage } from "./serve-page.ts";
 import { edit, write } from "./write.ts";
 
 export const filesOperations = {
+	"boards.editArtboard": board.editArtboard,
+	"boards.restoreArtboardRevision": board.restoreArtboardRevision,
 	"boards.create": board.createBoard,
 	"boards.write": board.write,
 	"boards.edit": board.edit,

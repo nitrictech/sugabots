@@ -417,6 +417,7 @@ export const make = Effect.gen(function* () {
 							title: found.file.title,
 							html: servedArtboard(
 								yield* readArtboardHtml(blobs, reach.file.value, reach.target.revision),
+								reach.target.mode,
 							),
 						};
 					}

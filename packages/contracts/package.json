@@ -35,8 +35,10 @@
 		"@tiptap/pm": "^3.35.0",
 		"@tiptap/starter-kit": "^3.35.0",
 		"effect": "catalog:",
+		"entities": "9.0.0",
 		"mdast-util-from-markdown": "^2.1.0",
 		"mdast-util-to-string": "^4.0.0",
+		"parse5": "8.1.1",
 		"validator": "^13.15.35",
 		"yjs": "^13.6.33"
 	},
