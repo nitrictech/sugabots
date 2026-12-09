@@ -143,9 +143,6 @@
 @utility scrollbar-gutter-auto {
 	scrollbar-gutter: auto;
 }
-@utility scrollbar-thin {
-	scrollbar-width: thin;
-}
 @utility view-transition-tabs {
 	view-transition-name: tabs;
 }
