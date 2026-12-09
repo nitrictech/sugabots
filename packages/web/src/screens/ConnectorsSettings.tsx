@@ -12,7 +12,15 @@ import {
 } from "@sugabots/contracts";
 import { isApiFailure } from "@sugabots/sdk";
 import { cn } from "cn";
-import { ArrowUpRight, ChevronDown, ChevronRight, CircleCheck, Code, Globe } from "lucide-react";
+import {
+	ArrowUpRight,
+	ChevronDown,
+	ChevronRight,
+	CircleCheck,
+	Code,
+	Globe,
+	Wrench,
+} from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import {
 	bearerAuthorization,
@@ -101,19 +109,47 @@ export function ConnectorsSettings({
 	return (
 		<>
 			{signInError && <Alert variant="destructive">Signing in didn't finish: {signInError}</Alert>}
-			<SettingsGroup
-				label={"project" in owner ? `${ownerName(owner)}'s own` : undefined}
-				headingLevel={2}
-				note="Bots use the credentials saved for each connector. Open a connector to choose what its tools can do."
-			>
-				{listed.map((one) => (
-					<ConnectorRow key={one.id} connector={one} owner={owner} canManage={canManage} />
-				))}
-				{listed.length === 0 && (
-					<SettingsRow label={<span className="text-muted-foreground">No connectors yet</span>} />
-				)}
-			</SettingsGroup>
+			{listed.length === 0 ? (
+				<NoConnectors owner={owner} />
+			) : (
+				<SettingsGroup
+					label={"project" in owner ? `${ownerName(owner)}'s own` : undefined}
+					headingLevel={2}
+					note="Bots use the credentials saved for each connector. Open a connector to choose what its tools can do."
+				>
+					{listed.map((one) => (
+						<ConnectorRow key={one.id} connector={one} owner={owner} canManage={canManage} />
+					))}
+				</SettingsGroup>
+			)}
 		</>
+	);
+}
+
+/** What a connector is and a link to add one, where a bot or project has none. */
+export function NoConnectors({ owner, page }: { owner: ResourceOwner; page?: "fill" }) {
+	const canManage = resourcePermissions(owner).manageConnectors;
+	return (
+		<EmptyState
+			title={`No connectors for ${ownerName(owner)} yet`}
+			page={page}
+			icon={<Wrench strokeWidth={1.75} />}
+			actions={
+				canManage && (
+					<OwnerLink
+						owner={owner}
+						to={{ page: "newConnector" }}
+						className={buttonVariants({ size: "sm" })}
+					>
+						Add connector
+					</OwnerLink>
+				)
+			}
+		>
+			A connector lets bots use another service, such as GitHub, Linear or Notion, with the access
+			you sign in with.
+			{!canManage && <> Ask someone who manages {ownerName(owner)} to add one.</>}
+		</EmptyState>
 	);
 }
 

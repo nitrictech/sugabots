@@ -153,7 +153,9 @@ export const ListLoadError = meta.story({
 		const retry = await canvas.findByRole("button", { name: "Try again" });
 		await expect(canvas.getByRole("alert")).toHaveTextContent("Couldn't load connectors");
 		await userEvent.click(retry);
-		await waitFor(async () => expect(await canvas.findByText("No connectors yet")).toBeVisible());
+		await waitFor(async () =>
+			expect(await canvas.findByText(`No connectors for ${revenue.name} yet`)).toBeVisible(),
+		);
 	},
 });
 
@@ -277,13 +279,15 @@ async function openConnectByUrl(canvas: ReturnType<typeof within>) {
 	return screen.findByRole("region", { name: "Connect by URL" });
 }
 
-/** None yet: the group holds only Add connector. */
+/** None yet: what a connector is, and Add connector. */
 export const Empty = meta.story({
 	beforeEach({ msw }) {
 		msw.use(http.get(`${API}/projects/:projectId/connectors`, () => HttpResponse.json([])));
 	},
 	play: async ({ canvas }) => {
-		await expect(await canvas.findByRole("link", { name: "Add connector" })).toBeInTheDocument();
+		await expect(await canvas.findByText(`No connectors for ${revenue.name} yet`)).toBeVisible();
+		// The page header's Add connector, and the empty page's own.
+		await expect(canvas.getAllByRole("link", { name: "Add connector" })).toHaveLength(2);
 		await expect(canvas.queryByRole("article")).toBeNull();
 	},
 });
