@@ -857,6 +857,9 @@ async function openFromAPeekingRail(
 	await waitFor(() => expect(shown()).toHaveLength(2));
 	const rail = shown().find((button) => button !== corner);
 	if (!corner || !rail) throw new Error("No Search beside Show sidebar, or on the peeking rail");
+	const { left, top, width, height } = corner.getBoundingClientRect();
+	const target = document.elementFromPoint(left + width / 2, top + height / 2);
+	await expect(target?.closest("button")).not.toBe(corner);
 	await userEvent.click(rail);
 	const dialog = await openedDialog();
 	await userEvent.hover(dialog);

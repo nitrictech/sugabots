@@ -52,7 +52,7 @@ import { Alert } from "@/ui/alert.tsx";
 import { Button } from "@/ui/button.tsx";
 import { CloseButton } from "@/ui/close-button.tsx";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/ui/dialog.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
+import { IconButton, type IconButtonProps } from "@/ui/icon-button.tsx";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group.tsx";
 import { SectionLabel } from "@/ui/section-label.tsx";
 import { sidebarRow, sidebarRowIcon } from "@/ui/sidebar-row.ts";
@@ -276,14 +276,9 @@ export function SearchRow() {
  * Search as an icon, where a header has no room for the sidebar's row: beside
  * Show sidebar, or in a phone's page header. Nothing outside `SearchDialogProvider`.
  */
-export function SearchButton({
-	className,
-	children,
-}: {
-	className?: string;
-	/** The icon. */
-	children: ReactNode;
-}) {
+export function SearchButton(
+	props: Pick<IconButtonProps, "children" | "className" | "inert" | "onFocus">,
+) {
 	const trigger = useSearchTrigger();
 	if (!trigger) return null;
 	return (
@@ -291,11 +286,9 @@ export function SearchButton({
 			label="Search"
 			// Beside Show sidebar, its tooltip falls over the rail's Search, just below.
 			tooltipHoverable={false}
-			className={className}
+			{...props}
 			{...trigger}
-		>
-			{children}
-		</IconButton>
+		/>
 	);
 }
 

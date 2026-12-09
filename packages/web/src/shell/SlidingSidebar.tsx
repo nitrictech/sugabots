@@ -21,8 +21,8 @@ const PEEK_LINGER_MS = 200;
 /**
  * The sidebar, narrowing to nothing and fading as it is put away beside a
  * chat, and widening and fading in as it comes back, so the page beside it
- * slides rather than jumps. Above it, in the corner, the button that does it,
- * which stays where it is either way, and with the sidebar away, Search.
+ * slides rather than jumps. The toggle stays above the sidebar. Search sits
+ * beside the toggle, beneath the sidebar, so the sidebar's fade covers and reveals it.
  *
  * Put away, it peeks: pointing at the button or the window's left edge
  * brings it over the chat, without moving the chat, until the pointer leaves
@@ -68,7 +68,7 @@ export function SlidingSidebar({
 			)}
 			{hiding.chatShowing && (
 				// As tall as a page's header, bottom border and all, so it centres on the header's line.
-				<div className="absolute top-0 left-3 z-40 flex h-14 items-center border-transparent border-b text-muted-foreground max-md:hidden">
+				<div className="absolute top-0 left-3 flex h-14 items-center border-transparent border-b text-muted-foreground max-md:hidden">
 					<IconButton
 						label={hiding.hidden ? "Show sidebar" : "Hide sidebar"}
 						shape="square"
@@ -81,12 +81,16 @@ export function SlidingSidebar({
 							peek.dismiss();
 							hiding.toggle();
 						}}
-						className={sidebarRailButton}
+						className={cn(sidebarRailButton, "z-40")}
 					>
 						<PanelLeft size={16} strokeWidth={1.75} />
 					</IconButton>
-					{hiding.hidden && (
-						<SearchButton className={sidebarRailButton}>
+					{(hidden || sliding) && (
+						<SearchButton
+							className={cn(sidebarRailButton, "z-20")}
+							inert={!hidden}
+							onFocus={peek.dismiss}
+						>
 							<Search size={16} strokeWidth={1.75} />
 						</SearchButton>
 					)}
