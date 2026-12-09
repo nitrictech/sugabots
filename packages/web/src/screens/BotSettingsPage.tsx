@@ -137,6 +137,8 @@ function BotSettings({ bot }: { bot: Bot }) {
 				<>
 					<SettingsGroup label="Profile">
 						<ProfileField
+							// Prefixed, so a description the same as the name can't share its key.
+							key={`name:${bot.name}`}
 							label="Name"
 							value={bot.name}
 							maxLength={BOT_NAME_MAX_LENGTH}
@@ -146,6 +148,7 @@ function BotSettings({ bot }: { bot: Bot }) {
 							onCommit={(name) => save({ name })}
 						/>
 						<ProfileField
+							key={`description:${bot.description ?? ""}`}
 							label="Description"
 							value={bot.description ?? ""}
 							placeholder="One line on what it's for"
@@ -166,7 +169,13 @@ function BotSettings({ bot }: { bot: Bot }) {
 					</SettingsGroup>
 					{bot.visibility === "private" && <BotMembers bot={bot} />}
 					{!assistant && (
-						<Instructions bot={bot} editable={may.update} save={save} savePending={savePending} />
+						<Instructions
+							key={bot.instructions}
+							bot={bot}
+							editable={may.update}
+							save={save}
+							savePending={savePending}
+						/>
 					)}
 					<BuiltInTools
 						bot={bot}

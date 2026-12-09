@@ -1,5 +1,6 @@
 import type { Bot, BotUpdate, NewBot } from "@sugabots/contracts";
 import {
+	type QueryClient,
 	queryOptions,
 	skipToken,
 	useMutation,
@@ -152,6 +153,9 @@ export function useCreateBot() {
 	});
 }
 
+/** What every change to a bot in the workspace `workspaceId` is saved under. */
+const botUpdateKey = (workspaceId: string | undefined) => ["bot-update", workspaceId];
+
 /**
  * Saves a change to one bot. The roster is patched before the API answers,
  * so a switch moves under the pointer rather than after a round trip. Changes
@@ -165,7 +169,7 @@ export function useUpdateBot(botId: string) {
 	const workspaceId = useWorkspace().workspace?.id;
 	const invalidate = useInvalidateBots();
 	const rosterKey = ["bots", workspaceId];
-	const mutationKey = ["bot-update", workspaceId];
+	const mutationKey = botUpdateKey(workspaceId);
 	// Counts this change itself until its own callbacks are done.
 	const othersPending = () => queries.isMutating({ mutationKey }) > 1;
 
@@ -196,6 +200,26 @@ export function useUpdateBot(botId: string) {
 			void invalidate();
 		},
 	});
+}
+
+/**
+ * Fetches again what shows the workspace's bots once one changed, unless
+ * changes made here to a bot are still on their way: those are shown over
+ * what the server has, and the refetch once they settle shows this change too.
+ * The list of projects is left as it is: the bot counts it shows change only
+ * with a change of reach.
+ */
+export async function refreshAfterBotChange(
+	queries: QueryClient,
+	workspaceId: string | undefined,
+): Promise<void> {
+	if (queries.isMutating({ mutationKey: botUpdateKey(workspaceId) }) > 0) return;
+	await Promise.all([
+		queries.invalidateQueries({ queryKey: ["bots", workspaceId] }),
+		// Its name and avatar also show in the chats lists and in its projects' bots lists.
+		queries.invalidateQueries({ queryKey: projectChatsKey(workspaceId) }),
+		queries.invalidateQueries({ queryKey: ["project-bots"] }),
+	]);
 }
 
 export function useDeleteBot() {
