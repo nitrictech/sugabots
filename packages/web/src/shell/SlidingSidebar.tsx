@@ -5,6 +5,7 @@ import { REDUCED_MOTION, useMediaQuery } from "@/lib/media.ts";
 import { PUT_AWAY, type SidebarHiding } from "@/lib/sidebar-hidden.tsx";
 import { SearchButton } from "@/shell/SearchDialog.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
+import { sidebarRailButton } from "@/ui/sidebar-row.ts";
 
 /** How the sidebar's room opens and closes, sliding the page beside it. */
 const SLIDE = "width 280ms cubic-bezier(0.2, 0.6, 0.2, 1)";
@@ -66,9 +67,8 @@ export function SlidingSidebar({
 				/>
 			)}
 			{hiding.chatShowing && (
-				// As tall as a page's header, bottom border and all, so it centres on the header's line;
-				// 16px in, so its 30px centres over the 62px rail's faces.
-				<div className="absolute top-0 left-4 z-40 flex h-14 items-center gap-1 border-transparent border-b max-md:hidden">
+				// As tall as a page's header, bottom border and all, so it centres on the header's line.
+				<div className="absolute top-0 left-3 z-40 flex h-14 items-center border-transparent border-b text-muted-foreground max-md:hidden">
 					<IconButton
 						label={hiding.hidden ? "Show sidebar" : "Hide sidebar"}
 						shape="square"
@@ -81,12 +81,12 @@ export function SlidingSidebar({
 							peek.dismiss();
 							hiding.toggle();
 						}}
-						className="text-muted-foreground hover:text-foreground"
+						className={sidebarRailButton}
 					>
 						<PanelLeft size={16} strokeWidth={1.75} />
 					</IconButton>
 					{hiding.hidden && (
-						<SearchButton className="text-muted-foreground hover:text-foreground">
+						<SearchButton className={sidebarRailButton}>
 							<Search size={16} strokeWidth={1.75} />
 						</SearchButton>
 					)}

@@ -55,7 +55,7 @@ import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/ui/dialog.tsx
 import { IconButton } from "@/ui/icon-button.tsx";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group.tsx";
 import { SectionLabel } from "@/ui/section-label.tsx";
-import { sidebarRow } from "@/ui/sidebar-row.ts";
+import { sidebarRow, sidebarRowIcon } from "@/ui/sidebar-row.ts";
 import { SpacedText } from "@/ui/spaced-text.tsx";
 
 /** Something the dialog shows: a result or recent chat to open, something to start, or asking. */
@@ -261,7 +261,9 @@ export function SearchRow() {
 	return (
 		// The sidebar's list scrolls, and would squash the row to fit instead of scrolling.
 		<button type="button" {...trigger} className={sidebarRow({ className: "shrink-0" })}>
-			<Search aria-hidden size={16} strokeWidth={1.75} className="shrink-0" />
+			<span className={sidebarRowIcon}>
+				<Search aria-hidden size={16} strokeWidth={1.75} />
+			</span>
 			<span className="min-w-0 flex-1 truncate text-left">Search</span>
 			<kbd aria-hidden className="font-sans text-muted-foreground text-xs">
 				{COMMAND_KEY}K

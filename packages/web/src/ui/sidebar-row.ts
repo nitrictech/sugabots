@@ -1,5 +1,8 @@
 import { cva } from "class-variance-authority";
 
+export const sidebarRowIcon = "grid shrink-0 place-items-center md:w-6";
+export const sidebarRailButton = "h-8 w-10 rounded-md border-0";
+
 /**
  * A row of a sidebar or the icon rail: a link or button 32px tall, shaded
  * while it is the one open and under the pointer otherwise. `phone` makes it

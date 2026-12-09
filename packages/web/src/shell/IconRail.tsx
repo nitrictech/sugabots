@@ -15,6 +15,7 @@ import {
 	type ProjectWithAttention,
 } from "@/shell/SidebarProject.tsx";
 import { AttentionDot } from "@/ui/attention-dot.tsx";
+import { sidebarRailButton } from "@/ui/sidebar-row.ts";
 import { Tip } from "@/ui/tip.tsx";
 
 /**
@@ -50,7 +51,7 @@ export function IconRail({
 			{search && (
 				<div className="flex flex-col items-center">
 					<RailItem label="Search" render={<button type="button" {...search} />}>
-						<Search aria-hidden size={18} strokeWidth={1.75} />
+						<Search aria-hidden size={16} strokeWidth={1.75} />
 					</RailItem>
 					<RailDivider />
 				</div>
@@ -195,7 +196,8 @@ function RailItem({
 		props: {
 			"aria-current": current ? "page" : undefined,
 			className: cn(
-				"focus-ring relative grid h-8 w-10 place-items-center rounded-md transition-colors",
+				"focus-ring relative grid place-items-center transition-colors",
+				sidebarRailButton,
 				current
 					? "bg-row-selected text-foreground"
 					: "text-subtle-foreground hover:bg-row-hover hover:text-foreground",

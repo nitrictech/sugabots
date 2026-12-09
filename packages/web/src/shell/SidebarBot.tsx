@@ -11,7 +11,7 @@ import { MutedMark, NotificationsContextMenu } from "@/screens/NotificationLevel
 import { TurnTakingAvatar } from "@/shell/Bot.tsx";
 import { lockLabel, OWNER_MARK_SIZE_PX, OwnerMark } from "@/shell/OwnerMark.tsx";
 import { type Attention, AttentionDot, ProblemMark } from "@/ui/attention-dot.tsx";
-import { sidebarRow } from "@/ui/sidebar-row.ts";
+import { sidebarRow, sidebarRowIcon } from "@/ui/sidebar-row.ts";
 
 /** How a bot stands for the viewer, as the sidebar marks it: its default project's attention mark. */
 export type BotStanding = AttentionMark & { bot: Bot };
@@ -51,9 +51,11 @@ export function SidebarBot({
 					onPointerEnter={() => face.current?.hop()}
 					className={cn(sidebarRow({ selected, phone: true }), attention && "text-foreground")}
 				>
-					<OwnerMark ownerId={bot.id} lock={lock}>
-						<TurnTakingAvatar bot={bot} size={OWNER_MARK_SIZE_PX} faceRef={face} />
-					</OwnerMark>
+					<span className={sidebarRowIcon}>
+						<OwnerMark ownerId={bot.id} lock={lock}>
+							<TurnTakingAvatar bot={bot} size={OWNER_MARK_SIZE_PX} faceRef={face} />
+						</OwnerMark>
+					</span>
 					<span className={cn("min-w-0 truncate", attention && "font-semibold")}>{bot.name}</span>
 					{lock && <span className="sr-only">{lock}</span>}
 					<MutedMark settings={notificationSettings} place={notificationPlace} />
