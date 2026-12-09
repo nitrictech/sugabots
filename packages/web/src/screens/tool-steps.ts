@@ -1,5 +1,10 @@
 import { SugabotsIcon } from "@sugabots/avatars";
-import { type MessagePart, messagePreview, type ToolCallPart } from "@sugabots/contracts";
+import {
+	FILE_TOOLS,
+	type MessagePart,
+	messagePreview,
+	type ToolCallPart,
+} from "@sugabots/contracts";
 import { FileText, Globe, MessageSquare, Monitor, SquareTerminal, Wrench, Zap } from "lucide-react";
 import type { ComponentType } from "react";
 import type { MarkedConnector } from "@/lib/connectors.ts";
@@ -8,7 +13,6 @@ import {
 	BROWSER_TOOL_PREFIX,
 	BUILT_IN_HANDLE,
 	connectorLabel,
-	FILE_TOOL_PREFIX,
 	splitToolKey,
 	stepLabel,
 	wordsFromKey,
@@ -104,6 +108,19 @@ export function describeStep(call: ToolCallPart, fileNames: ReadonlyMap<string, 
 			return { action: "Listed files" };
 		case "file_read":
 			return step("Read", name(output.title), "Read a file");
+		case "board_create":
+			return step("Created", name(output.title ?? input.title), "Created a board");
+		case "artboard_write":
+		case "artboard_edit":
+		case "board_arrange":
+			if (output.status === "unchanged") return { action: "Found nothing to change on the board" };
+			if (call.tool === "artboard_write")
+				return step("Wrote", name(input.name), "Wrote an artboard");
+			if (call.tool === "artboard_edit")
+				return step("Edited an artboard in", name(output.title), "Edited an artboard");
+			return step("Arranged", name(output.title), "Arranged a board");
+		case "artboard_read":
+			return step("Read", name(output.name), "Read an artboard");
 		case "file_write":
 		case "file_edit":
 			return describeFileWrite(call.tool, input, output);
@@ -145,7 +162,7 @@ export type StepIcon = ComponentType<{ strokeWidth?: number }>;
 export function stepIcon(call: ToolCallPart): StepIcon {
 	// The bot's browser runs on the project's computer, whose desktop shows it.
 	if (call.tool.startsWith(BROWSER_TOOL_PREFIX)) return Monitor;
-	if (call.tool.startsWith(FILE_TOOL_PREFIX)) return FileText;
+	if (FILE_TOOLS.has(call.tool)) return FileText;
 	return TOOL_FAMILIES.find((family) => family.tools.includes(call.tool))?.icon ?? Wrench;
 }
 
@@ -345,7 +362,7 @@ function pageTitle(output: Record<string, unknown>): unknown {
 export function describeToolSource(call: ToolCallPart, connector?: MarkedConnector): string {
 	const { handle } = splitToolKey(call.tool);
 	if (call.tool.startsWith(BROWSER_TOOL_PREFIX)) return "Browser";
-	if (call.tool.startsWith(FILE_TOOL_PREFIX)) return "Files";
+	if (FILE_TOOLS.has(call.tool)) return "Files";
 	return handle === BUILT_IN_HANDLE
 		? wordsFromKey(call.tool)
 		: connectorLabel(handle, connector?.name);

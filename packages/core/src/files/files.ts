@@ -18,6 +18,7 @@ import { deckFromHtml, htmlOfDeck, readDeckHtml } from "@sugabots/contracts/deck
 import type { ChatFileNotFound } from "@sugabots/contracts/errors/chat-reads";
 import type { FileTooLarge } from "@sugabots/contracts/errors/chats";
 import {
+	BoardChangeRefused,
 	DeckHtmlRefused,
 	FileContentTooLarge,
 	FileEditTextUnmatched,
@@ -78,7 +79,7 @@ import {
 } from "../database/schema.ts";
 import { Ids, isUuid } from "../ids/ids.ts";
 import type { BotPrincipal } from "../principal.ts";
-import type { Approved } from "../proofs/approved.ts";
+import type { Approved, BoardOperation } from "../proofs/approved.ts";
 import type { CanChangeFile } from "../proofs/can-change-file.ts";
 import type { CanEditFile } from "../proofs/can-edit-file.ts";
 import type { CanManageChats } from "../proofs/chat-permissions.ts";
@@ -90,6 +91,7 @@ import type { ReachesPage } from "../proofs/reaches-page.ts";
 import type { ReachesProject } from "../proofs/reaches-project.ts";
 import { reachNarrowed } from "../streams/reach-changes.ts";
 import { processLayer, Tier } from "../tiers.ts";
+import { readArtboardHtml, servedArtboard } from "./boards/artboard-html.ts";
 import { FileImages } from "./images.ts";
 import {
 	addsMalformedSlideImage,
@@ -187,6 +189,7 @@ export interface Interface {
 		| ApprovalRefused
 		| ResourceHidden
 		| FileStale
+		| BoardChangeRefused
 		| FileKindFixed
 		| FileContentTooLarge
 		| FileTooLarge
@@ -204,6 +207,7 @@ export interface Interface {
 		| ApprovalRefused
 		| ResourceHidden
 		| FileStale
+		| BoardChangeRefused
 		| FileEditTextUnmatched
 		| ChatFileNotFound
 		| FileTooLarge
@@ -273,20 +277,14 @@ export const make = Effect.gen(function* () {
 		approved: Approved<P, X, [F], "files.write" | "files.edit">,
 		change: LiveChange<E>,
 	) =>
-		Effect.gen(function* () {
-			const writer = yield* fileWriter(approved);
-			const replay = yield* replayFileWrite(writer);
-			if (replay) return replay;
-			const id = canChange.reach.file.value;
-			const versionId = yield* ids.next;
-			const key = versionKey(id, versionId);
-			const staged = yield* BlobDeletions.stage(key);
-			const write = Effect.fnUntraced(function* (store: StoreContent) {
-				const found = yield* requireWrittenFile(id, canChange.reach.project.id, true);
-				const row = found.file;
+		reviseWrittenFile(blobs, ids, canChange, approved, (row, currentVersion) =>
+			Effect.gen(function* () {
+				if (row.kind === "board")
+					return yield* new BoardChangeRefused({ reason: "Change a board through its artboards." });
 				const wrongKind = change.wrongKind?.(row.kind);
 				if (wrongKind) return yield* Effect.fail(wrongKind);
-				const number = yield* nextVersion(found, change.baseVersion);
+				if (row.currentVersion !== change.baseVersion)
+					return yield* new FileStale({ currentVersion: row.currentVersion });
 				const prepare = (
 					text: string,
 				): Effect.Effect<LiveDocuments.PreparedRewrite<E>, E | FileStale> =>
@@ -315,7 +313,7 @@ export const make = Effect.gen(function* () {
 					}
 					text = rewritten.text;
 				} else {
-					const current = yield* shownOrHidden(atVersion(found, change.baseVersion));
+					const current = yield* currentVersion;
 					const prepared = yield* prepare(current.content);
 					text = yield* versionTextOf(row.kind, prepared.content, current.content);
 					if (row.kind === "slides" && !renaming && current.content === text)
@@ -326,40 +324,15 @@ export const make = Effect.gen(function* () {
 				if (text.length > MAX_FILE_CONTENT_CHARACTERS)
 					return yield* new FileContentTooLarge({ maxCharacters: MAX_FILE_CONTENT_CHARACTERS });
 				yield* keepVersionImages;
-				const contentType = CONTENT_TYPES[row.kind];
-				const { size } = yield* store(contentType, text);
 				const titleFollowsContent = row.titleFollowsContent && !renaming;
 				const title =
 					titleFollowsContent && liveKind
 						? fileNameFromHeading(liveDocumentFromText(liveKind, text, readHtml))
 						: (change.title ?? row.title);
-				yield* query((db) =>
-					db
-						.update(file)
-						.set({ title, titleFollowsContent, currentVersion: number })
-						.where(eq(file.id, id)),
-				);
-				if (liveKind && title !== row.title) yield* live.notifyNameChanged(id, title);
-				yield* insertVersion(
-					id,
-					number,
-					{ versionId, contentType, size, staged },
-					{ botId: writer.principal.bot },
-				);
-				return {
-					status: "written" as const,
-					fileId: id,
-					kind: row.kind,
-					title,
-					version: number,
-					...(pictureNote ? { note: pictureNote } : {}),
-				};
-			});
-			return yield* storeAndRecord(blobs, key, (store) =>
-				commitWrittenFile(fileWriteFence(writer), writer.toolCallId, write(store)),
-			);
-		});
-
+				if (liveKind && title !== row.title) yield* live.notifyNameChanged(row.id, title);
+				return { text, title, titleFollowsContent, note: pictureNote };
+			}),
+		);
 	return Service.of({
 		createInProject: (reach, member, kind) =>
 			operation(
@@ -438,7 +411,15 @@ export const make = Effect.gen(function* () {
 				"servePage",
 				Effect.gen(function* () {
 					const found = yield* requireWrittenFile(reach.file.value, reach.project);
-					const shown = yield* shownOrHidden(atVersion(found, reach.version));
+					if ("revision" in reach.target) {
+						return {
+							title: found.file.title,
+							html: servedArtboard(
+								yield* readArtboardHtml(blobs, reach.file.value, reach.target.revision),
+							),
+						};
+					}
+					const shown = yield* shownOrHidden(atVersion(found, reach.target.version));
 					return { title: shown.title, html: shown.content };
 				}),
 			),
@@ -480,19 +461,7 @@ export const make = Effect.gen(function* () {
 				"create",
 				Effect.gen(function* () {
 					const input = yield* newWrittenFile(approved.input);
-					const writer = yield* fileWriter(approved);
-					const chatId = canChange.reach.chat.value;
-					if (writer.principal.chat !== chatId)
-						return yield* new ActionForbidden({ proof: "CanChangeChat" });
-					const replay = yield* replayFileWrite(writer);
-					if (replay) return replay;
-					return yield* createWrittenFile(
-						blobs,
-						ids,
-						{ botId: writer.principal.bot, chatId, projectId: canChange.reach.project.id },
-						input,
-						writer,
-					);
+					return yield* createFileInChat(blobs, ids, canChange, approved, input);
 				}),
 			),
 
@@ -583,7 +552,7 @@ interface FileWriter {
 }
 
 const fileWriter = <P, X, Target>(
-	approved: Approved<P, X, [Target], "files.write" | "files.edit">,
+	approved: Approved<P, X, [Target], WriteOperation>,
 ): Effect.Effect<FileWriter, ActionForbidden | ApprovalRefused> =>
 	Effect.gen(function* () {
 		const principal = approved.principal.value;
@@ -612,10 +581,102 @@ const recordFileWrite = <E>(
 		? commitWrittenFile(fileWriteFence(writer), writer.toolCallId, write)
 		: transaction(Effect.map(write, (receipt) => ({ receipt, usedContent: true })));
 
-const nextVersion = ({ file }: FoundFile, baseVersion: number) =>
-	file.currentVersion === baseVersion
-		? Effect.succeed(baseVersion + 1)
-		: Effect.fail(new FileStale({ currentVersion: file.currentVersion }));
+/** Creates version one in the writing bot’s chat project and records its tool-call receipt. */
+export const createFileInChat = <P, C, X>(
+	blobs: BlobStore.Interface,
+	ids: Ids.Interface,
+	canChange: CanChangeChat<P, C>,
+	approved: Approved<P, X, [C], "files.write" | "boards.create">,
+	input: NewWrittenFile,
+) =>
+	Effect.gen(function* () {
+		const writer = yield* fileWriter(approved);
+		const chatId = canChange.reach.chat.value;
+		if (writer.principal.chat !== chatId)
+			return yield* new ActionForbidden({ proof: "CanChangeChat" });
+		const replay = yield* replayFileWrite(writer);
+		if (replay) return replay;
+		return yield* createWrittenFile(
+			blobs,
+			ids,
+			{ botId: writer.principal.bot, chatId, projectId: canChange.reach.project.id },
+			input,
+			writer,
+		);
+	});
+
+type WriteOperation = "files.write" | "files.edit" | Exclude<BoardOperation, "boards.read">;
+
+/** The next version's text and title, with what the written outcome tells the model beyond them. */
+type PreparedVersion = {
+	text: string;
+	title: string;
+	titleFollowsContent: boolean;
+	note?: string | undefined;
+	artboard?: { id: string; revision: string } | undefined;
+};
+
+/** Prepares a change under the file row lock and commits its version and receipt together. */
+export const reviseWrittenFile = <P, F, X, E>(
+	blobs: BlobStore.Interface,
+	ids: Ids.Interface,
+	canChange: CanChangeFile<P, F>,
+	approved: Approved<P, X, [F], Exclude<WriteOperation, "boards.create">>,
+	prepare: (
+		row: FileRow,
+		current: Effect.Effect<WrittenFile, ResourceHidden, Database>,
+	) => Effect.Effect<
+		PreparedVersion | Exclude<FileWriteOutcome, { status: "written" }>,
+		E,
+		Database | Transaction
+	>,
+) =>
+	Effect.gen(function* () {
+		const writer = yield* fileWriter(approved);
+		const replay = yield* replayFileWrite(writer);
+		if (replay) return replay;
+		const id = canChange.reach.file.value;
+		const versionId = yield* ids.next;
+		const key = versionKey(id, versionId);
+		const staged = yield* BlobDeletions.stage(key);
+		const write = Effect.fnUntraced(function* (store: StoreContent) {
+			const found = yield* requireWrittenFile(id, canChange.reach.project.id, true);
+			const row = found.file;
+			const prepared = yield* prepare(
+				row,
+				shownOrHidden(atVersionIn(blobs)(found, row.currentVersion)),
+			);
+			if ("status" in prepared) return prepared;
+			const { text, title, titleFollowsContent, note, artboard } = prepared;
+			if (text.length > MAX_FILE_CONTENT_CHARACTERS)
+				return yield* new FileContentTooLarge({ maxCharacters: MAX_FILE_CONTENT_CHARACTERS });
+			const number = row.currentVersion + 1;
+			const contentType = CONTENT_TYPES[row.kind];
+			const { size } = yield* store(contentType, text);
+			yield* query((db) =>
+				db
+					.update(file)
+					.set({ title, titleFollowsContent, currentVersion: number })
+					.where(eq(file.id, id)),
+			);
+			yield* insertVersion(
+				id,
+				number,
+				{ versionId, contentType, size, staged },
+				{ botId: writer.principal.bot },
+			);
+			return {
+				status: "written" as const,
+				fileId: id,
+				kind: row.kind,
+				title,
+				version: number,
+				...(note ? { note } : {}),
+				...(artboard ? { artboard } : {}),
+			};
+		});
+		return yield* storeAndRecord(blobs, key, (store) => recordFileWrite(writer, write(store)));
+	});
 
 /** seedWrittenFile creates a file in the chat's project for a scripted showcase or test fixture. */
 export const seedWrittenFile = (by: { botId: string; chatId: string }, input: NewWrittenFile) =>
@@ -760,6 +821,7 @@ interface StoredContent {
 }
 
 const CONTENT_TYPES: Record<WrittenFileKind, string> = {
+	board: "application/json",
 	markdown: "text/markdown; charset=utf-8",
 	slides: "text/html; charset=utf-8",
 	html: "text/html; charset=utf-8",
@@ -902,7 +964,7 @@ const prepareEditText = <P, F>(
 		}
 		let content = parts.join("");
 		const imageSources = new Set<string>();
-		if (placements.length && kind !== "html") {
+		if (placements.length && (kind === "markdown" || kind === "slides")) {
 			const reading = readLiveDocumentText(kind, content, readHtml);
 			if (reading.outcome === "read")
 				reading.document.descendants((node) => {

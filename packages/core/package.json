@@ -102,6 +102,7 @@
 		"@ai-sdk/openai-compatible": "^3.0.100",
 		"@ai-sdk/provider-utils": "^5.0.88",
 		"@alibaba-group/opensandbox": "1.1.0",
+		"@alpinejs/csp": "3.17.6",
 		"@effect/platform-node": "catalog:",
 		"@effect/sql-pg": "catalog:",
 		"@fontsource/jetbrains-mono": "^5.3.0",

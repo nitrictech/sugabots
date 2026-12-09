@@ -7,6 +7,7 @@ import {
 	type InputOf,
 	operationContracts,
 } from "@sugabots/contracts/operations";
+import type { filesContracts } from "@sugabots/contracts/operations/files";
 import { and, eq } from "drizzle-orm";
 import { Effect } from "effect";
 import {
@@ -31,6 +32,8 @@ import type { CanUseChatComputer } from "./can-use-computer.ts";
 import { type CanUseConnector, connectorApprovalNeedsRefresh } from "./can-use-connector.ts";
 import { defineProof, type Named, type Proof } from "./proof.ts";
 import { toolIsOn, toolSwitchedOff, toolSwitchFor } from "./tool-switches.ts";
+
+export type BoardOperation = Extract<keyof typeof filesContracts, `boards.${string}`>;
 
 export type ApprovedOperation =
 	| BotLoopOperationName<typeof operationContracts>
@@ -371,7 +374,7 @@ const proveApproval = <
 		if (
 			toolSwitch &&
 			acting._tag !== "MemberSession" &&
-			!(yield* query((db) => toolIsOn(db, acting.bot, toolSwitch)))
+			!(yield* query((db) => toolIsOn(db, acting.bot, toolSwitch, rule.operation)))
 		) {
 			return yield* toolSwitchedOff(toolSwitch);
 		}
@@ -505,6 +508,10 @@ const inputTargetFields = {
 	"chats.setResolved": ["chatId"],
 	"connectors.callTool": [undefined, "connectorId"],
 	"files.edit": ["fileId"],
+	"boards.write": ["fileId"],
+	"boards.edit": ["fileId"],
+	"boards.arrange": ["fileId"],
+	"boards.read": ["fileId"],
 	"files.readWritten": ["fileId"],
 	"projects.addBot": ["projectId", "botId"],
 	"projects.create": [undefined, "leadBotId"],
@@ -517,6 +524,11 @@ function matchesApprovalTargets(
 	targets: readonly string[],
 	principal: Principal,
 ): boolean {
+	if (operation === "boards.create")
+		return (
+			(principal._tag === "BotForAsker" || principal._tag === "AutomationRun") &&
+			principal.chat === targets[0]
+		);
 	if (operation === "files.write") {
 		const fileId: unknown = Reflect.get(input, "fileId");
 		return fileId

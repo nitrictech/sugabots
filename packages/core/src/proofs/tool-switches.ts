@@ -17,6 +17,11 @@ const switchedBy = {
 	"files.readWritten": "file_read",
 	"files.write": "file_write",
 	"files.edit": "file_edit",
+	"boards.create": "file_write",
+	"boards.write": "file_write",
+	"boards.edit": "file_write",
+	"boards.arrange": "file_write",
+	"boards.read": "file_read",
 	"automations.list": AUTOMATIONS_TOOL_KEY,
 	"automations.listInChat": AUTOMATIONS_TOOL_KEY,
 	"automations.createWithRoutine": AUTOMATIONS_TOOL_KEY,
@@ -30,10 +35,18 @@ export function toolSwitchFor(operation: ApprovedOperation): BuiltInToolKey | un
 }
 
 /** Whether the bot `botId` has the built-in tool `tool` on now: not switched off, and the bot not gone. */
-export const toolIsOn = (db: Executor, botId: string, tool: BuiltInToolKey) =>
+export const toolIsOn = (
+	db: Executor,
+	botId: string,
+	tool: BuiltInToolKey,
+	operation: ApprovedOperation,
+) =>
 	Effect.map(
 		db.select({ disabledTools: bot.disabledTools }).from(bot).where(eq(bot.id, botId)).limit(1),
-		([row]) => row !== undefined && !row.disabledTools.includes(tool),
+		([row]) =>
+			row !== undefined &&
+			!row.disabledTools.includes(tool) &&
+			!(operation === "boards.edit" && row.disabledTools.includes("file_edit")),
 	);
 
 export class ToolSwitchedOff extends ApprovalRefused {}

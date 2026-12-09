@@ -3,7 +3,9 @@ import {
 	FILE_EDIT_TOOL,
 	FILE_LIST_TOOL,
 	FILE_READ_TOOL,
+	FILE_TOOLS,
 	FILE_WRITE_TOOL,
+	filesWrittenBy,
 } from "@sugabots/contracts";
 import {
 	ActionForbidden,
@@ -31,7 +33,7 @@ import { DisplayName } from "@sugabots/errors";
 import { and, eq } from "drizzle-orm";
 import { Context } from "effect";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { botLoopOnPostgres, callsOf, scriptedSteps, toolResultFor } from "./testing.ts";
+import { botLoopOnPostgres, calling, callsOf, scriptedSteps, toolResultFor } from "./testing.ts";
 
 describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres", async () => {
 	const loop = await botLoopOnPostgres([]);
@@ -250,6 +252,70 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 		);
 		return started.chat;
 	};
+
+	it("creates a board and adds an artboard through the tools offered in a project chat", async () => {
+		const create = calling("board_create", { title: "Designs" });
+		const created = await loop.runTurn(chatId, { model: create.model });
+		for (const tool of [
+			"board_create",
+			"artboard_write",
+			"artboard_edit",
+			"board_arrange",
+			"artboard_read",
+		]) {
+			expect(create.requests[0]?.tools).toHaveProperty(tool);
+		}
+		const [board] = await filesIn(chatId);
+		if (!board) throw new Error("Missing board");
+		expect(await callsOf(created.turnId)).toMatchObject([
+			{
+				tool: "board_create",
+				status: "completed",
+				approvalStatus: null,
+				output: { fileId: board.id, version: 1 },
+			},
+		]);
+
+		await runOnPostgres(releaseTurn(created.run));
+		const member = chatsAs(adminId);
+		await member.send({ chatId, retryKey: randomUUID(), message: "Add a poster." });
+		const write = calling("artboard_write", {
+			fileId: board.id,
+			name: "Poster",
+			html: "<!doctype html><title>Poster</title><h1>Launch</h1>",
+		});
+		const added = await loop.runTurn(chatId, { model: write.model });
+		expect(await callsOf(added.turnId)).toMatchObject([
+			{
+				tool: "artboard_write",
+				status: "completed",
+				approvalStatus: null,
+				output: { version: 2, artboard: { id: expect.any(String), revision: expect.any(String) } },
+			},
+		]);
+		const reply = (await member.get(chatId)).messages.findLast(
+			({ author }) => author.kind === "bot",
+		);
+		expect(
+			filesWrittenBy(reply?.parts.filter((part) => part.type === "tool_call") ?? []),
+		).toContainEqual({
+			type: "written_file",
+			fileId: board.id,
+			title: "Designs",
+			kind: "board",
+			version: 2,
+		});
+	});
+
+	it("waits for a Personal Assistant's member before creating a board", async () => {
+		await makePersonalAssistant();
+		const { model } = calling("board_create", { title: "Designs" });
+		const ran = await loop.runTurn(chatId, { model });
+		expect(await callsOf(ran.turnId)).toMatchObject([
+			{ tool: "board_create", status: "awaiting_approval", approvalStatus: "pending" },
+		]);
+		expect(await filesIn(chatId)).toEqual([]);
+	});
 
 	it("asks a Personal Assistant's member before creating a written file", async () => {
 		await makePersonalAssistant();
@@ -671,9 +737,9 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 		const ran = await loop.runTurn(chatId, { model });
 		expect(
 			Object.keys(requests[0]?.tools ?? {})
-				.filter((name) => name.startsWith("file_"))
+				.filter((name) => FILE_TOOLS.has(name))
 				.sort(),
-		).toEqual([FILE_LIST_TOOL, FILE_READ_TOOL]);
+		).toEqual(["artboard_read", FILE_LIST_TOOL, FILE_READ_TOOL]);
 		const error = new ActionForbidden({ proof: "CanChangeChat" }).userMessage;
 		expect(await callsOf(ran.turnId)).toMatchObject([
 			{ status: "failed", approvalStatus: null, error },

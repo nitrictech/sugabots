@@ -1,5 +1,6 @@
 import { MAX_URL_CHARACTERS } from "@sugabots/contracts";
 import {
+	ARTBOARD_CONTENT_POLICY,
 	PAGE_CONTENT_POLICY,
 	PAGE_HEIGHT_REPORT,
 	PAGE_THEME_FROM_FRAGMENT,
@@ -33,14 +34,14 @@ export const contentPageRoutes = Layer.effectDiscard(
 		const { contentOrigin } = serverSettings;
 		if (!contentOrigin) return;
 		const sentToContentOrigin = contentOriginMatcher(contentOrigin);
-		const headers = {
-			"content-security-policy": `sandbox allow-scripts; ${PAGE_CONTENT_POLICY}; frame-ancestors ${serverSettings.trustedOrigins.join(" ")}`,
+		const headers = (policy: string) => ({
+			"content-security-policy": `sandbox allow-scripts; ${policy}; frame-ancestors ${serverSettings.trustedOrigins.join(" ")}`,
 			"allow-csp-from": new URL(serverSettings.webAppUrl).origin,
 			"x-content-type-options": "nosniff",
 			"referrer-policy": "no-referrer",
 			// The address stops working within minutes, and the page is for whoever may see its file.
 			"cache-control": "private, no-store",
-		};
+		});
 
 		// A wildcard rather than a `:token` parameter: the router matches no
 		// parameter over 100 characters, and a sealed token is longer.
@@ -54,19 +55,25 @@ export const contentPageRoutes = Layer.effectDiscard(
 				if (!token) return HttpServerResponse.empty({ status: 404 });
 				return yield* Effect.gen(function* () {
 					const principal = yield* pageAddresses.open(token);
-					return yield* operations["files.servePage"](
+					const { html } = yield* operations["files.servePage"](
 						principal,
 						{ fileId: principal.file },
 						{
 							kind: "request",
 						},
 					);
+					return HttpServerResponse.html(
+						"revision" in principal.target
+							? html
+							: `${withLeadingTags(html, PAGE_THEME_FROM_FRAGMENT)}${PAGE_HEIGHT_REPORT}`,
+					).pipe(
+						HttpServerResponse.setHeaders(
+							headers(
+								"revision" in principal.target ? ARTBOARD_CONTENT_POLICY : PAGE_CONTENT_POLICY,
+							),
+						),
+					);
 				}).pipe(
-					Effect.map(({ html }) =>
-						HttpServerResponse.html(
-							`${withLeadingTags(html, PAGE_THEME_FROM_FRAGMENT)}${PAGE_HEIGHT_REPORT}`,
-						).pipe(HttpServerResponse.setHeaders(headers)),
-					),
 					Effect.catchTag(["PageAddressUnavailable", "ResourceHidden"], () =>
 						Effect.succeed(
 							HttpServerResponse.text(

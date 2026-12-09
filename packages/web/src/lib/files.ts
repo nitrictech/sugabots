@@ -14,6 +14,7 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { Effect, Stream } from "effect";
+import { useId } from "react";
 import { client } from "@/api.ts";
 
 /*
@@ -209,6 +210,20 @@ export function usePageAddress(
 		gcTime: 0,
 		placeholderData: (previous, previousQuery) =>
 			previousQuery?.queryKey[1] === fileId ? previous : undefined,
+	});
+}
+
+/** A mounted artboard keeps its address across board versions until its own HTML changes. */
+export function useArtboardPage(fileId: string, revision: string) {
+	const frameId = useId();
+	return useQuery({
+		queryKey: ["artboard-pages", fileId, revision, frameId],
+		queryFn: ({ signal }) =>
+			Effect.runPromise(client.api.boards.artboardPage({ params: { fileId, revision } }), {
+				signal,
+			}),
+		staleTime: Infinity,
+		gcTime: 0,
 	});
 }
 

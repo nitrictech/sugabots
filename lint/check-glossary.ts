@@ -597,6 +597,9 @@ const UNCHECKED_WORDS: readonly UncheckedWords[] = [
 			"text box",
 			"element",
 			"master",
+			"design file",
+			"whiteboard",
+			"moodboard",
 		],
 	},
 	{
@@ -707,6 +710,10 @@ const UNCHECKED_WORDS: readonly UncheckedWords[] = [
 			"recoverable",
 			"watcher",
 			"page",
+			"screen",
+			"frame",
+			"slide",
+			"canvas",
 		],
 	},
 	{

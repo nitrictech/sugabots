@@ -61,7 +61,7 @@ describe("PageAuthentication", () => {
 		expect(principal.workspace).toBe(workspaceId);
 		expect(principal.file).toBe(pageId);
 		expect(principal.member).toBe(memberId);
-		expect(principal.version).toBe(1);
+		expect(principal.target).toEqual({ version: 1 });
 	});
 
 	it("refuses an expired address, and one naming a version the page doesn't have", async () => {

@@ -265,6 +265,22 @@
 				"WebhookSecretTooShort": 400
 			}
 		},
+		"boards.artboardPage": {
+			"route": "GET /files/:fileId/artboards/:revision/page",
+			"answers": [
+				200
+			],
+			"params": {
+				"fileId": "uuid",
+				"revision": "string"
+			},
+			"query": {},
+			"body": {},
+			"errors": {
+				"BotCannotReach": 403,
+				"ResourceHidden": 404
+			}
+		},
 		"bots.addMember": {
 			"route": "POST /bots/:botId/members",
 			"answers": [

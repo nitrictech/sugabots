@@ -1,13 +1,17 @@
 export * as FilePages from "./pages.ts";
 
+import { artboardRevisionSchema } from "@sugabots/contracts/boards";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { uuidSchema } from "@sugabots/contracts/uuid";
 import { Context, DateTime, Effect, Layer, Schema } from "effect";
+import { BlobStore } from "../blob-store/blob-store.ts";
 import { serviceOperations } from "../database/database.ts";
+import type { PageTarget } from "../principal.ts";
 import type { ReachesFile } from "../proofs/reaches-file.ts";
 import { Secrets } from "../secrets/secrets.ts";
 import { ServerSettings } from "../server-settings/server-settings.ts";
 import { processLayer, Tier } from "../tiers.ts";
+import { readArtboardHtml, servedArtboard } from "./boards/artboard-html.ts";
 import { Files } from "./files.ts";
 
 /**
@@ -28,6 +32,14 @@ export interface Interface {
 		reach: ReachesFile<P, F>,
 		version: number,
 	) => Effect.Effect<string | undefined, ResourceHidden>;
+	/**
+	 * Opens a kept HTML revision of the board. Returns a short-lived address
+	 * on the content origin, or the HTML with its runtime for an inline frame.
+	 */
+	readonly artboardPage: <P, F>(
+		reach: ReachesFile<P, F>,
+		revision: string,
+	) => Effect.Effect<{ url: string } | { html: string }, ResourceHidden>;
 }
 
 export class Service extends Context.Service<Service, Interface>()("@sugabots/core/FilePages") {
@@ -40,7 +52,48 @@ export const make = Effect.gen(function* () {
 	const secrets = yield* Secrets.Service;
 	const files = yield* Files.Service;
 
+	const blobs = yield* BlobStore.Service;
+	const issueAddress = (
+		contentOrigin: string,
+		fileId: string,
+		memberId: string,
+		target: PageTarget,
+	) =>
+		Effect.gen(function* () {
+			const now = yield* DateTime.nowAsDate;
+			const address: PageAddress = {
+				fileId,
+				memberId,
+				...target,
+				expiresAt: now.getTime() + ADDRESS_LIFETIME_MS,
+			};
+			const token = secrets.encrypt(JSON.stringify(address), SECRET_PURPOSE);
+			return `${contentOrigin}${PAGE_PATH}/${token}`;
+		});
 	return Service.of({
+		artboardPage: (reach, revision) =>
+			operation(
+				"artboardPage",
+				Effect.gen(function* () {
+					if (reach.as.kind !== "member") return yield* new ResourceHidden({ resource: "file" });
+					const file = yield* files.summary(reach);
+					if (file.kind !== "board") return yield* new ResourceHidden({ resource: "file" });
+					const html = yield* readArtboardHtml(blobs, file.id, revision);
+					if (serverSettings.contentOrigin)
+						return {
+							url: yield* issueAddress(
+								serverSettings.contentOrigin,
+								file.id,
+								reach.as.place.actor.memberId,
+								{ revision },
+							),
+						};
+					return {
+						html: servedArtboard(html),
+					};
+				}),
+			),
+
 		address: (reach, version) =>
 			operation(
 				"address",
@@ -53,15 +106,9 @@ export const make = Effect.gen(function* () {
 					if (version < 1 || version > page.version) {
 						return yield* new ResourceHidden({ resource: "file" });
 					}
-					const now = yield* DateTime.nowAsDate;
-					const address: PageAddress = {
-						fileId: page.id,
-						memberId: reach.as.place.actor.memberId,
+					return yield* issueAddress(contentOrigin, page.id, reach.as.place.actor.memberId, {
 						version,
-						expiresAt: now.getTime() + ADDRESS_LIFETIME_MS,
-					};
-					const token = secrets.encrypt(JSON.stringify(address), SECRET_PURPOSE);
-					return `${contentOrigin}${PAGE_PATH}/${token}`;
+					});
 				}),
 			),
 	});
@@ -80,13 +127,16 @@ const ADDRESS_LIFETIME_MS = 10 * 60 * 1000;
 /** The use page addresses are encrypted for, so no other value encrypted with the same key opens as one. */
 export const SECRET_PURPOSE = "file-page-address";
 
-/** What a page address's token holds once opened: the page version, the member it was issued to, and when it expires. */
-export const pageAddressSchema = Schema.Struct({
+const addressFields = {
 	fileId: uuidSchema,
 	memberId: uuidSchema,
-	version: Schema.Int,
 	/** In milliseconds since the epoch. */
 	expiresAt: Schema.Number,
-});
+};
+
+export const pageAddressSchema = Schema.Union([
+	Schema.Struct({ ...addressFields, version: Schema.Int.check(Schema.isGreaterThan(0)) }),
+	Schema.Struct({ ...addressFields, revision: artboardRevisionSchema }),
+]);
 
 type PageAddress = typeof pageAddressSchema.Type;

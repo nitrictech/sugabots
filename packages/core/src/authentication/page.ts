@@ -13,8 +13,8 @@ import { processLayer, Tier } from "../tiers.ts";
 /**
  * The authenticator for a bot-made page's secret address, the content
  * origin's only way in: the address's token, encrypted for that one use,
- * names a page version, its recipient and its expiry. The principal it
- * builds opens only that page while the recipient still reaches it.
+ * names a page version or artboard revision, its recipient and its expiry. The
+ * principal it builds opens only that page while the recipient still reaches it.
  */
 export interface Interface {
 	/** The page the address token `token` opens, while it works. */
@@ -29,6 +29,7 @@ export class Service extends Context.Service<Service, Interface>()(
 
 const decodeAddress = Schema.decodeUnknownOption(
 	Schema.fromJsonString(FilePages.pageAddressSchema),
+	{ onExcessProperty: "error" },
 );
 
 export const make = Effect.gen(function* () {
@@ -51,7 +52,7 @@ export const make = Effect.gen(function* () {
 				Effect.gen(function* () {
 					const address = opened(token);
 					if (Option.isNone(address)) return yield* new PageAddressUnavailable();
-					const { fileId, memberId, version, expiresAt } = address.value;
+					const { fileId, memberId, expiresAt, ...target } = address.value;
 					const now = yield* DateTime.nowAsDate;
 					if (expiresAt <= now.getTime()) {
 						return yield* new PageAddressUnavailable();
@@ -62,16 +63,20 @@ export const make = Effect.gen(function* () {
 							.from(file)
 							.innerJoin(project, eq(project.id, file.projectId))
 							.where(
-								and(eq(file.id, fileId), eq(file.kind, "html"), gte(file.currentVersion, version)),
+								and(
+									eq(file.id, fileId),
+									eq(file.kind, "revision" in target ? "board" : "html"),
+									"version" in target ? gte(file.currentVersion, target.version) : undefined,
+								),
 							)
 							.limit(1),
 					);
-					if (!page || version < 1) return yield* new PageAddressUnavailable();
+					if (!page) return yield* new PageAddressUnavailable();
 					return authenticated.pageAddress({
 						workspace: page.workspace,
 						file: fileId,
+						target,
 						member: memberId,
-						version,
 						expiresAt,
 					});
 				}),

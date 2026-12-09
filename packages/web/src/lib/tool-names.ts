@@ -18,9 +18,6 @@ export const HOST_REQUEST_TOOL = "request_host";
  */
 export const BROWSER_TOOL_PREFIX = "browser_";
 
-/** The file tools' names start with this: one app, the documents, decks and pages bots write, read and written. */
-export const FILE_TOOL_PREFIX = "file_";
-
 /**
  * What a connector is called wherever one of its tools is shown. A handle with
  * no connector behind it any more is written out rather than shown raw, so a

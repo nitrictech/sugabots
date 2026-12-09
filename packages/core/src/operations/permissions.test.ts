@@ -1181,6 +1181,19 @@ const rows: {
 		testedIn:
 			"The address must name that page: files/files.test.ts. Expiry and deletion: proofs/reaches-page.test.ts.",
 	},
+	"boards.artboardPage": { testedIn: "files/boards/boards.test.ts" },
+	"boards.create": { testedIn: "files/boards/boards.test.ts" },
+	"boards.read": {
+		input: async (fixture) => ({
+			fileId: (await fresh.writtenFile(fixture)).fileId,
+			artboardId: crypto.randomUUID(),
+		}),
+		outcomes: readsJ,
+		postProofFailure: "BoardChangeRefused",
+	},
+	"boards.edit": { testedIn: "files/boards/boards.test.ts" },
+	"boards.write": { testedIn: "files/boards/boards.test.ts" },
+	"boards.arrange": { testedIn: "files/boards/boards.test.ts" },
 	"files.write": {
 		testedIn:
 			"Recorded, approved writes and takeover: files/files.test.ts. Approval and reach: packages/bot-loop/src/written-files.test.ts.",

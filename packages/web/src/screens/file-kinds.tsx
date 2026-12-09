@@ -1,12 +1,20 @@
 import type { WrittenFile, WrittenFileKind } from "@sugabots/contracts";
+import { boardFromText } from "@sugabots/contracts/boards";
 import { cn } from "cn";
-import { FileText, type LucideIcon, PanelsTopLeft, Presentation } from "lucide-react";
+import {
+	FileText,
+	LayoutDashboard,
+	type LucideIcon,
+	PanelsTopLeft,
+	Presentation,
+} from "lucide-react";
 import { type ReactNode, Suspense, useLayoutEffect, useRef, useState } from "react";
 import { FILE_KIND_DOWNLOADS, FILE_KIND_LABELS } from "@/lib/file-kind-catalog.ts";
 import type { PageAt } from "@/lib/files.ts";
 import { lazyNamed } from "@/routes/lazy-screen.tsx";
 import { Button } from "@/ui/button.tsx";
-import { HtmlFrame, withContentPolicy } from "./HtmlFrame.tsx";
+import { BoardView } from "./BoardView.tsx";
+import { ArtboardFrame, HtmlFrame, withContentPolicy } from "./HtmlFrame.tsx";
 import { DocumentMarkdown } from "./MessageMarkdown.tsx";
 
 /**
@@ -29,6 +37,8 @@ interface WrittenFileKindView {
 	Detail?: (props: { content: string }) => ReactNode;
 	/** Its content, version `at`, opened large. */
 	Full: (props: FullProps) => ReactNode;
+	/** Opened large, it reaches the stage's edges, as a canvas does, instead of sitting in its padding. */
+	fillsStage?: true;
 }
 
 interface InlineProps {
@@ -55,10 +65,12 @@ export function OutsideRunPageNote({ source }: { source: NonNullable<WrittenFile
 }
 
 export function LoadOutsideRunPage({
+	label,
 	source,
 	children,
 }: {
 	source: NonNullable<WrittenFile["outsideRun"]>;
+	label: string;
 	children: ReactNode;
 }) {
 	const [loaded, setLoaded] = useState(false);
@@ -68,7 +80,7 @@ export function LoadOutsideRunPage({
 				<OutsideRunPageNote source={source} />
 				{!loaded && (
 					<Button variant="secondary" size="sm" onClick={() => setLoaded(true)}>
-						Load page
+						{label}
 					</Button>
 				)}
 			</div>
@@ -95,6 +107,25 @@ const DeckSlides = lazyNamed(
 );
 
 export const FILE_KINDS: Record<WrittenFileKind, WrittenFileKindView> = {
+	board: {
+		label: FILE_KIND_LABELS.board,
+		Icon: LayoutDashboard,
+		file: { ...FILE_KIND_DOWNLOADS.board, formatContent: (content) => content },
+		Inline: () => null,
+		fillsStage: true,
+		Detail: ({ content }) => {
+			const count = boardFromText(content).artboards.length;
+			return `${count} artboard${count === 1 ? "" : "s"}`;
+		},
+		Full: ({ content, at }) => (
+			<div className="min-h-0 flex-1">
+				<BoardView
+					board={boardFromText(content)}
+					renderArtboard={(artboard) => <ArtboardFrame fileId={at.fileId} artboard={artboard} />}
+				/>
+			</div>
+		),
+	},
 	markdown: {
 		label: FILE_KIND_LABELS.markdown,
 		Icon: FileText,

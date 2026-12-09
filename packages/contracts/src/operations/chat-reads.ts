@@ -6,6 +6,7 @@
  */
 
 import { Schema, Stream } from "effect";
+import { artboardRevisionSchema } from "../boards.ts";
 import {
 	attentionCountsSchema,
 	attentionMarksSchema,
@@ -370,6 +371,23 @@ export const chatReadsContracts = {
 		changes: false,
 		http: { kind: "offered", method: "GET", path: "/files/:fileId/versions/:version" },
 		botLoop: readByFileTools,
+	}),
+	"boards.artboardPage": OperationContract.make("boards.artboardPage", {
+		description:
+			"Where a member opens one revision of an artboard, or its HTML when no content origin is set.",
+		input: Schema.Struct({ ...aWrittenFile.fields, revision: artboardRevisionSchema }),
+		output: Schema.Union([
+			Schema.Struct({ url: Schema.String }),
+			Schema.Struct({ html: Schema.String }),
+		]),
+		errors: reachRefusals,
+		changes: false,
+		http: {
+			kind: "offered",
+			method: "GET",
+			path: "/files/:fileId/artboards/:revision/page",
+		},
+		botLoop: { kind: "heldBack", reason: "Members open an artboard in the web app." },
 	}),
 	"files.pageAddress": OperationContract.make("files.pageAddress", {
 		description:

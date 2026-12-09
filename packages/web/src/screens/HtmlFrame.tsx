@@ -1,4 +1,6 @@
+import type { Artboard } from "@sugabots/contracts/boards";
 import {
+	ARTBOARD_CONTENT_POLICY,
 	PAGE_CONTENT_POLICY,
 	PAGE_HEIGHT_MESSAGE,
 	PAGE_HEIGHT_REPORT,
@@ -8,6 +10,7 @@ import {
 } from "@sugabots/contracts/file-pages";
 import { cn } from "cn";
 import {
+	type ComponentProps,
 	type CSSProperties,
 	createContext,
 	type ReactNode,
@@ -19,7 +22,7 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
-import { type PageAt, usePageAddress } from "@/lib/files.ts";
+import { type PageAt, useArtboardPage, usePageAddress } from "@/lib/files.ts";
 import { FIT_HEIGHT_PX, FRAME_TOKENS } from "@/lib/page-frame.ts";
 import { Alert } from "@/ui/alert.tsx";
 import { Button } from "@/ui/button.tsx";
@@ -101,22 +104,18 @@ export function HtmlFrame({
 
 	const height = fitHeight ? { height: Math.min(pageHeight, FIT_HEIGHT_PX.max) } : undefined;
 	const classes = cn("block w-full border-0 bg-transparent", className);
-	// `scrolling` is obsolete, but still the only way to hide a frame's scrollbars from outside it.
-	const picture = asPicture ? { inert: true, scrolling: "no" } : {};
 	const written = (
-		<iframe
+		<SandboxedFrame
 			ref={frame}
 			title={title}
 			srcDoc={withLeadingTags(
 				fitHeight ? `${html}${PAGE_HEIGHT_REPORT}` : html,
 				`${POLICY_TAG}<style>${pageThemeCss(theme)}</style>`,
 			)}
-			sandbox="allow-scripts"
-			referrerPolicy="no-referrer"
 			loading="lazy"
 			style={height}
 			className={classes}
-			{...picture}
+			asPicture={asPicture}
 		/>
 	);
 	if (!fromContentOrigin || !at) return written;
@@ -129,17 +128,13 @@ export function HtmlFrame({
 			className={classes}
 		>
 			{(url) => (
-				<iframe
+				<SandboxedFrame
 					ref={frame}
 					title={title}
 					src={`${url}#${encodeURIComponent(JSON.stringify(theme))}`}
-					sandbox="allow-scripts"
-					referrerPolicy="no-referrer"
 					style={height}
 					className={classes}
-					{...picture}
-					// Not yet in React's types: Chromium's embedded enforcement.
-					{...{ csp: PAGE_CONTENT_POLICY }}
+					asPicture={asPicture}
 				/>
 			)}
 		</AddressedPage>
@@ -185,25 +180,76 @@ function AddressedPage({
 	const address = usePageAddress(at, { load: `${frameId}:${shown.revision}`, enabled: seen });
 
 	if (address.data) return address.data.url === null ? written : children(address.data.url);
-	if (address.isError) {
-		return (
-			<div
-				style={placeholderStyle}
-				className={cn(className, "flex flex-col items-center justify-center gap-3")}
-			>
-				<Alert variant="destructive">This page couldn't be loaded.</Alert>
-				<Button
-					variant="secondary"
-					size="sm"
-					disabled={address.isFetching}
-					onClick={() => void address.refetch()}
-				>
-					Try again
-				</Button>
-			</div>
-		);
-	}
+	if (address.isError)
+		return <FrameError query={address} style={placeholderStyle} className={className} />;
 	return <div ref={placeholder} style={placeholderStyle} className={className} />;
+}
+
+function FrameError({
+	query,
+	style,
+	className,
+	subject = "page",
+}: {
+	query: { isFetching: boolean; refetch: () => unknown };
+	style?: CSSProperties;
+	className: string;
+	subject?: string;
+}) {
+	return (
+		<div style={style} className={cn(className, "flex flex-col items-center justify-center gap-3")}>
+			<Alert variant="destructive">This {subject} couldn't be loaded.</Alert>
+			<Button
+				variant="secondary"
+				size="sm"
+				className="pointer-events-auto"
+				disabled={query.isFetching}
+				onClick={() => void query.refetch()}
+			>
+				Try again
+			</Button>
+		</div>
+	);
+}
+
+function SandboxedFrame({
+	asPicture,
+	policy = PAGE_CONTENT_POLICY,
+	...props
+}: ComponentProps<"iframe"> & { asPicture: boolean; policy?: string }) {
+	// `scrolling` is obsolete, but still the only way to hide a frame's scrollbars from outside it.
+	const picture = asPicture ? { inert: true, scrolling: "no" } : {};
+	return (
+		<iframe
+			{...props}
+			{...picture}
+			sandbox="allow-scripts"
+			referrerPolicy="no-referrer"
+			{...(props.src && { csp: policy })}
+		/>
+	);
+}
+
+/** BoardView mounts the frame once the artboard is near the viewport. */
+export function ArtboardFrame({ fileId, artboard }: { fileId: string; artboard: Artboard }) {
+	const page = useArtboardPage(fileId, artboard.revision);
+	if (!page.data)
+		return page.isError ? (
+			<FrameError query={page} className="size-full" subject="artboard" />
+		) : (
+			<div className="size-full" />
+		);
+	return (
+		<SandboxedFrame
+			asPicture
+			policy={ARTBOARD_CONTENT_POLICY}
+			title={artboard.name}
+			className="pointer-events-none block size-full border-0 scheme-light"
+			{...("url" in page.data
+				? { src: page.data.url }
+				: { srcDoc: withContentPolicy(page.data.html, ARTBOARD_CONTENT_POLICY) })}
+		/>
+	);
 }
 
 /** Whether `element` has been on screen; once true, it stays true. */
@@ -251,6 +297,6 @@ function rootTokens(): string {
 const POLICY_TAG = `<meta http-equiv="Content-Security-Policy" content="${PAGE_CONTENT_POLICY}">`;
 
 /** `html` with the policy before anything else in it. */
-export function withContentPolicy(html: string): string {
-	return withLeadingTags(html, POLICY_TAG);
+export function withContentPolicy(html: string, policy = PAGE_CONTENT_POLICY): string {
+	return withLeadingTags(html, `<meta http-equiv="Content-Security-Policy" content="${policy}">`);
 }

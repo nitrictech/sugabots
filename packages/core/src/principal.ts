@@ -208,20 +208,22 @@ class SystemWork extends Authenticated<"SystemWork"> {
 	}
 }
 
-/** Whoever holds a bot-made page's secret address, which opens only that version of that page. */
+export type PageTarget = { readonly revision: string } | { readonly version: number };
+
+/** Whoever holds an address for one HTML page version or artboard revision. */
 class PageAddress extends Authenticated<"PageAddress"> {
+	readonly target: PageTarget;
 	readonly workspace: string;
 	readonly file: string;
 	readonly member: string;
-	readonly version: number;
 	readonly expiresAt: number;
 
 	constructor(fields: Omit<PageAddress, "_tag">) {
 		super("PageAddress");
+		this.target = Object.freeze(fields.target);
 		this.workspace = fields.workspace;
 		this.file = fields.file;
 		this.member = fields.member;
-		this.version = fields.version;
 		this.expiresAt = fields.expiresAt;
 		Object.freeze(this);
 	}

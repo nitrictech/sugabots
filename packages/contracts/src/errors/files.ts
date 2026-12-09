@@ -105,6 +105,27 @@ export class FileKindFixed
 	}
 }
 
+export class BoardChangeRefused
+	extends Schema.TaggedError<BoardChangeRefused>()("BoardChangeRefused", {
+		reason: Schema.Literals([
+			"Change a board through its artboards.",
+			"This file is not a board.",
+			"The board has no such artboard.",
+			"The board is full.",
+			"There is no room beside the artboards. Give the new artboard an x position.",
+			"Name each remaining artboard once in the order.",
+			"Change or remove each artboard only once.",
+		]),
+	})
+	implements DomainError
+{
+	readonly isRetryable = false;
+	override readonly [ErrorReporter.severity] = "Info" as const;
+	get userMessage() {
+		return userText`${this.reason}`;
+	}
+}
+
 export class FileContentTooLarge
 	extends Schema.TaggedError<FileContentTooLarge>()("FileContentTooLarge", {
 		maxCharacters: Schema.Int,

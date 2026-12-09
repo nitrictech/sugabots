@@ -1,0 +1,294 @@
+import { createHash } from "node:crypto";
+import { MAX_FILE_CONTENT_CHARACTERS } from "@sugabots/contracts";
+import {
+	ARTBOARD_GAP,
+	boardFromText,
+	DEFAULT_ARTBOARD_SIZE,
+	EMPTY_BOARD,
+} from "@sugabots/contracts/boards";
+import type { InputOf } from "@sugabots/contracts/operations";
+import { eq } from "drizzle-orm";
+import { Effect, Stream } from "effect";
+import { TestClock } from "effect/testing";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { PageAuthentication } from "../../authentication/page.ts";
+import {
+	seedBot,
+	seedMember,
+	seedMessage,
+	seedProjectChat,
+	seedTurnAnswering,
+	seedWorkspace,
+} from "../../authentication/seed.test-support.ts";
+import { TurnAuthentication } from "../../authentication/turn.ts";
+import { BlobStore } from "../../blob-store/blob-store.ts";
+import { project, toolCall } from "../../database/schema.ts";
+import { closeDatabase, onDatabase, runOnPostgres } from "../../database/testing.ts";
+import type { Operations } from "../../operations/registry.ts";
+import { operationsForTests, servedOperations } from "../../operations/testing.ts";
+import type { BotPrincipal } from "../../principal.ts";
+import { approvalRule, type BoardOperation } from "../../proofs/approved.ts";
+import { signedIn } from "../../proofs/world.test-support.ts";
+import { ServerSettings } from "../../server-settings/server-settings.ts";
+import { artboardKey } from "./artboard-html.ts";
+
+describe.skipIf(!process.env.DATABASE_URL)("board versions", () => {
+	let operations: Operations.Interface;
+	let principal: BotPrincipal;
+	let memberId: string;
+	let projectId: string;
+	let messageId: string;
+	let fileId: string;
+	beforeAll(async () => {
+		operations = await operationsForTests();
+	});
+	afterAll(closeDatabase);
+	const recordedCall = async <N extends BoardOperation | "files.edit" | "files.write">(
+		name: N,
+		input: InputOf<N>,
+	) => {
+		const tool = approvalRule(name).tool;
+		const [row] = await onDatabase((db) =>
+			db
+				.insert(toolCall)
+				.values({
+					chatId: principal.chat,
+					turnId: principal.turn,
+					messageId,
+					tool,
+					input,
+					executionInput: input,
+					status: "awaiting_approval",
+					approvalStatus: "allowed",
+					decidedById: memberId,
+					atOffset: 0,
+				})
+				.returning({ id: toolCall.id }),
+		);
+		if (!row) throw new Error("Missing approved call");
+		return (argumentsToRun = input) =>
+			runOnPostgres(
+				operations[name](principal, argumentsToRun, { kind: "toolCall", toolCall: row.id }),
+			);
+	};
+	const call = async <N extends BoardOperation | "files.edit" | "files.write">(
+		name: N,
+		input: InputOf<N>,
+	) => (await recordedCall(name, input))();
+	const current = async () => {
+		const file = await runOnPostgres(
+			operations["files.readWritten"](principal, { fileId }, { kind: "request" }),
+		);
+		return { ...file, ...boardFromText(file.content) };
+	};
+	const add = (name: string, html: string) => call("boards.write", { fileId, name, html });
+	beforeEach(async () => {
+		const workspace = await seedWorkspace();
+		memberId = await seedMember(workspace, "admin");
+		const bot = await seedBot(workspace, { createdById: memberId });
+		projectId = bot.defaultProject;
+		const chat = await seedProjectChat(workspace, bot.defaultProject, memberId);
+		const turn = await seedTurnAnswering(chat, bot.id, { member: memberId });
+		messageId = await seedMessage(chat, { bot: bot.id, turn });
+		principal = await runOnPostgres(
+			TurnAuthentication.Service.use((s) => s.authenticate(turn)).pipe(
+				Effect.provide(TurnAuthentication.layer),
+			),
+		);
+		const created = await call("boards.create", { title: "Designs" });
+		if (created.status !== "written") throw new Error("Expected a new board");
+		fileId = created.fileId;
+	});
+	it("opens a kept artboard revision outside any board version while the member reaches it", async () => {
+		const original = "<!doctype html><h1>Original design</h1>";
+		const revision = createHash("sha256").update(original).digest("hex");
+		await runOnPostgres(
+			BlobStore.Service.use((blobs) =>
+				blobs.put(artboardKey(fileId, revision), {
+					contentType: "text/html",
+					stream: Stream.succeed(new TextEncoder().encode(original)),
+				}),
+			),
+		);
+		const input = { fileId, revision };
+		const member = await signedIn(memberId);
+		const contentOrigin = "https://pages.example-content.com";
+		const serve = await servedOperations({
+			serverSettings: ServerSettings.fromUrls({
+				isProduction: false,
+				publicUrl: "https://example.com",
+				contentOrigin,
+			}),
+		});
+		const page = await serve(member, "boards.artboardPage", input);
+		if (!("url" in page)) throw new Error("Expected a page address");
+		const url = new URL(page.url);
+		expect(url.origin).toBe(contentOrigin);
+		const address = await runOnPostgres(
+			PageAuthentication.Service.use((p) => p.open(url.pathname.slice("/pages/".length))).pipe(
+				Effect.provide(PageAuthentication.layer),
+			),
+		);
+		expect(address.target).toEqual({ revision });
+		const served = await serve(address, "files.servePage", { fileId });
+		expect(served.html).toContain('Alpine.store("props"');
+		expect(served.html).toContain("3.17.6");
+		expect(served.html).toContain("<h1>Original design</h1>");
+		expect(served.html).not.toContain("--body-foreground");
+		expect(served.html).not.toContain("sugabots:frame-height");
+		const fallback = await runOnPostgres(
+			operations["boards.artboardPage"](member, input, { kind: "request" }),
+		);
+		expect(fallback).toEqual({ html: served.html });
+		await expect(
+			serve(member, "boards.artboardPage", { ...input, revision: "0".repeat(64) }),
+		).rejects.toMatchObject({ _tag: "ResourceHidden" });
+		await expect(serve(principal, "boards.artboardPage", input)).rejects.toMatchObject({
+			_tag: "ResourceHidden",
+		});
+		await expect(
+			runOnPostgres(
+				Effect.gen(function* () {
+					yield* TestClock.setTime(address.expiresAt);
+					return yield* operations["files.servePage"](address, { fileId }, { kind: "request" });
+				}).pipe(Effect.provide(TestClock.layer())),
+			),
+		).rejects.toMatchObject({ _tag: "ResourceHidden" });
+		await onDatabase((db) =>
+			db.update(project).set({ deleting: true }).where(eq(project.id, projectId)),
+		);
+		await expect(serve(address, "files.servePage", { fileId })).rejects.toMatchObject({
+			_tag: "ResourceHidden",
+		});
+	});
+	it("places artboards beside one another and replays an add once", async () => {
+		expect(await current()).toMatchObject({
+			...EMPTY_BOARD,
+			version: 1,
+			title: "Designs",
+			kind: "board",
+		});
+		const write = await recordedCall("boards.write", { fileId, name: "First", html: "one" });
+		const receipt = await write();
+		expect(await write()).toEqual(receipt);
+		const [first] = (await current()).artboards;
+		expect(receipt).toMatchObject({ artboard: { id: first?.id, revision: first?.revision } });
+		await add("Second", "two");
+		expect(await current()).toMatchObject({
+			version: 3,
+			artboards: [
+				{ name: "First", x: 0, y: 0, ...DEFAULT_ARTBOARD_SIZE },
+				{
+					name: "Second",
+					x: DEFAULT_ARTBOARD_SIZE.width + ARTBOARD_GAP,
+					y: 0,
+					...DEFAULT_ARTBOARD_SIZE,
+				},
+			],
+		});
+	});
+	it("refuses altered approved input and a superseded turn execution", async () => {
+		const input = { fileId, name: "First", html: "one" };
+		const write = await recordedCall("boards.write", input);
+		await expect(write({ ...input, html: "another" })).rejects.toMatchObject({
+			_tag: "ApprovalRefused",
+		});
+		await runOnPostgres(
+			TurnAuthentication.Service.use((auth) => auth.authenticate(principal.turn)).pipe(
+				Effect.provide(TurnAuthentication.layer),
+			),
+		);
+		await expect(write()).rejects.toMatchObject({ _tag: "TurnExecutionSuperseded" });
+	});
+	it("composes concurrent writes to different artboards and refuses a superseded revision", async () => {
+		await add("First", "one");
+		await add("Second", "two");
+		const [first, second] = (await current()).artboards;
+		if (!first || !second) throw new Error("Missing artboards");
+		const write = (artboard: typeof first, html: string) =>
+			call("boards.write", {
+				fileId,
+				artboardId: artboard.id,
+				baseRevision: artboard.revision,
+				html,
+			});
+		await Promise.all([write(first, "three"), write(second, "four")]);
+		await expect(write(first, "five")).rejects.toMatchObject({ _tag: "FileStale" });
+		for (const [artboard, html] of [
+			[first, "three"],
+			[second, "four"],
+		] as const)
+			expect(await call("boards.read", { fileId, artboardId: artboard.id })).toMatchObject({
+				html,
+			});
+		expect(await call("boards.read", { fileId, artboardId: first.id, version: 2 })).toMatchObject({
+			html: "one",
+			revision: first.revision,
+		});
+		const latest = await call("boards.read", { fileId, artboardId: first.id });
+		expect(await write(latest, "three")).toMatchObject({ status: "unchanged" });
+		expect((await current()).version).toBe(5);
+	});
+	it("edits one exact passage and enforces the HTML limit on the result", async () => {
+		await add("First", "one one two");
+		const [first] = (await current()).artboards;
+		if (!first) throw new Error("Missing artboard");
+		const target = { fileId, artboardId: first.id, baseRevision: first.revision };
+		for (const [oldText, matches] of [
+			["one", 2],
+			["absent", 0],
+		] as const)
+			await expect(
+				call("boards.edit", { ...target, oldText, newText: "three" }),
+			).rejects.toMatchObject({ _tag: "EditTextUnmatched", matches });
+		await expect(
+			call("boards.edit", {
+				...target,
+				oldText: "two",
+				newText: "a".repeat(MAX_FILE_CONTENT_CHARACTERS),
+			}),
+		).rejects.toMatchObject({ _tag: "FileContentTooLarge" });
+		await call("boards.edit", { ...target, oldText: "two", newText: "three" });
+		expect(await call("boards.read", { fileId, artboardId: first.id })).toMatchObject({
+			html: "one one three",
+		});
+	});
+	it("arranges the remaining artboards in one version", async () => {
+		for (const name of ["First", "Second", "Third"]) await add(name, name);
+		const [first, second, third] = (await current()).artboards;
+		if (!first || !second || !third) throw new Error("Missing artboards");
+		const fields = { name: "Renamed", x: 10, y: -20, width: 600, height: 400 };
+		await call("boards.arrange", {
+			fileId,
+			baseVersion: 4,
+			changes: [{ artboardId: first.id, ...fields }],
+			remove: [second.id],
+			order: [third.id, first.id],
+		});
+		expect(await current()).toMatchObject({
+			version: 5,
+			artboards: [third, { ...first, ...fields }],
+		});
+		expect(await call("boards.read", { fileId, artboardId: second.id, version: 4 })).toMatchObject({
+			html: "Second",
+		});
+	});
+	it("refuses ordinary file replacement and text editing", async () => {
+		const { revision } = await current();
+		await expect(
+			call("files.write", { fileId, baseRevision: revision, baseVersion: 1, content: "{}" }),
+		).rejects.toMatchObject({ _tag: "BoardChangeRefused" });
+		await expect(
+			call("files.edit", { fileId, baseVersion: 1, oldText: "[]", newText: "{}" }),
+		).rejects.toMatchObject({ _tag: "BoardChangeRefused" });
+		expect((await current()).version).toBe(1);
+	});
+	it("reads back HTML that hashes to its revision, byte order mark and all", async () => {
+		await add("Marked", "﻿<p>Hi</p>");
+		const [marked] = (await current()).artboards;
+		if (!marked) throw new Error("Expected the artboard");
+		const read = await call("boards.read", { fileId, artboardId: marked.id });
+		expect(read.html).toBe("﻿<p>Hi</p>");
+		expect(createHash("sha256").update(read.html).digest("hex")).toBe(read.revision);
+	});
+});

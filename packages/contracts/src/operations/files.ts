@@ -1,5 +1,6 @@
 import { Schema, Stream } from "effect";
 import { MAX_ATTACHMENTS_PER_MESSAGE } from "../attachments.ts";
+import { artboardSchema, MAX_ARTBOARDS } from "../boards.ts";
 import { ChatFileNotFound } from "../errors/chat-reads.ts";
 import {
 	BotHasNoModel,
@@ -9,6 +10,7 @@ import {
 	UploadInterrupted,
 } from "../errors/chats.ts";
 import {
+	BoardChangeRefused,
 	DeckHtmlRefused,
 	DeckHtmlUnreadable,
 	EverySlideSkipped,
@@ -112,6 +114,7 @@ const KIND_RULES = `A \`markdown\` file is markdown with \`#\` headings. ${SLIDE
 const readErrors = [ResourceHidden, BotCannotReach, ApprovalNeeded, ApprovalRefused] as const;
 const writeErrors = [
 	...readErrors,
+	BoardChangeRefused,
 	LiveDocumentUnreadable,
 	ActionForbidden,
 	TurnEnded,
@@ -184,7 +187,111 @@ const readByBotsAsText = <const What extends string>(what: What) =>
 		reason: `It is ${what}, for a member's browser; a bot reads a file's text with file_read.`,
 	}) as const;
 
+export const ARTBOARD_RULES = `Write each artboard as one complete, self-contained HTML document. Treat its width and height as the browser window. For fixed designs (390×844 phone screens, posters, social posts, print), size the root exactly to the artboard. For websites, dashboards and app pages, use a fluid layout at the chosen width (1280–1440px for desktop) and set the height to the page height at that width. Omit x and y to place a new artboard beside the others.
+Nothing external is fetched. Use system font stacks, CSS and inline SVG. Label placeholders for real photos and logos. Use [PLACEHOLDER] for unknown facts, prices and statistics.
+Use the preloaded Alpine.js CSP build for interactions: x-data, x-for, x-if, x-show, x-text, :attr/x-bind, @event/x-on and x-model. Register components with <script>document.addEventListener('alpine:init', () => { Alpine.data('name', () => ({ ... })) })</script>. In attribute expressions use only property access, method calls, comparisons, ternaries, a = b, n++ and string +. Move logic that needs arrows, template literals, += or globals such as Math or window into component methods.
+Declare tweakable design properties (colors, spacing, counts) once: <script type="application/json" data-artboard-props>{"accent":{"type":"color","label":"Accent","default":"#2563eb"}}</script>. Use color, number with min/max/step, text, boolean or choice with options. Keep copy in the HTML. Read properties with $store.props.accent in markup or Alpine.store('props').accent in methods.
+Use real buttons, links and labeled inputs, text contrast of at least 4.5:1 and inline stroke SVG icons. Avoid emoji.
+For changes, read the HTML with artboard_read or use the revision from your last write. Pass that revision as baseRevision. Prefer artboard_edit for small changes. If a member changed the artboard, a stale change is refused: read again and redo the change.`;
+
+type ArtboardWriteTarget =
+	| { name: string; artboardId?: never; baseRevision?: never }
+	| { artboardId: string; baseRevision: string };
+
+const artboardId = artboardSchema.fields.id;
+const baseRevision = artboardSchema.fields.revision;
+const artboardChanges = {
+	name: Schema.optionalKey(artboardSchema.fields.name),
+	x: Schema.optionalKey(Schema.Int),
+	y: Schema.optionalKey(Schema.Int),
+	width: Schema.optionalKey(artboardSchema.fields.width),
+	height: Schema.optionalKey(artboardSchema.fields.height),
+};
+const boardWrite = {
+	output: fileWriteOutcomeSchema,
+	changes: true,
+	http: modelOnly,
+	errors: [
+		...readErrors,
+		ActionForbidden,
+		TurnEnded,
+		TurnExecutionSuperseded,
+		FileStale,
+		BoardChangeRefused,
+		FileContentTooLarge,
+	],
+} as const;
 export const filesContracts = {
+	"boards.create": OperationContract.make("boards.create", {
+		...boardWrite,
+		botLoop: { ...inTurn, tool: "board_create", personalBotAsks: true },
+		description:
+			"Create an empty board in this chat's project. Use its fileId with artboard_write to add self-contained HTML artboards.",
+		input: Schema.Struct({ title: fileTitleSchema }),
+		errors: [...boardWrite.errors, DeckHtmlRefused],
+	}),
+	"boards.write": OperationContract.make("boards.write", {
+		...boardWrite,
+		botLoop: { ...inTurn, tool: "artboard_write", personalBotAsks: true },
+		description: `Add a named artboard or replace one by artboardId and baseRevision. ${ARTBOARD_RULES}`,
+		input: Schema.Struct({
+			fileId,
+			html: fileContentSchema,
+			...artboardChanges,
+			artboardId: Schema.optionalKey(artboardId),
+			baseRevision: Schema.optionalKey(baseRevision),
+		}).pipe(
+			Schema.refine(
+				(input): input is typeof input & ArtboardWriteTarget =>
+					input.artboardId === undefined
+						? input.name !== undefined && input.baseRevision === undefined
+						: input.baseRevision !== undefined,
+				{
+					message: "Give a name to add an artboard, or artboardId and baseRevision to replace one.",
+				},
+			),
+		),
+	}),
+	"boards.edit": OperationContract.make("boards.edit", {
+		...boardWrite,
+		botLoop: { ...inTurn, tool: "artboard_edit", personalBotAsks: true },
+		description:
+			"Replace one unique, exact passage in the HTML from artboard_read. Pass its revision as baseRevision and follow the format in artboard_write. If stale, read again and redo the edit.",
+		input: Schema.Struct({
+			fileId,
+			artboardId,
+			baseRevision,
+			oldText: fileContentSchema.check(Schema.isMinLength(1)),
+			newText: fileContentSchema,
+		}),
+		errors: [...boardWrite.errors, FileEditTextUnmatched],
+	}),
+	"boards.arrange": OperationContract.make("boards.arrange", {
+		...boardWrite,
+		botLoop: { ...inTurn, tool: "board_arrange", personalBotAsks: true },
+		description:
+			"Change artboard names, places and sizes, remove artboards, and set the remaining order back to front.",
+		input: Schema.Struct({
+			fileId,
+			baseVersion,
+			changes: Schema.optionalKey(
+				Schema.Array(Schema.Struct({ artboardId, ...artboardChanges })).check(
+					Schema.isMaxLength(MAX_ARTBOARDS),
+				),
+			),
+			remove: Schema.optionalKey(Schema.Array(artboardId).check(Schema.isMaxLength(MAX_ARTBOARDS))),
+			order: Schema.optionalKey(Schema.Array(artboardId).check(Schema.isMaxLength(MAX_ARTBOARDS))),
+		}),
+	}),
+	"boards.read": OperationContract.make("boards.read", {
+		description: "Read one artboard and its HTML at the current or a given file version.",
+		input: Schema.Struct({ fileId, artboardId, version: Schema.optionalKey(baseVersion) }),
+		output: Schema.Struct({ ...artboardSchema.fields, html: Schema.String }),
+		changes: false,
+		http: modelOnly,
+		botLoop: { ...inTurn, tool: "artboard_read", personalBotAsks: false },
+		errors: [...readErrors, BoardChangeRefused],
+	}),
 	"files.create": OperationContract.make("files.create", {
 		description: "Create a document or slide deck from the project's Files page.",
 		input: Schema.Struct({
@@ -220,7 +327,7 @@ export const filesContracts = {
 	}),
 	"files.listWritten": OperationContract.make("files.listWritten", {
 		description:
-			"List the documents, slide decks and pages written in the project this chat works in, newest first.",
+			"List the documents, slide decks, boards and pages written in the project this chat works in, newest first.",
 		input: Schema.Record(Schema.String, Schema.Never),
 		output: Schema.Struct({ files: Schema.Array(fileListing) }),
 		errors: readErrors,
@@ -230,7 +337,7 @@ export const filesContracts = {
 	}),
 	"files.readWritten": OperationContract.make("files.readWritten", {
 		description:
-			"Read the current content and version of a document, slide deck or page from file_list. For a long result, use read_chat_file on the returned file to search or page through the source. Use the original fileId for edits. updatedAt is the file's last update time and does not identify who saved a version or when. A file on a message is read with read_chat_file.",
+			"Read the current content and version of a document, slide deck or page from file_list, or a board as JSON. Each entry in artboards gives id (artboardId), name, x, y, width, height and revision (baseRevision for HTML changes). Use artboard_read for its HTML. For a long result, use read_chat_file on the returned file to search or page through the source. Use the original fileId for edits. updatedAt is the file's last update time and does not identify who saved a version or when. A file on a message is read with read_chat_file.",
 		input: Schema.Struct({ fileId }),
 		output: Schema.Struct({
 			status: Schema.Literal("found"),
@@ -254,7 +361,7 @@ export const filesContracts = {
 				}),
 			),
 			kind: Schema.optionalKey(
-				writtenFileKindSchema.annotate({
+				Schema.Literals(["markdown", "slides", "html"]).annotate({
 					description: "Needed when creating. A file's kind stays fixed.",
 				}),
 			),

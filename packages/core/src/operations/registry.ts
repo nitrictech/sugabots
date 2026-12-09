@@ -251,7 +251,11 @@ const checkApprovalPermission = (
 			if (name === "projects.join" && result.failure instanceof ResourceHidden)
 				return "projectCannotBeJoined" as const;
 			if (
-				(name === "files.write" || name === "files.edit") &&
+				(name === "files.write" ||
+					name === "files.edit" ||
+					name === "boards.write" ||
+					name === "boards.edit" ||
+					name === "boards.arrange") &&
 				result.failure instanceof ResourceHidden &&
 				result.failure.resource === "file" &&
 				Schema.is(operationContracts[name].input)(decoded.success) &&

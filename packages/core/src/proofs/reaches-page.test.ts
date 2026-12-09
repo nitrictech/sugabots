@@ -39,17 +39,17 @@ describe("proveReachesPage", () => {
 			workspace: workspaceId,
 			file: fileId,
 			member: memberId,
-			version: 1,
+			target: { version: 1 },
 			expiresAt: 60_000,
 		});
 		const reach = () =>
 			runOnPostgres(
 				named(address, fileId, (principal, file) =>
-					Effect.map(proveReachesPage(principal, file), (proof) => proof.version),
+					Effect.map(proveReachesPage(principal, file), (proof) => proof.target),
 				).pipe(Effect.provide(TestClock.layer())),
 			);
 
-		expect(await reach()).toBe(1);
+		expect(await reach()).toEqual({ version: 1 });
 		await onDatabase((db) =>
 			db.update(project).set({ deleting: true }).where(eq(project.id, projectId)),
 		);
@@ -68,7 +68,7 @@ describe("proveReachesPage", () => {
 			workspace: workspaceId,
 			file: fileId,
 			member: memberId,
-			version: 1,
+			target: { version: 1 },
 			expiresAt: 60_000,
 		});
 		await expect(
@@ -76,7 +76,7 @@ describe("proveReachesPage", () => {
 				Effect.gen(function* () {
 					yield* TestClock.setTime(address.expiresAt);
 					return yield* named(address, fileId, (principal, file) =>
-						Effect.map(proveReachesPage(principal, file), (proof) => proof.version),
+						Effect.map(proveReachesPage(principal, file), (proof) => proof.target),
 					);
 				}).pipe(Effect.provide(TestClock.layer())),
 			),

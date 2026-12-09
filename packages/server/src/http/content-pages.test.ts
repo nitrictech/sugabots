@@ -13,7 +13,7 @@ const CONTENT_ORIGIN = "https://pages.example-content.com";
 const SEALED = `v1.${"x".repeat(220)}`;
 
 /** The app with pages at `CONTENT_ORIGIN`, where the token `SEALED` opens a page and any other is unavailable. */
-const withPages = (contentOrigin: string | undefined = CONTENT_ORIGIN) =>
+const withPages = (contentOrigin: string | undefined = CONTENT_ORIGIN, revision?: string) =>
 	createTestApp(
 		Layer.mergeAll(
 			Layer.succeed(
@@ -33,7 +33,7 @@ const withPages = (contentOrigin: string | undefined = CONTENT_ORIGIN) =>
 									member: "0199a3a0-0000-7000-8000-0000000000a0",
 									workspace: "0199a3a0-0000-7000-8000-000000000001",
 									file: "0199a3a0-0000-7000-8000-000000000002",
-									version: 1,
+									target: revision ? { revision } : { version: 1 },
 									expiresAt: 60_000,
 								}),
 							)
@@ -63,6 +63,15 @@ describe("pages on the content origin", () => {
 		expect(body).toMatch(/^<!doctype html><script>.*location\.hash.*<\/script><p>chart<\/p>/s);
 	});
 
+	it("applies the same policy to an artboard and leaves its served HTML intact", async () => {
+		const response = await get(
+			withPages(CONTENT_ORIGIN, "a".repeat(64)),
+			CONTENT_ORIGIN,
+			`/pages/${SEALED}`,
+		);
+		expect(response.headers.get("content-security-policy")).toContain("sandbox allow-scripts");
+		expect(await response.text()).toBe("<!doctype html><p>chart</p>");
+	});
 	it("answers an expired or forged address with not found", async () => {
 		expect((await get(withPages(), CONTENT_ORIGIN, "/pages/forged")).status).toBe(404);
 	});

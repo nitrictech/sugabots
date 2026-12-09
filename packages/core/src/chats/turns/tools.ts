@@ -263,6 +263,12 @@ export const make = Effect.gen(function* () {
 			);
 			for (const name of setting.bot.disabledTools) {
 				if (FILE_TOOLS.has(name)) dispatched.delete(name);
+				if (name === "file_write") {
+					for (const tool of ["board_create", "artboard_write", "artboard_edit", "board_arrange"])
+						dispatched.delete(tool);
+				}
+				if (name === "file_read") dispatched.delete("artboard_read");
+				if (name === "file_edit") dispatched.delete("artboard_edit");
 			}
 			const fileWritesOffered =
 				[...dispatched.keys()].some((name) => FILE_WRITING_TOOLS.has(name)) &&

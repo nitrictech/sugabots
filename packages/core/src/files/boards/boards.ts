@@ -1,0 +1,276 @@
+export * as Boards from "./boards.ts";
+
+import { MAX_FILE_CONTENT_CHARACTERS } from "@sugabots/contracts";
+import {
+	type Artboard,
+	type Board,
+	boardFromText,
+	DEFAULT_ARTBOARD_SIZE,
+	EMPTY_BOARD,
+	MAX_ARTBOARDS,
+	placeBesideArtboards,
+	textOfBoard,
+} from "@sugabots/contracts/boards";
+import {
+	BoardChangeRefused,
+	FileContentTooLarge,
+	FileEditTextUnmatched,
+	FileStale,
+} from "@sugabots/contracts/errors/files";
+import type { FailureOf, InputOf, OutputOf } from "@sugabots/contracts/operations";
+import { Context, Effect, Layer, Stream } from "effect";
+import { BlobStore } from "../../blob-store/blob-store.ts";
+import { serviceOperations } from "../../database/database.ts";
+import { Ids } from "../../ids/ids.ts";
+import type { Approved } from "../../proofs/approved.ts";
+import type { CanChangeFile } from "../../proofs/can-change-file.ts";
+import type { CanChangeChat } from "../../proofs/project-permissions.ts";
+import type { ReachesFile } from "../../proofs/reaches-file.ts";
+import { processLayer, Tier } from "../../tiers.ts";
+import { createFileInChat, Files, reviseWrittenFile } from "../files.ts";
+import { contentRevision } from "../versions.ts";
+import { artboardKey, readArtboardHtml } from "./artboard-html.ts";
+
+/**
+ * The changes bots make to boards, and how one artboard is read. Each change
+ * writes the board's next file version under the file's row lock. A change to
+ * one artboard names the revision it was made on, and is refused once that
+ * artboard shows another; changes to other artboards made meanwhile don't
+ * conflict. A change that leaves the board as it was writes no version.
+ */
+export interface Interface {
+	/** Creates an empty board in the bot's chat's project. */
+	readonly create: <P, C, X>(
+		chat: CanChangeChat<P, C>,
+		approved: Approved<P, X, [C], "boards.create">,
+	) => Effect.Effect<OutputOf<"boards.create">, FailureOf<"boards.create">>;
+	/**
+	 * Adds an artboard, beside the others unless given a place, or replaces
+	 * one's HTML and any of its name, place and size. The outcome names the
+	 * artboard and the revision it now shows.
+	 */
+	readonly write: Change<"boards.write">;
+	/** Replaces the one passage of an artboard's HTML that matches `oldText`. */
+	readonly edit: Change<"boards.edit">;
+	/** Renames, moves, resizes, removes and reorders artboards, as of the board's latest file version. */
+	readonly arrange: Change<"boards.arrange">;
+	/** One artboard with its HTML, at the board's latest or a given file version. */
+	readonly read: <P, F, X>(
+		reach: ReachesFile<P, F>,
+		approved: Approved<P, X, [F], "boards.read">,
+	) => Effect.Effect<OutputOf<"boards.read">, FailureOf<"boards.read">>;
+}
+
+export class Service extends Context.Service<Service, Interface>()("@sugabots/core/Boards") {
+	declare readonly [Tier]: "process";
+}
+
+export const make = Effect.gen(function* () {
+	const blobs = yield* BlobStore.Service;
+	const ids = yield* Ids.Service;
+	const files = yield* Files.Service;
+	const operation = yield* serviceOperations<Interface>("Boards");
+
+	/** Keeps `html` under its revision, unless the artboard already shows it. */
+	const keepHtml = (fileId: string, artboard: Artboard, html: string, previous?: Artboard) =>
+		Effect.gen(function* () {
+			if (html.length > MAX_FILE_CONTENT_CHARACTERS)
+				return yield* new FileContentTooLarge({ maxCharacters: MAX_FILE_CONTENT_CHARACTERS });
+			if (artboard.revision === previous?.revision) return;
+			// An older version may hold this revision too, so its copy is never staged for
+			// deletion or discarded when the write fails. One the write leaves behind goes
+			// with the file's folder when the file is deleted.
+			yield* blobs
+				.put(artboardKey(fileId, artboard.revision), {
+					contentType: "text/html; charset=utf-8",
+					stream: Stream.succeed(new TextEncoder().encode(html)),
+				})
+				.pipe(Effect.orDie);
+		});
+
+	/**
+	 * Writes the board `apply` makes from the latest version's as the next
+	 * version, telling the model which artboard it changed, if one.
+	 */
+	const change = <P, F, X, N extends ChangeName, E>(
+		reach: CanChangeFile<P, F>,
+		approved: Approved<P, X, [F], N>,
+		apply: (
+			board: Board,
+			version: number,
+			fileId: string,
+		) => Effect.Effect<{ board: Board; artboard?: Artboard }, E>,
+	) =>
+		reviseWrittenFile(blobs, ids, reach, approved, (row, latest) =>
+			Effect.gen(function* () {
+				if (row.kind !== "board") return yield* notBoard();
+				const { content } = yield* latest;
+				const changed = yield* apply(boardFromText(content), row.currentVersion, row.id);
+				const text = textOfBoard(changed.board);
+				if (text === content)
+					return { status: "unchanged" as const, note: "The board is unchanged." };
+				const artboard = changed.artboard && {
+					id: changed.artboard.id,
+					revision: changed.artboard.revision,
+				};
+				return { text, title: row.title, titleFollowsContent: false, artboard };
+			}),
+		);
+
+	return Service.of({
+		create: (chat, approved) =>
+			operation(
+				"create",
+				createFileInChat(blobs, ids, chat, approved, {
+					kind: "board",
+					title: approved.input.title,
+					content: textOfBoard(EMPTY_BOARD),
+				}),
+			),
+
+		write: (reach, approved) =>
+			operation(
+				"write",
+				change(reach, approved, (board, version, fileId) =>
+					Effect.gen(function* () {
+						const { fileId: _, html, artboardId, baseRevision, ...fields } = approved.input;
+						const revision = contentRevision(html);
+						if (artboardId !== undefined) {
+							const previous = yield* artboardAt(board, artboardId, baseRevision, version);
+							const artboard = { ...previous, ...fields, revision };
+							yield* keepHtml(fileId, artboard, html, previous);
+							return { board: withArtboard(board, artboard), artboard };
+						}
+						if (board.artboards.length >= MAX_ARTBOARDS)
+							return yield* new BoardChangeRefused({ reason: "The board is full." });
+						const artboard = {
+							...placeBesideArtboards(board, DEFAULT_ARTBOARD_SIZE),
+							...fields,
+							name: approved.input.name,
+							id: yield* ids.next,
+							revision,
+						};
+						if (!Number.isSafeInteger(artboard.x))
+							return yield* new BoardChangeRefused({
+								reason:
+									"There is no room beside the artboards. Give the new artboard an x position.",
+							});
+						yield* keepHtml(fileId, artboard, html);
+						return { board: withArtboard(board, artboard), artboard };
+					}),
+				),
+			),
+
+		edit: (reach, approved) =>
+			operation(
+				"edit",
+				change(reach, approved, (board, version, fileId) =>
+					Effect.gen(function* () {
+						const { artboardId, baseRevision, oldText, newText } = approved.input;
+						const previous = yield* artboardAt(board, artboardId, baseRevision, version);
+						const parts = (yield* readArtboardHtml(blobs, fileId, previous.revision)).split(
+							oldText,
+						);
+						if (parts.length !== 2)
+							return yield* new FileEditTextUnmatched({ matches: parts.length - 1 });
+						const html = parts.join(newText);
+						const artboard = { ...previous, revision: contentRevision(html) };
+						yield* keepHtml(fileId, artboard, html, previous);
+						return { board: withArtboard(board, artboard), artboard };
+					}),
+				),
+			),
+
+		arrange: (reach, approved) =>
+			operation(
+				"arrange",
+				change(reach, approved, (board, currentVersion) =>
+					Effect.gen(function* () {
+						if (currentVersion !== approved.input.baseVersion)
+							return yield* new FileStale({ currentVersion });
+						return { board: yield* arranged(board, approved.input) };
+					}),
+				),
+			),
+
+		read: (reach, approved) =>
+			operation(
+				"read",
+				Effect.gen(function* () {
+					const { version, artboardId } = approved.input;
+					const file = yield* version === undefined
+						? files.get(reach)
+						: files.getVersion(reach, version);
+					if (file.kind !== "board") return yield* notBoard();
+					const artboard = yield* artboardIn(boardFromText(file.content), artboardId);
+					return { ...artboard, html: yield* readArtboardHtml(blobs, file.id, artboard.revision) };
+				}),
+			),
+	});
+});
+
+export const layerNoDeps = processLayer(Layer.effect(Service, make));
+
+export const layer = layerNoDeps.pipe(Layer.provide(Files.layer));
+
+type ChangeName = "boards.write" | "boards.edit" | "boards.arrange";
+
+export type Change<N extends ChangeName> = <P, F, X>(
+	reach: CanChangeFile<P, F>,
+	approved: Approved<P, X, [F], N>,
+) => Effect.Effect<OutputOf<N>, FailureOf<N>>;
+
+const notBoard = () => new BoardChangeRefused({ reason: "This file is not a board." });
+
+const noSuchArtboard = () => new BoardChangeRefused({ reason: "The board has no such artboard." });
+
+const artboardIn = (board: Board, id: string) =>
+	Effect.fromNullishOr(board.artboards.find((artboard) => artboard.id === id)).pipe(
+		Effect.mapError(noSuchArtboard),
+	);
+
+/** The artboard `id`, refused as stale unless it still shows `revision`. */
+const artboardAt = (board: Board, id: string, revision: string, currentVersion: number) =>
+	artboardIn(board, id).pipe(
+		Effect.filterOrFail(
+			(artboard) => artboard.revision === revision,
+			() => new FileStale({ currentVersion }),
+		),
+	);
+
+/** `board` with `artboard` in place of the one with its id, or added in front of the rest. */
+function withArtboard(board: Board, artboard: Artboard): Board {
+	const replacing = board.artboards.some(({ id }) => id === artboard.id);
+	return {
+		artboards: replacing
+			? board.artboards.map((current) => (current.id === artboard.id ? artboard : current))
+			: [...board.artboards, artboard],
+	};
+}
+
+const arranged = (board: Board, { changes = [], remove = [], order }: InputOf<"boards.arrange">) =>
+	Effect.gen(function* () {
+		const remaining = new Map(board.artboards.map((artboard) => [artboard.id, artboard]));
+		const touched = [...remove, ...changes.map(({ artboardId }) => artboardId)];
+		if (new Set(touched).size !== touched.length)
+			return yield* new BoardChangeRefused({ reason: "Change or remove each artboard only once." });
+		for (const id of remove) if (!remaining.delete(id)) return yield* noSuchArtboard();
+		for (const { artboardId, ...fields } of changes) {
+			const previous = remaining.get(artboardId);
+			if (!previous) return yield* noSuchArtboard();
+			remaining.set(artboardId, { ...previous, ...fields });
+		}
+		if (!order) return { artboards: [...remaining.values()] };
+		const artboards: Artboard[] = [];
+		for (const id of order) {
+			const artboard = remaining.get(id);
+			if (!artboard) return yield* invalidOrder();
+			artboards.push(artboard);
+			remaining.delete(id);
+		}
+		if (remaining.size) return yield* invalidOrder();
+		return { artboards };
+	});
+
+const invalidOrder = () =>
+	new BoardChangeRefused({ reason: "Name each remaining artboard once in the order." });

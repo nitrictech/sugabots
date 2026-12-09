@@ -6,7 +6,7 @@ import {
 	type ToolCallPart,
 	type WrittenFile,
 } from "@sugabots/contracts";
-import { PAGE_CONTENT_POLICY } from "@sugabots/contracts/file-pages";
+import { ARTBOARD_CONTENT_POLICY, PAGE_CONTENT_POLICY } from "@sugabots/contracts/file-pages";
 import { suggestionId } from "@sugabots/contracts/live-document";
 import { documentFromMarkdown, liveDocumentSchema } from "@sugabots/contracts/live-document-text";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -1170,5 +1170,59 @@ export const PageAddressFailed = meta.story({
 
 		const frame = await canvas.findByTitle("Pipeline by stage");
 		await expect(frame.getAttribute("src")).toMatch(/^https:\/\/pages\.example-content\.com\//);
+	},
+});
+
+const boardArtboard = {
+	id: "0199a3a0-0000-7000-8000-0000000000a1",
+	name: "Pipeline summary",
+	x: 0,
+	y: 0,
+	width: 640,
+	height: 400,
+	revision: "1".repeat(64),
+};
+const boardFile = atVersion(
+	{ ...dashboard, kind: "board", title: "Pipeline designs" },
+	1,
+	JSON.stringify({ artboards: [boardArtboard] }),
+);
+const artboardRoute = `${import.meta.env.VITE_API_URL}/files/${boardFile.id}/artboards/${boardArtboard.revision}/page`;
+const artboardUrl = "https://pages.example-content.com/pages/artboard";
+
+/** A board opened in Files, with its artboard served on the content origin. */
+export const BoardFromContentOrigin = meta.story({
+	beforeEach({ msw }) {
+		msw.use(http.get(artboardRoute, () => HttpResponse.json({ url: artboardUrl })));
+	},
+	render: () => (
+		<FileStageView
+			file={boardFile}
+			versions={[boardFile.shownVersion]}
+			now={now}
+			onVersionChange={fn()}
+			onClose={fn()}
+		/>
+	),
+	play: async ({ canvas }) => {
+		const frame = await canvas.findByTitle(boardArtboard.name);
+		await expect(frame).toHaveAttribute("src", artboardUrl);
+		await expect(frame).toHaveAttribute("csp", ARTBOARD_CONTENT_POLICY);
+		await expect(frame).toHaveAttribute("inert");
+	},
+});
+
+/** The same board on an installation without a content origin. */
+export const BoardWithoutContentOrigin = meta.story({
+	globals: { theme: "light", viewport: { value: "iphone12", isRotated: false } },
+	beforeEach({ msw }) {
+		msw.use(http.get(artboardRoute, () => HttpResponse.json({ html: pageContent })));
+	},
+	render: BoardFromContentOrigin.input.render,
+	play: async ({ canvas }) => {
+		const frame = await canvas.findByTitle(boardArtboard.name);
+		await expect(frame.getAttribute("srcdoc")).toContain(ARTBOARD_CONTENT_POLICY);
+		await expect(frame.getAttribute("srcdoc")).toContain("<h2>Pipeline by stage</h2>");
+		await expect(frame).toHaveAttribute("sandbox", "allow-scripts");
 	},
 });

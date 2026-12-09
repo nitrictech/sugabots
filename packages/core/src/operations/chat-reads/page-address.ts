@@ -19,3 +19,17 @@ export const pageAddress = defineOperation(
 			);
 		}),
 );
+
+export const artboardPage = defineOperation(
+	chatReadsContracts["boards.artboardPage"],
+	(principal, input) =>
+		Effect.gen(function* () {
+			const pages = yield* FilePages.Service;
+			return yield* named(principal, input.fileId.toLowerCase(), (principal, file) =>
+				Effect.gen(function* () {
+					const reach = yield* proveReachesFile(principal, file);
+					return yield* pages.artboardPage(reach, input.revision);
+				}),
+			);
+		}),
+);

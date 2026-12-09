@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { artboardRevisionSchema } from "./boards.ts";
 import { isoTimestampSchema } from "./timestamps.ts";
 import { uuidSchema } from "./uuid.ts";
 
@@ -12,7 +13,7 @@ export const MAX_LIVE_DOCUMENT_BYTES = 4 * 1024 * 1024;
  * `markdown` is drawn as text; a `slides` deck as its slides, kept as HTML
  * (see `deck-html.ts`); an `html` page runs in an isolated frame.
  */
-export const writtenFileKindSchema = Schema.Literals(["markdown", "slides", "html"]);
+export const writtenFileKindSchema = Schema.Literals(["markdown", "slides", "html", "board"]);
 export type WrittenFileKind = typeof writtenFileKindSchema.Type;
 
 /** The kind of file that keeps a document as markdown, which bots write and members edit live. */
@@ -231,15 +232,22 @@ export const FILE_LIST_TOOL = "file_list";
 export const FILE_READ_TOOL = "file_read";
 export const FILE_WRITE_TOOL = "file_write";
 export const FILE_EDIT_TOOL = "file_edit";
+/** The tools whose completed calls can write a file version. */
+export const FILE_WRITING_TOOLS: ReadonlySet<string> = new Set([
+	FILE_WRITE_TOOL,
+	FILE_EDIT_TOOL,
+	"board_create",
+	"artboard_write",
+	"artboard_edit",
+	"board_arrange",
+]);
+
 export const FILE_TOOLS: ReadonlySet<string> = new Set([
 	FILE_LIST_TOOL,
 	FILE_READ_TOOL,
-	FILE_WRITE_TOOL,
-	FILE_EDIT_TOOL,
+	"artboard_read",
+	...FILE_WRITING_TOOLS,
 ]);
-
-/** The tools whose completed calls change a file, returning what `fileWriteOutcomeSchema` reads. */
-export const FILE_WRITING_TOOLS: ReadonlySet<string> = new Set([FILE_WRITE_TOOL, FILE_EDIT_TOOL]);
 
 /**
  * What a call to one of `FILE_WRITING_TOOLS` returns when it writes a
@@ -271,10 +279,18 @@ const fileNotWrittenSchema = Schema.Struct({
  * What a call to one of `FILE_WRITING_TOOLS` returns, which the model is
  * told and which is recorded as the call's output: a version written, with a
  * `note` when there is more to tell the model than the version says, as the
- * pictures an edit embedded; or a change that wrote none.
+ * pictures an edit embedded, and, for a change to one artboard of a board,
+ * that artboard's id and the revision it now shows, for the bot to name in
+ * its next change; or a change that wrote none.
  */
 export const fileWriteOutcomeSchema = Schema.Union([
-	Schema.Struct({ ...fileWrittenSchema.fields, note: Schema.optionalKey(Schema.String) }),
+	Schema.Struct({
+		...fileWrittenSchema.fields,
+		note: Schema.optionalKey(Schema.String),
+		artboard: Schema.optionalKey(
+			Schema.Struct({ id: uuidSchema, revision: artboardRevisionSchema }),
+		),
+	}),
 	fileNotWrittenSchema,
 ]);
 export type FileWriteOutcome = typeof fileWriteOutcomeSchema.Type;

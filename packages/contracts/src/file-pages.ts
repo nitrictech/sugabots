@@ -6,15 +6,18 @@
  */
 
 /** Inline code and styles, scripts from one CDN, and data the page embeds; nothing else fetched. */
-export const PAGE_CONTENT_POLICY = [
-	"default-src 'none'",
-	"script-src 'unsafe-inline' https://cdn.jsdelivr.net",
-	"style-src 'unsafe-inline'",
-	"img-src data: blob:",
-	"font-src data:",
-	"media-src data: blob:",
-	"form-action 'none'",
-].join("; ");
+const contentPolicy = (scriptSources: string) =>
+	[
+		"default-src 'none'",
+		`script-src 'unsafe-inline'${scriptSources}`,
+		"style-src 'unsafe-inline'",
+		"img-src data: blob:",
+		"font-src data:",
+		"media-src data: blob:",
+		"form-action 'none'",
+	].join("; ");
+export const PAGE_CONTENT_POLICY = contentPolicy(" https://cdn.jsdelivr.net");
+export const ARTBOARD_CONTENT_POLICY = contentPolicy("");
 
 /** The `type` of the message a page posts its parent with its height. */
 export const PAGE_HEIGHT_MESSAGE = "sugabots:frame-height";
@@ -69,8 +72,13 @@ export const PAGE_THEME_FROM_FRAGMENT = (() => {
  * doctype rather than before, which would put the page in quirks mode.
  */
 export function withLeadingTags(html: string, tags: string): string {
-	const doctype = /^<!doctype[^>]*>/i.exec(html.trimStart());
-	if (!doctype) return `${tags}${html}`;
-	const rest = html.trimStart().slice(doctype[0].length);
-	return `${doctype[0]}${tags}${rest}`;
+	// The parser also accepts abrupt comment endings. Stop at the same place
+	// so tags following a malformed comment can never precede the policy.
+	const leading = /(?:\s+|<!--(?:-?>|[\s\S]*?--!?>))/y;
+	let offset = 0;
+	while (leading.test(html)) offset = leading.lastIndex;
+	const doctype = /<!doctype\s[^>]*>/iy;
+	doctype.lastIndex = offset;
+	const insertion = doctype.test(html) ? doctype.lastIndex : 0;
+	return html.slice(0, insertion) + tags + html.slice(insertion);
 }

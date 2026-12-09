@@ -20,7 +20,7 @@ import { fileVersions } from "./file-versions.ts";
 import { get } from "./get.ts";
 import { listFilesInProject } from "./list-files-in-project.ts";
 import { messages } from "./messages.ts";
-import { pageAddress } from "./page-address.ts";
+import { artboardPage, pageAddress } from "./page-address.ts";
 import { projectChats } from "./project-chats.ts";
 import { readChatFile } from "./read-chat-file.ts";
 import { readDocs } from "./read-docs.ts";
@@ -45,6 +45,7 @@ export const chatReadsOperations = {
 	"files.get": writtenFile,
 	"files.versions": fileVersions,
 	"files.getVersion": fileVersion,
+	"boards.artboardPage": artboardPage,
 	"files.pageAddress": pageAddress,
 };
 

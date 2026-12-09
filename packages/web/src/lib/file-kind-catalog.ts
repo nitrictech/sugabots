@@ -7,6 +7,7 @@ import type { WrittenFileKind } from "@sugabots/contracts";
 
 /** What it is called beside its title, such as "Document". */
 export const FILE_KIND_LABELS: Record<WrittenFileKind, string> = {
+	board: "Board",
 	markdown: "Document",
 	slides: "Slides",
 	html: "Page",
@@ -14,6 +15,7 @@ export const FILE_KIND_LABELS: Record<WrittenFileKind, string> = {
 
 /** How Download saves it: as `type`, ending in `.extension`; a deck as its slides, in the HTML it is kept as. */
 export const FILE_KIND_DOWNLOADS: Record<WrittenFileKind, { extension: string; type: string }> = {
+	board: { extension: "json", type: "application/json" },
 	markdown: { extension: "md", type: "text/markdown" },
 	slides: { extension: "html", type: "text/html" },
 	html: { extension: "html", type: "text/html" },

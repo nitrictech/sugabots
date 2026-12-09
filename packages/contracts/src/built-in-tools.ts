@@ -51,14 +51,14 @@ export const builtInToolCatalog: readonly BuiltInToolEntry[] = [
 		key: "file_list",
 		name: "List files",
 		description:
-			"Lists the documents, slide decks and pages it wrote, and those written in the project it is in.",
+			"Lists the documents, slide decks, boards and pages it wrote, and those written in the project it is in.",
 		usesWeb: false,
 	},
 	{
 		key: "file_read",
 		name: "Read files",
 		description:
-			"Reads a document, slide deck or page it wrote, or one written in the project it is in.",
+			"Reads a document, slide deck, board or page it wrote, or one written in the project it is in.",
 		usesWeb: false,
 	},
 	{

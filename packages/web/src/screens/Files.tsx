@@ -812,6 +812,11 @@ export interface LiveEditingView {
 
 /** The file each kind is kept as, as an export says it. */
 const KEPT_AS: Record<WrittenFileKind, Omit<ExportOption, "onSave">> = {
+	board: {
+		label: "Board JSON",
+		description: "Artboard names, places, sizes and revisions",
+		Icon: FileCode,
+	},
 	markdown: { label: "Markdown", description: "Plain-text .md file", Icon: FileCode },
 	slides: { label: "HTML", description: "The deck's slides as an .html file", Icon: FileCode },
 	html: { label: "Web page", description: ".html file that opens in a browser", Icon: FileText },
@@ -859,7 +864,9 @@ export function FileStageView({
 }) {
 	const [confirmingDelete, setConfirmingDelete] = useState(false);
 	const editing = Boolean(live || openingEditor);
-	const bare = Boolean(live) || openingEditor?.bare;
+	const shownKind = file?.kind ?? summary?.kind;
+	const bare =
+		Boolean(live) || openingEditor?.bare || (shownKind && FILE_KINDS[shownKind].fillsStage);
 	if (!file)
 		return (
 			<FileStageFrame
@@ -948,16 +955,16 @@ export function FileStageView({
 			onClose={onClose}
 		>
 			{notice}
-			{live ? (
-				live.editor
-			) : openingEditor ? (
-				openingEditor.content
-			) : file.kind === "html" && file.outsideRun ? (
-				<LoadOutsideRunPage key={`${file.id}:${shown.number}`} source={file.outsideRun}>
-					{page}
+			{(file.kind === "html" || file.kind === "board") && file.outsideRun ? (
+				<LoadOutsideRunPage
+					label={file.kind === "board" ? "Load board" : "Load page"}
+					key={`${file.id}:${shown.number}`}
+					source={file.outsideRun}
+				>
+					{live?.editor ?? openingEditor?.content ?? page}
 				</LoadOutsideRunPage>
 			) : (
-				page
+				(live?.editor ?? openingEditor?.content ?? page)
 			)}
 			{deletion && (
 				<DeleteDialog

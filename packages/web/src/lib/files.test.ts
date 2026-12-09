@@ -31,16 +31,20 @@ function cacheWithFiles() {
 }
 
 describe("refreshFilesAfter", () => {
-	it("marks every file on screen stale once a write completes, versions included", () => {
-		const { queries, stale } = cacheWithFiles();
+	it.each(["file_edit", "board_create", "artboard_write", "artboard_edit", "board_arrange"])(
+		"marks lists and versions stale after %s completes",
+		(tool) => {
+			const { queries, stale } = cacheWithFiles();
 
-		refreshFilesAfter(queries, call("file_edit", "completed"));
+			refreshFilesAfter(queries, call(tool, "completed"));
 
-		expect(stale()).toEqual([true, true]);
-	});
+			expect(stale()).toEqual([true, true]);
+		},
+	);
 
 	it.each([
 		{ case: "a write still running", toolCall: call("file_write", "running") },
+		{ case: "an artboard read", toolCall: call("artboard_read", "completed") },
 		{ case: "a read", toolCall: call("file_read", "completed") },
 	])("leaves them be after $case", ({ toolCall }) => {
 		const { queries, stale } = cacheWithFiles();

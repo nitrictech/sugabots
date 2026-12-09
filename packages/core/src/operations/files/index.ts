@@ -6,8 +6,10 @@
  */
 
 import { Layer } from "effect";
+import { Boards } from "../../files/boards/boards.ts";
 import { FileDownloads } from "../../files/exports/downloads.ts";
 import { FileImages } from "../../files/images.ts";
+import * as board from "./boards.ts";
 import { create } from "./create.ts";
 import { downloadPdf, downloadPowerPoint, downloadWord } from "./download.ts";
 import { editLive } from "./edit-live.ts";
@@ -20,6 +22,11 @@ import { servePage } from "./serve-page.ts";
 import { edit, write } from "./write.ts";
 
 export const filesOperations = {
+	"boards.create": board.createBoard,
+	"boards.write": board.write,
+	"boards.edit": board.edit,
+	"boards.read": board.read,
+	"boards.arrange": board.arrange,
 	"files.create": create,
 	"files.rename": rename,
 	"files.servePage": servePage,
@@ -37,4 +44,4 @@ export const filesOperations = {
 	"files.downloadPdf": downloadPdf,
 };
 
-export const filesLayer = Layer.mergeAll(FileImages.layer, FileDownloads.layer);
+export const filesLayer = Layer.mergeAll(Boards.layer, FileImages.layer, FileDownloads.layer);
