@@ -40,6 +40,16 @@ const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
 
 /** How much may wait in the socket's send buffer before the app holds back further body chunks. */
 const MAX_BUFFERED_BYTES = 1024 * 1024;
+
+/** The most bytes of a response body one `body` frame carries. */
+const MAX_BODY_FRAME_BYTES = 256 * 1024;
+
+/**
+ * The most the socket's send buffer may hold, any frame included. A server
+ * that stopped reading would otherwise have the app keep every frame in
+ * memory, so a link past it is given up on and opened again.
+ */
+const MAX_QUEUED_BYTES = 4 * 1024 * 1024;
 const BUFFER_DRAIN_POLL_MS = 20;
 
 const HTTP_UNAUTHORIZED = 401;
@@ -116,6 +126,8 @@ export class LinkedComputerLink {
 	#retryDelayMs = FIRST_RETRY_DELAY_MS;
 	/** Each request being answered, by id, until its answer has finished, even once cancelled. */
 	readonly #requests = new Map<string, AbortController>();
+	/** The registration under way, which stopping the link aborts. */
+	#registering: AbortController | undefined;
 	#stopped = false;
 
 	constructor(options: LinkOptions) {
@@ -131,6 +143,8 @@ export class LinkedComputerLink {
 	stop(): void {
 		this.#stopped = true;
 		clearTimeout(this.#retryTimer);
+		this.#registering?.abort();
+		this.#registering = undefined;
 		const open = this.#open;
 		this.#dropSocket();
 		open?.socket.close(NORMAL_CLOSURE);
@@ -145,8 +159,12 @@ export class LinkedComputerLink {
 
 	async #connect(): Promise<void> {
 		this.#setStatus({ kind: "connecting" });
-		const registration = await this.#register();
-		if (this.#stopped) return;
+		const attempt = new AbortController();
+		this.#registering = attempt;
+		const registration = await this.#register(attempt.signal);
+		// Stopped meanwhile; a restart since then has an attempt of its own.
+		if (attempt.signal.aborted) return;
+		this.#registering = undefined;
 		if (registration.kind === "registered") this.#openLink(registration);
 		else if (registration.kind === "stopped") this.#stopFor(registration.reason);
 		else this.#retryLater();
@@ -155,13 +173,14 @@ export class LinkedComputerLink {
 	/**
 	 * Registers the machine, checking that the session is signed in as the
 	 * link's member both before and after, so a token registered as anyone
-	 * else is never used for them.
+	 * else is never used for them. Gives up once `cancel` aborts.
 	 */
-	async #register(): Promise<Registration> {
+	async #register(cancel: AbortSignal): Promise<Registration> {
 		const { session, origin, machineKey } = this.#options;
-		const signal = AbortSignal.timeout(REGISTRATION_TIMEOUT_MS);
+		const signal = AbortSignal.any([cancel, AbortSignal.timeout(REGISTRATION_TIMEOUT_MS)]);
 		const before = await this.#memberCheck(signal);
 		if (before) return before;
+		if (cancel.aborted) return { kind: "failed" };
 		const registration: LinkedComputerRegistration = {
 			machineKey,
 			name: machineName(),
@@ -174,6 +193,8 @@ export class LinkedComputerLink {
 				headers: { "content-type": "application/json", origin },
 				body: JSON.stringify(registration),
 				credentials: "include",
+				// Answered from anywhere else, the registration might not be the member's.
+				redirect: "error",
 				signal,
 			})
 			.catch(() => undefined);
@@ -226,6 +247,7 @@ export class LinkedComputerLink {
 	#received(open: OpenLink, frame: ServerToLinkedComputer): void {
 		switch (frame.type) {
 			case "ready":
+				if (open.ready) return;
 				if (frame.linkedComputerId !== open.linkedComputerId) {
 					this.#abandon(open);
 					return;
@@ -292,8 +314,11 @@ export class LinkedComputerLink {
 					send({ type: "failed", id, reason: "The response is too large to send." });
 					return;
 				}
-				await this.#bufferDrained(open, controller.signal);
-				send({ type: "body", id, chunk: Buffer.from(chunk).toString("base64") });
+				for (let start = 0; start < chunk.byteLength; start += MAX_BODY_FRAME_BYTES) {
+					await this.#bufferDrained(open, controller.signal);
+					const piece = chunk.subarray(start, start + MAX_BODY_FRAME_BYTES);
+					send({ type: "body", id, chunk: Buffer.from(piece).toString("base64") });
+				}
 			}
 			send({ type: "end", id });
 		} catch (error) {
@@ -360,9 +385,13 @@ export class LinkedComputerLink {
 	}
 
 	#send(open: OpenLink, message: LinkedComputerToServer): void {
-		if (open === this.#open && open.socket.readyState === WebSocket.OPEN) {
-			open.socket.send(JSON.stringify(message));
+		if (open !== this.#open || open.socket.readyState !== WebSocket.OPEN) return;
+		const frame = JSON.stringify(message);
+		if (open.socket.bufferedAmount + Buffer.byteLength(frame) > MAX_QUEUED_BYTES) {
+			this.#abandon(open);
+			return;
 		}
+		open.socket.send(frame);
 	}
 
 	#setStatus(status: LinkStatus): void {

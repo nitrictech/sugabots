@@ -89,11 +89,14 @@ export class LinkedComputers {
 	}
 
 	/** Links this machine for the member again, after they removed it from their linked computers or the server refused it. */
-	async linkAgain(saved: SavedServers, key: MemberKey): Promise<void> {
+	async linkAgain(currentSaved: () => SavedServers, key: MemberKey): Promise<void> {
 		await this.#settings.setLinkRemoved(key, false);
+		// Read after the write, since saved servers may have been signed in as others or removed meanwhile.
+		const saved = currentSaved();
+		this.update(saved);
+		if (this.signedInMember(saved, key) !== key) return;
 		const link = this.#links.get(key)?.link;
 		if (link?.status.kind === "stopped") link.restart();
-		this.update(saved);
 	}
 
 	/**

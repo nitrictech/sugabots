@@ -21,7 +21,8 @@ export interface SignInWatch {
 
 /**
  * Who `session` is signed in to the server at `origin` as now, `signedOut`, or
- * `undefined` when the server gave no answer.
+ * `undefined` when the server gave no answer. A redirect counts as no answer:
+ * another origin's cookies would say who someone is there instead.
  */
 export async function currentSignIn(
 	session: Session,
@@ -29,7 +30,7 @@ export async function currentSignIn(
 	signal?: AbortSignal,
 ): Promise<SignIn | "signedOut" | undefined> {
 	const response = await session
-		.fetch(`${origin}${API_BASE_PATH}/me`, { credentials: "include", signal })
+		.fetch(`${origin}${API_BASE_PATH}/me`, { credentials: "include", redirect: "error", signal })
 		.catch(() => undefined);
 	if (response?.status === HTTP_UNAUTHORIZED) return "signedOut";
 	if (!response?.ok) return undefined;
@@ -53,13 +54,18 @@ export function watchSignIn(
 	report: (signIn: SignIn | undefined) => void,
 ): SignInWatch {
 	let timer: NodeJS.Timeout | undefined;
+	/** Counts checks asked for, so an answer that arrives after a newer check was asked for is dropped. */
+	let checks = 0;
 	const check = async () => {
+		const asked = checks;
 		const signIn = await currentSignIn(session, origin);
+		if (asked !== checks) return;
 		// Anything but an answer, such as the server being unreachable, says nothing about who's signed in.
 		if (signIn === "signedOut") report(undefined);
 		else if (signIn) report(signIn);
 	};
 	const checkSoon = () => {
+		checks++;
 		clearTimeout(timer);
 		timer = setTimeout(check, ACCOUNT_CHECK_DELAY_MS);
 	};
@@ -68,6 +74,7 @@ export function watchSignIn(
 	return {
 		recheck: checkSoon,
 		stop: () => {
+			checks++;
 			clearTimeout(timer);
 			session.cookies.off("changed", checkSoon);
 		},

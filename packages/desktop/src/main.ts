@@ -308,7 +308,7 @@ function openThisComputer() {
 	);
 	ipc.handle(thisComputerIpc.linkAgain, async (_event, value: unknown): Promise<void> => {
 		const key = computers.signedInMember(saved, value);
-		if (key) await computers.linkAgain(saved, key);
+		if (key) await computers.linkAgain(() => saved, key);
 	});
 	thisComputerWindow.on("closed", () => {
 		thisComputerWindow = undefined;
