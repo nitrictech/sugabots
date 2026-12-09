@@ -129,10 +129,31 @@ const startsWithin = (start: number, size: number, room: number) => ({
  * a hundredth of a pixel, so adding and taking away lengths leaves no
  * difference too small to see.
  */
-const placedAt = (at: number, snapped: boolean, least: number, most: number) =>
-	hundredths(clamp(snapped ? at : Math.round(at), least, most));
+function placedAt(at: number, snapped: boolean, least: number, most: number, origin?: number) {
+	// Slide edits land on the slide's pixel grid. A board edit starts at the
+	// original CSS position, which can be a fraction of a pixel.
+	if (origin !== undefined)
+		return clamp(snapped ? at : origin + Math.round(at - origin), least, most);
+	return hundredths(clamp(snapped ? at : Math.round(at), least, most));
+}
 
 const hundredths = (value: number) => Math.round(value * 100) / 100;
+
+export interface FrameLimits {
+	room?: Pick<Frame, "width" | "height">;
+	minWidth: number;
+	minHeight: number;
+	maxWidth: number;
+	maxHeight: number;
+}
+
+const slideLimits: FrameLimits = {
+	room: { width: SLIDE_WIDTH, height: SLIDE_HEIGHT },
+	minWidth: SMALLEST_BOX_BY_HAND.width,
+	minHeight: SMALLEST_BOX_BY_HAND.height,
+	maxWidth: Infinity,
+	maxHeight: Infinity,
+};
 
 /**
  * `start` moved by `shift`, with its left edge, centre or right edge snapped
@@ -140,16 +161,34 @@ const hundredths = (value: number) => Math.round(value * 100) / 100;
  * nearest across it, then kept on the slide, or no further off it than it
  * was. A line it no longer touches once kept so draws no guide.
  */
-export function movedFrame(start: Frame, { dx, dy }: Shift, lines: SnapLines): Arranged {
+export function movedFrame(
+	start: Frame,
+	{ dx, dy }: Shift,
+	lines: SnapLines,
+	limits: FrameLimits = slideLimits,
+): Arranged {
 	const { width, height } = start;
 	const left = start.x + dx;
 	const top = start.y + dy;
 	const across = nearestSnap([left, left + width / 2, left + width], lines.down);
 	const down = nearestSnap([top, top + height / 2, top + height], lines.across);
-	const xRange = startsWithin(start.x, width, SLIDE_WIDTH);
-	const yRange = startsWithin(start.y, height, SLIDE_HEIGHT);
-	const x = placedAt(left + across.shift, across.at !== undefined, xRange.least, xRange.most);
-	const y = placedAt(top + down.shift, down.at !== undefined, yRange.least, yRange.most);
+	const unbounded = { least: -Infinity, most: Infinity };
+	const xRange = limits.room ? startsWithin(start.x, width, limits.room.width) : unbounded;
+	const yRange = limits.room ? startsWithin(start.y, height, limits.room.height) : unbounded;
+	const x = placedAt(
+		left + across.shift,
+		across.at !== undefined,
+		xRange.least,
+		xRange.most,
+		limits.room ? undefined : start.x,
+	);
+	const y = placedAt(
+		top + down.shift,
+		down.at !== undefined,
+		yRange.least,
+		yRange.most,
+		limits.room ? undefined : start.y,
+	);
 	const guides: Guide[] = [];
 	if (across.at !== undefined && touches([x, x + width / 2, x + width], across.at)) {
 		guides.push({ direction: "down", at: across.at });
@@ -180,9 +219,10 @@ export function resizedFrame(
 	handle: Handle,
 	{ dx, dy }: Shift,
 	lines: SnapLines,
+	limits: FrameLimits = slideLimits,
 ): Arranged {
-	const leastWidth = Math.min(SMALLEST_BOX_BY_HAND.width, start.width);
-	const leastHeight = Math.min(SMALLEST_BOX_BY_HAND.height, start.height);
+	const leastWidth = limits.room ? Math.min(limits.minWidth, start.width) : limits.minWidth;
+	const leastHeight = limits.room ? Math.min(limits.minHeight, start.height) : limits.minHeight;
 	let [left, right] = [start.x, start.x + start.width];
 	let [top, bottom] = [start.y, start.y + start.height];
 	const guides: Guide[] = [];
@@ -196,31 +236,57 @@ export function resizedFrame(
 		direction: Guide["direction"],
 	) => {
 		const snap = nearestSnap([edge + by], snapTo);
-		const moved = placedAt(edge + by + snap.shift, snap.at !== undefined, least, most);
+		const moved = placedAt(
+			edge + by + snap.shift,
+			snap.at !== undefined,
+			least,
+			most,
+			limits.room ? undefined : edge,
+		);
 		if (snap.at !== undefined && touches([moved], snap.at)) guides.push({ direction, at: snap.at });
 		return moved;
 	};
 	if (movesEdge(handle, "left")) {
-		left = moveEdge(left, dx, lines.down, Math.min(0, left), right - leastWidth, "down");
+		left = moveEdge(
+			left,
+			dx,
+			lines.down,
+			Math.max(limits.room ? Math.min(0, left) : -Infinity, right - limits.maxWidth),
+			right - leastWidth,
+			"down",
+		);
 	}
 	if (movesEdge(handle, "right")) {
-		const most = Math.max(SLIDE_WIDTH, right);
+		const most = Math.min(Math.max(limits.room?.width ?? Infinity, right), left + limits.maxWidth);
 		right = moveEdge(right, dx, lines.down, left + leastWidth, most, "down");
 	}
 	if (movesEdge(handle, "top")) {
-		top = moveEdge(top, dy, lines.across, Math.min(0, top), bottom - leastHeight, "across");
+		top = moveEdge(
+			top,
+			dy,
+			lines.across,
+			Math.max(limits.room ? Math.min(0, top) : -Infinity, bottom - limits.maxHeight),
+			bottom - leastHeight,
+			"across",
+		);
 	}
 	if (movesEdge(handle, "bottom")) {
-		const most = Math.max(SLIDE_HEIGHT, bottom);
+		const most = Math.min(
+			Math.max(limits.room?.height ?? Infinity, bottom),
+			top + limits.maxHeight,
+		);
 		bottom = moveEdge(bottom, dy, lines.across, top + leastHeight, most, "across");
 	}
 	const across = movesEdge(handle, "left") || movesEdge(handle, "right");
 	const down = movesEdge(handle, "top") || movesEdge(handle, "bottom");
+	// Preserve CSS lengths on boards, including on an axis that moved zero pixels.
+	const length = (size: number, near: number, far: number, origin: number) =>
+		limits.room ? hundredths(far - near) : size + (far - (origin + size)) - (near - origin);
 	const frame = {
 		x: across ? left : start.x,
 		y: down ? top : start.y,
-		width: across ? hundredths(right - left) : start.width,
-		height: down ? hundredths(bottom - top) : start.height,
+		width: across ? length(start.width, left, right, start.x) : start.width,
+		height: down ? length(start.height, top, bottom, start.y) : start.height,
 	};
 	return { frame, guides };
 }

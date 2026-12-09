@@ -20,31 +20,38 @@ export type WrittenFileKind = typeof writtenFileKindSchema.Type;
 export const MARKDOWN_FILE_KIND = "markdown" satisfies WrittenFileKind;
 
 /**
- * The kinds members edit together, live, in one copy that bots change too
+ * The kinds edited as ProseMirror documents
  * (see `live-document.ts`): a document kept as markdown, and a slide deck
  * kept as HTML (see `deck-html.ts`). Each holds images of its own.
  */
-export const LIVE_FILE_KINDS = [
+export const RICH_TEXT_FILE_KINDS = [
 	MARKDOWN_FILE_KIND,
 	"slides",
 ] as const satisfies readonly WrittenFileKind[];
+export type RichTextFileKind = (typeof RICH_TEXT_FILE_KINDS)[number];
+
+export const LIVE_FILE_KINDS = [...RICH_TEXT_FILE_KINDS, "board"] as const;
 export type LiveFileKind = (typeof LIVE_FILE_KINDS)[number];
-
-export const UNTITLED_FILE_NAMES: Record<LiveFileKind, string> = {
-	markdown: "Untitled",
-	slides: "Untitled Slides",
-};
-
-/** Whether `file` is of a kind members edit live. */
 export const isEditedLive = <F extends { readonly kind: string }>(
 	file: F,
 ): file is F & { readonly kind: LiveFileKind } =>
 	(LIVE_FILE_KINDS as readonly string[]).includes(file.kind);
 
+export const UNTITLED_FILE_NAMES: Record<RichTextFileKind, string> = {
+	markdown: "Untitled",
+	slides: "Untitled Slides",
+};
+
+/** Whether the file uses a rich-text editor. */
+export const isRichTextFile = <F extends { readonly kind: string }>(
+	file: F,
+): file is F & { readonly kind: RichTextFileKind } =>
+	(RICH_TEXT_FILE_KINDS as readonly string[]).includes(file.kind);
+
 /**
  * What an editor joining a live file's WebSocket says it was built for, as
  * the query of the address it opens: the number of the schema it holds
- * (`LIVE_DOCUMENT_SCHEMA` in `live-document.ts`) and the kind of file whose
+ * (`liveEditorSchemaNumber` in `live-document.ts`) and the kind of file whose
  * nodes it holds. The sync layer deletes, for everyone, whatever an editor's
  * schema cannot hold, so the API lets in only an editor built for the file's
  * own.

@@ -1,4 +1,4 @@
-import type { LiveFileKind } from "@sugabots/contracts";
+import type { RichTextFileKind } from "@sugabots/contracts";
 import { cn } from "cn";
 import { FileText, Plus, Presentation, Upload } from "lucide-react";
 import { useRef } from "react";
@@ -14,8 +14,8 @@ export function NewFile({
 	create,
 	importFile,
 }: {
-	creating?: LiveFileKind | "import";
-	create: (kind: LiveFileKind) => void;
+	creating?: RichTextFileKind | "import";
+	create: (kind: RichTextFileKind) => void;
 	importFile: (source: File) => void;
 }) {
 	const picker = useRef<HTMLInputElement>(null);

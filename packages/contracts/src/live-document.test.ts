@@ -1,7 +1,7 @@
 import type { AttributeSpec, Schema } from "@tiptap/pm/model";
 import { describe, expect, it } from "vitest";
 import { cssColorIn, fontFamilyIn } from "./css-values.ts";
-import { LIVE_FILE_KINDS } from "./files.ts";
+import { RICH_TEXT_FILE_KINDS } from "./files.ts";
 import {
 	type EditRequest,
 	editRequestIn,
@@ -99,7 +99,7 @@ async function fingerprint(): Promise<string> {
 		requests: [LIVE_DOCUMENT_EDIT_REQUESTS, ...requests.entries()],
 		authors: [suggestionId("s1", bot), suggestionId("s2", member)],
 		...Object.fromEntries(
-			LIVE_FILE_KINDS.map((kind) => [kind, syncedSpecOf(liveDocumentSchema(kind))]),
+			RICH_TEXT_FILE_KINDS.map((kind) => [kind, syncedSpecOf(liveDocumentSchema(kind))]),
 		),
 		samples: STORED_SAMPLES,
 	});

@@ -1,8 +1,8 @@
 import {
 	type FileImageType,
 	imageTypeOf,
-	type LiveFileKind,
 	MAX_FILE_IMAGE_BYTES,
+	type RichTextFileKind,
 	rasterImageTypeOf,
 } from "@sugabots/contracts";
 import type { Editor } from "@tiptap/core";
@@ -41,7 +41,10 @@ export class ImageNotKept extends Error {
  * Reads the format from the bytes. Oversized images and unrecognized formats
  * are left out of the import.
  */
-export function keepableImage(bytes: Uint8Array, kind: LiveFileKind): KeepableImage | undefined {
+export function keepableImage(
+	bytes: Uint8Array,
+	kind: RichTextFileKind,
+): KeepableImage | undefined {
 	if (bytes.byteLength > MAX_FILE_IMAGE_BYTES) return undefined;
 	const type = kind === "slides" ? imageTypeOf(bytes) : rasterImageTypeOf(bytes);
 	return type && { type, bytes };

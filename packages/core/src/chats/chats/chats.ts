@@ -3,7 +3,7 @@ export * as Chats from "./chats.ts";
 import {
 	type AutomationFeed,
 	type BotStartedChat,
-	isEditedLive,
+	isRichTextFile,
 	type Message,
 	type ProjectChat,
 	type StartedChat,
@@ -289,7 +289,7 @@ export const make = Effect.gen(function* () {
 					!source ||
 					source.projectId !== chat.projectId ||
 					(source.createdInChatId !== null && source.createdInChatId !== chat.id) ||
-					!isEditedLive(source)
+					!isRichTextFile(source)
 				)
 					return yield* new ResourceHidden({ resource: "file" });
 			}

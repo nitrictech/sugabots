@@ -27,8 +27,9 @@ import { StarterKit } from "@tiptap/starter-kit";
 import { Schema } from "effect";
 import { botColorSchema, botEyesSchema, botShapeSchema } from "./bots.ts";
 import { LINE_BREAK_TAG, MARK_HTML_TAGS, type MarkWrittenAsHtml } from "./document-markdown.ts";
-import { type LiveFileKind, MARKDOWN_FILE_KIND } from "./files.ts";
+import { type LiveFileKind, MARKDOWN_FILE_KIND, type RichTextFileKind } from "./files.ts";
 import { type FileImageIds, ownImageAt } from "./http/file-images.ts";
+import { LIVE_BOARD_SCHEMA } from "./live-board.ts";
 import {
 	Deck,
 	SLIDE,
@@ -304,7 +305,7 @@ const blocksHoldingBlocks = [
  * document's top, which holds blocks, or a deck's, which holds slides, with
  * the parts of a slide and the styles its text may have.
  */
-const KIND_NODES: Record<LiveFileKind, Extensions> = {
+const KIND_NODES: Record<RichTextFileKind, Extensions> = {
 	[MARKDOWN_FILE_KIND]: [Document.extend(SUGGESTIONS_ON_CHILDREN)],
 	slides: [
 		...[Deck, Slide, SlideBody, SlideBox, SpeakerNotes].map((node) =>
@@ -344,7 +345,7 @@ export const NARROWEST_SLIDE_TABLE_COLUMN = 25;
  * Each kind's table: a document's in a wrapper that scrolls sideways when it
  * is wider than the page, and a slide's as wide as its box, in none.
  */
-const KIND_TABLES: Record<LiveFileKind, typeof LiveTable> = {
+const KIND_TABLES: Record<RichTextFileKind, typeof LiveTable> = {
 	[MARKDOWN_FILE_KIND]: LiveTable.configure({ renderWrapper: true }),
 	slides: LiveTable.configure({
 		renderWrapper: false,
@@ -703,7 +704,7 @@ const standardKit = {
 } as const;
 
 /** What each kind leaves out of the standard kit: a slide holds no horizontal rule, as a line on a slide is a shape. */
-const KIND_KIT: Record<LiveFileKind, { horizontalRule?: false }> = {
+const KIND_KIT: Record<RichTextFileKind, { horizontalRule?: false }> = {
 	[MARKDOWN_FILE_KIND]: {},
 	slides: { horizontalRule: false },
 };
@@ -719,7 +720,7 @@ export const liveDocumentExtensions = ({
 	undo,
 	ownImages,
 }: {
-	kind: LiveFileKind;
+	kind: RichTextFileKind;
 	undo: boolean;
 	ownImages?: OwnImages;
 }): Extensions => [
@@ -774,6 +775,9 @@ export function suggestionBy(id: unknown): SuggestionBy | undefined {
  * newer tabs wrote.
  */
 export const LIVE_DOCUMENT_SCHEMA = 2;
+
+export const liveEditorSchemaNumber = (kind: LiveFileKind) =>
+	kind === "board" ? LIVE_BOARD_SCHEMA : LIVE_DOCUMENT_SCHEMA;
 
 /** The shared type holding the document's content, which the editor's collaboration extension binds to. */
 export const LIVE_DOCUMENT_CONTENT = "default";

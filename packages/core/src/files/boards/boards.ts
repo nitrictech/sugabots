@@ -28,6 +28,7 @@ import type { CanChangeChat } from "../../proofs/project-permissions.ts";
 import type { ReachesFile } from "../../proofs/reaches-file.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { createFileInChat, Files, reviseWrittenFile } from "../files.ts";
+import { LiveDocuments } from "../live-documents/live-documents.ts";
 import { contentRevision } from "../versions.ts";
 import { artboardKey, readArtboardHtml } from "./artboard-html.ts";
 
@@ -69,6 +70,7 @@ export const make = Effect.gen(function* () {
 	const blobs = yield* BlobStore.Service;
 	const ids = yield* Ids.Service;
 	const files = yield* Files.Service;
+	const live = yield* LiveDocuments.Service;
 	const operation = yield* serviceOperations<Interface>("Boards");
 
 	/** Keeps `html` under its revision, unless the artboard already shows it. */
@@ -89,8 +91,8 @@ export const make = Effect.gen(function* () {
 		});
 
 	/**
-	 * Writes the board `apply` makes from the latest version's as the next
-	 * version, telling the model which artboard it changed, if one.
+	 * Applies a bot change to the live board, or the current version before its first
+	 * live open. The receipt names the artboard it changed, if one.
 	 */
 	const change = <P, F, X, N extends ChangeName, E>(
 		reach: CanChangeFile<P, F>,
@@ -101,19 +103,18 @@ export const make = Effect.gen(function* () {
 			fileId: string,
 		) => Effect.Effect<{ board: Board; artboard?: Artboard }, E>,
 	) =>
-		reviseWrittenFile(blobs, ids, reach, approved, (row, latest) =>
+		reviseWrittenFile(blobs, ids, reach, approved, (row) =>
 			Effect.gen(function* () {
 				if (row.kind !== "board") return yield* notBoard();
-				const { content } = yield* latest;
-				const changed = yield* apply(boardFromText(content), row.currentVersion, row.id);
-				const text = textOfBoard(changed.board);
-				if (text === content)
-					return { status: "unchanged" as const, note: "The board is unchanged." };
+				const changed = yield* live.changeBoard(reach, (board) =>
+					apply(board, row.currentVersion, row.id),
+				);
+				if (!changed) return { status: "unchanged" as const, note: "The board is unchanged." };
 				const artboard = changed.artboard && {
 					id: changed.artboard.id,
 					revision: changed.artboard.revision,
 				};
-				return { text, title: row.title, titleFollowsContent: false, artboard };
+				return { text: changed.text, title: row.title, titleFollowsContent: false, artboard };
 			}),
 		);
 
@@ -198,12 +199,19 @@ export const make = Effect.gen(function* () {
 				"read",
 				Effect.gen(function* () {
 					const { version, artboardId } = approved.input;
-					const file = yield* version === undefined
-						? files.get(reach)
-						: files.getVersion(reach, version);
-					if (file.kind !== "board") return yield* notBoard();
-					const artboard = yield* artboardIn(boardFromText(file.content), artboardId);
-					return { ...artboard, html: yield* readArtboardHtml(blobs, file.id, artboard.revision) };
+					let board = version === undefined ? yield* live.boardForBots(reach) : undefined;
+					if (!board) {
+						const file = yield* version === undefined
+							? files.get(reach)
+							: files.getVersion(reach, version);
+						if (file.kind !== "board") return yield* notBoard();
+						board = boardFromText(file.content);
+					}
+					const artboard = yield* artboardIn(board, artboardId);
+					return {
+						...artboard,
+						html: yield* readArtboardHtml(blobs, reach.file.value, artboard.revision),
+					};
 				}),
 			),
 	});
@@ -211,7 +219,7 @@ export const make = Effect.gen(function* () {
 
 export const layerNoDeps = processLayer(Layer.effect(Service, make));
 
-export const layer = layerNoDeps.pipe(Layer.provide(Files.layer));
+export const layer = layerNoDeps.pipe(Layer.provide([Files.layer, LiveDocuments.layer]));
 
 type ChangeName = "boards.write" | "boards.edit" | "boards.arrange";
 

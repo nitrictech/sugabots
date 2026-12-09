@@ -1,10 +1,18 @@
 import {
 	isMessageFile,
+	isRichTextFile,
 	type ListedFile,
 	type LiveFileKind,
+	type RichTextFileKind,
 	type WrittenFile,
 } from "@sugabots/contracts";
-import { readFileNameChanged, suggestionsFromAttributes } from "@sugabots/contracts/live-document";
+import { textOfBoard } from "@sugabots/contracts/boards";
+import { boardFromLive } from "@sugabots/contracts/live-board";
+import {
+	LIVE_DOCUMENT_PARTICIPANT,
+	readFileNameChanged,
+	suggestionsFromAttributes,
+} from "@sugabots/contracts/live-document";
 import { textWithoutSuggestions, withoutSuggestions } from "@sugabots/contracts/live-document-text";
 import { presentedDeckOf } from "@sugabots/contracts/live-slides";
 import { useQueryClient } from "@tanstack/react-query";
@@ -35,6 +43,8 @@ import { useToastActions } from "@/ui/toast.tsx";
 import type { SuggestionsInChat } from "./FileChatSuggestions.tsx";
 import type { ExportOption } from "./FileExport.tsx";
 import type { AskedBot } from "./file-chat.ts";
+import { ArtboardFrame } from "./HtmlFrame.tsx";
+import { LiveBoard } from "./LiveBoard.tsx";
 import { LiveDeck } from "./LiveDeck.tsx";
 import { LiveDocument } from "./LiveDocument.tsx";
 import {
@@ -42,6 +52,7 @@ import {
 	type FileImport,
 	type JoinedDocument,
 	type LiveFile,
+	memberParticipant,
 	type Present,
 	readLiveDocument,
 	useJoinedDocument,
@@ -53,11 +64,11 @@ import {
  * drawn without them, so it stays in place while they load.
  */
 
-type EditedFile = WrittenFile & { kind: LiveFileKind };
+type EditedFile = WrittenFile & { kind: RichTextFileKind };
 
 /** A file's live document as this tab has joined it, with the editor that holds it once it is open. */
 export interface JoinedLiveFile {
-	document: JoinedDocument;
+	document: JoinedDocument<LiveFileKind>;
 	Editor: typeof LiveFileEditor;
 }
 
@@ -72,7 +83,7 @@ export function LiveFileJoin({
 	projectId,
 	onJoinedChange,
 }: {
-	file: EditedFile;
+	file: WrittenFile & { kind: LiveFileKind };
 	memberId: string;
 	/** The project listing the file, whose list keeps the name members give it. */
 	projectId: string;
@@ -144,7 +155,60 @@ export interface LiveFileExports {
  * the schema of the file's kind. It tells the stage how to export the file
  * as it is edited, and, for a deck, how to present it.
  */
-export function LiveFileEditor({
+export function LiveFileEditor(props: LiveFileEditorProps) {
+	const { file, joined } = props;
+	if (file.id !== joined.file.id || file.kind !== joined.file.kind) return null;
+	return isRichTextEditor(props) ? <RichTextFileEditor {...props} /> : <LiveBoardFile {...props} />;
+}
+
+function isRichTextEditor(
+	props: LiveFileEditorProps,
+): props is LiveFileEditorProps<RichTextFileKind> {
+	return isRichTextFile(props.file) && isRichTextFile(props.joined.file);
+}
+
+function LiveBoardFile({ joined, as, onExportsChange }: LiveFileEditorProps) {
+	const { provider, file } = joined;
+	const { awareness, document } = provider;
+	useEffect(() => {
+		awareness?.setLocalStateField(LIVE_DOCUMENT_PARTICIPANT, memberParticipant(as));
+	}, [awareness, as]);
+	useLayoutEffect(() => {
+		onExportsChange({
+			readForExport: () => textOfBoard(boardFromLive(document)),
+			officeExports: [],
+		});
+		return () => onExportsChange(undefined);
+	}, [document, onExportsChange]);
+	return (
+		awareness && (
+			<div className="min-h-0 flex-1">
+				<LiveBoard
+					doc={document}
+					awareness={awareness}
+					mayChange={provider.authorizedScope === "read-write"}
+					renderArtboard={(artboard) => <ArtboardFrame fileId={file.id} artboard={artboard} />}
+				/>
+			</div>
+		)
+	);
+}
+
+interface LiveFileEditorProps<Kind extends LiveFileKind = LiveFileKind> {
+	joined: JoinedDocument<Kind>;
+	file: WrittenFile & { kind: Kind };
+	as: Editing;
+	bot: AskedBot | undefined;
+	presenceSlot: HTMLElement | null;
+	statusSlot: HTMLElement | null;
+	suggestionsInChat: SuggestionsInChat | undefined;
+	onPresent: (present: Present | undefined) => void;
+	onExportsChange: (exports: LiveFileExports | undefined) => void;
+	/** Takes away a file made for an import it refused. */
+	onImportRefused: (() => void) | undefined;
+}
+
+function RichTextFileEditor({
 	joined,
 	file,
 	as,
@@ -155,19 +219,7 @@ export function LiveFileEditor({
 	onPresent,
 	onExportsChange,
 	onImportRefused,
-}: {
-	joined: JoinedDocument;
-	file: EditedFile;
-	as: Editing;
-	bot: AskedBot | undefined;
-	presenceSlot: HTMLElement | null;
-	statusSlot: HTMLElement | null;
-	suggestionsInChat: SuggestionsInChat | undefined;
-	onPresent: (present: Present | undefined) => void;
-	onExportsChange: (exports: LiveFileExports | undefined) => void;
-	/** Takes away a file made for an import it refused. */
-	onImportRefused: (() => void) | undefined;
-}) {
+}: LiveFileEditorProps<RichTextFileKind>) {
 	const authorOf = useWorkspaceSuggestionAuthors();
 	const { add, close } = useToastActions();
 	useEffect(() => () => close(fileSizeToastId(file.id)), [close, file.id]);
@@ -284,7 +336,7 @@ function fileSizeToast(
  * of the kind of the file it is given. A kind members come to edit live is a
  * type error here until it has one.
  */
-const LIVE_EDITORS: Record<LiveFileKind, ComponentType<ComponentProps<typeof LiveDeck>>> = {
+const LIVE_EDITORS: Record<RichTextFileKind, ComponentType<ComponentProps<typeof LiveDeck>>> = {
 	markdown: LiveDocument,
 	slides: LiveDeck,
 };
@@ -317,7 +369,7 @@ const pdfExport = (onSave: () => void) => ({
 
 /** Each live editor's Office export formats. */
 const OFFICE_EXPORTS: Record<
-	LiveFileKind,
+	RichTextFileKind,
 	(fileId: string, savePdf: () => void, savePowerPoint: () => void) => readonly ExportOption[]
 > = {
 	markdown: (fileId, savePdf) => [

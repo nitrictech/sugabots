@@ -1,8 +1,8 @@
 import {
 	type FileImageType,
 	imageTypeOf,
-	LIVE_FILE_KINDS,
-	type LiveFileKind,
+	RICH_TEXT_FILE_KINDS,
+	type RichTextFileKind,
 	SVG_TYPE,
 	writtenFileSchema,
 } from "@sugabots/contracts";
@@ -27,7 +27,7 @@ export const EXPORT_FORMATS = {
 		contentType: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 	},
 	pdf: { kinds: ["markdown", "slides"], contentType: "application/pdf" },
-} satisfies Record<string, { kinds: LiveFileKind[]; contentType: string }>;
+} satisfies Record<string, { kinds: RichTextFileKind[]; contentType: string }>;
 
 /** PDFKit embeds these directly. Other formats need conversion before it can draw them. */
 export const NATIVE_PDF_IMAGE_TYPES: ReadonlySet<FileImageType> = new Set([
@@ -104,7 +104,7 @@ const documentJsonSchema = Schema.declare((u): u is Schema.JsonObject => Predica
 });
 
 const snapshotFields = {
-	kind: Schema.Literals(LIVE_FILE_KINDS),
+	kind: Schema.Literals(RICH_TEXT_FILE_KINDS),
 	file: Schema.Struct({ id: writtenFileSchema.fields.id, title: writtenFileSchema.fields.title }),
 	document: documentJsonSchema,
 	images: Schema.ReadonlyMap(Schema.String, exportImageSchema),

@@ -14,17 +14,20 @@ import {
 	type LiveFileKind,
 	MAX_FILE_CONTENT_CHARACTERS,
 	MAX_FILE_IMAGE_BYTES,
+	type RichTextFileKind,
 } from "@sugabots/contracts";
+import { MAX_ARTBOARDS } from "@sugabots/contracts/boards";
 import { FileContentTooLarge } from "@sugabots/contracts/errors/files";
 import { LiveDocumentApi } from "@sugabots/contracts/http";
+import { BOARD_CHANGE_REFUSED } from "@sugabots/contracts/live-board";
 import {
 	LIVE_DOCUMENT_CONTENT,
 	LIVE_DOCUMENT_PARTICIPANT,
-	LIVE_DOCUMENT_SCHEMA,
 	LIVE_FILE_SIZE_LIMIT_REACHED,
 	type LiveDocumentParticipant,
 	liveDocumentExtensions,
 	liveDocumentParticipantSchema,
+	liveEditorSchemaNumber,
 } from "@sugabots/contracts/live-document";
 import {
 	charactersOverEditLimit,
@@ -32,6 +35,7 @@ import {
 	textOfLiveDocument,
 	textWithoutSuggestions,
 } from "@sugabots/contracts/live-document-text";
+import { uuidSchema } from "@sugabots/contracts/uuid";
 import { Extension, type Extensions } from "@tiptap/core";
 import { Collaboration } from "@tiptap/extension-collaboration";
 import { CollaborationCaret } from "@tiptap/extension-collaboration-caret";
@@ -55,6 +59,7 @@ import {
 	useState,
 } from "react";
 import { createPortal } from "react-dom";
+import type { Awareness } from "y-protocols/awareness";
 import { applyUpdate, Doc, encodeStateAsUpdate } from "yjs";
 import { apiBaseUrl } from "@/lib/api-url.ts";
 import { failureMessage } from "@/lib/failure.ts";
@@ -104,9 +109,9 @@ export type EditedNoun = "document" | "deck";
  * joined to a file of another, which would delete, for everyone, whatever
  * that schema cannot hold.
  */
-export interface LiveFile {
+export interface LiveFile<Kind extends LiveFileKind = RichTextFileKind> {
 	id: string;
-	kind: LiveFileKind;
+	kind: Kind;
 }
 
 /**
@@ -119,9 +124,9 @@ export interface LiveFile {
 export type JoinState = "opening" | "open" | "recovering" | "unopened" | "refused" | "tooLarge";
 
 /** A file's live document as this tab has joined it, with the file, which the editor on it takes its schema from. */
-export interface JoinedDocument {
+export interface JoinedDocument<Kind extends LiveFileKind = RichTextFileKind> {
 	provider: HocuspocusProvider;
-	file: LiveFile;
+	file: LiveFile<Kind>;
 	state: JoinState;
 	readOnly: boolean;
 }
@@ -146,15 +151,15 @@ const unsavedDocuments = new Map<string, Uint8Array>();
 /**
  * Joins `file`'s live document for as long as it is on screen. The address
  * tells the API the schema and the kind of file this editor holds, and it
- * stops if the API refuses it for holding another than the file's. A size
- * refusal gives the member a copy of their local draft and rejoins the server's document.
+ * stops if the API refuses it for holding another than the file's. After a refused change the editor rejoins the server's document.
+ * Rich-text editors also offer the member their unsaved draft.
  */
-export function useJoinedDocument(
-	{ id, kind }: LiveFile,
+export function useJoinedDocument<Kind extends LiveFileKind>(
+	{ id, kind }: LiveFile<Kind>,
 	memberId: string,
 	onSizeLimitReached: (draft: { blob: Blob; extension: string }) => void,
-): JoinedDocument | undefined {
-	const [joined, setJoined] = useState<JoinedDocument>();
+): JoinedDocument<Kind> | undefined {
+	const [joined, setJoined] = useState<JoinedDocument<Kind>>();
 	const reportSizeLimit = useEffectEvent(onSizeLimitReached);
 	useEffect(() => {
 		const file = { id, kind };
@@ -172,18 +177,23 @@ export function useJoinedDocument(
 				name: id,
 				document: new Doc(),
 			});
-			removeTablesWithoutCellsWhileEditing(provider, kind);
+			if (kind !== "board") removeTablesWithoutCellsWhileEditing(provider, kind);
 			const stand = (state: JoinState) =>
 				setJoined({ provider, file, state, readOnly: provider.authorizedScope === "readonly" });
 			accessAtSync = "opening";
 			// Keep the file and chat on screen while fetching the state that won a concurrent edit.
 			if (!held) stand("opening");
 			provider.on("stateless", ({ payload }: onStatelessParameters) => {
-				if (payload !== LIVE_FILE_SIZE_LIMIT_REACHED || provider !== active) return;
-				reportSizeLimit(unsavedFileDraft(provider.document, kind));
+				if (provider !== active) return;
+				if (
+					payload !== LIVE_FILE_SIZE_LIMIT_REACHED &&
+					!(kind === "board" && payload === BOARD_CHANGE_REFUSED)
+				)
+					return;
+				if (kind !== "board") reportSizeLimit(unsavedFileDraft(provider.document, kind));
 				provider.detach();
 				provider.disconnect();
-				if (accessAtSync === "read-write") {
+				if (kind !== "board" && accessAtSync === "read-write") {
 					held = provider;
 					stand("recovering");
 				} else {
@@ -252,7 +262,7 @@ export function useJoinedDocument(
  */
 export function removeTablesWithoutCellsWhileEditing(
 	provider: Pick<HocuspocusProvider, "document" | "authorizedScope">,
-	kind: LiveFileKind,
+	kind: RichTextFileKind,
 ): void {
 	// Only a deck's tables have rows and columns that members delete, and so can empty at once.
 	if (kind !== "slides") return;
@@ -260,7 +270,7 @@ export function removeTablesWithoutCellsWhileEditing(
 }
 
 /** Reads a complete snapshot or throws. Converting through JSON leaves unreadable nodes intact in the shared document. */
-export function readLiveDocument(document: Doc, kind: LiveFileKind) {
+export function readLiveDocument(document: Doc, kind: RichTextFileKind) {
 	const fragment = document.getXmlFragment(LIVE_DOCUMENT_CONTENT);
 	const node = liveDocumentSchema(kind).nodeFromJSON(yXmlFragmentToProsemirrorJSON(fragment));
 	node.check();
@@ -268,7 +278,7 @@ export function readLiveDocument(document: Doc, kind: LiveFileKind) {
 }
 
 /** Captures the local content, including pending suggestions, before its provider is released. */
-function unsavedFileDraft(document: Doc, kind: LiveFileKind) {
+function unsavedFileDraft(document: Doc, kind: RichTextFileKind) {
 	try {
 		const node = readLiveDocument(document, kind);
 		const { type, extension } = FILE_KIND_DOWNLOADS[kind];
@@ -287,12 +297,12 @@ function destroyEditorProvider(provider: HocuspocusProvider) {
 
 const liveDocumentUrls = HttpApiClient.urlBuilder(LiveDocumentApi, { baseUrl: apiBaseUrl });
 
-function liveDocumentAddress({ id, kind }: LiveFile) {
+function liveDocumentAddress({ id, kind }: { id: string; kind: LiveFileKind }) {
 	// The API lets in only an editor built for the schema the file is kept in, and for its kind.
 	const url = new URL(
 		liveDocumentUrls.liveDocument.open({
 			params: { fileId: id },
-			query: { schema: LIVE_DOCUMENT_SCHEMA, kind },
+			query: { schema: liveEditorSchemaNumber(kind), kind },
 		}),
 	);
 	url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
@@ -346,12 +356,7 @@ export function useLiveEditor({
 			Collaboration.configure({ document: provider.document, field: LIVE_DOCUMENT_CONTENT }),
 			CollaborationCaret.configure({
 				provider,
-				user: {
-					name: as.name,
-					email: as.email,
-					image: as.image,
-					color: caretColor(as.name),
-				} satisfies LiveDocumentParticipant,
+				user: memberParticipant(as),
 			}),
 		],
 		editorProps: {
@@ -720,7 +725,7 @@ export function imagesLeftOutInWords(
 const BYTES_PER_MEGABYTE = 1024 * 1024;
 
 /** Everyone else in the document as a row of faces, each ringed in its caret's colour and named on hover. */
-function Others({ others }: { others: readonly Other[] }) {
+export function Others({ others }: { others: readonly Other[] }) {
 	if (others.length === 0) return null;
 	return (
 		<ul aria-label="Also here" className="m-0 mr-1 flex list-none items-center p-0">
@@ -771,6 +776,8 @@ export interface Other {
 	participant: LiveDocumentParticipant;
 	/** The slide they have in front of them, in a deck, as their editor says. */
 	slide: number | undefined;
+	cursor?: { x: number; y: number };
+	selectedArtboards?: readonly string[];
 }
 
 /** The field of a participant's state in which a deck's editor says which slide they are on. */
@@ -778,15 +785,28 @@ export const SLIDE_SHOWN = "slide";
 
 /** Everyone else in the document, bots included. */
 export function useOthers(provider: HocuspocusProvider): Other[] {
+	return useAwarenessOthers(provider.awareness);
+}
+
+const boardCursor = Schema.decodeUnknownOption(
+	Schema.Struct({ x: Schema.Finite, y: Schema.Finite }),
+);
+const selectedIds = Schema.decodeUnknownOption(Schema.Array(uuidSchema));
+
+export function useAwarenessOthers(awareness: Awareness | null): Other[] {
 	const [others, setOthers] = useState<Other[]>([]);
 	useEffect(() => {
-		const awareness = provider.awareness;
 		if (!awareness) return;
 		const read = () =>
 			setOthers(
 				[...awareness.getStates()].flatMap(([clientId, state]) => {
 					const participant = Schema.decodeUnknownOption(liveDocumentParticipantSchema)(
 						state[LIVE_DOCUMENT_PARTICIPANT],
+					);
+					const cursor = boardCursor(state.boardCursor);
+					const ids: unknown = state.selectedArtboards;
+					const selection = selectedIds(
+						Array.isArray(ids) && ids.length <= MAX_ARTBOARDS ? ids : [],
 					);
 					const slide: unknown = state[SLIDE_SHOWN];
 					return clientId === awareness.clientID || participant._tag === "None"
@@ -795,16 +815,33 @@ export function useOthers(provider: HocuspocusProvider): Other[] {
 								{
 									clientId,
 									participant: participant.value,
+									...(cursor._tag === "Some" && { cursor: cursor.value }),
+									...(selection._tag === "Some" && { selectedArtboards: selection.value }),
 									slide: typeof slide === "number" ? slide : undefined,
 								},
 							];
 				}),
 			);
 		read();
-		awareness.on("change", read);
-		return () => awareness.off("change", read);
-	}, [provider]);
+		const changed = ({
+			added,
+			updated,
+			removed,
+		}: {
+			added: number[];
+			updated: number[];
+			removed: number[];
+		}) => {
+			if ([...added, ...updated, ...removed].some((id) => id !== awareness.clientID)) read();
+		};
+		awareness.on("change", changed);
+		return () => awareness.off("change", changed);
+	}, [awareness]);
 	return others;
+}
+
+export function memberParticipant({ name, email, image }: Editing): LiveDocumentParticipant {
+	return { name, email, image, color: caretColor(name) };
 }
 
 /** A caret colour that stays the same for a name, so a member keeps theirs between visits. */

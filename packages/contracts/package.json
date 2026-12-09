@@ -37,7 +37,8 @@
 		"effect": "catalog:",
 		"mdast-util-from-markdown": "^2.1.0",
 		"mdast-util-to-string": "^4.0.0",
-		"validator": "^13.15.35"
+		"validator": "^13.15.35",
+		"yjs": "^13.6.33"
 	},
 	"devDependencies": {
 		"@sugabots/emoji": "workspace:*",

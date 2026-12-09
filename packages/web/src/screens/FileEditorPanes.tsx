@@ -10,6 +10,7 @@ import { Button } from "@/ui/button.tsx";
 import { useFileDraftSubmissions } from "./edit-submissions.ts";
 import { FileChatPanel, MIN_FILE_CHAT_WIDTH_PX, useFileChatTypers } from "./FileChatPanel.tsx";
 import type { FileChat, FileEditorAccess } from "./file-chat.ts";
+import { FILE_KINDS } from "./file-kinds.tsx";
 
 /** The narrowest the editor is shown beside its chat, with the stage's padding either side of it. */
 const MIN_FILE_EDITOR_PANE_WIDTH_PX = 696;
@@ -30,6 +31,7 @@ export function useFileEditorPanes(chat: FileChat, access: FileEditorAccess) {
 		return () => observer.disconnect();
 	}, []);
 	const chatOpen = chatFitsBeside || compactChatOpen;
+	const editorPadding = FILE_KINDS[file.kind].fillsStage ? undefined : STAGE_BODY_PADDING;
 	const attachments = useComposerAttachments(
 		panel && !panel.readOnly ? panel.bot.chatId : undefined,
 		fileDraft.startedChatId,
@@ -87,9 +89,7 @@ export function useFileEditorPanes(chat: FileChat, access: FileEditorAccess) {
 		),
 		withEditor(editor: ReactNode, recovering = false) {
 			if (opening)
-				return (
-					<div className={cn("flex min-h-0 flex-1 flex-col", STAGE_BODY_PADDING)}>{editor}</div>
-				);
+				return <div className={cn("flex min-h-0 flex-1 flex-col", editorPadding)}>{editor}</div>;
 			return (
 				<div ref={measureEditor} className="@container flex min-h-0 min-w-0 flex-1">
 					{chatOpen && panel && (
@@ -118,7 +118,7 @@ export function useFileEditorPanes(chat: FileChat, access: FileEditorAccess) {
 						}
 						className={cn(
 							"flex min-h-0 min-w-0 flex-1 flex-col",
-							STAGE_BODY_PADDING,
+							editorPadding,
 							panel &&
 								!chatFitsBeside &&
 								compactChatOpen &&

@@ -173,3 +173,26 @@ describe("a box resized by hand", () => {
 		});
 	});
 });
+
+describe("a frame on the board canvas", () => {
+	const start = { x: -100.125, y: 900, width: 50.125, height: 42.625 };
+	const limits = { minWidth: 40, maxWidth: 80, minHeight: 40, maxHeight: 80 };
+
+	it("moves beyond slide bounds from the original fractional position", () => {
+		expect(movedFrame(start, { dx: -18.2, dy: 7.7 }, NO_SNAP_LINES, limits).frame).toEqual({
+			...start,
+			x: -118.125,
+			y: 908,
+		});
+	});
+
+	it("keeps the opposite edge fixed at the maximum width and preserves the untouched height", () => {
+		expect(
+			resizedFrame(start, "top-left", { dx: -200, dy: 0 }, NO_SNAP_LINES, limits).frame,
+		).toEqual({
+			...start,
+			x: -130,
+			width: 80,
+		});
+	});
+});

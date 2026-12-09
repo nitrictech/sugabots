@@ -3,17 +3,18 @@ import { Server } from "@hocuspocus/server";
 import {
 	imageTypeOf,
 	LIVE_EDITOR_REFUSED_CLOSE_CODE,
-	type LiveFileKind,
 	liveEditorQuerySchema,
 	MARKDOWN_FILE_KIND,
+	type RichTextFileKind,
 } from "@sugabots/contracts";
 import { fileImageAddress, fileImageIds } from "@sugabots/contracts/http";
+import { seedLiveBoard } from "@sugabots/contracts/live-board";
 import {
 	LIVE_DOCUMENT_CONTENT,
 	LIVE_DOCUMENT_EDIT_REQUESTS,
 	LIVE_DOCUMENT_PARTICIPANT,
-	LIVE_DOCUMENT_SCHEMA,
 	LIVE_FILE_SIZE_LIMIT_REACHED,
+	liveEditorSchemaNumber,
 	SUGGESTED_DELETION,
 	SUGGESTED_INSERTION,
 	suggestionsAsAttributes,
@@ -36,6 +37,7 @@ import {
 import { Option, Schema } from "effect";
 import { WebSocketServer } from "ws";
 import { applyUpdate, encodeStateAsUpdate, XmlElement } from "yjs";
+import { festivalBoard } from "./board-story.test-support.ts";
 
 /*
  * A sync server standing in for the API's live document route in
@@ -85,7 +87,8 @@ const READ_ONLY_IDS = new Set([
 	"0199a3a0-0000-7000-8000-0000000000f2",
 ]);
 
-const kindOf = (fileId: string): LiveFileKind =>
+const BOARD_ID = "0199a3a0-0000-7000-8000-0000000000b0";
+const richTextKindOf = (fileId: string): RichTextFileKind =>
 	DECK_IDS.has(fileId) ? "slides" : MARKDOWN_FILE_KIND;
 
 /**
@@ -112,7 +115,7 @@ const slideHolding = (layout: SlideLayout, boxes: { role: BoxRole; block: object
 const words = (text: string) => [{ type: "text", text }];
 
 /** What the stand-in holds of each kind of file before anybody changes it. */
-const STARTING_CONTENT: Record<LiveFileKind, () => Node> = {
+const STARTING_CONTENT: Record<RichTextFileKind, () => Node> = {
 	[MARKDOWN_FILE_KIND]: () => documentFromMarkdown("# Launch plan\n\nShip on Friday."),
 	slides: () =>
 		liveDocumentSchema("slides").nodeFromJSON({
@@ -174,8 +177,9 @@ const server = new Server({
 			applyUpdate(document, saved);
 			return;
 		}
+		if (documentName === BOARD_ID) return seedLiveBoard(document, festivalBoard);
 		prosemirrorToYXmlFragment(
-			STARTING_CONTENT[kindOf(documentName)](),
+			STARTING_CONTENT[richTextKindOf(documentName)](),
 			document.getXmlFragment(LIVE_DOCUMENT_CONTENT),
 		);
 	},
@@ -194,7 +198,9 @@ const server = new Server({
 		const builtFor = decodeBuiltFor(Object.fromEntries(query));
 		const fits = Option.exists(
 			builtFor,
-			({ schema, kind }) => schema === LIVE_DOCUMENT_SCHEMA && kind === kindOf(fileId),
+			({ schema, kind }) =>
+				schema === liveEditorSchemaNumber(kind) &&
+				kind === (fileId === BOARD_ID ? "board" : richTextKindOf(fileId)),
 		);
 		if (fits) return;
 		refusals.set(fileId, (refusals.get(fileId) ?? 0) + 1);
@@ -296,7 +302,7 @@ process.on("message", async (request: Asked) => {
 				return void process.send?.({ markdown: markdownOfDocument(node) });
 			}
 			const live = () =>
-				yXmlFragmentToProseMirrorRootNode(content, liveDocumentSchema(kindOf(fileId)));
+				yXmlFragmentToProseMirrorRootNode(content, liveDocumentSchema(richTextKindOf(fileId)));
 			if (ask === "text") {
 				const node = live();
 				return void process.send?.({ text: node.textBetween(0, node.content.size, "\n") });

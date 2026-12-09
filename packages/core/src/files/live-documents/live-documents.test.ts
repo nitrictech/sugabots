@@ -10,7 +10,9 @@ import {
 	MAX_FILE_IMAGES_BYTES,
 	MAX_LIVE_DOCUMENT_BYTES,
 } from "@sugabots/contracts";
+import { boardFromText, textOfBoard } from "@sugabots/contracts/boards";
 import { DECK_SCHEMA, deckFromHtml, htmlOfDeck } from "@sugabots/contracts/deck-html";
+import { boardFromLive, LIVE_BOARD_SCHEMA, moveLiveArtboard } from "@sugabots/contracts/live-board";
 import {
 	type EditRequest,
 	LIVE_DOCUMENT_SCHEMA,
@@ -65,6 +67,7 @@ import { createWorkspaceFixture } from "../../database/workspace.test-support.ts
 import { asMember } from "../../operations/chats/testing.ts";
 import { type CallOperation, servedRegistry } from "../../operations/testing.ts";
 import type { Principal } from "../../principal.ts";
+import { approvalRule } from "../../proofs/approved.ts";
 import { named } from "../../proofs/proof.ts";
 import { proveReachesFile } from "../../proofs/reaches-file.ts";
 import { signedIn } from "../../proofs/world.test-support.ts";
@@ -289,7 +292,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 	 * function that makes it in the execution given, by default the one
 	 * current when the call was made.
 	 */
-	const allowedChange = async <Name extends "files.write" | "files.edit">(
+	const allowedChange = async <Name extends "files.write" | "files.edit" | "boards.arrange">(
 		name: Name,
 		input: InputOf<Name>,
 		inTurn = turnId,
@@ -304,7 +307,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 					chatId: by.chatId,
 					messageId: replyId,
 					turnId: inTurn,
-					tool: name === "files.write" ? "file_write" : "file_edit",
+					tool: approvalRule(name).tool,
 					input,
 					executionInput: input,
 					status: "awaiting_approval",
@@ -371,6 +374,63 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		await reachedServer(editor);
 	};
 
+	it("writes the live arrangement with a bot change, rolling back and replaying the receipt", async () => {
+		const artboard = {
+			id: randomUUID(),
+			name: "Home",
+			x: 0,
+			y: 0,
+			width: 400,
+			height: 300,
+			revision: "a".repeat(64),
+		};
+		const original = textOfBoard({ artboards: [artboard] });
+		const { id } = await runOnPostgres(
+			Files.seedWrittenFile(by, { kind: "board", title: "Designs", content: original }),
+		);
+		const kim = await kimJoins(id, registry.liveDocuments, {
+			kind: "board",
+			schema: LIVE_BOARD_SCHEMA,
+		});
+		try {
+			moveLiveArtboard(kim.document, artboard.id, { x: 70 });
+			await reachedServer(kim);
+			expect(boardFromText((await botReads(id)).content).artboards[0]?.x).toBe(70);
+			const arrange = (name: string) =>
+				allowedChange("boards.arrange", {
+					fileId: id,
+					baseVersion: 1,
+					changes: [{ artboardId: artboard.id, name }],
+				});
+			expect(await (await arrange("Home"))()).toMatchObject({ status: "unchanged" });
+			const write = await arrange("About");
+			// Fail the version insert after the live state has been written in the same transaction.
+			await onDatabase((db) =>
+				db.execute(
+					sql`alter table file_version add constraint refuse_board_version check (file_id <> ${id}::uuid) not valid`.inlineParams(),
+				),
+			);
+			try {
+				await expect(write()).rejects.toThrow();
+				expect((await filesAs(editorId).versions(id)).length).toBe(1);
+				expect(boardFromLive(kim.document).artboards[0]?.name).toBe("Home");
+			} finally {
+				await onDatabase((db) =>
+					db.execute(sql`alter table file_version drop constraint refuse_board_version`),
+				);
+			}
+			const receipt = await write();
+			expect(receipt).toMatchObject({ status: "written", version: 2 });
+			expect(await write()).toEqual(receipt);
+			await until(() => boardFromLive(kim.document).artboards[0]?.name === "About");
+			expect((await filesAs(editorId).getVersion(id, 1)).content).toBe(original);
+			expect(boardFromText((await filesAs(editorId).getVersion(id, 2)).content)).toEqual({
+				artboards: [{ ...artboard, x: 70, name: "About" }],
+			});
+		} finally {
+			kim.destroy();
+		}
+	});
 	it("shares one live document between a member's editor and a bot's file tools, as the process builds them", async () => {
 		const made = await seed("# Launch plan\n\nShip on Friday.");
 		const kim = await kimJoins(made.id);

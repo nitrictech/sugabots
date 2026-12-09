@@ -5,11 +5,11 @@ import {
 	type FileImageType,
 	fileImageTypeSchema,
 	imageTypeOf,
-	isEditedLive,
-	type LiveFileKind,
+	isRichTextFile,
 	MAX_FILE_IMAGE_BYTES,
 	MAX_FILE_IMAGES_BYTES,
 	type RasterImageType,
+	type RichTextFileKind,
 	SVG_TYPE,
 } from "@sugabots/contracts";
 import type { ChatFileNotFound } from "@sugabots/contracts/errors/chat-reads";
@@ -105,7 +105,7 @@ export const make = Effect.gen(function* () {
 			const [row] = yield* query((db) =>
 				db.select({ kind: file.kind }).from(file).where(eq(file.id, fileId)),
 			);
-			if (!row || !isEditedLive(row)) return yield* new ResourceHidden({ resource: "file" });
+			if (!row || !isRichTextFile(row)) return yield* new ResourceHidden({ resource: "file" });
 			return { id: fileId, kind: row.kind };
 		});
 
@@ -130,7 +130,7 @@ export const make = Effect.gen(function* () {
 			}
 		}).pipe(Effect.catchTags(storeOutagesAsDefects));
 
-	const readAttachment = (chatId: string, attachmentId: string, kind: LiveFileKind) =>
+	const readAttachment = (chatId: string, attachmentId: string, kind: RichTextFileKind) =>
 		Effect.gen(function* () {
 			const attachment = yield* chatFiles.readMessageFile({ chatId, fileId: attachmentId });
 			const bytes = yield* readImageBytes(attachment.stream);
@@ -266,7 +266,7 @@ const readImageBytes = <E extends UploadInterrupted | ChatFileNotFound | BlobSto
  * images keep their bytes. Only a deck keeps SVG, rewritten as static artwork.
  */
 function imageKeptBy(
-	kind: LiveFileKind,
+	kind: RichTextFileKind,
 	type: FileImageType,
 	bytes: Uint8Array,
 ): Effect.Effect<ImageToKeep, FileImageNotOfType> {

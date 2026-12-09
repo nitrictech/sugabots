@@ -24,7 +24,6 @@ import {
 	HANDLES,
 	type Handle,
 	movedFrame,
-	movesEdge,
 	NO_SNAP_LINES,
 	resizedFrame,
 	type Shift,
@@ -52,6 +51,7 @@ import { type FollowedNode, followNode, keyOfFollowedNode } from "@/lib/followed
 import { IS_MAC } from "@/lib/platform.ts";
 import { Tip } from "@/ui/tip.tsx";
 import { drawnSlideBody, previewingBox, withoutBoxPreview } from "./deck-stage.ts";
+import { arrowShift, ResizeHandle, trackPointer } from "./frame-controls.tsx";
 
 /*
  * Moving and resizing the boxes of the slide on a deck's stage by hand, as
@@ -101,24 +101,6 @@ const BAND_OUTSIDE_WINDOW_PX = 6;
 
 /** How far the pointer must go for a press on a box's outline to be a drag and not a click. */
 const DRAG_THRESHOLD_WINDOW_PX = 3;
-
-/** How far an arrow key moves a box, or a side of one, and with Shift held. */
-const NUDGE_SLIDE_PX = 1;
-const NUDGE_WITH_SHIFT_SLIDE_PX = 10;
-
-/** A way an arrow key moves a box: back, not at all, or on, by a step across, and by a step down. */
-interface Direction {
-	across: -1 | 0 | 1;
-	down: -1 | 0 | 1;
-}
-
-/** Which way each arrow key moves a box. */
-const ARROWS: Partial<Record<string, Direction>> = {
-	ArrowLeft: { across: -1, down: 0 },
-	ArrowRight: { across: 1, down: 0 },
-	ArrowUp: { across: 0, down: -1 },
-	ArrowDown: { across: 0, down: 1 },
-};
 
 /**
  * What `box` is called on its outline's controls: a noun phrase, as read in
@@ -330,13 +312,12 @@ export function BoxOutlines({
 			if (blocked) announce(BOX_DELETION_BLOCKED_WORDS[blocked]);
 			return;
 		}
-		const direction = ARROWS[event.key];
-		if (!direction) return;
+		const by = arrowShift(event);
+		if (!by) return;
 		event.preventDefault();
 		if (frameWaitsOnSuggestion(box)) return announce(BOX_FRAME_BLOCKED_WORDS);
 		const startFrame = boxAttributesOf(box).frame;
-		const step = event.shiftKey ? NUDGE_WITH_SHIFT_SLIDE_PX : NUDGE_SLIDE_PX;
-		const by: Shift = { dx: direction.across * step, dy: direction.down * step };
+
 		const { frame } = handle
 			? resizedFrame(startFrame, handle, by, NO_SNAP_LINES)
 			: movedFrame(startFrame, by, NO_SNAP_LINES);
@@ -481,7 +462,7 @@ function useBoxDrag(editor: Editor, slide: SlideAt) {
 		event.preventDefault();
 		const { pointerId } = event;
 		control.focus({ preventScroll: true });
-		control.setPointerCapture(pointerId);
+
 		const lines = snapLinesAround(
 			start.frames.filter((_, index) => index !== startPlace.box),
 			layoutOf(slide.node),
@@ -513,26 +494,12 @@ function useBoxDrag(editor: Editor, slide: SlideAt) {
 				previewingBox(editor.state, { pos: place.boxPos, followed }, arranged.frame),
 			);
 		};
-		const move = (moving: globalThis.PointerEvent) => {
-			if (moving.pointerId !== pointerId) return;
-			pointer = { clientX: moving.clientX, clientY: moving.clientY };
-			follow();
-		};
-		const release = (released: globalThis.PointerEvent) => {
-			if (released.pointerId === pointerId) end("write");
-		};
-		const interrupted = (stopped: globalThis.PointerEvent) => {
-			if (stopped.pointerId === pointerId) end("discard");
-		};
 		/** Ends the drag, writing where it has the box to the deck, or discarding it. */
 		const end = (outcome: "write" | "discard") => {
 			if (ended) return;
 			ended = true;
-			window.removeEventListener("pointermove", move);
-			window.removeEventListener("pointerup", release);
-			window.removeEventListener("pointercancel", interrupted);
+			stopTracking();
 			window.removeEventListener("scroll", follow, true);
-			if (control.hasPointerCapture(pointerId)) control.releasePointerCapture(pointerId);
 			setDrag(undefined);
 			if (editor.isDestroyed) return;
 			if (!arranged) {
@@ -547,9 +514,16 @@ function useBoxDrag(editor: Editor, slide: SlideAt) {
 			editor.view.dispatch(withoutBoxPreview(placing ?? editor.state.tr));
 		};
 		// On the window, which outlasts the element pressed: it can go mid-drag, with its box.
-		window.addEventListener("pointermove", move);
-		window.addEventListener("pointerup", release);
-		window.addEventListener("pointercancel", interrupted);
+		const stopTracking = trackPointer(control, pointerId, {
+			move(event) {
+				pointer = event;
+				follow();
+			},
+			release() {
+				end("write");
+			},
+			cancel,
+		});
 		window.addEventListener("scroll", follow, { capture: true, passive: true });
 		setDrag({ followed, cancel });
 	}
@@ -624,42 +598,20 @@ function BoxOutline({
 			{editing &&
 				!fixed &&
 				HANDLES.map((handle) => (
-					<button
+					<ResizeHandle
+						handle={handle}
 						key={handle}
 						type="button"
 						className="box-handle"
 						aria-label={`Resize ${name} from the ${handle.replace("-", " ")}`}
 						aria-describedby={hints.resize}
-						style={handleStyle(handle)}
 						onPointerDown={(event) => onDragStart(event, handle)}
 						onKeyDown={(event) => onKeyDown(event, handle)}
 						{...focusing}
-					>
-						<span aria-hidden />
-					</button>
+					/>
 				))}
 		</div>
 	);
-}
-
-/**
- * Where `handle` sits on its box's outline, as parts of the box's width and
- * height, by the edges it moves, and the pointer over it: along a side, the
- * pointer points across the side, and at a corner, along the diagonal through
- * the corner.
- */
-function handleStyle(handle: Handle): CSSProperties {
-	const across = movesEdge(handle, "left") ? 0 : movesEdge(handle, "right") ? 1 : 0.5;
-	const down = movesEdge(handle, "top") ? 0 : movesEdge(handle, "bottom") ? 1 : 0.5;
-	const cursor =
-		across === 0.5
-			? "ns-resize"
-			: down === 0.5
-				? "ew-resize"
-				: across === down
-					? "nwse-resize"
-					: "nesw-resize";
-	return { left: percent(across), top: percent(down), cursor };
 }
 
 const percent = (fraction: number) => `${fraction * 100}%`;

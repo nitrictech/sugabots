@@ -662,7 +662,7 @@ export function FileEditorStageView({
 	);
 	const [exports, setExports] = useState<LiveFileExports>();
 	if (file && closed) {
-		const noun = file.kind === "slides" ? "deck" : "document";
+		const noun = file.kind === "slides" ? "deck" : file.kind === "board" ? "board" : "document";
 		return (
 			<FileStageView
 				{...controls}

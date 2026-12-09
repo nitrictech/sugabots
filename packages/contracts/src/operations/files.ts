@@ -48,9 +48,9 @@ import {
 	fileImageTypeSchema,
 	fileTitleSchema,
 	fileWriteOutcomeSchema,
-	LIVE_FILE_KINDS,
 	liveEditorQuerySchema,
 	MAX_FILE_CONTENT_CHARACTERS,
+	RICH_TEXT_FILE_KINDS,
 	writtenFileKindSchema,
 } from "../files.ts";
 import { messageSchema, newMessageSchema } from "../messages.ts";
@@ -232,6 +232,7 @@ export const filesContracts = {
 	}),
 	"boards.write": OperationContract.make("boards.write", {
 		...boardWrite,
+		errors: [...boardWrite.errors, FileTooLarge],
 		botLoop: { ...inTurn, tool: "artboard_write", personalBotAsks: true },
 		description: `Add a named artboard or replace one by artboardId and baseRevision. ${ARTBOARD_RULES}`,
 		input: Schema.Struct({
@@ -264,10 +265,11 @@ export const filesContracts = {
 			oldText: fileContentSchema.check(Schema.isMinLength(1)),
 			newText: fileContentSchema,
 		}),
-		errors: [...boardWrite.errors, FileEditTextUnmatched],
+		errors: [...boardWrite.errors, FileTooLarge, FileEditTextUnmatched],
 	}),
 	"boards.arrange": OperationContract.make("boards.arrange", {
 		...boardWrite,
+		errors: [...boardWrite.errors, FileTooLarge],
 		botLoop: { ...inTurn, tool: "board_arrange", personalBotAsks: true },
 		description:
 			"Change artboard names, places and sizes, remove artboards, and set the remaining order back to front.",
@@ -296,7 +298,7 @@ export const filesContracts = {
 		description: "Create a document or slide deck from the project's Files page.",
 		input: Schema.Struct({
 			projectId: uuidSchema,
-			kind: Schema.Literals(LIVE_FILE_KINDS),
+			kind: Schema.Literals(RICH_TEXT_FILE_KINDS),
 		}),
 		output: Schema.Struct({ fileId: uuidSchema }),
 		errors: [ResourceHidden, BotCannotReach, ActionForbidden],
@@ -337,8 +339,8 @@ export const filesContracts = {
 	}),
 	"files.readWritten": OperationContract.make("files.readWritten", {
 		description:
-			"Read the current content and version of a document, slide deck or page from file_list, or a board as JSON. Each entry in artboards gives id (artboardId), name, x, y, width, height and revision (baseRevision for HTML changes). Use artboard_read for its HTML. For a long result, use read_chat_file on the returned file to search or page through the source. Use the original fileId for edits. updatedAt is the file's last update time and does not identify who saved a version or when. A file on a message is read with read_chat_file.",
-		input: Schema.Struct({ fileId }),
+			"Read the current content and version of a document, slide deck or page from file_list, or a board as JSON. Each entry in artboards gives id (artboardId), name, x, y, width, height and revision (baseRevision for HTML changes). Use artboard_read for its HTML. Pass version to read a numbered copy. For a long result, use read_chat_file on the returned file to search or page through the source. Use the original fileId for edits. updatedAt is the file's last update time and does not identify who saved a version or when. A file on a message is read with read_chat_file.",
+		input: Schema.Struct({ fileId, version: Schema.optionalKey(baseVersion) }),
 		output: Schema.Struct({
 			status: Schema.Literal("found"),
 			...fileListing.fields,

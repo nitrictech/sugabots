@@ -1,5 +1,5 @@
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from "@hocuspocus/provider";
-import { type LiveFileKind, MARKDOWN_FILE_KIND } from "@sugabots/contracts";
+import { MARKDOWN_FILE_KIND, type RichTextFileKind } from "@sugabots/contracts";
 import { LIVE_DOCUMENT_CONTENT } from "@sugabots/contracts/live-document";
 import type { Node } from "@tiptap/pm/model";
 import { prosemirrorToYXmlFragment } from "@tiptap/y-tiptap";
@@ -17,7 +17,7 @@ import type { JoinedDocument } from "./live-editor.tsx";
 export function useHeldLiveDocument(
 	fileId: string,
 	content: Node,
-	kind: LiveFileKind = MARKDOWN_FILE_KIND,
+	kind: RichTextFileKind = MARKDOWN_FILE_KIND,
 	readOnly = false,
 ): JoinedDocument | undefined {
 	const [joined, setJoined] = useState<JoinedDocument>();

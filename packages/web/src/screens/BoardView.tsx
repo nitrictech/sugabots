@@ -43,7 +43,27 @@ function fit(view: ReactZoomPanPinchRef, place: ArtboardPlace) {
 	return scale;
 }
 
+export interface BoardPoint {
+	x: number;
+	y: number;
+}
+type ClientPoint = { clientX: number; clientY: number };
+export type PointOnBoard = (pointer: ClientPoint) => BoardPoint;
+function pointOnBoard(view: ReactZoomPanPinchRef, pointer: ClientPoint): BoardPoint {
+	const viewport = view.instance.wrapperComponent;
+	const rect = viewport?.getBoundingClientRect();
+	const { positionX, positionY, scale } = view.instance.state;
+	return {
+		x: (pointer.clientX - (rect?.left ?? 0) - positionX) / scale,
+		y: (pointer.clientY - (rect?.top ?? 0) - positionY) / scale,
+	};
+}
 interface Props {
+	toolbar?: ReactNode;
+	overlay?: ReactNode;
+	renderControls?: (artboard: Artboard, point: PointOnBoard) => ReactNode;
+	onCursor?: (point: BoardPoint | null) => void;
+	onEscape?: () => void;
 	board: Board;
 	/** Drawn at the artboard's own size, inside a view-only surface. */
 	renderArtboard: (artboard: Artboard) => ReactNode;
@@ -57,16 +77,25 @@ const ArtboardContent = memo(function ArtboardContent({
 });
 
 /** Fills a sized container. A single transform keeps each HTML page laid out in board pixels. */
-export function BoardView({ board, renderArtboard }: Props) {
+export function BoardView({
+	board,
+	renderArtboard,
+	toolbar,
+	overlay,
+	renderControls,
+	onCursor,
+	onEscape,
+}: Props) {
 	const [minScale, setMinScale] = useState(MIN_SCALE);
 	const [scale, setScale] = useState(0);
-	if (!board.artboards.length)
+	if (!board.artboards.length && !renderControls)
 		return (
 			<div className="grid h-full place-items-center text-sm text-muted-foreground">
 				No artboards yet.
 			</div>
 		);
 	function fitBoard(view: ReactZoomPanPinchRef) {
+		if (!board.artboards.length) return;
 		const scaleToFit = fit(view, boundsOf(board.artboards));
 		setScale(scaleToFit);
 		setMinScale(Math.min(MIN_SCALE, scaleToFit));
@@ -79,7 +108,7 @@ export function BoardView({ board, renderArtboard }: Props) {
 			limitToBounds={false}
 			wheel={{ wheelDisabled: true }}
 			trackPadPanning={{ disabled: false }}
-			panning={{ excluded: ["button"] }}
+			panning={{ excluded: ["button", "input"] }}
 			doubleClick={{ disabled: true }}
 			onInit={fitBoard}
 			onTransform={(view, state) => {
@@ -94,6 +123,7 @@ export function BoardView({ board, renderArtboard }: Props) {
 					aria-label="Board"
 					className="flex h-full min-h-0 flex-col"
 					onKeyDown={(event) => {
+						if (event.key === "Escape") onEscape?.();
 						if (!(event.ctrlKey || event.metaKey)) return;
 						switch (event.key) {
 							case "+":
@@ -112,7 +142,8 @@ export function BoardView({ board, renderArtboard }: Props) {
 						event.preventDefault();
 					}}
 				>
-					<div className="flex items-center justify-end gap-1 border-b border-border bg-background px-2 py-1">
+					<div className="flex flex-wrap items-center justify-end gap-1 border-b border-border bg-background px-2 py-1">
+						{toolbar}
 						<IconButton
 							label="Zoom out"
 							shape="square"
@@ -136,6 +167,9 @@ export function BoardView({ board, renderArtboard }: Props) {
 							<Maximize />
 						</IconButton>
 					</div>
+					{!board.artboards.length && (
+						<p className="text-center text-muted-foreground">No artboards yet.</p>
+					)}
 					<TransformComponent
 						wrapperStyle={{
 							width: "100%",
@@ -148,8 +182,21 @@ export function BoardView({ board, renderArtboard }: Props) {
 							tabIndex: 0,
 							role: "region",
 							"aria-label": "Board viewport",
+							onPointerLeave: () => onCursor?.(null),
+							onPointerMove: (event) => {
+								if (!onCursor) return;
+								const rect = event.currentTarget.getBoundingClientRect();
+								if (
+									event.clientX < rect.left ||
+									event.clientX >= rect.right ||
+									event.clientY < rect.top ||
+									event.clientY >= rect.bottom
+								)
+									onCursor(null);
+								else onCursor(pointOnBoard(view, event));
+							},
 							onPointerDown: (event) => {
-								if (!(event.target instanceof Element && event.target.closest("button")))
+								if (!(event.target instanceof Element && event.target.closest("button,input")))
 									event.currentTarget.focus({ preventScroll: true });
 							},
 						}}
@@ -166,21 +213,25 @@ export function BoardView({ board, renderArtboard }: Props) {
 									height: artboard.height,
 								}}
 							>
-								<button
-									type="button"
-									className="absolute bottom-full left-0 origin-bottom-left truncate rounded-t bg-background px-1.5 py-1 text-left text-xs text-muted-foreground"
-									style={{
-										transform: "scale(calc(1 / var(--board-scale, 1)))",
-										maxWidth: "calc(100% * var(--board-scale, 1))",
-									}}
-									aria-label={`Zoom to ${artboard.name}`}
-									onDoubleClick={() => fit(view, artboard)}
-									onClick={(event) => {
-										if (event.detail === 0) fit(view, artboard);
-									}}
-								>
-									{artboard.name}
-								</button>
+								{renderControls ? (
+									renderControls(artboard, (pointer) => pointOnBoard(view, pointer))
+								) : (
+									<button
+										type="button"
+										className="absolute bottom-full left-0 origin-bottom-left truncate rounded-t bg-background px-1.5 py-1 text-left text-xs text-muted-foreground"
+										style={{
+											transform: "scale(calc(1 / var(--board-scale, 1)))",
+											maxWidth: "calc(100% * var(--board-scale, 1))",
+										}}
+										aria-label={`Zoom to ${artboard.name}`}
+										onDoubleClick={() => fit(view, artboard)}
+										onClick={(event) => {
+											if (event.detail === 0) fit(view, artboard);
+										}}
+									>
+										{artboard.name}
+									</button>
+								)}
 								<Virtualize
 									{...artboard}
 									margin={160}
@@ -192,6 +243,7 @@ export function BoardView({ board, renderArtboard }: Props) {
 								</Virtualize>
 							</div>
 						))}
+						{overlay}
 					</TransformComponent>
 				</section>
 			)}

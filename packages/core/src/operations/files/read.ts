@@ -63,6 +63,7 @@ export const readWritten = defineOperation(
 						return {
 							status: "found" as const,
 							...listing(written),
+							version: written.shownVersion.number,
 							revision: written.revision,
 							content: written.content,
 						};

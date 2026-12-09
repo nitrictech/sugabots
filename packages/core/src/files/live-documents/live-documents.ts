@@ -12,11 +12,14 @@ import {
 	type BotEyes,
 	type BotShape,
 	isEditedLive,
+	isRichTextFile,
 	type LiveEditorBuiltFor,
 	type LiveFileKind,
 	MAX_FILE_CONTENT_CHARACTERS,
 	MAX_LIVE_DOCUMENT_BYTES,
+	type RichTextFileKind,
 } from "@sugabots/contracts";
+import { type Artboard, type Board, boardFromText, textOfBoard } from "@sugabots/contracts/boards";
 import { FileTooLarge } from "@sugabots/contracts/errors/chats";
 import {
 	DeckHtmlRefused,
@@ -28,15 +31,22 @@ import {
 } from "@sugabots/contracts/errors/files";
 import { type ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import {
+	BOARD_CHANGE_REFUSED,
+	boardFromLive,
+	liveBoardChangeRefusal,
+	seedLiveBoard,
+	writeBoardToLive,
+} from "@sugabots/contracts/live-board";
+import {
 	type EditRequest,
 	editRequestIn,
 	encodeFileNameChanged,
 	LIVE_DOCUMENT_CONTENT,
 	LIVE_DOCUMENT_EDIT_REQUESTS,
 	LIVE_DOCUMENT_PARTICIPANT,
-	LIVE_DOCUMENT_SCHEMA,
 	LIVE_FILE_SIZE_LIMIT_REACHED,
 	type LiveDocumentParticipant,
+	liveEditorSchemaNumber,
 	suggestionId,
 	suggestionsAsAttributes,
 	suggestionsFromAttributes,
@@ -103,7 +113,7 @@ import { changedTo, type Refused } from "./suggestions.ts";
  * the same copy.
  *
  * What the copy holds, and how it is read and written as text, is the
- * file's kind's: a document's markdown, or a deck's HTML. Every method reads
+ * file's kind's: markdown, deck HTML or board JSON. Every method reads
  * the kind from the file's row, which the editor's kind comes from too:
  * content written as another kind would be deleted by every editor, whose
  * schema can't hold it.
@@ -114,6 +124,18 @@ import { changedTo, type Refused } from "./suggestions.ts";
  * the live document's text as the change left it (see `files.ts`).
  */
 export interface Interface {
+	/** Reads an opened board for an artboard read. */
+	readonly boardForBots: <P, F>(reach: ReachesFile<P, F>) => Effect.Effect<Board | undefined>;
+	/** Called under the file row lock. Commits the live change with the next version and receipt. */
+	readonly changeBoard: <P, F, E>(
+		canChange: CanChangeFile<P, F>,
+		change: (board: Board) => Effect.Effect<{ board: Board; artboard?: Artboard }, E>,
+	) => Effect.Effect<
+		{ text: string; artboard?: Artboard } | undefined,
+		E | FileTooLarge,
+		Transaction
+	>;
+
 	/** Publishes the new name to connected editors once the file write commits. */
 	readonly notifyNameChanged: (fileId: string, title: string) => Effect.Effect<void>;
 	readonly showEditRequest: <P, F>(
@@ -144,8 +166,8 @@ export interface Interface {
 		ActionForbidden | ResourceHidden | LiveEditorRefused | DeckHtmlUnreadable | FileTooLarge
 	>;
 	/**
-	 * The file's live document as a bot reads it: as its text, a document's
-	 * markdown or a deck's HTML, without the suggestions pending in it.
+	 * The live document as a bot reads it: board JSON, or a document's markdown
+	 * or a deck's HTML without pending suggestions.
 	 * `undefined` if it has none. Fails with `LiveDocumentUnreadable` for a
 	 * live deck holding what no deck can, which can't be written as a deck's
 	 * HTML.
@@ -157,7 +179,7 @@ export interface Interface {
 	 * The file's live document as members see it until somebody accepts a
 	 * suggestion pending in it, as a file it is saved as draws it; or, when
 	 * nobody has opened it, the document its last version opens as. Fails
-	 * with `ResourceHidden` for a file of a kind members don't edit live, with
+	 * with `ResourceHidden` for a file without a rich-text editor, with
 	 * `LiveDocumentUnreadable` for a document that cannot be read whole, and
 	 * with `DeckHtmlUnreadable` for a last version whose HTML can't be read
 	 * whole.
@@ -307,12 +329,12 @@ export const make = Effect.gen(function* () {
 				const copy = yield* snapshotForWrite(id);
 				if (!copy) return;
 				if (document) applyUpdate(copy, encodeStateAsUpdate(document));
-				if (yield* removeDeletedRequests(id, copy)) {
+				if (isRichTextFile(row) && (yield* removeDeletedRequests(id, copy))) {
 					yield* publish(id, copy);
 				} else {
 					yield* save(id, encodeStateAsUpdate(copy));
 				}
-				if (row.titleFollowsContent && isEditedLive(row)) {
+				if (row.titleFollowsContent && isRichTextFile(row)) {
 					const reading = read(copy, row.kind);
 					if (reading.outcome === "whole") {
 						const title = fileNameFromHeading(withoutSuggestions(reading.content));
@@ -394,6 +416,7 @@ export const make = Effect.gen(function* () {
 						const { connection, document, payload, type } = sync;
 						if (connection.readOnly || (type !== SYNC_STEP_2 && type !== SYNC_UPDATE)) return;
 						if (
+							sync.context.kind !== "board" &&
 							type === SYNC_STEP_2 &&
 							payload.byteLength <= MAX_LIVE_DOCUMENT_BYTES &&
 							snapshotContainsUpdate(ySnapshot(document), payload)
@@ -459,8 +482,8 @@ export const make = Effect.gen(function* () {
 			return row;
 		});
 
-	/** The file's last version, as the live document it opens as. */
-	const lastVersionOpened = ({ id, kind }: LiveFile) =>
+	/** The text stored in the current numbered version. */
+	const lastVersionText = (id: string) =>
 		Effect.gen(function* () {
 			const [version] = yield* query((db) =>
 				db
@@ -470,8 +493,11 @@ export const make = Effect.gen(function* () {
 					.where(and(eq(fileVersion.fileId, id), eq(fileVersion.number, file.currentVersion))),
 			);
 			if (!version) return yield* Effect.die(new Error(`File ${id} has no current version`));
-			return yield* opened(kind, yield* versionContent(blobs, id, version.id));
+			return yield* versionContent(blobs, id, version.id);
 		});
+
+	const lastVersionOpened = ({ id, kind }: LiveFile) =>
+		lastVersionText(id).pipe(Effect.flatMap((text) => opened(kind, text)));
 
 	/** How members in the document see the bot making a change, and which edit requests its turn answers. */
 	const authorOf = (principal: Principal, fileId: string) =>
@@ -515,6 +541,7 @@ export const make = Effect.gen(function* () {
 				transaction(
 					Effect.gen(function* () {
 						const found = yield* lockLiveFile(edit.reach.file.value);
+						if (!isRichTextFile(found)) return yield* new ResourceHidden({ resource: "file" });
 						let document = yield* snapshotForWrite(found.id);
 						if (!document) {
 							document = new Doc();
@@ -556,7 +583,8 @@ export const make = Effect.gen(function* () {
 									)
 								: [];
 						for (const { fileId, messageId } of requests) {
-							if (!(yield* lockFile(fileId)).length) continue;
+							const [row] = yield* lockFile(fileId);
+							if (!row || !isRichTextFile(row)) continue;
 							const document = yield* snapshotForWrite(fileId);
 							if (!document || !markAnswered(document, [messageId])) continue;
 							if (yield* publishRequestStatus(fileId, document)) continue;
@@ -577,15 +605,21 @@ export const make = Effect.gen(function* () {
 						Effect.gen(function* () {
 							const row = yield* lockLiveFile(reach.file.value);
 							// An incompatible editor would delete content outside its schema during sync.
-							if (builtFor?.schema !== LIVE_DOCUMENT_SCHEMA || builtFor.kind !== row.kind)
+							if (
+								builtFor?.schema !== liveEditorSchemaNumber(row.kind) ||
+								builtFor.kind !== row.kind
+							)
 								return yield* new LiveEditorRefused();
 							const copy = yield* snapshotForWrite(row.id);
 							if (copy) {
-								if (yield* removeDeletedRequests(row.id, copy)) yield* publish(row.id, copy);
+								if (isRichTextFile(row) && (yield* removeDeletedRequests(row.id, copy)))
+									yield* publish(row.id, copy);
 								return row;
 							}
 							const seed = new Doc();
-							prosemirrorToYXmlFragment(yield* lastVersionOpened(row), fragmentOf(seed));
+							const text = yield* lastVersionText(row.id);
+							if (row.kind === "board") seedLiveBoard(seed, boardFromText(text));
+							else prosemirrorToYXmlFragment(yield* opened(row.kind, text), fragmentOf(seed));
 							yield* save(row.id, encodeStateAsUpdate(seed));
 							return row;
 						}),
@@ -630,6 +664,7 @@ export const make = Effect.gen(function* () {
 					if (!found) return undefined;
 					const document = yield* snapshot(found.id);
 					if (!document) return undefined;
+					if (found.kind === "board") return textOfBoard(boardFromLive(document));
 					const live = read(document, found.kind);
 					if (live.outcome === "notADeck") {
 						return yield* new LiveDocumentUnreadable({ reason: "notADeck" });
@@ -643,7 +678,8 @@ export const make = Effect.gen(function* () {
 				"documentAsShown",
 				Effect.gen(function* () {
 					const found = yield* liveFile(reach.file.value);
-					if (!found) return yield* new ResourceHidden({ resource: "file" });
+					if (!found || !isRichTextFile(found))
+						return yield* new ResourceHidden({ resource: "file" });
 					const document = yield* snapshot(found.id);
 					if (!document) return yield* lastVersionOpened(found);
 					const live = read(document, found.kind);
@@ -656,12 +692,38 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
+		boardForBots: (reach) =>
+			operation(
+				"boardForBots",
+				Effect.gen(function* () {
+					const row = yield* liveFile(reach.file.value);
+					if (row?.kind !== "board") return undefined;
+					const copy = yield* snapshot(row.id);
+					return copy && boardFromLive(copy);
+				}),
+			),
+		changeBoard: (canChange, change) =>
+			operation(
+				"changeBoard",
+				Effect.gen(function* () {
+					const id = canChange.reach.file.value;
+					const copy = yield* snapshotForWrite(id);
+					const before = copy ? boardFromLive(copy) : boardFromText(yield* lastVersionText(id));
+					const changed = yield* change(before);
+					const text = textOfBoard(changed.board);
+					if (text === textOfBoard(before)) return undefined;
+					if (!copy) return { ...changed, text };
+					writeBoardToLive(copy, changed.board);
+					yield* publish(id, copy);
+					return { ...changed, text: textOfBoard(boardFromLive(copy)) };
+				}),
+			),
 		rewrite: (canChange, approved, change, renaming) =>
 			operation(
 				"rewrite",
 				Effect.gen(function* () {
 					const [found] = yield* lockFile(canChange.reach.file.value);
-					if (!found || !isEditedLive(found)) return undefined;
+					if (!found || !isRichTextFile(found)) return undefined;
 					const document = yield* snapshotForWrite(found.id);
 					if (!document) return undefined;
 					const author = yield* authorOf(approved.principal.value, found.id);
@@ -785,7 +847,7 @@ interface JoinContext {
 
 interface LiveFile {
 	readonly id: string;
-	readonly kind: LiveFileKind;
+	readonly kind: RichTextFileKind;
 }
 
 /**
@@ -793,7 +855,7 @@ interface LiveFile {
  * `liveDocumentFromText`): fails with `DeckHtmlUnreadable` for a deck's HTML
  * that can't be read whole.
  */
-const opened = (kind: LiveFileKind, text: string): Effect.Effect<Node, DeckHtmlUnreadable> =>
+const opened = (kind: RichTextFileKind, text: string): Effect.Effect<Node, DeckHtmlUnreadable> =>
 	Effect.suspend(() => {
 		try {
 			return Effect.succeed(liveDocumentFromText(kind, text, readHtml));
@@ -811,7 +873,7 @@ const opened = (kind: LiveFileKind, text: string): Effect.Effect<Node, DeckHtmlU
  */
 function rewriteIn(
 	document: Doc,
-	kind: LiveFileKind,
+	kind: RichTextFileKind,
 	author: Author,
 	unique: string,
 	live: Node,
@@ -895,10 +957,12 @@ function applyMemberUpdate({
 	context,
 	payload,
 }: beforeSyncPayload<JoinContext>) {
-	if (!memberUpdateFits(document, context.kind, payload)) {
+	if (connection.readOnly) return;
+	const refusal = memberUpdateRefusal(document, context.kind, payload);
+	if (refusal) {
 		// Queued edits from this editor can depend on the rejected update. It rejoins with a fresh document.
 		connection.readOnly = true;
-		connection.sendStateless(LIVE_FILE_SIZE_LIMIT_REACHED);
+		connection.sendStateless(refusal);
 		return;
 	}
 	// Hocuspocus awaits beforeSync. Apply the checked update before another editor can check
@@ -906,12 +970,28 @@ function applyMemberUpdate({
 	applyUpdate(document, payload, { source: "connection", connection });
 }
 
-function memberUpdateFits(document: Doc, kind: LiveFileKind, update: Uint8Array): boolean {
+function memberUpdateRefusal(
+	document: Doc,
+	kind: LiveFileKind,
+	update: Uint8Array,
+): string | undefined {
 	const state = encodeStateAsUpdate(document);
 	const byteLimit = Math.max(MAX_LIVE_DOCUMENT_BYTES, state.byteLength);
-	if (update.byteLength > byteLimit) return false;
+	if (update.byteLength > byteLimit) return LIVE_FILE_SIZE_LIMIT_REACHED;
 	const copy = new Doc();
 	applyUpdate(copy, state);
+	if (kind === "board") {
+		try {
+			applyUpdate(copy, update);
+			if (encodeStateAsUpdate(copy).byteLength > byteLimit) return LIVE_FILE_SIZE_LIMIT_REACHED;
+			if (copy.store.pendingStructs || copy.store.pendingDs) return BOARD_CHANGE_REFUSED;
+			return liveBoardChangeRefusal(boardFromLive(document), boardFromLive(copy))
+				? BOARD_CHANGE_REFUSED
+				: undefined;
+		} catch {
+			return BOARD_CHANGE_REFUSED;
+		}
+	}
 	const content = fragmentOf(copy);
 	let changesContent = false;
 	content.observeDeep(() => {
@@ -920,26 +1000,26 @@ function memberUpdateFits(document: Doc, kind: LiveFileKind, update: Uint8Array)
 	applyUpdate(copy, update);
 	// Reading through the editor schema drops unknown nodes from the copy.
 	// Measure everything that would be stored, including suggestions and the edit request map, first.
-	if (encodeStateAsUpdate(copy).byteLength > byteLimit) return false;
-	if (!changesContent) return true;
+	if (encodeStateAsUpdate(copy).byteLength > byteLimit) return LIVE_FILE_SIZE_LIMIT_REACHED;
+	if (!changesContent) return undefined;
 	const after = acceptedTextInCopy(content, kind);
-	if (after === undefined) return true;
-	return (
-		charactersOverEditLimit(after, () => {
-			const before = new Doc();
-			applyUpdate(before, state);
-			return acceptedTextInCopy(fragmentOf(before), kind);
-		}) === 0
-	);
+	if (after === undefined) return undefined;
+	return charactersOverEditLimit(after, () => {
+		const before = new Doc();
+		applyUpdate(before, state);
+		return acceptedTextInCopy(fragmentOf(before), kind);
+	}) > 0
+		? LIVE_FILE_SIZE_LIMIT_REACHED
+		: undefined;
 }
 
-function acceptedTextInCopy(content: XmlFragment, kind: LiveFileKind): string | undefined {
+function acceptedTextInCopy(content: XmlFragment, kind: RichTextFileKind): string | undefined {
 	const node = readContentInCopy(content, kind);
 	if (kind === "slides" && !fitsSchema(node)) return undefined;
 	return textWithoutSuggestions(node);
 }
 
-const readContentInCopy = (content: XmlFragment, kind: LiveFileKind) =>
+const readContentInCopy = (content: XmlFragment, kind: RichTextFileKind) =>
 	suggestionsFromAttributes(yXmlFragmentToProseMirrorRootNode(content, liveDocumentSchema(kind)));
 
 /**
@@ -969,7 +1049,7 @@ type LiveContent =
  * another kind. So it is read from a copy, which is thrown away, and the
  * document itself keeps everything.
  */
-function read(document: Doc, kind: LiveFileKind): LiveContent {
+function read(document: Doc, kind: RichTextFileKind): LiveContent {
 	const copy = new Doc();
 	applyUpdate(copy, encodeStateAsUpdate(document));
 	const shared = copy.getXmlFragment(LIVE_DOCUMENT_CONTENT);

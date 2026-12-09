@@ -6,11 +6,13 @@ import {
 	DEFAULT_ARTBOARD_SIZE,
 	EMPTY_BOARD,
 } from "@sugabots/contracts/boards";
+import { moveLiveArtboard, seedLiveBoard } from "@sugabots/contracts/live-board";
 import type { InputOf } from "@sugabots/contracts/operations";
 import { eq } from "drizzle-orm";
 import { Effect, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { Doc, encodeStateAsUpdate } from "yjs";
 import { PageAuthentication } from "../../authentication/page.ts";
 import {
 	seedBot,
@@ -22,7 +24,7 @@ import {
 } from "../../authentication/seed.test-support.ts";
 import { TurnAuthentication } from "../../authentication/turn.ts";
 import { BlobStore } from "../../blob-store/blob-store.ts";
-import { project, toolCall } from "../../database/schema.ts";
+import { fileLiveState, project, toolCall } from "../../database/schema.ts";
 import { closeDatabase, onDatabase, runOnPostgres } from "../../database/testing.ts";
 import type { Operations } from "../../operations/registry.ts";
 import { operationsForTests, servedOperations } from "../../operations/testing.ts";
@@ -160,6 +162,40 @@ describe.skipIf(!process.env.DATABASE_URL)("board versions", () => {
 		await expect(serve(address, "files.servePage", { fileId })).rejects.toMatchObject({
 			_tag: "ResourceHidden",
 		});
+	});
+	it("reads an artboard from its persisted live arrangement or a named file version", async () => {
+		await add("Home", "<h1>Home</h1>");
+		const { artboards } = await current();
+		const [home] = artboards;
+		if (!home) throw new Error("Missing artboard");
+		const document = new Doc();
+		seedLiveBoard(document, { artboards });
+		moveLiveArtboard(document, home.id, { x: 160 });
+		await onDatabase((db) =>
+			db
+				.insert(fileLiveState)
+				.values({ fileId, state: Buffer.from(encodeStateAsUpdate(document)) }),
+		);
+		const input = { fileId, artboardId: home.id };
+		const numbered = await runOnPostgres(
+			operations["files.readWritten"](principal, { fileId, version: 1 }, { kind: "request" }),
+		);
+		expect(numbered.version).toBe(1);
+		expect(boardFromText(numbered.content)).toEqual(EMPTY_BOARD);
+		expect(await call("boards.read", input)).toMatchObject({ x: 160, html: "<h1>Home</h1>" });
+		expect(await call("boards.read", { ...input, version: 2 })).toMatchObject({
+			x: home.x,
+			html: "<h1>Home</h1>",
+		});
+		await expect(
+			runOnPostgres(
+				operations["files.readWritten"](
+					principal,
+					{ fileId, version: 2 ** 31 },
+					{ kind: "request" },
+				),
+			),
+		).rejects.toMatchObject({ _tag: "ResourceHidden" });
 	});
 	it("places artboards beside one another and replays an add once", async () => {
 		expect(await current()).toMatchObject({

@@ -24,7 +24,7 @@ export function Notice({ children }: { children: ReactNode }) {
  * or the API refused this editor as built for another, and how to get one
  * that can.
  */
-export function OutOfDateNotice({ noun }: { noun: EditedNoun }) {
+export function OutOfDateNotice({ noun }: { noun: EditedNoun | "board" }) {
 	return (
 		<Notice>
 			<span className="min-w-0 flex-1">

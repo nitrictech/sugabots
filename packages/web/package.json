@@ -67,6 +67,7 @@
 		"unist-util-visit": "^5.2.0",
 		"unist-util-visit-parents": "6.1.0",
 		"uuid": "^14.0.3",
+		"y-protocols": "1.0.7",
 		"yjs": "^13.6.33"
 	},
 	"devDependencies": {

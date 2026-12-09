@@ -2,10 +2,10 @@ import { once } from "node:events";
 import { HocuspocusProvider } from "@hocuspocus/provider";
 import {
 	type ChatDetails,
-	type LiveFileKind,
 	MAX_FILE_CONTENT_CHARACTERS,
 	MESSAGE_MAX_LENGTH,
 	type Message,
+	type RichTextFileKind,
 	type StreamEvent,
 	streamEvent,
 	type WrittenFile,
@@ -13,6 +13,7 @@ import {
 import { fileImageAddress, fileImageIds, NotFound } from "@sugabots/contracts/http";
 import {
 	LIVE_DOCUMENT_CONTENT,
+	LIVE_DOCUMENT_PARTICIPANT,
 	SUGGESTED_DELETION,
 	SUGGESTED_INSERTION,
 	suggestionId,
@@ -41,7 +42,7 @@ import {
 import type { Editor } from "@tiptap/core";
 import { Packer, Paragraph, Document as WordDocument } from "docx";
 import { Effect } from "effect";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import {
 	afterAll,
 	afterEach,
@@ -794,7 +795,7 @@ describe("the live document stage", () => {
 			chatId?: string | null;
 			lastEditChatId?: string;
 			besideChat?: ChatDetails["chat"];
-			kind?: LiveFileKind;
+			kind?: RichTextFileKind;
 			history?: RouterHistory;
 			queries?: QueryClient;
 		} = {},
@@ -1876,6 +1877,76 @@ describe("the live document stage", () => {
 		await waitFor(() => expect(screen.queryByRole("status", atWork)).toBeNull());
 	});
 
+	it("joins the current board and reads a historical version from its saved content", async () => {
+		const board = {
+			...file,
+			id: "0199a3a0-0000-7000-8000-0000000000b0",
+			kind: "board" as const,
+			content: '{"artboards":[]}',
+		};
+		vi.spyOn(client.api.files, "listInProject").mockReturnValue(Effect.succeed([board]));
+		const older = { ...board.shownVersion, number: 1 };
+		vi.spyOn(client.api.files, "versions").mockReturnValue(
+			Effect.succeed([board.shownVersion, older]),
+		);
+		vi.spyOn(client.api.files, "get").mockReturnValue(Effect.succeed(board));
+		vi.spyOn(client.api.files, "getVersion").mockReturnValue(
+			Effect.succeed({ ...board, shownVersion: older }),
+		);
+		function BoardStage() {
+			const [version, setVersion] = useState<number>();
+			return (
+				<FileStage
+					owner={{ bot: growthDesk }}
+					fileId={board.id}
+					version={version}
+					onVersionChange={setVersion}
+					onClose={() => {}}
+				/>
+			);
+		}
+		render(
+			<TooltipProvider>
+				<InRoute>
+					<SessionContext
+						value={{ member: storyMember, error: undefined, refresh: async () => {} }}
+					>
+						<BoardStage />
+					</SessionContext>
+				</InRoute>
+			</TooltipProvider>,
+		);
+		const peer = renderHook(() =>
+			useJoinedDocument({ id: board.id, kind: "board" }, SAM.id, ignore),
+		);
+		const selection = await screen.findByRole("button", { name: "Festival program" });
+		fireEvent.click(selection);
+		const viewport = screen.getByLabelText("Board viewport");
+		// The test DOM lays nothing out, and a pointer outside the viewport clears the cursor.
+		vi.spyOn(viewport, "getBoundingClientRect").mockReturnValue(
+			DOMRect.fromRect({ width: 800, height: 600 }),
+		);
+		fireEvent.pointerMove(viewport, { clientX: 30, clientY: 40 });
+		await waitFor(() =>
+			expect([
+				...(peer.result.current?.provider.awareness?.getStates().values() ?? []),
+			]).toContainEqual(
+				expect.objectContaining({
+					[LIVE_DOCUMENT_PARTICIPANT]: expect.objectContaining({
+						name: storyMember.name,
+						email: storyMember.email,
+					}),
+					boardCursor: { x: expect.any(Number), y: expect.any(Number) },
+					selectedArtboards: ["0199a3a0-0000-7000-8000-000000000001"],
+				}),
+			),
+		);
+		fireEvent.click(screen.getByRole("button", { name: "Version history" }));
+		fireEvent.click(await screen.findByRole("menuitem", { name: /Version 1/ }));
+		expect(await screen.findByText("No artboards yet.")).toBeDefined();
+		await waitFor(() => expect(peer.result.current?.provider.awareness?.getStates().size).toBe(1));
+	});
+
 	it("keeps the open editor through a failed refresh and closes it when access is lost", async () => {
 		const current = { ...file, id: "0199a3a0-0000-7000-8000-0000000000b6" };
 		const get = vi.spyOn(client.api.files, "get").mockReturnValue(Effect.succeed(current));
@@ -1921,7 +1992,7 @@ describe("the live document stage", () => {
 			suggestionId(unique, { kind: "bot", botId: PLANNER_ID, name: "Planner" });
 
 		/** Opens the stage on `fileId` with its chat over the editor, as a phone shows it, and answers the chat. */
-		async function openChat(fileId: string, kind: LiveFileKind = "markdown") {
+		async function openChat(fileId: string, kind: RichTextFileKind = "markdown") {
 			vi.spyOn(client.api.events, "reportTyping").mockReturnValue(Effect.void);
 			openStage(fileId, { kind });
 			fireEvent.click(await screen.findByRole("button", { name: "Chat" }));

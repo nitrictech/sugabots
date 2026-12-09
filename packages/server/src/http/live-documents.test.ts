@@ -6,6 +6,15 @@ import {
 	type LiveEditorBuiltFor,
 	liveEditorQuerySchema,
 } from "@sugabots/contracts";
+import { textOfBoard } from "@sugabots/contracts/boards";
+import {
+	BOARD_CHANGE_REFUSED,
+	boardFromLive,
+	LIVE_BOARD_ARTBOARDS,
+	LIVE_BOARD_SCHEMA,
+	moveLiveArtboard,
+	writeBoardToLive,
+} from "@sugabots/contracts/live-board";
 import { LIVE_DOCUMENT_SCHEMA } from "@sugabots/contracts/live-document";
 import type { InputOf } from "@sugabots/contracts/operations";
 import {
@@ -31,7 +40,14 @@ import { unimplemented } from "@sugabots/core/testing";
 import { Context, Effect, Exit, Layer, Schema, Scope } from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { Doc, type XmlElement, XmlText } from "yjs";
+import {
+	Doc,
+	encodeStateAsUpdate,
+	encodeStateVector,
+	type Map as SharedMap,
+	type XmlElement,
+	XmlText,
+} from "yjs";
 import { createTestApp, identifiedBy, testRoutes, WEB_ORIGIN } from "./app.test-support.ts";
 import { websocketOptions } from "./serve.ts";
 
@@ -63,7 +79,8 @@ describe.skipIf(!process.env.DATABASE_URL)("a file's live document over its WebS
 		const planner = await seedBot(workspace, { createdById: kim });
 		const project = await seedProject(workspace, { leadBotId: planner.id, members: [kim, lee] });
 		const chat = await seedProjectChat(workspace, project, kim);
-		for (const member of [kim, lee, ola]) tokens.set(member, (await seedSession(member)).token);
+		for (const member of [admin, kim, lee, ola])
+			tokens.set(member, (await seedSession(member)).token);
 		return { admin, kim, lee, ola, planner, project, chat, page: await seedPage(chat) };
 	};
 
@@ -236,6 +253,99 @@ describe.skipIf(!process.env.DATABASE_URL)("a file's live document over its WebS
 		);
 	};
 
+	it.each([
+		"added artboard",
+		"revision",
+		"invalid size",
+		"unexpected root",
+		"missing dependency",
+	] as const)(
+		"shares board arrangements and switches the socket to read-only after %s",
+		async (invalid) => {
+			const artboard = {
+				id: crypto.randomUUID(),
+				name: "Home",
+				x: 0,
+				y: 0,
+				width: 400,
+				height: 300,
+				revision: "a".repeat(64),
+			};
+			const board = { artboards: [artboard] };
+			const { id } = await runOnPostgres(
+				Files.seedWrittenFile(
+					{ botId: world.planner.id, chatId: world.chat },
+					{ kind: "board", title: "Designs", content: textOfBoard(board) },
+				),
+			);
+			const builtFor = { kind: "board", schema: LIVE_BOARD_SCHEMA } as const;
+			const kim = await joinAs(world.kim, id, "Kim", builtFor);
+			const admin = await joinAs(world.admin, id, "Admin", builtFor);
+			try {
+				expect(boardFromLive(kim.document)).toEqual(board);
+				moveLiveArtboard(kim.document, artboard.id, { x: 90 });
+				await until(() => boardFromLive(admin.document).artboards[0]?.x === 90);
+				moveLiveArtboard(admin.document, artboard.id, { y: 40 });
+				await until(() => boardFromLive(kim.document).artboards[0]?.y === 40);
+				const notice = new Promise<string>((resolve) =>
+					kim.provider.on("stateless", ({ payload }: { payload: string }) => resolve(payload)),
+				);
+				switch (invalid) {
+					case "revision":
+						kim.document
+							.getMap<SharedMap<string>>(LIVE_BOARD_ARTBOARDS)
+							.get(artboard.id)
+							?.set("revision", "b".repeat(64));
+						break;
+					case "added artboard":
+						writeBoardToLive(kim.document, {
+							artboards: [
+								{ ...artboard, x: 90, y: 40 },
+								{ ...artboard, id: crypto.randomUUID() },
+							],
+						});
+						break;
+					case "invalid size":
+						moveLiveArtboard(kim.document, artboard.id, { width: 0 });
+						break;
+					case "missing dependency": {
+						const offline = new Doc();
+						offline.getMap("artboards").set("pending", 1);
+						const previous = encodeStateVector(offline);
+						offline.getMap("artboards").delete("pending");
+						kim.provider.documentUpdateHandler(encodeStateAsUpdate(offline, previous), null);
+						break;
+					}
+					case "unexpected root":
+						kim.document.getMap("other").set("x", 1);
+						break;
+				}
+				expect(await notice).toBe(BOARD_CHANGE_REFUSED);
+				moveLiveArtboard(kim.document, artboard.id, { y: 88 });
+				// A presence round trip on the same socket follows the refused member's later edit.
+				kim.provider.setAwarenessField("finished", true);
+				await until(() =>
+					[...(admin.provider.awareness?.getStates().values() ?? [])].some(
+						(state) => state.finished,
+					),
+				);
+				expect(boardFromLive(admin.document)).toEqual({
+					artboards: [{ ...artboard, x: 90, y: 40 }],
+				});
+			} finally {
+				kim.leave();
+				admin.leave();
+			}
+			const reopened = await joinAs(world.kim, id, "Kim", builtFor);
+			try {
+				expect(boardFromLive(reopened.document)).toEqual({
+					artboards: [{ ...artboard, x: 90, y: 40 }],
+				});
+			} finally {
+				reopened.leave();
+			}
+		},
+	);
 	it("syncs two members' editors with each other and with a bot's change to the same file", async () => {
 		const fileId = await markdownFile("# Launch plan\n\nShip on Friday.");
 		const kim = await joinAs(world.kim, fileId, "Kim");

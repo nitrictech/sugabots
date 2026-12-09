@@ -4,12 +4,13 @@ import {
 	type FileAuthor,
 	type FileWriteOutcome,
 	isEditedLive,
+	isRichTextFile,
 	type ListedFile,
 	type ListedFileVersion,
 	type ListedMessageFile,
 	type ListedWrittenFile,
-	type LiveFileKind,
 	MAX_FILE_CONTENT_CHARACTERS,
+	type RichTextFileKind,
 	UNTITLED_FILE_NAMES,
 	type WrittenFile,
 	type WrittenFileKind,
@@ -123,7 +124,7 @@ export interface Interface {
 	readonly createInProject: <P, J>(
 		reach: ReachesProject<P, J>,
 		member: IsMember<P>,
-		kind: LiveFileKind,
+		kind: RichTextFileKind,
 	) => Effect.Effect<{ fileId: string }, ActionForbidden>;
 	readonly rename: <P, F>(
 		edit: CanEditFile<P, F>,
@@ -248,7 +249,7 @@ export const make = Effect.gen(function* () {
 			if (
 				shown.chatId !== null ||
 				viewer._tag !== "MemberSession" ||
-				!isEditedLive(shown) ||
+				!isRichTextFile(shown) ||
 				shown.shownVersion.number !== shown.version
 			)
 				return shown;
@@ -295,7 +296,7 @@ export const make = Effect.gen(function* () {
 				let text: string;
 				let pictureNote: string | undefined;
 				let keepVersionImages: Effect.Effect<void, E> = Effect.void;
-				const liveKind = isEditedLive(row) ? row.kind : undefined;
+				const liveKind = isRichTextFile(row) ? row.kind : undefined;
 				const rewritten = liveKind
 					? yield* live.rewrite(canChange, approved, prepare, renaming)
 					: undefined;
@@ -440,14 +441,21 @@ export const make = Effect.gen(function* () {
 		listWritten: (reach, _approved) =>
 			operation("listWritten", listedWrittenFilesWhere(eq(file.projectId, reach.project.id))),
 
-		readWritten: (reach, _approved) =>
+		readWritten: (reach, approved) =>
 			operation(
 				"readWritten",
 				Effect.gen(function* () {
 					const found = yield* writtenFileIn(reach);
-					const version = yield* versionRow(found.file.id, found.file.currentVersion);
+					const requestedVersion = approved.input.version;
+					const version = yield* versionRow(
+						found.file.id,
+						requestedVersion ?? found.file.currentVersion,
+					);
 					if (!version) return yield* new ResourceHidden({ resource: "file" });
-					const liveText = isEditedLive(found.file) ? yield* live.textForBots(reach) : undefined;
+					const liveText =
+						requestedVersion === undefined && isEditedLive(found.file)
+							? yield* live.textForBots(reach)
+							: undefined;
 					const content = liveText ?? (yield* versionContent(blobs, found.file.id, version.id));
 					return {
 						...toWrittenFile(found, version, version.author, content),
@@ -885,7 +893,7 @@ interface LiveChange<E> {
 }
 
 /** What a bot is told when its change waits in a live document as a suggestion. */
-const SUGGESTED_NOTES: Record<LiveFileKind, string> = {
+const SUGGESTED_NOTES: Record<RichTextFileKind, string> = {
 	markdown:
 		"This change answers an edit request, so all of it waits in the file as one suggestion, which takes effect once a member accepts it and is dropped if they undo it; until then file_read gives the file as it was. Say that you suggested it; don't make the change again.",
 	slides:
@@ -897,7 +905,7 @@ const SUGGESTED_NOTES: Record<LiveFileKind, string> = {
  * document, or a deck, whose HTML is kept in one form whether it is live or
  * not, and keeps only some of what CSS says.
  */
-const UNCHANGED_NOTES: Record<LiveFileKind, string> = {
+const UNCHANGED_NOTES: Record<RichTextFileKind, string> = {
 	markdown:
 		"That leaves the file reading as it does already, so nothing was changed and no version was written.",
 	slides: `Nothing that changes is something a deck keeps, so the deck is as it was and no version was written. Of CSS a deck keeps only ${DECK_STYLES}. Say so if it matters, rather than writing it again.`,
@@ -1132,7 +1140,16 @@ const versionsOf = (fileId: string) =>
 			rows.map((row) => toListedFileVersion(row.version, authorOf(row.author, row.memberAuthor))),
 	);
 
+/** The largest number `file_version.number`, a PostgreSQL `integer`, can hold. */
+const LARGEST_VERSION_NUMBER = 2 ** 31 - 1;
+
+/** Version `number` of the file, or `undefined` when it has none, as for a number no version could have. */
 const versionRow = (fileId: string, number: number) =>
+	!Number.isInteger(number) || number < 1 || number > LARGEST_VERSION_NUMBER
+		? Effect.succeed(undefined)
+		: versionRowIn(fileId, number);
+
+const versionRowIn = (fileId: string, number: number) =>
 	Effect.map(
 		query((db) =>
 			versionsWithAuthor(db)

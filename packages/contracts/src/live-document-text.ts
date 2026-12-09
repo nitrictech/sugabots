@@ -12,10 +12,10 @@ import {
 	readDeckHtml,
 } from "./deck-html.ts";
 import {
-	type LiveFileKind,
 	MARKDOWN_FILE_KIND,
 	MAX_FILE_CONTENT_CHARACTERS,
 	MAX_FILE_TITLE_CHARACTERS,
+	type RichTextFileKind,
 	UNTITLED_FILE_NAMES,
 } from "./files.ts";
 import {
@@ -60,7 +60,7 @@ export function fileNameFromHeading(document: Node): string {
 }
 
 /** The schema a live document of `kind` has outside the editor, with the editor's nodes and marks. */
-export const liveDocumentSchema = (kind: LiveFileKind): Schema =>
+export const liveDocumentSchema = (kind: RichTextFileKind): Schema =>
 	kind === "slides" ? DECK_SCHEMA : DOCUMENT_SCHEMA;
 
 /**
@@ -69,8 +69,11 @@ export const liveDocumentSchema = (kind: LiveFileKind): Schema =>
  * `reader` (`deckFromHtml`), which throws `DeckHtmlUnreadable` when it can't
  * be read.
  */
-export const liveDocumentFromText = (kind: LiveFileKind, text: string, reader: HtmlReader): Node =>
-	kind === "slides" ? deckFromHtml(text, reader) : documentFromMarkdown(text);
+export const liveDocumentFromText = (
+	kind: RichTextFileKind,
+	text: string,
+	reader: HtmlReader,
+): Node => (kind === "slides" ? deckFromHtml(text, reader) : documentFromMarkdown(text));
 
 /**
  * What `text`, the text a bot wrote in place of a live document of `kind`,
@@ -84,7 +87,7 @@ export type LiveDocumentReading =
 	| Exclude<DeckReading, { readonly outcome: "deck" }>;
 
 export function readLiveDocumentText(
-	kind: LiveFileKind,
+	kind: RichTextFileKind,
 	text: string,
 	reader: HtmlReader,
 ): LiveDocumentReading {
@@ -158,5 +161,5 @@ export function markdownOfDocument(document: Node): string {
 }
 
 /** The kind of live document `document` is, which its schema says. */
-export const liveDocumentKind = (document: Node): LiveFileKind =>
+export const liveDocumentKind = (document: Node): RichTextFileKind =>
 	SLIDE in document.type.schema.nodes ? "slides" : MARKDOWN_FILE_KIND;

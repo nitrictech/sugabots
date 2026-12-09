@@ -1,7 +1,7 @@
 import {
 	FILE_WRITING_TOOLS,
 	type FileImageType,
-	type LiveFileKind,
+	type RichTextFileKind,
 	type ToolCallPart,
 	type WrittenFile,
 } from "@sugabots/contracts";
@@ -99,7 +99,7 @@ export function useCreateFile(projectId: string) {
 	const queries = useQueryClient();
 	return useMutation({
 		mutationKey: ["files", "create", projectId],
-		mutationFn: (payload: { kind: LiveFileKind }) =>
+		mutationFn: (payload: { kind: RichTextFileKind }) =>
 			Effect.runPromise(client.api.files.create({ params: { projectId }, payload })),
 		onSuccess: () => queries.invalidateQueries({ queryKey: filesKey(projectId) }),
 	});
