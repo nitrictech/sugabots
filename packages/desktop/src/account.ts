@@ -20,6 +20,29 @@ export interface SignInWatch {
 }
 
 /**
+ * Who `session` is signed in to the server at `origin` as now, `signedOut`, or
+ * `undefined` when the server gave no answer.
+ */
+export async function currentSignIn(
+	session: Session,
+	origin: string,
+	signal?: AbortSignal,
+): Promise<SignIn | "signedOut" | undefined> {
+	const response = await session
+		.fetch(`${origin}${API_BASE_PATH}/me`, { credentials: "include", signal })
+		.catch(() => undefined);
+	if (response?.status === HTTP_UNAUTHORIZED) return "signedOut";
+	if (!response?.ok) return undefined;
+	const body: unknown = await response.json().catch(() => undefined);
+	if (!isMe(body)) return undefined;
+	return {
+		account: body.member.email,
+		memberId: body.member.id,
+		workspaces: body.workspaces.map(({ slug, name }) => ({ slug, name })),
+	};
+}
+
+/**
  * Reports who `session` is signed in to the server at `origin` as, and their
  * workspaces there, or `undefined` once it's signed out: now, and again
  * whenever its cookies change.
@@ -31,18 +54,10 @@ export function watchSignIn(
 ): SignInWatch {
 	let timer: NodeJS.Timeout | undefined;
 	const check = async () => {
-		const response = await session
-			.fetch(`${origin}${API_BASE_PATH}/me`, { credentials: "include" })
-			.catch(() => undefined);
+		const signIn = await currentSignIn(session, origin);
 		// Anything but an answer, such as the server being unreachable, says nothing about who's signed in.
-		if (response?.status === HTTP_UNAUTHORIZED) report(undefined);
-		if (!response?.ok) return;
-		const body: unknown = await response.json().catch(() => undefined);
-		if (!isMe(body)) return;
-		report({
-			account: body.member.email,
-			workspaces: body.workspaces.map(({ slug, name }) => ({ slug, name })),
-		});
+		if (signIn === "signedOut") report(undefined);
+		else if (signIn) report(signIn);
 	};
 	const checkSoon = () => {
 		clearTimeout(timer);

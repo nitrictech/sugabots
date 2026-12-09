@@ -44,8 +44,10 @@ export async function serveMcpGateway(
 		{ name: "sugabots-desktop", title: "Sugabots desktop app", version },
 		{ capabilities: { tools: {} } },
 	);
-	server.setRequestHandler(ListToolsRequestSchema, async () => ({
-		tools: gatewayTools(await servers.availableTools()),
+	server.setRequestHandler(ListToolsRequestSchema, async (_request, extra) => ({
+		tools: gatewayTools(
+			await servers.availableTools(AbortSignal.any([extra.signal, request.signal])),
+		),
 	}));
 	server.setRequestHandler(CallToolRequestSchema, async ({ params }, extra) => {
 		const separator = params.name.indexOf(TOOL_NAME_SEPARATOR);
@@ -61,8 +63,14 @@ export async function serveMcpGateway(
 	});
 	const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
 	await server.connect(transport);
+	// The transport doesn't watch the request's signal, so a cancelled request is given up on here.
+	const cancelled = new Promise<never>((_resolve, reject) => {
+		if (request.signal.aborted) reject(request.signal.reason);
+		request.signal.addEventListener("abort", () => reject(request.signal.reason), { once: true });
+	});
+	cancelled.catch(() => {});
 	try {
-		return await transport.handleRequest(request);
+		return await Promise.race([transport.handleRequest(request), cancelled]);
 	} finally {
 		// With JSON responses, the response is whole by the time it is returned.
 		await server.close();

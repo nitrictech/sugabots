@@ -1,128 +1,180 @@
 import { app } from "electron";
 import { savedServerSession } from "./app-window.ts";
-import { LinkedComputerLink, type LinkStatus } from "./linked-computer-link.ts";
-import { LocalMcpServerFile, LocalMcpServers } from "./local-mcp-servers.ts";
+import { LinkedComputerLink } from "./linked-computer-link.ts";
+import { LinkedComputerSettings, type MemberKey, memberKey } from "./linked-computer-settings.ts";
+import { LocalMcpServers } from "./local-mcp-servers.ts";
 import { serveMcpGateway } from "./mcp-gateway.ts";
 import {
-	linkedAccount,
 	type SavedServer,
 	type SavedServers,
 	type ServerId,
 	serverById,
 	serverLabel,
 } from "./saved-servers.ts";
-import type { AccountLink, AccountLinkStatus, ThisComputerState } from "./this-computer/bridge.ts";
+import type { LinkState, SignedInAccount, ThisComputerState } from "./this-computer/bridge.ts";
 
 /** What the linked computers leave to the rest of the app. */
 export interface LinkedComputersEvents {
 	/** Something the This computer window shows changed. */
 	changed(): void;
-	/** The account `id` is signed in as removed this machine from its linked computers. */
-	removed(id: ServerId): void;
-	/** The server ended the link because its session was signed out, which the account's sign-in watch should check. */
+	/** A link stopped because the saved server `id`'s session isn't signed in as its member, which that server's sign-in watch should check. */
 	signedOut(id: ServerId): void;
 }
 
+/** A member a saved server is signed in as. */
+interface SignedInMember {
+	readonly key: MemberKey;
+	readonly memberId: string;
+}
+
 interface HeldLink {
-	/** The account it was registered for; one signed in as another needs a link of its own. */
-	readonly account: string;
+	/** The saved server whose session registered it. */
+	readonly serverId: ServerId;
 	readonly link: LinkedComputerLink;
 }
 
 /**
- * This machine as a linked computer of each signed-in saved server: the link
- * the app holds to it, and the local MCP servers its gateway offers there.
+ * This machine as a linked computer of each member a saved server is signed
+ * in as: the link the app holds for them, and the local MCP servers its
+ * gateway offers them. Both belong to the member, not to the saved server, so
+ * signing a saved server in as someone else never offers them the first
+ * member's servers or sign-ins.
  */
 export class LinkedComputers {
-	readonly #file: LocalMcpServerFile;
+	readonly #settings: LinkedComputerSettings;
 	readonly #events: LinkedComputersEvents;
-	readonly #links = new Map<ServerId, HeldLink>();
-	readonly #localServers = new Map<ServerId, Promise<LocalMcpServers>>();
+	readonly #links = new Map<MemberKey, HeldLink>();
+	readonly #localServers = new Map<MemberKey, Promise<LocalMcpServers>>();
 
-	private constructor(file: LocalMcpServerFile, events: LinkedComputersEvents) {
-		this.#file = file;
+	private constructor(settings: LinkedComputerSettings, events: LinkedComputersEvents) {
+		this.#settings = settings;
 		this.#events = events;
 	}
 
 	static async load(events: LinkedComputersEvents): Promise<LinkedComputers> {
-		return new LinkedComputers(await LocalMcpServerFile.load(), events);
+		return new LinkedComputers(await LinkedComputerSettings.load(), events);
 	}
 
 	/**
-	 * Holds a link for each saved server signed in as an account that hasn't
-	 * removed this machine, and closes the rest. A link the server stopped
-	 * stays stopped until the server is signed in as another account, or
-	 * signed out and in again.
+	 * Holds one link for each member a saved server is signed in as, unless
+	 * they removed this machine, and closes the rest. A link the server
+	 * stopped stays stopped until {@link signInConfirmed} or {@link linkAgain}.
 	 */
 	update(saved: SavedServers): void {
+		const wanted = new Map<MemberKey, { server: SavedServer; member: SignedInMember }>();
 		for (const server of saved.servers) {
-			const held = this.#links.get(server.id);
-			const account = linkedAccount(server);
-			if (held?.account === account) continue;
-			held?.link.stop();
-			this.#links.delete(server.id);
-			if (account) this.#links.set(server.id, { account, link: this.#startLink(server) });
+			const member = signedInMember(server);
+			if (!member || wanted.has(member.key) || this.#settings.linkRemoved(member.key)) continue;
+			wanted.set(member.key, { server, member });
 		}
-		for (const [id, held] of this.#links) {
-			if (serverById(saved, id)) continue;
+		for (const [key, held] of this.#links) {
+			if (wanted.get(key)?.server.id === held.serverId) continue;
 			held.link.stop();
-			this.#links.delete(id);
+			this.#links.delete(key);
+		}
+		for (const [key, { server, member }] of wanted) {
+			if (this.#links.has(key)) continue;
+			this.#links.set(key, { serverId: server.id, link: this.#startLink(server, member) });
 		}
 		this.#events.changed();
 	}
 
-	/** Closes the link of a saved server being removed, and deletes its local MCP servers. */
-	async forget(id: ServerId): Promise<void> {
-		this.#links.get(id)?.link.stop();
-		this.#links.delete(id);
-		const servers = this.#localServers.get(id);
-		this.#localServers.delete(id);
-		(await servers)?.close();
-		await this.#file.forget(id);
+	/** The saved server `id`'s sign-in watch found it signed in, so a link stopped for being signed out is opened again. */
+	signInConfirmed(saved: SavedServers, id: ServerId): void {
+		const member = signedInMember(serverById(saved, id));
+		const held = member && this.#links.get(member.key);
+		if (held?.serverId !== id) return;
+		const { status } = held.link;
+		if (status.kind === "stopped" && status.reason === "signedOut") held.link.restart();
 	}
 
-	/** The local MCP servers the member added for the saved server `id`. */
-	localServers(id: ServerId): Promise<LocalMcpServers> {
-		let servers = this.#localServers.get(id);
+	/** Links this machine for the member again, after they removed it from their linked computers or the server refused it. */
+	async linkAgain(saved: SavedServers, key: MemberKey): Promise<void> {
+		await this.#settings.setLinkRemoved(key, false);
+		const link = this.#links.get(key)?.link;
+		if (link?.status.kind === "stopped") link.restart();
+		this.update(saved);
+	}
+
+	/**
+	 * Stops linking for `removed`, a saved server just removed from `saved`,
+	 * and deletes its member's local MCP servers and sign-ins unless another
+	 * saved server is still signed in as them.
+	 */
+	async forget(saved: SavedServers, removed: SavedServer): Promise<void> {
+		this.update(saved);
+		const key = signedInMember(removed)?.key;
+		if (!key || saved.servers.some((server) => signedInMember(server)?.key === key)) return;
+		const servers = this.#localServers.get(key);
+		this.#localServers.delete(key);
+		(await servers)?.close();
+		await this.#settings.forget(key);
+	}
+
+	/** The member `value` names, when a saved server is signed in as them; `value` comes from a page, so it is checked. */
+	signedInMember(saved: SavedServers, value: unknown): MemberKey | undefined {
+		return saved.servers.map((server) => signedInMember(server)?.key).find((key) => key === value);
+	}
+
+	/** Asks every signed-in member's local MCP servers for their tools again. */
+	refresh(saved: SavedServers): void {
+		const keys = new Set(saved.servers.map((server) => signedInMember(server)?.key));
+		for (const key of keys) {
+			if (key) void this.localServers(key).then((servers) => servers.refresh());
+		}
+	}
+
+	/** The local MCP servers the member added. */
+	localServers(key: MemberKey): Promise<LocalMcpServers> {
+		let servers = this.#localServers.get(key);
 		if (!servers) {
-			servers = LocalMcpServers.load(id, this.#file, () => this.#events.changed());
-			this.#localServers.set(id, servers);
+			servers = LocalMcpServers.load(key, this.#settings, () => this.#events.changed());
+			this.#localServers.set(key, servers);
 		}
 		return servers;
 	}
 
-	/** What the This computer window shows: every signed-in saved server, its link and its local MCP servers. */
+	/** What the This computer window shows: every signed-in saved server, its member's link and local MCP servers. */
 	async state(saved: SavedServers): Promise<ThisComputerState> {
-		const signedIn = saved.servers.filter((server) => server.account !== undefined);
-		const accounts = await Promise.all(
-			signedIn.map(
-				async (server): Promise<AccountLink> => ({
-					serverId: server.id,
-					label: serverLabel(saved, server),
-					link: this.#linkStatus(server),
-					mcpServers: (await this.localServers(server.id)).list(),
-				}),
-			),
-		);
-		return { accounts };
+		const accounts = saved.servers.flatMap((server) => {
+			const member = signedInMember(server);
+			return member ? [this.#account(saved, server, member.key)] : [];
+		});
+		return { accounts: await Promise.all(accounts) };
 	}
 
-	#linkStatus(server: SavedServer): AccountLinkStatus {
-		if (!linkedAccount(server)) return "removed";
-		const status: LinkStatus = this.#links.get(server.id)?.link.status ?? { kind: "connecting" };
+	async #account(
+		saved: SavedServers,
+		server: SavedServer,
+		key: MemberKey,
+	): Promise<SignedInAccount> {
+		return {
+			serverId: server.id,
+			memberKey: key,
+			label: serverLabel(saved, server),
+			link: this.#linkStatus(key),
+			mcpServers: (await this.localServers(key)).list(),
+		};
+	}
+
+	#linkStatus(key: MemberKey): LinkState {
+		if (this.#settings.linkRemoved(key)) return "removed";
+		const status = this.#links.get(key)?.link.status;
+		if (!status) return "connecting";
 		return status.kind === "stopped" ? status.reason : status.kind;
 	}
 
-	#startLink(server: SavedServer): LinkedComputerLink {
+	#startLink(server: SavedServer, member: SignedInMember): LinkedComputerLink {
 		return new LinkedComputerLink({
 			session: savedServerSession(server.id),
 			origin: server.origin,
-			machineKey: server.machineKey,
+			memberId: member.memberId,
+			machineKey: this.#settings.machineKey(member.key),
 			serve: async (request) =>
-				serveMcpGateway(await this.localServers(server.id), request, app.getVersion()),
+				serveMcpGateway(await this.localServers(member.key), request, app.getVersion()),
 			statusChanged: (status) => {
 				if (status.kind === "stopped" && status.reason === "removed") {
-					this.#events.removed(server.id);
+					void this.#settings.setLinkRemoved(member.key, true);
 				}
 				if (status.kind === "stopped" && status.reason === "signedOut") {
 					this.#events.signedOut(server.id);
@@ -131,4 +183,9 @@ export class LinkedComputers {
 			},
 		});
 	}
+}
+
+function signedInMember(server: SavedServer | undefined): SignedInMember | undefined {
+	if (!server?.account || !server.memberId) return undefined;
+	return { key: memberKey(server.origin, server.memberId), memberId: server.memberId };
 }

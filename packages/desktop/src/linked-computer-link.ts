@@ -1,6 +1,8 @@
 import { hostname } from "node:os";
+import { setTimeout as sleep } from "node:timers/promises";
 import { API_BASE_PATH } from "@sugabots/contracts/http";
 import {
+	LINKED_COMPUTER_HELLO_TIMEOUT_MS,
 	LINKED_COMPUTER_LINK_PATH,
 	LINKED_COMPUTER_PING_INTERVAL_MS,
 	type LinkedComputerRegistration,
@@ -13,14 +15,35 @@ import {
 } from "@sugabots/contracts/linked-computers";
 import { Option, Schema } from "effect";
 import type { Session } from "electron";
+import { currentSignIn } from "./account.ts";
 
 /** How long the server may stay silent, while the app pings it, before the link counts as dead. */
 const LINK_SILENCE_LIMIT_MS = 2 * LINKED_COMPUTER_PING_INTERVAL_MS;
 
+/** How long, from opening the link, the server has to answer `hello` with `ready` before the app tries again. */
+const HANDSHAKE_TIMEOUT_MS = 2 * LINKED_COMPUTER_HELLO_TIMEOUT_MS;
+
+/** How long registering, with its checks of who the session is signed in as, may take before the app tries again. */
+const REGISTRATION_TIMEOUT_MS = 15_000;
+
 const FIRST_RETRY_DELAY_MS = 1_000;
 const MAX_RETRY_DELAY_MS = 30_000;
 
+/** How long a link must stay ready before the next retry starts from the first delay again. */
+const STABLE_LINK_MS = 30_000;
+
+/** The most requests the app answers at once on one link; more are refused. */
+const MAX_CONCURRENT_REQUESTS = 8;
+
+/** The largest response body the app sends for one request; a larger one fails part way. */
+const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
+
+/** How much may wait in the socket's send buffer before the app holds back further body chunks. */
+const MAX_BUFFERED_BYTES = 1024 * 1024;
+const BUFFER_DRAIN_POLL_MS = 20;
+
 const HTTP_UNAUTHORIZED = 401;
+const HTTP_FORBIDDEN = 403;
 
 /** A WebSocket close code for a close nothing went wrong in. */
 const NORMAL_CLOSURE = 1000;
@@ -42,36 +65,56 @@ export type LinkStatus =
 	| { readonly kind: "stopped"; readonly reason: LinkStopReason };
 
 /**
- * Why a link stopped: the session it registered with was signed out, a newer
- * link for the same linked computer replaced it, or the member removed this
- * machine from their linked computers.
+ * Why a link stopped: the session isn't signed in as the link's member, a
+ * newer link for the same linked computer replaced it, the member removed
+ * this machine from their linked computers, or the server refused to
+ * register it.
  */
-export type LinkStopReason = "signedOut" | "replaced" | "removed";
+export type LinkStopReason = "signedOut" | "replaced" | "removed" | "refused";
 
 export interface LinkOptions {
 	/** The saved server's session, whose sign-in registers the machine. */
 	readonly session: Session;
 	readonly origin: string;
+	/** The member the link is for: the machine is registered only while `session` is signed in as them. */
+	readonly memberId: string;
 	readonly machineKey: string;
 	/** Answers a request the server sends down the link to the app's own MCP server. */
 	readonly serve: (request: Request) => Promise<Response>;
 	readonly statusChanged: (status: LinkStatus) => void;
 }
 
+type Registration =
+	| { readonly kind: "registered"; readonly token: string; readonly linkedComputerId: string }
+	| { readonly kind: "stopped"; readonly reason: LinkStopReason }
+	| { readonly kind: "failed" };
+
+/** One WebSocket of the link, from opening to closing. */
+interface OpenLink {
+	readonly socket: WebSocket;
+	/** The linked computer registration returned, which the server's `ready` must name. */
+	readonly linkedComputerId: string;
+	ready: boolean;
+}
+
 /**
- * Holds this machine's link to one saved server as its linked computer:
- * registers it with the account's session, opens the link with the token
- * that returns, answers the requests sent down it, and registers and opens it
- * again whenever it closes, until it is stopped or the server says to stop.
+ * Holds this machine's link to one member of one server as their linked
+ * computer: registers it with the session, opens the link with the token
+ * that returns, answers the requests sent down it once the server says it is
+ * ready, and registers and opens it again whenever it closes, until it is
+ * stopped or the server says to stop.
  */
 export class LinkedComputerLink {
 	readonly #options: LinkOptions;
 	#status: LinkStatus = { kind: "connecting" };
-	#socket: WebSocket | undefined;
+	#open: OpenLink | undefined;
 	#lastHeardAt = 0;
 	#pingTimer: NodeJS.Timeout | undefined;
+	#handshakeTimer: NodeJS.Timeout | undefined;
+	#stableTimer: NodeJS.Timeout | undefined;
 	#retryTimer: NodeJS.Timeout | undefined;
 	#retryDelayMs = FIRST_RETRY_DELAY_MS;
+	/** Each request being answered, by id, until its answer has finished, even once cancelled. */
 	readonly #requests = new Map<string, AbortController>();
 	#stopped = false;
 
@@ -88,23 +131,37 @@ export class LinkedComputerLink {
 	stop(): void {
 		this.#stopped = true;
 		clearTimeout(this.#retryTimer);
-		const socket = this.#socket;
+		const open = this.#open;
 		this.#dropSocket();
-		socket?.close(NORMAL_CLOSURE);
+		open?.socket.close(NORMAL_CLOSURE);
+	}
+
+	/** Opens a link the server stopped again, after the usual delay before a retry. */
+	restart(): void {
+		if (this.#status.kind !== "stopped") return;
+		this.#stopped = false;
+		this.#retryLater();
 	}
 
 	async #connect(): Promise<void> {
 		this.#setStatus({ kind: "connecting" });
-		const registered = await this.#register();
+		const registration = await this.#register();
 		if (this.#stopped) return;
-		if (registered === "signedOut") this.#stopFor("signedOut");
-		else if (registered) this.#open(registered);
+		if (registration.kind === "registered") this.#openLink(registration);
+		else if (registration.kind === "stopped") this.#stopFor(registration.reason);
 		else this.#retryLater();
 	}
 
-	/** A link token, or `signedOut` when the session isn't signed in, or nothing when the server couldn't be asked. */
-	async #register(): Promise<string | "signedOut" | undefined> {
+	/**
+	 * Registers the machine, checking that the session is signed in as the
+	 * link's member both before and after, so a token registered as anyone
+	 * else is never used for them.
+	 */
+	async #register(): Promise<Registration> {
 		const { session, origin, machineKey } = this.#options;
+		const signal = AbortSignal.timeout(REGISTRATION_TIMEOUT_MS);
+		const before = await this.#memberCheck(signal);
+		if (before) return before;
 		const registration: LinkedComputerRegistration = {
 			machineKey,
 			name: machineName(),
@@ -113,66 +170,110 @@ export class LinkedComputerLink {
 		const response = await session
 			.fetch(`${origin}${API_BASE_PATH}/linked-computers`, {
 				method: "POST",
-				headers: { "content-type": "application/json" },
+				// The server refuses a cookie-authenticated write without a trusted Origin, and Electron sends none of its own.
+				headers: { "content-type": "application/json", origin },
 				body: JSON.stringify(registration),
 				credentials: "include",
+				signal,
 			})
 			.catch(() => undefined);
-		if (response?.status === HTTP_UNAUTHORIZED) return "signedOut";
-		if (!response?.ok) return undefined;
+		if (response?.status === HTTP_UNAUTHORIZED) return { kind: "stopped", reason: "signedOut" };
+		if (response?.status === HTTP_FORBIDDEN) return { kind: "stopped", reason: "refused" };
+		if (!response?.ok) return { kind: "failed" };
 		const body: unknown = await response.json().catch(() => undefined);
-		return Option.getOrUndefined(decodeRegistered(body))?.link.token;
+		const registered = Option.getOrUndefined(decodeRegistered(body));
+		if (!registered) return { kind: "failed" };
+		const after = await this.#memberCheck(signal);
+		if (after) return after;
+		return {
+			kind: "registered",
+			token: registered.link.token,
+			linkedComputerId: registered.linkedComputer.id,
+		};
 	}
 
-	#open(token: string): void {
+	/** Nothing while the session is signed in as the link's member, or else why registering can't go on. */
+	async #memberCheck(signal: AbortSignal): Promise<Registration | undefined> {
+		const { session, origin, memberId } = this.#options;
+		const signIn = await currentSignIn(session, origin, signal);
+		if (signIn === undefined) return { kind: "failed" };
+		if (signIn === "signedOut" || signIn.memberId !== memberId) {
+			return { kind: "stopped", reason: "signedOut" };
+		}
+		return undefined;
+	}
+
+	#openLink({ token, linkedComputerId }: { token: string; linkedComputerId: string }): void {
 		const socket = new WebSocket(linkUrl(this.#options.origin));
-		this.#socket = socket;
+		const open: OpenLink = { socket, linkedComputerId, ready: false };
+		this.#open = open;
 		this.#lastHeardAt = Date.now();
-		this.#pingTimer = setInterval(() => this.#checkAlive(socket), LINKED_COMPUTER_PING_INTERVAL_MS);
-		socket.addEventListener("open", () => this.#send(socket, { type: "hello", token }));
+		this.#pingTimer = setInterval(() => this.#checkAlive(open), LINKED_COMPUTER_PING_INTERVAL_MS);
+		this.#handshakeTimer = setTimeout(() => this.#abandon(open), HANDSHAKE_TIMEOUT_MS);
+		socket.addEventListener("open", () => this.#send(open, { type: "hello", token }));
 		socket.addEventListener("message", (event) => {
-			if (socket !== this.#socket) return;
+			if (open !== this.#open) return;
 			this.#lastHeardAt = Date.now();
 			if (typeof event.data !== "string") return;
 			const frame = decodeFrame(event.data);
-			if (Option.isSome(frame)) this.#received(socket, frame.value);
+			if (Option.isSome(frame)) this.#received(open, frame.value);
 		});
 		socket.addEventListener("close", (event) => {
-			if (socket === this.#socket) this.#closed(event.code);
+			if (open === this.#open) this.#closed(event.code);
 		});
 	}
 
-	#received(socket: WebSocket, frame: ServerToLinkedComputer): void {
+	#received(open: OpenLink, frame: ServerToLinkedComputer): void {
 		switch (frame.type) {
 			case "ready":
-				this.#retryDelayMs = FIRST_RETRY_DELAY_MS;
+				if (frame.linkedComputerId !== open.linkedComputerId) {
+					this.#abandon(open);
+					return;
+				}
+				open.ready = true;
+				clearTimeout(this.#handshakeTimer);
+				this.#stableTimer = setTimeout(() => {
+					this.#retryDelayMs = FIRST_RETRY_DELAY_MS;
+				}, STABLE_LINK_MS);
 				this.#setStatus({ kind: "online" });
 				return;
 			case "ping":
-				this.#send(socket, { type: "pong" });
+				this.#send(open, { type: "pong" });
 				return;
 			case "pong":
 				return;
 			case "request":
-				void this.#answer(socket, frame);
+				if (open.ready) void this.#answer(open, frame);
 				return;
 			case "cancel":
 				this.#requests.get(frame.id)?.abort();
-				this.#requests.delete(frame.id);
 				return;
 		}
 	}
 
-	/** Answers one request with its response head, body chunks and end, or a failure, unless it is cancelled first. */
+	/**
+	 * Answers one request with its response head, body chunks and end, or a
+	 * failure, unless it is cancelled first. A request whose id is still being
+	 * answered is dropped: answering it would end the first one's answer.
+	 */
 	async #answer(
-		socket: WebSocket,
+		open: OpenLink,
 		frame: Extract<ServerToLinkedComputer, { type: "request" }>,
 	): Promise<void> {
 		const { id } = frame;
+		if (this.#requests.has(id)) return;
+		if (this.#requests.size >= MAX_CONCURRENT_REQUESTS) {
+			this.#send(open, {
+				type: "failed",
+				id,
+				reason: "This computer is answering too many requests at once.",
+			});
+			return;
+		}
 		const controller = new AbortController();
 		this.#requests.set(id, controller);
 		const send = (message: LinkedComputerToServer) => {
-			if (!controller.signal.aborted) this.#send(socket, message);
+			if (!controller.signal.aborted) this.#send(open, message);
 		};
 		try {
 			const request = new Request(new URL(frame.path, REQUEST_BASE_URL), {
@@ -183,28 +284,49 @@ export class LinkedComputerLink {
 			});
 			const response = await this.#options.serve(request);
 			send({ type: "response", id, status: response.status, headers: [...response.headers] });
-			if (response.body) {
-				for await (const chunk of response.body) {
-					if (controller.signal.aborted) break;
-					send({ type: "body", id, chunk: Buffer.from(chunk).toString("base64") });
+			let sentBytes = 0;
+			for await (const chunk of response.body ?? []) {
+				if (controller.signal.aborted) return;
+				sentBytes += chunk.byteLength;
+				if (sentBytes > MAX_RESPONSE_BYTES) {
+					send({ type: "failed", id, reason: "The response is too large to send." });
+					return;
 				}
+				await this.#bufferDrained(open, controller.signal);
+				send({ type: "body", id, chunk: Buffer.from(chunk).toString("base64") });
 			}
 			send({ type: "end", id });
 		} catch (error) {
 			send({ type: "failed", id, reason: error instanceof Error ? error.message : String(error) });
 		} finally {
-			if (this.#requests.get(id) === controller) this.#requests.delete(id);
+			this.#requests.delete(id);
 		}
 	}
 
-	#checkAlive(socket: WebSocket): void {
+	/** Waits while the socket has more than {@link MAX_BUFFERED_BYTES} still to send. */
+	async #bufferDrained(open: OpenLink, signal: AbortSignal): Promise<void> {
+		while (
+			open === this.#open &&
+			!signal.aborted &&
+			open.socket.bufferedAmount > MAX_BUFFERED_BYTES
+		) {
+			await sleep(BUFFER_DRAIN_POLL_MS);
+		}
+	}
+
+	#checkAlive(open: OpenLink): void {
 		if (Date.now() - this.#lastHeardAt > LINK_SILENCE_LIMIT_MS) {
-			// A link that died quietly may never finish closing, so it's abandoned rather than waited on.
-			this.#closed(undefined);
-			socket.close();
+			this.#abandon(open);
 			return;
 		}
-		this.#send(socket, { type: "ping" });
+		this.#send(open, { type: "ping" });
+	}
+
+	/** Gives up on a socket and tries again. One that died quietly may never finish closing, so it isn't waited on. */
+	#abandon(open: OpenLink): void {
+		if (open !== this.#open) return;
+		this.#closed(undefined);
+		open.socket.close();
 	}
 
 	#closed(code: number | undefined): void {
@@ -217,11 +339,13 @@ export class LinkedComputerLink {
 		else this.#retryLater();
 	}
 
+	/** Forgets the socket and cancels the requests it brought, which stay reserved until their answers finish. */
 	#dropSocket(): void {
 		clearInterval(this.#pingTimer);
-		this.#socket = undefined;
+		clearTimeout(this.#handshakeTimer);
+		clearTimeout(this.#stableTimer);
+		this.#open = undefined;
 		for (const controller of this.#requests.values()) controller.abort();
-		this.#requests.clear();
 	}
 
 	#retryLater(): void {
@@ -235,9 +359,9 @@ export class LinkedComputerLink {
 		this.#setStatus({ kind: "stopped", reason });
 	}
 
-	#send(socket: WebSocket, message: LinkedComputerToServer): void {
-		if (socket === this.#socket && socket.readyState === WebSocket.OPEN) {
-			socket.send(JSON.stringify(message));
+	#send(open: OpenLink, message: LinkedComputerToServer): void {
+		if (open === this.#open && open.socket.readyState === WebSocket.OPEN) {
+			open.socket.send(JSON.stringify(message));
 		}
 	}
 

@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import tls from "node:tls";
 import trayIconPath from "@sugabots/avatars/app-icons/icon-64.png?asset";
 import {
 	app,
@@ -33,7 +34,6 @@ import {
 	serverLabel,
 	serversGroupedByOrigin,
 	serverUrl,
-	withLinkRemoved,
 	withServerAdded,
 	withServerOpened,
 	withServerRemoved,
@@ -50,6 +50,12 @@ import { type ThisComputerState, thisComputerIpc } from "./this-computer/bridge.
 const serverOverride: ServerToShow | undefined = process.env.SUGABOTS_URL
 	? { id: ServerId.make("sugabots-url"), url: process.env.SUGABOTS_URL }
 	: undefined;
+
+/** The This computer window's answer when the member it names is no longer signed in through any saved server. */
+const ACCOUNT_SIGNED_OUT: LocalMcpServerResult = {
+	ok: false,
+	message: "That account isn't signed in on this computer now.",
+};
 
 /** How many workspaces get a CmdOrCtrl+number shortcut. */
 const WORKSPACE_SHORTCUT_COUNT = 9;
@@ -179,11 +185,14 @@ function watchSignIns() {
 
 function signedIn(id: ServerId, signIn: SignIn | undefined) {
 	const updated = withSignIn(saved, id, signIn);
-	if (updated === saved) return;
-	saved = updated;
-	linkedComputers?.update(saved);
-	serversChanged();
-	void saveSavedServers(saved);
+	if (updated !== saved) {
+		saved = updated;
+		linkedComputers?.update(saved);
+		serversChanged();
+		void saveSavedServers(saved);
+	}
+	// Even when nothing changed, since a link the server stopped as signed out waits for this.
+	if (signIn) linkedComputers?.signInConfirmed(saved, id);
 }
 
 async function removeServer(server: SavedServer) {
@@ -198,7 +207,7 @@ async function removeServer(server: SavedServer) {
 	if (response !== 0) return;
 	saved = withServerRemoved(saved, server.id);
 	watchSignIns();
-	void linkedComputers?.forget(server.id);
+	void linkedComputers?.forget(saved, server);
 	if (appWindow?.serverId === server.id) {
 		const next = serverById(saved, saved.current);
 		if (next) showServer({ id: next.id, url: serverUrl(next) });
@@ -248,11 +257,6 @@ function openSetup(openOrigin?: string) {
 
 const linkedComputersEvents = {
 	changed: thisComputerChanged,
-	removed: (id: ServerId) => {
-		saved = withLinkRemoved(saved, id, true);
-		linkedComputers?.update(saved);
-		void saveSavedServers(saved);
-	},
 	signedOut: (id: ServerId) => signInWatches.get(id)?.recheck(),
 };
 
@@ -277,59 +281,46 @@ function openThisComputer() {
 	thisComputerWindow.removeMenu();
 	const { ipc } = thisComputerWindow.webContents;
 	ipc.handle(thisComputerIpc.state, (): Promise<ThisComputerState> => computers.state(saved));
+	// Each member key comes from the page, so it's checked against who the saved servers are signed in as now.
 	ipc.handle(
 		thisComputerIpc.addMcpServer,
-		async (_event, serverId: unknown, address: unknown): Promise<LocalMcpServerResult> => {
-			const server = savedServerOf(serverId);
-			if (!server || typeof address !== "string") {
-				return { ok: false, message: "That account was removed." };
-			}
-			return (await computers.localServers(server.id)).add(address);
+		async (_event, value: unknown, address: unknown): Promise<LocalMcpServerResult> => {
+			const key = computers.signedInMember(saved, value);
+			if (!key || typeof address !== "string") return ACCOUNT_SIGNED_OUT;
+			return (await computers.localServers(key)).add(address);
 		},
 	);
 	ipc.handle(
 		thisComputerIpc.signInToMcpServer,
-		async (_event, serverId: unknown, handle: unknown): Promise<LocalMcpServerResult> => {
-			const server = savedServerOf(serverId);
-			if (!server || typeof handle !== "string") {
-				return { ok: false, message: "That account was removed." };
-			}
-			return (await computers.localServers(server.id)).signIn(handle);
+		async (_event, value: unknown, handle: unknown): Promise<LocalMcpServerResult> => {
+			const key = computers.signedInMember(saved, value);
+			if (!key || typeof handle !== "string") return ACCOUNT_SIGNED_OUT;
+			return (await computers.localServers(key)).signIn(handle);
 		},
 	);
 	ipc.handle(
 		thisComputerIpc.removeMcpServer,
-		async (_event, serverId: unknown, handle: unknown): Promise<void> => {
-			const server = savedServerOf(serverId);
-			if (!server || typeof handle !== "string") return;
-			await (await computers.localServers(server.id)).remove(handle);
+		async (_event, value: unknown, handle: unknown): Promise<void> => {
+			const key = computers.signedInMember(saved, value);
+			if (!key || typeof handle !== "string") return;
+			await (await computers.localServers(key)).remove(handle);
 		},
 	);
-	ipc.handle(thisComputerIpc.linkAgain, async (_event, serverId: unknown): Promise<void> => {
-		const server = savedServerOf(serverId);
-		if (!server) return;
-		saved = withLinkRemoved(saved, server.id, false);
-		computers.update(saved);
-		await saveSavedServers(saved);
+	ipc.handle(thisComputerIpc.linkAgain, async (_event, value: unknown): Promise<void> => {
+		const key = computers.signedInMember(saved, value);
+		if (key) await computers.linkAgain(saved, key);
 	});
 	thisComputerWindow.on("closed", () => {
 		thisComputerWindow = undefined;
 	});
 	void loadLocalPage(thisComputerWindow.webContents, "this-computer");
 	// So the window shows whether each local MCP server answers now, not when it was last asked.
-	for (const server of saved.servers) {
-		if (server.account) void computers.localServers(server.id).then((servers) => servers.refresh());
-	}
+	computers.refresh(saved);
 }
 
 /** Asks the This computer window, if open, to show the state again. */
 function thisComputerChanged() {
 	thisComputerWindow?.webContents.send(thisComputerIpc.changed);
-}
-
-/** The saved server a page named by `serverId`, which comes from a page, so it is checked rather than trusted. */
-function savedServerOf(serverId: unknown): SavedServer | undefined {
-	return typeof serverId === "string" ? serverById(saved, ServerId.make(serverId)) : undefined;
 }
 
 /** Menus list the saved servers' workspaces, so they're rebuilt whenever those or the one open change. */
@@ -440,6 +431,19 @@ function trayMenu(): MenuItemConstructorOptions[] {
 	];
 }
 
+/**
+ * Makes Node's TLS, which the link's WebSocket and local MCP servers' requests
+ * use, trust the certificates the operating system does, as the app window's
+ * Chromium does, and not only those Node ships with.
+ */
+function trustSystemCertificates() {
+	const certificates = new Set([
+		...tls.getCACertificates("default"),
+		...tls.getCACertificates("system"),
+	]);
+	tls.setDefaultCACertificates([...certificates]);
+}
+
 function createTray(): Tray {
 	const icon = nativeImage.createFromPath(trayIconPath);
 	// macOS draws a tray image at its own size instead of fitting it to the menu bar.
@@ -463,6 +467,7 @@ if (app.requestSingleInstanceLock()) {
 
 	// Not awaited: Electron emits `ready` only once this module has finished evaluating.
 	void app.whenReady().then(async () => {
+		trustSystemCertificates();
 		saved = await loadSavedServers();
 		linkedComputers = await LinkedComputers.load(linkedComputersEvents);
 		linkedComputers.update(saved);

@@ -24,10 +24,12 @@ and answers the requests sent down it with its own MCP server, which offers
 the tools of each MCP server added as `<handle>__<tool>`. The This computer
 window, in the tray and the Workspace menu, says whether each account's link
 is online, and adds, signs in to and removes those MCP servers, which must be
-on this machine (`localhost`, `127.0.0.1` or `[::1]`). They're kept in the
-app's settings folder, not on the server, with their OAuth sign-ins encrypted
-by the operating system's keychain. One that can't be reached or needs
-signing in to offers no tools. Removing the machine from your computers on the
+on this machine (`localhost`, `127.0.0.1` or `[::1]`), as must everything
+signing in to them reaches. They're kept for each account, by its member id,
+in the app's settings folder, not on the server, with their OAuth sign-ins
+encrypted by the operating system's keychain, so signing in as someone else
+starts with none. One that can't be reached or needs signing in to offers no
+tools. Removing the machine from your computers on the
 server stops the app linking it for that account until you link it again in
 that window.
 

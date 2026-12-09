@@ -5,29 +5,35 @@ export interface ThisComputerBridge {
 	state(): Promise<ThisComputerState>;
 	/** Calls `listener` whenever the state may have changed, to ask for it again. */
 	onChange(listener: () => void): void;
-	addMcpServer(serverId: string, address: string): Promise<LocalMcpServerResult>;
+	addMcpServer(memberKey: string, address: string): Promise<LocalMcpServerResult>;
 	/** Signs in to a local MCP server in the member's browser, resolving once they're back. */
-	signInToMcpServer(serverId: string, handle: string): Promise<LocalMcpServerResult>;
-	removeMcpServer(serverId: string, handle: string): Promise<void>;
-	/** Links this machine again for an account that removed it from its linked computers. */
-	linkAgain(serverId: string): Promise<void>;
+	signInToMcpServer(memberKey: string, handle: string): Promise<LocalMcpServerResult>;
+	removeMcpServer(memberKey: string, handle: string): Promise<void>;
+	/** Links this machine again for a member who removed it from their linked computers, or whose server refused it. */
+	linkAgain(memberKey: string): Promise<void>;
 }
 
 export interface ThisComputerState {
 	/** Each signed-in saved server, with what it links. */
-	readonly accounts: readonly AccountLink[];
+	readonly accounts: readonly SignedInAccount[];
 }
 
-export interface AccountLink {
+export interface SignedInAccount {
 	readonly serverId: string;
+	/** The member the saved server is signed in as, whose link and local MCP servers these are. */
+	readonly memberKey: string;
 	/** How menus name the saved server: its host and account. */
 	readonly label: string;
-	readonly link: AccountLinkStatus;
+	readonly link: LinkState;
 	readonly mcpServers: readonly LocalMcpServerSummary[];
 }
 
-/** `removed` when the account removed this machine from its linked computers, until the member links it again. */
-export type AccountLinkStatus = "online" | "connecting" | "signedOut" | "replaced" | "removed";
+/**
+ * `removed` when the member removed this machine from their linked computers,
+ * and `refused` when the server wouldn't register it, until the member links
+ * it again.
+ */
+export type LinkState = "online" | "connecting" | "signedOut" | "replaced" | "removed" | "refused";
 
 export const thisComputerIpc = {
 	state: "this-computer:state",

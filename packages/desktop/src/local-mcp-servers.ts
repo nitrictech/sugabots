@@ -1,5 +1,3 @@
-import { readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
 import {
 	discoverOAuthProtectedResourceMetadata,
 	UnauthorizedError,
@@ -10,13 +8,26 @@ import {
 	StreamableHTTPError,
 } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { McpError, type Tool } from "@modelcontextprotocol/sdk/types.js";
-import { Option, Schema } from "effect";
-import { app, safeStorage } from "electron";
-import { McpSignIn, signInWithBrowser, storedSignInProvider } from "./mcp-sign-in.ts";
-import type { ServerId } from "./saved-servers.ts";
+import { app } from "electron";
+import type {
+	LinkedComputerSettings,
+	LocalMcpServerRecord,
+	MemberKey,
+} from "./linked-computer-settings.ts";
+import { isLoopbackUrl, loopbackFetch } from "./loopback.ts";
+import { type McpSignIn, signInWithBrowser, storedSignInProvider } from "./mcp-sign-in.ts";
 
-/** How long a local MCP server has to answer the app's own requests: starting a session and listing its tools. */
+/** How long a local MCP server has to answer one of the app's own requests, such as starting a session. */
 const LOCAL_REQUEST_TIMEOUT_MS = 10_000;
+
+/** How long a local MCP server has to list all its tools, however many pages they take. */
+const TOOL_LIST_DEADLINE_MS = 30_000;
+
+/** The most pages of tools read from one server; the tools on any later page are left out. */
+const MAX_TOOL_PAGES = 20;
+
+/** How long a forwarded tool call may run: the Sugabots server's deadline for a request down the link. */
+const TOOL_CALL_TIMEOUT_MS = 5 * 60_000;
 
 const HANDLE_MAX_LENGTH = 32;
 
@@ -24,7 +35,8 @@ const HTTP_UNAUTHORIZED = 401;
 const HTTP_FORBIDDEN = 403;
 const HTTP_NOT_FOUND = 404;
 
-const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
+const CLOSED_MESSAGE = "This account was removed from the app.";
+const CLOSED: LocalMcpServerResult = { ok: false, message: CLOSED_MESSAGE };
 
 /** Whether the app can use a local MCP server's tools now. */
 export type LocalMcpServerStatus = "checking" | "ready" | "needsSignIn" | "unreachable";
@@ -48,76 +60,6 @@ export type LocalMcpServerResult =
 	| { readonly ok: true }
 	| { readonly ok: false; readonly message: string };
 
-/** A local MCP server the member added, with its sign-in opened. */
-interface LocalMcpServerRecord {
-	/** Unique among one saved server's local MCP servers; the gateway names their tools with it. */
-	readonly handle: string;
-	readonly url: string;
-	readonly signIn: McpSignIn | undefined;
-}
-
-const StoredLocalMcpServer = Schema.Struct({
-	handle: Schema.String,
-	url: Schema.String,
-	/** The sign-in as JSON, encrypted with Electron's `safeStorage`, in base64. */
-	signIn: Schema.optional(Schema.String),
-});
-type StoredLocalMcpServer = typeof StoredLocalMcpServer.Type;
-
-const StoredFile = Schema.Record(Schema.String, Schema.Array(StoredLocalMcpServer));
-type StoredFile = typeof StoredFile.Type;
-
-const decodeStoredFile = Schema.decodeUnknownOption(Schema.fromJsonString(StoredFile));
-const decodeSignIn = Schema.decodeUnknownOption(Schema.fromJsonString(McpSignIn));
-
-/**
- * The local MCP servers of every saved server, kept in the app's settings
- * folder rather than on any Sugabots server, with their sign-ins encrypted.
- */
-export class LocalMcpServerFile {
-	#stored: StoredFile;
-	#writing: Promise<void> = Promise.resolve();
-
-	private constructor(stored: StoredFile) {
-		this.#stored = stored;
-	}
-
-	/** The file as saved, or empty when there is none or it is unreadable. */
-	static async load(): Promise<LocalMcpServerFile> {
-		const text = await readFile(filePath(), "utf8").catch(() => undefined);
-		return new LocalMcpServerFile(Option.getOrElse(decodeStoredFile(text), () => ({})));
-	}
-
-	async records(id: ServerId): Promise<LocalMcpServerRecord[]> {
-		return Promise.all(
-			(this.#stored[id] ?? []).map(async ({ handle, url, signIn }) => ({
-				handle,
-				url,
-				signIn: signIn === undefined ? undefined : await openSignIn(signIn),
-			})),
-		);
-	}
-
-	/** Replaces the local MCP servers of `id`, writing saves in the order they were asked for. */
-	save(id: ServerId, records: readonly LocalMcpServerRecord[]): Promise<void> {
-		this.#writing = this.#writing.then(async () => {
-			const sealed = await Promise.all(records.map(sealRecord));
-			this.#stored = { ...this.#stored, [id]: sealed };
-			await writeFile(filePath(), JSON.stringify(this.#stored));
-		});
-		return this.#writing;
-	}
-
-	forget(id: ServerId): Promise<void> {
-		this.#writing = this.#writing.then(async () => {
-			const { [id]: _forgotten, ...rest } = this.#stored;
-			this.#stored = rest;
-			await writeFile(filePath(), JSON.stringify(this.#stored));
-		});
-		return this.#writing;
-	}
-}
-
 interface Entry {
 	readonly handle: string;
 	readonly url: URL;
@@ -129,23 +71,26 @@ interface Entry {
 }
 
 /**
- * The local MCP servers the member added for one saved server's account:
- * a client of each, the tools each offers now, and signing in to them.
+ * The local MCP servers one member added: a client of each, the tools each
+ * offers now, and signing in to them. Once closed, as when the member's
+ * account is removed from the app, it saves nothing and starts no client,
+ * and any add or sign-in under way is cancelled.
  */
 export class LocalMcpServers {
-	readonly #id: ServerId;
-	readonly #file: LocalMcpServerFile;
+	readonly #key: MemberKey;
+	readonly #settings: LinkedComputerSettings;
 	readonly #changed: () => void;
+	readonly #closing = new AbortController();
 	#entries: Entry[];
 
 	private constructor(
-		id: ServerId,
-		file: LocalMcpServerFile,
+		key: MemberKey,
+		settings: LinkedComputerSettings,
 		records: readonly LocalMcpServerRecord[],
 		changed: () => void,
 	) {
-		this.#id = id;
-		this.#file = file;
+		this.#key = key;
+		this.#settings = settings;
 		this.#changed = changed;
 		this.#entries = records.map((record) => ({
 			handle: record.handle,
@@ -158,13 +103,13 @@ export class LocalMcpServers {
 		}));
 	}
 
-	/** The local MCP servers saved for `id`; `changed` is called whenever one's status or tools change. */
+	/** The member's saved local MCP servers; `changed` is called whenever one's status or tools change. */
 	static async load(
-		id: ServerId,
-		file: LocalMcpServerFile,
+		key: MemberKey,
+		settings: LinkedComputerSettings,
 		changed: () => void,
 	): Promise<LocalMcpServers> {
-		return new LocalMcpServers(id, file, await file.records(id), changed);
+		return new LocalMcpServers(key, settings, await settings.mcpServers(key), changed);
 	}
 
 	list(): LocalMcpServerSummary[] {
@@ -179,6 +124,7 @@ export class LocalMcpServers {
 
 	/** Adds the MCP server at `address`, which must be on this machine, named by what it calls itself. */
 	async add(address: string): Promise<LocalMcpServerResult> {
+		if (this.#closed) return CLOSED;
 		const url = parseLoopbackUrl(address);
 		if (!url) {
 			return {
@@ -187,10 +133,11 @@ export class LocalMcpServers {
 					"Enter the address of an MCP server on this computer, such as http://localhost:3773/mcp.",
 			};
 		}
-		if (this.#entries.some((entry) => entry.url.href === url.href)) {
-			return { ok: false, message: "That MCP server is already added." };
-		}
-		const name = (await serverName(url)) ?? url.host;
+		if (this.#added(url)) return { ok: false, message: "That MCP server is already added." };
+		const name = (await serverName(url, this.#closing.signal)) ?? url.host;
+		if (this.#closed) return CLOSED;
+		// Checked again, since another add of the same address may have finished meanwhile.
+		if (this.#added(url)) return { ok: false, message: "That MCP server is already added." };
 		const entry: Entry = {
 			handle: uniqueHandle(name, new Set(this.#entries.map(({ handle }) => handle))),
 			url,
@@ -218,6 +165,7 @@ export class LocalMcpServers {
 
 	/** Signs in to `handle` in the member's browser; a sign-in already under way is waited for rather than started again. */
 	signIn(handle: string): Promise<LocalMcpServerResult> {
+		if (this.#closed) return Promise.resolve(CLOSED);
 		const entry = this.#entry(handle);
 		if (!entry) return Promise.resolve({ ok: false, message: "That MCP server was removed." });
 		entry.signingIn ??= this.#signIn(entry).finally(() => {
@@ -226,14 +174,15 @@ export class LocalMcpServers {
 		return entry.signingIn;
 	}
 
-	/** Asks every local MCP server for its tools again, updating each one's status. */
-	async refresh(): Promise<void> {
-		await Promise.all(this.#entries.map((entry) => this.#refresh(entry)));
+	/** Asks every local MCP server for its tools again, updating each one's status, until `signal` aborts. */
+	async refresh(signal?: AbortSignal): Promise<void> {
+		await Promise.all(this.#entries.map((entry) => this.#refresh(entry, signal)));
 	}
 
 	/** The tools of each local MCP server that answers now; one that can't be reached or needs sign-in offers none. */
-	async availableTools(): Promise<LocalMcpServerTools[]> {
-		await this.refresh();
+	async availableTools(signal: AbortSignal): Promise<LocalMcpServerTools[]> {
+		await this.refresh(signal);
+		signal.throwIfAborted();
 		return this.#entries
 			.filter((entry) => entry.status === "ready")
 			.map(({ handle, tools }) => ({ handle, tools }));
@@ -255,7 +204,11 @@ export class LocalMcpServers {
 		try {
 			return await this.#withClient(
 				entry,
-				(client) => client.callTool({ name: toolName, arguments: args }, undefined, { signal }),
+				(client) =>
+					client.callTool({ name: toolName, arguments: args }, undefined, {
+						signal,
+						timeout: TOOL_CALL_TIMEOUT_MS,
+					}),
 				signal,
 			);
 		} catch (error) {
@@ -270,22 +223,36 @@ export class LocalMcpServers {
 		}
 	}
 
+	/** Stops for good: cancels adds and sign-ins under way, closes every client, and refuses to save. */
 	close(): void {
+		this.#closing.abort();
 		for (const entry of this.#entries) this.#dropClient(entry);
+	}
+
+	get #closed(): boolean {
+		return this.#closing.signal.aborted;
 	}
 
 	#entry(handle: string): Entry | undefined {
 		return this.#entries.find((entry) => entry.handle === handle);
 	}
 
+	#added(url: URL): boolean {
+		return this.#entries.some((entry) => entry.url.href === url.href);
+	}
+
 	async #signIn(entry: Entry): Promise<LocalMcpServerResult> {
 		let signIn: McpSignIn;
 		try {
-			signIn = await signInWithBrowser(entry.url);
+			signIn = await signInWithBrowser(entry.url, this.#closing.signal);
 		} catch (error) {
+			if (this.#closed) return CLOSED;
 			const reason = error instanceof Error ? error.message : String(error);
 			return { ok: false, message: `Couldn't sign in to ${entry.handle}: ${reason}` };
 		}
+		if (this.#closed) return CLOSED;
+		if (!this.#entries.includes(entry))
+			return { ok: false, message: "That MCP server was removed." };
 		entry.signIn = signIn;
 		this.#dropClient(entry);
 		await this.#save();
@@ -293,12 +260,16 @@ export class LocalMcpServers {
 		return { ok: true };
 	}
 
-	async #refresh(entry: Entry): Promise<void> {
+	/** Lists the entry's tools and records whether it answered; one `signal` aborted records nothing. */
+	async #refresh(entry: Entry, signal?: AbortSignal): Promise<void> {
+		const deadline = AbortSignal.timeout(TOOL_LIST_DEADLINE_MS);
+		const listing = signal ? AbortSignal.any([signal, deadline]) : deadline;
 		try {
-			const tools = await this.#withClient(entry, listAllTools);
+			const tools = await this.#withClient(entry, (client) => listTools(client, listing), listing);
 			this.#setStatus(entry, "ready", tools);
 		} catch (error) {
-			this.#setStatus(entry, statusAfter(error), []);
+			if (signal?.aborted) return;
+			this.#setStatus(entry, deadline.aborted ? "unreachable" : statusAfter(error), []);
 		}
 	}
 
@@ -311,29 +282,30 @@ export class LocalMcpServers {
 	}
 
 	/**
-	 * Runs `use` with the entry's client, starting one when it has none. A
-	 * client whose server can't be reached is dropped, so the next use starts
-	 * another. One whose session the server doesn't know, as after the server
-	 * restarted, is replaced and `use` run again: the server answered without
-	 * running the request.
+	 * Runs `use` with the entry's client, starting one when it has none, until
+	 * `signal` aborts. A client whose server can't be reached is dropped, so the
+	 * next use starts another. One whose session the server doesn't know, as
+	 * after the server restarted, is replaced and `use` run again: the server
+	 * answered without running the request.
 	 */
 	async #withClient<T>(
 		entry: Entry,
 		use: (client: Client) => Promise<T>,
-		signal?: AbortSignal,
+		signal: AbortSignal,
 	): Promise<T> {
 		const client = this.#client(entry);
 		try {
-			return await use(await client);
+			return await use(await untilAborted(client, signal));
 		} catch (error) {
-			if (signal?.aborted || error instanceof McpError) throw error;
+			if (signal.aborted || error instanceof McpError) throw error;
 			this.#dropClient(entry, client);
 			if (!(error instanceof StreamableHTTPError && error.code === HTTP_NOT_FOUND)) throw error;
-			return use(await this.#client(entry));
+			return use(await untilAborted(this.#client(entry), signal));
 		}
 	}
 
 	#client(entry: Entry): Promise<Client> {
+		if (this.#closed) return Promise.reject(new Error(CLOSED_MESSAGE));
 		if (entry.client) return entry.client;
 		const started = this.#startClient(entry);
 		entry.client = started;
@@ -349,10 +321,12 @@ export class LocalMcpServers {
 				entry.signIn = signIn;
 				void this.#save();
 			});
-		const client = new Client({ name: "Sugabots", version: app.getVersion() });
-		await client.connect(new StreamableHTTPClientTransport(entry.url, { authProvider }), {
-			timeout: LOCAL_REQUEST_TIMEOUT_MS,
+		const transport = new StreamableHTTPClientTransport(entry.url, {
+			authProvider,
+			fetch: loopbackFetch(this.#closing.signal),
 		});
+		const client = new Client({ name: "Sugabots", version: app.getVersion() });
+		await client.connect(transport, { timeout: LOCAL_REQUEST_TIMEOUT_MS });
 		return client;
 	}
 
@@ -363,33 +337,37 @@ export class LocalMcpServers {
 	}
 
 	#save(): Promise<void> {
+		if (this.#closed) return Promise.resolve();
 		const records = this.#entries.map(({ handle, url, signIn }) => ({
 			handle,
 			url: url.href,
 			signIn,
 		}));
-		return this.#file.save(this.#id, records);
+		return this.#settings.saveMcpServers(this.#key, records);
 	}
 }
 
 /** `address` as a URL, when it is an HTTP or HTTPS address on this machine. */
 function parseLoopbackUrl(address: string): URL | undefined {
 	const url = URL.parse(address.trim());
-	if (!url || (url.protocol !== "http:" && url.protocol !== "https:")) return undefined;
-	return LOOPBACK_HOSTNAMES.has(url.hostname) ? url : undefined;
+	return url && isLoopbackUrl(url) ? url : undefined;
 }
 
 /** What the server at `url` calls itself: its own name, or, when it wants a sign-in first, its sign-in metadata's. */
-async function serverName(url: URL): Promise<string | undefined> {
+async function serverName(url: URL, signal: AbortSignal): Promise<string | undefined> {
+	const fetch = loopbackFetch(signal);
 	const client = new Client({ name: "Sugabots", version: app.getVersion() });
 	try {
-		await client.connect(new StreamableHTTPClientTransport(url), {
+		await client.connect(new StreamableHTTPClientTransport(url, { fetch }), {
 			timeout: LOCAL_REQUEST_TIMEOUT_MS,
+			signal,
 		});
 		const server = client.getServerVersion();
 		return server?.title ?? server?.name;
 	} catch {
-		const metadata = await discoverOAuthProtectedResourceMetadata(url).catch(() => undefined);
+		const metadata = await discoverOAuthProtectedResourceMetadata(url, undefined, fetch).catch(
+			() => undefined,
+		);
 		return metadata?.resource_name;
 	} finally {
 		await client.close().catch(() => {});
@@ -412,16 +390,19 @@ function uniqueHandle(name: string, taken: ReadonlySet<string>): string {
 	}
 }
 
-async function listAllTools(client: Client): Promise<Tool[]> {
+/** The server's tools, from at most {@link MAX_TOOL_PAGES} pages. */
+async function listTools(client: Client, signal: AbortSignal): Promise<Tool[]> {
 	const tools: Tool[] = [];
 	let cursor: string | undefined;
-	do {
-		const page = await client.listTools(cursor === undefined ? undefined : { cursor }, {
+	for (let page = 0; page < MAX_TOOL_PAGES; page++) {
+		const listed = await client.listTools(cursor === undefined ? undefined : { cursor }, {
+			signal,
 			timeout: LOCAL_REQUEST_TIMEOUT_MS,
 		});
-		tools.push(...page.tools);
-		cursor = page.nextCursor;
-	} while (cursor !== undefined);
+		tools.push(...listed.tools);
+		cursor = listed.nextCursor;
+		if (cursor === undefined) break;
+	}
 	return tools;
 }
 
@@ -441,23 +422,12 @@ function toolError(text: string) {
 	return { content: [{ type: "text" as const, text }], isError: true };
 }
 
-async function sealRecord(record: LocalMcpServerRecord): Promise<StoredLocalMcpServer> {
-	const { handle, url, signIn } = record;
-	// Without an OS keychain, the sign-in lasts until the app quits rather than being kept unencrypted.
-	if (!signIn || !(await safeStorage.isAsyncEncryptionAvailable())) return { handle, url };
-	const sealed = await safeStorage.encryptStringAsync(JSON.stringify(signIn));
-	return { handle, url, signIn: sealed.toString("base64") };
-}
-
-async function openSignIn(sealed: string): Promise<McpSignIn | undefined> {
-	try {
-		const { result } = await safeStorage.decryptStringAsync(Buffer.from(sealed, "base64"));
-		return Option.getOrUndefined(decodeSignIn(result));
-	} catch {
-		return undefined;
-	}
-}
-
-function filePath(): string {
-	return join(app.getPath("userData"), "local-mcp-servers.json");
+/** `promise`, or `signal`'s reason once it aborts first; what `promise` waits on carries on either way. */
+function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+	if (signal.aborted) return Promise.reject(signal.reason);
+	return new Promise((resolve, reject) => {
+		const abandon = () => reject(signal.reason);
+		signal.addEventListener("abort", abandon, { once: true });
+		promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", abandon));
+	});
 }

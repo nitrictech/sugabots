@@ -6,13 +6,13 @@ const bridge: ThisComputerBridge = {
 	onChange: (listener) => {
 		ipcRenderer.on(thisComputerIpc.changed, () => listener());
 	},
-	addMcpServer: (serverId, address) =>
-		ipcRenderer.invoke(thisComputerIpc.addMcpServer, serverId, address),
-	signInToMcpServer: (serverId, handle) =>
-		ipcRenderer.invoke(thisComputerIpc.signInToMcpServer, serverId, handle),
-	removeMcpServer: (serverId, handle) =>
-		ipcRenderer.invoke(thisComputerIpc.removeMcpServer, serverId, handle),
-	linkAgain: (serverId) => ipcRenderer.invoke(thisComputerIpc.linkAgain, serverId),
+	addMcpServer: (memberKey, address) =>
+		ipcRenderer.invoke(thisComputerIpc.addMcpServer, memberKey, address),
+	signInToMcpServer: (memberKey, handle) =>
+		ipcRenderer.invoke(thisComputerIpc.signInToMcpServer, memberKey, handle),
+	removeMcpServer: (memberKey, handle) =>
+		ipcRenderer.invoke(thisComputerIpc.removeMcpServer, memberKey, handle),
+	linkAgain: (memberKey) => ipcRenderer.invoke(thisComputerIpc.linkAgain, memberKey),
 };
 
 contextBridge.exposeInMainWorld("thisComputer", bridge);

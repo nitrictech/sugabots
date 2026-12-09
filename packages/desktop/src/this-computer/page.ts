@@ -3,8 +3,8 @@ import "../page.css";
 import { element } from "../element.ts";
 import type { LocalMcpServerSummary } from "../local-mcp-servers.ts";
 import type {
-	AccountLink,
-	AccountLinkStatus,
+	LinkState,
+	SignedInAccount,
 	ThisComputerBridge,
 	ThisComputerState,
 } from "./bridge.ts";
@@ -15,12 +15,13 @@ declare global {
 	}
 }
 
-const LINK_STATUS_TEXT: Record<AccountLinkStatus, string> = {
+const LINK_STATUS_TEXT: Record<LinkState, string> = {
 	online: "Online",
 	connecting: "Offline, connecting…",
 	signedOut: "Offline: signed out",
 	replaced: "Offline: another link to this computer took over",
 	removed: "This computer was removed from your computers.",
+	refused: "Offline: the server refused to link this computer.",
 };
 
 const accountsList = element("#accounts", HTMLDivElement);
@@ -35,27 +36,28 @@ async function render(): Promise<void> {
 	accountsList.replaceChildren(...state.accounts.map(accountSection));
 }
 
-function accountSection(account: AccountLink): HTMLElement {
+function accountSection(account: SignedInAccount): HTMLElement {
 	const section = document.createElement("section");
 	section.className = "account";
 	const status = paragraph(LINK_STATUS_TEXT[account.link], `link-status ${account.link}`);
 	section.append(heading(account.label), status);
-	if (account.link === "removed") {
-		const linkAgain = button("Link it again", () => {
+	if (account.link === "removed" || account.link === "refused") {
+		const label = account.link === "removed" ? "Link it again" : "Try again";
+		const linkAgain = button(label, () => {
 			linkAgain.disabled = true;
-			void window.thisComputer.linkAgain(account.serverId);
+			void window.thisComputer.linkAgain(account.memberKey);
 		});
 		section.append(linkAgain);
-		return section;
+		if (account.link === "removed") return section;
 	}
 	const servers = document.createElement("ul");
 	servers.className = "mcp-servers";
-	servers.append(...account.mcpServers.map((server) => mcpServerItem(account.serverId, server)));
-	section.append(servers, addForm(account.serverId));
+	servers.append(...account.mcpServers.map((server) => mcpServerItem(account.memberKey, server)));
+	section.append(servers, addForm(account.memberKey));
 	return section;
 }
 
-function mcpServerItem(serverId: string, server: LocalMcpServerSummary): HTMLLIElement {
+function mcpServerItem(memberKey: string, server: LocalMcpServerSummary): HTMLLIElement {
 	const item = document.createElement("li");
 	const about = document.createElement("div");
 	about.append(paragraph(server.handle, "name"), paragraph(server.url, "detail"));
@@ -66,7 +68,7 @@ function mcpServerItem(serverId: string, server: LocalMcpServerSummary): HTMLLIE
 		const signIn = button("Sign in", async () => {
 			signIn.disabled = true;
 			signIn.textContent = "Finish in your browser…";
-			const result = await window.thisComputer.signInToMcpServer(serverId, server.handle);
+			const result = await window.thisComputer.signInToMcpServer(memberKey, server.handle);
 			signIn.disabled = false;
 			signIn.textContent = "Sign in";
 			error.textContent = result.ok ? "" : result.message;
@@ -75,7 +77,7 @@ function mcpServerItem(serverId: string, server: LocalMcpServerSummary): HTMLLIE
 	}
 	const remove = button("Remove", () => {
 		remove.disabled = true;
-		void window.thisComputer.removeMcpServer(serverId, server.handle);
+		void window.thisComputer.removeMcpServer(memberKey, server.handle);
 	});
 	remove.classList.add("secondary");
 	actions.append(remove);
@@ -98,8 +100,8 @@ function mcpServerStatus(server: LocalMcpServerSummary): string {
 	}
 }
 
-function addForm(serverId: string): HTMLFormElement {
-	const existing = addForms.get(serverId);
+function addForm(memberKey: string): HTMLFormElement {
+	const existing = addForms.get(memberKey);
 	if (existing) return existing;
 	const form = document.createElement("form");
 	const address = document.createElement("input");
@@ -117,12 +119,12 @@ function addForm(serverId: string): HTMLFormElement {
 	form.addEventListener("submit", async (event) => {
 		event.preventDefault();
 		add.disabled = true;
-		const result = await window.thisComputer.addMcpServer(serverId, address.value);
+		const result = await window.thisComputer.addMcpServer(memberKey, address.value);
 		add.disabled = false;
 		error.textContent = result.ok ? "" : result.message;
 		if (result.ok) address.value = "";
 	});
-	addForms.set(serverId, form);
+	addForms.set(memberKey, form);
 	return form;
 }
 
