@@ -8,18 +8,18 @@ import {
 	useReachableRepositories,
 } from "@/lib/github-connectors.ts";
 import { Alert } from "@/ui/alert.tsx";
+import { Button } from "@/ui/button.tsx";
 import { ConnectorMark } from "@/ui/connector-mark.tsx";
-import { Dialog } from "@/ui/dialog.tsx";
-import {
-	DialogFormBody,
-	DialogFormFooter,
-	DialogFormFrame,
-	DialogFormHeader,
-	DialogFormScroll,
-	DialogFormStep,
-} from "@/ui/dialog-form.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { Input } from "@/ui/input.tsx";
+import {
+	ResponsiveDialog,
+	ResponsiveDialogBody,
+	ResponsiveDialogContent,
+	ResponsiveDialogFooter,
+	ResponsiveDialogForm,
+	ResponsiveDialogHeader,
+} from "@/ui/responsive-dialog.tsx";
 import { noMatchesLabel, SearchField, useSearchFilter } from "@/ui/search-field.tsx";
 import {
 	SettingsAddRow,
@@ -39,11 +39,9 @@ import {
 export function GitHubConnectStep({
 	projectId,
 	onBack,
-	done,
 }: {
 	projectId: string;
 	onBack: () => void;
-	done: () => void;
 }) {
 	const id = useId();
 	const make = useMakeGitHubApp(projectId);
@@ -55,39 +53,40 @@ export function GitHubConnectStep({
 	}
 
 	return (
-		<DialogFormStep onSubmit={submit}>
-			<DialogFormHeader title="GitHub" onBack={onBack} backDisabled={make.isPending} />
-			<DialogFormBody>
-				<div className="flex flex-col items-center gap-1.5 pb-1 text-center">
-					<ConnectorMark markId="github" name="GitHub" />
-					<span className="text-xs text-muted-foreground">
-						The project gets a private GitHub App of its own: you make it on GitHub, then install it
-						on the account it works on.
-					</span>
-				</div>
-				<SettingsGroup note="The organization whose repositories the project works on. Leave it empty for your own account. Making an app for an organization takes an owner or app manager there.">
-					<SettingsControlRow label="Organization" htmlFor={id}>
-						<Input
-							id={id}
-							type="text"
-							autoComplete="off"
-							spellCheck={false}
-							value={organization}
-							onChange={(event) => setOrganization(event.target.value)}
-							placeholder="Optional"
-							className="flex-1"
-						/>
-					</SettingsControlRow>
-				</SettingsGroup>
-				{make.error && <Alert variant="destructive">{failureMessage(make.error)}</Alert>}
-			</DialogFormBody>
-			<DialogFormFooter
-				onCancel={done}
-				cancelDisabled={make.isPending}
-				action="Make on GitHub"
-				actionDisabled={make.isPending}
-			/>
-		</DialogFormStep>
+		<>
+			<ResponsiveDialogHeader title="GitHub" onBack={onBack} backDisabled={make.isPending} />
+			<ResponsiveDialogForm onSubmit={submit}>
+				<ResponsiveDialogBody>
+					<div className="flex flex-col items-center gap-1.5 pb-1 text-center">
+						<ConnectorMark markId="github" name="GitHub" />
+						<span className="text-xs text-muted-foreground">
+							The project gets a private GitHub App of its own: you make it on GitHub, then install
+							it on the account it works on.
+						</span>
+					</div>
+					<SettingsGroup note="The organization whose repositories the project works on. Leave it empty for your own account. Making an app for an organization takes an owner or app manager there.">
+						<SettingsControlRow label="Organization" htmlFor={id}>
+							<Input
+								id={id}
+								type="text"
+								autoComplete="off"
+								spellCheck={false}
+								value={organization}
+								onChange={(event) => setOrganization(event.target.value)}
+								placeholder="Optional"
+								className="flex-1"
+							/>
+						</SettingsControlRow>
+					</SettingsGroup>
+					{make.error && <Alert variant="destructive">{failureMessage(make.error)}</Alert>}
+				</ResponsiveDialogBody>
+				<ResponsiveDialogFooter busy={make.isPending}>
+					<Button type="submit" disabled={make.isPending}>
+						Make on GitHub
+					</Button>
+				</ResponsiveDialogFooter>
+			</ResponsiveDialogForm>
+		</>
 	);
 }
 
@@ -167,7 +166,7 @@ export function GitHubRepositoriesGroup({
 			{(add.error ?? remove.error) && (
 				<Alert variant="destructive">{failureMessage(add.error ?? remove.error)}</Alert>
 			)}
-			<Dialog open={choosing} onOpenChange={setChoosing}>
+			<ResponsiveDialog open={choosing} onOpenChange={setChoosing}>
 				{choosing && (
 					<AddRepositoryDialog
 						projectId={projectId}
@@ -178,7 +177,7 @@ export function GitHubRepositoriesGroup({
 						done={() => setChoosing(false)}
 					/>
 				)}
-			</Dialog>
+			</ResponsiveDialog>
 		</>
 	);
 }
@@ -226,50 +225,47 @@ function AddRepositoryDialog({
 	}
 
 	return (
-		<DialogFormFrame>
-			<DialogFormStep onSubmit={(event) => event.preventDefault()}>
-				<DialogFormHeader title={`Add from ${account}`} />
-				<DialogFormBody>
-					<SearchField label="Search repositories" value={query} onChange={setQuery} />
-					{error !== undefined && <Alert variant="destructive">{failureMessage(error)}</Alert>}
-					{reached.error && <Alert variant="destructive">{failureMessage(reached.error)}</Alert>}
-					<DialogFormScroll height="repos">
-						{shown.length > 0 ? (
-							<SettingsGroup>
-								{shown.map((choice) => (
-									<SettingsRow
-										key={choice.repository}
-										icon={choice.private ? <Lock size={14} /> : <BookOpen size={14} />}
-										label={<span className="font-mono text-xs">{choice.repository}</span>}
-										sub={choice.private ? "Private" : "Public"}
-										trailing={
-											adding === choice.repository ? (
-												<SettingsValue>Adding…</SettingsValue>
-											) : undefined
-										}
-										onClick={
-											adding === undefined ? () => void addOne(choice.repository) : undefined
-										}
-									/>
-								))}
-							</SettingsGroup>
-						) : reached.isPending ? (
+		<ResponsiveDialogContent>
+			<ResponsiveDialogHeader title={`Add from ${account}`} />
+
+			<ResponsiveDialogBody>
+				<SearchField label="Search repositories" value={query} onChange={setQuery} />
+				{error !== undefined && <Alert variant="destructive">{failureMessage(error)}</Alert>}
+				{reached.error && <Alert variant="destructive">{failureMessage(reached.error)}</Alert>}
+				<div className="flex flex-col gap-5 md:max-h-repos md:overflow-y-auto">
+					{shown.length > 0 ? (
+						<SettingsGroup>
+							{shown.map((choice) => (
+								<SettingsRow
+									key={choice.repository}
+									icon={choice.private ? <Lock size={14} /> : <BookOpen size={14} />}
+									label={<span className="font-mono text-xs">{choice.repository}</span>}
+									sub={choice.private ? "Private" : "Public"}
+									trailing={
+										adding === choice.repository ? (
+											<SettingsValue>Adding…</SettingsValue>
+										) : undefined
+									}
+									onClick={adding === undefined ? () => void addOne(choice.repository) : undefined}
+								/>
+							))}
+						</SettingsGroup>
+					) : reached.isPending ? (
+						<p className="m-0 px-1 text-muted-foreground text-xs">
+							Finding the repositories the app reaches…
+						</p>
+					) : (
+						!reached.isError && (
 							<p className="m-0 px-1 text-muted-foreground text-xs">
-								Finding the repositories the app reaches…
+								{!searching
+									? `The connector has every repository the app reaches on ${account}.`
+									: noMatchesLabel("repositories", query)}
 							</p>
-						) : (
-							!reached.isError && (
-								<p className="m-0 px-1 text-muted-foreground text-xs">
-									{!searching
-										? `The connector has every repository the app reaches on ${account}.`
-										: noMatchesLabel("repositories", query)}
-								</p>
-							)
-						)}
-					</DialogFormScroll>
-				</DialogFormBody>
-				<DialogFormFooter onCancel={done} cancelDisabled={adding !== undefined} />
-			</DialogFormStep>
-		</DialogFormFrame>
+						)
+					)}
+				</div>
+			</ResponsiveDialogBody>
+			<ResponsiveDialogFooter busy={adding !== undefined}></ResponsiveDialogFooter>
+		</ResponsiveDialogContent>
 	);
 }

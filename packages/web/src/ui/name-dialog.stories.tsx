@@ -1,7 +1,7 @@
-import { expect, fn, within } from "storybook/test";
+import { expect, fn, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
-import { Dialog } from "./dialog.tsx";
 import { NameDialog } from "./name-dialog.tsx";
+import { ResponsiveDialog } from "./responsive-dialog.tsx";
 
 const meta = preview.meta({
 	title: "Patterns/NameDialog",
@@ -15,9 +15,9 @@ const meta = preview.meta({
 		onSave: fn(async () => undefined),
 	},
 	render: (args) => (
-		<Dialog open>
+		<ResponsiveDialog open onOpenChange={() => {}}>
 			<NameDialog {...args} />
-		</Dialog>
+		</ResponsiveDialog>
 	),
 });
 
@@ -47,6 +47,7 @@ export const SaveFails = meta.story({
 		const field = await dialog.findByRole("textbox", { name: "Name" });
 		await userEvent.type(field, " v2");
 		await userEvent.click(dialog.getByRole("button", { name: "Save" }));
-		await expect(await dialog.findByRole("alert")).toBeVisible();
+		const alert = await dialog.findByRole("alert");
+		await waitFor(() => expect(alert).toBeVisible());
 	},
 });

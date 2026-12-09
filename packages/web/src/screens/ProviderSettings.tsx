@@ -56,14 +56,6 @@ import { Alert } from "@/ui/alert.tsx";
 import { useBackToLinkedPage, useLeave } from "@/ui/back-button.tsx";
 import { Button } from "@/ui/button.tsx";
 import { DeleteDialog } from "@/ui/delete-dialog.tsx";
-import { Dialog, DialogDescription } from "@/ui/dialog.tsx";
-import {
-	DialogForm,
-	DialogFormBody,
-	DialogFormFooter,
-	DialogFormHeader,
-	DialogFormScroll,
-} from "@/ui/dialog-form.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -75,6 +67,15 @@ import { EmptyState } from "@/ui/empty-state.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { Input } from "@/ui/input.tsx";
 import { LetterTile } from "@/ui/letter-tile.tsx";
+import {
+	ResponsiveDialog,
+	ResponsiveDialogBody,
+	ResponsiveDialogContent,
+	ResponsiveDialogDescription,
+	ResponsiveDialogFooter,
+	ResponsiveDialogForm,
+	ResponsiveDialogHeader,
+} from "@/ui/responsive-dialog.tsx";
 import { noMatchesLabel, SearchField } from "@/ui/search-field.tsx";
 import { SegmentedControl } from "@/ui/segmented-control.tsx";
 import {
@@ -482,7 +483,7 @@ function ProviderPage({ provider }: { provider: ModelProvider }) {
 				}}
 				disabledReason={!usage.known || checkingUsage ? "Loading bots…" : undefined}
 			/>
-			<Dialog
+			<ResponsiveDialog
 				open={movingBots !== undefined}
 				onOpenChange={(open) => !open && setMovingBots(undefined)}
 			>
@@ -500,10 +501,9 @@ function ProviderPage({ provider }: { provider: ModelProvider }) {
 							}
 							setMovingBots(undefined);
 						}}
-						done={() => setMovingBots(undefined)}
 					/>
 				)}
-			</Dialog>
+			</ResponsiveDialog>
 			<DeleteDialog
 				open={disconnecting}
 				onOpenChange={setDisconnecting}
@@ -950,7 +950,6 @@ function MoveBotsOffProviderDialog({
 	then,
 	warning,
 	onMoved,
-	done,
 }: {
 	provider: ModelProvider;
 	stranded: readonly StrandedModel[];
@@ -960,7 +959,6 @@ function MoveBotsOffProviderDialog({
 	warning?: string;
 	/** After the bots have moved and the provider is off. */
 	onMoved: () => Promise<void>;
-	done: () => void;
 }) {
 	const actions = useProviderActions();
 	const { candidates, offeredOr, settingMoves, changeSettingMoves } = useMoveChoices(
@@ -998,59 +996,65 @@ function MoveBotsOffProviderDialog({
 	}
 
 	return (
-		<DialogForm width="compact" onSubmit={submit}>
-			<DialogFormHeader
+		<ResponsiveDialogContent width="compact">
+			<ResponsiveDialogHeader
 				title={then === "disconnect" ? `Disconnect ${provider.name}` : `Turn off ${provider.name}`}
 			/>
-			<DialogFormBody>
-				<DialogDescription>
-					{capitalise(LIST.format(users))} {uses} {provider.name}'s models. Choose the model each
-					moves to.
-				</DialogDescription>
-				{warning && <DialogDescription>{warning}</DialogDescription>}
-				{candidates.length === 0 ? (
-					<Alert variant="destructive">
-						Turn on a model at another provider first, so there's one to move to.
-					</Alert>
-				) : (
-					<SettingsGroup>
-						{stranded.map(({ model, bots }) => {
-							return (
-								<SettingsRow
-									key={model.id}
-									label={modelName(model)}
-									sub={
-										<NamedBotFaces bots={bots} label={`Bots on ${modelName(model)}`} layout="row" />
-									}
-									trailing={
-										<MoveToMenu
-											label={`Move ${modelName(model)} bots to`}
-											candidates={candidates}
-											value={chooseDestination(model.modelId)}
-											onChange={(modelId) => setChosen({ ...chosen, [model.modelId]: modelId })}
-										/>
-									}
+			<ResponsiveDialogForm onSubmit={submit}>
+				<ResponsiveDialogBody>
+					{/* One description, so the dialog announces the warning with it. */}
+					<ResponsiveDialogDescription>
+						{capitalise(LIST.format(users))} {uses} {provider.name}'s models. Choose the model each
+						moves to. {warning}
+					</ResponsiveDialogDescription>
+					{candidates.length === 0 ? (
+						<Alert variant="destructive">
+							Turn on a model at another provider first, so there's one to move to.
+						</Alert>
+					) : (
+						<SettingsGroup>
+							{stranded.map(({ model, bots }) => {
+								return (
+									<SettingsRow
+										key={model.id}
+										label={modelName(model)}
+										sub={
+											<NamedBotFaces
+												bots={bots}
+												label={`Bots on ${modelName(model)}`}
+												layout="row"
+											/>
+										}
+										trailing={
+											<MoveToMenu
+												label={`Move ${modelName(model)} bots to`}
+												candidates={candidates}
+												value={chooseDestination(model.modelId)}
+												onChange={(modelId) => setChosen({ ...chosen, [model.modelId]: modelId })}
+											/>
+										}
+									/>
+								);
+							})}
+							{held && (
+								<SettingMoveRows
+									held={held}
+									candidates={candidates}
+									moves={settingMoves}
+									onChange={changeSettingMoves}
 								/>
-							);
-						})}
-						{held && (
-							<SettingMoveRows
-								held={held}
-								candidates={candidates}
-								moves={settingMoves}
-								onChange={changeSettingMoves}
-							/>
-						)}
-					</SettingsGroup>
-				)}
-				{error !== undefined && <Alert variant="destructive">{failureMessage(error)}</Alert>}
-			</DialogFormBody>
-			<DialogFormFooter
-				action={held ? `Move and ${verb}` : `Move bots and ${verb}`}
-				actionDisabled={candidates.length === 0 || pending}
-				onCancel={done}
-			/>
-		</DialogForm>
+							)}
+						</SettingsGroup>
+					)}
+					{error !== undefined && <Alert variant="destructive">{failureMessage(error)}</Alert>}
+				</ResponsiveDialogBody>
+				<ResponsiveDialogFooter busy={pending}>
+					<Button type="submit" disabled={candidates.length === 0 || pending}>
+						{held ? `Move and ${verb}` : `Move bots and ${verb}`}
+					</Button>
+				</ResponsiveDialogFooter>
+			</ResponsiveDialogForm>
+		</ResponsiveDialogContent>
 	);
 }
 
@@ -1321,7 +1325,7 @@ function Models({ provider }: { provider: ModelProvider }) {
 					);
 				})}
 			</ScrollingWhen>
-			<Dialog
+			<ResponsiveDialog
 				open={movingOff !== undefined}
 				onOpenChange={(open) => !open && setMovingOff(undefined)}
 			>
@@ -1334,7 +1338,7 @@ function Models({ provider }: { provider: ModelProvider }) {
 						done={() => setMovingOff(undefined)}
 					/>
 				)}
-			</Dialog>
+			</ResponsiveDialog>
 			{custom &&
 				(adding ? (
 					<AddModelRow provider={provider} done={() => setAdding(false)} />
@@ -1396,71 +1400,71 @@ function MoveBotsDialog({
 	}
 
 	return (
-		<DialogForm width="compact" onSubmit={submit}>
-			<DialogFormHeader title={`Turn off ${name}`} />
-			<DialogFormBody>
-				<DialogDescription>
-					{hasBots
-						? `${bots.length === 1 ? "This bot uses" : "These bots use"} ${name}${held ? `, and so do ${LIST.format(holderNames(held))}` : ""}.`
-						: `${capitalise(LIST.format(held ? holderNames(held) : []))} use ${name}.`}
-					{candidates.length > 0 &&
-						(hasBots
-							? ` Choose the model to move ${bots.length === 1 && !held ? "it" : "them"} to.`
-							: " Choose the model each moves to.")}
-				</DialogDescription>
-				{hasBots && <NamedBotFaces bots={bots} label={`Bots on ${name}`} />}
-				{candidates.length === 0 ? (
-					<Alert variant="destructive">
-						{name} is the only model turned on. Turn on another first, so there's one to move to.
-					</Alert>
-				) : (
-					<>
-						{hasBots && candidates.length > MODEL_SEARCH_THRESHOLD && (
-							<SearchField
-								label="Search models"
-								placeholder={`Search ${candidates.length} models`}
-								value={search}
-								onChange={setSearch}
-							/>
-						)}
-						{hasBots && (
-							<DialogFormScroll height="picker-tall">
-								<ModelChoiceList
-									models={shown}
-									chosen={chosen}
-									onChoose={setPicked}
-									empty={noMatchesLabel("models", search)}
+		<ResponsiveDialogContent width="compact">
+			<ResponsiveDialogHeader title={`Turn off ${name}`} />
+			<ResponsiveDialogForm onSubmit={submit}>
+				<ResponsiveDialogBody>
+					<ResponsiveDialogDescription>
+						{hasBots
+							? `${bots.length === 1 ? "This bot uses" : "These bots use"} ${name}${held ? `, and so do ${LIST.format(holderNames(held))}` : ""}.`
+							: `${capitalise(LIST.format(held ? holderNames(held) : []))} use ${name}.`}
+						{candidates.length > 0 &&
+							(hasBots
+								? ` Choose the model to move ${bots.length === 1 && !held ? "it" : "them"} to.`
+								: " Choose the model each moves to.")}
+					</ResponsiveDialogDescription>
+					{hasBots && <NamedBotFaces bots={bots} label={`Bots on ${name}`} />}
+					{candidates.length === 0 ? (
+						<Alert variant="destructive">
+							{name} is the only model turned on. Turn on another first, so there's one to move to.
+						</Alert>
+					) : (
+						<>
+							{hasBots && candidates.length > MODEL_SEARCH_THRESHOLD && (
+								<SearchField
+									label="Search models"
+									placeholder={`Search ${candidates.length} models`}
+									value={search}
+									onChange={setSearch}
 								/>
-							</DialogFormScroll>
-						)}
-						{held && (
-							<SettingsGroup>
-								<SettingMoveRows
-									held={held}
-									candidates={candidates}
-									moves={settingMoves}
-									onChange={changeSettingMoves}
-								/>
-							</SettingsGroup>
-						)}
-					</>
-				)}
-				{actions.switchOffModel.error && (
-					<Alert variant="destructive">{failureMessage(actions.switchOffModel.error)}</Alert>
-				)}
-			</DialogFormBody>
-			<DialogFormFooter
-				action={
-					held
-						? "Move and turn off"
-						: bots.length === 1
-							? "Move bot and turn off"
-							: "Move bots and turn off"
-				}
-				actionDisabled={!chosen || actions.switchOffModel.isPending}
-				onCancel={done}
-			/>
-		</DialogForm>
+							)}
+							{hasBots && (
+								<div className="flex flex-col gap-5 md:max-h-picker-tall md:overflow-y-auto">
+									<ModelChoiceList
+										models={shown}
+										chosen={chosen}
+										onChoose={setPicked}
+										empty={noMatchesLabel("models", search)}
+									/>
+								</div>
+							)}
+							{held && (
+								<SettingsGroup>
+									<SettingMoveRows
+										held={held}
+										candidates={candidates}
+										moves={settingMoves}
+										onChange={changeSettingMoves}
+									/>
+								</SettingsGroup>
+							)}
+						</>
+					)}
+					{actions.switchOffModel.error && (
+						<Alert variant="destructive">{failureMessage(actions.switchOffModel.error)}</Alert>
+					)}
+				</ResponsiveDialogBody>
+				<ResponsiveDialogFooter busy={actions.switchOffModel.isPending}>
+					<Button type="submit" disabled={!chosen || actions.switchOffModel.isPending}>
+						{held
+							? "Move and turn off"
+							: bots.length === 1
+								? "Move bot and turn off"
+								: "Move bots and turn off"}
+					</Button>
+				</ResponsiveDialogFooter>
+			</ResponsiveDialogForm>
+		</ResponsiveDialogContent>
 	);
 }
 
@@ -1499,12 +1503,12 @@ function AddModelRow({ provider, done }: { provider: ModelProvider; done: () => 
 function EditCapabilities({ provider, model }: { provider: ModelProvider; model: ProviderModel }) {
 	const [open, setOpen] = useState(false);
 	return (
-		<Dialog open={open} onOpenChange={setOpen}>
+		<ResponsiveDialog open={open} onOpenChange={setOpen}>
 			<IconButton label={`What ${modelName(model)} can do`} onClick={() => setOpen(true)}>
 				<Pencil />
 			</IconButton>
 			{open && <CapabilitiesDialog provider={provider} model={model} done={() => setOpen(false)} />}
-		</Dialog>
+		</ResponsiveDialog>
 	);
 }
 
@@ -1547,52 +1551,56 @@ function CapabilitiesDialog({
 	}
 
 	return (
-		<DialogForm width="compact" onSubmit={submit}>
-			<DialogFormHeader title="What it can do" />
-			<DialogFormBody>
-				<DialogDescription className="font-mono">{model.modelId}</DialogDescription>
-				{offered.length === 0 ? (
-					<p className="m-0 text-xs text-muted-foreground">
-						The server lists nothing this model can do, so there's nothing to switch.
-					</p>
-				) : (
-					<SettingsGroup>
-						{offered.map((entry) => {
-							const Icon = capabilityIcons[entry.key];
-							const on = chosen.includes(entry.key);
-							return (
-								<SettingsRow
-									key={entry.key}
-									icon={<Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
-									label={entry.name}
-									sub={entry.description}
-									trailing={
-										<Switch
-											checked={on}
-											aria-label={entry.name}
-											onCheckedChange={(next) =>
-												setChosen(
-													next
-														? [...chosen, entry.key]
-														: chosen.filter((capability) => capability !== entry.key),
-												)
-											}
-										/>
-									}
-								/>
-							);
-						})}
-					</SettingsGroup>
-				)}
-				{actions.updateModel.error && (
-					<Alert variant="destructive">{failureMessage(actions.updateModel.error)}</Alert>
-				)}
-			</DialogFormBody>
-			<DialogFormFooter
-				action="Save"
-				actionDisabled={actions.updateModel.isPending}
-				onCancel={done}
-			/>
-		</DialogForm>
+		<ResponsiveDialogContent width="compact">
+			<ResponsiveDialogHeader title="What it can do" />
+			<ResponsiveDialogForm onSubmit={submit}>
+				<ResponsiveDialogBody>
+					<ResponsiveDialogDescription className="font-mono">
+						{model.modelId}
+					</ResponsiveDialogDescription>
+					{offered.length === 0 ? (
+						<p className="m-0 text-xs text-muted-foreground">
+							The server lists nothing this model can do, so there's nothing to switch.
+						</p>
+					) : (
+						<SettingsGroup>
+							{offered.map((entry) => {
+								const Icon = capabilityIcons[entry.key];
+								const on = chosen.includes(entry.key);
+								return (
+									<SettingsRow
+										key={entry.key}
+										icon={<Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
+										label={entry.name}
+										sub={entry.description}
+										trailing={
+											<Switch
+												checked={on}
+												aria-label={entry.name}
+												onCheckedChange={(next) =>
+													setChosen(
+														next
+															? [...chosen, entry.key]
+															: chosen.filter((capability) => capability !== entry.key),
+													)
+												}
+											/>
+										}
+									/>
+								);
+							})}
+						</SettingsGroup>
+					)}
+					{actions.updateModel.error && (
+						<Alert variant="destructive">{failureMessage(actions.updateModel.error)}</Alert>
+					)}
+				</ResponsiveDialogBody>
+				<ResponsiveDialogFooter busy={actions.updateModel.isPending}>
+					<Button type="submit" disabled={actions.updateModel.isPending}>
+						Save
+					</Button>
+				</ResponsiveDialogFooter>
+			</ResponsiveDialogForm>
+		</ResponsiveDialogContent>
 	);
 }

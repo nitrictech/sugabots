@@ -34,17 +34,19 @@ import { Alert } from "@/ui/alert.tsx";
 import { useBackToLinkedPage, useLeave } from "@/ui/back-button.tsx";
 import { Button } from "@/ui/button.tsx";
 import { DeleteDialog } from "@/ui/delete-dialog.tsx";
-import { Dialog } from "@/ui/dialog.tsx";
-import {
-	DialogForm,
-	DialogFormBody,
-	DialogFormFooter,
-	DialogFormHeader,
-} from "@/ui/dialog-form.tsx";
 import { EmptyState } from "@/ui/empty-state.tsx";
+import { FieldLabel } from "@/ui/field.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { Input } from "@/ui/input.tsx";
 import { MemberAvatar } from "@/ui/member-avatar.tsx";
+import {
+	ResponsiveDialog,
+	ResponsiveDialogBody,
+	ResponsiveDialogContent,
+	ResponsiveDialogFooter,
+	ResponsiveDialogForm,
+	ResponsiveDialogHeader,
+} from "@/ui/responsive-dialog.tsx";
 import { SegmentedControl } from "@/ui/segmented-control.tsx";
 import {
 	PageBackLink,
@@ -194,13 +196,13 @@ function Roster({
 					canManage={canManage}
 				/>
 			)}
-			<Dialog open={inviting} onOpenChange={setInviting}>
+			<ResponsiveDialog open={inviting} onOpenChange={setInviting}>
 				<InviteMembersDialog
 					workspaceId={workspaceId}
 					canManageAdmins={canManageAdmins}
 					done={() => setInviting(false)}
 				/>
-			</Dialog>
+			</ResponsiveDialog>
 		</SettingsPage>
 	);
 }
@@ -539,49 +541,50 @@ function InviteMembersDialog({
 	}
 
 	return (
-		<DialogForm onSubmit={submit}>
-			<DialogFormHeader title="Invite members" />
-			<DialogFormBody>
-				<label htmlFor={emailsId} className="sr-only">
-					Email addresses
-				</label>
-				<Input
-					id={emailsId}
-					value={text}
-					onChange={(event) => setText(event.target.value)}
-					placeholder="Email addresses, separated by commas"
-					disabled={sending}
-					autoComplete="off"
-				/>
-				<SettingsGroup note={workspaceRoleDescription(role)}>
-					<SettingsRow
-						label="Role"
-						trailing={
-							<SegmentedControl
-								aria-label="Role"
-								value={role}
-								onValueChange={setRole}
-								options={roleOptions(canManageAdmins)}
-							/>
-						}
+		<ResponsiveDialogContent>
+			<ResponsiveDialogHeader title="Invite members" />
+			<ResponsiveDialogForm onSubmit={submit}>
+				<ResponsiveDialogBody>
+					<FieldLabel htmlFor={emailsId} className="sr-only">
+						Email addresses
+					</FieldLabel>
+					<Input
+						id={emailsId}
+						value={text}
+						onChange={(event) => setText(event.target.value)}
+						placeholder="Email addresses, separated by commas"
+						disabled={sending}
+						autoComplete="off"
 					/>
-				</SettingsGroup>
-				{failed.length > 0 && (
-					<Alert variant="destructive">
-						{failed.map((failure) => (
-							<span key={failure.email} className="block">
-								{failure.email}: {failure.reason}
-							</span>
-						))}
-					</Alert>
-				)}
-			</DialogFormBody>
-			<DialogFormFooter
-				action="Send"
-				actionDisabled={sending || emails.length === 0}
-				cancelDisabled={sending}
-				onCancel={done}
-			/>
-		</DialogForm>
+					<SettingsGroup note={workspaceRoleDescription(role)}>
+						<SettingsRow
+							label="Role"
+							trailing={
+								<SegmentedControl
+									aria-label="Role"
+									value={role}
+									onValueChange={setRole}
+									options={roleOptions(canManageAdmins)}
+								/>
+							}
+						/>
+					</SettingsGroup>
+					{failed.length > 0 && (
+						<Alert variant="destructive">
+							{failed.map((failure) => (
+								<span key={failure.email} className="block">
+									{failure.email}: {failure.reason}
+								</span>
+							))}
+						</Alert>
+					)}
+				</ResponsiveDialogBody>
+				<ResponsiveDialogFooter busy={sending}>
+					<Button type="submit" disabled={sending || emails.length === 0}>
+						Send
+					</Button>
+				</ResponsiveDialogFooter>
+			</ResponsiveDialogForm>
+		</ResponsiveDialogContent>
 	);
 }

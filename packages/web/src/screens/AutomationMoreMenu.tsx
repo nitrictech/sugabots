@@ -4,10 +4,10 @@ import { useState } from "react";
 import { useAutomationActions, useAutomations } from "@/lib/automations.ts";
 import { useAutomationControls } from "@/lib/chats.ts";
 import { type ResourceOwner, useNavigateToOwnerPage } from "@/lib/resource-owner.tsx";
-import { Dialog } from "@/ui/dialog.tsx";
 import { DropdownMenuItem } from "@/ui/dropdown-menu.tsx";
 import { MoreMenu } from "@/ui/more-menu.tsx";
 import { NameDialog } from "@/ui/name-dialog.tsx";
+import { ResponsiveDialog } from "@/ui/responsive-dialog.tsx";
 import { buildAutomationCopy, DeleteAutomation } from "./AutomationEditor.tsx";
 
 /**
@@ -80,7 +80,10 @@ export function AutomationMoreMenu({
 					Delete automation
 				</DropdownMenuItem>
 			</MoreMenu>
-			<Dialog open={open === "rename"} onOpenChange={(opened) => !opened && setOpen(undefined)}>
+			<ResponsiveDialog
+				open={open === "rename"}
+				onOpenChange={(opened) => !opened && setOpen(undefined)}
+			>
 				{open === "rename" && (
 					<NameDialog
 						title="Rename automation"
@@ -93,7 +96,7 @@ export function AutomationMoreMenu({
 						}}
 					/>
 				)}
-			</Dialog>
+			</ResponsiveDialog>
 			<DeleteAutomation
 				placed={{ automation, owner }}
 				open={open === "delete"}

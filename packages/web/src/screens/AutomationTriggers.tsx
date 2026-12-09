@@ -20,13 +20,12 @@ import { useSaving } from "@/lib/saving.ts";
 import { Alert } from "@/ui/alert.tsx";
 import { Button } from "@/ui/button.tsx";
 import {
-	DialogFormBody,
-	DialogFormFooter,
-	DialogFormFrame,
-	DialogFormHeader,
-	DialogFormScroll,
-	DialogFormStep,
-} from "@/ui/dialog-form.tsx";
+	ResponsiveDialogBody,
+	ResponsiveDialogContent,
+	ResponsiveDialogFooter,
+	ResponsiveDialogForm,
+	ResponsiveDialogHeader,
+} from "@/ui/responsive-dialog.tsx";
 import { SettingsAddRow, SettingsGroup, SettingsRow } from "@/ui/settings-page.tsx";
 import {
 	NEW_REPOSITORY_TRIGGER,
@@ -298,21 +297,29 @@ export function TriggerDialog({
 
 	if (!draft) {
 		return (
-			<DialogFormFrame>
-				<TriggerKindStep
-					owner={owner}
-					onChoose={(kind) => setDraft(newTriggerDraft(kind))}
-					done={done}
-				/>
-			</DialogFormFrame>
+			<ResponsiveDialogContent>
+				<TriggerKindStep owner={owner} onChoose={(kind) => setDraft(newTriggerDraft(kind))} />
+			</ResponsiveDialogContent>
 		);
 	}
 	const choice = triggerKindChoice(draft.kind);
 	const written = buildTriggerInput(draft);
 	const saving = settings === undefined;
 	return (
-		<DialogFormFrame>
-			<DialogFormStep
+		<ResponsiveDialogContent>
+			<ResponsiveDialogHeader
+				title={choice.label}
+				backDisabled={pending}
+				onBack={
+					editing || adding === "routines"
+						? undefined
+						: () => {
+								setDraft(undefined);
+								setFilterEditing(false);
+							}
+				}
+			/>
+			<ResponsiveDialogForm
 				onSubmit={(event) => {
 					event.preventDefault();
 					if (saving && !filterEditing && "input" in written)
@@ -320,20 +327,8 @@ export function TriggerDialog({
 					else if (!saving) done();
 				}}
 			>
-				<DialogFormHeader
-					title={choice.label}
-					onBack={
-						editing || adding === "routines"
-							? undefined
-							: () => {
-									setDraft(undefined);
-									setFilterEditing(false);
-								}
-					}
-					backDisabled={pending}
-				/>
-				<DialogFormBody>
-					<DialogFormScroll height="picker-tall">
+				<ResponsiveDialogBody>
+					<div className="flex flex-col gap-5 md:max-h-picker-tall md:overflow-y-auto">
 						{settings ?? (
 							<DraftGroups
 								owner={owner}
@@ -342,37 +337,39 @@ export function TriggerDialog({
 								onFilterEditingChange={setFilterEditing}
 							/>
 						)}
-					</DialogFormScroll>
+					</div>
 					{failure !== undefined && <Alert variant="destructive">{failureMessage(failure)}</Alert>}
-				</DialogFormBody>
-				<DialogFormFooter
-					beside={
-						onRemove && (
-							<Button
-								type="button"
-								variant="secondary"
-								className="mr-auto"
-								disabled={pending}
-								onClick={() => void settle(onRemove)}
-							>
-								Remove
-							</Button>
-						)
-					}
-					onCancel={saving ? done : undefined}
-					cancel={saving}
-					cancelDisabled={pending}
-					action={
-						saving
+				</ResponsiveDialogBody>
+				<ResponsiveDialogFooter busy={pending} cancel={false}>
+					{onRemove && (
+						<Button
+							type="button"
+							variant="secondary"
+							className="md:mr-auto"
+							disabled={pending}
+							onClick={() => void settle(onRemove)}
+						>
+							Remove
+						</Button>
+					)}
+					{saving && (
+						<Button type="button" variant="outline" disabled={pending} onClick={done}>
+							Cancel
+						</Button>
+					)}
+					<Button
+						type="submit"
+						disabled={pending || (saving && (filterEditing || !("input" in written)))}
+					>
+						{saving
 							? editing
 								? "Save"
 								: SECTION_WORDS[chooseTriggerSection(draft.kind)].add
-							: "Done"
-					}
-					actionDisabled={pending || (saving && (filterEditing || !("input" in written)))}
-				/>
-			</DialogFormStep>
-		</DialogFormFrame>
+							: "Done"}
+					</Button>
+				</ResponsiveDialogFooter>
+			</ResponsiveDialogForm>
+		</ResponsiveDialogContent>
 	);
 }
 

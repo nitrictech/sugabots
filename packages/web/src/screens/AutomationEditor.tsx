@@ -20,7 +20,7 @@ import {
 import { Alert } from "@/ui/alert.tsx";
 import { Button } from "@/ui/button.tsx";
 import { DeleteDialog } from "@/ui/delete-dialog.tsx";
-import { Dialog } from "@/ui/dialog.tsx";
+import { ResponsiveDialog } from "@/ui/responsive-dialog.tsx";
 import {
 	SettingsFieldRow,
 	SettingsGroup,
@@ -138,7 +138,10 @@ export function NewAutomationPage({
 					Create automation
 				</Button>
 			</div>
-			<Dialog open={open !== undefined} onOpenChange={(opened) => !opened && setOpen(undefined)}>
+			<ResponsiveDialog
+				open={open !== undefined}
+				onOpenChange={(opened) => !opened && setOpen(undefined)}
+			>
 				{open !== undefined && (
 					<TriggerDialog
 						owner={owner}
@@ -161,7 +164,7 @@ export function NewAutomationPage({
 						done={() => setOpen(undefined)}
 					/>
 				)}
-			</Dialog>
+			</ResponsiveDialog>
 		</SettingsPage>
 	);
 }

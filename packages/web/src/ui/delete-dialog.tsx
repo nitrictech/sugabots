@@ -1,11 +1,19 @@
 import { type ReactNode, useRef } from "react";
 import { Alert } from "@/ui/alert.tsx";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/ui/dialog.tsx";
+import { Button } from "@/ui/button.tsx";
+import {
+	ResponsiveDialog,
+	ResponsiveDialogBody,
+	ResponsiveDialogContent,
+	ResponsiveDialogFooter,
+	ResponsiveDialogForm,
+	ResponsiveDialogHeader,
+} from "@/ui/responsive-dialog.tsx";
 
-const choice =
-	"flex-1 focus-visible:outline-hidden focus-visible:inset-shadow-ring p-3 text-sm transition-colors hover:bg-chip disabled:cursor-default disabled:opacity-50";
-
-/** A confirmation with Cancel and a red action side by side, like a phone's alert. */
+/**
+ * A confirmation with Cancel and a red action. Cancel takes the focus, so a
+ * stray Enter can't delete; nothing closes it while it works.
+ */
 export function DeleteDialog({
 	open,
 	onOpenChange,
@@ -28,56 +36,33 @@ export function DeleteDialog({
 }) {
 	const cancel = useRef<HTMLButtonElement>(null);
 	return (
-		<Dialog
-			open={open}
-			onOpenChange={(nextOpen) => {
-				if (!pending) onOpenChange(nextOpen);
-			}}
-		>
-			{/* Cancel takes the focus so a stray Enter can't delete. */}
-			<DialogContent
-				showCloseButton={false}
-				initialFocus={cancel}
-				className="max-w-(--dialog-compact-max-width) gap-0 overflow-hidden rounded-3xl p-0 text-center sm:max-w-96"
-			>
-				<form
-					className="contents"
+		<ResponsiveDialog open={open} onOpenChange={onOpenChange}>
+			<ResponsiveDialogContent width="compact" initialFocus={cancel}>
+				<ResponsiveDialogHeader title={title} description={description} />
+				<ResponsiveDialogForm
 					onSubmit={(event) => {
 						event.preventDefault();
 						void onDelete();
 					}}
 				>
-					<div className="flex flex-col items-center gap-2 px-5 pt-6 pb-4">
-						<DialogTitle className="text-sm">{title}</DialogTitle>
-						<DialogDescription className="text-xs text-pretty leading-normal">
-							{description}
-						</DialogDescription>
-						{error && (
-							<Alert variant="destructive" className="mt-2 text-left">
-								{error}
-							</Alert>
-						)}
-					</div>
-					<div className="flex border-border-strong border-t">
-						<button
-							ref={cancel}
-							type="button"
-							className={`${choice} rounded-bl-3xl border-border-strong border-r font-medium text-soft-foreground`}
-							disabled={pending}
-							onClick={() => onOpenChange(false)}
-						>
-							Cancel
-						</button>
-						<button
+					{error && (
+						<ResponsiveDialogBody>
+							<Alert variant="destructive">{error}</Alert>
+						</ResponsiveDialogBody>
+					)}
+					<ResponsiveDialogFooter busy={pending} cancelRef={cancel}>
+						{/* The readable red: the stock button's red text is too faint on its tint in dark mode. */}
+						<Button
 							type="submit"
-							className={`${choice} rounded-br-3xl font-semibold text-destructive-text`}
+							variant="destructive"
+							className="text-destructive-text"
 							disabled={pending}
 						>
 							{confirmLabel}
-						</button>
-					</div>
-				</form>
-			</DialogContent>
-		</Dialog>
+						</Button>
+					</ResponsiveDialogFooter>
+				</ResponsiveDialogForm>
+			</ResponsiveDialogContent>
+		</ResponsiveDialog>
 	);
 }

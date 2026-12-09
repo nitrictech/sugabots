@@ -4,7 +4,7 @@ import { useState } from "react";
 import { expect, fn, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { growthDesk } from "@/shell/story-fixtures.test-support.ts";
-import { Dialog } from "@/ui/dialog.tsx";
+import { ResponsiveDialog } from "@/ui/responsive-dialog.tsx";
 import { buildTriggerDraft, TriggerDialog, TriggersGroup } from "./AutomationTriggers.tsx";
 
 /*
@@ -95,7 +95,7 @@ export const EditingARoutine = meta.story({
 		},
 	],
 	render: () => (
-		<Dialog open>
+		<ResponsiveDialog open onOpenChange={() => {}}>
 			<TriggerDialog
 				owner={{ bot: growthDesk }}
 				editing={buildTriggerDraft(weekdayMornings)}
@@ -103,7 +103,7 @@ export const EditingARoutine = meta.story({
 				onRemove={removeRoutine}
 				done={fn()}
 			/>
-		</Dialog>
+		</ResponsiveDialog>
 	),
 	play: async ({ userEvent }) => {
 		const dialog = await screen.findByRole("dialog");
