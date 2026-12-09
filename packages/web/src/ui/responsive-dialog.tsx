@@ -182,13 +182,23 @@ function ResponsiveDialogDescription(props: ComponentProps<typeof DialogDescript
 	return <Description {...props} />;
 }
 
-/** Everything between the header and footer: the only part that scrolls. */
-function ResponsiveDialogBody({ className, ...props }: ComponentProps<"div">) {
+/**
+ * Everything between the header and footer: the only part that scrolls, with
+ * its scrollbar at the dialog's edge. `pinned`, such as a search, stays above it.
+ */
+function ResponsiveDialogBody({
+	pinned,
+	className,
+	...props
+}: ComponentProps<"div"> & { pinned?: ReactNode }) {
 	return (
-		<div
-			className={cn("flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4", className)}
-			{...props}
-		/>
+		<>
+			{pinned && <div className="flex shrink-0 flex-col gap-4 px-4 pb-4">{pinned}</div>}
+			<div
+				className={cn("flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4", className)}
+				{...props}
+			/>
+		</>
 	);
 }
 

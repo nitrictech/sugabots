@@ -228,42 +228,40 @@ function AddRepositoryDialog({
 		<ResponsiveDialogContent>
 			<ResponsiveDialogHeader title={`Add from ${account}`} />
 
-			<ResponsiveDialogBody>
-				<SearchField label="Search repositories" value={query} onChange={setQuery} />
+			<ResponsiveDialogBody
+				pinned={<SearchField label="Search repositories" value={query} onChange={setQuery} />}
+				className="gap-5 md:max-h-repos"
+			>
 				{error !== undefined && <Alert variant="destructive">{failureMessage(error)}</Alert>}
 				{reached.error && <Alert variant="destructive">{failureMessage(reached.error)}</Alert>}
-				<div className="flex flex-col gap-5 md:max-h-repos md:overflow-y-auto">
-					{shown.length > 0 ? (
-						<SettingsGroup>
-							{shown.map((choice) => (
-								<SettingsRow
-									key={choice.repository}
-									icon={choice.private ? <Lock size={14} /> : <BookOpen size={14} />}
-									label={<span className="font-mono text-xs">{choice.repository}</span>}
-									sub={choice.private ? "Private" : "Public"}
-									trailing={
-										adding === choice.repository ? (
-											<SettingsValue>Adding…</SettingsValue>
-										) : undefined
-									}
-									onClick={adding === undefined ? () => void addOne(choice.repository) : undefined}
-								/>
-							))}
-						</SettingsGroup>
-					) : reached.isPending ? (
+				{shown.length > 0 ? (
+					<SettingsGroup>
+						{shown.map((choice) => (
+							<SettingsRow
+								key={choice.repository}
+								icon={choice.private ? <Lock size={14} /> : <BookOpen size={14} />}
+								label={<span className="font-mono text-xs">{choice.repository}</span>}
+								sub={choice.private ? "Private" : "Public"}
+								trailing={
+									adding === choice.repository ? <SettingsValue>Adding…</SettingsValue> : undefined
+								}
+								onClick={adding === undefined ? () => void addOne(choice.repository) : undefined}
+							/>
+						))}
+					</SettingsGroup>
+				) : reached.isPending ? (
+					<p className="m-0 px-1 text-muted-foreground text-xs">
+						Finding the repositories the app reaches…
+					</p>
+				) : (
+					!reached.isError && (
 						<p className="m-0 px-1 text-muted-foreground text-xs">
-							Finding the repositories the app reaches…
+							{!searching
+								? `The connector has every repository the app reaches on ${account}.`
+								: noMatchesLabel("repositories", query)}
 						</p>
-					) : (
-						!reached.isError && (
-							<p className="m-0 px-1 text-muted-foreground text-xs">
-								{!searching
-									? `The connector has every repository the app reaches on ${account}.`
-									: noMatchesLabel("repositories", query)}
-							</p>
-						)
-					)}
-				</div>
+					)
+				)}
 			</ResponsiveDialogBody>
 			<ResponsiveDialogFooter busy={adding !== undefined}></ResponsiveDialogFooter>
 		</ResponsiveDialogContent>

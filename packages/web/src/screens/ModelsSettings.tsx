@@ -474,37 +474,35 @@ export function AddProviderDialog({
 		<ResponsiveDialogContent>
 			<ResponsiveDialogHeader title="Add provider" />
 
-			<ResponsiveDialogBody>
-				{/* The built-in providers run longer than a short window, so the list scrolls inside the dialog. */}
-				<div className="flex flex-col gap-5 md:max-h-picker-tall md:overflow-y-auto">
-					{groups.map((group) => (
-						<SettingsGroup key={group.label} label={group.label}>
-							{group.builtIns.map((builtIn) => (
-								<SettingsRow
-									key={builtIn.id}
-									icon={<ProviderTile name={builtIn.name} builtIn={builtIn.id} />}
-									label={builtIn.name}
-									sub={firstSentence(builtIn.hint)}
-									chevron
-									onClick={() => setChoice({ builtIn, existing: byBuiltIn.get(builtIn.id) })}
-								/>
-							))}
-						</SettingsGroup>
-					))}
-					<SettingsGroup label="Something else">
-						<SettingsRow
-							icon={
-								<SettingsRowIcon>
-									<Code size={15} strokeWidth={2.2} />
-								</SettingsRowIcon>
-							}
-							label="Custom provider"
-							sub="Any service using the OpenAI or Anthropic format"
-							chevron
-							onClick={() => setChoice("custom")}
-						/>
+			{/* The built-in providers run longer than a short window, so the list scrolls inside the dialog. */}
+			<ResponsiveDialogBody className="gap-5 md:max-h-picker-tall">
+				{groups.map((group) => (
+					<SettingsGroup key={group.label} label={group.label}>
+						{group.builtIns.map((builtIn) => (
+							<SettingsRow
+								key={builtIn.id}
+								icon={<ProviderTile name={builtIn.name} builtIn={builtIn.id} />}
+								label={builtIn.name}
+								sub={firstSentence(builtIn.hint)}
+								chevron
+								onClick={() => setChoice({ builtIn, existing: byBuiltIn.get(builtIn.id) })}
+							/>
+						))}
 					</SettingsGroup>
-				</div>
+				))}
+				<SettingsGroup label="Custom">
+					<SettingsRow
+						icon={
+							<SettingsRowIcon>
+								<Code size={15} strokeWidth={2.2} />
+							</SettingsRowIcon>
+						}
+						label="Custom provider"
+						sub="Any service using the OpenAI or Anthropic format"
+						chevron
+						onClick={() => setChoice("custom")}
+					/>
+				</SettingsGroup>
 			</ResponsiveDialogBody>
 			<ResponsiveDialogFooter />
 		</ResponsiveDialogContent>

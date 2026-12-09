@@ -151,30 +151,35 @@ function TimeZoneStep({
 					void save();
 				}}
 			>
-				<ResponsiveDialogBody>
-					<SearchField label={searchLabel} value={search.query} onChange={search.setQuery} />
-					{/* One height on every step, so going into a region and back doesn't resize the dialog. */}
-					<div className="-mx-1 flex h-time-zones flex-col gap-5 overflow-y-auto px-1">
-						{!search.searching && !region ? (
-							<>
-								{deviceChoice && <SettingsGroup>{zoneRow(deviceChoice)}</SettingsGroup>}
-								<SettingsGroup label="Regions">{regions.map(regionRow)}</SettingsGroup>
-							</>
-						) : (
-							<SettingsGroup>
-								{search.matches.map(zoneRow)}
-								{search.matches.length === 0 && (
-									<SettingsRow label={noMatchesLabel("time zones", search.query)} />
-								)}
-							</SettingsGroup>
-						)}
-					</div>
-					{withRoutines > 0 && (
-						<Note>
-							All routines on {timeZonePlace(current)} time will now run in whichever zone you pick.
-						</Note>
+				{/* One height on every step, so going into a region and back doesn't resize the dialog. */}
+				<ResponsiveDialogBody
+					pinned={
+						<>
+							<SearchField label={searchLabel} value={search.query} onChange={search.setQuery} />
+							{withRoutines > 0 && (
+								<Note>
+									All routines on {timeZonePlace(current)} time will now run in whichever zone you
+									pick.
+								</Note>
+							)}
+							{change.error && <Alert variant="destructive">{failureMessage(change.error)}</Alert>}
+						</>
+					}
+					className="h-time-zones flex-none gap-5"
+				>
+					{!search.searching && !region ? (
+						<>
+							{deviceChoice && <SettingsGroup>{zoneRow(deviceChoice)}</SettingsGroup>}
+							<SettingsGroup label="Regions">{regions.map(regionRow)}</SettingsGroup>
+						</>
+					) : (
+						<SettingsGroup>
+							{search.matches.map(zoneRow)}
+							{search.matches.length === 0 && (
+								<SettingsRow label={noMatchesLabel("time zones", search.query)} />
+							)}
+						</SettingsGroup>
 					)}
-					{change.error && <Alert variant="destructive">{failureMessage(change.error)}</Alert>}
 				</ResponsiveDialogBody>
 				<ResponsiveDialogFooter busy={change.isPending}>
 					<Button type="submit" disabled={!moving || change.isPending}>

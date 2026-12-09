@@ -77,34 +77,34 @@ export function TriggerKindStep({
 	return (
 		<>
 			<ResponsiveDialogHeader title="Add a trigger" />
-			<ResponsiveDialogBody>
-				<SearchField label="Search triggers" value={query} onChange={setQuery} />
-				<div className="flex flex-col gap-5 md:max-h-picker md:overflow-y-auto">
-					{own.length > 0 && <SettingsGroup label="Built in">{own.map(row)}</SettingsGroup>}
-					<SettingsGroup
-						label={"bot" in owner ? "From this bot's connectors" : "From this project's connectors"}
-					>
-						{connectorTriggers.map(row)}
-						<SettingsRow
-							label={
-								connectorTriggers.length > 0
-									? "Add another connector"
-									: !searching
-										? "No connectors with triggers yet"
-										: noMatchesLabel("connectors", query)
-							}
-							sub={
-								connectorTriggers.length > 0
-									? `On ${ownerName(owner)}'s Connectors page`
-									: `Add a connector on ${ownerName(owner)}'s Connectors page`
-							}
-							trailing={
-								<ArrowUpRight aria-hidden size={15} className="shrink-0 text-subtle-foreground" />
-							}
-							render={ownerLink(owner, { page: "connectors" })}
-						/>
-					</SettingsGroup>
-				</div>
+			<ResponsiveDialogBody
+				pinned={<SearchField label="Search triggers" value={query} onChange={setQuery} />}
+				className="gap-5 md:max-h-picker"
+			>
+				{own.length > 0 && <SettingsGroup label="Built in">{own.map(row)}</SettingsGroup>}
+				<SettingsGroup
+					label={"bot" in owner ? "From this bot's connectors" : "From this project's connectors"}
+				>
+					{connectorTriggers.map(row)}
+					<SettingsRow
+						label={
+							connectorTriggers.length > 0
+								? "Add another connector"
+								: !searching
+									? "No connectors with triggers yet"
+									: noMatchesLabel("connectors", query)
+						}
+						sub={
+							connectorTriggers.length > 0
+								? `On ${ownerName(owner)}'s Connectors page`
+								: `Add a connector on ${ownerName(owner)}'s Connectors page`
+						}
+						trailing={
+							<ArrowUpRight aria-hidden size={15} className="shrink-0 text-subtle-foreground" />
+						}
+						render={ownerLink(owner, { page: "connectors" })}
+					/>
+				</SettingsGroup>
 			</ResponsiveDialogBody>
 		</>
 	);
