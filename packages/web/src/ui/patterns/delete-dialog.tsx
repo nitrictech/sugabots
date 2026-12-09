@@ -11,7 +11,7 @@ import {
 } from "@/ui/primitives/responsive-dialog.tsx";
 
 /**
- * Confirm an irreversible action, with Cancel and a red action. Use DialogForm when the member
+ * Confirm an irreversible action, with Cancel and a red action. Use ResponsiveDialog when the member
  * needs to enter information. Name the item in the title and explain the loss in the
  * description. Cancel takes the focus, so a stray Enter can't delete; nothing closes the dialog
  * while the action runs.
