@@ -1,5 +1,6 @@
 import type { Bot, BotUpdate, NewBot } from "@sugabots/contracts";
 import {
+	type QueryClient,
 	queryOptions,
 	skipToken,
 	useMutation,
@@ -152,6 +153,9 @@ export function useCreateBot() {
 	});
 }
 
+/** What every change to a bot in the workspace `workspaceId` is saved under. */
+const botUpdateKey = (workspaceId: string | undefined) => ["bot-update", workspaceId];
+
 /**
  * Saves a change to one bot. The roster is patched before the API answers,
  * so a switch moves under the pointer rather than after a round trip. Changes
@@ -165,7 +169,7 @@ export function useUpdateBot(botId: string) {
 	const workspaceId = useWorkspace().workspace?.id;
 	const invalidate = useInvalidateBots();
 	const rosterKey = ["bots", workspaceId];
-	const mutationKey = ["bot-update", workspaceId];
+	const mutationKey = botUpdateKey(workspaceId);
 	// Counts this change itself until its own callbacks are done.
 	const othersPending = () => queries.isMutating({ mutationKey }) > 1;
 
@@ -198,6 +202,19 @@ export function useUpdateBot(botId: string) {
 	});
 }
 
+/**
+ * Fetches again what shows the workspace's bots once one changed, unless
+ * changes made here to a bot are still on their way: those are shown over
+ * what the server has, and the refetch once they settle shows this change too.
+ */
+export async function refreshAfterBotChange(
+	queries: QueryClient,
+	workspaceId: string | undefined,
+): Promise<void> {
+	if (queries.isMutating({ mutationKey: botUpdateKey(workspaceId) }) > 0) return;
+	await refreshBots(queries, workspaceId);
+}
+
 export function useDeleteBot() {
 	const invalidate = useInvalidateBots();
 
@@ -211,18 +228,21 @@ function useInvalidateBots(): () => Promise<void> {
 	const queries = useQueryClient();
 	const workspaceId = useWorkspace().workspace?.id;
 
-	return async () => {
-		await Promise.all([
-			queries.invalidateQueries({ queryKey: ["bots", workspaceId] }),
-			// A bot's chats list shows it.
-			queries.invalidateQueries({ queryKey: projectChatsKey(workspaceId) }),
-			// So do the bots lists of the projects it is in, which the list of
-			// projects counts. A bot made private leaves every public project, and
-			// a bot deleted every project.
-			queries.invalidateQueries({ queryKey: ["project-bots"] }),
-			queries.invalidateQueries({ queryKey: projectsQuery(workspaceId).queryKey }),
-		]);
-	};
+	return () => refreshBots(queries, workspaceId);
+}
+
+/** Fetches again what shows the workspace's bots. */
+async function refreshBots(queries: QueryClient, workspaceId: string | undefined): Promise<void> {
+	await Promise.all([
+		queries.invalidateQueries({ queryKey: ["bots", workspaceId] }),
+		// A bot's chats list shows it.
+		queries.invalidateQueries({ queryKey: projectChatsKey(workspaceId) }),
+		// So do the bots lists of the projects it is in, which the list of
+		// projects counts. A bot made private leaves every public project, and
+		// a bot deleted every project.
+		queries.invalidateQueries({ queryKey: ["project-bots"] }),
+		queries.invalidateQueries({ queryKey: projectsQuery(workspaceId).queryKey }),
+	]);
 }
 
 /** The members of a private bot: who sees it and talks to it. */

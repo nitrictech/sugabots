@@ -1,12 +1,14 @@
 export * as Bots from "./bots.ts";
 
-import type {
-	Bot,
-	BotMember,
-	BotUpdate,
-	NewBot,
-	SystemBot,
-	SystemBotKey,
+import {
+	type Bot,
+	type BotMember,
+	type BotUpdate,
+	type NewBot,
+	type SystemBot,
+	type SystemBotKey,
+	streamEvent,
+	workspaceStream,
 } from "@sugabots/contracts";
 import {
 	AdministratorInEveryPrivateBot,
@@ -31,7 +33,8 @@ import type { Actor } from "../../authorization/permissions.ts";
 import { type FenceRefusal, holdTurnOf } from "../../chats/turns/turns.ts";
 import { ProjectComputers } from "../../computers/project-computers.ts";
 import { serviceOperations, Transaction, transaction } from "../../database/database.ts";
-import { EventOutbox } from "../../database/events/outbox.ts";
+import { Audience } from "../../database/events/audience.ts";
+import { EventOutbox, type PendingEvent } from "../../database/events/outbox.ts";
 import type { ActsForMember } from "../../proofs/acts-for-member.ts";
 import type { Approved } from "../../proofs/approved.ts";
 import type {
@@ -82,7 +85,8 @@ export interface Interface {
 	 * description, which its interview writes. Changes to visibility and
 	 * computer use require `authority` to be a `CanChangeBotReach`, proved under
 	 * its workspace's lock. Made private, it leaves every public project,
-	 * refused while it leads one.
+	 * refused while it leads one. Records `bot.changed` for those who reach it,
+	 * or a change of reach when its visibility or computer use changes.
 	 */
 	readonly update: <P, B>(
 		authority: CanManageBot<P, B> | CanChangeBotReach<P, B>,
@@ -106,6 +110,7 @@ export interface Interface {
 	 * Replaces the instructions and description of the bot `canManage` is
 	 * about, which is all a bot changes of itself, in its own chats and once
 	 * its asker approves. A Personal Assistant's instructions are Sugabots'.
+	 * Records `bot.changed` for those who reach it.
 	 */
 	readonly saveInstructions: <P, B, X>(
 		canManage: CanManageBot<P, B>,
@@ -258,6 +263,9 @@ export const make = Effect.gen(function* () {
 										reachChanged(workspace, { kind: "project", projectId }),
 									),
 								]);
+							} else {
+								// A change of reach has clients refetch the bot as well.
+								yield* outbox.publish([botChanged(workspace, row.id)]);
 							}
 							return row;
 						}),
@@ -338,10 +346,12 @@ export const make = Effect.gen(function* () {
 						Effect.gen(function* () {
 							// Its asker must still manage the bot as the write commits.
 							yield* holdTurnOf(approved.principal.value);
-							return yield* store.update(workspace, facts.id, {
+							const row = yield* store.update(workspace, facts.id, {
 								instructions: approved.input.instructions,
 								description: approved.input.description,
 							});
+							yield* outbox.publish([botChanged(workspace, row.id)]);
+							return row;
 						}),
 					).pipe(
 						// Only a change of name, handle or visibility refuses these.
@@ -429,6 +439,12 @@ const INTERVIEW_WRITTEN_FIELDS: ReadonlySet<keyof BotUpdate> = new Set([
 	"instructions",
 	"description",
 ]);
+
+/** The event that records a change to the bot `botId`, to publish in the transaction that made it. */
+const botChanged = (workspaceId: string, botId: string): PendingEvent => ({
+	stream: workspaceStream(workspaceId),
+	event: Audience.forBot(botId, streamEvent("bot.changed", { botId })),
+});
 
 /** The fields `changes` sets. */
 function changedFields(changes: BotUpdate): (keyof BotUpdate)[] {
