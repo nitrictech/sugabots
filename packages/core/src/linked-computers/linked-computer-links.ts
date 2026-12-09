@@ -72,6 +72,7 @@ export const make = Effect.gen(function* () {
 					for (const queues of subscribers.values()) wake(queues);
 				}),
 				log: (message, cause) => void runFork(Effect.logWarning(message, cause)),
+				awaitFirstProbe: false,
 			}),
 		),
 		(stop) => Effect.promise(stop),
@@ -120,12 +121,14 @@ export const RequestTiming = Context.Reference<{
 /** Notices shorten the wait, but committed rows are authoritative after a missed notice. */
 const FALLBACK_INTERVAL = Duration.seconds(2);
 const SEEN_UPDATE_INTERVAL_MS = 1_000;
+const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
 const NULL_BODY_STATUSES = new Set([204, 205, 304]);
 const textDecoder = new TextDecoder();
 const decode = Schema.decodeUnknownOption(Schema.fromJsonString(linkedComputerToServerSchema));
 const encode = Schema.encodeSync(Schema.fromJsonString(serverToLinkedComputerSchema));
 
 type Subscribe = (id: string) => Effect.Effect<Queue.Queue<void>, never, Scope.Scope>;
+type ResponsePhase = "awaitingHead" | "receivingBody";
 
 export const sweepLayer = Layer.effectDiscard(
 	Effect.forkScoped(
@@ -174,7 +177,11 @@ function serve(
 			const writes = yield* Semaphore.make(1);
 			const send = (frame: ServerToLinkedComputer) =>
 				writes.withPermit(writer.write(encode(frame)));
-			const pending = new Map<string, "awaitingHead" | "receivingBody">();
+			const pending = new Map<string, { phase: ResponsePhase; bytes: number }>();
+			const finish = (id: string) => {
+				pending.delete(id);
+				if (pending.size === 0) Queue.offerUnsafe(notices, undefined);
+			};
 			let recordedSeenAt = yield* Clock.currentTimeMillis;
 
 			const receive = Effect.fnUntraced(function* (frame: LinkedComputerToServer) {
@@ -185,12 +192,26 @@ function serve(
 				}
 				if (frame.type === "ping") return yield* send({ type: "pong" });
 				if (!("id" in frame)) return;
-				const phase = pending.get(frame.id);
-				if (!phase || !fitsResponse(phase, frame)) return;
+				const response = pending.get(frame.id);
+				if (!response || !fitsResponse(response.phase, frame)) return;
+				const bytes = responseFrameBytes(frame);
+				if (bytes === undefined || (frame.type === "body" && bytes === 0)) return;
+				if (response.bytes + bytes > MAX_RESPONSE_BYTES) {
+					const failed = yield* store.append(opened, {
+						type: "failed",
+						id: frame.id,
+						reason: "The linked computer response exceeded 16 MiB.",
+					});
+					if (failed && pending.has(frame.id)) {
+						yield* send({ type: "cancel", id: frame.id });
+						finish(frame.id);
+					}
+					return;
+				}
 				if (!(yield* store.append(opened, frame))) return;
-				if (frame.type === "response" && pending.has(frame.id))
-					pending.set(frame.id, "receivingBody");
-				if (frame.type === "end" || frame.type === "failed") pending.delete(frame.id);
+				response.bytes += bytes;
+				if (frame.type === "response") response.phase = "receivingBody";
+				if (frame.type === "end" || frame.type === "failed") finish(frame.id);
 			});
 
 			const receiveBatch = (frames: ReadonlyArray<Uint8Array | string>) =>
@@ -205,16 +226,20 @@ function serve(
 
 			const relay = Effect.gen(function* () {
 				while (true) {
-					const inactive = yield* store.status(opened);
-					if (inactive !== undefined) return inactive;
+					const status = yield* store.status(opened);
+					if (typeof status === "number") return status;
 					if (pending.size > 0) {
 						for (const { id } of yield* store.cancelled(opened)) {
 							if (pending.delete(id)) yield* send({ type: "cancel", id });
 						}
 					}
-					for (const { id, payload } of yield* store.claim(opened)) {
-						pending.set(id, "awaitingHead");
-						yield* send({ type: "request", id, ...payload });
+					if (status === "draining") {
+						if (pending.size === 0) return linkedComputerCloseCodes.expired;
+					} else {
+						for (const { id, payload } of yield* store.claim(opened)) {
+							pending.set(id, { phase: "awaitingHead", bytes: 0 });
+							yield* send({ type: "request", id, ...payload });
+						}
 					}
 					yield* Queue.take(notices).pipe(Effect.timeoutOption(FALLBACK_INTERVAL));
 				}
@@ -239,13 +264,12 @@ function serve(
 				return linkedComputerCloseCodes.expired;
 			});
 
-			const inactive = yield* store.status(opened);
-			if (inactive !== undefined) return yield* writer.write(new Socket.CloseEvent(inactive));
+			const status = yield* store.status(opened);
+			if (typeof status === "number") return yield* writer.write(new Socket.CloseEvent(status));
 			yield* send({ type: "ready", linkedComputerId: opened.linkedComputerId });
 			const closeCode = yield* Effect.raceAllFirst([
 				relay,
 				watchSession,
-				Effect.sleep(store.MAX_LINK_AGE_MS).pipe(Effect.as(linkedComputerCloseCodes.expired)),
 				receiveBatch(hello.value.rest).pipe(
 					Effect.andThen(Effect.forever(Effect.flatMap(reader.pull, receiveBatch))),
 				),
@@ -273,7 +297,7 @@ const readHello = (reader: Socket.Reader) =>
 		}
 	});
 
-function fitsResponse(phase: "awaitingHead" | "receivingBody", frame: ResponseFrame) {
+function fitsResponse(phase: ResponsePhase, frame: ResponseFrame) {
 	if (frame.type === "failed") return true;
 	if (phase === "receivingBody") return frame.type === "body" || frame.type === "end";
 	if (frame.type !== "response" || frame.status < 200 || frame.status > 599) return false;
@@ -287,6 +311,28 @@ function fitsResponse(phase: "awaitingHead" | "receivingBody", frame: ResponseFr
 
 const responseHeaders = (headers: ReadonlyArray<readonly [string, string]>) =>
 	new Headers(headers.map(([name, value]) => [name, value]));
+
+function responseFrameBytes(frame: ResponseFrame): number | undefined {
+	switch (frame.type) {
+		case "body": {
+			const { chunk } = frame;
+			const padding = chunk.endsWith("==") ? 2 : chunk.endsWith("=") ? 1 : 0;
+			if (chunk.length % 4 !== 0 || /[^A-Za-z0-9+/]/.test(chunk.slice(0, chunk.length - padding))) {
+				return undefined;
+			}
+			return (chunk.length / 4) * 3 - padding;
+		}
+		case "response":
+			return frame.headers.reduce(
+				(bytes, [name, value]) => bytes + Buffer.byteLength(name) + Buffer.byteLength(value),
+				0,
+			);
+		case "failed":
+			return Buffer.byteLength(frame.reason);
+		case "end":
+			return 0;
+	}
+}
 
 /** Reads a response incrementally from Postgres as its caller consumes it. */
 async function fetchThrough(
@@ -319,7 +365,8 @@ async function fetchThrough(
 	);
 
 	let sequence = 0n;
-	let frames: Array<typeof linkedComputerResponseFrame.$inferSelect> = [];
+	let frames: Array<Pick<typeof linkedComputerResponseFrame.$inferSelect, "sequence" | "frame">> =
+		[];
 	const stop = new AbortController();
 	let responseBody: ReadableStreamDefaultController<Uint8Array> | undefined;
 	const settle = () => request.signal.removeEventListener("abort", onAbort);
@@ -349,7 +396,7 @@ async function fetchThrough(
 					// A claim committed while the deadline passed. Read its outcome.
 					continue;
 				}
-				if (!state?.waitingForEnd) {
+				if (!state?.waitingForEnd || (state.claimed && !state.claimIsOnline)) {
 					// A terminal frame can commit between the preceding two statements.
 					const finalRows = yield* store.framesAfter(id, sequence);
 					if (finalRows.length) return finalRows;

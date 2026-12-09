@@ -177,6 +177,14 @@ describe.skipIf(!process.env.DATABASE_URL)("linked computers over HTTP and WebSo
 			Effect.map(LinkedComputerLinks.Service, (links) => links.fetchFor(id)),
 		);
 
+	const extendRequestDeadline = (id: string) =>
+		onDatabase((db) =>
+			db
+				.update(linkedComputerRequest)
+				.set({ finishBy: sql`clock_timestamp() + interval '1 minute'` })
+				.where(eq(linkedComputerRequest.id, id)),
+		);
+
 	it("upserts only within the member's own linked computers and closes the link when forgotten", async () => {
 		const machineKey = crypto.randomUUID();
 		const first = await register(owner.token, "Office", machineKey);
@@ -274,6 +282,78 @@ describe.skipIf(!process.env.DATABASE_URL)("linked computers over HTTP and WebSo
 			),
 		).toBe(true);
 	});
+
+	it("ends an in-flight response promptly when its link is forgotten", async () => {
+		const registered = await register(owner.token);
+		const id = registered.linkedComputer.id;
+		const link = await connect(registered.link.token);
+		expect(await link.next()).toMatchObject({ type: "ready" });
+		const request = await fetchFor(id);
+		const response = request("http://example.test/mcp");
+		const frame = await link.next();
+		if (frame.type !== "request") throw new Error("Expected a request");
+		await extendRequestDeadline(frame.id);
+		link.send({ type: "response", id: frame.id, status: 200, headers: [] });
+		const body = (await response).text();
+		const outcome = expect(body).rejects.toBeInstanceOf(LinkedComputerLinks.UnknownOutcome);
+		expect((await collection("DELETE", owner.token, `/${id}`)).status).toBe(204);
+		expect(await link.closed).toBe(linkedComputerCloseCodes.forgotten);
+		await outcome;
+	});
+
+	it("drains an in-flight response before rotating and leaves new requests unclaimed", async () => {
+		const registered = await register(owner.token);
+		const id = registered.linkedComputer.id;
+		const link = await connect(registered.link.token);
+		expect(await link.next()).toMatchObject({ type: "ready" });
+		const request = await fetchFor(id);
+		const response = request("http://example.test/mcp");
+		const frame = await link.next();
+		if (frame.type !== "request") throw new Error("Expected a request");
+		await extendRequestDeadline(frame.id);
+		await onDatabase((db) =>
+			db
+				.update(linkedComputer)
+				.set({ openedAt: sql`clock_timestamp() - interval '30 minutes'` })
+				.where(eq(linkedComputer.id, id)),
+		);
+		await expect(request("http://example.test/mcp")).rejects.toBeInstanceOf(
+			LinkedComputerLinks.Offline,
+		);
+		link.send({ type: "response", id: frame.id, status: 200, headers: [] });
+		link.send({ type: "body", id: frame.id, chunk: "aGk=" });
+		link.send({ type: "end", id: frame.id });
+		expect(await (await response).text()).toBe("hi");
+		expect(await link.closed).toBe(linkedComputerCloseCodes.expired);
+	}, 10_000);
+
+	it("streams up to 16 MiB and cancels a response that exceeds the limit", async () => {
+		const registered = await register(owner.token);
+		const link = await connect(registered.link.token);
+		expect(await link.next()).toMatchObject({ type: "ready" });
+		const request = await fetchFor(registered.linkedComputer.id);
+		const response = request("http://example.test/mcp");
+		const frame = await link.next();
+		if (frame.type !== "request") throw new Error("Expected a request");
+		await extendRequestDeadline(frame.id);
+		link.send({ type: "response", id: frame.id, status: 200, headers: [] });
+		const { body } = await response;
+		if (!body) throw new Error("Expected a response body");
+		const reader = body.getReader();
+		const chunkBytes = 4 * 1024 * 1024;
+		const chunk = Buffer.alloc(chunkBytes).toString("base64");
+		for (let index = 0; index < 4; index++) {
+			link.send({ type: "body", id: frame.id, chunk });
+			expect((await reader.read()).value?.byteLength).toBe(chunkBytes);
+		}
+		link.send({ type: "body", id: frame.id, chunk: "YQ==" });
+		link.send({ type: "end", id: frame.id });
+		await expect(reader.read()).rejects.toMatchObject({
+			_tag: "LinkedComputerRequestFailed",
+			reason: expect.stringContaining("16 MiB"),
+		});
+		expect(await link.next()).toEqual({ type: "cancel", id: frame.id });
+	}, 10_000);
 
 	it("streams a response from a different process and relays abort", async () => {
 		const registered = await register(owner.token);

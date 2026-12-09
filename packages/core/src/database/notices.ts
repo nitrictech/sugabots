@@ -22,12 +22,15 @@ export const postgresNoticeListener = Effect.gen(function* () {
 		receive,
 		onReady = Effect.void,
 		log,
+		awaitFirstProbe = true,
 	}: {
 		notificationName: string;
 		probePayload: (id: string) => string;
 		receive: (payload: string) => Effect.Effect<void>;
 		onReady?: Effect.Effect<void>;
 		log: (message: string, cause: unknown) => void;
+		/** Consumers with a scan fallback can start serving before LISTEN is ready. */
+		awaitFirstProbe?: boolean;
 	}): Promise<() => Promise<void>> => {
 		const listening = Deferred.makeUnsafe<void, unknown>();
 		const connection = Effect.scoped(
@@ -57,7 +60,7 @@ export const postgresNoticeListener = Effect.gen(function* () {
 			connection.pipe(
 				Effect.catchCause((cause) =>
 					Effect.gen(function* () {
-						if (yield* Deferred.failCause(listening, cause)) return;
+						if (awaitFirstProbe && (yield* Deferred.failCause(listening, cause))) return;
 						log(`Postgres LISTEN connection lost on ${notificationName}`, cause);
 						yield* Effect.sleep(RECONNECT_DELAY);
 					}),
@@ -66,11 +69,13 @@ export const postgresNoticeListener = Effect.gen(function* () {
 		);
 
 		const fiber = Effect.runForkWith(context)(relaying);
-		try {
-			await runPromise(Deferred.await(listening));
-		} catch (cause) {
-			await runPromise(Fiber.interrupt(fiber));
-			throw cause;
+		if (awaitFirstProbe) {
+			try {
+				await runPromise(Deferred.await(listening));
+			} catch (cause) {
+				await runPromise(Fiber.interrupt(fiber));
+				throw cause;
+			}
 		}
 		return () => runPromise(Fiber.interrupt(fiber));
 	};

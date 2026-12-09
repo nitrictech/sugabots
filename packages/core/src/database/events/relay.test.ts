@@ -9,8 +9,9 @@ import { Effect, Layer, Queue } from "effect";
 import { TestClock } from "effect/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Ids } from "../../ids/ids.ts";
+import { LinkedComputerLinks } from "../../linked-computers/linked-computer-links.ts";
 import { unimplemented } from "../../testing.ts";
-import { closeDatabase, databaseForTests, runOnPostgres } from "../testing.ts";
+import { closeDatabase, databaseForTests, noDatabase, runOnPostgres } from "../testing.ts";
 import { EventBus } from "./bus.ts";
 import { EventOutbox } from "./outbox.ts";
 import { NoticesNotHeard, postgresEventRelay } from "./relay.ts";
@@ -175,4 +176,32 @@ describe("the event relay, listening on a connection that hears nothing", () => 
 
 		expect(await Effect.runPromise(outcome)).toBeInstanceOf(NoticesNotHeard);
 	});
+});
+
+it("starts serving linked computers while the notice listener probes and retries", async () => {
+	let attempts = 0;
+	const links = LinkedComputerLinks.layerNoDeps.pipe(
+		Layer.provide(
+			Layer.mergeAll(
+				noDatabase,
+				Ids.layer,
+				Layer.sync(EventBus.Service, () => EventBus.inProcess()),
+				unimplemented(PgClient.PgClient, {
+					listen: () =>
+						Effect.sync(() => {
+							attempts += 1;
+						}).pipe(Effect.andThen(Queue.unbounded<never>())),
+					notify: () => Effect.void,
+				}),
+			),
+		),
+	);
+	await Effect.runPromise(
+		Effect.gen(function* () {
+			const service = yield* LinkedComputerLinks.Service;
+			expect(service.fetchFor).toBeTypeOf("function");
+			yield* TestClock.adjust("6 seconds");
+			expect(attempts).toBe(2);
+		}).pipe(Effect.provide(links.pipe(Layer.provideMerge(TestClock.layer())))),
+	);
 });

@@ -17,9 +17,11 @@ import {
 } from "./sql.ts";
 
 export const NOTIFY_CHANNEL = "sugabots_linked_computers";
-export const MAX_LINK_AGE_MS = 30 * 60_000;
+const MAX_LINK_AGE_MS = 30 * 60_000;
 const LINK_LEASE_MS = 3 * LINKED_COMPUTER_PING_INTERVAL_MS;
 const REQUEST_RETENTION_MS = 5 * 60_000;
+const MAX_BATCH_FRAMES = 16;
+const MAX_BATCH_BYTES = 1024 * 1024;
 const now = sql`clock_timestamp()`;
 const milliseconds = (value: number) => sql`${value} * interval '1 millisecond'`;
 
@@ -40,7 +42,7 @@ const withinMaxAge = gt(linkedComputer.openedAt, sql`${now} - ${milliseconds(MAX
 const heardRecently = gt(linkedComputer.lastSeenAt, sql`${now} - ${milliseconds(LINK_LEASE_MS)}`);
 
 export const isOnline = sql<boolean>`coalesce(
-	${isNotNull(linkedComputer.generation)} and ${withinMaxAge} and ${heardRecently}
+	${isNotNull(linkedComputer.generation)} and ${heardRecently}
 	and ${sessionIsActive(linkedComputer.linkSessionId)}, false
 )`;
 
@@ -138,8 +140,8 @@ export const status = (link: Link) =>
 			if (!row) return linkedComputerCloseCodes.forgotten;
 			if (row.generation !== link.generation) return linkedComputerCloseCodes.replaced;
 			if (!row.active) return linkedComputerCloseCodes.signedOut;
-			if (!row.withinMaxAge || !row.heardRecently) return linkedComputerCloseCodes.expired;
-			return undefined;
+			if (!row.heardRecently) return linkedComputerCloseCodes.expired;
+			return row.withinMaxAge ? "accepting" : "draining";
 		}),
 	);
 
@@ -148,7 +150,7 @@ export const heardFrom = (link: Link) =>
 		db
 			.update(linkedComputer)
 			.set({ lastSeenAt: now })
-			.where(and(matches(link), withinMaxAge, heardRecently)),
+			.where(and(matches(link), heardRecently)),
 	);
 
 export const close = (link: Link) =>
@@ -221,6 +223,7 @@ export const claim = (link: Link) =>
 						and(
 							matches(link),
 							isOnline,
+							withinMaxAge,
 							exists(
 								db
 									.select({ id: linkedComputerRequest.id })
@@ -236,7 +239,17 @@ export const claim = (link: Link) =>
 				db
 					.update(linkedComputerRequest)
 					.set({ claimedByGeneration: link.generation })
-					.where(pending)
+					.where(
+						and(
+							pending,
+							exists(
+								db
+									.select({ id: linkedComputer.id })
+									.from(linkedComputer)
+									.where(and(matches(link), isOnline, withinMaxAge)),
+							),
+						),
+					)
 					.returning({ id: linkedComputerRequest.id, payload: linkedComputerRequest.payload }),
 			);
 		}),
@@ -272,7 +285,8 @@ export const append = (link: Link, frame: ResponseFrame) =>
 								db
 									.select({ id: linkedComputer.id })
 									.from(linkedComputer)
-									.where(and(matches(link), isOnline)),
+									.where(and(matches(link), isOnline))
+									.for("share"),
 							),
 						),
 					)
@@ -288,9 +302,18 @@ export const append = (link: Link, frame: ResponseFrame) =>
 	);
 
 export const framesAfter = (id: string, sequence: bigint) =>
-	query((db) =>
-		db
-			.select()
+	query((db) => {
+		const batch = db
+			.select({
+				sequence: linkedComputerResponseFrame.sequence,
+				frame: linkedComputerResponseFrame.frame,
+				bytes: sql<number>`sum(octet_length(${linkedComputerResponseFrame.frame}::text))
+					over (order by ${linkedComputerResponseFrame.sequence})`.as("batch_bytes"),
+				position:
+					sql<number>`row_number() over (order by ${linkedComputerResponseFrame.sequence})`.as(
+						"batch_position",
+					),
+			})
 			.from(linkedComputerResponseFrame)
 			.where(
 				and(
@@ -299,18 +322,35 @@ export const framesAfter = (id: string, sequence: bigint) =>
 				),
 			)
 			.orderBy(linkedComputerResponseFrame.sequence)
-			.limit(16),
-	);
+			.limit(MAX_BATCH_FRAMES)
+			.as("batch");
+		return (
+			db
+				.select({ sequence: batch.sequence, frame: batch.frame })
+				.from(batch)
+				// Always deliver at least one frame, even when a single frame exceeds the batch target.
+				.where(or(lte(batch.bytes, MAX_BATCH_BYTES), eq(batch.position, 1)))
+				.orderBy(batch.sequence)
+		);
+	});
 
 export const requestState = (id: string) =>
 	query((db) =>
 		db
 			.select({
 				claimed: isNotNull(linkedComputerRequest.claimedByGeneration),
+				claimIsOnline: isOnline,
 				waitingForClaim: gt(linkedComputerRequest.claimBy, now),
 				waitingForEnd: gt(linkedComputerRequest.finishBy, now),
 			})
 			.from(linkedComputerRequest)
+			.leftJoin(
+				linkedComputer,
+				and(
+					eq(linkedComputer.id, linkedComputerRequest.linkedComputerId),
+					eq(linkedComputer.generation, linkedComputerRequest.claimedByGeneration),
+				),
+			)
 			.where(eq(linkedComputerRequest.id, id)),
 	).pipe(Effect.map(([row]) => row));
 
