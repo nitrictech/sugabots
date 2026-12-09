@@ -2,7 +2,7 @@ import { Search } from "lucide-react";
 import type { KeyboardEvent } from "react";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/primitives/input-group.tsx";
 
-/** A box to search a list by typing. Escape clears it. */
+/** A box to search a list by typing. Escape clears it; Enter never submits a form around it. */
 export function SearchField({
 	label,
 	value,
@@ -32,6 +32,7 @@ export function SearchField({
 				value={value}
 				onChange={(event) => onChange(event.target.value)}
 				onKeyDown={(event) => {
+					if (event.key === "Enter") event.preventDefault();
 					if (event.key !== "Escape" || value === "") return onKeyDown?.(event);
 					// Clearing takes this Escape, so a dialog around the field stays open.
 					event.stopPropagation();
