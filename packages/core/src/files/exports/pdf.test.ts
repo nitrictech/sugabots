@@ -7,7 +7,7 @@ import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { getDocumentProxy, getMeta, getResolvedPDFJS } from "unpdf";
 import { describe, expect, it } from "vitest";
-import type { FileDownloads } from "./downloads.ts";
+import { type KeptBytes, keptImagesOf, writtenBy } from "./exports.test-support.ts";
 import { pdfFileOf } from "./pdf.ts";
 import { appFonts } from "./pdf-fonts.ts";
 import {
@@ -38,19 +38,20 @@ const FONTS = appFonts();
  * The PDF of `content`, made at the start of 1970 by the test clock, given
  * those of `images` of the kinds it asks for, as a download reads them.
  */
-const pdfOfContent = (content: Node, images = keptImages) =>
-	Effect.runPromise(
-		pdfFileOf(FONTS, FILE, content, (ids, kinds) => {
-			const image = images.get(fileImageAddress(ids));
-			return Effect.succeed(image && (kinds?.has(image.contentType) ?? true) ? image : undefined);
-		}).pipe(Effect.provide(TestClock.layer())),
+const pdfOfContent = (content: Node, images = keptImages) => {
+	const { imageOf, imageBytes } = keptImagesOf(images, FILE.id);
+	return Effect.runPromise(
+		writtenBy((write) => pdfFileOf(FONTS, FILE, content, imageOf, imageBytes, write)).pipe(
+			Effect.provide(TestClock.layer()),
+		),
 	);
+};
 
 /** The PDF of the deck `html` reads as, made at the start of 1970 by the test clock. */
 const pdfFile = (html: string) => pdfOfContent(deckOf(html));
 
 /** The PDF of the deck `html` reads as when the file keeps `images`, by the names their addresses are made from. */
-const pdfWithImages = (html: string, images: Readonly<Record<string, FileDownloads.Image>>) =>
+const pdfWithImages = (html: string, images: Readonly<Record<string, KeptBytes>>) =>
 	pdfOfContent(
 		deckOf(html),
 		new Map(Object.entries(images).map(([name, image]) => [keptImage(name), image])),
@@ -77,7 +78,7 @@ function png(
 		data,
 		chunks = [],
 	}: { colorType: number; data: Uint8Array; chunks?: readonly Buffer[] },
-): FileDownloads.Image {
+): KeptBytes {
 	const header = Buffer.alloc(13);
 	header.writeUInt32BE(width, 0);
 	header.writeUInt32BE(height, 4);
@@ -324,6 +325,40 @@ describe("a document's PDF", () => {
 		expect(page?.images).toBe(4);
 		expect(page?.text).toBe("External picture");
 	});
+
+	it("reads each image once, as it is put in the file, after sending what came before it", async () => {
+		const { imageOf, imageBytes } = keptImagesOf(keptImages, FILE.id);
+		const pictures = [...keptImages.keys()].map((address) => `![Kept picture](${address})`);
+		const content = documentFromMarkdown([...pictures, ...pictures].join("\n\n"));
+		const happened: string[] = [];
+
+		const file = await Effect.runPromise(
+			writtenBy((write) =>
+				pdfFileOf(
+					FONTS,
+					FILE,
+					content,
+					imageOf,
+					(imageId) => {
+						happened.push(`read ${imageId}`);
+						return imageBytes(imageId);
+					},
+					(bytes) => {
+						happened.push("sent");
+						return write(bytes);
+					},
+				),
+			).pipe(Effect.provide(TestClock.layer())),
+		);
+
+		const reads = happened.filter((event) => event.startsWith("read"));
+		expect(new Set(reads).size).toBe(keptImages.size);
+		expect(reads).toHaveLength(keptImages.size);
+		expect(
+			happened.slice(1).every((event, index) => event === "sent" || happened[index] === "sent"),
+		).toBe(true);
+		expect((await pagesOf(file))[0]?.images).toBe(2 * keptImages.size);
+	});
 });
 
 describe("a deck's PDF", () => {
@@ -342,11 +377,13 @@ describe("a deck's PDF", () => {
 		]);
 	});
 
-	it("leaves out each slide skipped when presenting, with all on it, never reading its images", async () => {
+	it("leaves out each slide skipped when presenting, with all on it, and speaker notes, never reading their images", async () => {
 		const asked: string[] = [];
 		const deck = deckOf(
 			[
-				slideHtml([boxHtml("<p>Opening</p>")]),
+				slideHtml([boxHtml("<p>Opening</p>")], {
+					notes: `<p>Point at ${imageHtml("Notes chart", keptImage("image/jpeg"))}</p>`,
+				}),
 				slideHtml(
 					[boxHtml(`<p>Backup figures ${imageHtml("Backup chart", keptImage("image/png"))}</p>`)],
 					{ skipped: true },
@@ -355,11 +392,21 @@ describe("a deck's PDF", () => {
 			].join(""),
 		);
 
+		const { imageOf, imageBytes } = keptImagesOf(keptImages, FILE.id);
 		const file = await Effect.runPromise(
-			pdfFileOf(FONTS, FILE, deck, (image) => {
-				asked.push(fileImageAddress(image));
-				return Effect.succeed(keptImages.get(fileImageAddress(image)));
-			}).pipe(Effect.provide(TestClock.layer())),
+			writtenBy((write) =>
+				pdfFileOf(
+					FONTS,
+					FILE,
+					deck,
+					(image, kinds) => {
+						asked.push(fileImageAddress(image));
+						return imageOf(image, kinds);
+					},
+					imageBytes,
+					write,
+				),
+			).pipe(Effect.provide(TestClock.layer())),
 		);
 
 		const pages = await pagesOf(file);
@@ -558,7 +605,7 @@ describe("a deck's PDF", () => {
 	});
 
 	it("draws a damaged image as its words, and the rest of the deck", async () => {
-		const zeroWideJpeg: FileDownloads.Image = {
+		const zeroWideJpeg: KeptBytes = {
 			contentType: "image/jpeg",
 			bytes: Buffer.from([
 				0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x00, 0x02, 0x00, 0x00, 0x03, 0x01, 0x22, 0x00,

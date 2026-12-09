@@ -16,7 +16,7 @@ import { Marked, type Parser, type Token, type Tokens } from "marked";
 import { Ids } from "../../ids/ids.ts";
 import { placeholderOf, type RasterHeader } from "./image-headers.ts";
 import { type OfficePackage, placedImagesIn } from "./package-images.ts";
-import type { OfficeImage } from "./render-input.ts";
+import type { ExportImage } from "./render-input.ts";
 import { linkInFile } from "./slide-design.ts";
 import { xmlText } from "./xml-text.ts";
 
@@ -34,7 +34,7 @@ import { xmlText } from "./xml-text.ts";
 export const wordFileOf = <E, R>(
 	file: Pick<WrittenFile, "id" | "title">,
 	document: Node,
-	imageOf: (image: FileImageIds) => Effect.Effect<OfficeImage | undefined, E, R>,
+	imageOf: (image: FileImageIds) => Effect.Effect<ExportImage | undefined, E, R>,
 ): Effect.Effect<OfficePackage, E | WordExportFailed, R | Ids.Service> =>
 	Effect.gen(function* () {
 		const tokens = new Marked().lexer(markdownOfDocument(document));

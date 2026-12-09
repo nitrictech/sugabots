@@ -1,11 +1,17 @@
+import type { FileImageType } from "@sugabots/contracts";
 import { type FileImageIds, fileImageAddress, ownImageAt } from "@sugabots/contracts/http";
 import { Effect, Stream } from "effect";
-import type { FileDownloads } from "./downloads.ts";
 import { type OfficePackage, withImagesStreamedIn } from "./package-images.ts";
-import { type OfficeImage, officeImageIn } from "./render-input.ts";
+import { type ExportImage, exportImageIn } from "./render-input.ts";
 
-/** `kept`, by address, as a Word or PowerPoint file's `imageOf` gives them, and their bytes by id. */
-export function keptImagesOf(kept: ReadonlyMap<string, FileDownloads.Image>, fileId: string) {
+/** An image a file keeps, as a test holds it. */
+export interface KeptBytes {
+	readonly contentType: FileImageType;
+	readonly bytes: Uint8Array;
+}
+
+/** `kept`, by address, as an export's `imageOf` gives them, and their bytes by id. */
+export function keptImagesOf(kept: ReadonlyMap<string, KeptBytes>, fileId: string) {
 	const byId = new Map(
 		[...kept].flatMap(([address, image]) => {
 			const ids = ownImageAt(address, { fileId });
@@ -13,10 +19,12 @@ export function keptImagesOf(kept: ReadonlyMap<string, FileDownloads.Image>, fil
 		}),
 	);
 	return {
-		imageOf: (ids: FileImageIds) => {
+		imageOf: (ids: FileImageIds, kinds?: ReadonlySet<FileImageType>) => {
 			const image = kept.get(fileImageAddress(ids));
-			return Effect.succeed<OfficeImage | undefined>(
-				image && officeImageIn(Uint8Array.from(image.bytes)),
+			return Effect.succeed<ExportImage | undefined>(
+				image && (kinds?.has(image.contentType) ?? true)
+					? exportImageIn(Uint8Array.from(image.bytes))
+					: undefined,
 			);
 		},
 		imageBytes: (imageId: string) => Effect.succeed(byId.get(imageId)?.bytes),
@@ -40,6 +48,18 @@ export const officeFileOf = (
 			),
 		).pipe(Effect.map((chunks) => Uint8Array.from(Buffer.concat(chunks)))),
 	);
+
+/** The bytes `write` is given while `render` runs, in order. */
+export const writtenBy = <E, R>(
+	render: (write: (bytes: Uint8Array) => Effect.Effect<void>) => Effect.Effect<void, E, R>,
+) =>
+	Effect.suspend(() => {
+		const chunks: Uint8Array[] = [];
+		return Effect.as(
+			render((bytes) => Effect.sync(() => chunks.push(bytes))),
+			chunks,
+		).pipe(Effect.map((written) => Uint8Array.from(Buffer.concat(written))));
+	});
 
 /** `download`, its bytes read to their end, as a browser receives them. */
 export async function downloaded<D extends { readonly stream: Stream.Stream<Uint8Array, unknown> }>(

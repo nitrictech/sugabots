@@ -1,13 +1,8 @@
 export * as FileDownloads from "./downloads.ts";
 
-import { Worker } from "node:worker_threads";
+import { MessageChannel, type MessagePort, Worker } from "node:worker_threads";
 import { NodeWorker } from "@effect/platform-node";
-import {
-	type FileImageType,
-	fileImageTypeSchema,
-	imageTypeOf,
-	type WrittenFile,
-} from "@sugabots/contracts";
+import { type FileImageType, fileImageTypeSchema, type WrittenFile } from "@sugabots/contracts";
 import {
 	type DeckHtmlUnreadable,
 	EverySlideSkipped,
@@ -23,7 +18,21 @@ import type { FileImageIds } from "@sugabots/contracts/http";
 import { liveDocumentKind } from "@sugabots/contracts/live-document-text";
 import { isSkipped, presentedDeckOf } from "@sugabots/contracts/live-slides";
 import type { Node } from "@tiptap/pm/model";
-import { Context, Duration, Effect, Layer, Option, RcRef, Schema, Semaphore, Stream } from "effect";
+import {
+	type Cause,
+	Context,
+	Duration,
+	Effect,
+	Exit,
+	Fiber,
+	Layer,
+	Option,
+	Queue,
+	RcRef,
+	Schema,
+	Semaphore,
+	Stream,
+} from "effect";
 import { RpcClient } from "effect/rpc";
 import { serviceOperations } from "../../database/database.ts";
 import type { ReachesFile } from "../../proofs/reaches-file.ts";
@@ -38,7 +47,8 @@ import {
 	type ExportImage,
 	type ExportInput,
 	ExportRenders,
-	officeImageIn,
+	exportImageIn,
+	owned,
 	SLIDE_PDF_IMAGE_TYPES,
 } from "./render-input.ts";
 import { ownImagesIn } from "./slide-design.ts";
@@ -48,8 +58,8 @@ import { ownImagesIn } from "./slide-design.ts";
  * document as a Word file, a deck as a PowerPoint file, and either as a PDF.
  * Each is made from the file as members see it now (see
  * `LiveDocuments.documentAsShown`), with the images it keeps, and named after
- * its title. Whoever reaches the file may download it. A Word or PowerPoint
- * file is sent as it is made, reading one image at a time.
+ * its title. Whoever reaches the file may download it. A download is sent
+ * as it is made, reading one image at a time.
  */
 export interface Interface {
 	/** The markdown file `reach` is about as a Word file; any other kind is hidden. */
@@ -92,52 +102,41 @@ export const make = Effect.gen(function* () {
 	const slots = yield* Semaphore.make(MAX_ADMITTED_EXPORTS);
 	const renderWorker = yield* RcRef.make({
 		acquire: RpcClient.make(ExportRenders).pipe(
-			Effect.provideServiceEffect(RpcClient.Protocol, RpcClient.makeProtocolWorker({ size: 1 })),
+			Effect.provideServiceEffect(
+				RpcClient.Protocol,
+				// A PDF waits on its download between images, so the worker renders the others meanwhile.
+				RpcClient.makeProtocolWorker({ size: 1, concurrency: MAX_ADMITTED_EXPORTS }),
+			),
 			Effect.orDie,
 		),
 		idleTimeToLive: RENDER_WORKER_IDLE_TIME,
 	});
-	// One render at a time has the worker. The renderers can't stop partway, so a
-	// cancelled render, or one whose worker failed, ends that worker, and the next
-	// render waits for it to go before starting another.
-	const workerTurn = yield* Semaphore.make(1);
-	const render = (input: ExportInput) =>
-		RcRef.get(renderWorker).pipe(
-			Effect.flatMap((worker) => worker.RenderExport(input)),
-			Effect.onInterrupt(() => RcRef.invalidate(renderWorker)),
-			Effect.tapErrorTag("RpcClientError", () => RcRef.invalidate(renderWorker)),
-			Effect.scoped,
-			workerTurn.withPermits(1),
-		);
+	// A PDF's render outlives the request that started it.
+	const scope = yield* Effect.scope;
 
 	/**
-	 * An image the file `reach` is about keeps, read whole, and a stream that
-	 * reads it again after the operation ends: `undefined` when gone or not of
-	 * `kinds`.
+	 * What an export is given of an image, read whole, and a stream that reads
+	 * it again after the operation ends: `undefined` when gone or not of `kinds`.
 	 */
-	const keptImage =
+	const exportImage =
 		<P, F>(reach: ReachesFile<P, F>) =>
 		(image: FileImageIds, kinds?: ReadonlySet<FileImageType>) =>
 			images.read(reach, image.imageId).pipe(
 				Effect.flatMap(({ contentType, stream }) => {
-					const again = stream.pipe(
+					if (!isImageType(contentType) || !(kinds?.has(contentType) ?? true)) {
+						return Effect.succeed(undefined);
+					}
+					const bytes = stream.pipe(
 						Stream.catchTags({ BlobStoreUnavailable: Stream.die, BlobStoreRejected: Stream.die }),
 					);
-					return isImageType(contentType) && (kinds?.has(contentType) ?? true)
-						? Effect.map(Stream.runCollect(again), (chunks) => {
-								const bytes = Buffer.concat(chunks);
-								const type = imageTypeOf(bytes);
-								if (!type || (kinds && !kinds.has(type))) return undefined;
-								const owned =
-									bytes.byteLength === bytes.buffer.byteLength ? bytes : Uint8Array.from(bytes);
-								return { whole: { contentType: type, bytes: owned }, stream: again };
-							})
-						: Effect.succeed(undefined);
+					return Effect.map(wholeImage(bytes), (whole) => {
+						const read = exportImageIn(whole);
+						return read && (kinds?.has(read.contentType) ?? true) ? { read, bytes } : undefined;
+					});
 				}),
 				Effect.catchTag("FileImageNotFound", () => Effect.succeed(undefined)),
 			);
 
-	/** `document`'s export input, its images read, and a stream of each image's bytes by id. */
 	const prepare = <P, F>(
 		reach: ReachesFile<P, F>,
 		file: Pick<WrittenFile, "id" | "title">,
@@ -147,33 +146,108 @@ export const make = Effect.gen(function* () {
 		Effect.gen(function* () {
 			const kind = liveDocumentKind(document);
 			const kinds = extension === "pdf" && kind === "slides" ? SLIDE_PDF_IMAGE_TYPES : undefined;
-			const read = keptImage(reach);
+			const kept = new Map<string, ExportImage>();
 			const streams = new Map<string, ImageStream>();
-			const imagesAs = <Image>(given: (whole: ExportImage) => Image | undefined) =>
-				Effect.gen(function* () {
-					const images = new Map<string, Image>();
-					for (const [, ids] of ownImagesIn(document, { fileId: file.id })) {
-						const kept = yield* read(ids, kinds);
-						const image = kept && given(kept.whole);
-						if (!kept || !image) continue;
-						images.set(ids.imageId, image);
-						streams.set(ids.imageId, kept.stream);
-					}
-					return images;
-				});
-			const snapshot = { kind, file, document: document.toJSON() };
-			const input: ExportInput =
-				extension === "pdf"
-					? { ...snapshot, format: extension, images: yield* imagesAs((whole) => whole) }
-					: {
-							...snapshot,
-							format: extension,
-							images: yield* imagesAs((whole) => officeImageIn(whole.bytes)),
-						};
-			const imageStream = (imageId: string) =>
-				streams.get(imageId) ?? Stream.fail(new FileImageNotFound({ imageId }));
-			return { input, imageStream };
+			const read = exportImage(reach);
+			for (const [, ids] of ownImagesIn(document, { fileId: file.id })) {
+				const image = yield* read(ids, kinds);
+				if (!image) continue;
+				kept.set(ids.imageId, image.read);
+				streams.set(ids.imageId, image.bytes);
+			}
+			const input = {
+				format: extension,
+				kind,
+				file,
+				document: document.toJSON(),
+				images: kept,
+			} satisfies ExportInput;
+			return {
+				input,
+				imageStream: (imageId: string) =>
+					streams.get(imageId) ?? Stream.fail(new FileImageNotFound({ imageId })),
+			};
 		});
+
+	const startedOffice = (
+		input: ExportInput & { readonly format: "docx" | "pptx" },
+		imageStream: (imageId: string) => ImageStream,
+	) =>
+		RcRef.get(renderWorker).pipe(
+			Effect.flatMap((worker) => worker.RenderOffice(input)),
+			Effect.tapErrorTag("RpcClientError", () => RcRef.invalidate(renderWorker)),
+			Effect.scoped,
+			Effect.map(
+				(office): Started => ({
+					stream: withImagesStreamedIn(office, imageStream),
+					ended: Effect.void,
+				}),
+			),
+		);
+
+	const pdfBytes = (
+		input: ExportInput & { readonly format: "pdf" },
+		imageStream: (imageId: string) => ImageStream,
+	) =>
+		Stream.unwrap(
+			Effect.gen(function* () {
+				const worker = yield* RcRef.get(renderWorker);
+				const { port1: asked, port2: images } = new MessageChannel();
+				yield* Effect.addFinalizer(() => Effect.sync(() => asked.close()));
+				return worker.RenderPdf({ input, images }, { streamBufferSize: 1 }).pipe(
+					Stream.merge(Stream.drain(imagesAnsweredOn(asked, imageStream)), {
+						haltStrategy: "left",
+					}),
+					Stream.tapErrorTag("RpcClientError", () => RcRef.invalidate(renderWorker)),
+				);
+			}),
+		);
+
+	type PdfFailure = Stream.Error<ReturnType<typeof pdfBytes>> | Cause.TimeoutError;
+
+	/**
+	 * Waits for the PDF's first bytes, so a render that fails before sending
+	 * any fails the request rather than the download.
+	 */
+	const startedPdf = (
+		input: ExportInput & { readonly format: "pdf" },
+		imageStream: (imageId: string) => ImageStream,
+	) =>
+		Effect.gen(function* () {
+			const sent = yield* Queue.bounded<Uint8Array, PdfFailure | Cause.Done>(1);
+			const render = yield* pdfBytes(input, imageStream).pipe(
+				Stream.runForEach((bytes) => Queue.offer(sent, bytes).pipe(Effect.timeout(STALLED_PDF))),
+				Effect.onExit((exit) =>
+					Exit.isSuccess(exit) ? Queue.end(sent) : Queue.failCause(sent, exit.cause),
+				),
+				Effect.forkIn(scope),
+			);
+			const first = yield* Queue.take(sent).pipe(Effect.onInterrupt(() => Fiber.interrupt(render)));
+			return {
+				stream: Stream.concat(Stream.succeed(first), Stream.fromQueue(sent)).pipe(
+					Stream.catch((error) =>
+						error._tag === "FileImageNotFound" ? Stream.fail(error) : Stream.die(error),
+					),
+					Stream.ensuring(Fiber.interrupt(render)),
+				),
+				ended: Effect.asVoid(Fiber.await(render)),
+			} satisfies Started;
+		});
+
+	type StartFailure =
+		| Effect.Error<ReturnType<typeof startedOffice>>
+		| Effect.Error<ReturnType<typeof startedPdf>>;
+
+	/** Runs `start` in a free slot, held until its export has ended: `None` when none is free. */
+	const slotted = <E, R>(start: Effect.Effect<Started, E, R>) =>
+		Effect.uninterruptibleMask((restore) =>
+			Effect.gen(function* () {
+				if (!(yield* slots.takeIfAvailable(1))) return Option.none<Started>();
+				const started = yield* restore(start).pipe(Effect.onError(() => slots.release(1)));
+				yield* started.ended.pipe(Effect.ensuring(slots.release(1)), Effect.forkIn(scope));
+				return Option.some(started);
+			}),
+		);
 
 	const downloadAs = <P, F, E, D>(
 		reach: ReachesFile<P, F>,
@@ -187,13 +261,19 @@ export const make = Effect.gen(function* () {
 			if (!format.kinds.some((kind) => kind === shown.kind))
 				return yield* new ResourceHidden({ resource: "file" });
 			const file = { id: shown.id, title: shown.title };
-			const rendered = yield* Effect.gen(function* () {
-				const document = yield* live.documentAsShown(reach);
-				const drawn = yield* drawnOf(document);
-				const { input, imageStream } = yield* prepare(reach, file, extension, drawn);
-				const result = yield* render(input).pipe(
-					Effect.catchTags({
-						SlidePictureExportFailed: ({ description, slideNumber }) => {
+			const rendered = yield* slotted(
+				Effect.gen(function* () {
+					const document = yield* live.documentAsShown(reach);
+					const drawn = yield* drawnOf(document);
+					const { input, imageStream } = yield* prepare(reach, file, extension, drawn);
+					const started: Effect.Effect<Started, StartFailure> =
+						input.format === "pdf"
+							? startedPdf({ ...input, format: input.format }, imageStream)
+							: startedOffice({ ...input, format: input.format }, imageStream);
+					return yield* started.pipe(
+						Effect.catch((error): Effect.Effect<never, E | SlidePictureExportFailed> => {
+							if (error._tag === "WordExportFailed") return renderFailure(error.cause);
+							if (error._tag !== "SlidePictureExportFailed") return renderFailure(error);
 							const editorSlideNumbers =
 								drawn.childCount === document.childCount
 									? undefined
@@ -202,25 +282,19 @@ export const make = Effect.gen(function* () {
 										);
 							return Effect.fail(
 								new SlidePictureExportFailed({
-									description,
-									slideNumber: editorSlideNumbers?.[slideNumber - 1] ?? slideNumber,
+									description: error.description,
+									slideNumber: editorSlideNumbers?.[error.slideNumber - 1] ?? error.slideNumber,
 								}),
 							);
-						},
-						WordExportFailed: ({ cause }) => renderFailure(cause),
-						RpcClientError: renderFailure,
-					}),
-					Effect.catchDefect(renderFailure),
-				);
-				return result instanceof Uint8Array
-					? { stream: Stream.succeed(result), size: result.byteLength }
-					: { stream: withImagesStreamedIn(result, imageStream) };
-			}).pipe(slots.withPermitsIfAvailable(1));
+						}),
+						Effect.catchDefect(renderFailure),
+					);
+				}),
+			);
 			if (Option.isNone(rendered)) return yield* new FileExportBusy({});
 			return {
 				name: `${shown.title}.${extension}`,
 				contentType: format.contentType,
-				size: rendered.value.size,
 				stream: rendered.value.stream,
 			} satisfies Download;
 		});
@@ -285,12 +359,27 @@ type DownloadRefusal =
 export interface Download {
 	readonly name: string;
 	readonly contentType: string;
-	/** In bytes, when known before it is sent, as a PDF's is. */
-	readonly size?: number;
 	readonly stream: Stream.Stream<Uint8Array, FileImageNotFound>;
 }
 
+/** `ended` once nothing of the export's render is left running. */
+interface Started {
+	readonly stream: Stream.Stream<Uint8Array, FileImageNotFound>;
+	readonly ended: Effect.Effect<void>;
+}
+
 type ImageStream = Stream.Stream<Uint8Array, FileImageNotFound>;
+
+const wholeImage = (stream: ImageStream) =>
+	Effect.map(Stream.runCollect(stream), (chunks) => owned(Buffer.concat(chunks)));
+
+const imagesAnsweredOn = (port: MessagePort, imageStream: (imageId: string) => ImageStream) =>
+	Stream.callback<string>((asked) =>
+		Effect.sync(() => port.on("message", (imageId: string) => Queue.offerUnsafe(asked, imageId))),
+	).pipe(
+		Stream.mapEffect((imageId) => wholeImage(imageStream(imageId))),
+		Stream.tap((bytes) => Effect.sync(() => port.postMessage(bytes, [bytes.buffer]))),
+	);
 
 /**
  * What of `document` its PDF draws: a document whole, and a deck as it is
@@ -305,14 +394,11 @@ function printedOf(document: Node): Effect.Effect<Node, EverySlideSkipped> {
 
 const isImageType = Schema.is(fileImageTypeSchema);
 
-/** An image a file keeps, for a download to hold: its bytes, and their media type. */
-export interface Image {
-	readonly contentType: FileImageType;
-	readonly bytes: Uint8Array;
-}
+// A render whose download stops taking its bytes for this long ends, freeing its slot.
+const STALLED_PDF = "60 seconds";
 
-// One export renders while at most one other request holds a snapshot and its images.
-const MAX_ADMITTED_EXPORTS = 2;
+// Each export holds about its largest image: four, of 50 MiB of images each, added at most 470 MiB.
+const MAX_ADMITTED_EXPORTS = 4;
 
 // The worker keeps the fonts and renderers it has loaded until it goes unused this long.
 const RENDER_WORKER_IDLE_TIME = Duration.seconds(30);

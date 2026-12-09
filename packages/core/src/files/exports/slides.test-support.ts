@@ -3,7 +3,7 @@ import { fileImageAddress, fileImageIds } from "@sugabots/contracts/http";
 import type { Frame } from "@sugabots/contracts/slide-geometry";
 import type { Node } from "@tiptap/pm/model";
 import { readHtml } from "../live-documents/html-reader.ts";
-import type { FileDownloads } from "./downloads.ts";
+import type { KeptBytes } from "./exports.test-support.ts";
 
 /** The deck `html`, a deck's HTML as bots write it (see `deck-html.ts`), reads as on the server. */
 export const deckOf = (html: string): Node => deckFromHtml(html, readHtml);
@@ -82,7 +82,7 @@ export const FILE = {
  * pixels across and 2 down whose EXIF says to turn it a quarter clockwise, so
  * it shows 2 across and 4 down.
  */
-const images: FileDownloads.Image[] = [
+const images: KeptBytes[] = [
 	{
 		contentType: "image/png",
 		bytes: Buffer.from(
@@ -104,7 +104,7 @@ const images: FileDownloads.Image[] = [
 ];
 
 /** An SVG a deck keeps, as static artwork. */
-export const svgImage = (svg: string): FileDownloads.Image => ({
+export const svgImage = (svg: string): KeptBytes => ({
 	contentType: "image/svg+xml",
 	bytes: Buffer.from(svg),
 });

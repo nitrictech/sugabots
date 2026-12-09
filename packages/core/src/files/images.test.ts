@@ -8,6 +8,7 @@ import { fileImageAddress, fileImageAt, fileImageIds } from "@sugabots/contracts
 import { eq } from "drizzle-orm";
 import { Effect, Stream } from "effect";
 import JSZip from "jszip";
+import { extractImages, getDocumentProxy } from "unpdf";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { seedPage, seedProjectChat } from "../authentication/seed.test-support.ts";
 import { BlobStore } from "../blob-store/blob-store.ts";
@@ -43,6 +44,9 @@ const PNG = Buffer.from(
 	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
 	"base64",
 );
+
+// One byte per chart, appended to `PNG` so each is its own image: more than a render reads ahead.
+const CHART_MARKS = [1, 2, 3, 4, 5, 6, 7, 8];
 
 /** A one-pixel GIF. */
 const GIF = Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64");
@@ -343,6 +347,68 @@ describe.skipIf(!process.env.DATABASE_URL)("the images a file keeps, against Pos
 		expect(media).toHaveLength(1);
 		expect(media[0]).toMatch(/\.png$/);
 	});
+
+	it("holds a PDF's place while its download reads it, and frees it once the download goes partway", {
+		timeout: 30_000,
+	}, async () => {
+		const fileId = await markdownFile();
+		const charts = await Promise.all(
+			[1, 2, 3].map((distinct) => keep(ed, fileId, "image/png", PNG, Uint8Array.of(distinct))),
+		);
+		await writeLastVersion(
+			fileId,
+			charts.map(({ address }) => `![Chart](${address})`).join("\n\n"),
+		);
+		const pdf = () => call(vi, "files.downloadPdf", { fileId });
+
+		const [left, ...read] = [await pdf(), await pdf(), await pdf(), await pdf()];
+		await expect(pdf()).rejects.toMatchObject({ _tag: "FileExportBusy" });
+		if (left) await Effect.runPromise(Stream.runHead(left.stream));
+		const next = await eventuallyAdmitted(pdf);
+
+		for (const download of [...read, next]) {
+			const document = await getDocumentProxy((await downloaded(download)).bytes);
+			expect(await extractImages(document, 1)).toHaveLength(3);
+		}
+	});
+
+	it("fails a PDF's download partway when its images are deleted while it is sent, as a Word file's", {
+		timeout: 30_000,
+	}, async () => {
+		const fileId = await markdownFile();
+		const charts = await Promise.all(
+			CHART_MARKS.map((mark) => keep(ed, fileId, "image/png", PNG, Uint8Array.of(mark))),
+		);
+		await writeLastVersion(
+			fileId,
+			charts.map(({ address }) => `![Chart](${address})`).join("\n\n"),
+		);
+
+		const pdf = await call(vi, "files.downloadPdf", { fileId });
+		await runOnPostgres(
+			Effect.flatMap(BlobStore.Service, (blobs) =>
+				blobs.deletePrefix(BlobStore.key("files", fileId, "images")),
+			),
+		);
+
+		await expect(Effect.runPromise(Stream.runDrain(pdf.stream))).rejects.toMatchObject({
+			_tag: "FileImageNotFound",
+		});
+	});
+
+	/** What `download` answers once a download in progress has freed its place. */
+	async function eventuallyAdmitted<A>(download: () => Promise<A>): Promise<A> {
+		for (let attempt = 0; ; attempt++) {
+			try {
+				return await download();
+			} catch (failure) {
+				const busy =
+					failure instanceof Object && "_tag" in failure && failure._tag === "FileExportBusy";
+				if (!busy || attempt === 50) throw failure;
+				await new Promise((resolve) => setTimeout(resolve, 100));
+			}
+		}
+	}
 
 	/**
 	 * Replaces what the file's last version holds with `content`, as a bot
