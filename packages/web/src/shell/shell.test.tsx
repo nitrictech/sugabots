@@ -1712,23 +1712,29 @@ describe("creating a project", () => {
 
 	/** Chooses Customer Research to lead the project the dialog makes. */
 	async function chooseLead(dialog: HTMLElement) {
-		fireEvent.click(within(dialog).getByRole("button", { name: "Choose a lead bot" }));
-		fireEvent.click(await screen.findByRole("menuitem", { name: "Customer Research" }));
-		await within(dialog).findByRole("button", { name: "Lead bot: Customer Research" });
+		const picker = within(dialog).getByRole("combobox", { name: /^Lead bot/ });
+		fireEvent.click(picker);
+		fireEvent.click(await screen.findByRole("option", { name: /^Customer Research/ }));
+		await waitFor(() => expect(picker.textContent).toContain("Customer Research"));
 	}
 
-	it("waits for a name and a lead bot before it can make a project", async () => {
+	it("asks for a name and a lead bot before it makes a project", async () => {
 		onWideScreen();
 		mount("/suga/projects");
 		await openNewProject();
 
 		const dialog = await screen.findByRole("dialog", { name: "New project" });
-		const create = within(dialog).getByRole("button", { name: "Create" });
-		expect(create.hasAttribute("disabled")).toBe(true);
-		fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Platform Team" } });
-		expect(create.hasAttribute("disabled")).toBe(true);
+		const create = within(dialog).getByRole("button", { name: "Create project" });
+		fireEvent.click(create);
+		await within(dialog).findByText(/Enter a project name/);
+		fireEvent.change(within(dialog).getByLabelText("Project name"), {
+			target: { value: "Platform Team" },
+		});
+		fireEvent.click(create);
+		await within(dialog).findByText("Choose a lead bot.");
+		expect(client.api.projects.create).not.toHaveBeenCalled();
 		await chooseLead(dialog);
-		expect(create.hasAttribute("disabled")).toBe(false);
+		expect(within(dialog).queryByText("Choose a lead bot.")).toBeNull();
 	});
 
 	it("creates one in a colour no other project has, and opens it", async () => {
@@ -1740,13 +1746,13 @@ describe("creating a project", () => {
 		await openNewProject();
 
 		const dialog = await screen.findByRole("dialog", { name: "New project" });
-		fireEvent.change(within(dialog).getByLabelText("Name"), {
+		fireEvent.change(within(dialog).getByLabelText("Project name"), {
 			target: { value: "Platform" },
 		});
 		await chooseLead(dialog);
 
 		client.api.projects.list.mockReturnValue(Effect.succeed([...projects, made]));
-		within(dialog).getByRole("button", { name: "Create" }).click();
+		within(dialog).getByRole("button", { name: "Create project" }).click();
 
 		await waitFor(() => {
 			expect(client.api.projects.create).toHaveBeenCalledWith({
@@ -1776,11 +1782,11 @@ describe("creating a project", () => {
 		await openNewProject();
 
 		const dialog = await screen.findByRole("dialog", { name: "New project" });
-		fireEvent.change(within(dialog).getByLabelText("Name"), {
+		fireEvent.change(within(dialog).getByLabelText("Project name"), {
 			target: { value: "Sales" },
 		});
 		await chooseLead(dialog);
-		within(dialog).getByRole("button", { name: "Create" }).click();
+		within(dialog).getByRole("button", { name: "Create project" }).click();
 
 		await within(dialog).findByRole("alert");
 		screen.getByRole("dialog", { name: "New project" });
@@ -1836,7 +1842,7 @@ describe("creating a bot", () => {
 		fireEvent.change(within(dialog).getByLabelText("Name"), {
 			target: { value: `  ${made.name}  ` },
 		});
-		fireEvent.click(within(dialog).getByRole("button", { name: "Colour, shape and eyes" }));
+		fireEvent.click(within(dialog).getByRole("button", { name: "Color, shape and eyes" }));
 		fireEvent.click(within(dialog).getByRole("radio", { name: "orange" }));
 		fireEvent.click(within(dialog).getByRole("button", { name: "Back" }));
 		client.api.bots.list.mockReturnValue(Effect.succeed([...bots, made]));

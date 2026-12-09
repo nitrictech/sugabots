@@ -1,0 +1,58 @@
+import { useId } from "react";
+import {
+	Field,
+	FieldContent,
+	FieldDescription,
+	FieldLabel,
+	FieldLegend,
+	FieldSet,
+	FieldTitle,
+} from "@/ui/field.tsx";
+import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
+
+/**
+ * Pick one of a few options, each a card saying what it means: shadcn's
+ * choice cards, from its Field and RadioGroup. Side by side from a tablet's
+ * width, one under another on a phone.
+ */
+export function ChoiceCards<Value extends string>({
+	label,
+	value,
+	onChange,
+	options,
+	disabled = false,
+}: {
+	label: string;
+	value: Value;
+	onChange: (value: Value) => void;
+	options: readonly { value: Value; title: string; description: string }[];
+	disabled?: boolean;
+}) {
+	const id = useId();
+	return (
+		<FieldSet>
+			<FieldLegend id={id} variant="label">
+				{label}
+			</FieldLegend>
+			<RadioGroup
+				aria-labelledby={id}
+				value={value}
+				onValueChange={(chosen) => onChange(chosen as Value)}
+				disabled={disabled}
+				className="grid gap-3 sm:auto-cols-fr sm:grid-flow-col"
+			>
+				{options.map((option) => (
+					<FieldLabel key={option.value} htmlFor={`${id}-${option.value}`}>
+						<Field orientation="horizontal">
+							<FieldContent>
+								<FieldTitle>{option.title}</FieldTitle>
+								<FieldDescription>{option.description}</FieldDescription>
+							</FieldContent>
+							<RadioGroupItem value={option.value} id={`${id}-${option.value}`} />
+						</Field>
+					</FieldLabel>
+				))}
+			</RadioGroup>
+		</FieldSet>
+	);
+}

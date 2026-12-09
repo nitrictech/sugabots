@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 // The dialog is portalled to the body, so reaching it means `screen`.
-import { expect, fn, screen, within } from "storybook/test";
+import { expect, fn, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
-import { Dialog } from "@/ui/dialog.tsx";
+import { Button } from "@/ui/button.tsx";
+import { ResponsiveDialog } from "@/ui/responsive-dialog.tsx";
 import { NewProjectDialog } from "./NewProject.tsx";
 import { growthDesk, projectsWithBots, revenue } from "./story-fixtures.test-support.ts";
 
@@ -33,19 +34,19 @@ const meta = preview.meta({
 	args: { onCreated: fn(async () => {}) },
 	render: (args) => (
 		<Preview>
-			<Dialog open>
+			<ResponsiveDialog open onOpenChange={() => {}}>
 				<NewProjectDialog {...args} />
-			</Dialog>
+			</ResponsiveDialog>
 		</Preview>
 	),
 });
 
-/** Opened: the empty tile a project starts as, and Create waiting for a name and a lead bot. */
+/** Opened: the empty tile a project starts as. Create asks for what's missing rather than waiting greyed out. */
 export const Empty = meta.story({
-	play: async () => {
+	play: async ({ userEvent }) => {
 		const dialog = await screen.findByRole("dialog", { name: "New project" });
-		await expect(within(dialog).getByRole("button", { name: "Create" })).toBeDisabled();
-		await expect(within(dialog).getByText(/You can add members and bots next/)).toBeInTheDocument();
+		await userEvent.click(within(dialog).getByRole("button", { name: "Create project" }));
+		await expect(within(dialog).getByText(/Enter a project name/)).toBeInTheDocument();
 	},
 });
 
@@ -53,23 +54,49 @@ export const Empty = meta.story({
 export const Named = meta.story({
 	play: async ({ userEvent }) => {
 		const dialog = await screen.findByRole("dialog", { name: "New project" });
-		await userEvent.type(within(dialog).getByLabelText("Name"), "Support");
-		await expect(within(dialog).getByRole("button", { name: "Create" })).toBeDisabled();
-		await userEvent.click(within(dialog).getByRole("button", { name: "Choose a lead bot" }));
-		await userEvent.click(await screen.findByRole("menuitem", { name: growthDesk.name }));
-		await expect(
-			within(dialog).getByRole("button", { name: `Lead bot: ${growthDesk.name}` }),
-		).toBeInTheDocument();
-		await expect(within(dialog).getByRole("button", { name: "Create" })).toBeEnabled();
+		await userEvent.type(within(dialog).getByLabelText("Project name"), "Support");
+		const picker = within(dialog).getByRole("combobox", { name: /^Lead bot/ });
+		await userEvent.click(picker);
+		await userEvent.click(
+			await screen.findByRole("option", { name: new RegExp(`^${growthDesk.name}`) }),
+		);
+		await expect(picker).toHaveTextContent(growthDesk.name);
 	},
 });
 
 /** Opens on the first colour a new project takes, and another can be picked for the tile. */
-export const Recoloured = meta.story({
+export const Recolored = meta.story({
 	play: async ({ userEvent }) => {
 		const dialog = await screen.findByRole("dialog", { name: "New project" });
-		await expect(within(dialog).getByRole("radio", { name: "green" })).toBeChecked();
-		await userEvent.click(within(dialog).getByRole("radio", { name: "plum" }));
-		await expect(within(dialog).getByRole("radio", { name: "plum" })).toBeChecked();
+		await userEvent.click(within(dialog).getByRole("button", { name: "Change color" }));
+		const colors = await screen.findByRole("radiogroup", { name: "Color" });
+		await expect(within(colors).getByRole("radio", { name: "green" })).toBeChecked();
+		await userEvent.click(within(colors).getByRole("radio", { name: "plum" }));
+		await expect(within(colors).getByRole("radio", { name: "plum" })).toBeChecked();
+	},
+});
+
+function Opener(args: Parameters<typeof NewProjectDialog>[0]) {
+	const [open, setOpen] = useState(false);
+	return (
+		<Preview>
+			<Button onClick={() => setOpen(true)}>New project</Button>
+			<ResponsiveDialog open={open} onOpenChange={setOpen}>
+				<NewProjectDialog {...args} />
+			</ResponsiveDialog>
+		</Preview>
+	);
+}
+
+/** Opened from its button, Cancel closes it and puts focus back on the button. */
+export const Canceled = meta.story({
+	render: (args) => <Opener {...args} />,
+	play: async ({ canvas, userEvent }) => {
+		const opener = canvas.getByRole("button", { name: "New project" });
+		await userEvent.click(opener);
+		const dialog = await screen.findByRole("dialog", { name: "New project" });
+		await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		await waitFor(() => expect(opener).toHaveFocus());
 	},
 });

@@ -33,7 +33,7 @@ import { botLink, chatLink } from "@/lib/links.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { formatCount } from "@/lib/name-list.ts";
 import { useWorkspacePermissions } from "@/lib/workspace.ts";
-import { BotColourPicker, EyesGlyph, ShapeGlyph } from "@/shell/AvatarPicker.tsx";
+import { BotColorPicker, EyesGlyph, ShapeGlyph } from "@/shell/AvatarPicker.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { Alert } from "@/ui/alert.tsx";
 import { BackButton, BackChevron } from "@/ui/back-button.tsx";
@@ -402,7 +402,7 @@ function LookGrid({
 			<button
 				type="button"
 				onClick={onCustomise}
-				aria-label="Colour, shape and eyes"
+				aria-label="Color, shape and eyes"
 				aria-pressed={customising}
 				className="focus-ring grid size-14 place-items-center rounded-full bg-chip text-soft-foreground transition-colors hover:bg-hover hover:text-foreground aria-pressed:bg-chip-strong aria-pressed:text-foreground"
 			>
@@ -801,7 +801,7 @@ export function AvatarStep({
 			</TabsContent>
 			<div className="shrink-0 px-5 pb-5">
 				<div className="rounded-2xl border border-border-strong px-4 py-3.5">
-					<BotColourPicker value={avatar.color} onChange={(color) => onChange({ color })} />
+					<BotColorPicker value={avatar.color} onChange={(color) => onChange({ color })} />
 				</div>
 			</div>
 		</Tabs>
