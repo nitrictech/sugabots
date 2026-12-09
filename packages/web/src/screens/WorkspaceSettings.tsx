@@ -43,6 +43,7 @@ import {
 } from "@/ui/settings-page.tsx";
 import { useCopy } from "@/ui/use-copy.ts";
 import { ComputerSettings } from "./ComputerSettings.tsx";
+import { LinkedComputerSettings } from "./LinkedComputerSettings.tsx";
 import { DefaultModelSettings, ModelsSettings, SystemModelSettings } from "./ModelsSettings.tsx";
 import { NotificationsSettings } from "./NotificationsSettings.tsx";
 import { ProviderSettings } from "./ProviderSettings.tsx";
@@ -337,6 +338,7 @@ function AccountSettings() {
 					/>
 				</SettingsGroup>
 			)}
+			<LinkedComputerSettings />
 			<ReferralLinkSettings />
 			<SettingsDanger
 				label="Sign out"

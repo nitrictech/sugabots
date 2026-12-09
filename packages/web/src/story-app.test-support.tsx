@@ -304,6 +304,7 @@ export function appHandlers(data: StoryAppData = {}): RequestHandler[] {
 		),
 		http.get(api("/workspaces/:workspace/invitations"), () => HttpResponse.json([])),
 		http.get(api("/referral-link"), () => HttpResponse.json({ url: data.referralLink ?? null })),
+		http.get(api("/linked-computers"), () => HttpResponse.json([])),
 		http.get(api("/notifications"), () => HttpResponse.json(noNotificationChoices)),
 		http.put(api("/notifications/presence"), () => new HttpResponse(null, { status: 204 })),
 		http.put(
