@@ -21,6 +21,7 @@ const Resource = Schema.Literals([
 	"bot",
 	"connector",
 	"computer",
+	"linked computer",
 	"computer provider",
 	"turn",
 	"approval",

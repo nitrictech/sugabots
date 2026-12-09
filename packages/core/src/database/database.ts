@@ -229,11 +229,11 @@ export const clientLayer = PgClient.layerConfig({
 
 /**
  * The most connections the direct pool opens. The workflow engine's host and
- * shard locks and the event relay's `LISTEN` each hold one for the life of the
- * process; the rest serve the engine's runner bookkeeping. Its messages go
- * through the main pool, inside the app's transactions.
+ * shard locks and both relays' `LISTEN` connections stay open for the life of
+ * the process. The rest serve the engine's runner bookkeeping. Its messages
+ * go through the main pool, inside the app's transactions.
  */
-const DIRECT_POOL_SIZE = 6;
+const DIRECT_POOL_SIZE = 7;
 
 /** The main pool, passed through as the direct one when `DATABASE_URL` is direct. */
 const mainAsDirect = processLayer(

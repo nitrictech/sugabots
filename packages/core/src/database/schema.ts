@@ -4,6 +4,7 @@ export * from "../blob-store/sql.ts";
 export * from "../chats/sql.ts";
 export * from "../computers/sql.ts";
 export * from "../files/sql.ts";
+export * from "../linked-computers/sql.ts";
 export * from "../notifications/sql.ts";
 export * from "../providers/sql.ts";
 export * from "../workflows/sql.ts";

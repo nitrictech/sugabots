@@ -5,6 +5,7 @@ import type { WebhookAuthentication } from "@sugabots/core/authentication/webhoo
 import type { Database } from "@sugabots/core/database/database";
 import type { EventBus } from "@sugabots/core/database/events/bus";
 import { Ids } from "@sugabots/core/ids/ids";
+import type { LinkedComputerLinks } from "@sugabots/core/linked-computers/linked-computer-links";
 import type { Egress } from "@sugabots/core/providers/network/egress";
 import { ServerSettings } from "@sugabots/core/server-settings/server-settings";
 import { processLayer } from "@sugabots/core/tiers";
@@ -32,6 +33,7 @@ import { ServerApi } from "./api.ts";
 import { contentPageRoutes, onlyPagesOnContentHost } from "./content-pages.ts";
 import { desktopViewerRoutes } from "./desktop-viewer.ts";
 import { failureResponse } from "./errors.ts";
+import { linkedComputerLinkRoutes } from "./linked-computer-link.ts";
 import { liveDocumentRoutes } from "./live-documents.ts";
 import { operationRoutes } from "./operation-routes.ts";
 import { serveRenamedPaths } from "./renamed-paths.ts";
@@ -91,6 +93,7 @@ export const apiLayer: Layer.Layer<never, never, HttpServices | ApiInfrastructur
 	),
 	betterAuthRoutes,
 	desktopViewerRoutes,
+	linkedComputerLinkRoutes,
 	liveDocumentRoutes,
 	contentPageRoutes,
 ).pipe(
@@ -126,6 +129,7 @@ type ApiInfrastructure =
 	| PageAuthentication.Service
 	| Ids.Service
 	| EventBus.Service
+	| LinkedComputerLinks.Service
 	| HttpRouter.HttpRouter
 	| Layer.Success<typeof HttpServer.layerServices>;
 

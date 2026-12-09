@@ -46,6 +46,7 @@ import { computersOperations } from "./computers/index.ts";
 import { connectorsOperations } from "./connectors/index.ts";
 import { eventsOperations } from "./events/index.ts";
 import { filesOperations } from "./files/index.ts";
+import { linkedComputersOperations } from "./linked-computers/index.ts";
 import { notificationsOperations } from "./notifications/index.ts";
 import {
 	type Call,
@@ -114,6 +115,7 @@ const operationsExceptDecide = {
 	...filesOperations,
 	...automationsOperations,
 	...computersOperations,
+	...linkedComputersOperations,
 	...connectorsOperations,
 	...providersOperations,
 	...webOperations,
