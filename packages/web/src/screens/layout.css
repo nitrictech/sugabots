@@ -81,11 +81,7 @@
 @utility w-sidebar-icon-rail {
 	width: calc(var(--sidebar-width-icon) + 1px);
 }
-/* The new-bot dialog's height on a wide screen, so moving between its steps does not resize it. */
-@utility h-bot-editor {
-	height: 580px;
-}
-/* The avatar editor's height on a wide screen. */
+/* The height of New bot's editor and a bot's avatar editor, so moving between their steps does not resize them. */
 @utility h-avatar-editor {
 	height: 460px;
 }
@@ -121,9 +117,6 @@
 @utility grid-cols-centered {
 	/* A middle column centered between two equal sides, such as a title between Back and an action. */
 	grid-template-columns: 1fr auto 1fr;
-}
-@utility grid-cols-label {
-	grid-template-columns: 140px minmax(0, 1fr);
 }
 @utility grid-cols-fit-label {
 	grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
