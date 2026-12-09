@@ -37,7 +37,11 @@ export function ModelChoiceList({
 	return providerIds.map((providerId) => {
 		const inGroup = models.filter((model) => model.providerId === providerId);
 		return (
-			<SettingsGroup key={providerId} label={inGroup[0]?.providerName}>
+			// Headed by its provider only among others, where it tells them apart.
+			<SettingsGroup
+				key={providerId}
+				label={providerIds.length > 1 ? inGroup[0]?.providerName : undefined}
+			>
 				{inGroup.map((model) => (
 					<ModelChoiceRow
 						key={model.modelId}

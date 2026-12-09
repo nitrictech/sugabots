@@ -1,19 +1,11 @@
 import { useRender } from "@base-ui/react/use-render";
 import { cn } from "cn";
-import { ChevronDown, ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { type ComponentProps, type ReactNode, useId } from "react";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { Alert } from "@/ui/alert.tsx";
 import { BACK_LABEL_ON_PHONE, BACK_ON_PHONE, usePhoneBack } from "@/ui/back-button.tsx";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuRadioGroup,
-	DropdownMenuRadioItem,
-	DropdownMenuTrigger,
-} from "@/ui/dropdown-menu.tsx";
 import { Input } from "@/ui/input.tsx";
-import { LetterTile } from "@/ui/letter-tile.tsx";
 import { SectionLabel } from "@/ui/section-label.tsx";
 import { SegmentedControl } from "@/ui/segmented-control.tsx";
 import { Textarea } from "@/ui/textarea.tsx";
@@ -329,7 +321,8 @@ export function SettingsFieldRow({
  * A name, edited in place, which saves trimmed when you leave it or press
  * Enter. Escape, or leaving it blank or unchanged, puts the name back; so does
  * a save that fails, and `error` says why under it. With `optional`, as for a
- * description, leaving it blank saves it blank.
+ * description, leaving it blank saves it blank. With `readOnly`, for someone
+ * who may not change it, it is shown as text.
  */
 export function SettingsNameRow({
 	label = "Name",
@@ -337,6 +330,8 @@ export function SettingsNameRow({
 	maxLength,
 	optional = false,
 	multiline = false,
+	readOnly = false,
+	placeholder,
 	savePending = false,
 	error,
 	onCommit,
@@ -347,6 +342,8 @@ export function SettingsNameRow({
 	optional?: boolean;
 	/** For a description, which may run to a few lines; Enter starts a new one. */
 	multiline?: boolean;
+	readOnly?: boolean;
+	placeholder?: string;
 	savePending?: boolean;
 	error?: string | undefined;
 	onCommit: (name: string) => unknown;
@@ -361,13 +358,20 @@ export function SettingsNameRow({
 	return (
 		<>
 			<SettingsControlRow label={label} htmlFor={id}>
-				<Field
-					id={id}
-					{...fieldProps}
-					maxLength={maxLength}
-					autoComplete="off"
-					className="flex-1"
-				/>
+				{readOnly ? (
+					<span id={id} className="min-w-0 flex-1 text-xs text-muted-foreground">
+						{name || "None yet"}
+					</span>
+				) : (
+					<Field
+						id={id}
+						{...fieldProps}
+						placeholder={placeholder}
+						maxLength={maxLength}
+						autoComplete="off"
+						className="flex-1"
+					/>
+				)}
 			</SettingsControlRow>
 			{error && <SettingsRowAlert>{error}</SettingsRowAlert>}
 		</>
@@ -440,69 +444,6 @@ export function SettingsChoiceRow<Value extends string>({
 }
 
 /**
- * A field row whose value is picked from a menu that opens under its arrow,
- * which turns while the menu is open. `mark` draws an icon beside the value
- * and each option.
- */
-export function SettingsMenuRow<Value extends string>({
-	label,
-	options,
-	value,
-	mark,
-	disabled,
-	onChange,
-}: {
-	label: string;
-	options: readonly { value: Value; label: string }[];
-	value: Value;
-	mark?: (value: Value) => ReactNode;
-	disabled?: boolean;
-	onChange: (value: Value) => void;
-}) {
-	const current = options.find((option) => option.value === value);
-	return (
-		<DropdownMenu>
-			<DropdownMenuTrigger
-				disabled={disabled}
-				aria-label={`${label}: ${current?.label ?? value}`}
-				className={cn(
-					SETTINGS_ROW,
-					"group focus-ring w-full cursor-pointer py-2.5 text-left text-sm text-foreground transition-colors hover:bg-settings-row-hover",
-				)}
-			>
-				<SettingsFieldLabel>{label}</SettingsFieldLabel>
-				<span className="flex min-w-0 flex-1 items-center gap-2.5">
-					{mark?.(value)}
-					<span className="min-w-0 flex-1 truncate">{current?.label ?? value}</span>
-				</span>
-				<ChevronDown
-					aria-hidden
-					size={15}
-					strokeWidth={2.4}
-					className="shrink-0 text-subtle-foreground transition-transform group-data-popup-open:rotate-180"
-				/>
-			</DropdownMenuTrigger>
-			<DropdownMenuContent align="end" className="min-w-56">
-				<DropdownMenuRadioGroup
-					value={value}
-					onValueChange={(chosen) => {
-						const option = options.find((candidate) => candidate.value === chosen);
-						if (option) onChange(option.value);
-					}}
-				>
-					{options.map((option) => (
-						<DropdownMenuRadioItem key={option.value} value={option.value} closeOnClick>
-							{mark?.(option.value)}
-							{option.label}
-						</DropdownMenuRadioItem>
-					))}
-				</DropdownMenuRadioGroup>
-			</DropdownMenuContent>
-		</DropdownMenu>
-	);
-}
-
-/**
  * A field row's label on its own, for a row that is itself the control, such
  * as a button that opens a list. Given `htmlFor` it labels that control;
  * without it, it is only text, for a control that names itself.
@@ -564,90 +505,6 @@ export function SettingsRowAlert({ children }: { children: ReactNode }) {
 	);
 }
 
-/** The round mark at the end of a pick-one row, filled for the one picked. */
-export function SettingsRadioMark({ checked }: { checked: boolean }) {
-	return (
-		<span
-			aria-hidden
-			className={cn(
-				"grid size-4 shrink-0 place-items-center rounded-full border",
-				checked ? "border-foreground" : "border-border-dashed",
-			)}
-		>
-			{checked && <span className="size-2 rounded-full bg-foreground" />}
-		</span>
-	);
-}
-
-/** A pick-one row's look, for a `<label>` around a hidden radio: the row lifts under the pointer and rings when focused. */
-const SETTINGS_RADIO_ROW =
-	"flex min-h-14 cursor-pointer items-center gap-3.5 border-border border-b px-4 py-3 transition-colors last:border-b-0 hover:bg-settings-row-hover active:bg-row-selected has-focus-visible:shadow-(--ring-shadow) has-disabled:cursor-default";
-
-/** One choice in a `SettingsRadioList`. */
-interface SettingsRadioOption<Id extends string> {
-	id: Id;
-	name: string;
-	description: string;
-	/** A word beside its name, such as "In use". */
-	badge?: string;
-}
-
-/**
- * A pick-one list in a card under `legend`: each option a row with its name's
- * initial, its name and what it is, the `chosen` one ticked.
- */
-export function SettingsRadioList<Id extends string>({
-	legend,
-	options,
-	chosen,
-	disabled,
-	onChoose,
-}: {
-	legend: string;
-	options: readonly SettingsRadioOption<Id>[];
-	chosen: Id;
-	disabled: boolean;
-	onChoose: (id: Id) => void;
-}) {
-	const name = useId();
-	return (
-		<fieldset className="m-0 flex min-w-0 flex-col border-0 p-0" disabled={disabled}>
-			<SectionLabel render={<legend />} className="px-0.5 pb-2.5">
-				{legend}
-			</SectionLabel>
-			<div className={SETTINGS_CARD}>
-				{options.map((option) => (
-					<label key={option.id} className={SETTINGS_RADIO_ROW}>
-						<input
-							type="radio"
-							name={name}
-							value={option.id}
-							checked={option.id === chosen}
-							onChange={() => onChoose(option.id)}
-							className="sr-only"
-						/>
-						<LetterTile name={option.name} />
-						<span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-snug">
-							<span className="truncate font-medium text-sm text-foreground">
-								{option.name}
-								{option.badge && (
-									<span className="ml-2 font-normal text-subtle-foreground text-xs">
-										{option.badge}
-									</span>
-								)}
-							</span>
-							<span className="text-pretty text-subtle-foreground text-xs">
-								{option.description}
-							</span>
-						</span>
-						<SettingsRadioMark checked={option.id === chosen} />
-					</label>
-				))}
-			</div>
-		</fieldset>
-	);
-}
-
 /** How a Test went, as a dot and a line cut short to fit, given whole when pointed at. */
 export function SettingsTestOutcome({ good, children }: { good: boolean; children: string }) {
 	return (
@@ -667,37 +524,6 @@ export function SettingsTestOutcome({ good, children }: { good: boolean; childre
 		</span>
 	);
 }
-
-/**
- * A row's state as a small pill with a dot: green for something working
- * (Connected), grey for something set up but switched off (Disabled), red for
- * something whose last check failed (Didn't answer).
- */
-export function SettingsStatusBadge({
-	tone = "working",
-	children,
-}: {
-	tone?: "working" | "off" | "failed";
-	children: ReactNode;
-}) {
-	return (
-		<span
-			className={cn(
-				"flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2 font-medium text-xs",
-				STATUS_BADGE_TONES[tone].pill,
-			)}
-		>
-			<span aria-hidden className={cn("size-1.5 rounded-full", STATUS_BADGE_TONES[tone].dot)} />
-			{children}
-		</span>
-	);
-}
-
-const STATUS_BADGE_TONES = {
-	working: { pill: "bg-success/12 text-success-text", dot: "bg-success" },
-	off: { pill: "bg-chip text-muted-foreground", dot: "bg-muted-foreground" },
-	failed: { pill: "bg-destructive/12 text-destructive-text", dot: "bg-destructive" },
-} as const;
 
 /** A 28px square that stands for what a row is about: an app's letters, an icon. */
 export function SettingsRowIcon({

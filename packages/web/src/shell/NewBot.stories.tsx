@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useState } from "react";
 // The dialog is portalled to the body, so reaching it means `screen`.
 import { expect, fn, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
-import { Dialog } from "@/ui/dialog.tsx";
+import { ResponsiveDialog } from "@/ui/responsive-dialog.tsx";
 import { NewBotDialog } from "./NewBot.tsx";
 import { growthDesk, projectsWithBots, revenue } from "./story-fixtures.test-support.ts";
 
@@ -85,9 +85,9 @@ const meta = preview.meta({
 	args: { onCreated: fn(async () => {}) },
 	render: (args) => (
 		<Preview models>
-			<Dialog open>
+			<ResponsiveDialog open onOpenChange={() => {}}>
 				<NewBotDialog {...args} />
-			</Dialog>
+			</ResponsiveDialog>
 		</Preview>
 	),
 });
@@ -106,10 +106,7 @@ export const InAProject = meta.story({
 		await expect(avatars).toHaveLength(7);
 		await expect(avatars[0]).toBeChecked();
 		await userEvent.type(within(dialog).getByRole("textbox", { name: "Name" }), "Support Desk");
-		await expect(within(dialog).getByRole("button", { name: /^Claude Sonnet/ })).toHaveAttribute(
-			"aria-pressed",
-			"true",
-		);
+		await expect(within(dialog).getByRole("radio", { name: /^Claude Sonnet/ })).toBeChecked();
 		await expect(within(dialog).getByRole("button", { name: "Create" })).toBeEnabled();
 	},
 });
@@ -118,9 +115,9 @@ export const InAProject = meta.story({
 export const NoModelYet = meta.story({
 	render: (args) => (
 		<Preview models={false}>
-			<Dialog open>
+			<ResponsiveDialog open onOpenChange={() => {}}>
 				<NewBotDialog {...args} />
-			</Dialog>
+			</ResponsiveDialog>
 		</Preview>
 	),
 	play: async ({ userEvent }) => {
@@ -178,14 +175,14 @@ export const MadePrivate = meta.story({
 	},
 	play: async ({ args, userEvent }) => {
 		const dialog = await screen.findByRole("dialog", { name: "New bot" });
-		const choice = within(dialog).getByRole("radiogroup", { name: "Who can see it" });
-		await expect(within(choice).getByRole("radio", { name: "Public" })).toBeChecked();
+		const choice = within(dialog).getByRole("radiogroup", { name: "Who can see it?" });
+		await expect(within(choice).getByRole("radio", { name: /^Public/ })).toBeChecked();
 		await expect(
 			within(dialog).getByText("Everyone in the workspace can see it and talk to it."),
 		).toBeInTheDocument();
-		await userEvent.click(within(choice).getByRole("radio", { name: "Private" }));
+		await userEvent.click(within(choice).getByRole("radio", { name: /^Private/ }));
 		await expect(
-			within(dialog).getByText("Only you, admins and the members you invite can see it."),
+			within(dialog).getByText("Only its members and the workspace's admins can see it."),
 		).toBeInTheDocument();
 		await userEvent.type(within(dialog).getByRole("textbox", { name: "Name" }), "Payroll");
 		await userEvent.click(within(dialog).getByRole("button", { name: "Create" }));
@@ -219,15 +216,15 @@ export const ChoosingAModel = meta.story({
 		const dialog = await screen.findByRole("dialog", { name: "New bot" });
 		const models = within(dialog).getByRole("region", { name: "Model" });
 		const suggested = within(models).getByRole("region", { name: "Suggested" });
-		const sonnet = within(suggested).getByRole("button", { name: /^Claude Sonnet/ });
-		await expect(sonnet).toHaveAttribute("aria-pressed", "true");
-		await expect(sonnet).toHaveTextContent("Default");
-		await expect(sonnet).toHaveTextContent("reads images");
+		const sonnet = within(suggested).getByRole("radio", { name: /^Claude Sonnet/ });
+		await expect(sonnet).toBeChecked();
+		await expect(sonnet.closest("label")).toHaveTextContent("Default");
+		await expect(sonnet.closest("label")).toHaveTextContent("reads images");
 		await expect(within(models).getByRole("region", { name: "OpenAI" })).toBeInTheDocument();
 		await userEvent.type(within(models).getByRole("searchbox", { name: "Search models" }), "gpt");
 		await expect(within(models).queryByRole("region", { name: "Anthropic" })).toBeNull();
-		const gpt = within(models).getByRole("button", { name: /^GPT-5 uses tools/ });
+		const gpt = within(models).getByRole("radio", { name: /^GPT-5 uses tools/ });
 		await userEvent.click(gpt);
-		await expect(gpt).toHaveAttribute("aria-pressed", "true");
+		await expect(gpt).toBeChecked();
 	},
 });

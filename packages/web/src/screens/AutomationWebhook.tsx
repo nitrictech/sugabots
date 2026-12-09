@@ -38,12 +38,8 @@ import { ConnectorMark } from "@/ui/connector-mark.tsx";
 import { CopyIconButton } from "@/ui/copy-icon-button.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { Input } from "@/ui/input.tsx";
-import {
-	SettingsControlRow,
-	SettingsFieldLabel,
-	SettingsGroup,
-	SettingsMenuRow,
-} from "@/ui/settings-page.tsx";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/select.tsx";
+import { SettingsControlRow, SettingsFieldLabel, SettingsGroup } from "@/ui/settings-page.tsx";
 import { useCommittedDraft } from "@/ui/use-committed-draft.ts";
 import type { PlacedAutomation } from "./AutomationEditor.tsx";
 import { FilterGroup } from "./AutomationWebhookFilter.tsx";
@@ -311,7 +307,7 @@ function AuthRows({
 	return (
 		<>
 			{!isSource(auth.kind) && (
-				<SettingsMenuRow
+				<SelectRow
 					label="Auth"
 					options={WEBHOOK_AUTH_OPTIONS}
 					value={auth.kind}
@@ -330,13 +326,13 @@ function AuthRows({
 			)}
 			{auth.kind === "hmac" && (
 				<>
-					<SettingsMenuRow
+					<SelectRow
 						label="Algorithm"
 						options={WEBHOOK_ALGORITHM_OPTIONS}
 						value={auth.algorithm}
 						onChange={(algorithm) => onChange({ ...auth, algorithm })}
 					/>
-					<SettingsMenuRow
+					<SelectRow
 						label="Encoding"
 						options={WEBHOOK_ENCODING_OPTIONS}
 						value={auth.encoding}
@@ -394,7 +390,7 @@ function DeliveryIdRows({
 				: "header";
 	return (
 		<>
-			<SettingsMenuRow
+			<SelectRow
 				label="Delivery ID"
 				value={choice}
 				options={knownSource ? SOURCE_DELIVERY_ID_OPTIONS : GENERIC_DELIVERY_ID_OPTIONS}
@@ -443,7 +439,7 @@ function SourceRow({
 	onChange: (auth: WebhookAuth) => void;
 }) {
 	return (
-		<SettingsMenuRow
+		<SelectRow
 			label="Source"
 			options={SOURCE_OPTIONS}
 			value={chooseWebhookSource(auth)}
@@ -648,5 +644,57 @@ function SecretField({
 				</span>
 			)}
 		</div>
+	);
+}
+
+/**
+ * A field row whose value is picked from a list. `mark` draws an icon beside
+ * the value and each option.
+ */
+function SelectRow<Value extends string>({
+	label,
+	options,
+	value,
+	mark,
+	disabled,
+	onChange,
+}: {
+	label: string;
+	options: readonly { value: Value; label: string }[];
+	value: Value;
+	mark?: (value: Value) => ReactNode;
+	disabled?: boolean;
+	onChange: (value: Value) => void;
+}) {
+	const labelOf = (one: Value) => options.find((option) => option.value === one)?.label ?? one;
+	return (
+		<SettingsControlRow label={label}>
+			<Select
+				value={value}
+				itemToStringLabel={labelOf}
+				disabled={disabled}
+				onValueChange={(picked) => picked !== null && onChange(picked)}
+			>
+				{/* A list opener is named, not read out, so its name carries the value it shows. */}
+				<SelectTrigger aria-label={`${label}: ${labelOf(value)}`} className="min-w-0 flex-1">
+					<SelectValue>
+						{(shown: Value) => (
+							<>
+								{mark?.(shown)}
+								{labelOf(shown)}
+							</>
+						)}
+					</SelectValue>
+				</SelectTrigger>
+				<SelectContent alignItemWithTrigger={false} align="end">
+					{options.map((option) => (
+						<SelectItem key={option.value} value={option.value}>
+							{mark?.(option.value)}
+							{option.label}
+						</SelectItem>
+					))}
+				</SelectContent>
+			</Select>
+		</SettingsControlRow>
 	);
 }

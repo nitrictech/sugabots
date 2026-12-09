@@ -71,7 +71,9 @@ describe("the Web search settings", () => {
 		);
 
 		const providers = openAdvanced();
-		expect(within(providers).getByRole("radio", { name: /Exa/ })).toHaveProperty("checked", true);
+		expect(within(providers).getByRole("radio", { name: /Exa/ }).getAttribute("aria-checked")).toBe(
+			"true",
+		);
 		screen.getByText(/Without one, searches use Exa's free tier/);
 	});
 

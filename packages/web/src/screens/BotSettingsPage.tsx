@@ -28,7 +28,6 @@ import { usableToolCount, useConnectors } from "@/lib/connectors.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { botAutomationsLink, botComputerLink, botConnectorsLink, botsLink } from "@/lib/links.ts";
 import { formatDate } from "@/lib/list-time.ts";
-import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { chooseModelLogo } from "@/lib/model-logo.ts";
 import { modelName } from "@/lib/model-providers.ts";
 import { formatCount } from "@/lib/name-list.ts";
@@ -37,15 +36,14 @@ import { useSession } from "@/lib/session.ts";
 import { useWorkspace } from "@/lib/workspace.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { BotCrumb } from "@/shell/BotCrumb.tsx";
-import { type Avatar, AvatarStep, type Part } from "@/shell/NewBot.tsx";
+import { type Avatar, AvatarStep, BOT_VISIBILITY_OPTIONS, type Part } from "@/shell/NewBot.tsx";
 import { Page } from "@/shell/Page.tsx";
 import { Alert } from "@/ui/alert.tsx";
 import { useLeave } from "@/ui/back-button.tsx";
 import { Button } from "@/ui/button.tsx";
-import { CloseButton } from "@/ui/close-button.tsx";
+import { ChoiceCards } from "@/ui/choice-cards.tsx";
 import { ConnectorMark } from "@/ui/connector-mark.tsx";
 import { DeleteDialog } from "@/ui/delete-dialog.tsx";
-import { Dialog, DialogContent, DialogTitle } from "@/ui/dialog.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -53,13 +51,20 @@ import {
 	DropdownMenuRadioItem,
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu.tsx";
-import { Input } from "@/ui/input.tsx";
 import { MemberAvatar } from "@/ui/member-avatar.tsx";
-import { SegmentedControl } from "@/ui/segmented-control.tsx";
+import {
+	ResponsiveDialog,
+	ResponsiveDialogBody,
+	ResponsiveDialogContent,
+	ResponsiveDialogFooter,
+	ResponsiveDialogForm,
+	ResponsiveDialogHeader,
+} from "@/ui/responsive-dialog.tsx";
 import {
 	SettingsControlRow,
 	SettingsDanger,
 	SettingsGroup,
+	SettingsNameRow,
 	SettingsPage,
 	SettingsRow,
 	SettingsRowAlert,
@@ -136,25 +141,24 @@ function BotSettings({ bot }: { bot: Bot }) {
 			{may.talk && (
 				<>
 					<SettingsGroup label="Profile">
-						<ProfileField
-							label="Name"
-							value={bot.name}
+						<SettingsNameRow
+							name={bot.name}
 							maxLength={BOT_NAME_MAX_LENGTH}
-							required
-							editable={may.update}
+							readOnly={!may.update}
 							savePending={savePending}
 							onCommit={(name) => save({ name })}
 						/>
-						<ProfileField
+						<SettingsNameRow
 							label="Description"
-							value={bot.description ?? ""}
+							name={bot.description ?? ""}
 							placeholder="One line on what it's for"
 							maxLength={DESCRIPTION_MAX_LENGTH}
-							editable={may.update}
+							optional
+							readOnly={!may.update}
 							savePending={savePending}
 							onCommit={(description) => save({ description })}
 						/>
-						{!assistant && <VisibilityRow bot={bot} />}
+						{!assistant && bot.visibility === "personal" && <PersonalRow bot={bot} />}
 						<ModelRow
 							model={bot.model ?? null}
 							canChoose={may.update}
@@ -164,6 +168,7 @@ function BotSettings({ bot }: { bot: Bot }) {
 						/>
 						{!assistant && <AddedByRow bot={bot} />}
 					</SettingsGroup>
+					{!assistant && bot.visibility !== "personal" && <VisibilityChoice bot={bot} />}
 					{bot.visibility === "private" && <BotMembers bot={bot} />}
 					{!assistant && (
 						<Instructions bot={bot} editable={may.update} save={save} savePending={savePending} />
@@ -244,7 +249,7 @@ function EditableFace({ bot, save, savePending }: { bot: Bot; save: Save; savePe
 					<Pencil size={11} strokeWidth={2.2} />
 				</span>
 			</button>
-			<Dialog open={editing} onOpenChange={setEditing}>
+			<ResponsiveDialog open={editing} onOpenChange={setEditing}>
 				{editing && (
 					<LookEditor
 						bot={bot}
@@ -253,7 +258,7 @@ function EditableFace({ bot, save, savePending }: { bot: Bot; save: Save; savePe
 						done={() => setEditing(false)}
 					/>
 				)}
-			</Dialog>
+			</ResponsiveDialog>
 		</>
 	);
 }
@@ -281,7 +286,6 @@ function LookEditor({
 	});
 	const [part, setPart] = useState<Part>("shape");
 	const [failure, setFailure] = useState<string>();
-	const phone = !useMediaQuery(SIDE_BY_SIDE);
 	const change: BotUpdate = {
 		...(avatar.color !== bot.color && { color: avatar.color }),
 		...(avatar.shape !== bot.shape && { shape: avatar.shape }),
@@ -301,88 +305,41 @@ function LookEditor({
 		}
 	}
 
-	const avatarStep = (
-		<AvatarStep
-			part={part}
-			avatar={avatar}
-			onPartChange={setPart}
-			onChange={(parts) => setAvatar((was) => ({ ...was, ...parts }))}
-		/>
-	);
 	// A tint of the bot's colour, fainter than New bot's, so the bot is in its own light without shouting.
 	const stage = {
 		background: `color-mix(in oklab, ${botPalettes[avatar.color].face} 5%, var(--list))`,
 	};
 
-	if (phone) {
-		// A page of its own, as New bot's avatar is: Close and Save across the top, the bot, then its parts.
-		return (
-			<DialogContent
-				showCloseButton={false}
-				className="inset-0 flex h-visible max-h-none max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none p-0"
-			>
-				<DialogTitle className="sr-only">{bot.name}'s avatar</DialogTitle>
-				<form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
-					<header
-						className="grid shrink-0 grid-cols-centered items-center gap-3 px-4 pt-safe-or-3 pb-2"
-						style={stage}
-					>
-						<span className="flex justify-self-start">
-							<CloseButton label="Cancel" onClick={done} />
-						</span>
-						<span className="font-semibold text-base text-foreground">Avatar</span>
-						<span className="flex justify-self-end">
-							<Button
-								type="submit"
-								size="sm"
-								className="h-11 rounded-full px-5 text-sm"
-								disabled={!changed || savePending}
-							>
-								{savePending ? "Saving…" : "Save"}
-							</Button>
-						</span>
-					</header>
-					<div className="flex shrink-0 flex-col items-center gap-3 px-4 pt-2 pb-5" style={stage}>
-						<BotAvatar color={avatar.color} eyes={avatar.eyes} shape={avatar.shape} size={88} />
-						{failure && <Alert variant="destructive">{failure}</Alert>}
-					</div>
-					<div className="flex min-h-0 flex-1 flex-col overflow-y-auto border-border border-t bg-panel">
-						{avatarStep}
-					</div>
-				</form>
-			</DialogContent>
-		);
-	}
-
 	return (
-		<DialogContent
-			showCloseButton={false}
-			className="max-h-dialog gap-0 overflow-hidden p-0 sm:max-w-2xl"
-		>
-			<DialogTitle className="sr-only">{bot.name}'s avatar</DialogTitle>
-			<form
-				onSubmit={submit}
-				className="flex min-h-0 min-w-0 flex-col max-md:overflow-y-auto md:h-avatar-editor md:flex-row"
-			>
-				<div className="flex shrink-0 flex-col gap-4 p-6 transition-colors md:w-64" style={stage}>
-					<div className="grid flex-1 place-items-center py-2">
-						<BotAvatar color={avatar.color} eyes={avatar.eyes} shape={avatar.shape} size={88} />
+		<ResponsiveDialogContent width="wide">
+			<ResponsiveDialogHeader title={<>{bot.name}'s avatar</>} />
+			<ResponsiveDialogForm onSubmit={submit}>
+				<ResponsiveDialogBody className="p-0">
+					<div className="flex shrink-0 flex-col border-border border-y md:h-avatar-editor md:flex-row">
+						<div
+							className="flex shrink-0 flex-col items-center justify-center gap-4 p-6 md:w-64"
+							style={stage}
+						>
+							<BotAvatar color={avatar.color} eyes={avatar.eyes} shape={avatar.shape} size={88} />
+							{failure && <Alert variant="destructive">{failure}</Alert>}
+						</div>
+						<div className="flex min-h-0 min-w-0 flex-1 flex-col border-border bg-panel max-md:border-t md:border-l">
+							<AvatarStep
+								part={part}
+								avatar={avatar}
+								onPartChange={setPart}
+								onChange={(parts) => setAvatar((was) => ({ ...was, ...parts }))}
+							/>
+						</div>
 					</div>
-					{failure && <Alert variant="destructive">{failure}</Alert>}
-					<div className="flex justify-end gap-2">
-						<Button type="button" variant="secondary" size="sm" onClick={done}>
-							Cancel
-						</Button>
-						<Button type="submit" size="sm" disabled={!changed || savePending}>
-							{savePending ? "Saving…" : "Save"}
-						</Button>
-					</div>
-				</div>
-				<div className="flex min-h-0 min-w-0 flex-1 flex-col border-border border-l bg-panel">
-					{avatarStep}
-				</div>
-			</form>
-		</DialogContent>
+				</ResponsiveDialogBody>
+				<ResponsiveDialogFooter busy={savePending}>
+					<Button type="submit" disabled={!changed || savePending}>
+						{savePending ? "Saving…" : "Save"}
+					</Button>
+				</ResponsiveDialogFooter>
+			</ResponsiveDialogForm>
+		</ResponsiveDialogContent>
 	);
 }
 
@@ -405,53 +362,6 @@ function AddedByRow({ bot }: { bot: Bot }) {
 				</span>
 			}
 		/>
-	);
-}
-
-/**
- * A line of the bot's profile in a field taking the rest of its row, after a
- * label as wide as every other's, so the fields line up. It saves trimmed when
- * you leave it or press Enter. Escape, or leaving it unchanged, or blank when
- * it is `required`, puts it back; so does a save that fails.
- */
-function ProfileField({
-	label,
-	value,
-	placeholder,
-	maxLength,
-	required = false,
-	editable,
-	savePending,
-	onCommit,
-}: {
-	label: string;
-	value: string;
-	placeholder?: string;
-	maxLength: number;
-	required?: boolean;
-	editable: boolean;
-	savePending: boolean;
-	onCommit: (value: string) => Promise<unknown>;
-}) {
-	const { fieldProps } = useCommittedDraft(value, onCommit, {
-		allowEmpty: !required,
-		pending: savePending,
-	});
-	const id = useId();
-
-	return (
-		<SettingsControlRow label={label} htmlFor={id}>
-			{editable ? (
-				// In a box of its own, so anything put beside the field, as some browser extensions do, can't take room from the row.
-				<div className="min-w-0 flex-1">
-					<Input id={id} {...fieldProps} placeholder={placeholder} maxLength={maxLength} />
-				</div>
-			) : (
-				<span id={id} className="min-w-0 flex-1 text-xs text-muted-foreground">
-					{value || "None yet"}
-				</span>
-			)}
-		</SettingsControlRow>
 	);
 }
 
@@ -740,13 +650,6 @@ function ToolRow({
 	);
 }
 
-/** What each visibility means for who reaches a bot, as its settings say it. */
-const VISIBILITY_MEANINGS = {
-	public:
-		"Everyone in the workspace can talk to this public bot. Members who can manage a project's bot list can add it.",
-	private: "Only its members can see it and talk to it. It can join private projects only",
-} as const;
-
 /** What switching a bot to each visibility changes, asked before it is switched. */
 const VISIBILITY_SWITCHES = {
 	public: {
@@ -761,58 +664,47 @@ const VISIBILITY_SWITCHES = {
 	},
 } as const;
 
-/**
- * Who sees the bot: everyone in the workspace, its members, or only its
- * creator. Whoever manages a public or private bot may switch it between the
- * two, after a word on what changes; whether a bot is personal is chosen when
- * it is made and never changes.
- */
-function VisibilityRow({ bot }: { bot: Bot }) {
+/** A personal bot's visibility, chosen when it was made and never changed. */
+function PersonalRow({ bot }: { bot: Bot }) {
 	const viewerId = useSession().member?.id;
+	const mine = bot.createdBy !== null && bot.createdBy.id === viewerId;
+	return (
+		<SettingsRow
+			label="Visibility"
+			sub={
+				mine
+					? "Only you can see it and talk to it, and it works with your permissions"
+					: "Only the member who made it can see it and talk to it"
+			}
+			trailing={<SettingsValue>Personal</SettingsValue>}
+		/>
+	);
+}
+
+/**
+ * Who sees a public or private bot: everyone in the workspace, or its members.
+ * Whoever manages it may switch it between the two, after a word on what
+ * changes.
+ */
+function VisibilityChoice({ bot }: { bot: Bot }) {
 	const update = useUpdateBot(bot.id);
 	// The visibility asked about, kept while the confirmation closes so its words stay put.
 	const [switching, setSwitching] = useState<"public" | "private">();
 	const [asking, setAsking] = useState(false);
-	if (bot.visibility === "personal") {
-		const mine = bot.createdBy !== null && bot.createdBy.id === viewerId;
-		return (
-			<SettingsRow
-				label="Visibility"
-				sub={
-					mine
-						? "Only you can see it and talk to it, and it works with your permissions"
-						: "Only the member who made it can see it and talk to it"
-				}
-				trailing={<SettingsValue>Personal</SettingsValue>}
-			/>
-		);
-	}
-	const current = bot.visibility;
 	const asked = switching && VISIBILITY_SWITCHES[switching];
 	return (
 		<>
-			<SettingsRow
-				label="Visibility"
-				sub={VISIBILITY_MEANINGS[current]}
-				trailing={
-					bot.permissions.update ? (
-						<SegmentedControl
-							aria-label="Visibility"
-							value={current}
-							onValueChange={(chosen) => {
-								if (chosen === current) return;
-								setSwitching(chosen);
-								setAsking(true);
-							}}
-							options={[
-								{ value: "public", label: "Public" },
-								{ value: "private", label: "Private" },
-							]}
-						/>
-					) : (
-						<SettingsValue>{current === "public" ? "Public" : "Private"}</SettingsValue>
-					)
-				}
+			<ChoiceCards
+				label="Who can see it?"
+				value={bot.visibility === "private" ? "private" : "public"}
+				disabled={!bot.permissions.update}
+				onChange={(chosen) => {
+					if (chosen === bot.visibility) return;
+					setSwitching(chosen);
+					setAsking(true);
+				}}
+				// Personal is chosen when a bot is made and never changes.
+				options={BOT_VISIBILITY_OPTIONS.filter((option) => option.value !== "personal")}
 			/>
 			<DeleteDialog
 				open={asking}
