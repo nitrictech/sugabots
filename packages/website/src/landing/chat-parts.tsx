@@ -18,7 +18,7 @@ export function MessageRow({ author, time, text, children, className }: MessageR
 			author={author}
 			avatarSize="sm"
 			time={time}
-			className={cn("landing-chat-colours", className)}
+			className={cn("landing-chat-colors", className)}
 		>
 			<ChatText>{text}</ChatText>
 			{children}

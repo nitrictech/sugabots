@@ -279,7 +279,7 @@ html[data-os="linux"] [data-for-os="linux"] {
 	);
 }
 
-@utility landing-chat-colours {
+@utility landing-chat-colors {
 	color: var(--color-landing-text);
 	--border: var(--color-landing-line);
 	--muted-foreground: var(--color-landing-muted);
