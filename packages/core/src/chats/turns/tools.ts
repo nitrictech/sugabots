@@ -20,9 +20,15 @@ import { processLayer, Tier } from "../../tiers.ts";
 import { BotStore } from "../../workspaces/bots/bot-store.ts";
 import { TurnComputers } from "../tools/computer/turn-computers.ts";
 import { buildCatalog } from "../tools/tool-search/catalog.ts";
-import { CALL_TOOL, callToolTool, toolCatalogNote } from "../tools/tool-search/tool.ts";
+import {
+	CALL_TOOL,
+	callToolTool,
+	catalogCallInput,
+	toolCatalogNote,
+} from "../tools/tool-search/tool.ts";
 import { connectorToolsForStep } from "./connector-tools.ts";
 import { executionFence, holdTurnForToolWrite } from "./fence.ts";
+import { linkedComputerToolForStep } from "./linked-computer-tools.ts";
 import type {
 	ApprovalAsked,
 	ApprovalBinding,
@@ -87,6 +93,7 @@ export interface ToolCallRecorder {
 		readonly toolCallId: string;
 		readonly tool: string;
 		readonly input: unknown;
+		readonly neverReplay?: boolean;
 		readonly writeOrDelete: boolean;
 		/** The tool the call is bound to: a connector's, as configured now, or a built-in one. */
 		readonly binding: ApprovalBinding;
@@ -105,6 +112,7 @@ export interface ToolCallRecorder {
 		readonly tool: string;
 		readonly input: unknown;
 		readonly binding: ApprovalBinding;
+		readonly neverReplay?: boolean;
 		readonly writeOrDelete: boolean;
 	}) => Effect.Effect<CallRecord | undefined>;
 }
@@ -276,15 +284,29 @@ export const make = Effect.gen(function* () {
 				turn,
 				recording,
 			);
+			const linkedTools = connectors.linkedComputers?.tools ?? {};
+			const linkedDispatch = new Map(
+				Object.entries(linkedTools).map(
+					([key, target]) =>
+						[
+							key,
+							linkedComputerToolForStep(principal, operations, key, target, turn, recording),
+						] as const,
+				),
+			);
+			const catalogDispatch = {
+				...connectorDispatch.dispatched,
+				...Object.fromEntries([...linkedDispatch].map(([key, entry]) => [key, entry.tool])),
+			};
 			let changedApproval: string | undefined;
 			for (const { tool, binding } of turn.approvals) {
-				if (binding.kind === "built-in" && !dispatched.has(tool)) {
+				if (binding.kind === "built-in" && !dispatched.has(tool) && !linkedDispatch.has(tool)) {
 					changedApproval ??= tool;
 				}
 			}
-			const catalog = buildCatalog(connectors.tools, {});
+			const catalog = buildCatalog({ ...connectors.tools, ...linkedTools }, {});
 			const tools: ToolSet = {
-				[CALL_TOOL]: callToolTool({ catalog, tools: connectorDispatch.dispatched }),
+				[CALL_TOOL]: callToolTool({ catalog, tools: catalogDispatch }),
 			};
 			for (const [name, entry] of dispatched) tools[name] = entry.tool;
 			const botConnectorsPageUrl = `${serverSettings.webAppUrl}${connectorsPagePath({ workspaceSlug: setting.workspaceSlug, botHandle: setting.bot.handle })}`;
@@ -305,6 +327,7 @@ export const make = Effect.gen(function* () {
 				],
 				toolCatalog: toolCatalogNote({
 					catalog,
+					linkedComputers: connectors.linkedComputers?.computers ?? [],
 					unavailable: connectors.unavailable,
 					signInExpired: connectors.signInExpired.map(({ handle, projectId }) => ({
 						handle,
@@ -340,9 +363,13 @@ export const make = Effect.gen(function* () {
 									operation.approval(checked.input, phase === "requireApproval"),
 								);
 					}
-					return call.toolName === CALL_TOOL
-						? yield* connectorDispatch.approval(call.input, phase)
-						: undefined;
+					if (call.toolName !== CALL_TOOL) return undefined;
+					const parsed = catalogCallInput(catalogDispatch, call.input);
+					if (!parsed) return false;
+					const linked = linkedDispatch.get(parsed.key);
+					return linked
+						? yield* linked.approval(parsed.arguments, phase === "requireApproval")
+						: yield* connectorDispatch.approval(parsed, phase);
 				});
 			const modelOutput: StepTools["modelOutput"] = (call) =>
 				Effect.promise(async (): Promise<ToolResultOutput> => {

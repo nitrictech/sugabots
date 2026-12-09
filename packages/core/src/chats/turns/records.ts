@@ -1,6 +1,7 @@
 export * as TurnRecords from "./records.ts";
 
 import { chatStream, streamEvent } from "@sugabots/contracts";
+import { UnknownOutcome } from "@sugabots/contracts/errors/linked-computers";
 import { type DomainError, type UserText, userText } from "@sugabots/errors";
 import { jsonSchema, type ModelMessage, type ToolResultPart, type ToolSet, tool } from "ai";
 import {
@@ -105,6 +106,7 @@ export interface Interface {
 			readonly tool: string;
 			readonly input: unknown;
 			readonly writeOrDelete: boolean;
+			readonly neverReplay?: boolean;
 			readonly binding: ApprovalBinding;
 		},
 	) => Effect.Effect<CallRecord, FenceRefusal>;
@@ -122,7 +124,7 @@ export interface Interface {
 		callId: string,
 		outcome: { readonly output: unknown } | { readonly error: UserText },
 	) => Effect.Effect<void, FenceRefusal>;
-	/** Records that a permitted write has reached dispatch. */
+	/** Marks the turn as having acted, so a fresh attempt cannot repeat its calls. */
 	readonly markActed: <P, T>(runsTurn: RunsTurn<P, T>) => Effect.Effect<void, FenceRefusal>;
 	/**
 	 * Starts a call an approver allowed (see `ToolCallStore.beginExecution`),
@@ -135,6 +137,7 @@ export interface Interface {
 			readonly toolCallId: string;
 			readonly tool: string;
 			readonly input: unknown;
+			readonly neverReplay?: boolean;
 			readonly binding: ApprovalBinding;
 		},
 	) => Effect.Effect<
@@ -416,6 +419,7 @@ export const make = Effect.gen(function* () {
 			readonly tool: string;
 			readonly input: unknown;
 			readonly binding: ApprovalBinding;
+			readonly neverReplay?: boolean;
 			readonly writeOrDelete: boolean;
 		},
 	) =>
@@ -433,9 +437,12 @@ export const make = Effect.gen(function* () {
 			if (row.status === "awaiting_approval") {
 				return { _tag: "NotSent", id: row.id, error: AWAITS_APPROVAL };
 			}
-			if (row.writeOrDelete) {
-				yield* toolCalls.interrupt(runsTurn, row.id, INTERRUPTED_CALL);
-				return { _tag: "Interrupted", id: row.id, error: INTERRUPTED_CALL };
+			if (current.neverReplay && row.sentInExecution === runsTurn.execution)
+				return { _tag: "NotSent", id: row.id, error: SENT_ALREADY };
+			if (row.writeOrDelete || current.neverReplay) {
+				const error = current.neverReplay ? new UnknownOutcome().userMessage : INTERRUPTED_CALL;
+				yield* toolCalls.interrupt(runsTurn, row.id, error);
+				return { _tag: "Interrupted", id: row.id, error };
 			}
 			if (!sameCallAsSent(row, current)) {
 				yield* toolCalls.interrupt(runsTurn, row.id, CHANGED_SINCE_SENT);

@@ -9,8 +9,8 @@ import { needsSignIn, type OAuthClient } from "./oauth.ts";
 
 /**
  * Talking to an MCP server: one session over Streamable HTTP, through the
- * egress client the caller hands in, so the connector's address is checked
- * against the network policy and the client goes nowhere else.
+ * fetch the caller supplies. Connectors supply their bound egress client.
+ * Linked computers supply the link to the app on the computer.
  *
  * The AI SDK's client does the bridging from the server's tool list to tools a
  * turn's model can call. It is kept behind this module so a change in it lands
@@ -48,7 +48,7 @@ export interface ServerListing {
 }
 
 export interface ServerSession {
-	list(): Promise<ServerListing>;
+	list(signal?: AbortSignal): Promise<ServerListing>;
 	/** run calls `name` from `listing` without listing the tools again. */
 	run(
 		listing: ServerListing,
@@ -70,6 +70,7 @@ const UNSUPPORTED_PROTOCOL_VERSION = -32022;
 export async function connectServer(
 	target: ServerTarget,
 	fetch: EgressHttpClient,
+	onUncaughtError?: (cause: unknown) => void,
 ): Promise<ServerSession> {
 	const send = target.oauth?.fetch ?? fetch;
 	let closeSignal: AbortSignal | undefined;
@@ -77,6 +78,8 @@ export async function connectServer(
 	const open = (protocolVersionDiscovery: boolean) =>
 		createMCPClient({
 			clientName: "sugabots",
+			onUncaughtError,
+			maxRetries: 0,
 			version: VERSION,
 			transport: {
 				type: "http",
@@ -105,8 +108,9 @@ export async function connectServer(
 		return open(false);
 	});
 	return {
-		list: async () => {
-			const signal = AbortSignal.timeout(SERVER_TIMEOUT_MS);
+		list: async (abortSignal) => {
+			const timeout = AbortSignal.timeout(SERVER_TIMEOUT_MS);
+			const signal = abortSignal ? AbortSignal.any([abortSignal, timeout]) : timeout;
 			const definitions: ServerToolDefinitions = [];
 			let cursor: string | undefined;
 			for (let page = 0; page < MAX_TOOL_LIST_PAGES; page++) {

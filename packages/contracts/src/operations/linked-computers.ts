@@ -1,5 +1,13 @@
 import { Schema } from "effect";
-import { ActionForbidden, ResourceHidden } from "../errors/proofs.ts";
+import { Offline, RequestFailed, UnknownOutcome } from "../errors/linked-computers.ts";
+import {
+	ActionForbidden,
+	ApprovalNeeded,
+	ApprovalRefused,
+	ResourceHidden,
+	TurnEnded,
+} from "../errors/proofs.ts";
+import { TurnExecutionSuperseded } from "../errors/turns.ts";
 import {
 	linkedComputerRegisteredSchema,
 	linkedComputerRegistrationSchema,
@@ -14,6 +22,35 @@ const membersOwn = {
 } as const;
 
 export const linkedComputersContracts = {
+	"linkedComputers.callTool": OperationContract.make("linkedComputers.callTool", {
+		description: "Call a linked computer's tool found by tool_search.",
+		input: Schema.Struct({
+			linkedComputer: uuidSchema,
+			key: Schema.String.check(Schema.isMinLength(1)),
+			tool: Schema.String.check(Schema.isMinLength(1)),
+			arguments: Schema.Record(Schema.String, Schema.Unknown),
+		}),
+		output: Schema.Unknown,
+		errors: [
+			ResourceHidden,
+			ApprovalNeeded,
+			ApprovalRefused,
+			TurnEnded,
+			TurnExecutionSuperseded,
+			Offline,
+			UnknownOutcome,
+			RequestFailed,
+		],
+		changes: true,
+		http: { kind: "heldBack", reason: "Linked computer tool calls belong to a turn." },
+		botLoop: {
+			kind: "offered",
+			tool: "call_tool",
+			offeredIn: "memberBounds",
+			approval: { kind: "byToolAccess" },
+			personalBotAsks: true,
+		},
+	}),
 	"linkedComputers.register": OperationContract.make("linkedComputers.register", {
 		description: "Register your linked computer and issue a single-use link token.",
 		input: linkedComputerRegistrationSchema,

@@ -26,6 +26,7 @@ import {
 	message,
 	placedChat,
 	project,
+	projectChat,
 	type TurnReason,
 	type TurnStatus,
 	turn,
@@ -45,6 +46,7 @@ export interface TurnFacts {
 	readonly project: string | null;
 	/** Whether the turn's chat is one of its bot's own chats, in the bot's default project. */
 	readonly inOwnChats: boolean;
+	readonly startedByBrief: boolean;
 	/** On a personal bot: its creator, whose permissions it acts with. */
 	readonly personalBotCreator: string | null;
 	/** The run whose chat the turn is in, if it is in one. */
@@ -92,6 +94,7 @@ export const turnFacts = (db: Executor, turnId: string) =>
 				askedByAutomation: turn.askedByAutomation,
 				workspace: placedChat.workspaceId,
 				project: placedChat.projectId,
+				startedByBrief: projectChat.startedByBrief,
 				defaultOfBot: project.defaultOfBotId,
 				visibility: bot.visibility,
 				createdBy: bot.createdById,
@@ -105,6 +108,7 @@ export const turnFacts = (db: Executor, turnId: string) =>
 			.from(turn)
 			.innerJoin(placedChat, eq(placedChat.id, turn.chatId))
 			.innerJoin(bot, eq(bot.id, turn.botId))
+			.leftJoin(projectChat, eq(projectChat.chatId, turn.chatId))
 			.leftJoin(project, eq(project.id, placedChat.projectId))
 			.leftJoin(automationRun, eq(automationRun.chatId, turn.chatId))
 			.leftJoin(triggerMessage, eq(triggerMessage.id, turn.triggerMessageId))
@@ -123,6 +127,7 @@ export const turnFacts = (db: Executor, turnId: string) =>
 			reason: row.reason,
 			project: row.project,
 			inOwnChats: row.defaultOfBot === row.bot,
+			startedByBrief: row.startedByBrief === true,
 			personalBotCreator: personalBotCreator({
 				visibility: row.visibility,
 				createdById: row.createdBy,

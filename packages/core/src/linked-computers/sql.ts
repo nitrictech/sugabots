@@ -15,6 +15,7 @@ import {
 	uuid,
 } from "drizzle-orm/pg-core";
 import { primaryKey, stamp } from "../database/sql.ts";
+import type { ServerToolDefinitions } from "../providers/connectors/mcp.ts";
 import { member } from "../workspaces/sql.ts";
 
 export type RequestPayload = Omit<
@@ -32,6 +33,8 @@ export const linkedComputer = pgTable(
 		name: text("name").notNull(),
 		platform: text("platform").notNull(),
 		createdAt: stamp("created_at"),
+		tools: jsonb("tools").$type<ServerToolDefinitions>(),
+		toolsListedAt: timestamp("tools_listed_at", { withTimezone: true }),
 		lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
 		tokenDigest: text("token_digest"),
 		tokenExpiresAt: timestamp("token_expires_at", { withTimezone: true }),

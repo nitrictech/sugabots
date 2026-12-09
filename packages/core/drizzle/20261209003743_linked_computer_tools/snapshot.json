@@ -1,0 +1,115 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "b9c866f2-d01a-4851-99eb-155d6c274cfb",
+  "prevIds": [
+    "2e7dc53f-6b21-467c-9033-e47fc91a52cb"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "project_chat",
+        "started_by_brief"
+      ],
+      "writes": [
+        "s|col|public.project_chat.started_by_brief",
+        "n|col|public.project_chat.started_by_brief",
+        "e|col|public.project_chat.started_by_brief"
+      ],
+      "reads": [
+        "n|tbl|public.project_chat",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "linked_computer",
+        "tools"
+      ],
+      "writes": [
+        "s|col|public.linked_computer.tools",
+        "n|col|public.linked_computer.tools",
+        "e|col|public.linked_computer.tools"
+      ],
+      "reads": [
+        "n|tbl|public.linked_computer",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "linked_computer",
+        "tools_listed_at"
+      ],
+      "writes": [
+        "s|col|public.linked_computer.tools_listed_at",
+        "n|col|public.linked_computer.tools_listed_at",
+        "e|col|public.linked_computer.tools_listed_at"
+      ],
+      "reads": [
+        "n|tbl|public.linked_computer",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "project_chat",
+        "name": "started_by_brief",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer",
+        "name": "tools",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer",
+        "name": "tools_listed_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

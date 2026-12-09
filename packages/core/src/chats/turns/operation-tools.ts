@@ -129,6 +129,7 @@ export function operationTools(
 		offeredOperations.flatMap(({ operation: name, offeredIn }) => {
 			if (
 				name === "connectors.callTool" ||
+				name === "linkedComputers.callTool" ||
 				withheld.has(name) ||
 				!isOfferedIn(name, offeredIn, principal, turn.setting)
 			)

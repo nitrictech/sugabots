@@ -12,6 +12,12 @@ import { withRecordedCall } from "../../chats/tools/recorded-call.ts";
 import { buildCatalog } from "../../chats/tools/tool-search/catalog.ts";
 import { searchOfferedTools } from "../../chats/tools/tool-search/tool.ts";
 import type { Database } from "../../database/database.ts";
+import { LinkedComputerLinks } from "../../linked-computers/linked-computer-links.ts";
+import {
+	type LinkedComputerCatalog,
+	linkedComputerRowsFor,
+	offerLinkedComputerTools,
+} from "../../linked-computers/tools.ts";
 import type { BotPrincipal } from "../../principal.ts";
 import type { Approved } from "../../proofs/approved.ts";
 import {
@@ -77,12 +83,15 @@ export class Service extends Context.Service<Service, Interface>()(
 	declare readonly [Tier]: "process";
 }
 
-export const make = Effect.map(ConnectorCatalog.Service, from);
+export const make = Effect.gen(function* () {
+	return from(yield* ConnectorCatalog.Service, yield* LinkedComputerLinks.Service);
+});
 
 export const layerNoDeps = processLayer(Layer.effect(Service, make));
 export const layer = layerNoDeps.pipe(Layer.provide(ConnectorCatalog.layer));
 
 type Catalog = Omit<ConnectorCatalog.ConnectorToolSet, "tools" | "refreshForApproval" | "close"> & {
+	readonly linkedComputers?: LinkedComputerCatalog;
 	readonly tools: Readonly<Record<string, Omit<OfferedTool, "tool" | "resolveApprovalTargets">>>;
 };
 
@@ -90,11 +99,15 @@ interface TurnConnectors {
 	readonly executionNumber: number;
 	readonly sessions: ConnectorSessions;
 	tools: Record<string, OfferedTool>;
+	linkedComputers?: LinkedComputerCatalog;
 	refreshForApproval: ConnectorCatalog.ConnectorToolSet["refreshForApproval"];
 	close: () => Promise<void>;
 }
 
-export function from(discovery: ConnectorCatalog.Interface): Interface {
+export function from(
+	discovery: ConnectorCatalog.Interface,
+	links?: LinkedComputerLinks.Interface,
+): Interface {
 	const turns = new Map<string, TurnConnectors>();
 	const find = (principal: BotPrincipal, connectorId: string, name: string) => {
 		const turn = turns.get(principal.turn);
@@ -162,6 +175,13 @@ export function from(discovery: ConnectorCatalog.Interface): Interface {
 					},
 					turn.sessions,
 				);
+				const linkedComputers =
+					links &&
+					(yield* offerLinkedComputerTools(
+						links,
+						principal,
+						catalog.handles ?? Object.values(catalog.tools).map(({ handle }) => handle),
+					));
 				if (turns.get(principal.turn) !== turn) {
 					yield* closeTurnSessions(principal.turn, { ...turn, close: catalog.close });
 					return emptyCatalog();
@@ -169,7 +189,8 @@ export function from(discovery: ConnectorCatalog.Interface): Interface {
 				turn.tools = catalog.tools;
 				turn.refreshForApproval = catalog.refreshForApproval;
 				turn.close = catalog.close;
-				return describeCatalog(catalog);
+				turn.linkedComputers = linkedComputers;
+				return { ...describeCatalog(catalog), linkedComputers };
 			}),
 		release: ({ turn: turnId, executionNumber }) =>
 			Effect.suspend(() => {
@@ -220,7 +241,21 @@ export function from(discovery: ConnectorCatalog.Interface): Interface {
 					return yield* new ResourceHidden({ resource: "connector" });
 				}
 				const available = yield* filterAvailableConnectorTools(running.principal, turn.tools);
-				return searchOfferedTools(buildCatalog(available, {}), approved.input.query);
+				const principal = running.principal.value;
+				const linked = turn.linkedComputers?.tools ?? {};
+				const owned = new Set(
+					Object.keys(linked).length &&
+						(principal._tag === "BotForAsker" || principal._tag === "AutomationRun")
+						? (yield* linkedComputerRowsFor(principal)).map(({ id }) => id)
+						: [],
+				);
+				const tools = {
+					...available,
+					...Object.fromEntries(
+						Object.entries(linked).filter(([, tool]) => owned.has(tool.linkedComputer)),
+					),
+				};
+				return searchOfferedTools(buildCatalog(tools, {}), approved.input.query);
 			}),
 		callTool: (turn, use, approved) =>
 			Effect.gen(function* () {

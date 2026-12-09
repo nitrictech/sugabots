@@ -373,6 +373,7 @@ export const make = Effect.gen(function* () {
 					projectId: input.projectId,
 					startedById: input.startedById,
 					startRetryKey: input.startRetryKey,
+					startedByBrief: recipientBotId !== undefined,
 				}),
 			);
 			const [led] = yield* query((db) =>

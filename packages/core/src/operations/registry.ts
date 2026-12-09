@@ -31,6 +31,7 @@ import {
 	checkConnectorCallSettings,
 	proveCanReachConnector,
 } from "../proofs/can-use-connector.ts";
+import { proveCanUseLinkedComputer } from "../proofs/can-use-linked-computer.ts";
 import { briefRecipientChanged } from "../proofs/may-brief.ts";
 import { named } from "../proofs/proof.ts";
 import { fileWasDeleted } from "../proofs/reaches-file.ts";
@@ -196,13 +197,26 @@ const checkApprovalPermission = (
 			return;
 		}
 
+		const linkedComputer = call.approvalResolvedTargets?.linkedComputer;
+		if (linkedComputer) {
+			const principal = yield* principalForApprovalCheck(call.turnId, member, executionNumber);
+			const use = yield* Effect.result(
+				named(principal, linkedComputer, (acting, computer) =>
+					proveCanUseLinkedComputer(acting, computer).pipe(Effect.asVoid),
+				),
+			);
+			if (use._tag === "Failure") return yield* forbidden;
+			return;
+		}
+
 		const { tool } = call;
 		const recordedInput = call.executionInput ?? call.input;
 		const browserTool = isBrowserTool(tool, true);
 		const name = browserTool
 			? "computers.useBrowser"
 			: offeredTools.find((offered) => offered.tool === tool)?.operation;
-		if (!name || name === "connectors.callTool") return yield* forbidden;
+		if (!name || name === "connectors.callTool" || name === "linkedComputers.callTool")
+			return yield* forbidden;
 		const decoded = Schema.decodeUnknownResult(operationContracts[name].input)(
 			browserTool ? { tool, arguments: recordedInput } : recordedInput,
 		);

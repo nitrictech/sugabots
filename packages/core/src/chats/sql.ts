@@ -243,6 +243,7 @@ export const projectChat = pgTable(
 		 * until something new is posted in it or it is reopened.
 		 */
 		resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+		startedByBrief: boolean("started_by_brief").notNull().default(false),
 		startRetryKey: uuid("start_retry_key"),
 		/** The member who started it, when known for an upgraded chat. */
 		startedById: uuid("started_by_id").references(() => member.id, { onDelete: "restrict" }),

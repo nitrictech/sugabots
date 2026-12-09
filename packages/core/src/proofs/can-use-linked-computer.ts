@@ -1,0 +1,89 @@
+import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
+import { and, eq } from "drizzle-orm";
+import { Effect } from "effect";
+import { hasMemberBounds, turnFacts } from "../authentication/turn-facts.ts";
+import { query } from "../database/database.ts";
+import { isUuid } from "../ids/ids.ts";
+import { isOnline } from "../linked-computers/link-store.ts";
+import { linkedComputer } from "../linked-computers/sql.ts";
+import type { Principal } from "../principal.ts";
+import { defineProof, type Named, type Proof } from "./proof.ts";
+
+interface CanUseLinkedComputers<P> extends Proof<"CanUseLinkedComputers", [P]> {
+	readonly member: string;
+}
+
+export interface CanUseLinkedComputer<P, C> extends Proof<"CanUseLinkedComputer", [P, C]> {
+	readonly computer: LinkedComputerToolsRow;
+}
+
+const CanUseLinkedComputersProof = defineProof("CanUseLinkedComputers");
+const CanUseLinkedComputerProof = defineProof("CanUseLinkedComputer");
+
+export const proveCanUseLinkedComputers = <P>(principal: Named<P, Principal>) =>
+	Effect.gen(function* () {
+		const acting = principal.value;
+		const hidden = new ResourceHidden({ resource: "linked computer" });
+		if (acting._tag !== "BotForAsker" && acting._tag !== "AutomationRun") return yield* hidden;
+		const facts = yield* query((db) => turnFacts(db, acting.turn));
+		if (
+			!facts?.personalBotCreator ||
+			facts.chat !== acting.chat ||
+			facts.bot !== acting.bot ||
+			facts.workspace !== acting.workspace ||
+			(acting._tag === "BotForAsker" && acting.asker !== facts.personalBotCreator) ||
+			(acting._tag === "AutomationRun" && acting.run !== facts.run?.run) ||
+			facts.startedByBrief ||
+			facts.reason === "brief" ||
+			!hasMemberBounds(facts)
+		)
+			return yield* hidden;
+		const proof: CanUseLinkedComputers<P> = CanUseLinkedComputersProof.prove([principal], {
+			member: facts.personalBotCreator,
+		});
+		return proof;
+	});
+
+const toolListing = {
+	id: linkedComputer.id,
+	name: linkedComputer.name,
+	tools: linkedComputer.tools,
+	online: isOnline,
+};
+
+type LinkedComputerToolsRow = {
+	id: string;
+	name: string;
+	tools: (typeof linkedComputer.$inferSelect)["tools"];
+	online: boolean;
+};
+
+export const linkedComputersFor = <P>(use: CanUseLinkedComputers<P>) =>
+	query((db) =>
+		db
+			.select(toolListing)
+			.from(linkedComputer)
+			.where(eq(linkedComputer.memberId, use.member))
+			.orderBy(linkedComputer.createdAt, linkedComputer.id),
+	);
+
+export const proveCanUseLinkedComputer = <P, C>(
+	principal: Named<P, Principal>,
+	id: Named<C, string>,
+) =>
+	Effect.gen(function* () {
+		const hidden = new ResourceHidden({ resource: "linked computer" });
+		if (!isUuid(id.value)) return yield* hidden;
+		const use = yield* proveCanUseLinkedComputers(principal);
+		const [computer] = yield* query((db) =>
+			db
+				.select(toolListing)
+				.from(linkedComputer)
+				.where(and(eq(linkedComputer.memberId, use.member), eq(linkedComputer.id, id.value))),
+		);
+		if (!computer) return yield* hidden;
+		const proof: CanUseLinkedComputer<P, C> = CanUseLinkedComputerProof.prove([principal, id], {
+			computer,
+		});
+		return proof;
+	});

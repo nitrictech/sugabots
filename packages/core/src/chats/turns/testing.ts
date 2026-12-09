@@ -291,6 +291,7 @@ function decodeRequest(payload: unknown): TurnRequest {
  */
 export async function aChatAwaitingReply(
 	chatsAs: (memberId: string) => Pick<AsMember, "startProjectChat">,
+	visibility: "public" | "personal" = "public",
 ) {
 	const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 	const {
@@ -312,6 +313,7 @@ export async function aChatAwaitingReply(
 				color: "rose",
 				eyes: "pill",
 				model: "m",
+				visibility,
 				createdById: adminId,
 			})
 			.returning({ id: bot.id }),

@@ -15,7 +15,6 @@ import { toolAccessOf } from "../../providers/connectors/tool-access.ts";
 import type { OfferedTool } from "../tools/connector-catalog.ts";
 import { failed, ToolCallError } from "../tools/failed.ts";
 import { recordedCallOf } from "../tools/recorded-call.ts";
-import { connectorCallInput } from "../tools/tool-search/tool.ts";
 import type { ApprovalBinding } from "./loop-values.ts";
 import { type RecordingOptions, recorded, ToolApprovalRequired } from "./tool-calls/recorded.ts";
 import type { ApprovalAsked, StepTurn } from "./tools.ts";
@@ -65,15 +64,14 @@ export function connectorToolsForStep(
 		checkApproval((call) => operations[operation](principal, input, call), approvalCheck);
 
 	const approval = (
-		input: unknown,
+		call: { key: string; arguments: Record<string, unknown> },
 		phase?: "plan" | "requireApproval",
 	): Effect.Effect<ApprovalAsked | false | undefined> =>
 		Effect.promise(() =>
 			recording.run(
 				Effect.gen(function* () {
-					const call = connectorCallInput(tools, input);
-					const target = call && tools[call.key];
-					if (!call || !target) return false as const;
+					const target = Object.hasOwn(tools, call.key) && tools[call.key];
+					if (!target) return false as const;
 					const [policy] = yield* query((db) =>
 						db
 							.select({ access: connector.toolAccess })

@@ -206,6 +206,7 @@ export async function seedProjectChat(
 	workspaceId: string,
 	projectId: string,
 	startedById: string,
+	fields: { readonly startedByBrief?: boolean } = {},
 ): Promise<string> {
 	const id = randomUUID();
 	await runOnPostgres(
@@ -215,7 +216,9 @@ export async function seedProjectChat(
 					db.insert(chat).values({ id, workspaceId, kind: "project_chat", title: "Chat" }),
 				);
 				yield* query((db) =>
-					db.insert(projectChat).values({ chatId: id, workspaceId, projectId, startedById }),
+					db
+						.insert(projectChat)
+						.values({ chatId: id, workspaceId, projectId, startedById, ...fields }),
 				);
 			}),
 		),

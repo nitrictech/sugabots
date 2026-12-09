@@ -20,6 +20,7 @@ import {
 	type TestInfrastructure,
 } from "@sugabots/core/database/testing";
 import { Email } from "@sugabots/core/email/email";
+import { LinkedComputerLinks } from "@sugabots/core/linked-computers/linked-computer-links";
 import { layerNoDeps as operationsLayerNoDeps } from "@sugabots/core/operations/layer";
 import { RunningTurn } from "@sugabots/core/operations/running-turn";
 import { servedOperations } from "@sugabots/core/operations/testing";
@@ -488,6 +489,7 @@ export interface Outside {
 	readonly egress?: Layer.Layer<Egress.Service>;
 	readonly computerSignIn?: Layer.Layer<ComputerSignIn.Service>;
 	readonly connectorTools?: ConnectorCatalog.Interface;
+	readonly linkedComputerLinks?: LinkedComputerLinks.Interface;
 }
 
 /**
@@ -537,7 +539,8 @@ export async function botLoopOnPostgres(
 				saved.events === outside.events &&
 				saved.egress === outside.egress &&
 				saved.computerSignIn === outside.computerSignIn &&
-				saved.connectorTools === outside.connectorTools,
+				saved.connectorTools === outside.connectorTools &&
+				saved.linkedComputerLinks === outside.linkedComputerLinks,
 		);
 		if (existing) return existing.built;
 
@@ -560,6 +563,9 @@ export async function botLoopOnPostgres(
 			unimplemented(Accounts.Service, { requireEmailVerification: false }),
 			Layer.succeed(EventBus.Service, outside.events ?? EventBus.inProcess()),
 			EventStore.layer,
+			outside.linkedComputerLinks
+				? Layer.succeed(LinkedComputerLinks.Service, outside.linkedComputerLinks)
+				: unimplemented(LinkedComputerLinks.Service),
 			Layer.succeed(Models.Service, outside.model),
 		);
 		const environment = RunningTurn.layer.pipe(
@@ -571,7 +577,10 @@ export async function botLoopOnPostgres(
 					Layer.provideMerge(
 						Layer.succeed(
 							ConnectorCalls.Service,
-							ConnectorCalls.from(outside.connectorTools ?? ConnectorCatalog.none),
+							ConnectorCalls.from(
+								outside.connectorTools ?? ConnectorCatalog.none,
+								outside.linkedComputerLinks,
+							),
 						),
 					),
 				),

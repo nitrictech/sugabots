@@ -47,6 +47,7 @@ import {
 } from "../../database/testing.ts";
 import { createTestMember } from "../../database/workspace.test-support.ts";
 import { Email } from "../../email/email.ts";
+import { LinkedComputerLinks } from "../../linked-computers/linked-computer-links.ts";
 import { asMember } from "../../operations/chats/testing.ts";
 import { layer as operationsLayer } from "../../operations/layer.ts";
 import type { Call } from "../../operations/operation.ts";
@@ -106,6 +107,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Automations, against Postgres", asyn
 						EventStore.layer,
 						unimplemented(Accounts.Service),
 						unimplemented(Email.Service),
+						unimplemented(LinkedComputerLinks.Service),
 						// No case here makes a turn's model request.
 						Layer.succeed(Models.Service, unusedModel()),
 					),

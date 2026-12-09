@@ -1,3 +1,4 @@
+import { UnknownOutcome } from "@sugabots/contracts/errors/linked-computers";
 import { eq } from "drizzle-orm";
 import { Context, Effect } from "effect";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
@@ -55,7 +56,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
 		const record = (
 			of: OpenedTurnForTests,
 			writeOrDelete: boolean,
-			call: { readonly tool?: string; readonly binding?: ApprovalBinding } = {},
+			call: {
+				readonly tool?: string;
+				readonly binding?: ApprovalBinding;
+				readonly neverReplay?: boolean;
+			} = {},
 		) =>
 			run(
 				asTheLoop(of, (runsTurn) =>
@@ -66,6 +71,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 							tool: call.tool ?? (writeOrDelete ? "run_command" : "read_file"),
 							input: { path: "notes.md" },
 							writeOrDelete,
+							...(call.neverReplay && { neverReplay: true }),
 							binding: call.binding ?? { kind: "built-in" },
 						}),
 					),
@@ -207,6 +213,19 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
 			expect(again).toEqual({ _tag: "Send", id: first.id });
 			expect(await callsOfTurn()).toHaveLength(1);
+		});
+
+		it("doesn't resend a linked computer read with no recorded outcome", async () => {
+			const linkedRead = { tool: "office__notes__read", neverReplay: true };
+			const first = await record(opened, false, linkedRead);
+			expect(first).toMatchObject({ _tag: "Send" });
+
+			expect(await record(await resumed(), false, linkedRead)).toEqual({
+				_tag: "Interrupted",
+				id: first.id,
+				error: new UnknownOutcome().userMessage,
+			});
+			expect(await callsOfTurn()).toMatchObject([{ id: first.id, status: "failed" }]);
 		});
 
 		it("gives back what a call an earlier execution finished returned", async () => {

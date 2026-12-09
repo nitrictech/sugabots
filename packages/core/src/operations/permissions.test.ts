@@ -1202,6 +1202,9 @@ const rows: {
 		testedIn:
 			"Search results and approval after a configuration change: packages/bot-loop/src/connector-tools.test.ts and web-tools.test.ts.",
 	},
+	"linkedComputers.callTool": {
+		testedIn: "Linked computer tool access and approval: linked-computers/tools.test.ts.",
+	},
 	"connectors.callTool": {
 		testedIn: "Its tool access decides it: bot-loop's connector-tools.test.ts.",
 	},

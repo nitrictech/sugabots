@@ -88,7 +88,7 @@ const throughTheBrowser = <const Site extends string>(site: Site) =>
 export const connectorsContracts = {
 	"connectors.searchTools": OperationContract.make("connectors.searchTools", {
 		description:
-			"Find tools you can use in this chat, from the project's connectors and any of your own connectors that are on here. Give a few words for what you want to do, a connector's name, or a tool's full name. The best matches include their input schema. Then run one with call_tool. If nothing matches, try other words before telling the member it can't be done.",
+			"Find tools you can use in this chat, from connectors and any linked computers you can use here. Give a few words for what you want to do, a connector or linked computer's name, or a tool's full name. The best matches include their input schema. Then run one with call_tool. If nothing matches, try other words before telling the member it can't be done.",
 		input: Schema.Struct({
 			query: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)).annotate({
 				description: "What you want to do, such as 'list open issues', or a tool's full name",
