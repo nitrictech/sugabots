@@ -121,7 +121,7 @@ export const projectsContracts = {
 	}),
 	"projects.update": OperationContract.make("projects.update", {
 		description:
-			"Change a project's name, address, colour, description, visibility or lead bot. A private project with private bots stays private until they leave; a private bot leads only a private project.",
+			"Change a project's name, address, color, description, visibility or lead bot. A private project with private bots stays private until they leave; a private bot leads only a private project.",
 		input: Schema.Struct({ projectId: uuidSchema, changes: projectUpdateSchema }),
 		output: projectSchema,
 		errors: [

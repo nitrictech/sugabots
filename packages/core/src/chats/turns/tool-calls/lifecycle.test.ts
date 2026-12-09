@@ -9,7 +9,7 @@ import { DENIED_OUTPUT, ToolCallEvent, type ToolCallState, transition } from "./
 
 const sam = "0199a3a0-0000-7000-8000-000000000001";
 const alex = "0199a3a0-0000-7000-8000-000000000002";
-const turnCancelled = userText`Turn cancelled`;
+const turnCancelled = userText`Turn canceled`;
 
 const running: ToolCallState = {
 	status: "running",

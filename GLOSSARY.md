@@ -99,7 +99,7 @@ A bot's resources are its default project's.
 | **Blocked host** | An address no computer may reach. | blacklist, denylist, blocked domain |
 | **Connector** | A service a project is connected to: an MCP server or an HTTP endpoint, signed in with a key or OAuth, or its GitHub app. Belongs to one project. A bot working in a project's chat uses the project's connectors and, of its own, those that are on there: all of them in its default project, and in any other only those the workspace's owner or an admin turned on there, for whoever may talk to the bot in that project. Changing a connector's address turns it off again in every project until someone turns it on again. | connection, integration, plugin, extension, app (a GitHub app is one kind) |
 | **Built-in connector** | A hosted MCP server Sugabots ships settings for, which a project connects in one step. | preset, catalog entry, app directory, marketplace |
-| **GitHub app** | A project's own GitHub App, made for it and installed on a GitHub account or organisation. Each project, so each bot, has at most one. An installation on a member's own GitHub account records that member, and is uninstalled when they leave the workspace or are removed from it. | GitHub integration, GitHub bot |
+| **GitHub app** | A project's own GitHub App, made for it and installed on a GitHub account or organization. Each project, so each bot, has at most one. An installation on a member's own GitHub account records that member, and is uninstalled when they leave the workspace or are removed from it. | GitHub integration, GitHub bot |
 | **Repository** | A GitHub repository a project works on, picked from what its GitHub app's installation can reach. | repo (in the product) |
 | **Automation** | Work a project's lead bot does on its own, with instructions, started by its routines and triggers, in a chat of the project, on its computer. | workflow (the workflow engine's word), job, cron job |
 | **Routine** | When an automation runs on a timetable, such as every weekday at 9, in the workspace's time zone. | cron, timer, recurrence |
@@ -207,7 +207,7 @@ Words for how Sugabots is built, which [the architecture docs](https://github.co
 
 ## Retired terms
 
-Words for things that no longer exist. Don't use them, even in comments explaining old behaviour.
+Words for things that no longer exist. Don't use them, even in comments explaining old behavior.
 
 | Term | Was | Now |
 |---|---|---|
