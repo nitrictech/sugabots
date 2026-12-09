@@ -1,14 +1,17 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useId, useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import { useSaving } from "@/lib/saving.ts";
-import {
-	DialogForm,
-	DialogFormBody,
-	DialogFormFooter,
-	DialogFormHeader,
-} from "@/ui/patterns/dialog-form.tsx";
-import { SettingsFieldRow, SettingsGroup } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
+import { Field, FieldLabel } from "@/ui/primitives/field.tsx";
+import { Input } from "@/ui/primitives/input.tsx";
+import {
+	ResponsiveDialogBody,
+	ResponsiveDialogContent,
+	ResponsiveDialogFooter,
+	ResponsiveDialogForm,
+	ResponsiveDialogHeader,
+} from "@/ui/primitives/responsive-dialog.tsx";
 
 /**
  * Renaming something, under `title`, starting from its `name`. Save is off
@@ -36,25 +39,31 @@ export function NameDialog({
 		event.preventDefault();
 		void save(() => onSave(next));
 	}
+	const id = useId();
 	return (
-		<DialogForm onSubmit={submit}>
-			<DialogFormHeader title={title} />
-			<DialogFormBody gap="compact">
-				<SettingsGroup>
-					<SettingsFieldRow
-						label="Name"
-						value={name}
-						onChange={setName}
-						placeholder={placeholder}
-						maxLength={maxLength}
-					/>
-				</SettingsGroup>
-				{failure !== undefined && <Alert variant="destructive">{failureMessage(failure)}</Alert>}
-			</DialogFormBody>
-			<DialogFormFooter
-				action="Save"
-				actionDisabled={pending || next === "" || next === savedName}
-			/>
-		</DialogForm>
+		<ResponsiveDialogContent width="compact">
+			<ResponsiveDialogHeader title={title} />
+			<ResponsiveDialogForm onSubmit={submit}>
+				<ResponsiveDialogBody>
+					<Field>
+						<FieldLabel htmlFor={id}>Name</FieldLabel>
+						<Input
+							id={id}
+							value={name}
+							onChange={(event) => setName(event.target.value)}
+							placeholder={placeholder}
+							maxLength={maxLength}
+							autoComplete="off"
+						/>
+					</Field>
+					{failure !== undefined && <Alert variant="destructive">{failureMessage(failure)}</Alert>}
+				</ResponsiveDialogBody>
+				<ResponsiveDialogFooter busy={pending}>
+					<Button type="submit" disabled={pending || next === "" || next === savedName}>
+						Save
+					</Button>
+				</ResponsiveDialogFooter>
+			</ResponsiveDialogForm>
+		</ResponsiveDialogContent>
 	);
 }

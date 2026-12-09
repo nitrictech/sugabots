@@ -59,9 +59,9 @@ import { SearchField } from "@/ui/patterns/search-field.tsx";
 import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
-import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
+import { ResponsiveDialog } from "@/ui/primitives/responsive-dialog.tsx";
 import { AuthBackButton, AuthHeading, QuietLink } from "./AuthLayout.tsx";
 import { AddProviderDialog } from "./ModelsSettings.tsx";
 import { ProviderTile } from "./ProviderSettings.tsx";
@@ -420,18 +420,17 @@ function ConnectProviderStep({
 			>
 				Choose a provider
 			</Button>
-			<Dialog open={adding} onOpenChange={setAdding}>
+			<ResponsiveDialog open={adding} onOpenChange={setAdding}>
 				{adding && (
 					<AddProviderDialog
 						providers={providers}
-						done={() => setAdding(false)}
 						onAdded={async (provider) => {
 							await listModels(provider.id);
 							onConnected(provider.id);
 						}}
 					/>
 				)}
-			</Dialog>
+			</ResponsiveDialog>
 		</div>
 	);
 }

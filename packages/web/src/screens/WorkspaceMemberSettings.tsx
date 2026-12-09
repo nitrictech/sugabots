@@ -33,12 +33,6 @@ import {
 } from "@/lib/workspace.ts";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
-import {
-	DialogForm,
-	DialogFormBody,
-	DialogFormFooter,
-	DialogFormHeader,
-} from "@/ui/patterns/dialog-form.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import {
 	SettingsChoiceRow,
@@ -51,12 +45,19 @@ import {
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Avatar, AvatarFallback, AvatarImage } from "@/ui/primitives/avatar.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
-import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { Field, FieldDescription, FieldLabel } from "@/ui/primitives/field.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { ListRow, RowTitle, RowValue } from "@/ui/primitives/list-row.tsx";
 import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
+import {
+	ResponsiveDialog,
+	ResponsiveDialogBody,
+	ResponsiveDialogContent,
+	ResponsiveDialogFooter,
+	ResponsiveDialogForm,
+	ResponsiveDialogHeader,
+} from "@/ui/primitives/responsive-dialog.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 import { PageBack } from "./page-back.tsx";
@@ -204,13 +205,13 @@ function Roster({
 					canManage={canManage}
 				/>
 			)}
-			<Dialog open={inviting} onOpenChange={setInviting}>
+			<ResponsiveDialog open={inviting} onOpenChange={setInviting}>
 				<InviteMembersDialog
 					workspaceId={workspaceId}
 					canManageAdmins={canManageAdmins}
 					done={() => setInviting(false)}
 				/>
-			</Dialog>
+			</ResponsiveDialog>
 		</SettingsPage>
 	);
 }
@@ -545,51 +546,52 @@ function InviteMembersDialog({
 	}
 
 	return (
-		<DialogForm onSubmit={submit}>
-			<DialogFormHeader title="Invite members" />
-			<DialogFormBody>
-				<Field>
-					<FieldLabel htmlFor={emailsId}>Email addresses</FieldLabel>
-					<Input
-						id={emailsId}
-						aria-describedby={`${emailsId}-hint`}
-						value={text}
-						onChange={(event) => setText(event.target.value)}
-						placeholder="name@example.com"
-						disabled={sending}
-						inputMode="email"
-						autoCapitalize="none"
-						autoComplete="off"
-						spellCheck={false}
-					/>
-					<FieldDescription id={`${emailsId}-hint`}>
-						Separate addresses with commas or spaces.
-					</FieldDescription>
-				</Field>
-				<SettingsGroup note={workspaceRoleDescription(role)}>
-					<SettingsChoiceRow
-						label="Role"
-						value={role}
-						onChange={setRole}
-						options={roleOptions(canManageAdmins)}
-					/>
-				</SettingsGroup>
-				{failed.length > 0 && (
-					<Alert variant="destructive">
-						{failed.map((failure) => (
-							<Text as="div" key={failure.email}>
-								<Text className="break-all">{failure.email}</Text>: {failure.reason}
-							</Text>
-						))}
-					</Alert>
-				)}
-			</DialogFormBody>
-			<DialogFormFooter
-				action="Send"
-				actionDisabled={sending || emails.length === 0}
-				cancelDisabled={sending}
-				onCancel={done}
-			/>
-		</DialogForm>
+		<ResponsiveDialogContent>
+			<ResponsiveDialogHeader title="Invite members" />
+			<ResponsiveDialogForm onSubmit={submit}>
+				<ResponsiveDialogBody>
+					<Field>
+						<FieldLabel htmlFor={emailsId}>Email addresses</FieldLabel>
+						<Input
+							id={emailsId}
+							aria-describedby={`${emailsId}-hint`}
+							value={text}
+							onChange={(event) => setText(event.target.value)}
+							placeholder="name@example.com"
+							disabled={sending}
+							inputMode="email"
+							autoCapitalize="none"
+							autoComplete="off"
+							spellCheck={false}
+						/>
+						<FieldDescription id={`${emailsId}-hint`}>
+							Separate addresses with commas or spaces.
+						</FieldDescription>
+					</Field>
+					<SettingsGroup note={workspaceRoleDescription(role)}>
+						<SettingsChoiceRow
+							label="Role"
+							value={role}
+							onChange={setRole}
+							options={roleOptions(canManageAdmins)}
+						/>
+					</SettingsGroup>
+					{failed.length > 0 && (
+						<Alert variant="destructive">
+							{failed.map((failure) => (
+								<Text as="div" key={failure.email}>
+									<Text className="break-all">{failure.email}</Text>: {failure.reason}
+								</Text>
+							))}
+						</Alert>
+					)}
+				</ResponsiveDialogBody>
+				<ResponsiveDialogFooter busy={sending}>
+					<Button type="submit" disabled={sending || emails.length === 0}>
+						Send
+					</Button>
+				</ResponsiveDialogFooter>
+			</ResponsiveDialogForm>
+		</ResponsiveDialogContent>
 	);
 }

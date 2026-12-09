@@ -28,7 +28,6 @@
 	"packages/web/src/screens/AutomationPanel.tsx": {
 		"<button>": 1,
 		"Button": 1,
-		"SettingsGroup": 1,
 		"Textarea": 1,
 		"import Tip from @/ui/patterns/tip.tsx": 1
 	},
@@ -283,7 +282,6 @@
 	},
 	"packages/web/src/screens/ProviderSettings.tsx": {
 		"<span>": 2,
-		"DialogDescription": 1,
 		"DropdownMenuTrigger": 9,
 		"Input": 1,
 		"import SearchField from @/ui/patterns/search-field.tsx": 1,
@@ -293,7 +291,6 @@
 	},
 	"packages/web/src/screens/ProviderSignIn.tsx": {
 		"<a>": 2,
-		"DialogDescription": 2,
 		"import CopyIconButton from @/ui/primitives/copy-icon-button.tsx": 1
 	},
 	"packages/web/src/screens/RoutineSchedule.tsx": {

@@ -5,9 +5,9 @@ import { useAutomationActions, useAutomations } from "@/lib/automations.ts";
 import { useAutomationControls } from "@/lib/chats.ts";
 import { type ResourceOwner, useNavigateToOwnerPage } from "@/lib/resource-owner.tsx";
 import { NameDialog } from "@/screens/name-dialog.tsx";
-import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { DropdownMenuItem } from "@/ui/primitives/dropdown-menu.tsx";
 import { MoreMenu } from "@/ui/primitives/more-menu.tsx";
+import { ResponsiveDialog } from "@/ui/primitives/responsive-dialog.tsx";
 import { buildAutomationCopy, DeleteAutomation } from "./AutomationEditor.tsx";
 
 /**
@@ -80,7 +80,10 @@ export function AutomationMoreMenu({
 					Delete automation
 				</DropdownMenuItem>
 			</MoreMenu>
-			<Dialog open={open === "rename"} onOpenChange={(opened) => !opened && setOpen(undefined)}>
+			<ResponsiveDialog
+				open={open === "rename"}
+				onOpenChange={(opened) => !opened && setOpen(undefined)}
+			>
 				{open === "rename" && (
 					<NameDialog
 						title="Rename automation"
@@ -93,7 +96,7 @@ export function AutomationMoreMenu({
 						}}
 					/>
 				)}
-			</Dialog>
+			</ResponsiveDialog>
 			<DeleteAutomation
 				placed={{ automation, owner }}
 				open={open === "delete"}

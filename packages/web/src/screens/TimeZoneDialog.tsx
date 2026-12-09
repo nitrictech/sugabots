@@ -15,19 +15,20 @@ import {
 	useChangeWorkspaceTimeZone,
 	useWorkspaceTimeZone,
 } from "@/lib/workspace.ts";
-import {
-	DialogFormBody,
-	DialogFormFooter,
-	DialogFormFrame,
-	DialogFormHeader,
-	DialogFormStep,
-} from "@/ui/patterns/dialog-form.tsx";
 import { SearchField } from "@/ui/patterns/search-field.tsx";
 import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
-import { Dialog } from "@/ui/primitives/dialog.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
 import { Note } from "@/ui/primitives/note.tsx";
+import {
+	ResponsiveDialog,
+	ResponsiveDialogBody,
+	ResponsiveDialogContent,
+	ResponsiveDialogFooter,
+	ResponsiveDialogForm,
+	ResponsiveDialogHeader,
+} from "@/ui/primitives/responsive-dialog.tsx";
 
 /**
  * Choosing the workspace's time zone: this device's, or one from a region,
@@ -47,8 +48,8 @@ export function TimeZoneDialog({
 	onOpenChange: (open: boolean) => void;
 }) {
 	return (
-		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogFormFrame>
+		<ResponsiveDialog open={open} onOpenChange={onOpenChange}>
+			<ResponsiveDialogContent>
 				{open && (
 					<TimeZoneStep
 						workspaceId={workspaceId}
@@ -56,8 +57,8 @@ export function TimeZoneDialog({
 						done={() => onOpenChange(false)}
 					/>
 				)}
-			</DialogFormFrame>
-		</Dialog>
+			</ResponsiveDialogContent>
+		</ResponsiveDialog>
 	);
 }
 
@@ -139,46 +140,48 @@ function TimeZoneStep({
 	const searchLabel = `Search ${region ? region.name : "time zones"}`;
 
 	return (
-		<DialogFormStep
-			onSubmit={(event) => {
-				event.preventDefault();
-				void save();
-			}}
-		>
-			<DialogFormHeader
+		<>
+			<ResponsiveDialogHeader
 				title={region?.name ?? "Time zone"}
-				onBack={region ? () => browse(undefined) : undefined}
+				onBack={region && (() => browse(undefined))}
 			/>
-			<DialogFormBody>
-				<SearchField label={searchLabel} value={search.query} onChange={search.setQuery} />
-				{/* One height on every step, so going into a region and back doesn't resize the dialog. */}
-				<div className="-mx-1 flex h-time-zones flex-col gap-5 overflow-y-auto px-1">
-					{!search.searching && !region ? (
-						<>
-							{deviceChoice && <SettingsGroup>{zoneRow(deviceChoice)}</SettingsGroup>}
-							<SettingsGroup label="Regions">{regions.map(regionRow)}</SettingsGroup>
-						</>
-					) : (
-						<SettingsGroup>
-							{search.matches.map(zoneRow)}
-							{search.matches.length === 0 && (
-								<SettingsRow label={noMatchesLabel("time zones", search.query)} />
-							)}
-						</SettingsGroup>
+			<ResponsiveDialogForm
+				onSubmit={(event) => {
+					event.preventDefault();
+					void save();
+				}}
+			>
+				<ResponsiveDialogBody>
+					<SearchField label={searchLabel} value={search.query} onChange={search.setQuery} />
+					{/* One height on every step, so going into a region and back doesn't resize the dialog. */}
+					<div className="-mx-1 flex h-time-zones flex-col gap-5 overflow-y-auto px-1">
+						{!search.searching && !region ? (
+							<>
+								{deviceChoice && <SettingsGroup>{zoneRow(deviceChoice)}</SettingsGroup>}
+								<SettingsGroup label="Regions">{regions.map(regionRow)}</SettingsGroup>
+							</>
+						) : (
+							<SettingsGroup>
+								{search.matches.map(zoneRow)}
+								{search.matches.length === 0 && (
+									<SettingsRow label={noMatchesLabel("time zones", search.query)} />
+								)}
+							</SettingsGroup>
+						)}
+					</div>
+					{withRoutines > 0 && (
+						<Note>
+							All routines on {timeZonePlace(current)} time will now run in whichever zone you pick.
+						</Note>
 					)}
-				</div>
-				{withRoutines > 0 && (
-					<Note>
-						All routines on {timeZonePlace(current)} time will now run in whichever zone you pick.
-					</Note>
-				)}
-				{change.error && <Alert variant="destructive">{failureMessage(change.error)}</Alert>}
-			</DialogFormBody>
-			<DialogFormFooter
-				action={change.isPending ? "Saving…" : "Save"}
-				actionDisabled={!moving || change.isPending}
-				cancelDisabled={change.isPending}
-			/>
-		</DialogFormStep>
+					{change.error && <Alert variant="destructive">{failureMessage(change.error)}</Alert>}
+				</ResponsiveDialogBody>
+				<ResponsiveDialogFooter busy={change.isPending}>
+					<Button type="submit" disabled={!moving || change.isPending}>
+						{change.isPending ? "Saving…" : "Save"}
+					</Button>
+				</ResponsiveDialogFooter>
+			</ResponsiveDialogForm>
+		</>
 	);
 }

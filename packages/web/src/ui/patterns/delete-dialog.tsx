@@ -1,17 +1,20 @@
 import { type ReactNode, useRef } from "react";
 import { Alert } from "@/ui/primitives/alert.tsx";
-import { Dialog } from "@/ui/primitives/dialog.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
 import {
-	DialogChoice,
-	DialogChoiceHeader,
-	DialogChoices,
-} from "@/ui/primitives/dialog-choices.tsx";
-import { DialogPanel } from "@/ui/primitives/dialog-panel.tsx";
+	ResponsiveDialog,
+	ResponsiveDialogBody,
+	ResponsiveDialogContent,
+	ResponsiveDialogFooter,
+	ResponsiveDialogForm,
+	ResponsiveDialogHeader,
+} from "@/ui/primitives/responsive-dialog.tsx";
 
 /**
- * Confirm an irreversible action. Use DialogForm when the member needs to enter information.
- * Name the item in the title and explain the loss in the description. Cancel gets initial
- * focus. Keep the dialog open until the action succeeds, and show any error above the buttons.
+ * Confirm an irreversible action, with Cancel and a red action. Use DialogForm when the member
+ * needs to enter information. Name the item in the title and explain the loss in the
+ * description. Cancel takes the focus, so a stray Enter can't delete; nothing closes the dialog
+ * while the action runs.
  */
 export function DeleteDialog({
 	open,
@@ -38,38 +41,27 @@ export function DeleteDialog({
 }) {
 	const cancel = useRef<HTMLButtonElement>(null);
 	return (
-		<Dialog
-			open={open}
-			onOpenChange={(nextOpen) => {
-				if (!pending) onOpenChange(nextOpen);
-			}}
-		>
-			{/* Cancel takes the focus so a stray Enter can't delete. */}
-			<DialogPanel layout="choices" initialFocus={cancel}>
-				<form
-					className="contents"
+		<ResponsiveDialog open={open} onOpenChange={onOpenChange}>
+			<ResponsiveDialogContent width="compact" initialFocus={cancel}>
+				<ResponsiveDialogHeader title={title} description={description} />
+				<ResponsiveDialogForm
 					onSubmit={(event) => {
 						event.preventDefault();
-						if (!pending) void onDelete();
+						void onDelete();
 					}}
 				>
-					<DialogChoiceHeader title={title} description={description}>
-						{error && (
-							<Alert variant="destructive" className="mt-2 text-left">
-								{error}
-							</Alert>
-						)}
-					</DialogChoiceHeader>
-					<DialogChoices>
-						<DialogChoice ref={cancel} disabled={pending} onClick={() => onOpenChange(false)}>
-							Cancel
-						</DialogChoice>
-						<DialogChoice type="submit" tone="destructive" disabled={pending}>
+					{error && (
+						<ResponsiveDialogBody>
+							<Alert variant="destructive">{error}</Alert>
+						</ResponsiveDialogBody>
+					)}
+					<ResponsiveDialogFooter busy={pending} cancelRef={cancel}>
+						<Button type="submit" variant="destructive" disabled={pending}>
 							{confirmLabel}
-						</DialogChoice>
-					</DialogChoices>
-				</form>
-			</DialogPanel>
-		</Dialog>
+						</Button>
+					</ResponsiveDialogFooter>
+				</ResponsiveDialogForm>
+			</ResponsiveDialogContent>
+		</ResponsiveDialog>
 	);
 }

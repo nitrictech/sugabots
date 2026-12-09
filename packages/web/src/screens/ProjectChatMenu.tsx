@@ -3,9 +3,9 @@ import { Pencil } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useRenameChat } from "@/lib/chats.ts";
 import { NameDialog } from "@/screens/name-dialog.tsx";
-import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { DropdownMenuItem } from "@/ui/primitives/dropdown-menu.tsx";
 import { MoreMenu } from "@/ui/primitives/more-menu.tsx";
+import { ResponsiveDialog } from "@/ui/primitives/responsive-dialog.tsx";
 
 /** A project's chat as renaming it needs it. */
 export interface ProjectChatToChange {
@@ -45,7 +45,7 @@ export function ProjectChatActions({
 	return (
 		<>
 			{children({ rename: () => setRenaming(true) })}
-			<Dialog open={renaming} onOpenChange={setRenaming}>
+			<ResponsiveDialog open={renaming} onOpenChange={setRenaming}>
 				<NameDialog
 					title="Rename chat"
 					name={name}
@@ -56,7 +56,7 @@ export function ProjectChatActions({
 						setRenaming(false);
 					}}
 				/>
-			</Dialog>
+			</ResponsiveDialog>
 		</>
 	);
 }

@@ -26,8 +26,8 @@ import {
 } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
-import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
+import { ResponsiveDialog } from "@/ui/primitives/responsive-dialog.tsx";
 import { Textarea } from "@/ui/primitives/textarea.tsx";
 import {
 	buildTriggerDraft,
@@ -138,7 +138,10 @@ export function NewAutomationPage({
 					Create automation
 				</Button>
 			</div>
-			<Dialog open={open !== undefined} onOpenChange={(opened) => !opened && setOpen(undefined)}>
+			<ResponsiveDialog
+				open={open !== undefined}
+				onOpenChange={(opened) => !opened && setOpen(undefined)}
+			>
 				{open !== undefined && (
 					<TriggerDialog
 						owner={owner}
@@ -161,7 +164,7 @@ export function NewAutomationPage({
 						done={() => setOpen(undefined)}
 					/>
 				)}
-			</Dialog>
+			</ResponsiveDialog>
 		</SettingsPage>
 	);
 }

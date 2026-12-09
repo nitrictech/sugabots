@@ -13,15 +13,13 @@ import {
 } from "@/lib/resource-owner.tsx";
 import { noMatchesLabel, useSearchFilter } from "@/lib/search-filter.ts";
 import { ConnectorMark } from "@/screens/connector-mark.tsx";
-import {
-	DialogFormBody,
-	DialogFormHeader,
-	DialogFormScroll,
-	DialogFormStep,
-} from "@/ui/patterns/dialog-form.tsx";
 import { SearchField } from "@/ui/patterns/search-field.tsx";
 import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
 import { RowIcon } from "@/ui/primitives/list-row.tsx";
+import {
+	ResponsiveDialogBody,
+	ResponsiveDialogHeader,
+} from "@/ui/primitives/responsive-dialog.tsx";
 import { AutomationTriggerIcon } from "./AutomationTriggerIcon.tsx";
 
 /*
@@ -52,16 +50,14 @@ export function TriggerKindMark({ choice }: { choice: TriggerKindChoice }) {
 /**
  * The first step of adding a trigger: choosing its kind, found by typing part
  * of its name, from Sugabots' own and those of the connectors `owner` has,
- * with a way to add more.
+ * with a way to add more. It has no form, as choosing one moves on at once.
  */
 export function TriggerKindStep({
 	owner,
 	onChoose,
-	done,
 }: {
 	owner: ResourceOwner;
 	onChoose: (kind: TriggerKind) => void;
-	done: () => void;
 }) {
 	const connectors = useConnectors(resourceProjectId(owner));
 	const connected = new Set(connectors.data?.map((one) => one.kind));
@@ -84,11 +80,11 @@ export function TriggerKindStep({
 		/>
 	);
 	return (
-		<DialogFormStep onSubmit={(event) => event.preventDefault()}>
-			<DialogFormHeader title="Add a trigger" onClose={done} />
-			<DialogFormBody>
+		<>
+			<ResponsiveDialogHeader title="Add a trigger" />
+			<ResponsiveDialogBody>
 				<SearchField label="Search triggers" value={query} onChange={setQuery} />
-				<DialogFormScroll height="picker">
+				<div className="flex flex-col gap-5 md:max-h-picker md:overflow-y-auto">
 					{own.length > 0 && <SettingsGroup label="Built in">{own.map(row)}</SettingsGroup>}
 					<SettingsGroup
 						label={"bot" in owner ? "From this bot's connectors" : "From this project's connectors"}
@@ -113,8 +109,8 @@ export function TriggerKindStep({
 							render={ownerLink(owner, { page: "connectors" })}
 						/>
 					</SettingsGroup>
-				</DialogFormScroll>
-			</DialogFormBody>
-		</DialogFormStep>
+				</div>
+			</ResponsiveDialogBody>
+		</>
 	);
 }

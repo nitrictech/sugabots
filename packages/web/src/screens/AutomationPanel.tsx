@@ -16,18 +16,19 @@ import {
 import { useSaving } from "@/lib/saving.ts";
 import { OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
 import { PageHeader } from "@/shell/Page.tsx";
-import {
-	DialogForm,
-	DialogFormBody,
-	DialogFormFooter,
-	DialogFormHeader,
-} from "@/ui/patterns/dialog-form.tsx";
-import { SettingsGroup } from "@/ui/patterns/settings-page.tsx";
 import { Tip } from "@/ui/patterns/tip.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
-import { Dialog } from "@/ui/primitives/dialog.tsx";
+import { Field, FieldDescription } from "@/ui/primitives/field.tsx";
 import { Stack } from "@/ui/primitives/layout.tsx";
+import {
+	ResponsiveDialog,
+	ResponsiveDialogBody,
+	ResponsiveDialogContent,
+	ResponsiveDialogFooter,
+	ResponsiveDialogForm,
+	ResponsiveDialogHeader,
+} from "@/ui/primitives/responsive-dialog.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
 import { Textarea } from "@/ui/primitives/textarea.tsx";
@@ -230,7 +231,7 @@ export function AutomationPanel({
 			</div>
 			{automation && (
 				<>
-					<Dialog
+					<ResponsiveDialog
 						open={dialog?.kind === "instructions"}
 						onOpenChange={(opened) => !opened && close()}
 					>
@@ -248,8 +249,8 @@ export function AutomationPanel({
 								}}
 							/>
 						)}
-					</Dialog>
-					<Dialog
+					</ResponsiveDialog>
+					<ResponsiveDialog
 						open={dialog?.kind === "trigger" || dialog?.kind === "new_trigger"}
 						onOpenChange={(opened) => !opened && close()}
 					>
@@ -261,7 +262,7 @@ export function AutomationPanel({
 								done={close}
 							/>
 						)}
-					</Dialog>
+					</ResponsiveDialog>
 				</>
 			)}
 		</>
@@ -506,28 +507,32 @@ function InstructionsDialog({
 	const next = draft.trim();
 	const { saving, failure, submit } = useSubmit(() => onSave(next));
 	return (
-		<DialogForm width="wide" onSubmit={submit}>
-			<DialogFormHeader title="Instructions" />
-			<DialogFormBody gap="compact">
-				<p className="m-0 text-center text-xs text-muted-foreground">
-					What {botName} does each time this runs.
-				</p>
-				<SettingsGroup className="p-1" note={instructionsNote(draft)}>
-					<Textarea
-						aria-label="Instructions"
-						value={draft}
-						onChange={(event) => setDraft(event.target.value)}
-						maxLength={MAX_AUTOMATION_INSTRUCTIONS_CHARACTERS}
-						placeholder="e.g. Summarize this week's replies and flag anything that has stalled."
-						className="min-h-60"
-					/>
-				</SettingsGroup>
-				{failure !== undefined && <Alert variant="destructive">{failureMessage(failure)}</Alert>}
-			</DialogFormBody>
-			<DialogFormFooter
-				action={saving ? "Saving…" : "Save"}
-				actionDisabled={saving || next === "" || next === instructions}
+		<ResponsiveDialogContent width="wide">
+			<ResponsiveDialogHeader
+				title="Instructions"
+				description={<>What {botName} does each time this runs.</>}
 			/>
-		</DialogForm>
+			<ResponsiveDialogForm onSubmit={submit}>
+				<ResponsiveDialogBody>
+					<Field>
+						<Textarea
+							aria-label="Instructions"
+							value={draft}
+							onChange={(event) => setDraft(event.target.value)}
+							maxLength={MAX_AUTOMATION_INSTRUCTIONS_CHARACTERS}
+							placeholder="e.g. Summarize this week's replies and flag anything that has stalled."
+							className="min-h-60"
+						/>
+						<FieldDescription>{instructionsNote(draft)}</FieldDescription>
+					</Field>
+					{failure !== undefined && <Alert variant="destructive">{failureMessage(failure)}</Alert>}
+				</ResponsiveDialogBody>
+				<ResponsiveDialogFooter busy={saving}>
+					<Button type="submit" disabled={saving || next === "" || next === instructions}>
+						{saving ? "Saving…" : "Save"}
+					</Button>
+				</ResponsiveDialogFooter>
+			</ResponsiveDialogForm>
+		</ResponsiveDialogContent>
 	);
 }

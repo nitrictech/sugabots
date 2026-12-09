@@ -23,7 +23,7 @@
 		"<div> classes": 1,
 		"<h3> classes": 3,
 		"<h4> classes": 3,
-		"<p> classes": 8,
+		"<p> classes": 6,
 		"<span> classes": 6
 	},
 	"packages/web/src/screens/AutomationRepository.tsx": {

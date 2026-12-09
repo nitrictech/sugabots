@@ -27,14 +27,6 @@ import { NOT_A_SERVER_ADDRESS, parseProviderBaseUrl } from "@/lib/provider-url.t
 import { SYSTEM_BOT_KEYS, useChooseSystemBotModel, useSystemBots } from "@/lib/system-bots.ts";
 import { useWorkspacePermissions } from "@/lib/workspace.ts";
 import {
-	DialogFormBody,
-	DialogFormFooter,
-	DialogFormFrame,
-	DialogFormHeader,
-	DialogFormScroll,
-	DialogFormStep,
-} from "@/ui/patterns/dialog-form.tsx";
-import {
 	SettingsAddMark,
 	SettingsChoiceRow,
 	SettingsFieldRow,
@@ -45,8 +37,15 @@ import {
 } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
-import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { RowIcon, RowValue } from "@/ui/primitives/list-row.tsx";
+import {
+	ResponsiveDialog,
+	ResponsiveDialogBody,
+	ResponsiveDialogContent,
+	ResponsiveDialogFooter,
+	ResponsiveDialogForm,
+	ResponsiveDialogHeader,
+} from "@/ui/primitives/responsive-dialog.tsx";
 import { StatusBadge } from "@/ui/primitives/status.tsx";
 import { ModelChoiceList } from "./ModelChoiceList.tsx";
 import { API_FORMATS, BackToModels, ProviderTile } from "./ProviderSettings.tsx";
@@ -139,19 +138,21 @@ export function ModelsSettings() {
 					onClick={() => setAdding(true)}
 				/>
 			</SettingsGroup>
-			<Dialog open={adding !== undefined} onOpenChange={(open) => !open && setAdding(undefined)}>
+			<ResponsiveDialog
+				open={adding !== undefined}
+				onOpenChange={(open) => !open && setAdding(undefined)}
+			>
 				{adding !== undefined && (
 					<AddProviderDialog
 						providers={all}
 						startWith={adding === true ? undefined : adding}
-						done={() => setAdding(undefined)}
 						onAdded={async (provider) => {
 							setAdding(undefined);
 							await navigate(settingsLink({ kind: "provider", provider: provider.id }));
 						}}
 					/>
 				)}
-			</Dialog>
+			</ResponsiveDialog>
 		</SettingsPage>
 	);
 }
@@ -192,6 +193,10 @@ function providerStateOf(provider: ModelProvider): ProviderState {
 	return "connected";
 }
 
+/**
+ * A provider's state as a small pill with a dot: green when connected, grey
+ * when switched off, red when its last check failed.
+ */
 function ProviderStateBadge({
 	state,
 	builtIn,
@@ -403,29 +408,14 @@ type Choice = { builtIn: BuiltInProvider; existing?: ModelProvider } | "custom";
  * needs. The ones every workspace starts with (`seededBuiltIns`) already exist, so adding one
  * of them gives the existing record its key rather than making another.
  */
-export function AddProviderDialog(props: {
-	providers: readonly ModelProvider[];
-	/** A provider to open on, as Connect beside it does, with Back to the whole list. */
-	startWith?: BuiltInProviderId;
-	done: () => void;
-	onAdded: (provider: ModelProvider) => Promise<void>;
-}) {
-	return (
-		<DialogFormFrame>
-			<AddProviderSteps {...props} />
-		</DialogFormFrame>
-	);
-}
-
-function AddProviderSteps({
+export function AddProviderDialog({
 	providers,
 	startWith,
-	done,
 	onAdded,
 }: {
 	providers: readonly ModelProvider[];
+	/** A provider to open on, as Connect beside it does, with Back to the whole list. */
 	startWith?: BuiltInProviderId;
-	done: () => void;
 	onAdded: (provider: ModelProvider) => Promise<void>;
 }) {
 	const byBuiltIn = new Map(
@@ -445,20 +435,6 @@ function AddProviderSteps({
 		return !existing || !providerIsReady(existing);
 	});
 
-	if (choice === "custom") {
-		return <CustomProviderStep onBack={() => setChoice(undefined)} onAdded={onAdded} />;
-	}
-	if (choice) {
-		return (
-			<BuiltInStep
-				builtIn={choice.builtIn}
-				existing={choice.existing}
-				onBack={() => setChoice(undefined)}
-				onAdded={onAdded}
-			/>
-		);
-	}
-
 	const groups = [
 		{ label: "Popular", builtIns: available.filter((builtIn) => builtIn.hosting === "remote") },
 		{
@@ -467,12 +443,32 @@ function AddProviderSteps({
 		},
 	].filter((group) => group.builtIns.length > 0);
 
+	if (choice === "custom") {
+		return (
+			<ResponsiveDialogContent>
+				<CustomProviderStep onBack={() => setChoice(undefined)} onAdded={onAdded} />
+			</ResponsiveDialogContent>
+		);
+	}
+	if (choice) {
+		return (
+			<ResponsiveDialogContent>
+				<BuiltInStep
+					builtIn={choice.builtIn}
+					existing={choice.existing}
+					onBack={() => setChoice(undefined)}
+					onAdded={onAdded}
+				/>
+			</ResponsiveDialogContent>
+		);
+	}
 	return (
-		<DialogFormStep onSubmit={(event) => event.preventDefault()}>
-			<DialogFormHeader title="Add provider" />
-			<DialogFormBody>
+		<ResponsiveDialogContent>
+			<ResponsiveDialogHeader title="Add provider" />
+
+			<ResponsiveDialogBody>
 				{/* The built-in providers run longer than a short window, so the list scrolls inside the dialog. */}
-				<DialogFormScroll height="picker-tall">
+				<div className="flex flex-col gap-5 md:max-h-picker-tall md:overflow-y-auto">
 					{groups.map((group) => (
 						<SettingsGroup key={group.label} label={group.label}>
 							{group.builtIns.map((builtIn) => (
@@ -500,10 +496,10 @@ function AddProviderSteps({
 							onClick={() => setChoice("custom")}
 						/>
 					</SettingsGroup>
-				</DialogFormScroll>
-			</DialogFormBody>
-			<DialogFormFooter onCancel={done} />
-		</DialogFormStep>
+				</div>
+			</ResponsiveDialogBody>
+			<ResponsiveDialogFooter />
+		</ResponsiveDialogContent>
 	);
 }
 
@@ -562,47 +558,49 @@ function BuiltInStep({
 	}
 
 	return (
-		<DialogFormStep onSubmit={submit}>
-			<DialogFormHeader title={builtIn.name} onBack={onBack} backDisabled={pending} />
-			<DialogFormBody>
-				<SettingsGroup note={builtIn.hint}>
-					{signInService && (
-						<SettingsRow
-							label={`${signInServiceNames[signInService]} account`}
-							sub="Sign in after you continue"
-						/>
+		<>
+			<ResponsiveDialogHeader title={builtIn.name} onBack={onBack} backDisabled={pending} />
+			<ResponsiveDialogForm onSubmit={submit}>
+				<ResponsiveDialogBody>
+					<SettingsGroup note={builtIn.hint}>
+						{signInService && (
+							<SettingsRow
+								label={`${signInServiceNames[signInService]} account`}
+								sub="Sign in after you continue"
+							/>
+						)}
+						{local && (
+							<SettingsFieldRow
+								label="Server URL"
+								value={baseUrl}
+								onChange={setBaseUrl}
+								placeholder={builtIn.baseUrl}
+								mono
+							/>
+						)}
+						{!signsIn && (
+							<SettingsFieldRow
+								label="API key"
+								value={apiKey}
+								onChange={setApiKey}
+								placeholder={requiresApiKey ? "Paste your key" : "Optional"}
+								mono
+								secret
+							/>
+						)}
+					</SettingsGroup>
+					{local && baseUrl.trim() !== "" && typedBaseUrl === undefined && (
+						<Alert variant="destructive">{NOT_A_SERVER_ADDRESS}</Alert>
 					)}
-					{local && (
-						<SettingsFieldRow
-							label="Server URL"
-							value={baseUrl}
-							onChange={setBaseUrl}
-							placeholder={builtIn.baseUrl}
-							mono
-						/>
-					)}
-					{!signsIn && (
-						<SettingsFieldRow
-							label="API key"
-							value={apiKey}
-							onChange={setApiKey}
-							placeholder={requiresApiKey ? "Paste your key" : "Optional"}
-							mono
-							secret
-						/>
-					)}
-				</SettingsGroup>
-				{local && baseUrl.trim() !== "" && typedBaseUrl === undefined && (
-					<Alert variant="destructive">{NOT_A_SERVER_ADDRESS}</Alert>
-				)}
-				{error !== undefined && <Alert variant="destructive">{failureMessage(error)}</Alert>}
-			</DialogFormBody>
-			<DialogFormFooter
-				action={signsIn ? "Continue" : "Add"}
-				actionDisabled={!ready || pending}
-				cancel={false}
-			/>
-		</DialogFormStep>
+					{error !== undefined && <Alert variant="destructive">{failureMessage(error)}</Alert>}
+				</ResponsiveDialogBody>
+				<ResponsiveDialogFooter busy={pending} cancel={false}>
+					<Button type="submit" disabled={!ready || pending}>
+						{signsIn ? "Continue" : "Add"}
+					</Button>
+				</ResponsiveDialogFooter>
+			</ResponsiveDialogForm>
+		</>
 	);
 }
 
@@ -641,50 +639,52 @@ function CustomProviderStep({
 	}
 
 	return (
-		<DialogFormStep onSubmit={submit}>
-			<DialogFormHeader
+		<>
+			<ResponsiveDialogHeader
 				title="Custom provider"
 				onBack={onBack}
 				backDisabled={actions.create.isPending}
 			/>
-			<DialogFormBody>
-				<SettingsGroup>
-					<SettingsFieldRow
-						label="Name"
-						value={name}
-						onChange={setName}
-						placeholder="e.g. Company gateway"
-					/>
-					<SettingsFieldRow
-						label="Server URL"
-						value={baseUrl}
-						onChange={setBaseUrl}
-						placeholder="https://llm.example.com/v1"
-						mono
-					/>
-					<SettingsChoiceRow
-						label="Format"
-						options={API_FORMATS}
-						value={apiFormat}
-						onChange={setApiFormat}
-					/>
-					<SettingsFieldRow
-						label="API key"
-						value={apiKey}
-						onChange={setApiKey}
-						placeholder="Optional"
-						mono
-						secret
-					/>
-				</SettingsGroup>
-				{error !== undefined && <Alert variant="destructive">{failureMessage(error)}</Alert>}
-			</DialogFormBody>
-			<DialogFormFooter
-				action="Add"
-				actionDisabled={!ready || actions.create.isPending}
-				cancel={false}
-			/>
-		</DialogFormStep>
+			<ResponsiveDialogForm onSubmit={submit}>
+				<ResponsiveDialogBody>
+					<SettingsGroup>
+						<SettingsFieldRow
+							label="Name"
+							value={name}
+							onChange={setName}
+							placeholder="e.g. Company gateway"
+						/>
+						<SettingsFieldRow
+							label="Server URL"
+							value={baseUrl}
+							onChange={setBaseUrl}
+							placeholder="https://llm.example.com/v1"
+							mono
+						/>
+						<SettingsChoiceRow
+							label="Format"
+							options={API_FORMATS}
+							value={apiFormat}
+							onChange={setApiFormat}
+						/>
+						<SettingsFieldRow
+							label="API key"
+							value={apiKey}
+							onChange={setApiKey}
+							placeholder="Optional"
+							mono
+							secret
+						/>
+					</SettingsGroup>
+					{error !== undefined && <Alert variant="destructive">{failureMessage(error)}</Alert>}
+				</ResponsiveDialogBody>
+				<ResponsiveDialogFooter busy={actions.create.isPending} cancel={false}>
+					<Button type="submit" disabled={!ready || actions.create.isPending}>
+						Add
+					</Button>
+				</ResponsiveDialogFooter>
+			</ResponsiveDialogForm>
+		</>
 	);
 }
 
