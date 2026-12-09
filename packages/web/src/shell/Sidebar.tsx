@@ -1,7 +1,7 @@
 import type { Bot, NotificationSettings, Workspace } from "@sugabots/contracts";
 import { Link, useMatchRoute, useParams } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Bot as BotIcon, Hash, Plus, Settings2 } from "lucide-react";
+import { Plus, Settings2, TextSearch } from "lucide-react";
 import { type CSSProperties, type ReactNode, useRef } from "react";
 import { findBot, ownAssistants, useBots } from "@/lib/bots.ts";
 import { useAttentionMarks } from "@/lib/chats.ts";
@@ -314,11 +314,11 @@ export function SidebarView({
 							action={
 								<>
 									<IconButton
-										label="Browse projects"
+										label="See all projects"
 										size="icon-xs"
 										render={<Link {...projectsLink()} />}
 									>
-										<Hash strokeWidth={2.2} />
+										<TextSearch strokeWidth={2.2} />
 									</IconButton>
 									{onNewProject && (
 										<IconButton label="New project" size="icon-xs" onClick={onNewProject}>
@@ -354,8 +354,8 @@ export function SidebarView({
 							role="group"
 							action={
 								<>
-									<IconButton label="Browse bots" size="icon-xs" render={<Link {...botsLink()} />}>
-										<BotIcon strokeWidth={2.2} />
+									<IconButton label="See all bots" size="icon-xs" render={<Link {...botsLink()} />}>
+										<TextSearch strokeWidth={2.2} />
 									</IconButton>
 									{onNewBot && (
 										<IconButton label="New bot" size="icon-xs" onClick={onNewBot}>
