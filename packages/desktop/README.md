@@ -45,9 +45,9 @@ Commands run through your shell with only a few environment variables (PATH,
 HOME, TMPDIR, USER, LOGNAME, SHELL, LANG, `LC_*`, TERM), for up to four
 minutes, and are killed with everything they started when they time out or
 are cancelled. On Linux they run in bubblewrap, taken from the system's
-folders or PATH but never from a trusted folder, which shows the system
-read-only, the trusted folders read-write and little of the home folder;
-without `bwrap` installed, commands are refused. On macOS they run confined
+folders, or from PATH only where root owns it and you can't write to it. It
+shows the system read-only, the trusted folders read-write and little of the
+home folder; without `bwrap` installed, commands are refused. On macOS they run confined
 by macOS, writing only to the trusted folders, a temporary folder of their
 own and `/tmp`. On Windows they run unconfined, and the window says so.
 

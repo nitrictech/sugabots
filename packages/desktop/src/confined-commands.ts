@@ -1,8 +1,8 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { accessSync, constants, realpathSync, statSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdtemp, readdir, rm } from "node:fs/promises";
 import { homedir, tmpdir, userInfo } from "node:os";
-import { delimiter, dirname, isAbsolute, join, parse } from "node:path";
+import { delimiter, dirname, isAbsolute, join, parse, resolve } from "node:path";
 import { isInside } from "./trusted-folders.ts";
 
 /** The most of each of a command's stdout and stderr kept; the rest is counted and dropped. */
@@ -73,6 +73,9 @@ const SYSTEM_PATHS = [
 /** Read-only inside bubblewrap, under the otherwise hidden home directory: who the member is to git. */
 const HOME_READ_ONLY = [".gitconfig", ".config/git"];
 
+/** Read, write and search for the owner alone. */
+const OWNER_FULL_ACCESS = 0o700;
+
 /** Where a command inside bubblewrap keeps temporary files: its own /tmp. */
 const BUBBLEWRAP_TEMPORARY_FOLDER = "/tmp";
 
@@ -100,13 +103,13 @@ const PASSED_WINDOWS_ENVIRONMENT = [
 	"TMP",
 ];
 
-/** The `bwrap` found last, by its real path, kept while it stays outside every trusted folder. */
-let foundBubblewrap: string | undefined;
+/** The owner of the system's own files, as which a fallback `bwrap` from PATH must be owned. */
+const ROOT_USER_ID = 0;
 
 /**
- * How this machine confines commands now. Bubblewrap is looked for again
- * whenever the one found before is missing or now inside `trustedFolders`,
- * so installing it takes effect without a restart.
+ * How this machine confines commands now. Bubblewrap is looked for afresh
+ * each time, since a link to it may have changed since, and installing it
+ * then takes effect without a restart.
  */
 export function currentConfinement(trustedFolders: readonly string[] = []): Confinement {
 	if (process.platform === "darwin") return { kind: "seatbelt" };
@@ -114,11 +117,9 @@ export function currentConfinement(trustedFolders: readonly string[] = []): Conf
 	if (process.platform !== "linux") {
 		return { kind: "unavailable", reason: `Commands aren't supported on ${process.platform}.` };
 	}
-	if (!foundBubblewrap || !isUsableBubblewrap(foundBubblewrap, trustedFolders)) {
-		foundBubblewrap = findBubblewrap(trustedFolders);
-	}
-	return foundBubblewrap
-		? { kind: "bubblewrap", bwrap: foundBubblewrap }
+	const bwrap = findBubblewrap(trustedFolders);
+	return bwrap
+		? { kind: "bubblewrap", bwrap }
 		: { kind: "unavailable", reason: MISSING_BUBBLEWRAP };
 }
 
@@ -141,6 +142,7 @@ export async function runConfinedCommand(options: {
 	try {
 		return await runPrepared(prepared, options);
 	} finally {
+		// Never fails, so tidying up can't take the place of the command's result.
 		await prepared.cleanUp();
 	}
 }
@@ -217,7 +219,7 @@ async function prepareCommand(
 			// A login shell, since an app opened from the Finder starts with a PATH that leaves out Homebrew and the like.
 			args: [...seatbeltArgs(trustedFolders, temporary), shell, "-lc", command],
 			env: commandEnvironment(homedir(), temporary),
-			cleanUp: () => rm(temporary, { recursive: true, force: true }),
+			cleanUp: () => removeTemporaryFolder(temporary),
 		};
 	}
 	// Not a login shell: the home directory it would read its profile from is hidden, and PATH is the member's.
@@ -243,11 +245,12 @@ function bubblewrapArgs(
 	shell: string,
 ): string[] {
 	const home = homedir();
+	const realHome = realPath(home) ?? home;
 	const homeReadOnly = [
 		...HOME_READ_ONLY.map((path) => join(home, path)),
 		...pathFoldersUnder(home),
 		...shellFolder(shell),
-	].filter((path) => !isRoot(path));
+	].flatMap((path) => implicitMount(path, home, realHome));
 	const emptyHome = isRoot(home) ? [] : ["--tmpfs", home];
 	return [
 		"--die-with-parent",
@@ -264,7 +267,7 @@ function bubblewrapArgs(
 		BUBBLEWRAP_TEMPORARY_FOLDER,
 		...SYSTEM_PATHS.flatMap((path) => ["--ro-bind-try", path, path]),
 		...emptyHome,
-		...homeReadOnly.flatMap((path) => ["--ro-bind-try", path, path]),
+		...homeReadOnly.flatMap(({ source, destination }) => ["--ro-bind-try", source, destination]),
 		...trustedFolders.flatMap((path) => ["--bind", path, path]),
 		"--chdir",
 		folder,
@@ -310,7 +313,30 @@ function memberShell(): string {
 
 /** The absolute folders on PATH under `home`, such as `~/.local/bin` or `~/.nix-profile/bin`. */
 function pathFoldersUnder(home: string): string[] {
-	return pathFolders().filter((folder) => folder !== home && isInside(home, folder));
+	return pathFolders()
+		.map((folder) => resolve(folder))
+		.filter((folder) => isInside(home, folder));
+}
+
+/**
+ * A read-only bind the app adds itself, of `path` at `path`, unless where it
+ * comes from or where it goes is the root, the home directory or a folder
+ * holding it, which would show the whole home directory, or more, over the
+ * empty one. Where it comes from is compared by its real path, so neither a
+ * trailing slash nor a symlink can name the home directory another way.
+ */
+function implicitMount(
+	path: string,
+	home: string,
+	realHome: string,
+): { source: string; destination: string }[] {
+	const destination = resolve(path);
+	const source = realPath(destination);
+	if (source === undefined) return [];
+	const exposesHome = (mounted: string, ofHome: string) =>
+		isRoot(mounted) || isInside(mounted, ofHome);
+	if (exposesHome(destination, home) || exposesHome(source, realHome)) return [];
+	return [{ source, destination }];
 }
 
 /** The folder the shell's program is in, when it isn't already inside a mounted system path. */
@@ -324,40 +350,101 @@ function shellFolder(shell: string): string[] {
 }
 
 function realTemporaryFolder(): string {
+	return realPath(tmpdir()) ?? tmpdir();
+}
+
+/** `path`'s real path, or nothing when it can't be followed, such as when it doesn't exist. */
+function realPath(path: string): string | undefined {
 	try {
-		return realpathSync(tmpdir());
+		return realpathSync(path);
 	} catch {
-		return tmpdir();
+		return undefined;
 	}
 }
 
 /**
- * `bwrap` by its real path, from the system's folders first, then from PATH's
- * absolute folders: never one inside a trusted folder, where a command could
- * have put a program that runs everything unconfined.
+ * Deletes a command's temporary folder. A command may have left folders in it
+ * it can't be listed or deleted from, so a failure is tried once more after
+ * giving the member back their access to everything in it; a second failure
+ * is logged, not thrown.
+ */
+async function removeTemporaryFolder(folder: string): Promise<void> {
+	try {
+		await rm(folder, { recursive: true, force: true });
+		return;
+	} catch {}
+	try {
+		await restoreOwnerAccess(folder);
+		await rm(folder, { recursive: true, force: true });
+	} catch (error) {
+		console.warn(`Couldn't delete a command's temporary folder, ${folder}:`, error);
+	}
+}
+
+/** Gives the owner read, write and search access to `folder` and every folder in it, following no symlinks. */
+async function restoreOwnerAccess(folder: string): Promise<void> {
+	await chmod(folder, OWNER_FULL_ACCESS).catch(() => {});
+	const entries = await readdir(folder, { withFileTypes: true }).catch(() => []);
+	for (const entry of entries) {
+		if (entry.isDirectory()) await restoreOwnerAccess(join(folder, entry.name));
+	}
+}
+
+/**
+ * `bwrap` by its real path: from the system's folders, or else from one of
+ * PATH's absolute folders only when the member couldn't have put it there,
+ * since a program in a folder a command can write to could run everything
+ * unconfined.
  */
 function findBubblewrap(trustedFolders: readonly string[]): string | undefined {
-	for (const folder of [...SYSTEM_PROGRAM_FOLDERS, ...pathFolders()]) {
-		try {
-			const program = realpathSync(join(folder, "bwrap"));
-			if (isUsableBubblewrap(program, trustedFolders, folder)) return program;
-		} catch {}
+	const outsideTrusted = (program: string, folder: string) => {
+		const realFolder = realPath(folder) ?? folder;
+		return !trustedFolders.some(
+			(trusted) => isInside(trusted, program) || isInside(trusted, realFolder),
+		);
+	};
+	for (const folder of SYSTEM_PROGRAM_FOLDERS) {
+		const program = executable(join(folder, "bwrap"));
+		if (program && outsideTrusted(program, folder)) return program;
+	}
+	for (const folder of pathFolders()) {
+		const program = executable(join(folder, "bwrap"));
+		if (program && outsideTrusted(program, folder) && isSystemOwned(program)) return program;
 	}
 	return undefined;
 }
 
-function isUsableBubblewrap(
-	program: string,
-	trustedFolders: readonly string[],
-	foundIn = dirname(program),
-): boolean {
+/** `path`'s real path, when it is an executable file. */
+function executable(path: string): string | undefined {
 	try {
+		const program = realpathSync(path);
 		accessSync(program, constants.X_OK);
-		if (!statSync(program).isFile()) return false;
-		const realFolder = realpathSync(foundIn);
-		return !trustedFolders.some(
-			(trusted) => isInside(trusted, program) || isInside(trusted, realFolder),
-		);
+		return statSync(program).isFile() ? program : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/** Whether `program` and every folder holding it are owned by root and can't be written by the member. */
+function isSystemOwned(program: string): boolean {
+	for (let path = program; ; path = dirname(path)) {
+		if (!isOwnedByRoot(path) || isWritable(path)) return false;
+		if (isRoot(path)) return true;
+	}
+}
+
+function isOwnedByRoot(path: string): boolean {
+	try {
+		return statSync(path).uid === ROOT_USER_ID;
+	} catch {
+		return false;
+	}
+}
+
+function isWritable(path: string): boolean {
+	try {
+		accessSync(path, constants.W_OK);
+		return true;
 	} catch {
 		return false;
 	}

@@ -12,7 +12,7 @@ import {
 	stat,
 	writeFile,
 } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, parse } from "node:path";
+import { dirname, isAbsolute, join, parse } from "node:path";
 import {
 	type CallToolResult,
 	ErrorCode,
@@ -46,6 +46,11 @@ const DEFAULT_READ_BYTES = 256 * 1024;
 const MAX_READ_BYTES = 1024 * 1024;
 
 const MAX_LISTED_ENTRIES = 1000;
+
+const OWNER_READ_WRITE = 0o600;
+/** What a new file gets before the member's umask, as an editor would give it. */
+const NEW_FILE_MODE = 0o666;
+const PERMISSION_BITS = 0o7777;
 
 /**
  * How a file is opened for reading: never through a symlink, since its path
@@ -297,9 +302,10 @@ async function readFile(
 }
 
 /**
- * Writes to a new file beside the destination, then renames it over the
- * destination, so a hard link the destination shares with a file outside the
- * trusted folders is left pointing at the old contents.
+ * Writes to a new file beside the destination, readable by the member alone
+ * until it's whole, then gives it the destination's mode and renames it over
+ * the destination, so a hard link the destination shares with a file outside
+ * the trusted folders is left pointing at the old contents.
  */
 async function writeTextFile(
 	folders: VerifiedFolders,
@@ -310,10 +316,18 @@ async function writeTextFile(
 	const folder = dirname(file.path);
 	await mkdir(folder, { recursive: true });
 	const replaced = await stat(file.path).catch(() => undefined);
-	const temporary = join(folder, `.${basename(file.path)}.${randomUUID()}.tmp`);
+	// A name of fixed length, so a long destination name can't make it too long for the file system.
+	const temporary = join(folder, `.sugabots-${randomUUID()}.tmp`);
 	try {
-		await writeFile(temporary, input.content, { encoding: "utf8", flag: "wx" });
-		if (replaced) await chmod(temporary, replaced.mode & 0o7777);
+		await writeFile(temporary, input.content, {
+			encoding: "utf8",
+			flag: "wx",
+			mode: OWNER_READ_WRITE,
+		});
+		await chmod(
+			temporary,
+			replaced ? replaced.mode & PERMISSION_BITS : NEW_FILE_MODE & ~process.umask(),
+		);
 		await rename(temporary, file.path);
 	} catch (error) {
 		await rm(temporary, { force: true });
