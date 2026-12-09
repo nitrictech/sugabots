@@ -20,6 +20,7 @@ import { useEffect, useRef, useState } from "react";
 import { v4 as uuidv4 } from "uuid";
 import { client } from "@/api.ts";
 import { refreshAutomations, refreshProjectRuns } from "@/lib/automations.ts";
+import { refreshAfterBotChange } from "@/lib/bots.ts";
 import {
 	findCachedMessage,
 	refreshAfterChatChange,
@@ -563,6 +564,9 @@ async function applyWorkspaceEvent(
 		case "member.changed":
 			// A member's name, and so their handle, shows wherever they do.
 			await queries.invalidateQueries();
+			return;
+		case "bot.changed":
+			await refreshAfterBotChange(queries, workspaceId);
 			return;
 		case "ready":
 		case "reset":
