@@ -1,7 +1,7 @@
 import type { Workspace } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
-import { Check, LogOut, Plus, UserPlus, UserRound } from "lucide-react";
-import { settingsSectionLink } from "@/lib/links.ts";
+import { Check, LogOut, Plus, Settings2, UserPlus, UserRound } from "lucide-react";
+import { settingsLink, settingsSectionLink } from "@/lib/links.ts";
 import { chooseWorkspace } from "@/lib/workspace.ts";
 import {
 	DropdownMenu,
@@ -16,10 +16,9 @@ import { initialOf } from "@/ui/letter-tile.tsx";
 import { MemberAvatar } from "@/ui/member-avatar.tsx";
 
 /**
- * You, at the foot of the sidebar. The menu names you, leads to your
- * preferences and signs you out, and its workspace item opens the workspace's
- * own menu: inviting members, and any other workspace you belong to, or a new
- * one. The workspace's settings are in the sidebar.
+ * AccountMenu opens personal preferences and offers sign-out at the foot of
+ * the sidebar. The current workspace's submenu opens its settings and member
+ * invitations, and lets you switch or create workspaces.
  *
  * Choosing a workspace goes to its address, which is what decides the
  * workspace under `/$workspace`; `chooseWorkspace` also makes it the one `/`
@@ -62,6 +61,10 @@ export function AccountMenu({
 						<WorkspaceRow workspace={current} />
 					</DropdownMenuSubTrigger>
 					<DropdownMenuContent side="right" align="end" className="w-60">
+						<DropdownMenuItem render={<Link {...settingsLink()} />}>
+							<Settings2 />
+							Workspace settings
+						</DropdownMenuItem>
 						<DropdownMenuItem render={<Link {...settingsSectionLink("members")} />}>
 							<UserPlus />
 							Invite members

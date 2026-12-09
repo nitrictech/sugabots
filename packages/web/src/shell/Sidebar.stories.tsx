@@ -2,7 +2,7 @@ import { listedChat } from "@sugabots/contracts/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { HttpResponse, http } from "msw";
 import { useState } from "react";
-import { expect, fn, waitFor, within } from "storybook/test";
+import { expect, fn, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { createQueryClient } from "@/lib/query.ts";
 import { SessionContext } from "@/lib/session.ts";
@@ -159,6 +159,24 @@ export const SettingsOpen = meta.story({
 			"aria-current",
 			"page",
 		);
+	},
+});
+
+/** Workspace settings are available from the workspace name while a project is open. */
+export const WorkspaceMenu = meta.story({
+	globals: { viewport: { value: "desktop", isRotated: false } },
+	beforeEach({ msw }) {
+		msw.use(...appHandlers());
+	},
+	render: () => <StoryApp path={`/${storyWorkspace.slug}/projects/${revenue.slug}`} />,
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(
+			await canvas.findByRole("button", { name: `Account: ${storyMember.name}` }),
+		);
+		await userEvent.hover(await screen.findByRole("menuitem", { name: storyWorkspace.name }));
+		await expect(
+			await screen.findByRole("menuitem", { name: "Workspace settings" }),
+		).toHaveAttribute("href", `/${storyWorkspace.slug}/projects/${revenue.slug}?settings=`);
 	},
 });
 
