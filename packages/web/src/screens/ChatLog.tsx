@@ -67,7 +67,7 @@ export function ChatLog({
 			ref={position.attachViewport}
 			onScroll={position.onScroll}
 			className={cn(
-				"scrollbar-slim flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto pt-3 transition-all duration-300 ease-out max-md:pt-safe-offset-16 motion-reduce:transition-none",
+				"flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto pt-3 transition-all duration-300 ease-out max-md:pt-safe-offset-16 motion-reduce:transition-none",
 				underHeader && "md:pt-16",
 				clearsFloatingDetails && "md:pr-clear-details",
 			)}

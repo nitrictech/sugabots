@@ -501,6 +501,39 @@
 		border-color: var(--border);
 	}
 
+	/*
+	 * Every scrollbar is a slim rounded thumb with no track, so it sits in
+	 * whatever it scrolls, a rounded card or a dialog, without a box of its own.
+	 * Firefox can only make it `thin`; Chrome and Safari draw it slimmer, which
+	 * they stop doing once `scrollbar-width` or `scrollbar-color` is set, so
+	 * those are left to Firefox.
+	 */
+	@supports not selector(::-webkit-scrollbar) {
+		* {
+			scrollbar-width: thin;
+			scrollbar-color: var(--color-border-dashed) transparent;
+		}
+	}
+	::-webkit-scrollbar {
+		width: 10px;
+		height: 10px;
+	}
+	::-webkit-scrollbar-track,
+	::-webkit-scrollbar-corner {
+		background: transparent;
+	}
+	::-webkit-scrollbar-thumb {
+		/* Inset from the edge by its transparent border, which the background stops short of. */
+		border: 2px solid transparent;
+		border-radius: 9999px;
+		background-clip: padding-box;
+		background-color: var(--color-border-dashed);
+	}
+	::-webkit-scrollbar-thumb:hover,
+	::-webkit-scrollbar-thumb:active {
+		background-color: var(--color-muted-foreground);
+	}
+
 	html,
 	body,
 	#root {
@@ -794,38 +827,10 @@
 }
 
 /*
- * A slim rounded scrollbar thumb with no track. Firefox can only make it
- * `thin`; Chrome and Safari draw it slimmer, which they stop doing once
- * `scrollbar-width` or `scrollbar-color` is set, so those are left to Firefox.
- */
-@utility scrollbar-slim {
-	@supports not selector(::-webkit-scrollbar) {
-		scrollbar-width: thin;
-		scrollbar-color: var(--color-border-dashed) transparent;
-	}
-	&::-webkit-scrollbar {
-		width: 6px;
-		height: 6px;
-	}
-	&::-webkit-scrollbar-track,
-	&::-webkit-scrollbar-corner {
-		background: transparent;
-	}
-	&::-webkit-scrollbar-thumb {
-		/* Inset from the edge by its transparent border, which the background stops short of. */
-		border: 1px solid transparent;
-		border-radius: 9999px;
-		background-clip: padding-box;
-		background-color: var(--color-border-dashed);
-	}
-}
-
-/*
- * A `scrollbar-slim` scroller whose bar shows only while the pointer is over
- * it or focus is in it, so a long list does not carry a bar the whole time.
+ * A scroller whose bar shows only while the pointer is over it or focus is in
+ * it, so a long list does not carry a bar the whole time.
  */
 @utility scrollbar-on-hover {
-	@apply scrollbar-slim;
 	@supports not selector(::-webkit-scrollbar) {
 		&:not(:hover, :focus-within) {
 			scrollbar-color: transparent transparent;
@@ -2178,9 +2183,6 @@
 }
 @utility scrollbar-gutter-auto {
 	scrollbar-gutter: auto;
-}
-@utility scrollbar-thin {
-	scrollbar-width: thin;
 }
 @utility view-transition-tabs {
 	view-transition-name: tabs;
