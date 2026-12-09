@@ -200,7 +200,9 @@ export const States = meta.story({
 export const AddConnector = meta.story({
 	play: async ({ canvas }) => {
 		await userEvent.click(await canvas.findByRole("button", { name: "Add connector" }));
-		const dialog = await screen.findByRole("dialog", { name: `Add to ${revenue.name}` });
+		const dialog = await screen.findByRole("dialog", {
+			name: `Add a connector to ${revenue.name}`,
+		});
 		await expect(within(dialog).getByRole("button", { name: /^Jira/ })).toBeInTheDocument();
 		await expect(within(dialog).queryByRole("button", { name: /^Linear/ })).toBeNull();
 		await expect(
@@ -213,7 +215,7 @@ export const AddConnector = meta.story({
 export const AddingAnApp = meta.story({
 	play: async ({ canvas }) => {
 		await userEvent.click(await canvas.findByRole("button", { name: "Add connector" }));
-		const list = await screen.findByRole("dialog", { name: `Add to ${revenue.name}` });
+		const list = await screen.findByRole("dialog", { name: `Add a connector to ${revenue.name}` });
 		await userEvent.click(within(list).getByRole("button", { name: /^Jira/ }));
 		const step = await screen.findByRole("dialog", { name: "Jira" });
 		await expect(within(step).getByRole("button", { name: /Connect Jira/ })).toBeInTheDocument();
@@ -224,7 +226,7 @@ export const AddingAnApp = meta.story({
 export const AddingGitHub = meta.story({
 	play: async ({ canvas }) => {
 		await userEvent.click(await canvas.findByRole("button", { name: "Add connector" }));
-		const list = await screen.findByRole("dialog", { name: `Add to ${revenue.name}` });
+		const list = await screen.findByRole("dialog", { name: `Add a connector to ${revenue.name}` });
 		await expect(within(list).queryByText("Code")).toBeNull();
 		await userEvent.type(
 			within(list).getByRole("searchbox", { name: "Search connectors" }),
@@ -261,7 +263,7 @@ export const AddingByUrlWithHeader = meta.story({
 export const AddingAnHttpEndpoint = meta.story({
 	play: async ({ canvas }) => {
 		await userEvent.click(await canvas.findByRole("button", { name: "Add connector" }));
-		const list = await screen.findByRole("dialog", { name: `Add to ${revenue.name}` });
+		const list = await screen.findByRole("dialog", { name: `Add a connector to ${revenue.name}` });
 		await userEvent.click(within(list).getByRole("button", { name: /HTTP endpoint/ }));
 		const step = await screen.findByRole("dialog", { name: "HTTP endpoint" });
 		await expect(within(step).getByLabelText("Access token")).toBeInTheDocument();
@@ -272,7 +274,7 @@ export const AddingAnHttpEndpoint = meta.story({
 
 async function openConnectByUrl(canvas: ReturnType<typeof within>) {
 	await userEvent.click(await canvas.findByRole("button", { name: "Add connector" }));
-	const list = await screen.findByRole("dialog", { name: `Add to ${revenue.name}` });
+	const list = await screen.findByRole("dialog", { name: `Add a connector to ${revenue.name}` });
 	await userEvent.click(within(list).getByRole("button", { name: /Connect by URL/ }));
 	return screen.findByRole("dialog", { name: "Connect by URL" });
 }

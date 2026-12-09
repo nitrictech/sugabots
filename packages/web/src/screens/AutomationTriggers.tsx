@@ -327,17 +327,15 @@ export function TriggerDialog({
 					else if (!saving) done();
 				}}
 			>
-				<ResponsiveDialogBody>
-					<div className="flex flex-col gap-5 md:max-h-picker-tall md:overflow-y-auto">
-						{settings ?? (
-							<DraftGroups
-								owner={owner}
-								draft={draft}
-								onChange={setDraft}
-								onFilterEditingChange={setFilterEditing}
-							/>
-						)}
-					</div>
+				<ResponsiveDialogBody className="gap-5 md:max-h-picker-tall">
+					{settings ?? (
+						<DraftGroups
+							owner={owner}
+							draft={draft}
+							onChange={setDraft}
+							onFilterEditingChange={setFilterEditing}
+						/>
+					)}
 					{failure !== undefined && <Alert variant="destructive">{failureMessage(failure)}</Alert>}
 				</ResponsiveDialogBody>
 				<ResponsiveDialogFooter busy={pending} cancel={false}>

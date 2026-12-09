@@ -1403,7 +1403,7 @@ function MoveBotsDialog({
 		<ResponsiveDialogContent width="compact">
 			<ResponsiveDialogHeader title={`Turn off ${name}`} />
 			<ResponsiveDialogForm onSubmit={submit}>
-				<ResponsiveDialogBody>
+				<ResponsiveDialogBody className="md:max-h-picker-tall">
 					<ResponsiveDialogDescription>
 						{hasBots
 							? `${bots.length === 1 ? "This bot uses" : "These bots use"} ${name}${held ? `, and so do ${LIST.format(holderNames(held))}` : ""}.`
@@ -1429,7 +1429,7 @@ function MoveBotsDialog({
 								/>
 							)}
 							{hasBots && (
-								<div className="flex flex-col gap-5 md:max-h-picker-tall md:overflow-y-auto">
+								<div className="flex flex-col gap-5">
 									<ModelChoiceList
 										models={shown}
 										chosen={chosen}

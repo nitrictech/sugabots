@@ -100,7 +100,7 @@ async function showConnectors() {
 /** Opens Add connector, and the dialog it opens. */
 async function openAdd() {
 	fireEvent.click(await screen.findByRole("button", { name: "Add connector" }));
-	return screen.findByRole("dialog", { name: `Add to ${linear.name}` });
+	return screen.findByRole("dialog", { name: `Add a connector to ${linear.name}` });
 }
 
 describe("a bot's Connectors page", () => {
