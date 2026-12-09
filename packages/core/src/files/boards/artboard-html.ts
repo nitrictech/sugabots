@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { inspectionScript } from "@sugabots/contracts/artboard-inspection";
+import { acceptsPropertyValue } from "@sugabots/contracts/artboard-properties";
 import { indexArtboard, markedHtml } from "@sugabots/contracts/artboard-source";
 import { type ArtboardMode, artboardLinkRuntime } from "@sugabots/contracts/boards";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
@@ -38,12 +39,20 @@ ${artboardLinkRuntime(prototypeLinks)}
 document.addEventListener("alpine:init", () => {
 	let props = {};
 	try {
-		const block = document.querySelector('script[type="application/json"][data-artboard-props]');
+		const block = Array.from(document.querySelectorAll('script[type="application/json"][data-artboard-props]')).find(node => node.namespaceURI === 'http://www.w3.org/1999/xhtml');
 		if (block) {
 			const definitions = JSON.parse(block.textContent);
 			if (definitions && typeof definitions === "object" && !Array.isArray(definitions)) {
 				const fields = Object.entries(definitions);
 				if (fields.every(([, field]) => field && Object.hasOwn(field, "default"))) {
+					window.addEventListener("message", (event) => {
+						const values = event.data?.values;
+						if (event.source !== window.parent || event.data?.type !== "artboard:props" || !values || typeof values !== "object" || Array.isArray(values)) return;
+						const accepts = ${acceptsPropertyValue.toString()};
+						for (const [name, value] of Object.entries(values)) {
+							if (Object.hasOwn(definitions, name) && Object.hasOwn(props, name) && accepts(definitions[name], value)) Alpine.store("props")[name] = value;
+						}
+					});
 					props = Object.fromEntries(fields.map(([name, field]) => [name, field.default]));
 				}
 			}

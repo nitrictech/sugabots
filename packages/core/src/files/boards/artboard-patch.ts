@@ -1,4 +1,5 @@
 import { type ArtboardPatch, artboardPatchSchema } from "@sugabots/contracts/artboard-patch";
+import { acceptsPropertyValue } from "@sugabots/contracts/artboard-properties";
 import {
 	indexArtboard,
 	type SourceElement,
@@ -174,6 +175,28 @@ export function applyArtboardPatch(html: string, patch: ArtboardPatch) {
 	let structural: "remove" | "duplicate" | undefined;
 	for (const edit of patch.edits) {
 		switch (edit.op) {
+			case "setPropertyDefault": {
+				if (patch.edits.length !== 1) refuse("overlapping-edits");
+				if (!node.properties || !Object.hasOwn(node.properties, edit.name))
+					refuse("invalid-property");
+				const field = node.properties[edit.name];
+				if (!field || !acceptsPropertyValue(field, edit.value)) refuse("invalid-value");
+				const raw = html.slice(node.startTag.end, node.endTag?.start);
+				const token = node.propertyDefaults?.get(edit.name) ?? refuse("invalid-property");
+				if (field.default === edit.value) break;
+				const insert = JSON.stringify(edit.value).replaceAll("<", "\\u003c");
+				splices.push({
+					start: node.startTag.end + token.offset,
+					expected: raw.slice(token.offset, token.offset + token.length),
+					insert,
+				});
+				text = (
+					raw.slice(0, token.offset) +
+					insert +
+					raw.slice(token.offset + token.length)
+				).replace(/\r\n?/g, "\n");
+				break;
+			}
 			case "setText": {
 				if (!node.textEditable) refuse("protected-text");
 				if (text !== undefined) refuse("overlapping-edits");

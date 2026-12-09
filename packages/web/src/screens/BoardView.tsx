@@ -417,7 +417,7 @@ function BoardOverview({
 										{editing === artboard.id && fileId && panel ? (
 											<ArtboardInspector
 												designSystem={board.designSystem}
-												key={artboard.revision}
+												key={artboard.id}
 												edits={edits}
 												scale={scale}
 												fileId={fileId}

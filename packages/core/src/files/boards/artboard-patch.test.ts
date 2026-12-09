@@ -108,6 +108,43 @@ it("checks the resulting file size including escaped text", () => {
 	);
 });
 
+const block = (json: string) =>
+	`\uFEFF<head><script type="application/json" data-artboard-props>\r\n${json}\r\n</script></head><body><p>😀</p></body>`;
+function tweak(html: string, name: string, value: string | boolean | number) {
+	return applyArtboardPatch(html, {
+		nodeId: html.indexOf("<script"),
+		edits: [{ op: "setPropertyDefault", name, value }],
+	}).html;
+}
+it("rewrites just the declared default token in a head script", () => {
+	const source = block(
+		'{"a":{"default":"old","type":"text","label":"old"}, "b":{"type":"text","label":"b","def\\u0061ult" : "old"}}',
+	);
+	expect(tweak(source, "b", "</script>")).toBe(source.replace(' : "old"', ' : "\\u003c/script>"'));
+});
+it.each([
+	['{"a":{"type":"color","label":"a","default":"#aabbcc"}}', "a", "red"],
+	['{"a":{"type":"number","label":"a","min":1,"max":5,"step":2,"default":1}}', "a", 2],
+	['{"a":{"type":"number","label":"a","min":1,"max":5,"step":2,"default":1}}', "a", 7],
+	['{"a":{"type":"boolean","label":"a","default":true}}', "a", 1],
+	['{"a":{"type":"choice","label":"a","options":["A"],"default":"A"}}', "a", "B"],
+	['{"a":{"type":"text","label":"a","default":"a","default":"b"}}', "a", "b"],
+	["{}", "absent", false],
+	["{", "a", false],
+] as const)("refuses invalid property edits", (json, name, value) => {
+	expect(() => tweak(block(json), name, value)).toThrow();
+});
+it("accepts decimal steps measured from the minimum", () => {
+	const source = block(
+		'{"gap":{"type":"number","label":"Gap","min":0.1,"max":2,"step":0.1,"default":1}}',
+	);
+	expect(tweak(source, "gap", 0.3)).toBe(source.replace('"default":1', '"default":0.3'));
+	expect(() => tweak(source, "gap", 0.30000001)).toThrow();
+});
+it("refuses a script without declarations", () => {
+	expect(() => tweak("<body><script></script></body>", "a", true)).toThrow();
+});
+
 it.each([
 	["font-style", "italic"],
 	["text-decoration-line", "underline"],

@@ -1,5 +1,6 @@
 import { decodeHTMLStrict } from "entities";
 import { parse, type DefaultTreeAdapterTypes as Tree } from "parse5";
+import { type Declarations, readDeclarations } from "./artboard-properties.ts";
 
 export interface Span {
 	start: number;
@@ -11,6 +12,7 @@ interface SourceAttribute extends Span {
 	quote: string;
 }
 export interface ArtboardLayer {
+	properties?: Declarations;
 	id: number;
 	parent: number | null;
 	tag: string;
@@ -22,6 +24,7 @@ export interface ArtboardLayer {
 }
 
 export interface SourceElement extends ArtboardLayer {
+	propertyDefaults?: ReadonlyMap<string, { offset: number; length: number }>;
 	startTag: Span;
 	endTag?: Span;
 	outer: Span;
@@ -63,6 +66,7 @@ export function indexArtboard(html: string) {
 	const elements = new Map<number, SourceElement>();
 	const names = new Set<string>();
 	const layers: ArtboardLayer[] = [];
+	let foundProperties = false;
 	type Visit = {
 		node: Tree.ChildNode;
 		body: boolean;
@@ -112,7 +116,15 @@ export function indexArtboard(html: string) {
 				: null;
 			attributes.set(name, { ...range, value: attr.value, quote, valueSpan });
 		}
-		if (visit.body && location?.startTag) {
+		const propertyBlock =
+			!foundProperties &&
+			template === null &&
+			tag === "script" &&
+			node.namespaceURI === "http://www.w3.org/1999/xhtml" &&
+			attributes.has("data-artboard-props") &&
+			attributes.get("type")?.value === "application/json";
+		if (propertyBlock) foundProperties = true;
+		if ((visit.body || propertyBlock) && location?.startTag) {
 			const outer = span(location);
 			const startTag = span(location.startTag);
 			const id = startTag.start;
@@ -143,7 +155,12 @@ export function indexArtboard(html: string) {
 				: firstClass
 					? `.${firstClass}`
 					: ` ${text.trim().replace(/\s+/g, " ")}`;
+			const declarations =
+				propertyBlock && location.endTag
+					? readDeclarations(html.slice(startTag.end, span(location.endTag).start))
+					: undefined;
 			const layer = {
+				...(declarations && { properties: declarations.fields }),
 				id,
 				parent,
 				template,
@@ -166,6 +183,7 @@ export function indexArtboard(html: string) {
 			layers.push(layer);
 			elements.set(id, {
 				...layer,
+				...(declarations && { propertyDefaults: declarations.defaults }),
 				outer,
 				startTag,
 				afterName,
@@ -174,10 +192,10 @@ export function indexArtboard(html: string) {
 				text,
 			});
 			parent = id;
-			if ("content" in node) {
-				template = id;
-				if (attributes.has("x-if") || attributes.has("x-for")) conditionalTemplate = id;
-			}
+		}
+		if ("content" in node && location?.startTag) {
+			template = span(location.startTag).start;
+			if (attributes.has("x-if") || attributes.has("x-for")) conditionalTemplate = template;
 		}
 		const children = "content" in node ? node.content.childNodes : node.childNodes;
 		for (let i = children.length - 1; i >= 0; i--) {

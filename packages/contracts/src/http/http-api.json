@@ -312,7 +312,7 @@
 			"query": {},
 			"body": {
 				"baseRevision": "string",
-				"patch": "{ nodeId: integer; edits: [{ op: \"setText\"; text: string } | { op: \"setStyle\"; property: string; value: string | null } | { op: \"setAttribute\"; name: \"title\" | \"alt\" | \"aria-label\"; value: string } | { op: \"remove\" } | { op: \"duplicate\" }] }"
+				"patch": "{ nodeId: integer; edits: [{ op: \"setPropertyDefault\"; name: string; value: string | boolean | number } | { op: \"setText\"; text: string } | { op: \"setStyle\"; property: string; value: string | null } | { op: \"setAttribute\"; name: \"title\" | \"alt\" | \"aria-label\"; value: string } | { op: \"remove\" } | { op: \"duplicate\" }] }"
 			},
 			"errors": {
 				"ActionForbidden": 403,

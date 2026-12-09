@@ -1,4 +1,5 @@
 import { Effect, Schema } from "effect";
+import { declarationsSchema } from "./artboard-properties.ts";
 import { uuidSchema } from "./uuid.ts";
 
 /*
@@ -45,6 +46,7 @@ export const artboardRevisionSchema = Schema.String.check(Schema.isPattern(/^[0-
 export const artboardModeSchema = Schema.Literals(["view", "edit"]);
 export type ArtboardMode = typeof artboardModeSchema.Type;
 export const artboardLayerSchema = Schema.Struct({
+	properties: Schema.optionalKey(declarationsSchema),
 	id: Schema.Int,
 	parent: Schema.NullOr(Schema.Int),
 	tag: Schema.String,

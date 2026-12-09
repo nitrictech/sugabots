@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { propertyName, propertyText } from "./artboard-properties.ts";
 import { MAX_FILE_CONTENT_CHARACTERS } from "./files.ts";
 
 const text = Schema.String.check(
@@ -6,6 +7,11 @@ const text = Schema.String.check(
 	Schema.makeFilter((value: string) => value.isWellFormed()),
 );
 const edit = Schema.Union([
+	Schema.Struct({
+		op: Schema.Literal("setPropertyDefault"),
+		name: propertyName,
+		value: Schema.Union([propertyText, Schema.Boolean, Schema.Finite]),
+	}),
 	Schema.Struct({ op: Schema.Literal("setText"), text }),
 	Schema.Struct({
 		op: Schema.Literal("setStyle"),

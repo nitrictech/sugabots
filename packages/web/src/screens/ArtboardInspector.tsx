@@ -17,6 +17,7 @@ import { MoreMenu } from "@/ui/more-menu.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs.tsx";
 import { Textarea } from "@/ui/textarea.tsx";
 import { ArtboardProperties, ToolbarStyles } from "./ArtboardProperties.tsx";
+import { TweakControl } from "./ArtboardTweaks.tsx";
 import type { ArtboardEdits } from "./artboard-edits.ts";
 import { ElementGeometry, elementGeometry, geometryEdits } from "./ElementGeometry.tsx";
 import { ElementToolbar } from "./ElementToolbar.tsx";
@@ -103,6 +104,8 @@ export function ArtboardInspector({
 	designSystem,
 	...props
 }: Props & { fileId: string; designSystem?: BoardDesignSystem | undefined }) {
+	const focusTweak = useRef<{ name: string; revision: string }>(undefined);
+	const [tweaksOpen, setTweaksOpen] = useState(false);
 	const page = useArtboardPage(fileId, props.artboard.revision, "edit", designSystem);
 	const layers = useArtboardLayers(fileId, props.artboard.revision);
 	if (page.isError || layers.isError)
@@ -110,10 +113,23 @@ export function ArtboardInspector({
 			<FrameError className="size-full" subject="artboard" query={page.isError ? page : layers} />
 		);
 	if (!page.data || !layers.data) return null;
-	return <InspectionFrame {...props} page={page.data} layers={layers.data} />;
+	return (
+		<InspectionFrame
+			key={props.artboard.revision}
+			focusTweak={focusTweak}
+			tweaksOpen={tweaksOpen}
+			setTweaksOpen={setTweaksOpen}
+			{...props}
+			page={page.data}
+			layers={layers.data}
+		/>
+	);
 }
 
 function InspectionFrame({
+	focusTweak,
+	tweaksOpen,
+	setTweaksOpen,
 	edits,
 	scale,
 	artboard,
@@ -123,7 +139,13 @@ function InspectionFrame({
 	leave,
 	page,
 	layers,
-}: Props & { page: { html: string } | { url: string }; layers: readonly ArtboardLayer[] }) {
+}: Props & {
+	focusTweak: React.RefObject<{ name: string; revision: string } | undefined>;
+	tweaksOpen: boolean;
+	setTweaksOpen: (open: boolean) => void;
+	page: { html: string } | { url: string };
+	layers: readonly ArtboardLayer[];
+}) {
 	const frame = useRef<HTMLIFrameElement>(null);
 	const [session, setSession] = useState<string>();
 	const [state, setState] = useState<Extract<typeof message.Type, { type: "measurement" }>>();
@@ -183,7 +205,7 @@ function InspectionFrame({
 			if (m.type === "attached") {
 				if (current.attached) return;
 				current.attached = true;
-				focusSelection();
+				if (!focusTweak.current) focusSelection();
 				setSession(sessionId);
 				return;
 			}
@@ -202,7 +224,22 @@ function InspectionFrame({
 		}
 		window.addEventListener("message", receive);
 		return () => window.removeEventListener("message", receive);
-	}, [artboard.id, artboard.revision, rows]);
+	}, [artboard.id, artboard.revision, rows, focusTweak]);
+	useEffect(() => {
+		if (
+			!session ||
+			edits?.disabled ||
+			!focusTweak.current ||
+			focusTweak.current.revision === artboard.revision
+		)
+			return;
+		panel
+			.querySelector<HTMLInputElement>(
+				`[data-tweak="${CSS.escape(focusTweak.current.name)}"] input`,
+			)
+			?.focus();
+		focusTweak.current = undefined;
+	}, [session, edits?.disabled, panel, focusTweak, artboard.revision]);
 	const layer = rows.get(state?.selectedId ?? -1);
 	const geometry =
 		layer?.styleEditable &&
@@ -324,12 +361,14 @@ function InspectionFrame({
 		e.preventDefault();
 		e.stopPropagation();
 	}
+	const propertyBlock = layers.find((row) => row.properties);
 	const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
 	const selectedId = state?.selectedId;
 	useEffect(() => {
-		if (panelOpen && selectedId != null)
+		if (panelOpen && !tweaksOpen && selectedId != null)
 			panel.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" });
-	}, [selectedId, panelOpen, panel]);
+	}, [selectedId, panelOpen, panel, tweaksOpen]);
+	const hasTweaks = !!propertyBlock?.properties && Object.keys(propertyBlock.properties).length > 0;
 	const depths = new Map<number, number>();
 	return (
 		<fieldset
@@ -424,13 +463,30 @@ function InspectionFrame({
 			)}
 			{panelOpen &&
 				createPortal(
-					<Tabs defaultValue="properties">
+					<Tabs
+						value={tweaksOpen && hasTweaks ? "tweaks" : "properties"}
+						onValueChange={(value) => setTweaksOpen(value === "tweaks")}
+					>
 						<div className="flex items-center justify-between">
 							<TabsList aria-label="Artboard inspector">
 								<TabsTrigger value="properties">Properties</TabsTrigger>
+								{hasTweaks && <TabsTrigger value="tweaks">Tweaks</TabsTrigger>}
 							</TabsList>
 							<CloseButton label="Close the Properties panel" onClick={() => setPanelOpen(false)} />
 						</div>
+						{unsavedText !== undefined && (
+							<label htmlFor={`${draftId}-unsaved`}>
+								Your unsaved text
+								<Textarea id={`${draftId}-unsaved`} readOnly value={unsavedText} />
+							</label>
+						)}
+						{refusedText !== undefined && (
+							<label htmlFor={draftId}>
+								Previous text draft
+								<Textarea id={draftId} value={refusedText} readOnly />
+							</label>
+						)}
+						{notice && <p role="alert">{notice}</p>}
 						<TabsContent value="properties">
 							<ul className="max-h-40 overflow-y-auto border-b pb-2" aria-label="Artboard elements">
 								{layers.map((layer) => {
@@ -456,19 +512,6 @@ function InspectionFrame({
 									);
 								})}
 							</ul>
-							{unsavedText !== undefined && (
-								<label htmlFor={`${draftId}-unsaved`}>
-									Your unsaved text
-									<Textarea id={`${draftId}-unsaved`} readOnly value={unsavedText} />
-								</label>
-							)}
-							{refusedText !== undefined && (
-								<label htmlFor={draftId}>
-									Previous text draft
-									<Textarea id={draftId} value={refusedText} readOnly />
-								</label>
-							)}
-							{notice && <p role="alert">{notice}</p>}
 							{edits && layer && state?.styles && (
 								<div key={layer.id}>
 									{!state.geometrySupported && <p>Moving and resizing needs a newer browser</p>}
@@ -484,6 +527,38 @@ function InspectionFrame({
 								</div>
 							)}
 						</TabsContent>
+						{propertyBlock?.properties && hasTweaks && (
+							<TabsContent value="tweaks">
+								<fieldset
+									disabled={!session || !edits || edits.disabled}
+									className="my-2 grid gap-2"
+								>
+									{Object.entries(propertyBlock.properties).map(([name, field]) => (
+										<TweakControl
+											key={name}
+											name={name}
+											disabled={!session || !edits || edits.disabled}
+											onKeyboardSave={() => {
+												focusTweak.current = { name, revision: artboard.revision };
+											}}
+											field={field}
+											preview={(value) =>
+												frame.current?.contentWindow?.postMessage(
+													{ type: "artboard:props", values: { [name]: value } },
+													"*",
+												)
+											}
+											commit={(value) =>
+												edits?.change({
+													nodeId: propertyBlock.id,
+													edits: [{ op: "setPropertyDefault", name, value }],
+												}) ?? Promise.resolve(false)
+											}
+										/>
+									))}
+								</fieldset>
+							</TabsContent>
+						)}
 					</Tabs>,
 					panel,
 				)}

@@ -49,15 +49,6 @@
 	},
 	"overrides": [
 		{
-			"includes": [
-				"packages/web/src/ui/slider.tsx",
-				"packages/web/src/ui/toggle.tsx",
-				"packages/web/src/ui/separator.tsx"
-			],
-			"formatter": { "enabled": false },
-			"linter": { "rules": { "suspicious": { "noArrayIndexKey": "off" } } }
-		},
-		{
 			"includes": ["packages/core/src/**"],
 			"linter": {
 				"rules": {
@@ -603,6 +594,15 @@
 					}
 				}
 			}
+		},
+		{
+			"includes": [
+				"packages/web/src/ui/slider.tsx",
+				"packages/web/src/ui/toggle.tsx",
+				"packages/web/src/ui/separator.tsx"
+			],
+			"formatter": { "enabled": false },
+			"linter": { "rules": { "suspicious": { "noArrayIndexKey": "off" } } }
 		},
 		{
 			"includes": [

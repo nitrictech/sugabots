@@ -5,7 +5,7 @@ import { withLeadingTags } from "@sugabots/contracts/file-pages";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { HttpResponse, http } from "msw";
 import { useEffect, useState } from "react";
-import { expect, fn, screen, waitFor } from "storybook/test";
+import { expect, fireEvent, fn, screen, waitFor } from "storybook/test";
 import preview from "#storybook/preview";
 import { BoardView } from "./BoardView.tsx";
 import { artboardHtml, exhibitionBoard, festivalBoard } from "./board-story.test-support.ts";
@@ -350,5 +350,129 @@ export const EditTicket = meta.story({
 			"Refresh before editing again",
 		);
 		await expect(await canvas.findByLabelText("Previous text draft")).toHaveValue("My draft");
+	},
+});
+const revised = "a".repeat(64);
+function tweakTicket(revision: string) {
+	const fields = {
+		spacing: {
+			type: "number",
+			label: "Spacing",
+			default: revision === revised ? 20 : 12,
+			min: 0,
+			max: 32,
+			step: 2,
+		},
+		accent: { type: "color", label: "Accent", default: "#203c39" },
+		caption: { type: "text", label: "Caption", default: "Admit one" },
+		border: { type: "boolean", label: "Show border", default: true },
+		layout: { type: "choice", label: "Layout", default: "Compact", options: ["Compact", "Roomy"] },
+	};
+	const html = ticketSource.replace(
+		"<style>",
+		`<style>body {gap:${fields.spacing.default}px}</style><script type="application/json" data-artboard-props>${JSON.stringify(fields)}</script><style>`,
+	);
+	const index = indexArtboard(html);
+	const marked = markedHtml(html, index);
+	const preview = `<script>window.addEventListener("message", event => {
+		if (event.source !== parent || event.data?.type !== "artboard:props") return;
+		const { spacing } = event.data.values;
+		if (typeof spacing === "number") {
+			document.body.style.gap = spacing + "px";
+			parent.postMessage({ previewSpacing: parseFloat(getComputedStyle(document.body).gap) }, "*");
+		}
+	});</script>`;
+	return {
+		layers: index.layers,
+		html: withLeadingTags(marked.html, inspectionScript(marked.markerName) + preview),
+	};
+}
+
+/** Tune spacing in the inspected ticket, then undo the saved change. */
+export const TweakTicket = meta.story({
+	render: () => <EditingTicket />,
+	beforeEach({ msw }) {
+		editRequest.mockClear();
+		restoreRequest.mockClear();
+		msw.use(
+			http.get(`${revisionPath}/layers`, ({ params }) =>
+				HttpResponse.json(tweakTicket(String(params.revision)).layers),
+			),
+			http.get(`${revisionPath}/page`, ({ params }) =>
+				HttpResponse.json({ html: tweakTicket(String(params.revision)).html }),
+			),
+			http.post(`${revisionPath}/edits`, async ({ request, params }) => {
+				editRequest(await request.json());
+				revisions.dispatchEvent(new CustomEvent("revision", { detail: revised }));
+				return HttpResponse.json({
+					revision: revised,
+					undo: { artboardId: params.revision, before: first, after: revised },
+				});
+			}),
+			http.post(`${revisionPath}/revision`, async ({ request }) => {
+				restoreRequest(await request.json());
+				revisions.dispatchEvent(new CustomEvent("revision", { detail: first }));
+				return new HttpResponse(null, { status: 204 });
+			}),
+		);
+	},
+	play: async ({ canvas, canvasElement, userEvent }) => {
+		const measured = selectTicketHeading(tweakTicket(first).layers);
+		await userEvent.dblClick(canvas.getByRole("button", { name: "Mobile ticket" }));
+		await measured;
+		await expect(canvas.queryByRole("complementary", { name: "Artboard inspector" })).toBeNull();
+		await userEvent.click(await canvas.findByRole("button", { name: "Open the Properties panel" }));
+		await userEvent.click(await canvas.findByText("Tweaks"));
+		const slider = await canvas.findByRole("slider", { name: "Spacing" });
+		await waitFor(() => expect(slider).toBeEnabled());
+		const received = fn();
+		const observe = (event: MessageEvent) => {
+			if (event.data?.previewSpacing !== undefined) received(event.data.previewSpacing);
+		};
+		window.addEventListener("message", observe);
+		try {
+			slider.focus();
+			for (const value of [14, 16, 18, 20]) {
+				fireEvent.keyDown(slider, { key: "ArrowRight" });
+				await waitFor(() => expect(received).toHaveBeenCalledWith(value));
+			}
+			await expect(editRequest).not.toHaveBeenCalled();
+			fireEvent.keyUp(slider, { key: "ArrowRight" });
+			const nodeId = tweakTicket(first).layers.find((row) => row.properties)?.id;
+			await waitFor(() =>
+				expect(editRequest).toHaveBeenCalledWith({
+					baseRevision: first,
+					patch: { nodeId, edits: [{ op: "setPropertyDefault", name: "spacing", value: 20 }] },
+				}),
+			);
+			await waitFor(() =>
+				expect(canvas.getByRole("slider", { name: "Spacing" })).toHaveValue("20"),
+			);
+			await waitFor(() => expect(canvas.getByRole("slider", { name: "Spacing" })).toHaveFocus());
+			await expect(editRequest).toHaveBeenCalledTimes(1);
+			const undo = await canvas.findByRole("button", { name: "Undo" });
+			await waitFor(() => expect(undo).toBeEnabled());
+			await userEvent.click(undo);
+			await waitFor(() =>
+				expect(restoreRequest).toHaveBeenCalledWith({ from: revised, to: first }),
+			);
+			await waitFor(() =>
+				expect(canvas.getByRole("slider", { name: "Spacing" })).toHaveValue("12"),
+			);
+			await waitFor(() => expect(canvas.getByRole("slider", { name: "Spacing" })).toBeEnabled());
+			const track = canvasElement.querySelector<HTMLElement>('[data-slot="slider-track"]');
+			if (!track) throw new Error("Missing spacing slider track");
+			const bounds = track.getBoundingClientRect();
+			const pointer = { buttons: 1, clientY: bounds.top + bounds.height / 2 };
+			fireEvent.pointerDown(track, { ...pointer, clientX: bounds.left + bounds.width / 2 });
+			await waitFor(() => expect(received).toHaveBeenLastCalledWith(16));
+			fireEvent.pointerMove(track, { ...pointer, clientX: bounds.right });
+			await waitFor(() => expect(received).toHaveBeenLastCalledWith(32));
+			await expect(editRequest).toHaveBeenCalledTimes(1);
+			fireEvent.pointerUp(track, { clientX: bounds.right, clientY: pointer.clientY });
+			await waitFor(() => expect(editRequest).toHaveBeenCalledTimes(2));
+		} finally {
+			window.removeEventListener("message", observe);
+		}
 	},
 });
