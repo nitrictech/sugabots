@@ -28,6 +28,7 @@ import { useWorkspacePermissions } from "@/lib/workspace.ts";
 import { BotColorPicker, EyesGlyph, ShapeGlyph } from "@/shell/AvatarPicker.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { Alert } from "@/ui/alert.tsx";
+import { StepBackButton } from "@/ui/back-button.tsx";
 import { Button } from "@/ui/button.tsx";
 import { ChoiceCards } from "@/ui/choice-cards.tsx";
 import { Input } from "@/ui/input.tsx";
@@ -35,7 +36,6 @@ import { LetterTile } from "@/ui/letter-tile.tsx";
 import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
 import {
 	ResponsiveDialog,
-	ResponsiveDialogBack,
 	ResponsiveDialogBody,
 	ResponsiveDialogContent,
 	ResponsiveDialogFooter,
@@ -516,7 +516,7 @@ function StepHeader({ onBack, children }: { onBack?: () => void; children: React
 		// The same row as the models' title, so a step's tabs sit level with "Model".
 		<div className="shrink-0 px-5 pt-5 pb-4">
 			<div className={cn(HEADER_ROW, "gap-2")}>
-				{onBack && <ResponsiveDialogBack onClick={onBack} />}
+				{onBack && <StepBackButton onClick={onBack} />}
 				{children}
 			</div>
 		</div>

@@ -15,7 +15,7 @@ import { storyConnector } from "./connector-story.test-support.ts";
 /*
  * A project's connectors, as its Connectors page shows them: each service its bots
  * can reach, with Allow, Ask or Off for what they may do there and what needs
- * attention; and the Add connector dialog's steps. A connector opened is
+ * attention; and the Add connector page's steps. A connector opened is
  * `Views/Connector`.
  */
 
@@ -192,18 +192,16 @@ export const States = meta.story({
 		const asana = canvas.getByRole("article", { name: "Asana" });
 		await expect(within(asana).getByText(/^Sign-in expired/)).toBeInTheDocument();
 		await expect(within(asana).getByRole("button", { name: "Sign in again" })).toBeInTheDocument();
-		await expect(canvas.getByRole("button", { name: "Add connector" })).toBeInTheDocument();
+		await expect(canvas.getByRole("link", { name: "Add connector" })).toBeInTheDocument();
 	},
 });
 
 /** Adding one: the apps not yet connected, searchable, and any other server by its address. */
 export const AddConnector = meta.story({
 	play: async ({ canvas }) => {
-		await userEvent.click(await canvas.findByRole("button", { name: "Add connector" }));
-		const dialog = await screen.findByRole("dialog", {
-			name: `Add a connector to ${revenue.name}`,
-		});
-		await expect(within(dialog).getByRole("button", { name: /^Jira/ })).toBeInTheDocument();
+		await userEvent.click(await canvas.findByRole("link", { name: "Add connector" }));
+		const dialog = await screen.findByRole("region", { name: "Add a connector" });
+		await expect(await within(dialog).findByRole("button", { name: /^Jira/ })).toBeInTheDocument();
 		await expect(within(dialog).queryByRole("button", { name: /^Linear/ })).toBeNull();
 		await expect(
 			within(dialog).getByRole("button", { name: /Connect by URL/ }),
@@ -214,10 +212,10 @@ export const AddConnector = meta.story({
 /** An app chosen: what it reaches, and Connect, which signs in next. */
 export const AddingAnApp = meta.story({
 	play: async ({ canvas }) => {
-		await userEvent.click(await canvas.findByRole("button", { name: "Add connector" }));
-		const list = await screen.findByRole("dialog", { name: `Add a connector to ${revenue.name}` });
-		await userEvent.click(within(list).getByRole("button", { name: /^Jira/ }));
-		const step = await screen.findByRole("dialog", { name: "Jira" });
+		await userEvent.click(await canvas.findByRole("link", { name: "Add connector" }));
+		const list = await screen.findByRole("region", { name: "Add a connector" });
+		await userEvent.click(await within(list).findByRole("button", { name: /^Jira/ }));
+		const step = await screen.findByRole("region", { name: "Jira" });
 		await expect(within(step).getByRole("button", { name: /Connect Jira/ })).toBeInTheDocument();
 	},
 });
@@ -225,15 +223,15 @@ export const AddingAnApp = meta.story({
 /** GitHub chosen: the project gets an app of its own, made on GitHub for the organization named or the member. */
 export const AddingGitHub = meta.story({
 	play: async ({ canvas }) => {
-		await userEvent.click(await canvas.findByRole("button", { name: "Add connector" }));
-		const list = await screen.findByRole("dialog", { name: `Add a connector to ${revenue.name}` });
+		await userEvent.click(await canvas.findByRole("link", { name: "Add connector" }));
+		const list = await screen.findByRole("region", { name: "Add a connector" });
 		await expect(within(list).queryByText("Code")).toBeNull();
 		await userEvent.type(
-			within(list).getByRole("searchbox", { name: "Search connectors" }),
+			await within(list).findByRole("searchbox", { name: "Search connectors" }),
 			"pull",
 		);
 		await userEvent.click(within(list).getByRole("button", { name: /^GitHub/ }));
-		const step = await screen.findByRole("dialog", { name: "GitHub" });
+		const step = await screen.findByRole("region", { name: "GitHub" });
 		await expect(within(step).getByLabelText("Organization")).toHaveValue("");
 		await expect(within(step).getByRole("button", { name: "Make on GitHub" })).toBeEnabled();
 	},
@@ -262,10 +260,10 @@ export const AddingByUrlWithHeader = meta.story({
 /** An HTTP endpoint: its base address, and a token, a header or neither; nothing to test before adding. */
 export const AddingAnHttpEndpoint = meta.story({
 	play: async ({ canvas }) => {
-		await userEvent.click(await canvas.findByRole("button", { name: "Add connector" }));
-		const list = await screen.findByRole("dialog", { name: `Add a connector to ${revenue.name}` });
-		await userEvent.click(within(list).getByRole("button", { name: /HTTP endpoint/ }));
-		const step = await screen.findByRole("dialog", { name: "HTTP endpoint" });
+		await userEvent.click(await canvas.findByRole("link", { name: "Add connector" }));
+		const list = await screen.findByRole("region", { name: "Add a connector" });
+		await userEvent.click(await within(list).findByRole("button", { name: /HTTP endpoint/ }));
+		const step = await screen.findByRole("region", { name: "HTTP endpoint" });
 		await expect(within(step).getByLabelText("Access token")).toBeInTheDocument();
 		await expect(within(step).queryByRole("radio", { name: "Sign in" })).toBeNull();
 		await expect(within(step).queryByRole("button", { name: "Test" })).toBeNull();
@@ -273,10 +271,10 @@ export const AddingAnHttpEndpoint = meta.story({
 });
 
 async function openConnectByUrl(canvas: ReturnType<typeof within>) {
-	await userEvent.click(await canvas.findByRole("button", { name: "Add connector" }));
-	const list = await screen.findByRole("dialog", { name: `Add a connector to ${revenue.name}` });
-	await userEvent.click(within(list).getByRole("button", { name: /Connect by URL/ }));
-	return screen.findByRole("dialog", { name: "Connect by URL" });
+	await userEvent.click(await canvas.findByRole("link", { name: "Add connector" }));
+	const list = await screen.findByRole("region", { name: "Add a connector" });
+	await userEvent.click(await within(list).findByRole("button", { name: /Connect by URL/ }));
+	return screen.findByRole("region", { name: "Connect by URL" });
 }
 
 /** None yet: the group holds only Add connector. */
@@ -285,7 +283,7 @@ export const Empty = meta.story({
 		msw.use(http.get(`${API}/projects/:projectId/connectors`, () => HttpResponse.json([])));
 	},
 	play: async ({ canvas }) => {
-		await expect(await canvas.findByRole("button", { name: "Add connector" })).toBeInTheDocument();
+		await expect(await canvas.findByRole("link", { name: "Add connector" })).toBeInTheDocument();
 		await expect(canvas.queryByRole("article")).toBeNull();
 	},
 });
@@ -317,7 +315,7 @@ export const Editor = meta.story({
 	play: async ({ canvas }) => {
 		const linear = await canvas.findByRole("article", { name: "Linear" });
 		await expect(within(linear).queryByRole("radio", { name: "Allow" })).toBeNull();
-		await expect(canvas.queryByRole("button", { name: "Add connector" })).toBeNull();
+		await expect(canvas.queryByRole("link", { name: "Add connector" })).toBeNull();
 	},
 });
 

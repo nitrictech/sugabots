@@ -5,6 +5,7 @@ import { ChevronLeft } from "lucide-react";
 import { cloneElement, isValidElement, type MouseEvent, type ReactElement } from "react";
 import { pageBehind, type TrailPage } from "@/lib/history-trail.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
+import { Button } from "@/ui/button.tsx";
 
 /*
  * A phone's one Back: a round glass button at the top left of every page,
@@ -146,3 +147,13 @@ export function usePhoneBack<Link extends useRender.RenderProp>(link: Link): Lin
 
 /** How a Back link's name begins when it names the page it goes to. */
 const BACK_TO = "Back to ";
+
+/** Back to the step before, above a step of a dialog or a page that has steps. */
+export function StepBackButton({ onClick, disabled }: { onClick: () => void; disabled?: boolean }) {
+	return (
+		<Button variant="ghost" size="sm" className="self-start" onClick={onClick} disabled={disabled}>
+			<ChevronLeft data-icon="inline-start" aria-hidden />
+			Back
+		</Button>
+	);
+}

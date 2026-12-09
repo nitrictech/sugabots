@@ -214,6 +214,15 @@ export function botConnectorsLink(bot: BotRef) {
 	});
 }
 
+/** A connector being added, as a page under its bot's connectors. */
+export function botNewConnectorLink(bot: BotRef) {
+	return linkOptions({
+		from: "/$workspace",
+		to: "./bots/$bot/connectors/new",
+		params: { bot: botRouteAddress(bot) },
+	});
+}
+
 /** One of a bot's connectors, on its own page. */
 export function botConnectorLink(bot: BotRef, connector: Pick<Connector, "id">) {
 	return linkOptions({
@@ -228,6 +237,15 @@ export function projectConnectorsLink(project: ProjectRef) {
 	return linkOptions({
 		from: "/$workspace",
 		to: "./projects/$project/connectors",
+		params: { project: project.slug },
+	});
+}
+
+/** A connector being added, as a page under its project's connectors. */
+export function projectNewConnectorLink(project: ProjectRef) {
+	return linkOptions({
+		from: "/$workspace",
+		to: "./projects/$project/connectors/new",
 		params: { project: project.slug },
 	});
 }

@@ -9,10 +9,12 @@ import { projectRoute } from "./projects.tsx";
 import { decodeRouteId, validateSignInErrorSearch } from "./search.ts";
 
 const ConnectorsPage = lazyNamed(() => import("@/screens/Connectors.tsx"), "ConnectorsPage");
+const NewConnector = lazyNamed(() => import("@/screens/ConnectorsSettings.tsx"), "NewConnector");
 
 /*
  * A bot's connectors and a project's, the same pages at each one's address:
- * listed as a page beside its chats, which one connector takes the place of.
+ * listed as a page beside its chats, which one connector, or adding one,
+ * takes the place of.
  * A sign-in that did not finish comes back to the list with `?oauth_error=`.
  */
 
@@ -28,6 +30,17 @@ export const botConnectorsRoute = createRoute({
 		const owner = useBotRouteOwner();
 		if (owner && !owner.bot.permissions.talk) return <BotConnectorRestrictions bot={owner.bot} />;
 		return owner ? <ConnectorsPage owner={owner} signInError={signInError} /> : null;
+	},
+});
+
+export const botNewConnectorRoute = createRoute({
+	getParentRoute: () => botRoute,
+	path: "/connectors/new",
+	loader: () => NewConnector.preload(),
+	component: () => {
+		const owner = useBotRouteOwner();
+		if (owner && !owner.bot.permissions.talk) return <BotConnectorRestrictions bot={owner.bot} />;
+		return owner ? <NewConnector owner={owner} /> : null;
 	},
 });
 
@@ -55,6 +68,16 @@ export const projectConnectorsRoute = createRoute({
 		const signInError = useSignInErrorOnce(projectConnectorsRoute);
 		const owner = useProjectRouteOwner();
 		return owner ? <ConnectorsPage owner={owner} signInError={signInError} /> : null;
+	},
+});
+
+export const projectNewConnectorRoute = createRoute({
+	getParentRoute: () => projectRoute,
+	path: "/connectors/new",
+	loader: () => NewConnector.preload(),
+	component: () => {
+		const owner = useProjectRouteOwner();
+		return owner ? <NewConnector owner={owner} /> : null;
 	},
 });
 

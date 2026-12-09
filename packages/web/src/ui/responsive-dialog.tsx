@@ -1,6 +1,6 @@
 import { Drawer as DrawerPrimitive } from "@base-ui/react/drawer";
 import { cn } from "cn";
-import { ChevronLeft, XIcon } from "lucide-react";
+import { XIcon } from "lucide-react";
 import {
 	type ComponentProps,
 	createContext,
@@ -11,6 +11,7 @@ import {
 	useState,
 } from "react";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
+import { StepBackButton } from "@/ui/back-button.tsx";
 import { Button } from "@/ui/button.tsx";
 import {
 	Dialog,
@@ -160,20 +161,10 @@ function ResponsiveDialogHeader({
 	return (
 		// `pr-12` keeps the title clear of the dialog's close button.
 		<Header className={onDesktop ? "p-4 pr-12" : "pr-12 pb-4"}>
-			{onBack && <ResponsiveDialogBack onClick={onBack} disabled={backDisabled} />}
+			{onBack && <StepBackButton onClick={onBack} disabled={backDisabled} />}
 			<Title>{title}</Title>
 			{description && <ResponsiveDialogDescription>{description}</ResponsiveDialogDescription>}
 		</Header>
-	);
-}
-
-/** Back to the step before. */
-function ResponsiveDialogBack({ onClick, disabled }: { onClick: () => void; disabled?: boolean }) {
-	return (
-		<Button variant="ghost" size="sm" className="self-start" onClick={onClick} disabled={disabled}>
-			<ChevronLeft data-icon="inline-start" aria-hidden />
-			Back
-		</Button>
 	);
 }
 
@@ -246,7 +237,6 @@ function ResponsiveDialogClose(props: ComponentProps<typeof DialogClose>) {
 
 export {
 	ResponsiveDialog,
-	ResponsiveDialogBack,
 	ResponsiveDialogBody,
 	ResponsiveDialogContent,
 	ResponsiveDialogDescription,
