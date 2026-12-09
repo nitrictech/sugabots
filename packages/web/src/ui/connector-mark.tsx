@@ -8,7 +8,7 @@ import type { LucideIcon } from "lucide-react";
  * colours is drawn as published, on a neutral tile so the colours read. The
  * paths are the brands' published marks as Simple Icons (CC0) carries them,
  * kept here so a settings page loads nothing from anyone else. A mark a brand
- * draws in several colours goes in `colourMarks`, as published. `icon` puts
+ * draws in several colours goes in `colorMarks`, as published. `icon` puts
  * an icon on the neutral tile instead, for a step that reaches no connector,
  * such as a computer asking to reach a host.
  */
@@ -34,7 +34,7 @@ export function ConnectorMark({
 	icon?: LucideIcon;
 }) {
 	const glyph = markId ? marks[markId] : undefined;
-	const colour = markId ? colourMarks[markId] : undefined;
+	const color = markId ? colorMarks[markId] : undefined;
 	const { box, glyph: glyphSize, letters } = sizes[size];
 	if (Icon) {
 		return (
@@ -46,24 +46,24 @@ export function ConnectorMark({
 			</span>
 		);
 	}
-	if (colour) {
+	if (color) {
 		return (
 			<span
 				aria-hidden
 				className={
-					colour.hex
+					color.hex
 						? `grid shrink-0 place-items-center ${box}`
 						: `grid shrink-0 place-items-center border border-border-subtle bg-panel ${box}`
 				}
 				style={
-					colour.hex
-						? { backgroundColor: `color-mix(in oklab, ${colour.hex} 14%, var(--panel))` }
+					color.hex
+						? { backgroundColor: `color-mix(in oklab, ${color.hex} 14%, var(--panel))` }
 						: undefined
 				}
 			>
-				<svg viewBox={colour.viewBox} className={glyphSize} aria-hidden>
-					<g transform={colour.transform}>
-						{colour.paths.map((path) => (
+				<svg viewBox={color.viewBox} className={glyphSize} aria-hidden>
+					<g transform={color.transform}>
+						{color.paths.map((path) => (
 							<path
 								key={path.d.slice(0, 40)}
 								d={path.d}
@@ -135,7 +135,7 @@ const marks: Record<string, { hex: string; d: string }> = {
 };
 
 /** Marks the brand draws in several colours, or in strokes as well as fills, as published. */
-const colourMarks: Record<
+const colorMarks: Record<
 	string,
 	{
 		viewBox: string;

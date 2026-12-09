@@ -60,7 +60,7 @@ export const RUN_OUTCOME_LABELS: Record<RunOutcome, string> = {
 	nothingToReport: "Succeeded",
 	failed: "Failed",
 	running: "Running",
-	cancelled: "Cancelled",
+	cancelled: "Canceled",
 	paused: "Paused",
 	pausedAfterFailures: "Paused after failures",
 };

@@ -638,7 +638,7 @@ describe("coming back from a connector sign-in", () => {
 		);
 
 		await screen.findByText(
-			"Signing in didn't finish: The server's sign-in was refused or cancelled.",
+			"Signing in didn't finish: The server's sign-in was refused or canceled.",
 		);
 		await waitFor(() => expect(router.state.location.href).toBe(connectorsPage));
 

@@ -45,7 +45,7 @@ const meta = preview.meta({
 export const EndedEarly = meta.story({
 	play: async ({ canvas }) => {
 		await expect(
-			canvas.getByRole("article", { name: "Overnight outbound: Cancelled" }),
+			canvas.getByRole("article", { name: "Overnight outbound: Canceled" }),
 		).toHaveTextContent("The run ended early.");
 	},
 });
