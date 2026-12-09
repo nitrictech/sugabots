@@ -10,6 +10,7 @@ function artboard(index: number, name: string, place: ArtboardPlace): Artboard {
 }
 
 export const festivalBoard: Board = {
+	notes: [],
 	artboards: [
 		artboard(1, "Festival program", { x: -320, y: -60, width: 1120, height: 720 }),
 		artboard(2, "Mobile ticket", { x: 880, y: 0, width: 360, height: 680 }),
@@ -18,6 +19,7 @@ export const festivalBoard: Board = {
 };
 
 export const exhibitionBoard: Board = {
+	notes: [],
 	artboards: Array.from({ length: 64 }, (_, i) =>
 		artboard(i + 1, `Exhibition ${i + 1}`, { x: i * 2000, y: 0, width: 640, height: 900 }),
 	),

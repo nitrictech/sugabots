@@ -3,13 +3,16 @@ import { applyUpdate, Doc, encodeStateAsUpdate, type Map as SharedMap } from "yj
 import type { Artboard, Board } from "./boards.ts";
 import { MAX_LIVE_DOCUMENT_BYTES } from "./files.ts";
 import {
+	addLiveNote,
 	boardFromLive,
 	bringLiveArtboardToFront,
+	editLiveNote,
 	LIVE_BOARD_ARTBOARDS,
 	LIVE_BOARD_ORDER,
 	liveBoardChangeRefusal,
 	moveLiveArtboard,
 	removeLiveArtboard,
+	removeLiveNote,
 	renameLiveArtboard,
 	seedLiveBoard,
 	sendLiveArtboardToBack,
@@ -37,8 +40,27 @@ const front: Artboard = {
 	name: "Contact",
 	y: 80,
 };
-const board: Board = { artboards: [back, middle, front] };
+const board: Board = { notes: [], artboards: [back, middle, front] };
 
+it("accepts a member adding, moving, editing and removing a sticky note", () => {
+	const doc = seededDoc();
+	const note = {
+		id: back.id,
+		x: 0,
+		y: 0,
+		width: 220,
+		text: "Try more contrast",
+		color: "yellow",
+	} as const;
+	addLiveNote(doc, note);
+	expect(boardFromLive(doc).notes).toEqual([note]);
+	expect(liveBoardChangeRefusal(board, boardFromLive(doc))).toBeUndefined();
+	editLiveNote(doc, note.id, { x: 100, text: "Looks good" });
+	expect(boardFromLive(doc).notes).toEqual([{ ...note, x: 100, text: "Looks good" }]);
+	expect(liveBoardChangeRefusal(board, boardFromLive(doc))).toBeUndefined();
+	removeLiveNote(doc, note.id);
+	expect(boardFromLive(doc)).toEqual(board);
+});
 function seededDoc() {
 	const doc = new Doc();
 	seedLiveBoard(doc, board);
@@ -141,7 +163,7 @@ it("keeps a concurrent move and rename of the same artboard", () => {
 	moveLiveArtboard(first, middle.id, { y: 100 });
 	renameLiveArtboard(second, middle.id, "About us");
 	exchangeUpdates(first, second);
-	const expected = { artboards: [back, { ...middle, y: 100, name: "About us" }, front] };
+	const expected = { notes: [], artboards: [back, { ...middle, y: 100, name: "About us" }, front] };
 	expect(boardFromLive(first)).toEqual(expected);
 	expect(boardFromLive(second)).toEqual(expected);
 });
@@ -151,7 +173,7 @@ it("converges after concurrent reorders of the same artboard", () => {
 	bringLiveArtboardToFront(first, middle.id);
 	sendLiveArtboardToBack(second, middle.id);
 	exchangeUpdates(first, second);
-	const expected = { artboards: [middle, back, front] };
+	const expected = { notes: [], artboards: [middle, back, front] };
 	expect(boardFromLive(first)).toEqual(expected);
 	expect(boardFromLive(second)).toEqual(expected);
 });
@@ -161,7 +183,7 @@ it("keeps an artboard removed when another member concurrently moves it", () => 
 	removeLiveArtboard(first, middle.id);
 	moveLiveArtboard(second, middle.id, { x: 100 });
 	exchangeUpdates(first, second);
-	const expected = { artboards: [back, front] };
+	const expected = { notes: [], artboards: [back, front] };
 	expect(boardFromLive(first)).toEqual(expected);
 	expect(boardFromLive(second)).toEqual(expected);
 });
@@ -172,9 +194,9 @@ it("keeps a member's concurrent move while a bot replaces HTML and changes the a
 	const { first, second } = replicas();
 	moveLiveArtboard(first, middle.id, { x: 240 });
 	const revised = { ...middle, revision: "b".repeat(64) };
-	writeBoardToLive(second, { artboards: [revised, added, back] });
+	writeBoardToLive(second, { notes: [], artboards: [revised, added, back] });
 	exchangeUpdates(first, second);
-	const expected = { artboards: [{ ...revised, x: 240 }, added, back] };
+	const expected = { notes: [], artboards: [{ ...revised, x: 240 }, added, back] };
 	expect(boardFromLive(first)).toEqual(expected);
 	expect(boardFromLive(second)).toEqual(expected);
 });
@@ -188,5 +210,5 @@ it.each([
 	},
 	{ reason: "invalid-board", artboards: [back, middle, { ...front, width: 0 }] },
 ])("refuses a member change with $reason", ({ artboards, reason }) => {
-	expect(liveBoardChangeRefusal(board, { artboards })).toBe(reason);
+	expect(liveBoardChangeRefusal(board, { notes: [], artboards })).toBe(reason);
 });

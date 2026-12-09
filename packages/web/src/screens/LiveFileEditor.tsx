@@ -91,7 +91,12 @@ export function LiveFileJoin({
 }) {
 	const { add } = useToastActions();
 	const { title } = file;
-	const joined = useJoinedDocument(file, memberId, ({ blob, extension }) => {
+	const joined = useJoinedDocument(file, memberId, (draft) => {
+		if (!draft) {
+			add({ title: "Your board change wasn’t kept." });
+			return;
+		}
+		const { blob, extension } = draft;
 		add({
 			title: "Your latest edits couldn’t be saved",
 			description: `“${title}” would be too large. Download your unsaved draft before closing this tab.`,

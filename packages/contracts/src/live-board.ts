@@ -6,24 +6,47 @@ import {
 	artboardSchema,
 	type Board,
 	boardSchema,
+	MAX_STICKY_NOTES,
+	type StickyNote,
+	stickyNoteSchema,
 } from "./boards.ts";
+import { MAX_FILE_CONTENT_CHARACTERS } from "./files.ts";
 
-export const LIVE_BOARD_SCHEMA = 1;
+export const LIVE_BOARD_SCHEMA = 2;
 export const BOARD_CHANGE_REFUSED = "board-change-refused";
 
 export const LIVE_BOARD_ARTBOARDS = "artboards";
 /** Artboard ids, back to front. */
 export const LIVE_BOARD_ORDER = "order";
 
+const LIVE_BOARD_NOTES = "notes";
+export function addLiveNote(doc: Doc, { id, ...fields }: StickyNote) {
+	doc.getMap(LIVE_BOARD_NOTES).set(id, new SharedMap(Object.entries(fields)));
+}
+export function editLiveNote(doc: Doc, id: string, change: Partial<Omit<StickyNote, "id">>) {
+	const fields = doc.getMap<SharedMap<string | number>>(LIVE_BOARD_NOTES).get(id);
+	if (!fields) return;
+	doc.transact(() => {
+		for (const [key, value] of Object.entries(change)) {
+			if (fields.get(key) !== value) fields.set(key, value);
+		}
+	});
+}
+export function removeLiveNote(doc: Doc, id: string) {
+	doc.getMap(LIVE_BOARD_NOTES).delete(id);
+}
+
 /** Seeds an empty live board from a file version. */
 export function seedLiveBoard(doc: Doc, board: Board): void {
 	doc.transact(() => {
 		const artboards = doc.getMap(LIVE_BOARD_ARTBOARDS);
 		const order = doc.getArray<string>(LIVE_BOARD_ORDER);
-		if (artboards.size || order.length) throw new Error("The live board is already populated");
+		if (artboards.size || order.length || doc.getMap(LIVE_BOARD_NOTES).size)
+			throw new Error("The live board is already populated");
 		for (const { id, name, x, y, width, height, revision } of board.artboards) {
 			artboards.set(id, new SharedMap(Object.entries({ name, x, y, width, height, revision })));
 		}
+		for (const note of board.notes) addLiveNote(doc, note);
 		order.push(board.artboards.map(({ id }) => id));
 	});
 }
@@ -34,6 +57,17 @@ export function writeBoardToLive(doc: Doc, board: Board): void {
 		const artboards = doc.getMap<SharedMap<string | number>>(LIVE_BOARD_ARTBOARDS);
 		const wanted = board.artboards.map(({ id }) => id);
 		const previous = boardFromLive(doc).artboards;
+		const notes = doc.getMap<SharedMap<unknown>>(LIVE_BOARD_NOTES);
+		const wantedNotes = new Set(board.notes.map((note) => note.id));
+		for (const id of notes.keys()) if (!wantedNotes.has(id)) removeLiveNote(doc, id);
+		for (const { id, ...fields } of board.notes) {
+			const current = notes.get(id);
+			if (!current) addLiveNote(doc, { id, ...fields });
+			else {
+				if (!fields.artboardId && current.has("artboardId")) current.delete("artboardId");
+				editLiveNote(doc, id, fields);
+			}
+		}
 		for (const id of artboards.keys()) if (!wanted.includes(id)) removeLiveArtboard(doc, id);
 		for (const { id, ...fields } of board.artboards) {
 			const current = artboards.get(id);
@@ -66,9 +100,12 @@ export function boardFromLive(doc: Doc): Board {
 	const artboards = doc.getMap(LIVE_BOARD_ARTBOARDS);
 	const sharedOrder = doc.getArray<string>(LIVE_BOARD_ORDER);
 	const order = sharedOrder.toArray();
+	const notes = doc.getMap(LIVE_BOARD_NOTES);
 	// Root types are implicit on the wire. Reject sequence entries in a map and map keys in an array.
 	if (
-		doc.share.size !== 2 ||
+		notes._length ||
+		notes.size > MAX_STICKY_NOTES ||
+		doc.share.size !== 3 ||
 		artboards._length ||
 		sharedOrder._map.size ||
 		order.some((id) => typeof id !== "string")
@@ -77,7 +114,14 @@ export function boardFromLive(doc: Doc): Board {
 	// Concurrent reorders can leave duplicates, and a removal can leave a stale id.
 	const orderedIds = new Set(order.filter((id) => artboards.has(id)));
 	const ids = [...orderedIds, ...unlistedArtboardIds(artboards, orderedIds)];
-	return { artboards: ids.map((id) => readArtboard(id, artboards.get(id))) };
+	const stickyNotes = [...notes.keys()].sort().map((id) => {
+		if (!canonicalId(id)) throw new Error("Invalid sticky note id");
+		const fields = notes.get(id);
+		if (!(fields instanceof SharedMap) || fields._length || fields.has("id"))
+			throw new Error("Invalid live sticky note map");
+		return readNote({ ...Object.fromEntries(fields.entries()), id });
+	});
+	return { notes: stickyNotes, artboards: ids.map((id) => readArtboard(id, artboards.get(id))) };
 }
 
 /** Changes only the supplied coordinates and sizes. */
@@ -126,6 +170,8 @@ export function sendLiveArtboardToBack(doc: Doc, id: string): void {
 	});
 }
 
+const canonicalId = Schema.is(Schema.String.check(Schema.isUUID(), Schema.isLowercased()));
+const readNote = Schema.decodeUnknownSync(stickyNoteSchema, { onExcessProperty: "error" });
 const isBoard = Schema.is(boardSchema);
 const isArtboard = Schema.is(artboardSchema);
 
@@ -135,6 +181,9 @@ export function liveBoardChangeRefusal(
 	after: Board,
 ): "invalid-board" | "artboard-added" | "artboard-revision-changed" | undefined {
 	if (!isBoard(after)) return "invalid-board";
+	const length = JSON.stringify(after).length;
+	if (length > MAX_FILE_CONTENT_CHARACTERS && length >= JSON.stringify(before).length)
+		return "invalid-board";
 	const revisions = new Map(before.artboards.map(({ id, revision }) => [id, revision]));
 	for (const { id, revision } of after.artboards) {
 		const previous = revisions.get(id);
@@ -145,7 +194,7 @@ export function liveBoardChangeRefusal(
 }
 
 function readArtboard(id: string, fields: unknown): Artboard {
-	if (!(fields instanceof SharedMap) || fields.size !== 6 || fields._length)
+	if (!canonicalId(id) || !(fields instanceof SharedMap) || fields.size !== 6 || fields._length)
 		throw new Error(`Invalid live artboard map for ${id}`);
 	const artboard = {
 		id,

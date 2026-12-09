@@ -2,11 +2,15 @@ import {
 	type Artboard,
 	artboardNameSchema,
 	MAX_ARTBOARD_NAME_CHARACTERS,
+	STICKY_NOTE_COLORS,
 } from "@sugabots/contracts/boards";
 import {
+	addLiveNote,
 	boardFromLive,
 	bringLiveArtboardToFront,
+	editLiveNote,
 	removeLiveArtboard,
+	removeLiveNote,
 	renameLiveArtboard,
 	sendLiveArtboardToBack,
 } from "@sugabots/contracts/live-board";
@@ -18,7 +22,9 @@ import type { Doc } from "yjs";
 import { DeleteDialog } from "@/ui/delete-dialog.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { Input } from "@/ui/input.tsx";
+import { NativeSelect, NativeSelectOption } from "@/ui/native-select.tsx";
 import { useArtboardGesture } from "./artboard-gesture.tsx";
+import { NOTE_MIN_HEIGHT } from "./BoardStickyNote.tsx";
 import { type BoardPoint, BoardView } from "./BoardView.tsx";
 import { Others, useAwarenessOthers } from "./live-editor.tsx";
 
@@ -40,7 +46,13 @@ export function LiveBoard(props: Props) {
 function JoinedBoard({ fileId, doc, awareness, renderArtboard, mayChange }: Props) {
 	const [board, setBoard] = useState(() => boardFromLive(doc));
 	useEffect(() => {
-		const read = () => setBoard(boardFromLive(doc));
+		const read = () => {
+			try {
+				setBoard(boardFromLive(doc));
+			} catch {
+				// Keep the last valid board while concurrent changes settle.
+			}
+		};
 		doc.on("afterTransaction", read);
 		read();
 		return () => doc.off("afterTransaction", read);
@@ -86,16 +98,25 @@ function JoinedBoard({ fileId, doc, awareness, renderArtboard, mayChange }: Prop
 	const gesture = useArtboardGesture(doc);
 	const [renaming, setRenaming] = useState<string>();
 	const [deleting, setDeleting] = useState<string[]>([]);
+	const [noteId, setNoteId] = useState<string>();
+	const [deletingNote, setDeletingNote] = useState<string>();
+	const note = board.notes.find((note) => note.id === noteId);
+	function selectNote(id: string) {
+		setNoteId(id);
+		setSelected([]);
+	}
 	const single = selected.length === 1 ? selected[0] : undefined;
 	const preview = gesture.preview;
 	const displayed = preview
 		? {
+				...board,
 				artboards: board.artboards.map((a) =>
 					a.id === preview.id ? { ...a, ...preview.change } : a,
 				),
 			}
 		: board;
 	function select(id: string, add: boolean) {
+		setNoteId(undefined);
 		setSelected((ids) => (add ? [...new Set([...ids, id])] : [id]));
 	}
 	return (
@@ -105,8 +126,37 @@ function JoinedBoard({ fileId, doc, awareness, renderArtboard, mayChange }: Prop
 			renderArtboard={renderArtboard}
 			onEscape={() => {
 				gesture.cancel();
+				setNoteId(undefined);
 				setSelected([]);
 			}}
+			onAddNote={
+				mayChange
+					? (center) => {
+							const id = crypto.randomUUID();
+							const width = 220;
+							addLiveNote(doc, {
+								id,
+								width,
+								x: Math.round(center.x - width / 2),
+								y: Math.round(center.y - NOTE_MIN_HEIGHT / 2),
+								text: "",
+								color: "yellow",
+								...(single && { artboardId: single }),
+							});
+							selectNote(id);
+						}
+					: undefined
+			}
+			noteControls={
+				mayChange
+					? (note) => ({
+							selected: note.id === noteId,
+							select: () => selectNote(note.id),
+							change: (fields) => editLiveNote(doc, note.id, fields),
+							remove: () => setDeletingNote(note.id),
+						})
+					: undefined
+			}
 			onCursor={point}
 			toolbar={
 				<>
@@ -127,30 +177,54 @@ function JoinedBoard({ fileId, doc, awareness, renderArtboard, mayChange }: Prop
 							>
 								<SendToBack />
 							</IconButton>
+							{note && (
+								<NativeSelect
+									aria-label="Sticky note color"
+									size="sm"
+									value={note.color}
+									onChange={(e) => {
+										const color = STICKY_NOTE_COLORS.find((value) => value === e.target.value);
+										if (color) editLiveNote(doc, note.id, { color });
+									}}
+								>
+									{STICKY_NOTE_COLORS.map((color) => (
+										<NativeSelectOption key={color} value={color}>
+											{color}
+										</NativeSelectOption>
+									))}
+								</NativeSelect>
+							)}
 							<IconButton label="Rename" disabled={!single} onClick={() => setRenaming(single)}>
 								<Pencil />
 							</IconButton>
 							<IconButton
 								label="Delete"
-								disabled={!selected.length}
-								onClick={() => setDeleting(selected)}
+								disabled={!selected.length && !note}
+								onClick={() => (note ? setDeletingNote(note.id) : setDeleting(selected))}
 							>
 								<Trash2 />
 							</IconButton>
 							<DeleteDialog
-								open={deleting.length > 0}
+								open={deleting.length > 0 || !!deletingNote}
 								onOpenChange={(open) => {
-									if (!open) setDeleting([]);
+									if (!open) {
+										setDeleting([]);
+										setDeletingNote(undefined);
+									}
 								}}
 								title={
-									deleting.length === 1
-										? "Delete artboard?"
-										: `Delete ${deleting.length} artboards?`
+									deletingNote
+										? "Delete sticky note?"
+										: deleting.length === 1
+											? "Delete artboard?"
+											: `Delete ${deleting.length} artboards?`
 								}
 								description="This removes the selection from the board for everyone."
 								pending={false}
 								onDelete={() => {
+									setDeletingNote(undefined);
 									doc.transact(() => {
+										if (deletingNote) removeLiveNote(doc, deletingNote);
 										for (const id of deleting) removeLiveArtboard(doc, id);
 									});
 									setDeleting([]);

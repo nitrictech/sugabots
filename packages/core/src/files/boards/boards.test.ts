@@ -252,7 +252,7 @@ describe.skipIf(!process.env.DATABASE_URL)("board versions", () => {
 		const [home] = artboards;
 		if (!home) throw new Error("Missing artboard");
 		const document = new Doc();
-		seedLiveBoard(document, { artboards });
+		seedLiveBoard(document, { artboards, notes: [] });
 		moveLiveArtboard(document, home.id, { x: 160 });
 		await onDatabase((db) =>
 			db
@@ -417,6 +417,26 @@ describe.skipIf(!process.env.DATABASE_URL)("board versions", () => {
 		expect(await call("boards.read", { fileId, artboardId: first.id })).toMatchObject({
 			html: "one one three",
 		});
+	});
+	it("versions sticky note additions, edits and removals", async () => {
+		const note = {
+			id: crypto.randomUUID(),
+			x: 20,
+			y: 40,
+			width: 220,
+			text: "Try green",
+			color: "yellow",
+		} as const;
+		await call("boards.arrange", { fileId, baseVersion: 1, addNotes: [note] });
+		expect(await current()).toMatchObject({ version: 2, notes: [note] });
+		await call("boards.arrange", {
+			fileId,
+			baseVersion: 2,
+			editNotes: [{ id: note.id, color: "green" }],
+		});
+		expect(await current()).toMatchObject({ version: 3, notes: [{ ...note, color: "green" }] });
+		await call("boards.arrange", { fileId, baseVersion: 3, removeNotes: [note.id] });
+		expect(await current()).toMatchObject({ version: 4, notes: [] });
 	});
 	it("arranges the remaining artboards in one version", async () => {
 		for (const name of ["First", "Second", "Third"]) await add(name, name);

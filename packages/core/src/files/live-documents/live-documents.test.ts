@@ -10,7 +10,7 @@ import {
 	MAX_FILE_IMAGES_BYTES,
 	MAX_LIVE_DOCUMENT_BYTES,
 } from "@sugabots/contracts";
-import { boardFromText, textOfBoard } from "@sugabots/contracts/boards";
+import { boardFromText, EMPTY_BOARD, textOfBoard } from "@sugabots/contracts/boards";
 import { DECK_SCHEMA, deckFromHtml, htmlOfDeck } from "@sugabots/contracts/deck-html";
 import { boardFromLive, LIVE_BOARD_SCHEMA, moveLiveArtboard } from "@sugabots/contracts/live-board";
 import {
@@ -381,7 +381,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			Files.seedWrittenFile(by, {
 				kind: "board",
 				title: "Designs",
-				content: textOfBoard({ artboards: [] }),
+				content: textOfBoard(EMPTY_BOARD),
 			}),
 		);
 		const write = await (
@@ -433,7 +433,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			height: 300,
 			revision: "a".repeat(64),
 		};
-		const original = textOfBoard({ artboards: [artboard] });
+		const original = textOfBoard({ notes: [], artboards: [artboard] });
 		const { id } = await runOnPostgres(
 			Files.seedWrittenFile(by, { kind: "board", title: "Designs", content: original }),
 		);
@@ -474,6 +474,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			await until(() => boardFromLive(kim.document).artboards[0]?.name === "About");
 			expect((await filesAs(editorId).getVersion(id, 1)).content).toBe(original);
 			expect(boardFromText((await filesAs(editorId).getVersion(id, 2)).content)).toEqual({
+				notes: [],
 				artboards: [{ ...artboard, x: 70, name: "About" }],
 			});
 		} finally {

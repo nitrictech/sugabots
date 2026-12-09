@@ -271,7 +271,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a file's live document over its WebS
 				height: 300,
 				revision: "a".repeat(64),
 			};
-			const board = { artboards: [artboard] };
+			const board = { notes: [], artboards: [artboard] };
 			const { id } = await runOnPostgres(
 				Files.seedWrittenFile(
 					{ botId: world.planner.id, chatId: world.chat },
@@ -299,6 +299,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a file's live document over its WebS
 						break;
 					case "added artboard":
 						writeBoardToLive(kim.document, {
+							notes: [],
 							artboards: [
 								{ ...artboard, x: 90, y: 40 },
 								{ ...artboard, id: crypto.randomUUID() },
@@ -330,6 +331,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a file's live document over its WebS
 					),
 				);
 				expect(boardFromLive(admin.document)).toEqual({
+					notes: [],
 					artboards: [{ ...artboard, x: 90, y: 40 }],
 				});
 			} finally {
@@ -339,6 +341,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a file's live document over its WebS
 			const reopened = await joinAs(world.kim, id, "Kim", builtFor);
 			try {
 				expect(boardFromLive(reopened.document)).toEqual({
+					notes: [],
 					artboards: [{ ...artboard, x: 90, y: 40 }],
 				});
 			} finally {

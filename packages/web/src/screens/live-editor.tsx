@@ -157,10 +157,11 @@ const unsavedDocuments = new Map<string, Uint8Array>();
 export function useJoinedDocument<Kind extends LiveFileKind>(
 	{ id, kind }: LiveFile<Kind>,
 	memberId: string,
-	onSizeLimitReached: (draft: { blob: Blob; extension: string }) => void,
+	/** Gets the member's unsaved draft when a rich-text file would pass the size limit, and none when a board change broke the board's rules. */
+	onChangeRefused: (draft: { blob: Blob; extension: string } | undefined) => void,
 ): JoinedDocument<Kind> | undefined {
 	const [joined, setJoined] = useState<JoinedDocument<Kind>>();
-	const reportSizeLimit = useEffectEvent(onSizeLimitReached);
+	const reportRefusal = useEffectEvent(onChangeRefused);
 	useEffect(() => {
 		const file = { id, kind };
 		const draftKey = JSON.stringify([memberId, id, kind]);
@@ -190,7 +191,7 @@ export function useJoinedDocument<Kind extends LiveFileKind>(
 					!(kind === "board" && payload === BOARD_CHANGE_REFUSED)
 				)
 					return;
-				if (kind !== "board") reportSizeLimit(unsavedFileDraft(provider.document, kind));
+				reportRefusal(kind === "board" ? undefined : unsavedFileDraft(provider.document, kind));
 				provider.detach();
 				provider.disconnect();
 				if (kind !== "board" && accessAtSync === "read-write") {

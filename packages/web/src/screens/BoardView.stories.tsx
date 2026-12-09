@@ -85,7 +85,10 @@ function selectTicketHeading(layers = index.layers) {
 
 /** Inspecting a ticket inside its frame, with view-only access. */
 export const InspectTicket = meta.story({
-	args: { board: { artboards: [ticket] }, fileId: "0199a3a0-0000-7000-8000-000000000011" },
+	args: {
+		board: { notes: [], artboards: [ticket] },
+		fileId: "0199a3a0-0000-7000-8000-000000000011",
+	},
 	decorators: [
 		(Story) => (
 			<QueryClientProvider client={new QueryClient()}>

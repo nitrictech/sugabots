@@ -8,6 +8,7 @@ import {
 	DEFAULT_ARTBOARD_SIZE,
 	EMPTY_BOARD,
 	MAX_ARTBOARDS,
+	MAX_STICKY_NOTES,
 	placeBesideArtboards,
 	textOfBoard,
 } from "@sugabots/contracts/boards";
@@ -246,6 +247,7 @@ export const make = Effect.gen(function* () {
 					const artboard = yield* artboardIn(board, artboardId);
 					return {
 						...artboard,
+						notes: board.notes.filter((note) => note.artboardId === artboardId),
 						html: yield* readArtboardHtml(blobs, reach.file.value, artboard.revision),
 					};
 				}),
@@ -291,13 +293,24 @@ const artboardAt = (board: Board, id: string, revision: string, currentVersion: 
 function withArtboard(board: Board, artboard: Artboard): Board {
 	const replacing = board.artboards.some(({ id }) => id === artboard.id);
 	return {
+		...board,
 		artboards: replacing
 			? board.artboards.map((current) => (current.id === artboard.id ? artboard : current))
 			: [...board.artboards, artboard],
 	};
 }
 
-const arranged = (board: Board, { changes = [], remove = [], order }: InputOf<"boards.arrange">) =>
+const arranged = (
+	board: Board,
+	{
+		changes = [],
+		remove = [],
+		order,
+		addNotes = [],
+		editNotes = [],
+		removeNotes = [],
+	}: InputOf<"boards.arrange">,
+) =>
 	Effect.gen(function* () {
 		const remaining = new Map(board.artboards.map((artboard) => [artboard.id, artboard]));
 		const touched = [...remove, ...changes.map(({ artboardId }) => artboardId)];
@@ -309,7 +322,31 @@ const arranged = (board: Board, { changes = [], remove = [], order }: InputOf<"b
 			if (!previous) return yield* noSuchArtboard();
 			remaining.set(artboardId, { ...previous, ...fields });
 		}
-		if (!order) return { artboards: [...remaining.values()] };
+		const byId = new Map(board.notes.map((note) => [note.id, note]));
+		const touchedNotes = [
+			...removeNotes,
+			...editNotes.map((n) => n.id),
+			...addNotes.map((n) => n.id),
+		];
+		if (new Set(touchedNotes).size !== touchedNotes.length)
+			return yield* new BoardChangeRefused({
+				reason: "Change or remove each sticky note only once.",
+			});
+		for (const id of removeNotes) if (!byId.delete(id)) return yield* missingNote();
+		for (const note of editNotes) {
+			const current = byId.get(note.id);
+			if (!current) return yield* missingNote();
+			byId.set(note.id, { ...current, ...note });
+		}
+		for (const note of addNotes) {
+			if (byId.has(note.id))
+				return yield* new BoardChangeRefused({ reason: "The sticky note id is already in use." });
+			byId.set(note.id, note);
+		}
+		if (byId.size > MAX_STICKY_NOTES)
+			return yield* new BoardChangeRefused({ reason: "The board is full of sticky notes." });
+		const notes = [...byId.values()];
+		if (!order) return { notes, artboards: [...remaining.values()] };
 		const artboards: Artboard[] = [];
 		for (const id of order) {
 			const artboard = remaining.get(id);
@@ -318,8 +355,10 @@ const arranged = (board: Board, { changes = [], remove = [], order }: InputOf<"b
 			remaining.delete(id);
 		}
 		if (remaining.size) return yield* invalidOrder();
-		return { artboards };
+		return { notes, artboards };
 	});
+
+const missingNote = () => new BoardChangeRefused({ reason: "The board has no such sticky note." });
 
 const invalidOrder = () =>
 	new BoardChangeRefused({ reason: "Name each remaining artboard once in the order." });

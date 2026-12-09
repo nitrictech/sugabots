@@ -602,6 +602,7 @@ const UNCHECKED_WORDS: readonly UncheckedWords[] = [
 			"design file",
 			"whiteboard",
 			"moodboard",
+			"post-it",
 		],
 	},
 	{
@@ -716,6 +717,7 @@ const UNCHECKED_WORDS: readonly UncheckedWords[] = [
 			"frame",
 			"slide",
 			"canvas",
+			"annotation",
 		],
 	},
 	{

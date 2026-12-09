@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { uuidSchema } from "./uuid.ts";
 
 /*
@@ -69,7 +69,32 @@ export type Artboard = typeof artboardSchema.Type;
 /** An artboard's place and size on its board, in a board's pixels. */
 export type ArtboardPlace = Pick<Artboard, "x" | "y" | "width" | "height">;
 
+export const MAX_STICKY_NOTES = 500;
+export const MAX_STICKY_NOTE_CHARACTERS = 2000;
+export const STICKY_NOTE_COLORS = ["yellow", "pink", "blue", "green"] as const;
+export const STICKY_NOTE_WIDTH = { min: 100, max: 800 } as const;
+export const stickyNoteSchema = Schema.Struct({
+	id: uuidSchema,
+	x: Schema.Int,
+	y: Schema.Int,
+	width: Schema.Int.check(
+		Schema.isBetween({ minimum: STICKY_NOTE_WIDTH.min, maximum: STICKY_NOTE_WIDTH.max }),
+	),
+	text: Schema.String.check(Schema.isMaxLength(MAX_STICKY_NOTE_CHARACTERS)),
+	color: Schema.Literals(STICKY_NOTE_COLORS),
+	artboardId: Schema.optionalKey(uuidSchema),
+});
+export type StickyNote = typeof stickyNoteSchema.Type;
+
 export const boardSchema = Schema.Struct({
+	notes: Schema.Array(stickyNoteSchema)
+		.check(
+			Schema.isMaxLength(MAX_STICKY_NOTES),
+			Schema.makeFilter((notes) => new Set(notes.map((note) => note.id)).size === notes.length, {
+				message: "Each sticky note needs an id of its own",
+			}),
+		)
+		.pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
 	/** Back to front: each is drawn over those before it. */
 	artboards: Schema.Array(artboardSchema).check(
 		Schema.isMaxLength(MAX_ARTBOARDS),
@@ -128,7 +153,7 @@ export const boardFromText = Schema.decodeUnknownSync(boardTextSchema);
 export const textOfBoard = Schema.encodeSync(boardTextSchema);
 
 /** A board with no artboards yet, as a new board's first version holds. */
-export const EMPTY_BOARD: Board = { artboards: [] };
+export const EMPTY_BOARD: Board = { artboards: [], notes: [] };
 
 /**
  * Where an artboard of `size` goes when whoever adds it gives no place: at

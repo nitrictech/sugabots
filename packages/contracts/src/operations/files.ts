@@ -1,7 +1,7 @@
 import { Schema, Stream } from "effect";
 import { artboardPatchSchema } from "../artboard-patch.ts";
 import { MAX_ATTACHMENTS_PER_MESSAGE } from "../attachments.ts";
-import { artboardSchema, MAX_ARTBOARDS } from "../boards.ts";
+import { artboardSchema, MAX_ARTBOARDS, MAX_STICKY_NOTES, stickyNoteSchema } from "../boards.ts";
 import { ChatFileNotFound } from "../errors/chat-reads.ts";
 import {
 	BotHasNoModel,
@@ -303,10 +303,29 @@ export const filesContracts = {
 		errors: [...boardWrite.errors, FileTooLarge],
 		botLoop: { ...inTurn, tool: "board_arrange", personalBotAsks: true },
 		description:
-			"Change artboard names, places and sizes, remove artboards, and set the remaining order back to front.",
+			"Change artboard names, places and sizes, remove artboards, set their order back to front, and add, edit or remove sticky notes. Read notes as feedback from members, and leave a note to explain choices when useful.",
 		input: Schema.Struct({
 			fileId,
 			baseVersion,
+			addNotes: Schema.optionalKey(
+				Schema.Array(stickyNoteSchema).check(Schema.isMaxLength(MAX_STICKY_NOTES)),
+			),
+			editNotes: Schema.optionalKey(
+				Schema.Array(
+					Schema.Struct({
+						x: Schema.optionalKey(stickyNoteSchema.fields.x),
+						y: Schema.optionalKey(stickyNoteSchema.fields.y),
+						width: Schema.optionalKey(stickyNoteSchema.fields.width),
+						text: Schema.optionalKey(stickyNoteSchema.fields.text),
+						color: Schema.optionalKey(stickyNoteSchema.fields.color),
+						artboardId: stickyNoteSchema.fields.artboardId,
+						id: uuidSchema,
+					}),
+				).check(Schema.isMaxLength(MAX_STICKY_NOTES)),
+			),
+			removeNotes: Schema.optionalKey(
+				Schema.Array(uuidSchema).check(Schema.isMaxLength(MAX_STICKY_NOTES)),
+			),
 			changes: Schema.optionalKey(
 				Schema.Array(Schema.Struct({ artboardId, ...artboardChanges })).check(
 					Schema.isMaxLength(MAX_ARTBOARDS),
@@ -319,7 +338,11 @@ export const filesContracts = {
 	"boards.read": OperationContract.make("boards.read", {
 		description: "Read one artboard and its HTML at the current or a given file version.",
 		input: Schema.Struct({ fileId, artboardId, version: Schema.optionalKey(baseVersion) }),
-		output: Schema.Struct({ ...artboardSchema.fields, html: Schema.String }),
+		output: Schema.Struct({
+			...artboardSchema.fields,
+			notes: Schema.Array(stickyNoteSchema),
+			html: Schema.String,
+		}),
 		changes: false,
 		http: modelOnly,
 		botLoop: { ...inTurn, tool: "artboard_read", personalBotAsks: false },

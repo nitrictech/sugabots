@@ -33,6 +33,7 @@ describe("placeBesideArtboards", () => {
 
 	it("puts a new artboard to the right of every artboard, covering none", () => {
 		const board = {
+			notes: [],
 			artboards: [
 				artboard({ x: 0, y: 0, width: 1440 }),
 				artboard({ id: "0190a3a5-0000-7000-8000-000000000002", x: 200, y: -300, width: 2000 }),
@@ -48,18 +49,21 @@ describe("placeBesideArtboards", () => {
 });
 
 describe("boardFromText", () => {
+	it("reads boards written before sticky notes", () => {
+		expect(boardFromText('{"artboards":[]}')).toEqual(EMPTY_BOARD);
+	});
 	it("reads back the board it was given as text", () => {
-		const board = { artboards: [artboard({})] };
+		const board = { notes: [], artboards: [artboard({})] };
 		expect(boardFromText(textOfBoard(board))).toEqual(board);
 	});
 
 	it("refuses two artboards with one id", () => {
-		const text = JSON.stringify({ artboards: [artboard({}), artboard({ x: 2000 })] });
+		const text = JSON.stringify({ notes: [], artboards: [artboard({}), artboard({ x: 2000 })] });
 		expect(() => boardFromText(text)).toThrow("Each artboard needs an id of its own");
 	});
 
 	it("refuses an artboard too small to see", () => {
-		const text = JSON.stringify({ artboards: [artboard({ width: 10 })] });
+		const text = JSON.stringify({ notes: [], artboards: [artboard({ width: 10 })] });
 		expect(() => boardFromText(text)).toThrow();
 	});
 });

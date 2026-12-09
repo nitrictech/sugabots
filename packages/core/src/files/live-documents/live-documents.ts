@@ -726,6 +726,7 @@ export const make = Effect.gen(function* () {
 						if (artboard.revision !== from)
 							return yield* new FileStale({ currentVersion: row.currentVersion });
 						const changed = {
+							...board,
 							artboards: board.artboards.map((current) =>
 								current.id === artboardId ? { ...current, revision: to } : current,
 							),

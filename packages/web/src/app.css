@@ -215,6 +215,8 @@
 @theme {
 	/* Artboards are drawn on white paper in every theme. */
 	--color-artboard: #fff;
+	/* Sticky notes keep their light fills in every theme. */
+	--color-sticky-note-ink: oklch(21.6% 0.006 56.043);
 }
 
 @theme inline {

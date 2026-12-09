@@ -115,6 +115,10 @@ export class BoardChangeRefused
 			"There is no room beside the artboards. Give the new artboard an x position.",
 			"Name each remaining artboard once in the order.",
 			"Change or remove each artboard only once.",
+			"Change or remove each sticky note only once.",
+			"The sticky note id is already in use.",
+			"The board is full of sticky notes.",
+			"The board has no such sticky note.",
 		]),
 	})
 	implements DomainError

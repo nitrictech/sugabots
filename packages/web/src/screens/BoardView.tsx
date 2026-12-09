@@ -1,4 +1,10 @@
-import type { Artboard, ArtboardPlace, Board } from "@sugabots/contracts/boards";
+import {
+	type Artboard,
+	type ArtboardPlace,
+	type Board,
+	MAX_STICKY_NOTES,
+	type StickyNote,
+} from "@sugabots/contracts/boards";
 import { Maximize, Minus, Play, Plus } from "lucide-react";
 import { memo, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import {
@@ -7,10 +13,12 @@ import {
 	TransformWrapper,
 	Virtualize,
 } from "react-zoom-pan-pinch";
+import { Button } from "@/ui/button.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { ResizeHandle } from "@/ui/resize-handle.tsx";
 import { ArtboardInspector } from "./ArtboardInspector.tsx";
 import { BoardPlayback } from "./BoardPlayback.tsx";
+import { BoardStickyNote, NOTE_MIN_HEIGHT, type NoteControls } from "./BoardStickyNote.tsx";
 
 const MIN_INSPECTOR_WIDTH_PX = 224;
 const MIN_SCALE = 0.02;
@@ -18,7 +26,7 @@ const MAX_SCALE = 4;
 // Room in viewport pixels for the name above the topmost artboard.
 const FIT_MARGIN = 32;
 
-function boundsOf(artboards: readonly Artboard[]): ArtboardPlace {
+function boundsOf(artboards: readonly ArtboardPlace[]): ArtboardPlace {
 	const x = Math.min(...artboards.map((a) => a.x));
 	const y = Math.min(...artboards.map((a) => a.y));
 	return {
@@ -29,12 +37,12 @@ function boundsOf(artboards: readonly Artboard[]): ArtboardPlace {
 	};
 }
 
-function fit(view: ReactZoomPanPinchRef, place: ArtboardPlace) {
+function fit(view: ReactZoomPanPinchRef, place: ArtboardPlace, maxScale = MAX_SCALE) {
 	const viewport = view.instance.wrapperComponent;
 	if (!viewport) return MIN_SCALE;
 	const { clientWidth, clientHeight } = viewport;
 	const scale = Math.min(
-		MAX_SCALE,
+		maxScale,
 		Math.max(1, clientWidth - 2 * FIT_MARGIN) / place.width,
 		Math.max(1, clientHeight - 2 * FIT_MARGIN) / place.height,
 	);
@@ -70,6 +78,8 @@ interface ArtboardActions {
 interface Props {
 	fileId?: string;
 	toolbar?: ReactNode;
+	onAddNote?: (center: BoardPoint) => void;
+	noteControls?: (note: StickyNote) => NoteControls;
 	overlay?: ReactNode;
 	renderControls?: (artboard: Artboard, point: PointOnBoard, actions: ArtboardActions) => ReactNode;
 	onCursor?: (point: BoardPoint | null) => void;
@@ -127,6 +137,8 @@ function BoardOverview({
 	board,
 	renderArtboard,
 	toolbar,
+	onAddNote,
+	noteControls,
 	overlay,
 	renderControls,
 	onCursor,
@@ -142,15 +154,25 @@ function BoardOverview({
 	const inspecting = fileId && board.artboards.some((a) => a.id === editing);
 	const [scale, setScale] = useState(0);
 	const first = board.artboards[0];
-	if (!first && !renderControls)
+	if (!first && !board.notes.length && !renderControls)
 		return (
 			<div className="grid h-full place-items-center text-sm text-muted-foreground">
 				No artboards yet.
 			</div>
 		);
 	function fitBoard(view: ReactZoomPanPinchRef) {
-		if (!board.artboards.length) return;
-		const scaleToFit = fit(view, boundsOf(board.artboards));
+		const places = [
+			...board.artboards,
+			...board.notes.map((note) => ({
+				...note,
+				height:
+					view.instance.contentComponent?.querySelector<HTMLElement>(
+						`[data-sticky-note="${note.id}"]`,
+					)?.offsetHeight ?? NOTE_MIN_HEIGHT,
+			})),
+		];
+		if (!places.length) return;
+		const scaleToFit = fit(view, boundsOf(places));
 		setScale(scaleToFit);
 		setMinScale(Math.min(MIN_SCALE, scaleToFit));
 	}
@@ -162,7 +184,7 @@ function BoardOverview({
 			limitToBounds={false}
 			wheel={{ wheelDisabled: true }}
 			trackPadPanning={{ disabled: false }}
-			panning={{ excluded: ["button", "input"] }}
+			panning={{ excluded: ["button", "input", "textarea", "select"] }}
 			doubleClick={{ disabled: true }}
 			onInit={fitBoard}
 			onTransform={(view, state) => {
@@ -200,6 +222,25 @@ function BoardOverview({
 					}}
 				>
 					<div className="flex flex-wrap items-center justify-end gap-1 border-b border-border bg-background px-2 py-1">
+						{onAddNote && (
+							<Button
+								size="sm"
+								variant="ghost"
+								disabled={board.notes.length >= MAX_STICKY_NOTES}
+								onClick={() => {
+									const rect = view.instance.wrapperComponent?.getBoundingClientRect();
+									if (rect)
+										onAddNote(
+											pointOnBoard(view, {
+												clientX: rect.left + rect.width / 2,
+												clientY: rect.top + rect.height / 2,
+											}),
+										);
+								}}
+							>
+								Add note
+							</Button>
+						)}
 						{toolbar}
 						{onPlay && first && (
 							<IconButton
@@ -235,7 +276,7 @@ function BoardOverview({
 					</div>
 					<div className="flex min-h-0 min-w-0 flex-1">
 						<div className="relative min-w-0 flex-1">
-							{!board.artboards.length && (
+							{!board.artboards.length && !board.notes.length && (
 								<p className="pointer-events-none absolute inset-0 grid place-items-center text-center text-muted-foreground">
 									No artboards yet.
 								</p>
@@ -270,7 +311,12 @@ function BoardOverview({
 										if (!event.currentTarget.contains(event.target as Node)) return;
 										if (event.target instanceof Element && !event.target.closest("[data-artboard]"))
 											setEditing(undefined);
-										if (!(event.target instanceof Element && event.target.closest("button,input")))
+										if (
+											!(
+												event.target instanceof Element &&
+												event.target.closest("button,input,textarea,select")
+											)
+										)
 											event.currentTarget.focus({ preventScroll: true });
 									},
 								}}
@@ -352,6 +398,18 @@ function BoardOverview({
 											</Virtualize>
 										)}
 									</div>
+								))}
+								{board.notes.map((note) => (
+									<BoardStickyNote
+										key={note.id}
+										note={note}
+										point={(pointer) => pointOnBoard(view, pointer)}
+										zoomToRead={() => {
+											if (view.instance.state.scale < 1)
+												fit(view, { ...note, height: NOTE_MIN_HEIGHT }, 1);
+										}}
+										controls={noteControls?.(note)}
+									/>
 								))}
 								{overlay}
 							</TransformComponent>

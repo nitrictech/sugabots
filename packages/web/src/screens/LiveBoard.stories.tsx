@@ -28,7 +28,24 @@ function BoardStory({
 	const [session, setSession] = useState<{ doc: Doc; awareness: Awareness }>();
 	useEffect(() => {
 		const doc = new Doc();
-		seedLiveBoard(doc, board);
+		seedLiveBoard(
+			doc,
+			mayChange
+				? board
+				: {
+						...board,
+						notes: [
+							{
+								id: "0199a3a0-0000-7000-8000-000000000012",
+								x: 720,
+								y: 30,
+								width: 220,
+								text: "Try a larger date",
+								color: "pink",
+							},
+						],
+					},
+		);
 		const awareness = new Awareness(doc);
 		awareness.states.set(doc.clientID + 1, {
 			[LIVE_DOCUMENT_PARTICIPANT]: { name: "Ari", color: "#2563eb" },
@@ -38,7 +55,7 @@ function BoardStory({
 		setSession({ doc, awareness });
 		onReady(doc);
 		return () => doc.destroy();
-	}, [board, onReady]);
+	}, [board, mayChange, onReady]);
 	return (
 		<QueryClientProvider client={queries}>
 			<div className="h-dvh">
@@ -74,6 +91,8 @@ export const ReadOnly = meta.story({
 			await canvas.findByRole("img", { name: "Ari selected Festival program" }),
 		).toBeVisible();
 		await expect(canvas.getByText("Ari")).toBeVisible();
+		await expect(canvas.getByText("Try a larger date")).toBeVisible();
+		await expect(canvas.queryByRole("button", { name: "Add note" })).toBeNull();
 		const ticket = canvas.getByRole("button", { name: "Mobile ticket" });
 		await userEvent.click(ticket);
 		await expect(ticket).toHaveAttribute("aria-pressed", "true");
@@ -133,7 +152,7 @@ export const Arrange = meta.story({
 	},
 });
 
-const prototypeBoard = { artboards: festivalBoard.artboards.slice(0, 2) };
+const prototypeBoard = { artboards: festivalBoard.artboards.slice(0, 2), notes: [] };
 const prototypeFileId = "0199a3a0-0000-7000-8000-123456789000";
 
 /** A member can follow a link from the festival program to the mobile ticket. */
@@ -205,5 +224,47 @@ export const Prototype = meta.story({
 		await userEvent.click(canvas.getByRole("button", { name: "Mobile ticket" }));
 		await userEvent.click(canvas.getByRole("button", { name: "Play Mobile ticket" }));
 		await expect(canvas.getByRole("heading", { name: "Mobile ticket" })).toBeVisible();
+	},
+});
+
+/** Leave feedback, arrange it on the board, then remove it for everyone. */
+export const StickyNotes = meta.story({
+	args: { mayChange: true },
+	play: async ({ args, canvas, userEvent }) => {
+		const add = await canvas.findByRole("button", { name: "Add note" });
+		const doc = mocked(args.onReady).mock.lastCall?.[0];
+		if (!doc) throw new Error("Board has not mounted");
+		const read = () => boardFromLive(doc).notes[0];
+		await userEvent.click(add);
+		const blank = canvas.getByRole("button", { name: "Sticky note" });
+		await userEvent.dblClick(blank);
+		await userEvent.type(
+			canvas.getByRole("textbox", { name: "Sticky note text" }),
+			"Try a darker heading{Escape}",
+		);
+		await expect(read()?.text).toBe("Try a darker heading");
+		const note = canvas.getByRole("button", { name: "Try a darker heading" });
+		const { x, y } = note.getBoundingClientRect();
+		const previous = read();
+		if (!previous) throw new Error("Missing sticky note");
+		await userEvent.pointer([
+			{ keys: "[MouseLeft>]", target: note, coords: { x: x + 5, y: y + 5 } },
+			{ target: note, coords: { x: x + 25, y: y + 15 } },
+			{ keys: "[/MouseLeft]", target: note, coords: { x: x + 25, y: y + 15 } },
+		]);
+		await expect(read()?.x).toBeGreaterThan(previous.x);
+		await userEvent.selectOptions(
+			canvas.getByRole("combobox", { name: "Sticky note color" }),
+			"green",
+		);
+		await expect(read()?.color).toBe("green");
+		canvas.getByRole("button", { name: "Resize sticky note" }).focus();
+		await userEvent.keyboard("{ArrowRight}");
+		await expect(read()?.width).toBe(previous.width + 1);
+		note.focus();
+		await userEvent.keyboard("{Delete}");
+		const dialog = await screen.findByRole("dialog", { name: "Delete sticky note?" });
+		await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+		await expect(boardFromLive(doc).notes).toEqual([]);
 	},
 });
