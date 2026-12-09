@@ -39,6 +39,8 @@ const StoredMember = Schema.Struct({
 	/** The member removed this machine from their linked computers, so the app doesn't link it until they ask. */
 	linkRemoved: Schema.optional(Schema.Boolean),
 	mcpServers: Schema.Array(StoredLocalMcpServer),
+	/** The folders the member trusts the app's own tools to work in, by real path. */
+	trustedFolders: Schema.optional(Schema.Array(Schema.String)),
 });
 type StoredMember = typeof StoredMember.Type;
 
@@ -51,8 +53,8 @@ const decodeSignIn = Schema.decodeUnknownOption(Schema.fromJsonString(McpSignIn)
 /**
  * What the app keeps about this machine as each member's linked computer, in
  * its settings folder rather than on any Sugabots server: its machine key,
- * whether the member removed it, and the local MCP servers they added, with
- * their sign-ins encrypted.
+ * whether the member removed it, the local MCP servers they added, with
+ * their sign-ins encrypted, and the folders they trust the app's tools with.
  */
 export class LinkedComputerSettings {
 	#stored: StoredFile;
@@ -99,6 +101,15 @@ export class LinkedComputerSettings {
 			this.#stored = { ...this.#stored, [key]: { ...this.#member(key), mcpServers } };
 			await writeFile(filePath(), JSON.stringify(this.#stored));
 		});
+	}
+
+	trustedFolders(key: MemberKey): readonly string[] {
+		return this.#stored[key]?.trustedFolders ?? [];
+	}
+
+	setTrustedFolders(key: MemberKey, trustedFolders: readonly string[]): Promise<void> {
+		this.#stored = { ...this.#stored, [key]: { ...this.#member(key), trustedFolders } };
+		return this.#write();
 	}
 
 	/** Deletes everything kept for the member, so signing in as them again links this machine afresh. */

@@ -9,6 +9,7 @@ import {
 } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { McpError, type Tool } from "@modelcontextprotocol/sdk/types.js";
 import { app } from "electron";
+import { FOLDER_TOOLS_HANDLE } from "./folder-tools.ts";
 import type {
 	LinkedComputerSettings,
 	LocalMcpServerRecord,
@@ -139,7 +140,10 @@ export class LocalMcpServers {
 		// Checked again, since another add of the same address may have finished meanwhile.
 		if (this.#added(url)) return { ok: false, message: "That MCP server is already added." };
 		const entry: Entry = {
-			handle: uniqueHandle(name, new Set(this.#entries.map(({ handle }) => handle))),
+			handle: uniqueHandle(
+				name,
+				new Set([FOLDER_TOOLS_HANDLE, ...this.#entries.map(({ handle }) => handle)]),
+			),
 			url,
 			signIn: undefined,
 			status: "checking",

@@ -310,6 +310,27 @@ function openThisComputer() {
 		const key = computers.signedInMember(saved, value);
 		if (key) await computers.linkAgain(() => saved, key);
 	});
+	ipc.handle(thisComputerIpc.addTrustedFolder, async (_event, value: unknown): Promise<void> => {
+		const key = computers.signedInMember(saved, value);
+		const window = thisComputerWindow;
+		if (!key || !window) return;
+		const picked = await dialog.showOpenDialog(window, {
+			title: "Trust a folder",
+			buttonLabel: "Trust",
+			properties: ["openDirectory", "createDirectory"],
+		});
+		const [folder] = picked.filePaths;
+		// Checked again: the member may have been signed out while the picker was open.
+		if (picked.canceled || !folder || computers.signedInMember(saved, value) !== key) return;
+		await computers.addTrustedFolder(key, folder);
+	});
+	ipc.handle(
+		thisComputerIpc.removeTrustedFolder,
+		async (_event, value: unknown, folder: unknown): Promise<void> => {
+			const key = computers.signedInMember(saved, value);
+			if (key && typeof folder === "string") await computers.removeTrustedFolder(key, folder);
+		},
+	);
 	thisComputerWindow.on("closed", () => {
 		thisComputerWindow = undefined;
 	});

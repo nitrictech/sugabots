@@ -206,3 +206,15 @@ h2 {
 	display: flex;
 	gap: 8px;
 }
+
+h3 {
+	margin: 8px 0 0;
+	font-size: 14px;
+	font-weight: 600;
+}
+
+.trusted-folders {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}

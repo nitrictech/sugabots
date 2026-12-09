@@ -1,0 +1,297 @@
+import { type ChildProcess, spawn } from "node:child_process";
+import { accessSync, constants, realpathSync } from "node:fs";
+import { homedir, tmpdir, userInfo } from "node:os";
+import { delimiter, dirname, isAbsolute, join, relative, sep } from "node:path";
+
+/** The most of each of a command's stdout and stderr kept; the rest is counted and dropped. */
+export const MAX_OUTPUT_BYTES = 256 * 1024;
+
+/**
+ * How the app keeps a command to the trusted folders on this operating
+ * system: bubblewrap on Linux, a Seatbelt profile on macOS, nothing on Windows,
+ * and no commands at all on a Linux without bubblewrap.
+ */
+export type Confinement =
+	| { readonly kind: "bubblewrap"; readonly bwrap: string }
+	| { readonly kind: "seatbelt" }
+	| { readonly kind: "unconfined" }
+	| { readonly kind: "unavailable"; readonly reason: string };
+
+/** How a command ended. */
+export type CommandEnding =
+	| { readonly kind: "exited"; readonly exitCode: number | null; readonly signal: string | null }
+	| { readonly kind: "timedOut" }
+	| { readonly kind: "cancelled" }
+	| { readonly kind: "failedToStart"; readonly reason: string };
+
+/** At most {@link MAX_OUTPUT_BYTES} of one of a command's outputs, and how much there was in all. */
+export interface CapturedOutput {
+	readonly text: string;
+	readonly totalBytes: number;
+}
+
+export interface CommandResult {
+	readonly ending: CommandEnding;
+	readonly stdout: CapturedOutput;
+	readonly stderr: CapturedOutput;
+}
+
+const MISSING_BUBBLEWRAP =
+	"Commands are off on this computer until bubblewrap is installed. Install the bubblewrap package, which provides `bwrap`, then try again.";
+
+/** Where an app started from a desktop menu may find programs its PATH leaves out. */
+const FALLBACK_PROGRAM_FOLDERS = ["/usr/bin", "/bin", "/run/current-system/sw/bin"];
+
+/** The system, read-only inside bubblewrap: what any program needs to run, on NixOS and on other distributions. */
+const SYSTEM_PATHS = [
+	"/nix",
+	"/usr",
+	"/bin",
+	"/sbin",
+	"/lib",
+	"/lib32",
+	"/lib64",
+	"/etc",
+	"/opt",
+	"/sys",
+	"/run/current-system",
+	"/run/wrappers",
+	// Where /etc/resolv.conf points on systemd-resolved systems.
+	"/run/systemd/resolve",
+];
+
+/** Read-only inside bubblewrap, under the otherwise hidden home directory: who the member is to git. */
+const HOME_READ_ONLY = [".gitconfig", ".config/git"];
+
+/** The writable folders outside the trusted ones that the Seatbelt profile allows, for temporary files and terminals. */
+const MACOS_WRITABLE_SUBPATHS = ["/private/tmp", "/private/var/folders", "/dev/fd"];
+/** macOS's program that runs another confined by a Seatbelt profile. */
+const SEATBELT_PROGRAM = "/usr/bin/sandbox-exec";
+const MACOS_WRITABLE_FILES = ["/dev/null", "/dev/zero", "/dev/dtracehelper", "/dev/tty"];
+
+/** How this machine confines commands now; asked each time, so installing bubblewrap takes effect without a restart. */
+export function currentConfinement(): Confinement {
+	if (process.platform === "darwin") return { kind: "seatbelt" };
+	if (process.platform === "win32") return { kind: "unconfined" };
+	if (process.platform !== "linux") {
+		return { kind: "unavailable", reason: `Commands aren't supported on ${process.platform}.` };
+	}
+	const bwrap = findProgram("bwrap");
+	return bwrap
+		? { kind: "bubblewrap", bwrap }
+		: { kind: "unavailable", reason: MISSING_BUBBLEWRAP };
+}
+
+/**
+ * Runs `command` through the member's shell in `folder`, confined to
+ * `trustedFolders` as {@link currentConfinement} says, until it exits, runs
+ * past `timeoutMs` or `signal` aborts. A command that doesn't exit is killed
+ * with everything it started.
+ */
+export async function runConfinedCommand(options: {
+	readonly command: string;
+	readonly folder: string;
+	readonly trustedFolders: readonly string[];
+	readonly timeoutMs: number;
+	readonly signal: AbortSignal;
+}): Promise<CommandResult | { readonly refused: string }> {
+	const confinement = currentConfinement();
+	if (confinement.kind === "unavailable") return { refused: confinement.reason };
+	const { file, args } = confinedProgram(confinement, options);
+	const child = spawn(file, args, {
+		cwd: options.folder,
+		// Its own process group, so the whole tree can be killed at once.
+		detached: process.platform !== "win32",
+		stdio: ["ignore", "pipe", "pipe"],
+		windowsVerbatimArguments: process.platform === "win32",
+		windowsHide: true,
+	});
+	const stdout = capture(child.stdout);
+	const stderr = capture(child.stderr);
+	return new Promise((resolve) => {
+		let ending: CommandEnding | undefined;
+		const end = (cause: CommandEnding) => {
+			ending ??= cause;
+			killTree(child);
+		};
+		const timer = setTimeout(() => end({ kind: "timedOut" }), options.timeoutMs);
+		const cancel = () => end({ kind: "cancelled" });
+		options.signal.addEventListener("abort", cancel, { once: true });
+		if (options.signal.aborted) cancel();
+		// Once the shell exits, whatever it left running in the background goes too, so its output ends.
+		child.on("exit", (exitCode, signal) => end({ kind: "exited", exitCode, signal }));
+		const finish = () => {
+			clearTimeout(timer);
+			options.signal.removeEventListener("abort", cancel);
+			resolve({
+				ending: ending ?? { kind: "exited", exitCode: null, signal: null },
+				stdout: stdout(),
+				stderr: stderr(),
+			});
+		};
+		child.on("close", finish);
+		// A shell that couldn't be started never closes.
+		child.on("error", (error) => {
+			ending ??= { kind: "failedToStart", reason: error.message };
+			finish();
+		});
+	});
+}
+
+/** The program and arguments that run `command` in the member's shell under `confinement`. */
+function confinedProgram(
+	confinement: Exclude<Confinement, { kind: "unavailable" }>,
+	{
+		command,
+		folder,
+		trustedFolders,
+	}: { command: string; folder: string; trustedFolders: readonly string[] },
+): { file: string; args: string[] } {
+	if (confinement.kind === "unconfined") {
+		const shell = process.env.ComSpec ?? "cmd.exe";
+		return { file: shell, args: ["/d", "/s", "/c", `"${command}"`] };
+	}
+	const shell = memberShell();
+	if (confinement.kind === "seatbelt") {
+		// A login shell, since an app opened from the Finder starts with a PATH that leaves out Homebrew and the like.
+		return {
+			file: SEATBELT_PROGRAM,
+			args: [...seatbeltArgs(trustedFolders), shell, "-lc", command],
+		};
+	}
+	// Not a login shell: the home directory it would read its profile from is hidden, and the app's PATH is the member's.
+	return {
+		file: confinement.bwrap,
+		args: [...bubblewrapArgs(trustedFolders, folder, shell), shell, "-c", command],
+	};
+}
+
+/**
+ * Bubblewrap's arguments: the system read-only, the trusted folders
+ * read-write, an empty home directory apart from git's settings and the
+ * folders on PATH under it, a private /tmp, and processes, IPC and a session
+ * of its own, so a command can't type into the terminal that started the app.
+ * The network is shared.
+ */
+function bubblewrapArgs(
+	trustedFolders: readonly string[],
+	folder: string,
+	shell: string,
+): string[] {
+	const home = homedir();
+	const homeReadOnly = [
+		...HOME_READ_ONLY.map((path) => join(home, path)),
+		...pathFoldersUnder(home),
+		...installRoot(shell),
+	];
+	return [
+		"--die-with-parent",
+		"--new-session",
+		"--unshare-pid",
+		"--unshare-ipc",
+		"--unshare-uts",
+		"--unshare-cgroup-try",
+		"--proc",
+		"/proc",
+		"--dev",
+		"/dev",
+		"--tmpfs",
+		"/tmp",
+		...SYSTEM_PATHS.flatMap((path) => ["--ro-bind-try", path, path]),
+		"--tmpfs",
+		home,
+		...homeReadOnly.flatMap((path) => ["--ro-bind-try", path, path]),
+		...trustedFolders.flatMap((path) => ["--bind", path, path]),
+		"--chdir",
+		folder,
+		"--",
+	];
+}
+
+/** The Seatbelt program's arguments: everything may be read, and only the trusted folders, temporary folders and terminals written. */
+function seatbeltArgs(trustedFolders: readonly string[]): string[] {
+	const writable = [...MACOS_WRITABLE_SUBPATHS, realTemporaryFolder(), ...trustedFolders];
+	// Paths go in as parameters, so none needs quoting inside the profile.
+	const parameters = writable.flatMap((path, index) => ["-D", `WRITABLE_${index}=${path}`]);
+	const subpaths = writable.map((_path, index) => `(subpath (param "WRITABLE_${index}"))`);
+	const files = MACOS_WRITABLE_FILES.map((path) => `(literal "${path}")`);
+	const profile = [
+		"(version 1)",
+		"(allow default)",
+		"(deny file-write*)",
+		`(allow file-write* ${[...subpaths, ...files, '(regex #"^/dev/ttys[0-9]+$")'].join(" ")})`,
+	].join("\n");
+	return ["-p", profile, ...parameters];
+}
+
+function memberShell(): string {
+	return process.env.SHELL || userInfo().shell || "/bin/sh";
+}
+
+/** The folders on PATH under `home`, such as `~/.local/bin` or `~/.nix-profile/bin`. */
+function pathFoldersUnder(home: string): string[] {
+	return (process.env.PATH ?? "").split(delimiter).filter((folder) => {
+		const fromHome = relative(home, folder);
+		const outside = fromHome === ".." || fromHome.startsWith(`..${sep}`) || isAbsolute(fromHome);
+		return folder !== "" && fromHome !== "" && !outside;
+	});
+}
+
+/** The folder a program installed outside the system lives in, two levels up from where its links lead. */
+function installRoot(program: string): string[] {
+	try {
+		return [dirname(dirname(realpathSync(program)))];
+	} catch {
+		return [];
+	}
+}
+
+function realTemporaryFolder(): string {
+	try {
+		return realpathSync(tmpdir());
+	} catch {
+		return tmpdir();
+	}
+}
+
+function findProgram(name: string): string | undefined {
+	const folders = [...(process.env.PATH ?? "").split(delimiter), ...FALLBACK_PROGRAM_FOLDERS];
+	for (const folder of folders) {
+		if (!folder) continue;
+		const candidate = join(folder, name);
+		try {
+			accessSync(candidate, constants.X_OK);
+			return candidate;
+		} catch {}
+	}
+	return undefined;
+}
+
+/** Keeps the first {@link MAX_OUTPUT_BYTES} of `stream` and counts the rest, reading it all so the program never blocks on a full pipe. */
+function capture(stream: NodeJS.ReadableStream): () => CapturedOutput {
+	const kept: Buffer[] = [];
+	let keptBytes = 0;
+	let totalBytes = 0;
+	stream.on("data", (chunk: Buffer) => {
+		totalBytes += chunk.byteLength;
+		if (keptBytes >= MAX_OUTPUT_BYTES) return;
+		const piece = chunk.subarray(0, MAX_OUTPUT_BYTES - keptBytes);
+		kept.push(piece);
+		keptBytes += piece.byteLength;
+	});
+	return () => ({ text: Buffer.concat(kept).toString("utf8"), totalBytes });
+}
+
+function killTree(child: ChildProcess): void {
+	if (child.pid === undefined) return;
+	if (process.platform === "win32") {
+		spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true });
+		return;
+	}
+	try {
+		// The negative pid names the process group the command was started in.
+		process.kill(-child.pid, "SIGKILL");
+	} catch {
+		// Already gone.
+	}
+}

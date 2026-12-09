@@ -11,11 +11,21 @@ export interface ThisComputerBridge {
 	removeMcpServer(memberKey: string, handle: string): Promise<void>;
 	/** Links this machine again for a member who removed it from their linked computers, or whose server refused it. */
 	linkAgain(memberKey: string): Promise<void>;
+	/** Asks the member for a folder to trust, with the system's folder picker. */
+	addTrustedFolder(memberKey: string): Promise<void>;
+	removeTrustedFolder(memberKey: string, folder: string): Promise<void>;
 }
 
 export interface ThisComputerState {
 	/** Each signed-in saved server, with what it links. */
 	readonly accounts: readonly SignedInAccount[];
+	/** How commands in trusted folders are confined on this machine, and whether that needs the member's attention. */
+	readonly commands: CommandsSummary;
+}
+
+export interface CommandsSummary {
+	readonly text: string;
+	readonly warning: boolean;
 }
 
 export interface SignedInAccount {
@@ -26,6 +36,8 @@ export interface SignedInAccount {
 	readonly label: string;
 	readonly link: LinkState;
 	readonly mcpServers: readonly LocalMcpServerSummary[];
+	/** The folders the member trusts the app's own tools to work in, by real path. */
+	readonly trustedFolders: readonly string[];
 }
 
 /**
@@ -42,4 +54,6 @@ export const thisComputerIpc = {
 	signInToMcpServer: "this-computer:sign-in-to-mcp-server",
 	removeMcpServer: "this-computer:remove-mcp-server",
 	linkAgain: "this-computer:link-again",
+	addTrustedFolder: "this-computer:add-trusted-folder",
+	removeTrustedFolder: "this-computer:remove-trusted-folder",
 } as const;

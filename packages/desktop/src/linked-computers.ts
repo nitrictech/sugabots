@@ -1,5 +1,7 @@
+import { realpath } from "node:fs/promises";
 import { app } from "electron";
 import { savedServerSession } from "./app-window.ts";
+import { currentConfinement } from "./confined-commands.ts";
 import { LinkedComputerLink } from "./linked-computer-link.ts";
 import { LinkedComputerSettings, type MemberKey, memberKey } from "./linked-computer-settings.ts";
 import { LocalMcpServers } from "./local-mcp-servers.ts";
@@ -11,7 +13,12 @@ import {
 	serverById,
 	serverLabel,
 } from "./saved-servers.ts";
-import type { LinkState, SignedInAccount, ThisComputerState } from "./this-computer/bridge.ts";
+import type {
+	CommandsSummary,
+	LinkState,
+	SignedInAccount,
+	ThisComputerState,
+} from "./this-computer/bridge.ts";
 
 /** What the linked computers leave to the rest of the app. */
 export interface LinkedComputersEvents {
@@ -143,7 +150,26 @@ export class LinkedComputers {
 			const member = signedInMember(server);
 			return member ? [this.#account(saved, server, member.key)] : [];
 		});
-		return { accounts: await Promise.all(accounts) };
+		return { accounts: await Promise.all(accounts), commands: commandsSummary() };
+	}
+
+	/** Trusts `folder`, by its real path, for the member's tools; a folder already trusted is left as it is. */
+	async addTrustedFolder(key: MemberKey, folder: string): Promise<void> {
+		const real = await realpath(folder);
+		const trusted = this.#settings.trustedFolders(key);
+		if (trusted.includes(real)) return;
+		await this.#settings.setTrustedFolders(key, [...trusted, real]);
+		this.#events.changed();
+	}
+
+	async removeTrustedFolder(key: MemberKey, folder: string): Promise<void> {
+		const trusted = this.#settings.trustedFolders(key);
+		if (!trusted.includes(folder)) return;
+		await this.#settings.setTrustedFolders(
+			key,
+			trusted.filter((each) => each !== folder),
+		);
+		this.#events.changed();
 	}
 
 	async #account(
@@ -157,6 +183,7 @@ export class LinkedComputers {
 			label: serverLabel(saved, server),
 			link: this.#linkStatus(key),
 			mcpServers: (await this.localServers(key)).list(),
+			trustedFolders: this.#settings.trustedFolders(key),
 		};
 	}
 
@@ -174,7 +201,12 @@ export class LinkedComputers {
 			memberId: member.memberId,
 			machineKey: this.#settings.machineKey(member.key),
 			serve: async (request) =>
-				serveMcpGateway(await this.localServers(member.key), request, app.getVersion()),
+				serveMcpGateway(
+					await this.localServers(member.key),
+					this.#settings.trustedFolders(member.key),
+					request,
+					app.getVersion(),
+				),
 			statusChanged: (status) => {
 				if (status.kind === "stopped" && status.reason === "removed") {
 					void this.#settings.setLinkRemoved(member.key, true);
@@ -185,6 +217,30 @@ export class LinkedComputers {
 				this.#events.changed();
 			},
 		});
+	}
+}
+
+/** What the This computer window says about how commands run in trusted folders on this machine. */
+function commandsSummary(): CommandsSummary {
+	const confinement = currentConfinement();
+	switch (confinement.kind) {
+		case "bubblewrap":
+			return {
+				warning: false,
+				text: "Commands run in bubblewrap: they can change only your trusted folders, and see little of your home folder.",
+			};
+		case "seatbelt":
+			return {
+				warning: false,
+				text: "Commands run confined by macOS: they can read your files, but change only your trusted folders and temporary folders.",
+			};
+		case "unconfined":
+			return {
+				warning: true,
+				text: "On Windows, commands run unconfined: they can do anything you can, inside your trusted folders or not.",
+			};
+		case "unavailable":
+			return { warning: true, text: confinement.reason };
 	}
 }
 
