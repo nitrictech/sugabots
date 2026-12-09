@@ -444,7 +444,11 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 	},
 
 	// Errors
-	{ word: "error id" },
+	{
+		word: "error id",
+		// shadcn's FieldError given an id, for its field's `aria-describedby`.
+		otherMeanings: /<FieldError id=/g,
+	},
 	{
 		word: "incident number",
 	},

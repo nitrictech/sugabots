@@ -26,11 +26,12 @@ import { PageBackBar } from "@/ui/primitives/page-actions.tsx";
 import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
 import { StatusMessage } from "@/ui/primitives/status.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
+import { Textarea } from "@/ui/primitives/textarea.tsx";
 import { Heading, Text } from "@/ui/primitives/typography.tsx";
 import { useCommittedDraft } from "@/ui/primitives/use-committed-draft.ts";
 
 /**
- * Group related settings under a title. Use DialogForm for a short task with one submit action.
+ * Group related settings under a title. Use ResponsiveDialog for a short task with one submit action.
  * Start with the title and optional hero. Use SettingsGroup to name related rows. Choose a
  * SettingsFieldRow for controlled input or SettingsNameRow to save on blur or Enter.
  * Use SettingsChoiceRow for short choices, SettingsMenuRow for a menu and SettingsRadioList
@@ -277,6 +278,7 @@ export function SettingsNameRow({
 	name,
 	maxLength,
 	optional = false,
+	multiline = false,
 	savePending = false,
 	error,
 	onCommit,
@@ -285,6 +287,8 @@ export function SettingsNameRow({
 	name: string;
 	maxLength?: number;
 	optional?: boolean;
+	/** For a description, which may run to a few lines; Enter starts a new one. */
+	multiline?: boolean;
 	savePending?: boolean;
 	error?: string | undefined;
 	onCommit: (name: string) => unknown;
@@ -298,7 +302,11 @@ export function SettingsNameRow({
 	return (
 		<>
 			<SettingsControlRow label={label} htmlFor={id}>
-				<RowInput id={id} {...fieldProps} maxLength={maxLength} autoComplete="off" />
+				{multiline ? (
+					<Textarea id={id} {...fieldProps} maxLength={maxLength} className="flex-1" />
+				) : (
+					<RowInput id={id} {...fieldProps} maxLength={maxLength} autoComplete="off" />
+				)}
 			</SettingsControlRow>
 			{error && <SettingsRowAlert>{error}</SettingsRowAlert>}
 		</>
