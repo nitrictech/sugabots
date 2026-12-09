@@ -13,6 +13,7 @@ import {
 import { type ReactNode, useState } from "react";
 import { useProjectRuns } from "@/lib/automations.ts";
 import { lastMovedAt, needsViewer, useProjectChats, useSetResolved } from "@/lib/chats.ts";
+import { fuzzySearch } from "@/lib/fuzzy-search.ts";
 import { formatListTime } from "@/lib/list-time.ts";
 import { formatCount } from "@/lib/name-list.ts";
 import { useNow } from "@/lib/now.ts";
@@ -30,7 +31,7 @@ import { formatElapsed } from "@/screens/tool-activity.ts";
 import { Button } from "@/ui/button.tsx";
 import { FoldSection } from "@/ui/fold-section.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
-import { matchesSearch, noMatchesLabel } from "@/ui/search-field.tsx";
+import { noMatchesLabel } from "@/ui/search-field.tsx";
 import { sidebarRow } from "@/ui/sidebar-row.ts";
 import { SpacedText } from "@/ui/spaced-text.tsx";
 import { Tip } from "@/ui/tip.tsx";
@@ -69,16 +70,25 @@ export function OwnerWork({
 	const searching = search.trim() !== "";
 	// Nothing until the chats are in, rather than No chats yet, or runs the chats would push down.
 	if (work.chatsPending) return <div className="flex min-h-0 flex-1 flex-col" />;
-	const { chats, runs } = work;
+	// What matches the search, by a chat's title or the names of those in it, kept in the order the lists have.
+	const found = new Set<unknown>([
+		...fuzzySearch(
+			work.chats,
+			[(row) => row.chat.title, (row) => row.participants.map((one) => one.name).join(" ")],
+			search,
+		),
+		...fuzzySearch(work.runs, [(run) => run.automationName], search),
+	]);
+	const chats = work.chats.filter((row) => found.has(row));
 	const open = chats
-		.filter((row) => row.chat.resolvedAt === null && chatMatches(row, search))
+		.filter((row) => row.chat.resolvedAt === null)
 		.toSorted((a, b) => lastMovedAt(b) - lastMovedAt(a));
-	const matchingRuns = runs.filter((run) => matchesSearch([run.automationName], search));
+	const matchingRuns = work.runs.filter((run) => found.has(run));
 	// The latest to move first, as the API lists them.
 	const shownRuns = matchingRuns.filter((run) => run.resolvedAt === null);
 	const resolved: ResolvedItem[] = [
 		...chats
-			.filter((row) => row.chat.resolvedAt !== null && chatMatches(row, search))
+			.filter((row) => row.chat.resolvedAt !== null)
 			.map((row) => ({ kind: "chat" as const, row, at: lastMovedAt(row) })),
 		...matchingRuns
 			.filter((run) => run.resolvedAt !== null)
@@ -619,14 +629,6 @@ function namesOf(participants: readonly Participant[], memberId: string | undefi
 	return participants
 		.map((participant) => (participant.id === memberId ? "You" : participant.name))
 		.join(", ");
-}
-
-/** Whether a chat's title, or the name of somebody in it, has `search` in it, whatever its case. */
-function chatMatches(row: ListedChat, search: string): boolean {
-	return matchesSearch(
-		[row.chat.title, ...row.participants.map((participant) => participant.name)],
-		search,
-	);
 }
 
 /**

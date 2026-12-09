@@ -1,8 +1,9 @@
 import { Search } from "lucide-react";
 import { type KeyboardEvent, useDeferredValue, useState } from "react";
+import { fuzzySearch } from "@/lib/fuzzy-search.ts";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group.tsx";
 
-/** A box to search a list by typing. Escape clears it. */
+/** A box to search a list by typing. Escape clears it; Enter never submits a form around it. */
 export function SearchField({
 	label,
 	value,
@@ -32,6 +33,7 @@ export function SearchField({
 				value={value}
 				onChange={(event) => onChange(event.target.value)}
 				onKeyDown={(event) => {
+					if (event.key === "Enter") event.preventDefault();
 					if (event.key !== "Escape" || value === "") return onKeyDown?.(event);
 					// Clearing takes this Escape, so a dialog around the field stays open.
 					event.stopPropagation();
@@ -46,8 +48,8 @@ export function SearchField({
 }
 
 /**
- * What a `SearchField` typed into, and the items whose `fields` hold it,
- * ignoring case and the spaces around it. Every item matches while nothing is
+ * What a `SearchField` typed into, and the items whose `fields` match it, as
+ * `fuzzySearch` matches, best first. Every item matches while nothing is
  * typed. The matching trails the typing, so a long list doesn't hold a key up.
  */
 export function useSearchFilter<Item>(
@@ -63,20 +65,8 @@ export function useSearchFilter<Item>(
 	const [query, setQuery] = useState("");
 	const deferred = useDeferredValue(query);
 	const searching = deferred.trim() !== "";
-	const matches = searching ? items.filter((item) => matchesSearch(fields(item), deferred)) : items;
+	const matches = fuzzySearch(items, [(item) => fields(item).join(" ")], deferred);
 	return { query, setQuery, searching, matches };
-}
-
-/**
- * Whether one of `fields` holds `query`, ignoring case and the spaces around
- * it. Anything matches an empty query.
- */
-export function matchesSearch(
-	fields: readonly (string | null | undefined)[],
-	query: string,
-): boolean {
-	const needle = query.trim().toLowerCase();
-	return needle === "" || fields.some((field) => field?.toLowerCase().includes(needle) ?? false);
 }
 
 /** What a search that found nothing says, naming what was typed: `No models match “opus”`. */
