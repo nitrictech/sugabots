@@ -1,4 +1,9 @@
-import { type FileImageType, MAX_FILE_IMAGES_BYTES, type WrittenFile } from "@sugabots/contracts";
+import {
+	type FileImageType,
+	MAX_FILE_IMAGES_BYTES,
+	SVG_TYPE,
+	type WrittenFile,
+} from "@sugabots/contracts";
 import type { SlidePictureExportFailed } from "@sugabots/contracts/errors/files";
 import type { FileImageIds } from "@sugabots/contracts/http";
 import {
@@ -15,12 +20,13 @@ import { defaultFrameOf, type SlideLayout } from "@sugabots/contracts/slide-layo
 import { pathCommandsOf, type SvgPath } from "@sugabots/contracts/svg-path";
 import { Fragment, type Mark, type Node } from "@tiptap/pm/model";
 import { Effect } from "effect";
-import { imageSize } from "image-size";
 import JSZip from "jszip";
 import PDFDocument from "pdfkit";
 import PptxGenJS from "pptxgenjs";
-import type { FileDownloads } from "./downloads.ts";
+import { placeholderOf, type RasterHeader } from "./image-headers.ts";
+import { type OfficePackage, placedImagesIn } from "./package-images.ts";
 import { type Fonts, metricsOf, typesetterOn } from "./pdf-fonts.ts";
+import type { OfficeImage } from "./render-input.ts";
 import {
 	ACCENT,
 	accentBarOver,
@@ -101,7 +107,7 @@ import { xmlText } from "./xml-text.ts";
  * (`slide-layout.ts`). Lists are PowerPoint's own at their depth, numbered
  * from 1 at least, and a slide's speaker notes are its notes. A table is
  * PowerPoint's own, on its grid (`tableGridOf`). An image the deck keeps is
- * held in the file, as `imageOf` gives it, with its words, when it is a PNG,
+ * held in the file, as its placeholder, with its words, when it is a PNG,
  * JPEG or GIF. An SVG is a picture of the SVG as PowerPoint holds one, over a
  * PNG of its drawing that a program drawing no SVG shows instead, both held
  * once however often the deck shows it (`withSvgPictures`). Any other image
@@ -120,12 +126,15 @@ export const powerPointFileOf = <E, R>(
 	fonts: Fonts,
 	file: Pick<WrittenFile, "id" | "title">,
 	deck: Node,
-	imageOf: (image: FileImageIds) => Effect.Effect<FileDownloads.Image | undefined, E, R>,
-): Effect.Effect<Uint8Array, E | SlidePictureExportFailed, R> =>
+	imageOf: (image: FileImageIds) => Effect.Effect<OfficeImage | undefined, E, R>,
+): Effect.Effect<OfficePackage, E | SlidePictureExportFailed, R> =>
 	Effect.gen(function* () {
 		const own = ownImagesIn(deck, { fileId: file.id });
 		const found = yield* Effect.forEach(own, ([address, ids]) =>
-			Effect.map(imageOf(ids), (image) => [address, image] as const),
+			Effect.map(
+				imageOf(ids),
+				(image) => [address, image && { ...image, imageId: ids.imageId }] as const,
+			),
 		);
 		const kept = new Map(
 			found.flatMap(([address, image]) => (image ? [[address, image] as const] : [])),
@@ -134,7 +143,9 @@ export const powerPointFileOf = <E, R>(
 		const drawn = new Map(
 			[...kept].flatMap(([address, image]) => {
 				const svg = svgs.get(address);
-				const each = svg ? drawableSvg(svg) : drawable(image);
+				const each = svg
+					? drawableSvg(svg)
+					: image.contentType !== SVG_TYPE && drawable(image, image.imageId);
 				return each ? [[address, each] as const] : [];
 			}),
 		);
@@ -145,7 +156,15 @@ export const powerPointFileOf = <E, R>(
 			measureOf(fonts, drawn),
 		);
 		return yield* Effect.promise(async () =>
-			withPowerPointsOwnForms(await presentation.write({ outputType: "uint8array" }), slides),
+			withPowerPointsOwnForms(
+				await presentation.write({ outputType: "uint8array" }),
+				slides,
+				new Map(
+					[...kept.values()].flatMap((image) =>
+						image.contentType === SVG_TYPE ? [] : [[image.imageId, image] as const],
+					),
+				),
+			),
 		);
 	});
 
@@ -255,7 +274,7 @@ const transparencyOf = ({ opacity }: Paint) => Math.round((1 - opacity) * 100);
 
 /** An image the file can hold: as PptxGenJS takes it, with its size in pixels. */
 interface DrawableImage {
-	/** Raster data for PptxGenJS, or the SVG and PNG written together in the finished file. */
+	/** A raster image's placeholder for PptxGenJS, or the SVG and PNG written together in the finished file. */
 	source: string | SvgImage;
 	/** Its size as it is stored. */
 	width: number;
@@ -297,23 +316,19 @@ const orientationIn = (value: unknown): Orientation =>
  */
 const DRAWN_TYPES: ReadonlySet<FileImageType> = new Set(["image/png", "image/jpeg", "image/gif"]);
 
-/**
- * drawable prepares a raster image for PowerPoint. It returns `undefined`
- * for an unsupported type or an image whose dimensions can't be read.
- */
-function drawable({ contentType, bytes }: FileDownloads.Image): DrawableImage | undefined {
+/** drawable prepares a raster image for PowerPoint; `undefined` for a kind PowerPoint doesn't draw. */
+function drawable(header: RasterHeader, imageId: string): DrawableImage | undefined {
+	const { contentType, width, height } = header;
 	if (!DRAWN_TYPES.has(contentType)) return undefined;
-	const size = sizeOf(bytes);
-	if (!size) return undefined;
-	const { width, height, orientation } = size;
-	const stored = orientation === 1 ? bytes : withOrientationUpright(bytes);
+	const orientation = orientationIn(header.orientation);
+	const placeholder = Buffer.from(placeholderOf(header, imageId)).toString("base64");
 	return {
-		source: `${contentType};base64,${Buffer.from(stored).toString("base64")}`,
+		source: `${contentType};base64,${placeholder}`,
 		width,
 		height,
 		orientation,
 		upright: isSideways(orientation) ? { width: height, height: width } : { width, height },
-		byteLength: bytes.byteLength,
+		byteLength: header.byteLength,
 	};
 }
 
@@ -325,58 +340,6 @@ const drawableSvg = (source: SvgImage): DrawableImage => ({
 	upright: source.size,
 	byteLength: source.png.byteLength + source.svg.byteLength,
 });
-
-function sizeOf(
-	bytes: Uint8Array,
-): { width: number; height: number; orientation: Orientation } | undefined {
-	try {
-		const { width, height, orientation } = imageSize(bytes);
-		return width && height ? { width, height, orientation: orientationIn(orientation) } : undefined;
-	} catch {
-		return undefined;
-	}
-}
-
-/** A JPEG's markers: the start of its scan, after which no more of its headers come, and an APP1 segment, which may hold its EXIF. */
-const START_OF_SCAN = 0xda;
-const APP1 = 0xe1;
-
-/** The tag of EXIF's orientation, and the orientation that shows a picture as it is stored. */
-const ORIENTATION_TAG = 0x0112;
-const AS_STORED = 1;
-
-/**
- * A copy of `bytes`, a JPEG's, whose EXIF says its orientation is as it is
- * stored, its pixels as they were: the file turns and mirrors the picture
- * itself (`pictureAt`), which a program that turns a picture by its EXIF, as
- * some do, would otherwise do a second time. `bytes` itself when it says no
- * orientation.
- */
-function withOrientationUpright(bytes: Uint8Array): Uint8Array {
-	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-	for (let at = 2; at + 4 <= bytes.length && bytes[at] === 0xff; ) {
-		const marker = bytes[at + 1];
-		const length = view.getUint16(at + 2);
-		if (marker === START_OF_SCAN) break;
-		const tiff = at + 10;
-		const isExif =
-			marker === APP1 && String.fromCharCode(...bytes.subarray(at + 4, at + 8)) === "Exif";
-		if (isExif && tiff + 8 <= bytes.length) {
-			const little = bytes[tiff] === 0x49;
-			const directory = tiff + view.getUint32(tiff + 4, little);
-			const entries = directory + 2 <= bytes.length ? view.getUint16(directory, little) : 0;
-			for (let entry = directory + 2; entry < directory + 2 + entries * 12; entry += 12) {
-				if (entry + 12 > bytes.length) break;
-				if (view.getUint16(entry, little) !== ORIENTATION_TAG) continue;
-				const copy = new Uint8Array(bytes);
-				new DataView(copy.buffer).setUint16(entry + 8, AS_STORED, little);
-				return copy;
-			}
-		}
-		at += 2 + length;
-	}
-	return bytes;
-}
 
 /** Whether a picture of `orientation` is turned on its side to show upright, its width and height swapped. */
 const isSideways = (orientation: Orientation) => ORIENTATIONS[orientation].rotate % 180 !== 0;
@@ -1707,12 +1670,14 @@ const within = (value: number, { least, most }: { least: number; most: number })
  * title made its title placeholder in its place, and a section break's
  * accent bar marked as decorative, which PptxGenJS has no option for; each
  * slide's notes as their paragraphs, which it writes as one run; no layout
- * but the deck's; and no entries for folders.
+ * but the deck's; and no entries for folders. Also says which parts hold
+ * the placeholders of `images`.
  */
 async function withPowerPointsOwnForms(
 	file: Awaited<ReturnType<PptxGenJS["write"]>>,
 	slides: readonly DrawnSlide[],
-): Promise<Uint8Array> {
+	images: ReadonlyMap<string, RasterHeader>,
+): Promise<OfficePackage> {
 	const zip = await JSZip.loadAsync(file);
 	await withSvgPictures(zip, slides);
 	await Promise.all([
@@ -1726,7 +1691,16 @@ async function withPowerPointsOwnForms(
 		),
 	]);
 	await withoutDefaultLayout(zip);
-	return (await filesOf(zip)).generateAsync({ type: "uint8array", compression: "DEFLATE" });
+	// The file turns each picture itself (`pictureAt`), so its EXIF must not turn it again.
+	const placed = (await placedImagesIn(zip, "ppt/media/", images)).map((image) =>
+		orientationIn(images.get(image.imageId)?.orientation) === 1
+			? image
+			: { ...image, resetOrientation: true as const },
+	);
+	const bytes = new Uint8Array(
+		await (await filesOf(zip)).generateAsync({ type: "arraybuffer", compression: "DEFLATE" }),
+	);
+	return { bytes, images: placed };
 }
 
 /** `zip`'s files in order, without the entries PptxGenJS writes for its folders, which some cloud services fail to open a file holding. */

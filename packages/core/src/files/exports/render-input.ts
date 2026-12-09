@@ -1,6 +1,7 @@
 import {
 	type FileImageType,
 	fileImageTypeSchema,
+	imageTypeOf,
 	LIVE_FILE_KINDS,
 	type LiveFileKind,
 	SVG_TYPE,
@@ -11,6 +12,8 @@ import { Predicate, Schema, SchemaGetter } from "effect";
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as Transferable from "effect/workers/Transferable";
+import { rasterHeaderOf, rasterHeaderSchema } from "./image-headers.ts";
+import { officePackageSchema } from "./package-images.ts";
 
 export const EXPORT_FORMATS = {
 	docx: {
@@ -43,6 +46,19 @@ const exportImageSchema = Schema.Struct({
 });
 export type ExportImage = typeof exportImageSchema.Type;
 
+/** What a Word or PowerPoint file is given of an image: a raster image's header, or an SVG whole. */
+const officeImageSchema = Schema.Union([
+	rasterHeaderSchema,
+	Schema.Struct({ contentType: Schema.Literal(SVG_TYPE), bytes: Transferable.Uint8Array }),
+]);
+export type OfficeImage = typeof officeImageSchema.Type;
+
+/** What a Word or PowerPoint file is given of the image `bytes`: `undefined` when they are of no kind a file keeps, or say no size. */
+export function officeImageIn(bytes: Uint8Array<ArrayBuffer>): OfficeImage | undefined {
+	if (imageTypeOf(bytes) === SVG_TYPE) return { contentType: SVG_TYPE, bytes };
+	return rasterHeaderOf(bytes);
+}
+
 /**
  * A document's JSON as ProseMirror writes it, sent to a worker as structured
  * clone carries it: unchecked, as JSON would refuse an attribute left
@@ -57,14 +73,25 @@ const documentJsonSchema = Schema.declare((u): u is Schema.JsonObject => Predica
 		}),
 });
 
-/** The snapshot and owned image buffers sent to a worker after the reader's access check. */
-const exportInputSchema = Schema.Struct({
-	format: Schema.Literals(["docx", "pptx", "pdf"]),
+const snapshotFields = {
 	kind: Schema.Literals(LIVE_FILE_KINDS),
 	file: Schema.Struct({ id: writtenFileSchema.fields.id, title: writtenFileSchema.fields.title }),
 	document: documentJsonSchema,
-	images: Schema.ReadonlyMap(Schema.String, exportImageSchema),
-});
+};
+
+/** The snapshot and its images sent to a worker after the reader's access check. */
+const exportInputSchema = Schema.Union([
+	Schema.Struct({
+		format: Schema.Literal("pdf"),
+		...snapshotFields,
+		images: Schema.ReadonlyMap(Schema.String, exportImageSchema),
+	}),
+	Schema.Struct({
+		format: Schema.Literals(["docx", "pptx"]),
+		...snapshotFields,
+		images: Schema.ReadonlyMap(Schema.String, officeImageSchema),
+	}),
+]);
 export type ExportInput = typeof exportInputSchema.Type;
 
 /**
@@ -75,7 +102,7 @@ export type ExportInput = typeof exportInputSchema.Type;
 export const ExportRenders = RpcGroup.make(
 	Rpc.make("RenderExport", {
 		payload: exportInputSchema,
-		success: Transferable.Uint8Array,
+		success: Schema.Union([Transferable.Uint8Array, officePackageSchema]),
 		error: Schema.Union([SlidePictureExportFailed, WordExportFailed]),
 	}),
 );

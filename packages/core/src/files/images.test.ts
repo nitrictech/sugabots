@@ -26,6 +26,7 @@ import {
 	type World,
 } from "../proofs/world.test-support.ts";
 import { ChatFileStore } from "./chat-file-store.ts";
+import { downloaded } from "./exports/exports.test-support.ts";
 import { Files } from "./files.ts";
 import { FileImages } from "./images.ts";
 import { versionKey } from "./versions.ts";
@@ -329,7 +330,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the images a file keeps, against Pos
 			].join("\n\n"),
 		);
 
-		const word = await call(vi, "files.downloadWord", { fileId });
+		const word = await downloaded(call(vi, "files.downloadWord", { fileId }));
 
 		const zip = await JSZip.loadAsync(word.bytes);
 		const media = Object.values(zip.files)

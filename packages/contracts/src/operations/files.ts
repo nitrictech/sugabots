@@ -164,7 +164,9 @@ const joinedEditorSchema = Schema.Struct({
 const downloadSchema = Schema.Struct({
 	name: Schema.String,
 	contentType: Schema.String,
-	bytes: Schema.Uint8Array,
+	/** In bytes, when known before it is sent, as a PDF's is. */
+	size: Schema.optional(Schema.Number),
+	stream: fileBytesSchema,
 });
 
 /** Downloading requires access to the file and a complete reading of its live content or last version. */

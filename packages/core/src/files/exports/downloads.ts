@@ -12,6 +12,7 @@ import {
 	type DeckHtmlUnreadable,
 	EverySlideSkipped,
 	FileExportBusy,
+	FileImageNotFound,
 	type LiveDocumentUnreadable,
 	type PowerPointTablesTooLarge,
 	SlidePictureExportFailed,
@@ -30,12 +31,14 @@ import { processLayer, Tier } from "../../tiers.ts";
 import { Files } from "../files.ts";
 import { FileImages } from "../images.ts";
 import { LiveDocuments } from "../live-documents/live-documents.ts";
+import { withImagesStreamedIn } from "./package-images.ts";
 import { requireTablesFitPowerPoint } from "./powerpoint-tables.ts";
 import {
 	EXPORT_FORMATS,
 	type ExportImage,
 	type ExportInput,
 	ExportRenders,
+	officeImageIn,
 	SLIDE_PDF_IMAGE_TYPES,
 } from "./render-input.ts";
 import { ownImagesIn } from "./slide-design.ts";
@@ -45,7 +48,8 @@ import { ownImagesIn } from "./slide-design.ts";
  * document as a Word file, a deck as a PowerPoint file, and either as a PDF.
  * Each is made from the file as members see it now (see
  * `LiveDocuments.documentAsShown`), with the images it keeps, and named after
- * its title. Whoever reaches the file may download it.
+ * its title. Whoever reaches the file may download it. A Word or PowerPoint
+ * file is sent as it is made, reading one image at a time.
  */
 export interface Interface {
 	/** The markdown file `reach` is about as a Word file; any other kind is hidden. */
@@ -107,39 +111,33 @@ export const make = Effect.gen(function* () {
 		);
 
 	/**
-	 * An image the file `reach` is about keeps, as a download holds it:
-	 * `undefined` once it is gone, as when it was deleted with the file while
-	 * it was read, or when its bytes are of no kind a file keeps, or of none of
-	 * `kinds` for a download that draws only those, which leaves it out. An
-	 * image kept as a kind outside `kinds` is not read.
+	 * An image the file `reach` is about keeps, read whole, and a stream that
+	 * reads it again after the operation ends: `undefined` when gone or not of
+	 * `kinds`.
 	 */
 	const keptImage =
 		<P, F>(reach: ReachesFile<P, F>) =>
 		(image: FileImageIds, kinds?: ReadonlySet<FileImageType>) =>
 			images.read(reach, image.imageId).pipe(
-				Effect.flatMap(({ contentType, stream }) =>
-					isImageType(contentType) && (kinds?.has(contentType) ?? true)
-						? Effect.map(Stream.runCollect(stream), (chunks) => {
+				Effect.flatMap(({ contentType, stream }) => {
+					const again = stream.pipe(
+						Stream.catchTags({ BlobStoreUnavailable: Stream.die, BlobStoreRejected: Stream.die }),
+					);
+					return isImageType(contentType) && (kinds?.has(contentType) ?? true)
+						? Effect.map(Stream.runCollect(again), (chunks) => {
 								const bytes = Buffer.concat(chunks);
 								const type = imageTypeOf(bytes);
 								if (!type || (kinds && !kinds.has(type))) return undefined;
 								const owned =
 									bytes.byteLength === bytes.buffer.byteLength ? bytes : Uint8Array.from(bytes);
-								return { contentType: type, bytes: owned };
+								return { whole: { contentType: type, bytes: owned }, stream: again };
 							})
-						: Effect.succeed(undefined),
-				),
-				Effect.catchTags({
-					FileImageNotFound: () => Effect.succeed(undefined),
-					BlobStoreUnavailable: Effect.die,
-					BlobStoreRejected: Effect.die,
+						: Effect.succeed(undefined);
 				}),
+				Effect.catchTag("FileImageNotFound", () => Effect.succeed(undefined)),
 			);
 
-	/**
-	 * What the export of the file `reach` is about is made from, its images
-	 * read: `document`, as much of the file as the export draws.
-	 */
+	/** `document`'s export input, its images read, and a stream of each image's bytes by id. */
 	const prepare = <P, F>(
 		reach: ReachesFile<P, F>,
 		file: Pick<WrittenFile, "id" | "title">,
@@ -149,19 +147,32 @@ export const make = Effect.gen(function* () {
 		Effect.gen(function* () {
 			const kind = liveDocumentKind(document);
 			const kinds = extension === "pdf" && kind === "slides" ? SLIDE_PDF_IMAGE_TYPES : undefined;
-			const kept = new Map<string, ExportImage>();
 			const read = keptImage(reach);
-			for (const [, ids] of ownImagesIn(document, { fileId: file.id })) {
-				const image = yield* read(ids, kinds);
-				if (image) kept.set(ids.imageId, image);
-			}
-			return {
-				format: extension,
-				kind,
-				file,
-				document: document.toJSON(),
-				images: kept,
-			} satisfies ExportInput;
+			const streams = new Map<string, ImageStream>();
+			const imagesAs = <Image>(given: (whole: ExportImage) => Image | undefined) =>
+				Effect.gen(function* () {
+					const images = new Map<string, Image>();
+					for (const [, ids] of ownImagesIn(document, { fileId: file.id })) {
+						const kept = yield* read(ids, kinds);
+						const image = kept && given(kept.whole);
+						if (!kept || !image) continue;
+						images.set(ids.imageId, image);
+						streams.set(ids.imageId, kept.stream);
+					}
+					return images;
+				});
+			const snapshot = { kind, file, document: document.toJSON() };
+			const input: ExportInput =
+				extension === "pdf"
+					? { ...snapshot, format: extension, images: yield* imagesAs((whole) => whole) }
+					: {
+							...snapshot,
+							format: extension,
+							images: yield* imagesAs((whole) => officeImageIn(whole.bytes)),
+						};
+			const imageStream = (imageId: string) =>
+				streams.get(imageId) ?? Stream.fail(new FileImageNotFound({ imageId }));
+			return { input, imageStream };
 		});
 
 	const downloadAs = <P, F, E, D>(
@@ -179,8 +190,8 @@ export const make = Effect.gen(function* () {
 			const rendered = yield* Effect.gen(function* () {
 				const document = yield* live.documentAsShown(reach);
 				const drawn = yield* drawnOf(document);
-				const input = yield* prepare(reach, file, extension, drawn);
-				return yield* render(input).pipe(
+				const { input, imageStream } = yield* prepare(reach, file, extension, drawn);
+				const result = yield* render(input).pipe(
 					Effect.catchTags({
 						SlidePictureExportFailed: ({ description, slideNumber }) => {
 							const editorSlideNumbers =
@@ -201,12 +212,16 @@ export const make = Effect.gen(function* () {
 					}),
 					Effect.catchDefect(renderFailure),
 				);
+				return result instanceof Uint8Array
+					? { stream: Stream.succeed(result), size: result.byteLength }
+					: { stream: withImagesStreamedIn(result, imageStream) };
 			}).pipe(slots.withPermitsIfAvailable(1));
 			if (Option.isNone(rendered)) return yield* new FileExportBusy({});
 			return {
 				name: `${shown.title}.${extension}`,
 				contentType: format.contentType,
-				bytes: rendered.value,
+				size: rendered.value.size,
+				stream: rendered.value.stream,
 			} satisfies Download;
 		});
 
@@ -262,12 +277,20 @@ type DownloadRefusal =
 	| SlidePictureExportFailed
 	| FileExportBusy;
 
-/** A file made to save: the file's title with its format's extension, its media type and its bytes. */
+/**
+ * A file made to save: the file's title with its format's extension, its
+ * media type and its bytes, which fail partway if an image goes while they
+ * are sent.
+ */
 export interface Download {
 	readonly name: string;
 	readonly contentType: string;
-	readonly bytes: Uint8Array;
+	/** In bytes, when known before it is sent, as a PDF's is. */
+	readonly size?: number;
+	readonly stream: Stream.Stream<Uint8Array, FileImageNotFound>;
 }
+
+type ImageStream = Stream.Stream<Uint8Array, FileImageNotFound>;
 
 /**
  * What of `document` its PDF draws: a document whole, and a deck as it is

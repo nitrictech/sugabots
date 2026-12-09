@@ -8,8 +8,8 @@ import { HttpServerResponse } from "effect/http";
  */
 interface ServedFile {
 	readonly contentType: string;
-	/** In bytes. */
-	readonly size: number;
+	/** In bytes, when known before it is sent. */
+	readonly size?: number;
 	readonly name?: string | undefined;
 	readonly stream: Stream.Stream<Uint8Array, unknown>;
 }
@@ -53,7 +53,7 @@ export function fileResponse(
 	const shownInPlace = SHOWN_IN_PLACE.has(mediaTypeEssence(file.contentType));
 	return HttpServerResponse.stream(file.stream, {
 		contentType: file.contentType,
-		contentLength: file.size,
+		...(file.size === undefined ? {} : { contentLength: file.size }),
 		headers: {
 			"content-disposition": contentDisposition(shownInPlace ? "inline" : "attachment", file.name),
 			"x-content-type-options": "nosniff",
