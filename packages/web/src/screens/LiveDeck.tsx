@@ -887,7 +887,7 @@ function othersLeftOutInWords(count: number): string {
 		count === 1
 			? "1 chart, video, SmartArt graphic or other thing in the PowerPoint file was"
 			: `${count} charts, videos, SmartArt graphics or other things in the PowerPoint file were`;
-	return `${which} left out. A deck keeps a slide's text, shapes, pictures, tables and notes, with their colours, fonts and places.`;
+	return `${which} left out. A deck keeps a slide's text, shapes, pictures, tables and notes, with their colors, fonts and places.`;
 }
 
 const IMAGE_REFUSED = `Choose a PNG, JPEG, GIF, WebP or static SVG image up to ${MAX_FILE_IMAGE_BYTES / (1024 * 1024)} MB.`;

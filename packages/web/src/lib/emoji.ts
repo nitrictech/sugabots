@@ -114,14 +114,14 @@ function canDraw(emoji: string): boolean {
 	context.textBaseline = "middle";
 	// A sequence the fonts cannot join is drawn as its parts, wider than one glyph.
 	if (context.measureText(emoji).width >= CANVAS_SIZE * 2) return false;
-	const inColour = (fill: string) => {
+	const inColor = (fill: string) => {
 		context.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
 		context.fillStyle = fill;
 		context.fillText(emoji, 0, 0);
 		return context.getImageData(0, 0, CANVAS_SIZE, CANVAS_SIZE).data;
 	};
-	const blue = inColour("#00f");
-	const red = inColour("#f00");
+	const blue = inColor("#00f");
+	const red = inColor("#f00");
 	// An emoji keeps its own colours whatever the text colour is.
 	return blue.every((value, index) => index % 4 === 3 || value === red[index]);
 }

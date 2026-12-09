@@ -148,7 +148,7 @@ function useConnectorReturnDestination(
 const GITHUB_SETUP_FAILURES: Record<GitHubSetupFailure, string> = {
 	expired: "The link had expired, or was started by someone else. Start again from its connectors.",
 	github: "GitHub refused or couldn't be reached. Try again in a moment.",
-	cancelled: "It was cancelled on GitHub. Start again from its connectors when you're ready.",
+	cancelled: "It was canceled on GitHub. Start again from its connectors when you're ready.",
 };
 
 function gitHubSetupFailureReason(failure: string | undefined) {

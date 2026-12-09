@@ -390,7 +390,7 @@ export function signInFailureReason(code: string): string {
 
 const SIGN_IN_FAILURE_REASONS: Record<ConnectorSignInFailure, string> = {
 	unknown_state: "The sign-in couldn't be found. Try again.",
-	refused: "The server's sign-in was refused or cancelled.",
+	refused: "The server's sign-in was refused or canceled.",
 	not_completed: "The server didn't accept the sign-in. Try again.",
 };
 
