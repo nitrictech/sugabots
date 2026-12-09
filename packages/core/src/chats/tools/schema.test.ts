@@ -1,5 +1,4 @@
-import { automationsContracts } from "@sugabots/contracts/operations/automations";
-import { filesContracts } from "@sugabots/contracts/operations/files";
+import { botLoopTools, operationContracts } from "@sugabots/contracts/operations";
 import { webContracts } from "@sugabots/contracts/operations/web";
 import { asSchema } from "ai";
 import { Schema } from "effect";
@@ -54,27 +53,14 @@ describe("native Effect tool schemas through the AI SDK", () => {
 		expect(await schema.validate?.({ query: "x", count: 0 })).toMatchObject({ success: false });
 	});
 
-	it.each([
-		"automations.listInChat",
-		"automations.createWithRoutine",
-		"automations.updateInChat",
-	] as const)("gives %s an object input schema, as providers require", async (name) => {
-		const input = automationsContracts[name].input.pipe(
-			Schema.toStandardSchemaV1,
-			Schema.toStandardJSONSchemaV1,
-		);
-		expect(await asSchema(input).jsonSchema).toMatchObject({ type: "object" });
-	});
-
-	it.each([
-		...Object.values(filesContracts).map(
-			({ name, input }) =>
-				[
-					name,
-					{ inputSchema: input.pipe(Schema.toStandardSchemaV1, Schema.toStandardJSONSchemaV1) },
-				] as const,
-		),
-	])("gives %s an object input schema, as providers require", async (_name, builtInTool) => {
-		expect(await asSchema(builtInTool.inputSchema).jsonSchema).toMatchObject({ type: "object" });
-	});
+	it.each(botLoopTools(operationContracts).map(({ operation }) => operation))(
+		"gives %s an object input schema, as providers require",
+		async (operation) => {
+			const input = operationContracts[operation].input.pipe(
+				Schema.toStandardSchemaV1,
+				Schema.toStandardJSONSchemaV1,
+			);
+			expect(await asSchema(input).jsonSchema).toMatchObject({ type: "object" });
+		},
+	);
 });
