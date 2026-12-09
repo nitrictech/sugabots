@@ -1,7 +1,7 @@
-import { Collapsible } from "@base-ui/react/collapsible";
 import { cn } from "cn";
 import { ChevronRightIcon } from "lucide-react";
 import type * as React from "react";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
 
 /*
  * A turn's activity: the steps and tool calls shown while it works, each an
@@ -78,16 +78,16 @@ function ActivityDescription({ className, ...props }: React.ComponentProps<"span
 function ActivityCollapsible({
 	className,
 	...props
-}: Omit<Collapsible.Root.Props, "open"> &
+}: Omit<React.ComponentProps<typeof Collapsible>, "open"> &
 	(
 		| { open?: undefined }
 		| {
 				open: boolean;
-				onOpenChange: NonNullable<Collapsible.Root.Props["onOpenChange"]>;
+				onOpenChange: NonNullable<React.ComponentProps<typeof Collapsible>["onOpenChange"]>;
 		  }
 	)) {
 	return (
-		<Collapsible.Root
+		<Collapsible
 			data-slot="activity-collapsible"
 			className={cn("flex w-full min-w-0 flex-col", className)}
 			{...props}
@@ -95,9 +95,13 @@ function ActivityCollapsible({
 	);
 }
 
-function ActivityCollapsibleTrigger({ className, children, ...props }: Collapsible.Trigger.Props) {
+function ActivityCollapsibleTrigger({
+	className,
+	children,
+	...props
+}: React.ComponentProps<typeof CollapsibleTrigger>) {
 	return (
-		<Collapsible.Trigger
+		<CollapsibleTrigger
 			data-slot="activity-collapsible-trigger"
 			className={cn(
 				"group/activity-collapsible-trigger flex w-fit max-w-full min-w-0 cursor-pointer items-center gap-1 rounded-md text-left text-muted-foreground focus-ring transition-colors hover:text-foreground has-[[data-status=error]]:text-destructive-text",
@@ -109,13 +113,17 @@ function ActivityCollapsibleTrigger({ className, children, ...props }: Collapsib
 			<ActivityIcon className="transition-transform group-aria-expanded/activity-collapsible-trigger:rotate-90">
 				<ChevronRightIcon />
 			</ActivityIcon>
-		</Collapsible.Trigger>
+		</CollapsibleTrigger>
 	);
 }
 
-function ActivityCollapsibleContent({ className, children, ...props }: Collapsible.Panel.Props) {
+function ActivityCollapsibleContent({
+	className,
+	children,
+	...props
+}: React.ComponentProps<typeof CollapsibleContent>) {
 	return (
-		<Collapsible.Panel
+		<CollapsibleContent
 			data-slot="activity-collapsible-content"
 			className="h-(--collapsible-panel-height) min-w-0 overflow-hidden transition-height duration-200 data-ending-style:h-0 data-starting-style:h-0"
 			{...props}
@@ -129,7 +137,7 @@ function ActivityCollapsibleContent({ className, children, ...props }: Collapsib
 			>
 				{children}
 			</div>
-		</Collapsible.Panel>
+		</CollapsibleContent>
 	);
 }
 
