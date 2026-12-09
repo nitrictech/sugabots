@@ -131,23 +131,24 @@ describe("what everybody sees", () => {
 	it("lets whoever manages the bot switch it between public and private, never personal", async () => {
 		mount(page);
 
-		const profile = await screen.findByRole("region", { name: "Profile" });
-		const visibility = await within(profile).findByRole("radiogroup", { name: "Visibility" });
+		const visibility = await screen.findByRole("radiogroup", { name: "Who can see it?" });
 		expect(
-			within(visibility).getByRole("radio", { name: "Public" }).getAttribute("aria-checked"),
+			within(visibility)
+				.getByRole("radio", { name: /^Public/ })
+				.getAttribute("aria-checked"),
 		).toBe("true");
-		within(visibility).getByRole("radio", { name: "Private" });
-		expect(within(visibility).queryByRole("radio", { name: "Personal" })).toBeNull();
+		within(visibility).getByRole("radio", { name: /^Private/ });
+		expect(within(visibility).queryByRole("radio", { name: /^Personal/ })).toBeNull();
 	});
 
 	it("says whether the bot is public to whoever may not change it", async () => {
 		rosterAnswers({ permissions: { ...linear.permissions, update: false } });
 		mount(page);
 
-		const profile = await screen.findByRole("region", { name: "Profile" });
-		await within(profile).findByText("Visibility");
-		within(profile).getByText("Public");
-		expect(within(profile).queryByRole("radiogroup", { name: "Visibility" })).toBeNull();
+		const visibility = await screen.findByRole("radiogroup", { name: "Who can see it?" });
+		const choice = within(visibility).getByRole("radio", { name: /^Public/ });
+		expect(choice.getAttribute("aria-checked")).toBe("true");
+		expect(choice.getAttribute("aria-disabled")).toBe("true");
 	});
 
 	it("says a bot nobody added was made with the workspace", async () => {

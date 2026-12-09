@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { type ReactNode, useId } from "react";
 import {
 	Field,
 	FieldContent,
@@ -13,8 +13,9 @@ import { RadioGroup, RadioGroupItem } from "@/ui/primitives/radio-group.tsx";
 /**
  * Pick one of a few options, each a card saying what it means: shadcn's
  * choice cards, from its Field and RadioGroup. Side by side from a tablet's
- * width, one under another on a phone. A `description`, such as why the
- * choice can't be changed, shows under the cards and is read with them.
+ * width, one under another on a phone or when `stacked`, as for a longer list.
+ * A `description`, such as why the choice can't be changed, shows under the
+ * cards and is read with them.
  */
 export function ChoiceCards<Value extends string>({
 	label,
@@ -23,13 +24,15 @@ export function ChoiceCards<Value extends string>({
 	options,
 	description,
 	disabled = false,
+	stacked = false,
 }: {
 	label: string;
 	value: Value;
 	onChange: (value: Value) => void;
-	options: readonly { value: Value; title: string; description: string }[];
+	options: readonly { value: Value; title: ReactNode; description: string }[];
 	description?: string;
 	disabled?: boolean;
+	stacked?: boolean;
 }) {
 	const id = useId();
 	const descriptionId = useId();
@@ -44,7 +47,7 @@ export function ChoiceCards<Value extends string>({
 				value={value}
 				onValueChange={(chosen) => onChange(chosen as Value)}
 				disabled={disabled}
-				className="grid gap-3 sm:auto-cols-fr sm:grid-flow-col"
+				className={stacked ? "grid gap-3" : "grid gap-3 sm:auto-cols-fr sm:grid-flow-col"}
 			>
 				{options.map((option) => (
 					<FieldLabel key={option.value} htmlFor={`${id}-${option.value}`}>

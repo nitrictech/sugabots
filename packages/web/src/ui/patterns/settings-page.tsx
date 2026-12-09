@@ -3,22 +3,13 @@ import { ChevronRight, Plus } from "lucide-react";
 import { type ReactNode, useId } from "react";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuRadioGroup,
-	DropdownMenuRadioItem,
-} from "@/ui/primitives/dropdown-menu.tsx";
-import { initialOf } from "@/ui/primitives/initial.ts";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import {
 	ListRow,
-	RadioRow,
 	type RowAction,
 	RowFieldLabel,
 	RowIcon,
 	RowInput,
-	RowMenuTrigger,
 	RowTitle,
 } from "@/ui/primitives/list-row.tsx";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/ui/primitives/media.ts";
@@ -34,8 +25,7 @@ import { useCommittedDraft } from "@/ui/primitives/use-committed-draft.ts";
  * Group related settings under a title. Use DialogForm for a short task with one submit action.
  * Start with the title and optional hero. Use SettingsGroup to name related rows. Choose a
  * SettingsFieldRow for controlled input or SettingsNameRow to save on blur or Enter.
- * Use SettingsChoiceRow for short choices, SettingsMenuRow for a menu and SettingsRadioList
- * for options with descriptions. Keep interactive controls out of rows that are themselves links.
+ * Use SettingsChoiceRow for short choices and ChoiceCards for options with descriptions. Keep interactive controls out of rows that are themselves links.
  * Supply navigation, data and callbacks from the screen. Put SettingsDanger last and confirm
  * irreversible actions with DeleteDialog.
  */
@@ -271,7 +261,8 @@ export function SettingsFieldRow({
  * A name, edited in place, which saves trimmed when you leave it or press
  * Enter. Escape, or leaving it blank or unchanged, puts the name back; so does
  * a save that fails, and `error` says why under it. With `optional`, as for a
- * description, leaving it blank saves it blank.
+ * description, leaving it blank saves it blank. With `readOnly`, for someone
+ * who may not change it, it is shown as text.
  */
 export function SettingsNameRow({
 	label = "Name",
@@ -279,6 +270,8 @@ export function SettingsNameRow({
 	maxLength,
 	optional = false,
 	multiline = false,
+	readOnly = false,
+	placeholder,
 	savePending = false,
 	error,
 	onCommit,
@@ -289,6 +282,8 @@ export function SettingsNameRow({
 	optional?: boolean;
 	/** For a description, which may run to a few lines; Enter starts a new one. */
 	multiline?: boolean;
+	readOnly?: boolean;
+	placeholder?: string;
 	savePending?: boolean;
 	error?: string | undefined;
 	onCommit: (name: string) => unknown;
@@ -302,10 +297,26 @@ export function SettingsNameRow({
 	return (
 		<>
 			<SettingsControlRow label={label} htmlFor={id}>
-				{multiline ? (
-					<Textarea id={id} {...fieldProps} maxLength={maxLength} className="flex-1" />
+				{readOnly ? (
+					<Text id={id} size="xs" tone="muted" className="min-w-0 flex-1">
+						{name || "None yet"}
+					</Text>
+				) : multiline ? (
+					<Textarea
+						id={id}
+						{...fieldProps}
+						placeholder={placeholder}
+						maxLength={maxLength}
+						className="flex-1"
+					/>
 				) : (
-					<RowInput id={id} {...fieldProps} maxLength={maxLength} autoComplete="off" />
+					<RowInput
+						id={id}
+						{...fieldProps}
+						placeholder={placeholder}
+						maxLength={maxLength}
+						autoComplete="off"
+					/>
 				)}
 			</SettingsControlRow>
 			{error && <SettingsRowAlert>{error}</SettingsRowAlert>}
@@ -378,124 +389,12 @@ export function SettingsChoiceRow<Value extends string>({
 	);
 }
 
-/**
- * A field row whose value is picked from a menu that opens under its arrow,
- * which turns while the menu is open. `mark` draws an icon beside the value
- * and each option.
- */
-export function SettingsMenuRow<Value extends string>({
-	label,
-	options,
-	value,
-	mark,
-	disabled,
-	onChange,
-}: {
-	label: string;
-	options: readonly { value: Value; label: string }[];
-	value: Value;
-	mark?: (value: Value) => ReactNode;
-	disabled?: boolean;
-	onChange: (value: Value) => void;
-}) {
-	const current = options.find((option) => option.value === value);
-	return (
-		<DropdownMenu>
-			<RowMenuTrigger disabled={disabled} label={`${label}: ${current?.label ?? value}`}>
-				<RowTitle className="min-w-24 shrink-0 whitespace-nowrap">{label}</RowTitle>
-				<span className="flex min-w-0 flex-1 items-center gap-2.5">
-					{mark?.(value)}
-					<span className="min-w-0 flex-1 truncate">{current?.label ?? value}</span>
-				</span>
-			</RowMenuTrigger>
-			<DropdownMenuContent align="end" className="min-w-56">
-				<DropdownMenuRadioGroup
-					value={value}
-					onValueChange={(chosen) => {
-						const option = options.find((candidate) => candidate.value === chosen);
-						if (option) onChange(option.value);
-					}}
-				>
-					{options.map((option) => (
-						<DropdownMenuRadioItem key={option.value} value={option.value} closeOnClick>
-							{mark?.(option.value)}
-							{option.label}
-						</DropdownMenuRadioItem>
-					))}
-				</DropdownMenuRadioGroup>
-			</DropdownMenuContent>
-		</DropdownMenu>
-	);
-}
-
 /** A failure said as a row of a settings group, among or after its rows. */
 export function SettingsRowAlert({ children }: { children: ReactNode }) {
 	return (
 		<ListRow variant="message">
 			<Alert variant="destructive">{children}</Alert>
 		</ListRow>
-	);
-}
-
-/** One choice in a `SettingsRadioList`. */
-interface SettingsRadioOption<Id extends string> {
-	id: Id;
-	name: string;
-	description: string;
-	/** A word beside its name, such as "In use". */
-	badge?: string;
-}
-
-/**
- * A pick-one list in a card under `legend`: each option a row with its name's
- * initial, its name and what it is, the `chosen` one ticked.
- */
-export function SettingsRadioList<Id extends string>({
-	legend,
-	options,
-	chosen,
-	disabled,
-	onChoose,
-}: {
-	legend: string;
-	options: readonly SettingsRadioOption<Id>[];
-	chosen: Id;
-	disabled: boolean;
-	onChoose: (id: Id) => void;
-}) {
-	const name = useId();
-	return (
-		<fieldset className="flex min-w-0 flex-col" disabled={disabled}>
-			<Text as="legend" size="xs" weight="medium" tone="muted" className="mx-0.5 mb-2.5">
-				{legend}
-			</Text>
-			<Surface variant="card">
-				{options.map((option) => (
-					<RadioRow
-						key={option.id}
-						name={name}
-						value={option.id}
-						checked={option.id === chosen}
-						onChange={() => onChoose(option.id)}
-					>
-						<RowIcon>{initialOf(option.name)}</RowIcon>
-						<span className="flex min-w-0 flex-1 flex-col gap-0.5">
-							<Text className="truncate" weight="medium" size="sm" tone="foreground">
-								{option.name}
-								{option.badge && (
-									<Text className="ml-2" weight="normal" tone="muted" size="xs">
-										{option.badge}
-									</Text>
-								)}
-							</Text>
-							<Text className="text-pretty" tone="muted" size="xs">
-								{option.description}
-							</Text>
-						</span>
-					</RadioRow>
-				))}
-			</Surface>
-		</fieldset>
 	);
 }
 

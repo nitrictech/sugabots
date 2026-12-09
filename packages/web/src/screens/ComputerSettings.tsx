@@ -32,12 +32,14 @@ import { useProjects } from "@/lib/projects.ts";
 import { useProviderSettingsAction } from "@/lib/provider-settings-action.ts";
 import { ownerLink, ownerName, type ResourceOwner } from "@/lib/resource-owner.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
+import { ChoiceCards } from "@/ui/patterns/choice-cards.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
-import { SettingsGroup, SettingsRadioList, SettingsRow } from "@/ui/patterns/settings-page.tsx";
+import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
 import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import { DiskMeter, DiskPercent, diskSummary } from "./ComputerDisk.tsx";
 import { ComputerNetworkSection } from "./ComputerNetworkSettings.tsx";
 import { TextEntryRow } from "./text-entry-row.tsx";
@@ -133,15 +135,27 @@ function ComputerGroups({ providers }: { providers: readonly ComputerProvider[] 
 					}
 				/>
 			</SettingsGroup>
-			<SettingsRadioList
-				legend="Provider"
+			<ChoiceCards
+				label="Provider"
+				stacked
 				options={builtInComputerProviders.map((candidate) => ({
-					...candidate,
-					badge: candidate.id === enabled?.builtIn ? "In use" : undefined,
+					value: candidate.id,
+					title:
+						candidate.id === enabled?.builtIn ? (
+							<>
+								{candidate.name}
+								<Text size="xs" weight="normal" tone="muted">
+									In use
+								</Text>
+							</>
+						) : (
+							candidate.name
+						),
+					description: candidate.description,
 				}))}
-				chosen={chosen}
+				value={chosen}
 				disabled={pending}
-				onChoose={(next) => {
+				onChange={(next) => {
 					setError(undefined);
 					setChosen(next);
 				}}

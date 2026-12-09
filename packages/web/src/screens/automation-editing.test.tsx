@@ -387,8 +387,8 @@ describe("a bot's automations", () => {
 		mount(newPage);
 		await fillNewAutomation("Stripe events", "Reconcile the payment.");
 		await addTrigger("Webhook");
-		fireEvent.click(screen.getByRole("button", { name: "Source: Generic" }));
-		fireEvent.click(await screen.findByRole("menuitemradio", { name: "Stripe" }));
+		fireEvent.click(screen.getByRole("combobox", { name: "Source: Generic" }));
+		await pickOption("Stripe");
 		expect(screen.queryByLabelText("Header")).toBeNull();
 		expect(screen.getByLabelText("Signing secret").getAttribute("placeholder")).toBe("whsec_…");
 		fireEvent.change(screen.getByLabelText("Signing secret"), {
@@ -442,8 +442,8 @@ describe("a bot's automations", () => {
 			}),
 		);
 
-		fireEvent.click(screen.getByRole("button", { name: "Auth: API key" }));
-		fireEvent.click(await screen.findByRole("menuitemradio", { name: "Basic" }));
+		fireEvent.click(screen.getByRole("combobox", { name: "Auth: API key" }));
+		await pickOption("Basic");
 		await waitFor(() =>
 			expect(client.api.automations.updateTrigger).toHaveBeenCalledWith({
 				params: onlyTrigger(webhook),
@@ -503,7 +503,7 @@ describe("a bot's automations", () => {
 		await openPanel(webhook);
 		await openTrigger(/^Webhook/);
 
-		await screen.findByRole("button", { name: "Source: GitHub" });
+		await screen.findByRole("combobox", { name: "Source: GitHub" });
 		expect(screen.queryByLabelText("Delivery ID header")).toBeNull();
 	});
 
@@ -1028,3 +1028,13 @@ describe("a bot's automations", () => {
 		);
 	});
 });
+
+/** Picks `name` from the list a Select opened, as a pointer does: pressed, then released on it. */
+async function pickOption(name: string) {
+	const option = await screen.findByRole("option", { name });
+	fireEvent.pointerDown(option);
+	fireEvent.mouseDown(option);
+	fireEvent.pointerUp(option);
+	fireEvent.mouseUp(option);
+	fireEvent.click(option);
+}
