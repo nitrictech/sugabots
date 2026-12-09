@@ -21,7 +21,7 @@ import {
 	linearHandler,
 	oncall,
 } from "@/shell/story-fixtures.test-support.ts";
-import { Dialog } from "@/ui/dialog.tsx";
+import { ResponsiveDialog } from "@/ui/responsive-dialog.tsx";
 import {
 	AddProviderDialog,
 	DefaultModelSettings,
@@ -700,9 +700,9 @@ function AddProviderPreview({
 	onAdded?: (provider: ModelProvider) => Promise<void>;
 }) {
 	return (
-		<Dialog open>
-			<AddProviderDialog providers={providers} done={() => {}} onAdded={onAdded} />
-		</Dialog>
+		<ResponsiveDialog open onOpenChange={() => {}}>
+			<AddProviderDialog providers={providers} onAdded={onAdded} />
+		</ResponsiveDialog>
 	);
 }
 

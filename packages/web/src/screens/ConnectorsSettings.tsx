@@ -44,16 +44,15 @@ import { BotAvatar } from "@/shell/Bot.tsx";
 import { Alert } from "@/ui/alert.tsx";
 import { Button, buttonVariants } from "@/ui/button.tsx";
 import { ConnectorMark } from "@/ui/connector-mark.tsx";
-import { Dialog } from "@/ui/dialog.tsx";
-import {
-	DialogFormBody,
-	DialogFormFooter,
-	DialogFormFrame,
-	DialogFormHeader,
-	DialogFormScroll,
-	DialogFormStep,
-} from "@/ui/dialog-form.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
+import {
+	ResponsiveDialog,
+	ResponsiveDialogBody,
+	ResponsiveDialogContent,
+	ResponsiveDialogFooter,
+	ResponsiveDialogForm,
+	ResponsiveDialogHeader,
+} from "@/ui/responsive-dialog.tsx";
 import { noMatchesLabel, SearchField, useSearchFilter } from "@/ui/search-field.tsx";
 import { SegmentedControl } from "@/ui/segmented-control.tsx";
 import {
@@ -133,7 +132,7 @@ export function ConnectorsSettings({
 				)}
 			</SettingsGroup>
 			{canManage && (
-				<Dialog open={adding} onOpenChange={onAddingChange}>
+				<ResponsiveDialog open={adding} onOpenChange={onAddingChange}>
 					{adding && (
 						<AddConnectorDialog
 							projectId={projectId}
@@ -143,7 +142,7 @@ export function ConnectorsSettings({
 							done={() => onAddingChange(false)}
 						/>
 					)}
-				</Dialog>
+				</ResponsiveDialog>
 			)}
 		</>
 	);
@@ -490,9 +489,9 @@ function AddConnectorDialog({
 }) {
 	const [choice, setChoice] = useState<Choice>();
 	return (
-		<DialogFormFrame>
+		<ResponsiveDialogContent>
 			{choice === "github" ? (
-				<GitHubConnectStep projectId={projectId} onBack={() => setChoice(undefined)} done={done} />
+				<GitHubConnectStep projectId={projectId} onBack={() => setChoice(undefined)} />
 			) : choice === "custom" || choice === "http" ? (
 				<ByUrlStep
 					projectId={projectId}
@@ -512,10 +511,9 @@ function AddConnectorDialog({
 					available={available}
 					offersGitHub={offersGitHub}
 					onChoose={setChoice}
-					done={done}
 				/>
 			)}
-		</DialogFormFrame>
+		</ResponsiveDialogContent>
 	);
 }
 
@@ -532,14 +530,12 @@ function BuiltInConnectorList({
 	available,
 	offersGitHub,
 	onChoose,
-	done,
 }: {
 	/** Who the connector is added to: the bot or project, by name. */
 	addingTo: string;
 	available: readonly BuiltInConnector[];
 	offersGitHub: boolean;
 	onChoose: (choice: Choice) => void;
-	done: () => void;
 }) {
 	const choices = [
 		...(offersGitHub ? [GITHUB_APP] : []),
@@ -550,11 +546,12 @@ function BuiltInConnectorList({
 		offered.description,
 	]);
 	return (
-		<DialogFormStep onSubmit={(event) => event.preventDefault()}>
-			<DialogFormHeader title={`Add to ${addingTo}`} />
-			<DialogFormBody>
+		<>
+			<ResponsiveDialogHeader title={`Add to ${addingTo}`} />
+
+			<ResponsiveDialogBody>
 				<SearchField label="Search connectors" value={query} onChange={setQuery} />
-				<DialogFormScroll height="picker">
+				<div className="flex flex-col gap-5 md:max-h-picker md:overflow-y-auto">
 					{matches.length > 0 && (
 						<SettingsGroup>
 							{matches.map((offered) => (
@@ -609,10 +606,10 @@ function BuiltInConnectorList({
 							onClick={() => onChoose("http")}
 						/>
 					</SettingsGroup>
-				</DialogFormScroll>
-			</DialogFormBody>
-			<DialogFormFooter onCancel={done} />
-		</DialogFormStep>
+				</div>
+			</ResponsiveDialogBody>
+			<ResponsiveDialogFooter />
+		</>
 	);
 }
 
@@ -637,34 +634,33 @@ function BuiltInConnectorStep({
 	}
 
 	return (
-		<DialogFormStep onSubmit={submit}>
-			<DialogFormHeader
+		<>
+			<ResponsiveDialogHeader
 				title={builtIn.name}
 				onBack={onBack}
 				backDisabled={actions.connect.isPending}
 			/>
-			<DialogFormBody>
-				<div className="flex flex-col items-center gap-1.5 pb-1 text-center">
-					<ConnectorMark markId={builtIn.id} name={builtIn.name} />
-					<span className="text-xs text-muted-foreground">{builtIn.description}</span>
-				</div>
-				{actions.connect.error && (
-					<Alert variant="destructive">{failureMessage(actions.connect.error)}</Alert>
-				)}
-				<Button
-					type="submit"
-					size="lg"
-					className="mt-2 w-full"
-					disabled={actions.connect.isPending}
-				>
-					Connect {builtIn.name}
-					<ArrowUpRight aria-hidden />
-				</Button>
-				<p className="m-0 text-center text-xs text-subtle-foreground">
-					You'll sign in to {builtIn.name} next.
-				</p>
-			</DialogFormBody>
-		</DialogFormStep>
+			<ResponsiveDialogForm onSubmit={submit}>
+				<ResponsiveDialogBody>
+					<div className="flex flex-col items-center gap-1.5 pb-1 text-center">
+						<ConnectorMark markId={builtIn.id} name={builtIn.name} />
+						<span className="text-xs text-muted-foreground">{builtIn.description}</span>
+					</div>
+					{actions.connect.error && (
+						<Alert variant="destructive">{failureMessage(actions.connect.error)}</Alert>
+					)}
+					<p className="m-0 text-center text-xs text-subtle-foreground">
+						You'll sign in to {builtIn.name} next.
+					</p>
+				</ResponsiveDialogBody>
+				<ResponsiveDialogFooter busy={actions.connect.isPending} cancel={false}>
+					<Button type="submit" disabled={actions.connect.isPending}>
+						Connect {builtIn.name}
+						<ArrowUpRight data-icon="inline-end" aria-hidden />
+					</Button>
+				</ResponsiveDialogFooter>
+			</ResponsiveDialogForm>
+		</>
 	);
 }
 
@@ -750,94 +746,95 @@ function ByUrlStep({
 	}
 
 	return (
-		<DialogFormStep onSubmit={submit}>
-			<DialogFormHeader
+		<>
+			<ResponsiveDialogHeader
 				title={isEndpoint ? "HTTP endpoint" : "Connect by URL"}
 				onBack={onBack}
 				backDisabled={pending}
 			/>
-			<DialogFormBody>
-				<SettingsGroup
-					note={
-						isEndpoint
-							? "Bots can send GET, POST, PUT, PATCH and DELETE requests to paths under this address. They never see the secret."
-							: undefined
-					}
-				>
-					<SettingsFieldRow
-						label="Name"
-						value={name}
-						onChange={setName}
-						placeholder="e.g. Team wiki"
-					/>
-					<SettingsFieldRow
-						label="Server URL"
-						value={url}
-						onChange={clearingOutcome(setUrl)}
-						placeholder={isEndpoint ? "https://api.example.com/v1" : "https://mcp.example.com/mcp"}
-						mono
-					/>
-				</SettingsGroup>
-				<SettingsGroup note={signInMethodNote[method]}>
-					<SettingsRow
-						label="Sign in with"
-						trailing={
-							<SegmentedControl
-								aria-label="How to sign in to the server"
-								value={method}
-								onValueChange={clearingOutcome(setMethod)}
-								options={
-									isEndpoint
-										? signInMethodOptions.filter((option) => option.value !== "oauth")
-										: signInMethodOptions
-								}
-							/>
+			<ResponsiveDialogForm onSubmit={submit}>
+				<ResponsiveDialogBody>
+					<SettingsGroup
+						note={
+							isEndpoint
+								? "Bots can send GET, POST, PUT, PATCH and DELETE requests to paths under this address. They never see the secret."
+								: undefined
 						}
-					/>
-					{method === "token" && (
+					>
 						<SettingsFieldRow
-							label="Access token"
-							value={secret}
-							onChange={clearingOutcome(setSecret)}
-							placeholder="Optional"
-							mono
-							secret
+							label="Name"
+							value={name}
+							onChange={setName}
+							placeholder="e.g. Team wiki"
 						/>
-					)}
-					{method === "header" && (
-						<>
+						<SettingsFieldRow
+							label="Server URL"
+							value={url}
+							onChange={clearingOutcome(setUrl)}
+							placeholder={
+								isEndpoint ? "https://api.example.com/v1" : "https://mcp.example.com/mcp"
+							}
+							mono
+						/>
+					</SettingsGroup>
+					<SettingsGroup note={signInMethodNote[method]}>
+						<SettingsRow
+							label="Sign in with"
+							trailing={
+								<SegmentedControl
+									aria-label="How to sign in to the server"
+									value={method}
+									onValueChange={clearingOutcome(setMethod)}
+									options={
+										isEndpoint
+											? signInMethodOptions.filter((option) => option.value !== "oauth")
+											: signInMethodOptions
+									}
+								/>
+							}
+						/>
+						{method === "token" && (
 							<SettingsFieldRow
-								label="Header name"
-								value={secretHeader}
-								onChange={clearingOutcome(setSecretHeader)}
-								placeholder="X-API-Key"
-								mono
-							/>
-							<SettingsFieldRow
-								label="Secret"
+								label="Access token"
 								value={secret}
 								onChange={clearingOutcome(setSecret)}
 								placeholder="Optional"
 								mono
 								secret
 							/>
-						</>
-					)}
-				</SettingsGroup>
-				{outcome &&
-					(outcome.ok ? (
-						<Alert role="status">
-							<CircleCheck aria-hidden />
-							Connector answered
-						</Alert>
-					) : (
-						<Alert variant="destructive">{outcome.message}</Alert>
-					))}
-			</DialogFormBody>
-			<DialogFormFooter
-				beside={
-					method !== "oauth" &&
-					!isEndpoint && (
+						)}
+						{method === "header" && (
+							<>
+								<SettingsFieldRow
+									label="Header name"
+									value={secretHeader}
+									onChange={clearingOutcome(setSecretHeader)}
+									placeholder="X-API-Key"
+									mono
+								/>
+								<SettingsFieldRow
+									label="Secret"
+									value={secret}
+									onChange={clearingOutcome(setSecret)}
+									placeholder="Optional"
+									mono
+									secret
+								/>
+							</>
+						)}
+					</SettingsGroup>
+					{outcome &&
+						(outcome.ok ? (
+							<Alert role="status">
+								<CircleCheck aria-hidden />
+								Connector answered
+							</Alert>
+						) : (
+							<Alert variant="destructive">{outcome.message}</Alert>
+						))}
+				</ResponsiveDialogBody>
+				<ResponsiveDialogFooter busy={pending} cancel={false}>
+					{method !== "oauth" && !isEndpoint && (
 						<Button
 							type="button"
 							variant="secondary"
@@ -846,12 +843,12 @@ function ByUrlStep({
 						>
 							{actions.testUnsaved.isPending ? "Testing…" : "Test"}
 						</Button>
-					)
-				}
-				action={method === "oauth" ? "Sign in" : "Add"}
-				actionDisabled={!ready || pending}
-				cancel={false}
-			/>
-		</DialogFormStep>
+					)}
+					<Button type="submit" disabled={!ready || pending}>
+						{method === "oauth" ? "Sign in" : "Add"}
+					</Button>
+				</ResponsiveDialogFooter>
+			</ResponsiveDialogForm>
+		</>
 	);
 }

@@ -189,8 +189,6 @@
 
 	/* Separation is by colour and hairline, not shadow; only floating things cast one. */
 	--scrim: rgba(0, 0, 0, 0.55);
-	--dialog-max-width: calc(100% - 20px);
-	--dialog-compact-max-width: min(360px, var(--dialog-max-width));
 	/*
 	 * Search opens part way down what the keyboard leaves, so its box stays put as
 	 * results come and go, and stops as far from the foot.
@@ -2202,4 +2200,21 @@
 }
 @utility view-transition-workspace-sidebar {
 	view-transition-name: workspace-sidebar;
+}
+
+/*
+ * A responsive dialog's phone sheet sits above the on-screen keyboard, which
+ * Base UI's keyboard provider measures into `--drawer-keyboard-inset`, giving
+ * up most of its gap at the top while the keyboard is open, so its field and
+ * actions stay in view. Outside a layer, so it wins over the stock Drawer's
+ * own utilities.
+ */
+[data-slot="drawer-popup"][data-responsive-dialog] {
+	--keyboard: var(--drawer-keyboard-inset, 0px);
+	bottom: var(--keyboard);
+	--drawer-content-max-height: calc(
+		100dvh -
+		var(--keyboard) -
+		clamp(1rem, 6rem - var(--keyboard), 6rem)
+	);
 }

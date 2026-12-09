@@ -56,9 +56,9 @@ import { Splash } from "@/shell/Splash.tsx";
 import { Alert } from "@/ui/alert.tsx";
 import { Button } from "@/ui/button.tsx";
 import { DeleteDialog } from "@/ui/delete-dialog.tsx";
-import { Dialog } from "@/ui/dialog.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { Input } from "@/ui/input.tsx";
+import { ResponsiveDialog } from "@/ui/responsive-dialog.tsx";
 import { noMatchesLabel, SearchField, useSearchFilter } from "@/ui/search-field.tsx";
 import { SettingsGroup, SettingsRow } from "@/ui/settings-page.tsx";
 import { AuthBackButton, AuthHeading, QuietLink } from "./AuthLayout.tsx";
@@ -419,18 +419,17 @@ function ConnectProviderStep({
 			>
 				Choose a provider
 			</Button>
-			<Dialog open={adding} onOpenChange={setAdding}>
+			<ResponsiveDialog open={adding} onOpenChange={setAdding}>
 				{adding && (
 					<AddProviderDialog
 						providers={providers}
-						done={() => setAdding(false)}
 						onAdded={async (provider) => {
 							await listModels(provider.id);
 							onConnected(provider.id);
 						}}
 					/>
 				)}
-			</Dialog>
+			</ResponsiveDialog>
 		</div>
 	);
 }

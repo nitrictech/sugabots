@@ -11,13 +11,15 @@ import { failureMessage } from "@/lib/failure.ts";
 import { useProviderActions } from "@/lib/model-providers.ts";
 import { Button, buttonVariants } from "@/ui/button.tsx";
 import { CopyIconButton } from "@/ui/copy-icon-button.tsx";
-import { Dialog, DialogDescription } from "@/ui/dialog.tsx";
 import {
-	DialogForm,
-	DialogFormBody,
-	DialogFormFooter,
-	DialogFormHeader,
-} from "@/ui/dialog-form.tsx";
+	ResponsiveDialog,
+	ResponsiveDialogBody,
+	ResponsiveDialogContent,
+	ResponsiveDialogDescription,
+	ResponsiveDialogFooter,
+	ResponsiveDialogForm,
+	ResponsiveDialogHeader,
+} from "@/ui/responsive-dialog.tsx";
 import { SettingsRowAlert } from "@/ui/settings-page.tsx";
 import { ProviderFieldRow } from "./provider-field-row.tsx";
 
@@ -103,7 +105,7 @@ export function ProviderSignInRow({
 				</ProviderFieldRow>
 			)}
 			{shownError && <SettingsRowAlert>{shownError}</SettingsRowAlert>}
-			<Dialog open={warning} onOpenChange={setWarning}>
+			<ResponsiveDialog open={warning} onOpenChange={setWarning}>
 				{warning && (
 					<SingleUserWarning
 						plan={provider.builtIn ? providerBuiltIn(provider.builtIn).name : provider.name}
@@ -111,7 +113,7 @@ export function ProviderSignInRow({
 						onContinue={start}
 					/>
 				)}
-			</Dialog>
+			</ResponsiveDialog>
 		</>
 	);
 }
@@ -141,29 +143,32 @@ function SingleUserWarning({
 }) {
 	const terms = ACCOUNT_SHARING_TERMS[service];
 	return (
-		<DialogForm
-			width="compact"
-			onSubmit={(event) => {
-				event.preventDefault();
-				onContinue();
-			}}
-		>
-			<DialogFormHeader title="Single-member servers only" />
-			<DialogFormBody>
-				<DialogDescription className="m-0 flex gap-2.5 text-xs text-muted-foreground">
-					<TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
-					<span>
-						A {plan} plan is for one member. Only connect yours if nobody else uses this Sugabots
-						install. See{" "}
-						<a href={terms.url} target="_blank" rel="noreferrer" className="text-link">
-							{terms.owner}'s terms
-						</a>
-						.
-					</span>
-				</DialogDescription>
-			</DialogFormBody>
-			<DialogFormFooter action="Sign in" />
-		</DialogForm>
+		<ResponsiveDialogContent width="compact">
+			<ResponsiveDialogHeader title="Single-member servers only" />
+			<ResponsiveDialogForm
+				onSubmit={(event) => {
+					event.preventDefault();
+					onContinue();
+				}}
+			>
+				<ResponsiveDialogBody>
+					<ResponsiveDialogDescription className="m-0 flex gap-2.5 text-xs text-muted-foreground">
+						<TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
+						<span>
+							A {plan} plan is for one member. Only connect yours if nobody else uses this Sugabots
+							install. See{" "}
+							<a href={terms.url} target="_blank" rel="noreferrer" className="text-link">
+								{terms.owner}'s terms
+							</a>
+							.
+						</span>
+					</ResponsiveDialogDescription>
+				</ResponsiveDialogBody>
+				<ResponsiveDialogFooter>
+					<Button type="submit">Sign in</Button>
+				</ResponsiveDialogFooter>
+			</ResponsiveDialogForm>
+		</ResponsiveDialogContent>
 	);
 }
 
