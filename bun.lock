@@ -404,7 +404,7 @@
   "catalog": {
     "@effect/platform-node": "4.2.1",
     "@effect/sql-pg": "4.2.1",
-    "@nitric/suga-icons": "^0.2.1",
+    "@nitric/suga-icons": "^0.3.0",
     "@types/pg": "^8.23.1",
     "better-auth": "^1.7.29",
     "drizzle-orm": "1.0.0-rc.5",
@@ -787,7 +787,7 @@
 
     "@napi-rs/wasm-runtime": ["@napi-rs/wasm-runtime@1.2.4", "", { "dependencies": { "@tybys/wasm-util": "^0.10.3" }, "peerDependencies": { "@emnapi/core": "^1.7.1 || ^2.0.0-alpha.4", "@emnapi/runtime": "^1.7.1 || ^2.0.0-alpha.4" } }, "sha512-AJxoUD2/15ESHbvpcyjU274nsAPLuOtPHCk0vKJM5pj//Fg/B1FXNWjPnXTT9PymCYYiHo4zPj0ZomXBKhoy7g=="],
 
-    "@nitric/suga-icons": ["@nitric/suga-icons@0.2.1", "", { "peerDependencies": { "react": ">=19" } }, "sha512-yUBOTqarKeycJp8b3M3MSjArusySi9DeGfJfuHxMwlMLd6Q7h4ZfQTgRbwFtfsVzYlVmdHn0BlHS6hGWVBKrpA=="],
+    "@nitric/suga-icons": ["@nitric/suga-icons@0.3.0", "", { "peerDependencies": { "react": ">=19" } }, "sha512-9/qNBD8EqnPCzUs2EMabmfQwyR3MjNXAlslA62oVHt1GOfz8RnMGDrBxzc6d/fYxiIH5V9DXYGnUkTaGrOUGTA=="],
 
     "@noble/ciphers": ["@noble/ciphers@2.4.0", "", {}, "sha512-AnjFn0Jv92laAkvMrghlFZq4qQCIN/4DxFV/eooqtC2YTjB7kBeLMS2T9KJX4Dn+ZVXLOwK0lSgqDtx9gvxtiw=="],
 
