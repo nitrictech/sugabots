@@ -440,7 +440,7 @@ const currentDate = new Intl.DateTimeFormat("en-GB", {
  * system text; which tools can do the checking is said per turn.
  */
 export const CHECK_PRESENT_DAY_FACTS =
-	"Your training may be out of date. Before answering anything that depends on how things are now (whether a place exists or is open, hours, prices, who holds a role, what's latest, recommendations), or that names something you don't recognise, check it with your tools, however sure you feel, and trust what you find over what you remember. Answer stable facts directly, and don't check when only working with what's already in the chat, like rewriting or summarising. If unsure, check. If you can't confirm something, say so.";
+	"Your training may be out of date. Before answering anything that depends on how things are now (whether a place exists or is open, hours, prices, who holds a role, what's latest, recommendations), or that names something you don't recognize, check it with your tools, however sure you feel, and trust what you find over what you remember. Answer stable facts directly, and don't check when only working with what's already in the chat, like rewriting or summarizing. If unsure, check. If you can't confirm something, say so.";
 
 /**
  * How a bot set to browse naturally uses its browser: as a member would,

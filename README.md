@@ -122,7 +122,7 @@ illustrations and avatars) are not licensed under the MIT License. See the notic
 [logos and avatars](packages/avatars/README.md) and
 [website brand and marketing assets](packages/website/README.md).
 
-The avatar geometry, colour definitions, and rendering code remain MIT licensed.
+The avatar geometry, color definitions, and rendering code remain MIT licensed.
 
 Forks and derivative products may use the MIT-licensed software, but should use
 their own name and branding. Unofficial forks and derivative products must not

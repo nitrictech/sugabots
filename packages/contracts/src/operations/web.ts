@@ -15,7 +15,7 @@ const refusals = [ResourceHidden, WebToolOff, ApprovalNeeded, ApprovalRefused] a
 export const webContracts = {
 	"web.fetch": OperationContract.make("web.fetch", {
 		description:
-			"Read a public web page. Give it the full address of a page a member shared, one you know, or one from a search result, and you get the page's title and main content as Markdown to quote or summarise. Pages are fetched over HTTPS; it cannot sign in, run scripts, or reach private networks. When your reply relies on what a page says, name its URL.",
+			"Read a public web page. Give it the full address of a page a member shared, one you know, or one from a search result, and you get the page's title and main content as Markdown to quote or summarize. Pages are fetched over HTTPS; it cannot sign in, run scripts, or reach private networks. When your reply relies on what a page says, name its URL.",
 		input: Schema.Struct({
 			url: Schema.String.check(
 				Schema.isMinLength(1),

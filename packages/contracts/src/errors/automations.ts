@@ -195,7 +195,7 @@ const ScheduleProblem = Schema.Literals([
 
 const SCHEDULE_PROBLEM_USER_MESSAGES: Record<typeof ScheduleProblem.Type, UserText> = {
 	notFiveFields: userText`Use a five-field cron expression`,
-	unknownTimeZone: userText`That time zone isn't recognised`,
+	unknownTimeZone: userText`That time zone isn't recognized`,
 	unparseable: userText`That cron expression is invalid`,
 	neverRuns: userText`That timetable never runs`,
 };

@@ -281,7 +281,7 @@ Commits & PR titles must use `conventional commits` format (i.e. `type(optional 
 
 ## UI development
 
-Storybook is the catalogue of the app's controls, product components, and
+Storybook is the catalog of the app's controls, product components, and
 views. Stories live beside the production components in `packages/web/src`.
 Keep story-only support beside the stories in `*.test-support.ts` or `*.test-support.tsx` files.
 
@@ -290,6 +290,13 @@ Keep story-only support beside the stories in `*.test-support.ts` or `*.test-sup
 Write contractions in the web app, user messages, the website and the docs:
 `Couldn't load this chat`, not `Could not load this chat`. Text only bots read,
 such as prompts and tool descriptions, isn't covered.
+
+### Spelling
+
+Use US spelling in the web app, user messages, the website, the docs and text
+bots read, such as prompts and tool descriptions: `color`, `canceled`,
+`summarize`, not `colour`, `cancelled`, `summarise`. Stored values and API
+names keep the spelling they shipped with, such as the `cancelled` status.
 
 ### Browser storage
 
@@ -335,7 +342,7 @@ violations fail the checks. There are no screenshot comparisons.
 3. Use real components, semantic tokens, and realistic deterministic fixtures.
    Add a short description saying when the pattern is useful.
 4. Use `storybook/test` for interaction assertions. Test visible outcomes and
-   keyboard behaviour, not implementation details.
+   keyboard behavior, not implementation details.
 5. Check light and dark themes and relevant viewports from the toolbar.
 6. Run the story tests and the web type check. Stories tagged `ai-generated`
    need human review; remove the tag once reviewed.
