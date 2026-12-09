@@ -1,8 +1,8 @@
 import { Plus } from "lucide-react";
-import { useState } from "react";
 import { useConnectors } from "@/lib/connectors.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import {
+	ownerLink,
 	ownerName,
 	type ResourceOwner,
 	resourcePermissions,
@@ -19,7 +19,7 @@ import { ConnectorsSettings, ProjectBotsConnectors } from "./ConnectorsSettings.
 /**
  * A bot's or a project's connectors, as one of its own pages beside its
  * chats: the services it is connected to, each with what its tools are set
- * to, and adding another; or, with `connectorId`, that one on its own page.
+ * to, and a link to add another; or, with `connectorId`, that one on its own page.
  * A bot's are its default project's. A project's page shows its bots' own
  * too, which they use there as well.
  */
@@ -41,7 +41,6 @@ export function ConnectorsPage({
 }
 
 function ConnectorList({ owner, signInError }: { owner: ResourceOwner; signInError?: string }) {
-	const [adding, setAdding] = useState(false);
 	const canManage = resourcePermissions(owner).manageConnectors;
 	return (
 		<Page
@@ -50,19 +49,18 @@ function ConnectorList({ owner, signInError }: { owner: ResourceOwner; signInErr
 			place={{ kind: "owner", owner }}
 			actions={
 				canManage && (
-					<IconButton label="Add connector" shape="square" onClick={() => setAdding(true)}>
+					<IconButton
+						label="Add connector"
+						shape="square"
+						render={ownerLink(owner, { page: "newConnector" })}
+					>
 						<Plus size={16} strokeWidth={1.75} />
 					</IconButton>
 				)
 			}
 		>
 			<SettingsPage>
-				<ConnectorsSettings
-					owner={owner}
-					signInError={signInError}
-					adding={adding}
-					onAddingChange={setAdding}
-				/>
+				<ConnectorsSettings owner={owner} signInError={signInError} />
 				{"project" in owner && <ProjectBotsConnectors project={owner.project} />}
 			</SettingsPage>
 		</Page>

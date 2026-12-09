@@ -14,6 +14,7 @@ import {
 	botLink,
 	botNewAutomationLink,
 	botNewChatLink,
+	botNewConnectorLink,
 	botSettingsLink,
 	type ChatLinkSearch,
 	chatLink,
@@ -27,6 +28,7 @@ import {
 	projectLink,
 	projectNewAutomationLink,
 	projectNewChatLink,
+	projectNewConnectorLink,
 	projectSettingsLink,
 } from "@/lib/links.ts";
 
@@ -79,6 +81,7 @@ export type OwnerPage =
 	/** An automation's own page, where it is set up. */
 	| { page: "automation"; automationId: string }
 	| { page: "connectors" }
+	| { page: "newConnector" }
 	| { page: "connector"; connectorId: string }
 	| { page: "computer" }
 	| { page: "settings" };
@@ -122,6 +125,8 @@ export function ownerLinkOptions(owner: ResourceOwner, to: OwnerPage): OwnerLink
 				return botAutomationLink(bot, to.automationId);
 			case "connectors":
 				return botConnectorsLink(bot);
+			case "newConnector":
+				return botNewConnectorLink(bot);
 			case "connector":
 				return botConnectorLink(bot, { id: to.connectorId });
 			case "computer":
@@ -150,6 +155,8 @@ export function ownerLinkOptions(owner: ResourceOwner, to: OwnerPage): OwnerLink
 			return projectAutomationLink(project, to.automationId);
 		case "connectors":
 			return projectConnectorsLink(project);
+		case "newConnector":
+			return projectNewConnectorLink(project);
 		case "connector":
 			return projectConnectorLink(project, { id: to.connectorId });
 		case "computer":

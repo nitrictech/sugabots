@@ -8,6 +8,7 @@ import {
 	useReachableRepositories,
 } from "@/lib/github-connectors.ts";
 import { Alert } from "@/ui/alert.tsx";
+import { StepBackButton } from "@/ui/back-button.tsx";
 import { Button } from "@/ui/button.tsx";
 import { ConnectorMark } from "@/ui/connector-mark.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
@@ -17,7 +18,6 @@ import {
 	ResponsiveDialogBody,
 	ResponsiveDialogContent,
 	ResponsiveDialogFooter,
-	ResponsiveDialogForm,
 	ResponsiveDialogHeader,
 } from "@/ui/responsive-dialog.tsx";
 import { noMatchesLabel, SearchField, useSearchFilter } from "@/ui/search-field.tsx";
@@ -54,38 +54,36 @@ export function GitHubConnectStep({
 
 	return (
 		<>
-			<ResponsiveDialogHeader title="GitHub" onBack={onBack} backDisabled={make.isPending} />
-			<ResponsiveDialogForm onSubmit={submit}>
-				<ResponsiveDialogBody>
-					<div className="flex flex-col items-center gap-1.5 pb-1 text-center">
-						<ConnectorMark markId="github" name="GitHub" />
-						<span className="text-xs text-muted-foreground">
-							The project gets a private GitHub App of its own: you make it on GitHub, then install
-							it on the account it works on.
-						</span>
-					</div>
-					<SettingsGroup note="The organization whose repositories the project works on. Leave it empty for your own account. Making an app for an organization takes an owner or app manager there.">
-						<SettingsControlRow label="Organization" htmlFor={id}>
-							<Input
-								id={id}
-								type="text"
-								autoComplete="off"
-								spellCheck={false}
-								value={organization}
-								onChange={(event) => setOrganization(event.target.value)}
-								placeholder="Optional"
-								className="flex-1"
-							/>
-						</SettingsControlRow>
-					</SettingsGroup>
-					{make.error && <Alert variant="destructive">{failureMessage(make.error)}</Alert>}
-				</ResponsiveDialogBody>
-				<ResponsiveDialogFooter busy={make.isPending}>
+			<StepBackButton onClick={onBack} disabled={make.isPending} />
+			<form onSubmit={submit} className="flex flex-col gap-4">
+				<div className="flex flex-col items-center gap-1.5 pb-1 text-center">
+					<ConnectorMark markId="github" name="GitHub" />
+					<span className="text-xs text-muted-foreground">
+						The project gets a private GitHub App of its own: you make it on GitHub, then install it
+						on the account it works on.
+					</span>
+				</div>
+				<SettingsGroup note="The organization whose repositories the project works on. Leave it empty for your own account. Making an app for an organization takes an owner or app manager there.">
+					<SettingsControlRow label="Organization" htmlFor={id}>
+						<Input
+							id={id}
+							type="text"
+							autoComplete="off"
+							spellCheck={false}
+							value={organization}
+							onChange={(event) => setOrganization(event.target.value)}
+							placeholder="Optional"
+							className="flex-1"
+						/>
+					</SettingsControlRow>
+				</SettingsGroup>
+				{make.error && <Alert variant="destructive">{failureMessage(make.error)}</Alert>}
+				<div className="flex justify-end gap-2">
 					<Button type="submit" disabled={make.isPending}>
 						Make on GitHub
 					</Button>
-				</ResponsiveDialogFooter>
-			</ResponsiveDialogForm>
+				</div>
+			</form>
 		</>
 	);
 }

@@ -97,10 +97,10 @@ async function showConnectors() {
 	await screen.findByRole("heading", { name: "Connectors" });
 }
 
-/** Opens Add connector, and the dialog it opens. */
+/** Opens Add connector, and the page it opens. */
 async function openAdd() {
-	fireEvent.click(await screen.findByRole("button", { name: "Add connector" }));
-	return screen.findByRole("dialog", { name: `Add a connector to ${linear.name}` });
+	fireEvent.click(await screen.findByRole("link", { name: "Add connector" }));
+	return screen.findByRole("region", { name: "Add a connector" });
 }
 
 describe("a bot's Connectors page", () => {
@@ -118,7 +118,7 @@ describe("a bot's Connectors page", () => {
 
 		const list = await openAdd();
 		fireEvent.click(within(list).getByRole("button", { name: /^Notion/ }));
-		const step = await screen.findByRole("dialog", { name: "Notion" });
+		const step = await screen.findByRole("region", { name: "Notion" });
 		expect(within(step).queryByRole("radio")).toBeNull();
 		fireEvent.click(within(step).getByRole("button", { name: /Connect Notion/ }));
 
@@ -194,7 +194,7 @@ describe("a bot's Connectors page", () => {
 		await showConnectors();
 
 		fireEvent.click(within(await openAdd()).getByRole("button", { name: /Connect by URL/ }));
-		const step = await screen.findByRole("dialog", { name: "Connect by URL" });
+		const step = await screen.findByRole("region", { name: "Connect by URL" });
 		fireEvent.change(within(step).getByLabelText("Name"), { target: { value: "Wiki" } });
 		fireEvent.change(within(step).getByLabelText("Server URL"), {
 			target: { value: "https://wiki.example.com/mcp" },
@@ -228,7 +228,7 @@ describe("a bot's Connectors page", () => {
 		await showConnectors();
 
 		fireEvent.click(within(await openAdd()).getByRole("button", { name: /HTTP endpoint/ }));
-		const step = await screen.findByRole("dialog", { name: "HTTP endpoint" });
+		const step = await screen.findByRole("region", { name: "HTTP endpoint" });
 		fireEvent.change(within(step).getByLabelText("Name"), { target: { value: "Alerts" } });
 		fireEvent.change(within(step).getByLabelText("Server URL"), {
 			target: { value: "https://alerts.example.com/v2" },
@@ -251,7 +251,7 @@ describe("a bot's Connectors page", () => {
 		await showConnectors();
 
 		fireEvent.click(within(await openAdd()).getByRole("button", { name: /Connect by URL/ }));
-		const step = await screen.findByRole("dialog", { name: "Connect by URL" });
+		const step = await screen.findByRole("region", { name: "Connect by URL" });
 		fireEvent.change(within(step).getByLabelText("Server URL"), {
 			target: { value: "https://wiki.example.com/mcp" },
 		});
@@ -278,7 +278,7 @@ describe("a bot's Connectors page", () => {
 		await showConnectors();
 
 		fireEvent.click(within(await openAdd()).getByRole("button", { name: /Connect by URL/ }));
-		const step = await screen.findByRole("dialog", { name: "Connect by URL" });
+		const step = await screen.findByRole("region", { name: "Connect by URL" });
 		fireEvent.change(within(step).getByLabelText("Name"), { target: { value: "Wiki" } });
 		fireEvent.change(within(step).getByLabelText("Server URL"), {
 			target: { value: "https://wiki.example.com/mcp" },
@@ -302,7 +302,7 @@ describe("a bot's Connectors page", () => {
 		await showConnectors();
 
 		fireEvent.click(within(await openAdd()).getByRole("button", { name: /Connect by URL/ }));
-		const step = await screen.findByRole("dialog", { name: "Connect by URL" });
+		const step = await screen.findByRole("region", { name: "Connect by URL" });
 		fireEvent.change(within(step).getByLabelText("Name"), { target: { value: "Wiki" } });
 		fireEvent.change(within(step).getByLabelText("Server URL"), {
 			target: { value: "https://wiki.example.com/mcp" },
@@ -605,7 +605,7 @@ describe("a bot's Connectors page", () => {
 
 		const row = await screen.findByRole("article", { name: "Wiki" });
 		expect(within(row).queryByRole("button")).toBeNull();
-		expect(screen.queryByRole("button", { name: "Add connector" })).toBeNull();
+		expect(screen.queryByRole("link", { name: "Add connector" })).toBeNull();
 
 		fireEvent.click(within(row).getByRole("link", { name: /^Wiki, / }));
 		await openedWiki();
@@ -647,7 +647,7 @@ describe("coming back from a connector sign-in", () => {
 			params: { workspace: "suga", bot: triager.handle },
 		});
 		await screen.findByRole("navigation", { name: `${triager.name}'s pages` });
-		await screen.findByRole("button", { name: "Add connector" });
+		await screen.findByRole("link", { name: "Add connector" });
 		expect(screen.queryByText(/Signing in did not finish/)).toBeNull();
 	});
 
