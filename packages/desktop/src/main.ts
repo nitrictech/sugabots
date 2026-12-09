@@ -17,6 +17,8 @@ import {
 	type ServerToShow,
 	savedServerSession,
 } from "./app-window.ts";
+import { LinkedComputers } from "./linked-computers.ts";
+import type { LocalMcpServerResult } from "./local-mcp-servers.ts";
 import { loadLocalPage, localPreload } from "./local-page.ts";
 import {
 	loadSavedServers,
@@ -31,6 +33,7 @@ import {
 	serverLabel,
 	serversGroupedByOrigin,
 	serverUrl,
+	withLinkRemoved,
 	withServerAdded,
 	withServerOpened,
 	withServerRemoved,
@@ -41,6 +44,7 @@ import {
 } from "./saved-servers.ts";
 import { findServer, typedAddress } from "./server.ts";
 import { type ConnectResult, setupChannels } from "./setup/bridge.ts";
+import { type ThisComputerState, thisComputerIpc } from "./this-computer/bridge.ts";
 
 /** For development: opens this server, in a session of its own, without asking or saving it. */
 const serverOverride: ServerToShow | undefined = process.env.SUGABOTS_URL
@@ -55,6 +59,9 @@ let appWindow: AppWindow | undefined;
 /** The page the app window shows, which says which workspace is open. */
 let shownUrl: string | undefined;
 let setupWindow: BrowserWindow | undefined;
+let thisComputerWindow: BrowserWindow | undefined;
+/** Loaded once the app is ready, before any menu can open the This computer window. */
+let linkedComputers: LinkedComputers | undefined;
 // Held for the app's lifetime, since a garbage-collected Tray disappears.
 let tray: Tray | undefined;
 /** One per saved server, so the menus list the workspaces of every account, not only the one open. */
@@ -174,6 +181,7 @@ function signedIn(id: ServerId, signIn: SignIn | undefined) {
 	const updated = withSignIn(saved, id, signIn);
 	if (updated === saved) return;
 	saved = updated;
+	linkedComputers?.update(saved);
 	serversChanged();
 	void saveSavedServers(saved);
 }
@@ -190,6 +198,7 @@ async function removeServer(server: SavedServer) {
 	if (response !== 0) return;
 	saved = withServerRemoved(saved, server.id);
 	watchSignIns();
+	void linkedComputers?.forget(server.id);
 	if (appWindow?.serverId === server.id) {
 		const next = serverById(saved, saved.current);
 		if (next) showServer({ id: next.id, url: serverUrl(next) });
@@ -237,11 +246,98 @@ function openSetup(openOrigin?: string) {
 	void loadLocalPage(setupWindow.webContents, "setup", query);
 }
 
+const linkedComputersEvents = {
+	changed: thisComputerChanged,
+	removed: (id: ServerId) => {
+		saved = withLinkRemoved(saved, id, true);
+		linkedComputers?.update(saved);
+		void saveSavedServers(saved);
+	},
+	signedOut: (id: ServerId) => signInWatches.get(id)?.recheck(),
+};
+
+/**
+ * Shows, for each signed-in account, whether this machine is linked to it and
+ * the local MCP servers it offers there, and lets the member add, sign in to
+ * and remove them.
+ */
+function openThisComputer() {
+	const computers = linkedComputers;
+	if (!computers) return;
+	if (thisComputerWindow) {
+		bringToFront(thisComputerWindow);
+		return;
+	}
+	thisComputerWindow = new BrowserWindow({
+		title: "This computer",
+		width: 640,
+		height: 640,
+		webPreferences: { preload: localPreload("this-computer") },
+	});
+	thisComputerWindow.removeMenu();
+	const { ipc } = thisComputerWindow.webContents;
+	ipc.handle(thisComputerIpc.state, (): Promise<ThisComputerState> => computers.state(saved));
+	ipc.handle(
+		thisComputerIpc.addMcpServer,
+		async (_event, serverId: unknown, address: unknown): Promise<LocalMcpServerResult> => {
+			const server = savedServerOf(serverId);
+			if (!server || typeof address !== "string") {
+				return { ok: false, message: "That account was removed." };
+			}
+			return (await computers.localServers(server.id)).add(address);
+		},
+	);
+	ipc.handle(
+		thisComputerIpc.signInToMcpServer,
+		async (_event, serverId: unknown, handle: unknown): Promise<LocalMcpServerResult> => {
+			const server = savedServerOf(serverId);
+			if (!server || typeof handle !== "string") {
+				return { ok: false, message: "That account was removed." };
+			}
+			return (await computers.localServers(server.id)).signIn(handle);
+		},
+	);
+	ipc.handle(
+		thisComputerIpc.removeMcpServer,
+		async (_event, serverId: unknown, handle: unknown): Promise<void> => {
+			const server = savedServerOf(serverId);
+			if (!server || typeof handle !== "string") return;
+			await (await computers.localServers(server.id)).remove(handle);
+		},
+	);
+	ipc.handle(thisComputerIpc.linkAgain, async (_event, serverId: unknown): Promise<void> => {
+		const server = savedServerOf(serverId);
+		if (!server) return;
+		saved = withLinkRemoved(saved, server.id, false);
+		computers.update(saved);
+		await saveSavedServers(saved);
+	});
+	thisComputerWindow.on("closed", () => {
+		thisComputerWindow = undefined;
+	});
+	void loadLocalPage(thisComputerWindow.webContents, "this-computer");
+	// So the window shows whether each local MCP server answers now, not when it was last asked.
+	for (const server of saved.servers) {
+		if (server.account) void computers.localServers(server.id).then((servers) => servers.refresh());
+	}
+}
+
+/** Asks the This computer window, if open, to show the state again. */
+function thisComputerChanged() {
+	thisComputerWindow?.webContents.send(thisComputerIpc.changed);
+}
+
+/** The saved server a page named by `serverId`, which comes from a page, so it is checked rather than trusted. */
+function savedServerOf(serverId: unknown): SavedServer | undefined {
+	return typeof serverId === "string" ? serverById(saved, ServerId.make(serverId)) : undefined;
+}
+
 /** Menus list the saved servers' workspaces, so they're rebuilt whenever those or the one open change. */
 function serversChanged() {
 	Menu.setApplicationMenu(Menu.buildFromTemplate(applicationMenu()));
 	tray?.setContextMenu(Menu.buildFromTemplate(trayMenu()));
 	appWindow?.refreshTitle();
+	thisComputerChanged();
 }
 
 /**
@@ -321,7 +417,14 @@ function applicationMenu(): MenuItemConstructorOptions[] {
 				{ role: "togglefullscreen" },
 			],
 		},
-		{ label: "Workspace", submenu: workspaceMenuItems() },
+		{
+			label: "Workspace",
+			submenu: [
+				...workspaceMenuItems(),
+				{ type: "separator" },
+				{ label: "This computer…", click: openThisComputer },
+			],
+		},
 		{ role: "windowMenu" },
 	];
 }
@@ -329,6 +432,7 @@ function applicationMenu(): MenuItemConstructorOptions[] {
 function trayMenu(): MenuItemConstructorOptions[] {
 	return [
 		{ label: "Open Sugabots", click: openApp },
+		{ label: "This computer…", click: openThisComputer },
 		{ type: "separator" },
 		...workspaceMenuItems(),
 		{ type: "separator" },
@@ -360,6 +464,8 @@ if (app.requestSingleInstanceLock()) {
 	// Not awaited: Electron emits `ready` only once this module has finished evaluating.
 	void app.whenReady().then(async () => {
 		saved = await loadSavedServers();
+		linkedComputers = await LinkedComputers.load(linkedComputersEvents);
+		linkedComputers.update(saved);
 		watchSignIns();
 		tray = createTray();
 		app.on("quit", () => tray?.destroy());

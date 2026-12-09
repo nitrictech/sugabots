@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { Option, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { app } from "electron";
 
 /** Names a saved server's session. Saving a server twice gives two sessions, to stay signed in to two accounts on it. */
@@ -27,6 +27,14 @@ const SavedServer = Schema.Struct({
 	workspaces: Schema.optional(Schema.Array(SavedWorkspace)),
 	/** The slug of the workspace last open in it, which opening it again returns to. */
 	lastWorkspace: Schema.optional(Schema.String),
+	/**
+	 * The app's own id for this machine as a linked computer of this saved
+	 * server, made once and kept, so registering again updates the same one.
+	 * One saved before linking is given one as it is loaded.
+	 */
+	machineKey: Schema.String.pipe(Schema.withDecodingDefaultKey(Effect.sync(() => randomUUID()))),
+	/** The account that removed this machine from its linked computers, which the app doesn't link again until the member asks. */
+	linkRemovedBy: Schema.optional(Schema.String),
 });
 export type SavedServer = typeof SavedServer.Type;
 
@@ -51,7 +59,10 @@ export async function loadSavedServers(): Promise<SavedServers> {
 	const text = await readFile(settingsPath(), "utf8").catch(() => undefined);
 	const saved = Option.getOrElse(decodeSettings(text), (): SavedServers => ({ servers: [] }));
 	// The file is the member's to edit, so `current` might name a server that isn't saved.
-	return withServerOpened(saved, saved.current);
+	const opened = withServerOpened(saved, saved.current);
+	// Saved at once, since a machine key made again on the next launch would register another linked computer.
+	if (opened.servers.length > 0) await saveSavedServers(opened);
+	return opened;
 }
 
 export async function saveSavedServers(saved: SavedServers): Promise<void> {
@@ -72,7 +83,7 @@ export function serversGroupedByOrigin(saved: SavedServers): SavedServer[] {
 
 /** Saves `origin` again with a session of its own, and makes it the one the app opens. */
 export function withServerAdded(saved: SavedServers, origin: string): SavedServers {
-	const server = { id: ServerId.make(randomUUID()), origin };
+	const server = { id: ServerId.make(randomUUID()), origin, machineKey: randomUUID() };
 	return { servers: [...saved.servers, server], current: server.id };
 }
 
@@ -108,6 +119,18 @@ export function withSignIn(
 		server.account === signIn?.account &&
 		JSON.stringify(server.workspaces ?? []) === JSON.stringify(workspaces);
 	return unchanged ? saved : withServer(saved, id, { account: signIn?.account, workspaces });
+}
+
+/** Records that the account `id` is signed in as removed this machine from its linked computers, or, with `removed` false, that the member asked to link it again. */
+export function withLinkRemoved(saved: SavedServers, id: ServerId, removed: boolean): SavedServers {
+	const server = serverById(saved, id);
+	if (!server) return saved;
+	return withServer(saved, id, { linkRemovedBy: removed ? server.account : undefined });
+}
+
+/** The account the app links `server` for: the one it's signed in as, unless that account removed this machine. */
+export function linkedAccount(server: SavedServer): string | undefined {
+	return server.linkRemovedBy === server.account ? undefined : server.account;
 }
 
 /** How menus and titles name a saved server: its host and who it's signed in as. */
@@ -150,7 +173,7 @@ export function workspaceAt(server: SavedServer, url: string): SavedWorkspace | 
 function withServer(
 	saved: SavedServers,
 	id: ServerId,
-	changes: Partial<Omit<SavedServer, "id" | "origin">>,
+	changes: Partial<Omit<SavedServer, "id" | "origin" | "machineKey">>,
 ): SavedServers {
 	const servers = saved.servers.map((server) =>
 		server.id === id ? { ...server, ...changes } : server,

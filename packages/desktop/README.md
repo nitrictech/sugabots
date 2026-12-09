@@ -16,6 +16,21 @@ with the open one's, so the same server can be signed in to as two accounts at
 once, or another server added. Removing an account deletes its session. When a
 server can't be reached, the window says so and offers to try again or switch.
 
+While an account is signed in, the app links this machine to its server as
+one of the member's linked computers, so their personal bots can use the MCP
+servers on it that the member chose. It registers the machine with the
+account's session, holds a WebSocket link open with the token that returns,
+and answers the requests sent down it with its own MCP server, which offers
+the tools of each MCP server added as `<handle>__<tool>`. The This computer
+window, in the tray and the Workspace menu, says whether each account's link
+is online, and adds, signs in to and removes those MCP servers, which must be
+on this machine (`localhost`, `127.0.0.1` or `[::1]`). They're kept in the
+app's settings folder, not on the server, with their OAuth sign-ins encrypted
+by the operating system's keychain. One that can't be reached or needs
+signing in to offers no tools. Removing the machine from your computers on the
+server stops the app linking it for that account until you link it again in
+that window.
+
 Closing the window leaves the app running in the tray; launching it again
 reopens the window, and the tray's Quit ends it.
 

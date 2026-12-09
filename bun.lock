@@ -191,6 +191,7 @@
       "version": "0.0.0",
       "devDependencies": {
         "@fontsource-variable/rubik": "^5.3.0",
+        "@modelcontextprotocol/sdk": "^1.32.2",
         "@sugabots/avatars": "workspace:*",
         "@sugabots/contracts": "workspace:*",
         "@types/node": "^24.19.2",
