@@ -1,7 +1,7 @@
 import { useRender } from "@base-ui/react/use-render";
 import { cn } from "cn";
 import { ChevronDown, ChevronLeft, ChevronRight, Plus } from "lucide-react";
-import { type ReactNode, useId } from "react";
+import { type ComponentProps, type ReactNode, useId } from "react";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { Alert } from "@/ui/alert.tsx";
 import { BACK_LABEL_ON_PHONE, BACK_ON_PHONE, usePhoneBack } from "@/ui/back-button.tsx";
@@ -16,6 +16,7 @@ import { Input } from "@/ui/input.tsx";
 import { LetterTile } from "@/ui/letter-tile.tsx";
 import { SectionLabel } from "@/ui/section-label.tsx";
 import { SegmentedControl } from "@/ui/segmented-control.tsx";
+import { Textarea } from "@/ui/textarea.tsx";
 import { useCommittedDraft } from "@/ui/use-committed-draft.ts";
 
 /*
@@ -141,23 +142,20 @@ export const SETTINGS_CARD =
 /** The outlined + beside a page's title that adds to it: Invite members, New bot. */
 export function SettingsAddButton({
 	children,
-	onClick,
-	disabled,
 	render,
-}: {
-	children: ReactNode;
-	onClick?: () => void;
-	disabled?: boolean;
+	ref,
+	...props
+}: ComponentProps<"button"> & {
 	/** The element it is, when it opens something itself, such as a menu: `render={<DropdownMenuTrigger />}`. */
 	render?: useRender.RenderProp;
 }) {
 	return useRender({
 		render,
+		ref,
 		defaultTagName: "button",
 		props: {
 			type: render ? undefined : "button",
-			onClick,
-			disabled,
+			...props,
 			className: cn(
 				"focus-ring flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border-strong pr-3 pl-2.5 font-medium text-xs text-foreground transition-colors hover:border-border-dashed hover:bg-row-hover disabled:cursor-default disabled:opacity-50",
 				// On a phone, the round + a phone's page has at its top right.
@@ -338,6 +336,7 @@ export function SettingsNameRow({
 	name,
 	maxLength,
 	optional = false,
+	multiline = false,
 	savePending = false,
 	error,
 	onCommit,
@@ -346,6 +345,8 @@ export function SettingsNameRow({
 	name: string;
 	maxLength?: number;
 	optional?: boolean;
+	/** For a description, which may run to a few lines; Enter starts a new one. */
+	multiline?: boolean;
 	savePending?: boolean;
 	error?: string | undefined;
 	onCommit: (name: string) => unknown;
@@ -355,11 +356,12 @@ export function SettingsNameRow({
 		pending: savePending,
 	});
 	const id = useId();
+	const Field = multiline ? Textarea : Input;
 
 	return (
 		<>
 			<SettingsControlRow label={label} htmlFor={id}>
-				<Input
+				<Field
 					id={id}
 					{...fieldProps}
 					maxLength={maxLength}

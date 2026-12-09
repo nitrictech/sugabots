@@ -62,6 +62,7 @@ const SHADCN_COMPONENTS = new Set(
 		"alert",
 		"avatar",
 		"button",
+		"combobox",
 		"context-menu",
 		"dialog",
 		"drawer",

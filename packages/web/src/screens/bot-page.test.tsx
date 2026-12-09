@@ -438,7 +438,7 @@ describe("an admin", () => {
 
 		avatar = await openAvatar();
 		const color = within(avatar).getByRole("radio", { name: linear.color });
-		expect((color as HTMLInputElement).checked).toBe(true);
+		expect(color.getAttribute("aria-checked")).toBe("true");
 		expect(client.api.bots.update).not.toHaveBeenCalled();
 	});
 
@@ -453,8 +453,8 @@ describe("an admin", () => {
 		fireEvent.click(within(avatar).getByRole("button", { name: "Save" }));
 
 		await within(avatar).findByRole("alert");
-		expect((within(avatar).getByRole("radio", { name: "rose" }) as HTMLInputElement).checked).toBe(
-			true,
+		expect(within(avatar).getByRole("radio", { name: "rose" }).getAttribute("aria-checked")).toBe(
+			"true",
 		);
 	});
 

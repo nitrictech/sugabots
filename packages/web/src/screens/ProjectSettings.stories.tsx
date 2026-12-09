@@ -126,7 +126,7 @@ export const Bots = meta.story({
 		await expect(
 			await within(page).findByRole("link", { name: /^Growth Desk/ }),
 		).toBeInTheDocument();
-		await expect(within(page).getByRole("button", { name: "Add bot" })).toBeInTheDocument();
+		await expect(within(page).getByRole("combobox", { name: "Add bot" })).toBeInTheDocument();
 	},
 });
 
@@ -180,8 +180,8 @@ const withPrivateBots = storyBots.map((bot) =>
 );
 
 /**
- * A private project with a private bot in it can't be made public: its Public
- * switch is off, and the row says which bot to take out first.
+ * A private project with a private bot in it can't be made public: its access
+ * choice is off, and says which bot to take out first.
  */
 export const PublicHeldByPrivateBots = meta.story({
 	beforeEach({ msw }) {
@@ -192,12 +192,13 @@ export const PublicHeldByPrivateBots = meta.story({
 	},
 	render: () => <StoryApp path={revenueSettings} />,
 	play: async ({ canvas }) => {
-		const visibility = await canvas.findByRole("switch", { name: "Make public" });
 		await expect(
 			await canvas.findByText(/Account Manager is a private bot in it/),
 		).toBeInTheDocument();
-		await expect(visibility).toHaveAttribute("aria-disabled", "true");
-		await expect(visibility).toHaveAccessibleDescription(/Account Manager is a private bot in it/);
+		await expect(canvas.getByRole("radio", { name: /^Public/ })).toHaveAttribute(
+			"aria-disabled",
+			"true",
+		);
 	},
 });
 
@@ -208,9 +209,7 @@ export const MakingPublic = meta.story({
 	},
 	render: () => <StoryApp path={revenueSettings} />,
 	play: async ({ canvas, userEvent }) => {
-		const visibility = await canvas.findByRole("switch", { name: "Make public" });
-		await expect(visibility).toBeEnabled();
-		await userEvent.click(visibility);
+		await userEvent.click(await canvas.findByRole("radio", { name: /^Public/ }));
 		const dialog = await screen.findByRole("dialog", { name: `Make ${revenue.name} public?` });
 		await expect(within(dialog).getByText(/read its chats and files/)).toBeInTheDocument();
 	},
@@ -226,26 +225,28 @@ export const PrivateBotsInLeadPicker = meta.story({
 	},
 	render: () => <StoryApp path={revenueSettings} />,
 	play: async ({ canvas, userEvent }) => {
-		await userEvent.click(
-			await canvas.findByRole("button", { name: `Lead bot: ${growthDesk.name}` }),
-		);
-		const menu = await screen.findByRole("menu");
-		await expect(within(menu).getByRole("menuitem", { name: oncall.name })).toBeInTheDocument();
+		const picker = await canvas.findByRole("combobox", { name: /^Lead bot/ });
+		await waitFor(() => expect(picker).toHaveTextContent(growthDesk.name));
+		await userEvent.click(picker);
+		await expect(
+			await screen.findByRole("option", { name: new RegExp(`^${oncall.name}`) }),
+		).toBeInTheDocument();
 	},
 });
 
-/** A private project's Add bot menu offers the private bots you reach that aren't in it yet. */
+/** A private project's Add bot list offers the private bots you reach that aren't in it yet. */
 export const PrivateBotsInAddBot = meta.story({
 	beforeEach: PrivateBotsInLeadPicker.input.beforeEach,
 	render: () => <StoryApp path={revenuePage("bots")} />,
 	play: async ({ canvas, userEvent }) => {
-		await userEvent.click(await canvas.findByRole("button", { name: "Add bot" }));
-		const menu = await screen.findByRole("menu");
-		await expect(within(menu).getByRole("menuitem", { name: oncall.name })).toBeInTheDocument();
-		// Closed again before the accessibility check, which counts the open menu's focus guards
+		await userEvent.click(await canvas.findByRole("combobox", { name: "Add bot" }));
+		await expect(
+			await screen.findByRole("option", { name: new RegExp(`^${oncall.name}`) }),
+		).toBeInTheDocument();
+		// Closed again before the accessibility check, which counts the open list's focus guards
 		// beside the button as focusable hidden elements.
 		await userEvent.keyboard("{Escape}");
-		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+		await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
 	},
 });
 
@@ -271,9 +272,9 @@ export const LeadYouDontReach = meta.story({
 	},
 	render: () => <StoryApp path={revenueSettings} />,
 	play: async ({ canvas }) => {
-		await expect(
-			await canvas.findByRole("button", { name: `Lead bot: ${leadResearcher.name}` }),
-		).toBeInTheDocument();
+		const picker = await canvas.findByRole("combobox", { name: /^Lead bot/ });
+		// The project's own bots, which hold its lead, arrive after the bots you reach.
+		await waitFor(() => expect(picker).toHaveTextContent(leadResearcher.name));
 	},
 });
 

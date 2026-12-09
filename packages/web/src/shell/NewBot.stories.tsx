@@ -142,7 +142,7 @@ export const MadeAsShown = meta.story({
 	},
 	play: async ({ args, userEvent }) => {
 		const dialog = await screen.findByRole("dialog", { name: "New bot" });
-		await userEvent.click(within(dialog).getByRole("button", { name: "Colour, shape and eyes" }));
+		await userEvent.click(within(dialog).getByRole("button", { name: "Color, shape and eyes" }));
 		await userEvent.click(within(dialog).getByRole("radio", { name: "teal" }));
 		await userEvent.click(within(dialog).getByRole("radio", { name: "star" }));
 		await userEvent.click(within(dialog).getByRole("tab", { name: "Eyes" }));

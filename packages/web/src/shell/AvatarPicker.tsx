@@ -9,21 +9,25 @@ import {
 	type ProjectColor,
 	projectColors,
 } from "@sugabots/contracts";
-import { cn } from "cn";
+import { Palette } from "lucide-react";
 import { type CSSProperties, useId } from "react";
 import { projectPalettes } from "@/lib/project-looks.ts";
+import { ProjectInitial, type ProjectMarkSource } from "@/shell/SidebarProject.tsx";
+import { Button } from "@/ui/button.tsx";
+import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover.tsx";
+import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
 import { SettingsControlRow } from "@/ui/settings-page.tsx";
 
 /*
  * Choosing how a bot looks: one of the bot colours, one of the head shapes
  * and one of the eye styles; and a project's colour, from its own eight. Each is a
- * set of native radio buttons, so arrow keys move the choice. The shapes and
+ * set of radio buttons, so arrow keys move the choice. The shapes and
  * eyes are drawn alone on neutral chips, since the face shown above the picker
  * already carries the colour. All of a bot's sets span the full row so their
  * edges line up.
  */
 
-/** AvatarPicker renders a bot's Colour, Shape and Eyes rows, for a `SettingsGroup` under a preview of the face. */
+/** AvatarPicker renders a bot's Color, Shape and Eyes rows, for a `SettingsGroup` under a preview of the face. */
 export function AvatarPicker({
 	color,
 	shape,
@@ -41,8 +45,8 @@ export function AvatarPicker({
 }) {
 	return (
 		<>
-			<SettingsControlRow label="Colour" stackOnPhone>
-				<BotColourPicker value={color} onChange={onColorChange} />
+			<SettingsControlRow label="Color" stackOnPhone>
+				<BotColorPicker value={color} onChange={onColorChange} />
 			</SettingsControlRow>
 			<SettingsControlRow label="Shape" stackOnPhone>
 				<ShapePicker value={shape} onChange={onShapeChange} />
@@ -54,8 +58,8 @@ export function AvatarPicker({
 	);
 }
 
-/** BotColourPicker picks a bot's colour from the bot palette, in rows of eight. */
-export function BotColourPicker({
+/** BotColorPicker picks a bot's colour from the bot palette, in rows of eight. */
+export function BotColorPicker({
 	value,
 	onChange,
 }: {
@@ -73,21 +77,44 @@ export function BotColourPicker({
 	);
 }
 
-/** ProjectColourPicker picks a project's colour from the project palette. */
-export function ProjectColourPicker({
-	value,
+/**
+ * A project's tile, as the sidebar shows it, which opens the project palette
+ * to recolour it: the colour matters less for a project than for a bot, so it
+ * takes no row of its own.
+ */
+export function ProjectColorPicker({
+	project,
 	onChange,
 }: {
-	value: ProjectColor;
+	project: ProjectMarkSource;
 	onChange: (color: ProjectColor) => void;
 }) {
 	return (
-		<Swatches
-			colors={projectColors}
-			swatch={(color) => projectPalettes[color].swatch}
-			value={value}
-			onChange={onChange}
-		/>
+		<Popover>
+			<PopoverTrigger
+				aria-label="Change color"
+				render={
+					<Button
+						variant="ghost"
+						className="group/tile relative size-auto shrink-0 rounded-xl p-0 hover:bg-transparent"
+					/>
+				}
+			>
+				<ProjectInitial project={project} size="lg" />
+				<span className="absolute -right-1 -bottom-1 grid size-5 place-items-center rounded-full bg-popover text-muted-foreground ring-1 ring-border transition-colors group-hover/tile:text-foreground">
+					<Palette className="size-3" aria-hidden />
+				</span>
+			</PopoverTrigger>
+			<PopoverContent align="start" aria-label="Project color" className="w-auto">
+				<Swatches
+					colors={projectColors}
+					columns={4}
+					swatch={(color) => projectPalettes[color].swatch}
+					value={project.color}
+					onChange={onChange}
+				/>
+			</PopoverContent>
+		</Popover>
 	);
 }
 
@@ -103,48 +130,28 @@ function Swatches<Color extends string>({
 	swatch: (color: Color) => string;
 	value: Color;
 	onChange: (color: Color) => void;
-	/**
-	 * How many swatches go in each row: up to 32px each, shrinking to fit a
-	 * narrow row, with the same gap down as across. Without it, as many 28px
-	 * swatches as fit are spread across the row; on a row too narrow for them
-	 * all, the rest wrap into the same columns.
-	 */
-	columns?: number;
+	/** How many swatches go in each row: up to 32px each, shrinking to fit a narrow row. */
+	columns: number;
 }) {
-	const name = useId();
 	return (
-		// `min-w-0`: a fieldset is otherwise as wide as its swatches, and would push what is beside it aside.
-		<fieldset
-			className={cn(
-				"m-0 grid min-w-0 flex-1 border-0 p-0",
-				columns ? "gap-2.5" : "grid-cols-swatches justify-between gap-1.5",
-			)}
-			style={columns ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 2rem))` } : undefined}
+		<RadioGroup
+			aria-label="Color"
+			value={value}
+			onValueChange={(chosen) => onChange(chosen as Color)}
+			className="min-w-0 flex-1 gap-2.5"
+			style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 2rem))` }}
 		>
-			<legend className="sr-only">Colour</legend>
 			{colors.map((color) => (
-				<label
+				<RadioGroupItem
 					key={color}
+					value={color}
+					aria-label={color}
 					// The chosen one is ringed by an outline set out from it, so the gap shows whatever is behind.
-					className={cn(
-						"aspect-square cursor-pointer rounded-full bg-(--swatch) has-focus-visible:outline-2 has-focus-visible:outline-ring has-focus-visible:outline-offset-4",
-						columns ? "w-full" : "size-7",
-						value === color && "outline-2 outline-(--swatch) outline-offset-2",
-					)}
+					className="size-auto w-full cursor-pointer border-0 bg-(--swatch) after:hidden data-checked:bg-(--swatch) data-checked:outline-2 data-checked:outline-offset-2 data-checked:outline-(--swatch) dark:bg-(--swatch) dark:data-checked:bg-(--swatch)"
 					style={{ "--swatch": swatch(color) } as CSSProperties}
-				>
-					<input
-						type="radio"
-						name={name}
-						value={color}
-						aria-label={color}
-						checked={value === color}
-						onChange={() => onChange(color)}
-						className="sr-only"
-					/>
-				</label>
+				/>
 			))}
-		</fieldset>
+		</RadioGroup>
 	);
 }
 

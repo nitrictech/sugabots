@@ -2177,9 +2177,6 @@
 @utility grid-cols-capped-label {
 	grid-template-columns: fit-content(min(180px, 40%)) minmax(0, 1fr);
 }
-@utility grid-cols-swatches {
-	grid-template-columns: repeat(auto-fit, 1.75rem);
-}
 @utility inset-shadow-ring {
 	box-shadow: inset var(--ring-shadow);
 }

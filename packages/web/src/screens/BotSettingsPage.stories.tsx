@@ -197,7 +197,7 @@ export const Avatar = meta.story({
 			name: `${growthDesk.name}'s avatar`,
 		});
 		await expect(within(dialog).getByRole("tab", { name: "Shape" })).toBeInTheDocument();
-		await expect(within(dialog).getByRole("group", { name: "Colour" })).toBeInTheDocument();
+		await expect(within(dialog).getByRole("radiogroup", { name: "Color" })).toBeInTheDocument();
 		await expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
 	},
 });
