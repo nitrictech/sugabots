@@ -10,7 +10,7 @@
  */
 
 import type { WorkspaceRole } from "@sugabots/contracts";
-import type { ArtboardMode } from "@sugabots/contracts/boards";
+import type { ArtboardMode, BoardDesignSystem } from "@sugabots/contracts/boards";
 import type { ProjectFacts } from "./proofs/facts.ts";
 
 export interface TurnAdmission {
@@ -210,7 +210,11 @@ class SystemWork extends Authenticated<"SystemWork"> {
 }
 
 export type PageTarget =
-	| { readonly revision: string; readonly mode?: ArtboardMode }
+	| {
+			readonly revision: string;
+			readonly mode?: ArtboardMode;
+			readonly designSystem?: BoardDesignSystem;
+	  }
 	| { readonly version: number };
 
 /** Whoever holds an address for one HTML page version or artboard revision. */

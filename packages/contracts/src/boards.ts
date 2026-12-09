@@ -86,7 +86,14 @@ export const stickyNoteSchema = Schema.Struct({
 });
 export type StickyNote = typeof stickyNoteSchema.Type;
 
+export const boardDesignSystemSchema = Schema.Struct({
+	fileId: uuidSchema,
+	version: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 2147483647 })),
+});
+export type BoardDesignSystem = typeof boardDesignSystemSchema.Type;
+
 export const boardSchema = Schema.Struct({
+	designSystem: Schema.optionalKey(boardDesignSystemSchema),
 	notes: Schema.Array(stickyNoteSchema)
 		.check(
 			Schema.isMaxLength(MAX_STICKY_NOTES),

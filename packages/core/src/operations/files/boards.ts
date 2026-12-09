@@ -116,6 +116,18 @@ export const editArtboard = defineOperation(
 		),
 );
 
+export const useDesignSystem = defineOperation(
+	filesContracts["boards.useDesignSystem"],
+	(principal, input) =>
+		named(principal, input.fileId.toLowerCase(), (who, file) =>
+			Effect.gen(function* () {
+				const boards = yield* Boards.Service;
+				const edit = yield* proveCanEditFile(yield* proveReachesFile(who, file));
+				return yield* boards.useDesignSystem(edit, input);
+			}),
+		),
+);
+
 export const restoreArtboardRevision = defineOperation(
 	filesContracts["boards.restoreArtboardRevision"],
 	(principal, input) =>

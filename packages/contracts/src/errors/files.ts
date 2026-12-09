@@ -114,6 +114,7 @@ export class BoardChangeRefused
 			"The board is full.",
 			"There is no room beside the artboards. Give the new artboard an x position.",
 			"Name each remaining artboard once in the order.",
+			"Choose a design system in this project.",
 			"Change or remove each artboard only once.",
 			"Change or remove each sticky note only once.",
 			"The sticky note id is already in use.",
@@ -160,13 +161,20 @@ export class FileEditTextUnmatched
 
 export class InvalidFileWrite
 	extends Schema.TaggedError<InvalidFileWrite>()("InvalidFileWrite", {
-		missing: Schema.Literals(["kindAndTitle", "baseVersion", "baseRevision"]),
+		missing: Schema.Literals(["kindAndTitle", "baseVersion", "baseRevision", "validDesignSystem"]),
+		section: Schema.optionalKey(
+			Schema.Literals(["colors", "fonts", "fontSizes", "spacing", "radii"]),
+		),
 	})
 	implements DomainError
 {
 	readonly isRetryable = false;
 	override readonly [ErrorReporter.severity] = "Info" as const;
 	get userMessage() {
+		if (this.section)
+			return userText`Check tokens.${this.section} in the design system. Its names, values and size must follow the format in file_write.`;
+		if (this.missing === "validDesignSystem")
+			return userText`Use design-system JSON with markdown guidelines and named colors, fonts, spacing and radii in tokens. Check token names and CSS values against the format in file_write.`;
 		return this.missing === "kindAndTitle"
 			? userText`A new file needs a kind and a title.`
 			: this.missing === "baseRevision"

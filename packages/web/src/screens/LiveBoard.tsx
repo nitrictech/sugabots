@@ -1,6 +1,7 @@
 import {
 	type Artboard,
 	artboardNameSchema,
+	type Board,
 	MAX_ARTBOARD_NAME_CHARACTERS,
 	STICKY_NOTE_COLORS,
 } from "@sugabots/contracts/boards";
@@ -33,7 +34,7 @@ interface Props {
 	doc: Doc;
 	awareness: Awareness;
 	mayChange: boolean;
-	renderArtboard: (artboard: Artboard) => ReactNode;
+	renderArtboard: (artboard: Artboard, designSystem: Board["designSystem"]) => ReactNode;
 }
 
 const inverseZoom = "scale(calc(1 / var(--board-scale, 1)))";
@@ -121,8 +122,8 @@ function JoinedBoard({ fileId, doc, awareness, renderArtboard, mayChange }: Prop
 	}
 	return (
 		<BoardView
-			fileId={fileId}
 			mayChange={mayChange}
+			fileId={fileId}
 			board={displayed}
 			renderArtboard={renderArtboard}
 			onEscape={() => {

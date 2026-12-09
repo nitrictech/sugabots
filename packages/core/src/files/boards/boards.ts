@@ -20,9 +20,11 @@ import {
 	FileStale,
 } from "@sugabots/contracts/errors/files";
 import type { FailureOf, InputOf, OutputOf } from "@sugabots/contracts/operations";
+import { and, eq } from "drizzle-orm";
 import { Context, Effect, Layer, Stream } from "effect";
 import { BlobStore } from "../../blob-store/blob-store.ts";
-import { serviceOperations } from "../../database/database.ts";
+import { type Database, query, serviceOperations } from "../../database/database.ts";
+import { file } from "../../database/schema.ts";
 import { Ids } from "../../ids/ids.ts";
 import type { Approved } from "../../proofs/approved.ts";
 import type { CanChangeFile } from "../../proofs/can-change-file.ts";
@@ -44,6 +46,7 @@ import { applyArtboardPatch } from "./artboard-patch.ts";
  * conflict. A change that leaves the board as it was writes no version.
  */
 export interface Interface {
+	readonly useDesignSystem: MemberChange<"boards.useDesignSystem">;
 	readonly editArtboard: MemberChange<"boards.editArtboard">;
 	readonly restoreArtboardRevision: MemberChange<"boards.restoreArtboardRevision">;
 	/** Creates an empty board in the bot's chat's project. */
@@ -107,7 +110,7 @@ export const make = Effect.gen(function* () {
 			board: Board,
 			version: number,
 			fileId: string,
-		) => Effect.Effect<{ board: Board; artboard?: Artboard }, E>,
+		) => Effect.Effect<{ board: Board; artboard?: Artboard }, E, Database>,
 	) =>
 		reviseWrittenFile(blobs, ids, reach, approved, (row) =>
 			Effect.gen(function* () {
@@ -125,6 +128,13 @@ export const make = Effect.gen(function* () {
 		);
 
 	return Service.of({
+		useDesignSystem: (edit, { designSystemId }) =>
+			operation(
+				"useDesignSystem",
+				live.editBoard(edit, (board) =>
+					withDesignSystem(board, edit.reach.project.id, designSystemId),
+				),
+			),
 		editArtboard: (edit, { artboardId, baseRevision, patch }) =>
 			operation(
 				"editArtboard",
@@ -159,11 +169,19 @@ export const make = Effect.gen(function* () {
 		create: (chat, approved) =>
 			operation(
 				"create",
-				createFileInChat(blobs, ids, chat, approved, {
-					kind: "board",
-					title: approved.input.title,
-					content: textOfBoard(EMPTY_BOARD),
-				}),
+				createFileInChat(
+					blobs,
+					ids,
+					chat,
+					approved,
+					withDesignSystem(EMPTY_BOARD, chat.reach.project.id, approved.input.designSystemId).pipe(
+						Effect.map((board) => ({
+							kind: "board" as const,
+							title: approved.input.title,
+							content: textOfBoard(board),
+						})),
+					),
+				).pipe(Effect.catchTag("InvalidFileWrite", Effect.die)),
 			),
 
 		write: (reach, approved) =>
@@ -226,7 +244,14 @@ export const make = Effect.gen(function* () {
 					Effect.gen(function* () {
 						if (currentVersion !== approved.input.baseVersion)
 							return yield* new FileStale({ currentVersion });
-						return { board: yield* arranged(board, approved.input) };
+						const updated = yield* arranged(board, approved.input);
+						return {
+							board: yield* withDesignSystem(
+								updated,
+								reach.reach.project.id,
+								approved.input.designSystemId,
+							),
+						};
 					}),
 				),
 			),
@@ -259,7 +284,9 @@ export const layerNoDeps = processLayer(Layer.effect(Service, make));
 
 export const layer = layerNoDeps.pipe(Layer.provide([Files.layer, LiveDocuments.layer]));
 
-type MemberChange<N extends "boards.editArtboard" | "boards.restoreArtboardRevision"> = <P, F>(
+type MemberChange<
+	N extends "boards.useDesignSystem" | "boards.editArtboard" | "boards.restoreArtboardRevision",
+> = <P, F>(
 	edit: CanEditFile<P, F>,
 	input: Omit<InputOf<N>, "fileId">,
 ) => Effect.Effect<OutputOf<N>, FailureOf<N>>;
@@ -346,7 +373,7 @@ const arranged = (
 		if (byId.size > MAX_STICKY_NOTES)
 			return yield* new BoardChangeRefused({ reason: "The board is full of sticky notes." });
 		const notes = [...byId.values()];
-		if (!order) return { notes, artboards: [...remaining.values()] };
+		if (!order) return { ...board, notes, artboards: [...remaining.values()] };
 		const artboards: Artboard[] = [];
 		for (const id of order) {
 			const artboard = remaining.get(id);
@@ -355,8 +382,25 @@ const arranged = (
 			remaining.delete(id);
 		}
 		if (remaining.size) return yield* invalidOrder();
-		return { notes, artboards };
+		return { ...board, notes, artboards };
 	});
+
+function withDesignSystem(board: Board, projectId: string, id: string | null | undefined) {
+	return Effect.gen(function* () {
+		if (id === undefined) return board;
+		const { designSystem: _, ...rest } = board;
+		if (id === null) return rest;
+		const [designSystem] = yield* query((db) =>
+			db
+				.select({ fileId: file.id, version: file.currentVersion })
+				.from(file)
+				.where(and(eq(file.id, id), eq(file.projectId, projectId), eq(file.kind, "design-system"))),
+		);
+		if (!designSystem)
+			return yield* new BoardChangeRefused({ reason: "Choose a design system in this project." });
+		return { ...rest, designSystem };
+	});
+}
 
 const missingNote = () => new BoardChangeRefused({ reason: "The board has no such sticky note." });
 

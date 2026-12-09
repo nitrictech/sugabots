@@ -38,6 +38,9 @@ interface CheckedWord {
  * it is retired, and what to use instead, are read from GLOSSARY.md.
  */
 const CHECKED_WORDS: readonly CheckedWord[] = [
+	// Providers publish their own brand kits.
+	{ word: "brand kit", keptIn: [/^packages\/provider-logos\/src\/provider-logos\.ts$/] },
+	{ word: "style guide" },
 	// Retired terms
 	{
 		word: "pod",
@@ -629,6 +632,7 @@ const UNCHECKED_WORDS: readonly UncheckedWords[] = [
 			"overview",
 			"brain",
 			"onboarding",
+			"theme",
 			"bio",
 			"space",
 			"room",

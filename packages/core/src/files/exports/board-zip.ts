@@ -10,6 +10,7 @@ export const boardZip = (
 	blobs: BlobStore.Interface,
 	file: { id: string; title: string },
 	board: Board,
+	designSystemStyle: string,
 ) =>
 	Effect.gen(function* () {
 		const zip = new JSZip();
@@ -32,7 +33,7 @@ export const boardZip = (
 			const html = yield* readArtboardHtml(blobs, file.id, revision);
 			zip.file(
 				`artboards/${filename}`,
-				withLeadingTags(servedArtboard(html, "view", links), policyMeta()),
+				withLeadingTags(servedArtboard(html, "view", links, designSystemStyle), policyMeta()),
 				{ createFolders: false },
 			);
 		}

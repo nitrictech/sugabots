@@ -1183,6 +1183,7 @@ const rows: {
 			"The address must name that page: files/files.test.ts. Expiry and deletion: proofs/reaches-page.test.ts.",
 	},
 	"boards.artboardLayers": { testedIn: "files/boards/boards.test.ts" },
+	"boards.useDesignSystem": { testedIn: "files/boards/boards.test.ts" },
 	"boards.artboardPage": { testedIn: "files/boards/boards.test.ts" },
 	"boards.editArtboard": { testedIn: "files/live-documents/live-documents.test.ts" },
 	"boards.restoreArtboardRevision": { testedIn: "files/live-documents/live-documents.test.ts" },

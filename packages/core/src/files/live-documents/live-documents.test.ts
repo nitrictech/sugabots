@@ -401,6 +401,9 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 				patch: { nodeId: 0, edits: [{ op: "setText", text: "Hello" }] },
 			} as const;
 			const viewer = await signedIn(viewerId);
+			await expect(
+				registry.call(viewer, "boards.useDesignSystem", { fileId, designSystemId: null }),
+			).rejects.toMatchObject({ _tag: "ActionForbidden" });
 			await expect(registry.call(viewer, "boards.editArtboard", input)).rejects.toMatchObject({
 				_tag: "ActionForbidden",
 			});

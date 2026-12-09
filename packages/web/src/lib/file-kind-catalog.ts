@@ -8,6 +8,7 @@ import type { WrittenFileKind } from "@sugabots/contracts";
 /** What it is called beside its title, such as "Document". */
 export const FILE_KIND_LABELS: Record<WrittenFileKind, string> = {
 	board: "Board",
+	"design-system": "Design system",
 	markdown: "Document",
 	slides: "Slides",
 	html: "Page",
@@ -18,6 +19,7 @@ export const FILE_KIND_DOWNLOADS: Record<
 	Exclude<WrittenFileKind, "board">,
 	{ extension: string; type: string }
 > = {
+	"design-system": { extension: "json", type: "application/json" },
 	markdown: { extension: "md", type: "text/markdown" },
 	slides: { extension: "html", type: "text/html" },
 	html: { extension: "html", type: "text/html" },

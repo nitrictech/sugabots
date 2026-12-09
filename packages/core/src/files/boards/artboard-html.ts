@@ -60,8 +60,9 @@ export function servedArtboard(
 	html: string,
 	mode?: ArtboardMode,
 	prototypeLinks: ReadonlyMap<string, string> = new Map(),
+	designSystemStyle = "",
 ) {
-	const prelude = runtime(prototypeLinks);
+	const prelude = designSystemStyle + runtime(prototypeLinks);
 	if (mode === "edit") {
 		const marked = markedHtml(html, indexArtboard(html));
 		return withLeadingTags(marked.html, prelude + inspectionScript(marked.markerName));

@@ -49,7 +49,7 @@ describe("placeBesideArtboards", () => {
 });
 
 describe("boardFromText", () => {
-	it("reads boards written before sticky notes", () => {
+	it("reads boards written before sticky notes and design systems", () => {
 		expect(boardFromText('{"artboards":[]}')).toEqual(EMPTY_BOARD);
 	});
 	it("reads back the board it was given as text", () => {

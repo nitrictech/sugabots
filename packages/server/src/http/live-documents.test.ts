@@ -255,6 +255,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a file's live document over its WebS
 
 	it.each([
 		"added artboard",
+		"changed design system",
 		"revision",
 		"invalid size",
 		"unexpected root",
@@ -296,6 +297,12 @@ describe.skipIf(!process.env.DATABASE_URL)("a file's live document over its WebS
 							.getMap<SharedMap<string>>(LIVE_BOARD_ARTBOARDS)
 							.get(artboard.id)
 							?.set("revision", "b".repeat(64));
+						break;
+					case "changed design system":
+						writeBoardToLive(kim.document, {
+							...boardFromLive(kim.document),
+							designSystem: { fileId: id, version: 1 },
+						});
 						break;
 					case "added artboard":
 						writeBoardToLive(kim.document, {

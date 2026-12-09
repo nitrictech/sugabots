@@ -291,7 +291,8 @@
 				"revision": "string"
 			},
 			"query": {
-				"mode": "optional \"view\" | \"edit\""
+				"mode": "optional \"view\" | \"edit\"",
+				"designSystem": "optional string"
 			},
 			"body": {},
 			"errors": {
@@ -341,6 +342,26 @@
 				"ActionForbidden": 403,
 				"BotCannotReach": 403,
 				"FileStale": 409,
+				"FileTooLarge": 413,
+				"ResourceHidden": 404
+			}
+		},
+		"boards.useDesignSystem": {
+			"route": "POST /files/:fileId/design-system",
+			"answers": [
+				204
+			],
+			"params": {
+				"fileId": "uuid"
+			},
+			"query": {},
+			"body": {
+				"designSystemId": "uuid | null"
+			},
+			"errors": {
+				"ActionForbidden": 403,
+				"BoardChangeRefused": 400,
+				"BotCannotReach": 403,
 				"FileTooLarge": 413,
 				"ResourceHidden": 404
 			}

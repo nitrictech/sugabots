@@ -6,7 +6,7 @@ import {
 	type StickyNote,
 } from "@sugabots/contracts/boards";
 import { Maximize, Minus, Play, Plus, Redo2, Undo2 } from "lucide-react";
-import { memo, type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { memo, type ReactNode, useContext, useLayoutEffect, useRef, useState } from "react";
 import {
 	type ReactZoomPanPinchRef,
 	TransformComponent,
@@ -18,6 +18,7 @@ import { IconButton } from "@/ui/icon-button.tsx";
 import { ResizeHandle } from "@/ui/resize-handle.tsx";
 import { ArtboardInspector } from "./ArtboardInspector.tsx";
 import { useArtboardEdits } from "./artboard-edits.ts";
+import { BoardDesignSystemControl, BoardProject } from "./BoardDesignSystem.tsx";
 import { BoardPlayback } from "./BoardPlayback.tsx";
 import { BoardStickyNote, NOTE_MIN_HEIGHT, type NoteControls } from "./BoardStickyNote.tsx";
 
@@ -88,7 +89,7 @@ interface Props {
 	onEscape?: () => void;
 	board: Board;
 	/** Drawn at the artboard's own size, inside a view-only surface. */
-	renderArtboard: (artboard: Artboard) => ReactNode;
+	renderArtboard: (artboard: Artboard, designSystem: Board["designSystem"]) => ReactNode;
 }
 
 export function BoardView({ fileId, ...props }: Props) {
@@ -117,6 +118,7 @@ export function BoardView({ fileId, ...props }: Props) {
 				<BoardPlayback
 					fileId={fileId}
 					artboards={artboards}
+					designSystem={props.board.designSystem}
 					artboard={playing}
 					onOpen={setPlayingId}
 					onClose={() => setPlayingId(undefined)}
@@ -128,9 +130,10 @@ export function BoardView({ fileId, ...props }: Props) {
 
 const ArtboardContent = memo(function ArtboardContent({
 	artboard,
+	designSystem,
 	renderArtboard,
-}: Pick<Props, "renderArtboard"> & { artboard: Artboard }) {
-	return renderArtboard(artboard);
+}: Pick<Props, "renderArtboard"> & { artboard: Artboard; designSystem: Board["designSystem"] }) {
+	return renderArtboard(artboard, designSystem);
 });
 
 /** Fills a sized container. A single transform keeps each HTML page laid out in board pixels. */
@@ -159,7 +162,8 @@ function BoardOverview({
 	const edits = inspecting && mayChange ? editsFor(inspecting) : undefined;
 	const [scale, setScale] = useState(0);
 	const first = board.artboards[0];
-	if (!first && !board.notes.length && !renderControls)
+	const owner = useContext(BoardProject);
+	if (!first && !board.notes.length && !renderControls && !(owner && board.designSystem))
 		return (
 			<div className="grid h-full place-items-center text-sm text-muted-foreground">
 				No artboards yet.
@@ -246,6 +250,14 @@ function BoardOverview({
 							>
 								Add note
 							</Button>
+						)}
+						{owner && fileId && (mayChange || board.designSystem) && (
+							<BoardDesignSystemControl
+								owner={owner}
+								fileId={fileId}
+								pin={board.designSystem}
+								mayChange={mayChange}
+							/>
 						)}
 						{edits && (
 							<>
@@ -404,6 +416,7 @@ function BoardOverview({
 										)}
 										{editing === artboard.id && fileId && panel ? (
 											<ArtboardInspector
+												designSystem={board.designSystem}
 												key={artboard.revision}
 												edits={edits}
 												scale={scale}
@@ -421,7 +434,11 @@ function BoardOverview({
 												className="pointer-events-none size-full overflow-hidden"
 											>
 												{artboard.width * scale >= 96 && (
-													<ArtboardContent artboard={artboard} renderArtboard={renderArtboard} />
+													<ArtboardContent
+														designSystem={board.designSystem}
+														artboard={artboard}
+														renderArtboard={renderArtboard}
+													/>
 												)}
 											</Virtualize>
 										)}

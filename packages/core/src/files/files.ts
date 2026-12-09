@@ -16,6 +16,7 @@ import {
 	type WrittenFileKind,
 } from "@sugabots/contracts";
 import { deckFromHtml, htmlOfDeck, readDeckHtml } from "@sugabots/contracts/deck-html";
+import { readDesignSystem } from "@sugabots/contracts/design-system";
 import type { ChatFileNotFound } from "@sugabots/contracts/errors/chat-reads";
 import type { FileTooLarge } from "@sugabots/contracts/errors/chats";
 import {
@@ -44,7 +45,7 @@ import {
 import type { InputOf } from "@sugabots/contracts/operations";
 import { DECK_STYLES } from "@sugabots/contracts/operations/files";
 import { and, desc, eq, inArray, type SQL } from "drizzle-orm";
-import { Context, Effect, Layer, Stream } from "effect";
+import { Context, Effect, Layer, Schema, SchemaIssue, Stream } from "effect";
 import { BlobStore } from "../blob-store/blob-store.ts";
 import { BlobDeletions } from "../blob-store/deletions.ts";
 import {
@@ -93,6 +94,7 @@ import type { ReachesProject } from "../proofs/reaches-project.ts";
 import { reachNarrowed } from "../streams/reach-changes.ts";
 import { processLayer, Tier } from "../tiers.ts";
 import { readArtboardHtml, servedArtboard } from "./boards/artboard-html.ts";
+import { designSystemStyle } from "./boards/design-system.ts";
 import { FileImages } from "./images.ts";
 import {
 	addsMalformedSlideImage,
@@ -209,6 +211,7 @@ export interface Interface {
 		| ResourceHidden
 		| FileStale
 		| BoardChangeRefused
+		| InvalidFileWrite
 		| FileEditTextUnmatched
 		| ChatFileNotFound
 		| FileTooLarge
@@ -418,6 +421,8 @@ export const make = Effect.gen(function* () {
 							html: servedArtboard(
 								yield* readArtboardHtml(blobs, reach.file.value, reach.target.revision),
 								reach.target.mode,
+								undefined,
+								yield* designSystemStyle(blobs, reach.project, reach.target.designSystem),
 							),
 						};
 					}
@@ -468,10 +473,7 @@ export const make = Effect.gen(function* () {
 		create: (canChange, approved) =>
 			operation(
 				"create",
-				Effect.gen(function* () {
-					const input = yield* newWrittenFile(approved.input);
-					return yield* createFileInChat(blobs, ids, canChange, approved, input);
-				}),
+				createFileInChat(blobs, ids, canChange, approved, newWrittenFile(approved.input)),
 			),
 
 		replace: (canChange, approved) =>
@@ -591,12 +593,12 @@ const recordFileWrite = <E>(
 		: transaction(Effect.map(write, (receipt) => ({ receipt, usedContent: true })));
 
 /** Creates version one in the writing bot’s chat project and records its tool-call receipt. */
-export const createFileInChat = <P, C, X>(
+export const createFileInChat = <P, C, X, E>(
 	blobs: BlobStore.Interface,
 	ids: Ids.Interface,
 	canChange: CanChangeChat<P, C>,
 	approved: Approved<P, X, [C], "files.write" | "boards.create">,
-	input: NewWrittenFile,
+	input: Effect.Effect<NewWrittenFile, E, Database>,
 ) =>
 	Effect.gen(function* () {
 		const writer = yield* fileWriter(approved);
@@ -609,7 +611,7 @@ export const createFileInChat = <P, C, X>(
 			blobs,
 			ids,
 			{ botId: writer.principal.bot, chatId, projectId: canChange.reach.project.id },
-			input,
+			yield* input,
 			writer,
 		);
 	});
@@ -831,6 +833,7 @@ interface StoredContent {
 
 const CONTENT_TYPES: Record<WrittenFileKind, string> = {
 	board: "application/json",
+	"design-system": "application/json",
 	markdown: "text/markdown; charset=utf-8",
 	slides: "text/html; charset=utf-8",
 	html: "text/html; charset=utf-8",
@@ -852,13 +855,26 @@ type VersionText = string & { readonly [versionTextMade]: true };
  * keeps: a deck's HTML read and written again as `htmlOfDeck` writes it, and
  * a markdown file's or a page's as it is. Fails with `DeckHtmlRefused` for a
  * deck's HTML that says nothing or can't be read whole, which would make the
- * deck empty or lose some of it.
+ * deck empty or lose some of it. A design system keeps its original JSON text
+ * after its guidelines and tokens validate.
  */
 function versionTextOf(
 	kind: WrittenFileKind,
 	content: string,
 	previous?: string,
-): Effect.Effect<VersionText, DeckHtmlRefused> {
+): Effect.Effect<VersionText, DeckHtmlRefused | InvalidFileWrite> {
+	if (kind === "design-system")
+		return readDesignSystem(content).pipe(
+			Effect.as(content as VersionText),
+			Effect.mapError((error) => {
+				const path = SchemaIssue.makeFormatterStandardSchemaV1()(error.issue).issues[0]?.path;
+				const section = path?.[1];
+				return new InvalidFileWrite({
+					missing: "validDesignSystem",
+					...(Schema.is(InvalidFileWrite.fields.section)(section) ? { section } : {}),
+				});
+			}),
+		);
 	if (kind !== "slides") return Effect.succeed(content as VersionText);
 	const reading = readDeckHtml(content, readHtml);
 	switch (reading.outcome) {

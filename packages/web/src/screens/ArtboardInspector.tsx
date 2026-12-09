@@ -1,7 +1,7 @@
 import { inspectedProperties } from "@sugabots/contracts/artboard-inspection";
 import type { ArtboardPatch } from "@sugabots/contracts/artboard-patch";
 import type { ArtboardLayer } from "@sugabots/contracts/artboard-source";
-import type { Artboard } from "@sugabots/contracts/boards";
+import type { Artboard, BoardDesignSystem } from "@sugabots/contracts/boards";
 import { ARTBOARD_CONTENT_POLICY } from "@sugabots/contracts/file-pages";
 import { MAX_FILE_CONTENT_CHARACTERS } from "@sugabots/contracts/files";
 import { Option, Schema } from "effect";
@@ -98,8 +98,12 @@ type Props = {
 	panel: HTMLElement;
 	leave: () => void;
 };
-export function ArtboardInspector({ fileId, ...props }: Props & { fileId: string }) {
-	const page = useArtboardPage(fileId, props.artboard.revision, "edit");
+export function ArtboardInspector({
+	fileId,
+	designSystem,
+	...props
+}: Props & { fileId: string; designSystem?: BoardDesignSystem | undefined }) {
+	const page = useArtboardPage(fileId, props.artboard.revision, "edit", designSystem);
 	const layers = useArtboardLayers(fileId, props.artboard.revision);
 	if (page.isError || layers.isError)
 		return (

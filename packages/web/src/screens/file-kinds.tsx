@@ -1,10 +1,12 @@
 import type { WrittenFile, WrittenFileKind } from "@sugabots/contracts";
 import { boardFromText } from "@sugabots/contracts/boards";
+import { designSystemFromText } from "@sugabots/contracts/design-system";
 import { cn } from "cn";
 import {
 	FileText,
 	LayoutDashboard,
 	type LucideIcon,
+	Palette,
 	PanelsTopLeft,
 	Presentation,
 } from "lucide-react";
@@ -14,6 +16,7 @@ import type { PageAt } from "@/lib/files.ts";
 import { lazyNamed } from "@/routes/lazy-screen.tsx";
 import { Button } from "@/ui/button.tsx";
 import { BoardView } from "./BoardView.tsx";
+import { DesignSystemView } from "./DesignSystemView.tsx";
 import { ArtboardFrame, HtmlFrame, withContentPolicy } from "./HtmlFrame.tsx";
 import { DocumentMarkdown } from "./MessageMarkdown.tsx";
 
@@ -107,6 +110,27 @@ const DeckSlides = lazyNamed(
 );
 
 export const FILE_KINDS: Record<WrittenFileKind, WrittenFileKindView> = {
+	"design-system": {
+		label: FILE_KIND_LABELS["design-system"],
+		Icon: Palette,
+		file: { ...FILE_KIND_DOWNLOADS["design-system"], formatContent: (content) => content },
+		Inline: ({ content, title, onOpen }) =>
+			content === undefined ? (
+				<InlineLoading />
+			) : (
+				<PreviewPicture onOpen={onOpen}>
+					<div className="flex h-24 overflow-hidden rounded-md">
+						{Object.entries(designSystemFromText(content).tokens.colors).map(
+							([name, backgroundColor]) => (
+								<span key={name} className="flex-1" style={{ backgroundColor }} />
+							),
+						)}
+					</div>
+					<p className="mt-2 truncate font-medium">{title}</p>
+				</PreviewPicture>
+			),
+		Full: DesignSystemView,
+	},
 	board: {
 		label: FILE_KIND_LABELS.board,
 		Icon: LayoutDashboard,
@@ -121,7 +145,9 @@ export const FILE_KINDS: Record<WrittenFileKind, WrittenFileKindView> = {
 				<BoardView
 					fileId={at.fileId}
 					board={boardFromText(content)}
-					renderArtboard={(artboard) => <ArtboardFrame fileId={at.fileId} artboard={artboard} />}
+					renderArtboard={(artboard, designSystem) => (
+						<ArtboardFrame designSystem={designSystem} fileId={at.fileId} artboard={artboard} />
+					)}
 				/>
 			</div>
 		),

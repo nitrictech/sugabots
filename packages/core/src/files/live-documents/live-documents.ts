@@ -127,6 +127,10 @@ import { changedTo, type Refused } from "./suggestions.ts";
 export interface Interface {
 	/** Reads an opened board for an artboard read. */
 	readonly boardForBots: <P, F>(reach: ReachesFile<P, F>) => Effect.Effect<Board | undefined>;
+	readonly editBoard: <P, F, E>(
+		edit: CanEditFile<P, F>,
+		change: (board: Board) => Effect.Effect<Board, E, Database>,
+	) => Effect.Effect<void, E | FileTooLarge | ResourceHidden>;
 	readonly swapArtboardRevision: <P, F>(
 		edit: CanEditFile<P, F>,
 		artboardId: string,
@@ -136,7 +140,7 @@ export interface Interface {
 	/** Called under the file row lock. Commits the live change with the next version and receipt. */
 	readonly changeBoard: <P, F, E>(
 		canChange: CanChangeFile<P, F>,
-		change: (board: Board) => Effect.Effect<{ board: Board; artboard?: Artboard }, E>,
+		change: (board: Board) => Effect.Effect<{ board: Board; artboard?: Artboard }, E, Database>,
 	) => Effect.Effect<
 		{ text: string; artboard?: Artboard } | undefined,
 		E | FileTooLarge,
@@ -541,6 +545,23 @@ export const make = Effect.gen(function* () {
 			),
 		);
 
+	const editBoard = <P, F, E>(
+		edit: CanEditFile<P, F>,
+		change: (board: Board, version: number) => Effect.Effect<Board, E, Database>,
+	) =>
+		transaction(
+			Effect.gen(function* () {
+				const row = yield* lockLiveFile(edit.reach.file.value);
+				if (row.kind !== "board") return yield* new ResourceHidden({ resource: "file" });
+				const copy = yield* snapshotForWrite(row.id);
+				const board = copy ? boardFromLive(copy) : boardFromText(yield* lastVersionText(row.id));
+				const changed = yield* change(board, row.currentVersion);
+				const document = copy ?? new Doc();
+				if (copy) writeBoardToLive(copy, changed);
+				else seedLiveBoard(document, changed);
+				yield* publish(row.id, document);
+			}),
+		);
 	return Service.of({
 		notifyNameChanged,
 		showEditRequest: (edit, messageId, botId, instruction) =>
@@ -710,31 +731,21 @@ export const make = Effect.gen(function* () {
 					return copy && boardFromLive(copy);
 				}),
 			),
+		editBoard: (edit, change) => operation("editBoard", editBoard(edit, change)),
 		swapArtboardRevision: (edit, artboardId, from, to) =>
 			operation(
 				"swapArtboardRevision",
-				transaction(
+				editBoard(edit, (currentBoard, currentVersion) =>
 					Effect.gen(function* () {
-						const row = yield* lockLiveFile(edit.reach.file.value);
-						if (row.kind !== "board") return yield* new ResourceHidden({ resource: "file" });
-						const copy = yield* snapshotForWrite(row.id);
-						const board = copy
-							? boardFromLive(copy)
-							: boardFromText(yield* lastVersionText(row.id));
-						const artboard = board.artboards.find((current) => current.id === artboardId);
+						const artboard = currentBoard.artboards.find((current) => current.id === artboardId);
 						if (!artboard) return yield* new ResourceHidden({ resource: "file" });
-						if (artboard.revision !== from)
-							return yield* new FileStale({ currentVersion: row.currentVersion });
-						const changed = {
-							...board,
-							artboards: board.artboards.map((current) =>
+						if (artboard.revision !== from) return yield* new FileStale({ currentVersion });
+						return {
+							...currentBoard,
+							artboards: currentBoard.artboards.map((current) =>
 								current.id === artboardId ? { ...current, revision: to } : current,
 							),
 						};
-						const document = copy ?? new Doc();
-						if (copy) writeBoardToLive(copy, changed);
-						else seedLiveBoard(document, changed);
-						yield* publish(row.id, document);
 					}),
 				),
 			),

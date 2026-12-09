@@ -111,7 +111,9 @@ export const DECK_STYLES =
 const SLIDES_RULES = `A \`slides\` deck is HTML: its slides alone, a \`<section data-slide>\` for each, in order, with no doctype, \`<html>\`, \`<head>\`, \`<body>\`, \`<style>\` or \`<script>\` (those are ignored). A slide is 960 x 540 px. Its boxes go in a \`<div data-slide-body>\`, each a \`<div data-slide-box>\` placed by \`left\`, \`top\`, \`width\` and \`height\` in its \`style\`; later boxes are drawn over earlier ones. A box holds what a document does, as HTML: headings, paragraphs, lists, a small table, a quote, and images as \`<img alt="what it shows" data-address="…">\`; keep an image's \`data-address\` as you read it, as an image from anywhere else shows only its \`alt\`. Reuse only \`<img>\` tags already in the deck and add new pictures with file_edit's imageAttachment, which writes the tag. To preserve a drawing's colors, embed a posted static SVG using file_edit with imageAttachment. For an SVG you drew on your computer, share_file returns the file ID to use. An editable shape uses one fill and one stroke for all its paths. Write it as an \`<svg viewBox="0 0 W H">\` holding a \`<path>\` with its \`fill\`, \`stroke\` and \`stroke-width\`, first in its box, W and H the box's width and height. \`data-role\` on a box says what it is for, which styles its text: \`title\`, \`subtitle\`, \`body\`, \`leftColumn\`, \`rightColumn\`, \`text\`, \`image\`, \`label\`, \`quote\`, \`attribution\` or \`table\`; leave it out for anything else, such as a shape. A slide's \`data-layout\` is the template it was laid out by, which places these roles: \`title\` (title, subtitle), \`bullets\` (title, body), \`columns\` (title, leftColumn, rightColumn), \`image\` (title, text, image), \`section\` (label, title), \`quote\` (quote, attribution), \`table\` (title, table) or \`blank\` (none). A box with a role and no position goes where its slide's layout puts that role; changing \`data-layout\` alone moves nothing. \`data-skipped\` on a slide keeps it in the deck but skips it when the deck is presented and leaves it out of the deck's PDF; keep it as you read it unless asked to change which slides are skipped. Style with inline CSS, of which a deck keeps only this, never classes, \`border-radius\`, \`opacity\`, shadows or gradients: ${DECK_STYLES}. A title slide's title is an \`<h1>\`, other slides' an \`<h2>\`. What the speaker says over a slide goes after its body, as paragraphs in an \`<aside data-speaker-notes>\`. For example:\n\n${EXAMPLE_SLIDE}\n\nLay slides out as a designer would: keep text inside its box and every box inside the slide, at least 64 px from its edges; never overlap boxes that hold text; and keep a slide to a heading and three to five short points, splitting anything longer across slides.`;
 
 /** How each kind is written, for file_write to tell the model. */
-const KIND_RULES = `A \`markdown\` file is markdown with \`#\` headings. ${SLIDES_RULES} An \`html\` page is a complete HTML document, shown in the chat under your reply as well as on its own, so it suits charts, tables and small interactive tools. Make it responsive: it is shown in the chat, opened large beside it and on phones, from about 360px to 1200px wide, so use fluid widths with no fixed or maximum width of its own, let rows wrap or stack when narrow, and size charts and canvases to their container, redrawing when it resizes. It is drawn on the chat's own ground with the app's theme, so it looks part of the chat: leave the page background transparent, add no outer card or border of your own, and color it with the app's CSS variables, which follow light and dark mode: --foreground, --body-foreground, --muted-foreground, --subtle-foreground for text; --card, --panel, --chip, --hover for surfaces; --border, --border-strong; --primary, --link, --success-text, --destructive-text, --warning for accents; and --font-sans, --font-mono. It runs in an isolated frame with no network access except scripts from https://cdn.jsdelivr.net (such as Chart.js), so inline its CSS and embed its data.`;
+const DESIGN_SYSTEM_RULES = `A design-system file is JSON, e.g. {"guidelines":"# Brand","tokens":{"colors":{"ink":"#222"},"fonts":{"body":"Georgia, serif"},"spacing":{"sm":"8px"},"radii":{"card":"1rem"}}}. Use up to 100000 characters of markdown for guidelines and optionally add fontSizes. Each group holds up to 128 tokens, with names up to 64 characters and values up to 256. Use lowercase token names starting with a letter, then letters, digits or hyphens. Use hex, RGB, HSL or named colors, comma-separated font families and px/rem/em lengths. Artboards use --color-<name>, --font-<role>, --space-<name>, --radius-<name> and --text-size-<name> (fontSizes) as CSS custom properties.`;
+
+const KIND_RULES = `${DESIGN_SYSTEM_RULES} A \`markdown\` file is markdown with \`#\` headings. ${SLIDES_RULES} An \`html\` page is a complete HTML document, shown in the chat under your reply as well as on its own, so it suits charts, tables and small interactive tools. Make it responsive: it is shown in the chat, opened large beside it and on phones, from about 360px to 1200px wide, so use fluid widths with no fixed or maximum width of its own, let rows wrap or stack when narrow, and size charts and canvases to their container, redrawing when it resizes. It is drawn on the chat's own ground with the app's theme, so it looks part of the chat: leave the page background transparent, add no outer card or border of your own, and color it with the app's CSS variables, which follow light and dark mode: --foreground, --body-foreground, --muted-foreground, --subtle-foreground for text; --card, --panel, --chip, --hover for surfaces; --border, --border-strong; --primary, --link, --success-text, --destructive-text, --warning for accents; and --font-sans, --font-mono. It runs in an isolated frame with no network access except scripts from https://cdn.jsdelivr.net (such as Chart.js), so inline its CSS and embed its data.`;
 
 const readErrors = [ResourceHidden, BotCannotReach, ApprovalNeeded, ApprovalRefused] as const;
 const writeErrors = [
@@ -189,7 +191,7 @@ const readByBotsAsText = <const What extends string>(what: What) =>
 		reason: `It is ${what}, for a member's browser; a bot reads a file's text with file_read.`,
 	}) as const;
 
-export const ARTBOARD_RULES = `Write each artboard as one complete, self-contained HTML document. Treat its width and height as the browser window. For fixed designs (390×844 phone screens, posters, social posts, print), size the root exactly to the artboard. For websites, dashboards and app pages, use a fluid layout at the chosen width (1280–1440px for desktop) and set the height to the page height at that width. Omit x and y to place a new artboard beside the others.
+export const ARTBOARD_RULES = `When the board uses a design system, read its pinned version with file_read, follow its guidelines, and use the tokens provided on every artboard via var(--color-…), var(--font-…), var(--space-…) and var(--radius-…). Write each artboard as one complete, self-contained HTML document. Treat its width and height as the browser window. For fixed designs (390×844 phone screens, posters, social posts, print), size the root exactly to the artboard. For websites, dashboards and app pages, use a fluid layout at the chosen width (1280–1440px for desktop) and set the height to the page height at that width. Omit x and y to place a new artboard beside the others.
 Nothing external is fetched. Use system font stacks, CSS and inline SVG. Label placeholders for real photos and logos. Use [PLACEHOLDER] for unknown facts, prices and statistics.
 Use the preloaded Alpine.js CSP build for interactions: x-data, x-for, x-if, x-show, x-text, :attr/x-bind, @event/x-on and x-model. Register components with <script>document.addEventListener('alpine:init', () => { Alpine.data('name', () => ({ ... })) })</script>. In attribute expressions use only property access, method calls, comparisons, ternaries, a = b, n++ and string +. Move logic that needs arrows, template literals, += or globals such as Math or window into component methods.
 Declare tweakable design properties (colors, spacing, counts) once: <script type="application/json" data-artboard-props>{"accent":{"type":"color","label":"Accent","default":"#2563eb"}}</script>. Use color, number with min/max/step, text, boolean or choice with options. Keep copy in the HTML. Read properties with $store.props.accent in markup or Alpine.store('props').accent in methods.
@@ -224,12 +226,22 @@ const boardWrite = {
 		FileContentTooLarge,
 	],
 } as const;
+const designSystemId = Schema.NullOr(uuidSchema);
 const memberArtboardChange = {
 	changes: true,
 	botLoop: { kind: "heldBack", reason: "Members edit artboards by hand here." },
 	errors: [ResourceHidden, BotCannotReach, ActionForbidden, FileStale, FileTooLarge],
 } as const;
 export const filesContracts = {
+	"boards.useDesignSystem": OperationContract.make("boards.useDesignSystem", {
+		...memberArtboardChange,
+		description:
+			"Pin the current version of a project design system on the live board, or clear it.",
+		input: Schema.Struct({ fileId, designSystemId }),
+		output: Schema.Void,
+		errors: [ResourceHidden, BotCannotReach, ActionForbidden, FileTooLarge, BoardChangeRefused],
+		http: { kind: "offered", method: "POST", path: "/files/:fileId/design-system" },
+	}),
 	"boards.editArtboard": OperationContract.make("boards.editArtboard", {
 		...memberArtboardChange,
 		description: "Apply a hand edit to an artboard at its current revision.",
@@ -257,8 +269,11 @@ export const filesContracts = {
 		...boardWrite,
 		botLoop: { ...inTurn, tool: "board_create", personalBotAsks: true },
 		description:
-			"Create an empty board in this chat's project. Use its fileId with artboard_write to add self-contained HTML artboards.",
-		input: Schema.Struct({ title: fileTitleSchema }),
+			"Create an empty board in this chat's project. If the project has a design system, pass its designSystemId unless asked otherwise. Use its fileId with artboard_write to add self-contained HTML artboards.",
+		input: Schema.Struct({
+			title: fileTitleSchema,
+			designSystemId: Schema.optionalKey(designSystemId),
+		}),
 		errors: [...boardWrite.errors, DeckHtmlRefused],
 	}),
 	"boards.write": OperationContract.make("boards.write", {
@@ -307,6 +322,7 @@ export const filesContracts = {
 		input: Schema.Struct({
 			fileId,
 			baseVersion,
+			designSystemId: Schema.optionalKey(designSystemId),
 			addNotes: Schema.optionalKey(
 				Schema.Array(stickyNoteSchema).check(Schema.isMaxLength(MAX_STICKY_NOTES)),
 			),
@@ -383,7 +399,7 @@ export const filesContracts = {
 	}),
 	"files.listWritten": OperationContract.make("files.listWritten", {
 		description:
-			"List the documents, slide decks, boards and pages written in the project this chat works in, newest first.",
+			"List the documents, slide decks, boards, design systems and pages written in the project this chat works in, newest first.",
 		input: Schema.Record(Schema.String, Schema.Never),
 		output: Schema.Struct({ files: Schema.Array(fileListing) }),
 		errors: readErrors,
@@ -393,7 +409,7 @@ export const filesContracts = {
 	}),
 	"files.readWritten": OperationContract.make("files.readWritten", {
 		description:
-			"Read the current content and version of a document, slide deck or page from file_list, or a board as JSON. Each entry in artboards gives id (artboardId), name, x, y, width, height and revision (baseRevision for HTML changes). Use artboard_read for its HTML. Pass version to read a numbered copy. For a long result, use read_chat_file on the returned file to search or page through the source. Use the original fileId for edits. updatedAt is the file's last update time and does not identify who saved a version or when. A file on a message is read with read_chat_file.",
+			"Read the current content and version of a document, slide deck or page from file_list, or a design system or board as JSON. Each entry in artboards gives id (artboardId), name, x, y, width, height and revision (baseRevision for HTML changes). Use artboard_read for its HTML. Pass version to read a numbered copy. For a long result, use read_chat_file on the returned file to search or page through the source. Use the original fileId for edits. updatedAt is the file's last update time and does not identify who saved a version or when. A file on a message is read with read_chat_file.",
 		input: Schema.Struct({ fileId, version: Schema.optionalKey(baseVersion) }),
 		output: Schema.Struct({
 			status: Schema.Literal("found"),
@@ -417,7 +433,7 @@ export const filesContracts = {
 				}),
 			),
 			kind: Schema.optionalKey(
-				Schema.Literals(["markdown", "slides", "html"]).annotate({
+				Schema.Literals(["markdown", "slides", "html", "design-system"]).annotate({
 					description: "Needed when creating. A file's kind stays fixed.",
 				}),
 			),
@@ -459,6 +475,7 @@ export const filesContracts = {
 		output: fileWriteOutcomeSchema,
 		errors: [
 			...writeErrors,
+			InvalidFileWrite,
 			FileEditTextUnmatched,
 			ChatFileNotFound,
 			FileImageNotOfType,

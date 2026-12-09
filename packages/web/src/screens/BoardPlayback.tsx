@@ -2,6 +2,7 @@ import {
 	ARTBOARD_ESCAPE_MESSAGE,
 	ARTBOARD_OPEN_MESSAGE,
 	type Artboard,
+	type BoardDesignSystem,
 } from "@sugabots/contracts/boards";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -10,12 +11,14 @@ import { ArtboardFrame } from "./HtmlFrame.tsx";
 
 export function BoardPlayback({
 	fileId,
+	designSystem,
 	artboards,
 	artboard,
 	onOpen,
 	onClose,
 }: {
 	fileId: string;
+	designSystem?: BoardDesignSystem | undefined;
 	artboards: readonly Artboard[];
 	artboard: Artboard;
 	onOpen: (id: string) => void;
@@ -113,6 +116,7 @@ export function BoardPlayback({
 					style={{ width, height, transform: `translate(-50%, -50%) scale(${scale})` }}
 				>
 					<ArtboardFrame
+						designSystem={designSystem}
 						key={`${artboard.id}:${artboard.revision}`}
 						fileId={fileId}
 						artboard={artboard}

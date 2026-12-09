@@ -5,6 +5,8 @@ import {
 	type ArtboardMode,
 	artboardModeSchema,
 	artboardRevisionSchema,
+	type BoardDesignSystem,
+	boardDesignSystemSchema,
 } from "@sugabots/contracts/boards";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { uuidSchema } from "@sugabots/contracts/uuid";
@@ -17,6 +19,7 @@ import { Secrets } from "../secrets/secrets.ts";
 import { ServerSettings } from "../server-settings/server-settings.ts";
 import { processLayer, Tier } from "../tiers.ts";
 import { readArtboardHtml, servedArtboard } from "./boards/artboard-html.ts";
+import { designSystemStyle } from "./boards/design-system.ts";
 import { Files } from "./files.ts";
 
 /**
@@ -49,6 +52,7 @@ export interface Interface {
 		reach: ReachesFile<P, F>,
 		revision: string,
 		mode?: ArtboardMode,
+		designSystem?: BoardDesignSystem,
 	) => Effect.Effect<{ url: string } | { html: string }, ResourceHidden>;
 }
 
@@ -94,7 +98,7 @@ export const make = Effect.gen(function* () {
 				"artboardLayers",
 				readRevision(reach, revision).pipe(Effect.map(({ html }) => indexArtboard(html).layers)),
 			),
-		artboardPage: (reach, revision, mode) =>
+		artboardPage: (reach, revision, mode, designSystem) =>
 			operation(
 				"artboardPage",
 				Effect.gen(function* () {
@@ -104,10 +108,16 @@ export const make = Effect.gen(function* () {
 							url: yield* issueAddress(serverSettings.contentOrigin, reach.file.value, memberId, {
 								revision,
 								...(mode && { mode }),
+								...(designSystem && { designSystem }),
 							}),
 						};
 					return {
-						html: servedArtboard(html, mode),
+						html: servedArtboard(
+							html,
+							mode,
+							undefined,
+							yield* designSystemStyle(blobs, reach.project.id, designSystem),
+						),
 					};
 				}),
 			),
@@ -157,6 +167,7 @@ export const pageAddressSchema = Schema.Union([
 	Schema.Struct({
 		...addressFields,
 		revision: artboardRevisionSchema,
+		designSystem: Schema.optionalKey(boardDesignSystemSchema),
 		mode: Schema.optionalKey(artboardModeSchema),
 	}),
 ]);

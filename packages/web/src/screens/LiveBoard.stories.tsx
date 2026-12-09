@@ -2,7 +2,7 @@ import { inspectionScript } from "@sugabots/contracts/artboard-inspection";
 import { indexArtboard, markedHtml } from "@sugabots/contracts/artboard-source";
 import { ARTBOARD_OPEN_MESSAGE, artboardLinkRuntime, type Board } from "@sugabots/contracts/boards";
 import { withLeadingTags } from "@sugabots/contracts/file-pages";
-import { boardFromLive, seedLiveBoard } from "@sugabots/contracts/live-board";
+import { boardFromLive, seedLiveBoard, writeBoardToLive } from "@sugabots/contracts/live-board";
 import { LIVE_DOCUMENT_PARTICIPANT } from "@sugabots/contracts/live-document";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { HttpResponse, http } from "msw";
@@ -12,6 +12,8 @@ import { Awareness } from "y-protocols/awareness";
 import { Doc } from "yjs";
 import preview from "#storybook/preview";
 import { createQueryClient } from "@/lib/query.ts";
+import { revenue } from "@/shell/story-fixtures.test-support.ts";
+import { BoardProject } from "./BoardDesignSystem.tsx";
 import { artboardHtml, festivalBoard } from "./board-story.test-support.ts";
 import { ArtboardFrame, HtmlFrame } from "./HtmlFrame.tsx";
 import { LiveBoard } from "./LiveBoard.tsx";
@@ -21,11 +23,13 @@ function BoardStory({
 	onReady,
 	fileId,
 	board = festivalBoard,
+	project = false,
 }: {
 	mayChange: boolean;
 	onReady: (doc: Doc) => void;
 	fileId?: string;
 	board?: Board;
+	project?: boolean;
 }) {
 	const [queries] = useState(createQueryClient);
 	const [session, setSession] = useState<{ doc: Doc; awareness: Awareness }>();
@@ -62,20 +66,22 @@ function BoardStory({
 	return (
 		<QueryClientProvider client={queries}>
 			<div className="h-dvh">
-				{session && (
-					<LiveBoard
-						{...session}
-						fileId={fileId}
-						mayChange={mayChange}
-						renderArtboard={(a) =>
-							fileId ? (
-								<ArtboardFrame fileId={fileId} artboard={a} />
-							) : (
-								<HtmlFrame title={a.name} html={artboardHtml(a)} asPicture className="h-full" />
-							)
-						}
-					/>
-				)}
+				<BoardProject.Provider value={project ? { project: revenue } : undefined}>
+					{session && (
+						<LiveBoard
+							{...session}
+							fileId={fileId}
+							mayChange={mayChange}
+							renderArtboard={(a, designSystem) =>
+								fileId ? (
+									<ArtboardFrame designSystem={designSystem} fileId={fileId} artboard={a} />
+								) : (
+									<HtmlFrame title={a.name} html={artboardHtml(a)} asPicture className="h-full" />
+								)
+							}
+						/>
+					)}
+				</BoardProject.Provider>
 			</div>
 		</QueryClientProvider>
 	);
@@ -319,5 +325,101 @@ export const StickyNotes = meta.story({
 		const dialog = await screen.findByRole("dialog", { name: "Delete sticky note?" });
 		await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 		await expect(boardFromLive(doc).notes).toEqual([]);
+	},
+});
+
+const system = {
+	id: "0199a3a0-0000-7000-8000-123456789001",
+	kind: "design-system",
+	title: "Festival",
+	version: 3,
+	chatId: null,
+	createdBy: null,
+	createdAt: "2026-10-01T08:10:00.000Z",
+	updatedAt: "2026-10-02T08:10:00.000Z",
+};
+const alternative = { ...system, id: "0199a3a0-0000-7000-8000-123456789002", title: "Tickets" };
+const pinnedBoard = { ...festivalBoard, designSystem: { fileId: system.id, version: 2 } };
+const requested = fn();
+const boardHandlers = [
+	http.get(`https://api.storybook.test/projects/${revenue.id}/files`, () =>
+		HttpResponse.json([system, alternative]),
+	),
+	http.post(
+		`https://api.storybook.test/files/${prototypeFileId}/design-system`,
+		async ({ request }) => {
+			requested(await request.json());
+			return new HttpResponse(null, { status: 204 });
+		},
+	),
+	http.get(
+		`https://api.storybook.test/files/${prototypeFileId}/artboards/:revision/page`,
+		({ request, params }) => {
+			const pin = new URL(request.url).searchParams.get("designSystem");
+			const board = festivalBoard.artboards.find((a) => a.revision === params.revision);
+			if (!board) return new HttpResponse(null, { status: 404 });
+			const color = pin === JSON.stringify(pinnedBoard.designSystem) ? "indigo" : "crimson";
+			return HttpResponse.json({
+				html: `<style>:root { --color-ink: ${color}; }</style>${artboardHtml(board)}`,
+			});
+		},
+	),
+];
+
+/** The board keeps its pinned version until a member updates or switches it. */
+export const SwitchDesignSystem = meta.story({
+	args: { board: pinnedBoard, project: true, fileId: prototypeFileId, mayChange: true },
+	beforeEach({ msw }) {
+		requested.mockClear();
+		msw.use(...boardHandlers);
+	},
+	play: async ({ args, canvas, userEvent }) => {
+		await expect(
+			await canvas.findByRole("link", { name: "Design system: Festival v2" }),
+		).toBeVisible();
+		const frame = () => canvas.getByTitle("Festival program");
+		await waitFor(() => expect(frame().getAttribute("srcdoc")).toContain("--color-ink: indigo"));
+		const doc = mocked(args.onReady).mock.lastCall?.[0];
+		if (!doc) throw new Error("Missing live board");
+		await userEvent.click(canvas.getByRole("button", { name: "Update to latest" }));
+		await waitFor(() => expect(requested).toHaveBeenCalledWith({ designSystemId: system.id }));
+		// Deliver the server's change through the same live document as the editor.
+		writeBoardToLive(doc, {
+			...boardFromLive(doc),
+			designSystem: { fileId: system.id, version: 3 },
+		});
+		await canvas.findByRole("link", { name: "Design system: Festival v3" });
+		await waitFor(() => expect(frame().getAttribute("srcdoc")).toContain("--color-ink: crimson"));
+		await userEvent.click(canvas.getByRole("button", { name: "Choose design system" }));
+		await userEvent.click(await screen.findByRole("menuitemradio", { name: "Tickets" }));
+		await waitFor(() => expect(requested).toHaveBeenCalledWith({ designSystemId: alternative.id }));
+		writeBoardToLive(doc, {
+			...boardFromLive(doc),
+			designSystem: { fileId: alternative.id, version: alternative.version },
+		});
+		await canvas.findByRole("link", { name: "Design system: Tickets v3" });
+		await waitFor(() => expect(screen.queryByRole("menuitemradio", { name: "None" })).toBeNull());
+		await waitFor(() =>
+			expect(canvas.getByRole("button", { name: "Choose design system" })).toBeEnabled(),
+		);
+		await userEvent.click(canvas.getByRole("button", { name: "Choose design system" }));
+		await userEvent.click(await screen.findByRole("menuitemradio", { name: "None" }));
+		await waitFor(() => expect(requested).toHaveBeenCalledWith({ designSystemId: null }));
+	},
+});
+
+/** A viewer on a phone can open the pinned design system. */
+export const PinnedDesignSystem = meta.story({
+	args: { board: pinnedBoard, project: true, fileId: prototypeFileId },
+	globals: { theme: "light", viewport: { value: "mobile1" } },
+	beforeEach({ msw }) {
+		msw.use(...boardHandlers);
+	},
+	play: async ({ canvas }) => {
+		await expect(
+			await canvas.findByRole("link", { name: "Design system: Festival v2" }),
+		).toBeVisible();
+		await expect(canvas.queryByRole("button", { name: "Choose design system" })).toBeNull();
+		await expect(canvas.queryByRole("button", { name: "Update to latest" })).toBeNull();
 	},
 });

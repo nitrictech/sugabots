@@ -732,6 +732,31 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 		});
 	});
 
+	it("keeps only valid design system versions through file_write and file_edit", async () => {
+		const create = (content: string) =>
+			allowedChange("files.write", { kind: "design-system", title: "Brand", content });
+		const content = JSON.stringify({
+			guidelines: "# Brand",
+			tokens: { colors: { ink: "#222" }, fonts: {}, spacing: {}, radii: {} },
+		});
+		const refused = { _tag: "InvalidFileWrite", missing: "validDesignSystem" };
+		await expect((await create("{}"))()).rejects.toMatchObject(refused);
+		const written = await (await create(content))();
+		if (written.status !== "written") throw new Error("Expected a new design system");
+		const target = { fileId: written.fileId, baseVersion: 1 };
+		await expect(
+			(await allowedChange("files.write", { ...target, content: "{" }))(),
+		).rejects.toMatchObject(refused);
+		const edit = (newText: string) =>
+			allowedChange("files.edit", { ...target, oldText: "#222", newText });
+		await expect((await edit("red;"))()).rejects.toMatchObject({ ...refused, section: "colors" });
+		await (await edit("navy"))();
+		expect(await filesAs(editorId).get(target.fileId)).toMatchObject({
+			version: 2,
+			content: content.replace("#222", "navy"),
+		});
+	});
+
 	describe("a deck a bot writes, which nobody has opened", () => {
 		/** A deck as a bot writes one by hand: in a page of its own, some boxes left where the layout puts them. */
 		const WRITTEN = `<!DOCTYPE html>

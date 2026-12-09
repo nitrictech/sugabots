@@ -193,7 +193,9 @@ function LiveBoardFile({ joined, as, onExportsChange }: LiveFileEditorProps) {
 					doc={document}
 					awareness={awareness}
 					mayChange={provider.authorizedScope === "read-write"}
-					renderArtboard={(artboard) => <ArtboardFrame fileId={file.id} artboard={artboard} />}
+					renderArtboard={(artboard, designSystem) => (
+						<ArtboardFrame designSystem={designSystem} fileId={file.id} artboard={artboard} />
+					)}
 				/>
 			</div>
 		)

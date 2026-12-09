@@ -6,7 +6,12 @@
  */
 
 import { Schema, Stream } from "effect";
-import { artboardLayerSchema, artboardModeSchema, artboardRevisionSchema } from "../boards.ts";
+import {
+	artboardLayerSchema,
+	artboardModeSchema,
+	artboardRevisionSchema,
+	boardDesignSystemSchema,
+} from "../boards.ts";
 import {
 	attentionCountsSchema,
 	attentionMarksSchema,
@@ -379,6 +384,7 @@ export const chatReadsContracts = {
 			...aWrittenFile.fields,
 			revision: artboardRevisionSchema,
 			mode: Schema.optionalKey(artboardModeSchema),
+			designSystem: Schema.optionalKey(Schema.fromJsonString(boardDesignSystemSchema)),
 		}),
 		output: Schema.Union([
 			Schema.Struct({ url: Schema.String }),

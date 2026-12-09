@@ -1,4 +1,4 @@
-import type { Artboard } from "@sugabots/contracts/boards";
+import type { Artboard, BoardDesignSystem } from "@sugabots/contracts/boards";
 import {
 	ARTBOARD_CONTENT_POLICY,
 	PAGE_CONTENT_POLICY,
@@ -234,16 +234,18 @@ export function SandboxedFrame({
 /** The board shows a picture by default. Playback also keeps a ref to verify message sources. */
 export function ArtboardFrame({
 	fileId,
+	designSystem,
 	artboard,
 	asPicture = true,
 	ref,
 }: {
 	fileId: string;
+	designSystem?: BoardDesignSystem | undefined;
 	artboard: Artboard;
 	asPicture?: boolean;
 	ref?: Ref<HTMLIFrameElement>;
 }) {
-	const page = useArtboardPage(fileId, artboard.revision);
+	const page = useArtboardPage(fileId, artboard.revision, "view", designSystem);
 	if (!page.data)
 		return page.isError ? (
 			<FrameError query={page} className="size-full" subject="artboard" />

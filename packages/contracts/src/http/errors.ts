@@ -229,6 +229,7 @@ export const failureForError = {
 	AdministratorInEveryProject: BadRequest,
 	CreatorInOwnPrivateBot: BadRequest,
 	ArtboardPatchRefused: BadRequest,
+	BoardChangeRefused: BadRequest,
 	AssistantHandleFixed: BadRequest,
 	AssistantInstructionsManaged: BadRequest,
 	AutomationRepositoryNotConnected: BadRequest,

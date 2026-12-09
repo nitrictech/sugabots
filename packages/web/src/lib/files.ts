@@ -5,6 +5,7 @@ import {
 	type ToolCallPart,
 	type WrittenFile,
 } from "@sugabots/contracts";
+import type { BoardDesignSystem } from "@sugabots/contracts/boards";
 import type { FileImageIds } from "@sugabots/contracts/http";
 import {
 	type QueryClient,
@@ -223,14 +224,30 @@ export function usePageAddress(
 	});
 }
 
-/** A mounted artboard keeps its address across board versions until its own HTML changes. */
-export function useArtboardPage(fileId: string, revision: string, mode: "view" | "edit" = "view") {
+export function useBoardDesignSystem(fileId: string) {
+	const { useDesignSystem: pinVersion } = client.api.boards;
+	return useMutation({
+		mutationFn: (designSystemId: string | null) =>
+			Effect.runPromise(pinVersion({ params: { fileId }, payload: { designSystemId } })),
+	});
+}
+
+/** Addresses bind the HTML revision, mode and pinned design system. */
+export function useArtboardPage(
+	fileId: string,
+	revision: string,
+	mode: "view" | "edit" = "view",
+	designSystem?: BoardDesignSystem,
+) {
 	const frameId = useId();
 	return useQuery({
-		queryKey: ["artboard-pages", fileId, revision, mode, frameId],
+		queryKey: ["artboard-pages", fileId, revision, mode, designSystem, frameId],
 		queryFn: ({ signal }) =>
 			Effect.runPromise(
-				client.api.boards.artboardPage({ params: { fileId, revision }, query: { mode } }),
+				client.api.boards.artboardPage({
+					params: { fileId, revision },
+					query: { mode, ...(designSystem && { designSystem }) },
+				}),
 				{
 					signal,
 				},

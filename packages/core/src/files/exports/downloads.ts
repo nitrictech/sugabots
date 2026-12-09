@@ -39,6 +39,7 @@ import { BlobStore } from "../../blob-store/blob-store.ts";
 import { serviceOperations } from "../../database/database.ts";
 import type { ReachesFile } from "../../proofs/reaches-file.ts";
 import { processLayer, Tier } from "../../tiers.ts";
+import { designSystemStyle } from "../boards/design-system.ts";
 import { Files } from "../files.ts";
 import { FileImages } from "../images.ts";
 import { LiveDocuments } from "../live-documents/live-documents.ts";
@@ -341,7 +342,13 @@ export const make = Effect.gen(function* () {
 						: files.getVersion(reach, version);
 					if (file.kind !== "board") return yield* new ResourceHidden({ resource: "file" });
 					const liveBoard = version === undefined ? yield* live.boardForBots(reach) : undefined;
-					const bytes = yield* boardZip(blobs, file, liveBoard ?? boardFromText(file.content));
+					const board = liveBoard ?? boardFromText(file.content);
+					const bytes = yield* boardZip(
+						blobs,
+						file,
+						board,
+						yield* designSystemStyle(blobs, reach.project.id, board.designSystem),
+					);
 					return {
 						name: `${file.title}.zip`,
 						contentType: "application/zip",

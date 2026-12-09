@@ -13,7 +13,13 @@ export const MAX_LIVE_DOCUMENT_BYTES = 4 * 1024 * 1024;
  * `markdown` is drawn as text; a `slides` deck as its slides, kept as HTML
  * (see `deck-html.ts`); an `html` page runs in an isolated frame.
  */
-export const writtenFileKindSchema = Schema.Literals(["markdown", "slides", "html", "board"]);
+export const writtenFileKindSchema = Schema.Literals([
+	"markdown",
+	"slides",
+	"html",
+	"board",
+	"design-system",
+]);
 export type WrittenFileKind = typeof writtenFileKindSchema.Type;
 
 /** The kind of file that keeps a document as markdown, which bots write and members edit live. */

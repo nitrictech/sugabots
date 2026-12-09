@@ -76,6 +76,7 @@ import { FLOATING_ON_PHONE, IconButton } from "@/ui/icon-button.tsx";
 import { IconTile } from "@/ui/icon-tile.tsx";
 import { SectionLabel } from "@/ui/section-label.tsx";
 import { Tip } from "@/ui/tip.tsx";
+import { BoardProject } from "./BoardDesignSystem.tsx";
 import { useFileEditorPanes } from "./FileEditorPanes.tsx";
 import { type ExportOption, FileExport, fileActionClass } from "./FileExport.tsx";
 import { FileNameInput } from "./FileNameInput.tsx";
@@ -483,6 +484,7 @@ export function FileStage({
 		onClose({ replace: true });
 	}
 	const view = {
+		owner,
 		navigation,
 		version,
 		versions: versions.data ?? [],
@@ -815,12 +817,18 @@ export interface LiveEditingView {
 
 /** The file each kind is kept as, as an export says it. */
 const KEPT_AS: Record<Exclude<WrittenFileKind, "board">, Omit<ExportOption, "onSave">> = {
+	"design-system": {
+		label: "Design system JSON",
+		description: "Brand guidelines and tokens",
+		Icon: FileCode,
+	},
 	markdown: { label: "Markdown", description: "Plain-text .md file", Icon: FileCode },
 	slides: { label: "HTML", description: "The deck's slides as an .html file", Icon: FileCode },
 	html: { label: "Web page", description: ".html file that opens in a browser", Icon: FileText },
 };
 
 interface FileStageControls {
+	owner?: ResourceOwner;
 	navigation?: ReactNode;
 	/** The requested version, or undefined for the live board. */
 	version?: number | undefined;
@@ -840,6 +848,7 @@ interface FileStageControls {
  * the places it will take.
  */
 export function FileStageView({
+	owner,
 	file,
 	summary,
 	navigation,
@@ -967,17 +976,19 @@ export function FileStageView({
 			onClose={onClose}
 		>
 			{notice}
-			{(file.kind === "html" || file.kind === "board") && file.outsideRun ? (
-				<LoadOutsideRunPage
-					label={file.kind === "board" ? "Load board" : "Load page"}
-					key={`${file.id}:${shown.number}`}
-					source={file.outsideRun}
-				>
-					{live?.editor ?? openingEditor?.content ?? page}
-				</LoadOutsideRunPage>
-			) : (
-				(live?.editor ?? openingEditor?.content ?? page)
-			)}
+			<BoardProject.Provider value={owner}>
+				{(file.kind === "html" || file.kind === "board") && file.outsideRun ? (
+					<LoadOutsideRunPage
+						label={file.kind === "board" ? "Load board" : "Load page"}
+						key={`${file.id}:${shown.number}`}
+						source={file.outsideRun}
+					>
+						{live?.editor ?? openingEditor?.content ?? page}
+					</LoadOutsideRunPage>
+				) : (
+					(live?.editor ?? openingEditor?.content ?? page)
+				)}
+			</BoardProject.Provider>
 			{deletion && (
 				<DeleteDialog
 					open={confirmingDelete}

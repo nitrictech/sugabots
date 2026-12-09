@@ -33,6 +33,7 @@ import type { BotPrincipal } from "../../principal.ts";
 import { approvalRule, type BoardOperation } from "../../proofs/approved.ts";
 import { signedIn } from "../../proofs/world.test-support.ts";
 import { ServerSettings } from "../../server-settings/server-settings.ts";
+import { seedWrittenFile } from "../files.ts";
 import { artboardKey } from "./artboard-html.ts";
 
 describe.skipIf(!process.env.DATABASE_URL)("board versions", () => {
@@ -101,6 +102,89 @@ describe.skipIf(!process.env.DATABASE_URL)("board versions", () => {
 		const created = await call("boards.create", { title: "Designs" });
 		if (created.status !== "written") throw new Error("Expected a new board");
 		fileId = created.fileId;
+	});
+	it("pins a project design system for bots and members, and serves its pinned tokens", async () => {
+		const content = JSON.stringify({
+			guidelines: "",
+			tokens: {
+				colors: { ink: "red" },
+				fonts: { body: "serif" },
+				fontSizes: { body: "1rem" },
+				spacing: { sm: "4px" },
+				radii: { card: "2px" },
+			},
+		});
+		const system = await call("files.write", { title: "Festival", kind: "design-system", content });
+		if (system.status !== "written") throw new Error("Expected a design system");
+		const designSystemId = system.fileId;
+		const created = await call("boards.create", { title: "Program", designSystemId });
+		if (created.status !== "written") throw new Error("Expected a board");
+		fileId = created.fileId;
+		const pin = { fileId: designSystemId, version: 1 };
+		const workspace = await seedWorkspace();
+		const owner = await seedMember(workspace, "admin");
+		const otherBot = await seedBot(workspace, { createdById: owner });
+		const chatId = await seedProjectChat(workspace, otherBot.defaultProject, owner);
+		const foreign = await runOnPostgres(
+			seedWrittenFile(
+				{ botId: otherBot.id, chatId },
+				{ title: "Private", kind: "design-system", content },
+			),
+		);
+		await expect(
+			call("boards.create", { title: "Other project", designSystemId: foreign.id }),
+		).rejects.toMatchObject({ _tag: "BoardChangeRefused" });
+		expect((await current()).designSystem).toEqual(pin);
+		await expect(
+			call("boards.arrange", { fileId, baseVersion: 1, designSystemId: fileId }),
+		).rejects.toMatchObject({ _tag: "BoardChangeRefused" });
+		await call("boards.arrange", { fileId, baseVersion: 1, designSystemId: null });
+		expect((await current()).designSystem).toBeUndefined();
+		const member = await signedIn(memberId);
+		const serve = await servedOperations();
+		const use = () => serve(member, "boards.useDesignSystem", { fileId, designSystemId });
+		await use();
+		expect(await current()).toMatchObject({ version: 2, designSystem: pin });
+		await call("files.edit", {
+			fileId: designSystemId,
+			baseVersion: 1,
+			oldText: "red",
+			newText: "blue",
+		});
+		const html = "<style>:root { --color-ink: green; }</style>";
+		await add("Cover", html);
+		const board = await current();
+		expect(board.designSystem).toEqual(pin);
+		const revision = board.artboards[0]?.revision;
+		if (!revision) throw new Error("Expected an artboard");
+		for (const mode of ["view", "edit"] as const) {
+			const page = await serve(member, "boards.artboardPage", {
+				fileId,
+				revision,
+				mode,
+				designSystem: pin,
+			});
+			if (!("html" in page)) throw new Error("Expected inline HTML");
+			expect(page.html).toMatch(
+				/--color-ink: red;.*--font-body: serif;.*--text-size-body: 1rem;.*--space-sm: 4px;.*--radius-card: 2px;[\s\S]*--color-ink: green;/,
+			);
+		}
+		const unthemed = await serve(member, "boards.artboardPage", {
+			fileId,
+			revision,
+			designSystem: { fileId: foreign.id, version: 1 },
+		});
+		expect(unthemed).toHaveProperty("html", expect.not.stringContaining("--color-ink: red"));
+		const download = await serve(member, "files.downloadBoard", { fileId });
+		const zip = await JSZip.loadAsync(
+			await Effect.runPromise(Stream.mkUint8Array(download.stream)),
+		);
+		expect(await zip.file("artboards/cover.html")?.async("string")).toContain("--color-ink: red;");
+		await use();
+		expect(await current()).toMatchObject({ version: 3, designSystem: { ...pin, version: 2 } });
+		await call("boards.arrange", { fileId, baseVersion: 3, designSystemId: null });
+		await call("boards.arrange", { fileId, baseVersion: 4, designSystemId });
+		expect(await current()).toMatchObject({ version: 5, designSystem: { ...pin, version: 2 } });
 	});
 	it("opens a kept artboard revision outside any board version while the member reaches it", async () => {
 		const original = "<!doctype html><h1>Original design</h1>";
