@@ -490,9 +490,9 @@ export const Webhook = meta.story({
 		await expect(
 			await dialog.findByText(new RegExp(`/webhooks/triggers/${incidentIntake.automation.id}$`)),
 		).toBeInTheDocument();
-		await expect(dialog.getByRole("button", { name: "Auth: HMAC" })).toBeInTheDocument();
+		await expect(dialog.getByRole("combobox", { name: "Auth: HMAC" })).toBeInTheDocument();
 		await expect(
-			dialog.getByRole("button", { name: "Delivery ID: Every call runs" }),
+			dialog.getByRole("combobox", { name: "Delivery ID: Every call runs" }),
 		).toBeInTheDocument();
 		await expect(dialog.getByLabelText("Header")).toHaveValue("X-Signature");
 		const secret = await dialog.findByLabelText("Signing secret");
@@ -517,8 +517,8 @@ export const WebhookSecretLoading = meta.story({
 	play: async ({ canvas }) => {
 		const dialog = within(await openFirstTrigger(canvas));
 		await expect(dialog.getByRole("status")).toHaveTextContent("Loading…");
-		await expect(dialog.getByRole("button", { name: "Source: Generic" })).toBeDisabled();
-		await expect(dialog.getByRole("button", { name: "Auth: HMAC" })).toBeDisabled();
+		await expect(dialog.getByRole("combobox", { name: "Source: Generic" })).toBeDisabled();
+		await expect(dialog.getByRole("combobox", { name: "Auth: HMAC" })).toBeDisabled();
 		await expect(dialog.getByRole("button", { name: "Done" })).toBeEnabled();
 	},
 });
@@ -590,14 +590,16 @@ export const LegacyBearerWebhook = meta.story({
 		const dialog = within(await openFirstTrigger(canvas));
 		const legacyNote = await dialog.findByText(/Enter a new token before changing Auth or Source/);
 		await waitFor(() => expect(legacyNote).toBeVisible());
-		await expect(dialog.getByRole("button", { name: "Auth: Bearer" })).toBeDisabled();
-		await expect(dialog.getByRole("button", { name: "Source: Generic" })).toBeDisabled();
+		await expect(dialog.getByRole("combobox", { name: "Auth: Bearer" })).toBeDisabled();
+		await expect(dialog.getByRole("combobox", { name: "Source: Generic" })).toBeDisabled();
 		const token = dialog.getByLabelText("Token");
 		await expect(token).toHaveValue("");
 		await userEvent.type(token, "whsec_R4fT2yH7pN1bG9vJ6kQ3");
 		await userEvent.tab();
-		await waitFor(() => expect(dialog.getByRole("button", { name: "Auth: Bearer" })).toBeEnabled());
-		await expect(dialog.getByRole("button", { name: "Source: Generic" })).toBeEnabled();
+		await waitFor(() =>
+			expect(dialog.getByRole("combobox", { name: "Auth: Bearer" })).toBeEnabled(),
+		);
+		await expect(dialog.getByRole("combobox", { name: "Source: Generic" })).toBeEnabled();
 	},
 });
 
@@ -649,8 +651,10 @@ export const DeliveryIdHeader = meta.story({
 	play: async ({ canvas, userEvent }) => {
 		const dialog = within(await openFirstTrigger(canvas));
 		await dialog.findByLabelText("Signing secret");
-		await userEvent.click(dialog.getByRole("button", { name: "Delivery ID: Automatic detection" }));
-		await userEvent.click(await screen.findByRole("menuitemradio", { name: "Use a header" }));
+		await userEvent.click(
+			dialog.getByRole("combobox", { name: "Delivery ID: Automatic detection" }),
+		);
+		await userEvent.click(await screen.findByRole("option", { name: "Use a header" }));
 		const field = await dialog.findByLabelText("Delivery ID header");
 		await waitFor(() => expect(field).toBeEnabled());
 		await expect(field).toHaveValue("Idempotency-Key");
@@ -670,13 +674,13 @@ export const DeliveryIdHeader = meta.story({
 		);
 		await userEvent.clear(updated.getByLabelText("Delivery ID header"));
 		await userEvent.tab();
-		const everyCall = await updated.findByRole("button", { name: "Delivery ID: Every call runs" });
+		const everyCall = await updated.findByRole("combobox", {
+			name: "Delivery ID: Every call runs",
+		});
 		await waitFor(() => expect(everyCall).toBeEnabled());
 		await userEvent.click(everyCall);
-		await userEvent.click(
-			await screen.findByRole("menuitemradio", { name: "Automatic detection" }),
-		);
-		const automatic = await updated.findByRole("button", {
+		await userEvent.click(await screen.findByRole("option", { name: "Automatic detection" }));
+		const automatic = await updated.findByRole("combobox", {
 			name: "Delivery ID: Automatic detection",
 		});
 		await waitFor(() => expect(automatic).toBeEnabled());
@@ -684,7 +688,7 @@ export const DeliveryIdHeader = meta.story({
 		const reopened = within(await openFirstTrigger(canvas));
 		await reopened.findByLabelText("Signing secret");
 		await expect(
-			reopened.getByRole("button", { name: "Delivery ID: Automatic detection" }),
+			reopened.getByRole("combobox", { name: "Delivery ID: Automatic detection" }),
 		).toBeInTheDocument();
 	},
 });
@@ -701,7 +705,9 @@ export const SlackWebhook = meta.story({
 	render: () => <StoryApp path={feedPath(slackMentions)} />,
 	play: async ({ canvas, userEvent }) => {
 		const dialog = within(await openFirstTrigger(canvas));
-		await expect(await dialog.findByRole("button", { name: "Source: Slack" })).toBeInTheDocument();
+		await expect(
+			await dialog.findByRole("combobox", { name: "Source: Slack" }),
+		).toBeInTheDocument();
 		await expect(dialog.queryByLabelText("Header")).toBeNull();
 		const secret = await dialog.findByLabelText("Signing secret");
 		await userEvent.clear(secret);
@@ -715,15 +721,15 @@ export const SourceMenu = meta.story({
 	render: () => <StoryApp path={feedPath(incidentIntake)} />,
 	play: async ({ canvas, userEvent }) => {
 		const dialog = within(await openFirstTrigger(canvas));
-		const source = await dialog.findByRole("button", { name: "Source: Generic" });
+		const source = await dialog.findByRole("combobox", { name: "Source: Generic" });
 		await waitFor(() => expect(source).toBeEnabled());
 		await userEvent.click(source);
-		const menu = await screen.findByRole("menu");
+		const list = await screen.findByRole("listbox");
 		for (const source of ["Generic", "GitHub", "Stripe", "Slack", "Linear"]) {
-			await expect(within(menu).getByRole("menuitemradio", { name: source })).toBeInTheDocument();
+			await expect(within(list).getByRole("option", { name: source })).toBeInTheDocument();
 		}
-		await userEvent.click(within(menu).getByRole("menuitemradio", { name: "Stripe" }));
-		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+		await userEvent.click(within(list).getByRole("option", { name: "Stripe" }));
+		await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
 	},
 });
 
@@ -744,7 +750,7 @@ export const NewWebhook = meta.story({
 		const step = await openAddTrigger(canvas);
 		await userEvent.click(within(step).getByRole("button", { name: /^Webhook/ }));
 		const dialog = within(await screen.findByRole("dialog", { name: "Webhook" }));
-		await expect(dialog.getByRole("button", { name: "Auth: HMAC" })).toBeInTheDocument();
+		await expect(dialog.getByRole("combobox", { name: "Auth: HMAC" })).toBeInTheDocument();
 		await expect(dialog.getByLabelText("Signing secret")).toHaveValue("");
 		await expect(dialog.getByLabelText("Delivery ID header")).toHaveValue("Idempotency-Key");
 		await expect(

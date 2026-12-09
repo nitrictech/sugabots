@@ -13,13 +13,9 @@ import { useProviderSettingsAction } from "@/lib/provider-settings-action.ts";
 import { useSearchProvider, useSearchProviderActions } from "@/lib/search-provider.ts";
 import { Alert } from "@/ui/alert.tsx";
 import { Button } from "@/ui/button.tsx";
+import { ChoiceCards } from "@/ui/choice-cards.tsx";
 import { DeleteDialog } from "@/ui/delete-dialog.tsx";
-import {
-	SettingsGroup,
-	SettingsRadioList,
-	SettingsRow,
-	SettingsTestOutcome,
-} from "@/ui/settings-page.tsx";
+import { SettingsGroup, SettingsRow, SettingsTestOutcome } from "@/ui/settings-page.tsx";
 import { Switch } from "@/ui/switch.tsx";
 import { TextEntryRow } from "./text-entry-row.tsx";
 
@@ -112,12 +108,17 @@ function WebSearchGroups({ provider }: { provider: SearchProvider | null }) {
 				</Button>
 				{advancedOpen && (
 					<div id={advancedId} className="flex flex-col gap-7">
-						<SettingsRadioList
-							legend="Provider"
-							options={builtInSearchProviders}
-							chosen={chosen}
+						<ChoiceCards
+							label="Provider"
+							stacked
+							options={builtInSearchProviders.map(({ id, name, description }) => ({
+								value: id,
+								title: name,
+								description,
+							}))}
+							value={chosen}
 							disabled={pending}
-							onChoose={choose}
+							onChange={choose}
 						/>
 						<ProviderSettings
 							key={chosen}

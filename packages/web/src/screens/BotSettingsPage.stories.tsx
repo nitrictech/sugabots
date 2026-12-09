@@ -265,10 +265,10 @@ export const PrivateBotMembers = meta.story({
 		);
 	},
 	play: async ({ canvas }) => {
-		const visibility = await canvas.findByRole("radiogroup", { name: "Visibility" });
-		await expect(within(visibility).getByRole("radio", { name: "Private" })).toBeChecked();
+		const visibility = await canvas.findByRole("radiogroup", { name: "Who can see it?" });
+		await expect(within(visibility).getByRole("radio", { name: /^Private/ })).toBeChecked();
 		await expect(
-			canvas.getByText(/^Only its members can see it and talk to it/),
+			canvas.getByText(/^Only its members and the workspace's admins can see it/),
 		).toBeInTheDocument();
 		await expect(await canvas.findByRole("heading", { name: "Members" })).toBeInTheDocument();
 		await expect(await canvas.findByText(invited.name)).toBeInTheDocument();
@@ -286,8 +286,8 @@ export const PrivateBotMembers = meta.story({
  */
 export const MakingPrivate = meta.story({
 	play: async ({ canvas, userEvent }) => {
-		const visibility = await canvas.findByRole("radiogroup", { name: "Visibility" });
-		await userEvent.click(within(visibility).getByRole("radio", { name: "Private" }));
+		const visibility = await canvas.findByRole("radiogroup", { name: "Who can see it?" });
+		await userEvent.click(within(visibility).getByRole("radio", { name: /^Private/ }));
 		const dialog = await within(document.body).findByRole("dialog", {
 			name: `Make ${growthDesk.name} private?`,
 		});
@@ -319,8 +319,8 @@ export const MakingPrivateWhileLeading = meta.story({
 		);
 	},
 	play: async ({ canvas, userEvent }) => {
-		const visibility = await canvas.findByRole("radiogroup", { name: "Visibility" });
-		await userEvent.click(within(visibility).getByRole("radio", { name: "Private" }));
+		const visibility = await canvas.findByRole("radiogroup", { name: "Who can see it?" });
+		await userEvent.click(within(visibility).getByRole("radio", { name: /^Private/ }));
 		const dialog = await within(document.body).findByRole("dialog", {
 			name: `Make ${growthDesk.name} private?`,
 		});
@@ -340,8 +340,8 @@ export const MakingPublic = meta.story({
 		msw.use(...appHandlers({ models, bots: privateBots }));
 	},
 	play: async ({ canvas, userEvent }) => {
-		const visibility = await canvas.findByRole("radiogroup", { name: "Visibility" });
-		await userEvent.click(within(visibility).getByRole("radio", { name: "Public" }));
+		const visibility = await canvas.findByRole("radiogroup", { name: "Who can see it?" });
+		await userEvent.click(within(visibility).getByRole("radio", { name: /^Public/ }));
 		const dialog = await within(document.body).findByRole("dialog", {
 			name: `Make ${growthDesk.name} public?`,
 		});
@@ -365,11 +365,10 @@ export const VisibilityForViewer = meta.story({
 		);
 	},
 	play: async ({ canvas }) => {
-		await expect(
-			await canvas.findByText(/^Everyone in the workspace can talk to this public bot/),
-		).toBeInTheDocument();
-		await expect(canvas.queryByRole("radiogroup", { name: "Visibility" })).toBeNull();
-		await expect(canvas.getByText("Public")).toBeInTheDocument();
+		const visibility = await canvas.findByRole("radiogroup", { name: "Who can see it?" });
+		const choice = within(visibility).getByRole("radio", { name: /^Public/ });
+		await expect(choice).toBeChecked();
+		await expect(choice).toHaveAttribute("aria-disabled", "true");
 	},
 });
 

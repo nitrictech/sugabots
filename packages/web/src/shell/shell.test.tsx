@@ -1443,7 +1443,7 @@ describe("routes", () => {
 		});
 		const next = screen.getByRole("button", { name: "Continue" });
 		expect(next.hasAttribute("disabled")).toBe(true);
-		fireEvent.click(screen.getByRole("radio", { name: "mistral/large" }));
+		fireEvent.click(screen.getByRole("button", { name: "mistral/large" }));
 		fireEvent.click(next);
 
 		// Switching the first model on runs the Personal Assistant on it; nothing changes the bot itself.
@@ -1867,29 +1867,6 @@ describe("creating a bot", () => {
 		);
 		expect(screen.queryByRole("dialog", { name: "New bot" })).toBeNull();
 		expect((await screen.findAllByText(made.name)).length).toBeGreaterThan(0);
-	});
-
-	it("on a phone, chooses the avatar on a page of its own, from the bot's face", async () => {
-		client.api.bots.create.mockReturnValue(Effect.succeed({ ...linear, name: "Scout" }));
-		mount("/suga/bots");
-		(await newBotButton()).click();
-
-		const dialog = await screen.findByRole("dialog", { name: "New bot" });
-		fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Scout" } });
-		fireEvent.click(within(dialog).getByRole("button", { name: "Change the avatar" }));
-		// The avatar's page has Back where the page had Close, and no Create.
-		expect(within(dialog).queryByRole("button", { name: "Create" })).toBeNull();
-		fireEvent.click(within(dialog).getByRole("radio", { name: "orange" }));
-		fireEvent.click(within(dialog).getByRole("button", { name: "Back" }));
-		within(dialog).getByRole("button", { name: "Create" }).click();
-
-		await waitFor(() =>
-			expect(client.api.bots.create).toHaveBeenCalledWith(
-				expect.objectContaining({
-					payload: expect.objectContaining({ name: "Scout", color: "orange" }),
-				}),
-			),
-		);
 	});
 
 	it("keeps a duplicate-name error in the creation form", async () => {
