@@ -5,14 +5,22 @@ import {
 	type NamedMember,
 	type SystemBot,
 } from "@sugabots/contracts";
-import { and, asc, eq, inArray, isNotNull, isNull, not, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, not, type SQL, sql } from "drizzle-orm";
 import { Effect } from "effect";
-import { isBotMember } from "../../authorization/access.ts";
+import { isBotMember, reachesBotFor } from "../../authorization/access.ts";
 import type { Actor } from "../../authorization/permissions.ts";
 import { query } from "../../database/database.ts";
 import { bot, botMember, member, membership, projectBot } from "../../database/schema.ts";
+import type { CanManageBot } from "../../proofs/can-manage-bot.ts";
+import { memberActing } from "../../proofs/facts.ts";
 import type { ReachSet } from "../../proofs/reach-set.ts";
-import type { CanReadWorkspace } from "../../proofs/workspace-permissions.ts";
+import type { ReachesBot } from "../../proofs/reaches-bot.ts";
+import type { ReachesProject } from "../../proofs/reaches-project.ts";
+import type {
+	CanCreateBots,
+	CanManageWorkspace,
+	CanReadWorkspace,
+} from "../../proofs/workspace-permissions.ts";
 import { creatorOf, defaultProjectIdOf, memberFacingBotRow, pinnedBy, toBot } from "./bot.ts";
 import { SYSTEM_BOTS } from "./system-bots.ts";
 
@@ -41,29 +49,70 @@ export const visibleMemberFacingBots = <P, W>(
 	).pipe(Effect.map((rows): Bot[] => rows.flatMap((row) => shownTo(row, actor) ?? [])));
 };
 
-/** The bots in the project `projectId` as `actor` is shown them, by name. Whether `actor` reaches the project is the caller's to decide. */
-export const projectBots = (projectId: string, actor: Actor) =>
-	query((db) =>
+/**
+ * The bots in the project `reach` reaches, by name, each as the member acting
+ * is shown it. Whoever reaches a project sees its bots, a private bot in a
+ * private project included.
+ */
+export const projectBots = <P, J>(reach: ReachesProject<P, J>) => {
+	const actor = memberActing(reach.as)?.actor ?? NOBODY;
+	return query((db) =>
 		db
 			.select(shownColumns(actor))
 			.from(projectBot)
 			.innerJoin(bot, eq(bot.id, projectBot.botId))
-			.where(eq(projectBot.projectId, projectId))
+			.where(
+				and(
+					eq(projectBot.workspaceId, reach.workspace),
+					eq(projectBot.projectId, reach.project.value),
+				),
+			)
 			.orderBy(asc(bot.name)),
 	).pipe(Effect.map((rows): Bot[] => rows.flatMap((row) => shownTo(row, actor) ?? [])));
+};
 
 /**
- * The bot `botId` as `actor` is shown it, with whether they pinned it, or
- * nothing for a system bot or one that is gone. Whether `actor` may see it is
- * the caller's to decide.
+ * The bot `proof` is about, as the member it names is shown it, with whether
+ * they pinned it: one they reach, or one they manage. Nothing once it is gone.
  */
-export const memberFacingBot = (botId: string, actor: Actor) =>
-	query((db) => db.select(shownColumns(actor)).from(bot).where(eq(bot.id, botId)).limit(1)).pipe(
+export const shownBot = <P, B>(proof: ReachesBot<P, B> | CanManageBot<P, B>) => {
+	const actor = proof.kind === "ReachesBot" ? (proof.viewer ?? NOBODY) : proof.actor;
+	return oneBot(and(eq(bot.workspaceId, proof.workspace), eq(bot.id, proof.bot.value)), actor);
+};
+
+/**
+ * The bot `botId` as the member `made` names is shown it, when they made it
+ * in its workspace and still reach it, as a bot they have just made; nothing
+ * for anyone else's, or one whose removal has begun.
+ */
+export const madeBot = <P, W>(made: CanCreateBots<P, W> | CanReadWorkspace<P, W>, botId: string) =>
+	oneBot(
+		and(
+			eq(bot.workspaceId, made.inWorkspace.workspace.value),
+			eq(bot.id, botId),
+			eq(bot.createdById, made.actor.memberId),
+			reachesBotFor(bot.id, made.actor.memberId),
+		),
+		made.actor,
+	);
+
+/** The one bot `where` picks, as `actor` is shown it, or nothing for a system bot or none. */
+const oneBot = (where: SQL | undefined, actor: Actor) =>
+	query((db) => db.select(shownColumns(actor)).from(bot).where(where).limit(1)).pipe(
 		Effect.map(([row]) => (row ? shownTo(row, actor) : undefined)),
 	);
 
-/** The members of the private bot `botId`, by name. Any other bot has none. */
-export const botMembers = (botId: string) =>
+/**
+ * Who bots are shown to when the principal acts for no member, such as an
+ * automation's run: nobody, who may do nothing and has pinned nothing.
+ */
+const NOBODY: Actor = {
+	memberId: "00000000-0000-0000-0000-000000000000",
+	workspaceRole: undefined,
+};
+
+/** The members of the bot `reach` reaches, by name: a private bot's, and none of any other. */
+export const botMembers = <P, B>(reach: ReachesBot<P, B>) =>
 	query((db) =>
 		db
 			.select({
@@ -85,7 +134,7 @@ export const botMembers = (botId: string) =>
 					eq(membership.leaving, false),
 				),
 			)
-			.where(eq(botMember.botId, botId))
+			.where(and(eq(botMember.workspaceId, reach.workspace), eq(botMember.botId, reach.bot.value)))
 			.orderBy(asc(member.name)),
 	).pipe(Effect.map((rows): BotMember[] => rows));
 
@@ -128,12 +177,14 @@ function shownTo(
  * for it. The name, avatar and order come from the definitions; a workspace
  * missing a row reads as one that has not set that bot up.
  */
-export const systemBots = (workspaceId: string) =>
+export const systemBots = <P, W>(reader: CanReadWorkspace<P, W> | CanManageWorkspace<P, W>) =>
 	query((db) =>
 		db
 			.select({ key: bot.systemBotKey, model: bot.model })
 			.from(bot)
-			.where(and(eq(bot.workspaceId, workspaceId), isNotNull(bot.systemBotKey))),
+			.where(
+				and(eq(bot.workspaceId, reader.inWorkspace.workspace.value), isNotNull(bot.systemBotKey)),
+			),
 	).pipe(
 		Effect.map((rows): SystemBot[] => {
 			const modelOf = new Map(rows.map((row) => [row.key, row.model]));

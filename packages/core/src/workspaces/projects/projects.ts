@@ -23,7 +23,6 @@ import {
 } from "@sugabots/contracts/errors/projects";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { Context, Effect, Layer } from "effect";
-import type { Actor } from "../../authorization/permissions.ts";
 import { type FenceRefusal, holdTurnOf, recordTurnProjectGrant } from "../../chats/turns/turns.ts";
 import { ProjectComputers } from "../../computers/project-computers.ts";
 import { serviceOperations, Transaction } from "../../database/database.ts";
@@ -31,7 +30,6 @@ import { EventOutbox } from "../../database/events/outbox.ts";
 import type { Approved } from "../../proofs/approved.ts";
 import type { CanJoinProject } from "../../proofs/can-join-project.ts";
 import type { ProjectDeletionStarted } from "../../proofs/deletion-started.ts";
-import { type MemberPlace, memberActing } from "../../proofs/facts.ts";
 import type {
 	CanChangeProjectMembers,
 	CanChangeProjectSettings,
@@ -332,8 +330,7 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		bots: (reach) =>
-			operation("bots", projectBots(reach.project.value, viewerOf(memberActing(reach.as)))),
+		bots: (reach) => operation("bots", projectBots(reach)),
 
 		checkBotAddition: (reach, bot) =>
 			operation(
@@ -374,18 +371,3 @@ export const make = Effect.gen(function* () {
 export const layerNoDeps = processLayer(Layer.effect(Service, make));
 
 export const layer = layerNoDeps.pipe(Layer.provide(ProjectStore.layer));
-
-/**
- * Who a view is shown to, with what they may do: the member acting, or for a
- * principal acting for no member, such as an automation's run, nobody, who may
- * do nothing and has pinned nothing.
- */
-function viewerOf(member: MemberPlace | undefined): Actor {
-	return member?.actor ?? NOBODY;
-}
-
-/** A viewer with no role, whose id is no member's. */
-const NOBODY: Actor = {
-	memberId: "00000000-0000-0000-0000-000000000000",
-	workspaceRole: undefined,
-};

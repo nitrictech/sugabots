@@ -27,7 +27,6 @@ import { type LeadsProjects, NotInWorkspace } from "@sugabots/contracts/errors/p
 import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import type { ModelNotEnabled } from "@sugabots/contracts/errors/providers";
 import { Context, Effect, Layer } from "effect";
-import type { Actor } from "../../authorization/permissions.ts";
 import { type FenceRefusal, holdTurnOf } from "../../chats/turns/turns.ts";
 import { ProjectComputers } from "../../computers/project-computers.ts";
 import { serviceOperations, Transaction, transaction } from "../../database/database.ts";
@@ -58,7 +57,7 @@ import { refuseWhileLeading } from "../projects/project-leads.ts";
 import { defaultProjectOf } from "../projects/project-reads.ts";
 import { ProjectStore } from "../projects/project-store.ts";
 import { changesPersonal } from "./bot.ts";
-import { botMembers, memberFacingBot, systemBots, visibleMemberFacingBots } from "./bot-reads.ts";
+import { botMembers, madeBot, shownBot, systemBots, visibleMemberFacingBots } from "./bot-reads.ts";
 import { BotStore } from "./bot-store.ts";
 import { PersonalAssistants } from "./personal-assistants.ts";
 
@@ -189,9 +188,9 @@ export const make = Effect.gen(function* () {
 			return yield* projects.removeBotFromPublicProjects(workspaceId, botId);
 		});
 
-	/** The bot `botId` as `actor` is shown it, with whether they pinned it. */
-	const shown = (botId: string, actor: Actor) =>
-		Effect.flatMap(memberFacingBot(botId, actor), (bot) =>
+	/** The bot `read` finds, or Hidden once it is gone. */
+	const orHidden = <E, R>(read: Effect.Effect<Bot | undefined, E, R>) =>
+		Effect.flatMap(read, (bot) =>
 			bot ? Effect.succeed(bot) : Effect.fail(new ResourceHidden({ resource: "bot" })),
 		);
 
@@ -208,7 +207,7 @@ export const make = Effect.gen(function* () {
 						createdById: canCreate.actor.memberId,
 						bot,
 					});
-					return yield* shown(made.id, canCreate.actor);
+					return yield* orHidden(madeBot(canCreate, made.id));
 				}),
 			),
 
@@ -239,7 +238,7 @@ export const make = Effect.gen(function* () {
 					if (changes.model != null) {
 						yield* modelProviders.requireEnabled(workspace, changes.model);
 					}
-					const updated = yield* transaction(
+					yield* transaction(
 						Effect.gen(function* () {
 							// A private bot is only in private projects.
 							const left =
@@ -262,11 +261,11 @@ export const make = Effect.gen(function* () {
 							return row;
 						}),
 					);
-					return yield* shown(updated.id, actor);
+					return yield* orHidden(shownBot(canManage));
 				}),
 			),
 
-		members: (reach) => operation("members", botMembers(reach.bot.value)),
+		members: (reach) => operation("members", botMembers(reach)),
 
 		addMember: (canChange, member) =>
 			operation(
@@ -332,9 +331,9 @@ export const make = Effect.gen(function* () {
 			operation(
 				"saveInstructions",
 				Effect.gen(function* () {
-					const { workspace, facts, actor } = canManage;
+					const { workspace, facts } = canManage;
 					if (facts.assistantOf !== null) return yield* new AssistantInstructionsManaged();
-					const saved = yield* transaction(
+					yield* transaction(
 						Effect.gen(function* () {
 							// Its asker must still manage the bot as the write commits.
 							yield* holdTurnOf(approved.principal.value);
@@ -352,7 +351,7 @@ export const make = Effect.gen(function* () {
 							PersonalVisibilityFixed: Effect.die,
 						}),
 					);
-					return yield* shown(saved.id, actor);
+					return yield* orHidden(shownBot(canManage));
 				}),
 			),
 
@@ -372,7 +371,7 @@ export const make = Effect.gen(function* () {
 							});
 						}),
 					);
-					return yield* shown(botId, viewerOf(reach));
+					return yield* orHidden(shownBot(reach));
 				}),
 			),
 
@@ -389,13 +388,12 @@ export const make = Effect.gen(function* () {
 						yield* outbox.publish([
 							reachChanged(workspaceId, { kind: "bot", botId: assistant.id }),
 						]);
-						return yield* shown(assistant.id, canRead.actor);
+						return yield* orHidden(madeBot(canRead, assistant.id));
 					}),
 				),
 			),
 
-		systemBots: (canRead) =>
-			operation("systemBots", systemBots(canRead.inWorkspace.workspace.value)),
+		systemBots: (canRead) => operation("systemBots", systemBots(canRead)),
 
 		setSystemBotModel: (canManage, key, model) =>
 			operation(
@@ -403,9 +401,7 @@ export const make = Effect.gen(function* () {
 				Effect.gen(function* () {
 					const workspaceId = canManage.inWorkspace.workspace.value;
 					yield* holdingModel(workspaceId, model, store.setSystemBotModel(workspaceId, key, model));
-					const updated = (yield* systemBots(workspaceId)).find(
-						(candidate) => candidate.key === key,
-					);
+					const updated = (yield* systemBots(canManage)).find((candidate) => candidate.key === key);
 					if (!updated) return yield* new SystemBotMissing({ key });
 					return updated;
 				}),
@@ -448,18 +444,3 @@ const refuseAssistantsFixedFields = (changes: BotUpdate) =>
 		if (changed.includes("instructions")) return yield* new AssistantInstructionsManaged();
 		if (changed.includes("handle")) return yield* new AssistantHandleFixed();
 	});
-
-/**
- * Who a bot reached is shown to, with what they may do: the member acting,
- * or for a principal acting for no member, nobody, who may do nothing and
- * has pinned nothing.
- */
-function viewerOf<P, B>(reach: ReachesBot<P, B>): Actor {
-	return reach.viewer ?? NOBODY;
-}
-
-/** A viewer with no role, whose id is no member's. */
-const NOBODY: Actor = {
-	memberId: "00000000-0000-0000-0000-000000000000",
-	workspaceRole: undefined,
-};
