@@ -1,0 +1,159 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "b7dd8ada-cfaa-4fe1-b5ab-ad87656ba5ae",
+  "prevIds": [
+    "0128e615-e42f-4431-be90-a71bad1d40d0"
+  ],
+  "footprints": [
+    {
+      "statementType": "drop_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "bot",
+        "bot_assistant_handle_idx"
+      ],
+      "writes": [
+        "s|idx|public.bot_assistant_handle_idx",
+        "n|idx|public.bot_assistant_handle_idx",
+        "e|idx|public.bot_assistant_handle_idx",
+        "n|rel|public.bot_assistant_handle_idx"
+      ],
+      "reads": [
+        "e|tbl|public.bot",
+        "n|sch|public",
+        "e|col|public.bot.workspace_id",
+        "e|col|public.bot.assistant_of",
+        "e|col|public.bot.handle"
+      ],
+      "sharedWrites": []
+    },
+    {
+      "statementType": "recreate_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "bot",
+        "bot_name_idx"
+      ],
+      "writes": [
+        "s|idx|public.bot_name_idx",
+        "n|idx|public.bot_name_idx",
+        "e|idx|public.bot_name_idx",
+        "n|rel|public.bot_name_idx"
+      ],
+      "reads": [
+        "n|tbl|public.bot",
+        "n|sch|public",
+        "n|col|public.bot.workspace_id"
+      ],
+      "sharedWrites": [],
+      "sqlHash": "64b1dc4fb2bf6437"
+    },
+    {
+      "statementType": "recreate_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "bot",
+        "bot_handle_idx"
+      ],
+      "writes": [
+        "s|idx|public.bot_handle_idx",
+        "n|idx|public.bot_handle_idx",
+        "e|idx|public.bot_handle_idx",
+        "n|rel|public.bot_handle_idx"
+      ],
+      "reads": [
+        "n|tbl|public.bot",
+        "n|sch|public",
+        "n|col|public.bot.workspace_id",
+        "n|col|public.bot.handle"
+      ],
+      "sharedWrites": [],
+      "sqlHash": "35f0f7b2f5b709e7"
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "bot",
+        "bot_personal_handle_idx"
+      ],
+      "writes": [
+        "s|idx|public.bot_personal_handle_idx",
+        "n|idx|public.bot_personal_handle_idx",
+        "e|idx|public.bot_personal_handle_idx",
+        "n|rel|public.bot_personal_handle_idx"
+      ],
+      "reads": [
+        "n|tbl|public.bot",
+        "n|sch|public",
+        "n|col|public.bot.workspace_id",
+        "n|col|public.bot.created_by_id",
+        "n|col|public.bot.handle"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bot",
+        "name": "bot_personal_handle_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "workspace_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "created_by_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "handle",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "\"visibility\" = 'personal'",
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "drop",
+      "key": "indexes\u0000[\"public\",\"bot_assistant_handle_idx\"]"
+    },
+    {
+      "op": "alter",
+      "key": "indexes\u0000[\"public\",\"bot_name_idx\"]",
+      "set": {
+        "where": "\"system_bot_key\" is null and \"visibility\" <> 'personal'"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "indexes\u0000[\"public\",\"bot_handle_idx\"]",
+      "set": {
+        "where": "\"system_bot_key\" is null and \"visibility\" <> 'personal'"
+      }
+    }
+  ]
+}

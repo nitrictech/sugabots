@@ -26,7 +26,7 @@ import {
 	SystemBotMissing,
 } from "@sugabots/contracts/errors/bots";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
-import { and, asc, eq, isNotNull, isNull, like, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, like, ne, type SQL, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import {
 	type QueryFailure,
@@ -59,7 +59,9 @@ import { SYSTEM_BOTS } from "./system-bots.ts";
 export interface Interface {
 	/**
 	 * Creates a bot, pinned for its creator, and one of its members when it is
-	 * private. Without instructions it starts with `INTERVIEW_PROMPT`.
+	 * private. Without instructions it starts with `INTERVIEW_PROMPT`. A public
+	 * or private bot's name and handle are the workspace's only; a personal
+	 * bot's handle is its creator's only, and no public or private bot's.
 	 */
 	readonly create: (
 		workspaceId: string,
@@ -189,6 +191,8 @@ export const make = Effect.gen(function* () {
 					Effect.gen(function* () {
 						const handle = input.handle ?? handleFromName(input.name);
 						if (isReservedHandle(handle)) return yield* new BotHandleReserved({ handle });
+						if (input.visibility === "personal")
+							yield* refusePublicOrPrivateBotsHandle(workspaceId, handle);
 						const [row] = yield* queryCatching(
 							(db) =>
 								db
@@ -243,7 +247,7 @@ export const make = Effect.gen(function* () {
 							return yield* new BotHandleReserved({ handle: changes.handle });
 						}
 						const [current] =
-							changes.visibility === undefined
+							changes.visibility === undefined && changes.handle === undefined
 								? []
 								: yield* query((db) =>
 										db
@@ -254,6 +258,9 @@ export const make = Effect.gen(function* () {
 									);
 						if (current && changesPersonal(current.visibility, changes.visibility)) {
 							return yield* new PersonalVisibilityFixed();
+						}
+						if (current?.visibility === "personal" && changes.handle !== undefined) {
+							yield* refusePublicOrPrivateBotsHandle(workspaceId, changes.handle);
 						}
 						const [row] = yield* queryCatching(
 							(db) =>
@@ -610,6 +617,31 @@ function isReservedHandle(handle: string): boolean {
 }
 
 /**
+ * Refuses a personal bot `handle` when a public or private bot of the
+ * workspace has it, as its creator would then have two bots at one address.
+ * A public or private bot may still take a personal bot's handle: refusing it
+ * would tell whoever named it that the personal bot exists.
+ */
+const refusePublicOrPrivateBotsHandle = (workspaceId: string, handle: string) =>
+	Effect.gen(function* () {
+		const [shared] = yield* query((db) =>
+			db
+				.select({ id: bot.id })
+				.from(bot)
+				.where(
+					and(
+						eq(bot.workspaceId, workspaceId),
+						eq(bot.handle, handle),
+						isNull(bot.systemBotKey),
+						ne(bot.visibility, "personal"),
+					),
+				)
+				.limit(1),
+		);
+		if (shared) return yield* new BotNameTaken({ field: "handle", value: handle });
+	});
+
+/**
  * The clash a write's unique violation means, for the values it wrote. Any
  * other failure is not a clash and stays a defect.
  */
@@ -621,7 +653,10 @@ function nameTaken(
 	if (constraint === "bot_name_idx" && written.name !== undefined) {
 		return new BotNameTaken({ field: "name", value: written.name });
 	}
-	if (constraint === "bot_handle_idx" && written.handle !== undefined) {
+	if (
+		(constraint === "bot_handle_idx" || constraint === "bot_personal_handle_idx") &&
+		written.handle !== undefined
+	) {
 		return new BotNameTaken({ field: "handle", value: written.handle });
 	}
 	return undefined;

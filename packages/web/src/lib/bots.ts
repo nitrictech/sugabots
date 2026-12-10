@@ -63,14 +63,16 @@ export function isOwnAssistant(bot: Bot): boolean {
 }
 
 /**
- * The bot an address names by its handle. Every member's Personal Assistants
- * share handles such as `personal-assistant`, so one of those names the
- * member's own, never someone else's; the workspace's other bots' handles are
- * unique.
+ * The bot an address names by its handle. Members' personal bots share
+ * handles, such as every member's `personal-assistant`, so one of those names
+ * the member's own, never someone else's, and wins over a public or private
+ * bot given the same handle later; public and private bots' handles are unique.
  */
 export function findBot(bots: readonly Bot[] | undefined, address: string): Bot | undefined {
-	const ownAssistant = bots?.find((one) => isOwnAssistant(one) && one.handle === address);
-	return ownAssistant ?? bots?.find((one) => botRouteAddress(one) === address);
+	const ownPersonalBot = bots?.find(
+		(one) => one.visibility === "personal" && one.permissions.talk && one.handle === address,
+	);
+	return ownPersonalBot ?? bots?.find((one) => botRouteAddress(one) === address);
 }
 
 /** The bot at `address`, once the roster has loaded. */

@@ -218,5 +218,26 @@ describe("managing, restricting and briefing bots", () => {
 			expect(await briefs(run, a.helper.id)).toBe("ResourceHidden");
 			expect(await briefs(await as.member(a.ed), a.helper.id)).toBe("ResourceHidden");
 		});
+
+		it("names the asker's own personal bot by a handle another member's personal bot shares", async () => {
+			const { a } = world;
+			const handle = `planner-${crypto.randomUUID()}`;
+			await seedBot(a.workspace, { createdById: a.vi, visibility: "personal", handle });
+			const edsOwn = await seedBot(a.workspace, {
+				createdById: a.ed,
+				visibility: "personal",
+				handle,
+			});
+			const edsBot = await as.botFor(a.ed, a.pub.id, a.chat);
+
+			const briefed = await runOnPostgres(
+				named(edsBot, (principal) =>
+					withBriefRecipient(principal, { handle: `@${handle}` }, (mayBrief) =>
+						Effect.succeed(mayBrief.bot.value),
+					),
+				),
+			);
+			expect(briefed).toBe(edsOwn.id);
+		});
 	});
 });

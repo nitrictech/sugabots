@@ -410,19 +410,20 @@ export const bot = pgTable(
 			foreignColumns: [membership.workspaceId, membership.memberId],
 			name: "bot_assistant_membership_fkey",
 		}).onDelete("cascade"),
-		// How members address a bot, so one of each per workspace. System bots
-		// and Personal Assistants are never addressed by others.
+		// How members address a public or private bot, so one of each per
+		// workspace. System bots are never addressed, and a personal bot only by
+		// its creator.
 		uniqueIndex("bot_name_idx")
 			.on(table.workspaceId, sql`lower(${table.name})`)
-			.where(sql`${table.systemBotKey} is null and ${table.assistantOf} is null`),
+			.where(sql`${table.systemBotKey} is null and ${table.visibility} <> 'personal'`),
 		uniqueIndex("bot_handle_idx")
 			.on(table.workspaceId, table.handle)
-			.where(sql`${table.systemBotKey} is null and ${table.assistantOf} is null`),
-		// A member's Personal Assistants are told apart by handle, as their
-		// addresses in the web app are.
-		uniqueIndex("bot_assistant_handle_idx")
-			.on(table.workspaceId, table.assistantOf, table.handle)
-			.where(sql`${table.assistantOf} is not null`),
+			.where(sql`${table.systemBotKey} is null and ${table.visibility} <> 'personal'`),
+		// A member's personal bots, Personal Assistants included, are told apart
+		// by handle, as their addresses in the web app are. Their names may repeat.
+		uniqueIndex("bot_personal_handle_idx")
+			.on(table.workspaceId, table.createdById, table.handle)
+			.where(sql`${table.visibility} = 'personal'`),
 		// One of each system bot per workspace. Other bots never collide here: their
 		// `system_bot_key` is null, and nulls are distinct in a btree index.
 		// It is also the workspace-prefixed index "every bot in this workspace"

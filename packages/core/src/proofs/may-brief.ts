@@ -1,5 +1,5 @@
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
-import { and, eq, isNull, or, sql } from "drizzle-orm";
+import { and, eq, ne, not, or, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { asksBeforeAllTools, canWriteBrief, turnFacts } from "../authentication/turn-facts.ts";
 import { query } from "../database/database.ts";
@@ -44,6 +44,28 @@ const MayBriefProof = defineProof("MayBrief");
 
 type BriefRecipient = { readonly id: string } | { readonly handle: string | undefined };
 
+/**
+ * SQL for the bot a brief names by `handle` for `asker`: a public or private
+ * bot, or one of the asker's own personal bots, which wins when both have it.
+ * Others' personal bots share handles, and are never theirs to brief.
+ */
+const briefRecipientAt = (handle: string, asker: string) => {
+	const askersOwnBotThere = sql`exists (
+		select 1 from ${bot} as askers_own_bot
+		where askers_own_bot.workspace_id = ${bot.workspaceId}
+			and askers_own_bot.visibility = 'personal'
+			and askers_own_bot.created_by_id = ${asker}::uuid
+			and lower(askers_own_bot.handle) = lower(${handle})
+	)`;
+	return and(
+		sql`lower(${bot.handle}) = lower(${handle})`,
+		or(
+			and(eq(bot.visibility, "personal"), eq(bot.createdById, asker)),
+			and(ne(bot.visibility, "personal"), not(askersOwnBotThere)),
+		),
+	);
+};
+
 const findBriefRecipient = (acting: BotForAsker, recipient: BriefRecipient) =>
 	query((db) =>
 		findBotRecord(
@@ -54,10 +76,7 @@ const findBriefRecipient = (acting: BotForAsker, recipient: BriefRecipient) =>
 					? eq(bot.id, recipient.id)
 					: recipient.handle === undefined
 						? eq(bot.id, acting.bot)
-						: and(
-								sql`lower(${bot.handle}) = lower(${recipient.handle.trim().replace(/^@/, "")})`,
-								or(isNull(bot.assistantOf), eq(bot.createdById, acting.asker)),
-							),
+						: briefRecipientAt(recipient.handle.trim().replace(/^@/, ""), acting.asker),
 			),
 			{ member: acting.asker },
 		),
