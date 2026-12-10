@@ -81,6 +81,8 @@ export const shellRoute = createRoute({
 export const workspaceIndexRoute = createRoute({
 	getParentRoute: () => shellRoute,
 	path: "/",
+	validateSearch: (search: Record<string, unknown>): { draft?: string } =>
+		typeof search.draft === "string" ? { draft: search.draft } : {},
 	loader: preloadChatScreensForWideLayout,
 	component: AssistantRoute,
 });
@@ -88,10 +90,12 @@ export const workspaceIndexRoute = createRoute({
 function AssistantRoute() {
 	const { bots } = useBots();
 	const [assistant] = ownAssistants(bots);
+	// What another page asked the assistant, written in its box to add to and send.
+	const { draft } = workspaceIndexRoute.useSearch();
 	if (assistant) {
 		return (
 			<Panes>
-				<NewChatPage key={assistant.id} owner={{ bot: assistant }} />
+				<NewChatPage key={assistant.id} owner={{ bot: assistant }} draft={draft} />
 			</Panes>
 		);
 	}

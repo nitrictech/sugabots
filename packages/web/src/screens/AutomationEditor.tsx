@@ -29,6 +29,7 @@ import {
 	SettingsValue,
 } from "@/ui/settings-page.tsx";
 import { Textarea } from "@/ui/textarea.tsx";
+import { AskPersonalAssistant } from "./AskPersonalAssistant.tsx";
 import {
 	buildTriggerDraft,
 	buildTriggerInput,
@@ -99,6 +100,9 @@ export function NewAutomationPage({
 					: "Set it up, then create it."
 			}
 		>
+			<AskPersonalAssistant
+				prompt={`Help me set up an automation ${"bot" in owner ? `for ${owner.bot.name}` : `in the ${owner.project.name} project`}. Ask me what it should do, how often it should run, and when, then create it.`}
+			/>
 			<SettingsGroup>
 				<SettingsFieldRow
 					label="Name"

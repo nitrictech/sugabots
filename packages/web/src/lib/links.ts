@@ -55,6 +55,16 @@ export function botLink(bot: BotRef) {
 	});
 }
 
+/**
+ * The member's Personal Assistant, where `workspace` opens, with `draft`
+ * already written in its box. It names the workspace because the router reads
+ * a link from the workspace to its own home as one to the workspace's route,
+ * which has no draft.
+ */
+export function askAssistantLink(workspace: string, draft: string) {
+	return linkOptions({ to: "/$workspace", params: { workspace }, search: { draft } });
+}
+
 /** Starting a chat with a bot, from its first message. */
 export function botNewChatLink(bot: BotRef) {
 	return linkOptions({

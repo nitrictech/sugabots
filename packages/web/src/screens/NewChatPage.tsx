@@ -27,13 +27,20 @@ import { composerMentionable } from "./mentions.tsx";
  * chat, and a bot's own page on a wider screen. Its bot's face (a project's lead bot's), what of the
  * work there waits on the viewer, and the box to give it something new.
  * Sending starts the chat and opens it. Files are added once it has started.
- * The box waits for the bot, which the roster may not have yet.
+ * The box waits for the bot, which the roster may not have yet. It opens with
+ * `draft` written in it, when given.
  */
-export function NewChatPage({ owner }: { owner: ResourceOwner }) {
+export function NewChatPage({
+	owner,
+	draft: initialDraft = "",
+}: {
+	owner: ResourceOwner;
+	draft?: string;
+}) {
 	const chats = useChatStarter({ projectId: resourceProjectId(owner) });
 	const navigateToOwnerPage = useNavigateToOwnerPage();
 	const router = useRouter();
-	const [draft, setDraft] = useState("");
+	const [draft, setDraft] = useState(initialDraft);
 	const [failed, setFailed] = useState(false);
 	// The bot the page shows: the bot itself, or the project's lead bot.
 	const bot = useLeadBot(owner);
