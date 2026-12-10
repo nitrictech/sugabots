@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { docGroups } from "@/docs/nav";
 import { findDocPage } from "@/docs/pages";
 import { docsColumnPadding } from "@/layout";
+import { gettingStartedMeta } from "@/site-meta";
 
 /** The slug of the page being read, or nothing on the docs' home. */
 function useCurrentSlug() {
@@ -13,11 +14,28 @@ function useCurrentSlug() {
 	return slug;
 }
 
-/** Every docs page, grouped, with the one being read marked. */
+/** A link in the page list, filled in while it's the page being read. */
+function pageLinkClass(isCurrent: boolean) {
+	return cn(
+		"block rounded-lg px-3 py-1.5 text-sm text-landing-muted transition-colors hover:text-foreground",
+		isCurrent && "bg-landing-chip font-medium text-foreground",
+	);
+}
+
+/** The docs' home, then every docs page, grouped, with the one being read marked. */
 function DocsLinks() {
 	const current = useCurrentSlug();
+	const onHome = current === undefined;
 	return (
 		<div className="flex flex-col gap-8">
+			<Link
+				to="/docs"
+				activeOptions={{ exact: true }}
+				aria-current={onHome ? "page" : undefined}
+				className={pageLinkClass(onHome)}
+			>
+				{gettingStartedMeta.title}
+			</Link>
 			{docGroups.map((group) => (
 				<section key={group.title} className="flex flex-col gap-2">
 					<h2 className="px-3 text-sm font-semibold text-foreground">{group.title}</h2>
@@ -28,10 +46,7 @@ function DocsLinks() {
 									to="/docs/$slug"
 									params={{ slug }}
 									aria-current={slug === current ? "page" : undefined}
-									className={cn(
-										"block rounded-lg px-3 py-1.5 text-sm text-landing-muted transition-colors hover:text-foreground",
-										slug === current && "bg-landing-chip font-medium text-foreground",
-									)}
+									className={pageLinkClass(slug === current)}
 								>
 									{findDocPage(slug)?.title}
 								</Link>
