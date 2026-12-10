@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta
+			http-equiv="Content-Security-Policy"
+			content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'"
+		/>
+		<title>This computer</title>
+		<script type="module" src="./page.ts"></script>
+	</head>
+	<body class="settings">
+		<main>
+			<h1>This computer</h1>
+			<p class="lead">
+				While the app is signed in, your personal bots can use the MCP servers you add here.
+			</p>
+			<div id="accounts"></div>
+			<p id="empty" class="detail" hidden>Sign in to a Sugabots account to link this computer.</p>
+		</main>
+	</body>
+</html>

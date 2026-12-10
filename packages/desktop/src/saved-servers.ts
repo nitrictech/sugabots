@@ -23,6 +23,8 @@ const SavedServer = Schema.Struct({
 	origin: Schema.String,
 	/** The email it was last signed in as, which tells two saves of one server apart. */
 	account: Schema.optional(Schema.String),
+	/** The id of the member it was last signed in as, which, unlike their email, never changes. */
+	memberId: Schema.optional(Schema.String),
 	/** The workspaces that account was last in, so menus list them before the server is asked again. */
 	workspaces: Schema.optional(Schema.Array(SavedWorkspace)),
 	/** The slug of the workspace last open in it, which opening it again returns to. */
@@ -41,6 +43,7 @@ export type SavedServers = typeof SavedServers.Type;
 /** Who a saved server's session is signed in as, and the workspaces they're in there. */
 export interface SignIn {
 	readonly account: string;
+	readonly memberId: string;
 	readonly workspaces: readonly SavedWorkspace[];
 }
 
@@ -106,8 +109,11 @@ export function withSignIn(
 	const workspaces = signIn?.workspaces ?? [];
 	const unchanged =
 		server.account === signIn?.account &&
+		server.memberId === signIn?.memberId &&
 		JSON.stringify(server.workspaces ?? []) === JSON.stringify(workspaces);
-	return unchanged ? saved : withServer(saved, id, { account: signIn?.account, workspaces });
+	return unchanged
+		? saved
+		: withServer(saved, id, { account: signIn?.account, memberId: signIn?.memberId, workspaces });
 }
 
 /** How menus and titles name a saved server: its host and who it's signed in as. */
