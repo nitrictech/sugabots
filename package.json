@@ -33,6 +33,8 @@
 		"dev": "portless",
 		"storybook": "bun run --cwd packages/web storybook",
 		"build:storybook": "bun run --cwd packages/web build:storybook",
+		"check:shadcn": "node lint/check-shadcn-drift.ts",
+		"check:component-stories": "node lint/check-component-stories.ts",
 		"test:storybook": "bun run --cwd packages/web test:storybook",
 		"db:generate": "bun run --cwd packages/core db:generate",
 		"db:migrate": "bun run --cwd packages/core db:migrate",

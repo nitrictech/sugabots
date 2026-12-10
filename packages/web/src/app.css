@@ -122,7 +122,8 @@
 	--reaction-mine-foreground: var(--foreground);
 
 	/* Red is only for errors and delete. */
-	--destructive: light-dark(#d32f45, #f4606c);
+	/* Dark is lighter than the shadcn red so red text on its own tint, as on a destructive button, passes 4.5:1. */
+	--destructive: light-dark(#d32f45, #f7737d);
 	/* Text and marks on a destructive fill, such as the ! on a failed run. */
 	--destructive-foreground: #fff;
 	/*
@@ -2128,6 +2129,10 @@
 }
 @utility max-h-dialog {
 	max-height: calc(100dvh - 20px);
+}
+/* A dialog body that scrolls, as shadcn's Dialog "Sticky Footer" example sizes it (its `max-h-[50vh]`). */
+@utility max-h-dialog-body {
+	max-height: 50vh;
 }
 /* The new-bot dialog's height on a wide screen, so moving between its steps does not resize it. */
 @utility h-bot-editor {

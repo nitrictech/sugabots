@@ -1,37 +1,102 @@
 import { useState } from "react";
 import { expect, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
+import { readStored, writeStored } from "@/lib/browser-storage.ts";
 import { Button } from "./button.tsx";
 import { EmojiPickerPopover } from "./emoji-picker-popover.tsx";
 
+const recentEmojiKey = "sugabots-recent-emoji";
+
 const meta = preview.meta({
-	title: "Controls/EmojiPickerPopover",
+	title: "Custom/Emoji Picker Popover",
 	component: EmojiPickerPopover,
-	args: { label: "Add reaction", trigger: <Button>Add reaction</Button>, onSelect: () => true },
+	args: {
+		label: "Add reaction",
+		trigger: <Button variant="secondary">Add reaction</Button>,
+		onSelect: () => true,
+	},
+	beforeEach() {
+		const recentEmoji = readStored(recentEmojiKey);
+		writeStored(recentEmojiKey, null);
+		return () => {
+			writeStored(recentEmojiKey, recentEmoji);
+		};
+	},
 });
 
-/** ChooseReaction opens the picker above the reaction button. */
-export const ChooseReaction = meta.story({
-	render: function ReactionPicker() {
-		const [reaction, setReaction] = useState("");
+export const Default = meta.story({});
+
+export const TriggerAndLabel = meta.story({
+	name: "trigger / label",
+	args: {
+		label: "Choose a reaction",
+		trigger: <Button variant="outline">React</Button>,
+	},
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(canvas.getByRole("button", { name: "React" }));
+		const dialog = await screen.findByRole("dialog", { name: "Choose a reaction" });
+		await waitFor(() => expect(dialog).toBeVisible());
+	},
+});
+
+export const Header = meta.story({
+	name: "header",
+	args: { header: <p>Choose a reaction for the release announcement.</p> },
+});
+
+export const OnSelect = meta.story({
+	name: "onSelect",
+	render: function SelectReaction(args) {
+		const [reactions, setReactions] = useState(["🎉"]);
 		return (
-			<div className="flex min-h-96 items-end gap-3">
+			<div className="flex flex-wrap items-center gap-2">
+				<output>My reactions: {reactions.join(" ")}</output>
 				<EmojiPickerPopover
-					label="Add reaction"
-					trigger={<Button variant="secondary">Add reaction</Button>}
+					{...args}
 					onSelect={(emoji) => {
-						setReaction(emoji);
+						if (reactions.includes(emoji)) return false;
+						setReactions([...reactions, emoji]);
 						return true;
 					}}
 				/>
-				{reaction && <p>Selected reaction: {reaction}</p>}
+			</div>
+		);
+	},
+	play: async ({ canvas, userEvent }) => {
+		const trigger = canvas.getByRole("button", { name: "Add reaction" });
+		await userEvent.click(trigger);
+		const dialog = await screen.findByRole("dialog", { name: "Add reaction" });
+		const picker = within(dialog);
+		const search = picker.getByRole("searchbox", { name: "Search emoji" });
+		await userEvent.type(search, "party popper");
+		await userEvent.click(await picker.findByRole("gridcell", { name: "Party popper" }));
+		await expect(dialog).toBeVisible();
+
+		await userEvent.clear(search);
+		await userEvent.type(search, "grinning face");
+		await userEvent.click(await picker.findByRole("gridcell", { name: "Grinning face" }));
+		await expect(canvas.getByRole("status")).toHaveTextContent("My reactions: 🎉 😀");
+		await waitFor(() => expect(trigger).toHaveFocus());
+		await expect(screen.queryByRole("dialog", { name: "Add reaction" })).not.toBeInTheDocument();
+	},
+});
+
+export const OnOpenChange = meta.story({
+	name: "onOpenChange",
+	render: function ReactionStatus(args) {
+		const [open, setOpen] = useState(false);
+		return (
+			<div className="flex flex-wrap items-center gap-2">
+				<EmojiPickerPopover {...args} onOpenChange={setOpen} />
+				<output>{open ? "Choosing a reaction…" : "Ready to react"}</output>
 			</div>
 		);
 	},
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(canvas.getByRole("button", { name: "Add reaction" }));
-		const picker = await screen.findByRole("dialog", { name: "Add reaction" });
-		const search = within(picker).getByRole("searchbox", { name: "Search emoji" });
-		await waitFor(() => expect(search).toHaveFocus());
+		await expect(canvas.getByRole("status")).toHaveTextContent("Choosing a reaction…");
+		await screen.findByRole("dialog", { name: "Add reaction" });
+		await userEvent.keyboard("{Escape}");
+		await expect(canvas.getByRole("status")).toHaveTextContent("Ready to react");
 	},
 });

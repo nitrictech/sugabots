@@ -1,0 +1,186 @@
+# UI components
+
+Start with shadcn/ui (Base UI / Nova, `base-nova`). Never customize without a human’s approval first. The app uses Tailwind v4 and Lucide icons.
+
+## Rules
+
+1. Before building or styling anything, check in order for an existing shadcn component, an option or variant of that component, then a composition from shadcn's examples or showcase cards. Use the first that fits. See [Patterns](#patterns).
+2. If none fits, stop and ask a human. Say what you checked and why it doesn’t fit. Never customize on your own: no added class, stock file change, or custom component without a human’s yes.
+3. After a yes, record the reason in the component’s **Ours** row, its [custom component entry](#custom-components), or a short comment at the change. A customization without approval and a recorded reason is a defect. Remove it.
+4. Some shadcn components are replaced by something else on purpose. Their **Ours** row says **Not used: use <replacement>** with the reason. Use the replacement, never the shadcn component. Replacing one is a customization: ask a human first.
+5. Install shadcn components from `packages/web` with `bunx shadcn@latest add <component>`. The CLI uses `components.json` to resolve registry placeholders such as `cn-font-heading`.
+6. Use the same pattern for the same job across the app. Name each section for what it controls and put brief help next to what it explains.
+7. Theme through the tokens in [app.css](../app.css). Use one neutral palette. Map `--color-muted` to `--muted` and do the same for `secondary`, `accent`, `popover`, and their foregrounds.
+8. Check the whole page in light and dark at wide and narrow widths. Check each element in its relevant states, including hover, keyboard focus, disabled, loading, empty, error, overflow, and scrolling.
+
+## Patterns
+
+| Job | Composition to copy |
+|---|---|
+| Settings | One [Card](components/card.md) per named section. Use `FieldGroup` for controls and `ItemGroup` for links. Copy [preferences.tsx] for control rows, [account-access.tsx] for text fields and Danger Zone, and [payments.tsx] for linked rows. Delete is the Danger Zone row from [account-access.tsx], opening an [Alert Dialog](components/alert-dialog.md). |
+| List page | Projects, bots, and other record lists use `Card` + `Table` with a `CardTitle` and a labeled small outline button in `CardAction`. Use medium-weight names and muted details so members can scan the rows. [recent-transactions.tsx] |
+| Empty page | Give Automations and Connectors the same layout with an icon, title, brief description, and primary create action. Make the page body a growing flex column so `Empty` stretches and centers vertically. [Empty demo][empty-demo] |
+| Create automation or connector | Open a full-page form from both lists. [Field → Form][field-form] |
+| New project dialog | Use one `FieldGroup`. Stack labels on narrow screens and align label and control columns where they fit. Reuse the [Project Color Picker](components/project-color-picker.md) so creation and settings offer the same project colors. [Dialog → Edit profile][dialog-demo], [Field → Responsive Layout][field-responsive] |
+| Confirm a destructive action | Use the `AlertDialog` footer with Cancel and a named destructive action. Dismiss with Cancel. [Alert Dialog → Destructive][alert-dialog-destructive] |
+| On/off in a row | Put the labeled `Switch` in the row so the setting and its control read together. [preferences.tsx] |
+| Failed run | Show a visible error title and short explanation with a labeled “View run” link to the failed run. Use `AlertAction` and check the rendered padding, text weight, and action alignment against Nova. [Alert → Action][alert-action] |
+| Model and bot pickers | Use `SelectTrigger` for a short list or `ComboboxInput` for a searchable list. [Field → Select][field-select], [Combobox → Basic][combobox-basic] |
+| Search with a shortcut | Put the icon in the start addon and `Kbd` directly in the end addon. [Input Group → Kbd][input-group-kbd] |
+| Links and buttons | Use `Button` for actions. For navigation styled as a button, apply `buttonVariants` to a link. Base UI `Button` applies the button role even with `nativeButton={false}`. [Button → As Link][button-as-link] |
+
+[preferences.tsx]: https://github.com/shadcn-ui/ui/blob/main/apps/v4/registry/bases/base/blocks/preview-02/cards/preferences.tsx
+[account-access.tsx]: https://github.com/shadcn-ui/ui/blob/main/apps/v4/registry/bases/base/blocks/preview-02/cards/account-access.tsx
+[payments.tsx]: https://github.com/shadcn-ui/ui/blob/main/apps/v4/registry/bases/base/blocks/preview-02/cards/payments.tsx
+[recent-transactions.tsx]: https://github.com/shadcn-ui/ui/blob/main/apps/v4/registry/bases/base/blocks/preview-02/cards/recent-transactions.tsx
+[empty-demo]: https://ui.shadcn.com/docs/components/base/empty
+[field-form]: https://ui.shadcn.com/docs/components/base/field#form
+[field-responsive]: https://ui.shadcn.com/docs/components/base/field#responsive-layout
+[field-select]: https://ui.shadcn.com/docs/components/base/field#select
+[dialog-demo]: https://ui.shadcn.com/docs/components/base/dialog
+[alert-dialog-destructive]: https://ui.shadcn.com/docs/components/base/alert-dialog#destructive
+[alert-action]: https://ui.shadcn.com/docs/components/base/alert#action
+[combobox-basic]: https://ui.shadcn.com/docs/components/base/combobox#basic
+[input-group-kbd]: https://ui.shadcn.com/docs/components/base/input-group#kbd
+[button-as-link]: https://ui.shadcn.com/docs/components/base/button#as-link
+
+## Approved changes
+
+Each customization a human approved, and why. Anything not listed here or in a component's file is a defect.
+
+| Change | Where | Why |
+|---|---|---|
+| Dark `--destructive` is `#f7737d`, lighter than shadcn's | [app.css](../app.css) | Red text on its own tint (destructive buttons) passes 4.5:1 at rest (4.74:1). On hover it is 3.89:1; passing there too needs a much pinker red. |
+| `max-h-dialog-body` (50vh) | [app.css](../app.css) | shadcn's scrolling dialog body uses `max-h-[50vh]`; our lint bans bracketed values. |
+| `w-auto` on `DropdownMenuContent` opened from an icon or short trigger | [Dropdown Menu](components/dropdown-menu.md) | Stock width matches the trigger, so items wrap. |
+| One `SidebarGroupAction` per group; faces use `Avatar` size `sm` (24px) | [Sidebar](components/sidebar.md) | Stock group actions share one spot; stock Avatar has no 22px size. |
+| A collapsible group's chevron sits beside its name, without `ml-auto` | [Sidebar](components/sidebar.md) | At the far right it draws over the group action. |
+| A row's `SidebarMenuAction` uses `showOnHover`; its `SidebarMenuBadge` takes `group-hover/menu-item:hidden group-focus-within/menu-item:hidden` | [Sidebar](components/sidebar.md) | Stock badge and action share the right edge and overlap. |
+
+## Components
+
+One line each. Open a component’s file for its options, stories, our changes, and combinations: options used together in our pages, each with a story.
+
+### Forms and input
+
+| Component | What |
+|---|---|
+| [Calendar](components/calendar.md) | A calendar grid for picking a date or range. |
+| [Date Picker](components/date-picker.md) | A date field built with [Calendar](components/calendar.md) and [Popover](components/popover.md). |
+| [Field](components/field.md) | A form field that groups controls with labels and help text. |
+| [Input](components/input.md) | A single-line form input. |
+| [Input Group](components/input-group.md) | An input with space for icons, buttons, or help text. |
+| [Input OTP](components/input-otp.md) | A code field with slots and paste support. |
+| [Label](components/label.md) | A text label linked to a form control. |
+| [Slider](components/slider.md) | A control for picking a value along a track. |
+| [Textarea](components/textarea.md) | A multiline text input. |
+
+### Choosing one of several
+
+| Component | What |
+|---|---|
+| [Checkbox](components/checkbox.md) | A control with checked and unchecked states. |
+| [Combobox](components/combobox.md) | An input that suggests options as you type. |
+| [Native Select](components/native-select.md) | A styled browser select. |
+| [Radio Group](components/radio-group.md) | A visible set of choices where one can be picked. |
+| [Select](components/select.md) | A button that opens a list of choices. |
+| [Switch](components/switch.md) | An on/off control. |
+| [Toggle Group](components/toggle-group.md) | A group of buttons with pressed and unpressed states. |
+
+### Actions
+
+| Component | What |
+|---|---|
+| [Button](components/button.md) | A control that runs an action. |
+| [Button Group](components/button-group.md) | A container that styles related buttons as a group. |
+| [Toggle](components/toggle.md) | A button that stays pressed until toggled again. |
+
+### Overlays and dialogs
+
+| Component | What |
+|---|---|
+| [Alert Dialog](components/alert-dialog.md) | A modal that shows an important message and asks for a response. |
+| [Dialog](components/dialog.md) | A modal window for a focused task. |
+| [Drawer](components/drawer.md) | A panel that slides in from the edge of the screen. |
+| [Hover Card](components/hover-card.md) | A preview opened by hovering over a link. |
+| [Popover](components/popover.md) | A small overlay anchored to a trigger. |
+| [Sheet](components/sheet.md) | A dialog at the edge of the screen for related content. |
+| [Tooltip](components/tooltip.md) | A short hint shown on hover or focus. |
+
+### Menus
+
+| Component | What |
+|---|---|
+| [Command](components/command.md) | A searchable menu of commands or destinations. |
+| [Context Menu](components/context-menu.md) | A menu opened by right-clicking a target. |
+| [Dropdown Menu](components/dropdown-menu.md) | A button that opens a menu of actions. |
+| [Menubar](components/menubar.md) | An always-visible bar of command menus. |
+
+### Feedback and status
+
+| Component | What |
+|---|---|
+| [Alert](components/alert.md) | A callout that stays on the page. |
+| [Badge](components/badge.md) | A small label for a status, count, or category. |
+| [Empty](components/empty.md) | A placeholder for a view with no content. |
+| [Progress](components/progress.md) | An indicator of how much of a task is complete. |
+| [Skeleton](components/skeleton.md) | A placeholder shaped like content that’s loading. |
+| [Sonner](components/sonner.md) | A React component for brief toast notices. |
+| [Spinner](components/spinner.md) | An animated loading indicator. |
+| [Toast](components/toast.md) | A brief notice that disappears. |
+
+### Lists and layout
+
+| Component | What |
+|---|---|
+| [Accordion](components/accordion.md) | Stacked headings that each open a section. |
+| [Card](components/card.md) | A container with a header, body, and optional footer. |
+| [Collapsible](components/collapsible.md) | A single panel that opens and closes. |
+| [Data Table](components/data-table.md) | A guide for composing [Table](components/table.md) with TanStack Table. |
+| [Item](components/item.md) | A list row with a title, optional media, description, and actions. |
+| [Resizable](components/resizable.md) | A panel layout with draggable, keyboard-operable dividers. |
+| [Scroll Area](components/scroll-area.md) | A scrollable region with styled scrollbars. |
+| [Separator](components/separator.md) | A divider between pieces of content. |
+| [Table](components/table.md) | A responsive layout for rows and columns. |
+
+### Navigation
+
+| Component | What |
+|---|---|
+| [Breadcrumb](components/breadcrumb.md) | A trail of links showing where the current page sits. |
+| [Navigation Menu](components/navigation-menu.md) | A menu of links to site destinations. |
+| [Pagination](components/pagination.md) | Controls for moving between pages of results. |
+| [Sidebar](components/sidebar.md) | A side panel with configurable sections. |
+| [Tabs](components/tabs.md) | Labeled controls that show one panel at a time. |
+
+### Display
+
+| Component | What |
+|---|---|
+| [Aspect Ratio](components/aspect-ratio.md) | A frame that keeps a set width-to-height ratio. |
+| [Avatar](components/avatar.md) | An identity image with a fallback. |
+| [Carousel](components/carousel.md) | A swipeable series of slides built with Embla. |
+| [Chart](components/chart.md) | shadcn's chart pieces, built on Recharts. |
+| [Direction](components/direction.md) | A provider that sets the app's reading direction. |
+| [Kbd](components/kbd.md) | A label styled as a keyboard key. |
+| [Typography](components/typography.md) | Styles for headings, paragraphs, lists, and other text. |
+
+### Custom components
+
+| Component | What |
+|---|---|
+| [Connector Mark](components/connector-mark.md) | Keep connectors recognizable with brand logos and a fallback when a logo is missing. |
+| [Emoji Picker](components/emoji-picker.md) | Find emoji by search or category, reuse recent picks, and choose skin tones. |
+| [Emoji Picker Popover](components/emoji-picker-popover.md) | Keep reaction buttons compact and return focus to the trigger after a pick is accepted. |
+| [Live Dot](components/live-dot.md) | Make live bot activity easy to spot with a pulse that respects reduced motion. |
+| [Meter](components/meter.md) | Give capacity readings meter semantics so assistive technology can announce the current level and range. |
+| [Middle Truncated](components/middle-truncated.md) | Keep the file extension visible when the name is too long. |
+| [Private Mark](components/private-mark.md) | Show and announce private status beside a name in a compact space. |
+| [Project Color Picker](components/project-color-picker.md) | Show the actual project palette and keep the choices consistent in creation and settings. |
+| [Spaced Text](components/spaced-text.md) | Separate short details visually and preserve spaces for screen readers and copied text. |
+| [useCommittedDraft](components/use-committed-draft.md) | A text draft that commits trimmed changes on blur or Enter in an input. Escape restores the saved value. |
+| [useCopy](components/use-copy.md) | Copies text and reports success or failure in the control's label for two seconds. |
+
+## To replace
+
+Custom components to swap for shadcn ones. Not for new code: [list](components/to-replace.md).

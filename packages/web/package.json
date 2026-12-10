@@ -12,9 +12,9 @@
 		"build": "vite build",
 		"preview": "vite preview",
 		"typecheck": "tsc --noEmit",
-		"storybook": "storybook dev --port 6006 --exact-port --ci",
-		"build:storybook": "storybook build",
-		"test:storybook": "vitest run --config vitest.config.ts"
+		"storybook": "node scripts/shadcn-examples.ts && storybook dev --port 6006 --exact-port --ci",
+		"build:storybook": "node scripts/shadcn-examples.ts && storybook build",
+		"test:storybook": "node scripts/shadcn-examples.ts && vitest run --config vitest.config.ts"
 	},
 	"dependencies": {
 		"@atlaskit/pragmatic-drag-and-drop": "4.0.0",

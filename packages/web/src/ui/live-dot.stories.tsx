@@ -3,15 +3,14 @@ import preview from "#storybook/preview";
 import { LiveDot } from "./live-dot.tsx";
 
 const meta = preview.meta({
-	title: "Controls/LiveDot",
+	title: "Custom/Live Dot",
 	component: LiveDot,
 });
 
-/** Browsing marks the bot’s desktop as live. */
-export const Browsing = meta.story({
+export const Default = meta.story({
 	render: () => (
-		<p className="flex items-center gap-2 text-sm" style={botColorVariables("green")}>
-			<LiveDot /> Growth Desk is using its browser
+		<p className="flex items-center gap-2" style={botColorVariables("sky")}>
+			<LiveDot /> Release Desk is using its browser
 		</p>
 	),
 });
