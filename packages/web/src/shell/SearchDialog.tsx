@@ -40,7 +40,6 @@ import {
 } from "@/lib/resource-owner.tsx";
 import { useSession } from "@/lib/session.ts";
 import { COMMAND_KEY, isCommandKey } from "@/lib/shortcuts.ts";
-import { PUT_AWAY } from "@/lib/sidebar-hidden.tsx";
 import { useWorkspace } from "@/lib/workspace.ts";
 import { useTypingPaused, workspaceSearchQuery } from "@/lib/workspace-search.ts";
 import { runDay } from "@/screens/AutomationRun.tsx";
@@ -54,8 +53,9 @@ import { CloseButton } from "@/ui/close-button.tsx";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/ui/dialog.tsx";
 import { IconButton, type IconButtonProps } from "@/ui/icon-button.tsx";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group.tsx";
+import { Kbd } from "@/ui/kbd.tsx";
 import { SectionLabel } from "@/ui/section-label.tsx";
-import { sidebarRow, sidebarRowIcon } from "@/ui/sidebar-row.ts";
+import { SidebarMenuButton } from "@/ui/sidebar.tsx";
 import { SpacedText } from "@/ui/spaced-text.tsx";
 
 /** Something the dialog shows: a result or recent chat to open, something to start, or asking. */
@@ -222,7 +222,7 @@ export function SearchDialogProvider({ children }: { children: ReactNode }) {
 
 /**
  * What closing gives focus back to: what opened search, or, where that is gone or
- * going, as a peeking sidebar's rail is, or a phone's tabs while typing, another way
+ * going, as a put-away sidebar's Search is, or a phone's tabs while typing, another way
  * into search still on screen.
  */
 function returnTarget(opener: HTMLElement | null): HTMLElement | null {
@@ -236,7 +236,7 @@ function returnTarget(opener: HTMLElement | null): HTMLElement | null {
 function onScreen(element: HTMLElement): boolean {
 	return (
 		element.isConnected &&
-		!element.closest(`[inert], [${PUT_AWAY}]`) &&
+		!element.closest('[inert], [data-slot="sidebar"][data-state="collapsed"]') &&
 		element.getClientRects().length > 0
 	);
 }
@@ -259,37 +259,26 @@ export function SearchRow() {
 	const trigger = useSearchTrigger();
 	if (!trigger) return null;
 	return (
-		// The sidebar's list scrolls, and would squash the row to fit instead of scrolling.
-		<button type="button" {...trigger} className={sidebarRow({ className: "shrink-0" })}>
-			<span className={sidebarRowIcon}>
-				<Search aria-hidden size={16} strokeWidth={1.75} />
-			</span>
-			<span className="min-w-0 flex-1 truncate text-left">Search</span>
-			<kbd aria-hidden className="font-sans text-muted-foreground text-xs">
+		<SidebarMenuButton {...trigger}>
+			<Search aria-hidden />
+			<span>Search</span>
+			<Kbd aria-hidden className="ml-auto">
 				{COMMAND_KEY}K
-			</kbd>
-		</button>
+			</Kbd>
+		</SidebarMenuButton>
 	);
 }
 
 /**
- * Search as an icon, where a header has no room for the sidebar's row: beside
- * Show sidebar, or in a phone's page header. Nothing outside `SearchDialogProvider`.
+ * Search as an icon, where a header has no room for the sidebar's row, as in a
+ * phone's page header. Nothing outside `SearchDialogProvider`.
  */
 export function SearchButton(
 	props: Pick<IconButtonProps, "children" | "className" | "inert" | "onFocus">,
 ) {
 	const trigger = useSearchTrigger();
 	if (!trigger) return null;
-	return (
-		<IconButton
-			label="Search"
-			// Beside Show sidebar, its tooltip falls over the rail's Search, just below.
-			tooltipHoverable={false}
-			{...props}
-			{...trigger}
-		/>
-	);
+	return <IconButton label="Search" {...props} {...trigger} />;
 }
 
 /**

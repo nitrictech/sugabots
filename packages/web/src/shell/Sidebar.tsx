@@ -1,8 +1,13 @@
-import type { Bot, NotificationSettings, Workspace } from "@sugabots/contracts";
+import type {
+	Bot,
+	BotVisibility,
+	NotificationSettings,
+	ProjectVisibility,
+	Workspace,
+} from "@sugabots/contracts";
 import { Link, useMatchRoute, useParams } from "@tanstack/react-router";
-import { cn } from "cn";
-import { Plus, Settings2, TextSearch } from "lucide-react";
-import { type CSSProperties, type ReactNode, useRef } from "react";
+import { ChevronRightIcon, Lock, MoreHorizontal, Plus, Settings2, User, Users } from "lucide-react";
+import type { ReactNode } from "react";
 import { findBot, ownAssistants, useBots } from "@/lib/bots.ts";
 import { useAttentionMarks } from "@/lib/chats.ts";
 import { useFolded } from "@/lib/folded.ts";
@@ -10,7 +15,6 @@ import { botsLink, projectsLink, settingsLink } from "@/lib/links.ts";
 import { useNotificationSettings } from "@/lib/notifications.ts";
 import { useOpenSettings } from "@/lib/open-settings.ts";
 import { OWNER_PAGE_NAMES } from "@/lib/owner-pages.ts";
-import { usePaneWidth } from "@/lib/pane-width.ts";
 import { findProject, useProjects } from "@/lib/projects.ts";
 import type { ResourceOwner } from "@/lib/resource-owner.tsx";
 import { useSession, useSignOut } from "@/lib/session.ts";
@@ -23,24 +27,24 @@ import { useNewProject } from "@/shell/NewProject.tsx";
 import { OwnerSidebar, type OwnerSidebarPage } from "@/shell/OwnerSidebar.tsx";
 import { SearchRow } from "@/shell/SearchDialog.tsx";
 import { type BotStanding, SidebarBot } from "@/shell/SidebarBot.tsx";
-import {
-	JoinProjectIcon,
-	type ProjectWithAttention,
-	SidebarProject,
-} from "@/shell/SidebarProject.tsx";
-import { FoldSection } from "@/ui/fold-section.tsx";
+import { type ProjectWithAttention, SidebarProject } from "@/shell/SidebarProject.tsx";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
-import { ResizeHandle } from "@/ui/resize-handle.tsx";
-import { sidebarRow } from "@/ui/sidebar-row.ts";
-
-/**
- * How wide the sidebar is until the viewer drags it, and how narrow it can
- * go, in pixels. On a bot's or project's pages the icon rail is part of it, so
- * the page beside starts at the same place on every page; the narrowest still
- * leaves a bot's or project's own sidebar room beside the rail.
- */
-const SIDEBAR_DEFAULT_WIDTH_PX = 288;
-const SIDEBAR_MIN_WIDTH_PX = 256;
+import {
+	SidebarContent,
+	SidebarFooter,
+	Sidebar as SidebarFrame,
+	SidebarGroup,
+	SidebarGroupAction,
+	SidebarGroupLabel,
+	SidebarHeader,
+	SidebarMenu,
+	SidebarMenuButton,
+	SidebarMenuItem,
+	SidebarMenuSub,
+	SidebarRail,
+	useSidebar,
+} from "@/ui/sidebar.tsx";
 
 /** What the sidebar shades as open besides a bot or project: settings, or the project directory. */
 export type SidebarView = "settings" | "projects";
@@ -57,13 +61,7 @@ export type SidebarView = "settings" | "projects";
  * not drag. A phone has `MobileTabBar` and
  * `MobileHome` instead.
  */
-export function Sidebar({
-	resizable = true,
-	onHide,
-}: {
-	resizable?: boolean;
-	onHide?: () => void;
-}) {
+export function Sidebar() {
 	const { data: projects } = useProjects();
 	const { bots } = useBots();
 	const assistants = ownAssistants(bots);
@@ -80,10 +78,12 @@ export function Sidebar({
 		bot: assistant,
 		...attentionMarkOf(assistant.defaultProjectId),
 	}));
-	const projectStandings = (projects ?? [])
-		.filter((project) => project.isMember)
-		.map((project) => ({ project, ...attentionMarkOf(project.id) }));
-	const botStandings = sidebarBots(bots ?? []).map((bot) => ({
+	// In the order the sidebar groups them, so the rail it narrows to keeps that order.
+	const projectStandings = inKindOrder(
+		(projects ?? []).filter((project) => project.isMember),
+		PROJECT_KINDS,
+	).map((project) => ({ project, ...attentionMarkOf(project.id) }));
+	const botStandings = inKindOrder(sidebarBots(bots ?? []), BOT_KINDS).map((bot) => ({
 		bot,
 		...attentionMarkOf(bot.defaultProjectId),
 	}));
@@ -106,8 +106,6 @@ export function Sidebar({
 				onSignOut={() => void signOut()}
 				onNewBot={newBot.start}
 				onNewProject={newProject.start}
-				resizable={resizable}
-				onHide={onHide}
 				rail={
 					owner && (
 						<IconRail
@@ -129,8 +127,6 @@ export function Sidebar({
 						/>
 					)
 				}
-				// A phone has its tabs instead, and Home in place of the projects.
-				className="max-md:hidden"
 			/>
 			{newBot.dialog}
 			{newProject.dialog}
@@ -213,11 +209,8 @@ export function SidebarView({
 	onSignOut,
 	onNewBot,
 	onNewProject,
-	resizable = true,
-	onHide,
 	rail,
 	focus,
-	className,
 }: {
 	/** The viewer's Personal Assistants, oldest first, with how each stands. */
 	assistants?: readonly BotStanding[];
@@ -243,142 +236,148 @@ export function SidebarView({
 	onNewBot?: () => void;
 	/** Absent when the viewer may not make a project. */
 	onNewProject?: () => void;
-	/** Whether its edge drags to change its width. */
-	resizable?: boolean;
-	onHide?: () => void;
 	/** At the far left, before it, as the workspace narrows to on a bot's or a project's pages. */
 	rail?: ReactNode;
 	/** Shown in place of the projects and bots, as a bot's or project's own sidebar is on its pages. */
 	focus?: ReactNode;
-	className?: string;
 }) {
 	const [folded, toggleFolded] = useFolded();
-	const [width, setWidth] = usePaneWidth("sidebar");
-	// The rail and the sidebar beside it are sized together, so one width holds on every page.
-	const pane = useRef<HTMLDivElement>(null);
+	const { state } = useSidebar();
 	return (
-		<div
-			ref={pane}
-			className={cn(
-				"flex min-h-0 shrink-0 max-md:flex-1 md:w-(--sidebar-width) md:max-w-96",
-				className,
-			)}
-			style={{ "--sidebar-width": `${width ?? SIDEBAR_DEFAULT_WIDTH_PX}px` } as CSSProperties}
-		>
-			{rail}
-			<nav
-				aria-label="Sidebar"
-				className={cn(
-					"@container/sidebar relative flex min-h-0 min-w-0 flex-1 flex-col bg-rail",
-					// A rule between the rail and a bot's or project's sidebar, which share its colour.
-					rail && "md:border-border md:border-s",
-				)}
-			>
-				{resizable && (
-					<ResizeHandle
-						label="Resize the sidebar"
-						pane={pane}
-						edge="end"
-						min={SIDEBAR_MIN_WIDTH_PX}
-						onResize={setWidth}
-						onCollapse={onHide}
-					/>
-				)}
-				{!focus && <div aria-hidden className="h-14 shrink-0" />}
-				{/* Named for the view transition that slides one out and the other in. */}
-				{focus ? (
-					<div className="flex min-h-0 flex-1 flex-col view-transition-owner-sidebar">{focus}</div>
-				) : (
-					<div className="scrollbar-on-hover flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 pb-3 view-transition-workspace-sidebar">
-						<SearchRow />
+		// A landmark, as the stock sidebar draws plain boxes, so a screen reader can jump to it.
+		// Put away, it is off screen, so its links leave the tab order too.
+		<SidebarFrame role="navigation" aria-label="Sidebar" inert={state === "collapsed"}>
+			{focus ? (
+				<div className="flex min-h-0 flex-1">
+					{rail}
+					<div className="flex min-h-0 min-w-0 flex-1 flex-col">{focus}</div>
+				</div>
+			) : (
+				<>
+					<SidebarHeader>
+						<SidebarMenu>
+							<SidebarMenuItem>
+								<SearchRow />
+							</SidebarMenuItem>
+						</SidebarMenu>
+					</SidebarHeader>
+					<SidebarContent>
 						{/* Personal Assistants always lead, above everything they can help with. */}
 						{assistants.length > 0 && (
-							<ul className="m-0 flex list-none flex-col p-0">
-								{assistants.map((assistant, place) => (
-									<SidebarBot
-										key={assistant.bot.id}
-										standing={assistant}
-										selected={
-											(assistantOpen && place === 0) || assistant.bot.handle === currentBotHandle
-										}
-										notificationSettings={notificationSettings}
-									/>
-								))}
-							</ul>
+							<SidebarGroup>
+								<SidebarMenu>
+									{assistants.map((assistant, place) => (
+										<SidebarBot
+											key={assistant.bot.id}
+											standing={assistant}
+											selected={
+												(assistantOpen && place === 0) || assistant.bot.handle === currentBotHandle
+											}
+											notificationSettings={notificationSettings}
+										/>
+									))}
+								</SidebarMenu>
+							</SidebarGroup>
 						)}
-						<FoldSection
-							title="Projects"
-							open={!folded.has(PROJECTS_FOLD)}
-							onOpenChange={() => toggleFolded(PROJECTS_FOLD)}
-							role="group"
-							action={
-								<>
-									<IconButton
-										label="See all projects"
-										size="icon-xs"
-										render={<Link {...projectsLink()} />}
-									>
-										<TextSearch strokeWidth={2.2} />
-									</IconButton>
-									{onNewProject && (
-										<IconButton label="New project" size="icon-xs" onClick={onNewProject}>
-											<Plus strokeWidth={2.2} />
-										</IconButton>
-									)}
-								</>
-							}
-						>
-							{projects.map((projectWithAttention) => (
-								<SidebarProject
-									key={projectWithAttention.project.id}
-									projectWithAttention={projectWithAttention}
-									selected={projectWithAttention.project.slug === currentProjectSlug}
-									notificationSettings={notificationSettings}
-								/>
-							))}
-							{projects.length === 0 && (
-								<Link
-									{...projectsLink()}
-									aria-current={view === "projects" ? "page" : undefined}
-									className={sidebarRow({ selected: view === "projects" })}
-								>
-									<JoinProjectIcon size={24} />
-									<span className="min-w-0 flex-1 truncate">Join a project</span>
-								</Link>
+						<SidebarGroup role="group" aria-label="Projects">
+							<SidebarGroupLabel>Projects</SidebarGroupLabel>
+							{onNewProject && (
+								<SidebarGroupAction title="New project" onClick={onNewProject}>
+									<Plus /> <span className="sr-only">New project</span>
+								</SidebarGroupAction>
 							)}
-						</FoldSection>
-						<FoldSection
-							title="Bots"
-							open={!folded.has(BOTS_FOLD)}
-							onOpenChange={() => toggleFolded(BOTS_FOLD)}
-							role="group"
-							action={
-								<>
-									<IconButton label="See all bots" size="icon-xs" render={<Link {...botsLink()} />}>
-										<TextSearch strokeWidth={2.2} />
-									</IconButton>
-									{onNewBot && (
-										<IconButton label="New bot" size="icon-xs" onClick={onNewBot}>
-											<Plus strokeWidth={2.2} />
-										</IconButton>
-									)}
-								</>
-							}
-						>
-							<ul className="m-0 flex list-none flex-col gap-px p-0">
-								{bots.map((standing) => (
-									<SidebarBot
-										key={standing.bot.id}
-										standing={standing}
-										selected={standing.bot.handle === currentBotHandle}
-										notificationSettings={notificationSettings}
-									/>
-								))}
-							</ul>
-						</FoldSection>
-					</div>
-				)}
-				<div className="mt-auto flex items-center gap-1.5 border-border border-t px-3 py-2">
+							<SidebarMenu>
+								{PROJECT_KINDS.map((kind) => {
+									const ofKind = projects.filter(
+										({ project }) => project.visibility === kind.visibility,
+									);
+									const foldKey = `projects-${kind.visibility}`;
+									return (
+										ofKind.length > 0 && (
+											<Kind
+												key={kind.visibility}
+												kind={kind}
+												open={!folded.has(foldKey)}
+												onOpenChange={() => toggleFolded(foldKey)}
+											>
+												{ofKind.map((projectWithAttention) => (
+													<SidebarProject
+														key={projectWithAttention.project.id}
+														sub
+														projectWithAttention={projectWithAttention}
+														selected={projectWithAttention.project.slug === currentProjectSlug}
+														notificationSettings={notificationSettings}
+													/>
+												))}
+											</Kind>
+										)
+									);
+								})}
+								<SidebarMenuItem>
+									<SidebarMenuButton
+										render={
+											<Link
+												{...projectsLink()}
+												aria-current={view === "projects" ? "page" : undefined}
+											/>
+										}
+										isActive={view === "projects"}
+										className="text-sidebar-foreground/70"
+									>
+										<MoreHorizontal className="text-sidebar-foreground/70" />
+										<span>{projects.length === 0 ? "Join a project" : "All projects"}</span>
+									</SidebarMenuButton>
+								</SidebarMenuItem>
+							</SidebarMenu>
+						</SidebarGroup>
+						<SidebarGroup role="group" aria-label="Bots">
+							<SidebarGroupLabel>Bots</SidebarGroupLabel>
+							{onNewBot && (
+								<SidebarGroupAction title="New bot" onClick={onNewBot}>
+									<Plus /> <span className="sr-only">New bot</span>
+								</SidebarGroupAction>
+							)}
+							<SidebarMenu>
+								{BOT_KINDS.map((kind) => {
+									const ofKind = bots.filter(({ bot }) => bot.visibility === kind.visibility);
+									const foldKey = `bots-${kind.visibility}`;
+									return (
+										ofKind.length > 0 && (
+											<Kind
+												key={kind.visibility}
+												kind={kind}
+												open={!folded.has(foldKey)}
+												onOpenChange={() => toggleFolded(foldKey)}
+											>
+												{ofKind.map((standing) => (
+													<SidebarBot
+														key={standing.bot.id}
+														sub
+														standing={standing}
+														selected={standing.bot.handle === currentBotHandle}
+														notificationSettings={notificationSettings}
+													/>
+												))}
+											</Kind>
+										)
+									);
+								})}
+								<SidebarMenuItem>
+									<SidebarMenuButton
+										render={<Link {...botsLink()} />}
+										className="text-sidebar-foreground/70"
+									>
+										<MoreHorizontal className="text-sidebar-foreground/70" />
+										<span>All bots</span>
+									</SidebarMenuButton>
+								</SidebarMenuItem>
+							</SidebarMenu>
+						</SidebarGroup>
+					</SidebarContent>
+				</>
+			)}
+			<SidebarFooter>
+				<div className="flex items-center gap-1.5">
 					{signedIn && workspace ? (
 						<AccountMenu
 							signedIn={signedIn}
@@ -403,11 +402,67 @@ export function SidebarView({
 					)}
 					<HelpMenu />
 				</div>
-			</nav>
-		</div>
+			</SidebarFooter>
+			<SidebarRail />
+		</SidebarFrame>
 	);
 }
 
-/** What the sidebar remembers the Projects and Bots headings folded by. */
-const PROJECTS_FOLD = "projects";
-const BOTS_FOLD = "bots";
+/** A kind of bot or project, as a group's row that its bots or projects are listed under. */
+interface KindOfOwner<Visibility> {
+	visibility: Visibility;
+	title: string;
+	icon: ReactNode;
+}
+
+/** The kinds of project the Projects group lists, in order: shared first, then private. */
+const PROJECT_KINDS: readonly KindOfOwner<ProjectVisibility>[] = [
+	{ visibility: "public", title: "Public", icon: <Users /> },
+	{ visibility: "private", title: "Private", icon: <Lock /> },
+];
+
+/** The kinds of bot the Bots group lists, in order: shared first, the viewer's own personal bots last. */
+const BOT_KINDS: readonly KindOfOwner<BotVisibility>[] = [
+	{ visibility: "public", title: "Public", icon: <Users /> },
+	{ visibility: "private", title: "Private", icon: <Lock /> },
+	{ visibility: "personal", title: "Personal", icon: <User /> },
+];
+
+/** `owners` ordered by their kind, as the sidebar lists them, keeping their order within a kind. */
+function inKindOrder<Owner extends { visibility: Visibility }, Visibility>(
+	owners: readonly Owner[],
+	kinds: readonly KindOfOwner<Visibility>[],
+): Owner[] {
+	return kinds.flatMap((kind) => owners.filter((owner) => owner.visibility === kind.visibility));
+}
+
+/** A kind's row, which folds away the bots or projects listed under it, as shadcn's sidebar-07 nests a menu. */
+function Kind({
+	kind,
+	open,
+	onOpenChange,
+	children,
+}: {
+	kind: KindOfOwner<string>;
+	open: boolean;
+	onOpenChange: () => void;
+	children: ReactNode;
+}) {
+	return (
+		<Collapsible
+			open={open}
+			onOpenChange={onOpenChange}
+			className="group/collapsible"
+			render={<SidebarMenuItem />}
+		>
+			<CollapsibleTrigger render={<SidebarMenuButton tooltip={kind.title} />}>
+				{kind.icon}
+				<span>{kind.title}</span>
+				<ChevronRightIcon className="ml-auto transition-transform duration-200 group-data-open/collapsible:rotate-90" />
+			</CollapsibleTrigger>
+			<CollapsibleContent>
+				<SidebarMenuSub>{children}</SidebarMenuSub>
+			</CollapsibleContent>
+		</Collapsible>
+	);
+}

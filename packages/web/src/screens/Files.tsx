@@ -53,7 +53,6 @@ import {
 	resourceProjectId,
 } from "@/lib/resource-owner.tsx";
 import { useSession } from "@/lib/session.ts";
-import { useSidebarHiddenBesideChat } from "@/lib/sidebar-hidden.tsx";
 import { lazyNamed } from "@/routes/lazy-screen.tsx";
 import { CrumbSeparator, OwnerCrumb, OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
 import { Page } from "@/shell/Page.tsx";
@@ -199,16 +198,8 @@ interface FileDirectoryProps {
 }
 
 export function FileBreadcrumb({ owner }: { owner: ResourceOwner }) {
-	const sidebarHidden = useSidebarHiddenBesideChat();
 	return (
-		<nav
-			aria-label="Breadcrumb"
-			className={cn(
-				"hidden min-w-0 max-w-2/5 items-center gap-1.5 md:flex",
-				// Clear of the buttons that bring the sidebar back and open search, as other headers are.
-				sidebarHidden && "ml-20",
-			)}
-		>
+		<nav aria-label="Breadcrumb" className="hidden min-w-0 max-w-2/5 items-center gap-1.5 md:flex">
 			<OwnerPageCrumb owner={owner} page="files" pageLinkClassName="ms-1.5" />
 			<CrumbSeparator />
 		</nav>

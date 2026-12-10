@@ -1,4 +1,4 @@
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterAll, expect, it, vi } from "vitest";
 import { apiAnswers, mount, onWideScreen, personalAssistant } from "@/api.test-support.tsx";
 import { client } from "@/client.test-support.ts";
@@ -33,10 +33,20 @@ it("keeps a put-away sidebar out of view from the first appearance of home", asy
 		await import("@/screens/NewChatPage.tsx");
 	});
 	await screen.findByLabelText(`Message ${personalAssistant.name}`);
-	const room = document.querySelector('nav[aria-label="Sidebar"]')?.closest<HTMLElement>("[inert]");
-	expect(room?.style.width).toBe("0px");
-	expect(room?.style.transition).toBe("");
-	fireEvent.click(screen.getByRole("button", { name: "Show sidebar" }));
-	expect(room?.hasAttribute("inert")).toBe(false);
-	expect(room?.style.transition).toContain("width");
+	const room = screen.getByRole("navigation", { name: "Sidebar", hidden: true });
+	expect(room.hasAttribute("inert")).toBe(true);
+	expect(
+		document.querySelector('[data-slot="sidebar"][data-state]')?.getAttribute("data-state"),
+	).toBe("collapsed");
+	// The page's own bar's, after the phone's header, which the test's document draws though a tablet hides it.
+	const toggles = within(screen.getByRole("main")).getAllByRole("button", {
+		name: "Toggle Sidebar",
+	});
+	const toggle = toggles.at(-1);
+	if (!toggle) throw new Error("No button to bring the sidebar back");
+	fireEvent.click(toggle);
+	expect(room.hasAttribute("inert")).toBe(false);
+	expect(
+		document.querySelector('[data-slot="sidebar"][data-state]')?.getAttribute("data-state"),
+	).toBe("expanded");
 });

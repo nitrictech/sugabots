@@ -11,7 +11,12 @@ import { MutedMark, NotificationsContextMenu } from "@/screens/NotificationLevel
 import { TurnTakingAvatar } from "@/shell/Bot.tsx";
 import { lockLabel, OWNER_MARK_SIZE_PX, OwnerMark } from "@/shell/OwnerMark.tsx";
 import { type Attention, AttentionDot, ProblemMark } from "@/ui/attention-dot.tsx";
-import { sidebarRow, sidebarRowIcon } from "@/ui/sidebar-row.ts";
+import {
+	SidebarMenuButton,
+	SidebarMenuItem,
+	SidebarMenuSubButton,
+	SidebarMenuSubItem,
+} from "@/ui/sidebar.tsx";
 
 /** How a bot stands for the viewer, as the sidebar marks it: its default project's attention mark. */
 export type BotStanding = AttentionMark & { bot: Bot };
@@ -22,14 +27,17 @@ export type BotStanding = AttentionMark & { bot: Bot };
  * and beside that an alert while something is wrong that its settings or
  * automations set right. Right-clicked, it offers its notifications.
  * A private bot's face carries a lock at its corner, as a personal bot's
- * does unless it is a Personal Assistant.
+ * does unless it is a Personal Assistant. `sub` lists it under a kind of bot.
  */
 export function SidebarBot({
 	standing,
 	selected,
 	notificationSettings,
+	sub = false,
 }: {
 	standing: BotStanding;
+	/** Listed under one of the Bots group's kinds, rather than on its own. */
+	sub?: boolean;
 	/** Whether the bot's page is the one open. */
 	selected: boolean;
 	notificationSettings?: NotificationSettings;
@@ -41,43 +49,41 @@ export function SidebarBot({
 	const attention = hasNews(standing);
 	const lock = lockLabel({ bot });
 	const notificationPlace = { kind: "bot", id: bot.id } as const;
+	const Item = sub ? SidebarMenuSubItem : SidebarMenuItem;
+	const Button = sub ? SidebarMenuSubButton : SidebarMenuButton;
 	return (
-		<li className="flex flex-col">
+		<Item>
 			<NotificationsContextMenu settings={notificationSettings} place={notificationPlace}>
-				<Link
-					{...botLink(bot)}
-					aria-current={selected ? "page" : undefined}
-					onDoubleClick={hideSidebar}
-					onPointerEnter={() => face.current?.hop()}
-					className={cn(sidebarRow({ selected, phone: true }), attention && "text-foreground")}
+				<Button
+					isActive={selected}
+					render={
+						<Link
+							{...botLink(bot)}
+							aria-current={selected ? "page" : undefined}
+							onDoubleClick={hideSidebar}
+							onPointerEnter={() => face.current?.hop()}
+						/>
+					}
 				>
-					<span className={sidebarRowIcon}>
-						<OwnerMark ownerId={bot.id} lock={lock}>
-							<TurnTakingAvatar bot={bot} size={OWNER_MARK_SIZE_PX} faceRef={face} />
-						</OwnerMark>
-					</span>
-					<span className={cn("min-w-0 truncate", attention && "font-semibold")}>{bot.name}</span>
+					<OwnerMark ownerId={bot.id} lock={lock}>
+						<TurnTakingAvatar bot={bot} size={OWNER_MARK_SIZE_PX} faceRef={face} />
+					</OwnerMark>
+					<span className={cn(attention && "font-semibold")}>{bot.name}</span>
 					{lock && <span className="sr-only">{lock}</span>}
 					<MutedMark settings={notificationSettings} place={notificationPlace} />
 					{(attention || problem) && (
-						<span className={cn("ml-auto", END_SLOT, problem && attention && "w-auto gap-1.5")}>
+						<span className="ml-auto flex items-center gap-1.5">
 							{/* Read after its name, as a row reads what waits in it. */}
 							<span className="sr-only">, </span>
 							<RowAttention unreadMessages={unreadMessages} needsApproval={needsApproval} />
 							{problem && <ProblemMark label={problem} />}
 						</span>
 					)}
-				</Link>
+				</Button>
 			</NotificationsContextMenu>
-		</li>
+		</Item>
 	);
 }
-
-/**
- * The end of a sidebar row, as wide as the + beside a section's name, so a
- * row's dot lines up with the section's +.
- */
-export const END_SLOT = "grid w-6 shrink-0 place-items-center";
 
 /** What waits on the viewer in a bot or project. */
 type Waiting = Pick<AttentionMark, "unreadMessages" | "needsApproval">;

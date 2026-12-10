@@ -7,9 +7,9 @@ import { botLink, projectLink } from "@/lib/links.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { ownerLinkOptions, type ResourceOwner } from "@/lib/resource-owner.tsx";
 import { useSession } from "@/lib/session.ts";
-import { useSidebarHiddenBesideChat } from "@/lib/sidebar-hidden.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { BotCrumb, CrumbSeparator } from "@/shell/BotCrumb.tsx";
+import { SidebarToggle } from "@/shell/SidebarToggle.tsx";
 import { StageBack, type StageParent } from "@/shell/Stage.tsx";
 import { BACK_BUTTON, BackChevron, isPlainClick, useLeave } from "@/ui/back-button.tsx";
 import { Drawer } from "@/ui/drawer.tsx";
@@ -261,18 +261,17 @@ function HeaderBar({
 	badge: ReactNode;
 	children: ReactNode;
 }) {
-	// Clear of the buttons that bring the sidebar back and open search, in the corner over the chat.
-	const sidebarHidden = useSidebarHiddenBesideChat();
 	return (
 		<header
 			className={cn(
 				CHAT_HEADER_CONTAINER,
 				// Above the log, so its fade covers the messages under it.
 				"relative z-10 md:bg-background md:after:pointer-events-none md:after:absolute md:after:inset-x-0 md:after:top-full md:after:h-4 md:after:bg-linear-to-b md:after:from-background",
-				sidebarHidden ? "md:pl-24" : "md:pl-6",
+				"md:pl-4",
 				"flex h-14 shrink-0 items-center gap-3 pr-4 transition-all duration-300 ease-out max-md:h-auto max-md:bg-linear-to-b max-md:from-background max-md:from-80% max-md:to-transparent max-md:px-4 max-md:pt-safe-or-3 max-md:pb-2",
 			)}
 		>
+			<SidebarToggle />
 			{parent ? (
 				<StageBack parent={parent} />
 			) : (

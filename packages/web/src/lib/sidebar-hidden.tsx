@@ -1,73 +1,32 @@
-import { createContext, use, useCallback, useLayoutEffect, useState } from "react";
+import { createContext, use, useState } from "react";
 import { readStored, writeStored } from "@/lib/browser-storage.ts";
 
 const STORAGE_KEY = "sugabots-sidebar-hidden";
 
-/** Marks the sidebar while it is put away, even while it peeks, as it goes again soon after. */
-export const PUT_AWAY = "data-put-away";
-
-/**
- * Whether the viewer put the sidebar away. Only a chat or a page with a
- * title bar hides it, as only those have room for the button that brings it
- * back, so any other page, such as Settings, shows it again.
- */
-export interface SidebarHiding {
-	/** Put away by the viewer, whether or not a chat is open to hide it. */
-	hidden: boolean;
-	toggle: () => void;
-	/** Puts it away, as double-clicking a chat in it does. */
-	hide: () => void;
-	/** Whether a chat's or a page's header is on screen, so the button and the hiding apply. */
-	chatShowing: boolean;
-	/** Says a chat's header is on screen, for as long as it is; returns the way to say it is gone. */
-	showingChat: () => () => void;
+/** Whether the sidebar is open, and the way to change it, remembered on this device. */
+export function useStoredSidebarOpen(): [boolean, (open: boolean) => void] {
+	const [open, setOpen] = useState(() => readStored(STORAGE_KEY) !== "true");
+	return [
+		open,
+		(next: boolean) => {
+			setOpen(next);
+			writeStored(STORAGE_KEY, String(!next));
+		},
+	];
 }
 
-const SidebarHidingContext = createContext<SidebarHiding | undefined>(undefined);
+/** The shell's way to put the sidebar away; absent outside the shell, as in a page's story or test. */
+const HideSidebarContext = createContext<(() => void) | undefined>(undefined);
 
-export const SidebarHidingProvider = SidebarHidingContext.Provider;
+export const HideSidebarProvider = HideSidebarContext.Provider;
 
-/** The shell's record of whether the sidebar is put away, remembered on this device. */
-export function useSidebarHidingState(): SidebarHiding {
-	const [hidden, setHidden] = useState(storedHidden);
-	const [chatsShowing, setChatsShowing] = useState(0);
-	const showingChat = useCallback(() => {
-		setChatsShowing((count) => count + 1);
-		return () => setChatsShowing((count) => count - 1);
-	}, []);
-	const choose = (next: boolean) => {
-		setHidden(next);
-		writeStored(STORAGE_KEY, String(next));
-	};
-	return {
-		hidden,
-		toggle: () => choose(!hidden),
-		hide: () => choose(true),
-		chatShowing: chatsShowing > 0,
-		showingChat,
-	};
-}
-
-/**
- * For a chat's or a page's header, which makes way for the buttons while the
- * sidebar is hidden: whether it is. False outside the shell, as in a story.
- */
-export function useSidebarHiddenBesideChat(): boolean {
-	const hiding = use(SidebarHidingContext);
-	const showingChat = hiding?.showingChat;
-	useLayoutEffect(() => showingChat?.(), [showingChat]);
-	return hiding?.hidden ?? false;
-}
-
-/**
- * Puts the sidebar away, for a chat in it double-clicked: the first click
- * opens the chat, the second leaves it the room. Nothing outside the shell.
- */
+/** Puts the sidebar away, for a chat in it double-clicked: the first click opens the chat, the second leaves it the room. Nothing outside the shell. */
 export function useHideSidebar(): () => void {
-	const hiding = use(SidebarHidingContext);
-	return () => hiding?.hide();
+	const hide = use(HideSidebarContext);
+	return () => hide?.();
 }
 
-function storedHidden(): boolean {
-	return readStored(STORAGE_KEY) === "true";
+/** Whether the page is in the shell, beside its sidebar, rather than alone in a story or test. */
+export function useInShell(): boolean {
+	return use(HideSidebarContext) !== undefined;
 }
