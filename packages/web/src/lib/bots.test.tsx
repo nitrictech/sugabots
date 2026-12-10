@@ -40,6 +40,25 @@ describe("findBot", () => {
 	it("never finds someone else's Personal Assistant", () => {
 		expect(findBot([someoneElses, ...bots], "personal-assistant")).toBeUndefined();
 	});
+
+	it("finds the member's own personal bot by a handle others share, and another member's by its id", () => {
+		const own = {
+			...linear,
+			id: "0199a3a0-0000-7000-8000-0000000000d1",
+			handle: "diary",
+			visibility: "personal" as const,
+		};
+		const someoneElsesBot = {
+			...own,
+			id: "0199a3a0-0000-7000-8000-0000000000d2",
+			permissions: { ...own.permissions, talk: false },
+		};
+		const publicDiary = { ...linear, id: "0199a3a0-0000-7000-8000-0000000000d3", handle: "diary" };
+		const listed = [someoneElsesBot, publicDiary, own];
+
+		expect(findBot(listed, "diary")).toBe(own);
+		expect(findBot(listed, `~${someoneElsesBot.id}`)).toBe(someoneElsesBot);
+	});
 });
 
 describe("quick changes to bots", () => {
