@@ -17,7 +17,6 @@ Don't use these in new code. Replace each with the listed shadcn component. Lint
 | [fold-section.tsx](../fold-section.tsx) | Foldable sidebar section | [Collapsible](./collapsible.md) (Basic) in a [Sidebar](./sidebar.md) group |
 | [icon-button.tsx](../icon-button.tsx) | Icon action with hint | [Button](./button.md) (Icon) + [Tooltip](./tooltip.md) |
 | [icon-tile.tsx](../icon-tile.tsx) | Square icon holder | [Item](./item.md), Icon |
-| [labelled-rule.tsx](../labelled-rule.tsx) | Labeled divider | [Separator](./separator.md), List, or [Field](./field.md) separator with text |
 | [letter-tile.tsx](../letter-tile.tsx) | Initial tile | [Avatar](./avatar.md), Basic with fallback |
 | [member-avatar.tsx](../member-avatar.tsx) | Member photo or initials | [Avatar](./avatar.md), Basic with fallback |
 | [more-menu.tsx](../more-menu.tsx) | More actions menu | [Dropdown Menu](./dropdown-menu.md) (Basic) + [Button](./button.md) (Icon) |

@@ -8,7 +8,7 @@ import {
 } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { nextRunWords, useAutomations } from "@/lib/automations.ts";
 import { useAutomationControls } from "@/lib/chats.ts";
 import { useMarkedConnectors } from "@/lib/connectors.ts";
@@ -24,7 +24,7 @@ import {
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { Alert } from "@/ui/alert.tsx";
 import { Button, buttonVariants } from "@/ui/button.tsx";
-import { LabelledRule } from "@/ui/labelled-rule.tsx";
+import { FieldSeparator } from "@/ui/field.tsx";
 import { TitleTag } from "@/ui/title-tag.tsx";
 import { TypingDots } from "@/ui/typing-dots.tsx";
 import { MessageMarkdown } from "./MessageMarkdown.tsx";
@@ -123,7 +123,7 @@ export function RunDivider({
 }) {
 	const words = runDay(at);
 	return (
-		<LabelledRule className="pt-4 pb-1.5">
+		<FeedRule>
 			{chatId ? (
 				<OwnerLink
 					owner={owner}
@@ -135,7 +135,7 @@ export function RunDivider({
 			) : (
 				words
 			)}
-		</LabelledRule>
+		</FeedRule>
 	);
 }
 
@@ -154,7 +154,17 @@ export function NextRunDivider({
 	const full = useAutomations(automation.projectId).data?.find((one) => one.id === automation.id);
 	const words = automation.state === "paused" ? "Paused" : full && nextRunWords(full);
 	if (!words) return null;
-	return <LabelledRule className="pt-4 pb-1.5">{words}</LabelledRule>;
+	return <FeedRule>{words}</FeedRule>;
+}
+
+/** A line across the feed with `children` in its middle. */
+function FeedRule({ children }: { children: ReactNode }) {
+	// The separator's -my-2 draws it 8px into this padding at each end.
+	return (
+		<div className="px-5 pt-6 pb-3.5">
+			<FieldSeparator>{children}</FieldSeparator>
+		</div>
+	);
 }
 
 /**
