@@ -197,7 +197,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				await demoting.waitForWaiters(1);
 				await demoting.release();
 
-				expect(await deleting).toBe("ActionForbidden");
+				expect(await deleting).toBe("ResourceHidden");
 				expect(await stillThere(staff.project)).toEqual({ project: true, computer: true });
 			});
 

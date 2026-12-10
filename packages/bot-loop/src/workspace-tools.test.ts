@@ -321,23 +321,23 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				).toEqual({ _tag: "Continue" });
 
 				const [made] = await projectsNamed("Launch");
+				if (!made) throw new Error("The turn did not create the project");
 				expect(made).toMatchObject({ leadBotId: botId });
 				expect(
 					await onDatabase((db) =>
 						db
 							.select({ memberId: projectMember.memberId })
 							.from(projectMember)
-							.where(eq(projectMember.projectId, made?.id ?? "")),
+							.where(eq(projectMember.projectId, made.id)),
 					),
-				).toEqual([{ memberId: adminId }]);
+				).toEqual([]);
 				expect(loop.deliveredEvents()).toContainEqual(
 					expect.objectContaining({
 						type: "reach.changed",
-						about: { kind: "project", projectId: made?.id },
+						about: { kind: "project", projectId: made.id },
 					}),
 				);
-				expect(JSON.stringify(requests[1]?.continuationMessages)).toContain(made?.id);
-				if (!made) throw new Error("The turn did not create the project");
+				expect(JSON.stringify(requests[1]?.continuationMessages)).toContain(made.id);
 				await chatsAs(adminId).startProjectChat({
 					projectId: made.id,
 					retryKey: crypto.randomUUID(),

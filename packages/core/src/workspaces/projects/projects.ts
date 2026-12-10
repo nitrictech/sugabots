@@ -31,7 +31,7 @@ import { EventOutbox } from "../../database/events/outbox.ts";
 import type { Approved } from "../../proofs/approved.ts";
 import type { CanJoinProject } from "../../proofs/can-join-project.ts";
 import type { ProjectDeletionStarted } from "../../proofs/deletion-started.ts";
-import { type MemberPlace, memberActing } from "../../proofs/facts.ts";
+import { admittedProjectReach, type MemberPlace, memberActing } from "../../proofs/facts.ts";
 import type {
 	CanChangeProjectMembers,
 	CanChangeProjectSettings,
@@ -295,10 +295,13 @@ export const make = Effect.gen(function* () {
 				Effect.gen(function* () {
 					yield* Transaction;
 					const { reach } = canChange;
-					if (!(yield* store.addMember(reach.workspace, reach.project.value, member.value))) {
-						return yield* new NotInWorkspace();
-					}
-					yield* membersChanged(reach);
+					const outcome = yield* store.addMember(
+						reach.workspace,
+						reach.project.value,
+						member.value,
+					);
+					if (outcome === "not_in_workspace") return yield* new NotInWorkspace();
+					if (outcome === "added") yield* membersChanged(reach);
 				}),
 			),
 
@@ -321,14 +324,22 @@ export const make = Effect.gen(function* () {
 						member.actor.memberId,
 					);
 					if (!joined) return yield* new ResourceHidden({ resource: "project" });
-					yield* recordTurnProjectGrant(lock.principal.value, joined.id);
-					yield* outbox.publish([
-						reachChanged(canJoin.workspace, {
-							kind: "project",
-							projectId: canJoin.project.value,
-						}),
-					]);
-					return projectSeenAs(joined, { ...member, inProject: true });
+					const principal = lock.principal.value;
+					if (
+						principal._tag === "BotForAsker" &&
+						admittedProjectReach(principal, joined.project.id) !== "reaches"
+					) {
+						yield* recordTurnProjectGrant(principal, joined.project.id);
+					}
+					if (joined.added) {
+						yield* outbox.publish([
+							reachChanged(canJoin.workspace, {
+								kind: "project",
+								projectId: canJoin.project.value,
+							}),
+						]);
+					}
+					return projectSeenAs(joined.project, { ...member, inProject: true });
 				}),
 			),
 

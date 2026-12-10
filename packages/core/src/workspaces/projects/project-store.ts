@@ -8,6 +8,7 @@ export {
 export * as ProjectStore from "./project-store.ts";
 
 import {
+	ADMINISTERING_WORKSPACE_ROLES,
 	administersWorkspace,
 	leastUsedProjectColor,
 	type ProjectColor,
@@ -22,8 +23,9 @@ import {
 	ProjectSlugTaken,
 } from "@sugabots/contracts/errors/projects";
 import { DisplayName } from "@sugabots/errors";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, not, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
+import { reachesProjectFor } from "../../authorization/access.ts";
 import { query, queryCatching, serviceOperations, transaction } from "../../database/database.ts";
 import { isUniqueViolation } from "../../database/errors.ts";
 import type * as schema from "../../database/schema.ts";
@@ -80,19 +82,18 @@ export interface Interface {
 	readonly markDeleting: (workspaceId: string, projectId: string) => Effect.Effect<boolean>;
 	readonly remove: (workspaceId: string, projectId: string) => Effect.Effect<void>;
 	/**
-	 * Adds a member in the project's workspace, and says whether `memberId` is in
-	 * the project now: `false` when they aren't in its workspace. Adding
-	 * somebody already in it changes nothing.
+	 * Adds a member in the project's workspace and reports whether membership
+	 * was added, already held, or unavailable because `memberId` is outside it.
 	 */
 	readonly addMember: (
 		workspaceId: string,
 		projectId: string,
 		memberId: string,
-	) => Effect.Effect<boolean>;
+	) => Effect.Effect<"added" | "already_member" | "not_in_workspace">;
 	/**
 	 * Puts `memberId` in the public project members made, checking its visibility
 	 * under the project's lock, so the join can't follow a change making it
-	 * private. Returns the project as it then is, with `memberId` in it, or
+	 * private. Returns the project and whether it added `memberId`, or
 	 * undefined when it is private, a bot's default project or gone, or
 	 * `memberId` is not in its workspace. Somebody already in it stays in it.
 	 */
@@ -100,7 +101,7 @@ export interface Interface {
 		workspaceId: string,
 		projectId: string,
 		memberId: string,
-	) => Effect.Effect<schema.ProjectRow | undefined>;
+	) => Effect.Effect<{ project: schema.ProjectRow; added: boolean } | undefined>;
 	/** Refuses an administrator, who belongs to every project members made. */
 	readonly removeMember: (
 		workspaceId: string,
@@ -218,6 +219,7 @@ export const make = Effect.gen(function* () {
 					and not ${membership.leaving}
 				where ${project.id} = ${projectId}
 				and ${project.workspaceId} = ${workspaceId}
+				and ${not(inArray(membership.role, ADMINISTERING_WORKSPACE_ROLES))}
 				on conflict ("project_id", "member_id") do nothing
 				returning "id"
 			`,
@@ -225,38 +227,28 @@ export const make = Effect.gen(function* () {
 			),
 		).pipe(Effect.map((inserted) => inserted.length > 0));
 
-	/**
-	 * Adds a member in the project's workspace, as {@link insertMember} does,
-	 * and says whether `memberId` is in the project now: added, or already in it,
-	 * as when another request added them at the same time.
-	 */
-	const addedOrAlreadyMember = (workspaceId: string, projectId: string, memberId: string) =>
+	const addMember = (workspaceId: string, projectId: string, memberId: string) =>
 		Effect.gen(function* () {
-			if (yield* insertMember(workspaceId, projectId, memberId)) return true;
-			// `project_member`'s foreign key to `membership` means somebody
-			// already in the project is in its workspace.
+			if (yield* insertMember(workspaceId, projectId, memberId)) return "added" as const;
 			const [existing] = yield* query((db) =>
 				db
-					.select({ id: projectMember.id })
-					.from(projectMember)
+					.select({ id: project.id })
+					.from(project)
 					.where(
 						and(
-							eq(projectMember.workspaceId, workspaceId),
-							eq(projectMember.projectId, projectId),
-							eq(projectMember.memberId, memberId),
+							eq(project.workspaceId, workspaceId),
+							eq(project.id, projectId),
+							reachesProjectFor(project.id, memberId),
 						),
-					)
-					.limit(1),
+					),
 			);
-			return existing !== undefined;
+			return existing ? ("already_member" as const) : ("not_in_workspace" as const);
 		});
 
 	return Service.of({
 		create: (workspaceId, { creatorId, name, slug, color, description, visibility, leadBotId }) =>
 			operation(
 				"create",
-				// One unit, so a project is never briefly without its members: whoever
-				// made it, and every administrator.
 				transaction(
 					Effect.gen(function* () {
 						const taken = yield* query((db) =>
@@ -288,14 +280,7 @@ export const make = Effect.gen(function* () {
 						if (!row) {
 							return yield* new ProjectSlugTaken({ slug });
 						}
-						// The `project_administrators` trigger has already added every
-						// administrator, the creator too if they are one.
-						yield* query((db) =>
-							db
-								.insert(projectMember)
-								.values({ workspaceId, projectId: row.id, memberId: creatorId })
-								.onConflictDoNothing({ target: [projectMember.projectId, projectMember.memberId] }),
-						);
+						yield* insertMember(workspaceId, row.id, creatorId);
 						yield* addBot(workspaceId, row.id, leadBotId);
 						return row;
 					}),
@@ -374,7 +359,7 @@ export const make = Effect.gen(function* () {
 			),
 
 		addMember: (workspaceId, projectId, memberId) =>
-			operation("addMember", addedOrAlreadyMember(workspaceId, projectId, memberId)),
+			operation("addMember", addMember(workspaceId, projectId, memberId)),
 
 		join: (workspaceId, projectId, memberId) =>
 			operation(
@@ -385,27 +370,28 @@ export const make = Effect.gen(function* () {
 						// join for it.
 						const [found] = yield* query((db) =>
 							db
-								.select()
+								.select({ project, alreadyMember: reachesProjectFor(project.id, memberId) })
 								.from(project)
-								.where(and(eq(project.id, projectId), eq(project.workspaceId, workspaceId)))
+								.where(
+									and(
+										eq(project.id, projectId),
+										eq(project.workspaceId, workspaceId),
+										isNull(project.defaultOfBotId),
+									),
+								)
 								.limit(1)
 								.for("share"),
 						);
 						if (!found) return undefined;
-						const [already] = yield* query((db) =>
-							db
-								.select({ id: projectMember.id })
-								.from(projectMember)
-								.where(
-									and(eq(projectMember.projectId, projectId), eq(projectMember.memberId, memberId)),
-								)
-								.limit(1),
-						);
-						if (already) return found;
-						if (found.visibility !== "public" || found.defaultOfBotId !== null) return undefined;
-						return (yield* addedOrAlreadyMember(workspaceId, projectId, memberId))
-							? found
-							: undefined;
+						if (found.alreadyMember) return { project: found.project, added: false };
+						if (found.project.visibility !== "public") return undefined;
+						const outcome = yield* addMember(workspaceId, projectId, memberId);
+						return outcome === "not_in_workspace"
+							? undefined
+							: {
+									project: found.project,
+									added: outcome === "added",
+								};
 					}),
 				),
 			),
@@ -415,9 +401,6 @@ export const make = Effect.gen(function* () {
 				"removeMember",
 				transaction(
 					Effect.gen(function* () {
-						// Held until the transaction ends, so nobody is promoted between the
-						// role check and the delete. The project and role triggers take it too.
-						yield* query((db) => db.execute(sql`select lock_project_membership(${workspaceId})`));
 						const [held] = yield* query((db) =>
 							db
 								.select({ role: membership.role })

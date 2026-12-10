@@ -63,13 +63,13 @@ export function projectPermissionsShown(
 	place: MemberPlace,
 	project: ProjectFacts,
 ): ProjectPermissions {
-	const { decides } = asMember(place, project);
+	const { decides, reaches } = asMember(place, project);
 	return {
 		rename: decides(memberChangingSettings),
 		manageMembers: decides(memberChangingMembers),
 		manageBots: decides(memberChangingMembers),
 		leave: decides(memberLeaving),
-		join: !place.inProject && mayJoin(place, project),
+		join: !reaches && mayJoin(place, project),
 		delete: decides(memberDeleting),
 		resources: resourcePermissionsShown(place, project),
 	};

@@ -105,7 +105,7 @@ export async function seedBot(
 	fields: {
 		readonly createdById?: string | null;
 		readonly visibility?: "public" | "private" | "personal";
-		/** A private bot's members besides the owner and admins, whom the database adds. */
+		/** The members to store for a private bot. */
 		readonly members?: readonly string[];
 		readonly assistantOf?: string;
 		readonly systemBotKey?: "compact";
@@ -149,9 +149,8 @@ export async function seedBot(
 }
 
 /**
- * A project members made, led by `leadBotId`, with `members` in it besides the
- * owner and admins, whom the database puts in every one, and `bots` besides
- * its lead.
+ * A project members made, led by `leadBotId`, with explicit membership for
+ * `members` and `bots` besides its lead.
  */
 export async function seedProject(
 	workspaceId: string,

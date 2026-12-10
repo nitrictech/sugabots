@@ -8,6 +8,7 @@ import {
 	streamEvent,
 } from "@sugabots/contracts";
 import { askerColumns } from "@sugabots/core/authentication/turn-facts";
+import { membersReachingProject } from "@sugabots/core/authorization/access";
 import { BlobStore } from "@sugabots/core/blob-store/blob-store";
 import { ChatEventStream } from "@sugabots/core/chats/chat-event-stream";
 import { ChatEvents } from "@sugabots/core/chats/chat-events";
@@ -42,7 +43,6 @@ import {
 	type PlacedChatRow,
 	placedChat,
 	project,
-	projectMember,
 	readCursor,
 	type StoredMessagePart,
 	type TurnReason,
@@ -973,12 +973,15 @@ const reset = Effect.gen(function* () {
 					.where(and(eq(message.chatId, support.id), gt(message.createdAt, seeded)))
 					.returning({ id: message.id }),
 			);
-			const readers = yield* query((db) =>
-				db
-					.select({ memberId: projectMember.memberId })
-					.from(projectMember)
-					.where(eq(projectMember.projectId, support.projectId ?? "")),
-			);
+			const readers =
+				support.projectId === null
+					? []
+					: yield* query((db) =>
+							db.execute<{ memberId: string }>(
+								sql`select member_id as "memberId" from (${membersReachingProject(sql`${support.projectId}::uuid`)}) as readers`,
+								"objects",
+							),
+						);
 			const now = new Date();
 			if (readers.length > 0) {
 				yield* query((db) =>

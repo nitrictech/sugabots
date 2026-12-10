@@ -933,7 +933,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			expect(await startsRuns(legacy.members.ana)).toBe("hidden");
 		});
 
-		it("makes a shared pod a private project, and its bots private, with its members as theirs", async () => {
+		it("keeps explicit membership for shared pods' members and the owner's own private bot", async () => {
 			expect(
 				await upgraded.rows(`select visibility from project where id = $1`, [legacy.pods.family]),
 			).toEqual([{ visibility: "private" }]);
@@ -944,13 +944,22 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			}>(
 				`select bot.id as bot_id, bot.visibility,
 					array(select member_id::text from bot_member where bot_id = bot.id order by member_id) as members
-				 from bot where bot.id in ($1, $2) order by bot.id`,
-				[legacy.bots.planner, legacy.bots.budget],
+				 from bot where bot.id in ($1, $2, $3) order by bot.id`,
+				[legacy.bots.planner, legacy.bots.budget, legacy.bots.rake],
 			);
-			const podMembers = [legacy.members.sam, legacy.members.pat].sort();
+			const projectMembers = await upgraded.rows<{ member_id: string }>(
+				`select member_id from project_member where project_id = $1`,
+				[legacy.pods.family],
+			);
+			expect(projectMembers).toEqual([{ member_id: legacy.members.pat }]);
 			expect(botMembers).toEqual([
-				{ bot_id: legacy.bots.planner, visibility: "private", members: podMembers },
-				{ bot_id: legacy.bots.budget, visibility: "private", members: podMembers },
+				{
+					bot_id: legacy.bots.planner,
+					visibility: "private",
+					members: [legacy.members.pat],
+				},
+				{ bot_id: legacy.bots.budget, visibility: "private", members: [legacy.members.pat] },
+				{ bot_id: legacy.bots.rake, visibility: "private", members: [legacy.members.sam] },
 			]);
 		});
 

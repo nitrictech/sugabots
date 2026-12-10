@@ -2,16 +2,9 @@ import type { AcceptedRun } from "@sugabots/contracts";
 import { and, eq, isNull, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { DateTime, Effect } from "effect";
+import { membersReachingProject, reachesProjectFor } from "../../authorization/access.ts";
 import { type Executor, query, serviceOperations } from "../../database/database.ts";
-import {
-	automation,
-	automationTrigger,
-	bot,
-	botMember,
-	connector,
-	project,
-	projectMember,
-} from "../../database/schema.ts";
+import { automation, automationTrigger, bot, connector, project } from "../../database/schema.ts";
 import { makeAcceptTrigger } from "./acceptance.ts";
 import type { Automations } from "./automations.ts";
 
@@ -86,13 +79,8 @@ const canReachMigratedTriggerApp = and(
 			isNull(appProject.defaultOfBotId),
 			eq(automationBot.visibility, "private"),
 			sql`not exists (
-				select 1 from ${botMember}
-				where ${botMember.botId} = ${automationBot.id}
-					and not exists (
-						select 1 from ${projectMember}
-						where ${projectMember.projectId} = ${appProject.id}
-							and ${projectMember.memberId} = ${botMember.memberId}
-					)
+				select 1 from (${membersReachingProject(project.id)}) as run_audience
+				where not ${reachesProjectFor(appProject.id, sql`run_audience.member_id`)}
 			)`,
 		),
 	),

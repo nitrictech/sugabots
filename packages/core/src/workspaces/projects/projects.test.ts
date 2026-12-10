@@ -119,6 +119,14 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 			leadBotId: inWorkspace === workspaceId ? leadId : otherLeadId,
 			...input,
 		});
+	const setRole = (memberId: string, role: "admin" | "editor" | "viewer") =>
+		onDatabase((db) =>
+			db
+				.update(membership)
+				.set({ role })
+				.where(and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, memberId))),
+		);
+
 	const visibleTo = (memberId: string, inWorkspace = workspaceId) =>
 		projectsAs(memberId).list({ workspace: inWorkspace });
 	/** The ids of the projects `memberId` is listed, with whether they are in each. */
@@ -342,7 +350,7 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 		it("does not add somebody from another workspace", async () => {
 			const made = await create(adminId, { name: "Suga", slug: "suga" });
 
-			expect(await repository.addMember(workspaceId, made.id, outsiderId)).toBe(false);
+			expect(await repository.addMember(workspaceId, made.id, outsiderId)).toBe("not_in_workspace");
 		});
 
 		it("rejects a cross-workspace membership at the database boundary", async () => {
@@ -389,6 +397,23 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 			expect((await membersOf(made.id)).map(({ memberId }) => memberId).toSorted()).toEqual(
 				[adminId, viewerId].toSorted(),
 			);
+		});
+
+		it("does not store a project membership when the owner is added or joins", async () => {
+			const made = await create(editorId, { name: "Suga", slug: "suga" });
+
+			await projectsAs(editorId).addMember({ projectId: made.id, memberId: adminId });
+			await expect(projectsAs(adminId).join({ projectId: made.id })).resolves.toMatchObject({
+				isMember: true,
+				permissions: { join: false, leave: false },
+			});
+			const members = await onDatabase((db) =>
+				db
+					.select({ memberId: projectMember.memberId })
+					.from(projectMember)
+					.where(eq(projectMember.projectId, made.id)),
+			);
+			expect(members).toEqual([{ memberId: editorId }]);
 		});
 
 		it("does not let anybody join a private project, and hides it from them", async () => {
@@ -650,24 +675,20 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 			);
 		});
 
-		it("keeps a demoted administrator in their projects, with an editor's permissions there", async () => {
-			const made = await create(adminId, { name: "Sales", slug: "sales" });
+		it("keeps explicit project membership and editor permissions after demotion", async () => {
+			const made = await create(editorId, { name: "Sales", slug: "sales", visibility: "private" });
+			await setRole(editorId, "admin");
+			await setRole(editorId, "editor");
 
-			await onDatabase((db) =>
-				db
-					.update(membership)
-					.set({ role: "editor" })
-					.where(and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, adminId))),
-			);
-
-			await expect(projectsAs(adminId).members({ projectId: made.id })).resolves.toEqual([
-				expect.objectContaining({ memberId: adminId }),
+			await expect(projectsAs(editorId).members({ projectId: made.id })).resolves.toEqual([
+				expect.objectContaining({ memberId: adminId, removable: false }),
+				expect.objectContaining({ memberId: editorId, removable: true }),
 			]);
-			await expect(projectsAs(adminId).remove({ projectId: made.id })).rejects.toThrow(
+			await expect(projectsAs(editorId).remove({ projectId: made.id })).rejects.toThrow(
 				ActionForbidden,
 			);
-			expect(await repository.removeMember(workspaceId, made.id, adminId)).toBe("removed");
-			await expect(projectsAs(adminId).members({ projectId: made.id })).rejects.toThrow(
+			expect(await repository.removeMember(workspaceId, made.id, editorId)).toBe("removed");
+			await expect(projectsAs(editorId).members({ projectId: made.id })).rejects.toThrow(
 				ResourceHidden,
 			);
 		});
@@ -934,6 +955,19 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 			).rejects.toBeInstanceOf(NotBotMember);
 		});
 
+		it("does not store a bot membership when the owner is added", async () => {
+			const diary = await aBot(editorId, "Diary", "private");
+
+			await botsAs(editorId).addMember({ botId: diary.id, memberId: adminId });
+			const members = await onDatabase((db) =>
+				db
+					.select({ memberId: botMember.memberId })
+					.from(botMember)
+					.where(eq(botMember.botId, diary.id)),
+			);
+			expect(members).toEqual([{ memberId: editorId }]);
+		});
+
 		it("keeps its creator among its members, who can't be taken out", async () => {
 			const diary = await aBot(editorId, "Diary", "private");
 
@@ -958,21 +992,18 @@ describe.skipIf(!process.env.DATABASE_URL)("projects, against Postgres", () => {
 			).rejects.toThrow(ResourceHidden);
 		});
 
-		it("puts a promoted member in every private bot, and keeps them there once demoted, until taken out", async () => {
+		it("keeps an invited private bot member after demotion and lets them be removed", async () => {
 			const diary = await aBot(editorId, "Diary", "private");
-			const setRole = (role: "admin" | "viewer") =>
-				onDatabase((db) =>
-					db
-						.update(membership)
-						.set({ role })
-						.where(and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, viewerId))),
-				);
+			await botsAs(editorId).addMember({ botId: diary.id, memberId: viewerId });
 
-			await setRole("admin");
-			expect(await botMemberIds(editorId, diary.id)).toContain(viewerId);
-			await setRole("viewer");
-			const listed = await botsAs(editorId).members({ botId: diary.id });
-			expect(listed.find(({ memberId }) => memberId === viewerId)?.removable).toBe(true);
+			const membershipInDiary = async () =>
+				(await botsAs(editorId).members({ botId: diary.id })).find(
+					({ memberId }) => memberId === viewerId,
+				);
+			await setRole(viewerId, "admin");
+			expect(await membershipInDiary()).toMatchObject({ removable: false });
+			await setRole(viewerId, "viewer");
+			expect(await membershipInDiary()).toMatchObject({ removable: true });
 			expect(await botsListedTo(viewerId)).toContain(diary.id);
 
 			await botsAs(editorId).removeMember({ botId: diary.id, memberId: viewerId });

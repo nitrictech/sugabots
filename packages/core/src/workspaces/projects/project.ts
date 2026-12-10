@@ -15,7 +15,7 @@ import {
 } from "@sugabots/contracts/errors/projects";
 import { Effect, Schema } from "effect";
 import type * as schema from "../../database/schema.ts";
-import type { MemberPlace, ProjectFacts } from "../../proofs/facts.ts";
+import { type MemberPlace, memberReaches, type ProjectFacts } from "../../proofs/facts.ts";
 import { projectPermissionsShown } from "../../proofs/shown-permissions.ts";
 
 export function checkProjectBotVisibility(
@@ -55,7 +55,8 @@ function toProject(
  * permissions and all.
  */
 export function projectSeenAs(row: schema.ProjectRow, place: MemberPlace): Project {
-	return toProject(row, place.inProject, projectPermissionsShown(place, projectFactsOf(row)));
+	const facts = projectFactsOf(row);
+	return toProject(row, memberReaches(place, facts), projectPermissionsShown(place, facts));
 }
 
 /** The facts of `row`, a project members made, as the provers decide from them. */

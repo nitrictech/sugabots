@@ -7,10 +7,10 @@ import {
 } from "@sugabots/contracts";
 import { and, asc, eq, inArray, isNotNull, isNull, not, sql } from "drizzle-orm";
 import { Effect } from "effect";
-import { isBotMember, reachesBotFor } from "../../authorization/access.ts";
+import { hasBotMemberRow, reachesBotFor } from "../../authorization/access.ts";
 import { type Actor, managesEveryBot } from "../../authorization/permissions.ts";
 import { query } from "../../database/database.ts";
-import { bot, botMember, member, membership, projectBot } from "../../database/schema.ts";
+import { bot, member, membership, projectBot } from "../../database/schema.ts";
 import { creatorOf, defaultProjectIdOf, memberFacingBotRow, pinnedBy, toBot } from "./bot.ts";
 import { SYSTEM_BOTS } from "./system-bots.ts";
 
@@ -65,27 +65,25 @@ export const botMembers = (botId: string) =>
 				email: member.email,
 				image: member.image,
 				removable: sql<boolean>`${not(inArray(membership.role, [...ADMINISTERING_WORKSPACE_ROLES]))}
-					and ${bot.createdById} is distinct from ${botMember.memberId}`,
+					and ${bot.createdById} is distinct from ${member.id}`,
 			})
-			.from(botMember)
-			.innerJoin(bot, eq(bot.id, botMember.botId))
-			.innerJoin(member, eq(member.id, botMember.memberId))
-			.innerJoin(
-				membership,
+			.from(bot)
+			.innerJoin(membership, eq(membership.workspaceId, bot.workspaceId))
+			.innerJoin(member, eq(member.id, membership.memberId))
+			.where(
 				and(
-					eq(membership.workspaceId, botMember.workspaceId),
-					eq(membership.memberId, botMember.memberId),
-					eq(membership.leaving, false),
+					eq(bot.id, botId),
+					eq(bot.visibility, "private"),
+					reachesBotFor(bot.id, membership.memberId),
 				),
 			)
-			.where(eq(botMember.botId, botId))
 			.orderBy(asc(member.name)),
 	).pipe(Effect.map((rows): BotMember[] => rows));
 
 /** What a bot is shown with: its row, whether `actor` pinned it, whether they belong to it, its default project and who added it. */
 const shownColumns = (actor: Actor) => ({
 	bot,
-	hasMember: sql<boolean>`case when ${bot.visibility} = 'private' then ${isBotMember(bot.id, actor.memberId)} else false end`,
+	hasMember: sql<boolean>`case when ${bot.visibility} = 'private' then ${hasBotMemberRow(bot.id, actor.memberId)} else false end`,
 	pinned: pinnedBy(bot.id, actor.memberId),
 	defaultProjectId: defaultProjectIdOf(bot.id),
 	createdBy: creatorOf(bot),

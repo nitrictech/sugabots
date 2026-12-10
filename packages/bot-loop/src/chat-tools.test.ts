@@ -106,6 +106,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's chat tools, against Postgre
 		const sibling = await seedProjectChat(workspaceId, current.chat.projectId, adminId);
 		const outsideProject = await seedProject(workspaceId, {
 			leadBotId: botId,
+			members: [adminId],
 			visibility: "public",
 		});
 		const outside = await seedProjectChat(workspaceId, outsideProject, adminId);

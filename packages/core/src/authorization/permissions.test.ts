@@ -220,15 +220,18 @@ describe("workspace actions", () => {
 
 describe("project actions", () => {
 	describe.each(["owner", "admin"] as const)("as %s", (role) => {
-		it.each(PROJECT_PERMISSIONS)("in the project may %s unless it is leaving", (permission) => {
-			expect(mayInProject(actor(role), permission, { isMember: true, defaultOf: null })).toBe(
-				permission !== "project.leave",
-			);
-		});
+		it.each(PROJECT_PERMISSIONS)(
+			"with a membership row may %s unless it is leaving",
+			(permission) => {
+				expect(mayInProject(actor(role), permission, { isMember: true, defaultOf: null })).toBe(
+					permission !== "project.leave",
+				);
+			},
+		);
 
-		it.each(PROJECT_PERMISSIONS)("outside the project may not %s", (permission) => {
+		it.each(PROJECT_PERMISSIONS)("by role may %s unless it is leaving", (permission) => {
 			expect(mayInProject(actor(role), permission, { isMember: false, defaultOf: null })).toBe(
-				false,
+				permission !== "project.leave",
 			);
 		});
 	});
@@ -335,8 +338,12 @@ describe("reaching a bot", () => {
 		expect(reachesBot(actor("owner"), personalBotBy(BOB))).toBe(false);
 	});
 
-	it.each(["owner", "admin", "editor", "viewer"] as const)(
-		"lets a %s reach a private bot only as one of its members",
+	it.each(["owner", "admin"] as const)("lets the %s reach a private bot by role", (role) => {
+		expect(reachesBot(actor(role), privateBotBy(BOB, [BOB]))).toBe(true);
+	});
+
+	it.each(["editor", "viewer"] as const)(
+		"lets a %s reach a private bot only with explicit membership",
 		(role) => {
 			expect(reachesBot(actor(role), privateBotBy(BOB, [BOB, ALICE]))).toBe(true);
 			expect(reachesBot(actor(role), privateBotBy(BOB, [BOB]))).toBe(false);
@@ -435,11 +442,9 @@ describe("bot actions", () => {
 		}
 	});
 
-	it("lets an admin who isn't one of a private bot's members manage it without using it", () => {
+	it("lets an admin use and manage a private bot by role", () => {
 		for (const permission of BOT_PERMISSIONS) {
-			expect(mayOnBot(actor("admin"), permission, privateBotBy(BOB, [BOB]))).toBe(
-				MANAGING_A_BOT.includes(permission),
-			);
+			expect(mayOnBot(actor("admin"), permission, privateBotBy(BOB, [BOB]))).toBe(true);
 		}
 	});
 

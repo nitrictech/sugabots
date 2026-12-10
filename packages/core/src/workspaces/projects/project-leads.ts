@@ -2,8 +2,9 @@ import { LeadsProjects } from "@sugabots/contracts/errors/projects";
 import { DisplayName } from "@sugabots/errors";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { Effect } from "effect";
+import { reachesProjectFor } from "../../authorization/access.ts";
 import { query } from "../../database/database.ts";
-import { bot, project, projectMember } from "../../database/schema.ts";
+import { bot, project } from "../../database/schema.ts";
 
 export { LeadsProjects } from "@sugabots/contracts/errors/projects";
 
@@ -30,11 +31,7 @@ export const refuseWhileLeading = Effect.fn("ProjectLeads.refuseWhileLeading")(f
 			.select({
 				name: project.name,
 				botName: bot.name,
-				seen: sql<boolean>`(${project.visibility} = 'public' or exists (
-					select 1 from ${projectMember}
-					where ${projectMember.projectId} = ${project.id}
-						and ${projectMember.memberId} = ${among.viewerId}
-				))`,
+				seen: sql<boolean>`(${project.visibility} = 'public' or ${reachesProjectFor(project.id, among.viewerId)})`,
 			})
 			.from(project)
 			.innerJoin(bot, eq(bot.id, project.leadBotId))

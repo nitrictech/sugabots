@@ -1,4 +1,9 @@
-import { type BotVisibility, WORKSPACE_ROLES, type WorkspaceRole } from "@sugabots/contracts";
+import {
+	administersWorkspace,
+	type BotVisibility,
+	WORKSPACE_ROLES,
+	type WorkspaceRole,
+} from "@sugabots/contracts";
 
 /**
  * What a member may do, as named actions rather than role comparisons.
@@ -179,14 +184,8 @@ const WORKSPACE_GRANTS: Record<WorkspaceRole, ReadonlySet<WorkspacePermission>> 
 };
 
 /**
- * The project permissions each role holds in the projects members made that it
- * is a member of.
- *
- * Nobody reaches a project members made without a `project_member` row.
- * Administrators are no exception: database triggers make them members of
- * every project members made, as `projectMember` in
- * `packages/core/src/workspaces/sql.ts` describes. A bot's default project
- * has no members; what may be done there is `DEFAULT_PROJECT_GRANTS`.
+ * ADMINISTRATOR_PROJECT_GRANTS applies to every project members made.
+ * A bot's default project follows its bot's permissions.
  */
 const ADMINISTRATOR_PROJECT_GRANTS = new Set<ProjectPermission>([
 	"project.read",
@@ -309,17 +308,13 @@ const BOT_MANAGER_GRANTS = new Set<BotPermission>([
 	"computer.manage",
 ]);
 
-function isAdministrator(role: WorkspaceRole | undefined): boolean {
-	return role === "owner" || role === "admin";
-}
-
 /**
  * Whether the caller manages every bot in the workspace, those somebody else
  * made and keeps personal included: what lists every such bot for them to
  * manage.
  */
 export function managesEveryBot(actor: Actor): boolean {
-	return isAdministrator(actor.workspaceRole);
+	return administersWorkspace(actor.workspaceRole);
 }
 
 /** Whether the caller may take a workspace-addressed action. */
@@ -353,7 +348,10 @@ export function mayInProject(
 			mayOnBot(actor, onBot, project.defaultOf)
 		);
 	}
-	return project.isMember && PROJECT_GRANTS[actor.workspaceRole].has(permission);
+	return (
+		(administersWorkspace(actor.workspaceRole) || project.isMember) &&
+		PROJECT_GRANTS[actor.workspaceRole].has(permission)
+	);
 }
 
 /**
@@ -380,9 +378,12 @@ export function reachesBot(actor: Actor, bot: BotFacts): boolean {
 		case "public":
 			return true;
 		case "private":
-			return "privateMemberId" in bot
-				? bot.privateMemberId === actor.memberId
-				: bot.memberIds.includes(actor.memberId);
+			return (
+				administersWorkspace(actor.workspaceRole) ||
+				("privateMemberId" in bot
+					? bot.privateMemberId === actor.memberId
+					: bot.memberIds.includes(actor.memberId))
+			);
 		case "personal":
 			return personalBotCreator(bot) === actor.memberId;
 	}

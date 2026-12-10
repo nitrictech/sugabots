@@ -28,6 +28,7 @@ import {
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { and, asc, eq, isNotNull, isNull, like, type SQL, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
+import { reachesBotFor } from "../../authorization/access.ts";
 import {
 	type QueryFailure,
 	query,
@@ -52,8 +53,8 @@ import { SYSTEM_BOTS } from "./system-bots.ts";
  * it goes with it.
  *
  * A private bot's creator is one of its members from when it is made private,
- * while they are in the workspace; the owner and admins are added by the
- * `bot_administrators` trigger. Its members go when it is made public. Whether
+ * while they are in the workspace. The owner and admins belong by role.
+ * Its membership rows go when it is made public. Whether
  * somebody may ask for any of this is not decided here.
  */
 export interface Interface {
@@ -79,15 +80,14 @@ export interface Interface {
 		BotNameTaken | BotHandleReserved | BotGone | SystemBotImmutable | PersonalVisibilityFixed
 	>;
 	/**
-	 * Adds a member in the bot's workspace to the private bot, and says whether
-	 * `memberId` is one of its members now: `false` when they aren't in its
-	 * workspace, or the bot isn't private. Adding one already in it changes nothing.
+	 * Adds `memberId` to the private bot and reports whether membership was
+	 * added, already held, or unavailable because `memberId` is outside it.
 	 */
 	readonly addMember: (
 		workspaceId: string,
 		botId: string,
 		memberId: string,
-	) => Effect.Effect<boolean>;
+	) => Effect.Effect<"added" | "already_member" | "not_in_workspace">;
 	/** Refuses an administrator, who belongs to every private bot, and the bot's creator. */
 	readonly removeMember: (
 		workspaceId: string,
@@ -285,23 +285,23 @@ export const make = Effect.gen(function* () {
 			operation(
 				"addMember",
 				Effect.gen(function* () {
-					if (yield* insertBotMember(workspaceId, botId, memberId)) return true;
-					// `bot_member`'s foreign key to `membership` means somebody already
-					// one of its members is in its workspace.
 					const [existing] = yield* query((db) =>
 						db
-							.select({ id: botMember.id })
-							.from(botMember)
+							.select({ id: bot.id })
+							.from(bot)
 							.where(
 								and(
-									eq(botMember.workspaceId, workspaceId),
-									eq(botMember.botId, botId),
-									eq(botMember.memberId, memberId),
+									eq(bot.workspaceId, workspaceId),
+									eq(bot.id, botId),
+									eq(bot.visibility, "private"),
+									reachesBotFor(bot.id, memberId),
 								),
-							)
-							.limit(1),
+							),
 					);
-					return existing !== undefined;
+					if (existing) return "already_member";
+					return (yield* insertBotMember(workspaceId, botId, memberId))
+						? "added"
+						: "not_in_workspace";
 				}),
 			),
 
@@ -310,9 +310,6 @@ export const make = Effect.gen(function* () {
 				"removeMember",
 				transaction(
 					Effect.gen(function* () {
-						// Held until the transaction ends, so nobody is promoted between the
-						// role check and the delete. The bot and role triggers take it too.
-						yield* query((db) => db.execute(sql`select lock_bot_membership(${workspaceId})`));
 						const [held] = yield* query((db) =>
 							db
 								.select({ role: membership.role })

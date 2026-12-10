@@ -32,7 +32,12 @@ import {
 	hasMemberBounds,
 	type TurnFacts,
 } from "../authentication/turn-facts.ts";
-import { botMemberIds, isBotMember, reachesProjectFor } from "../authorization/access.ts";
+import {
+	botMemberRowIds,
+	hasBotMemberRow,
+	hasProjectMemberRow,
+	reachesProjectFor,
+} from "../authorization/access.ts";
 import {
 	type Actor,
 	type BotFacts,
@@ -44,15 +49,7 @@ import {
 	reachesBot,
 } from "../authorization/permissions.ts";
 import type { Executor } from "../database/database.ts";
-import {
-	bot,
-	membership,
-	project,
-	projectBot,
-	projectMember,
-	turn,
-	workspace,
-} from "../database/schema.ts";
+import { bot, membership, project, projectBot, turn, workspace } from "../database/schema.ts";
 import { outerColumn } from "../database/sql.ts";
 import { isUuid } from "../ids/ids.ts";
 import type {
@@ -73,7 +70,7 @@ export interface ProjectFacts {
 	readonly defaultOf: (BotFacts & { readonly id: string }) | null;
 }
 
-/** A member's role in a project's workspace, if they are in it, and whether they are in the project. */
+/** A member's role in a project's workspace, if they are in it, and whether they have a project membership row. */
 export interface MemberPlace {
 	readonly actor: Actor;
 	readonly inProject: boolean;
@@ -163,9 +160,13 @@ const reachFactsWhere = (
 				defaultOfVisibility: defaultOfBot.visibility,
 				defaultOfCreatedBy: defaultOfBot.createdById,
 				defaultOfAssistantOf: defaultOfBot.assistantOf,
-				defaultOfHasMember: memberId ? isBotMember(defaultOfBot.id, memberId) : sql<boolean>`false`,
+				defaultOfHasMember: memberId
+					? hasBotMemberRow(defaultOfBot.id, memberId)
+					: sql<boolean>`false`,
 				role: membership.role,
-				projectMemberId: projectMember.id,
+				hasProjectMemberRow: memberId
+					? hasProjectMemberRow(project.id, memberId)
+					: sql<boolean>`false`,
 				botWorkspace: actingBot.workspaceId,
 				botVisibility: actingBot.visibility,
 				botCreatedBy: actingBot.createdById,
@@ -188,13 +189,6 @@ const reachFactsWhere = (
 					eq(membership.workspaceId, project.workspaceId),
 					eq(membership.leaving, false),
 					eq(membership.memberId, sql`${memberId}::uuid`),
-				),
-			)
-			.leftJoin(
-				projectMember,
-				and(
-					eq(projectMember.projectId, project.id),
-					eq(projectMember.memberId, sql`${memberId}::uuid`),
 				),
 			)
 			.leftJoin(actingBot, eq(actingBot.id, sql`${botId}::uuid`))
@@ -223,7 +217,7 @@ const reachFactsWhere = (
 				member: memberId
 					? {
 							actor: { memberId, workspaceRole: row.role ?? undefined },
-							inProject: row.projectMemberId !== null,
+							inProject: row.hasProjectMemberRow,
 						}
 					: undefined,
 				bot:
@@ -291,8 +285,8 @@ export const findBotRecord = (
 				visibility: bot.visibility,
 				createdById: bot.createdById,
 				assistantOf: bot.assistantOf,
-				memberIds: who ? sql<string[]>`'[]'::json` : botMemberIds(bot.id),
-				hasMember: memberId ? isBotMember(bot.id, memberId) : sql<boolean>`false`,
+				memberIds: who ? sql<string[]>`'[]'::json` : botMemberRowIds(bot.id),
+				hasMember: memberId ? hasBotMemberRow(bot.id, memberId) : sql<boolean>`false`,
 				systemBotKey: bot.systemBotKey,
 				defaultProject: project.id,
 				deleting: project.deleting,

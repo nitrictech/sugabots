@@ -274,10 +274,10 @@ export const make = Effect.gen(function* () {
 				Effect.gen(function* () {
 					yield* Transaction;
 					const { workspace, bot } = canChange.reach;
-					if (!(yield* store.addMember(workspace, bot.value, member.value))) {
-						return yield* new NotInWorkspace();
-					}
-					yield* outbox.publish([reachChanged(workspace, { kind: "bot", botId: bot.value })]);
+					const outcome = yield* store.addMember(workspace, bot.value, member.value);
+					if (outcome === "not_in_workspace") return yield* new NotInWorkspace();
+					if (outcome === "added")
+						yield* outbox.publish([reachChanged(workspace, { kind: "bot", botId: bot.value })]);
 				}),
 			),
 

@@ -6,6 +6,7 @@ import {
 	actorOf,
 	decideReach,
 	type MemberPlace,
+	memberReaches,
 	type ProjectFacts,
 	type ReachFacts,
 	reachFacts,
@@ -46,9 +47,11 @@ function joiner(principal: Principal, facts: ReachFacts): MemberPlace | undefine
 	)
 		return undefined;
 	if (!principal.admission) return facts.member;
+	const admitted = principal.admission.projects[facts.project.id];
+	if (!admitted?.memberReaches && facts.project.visibility === "private") return undefined;
 	return {
 		actor: actorOf(principal.asker, principal.admission.role ?? undefined),
-		inProject: principal.admission.projects[facts.project.id]?.inProject ?? false,
+		inProject: admitted?.inProject ?? false,
 	};
 }
 
@@ -56,7 +59,7 @@ function joiner(principal: Principal, facts: ReachFacts): MemberPlace | undefine
 export function mayJoin(member: MemberPlace, facts: ProjectFacts): boolean {
 	if (member.actor.workspaceRole === undefined) return false;
 	if (facts.defaultOf !== null) return false;
-	return member.inProject || facts.visibility === "public";
+	return facts.visibility === "public" || memberReaches(member, facts);
 }
 
 export const checkProjectJoin = (principal: Principal, projectId: string, workspaceId?: string) =>

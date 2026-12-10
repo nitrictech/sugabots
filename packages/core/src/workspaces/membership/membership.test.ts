@@ -59,6 +59,7 @@ import type { Egress } from "../../providers/network/egress.ts";
 import { Secrets } from "../../secrets/secrets.ts";
 import { ServerSettings } from "../../server-settings/server-settings.ts";
 import { unimplemented } from "../../testing.ts";
+import { membersReachingProjectNamed } from "../projects/project-reads.ts";
 import { seedProject } from "../projects/seed.test-support.ts";
 
 const WEB_APP_URL = "http://localhost:5173";
@@ -639,12 +640,9 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 		);
 		if (!shared) throw new Error("The project was not created");
 		const inShared = () =>
-			onDatabase((db) =>
-				db
-					.select({ memberId: projectMember.memberId })
-					.from(projectMember)
-					.where(eq(projectMember.projectId, shared.id)),
-			).then((rows) => rows.map((row) => row.memberId).toSorted());
+			runOnPostgres(membersReachingProjectNamed(shared.id)).then((members) =>
+				members.map(({ id }) => id).toSorted(),
+			);
 
 		const bobMembership = await join(workspace.id, ada.id, bob);
 		await join(workspace.id, ada.id, kim, "admin");
@@ -764,12 +762,9 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 		expect(await membershipOf(workspace.id, bob.id)).toMatchObject({ role: "owner" });
 		expect(await membershipOf(workspace.id, ada.id)).toMatchObject({ role: "admin" });
 		expect(
-			await onDatabase((db) =>
-				db
-					.select({ memberId: projectMember.memberId })
-					.from(projectMember)
-					.where(eq(projectMember.projectId, shared.id)),
-			).then((rows) => rows.map((row) => row.memberId).toSorted()),
+			await runOnPostgres(membersReachingProjectNamed(shared.id)).then((members) =>
+				members.map(({ id }) => id).toSorted(),
+			),
 		).toEqual([ada.id, bob.id].toSorted());
 		// Ada holds nothing of the owner's now, and Bob can leave nothing behind.
 		const adaMembership = await membershipOf(workspace.id, ada.id);

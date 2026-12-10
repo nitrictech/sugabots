@@ -269,26 +269,9 @@ export const project = pgTable(
 );
 
 /**
- * Who is in a project.
- *
- * These rows are the whole answer to who is in a project members made. A public
- * project is listed to everybody in the workspace, but its chats are
- * reached only with a row: joining writes one. Every workspace admin has one in
- * every such project, and demoting them leaves their rows as they are. A bot's
- * default project has none: it is reached through its bot.
- *
- * There is no role here. What somebody may configure is their workspace role,
- * which lives on `membership`. Adding a column here later is cheaper
- * than pretending to a distinction the product does not yet make.
- *
- * The administrators' rows are written by triggers, which Drizzle has no way
- * to declare, so they live in migrations and are named here because this is
- * where somebody checking what writes these rows looks:
- * `project_administrators` adds every owner and admin to a new project members
- * made, and `administrator_projects` adds a new owner or admin to every project
- * members made. Both take
- * `lock_project_membership(workspace_id)`, as must anything that removes a row
- * on the strength of somebody's role, so a promotion cannot slip between them.
+ * projectMember stores explicit membership in projects members made. The
+ * workspace's owner and admins belong to every such project by role. A bot's
+ * default project is reached through its bot.
  */
 export const projectMember = pgTable(
 	"project_member",
@@ -365,7 +348,7 @@ export const bot = pgTable(
 		handle: text("handle").notNull(),
 		systemBotKey: text("system_bot_key").$type<SystemBotKey>(),
 		// Whether everyone in the workspace sees the bot, only its members
-		// (`bot_member`), or only its creator.
+		// by role or by a `bot_member` row, or only its creator.
 		visibility: text("visibility")
 			.$type<"public" | "private" | "personal">()
 			.notNull()
@@ -433,17 +416,9 @@ export const bot = pgTable(
 );
 
 /**
- * Who is in a private bot: the members who see it, talk to it, and read its
- * chats and files. A public bot and a personal bot have none: everyone in the
- * workspace reaches a public one, and only its creator a personal one.
- *
- * Its creator is added as it is made private, by `BotStore`. The owner and
- * admins are added by triggers, as they are to every project members made
- * (see `projectMember`): `bot_administrators` adds every owner and admin to a
- * bot as it becomes private, and `administrator_private_bots` adds a new
- * owner or admin to every private bot. Both take
- * `lock_bot_membership(workspace_id)`, as must anything that removes a row on
- * the strength of somebody's role. Demoting an admin leaves their rows.
+ * botMember stores explicit membership in private bots. The creator is added
+ * when the bot is made private. The workspace's owner and admins also belong
+ * by role. Public and personal bots have no membership rows.
  */
 export const botMember = pgTable(
 	"bot_member",

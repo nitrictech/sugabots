@@ -1,3 +1,4 @@
+import { ADMINISTERING_WORKSPACE_ROLES } from "@sugabots/contracts";
 import { inArray, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { bot, botMember, membership, project, projectMember } from "../database/schema.ts";
 import { outerColumn } from "../database/sql.ts";
@@ -7,7 +8,7 @@ import { rolesGrantedInProject } from "./permissions.ts";
  * SQL for "`memberId` reaches the project `projectId` names", `memberId` being an
  * id or the column holding one: what `mayInProject(actor, "project.read", …)`
  * decides for one project, written again as a `where` clause. In a project
- * members made, a project member whose role reads projects; in a bot's default project,
+ * members made, owners, admins and members whose role reads projects; in a bot's default project,
  * whoever reaches the bot. The roles come from `rolesGrantedInProject`, but the
  * shape of the rule is repeated here, so a change to `mayInProject`'s shape
  * must be made here too.
@@ -32,11 +33,9 @@ export function reachesProjectFor(
 		where reach_project.id = ${outerColumn(projectId)}
 			and not reach_project.deleting
 			and case when reach_project.default_of_bot_id is null
-				then ${inArray(sql`reach_membership.role`, ROLES_READING_PROJECTS)} and exists (
-					select 1
-					from ${projectMember} as reach_project_member
-					where reach_project_member.project_id = reach_project.id
-						and reach_project_member.member_id = ${outerColumn(memberId)}
+				then ${inArray(sql`reach_membership.role`, ROLES_READING_PROJECTS)} and (
+					${inArray(sql`reach_membership.role`, ADMINISTERING_WORKSPACE_ROLES)}
+					or ${hasProjectMemberRow(sql`reach_project.id`, memberId)}
 				)
 				else ${reachesBotFor(sql`reach_project.default_of_bot_id`, memberId)}
 			end
@@ -68,6 +67,12 @@ export function membersReachingProject(projectId: SQLWrapper): SQL<string> {
 			select workspace_members.member_id
 			from ${membership} as workspace_members
 			where reached_bot.visibility = 'public' and workspace_members.workspace_id = reached_bot.workspace_id
+			union
+			select administrators.member_id
+			from ${membership} as administrators
+			where administrators.workspace_id = reached_project.workspace_id
+				and ${inArray(sql`administrators.role`, ADMINISTERING_WORKSPACE_ROLES)}
+				and (reached_project.default_of_bot_id is null or reached_bot.visibility = 'private')
 		) as candidate
 		where reached_project.id = ${outerColumn(projectId)}
 			and ${reachesProjectFor(sql`reached_project.id`, sql`candidate.member_id`)}`;
@@ -121,14 +126,26 @@ function reachedBotFor(
 			and ${notBeingDeleted}
 			and case reach_bot.visibility
 				when 'public' then true
-				when 'private' then ${isBotMember(sql`reach_bot.id`, memberId)}
+				when 'private' then ${inArray(sql`reach_bot_membership.role`, ADMINISTERING_WORKSPACE_ROLES)}
+					or ${hasBotMemberRow(sql`reach_bot.id`, memberId)}
 				when 'personal' then reach_bot.created_by_id = ${outerColumn(memberId)}
 				else false
 			end
 	)`;
 }
 
-export function isBotMember(botId: SQLWrapper, memberId: string | SQLWrapper): SQL<boolean> {
+export function hasProjectMemberRow(
+	projectId: SQLWrapper,
+	memberId: string | SQLWrapper,
+): SQL<boolean> {
+	return sql<boolean>`exists (
+		select 1 from ${projectMember} as reach_project_member
+		where reach_project_member.project_id = ${outerColumn(projectId)}
+			and reach_project_member.member_id = ${outerColumn(memberId)}
+	)`;
+}
+
+export function hasBotMemberRow(botId: SQLWrapper, memberId: string | SQLWrapper): SQL<boolean> {
 	return sql<boolean>`exists (
 		select 1 from ${botMember} as reach_bot_member
 		where reach_bot_member.bot_id = ${outerColumn(botId)}
@@ -137,11 +154,10 @@ export function isBotMember(botId: SQLWrapper, memberId: string | SQLWrapper): S
 }
 
 /**
- * SQL for the ids of the members of the bot `botId` names, as
- * `BotFacts.memberIds` holds them: a private bot's members, and none for any
- * other bot, which has no `bot_member` rows.
+ * botMemberRowIds returns the member ids stored for the bot `botId` names.
+ * Only private bots have membership rows.
  */
-export function botMemberIds(botId: SQLWrapper): SQL<string[]> {
+export function botMemberRowIds(botId: SQLWrapper): SQL<string[]> {
 	return sql<string[]>`(
 		select coalesce(json_agg(listed_bot_member.member_id), '[]'::json)
 		from ${botMember} as listed_bot_member

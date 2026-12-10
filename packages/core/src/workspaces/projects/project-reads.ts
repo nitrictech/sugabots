@@ -4,19 +4,16 @@ import {
 	type Project,
 	type ProjectMember,
 } from "@sugabots/contracts";
-import { and, asc, count, eq, inArray, isNull, not, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNull, not, or, sql } from "drizzle-orm";
 import { Effect } from "effect";
-import { membersReachingProject } from "../../authorization/access.ts";
+import {
+	hasProjectMemberRow,
+	membersReachingProject,
+	reachesProjectFor,
+} from "../../authorization/access.ts";
 import { memberColumns, toMember } from "../../chats/store/participants.ts";
 import { query } from "../../database/database.ts";
-import {
-	bot,
-	member,
-	membership,
-	project,
-	projectBot,
-	projectMember,
-} from "../../database/schema.ts";
+import { bot, member, membership, project, projectBot } from "../../database/schema.ts";
 import { actorOf, memberReaches } from "../../proofs/facts.ts";
 import { projectFactsOf, projectSeenAs } from "./project.ts";
 
@@ -31,17 +28,16 @@ export const projectMembers = (projectId: string) =>
 				image: member.image,
 				removable: sql<boolean>`${not(inArray(membership.role, [...ADMINISTERING_WORKSPACE_ROLES]))}`,
 			})
-			.from(projectMember)
-			.innerJoin(member, eq(member.id, projectMember.memberId))
-			.innerJoin(
-				membership,
+			.from(project)
+			.innerJoin(membership, eq(membership.workspaceId, project.workspaceId))
+			.innerJoin(member, eq(member.id, membership.memberId))
+			.where(
 				and(
-					eq(membership.workspaceId, projectMember.workspaceId),
-					eq(membership.memberId, projectMember.memberId),
-					eq(membership.leaving, false),
+					eq(project.id, projectId),
+					isNull(project.defaultOfBotId),
+					reachesProjectFor(project.id, membership.memberId),
 				),
 			)
-			.where(eq(projectMember.projectId, projectId))
 			.orderBy(asc(member.name)),
 	).pipe(Effect.map((rows): ProjectMember[] => rows));
 
@@ -65,18 +61,12 @@ const projectHeadcounts = (projectIds: readonly string[]) =>
 	Effect.gen(function* () {
 		const members = yield* query((db) =>
 			db
-				.select({ projectId: projectMember.projectId, count: count() })
-				.from(projectMember)
-				.innerJoin(
-					membership,
-					and(
-						eq(membership.workspaceId, projectMember.workspaceId),
-						eq(membership.memberId, projectMember.memberId),
-						eq(membership.leaving, false),
-					),
-				)
-				.where(inArray(projectMember.projectId, [...projectIds]))
-				.groupBy(projectMember.projectId),
+				.select({
+					projectId: project.id,
+					count: sql<number>`(select count(*)::int from (${membersReachingProject(project.id)}) as reached_members)`,
+				})
+				.from(project)
+				.where(inArray(project.id, [...projectIds])),
 		);
 		const bots = yield* query((db) =>
 			db
@@ -120,7 +110,7 @@ export const projectsListedTo = (workspaceId: string, memberId: string) =>
 				.select({
 					project,
 					role: membership.role,
-					projectMemberId: projectMember.id,
+					hasProjectMemberRow: hasProjectMemberRow(project.id, memberId),
 					leadHandle: bot.handle,
 				})
 				.from(project)
@@ -133,15 +123,11 @@ export const projectsListedTo = (workspaceId: string, memberId: string) =>
 						eq(membership.leaving, false),
 					),
 				)
-				.leftJoin(
-					projectMember,
-					and(eq(projectMember.projectId, project.id), eq(projectMember.memberId, memberId)),
-				)
 				.where(
 					and(
 						eq(project.workspaceId, workspaceId),
 						isNull(project.defaultOfBotId),
-						sql`(${project.visibility} = 'public' or ${projectMember.id} is not null)`,
+						or(eq(project.visibility, "public"), reachesProjectFor(project.id, memberId)),
 					),
 				)
 				.orderBy(asc(project.name)),
@@ -149,7 +135,7 @@ export const projectsListedTo = (workspaceId: string, memberId: string) =>
 		const listed = rows.map((row) => {
 			const place = {
 				actor: actorOf(memberId, row.role ?? undefined),
-				inProject: row.projectMemberId !== null,
+				inProject: row.hasProjectMemberRow,
 			};
 			return {
 				row: row.project,

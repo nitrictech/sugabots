@@ -14,7 +14,7 @@ import type { WorkspaceRole } from "@sugabots/contracts";
 import { inArray, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import type { TurnFacts } from "../authentication/turn-facts.ts";
-import { isBotMember, reachesChatFor } from "../authorization/access.ts";
+import { hasBotMemberRow, hasProjectMemberRow, reachesChatFor } from "../authorization/access.ts";
 import { COMPUTER_REQUEST_TOOLS } from "../chats/tools/approvers.ts";
 import { type Executor, query } from "../database/database.ts";
 import {
@@ -23,7 +23,6 @@ import {
 	membership,
 	placedChat,
 	project,
-	projectMember,
 	toolCall,
 	turn,
 	workspace,
@@ -274,10 +273,7 @@ export const approvalAudience = Effect.fn("Approvers.approvalAudience")(function
 		select ${member} as "memberId", audience.role, ${rule} as rule, ${reachesChat} as "reachesChat",
 			${selectBotFacts(sql`run_bot`, member)} as "runBot",
 			${selectBotFacts(sql`computer_bot`, member)} as "computerBot",
-			exists (
-				select 1 from ${projectMember} as computer_member
-				where computer_member.project_id = computer_project.id and computer_member.member_id = ${member}
-			) as "inComputerProject",
+			${hasProjectMemberRow(sql`computer_project.id`, member)} as "inComputerProject",
 			candidates.id, candidates.tool, candidates.input, candidates.execution_input as "executionInput"
 		from candidates
 		inner join ${turn} as approver_turn on approver_turn.id = candidates.turn_id
@@ -339,7 +335,7 @@ function selectBotFacts(bot: SQL, member: SQL): SQL {
 		'visibility', ${bot}.visibility,
 		'createdById', ${bot}.created_by_id,
 		'assistantOf', ${bot}.assistant_of,
-		'privateMemberId', case when ${isBotMember(sql`${bot}.id`, member)} then ${member} end
+		'privateMemberId', case when ${hasBotMemberRow(sql`${bot}.id`, member)} then ${member} end
 	) end`;
 }
 

@@ -5,10 +5,11 @@ import {
 	seedAutomation,
 	seedBot,
 	seedConnector,
+	seedMember,
 	seedProject,
 	seedProjectChat,
 } from "../authentication/seed.test-support.ts";
-import { bot, projectBot, projectMember } from "../database/schema.ts";
+import { bot, membership, projectBot, projectMember } from "../database/schema.ts";
 import { closeDatabase, onDatabase, runOnPostgres } from "../database/testing.ts";
 import type { Principal } from "../principal.ts";
 import { workspaceOfProject } from "../workspaces/workspace-reference.ts";
@@ -100,6 +101,24 @@ describe("reach and what it permits", () => {
 				proveReachesChat(p, c).pipe(Effect.flatMap(proveCanChangeChat), Effect.asVoid),
 			),
 		);
+
+	it("drops reach to a private bot and a project when the member loses their admin role", async () => {
+		const { a } = world;
+		const admin = await seedMember(a.workspace, "admin");
+		const principal = await as.member(admin);
+		const privateBot = await seedBot(a.workspace, { visibility: "private", createdById: a.erin });
+		const reach = () =>
+			Promise.all([reachesBot(principal, privateBot.id), reachesProject(principal, a.project)]);
+		expect(await reach()).toEqual(["ok", "ok"]);
+
+		await onDatabase((db) =>
+			db
+				.update(membership)
+				.set({ role: "editor" })
+				.where(and(eq(membership.workspaceId, a.workspace), eq(membership.memberId, admin))),
+		);
+		expect(await reach()).toEqual(["ResourceHidden", "ResourceHidden"]);
+	});
 
 	describe("ReachesProject", () => {
 		it("lets a member reach a project members made only once they are in it, and admins every one", async () => {
