@@ -57,8 +57,9 @@ bots, the workspace's owner and admins can manage them, as can the bot's creator
 if they can talk to it and have a role other than viewer. You manage connectors
 for your own personal bots unless you're a viewer, and for your
 [Personal Assistants](/docs/bots#personal-assistants) whatever your role. The owner and admins can
-turn off another member's personal bot's connectors. Open a chat's details to see
-the connectors it uses.
+turn off another member's personal bot's connectors. In a bot's own chats, the
+chat's details list the bot's connectors. A project's are on its **Connectors**
+page.
 
 ## Add one
 
@@ -124,7 +125,10 @@ to another address.
 
 The tools start with `get` on **Allowed**, `delete` on **Off**, and the others on
 **Ask first**. Set `post` to **Allowed** for bots that should send without waiting for
-a member, such as from an [automation](/docs/automations).
+a member, such as from an [automation](/docs/automations). A
+[personal bot](/docs/bots#public-private-and-personal) still asks its creator
+before a call that changes something, and before every call in a run that
+something outside Sugabots started.
 
 **Test connector** checks the address against the
 [network settings](/docs/configuration#network) again. It sends nothing to the
@@ -153,11 +157,12 @@ The project's computer uses the project's own GitHub app for read-only Git sign-
 ## Look after it
 
 Open **Connectors** beside the chats of the bot or project that holds the
-connector, then the connector, to see its tools. Its **⋯** menu
-lets you sign in again or replace its secret. For an MCP connector,
-**Test connector** asks the server which tools it offers right now. Below
-that, choose **Allowed**, **Ask first** or **Off** for a whole group of tools at once,
-or for each one. Tools are named
+connector, then the connector, to see its tools. At the top, **Sign in again**
+or **Reconnect** signs it in once more, and **Replace secret** gives it a new
+secret. For an MCP connector, **Test connector** asks the server which tools it
+offers right now. Below that, choose **Allowed**, **Ask first** or **Off** for the
+tools that only read and for those that make changes. **Individual tools** sets
+a tool differently from its group. Tools are named
 after the connector, like `linear__list_issues`, so bots can tell connectors apart.
 
 If a server can't be reached, its tools are left out of that turn and the bot
