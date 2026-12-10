@@ -8,7 +8,7 @@ import {
 import { bot, project, projectBot } from "../database/schema.ts";
 import { among, outerColumn } from "../database/sql.ts";
 import type { BotPrincipal, Principal } from "../principal.ts";
-import { admittedProjectReach, botRemovalStarted } from "./facts.ts";
+import { administers, admittedProjectReach, botRemovalStarted } from "./facts.ts";
 import type { InWorkspace } from "./in-workspace.ts";
 import { defineProof, type Named, type Proof } from "./proof.ts";
 import { webhookReachesChat } from "./webhook-chats.ts";
@@ -37,6 +37,12 @@ export interface ReachSet<P, W> extends Proof<"ReachSet", [P, W]> {
 	/** SQL for "P reaches this bot of W", given the column naming it. */
 	readonly reachesBot: (botId: SQLWrapper) => SQL<boolean>;
 	/**
+	 * SQL for "P sees this bot of W listed": reaches it, or, when an
+	 * administrator's role gives P its permissions, it is a personal bot,
+	 * which admins see exists without reaching it.
+	 */
+	readonly seesBot: (botId: SQLWrapper) => SQL<boolean>;
+	/**
 	 * SQL for "P hears about this bot of W": reaches it, or, as a member, did
 	 * until its deletion began, so a stream tells them it is going.
 	 */
@@ -53,6 +59,13 @@ const projectInWorkspace = (projectId: SQLWrapper, workspaceId: string) =>
 		select 1 from ${project} as reach_set_project
 		where reach_set_project.id = ${outerColumn(projectId)} and reach_set_project.workspace_id = ${workspaceId}::uuid
 	)`;
+
+/** SQL for "the bot `botId` names is a personal bot whose removal hasn't started". */
+const personalBotNotRemoving = (botId: SQLWrapper) =>
+	sql<boolean>`(exists (
+		select 1 from ${bot} as reach_set_seen_personal
+		where reach_set_seen_personal.id = ${outerColumn(botId)} and reach_set_seen_personal.visibility = 'personal'
+	) and not ${botRemovalStarted(botId)})`;
 
 /**
  * SQL for "the bot `botId` reaches the project `projectId` names": one it is
@@ -206,6 +219,8 @@ export const proveReachSet = <P, W>(inWorkspace: InWorkspace<P, W>): ReachSet<P,
 	const predicates = predicatesOf(inWorkspace.principal.value);
 	const inWorkspaceBot = (botId: SQLWrapper) =>
 		sql<boolean>`exists (select 1 from ${bot} as reach_set_workspace_bot where reach_set_workspace_bot.id = ${outerColumn(botId)} and reach_set_workspace_bot.workspace_id = ${workspaceId}::uuid)`;
+	const { permissionsOf } = inWorkspace;
+	const seesPersonalBots = permissionsOf !== undefined && administers(permissionsOf);
 	return ReachSetProof.prove([inWorkspace.principal, inWorkspace.workspace], {
 		principal: inWorkspace.principal,
 		workspace: inWorkspace.workspace,
@@ -215,6 +230,9 @@ export const proveReachSet = <P, W>(inWorkspace: InWorkspace<P, W>): ReachSet<P,
 			sql<boolean>`(${projectInWorkspace(chat.projectId, workspaceId)} and ${predicates.reachesChat(chat)})`,
 		reachesBot: (botId: SQLWrapper) =>
 			sql<boolean>`(${inWorkspaceBot(botId)} and ${predicates.reachesBot(botId)})`,
+		seesBot: (botId: SQLWrapper) =>
+			sql<boolean>`(${inWorkspaceBot(botId)} and (${predicates.reachesBot(botId)}
+				or ${seesPersonalBots ? personalBotNotRemoving(botId) : never()}))`,
 		hearsAboutBot: (botId: SQLWrapper) => {
 			const principal = inWorkspace.principal.value;
 			const hears =

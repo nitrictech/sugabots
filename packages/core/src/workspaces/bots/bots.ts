@@ -43,6 +43,7 @@ import type { CanManageBot } from "../../proofs/can-manage-bot.ts";
 import type { ProjectDeletionStarted } from "../../proofs/deletion-started.ts";
 import type { IsMember } from "../../proofs/is-member.ts";
 import type { Named } from "../../proofs/proof.ts";
+import type { ReachSet } from "../../proofs/reach-set.ts";
 import type { ReachesBot } from "../../proofs/reaches-bot.ts";
 import type {
 	CanCreateBots,
@@ -70,7 +71,10 @@ import { PersonalAssistants } from "./personal-assistants.ts";
  */
 export interface Interface {
 	/** The bots the reader sees, by name: those they reach, and every personal one for an admin. */
-	readonly list: <P, W>(canRead: CanReadWorkspace<P, W>) => Effect.Effect<Bot[]>;
+	readonly list: <P, W>(
+		canRead: CanReadWorkspace<P, W>,
+		reach: ReachSet<P, W>,
+	) => Effect.Effect<Bot[]>;
 	/** A bot made by the member who may make one, and pinned for them. */
 	readonly create: <P, W>(
 		canCreate: CanCreateBots<P, W>,
@@ -192,11 +196,7 @@ export const make = Effect.gen(function* () {
 		);
 
 	return Service.of({
-		list: (canRead) =>
-			operation(
-				"list",
-				visibleMemberFacingBots(canRead.inWorkspace.workspace.value, canRead.actor),
-			),
+		list: (canRead, reach) => operation("list", visibleMemberFacingBots(reach, canRead.actor)),
 
 		create: (canCreate, bot) =>
 			operation(

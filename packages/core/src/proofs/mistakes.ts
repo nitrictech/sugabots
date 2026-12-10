@@ -630,6 +630,25 @@ export const botsServiceMistakes = named(
 		),
 );
 
+export const botListMistakes = named(
+	principal,
+	otherPrincipal,
+	"workspace",
+	(principal, other, workspace) =>
+		Effect.gen(function* () {
+			const canRead = yield* proveCanReadWorkspace(
+				yield* proveRealInWorkspace(principal, workspace),
+			);
+			const othersReach = proveReachSet(yield* proveRealInWorkspace(other, workspace));
+
+			// A workspace's bots listed for one principal, but kept to those another sees.
+			// @ts-expect-error TS2345 [Argument of type 'ReachSet<NameB, NameC>' is not assignable to parameter of type 'ReachSet<NameA, NameC>']
+			yield* botsService.list(canRead, othersReach);
+
+			yield* botsService.list(canRead, proveReachSet(canRead.inWorkspace));
+		}),
+);
+
 export const botDeletionMistakes = underWorkspaceLock(principal, "workspace", (lock) =>
 	named(otherPrincipal, "bot", (other, bot) =>
 		Effect.gen(function* () {

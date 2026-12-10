@@ -7,28 +7,29 @@ import {
 } from "@sugabots/contracts";
 import { and, asc, eq, inArray, isNotNull, isNull, not, sql } from "drizzle-orm";
 import { Effect } from "effect";
-import { isBotMember, reachesBotFor } from "../../authorization/access.ts";
-import { type Actor, managesEveryBot } from "../../authorization/permissions.ts";
+import { isBotMember } from "../../authorization/access.ts";
+import type { Actor } from "../../authorization/permissions.ts";
 import { query } from "../../database/database.ts";
 import { bot, botMember, member, membership, projectBot } from "../../database/schema.ts";
+import type { ReachSet } from "../../proofs/reach-set.ts";
 import { creatorOf, defaultProjectIdOf, memberFacingBotRow, pinnedBy, toBot } from "./bot.ts";
 import { SYSTEM_BOTS } from "./system-bots.ts";
 
 /**
- * The bots in a workspace that `actor` sees, by name: those they reach, and,
- * for an administrator, every personal bot too, Personal Assistants included,
- * which they see listed but can't open. Each says whether `actor` pinned it. System bots are not here.
+ * The bots of the workspace `reach` is about that it sees (see
+ * `ReachSet.seesBot`), by name, each as `actor` is shown it, with whether
+ * they pinned it. System bots are not here.
  */
-export const visibleMemberFacingBots = (workspaceId: string, actor: Actor) =>
+export const visibleMemberFacingBots = <P, W>(reach: ReachSet<P, W>, actor: Actor) =>
 	query((db) =>
 		db
 			.select(shownColumns(actor))
 			.from(bot)
 			.where(
 				and(
-					eq(bot.workspaceId, workspaceId),
+					eq(bot.workspaceId, reach.workspace.value),
 					isNull(bot.systemBotKey),
-					managesEveryBot(actor) ? undefined : reachesBotFor(bot.id, actor.memberId),
+					reach.seesBot(bot.id),
 				),
 			)
 			.orderBy(asc(bot.name)),

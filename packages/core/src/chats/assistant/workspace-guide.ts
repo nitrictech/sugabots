@@ -67,7 +67,7 @@ export const make = Effect.gen(function* () {
 					// no bot to suggest to them: it is only named for its failing automations.
 					// Nor is a bot they see but can't talk to, as an admin sees others'
 					// personal bots.
-					const reachedBots = yield* bots.list(canRead);
+					const reachedBots = yield* bots.list(canRead, reach);
 					const workspaceBots = reachedBots.filter((bot) => !bot.assistant && bot.permissions.talk);
 					const failing = yield* query((db) => failingAutomationsByProject(db, workspaceId, reach));
 					const unreadMentions = yield* view.unreadMentions(canRead, reach, LISTED_ITEMS);

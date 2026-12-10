@@ -8,7 +8,7 @@ import {
 import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { ModelNotEnabled } from "@sugabots/contracts/errors/providers";
 import type { InputOf, RequestOperationName } from "@sugabots/contracts/operations";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { type Context, Effect, Layer } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { seedModelProvider } from "../../authentication/seed.test-support.ts";
@@ -608,6 +608,27 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 			await expect(
 				asEditor.update({ botId: hidden.id, changes: { name: "Mine now" } }),
 			).rejects.toBeInstanceOf(ResourceHidden);
+		});
+
+		it("drops a bot from an administrator's list once its deletion has begun, a personal one included", async () => {
+			const asEditor = botsAs(await anEditor());
+			const shared = await asEditor.create({
+				workspace: workspaceId,
+				bot: { name: "Triage", model: OFFERED },
+			});
+			const personal = await asEditor.create({
+				workspace: workspaceId,
+				bot: { name: "Diary", model: OFFERED, visibility: "personal" },
+			});
+			await onDatabase((db) =>
+				db
+					.update(project)
+					.set({ deleting: true })
+					.where(inArray(project.defaultOfBotId, [shared.id, personal.id])),
+			);
+
+			expect(await listedTo(administration, shared.id)).toBeUndefined();
+			expect(await listedTo(administration, personal.id)).toBeUndefined();
 		});
 	});
 });
