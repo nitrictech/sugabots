@@ -60,6 +60,13 @@ function Highlighted({ text, query }: { text: string; query: string }) {
 	});
 }
 
+/** What the search says aloud as the results change; nothing until something's typed. */
+function resultsAnnouncement(query: string, resultCount: number) {
+	if (searchWords(query).length === 0) return "";
+	if (resultCount === 0) return `Nothing in the docs matches “${query.trim()}”`;
+	return resultCount === 1 ? "1 result" : `${resultCount} results`;
+}
+
 /** The shortcut that opens the search, as this visitor's keyboard writes it. */
 function useShortcutLabel() {
 	const [label, setLabel] = useState("⌘K");
@@ -176,10 +183,14 @@ export function DocsSearch() {
 							</Dialog.Close>
 						</div>
 						{destinations.length === 0 && (
-							<p role="status" className="px-4 py-10 text-center text-sm text-landing-muted">
+							<p className="px-4 py-10 text-center text-sm text-landing-muted">
 								Nothing in the docs matches “{query.trim()}”.
 							</p>
 						)}
+						{/* Always there, so screen readers read out each change: how many results, or none. */}
+						<p role="status" className="sr-only">
+							{resultsAnnouncement(query, destinations.length)}
+						</p>
 						{/* Always there, empty or not, as the box's `aria-controls` names it. */}
 						<div
 							id={listId}

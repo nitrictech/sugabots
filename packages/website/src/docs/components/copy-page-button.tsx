@@ -2,7 +2,7 @@ import { Menu } from "@base-ui/react/menu";
 import { ProviderLogo } from "@sugabots/provider-logos";
 import { cn } from "cn";
 import { CheckIcon, ChevronDownIcon, CopyIcon, FileTextIcon, XIcon } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { DocPage } from "@/docs/pages";
 import { markdownPath } from "@/markdown";
 import { fileUrl } from "@/site-meta";
@@ -40,9 +40,7 @@ function Option({ icon, name, detail }: { icon: ReactNode; name: string; detail:
 				{icon}
 			</span>
 			<span className="flex flex-col">
-				<span className="flex items-center gap-1 text-sm font-medium text-landing-text">
-					{name}
-				</span>
+				<span className="text-sm font-medium text-landing-text">{name}</span>
 				<span className="text-xs text-landing-muted">{detail}</span>
 			</span>
 		</>
@@ -68,6 +66,9 @@ export function CopyPageButton({
 	className?: string;
 }) {
 	const [copyOutcome, setCopyOutcome] = useState<CopyOutcome>();
+	// One at a time, so copying again starts the feedback's time over rather than cutting it short.
+	const feedbackTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+	useEffect(() => () => clearTimeout(feedbackTimer.current), []);
 	const markdownUrl = fileUrl(markdownPath(`/docs/${page.slug}`));
 	const prompt = `Read ${markdownUrl} so I can ask questions about it.`;
 
@@ -77,7 +78,8 @@ export function CopyPageButton({
 			() => "failed" as const,
 		);
 		setCopyOutcome(outcome);
-		setTimeout(() => setCopyOutcome(undefined), COPY_FEEDBACK_MS);
+		clearTimeout(feedbackTimer.current);
+		feedbackTimer.current = setTimeout(() => setCopyOutcome(undefined), COPY_FEEDBACK_MS);
 	}
 	const CopyOutcomeIcon =
 		copyOutcome === "copied" ? CheckIcon : copyOutcome === "failed" ? XIcon : CopyIcon;
