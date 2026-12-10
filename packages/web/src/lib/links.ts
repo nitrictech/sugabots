@@ -20,11 +20,17 @@ import type { SettingSection } from "@/lib/workspace-settings.ts";
  */
 
 type ProjectRef = Pick<Project, "slug">;
-type BotRef = Pick<Bot, "handle"> | Pick<Bot, "handle" | "assistant" | "id" | "permissions">;
+type BotRef = Pick<Bot, "handle"> | Pick<Bot, "handle" | "visibility" | "id" | "permissions">;
 
-/** Administrative links need the id because each member can have assistants with the same handles. */
+/**
+ * Where a bot's pages are: its handle, but its id for another member's
+ * personal bot, as members' personal bots share handles, which an
+ * administrator sees listed but can't open.
+ */
 export function botRouteAddress(bot: BotRef): string {
-	return "assistant" in bot && bot.assistant && !bot.permissions.talk ? `~${bot.id}` : bot.handle;
+	return "visibility" in bot && bot.visibility === "personal" && !bot.permissions.talk
+		? `~${bot.id}`
+		: bot.handle;
 }
 
 /** Every project the member could open or join. */
