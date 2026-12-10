@@ -27,6 +27,7 @@ import { Button, buttonVariants } from "@/ui/button.tsx";
 import { FieldSeparator } from "@/ui/field.tsx";
 import { TitleTag } from "@/ui/title-tag.tsx";
 import { TypingDots } from "@/ui/typing-dots.tsx";
+import { CHAT_DIVIDER_MARGINS } from "./ChatMessages.tsx";
 import { MessageMarkdown } from "./MessageMarkdown.tsx";
 import { WorkedFor } from "./ToolLine.tsx";
 
@@ -122,9 +123,8 @@ export function RunDivider({
 	chatId: string | undefined;
 }) {
 	const words = runDay(at);
-	// Approved: these margins replace the separator's -my-2, which assumes a FieldGroup's gap.
 	return (
-		<FieldSeparator className="mx-5 mt-4 mb-1.5">
+		<FieldSeparator className={CHAT_DIVIDER_MARGINS}>
 			{chatId ? (
 				<OwnerLink
 					owner={owner}
@@ -155,8 +155,7 @@ export function NextRunDivider({
 	const full = useAutomations(automation.projectId).data?.find((one) => one.id === automation.id);
 	const words = automation.state === "paused" ? "Paused" : full && nextRunWords(full);
 	if (!words) return null;
-	// Approved: these margins replace the separator's -my-2, which assumes a FieldGroup's gap.
-	return <FieldSeparator className="mx-5 mt-4 mb-1.5">{words}</FieldSeparator>;
+	return <FieldSeparator className={CHAT_DIVIDER_MARGINS}>{words}</FieldSeparator>;
 }
 
 /**

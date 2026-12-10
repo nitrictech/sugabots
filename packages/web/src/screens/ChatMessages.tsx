@@ -1011,10 +1011,19 @@ function RowNote({ className, children }: { className: string; children: ReactNo
 	return <p className={cn("m-0 pt-1 text-xs", className)}>{children}</p>;
 }
 
+/**
+ * The margins of a line across the chat, such as a new day's. Each message
+ * pads its own sides and top, so the line insets itself to match and takes
+ * space only above; `mb-0` also drops the separator's stock `-my-2`. If the
+ * chat's column spaced and inset its rows instead, the line would need none.
+ */
+export const CHAT_DIVIDER_MARGINS = "mx-5 mt-6 mb-0";
+
 /** Where the chat moves on to a new day: a rule either side of "Today", "Yesterday" or the date. */
 export function DaySeparator({ at }: { at: string }) {
-	// Approved: these margins replace the separator's -my-2, which assumes a FieldGroup's gap.
-	return <FieldSeparator className="mx-5 mt-6 mb-1">{formatDay(new Date(at))}</FieldSeparator>;
+	return (
+		<FieldSeparator className={CHAT_DIVIDER_MARGINS}>{formatDay(new Date(at))}</FieldSeparator>
+	);
 }
 
 function messageStatus(message: Message, { queued }: { queued: boolean }): string {
