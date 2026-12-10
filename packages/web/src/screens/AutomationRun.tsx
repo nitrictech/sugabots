@@ -27,7 +27,6 @@ import { Button, buttonVariants } from "@/ui/button.tsx";
 import { FieldSeparator } from "@/ui/field.tsx";
 import { TitleTag } from "@/ui/title-tag.tsx";
 import { TypingDots } from "@/ui/typing-dots.tsx";
-import { CHAT_DIVIDER_MARGINS } from "./ChatMessages.tsx";
 import { MessageMarkdown } from "./MessageMarkdown.tsx";
 import { WorkedFor } from "./ToolLine.tsx";
 
@@ -123,8 +122,9 @@ export function RunDivider({
 	chatId: string | undefined;
 }) {
 	const words = runDay(at);
+	// Matches the messages' own side and top padding; these classes could go if the chat column spaced its rows.
 	return (
-		<FieldSeparator className={CHAT_DIVIDER_MARGINS}>
+		<FieldSeparator className="mx-5 mt-6 mb-0">
 			{chatId ? (
 				<OwnerLink
 					owner={owner}
@@ -155,7 +155,8 @@ export function NextRunDivider({
 	const full = useAutomations(automation.projectId).data?.find((one) => one.id === automation.id);
 	const words = automation.state === "paused" ? "Paused" : full && nextRunWords(full);
 	if (!words) return null;
-	return <FieldSeparator className={CHAT_DIVIDER_MARGINS}>{words}</FieldSeparator>;
+	// Matches the messages' own side and top padding; these classes could go if the chat column spaced its rows.
+	return <FieldSeparator className="mx-5 mt-6 mb-0">{words}</FieldSeparator>;
 }
 
 /**
