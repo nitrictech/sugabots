@@ -70,10 +70,14 @@ export function isTyping(message: Message): boolean {
 	return message.status === "writing" && !awaitingApproval;
 }
 
-/** Whether a member was asked to allow the call, rather than policy allowing it on its own. */
-function wasPutToSomeone(call: ToolCallPart): boolean {
-	const status = call.approval?.status;
-	return status === "pending" || status === "allowed" || status === "denied";
+/**
+ * Whether the call shows as its approval card: while it waits for an answer,
+ * or once withdrawn unanswered, since the card says why. An answered call is
+ * only its line in the reply's work line, which says who answered.
+ */
+function showsApprovalCard(call: ToolCallPart): boolean {
+	const approval = call.approval;
+	return approval?.status === "pending" || approval?.closedBecause !== undefined;
 }
 
 type Segment =
@@ -92,7 +96,7 @@ export function showsNothingYet(message: Message): boolean {
 
 /**
  * The message's parts as things to draw, leaving out narration and every tool
- * call but those somebody was asked to approve. A reply still being written
+ * call but those that show as approval cards. A reply still being written
  * shows its text as it comes; text a call then follows turns out to have been
  * narration, and leaves the message for the reply's work line.
  */
@@ -103,8 +107,8 @@ export function segmentsOf(message: Message): Segment[] {
 	const segments: Segment[] = [];
 	message.parts.forEach((part, index) => {
 		if (part.type === "tool_call") {
-			// A call somebody had to answer is the only one drawn among the bubbles, as its card.
-			if (wasPutToSomeone(part)) segments.push({ type: "tool_call", key: part.id, toolCall: part });
+			if (showsApprovalCard(part))
+				segments.push({ type: "tool_call", key: part.id, toolCall: part });
 			return;
 		}
 		// Attached files, and an automation result's files, are not part of the message's text.

@@ -414,8 +414,8 @@ function formatTotal(ms: number): string {
 
 /**
  * What there is to say about how a call went beyond what it did: that it is
- * waiting, running, was refused or failed and why, or how many results it
- * found. Nothing, for a call that simply worked.
+ * waiting, who allowed or denied it, that it is running, was refused or failed
+ * and why, or how many results it found. Nothing, for a call that simply worked.
  */
 export function describeNote(call: ToolCallPart): { text: string; failed: boolean } | undefined {
 	const failed = (text: string) => ({ text, failed: true });
@@ -427,14 +427,14 @@ export function describeNote(call: ToolCallPart): { text: string; failed: boolea
 	}
 	if (call.status === "failed") return failed(call.error ?? "Failed");
 	if (awaitsApproval(call)) return said("Waiting for approval");
-	if (call.status === "awaiting_approval") {
+	const refusal = refusalIn(call.output);
+	if (refusal) return failed(refusal);
+	if (call.approval?.status === "allowed") {
 		return said(
-			call.approval?.decidedByName ? `Allowed by ${call.approval.decidedByName}` : "Allowed",
+			call.approval.decidedByName ? `Allowed by ${call.approval.decidedByName}` : "Allowed",
 		);
 	}
 	if (call.status === "running") return said("Running");
-	const refusal = refusalIn(call.output);
-	if (refusal) return failed(refusal);
 	const count = resultCountIn(outputValue(call.output));
 	return count === undefined ? undefined : said(formatCount(count, "result", "results"));
 }

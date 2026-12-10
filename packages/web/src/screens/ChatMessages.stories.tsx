@@ -1576,8 +1576,8 @@ function asked(id: string, tool: string, approval: ToolCallPart["approval"]): Me
 }
 
 /**
- * Answered approvals stay as their cards, saying which way they went and who
- * answered, without announcing it to a screen reader as the history loads.
+ * Answered approvals leave no card among the bubbles: each call is only its
+ * line in the reply's work line, which says who allowed or denied it.
  */
 export const AnsweredApprovals = meta.story({
 	args: {
@@ -1598,10 +1598,12 @@ export const AnsweredApprovals = meta.story({
 			}),
 		],
 	},
-	play: async ({ canvas }) => {
-		await expect(canvas.getByText(/Allowed by Sam Rivera/)).toBeInTheDocument();
-		await expect(canvas.getByText(/Denied by Jay Park/)).toBeInTheDocument();
-		await expect(canvas.queryByRole("status")).toBeNull();
+	play: async ({ canvas, userEvent }) => {
+		await expect(canvas.queryByRole("region", { name: /^Approval request/ })).toBeNull();
+		await userEvent.click(canvas.getByRole("button", { name: /^Used Linear/ }));
+		await userEvent.click(canvas.getByRole("button", { name: /Linear denied/ }));
+		await waitFor(() => expect(canvas.getByText("Allowed by Sam Rivera")).toBeVisible());
+		await waitFor(() => expect(canvas.getByText("Denied by Jay Park")).toBeVisible());
 	},
 });
 
