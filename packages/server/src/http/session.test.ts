@@ -48,6 +48,7 @@ const PLACEHOLDERS: Record<string, string> = {
 	triggerId: "0199a3a0-0000-7000-8000-000000000011",
 	// Whether a notification choice is for a project or a bot.
 	kind: "project",
+	linkedComputer: "0199a3a0-0000-7000-8000-000000000012",
 };
 
 function fill(pattern: string): string {

@@ -419,6 +419,15 @@ const rows: {
 	"referrals.link": { input: () => ({}), outcomes: ownOnly },
 	"referrals.resetLink": { input: () => ({}), postProofFailure: "ReferralsOff", outcomes: ownOnly },
 	"system.rename": { input: () => ({ name: "Renamed" }), outcomes: ownOnly },
+	"linkedComputers.register": {
+		input: () => ({ machineKey: crypto.randomUUID(), name: "My computer", platform: "linux" }),
+		outcomes: ownOnly,
+	},
+	"linkedComputers.list": { input: () => ({}), outcomes: ownOnly },
+	"linkedComputers.forget": {
+		input: () => ({ linkedComputer: crypto.randomUUID() }),
+		outcomes: allowing(everyone("ActionForbidden"), [...MEMBERS, "outsider"], "ResourceHidden"),
+	},
 	"notifications.settings": { input: () => ({}), outcomes: ownOnly },
 	"notifications.updatePreferences": {
 		input: () => ({

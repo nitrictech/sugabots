@@ -18,6 +18,7 @@ import { EventStore } from "@sugabots/core/database/events/store";
 import { Email } from "@sugabots/core/email/email";
 import { UnsentAttachments } from "@sugabots/core/files/unsent-attachments";
 import { Ids } from "@sugabots/core/ids/ids";
+import { LinkedComputerLinks } from "@sugabots/core/linked-computers/linked-computer-links";
 import { Notifications } from "@sugabots/core/notifications/notifications";
 import { layer as operationsLayer } from "@sugabots/core/operations/layer";
 import { GitHubSignIn } from "@sugabots/core/providers/connectors/github/github-sign-in";
@@ -105,6 +106,7 @@ const Background = Layer.mergeAll(
 	UnsentAttachments.layer,
 	ProjectComputers.sweepLayer,
 	Notifications.sweepLayer,
+	LinkedComputerLinks.sweepLayer,
 );
 
 /** The API and the web app on `PORT`, with better-auth answering who is calling. */
@@ -132,6 +134,7 @@ const Http = listeningLayer.pipe(
  */
 export const Main = Layer.mergeAll(Http, Background).pipe(
 	Layer.provide(operationsLayer),
+	Layer.provide(LinkedComputerLinks.layer.pipe(Layer.provide(directClientLayer))),
 	Layer.provide(ChatServiceLayers),
 	Layer.provide(WorkspacesAndProviders),
 	Layer.provide(OutsideSystems),

@@ -14,6 +14,7 @@ import { connectorsContracts } from "./connectors.ts";
 import { eventsContracts } from "./events.ts";
 import { checkExposure } from "./exposure.ts";
 import { filesContracts } from "./files.ts";
+import { linkedComputersContracts } from "./linked-computers.ts";
 import { notificationsContracts } from "./notifications.ts";
 import type { OperationContract } from "./operation.ts";
 import { projectsContracts } from "./projects.ts";
@@ -34,6 +35,7 @@ export const operationContracts = checkExposure({
 	...filesContracts,
 	...automationsContracts,
 	...computersContracts,
+	...linkedComputersContracts,
 	...connectorsContracts,
 	...providersContracts,
 	...webContracts,

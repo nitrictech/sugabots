@@ -1,8 +1,11 @@
 import { PgClient } from "@effect/sql-pg";
 import type { EventStream, StreamEvent } from "@sugabots/contracts";
-import { type DomainError, userText } from "@sugabots/errors";
-import { Deferred, Duration, Effect, ErrorReporter, Fiber, Queue, Schema } from "effect";
+import { Effect } from "effect";
 import { Ids } from "../../ids/ids.ts";
+import { postgresNoticeListener } from "../notices.ts";
+
+export { NoticesNotHeard } from "../notices.ts";
+
 import type { EventBus } from "./bus.ts";
 import type { EventStore } from "./store.ts";
 
@@ -41,11 +44,6 @@ const NOTIFY_CHANNEL = "sugabots_events";
  */
 const MAX_NOTICE_BYTES = 7_000;
 
-const RECONNECT_DELAY = Duration.seconds(1);
-
-/** How long listening waits to hear its own probe before calling the connection broken. */
-const PROBE_TIMEOUT = Duration.seconds(5);
-
 /** What travels in a notification. `event` is absent when it did not fit. */
 interface Notice {
 	from: string;
@@ -58,25 +56,6 @@ interface Notice {
 interface Probe {
 	from: string;
 	probe: string;
-}
-
-/**
- * Listening started, but a notice this process sent never came back. Through
- * a transaction pooler such as PgBouncer, `LISTEN` succeeds on a backend that
- * then goes back to the pool, and nothing it hears reaches this process.
- */
-export class NoticesNotHeard
-	extends Schema.TaggedError<NoticesNotHeard>()("NoticesNotHeard", {})
-	implements DomainError
-{
-	readonly isRetryable = false;
-	override readonly [ErrorReporter.severity] = "Warn" as const;
-	override get message() {
-		return "The event relay's LISTEN hears nothing, as happens through a transaction pooler such as PgBouncer. Set DATABASE_DIRECT_URL to a direct connection to Postgres.";
-	}
-	get userMessage() {
-		return userText`Live updates are unavailable. Refresh to see the latest changes.`;
-	}
 }
 
 /**
@@ -93,6 +72,7 @@ export const postgresEventRelay = (
 ): Effect.Effect<EventRelay, never, PgClient.PgClient | Ids.Service> =>
 	Effect.gen(function* () {
 		const client = yield* PgClient.PgClient;
+		const listen = yield* postgresNoticeListener;
 		const ids = yield* Ids.Service;
 		const context = yield* Effect.context<never>();
 		const runPromise = Effect.runPromiseWith(context);
@@ -115,16 +95,9 @@ export const postgresEventRelay = (
 			},
 
 			async listen(receive) {
-				const probe: Probe = { from: origin, probe: await runPromise(ids.random) };
-				const probeHeard = Deferred.makeUnsafe<void>();
-
 				async function deliverNotice(payload: string, signal: AbortSignal) {
 					const notice = JSON.parse(payload) as Notice | Probe;
-					if ("probe" in notice) {
-						if (notice.probe === probe.probe)
-							await runPromise(Deferred.succeed(probeHeard, undefined));
-						return;
-					}
+					if ("probe" in notice) return;
 					if (notice.from === origin) return;
 					const event = notice.event ?? (await storedEvent(notice, signal));
 					if (!event) return;
@@ -140,62 +113,17 @@ export const postgresEventRelay = (
 					return stored?.seq === seq ? stored.event : undefined;
 				}
 
-				const relayNotice = (payload: string) =>
-					Effect.promise((signal) =>
-						deliverNotice(payload, signal).catch((cause) => {
-							if (!signal.aborted) log("Relaying an event from another process failed", cause);
-						}),
-					);
-
-				const listening = Deferred.makeUnsafe<void, unknown>();
-
-				/**
-				 * One connection's worth of listening. It ends when the connection
-				 * does, which shuts the queue.
-				 */
-				const session = Effect.scoped(
-					Effect.gen(function* () {
-						const notifications = yield* client.listen(NOTIFY_CHANNEL);
-						yield* Deferred.succeed(listening, undefined);
-						return yield* Effect.forever(
-							Effect.flatMap(Queue.take(notifications), ({ payload }) => relayNotice(payload)),
-						);
-					}),
-				);
-
-				// A dropped connection is replaced rather than surfaced: the process
-				// keeps serving its own events meanwhile, and rejoins when it can. The
-				// first connection is the exception, so the caller learns that
-				// listening never started.
-				const relaying = Effect.forever(
-					session.pipe(
-						Effect.catchCause((cause) =>
-							Effect.gen(function* () {
-								if (yield* Deferred.failCause(listening, cause)) return;
-								log("Event relay connection lost", cause);
-								yield* Effect.sleep(RECONNECT_DELAY);
+				return listen({
+					notificationName: NOTIFY_CHANNEL,
+					probePayload: (probe) => JSON.stringify({ from: origin, probe } satisfies Probe),
+					receive: (payload) =>
+						Effect.promise((signal) =>
+							deliverNotice(payload, signal).catch((cause) => {
+								if (!signal.aborted) log("Relaying an event from another process failed", cause);
 							}),
 						),
-					),
-				);
-
-				const heardOwnProbe = client.notify(NOTIFY_CHANNEL, JSON.stringify(probe)).pipe(
-					Effect.andThen(Deferred.await(probeHeard)),
-					Effect.timeoutOrElse({
-						duration: PROBE_TIMEOUT,
-						orElse: () => Effect.fail(new NoticesNotHeard()),
-					}),
-				);
-
-				const fiber = Effect.runForkWith(context)(relaying);
-				try {
-					await runPromise(Deferred.await(listening));
-					await runPromise(heardOwnProbe);
-				} catch (cause) {
-					await runPromise(Fiber.interrupt(fiber));
-					throw cause;
-				}
-				return () => runPromise(Fiber.interrupt(fiber));
+					log,
+				});
 			},
 		} satisfies EventRelay;
 	});

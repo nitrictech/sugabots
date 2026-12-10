@@ -8,6 +8,7 @@ import type { Database } from "@sugabots/core/database/database";
 import { EventBus } from "@sugabots/core/database/events/bus";
 import { noDatabase } from "@sugabots/core/database/testing";
 import { Ids } from "@sugabots/core/ids/ids";
+import { LinkedComputerLinks } from "@sugabots/core/linked-computers/linked-computer-links";
 import { Operations } from "@sugabots/core/operations/registry";
 import { Egress } from "@sugabots/core/providers/network/egress";
 import { ServerSettings } from "@sugabots/core/server-settings/server-settings";
@@ -62,6 +63,7 @@ type TestServices =
 	| Ids.Service
 	| ServerSettings.Service
 	| EventBus.Service
+	| LinkedComputerLinks.Service
 	| Egress.Service;
 
 /**
@@ -124,6 +126,7 @@ const fakes: Layer.Layer<TestServices, never, Database> = Layer.mergeAll(
 	unimplemented(Operations.Service, { "workspaces.list": () => Effect.succeed([]) }),
 	// A stream's case supplies the operation it follows.
 	unimplemented(Operations.LongRunning),
+	unimplemented(LinkedComputerLinks.Service),
 	unimplemented(PageAuthentication.Service),
 	identifiedBy(async () => null),
 	sessionsFromCookies,

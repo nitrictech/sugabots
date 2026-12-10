@@ -1547,6 +1547,49 @@
 				"ResourceHidden": 404
 			}
 		},
+		"linkedComputers.forget": {
+			"route": "DELETE /linked-computers/:linkedComputer",
+			"answers": [
+				204
+			],
+			"params": {
+				"linkedComputer": "uuid"
+			},
+			"query": {},
+			"body": {},
+			"errors": {
+				"ActionForbidden": 403,
+				"ResourceHidden": 404
+			}
+		},
+		"linkedComputers.list": {
+			"route": "GET /linked-computers",
+			"answers": [
+				200
+			],
+			"params": {},
+			"query": {},
+			"body": {},
+			"errors": {
+				"ActionForbidden": 403
+			}
+		},
+		"linkedComputers.register": {
+			"route": "POST /linked-computers",
+			"answers": [
+				200
+			],
+			"params": {},
+			"query": {},
+			"body": {
+				"machineKey": "uuid",
+				"name": "string",
+				"platform": "string"
+			},
+			"errors": {
+				"ActionForbidden": 403
+			}
+		},
 		"modelProviders.addModel": {
 			"route": "POST /workspaces/:workspace/model-providers/:providerId/models",
 			"answers": [

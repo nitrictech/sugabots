@@ -50,6 +50,7 @@
 		"./files/pages": "./src/files/pages.ts",
 		"./files/unsent-attachments": "./src/files/unsent-attachments.ts",
 		"./ids/ids": "./src/ids/ids.ts",
+		"./linked-computers/linked-computer-links": "./src/linked-computers/linked-computer-links.ts",
 		"./notifications/notifications": "./src/notifications/notifications.ts",
 		"./operations/automations/index": "./src/operations/automations/index.ts",
 		"./operations/layer": "./src/operations/layer.ts",

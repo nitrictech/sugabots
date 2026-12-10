@@ -1,0 +1,929 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "2e7dc53f-6b21-467c-9033-e47fc91a52cb",
+  "prevIds": [
+    "0128e615-e42f-4431-be90-a71bad1d40d0"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "linked_computer"
+      ],
+      "writes": [
+        "s|tbl|public.linked_computer",
+        "n|tbl|public.linked_computer",
+        "e|tbl|public.linked_computer",
+        "n|rel|public.linked_computer",
+        "n|type|public.linked_computer",
+        "n|rel|public.linked_computer_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "linked_computer_request"
+      ],
+      "writes": [
+        "s|tbl|public.linked_computer_request",
+        "n|tbl|public.linked_computer_request",
+        "e|tbl|public.linked_computer_request",
+        "n|rel|public.linked_computer_request",
+        "n|type|public.linked_computer_request",
+        "n|rel|public.linked_computer_request_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "linked_computer_response_frame"
+      ],
+      "writes": [
+        "s|tbl|public.linked_computer_response_frame",
+        "n|tbl|public.linked_computer_response_frame",
+        "e|tbl|public.linked_computer_response_frame",
+        "n|rel|public.linked_computer_response_frame",
+        "n|type|public.linked_computer_response_frame",
+        "n|rel|public.linked_computer_response_frame_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "linked_computer",
+        "linked_computer_member_machine_idx"
+      ],
+      "writes": [
+        "s|idx|public.linked_computer_member_machine_idx",
+        "n|idx|public.linked_computer_member_machine_idx",
+        "e|idx|public.linked_computer_member_machine_idx",
+        "n|rel|public.linked_computer_member_machine_idx"
+      ],
+      "reads": [
+        "n|tbl|public.linked_computer",
+        "n|sch|public",
+        "n|col|public.linked_computer.member_id",
+        "n|col|public.linked_computer.machine_key"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "linked_computer",
+        "linked_computer_token_digest_idx"
+      ],
+      "writes": [
+        "s|idx|public.linked_computer_token_digest_idx",
+        "n|idx|public.linked_computer_token_digest_idx",
+        "e|idx|public.linked_computer_token_digest_idx",
+        "n|rel|public.linked_computer_token_digest_idx"
+      ],
+      "reads": [
+        "n|tbl|public.linked_computer",
+        "n|sch|public",
+        "n|col|public.linked_computer.token_digest"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "linked_computer_request",
+        "linked_computer_request_pending_idx"
+      ],
+      "writes": [
+        "s|idx|public.linked_computer_request_pending_idx",
+        "n|idx|public.linked_computer_request_pending_idx",
+        "e|idx|public.linked_computer_request_pending_idx",
+        "n|rel|public.linked_computer_request_pending_idx"
+      ],
+      "reads": [
+        "n|tbl|public.linked_computer_request",
+        "n|sch|public",
+        "n|col|public.linked_computer_request.linked_computer_id",
+        "n|col|public.linked_computer_request.claim_by"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "linked_computer_request",
+        "linked_computer_request_generation_idx"
+      ],
+      "writes": [
+        "s|idx|public.linked_computer_request_generation_idx",
+        "n|idx|public.linked_computer_request_generation_idx",
+        "e|idx|public.linked_computer_request_generation_idx",
+        "n|rel|public.linked_computer_request_generation_idx"
+      ],
+      "reads": [
+        "n|tbl|public.linked_computer_request",
+        "n|sch|public",
+        "n|col|public.linked_computer_request.claimed_by_generation"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "linked_computer_request",
+        "linked_computer_request_expiry_idx"
+      ],
+      "writes": [
+        "s|idx|public.linked_computer_request_expiry_idx",
+        "n|idx|public.linked_computer_request_expiry_idx",
+        "e|idx|public.linked_computer_request_expiry_idx",
+        "n|rel|public.linked_computer_request_expiry_idx"
+      ],
+      "reads": [
+        "n|tbl|public.linked_computer_request",
+        "n|sch|public",
+        "n|col|public.linked_computer_request.expires_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "linked_computer_response_frame",
+        "linked_computer_response_frame_request_idx"
+      ],
+      "writes": [
+        "s|idx|public.linked_computer_response_frame_request_idx",
+        "n|idx|public.linked_computer_response_frame_request_idx",
+        "e|idx|public.linked_computer_response_frame_request_idx",
+        "n|rel|public.linked_computer_response_frame_request_idx"
+      ],
+      "reads": [
+        "n|tbl|public.linked_computer_response_frame",
+        "n|sch|public",
+        "n|col|public.linked_computer_response_frame.request_id",
+        "n|col|public.linked_computer_response_frame.sequence"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "linked_computer"
+      ],
+      "writes": [
+        "s|fk|public.linked_computer.linked_computer_member_id_member_id_fkey",
+        "n|fk|public.linked_computer.linked_computer_member_id_member_id_fkey",
+        "e|fk|public.linked_computer.linked_computer_member_id_member_id_fkey",
+        "n|con|public.linked_computer.linked_computer_member_id_member_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.linked_computer",
+        "n|sch|public",
+        "n|tbl|public.member",
+        "n|sch|public",
+        "n|col|public.linked_computer.member_id",
+        "n|col|public.member.id",
+        "e|uniqueness|public.member.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "linked_computer_response_frame"
+      ],
+      "writes": [
+        "s|fk|public.linked_computer_response_frame.linked_computer_response_frame_n1fX4OPx435N_fkey",
+        "n|fk|public.linked_computer_response_frame.linked_computer_response_frame_n1fX4OPx435N_fkey",
+        "e|fk|public.linked_computer_response_frame.linked_computer_response_frame_n1fX4OPx435N_fkey",
+        "n|con|public.linked_computer_response_frame.linked_computer_response_frame_n1fX4OPx435N_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.linked_computer_response_frame",
+        "n|sch|public",
+        "n|tbl|public.linked_computer_request",
+        "n|sch|public",
+        "n|col|public.linked_computer_response_frame.request_id",
+        "n|col|public.linked_computer_request.id",
+        "e|uniqueness|public.linked_computer_request.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "linked_computer",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "linked_computer_request",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "linked_computer_response_frame",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "uuidv7()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer",
+        "name": "member_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer",
+        "name": "machine_key",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer",
+        "name": "name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer",
+        "name": "platform",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer",
+        "name": "last_seen_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer",
+        "name": "token_digest",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer",
+        "name": "token_expires_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer",
+        "name": "token_session_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer",
+        "name": "link_session_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer",
+        "name": "holder_process_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer",
+        "name": "generation",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer",
+        "name": "opened_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer_request",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "uuidv7()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer_request",
+        "name": "linked_computer_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer_request",
+        "name": "payload",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer_request",
+        "name": "claim_by",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer_request",
+        "name": "finish_by",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer_request",
+        "name": "expires_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer_request",
+        "name": "claimed_by_generation",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer_request",
+        "name": "cancelled_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer_response_frame",
+        "name": "sequence",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": {
+          "type": "always",
+          "name": "linked_computer_response_frame_sequence_seq",
+          "increment": "1",
+          "startWith": "1",
+          "minValue": "1",
+          "maxValue": "9223372036854775807",
+          "cache": 1,
+          "cycle": false
+        },
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer_response_frame",
+        "name": "request_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer_response_frame",
+        "name": "frame",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer",
+        "name": "linked_computer_member_machine_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "member_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "machine_key",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer",
+        "name": "linked_computer_token_digest_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "token_digest",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "\"token_digest\" is not null",
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer_request",
+        "name": "linked_computer_request_pending_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "linked_computer_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "claim_by",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"claimed_by_generation\" is null and \"cancelled_at\" is null",
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer_request",
+        "name": "linked_computer_request_generation_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "claimed_by_generation",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"claimed_by_generation\" is not null",
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer_request",
+        "name": "linked_computer_request_expiry_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "expires_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer_response_frame",
+        "name": "linked_computer_response_frame_request_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "request_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "sequence",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer",
+        "name": "linked_computer_member_id_member_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "member_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "member",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer_response_frame",
+        "name": "linked_computer_response_frame_n1fX4OPx435N_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "request_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "linked_computer_request",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer",
+        "name": "linked_computer_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer_request",
+        "name": "linked_computer_request_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer_response_frame",
+        "name": "linked_computer_response_frame_pkey",
+        "columns": [
+          "sequence"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "linked_computer",
+        "name": "linked_computer_one_owner",
+        "value": "num_nonnulls(\"member_id\") = 1",
+        "entityType": "checks"
+      }
+    }
+  ]
+}
