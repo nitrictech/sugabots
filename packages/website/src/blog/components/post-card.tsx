@@ -51,7 +51,7 @@ export function PostCover({ post, className }: { post: BlogPost; className?: str
 			</p>
 			<div className="absolute right-5 bottom-0 flex items-end gap-1 sm:right-7">
 				{small && <StillBotFace {...small} className="size-9 translate-y-1/4" />}
-				{large && <StillBotFace {...large} className="size-15 translate-y-1/4" />}
+				{large && <StillBotFace {...large} className="size-16 translate-y-1/4" />}
 				{medium && <StillBotFace {...medium} className="size-11 translate-y-1/4" />}
 			</div>
 		</div>
@@ -73,9 +73,8 @@ export function PostCard({ post }: { post: BlogPost }) {
 			<span className="text-lg/snug font-semibold text-balance decoration-landing-rule decoration-1 underline-offset-4 group-hover:underline group-focus-visible:underline">
 				{post.title}
 			</span>
-			<span className="flex items-center gap-2 text-sm text-landing-muted">
+			<span className="flex items-center gap-4 text-sm text-landing-muted">
 				<Author />
-				<span aria-hidden>·</span>
 				<time dateTime={post.published} className="tabular-nums">
 					{publishedDate(post.published)}
 				</time>

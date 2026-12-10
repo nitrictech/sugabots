@@ -54,7 +54,7 @@ export function ShareButtons({ url, title }: { url: string; title: string }) {
 					aria-label={label}
 					className={shareButton}
 				>
-					<Icon className="size-3.75" />
+					<Icon className="size-4" />
 				</a>
 			))}
 		</div>
