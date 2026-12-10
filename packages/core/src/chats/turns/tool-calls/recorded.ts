@@ -20,6 +20,8 @@ export interface RecordingOptions {
 	chatId: string;
 	/** Whether the tool may change something at the other end. Built-in tools do not. */
 	writeOrDelete?: boolean;
+	/** A request whose outcome was lost cannot be sent again, even if it only reads. */
+	neverReplay?: boolean;
 	/** The tool the call is bound to: a connector's, as configured now; a built-in one when unset. */
 	binding?: ApprovalBinding;
 	/** For a call that waited for approval: what it must still match to run. */
@@ -83,6 +85,7 @@ export function recorded(key: string, tool: Tool, options: RecordingOptions): To
 		run,
 		chatId,
 		writeOrDelete = false,
+		neverReplay,
 		binding = { kind: "built-in" },
 		approval,
 	} = options;
@@ -94,6 +97,7 @@ export function recorded(key: string, tool: Tool, options: RecordingOptions): To
 						toolCallId: callOptions.toolCallId,
 						tool: key,
 						input,
+						...(neverReplay && { neverReplay }),
 						binding: approval.binding,
 						writeOrDelete,
 					})
@@ -101,6 +105,7 @@ export function recorded(key: string, tool: Tool, options: RecordingOptions): To
 						toolCallId: callOptions.toolCallId,
 						tool: key,
 						input,
+						...(neverReplay && { neverReplay }),
 						writeOrDelete,
 						binding,
 					});

@@ -13,7 +13,7 @@ import type { TurnBounds } from "../principal.ts";
  * automation's trigger posted, and a personal bot's act for its creator.
  */
 
-import type { RunTriggerKind } from "@sugabots/contracts";
+import type { ChatKind, RunTriggerKind } from "@sugabots/contracts";
 import { eq, isNotNull, type SQLWrapper, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
@@ -35,6 +35,7 @@ import { isUuid } from "../ids/ids.ts";
 export interface TurnFacts {
 	readonly turn: string;
 	readonly chat: string;
+	readonly chatKind: ChatKind;
 	readonly workspace: string;
 	readonly bot: string;
 	readonly status: TurnStatus;
@@ -83,6 +84,7 @@ export const turnFacts = (db: Executor, turnId: string) =>
 			.select({
 				turn: turn.id,
 				chat: turn.chatId,
+				chatKind: placedChat.kind,
 				bot: turn.botId,
 				status: turn.status,
 				retrying: turn.retrying,
@@ -115,6 +117,7 @@ export const turnFacts = (db: Executor, turnId: string) =>
 		const facts: TurnFacts = {
 			turn: row.turn,
 			chat: row.chat,
+			chatKind: row.chatKind,
 			workspace: row.workspace,
 			bot: row.bot,
 			status: row.status,
@@ -152,11 +155,16 @@ export const turnFacts = (db: Executor, turnId: string) =>
  * follow-up in that run's chat counts too: it reads the same untrusted
  * trigger data as the run's own work, so it keeps the run's safeguards.
  */
-export function startedFromOutside(facts: TurnFacts) {
+export function startedFromOutside(facts: Pick<TurnFacts, "run">) {
 	return facts.run?.startedBy === "webhook" || facts.run?.startedBy === "github";
 }
 
-export function hasMemberBounds(facts: TurnFacts, asker = askerOf(facts)) {
+type MemberBoundsFacts = Pick<
+	TurnFacts,
+	"personalBotCreator" | "inOwnChats" | "reason" | "briefTurnRule" | "run" | "askedBy"
+>;
+
+export function hasMemberBounds(facts: MemberBoundsFacts, asker = askerOf(facts)) {
 	return (
 		facts.personalBotCreator !== null &&
 		facts.personalBotCreator === asker &&
@@ -164,6 +172,11 @@ export function hasMemberBounds(facts: TurnFacts, asker = askerOf(facts)) {
 		(facts.reason !== "brief" || facts.briefTurnRule === "memberBounds") &&
 		!startedFromOutside(facts)
 	);
+}
+
+/** Whether a turn's asker may give this bot access to their linked computers here. */
+export function canUseLinkedComputers(facts: MemberBoundsFacts & Pick<TurnFacts, "chatKind">) {
+	return facts.chatKind !== "automation_feed" && hasMemberBounds(facts);
 }
 
 export function turnBounds(facts: TurnFacts, asker: string, project: string): TurnBounds {
@@ -182,7 +195,7 @@ export function asksBeforeAllTools(facts: TurnFacts) {
 }
 
 /** The member a turn acts for: whoever asked it, or for a personal bot's run, its creator. */
-export function askerOf(facts: TurnFacts): string | undefined {
+export function askerOf(facts: Pick<TurnFacts, "askedBy">): string | undefined {
 	return facts.askedBy.kind === "nobody" ? undefined : (facts.askedBy.member ?? undefined);
 }
 

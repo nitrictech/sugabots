@@ -126,6 +126,7 @@ function show(
 				approvalPermissions={{
 					approveToolCallsIn: (over.canApprove ?? true) ? shown.map((message) => message.id) : [],
 					approveComputerRequests: over.canApprove ?? true,
+					useLinkedComputers: false,
 					interruptTurns: [],
 				}}
 			/>

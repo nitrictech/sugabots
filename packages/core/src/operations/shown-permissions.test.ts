@@ -433,6 +433,7 @@ describe("what the API tells a member agrees with what its operations let them d
 			expect(details.permissions).toEqual({
 				approveToolCallsIn: [],
 				approveComputerRequests: false,
+				useLinkedComputers: false,
 				interruptTurns: [],
 			});
 			expect(

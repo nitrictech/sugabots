@@ -252,7 +252,10 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 			{ workspaceId, role: "editor" },
 		);
 		const stranger = await createTestMember({ name: "Outside the workspace" });
-		expect(await chats.get(opened.id)).toMatchObject({ chat: { id: opened.id } });
+		expect(await chats.get(opened.id)).toMatchObject({
+			chat: { id: opened.id },
+			permissions: { useLinkedComputers: true },
+		});
 		for (const memberId of [otherEditor.id, stranger.id]) {
 			await expect(asMember(call, memberId).get(opened.id)).rejects.toMatchObject({
 				_tag: "ResourceHidden",

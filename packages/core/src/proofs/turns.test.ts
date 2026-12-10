@@ -39,6 +39,7 @@ import {
 	turn,
 } from "../database/schema.ts";
 import { closeDatabase, onDatabase, runOnPostgres } from "../database/testing.ts";
+import { LinkedComputerTools } from "../linked-computers/tools.ts";
 import { callTool } from "../operations/connectors/call-tool.ts";
 import { searchTools } from "../operations/connectors/search-tools.ts";
 import { ApprovalCheckReached, type Call } from "../operations/operation.ts";
@@ -749,6 +750,11 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 						let reads = 0;
 						const result = yield* searchTools.run(acting, { query }, { kind: "request" }).pipe(
 							Effect.provideService(ConnectorCalls.Service, calls),
+							Effect.provide(
+								unimplemented(LinkedComputerTools.Service, {
+									searchOffers: () => Effect.succeed({}),
+								}),
+							),
 							Effect.provideService(Database, {
 								...database,
 								execute: (run) => {

@@ -19,6 +19,7 @@ import type { Computers } from "../computers/computers.ts";
 import { query, transaction } from "../database/database.ts";
 import {
 	automation,
+	automationFeed,
 	automationRun,
 	automationTrigger,
 	bot,
@@ -317,6 +318,29 @@ export async function seedAutomation(
 		),
 	);
 	return row.id;
+}
+
+/** The feed of an automation, in the automation's project. */
+export async function seedAutomationFeed(workspaceId: string, automationId: string) {
+	const chatId = randomUUID();
+	await runOnPostgres(
+		transaction(
+			Effect.gen(function* () {
+				yield* query((db) =>
+					db.insert(chat).values({
+						id: chatId,
+						workspaceId,
+						kind: "automation_feed",
+						title: "Automation feed",
+					}),
+				);
+				yield* query((db) =>
+					db.insert(automationFeed).values({ chatId, workspaceId, automationId }),
+				);
+			}),
+		),
+	);
+	return chatId;
 }
 
 /** A routine of `automationId`, due `dueInSeconds` from now: negative when it is already due. */

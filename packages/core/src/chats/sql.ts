@@ -759,6 +759,8 @@ export const toolCall = pgTable(
 		decidedById: uuid("decided_by_id").references(() => member.id, { onDelete: "set null" }),
 		decidedAt: timestamp("decided_at", { withTimezone: true }),
 		connectorId: uuid("connector_id"),
+		// Keep the approved target even if the member forgets the computer.
+		linkedComputerId: uuid("linked_computer_id"),
 		connectorRevision: integer("connector_revision"),
 		remoteToolName: text("remote_tool_name"),
 		/** The complete input used for continuation; `input` below is display-bounded. */

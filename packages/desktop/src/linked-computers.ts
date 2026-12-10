@@ -131,7 +131,7 @@ export class LinkedComputers {
 	localServers(key: MemberKey): Promise<LocalMcpServers> {
 		let servers = this.#localServers.get(key);
 		if (!servers) {
-			servers = LocalMcpServers.load(key, this.#settings, () => this.#events.changed());
+			servers = LocalMcpServers.load(key, this.#settings, () => this.#toolsChanged(key));
 			this.#localServers.set(key, servers);
 		}
 		return servers;
@@ -144,6 +144,12 @@ export class LinkedComputers {
 			return member ? [this.#account(saved, server, member.key)] : [];
 		});
 		return { accounts: await Promise.all(accounts) };
+	}
+
+	/** The member's local MCP servers changed, so their gateway may offer different tools. */
+	#toolsChanged(key: MemberKey): void {
+		this.#links.get(key)?.link.toolsChanged();
+		this.#events.changed();
 	}
 
 	async #account(

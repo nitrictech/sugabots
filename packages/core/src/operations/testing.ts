@@ -16,6 +16,7 @@ import { EventStore } from "../database/events/store.ts";
 import { runOnPostgres, type TestInfrastructure } from "../database/testing.ts";
 import { Email } from "../email/email.ts";
 import { LiveDocuments } from "../files/live-documents/live-documents.ts";
+import { LinkedComputerLinks } from "../linked-computers/linked-computer-links.ts";
 import type { Principal } from "../principal.ts";
 import { ConnectorCalls } from "../providers/connectors/connector-calls.ts";
 import { Models } from "../providers/models/models.ts";
@@ -255,6 +256,7 @@ async function buildOperationRegistries(over: ServedOver) {
 		over.serverSettings ? Layer.succeed(ServerSettings.Service, over.serverSettings) : Layer.empty,
 		Layer.succeed(Email.Service, over.email ?? unsentEmail),
 		over.accounts ?? unimplemented(Accounts.Service, { requireEmailVerification: false }),
+		unimplemented(LinkedComputerLinks.Service),
 		over.bus ?? Layer.succeed(EventBus.Service, bus),
 		Layer.succeed(Models.Service, over.models ?? unusedModel()),
 		// Streams read what they send from the events stored in the test database.

@@ -329,6 +329,7 @@ describe("a bot's chat", () => {
 		const permissions = (interruptTurns: Array<{ replyId: string; turnId: string }>) => ({
 			approveToolCallsIn: [],
 			approveComputerRequests: false,
+			useLinkedComputers: false,
 			interruptTurns,
 		});
 		client.api.chats.interruptTurn.mockReturnValue(Effect.undefined);

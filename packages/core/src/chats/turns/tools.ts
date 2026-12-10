@@ -9,6 +9,7 @@ import { asSchema, type JSONSchema7, type Tool, type ToolResultPart, type ToolSe
 import { Context, Effect, Layer, type Scope } from "effect";
 import { type Database, effectRunner } from "../../database/database.ts";
 import { ChatFileStore } from "../../files/chat-file-store.ts";
+import { LinkedComputerTools } from "../../linked-computers/tools.ts";
 import type { Operations } from "../../operations/registry.ts";
 import { canWriteFilesInChat } from "../../proofs/can-change-file.ts";
 import type { RunsTurn } from "../../proofs/runs-turn.ts";
@@ -20,9 +21,16 @@ import { processLayer, Tier } from "../../tiers.ts";
 import { BotStore } from "../../workspaces/bots/bot-store.ts";
 import { TurnComputers } from "../tools/computer/turn-computers.ts";
 import { buildCatalog } from "../tools/tool-search/catalog.ts";
-import { CALL_TOOL, callToolTool, toolCatalogNote } from "../tools/tool-search/tool.ts";
+import {
+	CALL_TOOL,
+	callToolTool,
+	catalogCallInput,
+	parseCallToolInput,
+	toolCatalogNote,
+} from "../tools/tool-search/tool.ts";
 import { connectorToolsForStep } from "./connector-tools.ts";
 import { executionFence, holdTurnForToolWrite } from "./fence.ts";
+import { approvedLinkedComputerTool, linkedComputerToolForStep } from "./linked-computer-tools.ts";
 import type {
 	ApprovalAsked,
 	ApprovalBinding,
@@ -87,6 +95,7 @@ export interface ToolCallRecorder {
 		readonly toolCallId: string;
 		readonly tool: string;
 		readonly input: unknown;
+		readonly neverReplay?: boolean;
 		readonly writeOrDelete: boolean;
 		/** The tool the call is bound to: a connector's, as configured now, or a built-in one. */
 		readonly binding: ApprovalBinding;
@@ -105,6 +114,7 @@ export interface ToolCallRecorder {
 		readonly tool: string;
 		readonly input: unknown;
 		readonly binding: ApprovalBinding;
+		readonly neverReplay?: boolean;
 		readonly writeOrDelete: boolean;
 	}) => Effect.Effect<CallRecord | undefined>;
 }
@@ -191,6 +201,7 @@ export class Service extends Context.Service<Service, Interface>()("@sugabots/co
 export const make = Effect.gen(function* () {
 	const searchProviders = yield* SearchProviderStore.Service;
 	const connectorCalls = yield* ConnectorCalls.Service;
+	const linkedComputerTools = yield* LinkedComputerTools.Service;
 	const turnComputers = yield* TurnComputers.Service;
 	const files = yield* ChatFileStore.Service;
 	const serverSettings = yield* ServerSettings.Service;
@@ -276,15 +287,37 @@ export const make = Effect.gen(function* () {
 				turn,
 				recording,
 			);
+			const linked = yield* linkedComputerTools.offer(
+				principal,
+				connectors.handles ?? Object.values(connectors.tools).map(({ handle }) => handle),
+			);
+			const linkedTools = linked.tools;
+			const linkedDispatch = new Map(
+				Object.entries(linkedTools).map(
+					([key, target]) =>
+						[
+							key,
+							linkedComputerToolForStep(principal, operations, key, target, recording),
+						] as const,
+				),
+			);
+			const catalogDispatch = {
+				...connectorDispatch.dispatched,
+				...Object.fromEntries([...linkedDispatch].map(([key, entry]) => [key, entry.tool])),
+			};
 			let changedApproval: string | undefined;
-			for (const { tool, binding } of turn.approvals) {
-				if (binding.kind === "built-in" && !dispatched.has(tool)) {
-					changedApproval ??= tool;
-				}
+			const approvedLinkedTools = new Map<string, Tool>();
+			for (const { tool, binding, toolCallId } of turn.approvals) {
+				if (binding.kind === "built-in" && !dispatched.has(tool)) changedApproval ??= tool;
+				if (binding.kind === "linkedComputer")
+					approvedLinkedTools.set(
+						toolCallId,
+						approvedLinkedComputerTool(principal, operations, tool, binding, recording),
+					);
 			}
-			const catalog = buildCatalog(connectors.tools, {});
+			const catalog = buildCatalog({ ...connectors.tools, ...linkedTools }, {});
 			const tools: ToolSet = {
-				[CALL_TOOL]: callToolTool({ catalog, tools: connectorDispatch.dispatched }),
+				[CALL_TOOL]: callToolTool({ catalog, tools: catalogDispatch }),
 			};
 			for (const [name, entry] of dispatched) tools[name] = entry.tool;
 			const botConnectorsPageUrl = `${serverSettings.webAppUrl}${connectorsPagePath({ workspaceSlug: setting.workspaceSlug, botHandle: setting.bot.handle })}`;
@@ -305,6 +338,7 @@ export const make = Effect.gen(function* () {
 				],
 				toolCatalog: toolCatalogNote({
 					catalog,
+					linkedComputers: linked.computers,
 					unavailable: connectors.unavailable,
 					signInExpired: connectors.signInExpired.map(({ handle, projectId }) => ({
 						handle,
@@ -340,9 +374,13 @@ export const make = Effect.gen(function* () {
 									operation.approval(checked.input, phase === "requireApproval"),
 								);
 					}
-					return call.toolName === CALL_TOOL
-						? yield* connectorDispatch.approval(call.input, phase)
-						: undefined;
+					if (call.toolName !== CALL_TOOL) return undefined;
+					const parsed = catalogCallInput(catalogDispatch, call.input);
+					if (!parsed) return false;
+					const linked = linkedDispatch.get(parsed.key);
+					return linked
+						? yield* linked.approval(parsed.arguments, phase === "requireApproval")
+						: yield* connectorDispatch.approval(parsed, phase);
 				});
 			const modelOutput: StepTools["modelOutput"] = (call) =>
 				Effect.promise(async (): Promise<ToolResultOutput> => {
@@ -371,10 +409,12 @@ export const make = Effect.gen(function* () {
 							};
 				});
 			const execute: StepTools["execute"] = async (call, signal) => {
-				const run = tools[call.toolName]?.execute;
+				const approved = call.toolName === CALL_TOOL && approvedLinkedTools.get(call.toolCallId);
+				const run = (approved || tools[call.toolName])?.execute;
 				if (!run) throw new Error(`No tool is called ${call.toolName}`);
+				const input = approved ? parseCallToolInput(call.input)?.arguments : call.input;
 				return lastOutput(
-					run(call.input as never, {
+					run(input as never, {
 						toolCallId: call.toolCallId,
 						messages: [],
 						abortSignal: signal,
@@ -398,7 +438,14 @@ export const make = Effect.gen(function* () {
 			Effect.updateContext((step: Context.Context<Scope.Scope>) => Context.merge(database, step)),
 		);
 
-	return Service.of({ forStep, release: connectorCalls.release });
+	return Service.of({
+		forStep,
+		release: (execution) =>
+			Effect.all([connectorCalls.release(execution), linkedComputerTools.release(execution)], {
+				concurrency: "unbounded",
+				discard: true,
+			}),
+	});
 });
 
 export const layerNoDeps = processLayer(Layer.effect(Service, make));

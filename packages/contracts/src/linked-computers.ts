@@ -114,7 +114,8 @@ export type ServerToLinkedComputer = typeof serverToLinkedComputerSchema.Type;
 
 /**
  * What the app sends up a link: first its `hello` with the link token, then
- * each request's response as a head, body chunks and an end, or a failure.
+ * each request's response as a head, body chunks and an end, or a failure,
+ * and `toolsChanged` whenever its MCP server's tools change.
  */
 export const linkedComputerToServerSchema = Schema.Union([
 	Schema.Struct({ type: Schema.Literal("hello"), token: Schema.String }),
@@ -127,6 +128,14 @@ export const linkedComputerToServerSchema = Schema.Union([
 	Schema.Struct({ type: Schema.Literal("body"), id: Schema.String, chunk: bytesSchema }),
 	Schema.Struct({ type: Schema.Literal("end"), id: Schema.String }),
 	Schema.Struct({ type: Schema.Literal("failed"), id: Schema.String, reason: Schema.String }),
+	/**
+	 * The app's MCP server offers a different set of tools than before: a
+	 * local MCP server was added or removed, was signed in to or its sign-in
+	 * stopped working, or became reachable or unreachable, or a trusted folder
+	 * was added or removed. The server lists the tools again before it uses
+	 * the listing it keeps.
+	 */
+	Schema.Struct({ type: Schema.Literal("toolsChanged") }),
 	Schema.Struct({ type: Schema.Literal("ping") }),
 	Schema.Struct({ type: Schema.Literal("pong") }),
 ]);

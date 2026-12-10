@@ -1,6 +1,8 @@
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { connectorsContracts } from "@sugabots/contracts/operations/connectors";
 import { Effect } from "effect";
+import { buildCatalog } from "../../chats/tools/tool-search/catalog.ts";
+import { LinkedComputerTools } from "../../linked-computers/tools.ts";
 import { approvalRule, proveApproved } from "../../proofs/approved.ts";
 import { named } from "../../proofs/proof.ts";
 import { proveRunsTurn } from "../../proofs/runs-turn.ts";
@@ -14,6 +16,7 @@ export const searchTools = defineOperation(
 			if (principal._tag !== "BotForAsker" && principal._tag !== "AutomationRun")
 				return yield* new ResourceHidden({ resource: "turn" });
 			const calls = yield* ConnectorCalls.Service;
+			const linkedComputers = yield* LinkedComputerTools.Service;
 			return yield* named(
 				principal,
 				principal.turn,
@@ -29,7 +32,8 @@ export const searchTools = defineOperation(
 							approvedInput,
 							turn,
 						);
-						return yield* calls.searchTools(running, approved);
+						const linked = yield* linkedComputers.searchOffers(principal);
+						return yield* calls.searchTools(running, approved, buildCatalog(linked, {}));
 					}),
 			);
 		}),

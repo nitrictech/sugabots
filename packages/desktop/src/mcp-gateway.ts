@@ -26,7 +26,8 @@ const HTTP_METHOD_NOT_ALLOWED = 405;
  * transport's stateless mode, so no session outlives the request it came with
  * and nothing is left behind when the link closes. Stateless mode has no
  * stream for the server to send notifications on, so the gateway sends no
- * `tools/list_changed`; a client lists tools again to see changes.
+ * `tools/list_changed`; the link's `toolsChanged` tells the Sugabots server
+ * instead.
  */
 export async function serveMcpGateway(
 	servers: LocalMcpServers,

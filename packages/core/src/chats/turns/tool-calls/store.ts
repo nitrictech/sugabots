@@ -166,7 +166,12 @@ export interface Interface {
 	readonly decisions: (
 		turnId: string,
 		approvalIds: readonly string[],
-	) => Effect.Effect<ReadonlyMap<string, { status: ToolApprovalStatus; error: UserText | null }>>;
+	) => Effect.Effect<
+		ReadonlyMap<
+			string,
+			{ status: ToolApprovalStatus; error: UserText | null; binding: ApprovalBinding }
+		>
+	>;
 	/**
 	 * Fails these turns' unfinished calls, denying pending approvals, for turns
 	 * that ended before their tools returned. `userMessage` is what members are
@@ -665,6 +670,10 @@ export const make = Effect.gen(function* () {
 										approvalId: toolCall.approvalId,
 										status: toolCall.approvalStatus,
 										error: toolCall.error,
+										connectorId: toolCall.connectorId,
+										connectorRevision: toolCall.connectorRevision,
+										linkedComputerId: toolCall.linkedComputerId,
+										remoteToolName: toolCall.remoteToolName,
 									})
 									.from(toolCall)
 									.where(
@@ -676,8 +685,10 @@ export const make = Effect.gen(function* () {
 					),
 					(rows) =>
 						new Map(
-							rows.flatMap(({ approvalId, status, error }) =>
-								approvalId && status ? [[approvalId, { status, error }] as const] : [],
+							rows.flatMap(({ approvalId, status, error, ...columns }) =>
+								approvalId && status
+									? [[approvalId, { status, error, binding: bindingOf(columns) }] as const]
+									: [],
 							),
 						),
 				),
@@ -834,6 +845,7 @@ function sameCallForApproval(
 	return (
 		row.tool === input.tool &&
 		row.connectorId === binding.connectorId &&
+		row.linkedComputerId === binding.linkedComputerId &&
 		row.remoteToolName === binding.remoteToolName &&
 		sameExecutionInput({ ...row, executionInput: row.executionInput ?? row.input }, input.input)
 	);
@@ -869,6 +881,7 @@ export function sameCallAsSent(
 			{
 				connectorId: row.connectorId,
 				connectorRevision: row.connectorRevision,
+				linkedComputerId: row.linkedComputerId,
 				remoteToolName: row.remoteToolName,
 			},
 			bindingColumns(current.binding),
@@ -879,19 +892,32 @@ export function sameCallAsSent(
 
 function sameExecutionInput(row: ToolCallRow, input: unknown): boolean {
 	return sameRecordedInput(row.tool, row.executionInput, input, {
-		builtIn: row.connectorId === null,
+		builtIn: bindingOf(row).kind === "built-in",
 	});
 }
 
-/** How a binding is stored on the call: a built-in tool's leaves the connector's columns empty. */
-function bindingColumns(binding: ApprovalBinding) {
-	return binding.kind === "connector"
-		? {
-				connectorId: binding.connectorId,
-				connectorRevision: binding.connectorRevision,
-				remoteToolName: binding.remoteToolName,
-			}
-		: { connectorId: null, connectorRevision: null, remoteToolName: null };
+type BindingColumns = Pick<
+	ToolCallRow,
+	"connectorId" | "connectorRevision" | "linkedComputerId" | "remoteToolName"
+>;
+
+function bindingOf(columns: BindingColumns): ApprovalBinding {
+	const { connectorId, connectorRevision, linkedComputerId, remoteToolName } = columns;
+	if (linkedComputerId && remoteToolName)
+		return { kind: "linkedComputer", linkedComputerId, remoteToolName };
+	if (connectorId && connectorRevision !== null && remoteToolName)
+		return { kind: "connector", connectorId, connectorRevision, remoteToolName };
+	return { kind: "built-in" };
+}
+
+/** Both remote bindings keep the tool name the server uses. */
+function bindingColumns(binding: ApprovalBinding): BindingColumns {
+	return {
+		connectorId: binding.kind === "connector" ? binding.connectorId : null,
+		connectorRevision: binding.kind === "connector" ? binding.connectorRevision : null,
+		linkedComputerId: binding.kind === "linkedComputer" ? binding.linkedComputerId : null,
+		remoteToolName: binding.kind === "built-in" ? null : binding.remoteToolName,
+	};
 }
 
 /** The call as an event carries it once it has changed. */

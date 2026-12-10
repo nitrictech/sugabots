@@ -7,6 +7,7 @@
 import { Layer } from "effect";
 import { TurnComputers } from "../chats/tools/computer/turn-computers.ts";
 import { LiveDocuments } from "../files/live-documents/live-documents.ts";
+import { LinkedComputerTools } from "../linked-computers/tools.ts";
 import { ConnectorCalls } from "../providers/connectors/connector-calls.ts";
 import { approvalsLayer } from "./approvals/index.ts";
 import { automationsLayer } from "./automations/index.ts";
@@ -48,6 +49,7 @@ export const layerNoDeps = Operations.layerNoDeps.pipe(
 	),
 	// Computer operations and the bot loop share the service that owns each step's computer.
 	Layer.provideMerge(TurnComputers.layer),
+	Layer.provideMerge(LinkedComputerTools.layer),
 	// The process holds one copy of each live document, which a bot's file tools and a
 	// member's editor both change. `Files.layer` provides this same layer, which a build
 	// makes once, so it is that one; the process builds this registry once.

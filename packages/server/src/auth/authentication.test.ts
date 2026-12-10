@@ -10,11 +10,13 @@ import { EventStore } from "@sugabots/core/database/events/store";
 import { member } from "@sugabots/core/database/schema";
 import { closeDatabase, onDatabase, testInfrastructure } from "@sugabots/core/database/testing";
 import { Email } from "@sugabots/core/email/email";
+import { LinkedComputerLinks } from "@sugabots/core/linked-computers/linked-computer-links";
 import { layer as operationsLayer } from "@sugabots/core/operations/layer";
 import { Operations } from "@sugabots/core/operations/registry";
 import { Models } from "@sugabots/core/providers/models/models";
 import { unusedModel } from "@sugabots/core/providers/models/testing";
 import { ServerSettings } from "@sugabots/core/server-settings/server-settings";
+import { unimplemented } from "@sugabots/core/testing";
 import { eq } from "drizzle-orm";
 import { ConfigProvider, Effect, Layer, ManagedRuntime, Schema } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -64,6 +66,7 @@ async function appWith(
 			SessionAuthentication.layer,
 			operationsLayer.pipe(
 				Layer.provide(chatServicesLayerForTests(bus)),
+				Layer.provide(unimplemented(LinkedComputerLinks.Service)),
 				// Nothing here makes a turn's model request.
 				Layer.provide(Layer.succeed(Models.Service, unusedModel())),
 			),

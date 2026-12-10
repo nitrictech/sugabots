@@ -705,7 +705,7 @@ export type ChatRead = typeof chatReadSchema.Type;
 /** A chat as it is read: where it is, a page of its messages, and who is in it. */
 export const chatDetailsSchema = Schema.Struct({
 	chat: placedChatSchema,
-	/** What this member may decide of the approvals the chat raises, and which turns they may interrupt. */
+	/** What this member may do in this chat and what their turns may use. */
 	permissions: Schema.optional(
 		Schema.Struct({
 			/**
@@ -722,6 +722,8 @@ export const chatDetailsSchema = Schema.Struct({
 			 * project, the chat's.
 			 */
 			approveComputerRequests: Schema.Boolean,
+			/** Whether this chat's bot may use this member's linked computers in turns they ask for here. */
+			useLinkedComputers: Schema.Boolean,
 			/**
 			 * The replies being written whose turns this member may interrupt, each
 			 * with its turn: those they asked for, every one in a project they may

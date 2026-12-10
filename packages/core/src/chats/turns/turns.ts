@@ -241,6 +241,7 @@ export type ApprovalCall = Pick<
 	| "turnId"
 	| "input"
 	| "executionInput"
+	| "linkedComputerId"
 	| "connectorId"
 	| "connectorRevision"
 	| "remoteToolName"

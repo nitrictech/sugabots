@@ -144,6 +144,7 @@ export function storyChatDetails(bot: Bot, messages: Message[] = []): ChatDetail
 		permissions: {
 			approveToolCallsIn: messages.map((message) => message.id),
 			approveComputerRequests: true,
+			useLinkedComputers: false,
 			interruptTurns: [],
 		},
 		automationRun: null,
@@ -237,6 +238,7 @@ export function storyProjectChatDetails(
 		permissions: {
 			approveToolCallsIn: messages.map((message) => message.id),
 			approveComputerRequests: true,
+			useLinkedComputers: false,
 			interruptTurns: [],
 		},
 		automationRun: null,

@@ -161,6 +161,8 @@ type ApprovalListing =
 	| ((tool: string) => Effect.Effect<OfferedTool | undefined, ConnectorToolsUnavailable>);
 
 export interface ConnectorToolSet {
+	/** Handles reserved by the turn's connectors, including ones that couldn't list. */
+	handles?: ReadonlySet<string>;
 	tools: Record<string, OfferedTool>;
 	refreshForApproval: ReadonlyMap<string, ApprovalListing>;
 	/** Connectors left out because their server couldn't be listed. */
@@ -256,7 +258,7 @@ export const layer = layerNoDeps.pipe(
 export const LISTING_LIFETIME = Duration.minutes(15);
 
 /** Spares turns the wait for a server that just failed to answer. */
-const FAILURE_LIFETIME = Duration.minutes(1);
+export const LISTING_FAILURE_LIFETIME = Duration.minutes(1);
 
 interface KeptListing {
 	listing: ServerListing;
@@ -394,7 +396,7 @@ export function from({
 					taken.add(handle);
 				}
 			}
-			return { reached, expired, gitHub, installedUrls };
+			return { reached, expired, gitHub, installedUrls, handles: taken };
 		});
 
 	return {
@@ -455,6 +457,7 @@ export function from({
 					expired: signInExpired,
 					gitHub: foundGitHub,
 					installedUrls,
+					handles,
 				} = yield* connectorsOf(workspaceId, projectIds, turn.principal);
 				const addable = builtInConnectorsAddableTo(installedUrls);
 				const endpointTools = reached
@@ -473,7 +476,14 @@ export function from({
 				};
 				const targets = reached.filter((target) => target.kind === "mcp");
 				if (targets.length === 0) {
-					return { ...offerNothing(), ...ownTools, signInExpired, addable, fromProjectAndBot };
+					return {
+						...offerNothing(),
+						...ownTools,
+						handles,
+						signInExpired,
+						addable,
+						fromProjectAndBot,
+					};
 				}
 				const uploadSide: UploadSide = {
 					chatId: turn.chatId,
@@ -501,7 +511,7 @@ export function from({
 						const failed = failedListings.get(target.connectorId);
 						if (
 							failed?.revision === target.configurationRevision &&
-							now - failed.at < Duration.toMillis(FAILURE_LIFETIME)
+							now - failed.at < Duration.toMillis(LISTING_FAILURE_LIFETIME)
 						) {
 							return needsSignIn(failed.error.cause) ? ("sign_in_expired" as const) : failed.error;
 						}
@@ -624,6 +634,7 @@ export function from({
 						: [];
 				});
 				return {
+					handles,
 					tools: Object.assign({}, ...listed.map(({ tools }) => tools), ownTools.tools),
 					refreshForApproval: new Map<string, ApprovalListing>([
 						...listed.map(({ target, refresh }) => [target.connectorId, refresh] as const),

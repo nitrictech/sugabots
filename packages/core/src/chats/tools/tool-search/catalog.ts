@@ -24,8 +24,10 @@ export const BUILT_IN_HANDLE = "sugabots";
  * first, then the connectors' `tools`, each sorted so the listing is stable
  * across turns.
  */
-export function buildCatalog(
-	tools: Readonly<Record<string, Omit<OfferedTool, "tool">>>,
+export function buildCatalog<
+	ToolDescription extends Omit<CatalogEntry, "key"> & Pick<OfferedTool, "access">,
+>(
+	tools: Readonly<Record<string, ToolDescription>>,
 	builtIn: Readonly<Record<string, Tool>>,
 ): CatalogEntry[] {
 	const own = Object.entries(builtIn).map(([key, found]) => builtInEntry(key, found));

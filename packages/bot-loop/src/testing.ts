@@ -20,6 +20,7 @@ import {
 	type TestInfrastructure,
 } from "@sugabots/core/database/testing";
 import { Email } from "@sugabots/core/email/email";
+import { LinkedComputerLinks } from "@sugabots/core/linked-computers/linked-computer-links";
 import { layerNoDeps as operationsLayerNoDeps } from "@sugabots/core/operations/layer";
 import { RunningTurn } from "@sugabots/core/operations/running-turn";
 import { servedOperations } from "@sugabots/core/operations/testing";
@@ -488,6 +489,7 @@ export interface Outside {
 	readonly egress?: Layer.Layer<Egress.Service>;
 	readonly computerSignIn?: Layer.Layer<ComputerSignIn.Service>;
 	readonly connectorTools?: ConnectorCatalog.Interface;
+	readonly linkedComputerLinks?: LinkedComputerLinks.Interface;
 }
 
 /**
@@ -537,7 +539,8 @@ export async function botLoopOnPostgres(
 				saved.events === outside.events &&
 				saved.egress === outside.egress &&
 				saved.computerSignIn === outside.computerSignIn &&
-				saved.connectorTools === outside.connectorTools,
+				saved.connectorTools === outside.connectorTools &&
+				saved.linkedComputerLinks === outside.linkedComputerLinks,
 		);
 		if (existing) return existing.built;
 
@@ -560,6 +563,9 @@ export async function botLoopOnPostgres(
 			unimplemented(Accounts.Service, { requireEmailVerification: false }),
 			Layer.succeed(EventBus.Service, outside.events ?? EventBus.inProcess()),
 			EventStore.layer,
+			outside.linkedComputerLinks
+				? Layer.succeed(LinkedComputerLinks.Service, outside.linkedComputerLinks)
+				: unimplemented(LinkedComputerLinks.Service),
 			Layer.succeed(Models.Service, outside.model),
 		);
 		const environment = RunningTurn.layer.pipe(
@@ -618,14 +624,13 @@ export async function botLoopOnPostgres(
 	const runTurn = async (
 		chatId: string,
 		outside: Outside,
-		options: {
+		options: Pick<LoopOptions, "clock" | "beforeRecord"> & {
 			readonly beforeSteps?: (turnId: string) => Promise<unknown>;
-			readonly clock?: Clock.Clock;
 		} = {},
 	) => {
 		const [run] = await runOnPostgres(runningTurns(chatId));
 		if (!run) throw new Error("no turn running");
-		const { steps, authentication } = await loopOver(outside, { clock: options.clock });
+		const { steps, authentication } = await loopOver(outside, options);
 		const opened = await steps.open(run.request, 0);
 		if (opened._tag !== "Opened") throw new Error("the turn may not run");
 		await options.beforeSteps?.(opened.turnId);

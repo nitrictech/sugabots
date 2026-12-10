@@ -5,7 +5,10 @@ import { proveIsMember } from "../../proofs/is-member.ts";
 import { named } from "../../proofs/proof.ts";
 import { defineOperation } from "../operation.ts";
 
+import { callTool } from "./call-tool.ts";
+
 export const linkedComputersOperations = {
+	"linkedComputers.callTool": callTool,
 	"linkedComputers.register": defineOperation(
 		linkedComputersContracts["linkedComputers.register"],
 		(principal, input) =>

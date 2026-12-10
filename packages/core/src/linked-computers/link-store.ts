@@ -113,6 +113,8 @@ export const open = (token: string, holderProcessId: string, generation: string)
 						generation,
 						openedAt: now,
 						lastSeenAt: now,
+						// The app's tools may have changed while it was offline.
+						toolsListedAt: null,
 					})
 					.where(eq(linkedComputer.id, row.id)),
 			);
@@ -161,6 +163,18 @@ export const heardFrom = (link: Link) =>
 			.update(linkedComputer)
 			.set({ lastSeenAt: now })
 			.where(and(matches(link), heardRecently)),
+	);
+
+/**
+ * Makes the next turn list the linked computer's tools again. Its last tools
+ * are kept, for while it is offline.
+ */
+export const markListingStale = (link: Link) =>
+	query((db) =>
+		db
+			.update(linkedComputer)
+			.set({ toolsListedAt: null })
+			.where(and(matches(link), isNotNull(linkedComputer.toolsListedAt))),
 	);
 
 export const close = (link: Link) =>

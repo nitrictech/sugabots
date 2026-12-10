@@ -1268,6 +1268,7 @@ describe("the live document stage", () => {
 				permissions: {
 					approveToolCallsIn: [],
 					approveComputerRequests: false,
+					useLinkedComputers: false,
 					interruptTurns: [{ replyId: "0199a3a0-0000-7000-8000-0000000000d6", turnId }],
 				},
 			}),

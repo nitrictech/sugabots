@@ -104,6 +104,11 @@ export const approvalBindingSchema = Schema.Union([
 		connectorRevision: Schema.Int,
 		remoteToolName: Schema.String,
 	}),
+	Schema.Struct({
+		kind: Schema.Literal("linkedComputer"),
+		linkedComputerId: Schema.String,
+		remoteToolName: Schema.String,
+	}),
 	Schema.Struct({ kind: Schema.Literal("built-in") }),
 ]);
 export type ApprovalBinding = typeof approvalBindingSchema.Type;

@@ -1299,7 +1299,7 @@ declare const otherSearchApproval: RecordedApproval<
 >;
 
 export const connectorSearchMistakes = Effect.gen(function* () {
-	// @ts-expect-error TS2554 [Expected 2 arguments, but got 1.] Connector tool search requires approval.
+	// @ts-expect-error TS2554 [Expected 2-3 arguments, but got 1.] Connector tool search requires approval.
 	yield* connectorCalls.searchTools(connectorTurn);
 	// @ts-expect-error TS2345 [parameter of type 'Approved<"principal", "other call", ["turn"], "connectors.searchToo] The recorded approval belongs to a different turn principal.
 	yield* connectorCalls.searchTools(connectorTurn, otherSearchApproval);

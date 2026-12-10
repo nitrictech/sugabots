@@ -15,7 +15,7 @@ describe("MCP sessions", () => {
 		const call = (sessions: ReturnType<typeof connectorSessions>) =>
 			sessions.use("connector:1", connect, (session) =>
 				session.run(
-					{ tools: [], definitions: { tools: [] }, instructions: undefined },
+					{ definitions: { tools: [] } },
 					"lookup",
 					{},
 					{

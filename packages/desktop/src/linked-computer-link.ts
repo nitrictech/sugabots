@@ -32,6 +32,9 @@ const MAX_RETRY_DELAY_MS = 30_000;
 /** How long a link must stay ready before the next retry starts from the first delay again. */
 const STABLE_LINK_MS = 30_000;
 
+/** How long after the gateway's tools change the app tells the server, so a burst of changes is told once. */
+const TOOLS_CHANGED_DELAY_MS = 500;
+
 /** The most requests the app answers at once on one link; more are refused. */
 const MAX_CONCURRENT_REQUESTS = 8;
 
@@ -123,6 +126,7 @@ export class LinkedComputerLink {
 	#handshakeTimer: NodeJS.Timeout | undefined;
 	#stableTimer: NodeJS.Timeout | undefined;
 	#retryTimer: NodeJS.Timeout | undefined;
+	#toolsChangedTimer: NodeJS.Timeout | undefined;
 	#retryDelayMs = FIRST_RETRY_DELAY_MS;
 	/** Each request being answered, by id, until its answer has finished, even once cancelled. */
 	readonly #requests = new Map<string, AbortController>();
@@ -139,10 +143,25 @@ export class LinkedComputerLink {
 		return this.#status;
 	}
 
+	/**
+	 * Tells the server, shortly after, that the gateway offers different tools
+	 * now, so it lists them again. A link not ready by then tells it nothing:
+	 * the server lists them again whenever a link opens.
+	 */
+	toolsChanged(): void {
+		this.#toolsChangedTimer ??= setTimeout(() => {
+			this.#toolsChangedTimer = undefined;
+			const open = this.#open;
+			if (open?.ready) this.#send(open, { type: "toolsChanged" });
+		}, TOOLS_CHANGED_DELAY_MS);
+	}
+
 	/** Closes the link for good, abandoning the requests it is answering. */
 	stop(): void {
 		this.#stopped = true;
 		clearTimeout(this.#retryTimer);
+		clearTimeout(this.#toolsChangedTimer);
+		this.#toolsChangedTimer = undefined;
 		this.#registering?.abort();
 		this.#registering = undefined;
 		const open = this.#open;

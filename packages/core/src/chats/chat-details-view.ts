@@ -12,7 +12,9 @@ import type { InvalidCursor } from "@sugabots/contracts/errors/chat-reads";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { and, eq, inArray, isNull, or, type SQLWrapper, sql } from "drizzle-orm";
 import { Context, DateTime, Effect, Layer } from "effect";
+import { canUseLinkedComputers } from "../authentication/turn-facts.ts";
 import { membersReachingProject } from "../authorization/access.ts";
+import { personalBotCreator } from "../authorization/permissions.ts";
 import { type Executor, query, serviceOperations } from "../database/database.ts";
 import type * as schema from "../database/schema.ts";
 import {
@@ -309,6 +311,7 @@ type ApprovalPermissions = NonNullable<ChatDetails["permissions"]>;
 const NO_APPROVALS: Readonly<ApprovalPermissions> = {
 	approveToolCallsIn: [],
 	approveComputerRequests: false,
+	useLinkedComputers: false,
 	interruptTurns: [],
 };
 
@@ -367,9 +370,26 @@ const approvalPermissionsIn = <P, C>(reach: ReachesChat<P, C>, row: Chat) =>
 					),
 				),
 		);
+		const defaultOf = reach.project.defaultOf;
+		const run = row.automationRun;
+		const useLinkedComputers = canUseLinkedComputers({
+			chatKind: row.kind,
+			inOwnChats: defaultOf !== null && defaultOf.id === (run?.botId ?? row.botId),
+			personalBotCreator: defaultOf ? personalBotCreator(defaultOf) : null,
+			run: run && {
+				run: run.id,
+				automation: run.automationId,
+				bot: run.botId,
+				startedBy: run.triggerKind,
+			},
+			askedBy: { kind: "member", member },
+			reason: "default",
+			briefTurnRule: null,
+		});
 		const permissions: ApprovalPermissions = {
 			approveToolCallsIn: replies.map((reply) => reply.id),
 			approveComputerRequests: managesProject,
+			useLinkedComputers,
 			interruptTurns: interruptible,
 		};
 		return permissions;

@@ -1,6 +1,7 @@
 import { on, once } from "node:events";
 import { createServer } from "node:http";
 import { NodeHttpServer } from "@effect/platform-node";
+import { Offline, UnknownOutcome } from "@sugabots/contracts/errors/linked-computers";
 import { API_BASE_PATH } from "@sugabots/contracts/http";
 import {
 	LINKED_COMPUTER_LINK_PATH,
@@ -14,7 +15,9 @@ import {
 	serverToLinkedComputerSchema,
 } from "@sugabots/contracts/linked-computers";
 import {
+	seedBot,
 	seedMember,
+	seedProjectChat,
 	seedSession,
 	seedWorkspace,
 } from "@sugabots/core/authentication/seed.test-support";
@@ -35,13 +38,12 @@ import {
 	runOnPostgres,
 	testInfrastructure,
 } from "@sugabots/core/database/testing";
-import {
-	LinkedComputerLinks,
-	Offline,
-	UnknownOutcome,
-} from "@sugabots/core/linked-computers/linked-computer-links";
+import { gatewayReply, gatewayTools } from "@sugabots/core/linked-computers/gateway.test-support";
+import { LinkedComputerLinks } from "@sugabots/core/linked-computers/linked-computer-links";
+import { LinkedComputerTools } from "@sugabots/core/linked-computers/tools";
 import { Operations } from "@sugabots/core/operations/registry";
 import { servedRegistry } from "@sugabots/core/operations/testing";
+import { authenticators, principals } from "@sugabots/core/proofs/world.test-support";
 import { unimplemented } from "@sugabots/core/testing";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { Context, Effect, Exit, Layer, ManagedRuntime, Schema, Scope } from "effect";
@@ -73,9 +75,10 @@ describe.skipIf(!process.env.DATABASE_URL)("linked computers over HTTP and WebSo
 	let owner: Awaited<ReturnType<typeof seedSession>>;
 	let other: Awaited<ReturnType<typeof seedSession>>;
 	let memberId: string;
+	let workspace: string;
 
 	beforeAll(async () => {
-		const workspace = await seedWorkspace();
+		workspace = await seedWorkspace();
 		memberId = await seedMember(workspace, "editor");
 		owner = await seedSession(memberId);
 		other = await seedSession(await seedMember(workspace, "editor"));
@@ -192,6 +195,111 @@ describe.skipIf(!process.env.DATABASE_URL)("linked computers over HTTP and WebSo
 				.set({ finishBy: sql`clock_timestamp() + interval '1 minute'` })
 				.where(eq(linkedComputerRequest.id, id)),
 		);
+
+	/** The tools a turn of a new personal bot of the member is offered. */
+	const offerTurnTools = async () => {
+		const bot = await seedBot(workspace, { visibility: "personal", createdById: memberId });
+		const chat = await seedProjectChat(workspace, bot.defaultProject, memberId);
+		const principal = await principals(await authenticators()).botFor(memberId, bot.id, chat);
+		const links = await callingProcess.runPromise(LinkedComputerLinks.Service);
+		const tools = LinkedComputerTools.from(links);
+		return runOnPostgres(
+			tools
+				.offer(principal, [])
+				.pipe(
+					Effect.ensuring(
+						tools.release({ turn: principal.turn, executionNumber: principal.executionNumber }),
+					),
+				),
+		);
+	};
+
+	/** Answers the gateway's requests down `link` as the app would, until it has answered `tools/list`. */
+	const answerUntilListed = async (link: Awaited<ReturnType<typeof connect>>) => {
+		let listed = false;
+		while (!listed) {
+			const frame = await link.next();
+			if (frame.type === "ping") {
+				link.send({ type: "pong" });
+				continue;
+			}
+			if (frame.type !== "request") throw new Error(`Unexpected frame: ${frame.type}`);
+			expect(frame.path).toBe("/mcp");
+			const body = frame.body === null ? null : Buffer.from(frame.body, "base64").toString();
+			listed = body !== null && JSON.parse(body).method === "tools/list";
+			const response = await gatewayReply({ method: frame.method, body });
+			link.send({
+				type: "response",
+				id: frame.id,
+				status: response.status,
+				headers: [...response.headers],
+			});
+			if (response.body)
+				link.send({
+					type: "body",
+					id: frame.id,
+					chunk: Buffer.from(await response.arrayBuffer()).toString("base64"),
+				});
+			link.send({ type: "end", id: frame.id });
+		}
+	};
+
+	const storedListing = async (id: string) => {
+		const [stored] = await onDatabase((db) =>
+			db
+				.select({
+					tools: linkedComputer.tools,
+					listedAt: linkedComputer.toolsListedAt,
+				})
+				.from(linkedComputer)
+				.where(eq(linkedComputer.id, id)),
+		);
+		return stored;
+	};
+
+	it("lists a gateway on a different process's link and saves its annotations", async () => {
+		const { linkedComputer: computer, link: token } = await register(owner.token, "Gateway");
+		const link = await connect(token.token);
+		expect(await link.next()).toEqual({ type: "ready", linkedComputerId: computer.id });
+		const offered = offerTurnTools();
+		await answerUntilListed(link);
+		expect((await offered).tools).toMatchObject({
+			gateway__notes__read: { linkedComputer: computer.id, writeOrDelete: false },
+			gateway__notes__write: { linkedComputer: computer.id, writeOrDelete: true },
+		});
+		expect(await storedListing(computer.id)).toMatchObject({
+			tools: [{ name: "notes__read" }, { name: "notes__write" }],
+			listedAt: expect.any(Date),
+		});
+	});
+
+	it("lists a gateway's tools again once its link opens or the app says they changed", async () => {
+		const { linkedComputer: computer, link: token } = await register(owner.token, "Changing");
+		const keepFreshListing = () =>
+			onDatabase((db) =>
+				db
+					.update(linkedComputer)
+					.set({ tools: gatewayTools.slice(0, 1), toolsListedAt: new Date() })
+					.where(eq(linkedComputer.id, computer.id)),
+			);
+		const staleListing = { tools: [{ name: "notes__read" }], listedAt: null };
+
+		await keepFreshListing();
+		const link = await connect(token.token);
+		expect(await link.next()).toMatchObject({ type: "ready" });
+		expect(await storedListing(computer.id)).toMatchObject(staleListing);
+
+		await keepFreshListing();
+		link.send({ type: "toolsChanged" });
+		await expect.poll(() => storedListing(computer.id)).toMatchObject(staleListing);
+		const offered = offerTurnTools();
+		await answerUntilListed(link);
+		expect((await offered).tools).toHaveProperty("changing__notes__write");
+		expect(await storedListing(computer.id)).toMatchObject({
+			tools: [{ name: "notes__read" }, { name: "notes__write" }],
+			listedAt: expect.any(Date),
+		});
+	});
 
 	it("upserts only within the member's own linked computers and closes the link when forgotten", async () => {
 		const machineKey = crypto.randomUUID();

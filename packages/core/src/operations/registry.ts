@@ -31,6 +31,7 @@ import {
 	checkConnectorCallSettings,
 	proveCanReachConnector,
 } from "../proofs/can-use-connector.ts";
+import { proveCanUseLinkedComputer } from "../proofs/can-use-linked-computer.ts";
 import { briefRecipientChanged } from "../proofs/may-brief.ts";
 import { named } from "../proofs/proof.ts";
 import { fileWasDeleted } from "../proofs/reaches-file.ts";
@@ -193,6 +194,18 @@ const checkApprovalPermission = (
 				if (conflict) return conflict;
 				return yield* forbidden;
 			}
+			return;
+		}
+
+		const linkedComputer = call.linkedComputerId;
+		if (linkedComputer) {
+			const principal = yield* principalForApprovalCheck(call.turnId, member, executionNumber);
+			const use = yield* Effect.result(
+				named(principal, linkedComputer, (acting, computer) =>
+					proveCanUseLinkedComputer(acting, computer).pipe(Effect.asVoid),
+				),
+			);
+			if (use._tag === "Failure") return "computerTargetChanged" as const;
 			return;
 		}
 

@@ -5,11 +5,11 @@ import { connectorToolKey } from "@sugabots/contracts";
 import type { ConnectorToolsUnavailable } from "@sugabots/contracts/errors/connectors";
 import { ApprovalNeeded, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { asSchema } from "ai";
-import { Context, Duration, Effect, Layer, Option } from "effect";
+import { Context, Effect, Layer } from "effect";
 import { withComputerApproval } from "../../chats/tools/computer/tools.ts";
 import { ConnectorCatalog, type OfferedTool } from "../../chats/tools/connector-catalog.ts";
 import { withRecordedCall } from "../../chats/tools/recorded-call.ts";
-import { buildCatalog } from "../../chats/tools/tool-search/catalog.ts";
+import { buildCatalog, type CatalogEntry } from "../../chats/tools/tool-search/catalog.ts";
 import { searchOfferedTools } from "../../chats/tools/tool-search/tool.ts";
 import type { Database } from "../../database/database.ts";
 import type { BotPrincipal } from "../../principal.ts";
@@ -20,7 +20,7 @@ import {
 } from "../../proofs/can-use-connector.ts";
 import type { RunsTurn } from "../../proofs/runs-turn.ts";
 import { processLayer, Tier } from "../../tiers.ts";
-import { type ConnectorSessions, connectorSessions } from "./connector-sessions.ts";
+import { closeTurnSessions, turnConnectorSessions } from "./connector-sessions.ts";
 
 export interface Interface {
 	readonly checkApproval: ConnectorCatalog.Interface["checkApproval"];
@@ -63,6 +63,7 @@ export interface Interface {
 	readonly searchTools: <P, T, X>(
 		turn: RunsTurn<P, T>,
 		approved: Approved<NoInfer<P>, X, [T], "connectors.searchTools">,
+		additionalTools?: readonly CatalogEntry[],
 	) => Effect.Effect<unknown, ResourceHidden, Database>;
 	readonly callTool: <P, T, K, X>(
 		turn: RunsTurn<P, T>,
@@ -77,7 +78,9 @@ export class Service extends Context.Service<Service, Interface>()(
 	declare readonly [Tier]: "process";
 }
 
-export const make = Effect.map(ConnectorCatalog.Service, from);
+export const make = Effect.gen(function* () {
+	return from(yield* ConnectorCatalog.Service);
+});
 
 export const layerNoDeps = processLayer(Layer.effect(Service, make));
 export const layer = layerNoDeps.pipe(Layer.provide(ConnectorCatalog.layer));
@@ -87,19 +90,19 @@ type Catalog = Omit<ConnectorCatalog.ConnectorToolSet, "tools" | "refreshForAppr
 };
 
 interface TurnConnectors {
-	readonly executionNumber: number;
-	readonly sessions: ConnectorSessions;
 	tools: Record<string, OfferedTool>;
 	refreshForApproval: ConnectorCatalog.ConnectorToolSet["refreshForApproval"];
-	close: () => Promise<void>;
 }
 
 export function from(discovery: ConnectorCatalog.Interface): Interface {
-	const turns = new Map<string, TurnConnectors>();
+	const turns = turnConnectorSessions<TurnConnectors>(() => ({
+		tools: {},
+		refreshForApproval: new Map(),
+	}));
 	const find = (principal: BotPrincipal, connectorId: string, name: string) => {
-		const turn = turns.get(principal.turn);
-		if (turn?.executionNumber !== principal.executionNumber) return undefined;
-		return Object.values(turn.tools).find(
+		const turn = turns.get(principal.turn, principal.executionNumber);
+		if (!turn) return undefined;
+		return Object.values(turn.state.tools).find(
 			(tool) => tool.connectorId === connectorId && tool.remoteToolName === name,
 		);
 	};
@@ -116,16 +119,15 @@ export function from(discovery: ConnectorCatalog.Interface): Interface {
 					(principal._tag !== "BotForAsker" && principal._tag !== "AutomationRun")
 				)
 					return false;
-				const turn = turns.get(principal.turn);
-				if (turn?.executionNumber !== principal.executionNumber)
-					return yield* new ResourceHidden({ resource: "connector" });
-				const refresh = turn.refreshForApproval.get(binding.connectorId);
+				const turn = turns.get(principal.turn, principal.executionNumber);
+				if (!turn) return yield* new ResourceHidden({ resource: "connector" });
+				const refresh = turn.state.refreshForApproval.get(binding.connectorId);
 				if (typeof refresh !== "function") return false;
 				const fresh = yield* refresh(binding.tool);
-				if (!fresh || turns.get(principal.turn) !== turn)
+				if (!fresh || !turns.isCurrent(principal.turn, turn))
 					return yield* new ResourceHidden({ resource: "connector" });
-				turn.tools = {
-					...turn.tools,
+				turn.state.tools = {
+					...turn.state.tools,
 					[connectorToolKey(fresh.handle, fresh.remoteToolName)]: fresh,
 				};
 				// The revision includes the server's tool definitions. A tool the server adds
@@ -135,21 +137,8 @@ export function from(discovery: ConnectorCatalog.Interface): Interface {
 			}),
 		offer: (principal, projects, side) =>
 			Effect.gen(function* () {
-				let turn = turns.get(principal.turn);
-				if (turn && turn.executionNumber > principal.executionNumber) return emptyCatalog();
-				if (turn?.executionNumber !== principal.executionNumber) {
-					const previous = turn;
-					turn = {
-						executionNumber: principal.executionNumber,
-						sessions: connectorSessions(),
-						tools: {},
-						refreshForApproval: new Map(),
-						close: async () => {},
-					};
-					turns.set(principal.turn, turn);
-					if (previous) yield* closeTurnSessions(principal.turn, previous);
-				}
-				if (turns.get(principal.turn) !== turn) return emptyCatalog();
+				const turn = yield* turns.acquire(principal);
+				if (!turn) return emptyCatalog();
 				const catalog = yield* discovery.forTurn(
 					principal.workspace,
 					projects,
@@ -162,23 +151,16 @@ export function from(discovery: ConnectorCatalog.Interface): Interface {
 					},
 					turn.sessions,
 				);
-				if (turns.get(principal.turn) !== turn) {
-					yield* closeTurnSessions(principal.turn, { ...turn, close: catalog.close });
+				if (!turns.isCurrent(principal.turn, turn)) {
+					yield* closeTurnSessions(principal.turn, turn.sessions.close, catalog.close);
 					return emptyCatalog();
 				}
-				turn.tools = catalog.tools;
-				turn.refreshForApproval = catalog.refreshForApproval;
-				turn.close = catalog.close;
+				turn.state.tools = catalog.tools;
+				turn.state.refreshForApproval = catalog.refreshForApproval;
+				turn.closeOffers = catalog.close;
 				return describeCatalog(catalog);
 			}),
-		release: ({ turn: turnId, executionNumber }) =>
-			Effect.suspend(() => {
-				const turn = turns.get(turnId);
-				if (!turn || (executionNumber !== undefined && turn.executionNumber > executionNumber))
-					return Effect.void;
-				turns.delete(turnId);
-				return closeTurnSessions(turnId, turn);
-			}),
+		release: turns.release,
 		described: (principal, input) => {
 			const tool = find(principal, input.connectorId, input.tool);
 			return (
@@ -191,9 +173,8 @@ export function from(discovery: ConnectorCatalog.Interface): Interface {
 			);
 		},
 		listingError: (principal, connectorId) => {
-			const turn = turns.get(principal.turn);
-			if (turn?.executionNumber !== principal.executionNumber) return undefined;
-			const listing = turn.refreshForApproval.get(connectorId);
+			const turn = turns.get(principal.turn, principal.executionNumber);
+			const listing = turn?.state.refreshForApproval.get(connectorId);
 			return typeof listing === "function" ? undefined : listing;
 		},
 		validateArguments: (principal, connectorId, name, args) =>
@@ -213,14 +194,15 @@ export function from(discovery: ConnectorCatalog.Interface): Interface {
 					? { arguments: checked.value as Record<string, unknown> }
 					: { invalid: checked.error.message };
 			}),
-		searchTools: (running, approved) =>
+		searchTools: (running, approved, additionalTools = []) =>
 			Effect.gen(function* () {
-				const turn = turns.get(running.turn.value);
-				if (!turn || turn.executionNumber !== running.execution) {
+				const turn = turns.get(running.turn.value, running.execution);
+				if (!turn) {
 					return yield* new ResourceHidden({ resource: "connector" });
 				}
-				const available = yield* filterAvailableConnectorTools(running.principal, turn.tools);
-				return searchOfferedTools(buildCatalog(available, {}), approved.input.query);
+				const available = yield* filterAvailableConnectorTools(running.principal, turn.state.tools);
+				const catalog = [...buildCatalog(available, {}), ...additionalTools];
+				return searchOfferedTools(catalog, approved.input.query);
 			}),
 		callTool: (turn, use, approved) =>
 			Effect.gen(function* () {
@@ -268,23 +250,6 @@ export function from(discovery: ConnectorCatalog.Interface): Interface {
 				);
 			}),
 	});
-}
-
-function closeTurnSessions(turnId: string, turn: TurnConnectors) {
-	return Effect.tryPromise(async () => {
-		await Promise.all([turn.sessions.close(), turn.close()]);
-	}).pipe(
-		Effect.interruptible,
-		Effect.timeoutOption(Duration.seconds(2)),
-		Effect.flatMap((closed) =>
-			Option.isNone(closed)
-				? Effect.logWarning(`Connectors of turn ${turnId} did not close within 2 seconds`)
-				: Effect.void,
-		),
-		Effect.catch((cause) =>
-			Effect.logWarning(`Connectors of turn ${turnId} failed to close`, cause),
-		),
-	);
 }
 
 function describeCatalog({
