@@ -26,7 +26,7 @@ export function BuiltInTools() {
 						className="flex flex-col gap-2 rounded-3xl border border-landing-frame bg-landing-card p-5"
 					>
 						<span className="flex size-9 items-center justify-center rounded-xl bg-landing-chip text-landing-secondary">
-							<Icon className="size-4.5" strokeWidth={1.75} />
+							<Icon className="size-4" strokeWidth={1.75} />
 						</span>
 						<span className="pt-1 text-lg/tight font-semibold">{name}</span>
 						<span className="text-sm text-muted-foreground">{description}</span>

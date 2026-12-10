@@ -16,8 +16,8 @@ function BotAside({ bot, label, children }: BotAsideProps) {
 			<RevealItem variant="pop" initial="hidden" whileInView="visible" viewport={{ once: true }}>
 				<BotAvatar {...bot} className="mt-1" />
 			</RevealItem>
-			<div className="min-w-0 flex-1 rounded-3xl rounded-tl-md border border-landing-frame bg-landing-bubble px-5 py-3 text-foreground [&>p]:my-2 [&>p]:text-inherit">
-				<p className="text-xs font-medium text-muted-foreground">{label}</p>
+			<div className="min-w-0 flex-1 rounded-3xl rounded-tl-md border border-landing-frame bg-landing-bubble px-5 py-3.5 text-sm text-landing-secondary [&>p]:my-1.5 [&>p]:leading-6">
+				<p className="font-semibold text-foreground">{label}</p>
 				{children}
 			</div>
 		</aside>

@@ -2,6 +2,7 @@ import type { BuiltInProviderId } from "@sugabots/contracts";
 import anthropic from "../logos/anthropic.svg";
 import anthropicDark from "../logos/anthropic-dark.svg";
 import cerebras from "../logos/cerebras.svg";
+import claudeSpark from "../logos/claude-spark.svg";
 import deepseek from "../logos/deepseek.svg";
 import fireworks from "../logos/fireworks.svg";
 import gemini from "../logos/gemini.svg";
@@ -185,3 +186,18 @@ export const providerLogos: Record<BuiltInProviderId, ProviderLogoAsset> = {
 		fetched: FETCHED,
 	},
 };
+
+/**
+ * Marks of AI products that aren't model providers in Sugabots, such as the
+ * assistants the docs offer to open a page in. The same rules apply.
+ */
+export const productLogos = {
+	claude: {
+		light: claudeSpark,
+		source:
+			"https://www.anthropic.com/press-kit (zip: Anthropic logos/Claude logos/3 Claude Spark/SVG/Claude Spark - Clay.svg)",
+		guidelines: "https://www.anthropic.com/legal/trademark-guidelines",
+		fetched: "2026-12-10",
+		caution: "Anthropic's trademark guidelines ask for prior approval (marketing@anthropic.com).",
+	},
+} as const satisfies Record<string, ProviderLogoAsset>;
