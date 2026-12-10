@@ -5,6 +5,7 @@ import { LinkedComputerLink } from "./linked-computer-link.ts";
 import { LinkedComputerSettings, type MemberKey, memberKey } from "./linked-computer-settings.ts";
 import { LocalMcpServers } from "./local-mcp-servers.ts";
 import { serveMcpGateway } from "./mcp-gateway.ts";
+import type { DesktopResult } from "./result.ts";
 import {
 	type SavedServer,
 	type SavedServers,
@@ -17,13 +18,12 @@ import type {
 	SignedInAccount,
 	ThisComputerState,
 	TrustedFolderState,
-	TrustFolderResult,
 } from "./this-computer/bridge.ts";
 import { folderToTrust, verifyTrustedFolders } from "./trusted-folders.ts";
 
 /** What the linked computers leave to the rest of the app. */
 export interface LinkedComputersEvents {
-	/** Something the This computer window shows changed. */
+	/** Something the This computer page shows changed. */
 	changed(): void;
 	/** A link stopped because the saved server `id`'s session isn't signed in as its member, which that server's sign-in watch should check. */
 	signedOut(id: ServerId): void;
@@ -142,6 +142,14 @@ export class LinkedComputers {
 		return saved.servers.map((server) => signedInMember(server)?.key).find((key) => key === value);
 	}
 
+	/** The member whose link the server registered this machine for as the linked computer `linkedComputerId`, if any. */
+	memberLinkedAs(linkedComputerId: string): MemberKey | undefined {
+		for (const [key, held] of this.#links) {
+			if (held.link.linkedComputerId === linkedComputerId) return key;
+		}
+		return undefined;
+	}
+
 	/** Asks every signed-in member's local MCP servers for their tools again. */
 	refresh(saved: SavedServers): void {
 		const keys = new Set(saved.servers.map((server) => signedInMember(server)?.key));
@@ -162,7 +170,7 @@ export class LinkedComputers {
 		return servers;
 	}
 
-	/** What the This computer window shows: every signed-in saved server, its member's link and local MCP servers. */
+	/** What the This computer page shows: every signed-in saved server, its member's link and local MCP servers. */
 	async state(saved: SavedServers): Promise<ThisComputerState> {
 		const accounts = saved.servers.flatMap((server) => {
 			const member = signedInMember(server);
@@ -179,7 +187,7 @@ export class LinkedComputers {
 	 * Trusting a folder at a path already trusted trusts whatever is there now,
 	 * as the member must after it was moved or replaced.
 	 */
-	async addTrustedFolder(key: MemberKey, folder: string): Promise<TrustFolderResult> {
+	async addTrustedFolder(key: MemberKey, folder: string): Promise<DesktopResult> {
 		const trusting = await folderToTrust(folder);
 		if (!trusting.ok) return trusting;
 		const others = this.#settings

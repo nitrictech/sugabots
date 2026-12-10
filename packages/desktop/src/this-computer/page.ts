@@ -1,3 +1,4 @@
+import type { DesktopResult } from "../result.ts";
 import "@fontsource-variable/rubik";
 import "../page.css";
 import { element } from "../element.ts";
@@ -31,12 +32,31 @@ const empty = element("#empty", HTMLParagraphElement);
 /** Each account's form for adding an MCP server, kept across renders so typing isn't lost. */
 const addForms = new Map<string, HTMLFormElement>();
 
+/** The member key of the account the page was opened at or asked to show, scrolled to by the next render. */
+let accountToShow = new URLSearchParams(location.search).get("account") ?? undefined;
+
+let stateRequest = 0;
+let latestState: ThisComputerState | undefined;
+const actionsFeedback = new Map<string, { pending: boolean; error: string }>();
+
 async function render(): Promise<void> {
-	const state: ThisComputerState = await window.thisComputer.state();
+	const request = ++stateRequest;
+	const state = await window.thisComputer.state();
+	if (request !== stateRequest) return;
+	latestState = state;
+	paint();
+}
+
+function paint(): void {
+	const state = latestState;
+	if (!state) return;
 	empty.hidden = state.accounts.length > 0;
-	accountsList.replaceChildren(
-		...state.accounts.map((account) => accountSection(account, state.commands)),
-	);
+	const sections = state.accounts.map((account) => accountSection(account, state.commands));
+	accountsList.replaceChildren(...sections);
+	if (accountToShow === undefined) return;
+	const shown = state.accounts.findIndex((account) => account.memberKey === accountToShow);
+	sections[shown]?.scrollIntoView({ block: "start" });
+	accountToShow = undefined;
 }
 
 function accountSection(account: SignedInAccount, commands: CommandsSummary): HTMLElement {
@@ -48,7 +68,7 @@ function accountSection(account: SignedInAccount, commands: CommandsSummary): HT
 		const label = account.link === "removed" ? "Link it again" : "Try again";
 		const linkAgain = button(label, () => {
 			linkAgain.disabled = true;
-			void window.thisComputer.linkAgain(account.memberKey);
+			void window.thisComputer.linkAgain({ memberKey: account.memberKey });
 		});
 		section.append(linkAgain);
 		if (account.link === "removed") return section;
@@ -70,7 +90,10 @@ function trustedFoldersList(account: SignedInAccount, commands: CommandsSummary)
 		const item = document.createElement("li");
 		const remove = button("Remove", () => {
 			remove.disabled = true;
-			void window.thisComputer.removeTrustedFolder(account.memberKey, folder.path);
+			void window.thisComputer.removeTrustedFolder({
+				memberKey: account.memberKey,
+				folder: folder.path,
+			});
 		});
 		remove.classList.add("secondary");
 		const actions = document.createElement("div");
@@ -89,14 +112,12 @@ function trustedFoldersList(account: SignedInAccount, commands: CommandsSummary)
 		account.trustedFolders.length === 0
 			? "Trust a folder to let your personal bots run commands and read and write files in it."
 			: "Your personal bots can run commands and read and write files in these folders.";
-	const error = paragraph("", "error");
-	error.setAttribute("role", "alert");
-	const add = button("Trust a folder…", async () => {
-		add.disabled = true;
-		const result = await window.thisComputer.addTrustedFolder(account.memberKey);
-		add.disabled = false;
-		error.textContent = result.ok ? "" : result.message;
-	});
+	const { control: add, error } = actionButton(
+		JSON.stringify([account.memberKey, "trustFolder"]),
+		"Trust a folder…",
+		"Choose a folder…",
+		() => window.thisComputer.addTrustedFolder({ memberKey: account.memberKey }),
+	);
 	add.classList.add("secondary");
 	const confinement = paragraph(commands.text, commands.warning ? "error" : "detail");
 	part.append(
@@ -114,28 +135,50 @@ function mcpServerItem(memberKey: string, server: LocalMcpServerSummary): HTMLLI
 	const item = document.createElement("li");
 	const about = document.createElement("div");
 	about.append(paragraph(server.handle, "name"), paragraph(server.url, "detail"));
-	const error = paragraph("", "error");
 	const actions = document.createElement("div");
 	actions.className = "row";
-	if (server.status === "needsSignIn") {
-		const signIn = button("Sign in", async () => {
-			signIn.disabled = true;
-			signIn.textContent = "Finish in your browser…";
-			const result = await window.thisComputer.signInToMcpServer(memberKey, server.handle);
-			signIn.disabled = false;
-			signIn.textContent = "Sign in";
-			error.textContent = result.ok ? "" : result.message;
-		});
-		actions.append(signIn);
-	}
+	const signInKey = JSON.stringify([memberKey, "signIn", server.handle, server.url]);
+	const signIn = actionButton(signInKey, "Sign in", "Finish in your browser…", () =>
+		window.thisComputer.signInToMcpServer({ memberKey, handle: server.handle }),
+	);
+	if (server.status === "needsSignIn" || signIn.control.disabled) actions.append(signIn.control);
 	const remove = button("Remove", () => {
 		remove.disabled = true;
-		void window.thisComputer.removeMcpServer(memberKey, server.handle);
+		void window.thisComputer.removeMcpServer({ memberKey, handle: server.handle }).then(() => {
+			actionsFeedback.delete(signInKey);
+		});
 	});
 	remove.classList.add("secondary");
 	actions.append(remove);
-	item.append(about, paragraph(mcpServerStatus(server), "detail"), actions, error);
+	item.append(about, paragraph(mcpServerStatus(server), "detail"), actions, signIn.error);
 	return item;
+}
+
+/** Keeps an action's feedback when a state notification replaces its DOM. */
+function actionButton(
+	key: string,
+	label: string,
+	pendingLabel: string,
+	run: () => Promise<DesktopResult>,
+): { control: HTMLButtonElement; error: HTMLParagraphElement } {
+	const feedback = actionsFeedback.get(key);
+	const control = button(feedback?.pending ? pendingLabel : label, async () => {
+		if (actionsFeedback.get(key)?.pending) return;
+		const waiting = { pending: true, error: "" };
+		actionsFeedback.set(key, waiting);
+		paint();
+		const result = await run().catch(
+			(): DesktopResult => ({ ok: false, message: "Couldn't finish. Try again." }),
+		);
+		if (actionsFeedback.get(key) !== waiting) return;
+		if (result.ok) actionsFeedback.delete(key);
+		else actionsFeedback.set(key, { pending: false, error: result.message });
+		paint();
+	});
+	control.disabled = feedback?.pending ?? false;
+	const error = paragraph(feedback?.error ?? "", "error");
+	error.setAttribute("role", "alert");
+	return { control, error };
 }
 
 function mcpServerStatus(server: LocalMcpServerSummary): string {
@@ -172,7 +215,7 @@ function addForm(memberKey: string): HTMLFormElement {
 	form.addEventListener("submit", async (event) => {
 		event.preventDefault();
 		add.disabled = true;
-		const result = await window.thisComputer.addMcpServer(memberKey, address.value);
+		const result = await window.thisComputer.addMcpServer({ memberKey, address: address.value });
 		add.disabled = false;
 		error.textContent = result.ok ? "" : result.message;
 		if (result.ok) address.value = "";
@@ -202,5 +245,14 @@ function button(text: string, click: () => void): HTMLButtonElement {
 	return created;
 }
 
+element("#back", HTMLButtonElement).addEventListener("click", () => window.thisComputer.back());
+document.addEventListener("keydown", (event) => {
+	const backShortcut = event.key === "[" && (event.metaKey || event.ctrlKey);
+	if (!event.isComposing && (event.key === "Escape" || backShortcut)) window.thisComputer.back();
+});
 window.thisComputer.onChange(() => void render());
+window.thisComputer.onShowAccount((memberKey) => {
+	accountToShow = memberKey;
+	void render();
+});
 void render();

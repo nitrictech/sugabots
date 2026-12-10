@@ -21,19 +21,23 @@ one of the member's linked computers, so their personal bots can use the MCP
 servers on it that the member chose. It registers the machine with the
 account's session, holds a WebSocket link open with the token that returns,
 and answers the requests sent down it with its own MCP server, which offers
-the tools of each MCP server added as `<handle>__<tool>`. The This computer
-window, in the tray and the Workspace menu, says whether each account's link
-is online, and adds, signs in to and removes those MCP servers, which must be
-on this machine (`localhost`, `127.0.0.1` or `[::1]`), as must everything
+the tools of each MCP server added as `<handle>__<tool>`. This computer, in
+the tray and the Workspace menu, is a page the app window shows over the
+server's, until its Back button, Escape or Ctrl/⌘+[ returns to the server's
+page as it was left, or a workspace is opened. It says whether each account's
+link is online, and adds, signs in to and removes those MCP servers, which
+must be on this machine (`localhost`, `127.0.0.1` or `[::1]`), as must everything
 signing in to them reaches. They're kept for each account, by its member id,
 in the app's settings folder, not on the server, with their OAuth sign-ins
 encrypted by the operating system's keychain, so signing in as someone else
 starts with none. One that can't be reached or needs signing in to offers no
 tools. Removing the machine from your computers on the
-server stops the app linking it for that account until you link it again in
-that window.
+server stops the app linking it for that account until you link it again on
+that page. The server's page can ask the app to open This computer at one of
+the member's linked computers, which it does only when it links this machine
+as that computer; its preload offers the server's page nothing else.
 
-The same window trusts folders, picked with the system's folder picker and
+The same page trusts folders, picked with the system's folder picker and
 also kept only on this machine; a drive's root, the home folder and the
 folders holding it can't be trusted. Each is kept with its identity, and one
 moved or replaced since isn't used until it's trusted again. With at least
@@ -49,7 +53,7 @@ folders, or from PATH only where root owns it and you can't write to it. It
 shows the system read-only, the trusted folders read-write and little of the
 home folder; without `bwrap` installed, commands are refused. On macOS they run confined
 by macOS, writing only to the trusted folders, a temporary folder of their
-own and `/tmp`. On Windows they run unconfined, and the window says so.
+own and `/tmp`. On Windows they run unconfined, and This computer says so.
 
 Closing the window leaves the app running in the tray; launching it again
 reopens the window, and the tray's Quit ends it.

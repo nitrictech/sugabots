@@ -1,23 +1,23 @@
 import { randomBytes } from "node:crypto";
 import { createServer, type Server } from "node:http";
+import { constants as httpStatus } from "node:http2";
 import type { AddressInfo } from "node:net";
 import {
-	auth,
-	discoverOAuthServerInfo,
-	extractWWWAuthenticateParams,
 	type OAuthClientProvider,
+	type OAuthDiscoveryState,
 	UnauthorizedError,
 } from "@modelcontextprotocol/sdk/client/auth.js";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type {
 	OAuthClientInformationMixed,
 	OAuthClientMetadata,
 	OAuthTokens,
 } from "@modelcontextprotocol/sdk/shared/auth.js";
-import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
-import { LATEST_PROTOCOL_VERSION } from "@modelcontextprotocol/sdk/types.js";
 import { Schema } from "effect";
 import { app, shell } from "electron";
 import { isLoopbackUrl, loopbackFetch } from "./loopback.ts";
+import { untilAborted } from "./until-aborted.ts";
 
 /** How long a whole sign-in may take, from registering the app to exchanging the code, before its port closes. */
 const SIGN_IN_TIMEOUT_MS = 5 * 60_000;
@@ -32,12 +32,7 @@ const LOOPBACK_ADDRESS = "127.0.0.1";
  */
 const NO_REDIRECT_URL = `http://${LOOPBACK_ADDRESS}${CALLBACK_PATH}`;
 
-const SIGN_IN_AGAIN = "Sign in again in the app's This computer window.";
-
-const HTTP_OK = 200;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_UNAUTHORIZED = 401;
-const HTTP_NOT_FOUND = 404;
+const SIGN_IN_AGAIN = "Sign in again on the app's This computer page.";
 
 const StoredClientInformation = Schema.Struct({
 	client_id: Schema.String,
@@ -64,12 +59,6 @@ export const McpSignIn = Schema.Struct({
 });
 export type McpSignIn = typeof McpSignIn.Type;
 
-/** What a server's refusal says about signing in to it. */
-interface SignInChallenge {
-	readonly resourceMetadataUrl?: URL;
-	readonly scope?: string;
-}
-
 /**
  * Signs in to the MCP server at `serverUrl` in the member's browser:
  * registers the app as a client, sends the browser to the server's sign-in
@@ -79,7 +68,14 @@ interface SignInChallenge {
  * aborts.
  */
 export async function signInWithBrowser(serverUrl: URL, cancel: AbortSignal): Promise<McpSignIn> {
-	const signal = AbortSignal.any([cancel, AbortSignal.timeout(SIGN_IN_TIMEOUT_MS)]);
+	const finished = new AbortController();
+	const signal = AbortSignal.any([
+		cancel,
+		finished.signal,
+		AbortSignal.timeout(SIGN_IN_TIMEOUT_MS),
+	]);
+	signal.throwIfAborted();
+	const client = new Client({ name: "Sugabots", version: app.getVersion() });
 	const fetchFn = loopbackFetch(signal);
 	const listener = await listenOnLoopback();
 	const closePort = () => {
@@ -88,33 +84,39 @@ export async function signInWithBrowser(serverUrl: URL, cancel: AbortSignal): Pr
 	};
 	signal.addEventListener("abort", closePort, { once: true });
 	try {
+		signal.throwIfAborted();
 		const redirectUrl = `http://${LOOPBACK_ADDRESS}:${listener.port}${CALLBACK_PATH}`;
 		const state = randomBytes(24).toString("base64url");
 		// Listening before the browser opens, so a quick redirect isn't missed.
 		const redirected = redirectedCode(listener.server, state, signal);
 		// Awaited once the browser is open; until then, a rejection isn't unhandled.
 		redirected.catch(() => {});
-		const challenge = await signInChallenge(serverUrl, fetchFn);
-		const { authorizationServerMetadata } = await discoverOAuthServerInfo(serverUrl, {
-			resourceMetadataUrl: challenge.resourceMetadataUrl,
-			fetchFn,
-		});
 		let clientInformation: OAuthClientInformationMixed | undefined;
 		let tokens: OAuthTokens | undefined;
 		let codeVerifier: string | undefined;
-		const offersRefresh =
-			authorizationServerMetadata?.grant_types_supported?.includes("refresh_token");
-		const clientMetadata: OAuthClientMetadata = {
-			client_name: "Sugabots",
-			redirect_uris: [redirectUrl],
-			grant_types: offersRefresh ? ["authorization_code", "refresh_token"] : ["authorization_code"],
-			response_types: ["code"],
-			token_endpoint_auth_method: "none",
-		};
+		let discovery: OAuthDiscoveryState | undefined;
+		let openedBrowser = false;
 		// Never handed the client registered before: its redirect URL had another port.
 		const provider: OAuthClientProvider = {
 			redirectUrl,
-			clientMetadata,
+			get clientMetadata(): OAuthClientMetadata {
+				const offersRefresh =
+					discovery?.authorizationServerMetadata?.grant_types_supported?.includes("refresh_token");
+				return {
+					client_name: "Sugabots",
+					redirect_uris: [redirectUrl],
+					grant_types: offersRefresh
+						? ["authorization_code", "refresh_token"]
+						: ["authorization_code"],
+					response_types: ["code"],
+					token_endpoint_auth_method: "none",
+				};
+			},
+			// The SDK saves discovery before registering the client. Use its metadata for grants.
+			saveDiscoveryState: (discovered) => {
+				discovery = discovered;
+			},
+			discoveryState: () => discovery,
 			state: () => state,
 			clientInformation: () => clientInformation,
 			saveClientInformation: (information) => {
@@ -124,7 +126,11 @@ export async function signInWithBrowser(serverUrl: URL, cancel: AbortSignal): Pr
 			saveTokens: (issued) => {
 				tokens = issued;
 			},
-			redirectToAuthorization: (url) => openInBrowser(url),
+			redirectToAuthorization: async (url) => {
+				signal.throwIfAborted();
+				await openInBrowser(url);
+				openedBrowser = true;
+			},
 			saveCodeVerifier: (verifier) => {
 				codeVerifier = verifier;
 			},
@@ -133,10 +139,16 @@ export async function signInWithBrowser(serverUrl: URL, cancel: AbortSignal): Pr
 				return codeVerifier;
 			},
 		};
-		const options = { serverUrl, ...challenge, fetchFn };
-		await auth(provider, options);
-		const code = await redirected;
-		await auth(provider, { ...options, authorizationCode: code });
+		const transport = new StreamableHTTPClientTransport(serverUrl, {
+			authProvider: provider,
+			fetch: fetchFn,
+		});
+		try {
+			await client.connect(transport, { signal, timeout: SIGN_IN_TIMEOUT_MS });
+		} catch (error) {
+			if (!(error instanceof UnauthorizedError) || !openedBrowser) throw error;
+			await transport.finishAuth(await redirected);
+		}
 		if (!clientInformation || !tokens) throw new Error("The server issued no tokens.");
 		return Schema.decodeSync(McpSignIn)({ clientInformation, tokens });
 	} catch (error) {
@@ -144,7 +156,9 @@ export async function signInWithBrowser(serverUrl: URL, cancel: AbortSignal): Pr
 		throw error;
 	} finally {
 		signal.removeEventListener("abort", closePort);
+		finished.abort();
 		closePort();
+		await client.close();
 	}
 }
 
@@ -190,32 +204,6 @@ export function storedSignInProvider(
 	};
 }
 
-/**
- * Where the server's refusal of a request without a sign-in says its sign-in
- * metadata is, and which scopes it wants, from its `WWW-Authenticate` header.
- */
-async function signInChallenge(serverUrl: URL, fetchFn: FetchLike): Promise<SignInChallenge> {
-	const initialize = {
-		jsonrpc: "2.0",
-		id: 0,
-		method: "initialize",
-		params: {
-			protocolVersion: LATEST_PROTOCOL_VERSION,
-			capabilities: {},
-			clientInfo: { name: "Sugabots", version: app.getVersion() },
-		},
-	};
-	const response = await fetchFn(serverUrl, {
-		method: "POST",
-		headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
-		body: JSON.stringify(initialize),
-	});
-	await response.body?.cancel();
-	if (response.status !== HTTP_UNAUTHORIZED) return {};
-	const { resourceMetadataUrl, scope } = extractWWWAuthenticateParams(response);
-	return { resourceMetadataUrl, scope };
-}
-
 /** The sign-in page an authorization server named, which, like every address a sign-in reaches, must be on this machine. */
 async function openInBrowser(url: URL): Promise<void> {
 	if (!isLoopbackUrl(url)) {
@@ -240,32 +228,33 @@ async function listenOnLoopback(): Promise<{ server: Server; port: number }> {
  * the server stops accepting.
  */
 function redirectedCode(server: Server, state: string, signal: AbortSignal): Promise<string> {
-	return new Promise((resolve, reject) => {
+	signal.throwIfAborted();
+	const code = new Promise<string>((resolve, reject) => {
 		let answered = false;
-		const abandon = () => reject(signal.reason);
-		signal.addEventListener("abort", abandon, { once: true });
 		server.on("request", (request, response) => {
 			const url = URL.parse(request.url ?? "", `http://${LOOPBACK_ADDRESS}`);
 			if (!url) {
-				response.writeHead(HTTP_BAD_REQUEST).end();
+				response.writeHead(httpStatus.HTTP_STATUS_BAD_REQUEST).end();
 				return;
 			}
 			// Anything else on the machine can reach this port, so only the redirect with our state counts.
 			if (answered || url.pathname !== CALLBACK_PATH || url.searchParams.get("state") !== state) {
-				response.writeHead(HTTP_NOT_FOUND).end();
+				response.writeHead(httpStatus.HTTP_STATUS_NOT_FOUND).end();
 				return;
 			}
 			answered = true;
-			signal.removeEventListener("abort", abandon);
 			server.close();
 			const code = url.searchParams.get("code");
 			const message = code
 				? "Signed in. You can close this tab and go back to Sugabots."
 				: "Signing in didn't finish. Go back to Sugabots to try again.";
-			response.writeHead(HTTP_OK, { "content-type": "text/plain; charset=utf-8" }).end(message);
+			response
+				.writeHead(httpStatus.HTTP_STATUS_OK, { "content-type": "text/plain; charset=utf-8" })
+				.end(message);
 			if (code) resolve(code);
 			else
 				reject(new Error(url.searchParams.get("error_description") ?? "Signing in was cancelled."));
 		});
 	});
+	return untilAborted(code, signal);
 }

@@ -1,6 +1,16 @@
+import type { DesktopAppBridge } from "@sugabots/contracts/linked-computers";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { Effect } from "effect";
 import { client } from "@/api.ts";
+import { settingsSectionLink } from "@/lib/links.ts";
+
+declare global {
+	interface Window {
+		/** There only while the page is shown in the Sugabots desktop app's window. */
+		readonly sugabotsDesktop?: DesktopAppBridge;
+	}
+}
 
 const linkedComputersKey = ["linked-computers"];
 
@@ -27,4 +37,20 @@ export function useForgetLinkedComputer() {
 			Effect.runPromise(client.api.linkedComputers.forget({ params: { linkedComputer } })),
 		onSuccess: () => queries.invalidateQueries({ queryKey: linkedComputersKey }),
 	});
+}
+
+/**
+ * Opens a linked computer's settings: on the desktop app's This computer
+ * page when the page is shown in the app that links this machine as that
+ * computer, and otherwise the account settings, which list them all.
+ */
+export function useOpenLinkedComputer(): (linkedComputer: string) => Promise<void> {
+	const navigate = useNavigate();
+	return async (linkedComputer) => {
+		const openedInApp = await window.sugabotsDesktop
+			?.openLinkedComputer(linkedComputer)
+			// An app that couldn't answer leaves it to the account settings.
+			.catch(() => false);
+		if (!openedInApp) await navigate(settingsSectionLink("account"));
+	};
 }

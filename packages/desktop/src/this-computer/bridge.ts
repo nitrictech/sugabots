@@ -1,19 +1,24 @@
-import type { LocalMcpServerResult, LocalMcpServerSummary } from "../local-mcp-servers.ts";
+import type { LocalMcpServerSummary } from "../local-mcp-servers.ts";
+import type { DesktopResult } from "../result.ts";
 
-/** What the This computer window can ask of the main process, which its preload exposes as `window.thisComputer`. */
+/** What the This computer page can ask of the main process, which its preload exposes as `window.thisComputer`. */
 export interface ThisComputerBridge {
 	state(): Promise<ThisComputerState>;
 	/** Calls `listener` whenever the state may have changed, to ask for it again. */
 	onChange(listener: () => void): void;
-	addMcpServer(memberKey: string, address: string): Promise<LocalMcpServerResult>;
+	/** Calls `listener` with a member key when the page is asked to show that member's account, after it has opened. */
+	onShowAccount(listener: (memberKey: string) => void): void;
+	/** Closes the page, returning to the one under it in the app window. */
+	back(): void;
+	addMcpServer(input: { memberKey: string; address: string }): Promise<DesktopResult>;
 	/** Signs in to a local MCP server in the member's browser, resolving once they're back. */
-	signInToMcpServer(memberKey: string, handle: string): Promise<LocalMcpServerResult>;
-	removeMcpServer(memberKey: string, handle: string): Promise<void>;
+	signInToMcpServer(input: { memberKey: string; handle: string }): Promise<DesktopResult>;
+	removeMcpServer(input: { memberKey: string; handle: string }): Promise<void>;
 	/** Links this machine again for a member who removed it from their linked computers, or whose server refused it. */
-	linkAgain(memberKey: string): Promise<void>;
+	linkAgain(input: { memberKey: string }): Promise<void>;
 	/** Asks the member for a folder to trust, with the system's folder picker. */
-	addTrustedFolder(memberKey: string): Promise<TrustFolderResult>;
-	removeTrustedFolder(memberKey: string, folder: string): Promise<void>;
+	addTrustedFolder(input: { memberKey: string }): Promise<DesktopResult>;
+	removeTrustedFolder(input: { memberKey: string; folder: string }): Promise<void>;
 }
 
 export interface ThisComputerState {
@@ -46,10 +51,6 @@ export interface TrustedFolderState {
 	readonly changed: boolean;
 }
 
-export type TrustFolderResult =
-	| { readonly ok: true }
-	| { readonly ok: false; readonly message: string };
-
 /**
  * `removed` when the member removed this machine from their linked computers,
  * and `refused` when the server wouldn't register it, until the member links
@@ -60,6 +61,8 @@ export type LinkState = "online" | "connecting" | "signedOut" | "replaced" | "re
 export const thisComputerIpc = {
 	state: "this-computer:state",
 	changed: "this-computer:changed",
+	showAccount: "this-computer:show-account",
+	back: "this-computer:back",
 	addMcpServer: "this-computer:add-mcp-server",
 	signInToMcpServer: "this-computer:sign-in-to-mcp-server",
 	removeMcpServer: "this-computer:remove-mcp-server",
@@ -67,3 +70,11 @@ export const thisComputerIpc = {
 	addTrustedFolder: "this-computer:add-trusted-folder",
 	removeTrustedFolder: "this-computer:remove-trusted-folder",
 } as const;
+
+/** Each request's handler, keyed by the name its IPC message is sent under. The other names carry notifications. */
+export type ThisComputerHandlers = {
+	[Method in Exclude<
+		keyof ThisComputerBridge,
+		"onChange" | "onShowAccount"
+	> as (typeof thisComputerIpc)[Method]]: ThisComputerBridge[Method];
+};

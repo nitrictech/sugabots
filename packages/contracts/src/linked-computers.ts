@@ -158,3 +158,17 @@ export const linkedComputerCloseCodes = {
 	/** The link reached its maximum age: register again for a fresh token. */
 	expired: 4005,
 } as const;
+
+/**
+ * What the desktop app offers the server's page it shows in its app window,
+ * as `window.sugabotsDesktop`. A page in a browser has none.
+ */
+export interface DesktopAppBridge {
+	/**
+	 * Opens the app's This computer page at the member it links this
+	 * machine for as the linked computer `linkedComputerId`, resolving to
+	 * whether it did: false when it links this machine as no such computer,
+	 * as when that computer is another machine.
+	 */
+	openLinkedComputer(linkedComputerId: string): Promise<boolean>;
+}

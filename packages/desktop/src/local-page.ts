@@ -4,8 +4,11 @@ import type { WebContents } from "electron";
 /** The app's own pages, each built from `src/<page>/` with its own preload. */
 export type LocalPage = "setup" | "this-computer" | "unreachable";
 
-export function localPreload(page: LocalPage): string {
-	return join(import.meta.dirname, `../preload/${page}-preload.cjs`);
+/** The preloads built from `src/<name>/preload.ts`: each local page's, and the one a server's page gets. */
+type Preload = LocalPage | "server-page";
+
+export function localPreload(name: Preload): string {
+	return join(import.meta.dirname, `../preload/${name}-preload.cjs`);
 }
 
 export function loadLocalPage(

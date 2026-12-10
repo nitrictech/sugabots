@@ -1,3 +1,4 @@
+import { constants as httpStatus } from "node:http2";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import {
@@ -10,15 +11,13 @@ import {
 import { callFolderTool, FOLDER_TOOLS_HANDLE, folderTools } from "./folder-tools.ts";
 import type { LocalMcpServers, LocalMcpServerTools } from "./local-mcp-servers.ts";
 import type { TrustedFolder } from "./trusted-folders.ts";
+import { untilAborted } from "./until-aborted.ts";
 
 /** The only path the app's own MCP server answers at. */
 const GATEWAY_PATH = "/mcp";
 
 /** Between a local MCP server's handle and its tool's own name, in the names the gateway lists. */
 const TOOL_NAME_SEPARATOR = "__";
-
-const HTTP_NOT_FOUND = 404;
-const HTTP_METHOD_NOT_ALLOWED = 405;
 
 /**
  * Answers a request to the app's own MCP server, which offers the tools of
@@ -40,11 +39,14 @@ export async function serveMcpGateway(
 	version: string,
 ): Promise<Response> {
 	if (new URL(request.url).pathname !== GATEWAY_PATH) {
-		return new Response(null, { status: HTTP_NOT_FOUND });
+		return new Response(null, { status: httpStatus.HTTP_STATUS_NOT_FOUND });
 	}
 	// GET would open a stream for notifications, which a stateless server never sends.
 	if (request.method !== "POST") {
-		return new Response(null, { status: HTTP_METHOD_NOT_ALLOWED, headers: { allow: "POST" } });
+		return new Response(null, {
+			status: httpStatus.HTTP_STATUS_METHOD_NOT_ALLOWED,
+			headers: { allow: "POST" },
+		});
 	}
 	const server = new Server(
 		{ name: "sugabots-desktop", title: "Sugabots desktop app", version },
@@ -71,15 +73,12 @@ export async function serveMcpGateway(
 		return callFolderTool(trustedFolders, toolName, params.arguments, signal);
 	});
 	const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
+	request.signal.throwIfAborted();
 	await server.connect(transport);
 	// The transport doesn't watch the request's signal, so a cancelled request is given up on here.
-	const cancelled = new Promise<never>((_resolve, reject) => {
-		if (request.signal.aborted) reject(request.signal.reason);
-		request.signal.addEventListener("abort", () => reject(request.signal.reason), { once: true });
-	});
-	cancelled.catch(() => {});
 	try {
-		return await Promise.race([transport.handleRequest(request), cancelled]);
+		request.signal.throwIfAborted();
+		return await untilAborted(transport.handleRequest(request), request.signal);
 	} finally {
 		// With JSON responses, the response is whole by the time it is returned.
 		await server.close();

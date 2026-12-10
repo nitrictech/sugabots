@@ -1,6 +1,6 @@
 import { constants } from "node:fs";
-import { lstat, mkdir, open, readdir, realpath, stat } from "node:fs/promises";
-import { dirname, isAbsolute, join, parse } from "node:path";
+import { lstat, mkdir, open, readdir, stat } from "node:fs/promises";
+import { dirname } from "node:path";
 import {
 	type CallToolResult,
 	ErrorCode,
@@ -19,9 +19,11 @@ import {
 	MAX_OUTPUT_BYTES,
 	runConfinedCommand,
 } from "./confined-commands.ts";
+import { toolError } from "./tool-result.ts";
 import {
-	isInside,
-	isRemotePath,
+	changedFoldersNote,
+	resolveExisting,
+	resolveForWrite,
 	type TrustedFolder,
 	type VerifiedFolders,
 	verifyTrustedFolders,
@@ -53,9 +55,6 @@ const READ_FLAGS =
 		? constants.O_RDONLY
 		: constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
 
-/** What separates a path's names: either slash on Windows, only `/` elsewhere, where `\` may be part of a name. */
-const NAME_SEPARATORS = process.platform === "win32" ? /[\\/]+/ : /\/+/;
-
 const TrustedPath = Schema.String.annotate({
 	description: "An absolute path inside a trusted folder.",
 });
@@ -84,11 +83,6 @@ const WriteFileInput = Schema.Struct({
 	content: Schema.String.annotate({ description: "The file's new text." }),
 });
 const ListFolderInput = Schema.Struct({ path: TrustedPath });
-
-/** A path the member's trusted folders allow, or why not. */
-type Resolved =
-	| { readonly ok: true; readonly path: string }
-	| { readonly ok: false; readonly message: string };
 
 /** The app's own tools for working in `trustedFolders`, named without their handle; none without a trusted folder. */
 export function folderTools(trustedFolders: readonly TrustedFolder[]): Tool[] {
@@ -211,7 +205,7 @@ async function runCommand(
 		timeoutMs: timeoutSeconds * 1000,
 		signal,
 	});
-	if ("refused" in result) return toolError(result.refused);
+	if (!result.ok) return toolError(result.message);
 	return {
 		content: [{ type: "text", text: commandReport(result, timeoutSeconds) }],
 		isError: result.ending.kind !== "exited",
@@ -335,75 +329,6 @@ async function listFolder(
 	return { content: [{ type: "text", text }] };
 }
 
-/** Why `target` is refused before anything on disk is looked at, if it is. */
-function refusedBeforeLooking(target: string): Resolved | undefined {
-	if (isRemotePath(target)) {
-		return { ok: false, message: `${target} is on another computer or a device, so it's refused.` };
-	}
-	if (!isAbsolute(target)) return { ok: false, message: `${target} isn't an absolute path.` };
-	return undefined;
-}
-
-/** `target`, which must exist, followed through its symlinks, when that lies inside a trusted folder. */
-async function resolveExisting(folders: VerifiedFolders, target: string): Promise<Resolved> {
-	const refused = refusedBeforeLooking(target);
-	if (refused) return refused;
-	const real = await realpath(target).catch(() => undefined);
-	if (!real) return { ok: false, message: `${target} doesn't exist.` };
-	return insideTrusted(folders, target, real);
-}
-
-/**
- * Where writing `target` would write, when that lies inside a trusted folder.
- * Each name that exists is followed through its symlinks before the next is
- * added, and only names that don't exist are added as they are, so no link
- * can lead the write anywhere the check didn't see. `.` and `..` are refused.
- */
-async function resolveForWrite(folders: VerifiedFolders, target: string): Promise<Resolved> {
-	const refused = refusedBeforeLooking(target);
-	if (refused) return refused;
-	const { root } = parse(target);
-	const names = target
-		.slice(root.length)
-		.split(NAME_SEPARATORS)
-		.filter((name) => name !== "");
-	if (names.length === 0) return { ok: false, message: `${target} is a folder.` };
-	if (names.some((name) => name === "." || name === "..")) {
-		return { ok: false, message: `${target} has . or .. in it. Give the path without them.` };
-	}
-	let current = root;
-	for (const [index, name] of names.entries()) {
-		const next = join(current, name);
-		const found = await lstat(next).catch(() => undefined);
-		if (!found) return insideTrusted(folders, target, join(next, ...names.slice(index + 1)));
-		const real = await realpath(next).catch(() => undefined);
-		// A symlink to nothing would have the write make its target, wherever it is.
-		if (!real) return { ok: false, message: `${next} is a link to something that doesn't exist.` };
-		const isFolder = (await stat(real)).isDirectory();
-		const last = index === names.length - 1;
-		if (last && isFolder) return { ok: false, message: `${target} is a folder.` };
-		if (last) return insideTrusted(folders, target, real);
-		if (!isFolder) return { ok: false, message: `${next} isn't a folder.` };
-		current = real;
-	}
-	return { ok: false, message: `${target} is a folder.` };
-}
-
-function insideTrusted(folders: VerifiedFolders, target: string, real: string): Resolved {
-	if (folders.roots.some((root) => isInside(root, real))) return { ok: true, path: real };
-	const leadsTo = real === target ? "" : ` (it leads to ${real})`;
-	const changed = folders.changed.length > 0 ? ` ${changedFoldersNote(folders)}` : "";
-	return {
-		ok: false,
-		message: `${target}${leadsTo} isn't inside a trusted folder. Call files__list_trusted_folders to find them.${changed}`,
-	};
-}
-
-/** Which trusted folders can't be used until the member trusts them again. */
-function changedFoldersNote({ changed }: VerifiedFolders): string {
-	return `${changed.join(", ")} moved or changed since the member trusted ${changed.length === 1 ? "it" : "them"}, so the tools won't use ${changed.length === 1 ? "it" : "them"} until the member trusts ${changed.length === 1 ? "it" : "them"} again in the Sugabots app.`;
-}
-
 function toolInputSchema(schema: Schema.ConstraintDecoder<unknown>): Tool["inputSchema"] {
 	const standard = Schema.toStandardJSONSchemaV1(Schema.toStandardSchemaV1(schema));
 	return ToolSchema.shape.inputSchema.parse(
@@ -422,8 +347,4 @@ function decodeInput<A>(
 			`The tool's arguments don't match its input schema: ${decoded.failure.message}`,
 		);
 	return decoded.success;
-}
-
-function toolError(text: string): CallToolResult {
-	return { content: [{ type: "text", text }], isError: true };
 }

@@ -1,3 +1,4 @@
+import { constants as httpStatus } from "node:http2";
 import {
 	discoverOAuthProtectedResourceMetadata,
 	UnauthorizedError,
@@ -18,6 +19,9 @@ import type {
 } from "./linked-computer-settings.ts";
 import { isLoopbackUrl, loopbackFetch } from "./loopback.ts";
 import { type McpSignIn, signInWithBrowser, storedSignInProvider } from "./mcp-sign-in.ts";
+import type { DesktopResult } from "./result.ts";
+import { toolError } from "./tool-result.ts";
+import { untilAborted } from "./until-aborted.ts";
 
 /** How long a local MCP server has to answer one of the app's own requests, such as starting a session. */
 const LOCAL_REQUEST_TIMEOUT_MS = 10_000;
@@ -33,17 +37,13 @@ const TOOL_CALL_TIMEOUT_MS = LINKED_COMPUTER_REQUEST_DEADLINE_MS * 0.8;
 
 const HANDLE_MAX_LENGTH = 32;
 
-const HTTP_UNAUTHORIZED = 401;
-const HTTP_FORBIDDEN = 403;
-const HTTP_NOT_FOUND = 404;
-
 const CLOSED_MESSAGE = "This account was removed from the app.";
-const CLOSED: LocalMcpServerResult = { ok: false, message: CLOSED_MESSAGE };
+const CLOSED: DesktopResult = { ok: false, message: CLOSED_MESSAGE };
 
 /** Whether the app can use a local MCP server's tools now. */
 export type LocalMcpServerStatus = "checking" | "ready" | "needsSignIn" | "unreachable";
 
-/** A local MCP server as the This computer window shows it. */
+/** A local MCP server as the This computer page shows it. */
 export interface LocalMcpServerSummary {
 	readonly handle: string;
 	readonly url: string;
@@ -58,10 +58,6 @@ export interface LocalMcpServerTools {
 	readonly tools: readonly Tool[];
 }
 
-export type LocalMcpServerResult =
-	| { readonly ok: true }
-	| { readonly ok: false; readonly message: string };
-
 interface Entry {
 	readonly handle: string;
 	readonly url: URL;
@@ -69,7 +65,7 @@ interface Entry {
 	status: LocalMcpServerStatus;
 	tools: readonly Tool[];
 	client: Promise<Client> | undefined;
-	signingIn: Promise<LocalMcpServerResult> | undefined;
+	signingIn: Promise<DesktopResult> | undefined;
 }
 
 /**
@@ -125,7 +121,7 @@ export class LocalMcpServers {
 	}
 
 	/** Adds the MCP server at `address`, which must be on this machine, named by what it calls itself. */
-	async add(address: string): Promise<LocalMcpServerResult> {
+	async add(address: string): Promise<DesktopResult> {
 		if (this.#closed) return CLOSED;
 		const url = parseLoopbackUrl(address);
 		if (!url) {
@@ -169,7 +165,7 @@ export class LocalMcpServers {
 	}
 
 	/** Signs in to `handle` in the member's browser; a sign-in already under way is waited for rather than started again. */
-	signIn(handle: string): Promise<LocalMcpServerResult> {
+	signIn(handle: string): Promise<DesktopResult> {
 		if (this.#closed) return Promise.resolve(CLOSED);
 		const entry = this.#entry(handle);
 		if (!entry) return Promise.resolve({ ok: false, message: "That MCP server was removed." });
@@ -227,7 +223,7 @@ export class LocalMcpServers {
 			this.#setStatus(entry, status, []);
 			return toolError(
 				status === "needsSignIn"
-					? `Sign in to ${handle} again in the Sugabots app, in its This computer window.`
+					? `Sign in to ${handle} again in the Sugabots app, on its This computer page.`
 					: `${handle} on this computer couldn't be reached.`,
 			);
 		}
@@ -251,7 +247,7 @@ export class LocalMcpServers {
 		return this.#entries.some((entry) => entry.url.href === url.href);
 	}
 
-	async #signIn(entry: Entry): Promise<LocalMcpServerResult> {
+	async #signIn(entry: Entry): Promise<DesktopResult> {
 		let signIn: McpSignIn;
 		try {
 			signIn = await signInWithBrowser(entry.url, this.#closing.signal);
@@ -309,7 +305,10 @@ export class LocalMcpServers {
 		} catch (error) {
 			if (signal.aborted || error instanceof McpError) throw error;
 			this.#dropClient(entry, client);
-			if (!(error instanceof StreamableHTTPError && error.code === HTTP_NOT_FOUND)) throw error;
+			if (
+				!(error instanceof StreamableHTTPError && error.code === httpStatus.HTTP_STATUS_NOT_FOUND)
+			)
+				throw error;
 			return use(await untilAborted(this.#client(entry), signal));
 		}
 	}
@@ -421,23 +420,10 @@ function statusAfter(error: unknown): LocalMcpServerStatus {
 	if (error instanceof UnauthorizedError) return "needsSignIn";
 	if (
 		error instanceof StreamableHTTPError &&
-		(error.code === HTTP_UNAUTHORIZED || error.code === HTTP_FORBIDDEN)
+		(error.code === httpStatus.HTTP_STATUS_UNAUTHORIZED ||
+			error.code === httpStatus.HTTP_STATUS_FORBIDDEN)
 	) {
 		return "needsSignIn";
 	}
 	return "unreachable";
-}
-
-function toolError(text: string) {
-	return { content: [{ type: "text" as const, text }], isError: true };
-}
-
-/** `promise`, or `signal`'s reason once it aborts first; what `promise` waits on carries on either way. */
-function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-	if (signal.aborted) return Promise.reject(signal.reason);
-	return new Promise((resolve, reject) => {
-		const abandon = () => reject(signal.reason);
-		signal.addEventListener("abort", abandon, { once: true });
-		promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", abandon));
-	});
 }

@@ -11,6 +11,7 @@ import {
 	type SystemBot,
 	type WorkspaceRole,
 } from "@sugabots/contracts";
+import type { LinkedComputer } from "@sugabots/contracts/linked-computers";
 import {
 	connectorWithTools,
 	listedChat,
@@ -122,8 +123,15 @@ const systemBots: SystemBot[] = (["compact"] as const).map((key) => ({
 	model: storyModel.modelId,
 }));
 
-/** What a bot's first chat holds: its messages, and who is in it. */
-export function storyChatDetails(bot: Bot, messages: Message[] = []): ChatDetails {
+/**
+ * What a bot's first chat holds: its messages, and who is in it. With
+ * `useLinkedComputers`, the viewer's turns there may use their linked computers.
+ */
+export function storyChatDetails(
+	bot: Bot,
+	messages: Message[] = [],
+	useLinkedComputers = false,
+): ChatDetails {
 	const chat = storyChatFor(bot);
 	const participant = botParticipantOf(bot);
 	const member = testMember({ id: storyMember.id, name: storyMember.name });
@@ -144,7 +152,7 @@ export function storyChatDetails(bot: Bot, messages: Message[] = []): ChatDetail
 		permissions: {
 			approveToolCallsIn: messages.map((message) => message.id),
 			approveComputerRequests: true,
-			useLinkedComputers: false,
+			useLinkedComputers,
 			interruptTurns: [],
 		},
 		automationRun: null,
@@ -272,6 +280,10 @@ interface StoryAppData {
 	models?: (typeof storyModel)[];
 	/** The viewer's referral link, where the server signs members up by referral. */
 	referralLink?: string;
+	/** The computers the viewer linked with the desktop app. */
+	linkedComputers?: LinkedComputer[];
+	/** The bots in whose first chat the viewer's turns may use their linked computers, by id. */
+	usingLinkedComputers?: string[];
 }
 
 /** What the member chose to be notified about: nothing. */
@@ -313,7 +325,7 @@ export function appHandlers(data: StoryAppData = {}): RequestHandler[] {
 		),
 		http.get(api("/workspaces/:workspace/invitations"), () => HttpResponse.json([])),
 		http.get(api("/referral-link"), () => HttpResponse.json({ url: data.referralLink ?? null })),
-		http.get(api("/linked-computers"), () => HttpResponse.json([])),
+		http.get(api("/linked-computers"), () => HttpResponse.json(data.linkedComputers ?? [])),
 		http.get(api("/notifications"), () => HttpResponse.json(noNotificationChoices)),
 		http.put(api("/notifications/presence"), () => new HttpResponse(null, { status: 204 })),
 		http.put(
@@ -389,7 +401,9 @@ export function appHandlers(data: StoryAppData = {}): RequestHandler[] {
 			}
 			const bot = botForChat(String(params.chatId));
 			return bot
-				? HttpResponse.json(storyChatDetails(bot, messages[bot.id]))
+				? HttpResponse.json(
+						storyChatDetails(bot, messages[bot.id], data.usingLinkedComputers?.includes(bot.id)),
+					)
 				: new HttpResponse(null, { status: 404 });
 		}),
 		http.get(api("/projects/:projectId/bots"), ({ params }) => {

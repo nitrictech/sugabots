@@ -1,13 +1,14 @@
 import type { ChatDetails, CurrentUser, MessageReplyTo } from "@sugabots/contracts";
 import { type Dispatch, type SetStateAction, useMemo } from "react";
 import { useInterruptTurns } from "@/lib/chat-query.ts";
-import type { ChatLocation } from "@/lib/chats.ts";
+import { type ChatLocation, placeBot } from "@/lib/chats.ts";
 import type { ComposerAttachments } from "@/lib/composer-attachments.ts";
 import { listNames } from "@/lib/name-list.ts";
 import { BotsWithoutModelNotice, useRequiredRepliers } from "./BotsWithoutModelNotice.tsx";
 import { ChatComposer } from "./ChatComposer.tsx";
 import { ConnectorsNotice } from "./ConnectorsNotice.tsx";
 import type { ChatRecipients, DraftAudience } from "./chat-recipients.ts";
+import { LinkedComputersChip } from "./LinkedComputersChip.tsx";
 import { ModelName } from "./ModelName.tsx";
 import { composerMentionable } from "./mentions.tsx";
 import type { MessageSending } from "./message-sending.ts";
@@ -67,6 +68,9 @@ export function ChatFooter({
 	const held = withoutModel.length > 0;
 	const hint = held ? undefined : replyHint(audience);
 	const interrupt = useInterruptTurns(details);
+	const linkedComputersBot = details.permissions?.useLinkedComputers
+		? placeBot(chatLocation)
+		: undefined;
 	return (
 		<div className="mx-auto w-full max-w-3xl shrink-0 px-4 max-md:pb-tab-bar md:px-5 md:pb-4">
 			<ChatComposer
@@ -98,6 +102,7 @@ export function ChatFooter({
 				}}
 				attachments={attachments}
 				notice={<ConnectorsNotice owner={chatLocation} />}
+				linkedComputers={linkedComputersBot && <LinkedComputersChip bot={linkedComputersBot} />}
 			/>
 		</div>
 	);

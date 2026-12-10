@@ -170,6 +170,7 @@ export function ChatComposer({
 	notice,
 	held,
 	interrupt,
+	linkedComputers,
 }: {
 	/** Names the box for assistive technology, and is its placeholder unless `placeholder` says otherwise. */
 	label: string;
@@ -220,6 +221,8 @@ export function ChatComposer({
 	 * nothing to send, its button stands in Send's place.
 	 */
 	interrupt?: { label: string; pending: boolean; onInterrupt: () => void };
+	/** The member's linked computers the bot may use here, at the start of the line under the draft, on a phone too. */
+	linkedComputers?: ReactNode;
 }) {
 	const attachedFiles = attachments?.items ?? [];
 	const id = useId();
@@ -476,6 +479,7 @@ export function ChatComposer({
 				)}
 			</div>
 			<div className="flex items-start gap-3 px-1 pt-1.5 text-xs empty:hidden">
+				{linkedComputers}
 				<div aria-live="polite" className="min-w-0 text-destructive-text empty:hidden">
 					{error}
 				</div>

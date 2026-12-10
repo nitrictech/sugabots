@@ -3,12 +3,14 @@ import tls from "node:tls";
 import trayIconPath from "@sugabots/avatars/app-icons/icon-64.png?asset";
 import {
 	app,
+	type BaseWindow,
 	BrowserWindow,
 	dialog,
 	Menu,
 	type MenuItemConstructorOptions,
 	nativeImage,
 	Tray,
+	type WebContents,
 } from "electron";
 import { type SignInWatch, watchSignIn } from "./account.ts";
 import {
@@ -18,9 +20,10 @@ import {
 	type ServerToShow,
 	savedServerSession,
 } from "./app-window.ts";
+import type { MemberKey } from "./linked-computer-settings.ts";
 import { LinkedComputers } from "./linked-computers.ts";
-import type { LocalMcpServerResult } from "./local-mcp-servers.ts";
 import { loadLocalPage, localPreload } from "./local-page.ts";
+import type { DesktopResult } from "./result.ts";
 import {
 	loadSavedServers,
 	type SavedServer,
@@ -44,19 +47,16 @@ import {
 } from "./saved-servers.ts";
 import { findServer, typedAddress } from "./server.ts";
 import { type ConnectResult, setupChannels } from "./setup/bridge.ts";
-import {
-	type ThisComputerState,
-	type TrustFolderResult,
-	thisComputerIpc,
-} from "./this-computer/bridge.ts";
+import { thisComputerIpc } from "./this-computer/bridge.ts";
+import { serveThisComputerIpc } from "./this-computer/ipc.ts";
 
 /** For development: opens this server, in a session of its own, without asking or saving it. */
 const serverOverride: ServerToShow | undefined = process.env.SUGABOTS_URL
 	? { id: ServerId.make("sugabots-url"), url: process.env.SUGABOTS_URL }
 	: undefined;
 
-/** The This computer window's answer when the member it names is no longer signed in through any saved server. */
-const ACCOUNT_SIGNED_OUT: LocalMcpServerResult = {
+/** The This computer page's answer when the member it names is no longer signed in through any saved server. */
+const ACCOUNT_SIGNED_OUT: DesktopResult = {
 	ok: false,
 	message: "That account isn't signed in on this computer now.",
 };
@@ -69,8 +69,7 @@ let appWindow: AppWindow | undefined;
 /** The page the app window shows, which says which workspace is open. */
 let shownUrl: string | undefined;
 let setupWindow: BrowserWindow | undefined;
-let thisComputerWindow: BrowserWindow | undefined;
-/** Loaded once the app is ready, before any menu can open the This computer window. */
+/** Loaded once the app is ready, before any menu can open This computer. */
 let linkedComputers: LinkedComputers | undefined;
 // Held for the app's lifetime, since a garbage-collected Tray disappears.
 let tray: Tray | undefined;
@@ -99,6 +98,7 @@ async function addServer(origin: string) {
 
 async function openWorkspace(server: SavedServer, workspace: SavedWorkspace) {
 	if (appWindow?.serverId === server.id && shownWorkspace(server)?.slug === workspace.slug) {
+		appWindow.closeThisComputer();
 		appWindow.bringToFront();
 		// Clicking its menu item cleared that item's check mark.
 		serversChanged();
@@ -164,6 +164,13 @@ const appWindowEvents: AppWindowEvents = {
 	switchWorkspace: () => {
 		Menu.buildFromTemplate(workspaceMenuItems()).popup({ window: appWindow?.window });
 	},
+	openLinkedComputer: (linkedComputerId) => {
+		const member = linkedComputers?.memberLinkedAs(linkedComputerId);
+		if (!member) return false;
+		openThisComputer(member);
+		return true;
+	},
+	serveThisComputer,
 	closed: () => {
 		appWindow = undefined;
 		shownUrl = undefined;
@@ -260,96 +267,71 @@ function openSetup(openOrigin?: string) {
 }
 
 const linkedComputersEvents = {
-	changed: thisComputerChanged,
+	changed: () => appWindow?.refreshThisComputer(),
 	signedOut: (id: ServerId) => signInWatches.get(id)?.recheck(),
 };
 
+/** Shows This computer in the app window, opening the app first; with `account`, at that member's account. */
+function openThisComputer(account?: MemberKey) {
+	if (!linkedComputers) return;
+	if (!appWindow) openApp();
+	appWindow?.showThisComputer(account);
+}
+
 /**
- * Shows, for each signed-in account, whether this machine is linked to it and
- * the local MCP servers it offers there, and lets the member add, sign in to
- * and remove them.
+ * Answers the This computer page in `page`: for each signed-in account,
+ * whether this machine is linked to it and the local MCP servers and trusted
+ * folders it offers there, and adding, signing in to and removing them. The
+ * folder picker is a dialog of `window`.
  */
-function openThisComputer() {
+function serveThisComputer(page: WebContents, window: BaseWindow, back: () => void) {
 	const computers = linkedComputers;
 	if (!computers) return;
-	if (thisComputerWindow) {
-		bringToFront(thisComputerWindow);
-		return;
-	}
-	thisComputerWindow = new BrowserWindow({
-		title: "This computer",
-		width: 640,
-		height: 640,
-		webPreferences: { preload: localPreload("this-computer") },
-	});
-	thisComputerWindow.removeMenu();
-	const { ipc } = thisComputerWindow.webContents;
-	ipc.handle(thisComputerIpc.state, (): Promise<ThisComputerState> => computers.state(saved));
-	// Each member key comes from the page, so it's checked against who the saved servers are signed in as now.
-	ipc.handle(
-		thisComputerIpc.addMcpServer,
-		async (_event, value: unknown, address: unknown): Promise<LocalMcpServerResult> => {
-			const key = computers.signedInMember(saved, value);
-			if (!key || typeof address !== "string") return ACCOUNT_SIGNED_OUT;
-			return (await computers.localServers(key)).add(address);
+	serveThisComputerIpc(page.ipc, {
+		[thisComputerIpc.state]: () => computers.state(saved),
+		[thisComputerIpc.back]: back,
+		// Each member key comes from the page, so check who the saved servers are signed in as now.
+		[thisComputerIpc.addMcpServer]: async (input) => {
+			const key = computers.signedInMember(saved, input?.memberKey);
+			if (!key || typeof input?.address !== "string") return ACCOUNT_SIGNED_OUT;
+			return (await computers.localServers(key)).add(input.address);
 		},
-	);
-	ipc.handle(
-		thisComputerIpc.signInToMcpServer,
-		async (_event, value: unknown, handle: unknown): Promise<LocalMcpServerResult> => {
-			const key = computers.signedInMember(saved, value);
-			if (!key || typeof handle !== "string") return ACCOUNT_SIGNED_OUT;
-			return (await computers.localServers(key)).signIn(handle);
+		[thisComputerIpc.signInToMcpServer]: async (input) => {
+			const key = computers.signedInMember(saved, input?.memberKey);
+			if (!key || typeof input?.handle !== "string") return ACCOUNT_SIGNED_OUT;
+			return (await computers.localServers(key)).signIn(input.handle);
 		},
-	);
-	ipc.handle(
-		thisComputerIpc.removeMcpServer,
-		async (_event, value: unknown, handle: unknown): Promise<void> => {
-			const key = computers.signedInMember(saved, value);
-			if (!key || typeof handle !== "string") return;
-			await (await computers.localServers(key)).remove(handle);
+		[thisComputerIpc.removeMcpServer]: async (input) => {
+			const key = computers.signedInMember(saved, input?.memberKey);
+			if (key && typeof input?.handle === "string")
+				await (await computers.localServers(key)).remove(input.handle);
 		},
-	);
-	ipc.handle(thisComputerIpc.linkAgain, async (_event, value: unknown): Promise<void> => {
-		const key = computers.signedInMember(saved, value);
-		if (key) await computers.linkAgain(() => saved, key);
-	});
-	ipc.handle(
-		thisComputerIpc.addTrustedFolder,
-		async (_event, value: unknown): Promise<TrustFolderResult> => {
-			const key = computers.signedInMember(saved, value);
-			const window = thisComputerWindow;
-			if (!key || !window) return ACCOUNT_SIGNED_OUT;
+		[thisComputerIpc.linkAgain]: async (input) => {
+			const key = computers.signedInMember(saved, input?.memberKey);
+			if (key) await computers.linkAgain(() => saved, key);
+		},
+		[thisComputerIpc.addTrustedFolder]: async (input) => {
+			const key = computers.signedInMember(saved, input?.memberKey);
+			if (!key) return ACCOUNT_SIGNED_OUT;
 			const picked = await dialog.showOpenDialog(window, {
 				title: "Trust a folder",
 				buttonLabel: "Trust",
 				properties: ["openDirectory", "createDirectory"],
 			});
 			const [folder] = picked.filePaths;
-			// Checked again: the member may have been signed out while the picker was open.
+			// The member may have been signed out while the picker was open.
 			if (picked.canceled || !folder) return { ok: true };
-			if (computers.signedInMember(saved, value) !== key) return ACCOUNT_SIGNED_OUT;
+			if (computers.signedInMember(saved, input.memberKey) !== key) return ACCOUNT_SIGNED_OUT;
 			return computers.addTrustedFolder(key, folder);
 		},
-	);
-	ipc.handle(
-		thisComputerIpc.removeTrustedFolder,
-		async (_event, value: unknown, folder: unknown): Promise<void> => {
-			const key = computers.signedInMember(saved, value);
-			if (key && typeof folder === "string") await computers.removeTrustedFolder(key, folder);
+		[thisComputerIpc.removeTrustedFolder]: async (input) => {
+			const key = computers.signedInMember(saved, input?.memberKey);
+			if (key && typeof input?.folder === "string")
+				await computers.removeTrustedFolder(key, input.folder);
 		},
-	);
-	thisComputerWindow.on("closed", () => {
-		thisComputerWindow = undefined;
 	});
-	void loadLocalPage(thisComputerWindow.webContents, "this-computer");
-	// So the window shows whether each local MCP server answers now, not when it was last asked.
+	// So the page shows whether each local MCP server answers now, not when it was last asked.
 	computers.refresh(saved);
-}
-
-/** Asks the This computer window, if open, to show the state again. */
-function thisComputerChanged() {
-	thisComputerWindow?.webContents.send(thisComputerIpc.changed);
 }
 
 /** Menus list the saved servers' workspaces, so they're rebuilt whenever those or the one open change. */
@@ -357,7 +339,7 @@ function serversChanged() {
 	Menu.setApplicationMenu(Menu.buildFromTemplate(applicationMenu()));
 	tray?.setContextMenu(Menu.buildFromTemplate(trayMenu()));
 	appWindow?.refreshTitle();
-	thisComputerChanged();
+	appWindow?.refreshThisComputer();
 }
 
 /**
@@ -442,7 +424,7 @@ function applicationMenu(): MenuItemConstructorOptions[] {
 			submenu: [
 				...workspaceMenuItems(),
 				{ type: "separator" },
-				{ label: "This computer…", click: openThisComputer },
+				{ label: "This computer…", click: () => openThisComputer() },
 			],
 		},
 		{ role: "windowMenu" },
@@ -452,7 +434,7 @@ function applicationMenu(): MenuItemConstructorOptions[] {
 function trayMenu(): MenuItemConstructorOptions[] {
 	return [
 		{ label: "Open Sugabots", click: openApp },
-		{ label: "This computer…", click: openThisComputer },
+		{ label: "This computer…", click: () => openThisComputer() },
 		{ type: "separator" },
 		...workspaceMenuItems(),
 		{ type: "separator" },

@@ -44,6 +44,14 @@ export default defineConfig({
 			},
 			{
 				test: {
+					name: "desktop",
+					root: "packages/desktop",
+					environment: "node",
+					include: ["src/**/*.test.ts"],
+				},
+			},
+			{
+				test: {
 					name: "contracts",
 					root: "packages/contracts",
 					environment: "node",

@@ -9,6 +9,7 @@ export default defineConfig({
 		build: {
 			rolldownOptions: {
 				input: {
+					"server-page-preload": "src/server-page/preload.ts",
 					"setup-preload": "src/setup/preload.ts",
 					"this-computer-preload": "src/this-computer/preload.ts",
 					"unreachable-preload": "src/unreachable/preload.ts",

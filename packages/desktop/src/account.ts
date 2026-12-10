@@ -1,3 +1,4 @@
+import { constants as httpStatus } from "node:http2";
 import { currentUserSchema } from "@sugabots/contracts/api";
 import { API_BASE_PATH } from "@sugabots/contracts/http";
 import { Schema } from "effect";
@@ -6,8 +7,6 @@ import { SavedWorkspace, type SignIn } from "./saved-servers.ts";
 
 /** How long cookies must stay unchanged before checking who's signed in, since signing in sets several. */
 const ACCOUNT_CHECK_DELAY_MS = 500;
-
-const HTTP_UNAUTHORIZED = 401;
 
 const isMe = Schema.is(
 	Schema.Struct({ member: currentUserSchema, workspaces: Schema.Array(SavedWorkspace) }),
@@ -32,7 +31,7 @@ export async function currentSignIn(
 	const response = await session
 		.fetch(`${origin}${API_BASE_PATH}/me`, { credentials: "include", redirect: "error", signal })
 		.catch(() => undefined);
-	if (response?.status === HTTP_UNAUTHORIZED) return "signedOut";
+	if (response?.status === httpStatus.HTTP_STATUS_UNAUTHORIZED) return "signedOut";
 	if (!response?.ok) return undefined;
 	const body: unknown = await response.json().catch(() => undefined);
 	if (!isMe(body)) return undefined;

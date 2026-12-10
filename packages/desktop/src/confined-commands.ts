@@ -3,6 +3,7 @@ import { accessSync, constants, realpathSync, statSync } from "node:fs";
 import { chmod, mkdtemp, readdir, rm } from "node:fs/promises";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { delimiter, dirname, isAbsolute, join, parse, resolve } from "node:path";
+import type { DesktopResult } from "./result.ts";
 import { isInside } from "./trusted-folders.ts";
 
 /** The most of each of a command's stdout and stderr kept; the rest is counted and dropped. */
@@ -170,12 +171,12 @@ export async function runConfinedCommand(options: {
 	readonly trustedFolders: readonly string[];
 	readonly timeoutMs: number;
 	readonly signal: AbortSignal;
-}): Promise<CommandResult | { readonly refused: string }> {
+}): Promise<DesktopResult<CommandResult>> {
 	const confinement = currentConfinement(options.trustedFolders);
-	if (confinement.kind === "unavailable") return { refused: confinement.reason };
+	if (confinement.kind === "unavailable") return { ok: false, message: confinement.reason };
 	const prepared = await prepareCommand(confinement, options);
 	try {
-		return await runPrepared(prepared, options);
+		return { ok: true, ...(await runPrepared(prepared, options)) };
 	} finally {
 		// Never fails, so tidying up can't take the place of the command's result.
 		await prepared.cleanUp();

@@ -1,3 +1,4 @@
+import { constants as httpStatus } from "node:http2";
 import { hostname } from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
 import { API_BASE_PATH } from "@sugabots/contracts/http";
@@ -50,9 +51,6 @@ const MAX_BODY_FRAME_BYTES = 256 * 1024;
  */
 const MAX_QUEUED_BYTES = 4 * 1024 * 1024;
 const BUFFER_DRAIN_POLL_MS = 20;
-
-const HTTP_UNAUTHORIZED = 401;
-const HTTP_FORBIDDEN = 403;
 
 /** A WebSocket close code for a close nothing went wrong in. */
 const NORMAL_CLOSURE = 1000;
@@ -117,6 +115,7 @@ export class LinkedComputerLink {
 	readonly #options: LinkOptions;
 	#status: LinkStatus = { kind: "connecting" };
 	#open: OpenLink | undefined;
+	#registeredAs: string | undefined;
 	#lastHeardAt = 0;
 	#pingTimer: NodeJS.Timeout | undefined;
 	#handshakeTimer: NodeJS.Timeout | undefined;
@@ -137,6 +136,11 @@ export class LinkedComputerLink {
 
 	get status(): LinkStatus {
 		return this.#status;
+	}
+
+	/** The linked computer the server last registered this machine as, kept while the link is closed; none before it first registers. */
+	get linkedComputerId(): string | undefined {
+		return this.#registeredAs;
 	}
 
 	/**
@@ -214,8 +218,10 @@ export class LinkedComputerLink {
 				signal,
 			})
 			.catch(() => undefined);
-		if (response?.status === HTTP_UNAUTHORIZED) return { kind: "stopped", reason: "signedOut" };
-		if (response?.status === HTTP_FORBIDDEN) return { kind: "stopped", reason: "refused" };
+		if (response?.status === httpStatus.HTTP_STATUS_UNAUTHORIZED)
+			return { kind: "stopped", reason: "signedOut" };
+		if (response?.status === httpStatus.HTTP_STATUS_FORBIDDEN)
+			return { kind: "stopped", reason: "refused" };
 		if (!response?.ok) return { kind: "failed" };
 		const body: unknown = await response.json().catch(() => undefined);
 		const registered = Option.getOrUndefined(decodeRegistered(body));
@@ -241,6 +247,7 @@ export class LinkedComputerLink {
 	}
 
 	#openLink({ token, linkedComputerId }: { token: string; linkedComputerId: string }): void {
+		this.#registeredAs = linkedComputerId;
 		const socket = new WebSocket(linkUrl(this.#options.origin));
 		const open: OpenLink = { socket, linkedComputerId, ready: false };
 		this.#open = open;
