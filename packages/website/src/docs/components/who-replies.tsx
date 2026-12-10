@@ -80,7 +80,7 @@ export function WhoReplies() {
 						{!scenario.reply && (
 							<motion.span
 								variants={riseIn}
-								className="flex h-6 items-center gap-1.25 rounded-lg bg-landing-chip px-2 text-xs font-medium text-landing-secondary tabular-nums"
+								className="flex h-6 items-center gap-1 rounded-lg bg-landing-chip px-2 text-xs font-medium text-landing-secondary tabular-nums"
 							>
 								👀 1
 							</motion.span>

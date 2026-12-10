@@ -175,7 +175,7 @@
 
 /* The step's number, in a circle on the rail. */
 .docs-steps > ol > li::before {
-	@apply absolute top-0 left-0 flex size-9 items-center justify-center rounded-full bg-brand text-sm font-black text-brand-foreground;
+	@apply absolute top-0 left-0 flex size-9 items-center justify-center rounded-full border border-landing-control bg-landing-chip text-sm font-semibold text-foreground tabular-nums;
 	content: counter(step);
 }
 
@@ -213,6 +213,10 @@ html[data-os="linux"] [data-for-os="linux"] {
  * Sizes that depend on the page at runtime, such as the height of the site's
  * header, which no standard utility can express.
  */
+/* The docs search's dialog: no taller than the screen below where it opens, so its results scroll on a short one. */
+@utility max-h-search-dialog {
+	max-height: calc(100dvh - 7rem);
+}
 @utility max-h-below-header {
 	max-height: calc(100svh - var(--site-header-height));
 }

@@ -115,6 +115,7 @@ export function DocsSearch() {
 	function moveThroughList(event: KeyboardEvent<HTMLInputElement>) {
 		if (event.key === "ArrowDown" || event.key === "ArrowUp") {
 			event.preventDefault();
+			if (destinations.length === 0) return;
 			const step = event.key === "ArrowDown" ? 1 : -1;
 			setActive((index) => (index + step + destinations.length) % destinations.length);
 		}
@@ -142,18 +143,18 @@ export function DocsSearch() {
 				aria-label="Search the docs"
 				className="grid size-9 place-items-center rounded-lg text-landing-muted transition-colors hover:bg-landing-bubble hover:text-landing-text lg:hidden"
 			>
-				<SearchIcon className="size-4.5" />
+				<SearchIcon className="size-4" />
 			</button>
 			<Dialog.Root open={open} onOpenChange={changeOpen}>
 				<Dialog.Portal>
 					<Dialog.Backdrop className="fixed inset-0 z-40 bg-landing-page/70 backdrop-blur-sm" />
 					<Dialog.Popup
 						initialFocus={input}
-						className="fixed inset-x-4 top-16 z-50 mx-auto flex max-w-xl flex-col overflow-hidden rounded-2xl border border-landing-control bg-landing-raised shadow-2xl sm:top-24"
+						className="fixed inset-x-4 top-16 z-50 mx-auto flex max-h-search-dialog max-w-xl flex-col overflow-hidden rounded-2xl border border-landing-control bg-landing-raised shadow-2xl sm:top-24"
 					>
 						<Dialog.Title className="sr-only">Search the docs</Dialog.Title>
 						<div className="flex items-center gap-3 border-b border-landing-line px-4">
-							<SearchIcon aria-hidden className="size-4.5 shrink-0 text-landing-muted" />
+							<SearchIcon aria-hidden className="size-4 shrink-0 text-landing-muted" />
 							<input
 								ref={input}
 								value={query}
@@ -165,7 +166,7 @@ export function DocsSearch() {
 								placeholder="Search the docs…"
 								aria-label="Search the docs"
 								role="combobox"
-								aria-expanded
+								aria-expanded={destinations.length > 0}
 								aria-controls={listId}
 								aria-activedescendant={destinations[active] ? `${listId}-${active}` : undefined}
 								className="h-14 min-w-0 flex-1 bg-transparent text-base text-landing-text outline-none placeholder:text-landing-faint"
@@ -174,50 +175,57 @@ export function DocsSearch() {
 								Esc
 							</Dialog.Close>
 						</div>
-						{destinations.length === 0 ? (
-							<p className="px-4 py-10 text-center text-sm text-landing-muted">
+						{destinations.length === 0 && (
+							<p role="status" className="px-4 py-10 text-center text-sm text-landing-muted">
 								Nothing in the docs matches “{query.trim()}”.
 							</p>
-						) : (
-							<div id={listId} role="listbox" className="max-h-96 overflow-y-auto p-2">
-								{destinations.map((destination, index) => (
-									<Link
-										key={destination.key}
-										id={`${listId}-${index}`}
-										to="/docs/$slug"
-										params={{ slug: destination.slug }}
-										hash={destination.hash}
-										role="option"
-										aria-selected={index === active}
-										onClick={() => changeOpen(false)}
-										onMouseMove={() => setActive(index)}
-										className={cn(
-											"group flex items-center gap-3 rounded-lg px-3 py-2.5 outline-none",
-											index === active && "bg-landing-chip",
-										)}
-									>
-										<span className="flex min-w-0 flex-1 flex-col gap-0.5">
-											<span className="text-xs text-landing-faint">{destination.crumb}</span>
-											<span className="text-sm font-medium text-landing-text">
-												<Highlighted text={destination.title} query={query} />
-											</span>
-											{destination.excerpt && (
-												<span className="line-clamp-2 text-sm text-landing-muted">
-													<Highlighted text={destination.excerpt} query={query} />
-												</span>
-											)}
-										</span>
-										<CornerDownLeftIcon
-											aria-hidden
-											className={cn(
-												"size-3.5 shrink-0 text-landing-faint",
-												index !== active && "invisible",
-											)}
-										/>
-									</Link>
-								))}
-							</div>
 						)}
+						{/* Always there, empty or not, as the box's `aria-controls` names it. */}
+						<div
+							id={listId}
+							role="listbox"
+							aria-label="Results"
+							className="max-h-96 min-h-0 flex-1 overflow-y-auto p-2 empty:hidden"
+						>
+							{destinations.map((destination, index) => (
+								<Link
+									key={destination.key}
+									id={`${listId}-${index}`}
+									to="/docs/$slug"
+									params={{ slug: destination.slug }}
+									hash={destination.hash}
+									role="option"
+									aria-selected={index === active}
+									// The arrow keys move through the results from the box, so they aren't Tab stops of their own.
+									tabIndex={-1}
+									onClick={() => changeOpen(false)}
+									onMouseMove={() => setActive(index)}
+									className={cn(
+										"group flex items-center gap-3 rounded-lg px-3 py-2.5 outline-none",
+										index === active && "bg-landing-chip",
+									)}
+								>
+									<span className="flex min-w-0 flex-1 flex-col gap-0.5">
+										<span className="text-xs text-landing-faint">{destination.crumb}</span>
+										<span className="text-sm font-medium text-landing-text">
+											<Highlighted text={destination.title} query={query} />
+										</span>
+										{destination.excerpt && (
+											<span className="line-clamp-2 text-sm text-landing-muted">
+												<Highlighted text={destination.excerpt} query={query} />
+											</span>
+										)}
+									</span>
+									<CornerDownLeftIcon
+										aria-hidden
+										className={cn(
+											"size-3.5 shrink-0 text-landing-faint",
+											index !== active && "invisible",
+										)}
+									/>
+								</Link>
+							))}
+						</div>
 					</Dialog.Popup>
 				</Dialog.Portal>
 			</Dialog.Root>

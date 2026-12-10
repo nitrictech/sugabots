@@ -19,6 +19,12 @@ export const docsMeta = {
 	description: "How Sugabots works: bots, projects, tools and models, and how to run it yourself.",
 } as const;
 
+/** The docs home's opening, over its steps: on `/docs` and in its Markdown version. */
+export const gettingStartedMeta = {
+	title: "Get started",
+	description: "Run Sugabots on your own computer and set up your first workspace.",
+} as const;
+
 /**
  * A page's address on the live site. Pages are prerendered to `<path>.html`,
  * which Cloudflare serves without a trailing slash, so the address has none.

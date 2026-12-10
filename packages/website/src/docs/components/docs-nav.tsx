@@ -3,14 +3,14 @@ import { cn } from "cn";
 import { MenuIcon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { docGroups } from "@/docs/nav";
-import { docPages, findDocPage } from "@/docs/pages";
+import { findDocPage } from "@/docs/pages";
 import { docsColumnPadding } from "@/layout";
 
-/** The slug of the page being read: `/docs` itself shows the first page. */
+/** The slug of the page being read, or nothing on the docs' home. */
 function useCurrentSlug() {
 	const pathname = useLocation({ select: (location) => location.pathname });
 	const [, , slug] = pathname.replace(/\/+$/, "").split("/");
-	return slug ?? docPages[0]?.slug;
+	return slug;
 }
 
 /** Every docs page, grouped, with the one being read marked. */
