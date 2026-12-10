@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Option, Schema } from "effect";
 import { app, safeStorage } from "electron";
+import { writeFileAtomically } from "./atomic-file.ts";
 import { McpSignIn } from "./mcp-sign-in.ts";
+import { TrustedFolder } from "./trusted-folders.ts";
 
 /**
  * Names one member of one server, as whom this machine is a linked computer:
@@ -39,38 +41,53 @@ const StoredMember = Schema.Struct({
 	/** The member removed this machine from their linked computers, so the app doesn't link it until they ask. */
 	linkRemoved: Schema.optional(Schema.Boolean),
 	mcpServers: Schema.Array(StoredLocalMcpServer),
+	/** The folders the member trusts the app's own tools to work in. */
+	trustedFolders: Schema.optional(Schema.Array(TrustedFolder)),
 });
 type StoredMember = typeof StoredMember.Type;
 
-const StoredFile = Schema.Record(Schema.String, StoredMember);
-type StoredFile = typeof StoredFile.Type;
-
-const decodeStoredFile = Schema.decodeUnknownOption(Schema.fromJsonString(StoredFile));
+type StoredFile = Readonly<Record<string, StoredMember>>;
+const decodeStoredFile = Schema.decodeUnknownOption(
+	Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
+const decodeStoredMember = Schema.decodeUnknownOption(StoredMember);
 const decodeSignIn = Schema.decodeUnknownOption(Schema.fromJsonString(McpSignIn));
 
 /**
  * What the app keeps about this machine as each member's linked computer, in
  * its settings folder rather than on any Sugabots server: its machine key,
- * whether the member removed it, and the local MCP servers they added, with
- * their sign-ins encrypted.
+ * whether the member removed it, the local MCP servers they added, with
+ * their sign-ins encrypted, and the folders they trust the app's tools with.
  */
 export class LinkedComputerSettings {
 	#stored: StoredFile;
+	#persisted: StoredFile;
 	#writing: Promise<void> = Promise.resolve();
 
 	private constructor(stored: StoredFile) {
 		this.#stored = stored;
+		this.#persisted = stored;
 	}
 
 	/** The settings as saved, or none when there are none or the file is unreadable. */
 	static async load(): Promise<LinkedComputerSettings> {
 		const text = await readFile(filePath(), "utf8").catch(() => undefined);
-		return new LinkedComputerSettings(Option.getOrElse(decodeStoredFile(text), () => ({})));
+		const entries = Option.getOrElse(decodeStoredFile(text), () => ({}));
+		const stored = Object.fromEntries(
+			Object.entries(entries).flatMap(([key, entry]) => {
+				const decoded = decodeStoredMember(entry);
+				return Option.isSome(decoded) ? [[key, decoded.value]] : [];
+			}),
+		);
+		return new LinkedComputerSettings(stored);
 	}
 
 	/** The member's machine key, made and saved the first time it's asked for. */
-	machineKey(key: MemberKey): string {
-		return this.#member(key).machineKey;
+	async machineKey(key: MemberKey): Promise<string> {
+		const { machineKey } = this.#member(key);
+		// Register only after the key has been saved, so a restart can reuse it.
+		if (this.#persisted[key]?.machineKey !== machineKey) await this.#queue(() => this.#persist());
+		return machineKey;
 	}
 
 	linkRemoved(key: MemberKey): boolean {
@@ -79,10 +96,11 @@ export class LinkedComputerSettings {
 
 	setLinkRemoved(key: MemberKey, removed: boolean): Promise<void> {
 		this.#stored = { ...this.#stored, [key]: { ...this.#member(key), linkRemoved: removed } };
-		return this.#write();
+		return this.#queue(() => this.#persist());
 	}
 
 	async mcpServers(key: MemberKey): Promise<LocalMcpServerRecord[]> {
+		await this.#writing;
 		return Promise.all(
 			(this.#stored[key]?.mcpServers ?? []).map(async ({ handle, url, signIn }) => ({
 				handle,
@@ -97,8 +115,17 @@ export class LinkedComputerSettings {
 		return this.#queue(async () => {
 			const mcpServers = await Promise.all(records.map(sealRecord));
 			this.#stored = { ...this.#stored, [key]: { ...this.#member(key), mcpServers } };
-			await writeFile(filePath(), JSON.stringify(this.#stored));
+			await this.#persist();
 		});
+	}
+
+	trustedFolders(key: MemberKey): readonly TrustedFolder[] {
+		return this.#stored[key]?.trustedFolders ?? [];
+	}
+
+	setTrustedFolders(key: MemberKey, trustedFolders: readonly TrustedFolder[]): Promise<void> {
+		this.#stored = { ...this.#stored, [key]: { ...this.#member(key), trustedFolders } };
+		return this.#queue(() => this.#persist());
 	}
 
 	/** Deletes everything kept for the member, so signing in as them again links this machine afresh. */
@@ -107,7 +134,7 @@ export class LinkedComputerSettings {
 		return this.#queue(async () => {
 			const { [key]: _forgotten, ...rest } = this.#stored;
 			this.#stored = rest;
-			await writeFile(filePath(), JSON.stringify(this.#stored));
+			await this.#persist();
 		});
 	}
 
@@ -116,19 +143,22 @@ export class LinkedComputerSettings {
 		if (existing) return existing;
 		const created: StoredMember = { machineKey: randomUUID(), mcpServers: [] };
 		this.#stored = { ...this.#stored, [key]: created };
-		// Saved at once, since a key made again on the next launch would register another linked computer.
-		void this.#write();
 		return created;
 	}
 
-	#write(): Promise<void> {
-		return this.#queue(() => writeFile(filePath(), JSON.stringify(this.#stored)));
+	async #persist(): Promise<void> {
+		const snapshot = this.#stored;
+		await writeFileAtomically(filePath(), JSON.stringify(snapshot));
+		this.#persisted = snapshot;
 	}
 
 	/** Runs `write` after every write asked for before it, whether or not they succeeded. */
 	#queue(write: () => Promise<void>): Promise<void> {
 		const written = this.#writing.then(write);
-		this.#writing = written.catch(() => {});
+		// Also handles writes whose caller doesn't need to wait for them.
+		this.#writing = written.catch((error) => {
+			console.error("Couldn't save linked computer settings", error);
+		});
 		return written;
 	}
 }

@@ -1,5 +1,6 @@
 import { app } from "electron";
 import { savedServerSession } from "./app-window.ts";
+import { currentConfinement, describeConfinement } from "./confined-commands.ts";
 import { LinkedComputerLink } from "./linked-computer-link.ts";
 import { LinkedComputerSettings, type MemberKey, memberKey } from "./linked-computer-settings.ts";
 import { LocalMcpServers } from "./local-mcp-servers.ts";
@@ -11,7 +12,14 @@ import {
 	serverById,
 	serverLabel,
 } from "./saved-servers.ts";
-import type { LinkState, SignedInAccount, ThisComputerState } from "./this-computer/bridge.ts";
+import type {
+	LinkState,
+	SignedInAccount,
+	ThisComputerState,
+	TrustedFolderState,
+	TrustFolderResult,
+} from "./this-computer/bridge.ts";
+import { folderToTrust, verifyTrustedFolders } from "./trusted-folders.ts";
 
 /** What the linked computers leave to the rest of the app. */
 export interface LinkedComputersEvents {
@@ -72,6 +80,9 @@ export class LinkedComputers {
 			held.link.stop();
 			this.#links.delete(key);
 		}
+		for (const key of this.#localServers.keys()) {
+			if (!wanted.has(key)) void this.#closeLocalServers(key);
+		}
 		for (const [key, { server, member }] of wanted) {
 			if (this.#links.has(key)) continue;
 			this.#links.set(key, { serverId: server.id, link: this.#startLink(server, member) });
@@ -105,13 +116,25 @@ export class LinkedComputers {
 	 * saved server is still signed in as them.
 	 */
 	async forget(saved: SavedServers, removed: SavedServer): Promise<void> {
-		this.update(saved);
 		const key = signedInMember(removed)?.key;
-		if (!key || saved.servers.some((server) => signedInMember(server)?.key === key)) return;
+		const closing =
+			key && !saved.servers.some((server) => signedInMember(server)?.key === key)
+				? this.#closeLocalServers(key)
+				: undefined;
+		this.update(saved);
+		if (!key || !closing) return;
+		await closing;
+		await this.#settings.forget(key);
+	}
+
+	async #closeLocalServers(key: MemberKey): Promise<void> {
 		const servers = this.#localServers.get(key);
 		this.#localServers.delete(key);
-		(await servers)?.close();
-		await this.#settings.forget(key);
+		try {
+			(await servers)?.close();
+		} catch (error) {
+			console.error("Couldn't close local MCP servers", error);
+		}
 	}
 
 	/** The member `value` names, when a saved server is signed in as them; `value` comes from a page, so it is checked. */
@@ -123,7 +146,9 @@ export class LinkedComputers {
 	refresh(saved: SavedServers): void {
 		const keys = new Set(saved.servers.map((server) => signedInMember(server)?.key));
 		for (const key of keys) {
-			if (key) void this.localServers(key).then((servers) => servers.refresh());
+			if (key && !this.#settings.linkRemoved(key)) {
+				void this.localServers(key).then((servers) => servers.refresh());
+			}
 		}
 	}
 
@@ -143,10 +168,39 @@ export class LinkedComputers {
 			const member = signedInMember(server);
 			return member ? [this.#account(saved, server, member.key)] : [];
 		});
-		return { accounts: await Promise.all(accounts) };
+		return {
+			accounts: await Promise.all(accounts),
+			commands: describeConfinement(currentConfinement()).member,
+		};
 	}
 
-	/** The member's local MCP servers changed, so their gateway may offer different tools. */
+	/**
+	 * Trusts `folder` for the member's tools, as the folder at its real path now.
+	 * Trusting a folder at a path already trusted trusts whatever is there now,
+	 * as the member must after it was moved or replaced.
+	 */
+	async addTrustedFolder(key: MemberKey, folder: string): Promise<TrustFolderResult> {
+		const trusting = await folderToTrust(folder);
+		if (!trusting.ok) return trusting;
+		const others = this.#settings
+			.trustedFolders(key)
+			.filter((each) => each.path !== trusting.folder.path);
+		await this.#settings.setTrustedFolders(key, [...others, trusting.folder]);
+		this.#toolsChanged(key);
+		return { ok: true };
+	}
+
+	async removeTrustedFolder(key: MemberKey, path: string): Promise<void> {
+		const trusted = this.#settings.trustedFolders(key);
+		if (!trusted.some((folder) => folder.path === path)) return;
+		await this.#settings.setTrustedFolders(
+			key,
+			trusted.filter((folder) => folder.path !== path),
+		);
+		this.#toolsChanged(key);
+	}
+
+	/** The member's local MCP servers or trusted folders changed, so their gateway may offer different tools. */
 	#toolsChanged(key: MemberKey): void {
 		this.#links.get(key)?.link.toolsChanged();
 		this.#events.changed();
@@ -162,8 +216,15 @@ export class LinkedComputers {
 			memberKey: key,
 			label: serverLabel(saved, server),
 			link: this.#linkStatus(key),
-			mcpServers: (await this.localServers(key)).list(),
+			mcpServers: this.#settings.linkRemoved(key) ? [] : (await this.localServers(key)).list(),
+			trustedFolders: await this.#trustedFolderStates(key),
 		};
+	}
+
+	async #trustedFolderStates(key: MemberKey): Promise<TrustedFolderState[]> {
+		const trusted = this.#settings.trustedFolders(key);
+		const { changed } = await verifyTrustedFolders(trusted);
+		return trusted.map(({ path }) => ({ path, changed: changed.includes(path) }));
 	}
 
 	#linkStatus(key: MemberKey): LinkState {
@@ -178,12 +239,18 @@ export class LinkedComputers {
 			session: savedServerSession(server.id),
 			origin: server.origin,
 			memberId: member.memberId,
-			machineKey: this.#settings.machineKey(member.key),
+			machineKey: () => this.#settings.machineKey(member.key),
 			serve: async (request) =>
-				serveMcpGateway(await this.localServers(member.key), request, app.getVersion()),
+				serveMcpGateway(
+					await this.localServers(member.key),
+					this.#settings.trustedFolders(member.key),
+					request,
+					app.getVersion(),
+				),
 			statusChanged: (status) => {
 				if (status.kind === "stopped" && status.reason === "removed") {
 					void this.#settings.setLinkRemoved(member.key, true);
+					void this.#closeLocalServers(member.key);
 				}
 				if (status.kind === "stopped" && status.reason === "signedOut") {
 					this.#events.signedOut(server.id);

@@ -4,6 +4,8 @@ import { API_BASE_PATH } from "@sugabots/contracts/http";
 import {
 	LINKED_COMPUTER_HELLO_TIMEOUT_MS,
 	LINKED_COMPUTER_LINK_PATH,
+	LINKED_COMPUTER_MAX_CONCURRENT_REQUESTS,
+	LINKED_COMPUTER_MAX_RESPONSE_BYTES,
 	LINKED_COMPUTER_PING_INTERVAL_MS,
 	type LinkedComputerRegistration,
 	type LinkedComputerToServer,
@@ -34,12 +36,6 @@ const STABLE_LINK_MS = 30_000;
 
 /** How long after the gateway's tools change the app tells the server, so a burst of changes is told once. */
 const TOOLS_CHANGED_DELAY_MS = 500;
-
-/** The most requests the app answers at once on one link; more are refused. */
-const MAX_CONCURRENT_REQUESTS = 8;
-
-/** The largest response body the app sends for one request; a larger one fails part way. */
-const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
 
 /** How much may wait in the socket's send buffer before the app holds back further body chunks. */
 const MAX_BUFFERED_BYTES = 1024 * 1024;
@@ -91,7 +87,7 @@ export interface LinkOptions {
 	readonly origin: string;
 	/** The member the link is for: the machine is registered only while `session` is signed in as them. */
 	readonly memberId: string;
-	readonly machineKey: string;
+	readonly machineKey: () => Promise<string>;
 	/** Answers a request the server sends down the link to the app's own MCP server. */
 	readonly serve: (request: Request) => Promise<Response>;
 	readonly statusChanged: (status: LinkStatus) => void;
@@ -195,11 +191,12 @@ export class LinkedComputerLink {
 	 * else is never used for them. Gives up once `cancel` aborts.
 	 */
 	async #register(cancel: AbortSignal): Promise<Registration> {
-		const { session, origin, machineKey } = this.#options;
+		const { session, origin } = this.#options;
 		const signal = AbortSignal.any([cancel, AbortSignal.timeout(REGISTRATION_TIMEOUT_MS)]);
 		const before = await this.#memberCheck(signal);
 		if (before) return before;
-		if (cancel.aborted) return { kind: "failed" };
+		const machineKey = await this.#options.machineKey().catch(() => undefined);
+		if (!machineKey || signal.aborted) return { kind: "failed" };
 		const registration: LinkedComputerRegistration = {
 			machineKey,
 			name: machineName(),
@@ -303,7 +300,7 @@ export class LinkedComputerLink {
 	): Promise<void> {
 		const { id } = frame;
 		if (this.#requests.has(id)) return;
-		if (this.#requests.size >= MAX_CONCURRENT_REQUESTS) {
+		if (this.#requests.size >= LINKED_COMPUTER_MAX_CONCURRENT_REQUESTS) {
 			this.#send(open, {
 				type: "failed",
 				id,
@@ -329,7 +326,7 @@ export class LinkedComputerLink {
 			for await (const chunk of response.body ?? []) {
 				if (controller.signal.aborted) return;
 				sentBytes += chunk.byteLength;
-				if (sentBytes > MAX_RESPONSE_BYTES) {
+				if (sentBytes > LINKED_COMPUTER_MAX_RESPONSE_BYTES) {
 					send({ type: "failed", id, reason: "The response is too large to send." });
 					return;
 				}
@@ -394,7 +391,9 @@ export class LinkedComputerLink {
 
 	#retryLater(): void {
 		this.#setStatus({ kind: "connecting" });
-		this.#retryTimer = setTimeout(() => void this.#connect(), this.#retryDelayMs);
+		// Stagger reconnects after a server restart, as the SDK does for its event stream.
+		const jitteredDelayMs = this.#retryDelayMs * (0.5 + Math.random() / 2);
+		this.#retryTimer = setTimeout(() => void this.#connect(), jitteredDelayMs);
 		this.#retryDelayMs = Math.min(this.#retryDelayMs * 2, MAX_RETRY_DELAY_MS);
 	}
 

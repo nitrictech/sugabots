@@ -8,7 +8,9 @@ import {
 	StreamableHTTPError,
 } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { McpError, type Tool } from "@modelcontextprotocol/sdk/types.js";
+import { LINKED_COMPUTER_REQUEST_DEADLINE_MS } from "@sugabots/contracts/linked-computers";
 import { app } from "electron";
+import { FOLDER_TOOLS_HANDLE } from "./folder-tools.ts";
 import type {
 	LinkedComputerSettings,
 	LocalMcpServerRecord,
@@ -26,8 +28,8 @@ const TOOL_LIST_DEADLINE_MS = 30_000;
 /** The most pages of tools read from one server; the tools on any later page are left out. */
 const MAX_TOOL_PAGES = 20;
 
-/** How long a forwarded tool call may run: the Sugabots server's deadline for a request down the link. */
-const TOOL_CALL_TIMEOUT_MS = 5 * 60_000;
+/** How long a forwarded tool call may run, leaving time to connect and return its result. */
+const TOOL_CALL_TIMEOUT_MS = LINKED_COMPUTER_REQUEST_DEADLINE_MS * 0.8;
 
 const HANDLE_MAX_LENGTH = 32;
 
@@ -139,7 +141,10 @@ export class LocalMcpServers {
 		// Checked again, since another add of the same address may have finished meanwhile.
 		if (this.#added(url)) return { ok: false, message: "That MCP server is already added." };
 		const entry: Entry = {
-			handle: uniqueHandle(name, new Set(this.#entries.map(({ handle }) => handle))),
+			handle: uniqueHandle(
+				name,
+				new Set([FOLDER_TOOLS_HANDLE, ...this.#entries.map(({ handle }) => handle)]),
+			),
 			url,
 			signIn: undefined,
 			status: "checking",
@@ -201,17 +206,22 @@ export class LocalMcpServers {
 	): Promise<Awaited<ReturnType<Client["callTool"]>>> {
 		const entry = this.#entry(handle);
 		if (!entry) return toolError(`There's no MCP server ${handle} on this computer now.`);
+		const deadline = AbortSignal.timeout(TOOL_CALL_TIMEOUT_MS);
+		const calling = AbortSignal.any([signal, deadline]);
 		try {
 			return await this.#withClient(
 				entry,
 				(client) =>
 					client.callTool({ name: toolName, arguments: args }, undefined, {
-						signal,
+						signal: calling,
 						timeout: TOOL_CALL_TIMEOUT_MS,
 					}),
-				signal,
+				calling,
 			);
 		} catch (error) {
+			if (deadline.aborted && !signal.aborted) {
+				return toolError(`${handle} on this computer took too long to answer.`);
+			}
 			if (error instanceof McpError || signal.aborted) throw error;
 			const status = statusAfter(error);
 			this.#setStatus(entry, status, []);

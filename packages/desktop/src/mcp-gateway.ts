@@ -7,7 +7,9 @@ import {
 	McpError,
 	type Tool,
 } from "@modelcontextprotocol/sdk/types.js";
+import { callFolderTool, FOLDER_TOOLS_HANDLE, folderTools } from "./folder-tools.ts";
 import type { LocalMcpServers, LocalMcpServerTools } from "./local-mcp-servers.ts";
+import type { TrustedFolder } from "./trusted-folders.ts";
 
 /** The only path the app's own MCP server answers at. */
 const GATEWAY_PATH = "/mcp";
@@ -20,7 +22,9 @@ const HTTP_METHOD_NOT_ALLOWED = 405;
 
 /**
  * Answers a request to the app's own MCP server, which offers the tools of
- * `servers` as `<handle>__<tool>` and forwards each call to its server.
+ * `servers` as `<handle>__<tool>` and forwards each call to its server, and,
+ * with any `trustedFolders`, the app's own tools for working in them, under
+ * {@link FOLDER_TOOLS_HANDLE}.
  *
  * Each request is served by an MCP server and transport of its own, in the
  * transport's stateless mode, so no session outlives the request it came with
@@ -31,6 +35,7 @@ const HTTP_METHOD_NOT_ALLOWED = 405;
  */
 export async function serveMcpGateway(
 	servers: LocalMcpServers,
+	trustedFolders: readonly TrustedFolder[],
 	request: Request,
 	version: string,
 ): Promise<Response> {
@@ -46,21 +51,24 @@ export async function serveMcpGateway(
 		{ capabilities: { tools: {} } },
 	);
 	server.setRequestHandler(ListToolsRequestSchema, async (_request, extra) => ({
-		tools: gatewayTools(
-			await servers.availableTools(AbortSignal.any([extra.signal, request.signal])),
-		),
+		tools: gatewayTools([
+			{ handle: FOLDER_TOOLS_HANDLE, tools: folderTools(trustedFolders) },
+			...(await servers.availableTools(AbortSignal.any([extra.signal, request.signal]))),
+		]),
 	}));
 	server.setRequestHandler(CallToolRequestSchema, async ({ params }, extra) => {
 		const separator = params.name.indexOf(TOOL_NAME_SEPARATOR);
 		if (separator < 0) throw new McpError(ErrorCode.InvalidParams, `No tool ${params.name}`);
 		const handle = params.name.slice(0, separator);
 		const toolName = params.name.slice(separator + TOOL_NAME_SEPARATOR.length);
-		return servers.callTool(
-			handle,
-			toolName,
-			params.arguments,
-			AbortSignal.any([extra.signal, request.signal]),
-		);
+		const signal = AbortSignal.any([extra.signal, request.signal]);
+		if (handle !== FOLDER_TOOLS_HANDLE) {
+			return servers.callTool(handle, toolName, params.arguments, signal);
+		}
+		if (trustedFolders.length === 0) {
+			throw new McpError(ErrorCode.InvalidParams, `No tool ${params.name}`);
+		}
+		return callFolderTool(trustedFolders, toolName, params.arguments, signal);
 	});
 	const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
 	await server.connect(transport);

@@ -3,6 +3,7 @@ import "../page.css";
 import { element } from "../element.ts";
 import type { LocalMcpServerSummary } from "../local-mcp-servers.ts";
 import type {
+	CommandsSummary,
 	LinkState,
 	SignedInAccount,
 	ThisComputerBridge,
@@ -33,10 +34,12 @@ const addForms = new Map<string, HTMLFormElement>();
 async function render(): Promise<void> {
 	const state: ThisComputerState = await window.thisComputer.state();
 	empty.hidden = state.accounts.length > 0;
-	accountsList.replaceChildren(...state.accounts.map(accountSection));
+	accountsList.replaceChildren(
+		...state.accounts.map((account) => accountSection(account, state.commands)),
+	);
 }
 
-function accountSection(account: SignedInAccount): HTMLElement {
+function accountSection(account: SignedInAccount, commands: CommandsSummary): HTMLElement {
 	const section = document.createElement("section");
 	section.className = "account";
 	const status = paragraph(LINK_STATUS_TEXT[account.link], `link-status ${account.link}`);
@@ -53,8 +56,58 @@ function accountSection(account: SignedInAccount): HTMLElement {
 	const servers = document.createElement("ul");
 	servers.className = "mcp-servers";
 	servers.append(...account.mcpServers.map((server) => mcpServerItem(account.memberKey, server)));
-	section.append(servers, addForm(account.memberKey));
+	section.append(servers, addForm(account.memberKey), trustedFoldersList(account, commands));
 	return section;
+}
+
+/** The folders the member trusts the app's own tools with, and how commands there are confined. */
+function trustedFoldersList(account: SignedInAccount, commands: CommandsSummary): HTMLElement {
+	const part = document.createElement("div");
+	part.className = "trusted-folders";
+	const folders = document.createElement("ul");
+	folders.className = "mcp-servers";
+	for (const folder of account.trustedFolders) {
+		const item = document.createElement("li");
+		const remove = button("Remove", () => {
+			remove.disabled = true;
+			void window.thisComputer.removeTrustedFolder(account.memberKey, folder.path);
+		});
+		remove.classList.add("secondary");
+		const actions = document.createElement("div");
+		actions.className = "row";
+		actions.append(remove);
+		item.append(paragraph(folder.path, "name"));
+		if (folder.changed) {
+			const changed =
+				"Moved or replaced since you trusted it, so your bots can't use it. Trust it again to use what's there now.";
+			item.append(paragraph(changed, "error"));
+		}
+		item.append(actions);
+		folders.append(item);
+	}
+	const intro =
+		account.trustedFolders.length === 0
+			? "Trust a folder to let your personal bots run commands and read and write files in it."
+			: "Your personal bots can run commands and read and write files in these folders.";
+	const error = paragraph("", "error");
+	error.setAttribute("role", "alert");
+	const add = button("Trust a folder…", async () => {
+		add.disabled = true;
+		const result = await window.thisComputer.addTrustedFolder(account.memberKey);
+		add.disabled = false;
+		error.textContent = result.ok ? "" : result.message;
+	});
+	add.classList.add("secondary");
+	const confinement = paragraph(commands.text, commands.warning ? "error" : "detail");
+	part.append(
+		heading("Trusted folders", "h3"),
+		paragraph(intro, "detail"),
+		folders,
+		add,
+		error,
+		confinement,
+	);
+	return part;
 }
 
 function mcpServerItem(memberKey: string, server: LocalMcpServerSummary): HTMLLIElement {
@@ -128,8 +181,8 @@ function addForm(memberKey: string): HTMLFormElement {
 	return form;
 }
 
-function heading(text: string): HTMLHeadingElement {
-	const created = document.createElement("h2");
+function heading(text: string, level: "h2" | "h3" = "h2"): HTMLHeadingElement {
+	const created = document.createElement(level);
 	created.textContent = text;
 	return created;
 }

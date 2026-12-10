@@ -13,6 +13,9 @@ const bridge: ThisComputerBridge = {
 	removeMcpServer: (memberKey, handle) =>
 		ipcRenderer.invoke(thisComputerIpc.removeMcpServer, memberKey, handle),
 	linkAgain: (memberKey) => ipcRenderer.invoke(thisComputerIpc.linkAgain, memberKey),
+	addTrustedFolder: (memberKey) => ipcRenderer.invoke(thisComputerIpc.addTrustedFolder, memberKey),
+	removeTrustedFolder: (memberKey, folder) =>
+		ipcRenderer.invoke(thisComputerIpc.removeTrustedFolder, memberKey, folder),
 };
 
 contextBridge.exposeInMainWorld("thisComputer", bridge);

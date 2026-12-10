@@ -71,12 +71,12 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 		word: "sandbox",
 		// Others' names: the OpenSandbox provider, its server's setting, SDK and
 		// container names; E2B's `sandboxUrl`; Chromium's and an iframe's
-		// sandbox. And names kept because something outside the code holds
-		// them: the published image and E2B template `sugabots-sandbox`, the
-		// certificate name in computers' homes, and the tables as a database
-		// not yet migrated has them.
+		// sandbox; macOS's `sandbox-exec`. And names kept because something
+		// outside the code holds them: the published image and E2B template
+		// `sugabots-sandbox`, the certificate name in computers' homes, and the
+		// tables as a database not yet migrated has them.
 		otherMeanings:
-			/OpenSandbox|SANDBOX_CONFIG_PATH|SandboxManager|listSandboxInfos|`sandbox-\$\{|sandboxUrl|E2B_SANDBOX_URL|--no-sandbox|chromium_sandbox_flags|Chromium's flags for its own sandbox|sugabots-sandbox|PROVIDER_AUTHORITY=sandbox-provider|toHaveAttribute\("sandbox"/g,
+			/OpenSandbox|SANDBOX_CONFIG_PATH|SandboxManager|listSandboxInfos|`sandbox-\$\{|sandboxUrl|E2B_SANDBOX_URL|--no-sandbox|chromium_sandbox_flags|Chromium's flags for its own sandbox|sugabots-sandbox|PROVIDER_AUTHORITY=sandbox-provider|toHaveAttribute\("sandbox"|sandbox-exec/g,
 		keptIn: [
 			// Talking to each provider in its own words.
 			/^packages\/core\/src\/computers\/implementations\//,
