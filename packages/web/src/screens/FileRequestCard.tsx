@@ -1,5 +1,5 @@
+import { FileText } from "@nitric/suga-icons";
 import { cn } from "cn";
-import { FileText } from "lucide-react";
 import { type ReactNode, useId } from "react";
 import { Button } from "@/ui/button.tsx";
 import { FILE_KINDS } from "./file-kinds.tsx";
@@ -53,7 +53,7 @@ export function FileRequestCard({
 			>
 				Edit request for{" "}
 				<span className={file && "font-medium text-foreground"}>
-					<Icon aria-hidden size={13} className="mr-0.5 inline align-text-bottom" />
+					<Icon aria-hidden className="mr-0.5 inline align-text-bottom" />
 					{file ? `“${file.title}”` : "a file"}
 				</span>
 				{botName && (

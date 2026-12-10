@@ -1,8 +1,8 @@
+import { ChevronLeft, ChevronRight, X } from "@nitric/suga-icons";
 import { isSkipped } from "@sugabots/contracts/live-slides";
 import { DOMSerializer, type Node } from "@tiptap/pm/model";
 import { type Editor, useEditorState } from "@tiptap/react";
 import { cn } from "cn";
-import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import {
 	type KeyboardEvent,
 	type MouseEvent,
@@ -126,7 +126,7 @@ export function DeckPresent({
 				{shown && (
 					<>
 						<PillButton label="Previous slide" disabled={at === 0} onClick={() => go(at - 1)}>
-							<ChevronLeft aria-hidden size={16} />
+							<ChevronLeft aria-hidden />
 						</PillButton>
 						<span
 							aria-live="polite"
@@ -135,7 +135,7 @@ export function DeckPresent({
 							{at + 1} / {presented.length}
 						</span>
 						<PillButton label="Next slide" disabled={at === last} onClick={() => go(at + 1)}>
-							<ChevronRight aria-hidden size={16} />
+							<ChevronRight aria-hidden />
 						</PillButton>
 						<span aria-hidden className="mx-1 h-4 w-px bg-border-strong" />
 					</>
@@ -146,7 +146,7 @@ export function DeckPresent({
 					aria-keyshortcuts="Escape"
 					className="focus-ring flex h-9 items-center gap-2 rounded-full pr-3.5 pl-3 font-medium transition-colors hover:bg-hover"
 				>
-					<X aria-hidden size={14} />
+					<X aria-hidden />
 					Exit
 					<Kbd>Esc</Kbd>
 				</button>

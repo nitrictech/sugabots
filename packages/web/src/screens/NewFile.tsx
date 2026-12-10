@@ -1,6 +1,6 @@
+import { FileText, Plus, Presentation, Upload } from "@nitric/suga-icons";
 import type { LiveFileKind } from "@sugabots/contracts";
 import { cn } from "cn";
-import { FileText, Plus, Presentation, Upload } from "lucide-react";
 import { useRef } from "react";
 
 const starters = [
@@ -44,15 +44,11 @@ export function NewFile({
 								starter.color,
 							)}
 						>
-							<starter.Icon size={18} aria-hidden="true" />
+							<starter.Icon aria-hidden="true" />
 						</span>
 						<span className="flex-1 font-medium">{starter.label}</span>
 						{starter.kind !== "import" && (
-							<Plus
-								size={14}
-								aria-hidden="true"
-								className="hidden text-subtle-foreground sm:block"
-							/>
+							<Plus aria-hidden="true" className="hidden text-subtle-foreground sm:block" />
 						)}
 					</button>
 				))}

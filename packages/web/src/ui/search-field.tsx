@@ -1,4 +1,4 @@
-import { Search } from "lucide-react";
+import { Search } from "@nitric/suga-icons";
 import { type KeyboardEvent, useDeferredValue, useState } from "react";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group.tsx";
 

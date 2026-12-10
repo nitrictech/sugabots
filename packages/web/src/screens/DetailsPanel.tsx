@@ -1,4 +1,5 @@
 import { useRender } from "@base-ui/react/use-render";
+import { Monitor, Paperclip, Pencil20, RefreshCcw20, Settings20 } from "@nitric/suga-icons";
 import type {
 	Bot,
 	ChatContext,
@@ -11,7 +12,6 @@ import type {
 } from "@sugabots/contracts";
 import { connectorMarkFor } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
-import { Monitor, Paperclip, Pencil, RefreshCcw, Settings2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useAutomationActions, useAutomations } from "@/lib/automations.ts";
 import { useChatContext } from "@/lib/chat-query.ts";
@@ -99,12 +99,12 @@ export function DetailsPanel({
 					<div className="flex justify-center gap-7 pt-2">
 						<RoundAction
 							render={<Link {...botSettingsLink(bot)} />}
-							icon={<Settings2 size={20} strokeWidth={1.75} />}
+							icon={<Settings20 />}
 							label="Settings"
 						/>
 						<RoundAction
 							render={<button type="button" onClick={() => onOpenAutomations()} />}
-							icon={<RefreshCcw size={20} strokeWidth={1.75} />}
+							icon={<RefreshCcw20 />}
 							label="Automations"
 						/>
 					</div>
@@ -213,7 +213,7 @@ export function ProjectDetails({
 								<div className="flex justify-center gap-7 pt-2">
 									<RoundAction
 										render={<button type="button" onClick={rename} />}
-										icon={<Pencil size={20} strokeWidth={1.75} />}
+										icon={<Pencil20 />}
 										label="Rename"
 									/>
 								</div>
@@ -264,7 +264,7 @@ function SharedFiles({
 					const label = (
 						<>
 							<span className="grid size-6 shrink-0 place-items-center rounded-sm border border-border-strong text-muted-foreground">
-								<Icon aria-hidden size={12} strokeWidth={2} />
+								<Icon aria-hidden />
 							</span>
 							<span className="min-w-0 flex-1 truncate text-xs text-foreground max-md:text-sm">
 								{file.name}
@@ -473,7 +473,7 @@ function Computer({
 					onClick={onOpen}
 					className="focus-ring flex aspect-video w-full flex-col items-center justify-center gap-2 rounded-lg border border-border-strong text-subtle-foreground text-xs transition-colors hover:border-subtle-foreground hover:text-foreground"
 				>
-					<Monitor aria-hidden size={16} strokeWidth={1.75} />
+					<Monitor aria-hidden />
 					{hasComputer ? "Not running" : "No computer"}
 				</button>
 			)}

@@ -1,4 +1,5 @@
 import { Autocomplete } from "@base-ui/react/autocomplete";
+import { Bot as BotIcon, Hash, MessageCircle, Paperclip, Search, Zap } from "@nitric/suga-icons";
 import { type Bot, isMessageFile, type Project } from "@sugabots/contracts";
 import {
 	MAX_SEARCH_CHARACTERS,
@@ -8,7 +9,6 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Bot as BotIcon, Hash, MessageSquare, Paperclip, Search, Zap } from "lucide-react";
 import {
 	createContext,
 	Fragment,
@@ -262,7 +262,7 @@ export function SearchRow() {
 		// The sidebar's list scrolls, and would squash the row to fit instead of scrolling.
 		<button type="button" {...trigger} className={sidebarRow({ className: "shrink-0" })}>
 			<span className={sidebarRowIcon}>
-				<Search aria-hidden size={16} strokeWidth={1.75} />
+				<Search aria-hidden />
 			</span>
 			<span className="min-w-0 flex-1 truncate text-left">Search</span>
 			<kbd aria-hidden className="font-sans text-muted-foreground text-xs">
@@ -664,7 +664,7 @@ function resultGroups(
 				id: `chat:${chat.id}`,
 				label: chat.title,
 				detail: [where(chat.projectId), chat.resolvedAt !== null && "Resolved"],
-				icon: <MessageSquare />,
+				icon: <MessageCircle />,
 				does: { kind: "chat", chatId: chat.id },
 			})),
 		},
@@ -696,7 +696,7 @@ function resultGroups(
 							place !== said.chatTitle && place,
 							howManyMatch(said.matchCount, said.moreMatches, "message matches", "messages match"),
 						],
-						icon: <MessageSquare />,
+						icon: <MessageCircle />,
 						does: { kind: "chat", chatId: said.chatId, search: { message: said.matches[0].id } },
 					},
 					...shownMatches.map(
@@ -801,7 +801,7 @@ function startingGroups({
 					id: `recent:${chat.chatId}`,
 					label: chat.title,
 					detail: [ownerName(owner)],
-					icon: <MessageSquare />,
+					icon: <MessageCircle />,
 					does: { kind: "chat", chatId: chat.chatId },
 				},
 			];

@@ -1,3 +1,4 @@
+import { FileType, Presentation, Printer } from "@nitric/suga-icons";
 import {
 	isMessageFile,
 	type ListedFile,
@@ -8,7 +9,6 @@ import { readFileNameChanged, suggestionsFromAttributes } from "@sugabots/contra
 import { textWithoutSuggestions, withoutSuggestions } from "@sugabots/contracts/live-document-text";
 import { presentedDeckOf } from "@sugabots/contracts/live-slides";
 import { useQueryClient } from "@tanstack/react-query";
-import { FileType, Presentation, Printer } from "lucide-react";
 import {
 	type ComponentProps,
 	type ComponentType,

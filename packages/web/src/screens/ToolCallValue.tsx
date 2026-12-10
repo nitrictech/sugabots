@@ -1,5 +1,5 @@
+import { ChevronDown } from "@nitric/suga-icons";
 import { cn } from "cn";
-import { ChevronDown } from "lucide-react";
 import { type CSSProperties, useId, useLayoutEffect, useRef, useState } from "react";
 import { formatCount } from "@/lib/name-list.ts";
 import { wordsFromKey } from "@/lib/tool-names.ts";
@@ -93,11 +93,7 @@ export function ToolCallValue({
 					className="gap-1 py-1"
 				>
 					{open ? "Show less" : "Show more"}
-					<ChevronDown
-						aria-hidden
-						className={cn("size-3 transition-transform", open && "rotate-180")}
-						strokeWidth={3}
-					/>
+					<ChevronDown aria-hidden className={cn("transition-transform", open && "rotate-180")} />
 				</Button>
 			)}
 		</div>

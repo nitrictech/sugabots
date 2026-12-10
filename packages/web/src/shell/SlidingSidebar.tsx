@@ -1,5 +1,5 @@
+import { PanelLeft, Search } from "@nitric/suga-icons";
 import { cn } from "cn";
-import { PanelLeft, Search } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { REDUCED_MOTION, useMediaQuery } from "@/lib/media.ts";
 import { PUT_AWAY, type SidebarHiding } from "@/lib/sidebar-hidden.tsx";
@@ -83,7 +83,7 @@ export function SlidingSidebar({
 						}}
 						className={cn(sidebarRailButton, "z-40")}
 					>
-						<PanelLeft size={16} strokeWidth={1.75} />
+						<PanelLeft />
 					</IconButton>
 					{(hidden || sliding) && (
 						<SearchButton
@@ -91,7 +91,7 @@ export function SlidingSidebar({
 							inert={!hidden}
 							onFocus={peek.dismiss}
 						>
-							<Search size={16} strokeWidth={1.75} />
+							<Search />
 						</SearchButton>
 					)}
 				</div>

@@ -10,6 +10,7 @@
 	"catalog": {
 		"@effect/platform-node": "4.2.1",
 		"@effect/sql-pg": "4.2.1",
+		"@nitric/suga-icons": "^0.3.0",
 		"@types/pg": "^8.23.1",
 		"better-auth": "^1.7.29",
 		"drizzle-orm": "1.0.0-rc.5",

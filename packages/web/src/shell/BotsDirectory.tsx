@@ -1,6 +1,6 @@
+import { Pin, PinOff, Plus } from "@nitric/suga-icons";
 import type { Bot } from "@sugabots/contracts";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Pin, PinOff, Plus } from "lucide-react";
 import {
 	isOwnAssistant,
 	ownAssistants,
@@ -42,7 +42,7 @@ export function BotsDirectory() {
 			actions={
 				newBot.start && (
 					<IconButton label="New bot" shape="square" onClick={newBot.start}>
-						<Plus size={16} strokeWidth={1.75} />
+						<Plus />
 					</IconButton>
 				)
 			}
@@ -65,7 +65,7 @@ export function BotsDirectory() {
 								disabled={newAssistant.isPending}
 								onClick={newAssistant.start}
 							>
-								<Plus strokeWidth={2.2} />
+								<Plus />
 							</IconButton>
 						}
 					>
@@ -160,7 +160,7 @@ function BotRow({
 						disabled={pinning}
 						onClick={() => onPin(!bot.pinned)}
 					>
-						{bot.pinned ? <PinOff strokeWidth={2} /> : <Pin strokeWidth={2} />}
+						{bot.pinned ? <PinOff /> : <Pin />}
 					</IconButton>
 				) : (
 					<SettingsValue>Always pinned</SettingsValue>

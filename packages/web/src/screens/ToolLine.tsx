@@ -1,6 +1,6 @@
+import { Brain } from "@nitric/suga-icons";
 import type { Message, ToolCallPart } from "@sugabots/contracts";
 import { cn } from "cn";
-import { Brain } from "lucide-react";
 import { useId, useState } from "react";
 import type { MarkedConnector } from "@/lib/connectors.ts";
 import { useNow } from "@/lib/now.ts";
@@ -309,7 +309,7 @@ function CallMark({ call, connector }: { call: ToolCallPart; connector?: MarkedC
 /** One of the product's own tools, by what it does. */
 function BuiltInToolIcon({ call }: { call: ToolCallPart }) {
 	const Icon = stepIcon(call);
-	return <Icon strokeWidth={1.75} />;
+	return <Icon />;
 }
 
 /** One call: its mark, what it did to what, and how it went; opened, what came back. */

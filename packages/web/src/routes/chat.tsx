@@ -1,5 +1,5 @@
+import { MessageSquareOff20 } from "@nitric/suga-icons";
 import type { CurrentUser } from "@sugabots/contracts";
-import { MessageSquareOff } from "lucide-react";
 import type { ReactNode } from "react";
 import { CHAT_NOT_FOUND_REASON, type ChatLocation } from "@/lib/chats.ts";
 import { API_DID_NOT_ANSWER } from "@/lib/failure.ts";
@@ -98,7 +98,7 @@ export function ChatScreen<Place>({
 			<div className="flex min-h-0 flex-1 pb-20">
 				<EmptyState
 					title={error ? "Couldn't load this chat" : "Chat not found"}
-					icon={<MessageSquareOff strokeWidth={1.75} />}
+					icon={<MessageSquareOff20 />}
 				>
 					{error ? API_DID_NOT_ANSWER : CHAT_NOT_FOUND_REASON}
 				</EmptyState>

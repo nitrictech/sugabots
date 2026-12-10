@@ -1,5 +1,5 @@
+import { ChevronDown } from "@nitric/suga-icons";
 import { cn } from "cn";
-import { ChevronDown } from "lucide-react";
 import { createContext, type ReactNode, use, useState } from "react";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { usePanelKeys } from "@/lib/panel-keys.ts";
@@ -136,8 +136,6 @@ export function PanelSection({
 							<span className="flex-1">{title}</span>
 							<ChevronDown
 								aria-hidden
-								size={14}
-								strokeWidth={2}
 								className={cn(
 									"text-subtle-foreground transition-transform",
 									folded && "-rotate-90",

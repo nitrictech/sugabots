@@ -1,6 +1,6 @@
 import { useRender } from "@base-ui/react/use-render";
+import { ChevronLeft, SquarePen } from "@nitric/suga-icons";
 import { Link } from "@tanstack/react-router";
-import { ChevronLeft, SquarePen } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useComputerAccess } from "@/lib/computer-providers.ts";
 import { type OwnerPageName, ownerPages, useOwnerProblems } from "@/lib/owner-pages.ts";
@@ -43,7 +43,7 @@ export function OwnerSidebar({
 				<PageRow
 					link={<Link to="/$workspace" from="/$workspace" />}
 					selected={false}
-					icon={<ChevronLeft aria-hidden size={15} strokeWidth={1.75} />}
+					icon={<ChevronLeft aria-hidden />}
 					label="All projects and bots"
 				/>
 			</div>
@@ -55,7 +55,7 @@ export function OwnerSidebar({
 							link={ownerLink(owner, to)}
 							selected={to.page === page}
 							problem={problems[to.page]}
-							icon={<Icon aria-hidden size={15} strokeWidth={1.75} />}
+							icon={<Icon aria-hidden />}
 							label={label}
 						/>
 					))}

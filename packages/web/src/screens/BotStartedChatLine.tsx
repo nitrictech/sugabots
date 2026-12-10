@@ -1,3 +1,4 @@
+import { ChevronRight } from "@nitric/suga-icons";
 import {
 	type BotParticipant,
 	type BotStartedChat,
@@ -7,7 +8,6 @@ import {
 import { operationContracts } from "@sugabots/contracts/operations";
 import { Link } from "@tanstack/react-router";
 import { Option, Schema } from "effect";
-import { ChevronRight } from "lucide-react";
 import { chatByIdLink } from "@/lib/links.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
 
@@ -50,12 +50,7 @@ export function BotStartedChatLine({
 			<span className="min-w-0 truncate font-semibold text-xs text-foreground group-hover/side:underline group-hover/side:underline-offset-2 max-md:flex-1 max-md:text-sm">
 				{started.title}
 			</span>
-			<ChevronRight
-				aria-hidden
-				size={16}
-				strokeWidth={2}
-				className="shrink-0 text-disabled-foreground md:hidden"
-			/>
+			<ChevronRight aria-hidden className="shrink-0 text-disabled-foreground md:hidden" />
 		</Link>
 	);
 }

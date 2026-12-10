@@ -1,5 +1,5 @@
+import { Folder, type IconComponent, Monitor, Settings, Wrench, Zap } from "@nitric/suga-icons";
 import type { Bot } from "@sugabots/contracts";
-import { Folder, type LucideIcon, Monitor, Settings2, Wrench, Zap } from "lucide-react";
 import { useModels } from "@/lib/bots.ts";
 import {
 	type OwnerPage,
@@ -12,7 +12,7 @@ import {
 interface OwnerPageEntry {
 	to: Extract<OwnerPage, { page: OwnerPageName }>;
 	label: string;
-	icon: LucideIcon;
+	icon: IconComponent;
 }
 
 /** A bot's and a project's own pages, each named by the segment of its address after the owner's. */
@@ -46,7 +46,7 @@ export function ownerPages(
 						? [{ to: { page: "computer" } as const, label: "Computers", icon: Monitor }]
 						: []),
 					{ to: { page: "connectors" } as const, label: "Connectors", icon: Wrench },
-					{ to: { page: "settings" } as const, label: "Settings", icon: Settings2 },
+					{ to: { page: "settings" } as const, label: "Settings", icon: Settings },
 				]
 			: []),
 	];

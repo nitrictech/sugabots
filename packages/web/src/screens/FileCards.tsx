@@ -1,3 +1,4 @@
+import { ChevronRight } from "@nitric/suga-icons";
 import {
 	filesWrittenBy,
 	type MessagePart,
@@ -7,7 +8,6 @@ import {
 } from "@sugabots/contracts";
 import { isApiFailure } from "@sugabots/sdk";
 import { cn } from "cn";
-import { ChevronRight } from "lucide-react";
 import { Suspense, useState } from "react";
 import { useFile } from "@/lib/files.ts";
 import { Button } from "@/ui/button.tsx";
@@ -131,7 +131,7 @@ export function FileCardView({
 				)}
 			>
 				<IconTile size="md" tone="faded">
-					<kind.Icon strokeWidth={2} />
+					<kind.Icon />
 				</IconTile>
 				<span className="flex min-w-0 flex-1 flex-col gap-0.5">
 					<span className="truncate font-medium text-muted-foreground text-sm leading-snug line-through">
@@ -190,7 +190,7 @@ export function FileCardView({
 				)}
 			>
 				<IconTile size="md" tone="tile">
-					<kind.Icon strokeWidth={2} />
+					<kind.Icon />
 				</IconTile>
 				<span className="flex min-w-0 flex-1 flex-col gap-0.5">
 					<span className="truncate font-medium text-sm leading-snug">{file.title}</span>
@@ -208,7 +208,7 @@ export function FileCardView({
 				</span>
 				<ChevronRight
 					aria-hidden
-					className="size-4 shrink-0 text-subtle-foreground transition group-hover/card:translate-x-0.5 group-hover/card:text-foreground motion-reduce:transition-none"
+					className="shrink-0 text-subtle-foreground transition group-hover/card:translate-x-0.5 group-hover/card:text-foreground motion-reduce:transition-none"
 				/>
 			</button>
 		</article>

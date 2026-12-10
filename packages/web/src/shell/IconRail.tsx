@@ -1,8 +1,8 @@
 import { useRender } from "@base-ui/react/use-render";
+import { Search } from "@nitric/suga-icons";
 import type { LivelyFace } from "@sugabots/avatars";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Search } from "lucide-react";
 import { type ReactElement, type ReactNode, useRef } from "react";
 import { botLink, projectLink, projectsLink } from "@/lib/links.ts";
 import { TurnTakingAvatar } from "@/shell/Bot.tsx";
@@ -51,7 +51,7 @@ export function IconRail({
 			{search && (
 				<div className="flex flex-col items-center">
 					<RailItem label="Search" render={<button type="button" {...search} />}>
-						<Search aria-hidden size={16} strokeWidth={1.75} />
+						<Search aria-hidden />
 					</RailItem>
 					<RailDivider />
 				</div>

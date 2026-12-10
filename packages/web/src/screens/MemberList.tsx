@@ -1,5 +1,5 @@
+import { Minus } from "@nitric/suga-icons";
 import { type ProjectMember, workspaceRoleLabel } from "@sugabots/contracts";
-import { Minus } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import { useSession } from "@/lib/session.ts";
@@ -121,7 +121,7 @@ export function MemberRows({
 									setAsking(true);
 								}}
 							>
-								<Minus size={13} strokeWidth={2.6} />
+								<Minus />
 							</IconButton>
 						)}
 					</>

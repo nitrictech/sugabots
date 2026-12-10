@@ -1,4 +1,4 @@
-import { BookOpen, Lock, X } from "lucide-react";
+import { BookOpen, Lock, X } from "@nitric/suga-icons";
 import { type FormEvent, useId, useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import {
@@ -156,7 +156,7 @@ export function GitHubRepositoriesGroup({
 									disabled={remove.isPending}
 									onClick={() => remove.mutate(item.repository)}
 								>
-									<X size={16} />
+									<X />
 								</IconButton>
 							)
 						}
@@ -239,7 +239,7 @@ function AddRepositoryDialog({
 								{shown.map((choice) => (
 									<SettingsRow
 										key={choice.repository}
-										icon={choice.private ? <Lock size={14} /> : <BookOpen size={14} />}
+										icon={choice.private ? <Lock /> : <BookOpen />}
 										label={<span className="font-mono text-xs">{choice.repository}</span>}
 										sub={choice.private ? "Private" : "Public"}
 										trailing={

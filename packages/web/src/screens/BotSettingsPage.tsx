@@ -1,4 +1,5 @@
 import { useRender } from "@base-ui/react/use-render";
+import { ArrowUpRight, ChevronDown, Pencil } from "@nitric/suga-icons";
 import { botPalettes } from "@sugabots/avatars";
 import {
 	BOT_NAME_MAX_LENGTH,
@@ -12,7 +13,6 @@ import {
 } from "@sugabots/contracts";
 import { ProviderLogo } from "@sugabots/provider-logos";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
-import { ArrowUpRight, ChevronDown, Pencil } from "lucide-react";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import {
 	useBotMembers,
@@ -241,7 +241,7 @@ function EditableFace({ bot, save, savePending }: { bot: Bot; save: Save; savePe
 					// Cut out of the face by a ring of the page's own colour.
 					className="absolute -right-1.5 -bottom-1.5 grid size-6 place-items-center rounded-full border-2 border-background bg-chip text-muted-foreground transition-colors group-hover/face:bg-hover group-hover/face:text-foreground"
 				>
-					<Pencil size={11} strokeWidth={2.2} />
+					<Pencil />
 				</span>
 			</button>
 			<Dialog open={editing} onOpenChange={setEditing}>
@@ -531,9 +531,7 @@ function ModelRow({
 					>
 						{logo && <ProviderLogo builtIn={logo} className="size-3.5" />}
 						<span className="min-w-0 flex-1 truncate">{shownName}</span>
-						{canChoose && (
-							<ChevronDown aria-hidden size={14} className="shrink-0 text-subtle-foreground" />
-						)}
+						{canChoose && <ChevronDown aria-hidden className="shrink-0 text-subtle-foreground" />}
 					</DropdownMenuTrigger>
 					<DropdownMenuContent align="start" className="max-h-80 min-w-64 overflow-y-auto">
 						{offered.length === 0 ? (
@@ -917,7 +915,7 @@ function SettingsGroupLink({
 			children: (
 				<>
 					{children}
-					<ArrowUpRight aria-hidden size={13} strokeWidth={2} />
+					<ArrowUpRight aria-hidden />
 				</>
 			),
 		},

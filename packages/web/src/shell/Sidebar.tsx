@@ -1,7 +1,7 @@
+import { List, Plus, Settings } from "@nitric/suga-icons";
 import type { Bot, NotificationSettings, Workspace } from "@sugabots/contracts";
 import { Link, useMatchRoute, useParams } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Plus, Settings2, TextSearch } from "lucide-react";
 import { type CSSProperties, type ReactNode, useRef } from "react";
 import { findBot, ownAssistants, useBots } from "@/lib/bots.ts";
 import { useAttentionMarks } from "@/lib/chats.ts";
@@ -318,11 +318,11 @@ export function SidebarView({
 										size="icon-xs"
 										render={<Link {...projectsLink()} />}
 									>
-										<TextSearch strokeWidth={2.2} />
+										<List />
 									</IconButton>
 									{onNewProject && (
 										<IconButton label="New project" size="icon-xs" onClick={onNewProject}>
-											<Plus strokeWidth={2.2} />
+											<Plus />
 										</IconButton>
 									)}
 								</>
@@ -355,11 +355,11 @@ export function SidebarView({
 							action={
 								<>
 									<IconButton label="See all bots" size="icon-xs" render={<Link {...botsLink()} />}>
-										<TextSearch strokeWidth={2.2} />
+										<List />
 									</IconButton>
 									{onNewBot && (
 										<IconButton label="New bot" size="icon-xs" onClick={onNewBot}>
-											<Plus strokeWidth={2.2} />
+											<Plus />
 										</IconButton>
 									)}
 								</>
@@ -396,9 +396,9 @@ export function SidebarView({
 							aria-current={view === "settings" ? "page" : undefined}
 							shape="square"
 							render={<Link {...settingsLink()} />}
-							className="size-7 text-muted-foreground [&_svg]:size-4"
+							className="size-7 text-muted-foreground"
 						>
-							<Settings2 size={16} strokeWidth={1.75} />
+							<Settings />
 						</IconButton>
 					)}
 					<HelpMenu />

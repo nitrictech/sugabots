@@ -1,5 +1,5 @@
+import { Pencil } from "@nitric/suga-icons";
 import { CHAT_NAME_MAX_LENGTH } from "@sugabots/contracts";
-import { Pencil } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useRenameChat } from "@/lib/chats.ts";
 import { Dialog } from "@/ui/dialog.tsx";
@@ -23,7 +23,7 @@ export function ProjectChatMenu(chat: ProjectChatToChange) {
 			{({ rename }) => (
 				<MoreMenu label={`More for ${chat.name}`} className="size-8 max-md:hidden">
 					<DropdownMenuItem onClick={rename}>
-						<Pencil aria-hidden size={16} />
+						<Pencil aria-hidden />
 						Rename chat
 					</DropdownMenuItem>
 				</MoreMenu>

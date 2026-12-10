@@ -1,4 +1,11 @@
-import { ClipboardPaste, ClipboardType, Copy, RotateCcw, Scissors, Trash2 } from "lucide-react";
+import {
+	ClipboardPaste,
+	ClipboardType,
+	Copy,
+	RotateCcw,
+	Scissors,
+	Trash,
+} from "@nitric/suga-icons";
 import { expect, fn, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/ui/context-menu.tsx";
@@ -83,7 +90,7 @@ export const CompactContextMenu = meta.story({
 				</DropdownMenuItem>
 				<DropdownMenuSeparator />
 				<DropdownMenuItem variant="destructive" disabled>
-					<Trash2 aria-hidden />
+					<Trash aria-hidden />
 					<span className="flex flex-col">
 						Delete
 						<span className="text-muted-foreground text-2xs">

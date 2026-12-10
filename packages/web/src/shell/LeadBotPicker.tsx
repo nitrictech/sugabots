@@ -1,5 +1,5 @@
+import { ChevronDown } from "@nitric/suga-icons";
 import type { Bot } from "@sugabots/contracts";
-import { ChevronDown } from "lucide-react";
 import { useBots } from "@/lib/bots.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import {
@@ -64,7 +64,7 @@ export function LeadBotPicker({
 				) : (
 					<span className="min-w-0 flex-1 truncate text-muted-foreground">Choose a bot</span>
 				)}
-				<ChevronDown size={14} aria-hidden className="shrink-0 text-muted-foreground" />
+				<ChevronDown aria-hidden className="shrink-0 text-muted-foreground" />
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="min-w-52">
 				{leadable.length === 0 ? (

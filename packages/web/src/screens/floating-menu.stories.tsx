@@ -1,4 +1,12 @@
-import { Bold, ChevronDown, Italic, Link2, Strikethrough, Type, Underline } from "lucide-react";
+import {
+	Bold,
+	ChevronDown,
+	Italic,
+	Link2,
+	Strikethrough,
+	Type,
+	Underline,
+} from "@nitric/suga-icons";
 import { expect, screen, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { BotAvatar } from "@/shell/Bot.tsx";
@@ -29,9 +37,9 @@ function SelectedTextTools() {
 				aria-label="Text style, now Text"
 				className="focus-ring flex h-6 items-center gap-1.5 rounded-md pr-1 pl-1.5 text-foreground text-xs transition-colors hover:bg-hover"
 			>
-				<Type aria-hidden size={14} className="text-muted-foreground" />
+				<Type aria-hidden className="text-muted-foreground" />
 				Text
-				<ChevronDown aria-hidden size={12} className="text-subtle-foreground" />
+				<ChevronDown aria-hidden className="text-subtle-foreground" />
 			</button>
 			<MenuDivider />
 			<IconButton label="Bold" side="top">

@@ -1,4 +1,4 @@
-import { Settings2 } from "lucide-react";
+import { Settings } from "@nitric/suga-icons";
 import { fn } from "storybook/test";
 import preview from "#storybook/preview";
 import { IconButton } from "./icon-button.tsx";
@@ -7,11 +7,7 @@ const meta = preview.meta({
 	title: "Controls/IconButton",
 	component: IconButton,
 	tags: ["ai-generated"],
-	args: {
-		label: "Workspace settings",
-		children: <Settings2 size={16} strokeWidth={1.75} />,
-		onClick: fn(),
-	},
+	args: { label: "Workspace settings", children: <Settings />, onClick: fn() },
 	argTypes: {
 		variant: { control: "select", options: ["ghost", "secondary", "destructive"] },
 		size: { control: "select", options: ["icon-xs", "icon-sm", "icon", "icon-lg"] },

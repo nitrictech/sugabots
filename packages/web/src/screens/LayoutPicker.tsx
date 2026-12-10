@@ -1,7 +1,7 @@
 import { Popover } from "@base-ui/react/popover";
+import { RotateCcw } from "@nitric/suga-icons";
 import { SLIDE_LAYOUTS, type SlideLayout } from "@sugabots/contracts/slide-layouts";
 import { cn } from "cn";
-import { RotateCcw } from "lucide-react";
 import { type CSSProperties, type ReactNode, useState } from "react";
 import { LAYOUT_NAMES } from "@/lib/deck.ts";
 import { PopoverContent } from "@/ui/popover.tsx";
@@ -83,7 +83,7 @@ export function LayoutPicker({
 							}}
 							className="focus-ring flex items-center gap-2.5 rounded-lg px-1.5 py-1.5 text-left text-xs transition-colors hover:bg-hover"
 						>
-							<RotateCcw aria-hidden size={16} className="shrink-0 text-soft-foreground" />
+							<RotateCcw aria-hidden className="shrink-0 text-soft-foreground" />
 							<span className="flex flex-col gap-0.5">
 								<span className="text-foreground">Reset layout</span>
 								<span className="text-subtle-foreground">

@@ -1,3 +1,4 @@
+import { Eye, EyeOff, Webhook } from "@nitric/suga-icons";
 import {
 	AUTOMATIC_DELIVERY_ID,
 	type AutomationCurrentSecret,
@@ -13,7 +14,6 @@ import {
 	webhookSecretLongEnough,
 } from "@sugabots/contracts";
 import { isApiFailure } from "@sugabots/sdk";
-import { Eye, EyeOff, Webhook } from "lucide-react";
 import { type ChangeEvent, type KeyboardEvent, type ReactNode, useId, useState } from "react";
 import { client } from "@/api.ts";
 import {
@@ -466,7 +466,7 @@ function SourceMark({ source }: { source: WebhookSourceChoice }) {
 			aria-hidden
 			className="grid size-6 shrink-0 place-items-center rounded-sm bg-chip text-soft-foreground"
 		>
-			<Webhook size={14} strokeWidth={2.2} />
+			<Webhook />
 		</span>
 	);
 }

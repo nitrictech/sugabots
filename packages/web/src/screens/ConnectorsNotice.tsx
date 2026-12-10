@@ -1,5 +1,5 @@
+import { X } from "@nitric/suga-icons";
 import type { Connector } from "@sugabots/contracts";
-import { X } from "lucide-react";
 import { useState } from "react";
 import { useConnectorActions, useConnectors } from "@/lib/connectors.ts";
 import {

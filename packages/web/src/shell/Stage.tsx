@@ -1,5 +1,5 @@
+import { ChevronLeft, X } from "@nitric/suga-icons";
 import { cn } from "cn";
-import { ChevronLeft, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { usePanelKeys } from "@/lib/panel-keys.ts";
 import { BackButton, useLeave } from "@/ui/back-button.tsx";
@@ -36,7 +36,7 @@ export function StageBack({ parent }: { parent: StageParent }) {
 			onClick={parent.onBack}
 			className="-ml-1.5"
 		>
-			<ChevronLeft size={18} strokeWidth={2} />
+			<ChevronLeft />
 		</IconButton>
 	);
 }
@@ -48,7 +48,7 @@ export function StageBack({ parent }: { parent: StageParent }) {
 export function StageClose({ onClose }: { onClose: () => void }) {
 	return (
 		<IconButton label="Close" shape="square" onClick={onClose} className="max-md:hidden">
-			<X size={16} strokeWidth={1.75} />
+			<X />
 		</IconButton>
 	);
 }

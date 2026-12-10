@@ -1,4 +1,4 @@
-import { X } from "lucide-react";
+import { X } from "@nitric/suga-icons";
 import { IconButton, type IconButtonProps } from "@/ui/icon-button.tsx";
 
 /**

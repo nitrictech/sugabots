@@ -1,4 +1,4 @@
-import { X } from "lucide-react";
+import { X } from "@nitric/suga-icons";
 import { IconButton } from "@/ui/icon-button.tsx";
 import type { useEditSubmissions } from "./edit-submissions.ts";
 

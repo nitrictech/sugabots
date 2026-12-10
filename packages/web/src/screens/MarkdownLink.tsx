@@ -1,7 +1,7 @@
+import { Image } from "@nitric/suga-icons";
 import { useRouter } from "@tanstack/react-router";
 import type { Element } from "hast";
 import { toString as hastToString } from "hast-util-to-string";
-import { ImageIcon } from "lucide-react";
 import { normalizeUri } from "micromark-util-sanitize-uri";
 import { type ComponentProps, type MouseEvent, type ReactNode, useState } from "react";
 import type { ExtraProps } from "streamdown";
@@ -71,7 +71,7 @@ export function MarkdownImageLink({
 			className="focus-ring my-1 inline-flex max-w-full align-middle hover:border-border-strong"
 			icon={
 				<IconTile size="md" tone="tile">
-					<ImageIcon />
+					<Image />
 				</IconTile>
 			}
 			title={children}

@@ -1,10 +1,10 @@
+import { Keyboard, Monitor, Monitor20 } from "@nitric/suga-icons";
 import type RFB from "@novnc/novnc";
 import type { Bot } from "@sugabots/contracts";
 import { DesktopViewerApi } from "@sugabots/contracts/http";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { HttpApiClient } from "effect/http-api";
-import { Keyboard, Monitor } from "lucide-react";
 import { type FormEvent, type Ref, type RefObject, useEffect, useRef, useState } from "react";
 import { apiBaseUrl } from "@/lib/api-url.ts";
 import { useComputerAccess, useComputerGap } from "@/lib/computer-providers.ts";
@@ -63,7 +63,7 @@ export function DesktopStage({
 	const content = (
 		<>
 			{missing === "workspace" ? (
-				<EmptyState icon={<Monitor strokeWidth={1.75} />} title="Computers aren't set up yet">
+				<EmptyState icon={<Monitor20 />} title="Computers aren't set up yet">
 					{may.manageProviders ? (
 						<>
 							Computers let bots run commands, open websites and edit files. They're set up once for
@@ -82,10 +82,7 @@ export function DesktopStage({
 					)}
 				</EmptyState>
 			) : missing === "bot" ? (
-				<EmptyState
-					icon={<Monitor strokeWidth={1.75} />}
-					title={`${ownerName(owner)} has no computer`}
-				>
+				<EmptyState icon={<Monitor20 />} title={`${ownerName(owner)} has no computer`}>
 					Give it one on its Computer page, so it can run commands, open websites and edit files.{" "}
 					{resourcePermissions(owner).openSettings && (
 						<OwnerLink owner={owner} to={{ page: "computer" }} className="text-link underline">
@@ -120,7 +117,7 @@ export function DesktopStage({
 			label={title}
 			icon={
 				<IconTile size="sm">
-					<Monitor strokeWidth={2} />
+					<Monitor />
 				</IconTile>
 			}
 			title={title}

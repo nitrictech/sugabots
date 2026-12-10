@@ -1,6 +1,6 @@
+import { Check, LogOut, Plus, Settings, User, UserPlus } from "@nitric/suga-icons";
 import type { Workspace } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
-import { Check, LogOut, Plus, Settings2, UserPlus, UserRound } from "lucide-react";
 import { settingsLink, settingsSectionLink } from "@/lib/links.ts";
 import { chooseWorkspace } from "@/lib/workspace.ts";
 import {
@@ -62,7 +62,7 @@ export function AccountMenu({
 					</DropdownMenuSubTrigger>
 					<DropdownMenuContent side="right" align="end" className="w-60">
 						<DropdownMenuItem render={<Link {...settingsLink()} />}>
-							<Settings2 />
+							<Settings />
 							Workspace settings
 						</DropdownMenuItem>
 						<DropdownMenuItem render={<Link {...settingsSectionLink("members")} />}>
@@ -99,7 +99,7 @@ export function AccountMenu({
 				</DropdownMenuSub>
 				<DropdownMenuSeparator />
 				<DropdownMenuItem render={<Link {...settingsSectionLink("account")} />}>
-					<UserRound />
+					<User />
 					Preferences
 				</DropdownMenuItem>
 				<DropdownMenuItem onClick={onSignOut}>

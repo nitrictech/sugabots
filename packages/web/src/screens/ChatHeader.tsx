@@ -1,7 +1,7 @@
+import { CircleCheck, List, Monitor, PanelRight, RefreshCcw, RotateCcw } from "@nitric/suga-icons";
 import type { Bot, MemberParticipant, Project } from "@sugabots/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
-import { CircleCheck, List, Monitor, PanelRight, RefreshCcw, RotateCcw } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { botLink, projectLink } from "@/lib/links.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
@@ -226,13 +226,13 @@ function ChatMenu({
 	return (
 		<MoreMenu label="More for this chat" className="md:hidden">
 			<DropdownMenuItem onClick={onOpenDesktop}>
-				<Monitor aria-hidden size={16} />
+				<Monitor aria-hidden />
 				Computer
 			</DropdownMenuItem>
 			<DropdownMenuItem
 				onClick={isResolved ? () => void onChange(false) : () => void markResolved()}
 			>
-				{isResolved ? <RotateCcw aria-hidden size={16} /> : <CircleCheck aria-hidden size={16} />}
+				{isResolved ? <RotateCcw aria-hidden /> : <CircleCheck aria-hidden />}
 				{isResolved ? "Reopen" : "Resolve"}
 			</DropdownMenuItem>
 		</MoreMenu>
@@ -338,7 +338,7 @@ function HeaderBadge({
 export function AutomationFace() {
 	return (
 		<span className="grid size-8 shrink-0 place-items-center rounded-xl bg-chip text-soft-foreground">
-			<RefreshCcw size={16} strokeWidth={2} />
+			<RefreshCcw />
 		</span>
 	);
 }
@@ -399,7 +399,7 @@ function DetailsButton({ open, onChange, cards = false }: DetailsToggle & { card
 			onClick={() => onChange(!open)}
 			className="max-md:hidden"
 		>
-			{cards ? <List size={18} strokeWidth={1.75} /> : <PanelRight size={16} strokeWidth={1.75} />}
+			{cards ? <List /> : <PanelRight />}
 		</IconButton>
 	);
 }
@@ -499,11 +499,7 @@ function ResolveButton({ isResolved, onChange }: Required<ResolvedToggle>) {
 			floatsOnPhone
 			onClick={() => void onChange(!isResolved)}
 		>
-			{isResolved ? (
-				<RotateCcw size={16} strokeWidth={1.75} />
-			) : (
-				<CircleCheck size={16} strokeWidth={1.75} />
-			)}
+			{isResolved ? <RotateCcw /> : <CircleCheck />}
 		</IconButton>
 	);
 }

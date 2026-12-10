@@ -1,5 +1,5 @@
+import type { IconComponent } from "@nitric/suga-icons";
 import { connectorLetters } from "@sugabots/contracts";
-import type { LucideIcon } from "lucide-react";
 
 /**
  * A connector's mark: the service's own logo for the built-in connectors we have
@@ -10,7 +10,8 @@ import type { LucideIcon } from "lucide-react";
  * kept here so a settings page loads nothing from anyone else. A mark a brand
  * draws in several colours goes in `colorMarks`, as published. `icon` puts
  * an icon on the neutral tile instead, for a step that reaches no connector,
- * such as a computer asking to reach a host.
+ * such as a computer asking to reach a host. The icon keeps the size it is
+ * drawn for, since any other size blurs it.
  */
 /** `xs` is for a mark inline in a line of text, where a tile would tower over it. */
 const sizes = {
@@ -31,7 +32,7 @@ export function ConnectorMark({
 	markId?: string;
 	name: string;
 	size?: keyof typeof sizes;
-	icon?: LucideIcon;
+	icon?: IconComponent;
 }) {
 	const glyph = markId ? marks[markId] : undefined;
 	const color = markId ? colorMarks[markId] : undefined;
@@ -42,7 +43,7 @@ export function ConnectorMark({
 				aria-hidden
 				className={`grid shrink-0 place-items-center bg-border-strong text-foreground ${box}`}
 			>
-				<Icon className={glyphSize} strokeWidth={2} />
+				<Icon />
 			</span>
 		);
 	}

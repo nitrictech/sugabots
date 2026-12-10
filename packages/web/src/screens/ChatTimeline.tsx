@@ -1,3 +1,4 @@
+import { Pause } from "@nitric/suga-icons";
 import type {
 	BotParticipant,
 	ChatDetails,
@@ -6,7 +7,6 @@ import type {
 	Message,
 	Participant,
 } from "@sugabots/contracts";
-import { Pause } from "lucide-react";
 import { Fragment } from "react";
 import { useAuthorLinks } from "@/lib/author-links.tsx";
 import { chatFileUrl } from "@/lib/chat-files.ts";
@@ -183,7 +183,7 @@ function runRepliesIn(items: readonly ChatMessageItem[]): ReadonlyMap<string, Me
 function PausedLine({ at }: { at: string }) {
 	return (
 		<p className="m-0 flex items-center gap-2 px-5 py-2 font-medium text-xs text-muted-foreground">
-			<Pause aria-hidden size={14} strokeWidth={2} className="shrink-0" />
+			<Pause aria-hidden className="shrink-0" />
 			Paused after two failed runs in a row.
 			<span className="font-normal text-xs text-subtle-foreground">
 				{formatListTime(new Date(at), new Date())}
