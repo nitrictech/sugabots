@@ -8,7 +8,6 @@ Don't import these files in new code. Use the replacement for each task. The [im
 | [back-button.tsx](../primitives/back-button.tsx) | Back control | Ghost icon `Button` for an action or a [link for navigation](../COMPONENTS.md#patterns) |
 | [close-button.tsx](../patterns/close-button.tsx) | Close control | Ghost `Button` in size `icon-sm`, `DialogClose` or `SheetClose` |
 | [copy-icon-button.tsx](../primitives/copy-icon-button.tsx) | Copy with result hint | Icon `Button` with `Tooltip` |
-| [count-badge.tsx](../primitives/count-badge.tsx) | Count capped at 99+ | Default `Badge` |
 | [file-row.tsx](../primitives/file-row.tsx) | File list row | `Item` with an icon or image |
 | [fold-section.tsx](../primitives/fold-section.tsx) | Foldable sidebar section | `Collapsible` in a `SidebarGroup` |
 | [icon-tile.tsx](../primitives/icon-tile.tsx) | Square icon holder | `Item` with an icon |

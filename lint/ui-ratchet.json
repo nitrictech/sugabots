@@ -485,7 +485,6 @@
 		"import sidebarRow from @/ui/primitives/sidebar-row.ts": 1
 	},
 	"packages/web/src/shell/MobileTabBar.tsx": {
-		"import CountBadge from @/ui/primitives/count-badge.tsx": 1,
 		"import MemberAvatar from @/screens/member-avatar.tsx": 1,
 		"import useRender from @base-ui/react/use-render": 1
 	},

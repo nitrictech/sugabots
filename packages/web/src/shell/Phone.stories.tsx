@@ -88,6 +88,23 @@ export const TabCounts = meta.story({
 	},
 });
 
+/** More than 99 waiting shows as 99+ on the Approvals tab, and a screen reader still hears the full count. */
+export const TabCountCapped = meta.story({
+	beforeEach({ msw }) {
+		msw.use(
+			http.get(`${API}/workspaces/:workspace/chats/attention`, () =>
+				HttpResponse.json({ waitingApprovals: 140, unreadForYou: 0 }),
+			),
+		);
+	},
+	render: () => <StoryApp path={`/${storyWorkspace.slug}/home`} />,
+	play: async ({ canvas }) => {
+		const tabs = await canvas.findByRole("navigation", { name: "Tabs" }, { timeout: 10_000 });
+		await expect(await within(tabs).findByText("140 waiting on you")).toBeInTheDocument();
+		await expect(within(tabs).getByText("99+")).toBeVisible();
+	},
+});
+
 /** The You tab's Settings: you on a card that opens your own settings, then the workspace's sections. */
 export const You = meta.story({
 	render: () => <StoryApp path={`/${storyWorkspace.slug}/you`} />,
