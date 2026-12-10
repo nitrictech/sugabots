@@ -115,8 +115,6 @@
 	--ring-shadow: 0 0 0 3px var(--ring-halo);
 	/* How full a bot's short-term memory is. */
 	--meter: var(--primary);
-	/* The count of what is unread or waiting, on a menu row or a tab. */
-	--rail-count: var(--primary);
 	/* A reaction you are among, under a message: a grey wash edged in the accent. Others' are a card on a chip's edge. */
 	--reaction-mine: light-dark(#f1f1f3, #1f1f23);
 	--reaction-mine-foreground: var(--foreground);
@@ -269,7 +267,6 @@
 	--color-card-foreground: var(--foreground);
 	--color-ring: var(--ring);
 	--color-meter: var(--meter);
-	--color-rail-count: var(--rail-count);
 	--color-reaction-mine: var(--reaction-mine);
 	--color-reaction-mine-foreground: var(--reaction-mine-foreground);
 	--color-warning: var(--warning);

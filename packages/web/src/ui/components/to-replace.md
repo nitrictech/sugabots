@@ -9,7 +9,6 @@ Don't use these in new code. Replace each with the listed shadcn component. Lint
 | [back-button.tsx](../back-button.tsx) | Back control | [Button](./button.md), Ghost + Icon or As Link |
 | [close-button.tsx](../close-button.tsx) | Close control | [Button](./button.md), Ghost + `icon-sm`, or the [Dialog](./dialog.md) or [Sheet](./sheet.md) close control |
 | [copy-icon-button.tsx](../copy-icon-button.tsx) | Copy with result hint | [Button](./button.md) (Icon) + [Tooltip](./tooltip.md) |
-| [count-badge.tsx](../count-badge.tsx) | Count capped at 99+ | [Badge](./badge.md), Default |
 | [delete-dialog.tsx](../delete-dialog.tsx) | Destructive confirmation | [Alert Dialog](./alert-dialog.md), Destructive |
 | [dialog-form.tsx](../dialog-form.tsx) | Modal form | [Dialog](./dialog.md) + [Field](./field.md) (Form) |
 | [empty-state.tsx](../empty-state.tsx) | Empty view | [Empty](./empty.md), header and content |
