@@ -385,6 +385,17 @@ Import components from their source modules, such as `@/ui/button.tsx`. The
 manifest may suggest `@sugabots/web` imports, but the app package has no
 component barrel.
 
+### The `ui-components` skill on Windows
+
+`.claude/skills/ui-components` is a symbolic link, which Git for Windows writes
+as a text file by default, so the skill doesn't load. Turn on Developer Mode
+(Settings → System → For developers), then run:
+
+```sh
+git config core.symlinks true
+git checkout -- .claude/skills/ui-components
+```
+
 ### Storybook versions
 
 Storybook packages are pinned to `11.0.2`, whose Vitest addon supports this
