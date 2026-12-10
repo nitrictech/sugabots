@@ -12,7 +12,7 @@
  * so a word added to the glossary is never skipped without a reason.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import type { Table } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmTableFromMarkdown } from "mdast-util-gfm-table";
@@ -172,8 +172,8 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 	},
 	{
 		word: "preset",
-		// Others' presets: Biome's rules and ffmpeg's encoder speed.
-		otherMeanings: /"preset": "recommended"|"-preset",/g,
+		// Others' presets: Biome's rules, ffmpeg's encoder speed, and shadcn's Calendar option of that name.
+		otherMeanings: /"preset": "recommended"|"-preset",|\*\*Presets\*\*/g,
 	},
 	{
 		word: "catalog entry",
@@ -898,7 +898,11 @@ function trackedFiles(): Map<string, string> {
 		// A tracked file deleted in the working tree has nothing left to check.
 		.filter(
 			(path) =>
-				path !== "" && !SKIPPED_PATHS.some((skipped) => skipped.test(path)) && existsSync(path),
+				path !== "" &&
+				!SKIPPED_PATHS.some((skipped) => skipped.test(path)) &&
+				existsSync(path) &&
+				// A link to a folder, such as a skill shared with another agent's folder, has no text of its own.
+				statSync(path).isFile(),
 		);
 	return new Map(paths.map((path) => [path, readFileSync(path, "utf8")]));
 }

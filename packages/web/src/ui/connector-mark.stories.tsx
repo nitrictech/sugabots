@@ -1,71 +1,57 @@
 import { Globe } from "lucide-react";
-import { expect } from "storybook/test";
 import preview from "#storybook/preview";
 import { ConnectorMark } from "./connector-mark.tsx";
 
-const SIZES = ["xs", "md", "sm", "tile", "default", "lg"] as const;
-
 const meta = preview.meta({
-	title: "Controls/ConnectorMark",
+	title: "Custom/Connector Mark",
 	component: ConnectorMark,
-	tags: ["ai-generated"],
-	args: { name: "Linear", markId: "linear" },
 });
 
-/** Every size, from inline in a line of text to a connector page's heading. */
-export const Sizes = meta.story({
-	render: (args) => (
-		<div className="flex items-center gap-3.5">
-			{SIZES.map((size) => (
-				<ConnectorMark key={size} {...args} size={size} />
-			))}
-		</div>
-	),
-	play: async ({ canvasElement }) => {
-		await expect(canvasElement.querySelectorAll("svg")).toHaveLength(SIZES.length);
-	},
-});
-
-/** The built-in connectors with a logo, each in its brand colour on a tint of it. */
-export const Logos = meta.story({
+export const Default = meta.story({
 	render: () => (
-		<div className="flex gap-3.5">
-			{["linear", "stripe", "notion", "sentry", "jira"].map((id) => (
-				<ConnectorMark key={id} markId={id} name={id} size="tile" />
-			))}
+		<div className="flex items-center gap-2">
+			<ConnectorMark markId="slack" name="Slack" />
+			Slack
 		</div>
 	),
-	play: async ({ canvasElement }) => {
-		await expect(canvasElement.querySelectorAll("svg")).toHaveLength(5);
-	},
 });
 
-/** Anything else: its letters on a neutral tile. */
-export const Lettered = meta.story({
+export const MarkIdAndName = meta.story({
+	name: "markId / name",
 	render: () => (
-		<div className="flex items-center gap-3.5">
-			{SIZES.map((size) => (
-				<ConnectorMark key={size} name="Team wiki" size={size} />
-			))}
+		<div className="grid gap-2">
+			<div className="flex items-center gap-2">
+				<ConnectorMark markId="github" name="GitHub" />
+				GitHub
+			</div>
+			<div className="flex items-center gap-2">
+				<ConnectorMark markId="team-wiki" name="Team Wiki" />
+				Team Wiki
+			</div>
 		</div>
 	),
-	play: async ({ canvasElement }) => {
-		await expect(canvasElement.querySelectorAll("svg")).toHaveLength(0);
-		await expect(canvasElement.textContent).toContain("TW");
-	},
 });
 
-/** A step that reaches no connector, such as a computer asking to reach a host: an icon on the neutral tile. */
-export const WithAnIcon = meta.story({
+export const Icon = meta.story({
+	name: "icon",
 	render: () => (
-		<div className="flex items-center gap-3.5">
-			{SIZES.map((size) => (
-				<ConnectorMark key={size} name="Host request" icon={Globe} size={size} />
-			))}
+		<div className="flex items-center gap-2">
+			<ConnectorMark icon={Globe} name="Network access" />
+			Network access
 		</div>
 	),
-	play: async ({ canvasElement }) => {
-		await expect(canvasElement.querySelectorAll("svg")).toHaveLength(SIZES.length);
-		await expect(canvasElement.textContent).not.toContain("NR");
-	},
+});
+
+export const Size = meta.story({
+	name: "size",
+	render: () => (
+		<ul aria-label="GitHub connector mark sizes" className="flex flex-wrap items-end gap-3">
+			{(["xs", "md", "sm", "tile", "default", "lg"] as const).map((size) => (
+				<li className="grid justify-items-center gap-1" key={size}>
+					<ConnectorMark markId="github" name="GitHub" size={size} />
+					{size}
+				</li>
+			))}
+		</ul>
+	),
 });

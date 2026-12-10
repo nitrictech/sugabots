@@ -11,3 +11,8 @@ coverage/
 # Files the filesystem blob store keeps, at .env.example's BLOB_STORE_FILESYSTEM_ROOT,
 # and wherever else a relative root puts them.
 data/
+
+# Storybook writes this when a build or test run fails.
+debug-storybook.log
+# shadcn's docs examples and their stories, written by packages/web/scripts/shadcn-examples.ts.
+packages/web/src/ui/examples/

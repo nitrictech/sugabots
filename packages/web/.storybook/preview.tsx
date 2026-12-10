@@ -17,7 +17,7 @@ import { INITIAL_VIEWPORTS } from "storybook/viewport";
 import { applyTheme } from "@/lib/theme.ts";
 import { ToastProvider } from "@/ui/toast.tsx";
 import { TooltipProvider } from "@/ui/tooltip.tsx";
-import "../src/app.css";
+import "./storybook.css";
 
 // A busy machine can take longer than the default second to show what a play function looks
 // for. Waiting longer only slows a story that would otherwise fail. This stays well under the

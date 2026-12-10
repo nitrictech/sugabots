@@ -1,0 +1,18 @@
+import { Trash2Icon } from "lucide-react";
+import preview from "#storybook/preview";
+import { Button } from "@/ui/button.tsx";
+
+const meta = preview.meta({
+	title: "Combinations/Button",
+	tags: ["ai-generated"],
+});
+
+export const SmallDestructiveWithIcon = meta.story({
+	name: "Small destructive button with a leading icon",
+	render: () => (
+		<Button variant="destructive" size="sm">
+			<Trash2Icon data-icon="inline-start" />
+			Delete project
+		</Button>
+	),
+});

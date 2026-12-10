@@ -1,0 +1,30 @@
+# Sidebar
+
+| | |
+|---|---|
+| What | A side panel with configurable sections. |
+| Use for | Persistent workspace navigation, such as projects and chats. |
+| Don't use for | For a temporary edge panel, use [Sheet](./sheet.md) or [Drawer](./drawer.md). For a single disclosure, use [Collapsible](./collapsible.md). |
+| Docs | [shadcn](https://ui.shadcn.com/docs/components/base/sidebar) |
+| Ours | Stock |
+| Story | [Demo](http://localhost:6006/?path=/story/shadcn-sidebar--demo) |
+
+- **SidebarProvider** — Share open and collapsed state across the sidebar controls. [Story](http://localhost:6006/?path=/story/shadcn-sidebar--demo)
+- **Sidebar** — Render the collapsible panel itself. [Story](http://localhost:6006/?path=/story/shadcn-sidebar--demo)
+- **useSidebar** — Read or change sidebar state from another control. [Story](http://localhost:6006/?path=/story/shadcn-sidebar--demo)
+- **SidebarHeader** — Put the workspace switcher or heading at the top. [Story](http://localhost:6006/?path=/story/shadcn-sidebar--demo)
+- **SidebarFooter** — Keep the member menu or settings at the bottom. [Story](http://localhost:6006/?path=/story/shadcn-sidebar--demo)
+- **SidebarContent** — Put scrollable navigation between the header and footer. [Story](http://localhost:6006/?path=/story/shadcn-sidebar--demo)
+- **SidebarGroup** — Give related rows a heading and optional action. [Story](http://localhost:6006/?path=/story/shadcn-sidebar--demo)
+- **SidebarMenu** — List destinations or actions inside a group. [Story](http://localhost:6006/?path=/story/shadcn-sidebar--demo)
+- **SidebarMenuButton** — Mark the active destination. Direct SVG children get 16px sizing. Put bot faces in a centered avatar container to preserve their size. [Story](http://localhost:6006/?path=/story/combinations-sidebar--collapsible-group-with-avatars)
+- **SidebarMenuAction** — Add a separate action next to a destination. [Story](http://localhost:6006/?path=/story/combinations-sidebar--collapsible-group-with-avatars)
+- **SidebarMenuSub** — Show nested links, such as chats under a project. [Story](http://localhost:6006/?path=/story/shadcn-sidebar--demo)
+- **SidebarMenuBadge** — Show a row count, such as unread chats. [Story](http://localhost:6006/?path=/story/combinations-sidebar--collapsible-group-with-avatars)
+- **SidebarMenuSkeleton** — Reserve space for rows while navigation loads. (No story: shadcn shows a snippet, not an example.)
+- **SidebarTrigger** — Add a button to open or collapse the panel. [Story](http://localhost:6006/?path=/story/shadcn-sidebar--demo)
+- **SidebarRail** — Let members toggle the panel from its edge. [Story](http://localhost:6006/?path=/story/shadcn-sidebar--demo)
+
+## Combinations
+
+- [Collapsible group with one action, avatars, badges and menu actions on hover](http://localhost:6006/?path=/story/combinations-sidebar--collapsible-group-with-avatars)

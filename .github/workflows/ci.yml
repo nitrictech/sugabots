@@ -100,3 +100,9 @@ jobs:
 
       - name: Build Storybook
         run: bun run build:storybook
+
+      - name: Check the component guide's story links
+        run: bun run check:component-stories
+
+      - name: Check shadcn components match the guide
+        run: bun run check:shadcn

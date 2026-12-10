@@ -20,6 +20,9 @@
 		"vite.config.ts",
 		"vitest.config.ts",
 		".storybook/**/*.ts",
-		".storybook/**/*.tsx"
-	]
+		".storybook/**/*.tsx",
+		"scripts"
+	],
+	/* shadcn's docs examples, written word for word by scripts/shadcn-examples.ts; not our code to check. */
+	"exclude": ["src/ui/examples"]
 }

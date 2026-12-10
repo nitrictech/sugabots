@@ -60,14 +60,23 @@ const FIXED_LENGTH = /^-?(?:\d+|\d*\.\d+)(?:px|rem)$/;
 const SHADCN_COMPONENTS = new Set(
 	[
 		"alert",
+		"alert-dialog",
 		"avatar",
+		"badge",
 		"button",
+		"button-group",
+		"card",
+		"checkbox",
+		"combobox",
 		"context-menu",
 		"dialog",
 		"drawer",
 		"dropdown-menu",
+		"empty",
+		"field",
 		"input",
 		"input-group",
+		"item",
 		"kbd",
 		"label",
 		"native-select",
@@ -76,15 +85,25 @@ const SHADCN_COMPONENTS = new Set(
 		"radio-group",
 		"scroll-area",
 		"select",
+		"separator",
+		"sheet",
+		"sidebar",
+		"skeleton",
+		"slider",
+		"spinner",
 		"switch",
+		"table",
 		"tabs",
 		"textarea",
+		"toggle",
+		"toggle-group",
 		"tooltip",
 	].map((name) => `packages/web/src/ui/${name}.tsx`),
 );
 
 // Outside shadcn's components, only the website uses tw-animate-css.
 const WEB_SOURCE = "packages/web/src/";
+const SHADCN_EXAMPLES = "packages/web/src/ui/examples/";
 const PLUGIN_ANIMATION =
 	/^(?:animate-(?:in|out)|(?:fade|zoom|spin)-(?:in|out)(?:-.+)?|slide-(?:in-from|out-to)-.+)$/;
 
@@ -209,7 +228,8 @@ if (import.meta.main) {
 			if (!entry.isFile() || !/\.tsx?$/.test(entry.name)) continue;
 			const path = join(entry.parentPath, entry.name);
 			const file = relative(root, path);
-			if (SHADCN_COMPONENTS.has(file)) continue;
+			// shadcn's own docs examples, written word for word by packages/web/scripts/shadcn-examples.ts.
+			if (SHADCN_COMPONENTS.has(file) || file.startsWith(SHADCN_EXAMPLES)) continue;
 			for (const { token, line } of tailwindValueViolations(file, readFileSync(path, "utf8"))) {
 				console.error(
 					`${file}:${line}  ${token}  Use a defined Tailwind utility or a named CSS token.`,

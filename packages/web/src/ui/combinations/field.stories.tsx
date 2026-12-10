@@ -1,0 +1,98 @@
+import { expect } from "storybook/test";
+import preview from "#storybook/preview";
+import { Field, FieldContent, FieldDescription, FieldError, FieldLabel } from "@/ui/field.tsx";
+import {
+	Select,
+	SelectContent,
+	SelectGroup,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/ui/select.tsx";
+import { Switch } from "@/ui/switch.tsx";
+import { Textarea } from "@/ui/textarea.tsx";
+
+const meta = preview.meta({
+	title: "Combinations/Field",
+	tags: ["ai-generated"],
+});
+
+const bots = [
+	{ value: "ledger", label: "Ledger" },
+	{ value: "briefing", label: "Briefing" },
+	{ value: "scout", label: "Scout" },
+];
+
+export const HorizontalSelect = meta.story({
+	name: "Horizontal field with help text and a select",
+	render: () => (
+		<div className="max-w-md">
+			<Field orientation="horizontal">
+				<FieldContent>
+					<FieldLabel htmlFor="lead-bot">Lead bot</FieldLabel>
+					<FieldDescription id="lead-bot-description">
+						Prepares the monthly board update.
+					</FieldDescription>
+				</FieldContent>
+				<Select items={bots} defaultValue="ledger">
+					<SelectTrigger id="lead-bot" aria-describedby="lead-bot-description">
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent>
+						<SelectGroup>
+							{bots.map(({ value, label }) => (
+								<SelectItem key={value} value={value}>
+									{label}
+								</SelectItem>
+							))}
+						</SelectGroup>
+					</SelectContent>
+				</Select>
+			</Field>
+		</div>
+	),
+	play: async ({ canvas }) => {
+		await expect(canvas.getByRole("combobox", { name: "Lead bot" })).toHaveTextContent("Ledger");
+	},
+});
+
+export const HorizontalSwitch = meta.story({
+	name: "Horizontal switch with a long description",
+	render: () => (
+		<div className="max-w-md">
+			<Field orientation="horizontal">
+				<FieldContent>
+					<FieldLabel htmlFor="failed-run-notices">Failed run notifications</FieldLabel>
+					<FieldDescription id="failed-run-description">
+						Send project members a notification when Ledger can't finish a run, so they can review
+						the error before the next board update is due.
+					</FieldDescription>
+				</FieldContent>
+				<Switch id="failed-run-notices" aria-describedby="failed-run-description" defaultChecked />
+			</Field>
+		</div>
+	),
+});
+
+export const InvalidTextarea = meta.story({
+	name: "Vertical textarea with help text and a validation error",
+	render: () => (
+		<div className="max-w-md">
+			<Field data-invalid>
+				<FieldLabel htmlFor="bot-instructions">Bot instructions</FieldLabel>
+				<Textarea
+					id="bot-instructions"
+					aria-invalid
+					aria-describedby="bot-instructions-help bot-instructions-error"
+				/>
+				<FieldDescription id="bot-instructions-help">
+					Tell Ledger what to include in the board update.
+				</FieldDescription>
+				<FieldError
+					errors={[{ message: "Enter instructions for Ledger." }]}
+					id="bot-instructions-error"
+				/>
+			</Field>
+		</div>
+	),
+});

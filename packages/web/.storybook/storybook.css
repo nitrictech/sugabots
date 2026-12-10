@@ -1,0 +1,4 @@
+@import "../src/app.css";
+/* shadcn's docs examples are gitignored, so Tailwind's automatic detection skips them. Adding them
+ * here, not in app.css, keeps their classes out of the app's own CSS. */
+@source "../src/ui/examples";
