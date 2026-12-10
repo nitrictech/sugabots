@@ -1013,12 +1013,8 @@ function RowNote({ className, children }: { className: string; children: ReactNo
 
 /** Where the chat moves on to a new day: a rule either side of "Today", "Yesterday" or the date. */
 export function DaySeparator({ at }: { at: string }) {
-	// The separator's -my-2 draws it 8px into this padding at each end.
-	return (
-		<div className="px-5 pt-8 pb-3">
-			<FieldSeparator>{formatDay(new Date(at))}</FieldSeparator>
-		</div>
-	);
+	// Approved: these margins replace the separator's -my-2, which assumes a FieldGroup's gap.
+	return <FieldSeparator className="mx-5 mt-6 mb-1">{formatDay(new Date(at))}</FieldSeparator>;
 }
 
 function messageStatus(message: Message, { queued }: { queued: boolean }): string {

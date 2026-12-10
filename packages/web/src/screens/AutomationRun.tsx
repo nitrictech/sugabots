@@ -8,7 +8,7 @@ import {
 } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { nextRunWords, useAutomations } from "@/lib/automations.ts";
 import { useAutomationControls } from "@/lib/chats.ts";
 import { useMarkedConnectors } from "@/lib/connectors.ts";
@@ -122,8 +122,9 @@ export function RunDivider({
 	chatId: string | undefined;
 }) {
 	const words = runDay(at);
+	// Approved: these margins replace the separator's -my-2, which assumes a FieldGroup's gap.
 	return (
-		<FeedRule>
+		<FieldSeparator className="mx-5 mt-4 mb-1.5">
 			{chatId ? (
 				<OwnerLink
 					owner={owner}
@@ -135,7 +136,7 @@ export function RunDivider({
 			) : (
 				words
 			)}
-		</FeedRule>
+		</FieldSeparator>
 	);
 }
 
@@ -154,17 +155,8 @@ export function NextRunDivider({
 	const full = useAutomations(automation.projectId).data?.find((one) => one.id === automation.id);
 	const words = automation.state === "paused" ? "Paused" : full && nextRunWords(full);
 	if (!words) return null;
-	return <FeedRule>{words}</FeedRule>;
-}
-
-/** A line across the feed with `children` in its middle. */
-function FeedRule({ children }: { children: ReactNode }) {
-	// The separator's -my-2 draws it 8px into this padding at each end.
-	return (
-		<div className="px-5 pt-6 pb-3.5">
-			<FieldSeparator>{children}</FieldSeparator>
-		</div>
-	);
+	// Approved: these margins replace the separator's -my-2, which assumes a FieldGroup's gap.
+	return <FieldSeparator className="mx-5 mt-4 mb-1.5">{words}</FieldSeparator>;
 }
 
 /**
