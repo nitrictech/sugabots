@@ -367,7 +367,7 @@ describe("a reply still being written", () => {
 		expect(screen.queryByRole("status")).toBeNull();
 	});
 
-	it("types again once the write is allowed, before it starts", async () => {
+	it("types again once the write is allowed, leaving the call to its tool line", async () => {
 		show([
 			reply(
 				[
@@ -390,8 +390,8 @@ describe("a reply still being written", () => {
 
 		await screen.findByRole("button", { name: /Working for/ });
 		screen.getByRole("status", { name: "Linear Handler is typing" });
-		const card = screen.getByRole("region", { name: "Approval request: Create issue in Linear" });
-		expect(within(card).queryByRole("button", { name: /^Allow/ })).toBeNull();
+		expect(screen.queryByRole("region", { name: /^Approval request/ })).toBeNull();
+		screen.getByText("Allowed by Rowan Ellis");
 	});
 });
 
@@ -455,7 +455,7 @@ describe("a write that needs approving", () => {
 		expect(screen.queryByRole("button", { name: /^Allow/ })).toBeNull();
 	});
 
-	it("keeps a refused write as its card, and says on its tool line who refused it", async () => {
+	it("leaves a refused write to its tool line, which says who refused it", async () => {
 		show([
 			reply([
 				{ type: "text", text: "Left it untracked." },
@@ -475,8 +475,7 @@ describe("a write that needs approving", () => {
 		]);
 
 		const line = await screen.findByRole("button", { name: /Linear denied/ });
-		const card = screen.getByRole("region", { name: "Approval request: Create issue in Linear" });
-		expect(within(card).queryByRole("button", { name: /^(Allow|Deny)/ })).toBeNull();
+		expect(screen.queryByRole("region", { name: /^Approval request/ })).toBeNull();
 		fireEvent.click(line);
 		screen.getByText("Denied by Rowan Ellis");
 	});
