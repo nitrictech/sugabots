@@ -6,9 +6,11 @@ import { BotAvatar } from "@/shell/Bot.tsx";
 /** How many other bots the ring holds; the heading's picker finds the rest. */
 const RING_SLOTS = 8;
 /** From the middle of the chosen bot's face to the middle of each face in the ring, in px. */
-const RING_RADIUS = 112;
+const RING_RADIUS = 184;
 /** A face's width in the ring, in px. */
 const RING_FACE_SIZE = 44;
+/** The widest a name in the ring is written, in px, on up to two lines before it is cut short. */
+const NAME_WIDTH = 128;
 /** How long the pointer may be away before the ring closes, in ms, so crossing a gap doesn't close it. */
 const CLOSE_DELAY = 200;
 /** How much later each face leaves the middle than the one before it, in ms. */
@@ -35,7 +37,8 @@ export function BotWheel({
 	const closing = useRef<ReturnType<typeof setTimeout>>(undefined);
 	const trigger = useRef<HTMLButtonElement>(null);
 	const others = bots.filter((bot) => bot.id !== chosen.id).slice(0, RING_SLOTS);
-	const ringSize = 2 * RING_RADIUS + RING_FACE_SIZE + 48;
+	// Wide enough to sit behind the names at the ring's sides.
+	const ringSize = 2 * (RING_RADIUS + NAME_WIDTH / 2) + 16;
 
 	function show() {
 		clearTimeout(closing.current);
@@ -111,7 +114,8 @@ export function BotWheel({
 							<button
 								type="button"
 								tabIndex={open ? 0 : -1}
-								className="focus-ring flex w-20 cursor-pointer flex-col items-center gap-1 rounded-lg p-1 text-muted-foreground text-xs hover:text-foreground"
+								style={{ width: NAME_WIDTH }}
+								className="focus-ring flex cursor-pointer flex-col items-center gap-1 rounded-lg p-1 text-muted-foreground text-xs hover:text-foreground"
 								onClick={() => choose(bot)}
 							>
 								<BotAvatar
@@ -120,7 +124,7 @@ export function BotWheel({
 									shape={bot.shape}
 									size={RING_FACE_SIZE}
 								/>
-								<span className="w-full truncate text-center">{bot.name}</span>
+								<span className="line-clamp-2 w-full text-center">{bot.name}</span>
 							</button>
 						</li>
 					);
