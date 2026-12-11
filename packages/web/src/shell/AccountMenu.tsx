@@ -1,5 +1,6 @@
 import type { Workspace } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
+import { cn } from "cn";
 import {
 	Check,
 	ChevronsUpDownIcon,
@@ -21,7 +22,6 @@ import {
 	DropdownMenuContent,
 	DropdownMenuGroup,
 	DropdownMenuItem,
-	DropdownMenuLabel,
 	DropdownMenuSeparator,
 	DropdownMenuSub,
 	DropdownMenuSubTrigger,
@@ -33,7 +33,8 @@ import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/u
 
 /**
  * You, at the foot of the sidebar, as shadcn's sidebar-07 block draws its
- * NavUser: your face, name and email, opening a menu with the workspace (its
+ * NavUser: your face, name and email, opening a menu (without them again, as
+ * the row shows them) with the workspace (its
  * settings, invitations, and switching to or making another), your
  * preferences, help, and sign-out. Help's About opens over the page, as the
  * menu closes when it is chosen.
@@ -48,6 +49,7 @@ export function AccountMenu({
 	workspaces,
 	settingsOpen,
 	onSignOut,
+	inRail = false,
 }: {
 	signedIn: { name: string; email: string; image?: string | null };
 	current: Workspace;
@@ -56,6 +58,8 @@ export function AccountMenu({
 	/** Whether settings are open, which marks Workspace settings as the page open. */
 	settingsOpen: boolean;
 	onSignOut: () => void;
+	/** At the foot of the icon rail, where only your face fits, as sidebar-09 sizes its NavUser. */
+	inRail?: boolean;
 }) {
 	const { isMobile } = useSidebar();
 	const [menuOpen, setMenuOpen] = useState(false);
@@ -70,7 +74,12 @@ export function AccountMenu({
 					<DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
 						<DropdownMenuTrigger
 							aria-label={`Account: ${signedIn.name}`}
-							render={<SidebarMenuButton size="lg" className="aria-expanded:bg-muted" />}
+							render={
+								<SidebarMenuButton
+									size="lg"
+									className={cn("aria-expanded:bg-muted", inRail && "md:h-8 md:p-0")}
+								/>
+							}
 						>
 							<You signedIn={signedIn} />
 							<ChevronsUpDownIcon className="ml-auto size-4" />
@@ -81,14 +90,6 @@ export function AccountMenu({
 							align="end"
 							sideOffset={4}
 						>
-							<DropdownMenuGroup>
-								<DropdownMenuLabel className="p-0 font-normal">
-									<div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
-										<You signedIn={signedIn} />
-									</div>
-								</DropdownMenuLabel>
-							</DropdownMenuGroup>
-							<DropdownMenuSeparator />
 							<DropdownMenuGroup>
 								<DropdownMenuSub>
 									<DropdownMenuSubTrigger>

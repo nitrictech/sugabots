@@ -205,6 +205,7 @@ const revenueOpen = {
 			bots={botStandings}
 			currentProjectSlug={revenue.slug}
 			currentBotHandle={undefined}
+			footer={null}
 		/>
 	),
 	focus: (
@@ -213,7 +214,6 @@ const revenueOpen = {
 			selectedChatId={undefined}
 			page={undefined}
 			newChatOpen={false}
-			footer={null}
 		/>
 	),
 };
