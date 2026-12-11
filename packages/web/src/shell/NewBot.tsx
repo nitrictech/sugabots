@@ -79,10 +79,18 @@ export type Part = "shape" | "eyes";
  * its name written over it, and a few avatars drawn at random, with Customise
  * for its colour, head and eyes, which open at the right in place of the
  * models. At the right the models it can think with, the suggested first,
- * then each provider's. It is public unless made private or personal, and
- * starts by asking its creator what it's for in its first chat.
+ * then each provider's. It has the first of `visibilities` unless another of
+ * them is chosen, and starts by asking its creator what it's for in its first
+ * chat.
  */
-export function NewBotDialog({ onCreated }: { onCreated: (bot: Bot) => Promise<void> }) {
+export function NewBotDialog({
+	onCreated,
+	visibilities,
+}: {
+	onCreated: (bot: Bot) => Promise<void>;
+	/** The visibilities the member may give a bot they make, in the order the choice shows them. */
+	visibilities: readonly BotVisibility[];
+}) {
 	// Naming the bot is the one thing the dialog cannot guess. Base UI focuses it, once it has
 	// noted what had focus, so closing gives focus back there.
 	const nameField = useRef<HTMLInputElement>(null);
@@ -93,7 +101,13 @@ export function NewBotDialog({ onCreated }: { onCreated: (bot: Bot) => Promise<v
 	const [part, setPart] = useState<Part>("shape");
 	const [chosenModel, setChosenModel] = useState<string>();
 	const create = useCreateBot();
-	const [visibility, setVisibility] = useState<BotVisibility>("public");
+	const [chosenVisibility, setVisibility] = useState<BotVisibility>();
+	// Permissions may arrive, or change, after the dialog is first rendered, so a choice
+	// they no longer allow falls back to the first they do.
+	const visibility =
+		chosenVisibility && visibilities.includes(chosenVisibility)
+			? chosenVisibility
+			: (visibilities[0] ?? "personal");
 	const models = useModels();
 	const offered: readonly OfferedModel[] = models.data?.models ?? [];
 	// The default goes unoffered while a failed test has its provider off.
@@ -172,7 +186,11 @@ export function NewBotDialog({ onCreated }: { onCreated: (bot: Bot) => Promise<v
 						canCreate={canCreate}
 						alerts={
 							<>
-								<VisibilityChoice value={visibility} onChange={setVisibility} />
+								<VisibilityChoice
+									value={visibility}
+									allowed={visibilities}
+									onChange={setVisibility}
+								/>
 								{failures}
 							</>
 						}
@@ -215,7 +233,11 @@ export function NewBotDialog({ onCreated }: { onCreated: (bot: Bot) => Promise<v
 								customising={customising}
 								onCustomise={() => setCustomising(!customising)}
 							/>
-							<VisibilityChoice value={visibility} onChange={setVisibility} />
+							<VisibilityChoice
+								value={visibility}
+								allowed={visibilities}
+								onChange={setVisibility}
+							/>
 							{failures}
 							<Button type="submit" className="w-full" disabled={!canCreate}>
 								Create
@@ -845,26 +867,33 @@ const VISIBILITY_MEANINGS: Record<BotVisibility, string> = {
 
 /**
  * Whether the new bot is public, for everyone in the workspace; private, for
- * the members invited to it; or personal, for its creator alone.
+ * the members invited to it; or personal, for its creator alone. Only the
+ * `allowed` ones are offered, and with only one there is nothing to choose,
+ * so only what it means is said.
  */
 function VisibilityChoice({
 	value,
+	allowed,
 	onChange,
 }: {
 	value: BotVisibility;
+	allowed: readonly BotVisibility[];
 	onChange: (value: BotVisibility) => void;
 }) {
 	const meaning = useId();
+	const offered = VISIBILITY_OPTIONS.filter((option) => allowed.includes(option.value));
 	return (
 		<div className="flex w-full flex-col gap-1.5">
-			<SegmentedControl
-				aria-label="Who can see it"
-				aria-describedby={meaning}
-				value={value}
-				onValueChange={onChange}
-				className="w-full"
-				options={VISIBILITY_OPTIONS}
-			/>
+			{offered.length > 1 && (
+				<SegmentedControl
+					aria-label="Who can see it"
+					aria-describedby={meaning}
+					value={value}
+					onValueChange={onChange}
+					className="w-full"
+					options={offered}
+				/>
+			)}
 			<p id={meaning} className="text-muted-foreground text-xs">
 				{VISIBILITY_MEANINGS[value]}
 			</p>
@@ -882,11 +911,15 @@ export function useNewBot(): { start?: () => void; dialog: ReactNode } {
 	const navigate = useNavigate();
 	const may = useWorkspacePermissions();
 	const interview = useStartInterview();
+	const visibilities = VISIBILITY_OPTIONS.map((option) => option.value).filter((visibility) =>
+		visibility === "personal" ? may.createPersonalBots : may.createBots,
+	);
 	return {
-		start: may.createBots ? () => setCreating(true) : undefined,
+		start: visibilities.length > 0 ? () => setCreating(true) : undefined,
 		dialog: (
 			<Dialog open={creating} onOpenChange={setCreating}>
 				<NewBotDialog
+					visibilities={visibilities}
 					onCreated={async (bot) => {
 						setCreating(false);
 						const chat = await interview.mutateAsync(bot.id).catch(() => null);

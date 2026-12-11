@@ -73,6 +73,7 @@ const WORKSPACE_PERMISSIONS = Object.keys({
 	"workspace.delete": true,
 	"project.create": true,
 	"bot.create": true,
+	"bot.createPersonal": true,
 } satisfies Record<WorkspacePermission, true>) as WorkspacePermission[];
 
 const PROJECT_PERMISSIONS = Object.keys({
@@ -121,7 +122,11 @@ const EDITOR_IN_WORKSPACE: WorkspacePermission[] = [
 	"workspace.read",
 	"project.create",
 	"bot.create",
+	"bot.createPersonal",
 ];
+
+/** What a viewer may do in the workspace: belong to it, and make personal bots. */
+const VIEWER_IN_WORKSPACE: WorkspacePermission[] = ["workspace.read", "bot.createPersonal"];
 
 /** What an editor holds in a project they are in: everything but changing or deleting it. */
 const EDITOR_IN_PROJECT: ProjectPermission[] = [
@@ -209,8 +214,10 @@ describe("workspace actions", () => {
 		);
 	});
 
-	it.each(WORKSPACE_PERMISSIONS)("a viewer may %s only if it is belonging", (permission) => {
-		expect(mayInWorkspace(actor("viewer"), permission)).toBe(permission === "workspace.read");
+	it.each(WORKSPACE_PERMISSIONS)("a viewer may %s only when granted", (permission) => {
+		expect(mayInWorkspace(actor("viewer"), permission)).toBe(
+			VIEWER_IN_WORKSPACE.includes(permission),
+		);
 	});
 
 	it.each(WORKSPACE_PERMISSIONS)("somebody outside the workspace may not %s", (permission) => {
@@ -370,18 +377,10 @@ describe("bot actions", () => {
 	});
 
 	it.each(NOT_ONLY_ON_PRIVATE_BOTS)(
-		"a viewer may %s on a Personal Assistant of their own, as an editor may",
+		"a viewer may %s on a personal bot of their own, as an editor may",
 		(permission) => {
+			expect(mayOnBot(actor("viewer"), permission, personalBotBy(ALICE))).toBe(true);
 			expect(mayOnBot(actor("viewer"), permission, assistantOf(ALICE))).toBe(true);
-		},
-	);
-
-	it.each(BOT_PERMISSIONS)(
-		"a viewer may %s on another personal bot of their own only to view it",
-		(permission) => {
-			expect(mayOnBot(actor("viewer"), permission, personalBotBy(ALICE))).toBe(
-				VIEWING_A_BOT.includes(permission),
-			);
 		},
 	);
 

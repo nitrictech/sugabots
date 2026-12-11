@@ -82,7 +82,10 @@ const meta = preview.meta({
 	title: "Product/NewBotDialog",
 	component: NewBotDialog,
 	tags: ["ai-generated"],
-	args: { onCreated: fn(async () => {}) },
+	args: {
+		onCreated: fn(async () => {}),
+		visibilities: ["public", "private", "personal"],
+	},
 	render: (args) => (
 		<Preview models>
 			<Dialog open>
@@ -191,6 +194,33 @@ export const MadePrivate = meta.story({
 		await userEvent.click(within(dialog).getByRole("button", { name: "Create" }));
 		await waitFor(() => expect(args.onCreated).toHaveBeenCalled());
 		await expect(created).toEqual([expect.objectContaining({ visibility: "private" })]);
+	},
+});
+
+/**
+ * Opened by a viewer, who makes personal bots only: there is nothing to
+ * choose, so it says what a personal bot is, and makes one.
+ */
+export const ByAViewer = meta.story({
+	args: { visibilities: ["personal"] },
+	beforeEach({ msw }) {
+		created = [];
+		msw.use(createBot, listBots);
+	},
+	play: async ({ args, userEvent }) => {
+		const dialog = await screen.findByRole("dialog", { name: "New bot" });
+		await expect(
+			within(dialog).queryByRole("radiogroup", { name: "Who can see it" }),
+		).not.toBeInTheDocument();
+		await expect(
+			within(dialog).getByText(
+				"Only you can see it, and it acts with your access. This can't be changed later.",
+			),
+		).toBeInTheDocument();
+		await userEvent.type(within(dialog).getByRole("textbox", { name: "Name" }), "Notes");
+		await userEvent.click(within(dialog).getByRole("button", { name: "Create" }));
+		await waitFor(() => expect(args.onCreated).toHaveBeenCalled());
+		await expect(created).toEqual([expect.objectContaining({ visibility: "personal" })]);
 	},
 });
 

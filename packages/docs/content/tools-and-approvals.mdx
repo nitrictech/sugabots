@@ -25,6 +25,11 @@ To turn one off for a bot, open the bot's settings, go to **Tools**, and use
 Bots can also [ask each other for help](/docs/chats#bots-asking-bots).
 That's always on.
 
+Every [personal bot](/docs/bots#public-private-and-personal) has the
+**workspace guide** tool (`workspace_guide`). It lists the projects and bots
+its creator can reach, and what needs their attention, such as unread mentions,
+approvals and failing automations.
+
 ## Tools from connectors
 
 A connector's tools belong to its project, a bot's own to its default
@@ -126,8 +131,7 @@ The first rule that applies decides who can answer:
    answer for projects members made. For a public or private bot's own
    computer, its creator can also answer if they can talk to the bot and have
    a role other than viewer. Only the creator answers for their own personal
-   bot's computer: for a Personal Assistant whatever their role, and for
-   another personal bot if their role is other than viewer. If they can't open the chat, they
+   bot's computer, whatever their role. If they can't open the chat, they
    still see the details they need to decide, such as the requested host.
    Approving a request to add an allowed host adds it for the project,
    even if the computer is replaced.
