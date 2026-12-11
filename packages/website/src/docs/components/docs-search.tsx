@@ -1,9 +1,10 @@
 import { Dialog } from "@base-ui/react/dialog";
-import { Link, linkOptions, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { CornerDownLeftIcon, SearchIcon } from "lucide-react";
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
-import { type SearchedPage, searchDocs, searchedPages, searchWords } from "@/docs/search";
+import { docPages } from "@/docs/pages";
+import { searchDocs, searchWords } from "@/docs/search";
 
 /** The key code browsers give a key press an input method is handling. */
 const INPUT_METHOD_KEY_CODE = 229;
@@ -11,52 +12,33 @@ const INPUT_METHOD_KEY_CODE = 229;
 /** One row of the search's list: a page, or a section of one, to go to. */
 interface Destination {
 	key: string;
-	/** The page's slug, or none for the docs' home. */
-	slug?: string;
+	slug: string;
 	/** The heading to scroll to, unless it's the page's top. */
 	hash?: string;
-	/** Where it sits: its group, or for a section, its page. The docs' home sits in no group. */
-	crumb?: string;
+	/** Where it sits: its group, or for a section, its page. */
+	crumb: string;
 	title: string;
 	excerpt?: string;
-}
-
-/** A docs page's slug and the group it's listed in; the docs' home has neither. */
-function placeOf(page: SearchedPage): { slug?: string; group?: string } {
-	return "slug" in page ? { slug: page.slug, group: page.group.title } : {};
 }
 
 /** With nothing typed, every page in reading order; otherwise the sections that match. */
 function destinationsFor(query: string): Destination[] {
 	if (searchWords(query).length === 0) {
-		return searchedPages.map((page) => {
-			const { slug, group } = placeOf(page);
-			return {
-				key: slug ?? "",
-				...(slug && { slug }),
-				...(group && { crumb: group }),
-				title: page.title,
-			};
-		});
+		return docPages.map((page) => ({
+			key: page.slug,
+			slug: page.slug,
+			crumb: page.group.title,
+			title: page.title,
+		}));
 	}
-	return searchDocs(query).map(({ page, section, excerpt }) => {
-		const { slug, group } = placeOf(page);
-		const crumb = section.heading ? page.title : group;
-		return {
-			key: `${slug ?? ""}#${section.heading?.id ?? ""}`,
-			...(slug && { slug }),
-			...(section.heading && { hash: section.heading.id }),
-			...(crumb && { crumb }),
-			title: section.heading?.text ?? page.title,
-			...(excerpt && { excerpt }),
-		};
-	});
-}
-
-/** Where a destination's link goes: the docs' home, or a docs page, at its heading if it has one. */
-function linkTo({ slug, hash }: Destination) {
-	if (slug === undefined) return linkOptions({ to: "/docs", hash });
-	return linkOptions({ to: "/docs/$slug", params: { slug }, hash });
+	return searchDocs(query).map(({ page, section, excerpt }) => ({
+		key: `${page.slug}#${section.heading?.id ?? ""}`,
+		slug: page.slug,
+		...(section.heading && { hash: section.heading.id }),
+		crumb: section.heading ? page.title : page.group.title,
+		title: section.heading?.text ?? page.title,
+		...(excerpt && { excerpt }),
+	}));
 }
 
 /** `text` with every searched word in it brightened. */
@@ -137,7 +119,7 @@ export function DocsSearch() {
 
 	function go(destination: Destination) {
 		changeOpen(false);
-		navigate(linkTo(destination));
+		navigate({ to: "/docs/$slug", params: { slug: destination.slug }, hash: destination.hash });
 	}
 
 	function moveThroughList(event: KeyboardEvent<HTMLInputElement>) {
@@ -219,7 +201,9 @@ export function DocsSearch() {
 							<Link
 								key={destination.key}
 								id={`${listId}-${index}`}
-								{...linkTo(destination)}
+								to="/docs/$slug"
+								params={{ slug: destination.slug }}
+								hash={destination.hash}
 								role="option"
 								aria-selected={index === active}
 								// The arrow keys move through the results from the box, so they aren't Tab stops of their own.
@@ -232,9 +216,7 @@ export function DocsSearch() {
 								)}
 							>
 								<span className="flex min-w-0 flex-1 flex-col gap-0.5">
-									{destination.crumb && (
-										<span className="text-xs text-landing-faint">{destination.crumb}</span>
-									)}
+									<span className="text-xs text-landing-faint">{destination.crumb}</span>
 									<span className="text-sm font-medium text-landing-text">
 										<Highlighted text={destination.title} query={query} />
 									</span>

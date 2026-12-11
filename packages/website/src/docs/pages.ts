@@ -1,9 +1,7 @@
 import { pageMarkdown, plainText } from "@sugabots/docs/markdown";
 import GithubSlugger from "github-slugger";
 import type { MDXContent } from "mdx/types";
-import homeSource from "@/docs/home.mdx?raw";
 import { type DocGroup, docGroups } from "@/docs/nav";
-import { gettingStartedMeta } from "@/site-meta";
 
 /** What each page's frontmatter must say. */
 interface Frontmatter {
@@ -55,7 +53,7 @@ function slugFromPath(path: string) {
 	return path.slice(CONTENT_DIRECTORY.length, -".mdx".length);
 }
 
-/** A code fence, at the start of a line or indented under a list item, as the steps on Get started are. */
+/** A code fence, at the start of a line or indented under a list item, as Quickstart's steps are. */
 const CODE_FENCE = /^\s*(```|~~~)/;
 
 /** Lines of MDX's code, an import, an export or an expression, rather than the page's words. */
@@ -183,12 +181,6 @@ function loadPages(): DocPage[] {
 
 /** Every docs page, in reading order. */
 export const docPages: readonly DocPage[] = loadPages();
-
-/** The docs' home at `/docs`, Get started, which isn't one of the slugged pages. */
-export const docsHome: Pick<DocPage, "title" | "description" | "sections" | "markdown"> = {
-	...gettingStartedMeta,
-	...readableParts(gettingStartedMeta, homeSource),
-};
 
 export function findDocPage(slug: string) {
 	return docPages.find((page) => page.slug === slug);

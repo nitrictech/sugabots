@@ -5,7 +5,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { docGroups } from "@/docs/nav";
 import { findDocPage } from "@/docs/pages";
 import { docsColumnPadding } from "@/layout";
-import { gettingStartedMeta } from "@/site-meta";
 
 /**
  * A link in the page list, filled in while it's the page being read. The
@@ -14,19 +13,10 @@ import { gettingStartedMeta } from "@/site-meta";
 const pageLink =
 	"block rounded-lg px-3 py-1.5 text-sm text-landing-muted transition-colors hover:text-foreground data-[status=active]:bg-landing-chip data-[status=active]:font-medium data-[status=active]:text-foreground";
 
-/** The docs' home, then every docs page, grouped, with the one being read marked. */
+/** Every docs page, grouped, with the one being read marked. */
 function DocsLinks({ onFollow }: { onFollow?: () => void }) {
 	return (
 		<div className="flex flex-col gap-8">
-			<Link
-				to="/docs"
-				// A query string, such as a campaign's, doesn't make it another page.
-				activeOptions={{ exact: true, includeSearch: false }}
-				onClick={onFollow}
-				className={pageLink}
-			>
-				{gettingStartedMeta.title}
-			</Link>
 			{docGroups.map((group) => (
 				<section key={group.title} className="flex flex-col gap-2">
 					<h2 className="px-3 text-sm font-semibold text-foreground">{group.title}</h2>

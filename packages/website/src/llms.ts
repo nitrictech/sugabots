@@ -1,11 +1,9 @@
 /** The site as Markdown for AI assistants: `llms.txt`, `llms-full.txt` and each page's Markdown version. */
 
-import { pageMarkdown } from "@sugabots/docs/markdown";
-import gettingStarted from "@/docs/home.mdx?raw";
-import { type DocPage, docPages, docsHome, findDocPage } from "@/docs/pages";
+import { type DocPage, docPages, findDocPage } from "@/docs/pages";
 import { markdownPath } from "@/markdown";
 import { siteLinks } from "@/site-links";
-import { docsMeta, fileUrl, gettingStartedMeta, siteMeta } from "@/site-meta";
+import { docsMeta, fileUrl, siteMeta } from "@/site-meta";
 
 const FULL_DOCS_PATH = "/llms-full.txt";
 
@@ -64,23 +62,18 @@ export function siteMarkdown() {
 	].join("\n\n");
 }
 
-/** `/docs`'s Markdown version: its steps to get started, then every docs page, listed. */
+/** `/docs.md`: every docs page, listed. */
 export function docsIndexMarkdown() {
 	return [
 		`# ${docsMeta.title}`,
 		`> ${docsMeta.description}`,
-		`## ${gettingStartedMeta.title}`,
-		gettingStartedMeta.description,
-		pageMarkdown(gettingStarted).trim(),
 		"## Every page",
 		docLinks(),
 		`The docs are also available [in one file](${fileUrl(FULL_DOCS_PATH)}).`,
 	].join("\n\n");
 }
 
-/** Get started, then every docs page in reading order: `/llms-full.txt`. */
+/** Every docs page in reading order: `/llms-full.txt`. */
 export function fullDocsMarkdown() {
-	return [`# ${docsMeta.title}`, docsHome.markdown, ...docPages.map((page) => page.markdown)].join(
-		"\n\n---\n\n",
-	);
+	return [`# ${docsMeta.title}`, ...docPages.map((page) => page.markdown)].join("\n\n---\n\n");
 }

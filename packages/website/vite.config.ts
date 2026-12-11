@@ -5,20 +5,25 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, normalizePath, type Plugin } from "vite";
 import { viteStaticCopy } from "vite-plugin-static-copy";
 import { docsMdx } from "./docs-mdx.ts";
+import { firstDocPage } from "./src/docs/nav.ts";
 import { markdownPath } from "./src/markdown.ts";
 import { NOT_FOUND_PAGE_PATH, NOT_FOUND_PRERENDER_HEADER } from "./src/not-found.ts";
 import { redirectsFile } from "./src/renamed-docs.ts";
 import { sitePagePaths } from "./src/site-pages.ts";
 
 /**
- * The files written beside the pages: the sitemap, `llms.txt` and each page's
- * Markdown version for AI agents. No page links to them, so the crawl can't
+ * The files written beside the pages: the sitemap, `llms.txt`, the docs' index
+ * `/docs.md` and each page's Markdown version for AI agents. No page links to them, so the crawl can't
  * find them.
  */
 function textFiles() {
-	return ["/sitemap.xml", "/llms.txt", "/llms-full.txt", ...sitePagePaths.map(markdownPath)].map(
-		(path) => ({ path }),
-	);
+	return [
+		"/sitemap.xml",
+		"/llms.txt",
+		"/llms-full.txt",
+		"/docs.md",
+		...sitePagePaths.map(markdownPath),
+	].map((path) => ({ path }));
 }
 
 /** Writes `_redirects` beside the built files, for Cloudflare to read. */
@@ -43,14 +48,14 @@ export default defineConfig({
 		tailwindcss(),
 		docsMdx(),
 		// Every page is rendered to static HTML at build time, found by following links from the
-		// pages listed. The docs are listed because the landing page hides its link until launch.
-		// Each page is written as `<path>.html`, not `<path>/index.html`, so Cloudflare serves it
-		// at the address the site links to, without redirecting to add a trailing slash. Route
-		// discovery is off because it lists `/docs/` beside `/docs`, a second copy of the page.
+		// pages listed. The docs' first page is listed because the landing page hides its link
+		// until launch. Each page is written as `<path>.html`, not `<path>/index.html`, so
+		// Cloudflare serves it at the address the site links to, without redirecting to add a
+		// trailing slash. Route discovery is off because it lists `/docs/` beside `/docs`.
 		tanstackStart({
 			pages: [
 				{ path: "/" },
-				{ path: "/docs" },
+				{ path: `/docs/${firstDocPage.slug}` },
 				{
 					path: NOT_FOUND_PAGE_PATH,
 					prerender: { headers: { [NOT_FOUND_PRERENDER_HEADER]: "true" } },
@@ -63,6 +68,9 @@ export default defineConfig({
 				failOnError: true,
 				autoSubfolderIndex: false,
 				autoStaticPathsDiscovery: false,
+				// `/docs` only redirects to the docs' first page, which the Worker does before any
+				// file is read, so a copy of that page saved as `/docs` would never be served.
+				filter: ({ path }) => path !== "/docs",
 			},
 		}),
 		react(),

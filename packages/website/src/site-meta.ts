@@ -13,16 +13,10 @@ export const siteMeta = {
 	ogImagePath: "/og.png",
 } as const;
 
-/** What `/docs` says about the docs, in its page head and in its Markdown version. */
+/** What the docs say about themselves, atop their index `/docs.md` and `/llms-full.txt`. */
 export const docsMeta = {
 	title: "Sugabots docs",
 	description: "How Sugabots works: bots, projects, tools and models, and how to run it yourself.",
-} as const;
-
-/** The docs home's opening, over its steps: on `/docs` and in its Markdown version. */
-export const gettingStartedMeta = {
-	title: "Get started",
-	description: "Run Sugabots on your own computer and set up your first workspace.",
 } as const;
 
 /**

@@ -1,13 +1,7 @@
-import { type DocPage, docPages, docsHome, MARKDOWN_MARKS, type Section } from "@/docs/pages";
-
-/** A page search can find: the docs' home, which has no slug, or a docs page. */
-export type SearchedPage = DocPage | typeof docsHome;
-
-/** The docs' home, then every docs page, in reading order. */
-export const searchedPages: readonly SearchedPage[] = [docsHome, ...docPages];
+import { type DocPage, docPages, MARKDOWN_MARKS, type Section } from "@/docs/pages";
 
 interface SearchResult {
-	page: SearchedPage;
+	page: DocPage;
 	section: Section;
 	/** Words from the section around the first word searched for, when the section has any. */
 	excerpt: string;
@@ -36,7 +30,7 @@ const TEXT_MATCH_SCORE = 1;
  * opening, a heading for its section, and both above the words under them.
  * Zero when any word is missing.
  */
-function score(page: SearchedPage, section: Section, words: readonly string[]) {
+function score(page: DocPage, section: Section, words: readonly string[]) {
 	const title = page.title.toLowerCase();
 	const heading = section.heading?.text.toLowerCase() ?? "";
 	const text = section.text.toLowerCase();
@@ -68,14 +62,14 @@ function excerptOf(text: string, words: readonly string[]) {
 export function searchDocs(query: string): SearchResult[] {
 	const words = searchWords(query);
 	if (words.length === 0) return [];
-	const scored = searchedPages.flatMap((page) =>
+	const scored = docPages.flatMap((page) =>
 		page.sections
 			.map((section) => ({ page, section, score: score(page, section, words) }))
 			.filter((result) => result.score > 0),
 	);
 	// Sorting is stable, so equal scores keep the docs' reading order.
 	scored.sort((a, b) => b.score - a.score);
-	const perPage = new Map<SearchedPage, number>();
+	const perPage = new Map<DocPage, number>();
 	const results: SearchResult[] = [];
 	for (const { page, section } of scored) {
 		const shown = perPage.get(page) ?? 0;

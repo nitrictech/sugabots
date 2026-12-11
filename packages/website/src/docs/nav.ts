@@ -8,11 +8,14 @@ export interface DocGroup {
 	pages: readonly DocLink[];
 }
 
+/** The page the docs open on, at the top of their list: `/docs` sends readers here. */
+export const firstDocPage: DocLink = { slug: "quickstart" };
+
 /** The docs in reading order. A page in `packages/docs/content/` must be listed here to be published. */
 export const docGroups: readonly DocGroup[] = [
 	{
 		title: "Start here",
-		pages: [{ slug: "introduction" }, { slug: "quickstart" }, { slug: "first-workspace" }],
+		pages: [firstDocPage, { slug: "introduction" }, { slug: "first-workspace" }],
 	},
 	{
 		title: "How it works",
