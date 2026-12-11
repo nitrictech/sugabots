@@ -1,6 +1,6 @@
 import { botParticipantOf } from "@sugabots/contracts";
 import { useRouter } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { type ReactElement, type ReactNode, useState } from "react";
 import { CHAT_NOT_STARTED, needsViewer, useChatStarter, useProjectChats } from "@/lib/chats.ts";
 import { useMembersReachingProject, useProjectBots } from "@/lib/projects.ts";
 import {
@@ -31,10 +31,13 @@ import { composerMentionable } from "./mentions.tsx";
 export function NewChatPage({
 	owner,
 	heading,
+	aroundFace = (face) => face,
 }: {
 	owner: ResourceOwner;
 	/** What the page asks in place of its greeting, as the workspace's home asks which bot to start with. */
 	heading?: ReactNode;
+	/** What the bot's face is shown in, as the workspace's home puts a wheel of the other bots around it. */
+	aroundFace?: (face: ReactElement) => ReactNode;
 }) {
 	const chats = useChatStarter({ projectId: resourceProjectId(owner) });
 	const navigateToOwnerPage = useNavigateToOwnerPage();
@@ -102,7 +105,8 @@ export function NewChatPage({
 				<div className="flex w-full max-w-3xl flex-col items-center gap-6">
 					<div className="flex flex-col items-center gap-3 text-center">
 						{/* It watches the request being written, and thinks while the chat starts. */}
-						{bot && <WatchingAvatar bot={bot} size={64} busy={chats.isPending} watching />}
+						{bot &&
+							aroundFace(<WatchingAvatar bot={bot} size={64} busy={chats.isPending} watching />)}
 						<h2 className="m-0 font-semibold text-2xl text-foreground tracking-tight">
 							{heading ?? greetingFor(waiting)}
 						</h2>

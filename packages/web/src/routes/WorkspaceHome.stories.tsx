@@ -34,6 +34,24 @@ export const NewChat = meta.story({
 	},
 });
 
+/**
+ * Hovering the bot's face bursts the member's other bots out around it, each
+ * named, and choosing one makes it the bot the chat starts with.
+ */
+export const BotWheel = meta.story({
+	beforeEach({ msw }) {
+		msw.use(...appHandlers({ bots: [...storyBots] }));
+	},
+	render: () => <StoryApp path={`/${storyWorkspace.slug}`} />,
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.hover(await canvas.findByRole("button", { name: "Switch from Chief" }));
+		const ring = canvas.getByRole("list", { name: "Your other bots" });
+		await userEvent.click(within(ring).getByRole("button", { name: "On-call" }));
+		await expect(canvas.getByRole("combobox", { name: "Bot" })).toHaveTextContent("On-call");
+		await expect(canvas.getByRole("button", { name: "Switch from On-call" })).toBeVisible();
+	},
+});
+
 /** A member who can talk to no bot is offered a new one. */
 export const NoBots = meta.story({
 	beforeEach({ msw }) {

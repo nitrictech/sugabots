@@ -11,6 +11,7 @@ import { useProjects } from "@/lib/projects.ts";
 import { loadFailure } from "@/lib/query.ts";
 import { useWorkspace, useWorkspaceStanding, useWorkspaces } from "@/lib/workspace.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
+import { BotWheel } from "@/shell/BotWheel.tsx";
 import { LoadFailure } from "@/shell/LoadFailure.tsx";
 import { MobileHome } from "@/shell/MobileHome.tsx";
 import { useNewBot } from "@/shell/NewBot.tsx";
@@ -130,6 +131,11 @@ function HomeRoute() {
 		<Panes>
 			<NewChatPage
 				owner={{ bot }}
+				aroundFace={(face) => (
+					<BotWheel bots={talkable} chosen={bot} onChoose={setChosenId}>
+						{face}
+					</BotWheel>
+				)}
 				heading={
 					<>
 						What can <BotPicker bots={talkable} chosen={bot} onChoose={setChosenId} /> help you
