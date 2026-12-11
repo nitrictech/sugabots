@@ -7,8 +7,8 @@ import { client } from "@/api.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { chooseWorkspace, workspacesQuery } from "@/lib/workspace.ts";
 import { AuthLayout } from "@/screens/AuthLayout.tsx";
-import { Alert } from "@/ui/alert.tsx";
-import { Button } from "@/ui/button.tsx";
+import { Alert } from "@/ui/primitives/alert.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
 
 /**
  * The other end of an invitation.

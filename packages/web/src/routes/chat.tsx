@@ -6,7 +6,7 @@ import { API_DID_NOT_ANSWER } from "@/lib/failure.ts";
 import { matchesMedia, SIDE_BY_SIDE } from "@/lib/media.ts";
 import { useSession } from "@/lib/session.ts";
 import type { StagedChange } from "@/screens/staged.ts";
-import { EmptyState } from "@/ui/empty-state.tsx";
+import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { lazyNamed } from "./lazy-screen.tsx";
 import { type ChatSearch, focusOf, stagedOf, stagedSearchOf } from "./search.ts";
 

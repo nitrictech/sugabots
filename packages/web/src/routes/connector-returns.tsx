@@ -13,7 +13,7 @@ import { projectsQuery } from "@/lib/projects.ts";
 import { ownerName, type ResourceOwner } from "@/lib/resource-owner.tsx";
 import { useWorkspaces } from "@/lib/workspace.ts";
 import { Splash } from "@/shell/Splash.tsx";
-import { EmptyState } from "@/ui/empty-state.tsx";
+import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { requireSignedIn, rootRoute } from "./root.tsx";
 import { optionalRouteId, optionalString } from "./search.ts";
 

@@ -50,7 +50,7 @@ import {
 } from "@/lib/deck.ts";
 import { type FollowedNode, followNode, keyOfFollowedNode } from "@/lib/followed-node.ts";
 import { IS_MAC } from "@/lib/platform.ts";
-import { Tip } from "@/ui/tip.tsx";
+import { Tip } from "@/ui/patterns/tip.tsx";
 import { drawnSlideBody, previewingBox, withoutBoxPreview } from "./deck-stage.ts";
 
 /*

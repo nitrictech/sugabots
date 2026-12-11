@@ -26,8 +26,6 @@ import {
 import { NOT_A_SERVER_ADDRESS, parseProviderBaseUrl } from "@/lib/provider-url.ts";
 import { SYSTEM_BOT_KEYS, useChooseSystemBotModel, useSystemBots } from "@/lib/system-bots.ts";
 import { useWorkspacePermissions } from "@/lib/workspace.ts";
-import { Alert } from "@/ui/alert.tsx";
-import { Dialog } from "@/ui/dialog.tsx";
 import {
 	DialogFormBody,
 	DialogFormFooter,
@@ -35,7 +33,7 @@ import {
 	DialogFormHeader,
 	DialogFormScroll,
 	DialogFormStep,
-} from "@/ui/dialog-form.tsx";
+} from "@/ui/patterns/dialog-form.tsx";
 import {
 	SettingsAddMark,
 	SettingsChoiceRow,
@@ -48,7 +46,9 @@ import {
 	SettingsRowIcon,
 	SettingsStatusBadge,
 	SettingsValue,
-} from "@/ui/settings-page.tsx";
+} from "@/ui/patterns/settings-page.tsx";
+import { Alert } from "@/ui/primitives/alert.tsx";
+import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { ModelChoiceList } from "./ModelChoiceList.tsx";
 import { API_FORMATS, BackToModels, ProviderTile } from "./ProviderSettings.tsx";
 

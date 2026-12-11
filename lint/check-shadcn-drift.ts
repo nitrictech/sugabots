@@ -36,7 +36,7 @@ function withoutCommentLines(code: string, filename: string): string {
 }
 
 function formatted(code: string, name: string): string {
-	const filename = `packages/web/src/ui/${name}.tsx`;
+	const filename = `packages/web/src/ui/primitives/${name}.tsx`;
 	// The shadcn CLI can emit unused imports that our TypeScript settings reject.
 	return execFileSync(
 		"bunx",
@@ -62,7 +62,7 @@ function formatted(code: string, name: string): string {
 function shadcnSource(name: string): string {
 	const output = execFileSync(
 		"bunx",
-		[SHADCN_CLI, "add", name, "--dry-run", "--view", `src/ui/${name}.tsx`],
+		[SHADCN_CLI, "add", name, "--dry-run", "--view", `src/ui/primitives/${name}.tsx`],
 		{
 			cwd: WEB,
 			encoding: "utf8",
@@ -82,7 +82,7 @@ const problems: string[] = [];
 for (const file of readdirSync(GUIDE).filter((entry) => entry.endsWith(".md"))) {
 	const name = file.slice(0, -".md".length);
 	const markdown = readFileSync(join(GUIDE, file), "utf8");
-	const source = join(WEB, "src/ui", `${name}.tsx`);
+	const source = join(WEB, "src/ui/primitives", `${name}.tsx`);
 	// Only shadcn components: their Docs row links shadcn. Custom components have their own entries.
 	if (!existsSync(source) || !/^\| Docs \| .*ui\.shadcn\.com/m.test(markdown)) continue;
 	const status = guideStatus(markdown);

@@ -10,9 +10,9 @@ import {
 	resourceProjectId,
 	useLeadBot,
 } from "@/lib/resource-owner.tsx";
-import { Button, buttonVariants } from "@/ui/button.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { WarningText } from "@/ui/warning-text.tsx";
+import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { WarningText } from "@/ui/primitives/warning-text.tsx";
 import { ComposerStrip } from "./ChatComposer.tsx";
 
 /**

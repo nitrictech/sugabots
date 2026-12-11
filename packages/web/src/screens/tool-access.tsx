@@ -1,6 +1,6 @@
 import type { ConnectorAccess, ToolAccessCounts } from "@sugabots/contracts";
 import { TOOL_ACCESS_LABELS } from "@/lib/tool-access-labels.ts";
-import { SegmentedControl } from "@/ui/segmented-control.tsx";
+import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
 
 /*
  * Allowed, Ask first and Off as a connector's settings show them: a line

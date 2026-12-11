@@ -6,9 +6,9 @@ import { normalizeUri } from "micromark-util-sanitize-uri";
 import { type ComponentProps, type MouseEvent, type ReactNode, useState } from "react";
 import type { ExtraProps } from "streamdown";
 import { apiBaseUrl } from "@/lib/api-url.ts";
-import { isPlainClick } from "@/ui/back-button.tsx";
-import { FileRow } from "@/ui/file-row.tsx";
-import { IconTile } from "@/ui/icon-tile.tsx";
+import { isPlainClick } from "@/lib/back-navigation.ts";
+import { FileRow } from "@/ui/primitives/file-row.tsx";
+import { IconTile } from "@/ui/primitives/icon-tile.tsx";
 import { isInApp, LeavingDialog, type LeavingWording, LINK_WORDING } from "./leaving-the-app.tsx";
 
 /**

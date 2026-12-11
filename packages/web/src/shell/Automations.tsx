@@ -18,13 +18,13 @@ import {
 import { automationStartsLabel } from "@/lib/routine-schedule.ts";
 import { AutomationMoreMenu } from "@/screens/AutomationMoreMenu.tsx";
 import { automationOutcome, RunStatus } from "@/screens/AutomationRun.tsx";
+import { ProblemMark } from "@/shell/attention-dot.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { OwnerCrumb } from "@/shell/BotCrumb.tsx";
 import { PageHeader } from "@/shell/Page.tsx";
-import { ProblemMark } from "@/ui/attention-dot.tsx";
-import { buttonVariants } from "@/ui/button.tsx";
-import { EmptyState } from "@/ui/empty-state.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
+import { EmptyState } from "@/ui/patterns/empty-state.tsx";
+import { buttonVariants } from "@/ui/primitives/button.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
 
 /**
  * A bot's or a project's automations as a page, each with how it stands. One

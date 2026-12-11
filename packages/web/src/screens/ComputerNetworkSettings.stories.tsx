@@ -1,7 +1,7 @@
 import type { ComputerNetworkSettings } from "@sugabots/contracts";
 import { expect, fn } from "storybook/test";
 import preview from "#storybook/preview";
-import { SettingsPage, SettingsRow } from "@/ui/settings-page.tsx";
+import { SettingsPage, SettingsRow } from "@/ui/patterns/settings-page.tsx";
 import { ComputerNetworkGroups } from "./ComputerNetworkSettings.tsx";
 
 const trustedHosts = [

@@ -35,13 +35,13 @@ import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { SuggestionAuthor } from "@/lib/suggestion-author.ts";
 import { type PendingSuggestion, pendingSuggestions } from "@/lib/suggestions.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
+import { Tip } from "@/ui/patterns/tip.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
 	DropdownMenuTrigger,
-} from "@/ui/dropdown-menu.tsx";
-import { Tip } from "@/ui/tip.tsx";
+} from "@/ui/primitives/dropdown-menu.tsx";
 import { LayoutPicker } from "./LayoutPicker.tsx";
 import { Face, type Other } from "./live-editor.tsx";
 import { useSlideReordering, useThumbnailDragging } from "./slide-dragging.ts";

@@ -1,7 +1,7 @@
 import type { WorkspaceModelsResponse } from "@sugabots/contracts";
 import { Check } from "lucide-react";
 import { modelName } from "@/lib/model-providers.ts";
-import { SettingsGroup, SettingsRow } from "@/ui/settings-page.tsx";
+import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
 
 type ModelChoice = Pick<
 	WorkspaceModelsResponse["models"][number],

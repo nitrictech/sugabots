@@ -19,12 +19,12 @@ import { failureMessage } from "@/lib/failure.ts";
 import { formatCount } from "@/lib/name-list.ts";
 import { timeZonePlace } from "@/lib/time-zones.ts";
 import { connectorLabel, splitToolKey, stepLabel, wordsFromKey } from "@/lib/tool-names.ts";
+import { ConnectorMark } from "@/screens/connector-mark.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
-import { Button } from "@/ui/button.tsx";
-import { CloseButton } from "@/ui/close-button.tsx";
-import { ConnectorMark } from "@/ui/connector-mark.tsx";
-import { Dialog, DialogClose, DialogContent } from "@/ui/dialog.tsx";
-import { ScrollArea } from "@/ui/scroll-area.tsx";
+import { CloseButton } from "@/ui/patterns/close-button.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
+import { Dialog, DialogClose, DialogContent } from "@/ui/primitives/dialog.tsx";
+import { ScrollArea } from "@/ui/primitives/scroll-area.tsx";
 import { awaitsApproval } from "./tool-activity.ts";
 
 /*

@@ -8,9 +8,9 @@ import { PASSWORD_MIN_LENGTH, PASSWORD_PLACEHOLDER } from "@/lib/passwords.ts";
 import { AuthLayout, FormRow, QuietLink } from "@/screens/AuthLayout.tsx";
 import { ForgotPassword } from "@/screens/ResetPassword.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
-import { Alert } from "@/ui/alert.tsx";
-import { Button } from "@/ui/button.tsx";
-import { Input } from "@/ui/input.tsx";
+import { Alert } from "@/ui/primitives/alert.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
+import { Input } from "@/ui/primitives/input.tsx";
 
 /**
  * Sign in, or create an account, with a password. A sign-in link by email is

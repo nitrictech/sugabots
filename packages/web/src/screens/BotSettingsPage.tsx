@@ -14,6 +14,7 @@ import { ProviderLogo } from "@sugabots/provider-logos";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { ArrowUpRight, ChevronDown, Pencil } from "lucide-react";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
+import { useLeave } from "@/lib/back-navigation.ts";
 import {
 	useBotMembers,
 	useDeleteBot,
@@ -35,27 +36,14 @@ import { formatCount } from "@/lib/name-list.ts";
 import { useWebAccess } from "@/lib/search-provider.ts";
 import { useSession } from "@/lib/session.ts";
 import { useWorkspace } from "@/lib/workspace.ts";
+import { ConnectorMark } from "@/screens/connector-mark.tsx";
+import { MemberAvatar } from "@/screens/member-avatar.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { BotCrumb } from "@/shell/BotCrumb.tsx";
 import { type Avatar, AvatarStep, type Part } from "@/shell/NewBot.tsx";
 import { Page } from "@/shell/Page.tsx";
-import { Alert } from "@/ui/alert.tsx";
-import { useLeave } from "@/ui/back-button.tsx";
-import { Button } from "@/ui/button.tsx";
-import { CloseButton } from "@/ui/close-button.tsx";
-import { ConnectorMark } from "@/ui/connector-mark.tsx";
-import { DeleteDialog } from "@/ui/delete-dialog.tsx";
-import { Dialog, DialogContent, DialogTitle } from "@/ui/dialog.tsx";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuRadioGroup,
-	DropdownMenuRadioItem,
-	DropdownMenuTrigger,
-} from "@/ui/dropdown-menu.tsx";
-import { Input } from "@/ui/input.tsx";
-import { MemberAvatar } from "@/ui/member-avatar.tsx";
-import { SegmentedControl } from "@/ui/segmented-control.tsx";
+import { CloseButton } from "@/ui/patterns/close-button.tsx";
+import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
 import {
 	SettingsControlRow,
 	SettingsDanger,
@@ -64,10 +52,22 @@ import {
 	SettingsRow,
 	SettingsRowAlert,
 	SettingsValue,
-} from "@/ui/settings-page.tsx";
-import { Switch } from "@/ui/switch.tsx";
-import { Textarea } from "@/ui/textarea.tsx";
-import { useCommittedDraft } from "@/ui/use-committed-draft.ts";
+} from "@/ui/patterns/settings-page.tsx";
+import { Alert } from "@/ui/primitives/alert.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
+import { Dialog, DialogContent, DialogTitle } from "@/ui/primitives/dialog.tsx";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuRadioGroup,
+	DropdownMenuRadioItem,
+	DropdownMenuTrigger,
+} from "@/ui/primitives/dropdown-menu.tsx";
+import { Input } from "@/ui/primitives/input.tsx";
+import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
+import { Switch } from "@/ui/primitives/switch.tsx";
+import { Textarea } from "@/ui/primitives/textarea.tsx";
+import { useCommittedDraft } from "@/ui/primitives/use-committed-draft.ts";
 import { BotAutomations } from "./AutomationEditing.tsx";
 import { AddMembersMenu, MemberRows } from "./MemberList.tsx";
 

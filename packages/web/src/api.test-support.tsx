@@ -35,8 +35,8 @@ import { REDUCED_MOTION, SIDE_BY_SIDE } from "@/lib/media.ts";
 import { createQueryClient } from "@/lib/query.ts";
 import type { Session } from "@/lib/session.ts";
 import { AppRouterProvider, createAppRouter } from "@/router.tsx";
-import { ToastProvider } from "@/ui/toast.tsx";
-import { TooltipProvider } from "@/ui/tooltip.tsx";
+import { ToastProvider } from "@/ui/primitives/toast.tsx";
+import { TooltipProvider } from "@/ui/primitives/tooltip.tsx";
 
 /**
  * The seam every web test mounts against: a fake `@/api.ts`, the real route

@@ -434,8 +434,9 @@ upgrading it shows every screenshot it changes for review.
 ### Write stories
 
 1. Look for an existing control or composition before adding one. Reuse the
-   semantic tokens in `packages/web/src/app.css` and the controls in
-   `packages/web/src/ui/`.
+   semantic tokens in `packages/web/src/app.css`, the controls in
+   `packages/web/src/ui/primitives/` and the compositions in
+   `packages/web/src/ui/patterns/`.
 2. Import `preview` from `#storybook/preview` and use `preview.meta` /
    `meta.story` (CSF Next). Keep each story to one state or use case.
 3. Use real components, semantic tokens, and realistic deterministic fixtures.
@@ -480,9 +481,9 @@ Props are extracted with `react-docgen`, because TypeScript 7 lacks the compiler
 API `react-docgen-typescript` needs. Where it can't resolve inherited or complex
 props, read the source types and add explicit story controls.
 
-Import components from their source modules, such as `@/ui/button.tsx`. The
-manifest may suggest `@sugabots/web` imports, but the app package has no
-component barrel.
+Import components from their source modules, such as
+`@/ui/primitives/button.tsx`. The manifest may suggest `@sugabots/web` imports,
+but the app package has no component barrel.
 
 ### The `ui-components` skill on Windows
 

@@ -1,5 +1,5 @@
-import { Button } from "@/ui/button.tsx";
-import { EmptyState } from "@/ui/empty-state.tsx";
+import { EmptyState } from "@/ui/patterns/empty-state.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
 
 /**
  * What the router shows in place of a page that failed to download or threw

@@ -16,20 +16,20 @@ import {
 import { useSaving } from "@/lib/saving.ts";
 import { OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
 import { PageHeader } from "@/shell/Page.tsx";
-import { Alert } from "@/ui/alert.tsx";
-import { Button } from "@/ui/button.tsx";
-import { Dialog } from "@/ui/dialog.tsx";
 import {
 	DialogForm,
 	DialogFormBody,
 	DialogFormFooter,
 	DialogFormHeader,
-} from "@/ui/dialog-form.tsx";
-import { SETTINGS_CARD, SettingsGroup } from "@/ui/settings-page.tsx";
-import { Switch } from "@/ui/switch.tsx";
-import { Textarea } from "@/ui/textarea.tsx";
-import { Tip } from "@/ui/tip.tsx";
-import { useCommittedDraft } from "@/ui/use-committed-draft.ts";
+} from "@/ui/patterns/dialog-form.tsx";
+import { SETTINGS_CARD, SettingsGroup } from "@/ui/patterns/settings-page.tsx";
+import { Tip } from "@/ui/patterns/tip.tsx";
+import { Alert } from "@/ui/primitives/alert.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
+import { Dialog } from "@/ui/primitives/dialog.tsx";
+import { Switch } from "@/ui/primitives/switch.tsx";
+import { Textarea } from "@/ui/primitives/textarea.tsx";
+import { useCommittedDraft } from "@/ui/primitives/use-committed-draft.ts";
 import { InstructionsCard, instructionsNote, type PlacedAutomation } from "./AutomationEditor.tsx";
 import { AutomationMoreMenu } from "./AutomationMoreMenu.tsx";
 import { automationOutcome, RUN_OUTCOME_LABELS, RunStatus } from "./AutomationRun.tsx";

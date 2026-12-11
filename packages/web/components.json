@@ -13,9 +13,9 @@
 	"aliases": {
 		"components": "@/components",
 		"utils": "cn",
-		"ui": "@/ui",
+		"ui": "@/ui/primitives",
 		"lib": "@/lib",
-		"hooks": "@/lib"
+		"hooks": "@/ui/primitives"
 	},
 	"iconLibrary": "lucide",
 	"registries": {

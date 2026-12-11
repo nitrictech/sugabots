@@ -9,16 +9,16 @@ import { ExternalLink, RefreshCw, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import { useProviderActions } from "@/lib/model-providers.ts";
-import { Button, buttonVariants } from "@/ui/button.tsx";
-import { CopyIconButton } from "@/ui/copy-icon-button.tsx";
-import { Dialog, DialogDescription } from "@/ui/dialog.tsx";
 import {
 	DialogForm,
 	DialogFormBody,
 	DialogFormFooter,
 	DialogFormHeader,
-} from "@/ui/dialog-form.tsx";
-import { SettingsRowAlert } from "@/ui/settings-page.tsx";
+} from "@/ui/patterns/dialog-form.tsx";
+import { SettingsRowAlert } from "@/ui/patterns/settings-page.tsx";
+import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
+import { CopyIconButton } from "@/ui/primitives/copy-icon-button.tsx";
+import { Dialog, DialogDescription } from "@/ui/primitives/dialog.tsx";
 import { ProviderFieldRow } from "./provider-field-row.tsx";
 
 /**

@@ -17,15 +17,21 @@ import {
 	today,
 	withRepeat,
 } from "@/lib/routine-schedule.ts";
-import { Button } from "@/ui/button.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/select.tsx";
 import {
 	SettingsChoiceRow,
 	SettingsControlRow,
 	SettingsGroup,
 	SettingsRow,
-} from "@/ui/settings-page.tsx";
+} from "@/ui/patterns/settings-page.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/ui/primitives/select.tsx";
 
 /** The most of each unit a routine can skip between runs. */
 const MAX_EVERY = { daily: MAX_EVERY_DAYS, weekly: MAX_EVERY_WEEKS, monthly: MAX_EVERY_MONTHS };

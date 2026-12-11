@@ -1,9 +1,10 @@
 import { cn } from "cn";
 import { ChevronLeft, X } from "lucide-react";
 import type { ReactNode } from "react";
+import { useLeave } from "@/lib/back-navigation.ts";
 import { usePanelKeys } from "@/lib/panel-keys.ts";
-import { BackButton, useLeave } from "@/ui/back-button.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
+import { BackButton } from "@/ui/primitives/back-button.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { StageFullScreen } from "./stage-full-screen.ts";
 
 /**

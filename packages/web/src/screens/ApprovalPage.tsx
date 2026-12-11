@@ -13,10 +13,10 @@ import { useWorkspaceApprovals } from "@/lib/chats.ts";
 import { formatListTime } from "@/lib/list-time.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { toolTitle } from "@/lib/tool-names.ts";
+import { ConnectorMark } from "@/screens/connector-mark.tsx";
 import { ChatLink } from "@/shell/ChatLink.tsx";
-import { ConnectorMark } from "@/ui/connector-mark.tsx";
-import { EmptyState } from "@/ui/empty-state.tsx";
-import { PageBackLink } from "@/ui/settings-page.tsx";
+import { EmptyState } from "@/ui/patterns/empty-state.tsx";
+import { PageBackLink } from "@/ui/patterns/settings-page.tsx";
 import { Answer, ApprovalDestination, ExactRequest } from "./ToolApprovalCard.tsx";
 import { awaitsApproval } from "./tool-activity.ts";
 

@@ -2,7 +2,7 @@
 import { expect, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import type { RunningBuild } from "@/lib/help.ts";
-import { Dialog } from "@/ui/dialog.tsx";
+import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { AboutDialog } from "./HelpMenu.tsx";
 
 const environment = { browser: "Chrome 141", system: "macOS" };

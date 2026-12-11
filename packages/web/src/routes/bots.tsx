@@ -22,7 +22,7 @@ import { LoadFailure } from "@/shell/LoadFailure.tsx";
 import { MobileOwner } from "@/shell/MobileHome.tsx";
 import { OwnerNotFound } from "@/shell/OwnerNotFound.tsx";
 import { Panes } from "@/shell/Shell.tsx";
-import { EmptyState } from "@/ui/empty-state.tsx";
+import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import {
 	ChatPage,
 	ChatScreen,

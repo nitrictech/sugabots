@@ -1,7 +1,7 @@
 import { fileImageAddress, fileImageIds } from "@sugabots/contracts/http";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { TooltipProvider } from "@/ui/tooltip.tsx";
+import { TooltipProvider } from "@/ui/primitives/tooltip.tsx";
 import { FILE_KINDS } from "./file-kinds.tsx";
 
 /** Where the API is, on an origin of its own, as when the web app is hosted apart from it. */

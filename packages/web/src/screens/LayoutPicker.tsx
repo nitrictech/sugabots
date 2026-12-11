@@ -4,8 +4,8 @@ import { cn } from "cn";
 import { RotateCcw } from "lucide-react";
 import { type CSSProperties, type ReactNode, useState } from "react";
 import { LAYOUT_NAMES } from "@/lib/deck.ts";
-import { PopoverContent } from "@/ui/popover.tsx";
-import { SectionLabel } from "@/ui/section-label.tsx";
+import { PopoverContent } from "@/ui/primitives/popover.tsx";
+import { SectionLabel } from "@/ui/primitives/section-label.tsx";
 
 /**
  * The layouts a slide can have, each drawn as a sketch of where its parts

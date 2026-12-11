@@ -15,8 +15,10 @@ import { useMemo, useState } from "react";
 import { describeEnvironment, useRunningBuild } from "@/lib/help.ts";
 import { settingsLink, settingsSectionLink } from "@/lib/links.ts";
 import { chooseWorkspace } from "@/lib/workspace.ts";
+import { MemberAvatar } from "@/screens/member-avatar.tsx";
 import { AboutDialog, HelpItems } from "@/shell/HelpMenu.tsx";
-import { Dialog } from "@/ui/dialog.tsx";
+import { initialOf } from "@/ui/patterns/letter-tile.tsx";
+import { Dialog } from "@/ui/primitives/dialog.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -26,10 +28,13 @@ import {
 	DropdownMenuSub,
 	DropdownMenuSubTrigger,
 	DropdownMenuTrigger,
-} from "@/ui/dropdown-menu.tsx";
-import { initialOf } from "@/ui/letter-tile.tsx";
-import { MemberAvatar } from "@/ui/member-avatar.tsx";
-import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/ui/sidebar.tsx";
+} from "@/ui/primitives/dropdown-menu.tsx";
+import {
+	SidebarMenu,
+	SidebarMenuButton,
+	SidebarMenuItem,
+	useSidebar,
+} from "@/ui/primitives/sidebar.tsx";
 
 /**
  * You, at the foot of the sidebar, as shadcn's sidebar-07 block draws its

@@ -24,7 +24,11 @@ import {
 	useMuteNotifications,
 	useSetNotificationLevel,
 } from "@/lib/notifications.ts";
-import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/ui/context-menu.tsx";
+import {
+	ContextMenu,
+	ContextMenuContent,
+	ContextMenuTrigger,
+} from "@/ui/primitives/context-menu.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -36,7 +40,7 @@ import {
 	DropdownMenuSub,
 	DropdownMenuSubTrigger,
 	DropdownMenuTrigger,
-} from "@/ui/dropdown-menu.tsx";
+} from "@/ui/primitives/dropdown-menu.tsx";
 
 /**
  * Right-clicking `children`, a project's or a bot's row in the sidebar, offers

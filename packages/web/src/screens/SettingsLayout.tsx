@@ -13,6 +13,7 @@ import {
 	useId,
 	useRef,
 } from "react";
+import { isPlainClick, useBackToLinkedPage } from "@/lib/back-navigation.ts";
 import { useBots } from "@/lib/bots.ts";
 import {
 	botSettingsLink,
@@ -40,15 +41,11 @@ import {
 	yourSettingSections,
 } from "@/lib/workspace-settings.ts";
 import { lazyNamed } from "@/routes/lazy-screen.tsx";
+import { MemberAvatar } from "@/screens/member-avatar.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { PageFailure } from "@/shell/PageFailure.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
-import { isPlainClick, useBackToLinkedPage } from "@/ui/back-button.tsx";
-import { CloseButton } from "@/ui/close-button.tsx";
-import { Dialog } from "@/ui/dialog.tsx";
-import { MemberAvatar } from "@/ui/member-avatar.tsx";
-import { ResizeHandle } from "@/ui/resize-handle.tsx";
-import { SectionLabel } from "@/ui/section-label.tsx";
+import { CloseButton } from "@/ui/patterns/close-button.tsx";
 import {
 	type BackTarget,
 	CompactBackBar,
@@ -56,7 +53,10 @@ import {
 	SettingsGroup,
 	SettingsRow,
 	SettingsValue,
-} from "@/ui/settings-page.tsx";
+} from "@/ui/patterns/settings-page.tsx";
+import { Dialog } from "@/ui/primitives/dialog.tsx";
+import { ResizeHandle } from "@/ui/primitives/resize-handle.tsx";
+import { SectionLabel } from "@/ui/primitives/section-label.tsx";
 
 const WorkspaceSettings = lazyNamed(
 	() => import("@/screens/WorkspaceSettings.tsx"),

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Button } from "@/ui/button.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
 import type { EditedNoun } from "./live-editor.tsx";
 
 /*

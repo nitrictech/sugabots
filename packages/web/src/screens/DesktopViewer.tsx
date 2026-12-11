@@ -22,13 +22,13 @@ import {
 } from "@/lib/resource-owner.tsx";
 import { isCommandShortcut } from "@/lib/shortcuts.ts";
 import { useWorkspacePermissions } from "@/lib/workspace.ts";
+import { LiveDot } from "@/screens/live-dot.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { Stage } from "@/shell/Stage.tsx";
-import { Button, buttonVariants } from "@/ui/button.tsx";
-import { CloseButton } from "@/ui/close-button.tsx";
-import { EmptyState } from "@/ui/empty-state.tsx";
-import { IconTile } from "@/ui/icon-tile.tsx";
-import { LiveDot } from "@/ui/live-dot.tsx";
+import { CloseButton } from "@/ui/patterns/close-button.tsx";
+import { EmptyState } from "@/ui/patterns/empty-state.tsx";
+import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
+import { IconTile } from "@/ui/primitives/icon-tile.tsx";
 
 /**
  * A bot's or a project's computer opened beside one of its chats, live:

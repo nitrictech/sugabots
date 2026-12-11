@@ -3,11 +3,11 @@ import { X } from "lucide-react";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { useComputerNetwork } from "@/lib/computer-providers.ts";
 import { failureMessage } from "@/lib/failure.ts";
-import { Alert } from "@/ui/alert.tsx";
-import { Button } from "@/ui/button.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { Input } from "@/ui/input.tsx";
-import { SettingsControlRow, SettingsGroup, SettingsRow } from "@/ui/settings-page.tsx";
+import { SettingsControlRow, SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
+import { Alert } from "@/ui/primitives/alert.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { Input } from "@/ui/primitives/input.tsx";
 
 /**
  * What every computer may connect to. Allowed hosts only, the trusted

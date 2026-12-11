@@ -29,6 +29,7 @@ import {
 	Trash2,
 } from "lucide-react";
 import { type ReactNode, Suspense, useCallback, useRef, useState } from "react";
+import { useLeave } from "@/lib/back-navigation.ts";
 import { chatFileUrl } from "@/lib/chat-files.ts";
 import { API_DID_NOT_ANSWER, failureMessage } from "@/lib/failure.ts";
 import { fileSizeLabel } from "@/lib/file-looks.ts";
@@ -57,22 +58,21 @@ import { lazyNamed } from "@/routes/lazy-screen.tsx";
 import { CrumbSeparator, OwnerCrumb, OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
 import { Page } from "@/shell/Page.tsx";
 import { type CloseStage, Stage } from "@/shell/Stage.tsx";
-import { useLeave } from "@/ui/back-button.tsx";
-import { Button } from "@/ui/button.tsx";
-import { DeleteDialog } from "@/ui/delete-dialog.tsx";
+import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
+import { EmptyState } from "@/ui/patterns/empty-state.tsx";
+import { Tip } from "@/ui/patterns/tip.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
-} from "@/ui/dropdown-menu.tsx";
-import { EmptyState } from "@/ui/empty-state.tsx";
-import { FileRow } from "@/ui/file-row.tsx";
-import { FLOATING_ON_PHONE, IconButton } from "@/ui/icon-button.tsx";
-import { IconTile } from "@/ui/icon-tile.tsx";
-import { SectionLabel } from "@/ui/section-label.tsx";
-import { Tip } from "@/ui/tip.tsx";
+} from "@/ui/primitives/dropdown-menu.tsx";
+import { FileRow } from "@/ui/primitives/file-row.tsx";
+import { FLOATING_ON_PHONE, IconButton } from "@/ui/primitives/icon-button.tsx";
+import { IconTile } from "@/ui/primitives/icon-tile.tsx";
+import { SectionLabel } from "@/ui/primitives/section-label.tsx";
 import { useFileEditorPanes } from "./FileEditorPanes.tsx";
 import { type ExportOption, FileExport, fileActionClass } from "./FileExport.tsx";
 import { FileNameInput } from "./FileNameInput.tsx";

@@ -4,23 +4,23 @@ import { type ReactNode, useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import { useSession } from "@/lib/session.ts";
 import { useMemberships } from "@/lib/workspace.ts";
-import { Alert } from "@/ui/alert.tsx";
-import { DeleteDialog } from "@/ui/delete-dialog.tsx";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuTrigger,
-} from "@/ui/dropdown-menu.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { MemberAvatar } from "@/ui/member-avatar.tsx";
+import { MemberAvatar } from "@/screens/member-avatar.tsx";
+import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
 import {
 	SettingsAddButton,
 	SettingsGroup,
 	SettingsRow,
 	SettingsRowAlert,
 	SettingsValue,
-} from "@/ui/settings-page.tsx";
+} from "@/ui/patterns/settings-page.tsx";
+import { Alert } from "@/ui/primitives/alert.tsx";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/ui/primitives/dropdown-menu.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
 
 /*
  * The members of a project or a private bot, as their settings list them,

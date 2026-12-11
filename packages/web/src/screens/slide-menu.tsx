@@ -39,12 +39,12 @@ import {
 import { cutOrCopy, type PasteForm, pasteInto, readClipboard } from "@/lib/editor-clipboard.ts";
 import { type FollowedNode, followNode } from "@/lib/followed-node.ts";
 import { IS_MAC } from "@/lib/platform.ts";
-import { ContextMenu, ContextMenuContent } from "@/ui/context-menu.tsx";
+import { ContextMenu, ContextMenuContent } from "@/ui/primitives/context-menu.tsx";
 import {
 	DropdownMenuItem,
 	DropdownMenuSeparator,
 	DropdownMenuShortcut,
-} from "@/ui/dropdown-menu.tsx";
+} from "@/ui/primitives/dropdown-menu.tsx";
 import { deleteBoxFocusingWords, outlinedBoxOf } from "./box-outlines.tsx";
 import { drawnSlideBody } from "./deck-stage.ts";
 import { DRAWN_BOX } from "./slide-drawing.tsx";

@@ -3,26 +3,27 @@ import { useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
 import { CircleCheck, List, Monitor, PanelRight, RefreshCcw, RotateCcw } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { isPlainClick, useLeave } from "@/lib/back-navigation.ts";
 import { botLink, projectLink } from "@/lib/links.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { ownerLinkOptions, type ResourceOwner } from "@/lib/resource-owner.tsx";
 import { useSession } from "@/lib/session.ts";
+import { MemberAvatar } from "@/screens/member-avatar.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { BotCrumb, CrumbSeparator } from "@/shell/BotCrumb.tsx";
 import { SidebarToggle } from "@/shell/SidebarToggle.tsx";
 import { StageBack, type StageParent } from "@/shell/Stage.tsx";
-import { BACK_BUTTON, BackChevron, isPlainClick, useLeave } from "@/ui/back-button.tsx";
-import { Drawer } from "@/ui/drawer.tsx";
+import { BACK_BUTTON, BackChevron } from "@/ui/primitives/back-button.tsx";
+import { Drawer } from "@/ui/primitives/drawer.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
 	DropdownMenuTrigger,
-} from "@/ui/dropdown-menu.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { MemberAvatar } from "@/ui/member-avatar.tsx";
-import { MoreMenu } from "@/ui/more-menu.tsx";
-import { SpacedText } from "@/ui/spaced-text.tsx";
+} from "@/ui/primitives/dropdown-menu.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { MoreMenu } from "@/ui/primitives/more-menu.tsx";
+import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
 import { CHAT_HEADER_CONTAINER, ChatComputer } from "./ComputerButton.tsx";
 import { ComputerSheet } from "./ComputerSheet.tsx";
 import { ModelName } from "./ModelName.tsx";

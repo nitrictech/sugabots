@@ -20,8 +20,8 @@ import {
 } from "lucide-react";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { BotAvatar } from "@/shell/Bot.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { Tip } from "@/ui/tip.tsx";
+import { Tip } from "@/ui/patterns/tip.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
 
 /**
  * What a block of the document can be, in the order the menus list them:

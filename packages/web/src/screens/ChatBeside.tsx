@@ -8,11 +8,11 @@ import {
 } from "@sugabots/contracts";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "@tanstack/react-router";
+import { useLeave } from "@/lib/back-navigation.ts";
 import { chatFileUrl } from "@/lib/chat-files.ts";
 import { type ChatLocation, placeBot } from "@/lib/chats.ts";
 import { fileKey, useFiles } from "@/lib/files.ts";
 import { resourceProjectId, useLeadBot } from "@/lib/resource-owner.tsx";
-import { useLeave } from "@/ui/back-button.tsx";
 import { AutomationPanel } from "./AutomationPanel.tsx";
 import { AutomationsStage, type AutomationsView } from "./AutomationsStage.tsx";
 import type { ChatPlace } from "./ChatHeader.tsx";

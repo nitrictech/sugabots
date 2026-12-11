@@ -21,7 +21,7 @@ import {
 	linearHandler,
 	oncall,
 } from "@/shell/story-fixtures.test-support.ts";
-import { Dialog } from "@/ui/dialog.tsx";
+import { Dialog } from "@/ui/primitives/dialog.tsx";
 import {
 	AddProviderDialog,
 	DefaultModelSettings,

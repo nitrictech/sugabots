@@ -31,8 +31,8 @@ import {
 	DropdownMenuRadioGroup,
 	DropdownMenuRadioItem,
 	DropdownMenuTrigger,
-} from "@/ui/dropdown-menu.tsx";
-import { ResizeHandle } from "@/ui/resize-handle.tsx";
+} from "@/ui/primitives/dropdown-menu.tsx";
+import { ResizeHandle } from "@/ui/primitives/resize-handle.tsx";
 import { BotsWithoutModelNotice } from "./BotsWithoutModelNotice.tsx";
 import { ChatComposer } from "./ChatComposer.tsx";
 import { ChatMessages, typersAfter } from "./ChatMessages.tsx";

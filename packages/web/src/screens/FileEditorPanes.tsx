@@ -6,7 +6,7 @@ import { useChatEvents } from "@/lib/chat-events.ts";
 import { useComposerAttachments } from "@/lib/composer-attachments.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { STAGE_BODY_PADDING } from "@/shell/Stage.tsx";
-import { Button } from "@/ui/button.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
 import { useFileDraftSubmissions } from "./edit-submissions.ts";
 import { FileChatPanel, MIN_FILE_CHAT_WIDTH_PX, useFileChatTypers } from "./FileChatPanel.tsx";
 import type { FileChat, FileEditorAccess } from "./file-chat.ts";

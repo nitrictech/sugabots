@@ -2,8 +2,8 @@ import { BellRing } from "lucide-react";
 import { useState } from "react";
 import { readStored, writeStored } from "@/lib/browser-storage.ts";
 import { useBrowserNotifications } from "@/lib/notifications.ts";
-import { Button } from "@/ui/button.tsx";
-import { CloseButton } from "@/ui/close-button.tsx";
+import { CloseButton } from "@/ui/patterns/close-button.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
 
 const DISMISSED_KEY = "sugabots-notifications-prompt-dismissed";
 

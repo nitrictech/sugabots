@@ -20,7 +20,7 @@ import {
 } from "react";
 import { matchesMedia, REDUCED_MOTION } from "@/lib/media.ts";
 import { listNames } from "@/lib/name-list.ts";
-import { IconButton } from "@/ui/icon-button.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { chooseQuoteTone } from "./ChatMessages.tsx";
 import { type ChatLogPosition, type MessagePlace, useMessagePlaces } from "./chat-log-position.ts";
 

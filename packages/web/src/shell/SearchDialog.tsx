@@ -47,16 +47,16 @@ import { FILE_KINDS } from "@/screens/file-kinds.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { useNewBot } from "@/shell/NewBot.tsx";
 import { useNewProject } from "@/shell/NewProject.tsx";
-import { Alert } from "@/ui/alert.tsx";
-import { Button } from "@/ui/button.tsx";
-import { CloseButton } from "@/ui/close-button.tsx";
-import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/ui/dialog.tsx";
-import { IconButton, type IconButtonProps } from "@/ui/icon-button.tsx";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group.tsx";
-import { Kbd } from "@/ui/kbd.tsx";
-import { SectionLabel } from "@/ui/section-label.tsx";
-import { SidebarMenuButton } from "@/ui/sidebar.tsx";
-import { SpacedText } from "@/ui/spaced-text.tsx";
+import { CloseButton } from "@/ui/patterns/close-button.tsx";
+import { Alert } from "@/ui/primitives/alert.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
+import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/ui/primitives/dialog.tsx";
+import { IconButton, type IconButtonProps } from "@/ui/primitives/icon-button.tsx";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/primitives/input-group.tsx";
+import { Kbd } from "@/ui/primitives/kbd.tsx";
+import { SectionLabel } from "@/ui/primitives/section-label.tsx";
+import { SidebarMenuButton } from "@/ui/primitives/sidebar.tsx";
+import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
 
 /** Something the dialog shows: a result or recent chat to open, something to start, or asking. */
 interface Row {

@@ -3,7 +3,7 @@ import { ChevronDown } from "lucide-react";
 import { type CSSProperties, useId, useLayoutEffect, useRef, useState } from "react";
 import { formatCount } from "@/lib/name-list.ts";
 import { wordsFromKey } from "@/lib/tool-names.ts";
-import { Button } from "@/ui/button.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
 
 /** Text longer than this, or on more than one line, is a block of its own rather than inline. */
 const INLINE_TEXT_CHARACTERS = 120;

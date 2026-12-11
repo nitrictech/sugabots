@@ -4,7 +4,7 @@ import { useState } from "react";
 import { expect, fn, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { growthDesk } from "@/shell/story-fixtures.test-support.ts";
-import { Dialog } from "@/ui/dialog.tsx";
+import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { buildTriggerDraft, TriggerDialog, TriggersGroup } from "./AutomationTriggers.tsx";
 
 /*
