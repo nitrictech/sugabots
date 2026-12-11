@@ -11,6 +11,7 @@ import { userText } from "@sugabots/errors";
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { Effect } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { seedBot } from "../../authentication/seed.test-support.ts";
 import { query } from "../../database/database.ts";
 import { bot, membership, modelProvider } from "../../database/schema.ts";
 import {
@@ -1160,7 +1161,10 @@ describe.skipIf(!process.env.DATABASE_URL)("model providers, against Postgres", 
 			const bots = await botsOnPostgres();
 			await bots.createSystemBots({ workspaceId, createdById: memberId });
 			// Made while the workspace offered no model, as for somebody who joined then.
-			const assistant = await bots.ensurePersonalAssistant({ workspaceId, memberId });
+			const assistant = await seedBot(workspaceId, {
+				assistantOf: memberId,
+				visibility: "personal",
+			});
 			const ids = await offerable("first", "second");
 			const setup = await answering();
 

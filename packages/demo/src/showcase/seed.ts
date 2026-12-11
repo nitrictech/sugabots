@@ -39,7 +39,7 @@ import { ServerSettings } from "@sugabots/core/server-settings/server-settings";
 import { unimplemented } from "@sugabots/core/testing";
 import { processLayer } from "@sugabots/core/tiers";
 import { BotStore } from "@sugabots/core/workspaces/bots/bot-store";
-import { PersonalAssistants } from "@sugabots/core/workspaces/bots/personal-assistants";
+import { StarterBots } from "@sugabots/core/workspaces/bots/starter-bots";
 import { Membership } from "@sugabots/core/workspaces/membership/membership";
 import { defaultProjectOf } from "@sugabots/core/workspaces/projects/project-reads";
 import { ProjectStore } from "@sugabots/core/workspaces/projects/project-store";
@@ -1698,7 +1698,7 @@ seed.pipe(
 			BotStore.layer,
 			ModelProviderStore.layer,
 			// What a workspace is made with, and a member let in with: providers and Personal Assistants.
-			PersonalAssistants.layer,
+			StarterBots.layer,
 			SearchProviderStore.layer,
 			// The seed defines automations and never runs one, which is all these are for.
 			ProjectAutomations.layer.pipe(

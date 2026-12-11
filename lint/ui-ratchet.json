@@ -304,9 +304,6 @@
 		"import ProblemMark from @/shell/attention-dot.tsx": 1,
 		"import useRender from @base-ui/react/use-render": 1
 	},
-	"packages/web/src/shell/BotsDirectory.tsx": {
-		"IconButton": 1
-	},
 	"packages/web/src/shell/HelpMenu.tsx": {
 		"DialogTitle": 1
 	},

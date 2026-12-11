@@ -77,7 +77,7 @@
 		"./workspaces/bots/bot": "./src/workspaces/bots/bot.ts",
 		"./workspaces/bots/bot-store": "./src/workspaces/bots/bot-store.ts",
 		"./workspaces/bots/interview-prompt": "./src/workspaces/bots/interview-prompt.ts",
-		"./workspaces/bots/personal-assistants": "./src/workspaces/bots/personal-assistants.ts",
+		"./workspaces/bots/starter-bots": "./src/workspaces/bots/starter-bots.ts",
 		"./workspaces/membership/membership": "./src/workspaces/membership/membership.ts",
 		"./workspaces/projects/project-reads": "./src/workspaces/projects/project-reads.ts",
 		"./workspaces/projects/project-store": "./src/workspaces/projects/project-store.ts",

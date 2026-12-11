@@ -893,24 +893,13 @@ describe.skipIf(!process.env.DATABASE_URL)("following streams, which prove again
 			expect(await nextType(erin)).toBe("chat.changed");
 		});
 
-		it("tells the member when they make a Personal Assistant", async () => {
+		it("tells a member when a personal bot of theirs is deleted, though they no longer reach it, and nobody who never reached it", async () => {
 			const world = await staffed();
 			const ed = await signedIn.member(world.ed);
-			const roster = await following(ed, "events.followWorkspace", { workspace: world.workspace });
-			const made = await call(ed, "bots.createAssistant", { workspace: world.workspace });
-			const sentinel = streamEvent("chat.changed", { chatId: world.chat });
-			await commit(workspaceStream(world.workspace), Audience.forWorkspace(sentinel));
-
-			const heard = await roster.next();
-			expect(heard !== "ended" && heard.event).toEqual(
-				streamEvent("reach.changed", { about: { kind: "bot", botId: made.id } }),
-			);
-		});
-
-		it("tells a member when their Personal Assistant is deleted, though they no longer reach it, and nobody who never reached it", async () => {
-			const world = await staffed();
-			const ed = await signedIn.member(world.ed);
-			const made = await call(ed, "bots.createAssistant", { workspace: world.workspace });
+			const made = await seedBot(world.workspace, {
+				createdById: world.ed,
+				visibility: "personal",
+			});
 			const roster = await following(ed, "events.followWorkspace", { workspace: world.workspace });
 			const erin = await following(await signedIn.member(world.erin), "events.followWorkspace", {
 				workspace: world.workspace,
