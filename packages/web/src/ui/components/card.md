@@ -6,7 +6,7 @@
 | Use for | One settings section or a list card with [Table](./table.md) in `CardContent`. See [Patterns](../COMPONENTS.md#patterns). |
 | Don't use for | For a standalone list row, use [Item](./item.md). |
 | Docs | [shadcn](https://ui.shadcn.com/docs/components/base/card) |
-| Ours | Stock |
+| Ours | Changed: The footer spaces its actions with `gap-2`, which shadcn's examples add to each footer of buttons. |
 | Story | [Demo](http://localhost:6006/?path=/story/shadcn-card--demo) |
 
 - **Size** — Use the small size for a compact group. [Story](http://localhost:6006/?path=/story/shadcn-card--size)
