@@ -1,0 +1,19 @@
+name: Install Chromium
+description: >-
+  The headless Chromium the story tests run in, with the system libraries and
+  fonts it needs, at the build the exact Playwright version in a checkout's
+  packages/web pins. Story screenshots are compared pixel for pixel, so each
+  checkout draws its own in its own pinned build.
+
+inputs:
+  directory:
+    description: The checkout to install it for.
+    default: .
+
+runs:
+  using: composite
+  steps:
+    # The stories run headless, which needs only Chromium's headless shell.
+    - shell: bash
+      working-directory: ${{ inputs.directory }}
+      run: bun run --cwd packages/web playwright install --with-deps --only-shell chromium

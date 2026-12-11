@@ -16,3 +16,8 @@ data/
 debug-storybook.log
 # shadcn's docs examples and their stories, written by packages/web/scripts/shadcn-examples.ts.
 packages/web/src/ui/examples/
+# Vitest writes test attachments here, and a story screenshot comparison's files.
+.vitest/
+# Story screenshots drawn on this machine, to compare a change with. They're never committed: CI
+# draws the base's. See "Screenshots" in CONTRIBUTING.md.
+packages/web/screenshots/

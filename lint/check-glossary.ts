@@ -65,7 +65,12 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 	},
 	{ word: "main chat" },
 	{ word: "main thread" },
-	{ word: "artifact" },
+	{
+		word: "artifact",
+		// GitHub Actions' own: the actions that keep a workflow run's files, and the address the
+		// upload gives a file.
+		otherMeanings: /actions\/(?:upload|download)-artifact@|outputs\.artifact-url/g,
+	},
 	{
 		word: "sandbox",
 		// Others' names: the OpenSandbox provider, its server's setting, SDK and

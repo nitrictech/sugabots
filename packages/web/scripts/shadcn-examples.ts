@@ -15,13 +15,6 @@ const WEB = resolve(import.meta.dirname, "..");
 const GUIDE = join(WEB, "src/ui/components");
 const OUT = join(WEB, "src/ui/examples");
 const STAMP = join(OUT, ".shadcn-commit");
-/**
- * What the output was written from: shadcn's commit and this script, so a change to either, such
- * as a new story title, writes it again.
- */
-const WRITTEN_FROM = `${SHADCN_COMMIT} ${createHash("sha256")
-	.update(readFileSync(import.meta.filename))
-	.digest("hex")}`;
 
 /**
  * What an example imports that only exists on shadcn's own site, and what stands in for it here.
@@ -50,6 +43,15 @@ const TABLER_TO_LUCIDE: Record<string, string> = {
 	IconPlus: "PlusIcon",
 	IconRefresh: "RefreshCwIcon",
 	IconStar: "StarIcon",
+};
+
+/**
+ * Examples whose screenshots aren't compared, by example, and why: each can't look the same on
+ * every run. Written into the story as its `screenshot.skip` parameter.
+ */
+const SCREENSHOT_SKIPS: Record<string, string> = {
+	"scroll-area-horizontal-demo":
+		"Its scrollbar's length is measured before its images' alt text has its final width, and isn't measured again, so it changes from run to run.",
 };
 
 /** The Storybook title of a component's examples, such as "Primitives/Button/shadcn examples". */
@@ -108,6 +110,7 @@ type GuideComponent = { name: string; title: string; options: string[] };
 function guideComponents(): GuideComponent[] {
 	return readdirSync(GUIDE)
 		.filter((file) => file.endsWith(".md"))
+		.sort()
 		.map((file) => ({ name: file.slice(0, -3), markdown: readFileSync(join(GUIDE, file), "utf8") }))
 		.filter(
 			({ name, markdown }) =>
@@ -170,24 +173,35 @@ async function writeComponentStories({ name, title, options }: GuideComponent): 
 		// shadcn's examples are kept word for word, so their accessibility gaps are to-dos, not failures.
 		`const meta = preview.meta({ title: ${JSON.stringify(storyTitle(title))}, parameters: { a11y: { test: "todo" } } });`,
 		"",
-		...stories.map(
-			(story) =>
-				`export const ${story.exportName} = meta.story({ name: ${JSON.stringify(story.option)}, render: () => <${story.exportName}Example /> });`,
-		),
+		...stories.map((story) => {
+			const skip = SCREENSHOT_SKIPS[story.file];
+			const parameters = skip
+				? `, parameters: { screenshot: { skip: ${JSON.stringify(skip)} } }`
+				: "";
+			return `export const ${story.exportName} = meta.story({ name: ${JSON.stringify(story.option)}${parameters}, render: () => <${story.exportName}Example /> });`;
+		}),
 	];
 	writeFileSync(join(OUT, `${name}.stories.tsx`), `${lines.join("\n")}\n`);
 	return skipped;
 }
 
+// A branch switch can change the installed components or their documented options
+// without changing the generator or the upstream examples.
+const components = guideComponents();
+const writtenFrom = createHash("sha256")
+	.update(SHADCN_COMMIT)
+	.update(readFileSync(import.meta.filename))
+	.update(JSON.stringify(components))
+	.digest("hex");
 if (
 	existsSync(STAMP) &&
-	readFileSync(STAMP, "utf8").trim() === WRITTEN_FROM &&
+	readFileSync(STAMP, "utf8").trim() === writtenFrom &&
 	!process.argv.includes("--force")
 ) {
 	process.exit(0);
 }
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
-const skipped = (await Promise.all(guideComponents().map(writeComponentStories))).flat();
+const skipped = (await Promise.all(components.map(writeComponentStories))).flat();
 for (const line of skipped) console.warn(`shadcn example left out: ${line}`);
-writeFileSync(STAMP, `${WRITTEN_FROM}\n`);
+writeFileSync(STAMP, `${writtenFrom}\n`);
