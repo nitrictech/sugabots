@@ -63,12 +63,12 @@ export const make = Effect.gen(function* () {
 					const workspaceId = reach.workspace.value;
 					const workspaceSlug = yield* workspaceSlugOf(workspaceId);
 					const listedProjects = yield* projectsListedTo(workspaceId, canRead.actor.memberId);
-					// The member's own Personal Assistant is among the bots they reach, but is
+					// The member's own Personal Assistant is among the bots they see, but is
 					// no bot to suggest to them: it is only named for its failing automations.
 					// Nor is a bot they see but can't talk to, as an admin sees others'
 					// personal bots.
-					const reachedBots = yield* bots.list(canRead, reach);
-					const workspaceBots = reachedBots.filter((bot) => !bot.assistant && bot.permissions.talk);
+					const listedBots = yield* bots.list(canRead, reach);
+					const workspaceBots = listedBots.filter((bot) => !bot.assistant && bot.permissions.talk);
 					const failing = yield* query((db) => failingAutomationsByProject(db, workspaceId, reach));
 					const unreadMentions = yield* view.unreadMentions(canRead, reach, LISTED_ITEMS);
 					const approvals = yield* view.approvals(canRead, reach);
@@ -116,7 +116,7 @@ export const make = Effect.gen(function* () {
 							// A bot's own automations are in its default project, and named by the bot.
 							failingAutomations: failing.flatMap(
 								({ projectId, defaultOfBotId, count }): FailingAutomations[] => {
-									const bot = reachedBots.find((one) => one.id === defaultOfBotId);
+									const bot = listedBots.find((one) => one.id === defaultOfBotId);
 									if (bot) {
 										return [
 											{

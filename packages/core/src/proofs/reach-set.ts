@@ -25,7 +25,8 @@ export interface ChatColumns {
  * The projects, chats and bots P reaches in the workspace W, within its
  * bounds, as SQL that list services filter by: what reaching each one alone
  * would allow, so a list across projects, such as search, shows a bot's
- * asker nothing outside the turn's bounds.
+ * asker nothing outside the turn's bounds. Also the bots P sees listed or
+ * hears about without reaching them.
  */
 export interface ReachSet<P, W> extends Proof<"ReachSet", [P, W]> {
 	readonly principal: Named<P, Principal>;
@@ -38,8 +39,8 @@ export interface ReachSet<P, W> extends Proof<"ReachSet", [P, W]> {
 	readonly reachesBot: (botId: SQLWrapper) => SQL<boolean>;
 	/**
 	 * SQL for "P sees this bot of W listed": reaches it, or, when an
-	 * administrator's role gives P its permissions, it is a personal bot,
-	 * which admins see exists without reaching it.
+	 * administrator's role gives P its permissions, it is a personal bot whose
+	 * removal hasn't started, which admins see exists without reaching it.
 	 */
 	readonly seesBot: (botId: SQLWrapper) => SQL<boolean>;
 	/**

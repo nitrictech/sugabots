@@ -196,7 +196,7 @@ export const make = Effect.gen(function* () {
 		);
 
 	return Service.of({
-		list: (canRead, reach) => operation("list", visibleMemberFacingBots(reach, canRead.actor)),
+		list: (canRead, reach) => operation("list", visibleMemberFacingBots(canRead, reach)),
 
 		create: (canCreate, bot) =>
 			operation(

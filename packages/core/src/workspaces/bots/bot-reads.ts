@@ -12,16 +12,21 @@ import type { Actor } from "../../authorization/permissions.ts";
 import { query } from "../../database/database.ts";
 import { bot, botMember, member, membership, projectBot } from "../../database/schema.ts";
 import type { ReachSet } from "../../proofs/reach-set.ts";
+import type { CanReadWorkspace } from "../../proofs/workspace-permissions.ts";
 import { creatorOf, defaultProjectIdOf, memberFacingBotRow, pinnedBy, toBot } from "./bot.ts";
 import { SYSTEM_BOTS } from "./system-bots.ts";
 
 /**
- * The bots of the workspace `reach` is about that it sees (see
- * `ReachSet.seesBot`), by name, each as `actor` is shown it, with whether
- * they pinned it. System bots are not here.
+ * The bots `reach`'s principal sees listed in its workspace
+ * (`ReachSet.seesBot`), by name, each as the member `canRead` names is shown
+ * it, with whether they pinned it. System bots are not here.
  */
-export const visibleMemberFacingBots = <P, W>(reach: ReachSet<P, W>, actor: Actor) =>
-	query((db) =>
+export const visibleMemberFacingBots = <P, W>(
+	canRead: CanReadWorkspace<P, W>,
+	reach: ReachSet<P, W>,
+) => {
+	const { actor } = canRead;
+	return query((db) =>
 		db
 			.select(shownColumns(actor))
 			.from(bot)
@@ -34,6 +39,7 @@ export const visibleMemberFacingBots = <P, W>(reach: ReachSet<P, W>, actor: Acto
 			)
 			.orderBy(asc(bot.name)),
 	).pipe(Effect.map((rows): Bot[] => rows.flatMap((row) => shownTo(row, actor) ?? [])));
+};
 
 /** The bots in the project `projectId` as `actor` is shown them, by name. Whether `actor` reaches the project is the caller's to decide. */
 export const projectBots = (projectId: string, actor: Actor) =>
