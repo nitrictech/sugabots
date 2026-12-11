@@ -19,6 +19,7 @@ import type { OperationContract } from "./operation.ts";
 import { projectsContracts } from "./projects.ts";
 import { providersContracts } from "./providers.ts";
 import { scheduledWorkContracts } from "./scheduled-work.ts";
+import { skillsContracts } from "./skills.ts";
 import { webContracts } from "./web.ts";
 import { workspaceContracts } from "./workspace.ts";
 
@@ -32,6 +33,7 @@ export const operationContracts = checkExposure({
 	...chatsContracts,
 	...chatReadsContracts,
 	...filesContracts,
+	...skillsContracts,
 	...automationsContracts,
 	...computersContracts,
 	...connectorsContracts,

@@ -466,6 +466,14 @@ interface UncheckedWords {
  */
 const UNCHECKED_WORDS: readonly UncheckedWords[] = [
 	{
+		words: ["playbook", "recipe", "prompt template", "macro"],
+		why: "Operational playbooks, recipes, model prompt templates and programming macros can all be discussed independently of skills.",
+	},
+	{
+		words: ["knowledge base", "skill store", "catalog"],
+		why: "A knowledge base can be an external resource, a skill store can be a persistence implementation, and tool search has a catalog.",
+	},
+	{
 		why: "its meaning changed rather than ended, or it is plain English as often as the retired sense",
 		words: ["task", "schedule", "document", "routine", "summary", "archive"],
 	},

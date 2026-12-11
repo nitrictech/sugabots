@@ -42,7 +42,7 @@ import {
 import type { InputOf } from "@sugabots/contracts/operations";
 import { DECK_STYLES } from "@sugabots/contracts/operations/files";
 import { and, desc, eq, inArray, type SQL } from "drizzle-orm";
-import { Context, Effect, Layer, Stream } from "effect";
+import { Context, Effect, Layer } from "effect";
 import { BlobStore } from "../blob-store/blob-store.ts";
 import { BlobDeletions } from "../blob-store/deletions.ts";
 import {
@@ -90,6 +90,12 @@ import type { ReachesPage } from "../proofs/reaches-page.ts";
 import type { ReachesProject } from "../proofs/reaches-project.ts";
 import { reachNarrowed } from "../streams/reach-changes.ts";
 import { processLayer, Tier } from "../tiers.ts";
+import {
+	nextVersion,
+	type StoreContent,
+	versionKey,
+	withStagedVersion,
+} from "../versioned-content/versions.ts";
 import { FileImages } from "./images.ts";
 import {
 	addsMalformedSlideImage,
@@ -97,7 +103,7 @@ import {
 	slideImageReplacementParts,
 } from "./live-documents/html-reader.ts";
 import { LiveDocuments } from "./live-documents/live-documents.ts";
-import { contentRevision, versionContent, versionKey } from "./versions.ts";
+import { contentRevision, versionContent } from "./versions.ts";
 
 /**
  * Written files belong to a project. Its Files list also includes files
@@ -279,14 +285,20 @@ export const make = Effect.gen(function* () {
 			if (replay) return replay;
 			const id = canChange.reach.file.value;
 			const versionId = yield* ids.next;
-			const key = versionKey(id, versionId);
-			const staged = yield* BlobDeletions.stage(key);
-			const write = Effect.fnUntraced(function* (store: StoreContent) {
+			const key = versionKey("files", id, versionId);
+			const write = Effect.fnUntraced(function* (
+				staged: BlobDeletions.Staged,
+				store: StoreContent,
+			) {
 				const found = yield* requireWrittenFile(id, canChange.reach.project.id, true);
 				const row = found.file;
 				const wrongKind = change.wrongKind?.(row.kind);
 				if (wrongKind) return yield* Effect.fail(wrongKind);
-				const number = yield* nextVersion(found, change.baseVersion);
+				const number = yield* nextVersion(
+					row.currentVersion,
+					change.baseVersion,
+					(currentVersion) => new FileStale({ currentVersion }),
+				);
 				const prepare = (
 					text: string,
 				): Effect.Effect<LiveDocuments.PreparedRewrite<E>, E | FileStale> =>
@@ -355,8 +367,8 @@ export const make = Effect.gen(function* () {
 					...(pictureNote ? { note: pictureNote } : {}),
 				};
 			});
-			return yield* storeAndRecord(blobs, key, (store) =>
-				commitWrittenFile(fileWriteFence(writer), writer.toolCallId, write(store)),
+			return yield* withStagedVersion(blobs, key, (staged, store) =>
+				commitWrittenFile(fileWriteFence(writer), writer.toolCallId, write(staged, store)),
 			);
 		});
 
@@ -612,11 +624,6 @@ const recordFileWrite = <E>(
 		? commitWrittenFile(fileWriteFence(writer), writer.toolCallId, write)
 		: transaction(Effect.map(write, (receipt) => ({ receipt, usedContent: true })));
 
-const nextVersion = ({ file }: FoundFile, baseVersion: number) =>
-	file.currentVersion === baseVersion
-		? Effect.succeed(baseVersion + 1)
-		: Effect.fail(new FileStale({ currentVersion: file.currentVersion }));
-
 /** seedWrittenFile creates a file in the chat's project for a scripted showcase or test fixture. */
 export const seedWrittenFile = (by: { botId: string; chatId: string }, input: NewWrittenFile) =>
 	Effect.gen(function* () {
@@ -707,47 +714,14 @@ const withContent = <E, R>(
 			return yield* new FileContentTooLarge({ maxCharacters: MAX_FILE_CONTENT_CHARACTERS });
 		}
 		const versionId = yield* ids.next;
-		const key = versionKey(fileId, versionId);
+		const key = versionKey("files", fileId, versionId);
 		const contentType = CONTENT_TYPES[kind];
-		const staged = yield* BlobDeletions.stage(key);
-		return yield* storeAndRecord(blobs, key, (store) =>
+		return yield* withStagedVersion(blobs, key, (staged, store) =>
 			Effect.flatMap(store(contentType, content), ({ size }) =>
 				record({ versionId, contentType, size, staged }),
 			),
 		);
 	});
-
-/** Stores a version's content under the key `storeAndRecord` was given. */
-type StoreContent = (contentType: string, content: string) => Effect.Effect<{ size: number }>;
-
-/**
- * Runs `write`, which stores a version's content with the `store` it is
- * given and records the version, and deletes the content unless `write`
- * succeeds having used it. Only `store` can be interrupted: once the content
- * is stored, `write` runs to its end, so an interrupt that arrives while its
- * transaction commits can't delete content the committed version holds.
- */
-const storeAndRecord = <A, E, R>(
-	blobs: BlobStore.Interface,
-	key: BlobStore.Key,
-	write: (store: StoreContent) => Effect.Effect<{ receipt: A; usedContent: boolean }, E, R>,
-): Effect.Effect<A, E, R> => {
-	const discard = blobs.delete(key).pipe(Effect.ignore);
-	return Effect.uninterruptibleMask((restore) =>
-		Effect.gen(function* () {
-			const { receipt, usedContent } = yield* write((contentType, content) =>
-				restore(
-					blobs.put(key, {
-						stream: Stream.succeed(new TextEncoder().encode(content)),
-						contentType,
-					}),
-				).pipe(Effect.orDie),
-			);
-			if (!usedContent) yield* discard;
-			return receipt;
-		}).pipe(Effect.onError(() => discard)),
-	);
-};
 
 /** A version's content as kept in the blob store. */
 interface StoredContent {

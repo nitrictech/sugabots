@@ -14,6 +14,13 @@ import { bot, botMember, member, membership, projectBot } from "../../database/s
 import { creatorOf, defaultProjectIdOf, memberFacingBotRow, pinnedBy, toBot } from "./bot.ts";
 import { SYSTEM_BOTS } from "./system-bots.ts";
 
+export const visibleMemberFacingBotFilter = (workspaceId: string, actor: Actor) =>
+	and(
+		eq(bot.workspaceId, workspaceId),
+		isNull(bot.systemBotKey),
+		managesEveryBot(actor) ? undefined : reachesBotFor(bot.id, actor.memberId),
+	);
+
 /**
  * The bots in a workspace that `actor` sees, by name: those they reach, and,
  * for an administrator, every personal bot too, Personal Assistants included,
@@ -24,13 +31,7 @@ export const visibleMemberFacingBots = (workspaceId: string, actor: Actor) =>
 		db
 			.select(shownColumns(actor))
 			.from(bot)
-			.where(
-				and(
-					eq(bot.workspaceId, workspaceId),
-					isNull(bot.systemBotKey),
-					managesEveryBot(actor) ? undefined : reachesBotFor(bot.id, actor.memberId),
-				),
-			)
+			.where(visibleMemberFacingBotFilter(workspaceId, actor))
 			.orderBy(asc(bot.name)),
 	).pipe(Effect.map((rows): Bot[] => rows.flatMap((row) => shownTo(row, actor) ?? [])));
 

@@ -16,6 +16,7 @@ const Resource = Schema.Literals([
 	"chat",
 	"message",
 	"file",
+	"skill",
 	"automation",
 	"automation trigger",
 	"bot",

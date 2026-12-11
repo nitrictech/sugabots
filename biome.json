@@ -83,6 +83,8 @@
 				"packages/core/src/operations/**/*.ts",
 				"packages/core/src/files/files.ts",
 				"packages/core/src/files/versions.ts",
+				"packages/core/src/skills/**/*.ts",
+				"packages/core/src/versioned-content/*.ts",
 				"packages/core/src/files/images.ts",
 				"packages/core/src/files/exports/downloads.ts",
 				"packages/core/src/authentication/**/*.ts",

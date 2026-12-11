@@ -283,6 +283,23 @@
 				"ResourceHidden": 404
 			}
 		},
+		"bots.addSkill": {
+			"route": "PUT /bots/:botId/skills/:skillId",
+			"answers": [
+				204
+			],
+			"params": {
+				"botId": "uuid",
+				"skillId": "uuid"
+			},
+			"query": {},
+			"body": {},
+			"errors": {
+				"ActionForbidden": 403,
+				"ResourceHidden": 404,
+				"SkillBotNameTaken": 409
+			}
+		},
 		"bots.create": {
 			"route": "POST /workspaces/:workspace/bots",
 			"answers": [
@@ -359,6 +376,21 @@
 				"ResourceHidden": 404
 			}
 		},
+		"bots.listSkills": {
+			"route": "GET /bots/:botId/skills",
+			"answers": [
+				200
+			],
+			"params": {
+				"botId": "uuid"
+			},
+			"query": {},
+			"body": {},
+			"errors": {
+				"ActionForbidden": 403,
+				"ResourceHidden": 404
+			}
+		},
 		"bots.pin": {
 			"route": "PUT /bots/:botId/pin",
 			"answers": [
@@ -414,6 +446,22 @@
 				"AdministratorInEveryPrivateBot": 400,
 				"CreatorInOwnPrivateBot": 400,
 				"NotBotMember": 404,
+				"ResourceHidden": 404
+			}
+		},
+		"bots.removeSkill": {
+			"route": "DELETE /bots/:botId/skills/:skillId",
+			"answers": [
+				204
+			],
+			"params": {
+				"botId": "uuid",
+				"skillId": "uuid"
+			},
+			"query": {},
+			"body": {},
+			"errors": {
+				"ActionForbidden": 403,
 				"ResourceHidden": 404
 			}
 		},
@@ -2435,6 +2483,113 @@
 			"errors": {
 				"ActionForbidden": 403,
 				"ResourceHidden": 404
+			}
+		},
+		"skills.create": {
+			"route": "POST /workspaces/:workspace/skills",
+			"answers": [
+				201
+			],
+			"params": {
+				"workspace": "string"
+			},
+			"query": {},
+			"body": {
+				"name": "string",
+				"description": "string",
+				"instructions": "string",
+				"files": "optional Array<{ path: string; content: string }> | null",
+				"visibility": "\"public\" | \"private\""
+			},
+			"errors": {
+				"ActionForbidden": 403,
+				"InvalidSkillFolder": 400,
+				"ResourceHidden": 404,
+				"SkillNameTaken": 409
+			}
+		},
+		"skills.delete": {
+			"route": "DELETE /workspaces/:workspace/skills",
+			"answers": [
+				204
+			],
+			"params": {
+				"workspace": "string"
+			},
+			"query": {
+				"skillIds": "Array<uuid>"
+			},
+			"body": {},
+			"errors": {
+				"ActionForbidden": 403,
+				"ResourceHidden": 404
+			}
+		},
+		"skills.get": {
+			"route": "GET /skills/:skillId",
+			"answers": [
+				200
+			],
+			"params": {
+				"skillId": "uuid"
+			},
+			"query": {
+				"version": "optional string"
+			},
+			"body": {},
+			"errors": {
+				"ResourceHidden": 404
+			}
+		},
+		"skills.history": {
+			"route": "GET /skills/:skillId/versions",
+			"answers": [
+				200
+			],
+			"params": {
+				"skillId": "uuid"
+			},
+			"query": {},
+			"body": {},
+			"errors": {
+				"ResourceHidden": 404
+			}
+		},
+		"skills.list": {
+			"route": "GET /workspaces/:workspace/skills",
+			"answers": [
+				200
+			],
+			"params": {
+				"workspace": "string"
+			},
+			"query": {},
+			"body": {},
+			"errors": {
+				"ActionForbidden": 403,
+				"ResourceHidden": 404
+			}
+		},
+		"skills.update": {
+			"route": "PATCH /skills/:skillId",
+			"answers": [
+				200
+			],
+			"params": {
+				"skillId": "uuid"
+			},
+			"query": {},
+			"body": {
+				"baseVersion": "integer",
+				"changes": "{ name?: string | null; description?: string | null; instructions?: string | null; files?: Array<{ path: string; content: string }> | null; visibility?: \"public\" | \"private\" | null }"
+			},
+			"errors": {
+				"ActionForbidden": 403,
+				"InvalidSkillFolder": 400,
+				"ResourceHidden": 404,
+				"SkillBotNameTaken": 409,
+				"SkillNameTaken": 409,
+				"SkillStale": 409
 			}
 		},
 		"system.workspaceAccess": {

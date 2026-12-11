@@ -1,0 +1,859 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "dc19b8c7-ed85-4b3c-a7e2-e7f41d21a97f",
+  "prevIds": [
+    "0128e615-e42f-4431-be90-a71bad1d40d0"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "bot_skill"
+      ],
+      "writes": [
+        "s|tbl|public.bot_skill",
+        "n|tbl|public.bot_skill",
+        "e|tbl|public.bot_skill",
+        "n|rel|public.bot_skill",
+        "n|type|public.bot_skill",
+        "n|rel|public.bot_skill_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "skill"
+      ],
+      "writes": [
+        "s|tbl|public.skill",
+        "n|tbl|public.skill",
+        "e|tbl|public.skill",
+        "n|rel|public.skill",
+        "n|type|public.skill",
+        "n|rel|public.skill_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "skill_version"
+      ],
+      "writes": [
+        "s|tbl|public.skill_version",
+        "n|tbl|public.skill_version",
+        "e|tbl|public.skill_version",
+        "n|rel|public.skill_version",
+        "n|type|public.skill_version",
+        "n|rel|public.skill_version_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "bot_skill",
+        "bot_skill_skill_idx"
+      ],
+      "writes": [
+        "s|idx|public.bot_skill_skill_idx",
+        "n|idx|public.bot_skill_skill_idx",
+        "e|idx|public.bot_skill_skill_idx",
+        "n|rel|public.bot_skill_skill_idx"
+      ],
+      "reads": [
+        "n|tbl|public.bot_skill",
+        "n|sch|public",
+        "n|col|public.bot_skill.skill_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "skill",
+        "skill_public_name_idx"
+      ],
+      "writes": [
+        "s|idx|public.skill_public_name_idx",
+        "n|idx|public.skill_public_name_idx",
+        "e|idx|public.skill_public_name_idx",
+        "n|rel|public.skill_public_name_idx"
+      ],
+      "reads": [
+        "n|tbl|public.skill",
+        "n|sch|public",
+        "n|col|public.skill.workspace_id",
+        "n|col|public.skill.name"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "skill",
+        "skill_creator_name_idx"
+      ],
+      "writes": [
+        "s|idx|public.skill_creator_name_idx",
+        "n|idx|public.skill_creator_name_idx",
+        "e|idx|public.skill_creator_name_idx",
+        "n|rel|public.skill_creator_name_idx"
+      ],
+      "reads": [
+        "n|tbl|public.skill",
+        "n|sch|public",
+        "n|col|public.skill.workspace_id",
+        "n|col|public.skill.created_by_id",
+        "n|col|public.skill.name"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "skill_version",
+        "skill_version_number_idx"
+      ],
+      "writes": [
+        "s|idx|public.skill_version_number_idx",
+        "n|idx|public.skill_version_number_idx",
+        "e|idx|public.skill_version_number_idx",
+        "n|rel|public.skill_version_number_idx"
+      ],
+      "reads": [
+        "n|tbl|public.skill_version",
+        "n|sch|public",
+        "n|col|public.skill_version.skill_id",
+        "n|col|public.skill_version.number"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "bot_skill"
+      ],
+      "writes": [
+        "s|fk|public.bot_skill.bot_skill_bot_id_bot_id_fkey",
+        "n|fk|public.bot_skill.bot_skill_bot_id_bot_id_fkey",
+        "e|fk|public.bot_skill.bot_skill_bot_id_bot_id_fkey",
+        "n|con|public.bot_skill.bot_skill_bot_id_bot_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.bot_skill",
+        "n|sch|public",
+        "n|tbl|public.bot",
+        "n|sch|public",
+        "n|col|public.bot_skill.bot_id",
+        "n|col|public.bot.id",
+        "e|uniqueness|public.bot.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "bot_skill"
+      ],
+      "writes": [
+        "s|fk|public.bot_skill.bot_skill_skill_id_skill_id_fkey",
+        "n|fk|public.bot_skill.bot_skill_skill_id_skill_id_fkey",
+        "e|fk|public.bot_skill.bot_skill_skill_id_skill_id_fkey",
+        "n|con|public.bot_skill.bot_skill_skill_id_skill_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.bot_skill",
+        "n|sch|public",
+        "n|tbl|public.skill",
+        "n|sch|public",
+        "n|col|public.bot_skill.skill_id",
+        "n|col|public.skill.id",
+        "e|uniqueness|public.skill.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "skill"
+      ],
+      "writes": [
+        "s|fk|public.skill.skill_workspace_id_workspace_id_fkey",
+        "n|fk|public.skill.skill_workspace_id_workspace_id_fkey",
+        "e|fk|public.skill.skill_workspace_id_workspace_id_fkey",
+        "n|con|public.skill.skill_workspace_id_workspace_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.skill",
+        "n|sch|public",
+        "n|tbl|public.workspace",
+        "n|sch|public",
+        "n|col|public.skill.workspace_id",
+        "n|col|public.workspace.id",
+        "e|uniqueness|public.workspace.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "skill"
+      ],
+      "writes": [
+        "s|fk|public.skill.skill_created_by_id_member_id_fkey",
+        "n|fk|public.skill.skill_created_by_id_member_id_fkey",
+        "e|fk|public.skill.skill_created_by_id_member_id_fkey",
+        "n|con|public.skill.skill_created_by_id_member_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.skill",
+        "n|sch|public",
+        "n|tbl|public.member",
+        "n|sch|public",
+        "n|col|public.skill.created_by_id",
+        "n|col|public.member.id",
+        "e|uniqueness|public.member.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "skill_version"
+      ],
+      "writes": [
+        "s|fk|public.skill_version.skill_version_skill_id_skill_id_fkey",
+        "n|fk|public.skill_version.skill_version_skill_id_skill_id_fkey",
+        "e|fk|public.skill_version.skill_version_skill_id_skill_id_fkey",
+        "n|con|public.skill_version.skill_version_skill_id_skill_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.skill_version",
+        "n|sch|public",
+        "n|tbl|public.skill",
+        "n|sch|public",
+        "n|col|public.skill_version.skill_id",
+        "n|col|public.skill.id",
+        "e|uniqueness|public.skill.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "skill_version"
+      ],
+      "writes": [
+        "s|fk|public.skill_version.skill_version_author_id_member_id_fkey",
+        "n|fk|public.skill_version.skill_version_author_id_member_id_fkey",
+        "e|fk|public.skill_version.skill_version_author_id_member_id_fkey",
+        "n|con|public.skill_version.skill_version_author_id_member_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.skill_version",
+        "n|sch|public",
+        "n|tbl|public.member",
+        "n|sch|public",
+        "n|col|public.skill_version.author_id",
+        "n|col|public.member.id",
+        "e|uniqueness|public.member.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "bot_skill",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "skill",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "skill_version",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bot_skill",
+        "name": "bot_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bot_skill",
+        "name": "skill_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "uuidv7()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill",
+        "name": "workspace_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill",
+        "name": "created_by_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill",
+        "name": "name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill",
+        "name": "visibility",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill",
+        "name": "current_version",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_version",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "uuidv7()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_version",
+        "name": "skill_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_version",
+        "name": "number",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_version",
+        "name": "name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_version",
+        "name": "description",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_version",
+        "name": "author_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_version",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bot_skill",
+        "name": "bot_skill_skill_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "skill_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill",
+        "name": "skill_public_name_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "workspace_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "name",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "\"visibility\" = 'public'",
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill",
+        "name": "skill_creator_name_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "workspace_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "created_by_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "name",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_version",
+        "name": "skill_version_number_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "skill_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "number",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bot_skill",
+        "name": "bot_skill_bot_id_bot_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "bot_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "bot",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bot_skill",
+        "name": "bot_skill_skill_id_skill_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "skill_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "skill",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill",
+        "name": "skill_workspace_id_workspace_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "workspace_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "workspace",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill",
+        "name": "skill_created_by_id_member_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "created_by_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "member",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_version",
+        "name": "skill_version_skill_id_skill_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "skill_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "skill",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_version",
+        "name": "skill_version_author_id_member_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "author_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "member",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bot_skill",
+        "name": "bot_skill_pkey",
+        "columns": [
+          "bot_id",
+          "skill_id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill",
+        "name": "skill_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_version",
+        "name": "skill_version_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

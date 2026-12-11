@@ -60,6 +60,7 @@ import {
 import { projectsOperations } from "./projects/index.ts";
 import { providersOperations } from "./providers/index.ts";
 import { scheduledWorkOperations } from "./scheduled-work.ts";
+import { skillsOperations } from "./skills/index.ts";
 import { webOperations } from "./web/index.ts";
 import { workspaceOperations } from "./workspace/index.ts";
 
@@ -112,6 +113,7 @@ const operationsExceptDecide = {
 	...chatsOperations,
 	...chatReadsOperations,
 	...filesOperations,
+	...skillsOperations,
 	...automationsOperations,
 	...computersOperations,
 	...connectorsOperations,

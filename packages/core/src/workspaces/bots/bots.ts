@@ -51,6 +51,7 @@ import type {
 } from "../../proofs/workspace-permissions.ts";
 import { holdingModel } from "../../providers/model-providers/held-models.ts";
 import { ModelProviderStore } from "../../providers/model-providers/model-provider-store.ts";
+import { detachPrivateSkillsFromPublicBot } from "../../skills/skill-writes.ts";
 import { reachChanged, reachNarrowed } from "../../streams/reach-changes.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { refuseWhileLeading } from "../projects/project-leads.ts";
@@ -247,6 +248,9 @@ export const make = Effect.gen(function* () {
 									? yield* leavePublicProjects(workspace, facts.id, actor.memberId)
 									: [];
 							const row = yield* store.update(workspace, facts.id, changes);
+							if (changes.visibility === "public" && facts.visibility === "private") {
+								yield* detachPrivateSkillsFromPublicBot(row.id);
+							}
 							// Who reaches a bot, and whether its desktop may stay open, follow its
 							// visibility and computer use, so streams and desktop viewers prove again.
 							if (changesReach) {

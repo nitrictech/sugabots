@@ -6,6 +6,7 @@ export * from "../computers/sql.ts";
 export * from "../files/sql.ts";
 export * from "../notifications/sql.ts";
 export * from "../providers/sql.ts";
+export * from "../skills/sql.ts";
 export * from "../workflows/sql.ts";
 export * from "../workspaces/sql.ts";
 export * from "./events/sql.ts";

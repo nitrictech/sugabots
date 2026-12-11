@@ -39,6 +39,7 @@ import {
 	memberManaging,
 	memberStartingRuns,
 } from "./project-permissions.ts";
+import { mayEditSkill } from "./skill-permissions.ts";
 import { createsBots, createsProjects, managesWorkspace } from "./workspace-permissions.ts";
 
 /** What `actor` may do in the workspace, by the roles its provers check. */
@@ -149,4 +150,12 @@ function asMember(place: MemberPlace, project: ProjectFacts) {
 		decides: (rule: (as: ReachedAs, project: ProjectFacts) => MemberPlace | undefined) =>
 			reaches && rule(as, project) !== undefined,
 	};
+}
+
+export function skillPermissionsShown(
+	actor: Actor | undefined,
+	skill: Parameters<typeof mayEditSkill>[1],
+) {
+	const edit = mayEditSkill(actor, skill);
+	return { edit, delete: edit };
 }

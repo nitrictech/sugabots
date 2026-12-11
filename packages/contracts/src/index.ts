@@ -25,6 +25,7 @@ export * from "./notifications.ts";
 export * from "./projects.ts";
 export * from "./referrals.ts";
 export * from "./search-providers.ts";
+export * from "./skills.ts";
 export * from "./system-bots.ts";
 export * from "./time-zones.ts";
 export * from "./timestamps.ts";
