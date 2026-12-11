@@ -12,6 +12,7 @@ import { holdingModel, withHeldModelsLocked } from "../../providers/model-provid
 import { ModelProviderStore } from "../../providers/model-providers/model-provider-store.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { BotStore } from "../bots/bot-store.ts";
+import { StarterBots } from "../bots/starter-bots.ts";
 
 /**
  * A member finishing setting up a workspace. It is transactional and locks
@@ -29,7 +30,9 @@ export interface Interface {
 	 * it is the one model the member setting the workspace up has chosen, and
 	 * the system bots have to run on something.
 	 *
-	 * The first time, it records when the workspace's setup was completed.
+	 * The first time, it records when the workspace's setup was completed, and
+	 * gives the member finishing it their starter bot, on that model: until
+	 * then the workspace has no model to run one on.
 	 */
 	readonly complete: <P, W, B>(
 		canManage: CanManageWorkspace<P, W>,
@@ -48,6 +51,7 @@ export const make = Effect.gen(function* () {
 	const operation = yield* serviceOperations<Interface>("WorkspaceSetup");
 	const modelProviders = yield* ModelProviderStore.Service;
 	const bots = yield* BotStore.Service;
+	const starterBots = yield* StarterBots.Service;
 
 	return Service.of({
 		complete: (canManage, chosenBot, target) =>
@@ -82,7 +86,15 @@ export const make = Effect.gen(function* () {
 								bots.setAllSystemBotModels(resolved, model),
 							]),
 						).pipe(Effect.catchTag("ModelNotEnabled", () => Effect.fail(new NoModelChosen())));
-						yield* recordSetUp(resolved);
+						if (!(yield* recordSetUp(resolved))) return;
+						yield* starterBots
+							.give({ workspaceId: resolved, memberId: canManage.actor.memberId, model })
+							.pipe(
+								// Switched off since it was chosen: none, as for a member joining while none is offered.
+								Effect.catchTag("ModelNotEnabled", () => Effect.void),
+								// The member finishing setup manages the workspace, so is in it.
+								Effect.orDie,
+							);
 					}),
 				),
 			),
@@ -91,15 +103,18 @@ export const make = Effect.gen(function* () {
 
 export const layerNoDeps = processLayer(Layer.effect(Service, make));
 
-export const layer = layerNoDeps.pipe(Layer.provide([ModelProviderStore.layer, BotStore.layer]));
+export const layer = layerNoDeps.pipe(
+	Layer.provide([ModelProviderStore.layer, BotStore.layer, StarterBots.layer]),
+);
 
-/** Records that `workspaceId`'s setup is complete, unless it already was. */
+/** Records that `workspaceId`'s setup is complete, unless it already was; whether this recorded it. */
 export const recordSetUp = (workspaceId: string) =>
 	Effect.flatMap(DateTime.nowAsDate, (now) =>
 		query((db) =>
 			db
 				.update(workspace)
 				.set({ setUpAt: now })
-				.where(and(eq(workspace.id, workspaceId), isNull(workspace.setUpAt))),
-		),
+				.where(and(eq(workspace.id, workspaceId), isNull(workspace.setUpAt)))
+				.returning({ id: workspace.id }),
+		).pipe(Effect.map((recorded) => recorded.length > 0)),
 	);

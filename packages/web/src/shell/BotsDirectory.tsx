@@ -1,14 +1,7 @@
 import type { Bot } from "@sugabots/contracts";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { Pin, PinOff, Plus } from "lucide-react";
-import {
-	isOwnAssistant,
-	ownAssistants,
-	useBots,
-	useCreateAssistant,
-	usePinBot,
-	whoseBot,
-} from "@/lib/bots.ts";
+import { isOwnAssistant, ownAssistants, useBots, usePinBot, whoseBot } from "@/lib/bots.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { botLink, botSettingsLink } from "@/lib/links.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
@@ -22,7 +15,7 @@ import { SpacedText } from "@/ui/spaced-text.tsx";
 
 /**
  * Every bot the member reaches: their Personal Assistants, oldest first, if
- * they have any, with a + that makes them one, then the public bots, the
+ * they have any, then the public bots, the
  * private ones they are a member of and their own personal ones, each opening
  * the bot, with a pin that puts it in the sidebar or takes it out. A + makes
  * another bot.
@@ -31,7 +24,6 @@ export function BotsDirectory() {
 	const { bots: reachable, isPending, error } = useBots();
 	const pin = usePinBot();
 	const newBot = useNewBot();
-	const newAssistant = useNewAssistant();
 	const bots = reachable ?? [];
 	const assistants = ownAssistants(bots);
 	const rest = bots.filter((bot) => !isOwnAssistant(bot));
@@ -50,30 +42,11 @@ export function BotsDirectory() {
 			<DirectoryBody>
 				{error ? <Alert variant="destructive">{failureMessage(error)}</Alert> : null}
 				{pin.error ? <Alert variant="destructive">{failureMessage(pin.error)}</Alert> : null}
-				{newAssistant.error ? (
-					<Alert variant="destructive">{failureMessage(newAssistant.error)}</Alert>
-				) : null}
-				{!isPending && !error && (
-					<SettingsGroup
-						label="Yours"
-						headingLevel={2}
-						action={
-							<IconButton
-								label="New Personal Assistant"
-								size="icon-xs"
-								className="max-md:size-11"
-								disabled={newAssistant.isPending}
-								onClick={newAssistant.start}
-							>
-								<Plus strokeWidth={2.2} />
-							</IconButton>
-						}
-					>
-						{assistants.length === 0 ? (
-							<SettingsRow label="You have no Personal Assistant" />
-						) : (
-							assistants.map((bot) => <BotRow key={bot.id} bot={bot} />)
-						)}
+				{!isPending && !error && assistants.length > 0 && (
+					<SettingsGroup label="Yours" headingLevel={2}>
+						{assistants.map((bot) => (
+							<BotRow key={bot.id} bot={bot} />
+						))}
 					</SettingsGroup>
 				)}
 				{!isPending && !error && rest.length === 0 ? (
@@ -168,15 +141,4 @@ function BotRow({
 			}
 		/>
 	);
-}
-
-/** Making the member a Personal Assistant, whatever their role, then opening it. */
-function useNewAssistant() {
-	const create = useCreateAssistant();
-	const navigate = useNavigate();
-	return {
-		start: () => create.mutate(undefined, { onSuccess: (made) => void navigate(botLink(made)) }),
-		isPending: create.isPending,
-		error: create.error,
-	};
 }

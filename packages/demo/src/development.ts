@@ -12,7 +12,7 @@ import { Secrets } from "@sugabots/core/secrets/secrets";
 import { ServerSettings } from "@sugabots/core/server-settings/server-settings";
 import { processLayer } from "@sugabots/core/tiers";
 import { BotStore } from "@sugabots/core/workspaces/bots/bot-store";
-import { PersonalAssistants } from "@sugabots/core/workspaces/bots/personal-assistants";
+import { StarterBots } from "@sugabots/core/workspaces/bots/starter-bots";
 import { Membership } from "@sugabots/core/workspaces/membership/membership";
 import { ProjectStore } from "@sugabots/core/workspaces/projects/project-store";
 import { WorkspaceSetup } from "@sugabots/core/workspaces/workspace-setup/workspace-setup";
@@ -132,7 +132,7 @@ seed.pipe(
 			ProjectStore.layer,
 			BotStore.layer,
 			// What a workspace is made with: its providers and the owner's Personal Assistant.
-			PersonalAssistants.layer,
+			StarterBots.layer,
 			SearchProviderStore.layer,
 			ModelProviderStore.layer,
 		).pipe(

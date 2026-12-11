@@ -1,14 +1,8 @@
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import {
-	seedBot,
-	seedMember,
-	seedModelProvider,
-	unique,
-} from "../../authentication/seed.test-support.ts";
-import { query } from "../../database/database.ts";
-import { bot, membership, project } from "../../database/schema.ts";
-import { closeDatabase, holdTransaction, onDatabase } from "../../database/testing.ts";
+import { seedBot, seedModelProvider, unique } from "../../authentication/seed.test-support.ts";
+import { bot, project } from "../../database/schema.ts";
+import { closeDatabase, onDatabase } from "../../database/testing.ts";
 import type { Principal } from "../../principal.ts";
 import {
 	authenticators,
@@ -164,43 +158,5 @@ describe("the bots operations, beyond who may call them", () => {
 		);
 		expect(listed).not.toContain(assistant.id);
 		expect(listed).toContain(a.assistant.id);
-	});
-
-	it("refuses a member whose departure commits while their Personal Assistant is being made", async () => {
-		const memberId = await seedMember(a.workspace, "editor");
-		const member = await as.member(memberId);
-		const ofMember = and(
-			eq(membership.workspaceId, a.workspace),
-			eq(membership.memberId, memberId),
-		);
-		// A departure, holding the membership's row as one does, until it commits.
-		const departure = holdTransaction(
-			query((db) =>
-				db.select({ id: membership.id }).from(membership).where(ofMember).for("update"),
-			),
-			query((db) => db.delete(membership).where(ofMember)),
-		);
-		await departure.held;
-
-		const making = operationOutcome(call, member, "bots.createAssistant", {
-			workspace: a.workspace,
-		});
-		await departure.waitForWaiters(1);
-		await departure.release();
-
-		expect(await making).toBe("ResourceHidden");
-	});
-
-	it("makes a member a Personal Assistant each time they ask, listed with their others", async () => {
-		const workspace = a.workspace;
-		const member = await as.member(await seedMember(workspace, "viewer"));
-		const first = await call(member, "bots.createAssistant", { workspace });
-		const another = await call(member, "bots.createAssistant", { workspace });
-
-		const assistants = (await call(member, "bots.list", { workspace })).filter(
-			(listed) => listed.assistant,
-		);
-		expect(assistants.map(({ id }) => id).sort()).toEqual([first.id, another.id].sort());
-		expect(another).toMatchObject({ visibility: "personal", permissions: { talk: true } });
 	});
 });

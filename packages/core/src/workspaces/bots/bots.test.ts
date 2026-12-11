@@ -11,12 +11,12 @@ import type { InputOf, RequestOperationName } from "@sugabots/contracts/operatio
 import { and, eq } from "drizzle-orm";
 import { type Context, Effect, Layer } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { seedModelProvider } from "../../authentication/seed.test-support.ts";
+import { seedBot, seedModelProvider } from "../../authentication/seed.test-support.ts";
 import { Turns } from "../../chats/turns/turns.ts";
 import { Computers } from "../../computers/computers.ts";
 import { ProjectComputers } from "../../computers/project-computers.ts";
 import { EventOutbox } from "../../database/events/outbox.ts";
-import { bot, member, membership, project, workspaceDefaultModel } from "../../database/schema.ts";
+import { bot, member, membership, pinnedBot, project } from "../../database/schema.ts";
 import {
 	closeDatabase,
 	holdTransaction,
@@ -45,7 +45,8 @@ import { Projects } from "../projects/projects.ts";
 import { seedProject } from "../projects/seed.test-support.ts";
 import { BotStore } from "./bot-store.ts";
 import { Bots } from "./bots.ts";
-import { PersonalAssistants } from "./personal-assistants.ts";
+import { STARTER_BOT_INSTRUCTIONS } from "./starter-bot-instructions.ts";
+import { StarterBots } from "./starter-bots.ts";
 
 /** Bots run only on a model the workspace offers, which here is `OFFERED`. */
 const OFFERED = "offered-model";
@@ -59,7 +60,7 @@ const ALSO_OFFERED = "also-offered-model";
  */
 describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 	let bots: Promised<BotStore.Interface>;
-	let assistants: Promised<PersonalAssistants.Interface>;
+	let starterBots: Promised<StarterBots.Interface>;
 	let callOperation: CallOperation;
 	let signIn: (memberId: string) => Promise<MemberSession>;
 	/** The `Bots` service over a computer provider these cases control. */
@@ -80,7 +81,7 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 
 	beforeAll(async () => {
 		bots = await servedOnPostgres(BotStore.Service, BotStore.layer);
-		assistants = await servedOnPostgres(PersonalAssistants.Service, PersonalAssistants.layer);
+		starterBots = await servedOnPostgres(StarterBots.Service, StarterBots.layer);
 		callOperation = await servedOperations();
 		const signedIn = principals(await authenticators());
 		signIn = (memberId) => signedIn.member(memberId);
@@ -130,7 +131,6 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 			remove: as("bots.remove"),
 			setPinned: ({ botId, pinned }: { botId: string; pinned: boolean }) =>
 				as(pinned ? "bots.pin" : "bots.unpin")({ botId }),
-			createAssistant: as("bots.createAssistant"),
 			setSystemBotModel: ({
 				workspace,
 				key,
@@ -415,67 +415,80 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 		expect(await listedTo(administration, made.id)).toMatchObject({ pinned: true });
 	});
 
-	describe("a Personal Assistant", () => {
-		it("is made once for a member joining, and kept as it is when they are let in again", async () => {
-			const made = await assistants.provisionWithModel({
-				workspaceId,
-				memberId: creatorId,
+	describe("a starter bot", () => {
+		it("is a personal bot of its member's, named for them, pinned for them, with the guide's instructions", async () => {
+			const leeId = await anEditor();
+
+			const given = await starterBots.give({ workspaceId, memberId: leeId, model: OFFERED });
+
+			expect(given).toMatchObject({
+				name: "Lee's Assistant",
+				handle: "lee-assistant",
+				visibility: "personal",
+				createdById: leeId,
+				assistantOf: null,
 				model: OFFERED,
+				instructions: STARTER_BOT_INSTRUCTIONS,
 			});
-			await onDatabase((db) =>
+			const pins = await onDatabase((db) =>
 				db
-					.update(bot)
-					.set({ name: "Friday", instructions: "Keep this." })
-					.where(eq(bot.id, made.id)),
+					.select({ memberId: pinnedBot.memberId })
+					.from(pinnedBot)
+					.where(eq(pinnedBot.botId, given.id)),
 			);
+			expect(pins).toEqual([{ memberId: leeId }]);
+		});
 
-			const again = await assistants.provisionWithModel({
+		it("is told apart by a number from the starter bot of another member with the same name", async () => {
+			await starterBots.give({ workspaceId, memberId: await anEditor(), model: OFFERED });
+
+			const second = await starterBots.give({
 				workspaceId,
-				memberId: creatorId,
-				model: ALSO_OFFERED,
-			});
-
-			expect(again).toMatchObject({
-				id: made.id,
-				name: "Friday",
-				instructions: "Keep this.",
+				memberId: await anEditor(),
 				model: OFFERED,
 			});
+
+			expect(second).toMatchObject({ name: "Lee's Assistant 2", handle: "lee-assistant-2" });
 		});
 
-		it("moves to the model named when the workspace does not offer its own", async () => {
-			// Made without a model, as for somebody joining a workspace that offers none.
-			const unassigned = await assistants.provision({ workspaceId, memberId: creatorId });
-			expect(unassigned.model).toBeNull();
+		it("is its member's to change as any personal bot of theirs, instructions and handle included", async () => {
+			const leeId = await anEditor();
+			const given = await starterBots.give({ workspaceId, memberId: leeId, model: OFFERED });
 
-			const moved = await assistants.provisionWithModel({
-				workspaceId,
-				memberId: creatorId,
-				model: ALSO_OFFERED,
-			});
-
-			expect(moved).toMatchObject({ id: unassigned.id, model: ALSO_OFFERED });
-		});
-
-		it("is given the workspace's default model when it has none", async () => {
-			const unassigned = await assistants.provision({ workspaceId, memberId: creatorId });
-			await onDatabase((db) =>
-				db.insert(workspaceDefaultModel).values({ workspaceId, modelId: OFFERED }),
-			);
-
-			const again = await assistants.provision({ workspaceId, memberId: creatorId });
-
-			expect(again).toMatchObject({ id: unassigned.id, model: OFFERED });
+			expect(
+				await botsAs(leeId).update({
+					botId: given.id,
+					changes: { instructions: "Be brief.", handle: "lees-guide" },
+				}),
+			).toMatchObject({ instructions: "Be brief.", handle: "lees-guide" });
 		});
 
 		it("is not made on a model the workspace does not offer", async () => {
 			await expect(
-				assistants.provisionWithModel({ workspaceId, memberId: creatorId, model: "switched-off" }),
+				starterBots.give({ workspaceId, memberId: await anEditor(), model: "switched-off" }),
 			).rejects.toBeInstanceOf(ModelNotEnabled);
 		});
 
+		it("is not given to a member who has left", async () => {
+			const leeId = await anEditor();
+			await onDatabase((db) =>
+				db
+					.delete(membership)
+					.where(and(eq(membership.workspaceId, workspaceId), eq(membership.memberId, leeId))),
+			);
+
+			await expect(
+				starterBots.give({ workspaceId, memberId: leeId, model: OFFERED }),
+			).rejects.toBeInstanceOf(ResourceHidden);
+		});
+	});
+
+	describe("a Personal Assistant", () => {
 		it("can't be made public", async () => {
-			const assistant = await administration.createAssistant({ workspace: workspaceId });
+			const assistant = await seedBot(workspaceId, {
+				assistantOf: creatorId,
+				visibility: "personal",
+			});
 
 			await expect(
 				administration.update({ botId: assistant.id, changes: { visibility: "public" } }),
@@ -483,7 +496,10 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 		});
 
 		it("lets its member change all but its instructions, handle and visibility", async () => {
-			const assistant = await administration.createAssistant({ workspace: workspaceId });
+			const assistant = await seedBot(workspaceId, {
+				assistantOf: creatorId,
+				visibility: "personal",
+			});
 
 			expect(
 				await administration.update({
@@ -517,7 +533,10 @@ describe.skipIf(!process.env.DATABASE_URL)("administering bots", () => {
 		});
 
 		it("is shown to an admin as another member's personal bot is: listed, but neither talked to nor changed", async () => {
-			const assistant = await botsAs(await anEditor()).createAssistant({ workspace: workspaceId });
+			const assistant = await seedBot(workspaceId, {
+				assistantOf: await anEditor(),
+				visibility: "personal",
+			});
 
 			expect(await listedTo(administration, assistant.id)).toMatchObject({
 				assistant: true,

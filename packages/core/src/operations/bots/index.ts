@@ -7,7 +7,6 @@
 import { Bots } from "../../workspaces/bots/bots.ts";
 import { addMember } from "./add-member.ts";
 import { create } from "./create.ts";
-import { createAssistant } from "./create-assistant.ts";
 import { list } from "./list.ts";
 import { listMembers } from "./list-members.ts";
 import { listSystemBots } from "./list-system-bots.ts";
@@ -30,7 +29,6 @@ export const botsOperations = {
 	"bots.removeMember": removeMember,
 	"bots.pin": pin,
 	"bots.unpin": unpin,
-	"bots.createAssistant": createAssistant,
 	"systemBots.list": listSystemBots,
 	"systemBots.update": updateSystemBot,
 };

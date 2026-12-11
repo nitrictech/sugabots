@@ -1,5 +1,4 @@
 import type { NewBot } from "@sugabots/contracts";
-import type { InputOf } from "@sugabots/contracts/operations";
 import { userText } from "@sugabots/errors";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -23,7 +22,7 @@ import { seedChat } from "../seed.test-support.ts";
  * A Personal Assistant's view of its member's workspace, against real SQL: it
  * reads only what its member reaches, in its own turns' member bounds.
  */
-describe.skipIf(!process.env.DATABASE_URL)("a Personal Assistant's workspace guide", () => {
+describe.skipIf(!process.env.DATABASE_URL)("a personal bot's workspace guide", () => {
 	let callOperation: CallOperation;
 	let signedIn: ReturnType<typeof principals>;
 
@@ -64,13 +63,18 @@ describe.skipIf(!process.env.DATABASE_URL)("a Personal Assistant's workspace gui
 	const botsAs = (memberId: string) => ({
 		create: async ({ workspace, bot }: { workspace: string; bot: NewBot }) =>
 			callOperation(await signedIn.member(memberId), "bots.create", { workspace, ...bot }),
-		createAssistant: async (input: InputOf<"bots.createAssistant">) =>
-			callOperation(await signedIn.member(memberId), "bots.createAssistant", input),
 	});
 
-	/** The guide Sam's Personal Assistant reads in a chat of its own, for Sam. */
+	/** A personal bot of Sam's, which has the workspace guide as every personal bot does. */
+	const samsPersonalBot = async () =>
+		botsAs(samId).create({
+			workspace: workspaceId,
+			bot: { name: `Guide ${crypto.randomUUID()}`, model: "test-model", visibility: "personal" },
+		});
+
+	/** The guide a personal bot of Sam's reads in a chat of its own, for Sam. */
 	const guideForSam = async () => {
-		const assistant = await botsAs(samId).createAssistant({ workspace: workspaceId });
+		const assistant = await samsPersonalBot();
 		const own = await runOnPostgres(defaultProjectOf(assistant.id));
 		const chat = await seedProjectChat(workspaceId, own, samId);
 		return callOperation(await signedIn.botFor(samId, assistant.id, chat), "workspaces.guide", {});
@@ -209,7 +213,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a Personal Assistant's workspace gui
 		await anAutomation(own, "Paused by hand", "paused", "failed");
 		await anAutomation(own, "Fine", "enabled", "completed");
 		await anAutomation(launch.id, "Launch report", "enabled", "failed");
-		const assistant = await botsAs(samId).createAssistant({ workspace: workspaceId });
+		const assistant = await samsPersonalBot();
 		const assistantProject = await runOnPostgres(defaultProjectOf(assistant.id));
 		await anAutomation(assistantProject, "Morning brief", "enabled", "failed");
 		// Sam isn't in the project, so its automations aren't theirs to hear about.

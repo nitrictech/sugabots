@@ -1,6 +1,6 @@
 import type { Connector } from "@sugabots/contracts";
 import type { InputOf, OutputOf, RequestOperationName } from "@sugabots/contracts/operations";
-import { and, eq, isNotNull } from "drizzle-orm";
+import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { Effect, type Layer } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Accounts } from "../../accounts/accounts.ts";
@@ -187,6 +187,16 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 		return row;
 	}
 
+	/** The bots made for `memberId` in the workspace, as their starter bot is. */
+	function botsMadeFor(workspaceId: string, memberId: string) {
+		return onDatabase((db) =>
+			db
+				.select({ name: bot.name, visibility: bot.visibility, model: bot.model })
+				.from(bot)
+				.where(and(eq(bot.workspaceId, workspaceId), eq(bot.createdById, memberId))),
+		);
+	}
+
 	/** A workspace Ada owns. */
 	async function workspaceOfAda() {
 		const ada = await newMember("Ada");
@@ -218,7 +228,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 		return joined;
 	}
 
-	it("makes the creator its owner, and provisions the workspace and their Personal Assistant", async () => {
+	it("makes the creator its owner and provisions the workspace, leaving their starter bot until setup chooses a model", async () => {
 		const { ada, workspace } = await workspaceOfAda();
 
 		expect(await run(ada.id, (m) => m.memberships({ workspace: workspace.id }))).toEqual([
@@ -243,11 +253,11 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 		expect(
 			await onDatabase((db) =>
 				db
-					.select({ assistantOf: bot.assistantOf })
+					.select({ id: bot.id })
 					.from(bot)
-					.where(and(eq(bot.workspaceId, workspace.id), isNotNull(bot.assistantOf))),
+					.where(and(eq(bot.workspaceId, workspace.id), isNull(bot.systemBotKey))),
 			),
-		).toEqual([{ assistantOf: ada.id }]);
+		).toEqual([]);
 		expect(await run(ada.id, (m) => m.workspaces)).toEqual([workspace]);
 	});
 
@@ -334,14 +344,8 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 			workspaceId: workspace.id,
 		});
 		expect(await run(bob.id, (m) => m.memberships({ workspace: workspace.id }))).toHaveLength(2);
-		expect(
-			await onDatabase((db) =>
-				db
-					.select({ id: bot.id })
-					.from(bot)
-					.where(and(eq(bot.workspaceId, workspace.id), eq(bot.assistantOf, bob.id))),
-			),
-		).toHaveLength(1);
+		// The workspace offers no model yet, so there is none to run a starter bot on.
+		expect(await botsMadeFor(workspace.id, bob.id)).toEqual([]);
 	});
 
 	it("leads an invitee back in from a link already accepted, until they leave", async () => {
@@ -372,7 +376,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 		});
 	});
 
-	it("starts somebody joining on another model the workspace offers while it does not offer its default", async () => {
+	it("gives somebody joining a starter bot, on another model the workspace offers while it does not offer its default", async () => {
 		const { ada, workspace } = await workspaceOfAda();
 		const bob = await newMember("Bob");
 		await seedModelProvider(workspace.id, {
@@ -390,13 +394,9 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 
 		await run(bob.id, (m) => m.accept({ invitationId: invitation.id }));
 
-		const [assistant] = await onDatabase((db) =>
-			db
-				.select({ model: bot.model })
-				.from(bot)
-				.where(and(eq(bot.workspaceId, workspace.id), eq(bot.assistantOf, bob.id))),
-		);
-		expect(assistant?.model).toBe("offered");
+		expect(await botsMadeFor(workspace.id, bob.id)).toEqual([
+			{ name: "Bob's Assistant", visibility: "personal", model: "offered" },
+		]);
 	});
 
 	it("hides an invitation from anybody but the address it was sent to", async () => {
@@ -909,6 +909,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 		const { ada, workspace } = await workspaceOfAda();
 		const bob = await newMember("Bob");
 		const bobMembership = await join(workspace.id, ada.id, bob);
+		const assistant = await seedBot(workspace.id, { assistantOf: bob.id, visibility: "personal" });
 		const provider = await runOnPostgres(
 			Effect.flatMap(ComputerProviderStore.Service, (providers) =>
 				providers.create(workspace.id, {
@@ -921,14 +922,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 				}),
 			).pipe(Effect.provide(ComputerProviderStore.layer)),
 		);
-		const [assistantProject] = await onDatabase((db) =>
-			db
-				.select({ id: project.id })
-				.from(project)
-				.innerJoin(bot, eq(bot.id, project.defaultOfBotId))
-				.where(and(eq(bot.workspaceId, workspace.id), eq(bot.assistantOf, bob.id))),
-		);
-		if (!assistantProject) throw new Error("Bob has no Personal Assistant");
+		const assistantProject = { id: assistant.defaultProject };
 		const recording = await recordingFirstComputer({
 			workspaceId: workspace.id,
 			projectId: assistantProject.id,
@@ -973,8 +967,9 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 		});
 	});
 
-	it("takes a removed member out of their projects, does not put them back when they rejoin, and gives them one Personal Assistant", async () => {
+	it("takes a removed member out of their projects, does not put them back when they rejoin, and gives them no second starter bot", async () => {
 		const { ada, workspace } = await workspaceOfAda();
+		await seedModelProvider(workspace.id, { models: [{ modelId: "offered" }] });
 		const bob = await newMember("Bob");
 		const bobMembership = await join(workspace.id, ada.id, bob);
 		const shared = await onDatabase((db) =>
@@ -1002,14 +997,9 @@ describe.skipIf(!process.env.DATABASE_URL)("Membership, against Postgres", () =>
 					.where(and(eq(projectMember.projectId, shared.id), eq(projectMember.memberId, bob.id))),
 			),
 		).toEqual([]);
-		expect(
-			await onDatabase((db) =>
-				db
-					.select({ id: bot.id })
-					.from(bot)
-					.where(and(eq(bot.workspaceId, workspace.id), eq(bot.assistantOf, bob.id))),
-			),
-		).toHaveLength(1);
+		expect(await botsMadeFor(workspace.id, bob.id)).toEqual([
+			{ name: "Bob's Assistant", visibility: "personal", model: "offered" },
+		]);
 	});
 
 	it("lets the workspace's projects be made while a membership's removal waits", async () => {

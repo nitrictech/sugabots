@@ -47,7 +47,7 @@ import {
 import { isUniqueViolation } from "../../database/errors.ts";
 import { Audience } from "../../database/events/audience.ts";
 import { EventOutbox } from "../../database/events/outbox.ts";
-import { invitation, member, membership, workspace } from "../../database/schema.ts";
+import { bot, invitation, member, membership, workspace } from "../../database/schema.ts";
 import { Email } from "../../email/email.ts";
 import { Ids, isUuid } from "../../ids/ids.ts";
 import type { CanCancelInvitation } from "../../proofs/can-cancel-invitation.ts";
@@ -74,7 +74,7 @@ import { invitationPath } from "../../server-settings/web-app-paths.ts";
 import { reachChanged } from "../../streams/reach-changes.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { BotStore } from "../bots/bot-store.ts";
-import { PersonalAssistants } from "../bots/personal-assistants.ts";
+import { StarterBots } from "../bots/starter-bots.ts";
 import { ProjectStore } from "../projects/project-store.ts";
 import { assistantProjectsFor, membershipOf } from "./member-reads.ts";
 
@@ -199,7 +199,7 @@ type Provisioning =
 	| BotStore.Service
 	| SearchProviderStore.Service
 	| ModelProviderStore.Service
-	| PersonalAssistants.Service;
+	| StarterBots.Service;
 
 export const make = Effect.gen(function* () {
 	const operation = yield* serviceOperations<Interface>("Membership");
@@ -768,7 +768,7 @@ export const layerNoDeps = processLayer(Layer.effect(Service, make));
 
 export const layer = layerNoDeps.pipe(
 	Layer.provide([
-		PersonalAssistants.layer,
+		StarterBots.layer,
 		BotStore.layer,
 		SearchProviderStore.layer,
 		ModelProviderStore.layer,
@@ -790,7 +790,6 @@ export const createWorkspace = (ownerId: string, details: NewWorkspace) =>
 			const bots = yield* BotStore.Service;
 			const searchProviders = yield* SearchProviderStore.Service;
 			const modelProviders = yield* ModelProviderStore.Service;
-			const personalAssistants = yield* PersonalAssistants.Service;
 			const [created] = yield* queryCatching(
 				(db) => db.insert(workspace).values(details).returning(workspaceColumns),
 				(failure) => (isUniqueViolation(failure) ? new SlugTaken() : undefined),
@@ -802,24 +801,22 @@ export const createWorkspace = (ownerId: string, details: NewWorkspace) =>
 			yield* bots.createSystemBots({ workspaceId: created.id, createdById: ownerId });
 			yield* searchProviders.provisionDefault(created.id, ownerId);
 			yield* modelProviders.seedBuiltInProviders(created.id);
-			// The owner's membership was made in this transaction, so nothing can refuse it.
-			yield* personalAssistants
-				.provision({ workspaceId: created.id, memberId: ownerId })
-				.pipe(Effect.orDie);
+			// The owner's starter bot waits for a model, which finishing setup chooses.
 			return workspaceView(created);
 		}),
 	);
 
 /**
  * Lets `memberId` into the workspace with `role`, and gives them their
- * Personal Assistant, on the workspace's default model, or on another the
- * workspace offers while it does not offer that one: what accepting an
- * invitation does once it is proved. Letting in somebody already in it
- * changes nothing. The seeds let their members in with it.
+ * starter bot, on the workspace's default model, or on another the workspace
+ * offers while it does not offer that one, or none while it offers none: what
+ * accepting an invitation does once it is proved. Somebody let back in finds
+ * the personal bots they left, so is given no other. Letting in somebody
+ * already in it changes nothing. The seeds let their members in with it.
  */
 export const join = (workspaceId: string, memberId: string, role: AssignableWorkspaceRole) =>
 	Effect.gen(function* () {
-		const personalAssistants = yield* PersonalAssistants.Service;
+		const starterBots = yield* StarterBots.Service;
 		const [joined] = yield* query((db) =>
 			db
 				.insert(membership)
@@ -828,20 +825,30 @@ export const join = (workspaceId: string, memberId: string, role: AssignableWork
 				.returning({ id: membership.id }),
 		);
 		if (!joined) return;
+		const [returning] = yield* query((db) =>
+			db
+				.select({ id: bot.id })
+				.from(bot)
+				.where(
+					and(
+						eq(bot.workspaceId, workspaceId),
+						eq(bot.createdById, memberId),
+						eq(bot.visibility, "personal"),
+					),
+				)
+				.limit(1),
+		);
+		if (returning) return;
 		const { models, defaultModel } = yield* offeredModels(workspaceId);
 		// The default goes unoffered while a failed test has its provider off.
 		const model = models.some((offered) => offered.modelId === defaultModel)
 			? defaultModel
 			: models[0]?.modelId;
-		const provisioned = model
-			? personalAssistants.provisionWithModel({ workspaceId, memberId, model }).pipe(
-					// Switched off since it was read: start on none, as while the workspace offers none.
-					Effect.catchTag("ModelNotEnabled", () =>
-						personalAssistants.provision({ workspaceId, memberId }),
-					),
-				)
-			: personalAssistants.provision({ workspaceId, memberId });
-		yield* provisioned;
+		if (!model) return;
+		// Switched off since it was read: none, as while the workspace offers none.
+		yield* starterBots
+			.give({ workspaceId, memberId, model })
+			.pipe(Effect.catchTag("ModelNotEnabled", () => Effect.void));
 	});
 
 /** Gives `memberId` the role `role` in the workspace. */

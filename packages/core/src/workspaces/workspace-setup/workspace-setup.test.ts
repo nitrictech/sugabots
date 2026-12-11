@@ -1,6 +1,6 @@
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { NoModelChosen } from "@sugabots/contracts/errors/workspace";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	seedBot,
@@ -185,6 +185,26 @@ describe.skipIf(!process.env.DATABASE_URL)("workspace setup, against Postgres", 
 		}
 
 		expect(await setUpAt()).toEqual(firstCompletion);
+	});
+
+	it("gives the member finishing setup their starter bot, on the model chosen, the first time only", async () => {
+		await complete(adminId, customBotId);
+		await complete(adminId, customBotId);
+
+		expect(
+			await onDatabase((db) =>
+				db
+					.select({ name: bot.name, model: bot.model })
+					.from(bot)
+					.where(
+						and(
+							eq(bot.workspaceId, workspaceId),
+							eq(bot.createdById, adminId),
+							eq(bot.visibility, "personal"),
+						),
+					),
+			),
+		).toEqual([{ name: "Admin's Assistant", model: "model" }]);
 	});
 
 	it("refuses editors and viewers before looking up the bot", async () => {

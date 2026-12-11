@@ -41,7 +41,6 @@ import type {
 } from "../../proofs/bot-permissions.ts";
 import type { CanManageBot } from "../../proofs/can-manage-bot.ts";
 import type { ProjectDeletionStarted } from "../../proofs/deletion-started.ts";
-import type { IsMember } from "../../proofs/is-member.ts";
 import type { Named } from "../../proofs/proof.ts";
 import type { ReachesBot } from "../../proofs/reaches-bot.ts";
 import type {
@@ -59,7 +58,6 @@ import { ProjectStore } from "../projects/project-store.ts";
 import { changesPersonal } from "./bot.ts";
 import { botMembers, memberFacingBot, systemBots, visibleMemberFacingBots } from "./bot-reads.ts";
 import { BotStore } from "./bot-store.ts";
-import { PersonalAssistants } from "./personal-assistants.ts";
 
 /**
  * A workspace's bots, for operations that have proved what each call needs:
@@ -147,15 +145,6 @@ export interface Interface {
 		pinned: boolean,
 		approved: Approved<P, X, [B], "bots.pin" | "bots.unpin">,
 	) => Effect.Effect<Bot, ResourceHidden | FenceRefusal>;
-	/**
-	 * Another Personal Assistant for the member, whatever their role, on the
-	 * workspace's default model. Joining a workspace gives them their first; this
-	 * is the only other way one is made.
-	 */
-	readonly createAssistant: <P, W>(
-		isMember: IsMember<P>,
-		canRead: CanReadWorkspace<P, W>,
-	) => Effect.Effect<Bot, ResourceHidden>;
 	/** The workspace's system bots, with the model each runs on. */
 	readonly systemBots: <P, W>(canRead: CanReadWorkspace<P, W>) => Effect.Effect<SystemBot[]>;
 	/** Points a system bot at a model the workspace offers. */
@@ -175,7 +164,6 @@ export const make = Effect.gen(function* () {
 	const store = yield* BotStore.Service;
 	const modelProviders = yield* ModelProviderStore.Service;
 	const projects = yield* ProjectStore.Service;
-	const personalAssistants = yield* PersonalAssistants.Service;
 	const outbox = yield* EventOutbox.Service;
 
 	/**
@@ -379,24 +367,6 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		createAssistant: (isMember, canRead) =>
-			operation(
-				"createAssistant",
-				transaction(
-					Effect.gen(function* () {
-						const workspaceId = canRead.inWorkspace.workspace.value;
-						const assistant = yield* personalAssistants.add({
-							workspaceId,
-							memberId: isMember.member,
-						});
-						yield* outbox.publish([
-							reachChanged(workspaceId, { kind: "bot", botId: assistant.id }),
-						]);
-						return yield* shown(assistant.id, canRead.actor);
-					}),
-				),
-			),
-
 		systemBots: (canRead) =>
 			operation("systemBots", systemBots(canRead.inWorkspace.workspace.value)),
 
@@ -419,12 +389,7 @@ export const make = Effect.gen(function* () {
 export const layerNoDeps = processLayer(Layer.effect(Service, make));
 
 export const layer = layerNoDeps.pipe(
-	Layer.provide([
-		BotStore.layer,
-		ModelProviderStore.layer,
-		ProjectStore.layer,
-		PersonalAssistants.layer,
-	]),
+	Layer.provide([BotStore.layer, ModelProviderStore.layer, ProjectStore.layer]),
 );
 
 /** What a bot's interview writes, which is all it changes of itself in its own chats. */

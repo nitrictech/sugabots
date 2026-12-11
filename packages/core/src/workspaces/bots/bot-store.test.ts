@@ -1,10 +1,8 @@
 import type { NewBot } from "@sugabots/contracts";
-import { Effect } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { bot } from "../../database/schema.ts";
 import {
 	closeDatabase,
-	holdTransaction,
 	onDatabase,
 	type Promised,
 	servedOnPostgres,
@@ -197,89 +195,6 @@ describe.skipIf(!process.env.DATABASE_URL)("bots, against Postgres", () => {
 		// Still listed: it simply cannot take a turn.
 		const visible = await visibleTo(adminId);
 		expect(visible.map((one) => one.name)).toContain("Clearable");
-	});
-
-	it("lets every member's Personal Assistant have the same name", async () => {
-		const admins = await repository.ensurePersonalAssistant({ workspaceId, memberId: adminId });
-		const editors = await repository.ensurePersonalAssistant({ workspaceId, memberId: editorId });
-
-		expect(editors.name).toBe(admins.name);
-		expect(editors.id).not.toBe(admins.id);
-	});
-
-	it("makes a member one Personal Assistant when a second call asks while the first is making it", async () => {
-		const member = { workspaceId, memberId: editorId };
-		const first = holdTransaction(
-			Effect.flatMap(BotStore.Service, (bots) => bots.ensurePersonalAssistant(member)).pipe(
-				Effect.provide(BotStore.layer),
-			),
-		);
-		const made = await first.held;
-		const second = repository.ensurePersonalAssistant(member);
-		try {
-			// The second waits for the first to commit, or settles on its own;
-			// either way the first commits only once the second has asked.
-			await Promise.race([
-				first.waitForWaiters(1),
-				second.then(
-					() => undefined,
-					() => undefined,
-				),
-			]);
-		} finally {
-			await first.release();
-		}
-
-		expect((await second).id).toBe(made.id);
-	});
-
-	it("returns a member's oldest Personal Assistant once they have several", async () => {
-		const member = { workspaceId, memberId: editorId };
-		const oldest = await repository.ensurePersonalAssistant(member);
-		await repository.addPersonalAssistant(member);
-
-		expect((await repository.ensurePersonalAssistant(member)).id).toBe(oldest.id);
-	});
-
-	it("tells a member's Personal Assistants apart by the lowest number none of theirs has", async () => {
-		const add = () => repository.addPersonalAssistant({ workspaceId, memberId: editorId });
-		const first = await add();
-		const second = await add();
-		await repository.remove(workspaceId, first.id);
-		const third = await add();
-		const othersFirst = await repository.addPersonalAssistant({ workspaceId, memberId: adminId });
-
-		expect(
-			[first, second, third, othersFirst].map(({ name, handle }) => ({ name, handle })),
-		).toEqual([
-			{ name: "Personal Assistant", handle: "personal-assistant" },
-			{ name: "Personal Assistant 2", handle: "personal-assistant-2" },
-			{ name: "Personal Assistant", handle: "personal-assistant" },
-			{ name: "Personal Assistant", handle: "personal-assistant" },
-		]);
-	});
-
-	it("keeps an upgraded bot's handle addressable when making another Personal Assistant", async () => {
-		const [existing] = await onDatabase((db) =>
-			db
-				.insert(bot)
-				.values({
-					workspaceId,
-					name: "Guide",
-					handle: "personal-assistant-2",
-					color: "sky",
-					eyes: "pill",
-				})
-				.returning({ id: bot.id }),
-		);
-		const member = await signedIn.member(editorId);
-		await callOperation(member, "bots.createAssistant", { workspace: workspaceId });
-		const added = await callOperation(member, "bots.createAssistant", { workspace: workspaceId });
-
-		expect(added).toMatchObject({ name: "Personal Assistant 3", handle: "personal-assistant-3" });
-		expect(
-			(await visibleTo(editorId)).filter(({ handle }) => handle === "personal-assistant-2"),
-		).toEqual([expect.objectContaining({ id: existing?.id, name: "Guide" })]);
 	});
 
 	it("does not individually delete a system bot", async () => {
