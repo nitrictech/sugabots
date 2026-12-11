@@ -111,7 +111,7 @@ export const roleAbilities: readonly RoleAbility[] = [
 	},
 	{
 		label:
-			"Change project settings, choose the lead bot, delete projects or their files, and manage project connectors, computers and automations",
+			"Change project settings, choose the lead bot, delete projects or the files made or imported in them, and manage project connectors, computers and automations",
 		roles: ADMINISTRATORS,
 	},
 	{ label: "See that personal bots exist, but not their chats", roles: ADMINISTRATORS },

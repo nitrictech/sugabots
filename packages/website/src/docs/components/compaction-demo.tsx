@@ -112,7 +112,7 @@ const steps: readonly Step[] = [
 	{
 		title: "The chat grows",
 		caption:
-			"Every time it replies, Trip Planner rereads the whole chat, so each message takes up a little more room.",
+			"The chat is still short enough for Trip Planner to reread every message each time it replies, so each one takes up a little more room.",
 		said: 4,
 		contextUsed: 22,
 		compaction: "idle",

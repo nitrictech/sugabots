@@ -367,7 +367,8 @@ stay on a specific build.
 ## Backups
 
 PostgreSQL stores Sugabots data by default. Back up the database and keep the
-matching `.env` file with it. Keep the encryption key to read saved credentials
+matching `.env` and `compose.yml` with it: `compose.yml` says where Sugabots
+keeps files. Keep the encryption key to read saved credentials
 and the signing key to keep members signed in. If you keep files on a volume,
 back it up with the database. Back up work on provider computers separately.
 
@@ -395,13 +396,23 @@ backup, start Sugabots again with `docker compose start sugabots`. If you're
 [upgrading to projects](/docs/upgrading-to-projects), leave it stopped and
 carry on with that guide.
 
-To restore, put the `.env` from the same backup beside `compose.yml`. On a new
-server, put it there before you first run `docker compose up -d`: PostgreSQL
-keeps the password it first started with. Then, with PostgreSQL running, stop
-Sugabots, replace the database with an empty one, load the backup, restore the
-files, and recreate the Sugabots container so it reads the restored `.env`.
-Each step runs only if the one before it worked, so a missing backup or a
-failed load stops before Sugabots starts:
+To restore, put the `.env` and `compose.yml` from the same backup in
+Sugabots' folder. On a new server, put them there first, then start only
+PostgreSQL, which keeps the password it first started with:
+
+```sh
+docker compose up -d --wait postgres
+```
+
+Leave Sugabots stopped until the restore: an empty server lets its first
+account in without an invitation.
+
+Restoring deletes whatever is in the database before loading the backup. With
+PostgreSQL running, these commands stop Sugabots, replace the database with an
+empty one, load the backup, restore the files, and recreate the Sugabots
+container so it reads the restored `.env` and `compose.yml`. Each step runs
+only if the one before it worked, so a missing backup or a failed load stops
+before Sugabots starts:
 
 ```sh
 test -r sugabots-backup.sql &&
@@ -415,9 +426,7 @@ docker compose up -d --no-deps --force-recreate sugabots
 ```
 
 If you keep files in the database, leave out the `docker run` command and the line after it. For a
-folder on the server, extract its archive into the folder instead.
-
-This deletes whatever is in the database before loading the backup. If the
+folder on the server, extract its archive into the folder instead. If the
 backup is from an older version, Sugabots applies the newer migrations when it
 starts.
 
