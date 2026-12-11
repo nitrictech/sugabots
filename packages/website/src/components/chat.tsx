@@ -2,7 +2,7 @@ import type { AvatarParts } from "@sugabots/avatars";
 import { cn } from "cn";
 import { CheckIcon, ChevronRightIcon, type LucideIcon, XIcon } from "lucide-react";
 import { AnimatePresence } from "motion/react";
-import type { ComponentProps, ReactNode } from "react";
+import { type ComponentProps, type ReactNode, useRef } from "react";
 import { BotAvatar } from "@/components/bot-avatar";
 import { RevealItem } from "@/components/reveal";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -219,10 +219,20 @@ export function ChatApproval({
 	outcomes,
 	onDecide,
 }: ChatApprovalProps) {
+	const card = useRef<HTMLElement>(null);
+
+	// Answering removes the buttons, so focus moves to the card rather than being lost.
+	function decide(answer: Exclude<ApprovalDecision, "pending">) {
+		onDecide(answer);
+		card.current?.focus();
+	}
+
 	return (
 		<section
+			ref={card}
+			tabIndex={-1}
 			aria-label={`Approval request: ${action}`}
-			className="flex w-full max-w-md flex-col gap-2.5 rounded-3xl bg-landing-raised pt-2.5 pr-3 pb-3 pl-2.5 ring-1 ring-landing-line"
+			className="flex w-full max-w-md flex-col gap-2.5 rounded-3xl bg-landing-raised pt-2.5 pr-3 pb-3 pl-2.5 ring-1 ring-landing-line outline-none"
 		>
 			<div className="flex items-start gap-2.5">
 				<span className="mt-px flex size-6 shrink-0 items-center justify-center rounded-md bg-landing-control text-xs font-semibold text-landing-text">
@@ -250,14 +260,14 @@ export function ChatApproval({
 							<div className="flex gap-2">
 								<button
 									type="button"
-									onClick={() => onDecide("allowed")}
+									onClick={() => decide("allowed")}
 									className="h-7 rounded-lg bg-landing-pill px-3 text-xs font-semibold text-landing-page transition-colors hover:bg-landing-pill-hover"
 								>
 									Allow
 								</button>
 								<button
 									type="button"
-									onClick={() => onDecide("denied")}
+									onClick={() => decide("denied")}
 									className="h-7 rounded-lg bg-landing-button px-3 text-xs font-semibold text-landing-text transition-colors hover:bg-landing-control"
 								>
 									Deny
@@ -265,7 +275,7 @@ export function ChatApproval({
 							</div>
 						) : (
 							<p
-								role="status"
+								aria-hidden
 								className="flex items-start gap-1.5 text-xs leading-normal text-landing-muted"
 							>
 								{decision === "allowed" ? (
@@ -278,6 +288,10 @@ export function ChatApproval({
 						)}
 					</RevealItem>
 				</AnimatePresence>
+				{/* There before the answer, so screen readers read the outcome out when it's filled in. */}
+				<p role="status" className="sr-only">
+					{decision === "pending" ? "" : outcomes[decision]}
+				</p>
 			</div>
 		</section>
 	);

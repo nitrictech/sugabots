@@ -48,8 +48,14 @@ export function RoleMatrix() {
 									allowed ? "bg-brand text-brand-foreground" : "bg-muted text-muted-foreground",
 								)}
 							>
-								{allowed ? <CheckIcon className="size-3.5" /> : <MinusIcon className="size-3.5" />}
+								{allowed ? (
+									<CheckIcon aria-hidden className="size-3.5" />
+								) : (
+									<MinusIcon aria-hidden className="size-3.5" />
+								)}
 							</span>
+							{/* The mark and the fading say it to the eye; this says it aloud. */}
+							<span className="sr-only">{allowed ? "Can:" : "Can't:"}</span>
 							<span className="flex flex-col">
 								<span className="font-medium">{ability.label}</span>
 								{ability.note && (

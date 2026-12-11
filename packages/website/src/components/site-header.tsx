@@ -9,8 +9,8 @@ import { siteColumn } from "@/layout";
 import { siteLinks } from "@/site-links";
 
 /**
- * The header's colours: the visitor's colour scheme, as the docs and guides
- * follow it, or inside a `data-landing` page, the landing page's dark UI.
+ * The header's colours: the site's own, or inside a `data-landing` page, the
+ * landing page's.
  */
 const colours = {
 	bar: "border-border bg-background/82 in-data-landing:border-landing-line in-data-landing:bg-landing-page/82",

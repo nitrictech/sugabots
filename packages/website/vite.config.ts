@@ -1,61 +1,14 @@
 import { fileURLToPath } from "node:url";
-import mdx from "@mdx-js/rollup";
-import rehypeShiki from "@shikijs/rehype";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import react from "@vitejs/plugin-react";
-import rehypeSlug from "rehype-slug";
-import remarkFrontmatter from "remark-frontmatter";
-import remarkGfm from "remark-gfm";
-import remarkMdxFrontmatter from "remark-mdx-frontmatter";
-import type { ShikiTransformer } from "shiki";
 import { defineConfig, normalizePath, type Plugin } from "vite";
 import { viteStaticCopy } from "vite-plugin-static-copy";
+import { docsMdx } from "./docs-mdx.ts";
 import { markdownPath } from "./src/markdown.ts";
 import { NOT_FOUND_PAGE_PATH, NOT_FOUND_PRERENDER_HEADER } from "./src/not-found.ts";
 import { redirectsFile } from "./src/renamed-docs.ts";
 import { sitePagePaths } from "./src/site-pages.ts";
-
-/** Puts a code block's language, and any `title="…"` from its fence, on its `<pre>` for the docs' code frame. */
-const codeBlockLabels: ShikiTransformer = {
-	pre(node) {
-		node.properties["data-language"] = this.options.lang;
-		const title = /title="([^"]*)"/.exec(this.options.meta?.__raw ?? "")?.[1];
-		if (title) node.properties["data-title"] = title;
-	},
-};
-
-/**
- * Docs pages are MDX, compiled to JSX before the React plugin sees them. The
- * MDX plugin ignores a module's query, so `?raw` imports, which the docs use to
- * read their own source for "Copy as Markdown", are passed over here.
- */
-function docsMdx(): Plugin {
-	const compileMdx = mdx({
-		remarkPlugins: [remarkGfm, remarkFrontmatter, remarkMdxFrontmatter],
-		rehypePlugins: [
-			rehypeSlug,
-			[
-				rehypeShiki,
-				{
-					// Both themes are emitted as CSS variables; styles.css picks one per colour scheme.
-					themes: { light: "github-light", dark: "github-dark" },
-					defaultColor: false,
-					transformers: [codeBlockLabels],
-				},
-			],
-		],
-	});
-	return {
-		...compileMdx,
-		name: "docs-mdx",
-		enforce: "pre",
-		transform(code, id) {
-			if (id.includes("?raw")) return;
-			return compileMdx.transform?.call(this, code, id);
-		},
-	};
-}
 
 /**
  * The files written beside the pages: the sitemap, `llms.txt` and each page's

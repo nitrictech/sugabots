@@ -22,8 +22,8 @@ const days = [
 	["Su", "Sundays", "sun"],
 ] as const satisfies readonly (readonly [string, string, Weekday])[];
 
-/** Monday to Friday, as indexes into `days`, which the app sums up as "Weekdays". */
-const WORKING_DAYS = [0, 1, 2, 3, 4];
+/** Monday to Friday, which the app sums up as "Weekdays". */
+const WORKING_DAYS: readonly Weekday[] = ["mon", "tue", "wed", "thu", "fri"];
 /** Any date will do: the demo's routines repeat every day, week or month from it. */
 const STARTS_ON = "2026-01-05";
 /** The day of the month a monthly routine runs on. The app's summary doesn't name it, so the demo has no picker for it. */
@@ -34,7 +34,7 @@ const HOURS_IN_DAY = 24;
 const ROW_LABEL = "w-16 text-sm font-semibold";
 
 /** How the app words a routine, e.g. "Weekdays at 8:00". */
-function describeRoutine(repeat: Repeat, pickedDays: readonly number[], hour: number) {
+function describeRoutine(repeat: Repeat, pickedDays: readonly Weekday[], hour: number) {
 	const times = [hour * 60];
 	if (repeat === "daily") {
 		return calendarScheduleLabel({ repeat: "daily", every: 1, times, startsOn: STARTS_ON });
@@ -52,7 +52,7 @@ function describeRoutine(repeat: Repeat, pickedDays: readonly number[], hour: nu
 	return calendarScheduleLabel({
 		repeat: "weekly",
 		every: 1,
-		days: pickedDays.flatMap((day) => days[day]?.[2] ?? []),
+		days: pickedDays,
 		times,
 		startsOn: STARTS_ON,
 	});
@@ -61,14 +61,16 @@ function describeRoutine(repeat: Repeat, pickedDays: readonly number[], hour: nu
 /** A routine's settings to play with, and the summary the app shows for them. */
 export function RoutineBuilder() {
 	const [repeat, setRepeat] = useState<Repeat>("weekly");
-	const [pickedDays, setPickedDays] = useState<readonly number[]>(WORKING_DAYS);
+	const [pickedDays, setPickedDays] = useState<readonly Weekday[]>(WORKING_DAYS);
 	const [hour, setHour] = useState(8);
 	const bot = cast.inboxSorter;
 
-	function toggleDay(day: number) {
-		setPickedDays((current) =>
-			current.includes(day) ? current.filter((d) => d !== day) : [...current, day].sort(),
-		);
+	/** Picks or unpicks a day, keeping the picked ones in the week's order. */
+	function toggleDay(day: Weekday) {
+		setPickedDays((current) => {
+			const picked = current.includes(day) ? current.filter((d) => d !== day) : [...current, day];
+			return days.map(([, , weekday]) => weekday).filter((weekday) => picked.includes(weekday));
+		});
 	}
 
 	return (
@@ -84,16 +86,16 @@ export function RoutineBuilder() {
 				{repeat === "weekly" && (
 					<div className="flex flex-wrap items-center gap-1.5">
 						<span className={ROW_LABEL}>Days</span>
-						{days.map(([short, long], day) => (
+						{days.map(([short, long, weekday]) => (
 							<button
 								key={long}
 								type="button"
 								aria-label={long}
-								aria-pressed={pickedDays.includes(day)}
-								onClick={() => toggleDay(day)}
+								aria-pressed={pickedDays.includes(weekday)}
+								onClick={() => toggleDay(weekday)}
 								className={cn(
 									"size-8 rounded-full text-xs font-semibold transition-colors",
-									pickedDays.includes(day)
+									pickedDays.includes(weekday)
 										? "bg-brand text-brand-foreground"
 										: "bg-muted text-muted-foreground",
 								)}
@@ -130,7 +132,10 @@ export function RoutineBuilder() {
 					<span className="font-semibold">Morning inbox sweep</span>
 					<span className="text-sm text-muted-foreground">
 						{bot.name}
-						<span className="ms-3">{describeRoutine(repeat, pickedDays, hour)}</span>
+						{/* Read out as it changes, since the controls that change it stay put. */}
+						<span role="status" className="ms-3">
+							{describeRoutine(repeat, pickedDays, hour)}
+						</span>
 					</span>
 				</div>
 			</div>

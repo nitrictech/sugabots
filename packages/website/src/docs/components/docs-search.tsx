@@ -5,6 +5,9 @@ import { CornerDownLeftIcon, SearchIcon } from "lucide-react";
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { type SearchedPage, searchDocs, searchedPages, searchWords } from "@/docs/search";
 
+/** The key code browsers give a key press an input method is handling. */
+const INPUT_METHOD_KEY_CODE = 229;
+
 /** One row of the search's list: a page, or a section of one, to go to. */
 interface Destination {
 	key: string;
@@ -139,7 +142,8 @@ export function DocsSearch() {
 
 	function moveThroughList(event: KeyboardEvent<HTMLInputElement>) {
 		// While an input method is composing a word, its own arrows and Enter pick and confirm the word.
-		if (event.nativeEvent.isComposing) return;
+		// Safari sends the Enter that confirms it after composing ends, marked only by key code 229.
+		if (event.nativeEvent.isComposing || event.keyCode === INPUT_METHOD_KEY_CODE) return;
 		if (event.key === "ArrowDown" || event.key === "ArrowUp") {
 			event.preventDefault();
 			if (destinations.length === 0) return;

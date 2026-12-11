@@ -23,5 +23,6 @@ function DocsPage() {
 	const { slug } = Route.useParams();
 	// The loader has already turned an unknown slug away.
 	const page = findDocPage(slug);
-	return page ? <DocsArticle page={page} /> : null;
+	// Keyed by page, so moving to another page starts it fresh: Copy page's feedback is for the page it copied.
+	return page ? <DocsArticle key={page.slug} page={page} /> : null;
 }

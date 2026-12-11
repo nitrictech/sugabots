@@ -60,8 +60,11 @@ const CODE_FENCE = /^(```|~~~)/;
 /** Lines of MDX's code, an import, an export or an expression, rather than the page's words. */
 const CODE_LINE = /^\s*(import\s|export\s|\{)/;
 
-/** A component's opening or closing tag. */
-const COMPONENT_TAG = /<\/?[A-Za-z][^>]*>/g;
+/**
+ * A component's opening or closing tag. MDX components are capitalized, which
+ * tells them from placeholders such as `<token>` or `<no-reply@example.com>`.
+ */
+const COMPONENT_TAG = /<\/?[A-Z]\w*(\s[^>]*)?\/?>/g;
 
 /** The title a component shows, such as a tip's. */
 const SHOWN_TITLE = /\btitle="([^"]*)"/;

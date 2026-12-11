@@ -1,7 +1,7 @@
 import { Link, useLocation } from "@tanstack/react-router";
 import { cn } from "cn";
 import { MenuIcon, XIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { docGroups } from "@/docs/nav";
 import { findDocPage } from "@/docs/pages";
 import { docsColumnPadding } from "@/layout";
@@ -18,7 +18,13 @@ const pageLink =
 function DocsLinks({ onFollow }: { onFollow?: () => void }) {
 	return (
 		<div className="flex flex-col gap-8">
-			<Link to="/docs" activeOptions={{ exact: true }} onClick={onFollow} className={pageLink}>
+			<Link
+				to="/docs"
+				// A query string, such as a campaign's, doesn't make it another page.
+				activeOptions={{ exact: true, includeSearch: false }}
+				onClick={onFollow}
+				className={pageLink}
+			>
 				{gettingStartedMeta.title}
 			</Link>
 			{docGroups.map((group) => (
@@ -64,16 +70,20 @@ export function DocsMenu() {
 	// biome-ignore lint/correctness/useExhaustiveDependencies: runs when the page changes
 	useEffect(() => setOpen(false), [pathname]);
 
+	// Closing it removes the focused link, so focus goes back to the button that opened it.
+	const closeMenu = useCallback(() => {
+		setOpen(false);
+		toggle.current?.focus();
+	}, []);
+
 	useEffect(() => {
 		if (!open) return;
 		function closeOnEscape(event: KeyboardEvent) {
-			if (event.key !== "Escape") return;
-			setOpen(false);
-			toggle.current?.focus();
+			if (event.key === "Escape") closeMenu();
 		}
 		window.addEventListener("keydown", closeOnEscape);
 		return () => window.removeEventListener("keydown", closeOnEscape);
-	}, [open]);
+	}, [open, closeMenu]);
 
 	return (
 		<div className="lg:hidden">
@@ -94,7 +104,7 @@ export function DocsMenu() {
 					className="absolute inset-x-0 top-full max-h-below-header overflow-y-auto border-b bg-background px-3 py-6 shadow-2xl"
 				>
 					{/* Following a link closes the menu, even to the page already open. */}
-					<DocsLinks onFollow={() => setOpen(false)} />
+					<DocsLinks onFollow={closeMenu} />
 				</nav>
 			)}
 		</div>
