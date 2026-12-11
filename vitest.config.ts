@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import { loadEnv } from "vite";
 import { defineConfig } from "vitest/config";
@@ -72,7 +73,7 @@ export default defineConfig({
 				// load the real pages, and `@/` as the site imports it.
 				plugins: [docsMdx()],
 				resolve: {
-					alias: { "@": new URL("packages/website/src/", import.meta.url).pathname },
+					alias: { "@": fileURLToPath(new URL("packages/website/src/", import.meta.url)) },
 				},
 				test: {
 					name: "website",

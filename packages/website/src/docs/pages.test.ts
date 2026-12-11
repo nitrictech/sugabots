@@ -20,8 +20,9 @@ describe("a docs page's Markdown version", () => {
 
 	it("lists every built-in tool that Tools and approvals shows in its cards", () => {
 		const markdown = markdownOf("tools-and-approvals");
-		for (const { name, description } of builtInToolCatalog) {
+		for (const { key, name, description } of builtInToolCatalog) {
 			expect(markdown).toContain(name);
+			expect(markdown).toContain(key);
 			expect(markdown).toContain(description);
 		}
 	});

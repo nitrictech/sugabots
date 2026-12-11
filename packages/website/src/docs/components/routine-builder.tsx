@@ -1,5 +1,5 @@
 import type { Weekday } from "@sugabots/contracts";
-import { calendarScheduleLabel } from "@sugabots/contracts/routine-schedule-label";
+import { calendarScheduleLabel, inWeekOrder } from "@sugabots/contracts/routine-schedule-label";
 import { cn } from "cn";
 import { MinusIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
@@ -69,7 +69,7 @@ export function RoutineBuilder() {
 	function toggleDay(day: Weekday) {
 		setPickedDays((current) => {
 			const picked = current.includes(day) ? current.filter((d) => d !== day) : [...current, day];
-			return days.map(([, , weekday]) => weekday).filter((weekday) => picked.includes(weekday));
+			return inWeekOrder(picked);
 		});
 	}
 

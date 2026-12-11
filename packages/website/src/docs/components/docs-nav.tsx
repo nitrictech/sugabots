@@ -64,6 +64,7 @@ export function DocsSidebar() {
 export function DocsMenu() {
 	const [open, setOpen] = useState(false);
 	const toggle = useRef<HTMLButtonElement>(null);
+	const menu = useRef<HTMLDivElement>(null);
 	const pathname = useLocation({ select: (location) => location.pathname });
 
 	// Going to another page, as the browser's Back button does, closes the menu.
@@ -81,12 +82,20 @@ export function DocsMenu() {
 		function closeOnEscape(event: KeyboardEvent) {
 			if (event.key === "Escape") closeMenu();
 		}
+		// Tabbing on past its last link closes it, so it doesn't cover what gets focus next.
+		function closeWhenFocusLeaves(event: FocusEvent) {
+			if (event.target instanceof Node && !menu.current?.contains(event.target)) setOpen(false);
+		}
 		window.addEventListener("keydown", closeOnEscape);
-		return () => window.removeEventListener("keydown", closeOnEscape);
+		document.addEventListener("focusin", closeWhenFocusLeaves);
+		return () => {
+			window.removeEventListener("keydown", closeOnEscape);
+			document.removeEventListener("focusin", closeWhenFocusLeaves);
+		};
 	}, [open, closeMenu]);
 
 	return (
-		<div className="lg:hidden">
+		<div ref={menu} className="lg:hidden">
 			{/* Drawn as the site header's own menu button, which this takes the place of in the docs. */}
 			<button
 				ref={toggle}

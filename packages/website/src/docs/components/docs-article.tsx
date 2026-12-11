@@ -74,11 +74,14 @@ export function DocsArticle({ page }: { page: DocPage }) {
 			title={page.title}
 			description={page.description}
 			// Only where the list of the page's sections is hidden; wide screens show it above that list.
-			titleAction={<CopyPageButton page={page} className="mt-1 shrink-0 xl:hidden" />}
+			// Keyed by page, so moving to another page starts them fresh: Copy page's feedback is for the page it copied.
+			titleAction={
+				<CopyPageButton key={page.slug} page={page} className="mt-1 shrink-0 xl:hidden" />
+			}
 			aside={
 				<>
 					{/* Its middle level with the title's first line, as it is beside the title on narrower screens. */}
-					<CopyPageButton page={page} fill className="mt-1 mb-8" />
+					<CopyPageButton key={page.slug} page={page} fill className="mt-1 mb-8" />
 					<OnThisPage headings={page.headings} />
 				</>
 			}

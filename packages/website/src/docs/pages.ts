@@ -66,6 +66,9 @@ const CODE_LINE = /^\s*(import\s|export\s|\{)/;
  */
 const COMPONENT_TAG = /<\/?[A-Z]\w*(\s[^>]*)?\/?>/g;
 
+/** The `>` that starts a quoted line, which isn't one of its words. Others, as in `<token>`, are. */
+const QUOTE_MARK = /^\s*>\s?/;
+
 /** The title a component shows, such as a tip's. */
 const SHOWN_TITLE = /\btitle="([^"]*)"/;
 
@@ -82,10 +85,10 @@ function searchText(lines: readonly string[]) {
 	return (
 		lines
 			.filter((line) => !CODE_LINE.test(line))
-			.map(withoutComponentTags)
+			.map((line) => withoutComponentTags(line.replace(QUOTE_MARK, "")))
 			.join(" ")
 			.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-			.replace(/[`*|>#]/g, " ")
+			.replace(/[`*|#]/g, " ")
 			// A table's rule under its header row.
 			.replace(/:?-{3,}:?/g, " ")
 			.replace(/\s+/g, " ")

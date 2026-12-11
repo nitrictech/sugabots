@@ -232,7 +232,7 @@ export function ChatApproval({
 			ref={card}
 			tabIndex={-1}
 			aria-label={`Approval request: ${action}`}
-			className="flex w-full max-w-md flex-col gap-2.5 rounded-3xl bg-landing-raised pt-2.5 pr-3 pb-3 pl-2.5 ring-1 ring-landing-line outline-none"
+			className="flex w-full max-w-md flex-col gap-2.5 rounded-3xl bg-landing-raised pt-2.5 pr-3 pb-3 pl-2.5 ring-1 ring-landing-line outline-none focus-visible:ring-2 focus-visible:ring-landing-accent"
 		>
 			<div className="flex items-start gap-2.5">
 				<span className="mt-px flex size-6 shrink-0 items-center justify-center rounded-md bg-landing-control text-xs font-semibold text-landing-text">

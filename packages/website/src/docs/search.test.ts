@@ -12,7 +12,7 @@ describe("searching the docs", () => {
 	});
 
 	it("finds words shown in code, angle brackets and all", () => {
-		expect(pagesFound("no-reply@example.com")).toEqual(
+		expect(pagesFound("<no-reply@example.com>")).toEqual(
 			expect.arrayContaining(["configuration", "deploy-with-docker"]),
 		);
 	});

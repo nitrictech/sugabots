@@ -59,7 +59,7 @@ function Option({ icon, name, detail }: { icon: ReactNode; name: string; detail:
 
 /** Each option in the split button's menu. */
 const menuOption =
-	"flex cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 outline-none data-highlighted:bg-landing-chip";
+	"flex cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 outline-none data-highlighted:bg-landing-chip focus-visible:ring-2 focus-visible:ring-landing-accent focus-visible:ring-inset";
 
 /**
  * Copies the page as Markdown, for pasting into a chat with an AI assistant,
