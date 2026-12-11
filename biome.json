@@ -360,7 +360,7 @@
 			"plugins": ["./lint/no-middle-dot.grit", "./lint/no-middle-dot-css.grit"]
 		},
 		{
-			"includes": ["packages/web/src/**", "!packages/web/src/ui/**"],
+			"includes": ["packages/web/src/**", "!packages/web/src/ui/primitives/**"],
 			"plugins": ["./lint/no-raw-form-fields.grit"]
 		},
 		{

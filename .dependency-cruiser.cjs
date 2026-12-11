@@ -128,6 +128,64 @@ const filesStillUsingComponentsToReplace = [
 // The resolver leaves the web app's @/ alias unresolved, so match it alongside resolved paths.
 const webSource = "(?:packages/web/src|@)";
 
+/**
+ * Each layer of the web app's `ui`, by its folder, and the layers its files may import: those
+ * beneath it, and for tokens and primitives their own, but a pattern no other pattern. The app,
+ * outside `ui`, may import any of them.
+ */
+const uiLayersMayImport = {
+	tokens: ["tokens"],
+	primitives: ["tokens", "primitives"],
+	patterns: ["tokens", "primitives"],
+};
+// The ui files that already imported a layer theirs may not when the rules were added. Take a file
+// off once it imports none, and never add one.
+const uiFilesImportingOutsideTheirLayers = [
+	"packages/web/src/ui/patterns/dialog-form.tsx",
+	"packages/web/src/ui/patterns/letter-tile.tsx",
+	"packages/web/src/ui/patterns/settings-page.tsx",
+	"packages/web/src/ui/primitives/icon-button.tsx",
+];
+// The ui files that already imported the app when the rule was added. Take a file off once it
+// imports none of it, and never add one.
+const uiFilesImportingTheApp = [
+	"packages/web/src/ui/patterns/dialog-form.tsx",
+	"packages/web/src/ui/patterns/settings-page.tsx",
+];
+// The web app's files outside `ui/primitives` that already imported Base UI when the rule was
+// added. Take a file off once it imports none, and never add one.
+const filesStillImportingBaseUi = [
+	"packages/web/src/lib/back-navigation.ts",
+	"packages/web/src/lib/resource-owner.tsx",
+	"packages/web/src/screens/BotSettingsPage.tsx",
+	"packages/web/src/screens/ConnectorsSettings.tsx",
+	"packages/web/src/screens/DetailsPanel.tsx",
+	"packages/web/src/screens/LayoutPicker.tsx",
+	"packages/web/src/screens/MentionCard.tsx",
+	"packages/web/src/screens/SettingsLayout.tsx",
+	"packages/web/src/screens/emoji-picker-popover.tsx",
+	"packages/web/src/shell/Automations.tsx",
+	"packages/web/src/shell/IconRail.tsx",
+	"packages/web/src/shell/MobileTabBar.tsx",
+	"packages/web/src/shell/OwnerSidebar.tsx",
+	"packages/web/src/shell/SearchDialog.tsx",
+	"packages/web/src/ui/patterns/settings-page.tsx",
+];
+/**
+ * What the ui rules leave out: stories, tests and their support, as this file's other rules leave
+ * them out, and shadcn's examples, which are written before Storybook runs and never committed.
+ */
+const notCheckedByUiRules = [
+	"\\.stories\\.[cm]?[jt]sx?$",
+	"\\.test\\.[cm]?[jt]sx?$",
+	"\\.test-support\\.[cm]?[jt]sx?$",
+	"^packages/web/src/ui/primitives/examples/",
+];
+/** The packages the ui rules name, which the cruise keeps, unfollowed, so a rule sees them imported. */
+const packagesNamedByRules = ["@base-ui/react", "@tanstack/react-router", "@tanstack/react-query"];
+/** Regular expressions matching each of `files`, and nothing else. */
+const exactly = (files) => files.map((file) => `^${file.replaceAll(".", "\\.")}$`);
+
 /** @type {import("dependency-cruiser").IConfiguration} */
 module.exports = {
 	forbidden: [
@@ -138,16 +196,55 @@ module.exports = {
 			severity: "error",
 			from: {
 				path: "^packages/web/src/(?:([a-z0-9/-]+)\\.tsx?$|)",
-				pathNot: [
-					"\\.stories\\.[cm]?[jt]sx?$",
-					...filesStillUsingComponentsToReplace.map((file) => `^${file.replaceAll(".", "\\.")}$`),
-				],
+				pathNot: ["\\.stories\\.[cm]?[jt]sx?$", ...exactly(filesStillUsingComponentsToReplace)],
 			},
 			to: {
 				path: `^${webSource}/(${componentsToReplace.join("|")})(?:\\.ts|\\.tsx)?$`,
 				// $1 is the importing file's path under `src`, without its extension.
 				pathNot: `^${webSource}/$1(?:\\.ts|\\.tsx)?$`,
 			},
+		},
+		...Object.entries(uiLayersMayImport).map(([layer, allowed]) => ({
+			name: `ui-${layer}-imports-only-${allowed.join("-and-")}`,
+			comment: `packages/web/src/ui/${layer} may import ${allowed.map((name) => `ui/${name}`).join(" and ")}.`,
+			severity: "error",
+			from: {
+				path: `^packages/web/src/ui/${layer}/`,
+				pathNot: [...notCheckedByUiRules, ...exactly(uiFilesImportingOutsideTheirLayers)],
+			},
+			to: { path: `^${webSource}/ui/`, pathNot: `^${webSource}/ui/(?:${allowed.join("|")})/` },
+		})),
+		{
+			name: "ui-imports-nothing-from-the-app",
+			comment:
+				"The design system knows nothing of the app: nothing in packages/web/src/ui imports the rest of src, the SDK, the contracts, TanStack Router or TanStack Query. The app passes in what a component shows.",
+			severity: "error",
+			from: {
+				path: "^packages/web/src/ui/",
+				pathNot: [...notCheckedByUiRules, ...exactly(uiFilesImportingTheApp)],
+			},
+			to: {
+				path: [
+					`^${webSource}/(?!ui/)`,
+					"^packages/(?:sdk|contracts)/",
+					"(?:^|/)node_modules/@tanstack/react-(?:router|query)/",
+				],
+			},
+		},
+		{
+			name: "base-ui-only-in-ui-primitives",
+			comment:
+				"Only packages/web/src/ui/primitives uses Base UI. Everything else in the web app composes the primitives.",
+			severity: "error",
+			from: {
+				path: "^packages/web/",
+				pathNot: [
+					"^packages/web/src/ui/primitives/",
+					...notCheckedByUiRules,
+					...exactly(filesStillImportingBaseUi),
+				],
+			},
+			to: { path: "(?:^|/)node_modules/@base-ui/react/" },
 		},
 		{
 			name: "packages-declare-what-they-import",
@@ -192,7 +289,10 @@ module.exports = {
 		// declarations, so the repo doesn't use them.
 		parser: "swc",
 		doNotFollow: { path: "node_modules" },
-		exclude: { path: "(^|/)(node_modules|dist|build|storybook-static)/" },
+		// Packages stay out of the graph, but for those a rule names.
+		exclude: {
+			path: `^(?!.*node_modules/(?:${packagesNamedByRules.join("|")})/).*(^|/)(node_modules|dist|build|storybook-static)/`,
+		},
 		combinedDependencies: true,
 		enhancedResolveOptions: {
 			exportsFields: ["exports"],
