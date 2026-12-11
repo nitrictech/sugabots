@@ -406,6 +406,7 @@ const CHECKED_WORDS: readonly CheckedWord[] = [
 	{ word: "tool part" },
 	{ word: "truncated output" },
 	{ word: "turn-taking" },
+	{ word: "welcome bot" },
 	{ word: "witness" },
 	{
 		word: "vm",

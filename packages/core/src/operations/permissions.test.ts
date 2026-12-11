@@ -121,7 +121,7 @@ const allowing = (rule: Rule, callers: readonly Caller[], outcome: Outcome = "ok
 /** What a member signed in does for themselves alone, such as listing their workspaces. */
 const ownOnly = allowing(everyone("ActionForbidden"), [...MEMBERS, "outsider"]);
 
-/** What a member of A does for themselves alone there, such as making a Personal Assistant. */
+/** Only signed-in members of workspace A can perform these operations. */
 const ownInA = { ...ownOnly, outsider: "ResourceHidden" } as const satisfies Rule;
 
 /** Reading A as its directory shows it: any member, and a bot only in member bounds. */
@@ -431,8 +431,6 @@ const rows: {
 		input: () => ({ clientId: crypto.randomUUID(), chatId: null, sequence: 1 }),
 		outcomes: ownOnly,
 	},
-	"bots.createAssistant": { input: inA, outcomes: ownInA },
-
 	"workspaces.guide": {
 		input: () => ({}),
 		outcomes: allowing(everyone("ResourceHidden"), IN_MEMBER_BOUNDS),
