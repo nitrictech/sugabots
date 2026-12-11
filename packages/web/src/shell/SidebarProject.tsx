@@ -6,36 +6,28 @@ import { problemsLabel, useOwnerProblems } from "@/lib/owner-pages.ts";
 import { projectPalettes } from "@/lib/project-looks.ts";
 import { MutedMark, NotificationsContextMenu } from "@/screens/NotificationLevelMenu.tsx";
 import { lockLabel, OwnerMark } from "@/shell/OwnerMark.tsx";
-import { hasNews, RowAttention } from "@/shell/SidebarBot.tsx";
-import { ProblemMark } from "@/ui/attention-dot.tsx";
+import { hasNews, RowEnd, RowName } from "@/shell/SidebarBot.tsx";
 import { initialOf } from "@/ui/letter-tile.tsx";
-import {
-	SidebarMenuButton,
-	SidebarMenuItem,
-	SidebarMenuSubButton,
-	SidebarMenuSubItem,
-} from "@/ui/sidebar.tsx";
+import { SidebarMenuSubButton, SidebarMenuSubItem } from "@/ui/sidebar.tsx";
 
 /** A project the viewer is in, with its unread messages, approvals and automation errors. */
 export type ProjectWithAttention = AttentionMark & { project: Project };
 
 /**
- * A project in the sidebar: one row, as a bot is, which opens the project,
- * where its chats are listed beside the rail. It says how much is new in it,
- * with an alert beside that while something is wrong that its settings or
- * automations set right, as a bot's row has, and is shaded while the page
- * open is in it. Right-clicked, it offers its notifications. A private
- * project's tile carries a lock at its corner. `sub` lists it under a kind of project.
+ * A project in the sidebar, listed under one of the Projects group's
+ * visibilities: one row, as a bot is, which opens the project, where its chats
+ * are listed beside the rail. It says how much is new in it, with an alert
+ * beside that while something is wrong that its settings or automations set
+ * right, as a bot's row has, and is shaded while the page open is in it.
+ * Right-clicked, it offers its notifications. A private project's tile carries
+ * a lock at its corner.
  */
 export function SidebarProject({
 	projectWithAttention,
 	selected,
 	notificationSettings,
-	sub = false,
 }: {
 	projectWithAttention: ProjectWithAttention;
-	/** Listed under one of the Projects group's kinds, rather than on its own. */
-	sub?: boolean;
 	/** Whether the page open is in this project. */
 	selected: boolean;
 	/** What the viewer is notified about, once loaded. */
@@ -43,38 +35,29 @@ export function SidebarProject({
 }) {
 	const { project } = projectWithAttention;
 	const problem = useProjectProblem(projectWithAttention);
-	const attention = hasNews(projectWithAttention);
 	const notificationPlace = { kind: "project", id: project.id } as const;
 	const lock = lockLabel({ project });
-	const Item = sub ? SidebarMenuSubItem : SidebarMenuItem;
-	const Button = sub ? SidebarMenuSubButton : SidebarMenuButton;
 	return (
-		<Item>
+		<SidebarMenuSubItem>
 			<NotificationsContextMenu settings={notificationSettings} place={notificationPlace}>
-				<Button
+				<SidebarMenuSubButton
 					isActive={selected}
 					render={<Link {...projectLink(project)} aria-current={selected ? "page" : undefined} />}
 				>
 					<OwnerMark ownerId={project.id} lock={lock}>
 						<ProjectInitial project={project} size="nav" />
 					</OwnerMark>
-					<span className={cn(attention && "font-semibold")}>{project.name}</span>
+					<RowName bold={hasNews(projectWithAttention)}>{project.name}</RowName>
 					{lock && <span className="sr-only">{lock}</span>}
 					<MutedMark settings={notificationSettings} place={notificationPlace} />
-					{(attention || problem) && (
-						<span className="ml-auto flex items-center gap-1.5">
-							{/* Read after its name, as a row reads what waits in it. */}
-							<span className="sr-only">, </span>
-							<RowAttention
-								unreadMessages={projectWithAttention.unreadMessages}
-								needsApproval={projectWithAttention.needsApproval}
-							/>
-							{problem && <ProblemMark label={problem} />}
-						</span>
-					)}
-				</Button>
+					<RowEnd
+						unreadMessages={projectWithAttention.unreadMessages}
+						needsApproval={projectWithAttention.needsApproval}
+						problem={problem}
+					/>
+				</SidebarMenuSubButton>
 			</NotificationsContextMenu>
-		</Item>
+		</SidebarMenuSubItem>
 	);
 }
 
@@ -84,25 +67,6 @@ function useProjectProblem({
 	failedAutomations,
 }: ProjectWithAttention): string | undefined {
 	return problemsLabel(useOwnerProblems({ project }, failedAutomations > 0));
-}
-
-export function JoinProjectIcon({ size }: { size: number }) {
-	return (
-		<svg
-			aria-hidden
-			width={size}
-			height={size}
-			viewBox="0 0 28 28"
-			fill="none"
-			stroke="currentColor"
-			strokeWidth="1.5"
-			strokeLinecap="round"
-			className="shrink-0"
-		>
-			<path d="M8 12h12 M8 16h12 M12 7l-2 14 M18 7l-2 14" />
-			<path d="M20 5h6 M23 2v6" />
-		</svg>
-	);
 }
 
 type ProjectMarkSource = Pick<Project, "name" | "color">;

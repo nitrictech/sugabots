@@ -23,7 +23,7 @@ import {
 	resourceProjectId,
 } from "@/lib/resource-owner.tsx";
 import { useSession } from "@/lib/session.ts";
-import { useHideSidebar } from "@/lib/sidebar-hidden.tsx";
+import { useHideSidebar } from "@/lib/sidebar-open.tsx";
 import { outcomeOf, RunStatus } from "@/screens/AutomationRun.tsx";
 import { ParticipantFaces } from "@/screens/ParticipantFaces.tsx";
 import { formatElapsed } from "@/screens/tool-activity.ts";

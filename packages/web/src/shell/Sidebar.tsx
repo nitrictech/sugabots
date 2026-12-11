@@ -6,12 +6,12 @@ import type {
 	Workspace,
 } from "@sugabots/contracts";
 import { Link, useMatchRoute, useParams } from "@tanstack/react-router";
-import { ChevronRightIcon, Lock, MoreHorizontal, Plus, Settings2, User, Users } from "lucide-react";
-import type { ReactNode } from "react";
+import { ChevronRightIcon, Lock, MoreHorizontal, Plus, User, Users } from "lucide-react";
+import type { ReactElement, ReactNode } from "react";
 import { findBot, ownAssistants, useBots } from "@/lib/bots.ts";
 import { useAttentionMarks } from "@/lib/chats.ts";
 import { useFolded } from "@/lib/folded.ts";
-import { botsLink, projectsLink, settingsLink } from "@/lib/links.ts";
+import { botsLink, projectsLink } from "@/lib/links.ts";
 import { useNotificationSettings } from "@/lib/notifications.ts";
 import { useOpenSettings } from "@/lib/open-settings.ts";
 import { OWNER_PAGE_NAMES } from "@/lib/owner-pages.ts";
@@ -20,7 +20,6 @@ import type { ResourceOwner } from "@/lib/resource-owner.tsx";
 import { useSession, useSignOut } from "@/lib/session.ts";
 import { useWorkspace, useWorkspaces } from "@/lib/workspace.ts";
 import { AccountMenu } from "@/shell/AccountMenu.tsx";
-import { HelpMenu } from "@/shell/HelpMenu.tsx";
 import { IconRail } from "@/shell/IconRail.tsx";
 import { useNewBot } from "@/shell/NewBot.tsx";
 import { useNewProject } from "@/shell/NewProject.tsx";
@@ -29,7 +28,6 @@ import { SearchRow } from "@/shell/SearchDialog.tsx";
 import { type BotStanding, SidebarBot } from "@/shell/SidebarBot.tsx";
 import { type ProjectWithAttention, SidebarProject } from "@/shell/SidebarProject.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
 import {
 	SidebarContent,
 	SidebarFooter,
@@ -46,8 +44,8 @@ import {
 	useSidebar,
 } from "@/ui/sidebar.tsx";
 
-/** What the sidebar shades as open besides a bot or project: settings, or the project directory. */
-export type SidebarView = "settings" | "projects";
+/** What the sidebar shades as open besides a bot or project: settings, or the project or bot directory. */
+export type SidebarView = "settings" | "projects" | "bots";
 
 /**
  * The column down the left. While the address is one of a bot's or a
@@ -55,11 +53,8 @@ export type SidebarView = "settings" | "projects";
  * automations), the workspace narrowed to `IconRail` at the far left, and
  * beside it that bot's or project's own sidebar, `OwnerSidebar`. Everywhere
  * else: the member's Personal Assistants, the projects they are in, the bots
- * they pinned, and you, Settings and Help at the foot. Its top is always left
- * clear for the button that puts it away, which sits over it while a chat is
- * open, so what is under it never moves; without `resizable`, its edge does
- * not drag. A phone has `MobileTabBar` and
- * `MobileHome` instead.
+ * they pinned, and you, Settings and Help at the foot. A phone has
+ * `MobileTabBar` and `MobileHome` instead.
  */
 export function Sidebar() {
 	const { data: projects } = useProjects();
@@ -79,16 +74,18 @@ export function Sidebar() {
 		...attentionMarkOf(assistant.defaultProjectId),
 	}));
 	// In the order the sidebar groups them, so the rail it narrows to keeps that order.
-	const projectStandings = inKindOrder(
+	const projectStandings = inVisibilityOrder(
 		(projects ?? []).filter((project) => project.isMember),
-		PROJECT_KINDS,
+		PROJECT_VISIBILITIES,
 	).map((project) => ({ project, ...attentionMarkOf(project.id) }));
-	const botStandings = inKindOrder(sidebarBots(bots ?? []), BOT_KINDS).map((bot) => ({
+	const botStandings = inVisibilityOrder(sidebarBots(bots ?? []), BOT_VISIBILITIES).map((bot) => ({
 		bot,
 		...attentionMarkOf(bot.defaultProjectId),
 	}));
 	const owner = useOwnerInView(place);
-
+	// A phone has its own home and tabs instead, so shadcn's phone sheet is never drawn.
+	const { isMobile } = useSidebar();
+	if (isMobile) return null;
 	return (
 		<>
 			<SidebarView
@@ -124,6 +121,16 @@ export function Sidebar() {
 							owner={owner}
 							selectedChatId={place.chatId}
 							page={place.ownerPage}
+							newChatOpen={place.newChatOpen}
+							footer={
+								<SidebarFootControls
+									view={place.view}
+									workspace={workspace}
+									workspaces={workspaces ?? []}
+									signedIn={session.member ?? undefined}
+									onSignOut={() => void signOut()}
+								/>
+							}
 						/>
 					)
 				}
@@ -156,6 +163,11 @@ function useOwnerInView(place: SidebarPlace): ResourceOwner | undefined {
 	return undefined;
 }
 
+/** Whether a bot's or project's own sidebar is open beside the rail, which needs the wider sidebar. */
+export function useNestedSidebarOpen(): boolean {
+	return useOwnerInView(useSidebarPlace()) !== undefined;
+}
+
 /** Where the address is, as the sidebar marks it. */
 interface SidebarPlace {
 	/** The project the address is in, if any. */
@@ -168,6 +180,8 @@ interface SidebarPlace {
 	atHome: boolean;
 	/** The chat open, if one is. */
 	chatId: string | undefined;
+	/** Whether the bot's or project's new chat page is open. */
+	newChatOpen: boolean;
 	view: SidebarView | undefined;
 }
 
@@ -179,7 +193,9 @@ function useSidebarPlace(): SidebarPlace {
 		? "settings"
 		: matchRoute({ to: "/$workspace/projects" })
 			? "projects"
-			: undefined;
+			: matchRoute({ to: "/$workspace/bots" })
+				? "bots"
+				: undefined;
 	return {
 		projectSlug: project,
 		botHandle: bot,
@@ -190,6 +206,10 @@ function useSidebarPlace(): SidebarPlace {
 		),
 		atHome: Boolean(matchRoute({ to: "/$workspace" })),
 		chatId: chat,
+		newChatOpen: Boolean(
+			matchRoute({ to: "/$workspace/bots/$bot/new" }) ||
+				matchRoute({ to: "/$workspace/projects/$project/new" }),
+		),
 		view,
 	};
 }
@@ -241,228 +261,238 @@ export function SidebarView({
 	/** Shown in place of the projects and bots, as a bot's or project's own sidebar is on its pages. */
 	focus?: ReactNode;
 }) {
-	const [folded, toggleFolded] = useFolded();
 	const { state } = useSidebar();
+	if (focus) {
+		return (
+			// shadcn's nested sidebars (its sidebar-09 block): the rail, then the bot's or project's own.
+			// Put away, the rail stays.
+			<SidebarFrame
+				collapsible="icon"
+				role="navigation"
+				aria-label="Sidebar"
+				className="overflow-hidden *:data-[sidebar=sidebar]:flex-row"
+			>
+				{rail}
+				{focus}
+			</SidebarFrame>
+		);
+	}
+	// Put away, it's off screen, so its links leave the tab order; its edge, which brings it back, stays.
+	const away = state === "collapsed";
 	return (
 		// A landmark, as the stock sidebar draws plain boxes, so a screen reader can jump to it.
-		// Put away, it is off screen, so its links leave the tab order too.
-		<SidebarFrame role="navigation" aria-label="Sidebar" inert={state === "collapsed"}>
-			{focus ? (
-				<div className="flex min-h-0 flex-1">
-					{rail}
-					<div className="flex min-h-0 min-w-0 flex-1 flex-col">{focus}</div>
-				</div>
-			) : (
-				<>
-					<SidebarHeader>
+		<SidebarFrame role="navigation" aria-label="Sidebar">
+			<SidebarHeader inert={away}>
+				<SidebarMenu>
+					<SidebarMenuItem>
+						<SearchRow />
+					</SidebarMenuItem>
+				</SidebarMenu>
+			</SidebarHeader>
+			<SidebarContent inert={away}>
+				{/* Personal Assistants always lead, above everything they can help with. */}
+				{assistants.length > 0 && (
+					<SidebarGroup>
 						<SidebarMenu>
-							<SidebarMenuItem>
-								<SearchRow />
-							</SidebarMenuItem>
+							{assistants.map((assistant, place) => (
+								<SidebarBot
+									key={assistant.bot.id}
+									standing={assistant}
+									selected={
+										(assistantOpen && place === 0) || assistant.bot.handle === currentBotHandle
+									}
+									notificationSettings={notificationSettings}
+								/>
+							))}
 						</SidebarMenu>
-					</SidebarHeader>
-					<SidebarContent>
-						{/* Personal Assistants always lead, above everything they can help with. */}
-						{assistants.length > 0 && (
-							<SidebarGroup>
-								<SidebarMenu>
-									{assistants.map((assistant, place) => (
-										<SidebarBot
-											key={assistant.bot.id}
-											standing={assistant}
-											selected={
-												(assistantOpen && place === 0) || assistant.bot.handle === currentBotHandle
-											}
-											notificationSettings={notificationSettings}
-										/>
-									))}
-								</SidebarMenu>
-							</SidebarGroup>
-						)}
-						<SidebarGroup role="group" aria-label="Projects">
-							<SidebarGroupLabel>Projects</SidebarGroupLabel>
-							{onNewProject && (
-								<SidebarGroupAction title="New project" onClick={onNewProject}>
-									<Plus /> <span className="sr-only">New project</span>
-								</SidebarGroupAction>
-							)}
-							<SidebarMenu>
-								{PROJECT_KINDS.map((kind) => {
-									const ofKind = projects.filter(
-										({ project }) => project.visibility === kind.visibility,
-									);
-									const foldKey = `projects-${kind.visibility}`;
-									return (
-										ofKind.length > 0 && (
-											<Kind
-												key={kind.visibility}
-												kind={kind}
-												open={!folded.has(foldKey)}
-												onOpenChange={() => toggleFolded(foldKey)}
-											>
-												{ofKind.map((projectWithAttention) => (
-													<SidebarProject
-														key={projectWithAttention.project.id}
-														sub
-														projectWithAttention={projectWithAttention}
-														selected={projectWithAttention.project.slug === currentProjectSlug}
-														notificationSettings={notificationSettings}
-													/>
-												))}
-											</Kind>
-										)
-									);
-								})}
-								<SidebarMenuItem>
-									<SidebarMenuButton
-										render={
-											<Link
-												{...projectsLink()}
-												aria-current={view === "projects" ? "page" : undefined}
-											/>
-										}
-										isActive={view === "projects"}
-										className="text-sidebar-foreground/70"
-									>
-										<MoreHorizontal className="text-sidebar-foreground/70" />
-										<span>{projects.length === 0 ? "Join a project" : "All projects"}</span>
-									</SidebarMenuButton>
-								</SidebarMenuItem>
-							</SidebarMenu>
-						</SidebarGroup>
-						<SidebarGroup role="group" aria-label="Bots">
-							<SidebarGroupLabel>Bots</SidebarGroupLabel>
-							{onNewBot && (
-								<SidebarGroupAction title="New bot" onClick={onNewBot}>
-									<Plus /> <span className="sr-only">New bot</span>
-								</SidebarGroupAction>
-							)}
-							<SidebarMenu>
-								{BOT_KINDS.map((kind) => {
-									const ofKind = bots.filter(({ bot }) => bot.visibility === kind.visibility);
-									const foldKey = `bots-${kind.visibility}`;
-									return (
-										ofKind.length > 0 && (
-											<Kind
-												key={kind.visibility}
-												kind={kind}
-												open={!folded.has(foldKey)}
-												onOpenChange={() => toggleFolded(foldKey)}
-											>
-												{ofKind.map((standing) => (
-													<SidebarBot
-														key={standing.bot.id}
-														sub
-														standing={standing}
-														selected={standing.bot.handle === currentBotHandle}
-														notificationSettings={notificationSettings}
-													/>
-												))}
-											</Kind>
-										)
-									);
-								})}
-								<SidebarMenuItem>
-									<SidebarMenuButton
-										render={<Link {...botsLink()} />}
-										className="text-sidebar-foreground/70"
-									>
-										<MoreHorizontal className="text-sidebar-foreground/70" />
-										<span>All bots</span>
-									</SidebarMenuButton>
-								</SidebarMenuItem>
-							</SidebarMenu>
-						</SidebarGroup>
-					</SidebarContent>
-				</>
-			)}
-			<SidebarFooter>
-				<div className="flex items-center gap-1.5">
-					{signedIn && workspace ? (
-						<AccountMenu
-							signedIn={signedIn}
-							current={workspace}
-							workspaces={workspaces}
-							onSignOut={onSignOut}
+					</SidebarGroup>
+				)}
+				<VisibilityGroup
+					label="Projects"
+					newLabel="New project"
+					onNew={onNewProject}
+					visibilities={PROJECT_VISIBILITIES}
+					entries={projects}
+					visibilityOf={({ project }) => project.visibility}
+					all={{
+						link: <Link {...projectsLink()} activeOptions={{ exact: true }} />,
+						label: projects.length === 0 ? "Join a project" : "All projects",
+						open: view === "projects",
+					}}
+				>
+					{(projectWithAttention) => (
+						<SidebarProject
+							key={projectWithAttention.project.id}
+							projectWithAttention={projectWithAttention}
+							selected={projectWithAttention.project.slug === currentProjectSlug}
+							notificationSettings={notificationSettings}
 						/>
-					) : (
-						<span className="flex-1" />
 					)}
-					{workspace && (
-						<IconButton
-							label="Settings"
-							side="top"
-							aria-current={view === "settings" ? "page" : undefined}
-							shape="square"
-							render={<Link {...settingsLink()} />}
-							className="size-7 text-muted-foreground [&_svg]:size-4"
-						>
-							<Settings2 size={16} strokeWidth={1.75} />
-						</IconButton>
+				</VisibilityGroup>
+				<VisibilityGroup
+					label="Bots"
+					newLabel="New bot"
+					onNew={onNewBot}
+					visibilities={BOT_VISIBILITIES}
+					entries={bots}
+					visibilityOf={({ bot }) => bot.visibility}
+					all={{
+						link: <Link {...botsLink()} activeOptions={{ exact: true }} />,
+						label: "All bots",
+						open: view === "bots",
+					}}
+				>
+					{(standing) => (
+						<SidebarBot
+							key={standing.bot.id}
+							sub
+							standing={standing}
+							selected={standing.bot.handle === currentBotHandle}
+							notificationSettings={notificationSettings}
+						/>
 					)}
-					<HelpMenu />
-				</div>
+				</VisibilityGroup>
+			</SidebarContent>
+			<SidebarFooter inert={away}>
+				<SidebarFootControls
+					view={view}
+					workspace={workspace}
+					workspaces={workspaces}
+					signedIn={signedIn}
+					onSignOut={onSignOut}
+				/>
 			</SidebarFooter>
 			<SidebarRail />
 		</SidebarFrame>
 	);
 }
 
-/** A kind of bot or project, as a group's row that its bots or projects are listed under. */
-interface KindOfOwner<Visibility> {
+/**
+ * A group of the sidebar, Projects or Bots: its label, the + that makes one, a
+ * folding row per visibility with what has it listed under it (a visibility
+ * with nothing is left out), then the row to the full directory, as shadcn's
+ * sidebar-07 ends a group with "More".
+ */
+function VisibilityGroup<Entry, Visibility extends string>({
+	label,
+	newLabel,
+	onNew,
+	visibilities,
+	entries,
+	visibilityOf,
+	all,
+	children,
+}: {
+	label: string;
+	newLabel: string;
+	/** Absent when the viewer may not make one. */
+	onNew?: () => void;
+	visibilities: readonly VisibilityRow<Visibility>[];
+	entries: readonly Entry[];
+	visibilityOf: (entry: Entry) => Visibility;
+	/** The directory's link, matched exactly so a page under it isn't marked as the directory. */
+	all: { link: ReactElement; label: string; open: boolean };
+	children: (entry: Entry) => ReactNode;
+}) {
+	const [folded, toggleFolded] = useFolded();
+	return (
+		<SidebarGroup role="group" aria-label={label}>
+			<SidebarGroupLabel>{label}</SidebarGroupLabel>
+			{onNew && (
+				<SidebarGroupAction title={newLabel} onClick={onNew}>
+					<Plus /> <span className="sr-only">{newLabel}</span>
+				</SidebarGroupAction>
+			)}
+			<SidebarMenu>
+				{visibilities.map((row) => {
+					const listed = entries.filter((entry) => visibilityOf(entry) === row.visibility);
+					const foldKey = `${label.toLowerCase()}-${row.visibility}`;
+					return (
+						listed.length > 0 && (
+							<Collapsible
+								key={row.visibility}
+								open={!folded.has(foldKey)}
+								onOpenChange={() => toggleFolded(foldKey)}
+								className="group/collapsible"
+								render={<SidebarMenuItem />}
+							>
+								<CollapsibleTrigger render={<SidebarMenuButton />}>
+									{row.icon}
+									<span>{row.title}</span>
+									<ChevronRightIcon className="ml-auto transition-transform duration-200 group-data-open/collapsible:rotate-90" />
+								</CollapsibleTrigger>
+								<CollapsibleContent>
+									<SidebarMenuSub>{listed.map(children)}</SidebarMenuSub>
+								</CollapsibleContent>
+							</Collapsible>
+						)
+					);
+				})}
+				<SidebarMenuItem>
+					<SidebarMenuButton
+						render={all.link}
+						isActive={all.open}
+						className="text-sidebar-foreground/70"
+					>
+						<MoreHorizontal className="text-sidebar-foreground/70" />
+						<span>{all.label}</span>
+					</SidebarMenuButton>
+				</SidebarMenuItem>
+			</SidebarMenu>
+		</SidebarGroup>
+	);
+}
+
+/** You, at the foot of the workspace's sidebar and of a bot's or project's, with Settings and Help in your menu. */
+function SidebarFootControls({
+	view,
+	workspace,
+	workspaces,
+	signedIn,
+	onSignOut,
+}: {
+	view: SidebarView | undefined;
+	workspace?: Workspace;
+	workspaces: readonly Workspace[];
+	signedIn?: { name: string; email: string; image?: string | null };
+	onSignOut: () => void;
+}) {
+	if (!signedIn || !workspace) return null;
+	return (
+		<AccountMenu
+			signedIn={signedIn}
+			current={workspace}
+			workspaces={workspaces}
+			settingsOpen={view === "settings"}
+			onSignOut={onSignOut}
+		/>
+	);
+}
+
+/** One visibility's folding row in a group, with what has that visibility listed under it. */
+interface VisibilityRow<Visibility> {
 	visibility: Visibility;
 	title: string;
 	icon: ReactNode;
 }
 
-/** The kinds of project the Projects group lists, in order: shared first, then private. */
-const PROJECT_KINDS: readonly KindOfOwner<ProjectVisibility>[] = [
+/** How the Projects group lists projects by visibility: shared first, then private. */
+const PROJECT_VISIBILITIES: readonly VisibilityRow<ProjectVisibility>[] = [
 	{ visibility: "public", title: "Public", icon: <Users /> },
 	{ visibility: "private", title: "Private", icon: <Lock /> },
 ];
 
-/** The kinds of bot the Bots group lists, in order: shared first, the viewer's own personal bots last. */
-const BOT_KINDS: readonly KindOfOwner<BotVisibility>[] = [
+/** How the Bots group lists bots by visibility: shared first, the viewer's own personal bots last. */
+const BOT_VISIBILITIES: readonly VisibilityRow<BotVisibility>[] = [
 	{ visibility: "public", title: "Public", icon: <Users /> },
 	{ visibility: "private", title: "Private", icon: <Lock /> },
 	{ visibility: "personal", title: "Personal", icon: <User /> },
 ];
 
-/** `owners` ordered by their kind, as the sidebar lists them, keeping their order within a kind. */
-function inKindOrder<Owner extends { visibility: Visibility }, Visibility>(
+/** `owners` in the order the sidebar's groups list them, keeping their order within a visibility. */
+function inVisibilityOrder<Owner extends { visibility: Visibility }, Visibility>(
 	owners: readonly Owner[],
-	kinds: readonly KindOfOwner<Visibility>[],
+	rows: readonly VisibilityRow<Visibility>[],
 ): Owner[] {
-	return kinds.flatMap((kind) => owners.filter((owner) => owner.visibility === kind.visibility));
-}
-
-/** A kind's row, which folds away the bots or projects listed under it, as shadcn's sidebar-07 nests a menu. */
-function Kind({
-	kind,
-	open,
-	onOpenChange,
-	children,
-}: {
-	kind: KindOfOwner<string>;
-	open: boolean;
-	onOpenChange: () => void;
-	children: ReactNode;
-}) {
-	return (
-		<Collapsible
-			open={open}
-			onOpenChange={onOpenChange}
-			className="group/collapsible"
-			render={<SidebarMenuItem />}
-		>
-			<CollapsibleTrigger render={<SidebarMenuButton tooltip={kind.title} />}>
-				{kind.icon}
-				<span>{kind.title}</span>
-				<ChevronRightIcon className="ml-auto transition-transform duration-200 group-data-open/collapsible:rotate-90" />
-			</CollapsibleTrigger>
-			<CollapsibleContent>
-				<SidebarMenuSub>{children}</SidebarMenuSub>
-			</CollapsibleContent>
-		</Collapsible>
-	);
+	return rows.flatMap((row) => owners.filter((owner) => owner.visibility === row.visibility));
 }

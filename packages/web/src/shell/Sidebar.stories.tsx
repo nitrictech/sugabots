@@ -116,7 +116,7 @@ export const Default = meta.story({
 			canvas.getByRole("link", { name: new RegExp(`^${accountManager.name} Private`) }),
 		).toBeVisible();
 		await expect(canvas.getByRole("link", { name: `${tripPlanner.name} Personal` })).toBeVisible();
-		await expect(canvas.getByRole("link", { name: "Settings" })).toBeVisible();
+		await expect(canvas.getByRole("button", { name: /^Account:/ })).toBeVisible();
 	},
 });
 
@@ -143,7 +143,7 @@ export const RailWithNoProjects = meta.story({
 	play: async ({ canvas }) => {
 		await waitFor(async () => {
 			const rail = canvas.getByRole("navigation", { name: "Projects and bots" });
-			const browse = within(rail).getByRole("link", { name: "Browse projects" });
+			const browse = within(rail).getByRole("link", { name: "Join a project" });
 			await expect(browse).toBeVisible();
 			await expect(browse).toHaveAttribute("href", `/${storyWorkspace.slug}/projects`);
 		});
@@ -156,11 +156,16 @@ export const RailWithNoProjects = meta.story({
  */
 export const SettingsOpen = meta.story({
 	args: { view: "settings" },
-	play: async ({ canvas }) => {
-		await expect(canvas.getByRole("link", { name: "Settings" })).toHaveAttribute(
-			"aria-current",
-			"page",
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(canvas.getByRole("button", { name: /^Account:/ }));
+		const [workspace] = (await screen.findAllByRole("menuitem")).filter((item) =>
+			item.hasAttribute("aria-haspopup"),
 		);
+		if (!workspace) throw new Error("No workspace in your menu");
+		await userEvent.click(workspace);
+		await expect(
+			await screen.findByRole("menuitem", { name: "Workspace settings" }),
+		).toHaveAttribute("aria-current", "page");
 	},
 });
 
@@ -203,7 +208,13 @@ const revenueOpen = {
 		/>
 	),
 	focus: (
-		<OwnerSidebar owner={{ project: privateRevenue }} selectedChatId={undefined} page={undefined} />
+		<OwnerSidebar
+			owner={{ project: privateRevenue }}
+			selectedChatId={undefined}
+			page={undefined}
+			newChatOpen={false}
+			footer={null}
+		/>
 	),
 };
 

@@ -2527,14 +2527,15 @@ describe("workspace settings", () => {
 });
 
 describe("settings, over the page they were opened on", () => {
-	/** The sidebar's own Settings, at its foot, rather than the bot's among its pages. */
-	function settingsInSidebar(sidebar: HTMLElement): HTMLElement {
-		const pages = within(sidebar).getByRole("navigation", { name: `${linear.name}'s pages` });
-		const gear = within(sidebar)
-			.getAllByRole("link", { name: "Settings" })
-			.find((link) => !pages.contains(link));
-		if (!gear) throw new Error("No Settings at the sidebar's foot");
-		return gear;
+	/** Opens the workspace's settings from your menu at the sidebar's foot, rather than the bot's among its pages. */
+	async function openWorkspaceSettings(sidebar: HTMLElement) {
+		fireEvent.click(await within(sidebar).findByRole("button", { name: /^Account:/ }));
+		const [workspace] = (await screen.findAllByRole("menuitem")).filter((item) =>
+			item.hasAttribute("aria-haspopup"),
+		);
+		if (!workspace) throw new Error("No workspace in your menu");
+		fireEvent.click(workspace);
+		fireEvent.click(await screen.findByRole("menuitem", { name: "Workspace settings" }));
 	}
 
 	interface Opened {
@@ -2554,11 +2555,10 @@ describe("settings, over the page they were opened on", () => {
 		return { router, composer, sidebar, botPages };
 	}
 
-	it("opens over a bot's page, keeping the page and the bot's sidebar beneath, with Settings shaded", async () => {
+	it("opens over a bot's page, keeping the page and the bot's sidebar beneath", async () => {
 		const { router, composer, sidebar, botPages } = await openBotPage();
 
-		const settings = settingsInSidebar(sidebar);
-		fireEvent.click(settings);
+		await openWorkspaceSettings(sidebar);
 
 		await screen.findByRole("dialog", { name: "Settings" });
 		expect(router.state.location.pathname).toBe(linearPage);
@@ -2566,7 +2566,6 @@ describe("settings, over the page they were opened on", () => {
 		expect(screen.getByLabelText(`Message ${linear.name}`)).toBe(composer);
 		expect(sidebar.contains(botPages)).toBe(true);
 		expect(sidebar.closest("[inert]")).not.toBeNull();
-		expect(settings.getAttribute("aria-current")).toBe("page");
 	});
 
 	it.each([
@@ -2579,7 +2578,7 @@ describe("settings, over the page they were opened on", () => {
 		["the browser's Back", ({ router }: Opened) => router.history.back()],
 	])("closes by %s onto the page as it was", async (_way, close) => {
 		const { router, composer, sidebar } = await openBotPage();
-		fireEvent.click(settingsInSidebar(sidebar));
+		await openWorkspaceSettings(sidebar);
 		const dialog = await screen.findByRole("dialog", { name: "Settings" });
 
 		close({ router, dialog });
@@ -2591,7 +2590,7 @@ describe("settings, over the page they were opened on", () => {
 
 	it("goes back from a tablet section to its list without adding a history entry", async () => {
 		const { router, sidebar } = await openBotPage();
-		fireEvent.click(settingsInSidebar(sidebar));
+		await openWorkspaceSettings(sidebar);
 		const list = await screen.findByRole("navigation", { name: "Settings sections" });
 		fireEvent.click(await within(list).findByRole("link", { name: /^Members/ }));
 		const dialog = await screen.findByRole("dialog", { name: "Settings" });
@@ -2611,7 +2610,7 @@ describe("settings, over the page they were opened on", () => {
 
 	it("goes back from a member's page to Members on a tablet without adding a history entry", async () => {
 		const { router, sidebar } = await openBotPage();
-		fireEvent.click(settingsInSidebar(sidebar));
+		await openWorkspaceSettings(sidebar);
 		const list = await screen.findByRole("navigation", { name: "Settings sections" });
 		fireEvent.click(await within(list).findByRole("link", { name: /^Members/ }));
 		const dialog = await screen.findByRole("dialog", { name: "Settings" });
@@ -2630,7 +2629,7 @@ describe("settings, over the page they were opened on", () => {
 
 	it("moves between sections and into a member's page over the same page, and closes onto it", async () => {
 		const { router, composer, sidebar } = await openBotPage();
-		fireEvent.click(settingsInSidebar(sidebar));
+		await openWorkspaceSettings(sidebar);
 		const navigation = await screen.findByRole("navigation", { name: "Settings" });
 
 		fireEvent.click(await within(navigation).findByRole("link", { name: /^Members/ }));

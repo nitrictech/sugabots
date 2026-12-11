@@ -1,4 +1,4 @@
-import { useInShell } from "@/lib/sidebar-hidden.tsx";
+import { useInShell } from "@/lib/sidebar-open.tsx";
 import { Separator } from "@/ui/separator.tsx";
 import { SidebarTrigger, useSidebar } from "@/ui/sidebar.tsx";
 

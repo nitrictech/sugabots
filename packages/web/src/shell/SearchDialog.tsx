@@ -232,13 +232,9 @@ function returnTarget(opener: HTMLElement | null): HTMLElement | null {
 	);
 }
 
-/** Whether `element` is where the member can see it: on the page, drawn, and not put away, even peeking. */
+/** Whether `element` is where the member can see it: on the page, drawn, and not in a part put away, which is inert. */
 function onScreen(element: HTMLElement): boolean {
-	return (
-		element.isConnected &&
-		!element.closest('[inert], [data-slot="sidebar"][data-state="collapsed"]') &&
-		element.getClientRects().length > 0
-	);
+	return element.isConnected && !element.closest("[inert]") && element.getClientRects().length > 0;
 }
 
 /** The element with focus, if any is: what an open dialog gives focus back to. */
@@ -273,9 +269,7 @@ export function SearchRow() {
  * Search as an icon, where a header has no room for the sidebar's row, as in a
  * phone's page header. Nothing outside `SearchDialogProvider`.
  */
-export function SearchButton(
-	props: Pick<IconButtonProps, "children" | "className" | "inert" | "onFocus">,
-) {
+export function SearchButton(props: Pick<IconButtonProps, "children">) {
 	const trigger = useSearchTrigger();
 	if (!trigger) return null;
 	return <IconButton label="Search" {...props} {...trigger} />;

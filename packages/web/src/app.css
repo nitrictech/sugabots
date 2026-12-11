@@ -428,9 +428,8 @@
 		animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
 	}
 	/*
-	 * The marks move over both sidebars. Otherwise the sidebar sliding in,
-	 * drawn after them, covers a mark with its row's shading, as the open
-	 * bot's row has, until it is in place.
+	 * The marks move over both sidebars, so a row's shading, as the open bot's
+	 * row has, drawn after them, never covers a mark until it is in place.
 	 */
 	html:active-view-transition-type(rail)::view-transition-group(.owner-mark) {
 		z-index: 1;
@@ -453,15 +452,6 @@
 		animation: revert;
 		opacity: revert;
 	}
-	/* The sidebar coming in slides out from behind the rail; the one going slides back under it. */
-	html:active-view-transition-type(rail)::view-transition-new(owner-sidebar):only-child,
-	html:active-view-transition-type(rail)::view-transition-new(workspace-sidebar):only-child {
-		animation: 280ms cubic-bezier(0.32, 0.72, 0, 1) both sidebar-slide-in;
-	}
-	html:active-view-transition-type(rail)::view-transition-old(owner-sidebar):only-child,
-	html:active-view-transition-type(rail)::view-transition-old(workspace-sidebar):only-child {
-		animation: 200ms cubic-bezier(0.32, 0.72, 0, 1) both sidebar-slide-out;
-	}
 }
 
 /*
@@ -474,20 +464,6 @@
 	::view-transition-old(*),
 	::view-transition-new(*) {
 		animation: none;
-	}
-}
-
-@keyframes sidebar-slide-in {
-	from {
-		transform: translateX(-2rem);
-		opacity: 0;
-	}
-}
-
-@keyframes sidebar-slide-out {
-	to {
-		transform: translateX(-2rem);
-		opacity: 0;
 	}
 }
 
@@ -2149,6 +2125,10 @@
 @utility max-h-dialog-body {
 	max-height: 50vh;
 }
+/* The icon sidebar of shadcn's nested sidebars, as its sidebar-09 block sizes it (its `w-[calc(var(--sidebar-width-icon)+1px)]`). */
+@utility w-sidebar-icon-rail {
+	width: calc(var(--sidebar-width-icon) + 1px);
+}
 /* The new-bot dialog's height on a wide screen, so moving between its steps does not resize it. */
 @utility h-bot-editor {
 	height: 580px;
@@ -2216,10 +2196,4 @@
 }
 @utility view-transition-tabs {
 	view-transition-name: tabs;
-}
-@utility view-transition-owner-sidebar {
-	view-transition-name: owner-sidebar;
-}
-@utility view-transition-workspace-sidebar {
-	view-transition-name: workspace-sidebar;
 }

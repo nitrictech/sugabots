@@ -1,18 +1,22 @@
 import { createContext, use, useState } from "react";
-import { readStored, writeStored } from "@/lib/browser-storage.ts";
 
-const STORAGE_KEY = "sugabots-sidebar-hidden";
+/**
+ * The cookie shadcn's SidebarProvider writes each time the sidebar opens or
+ * closes (its `SIDEBAR_COOKIE_NAME`). Reading it back is left to the app.
+ */
+export const SIDEBAR_COOKIE = "sidebar_state";
 
-/** Whether the sidebar is open, and the way to change it, remembered on this device. */
-export function useStoredSidebarOpen(): [boolean, (open: boolean) => void] {
-	const [open, setOpen] = useState(() => readStored(STORAGE_KEY) !== "true");
-	return [
-		open,
-		(next: boolean) => {
-			setOpen(next);
-			writeStored(STORAGE_KEY, String(!next));
-		},
-	];
+/** Whether the sidebar is open, and the way to change it, starting as it was last left on this device. */
+export function useRememberedSidebarOpen(): [boolean, (open: boolean) => void] {
+	return useState(() => readSidebarCookie() !== "false");
+}
+
+function readSidebarCookie(): string | undefined {
+	const prefix = `${SIDEBAR_COOKIE}=`;
+	return document.cookie
+		.split("; ")
+		.find((cookie) => cookie.startsWith(prefix))
+		?.slice(prefix.length);
 }
 
 /** The shell's way to put the sidebar away; absent outside the shell, as in a page's story or test. */

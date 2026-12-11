@@ -2,11 +2,11 @@ import type { LivelyFace } from "@sugabots/avatars";
 import type { AttentionMark, Bot, NotificationSettings } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { useRef } from "react";
+import { type ReactNode, useRef } from "react";
 import { botLink } from "@/lib/links.ts";
 import { formatCount } from "@/lib/name-list.ts";
 import { problemsLabel, useOwnerProblems } from "@/lib/owner-pages.ts";
-import { useHideSidebar } from "@/lib/sidebar-hidden.tsx";
+import { useHideSidebar } from "@/lib/sidebar-open.tsx";
 import { MutedMark, NotificationsContextMenu } from "@/screens/NotificationLevelMenu.tsx";
 import { TurnTakingAvatar } from "@/shell/Bot.tsx";
 import { lockLabel, OWNER_MARK_SIZE_PX, OwnerMark } from "@/shell/OwnerMark.tsx";
@@ -27,17 +27,21 @@ export type BotStanding = AttentionMark & { bot: Bot };
  * and beside that an alert while something is wrong that its settings or
  * automations set right. Right-clicked, it offers its notifications.
  * A private bot's face carries a lock at its corner, as a personal bot's
- * does unless it is a Personal Assistant. `sub` lists it under a kind of bot.
+ * does unless it is a Personal Assistant. `sub` lists it under one of the
+ * Bots group's visibilities; `size="lg"` gives it a phone's taller row.
  */
 export function SidebarBot({
 	standing,
 	selected,
 	notificationSettings,
 	sub = false,
+	size,
 }: {
 	standing: BotStanding;
-	/** Listed under one of the Bots group's kinds, rather than on its own. */
+	/** Listed under one of the Bots group's visibilities, rather than on its own. */
 	sub?: boolean;
+	/** shadcn's row size, for a top-level row; `lg` is tall enough for a thumb. */
+	size?: "default" | "lg";
 	/** Whether the bot's page is the one open. */
 	selected: boolean;
 	notificationSettings?: NotificationSettings;
@@ -49,39 +53,68 @@ export function SidebarBot({
 	const attention = hasNews(standing);
 	const lock = lockLabel({ bot });
 	const notificationPlace = { kind: "bot", id: bot.id } as const;
-	const Item = sub ? SidebarMenuSubItem : SidebarMenuItem;
-	const Button = sub ? SidebarMenuSubButton : SidebarMenuButton;
+	const link = (
+		<Link
+			{...botLink(bot)}
+			aria-current={selected ? "page" : undefined}
+			onDoubleClick={hideSidebar}
+			onPointerEnter={() => face.current?.hop()}
+		/>
+	);
+	const content = (
+		<>
+			<OwnerMark ownerId={bot.id} lock={lock}>
+				<TurnTakingAvatar bot={bot} size={OWNER_MARK_SIZE_PX} faceRef={face} />
+			</OwnerMark>
+			<RowName bold={attention}>{bot.name}</RowName>
+			{lock && <span className="sr-only">{lock}</span>}
+			<MutedMark settings={notificationSettings} place={notificationPlace} />
+			<RowEnd unreadMessages={unreadMessages} needsApproval={needsApproval} problem={problem} />
+		</>
+	);
+	if (sub) {
+		return (
+			<SidebarMenuSubItem>
+				<NotificationsContextMenu settings={notificationSettings} place={notificationPlace}>
+					<SidebarMenuSubButton isActive={selected} render={link}>
+						{content}
+					</SidebarMenuSubButton>
+				</NotificationsContextMenu>
+			</SidebarMenuSubItem>
+		);
+	}
 	return (
-		<Item>
+		<SidebarMenuItem>
 			<NotificationsContextMenu settings={notificationSettings} place={notificationPlace}>
-				<Button
-					isActive={selected}
-					render={
-						<Link
-							{...botLink(bot)}
-							aria-current={selected ? "page" : undefined}
-							onDoubleClick={hideSidebar}
-							onPointerEnter={() => face.current?.hop()}
-						/>
-					}
-				>
-					<OwnerMark ownerId={bot.id} lock={lock}>
-						<TurnTakingAvatar bot={bot} size={OWNER_MARK_SIZE_PX} faceRef={face} />
-					</OwnerMark>
-					<span className={cn(attention && "font-semibold")}>{bot.name}</span>
-					{lock && <span className="sr-only">{lock}</span>}
-					<MutedMark settings={notificationSettings} place={notificationPlace} />
-					{(attention || problem) && (
-						<span className="ml-auto flex items-center gap-1.5">
-							{/* Read after its name, as a row reads what waits in it. */}
-							<span className="sr-only">, </span>
-							<RowAttention unreadMessages={unreadMessages} needsApproval={needsApproval} />
-							{problem && <ProblemMark label={problem} />}
-						</span>
-					)}
-				</Button>
+				<SidebarMenuButton isActive={selected} size={size} render={link}>
+					{content}
+				</SidebarMenuButton>
 			</NotificationsContextMenu>
-		</Item>
+		</SidebarMenuItem>
+	);
+}
+
+/**
+ * A sidebar row's name: bold while something in it is new, and cut short with
+ * an ellipsis, as the stock row only cuts its last part short and marks follow the name.
+ */
+export function RowName({ bold, children }: { bold: boolean; children: ReactNode }) {
+	return <span className={cn("min-w-0 truncate", bold && "font-semibold")}>{children}</span>;
+}
+
+/**
+ * The end of a bot's or project's row, read after its name: a dot while
+ * something waits on the viewer, and an alert while something is wrong that
+ * its settings or automations set right. Never squeezed by a long name.
+ */
+export function RowEnd({ problem, ...waiting }: Waiting & { problem: string | undefined }) {
+	if (!hasNews(waiting) && !problem) return null;
+	return (
+		<span className="ml-auto flex shrink-0 items-center gap-1.5">
+			<span className="sr-only">, </span>
+			<RowAttention {...waiting} />
+			{problem && <ProblemMark label={problem} />}
+		</span>
 	);
 }
 

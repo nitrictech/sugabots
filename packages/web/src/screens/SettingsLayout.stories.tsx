@@ -177,18 +177,23 @@ export const OverABotsPage = meta.story({
 			name: `${growthDesk.name}'s pages`,
 		});
 		await expect(botPages).toBeVisible();
-		const settings = within(sidebar)
-			.getAllByRole("link", { name: "Settings" })
-			.find((link) => !botPages.contains(link));
-		if (!settings) throw new Error("The workspace settings link is missing");
-		settings.focus();
+		// Reopened from your menu at the sidebar's foot, closing gives focus back to it.
+		const account = within(sidebar).getByRole("button", { name: /^Account:/ });
+		await userEvent.click(account);
+		const [workspace] = (await screen.findAllByRole("menuitem")).filter((item) =>
+			item.hasAttribute("aria-haspopup"),
+		);
+		if (!workspace) throw new Error("No workspace in your menu");
+		await userEvent.click(workspace);
+		// By keyboard, as the submenu takes clicks only once it has finished opening.
+		(await screen.findByRole("menuitem", { name: "Workspace settings" })).focus();
 		await userEvent.keyboard("{Enter}");
 		const reopened = await canvas.findByRole("dialog", { name: "Settings" });
 		await expect(reopened).toContainElement(document.activeElement as HTMLElement);
 
 		await userEvent.keyboard("{Escape}");
 
-		await waitFor(() => expect(settings).toHaveFocus());
+		await waitFor(() => expect(account).toHaveFocus());
 		await expect(canvas.queryByRole("dialog", { name: "Settings" })).toBeNull();
 	},
 });

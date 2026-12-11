@@ -1,10 +1,14 @@
 import { cleanup, configure } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
+import { SIDEBAR_COOKIE } from "@/lib/sidebar-open.tsx";
 
 afterEach(() => {
 	cleanup();
 	vi.unstubAllGlobals();
 	localStorage.clear();
+	// shadcn's sidebar remembers whether it is open in a cookie, which outlives a test as storage would.
+	// biome-ignore lint/suspicious/noDocumentCookie: shadcn's sidebar keeps its open state in this cookie, and the test document has no Cookie Store.
+	document.cookie = `${SIDEBAR_COOKIE}=; max-age=0; path=/`;
 	sessionStorage.clear();
 	vi.resetAllMocks();
 });

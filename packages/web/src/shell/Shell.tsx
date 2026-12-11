@@ -1,20 +1,20 @@
 import { Outlet } from "@tanstack/react-router";
 import { cn } from "cn";
-import { type ReactNode, Suspense, useRef } from "react";
+import { type CSSProperties, type ReactNode, Suspense, useRef } from "react";
 import { useAppBadge } from "@/lib/app-badge.ts";
 import { useWorkspaceEvents } from "@/lib/chat-events.ts";
 import { useAttentionCounts } from "@/lib/chats.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { useNotificationsInThisBrowser } from "@/lib/notifications.ts";
 import { useOpenSettings } from "@/lib/open-settings.ts";
-import { HideSidebarProvider, useStoredSidebarOpen } from "@/lib/sidebar-hidden.tsx";
+import { HideSidebarProvider, useRememberedSidebarOpen } from "@/lib/sidebar-open.tsx";
 import { useVisibleHeight } from "@/lib/visible-height.ts";
 import { useWorkspace } from "@/lib/workspace.ts";
 import { SettingsLayout } from "@/screens/SettingsLayout.tsx";
 import { MobileTabBar } from "@/shell/MobileTabBar.tsx";
 import { NotificationsPrompt } from "@/shell/NotificationsPrompt.tsx";
 import { SearchDialogProvider } from "@/shell/SearchDialog.tsx";
-import { Sidebar } from "@/shell/Sidebar.tsx";
+import { Sidebar, useNestedSidebarOpen } from "@/shell/Sidebar.tsx";
 import { SidebarInset, SidebarProvider } from "@/ui/sidebar.tsx";
 
 const APP_NAME = "Sugabots";
@@ -31,7 +31,8 @@ export function Shell() {
 	useWorkspaceEvents();
 	useNotificationsInThisBrowser();
 	useVisibleHeight();
-	const [sidebarOpen, setSidebarOpen] = useStoredSidebarOpen();
+	const [sidebarOpen, setSidebarOpen] = useRememberedSidebarOpen();
+	const nestedSidebarOpen = useNestedSidebarOpen();
 	const { unreadForYou, waitingApprovals } = useAttentionCounts();
 	const { workspace } = useWorkspace();
 	const settings = useOpenSettings();
@@ -46,12 +47,13 @@ export function Shell() {
 	// From a tablet up, settings are a dialog over the whole app; on a phone, pages over the page.
 	const settingsOverPage = settings !== undefined && !phone;
 	const settingsOverColumn = settings !== undefined && phone;
-	// Relative, so `sr-only` text deep in a long list can't lengthen the page.
 	return (
 		<SearchDialogProvider>
 			<SidebarProvider
 				open={sidebarOpen}
 				onOpenChange={setSidebarOpen}
+				// As shadcn's nested sidebars (its sidebar-09 block) widen it, for the rail and the bot's or project's sidebar.
+				style={nestedSidebarOpen ? ({ "--sidebar-width": "350px" } as CSSProperties) : undefined}
 				inert={settingsOverPage}
 				onFocusCapture={(event) => {
 					if (!settingsOverPage && event.target instanceof HTMLElement) {
@@ -62,6 +64,7 @@ export function Shell() {
 				<HideSidebarProvider value={() => setSidebarOpen(false)}>
 					<Sidebar />
 					<SidebarInset>
+						{/* Relative, so `sr-only` text deep in a long list can't lengthen the page. */}
 						<div className="relative flex h-visible min-w-0 flex-col overflow-hidden">
 							<NotificationsPrompt />
 							<div className="relative flex min-h-0 min-w-0 flex-1 md:overflow-hidden">

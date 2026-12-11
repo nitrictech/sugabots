@@ -15,12 +15,6 @@ export interface IconButtonProps extends Omit<ComponentProps<"button">, "childre
 	/** For a control in a page's header: on a phone, where the header floats over the page, round on glass at 44px, as Back is there. */
 	floatsOnPhone?: boolean;
 	side?: "top" | "bottom";
-	/**
-	 * False for a button whose tooltip falls over another control: the pointer
-	 * then passes through the tooltip to that control, rather than holding the
-	 * tooltip open over it.
-	 */
-	tooltipHoverable?: boolean;
 	/** Render this element instead of a `<button>`, for a link or a dialog's own close drawn as an icon button. */
 	render?: useRender.RenderProp;
 }
@@ -47,7 +41,6 @@ export function IconButton({
 	shape = "round",
 	floatsOnPhone = false,
 	side = "bottom",
-	tooltipHoverable = true,
 	render,
 	className,
 	...props
@@ -71,7 +64,7 @@ export function IconButton({
 		},
 	});
 	return (
-		<Tip label={label} side={side} disableHoverablePopup={!tooltipHoverable}>
+		<Tip label={label} side={side}>
 			{button}
 		</Tip>
 	);
