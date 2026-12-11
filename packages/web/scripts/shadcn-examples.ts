@@ -1,7 +1,8 @@
 // Writes shadcn's own docs examples, and a Storybook story for each, for every option the component
 // guide (src/ui/components/<name>.md) lists for an installed component. The examples come from
 // shadcn's repository at one pinned commit and are written word for word, apart from the imports
-// they need to run here. The output (src/ui/examples) isn't committed; this runs before Storybook.
+// they need to run here. The output (src/ui/primitives/examples) isn't committed; this runs before
+// Storybook.
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -13,7 +14,7 @@ const SOURCE = `https://raw.githubusercontent.com/shadcn-ui/ui/${SHADCN_COMMIT}/
 
 const WEB = resolve(import.meta.dirname, "..");
 const GUIDE = join(WEB, "src/ui/components");
-const OUT = join(WEB, "src/ui/examples");
+const OUT = join(WEB, "src/ui/primitives/examples");
 const STAMP = join(OUT, ".shadcn-commit");
 
 /**
@@ -21,12 +22,12 @@ const STAMP = join(OUT, ".shadcn-commit");
  * An example needing anything not listed is left out and reported.
  */
 const STAND_INS: Record<string, string> = {
-	"@/hooks/use-mobile": "@/lib/use-mobile.ts",
+	"@/hooks/use-mobile": "@/ui/primitives/use-mobile.ts",
 	"@/hooks/use-media-query": "@/lib/media.ts",
-	"@/hooks/use-copy-to-clipboard": "../../../../.storybook/shadcn/use-copy-to-clipboard.ts",
+	"@/hooks/use-copy-to-clipboard": "../../../../../.storybook/shadcn/use-copy-to-clipboard.ts",
 	"@/registry/icons/__lucide__": "lucide-react",
-	sonner: "../../../../.storybook/shadcn/sonner.ts",
-	"next/image": "../../../../.storybook/shadcn/next-image.tsx",
+	sonner: "../../../../../.storybook/shadcn/sonner.ts",
+	"next/image": "../../../../../.storybook/shadcn/next-image.tsx",
 };
 /** Tabler icons an example uses, as the Lucide icons shadcn shows when Lucide is chosen. */
 const TABLER_TO_LUCIDE: Record<string, string> = {
@@ -85,7 +86,7 @@ function examplesBySection(mdx: string): Map<string, string> {
 function adapted(code: string): { code: string } | { missing: string } {
 	let out = code
 		.replace(/^"use client"\n+/, "")
-		.replace(/@\/styles\/[a-z-]+\/ui\/([a-z-]+)/g, "@/ui/$1.tsx")
+		.replace(/@\/styles\/[a-z-]+\/ui\/([a-z-]+)/g, "@/ui/primitives/$1.tsx")
 		.replace(/"@\/styles\/[a-z-]+\/lib\/utils"|"@\/lib\/utils"/g, '"cn"');
 	if (out.includes('"@tabler/icons-react"')) {
 		for (const [tabler, lucide] of Object.entries(TABLER_TO_LUCIDE)) {
@@ -116,7 +117,7 @@ function guideComponents(): GuideComponent[] {
 			({ name, markdown }) =>
 				/^\| Ours \| (Stock|Changed)/m.test(markdown) &&
 				/ui\.shadcn\.com/.test(markdown) &&
-				existsSync(join(WEB, "src/ui", `${name}.tsx`)),
+				existsSync(join(WEB, "src/ui/primitives", `${name}.tsx`)),
 		)
 		.map(({ name, markdown }) => {
 			const title = /^# (.+)$/m.exec(markdown)?.[1]?.trim() ?? name;

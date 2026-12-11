@@ -1,7 +1,7 @@
 import { cn } from "cn";
 import { FileText } from "lucide-react";
 import { type ReactNode, useId } from "react";
-import { Button } from "@/ui/button.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
 import { FILE_KINDS } from "./file-kinds.tsx";
 import type { RequestedFile } from "./file-requests.ts";
 

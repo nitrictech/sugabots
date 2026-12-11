@@ -3,10 +3,10 @@ import { ChevronDown } from "lucide-react";
 import { createContext, type ReactNode, use, useState } from "react";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { usePanelKeys } from "@/lib/panel-keys.ts";
-import { BackButton } from "@/ui/back-button.tsx";
-import { Button } from "@/ui/button.tsx";
-import { CloseButton } from "@/ui/close-button.tsx";
-import { SectionLabel } from "@/ui/section-label.tsx";
+import { CloseButton } from "@/ui/patterns/close-button.tsx";
+import { BackButton } from "@/ui/primitives/back-button.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
+import { SectionLabel } from "@/ui/primitives/section-label.tsx";
 
 /**
  * The column beside a chat: its Details, or an automation's panel. Only a

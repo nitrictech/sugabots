@@ -31,7 +31,7 @@ import {
 } from "@/lib/files.ts";
 import { takeFileImport } from "@/lib/pending-file-import.ts";
 import { SuggestionAuthor, useWorkspaceSuggestionAuthors } from "@/lib/suggestion-author.ts";
-import { useToastActions } from "@/ui/toast.tsx";
+import { useToastActions } from "@/ui/primitives/toast.tsx";
 import type { SuggestionsInChat } from "./FileChatSuggestions.tsx";
 import type { ExportOption } from "./FileExport.tsx";
 import type { AskedBot } from "./file-chat.ts";

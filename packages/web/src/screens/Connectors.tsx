@@ -10,9 +10,9 @@ import {
 } from "@/lib/resource-owner.tsx";
 import { OwnerCrumb, OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
 import { Page } from "@/shell/Page.tsx";
-import { EmptyState } from "@/ui/empty-state.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { SettingsPage } from "@/ui/settings-page.tsx";
+import { EmptyState } from "@/ui/patterns/empty-state.tsx";
+import { SettingsPage } from "@/ui/patterns/settings-page.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { ConnectorPage } from "./ConnectorPage.tsx";
 import { ConnectorsSettings, ProjectBotsConnectors } from "./ConnectorsSettings.tsx";
 

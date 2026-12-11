@@ -1,5 +1,5 @@
-import { Button, buttonVariants } from "@/ui/button.tsx";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/ui/dialog.tsx";
+import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/ui/primitives/dialog.tsx";
 
 /*
  * Asking before a link leads off the app. A link written by a bot need not go

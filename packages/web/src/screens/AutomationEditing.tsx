@@ -1,6 +1,7 @@
 import type { Bot } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
 import { useAutomations } from "@/lib/automations.ts";
+import { useLeave } from "@/lib/back-navigation.ts";
 import { API_DID_NOT_ANSWER } from "@/lib/failure.ts";
 import { botAutomationsLink } from "@/lib/links.ts";
 import {
@@ -14,9 +15,13 @@ import {
 import { useListedAutomations } from "@/shell/Automations.tsx";
 import { OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
 import { PageHeader } from "@/shell/Page.tsx";
-import { useLeave } from "@/ui/back-button.tsx";
-import { EmptyState } from "@/ui/empty-state.tsx";
-import { CompactBackBar, SettingsGroup, SettingsRow, SettingsValue } from "@/ui/settings-page.tsx";
+import { EmptyState } from "@/ui/patterns/empty-state.tsx";
+import {
+	CompactBackBar,
+	SettingsGroup,
+	SettingsRow,
+	SettingsValue,
+} from "@/ui/patterns/settings-page.tsx";
 import { NewAutomationPage } from "./AutomationEditor.tsx";
 import { AutomationPanel } from "./AutomationPanel.tsx";
 

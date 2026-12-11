@@ -27,7 +27,11 @@ import { OwnerSidebar, type OwnerSidebarPage } from "@/shell/OwnerSidebar.tsx";
 import { SearchRow } from "@/shell/SearchDialog.tsx";
 import { type BotStanding, SidebarBot } from "@/shell/SidebarBot.tsx";
 import { type ProjectWithAttention, SidebarProject } from "@/shell/SidebarProject.tsx";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
+import {
+	Collapsible,
+	CollapsibleContent,
+	CollapsibleTrigger,
+} from "@/ui/primitives/collapsible.tsx";
 import {
 	SidebarContent,
 	SidebarFooter,
@@ -40,7 +44,7 @@ import {
 	SidebarMenuButton,
 	SidebarMenuItem,
 	SidebarMenuSub,
-} from "@/ui/sidebar.tsx";
+} from "@/ui/primitives/sidebar.tsx";
 
 /** What the sidebar shades as open besides a bot or project: settings, or the project or bot directory. */
 export type SidebarView = "settings" | "projects" | "bots";

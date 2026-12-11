@@ -2,7 +2,7 @@ import { useProjectBots } from "@/lib/projects.ts";
 import { ownerName, type ResourceOwner } from "@/lib/resource-owner.tsx";
 import { OwnerCrumb } from "@/shell/BotCrumb.tsx";
 import { Page } from "@/shell/Page.tsx";
-import { SettingsPage } from "@/ui/settings-page.tsx";
+import { SettingsPage } from "@/ui/patterns/settings-page.tsx";
 import { ProjectComputerSettings } from "./ProjectComputerSettings.tsx";
 
 /**

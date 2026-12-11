@@ -26,12 +26,12 @@ import type { AuthorLink, PagedAuthor } from "@/lib/author-links.tsx";
 import { type MarkedConnector, useMarkedConnectors } from "@/lib/connectors.ts";
 import { formatClockTime, formatDay, formatFullTimestamp } from "@/lib/list-time.ts";
 import { BROWSER_TOOL_PREFIX, splitToolKey } from "@/lib/tool-names.ts";
+import { MemberAvatar } from "@/screens/member-avatar.tsx";
 import { BotAvatar, WatchingAvatar } from "@/shell/Bot.tsx";
-import { CopyIconButton } from "@/ui/copy-icon-button.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { LabelledRule } from "@/ui/labelled-rule.tsx";
-import { MemberAvatar } from "@/ui/member-avatar.tsx";
-import { Tip } from "@/ui/tip.tsx";
+import { Tip } from "@/ui/patterns/tip.tsx";
+import { CopyIconButton } from "@/ui/primitives/copy-icon-button.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { LabelledRule } from "@/ui/primitives/labelled-rule.tsx";
 import {
 	type AnsweringFace,
 	isTyping,

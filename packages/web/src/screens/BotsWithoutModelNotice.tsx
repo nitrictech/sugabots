@@ -3,8 +3,8 @@ import { Link } from "@tanstack/react-router";
 import { useBots, useModels } from "@/lib/bots.ts";
 import { botSettingsLink, settingsSectionLink } from "@/lib/links.ts";
 import { useWorkspacePermissions } from "@/lib/workspace.ts";
-import { buttonVariants } from "@/ui/button.tsx";
-import { WarningText } from "@/ui/warning-text.tsx";
+import { buttonVariants } from "@/ui/primitives/button.tsx";
+import { WarningText } from "@/ui/primitives/warning-text.tsx";
 import { type DraftFloor, requiredRepliers } from "./chat-recipients.ts";
 
 /**

@@ -17,18 +17,18 @@ import {
 	resourceProjectId,
 	useLeadBot,
 } from "@/lib/resource-owner.tsx";
-import { Alert } from "@/ui/alert.tsx";
-import { Button } from "@/ui/button.tsx";
-import { DeleteDialog } from "@/ui/delete-dialog.tsx";
-import { Dialog } from "@/ui/dialog.tsx";
+import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
 import {
 	SettingsFieldRow,
 	SettingsGroup,
 	SettingsPage,
 	SettingsRow,
 	SettingsValue,
-} from "@/ui/settings-page.tsx";
-import { Textarea } from "@/ui/textarea.tsx";
+} from "@/ui/patterns/settings-page.tsx";
+import { Alert } from "@/ui/primitives/alert.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
+import { Dialog } from "@/ui/primitives/dialog.tsx";
+import { Textarea } from "@/ui/primitives/textarea.tsx";
 import {
 	buildTriggerDraft,
 	buildTriggerInput,

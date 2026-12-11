@@ -8,9 +8,9 @@ import { cn } from "cn";
 import { Option, Schema } from "effect";
 import { SmilePlus } from "lucide-react";
 import { listNames } from "@/lib/name-list.ts";
-import { EmojiPickerPopover } from "@/ui/emoji-picker-popover.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { Tip } from "@/ui/tip.tsx";
+import { EmojiPickerPopover } from "@/screens/emoji-picker-popover.tsx";
+import { Tip } from "@/ui/patterns/tip.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
 
 /** How the member reading reacts to messages: who they are, so their own reactions show as theirs, and what changes them. */
 export interface Reacting {

@@ -22,11 +22,11 @@ import {
 	resourcePermissions,
 } from "@/lib/resource-owner.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
-import { Alert } from "@/ui/alert.tsx";
-import { Button, buttonVariants } from "@/ui/button.tsx";
-import { LabelledRule } from "@/ui/labelled-rule.tsx";
-import { TitleTag } from "@/ui/title-tag.tsx";
-import { TypingDots } from "@/ui/typing-dots.tsx";
+import { Alert } from "@/ui/primitives/alert.tsx";
+import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
+import { LabelledRule } from "@/ui/primitives/labelled-rule.tsx";
+import { TitleTag } from "@/ui/primitives/title-tag.tsx";
+import { TypingDots } from "@/ui/primitives/typing-dots.tsx";
 import { MessageMarkdown } from "./MessageMarkdown.tsx";
 import { WorkedFor } from "./ToolLine.tsx";
 

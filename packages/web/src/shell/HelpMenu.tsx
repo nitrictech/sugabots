@@ -18,11 +18,11 @@ import {
 	type Environment,
 	type RunningBuild,
 } from "@/lib/help.ts";
-import { Button } from "@/ui/button.tsx";
-import { DialogContent, DialogTitle } from "@/ui/dialog.tsx";
-import { DropdownMenuItem, DropdownMenuSeparator } from "@/ui/dropdown-menu.tsx";
-import { SettingsGroup, SettingsRow, SettingsValue } from "@/ui/settings-page.tsx";
-import { useCopy } from "@/ui/use-copy.ts";
+import { SettingsGroup, SettingsRow, SettingsValue } from "@/ui/patterns/settings-page.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
+import { DialogContent, DialogTitle } from "@/ui/primitives/dialog.tsx";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/ui/primitives/dropdown-menu.tsx";
+import { useCopy } from "@/ui/primitives/use-copy.ts";
 
 /**
  * Help, in the account menu at the foot of the sidebar: out to the docs,

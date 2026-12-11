@@ -37,7 +37,7 @@ import type { PluggableList, Plugin } from "unified";
 import { SKIP, visit } from "unist-util-visit";
 import { visitParents } from "unist-util-visit-parents";
 import { fileImageSource } from "@/lib/files.ts";
-import { Button } from "@/ui/button.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
 import { codeHighlighter } from "./code-highlighter.ts";
 import { MarkdownImageLink, MarkdownLink } from "./MarkdownLink.tsx";
 import {

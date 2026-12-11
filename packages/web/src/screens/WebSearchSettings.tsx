@@ -11,16 +11,16 @@ import { type ReactNode, useId, useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import { useProviderSettingsAction } from "@/lib/provider-settings-action.ts";
 import { useSearchProvider, useSearchProviderActions } from "@/lib/search-provider.ts";
-import { Alert } from "@/ui/alert.tsx";
-import { Button } from "@/ui/button.tsx";
-import { DeleteDialog } from "@/ui/delete-dialog.tsx";
+import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
 import {
 	SettingsGroup,
 	SettingsRadioList,
 	SettingsRow,
 	SettingsTestOutcome,
-} from "@/ui/settings-page.tsx";
-import { Switch } from "@/ui/switch.tsx";
+} from "@/ui/patterns/settings-page.tsx";
+import { Alert } from "@/ui/primitives/alert.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
+import { Switch } from "@/ui/primitives/switch.tsx";
 import { TextEntryRow } from "./text-entry-row.tsx";
 
 /*

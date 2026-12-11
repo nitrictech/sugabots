@@ -3,12 +3,12 @@ import { Link } from "@tanstack/react-router";
 import { Hash, Search } from "lucide-react";
 import { type ReactElement, type ReactNode, useRef } from "react";
 import { botLink, projectLink, projectsLink } from "@/lib/links.ts";
+import { AttentionDot } from "@/shell/attention-dot.tsx";
 import { TurnTakingAvatar } from "@/shell/Bot.tsx";
 import { lockDescription, lockLabel, OwnerMark } from "@/shell/OwnerMark.tsx";
 import { useSearchTrigger } from "@/shell/SearchDialog.tsx";
 import { type BotStanding, describeAttention } from "@/shell/SidebarBot.tsx";
 import { ProjectInitial, type ProjectWithAttention } from "@/shell/SidebarProject.tsx";
-import { AttentionDot } from "@/ui/attention-dot.tsx";
 import {
 	Sidebar,
 	SidebarContent,
@@ -20,7 +20,7 @@ import {
 	SidebarMenuButton,
 	SidebarMenuItem,
 	SidebarSeparator,
-} from "@/ui/sidebar.tsx";
+} from "@/ui/primitives/sidebar.tsx";
 
 /**
  * The workspace narrowed to icons, as the first of shadcn's nested sidebars

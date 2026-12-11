@@ -10,8 +10,8 @@ import { workspacesQuery } from "@/lib/workspace.ts";
 import { AppRouterProvider, createAppRouter } from "@/router.tsx";
 import { PagesFromContentOrigin } from "@/screens/HtmlFrame.tsx";
 import { LoadFailure } from "@/shell/LoadFailure.tsx";
-import { ToastProvider } from "@/ui/toast.tsx";
-import { TooltipProvider } from "@/ui/tooltip.tsx";
+import { ToastProvider } from "@/ui/primitives/toast.tsx";
+import { TooltipProvider } from "@/ui/primitives/tooltip.tsx";
 import "@/app.css";
 import { Splash } from "@/shell/Splash.tsx";
 

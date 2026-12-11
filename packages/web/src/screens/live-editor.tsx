@@ -63,16 +63,16 @@ import { FILE_KIND_DOWNLOADS } from "@/lib/file-kind-catalog.ts";
 import { fileImageSource } from "@/lib/files.ts";
 import { SUGGESTING_CORE_EXTENSIONS, suggestingAs } from "@/lib/suggesting.ts";
 import { removeTablesWithoutCells } from "@/lib/tables-without-cells.ts";
+import { MemberAvatar } from "@/screens/member-avatar.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
+import { Tip } from "@/ui/patterns/tip.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
 	DropdownMenuTrigger,
-} from "@/ui/dropdown-menu.tsx";
-import { MemberAvatar } from "@/ui/member-avatar.tsx";
-import { Tip } from "@/ui/tip.tsx";
-import { useToastActions } from "@/ui/toast.tsx";
+} from "@/ui/primitives/dropdown-menu.tsx";
+import { useToastActions } from "@/ui/primitives/toast.tsx";
 import type { SuggestionsInChat } from "./FileChatSuggestions.tsx";
 import type { AskedBot } from "./file-chat.ts";
 import type { Range, TextKeys } from "./LiveDocumentBlocks.tsx";

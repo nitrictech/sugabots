@@ -14,11 +14,11 @@ import { botLink, botSettingsLink } from "@/lib/links.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { useNewBot } from "@/shell/NewBot.tsx";
 import { DirectoryBody, Page } from "@/shell/Page.tsx";
-import { Alert } from "@/ui/alert.tsx";
-import { EmptyState } from "@/ui/empty-state.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { SettingsGroup, SettingsRow, SettingsValue } from "@/ui/settings-page.tsx";
-import { SpacedText } from "@/ui/spaced-text.tsx";
+import { EmptyState } from "@/ui/patterns/empty-state.tsx";
+import { SettingsGroup, SettingsRow, SettingsValue } from "@/ui/patterns/settings-page.tsx";
+import { Alert } from "@/ui/primitives/alert.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
 
 /**
  * Every bot the member reaches: their Personal Assistants, oldest first, if

@@ -17,10 +17,10 @@ import {
 	resourceProjectId,
 } from "@/lib/resource-owner.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
-import { Alert } from "@/ui/alert.tsx";
-import { DeleteDialog } from "@/ui/delete-dialog.tsx";
-import { SettingsGroup, SettingsRow, SettingsValue } from "@/ui/settings-page.tsx";
-import { Tip } from "@/ui/tip.tsx";
+import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
+import { SettingsGroup, SettingsRow, SettingsValue } from "@/ui/patterns/settings-page.tsx";
+import { Tip } from "@/ui/patterns/tip.tsx";
+import { Alert } from "@/ui/primitives/alert.tsx";
 import { DiskMeter, DiskPercent, diskSummary } from "./ComputerDisk.tsx";
 import { ProjectComputerNetworkSettings } from "./ProjectComputerNetworkSettings.tsx";
 

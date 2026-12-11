@@ -597,17 +597,17 @@
 		},
 		{
 			"includes": [
-				"packages/web/src/ui/alert-dialog.tsx",
-				"packages/web/src/ui/button-group.tsx",
-				"packages/web/src/ui/dialog.tsx",
-				"packages/web/src/ui/dropdown-menu.tsx",
-				"packages/web/src/ui/field.tsx",
-				"packages/web/src/ui/sidebar.tsx",
-				"packages/web/src/ui/slider.tsx",
-				"packages/web/src/ui/item.tsx",
-				"packages/web/src/ui/table.tsx",
-				"packages/web/src/ui/textarea.tsx",
-				"packages/web/src/ui/toggle-group.tsx"
+				"packages/web/src/ui/primitives/alert-dialog.tsx",
+				"packages/web/src/ui/primitives/button-group.tsx",
+				"packages/web/src/ui/primitives/dialog.tsx",
+				"packages/web/src/ui/primitives/dropdown-menu.tsx",
+				"packages/web/src/ui/primitives/field.tsx",
+				"packages/web/src/ui/primitives/sidebar.tsx",
+				"packages/web/src/ui/primitives/slider.tsx",
+				"packages/web/src/ui/primitives/item.tsx",
+				"packages/web/src/ui/primitives/table.tsx",
+				"packages/web/src/ui/primitives/textarea.tsx",
+				"packages/web/src/ui/primitives/toggle-group.tsx"
 			],
 			"linter": {
 				"enabled": false

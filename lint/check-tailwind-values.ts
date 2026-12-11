@@ -98,12 +98,12 @@ const SHADCN_COMPONENTS = new Set(
 		"toggle",
 		"toggle-group",
 		"tooltip",
-	].map((name) => `packages/web/src/ui/${name}.tsx`),
+	].map((name) => `packages/web/src/ui/primitives/${name}.tsx`),
 );
 
 // Outside shadcn's components, only the website uses tw-animate-css.
 const WEB_SOURCE = "packages/web/src/";
-const SHADCN_EXAMPLES = "packages/web/src/ui/examples/";
+const SHADCN_EXAMPLES = "packages/web/src/ui/primitives/examples/";
 const PLUGIN_ANIMATION =
 	/^(?:animate-(?:in|out)|(?:fade|zoom|spin)-(?:in|out)(?:-.+)?|slide-(?:in-from|out-to)-.+)$/;
 

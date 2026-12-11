@@ -1,6 +1,6 @@
 import type { ChatContext } from "@sugabots/contracts";
 import { cn } from "cn";
-import { Meter } from "@/ui/meter.tsx";
+import { Meter } from "@/ui/primitives/meter.tsx";
 
 /** How much of the bot's short-term memory the chat fills, as a whole percentage. */
 export function computeUsedPercent(context: ChatContext): number {

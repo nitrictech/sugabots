@@ -1,6 +1,6 @@
 import { useInShell } from "@/lib/sidebar-open.tsx";
-import { Separator } from "@/ui/separator.tsx";
-import { SidebarTrigger, useSidebar } from "@/ui/sidebar.tsx";
+import { Separator } from "@/ui/primitives/separator.tsx";
+import { SidebarTrigger, useSidebar } from "@/ui/primitives/sidebar.tsx";
 
 /**
  * The start of a page's header from a tablet up: the button that puts the

@@ -7,10 +7,10 @@ import { useComputerGap } from "@/lib/computer-providers.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { settingsSectionLink } from "@/lib/links.ts";
 import { useWorkspacePermissions } from "@/lib/workspace.ts";
-import { Alert } from "@/ui/alert.tsx";
-import { Button, buttonVariants } from "@/ui/button.tsx";
-import { DrawerContent, DrawerSwipeHandle, DrawerTitle } from "@/ui/drawer.tsx";
-import { EmptyState } from "@/ui/empty-state.tsx";
+import { EmptyState } from "@/ui/patterns/empty-state.tsx";
+import { Alert } from "@/ui/primitives/alert.tsx";
+import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
+import { DrawerContent, DrawerSwipeHandle, DrawerTitle } from "@/ui/primitives/drawer.tsx";
 import { DesktopScreen } from "./DesktopViewer.tsx";
 
 /**
