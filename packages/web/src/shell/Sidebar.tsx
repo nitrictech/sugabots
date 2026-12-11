@@ -111,6 +111,16 @@ export function Sidebar() {
 							bots={botStandings}
 							currentProjectSlug={place.projectSlug}
 							currentBotHandle={place.botHandle}
+							footer={
+								<SidebarFootControls
+									view={place.view}
+									workspace={workspace}
+									workspaces={workspaces ?? []}
+									signedIn={session.member ?? undefined}
+									onSignOut={() => void signOut()}
+									inRail
+								/>
+							}
 						/>
 					)
 				}
@@ -122,15 +132,6 @@ export function Sidebar() {
 							selectedChatId={place.chatId}
 							page={place.ownerPage}
 							newChatOpen={place.newChatOpen}
-							footer={
-								<SidebarFootControls
-									view={place.view}
-									workspace={workspace}
-									workspaces={workspaces ?? []}
-									signedIn={session.member ?? undefined}
-									onSignOut={() => void signOut()}
-								/>
-							}
 						/>
 					)
 				}
@@ -443,19 +444,21 @@ function VisibilityGroup<Entry, Visibility extends string>({
 	);
 }
 
-/** You, at the foot of the workspace's sidebar and of a bot's or project's, with Settings and Help in your menu. */
+/** You, at the foot of the workspace's sidebar and of the icon rail, with Settings and Help in your menu. */
 function SidebarFootControls({
 	view,
 	workspace,
 	workspaces,
 	signedIn,
 	onSignOut,
+	inRail,
 }: {
 	view: SidebarView | undefined;
 	workspace?: Workspace;
 	workspaces: readonly Workspace[];
 	signedIn?: { name: string; email: string; image?: string | null };
 	onSignOut: () => void;
+	inRail?: boolean;
 }) {
 	if (!signedIn || !workspace) return null;
 	return (
@@ -465,6 +468,7 @@ function SidebarFootControls({
 			workspaces={workspaces}
 			settingsOpen={view === "settings"}
 			onSignOut={onSignOut}
+			inRail={inRail}
 		/>
 	);
 }

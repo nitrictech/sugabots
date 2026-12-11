@@ -9,7 +9,6 @@ import { ProblemMark } from "@/ui/attention-dot.tsx";
 import {
 	Sidebar,
 	SidebarContent,
-	SidebarFooter,
 	SidebarGroup,
 	SidebarGroupContent,
 	SidebarHeader,
@@ -35,7 +34,6 @@ export function OwnerSidebar({
 	selectedChatId,
 	page,
 	newChatOpen,
-	footer,
 }: {
 	owner: ResourceOwner;
 	/** The chat open, marked in the list. */
@@ -44,8 +42,6 @@ export function OwnerSidebar({
 	page: OwnerSidebarPage;
 	/** Whether its new chat page is open. */
 	newChatOpen: boolean;
-	/** At its foot: you, Settings and Help, as the workspace's sidebar has. */
-	footer: ReactNode;
 }) {
 	const work = useOwnerWork(owner);
 	const problems = useOwnerProblems(owner, work.automationFailing);
@@ -118,7 +114,6 @@ export function OwnerSidebar({
 					className="px-2 pt-2 pb-3"
 				/>
 			</SidebarContent>
-			<SidebarFooter>{footer}</SidebarFooter>
 		</Sidebar>
 	);
 }

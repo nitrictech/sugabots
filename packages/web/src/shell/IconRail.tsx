@@ -12,6 +12,7 @@ import { AttentionDot } from "@/ui/attention-dot.tsx";
 import {
 	Sidebar,
 	SidebarContent,
+	SidebarFooter,
 	SidebarGroup,
 	SidebarGroupContent,
 	SidebarHeader,
@@ -26,7 +27,8 @@ import {
  * (its sidebar-09 block), while a bot or a project is open beside it: Search,
  * then the member's Personal Assistants, the projects they are in and their
  * bots, in the order the full sidebar lists them. Each names itself in a
- * tooltip and opens where it leads; the bot or project open is shaded.
+ * tooltip and opens where it leads; the bot or project open is shaded. You sit
+ * at its foot, as sidebar-09 puts its NavUser.
  */
 export function IconRail({
 	assistants,
@@ -34,6 +36,7 @@ export function IconRail({
 	bots,
 	currentProjectSlug,
 	currentBotHandle,
+	footer,
 }: {
 	/** The viewer's Personal Assistants, oldest first, with how each stands. */
 	assistants: readonly BotStanding[];
@@ -43,6 +46,8 @@ export function IconRail({
 	bots: readonly BotStanding[];
 	currentProjectSlug: string | undefined;
 	currentBotHandle: string | undefined;
+	/** You, at its foot. */
+	footer: ReactNode;
 }) {
 	const search = useSearchTrigger();
 	return (
@@ -104,6 +109,7 @@ export function IconRail({
 					)}
 				</nav>
 			</SidebarContent>
+			<SidebarFooter>{footer}</SidebarFooter>
 		</Sidebar>
 	);
 }
