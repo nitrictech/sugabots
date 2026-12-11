@@ -21,7 +21,7 @@ describe("searching the docs", () => {
 		expect(pagesFound("Sharing with others")).toContain("first-workspace");
 	});
 
-	it("finds what a demo conversation's messages say", () => {
+	it("finds what a demo chat's messages say", () => {
 		expect(pagesFound("Pot has €924")).toContain("chats");
 	});
 });

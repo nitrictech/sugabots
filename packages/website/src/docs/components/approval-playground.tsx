@@ -28,6 +28,7 @@ const tools = {
 		ran: "3 issues",
 		fields: [["Team", "Ops"]],
 		reply: "Three open issues for Ops. The oldest is the SSL renewal.",
+		withoutTool: "I can't list Linear issues from here.",
 	},
 	change: {
 		label: "Create issue",
@@ -37,19 +38,20 @@ const tools = {
 			["Team", "Ops"],
 		],
 		reply: "Filed it as OPS-214 for Ops.",
+		withoutTool: "I can't create Linear issues from here.",
 	},
 } as const;
 type ToolChoice = keyof typeof tools;
 
-type Outcome = "refused" | "waits" | "runs";
+type Outcome = "notOffered" | "waits" | "runs";
 
 function outcomeOf(access: ToolAccess): Outcome {
-	if (access === "off") return "refused";
+	if (access === "off") return "notOffered";
 	return access === "allow" ? "runs" : "waits";
 }
 
 const outcomeText: Record<Exclude<Outcome, "waits">, string> = {
-	refused: "The call is refused, and the bot is told the tool is off.",
+	notOffered: "The tool is off, so the bot isn't offered it and answers without it.",
 	runs: "The tool is allowed, so it runs straight away.",
 };
 
@@ -132,12 +134,9 @@ export function ApprovalPlayground() {
 							<ChatText>{call.reply}</ChatText>
 						</ChatMessage>
 					)}
-					{outcome === "refused" && (
+					{outcome === "notOffered" && (
 						<ChatMessage author={bot} time="9:41">
-							<ChatWorkedFor seconds={1}>
-								<ChatToolStep icon={PlugIcon} label={call.label} detail="Off" />
-							</ChatWorkedFor>
-							<ChatText>I can't {call.label.toLowerCase()} in Linear: that tool is off.</ChatText>
+							<ChatText>{call.withoutTool}</ChatText>
 						</ChatMessage>
 					)}
 					<p className="text-pretty text-landing-secondary">

@@ -18,7 +18,7 @@ const parts = {
 	bots: {
 		label: "Bots",
 		explanation:
-			"Anyone in the project but a viewer can add any public bot, and a private bot they can talk to. Its lead bot answers its chats; the others answer when mentioned, or when you reply to them, and any of them can ask another bot for help.",
+			"Anyone in the project but a viewer can add any public bot and, in a private project, a private bot they can talk to. Its lead bot answers its chats; the others answer when mentioned, or when you reply to them, and any of them can ask another bot for help.",
 	},
 	chats: {
 		label: "Chats",

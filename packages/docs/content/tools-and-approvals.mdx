@@ -35,13 +35,14 @@ the member's role and the work the bot is doing allow the call:
 | --- | --- |
 | Allowed | Every call runs straight away, unless a personal bot is involved (below) |
 | Ask first | Every call waits for a member |
-| Off | Every call is refused, and the bot is told the tool is off |
+| Off | The bot isn't offered the tool |
 
 A [personal bot](/docs/bots#public-private-and-personal) asks its creator before every
 call that changes something, even on **Allowed**, because it can reach everything
 they can. In a run a webhook or GitHub event started, it asks before every call,
 even one that only reads. A bot answering a personal bot's brief, the message
-that starts a chat with it, also asks before any change.
+that starts a chat with it, also asks before any change, or before every call
+if the brief came from such a run.
 
 Until someone chooses, a tool is on **Allowed** when the connector says it only
 reads, on **Off** when it says the tool deletes or overwrites, and on **Ask first**
@@ -66,7 +67,8 @@ that would write to a connector for a viewer in a project, even on **Allowed**.
 
 ## Who can answer
 
-If you can answer a waiting call, you'll see **Allow** and **Deny**. Allow
+If you can answer a waiting call, you'll see **Allow** and **Deny**. On a
+phone, choose **Review** first. Allow
 applies to that call and the details shown. A request shows the page's
 address for a browser action and, to whoever can answer it, the address a
 connector sends to; its expanded view shows the exact input. If the input is
@@ -117,7 +119,8 @@ request stays open. Try **Allow** again shortly.
 A request also stops waiting without anyone answering when:
 
 - nobody answers within 7 days;
-- a new message reaches the bot, or someone stops it;
+- the member who asked for the reply sends the bot another message, or someone
+  interrupts the reply;
 - the automation run it belongs to ends;
 - the bot's reply fails;
 - the chat is no longer available.

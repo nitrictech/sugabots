@@ -23,8 +23,8 @@ local providers need a server URL, and a key only if the server asks for one.
 <Tip title="Anything else">
 
 **Custom provider** connects any service that speaks the OpenAI or Anthropic
-format. Give it a name, a server URL, the format and an API key, plus custom
-headers if it needs them.
+format. Give it a name, a server URL and the format, plus an API key if the
+service needs one.
 
 </Tip>
 
@@ -78,8 +78,11 @@ services:
       - "host.docker.internal:host-gateway"
 ```
 
-Then run `docker compose up -d`, and have the model server listen beyond
-`127.0.0.1`, such as by starting Ollama with `OLLAMA_HOST=0.0.0.0`.
+Then run `docker compose up -d`, and have the model server listen on Docker's
+bridge address, usually `172.17.0.1`, such as by starting Ollama with
+`OLLAMA_HOST=172.17.0.1`. `OLLAMA_HOST=0.0.0.0` works too, but then any machine
+that can reach yours can use Ollama without a key, so block port 11434 from
+other machines in your firewall.
 
 <Careful title="Local addresses in production">
 

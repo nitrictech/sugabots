@@ -106,7 +106,7 @@ export function RoutineBuilder() {
 					</div>
 				)}
 				<div className="flex items-center gap-2">
-					<span className={ROW_LABEL}>Time</span>
+					<span className={ROW_LABEL}>Times</span>
 					<Button
 						variant="outline"
 						size="icon-sm"

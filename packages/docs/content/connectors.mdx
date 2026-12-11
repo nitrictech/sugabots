@@ -161,7 +161,8 @@ Open **Connectors** beside the chats of the bot or project that holds the
 connector, then the connector, to see its tools. At the top, a connector that
 uses **Sign in** has **Reconnect** to sign it in once more, or **Sign in again**
 once its sign-in has expired. One that uses a token or header has **Replace
-secret** to give it a new secret. For an MCP connector, **Test connector** asks the server which tools it
+secret** to give it a new secret, or **Add access token** or **Add secret**
+while it has none. For an MCP connector, **Test connector** asks the server which tools it
 offers right now. Below that, choose **Allowed**, **Ask first** or **Off** for the
 tools that only read and for those that make changes. **Individual tools** sets
 a tool differently from its group. Tools are named
@@ -182,8 +183,9 @@ or entering its details again.
 
 ### Check the server yourself
 
-Ask the server for its tools from the machine that runs Sugabots, with the
-credential the connector sends. This takes Sugabots out of the picture:
+From the machine that runs Sugabots, check that the server answers and
+accepts the credential the connector sends. This takes Sugabots out of the
+picture:
 
 ```sh
 curl -i https://mcp.example.com/mcp \
@@ -193,7 +195,8 @@ curl -i https://mcp.example.com/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"curl","version":"0"}}}'
 ```
 
-A working server answers `200` with JSON describing itself. If `curl` fails
+A working server answers `200` with JSON describing itself. To see which
+tools it offers, use **Test connector** on the connector. If `curl` fails
 the same way, the problem is in the server, its address or the credential, not
 in Sugabots. The full error behind each message is in Sugabots' logs:
 `docker compose logs sugabots`.
