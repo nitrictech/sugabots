@@ -417,7 +417,9 @@ docker run --rm -v sugabots_files:/data/files -v "$PWD":/backup alpine \
 For a folder on the server, archive the folder itself instead.
 
 On a hosting platform, use the platform's database backups, and its disk
-backups if you keep files on a disk. Keep a copy of the two keys too.
+backups if you keep files on a disk. Take both at the same time, with Sugabots
+stopped if you can, so the database backup lists only files the disk backup
+has. Keep a copy of the two keys too.
 
 ## Building the image yourself
 
