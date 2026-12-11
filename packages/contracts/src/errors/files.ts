@@ -330,6 +330,21 @@ export class FileImageNotFound
 	}
 }
 
+/** A bot asked to embed a posted picture in an HTML page, which keeps no images. */
+export class PageImagesRefused
+	extends Schema.TaggedError<PageImagesRefused>()("PageImagesRefused", {})
+	implements DomainError
+{
+	readonly isRetryable = false;
+	override readonly [ErrorReporter.severity] = "Info" as const;
+	override get message() {
+		return "An HTML page can't embed posted pictures";
+	}
+	get userMessage() {
+		return userText`HTML pages can't embed posted pictures, only documents and decks can.`;
+	}
+}
+
 /**
  * An editor asked to join a file's live document though it was built for
  * another `LIVE_DOCUMENT_SCHEMA` or another kind of file than this one, or

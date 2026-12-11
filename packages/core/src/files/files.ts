@@ -27,6 +27,7 @@ import {
 	FileStale,
 	InvalidFileWrite,
 	type LiveDocumentUnreadable,
+	PageImagesRefused,
 	type SuggestionBlocked,
 } from "@sugabots/contracts/errors/files";
 import {
@@ -209,6 +210,7 @@ export interface Interface {
 		| FileTooLarge
 		| FileImageNotOfType
 		| FileImagesFull
+		| PageImagesRefused
 		| FileContentTooLarge
 		| DeckHtmlRefused
 		| FenceRefusal
@@ -872,6 +874,9 @@ const prepareEditText = <P, F>(
 	text: string,
 ) =>
 	Effect.gen(function* () {
+		const embedsPicture =
+			typeof newText !== "string" && newText.some((part) => typeof part !== "string");
+		if (kind === "html" && embedsPicture) return yield* new PageImagesRefused();
 		const start = text.indexOf(oldText);
 		if (start === -1) return yield* new FileEditTextUnmatched({ matches: 0 });
 		if (text.includes(oldText, start + oldText.length))
