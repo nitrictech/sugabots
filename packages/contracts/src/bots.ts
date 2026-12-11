@@ -99,15 +99,19 @@ export const modelIdSchema = Schema.String.check(
 	}),
 );
 
+/** The longest a handle may be. */
+export const HANDLE_MAX_LENGTH = 48;
+
 /**
  * How a bot is addressed in a message: `@trip-planner`. Lower case, so that
- * a mention typed by hand matches. Unique within the workspace, but for
- * Personal Assistants', which are unique only among one member's:
- * `@personal-assistant`, then `@personal-assistant-2`.
+ * a mention typed by hand matches. A public or private bot's is unique within
+ * the workspace; a personal bot's, Personal Assistants' included, only among
+ * one member's personal bots: `@personal-assistant`, then
+ * `@personal-assistant-2`.
  */
 export const handleSchema = Schema.String.check(
 	Schema.isMinLength(1),
-	Schema.isMaxLength(48),
+	Schema.isMaxLength(HANDLE_MAX_LENGTH),
 	Schema.isPattern(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, {
 		message: "Lower case letters, numbers and single hyphens",
 	}),
@@ -157,6 +161,12 @@ export const botSchema = Schema.Struct({
 	workspaceId: uuidSchema,
 	name: Schema.String,
 	handle: handleSchema,
+	/**
+	 * Where its pages are in the web app for the member it is shown to: its
+	 * handle, or `~` and its id where its handle doesn't name it alone for
+	 * them, as on another member's personal bot, whose handle members share.
+	 */
+	address: Schema.String,
 	description: Schema.optional(Schema.NullOr(Schema.String)),
 	color: botColorSchema,
 	eyes: botEyesSchema,

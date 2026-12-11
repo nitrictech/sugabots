@@ -252,6 +252,7 @@ describe("an admin", () => {
 	it("opens another member's personal bot settings from the directory and offers Delete", async () => {
 		apiAnswers({ role: "admin" });
 		rosterAnswers({
+			address: `~${linear.id}`,
 			visibility: "personal",
 			permissions: {
 				update: false,

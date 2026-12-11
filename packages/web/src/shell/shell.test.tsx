@@ -729,6 +729,7 @@ describe("the sidebar", () => {
 describe("someone else's personal bot an administrator sees listed", () => {
 	const theirs = {
 		...triager,
+		address: `~${triager.id}`,
 		visibility: "personal" as const,
 		createdBy: { id: juno.id, name: juno.name, email: juno.email, image: null },
 		permissions: {
@@ -1826,6 +1827,7 @@ describe("creating a bot", () => {
 			id: "0199a3a0-0000-7000-8000-0000000000c9",
 			name: "Release Coordinator",
 			handle: "release-coordinator",
+			address: "release-coordinator",
 			model: MODELS[0] as string,
 		};
 		client.api.bots.create.mockReturnValue(Effect.succeed(made));

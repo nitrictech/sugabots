@@ -125,13 +125,13 @@ export const updateInChat = defineOperation(
 const showAutomationAt = (place: {
 	workspaceSlug: string;
 	projectSlug: string;
-	botHandle: string | null;
+	botAddress: string | null;
 }) =>
 	Effect.gen(function* () {
 		const { webAppUrl } = yield* ServerSettings.Service;
-		const { workspaceSlug, projectSlug, botHandle } = place;
+		const { workspaceSlug, projectSlug, botAddress } = place;
 		const settingsPage =
-			botHandle === null ? { workspaceSlug, projectSlug } : { workspaceSlug, botHandle };
+			botAddress === null ? { workspaceSlug, projectSlug } : { workspaceSlug, botAddress };
 		return (automation: Automation) => ({
 			id: automation.id,
 			name: automation.name,

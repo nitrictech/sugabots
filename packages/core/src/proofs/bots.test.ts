@@ -219,25 +219,39 @@ describe("managing, restricting and briefing bots", () => {
 			expect(await briefs(await as.member(a.ed), a.helper.id)).toBe("ResourceHidden");
 		});
 
-		it("names the asker's own personal bot by a handle another member's personal bot shares", async () => {
+		it("names by a handle a public or private bot, or the asker's own personal bot, which wins, never another member's", async () => {
 			const { a } = world;
-			const handle = `planner-${crypto.randomUUID()}`;
-			await seedBot(a.workspace, { createdById: a.vi, visibility: "personal", handle });
-			const edsOwn = await seedBot(a.workspace, {
-				createdById: a.ed,
-				visibility: "personal",
-				handle,
-			});
-			const edsBot = await as.botFor(a.ed, a.pub.id, a.chat);
+			const briefedAt = async (handle: string) =>
+				runOnPostgres(
+					named(await as.botFor(a.ed, a.pub.id, a.chat), (principal) =>
+						withBriefRecipient(principal, { handle: `@${handle}` }, (mayBrief) =>
+							Effect.succeed(mayBrief.bot.value),
+						),
+					).pipe(Effect.catchTag("ResourceHidden", (hidden) => Effect.succeed(hidden._tag))),
+				);
+			const seeded = (handle: string, createdById?: string) =>
+				seedBot(a.workspace, {
+					handle,
+					...(createdById ? { createdById, visibility: "personal" as const } : {}),
+				});
+			const handles = {
+				ownAndTheirs: `planner-${crypto.randomUUID()}`,
+				ownAndPublic: `diary-${crypto.randomUUID()}`,
+				publicAndTheirs: `triage-${crypto.randomUUID()}`,
+				onlyTheirs: `ledger-${crypto.randomUUID()}`,
+			};
+			await seeded(handles.ownAndTheirs, a.vi);
+			const edsPlanner = await seeded(handles.ownAndTheirs, a.ed);
+			await seeded(handles.ownAndPublic);
+			const edsDiary = await seeded(handles.ownAndPublic, a.ed);
+			await seeded(handles.publicAndTheirs, a.vi);
+			const publicTriage = await seeded(handles.publicAndTheirs);
+			await seeded(handles.onlyTheirs, a.vi);
 
-			const briefed = await runOnPostgres(
-				named(edsBot, (principal) =>
-					withBriefRecipient(principal, { handle: `@${handle}` }, (mayBrief) =>
-						Effect.succeed(mayBrief.bot.value),
-					),
-				),
-			);
-			expect(briefed).toBe(edsOwn.id);
+			expect(await briefedAt(handles.ownAndTheirs)).toBe(edsPlanner.id);
+			expect(await briefedAt(handles.ownAndPublic)).toBe(edsDiary.id);
+			expect(await briefedAt(handles.publicAndTheirs)).toBe(publicTriage.id);
+			expect(await briefedAt(handles.onlyTheirs)).toBe("ResourceHidden");
 		});
 	});
 });

@@ -20,17 +20,14 @@ import type { SettingSection } from "@/lib/workspace-settings.ts";
  */
 
 type ProjectRef = Pick<Project, "slug">;
-type BotRef = Pick<Bot, "handle"> | Pick<Bot, "handle" | "visibility" | "id" | "permissions">;
+type BotRef = Pick<Bot, "handle"> | Pick<Bot, "handle" | "address">;
 
 /**
- * Where a bot's pages are: its handle, but its id for another member's
- * personal bot, as members' personal bots share handles, which an
- * administrator sees listed but can't open.
+ * Where a bot's pages are: the address the API gives it for the member
+ * looking (`Bot.address`), or, for a bot known only by its handle, the handle.
  */
 export function botRouteAddress(bot: BotRef): string {
-	return "visibility" in bot && bot.visibility === "personal" && !bot.permissions.talk
-		? `~${bot.id}`
-		: bot.handle;
+	return "address" in bot ? bot.address : bot.handle;
 }
 
 /** Every project the member could open or join. */

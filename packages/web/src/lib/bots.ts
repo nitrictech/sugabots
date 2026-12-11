@@ -9,7 +9,6 @@ import {
 import { Effect } from "effect";
 import { client } from "@/api.ts";
 import { projectChatsKey } from "@/lib/chats.ts";
-import { botRouteAddress } from "@/lib/links.ts";
 import { projectsQuery } from "@/lib/projects.ts";
 import { useRequiredWorkspaceId, useWorkspace } from "@/lib/workspace.ts";
 
@@ -63,16 +62,14 @@ export function isOwnAssistant(bot: Bot): boolean {
 }
 
 /**
- * The bot an address names by its handle. Members' personal bots share
- * handles, such as every member's `personal-assistant`, so one of those names
- * the member's own, never someone else's, and wins over a public or private
- * bot given the same handle later; public and private bots' handles are unique.
+ * The bot at `address`: the one the API gives that address for the member
+ * looking (`Bot.address`), or any bot by `~` and its id, as links core writes
+ * name a personal bot.
  */
 export function findBot(bots: readonly Bot[] | undefined, address: string): Bot | undefined {
-	const ownPersonalBot = bots?.find(
-		(one) => one.visibility === "personal" && one.permissions.talk && one.handle === address,
+	return (
+		bots?.find((one) => one.address === address) ?? bots?.find((one) => `~${one.id}` === address)
 	);
-	return ownPersonalBot ?? bots?.find((one) => botRouteAddress(one) === address);
 }
 
 /** The bot at `address`, once the roster has loaded. */

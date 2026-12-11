@@ -12,6 +12,7 @@ import {
 	administersWorkspace,
 	type BotUpdate,
 	colorFromText,
+	HANDLE_MAX_LENGTH,
 	handleFromName,
 	isGroupMentionHandle,
 	type NewBot,
@@ -26,7 +27,7 @@ import {
 	SystemBotMissing,
 } from "@sugabots/contracts/errors/bots";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
-import { and, asc, eq, isNotNull, isNull, like, ne, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, like, ne, or, type SQL, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import {
 	type QueryFailure,
@@ -60,8 +61,10 @@ export interface Interface {
 	/**
 	 * Creates a bot, pinned for its creator, and one of its members when it is
 	 * private. Without instructions it starts with `INTERVIEW_PROMPT`. A public
-	 * or private bot's name and handle are the workspace's only; a personal
-	 * bot's handle is its creator's only, and no public or private bot's.
+	 * or private bot's name and handle are the workspace's only. A personal
+	 * bot's name may repeat, and its handle is its creator's only and no public
+	 * or private bot's: made without one, it takes the first free of its name's
+	 * (`diary`, then `diary-2`).
 	 */
 	readonly create: (
 		workspaceId: string,
@@ -189,10 +192,16 @@ export const make = Effect.gen(function* () {
 				"create",
 				transaction(
 					Effect.gen(function* () {
-						const handle = input.handle ?? handleFromName(input.name);
+						const personal = input.visibility === "personal";
+						const handle =
+							input.handle ??
+							(personal
+								? yield* freePersonalHandle(workspaceId, createdById, handleFromName(input.name))
+								: handleFromName(input.name));
 						if (isReservedHandle(handle)) return yield* new BotHandleReserved({ handle });
-						if (input.visibility === "personal")
+						if (personal && input.handle !== undefined) {
 							yield* refusePublicOrPrivateBotsHandle(workspaceId, handle);
+						}
 						const [row] = yield* queryCatching(
 							(db) =>
 								db
@@ -614,6 +623,39 @@ function personalAssistantHandle(number: number): string {
  */
 function isReservedHandle(handle: string): boolean {
 	return isGroupMentionHandle(handle) || /^personal-assistant(-\d+)?$/.test(handle);
+}
+
+/**
+ * The first of `base`, `base-2`, `base-3`… that no public or private bot of
+ * the workspace has, nor another personal bot of `createdById`, for a
+ * personal bot made without a handle, whose name may repeat theirs.
+ */
+const freePersonalHandle = (workspaceId: string, createdById: string, base: string) =>
+	Effect.gen(function* () {
+		const near = yield* query((db) =>
+			db
+				.select({ handle: bot.handle })
+				.from(bot)
+				.where(
+					and(
+						eq(bot.workspaceId, workspaceId),
+						isNull(bot.systemBotKey),
+						like(bot.handle, `${base}%`),
+						or(ne(bot.visibility, "personal"), eq(bot.createdById, createdById)),
+					),
+				),
+		);
+		const taken = new Set(near.map(({ handle }) => handle));
+		let number = 1;
+		while (taken.has(numberedHandle(base, number))) number += 1;
+		return numberedHandle(base, number);
+	});
+
+/** `base` for the first, then `base-2` and on, cut to fit a handle's length. */
+function numberedHandle(base: string, number: number): string {
+	if (number === 1) return base;
+	const suffix = `-${number}`;
+	return `${base.slice(0, HANDLE_MAX_LENGTH - suffix.length).replace(/-+$/, "")}${suffix}`;
 }
 
 /**

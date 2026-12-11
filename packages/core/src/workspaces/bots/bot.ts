@@ -3,7 +3,7 @@ import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import type { Actor } from "../../authorization/permissions.ts";
 import { memberJson } from "../../chats/store/participants.ts";
 import type * as schema from "../../database/schema.ts";
-import { member, membership, pinnedBot, project } from "../../database/schema.ts";
+import { bot, member, membership, pinnedBot, project } from "../../database/schema.ts";
 import { outerColumn } from "../../database/sql.ts";
 import { botPermissionsShown } from "../../proofs/shown-permissions.ts";
 
@@ -39,6 +39,30 @@ export function defaultProjectIdOf(botId: SQLWrapper): SQL<string> {
 	return sql<string>`(select owned.id from ${project} as owned where owned.default_of_bot_id = ${outerColumn(botId)})`;
 }
 
+/**
+ * SQL for where the bot's pages are for the member `memberId`, to select from
+ * the `bot` table beside it for {@link toBot}: its handle, or `~` and its id
+ * where its handle doesn't name it alone for them. That is another member's
+ * personal bot, as members' personal bots share handles, or their own once a
+ * public or private bot has taken its handle, which then keeps it.
+ */
+export function botAddressFor(memberId: string): SQL<string> {
+	return sql<string>`case
+		when ${bot.visibility} = 'personal' and (
+			${bot.createdById} is distinct from ${memberId}::uuid
+			or exists (
+				select 1 from ${bot} as handle_holder
+				where handle_holder.workspace_id = ${outerColumn(bot.workspaceId)}
+					and handle_holder.handle = ${outerColumn(bot.handle)}
+					and handle_holder.visibility <> 'personal'
+					and handle_holder.system_bot_key is null
+			)
+		)
+		then '~' || ${bot.id}
+		else ${bot.handle}
+	end`;
+}
+
 /** SQL for whether the member `memberId` pinned the bot `botId` names, to select beside it for {@link toBot}. */
 export function pinnedBy(botId: SQLWrapper, memberId: string): SQL<boolean> {
 	return sql<boolean>`exists (select 1 from ${pinnedBot} where ${pinnedBot.botId} = ${botId} and ${pinnedBot.memberId} = ${memberId})`;
@@ -67,6 +91,8 @@ export function toBot(
 		privateMemberId: string | null;
 		defaultProjectId: string;
 		createdBy: NamedMember | null;
+		/** {@link botAddressFor} the viewer. */
+		address: string;
 	},
 	viewer: { actor: Actor; pinned: boolean },
 ): Bot {
@@ -76,6 +102,7 @@ export function toBot(
 		workspaceId: row.workspaceId,
 		name: row.name,
 		handle: row.handle,
+		address: row.address,
 		color: row.color,
 		eyes: row.eyes,
 		shape: row.shape,

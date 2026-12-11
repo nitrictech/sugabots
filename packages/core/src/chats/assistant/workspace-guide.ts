@@ -93,7 +93,7 @@ export const make = Effect.gen(function* () {
 							id: bot.id,
 							name: bot.name,
 							handle: `@${bot.handle}`,
-							link: linkTo(botPath(workspaceSlug, bot.handle)),
+							link: linkTo(botPath(workspaceSlug, bot.address)),
 							description: bot.description ?? null,
 							personal: bot.visibility === "personal",
 							pinned: bot.pinned,
@@ -122,7 +122,9 @@ export const make = Effect.gen(function* () {
 											{
 												bot: bot.name,
 												failing: count,
-												link: linkTo(automationsPagePath({ workspaceSlug, botHandle: bot.handle })),
+												link: linkTo(
+													automationsPagePath({ workspaceSlug, botAddress: bot.address }),
+												),
 											},
 										];
 									}

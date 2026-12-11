@@ -89,6 +89,7 @@ function bot(
 		workspaceId: WORKSPACE,
 		name,
 		handle: name.toLowerCase().replace(/\s+/g, "-"),
+		address: name.toLowerCase().replace(/\s+/g, "-"),
 		description: null,
 		color,
 		eyes,

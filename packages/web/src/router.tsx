@@ -122,8 +122,10 @@ import { workspaceSetupRoute } from "./routes/workspace-setup.tsx";
  *   ?settings=providers/default   the model new bots start on
  *   ?settings=providers/system    the model the system bots use
  *
- * A bot's address uses its handle, unique in its workspace, rather than its
- * name, so renaming a bot keeps its links. An automation feed and each of its
+ * A bot's address is the one the API gives it for the member looking
+ * (`Bot.address`): its handle, unique among the bots they see, rather than its
+ * name, so renaming a bot keeps its links; or `~` and its id where its handle
+ * doesn't name it alone for them. An automation feed and each of its
  * runs use the same routes as the project's other chats.
  *
  * Each area's routes and their pages are declared in a module of its own under

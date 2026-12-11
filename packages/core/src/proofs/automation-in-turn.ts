@@ -6,6 +6,7 @@ import { query } from "../database/database.ts";
 import { automation, bot, placedChat, project, workspace } from "../database/schema.ts";
 import { isUuid } from "../ids/ids.ts";
 import type { Principal } from "../principal.ts";
+import { linkedBotAddress } from "../server-settings/web-app-paths.ts";
 import { proveCanManageProject } from "./project-permissions.ts";
 import { named } from "./proof.ts";
 import { proveReachesProject } from "./reaches-project.ts";
@@ -34,6 +35,7 @@ export const automationProject = (principal: Principal, access: "read" | "change
 					kind: placedChat.kind,
 					defaultOf: project.defaultOfBotId,
 					botHandle: bot.handle,
+					botVisibility: bot.visibility,
 					projectSlug: project.slug,
 					workspaceSlug: workspace.slug,
 					timeZone: workspace.timeZone,
@@ -53,7 +55,14 @@ export const automationProject = (principal: Principal, access: "read" | "change
 		) {
 			return yield* hidden;
 		}
-		return { ...place, botHandle: place.defaultOf === null ? null : place.botHandle };
+		const { botHandle, botVisibility, ...shown } = place;
+		return {
+			...shown,
+			botAddress:
+				place.defaultOf === null
+					? null
+					: linkedBotAddress({ id: place.defaultOf, handle: botHandle, visibility: botVisibility }),
+		};
 	});
 
 export const automationWasRemoved = (principal: Principal, automationId: string) =>

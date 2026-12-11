@@ -339,11 +339,12 @@ export const projectMember = pgTable(
  * state the product allows rather than a broken row: a system bot does not
  * run, and other bots' turns refuse with a reason naming it.
  *
- * `name` and `handle` are unique per workspace among the bots members make,
+ * A public or private bot's `name` and `handle` are unique in its workspace,
  * because a handle is how a member addresses a bot (`@linear-handler` in a
  * message has to mean one of them) and a name is how they tell bots apart.
- * Personal Assistants are left out, as only their creator talks to them: theirs
- * are unique among one member's assistants, which tells them apart.
+ * Personal bots, Personal Assistants included, are left out, as only their
+ * creator talks to them: their names may repeat, and their handles are unique
+ * among one member's personal bots, which tells those apart.
  *
  * `color`, `eyes` and `shape` are the whole avatar. Small columns rather than
  * an image, which is what lets a bot created at run time have an avatar at all.
@@ -361,7 +362,8 @@ export const bot = pgTable(
 			.references(() => workspace.id, { onDelete: "cascade" }),
 		name: text("name").notNull(),
 		// How the bot is addressed in a message: `@personal-assistant`.
-		// Derived from the name unless an admin sets one; unique per workspace.
+		// Derived from the name unless somebody sets one; see the table's comment
+		// for whose bots it is unique among.
 		handle: text("handle").notNull(),
 		systemBotKey: text("system_bot_key").$type<SystemBotKey>(),
 		// Whether everyone in the workspace sees the bot, only its members
