@@ -151,7 +151,6 @@ const filesStillUsingComponentsToReplace = [
 	"packages/web/src/shell/Sidebar.tsx",
 	"packages/web/src/shell/SidebarBot.tsx",
 	"packages/web/src/shell/SidebarProject.tsx",
-	"packages/web/src/shell/SlidingSidebar.tsx",
 	"packages/web/src/shell/Stage.tsx",
 	"packages/web/src/shell/You.tsx",
 	"packages/web/src/ui/attention-dot.tsx",

@@ -500,7 +500,9 @@ describe("the sidebar", () => {
 		expect(within(projects).queryByRole("group")).toBeNull();
 		await within(sidebar).findByRole("link", { name: personalAssistant.name });
 		const bots = within(sidebar).getByRole("group", { name: "Bots" });
-		const listed = within(within(bots).getByRole("list")).getAllByRole("link");
+		const listed = within(bots)
+			.getAllByRole("link")
+			.filter((link) => link.textContent !== "All bots");
 		expect(listed.map((link) => link.textContent)).toEqual([linear.name]);
 		const names = [personalAssistant.name, "Suga-Team", "Sales", linear.name];
 		const namesByLink = new Map(
@@ -616,7 +618,6 @@ describe("the sidebar", () => {
 
 	it("makes you no Personal Assistant unasked when you have none, and says so on the workspace's own page", async () => {
 		onWideScreen();
-		localStorage.setItem("sugabots-sidebar-hidden", "true");
 		client.api.bots.list.mockReturnValue(Effect.succeed(bots));
 		mount("/suga");
 
@@ -2597,7 +2598,9 @@ describe("settings, over the page they were opened on", () => {
 		await within(dialog).findByRole("heading", { name: "Members", level: 2 });
 
 		fireEvent.click(
-			within(within(dialog).getByRole("main")).getByRole("link", { name: "Settings" }),
+			within(within(dialog).getByRole("region", { name: "Settings" })).getByRole("link", {
+				name: "Settings",
+			}),
 		);
 		await screen.findByRole("navigation", { name: "Settings sections" });
 		router.history.back();
@@ -2704,7 +2707,7 @@ describe("settings on a phone", () => {
 	it("lists Notifications under your account, and leads from it back there", async () => {
 		mount("/suga/settings/account");
 
-		const account = await screen.findByRole("main");
+		const account = await screen.findByRole("region", { name: "Settings" });
 		expect(
 			(await within(account).findByRole("link", { name: "Notifications" })).getAttribute("href"),
 		).toBe("/suga/you?settings=notifications");

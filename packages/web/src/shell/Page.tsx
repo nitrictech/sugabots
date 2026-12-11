@@ -2,9 +2,9 @@ import { cn } from "cn";
 import type { ReactNode } from "react";
 import { formatAge } from "@/lib/list-time.ts";
 import type { ResourceOwner } from "@/lib/resource-owner.tsx";
-import { useSidebarHiddenBesideChat } from "@/lib/sidebar-hidden.tsx";
 import { backToOwner, HeaderBack } from "@/screens/ChatHeader.tsx";
 import { CrumbSeparator } from "@/shell/BotCrumb.tsx";
+import { SidebarToggle } from "@/shell/SidebarToggle.tsx";
 
 /**
  * Where a page sits on a phone: one of its tabs, titled large with no Back,
@@ -73,16 +73,16 @@ export function PageHeader({
 	actions?: ReactNode;
 }) {
 	const tab = place.kind === "tab";
-	const sidebarHidden = useSidebarHiddenBesideChat();
 	return (
 		<header
 			className={cn(
 				"flex h-14 shrink-0 items-center gap-3 border-border border-b pr-4 transition-all duration-300 ease-out",
-				sidebarHidden ? "md:pl-24" : "pl-6",
+				"pl-4",
 				"max-md:h-auto max-md:border-b-0 max-md:pt-safe-or-3 max-md:pb-2",
 				tab ? "max-md:gap-0.5 max-md:pr-2 max-md:pl-4" : "max-md:gap-2 max-md:px-4",
 			)}
 		>
+			<SidebarToggle />
 			{place.kind === "owner" && (
 				<HeaderBack
 					back={

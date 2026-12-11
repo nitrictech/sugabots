@@ -1,6 +1,5 @@
 import { botParticipantOf } from "@sugabots/contracts";
 import { useRouter } from "@tanstack/react-router";
-import { cn } from "cn";
 import { useState } from "react";
 import { CHAT_NOT_STARTED, needsViewer, useChatStarter, useProjectChats } from "@/lib/chats.ts";
 import { useMembersReachingProject, useProjectBots } from "@/lib/projects.ts";
@@ -12,9 +11,9 @@ import {
 	useNavigateToOwnerPage,
 } from "@/lib/resource-owner.tsx";
 import { useSession } from "@/lib/session.ts";
-import { useSidebarHiddenBesideChat } from "@/lib/sidebar-hidden.tsx";
 import { WatchingAvatar } from "@/shell/Bot.tsx";
 import { OwnerCrumb } from "@/shell/BotCrumb.tsx";
+import { SidebarToggle } from "@/shell/SidebarToggle.tsx";
 import { BotsWithoutModelNotice, useRequiredRepliers } from "./BotsWithoutModelNotice.tsx";
 import { ChatComposer } from "./ChatComposer.tsx";
 import { backToOwner, PlainChatHeader } from "./ChatHeader.tsx";
@@ -136,17 +135,12 @@ function useWaitingOnViewer(owner: ResourceOwner): number {
 
 /**
  * From a tablet up, the top of the page: its breadcrumb, the bot or project
- * alone, clear of the sidebar's buttons while the sidebar is away.
+ * alone, after the button that puts the sidebar away.
  */
 function OwnerPageBar({ owner }: { owner: ResourceOwner }) {
-	const sidebarHidden = useSidebarHiddenBesideChat();
 	return (
-		<div
-			className={cn(
-				"hidden h-14 shrink-0 items-center pr-4 transition-all duration-300 ease-out md:flex",
-				sidebarHidden ? "pl-24" : "pl-6",
-			)}
-		>
+		<div className="hidden h-14 shrink-0 items-center pr-4 pl-4 md:flex">
+			<SidebarToggle />
 			<OwnerCrumb owner={owner} />
 		</div>
 	);

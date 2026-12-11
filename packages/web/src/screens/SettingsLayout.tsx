@@ -104,7 +104,8 @@ export function SettingsLayout({
 				 * to need one, so a long page, such as Usage, centres its column where
 				 * a short one does.
 				 */}
-				<main
+				<section
+					aria-label="Settings"
 					data-scroll-restoration-id="settings"
 					className="tab-bar-clearance relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-background scrollbar-gutter-stable max-md:scrollbar-gutter-auto"
 				>
@@ -122,7 +123,7 @@ export function SettingsLayout({
 							<WorkspaceSettings page={index ? { kind: "section", section: "general" } : page} />
 						</Suspense>
 					</CatchBoundary>
-				</main>
+				</section>
 			</div>
 		</div>
 	);

@@ -6,10 +6,15 @@ import { problemsLabel, useOwnerProblems } from "@/lib/owner-pages.ts";
 import { projectPalettes } from "@/lib/project-looks.ts";
 import { MutedMark, NotificationsContextMenu } from "@/screens/NotificationLevelMenu.tsx";
 import { lockLabel, OwnerMark } from "@/shell/OwnerMark.tsx";
-import { END_SLOT, hasNews, RowAttention } from "@/shell/SidebarBot.tsx";
+import { hasNews, RowAttention } from "@/shell/SidebarBot.tsx";
 import { ProblemMark } from "@/ui/attention-dot.tsx";
 import { initialOf } from "@/ui/letter-tile.tsx";
-import { sidebarRow } from "@/ui/sidebar-row.ts";
+import {
+	SidebarMenuButton,
+	SidebarMenuItem,
+	SidebarMenuSubButton,
+	SidebarMenuSubItem,
+} from "@/ui/sidebar.tsx";
 
 /** A project the viewer is in, with its unread messages, approvals and automation errors. */
 export type ProjectWithAttention = AttentionMark & { project: Project };
@@ -20,14 +25,17 @@ export type ProjectWithAttention = AttentionMark & { project: Project };
  * with an alert beside that while something is wrong that its settings or
  * automations set right, as a bot's row has, and is shaded while the page
  * open is in it. Right-clicked, it offers its notifications. A private
- * project's tile carries a lock at its corner.
+ * project's tile carries a lock at its corner. `sub` lists it under a kind of project.
  */
 export function SidebarProject({
 	projectWithAttention,
 	selected,
 	notificationSettings,
+	sub = false,
 }: {
 	projectWithAttention: ProjectWithAttention;
+	/** Listed under one of the Projects group's kinds, rather than on its own. */
+	sub?: boolean;
 	/** Whether the page open is in this project. */
 	selected: boolean;
 	/** What the viewer is notified about, once loaded. */
@@ -38,41 +46,35 @@ export function SidebarProject({
 	const attention = hasNews(projectWithAttention);
 	const notificationPlace = { kind: "project", id: project.id } as const;
 	const lock = lockLabel({ project });
+	const Item = sub ? SidebarMenuSubItem : SidebarMenuItem;
+	const Button = sub ? SidebarMenuSubButton : SidebarMenuButton;
 	return (
-		<NotificationsContextMenu settings={notificationSettings} place={notificationPlace}>
-			<Link
-				{...projectLink(project)}
-				aria-current={selected ? "page" : undefined}
-				className={cn("group/project", sidebarRow({ selected }))}
-			>
-				<OwnerMark ownerId={project.id} lock={lock}>
-					<ProjectInitial project={project} size="nav" />
-				</OwnerMark>
-				<span
-					className={cn(
-						"min-w-0 truncate",
-						attention
-							? "font-semibold text-foreground"
-							: "font-medium text-muted-foreground group-hover/project:text-foreground",
-					)}
+		<Item>
+			<NotificationsContextMenu settings={notificationSettings} place={notificationPlace}>
+				<Button
+					isActive={selected}
+					render={<Link {...projectLink(project)} aria-current={selected ? "page" : undefined} />}
 				>
-					{project.name}
-				</span>
-				{lock && <span className="sr-only">{lock}</span>}
-				<MutedMark settings={notificationSettings} place={notificationPlace} />
-				{(attention || problem) && (
-					<span className={cn("ml-auto", END_SLOT, problem && attention && "w-auto gap-1.5")}>
-						{/* Read after its name, as a row reads what waits in it. */}
-						<span className="sr-only">, </span>
-						<RowAttention
-							unreadMessages={projectWithAttention.unreadMessages}
-							needsApproval={projectWithAttention.needsApproval}
-						/>
-						{problem && <ProblemMark label={problem} />}
-					</span>
-				)}
-			</Link>
-		</NotificationsContextMenu>
+					<OwnerMark ownerId={project.id} lock={lock}>
+						<ProjectInitial project={project} size="nav" />
+					</OwnerMark>
+					<span className={cn(attention && "font-semibold")}>{project.name}</span>
+					{lock && <span className="sr-only">{lock}</span>}
+					<MutedMark settings={notificationSettings} place={notificationPlace} />
+					{(attention || problem) && (
+						<span className="ml-auto flex items-center gap-1.5">
+							{/* Read after its name, as a row reads what waits in it. */}
+							<span className="sr-only">, </span>
+							<RowAttention
+								unreadMessages={projectWithAttention.unreadMessages}
+								needsApproval={projectWithAttention.needsApproval}
+							/>
+							{problem && <ProblemMark label={problem} />}
+						</span>
+					)}
+				</Button>
+			</NotificationsContextMenu>
+		</Item>
 	);
 }
 

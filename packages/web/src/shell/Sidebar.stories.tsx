@@ -13,6 +13,7 @@ import {
 	storyProjectChatFor,
 	storyWorkspace,
 } from "@/story-app.test-support.tsx";
+import { SidebarProvider } from "@/ui/sidebar.tsx";
 import { IconRail } from "./IconRail.tsx";
 import { OwnerSidebar } from "./OwnerSidebar.tsx";
 import { SidebarView } from "./Sidebar.tsx";
@@ -64,6 +65,12 @@ const meta = preview.meta({
 	component: SidebarView,
 	tags: ["ai-generated"],
 	parameters: { layout: "fullscreen" },
+	// The shell provides the sidebar's state; on its own, the sidebar needs it too.
+	render: (args) => (
+		<SidebarProvider>
+			<SidebarView {...args} />
+		</SidebarProvider>
+	),
 	args: {
 		assistants: [{ bot: chief, ...nothing }],
 		projects: projectStandings,
@@ -77,11 +84,6 @@ const meta = preview.meta({
 		onNewProject: fn(),
 	},
 	decorators: [
-		(Story) => (
-			<div className="flex h-screen">
-				<Story />
-			</div>
-		),
 		// The Help menu asks the API for the running version.
 		function Queries(Story) {
 			const [queryClient] = useState(createQueryClient);

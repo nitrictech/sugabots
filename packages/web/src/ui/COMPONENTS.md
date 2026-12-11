@@ -56,6 +56,7 @@ Each customization a human approved, and why. Anything not listed here or in a c
 | One `SidebarGroupAction` per group; faces use `Avatar` size `sm` (24px) | [Sidebar](components/sidebar.md) | Stock group actions share one spot; stock Avatar has no 22px size. |
 | A collapsible group's chevron sits beside its name, without `ml-auto` | [Sidebar](components/sidebar.md) | At the far right it draws over the group action. |
 | A row's `SidebarMenuAction` uses `showOnHover`; its `SidebarMenuBadge` takes `group-hover/menu-item:hidden group-focus-within/menu-item:hidden` | [Sidebar](components/sidebar.md) | Stock badge and action share the right edge and overlap. |
+| `ml-auto` on a `Kbd` shortcut inside a `SidebarMenuButton`, as Search's ⌘K | [Sidebar](components/sidebar.md) | The stock button lays its contents from the left, so the shortcut would sit against the label. |
 
 ## Components
 

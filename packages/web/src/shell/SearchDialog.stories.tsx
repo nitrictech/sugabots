@@ -33,7 +33,6 @@ const QUESTION = "What did we decide about pricing?";
 const LONG_QUESTION = `Summarise this for me: ${"The pricing page needs a new plan. ".repeat(6)}`;
 const ASK = /^Ask your Personal Assistant/;
 /** Where this browser keeps whether the sidebar is put away. */
-const SIDEBAR_HIDDEN_KEY = "sugabots-sidebar-hidden";
 /** Where this browser keeps the chats the story's member opened last in its workspace. */
 const RECENT_CHATS_KEY = `sugabots-recent-chats:${storyMember.id}:${storyWorkspace.id}`;
 
@@ -783,102 +782,6 @@ export const FromTheRail = meta.story({
 		await userEvent.keyboard("{Escape}");
 		await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull());
 		await expect(search).toHaveFocus();
-	},
-});
-
-/**
- * Opened from the rail of a sidebar peeking while put away, which is put away
- * again by the time search closes, focus goes to the Search beside Show sidebar.
- */
-export const BackFromAPeek = meta.story({
-	render: () => <StoryApp path={chatPath(growthDesk)} />,
-	beforeEach: putTheSidebarAway,
-	play: async ({ canvas, userEvent }) => {
-		const { rail, corner } = await openFromAPeekingRail(canvas, userEvent);
-		await waitFor(() => expect(rail.closest("[inert]")).not.toBeNull());
-		await userEvent.keyboard("{Escape}");
-		await waitFor(() => expect(corner).toHaveFocus());
-	},
-});
-
-/** So it does when search closes while the rail is still going. */
-export const BackFromAPeekAtOnce = meta.story({
-	render: () => <StoryApp path={chatPath(growthDesk)} />,
-	beforeEach: putTheSidebarAway,
-	play: async ({ canvas, userEvent }) => {
-		const { rail, corner } = await openFromAPeekingRail(canvas, userEvent);
-		await userEvent.keyboard("{Escape}");
-		await waitFor(() => expect(rail.closest("[inert]")).not.toBeNull());
-		await expect(corner).toHaveFocus();
-	},
-});
-
-/** So does New bot, started from there, once it closes. */
-export const NewBotFromAPeek = meta.story({
-	render: () => <StoryApp path={chatPath(growthDesk)} />,
-	beforeEach: putTheSidebarAway,
-	play: async ({ canvas, userEvent }) => {
-		const { dialog, rail, corner } = await openFromAPeekingRail(canvas, userEvent);
-		await waitFor(() => expect(rail.closest("[inert]")).not.toBeNull());
-		await userEvent.click(within(dialog).getByRole("option", { name: /^New bot/ }));
-		const newBot = await screen.findByRole("dialog", { name: "New bot" });
-		await waitFor(() => expect(newBot).toBeVisible());
-		await userEvent.keyboard("{Escape}");
-		await waitFor(() => expect(screen.queryByRole("dialog", { name: "New bot" })).toBeNull());
-		await waitFor(() => expect(corner).toHaveFocus());
-	},
-});
-
-/** Puts the sidebar away, as the member last left it. */
-function putTheSidebarAway() {
-	localStorage.setItem(SIDEBAR_HIDDEN_KEY, "true");
-	return () => localStorage.removeItem(SIDEBAR_HIDDEN_KEY);
-}
-
-/**
- * Peeks the put-away sidebar, opens search from its rail, and leaves the rail
- * to be put away again; gives the dialog, the rail's Search, and the Search
- * beside Show sidebar.
- */
-async function openFromAPeekingRail(
-	canvas: ReturnType<typeof within>,
-	userEvent: {
-		click: (element: Element) => Promise<void>;
-		hover: (element: Element) => Promise<void>;
-	},
-) {
-	const show = await canvas.findByRole("button", { name: "Show sidebar" });
-	const shown = (): HTMLElement[] =>
-		canvas
-			.getAllByRole("button", { name: "Search" })
-			.filter((button: HTMLElement) => !button.closest("[inert]"));
-	const [corner] = shown();
-	await userEvent.hover(show);
-	await waitFor(() => expect(shown()).toHaveLength(2));
-	const rail = shown().find((button) => button !== corner);
-	if (!corner || !rail) throw new Error("No Search beside Show sidebar, or on the peeking rail");
-	const { left, top, width, height } = corner.getBoundingClientRect();
-	const target = document.elementFromPoint(left + width / 2, top + height / 2);
-	await expect(target?.closest("button")).not.toBe(corner);
-	await userEvent.click(rail);
-	const dialog = await openedDialog();
-	await userEvent.hover(dialog);
-	return { dialog, rail, corner };
-}
-
-/** With the sidebar put away beside a chat, Search sits beside Show sidebar. */
-export const BesideShowSidebar = meta.story({
-	render: () => <StoryApp path={chatPath(growthDesk)} />,
-	beforeEach: putTheSidebarAway,
-	play: async ({ canvas, userEvent }) => {
-		await canvas.findByRole("button", { name: "Show sidebar" });
-		// The put-away sidebar's own Search is inert until it comes back.
-		const shown = canvas
-			.getAllByRole("button", { name: "Search" })
-			.filter((button) => !button.closest("[inert]"));
-		await expect(shown).toHaveLength(1);
-		for (const search of shown) await userEvent.click(search);
-		await openedDialog();
 	},
 });
 
