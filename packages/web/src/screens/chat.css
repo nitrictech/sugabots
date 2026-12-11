@@ -1,0 +1,71 @@
+/*
+ * A chat: the room it leaves for Details, your own bubble, and a reply's work line while it runs.
+ */
+
+/*
+ * Room on the right of a bot's chat for Details' floating cards (17rem), only
+ * as much as its centred column (50rem, `max-w-200`) needs to clear them: none
+ * while the chat is wide enough for both, all of them once it is not.
+ */
+@utility pr-clear-details {
+	padding-right: clamp(0px, 2 * 17rem + 50rem - 100%, 17rem);
+}
+
+/*
+ * Your own bubble: Tailwind's indigo, with everything in it white, its words and what is
+ * set in them (links, code, mentions, its time) alike, in either theme.
+ */
+@utility bubble-mine {
+	/* The theme is inline, so its utilities read these, not the `--color-` names. */
+	background-color: var(--color-indigo-500);
+	color: #ffffff;
+	--foreground: #ffffff;
+	--body-foreground: #ffffff;
+	--soft-foreground: rgb(255 255 255 / 0.92);
+	--muted-foreground: rgb(255 255 255 / 0.82);
+	--subtle-foreground: rgb(255 255 255 / 0.72);
+	--link: #ffffff;
+	--chip: rgb(255 255 255 / 0.18);
+	--hover: rgb(255 255 255 / 0.26);
+	--border-strong: rgb(255 255 255 / 0.4);
+}
+
+/* In your own bubble a mention is a quiet wash of white, not its bot's colour, which fights the indigo. */
+.bubble-mine [data-mention-chip] {
+	background-color: rgb(255 255 255 / 0.16);
+	color: #ffffff;
+}
+
+/*
+ * Words for something still happening, with a light sweeping across them, as
+ * `Activity` draws a running line. Still, under reduced motion, they keep their colour.
+ */
+@utility shimmer {
+	@media (prefers-reduced-motion: no-preference) {
+		background-image: linear-gradient(
+			90deg,
+			currentColor 35%,
+			var(--foreground) 50%,
+			currentColor 65%
+		);
+		background-size: 300% 100%;
+		background-clip: text;
+		-webkit-text-fill-color: transparent;
+		animation: shimmer 2.2s linear infinite;
+	}
+}
+
+@utility shimmer-none {
+	background-image: none;
+	-webkit-text-fill-color: currentColor;
+	animation: none;
+}
+
+@keyframes shimmer {
+	from {
+		background-position: 100% 0;
+	}
+	to {
+		background-position: 0% 0;
+	}
+}

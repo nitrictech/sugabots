@@ -739,7 +739,7 @@ export interface ImageSize {
 /**
  * Adds the image `src`, its words `alt`, in a box of its own, for an image,
  * to the slide starting at `slidePos`: where `addBox` puts a box. The image is
- * all its only line holds, so it fills the box (see `app.css`), and the box
+ * all its only line holds, so it fills the box (see `screens/slides.css`), and the box
  * has its proportions (`newImageBoxSize`), from `naturalSize`, if it says.
  * The caret stays where it was, as the member may have gone on to another
  * slide while the image uploaded. `undefined` when no slide starts there.

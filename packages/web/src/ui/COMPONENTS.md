@@ -10,7 +10,7 @@ Start with shadcn/ui (Base UI / Nova, `base-nova`). Never customize without a hu
 4. Some shadcn components are replaced by something else on purpose. Their **Ours** row says **Not used: use <replacement>** with the reason. Use the replacement, never the shadcn component. Replacing one is a customization: ask a human first.
 5. Install shadcn components from `packages/web` with `bunx shadcn@latest add <component>`. The CLI uses `components.json` to resolve registry placeholders such as `cn-font-heading`.
 6. Use the same pattern for the same job across the app. Name each section for what it controls and put brief help next to what it explains.
-7. Theme through the tokens in [app.css](../app.css). Use one neutral palette. Map `--color-muted` to `--muted` and do the same for `secondary`, `accent`, `popover`, and their foregrounds.
+7. Theme through the tokens in [theme.css](tokens/theme.css). Use one neutral palette. Map `--color-muted` to `--muted` and do the same for `secondary`, `accent`, `popover`, and their foregrounds.
 8. Check the whole page in light and dark at wide and narrow widths. Check each element in its relevant states, including hover, keyboard focus, disabled, loading, empty, error, overflow, and scrolling.
 
 ## Patterns
@@ -50,8 +50,8 @@ Each customization a human approved, and why. Anything not listed here or in a c
 
 | Change | Where | Why |
 |---|---|---|
-| Dark `--destructive` is `#f7737d`, lighter than shadcn's | [app.css](../app.css) | Red text on its own tint (destructive buttons) passes 4.5:1 at rest (4.74:1). On hover it is 3.89:1; passing there too needs a much pinker red. |
-| `max-h-dialog-body` (50vh) | [app.css](../app.css) | shadcn's scrolling dialog body uses `max-h-[50vh]`; our lint bans bracketed values. |
+| Dark `--destructive` is `#f7737d`, lighter than shadcn's | [theme.css](tokens/theme.css) | Red text on its own tint (destructive buttons) passes 4.5:1 at rest (4.74:1). On hover it is 3.89:1; passing there too needs a much pinker red. |
+| `max-h-dialog-body` (50vh) | [layout.css](../screens/layout.css) | shadcn's scrolling dialog body uses `max-h-[50vh]`; our lint bans bracketed values. |
 | `w-auto` on `DropdownMenuContent` opened from an icon or short trigger | [Dropdown Menu](components/dropdown-menu.md) | Stock width matches the trigger, so items wrap. |
 | One `SidebarGroupAction` per group; faces use `Avatar` size `sm` (24px) | [Sidebar](components/sidebar.md) | Stock group actions share one spot; stock Avatar has no 22px size. |
 | A collapsible group's chevron sits beside its name, without `ml-auto` | [Sidebar](components/sidebar.md) | At the far right it draws over the group action. |

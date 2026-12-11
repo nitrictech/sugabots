@@ -36,7 +36,7 @@ export function lockDescription(owner: ResourceOwner): string | undefined {
  * icon rail, with a lock at its bottom-right corner for `lock`. The span's
  * view transition name is the same in the row and on the rail, so opening a
  * bot or a project carries the mark from one to the other; its class,
- * `owner-mark`, is how app.css styles every mark's transition at once. The
+ * `owner-mark`, is how `view-transitions.css` styles every mark's transition at once. The
  * lock is inside that span, so it travels with the mark rather than waiting
  * for it at the far end. It is hidden from a screen reader: the row or rail
  * item says `lock` after the name.

@@ -17,7 +17,7 @@ or {
 		},
 		and {
 			$element <: r"<(?:Input|InputGroup|InputGroupInput|InputGroupTextarea|Textarea|NativeSelect|SearchField)\b[\s\S]*className=[\s\S]*?[\"'` ](?:[a-z-]+:)*(?:border|bg-|rounded|ring|shadow|outline|p[xytrbl]?-\d|h-\d|size-|text-(?:xs|sm|base|lg|xl|[0-9]xl|foreground|[a-z]+-foreground)|placeholder:)[\s\S]*",
-			register_diagnostic(span=$element, severity="error", message="Give a field layout classes only, such as its width or `flex-1`. Its edge, fill, corners, padding, height, text and focus ring come from the theme in `app.css`, so every field matches.")
+			register_diagnostic(span=$element, severity="error", message="Give a field layout classes only, such as its width or `flex-1`. Its edge, fill, corners, padding, height, text and focus ring come from the theme in `ui/tokens/theme.css`, so every field matches.")
 		}
 	}
 }
