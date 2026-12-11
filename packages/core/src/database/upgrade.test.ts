@@ -7,7 +7,7 @@ import { NodeFileSystem } from "@effect/platform-node";
 import { PgClient } from "@effect/sql-pg";
 import { botUpdateSchema, filesWrittenBy, memberStream, streamEvent } from "@sugabots/contracts";
 import { AutomationRepositoryNotConnected } from "@sugabots/contracts/errors/automations";
-import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
+import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { automationsContracts } from "@sugabots/contracts/operations/automations";
 import { chatReadsContracts } from "@sugabots/contracts/operations/chat-reads";
 import { chatsContracts } from "@sugabots/contracts/operations/chats";
@@ -586,7 +586,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			]);
 		});
 
-		it("keeps a viewer's bot from their personal pod theirs to see, but not to manage", async () => {
+		it("keeps a viewer's bot from their personal pod theirs to see and manage", async () => {
 			const call = await servedOperations({ runOn: upgraded.run });
 			const lee = await upgraded.signIn(legacy.members.lee);
 
@@ -594,12 +594,12 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			expect(listed).toContainEqual(
 				expect.objectContaining({ id: legacy.bots.sketch, visibility: "personal" }),
 			);
-			await expect(
-				call(lee, "bots.update", {
+			expect(
+				await call(lee, "bots.update", {
 					botId: legacy.bots.sketch,
 					changes: { name: "Sketchbook" },
 				}),
-			).rejects.toBeInstanceOf(ActionForbidden);
+			).toMatchObject({ id: legacy.bots.sketch, name: "Sketchbook" });
 		});
 
 		it("keeps a shared pod's connectors in the project it became, bots or none", async () => {

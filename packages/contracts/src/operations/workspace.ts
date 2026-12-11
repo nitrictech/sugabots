@@ -111,7 +111,7 @@ export const workspaceContracts = {
 		http: {
 			kind: "heldBack",
 			reason:
-				"It is a Personal Assistant's view of its member's workspace; the web app shows the same through the projects, bots and chat-reads operations.",
+				"It is a personal bot's view of its creator's workspace; the web app shows the same through the projects, bots and chat-reads operations.",
 		},
 		botLoop: {
 			kind: "offered",

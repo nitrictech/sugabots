@@ -24,8 +24,8 @@ import { automationFailing } from "../automations/execution.ts";
 import { ChatView } from "../chats/chat-view.ts";
 
 /**
- * A Personal Assistant's view of its member's workspace, for an operation
- * that proved what its reader reaches: the projects and bots its member sees,
+ * A personal bot's view of its creator's workspace, for an operation that
+ * proved what its reader reaches: the projects and bots its creator sees,
  * with what each is for, and what is waiting on them, each with its link.
  */
 export interface Interface {

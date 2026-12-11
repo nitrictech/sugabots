@@ -82,10 +82,18 @@ export type Part = "shape" | "eyes";
  * its name written over it, and a few avatars drawn at random, with Customize
  * for its color, head and eyes, which open at the right in place of the
  * models. At the right the models it can think with, the suggested first,
- * then each provider's. It is public unless made private or personal, and
- * starts by asking its creator what it's for in its first chat.
+ * then each provider's. It has the first of `visibilities` unless another of
+ * them is chosen, and starts by asking its creator what it's for in its first
+ * chat.
  */
-export function NewBotDialog({ onCreated }: { onCreated: (bot: Bot) => Promise<void> }) {
+export function NewBotDialog({
+	onCreated,
+	visibilities,
+}: {
+	onCreated: (bot: Bot) => Promise<void>;
+	/** The visibilities the member may give a bot they make, in the order the choice shows them. */
+	visibilities: readonly BotVisibility[];
+}) {
 	const [name, setName] = useState("");
 	const [avatars, setAvatars] = useState(randomAvatars);
 	const [chosenAvatar, setChosenAvatar] = useState(0);
@@ -93,7 +101,14 @@ export function NewBotDialog({ onCreated }: { onCreated: (bot: Bot) => Promise<v
 	const [part, setPart] = useState<Part>("shape");
 	const [chosenModel, setChosenModel] = useState<string>();
 	const create = useCreateBot();
-	const [visibility, setVisibility] = useState<BotVisibility>("public");
+	const [chosenVisibility, setVisibility] = useState<BotVisibility>();
+	// Permissions may arrive, or change, after the dialog is first rendered, so a choice
+	// they no longer allow falls back to the first they do.
+	const visibility =
+		chosenVisibility && visibilities.includes(chosenVisibility)
+			? chosenVisibility
+			: (visibilities[0] ?? "personal");
+	const personalOnly = visibilities.length === 1 && visibilities[0] === "personal";
 	const models = useModels();
 	const offered: readonly OfferedModel[] = models.data?.models ?? [];
 	// The default goes unoffered while a failed test has its provider off.
@@ -200,7 +215,9 @@ export function NewBotDialog({ onCreated }: { onCreated: (bot: Bot) => Promise<v
 					label="Who can see it?"
 					value={visibility}
 					onChange={setVisibility}
-					options={BOT_VISIBILITY_OPTIONS}
+					options={BOT_VISIBILITY_OPTIONS.filter((option) => visibilities.includes(option.value))}
+					disabled={personalOnly}
+					description={personalOnly ? "Your role lets you make personal bots only." : undefined}
 				/>
 				{failures}
 			</DialogFormBody>
@@ -669,11 +686,15 @@ export function useNewBot(): { start?: () => void; dialog: ReactNode } {
 	const navigate = useNavigate();
 	const may = useWorkspacePermissions();
 	const interview = useStartInterview();
+	const visibilities = BOT_VISIBILITY_OPTIONS.map((option) => option.value).filter((visibility) =>
+		visibility === "personal" ? may.createPersonalBots : may.createBots,
+	);
 	return {
-		start: may.createBots ? () => setCreating(true) : undefined,
+		start: visibilities.length > 0 ? () => setCreating(true) : undefined,
 		dialog: (
 			<Dialog open={creating} onOpenChange={setCreating}>
 				<NewBotDialog
+					visibilities={visibilities}
 					onCreated={async (bot) => {
 						setCreating(false);
 						const chat = await interview.mutateAsync(bot.id).catch(() => null);

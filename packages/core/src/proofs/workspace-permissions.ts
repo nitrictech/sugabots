@@ -1,3 +1,4 @@
+import type { BotVisibility } from "@sugabots/contracts";
 import { ActionForbidden } from "@sugabots/contracts/errors/proofs";
 import { Effect } from "effect";
 import {
@@ -28,11 +29,13 @@ export interface CanManageWorkspace<P, W> extends Proof<"CanManageWorkspace", [P
 	readonly actor: Actor;
 }
 
-/** P may make bots in the workspace. */
+/** P may make bots of one visibility in the workspace. */
 export interface CanCreateBots<P, W> extends Proof<"CanCreateBots", [P, W]> {
 	readonly inWorkspace: InWorkspace<P, W>;
 	/** The member whose role gives it: a member signed in, or a bot's asker in member bounds. */
 	readonly actor: Actor;
+	/** The visibility the bots P makes with this proof have. */
+	readonly visibility: BotVisibility;
 }
 
 /** P may make projects in the workspace. */
@@ -60,9 +63,12 @@ export function managesWorkspace(actor: Actor): boolean {
 	return grantsAll(actor, ["workspace.update", "workspace.providers.manage"]);
 }
 
-/** Whether `actor`'s role lets them make bots. `CanCreateBots`. */
-export function createsBots(actor: Actor): boolean {
-	return mayInWorkspace(actor, "bot.create");
+/**
+ * Whether `actor`'s role lets them make bots of `visibility`: any role but a
+ * viewer's makes all three, and a viewer makes personal ones. `CanCreateBots`.
+ */
+export function createsBots(actor: Actor, visibility: BotVisibility): boolean {
+	return mayInWorkspace(actor, visibility === "personal" ? "bot.createPersonal" : "bot.create");
 }
 
 /** Whether `actor`'s role lets them make projects. `CanCreateProjects`. */
@@ -113,14 +119,15 @@ export const proveCanManageWorkspace = <P, W>(
 
 export const proveCanCreateBots = <P, W>(
 	inWorkspace: InWorkspace<P, W>,
+	visibility: BotVisibility,
 ): Effect.Effect<CanCreateBots<P, W>, ActionForbidden> => {
-	const actor = grantedTo(inWorkspace, createsBots);
+	const actor = grantedTo(inWorkspace, (actor) => createsBots(actor, visibility));
 	if (!actor) {
 		return Effect.fail(new ActionForbidden({ proof: "CanCreateBots" }));
 	}
 	const proof: CanCreateBots<P, W> = CanCreateBotsProof.prove(
 		[inWorkspace.principal, inWorkspace.workspace],
-		{ inWorkspace, actor },
+		{ inWorkspace, actor, visibility },
 	);
 	return Effect.succeed(proof);
 };

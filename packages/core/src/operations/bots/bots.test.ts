@@ -104,6 +104,39 @@ describe("the bots operations, beyond who may call them", () => {
 		}
 	});
 
+	it("lets a viewer make personal bots, manage them and delete them, and no public or private one", async () => {
+		const made = (visibility: "public" | "private" | "personal") =>
+			operationOutcome(call, who.vi, "bots.create", {
+				workspace: a.workspace,
+				name: `Bot ${unique()}`,
+				model: OFFERED,
+				visibility,
+			});
+		expect(await made("public")).toBe("ActionForbidden");
+		expect(await made("private")).toBe("ActionForbidden");
+
+		const personal = await call(who.vi, "bots.create", {
+			workspace: a.workspace,
+			name: `Notes ${unique()}`,
+			model: OFFERED,
+			visibility: "personal",
+		});
+		expect(personal).toMatchObject({
+			visibility: "personal",
+			pinned: true,
+			permissions: { talk: true, update: true, delete: true },
+		});
+		const renamed = await call(who.vi, "bots.update", {
+			botId: personal.id,
+			changes: { name: `Renamed ${unique()}`, instructions: "Keep my notes." },
+		});
+		expect(renamed).toMatchObject({ instructions: "Keep my notes." });
+		await call(who.vi, "bots.remove", { botId: personal.id });
+		expect(await onDatabase((db) => db.select().from(bot).where(eq(bot.id, personal.id)))).toEqual(
+			[],
+		);
+	});
+
 	it("refuses settings changes once deletion starts and lets the creator finish deletion", async () => {
 		const deleting = await seedBot(a.workspace, { createdById: a.ed });
 		await onDatabase((db) =>

@@ -99,6 +99,7 @@ export function testWorkspacePermissions(role: WorkspaceRole): WorkspacePermissi
 	return {
 		createProjects: role !== "viewer",
 		createBots: role !== "viewer",
+		createPersonalBots: true,
 		updateWorkspace: administers,
 		manageProviders: administers,
 		manageMembers: administers,
