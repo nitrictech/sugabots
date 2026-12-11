@@ -48,10 +48,16 @@ function outcomeOf(access: ToolAccess): Outcome {
 	return access === "allow" ? "runs" : "waits";
 }
 
-const outcomeText: Record<Outcome, string> = {
+const outcomeText: Record<Exclude<Outcome, "waits">, string> = {
 	refused: "The call is refused, and the bot is told the tool is off.",
-	waits: "The call waits in the chat until someone who's allowed to answer it does.",
 	runs: "The tool is allowed, so it runs straight away.",
+};
+
+/** What happens to a call that waits, before and after it's answered. */
+const answerText: Record<ApprovalDecision, string> = {
+	pending: "The call waits in the chat until someone who's allowed to answer it does.",
+	allowed: "You allowed the call, so it runs.",
+	denied: "You denied the call, so it doesn't run. The bot is told, and carries on without it.",
 };
 
 const decisionOutcomes = {
@@ -134,7 +140,9 @@ export function ApprovalPlayground() {
 							<ChatText>I can't {call.label.toLowerCase()} in Linear: that tool is off.</ChatText>
 						</ChatMessage>
 					)}
-					<p className="text-pretty text-landing-secondary">{outcomeText[outcome]}</p>
+					<p className="text-pretty text-landing-secondary">
+						{outcome === "waits" ? answerText[decision] : outcomeText[outcome]}
+					</p>
 				</motion.div>
 			</AnimatePresence>
 		</DemoCard>

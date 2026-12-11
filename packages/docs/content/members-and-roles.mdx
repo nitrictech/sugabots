@@ -76,9 +76,10 @@ decisions use the member's current access. If access was lost, live updates
 and open desktop views stop the next time Sugabots checks.
 
 When someone leaves or is removed, Sugabots signs out the connectors they
-signed into. It also uninstalls any GitHub app they installed on their own
-GitHub account, shortly after they've gone, so each project using one has to
-install its app again. If a model provider still uses their subscription sign-in, they
+signed into. It also stops using any GitHub app they installed on their own
+GitHub account, so each project using one has to install its app again, and
+asks GitHub to uninstall it. If that fails, the server's log tells its
+operator to uninstall it on GitHub. If a model provider still uses their subscription sign-in, they
 can't leave or be removed until the provider uses another sign-in or a key.
 
 The owner can't be removed or lose their role, and can't leave. To hand the

@@ -58,7 +58,8 @@ if they can talk to it and have a role other than viewer. You manage connectors
 for your own personal bots unless you're a viewer, and for your
 [Personal Assistants](/docs/bots#personal-assistants) whatever your role. The owner and admins can
 turn off another member's personal bot's connectors. In a bot's own chats, the
-chat's details list the bot's connectors. A project's are on its **Connectors**
+chat's details list each of the bot's connectors that has a tool it can use,
+and any whose sign-in expired. A project's are on its **Connectors**
 page.
 
 ## Add one
@@ -157,9 +158,10 @@ The project's computer uses the project's own GitHub app for read-only Git sign-
 ## Look after it
 
 Open **Connectors** beside the chats of the bot or project that holds the
-connector, then the connector, to see its tools. At the top, **Sign in again**
-or **Reconnect** signs it in once more, and **Replace secret** gives it a new
-secret. For an MCP connector, **Test connector** asks the server which tools it
+connector, then the connector, to see its tools. At the top, a connector that
+uses **Sign in** has **Reconnect** to sign it in once more, or **Sign in again**
+once its sign-in has expired. One that uses a token or header has **Replace
+secret** to give it a new secret. For an MCP connector, **Test connector** asks the server which tools it
 offers right now. Below that, choose **Allowed**, **Ask first** or **Off** for the
 tools that only read and for those that make changes. **Individual tools** sets
 a tool differently from its group. Tools are named
@@ -244,3 +246,4 @@ In production, Sugabots only connects to `https://` addresses on the public
 internet by default, so a workspace can't reach other services on the network or
 send keys unencrypted. Whoever runs Sugabots can allow plain HTTP and local
 network addresses with the [network settings](/docs/configuration#network).
+The [Quickstart](/docs/quickstart)'s Compose file already allows them.

@@ -9,7 +9,7 @@ import { DemoCard } from "@/components/demo-card";
 import { Button } from "@/components/ui/button";
 import { ChoiceChips } from "@/components/ui/choice-chips";
 
-const repeats = { daily: "Every day", weekdays: "Weekdays", weekly: "Weekly" } as const;
+const repeats = { daily: "Daily", weekly: "Weekly", monthly: "Monthly" } as const;
 type Repeat = keyof typeof repeats;
 
 const days = [
@@ -22,9 +22,12 @@ const days = [
 	["Su", "Sundays", "sun"],
 ] as const satisfies readonly (readonly [string, string, Weekday])[];
 
-const WORKING_DAYS: Weekday[] = ["mon", "tue", "wed", "thu", "fri"];
-/** Any date will do: the demo's routines repeat every day or week from it. */
+/** Monday to Friday, as indexes into `days`, which the app sums up as "Weekdays". */
+const WORKING_DAYS = [0, 1, 2, 3, 4];
+/** Any date will do: the demo's routines repeat every day, week or month from it. */
 const STARTS_ON = "2026-01-05";
+/** The day of the month a monthly routine runs on. The app's summary doesn't name it, so the demo has no picker for it. */
+const DAY_OF_MONTH = 1;
 
 const HOURS_IN_DAY = 24;
 
@@ -36,23 +39,29 @@ function describeRoutine(repeat: Repeat, pickedDays: readonly number[], hour: nu
 	if (repeat === "daily") {
 		return calendarScheduleLabel({ repeat: "daily", every: 1, times, startsOn: STARTS_ON });
 	}
-	const weekly = (weekdays: Weekday[]) =>
-		calendarScheduleLabel({
-			repeat: "weekly",
+	if (repeat === "monthly") {
+		return calendarScheduleLabel({
+			repeat: "monthly",
 			every: 1,
-			days: weekdays,
+			dayOfMonth: DAY_OF_MONTH,
 			times,
 			startsOn: STARTS_ON,
 		});
-	if (repeat === "weekdays") return weekly(WORKING_DAYS);
+	}
 	if (pickedDays.length === 0) return "Pick at least one day";
-	return weekly(pickedDays.flatMap((day) => days[day]?.[2] ?? []));
+	return calendarScheduleLabel({
+		repeat: "weekly",
+		every: 1,
+		days: pickedDays.flatMap((day) => days[day]?.[2] ?? []),
+		times,
+		startsOn: STARTS_ON,
+	});
 }
 
 /** A routine's settings to play with, and the summary the app shows for them. */
 export function RoutineBuilder() {
-	const [repeat, setRepeat] = useState<Repeat>("weekdays");
-	const [pickedDays, setPickedDays] = useState<readonly number[]>([0, 3]);
+	const [repeat, setRepeat] = useState<Repeat>("weekly");
+	const [pickedDays, setPickedDays] = useState<readonly number[]>(WORKING_DAYS);
 	const [hour, setHour] = useState(8);
 	const bot = cast.inboxSorter;
 

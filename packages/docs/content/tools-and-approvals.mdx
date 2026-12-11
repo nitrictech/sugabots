@@ -33,17 +33,20 @@ the member's role and the work the bot is doing allow the call:
 
 | Tool access | What happens |
 | --- | --- |
-| Allowed | Every call runs straight away, except where a personal bot asks first (below) |
+| Allowed | Every call runs straight away, unless a personal bot is involved (below) |
 | Ask first | Every call waits for a member |
 | Off | Every call is refused, and the bot is told the tool is off |
 
 A [personal bot](/docs/bots#public-private-and-personal) asks its creator before every
 call that changes something, even on **Allowed**, because it can reach everything
-they can.
+they can. In a run a webhook or GitHub event started, it asks before every call,
+even one that only reads. A bot answering a personal bot's brief, the message
+that starts a chat with it, also asks before any change.
 
 Until someone chooses, a tool is on **Allowed** when the connector says it only
 reads, on **Off** when it says the tool deletes or overwrites, and on **Ask first**
-otherwise. A choice stays, even while the connector stops listing the tool. Turning a tool off
+otherwise. The exception is the `upload_file` tool Sugabots adds to Linear,
+which starts on **Allowed**. A choice stays, even while the connector stops listing the tool. Turning a tool off
 also stops a call someone already allowed but that hasn't run yet.
 
 To change them, open **Connectors** beside the bot's chats, then the connector.

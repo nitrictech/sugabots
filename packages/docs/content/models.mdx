@@ -66,11 +66,27 @@ turned off or removed, until you choose another.
 You can run a model on your own hardware with Ollama, LM Studio, llama.cpp or
 vLLM. Sugabots sends that model's requests to the server URL you give it.
 
+In Docker, `127.0.0.1` is the Sugabots container itself, not your computer.
+For a model server on the same computer, use `host.docker.internal` instead,
+such as `http://host.docker.internal:11434/v1` for Ollama. On Linux, also add
+this to the `sugabots` service in `compose.yml`:
+
+```yaml
+services:
+  sugabots:
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+```
+
+Then run `docker compose up -d`, and have the model server listen beyond
+`127.0.0.1`, such as by starting Ollama with `OLLAMA_HOST=0.0.0.0`.
+
 <Careful title="Local addresses in production">
 
 When `NODE_ENV=production`, Sugabots won't reach providers at private or
 plain-HTTP addresses unless you set
-[`ALLOW_UNSAFE_WORKSPACE_URLS=true`](/docs/configuration#network).
+[`ALLOW_UNSAFE_WORKSPACE_URLS=true`](/docs/configuration#network). The
+[Quickstart](/docs/quickstart)'s `compose.yml` sets it.
 
 </Careful>
 
