@@ -1,12 +1,16 @@
 import { useRender } from "@base-ui/react/use-render";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronLeft, SquarePen } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useComputerAccess } from "@/lib/computer-providers.ts";
+import { botSkillsLink } from "@/lib/links.ts";
 import { type OwnerPageName, ownerPages, useOwnerProblems } from "@/lib/owner-pages.ts";
 import { ownerLink, ownerName, type ResourceOwner } from "@/lib/resource-owner.tsx";
+import { botSkillsQuery } from "@/lib/skills.ts";
 import { OwnerWork, useOwnerWork } from "@/shell/OwnerWork.tsx";
 import { ProblemMark } from "@/ui/attention-dot.tsx";
+import { Badge } from "@/ui/badge.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { SearchField } from "@/ui/search-field.tsx";
 import { sidebarRow } from "@/ui/sidebar-row.ts";
@@ -35,6 +39,9 @@ export function OwnerSidebar({
 	const problems = useOwnerProblems(owner, work.automationFailing);
 	const computersOn = useComputerAccess().data?.enabled === true;
 	const name = ownerName(owner);
+	const { data: skills } = useQuery(
+		botSkillsQuery("bot" in owner && owner.bot.permissions.talk ? owner.bot.id : undefined),
+	);
 	const [search, setSearch] = useState("");
 	return (
 		<>
@@ -52,11 +59,14 @@ export function OwnerSidebar({
 					{ownerPages(owner, { computersOn }).map(({ to, label, icon: Icon }) => (
 						<PageRow
 							key={to.page}
-							link={ownerLink(owner, to)}
+							link={
+								to.page === "skills" ? <Link {...botSkillsLink(to.bot)} /> : ownerLink(owner, to)
+							}
 							selected={to.page === page}
 							problem={problems[to.page]}
 							icon={<Icon aria-hidden size={15} strokeWidth={1.75} />}
 							label={label}
+							count={to.page === "skills" ? skills?.length : undefined}
 						/>
 					))}
 				</nav>
@@ -97,12 +107,14 @@ function PageRow({
 	icon,
 	label,
 	problem,
+	count,
 }: {
 	link: useRender.RenderProp;
 	selected: boolean;
 	icon: ReactNode;
 	label: string;
 	problem?: string;
+	count?: number;
 }) {
 	return useRender({
 		render: link,
@@ -115,6 +127,7 @@ function PageRow({
 				<>
 					{icon}
 					<span className="min-w-0 flex-1 truncate">{label}</span>
+					{count !== undefined && <Badge variant="secondary">{count}</Badge>}
 					{problem && (
 						<span aria-hidden className="flex">
 							<ProblemMark label={problem} />

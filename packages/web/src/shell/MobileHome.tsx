@@ -1,20 +1,24 @@
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Bot, Hash, Plus, Search } from "lucide-react";
+import { BookOpen, Bot, Hash, Plus, Search } from "lucide-react";
 import type { ReactNode } from "react";
 import { ownAssistants, useBots } from "@/lib/bots.ts";
 import { useAttentionMarks } from "@/lib/chats.ts";
 import { useComputerAccess } from "@/lib/computer-providers.ts";
-import { botsLink, projectLink, projectsLink } from "@/lib/links.ts";
+import { botSkillsLink, botsLink, projectLink, projectsLink, skillsLink } from "@/lib/links.ts";
 import { ownerPages } from "@/lib/owner-pages.ts";
 import { useProjects } from "@/lib/projects.ts";
 import { OwnerLink, ownerLink, ownerName, type ResourceOwner } from "@/lib/resource-owner.tsx";
+import { botSkillsQuery } from "@/lib/skills.ts";
 import { OwnerWork, useOwnerWork } from "@/shell/OwnerWork.tsx";
 import { SearchButton } from "@/shell/SearchDialog.tsx";
 import { sidebarBots } from "@/shell/Sidebar.tsx";
 import { SidebarBot } from "@/shell/SidebarBot.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
+import { Badge } from "@/ui/badge.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
+import { Item, ItemContent, ItemMedia, ItemTitle } from "@/ui/item.tsx";
 import { SectionLabel } from "@/ui/section-label.tsx";
 import { sidebarRow } from "@/ui/sidebar-row.ts";
 
@@ -79,6 +83,14 @@ export function MobileHome() {
 					))}
 				</ul>
 			)}
+			<Item size="sm" render={<Link {...skillsLink()} />}>
+				<ItemMedia variant="icon">
+					<BookOpen />
+				</ItemMedia>
+				<ItemContent>
+					<ItemTitle>Skills</ItemTitle>
+				</ItemContent>
+			</Item>
 			<HomeSection label="Projects">
 				{projects
 					?.filter((project) => project.isMember)
@@ -121,6 +133,9 @@ export function MobileOwner({ owner }: { owner: ResourceOwner }) {
 	const work = useOwnerWork(owner);
 	const computersOn = useComputerAccess().data?.enabled === true;
 	const name = ownerName(owner);
+	const { data: skills } = useQuery(
+		botSkillsQuery("bot" in owner && owner.bot.permissions.talk ? owner.bot.id : undefined),
+	);
 	return (
 		<MobilePage
 			title={name}
@@ -135,17 +150,29 @@ export function MobileOwner({ owner }: { owner: ResourceOwner }) {
 		>
 			<OwnerWork owner={owner} work={work} selectedChatId={undefined} />
 			<HomeSection label="Pages">
-				{ownerPages(owner, { computersOn }).map(({ to, label, icon: Icon }) => (
-					<OwnerLink
-						key={to.page}
-						owner={owner}
-						to={to}
-						className={cn(HOME_ROW, "[&>svg]:size-5 [&>svg]:shrink-0")}
-					>
-						<Icon />
-						{label}
-					</OwnerLink>
-				))}
+				{ownerPages(owner, { computersOn }).map(({ to, label, icon: Icon }) =>
+					to.page === "skills" ? (
+						<Item key={to.page} size="sm" render={<Link {...botSkillsLink(to.bot)} />}>
+							<ItemMedia variant="icon">
+								<Icon />
+							</ItemMedia>
+							<ItemContent>
+								<ItemTitle>{label}</ItemTitle>
+							</ItemContent>
+							{skills && <Badge variant="secondary">{skills.length}</Badge>}
+						</Item>
+					) : (
+						<OwnerLink
+							key={to.page}
+							owner={owner}
+							to={to}
+							className={cn(HOME_ROW, "[&>svg]:size-5 [&>svg]:shrink-0")}
+						>
+							<Icon />
+							{label}
+						</OwnerLink>
+					),
+				)}
 			</HomeSection>
 		</MobilePage>
 	);

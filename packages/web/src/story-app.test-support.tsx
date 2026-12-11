@@ -325,6 +325,7 @@ export function appHandlers(data: StoryAppData = {}): RequestHandler[] {
 		),
 		http.get(api("/workspaces/:workspace/projects"), () => HttpResponse.json(projects)),
 		http.get(api("/workspaces/:workspace/bots"), () => HttpResponse.json(bots)),
+		http.get(api("/bots/:botId/skills"), () => HttpResponse.json([])),
 		http.get(api("/workspaces/:workspace/model-providers/models"), () => {
 			const models = data.models ?? [storyModel];
 			return HttpResponse.json({ models, defaultModel: models[0]?.modelId ?? null });

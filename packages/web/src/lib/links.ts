@@ -356,3 +356,27 @@ export function closeSettingsLink() {
 		search: (search: SettingsSearch) => withoutSettings(search),
 	});
 }
+
+export function skillsLink() {
+	return linkOptions({ from: "/$workspace", to: "./skills" });
+}
+
+export function skillLink(skillId: string) {
+	return linkOptions({ from: "/$workspace", to: "./skills/$skill", params: { skill: skillId } });
+}
+
+export function writeSkillLink(skillId?: string) {
+	return linkOptions({
+		from: "/$workspace",
+		to: "./skills/new",
+		search: { edit: skillId },
+	});
+}
+
+export function botSkillsLink(bot: BotRef) {
+	return linkOptions({
+		from: "/$workspace",
+		to: "./bots/$bot/skills",
+		params: { bot: botRouteAddress(bot) },
+	});
+}

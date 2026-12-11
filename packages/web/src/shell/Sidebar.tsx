@@ -1,12 +1,12 @@
 import type { Bot, NotificationSettings, Workspace } from "@sugabots/contracts";
 import { Link, useMatchRoute, useParams } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Plus, Settings2, TextSearch } from "lucide-react";
+import { BookOpen, Plus, Settings2, TextSearch } from "lucide-react";
 import { type CSSProperties, type ReactNode, useRef } from "react";
 import { findBot, ownAssistants, useBots } from "@/lib/bots.ts";
 import { useAttentionMarks } from "@/lib/chats.ts";
 import { useFolded } from "@/lib/folded.ts";
-import { botsLink, projectsLink, settingsLink } from "@/lib/links.ts";
+import { botsLink, projectsLink, settingsLink, skillsLink } from "@/lib/links.ts";
 import { useNotificationSettings } from "@/lib/notifications.ts";
 import { useOpenSettings } from "@/lib/open-settings.ts";
 import { OWNER_PAGE_NAMES } from "@/lib/owner-pages.ts";
@@ -30,6 +30,7 @@ import {
 } from "@/shell/SidebarProject.tsx";
 import { FoldSection } from "@/ui/fold-section.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
+import { Item, ItemContent, ItemMedia, ItemTitle } from "@/ui/item.tsx";
 import { ResizeHandle } from "@/ui/resize-handle.tsx";
 import { sidebarRow } from "@/ui/sidebar-row.ts";
 
@@ -43,7 +44,7 @@ const SIDEBAR_DEFAULT_WIDTH_PX = 288;
 const SIDEBAR_MIN_WIDTH_PX = 256;
 
 /** What the sidebar shades as open besides a bot or project: settings, or the project directory. */
-export type SidebarView = "settings" | "projects";
+export type SidebarView = "settings" | "projects" | "skills";
 
 /**
  * The column down the left. While the address is one of a bot's or a
@@ -183,14 +184,17 @@ function useSidebarPlace(): SidebarPlace {
 		? "settings"
 		: matchRoute({ to: "/$workspace/projects" })
 			? "projects"
-			: undefined;
+			: matchRoute({ to: "/$workspace/skills", fuzzy: true })
+				? "skills"
+				: undefined;
 	return {
 		projectSlug: project,
 		botHandle: bot,
 		ownerPage: OWNER_PAGE_NAMES.find(
 			(page) =>
 				matchRoute({ to: `/$workspace/bots/$bot/${page}`, fuzzy: true }) ||
-				matchRoute({ to: `/$workspace/projects/$project/${page}`, fuzzy: true }),
+				(page !== "skills" &&
+					matchRoute({ to: `/$workspace/projects/$project/${page}`, fuzzy: true })),
 		),
 		atHome: Boolean(matchRoute({ to: "/$workspace" })),
 		chatId: chat,
@@ -305,6 +309,22 @@ export function SidebarView({
 									/>
 								))}
 							</ul>
+						)}
+						{workspace && (
+							<Item
+								size="xs"
+								variant={view === "skills" ? "muted" : "default"}
+								render={
+									<Link {...skillsLink()} aria-current={view === "skills" ? "page" : undefined} />
+								}
+							>
+								<ItemMedia variant="icon">
+									<BookOpen />
+								</ItemMedia>
+								<ItemContent>
+									<ItemTitle>Skills</ItemTitle>
+								</ItemContent>
+							</Item>
 						)}
 						<FoldSection
 							title="Projects"

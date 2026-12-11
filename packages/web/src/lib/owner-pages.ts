@@ -1,5 +1,5 @@
 import type { Bot } from "@sugabots/contracts";
-import { Folder, type LucideIcon, Monitor, Settings2, Wrench, Zap } from "lucide-react";
+import { BookOpen, Folder, type LucideIcon, Monitor, Settings2, Wrench, Zap } from "lucide-react";
 import { useModels } from "@/lib/bots.ts";
 import {
 	type OwnerPage,
@@ -10,7 +10,7 @@ import {
 
 /** One of a bot's or a project's own pages, as its sidebar and a phone's page of it list them. */
 interface OwnerPageEntry {
-	to: Extract<OwnerPage, { page: OwnerPageName }>;
+	to: Extract<OwnerPage, { page: OwnerPageName }> | { page: "skills"; bot: Bot };
 	label: string;
 	icon: LucideIcon;
 }
@@ -21,6 +21,7 @@ export const OWNER_PAGE_NAMES = [
 	"automations",
 	"computer",
 	"connectors",
+	"skills",
 	"settings",
 ] as const;
 
@@ -46,8 +47,13 @@ export function ownerPages(
 						? [{ to: { page: "computer" } as const, label: "Computers", icon: Monitor }]
 						: []),
 					{ to: { page: "connectors" } as const, label: "Connectors", icon: Wrench },
-					{ to: { page: "settings" } as const, label: "Settings", icon: Settings2 },
 				]
+			: []),
+		...("bot" in owner && owner.bot.permissions.talk
+			? [{ to: { page: "skills", bot: owner.bot } as const, label: "Skills", icon: BookOpen }]
+			: []),
+		...(resourcePermissions(owner).openSettings
+			? [{ to: { page: "settings" } as const, label: "Settings", icon: Settings2 }]
 			: []),
 	];
 }

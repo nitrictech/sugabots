@@ -511,6 +511,7 @@ export function apiAnswers({ role = "admin" }: { role?: WorkspaceRole } = {}): v
 			personalAssistant,
 		]),
 	);
+	client.api.bots.listSkills.mockReturnValue(Effect.succeed([]));
 	client.api.systemBots.list.mockReturnValue(Effect.succeed(systemBots));
 	serveConnectors();
 	client.api.automations.list.mockReturnValue(Effect.succeed([]));

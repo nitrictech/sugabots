@@ -5,6 +5,7 @@ import { followTrail, historyIndex } from "@/lib/history-trail.ts";
 import { matchesMedia, REDUCED_MOTION, SIDE_BY_SIDE } from "@/lib/media.ts";
 import { hasSettingsOpen, type SettingsLocation, settingsLocationOf } from "@/lib/open-settings.ts";
 import { type Session, SessionContext } from "@/lib/session.ts";
+import { botSkillsRoute, skillRoute, skillsRoute, writeSkillRoute } from "@/routes/skills.tsx";
 import { PageFailure } from "@/shell/PageFailure.tsx";
 import { approvalRoute, approvalsIndexRoute, approvalsRoute } from "./routes/approvals.tsx";
 import {
@@ -149,6 +150,9 @@ const routeTree = rootRoute.addChildren([
 		homeRoute,
 		projectsRoute,
 		botsRoute,
+		skillsRoute,
+		skillRoute,
+		writeSkillRoute,
 		chatByIdRoute,
 		legacyNotificationChatRoute,
 		projectRoute.addChildren([
@@ -176,6 +180,7 @@ const routeTree = rootRoute.addChildren([
 			botFilesRoute,
 			botFileRoute,
 			botConnectorsRoute,
+			botSkillsRoute,
 			botConnectorRoute,
 			botSettingsRoute,
 			botComputerRoute,
@@ -302,6 +307,8 @@ function pageDepth(pathname: string): number {
 			if (place === undefined) return 1;
 			return item === undefined ? 2 : 3;
 		}
+		case "skills":
+			return rest.length === 0 ? 1 : 2;
 		case "chats":
 			return 2;
 		case "approvals":

@@ -43,6 +43,7 @@ export const client = {
 		},
 		bots: {
 			list: vi.fn(),
+			listSkills: vi.fn(),
 			create: vi.fn(),
 			update: vi.fn(),
 			remove: vi.fn(),
