@@ -3,8 +3,8 @@ language js(typescript)
 // A text field is `Input` from `@/ui/primitives/input.tsx`, a text box `Textarea` from
 // `@/ui/primitives/textarea.tsx` and a native menu `NativeSelect` from
 // `@/ui/primitives/native-select.tsx`: shadcn's components, which the theme styles, so every field
-// looks and focuses alike. Only `packages/web/src/ui` draws the elements themselves. A radio, a
-// checkbox or a file picker is not a field, and says so first.
+// looks and focuses alike. Only `packages/web/src/ui/primitives` draws the elements themselves. A
+// radio, a checkbox or a file picker is not a field, and says so first.
 or {
 	JsxSelfClosingElement(),
 	JsxOpeningElement()
