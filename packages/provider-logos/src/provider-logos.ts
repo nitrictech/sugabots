@@ -1,6 +1,5 @@
 import type { BuiltInProviderId } from "@sugabots/contracts";
 import anthropic from "../logos/anthropic.svg";
-import anthropicDark from "../logos/anthropic-dark.svg";
 import cerebras from "../logos/cerebras.svg";
 import deepseek from "../logos/deepseek.svg";
 import fireworks from "../logos/fireworks.svg";
@@ -49,13 +48,13 @@ interface ProviderLogoAsset {
 const FETCHED = "2026-09-25";
 
 export const providerLogos: Record<BuiltInProviderId, ProviderLogoAsset> = {
+	// Claude's spark, not Anthropic's symbol: the models are better known than the company, and the spark reads on light and dark alike.
 	anthropic: {
 		light: anthropic,
-		dark: anthropicDark,
 		source:
-			"https://www.anthropic.com/press-kit (zip: Anthropic logos/2 Anthropic symbol/SVG/Anthropic symbol - Slate.svg and - Ivory.svg)",
+			"https://www.anthropic.com/press-kit (zip: Anthropic logos/Claude logos/3 Claude Spark/SVG/Claude Spark - Clay.svg)",
 		guidelines: "https://www.anthropic.com/legal/trademark-guidelines",
-		fetched: FETCHED,
+		fetched: "2026-12-10",
 		caution: "Anthropic's trademark guidelines ask for prior approval (marketing@anthropic.com).",
 	},
 	openai: {
