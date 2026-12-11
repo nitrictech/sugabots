@@ -31,7 +31,8 @@ export function DocsPageLayout({
 			<main className={cn("docs-content min-w-0 flex-1", docsColumnPadding)}>
 				<article className="mx-auto max-w-3xl">
 					<header className="flex flex-col gap-3 pb-6">
-						<div className="flex items-start justify-between gap-6">
+						{/* Wraps, so on a phone a title and its copy button that don't fit side by side stack. */}
+						<div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
 							<h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-balance">
 								{title}
 							</h1>

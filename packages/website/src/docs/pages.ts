@@ -55,7 +55,8 @@ function slugFromPath(path: string) {
 	return path.slice(CONTENT_DIRECTORY.length, -".mdx".length);
 }
 
-const CODE_FENCE = /^(```|~~~)/;
+/** A code fence, at the start of a line or indented under a list item, as the steps on Get started are. */
+const CODE_FENCE = /^\s*(```|~~~)/;
 
 /** Lines of MDX's code, an import, an export or an expression, rather than the page's words. */
 const CODE_LINE = /^\s*(import\s|export\s|\{)/;

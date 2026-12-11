@@ -399,19 +399,22 @@ To restore, put the `.env` from the same backup beside `compose.yml`. On a new
 server, put it there before you first run `docker compose up -d`: PostgreSQL
 keeps the password it first started with. Then, with PostgreSQL running, stop
 Sugabots, replace the database with an empty one, load the backup, restore the
-files, and recreate the Sugabots container so it reads the restored `.env`:
+files, and recreate the Sugabots container so it reads the restored `.env`.
+Each step runs only if the one before it worked, so a missing backup or a
+failed load stops before Sugabots starts:
 
 ```sh
-docker compose stop sugabots
-docker compose exec -T postgres dropdb -U sugabots sugabots
-docker compose exec -T postgres createdb -U sugabots sugabots
-docker compose exec -T postgres psql -U sugabots -d sugabots < sugabots-backup.sql
+test -r sugabots-backup.sql &&
+docker compose stop sugabots &&
+docker compose exec -T postgres dropdb -U sugabots sugabots &&
+docker compose exec -T postgres createdb -U sugabots sugabots &&
+docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U sugabots -d sugabots < sugabots-backup.sql &&
 docker run --rm -v sugabots_files:/data/files -v "$PWD":/backup alpine \
-  tar xzf /backup/sugabots-files.tar.gz -C /data/files
+  tar xzf /backup/sugabots-files.tar.gz -C /data/files &&
 docker compose up -d --no-deps --force-recreate sugabots
 ```
 
-If you keep files in the database, leave out the `docker run` line. For a
+If you keep files in the database, leave out the `docker run` command and the line after it. For a
 folder on the server, extract its archive into the folder instead.
 
 This deletes whatever is in the database before loading the backup. If the

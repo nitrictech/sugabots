@@ -151,8 +151,9 @@
 
 /* Docs pages. */
 @layer components {
+	/* Breaks anywhere, so a long setting or address can't widen the page on a phone. */
 	.docs-content :not(pre) > code {
-		@apply rounded-md bg-muted px-1.5 py-0.5 text-[0.85em];
+		@apply rounded-md bg-muted px-1.5 py-0.5 text-[0.85em] wrap-anywhere;
 	}
 
 	/* Shiki writes both themes' colours as variables; the site is always dark. */

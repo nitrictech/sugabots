@@ -1,4 +1,5 @@
 import { SugabotsMark } from "@sugabots/avatars";
+import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { MenuIcon, XIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
@@ -58,6 +59,9 @@ export function SiteHeader({
 		colours.link,
 	);
 
+	// On a phone, a section's search button takes the room of GitHub and Discord, which the footer also links.
+	const communityLink = cn(iconButton, search && "hidden sm:grid");
+
 	return (
 		<header className={cn("sticky top-0 z-20 border-b backdrop-blur-md", colours.bar)}>
 			<nav
@@ -71,8 +75,11 @@ export function SiteHeader({
 					<SugabotsMark className="size-8" />
 					<span className="text-lg font-bold tracking-normal">Sugabots</span>
 				</a>
-				<a
-					href={siteLinks.docs}
+				{/* The router's link, so going to the docs' home from a docs page keeps their page list. */}
+				<Link
+					to={siteLinks.docs}
+					// Marked as the page only on the docs' home; elsewhere in the docs, as the section below.
+					activeOptions={{ exact: true, includeSearch: false }}
 					onClick={track("docs")}
 					// The section, not the page: the docs' own list marks the page being read.
 					aria-current={inDocs ? "true" : undefined}
@@ -83,7 +90,7 @@ export function SiteHeader({
 					)}
 				>
 					Docs
-				</a>
+				</Link>
 				{search ? (
 					<div className="flex flex-1 justify-end lg:justify-center lg:px-4">{search}</div>
 				) : (
@@ -94,7 +101,7 @@ export function SiteHeader({
 						href={siteLinks.github}
 						onClick={track("github")}
 						aria-label="GitHub"
-						className={iconButton}
+						className={communityLink}
 					>
 						<GitHubIcon className="size-5" />
 					</a>
@@ -102,7 +109,7 @@ export function SiteHeader({
 						href={siteLinks.discord}
 						onClick={track("discord")}
 						aria-label="Discord"
-						className={iconButton}
+						className={communityLink}
 					>
 						<DiscordIcon className="size-5" />
 					</a>
