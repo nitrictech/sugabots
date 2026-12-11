@@ -1,0 +1,219 @@
+/*
+ * Global rules the primitives rely on: what shows the pointer, popups that appear and go at once
+ * under reduced motion, fields at 16px on touch screens, the focus halo, toasts' stacking,
+ * scrollbars, and a few utilities of the same kind. Phones' fields are in `phone-fields.css`.
+ */
+
+@layer base {
+	button:not(:disabled),
+	[role="button"]:not([aria-disabled="true"]),
+	[role="switch"]:not([aria-disabled="true"]),
+	a[href],
+	summary,
+	input[type="radio"]:not(:disabled) {
+		cursor: pointer;
+	}
+
+	button:disabled,
+	[role="button"][aria-disabled="true"] {
+		cursor: default;
+	}
+}
+
+/*
+ * shadcn's menus and lists of options keep the arrow over their items. Ours
+ * show the pointer, as everything else that can be clicked does. Outside a
+ * layer, so it wins over the `cursor-default` those components set.
+ */
+[role^="menuitem"]:not([data-disabled]),
+[role="option"]:not([data-disabled]) {
+	cursor: pointer;
+}
+
+/*
+ * shadcn's dialogs, sheets, menus, popovers and tooltips zoom, slide and fade
+ * as they open and close. Asked for less motion, they appear and go at once.
+ * Base UI marks whatever it opens and closes with these attributes, so this
+ * covers each of them without naming it. Outside a layer, so it wins over the
+ * animations those components set.
+ */
+@media (prefers-reduced-motion: reduce) {
+	:is([data-open], [data-closed], [data-starting-style], [data-ending-style]) {
+		animation: none;
+		transition: none;
+	}
+}
+
+/*
+ * iOS Safari zooms the page into any field whose text is under 16px when it is
+ * focused, and stays zoomed. Outside a layer, so it wins over each field's own
+ * size; touch screens only, so a desktop keeps the design's sizes.
+ */
+@media (pointer: coarse) {
+	input,
+	textarea,
+	select {
+		font-size: 16px;
+	}
+}
+
+/*
+ * `focus-ring-within` is for a control made of several elements — the composer
+ * is a textarea and buttons inside one bordered box — where the box should
+ * light up rather than the part that happens to hold the caret.
+ */
+@utility focus-ring {
+	&:focus-visible {
+		outline: 2px solid transparent;
+		outline-offset: 2px;
+		box-shadow: var(--ring-shadow);
+	}
+}
+
+@utility focus-ring-within {
+	&:focus-within {
+		border-color: var(--primary-tint-border);
+		box-shadow: var(--ring-shadow);
+	}
+}
+
+/*
+ * Text whose box runs from its capitals to its baseline, leaving out the room
+ * a line keeps for descenders, so an icon centred beside it sits on the words.
+ */
+@utility text-box-cap {
+	text-box: trim-both cap alphabetic;
+}
+
+/*
+ * A phone's floating controls, such as the tabs and a chat's Back: frosted
+ * over whatever scrolls under them, with a hairline edge.
+ */
+@utility glass {
+	background: var(--glass);
+	box-shadow: inset 0 0 0 1px var(--glass-edge);
+	backdrop-filter: blur(20px);
+	-webkit-backdrop-filter: blur(20px);
+}
+
+/*
+ * A line cut short at its end by fading out rather than an ellipsis, which
+ * reads badly after a dash or a space. A line that fits never reaches the fade.
+ */
+@utility truncate-fade {
+	overflow: hidden;
+	white-space: nowrap;
+	mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+}
+
+/* A collapsible panel growing to its content, as `Activity` opens one. */
+@utility transition-height {
+	transition-property: height;
+	transition-timing-function: var(--default-transition-timing-function);
+	transition-duration: var(--default-transition-duration);
+}
+
+@utility toast-viewport {
+	--toast-inset: max(
+		calc(4 * var(--spacing)),
+		env(safe-area-inset-bottom),
+		var(--tab-bar-space, 0px)
+	);
+	bottom: var(--toast-inset);
+}
+
+@utility toast-card {
+	--toast-gap: calc(2 * var(--spacing));
+	--toast-peek: calc(-1 * var(--toast-index) * var(--toast-gap));
+	--toast-y: var(--toast-peek);
+	--toast-scale: max(0, 1 - 0.05 * var(--toast-index));
+	z-index: calc(0 - var(--toast-index));
+	height: var(--toast-frontmost-height, auto);
+	transform: translateY(var(--toast-y)) scale(var(--toast-scale));
+
+	&[data-expanded] {
+		--toast-y: calc(var(--toast-peek) - var(--toast-offset-y));
+		--toast-scale: 1;
+		height: var(--toast-height, auto);
+	}
+	/* Keep the stack expanded as the pointer crosses the gap between cards. */
+	&::after {
+		content: "";
+		position: absolute;
+		inset-inline: 0;
+		top: 100%;
+		height: var(--toast-gap);
+	}
+	&[data-limited] {
+		pointer-events: none;
+		opacity: 0;
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		transition:
+			transform 500ms cubic-bezier(0.22, 1, 0.36, 1),
+			opacity 180ms ease-out,
+			height 150ms ease-out;
+		&[data-starting-style],
+		&[data-ending-style]:not([data-limited]) {
+			transform: translateY(calc(100% + var(--toast-inset) + var(--toast-swipe-movement-y, 0px)));
+			opacity: 0;
+		}
+		&[data-ending-style][data-swipe-direction="right"] {
+			transform: translate(
+				calc(100% + var(--toast-inset) + var(--toast-swipe-movement-x, 0px)),
+				var(--toast-y)
+			);
+		}
+	}
+}
+
+/* A row that scrolls sideways under a swipe or its own arrows, without a bar. */
+@utility no-scrollbar {
+	scrollbar-width: none;
+	&::-webkit-scrollbar {
+		display: none;
+	}
+}
+
+/*
+ * A slim rounded scrollbar thumb with no track. Firefox can only make it
+ * `thin`; Chrome and Safari draw it slimmer, which they stop doing once
+ * `scrollbar-width` or `scrollbar-color` is set, so those are left to Firefox.
+ */
+@utility scrollbar-slim {
+	@supports not selector(::-webkit-scrollbar) {
+		scrollbar-width: thin;
+		scrollbar-color: var(--color-border-dashed) transparent;
+	}
+	&::-webkit-scrollbar {
+		width: 6px;
+		height: 6px;
+	}
+	&::-webkit-scrollbar-track,
+	&::-webkit-scrollbar-corner {
+		background: transparent;
+	}
+	&::-webkit-scrollbar-thumb {
+		/* Inset from the edge by its transparent border, which the background stops short of. */
+		border: 1px solid transparent;
+		border-radius: 9999px;
+		background-clip: padding-box;
+		background-color: var(--color-border-dashed);
+	}
+}
+
+/*
+ * A `scrollbar-slim` scroller whose bar shows only while the pointer is over
+ * it or focus is in it, so a long list does not carry a bar the whole time.
+ */
+@utility scrollbar-on-hover {
+	@apply scrollbar-slim;
+	@supports not selector(::-webkit-scrollbar) {
+		&:not(:hover, :focus-within) {
+			scrollbar-color: transparent transparent;
+		}
+	}
+	&:not(:hover, :focus-within)::-webkit-scrollbar-thumb {
+		background-color: transparent;
+	}
+}

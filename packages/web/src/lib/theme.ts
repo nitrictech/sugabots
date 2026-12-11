@@ -7,8 +7,9 @@ import { readStored, writeStored } from "@/lib/browser-storage.ts";
  * `dark` is the default and needs no attribute: the stylesheet declares both
  * arms of every colour with `light-dark()` and sets the root to dark. Picking
  * light or system stamps `data-theme` on the root element, which is the only
- * thing that overrides it — see the top of `app.css`, and the pre-paint script
- * in `index.html` that applies a remembered choice before React turns.
+ * thing that overrides it — see the top of `ui/tokens/theme.css`, and the
+ * pre-paint script in `index.html` that applies a remembered choice before
+ * React turns.
  */
 
 export type Theme = "light" | "dark" | "system";

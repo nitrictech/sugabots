@@ -16,7 +16,7 @@ import { drawnTextSizeOf, SIZED_BY_THEIR_TEXT, sizeOfText } from "@/lib/slide-te
  * A deck's slide drawn read only, as the stage draws it while it is edited:
  * in the strip of slides, in present mode and wherever a deck is only read.
  * A slide is laid out in its own pixels, 960 across, and drawn scaled as one
- * piece to the width it is given (see the slide styles in `app.css`), so one
+ * piece to the width it is given (see the slide styles in `slides.css`), so one
  * drawing serves at any size.
  */
 

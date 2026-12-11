@@ -64,7 +64,7 @@ export function MarkdownImageLink({
 					href={href}
 					asks
 					wording={IMAGE_WORDING}
-					// `app.css` takes a message link's underline and colour off the card by this.
+					// `message-markdown.css` takes a message link's underline and colour off the card by this.
 					data-image-link=""
 				/>
 			}

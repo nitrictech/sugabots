@@ -434,8 +434,8 @@ upgrading it shows every screenshot it changes for review.
 ### Write stories
 
 1. Look for an existing control or composition before adding one. Reuse the
-   semantic tokens in `packages/web/src/app.css`, the controls in
-   `packages/web/src/ui/primitives/` and the compositions in
+   semantic tokens in `packages/web/src/ui/tokens/theme.css`, the controls
+   in `packages/web/src/ui/primitives/` and the compositions in
    `packages/web/src/ui/patterns/`.
 2. Import `preview` from `#storybook/preview` and use `preview.meta` /
    `meta.story` (CSF Next). Keep each story to one state or use case.

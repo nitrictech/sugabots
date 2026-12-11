@@ -1,0 +1,20 @@
+/*
+ * A global rule the primitives rely on, apart from the rest in `primitives.css` because its place in
+ * the cascade is before the shell's view transitions: see `app.css`.
+ */
+
+/*
+ * On a phone, every field types at 16px or more: below that, iOS Safari zooms
+ * the page in when one is focused, leaving the app part off the screen and the
+ * keyboard's height unaccounted for. Outside any layer, so it outranks a
+ * field's own smaller size.
+ */
+@media (width < 48rem) {
+	input:not([type="checkbox"], [type="radio"], [type="range"]),
+	textarea,
+	select,
+	[contenteditable="true"],
+	[contenteditable=""] {
+		font-size: max(16px, 1em);
+	}
+}
