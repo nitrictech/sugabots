@@ -314,21 +314,6 @@
 				"ResourceHidden": 404
 			}
 		},
-		"bots.createAssistant": {
-			"route": "POST /workspaces/:workspace/assistants",
-			"answers": [
-				201
-			],
-			"params": {
-				"workspace": "string"
-			},
-			"query": {},
-			"body": {},
-			"errors": {
-				"ActionForbidden": 403,
-				"ResourceHidden": 404
-			}
-		},
 		"bots.list": {
 			"route": "GET /workspaces/:workspace/bots",
 			"answers": [

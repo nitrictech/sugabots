@@ -99,17 +99,6 @@ export function ownAssistants(bots: readonly Bot[] | undefined): readonly Bot[] 
 		);
 }
 
-/** Makes the member another Personal Assistant, and puts it in the roster. */
-export function useCreateAssistant() {
-	const invalidate = useInvalidateBots();
-	const workspaceId = useRequiredWorkspaceId();
-	return useMutation({
-		mutationFn: () =>
-			Effect.runPromise(client.api.bots.createAssistant({ params: { workspace: workspaceId() } })),
-		onSuccess: invalidate,
-	});
-}
-
 /** Pins a bot to the member's sidebar, or unpins it. */
 export function usePinBot() {
 	const invalidate = useInvalidateBots();

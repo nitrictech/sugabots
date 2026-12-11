@@ -246,25 +246,6 @@ export const botsContracts = {
 		http: { kind: "offered", method: "DELETE", path: "/bots/:botId/pin" },
 		botLoop: forMemberInMemberBounds("unpin_bot"),
 	}),
-	"bots.createAssistant": OperationContract.make("bots.createAssistant", {
-		description:
-			"Make yourself a Personal Assistant, whatever your role, on the workspace's default model. It is listed with your others, oldest first.",
-		input: Schema.Struct({ workspace: workspaceIdOrSlugSchema }),
-		output: botSchema,
-		errors: refusals,
-		changes: true,
-		http: {
-			kind: "offered",
-			method: "POST",
-			path: "/workspaces/:workspace/assistants",
-			status: 201,
-		},
-		botLoop: {
-			kind: "heldBack",
-			reason:
-				"A member makes their own Personal Assistants from the web app; joining a workspace gives them their first. A bot that made one would make a bot for its asker, which no tool does yet.",
-		},
-	}),
 	"systemBots.list": OperationContract.make("systemBots.list", {
 		description:
 			"List the workspace's system bots, such as Compaction, with the model each runs on.",
