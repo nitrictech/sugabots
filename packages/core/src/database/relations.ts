@@ -71,5 +71,12 @@ export const relations = defineRelations(schema, (r) => ({
 	},
 	toolCall: {
 		decidedBy: r.one.member({ from: r.toolCall.decidedById, to: r.member.id }),
+		questions: r.many.connectorQuestion({
+			from: r.toolCall.id,
+			to: r.connectorQuestion.toolCallId,
+		}),
+	},
+	connectorQuestion: {
+		asker: r.one.member({ from: r.connectorQuestion.askerId, to: r.member.id, optional: false }),
 	},
 }));

@@ -1,0 +1,362 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "245cf017-d645-471f-8475-5974883d6b49",
+  "prevIds": [
+    "0128e615-e42f-4431-be90-a71bad1d40d0"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "connector_question"
+      ],
+      "writes": [
+        "s|tbl|public.connector_question",
+        "n|tbl|public.connector_question",
+        "e|tbl|public.connector_question",
+        "n|rel|public.connector_question",
+        "n|type|public.connector_question",
+        "n|rel|public.connector_question_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "connector_question",
+        "connector_question_tool_call_idx"
+      ],
+      "writes": [
+        "s|idx|public.connector_question_tool_call_idx",
+        "n|idx|public.connector_question_tool_call_idx",
+        "e|idx|public.connector_question_tool_call_idx",
+        "n|rel|public.connector_question_tool_call_idx"
+      ],
+      "reads": [
+        "n|tbl|public.connector_question",
+        "n|sch|public",
+        "n|col|public.connector_question.tool_call_id",
+        "n|col|public.connector_question.asked_at"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "connector_question"
+      ],
+      "writes": [
+        "s|fk|public.connector_question.connector_question_tool_call_id_tool_call_id_fkey",
+        "n|fk|public.connector_question.connector_question_tool_call_id_tool_call_id_fkey",
+        "e|fk|public.connector_question.connector_question_tool_call_id_tool_call_id_fkey",
+        "n|con|public.connector_question.connector_question_tool_call_id_tool_call_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.connector_question",
+        "n|sch|public",
+        "n|tbl|public.tool_call",
+        "n|sch|public",
+        "n|col|public.connector_question.tool_call_id",
+        "n|col|public.tool_call.id",
+        "e|uniqueness|public.tool_call.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "connector_question"
+      ],
+      "writes": [
+        "s|fk|public.connector_question.connector_question_asker_id_member_id_fkey",
+        "n|fk|public.connector_question.connector_question_asker_id_member_id_fkey",
+        "e|fk|public.connector_question.connector_question_asker_id_member_id_fkey",
+        "n|con|public.connector_question.connector_question_asker_id_member_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.connector_question",
+        "n|sch|public",
+        "n|tbl|public.member",
+        "n|sch|public",
+        "n|col|public.connector_question.asker_id",
+        "n|col|public.member.id",
+        "e|uniqueness|public.member.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "connector_question",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "connector_question",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "uuidv7()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "connector_question",
+        "name": "tool_call_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "connector_question",
+        "name": "asker_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "connector_question",
+        "name": "message",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "connector_question",
+        "name": "request",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "connector_question",
+        "name": "status",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'pending'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "connector_question",
+        "name": "closed_because",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "connector_question",
+        "name": "content",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "connector_question",
+        "name": "asked_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "connector_question",
+        "name": "settled_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "connector_question",
+        "name": "connector_question_tool_call_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "tool_call_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "asked_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "connector_question",
+        "name": "connector_question_tool_call_id_tool_call_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "tool_call_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "tool_call",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "connector_question",
+        "name": "connector_question_asker_id_member_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "asker_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "member",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "connector_question",
+        "name": "connector_question_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "connector_question",
+        "name": "connector_question_settled_when_answered",
+        "value": "(\"status\" = 'pending') = (\"settled_at\" is null)",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

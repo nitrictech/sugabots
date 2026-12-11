@@ -9,6 +9,10 @@ import type {
 	FloorTurnReason,
 	JsonValue,
 	MessageStatus,
+	QuestionClosure,
+	QuestionContent,
+	QuestionRequest,
+	QuestionStatus,
 	RunState,
 	RunTrigger,
 	RunTriggerKind,
@@ -801,6 +805,50 @@ export const toolCall = pgTable(
 );
 
 export type ToolCallRow = typeof toolCall.$inferSelect;
+
+/**
+ * A question a connector's server asked the asker of a call's turn partway
+ * through the call (see `contracts/connector-questions.ts`). A call may ask
+ * several, one after another, and waits for each while it runs; one left
+ * `pending` by a call that ended without closing it, as in a process that
+ * stopped, is read as closed (see `ToolCallStore`).
+ *
+ * `request`, `status` and `closed_because` are checked by the contracts'
+ * schemas where they are written, so a new kind needs no migration.
+ */
+export const connectorQuestion = pgTable(
+	"connector_question",
+	{
+		id: primaryKey(),
+		toolCallId: uuid("tool_call_id")
+			.notNull()
+			.references(() => toolCall.id, { onDelete: "cascade" }),
+		/** The member it is put to, who alone answers it: the asker of its call's turn. */
+		askerId: uuid("asker_id")
+			.notNull()
+			.references(() => member.id, { onDelete: "cascade" }),
+		/** What the server says it needs, in its own words. */
+		message: text("message").notNull(),
+		/** The form to fill in, or the page to open. */
+		request: jsonb("request").$type<QuestionRequest>().notNull(),
+		status: text("status").$type<QuestionStatus>().notNull().default("pending"),
+		/** Why a `cancelled` question closed unanswered. */
+		closedBecause: text("closed_because").$type<QuestionClosure>(),
+		/** The form as the asker filled it in, sent to the server; null for any other answer. */
+		content: jsonb("content").$type<QuestionContent>(),
+		askedAt: stamp("asked_at"),
+		settledAt: timestamp("settled_at", { withTimezone: true }),
+	},
+	(table) => [
+		index("connector_question_tool_call_idx").on(table.toolCallId, table.askedAt),
+		check(
+			"connector_question_settled_when_answered",
+			sql`(${table.status} = 'pending') = (${table.settledAt} is null)`,
+		),
+	],
+);
+
+export type ConnectorQuestionRow = typeof connectorQuestion.$inferSelect;
 
 /**
  * What a bot reads in place of a long chat's older messages, written by the

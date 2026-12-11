@@ -174,6 +174,8 @@ function streamEventsFor(event: ChatEvent): PendingEvent[] {
 		],
 		ToolCallExecuting: (change) => [toolCallEvent("tool_call.updated", change)],
 		ToolCallFinished: (change) => [toolCallEvent("tool_call.completed", change)],
+		ToolCallQuestionAsked: (change) => [toolCallEvent("tool_call.updated", change)],
+		ToolCallQuestionSettled: (change) => [toolCallEvent("tool_call.updated", change)],
 		ChatRead: ({ chatId, member, readThrough, readAt }) => [
 			onChat(
 				chatId,

@@ -1,0 +1,32 @@
+diff --git a/dist/index.js b/dist/index.js
+index 299b0a43d00851d146e85b6c5463a4a829818f68..25a9472b4387e59cc911d81763a849b324b67379 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -244,6 +244,14 @@ const InputRequiredElicitationSchema = ElicitationRequestSchema.extend({ params:
+ 	mode: z.literal("form").optional(),
+ 	requestedSchema: z.looseObject({ type: z.literal("object") })
+ }) });
++const InputRequiredUrlElicitationSchema = RequestSchema.extend({
++	method: z.literal("elicitation/create"),
++	params: BaseParamsSchema.extend({
++		mode: z.literal("url"),
++		message: z.string(),
++		url: z.string()
++	})
++});
+ //#endregion
+ //#region src/tool/json-rpc-message.ts
+ const JSONRPC_VERSION = "2.0";
+@@ -2753,9 +2761,10 @@ var DefaultMCPClient = class {
+ 				const responses = Object.create(null);
+ 				for (const [key, inputRequest] of Object.entries(inputRequests ?? {})) {
+ 					signal.throwIfAborted();
+-					if (inputRequest.method !== "elicitation/create" || inputRequest.params?.mode != null && inputRequest.params.mode !== "form") throw new MCPClientError({ message: `Unsupported input request: ${inputRequest.method}. Only form elicitation is supported.` });
++					const mode = inputRequest.params?.mode;
++					if (inputRequest.method !== "elicitation/create" || mode != null && mode !== "form" && mode !== "url") throw new MCPClientError({ message: `Unsupported input request: ${inputRequest.method}. Only form and URL elicitation are supported.` });
+ 					if (!this.elicitationRequestHandler) throw new MCPClientError({ message: "Server requested input, but no handler is registered. Use onElicitationRequest to handle elicitation." });
+-					const parsedRequest = InputRequiredElicitationSchema.parse(inputRequest);
++					const parsedRequest = mode === "url" ? InputRequiredUrlElicitationSchema.parse(inputRequest) : InputRequiredElicitationSchema.parse(inputRequest);
+ 					const answer = await waitForAbort(Promise.resolve(this.elicitationRequestHandler(parsedRequest)), signal);
+ 					responses[key] = ElicitResultSchema.parse(answer);
+ 				}

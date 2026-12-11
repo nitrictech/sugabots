@@ -87,6 +87,9 @@ export function asMember(call: CallOperation, memberId: string) {
 				...input,
 				approvalId: input.approvalId ?? (await currentApprovalId(input.toolCallId)),
 			}),
+		/** Answers the question a connector asked partway through a call. */
+		answerQuestion: (input: InputOf<"connectors.answerQuestion">) =>
+			as("connectors.answerQuestion", input),
 		interruptTurn: (input: { chatId: string; turnId: string }) => as("chats.interruptTurn", input),
 		/** The files in chats: those bots wrote, by their ids. */
 		files: {

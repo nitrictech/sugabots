@@ -24,6 +24,7 @@ const Resource = Schema.Literals([
 	"computer provider",
 	"turn",
 	"approval",
+	"question",
 ]);
 
 /**

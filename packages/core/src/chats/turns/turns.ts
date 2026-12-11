@@ -21,12 +21,16 @@
  */
 export * as Turns from "./turns.ts";
 
-import type { ToolApprovalDecision } from "@sugabots/contracts";
+import type { QuestionAnswer, ToolApprovalDecision } from "@sugabots/contracts";
 import type {
 	ToolApprovalConflict,
 	ToolApprovalNotFound,
 } from "@sugabots/contracts/errors/approvals";
-import type { ConnectorToolsUnavailable } from "@sugabots/contracts/errors/connectors";
+import type {
+	AnswerDoesNotFit,
+	ConnectorQuestionClosed,
+	ConnectorToolsUnavailable,
+} from "@sugabots/contracts/errors/connectors";
 import type { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import type { DomainError, UserText } from "@sugabots/errors";
 import { and, eq, inArray, or, type SQLWrapper, sql } from "drizzle-orm";
@@ -41,6 +45,7 @@ import {
 	turn,
 } from "../../database/schema.ts";
 import { Ids } from "../../ids/ids.ts";
+import type { CanAnswer } from "../../proofs/can-answer.ts";
 import type { CanDecide } from "../../proofs/can-decide.ts";
 import type { IsMember } from "../../proofs/is-member.ts";
 import type { CanInterrupt, CanSteer } from "../../proofs/turn-control.ts";
@@ -291,11 +296,22 @@ export interface ControlsInterface {
 	 * Makes `steer.messageId`, the message the turn's asker just posted, which
 	 * the floor gave its bot for `steer.reason`, a steer of the turn `canSteer`
 	 * is about, once the turn's row is locked: the turn
-	 * reads it before its next step, and a turn waiting for approvals has them
-	 * withdrawn and is told, so it reads the message next. `false` when the turn
+	 * reads it before its next step, a turn waiting for approvals has them
+	 * withdrawn and is told, so it reads the message next, and the questions its
+	 * calls wait on close unanswered. `false` when the turn
 	 * has ended, or is ending, so the message needs a turn of its own.
 	 */
 	readonly steer: <P, T>(canSteer: CanSteer<P, T>, steer: TurnSteer) => Effect.Effect<boolean>;
+	/**
+	 * Records the answer of the member `canAnswer` found a connector's question
+	 * was put to, which the call waiting on it hears of: once the question no
+	 * longer waits it is a conflict, and an answer that doesn't fill in its form
+	 * as asked changes nothing.
+	 */
+	readonly answer: <P, Q>(
+		canAnswer: CanAnswer<P, Q>,
+		answer: QuestionAnswer,
+	) => Effect.Effect<void, ConnectorQuestionClosed | AnswerDoesNotFit>;
 	/**
 	 * Interrupts the turn `canInterrupt` is about, once its row is locked: ends
 	 * the step under way, withdraws any approval it waits for, and ends the

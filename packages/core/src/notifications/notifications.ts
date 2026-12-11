@@ -47,6 +47,7 @@ import {
 	forAutomationRun,
 	forFailedReply,
 	forMessage,
+	forQuestion,
 	forReply,
 	mayStillBeTold,
 	NEWS_FOR,
@@ -568,7 +569,14 @@ export type NotificationCause =
 			readonly messageId: string;
 			readonly userMessage: UserText;
 	  }
-	| { readonly kind: "run"; readonly chatId: string };
+	| { readonly kind: "run"; readonly chatId: string }
+	| {
+			readonly kind: "question";
+			readonly chatId: string;
+			readonly messageId: string;
+			readonly toolCallId: string;
+			readonly questionId: string;
+	  };
 
 type PendingNotification = typeof pendingNotification.$inferSelect;
 
@@ -631,13 +639,27 @@ function causeOf(event: NotifyingEvent): NotificationCause {
 			};
 		case "RunSettled":
 			return { kind: "run", chatId: event.chatId };
+		case "ToolCallQuestionAsked":
+			return {
+				kind: "question",
+				chatId: event.chatId,
+				messageId: event.messageId,
+				toolCallId: event.toolCall.id,
+				questionId: event.questionId,
+			};
 	}
 }
 
 type NotifyingEvent = Extract<
 	ChatEvent,
 	{
-		_tag: "MessagePosted" | "TurnCompleted" | "TurnSuspended" | "TurnFailed" | "RunSettled";
+		_tag:
+			| "MessagePosted"
+			| "TurnCompleted"
+			| "TurnSuspended"
+			| "TurnFailed"
+			| "RunSettled"
+			| "ToolCallQuestionAsked";
 	}
 >;
 
@@ -653,6 +675,8 @@ function deliveryIdOf(event: NotifyingEvent): string | undefined {
 			return `failure:${event.turnId}`;
 		case "RunSettled":
 			return `run:${event.chatId}`;
+		case "ToolCallQuestionAsked":
+			return `question:${event.questionId}`;
 	}
 }
 
@@ -666,6 +690,7 @@ function isNotifying(event: ChatEvent): event is NotifyingEvent {
 		case "TurnCompleted":
 		case "TurnSuspended":
 		case "RunSettled":
+		case "ToolCallQuestionAsked":
 			return true;
 		// A turn that will run again has not failed yet, as far as anybody waiting on it knows.
 		case "TurnFailed":
@@ -689,6 +714,8 @@ const notificationsFor = Effect.fn("Notifications.notificationsFor")(function* (
 			return yield* forFailedReply(db, cause, now);
 		case "run":
 			return yield* forAutomationRun(db, cause, now);
+		case "question":
+			return yield* forQuestion(db, cause, now);
 	}
 });
 

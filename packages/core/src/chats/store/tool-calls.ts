@@ -1,8 +1,14 @@
-import type { ToolCallPart } from "@sugabots/contracts";
-import { eq, inArray } from "drizzle-orm";
+import type { ConnectorQuestion, ToolCallPart } from "@sugabots/contracts";
+import { desc, eq, inArray } from "drizzle-orm";
 import { Effect } from "effect";
 import type { Executor } from "../../database/database.ts";
-import { member, type ToolCallRow, toolCall } from "../../database/schema.ts";
+import {
+	type ConnectorQuestionRow,
+	connectorQuestion,
+	member,
+	type ToolCallRow,
+	toolCall,
+} from "../../database/schema.ts";
 import { approversOf } from "../tools/approvers.ts";
 
 /**
@@ -29,17 +35,74 @@ export const loadToolCallParts = Effect.fn("ToolCalls.loadToolCallParts")(functi
 		.leftJoin(member, eq(member.id, toolCall.decidedById))
 		.where(inArray(toolCall.messageId, [...messageIds]))
 		.orderBy(toolCall.startedAt, toolCall.id);
+	const questions = yield* latestQuestions(
+		db,
+		rows.map(({ call }) => call.id),
+	);
 	for (const { call, decidedByName } of rows) {
 		const parts = byMessage.get(call.messageId) ?? [];
-		parts.push(toToolCallPart(call, decidedByName));
+		parts.push(toToolCallPart(call, decidedByName, questions.get(call.id)));
 		byMessage.set(call.messageId, parts);
 	}
 	return byMessage;
 });
 
+/** A connector's question, with the name of the member it is put to. */
+export type AskedQuestion = ConnectorQuestionRow & { readonly asker: { readonly name: string } };
+
+/** How a call's latest question is read with a relational query, as `AskedQuestion`. */
+export const latestQuestionRelation = {
+	orderBy: { askedAt: "desc", id: "desc" },
+	limit: 1,
+	with: { asker: { columns: { name: true } } },
+} as const;
+
+/** The latest question each of these calls asked, by call. */
+export const latestQuestions = Effect.fn("ToolCalls.latestQuestions")(function* (
+	db: Executor,
+	callIds: readonly string[],
+) {
+	if (callIds.length === 0) return new Map<string, AskedQuestion>();
+	const rows = yield* db
+		.selectDistinctOn([connectorQuestion.toolCallId], {
+			question: connectorQuestion,
+			askerName: member.name,
+		})
+		.from(connectorQuestion)
+		.innerJoin(member, eq(member.id, connectorQuestion.askerId))
+		.where(inArray(connectorQuestion.toolCallId, [...callIds]))
+		.orderBy(
+			connectorQuestion.toolCallId,
+			desc(connectorQuestion.askedAt),
+			desc(connectorQuestion.id),
+		);
+	return new Map(
+		rows.map(({ question, askerName }) => [
+			question.toolCallId,
+			{ ...question, asker: { name: askerName } },
+		]),
+	);
+});
+
+export function toConnectorQuestion(question: AskedQuestion): ConnectorQuestion {
+	return {
+		id: question.id,
+		askerId: question.askerId,
+		askerName: question.asker.name,
+		message: question.message,
+		request: question.request,
+		status: question.status,
+		...(question.status === "cancelled" &&
+			question.closedBecause && { closedBecause: question.closedBecause }),
+		askedAt: question.askedAt.toISOString(),
+		settledAt: question.settledAt?.toISOString() ?? null,
+	};
+}
+
 export function toToolCallPart(
 	row: ToolCallRow,
 	decidedByName: string | null = null,
+	question?: AskedQuestion,
 ): ToolCallPart {
 	const {
 		automationRoutineId,
@@ -92,6 +155,7 @@ export function toToolCallPart(
 						...(approvalConnector && { connector: approvalConnector }),
 					}
 				: null,
+		...(question && { question: toConnectorQuestion(question) }),
 		error: row.error,
 		atOffset: row.atOffset,
 		startedAt: row.startedAt.toISOString(),

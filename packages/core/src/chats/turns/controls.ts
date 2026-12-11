@@ -1,4 +1,5 @@
 import { ToolApprovalConflict, ToolApprovalNotFound } from "@sugabots/contracts/errors/approvals";
+import { AnswerDoesNotFit, ConnectorQuestionClosed } from "@sugabots/contracts/errors/connectors";
 import { Effect } from "effect";
 import { query, serviceOperations, transaction } from "../../database/database.ts";
 import { approvalCutoff } from "./approval-withdrawals.ts";
@@ -11,7 +12,8 @@ import type { Turns } from "./turns.ts";
 /**
  * `Turns.Controls`: members deciding the tool calls a turn parked for
  * approval, once `CanDecide` has found them its approver; its asker steering
- * it, once `CanSteer` has; and interrupting it, once `CanInterrupt` has. The
+ * it, once `CanSteer` has, and answering its connectors' questions, once
+ * `CanAnswer` has; and interrupting it, once `CanInterrupt` has. The
  * turn reading their decisions and running what they allowed is
  * `ApprovedToolCalls`.
  */
@@ -86,6 +88,8 @@ export const makeControls = Effect.gen(function* () {
 					Effect.gen(function* () {
 						const steered = yield* turns.steer(canSteer.turn.value, steer);
 						if (steered._tag === "NotSteered") return false;
+						// The asker wrote instead of answering, so the call goes on without them.
+						yield* toolCalls.closeTurnQuestions(canSteer.turn.value, "newMessage");
 						// Sent in the steer's transaction, as a decision is, so the turn hears
 						// its approvals were withdrawn only if the steer commits.
 						const withdrawn = steered.withdrawn;
@@ -100,6 +104,21 @@ export const makeControls = Effect.gen(function* () {
 						return true;
 					}),
 				),
+			),
+
+		answer: (canAnswer, answer) =>
+			operation(
+				"answer",
+				Effect.gen(function* () {
+					const outcome = yield* toolCalls.answerQuestion(
+						canAnswer.call,
+						canAnswer.question.value,
+						answer,
+					);
+					if (outcome._tag === "Closed") return yield* new ConnectorQuestionClosed();
+					if (outcome._tag === "DoesNotFit")
+						return yield* new AnswerDoesNotFit({ problem: outcome.problem });
+				}),
 			),
 
 		interrupt: (canInterrupt) =>

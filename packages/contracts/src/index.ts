@@ -12,6 +12,7 @@ export * from "./built-in-providers.ts";
 export * from "./built-in-tools.ts";
 export * from "./chats.ts";
 export * from "./computer-providers.ts";
+export * from "./connector-questions.ts";
 export * from "./connectors.ts";
 export * from "./events.ts";
 export * from "./files.ts";

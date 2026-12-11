@@ -1196,6 +1196,9 @@ const rows: {
 	"connectors.callTool": {
 		testedIn: "Its tool access decides it: bot-loop's connector-tools.test.ts.",
 	},
+	"connectors.answerQuestion": {
+		testedIn: "Only the asker it was put to answers it: bot-loop's connector-questions.test.ts.",
+	},
 	"computers.runCommand": { testedIn: COMPUTER_TOOLS },
 	"computers.readFile": { testedIn: COMPUTER_TOOLS },
 	"computers.writeFile": { testedIn: COMPUTER_TOOLS },

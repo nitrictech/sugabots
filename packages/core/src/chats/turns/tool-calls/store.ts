@@ -1,11 +1,15 @@
 export * as ToolCallStore from "./store.ts";
 
 import { isDeepStrictEqual } from "node:util";
-import type {
-	FileWriteOutcome,
-	JsonValue,
-	ToolApprovalStatus,
-	ToolCallPart,
+import {
+	answerMismatch,
+	type FileWriteOutcome,
+	type JsonValue,
+	type QuestionAnswer,
+	type QuestionClosure,
+	type QuestionRequest,
+	type ToolApprovalStatus,
+	type ToolCallPart,
 } from "@sugabots/contracts";
 import { ApprovalRefused } from "@sugabots/contracts/errors/proofs";
 import { type UserText, userText } from "@sugabots/errors";
@@ -20,7 +24,9 @@ import {
 	writtenRow,
 } from "../../../database/database.ts";
 import {
+	type ConnectorQuestionRow,
 	chat,
+	connectorQuestion,
 	member,
 	message,
 	type ToolCallRow,
@@ -33,7 +39,7 @@ import type { RunsTurn } from "../../../proofs/runs-turn.ts";
 import { processLayer, Tier } from "../../../tiers.ts";
 import { ChatEvents } from "../../chat-events.ts";
 import { ChatEvent, type ToolCallChange } from "../../events.ts";
-import { toToolCallPart } from "../../store/tool-calls.ts";
+import { latestQuestions, toToolCallPart } from "../../store/tool-calls.ts";
 import { withImagesCounted } from "../../tools/images.ts";
 import { asRecordedJson, sameRecordedInput } from "../../tools/recorded-input.ts";
 import {
@@ -190,7 +196,58 @@ export interface Interface {
 	) => Effect.Effect<readonly string[]>;
 	/** Forgets a reply's calls, for a retry that starts the reply again. */
 	readonly forgetReply: (messageId: string) => Effect.Effect<void>;
+	/**
+	 * Records the question the connector's server asks partway through the
+	 * call `callId`, still running in the execution of its turn `fence` names,
+	 * of the turn's asker, and announces it. Its id, or `undefined` when the
+	 * call no longer runs.
+	 */
+	readonly askQuestion: (
+		fence: FencedProof,
+		callId: string,
+		question: AskedQuestion,
+	) => Effect.Effect<string | undefined, FenceRefusal>;
+	/**
+	 * Records the answer to the question `questionId` of the call `callId`, if
+	 * it still waits and fits its form, and announces it. Who may answer is the
+	 * caller's to prove.
+	 */
+	readonly answerQuestion: (
+		callId: string,
+		questionId: string,
+		answer: QuestionAnswer,
+	) => Effect.Effect<AnswerOutcome>;
+	/** Closes the question `questionId` unanswered, if it still waits, and announces it. */
+	readonly closeQuestion: (
+		questionId: string,
+		closedBecause: QuestionClosure,
+	) => Effect.Effect<void>;
+	/** How the question `questionId` stands, with the form its asker filled in. */
+	readonly question: (
+		questionId: string,
+	) => Effect.Effect<Pick<ConnectorQuestionRow, "status" | "content"> | undefined>;
+	/**
+	 * Closes the questions the turn `turnId`'s calls wait on, unanswered, as its
+	 * asker's new message does, and announces it.
+	 */
+	readonly closeTurnQuestions: (
+		turnId: string,
+		closedBecause: QuestionClosure,
+	) => Effect.Effect<void>;
 }
+
+/** A question to record: whom it is put to, and what the server asks. */
+export interface AskedQuestion {
+	readonly askerId: string;
+	readonly message: string;
+	readonly request: QuestionRequest;
+}
+
+/** What answering a question came to. */
+export type AnswerOutcome =
+	| { readonly _tag: "Answered" }
+	| { readonly _tag: "Closed" }
+	| { readonly _tag: "DoesNotFit"; readonly problem: UserText };
 
 export class Service extends Context.Service<Service, Interface>()("@sugabots/core/ToolCallStore") {
 	declare readonly [Tier]: "process";
@@ -228,6 +285,66 @@ export const make = Effect.gen(function* () {
 				.returning(),
 		).pipe(Effect.flatMap(writtenRow("tool_call")));
 	});
+
+	/**
+	 * Closes the questions `which` picks that still wait, unanswered, because
+	 * `closedBecause`. Says which calls they were asked in.
+	 */
+	const closeWaiting = (which: SQL | undefined, closedBecause: QuestionClosure) =>
+		Effect.gen(function* () {
+			const settledAt = yield* DateTime.nowAsDate;
+			const closed = yield* query((db) =>
+				db
+					.update(connectorQuestion)
+					.set({ status: "cancelled", closedBecause, settledAt })
+					.where(and(which, eq(connectorQuestion.status, "pending")))
+					.returning({ toolCallId: connectorQuestion.toolCallId }),
+			);
+			return [...new Set(closed.map(({ toolCallId }) => toolCallId))];
+		});
+
+	/** The changes `rows` announce, each with its latest question. */
+	const changesWithQuestions = (rows: readonly ToolCallRow[]) =>
+		Effect.gen(function* () {
+			const questions = yield* query((db) =>
+				latestQuestions(
+					db,
+					rows.map(({ id }) => id),
+				),
+			);
+			return rows.map((row) => toolCallChange(row, null, questions.get(row.id)));
+		});
+
+	/**
+	 * What the calls `rows`, now ended, announce: each with its latest
+	 * question, any still waiting closed because `closedBecause`.
+	 */
+	const endedChanges = (rows: readonly ToolCallRow[], closedBecause: QuestionClosure) =>
+		Effect.gen(function* () {
+			if (rows.length === 0) return [];
+			yield* closeWaiting(
+				inArray(
+					connectorQuestion.toolCallId,
+					rows.map(({ id }) => id),
+				),
+				closedBecause,
+			);
+			return yield* changesWithQuestions(rows);
+		});
+
+	/** Announces that the questions of the calls `callIds` settled. */
+	const announceSettled = (callIds: readonly string[]) =>
+		Effect.gen(function* () {
+			if (callIds.length === 0) return;
+			const rows = yield* query((db) =>
+				db
+					.select()
+					.from(toolCall)
+					.where(inArray(toolCall.id, [...callIds])),
+			);
+			const changes = yield* changesWithQuestions(rows);
+			yield* emit(changes.map((change) => ChatEvent.ToolCallQuestionSettled(change)));
+		});
 
 	return Service.of({
 		open: (runsTurn, input) =>
@@ -329,7 +446,12 @@ export const make = Effect.gen(function* () {
 								)
 								.returning({ id: toolCall.id }),
 						);
-						return claimed.length > 0;
+						if (claimed.length === 0) return false;
+						// A question the earlier execution left waiting can't be answered: nobody waits on it.
+						yield* announceSettled(
+							yield* closeWaiting(eq(connectorQuestion.toolCallId, callId), "stopped"),
+						);
+						return true;
 					}),
 				),
 			),
@@ -349,8 +471,10 @@ export const make = Effect.gen(function* () {
 							ToolCallEvent.Abandon({ userMessage, closedBecause: "replyFailed" }),
 						);
 						if (!interrupted) return undefined;
-						yield* emit([ChatEvent.ToolCallFinished(toolCallChange(interrupted))]);
-						return toToolCallPart(interrupted);
+						const [change] = yield* endedChanges([interrupted], "stopped");
+						if (!change) return undefined;
+						yield* emit([ChatEvent.ToolCallFinished(change)]);
+						return change.toolCall;
 					}),
 				),
 			),
@@ -375,8 +499,10 @@ export const make = Effect.gen(function* () {
 							}),
 						);
 						if (!closed) return undefined;
-						yield* emit([ChatEvent.ToolCallFinished(toolCallChange(closed))]);
-						return toToolCallPart(closed);
+						const [change] = yield* endedChanges([closed], "callEnded");
+						if (!change) return undefined;
+						yield* emit([ChatEvent.ToolCallFinished(change)]);
+						return change.toolCall;
 					}),
 				),
 			),
@@ -612,11 +738,11 @@ export const make = Effect.gen(function* () {
 								}),
 							),
 						);
-						yield* emit(
-							abandoned.flatMap((row) =>
-								row ? [ChatEvent.ToolCallFinished(toolCallChange(row))] : [],
-							),
+						const ended = yield* endedChanges(
+							abandoned.filter((row) => row !== undefined),
+							"stopped",
 						);
+						yield* emit(ended.map((change) => ChatEvent.ToolCallFinished(change)));
 					}),
 				),
 			),
@@ -688,6 +814,134 @@ export const make = Effect.gen(function* () {
 				"forgetReply",
 				query((db) => db.delete(toolCall).where(eq(toolCall.messageId, messageId))).pipe(
 					Effect.asVoid,
+				),
+			),
+
+		askQuestion: (fence, callId, question) =>
+			operation(
+				"askQuestion",
+				transaction(
+					Effect.gen(function* () {
+						yield* holdRunningTurn(fence, "share");
+						const row = yield* lockedCall(
+							and(
+								eq(toolCall.id, callId),
+								eq(toolCall.turnId, fence.turn.value),
+								eq(toolCall.status, "running"),
+							),
+						);
+						if (!row) return undefined;
+						const [asked] = yield* query((db) =>
+							db
+								.insert(connectorQuestion)
+								.values({
+									toolCallId: callId,
+									askerId: question.askerId,
+									message: question.message,
+									request: question.request,
+								})
+								.returning({ id: connectorQuestion.id }),
+						);
+						if (!asked) return undefined;
+						const [change] = yield* changesWithQuestions([row]);
+						if (change) {
+							yield* emit([
+								ChatEvent.ToolCallQuestionAsked({
+									...change,
+									turnId: fence.turn.value,
+									questionId: asked.id,
+								}),
+							]);
+						}
+						return asked.id;
+					}),
+				),
+			),
+
+		answerQuestion: (callId, questionId, answer) =>
+			operation(
+				"answerQuestion",
+				transaction(
+					Effect.gen(function* (): Effect.fn.Return<AnswerOutcome, never, Database | Transaction> {
+						const [found] = yield* query((db) =>
+							db
+								.select({ question: connectorQuestion, callStatus: toolCall.status })
+								.from(connectorQuestion)
+								.innerJoin(toolCall, eq(toolCall.id, connectorQuestion.toolCallId))
+								.where(
+									and(
+										eq(connectorQuestion.id, questionId),
+										eq(connectorQuestion.toolCallId, callId),
+									),
+								)
+								.limit(1)
+								.for("update", { of: connectorQuestion }),
+						);
+						if (found?.question.status !== "pending" || found.callStatus !== "running")
+							return { _tag: "Closed" };
+						const { request } = found.question;
+						const content =
+							answer.action === "accept" && request.mode === "form" ? (answer.content ?? {}) : null;
+						const problem =
+							content && request.mode === "form" && answerMismatch(request.form, content);
+						if (problem) return { _tag: "DoesNotFit", problem };
+						const settledAt = yield* DateTime.nowAsDate;
+						yield* query((db) =>
+							db
+								.update(connectorQuestion)
+								.set({
+									status: answer.action === "accept" ? "answered" : "declined",
+									content,
+									settledAt,
+								})
+								.where(eq(connectorQuestion.id, questionId)),
+						);
+						yield* announceSettled([callId]);
+						return { _tag: "Answered" };
+					}),
+				),
+			),
+
+		closeQuestion: (questionId, closedBecause) =>
+			operation(
+				"closeQuestion",
+				transaction(
+					Effect.gen(function* () {
+						yield* announceSettled(
+							yield* closeWaiting(eq(connectorQuestion.id, questionId), closedBecause),
+						);
+					}),
+				),
+			),
+
+		question: (questionId) =>
+			operation(
+				"question",
+				Effect.map(
+					query((db) =>
+						db
+							.select({ status: connectorQuestion.status, content: connectorQuestion.content })
+							.from(connectorQuestion)
+							.where(eq(connectorQuestion.id, questionId))
+							.limit(1),
+					),
+					([found]) => found,
+				),
+			),
+
+		closeTurnQuestions: (turnId, closedBecause) =>
+			operation(
+				"closeTurnQuestions",
+				transaction(
+					Effect.gen(function* () {
+						const callsOfTurn = query((db) =>
+							db.select({ id: toolCall.id }).from(toolCall).where(eq(toolCall.turnId, turnId)),
+						);
+						const callIds = (yield* callsOfTurn).map(({ id }) => id);
+						yield* announceSettled(
+							yield* closeWaiting(inArray(connectorQuestion.toolCallId, callIds), closedBecause),
+						);
+					}),
 				),
 			),
 	});
@@ -895,10 +1149,14 @@ function bindingColumns(binding: ApprovalBinding) {
 }
 
 /** The call as an event carries it once it has changed. */
-function toolCallChange(row: ToolCallRow, decidedByName: string | null = null): ToolCallChange {
+function toolCallChange(
+	row: ToolCallRow,
+	decidedByName: string | null = null,
+	question?: Parameters<typeof toToolCallPart>[2],
+): ToolCallChange {
 	return {
 		chatId: row.chatId,
 		messageId: row.messageId,
-		toolCall: toToolCallPart(row, decidedByName),
+		toolCall: toToolCallPart(row, decidedByName, question),
 	};
 }

@@ -4,6 +4,7 @@
  */
 
 import { Schema } from "effect";
+import { questionAnswerSchema } from "../connector-questions.ts";
 import {
 	connectBuiltInResultSchema,
 	connectBuiltInSchema,
@@ -19,12 +20,14 @@ import {
 	unsavedConnectorSchema,
 } from "../connectors.ts";
 import {
+	AnswerDoesNotFit,
 	ConnectorAddressChanged,
 	ConnectorDoesNotUseOAuth,
 	ConnectorNameTaken,
 	ConnectorNeededNoSignIn,
 	ConnectorNotFound,
 	ConnectorOAuthStartFailed,
+	ConnectorQuestionClosed,
 	ConnectorToolsUnavailable,
 	GitHubAppNotInstalled,
 	GitHubDeliveryIdInvalid,
@@ -131,6 +134,29 @@ export const connectorsContracts = {
 			approval: { kind: "byToolAccess" },
 			// Each connector tool's own hints say whether it writes or deletes, which decides instead.
 			personalBotAsks: true,
+		},
+	}),
+	"connectors.answerQuestion": OperationContract.make("connectors.answerQuestion", {
+		description:
+			"Answer the question a connector's server asked partway through a tool call: fill in its form, say you finished on the page it opened, or decline. Only the member the bot is answering may answer.",
+		input: Schema.Struct({
+			toolCallId: uuidSchema,
+			/** The question the member was shown (the call's `question.id`). */
+			questionId: uuidSchema,
+			answer: questionAnswerSchema,
+		}),
+		output: Schema.Void,
+		errors: [ResourceHidden, ActionForbidden, ConnectorQuestionClosed, AnswerDoesNotFit],
+		changes: true,
+		http: {
+			kind: "offered",
+			method: "POST",
+			path: "/tool-calls/:toolCallId/question",
+			status: 202,
+		},
+		botLoop: {
+			kind: "heldBack",
+			reason: "Only the member a bot answers answers its connector's questions; a bot never does.",
 		},
 	}),
 	"connectors.list": OperationContract.make("connectors.list", {

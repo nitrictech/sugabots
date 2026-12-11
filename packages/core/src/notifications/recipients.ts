@@ -23,6 +23,7 @@ import {
 	automationRun,
 	bot,
 	chatParticipant,
+	connectorQuestion,
 	member,
 	membership,
 	message,
@@ -61,6 +62,7 @@ export type Reason =
 	| "failure"
 	| "participant"
 	| "approval"
+	| "question"
 	| "automation"
 	| "activity";
 
@@ -314,6 +316,49 @@ export const forApprovals = Effect.fn("Notifications.forApprovals")(function* (
 		}
 	}
 	return addressed;
+});
+
+/**
+ * The notification a connector's question sends: to the member it is put
+ * to, the asker of its call's turn, while it waits and they reach its chat.
+ */
+export const forQuestion = Effect.fn("Notifications.forQuestion")(function* (
+	db: Executor,
+	asked: { chatId: string; messageId: string; toolCallId: string; questionId: string },
+	now: Date,
+) {
+	const place = yield* placeOf(db, asked.chatId);
+	if (!place) return [];
+	const [question] = yield* db
+		.select({
+			askerId: connectorQuestion.askerId,
+			message: connectorQuestion.message,
+			botId: bot.id,
+			botName: bot.name,
+		})
+		.from(connectorQuestion)
+		.innerJoin(toolCall, eq(toolCall.id, connectorQuestion.toolCallId))
+		.innerJoin(turn, eq(turn.id, toolCall.turnId))
+		.innerJoin(bot, eq(bot.id, turn.botId))
+		.where(
+			and(eq(connectorQuestion.id, asked.questionId), eq(connectorQuestion.status, "pending")),
+		);
+	if (!question) return [];
+	const reaching = yield* membersReaching(db, place, place.botId ?? question.botId, now);
+	return reaching
+		.filter((member) => member.id === question.askerId && wants(member, "question", now))
+		.map(
+			(member): Addressed => ({
+				memberId: member.id,
+				notification: {
+					title: `${question.botName} needs your answer`,
+					body: previewOf(question.message) || `In ${place.title}`,
+					tag: `question:${asked.toolCallId}`,
+					path: chatPath(place, asked.chatId, { message: asked.messageId }),
+					chatId: asked.chatId,
+				},
+			}),
+		);
 });
 
 /**
