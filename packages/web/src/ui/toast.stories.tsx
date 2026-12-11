@@ -21,7 +21,7 @@ function ShowNotice(props: {
 }
 
 const meta = preview.meta({
-	title: "Controls/Toast",
+	title: "Primitives/To replace/Toast",
 	component: ShowNotice,
 	args: {
 		type: "loading",

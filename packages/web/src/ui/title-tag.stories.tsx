@@ -2,7 +2,7 @@ import preview from "#storybook/preview";
 import { TitleTag } from "./title-tag.tsx";
 
 const meta = preview.meta({
-	title: "Controls/TitleTag",
+	title: "Primitives/To replace/Title Tag",
 	component: TitleTag,
 	args: { children: "Owner" },
 });

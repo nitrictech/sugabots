@@ -4,7 +4,7 @@ import { FileRow } from "./file-row.tsx";
 import { IconTile } from "./icon-tile.tsx";
 
 const meta = preview.meta({
-	title: "Controls/FileRow",
+	title: "Primitives/To replace/File Row",
 	component: FileRow,
 	args: {
 		look: "card",

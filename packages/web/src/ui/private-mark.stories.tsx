@@ -2,7 +2,7 @@ import preview from "#storybook/preview";
 import { PrivateMark } from "./private-mark.tsx";
 
 const meta = preview.meta({
-	title: "Custom/Private Mark",
+	title: "Primitives/Private Mark/Examples",
 	component: PrivateMark,
 });
 

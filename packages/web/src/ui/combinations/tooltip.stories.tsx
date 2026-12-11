@@ -4,7 +4,7 @@ import { Button } from "@/ui/button.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip.tsx";
 
 const meta = preview.meta({
-	title: "Combinations/Tooltip",
+	title: "Primitives/Tooltip/Combinations",
 	tags: ["ai-generated"],
 });
 

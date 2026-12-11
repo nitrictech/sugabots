@@ -13,7 +13,7 @@ import { Switch } from "@/ui/switch.tsx";
 import { Textarea } from "@/ui/textarea.tsx";
 
 const meta = preview.meta({
-	title: "Combinations/Field",
+	title: "Primitives/Field/Combinations",
 	tags: ["ai-generated"],
 });
 

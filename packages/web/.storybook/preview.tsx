@@ -150,7 +150,20 @@ export default definePreview({
 				],
 			},
 		},
-		options: { storySort: { order: ["Controls", "Patterns", "Product", "Views"] } },
+		options: {
+			storySort: {
+				// Within a section, what is waiting to be replaced comes after what is meant to be used.
+				order: [
+					"Tokens",
+					"Primitives",
+					["*", "To replace"],
+					"Patterns",
+					["*", "To replace"],
+					"Product",
+					"Views",
+				],
+			},
+		},
 	},
 	// Storybook runs `afterEach` hooks last registered first, so the preview's own runs before the
 	// accessibility addon's check. It runs when viewing a story too, so the panel shows what tests

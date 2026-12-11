@@ -281,8 +281,12 @@ Commits & PR titles must use `conventional commits` format (i.e. `type(optional 
 
 ## UI development
 
-Storybook is the catalog of the app's controls, product components, and
-views. Stories live beside the production components in `packages/web/src`.
+Storybook is the catalog of the app's UI, in five sections: Tokens (none
+yet); Primitives, the design system's components, with shadcn's examples of
+them; Patterns, compositions of primitives; Product, the app's own
+components; and Views, its screens. Components still to be replaced are under
+"To replace" in Primitives and Patterns.
+Stories live beside the production components in `packages/web/src`.
 Keep story-only support beside the stories in `*.test-support.ts` or `*.test-support.tsx` files.
 
 ### Contractions

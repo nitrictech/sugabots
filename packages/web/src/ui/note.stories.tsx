@@ -3,7 +3,7 @@ import preview from "#storybook/preview";
 import { Note } from "./note.tsx";
 
 const meta = preview.meta({
-	title: "Controls/Note",
+	title: "Primitives/To replace/Note",
 	component: Note,
 	tags: ["ai-generated"],
 	args: {

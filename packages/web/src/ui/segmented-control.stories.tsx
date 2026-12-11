@@ -23,7 +23,7 @@ function Theme({ disabled = false }: { disabled?: boolean }) {
 }
 
 const meta = preview.meta({
-	title: "Controls/SegmentedControl",
+	title: "Primitives/To replace/Segmented Control",
 	render: () => <Theme />,
 });
 

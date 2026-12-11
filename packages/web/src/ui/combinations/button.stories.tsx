@@ -3,7 +3,7 @@ import preview from "#storybook/preview";
 import { Button } from "@/ui/button.tsx";
 
 const meta = preview.meta({
-	title: "Combinations/Button",
+	title: "Primitives/Button/Combinations",
 	tags: ["ai-generated"],
 });
 

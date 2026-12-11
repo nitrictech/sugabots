@@ -2,7 +2,7 @@ import preview from "#storybook/preview";
 import { LetterTile } from "./letter-tile.tsx";
 
 const meta = preview.meta({
-	title: "Controls/LetterTile",
+	title: "Patterns/To replace/Letter Tile",
 	component: LetterTile,
 	args: { name: "Nitric" },
 });

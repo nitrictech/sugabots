@@ -5,7 +5,7 @@ import { DropdownMenuItem } from "@/ui/dropdown-menu.tsx";
 import { MoreMenu } from "./more-menu.tsx";
 
 const meta = preview.meta({
-	title: "Controls/MoreMenu",
+	title: "Primitives/To replace/More Menu",
 	component: MoreMenu,
 	tags: ["ai-generated"],
 	args: { children: <></> },
