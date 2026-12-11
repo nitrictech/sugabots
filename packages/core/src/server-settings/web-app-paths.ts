@@ -3,7 +3,12 @@
  * notifications, emails and what bots are told. Each must name a route in
  * `packages/web/src/router.tsx`; prefix one with `ServerSettings`' `webAppUrl`
  * for a link that leaves the app.
+ *
+ * A bot is named by its address: its handle, or `~` and its id where its
+ * handle doesn't name it alone (see `Bot.address`).
  */
+
+import type { BotVisibility } from "@sugabots/contracts";
 
 /** Optional query parameters, such as the message to show. */
 type Search = Record<string, string>;
@@ -16,23 +21,35 @@ const withSearch = (path: string, search: Search = {}) => {
 export const projectPath = (workspaceSlug: string, projectSlug: string) =>
 	`/${workspaceSlug}/projects/${projectSlug}`;
 
-export const botPath = (workspaceSlug: string, botHandle: string) =>
-	`/${workspaceSlug}/bots/${botHandle}`;
-
-/** A bot, by its handle, or a project members made, by its slug. */
-type PagePlace = { workspaceSlug: string } & ({ botHandle: string } | { projectSlug: string });
+export const botPath = (workspaceSlug: string, botAddress: string) =>
+	`/${workspaceSlug}/bots/${botAddress}`;
 
 /**
- * The page of a bot, by its handle, or of a project members made, by its slug;
- * a bot's default project is shown on the bot's page.
+ * A bot's address in a link whoever may open its pages follows, when the
+ * member it is for isn't known: a public or private bot's handle, which names
+ * it for everyone, or a personal bot's id, as members' personal bots share
+ * handles and a public or private bot may have taken its creator's.
+ */
+export const linkedBotAddress = (bot: {
+	readonly id: string;
+	readonly handle: string;
+	readonly visibility: BotVisibility;
+}) => (bot.visibility === "personal" ? `~${bot.id}` : bot.handle);
+
+/** A bot, by its address, or a project members made, by its slug. */
+type PagePlace = { workspaceSlug: string } & ({ botAddress: string } | { projectSlug: string });
+
+/**
+ * The page of a bot, by its address, or of a project members made, by its
+ * slug; a bot's default project is shown on the bot's page.
  */
 const ownerPagePath = (place: PagePlace) =>
-	"botHandle" in place
-		? botPath(place.workspaceSlug, place.botHandle)
+	"botAddress" in place
+		? botPath(place.workspaceSlug, place.botAddress)
 		: projectPath(place.workspaceSlug, place.projectSlug);
 
 /**
- * The automations page of a bot, by its handle, or of a project members made,
+ * The automations page of a bot, by its address, or of a project members made,
  * by its slug: a bot's own automations are its default project's, shown on
  * the bot's page. With `automationId`, that automation on it.
  */
@@ -41,12 +58,12 @@ export const automationsPagePath = (place: PagePlace, automationId?: string) =>
 		? `${ownerPagePath(place)}/automations`
 		: `${ownerPagePath(place)}/automations/${automationId}`;
 
-/** A bot's settings, by its handle: a page of the bot's own, beside its chats. */
-export const botSettingsPath = (workspaceSlug: string, botHandle: string) =>
-	`${botPath(workspaceSlug, botHandle)}/settings`;
+/** A bot's settings, by its address: a page of the bot's own, beside its chats. */
+export const botSettingsPath = (workspaceSlug: string, botAddress: string) =>
+	`${botPath(workspaceSlug, botAddress)}/settings`;
 
 /**
- * The Connectors page of a bot, by its handle, or of a project members made,
+ * The Connectors page of a bot, by its address, or of a project members made,
  * by its slug: the services it is connected to. A bot's are its default
  * project's, shown on the bot's page.
  */

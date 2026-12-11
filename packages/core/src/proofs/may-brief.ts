@@ -4,6 +4,7 @@ import { Effect } from "effect";
 import { asksBeforeAllTools, canWriteBrief, turnFacts } from "../authentication/turn-facts.ts";
 import { query } from "../database/database.ts";
 import { type BriefTurnRule, bot, turn as storedTurn } from "../database/schema.ts";
+import { outerColumn } from "../database/sql.ts";
 import { isUuid } from "../ids/ids.ts";
 import type { BotForAsker, Principal } from "../principal.ts";
 import {
@@ -52,7 +53,7 @@ type BriefRecipient = { readonly id: string } | { readonly handle: string | unde
 const briefRecipientAt = (handle: string, asker: string) => {
 	const askersOwnBotThere = sql`exists (
 		select 1 from ${bot} as askers_own_bot
-		where askers_own_bot.workspace_id = ${bot.workspaceId}
+		where askers_own_bot.workspace_id = ${outerColumn(bot.workspaceId)}
 			and askers_own_bot.visibility = 'personal'
 			and askers_own_bot.created_by_id = ${asker}::uuid
 			and lower(askers_own_bot.handle) = lower(${handle})

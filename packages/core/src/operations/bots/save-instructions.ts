@@ -43,7 +43,7 @@ export const saveInstructions = defineOperation(
 			const workspaceSlug = yield* workspaceSlugOf(principal.workspace);
 			return {
 				saved: true as const,
-				settingsUrl: `${webAppUrl}${botSettingsPath(workspaceSlug, saved.handle)}`,
+				settingsUrl: `${webAppUrl}${botSettingsPath(workspaceSlug, saved.address)}`,
 			};
 		}),
 );

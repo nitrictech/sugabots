@@ -124,7 +124,7 @@ describe.skipIf(!process.env.DATABASE_URL)("bots, against Postgres", () => {
 		).rejects.toMatchObject({ _tag: "BotNameTaken", field: "handle" });
 	});
 
-	it("lets two members each give a personal bot one name and handle, but not one member two bots one handle", async () => {
+	it("lets two members each give a personal bot one name and handle, and numbers one member's second", async () => {
 		const admins = await create(adminId, {
 			name: "Meal Planner",
 			model: "model",
@@ -137,6 +137,12 @@ describe.skipIf(!process.env.DATABASE_URL)("bots, against Postgres", () => {
 		});
 		expect(editors.handle).toBe(admins.handle);
 
+		const second = await create(editorId, {
+			name: "Meal Planner",
+			model: "model",
+			visibility: "personal",
+		});
+		expect(second.handle).toBe(`${editors.handle}-2`);
 		await expect(
 			create(editorId, {
 				name: "Planner",
@@ -151,13 +157,37 @@ describe.skipIf(!process.env.DATABASE_URL)("bots, against Postgres", () => {
 		const triage = await create(adminId, { name: "Triage", model: "model" });
 		const diary = await create(editorId, { name: "Diary", model: "model", visibility: "personal" });
 
+		const personalTriage = await create(editorId, {
+			name: "Triage",
+			model: "model",
+			visibility: "personal",
+		});
+		expect(personalTriage.handle).toBe(`${triage.handle}-2`);
 		await expect(
-			create(editorId, { name: "Triage", model: "model", visibility: "personal" }),
+			create(editorId, {
+				name: "Sorter",
+				handle: triage.handle,
+				model: "model",
+				visibility: "personal",
+			}),
 		).rejects.toMatchObject({ _tag: "BotNameTaken", field: "handle", value: triage.handle });
 		await expect(
 			repository.update(workspaceId, diary.id, { handle: triage.handle }),
 		).rejects.toMatchObject({ _tag: "BotNameTaken", field: "handle" });
 		expect((await create(adminId, { name: "Diary", model: "model" })).handle).toBe(diary.handle);
+	});
+
+	it("addresses a personal bot by its handle for its creator, and by its id for anyone else or once a public bot has its handle", async () => {
+		const addressOf = async (memberId: string, botId: string) =>
+			(await visibleTo(memberId)).find(({ id }) => id === botId)?.address;
+		const diary = await create(editorId, { name: "Diary", model: "model", visibility: "personal" });
+
+		expect(await addressOf(editorId, diary.id)).toBe(diary.handle);
+		expect(await addressOf(adminId, diary.id)).toBe(`~${diary.id}`);
+
+		const shared = await create(adminId, { name: "Diary", model: "model" });
+		expect(await addressOf(editorId, shared.id)).toBe(diary.handle);
+		expect(await addressOf(editorId, diary.id)).toBe(`~${diary.id}`);
 	});
 
 	it("refuses @here and @channel as a handle, given or taken from the name", async () => {
