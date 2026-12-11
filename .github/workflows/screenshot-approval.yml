@@ -1,0 +1,56 @@
+name: Screenshots approval
+
+on:
+  pull_request_review:
+    types: [submitted, dismissed]
+
+concurrency:
+  group: screenshots-approval-${{ github.event.pull_request.number }}
+
+permissions: {}
+
+jobs:
+  status:
+    name: Screenshots approval
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: depot-ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+
+      - name: Find the comparison for this pull request and base
+        id: run
+        run: node .github/scripts/screenshot-status.ts find-run
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+      - name: Read the result
+        id: download
+        if: steps.run.outputs.id != ''
+        # The comparison reads reviews itself after uploading the result.
+        continue-on-error: ${{ steps.run.outputs.running == 'true' }}
+        uses: actions/download-artifact@v8
+        with:
+          name: screenshot-result.json
+          run-id: ${{ steps.run.outputs.id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}
+
+      - name: Set the Screenshots status
+        if: "!cancelled()"
+        run: node .github/scripts/screenshot-status.ts status
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RESULT_AVAILABLE: ${{ steps.download.outcome == 'success' }}
+          COMPARISON_RUNNING: ${{ steps.run.outputs.running }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ steps.run.outputs.id || github.run_id }}

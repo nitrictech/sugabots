@@ -334,7 +334,102 @@ server nor the API. They have their own config in `packages/web/vitest.config.ts
 run the web app's other tests with `bun run test --project web`.
 
 CI runs `test:storybook` and `build:storybook` on every PR. Accessibility
-violations fail the checks. There are no screenshot comparisons.
+violations fail the checks. CI also compares the design system's screenshots:
+see [Screenshots](#screenshots).
+
+### Screenshots
+
+CI checks that a pull request changes how the design system looks only where
+it means to. It draws each covered story at the pull request's base commit and
+again with the pull request, in the dark and light themes, and compares the
+two. The base's screenshots come from the cache or are drawn again. Changing
+the PR's target branch starts a fresh comparison, even if the head commit
+stays the same. Editing the title or description leaves the comparison alone.
+
+- **What's covered:** the stories in the Tokens, Primitives and Patterns
+  sections. Product and Views aren't. The list is `SCREENSHOT_SECTIONS` in
+  `packages/web/.storybook/screenshot-sections.ts`.
+- **How it's taken:** once a story passes its own tests, of the test browser's
+  whole page, so dialogs, menus and toasts are in it. That's 1200 by 900 pixels
+  unless the story picks a viewport, at one image pixel per CSS pixel. It
+  waits for the page to be still and its fonts to load, and stops animations,
+  transitions and the text caret. The browser reaches no other site, so an
+  image a shadcn example loads from the internet shows its fallback instead.
+- **How it's compared:** a pixel differs once its color moves more than about
+  2 levels of 255, and a screenshot differs once more than 10 pixels do.
+  Drawing the same story twice can move a few edge pixels, so those are let
+  through, and so is a pixel that's only an edge's smoothing.
+- **Names:** a folder for each segment of the story's title and a file per
+  story and theme, named as in the story's id, such as
+  `primitives/button/shadcn-examples/default-dark.png`.
+
+A screenshot that differs doesn't fail its story or the **Storybook** check.
+The **Compare screenshots** job sorts each one instead: changed, new (the base
+has none of its name), removed (the base has one with no story now) or
+skipped. When any differ, it writes a report and comments on the pull request
+with the list and a link to it. The report is one HTML page, linked from the
+job's summary too. It shows each changed story's base screenshot, the new one
+and their difference side by side, then the new and removed ones. GitHub keeps
+the file for 30 days. If the link downloads the HTML, open it in a browser.
+
+The **Screenshots** check fails while any screenshot differs and no code owner
+has approved the pull request. An approving review from one of them passes it
+without drawing anything again, and dismissing it fails the check again. The
+code owners are those `.github/CODEOWNERS` lists for
+`/packages/web/src/ui/primitives/`. With none listed, the check can't pass while
+anything differs. A failed test or a missing capture also fails the check.
+Each covered story needs exactly one screenshot per theme or a reason to skip it.
+
+The **Screenshots approval** workflow uses the saved result for the same PR,
+base branch, base commit and head commit. A comparison in progress checks
+the latest reviews when it finishes. If a completed result is missing
+or expired, the check fails. Re-run **Screenshot comparison** for that PR,
+or update the PR branch if the base has changed. A base without screenshot
+support gets an explicit **Not compared** result.
+
+A pull request from a fork can't set the status. A maintainer has to push
+its branch to this repository and open the pull request from there.
+For the check to block merging, an admin adds
+`Screenshots` to the required status checks of the `main` branch's ruleset,
+from any source.
+
+The base's screenshots are kept in GitHub Actions' cache by commit, and each
+push to `main` draws its own. A pull request can use its base branch's and
+those of its own earlier runs. GitHub drops what's gone unused for 7 days and
+keeps at most 10 GB, so a miss only means the job draws the base itself, which
+takes a few minutes longer.
+
+To compare on your own machine, draw the base, then compare your change with
+it, and write the report to
+`packages/web/.vitest/screenshot-comparison/screenshot-changes.html`:
+
+```sh
+git switch main && STORY_SCREENSHOTS=update bun run test:storybook
+git switch my-branch && STORY_SCREENSHOTS=compare bun run test:storybook
+node packages/web/scripts/screenshot-report.ts
+```
+
+The base's screenshots go to `packages/web/screenshots/`, which git ignores;
+`STORY_SCREENSHOTS_DIRECTORY` picks another folder. Both sides are drawn on the
+same machine, so any system works, though its text won't look quite as CI's.
+
+A story that can't look the same on every run, even with animation stopped,
+can be left out with a reason. Make it still first if you can. A story that
+never holds still long enough to be captured fails its test until it does, or
+is left out.
+
+```tsx
+export const Clock = meta.story({
+  parameters: { screenshot: { skip: "Shows the time the test runs." } },
+});
+```
+
+A shadcn example is left out through `SCREENSHOT_SKIPS` in
+`packages/web/scripts/shadcn-examples.ts`, which writes the same parameter.
+
+Playwright is pinned to an exact version in `packages/web/package.json`,
+because its Chromium draws the screenshots. The base is drawn with its own, so
+upgrading it shows every screenshot it changes for review.
 
 ### Write stories
 
