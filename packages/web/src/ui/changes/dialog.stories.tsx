@@ -13,7 +13,7 @@ import {
 } from "@/ui/dialog.tsx";
 
 const meta = preview.meta({
-	title: "Changed/Dialog",
+	title: "Primitives/Dialog/Changes",
 	tags: ["ai-generated"],
 });
 

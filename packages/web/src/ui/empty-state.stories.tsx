@@ -4,7 +4,7 @@ import { Button } from "./button.tsx";
 import { EmptyState } from "./empty-state.tsx";
 
 const meta = preview.meta({
-	title: "Patterns/EmptyState",
+	title: "Patterns/Empty State",
 	component: EmptyState,
 	tags: ["ai-generated"],
 	args: {

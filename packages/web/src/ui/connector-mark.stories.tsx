@@ -3,7 +3,7 @@ import preview from "#storybook/preview";
 import { ConnectorMark } from "./connector-mark.tsx";
 
 const meta = preview.meta({
-	title: "Custom/Connector Mark",
+	title: "Product/Connector Mark",
 	component: ConnectorMark,
 });
 

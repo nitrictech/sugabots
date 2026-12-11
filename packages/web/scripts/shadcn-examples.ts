@@ -2,8 +2,10 @@
 // guide (src/ui/components/<name>.md) lists for an installed component. The examples come from
 // shadcn's repository at one pinned commit and are written word for word, apart from the imports
 // they need to run here. The output (src/ui/examples) isn't committed; this runs before Storybook.
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { sanitize } from "storybook/internal/csf";
 
 /** shadcn's commit the examples come from. Move it when upgrading shadcn, then check the stories. */
 const SHADCN_COMMIT = "c666d3cf934de461faf5ebfb24717cf06ab3bbd5";
@@ -13,6 +15,13 @@ const WEB = resolve(import.meta.dirname, "..");
 const GUIDE = join(WEB, "src/ui/components");
 const OUT = join(WEB, "src/ui/examples");
 const STAMP = join(OUT, ".shadcn-commit");
+/**
+ * What the output was written from: shadcn's commit and this script, so a change to either, such
+ * as a new story title, writes it again.
+ */
+const WRITTEN_FROM = `${SHADCN_COMMIT} ${createHash("sha256")
+	.update(readFileSync(import.meta.filename))
+	.digest("hex")}`;
 
 /**
  * What an example imports that only exists on shadcn's own site, and what stands in for it here.
@@ -42,6 +51,9 @@ const TABLER_TO_LUCIDE: Record<string, string> = {
 	IconRefresh: "RefreshCwIcon",
 	IconStar: "StarIcon",
 };
+
+/** The Storybook title of a component's examples, such as "Primitives/Button/shadcn examples". */
+const storyTitle = (component: string) => `Primitives/${component}/shadcn examples`;
 
 const exportName = (text: string) =>
 	text
@@ -88,7 +100,8 @@ function adapted(code: string): { code: string } | { missing: string } {
 
 /**
  * The installed shadcn components the guide documents, each with its title and the options whose
- * bullet links one of its own shadcn stories, as "- **Option** — … [Story](…/story/shadcn-<title>--…)".
+ * bullet links one of its own example stories, as
+ * "- **Option** — … [Story](…/story/primitives-<title>-shadcn-examples--…)".
  */
 type GuideComponent = { name: string; title: string; options: string[] };
 
@@ -104,7 +117,7 @@ function guideComponents(): GuideComponent[] {
 		)
 		.map(({ name, markdown }) => {
 			const title = /^# (.+)$/m.exec(markdown)?.[1]?.trim() ?? name;
-			const ownStory = `/story/shadcn-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}--`;
+			const ownStory = `/story/${sanitize(storyTitle(title))}--`;
 			const options = [...markdown.matchAll(/^- \*\*(.+?)\*\*(.*)$/gm)]
 				.filter(([, , rest]) => rest?.includes(ownStory))
 				.flatMap(([, label]) => (label ?? "").split(" / ").map((part) => part.trim()));
@@ -155,7 +168,7 @@ async function writeComponentStories({ name, title, options }: GuideComponent): 
 		),
 		"",
 		// shadcn's examples are kept word for word, so their accessibility gaps are to-dos, not failures.
-		`const meta = preview.meta({ title: "shadcn/${title}", parameters: { a11y: { test: "todo" } } });`,
+		`const meta = preview.meta({ title: ${JSON.stringify(storyTitle(title))}, parameters: { a11y: { test: "todo" } } });`,
 		"",
 		...stories.map(
 			(story) =>
@@ -168,7 +181,7 @@ async function writeComponentStories({ name, title, options }: GuideComponent): 
 
 if (
 	existsSync(STAMP) &&
-	readFileSync(STAMP, "utf8").trim() === SHADCN_COMMIT &&
+	readFileSync(STAMP, "utf8").trim() === WRITTEN_FROM &&
 	!process.argv.includes("--force")
 ) {
 	process.exit(0);
@@ -177,4 +190,4 @@ rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
 const skipped = (await Promise.all(guideComponents().map(writeComponentStories))).flat();
 for (const line of skipped) console.warn(`shadcn example left out: ${line}`);
-writeFileSync(STAMP, `${SHADCN_COMMIT}\n`);
+writeFileSync(STAMP, `${WRITTEN_FROM}\n`);

@@ -9,7 +9,7 @@ import {
 } from "@/ui/context-menu.tsx";
 
 const meta = preview.meta({
-	title: "Changed/Context Menu",
+	title: "Primitives/Context Menu/Changes",
 	tags: ["ai-generated"],
 });
 

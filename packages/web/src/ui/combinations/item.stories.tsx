@@ -11,7 +11,7 @@ import {
 import { Switch } from "@/ui/switch.tsx";
 
 const meta = preview.meta({
-	title: "Combinations/Item",
+	title: "Primitives/Item/Combinations",
 	tags: ["ai-generated"],
 });
 

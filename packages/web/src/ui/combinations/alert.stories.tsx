@@ -4,7 +4,7 @@ import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/ui/alert.tsx
 import { Button } from "@/ui/button.tsx";
 
 const meta = preview.meta({
-	title: "Combinations/Alert",
+	title: "Primitives/Alert/Combinations",
 	tags: ["ai-generated"],
 });
 

@@ -5,7 +5,7 @@ import { SearchField, useSearchFilter } from "./search-field.tsx";
 const botNames = ["Growth Desk", "Issue Triager"];
 
 const meta = preview.meta({
-	title: "Controls/SearchField",
+	title: "Patterns/To replace/Search Field",
 	component: SearchField,
 	args: { label: "Search bots", value: "", onChange: () => {} },
 });
