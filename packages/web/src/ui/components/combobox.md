@@ -6,7 +6,7 @@
 | Use for | A list long enough to search, such as a model list. |
 | Don't use for | For a list that’s quick to scan without typing, use [Select](./select.md). For commands, use [Command](./command.md). |
 | Docs | [shadcn](https://ui.shadcn.com/docs/components/base/combobox) |
-| Ours | Stock |
+| Ours | Stock. The workspace's home puts a Popup-form trigger in its heading as an underlined word: Base UI's `Combobox.Trigger`, without the stock trigger's chevron. That `ComboboxContent` takes `w-64`, because the list is otherwise as wide as the word. |
 | Story | [Demo](http://localhost:6006/?path=/story/shadcn-combobox--demo) |
 
 - **Multiple Selection** — Let members pick several values and show each as a chip. [Story](http://localhost:6006/?path=/story/shadcn-combobox--multiple)

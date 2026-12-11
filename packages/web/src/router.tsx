@@ -87,7 +87,7 @@ import { workspaceSetupRoute } from "./routes/workspace-setup.tsx";
  *   /connectors/oauth/return        where a connector's sign-in comes back
  *   /connectors/github/return       where installing a project's GitHub app comes back
  *   /workspace-setup         setting up a workspace, the first or another
- *   /$workspace              the member's oldest Personal Assistant
+ *   /$workspace              a new chat with a bot the member picks
  *   /$workspace/home         on a phone, Home: the Personal Assistants, projects and pinned bots
  *   /$workspace/you          on a phone, You: the workspace, its settings and signing out
  *   /$workspace/settings[/…]   where settings were before they were a dialog, which opens them
