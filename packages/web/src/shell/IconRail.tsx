@@ -1,31 +1,32 @@
-import { useRender } from "@base-ui/react/use-render";
 import type { LivelyFace } from "@sugabots/avatars";
 import { Link } from "@tanstack/react-router";
-import { cn } from "cn";
-import { Search } from "lucide-react";
+import { Hash, Search } from "lucide-react";
 import { type ReactElement, type ReactNode, useRef } from "react";
 import { botLink, projectLink, projectsLink } from "@/lib/links.ts";
 import { TurnTakingAvatar } from "@/shell/Bot.tsx";
-import { lockDescription, lockLabel, OWNER_MARK_SIZE_PX, OwnerMark } from "@/shell/OwnerMark.tsx";
+import { lockDescription, lockLabel, OwnerMark } from "@/shell/OwnerMark.tsx";
 import { useSearchTrigger } from "@/shell/SearchDialog.tsx";
 import { type BotStanding, describeAttention } from "@/shell/SidebarBot.tsx";
-import {
-	JoinProjectIcon,
-	ProjectInitial,
-	type ProjectWithAttention,
-} from "@/shell/SidebarProject.tsx";
+import { ProjectInitial, type ProjectWithAttention } from "@/shell/SidebarProject.tsx";
 import { AttentionDot } from "@/ui/attention-dot.tsx";
-import { sidebarRailButton } from "@/ui/sidebar-row.ts";
-import { Tip } from "@/ui/tip.tsx";
+import {
+	Sidebar,
+	SidebarContent,
+	SidebarGroup,
+	SidebarGroupContent,
+	SidebarHeader,
+	SidebarMenu,
+	SidebarMenuButton,
+	SidebarMenuItem,
+	SidebarSeparator,
+} from "@/ui/sidebar.tsx";
 
 /**
- * The workspace's sidebar narrowed to icons, down the far left while a bot or
- * a project is open beside it: Search, then the member's Personal Assistants,
- * each project they are in as its tile, and their bots as faces. Each opens where it
- * leads; the bot or project open is shaded, and a dot marks what is new or
- * waits on the viewer. Their chats are in the sidebar beside it. A phone has
- * no rail. Its top is left clear for the button that puts the sidebar away,
- * as the sidebar's is.
+ * The workspace narrowed to icons, as the first of shadcn's nested sidebars
+ * (its sidebar-09 block), while a bot or a project is open beside it: Search,
+ * then the member's Personal Assistants, the projects they are in and their
+ * bots, in the order the full sidebar lists them. Each names itself in a
+ * tooltip and opens where it leads; the bot or project open is shaded.
  */
 export function IconRail({
 	assistants,
@@ -45,92 +46,98 @@ export function IconRail({
 }) {
 	const search = useSearchTrigger();
 	return (
-		<div className="scrollbar-none flex w-16 shrink-0 flex-col overflow-y-auto bg-rail pb-3 max-md:hidden">
-			<div aria-hidden className="h-14 shrink-0" />
-			{/* Search is of the whole workspace, so it comes before the places, not among them. */}
+		<Sidebar collapsible="none" className="w-sidebar-icon-rail! border-r">
 			{search && (
-				<div className="flex flex-col items-center">
-					<RailItem label="Search" render={<button type="button" {...search} />}>
-						<Search aria-hidden size={16} strokeWidth={1.75} />
-					</RailItem>
-					<RailDivider />
-				</div>
+				<SidebarHeader>
+					<SidebarMenu>
+						<SidebarMenuItem>
+							<SidebarMenuButton
+								tooltip={{ children: "Search", hidden: false }}
+								className="px-2.5 md:px-2"
+								{...search}
+							>
+								<Search />
+								<span className="sr-only">Search</span>
+							</SidebarMenuButton>
+						</SidebarMenuItem>
+					</SidebarMenu>
+				</SidebarHeader>
 			)}
-			<nav aria-label="Projects and bots" className="flex flex-col items-center">
-				{assistants.length > 0 && (
-					<ul className={RAIL_LIST}>
-						{assistants.map((assistant) => (
-							<li key={assistant.bot.id}>
+			{/* Scrolls even while the sidebar beside it is folded, which stock hides overflow for. */}
+			<SidebarContent className="group-data-[collapsible=icon]:overflow-auto">
+				<nav aria-label="Projects and bots">
+					{assistants.length > 0 && (
+						<RailGroup>
+							{assistants.map((assistant) => (
 								<BotPlace
+									key={assistant.bot.id}
 									standing={assistant}
 									current={assistant.bot.handle === currentBotHandle}
 								/>
-							</li>
-						))}
-					</ul>
-				)}
-				{/* With nothing above it, the sidebar's Projects heading starts its column. */}
-				{assistants.length > 0 ? <RailDivider /> : <div aria-hidden className="h-8 shrink-0" />}
-				<section aria-label="Projects">
-					<ul className={RAIL_LIST}>
+							))}
+						</RailGroup>
+					)}
+					<RailGroup ruled>
 						{projects.map((projectWithAttention) => (
-							<li key={projectWithAttention.project.id}>
-								<ProjectPlace
-									projectWithAttention={projectWithAttention}
-									current={projectWithAttention.project.slug === currentProjectSlug}
-								/>
-							</li>
+							<ProjectPlace
+								key={projectWithAttention.project.id}
+								projectWithAttention={projectWithAttention}
+								current={projectWithAttention.project.slug === currentProjectSlug}
+							/>
 						))}
 						{projects.length === 0 && (
-							<li>
-								<RailItem label="Browse projects" render={<Link {...projectsLink()} />}>
-									<JoinProjectIcon size={28} />
-								</RailItem>
-							</li>
+							<RailPlace label="Join a project" render={<Link {...projectsLink()} />}>
+								<Hash size={24} strokeWidth={1.75} />
+							</RailPlace>
 						)}
-					</ul>
-				</section>
-				{bots.length > 0 && (
-					<>
-						<RailDivider />
-						<section aria-label="Bots">
-							<ul className={RAIL_LIST}>
-								{bots.map((standing) => (
-									<li key={standing.bot.id}>
-										<BotPlace
-											standing={standing}
-											current={standing.bot.handle === currentBotHandle}
-										/>
-									</li>
-								))}
-							</ul>
-						</section>
-					</>
-				)}
-			</nav>
-		</div>
+					</RailGroup>
+					{bots.length > 0 && (
+						<RailGroup ruled>
+							{bots.map((standing) => (
+								<BotPlace
+									key={standing.bot.id}
+									standing={standing}
+									current={standing.bot.handle === currentBotHandle}
+								/>
+							))}
+						</RailGroup>
+					)}
+				</nav>
+			</SidebarContent>
+		</Sidebar>
 	);
 }
 
-/**
- * A bot on the rail, as its face: the same lively face as its sidebar row, so
- * moving between the two draws one face, not two that differ.
- */
+/** One group of places, after a rule unless it's the first, as the full sidebar's groups follow one another. */
+function RailGroup({ ruled = false, children }: { ruled?: boolean; children: ReactNode }) {
+	return (
+		<>
+			{ruled && <SidebarSeparator />}
+			<SidebarGroup>
+				<SidebarGroupContent className="px-1.5 md:px-0">
+					<SidebarMenu>{children}</SidebarMenu>
+				</SidebarGroupContent>
+			</SidebarGroup>
+		</>
+	);
+}
+
+/** A bot on the rail, as its face: the same lively face as its sidebar row. */
 function BotPlace({ standing, current }: { standing: BotStanding; current: boolean }) {
 	const face = useRef<LivelyFace>(null);
 	const owner = { bot: standing.bot };
 	return (
-		<RailItem
+		<RailPlace
 			label={standing.bot.name}
-			lockDescription={lockDescription(owner)}
+			lock={lockDescription(owner)}
+			attention={describeAttention(standing)}
 			render={<Link {...botLink(standing.bot)} onPointerEnter={() => face.current?.hop()} />}
 			current={current}
-			attentionMark={describeAttention(standing)}
 		>
 			<OwnerMark ownerId={standing.bot.id} lock={lockLabel(owner)}>
-				<TurnTakingAvatar bot={standing.bot} size={OWNER_MARK_SIZE_PX} faceRef={face} />
+				<TurnTakingAvatar bot={standing.bot} size={24} faceRef={face} />
 			</OwnerMark>
-		</RailItem>
+		</RailPlace>
 	);
 }
 
@@ -144,93 +151,68 @@ function ProjectPlace({
 }) {
 	const { project } = projectWithAttention;
 	return (
-		<RailItem
+		<RailPlace
 			label={project.name}
-			lockDescription={lockDescription({ project })}
+			lock={lockDescription({ project })}
+			attention={describeAttention(projectWithAttention)}
 			render={<Link {...projectLink(project)} />}
 			current={current}
-			attentionMark={describeAttention(projectWithAttention)}
 		>
 			<OwnerMark ownerId={project.id} lock={lockLabel({ project })}>
 				<ProjectInitial project={project} size="nav" />
 			</OwnerMark>
-		</RailItem>
+		</RailPlace>
 	);
 }
-
-function RailDivider() {
-	return (
-		<div aria-hidden className="flex h-6 shrink-0 items-center">
-			<span className="h-px w-6 bg-border" />
-		</div>
-	);
-}
-
-/** A section's places, spaced as the sidebar's rows are. */
-const RAIL_LIST = "m-0 flex list-none flex-col items-center gap-px p-0";
 
 /**
- * One place on the rail: `children` as its mark, named by a tooltip, shaded
- * while it is open, with a dot at its corner for `attentionMark`. For a mark
- * with a lock, the tooltip says `lockDescription` on a dimmer line under the
- * name, and a screen reader hears it after the name.
+ * One place on the rail, as sidebar-09's icon buttons are: `children` as its
+ * mark, its name in a tooltip, shaded while it is open, with a dot at the
+ * mark's corner while something in it is new or waits on the viewer. A screen
+ * reader hears its lock and what waits in it after the name.
  */
-function RailItem({
+function RailPlace({
 	label,
-	lockDescription,
+	lock,
+	attention,
 	render,
-	current,
-	attentionMark,
+	current = false,
 	children,
 }: {
 	label: string;
-	lockDescription?: string;
+	lock?: string;
+	attention?: ReturnType<typeof describeAttention>;
 	render: ReactElement;
 	/** Whether it is the bot or project open. */
 	current?: boolean;
-	attentionMark?: ReturnType<typeof describeAttention>;
 	children: ReactNode;
 }) {
-	const link = useRender({
-		render,
-		props: {
-			"aria-current": current ? "page" : undefined,
-			className: cn(
-				"focus-ring relative grid place-items-center transition-colors",
-				sidebarRailButton,
-				current
-					? "bg-row-selected text-foreground"
-					: "text-subtle-foreground hover:bg-row-hover hover:text-foreground",
-			),
-			children: (
-				<>
-					{children}
-					<span className="sr-only">
-						{label}
-						{lockDescription && `, ${lockDescription}`}
-						{attentionMark && `, ${attentionMark.label}`}
-					</span>
-					{attentionMark && (
-						<AttentionDot
-							attention={attentionMark.attention}
-							className="absolute top-0.5 right-0.5 size-2 ring-2 ring-rail"
-						/>
-					)}
-				</>
-			),
-		},
-	});
+	const said = [lock, attention?.label].filter(Boolean).join(", ");
 	return (
-		<Tip
-			label={
-				<>
+		<SidebarMenuItem>
+			<SidebarMenuButton
+				tooltip={{ children: label, hidden: false }}
+				isActive={current}
+				// Faces and tiles at 24px, centred in the 32px button, folded or not; each icon keeps the
+				// size it's drawn at, so a mark's lock stays small, rather than stock's 16px for every icon.
+				className="p-1 group-data-[collapsible=icon]:p-1! [&_svg]:size-auto"
+				render={render}
+				aria-current={current ? "page" : undefined}
+			>
+				{children}
+				{/* Its name, read rather than shown, as the tooltip shows it. */}
+				<span className="sr-only">
 					{label}
-					{lockDescription && <span className="block opacity-70">{lockDescription}</span>}
-				</>
-			}
-			side="right"
-		>
-			{link}
-		</Tip>
+					{said && `, ${said}`}
+				</span>
+			</SidebarMenuButton>
+			{attention && (
+				// What's new or waits on the viewer, at the mark's corner, as stock icon sidebars have no badge.
+				<AttentionDot
+					attention={attention.attention}
+					className="absolute top-0.5 right-0.5 size-2 ring-2 ring-sidebar"
+				/>
+			)}
+		</SidebarMenuItem>
 	);
 }

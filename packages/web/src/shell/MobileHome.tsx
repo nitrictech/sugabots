@@ -75,6 +75,7 @@ export function MobileHome() {
 							key={assistant.id}
 							standing={{ bot: assistant, ...attentionMarkOf(assistant.defaultProjectId) }}
 							selected={false}
+							size="lg"
 						/>
 					))}
 				</ul>
@@ -100,6 +101,7 @@ export function MobileHome() {
 							key={bot.id}
 							standing={{ bot, ...attentionMarkOf(bot.defaultProjectId) }}
 							selected={false}
+							size="lg"
 						/>
 					))}
 				</ul>

@@ -6,7 +6,7 @@
 | Use for | Persistent workspace navigation, such as projects and chats. |
 | Don't use for | For a temporary edge panel, use [Sheet](./sheet.md) or [Drawer](./drawer.md). For a single disclosure, use [Collapsible](./collapsible.md). |
 | Docs | [shadcn](https://ui.shadcn.com/docs/components/base/sidebar) |
-| Ours | Stock |
+| Ours | Changed: No keyboard shortcut. shadcn toggles the sidebar with ⌘B (Ctrl+B elsewhere), which browsers already use, Chrome to show and hide its bookmarks bar, and taking it over would surprise members. The toggle in each page's header, and the sidebar's edge, put it away and bring it back. [Story](http://localhost:6006/?path=/story/changed-sidebar--no-keyboard-shortcut) |
 | Story | [Demo](http://localhost:6006/?path=/story/shadcn-sidebar--demo) |
 
 - **SidebarProvider** — Share open and collapsed state across the sidebar controls. [Story](http://localhost:6006/?path=/story/shadcn-sidebar--demo)

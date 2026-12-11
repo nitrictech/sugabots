@@ -5,93 +5,67 @@ import {
 	BookOpen,
 	Bug,
 	Check,
-	CircleHelp,
 	Copy,
 	Info,
 	type LucideIcon,
 	MessageCircle,
 	Sparkles,
 } from "lucide-react";
-import { useMemo, useState } from "react";
 import {
 	bugReportUrl,
 	debugDetails,
 	debugText,
-	describeEnvironment,
 	type Environment,
 	type RunningBuild,
-	useRunningBuild,
 } from "@/lib/help.ts";
 import { Button } from "@/ui/button.tsx";
-import { Dialog, DialogContent, DialogTitle } from "@/ui/dialog.tsx";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuSeparator,
-	DropdownMenuTrigger,
-} from "@/ui/dropdown-menu.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
+import { DialogContent, DialogTitle } from "@/ui/dialog.tsx";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/ui/dropdown-menu.tsx";
 import { SettingsGroup, SettingsRow, SettingsValue } from "@/ui/settings-page.tsx";
 import { useCopy } from "@/ui/use-copy.ts";
 
 /**
- * The ? at the foot of the sidebar. Its menu leads out to the docs, Discord, a
- * new bug report and the release notes, and opens About, which shows the
+ * Help, in the account menu at the foot of the sidebar: out to the docs,
+ * Discord, a new bug report and the release notes, then About, which shows the
  * running version and copies it with the browser and system for a bug report.
- *
- * It asks the API for the version only once the menu or About is open.
  */
-export function HelpMenu() {
-	const [menuOpen, setMenuOpen] = useState(false);
-	const [aboutOpen, setAboutOpen] = useState(false);
-	const running = useRunningBuild(menuOpen || aboutOpen);
-	const environment = useMemo(() => describeEnvironment(navigator.userAgent), []);
+export function HelpItems({
+	running,
+	environment,
+	onAbout,
+}: {
+	running: RunningBuild;
+	environment: Environment;
+	onAbout: () => void;
+}) {
 	const known = running.state === "known" ? running.build : undefined;
-
 	return (
 		<>
-			<DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-				<IconButton
-					label="Help"
-					side="top"
-					shape="square"
-					render={<DropdownMenuTrigger />}
-					className="size-7 rounded-sm [&_svg]:size-4"
-				>
-					<CircleHelp aria-hidden size={16} strokeWidth={1.75} />
-				</IconButton>
-				<DropdownMenuContent side="top" align="end" className="min-w-60">
-					<ExternalItem href={projectLinks.documentation} icon={BookOpen}>
-						Documentation
-					</ExternalItem>
-					<ExternalItem href={projectLinks.discord} icon={MessageCircle}>
-						Ask on Discord
-					</ExternalItem>
-					{/* Waits for the version, so the report doesn't go out without one that was on its way. */}
-					<ExternalItem
-						href={bugReportUrl(known, environment)}
-						icon={Bug}
-						disabled={running.state === "checking"}
-					>
-						Report a bug
-					</ExternalItem>
-					<ExternalItem href={projectLinks.releases} icon={Sparkles}>
-						What's new
-					</ExternalItem>
-					<DropdownMenuSeparator />
-					<DropdownMenuItem onClick={() => setAboutOpen(true)}>
-						<Info aria-hidden className="text-muted-foreground" />
-						<span className="flex-1">About Sugabots</span>
-						{known?.versioned && (
-							<span className="text-muted-foreground text-xs tabular-nums">{known.version}</span>
-						)}
-					</DropdownMenuItem>
-				</DropdownMenuContent>
-			</DropdownMenu>
-			<Dialog open={aboutOpen} onOpenChange={setAboutOpen}>
-				<AboutDialog running={running} environment={environment} />
-			</Dialog>
+			<ExternalItem href={projectLinks.documentation} icon={BookOpen}>
+				Documentation
+			</ExternalItem>
+			<ExternalItem href={projectLinks.discord} icon={MessageCircle}>
+				Ask on Discord
+			</ExternalItem>
+			{/* Waits for the version, so the report doesn't go out without one that was on its way. */}
+			<ExternalItem
+				href={bugReportUrl(known, environment)}
+				icon={Bug}
+				disabled={running.state === "checking"}
+			>
+				Report a bug
+			</ExternalItem>
+			<ExternalItem href={projectLinks.releases} icon={Sparkles}>
+				What's new
+			</ExternalItem>
+			<DropdownMenuSeparator />
+			<DropdownMenuItem onClick={onAbout}>
+				<Info aria-hidden className="text-muted-foreground" />
+				<span className="flex-1">About Sugabots</span>
+				{known?.versioned && (
+					<span className="text-muted-foreground text-xs tabular-nums">{known.version}</span>
+				)}
+			</DropdownMenuItem>
 		</>
 	);
 }

@@ -57,6 +57,11 @@ Each customization a human approved, and why. Anything not listed here or in a c
 | A collapsible group's chevron sits beside its name, without `ml-auto` | [Sidebar](components/sidebar.md) | At the far right it draws over the group action. |
 | A row's `SidebarMenuAction` uses `showOnHover`; its `SidebarMenuBadge` takes `group-hover/menu-item:hidden group-focus-within/menu-item:hidden` | [Sidebar](components/sidebar.md) | Stock badge and action share the right edge and overlap. |
 | `ml-auto` on a `Kbd` shortcut inside a `SidebarMenuButton`, as Search's ⌘K | [Sidebar](components/sidebar.md) | The stock button lays its contents from the left, so the shortcut would sit against the label. |
+| `w-sidebar-icon-rail` (`--sidebar-width-icon` + 1px) | [app.css](../app.css) | shadcn's nested sidebars (sidebar-09) size the icon sidebar with `w-[calc(var(--sidebar-width-icon)+1px)]`; our lint bans bracketed values. |
+| Icon-rail places use `p-1 [&_svg]:size-auto` on `SidebarMenuButton`, with faces drawn at 24px | [Sidebar](components/sidebar.md) | Bot faces and project tiles are 24px; stock forces icons to 16px, which shrank faces below tiles and pushed tiles off-centre in the highlight. |
+| An icon-rail place shows its unread or needs-you dot at the mark's corner, on the `SidebarMenuItem` | [Sidebar](components/sidebar.md) | Stock icon sidebars have no badges; without the dot, what waits in a bot or project is hidden while its own sidebar is open. |
+| A bot's or project's row puts its name in a span that cuts it short (bold while something in it is new), and its unread, needs-you and problem marks in an end span with `ml-auto` that never shrinks, inside `SidebarMenuButton` or `SidebarMenuSubButton` | [Sidebar](components/sidebar.md) | Stock only cuts its last part short and has no badge for nested rows; marks follow the name, and a long name squeezed them. |
+| A bot's or project's sidebar keeps its own chat list ([OwnerWork](../shell/OwnerWork.tsx)) inside `SidebarContent` | [Sidebar](components/sidebar.md) | Its rows hold two lines (title and time, then who's in the chat and its message count) and a Resolve action on hover. `SidebarMenuButton` is a single 32px line that forces 16px icons, so it can't keep that look; shadcn's own sidebar-09 hand-builds its rich rows too. |
 
 ## Components
 

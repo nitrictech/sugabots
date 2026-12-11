@@ -12,6 +12,7 @@ import {
 	projects,
 } from "@/api.test-support.tsx";
 import { client } from "@/client.test-support.ts";
+import { SIDEBAR_COOKIE } from "@/lib/sidebar-open.tsx";
 
 // Each screen's code is held back for the first test to open it, which lets it through: a
 // module once imported stays imported for the rest of the file.
@@ -109,20 +110,22 @@ it.each(["bots", "projects", "computer access"] as const)(
 
 it("opens a chat with the sidebar already put away when its chats take longer to load", async () => {
 	onWideScreen();
-	localStorage.setItem("sugabots-sidebar-hidden", "true");
+	// biome-ignore lint/suspicious/noDocumentCookie: shadcn's sidebar keeps its open state in this cookie, and the test document has no Cookie Store.
+	document.cookie = `${SIDEBAR_COOKIE}=false; path=/`;
 	apiAnswers();
 	const held = pendingAnswer();
 	client.api.chats.projectChats.mockReturnValue(held.effect);
 	mount(`/suga/bots/${linear.handle}/chats/${chatWith(linear).id}`);
 	await vi.waitFor(() => expect(client.api.chats.projectChats).toHaveBeenCalled());
-	const sidebar = screen.queryByRole("navigation", { name: "Sidebar" });
-	if (sidebar) expect(sidebar.closest("[inert]")).not.toBeNull();
+	// Put away beside a chat, the bot's own sidebar is out of reach; the rail beside it stays.
+	const pages = screen.queryByRole("navigation", { name: `${linear.name}'s pages`, hidden: true });
+	if (pages) expect(pages.closest("[inert]")).not.toBeNull();
 
 	held.answer(Effect.succeed({ chats: [], automations: [], runs: [] }));
 	await within(await screen.findByRole("main")).findByRole("button", { name: "Toggle Sidebar" });
-	const room = screen.getByRole("navigation", { name: "Sidebar", hidden: true });
-	expect(room.hasAttribute("inert")).toBe(true);
-	expect(
-		document.querySelector('[data-slot="sidebar"][data-state]')?.getAttribute("data-state"),
-	).toBe("collapsed");
+	const ownPages = screen.getByRole("navigation", { name: `${linear.name}'s pages`, hidden: true });
+	expect(ownPages.closest("[inert]")).not.toBeNull();
+	// The rail stays in reach, to go elsewhere without bringing the sidebar back.
+	const rail = screen.getByRole("navigation", { name: "Projects and bots" });
+	expect(rail.closest("[inert]")).toBeNull();
 });

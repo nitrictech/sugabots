@@ -148,7 +148,6 @@ const filesStillUsingComponentsToReplace = [
 	"packages/web/src/shell/PageFailure.tsx",
 	"packages/web/src/shell/ProjectsDirectory.tsx",
 	"packages/web/src/shell/SearchDialog.tsx",
-	"packages/web/src/shell/Sidebar.tsx",
 	"packages/web/src/shell/SidebarBot.tsx",
 	"packages/web/src/shell/SidebarProject.tsx",
 	"packages/web/src/shell/Stage.tsx",
