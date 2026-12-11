@@ -195,6 +195,10 @@ curl -i https://mcp.example.com/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"curl","version":"0"}}}'
 ```
 
+For a connector that signs in with **Header**, send the header you named and
+its secret in place of the `Authorization` line. If it sends no credential,
+leave that line out.
+
 A working server answers `200` and describes itself, either as JSON or as
 `event:` and `data:` lines. Sugabots reads both. To see which
 tools it offers, use **Test connector** on the connector. If `curl` fails

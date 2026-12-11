@@ -77,7 +77,7 @@ export const roleAbilities: readonly RoleAbility[] = [
 	{
 		label: "Create and edit documents and decks, including edits with a bot",
 		roles: EVERYONE,
-		note: "Viewers can do this in their own personal bots' projects. Elsewhere they can read the live files they reach",
+		note: "Viewers can do this only with their own Personal Assistants. Elsewhere they can read the live files they reach",
 	},
 	{
 		label: "Mark chats resolved and reopen them",
