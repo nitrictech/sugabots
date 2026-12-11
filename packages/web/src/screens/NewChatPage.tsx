@@ -1,6 +1,6 @@
 import { type BotParticipant, type MemberParticipant, mentionedHandles } from "@sugabots/contracts";
 import { useRouter } from "@tanstack/react-router";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { CHAT_NOT_STARTED, needsViewer, useChatStarter, useProjectChats } from "@/lib/chats.ts";
 import { listNames } from "@/lib/name-list.ts";
 import { useMembersReachingProject } from "@/lib/projects.ts";
@@ -27,7 +27,14 @@ import { ParticipantFaces } from "./ParticipantFaces.tsx";
  * and bots. A bot's own page shows that bot alone.
  * Sending starts the chat and opens it. Files are added once it has started.
  */
-export function NewChatPage({ owner }: { owner: ResourceOwner }) {
+export function NewChatPage({
+	owner,
+	heading,
+}: {
+	owner: ResourceOwner;
+	/** What the page asks in place of its greeting, as the workspace's home asks which bot to start with. */
+	heading?: ReactNode;
+}) {
 	const chats = useChatStarter({ projectId: resourceProjectId(owner) });
 	const navigateToOwnerPage = useNavigateToOwnerPage();
 	const router = useRouter();
@@ -102,7 +109,7 @@ export function NewChatPage({ owner }: { owner: ResourceOwner }) {
 								<Stack align="center" gap={3}>
 									<WatchingAvatar bot={owner.bot} size={64} busy={chats.isPending} watching />
 									<Text as="p" size="xl" weight="semibold" align="center">
-										{greetingFor(waiting)}
+										{heading ?? greetingFor(waiting)}
 									</Text>
 								</Stack>
 							)}
