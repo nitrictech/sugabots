@@ -12,7 +12,7 @@ import { uuidOrStringSchema } from "./uuid.ts";
  * - `editor` makes bots and projects, and uses the public bots and the
  *   projects they are in.
  * - `viewer` reads and takes part in the projects they are in and with the
- *   public bots, and configures nothing.
+ *   public bots, and makes and manages personal bots of their own.
  *
  * Everybody is given a Personal Assistant whatever their role.
  *
@@ -85,7 +85,7 @@ const WORKSPACE_ROLE_DESCRIPTIONS: Record<WorkspaceRole, string> = {
 	admin:
 		"Administers the workspace, its providers, every project members made and every public bot, and may delete others' personal bots.",
 	editor: "Makes bots and projects, and works with the public bots.",
-	viewer: "Reads and takes part in projects and with public bots.",
+	viewer: "Reads and takes part in projects and with public bots, and makes personal bots.",
 };
 
 /**
@@ -111,7 +111,10 @@ export function workspaceRoleDescription(role: WorkspaceRole): string {
  */
 const workspacePermissionsSchema = Schema.Struct({
 	createProjects: Schema.Boolean,
+	/** Make public and private bots. */
 	createBots: Schema.Boolean,
+	/** Make personal bots, which act with the caller's own permissions. */
+	createPersonalBots: Schema.Boolean,
 	/** Rename the workspace, change its address, and move it to another time zone. */
 	updateWorkspace: Schema.Boolean,
 	/** Configure the model and search providers the workspace runs on. */

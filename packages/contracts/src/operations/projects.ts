@@ -94,7 +94,7 @@ export const projectsContracts = {
 		botLoop: {
 			kind: "coveredBy",
 			operation: "workspaces.guide",
-			reason: "A Personal Assistant's workspace guide lists the projects its member sees.",
+			reason: "A personal bot's workspace guide lists the projects its creator sees.",
 		},
 	}),
 	"projects.create": OperationContract.make("projects.create", {
