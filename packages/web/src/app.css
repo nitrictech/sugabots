@@ -132,6 +132,11 @@
 	 */
 	--destructive-text: light-dark(#c42d45, #f08a94);
 	--destructive-hover: light-dark(#fde8ea, #2a1a1e);
+	/*
+	 * Red text that brightens on hover, as grey text does to --foreground: a
+	 * failed step in a reply's work, so it shows it can be opened like the rest.
+	 */
+	--destructive-text-hover: color-mix(in oklab, var(--destructive-text), var(--foreground) 55%);
 	--warning: light-dark(#8a5a12, oklch(0.8 0.09 75));
 	/* A dot for something that went ahead, such as an allowed request. */
 	--success: #3fcb6b;
@@ -245,6 +250,7 @@
 	--color-switch-thumb: var(--switch-thumb);
 	--color-destructive-text: var(--destructive-text);
 	--color-destructive-hover: var(--destructive-hover);
+	--color-destructive-text-hover: var(--destructive-text-hover);
 	--color-scrim: var(--scrim);
 	--color-glass: var(--glass);
 	--color-glass-edge: var(--glass-edge);

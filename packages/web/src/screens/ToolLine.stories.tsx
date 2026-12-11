@@ -123,6 +123,34 @@ export const BuiltInTools = meta.story({
 	},
 });
 
+/**
+ * FailedAmongSeveral: a call that failed among several to one tool source, so
+ * the line summing them up is red, and, like a grey line, brightens on hover.
+ */
+export const FailedAmongSeveral = meta.story({
+	args: {
+		message: {
+			...message,
+			content: "",
+			parts: [
+				call("30", "read_file", { path: "logo_inline.txt" }),
+				call("31", "file_read", {}, { title: "Brand guide" }),
+				call("32", "file_read", {}, { title: "Logo notes" }),
+				{
+					...call("33", "file_read", {}),
+					status: "failed",
+					output: null,
+					error: "No file with that id in this project.",
+				},
+			],
+		},
+	},
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(canvas.getByRole("button", { name: "Worked for 3s" }));
+		await expect(await canvas.findByRole("button", { name: /3 steps/ })).toBeVisible();
+	},
+});
+
 /** A completed call to one of the file tools, with what it returned. */
 function fileCall(
 	id: string,
