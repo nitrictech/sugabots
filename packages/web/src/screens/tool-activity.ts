@@ -15,6 +15,11 @@ export function awaitsApproval(call: ToolCallPart): boolean {
 	return call.status === "awaiting_approval" && call.approval?.status === "pending";
 }
 
+/** Whether the running call waits for its connector's question to be answered. */
+export function awaitsAnswer(call: ToolCallPart): boolean {
+	return call.status === "running" && call.question?.status === "pending";
+}
+
 /** How long a bot worked on a reply: `12s`, `4m 1s`, `1h 2m`. */
 export function formatElapsed(ms: number): string {
 	const seconds = Math.max(Math.round(ms / 1_000), 0);

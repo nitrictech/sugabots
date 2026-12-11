@@ -1,5 +1,5 @@
 import { isAttached, isNarration, type Message, type ToolCallPart } from "@sugabots/contracts";
-import { awaitsApproval } from "./tool-activity.ts";
+import { awaitsAnswer, awaitsApproval } from "./tool-activity.ts";
 
 /*
  * How a chat lays its messages out: which parts of a message are drawn
@@ -60,14 +60,15 @@ export function startsGroup(previous: Message | undefined, message: Message): bo
 
 /**
  * Whether a reply's turn is still going, so the typing line stands in for it.
- * A call waiting to be approved has its own card saying the turn is stopped on
- * it, and the line would say the same thing twice.
+ * A call waiting to be approved, or for its connector's question to be
+ * answered, says the turn is stopped on it, and the line would say the same
+ * thing twice.
  */
 export function isTyping(message: Message): boolean {
-	const awaitingApproval = message.parts.some(
-		(part) => part.type === "tool_call" && awaitsApproval(part),
+	const waiting = message.parts.some(
+		(part) => part.type === "tool_call" && (awaitsApproval(part) || awaitsAnswer(part)),
 	);
-	return message.status === "writing" && !awaitingApproval;
+	return message.status === "writing" && !waiting;
 }
 
 /**
@@ -96,7 +97,8 @@ export function showsNothingYet(message: Message): boolean {
 
 /**
  * The message's parts as things to draw, leaving out narration and every tool
- * call but those that show as approval cards. A reply still being written
+ * call but those that show as approval cards or wait on a connector's
+ * question. A reply still being written
  * shows its text as it comes; text a call then follows turns out to have been
  * narration, and leaves the message for the reply's work line.
  */
@@ -107,7 +109,7 @@ export function segmentsOf(message: Message): Segment[] {
 	const segments: Segment[] = [];
 	message.parts.forEach((part, index) => {
 		if (part.type === "tool_call") {
-			if (showsApprovalCard(part))
+			if (showsApprovalCard(part) || awaitsAnswer(part))
 				segments.push({ type: "tool_call", key: part.id, toolCall: part });
 			return;
 		}

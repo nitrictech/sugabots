@@ -2,6 +2,7 @@ import {
 	type ChatDetails,
 	DEFAULT_CHAT_HISTORY_LIMIT,
 	type Message,
+	type QuestionAnswer,
 	type ToolApprovalDecision,
 	type ToolCallPart,
 } from "@sugabots/contracts";
@@ -196,6 +197,29 @@ export function useReviewToolCall(chatId: string | null, approvalId: string | un
 		isSuccess: current && review.isSuccess,
 		error: current ? review.error : null,
 	};
+}
+
+/**
+ * Answers the question a connector asked partway through `call`: the one the
+ * member was shown, so an answer to a question since closed or replaced is a
+ * conflict, after which the chat is read again.
+ */
+export function useAnswerQuestion(chatId: string, call: Pick<ToolCallPart, "id" | "question">) {
+	const queries = useQueryClient();
+	const refresh = () => queries.invalidateQueries({ queryKey: ["chat", chatId] });
+	return useMutation({
+		mutationKey: ["answer-question", call.question?.id],
+		mutationFn: async (answer: QuestionAnswer) =>
+			Effect.runPromise(
+				client.api.connectors.answerQuestion({
+					params: { toolCallId: call.id },
+					payload: { questionId: call.question?.id ?? "", answer },
+				}),
+			),
+		onError: (error) => {
+			if (isApiFailure(error) && error._tag === "Conflict") void refresh();
+		},
+	});
 }
 
 /**

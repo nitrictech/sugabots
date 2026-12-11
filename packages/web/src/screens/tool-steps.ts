@@ -13,7 +13,7 @@ import {
 	stepLabel,
 	wordsFromKey,
 } from "@/lib/tool-names.ts";
-import { awaitsApproval } from "./tool-activity.ts";
+import { awaitsAnswer, awaitsApproval } from "./tool-activity.ts";
 
 /*
  * A reply's tool calls as the tool line says them: in one line over the reply
@@ -385,11 +385,13 @@ export function toolLineText(
 	const used = toolSources(finished);
 	const tail = calls.some(waiting)
 		? `waiting on ${toolSources(waiting)} approval`
-		: calls.some(running)
-			? `using ${toolSources(running)}`
-			: calls.some(denied)
-				? `${toolSources(denied)} denied`
-				: undefined;
+		: calls.some(awaitsAnswer)
+			? `waiting on an answer for ${toolSources(awaitsAnswer)}`
+			: calls.some(running)
+				? `using ${toolSources(running)}`
+				: calls.some(denied)
+					? `${toolSources(denied)} denied`
+					: undefined;
 
 	if (!tail) {
 		const totalMs = calls.filter(finished).reduce((sum, call) => sum + measureDuration(call), 0);
@@ -415,7 +417,8 @@ function formatTotal(ms: number): string {
 /**
  * What there is to say about how a call went beyond what it did: that it is
  * waiting, who allowed or denied it, that it is running, was refused or failed
- * and why, or how many results it found. Nothing, for a call that simply worked.
+ * and why, who answered its connector's question, or how many results it
+ * found. Nothing, for a call that simply worked.
  */
 export function describeNote(call: ToolCallPart): { text: string; failed: boolean } | undefined {
 	const failed = (text: string) => ({ text, failed: true });
@@ -434,9 +437,28 @@ export function describeNote(call: ToolCallPart): { text: string; failed: boolea
 			call.approval.decidedByName ? `Allowed by ${call.approval.decidedByName}` : "Allowed",
 		);
 	}
+	if (awaitsAnswer(call) && call.question)
+		return said(`Waiting for ${call.question.askerName} to answer`);
 	if (call.status === "running") return said("Running");
+	const answered = questionNote(call);
+	if (answered) return said(answered);
 	const count = resultCountIn(outputValue(call.output));
 	return count === undefined ? undefined : said(formatCount(count, "result", "results"));
+}
+
+/** What came of the call's question, once it no longer waits: who answered it, or that nobody did. */
+function questionNote(call: ToolCallPart): string | undefined {
+	const question = call.question;
+	switch (question?.status) {
+		case "answered":
+			return `Answered by ${question.askerName}`;
+		case "declined":
+			return `Declined by ${question.askerName}`;
+		case "cancelled":
+			return "Question closed unanswered";
+		default:
+			return undefined;
+	}
 }
 
 /**

@@ -1,7 +1,7 @@
-import type { ToolCallPart } from "@sugabots/contracts";
+import type { ConnectorQuestion, ToolCallPart } from "@sugabots/contracts";
 import { describe, expect, it } from "vitest";
 import type { MarkedConnector } from "@/lib/connectors.ts";
-import { describeStep, toolLineText } from "./tool-steps.ts";
+import { describeNote, describeStep, toolLineText } from "./tool-steps.ts";
 
 let nextId = 0;
 
@@ -41,6 +41,26 @@ const waiting = {
 	},
 };
 
+/** A call whose connector asked Rowan a question, standing as `status` says. */
+function asking(status: ConnectorQuestion["status"]): Partial<ToolCallPart> {
+	const pending = status === "pending";
+	return {
+		status: pending ? "running" : "completed",
+		finishedAt: pending ? null : "2026-09-14T00:00:02.000Z",
+		question: {
+			id: "0199a3a0-0000-7000-8000-0000000000c1",
+			askerId: "0199a3a0-0000-7000-8000-0000000000a1",
+			askerName: "Rowan",
+			message: "Which team?",
+			request: { mode: "url", url: "https://linear.app/connect" },
+			status,
+			...(status === "cancelled" && { closedBecause: "timedOut" as const }),
+			askedAt: "2026-09-14T00:00:00.000Z",
+			settledAt: pending ? null : "2026-09-14T00:00:01.000Z",
+		},
+	};
+}
+
 describe("a reply's tool line", () => {
 	it("names each tool source once, and how long they took together", () => {
 		expect(
@@ -76,6 +96,15 @@ describe("a reply's tool line", () => {
 		expect(toolLineText([call("linear__create_issue", waiting)], markedConnectors)).toBe(
 			"Waiting on Linear approval",
 		);
+	});
+
+	it("says what the reply is waiting to have answered", () => {
+		expect(
+			toolLineText(
+				[call("sentry__search"), call("linear__create_issue", asking("pending"))],
+				markedConnectors,
+			),
+		).toBe("Used Sentry, waiting on an answer for Linear");
 	});
 
 	it("says which tool source was refused", () => {
@@ -150,5 +179,17 @@ describe("a call that changes a file, as its step says it", () => {
 		expect(said("file_write", { fileId, title: "Launch plan" }, unchanged)).toBe(
 			"Found nothing to change in Launch plan",
 		);
+	});
+});
+
+describe("what a call's line says of its connector's question", () => {
+	it("says whom it waits for, then who answered or declined, or that nobody did", () => {
+		const note = (status: ConnectorQuestion["status"]) =>
+			describeNote(call("linear__create_issue", asking(status)))?.text;
+
+		expect(note("pending")).toBe("Waiting for Rowan to answer");
+		expect(note("answered")).toBe("Answered by Rowan");
+		expect(note("declined")).toBe("Declined by Rowan");
+		expect(note("cancelled")).toBe("Question closed unanswered");
 	});
 });
