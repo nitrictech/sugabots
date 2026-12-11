@@ -1,3 +1,4 @@
+import { cn } from "cn";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import { type ComponentProps, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -59,7 +60,8 @@ export function CodeBlock({
 				ref={code}
 				// Shiki sets the theme's background inline; the card supplies it instead.
 				style={{ ...style, backgroundColor: undefined }}
-				className="overflow-x-auto px-5 py-4 font-mono text-sm leading-relaxed"
+				// Shiki's own classes, which its theme colors hang on, come in as `className`.
+				className={cn("overflow-x-auto px-5 py-4 font-mono text-sm leading-relaxed", className)}
 				{...props}
 			>
 				{children}

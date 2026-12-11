@@ -66,6 +66,12 @@ const CODE_LINE = /^\s*(import\s|export\s|\{)/;
  */
 const COMPONENT_TAG = /<\/?[A-Z]\w*(\s[^>]*)?\/?>/g;
 
+/**
+ * Markdown's marks for code, emphasis, tables and headings. They aren't words,
+ * so they're left out of both the docs' search text and what's searched for.
+ */
+export const MARKDOWN_MARKS = /[`*|#]/g;
+
 /** The `>` that starts a quoted line, which isn't one of its words. Others, as in `<token>`, are. */
 const QUOTE_MARK = /^\s*>\s?/;
 
@@ -88,7 +94,7 @@ function searchText(lines: readonly string[]) {
 			.map((line) => withoutComponentTags(line.replace(QUOTE_MARK, "")))
 			.join(" ")
 			.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-			.replace(/[`*|#]/g, " ")
+			.replace(MARKDOWN_MARKS, " ")
 			// A table's rule under its header row.
 			.replace(/:?-{3,}:?/g, " ")
 			.replace(/\s+/g, " ")

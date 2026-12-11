@@ -1,4 +1,4 @@
-import { type DocPage, docPages, docsHome, type Section } from "@/docs/pages";
+import { type DocPage, docPages, docsHome, MARKDOWN_MARKS, type Section } from "@/docs/pages";
 
 /** A page search can find: the docs' home, which has no slug, or a docs page. */
 export type SearchedPage = DocPage | typeof docsHome;
@@ -21,9 +21,9 @@ const MOST_RESULTS_PER_PAGE = 3;
 const EXCERPT_BEFORE = 40;
 const EXCERPT_AFTER = 110;
 
-/** The words searched for, lower-cased. */
+/** The words searched for, lower-cased, without the Markdown marks the docs' search text leaves out. */
 export function searchWords(query: string) {
-	return query.toLowerCase().split(/\s+/).filter(Boolean);
+	return query.toLowerCase().replace(MARKDOWN_MARKS, " ").split(/\s+/).filter(Boolean);
 }
 
 /** What each word found adds to a section's score: in its page's title, for the page's opening, in its heading, or in its words. */

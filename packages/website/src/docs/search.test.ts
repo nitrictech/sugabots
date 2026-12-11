@@ -17,6 +17,12 @@ describe("searching the docs", () => {
 		);
 	});
 
+	it("finds a command as it's shown, pipe and all", () => {
+		expect(pagesFound("irm https://sugabots.ai/install.ps1 | iex")).toEqual(
+			expect.arrayContaining(["/docs", "quickstart"]),
+		);
+	});
+
 	it("finds a tip by its title", () => {
 		expect(pagesFound("Sharing with others")).toContain("first-workspace");
 	});

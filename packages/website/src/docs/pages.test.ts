@@ -9,21 +9,26 @@ function markdownOf(slug: string) {
 	return page.markdown;
 }
 
+/** The line of `markdown` that holds every one of `parts`, as a list item names a thing and says what it is. */
+function lineWith(markdown: string, ...parts: string[]) {
+	return markdown.split("\n").find((line) => parts.every((part) => line.includes(part)));
+}
+
 describe("a docs page's Markdown version", () => {
-	it("lists every built-in model provider that Models shows in its grid", () => {
+	it("lists every built-in model provider that Models shows in its grid, each with its hint", () => {
 		const markdown = markdownOf("models");
 		for (const { name, hint } of builtInProviders) {
-			expect(markdown).toContain(name);
-			expect(markdown).toContain(hint);
+			expect(lineWith(markdown, name, hint), name).toBeDefined();
 		}
 	});
 
-	it("lists every built-in tool that Tools and approvals shows in its cards", () => {
+	it("lists every built-in tool that Tools and approvals shows in its cards, each with its key and what it does", () => {
 		const markdown = markdownOf("tools-and-approvals");
 		for (const { key, name, description } of builtInToolCatalog) {
-			expect(markdown).toContain(name);
-			expect(markdown).toContain(key);
-			expect(markdown).toContain(description);
+			const line = lineWith(markdown, name, description);
+			expect(line, name).toBeDefined();
+			// The key itself, not a word of the name or description: "Manage its automations" holds `automations`.
+			expect(line?.replace(name, "").replace(description, ""), name).toContain(key);
 		}
 	});
 });

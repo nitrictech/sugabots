@@ -1,13 +1,11 @@
 import { cn } from "cn";
 import type { ReactNode } from "react";
-import { SiteFooter } from "@/components/site-footer";
 import { CopyPageButton } from "@/docs/components/copy-page-button";
-import { DocsSidebar } from "@/docs/components/docs-nav";
 import { docsComponents } from "@/docs/components/mdx-components";
 import { OnThisPage } from "@/docs/components/on-this-page";
 import { PageLinks } from "@/docs/components/page-links";
 import { type DocPage, neighbours } from "@/docs/pages";
-import { docsColumnPadding, siteColumn } from "@/layout";
+import { docsColumnPadding } from "@/layout";
 
 interface DocsPageLayoutProps {
 	title: string;
@@ -20,7 +18,7 @@ interface DocsPageLayoutProps {
 	children: ReactNode;
 }
 
-/** A page of the docs beside their page list: its title and lede, then its words. */
+/** A page of the docs, which the docs' layout puts beside their page list: its title and lede, then its words. */
 export function DocsPageLayout({
 	title,
 	description,
@@ -30,34 +28,30 @@ export function DocsPageLayout({
 }: DocsPageLayoutProps) {
 	return (
 		<>
-			<div className={cn(siteColumn, "flex gap-10")}>
-				<DocsSidebar />
-				<main className={cn("docs-content min-w-0 flex-1", docsColumnPadding)}>
-					<article className="mx-auto max-w-3xl">
-						<header className="flex flex-col gap-3 pb-6">
-							<div className="flex items-start justify-between gap-6">
-								<h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-balance">
-									{title}
-								</h1>
-								{titleAction}
-							</div>
-							<p className="text-lg/normal text-pretty text-muted-foreground">{description}</p>
-						</header>
-						{children}
-					</article>
-				</main>
-				{aside && (
-					<aside
-						className={cn(
-							"sticky top-(--site-header-height) hidden max-h-below-header w-52 shrink-0 overflow-y-auto xl:block",
-							docsColumnPadding,
-						)}
-					>
-						{aside}
-					</aside>
-				)}
-			</div>
-			<SiteFooter />
+			<main className={cn("docs-content min-w-0 flex-1", docsColumnPadding)}>
+				<article className="mx-auto max-w-3xl">
+					<header className="flex flex-col gap-3 pb-6">
+						<div className="flex items-start justify-between gap-6">
+							<h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-balance">
+								{title}
+							</h1>
+							{titleAction}
+						</div>
+						<p className="text-lg/normal text-pretty text-muted-foreground">{description}</p>
+					</header>
+					{children}
+				</article>
+			</main>
+			{aside && (
+				<aside
+					className={cn(
+						"sticky top-(--site-header-height) hidden max-h-below-header w-52 shrink-0 overflow-y-auto xl:block",
+						docsColumnPadding,
+					)}
+				>
+					{aside}
+				</aside>
+			)}
 		</>
 	);
 }
