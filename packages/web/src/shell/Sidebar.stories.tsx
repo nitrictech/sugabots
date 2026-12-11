@@ -252,7 +252,7 @@ export const OwnerOpen = meta.story({
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
-/** Revenue's chats, one as each stands, newest first. */
+/** Revenue's chats, one as each stands, newest first, one with a title too long for its row. */
 const revenueChats = [
 	{ title: "Deploy the pricing page", minutes: 1, standing: { status: working(2) } },
 	{
@@ -260,7 +260,11 @@ const revenueChats = [
 		minutes: 3,
 		standing: { needsApproval: true, status: waiting(3) },
 	},
-	{ title: "Quarterly report", minutes: 5, standing: { status: replied(5) } },
+	{
+		title: "Write up the quarterly report for the board and the investors",
+		minutes: 5,
+		standing: { status: replied(5) },
+	},
 	{ title: "Team lunch", minutes: 60, standing: {} },
 ].map(({ title, minutes, standing }, index) =>
 	listedChat(
