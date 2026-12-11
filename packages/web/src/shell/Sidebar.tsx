@@ -40,7 +40,6 @@ import {
 	SidebarMenuButton,
 	SidebarMenuItem,
 	SidebarMenuSub,
-	SidebarRail,
 	useSidebar,
 } from "@/ui/sidebar.tsx";
 
@@ -83,9 +82,6 @@ export function Sidebar() {
 		...attentionMarkOf(bot.defaultProjectId),
 	}));
 	const owner = useOwnerInView(place);
-	// A phone has its own home and tabs instead, so shadcn's phone sheet is never drawn.
-	const { isMobile } = useSidebar();
-	if (isMobile) return null;
 	return (
 		<>
 			<SidebarView
@@ -266,23 +262,24 @@ export function SidebarView({
 	if (focus) {
 		return (
 			// shadcn's nested sidebars (its sidebar-09 block): the rail, then the bot's or project's own.
-			// Put away, the rail stays.
+			// Its panel, folded, is as wide as the rail. Filling its panel, which sets its width.
 			<SidebarFrame
-				collapsible="icon"
+				collapsible="none"
 				role="navigation"
 				aria-label="Sidebar"
-				className="overflow-hidden *:data-[sidebar=sidebar]:flex-row"
+				className="w-full flex-row overflow-hidden"
 			>
 				{rail}
 				{focus}
 			</SidebarFrame>
 		);
 	}
-	// Put away, it's off screen, so its links leave the tab order; its edge, which brings it back, stays.
+	// Folded, its panel has no width, so its links leave the tab order too.
 	const away = state === "collapsed";
 	return (
 		// A landmark, as the stock sidebar draws plain boxes, so a screen reader can jump to it.
-		<SidebarFrame role="navigation" aria-label="Sidebar">
+		// Filling its panel, which sets its width.
+		<SidebarFrame collapsible="none" role="navigation" aria-label="Sidebar" className="w-full">
 			<SidebarHeader inert={away}>
 				<SidebarMenu>
 					<SidebarMenuItem>
@@ -363,7 +360,6 @@ export function SidebarView({
 					onSignOut={onSignOut}
 				/>
 			</SidebarFooter>
-			<SidebarRail />
 		</SidebarFrame>
 	);
 }

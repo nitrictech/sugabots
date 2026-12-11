@@ -68,8 +68,7 @@ export function IconRail({
 					</SidebarMenu>
 				</SidebarHeader>
 			)}
-			{/* Scrolls even while the sidebar beside it is folded, which stock hides overflow for. */}
-			<SidebarContent className="group-data-[collapsible=icon]:overflow-auto">
+			<SidebarContent>
 				<nav aria-label="Projects and bots">
 					{assistants.length > 0 && (
 						<RailGroup>
@@ -201,7 +200,7 @@ function RailPlace({
 				isActive={current}
 				// Faces and tiles at 24px, centred in the 32px button, folded or not; each icon keeps the
 				// size it's drawn at, so a mark's lock stays small, rather than stock's 16px for every icon.
-				className="p-1 group-data-[collapsible=icon]:p-1! [&_svg]:size-auto"
+				className="p-1 [&_svg]:size-auto"
 				render={render}
 				aria-current={current ? "page" : undefined}
 			>
