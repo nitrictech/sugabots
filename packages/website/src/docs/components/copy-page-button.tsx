@@ -18,6 +18,16 @@ const COPY_OUTCOME_WORDS = {
 	failed: { label: "Couldn't copy", announcement: "Couldn't copy the page" },
 } as const satisfies Record<CopyOutcome, { label: string; announcement: string }>;
 
+/** Copies text to the clipboard and says how it went. Browsers leave out the clipboard on pages not served over HTTPS. */
+async function copyToClipboard(text: string): Promise<CopyOutcome> {
+	try {
+		await navigator.clipboard.writeText(text);
+		return "copied";
+	} catch {
+		return "failed";
+	}
+}
+
 /** How big an option's icon is drawn in its square. */
 const OPTION_ICON = "size-3.5";
 
@@ -68,15 +78,23 @@ export function CopyPageButton({
 	const [copyOutcome, setCopyOutcome] = useState<CopyOutcome>();
 	// One at a time, so copying again starts the feedback's time over rather than cutting it short.
 	const feedbackTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-	useEffect(() => () => clearTimeout(feedbackTimer.current), []);
+	// Numbers each copy, so only the latest one's outcome shows, and none after the page is left.
+	const latestCopy = useRef(0);
+	useEffect(
+		() => () => {
+			latestCopy.current += 1;
+			clearTimeout(feedbackTimer.current);
+		},
+		[],
+	);
 	const markdownUrl = fileUrl(markdownPath(`/docs/${page.slug}`));
 	const prompt = `Read ${markdownUrl} so I can ask questions about it.`;
 
 	async function copy() {
-		const outcome = await navigator.clipboard.writeText(page.markdown).then(
-			() => "copied" as const,
-			() => "failed" as const,
-		);
+		latestCopy.current += 1;
+		const thisCopy = latestCopy.current;
+		const outcome = await copyToClipboard(page.markdown);
+		if (thisCopy !== latestCopy.current) return;
 		setCopyOutcome(outcome);
 		clearTimeout(feedbackTimer.current);
 		feedbackTimer.current = setTimeout(() => setCopyOutcome(undefined), COPY_FEEDBACK_MS);

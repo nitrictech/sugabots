@@ -99,6 +99,8 @@ export function ChatMessage({ author, mine = false, time, className, children }:
 		return (
 			<article className={cn("flex justify-end", className)}>
 				<div className="max-w-4/5 min-w-0 rounded-3xl bg-landing-own px-3.5 py-2 text-landing-text-strong">
+					{/* Seen, the message's place on the right says whose it is; heard, its author's name does. */}
+					<header className="sr-only">{author.name}</header>
 					{children}
 				</div>
 			</article>

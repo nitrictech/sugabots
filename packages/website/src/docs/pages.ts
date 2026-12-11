@@ -1,7 +1,9 @@
 import { pageMarkdown, plainText } from "@sugabots/docs/markdown";
 import GithubSlugger from "github-slugger";
 import type { MDXContent } from "mdx/types";
+import homeSource from "@/docs/home.mdx?raw";
 import { type DocGroup, docGroups } from "@/docs/nav";
+import { gettingStartedMeta } from "@/site-meta";
 
 /** What each page's frontmatter must say. */
 interface Frontmatter {
@@ -55,8 +57,19 @@ function slugFromPath(path: string) {
 
 const CODE_FENCE = /^(```|~~~)/;
 
-/** Lines that are MDX's own, such as a component's tags or an import, rather than the page's words. */
-const MARKUP_LINE = /^\s*(<|import\s|export\s|\{)/;
+/** Lines of MDX's code, an import, an export or an expression, rather than the page's words. */
+const CODE_LINE = /^\s*(import\s|export\s|\{)/;
+
+/** A component's opening or closing tag. */
+const COMPONENT_TAG = /<\/?[A-Za-z][^>]*>/g;
+
+/** The title a component shows, such as a tip's. */
+const SHOWN_TITLE = /\btitle="([^"]*)"/;
+
+/** A line with each component tag replaced by the title it shows, so a tip's title and a demo's messages can be found. */
+function withoutComponentTags(line: string) {
+	return line.replace(COMPONENT_TAG, (tag) => ` ${SHOWN_TITLE.exec(tag)?.[1] ?? ""} `);
+}
 
 /**
  * Markdown lines as words to search. Unlike `plainText`, it keeps
@@ -65,7 +78,8 @@ const MARKUP_LINE = /^\s*(<|import\s|export\s|\{)/;
 function searchText(lines: readonly string[]) {
 	return (
 		lines
-			.filter((line) => !MARKUP_LINE.test(line))
+			.filter((line) => !CODE_LINE.test(line))
+			.map(withoutComponentTags)
 			.join(" ")
 			.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
 			.replace(/[`*|>#]/g, " ")
@@ -114,6 +128,18 @@ function outline(markdown: string) {
 	return { headings, sections };
 }
 
+/**
+ * A page's MDX as its headings, its sections to search, with its lede
+ * counted in its opening, and as Markdown headed by its title and lede.
+ */
+function readableParts({ title, description }: Frontmatter, source: string) {
+	const body = pageMarkdown(source);
+	return {
+		...outline(`${description}\n\n${body}`),
+		markdown: `# ${title}\n\n${description}\n\n${body}`,
+	};
+}
+
 function loadPages(): DocPage[] {
 	const pages = docGroups.flatMap((group) =>
 		group.pages.map(({ slug }) => {
@@ -122,7 +148,6 @@ function loadPages(): DocPage[] {
 			const source = sources[path];
 			if (!module || source === undefined)
 				throw new Error(`docs/nav.ts lists ${slug}, but ${path} is missing`);
-			const body = pageMarkdown(source);
 			const { title, description } = module.frontmatter;
 			return {
 				title,
@@ -130,8 +155,7 @@ function loadPages(): DocPage[] {
 				slug,
 				group: { title: group.title },
 				Content: module.default,
-				...outline(body),
-				markdown: `# ${title}\n\n${description}\n\n${body}`,
+				...readableParts({ title, description }, source),
 			};
 		}),
 	);
@@ -146,6 +170,12 @@ function loadPages(): DocPage[] {
 
 /** Every docs page, in reading order. */
 export const docPages: readonly DocPage[] = loadPages();
+
+/** The docs' home at `/docs`, Get started, which isn't one of the slugged pages. */
+export const docsHome: Pick<DocPage, "title" | "description" | "sections" | "markdown"> = {
+	...gettingStartedMeta,
+	...readableParts(gettingStartedMeta, homeSource),
+};
 
 export function findDocPage(slug: string) {
 	return docPages.find((page) => page.slug === slug);

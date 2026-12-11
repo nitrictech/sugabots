@@ -2,7 +2,7 @@
 
 import { pageMarkdown } from "@sugabots/docs/markdown";
 import gettingStarted from "@/docs/home.mdx?raw";
-import { type DocPage, docPages, findDocPage } from "@/docs/pages";
+import { type DocPage, docPages, docsHome, findDocPage } from "@/docs/pages";
 import { markdownPath } from "@/markdown";
 import { siteLinks } from "@/site-links";
 import { docsMeta, fileUrl, gettingStartedMeta, siteMeta } from "@/site-meta";
@@ -78,7 +78,9 @@ export function docsIndexMarkdown() {
 	].join("\n\n");
 }
 
-/** Every docs page in reading order: `/llms-full.txt`. */
+/** Get started, then every docs page in reading order: `/llms-full.txt`. */
 export function fullDocsMarkdown() {
-	return [`# ${docsMeta.title}`, ...docPages.map((page) => page.markdown)].join("\n\n---\n\n");
+	return [`# ${docsMeta.title}`, docsHome.markdown, ...docPages.map((page) => page.markdown)].join(
+		"\n\n---\n\n",
+	);
 }

@@ -1,39 +1,24 @@
 import { Link, useLocation } from "@tanstack/react-router";
 import { cn } from "cn";
 import { MenuIcon, XIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { docGroups } from "@/docs/nav";
 import { findDocPage } from "@/docs/pages";
 import { docsColumnPadding } from "@/layout";
 import { gettingStartedMeta } from "@/site-meta";
 
-/** The slug of the page being read, or nothing on the docs' home. */
-function useCurrentSlug() {
-	const pathname = useLocation({ select: (location) => location.pathname });
-	const [, , slug] = pathname.replace(/\/+$/, "").split("/");
-	return slug;
-}
-
-/** A link in the page list, filled in while it's the page being read. */
-function pageLinkClass(isCurrent: boolean) {
-	return cn(
-		"block rounded-lg px-3 py-1.5 text-sm text-landing-muted transition-colors hover:text-foreground",
-		isCurrent && "bg-landing-chip font-medium text-foreground",
-	);
-}
+/**
+ * A link in the page list, filled in while it's the page being read. The
+ * router marks that link active, with `data-status` and `aria-current`.
+ */
+const pageLink =
+	"block rounded-lg px-3 py-1.5 text-sm text-landing-muted transition-colors hover:text-foreground data-[status=active]:bg-landing-chip data-[status=active]:font-medium data-[status=active]:text-foreground";
 
 /** The docs' home, then every docs page, grouped, with the one being read marked. */
-function DocsLinks() {
-	const current = useCurrentSlug();
-	const onHome = current === undefined;
+function DocsLinks({ onFollow }: { onFollow?: () => void }) {
 	return (
 		<div className="flex flex-col gap-8">
-			<Link
-				to="/docs"
-				activeOptions={{ exact: true }}
-				aria-current={onHome ? "page" : undefined}
-				className={pageLinkClass(onHome)}
-			>
+			<Link to="/docs" activeOptions={{ exact: true }} onClick={onFollow} className={pageLink}>
 				{gettingStartedMeta.title}
 			</Link>
 			{docGroups.map((group) => (
@@ -42,12 +27,7 @@ function DocsLinks() {
 					<ul className="flex flex-col gap-0.5">
 						{group.pages.map(({ slug }) => (
 							<li key={slug}>
-								<Link
-									to="/docs/$slug"
-									params={{ slug }}
-									aria-current={slug === current ? "page" : undefined}
-									className={pageLinkClass(slug === current)}
-								>
+								<Link to="/docs/$slug" params={{ slug }} onClick={onFollow} className={pageLink}>
 									{findDocPage(slug)?.title}
 								</Link>
 							</li>
@@ -77,16 +57,29 @@ export function DocsSidebar() {
 /** The page list behind a button, below large screens. */
 export function DocsMenu() {
 	const [open, setOpen] = useState(false);
+	const toggle = useRef<HTMLButtonElement>(null);
 	const pathname = useLocation({ select: (location) => location.pathname });
 
-	// Following a link from the menu closes it.
+	// Going to another page, as the browser's Back button does, closes the menu.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: runs when the page changes
 	useEffect(() => setOpen(false), [pathname]);
+
+	useEffect(() => {
+		if (!open) return;
+		function closeOnEscape(event: KeyboardEvent) {
+			if (event.key !== "Escape") return;
+			setOpen(false);
+			toggle.current?.focus();
+		}
+		window.addEventListener("keydown", closeOnEscape);
+		return () => window.removeEventListener("keydown", closeOnEscape);
+	}, [open]);
 
 	return (
 		<div className="lg:hidden">
 			{/* Drawn as the site header's own menu button, which this takes the place of in the docs. */}
 			<button
+				ref={toggle}
 				type="button"
 				aria-label={open ? "Close the docs menu" : "Open the docs menu"}
 				aria-expanded={open}
@@ -100,7 +93,8 @@ export function DocsMenu() {
 					aria-label="Docs"
 					className="absolute inset-x-0 top-full max-h-below-header overflow-y-auto border-b bg-background px-3 py-6 shadow-2xl"
 				>
-					<DocsLinks />
+					{/* Following a link closes the menu, even to the page already open. */}
+					<DocsLinks onFollow={() => setOpen(false)} />
 				</nav>
 			)}
 		</div>

@@ -22,7 +22,7 @@ export function RoleMatrix() {
 			<ChoiceChips
 				label="Role"
 				labelClassName="sr-only"
-				tone="brand"
+				size="large"
 				options={roleLabels}
 				value={picked}
 				onChange={setPicked}

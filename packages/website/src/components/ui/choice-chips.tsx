@@ -4,10 +4,10 @@ import { cn } from "cn";
 /** Drawn as the landing page's buttons: the picked one as its primary, the rest as its secondary. */
 const chip = cva("rounded-lg border text-sm font-medium transition-colors duration-150", {
 	variants: {
-		tone: {
-			neutral: "px-3 py-1",
+		size: {
+			default: "px-3 py-1",
 			// A size up, for the one choice a demo is about.
-			brand: "px-3.5 py-1.5",
+			large: "px-3.5 py-1.5",
 		},
 		picked: {
 			true: "border-landing-text bg-landing-text text-landing-page",
@@ -30,7 +30,7 @@ interface ChoiceChipsProps<T extends string> {
 	options: Record<T, string>;
 	value: T;
 	onChange: (value: T) => void;
-	tone?: "neutral" | "brand";
+	size?: "default" | "large";
 	className?: string;
 }
 
@@ -41,7 +41,7 @@ export function ChoiceChips<T extends string>({
 	options,
 	value,
 	onChange,
-	tone = "neutral",
+	size = "default",
 	className,
 }: ChoiceChipsProps<T>) {
 	return (
@@ -53,7 +53,7 @@ export function ChoiceChips<T extends string>({
 					type="button"
 					aria-pressed={option === value}
 					onClick={() => onChange(option)}
-					className={chip({ tone, picked: option === value })}
+					className={chip({ size, picked: option === value })}
 				>
 					{options[option]}
 				</button>

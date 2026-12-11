@@ -120,7 +120,7 @@ export function ProjectMap() {
 				<ChoiceChips
 					label="Parts of a project"
 					labelClassName="sr-only"
-					tone="brand"
+					size="large"
 					options={partLabels}
 					value={picked}
 					onChange={setPicked}

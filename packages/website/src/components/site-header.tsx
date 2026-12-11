@@ -74,7 +74,8 @@ export function SiteHeader({
 				<a
 					href={siteLinks.docs}
 					onClick={track("docs")}
-					aria-current={inDocs ? "page" : undefined}
+					// The section, not the page: the docs' own list marks the page being read.
+					aria-current={inDocs ? "true" : undefined}
 					className={cn(
 						"ml-3 hidden rounded-lg px-3 py-2 text-sm font-medium lg:block",
 						colours.link,
