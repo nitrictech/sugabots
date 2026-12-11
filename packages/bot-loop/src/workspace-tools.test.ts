@@ -683,7 +683,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				},
 			);
 
-			it("withholds the workspace guide from a personal bot that isn't a Personal Assistant, which has member bounds and their tools", async () => {
+			it("offers the workspace guide to a personal bot that isn't a Personal Assistant, in member bounds", async () => {
 				const personal = await seedBot(workspaceId, {
 					createdById: adminId,
 					visibility: "personal",
@@ -698,8 +698,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				const ran = await loop.runTurn(started.chat.id, { model });
 
 				expect(ran.principal.bounds.kind).toBe("member");
-				expect(requests[0]?.tools).not.toHaveProperty("workspace_guide");
-				expect(requests[0]?.tools).toHaveProperty("pin_bot");
+				expect(requests[0]?.tools).toHaveProperty("workspace_guide");
+				expect(await callsOf(ran.turnId)).toMatchObject([
+					{ tool: "workspace_guide", status: "completed", approvalStatus: null },
+				]);
 			});
 
 			it.each(["create_project", "join_project", "add_bot_to_project", "pin_bot", "unpin_bot"])(

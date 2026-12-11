@@ -2272,7 +2272,9 @@ describe("workspace settings", () => {
 		});
 		within(panel).getByText("Makes bots and projects, and works with the public bots.");
 		fireEvent.click(within(panel).getByRole("radio", { name: "Viewer" }));
-		within(panel).getByText("Reads and takes part in projects and with public bots.");
+		within(panel).getByText(
+			"Reads and takes part in projects and with public bots, and makes personal bots.",
+		);
 		fireEvent.click(within(panel).getByRole("button", { name: "Send" }));
 
 		await waitFor(() => {

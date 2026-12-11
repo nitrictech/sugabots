@@ -71,10 +71,13 @@ import { PersonalAssistants } from "./personal-assistants.ts";
 export interface Interface {
 	/** The bots the reader sees, by name: those they reach, and every personal one for an admin. */
 	readonly list: <P, W>(canRead: CanReadWorkspace<P, W>) => Effect.Effect<Bot[]>;
-	/** A bot made by the member who may make one, and pinned for them. */
+	/**
+	 * A bot made by the member who may make one, and pinned for them, with the
+	 * visibility `canCreate` proved they may give it.
+	 */
 	readonly create: <P, W>(
 		canCreate: CanCreateBots<P, W>,
-		bot: NewBot,
+		bot: Omit<NewBot, "visibility">,
 	) => Effect.Effect<Bot, ModelNotEnabled | BotNameTaken | BotHandleReserved | ResourceHidden>;
 	/**
 	 * Changes the bot. A Personal Assistant's member changes all but its
@@ -206,7 +209,7 @@ export const make = Effect.gen(function* () {
 					yield* modelProviders.requireEnabled(workspaceId, bot.model);
 					const made = yield* store.create(workspaceId, {
 						createdById: canCreate.actor.memberId,
-						bot,
+						bot: { ...bot, visibility: canCreate.visibility },
 					});
 					return yield* shown(made.id, canCreate.actor);
 				}),

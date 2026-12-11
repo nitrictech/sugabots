@@ -10,8 +10,8 @@ import { proveCanReadWorkspace } from "../../proofs/workspace-permissions.ts";
 import { defineOperation } from "../operation.ts";
 
 /**
- * A Personal Assistant's view of its member's workspace: only for a bot in
- * member bounds, whose turn reaches all its member does. To anyone else the
+ * A personal bot's view of its creator's workspace: only for a bot in member
+ * bounds, whose turn reaches all its creator does. To anyone else the
  * workspace as a whole is out of reach.
  */
 export const guide = defineOperation(

@@ -97,7 +97,8 @@ describe("the workspace and who is in it", () => {
 							);
 						return {
 							manage: yield* result(proveCanManageWorkspace(found)),
-							createBots: yield* result(proveCanCreateBots(found)),
+							createBots: yield* result(proveCanCreateBots(found, "public")),
+							createPersonalBots: yield* result(proveCanCreateBots(found, "personal")),
 							createProjects: yield* result(proveCanCreateProjects(found)),
 						};
 					}),
@@ -110,22 +111,32 @@ describe("the workspace and who is in it", () => {
 			expect(await permissions(await as.member(a.admin))).toEqual({
 				manage: "ok",
 				createBots: "ok",
+				createPersonalBots: "ok",
 				createProjects: "ok",
+			});
+			expect(await permissions(await as.member(a.vi))).toEqual({
+				manage: forbidden,
+				createBots: forbidden,
+				createPersonalBots: "ok",
+				createProjects: forbidden,
 			});
 			expect(await permissions(await as.botFor(a.owner, a.pub.id, a.chat))).toEqual({
 				manage: forbidden,
 				createBots: forbidden,
+				createPersonalBots: forbidden,
 				createProjects: forbidden,
 			});
 			expect(await permissions(await as.botFor(a.ed, a.assistant.id, a.assistantChat))).toEqual({
 				manage: forbidden,
 				createBots: "ok",
+				createPersonalBots: "ok",
 				createProjects: "ok",
 			});
 			const { principal: run } = await as.run(a.workspace, a.project, a.pub.id);
 			expect(await permissions(run)).toEqual({
 				manage: forbidden,
 				createBots: forbidden,
+				createPersonalBots: forbidden,
 				createProjects: forbidden,
 			});
 		});

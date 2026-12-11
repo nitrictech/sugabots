@@ -11,9 +11,9 @@ const failingAutomationsSchema = Schema.Union([
 ]);
 
 /**
- * A Personal Assistant's view of its member's workspace: its projects, the
- * bots they reach with what each is for, and what is waiting on them, each
- * with its link and the ids the assistant acts on them by.
+ * A personal bot's view of its creator's workspace: its projects, the bots
+ * they reach with what each is for, and what is waiting on them, each with
+ * its link and the ids the bot acts on them by.
  */
 export const workspaceGuideSchema = Schema.Struct({
 	workspaceId: uuidSchema,

@@ -435,6 +435,7 @@ export function useWorkspaceRole(): WorkspaceRole | undefined {
 const NOTHING_YET: WorkspacePermissions = {
 	createProjects: false,
 	createBots: false,
+	createPersonalBots: false,
 	updateWorkspace: false,
 	manageProviders: false,
 	manageMembers: false,
