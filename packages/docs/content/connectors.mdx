@@ -195,7 +195,8 @@ curl -i https://mcp.example.com/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"curl","version":"0"}}}'
 ```
 
-A working server answers `200` with JSON describing itself. To see which
+A working server answers `200` and describes itself, either as JSON or as
+`event:` and `data:` lines. Sugabots reads both. To see which
 tools it offers, use **Test connector** on the connector. If `curl` fails
 the same way, the problem is in the server, its address or the credential, not
 in Sugabots. The full error behind each message is in Sugabots' logs:

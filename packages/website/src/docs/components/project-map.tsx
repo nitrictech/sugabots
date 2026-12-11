@@ -28,7 +28,7 @@ const parts = {
 	files: {
 		label: "Files",
 		explanation:
-			"Everything uploaded or made in the project's chats, kept in one place for the whole project.",
+			"Everything uploaded or made in the project's chats, kept in one place for the whole project. Anyone in it but a viewer can also make a document or slide deck there, or import a Word or PowerPoint file.",
 	},
 } as const;
 

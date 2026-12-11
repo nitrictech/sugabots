@@ -57,7 +57,7 @@ const outcomeText: Record<Exclude<Outcome, "waits">, string> = {
 
 /** What happens to a call that waits, before and after it's answered. */
 const answerText: Record<ApprovalDecision, string> = {
-	pending: "The call waits in the chat until someone who's allowed to answer it does.",
+	pending: "The call waits in the chat, up to 7 days, for someone who's allowed to answer it.",
 	allowed: "You allowed the call, so it runs.",
 	denied: "You denied the call, so it doesn't run. The bot is told, and carries on without it.",
 };

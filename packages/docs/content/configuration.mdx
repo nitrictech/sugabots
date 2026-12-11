@@ -76,7 +76,8 @@ The IPv4 link-local range `169.254.0.0/16` and the IPv6 link-local range
 ## Web app
 
 Vite inlines anything prefixed `VITE_` into the bundle, so nothing secret goes
-here.
+here. The Docker image comes with the web app already built, so setting these
+in `compose.yml` changes nothing. They apply when you build the web app yourself.
 
 | Variable       | Default                         | Description                                                                            |
 | -------------- | ------------------------------- | -------------------------------------------------------------------------------------- |

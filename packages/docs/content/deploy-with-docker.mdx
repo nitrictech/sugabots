@@ -393,13 +393,18 @@ This deletes whatever is in the database before loading the backup. If the
 backup is from an older version, Sugabots applies the newer migrations when it
 starts.
 
-If you keep [files on a volume](#files-on-a-volume), back it up after the
+If you keep [files on a volume](#files-on-a-volume), back it up with the
 database, and restore it from the same backup: the database lists the files,
-and the volume holds them. In the same folder, write the volume to a file:
+and the volume holds them. Stop Sugabots first, so no file is deleted between
+the two, and leave PostgreSQL running. In the same folder, write the database
+and the volume to files, then start Sugabots again:
 
 ```sh
+docker compose stop sugabots
+docker compose exec -T postgres pg_dump -U sugabots sugabots > sugabots-backup.sql
 docker run --rm -v sugabots_files:/data/files -v "$PWD":/backup alpine \
   tar czf /backup/sugabots-files.tar.gz -C /data/files .
+docker compose start sugabots
 ```
 
 To restore it, run this before `docker compose start sugabots` above:
