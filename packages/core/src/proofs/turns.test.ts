@@ -305,7 +305,7 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			expect(await decides(await as.member(a.ed), callId)).toBe("ActionForbidden");
 		});
 
-		it("lets a viewer, and nobody else, decide a request to change their Personal Assistant's computer, and nobody one of their other personal bots'", async () => {
+		it("lets a viewer, and nobody else, decide a request to change one of their personal bots' computers, a Personal Assistant's included", async () => {
 			const { a } = world;
 			const viewerId = await seedMember(a.workspace, "viewer");
 			const viewer = await as.member(viewerId);
@@ -329,11 +329,11 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 			const assistantsRequest = await requestIn(assistant);
 			const personalBotsRequest = await requestIn(personalBot);
 			expect(await decides(viewer, assistantsRequest)).toBe("ok");
-			expect(await decides(viewer, personalBotsRequest)).toBe("ActionForbidden");
+			expect(await decides(viewer, personalBotsRequest)).toBe("ok");
 			const askedOf = async (callId: string) =>
 				(await onDatabase((db) => approvalAudience(db, [callId]))).map(({ memberId }) => memberId);
 			expect(await askedOf(assistantsRequest)).toEqual([viewerId]);
-			expect(await askedOf(personalBotsRequest)).toEqual([]);
+			expect(await askedOf(personalBotsRequest)).toEqual([viewerId]);
 			expect(await onDatabase((db) => approvalAudience(db, [assistantsRequest], viewerId))).toEqual(
 				[
 					expect.objectContaining({
