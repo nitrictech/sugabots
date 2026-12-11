@@ -1,6 +1,6 @@
 import { botParticipantOf } from "@sugabots/contracts";
 import { useRouter } from "@tanstack/react-router";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { CHAT_NOT_STARTED, needsViewer, useChatStarter, useProjectChats } from "@/lib/chats.ts";
 import { useMembersReachingProject, useProjectBots } from "@/lib/projects.ts";
 import {
@@ -28,7 +28,14 @@ import { composerMentionable } from "./mentions.tsx";
  * Sending starts the chat and opens it. Files are added once it has started.
  * The box waits for the bot, which the roster may not have yet.
  */
-export function NewChatPage({ owner }: { owner: ResourceOwner }) {
+export function NewChatPage({
+	owner,
+	heading,
+}: {
+	owner: ResourceOwner;
+	/** What the page asks in place of its greeting, as the workspace's home asks which bot to start with. */
+	heading?: ReactNode;
+}) {
 	const chats = useChatStarter({ projectId: resourceProjectId(owner) });
 	const navigateToOwnerPage = useNavigateToOwnerPage();
 	const router = useRouter();
@@ -97,7 +104,7 @@ export function NewChatPage({ owner }: { owner: ResourceOwner }) {
 						{/* It watches the request being written, and thinks while the chat starts. */}
 						{bot && <WatchingAvatar bot={bot} size={64} busy={chats.isPending} watching />}
 						<h2 className="m-0 font-semibold text-2xl text-foreground tracking-tight">
-							{greetingFor(waiting)}
+							{heading ?? greetingFor(waiting)}
 						</h2>
 					</div>
 					{bot && (
