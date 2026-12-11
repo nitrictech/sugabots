@@ -1,0 +1,165 @@
+name: Screenshot comparison
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions: {}
+
+jobs:
+  screenshots:
+    name: Compare screenshots
+    if: github.event.action != 'edited' || github.event.changes.base != null
+    # A title or description edit mustn't cancel the comparison in progress.
+    concurrency:
+      group: screenshot-comparison-${{ github.ref }}
+      cancel-in-progress: true
+    runs-on: depot-ubuntu-24.04-8
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      # The comment saying what differs, and reading reviews.
+      pull-requests: write
+      # The Screenshots status.
+      statuses: write
+    env:
+      # On main, the commit is drawn as the base of pull requests to come.
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      CAN_WRITE: >-
+        ${{ github.event_name == 'pull_request' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        github.actor != 'dependabot[bot]' }}
+
+    steps:
+      # A new base can leave the head commit and its earlier green status in place.
+      - name: Mark the comparison pending
+        if: env.CAN_WRITE == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" --silent
+          -f context=Screenshots -f state=pending -f target_url="$RUN_URL"
+          -f description="Comparing story screenshots with the base."
+
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/chromium
+
+      # Kept by the base commit. A pull request finds those its base branch's
+      # runs kept, and its own earlier runs'; others are drawn below.
+      - name: Find the base's screenshots
+        id: cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/base-screenshots
+          key: story-screenshots-${{ env.BASE_SHA }}
+
+      # A pull request's base is checked out beside it and drawn with its own
+      # stories, packages, setup and Chromium.
+      - name: Check out the base
+        id: base
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            directory="$GITHUB_WORKSPACE"
+          else
+            directory="$RUNNER_TEMP/base"
+            git fetch --no-tags --depth=1 origin "$BASE_SHA"
+            git worktree add --detach "$directory" "$BASE_SHA"
+          fi
+          echo "directory=$directory" >> "$GITHUB_OUTPUT"
+          if [ -f "$directory/packages/web/.storybook/screenshots.ts" ]; then
+            echo "supported=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "The base, $BASE_SHA, takes no story screenshots, so there's nothing to compare with."
+            echo "supported=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install the base
+        if: github.event_name == 'pull_request' && steps.base.outputs.supported == 'true'
+        working-directory: ${{ steps.base.outputs.directory }}
+        run: bun install --frozen-lockfile
+      - if: github.event_name == 'pull_request' && steps.base.outputs.supported == 'true'
+        uses: ./.github/actions/chromium
+        with:
+          directory: ${{ steps.base.outputs.directory }}
+
+      # The base's own setup draws its covered stories, and only those.
+      - name: Draw the base's screenshots
+        id: draw
+        if: steps.base.outputs.supported == 'true'
+        working-directory: ${{ steps.base.outputs.directory }}
+        run: bun run test:storybook
+        env:
+          STORY_SCREENSHOTS: update
+          STORY_SCREENSHOTS_DIRECTORY: ${{ runner.temp }}/base-screenshots
+
+      - name: Keep the base's screenshots
+        if: steps.draw.outcome == 'success'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/base-screenshots
+          key: story-screenshots-${{ env.BASE_SHA }}
+
+      # A screenshot that differs doesn't fail a story; one that never holds
+      # still does. Either way it writes what it compared.
+      - name: Compare the stories with the base's
+        id: compare
+        if: >-
+          github.event_name == 'pull_request' &&
+          (steps.cache.outputs.cache-hit == 'true' || steps.draw.outcome == 'success')
+        run: bun run test:storybook
+        env:
+          STORY_SCREENSHOTS: compare
+          STORY_SCREENSHOTS_DIRECTORY: ${{ runner.temp }}/base-screenshots
+
+      # Each when the comparison wrote it: the report only when anything differs.
+      - name: Write the report
+        if: "!cancelled() && steps.compare.outcome != 'skipped'"
+        run: node packages/web/scripts/screenshot-report.ts
+
+      # Keep the self-contained HTML report as one file.
+      - name: Keep the report
+        id: keep-report
+        if: "!cancelled() && steps.compare.outcome != 'skipped'"
+        uses: actions/upload-artifact@v7
+        with:
+          path: packages/web/.vitest/screenshot-comparison/screenshot-changes.html
+          archive: false
+          include-hidden-files: true
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 30
+
+      - name: Summarize the comparison
+        if: "!cancelled() && github.event_name == 'pull_request'"
+        run: node .github/scripts/screenshot-status.ts compared
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          COMPARISON: packages/web/.vitest/screenshot-comparison/screenshot-comparison.json
+          BASE_HAS_SCREENSHOTS: ${{ steps.base.outputs.supported != 'false' }}
+          REPORT_URL: ${{ steps.keep-report.outputs.artifact-url }}
+
+      # Keep the result even when the base doesn't support screenshots. A review
+      # can then distinguish that case from a failed or expired download.
+      - name: Keep the result for reviews
+        if: env.CAN_WRITE == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/screenshot-result.json
+          archive: false
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+
+      - name: Set the Screenshots status
+        if: "!cancelled() && env.CAN_WRITE == 'true'"
+        run: node .github/scripts/screenshot-status.ts status
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RESULT_AVAILABLE: ${{ job.status == 'success' }}
