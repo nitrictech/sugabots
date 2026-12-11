@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterAll, expect, it, vi } from "vitest";
-import { apiAnswers, mount, onWideScreen, personalAssistant } from "@/api.test-support.tsx";
+import { apiAnswers, bots, mount, onWideScreen } from "@/api.test-support.tsx";
 import { client } from "@/client.test-support.ts";
 import { SIDEBAR_COOKIE } from "@/lib/sidebar-open.tsx";
 
@@ -34,7 +34,7 @@ it("keeps a put-away sidebar out of view from the first appearance of home", asy
 		newChatModule.resolve();
 		await import("@/screens/NewChatPage.tsx");
 	});
-	await screen.findByLabelText(`Message ${personalAssistant.name}`);
+	await screen.findByLabelText(`Message ${bots[0]?.name}`);
 	const room = screen.getByRole("navigation", { name: "Sidebar", hidden: true });
 	expect(linksAllInert(room)).toBe(true);
 	// The page's own bar's, after the phone's header, which the test's document draws though a tablet hides it.

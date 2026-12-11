@@ -90,7 +90,6 @@ export function Sidebar() {
 				bots={botStandings}
 				currentProjectSlug={place.projectSlug}
 				currentBotHandle={place.botHandle}
-				assistantOpen={place.atHome}
 				view={place.view}
 				workspace={workspace}
 				workspaces={workspaces ?? []}
@@ -173,8 +172,6 @@ interface SidebarPlace {
 	botHandle: string | undefined;
 	/** Which of the bot's or project's own pages is open, if one is. */
 	ownerPage: OwnerSidebarPage;
-	/** Whether the workspace's home is open, which is the oldest Personal Assistant's page. */
-	atHome: boolean;
 	/** The chat open, if one is. */
 	chatId: string | undefined;
 	/** Whether the bot's or project's new chat page is open. */
@@ -201,7 +198,6 @@ function useSidebarPlace(): SidebarPlace {
 				matchRoute({ to: `/$workspace/bots/$bot/${page}`, fuzzy: true }) ||
 				matchRoute({ to: `/$workspace/projects/$project/${page}`, fuzzy: true }),
 		),
-		atHome: Boolean(matchRoute({ to: "/$workspace" })),
 		chatId: chat,
 		newChatOpen: Boolean(
 			matchRoute({ to: "/$workspace/bots/$bot/new" }) ||
@@ -217,7 +213,6 @@ export function SidebarView({
 	bots,
 	currentProjectSlug,
 	currentBotHandle,
-	assistantOpen = false,
 	view,
 	workspace,
 	workspaces = [],
@@ -239,8 +234,6 @@ export function SidebarView({
 	currentProjectSlug?: string;
 	/** The bot the page open is about, while it is about one. */
 	currentBotHandle?: string;
-	/** Whether the oldest Personal Assistant's page is open as the workspace's home. */
-	assistantOpen?: boolean;
 	view: SidebarView | undefined;
 	workspace?: Workspace;
 	/** Every workspace the viewer belongs to, which your menu offers to switch to. */
@@ -292,13 +285,11 @@ export function SidebarView({
 				{assistants.length > 0 && (
 					<SidebarGroup>
 						<SidebarMenu>
-							{assistants.map((assistant, place) => (
+							{assistants.map((assistant) => (
 								<SidebarBot
 									key={assistant.bot.id}
 									standing={assistant}
-									selected={
-										(assistantOpen && place === 0) || assistant.bot.handle === currentBotHandle
-									}
+									selected={assistant.bot.handle === currentBotHandle}
 									notificationSettings={notificationSettings}
 								/>
 							))}

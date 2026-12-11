@@ -26,6 +26,7 @@ Start with shadcn/ui (Base UI / Nova, `base-nova`). Never customize without a hu
 | On/off in a row | Put the labeled `Switch` in the row so the setting and its control read together. [preferences.tsx] |
 | Failed run | Show a visible error title and short explanation with a labeled “View run” link to the failed run. Use `AlertAction` and check the rendered padding, text weight, and action alignment against Nova. [Alert → Action][alert-action] |
 | Model and bot pickers | Use `SelectTrigger` for a short list or `ComboboxInput` for a searchable list. [Field → Select][field-select], [Combobox → Basic][combobox-basic] |
+| Choosing what a heading is about | Make the word a Combobox in its Popup form: Base UI's `Combobox.Trigger`, underlined, keeping the heading's type, with the search in the popup. The workspace's home asks "What can (bot) help you with?" this way. [Combobox → Popup][combobox-popup] |
 | Search with a shortcut | Put the icon in the start addon and `Kbd` directly in the end addon. [Input Group → Kbd][input-group-kbd] |
 | Links and buttons | Use `Button` for actions. For navigation styled as a button, apply `buttonVariants` to a link. Base UI `Button` applies the button role even with `nativeButton={false}`. [Button → As Link][button-as-link] |
 
@@ -41,6 +42,7 @@ Start with shadcn/ui (Base UI / Nova, `base-nova`). Never customize without a hu
 [alert-dialog-destructive]: https://ui.shadcn.com/docs/components/base/alert-dialog#destructive
 [alert-action]: https://ui.shadcn.com/docs/components/base/alert#action
 [combobox-basic]: https://ui.shadcn.com/docs/components/base/combobox#basic
+[combobox-popup]: https://ui.shadcn.com/docs/components/base/combobox#popup
 [input-group-kbd]: https://ui.shadcn.com/docs/components/base/input-group#kbd
 [button-as-link]: https://ui.shadcn.com/docs/components/base/button#as-link
 
@@ -53,6 +55,7 @@ Each customization a human approved, and why. Anything not listed here or in a c
 | Dark `--destructive` is `#f7737d`, lighter than shadcn's | [app.css](../app.css) | Red text on its own tint (destructive buttons) passes 4.5:1 at rest (4.74:1). On hover it is 3.89:1; passing there too needs a much pinker red. |
 | `max-h-dialog-body` (50vh) | [app.css](../app.css) | shadcn's scrolling dialog body uses `max-h-[50vh]`; our lint bans bracketed values. |
 | `w-auto` on `DropdownMenuContent` opened from an icon or short trigger | [Dropdown Menu](components/dropdown-menu.md) | Stock width matches the trigger, so items wrap. |
+| A Popup-form trigger that is a word in a heading: Base UI's `Combobox.Trigger`, underlined, with `w-64` on its `ComboboxContent` | [Combobox](components/combobox.md) | The workspace's home asks "What can (bot) help you with?". The trigger keeps the heading's type, so only an underline marks it, and the stock trigger's chevron is left out. The list is otherwise as wide as the name and clips longer ones. |
 | One `SidebarGroupAction` per group; faces use `Avatar` size `sm` (24px) | [Sidebar](components/sidebar.md) | Stock group actions share one spot; stock Avatar has no 22px size. |
 | A collapsible group's chevron sits beside its name, without `ml-auto` | [Sidebar](components/sidebar.md) | At the far right it draws over the group action. |
 | A row's `SidebarMenuAction` uses `showOnHover`; its `SidebarMenuBadge` takes `group-hover/menu-item:hidden group-focus-within/menu-item:hidden` | [Sidebar](components/sidebar.md) | Stock badge and action share the right edge and overlap. |
