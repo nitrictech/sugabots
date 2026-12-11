@@ -8,6 +8,7 @@ import {
 	SidebarMenuButton,
 	SidebarMenuItem,
 	SidebarProvider,
+	SidebarSeparator,
 	SidebarTrigger,
 } from "@/ui/sidebar.tsx";
 
@@ -44,5 +45,36 @@ export const NoKeyboardShortcut = meta.story({
 		await expect(sidebarState()).toBe("expanded");
 		await userEvent.click(canvas.getByRole("button", { name: "Toggle Sidebar" }));
 		await expect(sidebarState()).toBe("collapsed");
+	},
+});
+
+/** A separator between groups is inset as far from the sidebar's right edge as from its left. */
+export const SeparatorInsetOnBothSides = meta.story({
+	render: () => (
+		<SidebarProvider>
+			<Sidebar collapsible="none">
+				<SidebarContent>
+					<SidebarMenu>
+						<SidebarMenuItem>
+							<SidebarMenuButton>Projects</SidebarMenuButton>
+						</SidebarMenuItem>
+					</SidebarMenu>
+					<SidebarSeparator />
+					<SidebarMenu>
+						<SidebarMenuItem>
+							<SidebarMenuButton>Bots</SidebarMenuButton>
+						</SidebarMenuItem>
+					</SidebarMenu>
+				</SidebarContent>
+			</Sidebar>
+		</SidebarProvider>
+	),
+	play: async ({ canvas }) => {
+		const separatorElement = canvas.getByRole("separator");
+		const sidebarElement = separatorElement.closest("[data-slot=sidebar]");
+		if (!sidebarElement) throw new Error("The separator isn't inside a sidebar.");
+		const separator = separatorElement.getBoundingClientRect();
+		const sidebar = sidebarElement.getBoundingClientRect();
+		await expect(sidebar.right - separator.right).toBe(separator.left - sidebar.left);
 	},
 });

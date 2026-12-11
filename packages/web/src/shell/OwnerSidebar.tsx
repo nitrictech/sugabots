@@ -55,7 +55,13 @@ export function OwnerSidebar({
 	const { state } = useSidebar();
 	return (
 		// Put away, only the rail beside it shows, so its links leave the tab order too.
-		<Sidebar collapsible="none" className="hidden flex-1 md:flex" inert={state === "collapsed"}>
+		// It takes the sidebar's width less the rail's; without min-w-0 a long chat title holds it at the
+		// whole width, and the rail pushes its right edge out of sight.
+		<Sidebar
+			collapsible="none"
+			className="hidden min-w-0 flex-1 md:flex"
+			inert={state === "collapsed"}
+		>
 			<SidebarHeader className="gap-3.5 border-b p-4">
 				<div className="text-base font-medium text-foreground">{name}</div>
 				<SidebarInput
