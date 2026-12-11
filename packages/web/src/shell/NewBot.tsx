@@ -40,14 +40,15 @@ import { BackButton, BackChevron } from "@/ui/back-button.tsx";
 import { Button } from "@/ui/button.tsx";
 import { CloseButton } from "@/ui/close-button.tsx";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/ui/dialog.tsx";
+import { Field, FieldDescription } from "@/ui/field.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { Input } from "@/ui/input.tsx";
 import { LetterTile } from "@/ui/letter-tile.tsx";
 import { noMatchesLabel, SearchField, useSearchFilter } from "@/ui/search-field.tsx";
 import { SectionLabel } from "@/ui/section-label.tsx";
-import { SegmentedControl } from "@/ui/segmented-control.tsx";
 import { SettingsRadioMark } from "@/ui/settings-page.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs.tsx";
+import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group.tsx";
 
 /** A bot's avatar: its colour, shape and eyes. */
 export interface Avatar {
@@ -856,19 +857,27 @@ function VisibilityChoice({
 }) {
 	const meaning = useId();
 	return (
-		<div className="flex w-full flex-col gap-1.5">
-			<SegmentedControl
+		<Field>
+			<ToggleGroup
 				aria-label="Who can see it"
 				aria-describedby={meaning}
-				value={value}
-				onValueChange={onChange}
-				className="w-full"
-				options={VISIBILITY_OPTIONS}
-			/>
-			<p id={meaning} className="text-muted-foreground text-xs">
-				{VISIBILITY_MEANINGS[value]}
-			</p>
-		</div>
+				variant="outline"
+				size="sm"
+				value={[value]}
+				onValueChange={([pressed]) => {
+					// Pressing the chosen option again leaves none pressed, so the choice stays.
+					const option = VISIBILITY_OPTIONS.find((one) => one.value === pressed);
+					if (option) onChange(option.value);
+				}}
+			>
+				{VISIBILITY_OPTIONS.map((option) => (
+					<ToggleGroupItem key={option.value} value={option.value}>
+						{option.label}
+					</ToggleGroupItem>
+				))}
+			</ToggleGroup>
+			<FieldDescription id={meaning}>{VISIBILITY_MEANINGS[value]}</FieldDescription>
+		</Field>
 	);
 }
 

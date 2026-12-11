@@ -178,12 +178,15 @@ export const MadePrivate = meta.story({
 	},
 	play: async ({ args, userEvent }) => {
 		const dialog = await screen.findByRole("dialog", { name: "New bot" });
-		const choice = within(dialog).getByRole("radiogroup", { name: "Who can see it" });
-		await expect(within(choice).getByRole("radio", { name: "Public" })).toBeChecked();
+		const choice = within(dialog).getByRole("group", { name: "Who can see it" });
+		await expect(within(choice).getByRole("button", { name: "Public" })).toHaveAttribute(
+			"aria-pressed",
+			"true",
+		);
 		await expect(
 			within(dialog).getByText("Everyone in the workspace can see it and talk to it."),
 		).toBeInTheDocument();
-		await userEvent.click(within(choice).getByRole("radio", { name: "Private" }));
+		await userEvent.click(within(choice).getByRole("button", { name: "Private" }));
 		await expect(
 			within(dialog).getByText("Only you, admins and the members you invite can see it."),
 		).toBeInTheDocument();
