@@ -105,7 +105,7 @@ export function findDocPage(slug: string) {
 }
 
 /** The pages either side of this one in reading order, for the links at its foot. */
-export function neighbours(page: DocPage) {
+export function neighbors(page: DocPage) {
 	const index = docPages.indexOf(page);
 	return { previous: docPages[index - 1], next: docPages[index + 1] };
 }

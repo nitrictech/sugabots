@@ -10,7 +10,7 @@ import { siteLinks } from "@/site-links";
  * The footer's colours: the visitor's colour scheme, as the docs and guides
  * follow it, or inside a `data-landing` page, the landing page's dark UI.
  */
-const colours = {
+const colors = {
 	line: "border-border in-data-landing:border-landing-line",
 	text: "text-foreground in-data-landing:text-landing-text",
 	heading: "text-muted-foreground in-data-landing:text-landing-faint",
@@ -56,11 +56,11 @@ interface SiteFooterProps {
 /** Every page's footer: the logo, the site in columns, and the licence. */
 export function SiteFooter({ homeHref = "/" }: SiteFooterProps) {
 	return (
-		<footer className={cn("border-t", colours.line)}>
+		<footer className={cn("border-t", colors.line)}>
 			<div className={cn(siteColumn, "flex flex-col gap-14 pt-16 pb-10 text-sm")}>
 				<div className="flex flex-col gap-12 md:flex-row md:justify-between">
 					<div className="flex max-w-xs flex-col gap-4">
-						<a href={homeHref} className={cn("flex items-center gap-2.5 self-start", colours.text)}>
+						<a href={homeHref} className={cn("flex items-center gap-2.5 self-start", colors.text)}>
 							<SugabotsMark className="size-7" />
 							<span className="text-base font-bold tracking-normal">Sugabots</span>
 						</a>
@@ -76,13 +76,13 @@ export function SiteFooter({ homeHref = "/" }: SiteFooterProps) {
 					<nav aria-label="Footer" className="grid grid-cols-2 gap-x-16 gap-y-10">
 						{columns.map((column) => (
 							<div key={column.title} className="flex flex-col gap-3.5">
-								<h2 className={cn("text-sm font-medium", colours.heading)}>{column.title}</h2>
+								<h2 className={cn("text-sm font-medium", colors.heading)}>{column.title}</h2>
 								{column.links.map(({ label, href, cta }) => (
 									<a
 										key={label}
 										href={href}
 										onClick={cta ? () => trackCallToActionClick(cta, "footer") : undefined}
-										className={cn("self-start transition-colors", colours.link)}
+										className={cn("self-start transition-colors", colors.link)}
 									>
 										{label}
 									</a>
@@ -94,8 +94,8 @@ export function SiteFooter({ homeHref = "/" }: SiteFooterProps) {
 				<div
 					className={cn(
 						"flex flex-wrap justify-between gap-x-6 gap-y-2 border-t pt-6 text-xs",
-						colours.line,
-						colours.fineprint,
+						colors.line,
+						colors.fineprint,
 					)}
 				>
 					<a href={LICENSE_URL}>MIT licensed</a>
@@ -124,7 +124,7 @@ function IconLink({
 			onClick={() => trackCallToActionClick(cta, "footer")}
 			className={cn(
 				"grid size-9 place-items-center rounded-full border transition-colors",
-				colours.iconLink,
+				colors.iconLink,
 			)}
 		>
 			{children}

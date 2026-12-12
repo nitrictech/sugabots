@@ -8,7 +8,7 @@ import { DocsSidebar } from "@/docs/components/docs-nav";
 import { docsComponents } from "@/docs/components/mdx-components";
 import { OnThisPage } from "@/docs/components/on-this-page";
 import { PageLinks } from "@/docs/components/page-links";
-import { findDocPage, neighbours } from "@/docs/pages";
+import { findDocPage, neighbors } from "@/docs/pages";
 import { siteColumn } from "@/layout";
 
 export const Route = createFileRoute("/docs/$slug")({
@@ -57,7 +57,7 @@ function DocsPage() {
 							</RevealItem>
 						</Reveal>
 						<Content components={docsComponents} />
-						<PageLinks {...neighbours(page)} />
+						<PageLinks {...neighbors(page)} />
 					</article>
 				</main>
 				<aside className="sticky top-(--site-header-height) hidden max-h-below-header w-52 shrink-0 flex-col gap-6 overflow-y-auto py-10 xl:flex">

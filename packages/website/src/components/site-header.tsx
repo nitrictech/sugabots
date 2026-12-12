@@ -12,7 +12,7 @@ import { siteLinks } from "@/site-links";
  * The header's colours: the visitor's colour scheme, as the docs and guides
  * follow it, or inside a `data-landing` page, the landing page's dark UI.
  */
-const colours = {
+const colors = {
 	bar: "border-border bg-background/82 in-data-landing:border-landing-line in-data-landing:bg-landing-page/82",
 	text: "text-foreground in-data-landing:text-landing-text",
 	link: "text-muted-foreground hover:bg-muted hover:text-foreground in-data-landing:text-landing-muted in-data-landing:hover:bg-landing-bubble in-data-landing:hover:text-landing-text",
@@ -54,12 +54,12 @@ export function SiteHeader({
 		trackCallToActionClick(cta, placement);
 	const iconButton = cn(
 		"grid size-9 place-items-center rounded-lg opacity-75 transition hover:opacity-100",
-		colours.text,
-		colours.link,
+		colors.text,
+		colors.link,
 	);
 
 	return (
-		<header className={cn("sticky top-0 z-20 border-b backdrop-blur-md", colours.bar)}>
+		<header className={cn("sticky top-0 z-20 border-b backdrop-blur-md", colors.bar)}>
 			<nav
 				aria-label="Main navigation"
 				className={cn(
@@ -68,7 +68,7 @@ export function SiteHeader({
 				)}
 			>
 				<div className="flex items-center gap-2.5">
-					<a href={homeHref} className={cn("flex items-center gap-2.5", colours.text)}>
+					<a href={homeHref} className={cn("flex items-center gap-2.5", colors.text)}>
 						<SugabotsMark className="size-8" />
 						<span className="text-lg font-bold tracking-normal">Sugabots</span>
 					</a>
@@ -87,7 +87,7 @@ export function SiteHeader({
 						onClick={track("docs")}
 						className={cn(
 							"ml-3 hidden rounded-lg px-3 py-2 text-sm font-medium lg:block",
-							colours.link,
+							colors.link,
 						)}
 					>
 						Docs
@@ -111,11 +111,11 @@ export function SiteHeader({
 					>
 						<DiscordIcon className="size-5" />
 					</a>
-					<span className={cn("mx-2.5 hidden h-5 w-px lg:block", colours.divider)} />
+					<span className={cn("mx-2.5 hidden h-5 w-px lg:block", colors.divider)} />
 					<a
 						href={siteLinks.waitlist}
 						onClick={track("waitlist")}
-						className={cn(colours.waitlist, "hidden lg:inline-flex")}
+						className={cn(colors.waitlist, "hidden lg:inline-flex")}
 					>
 						Join the waitlist
 					</a>
@@ -162,20 +162,20 @@ function SiteMenu({
 				<div
 					className={cn(
 						"absolute inset-x-0 top-full flex flex-col gap-1 border-b px-3 py-4 shadow-2xl",
-						colours.panel,
+						colors.panel,
 					)}
 				>
 					<a
 						href={siteLinks.docs}
 						onClick={close(track("docs"))}
-						className={cn("rounded-lg px-3 py-2.5 font-medium", colours.link)}
+						className={cn("rounded-lg px-3 py-2.5 font-medium", colors.link)}
 					>
 						Docs
 					</a>
 					<a
 						href={siteLinks.waitlist}
 						onClick={close(track("waitlist"))}
-						className={cn(colours.menuWaitlist, "mt-2")}
+						className={cn(colors.menuWaitlist, "mt-2")}
 					>
 						Join the waitlist
 					</a>
