@@ -118,7 +118,9 @@ export const ProjectHosts = meta.story({
 		await userEvent.click(canvas.getByRole("button", { name: "Add" }));
 		await waitFor(() => expect(sent).toContain("add docs.example.com"));
 
-		await userEvent.click(canvas.getByRole("button", { name: "Remove api.stripe.com" }));
+		const remove = canvas.getByRole("button", { name: "Remove api.stripe.com" });
+		await waitFor(() => expect(remove).toBeEnabled());
+		await userEvent.click(remove);
 		await waitFor(() => expect(sent).toContain("remove api.stripe.com"));
 	},
 });
