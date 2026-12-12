@@ -50,7 +50,7 @@ export function LeavingDialog({
 					<DialogTitle>{wording.title}</DialogTitle>
 					<DialogDescription>{wording.description}</DialogDescription>
 				</div>
-				<p className="break-all rounded-md bg-chip p-2.5 font-mono text-xs">{href}</p>
+				<p className="break-all rounded-md bg-secondary p-2.5 font-mono text-xs">{href}</p>
 				<div className="flex justify-end gap-2">
 					<Button variant="secondary" size="sm" onClick={() => onOpenChange(false)}>
 						Cancel

@@ -11,29 +11,30 @@
 	text-decoration: none;
 }
 
-/* An ID or a number inline in a message, on the chip colour, or its bot's tint where one is set, so it stands off the words around it. */
+/* An ID or a number inline in a message, on the chip color, or its bot's tint where one is set, so it stands off the words around it. */
 .message-markdown :not(pre) > code {
 	padding: 1px 5px;
 	border-radius: 4px;
-	background: var(--bot-tint, var(--chip));
+	background: var(--bot-tint, var(--secondary));
 	color: var(--bot-mono, var(--foreground));
 	font: 500 13px var(--font-mono);
 }
 
-/* A block of code in a message. Streamdown wraps the block in a themed card; the fill is set to --rail so the surface sinks below the bubble like Claude.ai's code pane, and --border-strong on the edge carries the separation when the background difference alone is subtle. */
+/* Streamdown's code card keeps its own reading surface even inside an indigo bubble. */
 .message-markdown [data-streamdown="code-block"] {
 	--code-line-height: calc(13px * 1.5);
-	background: var(--rail);
-	border-color: var(--border-strong);
+	background: var(--muted);
+	color: var(--card-foreground);
+	border-color: var(--border);
 }
 
-/* The pre inside the card is left transparent so the card's fill shows end-to-end; the highlighter sets a theme background on it that would otherwise sit as a lighter inset over the --rail surface. */
+/* The highlighter sets a background on the pre. Let the card's fill show through. */
 .message-markdown pre {
 	background-color: transparent;
 }
 
 .message-markdown pre > code {
-	color: var(--foreground);
+	color: var(--card-foreground);
 	font: 13px var(--font-mono);
 	line-height: var(--code-line-height);
 }

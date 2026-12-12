@@ -93,7 +93,7 @@ export function SettingsLayout({
 	const index = page.kind === "sections";
 	if (index && !dialog) return <Navigate from="/$workspace" to="./you" replace />;
 	const frame = (
-		<div className="group/settings flex min-h-0 min-w-0 flex-1 outline-none md:relative md:h-full md:w-full md:overflow-hidden md:rounded-xl md:border md:border-border-strong md:bg-background md:shadow-dialog">
+		<div className="group/settings flex min-h-0 min-w-0 flex-1 outline-none md:relative md:h-full md:w-full md:overflow-hidden md:rounded-xl md:border md:border-border md:bg-background md:shadow-lg">
 			{dialog && <SettingsClose close={close} />}
 			<SettingsNavigation page={page} />
 			{index && <CompactSettingsList />}
@@ -138,7 +138,7 @@ export function SettingsLayout({
 		>
 			<DialogPrimitive.Portal container={dialog.container}>
 				<div className="fixed inset-0 z-50 flex items-center justify-center p-10">
-					<DialogPrimitive.Backdrop className="absolute inset-0 bg-scrim" />
+					<DialogPrimitive.Backdrop className="absolute inset-0 bg-black/10" />
 					<DialogPrimitive.Popup
 						aria-label="Settings"
 						ref={popup}
@@ -328,8 +328,8 @@ const NAVIGATION_ITEM =
 
 function navigationItemState(selected: boolean) {
 	return selected
-		? "bg-row-selected text-foreground"
-		: "text-muted-foreground hover:bg-row-hover hover:text-foreground";
+		? "bg-accent text-foreground"
+		: "text-muted-foreground hover:bg-accent hover:text-foreground";
 }
 
 function NavigationItemContent({ label, count }: { label: string; count?: number }) {
@@ -339,7 +339,7 @@ function NavigationItemContent({ label, count }: { label: string; count?: number
 			{count !== undefined && (
 				<span
 					aria-hidden="true"
-					className={cn(TRAILING_SLOT, "text-subtle-foreground text-xs tabular-nums")}
+					className={cn(TRAILING_SLOT, "text-muted-foreground text-xs tabular-nums")}
 				>
 					{count}
 				</span>
@@ -382,7 +382,7 @@ export function SettingsListGroups() {
 					{...settingsSectionLink("account")}
 					className={cn(
 						SETTINGS_CARD,
-						"focus-ring flex shrink-0 items-center gap-4 px-4 py-4 active:bg-row-selected",
+						"focus-ring flex shrink-0 items-center gap-4 px-4 py-4 active:bg-accent",
 					)}
 				>
 					<MemberAvatar member={signedIn} size={64} />
@@ -390,11 +390,11 @@ export function SettingsListGroups() {
 						<span className="truncate font-semibold text-xl text-foreground tracking-tight">
 							{signedIn.name}
 						</span>
-						<span className="truncate text-sm text-subtle-foreground">
+						<span className="truncate text-sm text-muted-foreground">
 							Account and notifications
 						</span>
 					</span>
-					<ChevronRight aria-hidden size={18} className="shrink-0 text-subtle-foreground" />
+					<ChevronRight aria-hidden size={18} className="shrink-0 text-muted-foreground" />
 				</Link>
 			)}
 			<SettingsGroup label="Workspace" headingLevel={2}>
@@ -462,7 +462,7 @@ function SettingsTrail({ page }: { page: SettingsLocation }) {
 						// biome-ignore lint/suspicious/noArrayIndexKey: see above.
 						<Fragment key={index}>
 							{index > 0 && (
-								<li aria-hidden className="text-disabled-foreground">
+								<li aria-hidden className="text-muted-foreground">
 									/
 								</li>
 							)}

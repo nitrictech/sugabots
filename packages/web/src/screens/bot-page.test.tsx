@@ -400,7 +400,7 @@ describe("an admin", () => {
 		expect(client.api.bots.update).toHaveBeenCalledOnce();
 	});
 
-	it("saves its colour, shape and eyes together from its face, on Save", async () => {
+	it("saves its color, shape and eyes together from its face, on Save", async () => {
 		answers({ color: "rose", eyes: "wink", shape: "star" });
 		mount(page);
 

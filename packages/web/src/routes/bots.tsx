@@ -91,17 +91,17 @@ function BotRoute() {
 					actions={
 						<>
 							{resources.openSettings && (
-								<Link {...botSettingsLink(bot)} className="text-link underline">
+								<Link {...botSettingsLink(bot)} className="text-primary underline">
 									Open its settings
 								</Link>
 							)}
 							{seesConnectors && (
-								<Link {...botConnectorsLink(bot)} className="text-link underline">
+								<Link {...botConnectorsLink(bot)} className="text-primary underline">
 									Open its connectors
 								</Link>
 							)}
 							{seesAutomations && (
-								<Link {...botAutomationsLink(bot)} className="text-link underline">
+								<Link {...botAutomationsLink(bot)} className="text-primary underline">
 									Open its automations
 								</Link>
 							)}

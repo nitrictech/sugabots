@@ -261,7 +261,7 @@ function FileTitle({
 					type="button"
 					aria-label={`${title}, rename file`}
 					onClick={startRename}
-					className="focus-ring min-w-0 max-w-full cursor-text truncate rounded-sm px-1 py-1 text-left hover:bg-hover max-md:min-h-11"
+					className="focus-ring min-w-0 max-w-full cursor-text truncate rounded-sm px-1 py-1 text-left hover:bg-accent max-md:min-h-11"
 				>
 					{title}
 				</button>
@@ -276,7 +276,7 @@ function FileTitle({
 				<Tip label="File actions" closeOnClick>
 					<DropdownMenuTrigger
 						aria-label="File actions"
-						className="focus-ring grid size-7 shrink-0 place-items-center rounded-sm text-muted-foreground hover:bg-hover hover:text-foreground data-popup-open:bg-chip max-md:size-11"
+						className="focus-ring grid size-7 shrink-0 place-items-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground data-popup-open:bg-secondary max-md:size-11"
 					>
 						<ChevronDown aria-hidden size={14} />
 					</DropdownMenuTrigger>
@@ -309,7 +309,7 @@ function FileDirectory({ owner, files, createError, now }: FileDirectoryProps) {
 	return (
 		<>
 			{createError && (
-				<p role="alert" className="mx-4 mt-2 text-destructive-text text-xs">
+				<p role="alert" className="mx-4 mt-2 text-destructive text-xs">
 					{createError}
 				</p>
 			)}
@@ -382,7 +382,7 @@ function WrittenFileRow({
 	return (
 		<FileRow
 			look="list"
-			className="focus-ring transition-colors hover:bg-message-hover"
+			className="focus-ring transition-colors hover:bg-muted/50"
 			render={<OwnerLink owner={owner} to={{ page: "file", fileId: file.id }} />}
 			icon={
 				<IconTile size="md">
@@ -409,7 +409,7 @@ function MessageFileRow({ file, now }: { file: ListedMessageFile; now: Date }) {
 	return (
 		<FileRow
 			look="list"
-			className="focus-ring transition-colors hover:bg-message-hover"
+			className="focus-ring transition-colors hover:bg-muted/50"
 			render={<a href={chatFileUrl(file.chatId, file.id)} target="_blank" rel="noreferrer" />}
 			icon={
 				<IconTile size="md">
@@ -755,7 +755,7 @@ function FileContentSkeleton({ kind }: { kind?: WrittenFile["kind"] }) {
 	return (
 		<div
 			aria-hidden
-			className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden rounded-xl border border-border bg-list p-6"
+			className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden rounded-xl border border-border bg-card p-6"
 		>
 			{kind === "slides" ? (
 				<FileSkeleton className="mx-auto aspect-video w-full max-w-slide" />
@@ -772,7 +772,10 @@ function FileContentSkeleton({ kind }: { kind?: WrittenFile["kind"] }) {
 
 function FileSkeleton({ className }: { className: string }) {
 	return (
-		<span aria-hidden className={cn("rounded-sm bg-chip motion-safe:animate-pulse", className)} />
+		<span
+			aria-hidden
+			className={cn("rounded-sm bg-secondary motion-safe:animate-pulse", className)}
+		/>
 	);
 }
 
@@ -1050,7 +1053,7 @@ function PresentButton({ onClick }: { onClick?: Present }) {
 			type="button"
 			disabled={!onClick}
 			onClick={onClick}
-			className={cn(fileActionClass, "enabled:hover:bg-hover disabled:text-disabled-foreground")}
+			className={cn(fileActionClass, "enabled:hover:bg-accent disabled:text-muted-foreground")}
 		>
 			<Play aria-hidden size={13} className="fill-current" />
 			Present
@@ -1121,7 +1124,7 @@ function VersionHistory({
 								<span className="font-medium leading-5">Version {version.number}</span>
 								<time
 									dateTime={version.createdAt}
-									className="shrink-0 whitespace-nowrap text-xs text-subtle-foreground tabular-nums"
+									className="shrink-0 whitespace-nowrap text-xs text-muted-foreground tabular-nums"
 								>
 									{formatListTime(new Date(version.createdAt), now)}
 								</time>
@@ -1169,7 +1172,7 @@ function byWhen(files: readonly ListedFile[], now: Date): Group[] {
 /** When a file in the list last changed, at the row's end. */
 function ListTime({ at, now }: { at: string; now: Date }) {
 	return (
-		<time dateTime={at} className="shrink-0 text-subtle-foreground text-xs">
+		<time dateTime={at} className="shrink-0 text-muted-foreground text-xs">
 			{formatListTime(new Date(at), now)}
 		</time>
 	);

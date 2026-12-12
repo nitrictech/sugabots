@@ -15,15 +15,15 @@ import { projectPalettes } from "@/lib/project-looks.ts";
 import { SettingsControlRow } from "@/ui/patterns/settings-page.tsx";
 
 /*
- * Choosing how a bot looks: one of the bot colours, one of the head shapes
- * and one of the eye styles; and a project's colour, from its own eight. Each is a
+ * Choosing how a bot looks: one of the bot colors, one of the head shapes
+ * and one of the eye styles; and a project's color, from its own eight. Each is a
  * set of native radio buttons, so arrow keys move the choice. The shapes and
  * eyes are drawn alone on neutral chips, since the face shown above the picker
- * already carries the colour. All of a bot's sets span the full row so their
+ * already carries the color. All of a bot's sets span the full row so their
  * edges line up.
  */
 
-/** AvatarPicker renders a bot's Colour, Shape and Eyes rows, for a `SettingsGroup` under a preview of the face. */
+/** AvatarPicker renders a bot's Color, Shape and Eyes rows, for a `SettingsGroup` under a preview of the face. */
 export function AvatarPicker({
 	color,
 	shape,
@@ -41,8 +41,8 @@ export function AvatarPicker({
 }) {
 	return (
 		<>
-			<SettingsControlRow label="Colour" stackOnPhone>
-				<BotColourPicker value={color} onChange={onColorChange} />
+			<SettingsControlRow label="Color" stackOnPhone>
+				<BotColorPicker value={color} onChange={onColorChange} />
 			</SettingsControlRow>
 			<SettingsControlRow label="Shape" stackOnPhone>
 				<ShapePicker value={shape} onChange={onShapeChange} />
@@ -54,8 +54,8 @@ export function AvatarPicker({
 	);
 }
 
-/** BotColourPicker picks a bot's colour from the bot palette, in rows of eight. */
-export function BotColourPicker({
+/** BotColorPicker picks a bot's color from the bot palette, in rows of eight. */
+export function BotColorPicker({
 	value,
 	onChange,
 }: {
@@ -73,8 +73,8 @@ export function BotColourPicker({
 	);
 }
 
-/** ProjectColourPicker picks a project's colour from the project palette. */
-export function ProjectColourPicker({
+/** ProjectColorPicker picks a project's color from the project palette. */
+export function ProjectColorPicker({
 	value,
 	onChange,
 }: {
@@ -99,7 +99,7 @@ function Swatches<Color extends string>({
 	columns,
 }: {
 	colors: readonly Color[];
-	/** How a colour is drawn as its round swatch. */
+	/** How a color is drawn as its round swatch. */
 	swatch: (color: Color) => string;
 	value: Color;
 	onChange: (color: Color) => void;
@@ -121,7 +121,7 @@ function Swatches<Color extends string>({
 			)}
 			style={columns ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 2rem))` } : undefined}
 		>
-			<legend className="sr-only">Colour</legend>
+			<legend className="sr-only">Color</legend>
 			{colors.map((color) => (
 				<label
 					key={color}
@@ -162,7 +162,7 @@ function ShapePicker({
 			{botShapes.map((shape) => (
 				<label
 					key={shape}
-					className="grid h-9 cursor-pointer place-items-center rounded-lg bg-chip max-sm:aspect-square max-sm:h-auto text-soft-foreground transition-colors has-checked:bg-member-avatar has-checked:text-foreground has-focus-visible:outline-2 has-focus-visible:outline-ring has-focus-visible:outline-offset-4"
+					className="grid h-9 cursor-pointer place-items-center rounded-lg bg-secondary max-sm:aspect-square max-sm:h-auto text-foreground transition-colors has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:outline-2 has-focus-visible:outline-ring has-focus-visible:outline-offset-4"
 				>
 					<input
 						type="radio"
@@ -180,7 +180,7 @@ function ShapePicker({
 	);
 }
 
-/** A head shape alone, without eyes, in the current colour, `size` pixels square. */
+/** A head shape alone, without eyes, in the current color, `size` pixels square. */
 export function ShapeGlyph({ shape, size = 20 }: { shape: BotShape; size?: number }) {
 	return (
 		<svg aria-hidden viewBox="0 0 40 40" width={size} height={size} fill="currentColor">
@@ -203,7 +203,7 @@ function EyesPicker({ value, onChange }: { value: BotEyes; onChange: (eyes: BotE
 			{botEyes.map((eyes) => (
 				<label
 					key={eyes}
-					className="grid h-8 cursor-pointer place-items-center rounded-lg bg-chip max-sm:h-11 text-soft-foreground transition-colors has-checked:bg-member-avatar has-checked:text-foreground has-focus-visible:outline-2 has-focus-visible:outline-ring has-focus-visible:outline-offset-4"
+					className="grid h-8 cursor-pointer place-items-center rounded-lg bg-secondary max-sm:h-11 text-foreground transition-colors has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:outline-2 has-focus-visible:outline-ring has-focus-visible:outline-offset-4"
 				>
 					<input
 						type="radio"
@@ -221,7 +221,7 @@ function EyesPicker({ value, onChange }: { value: BotEyes; onChange: (eyes: BotE
 	);
 }
 
-/** A pair of eyes alone, without a head, in the current colour, `width` pixels across. */
+/** A pair of eyes alone, without a head, in the current color, `width` pixels across. */
 export function EyesGlyph({ eyes, width = 34 }: { eyes: BotEyes; width?: number }) {
 	return (
 		<svg

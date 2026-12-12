@@ -37,7 +37,7 @@ function ActivityLine({
 			data-slot="activity-line"
 			data-status={status}
 			className={cn(
-				"flex w-fit max-w-full min-w-0 items-center gap-2 text-sm text-muted-foreground transition-colors in-[a,button]:cursor-pointer in-[a:hover,button:hover]:text-foreground in-[a:focus-visible,button:focus-visible]:text-foreground data-[status=error]:text-destructive-text data-[status=error]:in-[a:hover,button:hover]:text-destructive-text-hover data-[status=error]:in-[a:focus-visible,button:focus-visible]:text-destructive-text-hover data-[status=running]:*:data-[slot=activity-title]:shimmer",
+				"flex w-fit max-w-full min-w-0 items-center gap-2 text-sm text-muted-foreground transition-colors in-[a,button]:cursor-pointer in-[a:hover,button:hover]:text-foreground in-[a:focus-visible,button:focus-visible]:text-foreground data-[status=error]:text-destructive data-[status=error]:in-[a:hover,button:hover]:text-destructive data-[status=error]:in-[a:focus-visible,button:focus-visible]:text-destructive data-[status=running]:*:data-[slot=activity-title]:shimmer",
 				className,
 			)}
 			{...props}
@@ -61,11 +61,7 @@ function ActivityIcon({ className, ...props }: React.ComponentProps<"span">) {
 
 function ActivityTitle({ className, ...props }: React.ComponentProps<"span">) {
 	return (
-		<span
-			data-slot="activity-title"
-			className={cn("min-w-0 truncate motion-reduce:shimmer-none", className)}
-			{...props}
-		/>
+		<span data-slot="activity-title" className={cn("min-w-0 truncate", className)} {...props} />
 	);
 }
 
@@ -73,7 +69,7 @@ function ActivityDescription({ className, ...props }: React.ComponentProps<"span
 	return (
 		<span
 			data-slot="activity-description"
-			className={cn("shrink-0 text-subtle-foreground tabular-nums", className)}
+			className={cn("shrink-0 text-muted-foreground tabular-nums", className)}
 			{...props}
 		/>
 	);
@@ -108,7 +104,7 @@ function ActivityCollapsibleTrigger({
 		<CollapsibleTrigger
 			data-slot="activity-collapsible-trigger"
 			className={cn(
-				"group/activity-collapsible-trigger flex w-fit max-w-full min-w-0 cursor-pointer items-center gap-1 rounded-md text-left text-muted-foreground focus-ring transition-colors hover:text-foreground has-[[data-status=error]]:text-destructive-text has-[[data-status=error]]:hover:text-destructive-text-hover",
+				"group/activity-collapsible-trigger flex w-fit max-w-full min-w-0 cursor-pointer items-center gap-1 rounded-md text-left text-muted-foreground focus-ring transition-colors hover:text-foreground has-[[data-status=error]]:text-destructive has-[[data-status=error]]:hover:text-destructive",
 				className,
 			)}
 			{...props}

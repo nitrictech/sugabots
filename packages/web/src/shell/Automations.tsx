@@ -272,7 +272,7 @@ export function AutomationRow({
 								row.mentionsYou
 									? "text-foreground"
 									: paused
-										? "text-subtle-foreground"
+										? "text-muted-foreground"
 										: "text-muted-foreground",
 								row.mentionsYou && "font-semibold",
 							)}
@@ -290,23 +290,23 @@ export function AutomationRow({
 						<span
 							id={instructionsId}
 							aria-hidden
-							className="line-clamp-2 text-subtle-foreground text-xs"
+							className="line-clamp-2 text-muted-foreground text-xs"
 						>
 							{instructions}
 						</span>
 					)}
 					<span className="flex min-w-0 items-center gap-3 text-xs">
 						<RunStatus outcome={outcome} />
-						{when && <span className="min-w-0 truncate text-subtle-foreground">{when}</span>}
+						{when && <span className="min-w-0 truncate text-muted-foreground">{when}</span>}
 					</span>
 					{/* Why, in its own words, so what to do about it is on the list. */}
-					{why && <span className="line-clamp-2 text-destructive-text text-xs">{why}</span>}
+					{why && <span className="line-clamp-2 text-destructive text-xs">{why}</span>}
 				</>
 			),
 		},
 	});
 	return (
-		<div className="relative flex w-full gap-2.5 rounded-lg p-2.5 transition-colors hover:bg-row-hover">
+		<div className="relative flex w-full gap-2.5 rounded-lg p-2.5 transition-colors hover:bg-accent">
 			<BotAvatar
 				color={row.bot.color}
 				eyes={row.bot.eyes}
@@ -318,7 +318,7 @@ export function AutomationRow({
 				{opener}
 				{/* Outside the link, so it isn't read as part of the automation. */}
 				{duplicateFailure !== undefined && (
-					<p role="alert" className="m-0 text-destructive-text text-xs">
+					<p role="alert" className="m-0 text-destructive text-xs">
 						{failureMessage(duplicateFailure)}
 					</p>
 				)}

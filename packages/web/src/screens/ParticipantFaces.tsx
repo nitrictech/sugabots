@@ -66,7 +66,7 @@ export function ParticipantFaces({
 			)}
 			{hidden > 0 && (
 				<span
-					className="relative grid shrink-0 place-items-center rounded-full bg-chip font-semibold text-muted-foreground"
+					className="relative grid shrink-0 place-items-center rounded-full bg-secondary font-semibold text-muted-foreground"
 					style={{
 						...place(faces.length),
 						width: size,

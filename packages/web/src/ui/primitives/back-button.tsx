@@ -10,11 +10,11 @@ import { ChevronLeft } from "lucide-react";
 
 /** The round Back's look, for the link or button that is one. */
 export const BACK_BUTTON =
-	"focus-ring glass flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-full text-foreground transition-colors active:bg-hover-strong";
+	"focus-ring glass flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-full text-foreground transition-colors active:bg-foreground/10";
 
 /** Merged over a text Back link, so a phone draws it as the round Back. */
 export const BACK_ON_PHONE =
-	"max-md:glass max-md:size-11 max-md:justify-center max-md:rounded-full max-md:text-foreground max-md:active:bg-hover-strong";
+	"max-md:glass max-md:size-11 max-md:justify-center max-md:rounded-full max-md:text-foreground max-md:active:bg-foreground/10";
 
 /** On a Back link's label, so a phone shows only the chevron and a screen reader still hears where it goes. */
 export const BACK_LABEL_ON_PHONE = "max-md:sr-only";

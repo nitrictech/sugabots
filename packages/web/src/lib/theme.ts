@@ -1,26 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { readStored, writeStored } from "@/lib/browser-storage.ts";
 
-/**
- * Dark, light, or whatever the machine is set to.
- *
- * `dark` is the default and needs no attribute: the stylesheet declares both
- * arms of every colour with `light-dark()` and sets the root to dark. Picking
- * light or system stamps `data-theme` on the root element, which is the only
- * thing that overrides it — see the top of `ui/tokens/theme.css`, and the
- * pre-paint script in `index.html` that applies a remembered choice before
- * React turns.
- */
-
 export type Theme = "light" | "dark" | "system";
 
 const KEY = "sugabots-theme";
+const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
 
 export function useTheme(): [Theme, (next: Theme) => void] {
 	const [theme, setThemeState] = useState<Theme>(read);
 
-	// The script in index.html has usually done this already. Doing it again on
-	// mount is what keeps the two honest if the stored value changes underneath.
 	useEffect(() => {
 		applyTheme(theme);
 	}, [theme]);
@@ -38,11 +26,14 @@ function read(): Theme {
 	return stored === "light" || stored === "system" ? stored : "dark";
 }
 
-/** Draws the page in `theme`, by the root element's `data-theme`. */
-export function applyTheme(theme: Theme): void {
-	if (theme === "dark") {
-		delete document.documentElement.dataset.theme;
-	} else {
-		document.documentElement.dataset.theme = theme;
+/** Keep following the system even when the settings page closes. */
+export function applyTheme(theme: Theme = read()): void {
+	function update() {
+		document.documentElement.classList.toggle(
+			"dark",
+			theme === "dark" || (theme === "system" && systemTheme.matches),
+		);
 	}
+	systemTheme.onchange = theme === "system" ? update : null;
+	update();
 }

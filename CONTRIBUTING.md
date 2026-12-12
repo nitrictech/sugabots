@@ -297,11 +297,12 @@ when upstream changes. Run `bun run check:shadcn --refresh` with network
 access after intentionally adding, removing or upgrading a component.
 Review the snapshot diff and run the offline check again.
 
-Storybook is the catalog of the app's UI, in five sections: Tokens (none
-yet); Primitives, the design system's components, with shadcn's examples of
-them; Patterns, compositions of primitives; Product, the app's own
-components; and Views, its screens. Components still to be replaced are under
-"To replace" in Primitives and Patterns.
+Storybook groups the app's UI into five sections. [Tokens](http://localhost:6006/?path=/story/tokens-reference--colors)
+shows the installed colors, typography, spacing, and radius. Use the theme switcher
+to check light and dark. Primitives includes shadcn's examples alongside our
+components. Patterns shows compositions of primitives. Product and Views
+cover the app's own components and screens. Components still to be replaced
+are under "To replace" in Primitives and Patterns.
 Stories live beside the production components in `packages/web/src`.
 Keep story-only support beside the stories in `*.test-support.ts` or `*.test-support.tsx` files.
 
@@ -450,7 +451,7 @@ upgrading it shows every screenshot it changes for review.
 ### Write stories
 
 1. Look for an existing control or composition before adding one. Reuse the
-   semantic tokens in `packages/web/src/ui/tokens/theme.css`, the controls
+   design tokens in `packages/web/src/ui/tokens/`, the controls
    in `packages/web/src/ui/primitives/` and the compositions in
    `packages/web/src/ui/patterns/`.
 2. Import `preview` from `#storybook/preview` and use `preview.meta` /

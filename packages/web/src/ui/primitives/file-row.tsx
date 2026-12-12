@@ -11,7 +11,7 @@ const LOOKS = {
 	},
 	/** On its own among a message's words, framed as a file a bot writes is. */
 	card: {
-		row: "gap-2.5 rounded-bubble border border-border bg-card py-2 pr-3 pl-2.5",
+		row: "gap-2.5 rounded-2xl border border-border bg-card py-2 pr-3 pl-2.5",
 		text: "gap-px",
 		title: "text-sm",
 	},
@@ -52,7 +52,7 @@ export function FileRow({
 						<span className={cn("truncate font-medium text-foreground", styles.title)}>
 							{title}
 						</span>
-						<span className="truncate text-subtle-foreground text-xs">{subtitle}</span>
+						<span className="truncate text-muted-foreground text-xs">{subtitle}</span>
 					</span>
 					{trailing}
 				</>

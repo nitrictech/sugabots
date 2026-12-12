@@ -269,7 +269,7 @@ export function MentionEditor({
 				// On a phone, as big as the field under it, which types at 16px there; see `phone-fields.css`.
 				<span
 					aria-hidden
-					className="pointer-events-none absolute inset-x-0 top-0 truncate py-0.5 text-sm text-subtle-foreground max-md:text-base leading-6"
+					className="pointer-events-none absolute inset-x-0 top-0 truncate py-0.5 text-sm text-muted-foreground max-md:text-base leading-6"
 				>
 					{placeholder}
 				</span>

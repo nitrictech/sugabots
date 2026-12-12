@@ -10,13 +10,13 @@ export const sidebarRow = cva(
 	{
 		variants: {
 			selected: {
-				true: "bg-row-selected text-foreground",
-				false: "text-muted-foreground hover:bg-row-hover hover:text-foreground",
+				true: "bg-accent text-foreground",
+				false: "text-muted-foreground hover:bg-accent hover:text-foreground",
 			},
 			/** A phone's Home rows are `sm`; a bot's or project's chat list's are `md`. */
 			radius: { sm: "rounded-sm", md: "rounded-md" },
 			phone: {
-				true: "max-md:h-11 max-md:gap-3 max-md:rounded-lg max-md:text-base max-md:active:bg-row-selected",
+				true: "max-md:h-11 max-md:gap-3 max-md:rounded-lg max-md:text-base max-md:active:bg-accent",
 				false: "",
 			},
 		},

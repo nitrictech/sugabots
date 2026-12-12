@@ -48,7 +48,7 @@ export function FirstSlide({ content, at }: { content: string; at: PageAt }) {
 		<SlideDrawing
 			slide={first}
 			serializer={serializer}
-			className="w-full overflow-hidden rounded-md ring-1 ring-border-strong"
+			className="w-full overflow-hidden rounded-md ring-1 ring-border"
 		/>
 	);
 }
@@ -78,7 +78,7 @@ export function DeckSlides({ content, at }: { content: string; at: PageAt }) {
 			aria-label="Slides"
 			// biome-ignore lint/a11y/noNoninteractiveTabindex: slides taller than the stage scroll, and a slide may hold nothing focusable, so the keyboard has to reach the scroller itself.
 			tabIndex={0}
-			className="focus-ring min-h-0 flex-1 overflow-y-auto rounded-xl border border-border bg-list"
+			className="focus-ring min-h-0 flex-1 overflow-y-auto rounded-xl border border-border bg-card"
 		>
 			{/* biome-ignore lint/a11y/useKeyWithClickEvents: a link's own Enter key clicks it, which this answers. */}
 			<article
@@ -93,7 +93,7 @@ export function DeckSlides({ content, at }: { content: string; at: PageAt }) {
 							// biome-ignore lint/suspicious/noArrayIndexKey: see above.
 							key={index}
 							aria-label={`Slide ${index + 1}`}
-							className="overflow-hidden rounded-lg ring-1 ring-border-strong"
+							className="overflow-hidden rounded-lg ring-1 ring-border"
 						>
 							<SlideDrawing slide={slide} serializer={serializer} />
 						</li>

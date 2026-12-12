@@ -42,7 +42,7 @@ export function OwnerCrumb({ owner }: { owner: ResourceOwner }) {
 /** Between a breadcrumb's steps. */
 export function CrumbSeparator() {
 	return (
-		<span aria-hidden className="shrink-0 text-subtle-foreground text-sm">
+		<span aria-hidden className="shrink-0 text-muted-foreground text-sm">
 			/
 		</span>
 	);

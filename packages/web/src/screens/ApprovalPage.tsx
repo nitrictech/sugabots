@@ -103,7 +103,7 @@ function ApprovalDetail({ found }: { found: ListedRequest }) {
 							</h1>
 						</div>
 					</div>
-					<p className="m-0 text-subtle-foreground text-xs max-md:hidden">Asked {askedIn}</p>
+					<p className="m-0 text-muted-foreground text-xs max-md:hidden">Asked {askedIn}</p>
 				</header>
 				<ApprovalDestination
 					botName={bot.name}
@@ -128,7 +128,7 @@ function ApprovalDetail({ found }: { found: ListedRequest }) {
 					<RequestChatLink
 						request={request}
 						project={project}
-						className="focus-ring rounded-sm font-medium text-xs text-link max-md:self-center max-md:py-2 max-md:text-sm"
+						className="focus-ring rounded-sm font-medium text-xs text-primary max-md:self-center max-md:py-2 max-md:text-sm"
 					/>
 				</div>
 			</article>

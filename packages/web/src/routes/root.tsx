@@ -16,7 +16,7 @@ export interface RouterContext {
 
 export const rootRoute = createRootRouteWithContext<RouterContext>()({
 	notFoundComponent: () => (
-		<div className="grid h-full place-items-center bg-list">
+		<div className="grid h-full place-items-center bg-muted">
 			<EmptyState title="Page not found">
 				The link may be old, or the workspace may have moved on.
 			</EmptyState>

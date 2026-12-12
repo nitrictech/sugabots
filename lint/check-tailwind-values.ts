@@ -4,7 +4,7 @@ import { join, relative, resolve } from "node:path";
 import { parseSync, Visitor } from "oxc-parser";
 
 const SOURCE_DIRECTORIES = ["packages/web/src", "packages/website/src"];
-const PALETTE_COLOUR =
+const PALETTE_COLOR =
 	/^(?:accent|bg|border(?:-[trblxyse])?|caret|decoration|divide|drop-shadow|fill|from|inset-ring|inset-shadow|outline|placeholder|ring(?:-offset)?|shadow|stroke|text|to|via)-(?:black|white|(?:slate|gray|zinc|neutral|stone|mauve|olive|mist|taupe|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-(?:50|[1-9]00|950))$/;
 const BRACKETED_PROPERTY = /^\[(?:--)?[a-z][\w-]*:/i;
 const BRACKETED_VALUE = /^-?[a-z][\w-]*[-/]\[/i;
@@ -68,8 +68,45 @@ const SHADCN_EXAMPLES = "packages/web/src/ui/primitives/examples/";
 const PLUGIN_ANIMATION =
 	/^(?:animate-(?:in|out)|(?:fade|zoom|spin)-(?:in|out)(?:-.+)?|slide-(?:in-from|out-to)-.+)$/;
 
-// The media surrounds and swatches use fixed colours even when the app theme changes.
-const ALLOWED_COLOURS: Readonly<Record<string, ReadonlySet<string>>> = {
+// Product colors are limited to the exact classes and screens that use them.
+const suggestionText = ["text-blue-700", "dark:text-blue-400"];
+const ALLOWED_COLORS: Readonly<Record<string, ReadonlySet<string>>> = {
+	"packages/web/src/screens/ChatMessages.tsx": new Set([
+		"bg-indigo-600",
+		"text-white",
+		...[
+			"pink",
+			"blue",
+			"emerald",
+			"amber",
+			"violet",
+			"red",
+			"cyan",
+			"lime",
+			"orange",
+			"fuchsia",
+		].flatMap((color) => [`text-${color}-700`, `dark:text-${color}-400`]),
+	]),
+	"packages/web/src/screens/FileChatSuggestions.tsx": new Set(suggestionText),
+	"packages/web/src/screens/floating-menu.stories.tsx": new Set(suggestionText),
+	"packages/web/src/screens/LiveDocumentBlocks.tsx": new Set(suggestionText),
+	"packages/web/src/screens/live-editor.tsx": new Set(suggestionText),
+	"packages/web/src/screens/live-editor-overlays.tsx": new Set([
+		...suggestionText,
+		"bg-blue-700/15",
+		"dark:bg-blue-400/15",
+		"bg-blue-700",
+		"dark:bg-blue-400",
+	]),
+	"packages/web/src/screens/SlideStrip.tsx": new Set([
+		...suggestionText,
+		"outline-blue-700",
+		"dark:outline-blue-400",
+		"ring-blue-700/40",
+		"dark:ring-blue-400/40",
+	]),
+	"packages/web/src/screens/SettingsLayout.tsx": new Set(["bg-black/10"]),
+	"packages/web/src/screens/SidePanel.tsx": new Set(["bg-black/10"]),
 	"packages/web/src/screens/MessageFiles.tsx": new Set(["max-md:bg-black"]),
 	"packages/web/src/screens/DeckPresent.tsx": new Set(["bg-black"]),
 	"packages/web/src/shell/SidebarProject.tsx": new Set(["text-black/80"]),
@@ -80,9 +117,9 @@ const ALLOWED_COLOURS: Readonly<Record<string, ReadonlySet<string>>> = {
 		"bg-green-400",
 	]),
 	"packages/website/src/components/accent.ts": new Set(
-		["emerald", "sky", "orange", "pink", "purple"].flatMap((colour) => [
-			`text-${colour}-600`,
-			`dark:text-${colour}-400`,
+		["emerald", "sky", "orange", "pink", "purple"].flatMap((color) => [
+			`text-${color}-600`,
+			`dark:text-${color}-400`,
 		]),
 	),
 };
@@ -124,20 +161,20 @@ export function parseUtility(token: string): string | undefined {
  */
 export function tailwindValueViolations(file: string, source: string) {
 	const found: { token: string; line: number }[] = [];
-	const allowedColours = Object.hasOwn(ALLOWED_COLOURS, file) ? ALLOWED_COLOURS[file] : undefined;
+	const allowedColors = Object.hasOwn(ALLOWED_COLORS, file) ? ALLOWED_COLORS[file] : undefined;
 	const lineAt = (offset: number) => source.slice(0, offset).split("\n").length;
 	const check = (literal: string, offset: number) => {
 		for (const token of literal.split(/\s+/)) {
 			const utility = parseUtility(token);
 			if (!utility) continue;
-			const colour = utility.split("/", 1)[0] ?? "";
+			const color = utility.split("/", 1)[0] ?? "";
 			const spacingStep = SPACING_UTILITY.exec(utility)?.[1];
 			if (
 				(spacingStep !== undefined && !SPACING_STEPS.has(spacingStep)) ||
 				(file.startsWith(WEB_SOURCE) && PLUGIN_ANIMATION.test(utility)) ||
 				BRACKETED_PROPERTY.test(utility) ||
 				BRACKETED_VALUE.test(utility) ||
-				(PALETTE_COLOUR.test(colour) && !allowedColours?.has(token))
+				(PALETTE_COLOR.test(color) && !allowedColors?.has(token))
 			) {
 				found.push({ token, line: lineAt(offset) });
 			}

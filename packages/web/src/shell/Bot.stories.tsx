@@ -26,13 +26,13 @@ export const Palette = meta.story({
 		>
 			<span />
 			{botEyes.map((eyes) => (
-				<span key={eyes} className="text-center text-subtle-foreground text-xs">
+				<span key={eyes} className="text-center text-muted-foreground text-xs">
 					{eyes}
 				</span>
 			))}
 			{botColors.map((color) => (
 				<div key={color} className="contents">
-					<span className="pr-2 text-subtle-foreground text-xs">{color}</span>
+					<span className="pr-2 text-muted-foreground text-xs">{color}</span>
 					{botEyes.map((eyes) => (
 						<BotAvatar key={eyes} color={color} eyes={eyes} shape="circle" size={44} />
 					))}
@@ -53,10 +53,7 @@ export const Bubbles = meta.story({
 			{botColors.map((color) => (
 				<div key={color} style={botColorVariables(color)} className="flex items-end gap-2 text-sm">
 					<BotAvatar color={color} eyes="pill" shape="circle" size={34} />
-					<p
-						className="m-0 rounded-bubble bg-bot-tint text-bot-text"
-						style={{ padding: "9px 15px" }}
-					>
+					<p className="m-0 rounded-2xl bg-bot-tint text-bot-text" style={{ padding: "9px 15px" }}>
 						Filed it as <span className="font-mono text-bot-mono text-xs">PLAT-482</span> for{" "}
 						{color}.
 					</p>
@@ -89,7 +86,7 @@ export const Shapes = meta.story({
 						shape={shape}
 						size={56}
 					/>
-					<figcaption className="text-subtle-foreground text-xs">{shape}</figcaption>
+					<figcaption className="text-muted-foreground text-xs">{shape}</figcaption>
 				</figure>
 			))}
 		</div>
@@ -102,7 +99,7 @@ export const Shapes = meta.story({
 /** Stacked overlaps ringed faces, as a row of participants does: each ring follows its head's shape. */
 export const Stacked = meta.story({
 	render: () => (
-		<div className="flex rounded-panel bg-panel p-4">
+		<div className="flex rounded-2xl bg-popover p-4">
 			{(["star", "hexagon", "bear", "ghost"] as const).map((shape, index) => (
 				<BotAvatar
 					key={shape}
@@ -110,7 +107,7 @@ export const Stacked = meta.story({
 					eyes="dot"
 					shape={shape}
 					size={44}
-					ringed={{ color: "var(--panel)", width: 3 }}
+					ringed={{ color: "var(--popover)", width: 3 }}
 					className="-mr-3"
 				/>
 			))}
@@ -195,7 +192,7 @@ export const Moods = meta.story({
 						size={96}
 						lively={{ mood }}
 					/>
-					<figcaption className="text-subtle-foreground text-xs">{moodLabel(mood)}</figcaption>
+					<figcaption className="text-muted-foreground text-xs">{moodLabel(mood)}</figcaption>
 				</figure>
 			))}
 		</div>

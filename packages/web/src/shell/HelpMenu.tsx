@@ -90,7 +90,7 @@ function ExternalItem({
 			<Icon aria-hidden className="text-muted-foreground" />
 			<span className="flex-1">{children}</span>
 			<span className="sr-only">(opens in a new tab)</span>
-			<ArrowUpRight aria-hidden className="size-3.5 text-subtle-foreground" />
+			<ArrowUpRight aria-hidden className="size-3.5 text-muted-foreground" />
 		</DropdownMenuItem>
 	);
 }

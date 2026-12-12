@@ -49,7 +49,7 @@ export function LayoutPicker({
 					{heading}
 				</SectionLabel>
 				{unavailable ? (
-					<p className="m-0 px-1.5 pb-1.5 text-soft-foreground text-xs">{unavailable}</p>
+					<p className="m-0 px-1.5 pb-1.5 text-foreground text-xs">{unavailable}</p>
 				) : (
 					<div className="grid grid-cols-3 gap-1">
 						{SLIDE_LAYOUTS.map((layout) => (
@@ -62,8 +62,8 @@ export function LayoutPicker({
 									onPick(layout);
 								}}
 								className={cn(
-									"focus-ring flex flex-col gap-1.5 rounded-lg p-1.5 text-left text-soft-foreground text-xs transition-colors hover:bg-hover",
-									layout === current && "bg-hover",
+									"focus-ring flex flex-col gap-1.5 rounded-lg p-1.5 text-left text-foreground text-xs transition-colors hover:bg-accent",
+									layout === current && "bg-accent",
 								)}
 							>
 								<LayoutSketch layout={layout} current={layout === current} />
@@ -81,12 +81,12 @@ export function LayoutPicker({
 								setOpen(false);
 								onReset();
 							}}
-							className="focus-ring flex items-center gap-2.5 rounded-lg px-1.5 py-1.5 text-left text-xs transition-colors hover:bg-hover"
+							className="focus-ring flex items-center gap-2.5 rounded-lg px-1.5 py-1.5 text-left text-xs transition-colors hover:bg-accent"
 						>
-							<RotateCcw aria-hidden size={16} className="shrink-0 text-soft-foreground" />
+							<RotateCcw aria-hidden size={16} className="shrink-0 text-foreground" />
 							<span className="flex flex-col gap-0.5">
 								<span className="text-foreground">Reset layout</span>
-								<span className="text-subtle-foreground">
+								<span className="text-muted-foreground">
 									Put this layout's boxes back where it places them.
 								</span>
 							</span>
@@ -107,7 +107,7 @@ function LayoutSketch({ layout, current }: { layout: SlideLayout; current: boole
 			style={arrangement}
 			className={cn(
 				"box-border flex aspect-video w-full flex-col rounded-md border bg-slide-background",
-				current ? "border-slide-accent" : "border-border-strong",
+				current ? "border-slide-accent" : "border-border",
 			)}
 		>
 			{parts}
@@ -119,9 +119,9 @@ function LayoutSketch({ layout, current }: { layout: SlideLayout; current: boole
 type Tone = "title" | "text" | "bullet" | "accent";
 
 const TONES: Record<Tone, string> = {
-	title: "bg-soft-foreground",
-	text: "bg-disabled-foreground",
-	bullet: "bg-subtle-foreground",
+	title: "bg-foreground",
+	text: "bg-muted-foreground",
+	bullet: "bg-muted-foreground",
 	accent: "bg-slide-accent",
 };
 
@@ -152,7 +152,7 @@ const SKETCH_BLOCK_RADIUS_PX = 3;
 /** A bulleted line of a sketch. */
 const Bullet = ({ width }: { width: string }) => (
 	<span className="flex items-center gap-1">
-		<span className="block size-1 shrink-0 rounded-full bg-subtle-foreground" />
+		<span className="block size-1 shrink-0 rounded-full bg-muted-foreground" />
 		<Bar width={width} height={4} tone="text" />
 	</span>
 );
@@ -255,13 +255,13 @@ const SKETCHES: Record<SlideLayout, { arrangement: CSSProperties; parts: ReactNo
 			<>
 				<Bar width="45%" height={6} tone="title" />
 				<span
-					className="grid flex-1 grid-cols-3 grid-rows-3 gap-px overflow-hidden border border-border-dashed bg-border-dashed"
+					className="grid flex-1 grid-cols-3 grid-rows-3 gap-px overflow-hidden border border-border bg-border"
 					style={{ borderRadius: SKETCH_BLOCK_RADIUS_PX }}
 				>
 					{TABLE_CELLS.map((cell) => (
 						<span
 							key={cell}
-							className={cell < TABLE_COLUMNS ? "bg-hover-strong" : "bg-slide-background"}
+							className={cell < TABLE_COLUMNS ? "bg-foreground/10" : "bg-slide-background"}
 						/>
 					))}
 				</span>

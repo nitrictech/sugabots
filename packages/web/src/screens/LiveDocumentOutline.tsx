@@ -44,7 +44,7 @@ export function Outline({ editor }: { editor: Editor }) {
 						type="button"
 						onClick={() => show(pos)}
 						className={cn(
-							"focus-ring truncate rounded-md py-1 pr-2 text-left text-muted-foreground text-xs transition-colors hover:bg-hover hover:text-foreground",
+							"focus-ring truncate rounded-md py-1 pr-2 text-left text-muted-foreground text-xs transition-colors hover:bg-accent hover:text-foreground",
 							level === 3 ? "pl-5" : "pl-2",
 						)}
 					>

@@ -45,7 +45,7 @@ export function MessageReactions({
 				const label = `${reaction.emoji} ${count}: ${who}`;
 				const pill = cn(
 					"flex h-6 items-center gap-1 rounded-full px-2 transition-colors",
-					mine ? "bg-reaction-mine text-reaction-mine-foreground" : "bg-chip text-soft-foreground",
+					mine ? "bg-primary text-primary-foreground" : "bg-secondary text-foreground",
 				);
 				const face = (
 					<>
@@ -66,7 +66,11 @@ export function MessageReactions({
 									aria-pressed={mine}
 									aria-label={label}
 									onClick={() => reacting.onToggle(message, reaction.emoji)}
-									className={cn("focus-ring cursor-pointer", pill, !mine && "hover:bg-hover")}
+									className={cn(
+										"focus-ring cursor-pointer",
+										pill,
+										!mine && "hover:bg-foreground/10",
+									)}
 								>
 									{face}
 								</button>
@@ -119,7 +123,7 @@ export function AddReactionButton({
 			}
 			header={
 				full && (
-					<p className="m-0 max-w-80 border-border-strong border-b px-3 py-2 text-muted-foreground text-xs">
+					<p className="m-0 max-w-80 border-border border-b px-3 py-2 text-muted-foreground text-xs">
 						This message has {MAX_REACTION_EMOJI_PER_MESSAGE} different reactions, the most it can
 						have. You can still add one of those.
 					</p>

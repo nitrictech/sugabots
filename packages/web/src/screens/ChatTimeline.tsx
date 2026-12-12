@@ -185,7 +185,7 @@ function PausedLine({ at }: { at: string }) {
 		<p className="m-0 flex items-center gap-2 px-5 py-2 font-medium text-xs text-muted-foreground">
 			<Pause aria-hidden size={14} strokeWidth={2} className="shrink-0" />
 			Paused after two failed runs in a row.
-			<span className="font-normal text-xs text-subtle-foreground">
+			<span className="font-normal text-xs text-muted-foreground">
 				{formatListTime(new Date(at), new Date())}
 			</span>
 		</p>

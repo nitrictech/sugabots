@@ -1,3 +1,25 @@
+@theme {
+	--container-slide: 960px;
+}
+
+@theme inline {
+	--color-slide-background: var(--slide-background);
+	--color-slide-accent: var(--slide-accent);
+	--color-slide-rule: var(--slide-rule);
+}
+
+/* The layout picker uses the app scheme. Resolve again on each slide because the production
+ * CSS transform evaluates light-dark() where a variable is declared. */
+:root,
+[data-slide-body] {
+	--slide-background: light-dark(var(--color-white), var(--color-neutral-900));
+	--slide-foreground: light-dark(var(--color-neutral-900), var(--color-neutral-50));
+	--slide-sub: light-dark(var(--color-neutral-600), var(--color-neutral-400));
+	--slide-accent: light-dark(var(--color-blue-700), var(--color-blue-400));
+	--slide-rule: light-dark(var(--color-neutral-200), var(--color-neutral-700));
+	--slide-tint: light-dark(var(--color-neutral-100), var(--color-neutral-800));
+}
+
 /*
  * A deck's slide, drawn the same wherever it shows: on the stage while the
  * deck is edited (`screens/LiveDeck.tsx`), and read only in the strip of
@@ -7,7 +29,7 @@
  * and scaled as one piece to the width of what holds it. Each box is drawn at
  * its frame, with its fill, border, padding and turn as the schema writes
  * them inline (see `SlideBox` in `live-slides.ts`), each over those before it.
- * The slide is painted its own colour, when it has one (`--slide-paint`), and
+ * The slide is painted its own color, when it has one (`--slide-paint`), and
  * the theme's otherwise.
  *
  * Text is sized in a unit of 16 of the slide's pixels, a 60th of its width.
@@ -56,10 +78,10 @@
 }
 
 /*
- * A slide of a colour of its own (`--slide-paint`) takes every colour it
+ * A slide of a color of its own (`--slide-paint`) takes every color it
  * doesn't state, as its text's, its lists' markers' and its tables' rules,
- * from the light scheme on a light colour and from the dark one on a dark
- * colour, whatever the app's theme, as whatever draws it says
+ * from the light scheme on a light color and from the dark one on a dark
+ * color, whatever the app's theme, as whatever draws it says
  * (`slidePaintOf` in `screens/slide-drawing.tsx`).
  */
 [data-slide-scheme="light"] > [data-slide-body] {
@@ -340,7 +362,7 @@
 /*
  * A box on the stage that a suggestion would move, resize or restyle, or
  * whose text it would set or format anew, drawn as the suggestion has it,
- * ringed by a dashed line in the suggestion's colour, as thin at any scale,
+ * ringed by a dashed line in the suggestion's color, as thin at any scale,
  * until somebody accepts or undoes it.
  */
 .live-deck
@@ -360,7 +382,7 @@
 }
 
 :is(.live-deck, .slide-drawing) [data-slide-body] del[data-id] > [data-slide-box] {
-	color: var(--subtle-foreground);
+	color: var(--slide-sub);
 	text-decoration: line-through;
 }
 
@@ -474,7 +496,7 @@
 /*
  * The slide's body takes the room it is drawn in, scaled, so its notes follow
  * it, and keeps its corners as round at any scale. The slide's own element
- * holds the notes too, so whoever draws the stage paints the slide's colour
+ * holds the notes too, so whoever draws the stage paints the slide's color
  * behind its body alone (see `deck-stage.ts`).
  */
 .live-deck [data-slide-body] {
@@ -485,7 +507,7 @@
 	margin-right: calc(var(--slide-width) * (var(--slide-scale) - 1));
 	margin-bottom: calc(var(--slide-height) * (var(--slide-scale) - 1));
 	border-radius: calc(var(--stage-radius) / var(--slide-scale));
-	box-shadow: var(--slide-shadow);
+	box-shadow: var(--shadow-lg);
 }
 
 /*
@@ -532,7 +554,7 @@
 
 .live-deck [data-speaker-notes] {
 	padding: 0 4px;
-	color: var(--soft-foreground);
+	color: var(--foreground);
 	font-size: 14px;
 	line-height: 1.5;
 }
@@ -541,7 +563,7 @@
 	content: "Speaker notes";
 	display: block;
 	margin-bottom: 2px;
-	color: var(--subtle-foreground);
+	color: var(--slide-sub);
 	font-size: 12px;
 }
 
@@ -561,8 +583,8 @@
 }
 
 /*
- * A slide somebody proposes adding, or giving a new layout or colour, ringed
- * in the suggestion's colour, or removing, faded.
+ * A slide somebody proposes adding, or giving a new layout or color, ringed
+ * in the suggestion's color, or removing, faded.
  */
 .live-deck ins[data-id]:has(> section[data-slide]) {
 	background: none;
@@ -591,10 +613,10 @@
 	align-items: center;
 	justify-content: center;
 	gap: 0.75em;
-	border: 1px dashed var(--border-dashed);
+	border: 1px dashed var(--slide-rule);
 	border-radius: 0.75em;
 	background: var(--slide-tint);
-	color: var(--slide-faint);
+	color: var(--slide-sub);
 	font: inherit;
 	font-size: calc(0.875 * var(--slide-text));
 	cursor: pointer;
@@ -641,7 +663,7 @@
 	content: "";
 	position: absolute;
 	inset: 0;
-	outline: 1px solid var(--border-dashed);
+	outline: 1px solid var(--slide-rule);
 }
 
 .box-outlines .box-outline[data-editing]::before {
@@ -711,7 +733,7 @@
 }
 
 .box-outlines .box-handle:focus-visible > span {
-	box-shadow: var(--ring-shadow);
+	@apply ring-3 ring-ring/50;
 }
 
 /* A box that a suggestion keeps where it is, whose band says why it doesn't move. */

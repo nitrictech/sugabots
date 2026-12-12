@@ -12,7 +12,7 @@ export function Notice({ children }: { children: ReactNode }) {
 	return (
 		<div
 			role="alert"
-			className="flex items-center gap-3 border-border border-b bg-chip px-4 py-2 text-foreground text-xs"
+			className="flex items-center gap-3 border-border border-b bg-secondary px-4 py-2 text-foreground text-xs"
 		>
 			{children}
 		</div>

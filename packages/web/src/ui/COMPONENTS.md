@@ -13,7 +13,7 @@ Start with the task the member needs to complete. The app uses shadcn/ui (Base U
 
 | Layer | Owns |
 |---|---|
-| [Design tokens](tokens/theme.css) | Named theme values. Keep product styles with the product. |
+| [Design tokens](tokens/theme.css) | The stock theme and its [approved overrides](tokens/overrides.css). Keep product styles with the product. |
 | [Primitives](primitives/) | Controls, their variants and raw interactive elements. Only primitives import Base UI. |
 | [Patterns](patterns/) | Presentational compositions. Patterns may reuse other patterns without circular imports. Screens, routes and the shell supply data and actions. |
 
@@ -29,8 +29,17 @@ Pass layout classes only, such as width, margin and gap. Use variants for appear
 4. Some shadcn components are replaced by something else on purpose. Their **Ours** row says **Not used: use <replacement>** with the reason. Use the replacement, never the shadcn component. Replacing one is a customization: ask a human first.
 5. Install approved shadcn components from `packages/web` with `bunx shadcn@4.23.0 add <component>`. Keep stock files as the CLI writes them. Add the guide entry and run `bun run check:shadcn --refresh` from the repo root.
 6. Use the same pattern for the same task across the app. Name each section for what it controls and put brief help next to what it explains.
-7. Theme through the tokens in [theme.css](tokens/theme.css). Use one neutral palette. Map `--color-muted` to `--muted` and do the same for `secondary`, `accent`, `popover`, and their foregrounds.
+7. Use the [design token reference](http://localhost:6006/?path=/story/tokens-reference--colors) to choose colors, typography, spacing, and radius. Use the theme switcher to check both light and dark.
 8. Check the whole page in light and dark at wide and narrow widths. Check each element in its relevant states, including hover, keyboard focus, disabled, loading, empty, error, overflow, and scrolling.
+
+## Design tokens
+
+[app.css](../app.css) imports Tailwind, the utilities from `shadcn/tailwind.css`, the app's fonts and then the two theme files in order.
+
+1. [theme.css](tokens/theme.css) is the neutral Base Nova theme from `bunx shadcn@4.23.0 apply nova`, starting at `@custom-variant dark`. Regenerate in a scratch project with the same `components.json` so the CLI cannot overwrite an approved component change.
+2. [overrides.css](tokens/overrides.css) holds the changes approved by the UI owner. Override stock names here. The only additional roles are `success` and `warning`.
+
+Bot tints, member names, the member's own bubble, suggestions and slide colors belong to the screens that draw them. The Tailwind check limits palette classes to the approved files and hues. Embedded bot pages still receive the names documented by the file tools through [page-frame.ts](../lib/page-frame.ts).
 
 ## Patterns
 
@@ -69,7 +78,9 @@ Each customization a human approved, and why. Anything not listed here or in a c
 
 | Change | Where | Why |
 |---|---|---|
-| Dark `--destructive` is `#f7737d`, lighter than shadcn's | [theme.css](tokens/theme.css) | Red text on its own tint (destructive buttons) passes 4.5:1 at rest (4.74:1). On hover it is 3.89:1; passing there too needs a much pinker red. |
+| Rubik, JetBrains Mono, and `text-xs` at `0.8125rem` | [overrides.css](tokens/overrides.css) | Keep the app's reading and code fonts. The smallest size is 13px at a 16px root and scales with the browser's font setting. |
+| Light `muted-foreground` and `destructive` | [overrides.css](tokens/overrides.css) | Improve text contrast on secondary surfaces and the destructive button's tint. The owner accepts the stock destructive button's lower contrast on hover. |
+| `success` and `warning` | [overrides.css](tokens/overrides.css) | Status messages need distinct, legible colors in both themes. |
 | `max-h-dialog-body` (50vh) | [layout.css](../screens/layout.css) | shadcn's scrolling dialog body uses `max-h-[50vh]`; our lint bans bracketed values. |
 | `w-auto` on `DropdownMenuContent` opened from an icon or short trigger | [Dropdown Menu](components/dropdown-menu.md) | Stock width matches the trigger, so items wrap. |
 | One `SidebarGroupAction` per group; faces use `Avatar` size `sm` (24px) | [Sidebar](components/sidebar.md) | Stock group actions share one spot; stock Avatar has no 22px size. |

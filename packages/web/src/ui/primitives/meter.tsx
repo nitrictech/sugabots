@@ -16,11 +16,11 @@ function Meter({
 		<MeterPrimitive.Root data-slot="meter" className={className} {...props}>
 			<MeterPrimitive.Track
 				data-slot="meter-track"
-				className="relative block h-1 w-full rounded-full bg-chip-strong"
+				className="relative block h-1 w-full rounded-full bg-muted"
 			>
 				<MeterPrimitive.Indicator
 					data-slot="meter-indicator"
-					className={cn("block h-full rounded-full bg-meter transition-all", indicatorClassName)}
+					className={cn("block h-full rounded-full bg-primary transition-all", indicatorClassName)}
 				/>
 				{children}
 			</MeterPrimitive.Track>

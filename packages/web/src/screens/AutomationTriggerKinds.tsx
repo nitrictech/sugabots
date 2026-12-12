@@ -108,7 +108,7 @@ export function TriggerKindStep({
 									: `Add a connector on ${ownerName(owner)}'s Connectors page`
 							}
 							trailing={
-								<ArrowUpRight aria-hidden size={15} className="shrink-0 text-subtle-foreground" />
+								<ArrowUpRight aria-hidden size={15} className="shrink-0 text-muted-foreground" />
 							}
 							render={ownerLink(owner, { page: "connectors" })}
 						/>

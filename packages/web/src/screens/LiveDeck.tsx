@@ -106,7 +106,7 @@ interface DeckEditing extends LiveEditing {
  */
 export function LiveDeck(props: DeckEditing) {
 	return (
-		<div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-list">
+		<div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card">
 			<DeckEditor key={props.joined.file.id} {...props} />
 		</div>
 	);
@@ -378,12 +378,12 @@ function DeckView({
 											change(changeLayout(editor.state, current, layout))
 										}
 										onReset={canResetLayout(shown.node) ? resetShownLayout : undefined}
-										className="focus-ring inline-flex h-8 min-w-0 items-center gap-1.5 rounded-sm px-2 text-soft-foreground text-xs transition-colors hover:bg-hover data-popup-open:bg-hover max-md:h-11 max-md:text-sm"
+										className="focus-ring inline-flex h-8 min-w-0 items-center gap-1.5 rounded-sm px-2 text-foreground text-xs transition-colors hover:bg-accent data-popup-open:bg-accent max-md:h-11 max-md:text-sm"
 									>
 										<LayoutTemplate aria-hidden size={16} strokeWidth={1.75} />
 										{/* Cut short where a phone is too narrow for it beside the pager. */}
 										<span className="truncate">{LAYOUT_NAMES[layoutOf(shown.node)]}</span>
-										<ChevronDown aria-hidden size={12} className="text-subtle-foreground" />
+										<ChevronDown aria-hidden size={12} className="text-muted-foreground" />
 									</LayoutPicker>
 								)}
 								{editable && (
@@ -542,7 +542,7 @@ function SlidePager({
 	onSelect: (index: number) => void;
 }) {
 	return (
-		<div className="inline-flex h-8 shrink-0 items-center rounded-sm border border-border-strong px-0.5 text-muted-foreground text-xs max-md:h-11 max-md:text-sm">
+		<div className="inline-flex h-8 shrink-0 items-center rounded-sm border border-border px-0.5 text-muted-foreground text-xs max-md:h-11 max-md:text-sm">
 			<IconButton
 				label="Previous slide"
 				disabled={current === 0}

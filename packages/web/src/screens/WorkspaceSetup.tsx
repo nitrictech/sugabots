@@ -258,7 +258,7 @@ function WorkspaceSetupFrame({
 										? "w-6 bg-foreground"
 										: index < current
 											? "w-1.5 bg-muted-foreground"
-											: "w-1.5 bg-border-strong",
+											: "w-1.5 bg-border",
 								)}
 							/>
 						))}
@@ -493,7 +493,7 @@ function ChooseModelStep({
 				Your first bot thinks with this. You can turn on more of {provider.name}'s models later.
 			</AuthHeading>
 			{choices.length === 0 && signInService ? (
-				<div className="overflow-hidden rounded-panel bg-list">
+				<div className="overflow-hidden rounded-2xl bg-muted">
 					<ProviderSignInRow provider={provider} service={signInService} />
 				</div>
 			) : choices.length === 0 ? (
@@ -501,7 +501,7 @@ function ChooseModelStep({
 					{provider.name} lists no models yet. Check it has some, or use another provider.
 				</Alert>
 			) : (
-				<fieldset className="m-0 overflow-hidden rounded-panel border-0 bg-list p-0">
+				<fieldset className="m-0 overflow-hidden rounded-2xl border-0 bg-muted p-0">
 					<legend className="sr-only">Model</legend>
 					{large && (
 						<div className="border-border border-b p-3">
@@ -526,7 +526,7 @@ function ChooseModelStep({
 						{shown.map((model) => (
 							<label
 								key={model.id}
-								className="flex cursor-pointer items-center gap-3 border-border border-b px-4 py-3 last:border-b-0 has-focus-visible:bg-panel hover:bg-panel"
+								className="flex cursor-pointer items-center gap-3 border-border border-b px-4 py-3 last:border-b-0 has-focus-visible:bg-popover hover:bg-popover"
 							>
 								<span className="min-w-0 flex-1 truncate font-medium text-sm text-foreground">
 									{modelName(model)}
@@ -600,7 +600,7 @@ function BotStep({
 			<div className="flex justify-center">
 				<BotAvatar color={color} eyes={eyes} shape={shape} size={96} />
 			</div>
-			<div className="overflow-hidden rounded-panel bg-list">
+			<div className="overflow-hidden rounded-2xl bg-muted">
 				<AvatarPicker
 					color={color}
 					shape={shape}
@@ -705,14 +705,14 @@ function InviteMembersStep({
 				{emails.map((email) => (
 					<span
 						key={email}
-						className="flex items-center gap-1.5 rounded-full bg-border-strong py-1 pr-1.5 pl-2.5 text-xs"
+						className="flex items-center gap-1.5 rounded-full bg-border py-1 pr-1.5 pl-2.5 text-xs"
 					>
 						{email}
 						<IconButton
 							size="icon-xs"
 							label={`Remove ${email}`}
 							onClick={() => setEmails((current) => current.filter((one) => one !== email))}
-							className="size-5 text-soft-foreground [&_svg]:size-2.5"
+							className="size-5 text-foreground [&_svg]:size-2.5"
 						>
 							<X aria-hidden strokeWidth={3} />
 						</IconButton>
@@ -786,10 +786,10 @@ function ReadyStep({ workspace, bot }: { workspace: { id: string; slug: string }
 		<>
 			<AuthHeading title={`${bot.name} is ready`} />
 			<div
-				className="flex flex-col gap-0.5 rounded-3xl bg-list px-4 py-4"
+				className="flex flex-col gap-0.5 rounded-3xl bg-muted px-4 py-4"
 				style={botColorVariables(bot.color)}
 			>
-				<span className="pb-1 pl-10 font-medium text-2xs text-muted-foreground">{bot.name}</span>
+				<span className="pb-1 pl-10 font-medium text-xs text-muted-foreground">{bot.name}</span>
 				<div className="flex items-end gap-2">
 					<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={34} />
 					<div className="flex min-w-0 flex-col gap-0.5">
@@ -799,7 +799,7 @@ function ReadyStep({ workspace, bot }: { workspace: { id: string; slug: string }
 						].map((line) => (
 							<p
 								key={line}
-								className="m-0 rounded-bubble bg-bot-tint px-3.5 py-2.5 text-sm text-bot-text leading-normal"
+								className="m-0 rounded-2xl bg-bot-tint px-3.5 py-2.5 text-sm text-bot-text leading-normal"
 							>
 								{line}
 							</p>

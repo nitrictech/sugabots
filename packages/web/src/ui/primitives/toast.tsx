@@ -50,7 +50,7 @@ function ToastNotice({ toast }: Pick<Toast.Root.Props, "toast">) {
 		<Toast.Root
 			toast={toast}
 			aria-hidden={Boolean(toast.limited)}
-			className="toast-card focus-ring pointer-events-auto absolute inset-x-0 bottom-0 origin-top rounded-lg border border-border-strong bg-panel text-foreground shadow-popover"
+			className="toast-card focus-ring pointer-events-auto absolute inset-x-0 bottom-0 origin-top rounded-lg border border-border bg-popover text-foreground shadow-md"
 		>
 			<Toast.Content className="flex items-start gap-2.5 p-3 data-behind:opacity-0 data-expanded:opacity-100 motion-safe:transition-opacity">
 				<span
@@ -61,7 +61,7 @@ function ToastNotice({ toast }: Pick<Toast.Root.Props, "toast">) {
 				</span>
 				<div className="min-w-0 flex-1 wrap-anywhere">
 					<Toast.Title className="text-sm font-medium" />
-					<Toast.Description className="mt-1 text-xs text-soft-foreground" />
+					<Toast.Description className="mt-1 text-xs text-foreground" />
 					{toast.actionProps && (
 						<Toast.Action render={<Button variant="secondary" size="sm" className="mt-2" />} />
 					)}
@@ -83,11 +83,11 @@ function toastIcon(type: string | undefined) {
 		case "loading":
 			return <LoaderCircle className="motion-safe:animate-spin" />;
 		case "success":
-			return <CircleCheck className="text-success-text" />;
+			return <CircleCheck className="text-success" />;
 		case "warning":
 			return <TriangleAlert className="text-warning" />;
 		case "error":
-			return <CircleAlert className="text-destructive-text" />;
+			return <CircleAlert className="text-destructive" />;
 		default:
 			return <Info />;
 	}

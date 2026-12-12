@@ -21,7 +21,7 @@ export function LoadFailure({
 	const [retrying, setRetrying] = useState(false);
 
 	return (
-		<div className="grid h-full place-items-center bg-list p-6">
+		<div className="grid h-full place-items-center bg-muted p-6">
 			<EmptyState
 				title={title}
 				actions={

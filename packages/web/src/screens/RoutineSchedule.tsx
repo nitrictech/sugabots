@@ -117,7 +117,7 @@ function RepeatRows({
 								<label
 									key={day.value}
 									title={day.long}
-									className="focus-ring-within grid size-8 shrink-0 cursor-pointer place-items-center rounded-full bg-chip font-medium text-xs text-soft-foreground transition-colors has-checked:bg-primary has-checked:text-primary-foreground"
+									className="focus-ring-within grid size-8 shrink-0 cursor-pointer place-items-center rounded-full bg-secondary font-medium text-xs text-foreground transition-colors has-checked:bg-primary has-checked:text-primary-foreground"
 								>
 									<input
 										type="checkbox"
@@ -188,7 +188,7 @@ function TimesRow({
 						<li
 							// biome-ignore lint/suspicious/noArrayIndexKey: a time is its place in the list, so it keeps its chip, and its focus, as it changes to another time.
 							key={index}
-							className="flex items-center rounded-lg bg-chip"
+							className="flex items-center rounded-lg bg-secondary"
 						>
 							<TimeSelect
 								label={`Time ${index + 1}`}

@@ -165,12 +165,12 @@ export function Stage({
 						>
 							{title}
 						</h2>
-						{note && <span className="shrink-0 text-subtle-foreground text-xs">{note}</span>}
+						{note && <span className="shrink-0 text-muted-foreground text-xs">{note}</span>}
 					</div>
 					{byline && (
 						<p
 							className={cn(
-								"m-0 truncate text-subtle-foreground text-xs",
+								"m-0 truncate text-muted-foreground text-xs",
 								toolbar && TITLE_ROOM_BESIDE_TOOLBAR,
 							)}
 						>

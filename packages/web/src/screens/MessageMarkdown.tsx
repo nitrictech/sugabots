@@ -397,7 +397,7 @@ function FoldingCodeBlock({ node, children }: ExtraProps & { children?: ReactNod
 				aria-expanded={open}
 				onClick={toggle}
 				className={cn(
-					"self-center border border-border-strong shadow-popover",
+					"self-center border border-border shadow-md",
 					open ? "-mt-2 mb-4" : "absolute bottom-6 left-1/2 -translate-x-1/2",
 				)}
 			>

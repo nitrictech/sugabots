@@ -144,7 +144,7 @@ function UsageSummary({
 			<div className={cn("flex flex-col gap-2", staleness(stale))}>
 				<DailySpend days={usage.days} today={today} />
 				{first && last && (
-					<div aria-hidden className="flex justify-between text-subtle-foreground text-xs">
+					<div aria-hidden className="flex justify-between text-muted-foreground text-xs">
 						<span>{dayLabel(first.date)}</span>
 						<span>{dayLabel(last.date)}</span>
 					</div>
@@ -186,7 +186,7 @@ function DailySpend({ days, today }: { days: readonly UsageDay[]; today: string 
 			{days.map((day) =>
 				day.date > today ? (
 					<span key={day.date} className="flex h-full min-w-0 flex-1 items-end px-0.5">
-						<span className="h-0.5 w-full rounded bg-chip" />
+						<span className="h-0.5 w-full rounded bg-secondary" />
 					</span>
 				) : (
 					<Tip
@@ -216,11 +216,11 @@ function DailySpend({ days, today }: { days: readonly UsageDay[]; today: string 
 							aria-label={`${dayLabel(day.date)}: ${formatUsd(day.usd)}`}
 							className="group flex h-full min-w-0 flex-1 cursor-default px-0.5"
 						>
-							<span className="flex w-full items-end rounded group-data-popup-open:bg-chip">
+							<span className="flex w-full items-end rounded group-data-popup-open:bg-secondary">
 								<span
 									className={cn(
 										"min-h-0.5 w-full rounded",
-										day.date === today ? "bg-usage-bar-today" : "bg-usage-bar",
+										day.date === today ? "bg-primary" : "bg-chart-2",
 									)}
 									style={
 										busiest.usd === 0 ? undefined : { height: `${(day.usd / busiest.usd) * 100}%` }
@@ -259,7 +259,7 @@ const SYSTEM_BOTS_WORK = "Compaction, model tests";
 const PERSONAL_ASSISTANTS_WORK = "Everyone's, together";
 
 /** A bar for what isn't one bot's, drawn in the neutral grey the design gives it. */
-const NEUTRAL_BAR = "var(--subtle-foreground)";
+const NEUTRAL_BAR = "var(--muted-foreground)";
 
 function Breakdown({ usage, stale }: { usage: WorkspaceUsage; stale: boolean }) {
 	const [view, setView] = useState<BreakdownView>("bot");
@@ -310,10 +310,10 @@ function BreakdownLine({ line, largest }: { line: Line; largest: number }) {
 					<span title={line.label} className="truncate text-sm text-foreground">
 						{line.label}
 					</span>
-					<span className="truncate text-subtle-foreground text-xs">{line.sub}</span>
+					<span className="truncate text-muted-foreground text-xs">{line.sub}</span>
 				</span>
 			</span>
-			<span aria-hidden className="h-1 min-w-10 flex-1 basis-0 rounded-full bg-chip-strong">
+			<span aria-hidden className="h-1 min-w-10 flex-1 basis-0 rounded-full bg-muted">
 				<span
 					className="block h-full rounded-full"
 					style={{
@@ -431,7 +431,10 @@ function BotIcon({
 /** A letter tile as small as the bots' faces beside it, for a line with no face of its own. */
 function FacelessTile({ name }: { name: string }) {
 	return (
-		<LetterTile name={name} className="size-6 border-0 bg-chip text-2xs text-muted-foreground" />
+		<LetterTile
+			name={name}
+			className="size-6 border-0 bg-secondary text-xs text-muted-foreground"
+		/>
 	);
 }
 

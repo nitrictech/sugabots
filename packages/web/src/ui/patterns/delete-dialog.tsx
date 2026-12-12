@@ -3,7 +3,7 @@ import { Alert } from "@/ui/primitives/alert.tsx";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/ui/primitives/dialog.tsx";
 
 const choice =
-	"flex-1 focus-visible:outline-hidden focus-visible:inset-shadow-ring p-3 text-sm transition-colors hover:bg-chip disabled:cursor-default disabled:opacity-50";
+	"flex-1 focus-visible:outline-hidden focus-visible:inset-shadow-ring p-3 text-sm transition-colors hover:bg-secondary disabled:cursor-default disabled:opacity-50";
 
 /** A confirmation with Cancel and a red action side by side, like a phone's alert. */
 export function DeleteDialog({
@@ -38,7 +38,7 @@ export function DeleteDialog({
 			<DialogContent
 				showCloseButton={false}
 				initialFocus={cancel}
-				className="max-w-(--dialog-compact-max-width) gap-0 overflow-hidden rounded-3xl p-0 text-center sm:max-w-96"
+				className="gap-0 overflow-hidden rounded-3xl p-0 text-center sm:max-w-96"
 			>
 				<form
 					className="contents"
@@ -58,11 +58,11 @@ export function DeleteDialog({
 							</Alert>
 						)}
 					</div>
-					<div className="flex border-border-strong border-t">
+					<div className="flex border-border border-t">
 						<button
 							ref={cancel}
 							type="button"
-							className={`${choice} rounded-bl-3xl border-border-strong border-r font-medium text-soft-foreground`}
+							className={`${choice} rounded-bl-3xl border-border border-r font-medium text-foreground`}
 							disabled={pending}
 							onClick={() => onOpenChange(false)}
 						>
@@ -70,7 +70,7 @@ export function DeleteDialog({
 						</button>
 						<button
 							type="submit"
-							className={`${choice} rounded-br-3xl font-semibold text-destructive-text`}
+							className={`${choice} rounded-br-3xl font-semibold text-destructive`}
 							disabled={pending}
 						>
 							{confirmLabel}
