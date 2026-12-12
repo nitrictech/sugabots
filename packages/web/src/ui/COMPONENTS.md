@@ -20,7 +20,30 @@ Custom components document usage in JSDoc, prop types and colocated stories. For
 
 Screens, routes and the shell own product data and actions. Keep imports from the rest of the app, contracts, the SDK, routing and data fetching out of all three UI layers.
 
-Pass only layout classes such as width, margin and gap. Use variants for appearance and sizes for control height and padding. Plain elements in screens may use design tokens.
+Pass layout classes only. This applies to plain elements in screens, routes and the shell too. Keep semantic elements for structure. A `form` can lay out its fields with `flex flex-col gap-3.5`. Use primitive props for appearance.
+
+## Layout and typography
+
+Use [Sign In](../screens/SignIn.tsx) as a reference. Choose the HTML element for its meaning and the props for its appearance. For instance, a small section heading still belongs at level two under a page title.
+
+```tsx
+import { Stack } from "@/ui/primitives/layout.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
+import { Heading, Text } from "@/ui/primitives/typography.tsx";
+
+<Surface as="section" aria-labelledby="access" tone="muted" padding={4} radius="xl">
+	<Stack gap={1}>
+		<Heading id="access" level={2} size="base">Project access</Heading>
+		<Text as="p" size="sm" tone="muted">Only invited members can join this project.</Text>
+	</Stack>
+</Surface>
+```
+
+Use `Stack` for a column and [Row](http://localhost:6006/?path=/docs/primitives-row--docs) for items side by side. Set `wrap` on `Row` when items can flow onto another line.
+
+Use `Surface` when a region needs a background, border or rounded corners. Choose `Card` when its header, content and footer fit the task.
+
+Use [Label](http://localhost:6006/?path=/docs/primitives-label-shadcn-examples--docs) or [FieldLabel](http://localhost:6006/?path=/docs/primitives-field-shadcn-examples--docs) to name a control. A styled paragraph doesn't provide that association.
 
 ## Patterns
 
@@ -80,4 +103,4 @@ Keep bot tints, member names, the member's own bubble, suggestions and slide col
 
 ## Finishing a change
 
-Once the design is settled, check the whole page in light and dark at wide and narrow widths. Include relevant hover, keyboard focus, disabled, loading, empty, error, overflow and scrolling states. Follow the [story and lint instructions](../../../../CONTRIBUTING.md#ui-development). After removing a violation, run `bun run lint:ui --update` and commit the smaller ratchet.
+Once the design is settled, check the whole page in light and dark at wide and narrow widths. Include relevant hover, keyboard focus, disabled, loading, empty, error, overflow and scrolling states. Follow the [story and lint instructions](../../../../CONTRIBUTING.md#ui-development). After removing a violation, run `bun run lint:ui --update` and commit the reductions for [components and controls](../../../../lint/ui-ratchet.json) and [classes on product elements](../../../../lint/ui-element-ratchet.json).

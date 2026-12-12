@@ -293,11 +293,12 @@ shows recurring tasks. **Product** and **Views** cover the app's components
 and screens. For anything marked “To replace”, use the
 [listed replacement](packages/web/src/ui/components/to-replace.md).
 
-`bun run lint:ui` checks imports, raw controls and classes on components.
-Each entry in [the UI ratchet](lint/ui-ratchet.json) belongs to one file and
-one component, element or import. After removing a violation, run
-`bun run lint:ui --update` and commit the reduction. CI also checks the
-counts against the PR's base branch.
+`bun run lint:ui` checks [imports, controls and component classes](lint/ui-ratchet.json)
+and [classes on plain product elements](lint/ui-element-ratchet.json).
+Each limit belongs to one file and one component, element or import.
+Keep semantic HTML and layout classes. Use primitives for appearance.
+After removing a violation, run `bun run lint:ui --update` and commit the
+reduction. CI checks both records against the PR's base branch.
 
 ### Install a shadcn primitive
 

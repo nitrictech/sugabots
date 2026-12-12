@@ -37,19 +37,63 @@ it("counts visual tokens on the original component and follows a local wrapper",
 	).toEqual(["Button", "Button", "Button", "Button"]);
 });
 
-it("checks conditional and dynamic classes on patterns and leaves ordinary screen markup alone", () => {
+it("checks conditional and dynamic classes on patterns and ordinary markup", () => {
 	const code = `
 		import * as Forms from "@/ui/patterns/dialog-form";
 		const body = <Forms.DialogFormBody className={busy ? "mt-2" : "rounded-lg"} />;
 		const form = <Forms.DialogForm className={getClasses()} />;
 		const label = <span className="text-muted-foreground" />;
 		`;
-	expect(keys(code)).toEqual(["DialogFormBody", "DialogForm"]);
-	expect(keys(code, "packages/web/src/ui/patterns/account.tsx")).toEqual([
-		"DialogFormBody",
-		"DialogForm",
-		"<span> classes",
+	const expected = ["DialogFormBody", "DialogForm", "<span> classes"];
+	expect(keys(code)).toEqual(expected);
+	expect(keys(code, "packages/web/src/ui/patterns/account.tsx")).toEqual(expected);
+});
+
+it("keeps semantic markup and layout while directing visual classes to the right primitive", () => {
+	const code = `
+		const attrs = { className: "grid md:gap-4" };
+		const page = <main {...attrs}>
+			<form className="flex flex-col gap-3.5">
+				<h2 className="text-xl">Account</h2>
+				<label htmlFor="email" className="text-sm">Email</label>
+				<p className={cn("mt-2", quiet && "text-muted-foreground")}>Help</p>
+				<div className="grid rounded-lg" />
+			</form>
+		</main>`;
+	const issues = uiViolations(file, code);
+	expect(issues.map((issue) => issue.key)).toEqual([
+		"<h2> classes",
+		"<label> classes",
+		"<p> classes",
+		"<div> classes",
 	]);
+	expect(issues[0]?.detail).toContain("Heading with level={2}");
+	expect(issues[1]?.detail).toContain("Label");
+	expect(issues[2]?.detail).toContain('Text as="p"');
+	expect(issues[3]?.detail).toContain("Surface");
+	expect(issues.every((issue) => issue.productElement)).toBe(true);
+	expect(keys(code, "packages/web/src/ui/primitives/example.tsx")).toEqual([]);
+});
+
+it("checks plain elements in the shell and routes, including unknown classes passed through a wrapper", () => {
+	const code = `function Title({className}) { return <span className={className} />; }`;
+	for (const directory of ["shell", "routes"]) {
+		expect(keys(code, `packages/web/src/${directory}/Example.tsx`)).toEqual(["<span> classes"]);
+	}
+});
+
+it("keeps raw controls, component overrides and pattern violations under their existing limits", () => {
+	const code = `${button}const view = <><button/><Button className="bg-muted"/><div className="p-2"/></>;`;
+	const product = uiViolations(file, code);
+	expect(product.filter((issue) => !issue.productElement).map((issue) => issue.key)).toEqual([
+		"<button>",
+		"Button",
+	]);
+	expect(product.filter((issue) => issue.productElement).map((issue) => issue.key)).toEqual([
+		"<div> classes",
+	]);
+	const pattern = uiViolations("packages/web/src/ui/patterns/example.tsx", code);
+	expect(pattern.some((issue) => issue.productElement)).toBe(false);
 });
 
 it("allows a router Link or an unstyled primitive render target and catches independent anchors", () => {
@@ -65,7 +109,7 @@ it("allows a router Link or an unstyled primitive render target and catches inde
 			<DialogForm render={<a />} />
 			<a href="/" className={buttonVariants()} />
 		</>;`),
-	).toEqual(["<a>", "<a>", "<a>"]);
+	).toEqual(["<a>", "<a>", "<a>", "<a> classes"]);
 });
 
 it("only primitives draw interactive HTML", () => {
