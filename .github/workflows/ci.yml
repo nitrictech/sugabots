@@ -15,15 +15,16 @@ jobs:
   lint:
     name: Lint
     runs-on: depot-ubuntu-24.04-4
+    env:
+      UI_RATCHET_BASE: ${{ github.event.pull_request.base.sha }}
     steps:
       - uses: actions/checkout@v5
-        with:
-          # The PR merge commit's first parent holds the previous UI ratchet.
-          fetch-depth: 2
+      # A stacked PR's merge commit can have another merge commit as its first parent.
+      - name: Fetch the base commit for the UI ratchet
+        if: github.event_name == 'pull_request'
+        run: git fetch --no-tags --depth=1 origin "$UI_RATCHET_BASE"
       - uses: ./.github/actions/setup
       - run: bun run lint
-        env:
-          UI_RATCHET_BASE: ${{ github.event.pull_request.base.sha }}
 
   typecheck:
     name: Typecheck
