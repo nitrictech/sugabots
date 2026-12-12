@@ -28,15 +28,15 @@ it("keeps a put-away sidebar out of view from the first appearance of home", asy
 		expect(client.api.bots.list).toHaveBeenCalled();
 		expect(queries.isFetching()).toBe(0);
 	});
-	const sidebar = screen.queryByRole("navigation", { name: "Sidebar", hidden: true });
-	if (sidebar) expect(linksAllInert(sidebar)).toBe(true);
+	const loadingSidebar = screen.queryByRole("navigation", { name: "Sidebar", hidden: true });
+	if (loadingSidebar) expect(loadingSidebar.closest("[inert]")).not.toBeNull();
 	await act(async () => {
 		newChatModule.resolve();
 		await import("@/screens/NewChatPage.tsx");
 	});
 	await screen.findByLabelText(`Message ${personalAssistant.name}`);
-	const room = screen.getByRole("navigation", { name: "Sidebar", hidden: true });
-	expect(linksAllInert(room)).toBe(true);
+	const sidebar = screen.getByRole("navigation", { name: "Sidebar", hidden: true });
+	expect(sidebar.closest("[inert]")).not.toBeNull();
 	// The page's own bar's, after the phone's header, which the test's document draws though a tablet hides it.
 	const toggles = within(screen.getByRole("main")).getAllByRole("button", {
 		name: "Toggle Sidebar",
@@ -44,11 +44,7 @@ it("keeps a put-away sidebar out of view from the first appearance of home", asy
 	const toggle = toggles.at(-1);
 	if (!toggle) throw new Error("No button to bring the sidebar back");
 	fireEvent.click(toggle);
-	expect(linksAllInert(room)).toBe(false);
+	for (const link of within(sidebar).getAllByRole("link")) {
+		expect(link.closest("[inert]")).toBeNull();
+	}
 });
-
-/** Whether every link in `sidebar` is out of reach, as a put-away sidebar's are. */
-function linksAllInert(sidebar: HTMLElement): boolean {
-	const links = within(sidebar).getAllByRole("link", { hidden: true });
-	return links.every((link) => link.closest("[inert]") !== null);
-}

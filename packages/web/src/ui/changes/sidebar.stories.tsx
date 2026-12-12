@@ -20,6 +20,15 @@ const meta = preview.meta({
 
 /** ⌘B and Ctrl+B leave the sidebar as it is, so the browser's own shortcut still works; its toggle still does. */
 export const NoKeyboardShortcut = meta.story({
+	// SidebarProvider saves the toggle in a cookie that other stories in this browser can read.
+	async beforeEach() {
+		const name = "sidebar_state";
+		const saved = await cookieStore.get(name);
+		return () =>
+			saved?.value === undefined
+				? cookieStore.delete(name)
+				: cookieStore.set({ ...saved, name, value: saved.value });
+	},
 	render: () => (
 		<SidebarProvider>
 			<Sidebar>

@@ -40,7 +40,6 @@ import {
 	SidebarMenuButton,
 	SidebarMenuItem,
 	SidebarMenuSub,
-	useSidebar,
 } from "@/ui/sidebar.tsx";
 
 /** What the sidebar shades as open besides a bot or project: settings, or the project or bot directory. */
@@ -258,7 +257,6 @@ export function SidebarView({
 	/** Shown in place of the projects and bots, as a bot's or project's own sidebar is on its pages. */
 	focus?: ReactNode;
 }) {
-	const { state } = useSidebar();
 	if (focus) {
 		return (
 			// shadcn's nested sidebars (its sidebar-09 block): the rail, then the bot's or project's own.
@@ -274,20 +272,18 @@ export function SidebarView({
 			</SidebarFrame>
 		);
 	}
-	// Folded, its panel has no width, so its links leave the tab order too.
-	const away = state === "collapsed";
 	return (
 		// A landmark, as the stock sidebar draws plain boxes, so a screen reader can jump to it.
 		// Filling its panel, which sets its width.
 		<SidebarFrame collapsible="none" role="navigation" aria-label="Sidebar" className="w-full">
-			<SidebarHeader inert={away}>
+			<SidebarHeader>
 				<SidebarMenu>
 					<SidebarMenuItem>
 						<SearchRow />
 					</SidebarMenuItem>
 				</SidebarMenu>
 			</SidebarHeader>
-			<SidebarContent inert={away}>
+			<SidebarContent>
 				{/* Personal Assistants always lead, above everything they can help with. */}
 				{assistants.length > 0 && (
 					<SidebarGroup>
@@ -351,7 +347,7 @@ export function SidebarView({
 					)}
 				</VisibilityGroup>
 			</SidebarContent>
-			<SidebarFooter inert={away}>
+			<SidebarFooter>
 				<SidebarFootControls
 					view={view}
 					workspace={workspace}
