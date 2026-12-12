@@ -115,7 +115,7 @@ const SIDEBAR_WIDTH_KEY = "sugabots-sidebar-width";
  */
 function SidebarBeside({ children }: { children: ReactNode }) {
 	const { open, setOpen, isMobile } = useSidebar();
-	const nested = useNestedSidebarOpen();
+	const hasRail = useNestedSidebarOpen() && !isMobile;
 	const sidebar = usePanelRef();
 	const shown = open && !isMobile;
 	// Folded from the start when it will be, as shadcn's `isMobile` is false until after the first paint
@@ -147,7 +147,9 @@ function SidebarBeside({ children }: { children: ReactNode }) {
 				panelRef={sidebar}
 				collapsible
 				// shadcn's `--sidebar-width-icon`; the rail's 1px border past it gives way to the line beside it.
-				collapsedSize={nested && !isMobile ? "3rem" : 0}
+				collapsedSize={hasRail ? "3rem" : 0}
+				// At zero width the panel's scroll container must leave the tab order along with its links.
+				inert={!shown && !hasRail}
 				defaultSize={startsShown ? readSidebarWidth() : 0}
 				minSize={SIDEBAR_WIDTH.min}
 				maxSize={SIDEBAR_WIDTH.max}
