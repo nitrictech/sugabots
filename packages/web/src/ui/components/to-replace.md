@@ -1,6 +1,6 @@
 # To replace
 
-Don't use these in new code. Replace each with the listed shadcn component. Lint fails on a new import of one. Files that used one before that are listed in `.dependency-cruiser.cjs`; take a file off once it uses none.
+Don't use these in new code. Replace each with the listed shadcn component. Lint checks each existing import in [the UI ratchet](../../../../../lint/ui-ratchet.json). Run `bun run lint:ui --update` after removing one.
 
 | File | What | Replace with |
 |---|---|---|

@@ -281,6 +281,22 @@ Commits & PR titles must use `conventional commits` format (i.e. `type(optional 
 
 ## UI development
 
+Start with the [UI guide](packages/web/src/ui/COMPONENTS.md). Look for a
+pattern first, then compose primitives. Ask the UI owner before introducing
+a pattern or primitive, changing a design token or modifying stock shadcn.
+
+`bun run lint:ui` checks imports, raw controls and classes on components.
+Each entry in [the UI ratchet](lint/ui-ratchet.json) belongs to one file and
+one component, element or import. After removing a violation, run
+`bun run lint:ui --update` and commit the reduction. CI also checks the
+counts against the PR's base branch.
+
+`bun run check:shadcn` compares installed components with the pinned CLI's
+[snapshot](lint/shadcn.json) offline. A weekly workflow opens a draft PR
+when upstream changes. Run `bun run check:shadcn --refresh` with network
+access after intentionally adding, removing or upgrading a component.
+Review the snapshot diff and run the offline check again.
+
 Storybook is the catalog of the app's UI, in five sections: Tokens (none
 yet); Primitives, the design system's components, with shadcn's examples of
 them; Patterns, compositions of primitives; Product, the app's own

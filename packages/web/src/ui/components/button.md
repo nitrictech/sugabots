@@ -20,7 +20,7 @@
 - **With Icon** — Add a Lucide icon before or after a visible label. [Story](http://localhost:6006/?path=/story/primitives-button-shadcn-examples--with-icon)
 - **Spinner** — Show that the button’s action is running. [Story](http://localhost:6006/?path=/story/primitives-button-shadcn-examples--spinner)
 - **Button Group** — Join related actions in one control group. [Story](http://localhost:6006/?path=/story/primitives-button-shadcn-examples--button-group)
-- **As Link** — Apply `buttonVariants` to the link itself. [Button → As Link][button-as-link] [Story](http://localhost:6006/?path=/story/primitives-button-shadcn-examples--as-link)
+- **As Link** — Apply `buttonVariants` to the router’s `Link`. The stock example shows an anchor. In the app, only a primitive may own a raw anchor. [Button → As Link][button-as-link] [Story](http://localhost:6006/?path=/story/primitives-button-shadcn-examples--as-link)
 
 ## Combinations
 
