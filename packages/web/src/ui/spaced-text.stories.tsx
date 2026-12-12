@@ -4,7 +4,7 @@ import { SpacedText } from "./spaced-text.tsx";
 const meta = preview.meta({
 	title: "Primitives/Spaced Text/Examples",
 	component: SpacedText,
-	args: { parts: ["PDF", "2.4 MB"] },
+	args: { parts: ["PDF", "12.8 MB"] },
 });
 
 export const Default = meta.story({});
