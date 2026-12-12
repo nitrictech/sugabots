@@ -109,12 +109,9 @@ function screenshotConfig(mode: ScreenshotMode): ViteUserConfig {
 		// What screenshots.ts imports beyond the setup files Storybook's addon already has bundled
 		// ahead. Found mid-run instead, it makes Vite bundle again and the first run fails.
 		optimizeDeps: { include: ["storybook/internal/csf"] },
-		// Vitest writes only where Vite may serve from, and CI draws a base commit's screenshots
-		// outside its copy of the repository.
-		server:
-			mode === "update"
-				? { fs: { allow: [searchForWorkspaceRoot(PACKAGE_DIRECTORY), screenshotDirectory] } }
-				: undefined,
+		// CI keeps the base screenshots outside the workspace. Vitest checks Vite's file access
+		// both when writing them and when attaching a reference image to a mismatch.
+		server: { fs: { allow: [searchForWorkspaceRoot(PACKAGE_DIRECTORY), screenshotDirectory] } },
 		test: {
 			setupFiles: [fileURLToPath(new URL("./.storybook/screenshots.ts", import.meta.url))],
 			// A run that takes screenshots runs only the stories it captures. A story of a screen on
