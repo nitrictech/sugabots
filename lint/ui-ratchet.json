@@ -1,0 +1,637 @@
+{
+	"packages/web/src/api.test-support.tsx": {
+		"import ToastProvider from @/ui/primitives/toast.tsx": 1
+	},
+	"packages/web/src/lib/back-navigation.ts": {
+		"import useRender from @base-ui/react/use-render": 1
+	},
+	"packages/web/src/lib/resource-owner.tsx": {
+		"import useRender from @base-ui/react/use-render": 1
+	},
+	"packages/web/src/lib/route.test-support.tsx": {
+		"import ToastProvider from @/ui/primitives/toast.tsx": 1
+	},
+	"packages/web/src/lib/search-filter.test.tsx": {
+		"import SearchField from @/ui/patterns/search-field.tsx": 1
+	},
+	"packages/web/src/main.tsx": {
+		"import ToastProvider from @/ui/primitives/toast.tsx": 1
+	},
+	"packages/web/src/screens/AuthLayout.tsx": {
+		"Button": 3
+	},
+	"packages/web/src/screens/AutomationEditor.tsx": {
+		"SettingsGroup": 1,
+		"Textarea": 1
+	},
+	"packages/web/src/screens/AutomationMoreMenu.tsx": {
+		"import MoreMenu from @/ui/primitives/more-menu.tsx": 1,
+		"import NameDialog from @/screens/name-dialog.tsx": 1
+	},
+	"packages/web/src/screens/AutomationPanel.tsx": {
+		"<button>": 1,
+		"Button": 1,
+		"SettingsGroup": 1,
+		"Textarea": 1,
+		"import Tip from @/ui/patterns/tip.tsx": 1
+	},
+	"packages/web/src/screens/AutomationRepository.tsx": {
+		"import Note from @/ui/primitives/note.tsx": 1
+	},
+	"packages/web/src/screens/AutomationRun.tsx": {
+		"LabelledRule": 4,
+		"TypingDots": 1,
+		"import LabelledRule from @/ui/primitives/labelled-rule.tsx": 1,
+		"import TitleTag from @/ui/primitives/title-tag.tsx": 1,
+		"import TypingDots from @/ui/primitives/typing-dots.tsx": 1
+	},
+	"packages/web/src/screens/AutomationTriggerKinds.tsx": {
+		"SettingsRowIcon": 1,
+		"import SearchField from @/ui/patterns/search-field.tsx": 1
+	},
+	"packages/web/src/screens/AutomationWebhook.tsx": {
+		"Input": 2,
+		"import CopyIconButton from @/ui/primitives/copy-icon-button.tsx": 1
+	},
+	"packages/web/src/screens/AutomationWebhookFilter.tsx": {
+		"Input": 1,
+		"Textarea": 2
+	},
+	"packages/web/src/screens/AutomationsStage.tsx": {
+		"<button>": 2,
+		"import IconTile from @/ui/primitives/icon-tile.tsx": 1
+	},
+	"packages/web/src/screens/BotSettingsPage.tsx": {
+		"<button>": 1,
+		"Button": 4,
+		"DialogContent": 5,
+		"DropdownMenuTrigger": 9,
+		"SettingsGroup": 1,
+		"Textarea": 1,
+		"import CloseButton from @/ui/patterns/close-button.tsx": 1,
+		"import MemberAvatar from @/screens/member-avatar.tsx": 1,
+		"import SegmentedControl from @/ui/primitives/segmented-control.tsx": 1,
+		"import useRender from @base-ui/react/use-render": 1
+	},
+	"packages/web/src/screens/BotsWithoutModelNotice.tsx": {
+		"import WarningText from @/ui/primitives/warning-text.tsx": 1
+	},
+	"packages/web/src/screens/ChatComposer.tsx": {
+		"<button>": 4,
+		"<div>": 1,
+		"<input>": 1,
+		"IconButton": 4,
+		"SectionLabel": 3,
+		"import SectionLabel from @/ui/primitives/section-label.tsx": 1,
+		"import Tip from @/ui/patterns/tip.tsx": 1
+	},
+	"packages/web/src/screens/ChatHeader.tsx": {
+		"<a>": 1,
+		"<button>": 3,
+		"import BACK_BUTTON from @/ui/primitives/back-button.tsx": 1,
+		"import BackChevron from @/ui/primitives/back-button.tsx": 1,
+		"import MemberAvatar from @/screens/member-avatar.tsx": 1,
+		"import MoreMenu from @/ui/primitives/more-menu.tsx": 1
+	},
+	"packages/web/src/screens/ChatLog.tsx": {
+		"Button": 8
+	},
+	"packages/web/src/screens/ChatMessages.tsx": {
+		"<button>": 1,
+		"LabelledRule": 2,
+		"import CopyIconButton from @/ui/primitives/copy-icon-button.tsx": 1,
+		"import LabelledRule from @/ui/primitives/labelled-rule.tsx": 1,
+		"import MemberAvatar from @/screens/member-avatar.tsx": 1,
+		"import Tip from @/ui/patterns/tip.tsx": 1
+	},
+	"packages/web/src/screens/ChatMinimap.tsx": {
+		"<button>": 1
+	},
+	"packages/web/src/screens/ChatPane.tsx": {
+		"Button": 2,
+		"import ResizeHandle from @/ui/primitives/resize-handle.tsx": 1
+	},
+	"packages/web/src/screens/ComposerAttachments.tsx": {
+		"IconButton": 16,
+		"MiddleTruncated": 4
+	},
+	"packages/web/src/screens/ComputerButton.tsx": {
+		"<button>": 1,
+		"IconButton": 1
+	},
+	"packages/web/src/screens/ComputerDisk.tsx": {
+		"Meter": 3
+	},
+	"packages/web/src/screens/ComputerNetworkSettings.tsx": {
+		"Input": 1
+	},
+	"packages/web/src/screens/ComputerSettings.tsx": {
+		"Note": 2,
+		"import Note from @/ui/primitives/note.tsx": 1,
+		"import SegmentedControl from @/ui/primitives/segmented-control.tsx": 1
+	},
+	"packages/web/src/screens/ComputerSheet.tsx": {
+		"<button>": 1,
+		"Button": 4,
+		"DrawerContent": 2,
+		"DrawerSwipeHandle": 1
+	},
+	"packages/web/src/screens/ConnectorPage.tsx": {
+		"<a>": 2,
+		"<button>": 1,
+		"Input": 1,
+		"SettingsRow": 1,
+		"import MemberAvatar from @/screens/member-avatar.tsx": 1,
+		"import SearchField from @/ui/patterns/search-field.tsx": 1
+	},
+	"packages/web/src/screens/ConnectorsNotice.tsx": {
+		"import WarningText from @/ui/primitives/warning-text.tsx": 1
+	},
+	"packages/web/src/screens/ConnectorsSettings.tsx": {
+		"SettingsRow": 1,
+		"SettingsRowIcon": 2,
+		"import Accordion from @base-ui/react/accordion": 1,
+		"import SearchField from @/ui/patterns/search-field.tsx": 1,
+		"import SegmentedControl from @/ui/primitives/segmented-control.tsx": 1,
+		"import Tip from @/ui/patterns/tip.tsx": 1
+	},
+	"packages/web/src/screens/ContextMeter.tsx": {
+		"Meter": 1
+	},
+	"packages/web/src/screens/DeckDrawings.tsx": {
+		"<article>": 1,
+		"<div>": 1
+	},
+	"packages/web/src/screens/DeckPresent.tsx": {
+		"<button>": 2,
+		"<div>": 1
+	},
+	"packages/web/src/screens/DesktopViewer.tsx": {
+		"<button>": 1,
+		"<textarea>": 1,
+		"import CloseButton from @/ui/patterns/close-button.tsx": 1,
+		"import IconTile from @/ui/primitives/icon-tile.tsx": 1
+	},
+	"packages/web/src/screens/DetailsPanel.tsx": {
+		"<a>": 1,
+		"<button>": 5,
+		"Button": 1,
+		"WarningText": 2,
+		"import WarningText from @/ui/primitives/warning-text.tsx": 1,
+		"import useRender from @base-ui/react/use-render": 1
+	},
+	"packages/web/src/screens/EditSubmissionStatus.tsx": {
+		"<button>": 1
+	},
+	"packages/web/src/screens/FileCards.tsx": {
+		"<button>": 1,
+		"SpacedText": 3,
+		"import IconTile from @/ui/primitives/icon-tile.tsx": 1
+	},
+	"packages/web/src/screens/FileChatPanel.tsx": {
+		"<button>": 2,
+		"DropdownMenuTrigger": 5,
+		"import ResizeHandle from @/ui/primitives/resize-handle.tsx": 1
+	},
+	"packages/web/src/screens/FileChatSuggestions.tsx": {
+		"<button>": 1,
+		"SectionLabel": 3,
+		"import SectionLabel from @/ui/primitives/section-label.tsx": 1
+	},
+	"packages/web/src/screens/FileExport.tsx": {
+		"DropdownMenuTrigger": 18
+	},
+	"packages/web/src/screens/Files.tsx": {
+		"<button>": 2,
+		"Button": 2,
+		"DropdownMenuItem": 2,
+		"DropdownMenuTrigger": 6,
+		"FileRow": 6,
+		"SectionLabel": 2,
+		"import FileRow from @/ui/primitives/file-row.tsx": 1,
+		"import IconTile from @/ui/primitives/icon-tile.tsx": 1,
+		"import SectionLabel from @/ui/primitives/section-label.tsx": 1,
+		"import Tip from @/ui/patterns/tip.tsx": 1
+	},
+	"packages/web/src/screens/GitHubConnect.tsx": {
+		"<a>": 1,
+		"import SearchField from @/ui/patterns/search-field.tsx": 1
+	},
+	"packages/web/src/screens/LayoutPicker.tsx": {
+		"<button>": 2,
+		"PopoverContent": 2,
+		"SectionLabel": 3,
+		"import Popover from @base-ui/react/popover": 1,
+		"import SectionLabel from @/ui/primitives/section-label.tsx": 1
+	},
+	"packages/web/src/screens/LiveDeck.tsx": {
+		"<input>": 1,
+		"IconButton": 6
+	},
+	"packages/web/src/screens/LiveDocumentBlocks.tsx": {
+		"<button>": 1,
+		"IconButton": 1,
+		"import Tip from @/ui/patterns/tip.tsx": 1
+	},
+	"packages/web/src/screens/LiveDocumentOutline.tsx": {
+		"<button>": 1,
+		"SectionLabel": 2,
+		"import SectionLabel from @/ui/primitives/section-label.tsx": 1
+	},
+	"packages/web/src/screens/LiveFileEditor.tsx": {
+		"import useToastActions from @/ui/primitives/toast.tsx": 1
+	},
+	"packages/web/src/screens/MarkdownLink.tsx": {
+		"<a>": 1,
+		"FileRow": 2,
+		"import FileRow from @/ui/primitives/file-row.tsx": 1,
+		"import IconTile from @/ui/primitives/icon-tile.tsx": 1
+	},
+	"packages/web/src/screens/MemberList.tsx": {
+		"import MemberAvatar from @/screens/member-avatar.tsx": 1
+	},
+	"packages/web/src/screens/MentionCard.tsx": {
+		"PopoverContent": 1,
+		"import MemberAvatar from @/screens/member-avatar.tsx": 1,
+		"import Popover from @base-ui/react/popover": 1,
+		"import TitleTag from @/ui/primitives/title-tag.tsx": 1
+	},
+	"packages/web/src/screens/MentionEditor.tsx": {
+		"<div>": 1
+	},
+	"packages/web/src/screens/MessageFiles.tsx": {
+		"<div>": 1,
+		"DialogContent": 9,
+		"DialogTitle": 1,
+		"DialogTrigger": 6,
+		"FileRow": 1,
+		"IconButton": 6,
+		"MiddleTruncated": 1,
+		"import CloseButton from @/ui/patterns/close-button.tsx": 1,
+		"import FileRow from @/ui/primitives/file-row.tsx": 1,
+		"import IconTile from @/ui/primitives/icon-tile.tsx": 1
+	},
+	"packages/web/src/screens/MessageMarkdown.tsx": {
+		"<div>": 1,
+		"Button": 4
+	},
+	"packages/web/src/screens/MessageReactions.tsx": {
+		"<button>": 1,
+		"import Tip from @/ui/patterns/tip.tsx": 1
+	},
+	"packages/web/src/screens/ModelChoiceList.tsx": {
+		"<button>": 1,
+		"SettingsRow": 1
+	},
+	"packages/web/src/screens/NewFile.tsx": {
+		"<button>": 1,
+		"<input>": 1
+	},
+	"packages/web/src/screens/NotificationLevelMenu.tsx": {
+		"DropdownMenuTrigger": 6
+	},
+	"packages/web/src/screens/ParticipantAvatar.tsx": {
+		"import MemberAvatar from @/screens/member-avatar.tsx": 1
+	},
+	"packages/web/src/screens/ParticipantFaces.tsx": {
+		"import MemberAvatar from @/screens/member-avatar.tsx": 1
+	},
+	"packages/web/src/screens/ProjectChatMenu.tsx": {
+		"import MoreMenu from @/ui/primitives/more-menu.tsx": 1,
+		"import NameDialog from @/screens/name-dialog.tsx": 1
+	},
+	"packages/web/src/screens/ProjectComputerSettings.tsx": {
+		"import Tip from @/ui/patterns/tip.tsx": 1
+	},
+	"packages/web/src/screens/ProviderSettings.tsx": {
+		"<section>": 1,
+		"<span>": 2,
+		"<ul>": 1,
+		"DialogDescription": 1,
+		"DropdownMenuTrigger": 9,
+		"Input": 1,
+		"LetterTile": 4,
+		"SettingsRowIcon": 4,
+		"import LetterTile from @/ui/patterns/letter-tile.tsx": 1,
+		"import SearchField from @/ui/patterns/search-field.tsx": 1,
+		"import SegmentedControl from @/ui/primitives/segmented-control.tsx": 1,
+		"import Tip from @/ui/patterns/tip.tsx": 1,
+		"import TitleTag from @/ui/primitives/title-tag.tsx": 1
+	},
+	"packages/web/src/screens/ProviderSignIn.tsx": {
+		"<a>": 2,
+		"DialogDescription": 2,
+		"import CopyIconButton from @/ui/primitives/copy-icon-button.tsx": 1
+	},
+	"packages/web/src/screens/RoutineSchedule.tsx": {
+		"<input>": 1,
+		"Button": 2
+	},
+	"packages/web/src/screens/SettingsLayout.tsx": {
+		"import CloseButton from @/ui/patterns/close-button.tsx": 1,
+		"import Dialog from @base-ui/react/dialog": 1,
+		"import MemberAvatar from @/screens/member-avatar.tsx": 1,
+		"import ResizeHandle from @/ui/primitives/resize-handle.tsx": 1,
+		"import SectionLabel from @/ui/primitives/section-label.tsx": 1
+	},
+	"packages/web/src/screens/SidePanel.tsx": {
+		"<button>": 2,
+		"Button": 1,
+		"import BackButton from @/ui/primitives/back-button.tsx": 1,
+		"import CloseButton from @/ui/patterns/close-button.tsx": 1,
+		"import SectionLabel from @/ui/primitives/section-label.tsx": 1
+	},
+	"packages/web/src/screens/SlideStrip.tsx": {
+		"<div>": 1,
+		"DropdownMenuTrigger": 13,
+		"import Tip from @/ui/patterns/tip.tsx": 1
+	},
+	"packages/web/src/screens/TimeZoneDialog.tsx": {
+		"import Note from @/ui/primitives/note.tsx": 1,
+		"import SearchField from @/ui/patterns/search-field.tsx": 1
+	},
+	"packages/web/src/screens/ToolApprovalCard.tsx": {
+		"<div>": 2,
+		"Button": 16,
+		"DialogContent": 7,
+		"import CloseButton from @/ui/patterns/close-button.tsx": 1
+	},
+	"packages/web/src/screens/ToolCallValue.tsx": {
+		"<a>": 1,
+		"<div>": 1,
+		"<pre>": 1,
+		"Button": 1
+	},
+	"packages/web/src/screens/TypingIndicator.tsx": {
+		"import TypingDots from @/ui/primitives/typing-dots.tsx": 1
+	},
+	"packages/web/src/screens/UsageSettings.tsx": {
+		"<button>": 1,
+		"LetterTile": 4,
+		"import LetterTile from @/ui/patterns/letter-tile.tsx": 1,
+		"import SegmentedControl from @/ui/primitives/segmented-control.tsx": 1,
+		"import Tip from @/ui/patterns/tip.tsx": 1
+	},
+	"packages/web/src/screens/WorkspaceMemberSettings.tsx": {
+		"import MemberAvatar from @/screens/member-avatar.tsx": 1,
+		"import SegmentedControl from @/ui/primitives/segmented-control.tsx": 1
+	},
+	"packages/web/src/screens/WorkspaceSettings.tsx": {
+		"Button": 4,
+		"SettingsGroup": 1,
+		"import MemberAvatar from @/screens/member-avatar.tsx": 1,
+		"import SegmentedControl from @/ui/primitives/segmented-control.tsx": 1
+	},
+	"packages/web/src/screens/WorkspaceSetup.tsx": {
+		"<input>": 1,
+		"Button": 1,
+		"IconButton": 2,
+		"import SearchField from @/ui/patterns/search-field.tsx": 1
+	},
+	"packages/web/src/screens/activity.tsx": {
+		"CollapsibleContent": 2,
+		"CollapsibleTrigger": 8
+	},
+	"packages/web/src/screens/box-outlines.tsx": {
+		"<button>": 2,
+		"import Tip from @/ui/patterns/tip.tsx": 1
+	},
+	"packages/web/src/screens/emoji-picker-popover.tsx": {
+		"import Popover from @base-ui/react/popover": 1
+	},
+	"packages/web/src/screens/emoji-picker.tsx": {
+		"<button>": 2,
+		"SectionLabel": 7,
+		"import SectionLabel from @/ui/primitives/section-label.tsx": 1
+	},
+	"packages/web/src/screens/file-kinds.tsx": {
+		"<div>": 2
+	},
+	"packages/web/src/screens/floating-menu.stories.tsx": {
+		"<button>": 2
+	},
+	"packages/web/src/screens/leaving-the-app.tsx": {
+		"<a>": 1
+	},
+	"packages/web/src/screens/live-document-text.tsx": {
+		"<article>": 1,
+		"import CopyIconButton from @/ui/primitives/copy-icon-button.tsx": 1,
+		"import Tip from @/ui/patterns/tip.tsx": 1
+	},
+	"packages/web/src/screens/live-document.test.tsx": {
+		"import ToastProvider from @/ui/primitives/toast.tsx": 1
+	},
+	"packages/web/src/screens/live-editor-overlays.tsx": {
+		"<button>": 4,
+		"DropdownMenuTrigger": 9,
+		"IconButton": 4,
+		"SectionLabel": 3,
+		"Textarea": 3,
+		"import SectionLabel from @/ui/primitives/section-label.tsx": 1,
+		"import Tip from @/ui/patterns/tip.tsx": 1
+	},
+	"packages/web/src/screens/live-editor.tsx": {
+		"DropdownMenuTrigger": 13,
+		"import MemberAvatar from @/screens/member-avatar.tsx": 1,
+		"import Tip from @/ui/patterns/tip.tsx": 1,
+		"import useToastActions from @/ui/primitives/toast.tsx": 1
+	},
+	"packages/web/src/screens/member-avatar.test.tsx": {
+		"import MemberAvatar from @/screens/member-avatar.tsx": 1
+	},
+	"packages/web/src/screens/member-avatar.tsx": {
+		"AvatarFallback": 3
+	},
+	"packages/web/src/screens/text-entry-row.tsx": {
+		"Input": 1
+	},
+	"packages/web/src/screens/tool-access.tsx": {
+		"import SegmentedControl from @/ui/primitives/segmented-control.tsx": 1
+	},
+	"packages/web/src/shell/AccountMenu.tsx": {
+		"SidebarMenuButton": 3,
+		"import MemberAvatar from @/screens/member-avatar.tsx": 1,
+		"import initialOf from @/ui/patterns/letter-tile.tsx": 1
+	},
+	"packages/web/src/shell/Approvals.tsx": {
+		"<button>": 1,
+		"SectionLabel": 3,
+		"import SectionLabel from @/ui/primitives/section-label.tsx": 1
+	},
+	"packages/web/src/shell/Automations.tsx": {
+		"import ProblemMark from @/shell/attention-dot.tsx": 1,
+		"import useRender from @base-ui/react/use-render": 1
+	},
+	"packages/web/src/shell/AvatarPicker.tsx": {
+		"<input>": 3
+	},
+	"packages/web/src/shell/BotsDirectory.tsx": {
+		"IconButton": 1
+	},
+	"packages/web/src/shell/HelpMenu.tsx": {
+		"DialogTitle": 1
+	},
+	"packages/web/src/shell/IconRail.tsx": {
+		"Sidebar": 1,
+		"SidebarGroupContent": 2,
+		"SidebarMenuButton": 3,
+		"import AttentionDot from @/shell/attention-dot.tsx": 1
+	},
+	"packages/web/src/shell/LeadBotPicker.tsx": {
+		"DropdownMenuTrigger": 9
+	},
+	"packages/web/src/shell/MobileHome.tsx": {
+		"SectionLabel": 2,
+		"import SectionLabel from @/ui/primitives/section-label.tsx": 1,
+		"import sidebarRow from @/ui/primitives/sidebar-row.ts": 1
+	},
+	"packages/web/src/shell/MobileTabBar.tsx": {
+		"import CountBadge from @/ui/primitives/count-badge.tsx": 1,
+		"import MemberAvatar from @/screens/member-avatar.tsx": 1,
+		"import useRender from @base-ui/react/use-render": 1
+	},
+	"packages/web/src/shell/NewBot.tsx": {
+		"<button>": 3,
+		"<input>": 1,
+		"Button": 4,
+		"DialogContent": 4,
+		"LetterTile": 6,
+		"SectionLabel": 3,
+		"import BackButton from @/ui/primitives/back-button.tsx": 1,
+		"import BackChevron from @/ui/primitives/back-button.tsx": 1,
+		"import CloseButton from @/ui/patterns/close-button.tsx": 1,
+		"import LetterTile from @/ui/patterns/letter-tile.tsx": 1,
+		"import SearchField from @/ui/patterns/search-field.tsx": 1,
+		"import SectionLabel from @/ui/primitives/section-label.tsx": 1,
+		"import SegmentedControl from @/ui/primitives/segmented-control.tsx": 1
+	},
+	"packages/web/src/shell/NewProject.tsx": {
+		"import SegmentedControl from @/ui/primitives/segmented-control.tsx": 1
+	},
+	"packages/web/src/shell/NotificationsPrompt.tsx": {
+		"import CloseButton from @/ui/patterns/close-button.tsx": 1
+	},
+	"packages/web/src/shell/OwnerSidebar.tsx": {
+		"SidebarHeader": 2,
+		"import ProblemMark from @/shell/attention-dot.tsx": 1
+	},
+	"packages/web/src/shell/OwnerWork.tsx": {
+		"Button": 22,
+		"IconButton": 14,
+		"import FoldSection from @/ui/primitives/fold-section.tsx": 1,
+		"import Tip from @/ui/patterns/tip.tsx": 1,
+		"import sidebarRow from @/ui/primitives/sidebar-row.ts": 1
+	},
+	"packages/web/src/shell/SearchDialog.tsx": {
+		"Alert": 2,
+		"DialogContent": 5,
+		"SectionLabel": 3,
+		"SpacedText": 2,
+		"import Autocomplete from @base-ui/react/autocomplete": 1,
+		"import CloseButton from @/ui/patterns/close-button.tsx": 1,
+		"import SectionLabel from @/ui/primitives/section-label.tsx": 1
+	},
+	"packages/web/src/shell/Sidebar.tsx": {
+		"SidebarMenuButton": 1
+	},
+	"packages/web/src/shell/SidebarBot.tsx": {
+		"import Attention from @/shell/attention-dot.tsx": 1,
+		"import AttentionDot from @/shell/attention-dot.tsx": 1,
+		"import ProblemMark from @/shell/attention-dot.tsx": 1
+	},
+	"packages/web/src/shell/SidebarProject.tsx": {
+		"import initialOf from @/ui/patterns/letter-tile.tsx": 1
+	},
+	"packages/web/src/shell/Stage.tsx": {
+		"import BackButton from @/ui/primitives/back-button.tsx": 1
+	},
+	"packages/web/src/shell/You.tsx": {
+		"<a>": 1,
+		"LetterTile": 4,
+		"import LetterTile from @/ui/patterns/letter-tile.tsx": 1
+	},
+	"packages/web/src/shell/attention-dot.tsx": {
+		"import Tip from @/ui/patterns/tip.tsx": 1
+	},
+	"packages/web/src/ui/patterns/delete-dialog.tsx": {
+		"<button>": 2,
+		"<button> classes": 24,
+		"<div> classes": 5,
+		"DialogContent": 2,
+		"DialogDescription": 2,
+		"DialogTitle": 1
+	},
+	"packages/web/src/ui/patterns/dialog-form.tsx": {
+		"<button>": 2,
+		"<button> classes": 8,
+		"<div> classes": 5,
+		"<footer> classes": 6,
+		"<header> classes": 5,
+		"<span> classes": 1,
+		"DialogClose": 2,
+		"DialogContent": 4,
+		"DialogTitle": 4,
+		"import BACK_BUTTON from @/ui/primitives/back-button.tsx": 1,
+		"import BACK_LABEL_ON_PHONE from @/ui/primitives/back-button.tsx": 1,
+		"import BACK_ON_PHONE from @/ui/primitives/back-button.tsx": 1,
+		"import CloseButton from @/ui/patterns/close-button.tsx": 1,
+		"import SIDE_BY_SIDE from @/lib/media.ts": 1,
+		"import matchesMedia from @/lib/media.ts": 1
+	},
+	"packages/web/src/ui/patterns/empty-state.stories.tsx": {
+		"<div> classes": 3,
+		"Button": 2
+	},
+	"packages/web/src/ui/patterns/empty-state.tsx": {
+		"<div> classes": 15,
+		"<span> classes": 5
+	},
+	"packages/web/src/ui/patterns/search-field.stories.tsx": {
+		"import useSearchFilter from @/lib/search-filter.ts": 1
+	},
+	"packages/web/src/ui/patterns/search-field.test.tsx": {
+		"import SearchField from @/ui/patterns/search-field.tsx": 1
+	},
+	"packages/web/src/ui/patterns/settings-page.stories.tsx": {
+		"<button>": 1,
+		"<span> classes": 5
+	},
+	"packages/web/src/ui/patterns/settings-page.tsx": {
+		"<button>": 3,
+		"<button> classes": 33,
+		"<div> classes": 73,
+		"<fieldset> classes": 2,
+		"<h2> classes": 10,
+		"<input>": 1,
+		"<label> classes": 14,
+		"<p> classes": 10,
+		"<span> classes": 49,
+		"ChevronDown": 3,
+		"ChevronRight": 1,
+		"DropdownMenuTrigger": 11,
+		"Input": 1,
+		"SectionLabel": 2,
+		"import BACK_LABEL_ON_PHONE from @/ui/primitives/back-button.tsx": 1,
+		"import BACK_ON_PHONE from @/ui/primitives/back-button.tsx": 1,
+		"import LetterTile from @/ui/patterns/letter-tile.tsx": 1,
+		"import SIDE_BY_SIDE from @/lib/media.ts": 1,
+		"import SectionLabel from @/ui/primitives/section-label.tsx": 1,
+		"import SegmentedControl from @/ui/primitives/segmented-control.tsx": 1,
+		"import useMediaQuery from @/lib/media.ts": 1,
+		"import usePhoneBack from @/lib/back-navigation.ts": 1,
+		"import useRender from @base-ui/react/use-render": 1
+	},
+	"packages/web/src/ui/patterns/settings-row-icon.tsx": {
+		"<span> classes": 6
+	},
+	"packages/web/src/ui/primitives/fold-section.tsx": {
+		"import SectionLabel from @/ui/primitives/section-label.tsx": 1
+	},
+	"packages/web/src/ui/primitives/icon-button.tsx": {
+		"import Tip from @/ui/patterns/tip.tsx": 1
+	},
+	"packages/web/src/ui/primitives/toast.test.tsx": {
+		"import ToastProvider from @/ui/primitives/toast.tsx": 1,
+		"import useToastActions from @/ui/primitives/toast.tsx": 1
+	}
+}

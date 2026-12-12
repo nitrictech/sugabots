@@ -5,6 +5,7 @@ import { type ReactNode, useId } from "react";
 import { usePhoneBack } from "@/lib/back-navigation.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { LetterTile } from "@/ui/patterns/letter-tile.tsx";
+import { SettingsRowIcon } from "@/ui/patterns/settings-row-icon.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { BACK_LABEL_ON_PHONE, BACK_ON_PHONE } from "@/ui/primitives/back-button.tsx";
 import {
@@ -697,27 +698,6 @@ const STATUS_BADGE_TONES = {
 	off: { pill: "bg-chip text-muted-foreground", dot: "bg-muted-foreground" },
 	failed: { pill: "bg-destructive/12 text-destructive-text", dot: "bg-destructive" },
 } as const;
-
-/** A 28px square that stands for what a row is about: an app's letters, an icon. */
-export function SettingsRowIcon({
-	children,
-	className,
-}: {
-	children: ReactNode;
-	className?: string;
-}) {
-	return (
-		<span
-			aria-hidden
-			className={cn(
-				"grid size-7 shrink-0 place-items-center rounded-sm border border-border-strong font-semibold text-soft-foreground text-xs",
-				className,
-			)}
-		>
-			{children}
-		</span>
-	);
-}
 
 /** A row that adds to its group, such as New bot: a square with a plus, and what it adds, quieter than the rows above it. */
 export function SettingsAddRow({ label, onClick }: { label: string; onClick: () => void }) {

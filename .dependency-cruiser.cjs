@@ -37,166 +37,25 @@ const componentsToReplace = Array.from(
 	),
 	([, link]) => posix.join("ui/components", link),
 );
-// The web app's files that already used one when this rule was added. Take a file off once it uses
-// none, and never add one.
-const filesStillUsingComponentsToReplace = [
-	"packages/web/src/api.test-support.tsx",
-	"packages/web/src/lib/route.test-support.tsx",
-	"packages/web/src/lib/search-filter.test.tsx",
-	"packages/web/src/main.tsx",
-	"packages/web/src/screens/AutomationMoreMenu.tsx",
-	"packages/web/src/screens/AutomationPanel.tsx",
-	"packages/web/src/screens/AutomationRepository.tsx",
-	"packages/web/src/screens/AutomationRun.tsx",
-	"packages/web/src/screens/AutomationTriggerKinds.tsx",
-	"packages/web/src/screens/AutomationWebhook.tsx",
-	"packages/web/src/screens/AutomationsStage.tsx",
-	"packages/web/src/screens/BotSettingsPage.tsx",
-	"packages/web/src/screens/BotsWithoutModelNotice.tsx",
-	"packages/web/src/screens/ChatComposer.tsx",
-	"packages/web/src/screens/ChatHeader.tsx",
-	"packages/web/src/screens/ChatMessages.tsx",
-	"packages/web/src/screens/ChatPane.tsx",
-	"packages/web/src/screens/ComputerSettings.tsx",
-	"packages/web/src/screens/ConnectorPage.tsx",
-	"packages/web/src/screens/ConnectorsNotice.tsx",
-	"packages/web/src/screens/ConnectorsSettings.tsx",
-	"packages/web/src/screens/DesktopViewer.tsx",
-	"packages/web/src/screens/DetailsPanel.tsx",
-	"packages/web/src/screens/FileCards.tsx",
-	"packages/web/src/screens/FileChatPanel.tsx",
-	"packages/web/src/screens/FileChatSuggestions.tsx",
-	"packages/web/src/screens/Files.tsx",
-	"packages/web/src/screens/GitHubConnect.tsx",
-	"packages/web/src/screens/LayoutPicker.tsx",
-	"packages/web/src/screens/LiveDocumentBlocks.tsx",
-	"packages/web/src/screens/LiveDocumentOutline.tsx",
-	"packages/web/src/screens/LiveFileEditor.tsx",
-	"packages/web/src/screens/MarkdownLink.tsx",
-	"packages/web/src/screens/MemberList.tsx",
-	"packages/web/src/screens/MentionCard.tsx",
-	"packages/web/src/screens/MessageFiles.tsx",
-	"packages/web/src/screens/MessageReactions.tsx",
-	"packages/web/src/screens/ParticipantAvatar.tsx",
-	"packages/web/src/screens/ParticipantFaces.tsx",
-	"packages/web/src/screens/ProjectChatMenu.tsx",
-	"packages/web/src/screens/ProjectComputerSettings.tsx",
-	"packages/web/src/screens/ProviderSettings.tsx",
-	"packages/web/src/screens/ProviderSignIn.tsx",
-	"packages/web/src/screens/SettingsLayout.tsx",
-	"packages/web/src/screens/SidePanel.tsx",
-	"packages/web/src/screens/SlideStrip.tsx",
-	"packages/web/src/screens/TimeZoneDialog.tsx",
-	"packages/web/src/screens/ToolApprovalCard.tsx",
-	"packages/web/src/screens/TypingIndicator.tsx",
-	"packages/web/src/screens/UsageSettings.tsx",
-	"packages/web/src/screens/WorkspaceMemberSettings.tsx",
-	"packages/web/src/screens/WorkspaceSettings.tsx",
-	"packages/web/src/screens/WorkspaceSetup.tsx",
-	"packages/web/src/screens/box-outlines.tsx",
-	"packages/web/src/screens/emoji-picker.tsx",
-	"packages/web/src/screens/live-document-text.tsx",
-	"packages/web/src/screens/live-document.test.tsx",
-	"packages/web/src/screens/live-editor-overlays.tsx",
-	"packages/web/src/screens/live-editor.tsx",
-	"packages/web/src/screens/member-avatar.test.tsx",
-	"packages/web/src/screens/tool-access.tsx",
-	"packages/web/src/shell/AccountMenu.tsx",
-	"packages/web/src/shell/Approvals.tsx",
-	"packages/web/src/shell/Automations.tsx",
-	"packages/web/src/shell/IconRail.tsx",
-	"packages/web/src/shell/MobileHome.tsx",
-	"packages/web/src/shell/MobileTabBar.tsx",
-	"packages/web/src/shell/NewBot.tsx",
-	"packages/web/src/shell/NewProject.tsx",
-	"packages/web/src/shell/NotificationsPrompt.tsx",
-	"packages/web/src/shell/OwnerSidebar.tsx",
-	"packages/web/src/shell/OwnerWork.tsx",
-	"packages/web/src/shell/SearchDialog.tsx",
-	"packages/web/src/shell/SidebarBot.tsx",
-	"packages/web/src/shell/SidebarProject.tsx",
-	"packages/web/src/shell/Stage.tsx",
-	"packages/web/src/shell/You.tsx",
-	"packages/web/src/shell/attention-dot.tsx",
-	"packages/web/src/ui/patterns/dialog-form.tsx",
-	"packages/web/src/ui/patterns/search-field.test.tsx",
-	"packages/web/src/ui/patterns/settings-page.tsx",
-	"packages/web/src/ui/primitives/fold-section.tsx",
-	"packages/web/src/ui/primitives/icon-button.tsx",
-	"packages/web/src/ui/primitives/toast.test.tsx",
-];
-// The resolver leaves the web app's @/ alias unresolved, so match it alongside resolved paths.
+// The website also uses @/. Only the web app defines @/ui.
 const webSource = "(?:packages/web/src|@)";
-
-/**
- * Each layer of the web app's `ui`, by its folder, and the layers its files may import: those
- * beneath it, and for tokens and primitives their own, but a pattern no other pattern. The app,
- * outside `ui`, may import any of them.
- */
 const uiLayersMayImport = {
 	tokens: ["tokens"],
 	primitives: ["tokens", "primitives"],
-	patterns: ["tokens", "primitives"],
+	patterns: ["tokens", "primitives", "patterns"],
 };
-// The ui files that already imported a layer theirs may not when the rules were added. Take a file
-// off once it imports none, and never add one.
-const uiFilesImportingOutsideTheirLayers = [
-	"packages/web/src/ui/patterns/dialog-form.tsx",
-	"packages/web/src/ui/patterns/letter-tile.tsx",
-	"packages/web/src/ui/patterns/settings-page.tsx",
-	"packages/web/src/ui/primitives/icon-button.tsx",
-];
-// The ui files that already imported the app when the rule was added. Take a file off once it
-// imports none of it, and never add one.
-const uiFilesImportingTheApp = [
-	"packages/web/src/ui/patterns/dialog-form.tsx",
-	"packages/web/src/ui/patterns/settings-page.tsx",
-];
-// The web app's files outside `ui/primitives` that already imported Base UI when the rule was
-// added. Take a file off once it imports none, and never add one.
-const filesStillImportingBaseUi = [
-	"packages/web/src/lib/back-navigation.ts",
-	"packages/web/src/lib/resource-owner.tsx",
-	"packages/web/src/screens/BotSettingsPage.tsx",
-	"packages/web/src/screens/ConnectorsSettings.tsx",
-	"packages/web/src/screens/DetailsPanel.tsx",
-	"packages/web/src/screens/LayoutPicker.tsx",
-	"packages/web/src/screens/MentionCard.tsx",
-	"packages/web/src/screens/SettingsLayout.tsx",
-	"packages/web/src/screens/emoji-picker-popover.tsx",
-	"packages/web/src/shell/Automations.tsx",
-	"packages/web/src/shell/IconRail.tsx",
-	"packages/web/src/shell/MobileTabBar.tsx",
-	"packages/web/src/shell/OwnerSidebar.tsx",
-	"packages/web/src/shell/SearchDialog.tsx",
-	"packages/web/src/ui/patterns/settings-page.tsx",
-];
-/**
- * What the ui rules leave out: stories, tests and their support, as this file's other rules leave
- * them out, and shadcn's examples, which are written before Storybook runs and never committed.
- */
-const notCheckedByUiRules = [
-	"\\.stories\\.[cm]?[jt]sx?$",
-	"\\.test\\.[cm]?[jt]sx?$",
-	"\\.test-support\\.[cm]?[jt]sx?$",
-	"^packages/web/src/ui/primitives/examples/",
-];
-/** The packages the ui rules name, which the cruise keeps, unfollowed, so a rule sees them imported. */
 const packagesNamedByRules = ["@base-ui/react", "@tanstack/react-router", "@tanstack/react-query"];
-/** Regular expressions matching each of `files`, and nothing else. */
-const exactly = (files) => files.map((file) => `^${file.replaceAll(".", "\\.")}$`);
-
 /** @type {import("dependency-cruiser").IConfiguration} */
 module.exports = {
 	forbidden: [
 		...packageRules,
 		{
-			name: "no-new-imports-of-components-to-replace",
+			name: "ui-no-imports-of-components-to-replace",
 			comment: `Use the shadcn replacement listed in ${replacementGuide}.`,
 			severity: "error",
 			from: {
-				path: "^packages/web/src/(?:([a-z0-9/-]+)\\.tsx?$|)",
-				pathNot: ["\\.stories\\.[cm]?[jt]sx?$", ...exactly(filesStillUsingComponentsToReplace)],
+				path: "^packages/web/src/(.+)\\.tsx?$",
+				pathNot: "\\.stories\\.[cm]?[jt]sx?$",
 			},
 			to: {
 				path: `^${webSource}/(${componentsToReplace.join("|")})(?:\\.ts|\\.tsx)?$`,
@@ -210,7 +69,6 @@ module.exports = {
 			severity: "error",
 			from: {
 				path: `^packages/web/src/ui/${layer}/`,
-				pathNot: [...notCheckedByUiRules, ...exactly(uiFilesImportingOutsideTheirLayers)],
 			},
 			to: { path: `^${webSource}/ui/`, pathNot: `^${webSource}/ui/(?:${allowed.join("|")})/` },
 		})),
@@ -221,30 +79,35 @@ module.exports = {
 			severity: "error",
 			from: {
 				path: "^packages/web/src/ui/",
-				pathNot: [...notCheckedByUiRules, ...exactly(uiFilesImportingTheApp)],
+				// The untracked shadcn examples use Storybook's adapters for upstream hooks.
+				pathNot: "^packages/web/src/ui/primitives/examples/",
 			},
 			to: {
 				path: [
 					`^${webSource}/(?!ui/)`,
 					"^packages/(?:sdk|contracts)/",
-					"(?:^|/)node_modules/@tanstack/react-(?:router|query)/",
+					"^@sugabots/(?:sdk|contracts)(?:/|$)",
+					"(?:^|/)@tanstack/react-(?:router|query)(?:/|$)",
 				],
 			},
 		},
 		{
-			name: "base-ui-only-in-ui-primitives",
+			name: "ui-base-ui-only-in-primitives",
 			comment:
 				"Only packages/web/src/ui/primitives uses Base UI. Everything else in the web app composes the primitives.",
 			severity: "error",
 			from: {
 				path: "^packages/web/",
-				pathNot: [
-					"^packages/web/src/ui/primitives/",
-					...notCheckedByUiRules,
-					...exactly(filesStillImportingBaseUi),
-				],
+				pathNot: "^packages/web/src/ui/primitives/",
 			},
-			to: { path: "(?:^|/)node_modules/@base-ui/react/" },
+			to: { path: "(?:^|/)@base-ui/react(?:/|$)" },
+		},
+		{
+			name: "no-circular-patterns",
+			severity: "error",
+			comment: "Patterns can compose other patterns. Move shared parts out of a cycle.",
+			from: { path: "^packages/web/src/ui/patterns/" },
+			to: { circular: true },
 		},
 		{
 			name: "packages-declare-what-they-import",

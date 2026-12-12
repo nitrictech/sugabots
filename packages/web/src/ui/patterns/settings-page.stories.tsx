@@ -2,6 +2,7 @@ import { Repeat } from "lucide-react";
 import { useState } from "react";
 import { expect, fn } from "storybook/test";
 import preview from "#storybook/preview";
+import { SettingsRowIcon } from "@/ui/patterns/settings-row-icon.tsx";
 import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
 import {
@@ -12,7 +13,6 @@ import {
 	SettingsRadioList,
 	SettingsRow,
 	SettingsRowAlert,
-	SettingsRowIcon,
 	SettingsValue,
 } from "./settings-page.tsx";
 

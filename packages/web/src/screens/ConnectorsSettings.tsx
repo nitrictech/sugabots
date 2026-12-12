@@ -56,9 +56,9 @@ import {
 	SettingsFieldRow,
 	SettingsGroup,
 	SettingsRow,
-	SettingsRowIcon,
 	SettingsValue,
 } from "@/ui/patterns/settings-page.tsx";
+import { SettingsRowIcon } from "@/ui/patterns/settings-row-icon.tsx";
 import { Tip } from "@/ui/patterns/tip.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
