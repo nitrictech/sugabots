@@ -24,7 +24,7 @@ import {
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { Alert } from "@/ui/alert.tsx";
 import { Button, buttonVariants } from "@/ui/button.tsx";
-import { LabelledRule } from "@/ui/labelled-rule.tsx";
+import { FieldSeparator } from "@/ui/field.tsx";
 import { TitleTag } from "@/ui/title-tag.tsx";
 import { TypingDots } from "@/ui/typing-dots.tsx";
 import { MessageMarkdown } from "./MessageMarkdown.tsx";
@@ -122,8 +122,9 @@ export function RunDivider({
 	chatId: string | undefined;
 }) {
 	const words = runDay(at);
+	// Matches the messages' own side and top padding; these classes could go if the chat column spaced its rows.
 	return (
-		<LabelledRule className="pt-4 pb-1.5">
+		<FieldSeparator className="mx-5 mt-6 mb-0">
 			{chatId ? (
 				<OwnerLink
 					owner={owner}
@@ -135,7 +136,7 @@ export function RunDivider({
 			) : (
 				words
 			)}
-		</LabelledRule>
+		</FieldSeparator>
 	);
 }
 
@@ -154,7 +155,8 @@ export function NextRunDivider({
 	const full = useAutomations(automation.projectId).data?.find((one) => one.id === automation.id);
 	const words = automation.state === "paused" ? "Paused" : full && nextRunWords(full);
 	if (!words) return null;
-	return <LabelledRule className="pt-4 pb-1.5">{words}</LabelledRule>;
+	// Matches the messages' own side and top padding; these classes could go if the chat column spaced its rows.
+	return <FieldSeparator className="mx-5 mt-6 mb-0">{words}</FieldSeparator>;
 }
 
 /**
