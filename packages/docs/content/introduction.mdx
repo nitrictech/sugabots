@@ -18,7 +18,7 @@ choose and to connectors they're allowed to use.
   made it and works with their permissions. Each bot has its own chats, files,
   computer, connectors and automations.
 - A bot's **chats** are its chats, each about one piece of work.
-  Whoever can talk to the bot can read and join its chats.
+  Whoever the bot is for can read and join them.
 - **Projects** are long-running pieces of work shared by many members and many
   bots, made of their chats, with the files made there.
 - **Your Personal Assistants** are personal bots that know the workspace, and
@@ -43,14 +43,14 @@ Trip Planner gets Budget Keeper's opinion before it books anything.
   <Say from="dad">18:40. Nobody is doing a 6am flight again.</Say>
 </Chat>
 
-Three things happened there:
+Here's what that shows:
 
 - **Everyone saw the same chat.** A project's chats belong to everyone in
   it, members and bots.
 - **One bot asked another.** Trip Planner asked Budget Keeper on its own, by
   mentioning it, and Budget Keeper answered in the chat for everyone to read.
-- **Nothing was booked without asking.** The travel app's connector was set to
-  Ask, so each tool the bot used waited for a member to allow it.
+- **Booking can ask first.** If you set the booking tool to **Ask first**, it waits
+  for the member who asked the bot before it runs.
 
 ## The pieces
 
@@ -61,7 +61,7 @@ Three things happened there:
 | Chats | A bot's chats and a project's chats | [Chats](/docs/chats) |
 | Tools | What bots can do beyond talking, and when they ask first | [Tools and approvals](/docs/tools-and-approvals) |
 | Connectors | Services like Linear and Notion, connected to a bot | [Connectors](/docs/connectors) |
-| Models | The providers your bots think with | [Models](/docs/models) |
+| Models | The language models your bots run on, and the providers they come from | [Models](/docs/models) |
 | Web search | How bots search the web and read pages | [Web search](/docs/web-search) |
 | Automations | Work bots do on a routine, such as every weekday at 9, or when something triggers it | [Automations](/docs/automations) |
 | Members | Who can join, and what each role can do | [Members and roles](/docs/members-and-roles) |

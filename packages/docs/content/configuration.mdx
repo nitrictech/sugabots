@@ -18,7 +18,7 @@ set them under `environment` in `compose.yml`.
 
 | Variable                   | Default                                | Description                                                                                                                                               |
 | -------------------------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NODE_ENV`                 | `development`                          | `development` or `production`. The published Docker image sets `production`.                                                                                                                            |
+| `NODE_ENV`                 | `development`                          | `development`, `production` or `test`. The published Docker image sets `production`.                                                                                                                            |
 | `PORT`                     | `3000`                                 | Port the API binds.                                                                                                                                       |
 | `PUBLIC_URL`               | `http://localhost:` followed by `PORT` | Where a browser reaches the API, without its `/api` path. Links in emails and OAuth redirects start here, so it must not be a container-internal address. |
 | `WEB_APP_URL`              | `PUBLIC_URL`                           | Where the web app is served, when it's hosted apart from the API. Invitation and referral links, and connector sign-ins, return here.                                      |
@@ -49,7 +49,7 @@ new name, keep the existing value to preserve access to saved secrets.
 
 | Variable                               | Default | Description                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | -------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ALLOW_UNSAFE_WORKSPACE_URLS`          | `false` | Whether the addresses a workspace gives, for its model, search and computer providers and its connectors, may be plain HTTP or on a local network such as localhost or your LAN. Unsafe because plain HTTP is unencrypted and a workspace can then reach whatever else is on your network. Turn it on for a self-hosted install using Ollama, LM Studio, vLLM, local MCP servers, or computer providers on the same server or LAN; keep it off on a server serving other members' workspaces. |
+| `ALLOW_UNSAFE_WORKSPACE_URLS`          | `false` in production, `true` otherwise | Whether the addresses a workspace gives, for its model, search and computer providers and its connectors, may be plain HTTP or on a local network such as localhost or your LAN. Unsafe because plain HTTP is unencrypted and a workspace can then reach whatever else is on your network. Turn it on for a self-hosted install using Ollama, LM Studio, vLLM, local MCP servers, or computer providers on the same server or LAN; keep it off on a server serving other members' workspaces. The [Quickstart](/docs/quickstart)'s `compose.yml` turns it on. |
 | `ALLOW_PRIVATE_WEB_FETCH_NETWORK`      | `false` | Whether a bot's `web_fetch` tool may read pages at private addresses. Turn it on for a self-hosted install whose bots should read an intranet.                                                                                                                                                                                                                                                                                                          |
 
 The IPv4 link-local range `169.254.0.0/16` and the IPv6 link-local range
@@ -76,7 +76,8 @@ The IPv4 link-local range `169.254.0.0/16` and the IPv6 link-local range
 ## Web app
 
 Vite inlines anything prefixed `VITE_` into the bundle, so nothing secret goes
-here.
+here. The Docker image comes with the web app already built, so setting these
+in `compose.yml` changes nothing. They apply when you build the web app yourself.
 
 | Variable       | Default                         | Description                                                                            |
 | -------------- | ------------------------------- | -------------------------------------------------------------------------------------- |

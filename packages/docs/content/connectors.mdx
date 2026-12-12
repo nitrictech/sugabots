@@ -52,12 +52,15 @@ Whoever may change a project adds and manages its connectors, signs them in
 and chooses their tools' access: in a project members made, the owner and
 admins. Everyone in the project can see which connectors it has.
 
-Anyone who can talk to a bot can see its own connectors. For public or private
+Anyone who can talk to a bot in its own chats can see its own connectors. For public or private
 bots, the workspace's owner and admins can manage them, as can the bot's creator
 if they can talk to it and have a role other than viewer. You manage connectors
 for your own personal bots unless you're a viewer, and for your
 [Personal Assistants](/docs/bots#personal-assistants) whatever your role. The owner and admins can
-turn off another member's personal bot's connectors.
+turn off another member's personal bot's connectors. In a bot's own chats, the
+chat's details list each of the bot's connectors that has a tool it can use,
+and any whose sign-in expired. A project's are on its **Connectors**
+page.
 
 ## Add one
 
@@ -75,6 +78,7 @@ These sign in with one click. Pick one, then **Connect** and sign in to the serv
 | Notion | Pages and databases |
 | Sentry | Errors and performance issues |
 | Jira | Issues and boards |
+| Suga | Projects, environments and deployments |
 
 ### Any other MCP server
 
@@ -101,7 +105,8 @@ you can change it from the connector's settings.
 An HTTP endpoint lets bots call a web API that isn't an MCP server. Choose
 **Something else**, then **HTTP endpoint**, and fill in:
 
-- **Address**: the API's base URL, such as `https://api.example.com/v1`.
+- **Name**: what it's called in Sugabots.
+- **Server URL**: the API's base URL, such as `https://api.example.com/v1`.
   Requests only go to paths under it.
 - **Sign in with**: **Token** sends `Authorization: Bearer <token>`, and
   **Header** sends a secret in the header you name. Leave it empty for an API
@@ -111,16 +116,20 @@ Each endpoint has one tool per method, named like `alerts__get`: `get`,
 `post`, `put`, `patch` and `delete`. A bot gives a path, query parameters,
 headers and, except for `get` and `delete`, a body. It gets back the status,
 the `content-type`, `location`, `retry-after` and `x-request-id` headers, and
-up to 5 MB of body. Redirects come back to the bot and aren't followed.
+the response body if it is at most 5 MiB. Larger responses return an error.
+Redirects come back to the bot and aren't followed.
 
 Bots never see the secret. Sugabots adds it after the bot has written the
 request, refuses a request that sets that header itself, and replaces the
 secret with `[credential]` wherever the API sends it back. A bot can't send it
 to another address.
 
-The tools start with `get` on **Allow**, `delete` on **Off**, and the others on
-**Ask**. Set `post` to **Allow** for bots that should send without waiting for
-a member, such as from an [automation](/docs/automations).
+The tools start with `get` on **Allowed**, `delete` on **Off**, and the others on
+**Ask first**. Set `post` to **Allowed** for bots that should send without waiting for
+a member, such as from an [automation](/docs/automations). A
+[personal bot](/docs/bots#public-private-and-personal) still asks its creator
+before a call that changes something, and before every call in a run that
+something outside Sugabots started.
 
 **Test connector** checks the address against the
 [network settings](/docs/configuration#network) again. It sends nothing to the
@@ -149,10 +158,14 @@ The project's computer uses the project's own GitHub app for read-only Git sign-
 ## Look after it
 
 Open **Connectors** beside the chats of the bot or project that holds the
-connector, then the connector, to see its tools. Its **⋯** menu
-signs in again or replaces its secret, and **Test connector** asks the server
-which tools it offers right now. Below that, choose **Allow**, **Ask** or
-**Off** for a whole group of tools at once, or for each one. Tools are named
+connector, then the connector, to see its tools. At the top, a connector that
+uses **Sign in** has **Reconnect** to sign it in once more, or **Sign in again**
+once its sign-in has expired. One that uses a token or header has **Replace
+secret** to give it a new secret, or **Add access token** or **Add secret**
+while it has none. For an MCP connector, **Test connector** asks the server which tools it
+offers right now. Below that, choose **Allowed**, **Ask first** or **Off** for the
+tools that only read and for those that make changes. **Individual tools** sets
+a tool differently from its group. Tools are named
 after the connector, like `linear__list_issues`, so bots can tell connectors apart.
 
 If a server can't be reached, its tools are left out of that turn and the bot
@@ -170,8 +183,9 @@ or entering its details again.
 
 ### Check the server yourself
 
-Ask the server for its tools from the machine that runs Sugabots, with the
-credential the connector sends. This takes Sugabots out of the picture:
+From the machine that runs Sugabots, check that the server answers and
+accepts the credential the connector sends. This takes Sugabots out of the
+picture:
 
 ```sh
 curl -i https://mcp.example.com/mcp \
@@ -181,7 +195,13 @@ curl -i https://mcp.example.com/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"curl","version":"0"}}}'
 ```
 
-A working server answers `200` with JSON describing itself. If `curl` fails
+For a connector that signs in with **Header**, send the header you named and
+its secret in place of the `Authorization` line. If it sends no credential,
+leave that line out.
+
+A working server answers `200` and describes itself, either as JSON or as
+`event:` and `data:` lines. Sugabots reads both. To see which
+tools it offers, use **Test connector** on the connector. If `curl` fails
 the same way, the problem is in the server, its address or the credential, not
 in Sugabots. The full error behind each message is in Sugabots' logs:
 `docker compose logs sugabots`.
@@ -230,7 +250,8 @@ yet. Connect with an access token from the server instead.
 
 ### The server URL isn't allowed
 
-By default, an installation only connects to `https://` addresses on the public
-internet, so that one workspace can't reach other services on the network or
+In production, Sugabots only connects to `https://` addresses on the public
+internet by default, so a workspace can't reach other services on the network or
 send keys unencrypted. Whoever runs Sugabots can allow plain HTTP and local
 network addresses with the [network settings](/docs/configuration#network).
+The [Quickstart](/docs/quickstart)'s Compose file already allows them.

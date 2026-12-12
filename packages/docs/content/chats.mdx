@@ -8,10 +8,11 @@ There are two places to chat:
 - A [project](/docs/projects)'s **chats** are shared by all its members and
   bots. Each is about one piece of work.
 - A **bot's chats** are chats with that one bot. Open a bot and write
-  in the box that says "Message Trip Planner" to start one. Every bot has its
+  in its message box to start one. Every bot has its
   own hidden project for them, which it leads alone, so they work just as a
-  project's chats do. Whoever can talk to the bot can read and join its
-  chats.
+  project's chats do. Everyone in the workspace can read and join a public
+  bot's chats. A private bot's are for its members, and a personal bot's for
+  its creator.
 
 Members talk to each other in a project's chats: there are no chats
 between members alone.
@@ -22,10 +23,14 @@ admins and editors who can talk to it can resolve or reopen a chat. Viewers can
 do this in chats with their own Personal Assistants. Resolved chats are listed at the
 foot of the sidebar.
 
+In a bot's or project's sidebar, a chat with a waiting approval for you or
+an unread mention of you stays in its usual place in **Chats**. A waving hand and **Needs you**
+appear where the row would otherwise show its time or **Working**.
+
 ## Who answers?
 
-Every project has a **lead bot**, and the same rule picks who answers in every
-chat:
+Every project has a **lead bot**. In the project's chats and in a bot's own
+chats, the first rule that fits picks who answers:
 
 - **Mention bots** in the project, and every bot you mention answers, all at once.
 - **Reply to a bot's message**, and that bot answers.
@@ -69,9 +74,8 @@ what they said.
 </Chat>
 
 A bot asks for whoever it's answering: the bot it asks works with that
-member's access, and its tool calls are approved as any bot's in the chat
-are. In an automation's run, it works for the run, and the run ends once the
-bots it asked have answered.
+member's permissions in the project. In an automation's run, it works for
+the run. The first bot can use the replies before the run finishes.
 
 A few rules keep this from getting out of hand:
 
@@ -108,10 +112,19 @@ You can interrupt a reply if you asked for it, or if you can manage the
 project the chat is in. For an automation's run, those who can approve the
 run's tool calls can interrupt it too.
 
+## Files in a reply
+
+When a bot shares a page or other file it wrote, the reply shows a card with
+a preview above a line such as "Page by Researcher". A page from a run a
+webhook or GitHub event started shows **Load page** in place of its preview
+until you choose it. Select the line to open
+the file beside the chat on wider screens, or over it on a phone. With a file
+open beside the chat, the cards show just their lines.
+
 ## Working on a computer
 
 The workspace needs an enabled computer provider, and the bot needs
-**Computer use** turned on in its settings. In a project chat, the bot can
+**Computer** turned on under **Built-in tools** in its settings. In a project chat, the bot can
 work on the computer for the project's editors, admins and owner. Viewers
 can watch its desktop. See [the project's computer](/docs/projects#computer).
 
@@ -142,7 +155,9 @@ You choose what you hear about:
 
 Unless you chose Nothing, you also hear when a bot can't finish its reply to
 you, and when a run of an automation you made or started fails. In **Settings →
-Notifications** you can turn the first off, and hear of every run or none.
+Notifications** you can turn the first off and choose whether to hear of
+every run of those automations, only failed ones, or none. A canceled run
+notifies nobody.
 
 Right-click a project in the sidebar to give it a level of its own, or to mute
 it, for good or, under **More options**, for a while, and right-click a bot to
@@ -167,9 +182,10 @@ How it works:
 - **It happens in the background.** Nobody waits for it, and nothing shows in
   the chat.
 - **Recent messages stay whole.** The bot keeps rereading the latest messages
-  word for word. The ones before them become a condensed account of what was
-  decided, asked for and promised, what's still open, and key details like
-  dates and prices, along with who said each thing.
+  word for word. As many of the ones before them as Sugabots can condense at
+  once become a condensed account of what was decided, asked for and promised,
+  what's still open, and key details like dates and prices, along with who
+  said each thing. Older ones are left out of what the bot rereads.
 - **The condensed account carries forward.** When the chat fills up again, the
   new one builds on the last.
 - **The bot can look further back.** The condensed account can't hold everything. When the

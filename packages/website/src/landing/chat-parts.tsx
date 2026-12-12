@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import type { ReactNode } from "react";
-import { type ChatAuthor, ChatMessage, ChatText } from "@/components/chat";
+import { type ChatAuthor, ChatMessage, ChatText, withMentions } from "@/components/chat";
 
 interface MessageRowProps {
 	author: ChatAuthor;
@@ -14,13 +14,8 @@ interface MessageRowProps {
 /** One message as the app shows it, in the landing page's palette. */
 export function MessageRow({ author, time, text, children, className }: MessageRowProps) {
 	return (
-		<ChatMessage
-			author={author}
-			avatarSize="sm"
-			time={time}
-			className={cn("landing-chat-colours", className)}
-		>
-			<ChatText>{text}</ChatText>
+		<ChatMessage author={author} time={time} className={cn("landing-chat-colours", className)}>
+			<ChatText>{withMentions(text)}</ChatText>
 			{children}
 		</ChatMessage>
 	);

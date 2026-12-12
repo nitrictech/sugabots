@@ -7,6 +7,9 @@
 @source "../../avatars/src";
 @source "../../provider-logos/src";
 
+/* The site is dark in every colour scheme, so `dark:` always applies. */
+@custom-variant dark (&:where(:root, :root *));
+
 /* A window wide and tall enough for the landing page's workspace section to pin while scrolling steps through it; kept in step with `PINNING_QUERY` in workspace-section.tsx. */
 @custom-variant pinned (@media (width >= 64rem) and (height >= 44rem));
 
@@ -43,8 +46,8 @@
 }
 
 /*
- * The landing page's palette: the app's dark UI, in every colour scheme. The
- * docs use the themed tokens below instead.
+ * The site's palette: the app's dark UI, in every colour scheme, on the landing
+ * page and the docs alike. The themed tokens below are drawn from it.
  */
 @theme {
 	--color-landing-page: #0a0a0a;
@@ -77,6 +80,23 @@
 	--color-landing-pill-hover: #d4d4d8;
 	/* Stripe's mark in the approval demo. */
 	--color-landing-stripe: var(--color-indigo-500);
+	/* The viewer's own message in the demos of the app: its indigo bubble. */
+	--color-landing-own: var(--color-indigo-500);
+	/* A mention set in a message, as the app's chip. */
+	--color-landing-mention: rgb(255 255 255 / 0.1);
+	/* The colours the app sets members' names in, so a chat tells them apart: its dark theme's. */
+	--color-landing-name-1: var(--color-pink-400);
+	--color-landing-name-2: var(--color-blue-400);
+	--color-landing-name-3: var(--color-emerald-400);
+	--color-landing-name-4: var(--color-amber-300);
+	--color-landing-name-5: var(--color-violet-400);
+	--color-landing-name-6: var(--color-red-400);
+	--color-landing-name-7: var(--color-cyan-400);
+	--color-landing-name-8: var(--color-lime-400);
+	--color-landing-name-9: var(--color-orange-400);
+	--color-landing-name-10: var(--color-fuchsia-400);
+	/* A member's initials on a face as small as the app's, at a message's head. */
+	--text-3xs: 0.4375rem;
 	/* The logo's four dots, in order. */
 	--color-landing-logo-green: #22c55e;
 	--color-landing-logo-blue: #38bdf8;
@@ -87,51 +107,29 @@
 }
 
 :root {
-	color-scheme: light;
+	color-scheme: dark;
 	--radius: 0.625rem;
 	/* The site header's height, which the docs' sticky sidebars sit under. */
 	--site-header-height: 76px;
 
-	--background: var(--color-white);
-	--foreground: var(--color-zinc-900);
-	--card: var(--color-zinc-50);
-	--card-foreground: var(--color-zinc-900);
-	--primary: var(--color-zinc-900);
-	--primary-foreground: var(--color-white);
-	--secondary: var(--color-zinc-100);
-	--secondary-foreground: var(--color-zinc-900);
-	--muted: var(--color-zinc-100);
-	--muted-foreground: var(--color-zinc-500);
-	--destructive: var(--color-red-600);
-	--border: var(--color-zinc-200);
-	--input: var(--color-zinc-300);
-	--ring: var(--color-zinc-400);
-	--brand: var(--color-indigo-600);
-	--brand-foreground: var(--color-white);
-	/* The app's link colour, as the demo chats show links. */
-	--link: #4f5bd5;
-}
-
-@media (prefers-color-scheme: dark) {
-	:root {
-		color-scheme: dark;
-
-		--background: var(--color-zinc-950);
-		--foreground: var(--color-zinc-100);
-		--card: var(--color-zinc-900);
-		--card-foreground: var(--color-zinc-100);
-		--primary: var(--color-zinc-100);
-		--primary-foreground: var(--color-zinc-950);
-		--secondary: var(--color-zinc-800);
-		--secondary-foreground: var(--color-zinc-100);
-		--muted: var(--color-zinc-800);
-		--muted-foreground: var(--color-zinc-400);
-		--destructive: var(--color-red-500);
-		--border: var(--color-zinc-800);
-		--input: var(--color-zinc-700);
-		--ring: var(--color-zinc-600);
-		--link: #aebbff;
-	}
+	--background: var(--color-landing-page);
+	--foreground: var(--color-landing-text);
+	--card: var(--color-landing-card);
+	--card-foreground: var(--color-landing-text);
+	--primary: var(--color-landing-text);
+	--primary-foreground: var(--color-landing-page);
+	--secondary: var(--color-landing-chip);
+	--secondary-foreground: var(--color-landing-text);
+	--muted: var(--color-landing-chip);
+	--muted-foreground: var(--color-landing-muted);
+	--destructive: var(--color-red-500);
+	--border: var(--color-landing-line);
+	--input: var(--color-landing-control);
+	--ring: var(--color-landing-accent);
+	/* The site has no hue of its own, so its strongest mark is the brightest ink. */
+	--brand: var(--color-landing-text);
+	--brand-foreground: var(--color-landing-page);
+	--link: var(--color-landing-app-link);
 }
 
 @layer base {
@@ -144,12 +142,6 @@
 	body {
 		@apply bg-background text-foreground;
 	}
-	/* So scrolling past either end of the dark landing page shows dark, not the light theme. */
-	html:has([data-landing]),
-	html:has([data-landing]) body {
-		color-scheme: dark;
-		background-color: var(--color-landing-page);
-	}
 	/* Tailwind v4 resets buttons to the default cursor. */
 	button:not(:disabled),
 	[role="button"]:not(:disabled) {
@@ -159,21 +151,15 @@
 
 /* Docs pages. */
 @layer components {
+	/* Breaks anywhere, so a long setting or address can't widen the page on a phone. */
 	.docs-content :not(pre) > code {
-		@apply rounded-md bg-muted px-1.5 py-0.5 text-[0.85em];
+		@apply rounded-md bg-muted px-1.5 py-0.5 text-[0.85em] wrap-anywhere;
 	}
 
-	/* Shiki writes both themes' colours as variables; show the one for the colour scheme. */
+	/* Shiki writes both themes' colours as variables; the site is always dark. */
 	.shiki,
 	.shiki span {
-		color: var(--shiki-light);
-	}
-
-	@media (prefers-color-scheme: dark) {
-		.shiki,
-		.shiki span {
-			color: var(--shiki-dark);
-		}
+		color: var(--shiki-dark);
 	}
 }
 
@@ -190,7 +176,7 @@
 
 /* The step's number, in a circle on the rail. */
 .docs-steps > ol > li::before {
-	@apply absolute top-0 left-0 flex size-9 items-center justify-center rounded-full bg-brand text-sm font-black text-brand-foreground;
+	@apply absolute top-0 left-0 flex size-9 items-center justify-center rounded-full border border-landing-control bg-landing-chip text-sm font-semibold text-foreground tabular-nums;
 	content: counter(step);
 }
 
@@ -228,6 +214,10 @@ html[data-os="linux"] [data-for-os="linux"] {
  * Sizes that depend on the page at runtime, such as the height of the site's
  * header, which no standard utility can express.
  */
+/* The docs search's dialog: no taller than the screen below where it opens, so its results scroll on a short one. */
+@utility max-h-search-dialog {
+	max-height: calc(100dvh - 7rem);
+}
 @utility max-h-below-header {
 	max-height: calc(100svh - var(--site-header-height));
 }

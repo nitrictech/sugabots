@@ -259,6 +259,17 @@ describe("a file", () => {
 	});
 });
 
+describe("/docs", () => {
+	it("opens the docs on their first page, for now", async () => {
+		for (const path of ["/docs", "/docs/"]) {
+			const { response } = await get(path);
+
+			expect(response.status).toBe(302);
+			expect(response.headers.get("Location")).toBe(`${SITE}/docs/quickstart`);
+		}
+	});
+});
+
 describe("a renamed docs page", () => {
 	it.each(Object.entries(RENAMED_DOCS))(
 		"%s redirects for good to %s, and its Markdown version to that page's",

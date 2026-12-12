@@ -22,7 +22,7 @@ export function RoleMatrix() {
 			<ChoiceChips
 				label="Role"
 				labelClassName="sr-only"
-				tone="brand"
+				size="large"
 				options={roleLabels}
 				value={picked}
 				onChange={setPicked}
@@ -31,7 +31,7 @@ export function RoleMatrix() {
 				<span className="font-semibold text-foreground">{workspaceRoleLabel(picked)}:</span>{" "}
 				{workspaceRoleDescription(picked)}
 			</p>
-			<ul className="flex flex-col divide-y rounded-2xl ring-1 ring-foreground/10">
+			<ul className="flex flex-col divide-y rounded-2xl border border-landing-frame">
 				{roleAbilities.map((ability) => {
 					const allowed = ability.roles.includes(picked);
 					return (
@@ -48,8 +48,14 @@ export function RoleMatrix() {
 									allowed ? "bg-brand text-brand-foreground" : "bg-muted text-muted-foreground",
 								)}
 							>
-								{allowed ? <CheckIcon className="size-3.5" /> : <MinusIcon className="size-3.5" />}
+								{allowed ? (
+									<CheckIcon aria-hidden className="size-3.5" />
+								) : (
+									<MinusIcon aria-hidden className="size-3.5" />
+								)}
 							</span>
+							{/* The mark and the fading say it to the eye; this says it aloud. */}
+							<span className="sr-only">{allowed ? "Can:" : "Can't:"}</span>
 							<span className="flex flex-col">
 								<span className="font-medium">{ability.label}</span>
 								{ability.note && (

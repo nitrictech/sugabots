@@ -114,7 +114,7 @@ export async function openNewChat(stage: Stage, bot: string) {
 	const row = stage.app.getByRole("link", { name: bot, exact: true }).first();
 	await row.waitFor({ timeout: 20_000 });
 	await click(stage, row);
-	await stage.app.getByPlaceholder(`Ask ${bot} to…`).waitFor();
+	await stage.app.getByRole("textbox", { name: `Message ${bot}`, exact: true }).waitFor();
 	await wait(stage, 800);
 }
 

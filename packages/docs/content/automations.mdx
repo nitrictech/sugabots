@@ -20,7 +20,8 @@ Whoever may change the project makes and changes its automations, and switches
 them on or off. The workspace's owner and admins do this for projects members
 made and for public and private bots. The bot's creator can also manage its
 automations if they can talk to it and have a role other than viewer. Anyone
-in the project or who can talk to the bot can see its automations and runs.
+in the project, or who can talk to the bot in its own chats, can see its
+automations and runs.
 The owner, admins and editors can choose **Start a run** there.
 
 A [personal bot](/docs/bots#public-private-and-personal)'s automations, a
@@ -66,8 +67,8 @@ When something needs a member to act or decide, the bot mentions them, which
 notifies them. Unless the instructions say who, that's whoever made the
 automation and whoever started the run.
 
-When there's nothing worth telling anyone, such as an order that needed no
-thank-you, the bot posts nothing, and the run shows it had nothing to report.
+The bot can finish without a reply. If it also wrote no files, the run
+shows it had nothing to report.
 
 Open a run from its heading in the automation feed, from **Automation runs**
 in the sidebar, from a notification or from **Approvals**. In the run's chat,
@@ -91,6 +92,9 @@ of your choosing, or at several. Have a go:
 
 <RoutineBuilder />
 
+In Sugabots you can also pick half hours, add more times and choose which day
+a monthly routine runs on.
+
 A routine you add in settings uses your browser's time zone and keeps it.
 A routine a bot sets up in chat uses the workspace's time zone.
 If Sugabots was down when a run was due, it
@@ -108,7 +112,7 @@ reply. Once an automation has more than one routine or trigger, its routine is
 changed in settings. Anyone in the project can ask what automations it has.
 Webhooks, and deleting an automation, stay in **Automations**.
 
-Turn **Manage its automations** off in a bot's **Tools** to stop it.
+Turn **Manage its automations** off under a bot's **Built-in tools** to stop it.
 
 ## When something calls it
 
@@ -241,3 +245,8 @@ The automation feed shows every run. Select its heading to open the run's
 chat. A run that fails or is stopped posts nothing. The feed shows what happened. If a run needs an
 [approval](/docs/tools-and-approvals), who can answer depends on the tool and
 the bot that made the call. See [who can answer](/docs/tools-and-approvals#who-can-answer).
+
+After two failed runs in a row, the automation pauses itself. Its routines
+and triggers wait until someone turns it back on. While it's failing, anyone
+who can start runs can choose **Retry** on its latest failed run. A retry by
+someone who can also manage the automation turns it back on.

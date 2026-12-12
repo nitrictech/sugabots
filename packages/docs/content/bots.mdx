@@ -73,7 +73,7 @@ or private, since its chats hold what it found with your permissions.
 | Part | What it is |
 | --- | --- |
 | Chats | Its chats, each about one piece of work. See [Chats](/docs/chats) |
-| Files | Files uploaded or made in its chats |
+| Files | Files uploaded or made in its chats, and documents and slide decks made or imported on its Files page |
 | Computer | Its own machine, where it runs commands and keeps files in its chats. It sleeps when idle. In a project's chats it uses the [project's computer](/docs/projects#computer) instead |
 | Connectors | The services and APIs it works with, and its own GitHub app. In a project's chats it uses the [project's connectors](/docs/projects#connectors) plus any of its own that the workspace's owner and admins have [turned on there](/docs/connectors#a-bots-own-connectors-in-a-project). See [Connectors](/docs/connectors) |
 | Automations | Work it does on its own, on a routine, such as every weekday at 9, or when something triggers it. See [Automations](/docs/automations) |
@@ -90,14 +90,15 @@ its creator if they can talk to it and have a role other than viewer.
 | Description | One line on what the bot is for. Other bots read it to decide whether to ask it for help |
 | Model | What it thinks with. Each bot can use a different one |
 | Instructions | How it should work. It follows these in every chat and project |
-| Tools | Which built-in tools it may use |
-| Computer use | Whether it may run commands and browse on a computer. The bot's creator, the workspace's owner or an admin can turn it on in the bot's settings. It works while the workspace has an enabled computer provider |
+| Built-in tools | Which built-in tools it may use |
+| Computer | Under **Built-in tools**: whether it may run commands and browse on a computer. It's off and can't be turned on until the workspace has an enabled computer provider. Then whoever can change the bot's settings can turn it on |
 
 <Tip title="Writing instructions">
 
 Write them like a note to a new teammate: what it's for, how to sound, and what
-to never do. You have up to 20,000 characters. Everyone who can see a bot can
-read its instructions, so describe the job, not the member asking.
+to never do. You have up to 20,000 characters. Everyone who can talk to a bot
+in its own chats can read its instructions, so describe the job, not the
+member asking.
 
 </Tip>
 
@@ -116,8 +117,15 @@ Never book anything without asking first.
 
 The sidebar shows the bots you've pinned, under your
 [Personal Assistants](#personal-assistants). The rest of the workspace's
-bots are a browse away. Pin or unpin any bot you can see, but your Personal
-Assistants, which always sit at the top.
+bots are a browse away. Pin or unpin any bot you can talk to in its own chats,
+but your Personal Assistants, which always sit at the top. On a wider screen, drag the
+sidebar's edge to make it wider or narrower.
+
+A bot's or project's row shows an alert if an automation is on and its latest
+run failed, or if it paused itself after failures. Pausing it by hand clears
+the alert. Turning it back on doesn't: the alert stays until its next run, and
+comes back if that run fails. If the bot or the project's lead bot has no model
+or its model is switched off, the alert names that too.
 
 ## Personal Assistants
 

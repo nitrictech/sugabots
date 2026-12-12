@@ -2,36 +2,64 @@ import { PlugIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { cast } from "@/cast";
-import { type ApprovalDecision, ChatApproval, ChatMessage, ChatToolLine } from "@/components/chat";
+import {
+	type ApprovalDecision,
+	ChatApproval,
+	ChatMessage,
+	ChatText,
+	ChatToolStep,
+	ChatWorkedFor,
+} from "@/components/chat";
 import { DemoCard } from "@/components/demo-card";
 import { riseIn } from "@/components/reveal";
 import { ChoiceChips } from "@/components/ui/choice-chips";
 
-/** A tool's tool access, as the app labels it. */
+/** A tool's access, as a connector's page names it. */
 const toolAccesses = {
+	allow: "Allowed",
+	ask: "Ask first",
 	off: "Off",
-	ask: "Ask",
-	allow: "Allow",
 } as const;
 type ToolAccess = keyof typeof toolAccesses;
 
 const tools = {
-	read: { name: "linear__list_issues", label: "List issues", changes: false },
-	change: { name: "linear__create_issue", label: "Create an issue", changes: true },
+	read: {
+		label: "List issues",
+		ran: "3 issues",
+		fields: [["Team", "Ops"]],
+		reply: "Three open issues for Ops. The oldest is the SSL renewal.",
+		withoutTool: "I can't list Linear issues from here.",
+	},
+	change: {
+		label: "Create issue",
+		ran: "OPS-214",
+		fields: [
+			["Title", "Renew the SSL certificate"],
+			["Team", "Ops"],
+		],
+		reply: "Filed it as OPS-214 for Ops.",
+		withoutTool: "I can't create Linear issues from here.",
+	},
 } as const;
 type ToolChoice = keyof typeof tools;
 
-type Outcome = "refused" | "waits" | "runs";
+type Outcome = "notOffered" | "waits" | "runs";
 
 function outcomeOf(access: ToolAccess): Outcome {
-	if (access === "off") return "refused";
+	if (access === "off") return "notOffered";
 	return access === "allow" ? "runs" : "waits";
 }
 
-const outcomeText: Record<Outcome, string> = {
-	refused: "The call is refused, and the bot is told the tool is off.",
-	waits: "The call waits in the chat until someone who's allowed to answer it does.",
+const outcomeText: Record<Exclude<Outcome, "waits">, string> = {
+	notOffered: "The tool is off, so the bot isn't offered it and answers without it.",
 	runs: "The tool is allowed, so it runs straight away.",
+};
+
+/** What happens to a call that waits, before and after it's answered. */
+const answerText: Record<ApprovalDecision, string> = {
+	pending: "The call waits in the chat, up to 7 days, for someone who's allowed to answer it.",
+	allowed: "You allowed the call, so it runs.",
+	denied: "You denied the call, so it doesn't run. The bot is told, and carries on without it.",
 };
 
 const decisionOutcomes = {
@@ -39,16 +67,17 @@ const decisionOutcomes = {
 	denied: `Denied by you. ${cast.inboxSorter.name} won't go ahead.`,
 } as const;
 
-const CHOICE_LEGEND = "pb-1.5 text-sm font-semibold";
+const CHOICE_LEGEND = "pb-1.5 text-sm font-medium";
 
 /** The approval rules to play with: set a tool's access, pick the tool, and answer the request. */
 export function ApprovalPlayground() {
-	const [access, setAccess] = useState<ToolAccess>("allow");
+	const [access, setAccess] = useState<ToolAccess>("ask");
 	const [tool, setTool] = useState<ToolChoice>("change");
 	const [decision, setDecision] = useState<ApprovalDecision>("pending");
 	const outcome = outcomeOf(access);
 	const bot = cast.inboxSorter;
 	const toolLabels = { read: tools.read.label, change: tools.change.label };
+	const call = tools[tool];
 
 	function reset<T>(apply: (value: T) => void) {
 		return (value: T) => {
@@ -59,7 +88,7 @@ export function ApprovalPlayground() {
 
 	return (
 		<DemoCard>
-			<div className="flex flex-wrap gap-6 border-b px-5 py-4">
+			<div className="flex flex-wrap gap-6 border-b border-landing-line px-5 py-4">
 				<ChoiceChips
 					label="The tool's access"
 					labelClassName={CHOICE_LEGEND}
@@ -82,14 +111,15 @@ export function ApprovalPlayground() {
 					initial="hidden"
 					animate="visible"
 					exit="hidden"
-					className="flex min-h-48 flex-col justify-center gap-4 px-5 py-5"
+					className="flex min-h-56 flex-col justify-center gap-5 px-5 py-5"
 				>
 					{outcome === "waits" && (
-						<ChatMessage author={bot}>
+						<ChatMessage author={bot} time="9:41">
 							<ChatApproval
-								who={`${bot.name} wants to ${tools[tool].changes ? "make a change" : "use a tool"}`}
-								action={tools[tool].name}
+								who={`${bot.name} wants to use Linear`}
+								action={call.label}
 								mark={<PlugIcon className="size-3.5" />}
+								fields={call.fields}
 								decision={decision}
 								outcomes={decisionOutcomes}
 								onDecide={setDecision}
@@ -97,11 +127,21 @@ export function ApprovalPlayground() {
 						</ChatMessage>
 					)}
 					{outcome === "runs" && (
-						<ChatMessage author={bot}>
-							<ChatToolLine>Used {tools[tool].name} for 2s</ChatToolLine>
+						<ChatMessage author={bot} time="9:41">
+							<ChatWorkedFor seconds={2}>
+								<ChatToolStep icon={PlugIcon} label={call.label} detail={call.ran} />
+							</ChatWorkedFor>
+							<ChatText>{call.reply}</ChatText>
 						</ChatMessage>
 					)}
-					<p className="text-pretty">{outcomeText[outcome]}</p>
+					{outcome === "notOffered" && (
+						<ChatMessage author={bot} time="9:41">
+							<ChatText>{call.withoutTool}</ChatText>
+						</ChatMessage>
+					)}
+					<p className="text-pretty text-landing-secondary">
+						{outcome === "waits" ? answerText[decision] : outcomeText[outcome]}
+					</p>
 				</motion.div>
 			</AnimatePresence>
 		</DemoCard>

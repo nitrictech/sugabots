@@ -16,7 +16,7 @@ week's report, that lasts as long as members keep it going.
 When you make a project, you choose who can find it:
 
 - **Public** projects are listed in the project directory. Anyone in the
-  workspace can find one and join it, but nobody is added without choosing to.
+  workspace can find one and join it.
 - **Private** projects are invitation only. Nobody sees them unless they're in
   them.
 
@@ -29,14 +29,19 @@ project, choose another lead before removing it.
 ## Make a project
 
 Owners, admins and editors can make projects from the project directory. Give
-it a name like "Support", a line saying what it's for, choose its lead bot, and
-choose public or private. You join the project when you create it, and the
+it a name like "Support" and a line saying what it's for. Under **Who can
+join**, choose **Anyone** for a public project or **Invited only** for a
+private one. Then choose its lead bot: private bots are offered only once you
+choose **Invited only**. You join the project when you create it, and the
 lead is its first bot.
 
 The sidebar lists the projects you're in, one row each, as it lists bots.
-Choose one to open it: its own sidebar takes the place of the list, with its
-chats, its **Files** and **Automations**, and the way back to everything. A
-new project has no chats until someone starts one.
+On a wider screen, opening a project narrows the main sidebar to icons and
+opens the project's own sidebar beside it. That sidebar lists its chats,
+**Files** and **Automations**. Members who can open the project's settings also
+see **Computers**, while the workspace has computers, **Connectors** and
+**Settings**. On a phone, you'll find these on the project's page. Open **Settings** there to manage the project. A new
+project has no chats until someone starts one.
 
 ## Members
 
@@ -52,7 +57,7 @@ remove anyone.
 
 Anyone in a project, except viewers, can add bots to it and take them out. Any
 [public bot](/docs/bots#public-private-and-personal) can be added, and a
-private bot you can talk to can be added to a private project. Personal bots
+private bot you're a member of can be added to a private project. Personal bots
 can't be added. A bot that's made private leaves every public project it was in.
 
 Everyone in the project can talk to its bots in the project's chats, a private
@@ -77,16 +82,17 @@ out of it, deleted, or, in a public project, made private before then.
 
 ## Chats
 
-Anyone in the project can start a chat with **New chat** in the project's
-own sidebar, or beside the project's row in the sidebar, by writing its first
-message, which is answered like any other (see
-[who answers](/docs/chats#who-answers)). Everyone in the project sees
-every chat, with all the project's members and bots in it.
+Anyone in the project can choose **New chat** in the project's sidebar or
+tap **+** on the project's page on a phone. The chat starts when you send
+its first message. See
+[who answers](/docs/chats#who-answers). Everyone in the project can read and
+join its chats.
 
 The project's own sidebar lists its chats, the most recently active first,
 and can search them or show only some. On a phone, opening the project
-shows its chat list. On a wider screen it opens the newest chat or, if there
-are none, offers to start one.
+shows its chat list. On a wider screen it shows an empty message box for the
+lead bot, and the first message you send starts a chat. Its chats stay in the
+sidebar.
 
 Anyone in the project except viewers can mark a chat resolved once its work is finished, which
 moves it to the Resolved list at the foot, where it can be reopened. The
@@ -94,8 +100,11 @@ owner and admins can rename a chat.
 
 ## Files
 
-A project's **Files** are the ones uploaded or made in its chats. Everyone in the project can open them. The owner and admins can delete
-them.
+A project's **Files** are the ones uploaded or made in its chats. Anyone in
+the project except viewers can also make a **Document** or **Slide deck**
+there, or **Import** a Word or PowerPoint file. Everyone in the project can open them. The owner and admins can delete
+the files made or imported, but not those a member or bot attached to a
+message.
 
 ## Computer
 
@@ -106,9 +115,9 @@ when idle. A bot working in this project's chats uses this computer, not its own
 so everything done for the project stays on the project's machine. Each bot
 keeps a home folder of its own there, and each chat a folder of its own.
 
-The bot's creator, the workspace's owner or an admin turns on **Computer use**
-in the bot's settings. The workspace also needs an enabled computer provider,
-which its owner and admins configure.
+A bot's **Computer**, under its **Built-in tools**, is off and can't be turned
+on until the workspace has an enabled computer provider, which its owner and
+admins configure. Then whoever can change the bot's settings can turn it on.
 
 Everyone in the project can see how its computer stands and watch a bot's
 desktop on it, and anyone but viewers can click and type there. The owner and

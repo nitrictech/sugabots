@@ -1,5 +1,5 @@
 import type { Weekday } from "@sugabots/contracts";
-import { calendarScheduleLabel } from "@sugabots/contracts/routine-schedule-label";
+import { calendarScheduleLabel, inWeekOrder } from "@sugabots/contracts/routine-schedule-label";
 import { cn } from "cn";
 import { MinusIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
@@ -9,7 +9,7 @@ import { DemoCard } from "@/components/demo-card";
 import { Button } from "@/components/ui/button";
 import { ChoiceChips } from "@/components/ui/choice-chips";
 
-const repeats = { daily: "Every day", weekdays: "Weekdays", weekly: "Weekly" } as const;
+const repeats = { daily: "Daily", weekly: "Weekly", monthly: "Monthly" } as const;
 type Repeat = keyof typeof repeats;
 
 const days = [
@@ -22,44 +22,55 @@ const days = [
 	["Su", "Sundays", "sun"],
 ] as const satisfies readonly (readonly [string, string, Weekday])[];
 
-const WORKING_DAYS: Weekday[] = ["mon", "tue", "wed", "thu", "fri"];
-/** Any date will do: the demo's routines repeat every day or week from it. */
+/** Monday to Friday, which the app sums up as "Weekdays". */
+const WORKING_DAYS: readonly Weekday[] = ["mon", "tue", "wed", "thu", "fri"];
+/** Any date will do: the demo's routines repeat every day, week or month from it. */
 const STARTS_ON = "2026-01-05";
+/** The day of the month a monthly routine runs on. The app's summary doesn't name it, so the demo has no picker for it. */
+const DAY_OF_MONTH = 1;
 
 const HOURS_IN_DAY = 24;
 
 const ROW_LABEL = "w-16 text-sm font-semibold";
 
 /** How the app words a routine, e.g. "Weekdays at 8:00". */
-function describeRoutine(repeat: Repeat, pickedDays: readonly number[], hour: number) {
+function describeRoutine(repeat: Repeat, pickedDays: readonly Weekday[], hour: number) {
 	const times = [hour * 60];
 	if (repeat === "daily") {
 		return calendarScheduleLabel({ repeat: "daily", every: 1, times, startsOn: STARTS_ON });
 	}
-	const weekly = (weekdays: Weekday[]) =>
-		calendarScheduleLabel({
-			repeat: "weekly",
+	if (repeat === "monthly") {
+		return calendarScheduleLabel({
+			repeat: "monthly",
 			every: 1,
-			days: weekdays,
+			dayOfMonth: DAY_OF_MONTH,
 			times,
 			startsOn: STARTS_ON,
 		});
-	if (repeat === "weekdays") return weekly(WORKING_DAYS);
+	}
 	if (pickedDays.length === 0) return "Pick at least one day";
-	return weekly(pickedDays.flatMap((day) => days[day]?.[2] ?? []));
+	return calendarScheduleLabel({
+		repeat: "weekly",
+		every: 1,
+		days: pickedDays,
+		times,
+		startsOn: STARTS_ON,
+	});
 }
 
 /** A routine's settings to play with, and the summary the app shows for them. */
 export function RoutineBuilder() {
-	const [repeat, setRepeat] = useState<Repeat>("weekdays");
-	const [pickedDays, setPickedDays] = useState<readonly number[]>([0, 3]);
+	const [repeat, setRepeat] = useState<Repeat>("weekly");
+	const [pickedDays, setPickedDays] = useState<readonly Weekday[]>(WORKING_DAYS);
 	const [hour, setHour] = useState(8);
 	const bot = cast.inboxSorter;
 
-	function toggleDay(day: number) {
-		setPickedDays((current) =>
-			current.includes(day) ? current.filter((d) => d !== day) : [...current, day].sort(),
-		);
+	/** Picks or unpicks a day, keeping the picked ones in the week's order. */
+	function toggleDay(day: Weekday) {
+		setPickedDays((current) => {
+			const picked = current.includes(day) ? current.filter((d) => d !== day) : [...current, day];
+			return inWeekOrder(picked);
+		});
 	}
 
 	return (
@@ -75,16 +86,16 @@ export function RoutineBuilder() {
 				{repeat === "weekly" && (
 					<div className="flex flex-wrap items-center gap-1.5">
 						<span className={ROW_LABEL}>Days</span>
-						{days.map(([short, long], day) => (
+						{days.map(([short, long, weekday]) => (
 							<button
 								key={long}
 								type="button"
 								aria-label={long}
-								aria-pressed={pickedDays.includes(day)}
-								onClick={() => toggleDay(day)}
+								aria-pressed={pickedDays.includes(weekday)}
+								onClick={() => toggleDay(weekday)}
 								className={cn(
-									"size-8 rounded-full text-xs font-bold transition-colors",
-									pickedDays.includes(day)
+									"size-8 rounded-full text-xs font-semibold transition-colors",
+									pickedDays.includes(weekday)
 										? "bg-brand text-brand-foreground"
 										: "bg-muted text-muted-foreground",
 								)}
@@ -95,7 +106,7 @@ export function RoutineBuilder() {
 					</div>
 				)}
 				<div className="flex items-center gap-2">
-					<span className={ROW_LABEL}>Time</span>
+					<span className={ROW_LABEL}>Times</span>
 					<Button
 						variant="outline"
 						size="icon-sm"
@@ -118,10 +129,13 @@ export function RoutineBuilder() {
 			<div className="flex items-center gap-3 px-5 py-4">
 				<BotAvatar size="lg" {...bot.avatar} />
 				<div className="flex flex-col">
-					<span className="font-bold">Morning inbox sweep</span>
+					<span className="font-semibold">Morning inbox sweep</span>
 					<span className="text-sm text-muted-foreground">
 						{bot.name}
-						<span className="ms-3">{describeRoutine(repeat, pickedDays, hour)}</span>
+						{/* Read out as it changes, since the controls that change it stay put. */}
+						<span role="status" className="ms-3">
+							{describeRoutine(repeat, pickedDays, hour)}
+						</span>
 					</span>
 				</div>
 			</div>

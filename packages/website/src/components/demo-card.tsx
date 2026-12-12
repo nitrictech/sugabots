@@ -9,7 +9,7 @@ export function DemoCard({ className, ...props }: ComponentProps<"div">) {
 	return (
 		<div
 			className={cn(
-				"my-8 flex flex-col overflow-hidden rounded-3xl bg-card text-sm text-card-foreground shadow-xl ring-1 ring-foreground/10",
+				"my-8 flex flex-col overflow-hidden rounded-3xl border border-landing-frame bg-landing-card text-sm text-card-foreground shadow-2xl",
 				className,
 			)}
 			{...props}

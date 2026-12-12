@@ -3,8 +3,8 @@ title: Your first workspace
 description: Name it, connect a provider, make your first bot and invite your members.
 ---
 
-The first time you sign in, Sugabots walks you through five short steps. Only
-an admin can finish them, and whoever creates a workspace is its owner.
+When you create a workspace, Sugabots walks you through five steps. You
+become its owner. Only the owner or an admin can finish setting it up.
 
 ## The five steps
 
@@ -19,9 +19,13 @@ an admin can finish them, and whoever creates a workspace is its owner.
 
    Bots need a model to think with, from a provider. Choose one, such as
    **Anthropic**, **OpenAI** or **OpenRouter**, and paste an API key; sign in
-   with **ChatGPT**; or give Ollama's server URL if it runs on your own
-   machine. Then choose a model: your first bot thinks with it. You can switch
-   on more, or add other providers, later in **Settings → Models**.
+   with **ChatGPT**; or, for Ollama running on the same computer, give
+   `http://host.docker.internal:11434/v1` as its **Server URL** (on Linux, see
+   [Models on your own machine](/docs/models#models-on-your-own-machine)
+   first). Sugabots lists only the models Ollama already has, so download a
+   chat model that supports tools in Ollama beforehand. Then choose a model:
+   your first bot thinks with it. You can switch on more, or add other
+   providers, later in **Settings → Models**.
 
 3. Make your first bot
 

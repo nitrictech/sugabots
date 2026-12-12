@@ -40,7 +40,8 @@ docker compose pull
 docker compose up -d
 ```
 
-Sugabots updates its database when it starts.
+The Docker image applies pending database migrations on startup unless you set
+[`SUGABOTS_SKIP_MIGRATIONS=true`](/docs/configuration#server).
 
 ## Reset
 
@@ -53,7 +54,9 @@ docker compose up -d
 
 <Careful>
 
-`docker compose down -v` deletes the database volume: every account, workspace,
+`docker compose down -v` deletes the database volume and any files volume
+managed by this Compose file. If you mounted a folder from the server, its
+files stay there. Deleting the database removes every account, workspace,
 chat and saved API key. It can't be undone.
 
 </Careful>

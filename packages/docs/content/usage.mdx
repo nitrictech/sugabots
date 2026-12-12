@@ -9,18 +9,21 @@ The owner and admins can see what the workspace's models have cost in
 ## What it shows
 
 Each month's total, with a bar for every day, then the month broken down two
-ways. Step back to earlier months with the arrows beside the month's name.
+ways. Days and months use the workspace's time zone. Step back to earlier
+months with the arrows beside the month's name.
 
-- **Bot**: what each bot's replies and automation runs cost. The work
-  Sugabots does behind the scenes, such as compacting long chats, is
-  listed as **System bots**.
+- **Bot**: what each bot's replies and automation runs cost. Everyone's
+  Personal Assistants share one line, **Personal Assistants**. Compacting long
+  chats and testing models share another, **System bots**.
 - **Model**: what each model cost, whichever bots use it.
 
 ## How it's worked out
 
-The amounts are estimates, from each provider's published prices and the
-number of tokens each request used. A request Sugabots can't price, such as one
-to a model whose price it doesn't know, is counted but not included in the total.
+Sugabots uses the cost OpenRouter reports when it has one. For other paid
+requests it estimates the cost from published prices and the tokens used.
+Requests through the built-in local providers or a subscription sign-in
+count as zero. A request Sugabots can't price is counted and adds nothing to
+the total.
 
 Your provider bills you directly, so its own dashboard has the exact figure. To
 spend less, give a bot a cheaper model in its settings, or pick a fast, cheap
