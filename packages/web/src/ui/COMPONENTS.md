@@ -17,9 +17,28 @@ Start with the task the member needs to complete. The app uses shadcn/ui (Base U
 | [Primitives](primitives/) | Controls, their variants and raw interactive elements. Only primitives import Base UI. |
 | [Patterns](patterns/) | Presentational compositions. Patterns may reuse other patterns without circular imports. Screens, routes and the shell supply data and actions. |
 
-Pass layout classes only, such as width, margin and gap. Use variants for appearance and sizes for control height and padding. A plain element in a screen may use design tokens. Keep the SDK, routing and data fetching out of all three layers.
+Pass layout classes only, such as width, margin and gap. This also applies to plain elements in screens, routes and the shell. Keep semantic HTML where it describes the content. A `form` can lay out its fields with `flex flex-col gap-3.5`. Use primitive props for typography, backgrounds, borders, padding and radius. Keep the SDK, routing and data fetching out of all three layers.
 
-`bun run lint:ui` reports new uses per file and component. After removing one, run `bun run lint:ui --update` to lower the count.
+`bun run lint:ui` checks each file against its limits for [components and controls](../../../../lint/ui-ratchet.json) and [classes on product elements](../../../../lint/ui-element-ratchet.json). After removing a violation, run `bun run lint:ui --update` to lower the count.
+
+## Layout and typography
+
+Use [Sign In](../screens/SignIn.tsx) as a reference. Choose the HTML element for its meaning and the props for its appearance. For instance, a small section heading still belongs at level two under a page title.
+
+```tsx
+import { Stack } from "@/ui/primitives/layout.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
+import { Heading, Text } from "@/ui/primitives/typography.tsx";
+
+<Surface as="section" aria-labelledby="access" tone="muted" padding={4} radius="xl">
+	<Stack gap={1}>
+		<Heading id="access" level={2} size="base">Project access</Heading>
+		<Text as="p" size="sm" tone="muted">Only invited members can join this project.</Text>
+	</Stack>
+</Surface>
+```
+
+Use [Row](components/row.md) for related items side by side. Use [Label](components/label.md) or [FieldLabel](components/field.md) to name a control. A styled paragraph doesn't provide that association.
 
 ## Rules
 
@@ -171,6 +190,9 @@ One line each. Open a component’s file for its options, stories, our changes, 
 
 | Component | What |
 |---|---|
+| [Stack](components/stack.md) | Space related items vertically. |
+| [Row](components/row.md) | Align related items horizontally with optional wrapping. |
+| [Surface](components/surface.md) | Give a region a background, padding, border or radius. |
 | [Accordion](components/accordion.md) | Stacked headings that each open a section. |
 | [Card](components/card.md) | A container with a header, body, and optional footer. |
 | [Collapsible](components/collapsible.md) | A single panel that opens and closes. |
@@ -195,6 +217,8 @@ One line each. Open a component’s file for its options, stories, our changes, 
 
 | Component | What |
 |---|---|
+| [Heading](components/heading.md) | A heading whose level is independent of its size. |
+| [Text](components/text.md) | An inline phrase or a paragraph with a size, weight and tone. |
 | [Aspect Ratio](components/aspect-ratio.md) | A frame that keeps a set width-to-height ratio. |
 | [Avatar](components/avatar.md) | An identity image with a fallback. |
 | [Carousel](components/carousel.md) | A swipeable series of slides built with Embla. |

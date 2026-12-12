@@ -28,7 +28,30 @@ function layoutOnly(token: string, component: string) {
 }
 
 type Component = { name: string; primitive: boolean };
-export type Violation = { key: string; detail: string };
+export type Violation = { key: string; detail: string; productElement: boolean };
+
+function elementGuidance(tag: string) {
+	if (/^h[1-6]$/.test(tag)) return `Use Heading with level={${tag.slice(1)}}. Set size separately.`;
+	switch (tag) {
+		case "p":
+		case "span":
+			return `Use Text as="${tag}" for typography.`;
+		case "label":
+			return "Use Label or FieldLabel and keep its control association.";
+		case "button":
+			return "Use a Button variant and size.";
+		case "a":
+			return "Use Link for navigation. Use buttonVariants on Link for a button-like link.";
+		case "input":
+		case "select":
+		case "textarea":
+			return "Use the matching form control from ui/primitives.";
+		case "div":
+			return "Use Surface for backgrounds and borders, Text for type, or Stack and Row for spacing.";
+		default:
+			return `Keep the <${tag}> semantics. Move appearance to a primitive and pass layout classes only.`;
+	}
+}
 
 function uiImport(file: string, path: string) {
 	if (path.startsWith("@/")) return `packages/web/src/${path.slice(2)}`;
@@ -50,9 +73,14 @@ export function uiViolations(
 	const { program, module, errors } = parseSync(file, source);
 	if (errors.length) throw new Error(`${file}: ${errors[0]?.message}`);
 	const violations: Violation[] = [];
-	const report = (key: string, node: { start: number }, description: string) => {
+	const report = (
+		key: string,
+		node: { start: number },
+		description: string,
+		productElement = false,
+	) => {
 		const line = source.slice(0, node.start).split("\n").length;
-		violations.push({ key, detail: `${file}:${line} ${description}` });
+		violations.push({ key, detail: `${file}:${line} ${description}`, productElement });
 	};
 	const components = new Map<string, Component>();
 	const unbound = new Map(forbiddenImports);
@@ -180,27 +208,27 @@ export function uiViolations(
 			components.set(owner, { name: target.name, primitive: false });
 	}
 
-	function checkClasses(value: Node | undefined, name: string, depth = 0) {
+	const pattern = file.startsWith("packages/web/src/ui/patterns/");
+	const product = file.startsWith("packages/web/src/") && !file.startsWith("packages/web/src/ui/");
+
+	function checkClasses(value: Node | undefined, name: string, native: boolean, depth = 0) {
 		const node = resolve(value);
 		if (!node) return;
-		const unresolved = () =>
+		const invalid = (problem: string) =>
 			report(
-				name,
+				native ? `<${name}> classes` : name,
 				node,
-				`Can't verify layout classes on <${name}>. Pass explicit layout classes or use a variant.`,
+				`${problem} on <${name}>. ${native ? elementGuidance(name) : "Use a variant or size, or put spacing on the parent."}`,
+				native && product,
 			);
+		const unresolved = () => invalid("Can't verify layout classes");
 		if (depth > 20) return unresolved();
 		const check = (part: Node | null | undefined) => {
-			if (part) checkClasses(part, name, depth + 1);
+			if (part) checkClasses(part, name, native, depth + 1);
 		};
 		const inspect = (text: string) => {
 			for (const token of text.split(/\s+/)) {
-				if (token && !layoutOnly(token, name))
-					report(
-						name,
-						node,
-						`"${token}" on <${name}>. Use a variant or size, or put spacing on the parent.`,
-					);
+				if (token && !layoutOnly(token, name)) invalid(`"${token}"`);
 			}
 		};
 		switch (node.type) {
@@ -208,7 +236,8 @@ export function uiViolations(
 				if (typeof node.value === "string") inspect(node.value);
 				break;
 			case "Identifier":
-				if (node.name !== "undefined" && node.name !== "className") unresolved();
+				if (node.name !== "undefined" && (node.name !== "className" || (native && product)))
+					unresolved();
 				break;
 			case "TemplateLiteral":
 				for (const part of node.quasis) inspect(part.value.cooked ?? part.value.raw);
@@ -293,10 +322,10 @@ export function uiViolations(
 				`Raw <${tag}> outside primitives. Use a primitive or its unstyled render target.`,
 			);
 		}
-		if (!component && !file.startsWith("packages/web/src/ui/patterns/")) continue;
+		if (!component && !pattern && !(product && native)) continue;
 		for (const [prop, value] of attrs) {
 			if (/^(?:class|className|.+ClassName)$/.test(prop))
-				checkClasses(value, component?.name ?? (native ? `<${tag}> classes` : tag));
+				checkClasses(value, component?.name ?? tag, native);
 		}
 	}
 	return violations;
