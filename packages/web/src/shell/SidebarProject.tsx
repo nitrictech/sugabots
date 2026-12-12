@@ -7,7 +7,7 @@ import { projectPalettes } from "@/lib/project-looks.ts";
 import { MutedMark, NotificationsContextMenu } from "@/screens/NotificationLevelMenu.tsx";
 import { lockLabel, OwnerMark } from "@/shell/OwnerMark.tsx";
 import { hasNews, RowEnd, RowName } from "@/shell/SidebarBot.tsx";
-import { initialOf } from "@/ui/patterns/letter-tile.tsx";
+import { initialOf } from "@/ui/primitives/initial.ts";
 import { SidebarMenuSubButton, SidebarMenuSubItem } from "@/ui/primitives/sidebar.tsx";
 
 /** A project the viewer is in, with its unread messages, approvals and automation errors. */

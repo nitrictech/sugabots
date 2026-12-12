@@ -34,7 +34,6 @@ import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
 import { SearchField } from "@/ui/patterns/search-field.tsx";
 import {
 	PageBackLink,
-	SETTINGS_CARD,
 	SettingsDanger,
 	SettingsGroup,
 	SettingsPage,
@@ -46,6 +45,8 @@ import {
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
+import { Skeleton } from "@/ui/primitives/skeleton.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
 import { GitHubRepositoriesGroup } from "./GitHubConnect.tsx";
 import { AccessToggle } from "./tool-access.tsx";
@@ -85,12 +86,7 @@ export function ConnectorPage({
 				canManage={canManage}
 				setToolAccess={setToolAccess}
 				error={actions.update.error}
-				back={
-					<PageBackLink
-						label={connector.name}
-						render={<button type="button" onClick={() => setPage("connector")} />}
-					/>
-				}
+				back={<PageBackLink label={connector.name} onClick={() => setPage("connector")} />}
 			/>
 		);
 	}
@@ -527,8 +523,8 @@ function ToolSettings({
 	if (tools.isPending) {
 		return (
 			<div role="status" aria-label="Loading tools" className="flex flex-col gap-3">
-				<div className={cn(SETTINGS_CARD, "h-24 animate-pulse")} />
-				<div className={cn(SETTINGS_CARD, "h-24 animate-pulse")} />
+				<Surface render={<Skeleton />} tone="card" radius="xl" border className="h-24" />
+				<Surface render={<Skeleton />} tone="card" radius="xl" border className="h-24" />
 			</div>
 		);
 	}
@@ -700,7 +696,14 @@ function IndividualTools({
 		>
 			{Boolean(error) && <Alert variant="destructive">{failureMessage(error)}</Alert>}
 			{/* One card, searched from its top and read down: a long list scrolls inside it rather than lengthening the page. */}
-			<section aria-label="Tools" className={SETTINGS_CARD}>
+			<Surface
+				as="section"
+				aria-label="Tools"
+				tone="card"
+				radius="xl"
+				border
+				className="overflow-hidden"
+			>
 				{/* Above the list and as solid as the card, so no row shows past the list's top as it scrolls. */}
 				<div className="relative z-1 border-border border-b bg-card p-2.5">
 					<SearchField
@@ -762,7 +765,7 @@ function IndividualTools({
 						</p>
 					)}
 				</div>
-			</section>
+			</Surface>
 		</SettingsPage>
 	);
 }

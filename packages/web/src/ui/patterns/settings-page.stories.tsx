@@ -2,7 +2,7 @@ import { Repeat } from "lucide-react";
 import { useState } from "react";
 import { expect, fn } from "storybook/test";
 import preview from "#storybook/preview";
-import { SettingsRowIcon } from "@/ui/patterns/settings-row-icon.tsx";
+import { RowIcon } from "@/ui/primitives/list-row.tsx";
 import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
 import {
@@ -89,9 +89,9 @@ export const Listing = meta.story({
 			>
 				<SettingsRow
 					icon={
-						<SettingsRowIcon>
+						<RowIcon>
 							<Repeat size={15} strokeWidth={2.2} />
-						</SettingsRowIcon>
+						</RowIcon>
 					}
 					label="Overnight outbound"
 					sub="Every day at 6:00 am"
@@ -128,7 +128,7 @@ export const OpenedFromAnother = meta.story({
 			</div>
 			<div className="flex-1">
 				<SettingsPage
-					back={<PageBackLink label="Models" render={<button type="button" />} />}
+					back={<PageBackLink label="Models" onClick={fn()} />}
 					backOnWide
 					title="Default for new bots"
 					description="The model a new bot starts with."
@@ -143,7 +143,13 @@ export const OpenedFromAnother = meta.story({
 		const opened = canvas
 			.getByRole("heading", { name: "Default for new bots" })
 			.getBoundingClientRect();
-		await expect(opened.top).toBe(page.top);
+		const back = canvas.getByRole("button", { name: "Models" });
+		await expect(back.getBoundingClientRect().bottom).toBeLessThanOrEqual(opened.top);
+		if (window.matchMedia("(min-width: 64rem)").matches) {
+			await expect(opened.top).toBe(page.top);
+		} else {
+			await expect(opened.top).toBeGreaterThan(page.top);
+		}
 	},
 });
 

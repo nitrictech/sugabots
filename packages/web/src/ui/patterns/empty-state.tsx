@@ -1,12 +1,13 @@
 import { cn } from "cn";
 import type { ReactNode } from "react";
+import { Stack } from "@/ui/primitives/layout.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 
-/*
- * Nothing here yet, and what to do about it: a flat statement of what is
- * missing, and one line naming what would fill it. The second part is the one
- * that matters. "No bots yet" is a dead end; naming the button that makes one
- * tells somebody where to go next. `actions`, under it, are the ways to go,
- * such as the button that makes one, each on a line of its own.
+/**
+ * Explain what is missing and how to proceed. Use Alert for a problem alongside working content.
+ * The decorative icon, title and explanation sit above the actions. Keep permissions and retries
+ * in the screen. Omit actions when the member has no next step.
  */
 export function EmptyState({
 	title,
@@ -16,6 +17,7 @@ export function EmptyState({
 	children,
 	actions,
 }: {
+	/** Name what is missing. The title must make sense without the icon. */
 	title: ReactNode;
 	/**
 	 * Standing in for a whole page: `min`, such as one whose address names
@@ -27,46 +29,60 @@ export function EmptyState({
 	compact?: boolean;
 	/** A mark of what would be here, on a tile above the title. */
 	icon?: ReactNode;
+	/** A brief explanation or the next step. */
 	children?: ReactNode;
+	/** The buttons or links available to this member, each on its own line. */
 	actions?: ReactNode;
 }) {
 	return (
 		<div
 			className={cn(
 				"grid place-items-center",
-				compact ? "pt-2" : page === "fill" ? "h-above-tab-bar px-6 pt-6 pb-24" : "flex-1 p-6",
+				!compact && (page === "fill" ? "h-above-tab-bar" : "flex-1"),
 				page === "min" && "min-h-80",
 			)}
 		>
-			<div
+			<Stack
+				gap={2.5}
+				align="center"
 				className={cn(
-					"flex max-w-96 flex-col items-center gap-2.5 text-center",
-					compact && "w-full",
+					"max-w-96 text-center",
+					compact ? "mt-2 w-full" : page === "fill" ? "mx-6 mt-6 mb-24" : "m-6",
 				)}
 			>
 				{icon && (
-					<span
+					<Surface
 						aria-hidden
-						className="mb-3.5 grid size-14 place-items-center rounded-xl border border-border bg-card text-muted-foreground [&_svg]:size-5"
+						tone="card"
+						radius="xl"
+						border
+						className="mb-3.5 grid size-14 place-items-center [&_svg]:size-5"
 					>
-						{icon}
-					</span>
+						<Text tone="muted">{icon}</Text>
+					</Surface>
 				)}
-				<div className="font-semibold text-foreground text-base">{title}</div>
+				<Text size="base" weight="semibold" tone="foreground">
+					{title}
+				</Text>
 				{children !== undefined && (
-					<div className="text-xs text-muted-foreground leading-relaxed">{children}</div>
+					<Text as="div" size="xs" tone="muted" leading="relaxed">
+						{children}
+					</Text>
 				)}
 				{actions && (
-					<div
-						className={cn(
-							"flex flex-col gap-3 pt-0.5 text-xs text-muted-foreground leading-relaxed",
-							compact ? "mt-3 items-stretch self-stretch" : "items-center",
-						)}
+					<Text
+						as="div"
+						size="xs"
+						tone="muted"
+						leading="relaxed"
+						className={compact ? "mt-3.5 self-stretch" : "mt-0.5"}
 					>
-						{actions}
-					</div>
+						<Stack gap={3} align={compact ? "stretch" : "center"}>
+							{actions}
+						</Stack>
+					</Text>
 				)}
-			</div>
+			</Stack>
 		</div>
 	);
 }

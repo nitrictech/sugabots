@@ -13,7 +13,7 @@ import {
 	useId,
 	useRef,
 } from "react";
-import { isPlainClick, useBackToLinkedPage } from "@/lib/back-navigation.ts";
+import { isPlainClick, useBackToLinkedPage, usePhoneBack } from "@/lib/back-navigation.ts";
 import { useBots } from "@/lib/bots.ts";
 import {
 	botSettingsLink,
@@ -49,7 +49,6 @@ import { CloseButton } from "@/ui/patterns/close-button.tsx";
 import {
 	type BackTarget,
 	CompactBackBar,
-	SETTINGS_CARD,
 	SettingsGroup,
 	SettingsRow,
 	SettingsValue,
@@ -57,6 +56,7 @@ import {
 import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { ResizeHandle } from "@/ui/primitives/resize-handle.tsx";
 import { SectionLabel } from "@/ui/primitives/section-label.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
 
 const WorkspaceSettings = lazyNamed(
 	() => import("@/screens/WorkspaceSettings.tsx"),
@@ -183,7 +183,8 @@ function CompactPageBackBar({ page, phone }: { page: SettingsLocation; phone: bo
 			});
 	return (
 		<CompactBackBar
-			{...parent}
+			label={parent.label}
+			render={usePhoneBack(parent.render)}
 			className="group-has-[[data-page-back]]/settings:hidden lg:hidden"
 		/>
 	);
@@ -378,12 +379,13 @@ export function SettingsListGroups() {
 		<>
 			{/* You first, on a card that opens your account, which leads on to your Notifications. */}
 			{signedIn && (
-				<Link
-					{...settingsSectionLink("account")}
-					className={cn(
-						SETTINGS_CARD,
-						"focus-ring flex shrink-0 items-center gap-4 px-4 py-4 active:bg-accent",
-					)}
+				<Surface
+					render={<Link {...settingsSectionLink("account")} />}
+					tone="card"
+					radius="xl"
+					border
+					padding={4}
+					className="flex shrink-0 items-center gap-4 overflow-hidden"
 				>
 					<MemberAvatar member={signedIn} size={64} />
 					<span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -395,7 +397,7 @@ export function SettingsListGroups() {
 						</span>
 					</span>
 					<ChevronRight aria-hidden size={18} className="shrink-0 text-muted-foreground" />
-				</Link>
+				</Surface>
 			)}
 			<SettingsGroup label="Workspace" headingLevel={2}>
 				{sections.map((section) => (

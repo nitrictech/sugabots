@@ -1,6 +1,7 @@
 import { expect } from "storybook/test";
 import preview from "#storybook/preview";
 import { Button } from "@/ui/primitives/button.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
 import { EmptyState } from "./empty-state.tsx";
 
 const meta = preview.meta({
@@ -58,12 +59,12 @@ export const Compact = meta.story({
 		compact: true,
 		title: "Computers aren't set up yet",
 		children: "They're set up once, for the whole workspace.",
-		actions: <Button className="h-11 w-full text-sm">Set up computers</Button>,
+		actions: <Button className="h-11 w-full">Set up computers</Button>,
 	},
 	render: (args) => (
-		<div className="w-96 rounded-3xl bg-background p-4">
+		<Surface className="w-96" radius="3xl" padding={4}>
 			<EmptyState {...args} />
-		</div>
+		</Surface>
 	),
 	play: async ({ canvas }) => {
 		await expect(canvas.getByRole("button", { name: "Set up computers" })).toBeVisible();

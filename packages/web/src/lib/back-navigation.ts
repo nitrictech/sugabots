@@ -1,4 +1,3 @@
-import type { useRender } from "@base-ui/react/use-render";
 import { deepEqual, useCanGoBack, useRouter } from "@tanstack/react-router";
 import { cloneElement, isValidElement, type MouseEvent, type ReactElement } from "react";
 import { pageBehind, type TrailPage } from "@/lib/history-trail.ts";
@@ -83,7 +82,7 @@ export function isPlainClick(event: MouseEvent): boolean {
  * link is as given, as is a Back that goes nowhere, such as a button going
  * back within its page.
  */
-export function usePhoneBack<Link extends useRender.RenderProp>(link: Link): Link {
+export function usePhoneBack(link: ReactElement): ReactElement {
 	const { leave, label } = useLeave();
 	const phone = !useMediaQuery(SIDE_BY_SIDE);
 	if (!phone || !isValidElement<{ to?: string; "aria-label"?: string }>(link)) return link;
@@ -102,7 +101,7 @@ export function usePhoneBack<Link extends useRender.RenderProp>(link: Link): Lin
 		},
 	};
 	if (named?.startsWith(BACK_TO)) asPhoneBack["aria-label"] = label(named.slice(BACK_TO.length));
-	return cloneElement(link as ReactElement<Record<string, unknown>>, asPhoneBack) as Link;
+	return cloneElement(link, asPhoneBack);
 }
 
 /** How a Back link's name begins when it names the page it goes to. */

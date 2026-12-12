@@ -10,7 +10,7 @@ import {
 import { Link, useRouter } from "@tanstack/react-router";
 import { CircleCheck, X } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
-import { useBackToLinkedPage, useLeave } from "@/lib/back-navigation.ts";
+import { useBackToLinkedPage, useLeave, usePhoneBack } from "@/lib/back-navigation.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { memberSettingsLink, settingsSectionLink } from "@/lib/links.ts";
 import { formatDate, formatTimeAfterVerb } from "@/lib/list-time.ts";
@@ -310,6 +310,13 @@ function MemberPage({
 	const router = useRouter();
 	const { leaveForPage } = useLeave();
 	const backToMembers = useBackToLinkedPage();
+	const back = usePhoneBack(
+		<Link
+			{...settingsSectionLink("members")}
+			aria-label="Back to Members"
+			onClick={backToMembers}
+		/>,
+	);
 	const [confirming, setConfirming] = useState(false);
 	const [transferring, setTransferring] = useState(false);
 	const role = membership.role;
@@ -340,18 +347,7 @@ function MemberPage({
 
 	return (
 		<SettingsPage
-			back={
-				<PageBackLink
-					label="Members"
-					render={
-						<Link
-							{...settingsSectionLink("members")}
-							aria-label="Back to Members"
-							onClick={backToMembers}
-						/>
-					}
-				/>
-			}
+			back={<PageBackLink label="Members" render={back} />}
 			hero={<MemberAvatar member={membership.member} size={44} />}
 			title={membership.member.name}
 			description={membership.member.email}

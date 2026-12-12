@@ -51,13 +51,13 @@ Use the same pattern for the same task across the app. Name sections for what th
 
 | Task | Composition |
 |---|---|
-| Settings | Use [SettingsPage](patterns/settings-page.tsx) with a `SettingsGroup` per named section. For a new layout, see shadcn's [controls][preferences], [text fields][account] and [linked rows][payments]. |
+| Settings | Use [SettingsPage](http://localhost:6006/?path=/docs/patterns-settings-page--docs) with a `SettingsGroup` per named section. For a new layout, see shadcn's [controls][preferences], [text fields][account] and [linked rows][payments]. |
 | Form rows | Put `FieldDescription` below `FieldLabel` in `FieldContent`. Connect help and errors to the control with `aria-describedby`. Keep a labeled `Switch` in the row for an on/off setting. [Field examples](primitives/combinations/field.stories.tsx) |
 | List page | For projects, bots and other records, put `Table` in `Card` with a `CardTitle` and a labeled small outline button in `CardAction`. Use medium-weight names and muted details. Use `Item` for rows without shared columns. [List example](primitives/combinations/card.stories.tsx) |
-| Empty page | Center [EmptyState](patterns/empty-state.tsx) with a title, a brief explanation and an action that gives the member a next step. |
+| Empty page | Center [EmptyState](http://localhost:6006/?path=/docs/patterns-empty-state--docs) with a title, a brief explanation and an action that gives the member a next step. |
 | Create an automation or connector | Open a full-page form from each list. |
-| New project | Use [DialogForm](patterns/dialog-form.tsx) with one `FieldGroup`. Stack labels on narrow screens and align labels and controls in columns where they fit. Use [ProjectColorPicker](../shell/AvatarPicker.tsx) for the same palette as project settings. |
-| Confirm a destructive action | Use [DeleteDialog](patterns/delete-dialog.tsx). Explain the consequence, name the action and let Cancel take focus. |
+| New project | Use [DialogForm](http://localhost:6006/?path=/docs/patterns-dialog-form--docs) with one `FieldGroup`. Stack labels on narrow screens and align labels and controls in columns where they fit. Use [ProjectColorPicker](../shell/AvatarPicker.tsx) for the same palette as project settings. |
+| Confirm a destructive action | Use [DeleteDialog](http://localhost:6006/?path=/docs/patterns-delete-dialog--docs). Explain the consequence, name the action and let Cancel take focus. |
 | Failed run | Show an error title, a short explanation and a “View run” link in `AlertAction`. Check the padding, text weight and action alignment against Nova. [Alert example](primitives/combinations/alert.stories.tsx) |
 | Model and bot pickers | Use `SelectTrigger` for a short list or `ComboboxInput` for a searchable one. |
 | Search with a shortcut | Put the icon in the start addon of an [InputGroup](primitives/combinations/input-group.stories.tsx) and `Kbd` directly in the end addon. |
@@ -84,6 +84,14 @@ Use the [token reference](http://localhost:6006/?path=/story/tokens-reference--c
 2. [overrides.css](tokens/overrides.css) keeps Rubik and JetBrains Mono and sets `text-xs` to `0.8125rem` (13px at a 16px root, scaling with browser settings). Light `muted-foreground` and `destructive` improve contrast on secondary surfaces and destructive tints. The owner accepts the stock destructive button's lower hover contrast. The only extra roles, `success` and `warning`, keep status messages distinct in both themes.
 
 Keep bot tints, member names, the member's own bubble, suggestions and slide colors in their screens. Palette classes are limited to approved files and hues. [page-frame.ts](../lib/page-frame.ts) preserves the names the file tools document for embedded bot pages.
+
+### Shared controls
+
+- [List Row](http://localhost:6006/?path=/docs/primitives-list-row--docs) groups rows under one border. Use a passive row when it contains an independent control.
+- [Page Actions](http://localhost:6006/?path=/docs/primitives-page-actions--docs) keeps the accessible names of Back and Add when their labels give way to 44px controls on phones.
+- [Status](http://localhost:6006/?path=/docs/primitives-status--docs) pairs a dot with a label and announces a check result without moving focus.
+- [Dialog Panel](http://localhost:6006/?path=/docs/primitives-dialog-panel--docs) keeps the title and actions in view while the body scrolls above a phone keyboard.
+- [Dialog Choices](http://localhost:6006/?path=/docs/primitives-dialog-choices--docs) gives actions equal space along the panel's bottom edge and keeps keyboard focus visible inside it.
 
 ### Layout and controls
 

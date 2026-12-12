@@ -1,11 +1,18 @@
 import { type ReactNode, useRef } from "react";
 import { Alert } from "@/ui/primitives/alert.tsx";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/ui/primitives/dialog.tsx";
+import { Dialog } from "@/ui/primitives/dialog.tsx";
+import {
+	DialogChoice,
+	DialogChoiceHeader,
+	DialogChoices,
+} from "@/ui/primitives/dialog-choices.tsx";
+import { DialogPanel } from "@/ui/primitives/dialog-panel.tsx";
 
-const choice =
-	"flex-1 focus-visible:outline-hidden focus-visible:inset-shadow-ring p-3 text-sm transition-colors hover:bg-secondary disabled:cursor-default disabled:opacity-50";
-
-/** A confirmation with Cancel and a red action side by side, like a phone's alert. */
+/**
+ * Confirm an irreversible action. Use DialogForm when the member needs to enter information.
+ * Name the item in the title and explain the loss in the description. Cancel gets initial
+ * focus. Keep the dialog open until the action succeeds, and show any error above the buttons.
+ */
 export function DeleteDialog({
 	open,
 	onOpenChange,
@@ -20,10 +27,13 @@ export function DeleteDialog({
 	onOpenChange: (open: boolean) => void;
 	title: string;
 	description: ReactNode;
+	/** Disable both buttons and block dismissal while the request runs. */
 	pending: boolean;
+	/** Clear pending on failure so the member can try again. */
 	error?: string;
 	/** Say what the button does when it isn't a deletion, e.g. "Remove". */
 	confirmLabel?: string;
+	/** The screen handles the request and closes the dialog on success. */
 	onDelete: () => void | Promise<void>;
 }) {
 	const cancel = useRef<HTMLButtonElement>(null);
@@ -35,49 +45,31 @@ export function DeleteDialog({
 			}}
 		>
 			{/* Cancel takes the focus so a stray Enter can't delete. */}
-			<DialogContent
-				showCloseButton={false}
-				initialFocus={cancel}
-				className="gap-0 overflow-hidden rounded-3xl p-0 text-center sm:max-w-96"
-			>
+			<DialogPanel radius="3xl" initialFocus={cancel} className="sm:max-w-96">
 				<form
 					className="contents"
 					onSubmit={(event) => {
 						event.preventDefault();
-						void onDelete();
+						if (!pending) void onDelete();
 					}}
 				>
-					<div className="flex flex-col items-center gap-2 px-5 pt-6 pb-4">
-						<DialogTitle className="text-sm">{title}</DialogTitle>
-						<DialogDescription className="text-xs text-pretty leading-normal">
-							{description}
-						</DialogDescription>
+					<DialogChoiceHeader title={title} description={description}>
 						{error && (
 							<Alert variant="destructive" className="mt-2 text-left">
 								{error}
 							</Alert>
 						)}
-					</div>
-					<div className="flex border-border border-t">
-						<button
-							ref={cancel}
-							type="button"
-							className={`${choice} rounded-bl-3xl border-border border-r font-medium text-foreground`}
-							disabled={pending}
-							onClick={() => onOpenChange(false)}
-						>
+					</DialogChoiceHeader>
+					<DialogChoices>
+						<DialogChoice ref={cancel} disabled={pending} onClick={() => onOpenChange(false)}>
 							Cancel
-						</button>
-						<button
-							type="submit"
-							className={`${choice} rounded-br-3xl font-semibold text-destructive`}
-							disabled={pending}
-						>
+						</DialogChoice>
+						<DialogChoice type="submit" tone="destructive" disabled={pending}>
 							{confirmLabel}
-						</button>
-					</div>
+						</DialogChoice>
+					</DialogChoices>
 				</form>
-			</DialogContent>
+			</DialogPanel>
 		</Dialog>
 	);
 }

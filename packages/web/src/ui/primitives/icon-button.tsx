@@ -1,8 +1,8 @@
 import { useRender } from "@base-ui/react/use-render";
 import { cn } from "cn";
 import type { ComponentProps, ReactNode } from "react";
-import { Tip } from "@/ui/patterns/tip.tsx";
 import { buttonVariants } from "@/ui/primitives/button.tsx";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
 
 export interface IconButtonProps extends Omit<ComponentProps<"button">, "children"> {
 	/** Names the button for assistive technology, and is the tooltip text. */
@@ -64,8 +64,9 @@ export function IconButton({
 		},
 	});
 	return (
-		<Tip label={label} side={side}>
-			{button}
-		</Tip>
+		<Tooltip>
+			<TooltipTrigger render={button} />
+			<TooltipContent side={side}>{label}</TooltipContent>
+		</Tooltip>
 	);
 }

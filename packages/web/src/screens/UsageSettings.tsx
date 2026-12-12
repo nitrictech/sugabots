@@ -29,11 +29,13 @@ import {
 import { useWorkspace } from "@/lib/workspace.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { LetterTile } from "@/ui/patterns/letter-tile.tsx";
-import { SETTINGS_CARD, SettingsGroup, SettingsPage } from "@/ui/patterns/settings-page.tsx";
+import { SettingsGroup, SettingsPage } from "@/ui/patterns/settings-page.tsx";
 import { Tip } from "@/ui/patterns/tip.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
+import { Skeleton } from "@/ui/primitives/skeleton.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
 import { ProviderTile } from "./ProviderSettings.tsx";
 
 /**
@@ -74,7 +76,14 @@ export function UsageSettings({
 					<Breakdown usage={usage.data} stale={usage.isPlaceholderData} />
 				</>
 			) : (
-				<div aria-hidden className={cn(SETTINGS_CARD, "h-56 animate-pulse")} />
+				<Surface
+					render={<Skeleton />}
+					aria-hidden
+					tone="card"
+					radius="xl"
+					border
+					className="h-56"
+				/>
 			)}
 		</SettingsPage>
 	);
@@ -125,10 +134,15 @@ function UsageSummary({
 	const first = usage.days[0];
 	const last = usage.days.at(-1);
 	return (
-		<section
+		<Surface
+			as="section"
+			tone="card"
+			radius="xl"
+			border
+			padding={5}
 			aria-label={`Usage in ${longMonthLabel(usage.month)}`}
 			aria-busy={stale}
-			className={cn(SETTINGS_CARD, "-mt-2 flex flex-col gap-5 p-5")}
+			className="-mt-2 flex flex-col gap-5 overflow-hidden"
 		>
 			<div className="flex items-center gap-3">
 				<p
@@ -150,7 +164,7 @@ function UsageSummary({
 					</div>
 				)}
 			</div>
-		</section>
+		</Surface>
 	);
 }
 
