@@ -64,7 +64,7 @@ function RunChatIntro({
 				<span>Run {formatTimeAfterVerb(new Date(run.acceptedAt), new Date())}</span>
 			</p>
 			{run.state === "failed" && run.error && !showsRunError && (
-				<p className="m-0 text-sm text-destructive-text">{run.error}</p>
+				<p className="m-0 text-sm text-destructive">{run.error}</p>
 			)}
 			{!canAnswer && (
 				<p className="m-0 text-sm text-muted-foreground">

@@ -76,7 +76,7 @@ function LockBadge() {
 			viewBox="0 0 24 24"
 			className="absolute -right-0.5 -bottom-0.5 text-muted-foreground"
 		>
-			<circle cx="12" cy="12" r="12" className="fill-rail" />
+			<circle cx="12" cy="12" r="12" className="fill-sidebar" />
 			<path d="M9 12V8a3 3 0 0 1 6 0v4" fill="none" stroke="currentColor" strokeWidth="2" />
 			<rect x="6" y="12" width="12" height="8" rx="1.5" fill="currentColor" />
 		</svg>

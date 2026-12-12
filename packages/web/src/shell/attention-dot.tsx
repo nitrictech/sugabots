@@ -53,7 +53,7 @@ export function ProblemMark({ label }: { label: string }) {
 				aria-label={label}
 				size={14}
 				strokeWidth={2}
-				className="shrink-0 text-destructive-text"
+				className="shrink-0 text-destructive"
 			/>
 		</Tip>
 	);

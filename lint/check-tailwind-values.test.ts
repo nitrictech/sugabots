@@ -30,12 +30,12 @@ it("allows semantic tokens and selector variants", () => {
 });
 
 it("rejects all four additional neutral palette families", () => {
-	const colours = ["bg-mauve-50", "border-mist-200", "text-olive-950", "hover:ring-taupe-500/50"];
-	const source = `<div className="${colours.join(" ")}" />`;
-	expect(tailwindValueViolations("sample.tsx", source).map(({ token }) => token)).toEqual(colours);
+	const colors = ["bg-mauve-50", "border-mist-200", "text-olive-950", "hover:ring-taupe-500/50"];
+	const source = `<div className="${colors.join(" ")}" />`;
+	expect(tailwindValueViolations("sample.tsx", source).map(({ token }) => token)).toEqual(colors);
 });
 
-it("allows the media surround while checking other colours in the same file", () => {
+it("allows the media surround while checking other colors in the same file", () => {
 	const file = "packages/web/src/screens/MessageFiles.tsx";
 	expect(
 		tailwindValueViolations(file, '<div className="max-md:bg-black hover:bg-black" />'),

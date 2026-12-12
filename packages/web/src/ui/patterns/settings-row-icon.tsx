@@ -13,7 +13,7 @@ export function SettingsRowIcon({
 		<span
 			aria-hidden
 			className={cn(
-				"grid size-7 shrink-0 place-items-center rounded-sm border border-border-strong font-semibold text-soft-foreground text-xs",
+				"grid size-7 shrink-0 place-items-center rounded-sm border border-border font-semibold text-foreground text-xs",
 				className,
 			)}
 		>

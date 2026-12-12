@@ -228,7 +228,7 @@ function BotConnectors({
 								aria-hidden
 								size={14}
 								strokeWidth={2}
-								className="shrink-0 text-subtle-foreground transition-transform group-data-panel-open/bot-connectors:rotate-180"
+								className="shrink-0 text-muted-foreground transition-transform group-data-panel-open/bot-connectors:rotate-180"
 							/>
 						</>
 					}
@@ -311,8 +311,8 @@ function BotConnectorRow({
 						className={cn(
 							"text-pretty text-xs",
 							refusal !== undefined || connector.addressChanged
-								? "text-destructive-text"
-								: "text-subtle-foreground",
+								? "text-destructive"
+								: "text-muted-foreground",
 						)}
 					>
 						{line}
@@ -420,7 +420,7 @@ function ConnectorRow({
 	return (
 		<article
 			aria-label={connector.name}
-			className="relative flex min-h-14 items-center gap-3.5 border-border border-b px-4 py-3 transition-colors last:border-b-0 hover:bg-settings-row-hover active:bg-row-selected"
+			className="relative flex min-h-14 items-center gap-3.5 border-border border-b px-4 py-3 transition-colors last:border-b-0 hover:bg-muted/50 active:bg-accent"
 		>
 			{/* Its link covers the whole row; the controls sit above it. */}
 			<OwnerLink
@@ -435,7 +435,7 @@ function ConnectorRow({
 					<span
 						className={cn(
 							"text-pretty text-xs",
-							failing || error ? "line-clamp-2 text-destructive-text" : "text-subtle-foreground",
+							failing || error ? "line-clamp-2 text-destructive" : "text-muted-foreground",
 						)}
 					>
 						<SpacedText parts={line} />
@@ -459,7 +459,7 @@ function ConnectorRow({
 				aria-hidden
 				size={14}
 				strokeWidth={2}
-				className="shrink-0 text-subtle-foreground"
+				className="shrink-0 text-muted-foreground"
 			/>
 		</article>
 	);
@@ -661,7 +661,7 @@ function BuiltInConnectorStep({
 					Connect {builtIn.name}
 					<ArrowUpRight aria-hidden />
 				</Button>
-				<p className="m-0 text-center text-xs text-subtle-foreground">
+				<p className="m-0 text-center text-xs text-muted-foreground">
 					You'll sign in to {builtIn.name} next.
 				</p>
 			</DialogFormBody>

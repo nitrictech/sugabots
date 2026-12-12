@@ -36,11 +36,11 @@ export function BotStartedChatLine({
 			{...chatByIdLink(started.id)}
 			aria-label={`Open chat: ${started.title}`}
 			// On a phone, a whole row for a thumb, with a chevron.
-			className="focus-ring group/side mt-1 ml-2 flex max-w-full items-center gap-2 rounded-md pr-1.5 text-left max-md:min-h-11 max-md:w-chat-line max-md:gap-2.5 max-md:rounded-lg max-md:active:bg-row-selected"
+			className="focus-ring group/side mt-1 ml-2 flex max-w-full items-center gap-2 rounded-md pr-1.5 text-left max-md:min-h-11 max-md:w-chat-line max-md:gap-2.5 max-md:rounded-lg max-md:active:bg-accent"
 		>
 			<span
 				aria-hidden
-				className="-mt-1 h-4 w-2.5 shrink-0 self-start rounded-bl-sm border-border-dashed border-b border-l max-md:h-5"
+				className="-mt-1 h-4 w-2.5 shrink-0 self-start rounded-bl-sm border-border border-b border-l max-md:h-5"
 			/>
 			<span aria-hidden className="flex shrink-0 py-1 pr-0.5">
 				{faces.map((face) => (
@@ -54,7 +54,7 @@ export function BotStartedChatLine({
 				aria-hidden
 				size={16}
 				strokeWidth={2}
-				className="shrink-0 text-disabled-foreground md:hidden"
+				className="shrink-0 text-muted-foreground md:hidden"
 			/>
 		</Link>
 	);

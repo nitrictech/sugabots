@@ -1,3 +1,12 @@
+@theme {
+	--container-document: 816px;
+}
+
+/* Suggestions in a document or a slide follow the color scheme of the page they are drawn on. */
+:is(.live-document, .live-deck, .slide-drawing, [data-slide-body]) {
+	--suggestion: light-dark(var(--color-blue-700), var(--color-blue-400));
+}
+
 /*
  * A markdown file being edited live (`screens/LiveDocument.tsx`). The editor
  * writes plain elements, so they are styled here, as a bot's markdown is by
@@ -5,7 +14,7 @@
  */
 .live-document {
 	outline: none;
-	color: var(--body-foreground);
+	color: var(--foreground);
 	font-size: 16px;
 	line-height: 1.7;
 }
@@ -51,12 +60,12 @@
 
 .live-document blockquote {
 	padding-left: 0.9em;
-	border-left: 2px solid var(--border-strong);
+	border-left: 2px solid var(--border);
 	color: var(--muted-foreground);
 }
 
 .live-document a {
-	color: var(--link);
+	color: var(--primary);
 	text-decoration: underline;
 	text-underline-offset: 2px;
 }
@@ -64,15 +73,15 @@
 .live-document code {
 	padding: 1px 5px;
 	border-radius: 4px;
-	background: var(--chip);
+	background: var(--secondary);
 	font: 500 14px var(--font-mono);
 }
 
 .live-document pre {
 	padding: 10px 12px;
-	border: 1px solid var(--border-strong);
+	border: 1px solid var(--border);
 	border-radius: 8px;
-	background: var(--rail);
+	background: var(--muted);
 }
 
 .live-document pre code {
@@ -94,13 +103,13 @@
 .live-document th,
 .live-document td {
 	padding: 6px 10px;
-	border: 1px solid var(--border-strong);
+	border: 1px solid var(--border);
 	text-align: left;
 	vertical-align: top;
 }
 
 .live-document th {
-	background: var(--chip);
+	background: var(--secondary);
 	color: var(--foreground);
 	font-weight: 600;
 }
@@ -143,13 +152,13 @@
 	min-width: 1em;
 	min-height: 1em;
 	padding: 1px 6px;
-	border: 1px dashed var(--border-strong);
+	border: 1px dashed var(--border);
 	border-radius: 4px;
 	color: var(--muted-foreground);
 }
 
 /*
- * An image a suggestion would add, ringed in the suggestion's colour, or
+ * An image a suggestion would add, ringed in the suggestion's color, or
  * remove, faded and dashed. The editor's mark of the caret's place after an
  * image that ends its line is put inside the suggestion with it.
  */
@@ -160,11 +169,11 @@
 
 :is(.live-document, .live-deck, .slide-drawing) del[data-id] img:not(.ProseMirror-separator) {
 	opacity: 0.45;
-	outline: 2px dashed var(--subtle-foreground);
+	outline: 2px dashed var(--muted-foreground);
 	outline-offset: 2px;
 }
 
-/* Highlighted text, in the warning colour, light enough to read through in either theme. */
+/* Highlighted text, in the warning color, light enough to read through in either theme. */
 :is(.live-document, .live-deck, .slide-drawing, .message-markdown) mark {
 	padding: 0 2px;
 	border-radius: 2px;
@@ -172,7 +181,7 @@
 	color: inherit;
 }
 
-/* Someone else's caret, in their colour, with their name above it. */
+/* Someone else's caret, in their color, with their name above it. */
 :is(.live-document, .live-deck) .collaboration-carets__caret {
 	position: relative;
 	margin: 0 -1px;
@@ -204,7 +213,7 @@
 }
 
 :is(.live-document, .live-deck, .slide-drawing) del[data-id] {
-	color: var(--subtle-foreground);
+	color: var(--muted-foreground);
 	text-decoration: line-through;
 }
 
@@ -230,6 +239,6 @@
 	/* Out of the flow, so the caret sits at the start of the line and not after the words. */
 	float: left;
 	height: 0;
-	color: var(--subtle-foreground);
+	color: var(--muted-foreground);
 	pointer-events: none;
 }

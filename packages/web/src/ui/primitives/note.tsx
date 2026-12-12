@@ -7,12 +7,12 @@ export function Note({ className, children, ...props }: ComponentProps<"div">) {
 	return (
 		<div
 			className={cn(
-				"flex items-start gap-3 rounded-panel bg-list px-4 py-3 text-sm text-soft-foreground leading-normal",
+				"flex items-start gap-3 rounded-2xl bg-muted px-4 py-3 text-sm text-foreground leading-normal",
 				className,
 			)}
 			{...props}
 		>
-			<Info aria-hidden size={16} className="mt-0.5 shrink-0 text-subtle-foreground" />
+			<Info aria-hidden size={16} className="mt-0.5 shrink-0 text-muted-foreground" />
 			<p className="m-0">{children}</p>
 		</div>
 	);

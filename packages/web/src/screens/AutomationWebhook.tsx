@@ -464,7 +464,7 @@ function SourceMark({ source }: { source: WebhookSourceChoice }) {
 	return (
 		<span
 			aria-hidden
-			className="grid size-6 shrink-0 place-items-center rounded-sm bg-chip text-soft-foreground"
+			className="grid size-6 shrink-0 place-items-center rounded-sm bg-secondary text-foreground"
 		>
 			<Webhook size={14} strokeWidth={2.2} />
 		</span>
@@ -643,7 +643,7 @@ function SecretField({
 				)}
 			</div>
 			{error && (
-				<span role="alert" className="text-destructive-text text-xs">
+				<span role="alert" className="text-destructive text-xs">
 					{error}
 				</span>
 			)}

@@ -24,7 +24,7 @@ export function SectionLabel({
 		render,
 		defaultTagName: headingLevel === 2 ? "h2" : headingLevel === 3 ? "h3" : "div",
 		props: {
-			className: cn("m-0 font-medium text-subtle-foreground text-xs", className),
+			className: cn("m-0 font-medium text-muted-foreground text-xs", className),
 			children,
 			// Only when given, so an element from `render` keeps the id it makes itself, as a popover's title does to name it.
 			...(id && { id }),

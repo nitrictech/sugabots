@@ -88,7 +88,7 @@ export function DesktopStage({
 				>
 					Give it one on its Computer page, so it can run commands, open websites and edit files.{" "}
 					{resourcePermissions(owner).openSettings && (
-						<OwnerLink owner={owner} to={{ page: "computer" }} className="text-link underline">
+						<OwnerLink owner={owner} to={{ page: "computer" }} className="text-primary underline">
 							Open {ownerName(owner)}'s Computer page.
 						</OwnerLink>
 					)}
@@ -131,7 +131,7 @@ export function DesktopStage({
 							aria-hidden
 							className={cn(
 								"size-1.5 rounded-full",
-								missing === null ? "bg-success" : "bg-disabled-foreground",
+								missing === null ? "bg-success" : "bg-muted-foreground",
 							)}
 						/>
 						{missing === null ? "Live from its computer" : "No computer"}
@@ -164,7 +164,7 @@ function ComputerScreen({ chatId, bot, mayUse }: { chatId: string; bot: Bot; may
 					/>
 				</div>
 			</div>
-			<div className="flex max-w-full items-center gap-2.5 rounded-full border border-border-strong bg-panel py-1.5 pr-1.5 pl-3 text-xs">
+			<div className="flex max-w-full items-center gap-2.5 rounded-full border border-border bg-popover py-1.5 pr-1.5 pl-3 text-xs">
 				<BotAvatar
 					color={bot.color}
 					eyes={bot.eyes}
@@ -172,7 +172,7 @@ function ComputerScreen({ chatId, bot, mayUse }: { chatId: string; bot: Bot; may
 					size={22}
 					className="shrink-0"
 				/>
-				<span className="min-w-0 text-soft-foreground">
+				<span className="min-w-0 text-foreground">
 					{!mayUse ? (
 						<>You can watch what {bot.name} does here.</>
 					) : inControl ? (
@@ -237,7 +237,7 @@ export function LiveDesktopCard({
 	return (
 		<article
 			aria-label={`${botName}'s screen`}
-			className="overflow-hidden rounded-xl border border-border bg-panel"
+			className="overflow-hidden rounded-xl border border-border bg-popover"
 		>
 			<div className="relative">
 				{/* Covered by the button that opens the desktop, which reconnects there. */}
@@ -444,7 +444,7 @@ export function DesktopScreen({
 	}, [chatId, botId, attempt]);
 
 	return (
-		<div className="relative aspect-4/3 w-full overflow-hidden rounded-panel bg-list">
+		<div className="relative aspect-4/3 w-full overflow-hidden rounded-2xl bg-muted">
 			<div ref={screen} className="absolute inset-0" />
 			{keyboardInput && !viewOnly && (
 				<KeyboardField

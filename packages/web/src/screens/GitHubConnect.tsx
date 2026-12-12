@@ -136,7 +136,7 @@ export function GitHubRepositoriesGroup({
 							href={appSettingsUrl}
 							target="_blank"
 							rel="noreferrer"
-							className="focus-ring rounded-sm font-medium text-link"
+							className="focus-ring rounded-sm font-medium text-primary"
 						>
 							the project's app
 						</a>

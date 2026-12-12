@@ -66,6 +66,7 @@ import { removeTablesWithoutCells } from "@/lib/tables-without-cells.ts";
 import { MemberAvatar } from "@/screens/member-avatar.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { Tip } from "@/ui/patterns/tip.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -534,17 +535,13 @@ function EditingModePicker({
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger
-				className={cn(
-					"focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded-sm pr-1.5 pl-2 text-xs transition-colors",
-					// Suggesting is lit, so nobody types thinking they are changing the document.
-					mode === "suggesting"
-						? "bg-suggestion/15 font-medium text-suggestion hover:bg-suggestion/25"
-						: "text-soft-foreground hover:bg-hover data-popup-open:bg-hover",
-				)}
+				render={<Button size="sm" variant={mode === "suggesting" ? "secondary" : "ghost"} />}
 			>
-				<Icon aria-hidden size={13} />
-				{label}
-				<ChevronDown aria-hidden size={12} className="opacity-70" />
+				<Icon aria-hidden data-icon="inline-start" />
+				<span className={mode === "suggesting" ? "text-blue-700 dark:text-blue-400" : undefined}>
+					{label}
+				</span>
+				<ChevronDown aria-hidden data-icon="inline-end" />
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="w-auto">
 				{(["editing", "suggesting"] as const).map((option) => {
@@ -727,7 +724,11 @@ function Others({ others }: { others: readonly Other[] }) {
 			{others.map(({ clientId, participant }) => (
 				<li key={clientId} className="-ml-1 first:ml-0">
 					<Tip label={participant.name}>
-						<Face participant={participant} size={OTHER_FACE_PX} className="border-2 border-list" />
+						<Face
+							participant={participant}
+							size={OTHER_FACE_PX}
+							className="border-2 border-muted"
+						/>
 					</Tip>
 				</li>
 			))}

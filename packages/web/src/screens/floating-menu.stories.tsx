@@ -18,7 +18,7 @@ function SelectedTextTools() {
 		<>
 			<button
 				type="button"
-				className="focus-ring flex h-6 items-center gap-1.5 rounded-md px-2 font-medium text-suggestion text-xs transition-colors hover:bg-hover"
+				className="focus-ring flex h-6 items-center gap-1.5 rounded-md px-2 font-medium text-blue-700 dark:text-blue-400 text-xs transition-colors hover:bg-accent"
 			>
 				<BotAvatar {...growthDesk} size={14} />
 				Edit with bot
@@ -27,11 +27,11 @@ function SelectedTextTools() {
 			<button
 				type="button"
 				aria-label="Text style, now Text"
-				className="focus-ring flex h-6 items-center gap-1.5 rounded-md pr-1 pl-1.5 text-foreground text-xs transition-colors hover:bg-hover"
+				className="focus-ring flex h-6 items-center gap-1.5 rounded-md pr-1 pl-1.5 text-foreground text-xs transition-colors hover:bg-accent"
 			>
 				<Type aria-hidden size={14} className="text-muted-foreground" />
 				Text
-				<ChevronDown aria-hidden size={12} className="text-subtle-foreground" />
+				<ChevronDown aria-hidden size={12} className="text-muted-foreground" />
 			</button>
 			<MenuDivider />
 			<IconButton label="Bold" side="top">

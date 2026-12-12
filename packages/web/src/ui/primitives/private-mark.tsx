@@ -8,7 +8,7 @@ export function PrivateMark() {
 			aria-label="Private"
 			size={11}
 			strokeWidth={2.25}
-			className="shrink-0 text-subtle-foreground"
+			className="shrink-0 text-muted-foreground"
 		/>
 	);
 }

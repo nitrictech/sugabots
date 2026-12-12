@@ -42,7 +42,7 @@ export function MobileTabBar() {
 				 */}
 				<span
 					aria-hidden
-					className="absolute inset-y-1 left-1 w-tab rounded-3xl bg-hover transition-transform duration-300 ease-out motion-reduce:transition-none"
+					className="absolute inset-y-1 left-1 w-tab rounded-3xl bg-accent transition-transform duration-300 ease-out motion-reduce:transition-none"
 					style={{ transform: `translateX(calc(${TABS.indexOf(tab)} * (100% + 2px)))` }}
 				/>
 				<TabLink
@@ -73,7 +73,7 @@ export function MobileTabBar() {
 								className={tab === "you" ? "ring-2 ring-foreground" : undefined}
 							/>
 						) : (
-							<span className="size-6 rounded-full bg-member-avatar" />
+							<span className="size-6 rounded-full bg-muted" />
 						)
 					}
 					label="You"
@@ -102,7 +102,7 @@ function TabLink({
 		props: {
 			"aria-current": current ? "page" : undefined,
 			className: cn(
-				"focus-ring relative flex h-12 flex-col items-center justify-center gap-0.5 rounded-3xl font-medium text-3xs transition-colors",
+				"focus-ring relative flex h-12 flex-col items-center justify-center gap-0.5 rounded-3xl font-medium text-xs transition-colors",
 				current ? "text-foreground" : "text-muted-foreground",
 			),
 			children: (

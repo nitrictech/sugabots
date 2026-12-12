@@ -64,7 +64,7 @@ export function LoadOutsideRunPage({
 	const [loaded, setLoaded] = useState(false);
 	return (
 		<>
-			<div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-panel p-3">
+			<div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-popover p-3">
 				<OutsideRunPageNote source={source} />
 				{!loaded && (
 					<Button variant="secondary" size="sm" onClick={() => setLoaded(true)}>
@@ -153,7 +153,7 @@ function DeckFull(shown: FullProps) {
 /** A document opened large, to read. */
 function DocumentFull({ content, at }: { content: string; at: PageAt }) {
 	return (
-		<div className="min-h-0 flex-1 overflow-y-auto rounded-xl border border-border bg-list">
+		<div className="min-h-0 flex-1 overflow-y-auto rounded-xl border border-border bg-card">
 			<article className="mx-auto max-w-3xl px-6 py-6 max-md:px-4">
 				<DocumentMarkdown text={content} file={at} />
 			</article>

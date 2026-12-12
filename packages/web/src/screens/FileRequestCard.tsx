@@ -41,7 +41,7 @@ export function FileRequestCard({
 			role="group"
 			aria-labelledby={summaryId}
 			className={cn(
-				"flex w-full min-w-0 max-w-80 flex-col gap-1.5 rounded-bubble border border-border bg-card px-3.5 pt-2.5 pb-3 transition-shadow duration-700",
+				"flex w-full min-w-0 max-w-80 flex-col gap-1.5 rounded-2xl border border-border bg-card px-3.5 pt-2.5 pb-3 transition-shadow duration-700",
 				highlighted && "ring-2 ring-ring ring-offset-2 ring-offset-background",
 			)}
 		>

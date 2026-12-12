@@ -126,7 +126,7 @@ export function FileCardView({
 			<article
 				aria-label={file.title}
 				className={cn(
-					"flex items-center gap-3 rounded-bubble border border-border border-dashed px-3.5 py-3",
+					"flex items-center gap-3 rounded-2xl border border-border border-dashed px-3.5 py-3",
 					CARD_WIDTH,
 				)}
 			>
@@ -137,7 +137,7 @@ export function FileCardView({
 					<span className="truncate font-medium text-muted-foreground text-sm leading-snug line-through">
 						{file.title}
 					</span>
-					<span className="truncate text-subtle-foreground text-xs leading-snug">
+					<span className="truncate text-muted-foreground text-xs leading-snug">
 						{kind.label} by {botName}, deleted
 					</span>
 				</span>
@@ -151,13 +151,13 @@ export function FileCardView({
 			aria-label={file.title}
 			className={cn(
 				// Pointing anywhere on it, its preview included, shades its line, which says it opens.
-				"group/card flex min-w-0 flex-col rounded-bubble border border-border bg-card",
+				"group/card flex min-w-0 flex-col rounded-2xl border border-border bg-card",
 				CARD_WIDTH,
 			)}
 		>
 			{previewed && (
 				// Clipped here rather than by the card, so the line's focus ring shows whole.
-				<div className="min-w-0 overflow-hidden rounded-t-bubble border-border border-b">
+				<div className="min-w-0 overflow-hidden rounded-t-2xl border-border border-b">
 					{outsidePage && !pageLoaded ? (
 						<div className="flex flex-col items-start gap-2.5 px-4 py-3.5">
 							<OutsideRunPageNote source={outsidePage} />
@@ -185,8 +185,8 @@ export function FileCardView({
 				onClick={onOpen}
 				aria-label={`Open ${file.title}`}
 				className={cn(
-					"focus-ring flex min-w-0 items-center gap-3 px-3.5 py-3 text-left transition-colors group-hover/card:bg-hover",
-					previewed ? "rounded-b-bubble" : "rounded-bubble",
+					"focus-ring flex min-w-0 items-center gap-3 px-3.5 py-3 text-left transition-colors group-hover/card:bg-accent",
+					previewed ? "rounded-b-2xl" : "rounded-2xl",
 				)}
 			>
 				<IconTile size="md" tone="tile">
@@ -208,7 +208,7 @@ export function FileCardView({
 				</span>
 				<ChevronRight
 					aria-hidden
-					className="size-4 shrink-0 text-subtle-foreground transition group-hover/card:translate-x-0.5 group-hover/card:text-foreground motion-reduce:transition-none"
+					className="size-4 shrink-0 text-muted-foreground transition group-hover/card:translate-x-0.5 group-hover/card:text-foreground motion-reduce:transition-none"
 				/>
 			</button>
 		</article>

@@ -107,7 +107,7 @@ export const Empty = meta.story({});
 /** Draft grows to fit a multi-line message instead of scrolling it out of sight. */
 export const Draft = meta.story({
 	args: {
-		value: "Please summarise the customer feedback.\nHighlight anything we should act on today.",
+		value: "Please summarize the customer feedback.\nHighlight anything we should act on today.",
 	},
 	play: async ({ canvas }) => {
 		const input = canvas.getByRole("textbox", { name: "Message Growth Desk" });
@@ -119,7 +119,7 @@ export const Draft = meta.story({
 export const LongDraft = meta.story({
 	args: {
 		value: [
-			"Please summarise the customer feedback from the last sprint.",
+			"Please summarize the customer feedback from the last sprint.",
 			"Highlight anything we should act on today.",
 			"Group the rest by theme so we can plan next week.",
 			"Then post the summary back in this chat.",
@@ -297,7 +297,7 @@ export const SendWithEnter = meta.story({
 /** Sending holds the draft while the message is on its way. */
 export const Sending = meta.story({
 	args: {
-		value: "Please summarise the feedback.",
+		value: "Please summarize the feedback.",
 		sending: true,
 		submitLabel: "Sending message",
 	},
@@ -332,7 +332,7 @@ export const Interrupting = meta.story({
 
 /** SendFailed preserves the draft and exposes the error beside the retry action. */
 export const SendFailed = meta.story({
-	args: { value: "Please summarise the feedback.", error: "Could not send. Try again." },
+	args: { value: "Please summarize the feedback.", error: "Could not send. Try again." },
 });
 
 /**

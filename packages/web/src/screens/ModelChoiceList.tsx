@@ -66,7 +66,9 @@ function ModelChoiceRow({
 			label={label}
 			render={onChoose && <button type="button" aria-pressed={chosen} />}
 			trailing={
-				chosen && <Check aria-hidden size={16} strokeWidth={2.6} className="shrink-0 text-link" />
+				chosen && (
+					<Check aria-hidden size={16} strokeWidth={2.6} className="shrink-0 text-primary" />
+				)
 			}
 			onClick={chosen ? undefined : onChoose}
 			className={chosen ? "cursor-default" : undefined}

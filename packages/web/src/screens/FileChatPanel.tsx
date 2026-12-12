@@ -243,7 +243,7 @@ export function FileChatPanel({
 							<DropdownMenuTrigger
 								aria-label={`${title}, switch chat`}
 								disabled={sending}
-								className="focus-ring inline-flex max-w-full items-center gap-1 rounded-sm px-1 py-1 hover:bg-hover"
+								className="focus-ring inline-flex max-w-full items-center gap-1 rounded-sm px-1 py-1 hover:bg-accent"
 							>
 								<span className="truncate">{title}</span>
 								<ChevronDown aria-hidden size={14} className="shrink-0 text-muted-foreground" />
@@ -342,7 +342,7 @@ export function FileChatPanel({
 						<EditSubmissionStatus submissions={submissions} />
 						<div className="mx-auto w-full max-w-3xl shrink-0 px-4 pb-3 md:px-5 md:pb-4">
 							{uploadError && (
-								<p role="alert" className="text-destructive-text text-sm">
+								<p role="alert" className="text-destructive text-sm">
 									{uploadError}
 								</p>
 							)}

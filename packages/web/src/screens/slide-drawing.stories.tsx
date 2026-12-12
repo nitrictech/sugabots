@@ -51,7 +51,7 @@ function DrawnSlide({ slide, label }: { slide: Node; label: string }) {
 			<SlideDrawing
 				slide={slide}
 				serializer={serializer}
-				className="overflow-hidden rounded-lg ring-1 ring-border-strong"
+				className="overflow-hidden rounded-lg ring-1 ring-border"
 			/>
 		</figure>
 	);
@@ -80,7 +80,7 @@ export const EveryLayout = meta.story({
 							<SlideDrawing
 								slide={slide}
 								serializer={serializer}
-								className="overflow-hidden rounded-lg ring-1 ring-border-strong"
+								className="overflow-hidden rounded-lg ring-1 ring-border"
 							/>
 							<figcaption className="text-muted-foreground text-xs">{name}</figcaption>
 						</figure>

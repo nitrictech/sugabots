@@ -138,7 +138,7 @@ function BotDescription({ botId }: { botId: string }) {
 	const description = useBot(botId)?.description;
 	if (!description) return null;
 	return (
-		<p className="m-0 mt-2.5 wrap-break-word text-soft-foreground text-xs leading-normal">
+		<p className="m-0 mt-2.5 wrap-break-word text-foreground text-xs leading-normal">
 			{description}
 		</p>
 	);

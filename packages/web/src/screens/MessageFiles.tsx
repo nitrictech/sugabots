@@ -15,6 +15,7 @@ import {
 	fileSizeLabel,
 	parseExtension,
 } from "@/lib/file-looks.ts";
+import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { CloseButton } from "@/ui/patterns/close-button.tsx";
 import {
 	Dialog,
@@ -134,11 +135,11 @@ function ImageTile({
 }) {
 	const [undrawable, setUndrawable] = useState(false);
 	const frame =
-		"flex size-full items-center justify-center overflow-hidden rounded-lg border border-border bg-tile";
+		"flex size-full items-center justify-center overflow-hidden rounded-lg border border-border bg-muted";
 	const standIn = (
 		<span className="flex min-w-0 flex-col items-center gap-1 px-2 text-muted-foreground">
 			<FileIcon aria-hidden size={18} />
-			<MiddleTruncated text={file.name} className="max-w-full text-2xs" />
+			<MiddleTruncated text={file.name} className="max-w-full text-xs" />
 		</span>
 	);
 	if (!url) return <div className={frame}>{standIn}</div>;
@@ -190,6 +191,7 @@ function ImageViewer({
 	// Focus starts on the picture, not the first button, whose tooltip would
 	// otherwise open and take the first Escape.
 	const picture = useRef<HTMLDivElement>(null);
+	const phone = !useMediaQuery(SIDE_BY_SIDE);
 	const shown = images[index];
 	if (!shown) return null;
 	const { file, url } = shown;
@@ -208,7 +210,10 @@ function ImageViewer({
 			onKeyDown={stepWithArrowKeys}
 			// Stretched to its insets, rather than as tall as the picture: on a phone, the picture
 			// alone on black across the whole screen, as a phone's own photos open.
-			className="inset-0 flex h-auto w-auto max-w-none translate-x-0 translate-y-0 flex-col gap-3 p-3 sm:max-w-none md:inset-10 max-md:gap-0 max-md:rounded-none max-md:bg-black max-md:scheme-dark max-md:px-0 max-md:pt-safe-or-3 max-md:pb-safe-or-4"
+			className={cn(
+				"inset-0 flex h-auto w-auto max-w-none translate-x-0 translate-y-0 flex-col gap-3 p-3 sm:max-w-none md:inset-10 max-md:gap-0 max-md:rounded-none max-md:bg-black max-md:px-0 max-md:pt-safe-or-3 max-md:pb-safe-or-4",
+				phone && "dark",
+			)}
 		>
 			{/* On a phone, × at the left and Download at the right, the name between them. */}
 			<div className="flex items-center gap-2 pl-1 max-md:gap-3 max-md:px-4">
@@ -229,7 +234,7 @@ function ImageViewer({
 			<div
 				ref={picture}
 				tabIndex={-1}
-				className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-lg bg-stage outline-none max-md:mt-3 max-md:rounded-none max-md:bg-transparent"
+				className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-lg bg-muted outline-none max-md:mt-3 max-md:rounded-none max-md:bg-transparent"
 			>
 				{/* Keyed so an image that couldn't be drawn doesn't mark the next one. */}
 				<ViewerPicture key={file.id} file={file} url={url} />

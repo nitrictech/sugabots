@@ -25,7 +25,7 @@ const meta = preview.meta({
 	args: { attachment: acmeRequest, onRemove: fn(), onRetry: fn() },
 	decorators: [
 		(Story) => (
-			<ul aria-label="Attached files" className="m-0 flex list-none rounded-xl bg-panel p-4">
+			<ul aria-label="Attached files" className="m-0 flex list-none rounded-xl bg-popover p-4">
 				<Story />
 			</ul>
 		),

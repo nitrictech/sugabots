@@ -43,7 +43,7 @@ export function FloatingMenu({
 			onMouseDown={(event) => {
 				if (!(event.target instanceof HTMLInputElement)) event.preventDefault();
 			}}
-			className="fixed z-40 flex w-max flex-wrap items-center gap-0.5 rounded-lg border border-border-strong bg-panel p-1 shadow-popover"
+			className="fixed z-40 flex w-max flex-wrap items-center gap-0.5 rounded-lg border border-border bg-popover p-1 shadow-md"
 		>
 			{children}
 		</div>,
@@ -51,7 +51,7 @@ export function FloatingMenu({
 	);
 }
 
-export const MenuDivider = () => <span aria-hidden className="mx-0.5 h-4 w-px bg-border-strong" />;
+export const MenuDivider = () => <span aria-hidden className="mx-0.5 h-4 w-px bg-border" />;
 
 /**
  * How far across a menu whose left edge is `left` in the window moves to sit

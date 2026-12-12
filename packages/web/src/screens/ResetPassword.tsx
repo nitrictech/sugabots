@@ -57,7 +57,7 @@ export function ForgotPassword({
 	return (
 		<AuthLayout onBack={onBack} title="Reset your password" subtitle={subtitle}>
 			<form onSubmit={submit} className="flex flex-col gap-3.5">
-				<div className="overflow-hidden rounded-panel bg-list">
+				<div className="overflow-hidden rounded-2xl bg-muted">
 					<FormRow id="email" label="Email">
 						<Input
 							id="email"
@@ -136,7 +136,7 @@ export function ResetPassword({
 			subtitle="This signs you out on every device. Then sign in with the new password."
 		>
 			<form onSubmit={submit} className="flex flex-col gap-3.5">
-				<div className="overflow-hidden rounded-panel bg-list">
+				<div className="overflow-hidden rounded-2xl bg-muted">
 					<FormRow id="password" label="Password">
 						<Input
 							id="password"

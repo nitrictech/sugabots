@@ -183,7 +183,7 @@ function BotSettings({ bot }: { bot: Bot }) {
 					<SettingsRow
 						label="Connectors"
 						trailing={
-							<Link {...botConnectorsLink(bot)} className="text-link underline">
+							<Link {...botConnectorsLink(bot)} className="text-primary underline">
 								Open connectors
 							</Link>
 						}
@@ -191,7 +191,7 @@ function BotSettings({ bot }: { bot: Bot }) {
 					<SettingsRow
 						label="Automations"
 						trailing={
-							<Link {...botAutomationsLink(bot)} className="text-link underline">
+							<Link {...botAutomationsLink(bot)} className="text-primary underline">
 								Open automations
 							</Link>
 						}
@@ -239,7 +239,7 @@ function EditableFace({ bot, save, savePending }: { bot: Bot; save: Save; savePe
 				<span
 					aria-hidden
 					// Cut out of the face by a ring of the page's own colour.
-					className="absolute -right-1.5 -bottom-1.5 grid size-6 place-items-center rounded-full border-2 border-background bg-chip text-muted-foreground transition-colors group-hover/face:bg-hover group-hover/face:text-foreground"
+					className="absolute -right-1.5 -bottom-1.5 grid size-6 place-items-center rounded-full border-2 border-background bg-secondary text-muted-foreground transition-colors group-hover/face:bg-foreground/10 group-hover/face:text-foreground"
 				>
 					<Pencil size={11} strokeWidth={2.2} />
 				</span>
@@ -311,7 +311,7 @@ function LookEditor({
 	);
 	// A tint of the bot's colour, fainter than New bot's, so the bot is in its own light without shouting.
 	const stage = {
-		background: `color-mix(in oklab, ${botPalettes[avatar.color].face} 5%, var(--list))`,
+		background: `color-mix(in oklab, ${botPalettes[avatar.color].face} 5%, var(--muted))`,
 	};
 
 	if (phone) {
@@ -346,7 +346,7 @@ function LookEditor({
 						<BotAvatar color={avatar.color} eyes={avatar.eyes} shape={avatar.shape} size={88} />
 						{failure && <Alert variant="destructive">{failure}</Alert>}
 					</div>
-					<div className="flex min-h-0 flex-1 flex-col overflow-y-auto border-border border-t bg-panel">
+					<div className="flex min-h-0 flex-1 flex-col overflow-y-auto border-border border-t bg-popover">
 						{avatarStep}
 					</div>
 				</form>
@@ -378,7 +378,7 @@ function LookEditor({
 						</Button>
 					</div>
 				</div>
-				<div className="flex min-h-0 min-w-0 flex-1 flex-col border-border border-l bg-panel">
+				<div className="flex min-h-0 min-w-0 flex-1 flex-col border-border border-l bg-popover">
 					{avatarStep}
 				</div>
 			</form>
@@ -527,12 +527,12 @@ function ModelRow({
 					<DropdownMenuTrigger
 						disabled={!canChoose}
 						aria-label={`Model: ${shownName}`}
-						className="focus-ring flex h-8 w-full min-w-0 items-center gap-2 rounded-md border border-border-strong bg-settings-row-hover px-2.5 text-left text-xs text-foreground disabled:cursor-default"
+						className="focus-ring flex h-8 w-full min-w-0 items-center gap-2 rounded-md border border-border bg-muted/50 px-2.5 text-left text-xs text-foreground disabled:cursor-default"
 					>
 						{logo && <ProviderLogo builtIn={logo} className="size-3.5" />}
 						<span className="min-w-0 flex-1 truncate">{shownName}</span>
 						{canChoose && (
-							<ChevronDown aria-hidden size={14} className="shrink-0 text-subtle-foreground" />
+							<ChevronDown aria-hidden size={14} className="shrink-0 text-muted-foreground" />
 						)}
 					</DropdownMenuTrigger>
 					<DropdownMenuContent align="start" className="max-h-80 min-w-64 overflow-y-auto">
@@ -551,7 +551,7 @@ function ModelRow({
 										<DropdownMenuRadioItem key={candidate.modelId} value={candidate.modelId}>
 											{mark && <ProviderLogo builtIn={mark} className="size-3.5" />}
 											<span className="min-w-0 flex-1 truncate">{modelName(candidate)}</span>
-											<span className="shrink-0 text-subtle-foreground text-xs">
+											<span className="shrink-0 text-muted-foreground text-xs">
 												{candidate.providerName}
 											</span>
 										</DropdownMenuRadioItem>

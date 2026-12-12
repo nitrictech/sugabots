@@ -187,7 +187,7 @@ export const ContactCard = meta.story({
 
 /**
  * The avatar, opened by clicking the bot's face: the bot on a faint tint of its
- * colour, its shape, eyes and colour beside it, and Save, which waits for a
+ * color, its shape, eyes and color beside it, and Save, which waits for a
  * change.
  */
 export const Avatar = meta.story({
@@ -197,7 +197,7 @@ export const Avatar = meta.story({
 			name: `${growthDesk.name}'s avatar`,
 		});
 		await expect(within(dialog).getByRole("tab", { name: "Shape" })).toBeInTheDocument();
-		await expect(within(dialog).getByRole("group", { name: "Colour" })).toBeInTheDocument();
+		await expect(within(dialog).getByRole("group", { name: "Color" })).toBeInTheDocument();
 		await expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
 	},
 });

@@ -199,7 +199,7 @@ export function ChatMessages({
 	 */
 	namedBotId?: string;
 	/**
-	 * The chat members' name colours are picked for, so a member keeps
+	 * The chat members' name colors are picked for, so a member keeps
 	 * theirs on a message brought in from elsewhere. By default, each message's
 	 * own chat.
 	 */
@@ -405,7 +405,7 @@ function ChatMessage({
 	viewerId: string | undefined;
 	/** The bot the chat's header names, whose face and name are there rather than over its messages. */
 	namedBotId: string | undefined;
-	/** The chat members' name colours are picked for; each message's own without it. */
+	/** The chat members' name colors are picked for; each message's own without it. */
 	nameColorsFor: string | undefined;
 	participants: Participant[];
 	membersReachingProject: readonly MemberParticipant[];
@@ -478,7 +478,7 @@ function ChatMessage({
 			.join("\n\n");
 	const finished = message.status === "complete" && !sending;
 	const wordsClassName = cn(
-		"min-w-0 break-words text-body-foreground",
+		"min-w-0 break-words text-foreground",
 		WORDS[compact ? "compact" : "regular"],
 	);
 	const quote = message.replyTo && (
@@ -538,15 +538,15 @@ function ChatMessage({
 	const notes = (
 		<>
 			{message.status === "failed" && (
-				<RowNote className="text-destructive-text">
+				<RowNote className="text-destructive">
 					<span className="font-semibold">Reply failed.</span>
 					{message.error && <span> {message.error}</span>}
 				</RowNote>
 			)}
 			{message.status === "cancelled" && (
-				<RowNote className="font-semibold text-subtle-foreground">Reply interrupted</RowNote>
+				<RowNote className="font-semibold text-muted-foreground">Reply interrupted</RowNote>
 			)}
-			{queuedNote && <RowNote className="text-subtle-foreground">Queued</RowNote>}
+			{queuedNote && <RowNote className="text-muted-foreground">Queued</RowNote>}
 		</>
 	);
 	const fileList = files.length > 0 && (
@@ -570,7 +570,7 @@ function ChatMessage({
 	);
 	// Shown with the actions on messages without a head, which would carry it.
 	const followUpTime = !headed && (
-		<span className="px-1 text-2xs text-subtle-foreground tabular-nums">
+		<span className="px-1 text-xs text-muted-foreground tabular-nums">
 			<MessageTime createdAt={message.createdAt} />
 		</span>
 	);
@@ -584,7 +584,7 @@ function ChatMessage({
 				"group/message relative flex flex-col px-5 pb-0.5 transition-colors duration-700 motion-reduce:animate-none",
 				side === "mine" && "items-end",
 				// Pointed out, a bot's words are lifted on a soft card; a bubble rings itself instead.
-				highlighted && side === "bot" && "rounded-xl bg-chip",
+				highlighted && side === "bot" && "rounded-xl bg-secondary",
 				startsGroup ? "pt-6" : "pt-2",
 				!arrivedLive && "animate-rise",
 			)}
@@ -593,7 +593,7 @@ function ChatMessage({
 			{side === "bot" && bot ? (
 				<>
 					{headed && (
-						<header className="flex items-center gap-2 pb-2 text-subtle-foreground text-xs">
+						<header className="flex items-center gap-2 pb-2 text-muted-foreground text-xs">
 							<span aria-hidden className="flex">
 								{liveFace ? (
 									<WatchingAvatar
@@ -708,9 +708,9 @@ function ChatMessage({
 								words && (
 									<div
 										className={cn(
-											"min-w-0 rounded-bubble px-3.5 py-2 transition-shadow duration-700",
+											"min-w-0 rounded-2xl px-3.5 py-2 transition-shadow duration-700",
 											highlighted && "ring-2 ring-ring ring-offset-2 ring-offset-background",
-											side === "mine" ? "bubble-mine" : "bg-bubble",
+											side === "mine" ? "bubble-mine bg-indigo-600 text-white" : "bg-muted",
 										)}
 									>
 										{memberHeader}
@@ -723,7 +723,7 @@ function ChatMessage({
 						{sideLines}
 						<MessageToolbar side={side} message={message} reacting={reacting} picking={picking}>
 							{actions}
-							<span className="px-1.5 text-2xs text-subtle-foreground tabular-nums">
+							<span className="px-1.5 text-xs text-muted-foreground tabular-nums">
 								<MessageTime createdAt={message.createdAt} />
 							</span>
 						</MessageToolbar>
@@ -759,14 +759,14 @@ function AutomationAsked({
 			className="group/message flex flex-col px-5 pt-6 pb-0.5"
 		>
 			<div className="flex min-w-0 max-w-4/5 flex-col items-start gap-1 max-md:max-w-11/12">
-				<div className="min-w-0 rounded-bubble bg-bubble px-3.5 py-2">
+				<div className="min-w-0 rounded-2xl bg-muted px-3.5 py-2">
 					<header className="flex items-center gap-1.5 pb-0.5 text-muted-foreground text-xs">
 						<Zap aria-hidden size={FACE_PX.member - 2} />
 						<span className="font-medium">{automationName}</span>
 					</header>
 					<p
 						className={cn(
-							"m-0 min-w-0 whitespace-pre-wrap wrap-anywhere text-body-foreground",
+							"m-0 min-w-0 whitespace-pre-wrap wrap-anywhere text-foreground",
 							wordsClassName,
 						)}
 					>
@@ -775,7 +775,7 @@ function AutomationAsked({
 				</div>
 				<div className="flex items-center opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100">
 					{words && <CopyIconButton label="Copy text" shape="square" text={words} side="top" />}
-					<span className="px-1.5 text-2xs text-subtle-foreground tabular-nums">
+					<span className="px-1.5 text-xs text-muted-foreground tabular-nums">
 						<MessageTime createdAt={message.createdAt} />
 					</span>
 				</div>
@@ -844,7 +844,7 @@ function MessageToolbar({
 	const rule = reacted && (
 		<span
 			aria-hidden
-			className={cn("h-3.5 w-px bg-border-strong", side === "bot" ? "mr-1.5 ml-1" : "mx-1.5")}
+			className={cn("h-3.5 w-px bg-border", side === "bot" ? "mr-1.5 ml-1" : "mx-1.5")}
 		/>
 	);
 	return (
@@ -873,13 +873,13 @@ function MessageToolbar({
 	);
 }
 
-/** How a name is coloured, with the variables a bot's colour needs. */
+/** How a name is colored, with the variables a bot's color needs. */
 interface QuoteTone {
 	text: string;
 	style?: CSSProperties;
 }
 
-/** The colour of a quote of `author`'s message: their name's colour in this chat, or a bot's own colour. */
+/** The color of a quote of `author`'s message: their name's color in this chat, or a bot's own color. */
 export function chooseQuoteTone(author: MessageReplyTo["author"], chatId: string): QuoteTone {
 	if (author.kind === "member") return nameColorIn(chatId, author.id);
 	if (author.kind === "bot") {
@@ -893,7 +893,7 @@ export function chooseQuoteTone(author: MessageReplyTo["author"], chatId: string
 
 /**
  * Above a reply, outside its bubble, the message it answers on one line: a
- * reply arrow, its author's name in their colour, and the start of what they
+ * reply arrow, its author's name in their color, and the start of what they
  * said. With `onJump` it is a button going to that message.
  */
 function ReplyQuote({
@@ -912,10 +912,10 @@ function ReplyQuote({
 				aria-hidden
 				size={13}
 				strokeWidth={2}
-				className="shrink-0 text-subtle-foreground"
+				className="shrink-0 text-muted-foreground"
 			/>
 			<span className={cn("shrink-0 font-medium", tone.text)}>{name}</span>
-			<span className="min-w-0 truncate text-subtle-foreground transition-colors group-hover/quote:text-muted-foreground">
+			<span className="min-w-0 truncate text-muted-foreground transition-colors group-hover/quote:text-muted-foreground">
 				{replyTo.preview}
 			</span>
 		</>
@@ -954,7 +954,7 @@ function AuthorName({
 }: {
 	name: string;
 	link: AuthorLink | undefined;
-	/** The colour it is set in, as a group chat tells its members apart; muted without one. */
+	/** The color it is set in, as a group chat tells its members apart; muted without one. */
 	colorClassName?: string;
 }) {
 	const className = cn(
@@ -970,22 +970,22 @@ function AuthorName({
 	} as Partial<unknown>);
 }
 
-/** The colours names are set in, each made to read in both themes. */
+/** The colors names are set in, each made to read in both themes. */
 const NAME_COLORS = [
-	{ text: "text-name-1" },
-	{ text: "text-name-2" },
-	{ text: "text-name-3" },
-	{ text: "text-name-4" },
-	{ text: "text-name-5" },
-	{ text: "text-name-6" },
-	{ text: "text-name-7" },
-	{ text: "text-name-8" },
-	{ text: "text-name-9" },
-	{ text: "text-name-10" },
+	{ text: "text-pink-700 dark:text-pink-400" },
+	{ text: "text-blue-700 dark:text-blue-400" },
+	{ text: "text-emerald-700 dark:text-emerald-400" },
+	{ text: "text-amber-700 dark:text-amber-400" },
+	{ text: "text-violet-700 dark:text-violet-400" },
+	{ text: "text-red-700 dark:text-red-400" },
+	{ text: "text-cyan-700 dark:text-cyan-400" },
+	{ text: "text-lime-700 dark:text-lime-400" },
+	{ text: "text-orange-700 dark:text-orange-400" },
+	{ text: "text-fuchsia-700 dark:text-fuchsia-400" },
 ] as const;
 
 /**
- * The colour a member's name is set in within one chat: the same there every
+ * The color a member's name is set in within one chat: the same there every
  * time, but picked again in each chat, as a messaging app's groups do.
  */
 function nameColorIn(chatId: string, memberId: string): QuoteTone {

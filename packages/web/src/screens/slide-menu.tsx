@@ -336,7 +336,7 @@ export function useSlideMenu(
 						<span className="flex flex-col">
 							Delete
 							{deletionBlocked && (
-								<span className="text-muted-foreground text-2xs">
+								<span className="text-muted-foreground text-xs">
 									{BOX_DELETION_BLOCKED_WORDS[deletionBlocked]}
 								</span>
 							)}

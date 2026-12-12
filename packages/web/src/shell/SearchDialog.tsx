@@ -603,7 +603,7 @@ function ResultItem({ row, choose }: { row: Row; choose: (row: Row) => void }) {
 				"flex cursor-default items-center gap-2 rounded-md py-1.5 text-sm outline-none",
 				// Sized for a thumb on a phone, as a phone's own lists are.
 				"max-md:min-h-11 max-md:text-base",
-				"px-3 data-highlighted:bg-row-selected",
+				"px-3 data-highlighted:bg-accent",
 				// Under its chat's icon, on a line down from it.
 				row.nested &&
 					"ps-12 before:absolute before:inset-y-0 before:start-5 before:w-px before:bg-border",

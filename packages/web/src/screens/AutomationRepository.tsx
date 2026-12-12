@@ -73,7 +73,7 @@ export function RepositoryGroups({
 		<Note>
 			{name} has no GitHub repositories to choose from. Someone who manages its connectors can add
 			one on the{" "}
-			<OwnerLink owner={owner} to={{ page: "connectors" }} className="text-link underline">
+			<OwnerLink owner={owner} to={{ page: "connectors" }} className="text-primary underline">
 				Connectors page
 			</OwnerLink>
 			.
@@ -107,7 +107,7 @@ export function RepositoryGroups({
 							label={<span className="font-mono text-xs">{choice.repository}</span>}
 							trailing={
 								isChosen(choice) ? (
-									<Check aria-hidden size={16} strokeWidth={2.4} className="text-link" />
+									<Check aria-hidden size={16} strokeWidth={2.4} className="text-primary" />
 								) : undefined
 							}
 							onClick={() =>

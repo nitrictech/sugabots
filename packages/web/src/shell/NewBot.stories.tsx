@@ -132,7 +132,7 @@ export const NoModelYet = meta.story({
 });
 
 /**
- * The + opens the chosen look's colour, head and eyes; the bot is made as it
+ * The + opens the chosen look's color, head and eyes; the bot is made as it
  * is shown, without instructions, so it starts by asking what it's for.
  */
 export const MadeAsShown = meta.story({
@@ -142,7 +142,7 @@ export const MadeAsShown = meta.story({
 	},
 	play: async ({ args, userEvent }) => {
 		const dialog = await screen.findByRole("dialog", { name: "New bot" });
-		await userEvent.click(within(dialog).getByRole("button", { name: "Colour, shape and eyes" }));
+		await userEvent.click(within(dialog).getByRole("button", { name: "Color, shape and eyes" }));
 		await userEvent.click(within(dialog).getByRole("radio", { name: "teal" }));
 		await userEvent.click(within(dialog).getByRole("radio", { name: "star" }));
 		await userEvent.click(within(dialog).getByRole("tab", { name: "Eyes" }));

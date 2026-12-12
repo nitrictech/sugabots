@@ -92,7 +92,7 @@ export function DetailsPanel({
 						<h3 className="m-0 truncate font-semibold text-foreground text-xl tracking-tight">
 							{bot.name}
 						</h3>
-						<p className="m-0 truncate text-sm text-subtle-foreground">
+						<p className="m-0 truncate text-sm text-muted-foreground">
 							{bot.model ? <ModelName modelId={bot.model} /> : "No model chosen"}
 						</p>
 					</div>
@@ -135,10 +135,10 @@ function RoundAction({
 		render,
 		props: {
 			className:
-				"focus-ring group/action flex w-16 flex-col items-center gap-1.5 rounded-xl text-xs text-soft-foreground",
+				"focus-ring group/action flex w-16 flex-col items-center gap-1.5 rounded-xl text-xs text-foreground",
 			children: (
 				<>
-					<span className="grid size-12 place-items-center rounded-full bg-chip text-foreground transition-colors group-active/action:bg-hover-strong">
+					<span className="grid size-12 place-items-center rounded-full bg-secondary text-foreground transition-colors group-active/action:bg-foreground/10">
 						{icon}
 					</span>
 					{label}
@@ -203,7 +203,7 @@ export function ProjectDetails({
 						<h3 className="m-0 truncate font-semibold text-foreground text-xl tracking-tight">
 							{name}
 						</h3>
-						<p className="m-0 truncate text-sm text-subtle-foreground">
+						<p className="m-0 truncate text-sm text-muted-foreground">
 							<SpacedText parts={[project.name, projectHeadcount({ members, bots })]} />
 						</p>
 					</div>
@@ -263,7 +263,7 @@ function SharedFiles({
 					const Icon = file.type === "file" ? Paperclip : FILE_KINDS[file.kind].Icon;
 					const label = (
 						<>
-							<span className="grid size-6 shrink-0 place-items-center rounded-sm border border-border-strong text-muted-foreground">
+							<span className="grid size-6 shrink-0 place-items-center rounded-sm border border-border text-muted-foreground">
 								<Icon aria-hidden size={12} strokeWidth={2} />
 							</span>
 							<span className="min-w-0 flex-1 truncate text-xs text-foreground max-md:text-sm">
@@ -272,7 +272,7 @@ function SharedFiles({
 						</>
 					);
 					const row =
-						"focus-ring -mx-1.5 flex h-8 items-center gap-2.5 rounded-md px-1.5 transition-colors hover:bg-row-hover max-md:h-11 max-md:gap-3 max-md:active:bg-row-selected";
+						"focus-ring -mx-1.5 flex h-8 items-center gap-2.5 rounded-md px-1.5 transition-colors hover:bg-accent max-md:h-11 max-md:gap-3 max-md:active:bg-accent";
 					return (
 						<li key={file.id}>
 							{file.type === "file" ? (
@@ -310,9 +310,9 @@ function ParticipantRow({
 			</span>
 			<span className="min-w-0 flex-1 truncate text-xs text-foreground max-md:text-sm">
 				{participant.name}
-				{participant.id === signedIn.id && <span className="text-subtle-foreground"> (you)</span>}
+				{participant.id === signedIn.id && <span className="text-muted-foreground"> (you)</span>}
 			</span>
-			<span className="text-subtle-foreground text-xs">
+			<span className="text-muted-foreground text-xs">
 				{participant.kind === "bot" ? "Bot" : "Member"}
 			</span>
 		</li>
@@ -357,7 +357,7 @@ function Automations({
 								{automation.name}
 							</span>
 							{automationStartsLabel(automation) && (
-								<span className="truncate text-subtle-foreground text-xs">
+								<span className="truncate text-muted-foreground text-xs">
 									{automationStartsLabel(automation)}
 								</span>
 							)}
@@ -402,7 +402,7 @@ function Context({ bot, memory }: { bot: Bot; memory: ChatContext | undefined })
 		<PanelSection title="Context">
 			{list.length > 0 && (
 				<div className="flex flex-col gap-0.5">
-					<h4 className="m-0 font-normal text-subtle-foreground text-xs">Connectors</h4>
+					<h4 className="m-0 font-normal text-muted-foreground text-xs">Connectors</h4>
 					<ul className="m-0 flex list-none flex-col p-0">
 						{list.map((connector) => (
 							<li key={connector.id}>
@@ -411,7 +411,7 @@ function Context({ bot, memory }: { bot: Bot; memory: ChatContext | undefined })
 								) : (
 									<Link
 										{...botSettingsLink(bot)}
-										className="focus-ring -mx-1.5 flex h-8 items-center gap-2.5 rounded-md px-1.5 transition-colors hover:bg-row-hover max-md:h-11 max-md:gap-3 max-md:active:bg-row-selected"
+										className="focus-ring -mx-1.5 flex h-8 items-center gap-2.5 rounded-md px-1.5 transition-colors hover:bg-accent max-md:h-11 max-md:gap-3 max-md:active:bg-accent"
 									>
 										<ConnectorMark
 											markId={connectorMarkFor(connector)}
@@ -421,7 +421,7 @@ function Context({ bot, memory }: { bot: Bot; memory: ChatContext | undefined })
 										<span className="min-w-0 flex-1 truncate text-xs text-foreground max-md:text-sm">
 											{connector.name}
 										</span>
-										<span className="shrink-0 text-subtle-foreground text-xs">
+										<span className="shrink-0 text-muted-foreground text-xs">
 											{formatCount(usableToolCount(connector), "tool", "tools")}
 										</span>
 									</Link>
@@ -433,7 +433,7 @@ function Context({ bot, memory }: { bot: Bot; memory: ChatContext | undefined })
 			)}
 			{memory && (
 				<div className="flex flex-col gap-1.5 pt-1">
-					<h4 className="m-0 flex font-normal text-subtle-foreground text-xs">
+					<h4 className="m-0 flex font-normal text-muted-foreground text-xs">
 						<span className="flex-1">Memory</span>
 						<span className="font-mono">{computeUsedPercent(memory)}%</span>
 					</h4>
@@ -471,7 +471,7 @@ function Computer({
 				<button
 					type="button"
 					onClick={onOpen}
-					className="focus-ring flex aspect-video w-full flex-col items-center justify-center gap-2 rounded-lg border border-border-strong text-subtle-foreground text-xs transition-colors hover:border-subtle-foreground hover:text-foreground"
+					className="focus-ring flex aspect-video w-full flex-col items-center justify-center gap-2 rounded-lg border border-border text-muted-foreground text-xs transition-colors hover:border-muted-foreground hover:text-foreground"
 				>
 					<Monitor aria-hidden size={16} strokeWidth={1.75} />
 					{hasComputer ? "Not running" : "No computer"}

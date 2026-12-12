@@ -6,6 +6,7 @@ import { LivelinessProvider } from "@/lib/liveliness.tsx";
 import { createQueryClient } from "@/lib/query.ts";
 import { type Session, useSessionFromApi } from "@/lib/session.ts";
 import { reloadWhenADeployReplacesChunks } from "@/lib/stale-chunks.ts";
+import { applyTheme } from "@/lib/theme.ts";
 import { workspacesQuery } from "@/lib/workspace.ts";
 import { AppRouterProvider, createAppRouter } from "@/router.tsx";
 import { PagesFromContentOrigin } from "@/screens/HtmlFrame.tsx";
@@ -76,6 +77,7 @@ function queriesStartingFrom(me: Me | undefined): QueryClient {
 }
 
 reloadWhenADeployReplacesChunks();
+applyTheme();
 
 const root = document.getElementById("root");
 if (!root) {

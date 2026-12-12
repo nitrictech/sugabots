@@ -52,7 +52,7 @@ export function LeadBotPicker({
 			<DropdownMenuTrigger
 				disabled={disabled}
 				aria-label={lead ? `Lead bot: ${lead.name}` : "Choose a lead bot"}
-				className="focus-ring flex h-8 min-w-0 max-w-60 items-center gap-2 rounded-lg border border-border px-2 text-left text-sm transition-colors hover:bg-row-hover disabled:opacity-60"
+				className="focus-ring flex h-8 min-w-0 max-w-60 items-center gap-2 rounded-lg border border-border px-2 text-left text-sm transition-colors hover:bg-accent disabled:opacity-60"
 			>
 				{lead ? (
 					<>

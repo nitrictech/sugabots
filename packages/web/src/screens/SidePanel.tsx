@@ -52,7 +52,7 @@ export function SidePanel({
 				aria-hidden
 				onClick={onClose}
 				className={cn(
-					"absolute inset-0 z-30 cursor-default bg-scrim max-md:hidden xl:hidden",
+					"absolute inset-0 z-30 cursor-default bg-black/10 max-md:hidden xl:hidden",
 					floating && "hidden",
 				)}
 			/>
@@ -60,12 +60,12 @@ export function SidePanel({
 				aria-label={label}
 				{...keys}
 				className={cn(
-					"flex min-h-0 w-96 outline-none shrink-0 flex-col border-border border-l bg-aside max-md:absolute max-md:inset-0 max-md:z-40 max-md:w-full max-md:border-l-0",
+					"flex min-h-0 w-96 outline-none shrink-0 flex-col border-border border-l bg-background max-md:absolute max-md:inset-0 max-md:z-40 max-md:w-full max-md:border-l-0",
 					floating
 						? // Under the header's Details button, over the chat, which makes way for it; the chat stays reachable between the cards.
 							// At the edge, so the cards inside line up with the button, clear of the chat's slim scrollbar.
 							"md:pointer-events-none md:absolute md:top-12 md:right-0 md:bottom-0 md:z-20 md:w-72 md:border-l-0 md:bg-transparent md:motion-safe:animate-cards-in"
-						: "md:max-xl:absolute md:max-xl:inset-y-0 md:max-xl:right-0 md:max-xl:z-40 md:max-xl:w-96 max-w-full md:max-xl:border-l-0 md:max-xl:shadow-dialog",
+						: "md:max-xl:absolute md:max-xl:inset-y-0 md:max-xl:right-0 md:max-xl:z-40 md:max-xl:w-96 max-w-full md:max-xl:border-l-0 md:max-xl:shadow-lg",
 					className,
 				)}
 			>
@@ -101,7 +101,7 @@ const FloatingCards = createContext(false);
 
 /** One floating Details card's surface. */
 const FLOATING_CARD =
-	"md:pointer-events-auto md:rounded-xl md:border md:border-glass-edge md:bg-glass md:shadow-popover md:backdrop-blur-xl";
+	"md:pointer-events-auto md:rounded-xl md:border md:border-border md:bg-background/80 md:shadow-md md:backdrop-blur-xl";
 
 /**
  * A labelled group in a side panel, ruled off from the one above: its name, with
@@ -138,10 +138,7 @@ export function PanelSection({
 								aria-hidden
 								size={14}
 								strokeWidth={2}
-								className={cn(
-									"text-subtle-foreground transition-transform",
-									folded && "-rotate-90",
-								)}
+								className={cn("text-muted-foreground transition-transform", folded && "-rotate-90")}
 							/>
 						</button>
 					</h3>

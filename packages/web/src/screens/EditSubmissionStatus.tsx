@@ -10,7 +10,7 @@ export function EditSubmissionStatus({
 	return submissions.entries.map(({ payload, error, needsAttachments }) => (
 		<div
 			key={payload.retryKey}
-			className="flex items-center gap-2 rounded-md border border-border bg-panel p-2 text-xs shadow-popover"
+			className="flex items-center gap-2 rounded-md border border-border bg-popover p-2 text-xs shadow-md"
 		>
 			<span className="max-w-48 truncate" title={payload.instruction}>
 				{payload.instruction}
