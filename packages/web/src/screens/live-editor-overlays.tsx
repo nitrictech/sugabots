@@ -39,17 +39,17 @@ import { SuggestionAuthor } from "@/lib/suggestion-author.ts";
 import type { DesignChanges, PendingSuggestion } from "@/lib/suggestions.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { StageFullScreen } from "@/shell/stage-full-screen.ts";
+import { Tip } from "@/ui/patterns/tip.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
 	DropdownMenuTrigger,
-} from "@/ui/dropdown-menu.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { NativeSelect, NativeSelectOption } from "@/ui/native-select.tsx";
-import { SectionLabel } from "@/ui/section-label.tsx";
-import { Textarea } from "@/ui/textarea.tsx";
-import { Tip } from "@/ui/tip.tsx";
+} from "@/ui/primitives/dropdown-menu.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { NativeSelect, NativeSelectOption } from "@/ui/primitives/native-select.tsx";
+import { SectionLabel } from "@/ui/primitives/section-label.tsx";
+import { Textarea } from "@/ui/primitives/textarea.tsx";
 import { EditSubmissionStatus } from "./EditSubmissionStatus.tsx";
 import { useEditSubmissions } from "./edit-submissions.ts";
 import type { AskedBot } from "./file-chat.ts";

@@ -60,13 +60,15 @@ Follow `packages/core/src/email/email.ts`:
 
 ## UI development
 
-- Never customize UI without a human's approval first: no class on a shadcn part, change to a stock file, or custom component.
 - Before building or changing anything in `packages/web`, use the `ui-components` skill. It checks the work against [`packages/web/src/ui/COMPONENTS.md`](packages/web/src/ui/COMPONENTS.md).
+- Use an existing pattern first, then compose primitives. If neither fits, propose a pattern for a recurring task or a primitive for a missing building block. Ask the UI owner before adding either, changing a design token or customizing a stock component.
+- Only primitives draw raw controls, import Base UI or own visual variants. Pass layout classes only. Patterns may compose other patterns without cycles. Keep product data and actions in screens, routes and the shell.
+- Run `bun run lint:ui --update` after removing a violation. Commit the smaller `lint/ui-ratchet.json`. Never add an exception.
 - Put the skill's fixes in their own PR, first in the stack, before other changes.
 
 While the owner is still iterating on a design, make each change and hand it back. Don't add stories, run tests, or take screenshots between iterations. The story and verification steps below are for finishing a UI change, once the design is settled or it's going into a PR.
 
 - Start `bun run storybook` and use the `storybook` MCP's `docs-list` and `docs-show` to find existing components and verify their APIs. If the MCP is unavailable, inspect colocated stories and component types directly.
 - Use `get-storybook-story-instructions` before editing stories. Keep stories beside production components and cover meaningful states with deterministic fixtures.
-- Use the components and options `COMPONENTS.md` lists, and the theme tokens in `packages/web/src/app.css`.
+- Use the components and options `COMPONENTS.md` lists, and the theme tokens in `packages/web/src/ui/tokens/theme.css`.
 - When finishing, verify with MCP `test-run` (or `bun run test:storybook` when MCP is unavailable), inspect relevant light/dark and narrow-viewport stories, and include preview links in the handoff.

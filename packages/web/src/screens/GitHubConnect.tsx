@@ -7,9 +7,8 @@ import {
 	usePrefetchReachableRepositories,
 	useReachableRepositories,
 } from "@/lib/github-connectors.ts";
-import { Alert } from "@/ui/alert.tsx";
-import { ConnectorMark } from "@/ui/connector-mark.tsx";
-import { Dialog } from "@/ui/dialog.tsx";
+import { noMatchesLabel, useSearchFilter } from "@/lib/search-filter.ts";
+import { ConnectorMark } from "@/screens/connector-mark.tsx";
 import {
 	DialogFormBody,
 	DialogFormFooter,
@@ -17,17 +16,19 @@ import {
 	DialogFormHeader,
 	DialogFormScroll,
 	DialogFormStep,
-} from "@/ui/dialog-form.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { Input } from "@/ui/input.tsx";
-import { noMatchesLabel, SearchField, useSearchFilter } from "@/ui/search-field.tsx";
+} from "@/ui/patterns/dialog-form.tsx";
+import { SearchField } from "@/ui/patterns/search-field.tsx";
 import {
 	SettingsAddRow,
 	SettingsControlRow,
 	SettingsGroup,
 	SettingsRow,
 	SettingsValue,
-} from "@/ui/settings-page.tsx";
+} from "@/ui/patterns/settings-page.tsx";
+import { Alert } from "@/ui/primitives/alert.tsx";
+import { Dialog } from "@/ui/primitives/dialog.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { Input } from "@/ui/primitives/input.tsx";
 
 /**
  * Connecting a project to GitHub: the project gets a private GitHub App of its

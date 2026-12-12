@@ -50,7 +50,7 @@ import {
 } from "@/lib/deck.ts";
 import { type FollowedNode, followNode, keyOfFollowedNode } from "@/lib/followed-node.ts";
 import { IS_MAC } from "@/lib/platform.ts";
-import { Tip } from "@/ui/tip.tsx";
+import { Tip } from "@/ui/patterns/tip.tsx";
 import { drawnSlideBody, previewingBox, withoutBoxPreview } from "./deck-stage.ts";
 
 /*
@@ -95,7 +95,7 @@ import { drawnSlideBody, previewingBox, withoutBoxPreview } from "./deck-stage.t
 /**
  * How far outside a box its band, which moves it, reaches, so a press at the
  * very start of its words still puts the caret there. The rest of the band is
- * a little way inside it (see `app.css`).
+ * a little way inside it (see `slides.css`).
  */
 const BAND_OUTSIDE_WINDOW_PX = 6;
 

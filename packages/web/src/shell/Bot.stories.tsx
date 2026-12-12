@@ -3,8 +3,8 @@ import { botColors, botEyes, botShapes } from "@sugabots/contracts";
 import { useRef, useState } from "react";
 import { expect } from "storybook/test";
 import preview from "#storybook/preview";
-import { Button } from "@/ui/button.tsx";
-import { SegmentedControl } from "@/ui/segmented-control.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
+import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
 import { BotAvatar } from "./Bot.tsx";
 
 const meta = preview.meta({

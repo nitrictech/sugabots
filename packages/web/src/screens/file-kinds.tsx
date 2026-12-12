@@ -5,7 +5,7 @@ import { type ReactNode, Suspense, useLayoutEffect, useRef, useState } from "rea
 import { FILE_KIND_DOWNLOADS, FILE_KIND_LABELS } from "@/lib/file-kind-catalog.ts";
 import type { PageAt } from "@/lib/files.ts";
 import { lazyNamed } from "@/routes/lazy-screen.tsx";
-import { Button } from "@/ui/button.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
 import { HtmlFrame, withContentPolicy } from "./HtmlFrame.tsx";
 import { DocumentMarkdown } from "./MessageMarkdown.tsx";
 

@@ -13,9 +13,9 @@ import {
 import type { AttachmentUpload, ComposerAttachment } from "@/lib/composer-attachments.ts";
 import { classifyFileLook, type FileLook, parseExtension } from "@/lib/file-looks.ts";
 import { formatCount, listNames } from "@/lib/name-list.ts";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { MiddleTruncated } from "@/ui/middle-truncated.tsx";
-import { Progress } from "@/ui/progress.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { MiddleTruncated } from "@/ui/primitives/middle-truncated.tsx";
+import { Progress } from "@/ui/primitives/progress.tsx";
 
 /**
  * The files attached to the message being written, as thumbnails above its

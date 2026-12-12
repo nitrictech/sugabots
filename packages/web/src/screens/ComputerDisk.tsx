@@ -4,8 +4,8 @@ import {
 	computerDiskPercent,
 	formatDiskSize,
 } from "@sugabots/contracts";
-import { Meter } from "@/ui/meter.tsx";
-import { SettingsValue } from "@/ui/settings-page.tsx";
+import { SettingsValue } from "@/ui/patterns/settings-page.tsx";
+import { Meter } from "@/ui/primitives/meter.tsx";
 
 /** The bar's colour at each level: red only once commands are about to fail. */
 const BAR_COLORS = {

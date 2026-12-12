@@ -22,18 +22,18 @@ import {
 	resourcePermissions,
 	resourceProjectId,
 } from "@/lib/resource-owner.tsx";
+import { matchesSearch, noMatchesLabel } from "@/lib/search-filter.ts";
 import { useSession } from "@/lib/session.ts";
 import { useHideSidebar } from "@/lib/sidebar-open.tsx";
 import { outcomeOf, RunStatus } from "@/screens/AutomationRun.tsx";
 import { ParticipantFaces } from "@/screens/ParticipantFaces.tsx";
 import { formatElapsed } from "@/screens/tool-activity.ts";
-import { Button } from "@/ui/button.tsx";
-import { FoldSection } from "@/ui/fold-section.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { matchesSearch, noMatchesLabel } from "@/ui/search-field.tsx";
-import { sidebarRow } from "@/ui/sidebar-row.ts";
-import { SpacedText } from "@/ui/spaced-text.tsx";
-import { Tip } from "@/ui/tip.tsx";
+import { Tip } from "@/ui/patterns/tip.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
+import { FoldSection } from "@/ui/primitives/fold-section.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { sidebarRow } from "@/ui/primitives/sidebar-row.ts";
+import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
 
 const HIDE_TIME_WHEN_ACTION_VISIBLE =
 	"group-has-focus-visible/chat:invisible group-hover/chat:invisible [@media(hover:none)]:invisible";

@@ -21,8 +21,8 @@ import {
 } from "react";
 import { type PageAt, usePageAddress } from "@/lib/files.ts";
 import { FIT_HEIGHT_PX, FRAME_TOKENS } from "@/lib/page-frame.ts";
-import { Alert } from "@/ui/alert.tsx";
-import { Button } from "@/ui/button.tsx";
+import { Alert } from "@/ui/primitives/alert.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
 
 /**
  * A bot-written HTML page, shown so that nothing in it can act as the viewer.

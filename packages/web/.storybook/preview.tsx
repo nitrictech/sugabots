@@ -15,8 +15,8 @@ import { useEffect, useState } from "react";
 import { configure } from "storybook/test";
 import { INITIAL_VIEWPORTS } from "storybook/viewport";
 import { applyTheme } from "@/lib/theme.ts";
-import { ToastProvider } from "@/ui/toast.tsx";
-import { TooltipProvider } from "@/ui/tooltip.tsx";
+import { ToastProvider } from "@/ui/primitives/toast.tsx";
+import { TooltipProvider } from "@/ui/primitives/tooltip.tsx";
 import { waitForStillness } from "./stillness.ts";
 import "./storybook.css";
 

@@ -29,15 +29,15 @@ import { useAvailableEmoji } from "@/lib/emoji.ts";
 import { matchesMedia, REDUCED_MOTION } from "@/lib/media.ts";
 import { formatCount } from "@/lib/name-list.ts";
 import { rememberEmoji } from "@/lib/recent-emoji.ts";
+import { Tip } from "@/ui/patterns/tip.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
 	DropdownMenuTrigger,
-} from "@/ui/dropdown-menu.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { SectionLabel } from "@/ui/section-label.tsx";
-import { Tip } from "@/ui/tip.tsx";
+} from "@/ui/primitives/dropdown-menu.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { SectionLabel } from "@/ui/primitives/section-label.tsx";
 import { AttachmentTray, LeftOutNote } from "./ComposerAttachments.tsx";
 import { MentionEditor, type MentionEditorHandle } from "./MentionEditor.tsx";
 import { MentionChip, type MentionTarget, mentionTargetKey } from "./mentions.tsx";

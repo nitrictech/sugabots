@@ -2,8 +2,8 @@ import type { Bot } from "@sugabots/contracts";
 import { Monitor } from "lucide-react";
 import { useComputerGap } from "@/lib/computer-providers.ts";
 import { useDesktopInUse } from "@/lib/desktop.ts";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { LiveDot } from "@/ui/live-dot.tsx";
+import { LiveDot } from "@/screens/live-dot.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
 
 /**
  * The container a chat's header is, which `ChatComputer` measures to know

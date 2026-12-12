@@ -17,7 +17,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { asItReadsNow, proposedChangeOf, slidesOf } from "@/lib/deck.ts";
-import { Kbd } from "@/ui/kbd.tsx";
+import { Kbd } from "@/ui/primitives/kbd.tsx";
 import { SlideDrawing } from "./slide-drawing.tsx";
 
 /**

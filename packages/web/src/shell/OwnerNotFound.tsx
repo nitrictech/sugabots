@@ -2,8 +2,8 @@ import { Link } from "@tanstack/react-router";
 import { API_DID_NOT_ANSWER } from "@/lib/failure.ts";
 import { botsLink, projectsLink } from "@/lib/links.ts";
 import { Panes } from "@/shell/Shell.tsx";
-import { buttonVariants } from "@/ui/button.tsx";
-import { EmptyState } from "@/ui/empty-state.tsx";
+import { EmptyState } from "@/ui/patterns/empty-state.tsx";
+import { buttonVariants } from "@/ui/primitives/button.tsx";
 
 /** Why the viewer may find no bot or project at an address that names one. */
 const NOT_FOUND_REASONS = {

@@ -230,7 +230,7 @@ function decorationsInView(
 				),
 			);
 	return [
-		// The slide's own element holds its notes too: its colour, and the colours for it, go to its body (see `app.css`).
+		// The slide's own element holds its notes too: its colour, and the colours for it, go to its body (see `slides.css`).
 		...(paint
 			? [
 					Decoration.node(pos, pos + slide.nodeSize, {
@@ -312,7 +312,7 @@ export const withoutBoxPreview = (transaction: Transaction): Transaction =>
 export const boxPreviewOf = (state: EditorState): BoxPreview | null =>
 	boxPreviewKey.getState(state) ?? null;
 
-/** The attribute a box being dragged is drawn with, and the properties saying where the drag has it (see `app.css`). */
+/** The attribute a box being dragged is drawn with, and the properties saying where the drag has it (see `slides.css`). */
 const DRAGGED_ATTRIBUTE = "data-dragged";
 const DRAGGED_FRAME_PROPERTIES = {
 	x: "--dragged-x",

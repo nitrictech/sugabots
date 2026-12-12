@@ -1,6 +1,6 @@
 import type { Participant } from "@sugabots/contracts";
+import { MemberAvatar } from "@/screens/member-avatar.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
-import { MemberAvatar } from "@/ui/member-avatar.tsx";
 
 /** How far each face in the stack sits over the one before it, as a share of its size. */
 const OVERLAP = 0.3;

@@ -68,8 +68,8 @@ import {
 	storyMessage,
 	storyWorkspace,
 } from "@/story-app.test-support.tsx";
-import { ToastProvider } from "@/ui/toast.tsx";
-import { TooltipProvider } from "@/ui/tooltip.tsx";
+import { ToastProvider } from "@/ui/primitives/toast.tsx";
+import { TooltipProvider } from "@/ui/primitives/tooltip.tsx";
 import { FileEditorStage, FileStage, FilesPage } from "./Files.tsx";
 import { type AskedBot, useAskedBot } from "./file-chat.ts";
 import { LiveDeck } from "./LiveDeck.tsx";

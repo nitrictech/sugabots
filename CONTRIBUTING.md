@@ -281,6 +281,22 @@ Commits & PR titles must use `conventional commits` format (i.e. `type(optional 
 
 ## UI development
 
+Start with the [UI guide](packages/web/src/ui/COMPONENTS.md). Look for a
+pattern first, then compose primitives. Ask the UI owner before introducing
+a pattern or primitive, changing a design token or modifying stock shadcn.
+
+`bun run lint:ui` checks imports, raw controls and classes on components.
+Each entry in [the UI ratchet](lint/ui-ratchet.json) belongs to one file and
+one component, element or import. After removing a violation, run
+`bun run lint:ui --update` and commit the reduction. CI also checks the
+counts against the PR's base branch.
+
+`bun run check:shadcn` compares installed components with the pinned CLI's
+[snapshot](lint/shadcn.json) offline. A weekly workflow opens a draft PR
+when upstream changes. Run `bun run check:shadcn --refresh` with network
+access after intentionally adding, removing or upgrading a component.
+Review the snapshot diff and run the offline check again.
+
 Storybook is the catalog of the app's UI, in five sections: Tokens (none
 yet); Primitives, the design system's components, with shadcn's examples of
 them; Patterns, compositions of primitives; Product, the app's own
@@ -434,8 +450,9 @@ upgrading it shows every screenshot it changes for review.
 ### Write stories
 
 1. Look for an existing control or composition before adding one. Reuse the
-   semantic tokens in `packages/web/src/app.css` and the controls in
-   `packages/web/src/ui/`.
+   semantic tokens in `packages/web/src/ui/tokens/theme.css`, the controls
+   in `packages/web/src/ui/primitives/` and the compositions in
+   `packages/web/src/ui/patterns/`.
 2. Import `preview` from `#storybook/preview` and use `preview.meta` /
    `meta.story` (CSF Next). Keep each story to one state or use case.
 3. Use real components, semantic tokens, and realistic deterministic fixtures.
@@ -480,9 +497,9 @@ Props are extracted with `react-docgen`, because TypeScript 7 lacks the compiler
 API `react-docgen-typescript` needs. Where it can't resolve inherited or complex
 props, read the source types and add explicit story controls.
 
-Import components from their source modules, such as `@/ui/button.tsx`. The
-manifest may suggest `@sugabots/web` imports, but the app package has no
-component barrel.
+Import components from their source modules, such as
+`@/ui/primitives/button.tsx`. The manifest may suggest `@sugabots/web` imports,
+but the app package has no component barrel.
 
 ### The `ui-components` skill on Windows
 

@@ -15,7 +15,7 @@ import {
 	tableChangesAt,
 	whereFollowedTableCellsAre,
 } from "@/lib/deck-table.ts";
-import { DropdownMenuItem, DropdownMenuSeparator } from "@/ui/dropdown-menu.tsx";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/ui/primitives/dropdown-menu.tsx";
 
 /** What the menu calls each change, and its icon. */
 const ITEMS: Record<TableChange, { label: string; Icon: LucideIcon; variant?: "destructive" }> = {

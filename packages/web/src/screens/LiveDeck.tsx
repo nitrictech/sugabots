@@ -69,8 +69,8 @@ import {
 	DropdownMenuContent,
 	DropdownMenuItem,
 	DropdownMenuTrigger,
-} from "@/ui/dropdown-menu.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
+} from "@/ui/primitives/dropdown-menu.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { BoxOutlines } from "./box-outlines.tsx";
 import { DeckPresent } from "./DeckPresent.tsx";
 import { boxPreviewOf, deckStage, drawnSlideBody, slideInView } from "./deck-stage.ts";

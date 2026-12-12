@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
-import { Button } from "@/ui/button.tsx";
-import { Input } from "@/ui/input.tsx";
-import { SettingsControlRow } from "@/ui/settings-page.tsx";
+import { SettingsControlRow } from "@/ui/patterns/settings-page.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
+import { Input } from "@/ui/primitives/input.tsx";
 import { savedKeyMask } from "./provider-field-row.tsx";
 
 /**

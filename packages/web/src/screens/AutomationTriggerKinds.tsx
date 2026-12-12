@@ -11,15 +11,17 @@ import {
 	type ResourceOwner,
 	resourceProjectId,
 } from "@/lib/resource-owner.tsx";
-import { ConnectorMark } from "@/ui/connector-mark.tsx";
+import { noMatchesLabel, useSearchFilter } from "@/lib/search-filter.ts";
+import { ConnectorMark } from "@/screens/connector-mark.tsx";
 import {
 	DialogFormBody,
 	DialogFormHeader,
 	DialogFormScroll,
 	DialogFormStep,
-} from "@/ui/dialog-form.tsx";
-import { noMatchesLabel, SearchField, useSearchFilter } from "@/ui/search-field.tsx";
-import { SettingsGroup, SettingsRow, SettingsRowIcon } from "@/ui/settings-page.tsx";
+} from "@/ui/patterns/dialog-form.tsx";
+import { SearchField } from "@/ui/patterns/search-field.tsx";
+import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
+import { SettingsRowIcon } from "@/ui/patterns/settings-row-icon.tsx";
 import { AutomationTriggerIcon } from "./AutomationTriggerIcon.tsx";
 
 /*

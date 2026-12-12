@@ -5,7 +5,7 @@
 	"tsx": true,
 	"tailwind": {
 		"config": "",
-		"css": "src/app.css",
+		"css": "src/ui/tokens/theme.css",
 		"baseColor": "neutral",
 		"cssVariables": true,
 		"prefix": ""
@@ -13,9 +13,9 @@
 	"aliases": {
 		"components": "@/components",
 		"utils": "cn",
-		"ui": "@/ui",
+		"ui": "@/ui/primitives",
 		"lib": "@/lib",
-		"hooks": "@/lib"
+		"hooks": "@/ui/primitives"
 	},
 	"iconLibrary": "lucide",
 	"registries": {

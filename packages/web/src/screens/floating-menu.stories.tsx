@@ -3,7 +3,7 @@ import { expect, screen, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { growthDesk } from "@/shell/story-fixtures.test-support.ts";
-import { IconButton } from "@/ui/icon-button.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { FloatingMenu, MenuDivider } from "./floating-menu.tsx";
 
 /** The least room `FloatingMenu` keeps from the window's edges, which these stories check it keeps. */

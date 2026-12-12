@@ -11,5 +11,5 @@ or {
 	JsTemplateChunkElement()
 } as $text where {
 	$text <: r"[\s\S]*(?:·|\\u00[bB]7|\\u\{0*[bB]7\}|\\x[bB]7|&middot;|&#0*183;|&#[xX]0*[bB]7;)[\s\S]*",
-	register_diagnostic(span=$text, message="Don't put a middle dot in text on screen. Separate the parts with space or layout, such as `SpacedText` from `@/ui/spaced-text.tsx`.")
+	register_diagnostic(span=$text, message="Don't put a middle dot in text on screen. Separate the parts with space or layout, such as `SpacedText` from `@/ui/primitives/spaced-text.tsx`.")
 }

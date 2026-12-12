@@ -4,7 +4,7 @@ import { expect, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { growthDesk } from "@/shell/story-fixtures.test-support.ts";
 import { storyChatFor } from "@/story-app.test-support.tsx";
-import { Drawer } from "@/ui/drawer.tsx";
+import { Drawer } from "@/ui/primitives/drawer.tsx";
 import { ComputerSheet } from "./ComputerSheet.tsx";
 
 const meta = preview.meta({

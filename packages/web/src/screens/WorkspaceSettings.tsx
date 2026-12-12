@@ -27,11 +27,8 @@ import {
 	useWorkspaceRole,
 	useWorkspaceTimeZone,
 } from "@/lib/workspace.ts";
-import { Alert } from "@/ui/alert.tsx";
-import { Button } from "@/ui/button.tsx";
-import { DeleteDialog } from "@/ui/delete-dialog.tsx";
-import { MemberAvatar } from "@/ui/member-avatar.tsx";
-import { SegmentedControl } from "@/ui/segmented-control.tsx";
+import { MemberAvatar } from "@/screens/member-avatar.tsx";
+import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
 import {
 	SettingsControlRow,
 	SettingsDanger,
@@ -40,8 +37,11 @@ import {
 	SettingsPage,
 	SettingsRow,
 	SettingsValue,
-} from "@/ui/settings-page.tsx";
-import { useCopy } from "@/ui/use-copy.ts";
+} from "@/ui/patterns/settings-page.tsx";
+import { Alert } from "@/ui/primitives/alert.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
+import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
+import { useCopy } from "@/ui/primitives/use-copy.ts";
 import { ComputerSettings } from "./ComputerSettings.tsx";
 import { DefaultModelSettings, ModelsSettings, SystemModelSettings } from "./ModelsSettings.tsx";
 import { NotificationsSettings } from "./NotificationsSettings.tsx";

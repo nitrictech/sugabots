@@ -2,6 +2,7 @@ import type { TimeZone } from "@sugabots/contracts";
 import { Check } from "lucide-react";
 import { useMemo, useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
+import { noMatchesLabel, useSearchFilter } from "@/lib/search-filter.ts";
 import {
 	type TimeZoneChoice,
 	type TimeZoneRegion,
@@ -14,18 +15,18 @@ import {
 	useChangeWorkspaceTimeZone,
 	useWorkspaceTimeZone,
 } from "@/lib/workspace.ts";
-import { Alert } from "@/ui/alert.tsx";
-import { Dialog } from "@/ui/dialog.tsx";
 import {
 	DialogFormBody,
 	DialogFormFooter,
 	DialogFormFrame,
 	DialogFormHeader,
 	DialogFormStep,
-} from "@/ui/dialog-form.tsx";
-import { Note } from "@/ui/note.tsx";
-import { noMatchesLabel, SearchField, useSearchFilter } from "@/ui/search-field.tsx";
-import { SettingsGroup, SettingsRow, SettingsValue } from "@/ui/settings-page.tsx";
+} from "@/ui/patterns/dialog-form.tsx";
+import { SearchField } from "@/ui/patterns/search-field.tsx";
+import { SettingsGroup, SettingsRow, SettingsValue } from "@/ui/patterns/settings-page.tsx";
+import { Alert } from "@/ui/primitives/alert.tsx";
+import { Dialog } from "@/ui/primitives/dialog.tsx";
+import { Note } from "@/ui/primitives/note.tsx";
 
 /**
  * Choosing the workspace's time zone: this device's, or one from a region,

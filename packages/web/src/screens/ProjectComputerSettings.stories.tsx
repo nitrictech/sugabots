@@ -10,7 +10,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { expect, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { storyBots } from "@/shell/story-fixtures.test-support.ts";
-import { SettingsPage } from "@/ui/settings-page.tsx";
+import { SettingsPage } from "@/ui/patterns/settings-page.tsx";
 import { storyProjects } from "../story-app.test-support.tsx";
 import { ProjectComputerSettings } from "./ProjectComputerSettings.tsx";
 

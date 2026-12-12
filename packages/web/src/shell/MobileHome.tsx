@@ -14,9 +14,9 @@ import { SearchButton } from "@/shell/SearchDialog.tsx";
 import { sidebarBots } from "@/shell/Sidebar.tsx";
 import { SidebarBot } from "@/shell/SidebarBot.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { SectionLabel } from "@/ui/section-label.tsx";
-import { sidebarRow } from "@/ui/sidebar-row.ts";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { SectionLabel } from "@/ui/primitives/section-label.tsx";
+import { sidebarRow } from "@/ui/primitives/sidebar-row.ts";
 
 /** A row of Home on a phone, sized for a thumb. */
 const HOME_ROW = sidebarRow({ phone: true });

@@ -266,7 +266,7 @@ export function MentionEditor({
 	return (
 		<div className="relative min-w-0 flex-1">
 			{value === "" && (
-				// On a phone, as big as the field under it, which types at 16px there; see app.css.
+				// On a phone, as big as the field under it, which types at 16px there; see `phone-fields.css`.
 				<span
 					aria-hidden
 					className="pointer-events-none absolute inset-x-0 top-0 truncate py-0.5 text-sm text-subtle-foreground max-md:text-base leading-6"

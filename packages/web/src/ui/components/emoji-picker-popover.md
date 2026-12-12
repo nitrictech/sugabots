@@ -6,7 +6,7 @@
 | Use for | Picking an emoji on demand, such as adding a reaction to a message. |
 | Don't use for | For an inline picker, use [Emoji Picker](./emoji-picker.md). For other overlay content, use [Popover](./popover.md). |
 | Built on | Base UI Popover + [`PopoverContent`](./popover.md) + [Emoji Picker](./emoji-picker.md). |
-| File | [emoji-picker-popover.tsx](../emoji-picker-popover.tsx) |
+| File | [emoji-picker-popover.tsx](../../screens/emoji-picker-popover.tsx) |
 | Story | [Default](http://localhost:6006/?path=/story/product-emoji-picker-popover--default) |
 
 - **`trigger` / `label`** — Supply the opening button and the picker's accessible name. [Story](http://localhost:6006/?path=/story/product-emoji-picker-popover--trigger-and-label)

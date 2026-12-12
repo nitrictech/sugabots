@@ -7,10 +7,10 @@ import {
 import type { ReactElement } from "react";
 import { useBot } from "@/lib/bots.ts";
 import { useMemberships, useWorkspace } from "@/lib/workspace.ts";
+import { MemberAvatar } from "@/screens/member-avatar.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
-import { MemberAvatar } from "@/ui/member-avatar.tsx";
-import { PopoverContent } from "@/ui/popover.tsx";
-import { TitleTag } from "@/ui/title-tag.tsx";
+import { PopoverContent } from "@/ui/primitives/popover.tsx";
+import { TitleTag } from "@/ui/primitives/title-tag.tsx";
 import type { GroupMention, MentionTarget } from "./mentions.tsx";
 
 /**

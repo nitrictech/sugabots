@@ -4,10 +4,10 @@ import { useState } from "react";
 import { useAutomationActions, useAutomations } from "@/lib/automations.ts";
 import { useAutomationControls } from "@/lib/chats.ts";
 import { type ResourceOwner, useNavigateToOwnerPage } from "@/lib/resource-owner.tsx";
-import { Dialog } from "@/ui/dialog.tsx";
-import { DropdownMenuItem } from "@/ui/dropdown-menu.tsx";
-import { MoreMenu } from "@/ui/more-menu.tsx";
-import { NameDialog } from "@/ui/name-dialog.tsx";
+import { NameDialog } from "@/screens/name-dialog.tsx";
+import { Dialog } from "@/ui/primitives/dialog.tsx";
+import { DropdownMenuItem } from "@/ui/primitives/dropdown-menu.tsx";
+import { MoreMenu } from "@/ui/primitives/more-menu.tsx";
 import { buildAutomationCopy, DeleteAutomation } from "./AutomationEditor.tsx";
 
 /**

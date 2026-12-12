@@ -10,9 +10,9 @@ import { cn } from "cn";
 import { ChevronRight } from "lucide-react";
 import { Suspense, useState } from "react";
 import { useFile } from "@/lib/files.ts";
-import { Button } from "@/ui/button.tsx";
-import { IconTile } from "@/ui/icon-tile.tsx";
-import { SpacedText } from "@/ui/spaced-text.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
+import { IconTile } from "@/ui/primitives/icon-tile.tsx";
+import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
 import { FILE_KINDS, OutsideRunPageNote } from "./file-kinds.tsx";
 
 /** A file as a message shows it: at the version written. */

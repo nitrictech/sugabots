@@ -15,10 +15,10 @@ import {
 	useState,
 } from "react";
 import { IS_MAC } from "@/lib/platform.ts";
-import { CopyIconButton } from "@/ui/copy-icon-button.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { Input } from "@/ui/input.tsx";
-import { Tip } from "@/ui/tip.tsx";
+import { Tip } from "@/ui/patterns/tip.tsx";
+import { CopyIconButton } from "@/ui/primitives/copy-icon-button.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { Input } from "@/ui/primitives/input.tsx";
 import { FloatingMenu, MENU_GAP_PX, MenuDivider } from "./floating-menu.tsx";
 import { isInApp, LeavingDialog, LINK_WORDING } from "./leaving-the-app.tsx";
 

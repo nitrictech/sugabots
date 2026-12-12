@@ -15,13 +15,19 @@ import {
 	fileSizeLabel,
 	parseExtension,
 } from "@/lib/file-looks.ts";
-import { CloseButton } from "@/ui/close-button.tsx";
-import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from "@/ui/dialog.tsx";
-import { FileRow } from "@/ui/file-row.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { IconTile } from "@/ui/icon-tile.tsx";
-import { MiddleTruncated } from "@/ui/middle-truncated.tsx";
-import { SpacedText } from "@/ui/spaced-text.tsx";
+import { CloseButton } from "@/ui/patterns/close-button.tsx";
+import {
+	Dialog,
+	DialogClose,
+	DialogContent,
+	DialogTitle,
+	DialogTrigger,
+} from "@/ui/primitives/dialog.tsx";
+import { FileRow } from "@/ui/primitives/file-row.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { IconTile } from "@/ui/primitives/icon-tile.tsx";
+import { MiddleTruncated } from "@/ui/primitives/middle-truncated.tsx";
+import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
 
 /**
  * Where an attached file is served, or undefined while it can't be yet, as

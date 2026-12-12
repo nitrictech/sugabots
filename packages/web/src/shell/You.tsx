@@ -5,8 +5,8 @@ import { useSignOut } from "@/lib/session.ts";
 import { chooseWorkspace, useWorkspace, useWorkspaces } from "@/lib/workspace.ts";
 import { SettingsListGroups } from "@/screens/SettingsLayout.tsx";
 import { PageHeader } from "@/shell/Page.tsx";
-import { LetterTile } from "@/ui/letter-tile.tsx";
-import { SettingsGroup, SettingsRow } from "@/ui/settings-page.tsx";
+import { LetterTile } from "@/ui/patterns/letter-tile.tsx";
+import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
 
 /**
  * Settings, as a phone's last tab, You: you first, on a card that opens your

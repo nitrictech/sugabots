@@ -12,13 +12,13 @@ import { useReviewToolCall } from "@/lib/chat-query.ts";
 import { useWorkspaceApprovals } from "@/lib/chats.ts";
 import { stepLabel } from "@/lib/tool-names.ts";
 import { PendingApprovalAnswer, RequestChatLink } from "@/screens/ApprovalPage.tsx";
+import { ConnectorMark } from "@/screens/connector-mark.tsx";
 import { ApprovalDestination, FoldedRequest } from "@/screens/ToolApprovalCard.tsx";
 import { awaitsApproval } from "@/screens/tool-activity.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { ListTime, Page } from "@/shell/Page.tsx";
-import { ConnectorMark } from "@/ui/connector-mark.tsx";
-import { SectionLabel } from "@/ui/section-label.tsx";
-import { SpacedText } from "@/ui/spaced-text.tsx";
+import { SectionLabel } from "@/ui/primitives/section-label.tsx";
+import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
 
 /** How many answered requests show before Show older. */
 const ANSWERED_SHOWN = 10;

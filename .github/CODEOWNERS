@@ -1,0 +1,4 @@
+# The Screenshots check also reads the owners of the primitives directory.
+/packages/web/src/ui/tokens/ @davemooreuws @jyecusch @HomelessDinosaur
+/packages/web/src/ui/primitives/ @davemooreuws @jyecusch @HomelessDinosaur
+/.github/CODEOWNERS @davemooreuws @jyecusch @HomelessDinosaur

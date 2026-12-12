@@ -10,10 +10,10 @@ import {
 	type ResourceOwner,
 	resourceProjectId,
 } from "@/lib/resource-owner.tsx";
-import { Alert } from "@/ui/alert.tsx";
-import { Note } from "@/ui/note.tsx";
-import { SettingsGroup, SettingsRow } from "@/ui/settings-page.tsx";
-import { Switch } from "@/ui/switch.tsx";
+import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
+import { Alert } from "@/ui/primitives/alert.tsx";
+import { Note } from "@/ui/primitives/note.tsx";
+import { Switch } from "@/ui/primitives/switch.tsx";
 
 /*
  * What a repository automation runs on: one of the repositories its project's

@@ -19,15 +19,6 @@ import {
 	useNotificationSettings,
 } from "@/lib/notifications.ts";
 import { useProjects } from "@/lib/projects.ts";
-import { Alert } from "@/ui/alert.tsx";
-import { Button } from "@/ui/button.tsx";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuTrigger,
-} from "@/ui/dropdown-menu.tsx";
-import { Input } from "@/ui/input.tsx";
 import {
 	SettingsChoiceRow,
 	SettingsControlRow,
@@ -35,8 +26,17 @@ import {
 	SettingsPage,
 	SettingsRow,
 	SettingsValue,
-} from "@/ui/settings-page.tsx";
-import { Switch } from "@/ui/switch.tsx";
+} from "@/ui/patterns/settings-page.tsx";
+import { Alert } from "@/ui/primitives/alert.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/ui/primitives/dropdown-menu.tsx";
+import { Input } from "@/ui/primitives/input.tsx";
+import { Switch } from "@/ui/primitives/switch.tsx";
 import { NotificationLevelPicker } from "./NotificationLevelMenu.tsx";
 
 /** What Sugabots notifies the member about, where, and when not. */

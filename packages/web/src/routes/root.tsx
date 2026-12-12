@@ -1,7 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { createRootRouteWithContext, type ParsedLocation, redirect } from "@tanstack/react-router";
 import type { Session } from "@/lib/session.ts";
-import { EmptyState } from "@/ui/empty-state.tsx";
+import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 
 /**
  * What the route guards and loaders read. A route takes its context when it loads, so a

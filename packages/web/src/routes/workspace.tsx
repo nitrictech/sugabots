@@ -14,8 +14,8 @@ import { MobileHome } from "@/shell/MobileHome.tsx";
 import { Panes, Shell } from "@/shell/Shell.tsx";
 import { Splash } from "@/shell/Splash.tsx";
 import { You } from "@/shell/You.tsx";
-import { Button } from "@/ui/button.tsx";
-import { EmptyState } from "@/ui/empty-state.tsx";
+import { EmptyState } from "@/ui/patterns/empty-state.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
 import { NewChatPage, preloadChatScreensForWideLayout } from "./chat.tsx";
 import { requireSignedIn, rootRoute } from "./root.tsx";
 
