@@ -1,0 +1,42 @@
+name: Refresh the shadcn snapshot
+
+on:
+  schedule:
+    - cron: "17 2 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency: refresh-shadcn
+
+jobs:
+  refresh:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: depot-ubuntu-24.04-4
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+      - run: bun run check:shadcn --refresh
+
+      - name: Open a PR when the registry changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git diff --quiet -- lint/shadcn.json && exit 0
+          branch=refresh-shadcn-$(git hash-object lint/shadcn.json | cut -c1-8)
+          existing=$(gh pr list --head "$branch" --state open --json url --jq '.[].url')
+          if [ -n "$existing" ]; then
+            echo "Review already in progress at $existing"
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "$branch"
+          git add lint/shadcn.json
+          git commit -m "chore(web): refresh the shadcn snapshot"
+          git push origin "$branch"
+          gh pr create --head "$branch" --base "$GITHUB_REF_NAME" --draft \
+            --title "chore(web): refresh the shadcn snapshot" \
+            --body 'Run bun run check:shadcn to find affected components. Review the upstream changes, update stock files with the pinned CLI, and preserve the approved changes in the guide before marking this ready.'
