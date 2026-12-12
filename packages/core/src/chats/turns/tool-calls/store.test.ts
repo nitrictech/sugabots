@@ -59,6 +59,7 @@ import {
 	APPROVED_CALL_MISMATCH,
 	APPROVED_CONNECTOR_CHANGED,
 	APPROVED_TOOL_TURNED_OFF,
+	MAX_STORED_JSON_CHARACTERS,
 	ToolCallStore,
 } from "./store.ts";
 
@@ -318,6 +319,23 @@ describe.skipIf(!process.env.DATABASE_URL)("tool calls, against Postgres", async
 		});
 
 		expect(closed?.output).toEqual({ text: "The image chart.png.", images: "1 shown" });
+	});
+
+	it("finishes a call whose stored preview is cut through an emoji", async () => {
+		const id = await fetchCall();
+		// The JSON's opening quote puts the cut mid-emoji.
+		const leading = "x".repeat(MAX_STORED_JSON_CHARACTERS - 2);
+
+		const closed = await close(id, { output: `${leading}😀` });
+
+		expect(closed).toMatchObject({
+			status: "completed",
+			output: {
+				truncated: true,
+				characters: MAX_STORED_JSON_CHARACTERS + 2,
+				preview: `"${leading}\uFFFD`,
+			},
+		});
 	});
 
 	it("keeps a refusal as a failed call in the chat", async () => {
