@@ -6,11 +6,14 @@ import { type ReactNode, useEffect, useState } from "react";
 import { useAttentionCounts } from "@/lib/chats.ts";
 import { useOpenSettings } from "@/lib/open-settings.ts";
 import { useSession } from "@/lib/session.ts";
-import { CountBadge } from "@/ui/count-badge.tsx";
+import { Badge } from "@/ui/badge.tsx";
 import { MemberAvatar } from "@/ui/member-avatar.tsx";
 
 /** The phone's three places, along the foot of the screen, in their order there. */
 const TABS = ["home", "approvals", "you"] as const;
+
+/** The most the Approvals badge counts; more shows as this with a plus. */
+const MAX_COUNTED = 99;
 
 type MobileTab = (typeof TABS)[number];
 
@@ -58,7 +61,12 @@ export function MobileTabBar() {
 					label="Approvals"
 					count={
 						waitingApprovals > 0 && (
-							<CountBadge count={waitingApprovals} label={`${waitingApprovals} waiting on you`} />
+							<Badge>
+								<span aria-hidden>
+									{waitingApprovals > MAX_COUNTED ? `${MAX_COUNTED}+` : waitingApprovals}
+								</span>
+								<span className="sr-only">{waitingApprovals} waiting on you</span>
+							</Badge>
 						)
 					}
 				/>
@@ -94,7 +102,7 @@ function TabLink({
 	current: boolean;
 	icon: ReactNode;
 	label: string;
-	/** A `CountBadge`, or a dot, over the icon's corner. */
+	/** A count, as a `Badge`, over the icon's corner. */
 	count?: ReactNode;
 }) {
 	return useRender({
