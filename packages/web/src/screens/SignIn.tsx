@@ -11,6 +11,9 @@ import { BotAvatar } from "@/shell/Bot.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
+import { Row, Stack } from "@/ui/primitives/layout.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
+import { Heading, Text } from "@/ui/primitives/typography.tsx";
 
 /**
  * Sign in, or create an account, with a password. A sign-in link by email is
@@ -146,7 +149,7 @@ export function SignIn({
 			}
 		>
 			<form onSubmit={submit} className="flex flex-col gap-3.5">
-				<div className="overflow-hidden rounded-2xl bg-muted">
+				<Surface tone="muted" radius="2xl" className="overflow-hidden">
 					{isNew && (
 						<FormRow id="name" label="Name">
 							<Input
@@ -184,7 +187,7 @@ export function SignIn({
 							className="flex-1"
 						/>
 					</FormRow>
-				</div>
+				</Surface>
 
 				{error !== undefined && <Alert variant="destructive">{error}</Alert>}
 
@@ -193,17 +196,17 @@ export function SignIn({
 				</Button>
 			</form>
 
-			<div className="flex justify-center gap-6">
+			<Row justify="center" gap={6}>
 				{!isNew && <QuietLink onClick={() => setForgotPassword(true)}>Forgot password?</QuietLink>}
 				<QuietLink onClick={() => setIsNew(!isNew)}>
 					{isNew ? "I already have an account" : "Create an account"}
 				</QuietLink>
-			</div>
+			</Row>
 		</AuthLayout>
 	);
 }
 
-/** A bot of each colour, each with its own eyes and a little up or down, as the design lines them up. */
+/** Each bot has its own eyes and vertical offset. */
 const crowd: readonly { color: BotColor; eyes: BotEyes; drop: string }[] = [
 	{ color: "rose", eyes: "dot", drop: "translate-y-3" },
 	{ color: "yellow", eyes: "pill", drop: "-translate-y-0.5" },
@@ -218,26 +221,35 @@ const crowd: readonly { color: BotColor; eyes: BotEyes; drop: string }[] = [
 /** The first thing somebody new sees. Email is the only way in. */
 function Welcome({ onContinue }: { onContinue: () => void }) {
 	return (
-		<main className="grid h-full place-items-center overflow-x-hidden bg-background px-4 text-foreground">
-			<div className="flex w-full min-w-0 max-w-md flex-col items-center gap-5 text-center">
-				<div aria-hidden className="flex justify-center gap-3 pb-2">
+		<Surface
+			as="main"
+			padding={{ x: 4 }}
+			className="grid h-full place-items-center overflow-x-hidden"
+		>
+			<Stack align="center" gap={5} className="w-full min-w-0 max-w-md text-center">
+				<Row aria-hidden justify="center" gap={3} className="mb-2">
 					{crowd.map(({ color, eyes, drop }) => (
-						<span key={color} className={cn("shrink-0", drop)}>
-							<BotAvatar color={color} eyes={eyes} shape="circle" size={52} />
-						</span>
+						<BotAvatar
+							key={color}
+							color={color}
+							eyes={eyes}
+							shape="circle"
+							size={52}
+							className={cn("shrink-0", drop)}
+						/>
 					))}
-				</div>
-				<h1 className="m-0 font-semibold text-3xl leading-tight tracking-tight">
+				</Row>
+				<Heading level={1} size="3xl">
 					Welcome to Sugabots
-				</h1>
-				<p className="m-0 text-pretty text-sm text-muted-foreground leading-normal">
+				</Heading>
+				<Text as="p" size="sm" tone="muted" className="text-pretty">
 					Bots that work alongside your team, in chats you already know how to use.
-				</p>
+				</Text>
 				<Button size="lg" className="mt-2 w-full" onClick={onContinue}>
 					Continue with email
 				</Button>
-			</div>
-		</main>
+			</Stack>
+		</Surface>
 	);
 }
 
