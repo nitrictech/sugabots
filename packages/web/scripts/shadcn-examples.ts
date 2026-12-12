@@ -178,7 +178,12 @@ async function writeComponentStories({ name, title, options }: GuideComponent): 
 			const parameters = skip
 				? `, parameters: { screenshot: { skip: ${JSON.stringify(skip)} } }`
 				: "";
-			return `export const ${story.exportName} = meta.story({ name: ${JSON.stringify(story.option)}${parameters}, render: () => <${story.exportName}Example /> });`;
+			// The demo advances from 13% to 66% after 500 ms, beyond the preview's wait for stillness.
+			const play =
+				story.file === "progress-demo"
+					? ', play: async ({ canvas }) => { await canvas.findByRole("progressbar", { value: { now: 66 } }); }'
+					: "";
+			return `export const ${story.exportName} = meta.story({ name: ${JSON.stringify(story.option)}${parameters}, render: () => <${story.exportName}Example />${play} });`;
 		}),
 	];
 	writeFileSync(join(OUT, `${name}.stories.tsx`), `${lines.join("\n")}\n`);
