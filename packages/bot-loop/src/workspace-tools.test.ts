@@ -141,6 +141,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
 				expect(await resumeAt(ran, 1)).toEqual({ _tag: "Finished" });
 				expect(await storedBot()).toEqual(written);
+				expect(loop.deliveredEvents()).toContainEqual(
+					expect.objectContaining({ type: "bot.changed", botId }),
+				);
 				const [place] = await onDatabase((db) =>
 					db
 						.select({ workspace: workspace.slug, handle: bot.handle })
