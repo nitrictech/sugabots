@@ -40,7 +40,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { useBackToLinkedPage, useLeave } from "@/lib/back-navigation.ts";
+import { useBackToLinkedPage, useLeave, usePhoneBack } from "@/lib/back-navigation.ts";
 import { useBots, useModels } from "@/lib/bots.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { settingsSectionLink } from "@/lib/links.ts";
@@ -63,7 +63,6 @@ import {
 	DialogFormScroll,
 } from "@/ui/patterns/dialog-form.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
-import { LetterTile } from "@/ui/patterns/letter-tile.tsx";
 import { SearchField } from "@/ui/patterns/search-field.tsx";
 import {
 	PageBackLink,
@@ -75,7 +74,6 @@ import {
 	SettingsRowAlert,
 	SettingsTestOutcome,
 } from "@/ui/patterns/settings-page.tsx";
-import { SettingsRowIcon } from "@/ui/patterns/settings-row-icon.tsx";
 import { Tip } from "@/ui/patterns/tip.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
@@ -88,7 +86,9 @@ import {
 	DropdownMenuTrigger,
 } from "@/ui/primitives/dropdown-menu.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { initialOf } from "@/ui/primitives/initial.ts";
 import { Input } from "@/ui/primitives/input.tsx";
+import { RowIcon } from "@/ui/primitives/list-row.tsx";
 import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
@@ -117,12 +117,14 @@ export function ProviderTile({
 	size?: 28 | 44;
 }) {
 	const large = size === 44;
-	const tile = large ? "size-11 rounded-xl border-0 bg-secondary text-sm" : undefined;
-	if (!builtIn) return <LetterTile name={name} className={tile} />;
 	return (
-		<SettingsRowIcon className={tile}>
-			<ProviderLogo builtIn={builtIn} className={large ? "size-6" : "size-3.5"} />
-		</SettingsRowIcon>
+		<RowIcon size={large ? "xl" : "default"}>
+			{builtIn ? (
+				<ProviderLogo builtIn={builtIn} className={large ? "size-6" : "size-3.5"} />
+			) : (
+				initialOf(name)
+			)}
+		</RowIcon>
 	);
 }
 
@@ -521,18 +523,14 @@ function ProviderPage({ provider }: { provider: ModelProvider }) {
 
 export function BackToModels() {
 	const backToModels = useBackToLinkedPage();
-	return (
-		<PageBackLink
-			label="Models"
-			render={
-				<Link
-					{...settingsSectionLink("providers")}
-					aria-label="Back to Models"
-					onClick={backToModels}
-				/>
-			}
-		/>
+	const back = usePhoneBack(
+		<Link
+			{...settingsSectionLink("providers")}
+			aria-label="Back to Models"
+			onClick={backToModels}
+		/>,
 	);
+	return <PageBackLink label="Models" render={back} />;
 }
 
 /**

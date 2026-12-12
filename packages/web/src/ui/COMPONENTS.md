@@ -62,14 +62,16 @@ Bot tints, member names, the member's own bubble, suggestions and slide colors b
 
 ## Patterns
 
+Open a pattern's Storybook Docs page from the table. It combines component and prop comments with working examples. For new custom components, document the task, when to choose another component and how the parts fit together in JSDoc. Show meaningful states in colocated stories.
+
 | Task | Composition to copy |
 |---|---|
-| Settings | Use [SettingsPage](patterns/settings-page.tsx) for the page and SettingsGroup for each named section. For a new composition, see [preferences.tsx] for control rows, [account-access.tsx] for text fields and [payments.tsx] for linked rows. |
+| Settings | Use [SettingsPage](http://localhost:6006/?path=/docs/patterns-settings-page--docs) for the page and SettingsGroup for each named section. For a new composition, see [preferences.tsx] for control rows, [account-access.tsx] for text fields and [payments.tsx] for linked rows. |
 | List page | Projects, bots, and other record lists use `Card` + `Table` with a `CardTitle` and a labeled small outline button in `CardAction`. Use medium-weight names and muted details so members can scan the rows. [recent-transactions.tsx] |
-| Empty page | Use [EmptyState](patterns/empty-state.tsx) with a title, a brief description and an action that gives the member a next step. See the [Empty demo][empty-demo]. |
+| Empty page | Use [EmptyState](http://localhost:6006/?path=/docs/patterns-empty-state--docs) with a title, a brief description and an action that gives the member a next step. See the [Empty demo][empty-demo]. |
 | Create automation or connector | Open a full-page form from both lists. [Field → Form][field-form] |
-| New project dialog | Use one `FieldGroup`. Stack labels on narrow screens and align label and control columns where they fit. Reuse the [Project Color Picker](components/project-color-picker.md) so creation and settings offer the same project colors. [Dialog → Edit profile][dialog-demo], [Field → Responsive Layout][field-responsive] |
-| Confirm a destructive action | Use [DeleteDialog](patterns/delete-dialog.tsx). Name the destructive action and let Cancel take focus. See [Alert Dialog → Destructive][alert-dialog-destructive]. |
+| New project dialog | Use [DialogForm](http://localhost:6006/?path=/docs/patterns-dialog-form--docs) with one `FieldGroup`. Stack labels on narrow screens and align label and control columns where they fit. Reuse the [Project Color Picker](components/project-color-picker.md) so creation and settings offer the same project colors. [Dialog → Edit profile][dialog-demo], [Field → Responsive Layout][field-responsive] |
+| Confirm a destructive action | Use [DeleteDialog](http://localhost:6006/?path=/docs/patterns-delete-dialog--docs). Name the destructive action and let Cancel take focus. See [Alert Dialog → Destructive][alert-dialog-destructive]. |
 | On/off in a row | Put the labeled `Switch` in the row so the setting and its control read together. [preferences.tsx] |
 | Failed run | Show a visible error title and short explanation with a labeled “View run” link to the failed run. Use `AlertAction` and check the rendered padding, text weight, and action alignment against Nova. [Alert → Action][alert-action] |
 | Model and bot pickers | Use `SelectTrigger` for a short list or `ComboboxInput` for a searchable list. [Field → Select][field-select], [Combobox → Basic][combobox-basic] |
@@ -97,6 +99,11 @@ Each customization a human approved, and why. Anything not listed here or in a c
 
 | Change | Where | Why |
 |---|---|---|
+| Rows with one shared border | [List Row](http://localhost:6006/?path=/docs/primitives-list-row--docs) | A row can be a single link, an action, a labeled field or a radio option. An independent control needs a passive row. |
+| Back and Add controls | [Page Actions](http://localhost:6006/?path=/docs/primitives-page-actions--docs) | Show text on wide screens and keep the same accessible names on 44px phone controls. |
+| Persistent states and check results | [Status](http://localhost:6006/?path=/docs/primitives-status--docs) | Pair the dot with a label and announce the result of a check without moving focus. |
+| Edge-to-edge dialogs | [Dialog Panel](http://localhost:6006/?path=/docs/primitives-dialog-panel--docs) | Keep the title and actions in view while the body scrolls above a phone keyboard. |
+| Side-by-side dialog actions | [Dialog Choices](http://localhost:6006/?path=/docs/primitives-dialog-choices--docs) | Give the choices equal space along the panel's bottom edge and keep keyboard focus visible inside it. |
 | Rubik, JetBrains Mono, and `text-xs` at `0.8125rem` | [overrides.css](tokens/overrides.css) | Keep the app's reading and code fonts. The smallest size is 13px at a 16px root and scales with the browser's font setting. |
 | Light `muted-foreground` and `destructive` | [overrides.css](tokens/overrides.css) | Improve text contrast on secondary surfaces and the destructive button's tint. The owner accepts the stock destructive button's lower contrast on hover. |
 | `success` and `warning` | [overrides.css](tokens/overrides.css) | Status messages need distinct, legible colors in both themes. |
@@ -116,7 +123,7 @@ Each customization a human approved, and why. Anything not listed here or in a c
 
 ## Components
 
-One line each. Open a component’s file for its options, stories, our changes, and combinations: options used together in our pages, each with a story.
+See [Approved changes](#approved-changes) for custom controls and their Storybook guides. The entries below link to existing guides with options, examples and approved changes.
 
 ### Forms and input
 

@@ -3,7 +3,7 @@ name: ui-components
 description: Checks a page or component in packages/web against the UI component guide and fixes misuse. Use before building or changing anything in packages/web, and to review UI.
 ---
 
-1. Read `packages/web/src/ui/COMPONENTS.md`. Open `packages/web/src/ui/components/<name>.md` for each component the page uses or needs.
+1. Read `packages/web/src/ui/COMPONENTS.md`. For each component the page uses or needs, follow its guide link. For generated Storybook Docs, use `docs-show` or read the component's JSDoc, props and colocated stories. Check existing Markdown guides for approved changes.
 2. First, check whether an existing pattern fits the member’s task. Otherwise compose primitives with their documented options and layout classes. Check the guide's list of components to replace before importing one.
 3. Keep design tokens in `ui/tokens` and raw controls, Base UI imports and visual variants in `ui/primitives`. A pattern may compose other patterns without cycles. Pass data and callbacks in from the product. For button-like navigation, apply `buttonVariants` to the router's `Link`. A primitive's `render` target may be an unstyled anchor.
 4. Fix misuse with an existing pattern or primitives. If neither fits, propose a pattern for a recurring task, then a primitive if a building block is missing. Explain what you checked and ask the UI owner before customizing or adding either. Keep stock shadcn files as the CLI writes them.

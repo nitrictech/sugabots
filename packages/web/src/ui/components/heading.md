@@ -9,7 +9,8 @@ One heading contains the title. Set its level from the surrounding document outl
 ## Options
 
 - `level` is required. Values 1 through 6 render `h1` through `h6`.
-- `size` sets the visual size independently. Choose `xs`, `sm`, `base`, `lg`, `xl` (default), `2xl` or `3xl`. Headings use semibold type and tight leading and tracking.
+- `size` sets the visual size independently. Choose `xs`, `sm`, `base`, `lg`, `xl` (default), `2xl` or `3xl`. The default heading is semibold with tight leading and tracking.
+- `variant="toolbar"` lines up a title with a standard button and defaults to `base`. `variant="label"` introduces a group of controls and defaults to muted `xs` text.
 - `align` chooses `start`, `center` or `end`. It inherits by default.
 - Give the heading an `id` when a region refers to it with `aria-labelledby`.
 

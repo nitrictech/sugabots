@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ComponentProps, useState } from "react";
 import { expect, fn, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { Button } from "@/ui/primitives/button.tsx";
@@ -12,7 +12,7 @@ import {
 } from "./dialog-form.tsx";
 import { SettingsFieldRow, SettingsGroup, SettingsRow } from "./settings-page.tsx";
 
-function NewProjectForm({ onSubmit }: { onSubmit: () => void }) {
+function NewProjectForm({ onSubmit }: Pick<ComponentProps<typeof DialogForm>, "onSubmit">) {
 	const [name, setName] = useState("");
 	return (
 		<Dialog>
@@ -21,7 +21,7 @@ function NewProjectForm({ onSubmit }: { onSubmit: () => void }) {
 				width="compact"
 				onSubmit={(event) => {
 					event.preventDefault();
-					onSubmit();
+					onSubmit(event);
 				}}
 			>
 				<DialogFormHeader title="New project" />
@@ -47,7 +47,7 @@ const meta = preview.meta({
 	component: DialogForm,
 	tags: ["ai-generated"],
 	args: { width: "compact" as const, onSubmit: fn(), children: <></> },
-	render: (args) => <NewProjectForm onSubmit={() => args.onSubmit({} as never)} />,
+	render: (args) => <NewProjectForm onSubmit={args.onSubmit} />,
 });
 
 /** CreateWhenValid shows the footer action disabled until the form can be submitted. */
@@ -64,14 +64,14 @@ export const CreateWhenValid = meta.story({
 	},
 });
 
-/** CancelCloses shows Cancel in the footer dismissing the dialog and returning focus. */
+/** Dismiss with the footer's Cancel or the header's Close on a phone. */
 export const CancelCloses = meta.story({
 	play: async ({ canvas, canvasElement, userEvent }) => {
 		const trigger = canvas.getByRole("button", { name: "New project" });
 		await userEvent.click(trigger);
 		const body = within(canvasElement.ownerDocument.body);
 		const dialog = await body.findByRole("dialog");
-		await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+		await userEvent.click(within(dialog).getByRole("button", { name: /^(Cancel|Close)$/ }));
 		await waitFor(() => expect(body.queryByRole("dialog")).not.toBeInTheDocument());
 		await waitFor(() => expect(trigger).toHaveFocus());
 	},
@@ -112,7 +112,16 @@ export const LongList = meta.story({
 	),
 	play: async ({ canvasElement }) => {
 		const dialog = await within(canvasElement.ownerDocument.body).findByRole("dialog");
-		const list = within(dialog).getByText("App 1").closest<HTMLElement>(".overflow-y-auto");
-		await expect(list?.scrollHeight).toBeGreaterThan(list?.clientHeight ?? 0);
+		const title = within(dialog).getByRole("heading", { name: "Add an app" });
+		const last = within(dialog).getByRole("button", { name: "App 30" });
+		// On a phone the body scrolls in place of the list. The title stays fixed in both layouts.
+		const scroller = Array.from(dialog.querySelectorAll("*")).find(
+			(element) =>
+				element.contains(last) &&
+				getComputedStyle(element).overflowY === "auto" &&
+				element.scrollHeight > element.clientHeight,
+		);
+		await expect(scroller).toBeDefined();
+		await expect(scroller?.contains(title)).toBe(false);
 	},
 });

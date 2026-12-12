@@ -24,9 +24,15 @@ type TypographyProps = ContentProps & {
 	size?: keyof typeof sizes;
 };
 
-/** Inline text inherits the surrounding type. Use a paragraph for a block of prose. */
+const lineHeights = { auto: "", normal: "leading-normal", relaxed: "leading-relaxed" };
+
+/**
+ * Use a paragraph for prose and a div for a block with mixed content.
+ * Leave the size unset to inherit it. Use Heading for a title.
+ */
 export function Text({
 	as: Tag = "span",
+	leading = Tag === "p" ? "normal" : "auto",
 	size,
 	weight,
 	tone,
@@ -34,7 +40,9 @@ export function Text({
 	className,
 	...props
 }: TypographyProps & {
-	as?: "span" | "p";
+	as?: "span" | "p" | "div" | "legend";
+	/** Auto uses the line height of the chosen size. Paragraphs default to normal. */
+	leading?: keyof typeof lineHeights;
 	weight?: keyof typeof weights;
 	tone?: keyof typeof tones;
 }) {
@@ -43,7 +51,8 @@ export function Text({
 			{...props}
 			className={cn(
 				size && sizes[size],
-				Tag === "p" && "m-0 leading-normal",
+				Tag === "p" && "m-0",
+				lineHeights[leading],
 				weight && weights[weight],
 				tone && tones[tone],
 				align && alignments[align],
@@ -53,22 +62,34 @@ export function Text({
 	);
 }
 
+const headings = {
+	default: { size: "xl", className: "font-semibold leading-tight tracking-tight" },
+	// Align a title with a standard 32px control, including when it wraps.
+	toolbar: { size: "base", className: "font-semibold leading-8 tracking-tight text-foreground" },
+	label: { size: "xs", className: "font-medium text-muted-foreground" },
+} as const;
+
 /** Choose the level from the document outline, independently of the size. */
 export function Heading({
 	level,
-	size = "xl",
+	variant = "default",
+	size = headings[variant].size,
 	align,
 	className,
 	...props
-}: TypographyProps & { level: 1 | 2 | 3 | 4 | 5 | 6 }) {
+}: TypographyProps & {
+	level: 1 | 2 | 3 | 4 | 5 | 6;
+	/** Use toolbar beside actions or label to introduce a group of controls. */
+	variant?: keyof typeof headings;
+}) {
 	const Tag = `h${level}` as const;
 	return (
 		<Tag
 			{...props}
 			className={cn(
-				"m-0 font-semibold",
+				"m-0",
 				sizes[size],
-				"leading-tight tracking-tight",
+				headings[variant].className,
 				align && alignments[align],
 				className,
 			)}

@@ -22,11 +22,13 @@ import {
 	DialogFormFooter,
 	DialogFormHeader,
 } from "@/ui/patterns/dialog-form.tsx";
-import { SETTINGS_CARD, SettingsGroup } from "@/ui/patterns/settings-page.tsx";
+import { SettingsGroup } from "@/ui/patterns/settings-page.tsx";
 import { Tip } from "@/ui/patterns/tip.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
+import { Stack } from "@/ui/primitives/layout.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
 import { Textarea } from "@/ui/primitives/textarea.tsx";
 import { useCommittedDraft } from "@/ui/primitives/use-committed-draft.ts";
@@ -173,12 +175,18 @@ export function AutomationPanel({
 						</p>
 					)}
 					{!asPage && (
-						<div className={cn(SETTINGS_CARD, "flex h-12 items-center gap-2.5 px-3.5")}>
+						<Surface
+							tone="card"
+							radius="xl"
+							border
+							padding={{ x: 3.5 }}
+							className="flex h-12 items-center gap-2.5 overflow-hidden"
+						>
 							<span className="flex-1">
 								<RunStatus outcome={automationOutcome(standing)} />
 							</span>
 							{stateSwitch}
-						</div>
+						</Surface>
 					)}
 					{automation && (
 						<>
@@ -349,32 +357,34 @@ function Instructions({
 		);
 	}
 	return (
-		<div className={cn(SETTINGS_CARD, "flex flex-col gap-1.5 px-3.5 pt-3 pb-3.5")}>
-			<div className="flex items-center gap-2">
-				<h4 className="m-0 flex-1 font-normal text-xs text-muted-foreground">Instructions</h4>
-				{onEdit && (
-					<Button
-						variant="ghost"
-						size="xs"
-						aria-label="Edit instructions"
-						onClick={onEdit}
-						className="gap-0.5 text-muted-foreground"
-					>
-						Edit
-						<ChevronRight aria-hidden size={13} strokeWidth={2.2} />
-					</Button>
-				)}
-			</div>
-			<p
-				className={cn(
-					"m-0 whitespace-pre-wrap text-xs text-foreground leading-normal",
-					folds && !open && "line-clamp-4",
-				)}
-			>
-				{instructions}
-			</p>
-			{folds && <ShowMore open={open} onToggle={() => setOpen(!open)} />}
-		</div>
+		<Surface tone="card" radius="xl" border className="overflow-hidden">
+			<Stack gap={1.5} className="mx-3.5 mt-3 mb-3.5">
+				<div className="flex items-center gap-2">
+					<h4 className="m-0 flex-1 font-normal text-xs text-muted-foreground">Instructions</h4>
+					{onEdit && (
+						<Button
+							variant="ghost"
+							size="xs"
+							aria-label="Edit instructions"
+							onClick={onEdit}
+							className="gap-0.5 text-muted-foreground"
+						>
+							Edit
+							<ChevronRight aria-hidden size={13} strokeWidth={2.2} />
+						</Button>
+					)}
+				</div>
+				<p
+					className={cn(
+						"m-0 whitespace-pre-wrap text-xs text-foreground leading-normal",
+						folds && !open && "line-clamp-4",
+					)}
+				>
+					{instructions}
+				</p>
+				{folds && <ShowMore open={open} onToggle={() => setOpen(!open)} />}
+			</Stack>
+		</Surface>
 	);
 }
 

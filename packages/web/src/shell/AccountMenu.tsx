@@ -17,7 +17,6 @@ import { settingsLink, settingsSectionLink } from "@/lib/links.ts";
 import { chooseWorkspace } from "@/lib/workspace.ts";
 import { MemberAvatar } from "@/screens/member-avatar.tsx";
 import { AboutDialog, HelpItems } from "@/shell/HelpMenu.tsx";
-import { initialOf } from "@/ui/patterns/letter-tile.tsx";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
 import {
 	DropdownMenu,
@@ -29,6 +28,7 @@ import {
 	DropdownMenuSubTrigger,
 	DropdownMenuTrigger,
 } from "@/ui/primitives/dropdown-menu.tsx";
+import { initialOf } from "@/ui/primitives/initial.ts";
 import {
 	SidebarMenu,
 	SidebarMenuButton,
