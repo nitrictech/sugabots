@@ -285,11 +285,12 @@ Start with the [UI guide](packages/web/src/ui/COMPONENTS.md). Look for a
 pattern first, then compose primitives. Ask the UI owner before introducing
 a pattern or primitive, changing a design token or modifying stock shadcn.
 
-`bun run lint:ui` checks imports, raw controls and classes on components.
-Each entry in [the UI ratchet](lint/ui-ratchet.json) belongs to one file and
-one component, element or import. After removing a violation, run
-`bun run lint:ui --update` and commit the reduction. CI also checks the
-counts against the PR's base branch.
+`bun run lint:ui` checks [imports, controls and component classes](lint/ui-ratchet.json)
+and [classes on plain product elements](lint/ui-element-ratchet.json).
+Each limit belongs to one file and one component, element or import.
+Keep semantic HTML and layout classes. Use primitives for appearance.
+After removing a violation, run `bun run lint:ui --update` and commit the
+reduction. CI checks both records against the PR's base branch.
 
 `bun run check:shadcn` compares installed components with the pinned CLI's
 [snapshot](lint/shadcn.json) offline. A weekly workflow opens a draft PR

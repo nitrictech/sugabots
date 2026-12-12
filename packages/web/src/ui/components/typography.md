@@ -6,7 +6,7 @@
 | Use for | Headings, prose, lists, quotes, and inline code. |
 | Don't use for | For a form label, use [Label](./label.md). For page messages or status labels, use [Alert](./alert.md) or [Badge](./badge.md). |
 | Docs | [shadcn](https://ui.shadcn.com/docs/components/base/typography) |
-| Ours | Not installed |
+| Ours | Custom primitives. [Heading](./heading.md) preserves the document outline and [Text](./text.md) styles paragraphs and inline text. Both use the theme's type scale. |
 
 - **h1** — Use for the page heading.
 - **h2** — Use for a main section.
