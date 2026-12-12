@@ -65,9 +65,9 @@ const meta = preview.meta({
 	component: SidebarView,
 	tags: ["ai-generated"],
 	parameters: { layout: "fullscreen" },
-	// The shell provides the sidebar's state; on its own, the sidebar needs it too.
+	// Match the shell's sidebar state and height when rendering the sidebar on its own.
 	render: (args) => (
-		<SidebarProvider>
+		<SidebarProvider className="h-visible min-h-0">
 			<SidebarView {...args} />
 		</SidebarProvider>
 	),
@@ -117,6 +117,34 @@ export const Default = meta.story({
 		).toBeVisible();
 		await expect(canvas.getByRole("link", { name: `${tripPlanner.name} Personal` })).toBeVisible();
 		await expect(canvas.getByRole("button", { name: /^Account:/ })).toBeVisible();
+	},
+});
+
+/** A long list scrolls between Search and the account menu in the resizable sidebar. */
+export const ManyProjects = meta.story({
+	globals: { viewport: { value: "desktop", isRotated: false } },
+	beforeEach({ msw }) {
+		const projects = Array.from({ length: 30 }, (_, index) => ({
+			...engineering,
+			id: `0199a3a0-0000-7000-8000-000000000${500 + index}`,
+			name: `Launch ${index + 1}`,
+			slug: `launch-${index + 1}`,
+		}));
+		msw.use(...appHandlers({ projects }));
+	},
+	render: () => <StoryApp path={`/${storyWorkspace.slug}/projects`} />,
+	play: async ({ canvas }) => {
+		const sidebar = within(await canvas.findByRole("navigation", { name: "Sidebar" }));
+		await sidebar.findByText("Launch 30");
+		const search = sidebar.getByRole("button", { name: "Search" });
+		const account = sidebar.getByRole("button", { name: /^Account:/ });
+		const lastLink = sidebar.getByRole("link", { name: "All bots" });
+		lastLink.scrollIntoView({ block: "nearest" });
+		await expect(search.getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
+		await expect(account.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight);
+		await expect(lastLink.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+			account.getBoundingClientRect().top,
+		);
 	},
 });
 

@@ -53,6 +53,7 @@ export function Shell() {
 	return (
 		<SearchDialogProvider>
 			<SidebarProvider
+				className="h-visible min-h-0"
 				open={sidebarOpen}
 				onOpenChange={setSidebarOpen}
 				inert={settingsOverPage}
@@ -131,7 +132,6 @@ function SidebarBeside({ children }: { children: ReactNode }) {
 	}, [shown, sidebar]);
 	return (
 		<ResizablePanelGroup
-			className="h-visible"
 			// On a phone nothing resizes; left on, the library still takes touches near a panel's edge as a drag.
 			disabled={isMobile}
 			onLayoutChanged={(_layout, meta) => {
