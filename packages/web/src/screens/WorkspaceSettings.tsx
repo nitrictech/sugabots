@@ -379,7 +379,7 @@ function ReferralLinkSettings() {
 					Anyone with it can sign up and get a workspace of their own.
 				</p>
 			</div>
-			<div className="flex h-11 min-w-0 items-center gap-2.5 rounded-lg border border-settings-card-border bg-background pr-1.5 pl-3.5">
+			<div className="flex h-11 min-w-0 items-center gap-2.5 rounded-lg border border-border bg-background pr-1.5 pl-3.5">
 				<span className="min-w-0 flex-1 truncate font-mono text-xs text-foreground">
 					{withoutScheme(link)}
 				</span>

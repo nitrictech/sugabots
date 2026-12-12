@@ -34,7 +34,7 @@ function MobilePage({
 	return (
 		<section
 			aria-label={title}
-			className="@container/sidebar flex min-h-0 min-w-0 flex-1 flex-col bg-list pt-safe-or-3"
+			className="@container/sidebar flex min-h-0 min-w-0 flex-1 flex-col bg-sidebar pt-safe-or-3"
 		>
 			<header className="flex items-center gap-2 pt-4 pr-3 pb-3 pl-4">
 				<h1 className="m-0 min-w-0 flex-1 truncate font-semibold text-xl text-foreground tracking-tight">

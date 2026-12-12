@@ -45,7 +45,7 @@ const PHONE_ACTION_ROW =
 	"pointer-events-none sticky top-safe-or-3 z-20 flex overlay-back-bar shrink-0 justify-end px-4";
 
 const PANEL_BACK_LINK =
-	"focus-ring inline-flex min-h-8 min-w-0 items-center gap-1 rounded-md font-medium text-sm text-link";
+	"focus-ring inline-flex min-h-8 min-w-0 items-center gap-1 rounded-md font-medium text-sm text-primary";
 
 const PAGE_TITLE = "m-0 font-semibold text-base text-foreground leading-8 tracking-tight";
 
@@ -137,8 +137,7 @@ export function SettingsPage({
 }
 
 /** The card a group's rows sit on, and anything else on a settings page drawn as one. */
-export const SETTINGS_CARD =
-	"overflow-hidden rounded-xl border border-settings-card-border bg-settings-card";
+export const SETTINGS_CARD = "overflow-hidden rounded-xl border border-border bg-card";
 
 /** The outlined + beside a page's title that adds to it: Invite members, New bot. */
 export function SettingsAddButton({
@@ -161,9 +160,9 @@ export function SettingsAddButton({
 			onClick,
 			disabled,
 			className: cn(
-				"focus-ring flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border-strong pr-3 pl-2.5 font-medium text-xs text-foreground transition-colors hover:border-border-dashed hover:bg-row-hover disabled:cursor-default disabled:opacity-50",
+				"focus-ring flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border pr-3 pl-2.5 font-medium text-xs text-foreground transition-colors hover:border-ring hover:bg-accent disabled:cursor-default disabled:opacity-50",
 				// On a phone, the round + a phone's page has at its top right.
-				"max-md:glass max-md:size-11 max-md:justify-center max-md:rounded-full max-md:border-0 max-md:p-0 max-md:active:bg-hover-strong",
+				"max-md:glass max-md:size-11 max-md:justify-center max-md:rounded-full max-md:border-0 max-md:p-0 max-md:active:bg-foreground/10",
 			),
 			children: (
 				<>
@@ -212,13 +211,13 @@ export function SettingsGroup({
 				</div>
 			)}
 			{description && (
-				<p className="m-0 text-pretty px-0.5 pb-2.5 text-subtle-foreground text-xs leading-normal">
+				<p className="m-0 text-pretty px-0.5 pb-2.5 text-muted-foreground text-xs leading-normal">
 					{description}
 				</p>
 			)}
 			<div className={cn(SETTINGS_CARD, className)}>{children}</div>
 			{note && (
-				<div className="text-pretty px-0.5 pt-2.5 text-subtle-foreground text-xs leading-normal">
+				<div className="text-pretty px-0.5 pt-2.5 text-muted-foreground text-xs leading-normal">
 					{note}
 				</div>
 			)}
@@ -267,7 +266,7 @@ export function SettingsRow({
 				`${SETTINGS_ROW} w-full min-w-0 py-3 text-left`,
 				// Shaded under a finger as under a pointer, so a tap shows it landed.
 				interactive &&
-					"focus-ring cursor-pointer transition-colors hover:bg-settings-row-hover active:bg-row-selected",
+					"focus-ring cursor-pointer transition-colors hover:bg-muted/50 active:bg-accent",
 				className,
 			),
 			children: (
@@ -275,7 +274,7 @@ export function SettingsRow({
 					{icon}
 					<span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-snug">
 						<span className="truncate text-sm text-foreground max-lg:text-base">{label}</span>
-						{sub && <span className="text-pretty text-subtle-foreground text-xs">{sub}</span>}
+						{sub && <span className="text-pretty text-muted-foreground text-xs">{sub}</span>}
 					</span>
 					{trailing}
 					{chevron && (
@@ -283,7 +282,7 @@ export function SettingsRow({
 							aria-hidden
 							size={14}
 							strokeWidth={2}
-							className="shrink-0 text-subtle-foreground"
+							className="shrink-0 text-muted-foreground"
 						/>
 					)}
 				</>
@@ -467,7 +466,7 @@ export function SettingsMenuRow<Value extends string>({
 				aria-label={`${label}: ${current?.label ?? value}`}
 				className={cn(
 					SETTINGS_ROW,
-					"group focus-ring w-full cursor-pointer py-2.5 text-left text-sm text-foreground transition-colors hover:bg-settings-row-hover",
+					"group focus-ring w-full cursor-pointer py-2.5 text-left text-sm text-foreground transition-colors hover:bg-muted/50",
 				)}
 			>
 				<SettingsFieldLabel>{label}</SettingsFieldLabel>
@@ -479,7 +478,7 @@ export function SettingsMenuRow<Value extends string>({
 					aria-hidden
 					size={15}
 					strokeWidth={2.4}
-					className="shrink-0 text-subtle-foreground transition-transform group-data-popup-open:rotate-180"
+					className="shrink-0 text-muted-foreground transition-transform group-data-popup-open:rotate-180"
 				/>
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="min-w-56">
@@ -548,7 +547,7 @@ export function SettingsRowButton({
 			type="button"
 			onClick={onClick}
 			disabled={disabled}
-			className="focus-ring h-8 shrink-0 whitespace-nowrap rounded-lg border border-border-strong px-3 text-xs text-foreground transition-colors hover:bg-row-hover active:bg-row-selected disabled:cursor-default disabled:opacity-50"
+			className="focus-ring h-8 shrink-0 whitespace-nowrap rounded-lg border border-border px-3 text-xs text-foreground transition-colors hover:bg-accent active:bg-accent disabled:cursor-default disabled:opacity-50"
 		>
 			{children}
 		</button>
@@ -571,7 +570,7 @@ export function SettingsRadioMark({ checked }: { checked: boolean }) {
 			aria-hidden
 			className={cn(
 				"grid size-4 shrink-0 place-items-center rounded-full border",
-				checked ? "border-foreground" : "border-border-dashed",
+				checked ? "border-foreground" : "border-border",
 			)}
 		>
 			{checked && <span className="size-2 rounded-full bg-foreground" />}
@@ -581,7 +580,7 @@ export function SettingsRadioMark({ checked }: { checked: boolean }) {
 
 /** A pick-one row's look, for a `<label>` around a hidden radio: the row lifts under the pointer and rings when focused. */
 const SETTINGS_RADIO_ROW =
-	"flex min-h-14 cursor-pointer items-center gap-3.5 border-border border-b px-4 py-3 transition-colors last:border-b-0 hover:bg-settings-row-hover active:bg-row-selected has-focus-visible:shadow-(--ring-shadow) has-disabled:cursor-default";
+	"flex min-h-14 cursor-pointer items-center gap-3.5 border-b px-4 py-3 transition-colors last:border-b-0 hover:bg-muted/50 active:bg-accent has-focus-visible:ring-3 has-focus-visible:ring-ring/50 has-disabled:cursor-default";
 
 /** One choice in a `SettingsRadioList`. */
 interface SettingsRadioOption<Id extends string> {
@@ -631,12 +630,12 @@ export function SettingsRadioList<Id extends string>({
 							<span className="truncate font-medium text-sm text-foreground">
 								{option.name}
 								{option.badge && (
-									<span className="ml-2 font-normal text-subtle-foreground text-xs">
+									<span className="ml-2 font-normal text-muted-foreground text-xs">
 										{option.badge}
 									</span>
 								)}
 							</span>
-							<span className="text-pretty text-subtle-foreground text-xs">
+							<span className="text-pretty text-muted-foreground text-xs">
 								{option.description}
 							</span>
 						</span>
@@ -656,7 +655,7 @@ export function SettingsTestOutcome({ good, children }: { good: boolean; childre
 			title={children}
 			className={cn(
 				"flex min-w-0 items-center gap-1.5 text-xs",
-				good ? "text-muted-foreground" : "text-destructive-text",
+				good ? "text-muted-foreground" : "text-destructive",
 			)}
 		>
 			<span
@@ -694,9 +693,9 @@ export function SettingsStatusBadge({
 }
 
 const STATUS_BADGE_TONES = {
-	working: { pill: "bg-success/12 text-success-text", dot: "bg-success" },
-	off: { pill: "bg-chip text-muted-foreground", dot: "bg-muted-foreground" },
-	failed: { pill: "bg-destructive/12 text-destructive-text", dot: "bg-destructive" },
+	working: { pill: "bg-success/12 text-success", dot: "bg-success" },
+	off: { pill: "bg-secondary text-muted-foreground", dot: "bg-muted-foreground" },
+	failed: { pill: "bg-destructive/12 text-destructive", dot: "bg-destructive" },
 } as const;
 
 /** A row that adds to its group, such as New bot: a square with a plus, and what it adds, quieter than the rows above it. */
@@ -707,7 +706,7 @@ export function SettingsAddRow({ label, onClick }: { label: string; onClick: () 
 			onClick={onClick}
 			className={cn(
 				SETTINGS_ROW,
-				"focus-ring w-full border-t py-3 text-left transition-colors first:border-t-0 hover:bg-settings-row-hover active:bg-row-selected",
+				"focus-ring w-full border-t py-3 text-left transition-colors first:border-t-0 hover:bg-muted/50 active:bg-accent",
 			)}
 		>
 			<SettingsAddMark />
@@ -752,7 +751,7 @@ export function SettingsDanger({
 		>
 			<div className="flex min-w-field flex-1 flex-col gap-0.5 leading-snug">
 				<span className="text-sm text-foreground max-lg:text-base">{label}</span>
-				<span className="text-pretty text-subtle-foreground text-xs">
+				<span className="text-pretty text-muted-foreground text-xs">
 					{disabledReason ?? description}
 				</span>
 			</div>
@@ -761,7 +760,7 @@ export function SettingsDanger({
 				onClick={onClick}
 				disabled={disabledReason !== undefined}
 				aria-label={label}
-				className="focus-ring -mr-1.5 h-8 shrink-0 whitespace-nowrap rounded-lg px-3 font-medium text-xs text-destructive-text transition-colors hover:bg-destructive-hover disabled:cursor-not-allowed disabled:opacity-50"
+				className="focus-ring -mr-1.5 h-8 shrink-0 whitespace-nowrap rounded-lg px-3 font-medium text-xs text-destructive transition-colors hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
 			>
 				{action}
 			</button>
@@ -804,7 +803,7 @@ export function CompactBackBar({ label, render, className }: BackTarget & { clas
 		render: backLink,
 		props: {
 			className: cn(
-				"focus-ring inline-flex items-center gap-0.5 rounded-md font-medium text-sm text-link",
+				"focus-ring inline-flex items-center gap-0.5 rounded-md font-medium text-sm text-primary",
 				BACK_ON_PHONE,
 			),
 			children: (

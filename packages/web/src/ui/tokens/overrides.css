@@ -1,0 +1,24 @@
+/* Embedded pages read both font variables from the root, even when no utility uses them. */
+@theme static {
+	--font-sans: "Rubik Variable", Rubik, system-ui, sans-serif;
+	--font-mono: "JetBrains Mono Variable", ui-monospace, Menlo, monospace;
+	--text-xs: 0.8125rem;
+}
+
+@theme inline {
+	--color-success: var(--success);
+	--color-warning: var(--warning);
+}
+
+:root:not(.dark) {
+	/* Stock muted text on secondary surfaces and destructive text on a tint fall below 4.5:1. */
+	--muted-foreground: oklch(0.54 0 0);
+	--destructive: oklch(0.52 0.245 27.325);
+	--success: var(--color-green-800);
+	--warning: var(--color-amber-800);
+}
+
+.dark {
+	--success: var(--color-green-400);
+	--warning: var(--color-amber-400);
+}

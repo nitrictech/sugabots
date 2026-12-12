@@ -8,6 +8,8 @@
 
 ## Naming
 
+Use [US spelling](CONTRIBUTING.md#spelling) in UI text, docs, comments, and new identifiers. Preserve existing API names and stored values.
+
 [`GLOSSARY.md`](GLOSSARY.md) defines the product's words, and the words for how it is built: bots, projects and their chats, computers, automations, operations, errors and the rest. Use its words and definitions in identifiers, comments, docs, UI text and bot prompts. Each table's "Banned synonyms" are words not to use for that thing; its "Retired terms" table gives the word that replaced each old one; its "Kept names" table says where old names are kept on purpose and why. A library's or provider's own word, such as E2B's template, means only what it means there. `bun run glossary:report` counts the retired words, and the banned synonyms it can check, left in the code.
 
 ## Working from an issue
@@ -70,5 +72,5 @@ While the owner is still iterating on a design, make each change and hand it bac
 
 - Start `bun run storybook` and use the `storybook` MCP's `docs-list` and `docs-show` to find existing components and verify their APIs. If the MCP is unavailable, inspect colocated stories and component types directly.
 - Use `get-storybook-story-instructions` before editing stories. Keep stories beside production components and cover meaningful states with deterministic fixtures.
-- Use the components and options `COMPONENTS.md` lists, and the theme tokens in `packages/web/src/ui/tokens/theme.css`.
+- Use the components and options `COMPONENTS.md` lists, and the design tokens in `packages/web/src/ui/tokens/`.
 - When finishing, verify with MCP `test-run` (or `bun run test:storybook` when MCP is unavailable), inspect relevant light/dark and narrow-viewport stories, and include preview links in the handoff.

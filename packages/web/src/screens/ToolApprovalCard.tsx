@@ -110,7 +110,7 @@ export function ToolApprovalCard({
 			aria-label={`Approval request: ${where ? `${action} in ${where}` : action}`}
 			className="flex animate-rise motion-reduce:animate-none"
 		>
-			<div className="flex min-w-0 max-w-md flex-1 flex-col gap-2.5 rounded-bubble bg-card pt-2.5 pr-3 pb-3 pl-2.5 text-foreground">
+			<div className="flex min-w-0 max-w-md flex-1 flex-col gap-2.5 rounded-2xl bg-card pt-2.5 pr-3 pb-3 pl-2.5 text-foreground">
 				<StepHeading step={step} />
 				<div className="min-w-0 md:ml-8">
 					<ApprovalDestination
@@ -287,7 +287,7 @@ export function FoldedRequest({ input }: { input: ToolCallPart["input"] }) {
 				tabIndex={open ? 0 : undefined}
 				style={FOLDED_HEIGHT_VARIABLE}
 				className={cn(
-					"focus-ring w-full min-w-0 border-border-dashed border-l-2 pl-2.5",
+					"focus-ring w-full min-w-0 border-border border-l-2 pl-2.5",
 					foldable && FOLDED_CLASSES_ON_PHONE,
 					folded && FOLDED_CLASSES,
 					open &&
@@ -389,7 +389,7 @@ export function ApprovalDestination({
 
 export function ExactRequest({ input }: { input: ToolCallPart["input"] }) {
 	return (
-		<pre className="m-0 whitespace-pre-wrap wrap-anywhere rounded-md bg-list px-2.5 py-2 font-mono text-xs">
+		<pre className="m-0 whitespace-pre-wrap wrap-anywhere rounded-md bg-muted px-2.5 py-2 font-mono text-xs">
 			{JSON.stringify(input, null, 2)}
 		</pre>
 	);
@@ -449,7 +449,7 @@ function ReviewSheet({
 				initialFocus={top}
 				aria-labelledby={headingId}
 				style={botColorVariables(bot.color)}
-				className="inset-0 flex h-dvh w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none p-0 sm:max-w-none md:inset-auto md:top-1/2 md:left-1/2 md:h-auto md:max-h-approval md:max-w-xl md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-dialog"
+				className="inset-0 flex h-dvh w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none p-0 sm:max-w-none md:inset-auto md:top-1/2 md:left-1/2 md:h-auto md:max-h-approval md:max-w-xl md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-3xl"
 			>
 				<div
 					ref={top}
@@ -475,7 +475,7 @@ function ReviewSheet({
 						<ExactRequest input={input} />
 					</div>
 				</ScrollArea>
-				<footer className="shrink-0 border-border-subtle border-t px-4 pt-3 pb-safe-or-4">
+				<footer className="shrink-0 border-border border-t px-4 pt-3 pb-safe-or-4">
 					{children}
 				</footer>
 			</DialogContent>
@@ -493,7 +493,7 @@ function ReviewHeading({ step, bot, headingId }: { step: Step; bot: Asker; headi
 		<div className="flex flex-col items-center gap-1 pb-2 text-center">
 			<span aria-hidden className="relative mb-2.5 inline-flex">
 				<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={64} />
-				<span className="absolute -right-2 -bottom-1 rounded-lg ring-3 ring-panel">
+				<span className="absolute -right-2 -bottom-1 rounded-lg ring-3 ring-popover">
 					<StepMark step={step} size="sm" />
 				</span>
 			</span>
@@ -566,7 +566,7 @@ export function Answer({
 				)}
 			</fieldset>
 			{error && (
-				<p role="alert" className="m-0 text-destructive-text text-xs">
+				<p role="alert" className="m-0 text-destructive text-xs">
 					{failureMessage(error)}
 				</p>
 			)}
@@ -609,7 +609,7 @@ function RequestValue({ value, depth }: { value: unknown; depth: number }) {
 	if (isRecordList(value) && depth < MAX_DEPTH) return <EntryList entries={value} depth={depth} />;
 	if (value !== null && typeof value === "object" && !isPlainList(value)) {
 		return (
-			<pre className="m-0 whitespace-pre-wrap wrap-anywhere rounded-md bg-list px-2.5 py-2 font-mono text-2xs">
+			<pre className="m-0 whitespace-pre-wrap wrap-anywhere rounded-md bg-muted px-2.5 py-2 font-mono text-xs">
 				{JSON.stringify(value, null, 2)}
 			</pre>
 		);
@@ -641,7 +641,7 @@ function FieldList({ fields, depth }: { fields: Fields; depth: number }) {
 								{Array.isArray(value) && (
 									<span className="sr-only">{formatCount(value.length, "entry", "entries")}</span>
 								)}
-								<div className="mt-1 ml-1 border-border-subtle border-l pl-3">
+								<div className="mt-1 ml-1 border-border border-l pl-3">
 									<RequestValue value={value} depth={depth + 1} />
 								</div>
 							</dd>
@@ -763,7 +763,7 @@ function EntryTable({ columns, rows }: { columns: string[]; rows: Record<string,
 
 function EntryNumber({ children }: { children: ReactNode }) {
 	return (
-		<span className="block w-5 shrink-0 text-right font-mono text-2xs text-muted-foreground leading-5">
+		<span className="block w-5 shrink-0 text-right font-mono text-xs text-muted-foreground leading-5">
 			{children}
 		</span>
 	);

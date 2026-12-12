@@ -269,7 +269,7 @@ function DefaultRow({
 			sub={
 				<>
 					<span className="max-md:hidden">{description}</span>
-					<span className="block truncate text-soft-foreground text-xs md:hidden">{model}</span>
+					<span className="block truncate text-foreground text-xs md:hidden">{model}</span>
 				</>
 			}
 			trailing={
@@ -388,7 +388,7 @@ function ModelChoicePage({
 				onChoose={pending ? undefined : (modelId) => void chooseModel(modelId)}
 				empty={providers.isPending ? undefined : "No models are turned on yet."}
 			/>
-			<p className="mx-0 -mt-5 mb-0 px-0.5 text-subtle-foreground text-xs">
+			<p className="mx-0 -mt-5 mb-0 px-0.5 text-muted-foreground text-xs">
 				Only models that are turned on appear here.
 			</p>
 		</SettingsPage>

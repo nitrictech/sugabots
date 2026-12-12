@@ -8,7 +8,7 @@ function Chat() {
 		<div className="flex flex-1 flex-col gap-3 p-6">
 			{["Morning. Three things need you today.", "Move the budget one to Friday", "Done."].map(
 				(line) => (
-					<p key={line} className="m-0 max-w-7/10 rounded-bubble bg-chip px-3.5 py-2.5 text-sm">
+					<p key={line} className="m-0 max-w-7/10 rounded-2xl bg-secondary px-3.5 py-2.5 text-sm">
 						{line}
 					</p>
 				),

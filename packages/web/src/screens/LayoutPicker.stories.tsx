@@ -12,12 +12,12 @@ const meta = preview.meta({
 		current: "columns",
 		onPick: fn(),
 		className:
-			"focus-ring inline-flex h-8 items-center gap-1.5 rounded-sm px-2 text-soft-foreground text-xs transition-colors hover:bg-hover data-popup-open:bg-hover",
+			"focus-ring inline-flex h-8 items-center gap-1.5 rounded-sm px-2 text-foreground text-xs transition-colors hover:bg-accent data-popup-open:bg-accent",
 		children: (
 			<>
 				<LayoutTemplate aria-hidden size={16} strokeWidth={1.75} />
 				Two columns
-				<ChevronDown aria-hidden size={12} className="text-subtle-foreground" />
+				<ChevronDown aria-hidden size={12} className="text-muted-foreground" />
 			</>
 		),
 	},

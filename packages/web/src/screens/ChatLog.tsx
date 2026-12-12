@@ -129,7 +129,7 @@ export function ChatLog({
 							<Button
 								variant="ghost"
 								size="sm"
-								className="glass pointer-events-auto rounded-full text-foreground max-md:h-11 max-md:px-4 max-md:text-sm max-md:active:bg-hover-strong"
+								className="glass pointer-events-auto rounded-full text-foreground max-md:h-11 max-md:px-4 max-md:text-sm max-md:active:bg-foreground/10"
 								// Keeps the focus, and so the cursor, in the draft.
 								onMouseDown={(event) => event.preventDefault()}
 								onClick={(event) => position.scrollToLatestFrom(event.currentTarget)}

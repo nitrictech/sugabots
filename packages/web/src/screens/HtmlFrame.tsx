@@ -15,6 +15,7 @@ import {
 	useContext,
 	useEffect,
 	useId,
+	useMemo,
 	useRef,
 	useState,
 	useSyncExternalStore,
@@ -44,7 +45,7 @@ import { Button } from "@/ui/primitives/button.tsx";
  * navigating or over WebRTC: that is the page's own content, nothing of the
  * viewer's.
  *
- * The page is given the app's colour tokens and theme, on a transparent
+ * The page is given the app's color tokens and theme, on a transparent
  * ground, so one that uses them looks like part of the app (see
  * `FRAME_TOKENS`).
  *
@@ -222,18 +223,17 @@ function useSeen(element: RefObject<HTMLElement | null>): boolean {
 }
 
 /**
- * The app's colour scheme and tokens, read from the root element and read
+ * The app's color scheme and tokens, read from the root element and read
  * again when the theme there changes.
  */
 function useAppTheme(): PageTheme {
 	const colorScheme = useSyncExternalStore(onRootThemeChange, rootColorScheme);
-	const [tokens] = useState(rootTokens);
-	return { colorScheme, tokens };
+	return useMemo(() => ({ colorScheme, tokens: rootTokens() }), [colorScheme]);
 }
 
 function onRootThemeChange(notify: () => void): () => void {
 	const observer = new MutationObserver(notify);
-	observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+	observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
 	return () => observer.disconnect();
 }
 
@@ -243,9 +243,9 @@ function rootColorScheme(): string {
 
 function rootTokens(): string {
 	const style = getComputedStyle(document.documentElement);
-	return FRAME_TOKENS.map((token) => `${token}: ${style.getPropertyValue(token).trim()};`).join(
-		" ",
-	);
+	return Object.entries(FRAME_TOKENS)
+		.map(([token, source]) => `${token}: ${style.getPropertyValue(source).trim()};`)
+		.join(" ");
 }
 
 const POLICY_TAG = `<meta http-equiv="Content-Security-Policy" content="${PAGE_CONTENT_POLICY}">`;

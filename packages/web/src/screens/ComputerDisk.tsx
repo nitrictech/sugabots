@@ -9,7 +9,7 @@ import { Meter } from "@/ui/primitives/meter.tsx";
 
 /** The bar's colour at each level: red only once commands are about to fail. */
 const BAR_COLORS = {
-	normal: "bg-meter",
+	normal: "bg-primary",
 	warning: "bg-warning",
 	critical: "bg-destructive",
 } as const;
@@ -17,7 +17,7 @@ const BAR_COLORS = {
 const PERCENT_COLORS = {
 	normal: undefined,
 	warning: "text-warning",
-	critical: "text-destructive-text",
+	critical: "text-destructive",
 } as const;
 
 /** How full a computer's disk is, as a thin bar that turns amber, then red, as it fills. */

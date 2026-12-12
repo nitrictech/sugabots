@@ -196,7 +196,7 @@ function WorkspaceRow({ workspace }: { workspace: Workspace }) {
 		<>
 			<span
 				aria-hidden
-				className="grid size-5 shrink-0 place-items-center rounded-xs bg-tile font-semibold text-3xs text-foreground"
+				className="grid size-5 shrink-0 place-items-center rounded-xs bg-muted font-semibold text-xs text-foreground"
 			>
 				{initialOf(workspace.name)}
 			</span>

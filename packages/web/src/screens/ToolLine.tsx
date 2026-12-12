@@ -44,7 +44,7 @@ function DetailBlock({
 	const labelId = useId();
 	return (
 		<figure aria-labelledby={labelId} className="m-0 flex min-w-0 flex-col gap-1">
-			<figcaption id={labelId} className="font-medium text-2xs text-subtle-foreground">
+			<figcaption id={labelId} className="font-medium text-xs text-muted-foreground">
 				{label}
 			</figcaption>
 			<ToolCallValue value={value} otherArguments={otherArguments} failed={failed} />
@@ -125,7 +125,7 @@ export function WorkedFor({
 									run.narration && (
 										<p
 											key={`narration@${run.calls[0]?.id}`}
-											className="m-0 text-body-foreground text-sm leading-relaxed"
+											className="m-0 text-foreground text-sm leading-relaxed"
 										>
 											{run.narration}
 										</p>
@@ -179,7 +179,7 @@ function Thought({ text }: { text: string }) {
 					</ActivityTitle>
 				</ActivityLine>
 			</ActivityCollapsibleTrigger>
-			<ActivityCollapsibleContent className={cn(FLUSH, "text-body-foreground text-sm")}>
+			<ActivityCollapsibleContent className={cn(FLUSH, "text-foreground text-sm")}>
 				<p className="m-0 whitespace-pre-wrap">{text}</p>
 			</ActivityCollapsibleContent>
 		</ActivityCollapsible>
@@ -261,7 +261,7 @@ function ToolSourceSection({
 						connector={markedConnectors.get(splitToolKey(first.tool).handle)}
 					/>
 					<ActivityTitle>{toolLineText(calls, markedConnectors)}</ActivityTitle>
-					<ActivityDescription className={failed ? "text-destructive-text" : undefined}>
+					<ActivityDescription className={failed ? "text-destructive" : undefined}>
 						{calls.length} steps
 					</ActivityDescription>
 				</ActivityLine>
@@ -337,7 +337,7 @@ function CallLine({
 						{subject && (
 							<span
 								title={subject.text}
-								className={cn("text-subtle-foreground", subject.asCode && "font-mono")}
+								className={cn("text-muted-foreground", subject.asCode && "font-mono")}
 							>
 								{" "}
 								{subject.text}
@@ -347,7 +347,7 @@ function CallLine({
 					{note && (
 						<ActivityDescription
 							title={note.text}
-							className={cn("max-w-2/5 truncate", note.failed && "text-destructive-text")}
+							className={cn("max-w-2/5 truncate", note.failed && "text-destructive")}
 						>
 							{note.text}
 						</ActivityDescription>
@@ -355,18 +355,18 @@ function CallLine({
 				</ActivityLine>
 			</ActivityCollapsibleTrigger>
 			<ActivityCollapsibleContent className={FLUSH}>
-				<div className="flex min-w-0 flex-col gap-2.5 rounded-xl border border-border bg-list px-3.5 py-3 text-xs">
+				<div className="flex min-w-0 flex-col gap-2.5 rounded-xl border border-border bg-muted px-3.5 py-3 text-xs">
 					{call.error ? (
 						<DetailBlock label="Error" value={call.error} failed />
 					) : details.output !== undefined ? (
 						<>
 							<ToolCallValue value={details.output} />
 							{details.outputCut && (
-								<p className="m-0 text-2xs text-subtle-foreground">{details.outputCut}</p>
+								<p className="m-0 text-xs text-muted-foreground">{details.outputCut}</p>
 							)}
 						</>
 					) : (
-						<p className="m-0 text-subtle-foreground">
+						<p className="m-0 text-muted-foreground">
 							{call.status === "running" ? "Still running" : "Nothing came back"}
 						</p>
 					)}
@@ -381,9 +381,9 @@ function CallLine({
 					</Button>
 					{inputShown && (
 						<>
-							<p className="m-0 flex items-baseline gap-1.5 text-2xs text-subtle-foreground">
+							<p className="m-0 flex items-baseline gap-1.5 text-xs text-muted-foreground">
 								<span className="font-medium">Tool</span>
-								<code className="font-mono text-soft-foreground">{call.tool}</code>
+								<code className="font-mono text-foreground">{call.tool}</code>
 							</p>
 							{details.input !== undefined && (
 								<DetailBlock

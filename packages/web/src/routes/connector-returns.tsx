@@ -56,14 +56,14 @@ function SignInReturnRoute() {
 		return <Splash />;
 	}
 	return (
-		<div className="grid h-full place-items-center bg-list p-6">
+		<div className="grid h-full place-items-center bg-muted p-6">
 			<EmptyState title="Connector sign-in failed">
 				<p>
 					{oauthError
 						? signInFailureReason(oauthError)
 						: "The bot or project it was for is no longer available to you."}
 				</p>
-				<Link to="/" className="text-link underline">
+				<Link to="/" className="text-primary underline">
 					Return to workspace
 				</Link>
 			</EmptyState>
@@ -107,15 +107,19 @@ function GitHubSetupReturnRoute() {
 		return <Splash />;
 	}
 	return (
-		<div className="grid h-full place-items-center bg-list p-6">
+		<div className="grid h-full place-items-center bg-muted p-6">
 			<EmptyState title="GitHub setup didn't finish">
 				<p>{gitHubSetupFailureReason(failure)}</p>
 				{slug && owner ? (
-					<Link {...ownerConnectorsLink(slug, owner)} search={{}} className="text-link underline">
+					<Link
+						{...ownerConnectorsLink(slug, owner)}
+						search={{}}
+						className="text-primary underline"
+					>
 						Back to {ownerName(owner)}
 					</Link>
 				) : (
-					<Link to="/" className="text-link underline">
+					<Link to="/" className="text-primary underline">
 						Return to workspace
 					</Link>
 				)}

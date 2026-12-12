@@ -87,13 +87,13 @@ export function AttachmentTray({
 					<p
 						key={note.reason}
 						id={`${failureIdPrefix}-${index}`}
-						className="m-0 flex min-w-0 items-start gap-2 text-soft-foreground"
+						className="m-0 flex min-w-0 items-start gap-2 text-foreground"
 					>
 						<CircleAlert
 							aria-hidden
 							size={15}
 							strokeWidth={2.2}
-							className="mt-px shrink-0 text-destructive-text"
+							className="mt-px shrink-0 text-destructive"
 						/>
 						<span className="min-w-0 wrap-anywhere">
 							<span className="font-medium text-foreground">{note.names}</span>: {note.reason}
@@ -134,7 +134,7 @@ export function LeftOutNote({ count }: { count: number }) {
 	return (
 		<div
 			role="status"
-			className="flex items-center gap-2 px-3 pt-2.5 text-xs text-soft-foreground empty:hidden"
+			className="flex items-center gap-2 px-3 pt-2.5 text-xs text-foreground empty:hidden"
 		>
 			{count > 0 && (
 				<>
@@ -181,14 +181,14 @@ export function AttachmentChip({
 		<li
 			title={status ? `${file.name}\n${status}` : file.name}
 			className={cn(
-				"group relative block size-20 shrink-0 overflow-hidden rounded-lg border has-focus-visible:border-primary-tint-border max-sm:size-attachment-tile-phone",
-				failed ? "border-destructive/50 bg-destructive-hover" : "border-border-strong bg-chip",
+				"group relative block size-20 shrink-0 overflow-hidden rounded-lg border has-focus-visible:border-ring max-sm:size-attachment-tile-phone",
+				failed ? "border-destructive/50 bg-destructive/10" : "border-border bg-secondary",
 			)}
 		>
 			{failed ? (
 				// Retry takes the alert's place.
 				!retryable && (
-					<span className="absolute inset-0 grid place-items-center pb-3.5 text-destructive-text">
+					<span className="absolute inset-0 grid place-items-center pb-3.5 text-destructive">
 						<CircleAlert aria-hidden size={18} strokeWidth={2.2} />
 					</span>
 				)
@@ -196,7 +196,7 @@ export function AttachmentChip({
 				<FilePreview file={file} look={look} dimmed={upload.state === "uploading"} />
 			)}
 			{failed ? (
-				<span className="absolute inset-x-0 bottom-0 flex h-6 items-center justify-center border-destructive/30 border-t bg-destructive-hover font-medium text-3xs text-destructive-text transition-opacity group-focus-within:opacity-0 group-hover:opacity-0">
+				<span className="absolute inset-x-0 bottom-0 flex h-6 items-center justify-center border-destructive/30 border-t bg-destructive/10 font-medium text-xs text-destructive transition-opacity group-focus-within:opacity-0 group-hover:opacity-0">
 					{upload.state === "tooLarge" ? "Too large" : "Failed"}
 				</span>
 			) : (
@@ -208,7 +208,7 @@ export function AttachmentChip({
 					side="top"
 					aria-describedby={failureId}
 					onClick={onRetry}
-					className="absolute top-1/2 left-1/2 z-2 size-8 -translate-x-1/2 -translate-y-7/10 bg-hover text-foreground hover:bg-hover-strong [&_svg]:size-4"
+					className="absolute top-1/2 left-1/2 z-2 size-8 -translate-x-1/2 -translate-y-7/10 bg-accent text-foreground hover:bg-foreground/10 [&_svg]:size-4"
 				>
 					<RotateCcw aria-hidden strokeWidth={2.4} />
 				</IconButton>
@@ -216,14 +216,11 @@ export function AttachmentChip({
 			<span className="pointer-events-none absolute inset-0 flex flex-col justify-end gap-0.5 bg-linear-to-b from-20% from-transparent to-75% to-background/92 px-1.5 py-1.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
 				<MiddleTruncated
 					text={file.name}
-					className="font-medium text-2xs text-foreground leading-tight"
+					className="font-medium text-xs text-foreground leading-tight"
 				/>
 				{status && (
 					<span
-						className={cn(
-							"text-2xs leading-tight",
-							failed ? "text-destructive-text" : "text-soft-foreground",
-						)}
+						className={cn("text-xs leading-tight", failed ? "text-destructive" : "text-foreground")}
 					>
 						{status}
 					</span>
@@ -269,16 +266,16 @@ function FilePreview({ file, look, dimmed }: { file: File; look: FileLook; dimme
 		return (
 			<span
 				className={cn(
-					"absolute top-2 inset-x-3.5 -bottom-1.5 flex flex-col gap-1 rounded bg-file-page px-1.5 py-2",
+					"absolute top-2 inset-x-3.5 -bottom-1.5 flex flex-col gap-1 rounded bg-card px-1.5 py-2",
 					fade,
 				)}
 			>
-				<i className="mb-0.5 block h-1.5 w-5/8 rounded-sm bg-file-page-heading" />
-				<i className="block h-1 rounded-sm bg-file-page-line" />
-				<i className="block h-1 rounded-sm bg-file-page-line" />
-				<i className="block h-1 w-7/10 rounded-sm bg-file-page-line" />
-				<i className="block h-1 rounded-sm bg-file-page-line" />
-				<i className="block h-1 w-7/10 rounded-sm bg-file-page-line" />
+				<i className="mb-0.5 block h-1.5 w-5/8 rounded-sm bg-muted-foreground" />
+				<i className="block h-1 rounded-sm bg-border" />
+				<i className="block h-1 rounded-sm bg-border" />
+				<i className="block h-1 w-7/10 rounded-sm bg-border" />
+				<i className="block h-1 rounded-sm bg-border" />
+				<i className="block h-1 w-7/10 rounded-sm bg-border" />
 			</span>
 		);
 	}
@@ -286,7 +283,7 @@ function FilePreview({ file, look, dimmed }: { file: File; look: FileLook; dimme
 		return (
 			<span
 				style={SHEET_GRID}
-				className={cn("absolute top-2 inset-x-2.5 -bottom-1.5 rounded bg-file-page", fade)}
+				className={cn("absolute top-2 inset-x-2.5 -bottom-1.5 rounded bg-card", fade)}
 			/>
 		);
 	}
@@ -300,7 +297,7 @@ function FilePreview({ file, look, dimmed }: { file: File; look: FileLook; dimme
 /** Ruled lines and columns, as a spreadsheet's page is drawn. */
 const SHEET_GRID: CSSProperties = {
 	backgroundImage:
-		"linear-gradient(var(--file-page-line) 1px, transparent 1px), linear-gradient(90deg, var(--file-page-line) 1px, transparent 1px)",
+		"linear-gradient(var(--border) 1px, transparent 1px), linear-gradient(90deg, var(--border) 1px, transparent 1px)",
 	backgroundSize: "100% 9px, 18px 100%",
 	backgroundPosition: "0 8px, -1px 0",
 };
@@ -343,8 +340,8 @@ function TypeBadge({ file, look }: { file: File; look: Exclude<FileLook, "image"
 	return (
 		<span
 			className={cn(
-				"absolute bottom-1 left-1 flex h-4 max-w-attachment-preview items-center truncate rounded px-1 font-semibold text-3xs text-file-badge-foreground tracking-wide transition-opacity group-focus-within:opacity-0 group-hover:opacity-0",
-				look === "sheet" ? "bg-file-badge-sheet" : "bg-file-badge-other",
+				"absolute bottom-1 left-1 flex h-4 max-w-attachment-preview items-center truncate rounded px-1 font-semibold text-xs text-primary-foreground tracking-wide transition-opacity group-focus-within:opacity-0 group-hover:opacity-0",
+				look === "sheet" ? "bg-success" : "bg-primary",
 			)}
 		>
 			{parseExtension(file.name).toUpperCase() || "FILE"}

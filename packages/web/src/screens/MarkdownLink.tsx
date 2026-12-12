@@ -68,7 +68,7 @@ export function MarkdownImageLink({
 					data-image-link=""
 				/>
 			}
-			className="focus-ring my-1 inline-flex max-w-full align-middle hover:border-border-strong"
+			className="focus-ring my-1 inline-flex max-w-full align-middle hover:border-border"
 			icon={
 				<IconTile size="md" tone="tile">
 					<ImageIcon />

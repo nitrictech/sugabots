@@ -117,7 +117,7 @@ export function ProviderTile({
 	size?: 28 | 44;
 }) {
 	const large = size === 44;
-	const tile = large ? "size-11 rounded-xl border-0 bg-chip text-sm" : undefined;
+	const tile = large ? "size-11 rounded-xl border-0 bg-secondary text-sm" : undefined;
 	if (!builtIn) return <LetterTile name={name} className={tile} />;
 	return (
 		<SettingsRowIcon className={tile}>
@@ -140,12 +140,12 @@ function BotFaces({ bots }: { bots: readonly Bot[] }) {
 					eyes={bot.eyes}
 					shape={bot.shape}
 					size={22}
-					ringed={{ color: "var(--settings-card)", width: 2 }}
+					ringed={{ color: "var(--card)", width: 2 }}
 					className={index > 0 ? "-ml-1.5" : undefined}
 				/>
 			))}
 			{more > 0 && (
-				<span className="-ml-1.5 grid h-6 min-w-6 place-items-center rounded-full bg-chip px-1 font-semibold text-2xs text-soft-foreground ring-2 ring-settings-card">
+				<span className="-ml-1.5 grid h-6 min-w-6 place-items-center rounded-full bg-secondary px-1 font-semibold text-xs text-foreground ring-2 ring-card">
 					+{more}
 				</span>
 			)}
@@ -750,7 +750,7 @@ function ProviderFieldForm({
 			>
 				<Input aria-label={fieldLabel} autoComplete="off" className="font-mono" {...field} />
 				{problem && (
-					<span role="alert" className="block pt-1 text-destructive-text text-xs">
+					<span role="alert" className="block pt-1 text-destructive text-xs">
 						{problem}
 					</span>
 				)}
@@ -852,7 +852,7 @@ function MoveToMenu({
 		<DropdownMenu>
 			<DropdownMenuTrigger
 				aria-label={`${label}: ${name}`}
-				className="focus-ring flex h-8 min-w-0 max-w-48 cursor-pointer items-center gap-1.5 rounded-md bg-chip px-2.5 text-sm text-foreground transition-colors hover:bg-hover"
+				className="focus-ring flex h-8 min-w-0 max-w-48 cursor-pointer items-center gap-1.5 rounded-md bg-secondary px-2.5 text-sm text-foreground transition-colors hover:bg-foreground/10"
 			>
 				<span className="truncate">{name}</span>
 				<ChevronDown aria-hidden size={14} className="shrink-0 text-muted-foreground" />

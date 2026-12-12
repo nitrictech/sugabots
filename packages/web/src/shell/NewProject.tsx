@@ -14,7 +14,7 @@ import { failureMessage } from "@/lib/failure.ts";
 import { projectLink } from "@/lib/links.ts";
 import { useCreateProject, useProjects } from "@/lib/projects.ts";
 import { useWorkspacePermissions } from "@/lib/workspace.ts";
-import { ProjectColourPicker } from "@/shell/AvatarPicker.tsx";
+import { ProjectColorPicker } from "@/shell/AvatarPicker.tsx";
 import { canBeInProject, LeadBotPicker } from "@/shell/LeadBotPicker.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
 import {
@@ -34,7 +34,7 @@ import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
 
 /**
  * Making a project: a name, what it's for, its lead bot, whether anyone may
- * join it, and a colour, under the project as the sidebar will show it. Its
+ * join it, and a color, under the project as the sidebar will show it. Its
  * members and other bots come after.
  */
 export function NewProjectDialog({
@@ -49,7 +49,7 @@ export function NewProjectDialog({
 	const [visibility, setVisibility] = useState<ProjectVisibility>("public");
 	const [leadBotId, setLeadBotId] = useState<string | null>(null);
 	const { bots } = useBots();
-	// Until somebody picks one, the colour the workspace's projects have least of,
+	// Until somebody picks one, the color the workspace's projects have least of,
 	// so projects made without a second thought still look unlike each other.
 	const color =
 		chosenColor ?? leastUsedProjectColor(projects?.map((project) => project.color) ?? []);
@@ -80,7 +80,7 @@ export function NewProjectDialog({
 
 			<DialogFormBody gap="compact">
 				<div className="flex justify-center pt-1 pb-2">
-					{/* The project as the sidebar will show it: its initial, once named, on its colour. */}
+					{/* The project as the sidebar will show it: its initial, once named, on its color. */}
 					<ProjectInitial
 						project={{ name, color }}
 						size="lg"
@@ -127,8 +127,8 @@ export function NewProjectDialog({
 							]}
 						/>
 					</SettingsControlRow>
-					<SettingsControlRow label="Colour">
-						<ProjectColourPicker value={color} onChange={setChosenColor} />
+					<SettingsControlRow label="Color">
+						<ProjectColorPicker value={color} onChange={setChosenColor} />
 					</SettingsControlRow>
 				</SettingsGroup>
 

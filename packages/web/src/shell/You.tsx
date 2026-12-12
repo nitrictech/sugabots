@@ -53,7 +53,7 @@ export function You() {
 						icon={
 							<span
 								aria-hidden
-								className="grid size-6 shrink-0 place-items-center rounded-md border border-border-dashed border-dashed text-muted-foreground"
+								className="grid size-6 shrink-0 place-items-center rounded-md border border-border border-dashed text-muted-foreground"
 							>
 								<Plus size={14} strokeWidth={2.25} />
 							</span>
@@ -71,7 +71,7 @@ export function You() {
 								aria-hidden
 								size={16}
 								strokeWidth={2}
-								className="text-subtle-foreground"
+								className="text-muted-foreground"
 							/>
 						}
 						render={
@@ -79,7 +79,7 @@ export function You() {
 						}
 					/>
 					<SettingsRow
-						label={<span className="text-destructive-text">Sign out</span>}
+						label={<span className="text-destructive">Sign out</span>}
 						onClick={() => void signOut()}
 					/>
 				</SettingsGroup>

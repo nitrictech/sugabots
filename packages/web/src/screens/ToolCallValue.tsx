@@ -61,8 +61,8 @@ export function ToolCallValue({
 				tabIndex={previewing ? 0 : undefined}
 				style={PREVIEW_HEIGHT_VARIABLE}
 				className={cn(
-					"focus-ring w-full min-w-0 rounded-md bg-chip text-xs",
-					failed ? "text-destructive-text" : "text-soft-foreground",
+					"focus-ring w-full min-w-0 rounded-md bg-secondary text-xs",
+					failed ? "text-destructive" : "text-foreground",
 					previewing
 						? "max-h-(--preview-height) overflow-y-auto overscroll-contain scrollbar-thin"
 						: "overflow-hidden",
@@ -77,7 +77,7 @@ export function ToolCallValue({
 						<TextBlock text={text} scrolls={false} className="px-3 py-2" />
 					)}
 					{otherArguments !== undefined && (
-						<div className="border-border-strong border-t px-3 py-2">
+						<div className="border-border border-t px-3 py-2">
 							<Value value={otherArguments} depth={0} />
 						</div>
 					)}
@@ -153,7 +153,7 @@ function Items({ items, depth }: { items: readonly unknown[]; depth: number }) {
 	const hidden = items.length - SHOWN_ITEMS;
 	return (
 		<div className="flex min-w-0 flex-col">
-			<ol className="m-0 flex list-none flex-col divide-y divide-border-strong p-0">
+			<ol className="m-0 flex list-none flex-col divide-y divide-border p-0">
 				{items.slice(0, SHOWN_ITEMS).map((item, index) => (
 					// biome-ignore lint/suspicious/noArrayIndexKey: a call's output never changes once it is shown.
 					<li key={index} className="min-w-0 py-1.5 first:pt-0 last:pb-0">
@@ -172,7 +172,7 @@ function Text({ text }: { text: string }) {
 	}
 	if (/^https?:\/\/\S+$/.test(text)) {
 		return (
-			<a href={text} target="_blank" rel="noreferrer" className="break-all text-link underline">
+			<a href={text} target="_blank" rel="noreferrer" className="break-all text-primary underline">
 				{text}
 			</a>
 		);

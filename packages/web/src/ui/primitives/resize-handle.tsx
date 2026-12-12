@@ -89,8 +89,8 @@ export function ResizeHandle({
 			<span
 				aria-hidden
 				className={cn(
-					"h-full w-px transition-colors group-hover/resize:bg-border-dashed group-focus-visible/resize:bg-ring",
-					dragging && "bg-border-dashed",
+					"h-full w-px transition-colors group-hover/resize:bg-border group-focus-visible/resize:bg-ring",
+					dragging && "bg-border",
 				)}
 			/>
 		</div>

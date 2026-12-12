@@ -25,14 +25,17 @@ export function SegmentedControl<Value extends string>({
 			// Null, not undefined, keeps the group controlled while no option is chosen.
 			value={value}
 			onValueChange={(next, details) => next !== null && onValueChange?.(next, details)}
-			className={cn("flex shrink-0 rounded-lg bg-chip p-0.5 data-disabled:opacity-50", className)}
+			className={cn(
+				"flex shrink-0 rounded-lg bg-secondary p-0.5 data-disabled:opacity-50",
+				className,
+			)}
 			{...props}
 		>
 			{options.map((option) => (
 				<Radio.Root
 					key={option.value}
 					value={option.value}
-					className="focus-ring grow cursor-pointer rounded-md px-3 py-1 text-center font-medium text-muted-foreground text-xs transition-colors data-checked:bg-member-avatar data-disabled:cursor-default data-checked:text-foreground"
+					className="focus-ring grow cursor-pointer rounded-md px-3 py-1 text-center font-medium text-muted-foreground text-xs transition-colors data-checked:bg-background data-checked:shadow-xs data-disabled:cursor-default data-checked:text-foreground"
 				>
 					{option.label}
 				</Radio.Root>

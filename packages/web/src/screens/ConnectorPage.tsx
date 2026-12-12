@@ -297,7 +297,7 @@ function ConnectorCard({
 								href={`${connector.appSettingsUrl ?? connector.url}/advanced`}
 								target="_blank"
 								rel="noreferrer"
-								className="focus-ring rounded-sm font-medium text-link"
+								className="focus-ring rounded-sm font-medium text-primary"
 							>
 								Delete GitHub App
 							</a>{" "}
@@ -340,7 +340,7 @@ function TestConnector({ connector, projectId }: { connector: Connector; project
 				Test connector
 			</Button>
 			{actions.test.isPending ? (
-				<span className="text-subtle-foreground">Checking…</span>
+				<span className="text-muted-foreground">Checking…</span>
 			) : checked?.superseded ? (
 				<span role="status" className="min-w-0 text-xs text-muted-foreground">
 					{checked.error ?? "Test the connector again."}
@@ -358,7 +358,7 @@ function TestConnector({ connector, projectId }: { connector: Connector; project
 						href={TROUBLESHOOTING_URL}
 						target="_blank"
 						rel="noreferrer"
-						className="focus-ring shrink-0 rounded-sm font-medium text-link"
+						className="focus-ring shrink-0 rounded-sm font-medium text-primary"
 					>
 						How to fix this
 					</a>
@@ -616,12 +616,12 @@ function ToolSection({
 	const headingId = useId();
 	return (
 		<section aria-labelledby={headingId}>
-			<div className="sticky top-0 z-10 flex items-center gap-3 border-border border-b bg-chip px-4 py-2.5">
+			<div className="sticky top-0 z-10 flex items-center gap-3 border-border border-b bg-secondary px-4 py-2.5">
 				<div className="flex min-w-0 flex-1 flex-col gap-0.5 leading-snug">
 					<h3 id={headingId} className="m-0 font-medium text-xs text-foreground">
 						{heading}
 					</h3>
-					<span className="text-pretty text-subtle-foreground text-xs">{description}</span>
+					<span className="text-pretty text-muted-foreground text-xs">{description}</span>
 				</div>
 				{action}
 			</div>
@@ -702,7 +702,7 @@ function IndividualTools({
 			{/* One card, searched from its top and read down: a long list scrolls inside it rather than lengthening the page. */}
 			<section aria-label="Tools" className={SETTINGS_CARD}>
 				{/* Above the list and as solid as the card, so no row shows past the list's top as it scrolls. */}
-				<div className="relative z-1 border-border border-b bg-settings-card p-2.5">
+				<div className="relative z-1 border-border border-b bg-card p-2.5">
 					<SearchField
 						label="Search tools"
 						placeholder={`Search ${tools.length} ${connector.name} tools`}
@@ -757,7 +757,7 @@ function IndividualTools({
 						);
 					})}
 					{!anyShown && (
-						<p className="m-0 px-4 py-8 text-center text-xs text-subtle-foreground">
+						<p className="m-0 px-4 py-8 text-center text-xs text-muted-foreground">
 							{noMatchesLabel("tools", search.query)}
 						</p>
 					)}

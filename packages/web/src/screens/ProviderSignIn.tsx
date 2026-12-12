@@ -155,7 +155,7 @@ function SingleUserWarning({
 					<span>
 						A {plan} plan is for one member. Only connect yours if nobody else uses this Sugabots
 						install. See{" "}
-						<a href={terms.url} target="_blank" rel="noreferrer" className="text-link">
+						<a href={terms.url} target="_blank" rel="noreferrer" className="text-primary">
 							{terms.owner}'s terms
 						</a>
 						.
@@ -212,7 +212,7 @@ function SignInCode({
 				once you have.
 			</p>
 			<div className="flex flex-wrap items-center gap-3">
-				<span className="inline-flex items-center gap-1 rounded-lg bg-chip py-1 pr-1 pl-3">
+				<span className="inline-flex items-center gap-1 rounded-lg bg-secondary py-1 pr-1 pl-3">
 					<code className="font-mono text-foreground text-base tracking-widest">
 						{started.userCode}
 					</code>

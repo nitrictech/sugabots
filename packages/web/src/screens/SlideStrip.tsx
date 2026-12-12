@@ -128,7 +128,7 @@ export function SlideStrip({
 				<LayoutPicker
 					heading="New slide"
 					onPick={onAdd}
-					className="focus-ring ml-6 flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-sm border border-border-strong bg-chip px-2.5 font-medium text-foreground text-xs transition-colors hover:bg-hover data-popup-open:bg-hover max-md:hidden"
+					className="focus-ring ml-6 flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-sm border border-border bg-secondary px-2.5 font-medium text-foreground text-xs transition-colors hover:bg-foreground/10 data-popup-open:bg-foreground/10 max-md:hidden"
 				>
 					<Plus aria-hidden size={14} />
 					New slide
@@ -175,7 +175,7 @@ export function SlideStrip({
 					heading="New slide"
 					label="New slide"
 					onPick={onAdd}
-					className="focus-ring grid size-16 shrink-0 place-items-center rounded-md border border-border-strong bg-chip text-foreground transition-colors hover:bg-hover data-popup-open:bg-hover md:hidden"
+					className="focus-ring grid size-16 shrink-0 place-items-center rounded-md border border-border bg-secondary text-foreground transition-colors hover:bg-foreground/10 data-popup-open:bg-foreground/10 md:hidden"
 				>
 					<Plus aria-hidden size={18} />
 				</LayoutPicker>
@@ -253,7 +253,7 @@ function Thumbnail({
 				aria-hidden
 				className={cn(
 					"w-4 shrink-0 pt-0.5 text-right text-xs tabular-nums max-md:hidden",
-					current ? "text-foreground" : "text-subtle-foreground",
+					current ? "text-foreground" : "text-muted-foreground",
 				)}
 			>
 				{number}
@@ -262,8 +262,9 @@ function Thumbnail({
 				ref={frame}
 				className={cn(
 					"group relative min-w-0 flex-1 rounded-md",
-					current ? "ring-2 ring-slide-accent" : "ring-1 ring-border-strong",
-					proposed === "adding" && "outline-2 outline-suggestion outline-offset-2 outline-dashed",
+					current ? "ring-2 ring-slide-accent" : "ring-1 ring-border",
+					proposed === "adding" &&
+						"outline-2 outline-blue-700 dark:outline-blue-400 outline-offset-2 outline-dashed",
 					proposed === "removing" && "opacity-50",
 				)}
 			>
@@ -277,7 +278,7 @@ function Thumbnail({
 				{skipped && (
 					<span
 						aria-hidden
-						className="pointer-events-none absolute bottom-1 left-1 grid size-4 place-items-center rounded-full bg-panel text-soft-foreground ring-1 ring-border-strong"
+						className="pointer-events-none absolute bottom-1 left-1 grid size-4 place-items-center rounded-full bg-popover text-foreground ring-1 ring-border"
 					>
 						<EyeOff size={10} />
 					</span>
@@ -314,7 +315,7 @@ function Thumbnail({
 							<span
 								role="img"
 								aria-label={`${author.name} has a suggestion on this slide`}
-								className="grid size-4 place-items-center rounded-full bg-panel text-suggestion ring-1 ring-suggestion/40"
+								className="grid size-4 place-items-center rounded-full bg-popover text-blue-700 dark:text-blue-400 ring-1 ring-blue-700/40 dark:ring-blue-400/40"
 							>
 								{author.avatar ? (
 									<BotAvatar {...author.avatar} size={12} />
@@ -409,7 +410,7 @@ function SlideMenu({
 		<DropdownMenu>
 			<DropdownMenuTrigger
 				aria-label={`More for slide ${number}`}
-				className="focus-ring absolute top-1 left-1 grid size-5 place-items-center rounded-sm bg-panel text-soft-foreground opacity-0 ring-1 ring-border-strong transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100 data-popup-open:opacity-100 max-md:opacity-100"
+				className="focus-ring absolute top-1 left-1 grid size-5 place-items-center rounded-sm bg-popover text-foreground opacity-0 ring-1 ring-border transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100 data-popup-open:opacity-100 max-md:opacity-100"
 			>
 				<EllipsisVertical aria-hidden size={12} />
 			</DropdownMenuTrigger>

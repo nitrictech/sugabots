@@ -44,7 +44,7 @@ import {
  */
 export function LiveDocument(props: LiveEditing) {
 	return (
-		<div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-list">
+		<div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card">
 			<LiveEditor key={props.joined.file.id} {...props} />
 		</div>
 	);

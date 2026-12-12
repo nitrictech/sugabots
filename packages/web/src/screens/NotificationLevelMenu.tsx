@@ -143,7 +143,7 @@ export function MutedMark({
 			aria-label={mutedUntil ? `Muted until ${formatUntil(mutedUntil)}` : "Muted"}
 			size={13}
 			strokeWidth={1.75}
-			className="shrink-0 text-subtle-foreground"
+			className="shrink-0 text-muted-foreground"
 		/>
 	);
 }

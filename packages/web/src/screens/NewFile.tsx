@@ -4,9 +4,9 @@ import { FileText, Plus, Presentation, Upload } from "lucide-react";
 import { useRef } from "react";
 
 const starters = [
-	{ kind: "markdown", label: "Document", Icon: FileText, color: "bg-chip text-link" },
-	{ kind: "slides", label: "Slide deck", Icon: Presentation, color: "bg-chip text-success-text" },
-	{ kind: "import", label: "Import", Icon: Upload, color: "bg-chip text-muted-foreground" },
+	{ kind: "markdown", label: "Document", Icon: FileText, color: "bg-secondary text-primary" },
+	{ kind: "slides", label: "Slide deck", Icon: Presentation, color: "bg-secondary text-success" },
+	{ kind: "import", label: "Import", Icon: Upload, color: "bg-secondary text-muted-foreground" },
 ] as const;
 
 export function NewFile({
@@ -34,7 +34,7 @@ export function NewFile({
 							else create(starter.kind);
 						}}
 						className={cn(
-							"focus-ring flex min-w-0 items-center gap-2 rounded-lg border bg-card p-3 text-left text-foreground text-sm hover:bg-hover",
+							"focus-ring flex min-w-0 items-center gap-2 rounded-lg border bg-card p-3 text-left text-foreground text-sm hover:bg-accent",
 							creating === starter.kind ? "border-primary" : "border-border",
 						)}
 					>
@@ -51,7 +51,7 @@ export function NewFile({
 							<Plus
 								size={14}
 								aria-hidden="true"
-								className="hidden text-subtle-foreground sm:block"
+								className="hidden text-muted-foreground sm:block"
 							/>
 						)}
 					</button>

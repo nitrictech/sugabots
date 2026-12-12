@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "shadcn/tailwind.css";
 @import "tailwindcss-safe-area";
 @import "@fontsource-variable/rubik";
 @import "@fontsource-variable/jetbrains-mono";
@@ -10,6 +11,7 @@
  * rules' place in that order rather than grouped by layer. Moving one can change which rule wins.
  */
 @import "./ui/tokens/theme.css";
+@import "./ui/tokens/overrides.css";
 @import "./ui/primitives/phone-fields.css";
 @import "./shell/view-transitions.css";
 @import "./ui/primitives/primitives.css";
@@ -24,3 +26,39 @@
 /* Streamdown builds its markdown elements from Tailwind utilities; scan them in. */
 @source "../node_modules/streamdown/dist/*.js";
 @source "../../provider-logos/src";
+
+@layer base {
+	:root {
+		color-scheme: light;
+	}
+
+	.dark {
+		color-scheme: dark;
+	}
+
+	html,
+	body,
+	#root {
+		height: 100%;
+	}
+
+	/*
+	 * The app is exactly as tall as the screen and scrolls inside its panes, so
+	 * the page itself never scrolls. Without this, iOS Safari hands a drag that
+	 * reaches a pane's end to the page, which rubber-bands the whole app,
+	 * composer and tabs too, over the browser's own background. Only vertical,
+	 * so a sideways swipe still goes Back.
+	 */
+	html,
+	body {
+		overscroll-behavior-y: none;
+	}
+
+	html {
+		background: var(--background);
+	}
+
+	body {
+		-webkit-font-smoothing: antialiased;
+	}
+}

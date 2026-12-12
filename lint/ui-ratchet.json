@@ -431,7 +431,6 @@
 		"import Tip from @/ui/patterns/tip.tsx": 1
 	},
 	"packages/web/src/screens/live-editor.tsx": {
-		"DropdownMenuTrigger": 13,
 		"import MemberAvatar from @/screens/member-avatar.tsx": 1,
 		"import Tip from @/ui/patterns/tip.tsx": 1,
 		"import useToastActions from @/ui/primitives/toast.tsx": 1

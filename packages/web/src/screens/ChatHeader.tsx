@@ -323,7 +323,7 @@ function HeaderBadge({
 			type="button"
 			aria-label={`Details for ${title}`}
 			onClick={onClick}
-			className={cn(className, "focus-ring active:bg-hover-strong")}
+			className={cn(className, "focus-ring active:bg-foreground/10")}
 		>
 			{content}
 		</button>
@@ -337,7 +337,7 @@ function HeaderBadge({
 /** An automation's feed's mark in a phone's header: its ↻ on a rounded square. */
 export function AutomationFace() {
 	return (
-		<span className="grid size-8 shrink-0 place-items-center rounded-xl bg-chip text-soft-foreground">
+		<span className="grid size-8 shrink-0 place-items-center rounded-xl bg-secondary text-foreground">
 			<RefreshCcw size={16} strokeWidth={2} />
 		</span>
 	);
@@ -365,7 +365,7 @@ function MembersInChat({ members }: { members: readonly MemberParticipant[] }) {
 					<button
 						type="button"
 						aria-label={`${members.length} members taking part in this chat`}
-						className="focus-ring flex h-8 items-center gap-1.5 rounded-md px-1.5 text-muted-foreground text-xs transition-colors hover:bg-row-hover hover:text-foreground data-popup-open:bg-row-selected max-md:hidden"
+						className="focus-ring flex h-8 items-center gap-1.5 rounded-md px-1.5 text-muted-foreground text-xs transition-colors hover:bg-accent hover:text-foreground data-popup-open:bg-accent max-md:hidden"
 					>
 						<ParticipantFaces participants={members} shown={3} size={20} />
 					</button>
@@ -377,7 +377,7 @@ function MembersInChat({ members }: { members: readonly MemberParticipant[] }) {
 						<MemberAvatar member={member} size={20} />
 						<span className="min-w-0 flex-1 truncate">
 							{member.name}
-							{member.id === signedIn?.id && <span className="text-subtle-foreground"> (you)</span>}
+							{member.id === signedIn?.id && <span className="text-muted-foreground"> (you)</span>}
 						</span>
 					</DropdownMenuItem>
 				))}

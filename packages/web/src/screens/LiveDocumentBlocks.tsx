@@ -89,7 +89,7 @@ export function turnInto(editor: Editor, kind: BlockKind | "divider", typed?: Ra
 /** A block's icon in a bordered square, as the menus of blocks draw it. */
 export function BlockIcon({ Icon }: { Icon: LucideIcon }) {
 	return (
-		<span className="grid size-6 shrink-0 place-items-center rounded-xs border border-border-strong text-soft-foreground">
+		<span className="grid size-6 shrink-0 place-items-center rounded-xs border border-border text-foreground">
 			<Icon aria-hidden className="size-3.5" />
 		</span>
 	);
@@ -98,7 +98,7 @@ export function BlockIcon({ Icon }: { Icon: LucideIcon }) {
 /** What typing at the start of a line makes the block, in the type it is typed in. */
 export function TypedHint({ typed }: { typed: string | undefined }) {
 	if (!typed) return null;
-	return <span className="font-mono text-subtle-foreground text-xs">{typed}</span>;
+	return <span className="font-mono text-muted-foreground text-xs">{typed}</span>;
 }
 
 /**
@@ -267,7 +267,7 @@ export function SlashMenu({
 			style={at}
 			// Keeps the caret in the text, which a press anywhere else would take.
 			onMouseDown={(event) => event.preventDefault()}
-			className="absolute z-10 flex max-h-80 w-72 flex-col gap-px overflow-y-auto rounded-lg border border-border-strong bg-panel p-1 shadow-popover"
+			className="absolute z-10 flex max-h-80 w-72 flex-col gap-px overflow-y-auto rounded-lg border border-border bg-popover p-1 shadow-md"
 		>
 			{choices.map(({ key, label, Icon, typed: hint, choose }, index) => (
 				<button
@@ -280,8 +280,8 @@ export function SlashMenu({
 					onClick={() => pick({ choose }, typed)}
 					className={cn(
 						"flex h-8 shrink-0 items-center gap-2.5 rounded-sm px-2 text-left text-foreground text-xs",
-						index === lit && "bg-chip",
-						key === "write" && "font-medium text-suggestion",
+						index === lit && "bg-secondary",
+						key === "write" && "font-medium text-blue-700 dark:text-blue-400",
 					)}
 				>
 					{key === "write" ? (
@@ -348,7 +348,7 @@ export function BlockHandle({
 				<Plus aria-hidden />
 			</IconButton>
 			<Tip side="top" label="Drag to move">
-				<span className="grid h-7 w-5 cursor-grab place-items-center rounded-md text-subtle-foreground transition-colors hover:bg-hover hover:text-foreground">
+				<span className="grid h-7 w-5 cursor-grab place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
 					<GripVertical aria-hidden className="size-4" />
 				</span>
 			</Tip>
