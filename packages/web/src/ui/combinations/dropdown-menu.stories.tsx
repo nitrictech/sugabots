@@ -10,7 +10,7 @@ import {
 } from "@/ui/dropdown-menu.tsx";
 
 const meta = preview.meta({
-	title: "Combinations/Dropdown Menu",
+	title: "Primitives/Dropdown Menu/Combinations",
 	tags: ["ai-generated"],
 });
 

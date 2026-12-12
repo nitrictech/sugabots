@@ -2,7 +2,7 @@ import preview from "#storybook/preview";
 import { LabelledRule } from "./labelled-rule.tsx";
 
 const meta = preview.meta({
-	title: "Controls/LabelledRule",
+	title: "Primitives/To replace/Labelled Rule",
 	component: LabelledRule,
 	args: { children: "Yesterday" },
 });

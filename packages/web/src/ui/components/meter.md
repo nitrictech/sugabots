@@ -7,8 +7,8 @@
 | Don't use for | For task completion, use [Progress](./progress.md). For an editable value, use [Slider](./slider.md). |
 | Built on | Base UI Meter. |
 | File | [meter.tsx](../meter.tsx) |
-| Story | [Default](http://localhost:6006/?path=/story/custom-meter--default) |
+| Story | [Default](http://localhost:6006/?path=/story/primitives-meter-examples--default) |
 
-- **`value` / `min` / `max`** — Set the level and its bounds. Name the meter with `aria-label`. [Story](http://localhost:6006/?path=/story/custom-meter--value-min-max)
-- **`indicatorClassName`** — Change the fill color to warn when space is running out. [Story](http://localhost:6006/?path=/story/custom-meter--indicator-class-name)
-- **`children`** — Mark thresholds on the track so members can compare them with the current level. [Story](http://localhost:6006/?path=/story/custom-meter--children)
+- **`value` / `min` / `max`** — Set the level and its bounds. Name the meter with `aria-label`. [Story](http://localhost:6006/?path=/story/primitives-meter-examples--value-min-max)
+- **`indicatorClassName`** — Change the fill color to warn when space is running out. [Story](http://localhost:6006/?path=/story/primitives-meter-examples--indicator-class-name)
+- **`children`** — Mark thresholds on the track so members can compare them with the current level. [Story](http://localhost:6006/?path=/story/primitives-meter-examples--children)

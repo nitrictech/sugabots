@@ -3,7 +3,7 @@ import preview from "#storybook/preview";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs.tsx";
 
 const meta = preview.meta({
-	title: "Changed/Tabs",
+	title: "Primitives/Tabs/Changes",
 	tags: ["ai-generated"],
 });
 

@@ -8,7 +8,7 @@ import { EmojiPickerPopover } from "./emoji-picker-popover.tsx";
 const recentEmojiKey = "sugabots-recent-emoji";
 
 const meta = preview.meta({
-	title: "Custom/Emoji Picker Popover",
+	title: "Product/Emoji Picker Popover",
 	component: EmojiPickerPopover,
 	args: {
 		label: "Add reaction",

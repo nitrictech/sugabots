@@ -3,7 +3,7 @@ import preview from "#storybook/preview";
 import { LiveDot } from "./live-dot.tsx";
 
 const meta = preview.meta({
-	title: "Custom/Live Dot",
+	title: "Product/Live Dot",
 	component: LiveDot,
 });
 

@@ -17,62 +17,13 @@ import { INITIAL_VIEWPORTS } from "storybook/viewport";
 import { applyTheme } from "@/lib/theme.ts";
 import { ToastProvider } from "@/ui/toast.tsx";
 import { TooltipProvider } from "@/ui/tooltip.tsx";
+import { waitForStillness } from "./stillness.ts";
 import "./storybook.css";
 
 // A busy machine can take longer than the default second to show what a play function looks
 // for. Waiting longer only slows a story that would otherwise fail. This stays well under the
 // stories' limit per test, in vitest.config.ts, so a real miss fails saying what it could not find.
 configure({ asyncUtilTimeout: 10_000 });
-
-/** How long the page must go unchanged before the accessibility check reads it. */
-const STILL_FOR_MS = 200;
-/** How long a story may keep changing after its play function ends before it fails. */
-const STILLNESS_LIMIT_MS = 5_000;
-
-/**
- * Waits until nothing in the page has changed or scrolled for
- * {@link STILL_FOR_MS}. A play function ends once it has seen what it tests,
- * which can be before the page finishes changing, such as a chat still
- * scrolling to its latest or a menu still closing; on a busy machine that
- * window is wide enough for the check to land in. Rejects if the page never
- * settles, since the check would then read it mid-change.
- */
-function waitForStillness(): Promise<void> {
-	return new Promise((resolve, reject) => {
-		let stillTimer: ReturnType<typeof setTimeout> | undefined;
-		const observer = new MutationObserver(restart);
-		const limitTimer = setTimeout(
-			() =>
-				stop(() =>
-					reject(
-						new Error(
-							`The story was still changing ${STILLNESS_LIMIT_MS}ms after its play function ended, so the accessibility check would read it mid-change.`,
-						),
-					),
-				),
-			STILLNESS_LIMIT_MS,
-		);
-		function restart() {
-			clearTimeout(stillTimer);
-			stillTimer = setTimeout(() => stop(resolve), STILL_FOR_MS);
-		}
-		function stop(settle: () => void) {
-			observer.disconnect();
-			document.removeEventListener("scroll", restart, { capture: true });
-			clearTimeout(stillTimer);
-			clearTimeout(limitTimer);
-			settle();
-		}
-		observer.observe(document.body, {
-			subtree: true,
-			childList: true,
-			attributes: true,
-			characterData: true,
-		});
-		document.addEventListener("scroll", restart, { capture: true, passive: true });
-		restart();
-	});
-}
 
 export default definePreview({
 	addons: [
@@ -150,12 +101,29 @@ export default definePreview({
 				],
 			},
 		},
-		options: { storySort: { order: ["Controls", "Patterns", "Product", "Views"] } },
+		options: {
+			storySort: {
+				// Within a section, what is waiting to be replaced comes after what is meant to be used.
+				order: [
+					"Tokens",
+					"Primitives",
+					["*", "To replace"],
+					"Patterns",
+					["*", "To replace"],
+					"Product",
+					"Views",
+				],
+			},
+		},
 	},
 	// Storybook runs `afterEach` hooks last registered first, so the preview's own runs before the
 	// accessibility addon's check. It runs when viewing a story too, so the panel shows what tests
 	// check, but not on a docs page, where the addon checks nothing and every story shares the page.
-	afterEach: ({ viewMode }) => (viewMode === "story" ? waitForStillness() : undefined),
+	// Screenshots, when the story tests take them, come after both, from `screenshots.ts`.
+	afterEach: ({ viewMode }) =>
+		viewMode === "story"
+			? waitForStillness({ after: "its play function ended", reader: "the accessibility check" })
+			: undefined,
 	decorators: [
 		// A router for every story, so views that read the address or render links render as in the app.
 		function Router(Story) {

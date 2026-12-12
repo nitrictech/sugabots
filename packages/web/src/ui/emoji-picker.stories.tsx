@@ -7,7 +7,7 @@ import { EmojiPicker } from "./emoji-picker.tsx";
 const recentEmojiKey = "sugabots-recent-emoji";
 
 const meta = preview.meta({
-	title: "Custom/Emoji Picker",
+	title: "Product/Emoji Picker",
 	component: EmojiPicker,
 	args: { onSelect: () => {} },
 	beforeEach() {

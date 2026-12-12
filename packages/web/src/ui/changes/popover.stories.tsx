@@ -12,7 +12,7 @@ import {
 } from "@/ui/popover.tsx";
 
 const meta = preview.meta({
-	title: "Changed/Popover",
+	title: "Primitives/Popover/Changes",
 	tags: ["ai-generated"],
 });
 
