@@ -30,7 +30,7 @@
 	},
 	"packages/web/src/screens/AutomationPanel.tsx": {
 		"<button> classes": 8,
-		"<div> classes": 14,
+		"<div> classes": 8,
 		"<h3> classes": 3,
 		"<h4> classes": 3,
 		"<p> classes": 8,
@@ -160,11 +160,10 @@
 	},
 	"packages/web/src/screens/ConnectorPage.tsx": {
 		"<a> classes": 8,
-		"<div> classes": 14,
+		"<div> classes": 10,
 		"<form> classes": 5,
 		"<h3> classes": 3,
 		"<p> classes": 4,
-		"<section> classes": 1,
 		"<span> classes": 11
 	},
 	"packages/web/src/screens/ConnectorsSettings.tsx": {
@@ -479,10 +478,9 @@
 	},
 	"packages/web/src/screens/UsageSettings.tsx": {
 		"<button> classes": 2,
-		"<div> classes": 5,
+		"<div> classes": 3,
 		"<li> classes": 5,
 		"<p> classes": 11,
-		"<section> classes": 2,
 		"<span> classes": 25,
 		"<ul> classes": 3
 	},

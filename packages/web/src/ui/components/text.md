@@ -8,7 +8,8 @@ The element contains the text or inline children. A span inherits its surroundin
 
 ## Options
 
-- `as` chooses `span` (default) or `p`.
+- `as` chooses `span` (default), `p`, `div` for mixed content, or `legend` inside a fieldset.
+- `leading` chooses `normal`, `relaxed`, or `auto` to follow the type size. Paragraphs default to `normal`.
 - `size` chooses `xs`, `sm`, `base`, `lg`, `xl`, `2xl` or `3xl` from [Typography](http://localhost:6006/?path=/story/tokens-reference--typography).
 - `weight` chooses `normal`, `medium` or `semibold`.
 - `tone` chooses `foreground`, `muted` or `destructive`. Include the reason for an error in words.

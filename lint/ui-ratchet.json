@@ -2,9 +2,6 @@
 	"packages/web/src/api.test-support.tsx": {
 		"import ToastProvider from @/ui/primitives/toast.tsx": 1
 	},
-	"packages/web/src/lib/back-navigation.ts": {
-		"import useRender from @base-ui/react/use-render": 1
-	},
 	"packages/web/src/lib/resource-owner.tsx": {
 		"import useRender from @base-ui/react/use-render": 1
 	},
@@ -46,7 +43,6 @@
 		"import TypingDots from @/ui/primitives/typing-dots.tsx": 1
 	},
 	"packages/web/src/screens/AutomationTriggerKinds.tsx": {
-		"SettingsRowIcon": 1,
 		"import SearchField from @/ui/patterns/search-field.tsx": 1
 	},
 	"packages/web/src/screens/AutomationWebhook.tsx": {
@@ -126,8 +122,6 @@
 		"Input": 1
 	},
 	"packages/web/src/screens/ComputerSettings.tsx": {
-		"Note": 2,
-		"import Note from @/ui/primitives/note.tsx": 1,
 		"import SegmentedControl from @/ui/primitives/segmented-control.tsx": 1
 	},
 	"packages/web/src/screens/ComputerSheet.tsx": {
@@ -138,7 +132,6 @@
 	},
 	"packages/web/src/screens/ConnectorPage.tsx": {
 		"<a>": 2,
-		"<button>": 1,
 		"Input": 1,
 		"SettingsRow": 1,
 		"import MemberAvatar from @/screens/member-avatar.tsx": 1,
@@ -149,7 +142,6 @@
 	},
 	"packages/web/src/screens/ConnectorsSettings.tsx": {
 		"SettingsRow": 1,
-		"SettingsRowIcon": 2,
 		"import Accordion from @base-ui/react/accordion": 1,
 		"import SearchField from @/ui/patterns/search-field.tsx": 1,
 		"import SegmentedControl from @/ui/primitives/segmented-control.tsx": 1,
@@ -310,9 +302,6 @@
 		"DialogDescription": 1,
 		"DropdownMenuTrigger": 9,
 		"Input": 1,
-		"LetterTile": 4,
-		"SettingsRowIcon": 4,
-		"import LetterTile from @/ui/patterns/letter-tile.tsx": 1,
 		"import SearchField from @/ui/patterns/search-field.tsx": 1,
 		"import SegmentedControl from @/ui/primitives/segmented-control.tsx": 1,
 		"import Tip from @/ui/patterns/tip.tsx": 1,
@@ -449,8 +438,7 @@
 	},
 	"packages/web/src/shell/AccountMenu.tsx": {
 		"SidebarMenuButton": 3,
-		"import MemberAvatar from @/screens/member-avatar.tsx": 1,
-		"import initialOf from @/ui/patterns/letter-tile.tsx": 1
+		"import MemberAvatar from @/screens/member-avatar.tsx": 1
 	},
 	"packages/web/src/shell/Approvals.tsx": {
 		"<button>": 1,
@@ -538,9 +526,6 @@
 		"import AttentionDot from @/shell/attention-dot.tsx": 1,
 		"import ProblemMark from @/shell/attention-dot.tsx": 1
 	},
-	"packages/web/src/shell/SidebarProject.tsx": {
-		"import initialOf from @/ui/patterns/letter-tile.tsx": 1
-	},
 	"packages/web/src/shell/Stage.tsx": {
 		"import BackButton from @/ui/primitives/back-button.tsx": 1
 	},
@@ -552,82 +537,20 @@
 	"packages/web/src/shell/attention-dot.tsx": {
 		"import Tip from @/ui/patterns/tip.tsx": 1
 	},
-	"packages/web/src/ui/patterns/delete-dialog.tsx": {
-		"<button>": 2,
-		"<button> classes": 24,
-		"<div> classes": 5,
-		"DialogContent": 2,
-		"DialogDescription": 2,
-		"DialogTitle": 1
-	},
-	"packages/web/src/ui/patterns/dialog-form.tsx": {
-		"<button>": 2,
-		"<button> classes": 8,
-		"<div> classes": 5,
-		"<footer> classes": 6,
-		"<header> classes": 5,
-		"<span> classes": 1,
-		"DialogClose": 2,
-		"DialogContent": 4,
-		"DialogTitle": 4,
-		"import BACK_BUTTON from @/ui/primitives/back-button.tsx": 1,
-		"import BACK_LABEL_ON_PHONE from @/ui/primitives/back-button.tsx": 1,
-		"import BACK_ON_PHONE from @/ui/primitives/back-button.tsx": 1,
-		"import CloseButton from @/ui/patterns/close-button.tsx": 1,
-		"import SIDE_BY_SIDE from @/lib/media.ts": 1,
-		"import matchesMedia from @/lib/media.ts": 1
-	},
 	"packages/web/src/ui/patterns/empty-state.stories.tsx": {
-		"<div> classes": 3,
-		"Button": 2
-	},
-	"packages/web/src/ui/patterns/empty-state.tsx": {
-		"<div> classes": 15,
-		"<span> classes": 5
-	},
-	"packages/web/src/ui/patterns/search-field.stories.tsx": {
-		"import useSearchFilter from @/lib/search-filter.ts": 1
+		"Button": 1
 	},
 	"packages/web/src/ui/patterns/search-field.test.tsx": {
 		"import SearchField from @/ui/patterns/search-field.tsx": 1
 	},
 	"packages/web/src/ui/patterns/settings-page.stories.tsx": {
-		"<button>": 1,
 		"<span> classes": 5
 	},
 	"packages/web/src/ui/patterns/settings-page.tsx": {
-		"<button>": 3,
-		"<button> classes": 33,
-		"<div> classes": 73,
-		"<fieldset> classes": 2,
-		"<h2> classes": 10,
-		"<input>": 1,
-		"<label> classes": 14,
-		"<p> classes": 10,
-		"<span> classes": 49,
-		"ChevronDown": 3,
-		"ChevronRight": 1,
-		"DropdownMenuTrigger": 11,
-		"Input": 1,
-		"SectionLabel": 2,
-		"import BACK_LABEL_ON_PHONE from @/ui/primitives/back-button.tsx": 1,
-		"import BACK_ON_PHONE from @/ui/primitives/back-button.tsx": 1,
-		"import LetterTile from @/ui/patterns/letter-tile.tsx": 1,
-		"import SIDE_BY_SIDE from @/lib/media.ts": 1,
-		"import SectionLabel from @/ui/primitives/section-label.tsx": 1,
-		"import SegmentedControl from @/ui/primitives/segmented-control.tsx": 1,
-		"import useMediaQuery from @/lib/media.ts": 1,
-		"import usePhoneBack from @/lib/back-navigation.ts": 1,
-		"import useRender from @base-ui/react/use-render": 1
-	},
-	"packages/web/src/ui/patterns/settings-row-icon.tsx": {
-		"<span> classes": 6
+		"import SegmentedControl from @/ui/primitives/segmented-control.tsx": 1
 	},
 	"packages/web/src/ui/primitives/fold-section.tsx": {
 		"import SectionLabel from @/ui/primitives/section-label.tsx": 1
-	},
-	"packages/web/src/ui/primitives/icon-button.tsx": {
-		"import Tip from @/ui/patterns/tip.tsx": 1
 	},
 	"packages/web/src/ui/primitives/toast.test.tsx": {
 		"import ToastProvider from @/ui/primitives/toast.tsx": 1,

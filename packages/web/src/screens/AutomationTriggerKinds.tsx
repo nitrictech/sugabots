@@ -21,7 +21,7 @@ import {
 } from "@/ui/patterns/dialog-form.tsx";
 import { SearchField } from "@/ui/patterns/search-field.tsx";
 import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
-import { SettingsRowIcon } from "@/ui/patterns/settings-row-icon.tsx";
+import { RowIcon } from "@/ui/primitives/list-row.tsx";
 import { AutomationTriggerIcon } from "./AutomationTriggerIcon.tsx";
 
 /*
@@ -43,9 +43,9 @@ export function TriggerKindMark({ choice }: { choice: TriggerKindChoice }) {
 		return <ConnectorMark markId={choice.connector} name={choice.label} size="tile" />;
 	}
 	return (
-		<SettingsRowIcon className="size-9 rounded-lg">
+		<RowIcon size="lg">
 			<AutomationTriggerIcon kind={choice.kind} size={15} strokeWidth={2.2} />
-		</SettingsRowIcon>
+		</RowIcon>
 	);
 }
 

@@ -1,6 +1,6 @@
+import { useState } from "react";
 import { expect, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
-import { useSearchFilter } from "@/lib/search-filter.ts";
 import { SearchField } from "./search-field.tsx";
 
 const botNames = ["Growth Desk", "Issue Triager"];
@@ -14,7 +14,8 @@ const meta = preview.meta({
 /** FilterBots narrows the list as a member types and restores it when Escape clears the search. */
 export const FilterBots = meta.story({
 	render: function FilteredList(args) {
-		const { query, setQuery, matches } = useSearchFilter(botNames, (name) => [name]);
+		const [query, setQuery] = useState("");
+		const matches = botNames.filter((name) => name.toLowerCase().includes(query.toLowerCase()));
 		return (
 			<div className="max-w-72 space-y-3">
 				<SearchField {...args} value={query} onChange={setQuery} />

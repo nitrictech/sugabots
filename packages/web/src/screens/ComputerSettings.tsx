@@ -13,8 +13,8 @@ import {
 	type ProviderTestResult,
 } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
-import { cn } from "cn";
 import { Schema } from "effect";
+import { Info } from "lucide-react";
 import { useState } from "react";
 import { useBots } from "@/lib/bots.ts";
 import {
@@ -32,16 +32,16 @@ import { ownerLink, ownerName, type ResourceOwner } from "@/lib/resource-owner.t
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
 import {
-	SETTINGS_CARD,
 	SettingsGroup,
 	SettingsRadioList,
 	SettingsRow,
 	SettingsValue,
 } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
-import { Note } from "@/ui/primitives/note.tsx";
 import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import { DiskMeter, DiskPercent, diskSummary } from "./ComputerDisk.tsx";
 import { ComputerNetworkSection } from "./ComputerNetworkSettings.tsx";
 import { TextEntryRow } from "./text-entry-row.tsx";
@@ -109,9 +109,21 @@ function ComputerGroups({ providers }: { providers: readonly ComputerProvider[] 
 
 	return (
 		<>
-			<Note className={cn(SETTINGS_CARD, "-mt-6 text-xs")}>
-				Computers are experimental. How they work, and what they keep, may change between releases.
-			</Note>
+			<Surface
+				tone="card"
+				radius="xl"
+				border
+				padding={{ x: 4, y: 3 }}
+				className="-mt-6 flex items-start gap-3 overflow-hidden"
+			>
+				<Text tone="muted" className="mt-0.5 shrink-0">
+					<Info aria-hidden size={16} />
+				</Text>
+				<Text as="p" size="xs" leading="auto">
+					Computers are experimental. How they work, and what they keep, may change between
+					releases.
+				</Text>
+			</Surface>
 			<SettingsGroup
 				note={
 					ready && enabled && enabled.builtIn !== chosen

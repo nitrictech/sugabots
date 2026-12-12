@@ -1,55 +1,54 @@
-import { useRender } from "@base-ui/react/use-render";
 import { cn } from "cn";
-import { ChevronDown, ChevronLeft, ChevronRight, Plus } from "lucide-react";
-import { type ReactNode, useId } from "react";
-import { usePhoneBack } from "@/lib/back-navigation.ts";
-import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
-import { LetterTile } from "@/ui/patterns/letter-tile.tsx";
-import { SettingsRowIcon } from "@/ui/patterns/settings-row-icon.tsx";
+import { ChevronRight, Plus } from "lucide-react";
+import { type ComponentProps, type ReactNode, useId } from "react";
 import { Alert } from "@/ui/primitives/alert.tsx";
-import { BACK_LABEL_ON_PHONE, BACK_ON_PHONE } from "@/ui/primitives/back-button.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuRadioGroup,
 	DropdownMenuRadioItem,
-	DropdownMenuTrigger,
 } from "@/ui/primitives/dropdown-menu.tsx";
-import { Input } from "@/ui/primitives/input.tsx";
-import { SectionLabel } from "@/ui/primitives/section-label.tsx";
+import { initialOf } from "@/ui/primitives/initial.ts";
+import { Row, Stack } from "@/ui/primitives/layout.tsx";
+import {
+	ListRow,
+	RadioRow,
+	RowButton,
+	RowFieldLabel,
+	RowIcon,
+	RowInput,
+	RowMenuTrigger,
+	RowTitle,
+} from "@/ui/primitives/list-row.tsx";
+import { SIDE_BY_SIDE, useMediaQuery } from "@/ui/primitives/media.ts";
+import { type BackTarget, PageBackBar, PageBackLink } from "@/ui/primitives/page-actions.tsx";
 import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
+import { StatusMessage } from "@/ui/primitives/status.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
+import { Heading, Text } from "@/ui/primitives/typography.tsx";
 import { useCommittedDraft } from "@/ui/primitives/use-committed-draft.ts";
 
-/*
- * The pieces a settings page is made of, as the design draws them: a centred
- * column with a title, groups of rows on raised cards like a phone's settings,
- * and a danger action at the foot. The same pieces serve every section, so a
- * page reads as part of one app rather than as a form of its own.
- */
+export {
+	RadioMark as SettingsRadioMark,
+	RowButton as SettingsRowButton,
+	RowFieldLabel as SettingsFieldLabel,
+	RowValue as SettingsValue,
+} from "@/ui/primitives/list-row.tsx";
+export {
+	type BackTarget,
+	PageAddButton as SettingsAddButton,
+	PageBackLink,
+} from "@/ui/primitives/page-actions.tsx";
 
 /**
- * The bar at a panel's top left with its Back, padded as a list's title row
- * is, so Back lines up with the list's + beside it.
+ * Group related settings under a title. Use DialogForm for a short task with one submit action.
+ * Start with the title and optional hero. Use SettingsGroup to name related rows. Choose a
+ * SettingsFieldRow for controlled input or SettingsNameRow to save on blur or Enter.
+ * Use SettingsChoiceRow for short choices, SettingsMenuRow for a menu and SettingsRadioList
+ * for options with descriptions. Keep interactive controls out of rows that are themselves links.
+ * Supply navigation, data and callbacks from the screen. Put SettingsDanger last and confirm
+ * irreversible actions with DeleteDialog.
  */
-const PANEL_BACK_BAR =
-	"sticky top-0 z-10 flex shrink-0 items-center bg-background/90 px-4 pt-5 pb-3 backdrop-blur max-md:bg-transparent max-md:pt-safe-or-3 max-md:pb-2 max-md:backdrop-blur-none";
-
-/**
- * Where a page's add button goes on a phone: across from Back at the top,
- * where a phone's page keeps its actions. It follows the Back bar above it,
- * pulled up level with Back (the bar's 44px Back and 8px under it), and sticks
- * where Back sticks, so the two move together, as when a bar above the page
- * pushes it down. It takes no room of its own.
- */
-const PHONE_ACTION_ROW =
-	"pointer-events-none sticky top-safe-or-3 z-20 flex overlay-back-bar shrink-0 justify-end px-4";
-
-const PANEL_BACK_LINK =
-	"focus-ring inline-flex min-h-8 min-w-0 items-center gap-1 rounded-md font-medium text-sm text-primary";
-
-const PAGE_TITLE = "m-0 font-semibold text-base text-foreground leading-8 tracking-tight";
-
-/** A settings page: its title and what it is for, then its groups. */
 export function SettingsPage({
 	title,
 	description,
@@ -59,7 +58,9 @@ export function SettingsPage({
 	headerAction,
 	children,
 }: {
+	/** The level-two heading for this page. Omit it if the surrounding panel already names the page. */
 	title?: ReactNode;
+	/** One sentence about what the member can do here. */
 	description?: ReactNode;
 	/** A 44px picture beside the title, such as a bot's face or your avatar. */
 	hero?: ReactNode;
@@ -82,96 +83,60 @@ export function SettingsPage({
 		<>
 			{back && (
 				// Marked, so the settings frame leaves out its own Back beside this one.
-				<div
-					data-page-back=""
-					// On a wide screen it fits in the room above every page's title (8 + 30
-					// of the 40), so the title doesn't move between a page and one opened from it.
-					className={cn(PANEL_BACK_BAR, backOnWide ? "lg:pt-2 lg:pb-0" : "lg:hidden")}
-				>
+				<PageBackBar data-page-back="" className={backOnWide ? undefined : "lg:hidden"}>
 					{back}
-				</div>
+				</PageBackBar>
 			)}
 			{headerAction && phone && (
-				<div className={PHONE_ACTION_ROW}>
+				<div className="pointer-events-none sticky top-safe-or-3 z-20 mr-4 flex overlay-back-bar shrink-0 justify-end">
 					<span className="pointer-events-auto">{headerAction}</span>
 				</div>
 			)}
-			<div
-				className={cn(
-					"mx-auto flex w-full max-w-3xl flex-col gap-8 px-4 pb-20 md:px-8",
-					// Close under its Back; on a wide screen, as high as any other page.
-					// On a phone every page has a Back above it, the frame's or its own.
-					!back ? "pt-10 max-md:pt-3" : backOnWide ? "pt-3 lg:pt-0" : "pt-3 lg:pt-10",
-				)}
-			>
-				{hero ? (
-					<div className="flex flex-wrap items-center gap-x-3.5 gap-y-3">
-						{/* One size of slot for every picture, so moving between pages never moves the title. */}
-						<span className="grid size-11 shrink-0 place-items-center">{hero}</span>
-						<div className="flex min-w-field flex-1 flex-col gap-0.5">
-							{title && <h2 className={cn(PAGE_TITLE, "truncate")}>{title}</h2>}
-							{description && <p className="m-0 text-xs text-muted-foreground">{description}</p>}
-						</div>
-						{besideTitle}
-					</div>
-				) : (
-					(title || description) && (
-						// The actions wrap under the title when they leave it too narrow, as on a phone.
-						<div className="flex flex-wrap items-start gap-x-4 gap-y-3">
-							<div className="flex min-w-field-wide flex-1 flex-col gap-1">
-								{title && <h2 className={PAGE_TITLE}>{title}</h2>}
-								{description && (
-									<p className="m-0 text-pretty text-xs text-muted-foreground leading-normal">
-										{description}
-									</p>
+			<div className="mx-auto flow-root w-full max-w-3xl">
+				<Stack
+					gap={8}
+					className={cn(
+						"mx-4 mb-20 md:mx-8",
+						// A wide Back fits in the space above the title so opening a page keeps its title level.
+						!back ? "mt-10 max-md:mt-3" : backOnWide ? "mt-3 lg:mt-0" : "mt-3 lg:mt-10",
+					)}
+				>
+					{(hero || title || description) && (
+						<Row
+							wrap
+							align={hero ? "center" : "start"}
+							className={cn("gap-y-3", hero ? "gap-x-3.5" : "gap-x-4")}
+						>
+							{hero && <span className="grid size-11 shrink-0 place-items-center">{hero}</span>}
+							<Stack
+								gap={hero ? 0.5 : 1}
+								className={cn("flex-1", hero ? "min-w-field" : "min-w-field-wide")}
+							>
+								{title && (
+									<Heading level={2} variant="toolbar" className={hero ? "truncate" : undefined}>
+										{title}
+									</Heading>
 								)}
-							</div>
+								{description && (
+									<Text
+										as="p"
+										size="xs"
+										tone="muted"
+										leading={hero ? "auto" : "normal"}
+										className={hero ? undefined : "text-pretty"}
+									>
+										{description}
+									</Text>
+								)}
+							</Stack>
 							{besideTitle}
-						</div>
-					)
-				)}
-				{children}
+						</Row>
+					)}
+					{children}
+				</Stack>
 			</div>
 		</>
 	);
-}
-
-/** The card a group's rows sit on, and anything else on a settings page drawn as one. */
-export const SETTINGS_CARD = "overflow-hidden rounded-xl border border-border bg-card";
-
-/** The outlined + beside a page's title that adds to it: Invite members, New bot. */
-export function SettingsAddButton({
-	children,
-	onClick,
-	disabled,
-	render,
-}: {
-	children: ReactNode;
-	onClick?: () => void;
-	disabled?: boolean;
-	/** The element it is, when it opens something itself, such as a menu: `render={<DropdownMenuTrigger />}`. */
-	render?: useRender.RenderProp;
-}) {
-	return useRender({
-		render,
-		defaultTagName: "button",
-		props: {
-			type: render ? undefined : "button",
-			onClick,
-			disabled,
-			className: cn(
-				"focus-ring flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border pr-3 pl-2.5 font-medium text-xs text-foreground transition-colors hover:border-ring hover:bg-accent disabled:cursor-default disabled:opacity-50",
-				// On a phone, the round + a phone's page has at its top right.
-				"max-md:glass max-md:size-11 max-md:justify-center max-md:rounded-full max-md:border-0 max-md:p-0 max-md:active:bg-foreground/10",
-			),
-			children: (
-				<>
-					<Plus aria-hidden size={14} strokeWidth={2} className="max-md:size-6" />
-					<span className="max-md:sr-only">{children}</span>
-				</>
-			),
-		},
-	});
 }
 
 /** A named group of rows on one card, with an optional note beneath. */
@@ -201,33 +166,37 @@ export function SettingsGroup({
 		// Named by its label, so a screen reader can move between a page's groups by name.
 		<section aria-labelledby={label ? headingId : undefined} className="flex flex-col">
 			{(label || action) && (
-				<div className={cn("flex items-center gap-2 px-0.5", description ? "pb-1" : "pb-2.5")}>
+				<Row gap={2} className={cn("mx-0.5", description ? "mb-1" : "mb-2.5")}>
 					{label && (
-						<SectionLabel headingLevel={headingLevel} id={headingId} className="min-w-0 flex-1">
+						<Heading level={headingLevel} variant="label" id={headingId} className="min-w-0 flex-1">
 							{label}
-						</SectionLabel>
+						</Heading>
 					)}
 					{action}
-				</div>
+				</Row>
 			)}
 			{description && (
-				<p className="m-0 text-pretty px-0.5 pb-2.5 text-muted-foreground text-xs leading-normal">
+				<Text as="p" tone="muted" size="xs" className="mx-0.5 mb-2.5 text-pretty">
 					{description}
-				</p>
+				</Text>
 			)}
-			<div className={cn(SETTINGS_CARD, className)}>{children}</div>
+			<Surface tone="card" radius="xl" border className={cn("overflow-hidden", className)}>
+				{children}
+			</Surface>
 			{note && (
-				<div className="text-pretty px-0.5 pt-2.5 text-muted-foreground text-xs leading-normal">
+				<Text
+					as="div"
+					size="xs"
+					tone="muted"
+					leading="normal"
+					className="mx-0.5 mt-2.5 text-pretty"
+				>
 					{note}
-				</div>
+				</Text>
 			)}
 		</section>
 	);
 }
-
-/** A row of a settings card, ruled off from the one below it. */
-const SETTINGS_ROW =
-	"flex min-h-14 items-center gap-3.5 border-border border-b px-4 last:border-b-0";
 
 /**
  * One row of a group: an optional icon, a label and a line under it, and what
@@ -251,45 +220,29 @@ export function SettingsRow({
 	/** Shows that the row opens something further in. */
 	chevron?: boolean;
 	/** The element the row is, when it is a link: `render={<Link … />}`. */
-	render?: useRender.RenderProp;
+	render?: ComponentProps<typeof ListRow>["render"];
 	onClick?: () => void;
 	className?: string;
 }) {
-	const interactive = render !== undefined || onClick !== undefined;
-	const row = useRender({
-		render,
-		defaultTagName: onClick ? "button" : "div",
-		props: {
-			type: onClick && !render ? "button" : undefined,
-			onClick,
-			className: cn(
-				`${SETTINGS_ROW} w-full min-w-0 py-3 text-left`,
-				// Shaded under a finger as under a pointer, so a tap shows it landed.
-				interactive &&
-					"focus-ring cursor-pointer transition-colors hover:bg-muted/50 active:bg-accent",
-				className,
-			),
-			children: (
-				<>
-					{icon}
-					<span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-snug">
-						<span className="truncate text-sm text-foreground max-lg:text-base">{label}</span>
-						{sub && <span className="text-pretty text-muted-foreground text-xs">{sub}</span>}
-					</span>
-					{trailing}
-					{chevron && (
-						<ChevronRight
-							aria-hidden
-							size={14}
-							strokeWidth={2}
-							className="shrink-0 text-muted-foreground"
-						/>
-					)}
-				</>
-			),
-		},
-	});
-	return row;
+	return (
+		<ListRow render={render} onClick={onClick} className={className}>
+			{icon}
+			<span className="flex min-w-0 flex-1 flex-col gap-0.5">
+				<RowTitle className="truncate">{label}</RowTitle>
+				{sub && (
+					<Text className="text-pretty" tone="muted" size="xs">
+						{sub}
+					</Text>
+				)}
+			</span>
+			{trailing}
+			{chevron && (
+				<Text tone="muted" className="shrink-0">
+					<ChevronRight aria-hidden size={14} strokeWidth={2} />
+				</Text>
+			)}
+		</ListRow>
+	);
 }
 
 /** A field in a form's group: its label on the left, the input filling the rest of the row. */
@@ -314,7 +267,7 @@ export function SettingsFieldRow({
 	const id = useId();
 	return (
 		<SettingsControlRow label={label} htmlFor={id}>
-			<Input
+			<RowInput
 				id={id}
 				type={secret ? "password" : "text"}
 				autoComplete={secret ? "new-password" : "off"}
@@ -322,7 +275,7 @@ export function SettingsFieldRow({
 				onChange={(event) => onChange(event.target.value)}
 				placeholder={placeholder}
 				maxLength={maxLength}
-				className={cn("flex-1", mono && "font-mono")}
+				mono={mono}
 			/>
 		</SettingsControlRow>
 	);
@@ -360,13 +313,7 @@ export function SettingsNameRow({
 	return (
 		<>
 			<SettingsControlRow label={label} htmlFor={id}>
-				<Input
-					id={id}
-					{...fieldProps}
-					maxLength={maxLength}
-					autoComplete="off"
-					className="flex-1"
-				/>
+				<RowInput id={id} {...fieldProps} maxLength={maxLength} autoComplete="off" />
 			</SettingsControlRow>
 			{error && <SettingsRowAlert>{error}</SettingsRowAlert>}
 		</>
@@ -374,7 +321,7 @@ export function SettingsNameRow({
 }
 
 /**
- * A field row whose control is not a text input, such as a colour picker,
+ * A field row whose control is not a text input, such as a color picker,
  * laid out as a `SettingsFieldRow` so the two line up in one form.
  */
 export function SettingsControlRow({
@@ -395,16 +342,13 @@ export function SettingsControlRow({
 	children: ReactNode;
 }) {
 	return (
-		<div
-			className={cn(
-				SETTINGS_ROW,
-				"py-2.5",
-				stackOnPhone && "max-sm:flex-col max-sm:items-stretch max-sm:gap-2",
-			)}
+		<ListRow
+			variant="field"
+			className={stackOnPhone ? "max-sm:flex-col max-sm:items-stretch max-sm:gap-2" : undefined}
 		>
-			<SettingsFieldLabel htmlFor={htmlFor}>{label}</SettingsFieldLabel>
+			<RowFieldLabel htmlFor={htmlFor}>{label}</RowFieldLabel>
 			{children}
-		</div>
+		</ListRow>
 	);
 }
 
@@ -425,8 +369,7 @@ export function SettingsChoiceRow<Value extends string>({
 	onChange: (value: Value) => void;
 }) {
 	return (
-		<div className={cn(SETTINGS_ROW, "py-2.5 max-sm:flex-col max-sm:items-stretch max-sm:gap-2")}>
-			<SettingsFieldLabel>{label}</SettingsFieldLabel>
+		<SettingsControlRow label={label} stackOnPhone>
 			<SegmentedControl
 				aria-label={label}
 				value={value ?? null}
@@ -434,7 +377,7 @@ export function SettingsChoiceRow<Value extends string>({
 				className="sm:ml-auto max-sm:w-full"
 				options={options}
 			/>
-		</div>
+		</SettingsControlRow>
 	);
 }
 
@@ -461,26 +404,13 @@ export function SettingsMenuRow<Value extends string>({
 	const current = options.find((option) => option.value === value);
 	return (
 		<DropdownMenu>
-			<DropdownMenuTrigger
-				disabled={disabled}
-				aria-label={`${label}: ${current?.label ?? value}`}
-				className={cn(
-					SETTINGS_ROW,
-					"group focus-ring w-full cursor-pointer py-2.5 text-left text-sm text-foreground transition-colors hover:bg-muted/50",
-				)}
-			>
-				<SettingsFieldLabel>{label}</SettingsFieldLabel>
+			<RowMenuTrigger disabled={disabled} label={`${label}: ${current?.label ?? value}`}>
+				<RowFieldLabel>{label}</RowFieldLabel>
 				<span className="flex min-w-0 flex-1 items-center gap-2.5">
 					{mark?.(value)}
 					<span className="min-w-0 flex-1 truncate">{current?.label ?? value}</span>
 				</span>
-				<ChevronDown
-					aria-hidden
-					size={15}
-					strokeWidth={2.4}
-					className="shrink-0 text-muted-foreground transition-transform group-data-popup-open:rotate-180"
-				/>
-			</DropdownMenuTrigger>
+			</RowMenuTrigger>
 			<DropdownMenuContent align="end" className="min-w-56">
 				<DropdownMenuRadioGroup
 					value={value}
@@ -501,86 +431,14 @@ export function SettingsMenuRow<Value extends string>({
 	);
 }
 
-/**
- * A field row's label on its own, for a row that is itself the control, such
- * as a button that opens a list. Given `htmlFor` it labels that control;
- * without it, it is only text, for a control that names itself.
- */
-export function SettingsFieldLabel({
-	htmlFor,
-	children,
-}: {
-	htmlFor?: string;
-	children: ReactNode;
-}) {
-	const className = "min-w-24 shrink-0 whitespace-nowrap text-sm text-foreground max-lg:text-base";
-	return htmlFor ? (
-		<label htmlFor={htmlFor} className={className}>
-			{children}
-		</label>
-	) : (
-		<span className={className}>{children}</span>
-	);
-}
-
-/** The value at a row's end, in the muted colour. */
-export function SettingsValue({ children }: { children: ReactNode }) {
-	return (
-		<span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground max-lg:text-sm">
-			{children}
-		</span>
-	);
-}
-
-/** An outlined button at a row's end, for the one thing the row offers: Connect, Replace. */
-export function SettingsRowButton({
-	children,
-	onClick,
-	disabled,
-}: {
-	children: ReactNode;
-	onClick: () => void;
-	disabled?: boolean;
-}) {
-	return (
-		<button
-			type="button"
-			onClick={onClick}
-			disabled={disabled}
-			className="focus-ring h-8 shrink-0 whitespace-nowrap rounded-lg border border-border px-3 text-xs text-foreground transition-colors hover:bg-accent active:bg-accent disabled:cursor-default disabled:opacity-50"
-		>
-			{children}
-		</button>
-	);
-}
-
 /** A failure said as a row of a settings group, among or after its rows. */
 export function SettingsRowAlert({ children }: { children: ReactNode }) {
 	return (
-		<div className="border-border border-b px-4 py-3 last:border-b-0">
+		<ListRow variant="message">
 			<Alert variant="destructive">{children}</Alert>
-		</div>
+		</ListRow>
 	);
 }
-
-/** The round mark at the end of a pick-one row, filled for the one picked. */
-export function SettingsRadioMark({ checked }: { checked: boolean }) {
-	return (
-		<span
-			aria-hidden
-			className={cn(
-				"grid size-4 shrink-0 place-items-center rounded-full border",
-				checked ? "border-foreground" : "border-border",
-			)}
-		>
-			{checked && <span className="size-2 rounded-full bg-foreground" />}
-		</span>
-	);
-}
-
-/** A pick-one row's look, for a `<label>` around a hidden radio: the row lifts under the pointer and rings when focused. */
-const SETTINGS_RADIO_ROW =
-	"flex min-h-14 cursor-pointer items-center gap-3.5 border-b px-4 py-3 transition-colors last:border-b-0 hover:bg-muted/50 active:bg-accent has-focus-visible:ring-3 has-focus-visible:ring-ring/50 has-disabled:cursor-default";
 
 /** One choice in a `SettingsRadioList`. */
 interface SettingsRadioOption<Id extends string> {
@@ -610,117 +468,69 @@ export function SettingsRadioList<Id extends string>({
 }) {
 	const name = useId();
 	return (
-		<fieldset className="m-0 flex min-w-0 flex-col border-0 p-0" disabled={disabled}>
-			<SectionLabel render={<legend />} className="px-0.5 pb-2.5">
+		<fieldset className="flex min-w-0 flex-col" disabled={disabled}>
+			<Text as="legend" size="xs" weight="medium" tone="muted" className="mx-0.5 mb-2.5">
 				{legend}
-			</SectionLabel>
-			<div className={SETTINGS_CARD}>
+			</Text>
+			<Surface tone="card" radius="xl" border className="overflow-hidden">
 				{options.map((option) => (
-					<label key={option.id} className={SETTINGS_RADIO_ROW}>
-						<input
-							type="radio"
-							name={name}
-							value={option.id}
-							checked={option.id === chosen}
-							onChange={() => onChoose(option.id)}
-							className="sr-only"
-						/>
-						<LetterTile name={option.name} />
-						<span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-snug">
-							<span className="truncate font-medium text-sm text-foreground">
+					<RadioRow
+						key={option.id}
+						name={name}
+						value={option.id}
+						checked={option.id === chosen}
+						onChange={() => onChoose(option.id)}
+					>
+						<RowIcon>{initialOf(option.name)}</RowIcon>
+						<span className="flex min-w-0 flex-1 flex-col gap-0.5">
+							<Text className="truncate" weight="medium" size="sm" tone="foreground">
 								{option.name}
 								{option.badge && (
-									<span className="ml-2 font-normal text-muted-foreground text-xs">
+									<Text className="ml-2" weight="normal" tone="muted" size="xs">
 										{option.badge}
-									</span>
+									</Text>
 								)}
-							</span>
-							<span className="text-pretty text-muted-foreground text-xs">
+							</Text>
+							<Text className="text-pretty" tone="muted" size="xs">
 								{option.description}
-							</span>
+							</Text>
 						</span>
-						<SettingsRadioMark checked={option.id === chosen} />
-					</label>
+					</RadioRow>
 				))}
-			</div>
+			</Surface>
 		</fieldset>
 	);
 }
 
-/** How a Test went, as a dot and a line cut short to fit, given whole when pointed at. */
+/** Keep the latest result on one line beside the Test button. */
 export function SettingsTestOutcome({ good, children }: { good: boolean; children: string }) {
 	return (
-		<span
-			role={good ? "status" : "alert"}
-			title={children}
-			className={cn(
-				"flex min-w-0 items-center gap-1.5 text-xs",
-				good ? "text-muted-foreground" : "text-destructive",
-			)}
-		>
-			<span
-				aria-hidden
-				className={cn("size-1.5 shrink-0 rounded-full", good ? "bg-success" : "bg-destructive")}
-			/>
-			<span className="truncate">{children}</span>
-		</span>
+		<StatusMessage variant={good ? "success" : "error"}>
+			<span className="truncate" title={children}>
+				{children}
+			</span>
+		</StatusMessage>
 	);
 }
-
-/**
- * A row's state as a small pill with a dot: green for something working
- * (Connected), grey for something set up but switched off (Disabled), red for
- * something whose last check failed (Didn't answer).
- */
-export function SettingsStatusBadge({
-	tone = "working",
-	children,
-}: {
-	tone?: "working" | "off" | "failed";
-	children: ReactNode;
-}) {
-	return (
-		<span
-			className={cn(
-				"flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2 font-medium text-xs",
-				STATUS_BADGE_TONES[tone].pill,
-			)}
-		>
-			<span aria-hidden className={cn("size-1.5 rounded-full", STATUS_BADGE_TONES[tone].dot)} />
-			{children}
-		</span>
-	);
-}
-
-const STATUS_BADGE_TONES = {
-	working: { pill: "bg-success/12 text-success", dot: "bg-success" },
-	off: { pill: "bg-secondary text-muted-foreground", dot: "bg-muted-foreground" },
-	failed: { pill: "bg-destructive/12 text-destructive", dot: "bg-destructive" },
-} as const;
 
 /** A row that adds to its group, such as New bot: a square with a plus, and what it adds, quieter than the rows above it. */
 export function SettingsAddRow({ label, onClick }: { label: string; onClick: () => void }) {
 	return (
-		<button
-			type="button"
-			onClick={onClick}
-			className={cn(
-				SETTINGS_ROW,
-				"focus-ring w-full border-t py-3 text-left transition-colors first:border-t-0 hover:bg-muted/50 active:bg-accent",
-			)}
-		>
+		<ListRow variant="footer" onClick={onClick}>
 			<SettingsAddMark />
-			<span className="text-sm text-muted-foreground">{label}</span>
-		</button>
+			<Text size="sm" tone="muted">
+				{label}
+			</Text>
+		</ListRow>
 	);
 }
 
 /** The square with a plus that marks a row adding to its group. */
 export function SettingsAddMark() {
 	return (
-		<SettingsRowIcon>
+		<RowIcon>
 			<Plus size={14} strokeWidth={2} />
-		</SettingsRowIcon>
+		</RowIcon>
 	);
 }
 
@@ -743,87 +553,36 @@ export function SettingsDanger({
 	disabledReason?: string;
 }) {
 	return (
-		<div
-			className={cn(
-				SETTINGS_CARD,
-				"flex min-h-14 flex-wrap items-center gap-x-4 gap-y-3 px-4 py-3",
-			)}
+		<Surface
+			tone="card"
+			radius="xl"
+			border
+			padding={{ x: 4, y: 3 }}
+			className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-3 overflow-hidden"
 		>
-			<div className="flex min-w-field flex-1 flex-col gap-0.5 leading-snug">
-				<span className="text-sm text-foreground max-lg:text-base">{label}</span>
-				<span className="text-pretty text-muted-foreground text-xs">
+			<Stack gap={0.5} className="min-w-field flex-1">
+				<RowTitle>{label}</RowTitle>
+				<Text className="text-pretty" tone="muted" size="xs">
 					{disabledReason ?? description}
-				</span>
-			</div>
-			<button
-				type="button"
+				</Text>
+			</Stack>
+			<RowButton
+				variant="destructive"
 				onClick={onClick}
 				disabled={disabledReason !== undefined}
 				aria-label={label}
-				className="focus-ring -mr-1.5 h-8 shrink-0 whitespace-nowrap rounded-lg px-3 font-medium text-xs text-destructive transition-colors hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
 			>
 				{action}
-			</button>
-		</div>
+			</RowButton>
+		</Surface>
 	);
 }
 
-/** Where a Back link goes and what it says, as the element it renders: `render={<Link … />}`. */
-export interface BackTarget {
-	label: string;
-	render: useRender.RenderProp;
-}
-
-/** The small Back link above a page's title, for `SettingsPage`'s `back`; a phone's round Back there. */
-export function PageBackLink({ label, render }: BackTarget) {
-	const backLink = usePhoneBack(render);
-	return useRender({
-		render: backLink,
-		props: {
-			className: cn(PANEL_BACK_LINK, BACK_ON_PHONE),
-			children: (
-				<>
-					<ChevronLeft aria-hidden size={16} strokeWidth={2.4} className="max-md:size-6" />
-					<span className={cn("min-w-0 truncate", BACK_LABEL_ON_PHONE)}>{label}</span>
-				</>
-			),
-		},
-	});
-}
-
-/**
- * The bar across the top of a page on a narrow screen, with its Back in the
- * larger size a tablet's is, and on a phone the round Back every page there
- * has. `className` hides it where the page is wide enough for its own:
- * `md:hidden`.
- */
+/** On a narrow page, put its Back in a bar of its own. Hide the bar when a wider page has its own navigation. */
 export function CompactBackBar({ label, render, className }: BackTarget & { className: string }) {
-	const backLink = usePhoneBack(render);
-	const link = useRender({
-		render: backLink,
-		props: {
-			className: cn(
-				"focus-ring inline-flex items-center gap-0.5 rounded-md font-medium text-sm text-primary",
-				BACK_ON_PHONE,
-			),
-			children: (
-				<>
-					<ChevronLeft aria-hidden size={20} strokeWidth={2.2} className="max-md:size-6" />
-					<span className={BACK_LABEL_ON_PHONE}>{label}</span>
-				</>
-			),
-		},
-	});
 	return (
-		<div
-			className={cn(
-				"sticky top-0 z-10 flex h-12 items-center bg-background/90 px-2.5 backdrop-blur",
-				// A phone's Back floats on its own, at a page's inset, over nothing.
-				"max-md:h-auto max-md:bg-transparent max-md:px-4 max-md:pt-safe-or-3 max-md:pb-2 max-md:backdrop-blur-none",
-				className,
-			)}
-		>
-			{link}
-		</div>
+		<PageBackBar compact className={className}>
+			<PageBackLink compact label={label} render={render} />
+		</PageBackBar>
 	);
 }

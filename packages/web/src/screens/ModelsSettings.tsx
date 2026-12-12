@@ -43,12 +43,12 @@ import {
 	SettingsRow,
 	SettingsRowAlert,
 	SettingsRowButton,
-	SettingsStatusBadge,
 	SettingsValue,
 } from "@/ui/patterns/settings-page.tsx";
-import { SettingsRowIcon } from "@/ui/patterns/settings-row-icon.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
+import { RowIcon } from "@/ui/primitives/list-row.tsx";
+import { StatusBadge } from "@/ui/primitives/status.tsx";
 import { ModelChoiceList } from "./ModelChoiceList.tsx";
 import { API_FORMATS, BackToModels, ProviderTile } from "./ProviderSettings.tsx";
 
@@ -200,15 +200,15 @@ function ProviderStateBadge({
 }) {
 	switch (state) {
 		case "connected":
-			return <SettingsStatusBadge>Connected</SettingsStatusBadge>;
+			return <StatusBadge>Connected</StatusBadge>;
 		case "failed":
 			return (
-				<SettingsStatusBadge tone="failed">
+				<StatusBadge tone="failed">
 					{builtInSignsIn(builtIn) ? "Sign-in failed" : "Didn't answer"}
-				</SettingsStatusBadge>
+				</StatusBadge>
 			);
 		case "disabled":
-			return <SettingsStatusBadge tone="off">Off</SettingsStatusBadge>;
+			return <StatusBadge tone="off">Off</StatusBadge>;
 		case "not_connected":
 			return null;
 	}
@@ -489,9 +489,9 @@ function AddProviderSteps({
 					<SettingsGroup label="Something else">
 						<SettingsRow
 							icon={
-								<SettingsRowIcon>
+								<RowIcon>
 									<Code size={15} strokeWidth={2.2} />
-								</SettingsRowIcon>
+								</RowIcon>
 							}
 							label="Custom provider"
 							sub="Any service using the OpenAI or Anthropic format"

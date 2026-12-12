@@ -1,7 +1,7 @@
 import type { Bot } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
 import { useAutomations } from "@/lib/automations.ts";
-import { useLeave } from "@/lib/back-navigation.ts";
+import { useLeave, usePhoneBack } from "@/lib/back-navigation.ts";
 import { API_DID_NOT_ANSWER } from "@/lib/failure.ts";
 import { botAutomationsLink } from "@/lib/links.ts";
 import {
@@ -125,7 +125,7 @@ function BackToAutomations({ owner }: { owner: ResourceOwner }) {
 	return (
 		<CompactBackBar
 			label="Automations"
-			render={ownerLink(owner, { page: "automations" })}
+			render={usePhoneBack(ownerLink(owner, { page: "automations" }))}
 			className="group-has-[[data-page-back]]/automation:hidden md:hidden"
 		/>
 	);

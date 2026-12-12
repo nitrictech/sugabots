@@ -1,4 +1,4 @@
-import { expect, fn, within } from "storybook/test";
+import { expect, fn, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { DeleteDialog } from "./delete-dialog.tsx";
 
@@ -23,6 +23,8 @@ export const DeleteProject = meta.story({
 		const dialog = await within(canvasElement.ownerDocument.body).findByRole("dialog", {
 			name: "Delete Engineering?",
 		});
+		const cancel = within(dialog).getByRole("button", { name: "Cancel" });
+		await waitFor(() => expect(cancel).toHaveFocus());
 		await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 		await expect(args.onDelete).toHaveBeenCalled();
 	},
@@ -31,10 +33,12 @@ export const DeleteProject = meta.story({
 /** Pending keeps both choices unavailable while the deletion is in flight. */
 export const Pending = meta.story({
 	args: { pending: true },
-	play: async ({ canvasElement }) => {
+	play: async ({ args, canvasElement, userEvent }) => {
 		const dialog = await within(canvasElement.ownerDocument.body).findByRole("dialog");
 		await expect(within(dialog).getByRole("button", { name: "Delete" })).toBeDisabled();
 		await expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled();
+		await userEvent.keyboard("{Escape}");
+		await expect(args.onOpenChange).not.toHaveBeenCalled();
 	},
 });
 
