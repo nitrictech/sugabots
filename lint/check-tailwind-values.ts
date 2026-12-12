@@ -5,7 +5,7 @@ import { parseSync, Visitor } from "oxc-parser";
 
 const SOURCE_DIRECTORIES = ["packages/web/src", "packages/website/src"];
 const PALETTE_COLOUR =
-	/^(?:accent|bg|border(?:-[trblxyse])?|caret|decoration|divide|drop-shadow|fill|from|inset-ring|inset-shadow|outline|placeholder|ring(?:-offset)?|shadow|stroke|text|to|via)-(?:black|white|(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-(?:50|[1-9]00|950))$/;
+	/^(?:accent|bg|border(?:-[trblxyse])?|caret|decoration|divide|drop-shadow|fill|from|inset-ring|inset-shadow|outline|placeholder|ring(?:-offset)?|shadow|stroke|text|to|via)-(?:black|white|(?:slate|gray|zinc|neutral|stone|mauve|olive|mist|taupe|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-(?:50|[1-9]00|950))$/;
 const BRACKETED_PROPERTY = /^\[(?:--)?[a-z][\w-]*:/i;
 const BRACKETED_VALUE = /^-?[a-z][\w-]*[-/]\[/i;
 
@@ -57,48 +57,9 @@ const FIXED_LENGTH = /^-?(?:\d+|\d*\.\d+)(?:px|rem)$/;
 // shadcn's components, as its CLI installs them. They stay as upstream writes them, bracketed
 // values and tw-animate-css classes included, so the CLI can install them again. Where one
 // differs from upstream, a comment at the change says what to restore after installing it again.
+const shadcn = JSON.parse(readFileSync(new URL("./shadcn.json", import.meta.url), "utf8"));
 const SHADCN_COMPONENTS = new Set(
-	[
-		"alert",
-		"alert-dialog",
-		"avatar",
-		"badge",
-		"button",
-		"button-group",
-		"card",
-		"checkbox",
-		"combobox",
-		"context-menu",
-		"dialog",
-		"drawer",
-		"dropdown-menu",
-		"empty",
-		"field",
-		"input",
-		"input-group",
-		"item",
-		"kbd",
-		"label",
-		"native-select",
-		"popover",
-		"progress",
-		"radio-group",
-		"scroll-area",
-		"select",
-		"separator",
-		"sheet",
-		"sidebar",
-		"skeleton",
-		"slider",
-		"spinner",
-		"switch",
-		"table",
-		"tabs",
-		"textarea",
-		"toggle",
-		"toggle-group",
-		"tooltip",
-	].map((name) => `packages/web/src/ui/primitives/${name}.tsx`),
+	Object.keys(shadcn).map((name) => `packages/web/src/ui/primitives/${name}.tsx`),
 );
 
 // Outside shadcn's components, only the website uses tw-animate-css.
@@ -126,7 +87,7 @@ const ALLOWED_COLOURS: Readonly<Record<string, ReadonlySet<string>>> = {
 	),
 };
 
-function parseUtility(token: string): string | undefined {
+export function parseUtility(token: string): string | undefined {
 	let brackets = 0;
 	let parentheses = 0;
 	let start = 0;
@@ -227,7 +188,7 @@ if (import.meta.main) {
 		for (const entry of entries) {
 			if (!entry.isFile() || !/\.tsx?$/.test(entry.name)) continue;
 			const path = join(entry.parentPath, entry.name);
-			const file = relative(root, path);
+			const file = relative(root, path).replaceAll("\\", "/");
 			// shadcn's own docs examples, written word for word by packages/web/scripts/shadcn-examples.ts.
 			if (SHADCN_COMPONENTS.has(file) || file.startsWith(SHADCN_EXAMPLES)) continue;
 			for (const { token, line } of tailwindValueViolations(file, readFileSync(path, "utf8"))) {

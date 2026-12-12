@@ -43,10 +43,10 @@ import {
 	SettingsRow,
 	SettingsRowAlert,
 	SettingsRowButton,
-	SettingsRowIcon,
 	SettingsStatusBadge,
 	SettingsValue,
 } from "@/ui/patterns/settings-page.tsx";
+import { SettingsRowIcon } from "@/ui/patterns/settings-row-icon.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { ModelChoiceList } from "./ModelChoiceList.tsx";

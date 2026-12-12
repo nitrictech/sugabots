@@ -73,9 +73,9 @@ import {
 	SettingsPage,
 	SettingsRow,
 	SettingsRowAlert,
-	SettingsRowIcon,
 	SettingsTestOutcome,
 } from "@/ui/patterns/settings-page.tsx";
+import { SettingsRowIcon } from "@/ui/patterns/settings-row-icon.tsx";
 import { Tip } from "@/ui/patterns/tip.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";

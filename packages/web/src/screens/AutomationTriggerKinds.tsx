@@ -20,7 +20,8 @@ import {
 	DialogFormStep,
 } from "@/ui/patterns/dialog-form.tsx";
 import { SearchField } from "@/ui/patterns/search-field.tsx";
-import { SettingsGroup, SettingsRow, SettingsRowIcon } from "@/ui/patterns/settings-page.tsx";
+import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
+import { SettingsRowIcon } from "@/ui/patterns/settings-row-icon.tsx";
 import { AutomationTriggerIcon } from "./AutomationTriggerIcon.tsx";
 
 /*

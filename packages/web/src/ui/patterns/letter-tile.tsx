@@ -1,4 +1,4 @@
-import { SettingsRowIcon } from "@/ui/patterns/settings-page.tsx";
+import { SettingsRowIcon } from "@/ui/patterns/settings-row-icon.tsx";
 
 /**
  * The first letter of `name` on a row's square, for what has no logo or face
