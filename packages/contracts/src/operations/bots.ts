@@ -96,12 +96,12 @@ export const botsContracts = {
 		botLoop: {
 			kind: "coveredBy",
 			operation: "workspaces.guide",
-			reason: "A Personal Assistant's workspace guide lists the bots its member reaches.",
+			reason: "A personal bot's workspace guide lists the bots its creator reaches.",
 		},
 	}),
 	"bots.create": OperationContract.make("bots.create", {
 		description:
-			"Make a public, private or personal bot on a model the workspace offers, pinned for you. The workspace's owner, admins and editors can do this. Without instructions the bot starts by interviewing you to write them.",
+			"Make a public, private or personal bot on a model the workspace offers, pinned for you. The workspace's owner, admins and editors can make any of them, and viewers personal bots. Without instructions the bot starts by interviewing you to write them.",
 		input: Schema.Struct({ workspace: workspaceIdOrSlugSchema, ...newBotSchema.fields }),
 		output: botSchema,
 		errors: [...refusals, ModelNotEnabled, BotNameTaken, BotHandleReserved],

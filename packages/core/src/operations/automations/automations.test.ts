@@ -412,7 +412,7 @@ describe("the automations operations, beyond who may call them", () => {
 	});
 
 	describe("a viewer's own bots", () => {
-		it("lets a viewer manage and run their own Personal Assistants, but not their other personal bots", async () => {
+		it("lets a viewer manage and run their own personal bots, Personal Assistants included", async () => {
 			const viewerId = await seedMember(a.workspace, "viewer");
 			const viewer = await as.member(viewerId);
 			/** What the viewer comes to on each way of managing `bot` and running its automations. */
@@ -455,12 +455,7 @@ describe("the automations operations, beyond who may call them", () => {
 				await managing(
 					await seedBot(a.workspace, { createdById: viewerId, visibility: "personal" }),
 				),
-			).toEqual({
-				rename: "ActionForbidden",
-				makeAutomation: "ActionForbidden",
-				runAutomation: "ActionForbidden",
-				pauseAutomation: "ActionForbidden",
-			});
+			).toEqual(managed);
 		});
 	});
 });

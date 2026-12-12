@@ -89,11 +89,11 @@ const readInTurn = {
 		"A bot reads the chat it works in as its turn's context; reading other chats waits for tools to become operations.",
 } as const;
 
-/** Covered: what waits for a member, which a Personal Assistant's workspace guide tells them. */
+/** Covered: what waits for a member, which their personal bots' workspace guide tells them. */
 const whatWaitsForYou = {
 	kind: "coveredBy",
 	operation: "workspaces.guide",
-	reason: "It is what waits for a member, which a Personal Assistant's workspace guide tells them.",
+	reason: "It is what waits for a member, which their personal bots' workspace guide tells them.",
 } as const;
 
 const readByFileTools = {

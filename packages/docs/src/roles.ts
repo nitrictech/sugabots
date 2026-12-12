@@ -33,16 +33,17 @@ export const roleAbilities: readonly RoleAbility[] = [
 		roles: EVERYONE,
 	},
 	{
-		label: "Manage or delete their own Personal Assistants and start their automation runs",
+		label: "Create personal bots",
+		roles: EVERYONE,
+		note: "Each acts with its creator's own permissions",
+	},
+	{
+		label: "Manage or delete their own personal bots and start their automation runs",
 		roles: EVERYONE,
 		note: "Sugabots keeps each Personal Assistant's instructions and handle fixed",
 	},
 	{
-		label: "Manage or delete their own other personal bots and start their automation runs",
-		roles: ALL_BUT_VIEWERS,
-	},
-	{
-		label: "Create public, private or personal bots",
+		label: "Create public or private bots",
 		roles: ALL_BUT_VIEWERS,
 	},
 	{
@@ -72,7 +73,7 @@ export const roleAbilities: readonly RoleAbility[] = [
 	{
 		label: "Answer a request to add an allowed host",
 		roles: EVERYONE,
-		note: "Anyone for their own Personal Assistants, and anyone but a viewer for their other personal bots. Editors, in the own chats of a public or private bot that they made and can talk to. The owner and admins for public or private bots and projects members made",
+		note: "Anyone for their own personal bots. Editors, in the own chats of a public or private bot that they made and can talk to. The owner and admins for public or private bots and projects members made",
 	},
 	{
 		label: "Create and edit documents and decks, including edits with a bot",
@@ -82,12 +83,12 @@ export const roleAbilities: readonly RoleAbility[] = [
 	{
 		label: "Mark chats resolved and reopen them",
 		roles: EVERYONE,
-		note: "Viewers can do this in chats with their own Personal Assistants",
+		note: "Viewers can do this in chats with their own personal bots",
 	},
 	{
 		label: "Click and type on a computer's desktop",
 		roles: EVERYONE,
-		note: "Viewers can click and type on their own Personal Assistants' desktops. They can watch other desktops they can reach",
+		note: "Viewers can click and type on their own personal bots' desktops. They can watch other desktops they can reach",
 	},
 	{ label: "Create projects", roles: ALL_BUT_VIEWERS },
 	{

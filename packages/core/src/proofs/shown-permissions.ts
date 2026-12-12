@@ -46,7 +46,8 @@ export function workspacePermissionsShown(actor: Actor): WorkspacePermissions {
 	const managesIt = managesWorkspace(actor);
 	return {
 		createProjects: createsProjects(actor),
-		createBots: createsBots(actor),
+		createBots: createsBots(actor, "public"),
+		createPersonalBots: createsBots(actor, "personal"),
 		updateWorkspace: managesIt,
 		manageProviders: managesIt,
 		manageMembers: managesMembers(actor),

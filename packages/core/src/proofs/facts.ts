@@ -383,7 +383,7 @@ function botReaches(
 
 /**
  * Whether `actor` is one of the bot's managers: its creator, while they reach
- * it, unless they are now a viewer and it isn't their Personal Assistant, and
+ * it, unless they are now a viewer and it isn't a personal bot of theirs, and
  * an admin, for a bot that isn't personal. The grant tables' `bot.update` also
  * lets an admin manage a personal bot; the docs leave an admin only
  * restricting one, which `CanRestrictBot` proves.
