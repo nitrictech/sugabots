@@ -168,6 +168,25 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			});
 		});
 
+		it("lists the question as waiting on the asker alone until it is answered", async () => {
+			const { connectorTools } = await askingConnector();
+			const { model } = calling(CALL_TOOL, { tool: "wiki__find", arguments: {} });
+			const editor = await seedMember(workspaceId, "editor");
+
+			const running = loop.runTurn(chatId, { model, connectorTools, events });
+			const asked = await askedQuestion();
+			expect((await chatsAs(askerId).approvals(workspaceId)).waiting).toMatchObject([
+				{ call: { id: asked.toolCallId, question: { id: asked.questionId, status: "pending" } } },
+			]);
+			expect(await chatsAs(askerId).attention(workspaceId)).toMatchObject({ waitingApprovals: 1 });
+			expect((await chatsAs(editor).approvals(workspaceId)).waiting).toEqual([]);
+			await chatsAs(askerId).answerQuestion({ ...asked, answer: { action: "decline" } });
+			await running;
+
+			expect((await chatsAs(askerId).approvals(workspaceId)).waiting).toEqual([]);
+			expect(await chatsAs(askerId).attention(workspaceId)).toMatchObject({ waitingApprovals: 0 });
+		});
+
 		it("takes an answer only from the asker, and only one that fills in the form", async () => {
 			const { connectorTools, told } = await askingConnector();
 			const { model } = calling(CALL_TOOL, { tool: "wiki__find", arguments: {} });

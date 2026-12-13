@@ -50,6 +50,7 @@ import {
 	automationRun,
 	bot,
 	chat,
+	connectorQuestion,
 	member,
 	message,
 	OPENABLE_CHAT_KINDS,
@@ -90,7 +91,7 @@ import {
 	replyTurnRelation,
 	toParticipant,
 } from "../store/participants.ts";
-import { toToolCallPart } from "../store/tool-calls.ts";
+import { latestQuestions, toConnectorQuestion, toToolCallPart } from "../store/tool-calls.ts";
 import { fixedApprovalInput } from "../tools/approvers.ts";
 import { Turns } from "../turns/turns.ts";
 import { toAutomationFeed, toProjectChat } from "./chat.ts";
@@ -262,9 +263,11 @@ export const make = Effect.gen(function* () {
 					const approver = yield* query((db) =>
 						approverStandingIn(db, workspaceId, memberId, reach.reachesChat),
 					);
-					const waitingApprovals = yield* query((db) =>
-						waitingApprovalCount(db, workspaceId, approver),
-					);
+					const waitingApprovals =
+						(yield* query((db) => waitingApprovalCount(db, workspaceId, approver))) +
+						(yield* query((db) =>
+							waitingQuestionCount(db, workspaceId, memberId, reach.reachesChat),
+						));
 					const scope = yield* attentionScopeIn({
 						workspaceId,
 						memberId,
@@ -349,9 +352,26 @@ const approvalsFor = (workspaceId: string, memberId: string, reachesChat: Reache
 			approverStandingIn(db, workspaceId, memberId, reachesChat),
 		);
 		const waiting = yield* query((db) => waitingApprovalRows(db, workspaceId, approver));
+		const asking = yield* query((db) =>
+			waitingQuestionRows(db, workspaceId, memberId, reachesChat),
+		);
+		const questions = yield* query((db) =>
+			latestQuestions(
+				db,
+				asking.map(({ call }) => call.id),
+			),
+		);
+		const asked = asking.flatMap((row): ApprovalRequest[] => {
+			const question = questions.get(row.call.id);
+			if (!question) return [];
+			const request = toApprovalRequest(row);
+			return [{ ...request, call: { ...request.call, question: toConnectorQuestion(question) } }];
+		});
 		const resolved = yield* query((db) => resolvedApprovalRows(db, workspaceId, reachesChat));
 		return {
-			waiting: waiting.map(toApprovalRequest),
+			waiting: [...waiting.map(toApprovalRequest), ...asked].sort((left, right) =>
+				left.call.startedAt.localeCompare(right.call.startedAt),
+			),
 			answered: resolved.flatMap((row): AnsweredApproval[] => {
 				const request = toApprovalRequest(row);
 				const answer = readApprovalOutcome(request.call);
@@ -1100,6 +1120,62 @@ const waitingApprovalCount = Effect.fn("ChatView.waitingApprovalCount")(function
 		.where(waitingOn(db, workspaceId, approver, asking));
 	return counted?.waiting ?? 0;
 });
+
+/**
+ * The running tool calls whose connector's question waits on `memberId`, in
+ * chats of the workspace `reachesChat` reaches, oldest first, each with the bot
+ * that asked.
+ */
+const waitingQuestionRows = Effect.fn("ChatView.waitingQuestionRows")(function* (
+	db: Executor,
+	workspaceId: string,
+	memberId: string,
+	reachesChat: ReachesChatSql,
+) {
+	const asking = alias(placedChat, "asking_chat");
+	const chat = alias(placedChat, "approval_chat");
+	return yield* selectApprovals(db, asking, chat, sql<boolean>`true`)
+		.where(questionWaitsOn(db, workspaceId, memberId, asking, reachesChat))
+		.orderBy(asc(toolCall.startedAt))
+		.limit(WAITING_APPROVALS);
+});
+
+/** How many connector questions wait on `memberId`, every one of them rather than a page. */
+const waitingQuestionCount = Effect.fn("ChatView.waitingQuestionCount")(function* (
+	db: Executor,
+	workspaceId: string,
+	memberId: string,
+	reachesChat: ReachesChatSql,
+) {
+	const asking = alias(placedChat, "asking_chat");
+	const [counted] = yield* db
+		.select({ waiting: sql<number>`count(*)::int` })
+		.from(toolCall)
+		.innerJoin(asking, eq(asking.id, toolCall.chatId))
+		.where(questionWaitsOn(db, workspaceId, memberId, asking, reachesChat));
+	return counted?.waiting ?? 0;
+});
+
+/**
+ * Whether a tool call, joined to the chat it asks in, `asking`, still runs
+ * waiting on its connector's question to `memberId`, who reaches that chat.
+ */
+function questionWaitsOn(
+	db: Executor,
+	workspaceId: string,
+	memberId: string,
+	asking: AskingChat,
+	reachesChat: ReachesChatSql,
+): SQL {
+	const pending = db
+		.select({ id: connectorQuestion.toolCallId })
+		.from(connectorQuestion)
+		.where(and(eq(connectorQuestion.askerId, memberId), eq(connectorQuestion.status, "pending")));
+	return sql`${eq(asking.workspaceId, workspaceId)}
+		and ${eq(toolCall.status, "running")}
+		and ${toolCall.id} in (${pending})
+		and ${reachesChat(asking)}`;
+}
 
 /**
  * Whether a tool call, joined to the chat it asks in, `asking`, waits on a
