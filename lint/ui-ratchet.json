@@ -56,12 +56,6 @@
 	"packages/web/src/screens/ConnectorsNotice.tsx": {
 		"import WarningText from @/ui/primitives/warning-text.tsx": 1
 	},
-	"packages/web/src/screens/ConnectorsSettings.tsx": {
-		"SettingsRow": 1,
-		"import Accordion from @base-ui/react/accordion": 1,
-		"import SegmentedControl from @/ui/primitives/segmented-control.tsx": 1,
-		"import Tip from @/ui/patterns/tip.tsx": 1
-	},
 	"packages/web/src/screens/DeckDrawings.tsx": {
 		"<article>": 1
 	},
