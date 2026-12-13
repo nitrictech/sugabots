@@ -23,6 +23,8 @@ export function parseProviderBaseUrl(typed: string): string | undefined {
 	} catch {
 		return undefined;
 	}
+	// Chromium can encode spaces in a host that the server's URL parser rejects.
+	if (url.hostname.includes("%20")) return undefined;
 	if (url.pathname === "/") url.pathname = OPENAI_COMPATIBLE_PATH;
 	const baseUrl = url.toString().replace(/\/$/, "");
 	return Option.getOrUndefined(Schema.decodeOption(providerUrlSchema)(baseUrl));
