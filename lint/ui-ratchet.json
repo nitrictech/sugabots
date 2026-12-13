@@ -159,20 +159,6 @@
 	"packages/web/src/screens/ProjectComputerSettings.tsx": {
 		"import Tip from @/ui/patterns/tip.tsx": 1
 	},
-	"packages/web/src/screens/ProviderSettings.tsx": {
-		"<span>": 2,
-		"DialogDescription": 1,
-		"DropdownMenuTrigger": 9,
-		"Input": 1,
-		"import SegmentedControl from @/ui/primitives/segmented-control.tsx": 1,
-		"import Tip from @/ui/patterns/tip.tsx": 1,
-		"import TitleTag from @/ui/primitives/title-tag.tsx": 1
-	},
-	"packages/web/src/screens/ProviderSignIn.tsx": {
-		"<a>": 2,
-		"DialogDescription": 2,
-		"import CopyIconButton from @/ui/primitives/copy-icon-button.tsx": 1
-	},
 	"packages/web/src/screens/SettingsLayout.tsx": {
 		"import CloseButton from @/ui/patterns/close-button.tsx": 1,
 		"import Dialog from @base-ui/react/dialog": 1,

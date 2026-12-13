@@ -1,29 +1,31 @@
 import type { ReactNode } from "react";
 import { SettingsControlRow } from "@/ui/patterns/settings-page.tsx";
+import { Row } from "@/ui/primitives/layout.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 
-/**
- * A row of a model provider's provider access: its label, then what it holds (a
- * value in the mono face, or the field that changes it), and its actions,
- * such as Replace.
- */
+/** Keep the saved value and its actions together. Long addresses can take a full line. */
 export function ProviderFieldRow({
 	label,
 	children,
 	action,
 }: {
 	label: string;
-	children?: ReactNode;
-	action?: ReactNode;
+	children: ReactNode;
+	action: ReactNode;
 }) {
 	return (
-		<SettingsControlRow label={label}>
-			<span className="min-w-0 flex-1">{children}</span>
-			{action}
+		<SettingsControlRow label={label} stackOnPhone>
+			<Row gap={2} wrap className="min-w-0 flex-1">
+				<Text size="sm" tone="muted" className="min-w-0 flex-auto break-words">
+					{children}
+				</Text>
+				<Row gap={2} wrap className="ml-auto">
+					{action}
+				</Row>
+			</Row>
 		</SettingsControlRow>
 	);
 }
-
-export const valueText = "block truncate font-mono text-xs text-foreground";
 
 /** What stands for a saved key, which the API never sends back. */
 export const savedKeyMask = "••••••••";

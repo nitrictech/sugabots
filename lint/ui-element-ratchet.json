@@ -153,19 +153,7 @@
 		"<time> classes": 1
 	},
 	"packages/web/src/screens/ProviderSettings.tsx": {
-		"<div> classes": 2,
-		"<li> classes": 2,
-		"<p> classes": 2,
-		"<section> classes": 4,
-		"<span> classes": 22,
-		"<ul> classes": 6
-	},
-	"packages/web/src/screens/ProviderSignIn.tsx": {
-		"<a> classes": 2,
-		"<code> classes": 4,
-		"<div> classes": 3,
-		"<p> classes": 2,
-		"<span> classes": 7
+		"<div> classes": 2
 	},
 	"packages/web/src/screens/SettingsLayout.tsx": {
 		"<div> classes": 7,
