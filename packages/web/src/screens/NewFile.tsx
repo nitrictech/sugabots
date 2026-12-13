@@ -1,5 +1,5 @@
+import { FileText, Presentation, Upload } from "@nitric/suga-icons";
 import type { LiveFileKind } from "@sugabots/contracts";
-import { FileText, Presentation, Upload } from "lucide-react";
 import { type ReactNode, useRef } from "react";
 import {
 	DropdownMenu,

@@ -1,4 +1,4 @@
-import { SearchIcon } from "lucide-react";
+import { Search as SearchIcon } from "@nitric/suga-icons";
 import preview from "#storybook/preview";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/primitives/input-group.tsx";
 import { Kbd } from "@/ui/primitives/kbd.tsx";

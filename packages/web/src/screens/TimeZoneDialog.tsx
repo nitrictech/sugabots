@@ -1,5 +1,5 @@
+import { Check } from "@nitric/suga-icons";
 import type { TimeZone } from "@sugabots/contracts";
-import { Check } from "lucide-react";
 import { useMemo, useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import { noMatchesLabel, useSearchFilter } from "@/lib/search-filter.ts";
@@ -111,8 +111,6 @@ function TimeZoneStep({
 					<RowValue>{choice.offset}</RowValue>
 					<Check
 						aria-hidden
-						size={16}
-						strokeWidth={2.4}
 						className={choice.zone === selected ? "shrink-0 text-primary" : "invisible shrink-0"}
 					/>
 					{choice.zone === selected && <span className="sr-only">Chosen</span>}

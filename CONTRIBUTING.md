@@ -313,8 +313,9 @@ reduction. CI checks both records against the PR's base branch.
 ### Install a shadcn primitive
 
 1. After approval, run `bunx shadcn@4.23.0 add <component>` from `packages/web`.
-   Review the diff, including any dependencies. Keep stock files as the CLI
-   writes them and preserve existing approved changes.
+   Review the diff and preserve existing approved changes. The CLI uses Lucide
+   as input for the Suga Icons conversion. If it adds `lucide-react` to the
+   web package, remove it with `bun remove lucide-react` in `packages/web`.
 2. In the [shadcn registry](packages/web/scripts/shadcn-components.ts), add
    each new primitive by file name without the extension. Say when to use it
    in `description`. In `examples`, map each selected upstream section heading
@@ -322,9 +323,11 @@ reduction. CI checks both records against the PR's base branch.
    `change` only for an approved source change and explain why it's needed.
 3. From the repository root, run `bun run check:shadcn --refresh` with
    network access. Review changes to the pinned CLI's [snapshot](lint/shadcn.json).
-   Run `bun run check:shadcn` to compare installed components with it
-   offline. Check the generated Docs and examples in Storybook. Leave
-   generated files out of commits.
+4. Run `bun run check:shadcn --apply-icons` to convert icon imports and
+   preserve Spinner's accessible status. Format the changed files. The
+   offline `bun run check:shadcn` compares the result with the same
+   conversion applied to the CLI output. Check the generated Docs and examples
+   in Storybook. Leave generated files out of commits.
 
 Update the registry and refresh the snapshot after intentional removals
 or upgrades too. A weekly workflow opens a draft PR when upstream changes.

@@ -1,4 +1,4 @@
-import { Settings2 } from "lucide-react";
+import { Sliders } from "@nitric/suga-icons";
 import { fn } from "storybook/test";
 import preview from "#storybook/preview";
 import { IconButton } from "./icon-button.tsx";
@@ -9,7 +9,7 @@ const meta = preview.meta({
 	tags: ["ai-generated"],
 	args: {
 		label: "Workspace settings",
-		children: <Settings2 size={16} strokeWidth={1.75} />,
+		children: <Sliders />,
 		onClick: fn(),
 	},
 	argTypes: {

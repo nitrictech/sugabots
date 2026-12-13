@@ -1,3 +1,4 @@
+import { ArrowUp, AtSign, Paperclip, Plus, Square12, X12 } from "@nitric/suga-icons";
 import {
 	type BotParticipant,
 	canStartMention,
@@ -8,7 +9,6 @@ import {
 } from "@sugabots/contracts";
 import { type Emoji, emojiNamed, findByShortcode } from "@sugabots/emoji";
 import { cn } from "cn";
-import { ArrowUp, AtSign, Paperclip, Plus, Square, X } from "lucide-react";
 import {
 	type KeyboardEvent,
 	type MouseEvent,
@@ -469,7 +469,7 @@ export function ChatComposer({
 						onClick={interrupt.onInterrupt}
 						className="focus-ring order-4 ml-auto grid size-8 shrink-0 place-items-center rounded-full bg-destructive text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-60 max-md:order-3 max-md:size-9 motion-safe:animate-rise"
 					>
-						<Square size={11} strokeWidth={0} fill="currentColor" className="max-md:size-3" />
+						<Square12 fill="currentColor" />
 					</button>
 				)}
 				{(value.trim() !== "" || attachedFiles.length > 0) && (
@@ -480,7 +480,7 @@ export function ChatComposer({
 						disabled={!!held || sending || !canSend(value, attachedFiles)}
 						className="focus-ring order-4 ml-auto grid size-8 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground transition-colors hover:bg-primary/80 disabled:bg-muted max-md:order-3 max-md:size-9 motion-safe:animate-rise"
 					>
-						<ArrowUp size={16} strokeWidth={2.25} className="max-md:size-5" />
+						<ArrowUp />
 					</button>
 				)}
 			</div>
@@ -608,9 +608,8 @@ function RemovableChip({
 					target={target}
 					className="mx-0 items-center group-hover/chip:brightness-125"
 					after={
-						<X
+						<X12
 							aria-hidden
-							size={12}
 							className="opacity-0 group-hover/chip:opacity-100 group-focus-visible/chip:opacity-100 max-md:opacity-100"
 						/>
 					}
@@ -669,7 +668,7 @@ function AttachButton({
 					render={<DropdownMenuTrigger />}
 					className="order-1 size-8 data-popup-open:bg-accent data-popup-open:text-foreground max-md:size-9 [&_svg]:size-5"
 				>
-					<Plus aria-hidden strokeWidth={2} />
+					<Plus aria-hidden />
 				</IconButton>
 				<DropdownMenuContent side="top" align="start" className="min-w-56">
 					<DropdownMenuItem
@@ -677,7 +676,7 @@ function AttachButton({
 						// Straight from the click, as a browser opens its file picker only in answer to one.
 						onClick={() => picker.current?.click()}
 					>
-						<Paperclip aria-hidden size={16} />
+						<Paperclip aria-hidden />
 						{full ? `${MAX_ATTACHMENTS_PER_MESSAGE} files is the most` : "Upload files"}
 					</DropdownMenuItem>
 					<DropdownMenuItem
@@ -685,7 +684,7 @@ function AttachButton({
 							afterClose.current = onMention;
 						}}
 					>
-						<AtSign aria-hidden size={16} />
+						<AtSign aria-hidden />
 						Mention a bot or member
 					</DropdownMenuItem>
 				</DropdownMenuContent>
@@ -804,7 +803,7 @@ function MentionOption({ suggestion }: { suggestion: MentionTarget }) {
 					aria-hidden
 					className="grid size-7 shrink-0 place-items-center rounded-full bg-secondary text-muted-foreground"
 				>
-					<AtSign size={14} />
+					<AtSign />
 				</span>
 				<span className="flex min-w-0 flex-1 flex-col gap-px">
 					<span className="truncate font-medium text-sm">@{suggestion.handle}</span>

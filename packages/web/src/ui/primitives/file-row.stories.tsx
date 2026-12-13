@@ -1,4 +1,4 @@
-import { FileText } from "lucide-react";
+import { FileText } from "@nitric/suga-icons";
 import preview from "#storybook/preview";
 import { FileRow } from "./file-row.tsx";
 import { IconTile } from "./icon-tile.tsx";

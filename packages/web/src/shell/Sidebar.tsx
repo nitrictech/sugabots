@@ -1,3 +1,4 @@
+import { Bell, ChevronRight, Ellipsis, Lock, Plus, User, Users } from "@nitric/suga-icons";
 import type {
 	Bot,
 	BotVisibility,
@@ -6,7 +7,6 @@ import type {
 	Workspace,
 } from "@sugabots/contracts";
 import { Link, useMatchRoute, useParams } from "@tanstack/react-router";
-import { Bell, ChevronRightIcon, Lock, MoreHorizontal, Plus, User, Users } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 import { findBot, ownAssistants, useBots } from "@/lib/bots.ts";
 import { useAttentionCounts, useAttentionMarks } from "@/lib/chats.ts";
@@ -425,7 +425,7 @@ function VisibilityGroup<Entry, Visibility extends string>({
 								<CollapsibleTrigger render={<SidebarMenuButton />}>
 									{row.icon}
 									<span>{row.title}</span>
-									<ChevronRightIcon className="ml-auto transition-transform duration-200 group-data-open/collapsible:rotate-90" />
+									<ChevronRight className="ml-auto transition-transform duration-200 group-data-open/collapsible:rotate-90" />
 								</CollapsibleTrigger>
 								<CollapsibleContent>
 									<SidebarMenuSub className="gap-0.5">{listed.map(children)}</SidebarMenuSub>
@@ -440,7 +440,7 @@ function VisibilityGroup<Entry, Visibility extends string>({
 						isActive={all.open}
 						className="text-sidebar-foreground/70"
 					>
-						<MoreHorizontal className="text-sidebar-foreground/70" />
+						<Ellipsis className="text-sidebar-foreground/70" />
 						<span>{all.label}</span>
 					</SidebarMenuButton>
 				</SidebarMenuItem>

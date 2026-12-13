@@ -1,15 +1,15 @@
-import type { Workspace } from "@sugabots/contracts";
-import { Link } from "@tanstack/react-router";
 import {
 	Check,
-	ChevronsUpDownIcon,
+	ChevronsUpDown,
 	CircleHelp,
 	LogOut,
 	Plus,
-	Settings2,
+	Sliders,
+	User,
 	UserPlus,
-	UserRound,
-} from "lucide-react";
+} from "@nitric/suga-icons";
+import type { Workspace } from "@sugabots/contracts";
+import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { describeEnvironment, useRunningBuild } from "@/lib/help.ts";
 import { settingsLink, settingsSectionLink } from "@/lib/links.ts";
@@ -88,7 +88,7 @@ export function AccountMenu({
 								render={<SidebarMenuButton size="lg" className="aria-expanded:bg-muted" />}
 							>
 								<You signedIn={signedIn} />
-								<ChevronsUpDownIcon className="ml-auto size-4" />
+								<ChevronsUpDown className="ml-auto" />
 							</DropdownMenuTrigger>
 						)}
 						<DropdownMenuContent
@@ -111,7 +111,7 @@ export function AccountMenu({
 												/>
 											}
 										>
-											<Settings2 />
+											<Sliders />
 											Workspace settings
 										</DropdownMenuItem>
 										<DropdownMenuItem render={<Link {...settingsSectionLink("members")} />}>
@@ -147,7 +147,7 @@ export function AccountMenu({
 									</DropdownMenuContent>
 								</DropdownMenuSub>
 								<DropdownMenuItem render={<Link {...settingsSectionLink("account")} />}>
-									<UserRound />
+									<User />
 									Preferences
 								</DropdownMenuItem>
 								<DropdownMenuSub>

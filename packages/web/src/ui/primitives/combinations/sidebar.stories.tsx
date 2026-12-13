@@ -1,4 +1,4 @@
-import { ChevronDown, MoreHorizontal, Plus } from "lucide-react";
+import { ChevronDown, Ellipsis, Plus } from "@nitric/suga-icons";
 import preview from "#storybook/preview";
 import { Avatar, AvatarFallback } from "@/ui/primitives/avatar.tsx";
 import {
@@ -74,7 +74,7 @@ export const CollapsibleGroupWithAvatars = meta.story({
 													</SidebarMenuBadge>
 												)}
 												<SidebarMenuAction showOnHover>
-													<MoreHorizontal /> <span className="sr-only">More for {bot.name}</span>
+													<Ellipsis /> <span className="sr-only">More for {bot.name}</span>
 												</SidebarMenuAction>
 											</SidebarMenuItem>
 										))}

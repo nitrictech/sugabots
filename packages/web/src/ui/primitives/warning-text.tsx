@@ -1,5 +1,5 @@
+import { TriangleAlert } from "@nitric/suga-icons";
 import { cn } from "cn";
-import { TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 
 /**
@@ -11,7 +11,7 @@ import type { ReactNode } from "react";
 export function WarningText({ children, className }: { children: ReactNode; className?: string }) {
 	return (
 		<p className={cn("m-0 flex min-w-0 items-center gap-2", className)}>
-			<TriangleAlert aria-hidden size={13} strokeWidth={2} className="shrink-0 text-warning" />
+			<TriangleAlert aria-hidden className="shrink-0 text-warning" />
 			<span className="min-w-0 text-box-cap">{children}</span>
 		</p>
 	);

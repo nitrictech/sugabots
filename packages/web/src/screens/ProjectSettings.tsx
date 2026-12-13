@@ -1,3 +1,4 @@
+import { Bot as BotIcon, Minus, Users } from "@nitric/suga-icons";
 import {
 	PROJECT_DESCRIPTION_MAX_LENGTH,
 	PROJECT_NAME_MAX_LENGTH,
@@ -5,7 +6,6 @@ import {
 	type ProjectVisibility,
 } from "@sugabots/contracts";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
-import { Bot as BotIcon, Minus, Users } from "lucide-react";
 import { useId, useState } from "react";
 import { useLeave } from "@/lib/back-navigation.ts";
 import { useBots } from "@/lib/bots.ts";
@@ -321,7 +321,7 @@ function ProjectBots({ project }: { project: Project }) {
 										disabled={place.isPending}
 										onClick={() => place.mutate({ botId: bot.id, added: false })}
 									>
-										<Minus size={13} strokeWidth={2.6} />
+										<Minus />
 									</IconButton>
 								)
 							}

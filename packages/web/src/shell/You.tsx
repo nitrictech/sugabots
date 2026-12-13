@@ -1,6 +1,6 @@
+import { ArrowUpRight, Plus } from "@nitric/suga-icons";
 import { projectLinks } from "@sugabots/contracts/project-links";
 import { Link } from "@tanstack/react-router";
-import { ArrowUpRight, Plus } from "lucide-react";
 import { useSignOut } from "@/lib/session.ts";
 import { chooseWorkspace, useWorkspace, useWorkspaces } from "@/lib/workspace.ts";
 import { SettingsListGroups } from "@/screens/SettingsLayout.tsx";
@@ -59,7 +59,7 @@ export function You() {
 								aria-hidden
 								className="grid size-6 shrink-0 place-items-center rounded-md border border-border border-dashed text-muted-foreground"
 							>
-								<Plus size={14} strokeWidth={2.25} />
+								<Plus />
 							</span>
 						}
 						label="New workspace"
@@ -70,14 +70,7 @@ export function You() {
 				<SettingsGroup>
 					<SettingsRow
 						label="Help and docs"
-						trailing={
-							<ArrowUpRight
-								aria-hidden
-								size={16}
-								strokeWidth={2}
-								className="text-muted-foreground"
-							/>
-						}
+						trailing={<ArrowUpRight aria-hidden className="text-muted-foreground" />}
 						render={
 							<a href={projectLinks.documentation} target="_blank" rel="noopener noreferrer" />
 						}

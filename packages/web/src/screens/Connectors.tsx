@@ -1,4 +1,4 @@
-import { Wrench } from "lucide-react";
+import { Wrench } from "@nitric/suga-icons";
 import { useConnectors, useProjectBotConnectors } from "@/lib/connectors.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { useProjectBots } from "@/lib/projects.ts";
@@ -77,7 +77,7 @@ function ConnectorList({ owner, signInError }: { owner: ResourceOwner; signInErr
 			empty={
 				empty && {
 					title: `No connectors for ${ownerName(owner)} yet`,
-					icon: <Wrench strokeWidth={1.75} />,
+					icon: <Wrench />,
 					description: (
 						<>
 							A connector lets bots use another service, such as GitHub, Linear or Notion, with the

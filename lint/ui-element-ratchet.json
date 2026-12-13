@@ -297,7 +297,7 @@
 	"packages/web/src/shell/MobileTabBar.tsx": {
 		"<div> classes": 2,
 		"<nav> classes": 1,
-		"<span> classes": 9
+		"<span> classes": 8
 	},
 	"packages/web/src/shell/NotificationsPrompt.tsx": {
 		"<p> classes": 3,

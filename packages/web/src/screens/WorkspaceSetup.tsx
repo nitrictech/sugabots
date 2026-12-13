@@ -1,3 +1,4 @@
+import { Check, X } from "@nitric/suga-icons";
 import {
 	BOT_NAME_MAX_LENGTH,
 	type Bot,
@@ -16,7 +17,6 @@ import {
 import { useBlocker, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Schema } from "effect";
-import { Check, X } from "lucide-react";
 import {
 	type FormEvent,
 	type ReactNode,
@@ -554,7 +554,6 @@ function ChooseModelStep({
 										trailing={
 											<Check
 												aria-hidden
-												size={16}
 												className={chosenId === model.id ? undefined : "invisible"}
 											/>
 										}

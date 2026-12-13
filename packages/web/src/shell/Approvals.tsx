@@ -1,6 +1,6 @@
+import { Bell, ChevronRight, Sliders } from "@nitric/suga-icons";
 import type { AnsweredApproval, ApprovalRequest } from "@sugabots/contracts";
 import { Link, linkOptions } from "@tanstack/react-router";
-import { Bell, ChevronRight, Settings2 } from "lucide-react";
 import { type Ref, useEffect, useId, useRef, useState } from "react";
 import {
 	hostRequestPresentation,
@@ -74,7 +74,7 @@ export function Approvals() {
 							/>
 						}
 					>
-						<Settings2 />
+						<Sliders />
 						<span className="max-md:sr-only">Notification settings</span>
 					</TooltipTrigger>
 					<TooltipContent>Notification settings</TooltipContent>
@@ -191,7 +191,7 @@ function WaitingCard({ request }: { request: ApprovalRequest }) {
 					</Text>
 				</Stack>
 				<Text tone="muted" className="shrink-0 self-center">
-					<ChevronRight aria-hidden size={16} />
+					<ChevronRight aria-hidden />
 				</Text>
 			</ListRow>
 			<div className="px-4 py-3">

@@ -1,5 +1,5 @@
+import type { IconComponent } from "@nitric/suga-icons";
 import { connectorLetters } from "@sugabots/contracts";
-import type { LucideIcon } from "lucide-react";
 
 /** `xs` is for a mark inline in a line of text, where a tile would tower over it. */
 const sizes = {
@@ -28,8 +28,8 @@ export function ConnectorMark({
 	name: string;
 	/** From smallest to largest, `xs`, `md`, `sm`, `tile`, `default`, `lg`. */
 	size?: keyof typeof sizes;
-	/** A Lucide icon overrides the logo or letters, as when a computer asks to reach a host. */
-	icon?: LucideIcon;
+	/** An icon overrides the logo or letters, as when a computer asks to reach a host. */
+	icon?: IconComponent;
 }) {
 	const glyph = markId ? marks[markId] : undefined;
 	const color = markId ? colorMarks[markId] : undefined;
@@ -40,7 +40,7 @@ export function ConnectorMark({
 				aria-hidden
 				className={`grid shrink-0 place-items-center bg-border text-foreground ${box}`}
 			>
-				<Icon className={glyphSize} strokeWidth={2} />
+				<Icon className={glyphSize} />
 			</span>
 		);
 	}

@@ -1,6 +1,6 @@
+import { FolderOpen } from "@nitric/suga-icons";
 import type { Project } from "@sugabots/contracts";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { FolderOpen } from "lucide-react";
 import { failureMessage } from "@/lib/failure.ts";
 import { projectLink } from "@/lib/links.ts";
 import { useJoinProject, useProjects } from "@/lib/projects.ts";

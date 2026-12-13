@@ -1,6 +1,6 @@
+import { Bell, Hash, Search } from "@nitric/suga-icons";
 import type { LivelyFace } from "@sugabots/avatars";
 import { Link } from "@tanstack/react-router";
-import { Bell, Hash, Search } from "lucide-react";
 import { type ReactElement, type ReactNode, useRef } from "react";
 import { useComputerAccess } from "@/lib/computer-providers.ts";
 import { approvalsLink, projectsLink } from "@/lib/links.ts";
@@ -98,7 +98,7 @@ export function IconRail({
 								: undefined
 						}
 					>
-						<Bell size={16} />
+						<Bell />
 					</RailPlace>
 				</SidebarMenu>
 			</SidebarHeader>
@@ -131,7 +131,7 @@ export function IconRail({
 					{projects.length === 0 && (
 						<RailGroup>
 							<RailPlace label="Join a project" render={<Link {...projectsLink()} />}>
-								<Hash size={24} strokeWidth={1.75} />
+								<Hash />
 							</RailPlace>
 						</RailGroup>
 					)}

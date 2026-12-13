@@ -1,4 +1,4 @@
-import { Lock } from "lucide-react";
+import { Lock } from "@nitric/suga-icons";
 
 /**
  * Place this small lock after a private project's or bot's name. Screen readers
@@ -7,10 +7,9 @@ import { Lock } from "lucide-react";
 export function PrivateMark() {
 	return (
 		<Lock
+			aria-hidden={false}
 			role="img"
 			aria-label="Private"
-			size={11}
-			strokeWidth={2.25}
 			className="shrink-0 text-muted-foreground"
 		/>
 	);

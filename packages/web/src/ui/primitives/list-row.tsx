@@ -1,6 +1,6 @@
 import { useRender } from "@base-ui/react/use-render";
+import { ChevronDown } from "@nitric/suga-icons";
 import { cn } from "cn";
-import { ChevronDown } from "lucide-react";
 import type { ComponentProps, MouseEventHandler, ReactElement, ReactNode } from "react";
 import { DropdownMenuTrigger } from "./dropdown-menu.tsx";
 import { Input } from "./input.tsx";
@@ -81,8 +81,6 @@ export function RowMenuTrigger({
 			{children}
 			<ChevronDown
 				aria-hidden
-				size={15}
-				strokeWidth={2.4}
 				className="shrink-0 text-muted-foreground transition-transform group-data-popup-open:rotate-180"
 			/>
 		</DropdownMenuTrigger>

@@ -1,5 +1,5 @@
+import { ChevronDown as ChevronDownIcon } from "@nitric/suga-icons";
 import { cn } from "cn";
-import { ChevronDownIcon } from "lucide-react";
 import type * as React from "react";
 
 type NativeSelectProps = Omit<React.ComponentProps<"select">, "size"> & {
