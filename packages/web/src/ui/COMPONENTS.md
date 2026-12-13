@@ -20,7 +20,7 @@ Custom components document usage in JSDoc, prop types and colocated stories. For
 
 Screens, routes and the shell own product data and actions. Keep imports from the rest of the app, contracts, the SDK, routing and data fetching out of all three UI layers.
 
-Pass layout classes only. This applies to plain elements in screens, routes and the shell too. Keep semantic elements for structure. A `form` can lay out its fields with `flex flex-col gap-3.5`. Use primitive props for appearance.
+Pass layout classes only. This includes plain HTML in screens, routes and the shell. Product components such as a slide preview or a chat bubble follow the same rules.
 
 ## Layout and typography
 
@@ -44,6 +44,14 @@ Use `Stack` for a column and [Row](http://localhost:6006/?path=/docs/primitives-
 Use `Surface` when a region needs a background, border or rounded corners. Choose `Card` when its header, content and footer fit the task.
 
 Use [Label](http://localhost:6006/?path=/docs/primitives-label-shadcn-examples--docs) or [FieldLabel](http://localhost:6006/?path=/docs/primitives-field-shadcn-examples--docs) to name a control. A styled paragraph doesn't provide that association.
+
+| Task | Example |
+|---|---|
+| Inset a region's contents | Keep the structural HTML. A `main`, `section`, `form`, list or layout `div` can use Tailwind spacing steps such as `px-4 md:px-6`. Breakpoints and container queries can adjust them. |
+| Change the space inside a control or surface | Use its props, such as `<Button size="sm">` or `<Surface padding={4}>`. Padding classes on primitives, patterns, text or controls and padding applied through a child selector fail lint. |
+| Fit a long name or URL | Use `wrap-anywhere` to break a word only when needed. Use `truncate` when the full text is available elsewhere. |
+| Move focus after navigation | A heading or structural container can take `tabIndex={-1}` for programmatic focus. |
+| Let the keyboard scroll a region | Give the region an accessible name. Use `tabIndex={0}` with `overflow-x-auto` on the scrolling container. Use a primitive for a region that acts as a control. |
 
 ## Patterns
 

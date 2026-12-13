@@ -1,8 +1,13 @@
 import { posix } from "node:path";
 import { type JSXOpeningElement, type Node, parseSync, Visitor } from "oxc-parser";
-import { parseUtility } from "./check-tailwind-values.ts";
+import { parseUtility, SPACING_STEPS } from "./check-tailwind-values.ts";
 
 const RAW = new Set(["button", "a", "input", "select", "textarea"]);
+const STRUCTURAL = new Set(
+	"article aside div dl dt dd fieldset figure footer form header li main nav ol section table tbody td tfoot th thead tr ul".split(
+		" ",
+	),
+);
 const SIZED = new Set(
 	"Button IconButton Input InputGroup InputGroupInput InputGroupTextarea SelectTrigger Toggle Badge Avatar Textarea Switch Checkbox NativeSelect InputGroupButton ToggleGroupItem SidebarMenuButton SearchField MemberAvatar".split(
 		" ",
@@ -17,6 +22,7 @@ const LAYOUT =
 function layoutOnly(token: string, component: string) {
 	const utility = parseUtility(token)?.replace(/^-/, "");
 	if (!utility || /^inset-(?:ring|shadow)/.test(utility)) return false;
+	if (/^wrap-(?:anywhere|break-word|normal)$/.test(utility)) return true;
 	// A descendant selector can size the icon inside a button.
 	if (
 		SIZED.has(component) &&
@@ -27,7 +33,58 @@ function layoutOnly(token: string, component: string) {
 	return LAYOUT.test(utility);
 }
 
+// Only a breakpoint or container query can qualify the element's own padding or scrolling.
+// A selector like [&_button]:px-4 changes the child control instead.
+function responsiveUtility(token: string) {
+	const parts = token.split(":");
+	const utility = parts.pop();
+	return parts.every((part) =>
+		/^@?(?:min-|max-)?(?:[23]?xs|sm|md|lg|[2-7]?xl)(?:\/[\w-]+)?$/.test(part),
+	)
+		? utility
+		: undefined;
+}
+
+function structuralPadding(token: string) {
+	const step = /^p[xytrblse]?-(.+)$/.exec(responsiveUtility(token) ?? "")?.[1];
+	return step !== undefined && SPACING_STEPS.has(step);
+}
+
+function passiveElement(attrs: Map<string, Node | undefined>) {
+	if (attrs.has("contentEditable")) return false;
+	const role = attrs.get("role");
+	if (
+		attrs.has("role") &&
+		!(role?.type === "Literal" && (role.value === "region" || role.value === "group"))
+	)
+		return false;
+	const action =
+		/^on(?:Click|DoubleClick|AuxClick|Key|(?:Pointer|Mouse)(?:Up|Down)|Touch(?:Start|End))/;
+	for (const prop of attrs.keys()) if (action.test(prop)) return false;
+	return true;
+}
+
+function scrolls({ token, direct }: ClassToken) {
+	return (
+		direct && token && /^overflow(?:-[xy])?-(?:auto|scroll)$/.test(responsiveUtility(token) ?? "")
+	);
+}
+
+function focusOnly(index: Node | undefined, scrolls: boolean): boolean {
+	if (index?.type === "ConditionalExpression")
+		return focusOnly(index.consequent, scrolls) && focusOnly(index.alternate, scrolls);
+	if (index?.type === "Identifier") return index.name === "undefined";
+	if (index?.type === "Literal") return scrolls && index.value === 0;
+	return (
+		index?.type === "UnaryExpression" &&
+		index.operator === "-" &&
+		index.argument.type === "Literal" &&
+		index.argument.value === 1
+	);
+}
+
 type Component = { name: string; primitive: boolean };
+type ClassToken = { node: Node; token?: string; direct: boolean };
 export type Violation = { key: string; detail: string; productElement: boolean };
 
 function elementGuidance(tag: string) {
@@ -211,24 +268,22 @@ export function uiViolations(
 	const pattern = file.startsWith("packages/web/src/ui/patterns/");
 	const product = file.startsWith("packages/web/src/") && !file.startsWith("packages/web/src/ui/");
 
-	function checkClasses(value: Node | undefined, name: string, native: boolean, depth = 0) {
+	function collectClasses(
+		value: Node | undefined,
+		native: boolean,
+		visit: (node: Node, token?: string) => void,
+		depth = 0,
+	) {
 		const node = resolve(value);
 		if (!node) return;
-		const invalid = (problem: string) =>
-			report(
-				native ? `<${name}> classes` : name,
-				node,
-				`${problem} on <${name}>. ${native ? elementGuidance(name) : "Use a variant or size, or put spacing on the parent."}`,
-				native && product,
-			);
-		const unresolved = () => invalid("Can't verify layout classes");
+		const unresolved = () => visit(node);
 		if (depth > 20) return unresolved();
 		const check = (part: Node | null | undefined) => {
-			if (part) checkClasses(part, name, native, depth + 1);
+			if (part) collectClasses(part, native, visit, depth + 1);
 		};
 		const inspect = (text: string) => {
 			for (const token of text.split(/\s+/)) {
-				if (token && !layoutOnly(token, name)) invalid(`"${token}"`);
+				if (token) visit(node, token);
 			}
 		};
 		switch (node.type) {
@@ -308,11 +363,28 @@ export function uiViolations(
 		}
 		const tag = element.name.type === "JSXIdentifier" ? element.name.name : "";
 		const native = /^[a-z]/.test(tag);
+		if (!component && !pattern && !native) continue;
+		const classes: ClassToken[] = [];
+		for (const [prop, value] of attrs) {
+			const direct = prop === "class" || prop === "className";
+			if (!direct && !/.+ClassName$/.test(prop)) continue;
+			collectClasses(value, native, (node, token) => {
+				classes.push({ node, token, direct });
+			});
+		}
+		const passive = native && !renderTargets.has(element) && passiveElement(attrs);
+		const structural = passive && STRUCTURAL.has(tag);
 		const role = attrs.get("role");
+		// Moving focus to a heading or letting a keyboard scroll a region doesn't make it a control.
+		const focusTarget =
+			attrs.has("tabIndex") &&
+			passive &&
+			(structural || /^(?:pre|h[1-6])$/.test(tag)) &&
+			focusOnly(attrs.get("tabIndex"), classes.some(scrolls));
 		const interactive =
 			RAW.has(tag) ||
 			attrs.has("onClick") ||
-			attrs.has("tabIndex") ||
+			(attrs.has("tabIndex") && !focusTarget) ||
 			(role?.type === "Literal" && role.value === "button");
 		const styled = attrs.has("className") || attrs.has("class") || attrs.has("style");
 		if (native && interactive && (!renderTargets.has(element) || styled)) {
@@ -323,9 +395,21 @@ export function uiViolations(
 			);
 		}
 		if (!component && !pattern && !(product && native)) continue;
-		for (const [prop, value] of attrs) {
-			if (/^(?:class|className|.+ClassName)$/.test(prop))
-				checkClasses(value, component?.name ?? tag, native);
+		const name = component?.name ?? tag;
+		for (const { node, token, direct } of classes) {
+			if (
+				token &&
+				(layoutOnly(token, name) ||
+					(direct && structural && !interactive && structuralPadding(token)))
+			)
+				continue;
+			const problem = token ? `"${token}"` : "Can't verify layout classes";
+			report(
+				native ? `<${name}> classes` : name,
+				node,
+				`${problem} on <${name}>. ${native ? elementGuidance(name) : "Use a variant or size, or put spacing on the parent."}`,
+				native && product,
+			);
 		}
 	}
 	return violations;

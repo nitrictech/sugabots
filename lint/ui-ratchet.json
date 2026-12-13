@@ -151,8 +151,7 @@
 		"Meter": 1
 	},
 	"packages/web/src/screens/DeckDrawings.tsx": {
-		"<article>": 1,
-		"<div>": 1
+		"<article>": 1
 	},
 	"packages/web/src/screens/DeckPresent.tsx": {
 		"<button>": 2,
@@ -252,7 +251,6 @@
 		"<div>": 1
 	},
 	"packages/web/src/screens/MessageFiles.tsx": {
-		"<div>": 1,
 		"DialogContent": 9,
 		"DialogTitle": 1,
 		"DialogTrigger": 6,
@@ -264,7 +262,6 @@
 		"import IconTile from @/ui/primitives/icon-tile.tsx": 1
 	},
 	"packages/web/src/screens/MessageMarkdown.tsx": {
-		"<div>": 1,
 		"Button": 4
 	},
 	"packages/web/src/screens/MessageReactions.tsx": {
@@ -296,9 +293,7 @@
 		"import Tip from @/ui/patterns/tip.tsx": 1
 	},
 	"packages/web/src/screens/ProviderSettings.tsx": {
-		"<section>": 1,
 		"<span>": 2,
-		"<ul>": 1,
 		"DialogDescription": 1,
 		"DropdownMenuTrigger": 9,
 		"Input": 1,
@@ -340,15 +335,12 @@
 		"import SearchField from @/ui/patterns/search-field.tsx": 1
 	},
 	"packages/web/src/screens/ToolApprovalCard.tsx": {
-		"<div>": 2,
 		"Button": 16,
 		"DialogContent": 7,
 		"import CloseButton from @/ui/patterns/close-button.tsx": 1
 	},
 	"packages/web/src/screens/ToolCallValue.tsx": {
 		"<a>": 1,
-		"<div>": 1,
-		"<pre>": 1,
 		"Button": 1
 	},
 	"packages/web/src/screens/TypingIndicator.tsx": {
