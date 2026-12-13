@@ -80,6 +80,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
 		 */
 		const askingConnector = async (request: QuestionRequest = spaceForm) => {
 			const told: unknown[] = [];
+			// Aborted when the case says the server stopped waiting and the call ended.
+			const callEnded = new AbortController();
 			const definition = { name: "find", inputSchema: { type: "object" as const } };
 			const session: ServerSession = {
 				list: async () => ({
@@ -95,7 +97,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				}),
 				run: async (_listing, _name, _input, _options, ask) => {
 					const answer = ask
-						? await ask({ message: "Which space?", request }, new AbortController().signal)
+						? await ask({ message: "Which space?", request }, callEnded.signal)
 						: "nobody to ask";
 					told.push(answer);
 					return { content: [{ type: "text", text: JSON.stringify(answer) }] };
@@ -111,7 +113,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				httpClients: { for: () => fetch },
 				connect,
 			});
-			return { connectorTools, connect, told };
+			return { connectorTools, connect, told, endCall: () => callEnded.abort() };
 		};
 
 		/** The question the chat's tool call waits on, once its server has asked it. */
@@ -232,8 +234,27 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
 			expect(told).toEqual([{ action: "cancel" }]);
 			expect(await shownCall()).toMatchObject({
-				question: { status: "cancelled", closedBecause: "newMessage" },
+				question: { status: "closed", closedBecause: "newMessage" },
 			});
+		});
+
+		it("tells the server nobody answered, and closes the question, once its call ends", async () => {
+			const { connectorTools, told, endCall } = await askingConnector();
+			const { model } = calling(CALL_TOOL, { tool: "wiki__find", arguments: {} });
+
+			const running = loop.runTurn(chatId, { model, connectorTools, events });
+			const asked = await askedQuestion();
+			endCall();
+			await running;
+
+			expect(told).toEqual([{ action: "cancel" }]);
+			expect(await shownCall()).toMatchObject({
+				question: { status: "closed", closedBecause: "callEnded" },
+			});
+			expect((await chatsAs(askerId).approvals(workspaceId)).waiting).toEqual([]);
+			await expect(
+				chatsAs(askerId).answerQuestion({ ...asked, answer: { action: "decline" } }),
+			).rejects.toMatchObject({ _tag: "ConnectorQuestionClosed" });
 		});
 
 		it("opens a page's question as one, with nothing to fill in", async () => {

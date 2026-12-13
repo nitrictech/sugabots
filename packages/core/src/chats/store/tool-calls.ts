@@ -95,7 +95,7 @@ export function toConnectorQuestion(question: AskedQuestion): ConnectorQuestion 
 		askerId: question.askerId,
 		askerName: question.asker.name,
 		status: question.status,
-		...(question.status === "cancelled" &&
+		...(question.status === "closed" &&
 			question.closedBecause && { closedBecause: question.closedBecause }),
 		askedAt: question.askedAt.toISOString(),
 		settledAt: question.settledAt?.toISOString() ?? null,

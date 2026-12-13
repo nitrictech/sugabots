@@ -17,8 +17,9 @@ import { ChatLink } from "@/shell/ChatLink.tsx";
 import { ConnectorMark } from "@/ui/connector-mark.tsx";
 import { EmptyState } from "@/ui/empty-state.tsx";
 import { PageBackLink } from "@/ui/settings-page.tsx";
+import { ConnectorQuestionCard } from "./ConnectorQuestionCard.tsx";
 import { Answer, ApprovalDestination, ExactRequest } from "./ToolApprovalCard.tsx";
-import { awaitsApproval } from "./tool-activity.ts";
+import { awaitsAnswer, awaitsApproval } from "./tool-activity.ts";
 
 /** A request as the member's approvals list it: waiting on their decision, or answered. */
 type ListedRequest =
@@ -39,6 +40,21 @@ export function ApprovalPage({ callId }: { callId: string }) {
 			<EmptyState title="This request is no longer here">
 				It may have been answered a while ago, or its chat removed.
 			</EmptyState>
+		);
+	}
+	const { question, chatId } = found.request;
+	if (found.kind === "waiting" && question && chatId && awaitsAnswer(found.request.call)) {
+		return (
+			<div className="tab-bar-clearance min-h-0 flex-1 overflow-y-auto">
+				<div className="mx-auto w-full max-w-md px-4 pt-8 pb-8">
+					<ConnectorQuestionCard
+						key={question.id}
+						call={found.request.call}
+						question={question}
+						chatId={chatId}
+					/>
+				</div>
+			</div>
 		);
 	}
 	return <ApprovalDetail key={callId} found={found} />;

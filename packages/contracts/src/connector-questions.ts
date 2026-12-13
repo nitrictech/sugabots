@@ -128,21 +128,20 @@ export type QuestionAnswer = typeof questionAnswerSchema.Type;
 
 /**
  * How a question stands: waiting for its asker, answered or declined by
- * them, or closed unanswered (see `QuestionClosure`). Stored values keep
- * the `cancelled` spelling.
+ * them, or closed unanswered (see `QuestionClosure`).
  */
-const questionStatusSchema = Schema.Literals(["pending", "answered", "declined", "cancelled"]);
+const questionStatusSchema = Schema.Literals(["pending", "answered", "declined", "closed"]);
 
 export type QuestionStatus = typeof questionStatusSchema.Type;
 
 /**
  * Why a question closed unanswered: its asker wrote a new message, the
- * reply was stopped, nobody answered in time, or the call ended first, as
- * when the server stopped waiting.
+ * turn was interrupted, nobody answered in time, or the call ended first,
+ * as when the server gave up waiting.
  */
 export const questionClosureSchema = Schema.Literals([
 	"newMessage",
-	"stopped",
+	"interrupted",
 	"timedOut",
 	"callEnded",
 ]);
@@ -160,7 +159,7 @@ export const connectorQuestionSchema = Schema.Struct({
 	askerId: uuidSchema,
 	askerName: Schema.String,
 	status: questionStatusSchema,
-	/** Why it closed unanswered; only on a `cancelled` question. */
+	/** Why it closed unanswered; only on a `closed` question. */
 	closedBecause: Schema.optional(questionClosureSchema),
 	askedAt: isoTimestampSchema,
 	/** When it was answered, declined or closed; null while it waits. */

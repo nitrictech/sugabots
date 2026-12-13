@@ -206,7 +206,11 @@ export function useReviewToolCall(chatId: string | null, approvalId: string | un
  */
 export function useAnswerQuestion(chatId: string, call: Pick<ToolCallPart, "id" | "question">) {
 	const queries = useQueryClient();
-	const refresh = () => queries.invalidateQueries({ queryKey: ["chat", chatId] });
+	const refresh = () =>
+		Promise.all([
+			queries.invalidateQueries({ queryKey: ["chat", chatId] }),
+			refreshEveryWorkspaceApprovals(queries),
+		]);
 	return useMutation({
 		mutationKey: ["answer-question", call.question?.id],
 		mutationFn: async (answer: QuestionAnswer) =>

@@ -454,7 +454,7 @@ function questionNote(call: ToolCallPart): string | undefined {
 			return `Answered by ${question.askerName}`;
 		case "declined":
 			return `Declined by ${question.askerName}`;
-		case "cancelled":
+		case "closed":
 			return "Question closed unanswered";
 		default:
 			return undefined;

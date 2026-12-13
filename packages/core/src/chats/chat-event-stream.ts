@@ -32,7 +32,11 @@ export const approvalHandler =
 							? [event.toolCall.id]
 							: undefined;
 				// A connector's question waits on its asker alone, who is told it came or settled.
-				if (event._tag === "ToolCallQuestionAsked" || event._tag === "ToolCallQuestionSettled") {
+				if (
+					event._tag === "ToolCallQuestionAsked" ||
+					event._tag === "ToolCallQuestionSettled" ||
+					(event._tag === "ToolCallFinished" && event.toolCall.question)
+				) {
 					const { id, question } = event.toolCall;
 					if (question) {
 						pending.push({
@@ -40,7 +44,6 @@ export const approvalHandler =
 							event: streamEvent("approvals.changed", { toolCallId: id }),
 						});
 					}
-					continue;
 				}
 				if (!approval) continue;
 				for (const recipient of yield* query((db) => approvalAudience(db, approval))) {

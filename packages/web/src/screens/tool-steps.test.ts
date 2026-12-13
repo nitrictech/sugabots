@@ -52,7 +52,7 @@ function asking(status: ConnectorQuestion["status"]): Partial<ToolCallPart> {
 			askerId: "0199a3a0-0000-7000-8000-0000000000a1",
 			askerName: "Rowan",
 			status,
-			...(status === "cancelled" && { closedBecause: "timedOut" as const }),
+			...(status === "closed" && { closedBecause: "timedOut" as const }),
 			askedAt: "2026-09-14T00:00:00.000Z",
 			settledAt: pending ? null : "2026-09-14T00:00:01.000Z",
 		},
@@ -188,6 +188,6 @@ describe("what a call's line says of its connector's question", () => {
 		expect(note("pending")).toBe("Waiting for Rowan to answer");
 		expect(note("answered")).toBe("Answered by Rowan");
 		expect(note("declined")).toBe("Declined by Rowan");
-		expect(note("cancelled")).toBe("Question closed unanswered");
+		expect(note("closed")).toBe("Question closed unanswered");
 	});
 });

@@ -296,7 +296,7 @@ export const make = Effect.gen(function* () {
 			const closed = yield* query((db) =>
 				db
 					.update(connectorQuestion)
-					.set({ status: "cancelled", closedBecause, settledAt })
+					.set({ status: "closed", closedBecause, settledAt })
 					.where(and(which, eq(connectorQuestion.status, "pending")))
 					.returning({ toolCallId: connectorQuestion.toolCallId }),
 			);
@@ -449,7 +449,7 @@ export const make = Effect.gen(function* () {
 						if (claimed.length === 0) return false;
 						// A question the earlier execution left waiting can't be answered: nobody waits on it.
 						yield* announceSettled(
-							yield* closeWaiting(eq(connectorQuestion.toolCallId, callId), "stopped"),
+							yield* closeWaiting(eq(connectorQuestion.toolCallId, callId), "interrupted"),
 						);
 						return true;
 					}),
@@ -471,7 +471,7 @@ export const make = Effect.gen(function* () {
 							ToolCallEvent.Abandon({ userMessage, closedBecause: "replyFailed" }),
 						);
 						if (!interrupted) return undefined;
-						const [change] = yield* endedChanges([interrupted], "stopped");
+						const [change] = yield* endedChanges([interrupted], "interrupted");
 						if (!change) return undefined;
 						yield* emit([ChatEvent.ToolCallFinished(change)]);
 						return change.toolCall;
@@ -740,7 +740,7 @@ export const make = Effect.gen(function* () {
 						);
 						const ended = yield* endedChanges(
 							abandoned.filter((row) => row !== undefined),
-							"stopped",
+							"interrupted",
 						);
 						yield* emit(ended.map((change) => ChatEvent.ToolCallFinished(change)));
 					}),
@@ -863,6 +863,8 @@ export const make = Effect.gen(function* () {
 				"answerQuestion",
 				transaction(
 					Effect.gen(function* (): Effect.fn.Return<AnswerOutcome, never, Database | Transaction> {
+						// The call first, as ending it does, so an answer waits for a call that is ending.
+						yield* lockedCall(eq(toolCall.id, callId));
 						const [found] = yield* query((db) =>
 							db
 								.select({ question: connectorQuestion, callStatus: toolCall.status })

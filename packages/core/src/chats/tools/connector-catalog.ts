@@ -233,7 +233,7 @@ export interface TurnSide {
 	readonly askAsker?: (
 		callId: string,
 		question: ServerQuestion,
-		signals: { readonly stopped: AbortSignal | undefined; readonly callEnded: AbortSignal },
+		signals: { readonly interrupted: AbortSignal | undefined; readonly callEnded: AbortSignal },
 	) => Promise<ServerAnswer>;
 }
 
@@ -516,7 +516,7 @@ export function from({
 					const { askAsker } = turn;
 					if (!askAsker || !callId) return undefined;
 					return (question, callEnded) =>
-						askAsker(callId, question, { stopped: options.abortSignal, callEnded });
+						askAsker(callId, question, { interrupted: options.abortSignal, callEnded });
 				};
 				const loadListing = (target: OwnedTarget) =>
 					Effect.gen(function* () {
