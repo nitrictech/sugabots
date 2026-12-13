@@ -281,9 +281,17 @@ Commits & PR titles must use `conventional commits` format (i.e. `type(optional 
 
 ## UI development
 
-Start with the [UI guide](packages/web/src/ui/COMPONENTS.md). Look for a
-pattern first, then compose primitives. Ask the UI owner before introducing
-a pattern or primitive, changing a design token or modifying stock shadcn.
+Start with the [UI guide](packages/web/src/ui/COMPONENTS.md) for task choices,
+layer boundaries and approved exceptions. Look for a pattern first, then
+compose primitives. Ask the UI owner before introducing a pattern or
+primitive, changing a design token or customizing a component.
+
+Use [Storybook](#run-storybook) to find components and check their APIs.
+**Tokens** shows [colors, typography, spacing and radius](http://localhost:6006/?path=/story/tokens-reference--colors).
+**Primitives** includes generated Docs and examples for shadcn. **Patterns**
+shows recurring tasks. **Product** and **Views** cover the app's components
+and screens. For anything marked “To replace”, use the
+[listed replacement](packages/web/src/ui/components/to-replace.md).
 
 `bun run lint:ui` checks imports, raw controls and classes on components.
 Each entry in [the UI ratchet](lint/ui-ratchet.json) belongs to one file and
@@ -291,20 +299,24 @@ one component, element or import. After removing a violation, run
 `bun run lint:ui --update` and commit the reduction. CI also checks the
 counts against the PR's base branch.
 
-`bun run check:shadcn` compares installed components with the pinned CLI's
-[snapshot](lint/shadcn.json) offline. A weekly workflow opens a draft PR
-when upstream changes. Run `bun run check:shadcn --refresh` with network
-access after intentionally adding, removing or upgrading a component.
-Review the snapshot diff and run the offline check again.
+### Install a shadcn primitive
 
-Storybook groups the app's UI into five sections. [Tokens](http://localhost:6006/?path=/story/tokens-reference--colors)
-shows the installed colors, typography, spacing, and radius. Use the theme switcher
-to check light and dark. Primitives includes shadcn's examples alongside our
-components. Patterns shows compositions of primitives. Product and Views
-cover the app's own components and screens. Components still to be replaced
-are under "To replace" in Primitives and Patterns.
-Stories live beside the production components in `packages/web/src`.
-Keep story-only support beside the stories in `*.test-support.ts` or `*.test-support.tsx` files.
+1. After approval, run `bunx shadcn@4.23.0 add <component>` from `packages/web`.
+   Review the diff, including any dependencies. Keep stock files as the CLI
+   writes them and preserve existing approved changes.
+2. In the [shadcn registry](packages/web/scripts/shadcn-components.ts), add
+   each new primitive by file name without the extension. Say when to use it
+   in `description`. In `examples`, map each selected upstream section heading
+   to a short usage note. The generator includes Demo automatically. Set
+   `change` only for an approved source change and explain why it's needed.
+3. From the repository root, run `bun run check:shadcn --refresh` with
+   network access. Review changes to the pinned CLI's [snapshot](lint/shadcn.json).
+   Run `bun run check:shadcn` to compare installed components with it
+   offline. Check the generated Docs and examples in Storybook. Leave
+   generated files out of commits.
+
+Update the registry and refresh the snapshot after intentional removals
+or upgrades too. A weekly workflow opens a draft PR when upstream changes.
 
 ### Contractions
 
@@ -437,19 +449,19 @@ upgrading it shows every screenshot it changes for review.
 
 ### Write stories
 
-1. Look for an existing control or composition before adding one. Reuse the
-   design tokens in `packages/web/src/ui/tokens/`, the controls
-   in `packages/web/src/ui/primitives/` and the compositions in
-   `packages/web/src/ui/patterns/`.
+1. For custom components, describe when to use them in JSDoc and document
+   non-obvious requirements alongside the prop types. Keep stories beside
+   the component in `packages/web/src` and story-only support in adjacent
+   `*.test-support.ts` or `*.test-support.tsx` files.
 2. Import `preview` from `#storybook/preview` and use `preview.meta` /
-   `meta.story` (CSF Next). Keep each story to one state or use case.
-3. Use real components, semantic tokens, and realistic deterministic fixtures.
-   Add a short description saying when the pattern is useful.
-4. Use `storybook/test` for interaction assertions. Test visible outcomes and
-   keyboard behavior, not implementation details.
-5. Check light and dark themes and relevant viewports from the toolbar.
+   `meta.story` (CSF Next). Set `component` on the meta for a single component
+   so Storybook can read its JSDoc and props. Keep each story to one state
+   or use case.
+3. Use real components, semantic tokens and realistic deterministic fixtures.
+4. Use `storybook/test` to assert visible outcomes and keyboard behavior.
+5. Check light and dark themes at wide and narrow widths from the toolbar.
 6. Run the story tests and the web type check. Stories tagged `ai-generated`
-   need human review; remove the tag once reviewed.
+   need human review. Remove the tag once reviewed.
 
 `packages/web/.storybook/preview.tsx` loads the app's real CSS and fonts and
 provides tooltips; it does not recreate the theme.
@@ -472,6 +484,11 @@ With `bun run storybook` running, connect your agent to
 <http://localhost:6006/mcp> over Streamable HTTP and name the server `storybook`
 (see [Storybook's MCP instructions](https://storybook.js.org/docs/ai/mcp/overview#3-add-the-mcp-server-to-your-agent)).
 
+Start with `docs-list`, then use `docs-show` for the component you're
+considering. If MCP is unavailable or incomplete, read the source JSDoc,
+prop types and colocated stories directly. For stock primitives, see the
+generated Docs and examples in Storybook.
+
 | Tool                               | Use                                          |
 | ---------------------------------- | -------------------------------------------- |
 | `docs-list`                        | Find documented components and story IDs     |
@@ -481,9 +498,11 @@ With `bun run storybook` running, connect your agent to
 | `stories-preview`                  | Get preview links for review                 |
 
 The component manifest is at <http://localhost:6006/manifests/components.html>.
-Props are extracted with `react-docgen`, because TypeScript 7 lacks the compiler
-API `react-docgen-typescript` needs. Where it can't resolve inherited or complex
-props, read the source types and add explicit story controls.
+Storybook 11 uses the web package's `react-docgen` dev dependency to extract
+props and JSDoc. Keep it explicit. Storybook treats it as an optional peer, and
+TypeScript 7 lacks the compiler API that `react-docgen-typescript` needs.
+For inherited or complex props that Storybook can't resolve, read the source
+types and add explicit story controls.
 
 Import components from their source modules, such as
 `@/ui/primitives/button.tsx`. The manifest may suggest `@sugabots/web` imports,

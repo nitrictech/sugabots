@@ -104,8 +104,8 @@ jobs:
       - name: Build Storybook
         run: bun run build:storybook
 
-      - name: Check the component guide's story links
+      - name: Check Storybook guides and example coverage
         run: bun run check:component-stories
 
-      - name: Check shadcn components match the guide
+      - name: Check shadcn components against the registry and snapshot
         run: bun run check:shadcn

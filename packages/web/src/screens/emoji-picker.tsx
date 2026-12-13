@@ -10,17 +10,16 @@ import { useRecentEmoji } from "@/lib/recent-emoji.ts";
 import { noMatchesLabel } from "@/lib/search-filter.ts";
 import { SectionLabel } from "@/ui/primitives/section-label.tsx";
 
-/*
- * A searchable grid of every emoji, by category, with a skin tone to pick
- * them in, and over it a row of the ones last chosen in this browser. The
- * emoji are the app's own, built with it, so opening it reaches no other
- * site, and once they have loaded for the page it opens with them at once.
- * Typing filters the grid, by name or shortcode, and hides the recent row,
- * the arrow keys move through the grid, and Enter chooses.
- */
-
 const COLUMNS = 9;
 
+/**
+ * An inline emoji grid with categories, a skin tone selector and a row of
+ * recent picks from this browser. Use `EmojiPickerPopover` to open it from a button.
+ *
+ * Searching by name or shortcode hides the recent picks. Use the arrow keys
+ * to move through the results and Enter to choose. Frimousse uses emoji data
+ * bundled with the app, so it loads once per page without contacting another site.
+ */
 export function EmojiPicker({
 	onSelect,
 }: {

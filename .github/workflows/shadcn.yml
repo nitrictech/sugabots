@@ -39,4 +39,4 @@ jobs:
           git push origin "$branch"
           gh pr create --head "$branch" --base "$GITHUB_REF_NAME" --draft \
             --title "chore(web): refresh the shadcn snapshot" \
-            --body 'Run bun run check:shadcn to find affected components. Review the upstream changes, update stock files with the pinned CLI, and preserve the approved changes in the guide before marking this ready.'
+            --body 'Run bun run check:shadcn to find affected components. Review the upstream changes, update stock files with the pinned CLI, and preserve the approved changes in packages/web/scripts/shadcn-components.ts before marking this ready.'

@@ -1,224 +1,83 @@
 # UI components
 
-Start with the task the member needs to complete. The app uses shadcn/ui (Base UI / Nova, `base-nova`), Tailwind v4 and Lucide icons.
+Start with the member's task. The app uses shadcn/ui (Base UI, neutral Nova, `base-nova`), Tailwind v4 and Lucide icons.
 
 ## Choosing a component
 
-1. Use an existing [pattern](patterns/) for a recurring task. Start with [SettingsPage](patterns/settings-page.tsx), [DialogForm](patterns/dialog-form.tsx), [DeleteDialog](patterns/delete-dialog.tsx) or [EmptyState](patterns/empty-state.tsx) when one fits.
-2. Otherwise compose [primitives](primitives/) with their documented options. Check the [component list](#components) and shadcn examples. Avoid the [components to replace](components/to-replace.md).
-3. If several screens need the same composition, propose a pattern to the UI owner.
-4. If a building block is missing, propose a primitive. Ask before building a new pattern or primitive or changing a stock file.
+1. Reuse a [pattern](#patterns) for the task. Otherwise compose [primitives](primitives/) with their documented options. Check the [alternatives](#alternatives) and [components to replace](components/to-replace.md) before importing.
+2. Use [Storybook](http://localhost:6006/) as the catalog. With the Storybook MCP, find components with `docs-list` and check their APIs with `docs-show`. If MCP is unavailable or incomplete, read the source JSDoc, prop types and stories directly.
+3. If nothing fits, explain what you checked and why. Propose a pattern for a recurring task or a primitive for a missing building block. Ask the UI owner before adding either, changing a design token, customizing a component or replacing a stock component.
+
+Custom components document usage in JSDoc, prop types and colocated stories. For shadcn, use the generated Docs and examples. See [Combinations](primitives/combinations/) for options used together in the app and [Changes](primitives/changes/) for approved behavior that differs from stock.
 
 ## Layer boundaries
 
-| Layer | Owns |
+| Layer | Responsibility |
 |---|---|
-| [Design tokens](tokens/theme.css) | The stock theme and its [approved overrides](tokens/overrides.css). Keep product styles with the product. |
-| [Primitives](primitives/) | Controls, their variants and raw interactive elements. Only primitives import Base UI. |
-| [Patterns](patterns/) | Presentational compositions. Patterns may reuse other patterns without circular imports. Screens, routes and the shell supply data and actions. |
+| [Design tokens](tokens/) | Define shared theme values. Keep product styles with the product. |
+| [Primitives](primitives/) | Only primitives draw raw controls, import Base UI or define visual variants. They can use design tokens and other primitives. |
+| [Patterns](patterns/) | Compose primitives and other patterns without cycles. Accept data and callbacks from the product. |
 
-Pass layout classes only, such as width, margin and gap. Use variants for appearance and sizes for control height and padding. A plain element in a screen may use design tokens. Keep the SDK, routing and data fetching out of all three layers.
+Screens, routes and the shell own product data and actions. Keep imports from the rest of the app, contracts, the SDK, routing and data fetching out of all three UI layers.
 
-`bun run lint:ui` reports new uses per file and component. After removing one, run `bun run lint:ui --update` to lower the count.
-
-## Rules
-
-1. See [Patterns](#patterns) for the options and compositions to use for common tasks.
-2. Ask the UI owner before customizing. Say what you checked and why it doesn’t fit.
-3. After a yes, record the reason in the component’s **Ours** row, its [custom component entry](#custom-components), or a short comment at the change. A customization without approval and a recorded reason is a defect. Remove it.
-4. Some shadcn components are replaced by something else on purpose. Their **Ours** row says **Not used: use <replacement>** with the reason. Use the replacement, never the shadcn component. Replacing one is a customization: ask a human first.
-5. Install approved shadcn components from `packages/web` with `bunx shadcn@4.23.0 add <component>`. Keep stock files as the CLI writes them. Add the guide entry and run `bun run check:shadcn --refresh` from the repo root.
-6. Use the same pattern for the same task across the app. Name each section for what it controls and put brief help next to what it explains.
-7. Use the [design token reference](http://localhost:6006/?path=/story/tokens-reference--colors) to choose colors, typography, spacing, and radius. Use the theme switcher to check both light and dark.
-8. Check the whole page in light and dark at wide and narrow widths. Check each element in its relevant states, including hover, keyboard focus, disabled, loading, empty, error, overflow, and scrolling.
-
-## Design tokens
-
-[app.css](../app.css) imports Tailwind, the utilities from `shadcn/tailwind.css`, the app's fonts and then the two theme files in order.
-
-1. [theme.css](tokens/theme.css) is the neutral Base Nova theme from `bunx shadcn@4.23.0 apply nova`, starting at `@custom-variant dark`. Regenerate in a scratch project with the same `components.json` so the CLI cannot overwrite an approved component change.
-2. [overrides.css](tokens/overrides.css) holds the changes approved by the UI owner. Override stock names here. The only additional roles are `success` and `warning`.
-
-Bot tints, member names, the member's own bubble, suggestions and slide colors belong to the screens that draw them. The Tailwind check limits palette classes to the approved files and hues. Embedded bot pages still receive the names documented by the file tools through [page-frame.ts](../lib/page-frame.ts).
+Pass only layout classes such as width, margin and gap. Use variants for appearance and sizes for control height and padding. Plain elements in screens may use design tokens.
 
 ## Patterns
 
-| Task | Composition to copy |
-|---|---|
-| Settings | Use [SettingsPage](patterns/settings-page.tsx) for the page and SettingsGroup for each named section. For a new composition, see [preferences.tsx] for control rows, [account-access.tsx] for text fields and [payments.tsx] for linked rows. |
-| List page | Projects, bots, and other record lists use `Card` + `Table` with a `CardTitle` and a labeled small outline button in `CardAction`. Use medium-weight names and muted details so members can scan the rows. [recent-transactions.tsx] |
-| Empty page | Use [EmptyState](patterns/empty-state.tsx) with a title, a brief description and an action that gives the member a next step. See the [Empty demo][empty-demo]. |
-| Create automation or connector | Open a full-page form from both lists. [Field → Form][field-form] |
-| New project dialog | Use one `FieldGroup`. Stack labels on narrow screens and align label and control columns where they fit. Reuse the [Project Color Picker](components/project-color-picker.md) so creation and settings offer the same project colors. [Dialog → Edit profile][dialog-demo], [Field → Responsive Layout][field-responsive] |
-| Confirm a destructive action | Use [DeleteDialog](patterns/delete-dialog.tsx). Name the destructive action and let Cancel take focus. See [Alert Dialog → Destructive][alert-dialog-destructive]. |
-| On/off in a row | Put the labeled `Switch` in the row so the setting and its control read together. [preferences.tsx] |
-| Failed run | Show a visible error title and short explanation with a labeled “View run” link to the failed run. Use `AlertAction` and check the rendered padding, text weight, and action alignment against Nova. [Alert → Action][alert-action] |
-| Model and bot pickers | Use `SelectTrigger` for a short list or `ComboboxInput` for a searchable list. [Field → Select][field-select], [Combobox → Basic][combobox-basic] |
-| Search with a shortcut | Put the icon in the start addon and `Kbd` directly in the end addon. [Input Group → Kbd][input-group-kbd] |
-| Links and buttons | Use `Button` for actions. For navigation, apply `buttonVariants` to the router’s `Link`. A primitive can accept an unstyled anchor through its `render` prop. Standalone anchors, including ones styled with `buttonVariants`, fail lint. Base UI `Button` applies the button role even with `nativeButton={false}`. [Button → As Link][button-as-link] |
+Use the same pattern for the same task across the app. Name sections for what they control and put brief help beside what it explains.
 
-[preferences.tsx]: https://github.com/shadcn-ui/ui/blob/main/apps/v4/registry/bases/base/blocks/preview-02/cards/preferences.tsx
-[account-access.tsx]: https://github.com/shadcn-ui/ui/blob/main/apps/v4/registry/bases/base/blocks/preview-02/cards/account-access.tsx
-[payments.tsx]: https://github.com/shadcn-ui/ui/blob/main/apps/v4/registry/bases/base/blocks/preview-02/cards/payments.tsx
-[recent-transactions.tsx]: https://github.com/shadcn-ui/ui/blob/main/apps/v4/registry/bases/base/blocks/preview-02/cards/recent-transactions.tsx
-[empty-demo]: https://ui.shadcn.com/docs/components/base/empty
-[field-form]: https://ui.shadcn.com/docs/components/base/field#form
-[field-responsive]: https://ui.shadcn.com/docs/components/base/field#responsive-layout
-[field-select]: https://ui.shadcn.com/docs/components/base/field#select
-[dialog-demo]: https://ui.shadcn.com/docs/components/base/dialog
-[alert-dialog-destructive]: https://ui.shadcn.com/docs/components/base/alert-dialog#destructive
-[alert-action]: https://ui.shadcn.com/docs/components/base/alert#action
-[combobox-basic]: https://ui.shadcn.com/docs/components/base/combobox#basic
-[input-group-kbd]: https://ui.shadcn.com/docs/components/base/input-group#kbd
-[button-as-link]: https://ui.shadcn.com/docs/components/base/button#as-link
+| Task | Composition |
+|---|---|
+| Settings | Use [SettingsPage](patterns/settings-page.tsx) with a `SettingsGroup` per named section. For a new layout, see shadcn's [controls][preferences], [text fields][account] and [linked rows][payments]. |
+| Form rows | Put `FieldDescription` below `FieldLabel` in `FieldContent`. Connect help and errors to the control with `aria-describedby`. Keep a labeled `Switch` in the row for an on/off setting. [Field examples](primitives/combinations/field.stories.tsx) |
+| List page | For projects, bots and other records, put `Table` in `Card` with a `CardTitle` and a labeled small outline button in `CardAction`. Use medium-weight names and muted details. Use `Item` for rows without shared columns. [List example](primitives/combinations/card.stories.tsx) |
+| Empty page | Center [EmptyState](patterns/empty-state.tsx) with a title, a brief explanation and an action that gives the member a next step. |
+| Create an automation or connector | Open a full-page form from each list. |
+| New project | Use [DialogForm](patterns/dialog-form.tsx) with one `FieldGroup`. Stack labels on narrow screens and align labels and controls in columns where they fit. Use [ProjectColorPicker](../shell/AvatarPicker.tsx) for the same palette as project settings. |
+| Confirm a destructive action | Use [DeleteDialog](patterns/delete-dialog.tsx). Explain the consequence, name the action and let Cancel take focus. |
+| Failed run | Show an error title, a short explanation and a “View run” link in `AlertAction`. Check the padding, text weight and action alignment against Nova. [Alert example](primitives/combinations/alert.stories.tsx) |
+| Model and bot pickers | Use `SelectTrigger` for a short list or `ComboboxInput` for a searchable one. |
+| Search with a shortcut | Put the icon in the start addon of an [InputGroup](primitives/combinations/input-group.stories.tsx) and `Kbd` directly in the end addon. |
+| Actions and navigation | Use `Button` for actions. Give icon-only buttons an accessible name and a tooltip. For button-like navigation, apply `buttonVariants` to the router's `Link`. Base UI's `Button` keeps the button role even with `nativeButton={false}`. A primitive's `render` target may be an unstyled anchor. Standalone anchors fail lint. |
+
+[preferences]: https://github.com/shadcn-ui/ui/blob/main/apps/v4/registry/bases/base/blocks/preview-02/cards/preferences.tsx
+[account]: https://github.com/shadcn-ui/ui/blob/main/apps/v4/registry/bases/base/blocks/preview-02/cards/account-access.tsx
+[payments]: https://github.com/shadcn-ui/ui/blob/main/apps/v4/registry/bases/base/blocks/preview-02/cards/payments.tsx
+
+## Alternatives
+
+- **Chart** would bring in Recharts. Use [TanStack Charts](https://tanstack.com/charts/latest) for its [smaller bundle](https://tanstack.com/charts/latest/docs/comparison). It isn't installed yet. Check its release status before proposing it.
+- **Toast** is for brief results such as a save, optionally with an action like Undo. The planned replacement for our custom `toast.tsx` is [shadcn's Base UI Toast](https://ui.shadcn.com/docs/components/base/toast). It isn't installed yet. Don't add new imports of the custom file. Sonner is only for upstream examples. Use `Alert` for a message that must stay visible and `FieldError` for a field error.
 
 ## Approved changes
 
-Each customization a human approved, and why. Anything not listed here or in a component's file is a defect.
+The [shadcn registry](../../scripts/shadcn-components.ts) records installed primitives, approved changes to their source and the examples to generate. Keep stock files as the CLI writes them. Follow the [installation steps](../../../../CONTRIBUTING.md#install-a-shadcn-primitive) for approved additions. Record the reason for other exceptions here or beside the change. Remove unapproved or unexplained customizations.
 
-| Change | Where | Why |
-|---|---|---|
-| Rubik, JetBrains Mono, and `text-xs` at `0.8125rem` | [overrides.css](tokens/overrides.css) | Keep the app's reading and code fonts. The smallest size is 13px at a 16px root and scales with the browser's font setting. |
-| Light `muted-foreground` and `destructive` | [overrides.css](tokens/overrides.css) | Improve text contrast on secondary surfaces and the destructive button's tint. The owner accepts the stock destructive button's lower contrast on hover. |
-| `success` and `warning` | [overrides.css](tokens/overrides.css) | Status messages need distinct, legible colors in both themes. |
-| `max-h-dialog-body` (50vh) | [layout.css](../screens/layout.css) | shadcn's scrolling dialog body uses `max-h-[50vh]`; our lint bans bracketed values. |
-| `w-auto` on `DropdownMenuContent` opened from an icon or short trigger | [Dropdown Menu](components/dropdown-menu.md) | Stock width matches the trigger, so items wrap. |
-| One `SidebarGroupAction` per group; faces use `Avatar` size `sm` (24px) | [Sidebar](components/sidebar.md) | Stock group actions share one spot; stock Avatar has no 22px size. |
-| A collapsible group's chevron sits beside its name, without `ml-auto` | [Sidebar](components/sidebar.md) | At the far right it draws over the group action. |
-| A row's `SidebarMenuAction` uses `showOnHover`; its `SidebarMenuBadge` takes `group-hover/menu-item:hidden group-focus-within/menu-item:hidden` | [Sidebar](components/sidebar.md) | Stock badge and action share the right edge and overlap. |
-| `ml-auto` on a `Kbd` shortcut inside a `SidebarMenuButton`, as Search's ⌘K | [Sidebar](components/sidebar.md) | The stock button lays its contents from the left, so the shortcut would sit against the label. |
-| `w-sidebar-icon-rail` (`--sidebar-width-icon` + 1px) | [layout.css](../screens/layout.css) | shadcn's nested sidebars (sidebar-09) size the icon sidebar with `w-[calc(var(--sidebar-width-icon)+1px)]`. Our lint bans bracketed values. |
-| The sidebar in a [Resizable](components/resizable.md) panel, filling it with `w-full` (and `flex-row overflow-hidden` beside the rail, as sidebar-09's frame has) | [Shell.tsx](../shell/Shell.tsx), [Sidebar.tsx](../shell/Sidebar.tsx) | Members asked to drag the sidebar wider or narrower, and shadcn's Sidebar can't: its `SidebarRail` looks like a resize handle but only folds it. So the panel sets the width, and the sidebar uses `collapsible="none"` with `w-full` in place of stock's `w-(--sidebar-width)`. Folding uses the panel's own collapse, which the header toggle drives. The panel group sets its height to 100% inline, so `SidebarProvider` sets the visible height with `h-visible min-h-0`. This lets `SidebarContent` scroll between Search and the account menu. |
-| Icon-rail places use `p-1 [&_svg]:size-auto` on `SidebarMenuButton`, with faces drawn at 24px | [Sidebar](components/sidebar.md) | Bot faces and project tiles are 24px; stock forces icons to 16px, which shrank faces below tiles and pushed tiles off-centre in the highlight. |
-| An icon-rail place shows its unread or needs-you dot at the mark's corner, on the `SidebarMenuItem` | [Sidebar](components/sidebar.md) | Stock icon sidebars have no badges; without the dot, what waits in a bot or project is hidden while its own sidebar is open. |
-| A bot's or project's row puts its name in a span that cuts it short (bold while something in it is new), and its unread, needs-you and problem marks in an end span with `ml-auto` that never shrinks, inside `SidebarMenuButton` or `SidebarMenuSubButton` | [Sidebar](components/sidebar.md) | Stock only cuts its last part short and has no badge for nested rows; marks follow the name, and a long name squeezed them. |
-| A bot's or project's sidebar keeps its own chat list ([OwnerWork](../shell/OwnerWork.tsx)) inside `SidebarContent` | [Sidebar](components/sidebar.md) | Its rows hold two lines (title and time, then who's in the chat and its message count) and a Resolve action on hover. `SidebarMenuButton` is a single 32px line that forces 16px icons, so it can't keep that look; shadcn's own sidebar-09 hand-builds its rich rows too. |
-| `min-w-0` on a bot's or project's sidebar, beside the icon rail | [OwnerSidebar](../shell/OwnerSidebar.tsx) | sidebar-09 gives it `flex-1` and the whole `--sidebar-width`. Its rows wrap, but ours cut a long chat title short on one line, which held the sidebar at the whole width, so the rail pushed its right edge, with the search, row shading and Resolve, out of sight. |
+### Design tokens
 
-## Components
+Use the [token reference](http://localhost:6006/?path=/story/tokens-reference--colors) for colors, typography, spacing and radius. [app.css](../app.css) loads Tailwind, shadcn utilities and fonts before these files, in order.
 
-One line each. Open a component’s file for its options, stories, our changes, and combinations: options used together in our pages, each with a story.
+1. [theme.css](tokens/theme.css) is the stock neutral Base Nova theme starting at `@custom-variant dark`. Regenerate with `bunx shadcn@4.23.0 apply nova` in a scratch project with the same [components.json](../../components.json) to protect approved changes.
+2. [overrides.css](tokens/overrides.css) keeps Rubik and JetBrains Mono and sets `text-xs` to `0.8125rem` (13px at a 16px root, scaling with browser settings). Light `muted-foreground` and `destructive` improve contrast on secondary surfaces and destructive tints. The owner accepts the stock destructive button's lower hover contrast. The only extra roles, `success` and `warning`, keep status messages distinct in both themes.
 
-### Forms and input
+Keep bot tints, member names, the member's own bubble, suggestions and slide colors in their screens. Palette classes are limited to approved files and hues. [page-frame.ts](../lib/page-frame.ts) preserves the names the file tools document for embedded bot pages.
 
-| Component | What |
-|---|---|
-| [Calendar](components/calendar.md) | A calendar grid for picking a date or range. |
-| [Date Picker](components/date-picker.md) | A date field built with [Calendar](components/calendar.md) and [Popover](components/popover.md). |
-| [Field](components/field.md) | A form field that groups controls with labels and help text. |
-| [Input](components/input.md) | A single-line form input. |
-| [Input Group](components/input-group.md) | An input with space for icons, buttons, or help text. |
-| [Input OTP](components/input-otp.md) | A code field with slots and paste support. |
-| [Label](components/label.md) | A text label linked to a form control. |
-| [Slider](components/slider.md) | A control for picking a value along a track. |
-| [Textarea](components/textarea.md) | A multiline text input. |
+### Layout and controls
 
-### Choosing one of several
+- On [scrolling dialogs](primitives/combinations/dialog.stories.tsx), use `max-h-dialog-body overflow-y-auto -mx-4 px-4` on the body to keep actions visible and the scrollbar at the edge. [layout.css](../screens/layout.css) names Nova's 50vh limit because lint bans bracketed values.
+- Use `w-auto` on `DropdownMenuContent` opened from icons or short labels so items don't wrap to the trigger width.
+- Use `field-sizing-fixed resize-y` on `Textarea` for long descriptions so members can drag them taller.
 
-| Component | What |
-|---|---|
-| [Checkbox](components/checkbox.md) | A control with checked and unchecked states. |
-| [Combobox](components/combobox.md) | An input that suggests options as you type. |
-| [Native Select](components/native-select.md) | A styled browser select. |
-| [Radio Group](components/radio-group.md) | A visible set of choices where one can be picked. |
-| [Select](components/select.md) | A button that opens a list of choices. |
-| [Switch](components/switch.md) | An on/off control. |
-| [Toggle Group](components/toggle-group.md) | A group of buttons with pressed and unpressed states. |
+### Sidebar
 
-### Actions
+- In a [collapsible group](primitives/combinations/sidebar.stories.tsx), keep the chevron beside the label without `ml-auto`. The right edge has room for one `SidebarGroupAction`. Use `Avatar` size `sm` for faces (24px is the closest stock size to 22px).
+- A row's badge and action share the right edge. Pair `SidebarMenuAction showOnHover` with `group-hover/menu-item:hidden group-focus-within/menu-item:hidden` on `SidebarMenuBadge`. Push a `Kbd` shortcut to the end of `SidebarMenuButton` with `ml-auto`.
+- [Shell](../shell/Shell.tsx) uses `ResizablePanel` so members can drag the sidebar wider or narrower. `SidebarRail` only folds. The header toggle collapses the panel. Give [Sidebar](../shell/Sidebar.tsx) `collapsible="none"` and `w-full` so the panel sets the width. Use `h-visible min-h-0` on `SidebarProvider` so content scrolls between Search and the account menu.
+- Beside the [icon rail](../shell/IconRail.tsx), use `flex-row overflow-hidden` on the frame and `min-w-0` on [OwnerSidebar](../shell/OwnerSidebar.tsx) so long titles can't push controls out of view. `w-sidebar-icon-rail` in [layout.css](../screens/layout.css) gives the rail its icon width plus a 1px border without a bracketed value.
+- On the rail, `p-1 [&_svg]:size-auto` on `SidebarMenuButton` centers 24px faces and project tiles without shrinking icons to 16px. Put the unread or needs-you dot on `SidebarMenuItem` at the mark's corner so it stays visible when the sidebar folds.
+- In bot and project rows, use [RowName and RowEnd](../shell/SidebarBot.tsx) inside `SidebarMenuButton` or `SidebarMenuSubButton`. Truncate the name and bold it for new activity. Keep unread, needs-you and problem marks in a separate `ml-auto shrink-0` span so long names can't squeeze them.
+- Keep [OwnerWork](../shell/OwnerWork.tsx) in `SidebarContent`. Its two-line chat rows and Resolve action on hover don't fit a single-line menu button.
 
-| Component | What |
-|---|---|
-| [Button](components/button.md) | A control that runs an action. |
-| [Button Group](components/button-group.md) | A container that styles related buttons as a group. |
-| [Toggle](components/toggle.md) | A button that stays pressed until toggled again. |
+## Finishing a change
 
-### Overlays and dialogs
-
-| Component | What |
-|---|---|
-| [Alert Dialog](components/alert-dialog.md) | A modal that shows an important message and asks for a response. |
-| [Dialog](components/dialog.md) | A modal window for a focused task. |
-| [Drawer](components/drawer.md) | A panel that slides in from the edge of the screen. |
-| [Hover Card](components/hover-card.md) | A preview opened by hovering over a link. |
-| [Popover](components/popover.md) | A small overlay anchored to a trigger. |
-| [Sheet](components/sheet.md) | A dialog at the edge of the screen for related content. |
-| [Tooltip](components/tooltip.md) | A short hint shown on hover or focus. |
-
-### Menus
-
-| Component | What |
-|---|---|
-| [Command](components/command.md) | A searchable menu of commands or destinations. |
-| [Context Menu](components/context-menu.md) | A menu opened by right-clicking a target. |
-| [Dropdown Menu](components/dropdown-menu.md) | A button that opens a menu of actions. |
-| [Menubar](components/menubar.md) | An always-visible bar of command menus. |
-
-### Feedback and status
-
-| Component | What |
-|---|---|
-| [Alert](components/alert.md) | A callout that stays on the page. |
-| [Badge](components/badge.md) | A small label for a status, count, or category. |
-| [Empty](components/empty.md) | A placeholder for a view with no content. |
-| [Progress](components/progress.md) | An indicator of how much of a task is complete. |
-| [Skeleton](components/skeleton.md) | A placeholder shaped like content that’s loading. |
-| [Sonner](components/sonner.md) | A React component for brief toast notices. |
-| [Spinner](components/spinner.md) | An animated loading indicator. |
-| [Toast](components/toast.md) | A brief notice that disappears. |
-
-### Lists and layout
-
-| Component | What |
-|---|---|
-| [Accordion](components/accordion.md) | Stacked headings that each open a section. |
-| [Card](components/card.md) | A container with a header, body, and optional footer. |
-| [Collapsible](components/collapsible.md) | A single panel that opens and closes. |
-| [Data Table](components/data-table.md) | A guide for composing [Table](components/table.md) with TanStack Table. |
-| [Item](components/item.md) | A list row with a title, optional media, description, and actions. |
-| [Resizable](components/resizable.md) | A panel layout with draggable, keyboard-operable dividers. |
-| [Scroll Area](components/scroll-area.md) | A scrollable region with styled scrollbars. |
-| [Separator](components/separator.md) | A divider between pieces of content. |
-| [Table](components/table.md) | A responsive layout for rows and columns. |
-
-### Navigation
-
-| Component | What |
-|---|---|
-| [Breadcrumb](components/breadcrumb.md) | A trail of links showing where the current page sits. |
-| [Navigation Menu](components/navigation-menu.md) | A menu of links to site destinations. |
-| [Pagination](components/pagination.md) | Controls for moving between pages of results. |
-| [Sidebar](components/sidebar.md) | A side panel with configurable sections. |
-| [Tabs](components/tabs.md) | Labeled controls that show one panel at a time. |
-
-### Display
-
-| Component | What |
-|---|---|
-| [Aspect Ratio](components/aspect-ratio.md) | A frame that keeps a set width-to-height ratio. |
-| [Avatar](components/avatar.md) | An identity image with a fallback. |
-| [Carousel](components/carousel.md) | A swipeable series of slides built with Embla. |
-| [Chart](components/chart.md) | shadcn's chart pieces, built on Recharts. |
-| [Direction](components/direction.md) | A provider that sets the app's reading direction. |
-| [Kbd](components/kbd.md) | A label styled as a keyboard key. |
-| [Typography](components/typography.md) | Styles for headings, paragraphs, lists, and other text. |
-
-### Custom components
-
-| Component | What |
-|---|---|
-| [Connector Mark](components/connector-mark.md) | Keep connectors recognizable with brand logos and a fallback when a logo is missing. |
-| [Emoji Picker](components/emoji-picker.md) | Find emoji by search or category, reuse recent picks, and choose skin tones. |
-| [Emoji Picker Popover](components/emoji-picker-popover.md) | Keep reaction buttons compact and return focus to the trigger after a pick is accepted. |
-| [Live Dot](components/live-dot.md) | Make live bot activity easy to spot with a pulse that respects reduced motion. |
-| [Meter](components/meter.md) | Give capacity readings meter semantics so assistive technology can announce the current level and range. |
-| [Middle Truncated](components/middle-truncated.md) | Keep the file extension visible when the name is too long. |
-| [Private Mark](components/private-mark.md) | Show and announce private status beside a name in a compact space. |
-| [Project Color Picker](components/project-color-picker.md) | Show the actual project palette and keep the choices consistent in creation and settings. |
-| [Spaced Text](components/spaced-text.md) | Separate short details visually and preserve spaces for screen readers and copied text. |
-| [useCommittedDraft](components/use-committed-draft.md) | A text draft that commits trimmed changes on blur or Enter in an input. Escape restores the saved value. |
-| [useCopy](components/use-copy.md) | Copies text and reports success or failure in the control's label for two seconds. |
-
-## To replace
-
-Custom components to swap for shadcn ones. Not for new code: [list](components/to-replace.md).
+Once the design is settled, check the whole page in light and dark at wide and narrow widths. Include relevant hover, keyboard focus, disabled, loading, empty, error, overflow and scrolling states. Follow the [story and lint instructions](../../../../CONTRIBUTING.md#ui-development). After removing a violation, run `bun run lint:ui --update` and commit the smaller ratchet.

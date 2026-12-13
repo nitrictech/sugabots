@@ -73,7 +73,11 @@ export function BotColorPicker({
 	);
 }
 
-/** ProjectColorPicker picks a project's color from the project palette. */
+/**
+ * Use these swatches in both the new project dialog and project settings so
+ * members choose from the same project palette. Pass the selected color as
+ * `value` and update it in `onChange` when a member clicks or uses the arrow keys.
+ */
 export function ProjectColorPicker({
 	value,
 	onChange,

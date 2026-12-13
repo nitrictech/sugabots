@@ -6,6 +6,7 @@ const meta = preview.meta({
 	component: PrivateMark,
 });
 
+/** Keep the lock beside the project name when there's little room for a status label. */
 export const Default = meta.story({
 	render: () => (
 		<div className="flex items-center gap-2">

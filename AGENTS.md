@@ -72,5 +72,5 @@ While the owner is still iterating on a design, make each change and hand it bac
 
 - Start `bun run storybook` and use the `storybook` MCP's `docs-list` and `docs-show` to find existing components and verify their APIs. If the MCP is unavailable, inspect colocated stories and component types directly.
 - Use `get-storybook-story-instructions` before editing stories. Keep stories beside production components and cover meaningful states with deterministic fixtures.
-- Use the components and options `COMPONENTS.md` lists, and the design tokens in `packages/web/src/ui/tokens/`.
+- Document custom components in JSDoc, prop types and colocated stories. Storybook generates the guides. Record shadcn examples and approved changes in `packages/web/scripts/shadcn-components.ts`. Use the design tokens in `packages/web/src/ui/tokens/`.
 - When finishing, verify with MCP `test-run` (or `bun run test:storybook` when MCP is unavailable), inspect relevant light/dark and narrow-viewport stories, and include preview links in the handoff.

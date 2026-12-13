@@ -64,7 +64,7 @@ function ProjectLook() {
 	);
 }
 
-/** The project mark shows the selected color. */
+/** Choose a swatch from the shared project palette to preview the color on the project mark. */
 export const PickProjectColor = meta.story({
 	render: () => <ProjectLook />,
 	play: async ({ canvas, userEvent }) => {

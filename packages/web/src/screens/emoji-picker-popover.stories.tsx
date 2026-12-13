@@ -24,8 +24,10 @@ const meta = preview.meta({
 	},
 });
 
+/** Open the picker from “Add reaction”. Choosing any emoji returns focus to the button. */
 export const Default = meta.story({});
 
+/** The “React” button opens a dialog named “Choose a reaction” for screen readers. */
 export const TriggerAndLabel = meta.story({
 	name: "trigger / label",
 	args: {
@@ -39,11 +41,13 @@ export const TriggerAndLabel = meta.story({
 	},
 });
 
+/** Use the header to remind members which announcement they're reacting to. */
 export const Header = meta.story({
 	name: "header",
 	args: { header: <p>Choose a reaction for the release announcement.</p> },
 });
 
+/** A duplicate reaction keeps the picker open. A new reaction closes it and restores focus. */
 export const OnSelect = meta.story({
 	name: "onSelect",
 	render: function SelectReaction(args) {
@@ -81,6 +85,7 @@ export const OnSelect = meta.story({
 	},
 });
 
+/** Keep the status in sync with the picker, including when Escape dismisses it. */
 export const OnOpenChange = meta.story({
 	name: "onOpenChange",
 	render: function ReactionStatus(args) {

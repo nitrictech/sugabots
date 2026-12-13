@@ -4,10 +4,12 @@ import { useEffect, useState } from "react";
 const COPY_RESULT_MS = 2000;
 
 /**
- * Puts text on the clipboard and, for two seconds after, says how it went in
- * the copying control's label: "Copied", or "Couldn't copy" where the browser
- * refuses, as it does on a page served over plain HTTP. `idleLabel` is the
- * label the rest of the time.
+ * Call `copy(text)` from a copy button and use `label` as its accessible name.
+ * For two seconds it reads “Copied” on success or “Couldn't copy” if the
+ * browser blocks clipboard access, as it can over plain HTTP. Then it returns
+ * to `idleLabel`. Use `copied` to show a success icon during that time.
+ *
+ * For brief feedback after another action, use a toast.
  */
 export function useCopy(idleLabel: string) {
 	const [result, setResult] = useState<"copied" | "failed">();

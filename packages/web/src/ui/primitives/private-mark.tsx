@@ -1,6 +1,9 @@
 import { Lock } from "lucide-react";
 
-/** The lock after a private project's or bot's name. */
+/**
+ * Place this small lock after a private project's or bot's name. Screen readers
+ * announce it as “Private”. Use `Badge` for a role or other status.
+ */
 export function PrivateMark() {
 	return (
 		<Lock
