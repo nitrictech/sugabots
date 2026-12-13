@@ -197,18 +197,20 @@ export async function connectServer(
 /**
  * Routes a session's questions to the call that asked them, one at a time
  * for each call. A question asked on the call's own response stream, or inside
- * its result, reaches the handler in that call's async context. One a 2025
- * server sends on the session's separate stream carries no context, so it
- * goes to the session's only running call that takes questions; with
- * several, or none, nobody is asked.
+ * its result, reaches the handler in that call's async context; one asked in a
+ * call that takes none is told nobody answered. One a 2025 server sends on the
+ * session's separate stream carries no context, or the context of a call that
+ * has since ended, so it goes to the session's only running call that takes
+ * questions; with several, or none, nobody is asked.
  */
 function callQuestions() {
 	type CallAsk = (question: ServerQuestion) => Promise<ServerAnswer>;
-	const asking = new AsyncLocalStorage<CallAsk | undefined>();
+	const asking = new AsyncLocalStorage<CallAsk>();
 	const running = new Set<CallAsk>();
+	const takesNone: CallAsk = async () => NOBODY_ANSWERED;
 	return {
 		during: async (ask: AskAsker | undefined, call: () => unknown): Promise<unknown> => {
-			if (!ask) return await asking.run(undefined, call);
+			if (!ask) return await asking.run(takesNone, call);
 			const ended = new AbortController();
 			let asked: Promise<unknown> = Promise.resolve();
 			const oneAtATime: CallAsk = (question) => {
@@ -225,11 +227,12 @@ function callQuestions() {
 			}
 		},
 		answer: async (request: ElicitationRequest): Promise<ElicitResult> => {
-			const [only, ...others] = running;
-			const ask = asking.getStore() ?? (others.length === 0 ? only : undefined);
 			const question = readServerQuestion(request.params);
-			if (!ask || !question) return NOBODY_ANSWERED;
-			return await ask(question);
+			if (!question) return NOBODY_ANSWERED;
+			const inCall = asking.getStore();
+			if (inCall === takesNone || (inCall && running.has(inCall))) return await inCall(question);
+			const [only, ...others] = running;
+			return only && others.length === 0 ? await only(question) : NOBODY_ANSWERED;
 		},
 	};
 }

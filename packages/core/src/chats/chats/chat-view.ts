@@ -91,7 +91,12 @@ import {
 	replyTurnRelation,
 	toParticipant,
 } from "../store/participants.ts";
-import { latestQuestions, toConnectorQuestion, toToolCallPart } from "../store/tool-calls.ts";
+import {
+	latestQuestions,
+	toConnectorQuestion,
+	toQuestionForAsker,
+	toToolCallPart,
+} from "../store/tool-calls.ts";
 import { fixedApprovalInput } from "../tools/approvers.ts";
 import { Turns } from "../turns/turns.ts";
 import { toAutomationFeed, toProjectChat } from "./chat.ts";
@@ -365,7 +370,13 @@ const approvalsFor = (workspaceId: string, memberId: string, reachesChat: Reache
 			const question = questions.get(row.call.id);
 			if (!question) return [];
 			const request = toApprovalRequest(row);
-			return [{ ...request, call: { ...request.call, question: toConnectorQuestion(question) } }];
+			return [
+				{
+					...request,
+					call: { ...request.call, question: toConnectorQuestion(question) },
+					question: toQuestionForAsker(question),
+				},
+			];
 		});
 		const resolved = yield* query((db) => resolvedApprovalRows(db, workspaceId, reachesChat));
 		return {

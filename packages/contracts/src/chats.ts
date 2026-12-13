@@ -5,6 +5,7 @@ import {
 	runStateSchema,
 	runTriggerKindSchema,
 } from "./automations.ts";
+import { askedQuestionSchema } from "./connector-questions.ts";
 import {
 	botParticipantSchema,
 	MESSAGE_MAX_LENGTH,
@@ -163,6 +164,8 @@ const approvalRequestSchema = Schema.Struct({
 	chatId: Schema.NullOr(uuidSchema),
 	/** The chat members open that it is in. */
 	rootChatId: Schema.NullOr(uuidSchema),
+	/** The connector's question the call waits on the member to answer, in full; absent for an approval. */
+	question: Schema.optional(askedQuestionSchema),
 });
 
 export type ApprovalRequest = typeof approvalRequestSchema.Type;

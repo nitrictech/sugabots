@@ -32,7 +32,7 @@ import { IconButton } from "@/ui/icon-button.tsx";
 import { LabelledRule } from "@/ui/labelled-rule.tsx";
 import { MemberAvatar } from "@/ui/member-avatar.tsx";
 import { Tip } from "@/ui/tip.tsx";
-import { ConnectorQuestionCard } from "./ConnectorQuestionCard.tsx";
+import { ChatQuestionCard } from "./ConnectorQuestionCard.tsx";
 import {
 	type AnsweringFace,
 	isTyping,
@@ -495,14 +495,13 @@ function ChatMessage({
 		if (segment.type === "tool_call") {
 			const call = segment.toolCall;
 			if (!bot) return null;
-			const { question } = call;
-			if (awaitsAnswer(call) && question) {
+			if (awaitsAnswer(call)) {
 				// Only the member the reply acts for is asked; the others read its work line.
-				if (question.askerId !== viewerId) return null;
+				if (call.question?.askerId !== viewerId) return null;
 				return (
 					<div key={segment.key} className="w-full max-w-md pt-1.5 pb-1">
-						<ConnectorQuestionCard
-							call={{ ...call, question }}
+						<ChatQuestionCard
+							call={call}
 							chatId={message.chatId}
 							connector={markedConnectors.get(splitToolKey(call.tool).handle)}
 						/>

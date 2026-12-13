@@ -1,4 +1,8 @@
-import type { ConnectorQuestion, ToolCallPart } from "@sugabots/contracts";
+import type {
+	ConnectorQuestion,
+	AskedQuestion as QuestionForAsker,
+	ToolCallPart,
+} from "@sugabots/contracts";
 import { desc, eq, inArray } from "drizzle-orm";
 import { Effect } from "effect";
 import type { Executor } from "../../database/database.ts";
@@ -84,18 +88,26 @@ export const latestQuestions = Effect.fn("ToolCalls.latestQuestions")(function* 
 	);
 });
 
+/** The question as everyone who reads its chat is shown it: whom it waits on, and how it stands. */
 export function toConnectorQuestion(question: AskedQuestion): ConnectorQuestion {
 	return {
 		id: question.id,
 		askerId: question.askerId,
 		askerName: question.asker.name,
-		message: question.message,
-		request: question.request,
 		status: question.status,
 		...(question.status === "cancelled" &&
 			question.closedBecause && { closedBecause: question.closedBecause }),
 		askedAt: question.askedAt.toISOString(),
 		settledAt: question.settledAt?.toISOString() ?? null,
+	};
+}
+
+/** The question as its asker alone is shown it, with what the server asks. */
+export function toQuestionForAsker(question: AskedQuestion): QuestionForAsker {
+	return {
+		...toConnectorQuestion(question),
+		message: question.message,
+		request: question.request,
 	};
 }
 

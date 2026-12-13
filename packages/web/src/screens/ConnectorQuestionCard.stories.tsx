@@ -1,4 +1,4 @@
-import type { ConnectorQuestion, ToolCallPart } from "@sugabots/contracts";
+import type { AskedQuestion, ToolCallPart } from "@sugabots/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { HttpResponse, http } from "msw";
 import { useEffect, useState } from "react";
@@ -11,7 +11,7 @@ const PHONE = { viewport: { value: "galaxys9", isRotated: false } };
 
 const linear: MarkedConnector = { name: "Linear", markId: "linear" };
 
-const releaseForm: ConnectorQuestion = {
+const releaseForm: AskedQuestion = {
 	id: "0199a3a0-0000-7000-8000-0000000000c1",
 	askerId: "0199a3a0-0000-7000-8000-0000000000a1",
 	askerName: "Rowan",
@@ -70,13 +70,14 @@ const releaseForm: ConnectorQuestion = {
 	settledAt: null,
 };
 
-const signIn: ConnectorQuestion = {
+const signIn: AskedQuestion = {
 	...releaseForm,
 	message: "Sign in to Linear so I can see your private teams.",
 	request: { mode: "url", url: "https://linear.app/oauth/authorize?client_id=sugabots&state=4f2c" },
 };
 
-function asking(question: ConnectorQuestion): ToolCallPart & { question: ConnectorQuestion } {
+function asking(question: AskedQuestion): ToolCallPart {
+	const { message: _, request: __, ...state } = question;
 	return {
 		type: "tool_call",
 		id: "0199a3a0-0000-7000-8000-000000000001",
@@ -85,7 +86,7 @@ function asking(question: ConnectorQuestion): ToolCallPart & { question: Connect
 		output: null,
 		status: "running",
 		approval: null,
-		question,
+		question: state,
 		error: null,
 		atOffset: 0,
 		startedAt: "2026-12-11T09:00:00.000Z",
@@ -102,6 +103,7 @@ const meta = preview.meta({
 	tags: ["ai-generated"],
 	args: {
 		call: asking(releaseForm),
+		question: releaseForm,
 		chatId: "0199a3a0-0000-7000-8000-0000000000b2",
 		connector: linear,
 	},
@@ -145,7 +147,7 @@ export const Form = meta.story({
 				questionId: releaseForm.id,
 				answer: {
 					action: "accept",
-					content: { team: "growth", estimate: 3, labels: [], notify: true },
+					content: { team: "growth", estimate: 3, notify: true },
 				},
 			}),
 		);
@@ -154,7 +156,7 @@ export const Form = meta.story({
 
 /** A page the connector sends the member to, such as a sign-in, shown in full before it opens. */
 export const Page = meta.story({
-	args: { call: asking(signIn) },
+	args: { call: asking(signIn), question: signIn },
 	play: async ({ canvas }) => {
 		await expect(canvas.getByRole("textbox", { name: "Page" })).toHaveValue(
 			"https://linear.app/oauth/authorize?client_id=sugabots&state=4f2c",

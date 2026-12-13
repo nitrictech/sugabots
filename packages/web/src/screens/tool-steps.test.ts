@@ -51,8 +51,6 @@ function asking(status: ConnectorQuestion["status"]): Partial<ToolCallPart> {
 			id: "0199a3a0-0000-7000-8000-0000000000c1",
 			askerId: "0199a3a0-0000-7000-8000-0000000000a1",
 			askerName: "Rowan",
-			message: "Which team?",
-			request: { mode: "url", url: "https://linear.app/connect" },
 			status,
 			...(status === "cancelled" && { closedBecause: "timedOut" as const }),
 			askedAt: "2026-09-14T00:00:00.000Z",

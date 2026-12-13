@@ -69,7 +69,7 @@ export const make = Effect.gen(function* () {
 	const settled = (call: { readonly id: string; readonly chatId: string }, questionId: string) => {
 		const heard = Effect.promise(async (signal) => {
 			for await (const { event } of events.subscribe(chatStream(call.chatId), { signal })) {
-				if (event.type === "tool_call.updated" && changedCall(event) === call.id) return;
+				if (event.type === "tool_call.updated" && settledQuestion(event) === questionId) return;
 			}
 		});
 		const read = Effect.gen(function* () {
@@ -79,13 +79,14 @@ export const make = Effect.gen(function* () {
 				yield* Effect.sleep(CHECK_EVERY);
 			}
 		});
-		// Read once heard of, since the event may be of another change of the call.
-		return Effect.raceFirst(Effect.andThen(heard, read), read);
+		return Effect.raceFirst(heard, read);
 	};
 
 	return Service.of({
 		ask: (fence, call, askerId, question, signals) =>
 			Effect.gen(function* () {
+				// A question the server sends as its call ends is answered at once, never shown.
+				if (signals.callEnded.aborted || signals.stopped?.aborted) return NOBODY_ANSWERED;
 				const questionId = yield* calls
 					.askQuestion(fence, call.id, { askerId, ...question })
 					.pipe(Effect.orElseSucceed(() => undefined));
@@ -130,10 +131,14 @@ function aborted(signal: AbortSignal | undefined): Effect.Effect<void> {
 	});
 }
 
-/** The id of the call a `tool_call.updated` event carries. */
-function changedCall(event: object): string | undefined {
+/** The id of the question a `tool_call.updated` event says no longer waits, if it says so of one. */
+function settledQuestion(event: object): string | undefined {
 	const changed = "toolCall" in event ? event.toolCall : undefined;
-	return typeof changed === "object" && changed !== null && "id" in changed
-		? String(changed.id)
-		: undefined;
+	const question =
+		typeof changed === "object" && changed !== null && "question" in changed
+			? changed.question
+			: undefined;
+	if (typeof question !== "object" || question === null) return undefined;
+	const { id, status } = question as { id?: unknown; status?: unknown };
+	return typeof id === "string" && status !== "pending" ? id : undefined;
 }

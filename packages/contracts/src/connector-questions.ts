@@ -149,15 +149,16 @@ export const questionClosureSchema = Schema.Literals([
 
 export type QuestionClosure = typeof questionClosureSchema.Type;
 
-/** A connector's question, as the tool call that asked it shows it. */
+/**
+ * A connector's question as the tool call that asked it shows it to everyone
+ * who reads the chat: whom it waits on and how it stands, without what it
+ * asks, which only its asker is shown (see `askedQuestionSchema`).
+ */
 export const connectorQuestionSchema = Schema.Struct({
 	id: uuidSchema,
 	/** The member who answers it: the asker of the turn that made the call. */
 	askerId: uuidSchema,
 	askerName: Schema.String,
-	/** What the server says it needs, in its own words. */
-	message: Schema.String,
-	request: questionRequestSchema,
 	status: questionStatusSchema,
 	/** Why it closed unanswered; only on a `cancelled` question. */
 	closedBecause: Schema.optional(questionClosureSchema),
@@ -167,6 +168,16 @@ export const connectorQuestionSchema = Schema.Struct({
 });
 
 export type ConnectorQuestion = typeof connectorQuestionSchema.Type;
+
+/** A connector's question as its asker is shown it: what the server asks, too. */
+export const askedQuestionSchema = Schema.Struct({
+	...connectorQuestionSchema.fields,
+	/** What the server says it needs, in its own words. */
+	message: Schema.String,
+	request: questionRequestSchema,
+});
+
+export type AskedQuestion = typeof askedQuestionSchema.Type;
 
 /**
  * Why `content` doesn't answer `form`, for its asker to read, or undefined

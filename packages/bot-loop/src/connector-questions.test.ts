@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { QuestionRequest } from "@sugabots/contracts";
+import { chatStream, type QuestionRequest } from "@sugabots/contracts";
 import { seedMember } from "@sugabots/core/authentication/seed.test-support";
 import { AutomationRunner } from "@sugabots/core/chats/automations/automation-runner";
 import { startRunning } from "@sugabots/core/chats/automations/testing";
@@ -130,9 +130,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			throw new Error("The connector's question was never asked");
 		};
 
-		/** The chat's tool call as its asker reads it. */
-		const shownCall = async () => {
-			const { messages } = await chatsAs(askerId).get(chatId);
+		/** The chat's tool call as `memberId`, its asker unless given, reads it. */
+		const shownCall = async (memberId = askerId) => {
+			const { messages } = await chatsAs(memberId).get(chatId);
 			return messages.flatMap((shown) => shown.parts).find((part) => part.type === "tool_call");
 		};
 
@@ -143,14 +143,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			const running = loop.runTurn(chatId, { model, connectorTools, events });
 			const asked = await askedQuestion();
 			expect(await shownCall()).toMatchObject({
-				question: {
-					askerId,
-					message: "Which space?",
-					request: spaceForm,
-					status: "pending",
-					settledAt: null,
-				},
+				question: { askerId, status: "pending", settledAt: null },
 			});
+			expect((await chatsAs(askerId).approvals(workspaceId)).waiting).toMatchObject([
+				{ question: { id: asked.questionId, message: "Which space?", request: spaceForm } },
+			]);
 			await chatsAs(askerId).answerQuestion({
 				...asked,
 				answer: { action: "accept", content: { space: "Design" } },
@@ -180,6 +177,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			]);
 			expect(await chatsAs(askerId).attention(workspaceId)).toMatchObject({ waitingApprovals: 1 });
 			expect((await chatsAs(editor).approvals(workspaceId)).waiting).toEqual([]);
+			// Others in the chat see that it waits on the asker, never what it asks.
+			expect(await shownCall(editor)).toMatchObject({ question: { status: "pending" } });
+			expect(JSON.stringify(await shownCall(editor))).not.toContain("Which space?");
+			const onTheChat = delivered.filter(({ stream }) => stream === chatStream(chatId));
+			expect(JSON.stringify(onTheChat)).not.toContain("Which space?");
 			await chatsAs(askerId).answerQuestion({ ...asked, answer: { action: "decline" } });
 			await running;
 
@@ -241,7 +243,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
 			const running = loop.runTurn(chatId, { model, connectorTools, events });
 			const asked = await askedQuestion();
-			expect(await shownCall()).toMatchObject({ question: { request: page, status: "pending" } });
+			expect((await chatsAs(askerId).approvals(workspaceId)).waiting).toMatchObject([
+				{ question: { request: page, status: "pending" } },
+			]);
 			await chatsAs(askerId).answerQuestion({ ...asked, answer: { action: "accept" } });
 			await running;
 

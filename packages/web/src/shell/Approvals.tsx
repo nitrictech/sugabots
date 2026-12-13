@@ -51,12 +51,11 @@ export function Approvals() {
 								<SectionHeading>Waiting on you</SectionHeading>
 								<ul className="m-0 flex list-none flex-col gap-2 p-0 pb-5">
 									{waiting.map((request) => {
-										const { call, chatId } = request;
-										const { question } = call;
+										const { call, chatId, question } = request;
 										return (
-											<li key={call.id}>
+											<li key={question?.id ?? call.id}>
 												{awaitsAnswer(call) && question && chatId ? (
-													<ConnectorQuestionCard call={{ ...call, question }} chatId={chatId} />
+													<ConnectorQuestionCard call={call} question={question} chatId={chatId} />
 												) : (
 													<WaitingCard request={request} />
 												)}

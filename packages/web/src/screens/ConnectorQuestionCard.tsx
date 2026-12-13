@@ -1,6 +1,6 @@
 import {
+	type AskedQuestion,
 	answerMismatch,
-	type ConnectorQuestion,
 	type QuestionContent,
 	type QuestionField,
 	type QuestionForm,
@@ -8,6 +8,7 @@ import {
 } from "@sugabots/contracts";
 import { type FormEvent, useId, useState } from "react";
 import { useAnswerQuestion } from "@/lib/chat-query.ts";
+import { useWorkspaceApprovals } from "@/lib/chats.ts";
 import type { MarkedConnector } from "@/lib/connectors.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { connectorLabel, splitToolKey } from "@/lib/tool-names.ts";
@@ -51,18 +52,47 @@ import { Textarea } from "@/ui/textarea.tsx";
  * a line in the reply's work line.
  */
 
-export function ConnectorQuestionCard({
+/**
+ * The question `call` waits on, for its asker reading the chat: what it asks
+ * comes from their own approvals, as the chat shows everyone else only that it
+ * waits. Nothing until those have loaded it.
+ */
+export function ChatQuestionCard({
 	call,
 	chatId,
 	connector,
 }: {
-	call: ToolCallPart & { question: ConnectorQuestion };
+	call: ToolCallPart;
+	chatId: string;
+	connector?: MarkedConnector | undefined;
+}) {
+	const approvals = useWorkspaceApprovals();
+	const question = approvals.data?.waiting.find((request) => request.call.id === call.id)?.question;
+	if (!question || question.id !== call.question?.id) return null;
+	return (
+		<ConnectorQuestionCard
+			key={question.id}
+			call={call}
+			question={question}
+			chatId={chatId}
+			connector={connector}
+		/>
+	);
+}
+
+export function ConnectorQuestionCard({
+	call,
+	question,
+	chatId,
+	connector,
+}: {
+	call: ToolCallPart;
+	question: AskedQuestion;
 	chatId: string;
 	connector?: MarkedConnector | undefined;
 }) {
 	const answer = useAnswerQuestion(chatId, call);
 	const source = connectorLabel(splitToolKey(call.tool).handle, connector?.name);
-	const { question } = call;
 	// The answer stays given from when it is sent until the chat's events say the question settled.
 	const sent = answer.isPending || answer.isSuccess;
 	const failure = answer.error ? failureMessage(answer.error) : undefined;
@@ -364,13 +394,15 @@ function startingValue(field: QuestionField): FieldValue {
 
 /**
  * The form's values as the server reads them: numbers as numbers, a date and
- * time as an instant, and a field left empty left out.
+ * time as an instant, and a field left empty, or a multi-select with nothing
+ * chosen, left out.
  */
 function contentOf(form: QuestionForm, values: Record<string, FieldValue>): QuestionContent {
 	const content: Record<string, QuestionContent[string]> = {};
 	for (const { name, field } of form.fields) {
 		const value = values[name];
-		if (value === undefined || value === "") continue;
+		if (value === undefined || value === "" || (Array.isArray(value) && value.length === 0))
+			continue;
 		if (field.kind === "number" && typeof value === "string") content[name] = Number(value);
 		else if (field.kind === "text" && field.format === "date-time" && typeof value === "string")
 			content[name] = instantOf(value);
