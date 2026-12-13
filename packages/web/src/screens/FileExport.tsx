@@ -1,4 +1,4 @@
-import { ChevronDown, Download, type LucideIcon } from "lucide-react";
+import { ChevronDown, Download, type IconComponent } from "@nitric/suga-icons";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { Button } from "@/ui/primitives/button.tsx";
 import {
@@ -16,7 +16,7 @@ export interface ExportOption {
 	label: string;
 	/** What the member gets, such as "Editable .docx document". */
 	description: string;
-	Icon: LucideIcon;
+	Icon: IconComponent;
 	/** Undefined while this format is unavailable. */
 	onSave: (() => void) | undefined;
 }

@@ -1,5 +1,5 @@
+import { Bell } from "@nitric/suga-icons";
 import { Link, useMatchRoute } from "@tanstack/react-router";
-import { Bell } from "lucide-react";
 import { useAttentionCounts } from "@/lib/chats.ts";
 import { approvalsLink } from "@/lib/links.ts";
 import { useInShell } from "@/lib/sidebar-open.tsx";

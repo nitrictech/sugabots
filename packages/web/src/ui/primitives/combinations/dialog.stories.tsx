@@ -1,4 +1,4 @@
-import { CircleAlertIcon } from "lucide-react";
+import { CircleAlert } from "@nitric/suga-icons";
 import { expect, screen, waitFor } from "storybook/test";
 import preview from "#storybook/preview";
 import { Alert, AlertDescription, AlertTitle } from "@/ui/primitives/alert.tsx";
@@ -88,7 +88,7 @@ export const SaveFailed = meta.story({
 					</Field>
 				</form>
 				<Alert variant="destructive">
-					<CircleAlertIcon />
+					<CircleAlert />
 					<AlertTitle>Couldn't save changes</AlertTitle>
 					<AlertDescription>
 						A project named Board Update already exists. Choose another name and try again.

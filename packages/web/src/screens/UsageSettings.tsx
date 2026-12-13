@@ -1,3 +1,4 @@
+import { ChevronLeft, ChevronRight } from "@nitric/suga-icons";
 import { botPalettes } from "@sugabots/avatars";
 import {
 	type BotColor,
@@ -7,7 +8,6 @@ import {
 	type UsageMonth,
 	type WorkspaceUsage,
 } from "@sugabots/contracts";
-import { ChevronLeft, ChevronRight } from "lucide-react";
 import { type ReactNode, Suspense, useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import { modelName } from "@/lib/model-providers.ts";
@@ -123,7 +123,7 @@ function MonthStepper({
 				label="Previous month"
 				onClick={() => onChange(shiftMonth(month, -1))}
 			>
-				<ChevronLeft strokeWidth={2} />
+				<ChevronLeft />
 			</IconButton>
 			<Text size="sm" weight="medium" align="center" aria-live="polite" className="min-w-16">
 				{monthLabel(month)}
@@ -134,7 +134,7 @@ function MonthStepper({
 				disabled={month >= latest}
 				onClick={() => onChange(shiftMonth(month, 1))}
 			>
-				<ChevronRight strokeWidth={2} />
+				<ChevronRight />
 			</IconButton>
 		</Row>
 	);

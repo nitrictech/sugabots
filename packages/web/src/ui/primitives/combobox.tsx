@@ -1,8 +1,8 @@
 "use client";
 
 import { Combobox as ComboboxPrimitive } from "@base-ui/react";
+import { Check as CheckIcon, ChevronDown as ChevronDownIcon, X as XIcon } from "@nitric/suga-icons";
 import { cn } from "cn";
-import { CheckIcon, ChevronDownIcon, XIcon } from "lucide-react";
 import * as React from "react";
 import { Button } from "@/ui/primitives/button";
 import {

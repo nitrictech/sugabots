@@ -1,3 +1,13 @@
+import {
+	AudioLines,
+	Brain,
+	ChevronLeft,
+	Eye,
+	Image,
+	SmilePlus,
+	Star,
+	Wrench,
+} from "@nitric/suga-icons";
 import { botPalettes, CREATION_MOODS, type LivelyFace, useMoodLoop } from "@sugabots/avatars";
 import {
 	BOT_NAME_MAX_LENGTH,
@@ -15,7 +25,6 @@ import {
 import { ProviderLogo } from "@sugabots/provider-logos";
 import { useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
-import { AudioLines, Brain, ChevronLeft, Eye, Image, SmilePlus, Star, Wrench } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useBots, useCreateBot, useModels } from "@/lib/bots.ts";
 import { useStartInterview } from "@/lib/chats.ts";
@@ -361,7 +370,7 @@ function ModelPicker({
 						</Text>
 					)}
 					{suggested.length > 0 && (
-						<ModelGroup label="Suggested" mark={<Star aria-hidden size={14} strokeWidth={1.75} />}>
+						<ModelGroup label="Suggested" mark={<Star aria-hidden />}>
 							{suggested.map(row)}
 						</ModelGroup>
 					)}
@@ -436,7 +445,7 @@ function ModelRow({ model, isDefault }: { model: OfferedModel; isDefault: boolea
 						<Text tone="muted" className="flex items-center gap-1.5">
 							{shown.map(({ capability, icon: Icon, label }) => (
 								<span key={capability} title={label} className="flex">
-									<Icon aria-hidden size={13} strokeWidth={1.75} />
+									<Icon aria-hidden />
 									<span className="sr-only">{label}</span>
 								</span>
 							))}

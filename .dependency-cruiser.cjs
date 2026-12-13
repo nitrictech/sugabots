@@ -44,7 +44,12 @@ const uiLayersMayImport = {
 	primitives: ["tokens", "primitives"],
 	patterns: ["tokens", "primitives", "patterns"],
 };
-const packagesNamedByRules = ["@base-ui/react", "@tanstack/react-router", "@tanstack/react-query"];
+const packagesNamedByRules = [
+	"@base-ui/react",
+	"@tanstack/react-router",
+	"@tanstack/react-query",
+	"lucide-react",
+];
 /** @type {import("dependency-cruiser").IConfiguration} */
 module.exports = {
 	forbidden: [
@@ -90,6 +95,13 @@ module.exports = {
 					"(?:^|/)@tanstack/react-(?:router|query)(?:/|$)",
 				],
 			},
+		},
+		{
+			name: "web-no-lucide",
+			comment: "Use @nitric/suga-icons in the web app, including shadcn primitives and stories.",
+			severity: "error",
+			from: { path: "^packages/web/" },
+			to: { path: "(?:^|/)lucide-react(?:/|$)" },
 		},
 		{
 			name: "ui-base-ui-only-in-primitives",

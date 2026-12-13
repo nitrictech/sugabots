@@ -1,4 +1,21 @@
 import {
+	Check,
+	CircleAlert,
+	Ellipsis,
+	Expand,
+	FileCode,
+	FileText,
+	FolderOpen,
+	History,
+	Link as LinkIcon,
+	MessageCircle,
+	Paperclip,
+	Pencil,
+	Play,
+	Shrink,
+	Trash,
+} from "@nitric/suga-icons";
+import {
 	type FileAuthor,
 	isEditedLive,
 	isMessageFile,
@@ -15,23 +32,6 @@ import {
 import { isApiFailure } from "@sugabots/sdk";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
-import {
-	Check,
-	CircleAlert,
-	Ellipsis,
-	FileCode,
-	FileText,
-	FolderOpen,
-	History,
-	LinkIcon,
-	Maximize2,
-	MessageSquare,
-	Minimize2,
-	Paperclip,
-	Pencil,
-	Play,
-	Trash2,
-} from "lucide-react";
 import {
 	type ComponentProps,
 	type FormEvent,
@@ -278,7 +278,7 @@ export function FileListView(directory: FileDirectoryProps) {
 					<EmptyState
 						title={`No files from ${ownerName(owner)} yet`}
 						page="fill"
-						icon={<FolderOpen strokeWidth={1.75} />}
+						icon={<FolderOpen />}
 						actions={newFile && <NewFile {...newFile} />}
 					>
 						Documents, slide decks and files shared in chats appear here.
@@ -411,7 +411,7 @@ function FileActions({
 					<>
 						{(onRename || children) && <DropdownMenuSeparator />}
 						<DropdownMenuItem variant="destructive" onClick={onDelete}>
-							<Trash2 aria-hidden /> Delete
+							<Trash aria-hidden /> Delete
 						</DropdownMenuItem>
 					</>
 				)}
@@ -694,7 +694,7 @@ function MessageFileRow({
 							message: file.messageId,
 						})}
 					>
-						<MessageSquare aria-hidden /> Open chat
+						<MessageCircle aria-hidden /> Open chat
 					</DropdownMenuItem>
 					<CopyLinkItem href={href} />
 				</FileActions>
@@ -1354,12 +1354,12 @@ function FileStageFrame({
 	const desktop = useMediaQuery(SIDE_BY_SIDE);
 	const Icon = file && FILE_KINDS[file.kind].Icon;
 	const showPresent = editing && file?.kind === "slides";
-	const FullScreenIcon = fullScreen ? Minimize2 : Maximize2;
+	const FullScreenIcon = fullScreen ? Shrink : Expand;
 	return (
 		<Stage
 			label={file?.title ?? "File"}
 			navigation={navigation}
-			icon={!navigation && Icon && <Icon aria-hidden size={16} />}
+			icon={!navigation && Icon && <Icon aria-hidden />}
 			title={title ?? file?.title ?? <span className="sr-only">File</span>}
 			byline={navigation ? undefined : byline}
 			note={note}
@@ -1378,7 +1378,7 @@ function FileStageFrame({
 						onClick={() => setFullScreen(!fullScreen)}
 						className="max-md:hidden"
 					>
-						<FullScreenIcon aria-hidden size={15} strokeWidth={1.75} />
+						<FullScreenIcon aria-hidden />
 					</IconButton>
 					{history}
 				</>

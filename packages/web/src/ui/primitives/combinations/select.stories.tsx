@@ -1,4 +1,4 @@
-import { BotIcon, FolderIcon, GlobeIcon } from "lucide-react";
+import { Bot, Folder, Globe } from "@nitric/suga-icons";
 import preview from "#storybook/preview";
 import { Field, FieldLabel } from "@/ui/primitives/field.tsx";
 import {
@@ -16,9 +16,9 @@ const meta = preview.meta({
 });
 
 const searchLocations = [
-	{ value: "workspace", label: "Workspace", icon: GlobeIcon },
-	{ value: "project", label: "Board Update", icon: FolderIcon },
-	{ value: "bot", label: "Ledger", icon: BotIcon },
+	{ value: "workspace", label: "Workspace", icon: Globe },
+	{ value: "project", label: "Board Update", icon: Folder },
+	{ value: "bot", label: "Ledger", icon: Bot },
 ];
 
 export const FullWidthWithIcons = meta.story({
