@@ -345,10 +345,6 @@
 		"import SegmentedControl from @/ui/primitives/segmented-control.tsx": 1,
 		"import Tip from @/ui/patterns/tip.tsx": 1
 	},
-	"packages/web/src/screens/WorkspaceMemberSettings.tsx": {
-		"import MemberAvatar from @/screens/member-avatar.tsx": 1,
-		"import SegmentedControl from @/ui/primitives/segmented-control.tsx": 1
-	},
 	"packages/web/src/screens/WorkspaceSetup.tsx": {
 		"<input>": 1,
 		"Button": 1,
