@@ -1,13 +1,12 @@
 import {
 	Brain,
-	ChevronDown,
 	Eye,
 	Grid2x2,
 	type IconComponent,
 	Image,
 	Mic,
 	Pencil,
-	Refresh,
+	Search,
 	Wrench,
 } from "@nitric/suga-icons";
 import { type LivelyFace, LivelyGroup } from "@sugabots/avatars";
@@ -30,13 +29,12 @@ import {
 } from "@sugabots/contracts";
 import { ProviderLogo } from "@sugabots/provider-logos";
 import { Link, useRouter } from "@tanstack/react-router";
-import { cn } from "cn";
 import {
 	type ComponentProps,
 	type FormEvent,
 	type ReactNode,
 	useDeferredValue,
-	useLayoutEffect,
+	useId,
 	useRef,
 	useState,
 } from "react";
@@ -63,39 +61,43 @@ import {
 	DialogFormScroll,
 } from "@/ui/patterns/dialog-form.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
-import { SearchField } from "@/ui/patterns/search-field.tsx";
 import {
 	SettingsAddRow,
+	SettingsChoiceRow,
+	SettingsControlRow,
 	SettingsDanger,
 	SettingsGroup,
 	SettingsPage,
 	SettingsRow,
 	SettingsRowAlert,
-	SettingsTestOutcome,
 } from "@/ui/patterns/settings-page.tsx";
-import { Tip } from "@/ui/patterns/tip.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
+import { Badge } from "@/ui/primitives/badge.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
-import { Dialog, DialogDescription } from "@/ui/primitives/dialog.tsx";
+import { Dialog, DialogDescription, DialogTrigger } from "@/ui/primitives/dialog.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuRadioGroup,
 	DropdownMenuRadioItem,
-	DropdownMenuTrigger,
 } from "@/ui/primitives/dropdown-menu.tsx";
-import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { FieldError } from "@/ui/primitives/field.tsx";
 import { initialOf } from "@/ui/primitives/initial.ts";
-import { Input } from "@/ui/primitives/input.tsx";
-import { RowIcon } from "@/ui/primitives/list-row.tsx";
-import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/primitives/input-group.tsx";
+import { Row, Stack } from "@/ui/primitives/layout.tsx";
+import { ListRow, RowIcon, RowInput, RowMenuTrigger, RowTitle } from "@/ui/primitives/list-row.tsx";
+import { Popover, PopoverContent, PopoverTrigger } from "@/ui/primitives/popover.tsx";
+import { ScrollArea } from "@/ui/primitives/scroll-area.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
+import { Spinner } from "@/ui/primitives/spinner.tsx";
+import { StatusMessage } from "@/ui/primitives/status.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
-import { TitleTag } from "@/ui/primitives/title-tag.tsx";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import { ModelChoiceList } from "./ModelChoiceList.tsx";
 import { ProviderSignInRow } from "./ProviderSignIn.tsx";
 import { PageBack } from "./page-back.tsx";
-import { ProviderFieldRow, savedKeyMask, valueText } from "./provider-field-row.tsx";
+import { ProviderFieldRow, savedKeyMask } from "./provider-field-row.tsx";
 
 /*
  * One provider: how it is reached, which of its models bots may use, and
@@ -134,7 +136,7 @@ function BotFaces({ bots }: { bots: readonly Bot[] }) {
 	const shown = bots.slice(0, bots.length > 3 ? 2 : 3);
 	const more = bots.length - shown.length;
 	return (
-		<span aria-hidden className="flex shrink-0 items-center">
+		<Row aria-hidden className="ml-auto shrink-0">
 			{shown.map((bot, index) => (
 				<BotAvatar
 					key={bot.id}
@@ -147,27 +149,23 @@ function BotFaces({ bots }: { bots: readonly Bot[] }) {
 				/>
 			))}
 			{more > 0 && (
-				<span className="-ml-1.5 grid h-6 min-w-6 place-items-center rounded-full bg-secondary px-1 font-semibold text-xs text-foreground ring-2 ring-card">
+				<Badge variant="secondary" className="-ml-1.5">
 					+{more}
-				</span>
+				</Badge>
 			)}
-		</span>
+		</Row>
 	);
 }
 
-/**
- * How a row of faces is laid out: centred under a dialog's text, or small
- * beside a dropdown in a settings row. `fit` is the most faces that fit in
- * one row, on a phone too.
- */
+/** A dialog can show more faces than a row beside a model menu. */
 const FACE_ROWS = {
-	dialog: { size: 28, fit: 8, className: "justify-center gap-1.5" },
-	row: { size: 20, fit: 4, className: "justify-start gap-1" },
+	dialog: { size: 28, fit: 8 },
+	row: { size: 20, fit: 4 },
 } as const;
 
 /**
- * The bots in `bots` as one row of faces, each named on hover or keyboard
- * focus. Past a row, the last place counts the others and names them on hover.
+ * A single name fits beside the face. For a group, name the visible bots on hover
+ * or keyboard focus and keep the rest behind one control.
  */
 function NamedBotFaces({
 	bots,
@@ -178,24 +176,36 @@ function NamedBotFaces({
 	label: string;
 	layout?: keyof typeof FACE_ROWS;
 }) {
-	const { size, fit, className } = FACE_ROWS[layout];
+	const { size, fit } = FACE_ROWS[layout];
 	const faced = bots.length > fit ? bots.slice(0, fit - 1) : bots;
 	const others = bots.slice(faced.length);
 	return (
 		<LivelyGroup>
 			<ul
 				aria-label={label}
-				// Room around each face for its focus ring and its hop.
-				className={cn("-m-1.5 flex list-none items-center p-1.5", className)}
+				className={
+					layout === "dialog"
+						? "flex flex-wrap items-center justify-center gap-1.5"
+						: "flex flex-wrap items-center gap-1"
+				}
 			>
 				{faced.map((bot) => (
-					<li key={bot.id} className="flex">
-						<NamedBotFace bot={bot} size={size} />
+					<li key={bot.id} className="flex min-w-0">
+						{bots.length === 1 ? (
+							<Row gap={1.5} role="img" aria-label={bot.name} className="min-w-0">
+								<TurnTakingAvatar bot={bot} size={size} faceRef={null} />
+								<Text size="sm" className="min-w-0 break-words">
+									{bot.name}
+								</Text>
+							</Row>
+						) : (
+							<NamedBotFace bot={bot} size={size} />
+						)}
 					</li>
 				))}
 				{others.length > 0 && (
-					<li className="ml-1 text-muted-foreground text-xs">
-						and <OtherBots bots={others} />
+					<li>
+						<OtherBots bots={others} />
 					</li>
 				)}
 			</ul>
@@ -203,66 +213,49 @@ function NamedBotFaces({
 	);
 }
 
-/** "N others", naming them on hover or keyboard focus. */
+/** Hover to preview the other bots, or open the list by keyboard or touch to scroll it. */
 function OtherBots({ bots }: { bots: readonly Bot[] }) {
 	return (
-		<Tip label={<OtherBotsList bots={bots} />} side="top" onOpenChange={nameOnKeyboardFocusOnly}>
-			<span
-				// biome-ignore lint/a11y/noNoninteractiveTabindex: its names show only on hover or focus, so it must be reachable from the keyboard.
-				tabIndex={0}
-				className="focus-ring cursor-default rounded-sm text-foreground underline decoration-dotted underline-offset-2"
+		<Popover>
+			<PopoverTrigger
+				openOnHover
+				delay={0}
+				render={<Button type="button" variant="link" />}
+				aria-description={LIST.format(bots.map((bot) => bot.name))}
 			>
 				{formatCount(bots.length, "other", "others")}
-				<span className="sr-only">: {LIST.format(bots.map((bot) => bot.name))}</span>
-			</span>
-		</Tip>
+			</PopoverTrigger>
+			<PopoverContent
+				aria-label="Other bots"
+				tabIndex={0}
+				side="top"
+				className="max-h-popover w-60 overflow-y-auto"
+			>
+				<ul aria-label="Other bots" className="flex flex-col gap-1.5">
+					{bots.map((bot) => (
+						<li key={bot.id} className="flex items-center gap-2">
+							<BotAvatar
+								color={bot.color}
+								eyes={bot.eyes}
+								shape={bot.shape}
+								size={20}
+								className="shrink-0"
+							/>
+							<Text className="min-w-0 break-words">{bot.name}</Text>
+						</li>
+					))}
+				</ul>
+			</PopoverContent>
+		</Popover>
 	);
 }
 
 const LIST = new Intl.ListFormat("en", { type: "conjunction" });
 
-/**
- * Each bot by its face and name. Past about a dozen it scrolls, fading out at
- * the bottom while there are more below, as the scrollbar shows only while
- * scrolling.
- */
-function OtherBotsList({ bots }: { bots: readonly Bot[] }) {
-	const list = useRef<HTMLUListElement>(null);
-	const [moreBelow, setMoreBelow] = useState(false);
-	const checkMoreBelow = () => {
-		const element = list.current;
-		if (!element) return;
-		// A pixel of slack, as zoomed pages scroll in fractions of one.
-		setMoreBelow(element.scrollTop + element.clientHeight < element.scrollHeight - 1);
-	};
-	useLayoutEffect(checkMoreBelow, []);
-	return (
-		<ul
-			ref={list}
-			aria-label="Other bots"
-			// It takes focus so the keyboard can scroll it.
-			// biome-ignore lint/a11y/noNoninteractiveTabindex: a list that scrolls must be reachable to scroll it.
-			tabIndex={0}
-			onScroll={checkMoreBelow}
-			className={cn(
-				"focus-ring -mx-1 flex max-h-64 list-none flex-col gap-1 overflow-y-auto rounded-sm px-1 py-0.5",
-				moreBelow && "mask-b-from-75%",
-			)}
-		>
-			{bots.map((bot) => (
-				<li key={bot.id} className="flex items-center gap-1.5">
-					<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={16} />
-					<span className="truncate">{bot.name}</span>
-				</li>
-			))}
-		</ul>
-	);
-}
-
 /** A dialog opened by pointer focuses its first trigger; only keyboard focus should open its tooltip. */
 function nameOnKeyboardFocusOnly(
 	open: boolean,
-	details: Parameters<NonNullable<ComponentProps<typeof Tip>["onOpenChange"]>>[1],
+	details: Parameters<NonNullable<ComponentProps<typeof Tooltip>["onOpenChange"]>>[1],
 ) {
 	if (
 		open &&
@@ -277,19 +270,22 @@ function nameOnKeyboardFocusOnly(
 function NamedBotFace({ bot, size }: { bot: Bot; size: number }) {
 	const face = useRef<LivelyFace>(null);
 	return (
-		<Tip label={bot.name} side="top" onOpenChange={nameOnKeyboardFocusOnly}>
-			<span
+		<Tooltip onOpenChange={nameOnKeyboardFocusOnly}>
+			<TooltipTrigger
+				render={<span />}
 				role="img"
 				aria-label={bot.name}
-				// biome-ignore lint/a11y/noNoninteractiveTabindex: its name shows only on hover or focus, so it must be reachable from the keyboard.
 				tabIndex={0}
-				className="focus-ring flex rounded-full"
+				className="flex"
 				onPointerEnter={() => face.current?.hop()}
 				onFocus={(event) => event.currentTarget.matches(":focus-visible") && face.current?.hop()}
 			>
 				<TurnTakingAvatar bot={bot} size={size} faceRef={face} />
-			</span>
-		</Tip>
+			</TooltipTrigger>
+			<TooltipContent className="max-w-64">
+				<Text className="min-w-0 break-words">{bot.name}</Text>
+			</TooltipContent>
+		</Tooltip>
 	);
 }
 
@@ -351,6 +347,7 @@ export function ProviderSettings({ providerId }: { providerId: string }) {
 
 function ProviderPage({ provider }: { provider: ModelProvider }) {
 	const actions = useProviderActions();
+	const usageHintId = useId();
 	const router = useRouter();
 	const { leaveForPage } = useLeave();
 	const [disconnecting, setDisconnecting] = useState(false);
@@ -430,9 +427,10 @@ function ProviderPage({ provider }: { provider: ModelProvider }) {
 			back={<BackToModels />}
 			backOnWide
 			hero={<ProviderTile name={provider.name} builtIn={provider.builtIn} size={44} />}
-			title={provider.name}
+			title={<Text className="block break-words whitespace-normal">{provider.name}</Text>}
 			description={
 				<SpacedText
+					className="break-words"
 					parts={[
 						// A built-in provider every workspace starts with was seeded, not added: its date is when the
 						// workspace got it, not when anybody connected it.
@@ -444,11 +442,11 @@ function ProviderPage({ provider }: { provider: ModelProvider }) {
 		>
 			<SettingsGroup
 				note={
-					actions.update.error
-						? failureMessage(actions.update.error)
-						: provider.active
+					<Text id={usageHintId}>
+						{provider.active
 							? "Bots can use the models you turn on below."
-							: "Bots can't use its models while it's off."
+							: "Bots can't use its models while it's off."}
+					</Text>
 				}
 			>
 				<SettingsRow
@@ -463,6 +461,7 @@ function ProviderPage({ provider }: { provider: ModelProvider }) {
 								(provider.active && !usage.known)
 							}
 							aria-label={`Use ${provider.name}`}
+							aria-describedby={usageHintId}
 							onCheckedChange={(active) =>
 								active
 									? actions.update.mutate({ providerId: provider.id, json: { active } })
@@ -471,20 +470,26 @@ function ProviderPage({ provider }: { provider: ModelProvider }) {
 						/>
 					}
 				/>
+				{actions.update.error && (
+					<SettingsRowAlert>{failureMessage(actions.update.error)}</SettingsRowAlert>
+				)}
 			</SettingsGroup>
 			<ProviderAccessGroup provider={provider} local={builtIn?.hosting === "local"} />
 			<Models provider={provider} />
-			<SettingsDanger
-				label={`Disconnect ${provider.name}`}
-				description="Bots using these models move to the ones you pick."
-				action="Disconnect"
-				onClick={async () => {
-					const stranded = await latestStranded();
-					if (stranded.length > 0 || held) setMovingBots({ action: "disconnect", stranded, held });
-					else setDisconnecting(true);
-				}}
-				disabledReason={!usage.known || checkingUsage ? "Loading bots…" : undefined}
-			/>
+			<div className="break-words">
+				<SettingsDanger
+					label={`Disconnect ${provider.name}`}
+					description="Bots using these models move to the ones you pick."
+					action="Disconnect"
+					onClick={async () => {
+						const stranded = await latestStranded();
+						if (stranded.length > 0 || held)
+							setMovingBots({ action: "disconnect", stranded, held });
+						else setDisconnecting(true);
+					}}
+					disabledReason={!usage.known || checkingUsage ? "Loading bots…" : undefined}
+				/>
+			</div>
 			<Dialog
 				open={movingBots !== undefined}
 				onOpenChange={(open) => !open && setMovingBots(undefined)}
@@ -542,62 +547,63 @@ function ProviderAccessGroup({ provider, local }: { provider: ModelProvider; loc
 	const actions = useProviderActions();
 	const custom = provider.builtIn === null;
 	const signInService = builtInSignInService(provider.builtIn);
-	const error = actions.update.error ?? actions.test.error;
+	const resultId = useId();
 	const tested = actions.test.data;
+	const testError = actions.test.error
+		? failureMessage(actions.test.error)
+		: tested
+			? tested.error
+			: provider.lastTestError;
+	const showResult = !actions.test.isPending && (tested !== undefined || !!testError);
 	const held = useCombinedHolders(listOfferedModels(provider));
 
 	return (
 		<SettingsGroup
 			label="Access"
+			className="break-words"
 			note={
-				// The result sits beside the button, so a test never moves what is below it.
-				<span className="flex items-center gap-2.5">
+				<Row gap={2.5} wrap>
 					<Button
 						variant="secondary"
-						size="sm"
-						disabled={actions.test.isPending}
+						disabled={actions.test.isPending || providerLacksCredential(provider)}
+						aria-busy={actions.test.isPending}
+						aria-describedby={showResult ? resultId : undefined}
 						onClick={() => actions.test.mutate({ providerId: provider.id })}
 					>
-						{actions.test.isPending && <Refresh className="animate-spin" />}
+						{actions.test.isPending && <Spinner aria-hidden />}
 						Test provider
 					</Button>
-					{!actions.test.isPending && (
-						<TestOutcome
-							reachable={tested ? tested.reachable : provider.lastTestError ? false : undefined}
-							error={tested ? tested.error : provider.lastTestError}
-						/>
+					{showResult && (
+						<StatusMessage variant={tested?.reachable ? "success" : "error"}>
+							<Text id={resultId} className="min-w-0 break-words">
+								{tested?.reachable ? "Provider answered" : (testError ?? "Provider didn't answer.")}
+							</Text>
+						</StatusMessage>
 					)}
-				</span>
+				</Row>
 			}
 		>
 			{(local || custom) && (
-				<EditableRow
-					label="Server URL"
+				<ServerUrlRow
 					value={provider.baseUrl}
 					placeholder={local ? "http://localhost:11434" : "https://llm.example.com/v1"}
 					pending={actions.update.isPending}
-					problemWith={(typed) => (parseProviderBaseUrl(typed) ? undefined : NOT_A_SERVER_ADDRESS)}
-					onSave={async (typed) => {
-						await actions.update.mutateAsync({
+					onSave={(baseUrl) =>
+						actions.update.mutateAsync({
 							providerId: provider.id,
-							json: { baseUrl: parseProviderBaseUrl(typed) },
-						});
-					}}
+							json: { baseUrl },
+						})
+					}
 				/>
 			)}
 			{custom && (
-				<ProviderFieldRow
-					label="Format"
-					action={
-						<SegmentedControl
-							aria-label="API format"
-							value={provider.apiFormat}
-							onValueChange={(apiFormat) =>
-								actions.update.mutate({ providerId: provider.id, json: { apiFormat } })
-							}
-							options={API_FORMATS}
-						/>
+				<SettingsChoiceRow
+					label="API format"
+					value={provider.apiFormat}
+					onChange={(apiFormat) =>
+						actions.update.mutate({ providerId: provider.id, json: { apiFormat } })
 					}
+					options={API_FORMATS}
 				/>
 			)}
 			{signInService ? (
@@ -609,29 +615,10 @@ function ProviderAccessGroup({ provider, local }: { provider: ModelProvider; loc
 			) : (
 				<KeyRow provider={provider} optional={local || custom} />
 			)}
-			{error && <SettingsRowAlert>{failureMessage(error)}</SettingsRowAlert>}
+			{actions.update.error && (
+				<SettingsRowAlert>{failureMessage(actions.update.error)}</SettingsRowAlert>
+			)}
 		</SettingsGroup>
-	);
-}
-
-/**
- * How the last test went, as a dot and a few words beside Test provider:
- * green for working, red with the reason for not. A reason too long for the
- * line is cut short, and given whole when pointed at.
- */
-function TestOutcome({
-	reachable,
-	error,
-}: {
-	/** Undefined while there is nothing to say: no test run, and no failure on record. */
-	reachable: boolean | undefined;
-	error: string | null | undefined;
-}) {
-	if (reachable === undefined) return null;
-	return (
-		<SettingsTestOutcome good={reachable}>
-			{reachable ? "Provider answered" : (error ?? "Provider didn't answer.")}
-		</SettingsTestOutcome>
 	);
 }
 
@@ -641,21 +628,16 @@ export const API_FORMATS = [
 	{ value: "anthropic", label: "Anthropic" },
 ] as const;
 
-function EditableRow({
-	label,
+function ServerUrlRow({
 	value,
 	placeholder,
 	pending,
-	problemWith,
 	onSave,
 }: {
-	label: string;
 	value: string;
 	placeholder: string;
 	pending: boolean;
-	/** What is wrong with what was typed, checked before it is sent. */
-	problemWith: (typed: string) => string | undefined;
-	onSave: (typed: string) => Promise<void>;
+	onSave: (baseUrl: string) => Promise<unknown>;
 }) {
 	const [draft, setDraft] = useState<string>();
 	const [problem, setProblem] = useState<string>();
@@ -663,11 +645,13 @@ function EditableRow({
 	async function save(event: FormEvent) {
 		event.preventDefault();
 		if (draft === undefined) return;
-		const wrong = problemWith(draft);
-		setProblem(wrong);
-		if (wrong) return;
+		const baseUrl = parseProviderBaseUrl(draft);
+		if (!baseUrl) {
+			setProblem(NOT_A_SERVER_ADDRESS);
+			return;
+		}
 		try {
-			await onSave(draft);
+			await onSave(baseUrl);
 		} catch {
 			// The group says what the server refused; the field stays as typed.
 			return;
@@ -678,37 +662,42 @@ function EditableRow({
 	if (draft === undefined) {
 		return (
 			<ProviderFieldRow
-				label={label}
+				label="Server URL"
 				action={
-					<Button variant="link" size="xs" onClick={() => setDraft(value)}>
+					<Button variant="outline" onClick={() => setDraft(value)}>
 						Change
 					</Button>
 				}
 			>
-				<span className={valueText}>{value}</span>
+				<code>{value}</code>
 			</ProviderFieldRow>
 		);
 	}
 	return (
 		<ProviderFieldForm
-			label={label}
+			label="Server URL"
 			field={{
+				autoFocus: true,
+				inputMode: "url",
 				value: draft,
-				onChange: (event) => setDraft(event.target.value),
+				onChange: (event) => {
+					setDraft(event.target.value);
+					setProblem(undefined);
+				},
 				placeholder,
 			}}
 			submitDisabled={pending}
 			problem={problem}
 			onSubmit={save}
-			onCancel={() => setDraft(undefined)}
+			onCancel={() => {
+				setDraft(undefined);
+				setProblem(undefined);
+			}}
 		/>
 	);
 }
 
-/**
- * A provider's row while it is typed into: its field, Save or `submitLabel`,
- * Cancel when it can be, and what went wrong under the field.
- */
+/** Keep the input wide enough for a URL or key before fitting actions beside it. */
 function ProviderFieldForm({
 	label,
 	fieldLabel = label,
@@ -722,38 +711,46 @@ function ProviderFieldForm({
 	label: string;
 	/** Names the field for a screen reader, where `label` alone is too little. */
 	fieldLabel?: string;
-	field: ComponentProps<"input">;
+	field: ComponentProps<typeof RowInput>;
 	submitLabel?: string;
 	submitDisabled: boolean;
 	problem: string | undefined;
 	onSubmit: (event: FormEvent) => void;
 	onCancel?: () => void;
 }) {
+	const id = useId();
 	return (
-		<form onSubmit={onSubmit}>
-			<ProviderFieldRow
-				label={label}
-				action={
-					<span className="flex shrink-0 items-center gap-3">
-						<Button variant="link" size="xs" type="submit" disabled={submitDisabled}>
-							{submitLabel}
+		<SettingsControlRow label={label} htmlFor={id} stackOnPhone>
+			<form onSubmit={onSubmit} className="flex min-w-0 flex-1 flex-wrap items-start gap-2.5">
+				<div className="grid min-w-field-wide flex-1 gap-1.5">
+					<RowInput
+						id={id}
+						mono
+						aria-label={fieldLabel}
+						autoComplete="off"
+						spellCheck={false}
+						aria-invalid={!!problem}
+						aria-describedby={problem ? `${id}-error` : undefined}
+						{...field}
+					/>
+					<FieldError
+						errors={problem ? [{ message: problem }] : undefined}
+						id={`${id}-error`}
+						className="min-w-0 break-words"
+					/>
+				</div>
+				<Row gap={2} className="ml-auto">
+					{onCancel && (
+						<Button variant="secondary" type="button" onClick={onCancel}>
+							Cancel
 						</Button>
-						{onCancel && (
-							<Button variant="ghost" size="xs" type="button" onClick={onCancel}>
-								Cancel
-							</Button>
-						)}
-					</span>
-				}
-			>
-				<Input aria-label={fieldLabel} autoComplete="off" className="font-mono" {...field} />
-				{problem && (
-					<span role="alert" className="block pt-1 text-destructive text-xs">
-						{problem}
-					</span>
-				)}
-			</ProviderFieldRow>
-		</form>
+					)}
+					<Button type="submit" disabled={submitDisabled}>
+						{submitLabel}
+					</Button>
+				</Row>
+			</form>
+		</SettingsControlRow>
 	);
 }
 
@@ -831,13 +828,17 @@ function holderNames({ newBots, systemBots }: ModelHolders): string[] {
 	return [...(newBots ? ["new bots"] : []), ...(systemBots ? ["compaction"] : [])];
 }
 
-/** A model to move something to, picked from `candidates` in a menu. */
-function MoveToMenu({
+/** Keep the bots and their names outside the menu button. Both model names can wrap. */
+function MoveToRow({
+	from,
+	detail,
 	label,
 	candidates,
 	value,
 	onChange,
 }: {
+	from: string;
+	detail: ReactNode;
 	/** What moves, as the menu button announces it: "Move new bots to". */
 	label: string;
 	candidates: readonly OfferedModel[];
@@ -847,30 +848,34 @@ function MoveToMenu({
 	const chosen = candidates.find((candidate) => candidate.modelId === value);
 	const name = chosen ? modelName(chosen) : value;
 	return (
-		<DropdownMenu>
-			<DropdownMenuTrigger
-				aria-label={`${label}: ${name}`}
-				className="focus-ring flex h-8 min-w-0 max-w-48 cursor-pointer items-center gap-1.5 rounded-md bg-secondary px-2.5 text-sm text-foreground transition-colors hover:bg-foreground/10"
-			>
-				<span className="truncate">{name}</span>
-				<ChevronDown aria-hidden className="shrink-0 text-muted-foreground" />
-			</DropdownMenuTrigger>
-			<DropdownMenuContent align="end" className="max-h-80 w-auto min-w-48">
-				<DropdownMenuRadioGroup
-					value={value}
-					onValueChange={(modelId: string) => onChange(modelId)}
-				>
-					{candidates.map((candidate) => (
-						<DropdownMenuRadioItem
-							key={`${candidate.providerId}:${candidate.modelId}`}
-							value={candidate.modelId}
+		<ListRow variant="field" className="flex-wrap gap-y-1">
+			<Stack gap={1} className="min-w-36 flex-1 break-words">
+				<RowTitle>{from}</RowTitle>
+				{detail}
+			</Stack>
+			<div className="min-w-40 flex-1">
+				<DropdownMenu>
+					<RowMenuTrigger label={`${label}: ${name}`}>
+						<Text className="min-w-0 flex-1 break-words">{name}</Text>
+					</RowMenuTrigger>
+					<DropdownMenuContent align="end" className="w-auto min-w-48 max-w-72">
+						<DropdownMenuRadioGroup
+							value={value}
+							onValueChange={(modelId: string) => onChange(modelId)}
 						>
-							{modelName(candidate)}
-						</DropdownMenuRadioItem>
-					))}
-				</DropdownMenuRadioGroup>
-			</DropdownMenuContent>
-		</DropdownMenu>
+							{candidates.map((candidate) => (
+								<DropdownMenuRadioItem
+									key={`${candidate.providerId}:${candidate.modelId}`}
+									value={candidate.modelId}
+								>
+									<Text className="min-w-0 break-words">{modelName(candidate)}</Text>
+								</DropdownMenuRadioItem>
+							))}
+						</DropdownMenuRadioGroup>
+					</DropdownMenuContent>
+				</DropdownMenu>
+			</div>
+		</ListRow>
 	);
 }
 
@@ -889,31 +894,31 @@ function SettingMoveRows({
 	return (
 		<>
 			{held.newBots && (
-				<SettingsRow
-					label="New bots"
-					sub="The model new bots start on"
-					trailing={
-						<MoveToMenu
-							label="Move new bots to"
-							candidates={candidates}
-							value={moves.newBotsTo}
-							onChange={(newBotsTo) => onChange({ newBotsTo })}
-						/>
+				<MoveToRow
+					from="New bots"
+					detail={
+						<Text size="xs" tone="muted">
+							The model new bots start on
+						</Text>
 					}
+					label="Move new bots to"
+					candidates={candidates}
+					value={moves.newBotsTo}
+					onChange={(newBotsTo) => onChange({ newBotsTo })}
 				/>
 			)}
 			{held.systemBots && (
-				<SettingsRow
-					label="System bots"
-					sub="Built-in system tasks, like compacting long chats"
-					trailing={
-						<MoveToMenu
-							label="Move system bots to"
-							candidates={candidates}
-							value={moves.systemBotsTo}
-							onChange={(systemBotsTo) => onChange({ systemBotsTo })}
-						/>
+				<MoveToRow
+					from="System bots"
+					detail={
+						<Text size="xs" tone="muted">
+							Built-in system tasks, like compacting long chats
+						</Text>
 					}
+					label="Move system bots to"
+					candidates={candidates}
+					value={moves.systemBotsTo}
+					onChange={(systemBotsTo) => onChange({ systemBotsTo })}
 				/>
 			)}
 		</>
@@ -997,12 +1002,16 @@ function MoveBotsOffProviderDialog({
 	}
 
 	return (
-		<DialogForm width="compact" onSubmit={submit}>
-			<DialogFormHeader
-				title={then === "disconnect" ? `Disconnect ${provider.name}` : `Turn off ${provider.name}`}
-			/>
+		<DialogForm onSubmit={submit}>
+			<div className="break-all">
+				<DialogFormHeader
+					title={
+						then === "disconnect" ? `Disconnect ${provider.name}` : `Turn off ${provider.name}`
+					}
+				/>
+			</div>
 			<DialogFormBody>
-				<DialogDescription>
+				<DialogDescription className="break-words">
 					{capitalise(LIST.format(users))} {uses} {provider.name}'s models. Choose the model each
 					moves to.
 				</DialogDescription>
@@ -1013,25 +1022,19 @@ function MoveBotsOffProviderDialog({
 					</Alert>
 				) : (
 					<SettingsGroup>
-						{stranded.map(({ model, bots }) => {
-							return (
-								<SettingsRow
-									key={model.id}
-									label={modelName(model)}
-									sub={
-										<NamedBotFaces bots={bots} label={`Bots on ${modelName(model)}`} layout="row" />
-									}
-									trailing={
-										<MoveToMenu
-											label={`Move ${modelName(model)} bots to`}
-											candidates={candidates}
-											value={chooseDestination(model.modelId)}
-											onChange={(modelId) => setChosen({ ...chosen, [model.modelId]: modelId })}
-										/>
-									}
-								/>
-							);
-						})}
+						{stranded.map(({ model, bots }) => (
+							<MoveToRow
+								key={model.id}
+								from={modelName(model)}
+								detail={
+									<NamedBotFaces bots={bots} label={`Bots on ${modelName(model)}`} layout="row" />
+								}
+								label={`Move ${modelName(model)} bots to`}
+								candidates={candidates}
+								value={chooseDestination(model.modelId)}
+								onChange={(modelId) => setChosen({ ...chosen, [model.modelId]: modelId })}
+							/>
+						))}
 						{held && (
 							<SettingMoveRows
 								held={held}
@@ -1042,7 +1045,11 @@ function MoveBotsOffProviderDialog({
 						)}
 					</SettingsGroup>
 				)}
-				{error !== undefined && <Alert variant="destructive">{failureMessage(error)}</Alert>}
+				{error !== undefined && (
+					<Alert className="min-w-0 break-words" variant="destructive">
+						{failureMessage(error)}
+					</Alert>
+				)}
 			</DialogFormBody>
 			<DialogFormFooter
 				action={held ? `Move and ${verb}` : `Move bots and ${verb}`}
@@ -1062,6 +1069,7 @@ function listOfferedModels(provider: ModelProvider): ProviderModel[] {
 function KeyRow({ provider, optional }: { provider: ModelProvider; optional: boolean }) {
 	const actions = useProviderActions();
 	const held = useCombinedHolders(listOfferedModels(provider));
+	const reasonId = useId();
 	const [replacing, setReplacing] = useState(!provider.hasApiKey && !optional);
 	const [apiKey, setApiKey] = useState("");
 
@@ -1082,32 +1090,53 @@ function KeyRow({ provider, optional }: { provider: ModelProvider; optional: boo
 	}
 
 	if (!replacing) {
+		const removable = optional && provider.hasApiKey;
+		const blocked = removable && held ? heldReason(held, "one of its models") : undefined;
 		return (
-			<ProviderFieldRow
-				label="API key"
-				action={
-					<span className="flex shrink-0 items-center gap-3">
-						{optional && provider.hasApiKey && (
+			<>
+				<ProviderFieldRow
+					label="API key"
+					action={
+						<>
+							{removable && (
+								<Button
+									variant="ghost"
+									disabled={actions.update.isPending || blocked !== undefined}
+									title={blocked}
+									aria-describedby={blocked ? reasonId : undefined}
+									onClick={() =>
+										actions.update.mutate({ providerId: provider.id, json: { apiKey: null } })
+									}
+								>
+									Remove
+								</Button>
+							)}
 							<Button
-								variant="ghost"
-								size="xs"
-								disabled={actions.update.isPending || held !== undefined}
-								title={held && heldReason(held, "one of its models")}
-								onClick={() =>
-									actions.update.mutate({ providerId: provider.id, json: { apiKey: null } })
-								}
+								variant="outline"
+								disabled={actions.update.isPending}
+								onClick={() => {
+									actions.update.reset();
+									setReplacing(true);
+								}}
 							>
-								Remove
+								{provider.hasApiKey ? "Replace" : "Add"}
 							</Button>
-						)}
-						<Button variant="link" size="xs" onClick={() => setReplacing(true)}>
-							{provider.hasApiKey ? "Replace" : "Add"}
-						</Button>
-					</span>
-				}
-			>
-				<span className={valueText}>{provider.hasApiKey ? savedKeyMask : "None"}</span>
-			</ProviderFieldRow>
+						</>
+					}
+				>
+					{provider.hasApiKey ? <code>{savedKeyMask}</code> : "None"}
+				</ProviderFieldRow>
+				{blocked && (
+					<ListRow variant="message">
+						<Text id={reasonId} size="xs" tone="muted">
+							{blocked}
+						</Text>
+					</ListRow>
+				)}
+				{actions.update.error && (
+					<SettingsRowAlert>{failureMessage(actions.update.error)}</SettingsRowAlert>
+				)}
+			</>
 		);
 	}
 	return (
@@ -1116,6 +1145,7 @@ function KeyRow({ provider, optional }: { provider: ModelProvider; optional: boo
 			fieldLabel={`${provider.name} API key`}
 			field={{
 				type: "password",
+				autoFocus: provider.hasApiKey || optional,
 				value: apiKey,
 				onChange: (event) => setApiKey(event.target.value),
 				placeholder: "Paste your key",
@@ -1126,6 +1156,7 @@ function KeyRow({ provider, optional }: { provider: ModelProvider; optional: boo
 			onCancel={
 				provider.hasApiKey || optional
 					? () => {
+							if (actions.update.isError) actions.update.reset();
 							setApiKey("");
 							setReplacing(false);
 						}
@@ -1154,31 +1185,77 @@ function CapabilityIcons({ model }: { model: ProviderModel }) {
 				.map((entry) => {
 					const Icon = capabilityIcons[entry.key];
 					return (
-						<Tip key={entry.key} label={entry.name}>
-							<Icon aria-hidden={false} role="img" aria-label={entry.name} className="shrink-0" />
-						</Tip>
+						<Tooltip key={entry.key}>
+							<TooltipTrigger
+								render={
+									<Icon
+										aria-hidden={false}
+										role="img"
+										aria-label={entry.name}
+										className="shrink-0"
+									/>
+								}
+							/>
+							<TooltipContent side="bottom">{entry.name}</TooltipContent>
+						</Tooltip>
 					);
 				})}
 		</>
 	);
 }
 
-/**
- * A catalogue of hundreds scrolls inside its group, so the search above it
- * stays in reach. Its height is fixed and its scrollbar's room kept, so
- * narrowing the list by searching moves nothing around it.
- */
+/** The provider list and the dialog for moving bots search the same model names and IDs. */
+function ModelSearch({
+	count,
+	value,
+	onChange,
+}: {
+	count: number;
+	value: string;
+	onChange: (value: string) => void;
+}) {
+	return (
+		<InputGroup className="shrink-0">
+			<InputGroupInput
+				type="search"
+				aria-label="Search models"
+				placeholder={`Search ${count} models`}
+				value={value}
+				onChange={(event) => onChange(event.target.value)}
+				onKeyDown={(event) => {
+					if (event.key !== "Escape" || value === "") return;
+					// Clear the search before a second Escape closes the dialog.
+					event.stopPropagation();
+					onChange("");
+				}}
+			/>
+			<InputGroupAddon>
+				<Search aria-hidden />
+			</InputGroupAddon>
+		</InputGroup>
+	);
+}
+
+/** Keep search in reach and the list height steady as the number of matches changes. */
 function ScrollingWhen({ large, children }: { large: boolean; children: ReactNode }) {
 	if (!large) return children;
 	return (
-		<section
-			aria-label="Model list"
-			// biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region must be reachable from the keyboard.
-			tabIndex={0}
-			className="focus-ring relative h-tool-list overflow-y-auto border-border border-b scrollbar-gutter-stable last:border-b-0"
-		>
+		<ScrollArea role="region" aria-label="Model list" className="mx-1 mb-1 h-tool-list">
 			{children}
-		</section>
+		</ScrollArea>
+	);
+}
+
+/** A query can be an entire model ID, so let the empty message wrap too. */
+function NoModelsRow({ query }: { query: string }) {
+	return (
+		<ListRow>
+			<Text role="status" size="sm" tone="muted" className="min-w-0 break-words text-pretty">
+				{query.trim()
+					? noMatchesLabel("models", query)
+					: "No models yet. Refresh the list once it's connected."}
+			</Text>
+		</ListRow>
 	);
 }
 
@@ -1200,13 +1277,13 @@ function Models({ provider }: { provider: ModelProvider }) {
 	const [adding, setAdding] = useState(false);
 	const [checkingUsage, setCheckingUsage] = useState(false);
 	const [movingOff, setMovingOff] = useState<ProviderModel>();
-	const needle = useDeferredValue(search.trim().toLowerCase());
+	const query = useDeferredValue(search.trim());
 	const large = provider.models.length > MODEL_SEARCH_THRESHOLD;
 	// Switched-on models lead, as they were when the page opened, so a row never moves under the toggle just used.
 	const [onWhenOpened] = useState(
 		() => new Set(provider.models.filter((model) => model.enabled).map((model) => model.id)),
 	);
-	const shown = searchModels(provider.models, needle).sort(
+	const shown = searchModels(provider.models, query.toLowerCase()).sort(
 		(a, b) => Number(onWhenOpened.has(b.id)) - Number(onWhenOpened.has(a.id)),
 	);
 	const error = actions.setModel.error ?? actions.discoverModels.error;
@@ -1231,10 +1308,10 @@ function Models({ provider }: { provider: ModelProvider }) {
 	return (
 		<SettingsGroup
 			label="Models"
+			className="break-words"
 			action={
 				<Button
-					variant="link"
-					size="xs"
+					variant="outline"
 					disabled={actions.discoverModels.isPending || providerLacksCredential(provider)}
 					onClick={() => actions.discoverModels.mutate({ providerId: provider.id })}
 				>
@@ -1243,75 +1320,64 @@ function Models({ provider }: { provider: ModelProvider }) {
 			}
 			note="Only switched-on models show up when choosing a bot's model."
 		>
-			{large && (
-				<div className="border-border border-b p-2.5">
-					<SearchField
-						label="Search models"
-						placeholder={`Search ${provider.models.length} models`}
-						value={search}
-						onChange={setSearch}
-					/>
-				</div>
+			{(large || search !== "") && (
+				<ListRow variant="field">
+					<ModelSearch count={provider.models.length} value={search} onChange={setSearch} />
+				</ListRow>
 			)}
 			<ScrollingWhen large={large}>
-				{shown.length === 0 && (
-					<SettingsRow
-						label={
-							needle
-								? noMatchesLabel("models", search)
-								: "No models yet. Refresh the list once it's connected."
-						}
-					/>
-				)}
+				{shown.length === 0 && <NoModelsRow query={query} />}
 				{shown.map((model) => {
 					const bots = memberFacingBotsOn(usage.bots, model.modelId);
 					const used = bots.length === 0 ? "Not used yet" : formatCount(bots.length, "bot", "bots");
 					const who = large ? makerLabel(parseMaker(model) ?? provider.name) : used;
+					const detailsId = `model-${model.id}-details`;
 					const held = model.enabled ? findHolders(model.modelId) : undefined;
 					return (
-						<SettingsRow
-							key={model.id}
-							label={
-								// Beside its name, what the workspace's defaults hold it for.
-								<span className="flex min-w-0 items-center gap-1.5">
-									<span className="truncate">{modelName(model)}</span>
-									{held?.newBots && <TitleTag>Default</TitleTag>}
-									{held?.systemBots && <TitleTag>System bots</TitleTag>}
-								</span>
-							}
-							sub={
-								<span className="flex items-center gap-1.5">
-									{who}
-									<CapabilityIcons model={model} />
-								</span>
-							}
-							trailing={
-								<>
-									<BotFaces bots={bots} />
-									{custom && <EditCapabilities provider={provider} model={model} />}
-									<Switch
-										checked={model.enabled}
-										disabled={
-											!provider.active ||
-											actions.setModel.isPending ||
-											checkingUsage ||
-											// Until usage is known, switching off could leave bots on it unasked.
-											(model.enabled && !usage.known)
-										}
-										aria-label={`Bots can use ${modelName(model)}`}
-										onCheckedChange={(enabled) =>
-											enabled
-												? actions.setModel.mutate({
-														providerId: provider.id,
-														modelId: model.id,
-														enabled,
-													})
-												: switchOff(model)
-										}
-									/>
-								</>
-							}
-						/>
+						<ListRow key={model.id} className="@container">
+							<Row gap={2.5} className="min-w-0 flex-1 @max-sm:flex-wrap @max-sm:gap-y-1">
+								{/* On a phone the faces share the detail line, leaving the full width for the name. */}
+								<Stack gap={0.5} className="min-w-0 flex-1 @max-sm:contents">
+									<Row gap={1.5} wrap className="min-w-0 @max-sm:w-full">
+										<RowTitle className="min-w-0 break-words">{modelName(model)}</RowTitle>
+										{held?.newBots && <Badge variant="secondary">Default</Badge>}
+										{held?.systemBots && <Badge variant="secondary">System bots</Badge>}
+									</Row>
+									<Text
+										id={detailsId}
+										size="xs"
+										tone="muted"
+										className="flex min-w-0 flex-wrap items-center gap-1.5"
+									>
+										<span className="min-w-0">{who}</span>
+										<CapabilityIcons model={model} />
+									</Text>
+								</Stack>
+								<BotFaces bots={bots} />
+							</Row>
+							{custom && <EditCapabilities provider={provider} model={model} />}
+							<Switch
+								checked={model.enabled}
+								disabled={
+									!provider.active ||
+									actions.setModel.isPending ||
+									checkingUsage ||
+									// Until usage is known, switching off could leave bots on it unasked.
+									(model.enabled && !usage.known)
+								}
+								aria-label={`Bots can use ${modelName(model)}`}
+								aria-describedby={detailsId}
+								onCheckedChange={(enabled) =>
+									enabled
+										? actions.setModel.mutate({
+												providerId: provider.id,
+												modelId: model.id,
+												enabled,
+											})
+										: switchOff(model)
+								}
+							/>
+						</ListRow>
 					);
 				})}
 			</ScrollingWhen>
@@ -1365,11 +1431,11 @@ function MoveBotsDialog({
 		(candidate) => candidate.modelId === model.modelId,
 	);
 	const [search, setSearch] = useState("");
-	const needle = useDeferredValue(search.trim().toLowerCase());
+	const query = useDeferredValue(search.trim());
 	const [picked, setPicked] = useState<string>();
 	// Follows the models as they load or change, until someone picks one.
 	const chosen = offeredOr(picked);
-	const shown = searchModels(candidates, needle);
+	const shown = searchModels(candidates, query.toLowerCase());
 	const name = modelName(model);
 	const hasBots = bots.length > 0;
 
@@ -1390,10 +1456,12 @@ function MoveBotsDialog({
 	}
 
 	return (
-		<DialogForm width="compact" onSubmit={submit}>
-			<DialogFormHeader title={`Turn off ${name}`} />
+		<DialogForm onSubmit={submit}>
+			<div className="break-all">
+				<DialogFormHeader title={`Turn off ${name}`} />
+			</div>
 			<DialogFormBody>
-				<DialogDescription>
+				<DialogDescription className="break-words">
 					{hasBots
 						? `${bots.length === 1 ? "This bot uses" : "These bots use"} ${name}${held ? `, and so do ${LIST.format(holderNames(held))}` : ""}.`
 						: `${capitalise(LIST.format(held ? holderNames(held) : []))} use ${name}.`}
@@ -1405,26 +1473,24 @@ function MoveBotsDialog({
 				{hasBots && <NamedBotFaces bots={bots} label={`Bots on ${name}`} />}
 				{candidates.length === 0 ? (
 					<Alert variant="destructive">
-						{name} is the only model turned on. Turn on another first, so there's one to move to.
+						<Text className="min-w-0 break-words">
+							{name} is the only model turned on. Turn on another first, so there's one to move to.
+						</Text>
 					</Alert>
 				) : (
 					<>
-						{hasBots && candidates.length > MODEL_SEARCH_THRESHOLD && (
-							<SearchField
-								label="Search models"
-								placeholder={`Search ${candidates.length} models`}
-								value={search}
-								onChange={setSearch}
-							/>
+						{hasBots && (candidates.length > MODEL_SEARCH_THRESHOLD || search !== "") && (
+							<ModelSearch count={candidates.length} value={search} onChange={setSearch} />
 						)}
 						{hasBots && (
 							<DialogFormScroll height="picker-tall">
-								<ModelChoiceList
-									models={shown}
-									chosen={chosen}
-									onChoose={setPicked}
-									empty={noMatchesLabel("models", search)}
-								/>
+								{shown.length > 0 ? (
+									<ModelChoiceList models={shown} chosen={chosen} onChoose={setPicked} />
+								) : (
+									<SettingsGroup>
+										<NoModelsRow query={query} />
+									</SettingsGroup>
+								)}
 							</DialogFormScroll>
 						)}
 						{held && (
@@ -1440,7 +1506,9 @@ function MoveBotsDialog({
 					</>
 				)}
 				{actions.switchOffModel.error && (
-					<Alert variant="destructive">{failureMessage(actions.switchOffModel.error)}</Alert>
+					<Alert variant="destructive" className="min-w-0 break-words">
+						{failureMessage(actions.switchOffModel.error)}
+					</Alert>
 				)}
 			</DialogFormBody>
 			<DialogFormFooter
@@ -1466,6 +1534,7 @@ function AddModelRow({ provider, done }: { provider: ModelProvider; done: () => 
 		<ProviderFieldForm
 			label="Model ID"
 			field={{
+				autoFocus: true,
 				value: modelId,
 				onChange: (event) => setModelId(event.target.value),
 				placeholder: "e.g. llama-3.3-70b",
@@ -1492,11 +1561,21 @@ function AddModelRow({ provider, done }: { provider: ModelProvider; done: () => 
  */
 function EditCapabilities({ provider, model }: { provider: ModelProvider; model: ProviderModel }) {
 	const [open, setOpen] = useState(false);
+	const label = `What ${modelName(model)} can do`;
 	return (
 		<Dialog open={open} onOpenChange={setOpen}>
-			<IconButton label={`What ${modelName(model)} can do`} onClick={() => setOpen(true)}>
-				<Pencil />
-			</IconButton>
+			<Tooltip>
+				<TooltipTrigger
+					render={
+						<DialogTrigger render={<Button variant="ghost" size="icon" />} aria-label={label} />
+					}
+				>
+					<Pencil aria-hidden />
+				</TooltipTrigger>
+				<TooltipContent side="bottom" className="max-w-64">
+					<Text className="min-w-0 break-words">{label}</Text>
+				</TooltipContent>
+			</Tooltip>
 			{open && <CapabilitiesDialog provider={provider} model={model} done={() => setOpen(false)} />}
 		</Dialog>
 	);
@@ -1513,6 +1592,7 @@ function CapabilitiesDialog({
 }) {
 	const actions = useProviderActions();
 	const [chosen, setChosen] = useState<ProviderModelCapability[]>(effectiveCapabilities(model));
+	const descriptionId = useId();
 	// A model added by hand has whatever you say. One the server listed has what
 	// it said, and each of those can only be switched off.
 	const byHand = model.source === "manual";
@@ -1544,11 +1624,13 @@ function CapabilitiesDialog({
 		<DialogForm width="compact" onSubmit={submit}>
 			<DialogFormHeader title="What it can do" />
 			<DialogFormBody>
-				<DialogDescription className="font-mono">{model.modelId}</DialogDescription>
+				<DialogDescription className="break-words">
+					<code>{model.modelId}</code>
+				</DialogDescription>
 				{offered.length === 0 ? (
-					<p className="m-0 text-xs text-muted-foreground">
+					<Text as="p" size="sm" tone="muted">
 						The server lists nothing this model can do, so there's nothing to switch.
-					</p>
+					</Text>
 				) : (
 					<SettingsGroup>
 						{offered.map((entry) => {
@@ -1557,13 +1639,18 @@ function CapabilitiesDialog({
 							return (
 								<SettingsRow
 									key={entry.key}
-									icon={<Icon aria-hidden className="shrink-0 text-muted-foreground" />}
+									icon={
+										<Text tone="muted" className="shrink-0">
+											<Icon aria-hidden />
+										</Text>
+									}
 									label={entry.name}
-									sub={entry.description}
+									sub={<Text id={`${descriptionId}-${entry.key}`}>{entry.description}</Text>}
 									trailing={
 										<Switch
 											checked={on}
 											aria-label={entry.name}
+											aria-describedby={`${descriptionId}-${entry.key}`}
 											onCheckedChange={(next) =>
 												setChosen(
 													next
@@ -1579,7 +1666,9 @@ function CapabilitiesDialog({
 					</SettingsGroup>
 				)}
 				{actions.updateModel.error && (
-					<Alert variant="destructive">{failureMessage(actions.updateModel.error)}</Alert>
+					<Alert variant="destructive" className="min-w-0 break-words">
+						{failureMessage(actions.updateModel.error)}
+					</Alert>
 				)}
 			</DialogFormBody>
 			<DialogFormFooter

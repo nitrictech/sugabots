@@ -1,4 +1,4 @@
-import { ExternalLink, Refresh, TriangleAlert } from "@nitric/suga-icons";
+import { Check, Copy, ExternalLink, TriangleAlert } from "@nitric/suga-icons";
 import {
 	type ModelProvider,
 	type ProviderSignInStarted,
@@ -6,6 +6,7 @@ import {
 	type SignInServiceId,
 	signInServiceNames,
 } from "@sugabots/contracts";
+import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import { useProviderActions } from "@/lib/model-providers.ts";
@@ -15,11 +16,15 @@ import {
 	DialogFormFooter,
 	DialogFormHeader,
 } from "@/ui/patterns/dialog-form.tsx";
-import { SettingsRowAlert } from "@/ui/patterns/settings-page.tsx";
+import { SettingsRow, SettingsRowAlert } from "@/ui/patterns/settings-page.tsx";
 import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
-import { CopyIconButton } from "@/ui/primitives/copy-icon-button.tsx";
 import { Dialog, DialogDescription } from "@/ui/primitives/dialog.tsx";
-import { ProviderFieldRow } from "./provider-field-row.tsx";
+import { Row, Stack } from "@/ui/primitives/layout.tsx";
+import { ListRow } from "@/ui/primitives/list-row.tsx";
+import { Spinner } from "@/ui/primitives/spinner.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
+import { useCopy } from "@/ui/primitives/use-copy.ts";
 
 /**
  * A subscription provider's credential, in place of a key: the member signs
@@ -68,13 +73,21 @@ export function ProviderSignInRow({
 					}}
 				/>
 			) : (
-				<ProviderFieldRow
+				<SettingsRow
 					label="Account"
-					action={
+					sub={
+						<Text className="break-words">
+							{provider.signedIn
+								? provider.signedInAs
+									? `Signed in as ${provider.signedInAs.name}`
+									: "Signed in"
+								: "Not signed in"}
+						</Text>
+					}
+					trailing={
 						provider.signedIn ? (
 							<Button
-								variant="ghost"
-								size="xs"
+								variant="outline"
 								disabled={actions.signOut.isPending || signOutBlocked !== undefined}
 								title={signOutBlocked}
 								onClick={() => actions.signOut.mutate({ providerId: provider.id })}
@@ -83,8 +96,7 @@ export function ProviderSignInRow({
 							</Button>
 						) : (
 							<Button
-								variant="link"
-								size="xs"
+								variant="outline"
 								disabled={actions.startSignIn.isPending}
 								onClick={() => setWarning(true)}
 							>
@@ -92,15 +104,7 @@ export function ProviderSignInRow({
 							</Button>
 						)
 					}
-				>
-					<span className="block wrap-break-word text-xs text-foreground">
-						{provider.signedIn
-							? provider.signedInAs
-								? `Signed in as ${provider.signedInAs.name}`
-								: "Signed in"
-							: "Not signed in"}
-					</span>
-				</ProviderFieldRow>
+				/>
 			)}
 			{shownError && <SettingsRowAlert>{shownError}</SettingsRowAlert>}
 			<Dialog open={warning} onOpenChange={setWarning}>
@@ -150,17 +154,17 @@ function SingleUserWarning({
 		>
 			<DialogFormHeader title="Single-member servers only" />
 			<DialogFormBody>
-				<DialogDescription className="m-0 flex gap-2.5 text-xs text-muted-foreground">
-					<TriangleAlert aria-hidden className="mt-0.5 shrink-0 text-warning" />
-					<span>
+				<Row align="start" gap={2.5}>
+					<TriangleAlert aria-hidden className="mt-0.5 shrink-0" />
+					<DialogDescription>
 						A {plan} plan is for one member. Only connect yours if nobody else uses this Sugabots
 						install. See{" "}
-						<a href={terms.url} target="_blank" rel="noreferrer" className="text-primary">
+						<Link to={terms.url} target="_blank" rel="noreferrer">
 							{terms.owner}'s terms
-						</a>
+						</Link>
 						.
-					</span>
-				</DialogDescription>
+					</DialogDescription>
+				</Row>
 			</DialogFormBody>
 			<DialogFormFooter action="Sign in" />
 		</DialogForm>
@@ -181,6 +185,7 @@ function SignInCode({
 	onFinished: (failure?: string) => void;
 }) {
 	const { mutateAsync: complete } = useProviderActions().completeSignIn;
+	const copying = useCopy("Copy code");
 	// Read through a ref so a parent re-render does not restart the polling.
 	const finished = useRef(onFinished);
 	finished.current = onFinished;
@@ -206,32 +211,42 @@ function SignInCode({
 	}, [complete, providerId, started]);
 
 	return (
-		<div className="flex flex-col gap-3 border-border border-b px-4 py-3 last:border-b-0">
-			<p className="m-0 text-sm text-muted-foreground">
-				Open {signInServiceNames[service]}'s sign-in page and enter this code. This page carries on
-				once you have.
-			</p>
-			<div className="flex flex-wrap items-center gap-3">
-				<span className="inline-flex items-center gap-1 rounded-lg bg-secondary py-1 pr-1 pl-3">
-					<code className="font-mono text-foreground text-base tracking-widest">
-						{started.userCode}
-					</code>
-					<CopyIconButton label="Copy code" text={started.userCode} />
-				</span>
-				<a
-					href={started.verificationUrl}
-					target="_blank"
-					rel="noreferrer"
-					className={buttonVariants({ variant: "secondary", size: "sm" })}
-				>
-					<ExternalLink aria-hidden /> Open sign-in page
-				</a>
-				<span className="flex-1" />
-				<Refresh aria-hidden className="animate-spin text-muted-foreground" />
-				<Button variant="ghost" size="sm" onClick={() => finished.current()}>
-					Cancel
-				</Button>
-			</div>
-		</div>
+		<ListRow variant="message">
+			<Stack gap={3}>
+				<Text as="p" size="sm">
+					Open {signInServiceNames[service]}'s sign-in page and enter this code.
+				</Text>
+				<Surface variant="muted" radius="lg" padding={{ x: 3, y: 2 }}>
+					<Row gap={2} wrap justify="between">
+						<Text size="lg" weight="medium" className="break-words">
+							<code>{started.userCode}</code>
+						</Text>
+						<Button variant="outline" onClick={() => void copying.copy(started.userCode)}>
+							{copying.copied ? <Check aria-hidden /> : <Copy aria-hidden />}
+							<span aria-live="polite">{copying.label}</span>
+						</Button>
+					</Row>
+				</Surface>
+				<Row gap={2} wrap justify="between">
+					<Link
+						to={started.verificationUrl}
+						target="_blank"
+						rel="noreferrer"
+						className={buttonVariants()}
+					>
+						Open sign-in page <ExternalLink aria-hidden />
+					</Link>
+					<Button variant="ghost" onClick={() => finished.current()}>
+						Cancel
+					</Button>
+				</Row>
+				<Row gap={2}>
+					<Spinner aria-hidden />
+					<Text role="status" size="xs" tone="muted">
+						Waiting for sign-in
+					</Text>
+				</Row>
+			</Stack>
+		</ListRow>
 	);
 }
