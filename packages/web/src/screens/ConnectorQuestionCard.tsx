@@ -370,15 +370,20 @@ const INPUT_TYPES = {
 	"date-time": "datetime-local",
 } as const;
 
-/** Each field as it starts: the server's default, or empty. */
-function startingValues(form: QuestionForm): Record<string, FieldValue> {
-	return Object.fromEntries(form.fields.map(({ name, field }) => [name, startingValue(field)]));
+/**
+ * Each field as it starts: the server's default, or empty. An optional yes or
+ * no with no default starts unanswered, so leaving it alone doesn't say no.
+ */
+function startingValues(form: QuestionForm): Record<string, FieldValue | undefined> {
+	return Object.fromEntries(
+		form.fields.map(({ name, required, field }) => [name, startingValue(field, required)]),
+	);
 }
 
-function startingValue(field: QuestionField): FieldValue {
+function startingValue(field: QuestionField, required: boolean): FieldValue | undefined {
 	switch (field.kind) {
 		case "boolean":
-			return field.default ?? false;
+			return field.default ?? (required ? false : undefined);
 		case "choices":
 			return field.default ?? [];
 		case "number":
@@ -397,7 +402,10 @@ function startingValue(field: QuestionField): FieldValue {
  * time as an instant, and a field left empty, or a multi-select with nothing
  * chosen, left out.
  */
-function contentOf(form: QuestionForm, values: Record<string, FieldValue>): QuestionContent {
+function contentOf(
+	form: QuestionForm,
+	values: Record<string, FieldValue | undefined>,
+): QuestionContent {
 	const content: Record<string, QuestionContent[string]> = {};
 	for (const { name, field } of form.fields) {
 		const value = values[name];
