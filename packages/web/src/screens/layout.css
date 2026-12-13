@@ -43,10 +43,6 @@
 	/* As large as its container allows while keeping the desktop's 4:3 shape. */
 	width: min(100cqw, calc(100cqh * 4 / 3));
 }
-@utility w-tab {
-	/* One of a phone's three tabs, after the bar's 10px of padding and the 4px of gaps between them. */
-	width: calc((100% - 14px) / 3);
-}
 @utility w-chat-line {
 	width: calc(100% - 8px);
 }
