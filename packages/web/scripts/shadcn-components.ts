@@ -3,7 +3,7 @@ export type ShadcnComponent = {
 	description: string;
 	/** The root export when its name differs from the component's file name. */
 	root?: string;
-	/** Omit for stock files. Any difference from the CLI needs the UI owner's approval and a reason. */
+	/** Stock includes the automatic Suga icon conversion. Other changes need owner approval and a reason. */
 	change?: string;
 	/** Each upstream section heading selects an example. Its value documents that story. Every component gets Demo. */
 	examples?: Record<string, string>;
@@ -83,7 +83,7 @@ export const shadcnComponents: Record<string, ShadcnComponent> = {
 			Destructive: "Mark a destructive action. Use Alert Dialog when it needs confirmation.",
 			Link: "Use for an action that should look like a text link.",
 			Icon: "Use for an icon-only action. Give it an accessible name.",
-			"With Icon": "Add a Lucide icon before or after a visible label.",
+			"With Icon": "Add an icon before or after a visible label.",
 			Spinner: "Show that the button's action is running.",
 			"Button Group": "Join related actions in one control group.",
 			"As Link":
@@ -270,7 +270,7 @@ export const shadcnComponents: Record<string, ShadcnComponent> = {
 			Variant:
 				"Use default for a plain row, outline for a visible edge, or muted to set a row apart.",
 			Size: "Use small or extra small for a denser list.",
-			Icon: "Put a Lucide icon in the row's media slot.",
+			Icon: "Put an icon in the row's media slot.",
 			Avatar: "Show a member or bot beside the row text.",
 			Image: "Show a thumbnail beside the row text.",
 			Group: "Put related rows in one list.",

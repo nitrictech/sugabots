@@ -1,6 +1,6 @@
+import { ChevronRight, Play } from "@nitric/suga-icons";
 import { type ChatDetails, MAX_AUTOMATION_INSTRUCTIONS_CHARACTERS } from "@sugabots/contracts";
 import { cn } from "cn";
-import { ChevronRight, Play } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import { useAutomationActions, useAutomations } from "@/lib/automations.ts";
 import { useAutomationControls } from "@/lib/chats.ts";
@@ -222,7 +222,7 @@ export function AutomationPanel({
 							disabled={controls.pending}
 							onClick={() => void control(() => controls.runAgain())}
 						>
-							<Play aria-hidden size={12} strokeWidth={2} fill="currentColor" />
+							<Play aria-hidden fill="currentColor" />
 							Start a run
 						</Button>
 					)}
@@ -289,7 +289,7 @@ export function AutomationPanel({
 									disabled={controls.pending}
 									onClick={() => void control(() => controls.runAgain())}
 								>
-									<Play aria-hidden size={12} strokeWidth={2} fill="currentColor" />
+									<Play aria-hidden fill="currentColor" />
 									Start a run
 								</Button>
 							)}
@@ -341,12 +341,7 @@ function Instructions({
 					<span className="text-xs text-muted-foreground">Instructions</span>
 					<span className="truncate text-sm text-foreground">{instructions}</span>
 				</span>
-				<ChevronRight
-					aria-hidden
-					size={16}
-					strokeWidth={2}
-					className="shrink-0 text-muted-foreground"
-				/>
+				<ChevronRight aria-hidden className="shrink-0 text-muted-foreground" />
 			</button>
 		);
 	}
@@ -364,7 +359,7 @@ function Instructions({
 							className="gap-0.5 text-muted-foreground"
 						>
 							Edit
-							<ChevronRight aria-hidden size={13} strokeWidth={2.2} />
+							<ChevronRight aria-hidden />
 						</Button>
 					)}
 				</div>

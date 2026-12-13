@@ -1,7 +1,7 @@
+import { Check, ChevronDown, type IconComponent, X } from "@nitric/suga-icons";
 import { botColorVariables } from "@sugabots/avatars";
 import type { BotParticipant, ToolCallPart } from "@sugabots/contracts";
 import { cn } from "cn";
-import { Check, ChevronDown, type LucideIcon, X } from "lucide-react";
 import {
 	type CSSProperties,
 	Fragment,
@@ -89,7 +89,7 @@ export function ToolApprovalCard({
 				{awaitedApprovers(call)}
 			</p>
 		) : decided?.status === "allowed" ? (
-			<Outcome announced={announced} icon={<Check aria-hidden size={12} strokeWidth={2.8} />}>
+			<Outcome announced={announced} icon={<Check aria-hidden />}>
 				Allowed{decided.decidedByName && ` by ${decided.decidedByName}`}
 			</Outcome>
 		) : decided?.closedBecause ? (
@@ -100,7 +100,7 @@ export function ToolApprovalCard({
 				{closedApprovalMessage(call, bot.name)}
 			</p>
 		) : decided?.status === "denied" ? (
-			<Outcome announced={announced} icon={<X aria-hidden size={12} strokeWidth={2.8} />}>
+			<Outcome announced={announced} icon={<X aria-hidden />}>
 				Denied{decided.decidedByName && ` by ${decided.decidedByName}`}. {bot.name} won't go ahead.
 			</Outcome>
 		) : null;
@@ -220,7 +220,7 @@ interface Step {
 	who: string;
 	where: string;
 	connector: MarkedConnector | undefined;
-	icon: LucideIcon | undefined;
+	icon: IconComponent | undefined;
 }
 
 /** What the step uses: the connector's mark, or a globe for a host request. */
@@ -313,11 +313,7 @@ export function FoldedRequest({ input }: { input: ToolCallPart["input"] }) {
 				className="gap-1 py-1.5 max-md:hidden"
 			>
 				{open ? "Show less" : "Show more"}
-				<ChevronDown
-					aria-hidden
-					className={cn("size-3 transition-transform", open && "rotate-180")}
-					strokeWidth={3}
-				/>
+				<ChevronDown aria-hidden className={cn("transition-transform", open && "rotate-180")} />
 			</Button>
 		</div>
 	);

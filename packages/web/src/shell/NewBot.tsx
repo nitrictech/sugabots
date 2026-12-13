@@ -1,3 +1,13 @@
+import {
+	AudioLines,
+	Brain,
+	Eye,
+	Image,
+	Pencil,
+	SmilePlus20,
+	Star,
+	Wrench,
+} from "@nitric/suga-icons";
 import { botPalettes, CREATION_MOODS, type LivelyFace, useMoodLoop } from "@sugabots/avatars";
 import {
 	BOT_NAME_MAX_LENGTH,
@@ -15,7 +25,6 @@ import {
 import { ProviderLogo } from "@sugabots/provider-logos";
 import { useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
-import { AudioLines, Brain, Eye, Image, Pencil, SmilePlus, Star, Wrench } from "lucide-react";
 import {
 	type CSSProperties,
 	type FormEvent,
@@ -338,7 +347,7 @@ function PhoneNewBot({
 							aria-hidden
 							className="glass absolute -right-1 -bottom-1 grid size-8 place-items-center rounded-full text-foreground"
 						>
-							<Pencil size={14} strokeWidth={2} />
+							<Pencil />
 						</span>
 					)}
 				</button>
@@ -407,7 +416,7 @@ function LookGrid({
 				aria-pressed={customizing}
 				className="focus-ring grid size-14 place-items-center rounded-full bg-secondary text-foreground transition-colors hover:bg-foreground/10 hover:text-foreground aria-pressed:bg-primary aria-pressed:text-primary-foreground"
 			>
-				<SmilePlus aria-hidden size={20} strokeWidth={1.75} />
+				<SmilePlus20 aria-hidden />
 			</button>
 		</fieldset>
 	);
@@ -508,7 +517,7 @@ function ModelPicker({
 					</p>
 				)}
 				{suggested.length > 0 && (
-					<ModelGroup label="Suggested" mark={<Star aria-hidden size={14} strokeWidth={1.75} />}>
+					<ModelGroup label="Suggested" mark={<Star aria-hidden />}>
 						{suggested.map(row)}
 					</ModelGroup>
 				)}
@@ -606,7 +615,7 @@ function ModelRow({
 					<span className="flex items-center gap-1.5 text-muted-foreground">
 						{shown.map(({ capability, icon: Icon, label }) => (
 							<span key={capability} title={label} className="flex">
-								<Icon aria-hidden size={13} strokeWidth={1.75} />
+								<Icon aria-hidden />
 								<span className="sr-only">{label}</span>
 							</span>
 						))}

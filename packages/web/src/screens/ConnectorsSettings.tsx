@@ -1,5 +1,14 @@
 import { Accordion } from "@base-ui/react/accordion";
 import {
+	ArrowUpRight,
+	ChevronDown,
+	ChevronRight,
+	CircleCheck,
+	Code,
+	Globe,
+	Info,
+} from "@nitric/suga-icons";
+import {
 	type Bot,
 	type BuiltInConnector,
 	builtInConnectorFor,
@@ -12,15 +21,6 @@ import {
 } from "@sugabots/contracts";
 import { isApiFailure } from "@sugabots/sdk";
 import { cn } from "cn";
-import {
-	ArrowUpRight,
-	ChevronDown,
-	ChevronRight,
-	CircleCheck,
-	Code,
-	Globe,
-	Info,
-} from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import {
 	bearerAuthorization,
@@ -221,8 +221,6 @@ function BotConnectors({
 							</span>
 							<ChevronDown
 								aria-hidden
-								size={14}
-								strokeWidth={2}
 								className="shrink-0 text-muted-foreground transition-transform group-data-panel-open/bot-connectors:rotate-180"
 							/>
 						</>
@@ -450,12 +448,7 @@ function ConnectorRow({
 					</Button>
 				)}
 			</span>
-			<ChevronRight
-				aria-hidden
-				size={14}
-				strokeWidth={2}
-				className="shrink-0 text-muted-foreground"
-			/>
+			<ChevronRight aria-hidden className="shrink-0 text-muted-foreground" />
 		</article>
 	);
 }
@@ -578,14 +571,14 @@ function BuiltInConnectorList({
 								size="icon-xs"
 								side="top"
 							>
-								<Info strokeWidth={2} />
+								<Info />
 							</IconButton>
 						}
 					>
 						<SettingsRow
 							icon={
 								<RowIcon size="lg">
-									<Code size={15} strokeWidth={2.2} />
+									<Code />
 								</RowIcon>
 							}
 							label="Connect by URL"
@@ -596,7 +589,7 @@ function BuiltInConnectorList({
 						<SettingsRow
 							icon={
 								<RowIcon size="lg">
-									<Globe size={15} strokeWidth={2.2} />
+									<Globe />
 								</RowIcon>
 							}
 							label="HTTP endpoint"

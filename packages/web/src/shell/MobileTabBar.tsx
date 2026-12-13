@@ -1,7 +1,7 @@
 import { useRender } from "@base-ui/react/use-render";
+import { House, ShieldCheck } from "@nitric/suga-icons";
 import { Link, useMatchRoute } from "@tanstack/react-router";
 import { cn } from "cn";
-import { House, ShieldCheck } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { useAttentionCounts } from "@/lib/chats.ts";
 import { useOpenSettings } from "@/lib/open-settings.ts";
@@ -46,13 +46,13 @@ export function MobileTabBar() {
 				<TabLink
 					render={<Link from="/$workspace" to="./home" />}
 					current={tab === "home"}
-					icon={<House />}
+					icon={<House className="size-full" />}
 					label="Home"
 				/>
 				<TabLink
 					render={<Link from="/$workspace" to="./approvals" />}
 					current={tab === "approvals"}
-					icon={<ShieldCheck />}
+					icon={<ShieldCheck className="size-full" />}
 					label="Approvals"
 					count={
 						waitingApprovals > 0 && (
@@ -106,9 +106,9 @@ function TabLink({
 			),
 			children: (
 				<>
-					<span className="relative grid size-6 place-items-center [&>svg]:size-6 [&>svg]:stroke-2">
+					<span className="relative grid size-6 place-items-center">
 						{icon}
-						{count && <span className="absolute -top-1.5 left-3.5">{count}</span>}
+						{count && <span className="absolute -top-1 left-full -ml-0.5">{count}</span>}
 					</span>
 					{label}
 				</>

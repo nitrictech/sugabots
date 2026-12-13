@@ -1,4 +1,4 @@
-import { Search } from "lucide-react";
+import { Search } from "@nitric/suga-icons";
 import type { KeyboardEvent } from "react";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/primitives/input-group.tsx";
 

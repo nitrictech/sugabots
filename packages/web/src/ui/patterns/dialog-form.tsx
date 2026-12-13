@@ -1,5 +1,5 @@
+import { X, X20 } from "@nitric/suga-icons";
 import { cn } from "cn";
-import { X } from "lucide-react";
 import {
 	type ComponentProps,
 	createContext,
@@ -185,7 +185,7 @@ function PhoneClose() {
 			render={cancel?.ownAction ? undefined : <DialogClose />}
 			onClick={cancel?.ownAction ? () => step?.onCancel.current?.() : undefined}
 		>
-			<X aria-hidden />
+			<X20 aria-hidden />
 		</IconButton>
 	);
 }

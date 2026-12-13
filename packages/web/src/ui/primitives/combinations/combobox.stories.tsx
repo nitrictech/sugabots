@@ -1,4 +1,4 @@
-import { SearchIcon } from "lucide-react";
+import { Search as SearchIcon } from "@nitric/suga-icons";
 import { expect, screen } from "storybook/test";
 import preview from "#storybook/preview";
 import {

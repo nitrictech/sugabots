@@ -113,12 +113,20 @@ export const BuiltInTools = meta.story({
 		await userEvent.click(canvas.getByRole("button", { name: "Worked for 3s" }));
 		const lineOf = async (text: RegExp) =>
 			(await canvas.findByRole("button", { name: text })).closest("[data-slot]") ?? canvasElement;
-		await expect((await lineOf(/^Ran/)).querySelector(".lucide-square-terminal")).not.toBeNull();
-		await expect((await lineOf(/^Created/)).querySelector(".lucide-file-text")).not.toBeNull();
-		await expect((await lineOf(/^Edited/)).querySelector(".lucide-file-text")).not.toBeNull();
-		await expect((await lineOf(/^Copied/)).querySelector(".lucide-monitor")).not.toBeNull();
 		await expect(
-			(await lineOf(/^A tool with no icon/)).querySelector(".lucide-wrench"),
+			(await lineOf(/^Ran/)).querySelector('[data-icon-name="SquareTerminal"]'),
+		).not.toBeNull();
+		await expect(
+			(await lineOf(/^Created/)).querySelector('[data-icon-name="FileText"]'),
+		).not.toBeNull();
+		await expect(
+			(await lineOf(/^Edited/)).querySelector('[data-icon-name="FileText"]'),
+		).not.toBeNull();
+		await expect(
+			(await lineOf(/^Copied/)).querySelector('[data-icon-name="Monitor"]'),
+		).not.toBeNull();
+		await expect(
+			(await lineOf(/^A tool with no icon/)).querySelector('[data-icon-name="Wrench"]'),
 		).not.toBeNull();
 	},
 });

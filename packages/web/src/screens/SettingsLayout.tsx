@@ -1,7 +1,7 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
+import { ChevronRight } from "@nitric/suga-icons";
 import { CatchBoundary, Link, Navigate } from "@tanstack/react-router";
 import { cn } from "cn";
-import { ChevronRight } from "lucide-react";
 import {
 	cloneElement,
 	Fragment,
@@ -386,7 +386,7 @@ export function SettingsListGroups() {
 								Account and notifications
 							</span>
 						</span>
-						<ChevronRight aria-hidden size={18} className="shrink-0 text-muted-foreground" />
+						<ChevronRight aria-hidden className="shrink-0 text-muted-foreground" />
 					</ListRow>
 				</Surface>
 			)}

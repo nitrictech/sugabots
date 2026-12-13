@@ -1,4 +1,17 @@
 import {
+	Check,
+	ChevronDown,
+	Expand,
+	FileCode,
+	FileText,
+	History,
+	Paperclip,
+	Pencil,
+	Play,
+	Shrink,
+	Trash,
+} from "@nitric/suga-icons";
+import {
 	type FileAuthor,
 	isEditedLive,
 	isMessageFile,
@@ -15,19 +28,6 @@ import {
 import { isApiFailure } from "@sugabots/sdk";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
-import {
-	Check,
-	ChevronDown,
-	FileCode,
-	FileText,
-	History,
-	Maximize2,
-	Minimize2,
-	Paperclip,
-	Pencil,
-	Play,
-	Trash2,
-} from "lucide-react";
 import { type ReactNode, Suspense, useCallback, useRef, useState } from "react";
 import { useLeave } from "@/lib/back-navigation.ts";
 import { chatFileUrl } from "@/lib/chat-files.ts";
@@ -278,7 +278,7 @@ function FileTitle({
 						aria-label="File actions"
 						className="focus-ring grid size-7 shrink-0 place-items-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground data-popup-open:bg-secondary max-md:size-11"
 					>
-						<ChevronDown aria-hidden size={14} />
+						<ChevronDown aria-hidden />
 					</DropdownMenuTrigger>
 				</Tip>
 				<DropdownMenuContent
@@ -295,7 +295,7 @@ function FileTitle({
 						<>
 							{onRename && <DropdownMenuSeparator />}
 							<DropdownMenuItem variant="destructive" onClick={onDelete}>
-								<Trash2 aria-hidden /> Delete
+								<Trash aria-hidden /> Delete
 							</DropdownMenuItem>
 						</>
 					)}
@@ -314,11 +314,7 @@ function FileDirectory({ owner, files, createError, now }: FileDirectoryProps) {
 				</p>
 			)}
 			{files !== "loading" && files !== "failed" && files.length === 0 ? (
-				<EmptyState
-					title={`No files from ${ownerName(owner)} yet`}
-					page="fill"
-					icon={<FileText strokeWidth={1.75} />}
-				>
+				<EmptyState title={`No files from ${ownerName(owner)} yet`} page="fill" icon={<FileText />}>
 					Documents, slide decks and files shared in chats appear here.
 				</EmptyState>
 			) : (
@@ -386,7 +382,7 @@ function WrittenFileRow({
 			render={<OwnerLink owner={owner} to={{ page: "file", fileId: file.id }} />}
 			icon={
 				<IconTile size="md">
-					<kind.Icon size={16} strokeWidth={1.75} />
+					<kind.Icon />
 				</IconTile>
 			}
 			title={file.title}
@@ -413,7 +409,7 @@ function MessageFileRow({ file, now }: { file: ListedMessageFile; now: Date }) {
 			render={<a href={chatFileUrl(file.chatId, file.id)} target="_blank" rel="noreferrer" />}
 			icon={
 				<IconTile size="md">
-					<Paperclip size={16} strokeWidth={1.75} />
+					<Paperclip />
 				</IconTile>
 			}
 			title={file.name}
@@ -1002,12 +998,12 @@ function FileStageFrame({
 	const desktop = useMediaQuery(SIDE_BY_SIDE);
 	const Icon = file && FILE_KINDS[file.kind].Icon;
 	const showPresent = editing && file?.kind === "slides";
-	const FullScreenIcon = fullScreen ? Minimize2 : Maximize2;
+	const FullScreenIcon = fullScreen ? Shrink : Expand;
 	return (
 		<Stage
 			label={file?.title ?? "File"}
 			navigation={navigation}
-			icon={!navigation && <IconTile size="sm">{Icon && <Icon strokeWidth={2} />}</IconTile>}
+			icon={!navigation && <IconTile size="sm">{Icon && <Icon />}</IconTile>}
 			title={
 				title ??
 				file?.title ?? (
@@ -1035,7 +1031,7 @@ function FileStageFrame({
 						onClick={() => setFullScreen(!fullScreen)}
 						className="max-md:hidden"
 					>
-						<FullScreenIcon aria-hidden size={15} strokeWidth={1.75} />
+						<FullScreenIcon aria-hidden />
 					</IconButton>
 					{history}
 				</>
@@ -1055,7 +1051,7 @@ function PresentButton({ onClick }: { onClick?: Present }) {
 			onClick={onClick}
 			className={cn(fileActionClass, "enabled:hover:bg-accent disabled:text-muted-foreground")}
 		>
-			<Play aria-hidden size={13} className="fill-current" />
+			<Play aria-hidden className="fill-current" />
 			Present
 		</button>
 	);
@@ -1093,7 +1089,7 @@ function VersionHistory({
 						/>
 					}
 				>
-					<History aria-hidden size={18} />
+					<History aria-hidden />
 					{!isCurrent && (
 						<span>
 							v{shown.number} of {file.version}

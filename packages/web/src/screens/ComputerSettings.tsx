@@ -1,3 +1,4 @@
+import { Info } from "@nitric/suga-icons";
 import {
 	type BuiltInComputerProviderId,
 	builtInComputerProviders,
@@ -16,7 +17,6 @@ import {
 } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
 import { Schema } from "effect";
-import { Info } from "lucide-react";
 import { useState } from "react";
 import { useBots } from "@/lib/bots.ts";
 import {

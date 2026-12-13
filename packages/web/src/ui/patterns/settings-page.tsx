@@ -1,5 +1,5 @@
+import { ChevronRight, Plus } from "@nitric/suga-icons";
 import { cn } from "cn";
-import { ChevronRight, Plus } from "lucide-react";
 import { type ReactNode, useId } from "react";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
@@ -223,7 +223,7 @@ export function SettingsRow({
 			{trailing}
 			{chevron && (
 				<Text tone="muted" className="shrink-0">
-					<ChevronRight aria-hidden size={14} strokeWidth={2} />
+					<ChevronRight aria-hidden />
 				</Text>
 			)}
 		</ListRow>
@@ -518,7 +518,7 @@ export function SettingsAddRow({ label, onClick }: { label: string; onClick: () 
 export function SettingsAddMark() {
 	return (
 		<RowIcon>
-			<Plus size={14} strokeWidth={2} />
+			<Plus />
 		</RowIcon>
 	);
 }

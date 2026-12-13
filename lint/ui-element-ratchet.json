@@ -577,7 +577,7 @@
 	"packages/web/src/shell/MobileTabBar.tsx": {
 		"<div> classes": 2,
 		"<nav> classes": 2,
-		"<span> classes": 9
+		"<span> classes": 8
 	},
 	"packages/web/src/shell/NewBot.tsx": {
 		"<button> classes": 22,

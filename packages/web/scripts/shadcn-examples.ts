@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type ShadcnComponent, shadcnComponents } from "./shadcn-components.ts";
+import { withSugaIcons } from "./shadcn-icons.ts";
 
 /** shadcn's commit the examples come from. Move it when upgrading shadcn, then check the stories. */
 const SHADCN_COMMIT = "c666d3cf934de461faf5ebfb24717cf06ab3bbd5";
@@ -21,25 +22,53 @@ const STAND_INS: Record<string, string> = {
 	"@/hooks/use-mobile": "@/ui/primitives/use-mobile.ts",
 	"@/hooks/use-media-query": "@/lib/media.ts",
 	"@/hooks/use-copy-to-clipboard": "../../../../../.storybook/shadcn/use-copy-to-clipboard.ts",
-	"@/registry/icons/__lucide__": "lucide-react",
 	sonner: "../../../../../.storybook/shadcn/sonner.ts",
 	"next/image": "../../../../../.storybook/shadcn/next-image.tsx",
 };
-/** Tabler icons an example uses, as the Lucide icons shadcn shows when Lucide is chosen. */
-const TABLER_TO_LUCIDE: Record<string, string> = {
-	IconBell: "BellIcon",
-	IconBrandJavascript: "FileCodeIcon",
-	IconCheck: "CheckIcon",
-	IconCloud: "CloudIcon",
-	IconCopy: "CopyIcon",
-	IconCornerDownLeft: "CornerDownLeftIcon",
-	IconFolderCode: "FolderCodeIcon",
-	IconGitBranch: "GitBranchIcon",
-	IconGitFork: "GitForkIcon",
-	IconInfoCircle: "InfoIcon",
-	IconPlus: "PlusIcon",
-	IconRefresh: "RefreshCwIcon",
-	IconStar: "StarIcon",
+
+/** Alternatives for the upstream examples only. New names without a match fail generation. */
+const EXAMPLE_ICONS: Record<string, string> = {
+	AlertCircle: "CircleAlert",
+	AlertTriangle: "TriangleAlert",
+	AppWindow: "PanelsTopLeft",
+	AudioWaveform: "AudioLines",
+	BadgeCheck: "CircleCheck",
+	Bluetooth: "Plug",
+	Bookmark: "Pin",
+	BrandJavascript: "FileCode",
+	Building2: "Building",
+	CalendarPlus: "CalendarClock",
+	CheckCircle2: "CircleCheck",
+	CircleFadingArrowUp: "ArrowUp",
+	CircleFadingPlus: "Plus",
+	Command: "Keyboard",
+	FolderCode: "Folder",
+	FolderSearch: "Search",
+	Forward: "ArrowUpRight",
+	Frame: "Canvas",
+	GalleryVerticalEnd: "Library",
+	GitFork: "Network",
+	HelpCircle: "CircleHelp",
+	InfoCircle: "Info",
+	Languages: "Globe",
+	Layout: "LayoutTemplate",
+	MailCheck: "Mail",
+	Map: "Globe",
+	MessageSquare: "MessageCircle",
+	Minimize: "Shrink",
+	MoreHorizontal: "Ellipsis",
+	Palette: "Pencil",
+	PieChart: "ChartColumn",
+	RefreshCw: "Refresh",
+	Save: "Check",
+	Settings2: "Sliders",
+	Share: "ArrowUpRight",
+	Shield: "ShieldCheck",
+	Tag: "StickyNote",
+	Trash2: "Trash",
+	UserRoundX: "User",
+	VolumeOff: "BellOff",
+	Wallet: "Smartphone",
 };
 
 /**
@@ -81,16 +110,11 @@ function adapted(code: string): { code: string } | { missing: string } {
 		.replace(/^"use client"\n+/, "")
 		.replace(/@\/styles\/[a-z-]+\/ui\/([a-z-]+)/g, "@/ui/primitives/$1.tsx")
 		.replace(/"@\/styles\/[a-z-]+\/lib\/utils"|"@\/lib\/utils"/g, '"cn"');
-	if (out.includes('"@tabler/icons-react"')) {
-		for (const [tabler, lucide] of Object.entries(TABLER_TO_LUCIDE)) {
-			out = out.replace(new RegExp(`\\b${tabler}\\b`, "g"), lucide);
-		}
-		out = out.replace('"@tabler/icons-react"', '"lucide-react"');
-	}
 	for (const [from, to] of Object.entries(STAND_INS)) out = out.replaceAll(`"${from}"`, `"${to}"`);
+	out = withSugaIcons(out, EXAMPLE_ICONS);
 	const unknown = [...out.matchAll(/from "([^"]+)"/g)]
 		.map(([, path]) => path ?? "")
-		.find((path) => !/^(react|lucide-react|cn)$|^(@\/ui\/|@\/lib\/|\.\.?\/)/.test(path));
+		.find((path) => !/^(react|@nitric\/suga-icons|cn)$|^(@\/ui\/|@\/lib\/|\.\.?\/)/.test(path));
 	return unknown ? { missing: unknown } : { code: out };
 }
 
@@ -165,6 +189,7 @@ async function writeComponentStories(name: string, component: ShadcnComponent) {
 const writtenFrom = createHash("sha256")
 	.update(SHADCN_COMMIT)
 	.update(readFileSync(import.meta.filename))
+	.update(readFileSync(join(import.meta.dirname, "shadcn-icons.ts")))
 	.update(JSON.stringify(shadcnComponents))
 	.digest("hex");
 if (

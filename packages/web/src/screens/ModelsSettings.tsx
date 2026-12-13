@@ -1,3 +1,4 @@
+import { Code } from "@nitric/suga-icons";
 import {
 	type BuiltInProvider,
 	type BuiltInProviderId,
@@ -12,7 +13,6 @@ import {
 	signInServiceNames,
 } from "@sugabots/contracts";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Code } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { useModels } from "@/lib/bots.ts";
 import { failureMessage } from "@/lib/failure.ts";
@@ -491,7 +491,7 @@ function AddProviderSteps({
 						<SettingsRow
 							icon={
 								<RowIcon>
-									<Code size={15} strokeWidth={2.2} />
+									<Code />
 								</RowIcon>
 							}
 							label="Custom provider"

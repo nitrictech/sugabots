@@ -1,5 +1,5 @@
+import { X } from "@nitric/suga-icons";
 import type { BlockedHost, ComputerAddedHost, ComputerNetworkSettings } from "@sugabots/contracts";
-import { X } from "lucide-react";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { useComputerNetwork } from "@/lib/computer-providers.ts";
 import { failureMessage } from "@/lib/failure.ts";
@@ -153,7 +153,7 @@ export function AddedHostRow({
 			trailing={
 				onRemove && (
 					<IconButton label={`Remove ${added.host}`} disabled={disabled} onClick={onRemove}>
-						<X size={16} />
+						<X />
 					</IconButton>
 				)
 			}
@@ -176,7 +176,7 @@ function BlockedHostRow({
 			sub={`Blocked by ${blocked.blockedByName ?? "someone who has left"}`}
 			trailing={
 				<IconButton label={`Unblock ${blocked.host}`} disabled={disabled} onClick={onUnblock}>
-					<X size={16} />
+					<X />
 				</IconButton>
 			}
 		/>

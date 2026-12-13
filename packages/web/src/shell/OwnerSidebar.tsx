@@ -1,5 +1,5 @@
+import { ChevronLeft, SquarePen } from "@nitric/suga-icons";
 import { Link } from "@tanstack/react-router";
-import { ChevronLeft, SquarePen } from "lucide-react";
 import { type ReactElement, type ReactNode, useState } from "react";
 import { useComputerAccess } from "@/lib/computer-providers.ts";
 import { type OwnerPageName, ownerPages, useOwnerProblems } from "@/lib/owner-pages.ts";

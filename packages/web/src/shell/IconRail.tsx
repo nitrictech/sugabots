@@ -1,6 +1,6 @@
+import { Hash, Search } from "@nitric/suga-icons";
 import type { LivelyFace } from "@sugabots/avatars";
 import { Link } from "@tanstack/react-router";
-import { Hash, Search } from "lucide-react";
 import { type ReactElement, type ReactNode, useRef } from "react";
 import { botLink, projectLink, projectsLink } from "@/lib/links.ts";
 import { AttentionDot } from "@/shell/attention-dot.tsx";
@@ -91,7 +91,7 @@ export function IconRail({
 						))}
 						{projects.length === 0 && (
 							<RailPlace label="Join a project" render={<Link {...projectsLink()} />}>
-								<Hash size={24} strokeWidth={1.75} />
+								<Hash />
 							</RailPlace>
 						)}
 					</RailGroup>

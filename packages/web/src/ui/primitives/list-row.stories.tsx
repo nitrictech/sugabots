@@ -1,4 +1,4 @@
-import { Folder, Plus } from "lucide-react";
+import { Folder, Plus } from "@nitric/suga-icons";
 import { useState } from "react";
 import { expect, fn } from "storybook/test";
 import preview from "#storybook/preview";
@@ -36,7 +36,7 @@ export const Actions = meta.story({
 		<>
 			<ListRow>
 				<RowIcon>
-					<Folder aria-hidden size={15} />
+					<Folder aria-hidden />
 				</RowIcon>
 				<RowTitle className="flex-1">Interview notes</RowTitle>
 				<Button variant="outline" onClick={fn()}>
@@ -45,7 +45,7 @@ export const Actions = meta.story({
 			</ListRow>
 			<ListRow onClick={fn()}>
 				<RowIcon>
-					<Plus aria-hidden size={14} />
+					<Plus aria-hidden />
 				</RowIcon>
 				<Text tone="muted" size="sm">
 					Add a project

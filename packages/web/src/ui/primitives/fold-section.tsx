@@ -1,4 +1,4 @@
-import { ChevronRight } from "lucide-react";
+import { ChevronRight } from "@nitric/suga-icons";
 import type { ReactNode } from "react";
 import {
 	Collapsible,
