@@ -21,5 +21,7 @@
 		display: block;
 		flex-shrink: 0;
 		height: var(--tab-bar-space, 0px);
+		/* Content can extend past a flex item and overlap this spacer. Keep it tappable. */
+		pointer-events: none;
 	}
 }

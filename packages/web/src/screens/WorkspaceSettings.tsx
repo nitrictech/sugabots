@@ -12,6 +12,7 @@ import { failureMessage } from "@/lib/failure.ts";
 import { settingsSectionLink } from "@/lib/links.ts";
 import { useLivelinessChoice } from "@/lib/liveliness.tsx";
 import { SETTINGS_BESIDE, useMediaQuery } from "@/lib/media.ts";
+import { gravatarUrl, memberInitials } from "@/lib/member-avatar.ts";
 import { formatCount } from "@/lib/name-list.ts";
 import { type SettingsLocation, sectionOf } from "@/lib/open-settings.ts";
 import { useProjects } from "@/lib/projects.ts";
@@ -27,20 +28,22 @@ import {
 	useWorkspaceRole,
 	useWorkspaceTimeZone,
 } from "@/lib/workspace.ts";
-import { MemberAvatar } from "@/screens/member-avatar.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
 import {
-	SettingsControlRow,
+	SettingsChoiceRow,
 	SettingsDanger,
 	SettingsGroup,
 	SettingsNameRow,
 	SettingsPage,
 	SettingsRow,
+	SettingsRowAlert,
 } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
+import { Avatar, AvatarFallback, AvatarImage } from "@/ui/primitives/avatar.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
-import { RowValue } from "@/ui/primitives/list-row.tsx";
-import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
+import { Row } from "@/ui/primitives/layout.tsx";
+import { ListRow, RowValue } from "@/ui/primitives/list-row.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import { useCopy } from "@/ui/primitives/use-copy.ts";
 import { ComputerSettings } from "./ComputerSettings.tsx";
 import { DefaultModelSettings, ModelsSettings, SystemModelSettings } from "./ModelsSettings.tsx";
@@ -257,13 +260,6 @@ const themes: readonly { value: Theme; label: string }[] = [
 	{ value: "system", label: "System" },
 ];
 
-function ThemeChoice() {
-	const [theme, setTheme] = useTheme();
-	return (
-		<SegmentedControl aria-label="Theme" value={theme} onValueChange={setTheme} options={themes} />
-	);
-}
-
 /** What each level is called in settings; every level must have a name, so a new one can't be left out. */
 const livelinessNames: Record<Liveliness, string> = {
 	off: "Off",
@@ -275,31 +271,27 @@ const livelinessOptions = livelinessLevels.map((level) => ({
 	value: level,
 	label: livelinessNames[level],
 }));
-function LivelinessChoice() {
-	const [liveliness, setLiveliness] = useLivelinessChoice();
-	return (
-		<SegmentedControl
-			aria-label="Animations"
-			value={liveliness}
-			onValueChange={setLiveliness}
-			options={livelinessOptions}
-		/>
-	);
-}
 
 function AccountSettings() {
 	const session = useSession();
 	const signOut = useSignOut();
 	const updateName = useUpdateName();
+	const [theme, setTheme] = useTheme();
+	const [liveliness, setLiveliness] = useLivelinessChoice();
 	const openedFromCard = !useMediaQuery(SETTINGS_BESIDE);
 	const signedIn = session.member;
 	if (!signedIn) return null;
 
 	return (
 		<SettingsPage
-			hero={<MemberAvatar member={signedIn} size={44} />}
+			hero={
+				<Avatar size="lg">
+					<AvatarImage src={signedIn.image ?? gravatarUrl(signedIn.email)} alt="" />
+					<AvatarFallback>{memberInitials(signedIn.name)}</AvatarFallback>
+				</Avatar>
+			}
 			title={signedIn.name}
-			description={signedIn.email}
+			description={<Text className="break-all">{signedIn.email}</Text>}
 		>
 			<SettingsGroup label="Account">
 				<SettingsNameRow
@@ -309,31 +301,24 @@ function AccountSettings() {
 					error={updateName.error ? failureMessage(updateName.error) : undefined}
 					onCommit={(name) => updateName.mutateAsync(name)}
 				/>
-				<SettingsControlRow label="Email">
-					{/* In the name's column and at its size, which a touch screen keeps at 16px for its field. */}
-					<span className="min-w-0 flex-1 truncate text-xs text-muted-foreground pointer-coarse:text-base">
-						{signedIn.email}
-					</span>
-				</SettingsControlRow>
-			</SettingsGroup>
-			<SettingsGroup label="Appearance">
-				<SettingsRow label="Theme" trailing={<ThemeChoice />} />
-				<SettingsRow
-					label="Animations"
-					sub="How often bots' faces move"
-					trailing={<LivelinessChoice />}
-				/>
-			</SettingsGroup>
-			{/* Below a laptop's width your account is opened from a card, with no list beside it that has Notifications. */}
-			{openedFromCard && (
-				<SettingsGroup>
+				{/* The side navigation already links to Notifications on wide screens. */}
+				{openedFromCard && (
 					<SettingsRow
 						label="Notifications"
 						chevron
 						render={<Link {...settingsSectionLink("notifications")} />}
 					/>
-				</SettingsGroup>
-			)}
+				)}
+			</SettingsGroup>
+			<SettingsGroup label="Appearance">
+				<SettingsChoiceRow label="Theme" options={themes} value={theme} onChange={setTheme} />
+				<SettingsChoiceRow
+					label="Bot face animations"
+					options={livelinessOptions}
+					value={liveliness}
+					onChange={setLiveliness}
+				/>
+			</SettingsGroup>
 			<ReferralLinkSettings />
 			<SettingsDanger
 				label="Sign out"
@@ -354,40 +339,37 @@ function ReferralLinkSettings() {
 
 	return (
 		<SettingsGroup
-			className="flex flex-col gap-3 p-4"
+			label="Share your referral link"
+			description="Anyone with this link can sign up and get their own workspace."
 			note={
-				<span className="flex items-center justify-between gap-3">
-					<span>
-						{reset.error ? failureMessage(reset.error) : "Shared it somewhere you shouldn't have?"}
-					</span>
+				<Row gap={2} justify="between">
+					<Text>Resetting disables the current link.</Text>
 					<Button
 						variant="ghost"
-						size="xs"
+						size="sm"
 						disabled={reset.isPending}
 						onClick={() => reset.mutate()}
-						className="rounded-md px-1 py-0.5 text-xs"
 					>
-						<RotateCcw aria-hidden />
+						<RotateCcw aria-hidden data-icon="inline-start" />
 						{reset.isPending ? "Resetting…" : "Reset link"}
 					</Button>
-				</span>
+				</Row>
 			}
 		>
-			<div className="flex flex-col gap-1">
-				<h3 className="m-0 font-medium text-sm text-foreground">Share your referral link</h3>
-				<p className="m-0 text-muted-foreground text-xs">
-					Anyone with it can sign up and get a workspace of their own.
-				</p>
-			</div>
-			<div className="flex h-11 min-w-0 items-center gap-2.5 rounded-lg border border-border bg-background pr-1.5 pl-3.5">
-				<span className="min-w-0 flex-1 truncate font-mono text-xs text-foreground">
+			<ListRow className="max-sm:flex-col max-sm:items-stretch max-sm:gap-2">
+				<Text size="sm" className="min-w-0 flex-1 break-all">
 					{withoutScheme(link)}
-				</span>
-				<Button size="sm" onClick={() => void copy(link)}>
-					{copied ? <Check aria-hidden /> : <Copy aria-hidden />}
+				</Text>
+				<Button onClick={() => void copy(link)}>
+					{copied ? (
+						<Check aria-hidden data-icon="inline-start" />
+					) : (
+						<Copy aria-hidden data-icon="inline-start" />
+					)}
 					{label}
 				</Button>
-			</div>
+			</ListRow>
+			{reset.error && <SettingsRowAlert>{failureMessage(reset.error)}</SettingsRowAlert>}
 		</SettingsGroup>
 	);
 }
