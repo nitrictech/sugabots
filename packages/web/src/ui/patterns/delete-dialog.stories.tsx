@@ -30,6 +30,21 @@ export const DeleteProject = meta.story({
 	},
 });
 
+/** A name without spaces wraps on a narrow phone so both actions stay in view. */
+export const LongName = meta.story({
+	globals: { viewport: { value: "iphone5", isRotated: false } },
+	args: {
+		title: "Disconnect NorthAmericaProductionLanguageModelGatewayForEnterpriseWorkspace?",
+		description:
+			"Bots can no longer use its models. Adding it again means entering its details again.",
+		confirmLabel: "Disconnect",
+	},
+	play: async ({ canvasElement }) => {
+		const dialog = await within(canvasElement.ownerDocument.body).findByRole("dialog");
+		await expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
+	},
+});
+
 /** Pending keeps both choices unavailable while the deletion is in flight. */
 export const Pending = meta.story({
 	args: { pending: true },
