@@ -5,6 +5,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { expect } from "storybook/test";
 import preview from "#storybook/preview";
 import { SettingsPage } from "@/ui/patterns/settings-page.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
 import { WebSearchSettings } from "./WebSearchSettings.tsx";
 
 const workspace = {
@@ -41,9 +42,9 @@ function SettingsPreview({ children }: { children: ReactNode }) {
 	useEffect(() => () => queryClient.clear(), [queryClient]);
 	return (
 		<QueryClientProvider client={queryClient}>
-			<div className="flex min-h-screen flex-col bg-background">
+			<Surface className="flex min-h-screen flex-col">
 				<SettingsPage description="How bots look things up online.">{children}</SettingsPage>
-			</div>
+			</Surface>
 		</QueryClientProvider>
 	);
 }

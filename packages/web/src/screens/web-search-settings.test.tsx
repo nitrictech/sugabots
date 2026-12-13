@@ -1,4 +1,6 @@
 import type { SearchProvider } from "@sugabots/contracts";
+import { BadRequest } from "@sugabots/contracts/http";
+import { userText } from "@sugabots/errors";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Effect } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -150,6 +152,28 @@ describe("the Web search settings", () => {
 		expect(route.update.mock.calls[1]?.[0]).toMatchObject({
 			payload: { changes: { enabled: true } },
 		});
+	});
+
+	it("keeps a rejected replacement key editable until the member cancels", async () => {
+		route.get.mockReturnValue(Effect.succeed({ provider: keyed }));
+		route.update.mockReturnValue(
+			Effect.fail(new BadRequest({ message: userText`Check the key.` })),
+		);
+		mount("/suga/settings/search");
+		await searchSwitch();
+		openAdvanced();
+
+		fireEvent.click(screen.getByRole("button", { name: "Replace" }));
+		const key = screen.getByLabelText("API key");
+		expect(document.activeElement).toBe(key);
+		fireEvent.change(key, { target: { value: "replacement" } });
+		fireEvent.keyDown(key, { key: "Enter" });
+		await screen.findByText("Check the key.");
+		expect(screen.getByLabelText("API key")).toHaveProperty("value", "replacement");
+
+		fireEvent.keyDown(key, { key: "Escape" });
+		await screen.findByRole("button", { name: "Replace" });
+		expect(route.update).toHaveBeenCalledOnce();
 	});
 
 	it("removes a saved key after asking", async () => {
