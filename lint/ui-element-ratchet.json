@@ -131,15 +131,6 @@
 	"packages/web/src/screens/ComputerDisk.tsx": {
 		"<span> classes": 2
 	},
-	"packages/web/src/screens/ComputerNetworkSettings.stories.tsx": {
-		"<div> classes": 1
-	},
-	"packages/web/src/screens/ComputerNetworkSettings.tsx": {
-		"<span> classes": 4
-	},
-	"packages/web/src/screens/ComputerSettings.tsx": {
-		"<span> classes": 3
-	},
 	"packages/web/src/screens/ComputerSheet.tsx": {
 		"<button> classes": 4
 	},

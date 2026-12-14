@@ -2,6 +2,7 @@ import type { ComputerNetworkSettings } from "@sugabots/contracts";
 import { expect, fn } from "storybook/test";
 import preview from "#storybook/preview";
 import { SettingsPage, SettingsRow } from "@/ui/patterns/settings-page.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
 import { ComputerNetworkGroups } from "./ComputerNetworkSettings.tsx";
 
 const trustedHosts = [
@@ -47,11 +48,11 @@ const meta = preview.meta({
 	},
 	decorators: [
 		(Story) => (
-			<div className="flex min-h-screen flex-col bg-background">
+			<Surface className="flex min-h-screen flex-col">
 				<SettingsPage title="Computers" description="Where bots run commands and edit files.">
 					<Story />
 				</SettingsPage>
-			</div>
+			</Surface>
 		),
 	],
 });
@@ -110,9 +111,21 @@ export const TrustedOnly = meta.story({
 	},
 });
 
-/** A host the API refused, said under the group. */
+/** A rejected host stays in the field for correction. */
 export const Refused = meta.story({
-	args: { error: new Error("Enter a domain name, such as api.example.com or *.example.com") },
+	args: {
+		error: new Error("Enter a domain name, such as api.example.com or *.example.com"),
+		onAdd: fn(async () => {
+			throw new Error("Invalid host");
+		}),
+	},
+	play: async ({ canvas, args, userEvent }) => {
+		const input = canvas.getByLabelText("Allow host");
+		await userEvent.type(input, "https://example.com{Enter}");
+		await expect(args.onAdd).toHaveBeenCalledWith("https://example.com");
+		await expect(input).toHaveValue("https://example.com");
+		await expect(canvas.getByRole("alert")).toBeVisible();
+	},
 });
 
 /** Open: every host but the blocked ones, which can still be changed; the allowed hosts wait. */
