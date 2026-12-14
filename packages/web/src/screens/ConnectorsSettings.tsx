@@ -12,7 +12,15 @@ import {
 } from "@sugabots/contracts";
 import { isApiFailure } from "@sugabots/sdk";
 import { cn } from "cn";
-import { ArrowUpRight, ChevronDown, ChevronRight, CircleCheck, Code, Globe } from "lucide-react";
+import {
+	ArrowUpRight,
+	ChevronDown,
+	ChevronLeft,
+	ChevronRight,
+	CircleCheck,
+	Code,
+	Globe,
+} from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import {
 	bearerAuthorization,
@@ -51,7 +59,6 @@ import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
 import { RowIcon, RowValue } from "@/ui/primitives/list-row.tsx";
 import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
-import { StepBackButton } from "@/ui/primitives/step-back-button.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
 import { GitHubConnectStep } from "./GitHubConnect.tsx";
 import { accessSummaryText } from "./tool-access.tsx";
@@ -440,7 +447,6 @@ const signInMethodNote: Record<SignInMethod, string> = {
 
 type Choice = BuiltInConnector | "custom" | "http" | "github";
 
-/** Adding a connector: which built-in connector, then its sign-in, or any other server by its address. */
 /**
  * Adding a connector to `owner`, as a page under its Connectors: which one,
  * then what it needs, titled by the step it is on.
@@ -594,7 +600,16 @@ function BuiltInConnectorStep({
 
 	return (
 		<>
-			<StepBackButton onClick={onBack} disabled={actions.connect.isPending} />
+			<Button
+				variant="ghost"
+				size="sm"
+				className="self-start"
+				onClick={onBack}
+				disabled={actions.connect.isPending}
+			>
+				<ChevronLeft data-icon="inline-start" aria-hidden />
+				Back
+			</Button>
 			<form onSubmit={submit} className={STEP_FORM}>
 				<div className="flex flex-col items-center gap-1.5 pb-1 text-center">
 					<ConnectorMark markId={builtIn.id} name={builtIn.name} />
@@ -704,7 +719,10 @@ function ByUrlStep({
 
 	return (
 		<>
-			<StepBackButton onClick={onBack} disabled={pending} />
+			<Button variant="ghost" size="sm" className="self-start" onClick={onBack} disabled={pending}>
+				<ChevronLeft data-icon="inline-start" aria-hidden />
+				Back
+			</Button>
 			<form onSubmit={submit} className={STEP_FORM}>
 				<SettingsGroup
 					note={
