@@ -63,6 +63,8 @@ export function Shell() {
 				onOpenChange={setSidebarOpen}
 				inert={settingsOverPage}
 				onFocusCapture={(event) => {
+					// Menu items in portals disappear when they open Settings. Keep their trigger as the return target.
+					if (!event.currentTarget.contains(event.target)) return;
 					if (!settingsOverPage && event.target instanceof HTMLElement) {
 						finalFocus.current = event.target;
 					}

@@ -47,7 +47,7 @@ import { PageFailure } from "@/shell/PageFailure.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
 import { CloseButton } from "@/ui/patterns/close-button.tsx";
 import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
-import { Dialog } from "@/ui/primitives/dialog.tsx";
+import { Dialog, DialogOverlay, DialogPortal } from "@/ui/primitives/dialog.tsx";
 import { ListRow, RowValue } from "@/ui/primitives/list-row.tsx";
 import { ResizeHandle } from "@/ui/primitives/resize-handle.tsx";
 import { SectionLabel } from "@/ui/primitives/section-label.tsx";
@@ -89,7 +89,7 @@ export function SettingsLayout({
 	const index = page.kind === "sections";
 	if (index && !dialog) return <Navigate from="/$workspace" to="./you" replace />;
 	const frame = (
-		<div className="group/settings flex min-h-0 min-w-0 flex-1 outline-none md:relative md:h-full md:w-full md:overflow-hidden md:rounded-xl md:border md:border-border md:bg-background md:shadow-lg">
+		<div className="group/settings flex min-h-0 min-w-0 flex-1 outline-none md:overflow-hidden md:rounded-xl md:border md:border-border md:bg-background md:shadow-lg">
 			{dialog && <SettingsClose close={close} />}
 			<SettingsNavigation page={page} />
 			{index && <CompactSettingsList />}
@@ -132,18 +132,17 @@ export function SettingsLayout({
 				if (!open) close();
 			}}
 		>
-			<DialogPrimitive.Portal container={dialog.container}>
-				<div className="fixed inset-0 z-50 flex items-center justify-center p-10">
-					<DialogPrimitive.Backdrop className="absolute inset-0 bg-black/10" />
-					<DialogPrimitive.Popup
-						aria-label="Settings"
-						ref={popup}
-						initialFocus={popup}
-						finalFocus={dialog.finalFocus}
-						render={frame}
-					/>
-				</div>
-			</DialogPrimitive.Portal>
+			<DialogPortal container={dialog.container}>
+				<DialogOverlay />
+				<DialogPrimitive.Popup
+					aria-label="Settings"
+					className="fixed inset-10 z-50"
+					ref={popup}
+					initialFocus={popup}
+					finalFocus={dialog.finalFocus}
+					render={frame}
+				/>
+			</DialogPortal>
 		</Dialog>
 	);
 }
