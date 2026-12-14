@@ -184,6 +184,8 @@ const listedMessageFileSchema = Schema.Struct({
 	id: uuidSchema,
 	/** The chat it was sent in. */
 	chatId: uuidSchema,
+	/** The message it was sent with, or the reply a bot attached it to. */
+	messageId: uuidSchema,
 	kind: messageFileKindSchema,
 	name: Schema.String,
 	contentType: Schema.String,

@@ -653,10 +653,11 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 			);
 		const sent = await upload("brief.txt");
 		await upload("never-sent.txt");
+		const briefMessageId = await messageIn(by.chatId, { authorMemberId: editorId });
 		await runOnPostgres(
 			files.attach({
 				chatId: by.chatId,
-				messageId: await messageIn(by.chatId, { authorMemberId: editorId }),
+				messageId: briefMessageId,
 				uploaderId: editorId,
 				fileIds: [sent.id],
 			}),
@@ -695,22 +696,19 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 		await runOnPostgres(
 			files.write({ chatId: by.chatId, toolCallId: call.id, content: content("a long result") }),
 		);
-		const attachTo = async (chatId: string, botId: string, name: string) => {
-			const messageId = await messageIn(chatId, { authorBotId: botId });
-			return runOnPostgres(
-				files.withReplyFile(
-					{
-						chatId,
-						messageId,
-						name,
-						contentType: "text/csv",
-						content: new Uint8Array([1]),
-					},
-					(stored) => files.attachToReply(stored),
-				),
-			);
-		};
-		const chart = await attachTo(by.chatId, by.botId, "chart.csv");
+		const chartReplyId = await messageIn(by.chatId, { authorBotId: by.botId });
+		const chart = await runOnPostgres(
+			files.withReplyFile(
+				{
+					chatId: by.chatId,
+					messageId: chartReplyId,
+					name: "chart.csv",
+					contentType: "text/csv",
+					content: new Uint8Array([1]),
+				},
+				(stored) => files.attachToReply(stored),
+			),
+		);
 
 		const listed = await filesAs(editorId).listInProject(projectId);
 
@@ -718,11 +716,13 @@ describe.skipIf(!process.env.DATABASE_URL)("files, against Postgres", () => {
 		expect(listed.map(({ id }) => id)).toEqual([chart.id, sent.id, written.id]);
 		expect(listed.find(({ id }) => id === sent.id)).toMatchObject({
 			kind: "attachment",
+			messageId: briefMessageId,
 			name: "brief.txt",
 			author: "Kim",
 		});
 		expect(listed.find(({ id }) => id === chart.id)).toMatchObject({
 			kind: "bot_attachment",
+			messageId: chartReplyId,
 			name: "chart.csv",
 			author: "Writer",
 		});

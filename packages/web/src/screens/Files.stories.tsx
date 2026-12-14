@@ -22,10 +22,12 @@ import { SuggestionAuthor, useWorkspaceSuggestionAuthors } from "@/lib/suggestio
 import { growthDesk, revenue, storyBots } from "@/shell/story-fixtures.test-support.ts";
 import {
 	appHandlers,
+	StoryApp,
 	storyMember,
 	storyMessage,
 	storyProjectChatDetails,
 	storyProjectChatFor,
+	storyWorkspace,
 } from "@/story-app.test-support.tsx";
 import {
 	chartImageHandler,
@@ -88,6 +90,7 @@ const deckContent = [TITLE, GOALS, PIPELINE, membersAndBots(), QUOTE].join("");
 const brief: ListedMessageFile = {
 	id: "0199a3a0-0000-7000-8000-0000000000f4",
 	chatId: "0199a3a0-0000-7000-8000-0000000000e1",
+	messageId: "0199a3a0-0000-7000-8000-0000000000e2",
 	kind: "attachment",
 	name: "Account list.csv",
 	contentType: "text/csv",
@@ -566,6 +569,49 @@ export const CopyLink = meta.story({
 		} finally {
 			copied.mockRestore();
 		}
+	},
+});
+
+/** The message the account list was sent with, in the project's chat. */
+const briefMessage = storyMessage({
+	id: "f5",
+	chatId: storyProjectChatFor(revenue).id,
+	by: "you",
+	text: "Here's the account list for the outreach plan.",
+	at: "2026-10-01T07:55:00.000Z",
+});
+
+/** A file sent on a message opens its chat at that message, beside Copy link. */
+export const AttachmentActions = meta.story({
+	beforeEach({ msw }) {
+		msw.use(
+			http.get(`${import.meta.env.VITE_API_URL}/projects/:projectId/files`, () =>
+				HttpResponse.json([
+					plan,
+					{ ...brief, chatId: briefMessage.chatId, messageId: briefMessage.id },
+				]),
+			),
+			...appHandlers({ projectChatMessages: { [revenue.id]: [briefMessage] } }),
+		);
+	},
+	render: () => <StoryApp path={`/${storyWorkspace.slug}/projects/${revenue.slug}/files`} />,
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(
+			await canvas.findByRole("button", { name: `File actions for ${brief.name}` }),
+		);
+		await screen.findByRole("menu", { name: "File actions" });
+		await expect(screen.getAllByRole("menuitem").map((item) => item.textContent?.trim())).toEqual([
+			"Open chat",
+			"Copy link",
+		]);
+		const openChat = screen.getByRole("menuitem", { name: "Open chat" });
+		await expect(openChat).toHaveAttribute(
+			"href",
+			expect.stringContaining(`/${briefMessage.chatId}?message=${briefMessage.id}`),
+		);
+		await userEvent.click(openChat);
+		await canvas.findByRole("log", { name: "Chat messages" });
+		await waitFor(() => expect(canvas.getByText(briefMessage.content)).toBeVisible());
 	},
 });
 
