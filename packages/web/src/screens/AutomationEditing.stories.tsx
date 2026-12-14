@@ -401,7 +401,7 @@ export const AddTrigger = meta.story({
 		await expect(await within(step).findByRole("button", { name: /^GitHub/ })).toBeVisible();
 		await expect(within(step).queryByRole("button", { name: /^Routine/ })).toBeNull();
 		await expect(within(step).getByRole("link", { name: /^Add another connector/ })).toBeVisible();
-		await userEvent.type(within(step).getByRole("searchbox", { name: "Search triggers" }), "hook");
+		await userEvent.type(within(step).getByRole("searchbox", { name: "Filter triggers" }), "hook");
 		await expect(within(step).getByRole("button", { name: /^Webhook/ })).toBeVisible();
 		await expect(within(step).queryByRole("button", { name: /^GitHub/ })).toBeNull();
 	},

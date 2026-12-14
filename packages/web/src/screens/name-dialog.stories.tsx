@@ -1,4 +1,4 @@
-import { expect, fn, within } from "storybook/test";
+import { expect, fn, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { NameDialog } from "./name-dialog.tsx";
@@ -47,6 +47,6 @@ export const SaveFails = meta.story({
 		const field = await dialog.findByRole("textbox", { name: "Name" });
 		await userEvent.type(field, " v2");
 		await userEvent.click(dialog.getByRole("button", { name: "Save" }));
-		await expect(await dialog.findByRole("alert")).toBeVisible();
+		await waitFor(() => expect(dialog.getByRole("alert")).toBeVisible());
 	},
 });

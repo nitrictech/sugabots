@@ -227,7 +227,7 @@ export const AddingGitHub = meta.story({
 		const list = await screen.findByRole("dialog", { name: `Add to ${revenue.name}` });
 		await expect(within(list).queryByText("Code")).toBeNull();
 		await userEvent.type(
-			within(list).getByRole("searchbox", { name: "Search connectors" }),
+			within(list).getByRole("searchbox", { name: "Filter connectors" }),
 			"pull",
 		);
 		await userEvent.click(within(list).getByRole("button", { name: /^GitHub/ }));

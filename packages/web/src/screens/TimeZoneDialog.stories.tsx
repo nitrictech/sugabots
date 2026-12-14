@@ -67,7 +67,7 @@ export const Choosing = meta.story({
 		const dialog = within(await dialogOf(canvasElement));
 		await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
 
-		await userEvent.type(dialog.getByRole("searchbox", { name: "Search time zones" }), "tokyo");
+		await userEvent.type(dialog.getByRole("searchbox", { name: "Filter time zones" }), "tokyo");
 		await userEvent.click(dialog.getByRole("button", { name: /Tokyo/ }));
 		await userEvent.click(dialog.getByRole("button", { name: "Save" }));
 
@@ -86,7 +86,9 @@ export const BrowsingRegions = meta.story({
 		await expect(dialog.getByRole("button", { name: "Australia Sydney" })).toBeInTheDocument();
 
 		await userEvent.click(dialog.getByRole("button", { name: /^Asia/ }));
-		await expect(dialog.getByRole("searchbox", { name: "Search Asia" })).toBeInTheDocument();
+		await expect(
+			dialog.getByRole("searchbox", { name: "Filter time zones in Asia" }),
+		).toBeInTheDocument();
 		await userEvent.click(dialog.getByRole("button", { name: /^Tokyo/ }));
 		await userEvent.click(dialog.getByRole("button", { name: "Back" }));
 
@@ -110,7 +112,7 @@ export const MovesAutomations = meta.story({
 		const dialog = within(await dialogOf(canvasElement));
 		await expect(await dialog.findByText(MOVES_AUTOMATIONS_NOTE)).toBeInTheDocument();
 
-		await userEvent.type(dialog.getByRole("searchbox", { name: "Search time zones" }), "tokyo");
+		await userEvent.type(dialog.getByRole("searchbox", { name: "Filter time zones" }), "tokyo");
 		await userEvent.click(dialog.getByRole("button", { name: /Tokyo/ }));
 
 		await expect(dialog.getByText(MOVES_AUTOMATIONS_NOTE)).toBeInTheDocument();
@@ -131,7 +133,7 @@ export const Refused = meta.story({
 	},
 	play: async ({ args, canvasElement, userEvent }) => {
 		const dialog = within(await dialogOf(canvasElement));
-		await userEvent.type(dialog.getByRole("searchbox", { name: "Search time zones" }), "tokyo");
+		await userEvent.type(dialog.getByRole("searchbox", { name: "Filter time zones" }), "tokyo");
 		await userEvent.click(dialog.getByRole("button", { name: /Tokyo/ }));
 		await userEvent.click(dialog.getByRole("button", { name: "Save" }));
 

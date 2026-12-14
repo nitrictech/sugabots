@@ -469,12 +469,12 @@ describe("a bot's Connectors page", () => {
 		screen.getByRole("region", { name: "Tools that make changes" });
 
 		// Searching narrows every group.
-		fireEvent.change(screen.getByRole("searchbox", { name: "Search tools" }), {
+		fireEvent.change(screen.getByRole("searchbox", { name: "Filter tools" }), {
 			target: { value: "more" },
 		});
 		await waitFor(() => expect(screen.queryByRole("region", { name: "Changed (1)" })).toBeNull());
 		screen.getByRole("radiogroup", { name: "wipe_more" });
-		fireEvent.change(screen.getByRole("searchbox", { name: "Search tools" }), {
+		fireEvent.change(screen.getByRole("searchbox", { name: "Filter tools" }), {
 			target: { value: "" },
 		});
 

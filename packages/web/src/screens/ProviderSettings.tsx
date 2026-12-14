@@ -63,7 +63,7 @@ import {
 	DialogFormScroll,
 } from "@/ui/patterns/dialog-form.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
-import { SearchField } from "@/ui/patterns/search-field.tsx";
+import { FilterField } from "@/ui/patterns/filter-field.tsx";
 import {
 	SettingsAddRow,
 	SettingsDanger,
@@ -1250,9 +1250,9 @@ function Models({ provider }: { provider: ModelProvider }) {
 		>
 			{large && (
 				<div className="border-border border-b p-2.5">
-					<SearchField
-						label="Search models"
-						placeholder={`Search ${provider.models.length} models`}
+					<FilterField
+						label="Filter models"
+						placeholder={`Filter ${provider.models.length} models`}
 						value={search}
 						onChange={setSearch}
 					/>
@@ -1415,9 +1415,9 @@ function MoveBotsDialog({
 				) : (
 					<>
 						{hasBots && candidates.length > MODEL_SEARCH_THRESHOLD && (
-							<SearchField
-								label="Search models"
-								placeholder={`Search ${candidates.length} models`}
+							<FilterField
+								label="Filter models"
+								placeholder={`Filter ${candidates.length} models`}
 								value={search}
 								onChange={setSearch}
 							/>
