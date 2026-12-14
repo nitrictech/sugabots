@@ -1,4 +1,11 @@
-import { createMCPClient, type ListToolsResult } from "@ai-sdk/mcp";
+import { AsyncLocalStorage } from "node:async_hooks";
+import {
+	createMCPClient,
+	type ElicitationRequest,
+	ElicitationRequestSchema,
+	type ElicitResult,
+	type ListToolsResult,
+} from "@ai-sdk/mcp";
 import type { ConnectorTool } from "@sugabots/contracts";
 import { type UserText, userText } from "@sugabots/errors";
 import type { JSONSchema7, Tool, ToolExecutionOptions } from "ai";
@@ -6,6 +13,12 @@ import { VERSION } from "../../version.ts";
 import { type EgressHttpClient, EgressRefused } from "../network/egress.ts";
 import { upstreamErrorText } from "../upstream-error-text.ts";
 import { needsSignIn, type OAuthClient } from "./oauth.ts";
+import {
+	NOBODY_ANSWERED,
+	readServerQuestion,
+	type ServerAnswer,
+	type ServerQuestion,
+} from "./server-questions.ts";
 
 /**
  * Talking to an MCP server: one session over Streamable HTTP, through the
@@ -49,14 +62,35 @@ export interface ServerListing {
 
 export interface ServerSession {
 	list(): Promise<ServerListing>;
-	/** run calls `name` from `listing` without listing the tools again. */
+	/**
+	 * run calls `name` from `listing` without listing the tools again. `ask`
+	 * answers what the server asks partway through the call, in a session
+	 * opened to take questions; without it the server hears nobody answered.
+	 */
 	run(
 		listing: ServerListing,
 		name: string,
 		input: unknown,
 		options: ToolExecutionOptions<unknown>,
+		ask?: AskAsker,
 	): Promise<unknown>;
 	close(signal?: AbortSignal): Promise<void>;
+}
+
+/**
+ * Puts a server's question to the member a call acts for, and resolves with
+ * what the server is told. `callEnded` aborts once the call has returned, so
+ * a question the server stopped waiting for stops waiting too.
+ */
+export type AskAsker = (question: ServerQuestion, callEnded: AbortSignal) => Promise<ServerAnswer>;
+
+/**
+ * What the session tells the server Sugabots does: with `takesQuestions`, that
+ * it puts the server's questions to a member, as forms or pages to open (MCP's
+ * elicitation), so a server asks only a session that can be answered.
+ */
+export interface SessionOptions {
+	readonly takesQuestions?: boolean;
 }
 
 const SERVER_TIMEOUT_MS = 15_000;
@@ -70,6 +104,7 @@ const UNSUPPORTED_PROTOCOL_VERSION = -32022;
 export async function connectServer(
 	target: ServerTarget,
 	fetch: EgressHttpClient,
+	{ takesQuestions = false }: SessionOptions = {},
 ): Promise<ServerSession> {
 	const send = target.oauth?.fetch ?? fetch;
 	let closeSignal: AbortSignal | undefined;
@@ -96,6 +131,8 @@ export async function connectServer(
 			},
 			initializationOptions: { timeout: SERVER_TIMEOUT_MS },
 			protocolVersionDiscovery,
+			// MCP's elicitation, as forms and as pages to open.
+			...(takesQuestions && { capabilities: { elicitation: { form: {}, url: {} } } }),
 		});
 	// The SDK first asks for the newest protocol, and gives up when a server on an
 	// older one says so rather than ignoring the request. Such a server still
@@ -104,6 +141,8 @@ export async function connectServer(
 		if (!isServerError(cause) || cause.code !== UNSUPPORTED_PROTOCOL_VERSION) throw cause;
 		return open(false);
 	});
+	const questions = callQuestions();
+	if (takesQuestions) client.onElicitationRequest(ElicitationRequestSchema, questions.answer);
 	return {
 		list: async () => {
 			const signal = AbortSignal.timeout(SERVER_TIMEOUT_MS);
@@ -129,13 +168,13 @@ export async function connectServer(
 			}
 			throw new Error(`The MCP server listed more than ${MAX_TOOL_LIST_PAGES} pages of tools`);
 		},
-		run: async (listing, name, input, options) => {
+		run: async (listing, name, input, options, ask) => {
 			const definition = listing.definitions.tools.findLast((tool) => tool.name === name);
 			if (!definition) throw new Error(`The listing has no tool called ${name}`);
 			const execute = client.toolsFromDefinitions({ tools: [definition] })[name]?.execute;
 			if (!execute) throw new Error(`The listing has no tool called ${name}`);
 			try {
-				return await execute(input, options);
+				return await questions.during(ask, () => execute(input, options));
 			} catch (cause) {
 				// The model is told why a server rejected a call, so it can correct it.
 				const said = isServerError(cause) ? cause.message : httpErrorAnswer(cause);
@@ -151,6 +190,49 @@ export async function connectServer(
 			closeSignal = signal;
 			await client.close();
 			if (closeError) throw closeError.cause;
+		},
+	};
+}
+
+/**
+ * Routes a session's questions to the call that asked them, one at a time
+ * for each call. A question asked on the call's own response stream, or inside
+ * its result, reaches the handler in that call's async context; one asked in a
+ * call that takes none is told nobody answered. One a 2025 server sends on the
+ * session's separate stream carries no context, or the context of a call that
+ * has since ended, so it goes to the session's only running call that takes
+ * questions; with several, or none, nobody is asked.
+ */
+function callQuestions() {
+	type CallAsk = (question: ServerQuestion) => Promise<ServerAnswer>;
+	const asking = new AsyncLocalStorage<CallAsk>();
+	const running = new Set<CallAsk>();
+	const takesNone: CallAsk = async () => NOBODY_ANSWERED;
+	return {
+		during: async (ask: AskAsker | undefined, call: () => unknown): Promise<unknown> => {
+			if (!ask) return await asking.run(takesNone, call);
+			const ended = new AbortController();
+			let asked: Promise<unknown> = Promise.resolve();
+			const oneAtATime: CallAsk = (question) => {
+				const next = asked.then(() => ask(question, ended.signal));
+				asked = next.catch(() => undefined);
+				return next;
+			};
+			running.add(oneAtATime);
+			try {
+				return await asking.run(oneAtATime, call);
+			} finally {
+				running.delete(oneAtATime);
+				ended.abort();
+			}
+		},
+		answer: async (request: ElicitationRequest): Promise<ElicitResult> => {
+			const question = readServerQuestion(request.params);
+			if (!question) return NOBODY_ANSWERED;
+			const inCall = asking.getStore();
+			if (inCall === takesNone || (inCall && running.has(inCall))) return await inCall(question);
+			const [only, ...others] = running;
+			return only && others.length === 0 ? await only(question) : NOBODY_ANSWERED;
 		},
 	};
 }

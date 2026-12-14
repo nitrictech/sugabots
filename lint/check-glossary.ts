@@ -487,6 +487,8 @@ const UNCHECKED_WORDS: readonly UncheckedWords[] = [
 			"sender",
 			"condition",
 			"system prompt",
+			"elicitation",
+			"input request",
 			"function call",
 			"organisation",
 			"org",

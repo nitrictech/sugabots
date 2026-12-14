@@ -65,6 +65,7 @@
 		"vitest": "^5.1.2"
 	},
 	"patchedDependencies": {
-		"@handlewithcare/prosemirror-suggest-changes@0.1.8": "patches/@handlewithcare%2Fprosemirror-suggest-changes@0.1.8.patch"
+		"@handlewithcare/prosemirror-suggest-changes@0.1.8": "patches/@handlewithcare%2Fprosemirror-suggest-changes@0.1.8.patch",
+		"@ai-sdk/mcp@2.0.110": "patches/@ai-sdk%2Fmcp@2.0.110.patch"
 	}
 }
