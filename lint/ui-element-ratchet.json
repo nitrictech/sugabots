@@ -114,7 +114,7 @@
 	"packages/web/src/screens/ConnectorsSettings.tsx": {
 		"<article> classes": 6,
 		"<p> classes": 5,
-		"<span> classes": 16
+		"<span> classes": 15
 	},
 	"packages/web/src/screens/ContextMeter.tsx": {
 		"<span> classes": 1
