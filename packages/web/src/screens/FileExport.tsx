@@ -1,14 +1,14 @@
-import { cn } from "cn";
 import { ChevronDown, Download, type LucideIcon } from "lucide-react";
+import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
+import { Button } from "@/ui/primitives/button.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "@/ui/primitives/dropdown-menu.tsx";
-
-export const fileActionClass =
-	"focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded-sm border border-border bg-secondary px-2.5 font-medium text-foreground text-xs transition-colors max-md:glass max-md:h-11 max-md:rounded-full max-md:border-0 max-md:px-3.5 max-md:active:bg-foreground/10";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/ui/primitives/item.tsx";
 
 /** A format a written file can be exported as, one of Export's menu items. */
 export interface ExportOption {
@@ -23,26 +23,32 @@ export interface ExportOption {
 
 /** Export, in an open file's header: the formats the file can be saved as, each saved when chosen. */
 export function FileExport({ exports }: { exports: readonly ExportOption[] }) {
+	const desktop = useMediaQuery(SIDE_BY_SIDE);
 	return (
 		<DropdownMenu>
-			<DropdownMenuTrigger
-				className={cn(
-					fileActionClass,
-					"hover:bg-accent data-popup-open:bg-accent max-md:data-popup-open:bg-foreground/10",
-				)}
-			>
-				<Download aria-hidden size={13} />
-				Export
-				<ChevronDown aria-hidden size={12} className="text-muted-foreground" />
-			</DropdownMenuTrigger>
+			{desktop ? (
+				<DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
+					<Download aria-hidden data-icon="inline-start" />
+					Export
+					<ChevronDown aria-hidden data-icon="inline-end" />
+				</DropdownMenuTrigger>
+			) : (
+				<IconButton label="Export" floatsOnPhone render={<DropdownMenuTrigger />}>
+					<Download aria-hidden />
+				</IconButton>
+			)}
 			<DropdownMenuContent align="end" className="w-auto">
 				{exports.map(({ label, description, Icon, onSave }) => (
 					<DropdownMenuItem key={label} disabled={!onSave} onClick={onSave}>
-						<Icon aria-hidden />
-						<span className="flex min-w-0 flex-1 flex-col">
-							{label}
-							<span className="text-muted-foreground text-xs">{description}</span>
-						</span>
+						<Item size="xs" className="w-full">
+							<ItemMedia>
+								<Icon aria-hidden />
+							</ItemMedia>
+							<ItemContent className="gap-0">
+								<ItemTitle>{label}</ItemTitle>
+								<ItemDescription>{description}</ItemDescription>
+							</ItemContent>
+						</Item>
 					</DropdownMenuItem>
 				))}
 			</DropdownMenuContent>

@@ -180,9 +180,6 @@
 	"packages/web/src/screens/FileEditorPanes.tsx": {
 		"<div> classes": 2
 	},
-	"packages/web/src/screens/FileExport.tsx": {
-		"<span> classes": 2
-	},
 	"packages/web/src/screens/FileNameInput.tsx": {
 		"<span> classes": 2
 	},
@@ -190,14 +187,6 @@
 		"<div> classes": 10,
 		"<p> classes": 3,
 		"<span> classes": 4
-	},
-	"packages/web/src/screens/Files.tsx": {
-		"<button> classes": 9,
-		"<div> classes": 4,
-		"<p> classes": 6,
-		"<span> classes": 11,
-		"<time> classes": 5,
-		"<ul> classes": 1
 	},
 	"packages/web/src/screens/GitHubConnect.tsx": {
 		"<a> classes": 4,
@@ -260,12 +249,6 @@
 	},
 	"packages/web/src/screens/NewChatPage.tsx": {
 		"<h2> classes": 4
-	},
-	"packages/web/src/screens/NewFile.tsx": {
-		"<button> classes": 10,
-		"<h2> classes": 3,
-		"<section> classes": 2,
-		"<span> classes": 3
 	},
 	"packages/web/src/screens/NotificationLevelMenu.tsx": {
 		"<span> classes": 2
