@@ -17,6 +17,7 @@ const settingsAt = (section = "") => `/${storyWorkspace.slug}?settings=${section
 /** On a phone, settings at `section` over You, which lists them. */
 const phoneSettingsAt = (section: string) => `/${storyWorkspace.slug}/you?settings=${section}`;
 const api = (path: string) => `${import.meta.env.VITE_API_URL}${path}`;
+const referralLink = "https://sugabots.example/join/k7x2p9qa4mz8c";
 const PHONE = { viewport: { value: "iphone12", isRotated: false } };
 const TABLET = { viewport: { value: "ipad11p", isRotated: false } };
 
@@ -88,7 +89,7 @@ export const AccountWithReferralLink = meta.story({
 			http.post(api("/referral-link/reset"), () =>
 				HttpResponse.json({ url: "https://sugabots.example/join/9k2mx7qd4pw3h" }),
 			),
-			...appHandlers({ referralLink: "https://sugabots.example/join/k7x2p9qa4mz8c" }),
+			...appHandlers({ referralLink }),
 		);
 	},
 	render: () => <StoryApp path={settingsAt("account")} />,
@@ -99,6 +100,29 @@ export const AccountWithReferralLink = meta.story({
 		await expect(canvas.getByText(/join\/k7x2p9qa4m/)).toBeInTheDocument();
 		await userEvent.click(canvas.getByRole("button", { name: "Reset link" }));
 		await expect(await canvas.findByText(/join\/9k2mx7qd4p/)).toBeInTheDocument();
+	},
+});
+
+/** With a referral link, Sign out is below the fold and must accept taps after a scroll. */
+export const PhoneAccount = meta.story({
+	globals: PHONE,
+	beforeEach({ msw }) {
+		msw.use(...appHandlers({ referralLink }));
+	},
+	render: () => <StoryApp path={phoneSettingsAt("account")} />,
+	play: async ({ canvas }) => {
+		const settings = await canvas.findByRole("region", { name: "Settings" });
+		const page = within(settings);
+		await page.findByRole("link", { name: "Notifications" });
+		await page.findByRole("button", { name: "Copy" });
+		const signOut = page.getByRole("button", { name: "Sign out" });
+		signOut.scrollIntoView({ block: "center" });
+		// A visible button can still be covered by the space reserved for the phone tabs.
+		await waitFor(() => {
+			const { x, y, width, height } = signOut.getBoundingClientRect();
+			const target = signOut.ownerDocument.elementFromPoint(x + width / 2, y + height / 2);
+			expect(signOut.contains(target)).toBe(true);
+		});
 	},
 });
 
