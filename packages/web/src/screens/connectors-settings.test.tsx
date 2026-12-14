@@ -332,10 +332,7 @@ describe("a bot's Connectors page", () => {
 		screen.getByText("Connected by Sam");
 		const reading = screen.getByRole("region", { name: "Tools that read" });
 		within(reading).getByText("All 1 read tool");
-		expect(
-			within(reading).getByRole("radio", { name: "Allowed" }).getAttribute("aria-checked") ===
-				"true",
-		).toBe(true);
+		within(reading).getByRole("button", { name: "Allowed", pressed: true });
 		const changes = screen.getByRole("region", { name: "Tools that make changes" });
 		within(changes).getByText("All 1 change tool");
 		// Each tool is on Individual tools, not here.
@@ -370,8 +367,8 @@ describe("a bot's Connectors page", () => {
 		await openedWiki();
 
 		await openIndividualTools();
-		const wipe = screen.getByRole("radiogroup", { name: "wipe" });
-		fireEvent.click(within(wipe).getByRole("radio", { name: "Off" }));
+		const wipe = screen.getByRole("group", { name: "wipe" });
+		fireEvent.click(within(wipe).getByRole("button", { name: "Off" }));
 
 		await waitFor(() =>
 			expect(route.update.mock.calls[0]?.[0]).toMatchObject({
@@ -380,13 +377,10 @@ describe("a bot's Connectors page", () => {
 			}),
 		);
 		await waitFor(() =>
-			expect(
-				within(screen.getByRole("radiogroup", { name: "wipe" }))
-					.getByRole("radio", {
-						name: "Off",
-					})
-					.getAttribute("aria-checked") === "true",
-			).toBe(true),
+			within(screen.getByRole("group", { name: "wipe" })).getByRole("button", {
+				name: "Off",
+				pressed: true,
+			}),
 		);
 	});
 
@@ -398,17 +392,14 @@ describe("a bot's Connectors page", () => {
 
 		await openIndividualTools();
 		fireEvent.click(
-			within(screen.getByRole("radiogroup", { name: "wipe" })).getByRole("radio", { name: "Off" }),
+			within(screen.getByRole("group", { name: "wipe" })).getByRole("button", { name: "Off" }),
 		);
 
 		await screen.findByText("Nope");
-		expect(
-			within(screen.getByRole("radiogroup", { name: "wipe" }))
-				.getByRole("radio", {
-					name: "Ask first",
-				})
-				.getAttribute("aria-checked") === "true",
-		).toBe(true);
+		within(screen.getByRole("group", { name: "wipe" })).getByRole("button", {
+			name: "Ask first",
+			pressed: true,
+		});
 	});
 
 	it("sets a kind of tool at once, leaving a tool set apart as it is", async () => {
@@ -429,12 +420,9 @@ describe("a bot's Connectors page", () => {
 
 		// Most of the changes ask first, so that is the kind's setting; wipe_all is set apart from it.
 		const changes = screen.getByRole("region", { name: "Tools that make changes" });
-		expect(
-			within(changes).getByRole("radio", { name: "Ask first" }).getAttribute("aria-checked") ===
-				"true",
-		).toBe(true);
+		within(changes).getByRole("button", { name: "Ask first", pressed: true });
 		screen.getByText("1 changed");
-		fireEvent.click(within(changes).getByRole("radio", { name: "Allowed" }));
+		fireEvent.click(within(changes).getByRole("button", { name: "Allowed" }));
 
 		await waitFor(() =>
 			expect(route.update.mock.calls[0]?.[0]).toMatchObject({
@@ -464,16 +452,16 @@ describe("a bot's Connectors page", () => {
 
 		await openIndividualTools();
 		const changed = screen.getByRole("region", { name: "Changed (1)" });
-		within(changed).getByRole("radiogroup", { name: "wipe_all" });
+		within(changed).getByRole("group", { name: "wipe_all" });
 		within(changed).getByText("Default: ask first");
 		screen.getByRole("region", { name: "Tools that make changes" });
 
-		// Searching narrows every group.
+		// Filtering narrows every group.
 		fireEvent.change(screen.getByRole("searchbox", { name: "Filter tools" }), {
 			target: { value: "more" },
 		});
 		await waitFor(() => expect(screen.queryByRole("region", { name: "Changed (1)" })).toBeNull());
-		screen.getByRole("radiogroup", { name: "wipe_more" });
+		screen.getByRole("group", { name: "wipe_more" });
 		fireEvent.change(screen.getByRole("searchbox", { name: "Filter tools" }), {
 			target: { value: "" },
 		});
@@ -609,13 +597,13 @@ describe("a bot's Connectors page", () => {
 
 		fireEvent.click(within(row).getByRole("link", { name: /^Wiki, / }));
 		await openedWiki();
-		expect(screen.queryByRole("radio")).toBeNull();
+		expect(screen.queryByRole("button", { name: /^(Allowed|Ask first|Off)$/ })).toBeNull();
 		expect(screen.queryByRole("button", { name: "Disconnect Wiki" })).toBeNull();
 		screen.getByRole("button", { name: "Test connector" });
 		expect(screen.queryByRole("button", { name: "Add secret" })).toBeNull();
 		await openIndividualTools();
 		expect(screen.getAllByText("search_pages").length).toBeGreaterThan(0);
-		expect(screen.queryByRole("radio")).toBeNull();
+		expect(screen.queryByRole("button", { name: /^(Allowed|Ask first|Off)$/ })).toBeNull();
 		expect(screen.queryByRole("button", { name: "Reset all" })).toBeNull();
 	});
 });

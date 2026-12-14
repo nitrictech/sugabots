@@ -1,6 +1,7 @@
 import type { ConnectorAccess, ToolAccessCounts } from "@sugabots/contracts";
 import { TOOL_ACCESS_LABELS } from "@/lib/tool-access-labels.ts";
-import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
+import { ToggleGroup, ToggleGroupItem } from "@/ui/primitives/toggle-group.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 
 /*
  * Allowed, Ask first and Off as a connector's settings show them: a line
@@ -9,8 +10,6 @@ import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
  */
 
 const ACCESSES = ["allow", "ask", "off"] as const;
-
-const toolOptions = ACCESSES.map((value) => ({ value, label: TOOL_ACCESS_LABELS[value] }));
 
 /**
  * What a connector's tools amount to, in a line: the setting they share, or
@@ -51,17 +50,32 @@ export function AccessToggle({
 	canManage: boolean;
 	onChange: (access: ConnectorAccess) => void;
 }) {
-	if (!canManage) {
+	if (!canManage)
 		return (
-			<span className="shrink-0 text-xs text-muted-foreground">{TOOL_ACCESS_LABELS[value]}</span>
+			<Text size="xs" tone="muted">
+				{TOOL_ACCESS_LABELS[value]}
+			</Text>
 		);
-	}
 	return (
-		<SegmentedControl
+		<ToggleGroup
 			aria-label={label}
-			value={value}
-			onValueChange={onChange}
-			options={toolOptions}
-		/>
+			variant="outline"
+			spacing={0}
+			value={[value]}
+			className="max-sm:w-full"
+		>
+			{ACCESSES.map((access) => (
+				<ToggleGroupItem
+					key={access}
+					value={access}
+					className="max-sm:flex-1"
+					onPressedChange={(pressed) => {
+						if (pressed) onChange(access);
+					}}
+				>
+					{TOOL_ACCESS_LABELS[access]}
+				</ToggleGroupItem>
+			))}
+		</ToggleGroup>
 	);
 }

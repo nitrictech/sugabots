@@ -124,14 +124,6 @@
 	"packages/web/src/screens/ComputerSheet.tsx": {
 		"<button> classes": 4
 	},
-	"packages/web/src/screens/ConnectorPage.tsx": {
-		"<a> classes": 8,
-		"<div> classes": 7,
-		"<form> classes": 3,
-		"<h3> classes": 3,
-		"<p> classes": 4,
-		"<span> classes": 11
-	},
 	"packages/web/src/screens/ConnectorsSettings.tsx": {
 		"<article> classes": 6,
 		"<p> classes": 5,
@@ -481,9 +473,6 @@
 	},
 	"packages/web/src/screens/text-entry-row.tsx": {
 		"<span> classes": 3
-	},
-	"packages/web/src/screens/tool-access.tsx": {
-		"<span> classes": 2
 	},
 	"packages/web/src/shell/AccountMenu.tsx": {
 		"<div> classes": 2,

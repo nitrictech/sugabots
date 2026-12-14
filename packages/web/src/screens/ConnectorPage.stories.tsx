@@ -157,7 +157,7 @@ const alerts = storyConnector("0908", {
 	access: "ask",
 });
 
-const appRepositories = (account: string | null) =>
+const appRepositories = (account: string | null) => [
 	http.get(`${API}/projects/:projectId/connectors/:connectorId/repositories`, () =>
 		HttpResponse.json({
 			account,
@@ -169,7 +169,19 @@ const appRepositories = (account: string | null) =>
 							addedByName: "Rowan Ellis",
 						})),
 		}),
-	);
+	),
+	http.get(`${API}/projects/:projectId/connectors/:connectorId/github/reachable`, async () => {
+		await delay(300);
+		return HttpResponse.json(
+			account === null
+				? []
+				: ["web", "infra", "docs"].map((name) => ({
+						repository: `${account}/${name}`,
+						private: name !== "docs",
+					})),
+		);
+	}),
+];
 
 const pagePath = (one: TestConnector) => `/nitric/projects/${revenue.slug}/connectors/${one.id}`;
 
@@ -231,9 +243,13 @@ export const Opened = meta.story({
 		await expect(canvas.queryByText("https://mcp.linear.app/mcp")).toBeNull();
 		await expect(canvas.getByRole("button", { name: "Disconnect Linear" })).toBeInTheDocument();
 		const reading = await canvas.findByRole("region", { name: "Tools that read" });
-		await expect(within(reading).getByRole("radio", { name: "Allowed" })).toBeChecked();
+		await expect(
+			within(reading).getByRole("button", { name: "Allowed", pressed: true }),
+		).toBeVisible();
 		const changes = canvas.getByRole("region", { name: "Tools that make changes" });
-		await expect(within(changes).getByRole("radio", { name: "Ask first" })).toBeChecked();
+		await expect(
+			within(changes).getByRole("button", { name: "Ask first", pressed: true }),
+		).toBeVisible();
 		await expect(canvas.getByText("1 changed")).toBeInTheDocument();
 	},
 });
@@ -243,6 +259,31 @@ export const KeepingItWorking = meta.story({
 	play: async ({ canvas }) => {
 		await expect(await canvas.findByRole("button", { name: "Replace secret" })).toBeInTheDocument();
 		await expect(canvas.getByRole("button", { name: "Test connector" })).toBeInTheDocument();
+	},
+});
+
+/** A rejected secret stays editable, with the error beside the field. */
+export const SecretNotSaved = meta.story({
+	beforeEach({ msw }) {
+		msw.use(
+			http.patch(`${API}/projects/:projectId/connectors/:connectorId`, () =>
+				HttpResponse.json(
+					{ _tag: "BadRequest", message: "The connector didn't accept this secret." },
+					{ status: 400 },
+				),
+			),
+		);
+	},
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(await canvas.findByRole("button", { name: "Replace secret" }));
+		const input = canvas.getByLabelText("Linear secret");
+		await expect(input).toHaveFocus();
+		await userEvent.keyboard("example-secret{Enter}");
+		await expect(await canvas.findByRole("alert")).toHaveTextContent(
+			"The connector didn't accept this secret.",
+		);
+		await expect(input).toHaveValue("example-secret");
+		await expect(input).toHaveAccessibleDescription("The connector didn't accept this secret.");
 	},
 });
 
@@ -276,17 +317,19 @@ export const SupersededTest = meta.story({
 export const SettingAKind = meta.story({
 	play: async ({ canvas }) => {
 		const changes = await canvas.findByRole("region", { name: "Tools that make changes" });
-		await userEvent.click(within(changes).getByRole("radio", { name: "Allowed" }));
+		const current = within(changes).getByRole("button", { name: "Ask first", pressed: true });
+		await userEvent.click(current);
+		await expect(current).toHaveAttribute("aria-pressed", "true");
+		await userEvent.keyboard("{ArrowLeft}{Enter}");
 		await expect(
-			await within(changes).findByRole("radio", { name: "Allowed", checked: true }),
-		).toBeInTheDocument();
+			await within(changes).findByRole("button", { name: "Allowed", pressed: true }),
+		).toBeVisible();
 		await openIndividualTools();
 		const changed = canvas.getByRole("region", { name: "Changed (1)" });
+		const deletion = within(changed).getByRole("group", { name: "delete_issue" });
 		await expect(
-			within(within(changed).getByRole("radiogroup", { name: "delete_issue" })).getByRole("radio", {
-				name: "Off",
-			}),
-		).toBeChecked();
+			within(deletion).getByRole("button", { name: "Off", pressed: true }),
+		).toBeVisible();
 	},
 });
 
@@ -298,11 +341,9 @@ export const IndividualTools = meta.story({
 	play: async ({ canvas }) => {
 		await canvas.findByRole("heading", { name: "Linear", level: 1 });
 		await openIndividualTools();
-		await expect(canvas.getByRole("button", { name: "Linear" })).toBeInTheDocument();
+		await expect(canvas.getByRole("button", { name: "Linear" })).toHaveFocus();
 		const changed = canvas.getByRole("region", { name: "Changed (1)" });
-		await expect(
-			within(changed).getByRole("radiogroup", { name: "delete_issue" }),
-		).toBeInTheDocument();
+		await expect(within(changed).getByRole("group", { name: "delete_issue" })).toBeInTheDocument();
 		await expect(within(changed).getByText("Default: ask first")).toBeInTheDocument();
 		await expect(within(changed).getByRole("button", { name: "Reset all" })).toBeInTheDocument();
 		await expect(canvas.getByRole("region", { name: "Tools that read" })).toBeInTheDocument();
@@ -335,7 +376,7 @@ export const NotSignedIn = meta.story({
 /** A project's GitHub App connector: the repositories its bots work on, from the account the app is installed on. */
 export const GitHubApp = meta.story({
 	beforeEach({ msw }) {
-		msw.use(appRepositories("acme"));
+		msw.use(...appRepositories("acme"));
 	},
 	render: () => <StoryApp path={pagePath(gitHubApp)} />,
 	play: async ({ canvas }) => {
@@ -360,7 +401,7 @@ export const GitHubAppInstalledByAnotherMember = meta.story({
 	name: "GitHub app installed by another member",
 	beforeEach({ msw }) {
 		msw.use(
-			appRepositories("jaypark"),
+			...appRepositories("jaypark"),
 			...connectorHandlers([
 				{
 					...gitHubApp,
@@ -387,18 +428,7 @@ export const GitHubAppInstalledByAnotherMember = meta.story({
 /** Add repository: what the app reaches that the connector doesn't have yet, listed as soon as it opens. */
 export const AddingARepository = meta.story({
 	beforeEach({ msw }) {
-		msw.use(
-			appRepositories("acme"),
-			http.get(`${API}/projects/:projectId/connectors/:connectorId/github/reachable`, async () => {
-				await delay(300);
-				return HttpResponse.json(
-					["acme/web", "acme/infra", "acme/docs"].map((repository) => ({
-						repository,
-						private: repository !== "acme/docs",
-					})),
-				);
-			}),
-		);
+		msw.use(...appRepositories("acme"));
 	},
 	render: () => <StoryApp path={pagePath(gitHubApp)} />,
 	play: async ({ canvas }) => {
@@ -414,7 +444,7 @@ export const AddingARepository = meta.story({
 /** Disconnecting GitHub says the app stays there, and links to its settings to delete it. */
 export const DisconnectingGitHub = meta.story({
 	beforeEach({ msw }) {
-		msw.use(appRepositories("acme"));
+		msw.use(...appRepositories("acme"));
 	},
 	render: () => <StoryApp path={pagePath(gitHubApp)} />,
 	play: async ({ canvas }) => {
@@ -430,7 +460,7 @@ export const DisconnectingGitHub = meta.story({
 /** Made on GitHub but not installed yet: Install on GitHub, and no repositories until it is. */
 export const GitHubAppNotInstalled = meta.story({
 	beforeEach({ msw }) {
-		msw.use(appRepositories(null));
+		msw.use(...appRepositories(null));
 	},
 	render: () => <StoryApp path={pagePath(gitHubAppPending)} />,
 	play: async ({ canvas }) => {
@@ -453,16 +483,32 @@ export const SignInExpired = meta.story({
 	},
 });
 
-/** Many tools: on Individual tools, a search narrows every group. */
+/** Filtering tools narrows every group. */
 export const SearchingTools = meta.story({
 	render: () => <StoryApp path={pagePath(github)} />,
 	play: async ({ canvas }) => {
 		await openIndividualTools();
 		await userEvent.type(canvas.getByRole("searchbox", { name: "Filter tools" }), "12");
 		const changes = canvas.getByRole("region", { name: "Tools that make changes" });
-		await expect(within(changes).getByRole("radiogroup", { name: "tool_12" })).toBeInTheDocument();
-		await expect(canvas.queryByRole("radiogroup", { name: "tool_3" })).toBeNull();
+		await expect(within(changes).getByRole("group", { name: "tool_12" })).toBeInTheDocument();
+		await expect(canvas.queryByRole("group", { name: "tool_3" })).toBeNull();
 		await expect(canvas.queryByRole("region", { name: /^Reads/ })).toBeNull();
+	},
+});
+
+/** When no tools match, Escape restores the list and keeps focus in the filter. */
+export const NoMatchingTools = meta.story({
+	play: async ({ canvas, userEvent }) => {
+		await openIndividualTools();
+		const filter = canvas.getByRole("searchbox", { name: "Filter tools" });
+		await userEvent.tab();
+		await expect(filter).toHaveFocus();
+		await userEvent.keyboard("subscriptions");
+		await expect(await canvas.findByText(/No tools match/)).toBeVisible();
+		await userEvent.keyboard("{Escape}");
+		await expect(filter).toHaveFocus();
+		await expect(filter).toHaveValue("");
+		await expect(await canvas.findByRole("group", { name: "delete_issue" })).toBeVisible();
 	},
 });
 
@@ -475,7 +521,7 @@ export const HundredsOfTools = meta.story({
 	play: async ({ canvas, canvasElement }) => {
 		await expect(await canvas.findByText("All 300 read tools")).toBeInTheDocument();
 		await openIndividualTools();
-		await expect(canvas.getByRole("radiogroup", { name: "query_300" })).toBeInTheDocument();
+		await expect(canvas.getByRole("group", { name: "query_300" })).toBeInTheDocument();
 		const window = document.documentElement;
 		await expect(window.scrollHeight).toBeLessThanOrEqual(window.clientHeight);
 		// Rows scrolled out of the card's view add nothing below it: what the
@@ -528,7 +574,7 @@ export const Editor = meta.story({
 			await canvas.findByRole("heading", { name: "Linear", level: 1 }),
 		).toBeInTheDocument();
 		await expect(await canvas.findByText("All 2 read tools")).toBeInTheDocument();
-		await expect(canvas.queryByRole("radio")).toBeNull();
+		await expect(canvas.queryByRole("button", { name: /^(Allowed|Ask first|Off)$/ })).toBeNull();
 		await expect(canvas.queryByRole("button", { name: "Replace secret" })).toBeNull();
 		await expect(canvas.queryByRole("button", { name: "Disconnect Linear" })).toBeNull();
 	},

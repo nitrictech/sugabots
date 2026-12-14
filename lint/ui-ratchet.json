@@ -114,12 +114,6 @@
 		"DrawerContent": 2,
 		"DrawerSwipeHandle": 1
 	},
-	"packages/web/src/screens/ConnectorPage.tsx": {
-		"<a>": 2,
-		"Input": 1,
-		"SettingsRow": 1,
-		"import MemberAvatar from @/screens/member-avatar.tsx": 1
-	},
 	"packages/web/src/screens/ConnectorsNotice.tsx": {
 		"import WarningText from @/ui/primitives/warning-text.tsx": 1
 	},
@@ -382,9 +376,6 @@
 	},
 	"packages/web/src/screens/text-entry-row.tsx": {
 		"Input": 1
-	},
-	"packages/web/src/screens/tool-access.tsx": {
-		"import SegmentedControl from @/ui/primitives/segmented-control.tsx": 1
 	},
 	"packages/web/src/shell/AccountMenu.tsx": {
 		"SidebarMenuButton": 3,
