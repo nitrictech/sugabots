@@ -88,8 +88,12 @@ export function ChatQuestionCard({
 					<CardDescription>The question couldn't be loaded.</CardDescription>
 				</CardHeader>
 				<CardFooter>
-					<Button variant="outline" onClick={() => void approvals.refetch()}>
-						Try again
+					<Button
+						variant="outline"
+						disabled={approvals.isFetching}
+						onClick={() => void approvals.refetch()}
+					>
+						{approvals.isFetching ? "Trying again…" : "Try again"}
 					</Button>
 				</CardFooter>
 			</Card>
@@ -116,7 +120,7 @@ export function ConnectorQuestionCard({
 	chatId,
 	connector,
 	context,
-	onAnswered,
+	onAnswering,
 }: {
 	call: ToolCallPart;
 	question: AskedQuestion;
@@ -125,15 +129,18 @@ export function ConnectorQuestionCard({
 	connector?: MarkedConnector | undefined;
 	/** Where and when it was asked, for a page that lists it away from its chat. */
 	context?: ReactNode;
-	onAnswered?: () => void;
+	/** Told as an answer goes, whether it declines, before the question can leave the page. */
+	onAnswering?: (declined: boolean) => void;
 }) {
 	const answer = useAnswerQuestion(chatId, { callId: call.id, id: question.id });
 	const source = sourceOf(call, connector);
 	// The answer stays given from when it is sent until the chat's events say the question settled.
 	const sent = answer.isPending || answer.isSuccess;
 	const failure = answer.error ? failureMessage(answer.error) : undefined;
-	const send = (given: Parameters<Answering["onAnswer"]>[0]) =>
-		answer.mutate(given, { onSuccess: onAnswered });
+	const send = (given: Parameters<Answering["onAnswer"]>[0]) => {
+		onAnswering?.(given.action === "decline");
+		answer.mutate(given);
+	};
 	return (
 		<Card size="sm" role="region" aria-label={`Question from ${source}`}>
 			<CardHeader>
@@ -176,18 +183,21 @@ function FormAnswer({ form, sent, failure, onAnswer }: Answering & { form: Quest
 		<>
 			<CardContent>
 				<form id={formId} onSubmit={send} noValidate>
-					<FieldGroup>
-						{form.fields.map(({ name, required, field }) => (
-							<QuestionInput
-								key={name}
-								field={field}
-								required={required}
-								value={values[name]}
-								onChange={(value) => setValues((was) => ({ ...was, [name]: value }))}
-							/>
-						))}
-						{error && <FieldError>{error}</FieldError>}
-					</FieldGroup>
+					{/* Sent, the answer stands: its fields lock with its buttons. */}
+					<FieldSet disabled={sent}>
+						<FieldGroup>
+							{form.fields.map(({ name, required, field }) => (
+								<QuestionInput
+									key={name}
+									field={field}
+									required={required}
+									value={values[name]}
+									onChange={(value) => setValues((was) => ({ ...was, [name]: value }))}
+								/>
+							))}
+							{error && <FieldError>{error}</FieldError>}
+						</FieldGroup>
+					</FieldSet>
 				</form>
 			</CardContent>
 			<CardFooter>
@@ -243,6 +253,9 @@ function PageAnswer({ url, sent, failure, onAnswer }: Answering & { url: string 
 					rel="noopener noreferrer"
 					className={buttonVariants({ variant: opened ? "outline" : "default" })}
 					onClick={() => setOpened(true)}
+					// Opened in a new tab another way, as with a middle click or the link's menu, it is opened all the same.
+					onAuxClick={() => setOpened(true)}
+					onContextMenu={() => setOpened(true)}
 				>
 					{opened ? "Open again" : "Open page"}
 				</a>
@@ -276,6 +289,26 @@ function QuestionInput({
 	const describedBy = field.description ? `${id}-help` : undefined;
 	switch (field.kind) {
 		case "boolean":
+			// An optional yes or no with no default can be left unanswered, which a checkbox can't show.
+			if (!required && field.default === undefined) {
+				const picked = value === true ? "yes" : value === false ? "no" : "";
+				return (
+					<FieldSet>
+						<FieldLegend variant="label">{label}</FieldLegend>
+						{help}
+						<RadioGroup value={picked} onValueChange={(chosen) => onChange(chosen === "yes")}>
+							{(["yes", "no"] as const).map((choice) => (
+								<Field key={choice} orientation="horizontal">
+									<RadioGroupItem value={choice} id={`${id}-${choice}`} />
+									<FieldLabel htmlFor={`${id}-${choice}`}>
+										{choice === "yes" ? "Yes" : "No"}
+									</FieldLabel>
+								</Field>
+							))}
+						</RadioGroup>
+					</FieldSet>
+				);
+			}
 			return (
 				<Field orientation="horizontal">
 					<Checkbox

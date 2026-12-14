@@ -12,9 +12,10 @@ import { useApprovalToolSource, useAskedIn } from "@/lib/approval-tool-source.ts
 import { closedApprovalMessage } from "@/lib/approvals.ts";
 import { useReviewToolCall } from "@/lib/chat-query.ts";
 import { useWorkspaceApprovals } from "@/lib/chats.ts";
+import { useMarkedConnectors } from "@/lib/connectors.ts";
 import { formatListTime } from "@/lib/list-time.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
-import { toolTitle } from "@/lib/tool-names.ts";
+import { splitToolKey, toolTitle } from "@/lib/tool-names.ts";
 import { ConnectorMark } from "@/screens/connector-mark.tsx";
 import { ChatLink } from "@/shell/ChatLink.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
@@ -35,14 +36,21 @@ type ListedRequest =
  */
 export function ApprovalPage({ callId }: { callId: string }) {
 	const approvals = useWorkspaceApprovals();
-	// A question answered here leaves the list; the page then says it was sent.
-	const [answered, setAnswered] = useState(false);
+	// A question answered here leaves the list, so the page remembers which, and how.
+	const [answeredHere, setAnsweredHere] = useState<{ callId: string; declined: boolean }>();
 	if (approvals.isPending) return null;
 	const found = findRequest(approvals.data, callId);
 	if (!found) {
-		return answered ? (
-			<EmptyState title="Answer sent">The bot carries on with your answer in its chat.</EmptyState>
-		) : (
+		if (answeredHere?.callId === callId) {
+			return answeredHere.declined ? (
+				<EmptyState title="Question declined">The bot carries on without your answer.</EmptyState>
+			) : (
+				<EmptyState title="Answer sent">
+					The bot carries on with your answer in its chat.
+				</EmptyState>
+			);
+		}
+		return (
 			<EmptyState title="This request is no longer here">
 				It may have been answered a while ago, or its chat removed.
 			</EmptyState>
@@ -68,7 +76,7 @@ export function ApprovalPage({ callId }: { callId: string }) {
 						key={question.id}
 						request={found.request}
 						question={question}
-						onAnswered={() => setAnswered(true)}
+						onAnswering={(declined) => setAnsweredHere({ callId, declined })}
 					/>
 				</div>
 			</div>
@@ -85,23 +93,32 @@ export function ApprovalPage({ callId }: { callId: string }) {
 export function ListedQuestionCard({
 	request,
 	question,
-	onAnswered,
+	onAnswering,
 }: {
 	request: ApprovalRequest;
 	question: AskedQuestion;
-	onAnswered?: () => void;
+	onAnswering?: (declined: boolean) => void;
 }) {
 	const { project, askedIn } = useAskedIn(request);
+	const connector = useMarkedConnectors(
+		[request.bot.id],
+		request.projectId,
+	)(request.bot.id).get(splitToolKey(request.call.tool).handle);
 	return (
 		<ConnectorQuestionCard
 			call={request.call}
 			question={question}
 			chatId={request.chatId}
-			onAnswered={onAnswered}
+			connector={connector}
+			onAnswering={onAnswering}
 			context={
 				<>
 					Asked while {request.bot.name} was answering you {askedIn}.{" "}
-					<RequestChatLink request={request} project={project} className="underline" />
+					<RequestChatLink
+						request={request}
+						project={project}
+						className="focus-ring rounded-sm underline"
+					/>
 				</>
 			}
 		/>

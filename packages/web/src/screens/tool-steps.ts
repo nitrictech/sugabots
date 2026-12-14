@@ -1,5 +1,6 @@
 import { SugabotsIcon } from "@sugabots/avatars";
 import {
+	ANSWER_WITHIN_MINUTES,
 	type MessagePart,
 	messagePreview,
 	type QuestionClosure,
@@ -455,7 +456,7 @@ export function describeNote(call: ToolCallPart): { text: string; failed: boolea
 const CLOSED_BECAUSE: Record<QuestionClosure, (askerName: string) => string> = {
 	newMessage: (askerName) => `Not answered: ${askerName} wrote again`,
 	interrupted: () => "Not answered: the reply was interrupted",
-	timedOut: () => "Not answered within 10 minutes",
+	timedOut: () => `Not answered within ${ANSWER_WITHIN_MINUTES} minutes`,
 	callEnded: () => "Not answered before the tool finished",
 };
 

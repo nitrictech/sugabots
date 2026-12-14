@@ -1,6 +1,7 @@
 import type {
 	AnsweredApproval,
 	ApprovalRequest,
+	AskedQuestion,
 	ProjectBotConnector,
 	ToolCallPart,
 	WorkspaceApprovals,
@@ -191,8 +192,44 @@ const brief: ApprovalRequest = {
 	},
 };
 
+const askedQuestion: AskedQuestion = {
+	id: "0199a3a0-0000-7000-8000-0000000008c1",
+	askerId: "0199a3a0-0000-7000-8000-0000000008a1",
+	askerName: "Rowan Ellis",
+	status: "pending",
+	askedAt: ASKED_AT,
+	settledAt: null,
+	message: "Which plan should the quote use?",
+	request: {
+		mode: "form",
+		form: {
+			fields: [
+				{
+					name: "plan",
+					required: true,
+					field: {
+						kind: "choice",
+						label: "Plan",
+						options: [
+							{ value: "annual", label: "Annual" },
+							{ value: "monthly", label: "Monthly" },
+						],
+					},
+				},
+			],
+		},
+	},
+};
+const questionRequest = request("12", "running", null);
+const { message: _, request: __, ...questionState } = askedQuestion;
+const question: ApprovalRequest = {
+	...questionRequest,
+	call: { ...questionRequest.call, question: questionState },
+	question: askedQuestion,
+};
+
 const approvals: WorkspaceApprovals = {
-	waiting: [answerable, outside, withoutFields, brief],
+	waiting: [answerable, outside, withoutFields, brief, question],
 	answered: [
 		answered,
 		stopped,
@@ -264,6 +301,37 @@ export const ConnectorUnavailableOnAllow = meta.story({
 		await expect(await canvas.findByRole("alert")).toHaveTextContent(connectorUnavailableMessage);
 		await expect(canvas.getByRole("button", { name: /^Allow/ })).toBeEnabled();
 		await expect(canvas.getByRole("button", { name: /^Deny/ })).toBeEnabled();
+	},
+});
+
+/** A connector's question waiting on the member: its card, who asked where, and a way back. */
+export const Question = meta.story({
+	render: at(question.call.id),
+	play: async ({ canvas }) => {
+		await expect(await canvas.findByText("Which plan should the quote use?")).toBeVisible();
+		await expect(canvas.getByText(/Asked while Growth Desk was answering you/)).toBeVisible();
+		await expect(canvas.getByRole("link", { name: "Back to Approvals" })).toBeVisible();
+	},
+});
+
+/** Declining the question on its page says so once it leaves the list. */
+export const QuestionDeclined = meta.story({
+	render: at(question.call.id),
+	beforeEach({ msw }) {
+		let declined = false;
+		msw.use(
+			http.post(`${API}/tool-calls/${question.call.id}/question`, () => {
+				declined = true;
+				return new HttpResponse(null, { status: 202 });
+			}),
+			http.get(`${API}/workspaces/:workspace/chats/approvals`, () =>
+				HttpResponse.json(declined ? { waiting: [], answered: [] } : approvals),
+			),
+		);
+	},
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(await canvas.findByRole("button", { name: "Decline" }));
+		await expect(await canvas.findByText("Question declined")).toBeVisible();
 	},
 });
 

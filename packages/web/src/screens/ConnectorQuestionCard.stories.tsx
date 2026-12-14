@@ -1,11 +1,12 @@
 import type { AskedQuestion, ToolCallPart } from "@sugabots/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
 import { useEffect, useState } from "react";
 import { expect, fireEvent, fn, screen, waitFor } from "storybook/test";
 import preview from "#storybook/preview";
 import type { MarkedConnector } from "@/lib/connectors.ts";
-import { ConnectorQuestionCard } from "./ConnectorQuestionCard.tsx";
+import { appHandlers } from "@/story-app.test-support.tsx";
+import { ChatQuestionCard, ConnectorQuestionCard } from "./ConnectorQuestionCard.tsx";
 
 const PHONE = { viewport: { value: "galaxys9", isRotated: false } };
 
@@ -94,6 +95,8 @@ function asking(question: AskedQuestion): ToolCallPart {
 	};
 }
 
+const API = import.meta.env.VITE_API_URL as string;
+
 const answerUrl = (call: ToolCallPart) =>
 	`${import.meta.env.VITE_API_URL}/tool-calls/${call.id}/question`;
 
@@ -110,7 +113,10 @@ const meta = preview.meta({
 	decorators: [
 		function WithQueries(Story) {
 			const [queryClient] = useState(
-				() => new QueryClient({ defaultOptions: { mutations: { retry: false } } }),
+				() =>
+					new QueryClient({
+						defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+					}),
 			);
 			useEffect(() => () => queryClient.clear(), [queryClient]);
 			return (
@@ -274,6 +280,105 @@ export const Page = meta.story({
 				answer: { action: "accept" },
 			}),
 		);
+	},
+});
+
+const details: AskedQuestion = {
+	...releaseForm,
+	id: "0199a3a0-0000-7000-8000-0000000000c4",
+	message: "A few details for the issue.",
+	request: {
+		mode: "form",
+		form: {
+			fields: [
+				{
+					name: "points",
+					required: true,
+					field: { kind: "number", label: "Points", integer: true },
+				},
+				{
+					name: "labels",
+					required: false,
+					field: {
+						kind: "choices",
+						label: "Labels",
+						options: [
+							{ value: "bug", label: "Bug" },
+							{ value: "customer", label: "Customer reported" },
+						],
+					},
+				},
+				{ name: "urgent", required: false, field: { kind: "boolean", label: "Urgent" } },
+			],
+		},
+	},
+};
+
+/**
+ * A required number left empty is asked for, several choices are sent
+ * together, and an optional yes or no left alone isn't sent; here with no
+ * chat to read again, as on Approvals for a chat out of reach.
+ */
+export const NumbersChoicesAndUnanswered = meta.story({
+	args: { call: asking(details), question: details, chatId: null },
+	loaders: [() => ({ sent: fn() })],
+	beforeEach({ msw, args, loaded }) {
+		msw.use(
+			http.post(answerUrl(args.call), async ({ request }) => {
+				loaded.sent(await request.json());
+				return new HttpResponse(null, { status: 202 });
+			}),
+		);
+	},
+	play: async ({ canvas, loaded, userEvent }) => {
+		const points = canvas.getByLabelText("Points");
+		await userEvent.click(canvas.getByRole("button", { name: "Send" }));
+		await expect(await canvas.findByRole("alert")).toHaveTextContent("Fill in Points.");
+		await userEvent.type(points, "5");
+		await userEvent.click(canvas.getByRole("checkbox", { name: "Bug" }));
+		await userEvent.click(canvas.getByRole("checkbox", { name: "Customer reported" }));
+		await expect(canvas.getByRole("radio", { name: "Yes" })).not.toBeChecked();
+		await expect(canvas.getByRole("radio", { name: "No" })).not.toBeChecked();
+		await userEvent.click(canvas.getByRole("button", { name: "Send" }));
+		await waitFor(() =>
+			expect(loaded.sent).toHaveBeenCalledWith({
+				questionId: details.id,
+				answer: { action: "accept", content: { points: 5, labels: ["bug", "customer"] } },
+			}),
+		);
+	},
+});
+
+/** The chat's card while the asker's approvals load, which is where the question's words come from. */
+export const InChatLoading = meta.story({
+	beforeEach({ msw }) {
+		msw.use(
+			http.get(`${API}/workspaces/:workspace/chats/approvals`, () => delay("infinite")),
+			...appHandlers(),
+		);
+	},
+	render: (args) => <ChatQuestionCard call={args.call} chatId={args.chatId ?? ""} />,
+	play: async ({ canvas }) => {
+		await expect(await canvas.findByText("Loading the question…")).toBeVisible();
+	},
+});
+
+/** The chat's card when the asker's approvals can't be read, with a way to try again. */
+export const InChatCantLoad = meta.story({
+	beforeEach({ msw }) {
+		msw.use(
+			http.get(`${API}/workspaces/:workspace/chats/approvals`, () =>
+				HttpResponse.json({ _tag: "ServiceUnavailable", message: "Down" }, { status: 503 }),
+			),
+			...appHandlers(),
+		);
+	},
+	render: (args) => <ChatQuestionCard call={args.call} chatId={args.chatId ?? ""} />,
+	play: async ({ canvas }) => {
+		await expect(
+			await canvas.findByText("The question couldn't be loaded.", undefined, { timeout: 5000 }),
+		).toBeVisible();
+		await expect(canvas.getByRole("button", { name: "Try again" })).toBeVisible();
 	},
 });
 
