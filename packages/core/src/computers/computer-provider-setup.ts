@@ -34,7 +34,7 @@ import { processLayer, Tier } from "../tiers.ts";
 import { toComputerProvider } from "./computer-provider-reads.ts";
 import { ComputerProviderStore } from "./computer-provider-store.ts";
 import { Computers } from "./computers.ts";
-import { pinnedToDigest } from "./image-digest.ts";
+import { pinnedToDigest, REGISTRY_TIMEOUT } from "./image-digest.ts";
 import { ProjectComputers } from "./project-computers.ts";
 
 /**
@@ -261,12 +261,20 @@ export const make = Effect.gen(function* () {
 					const templates = configured && computers.forAccess(configured.access).templates;
 					if (!templates) return yield* new NoTemplates();
 					const { image } = configured.access;
-					// A registry that can't be asked leaves the image as it is named.
+					// A registry that can't be asked, or doesn't answer soon, leaves the image as it is named.
 					const pinned = yield* Effect.tryPromise((signal) =>
 						pinnedToDigest(image, egress.providers, signal),
-					).pipe(Effect.orElseSucceed(() => undefined));
+					).pipe(
+						Effect.timeout(REGISTRY_TIMEOUT),
+						Effect.orElseSucceed(() => undefined),
+					);
 					const build = yield* templates.build(pinned ?? image);
-					yield* providers.recordTemplateBuild(workspaceId, providerId, build);
+					yield* providers.recordTemplateBuild(
+						workspaceId,
+						providerId,
+						configured.configurationRevision,
+						build,
+					);
 					return { state: yield* templates.status(build) };
 				}),
 			),

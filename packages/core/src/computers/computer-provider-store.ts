@@ -68,10 +68,14 @@ export interface Interface {
 		configurationRevision: number,
 		error?: UserText,
 	) => Effect.Effect<void>;
-	/** Remembers the template build Sugabots last started for the provider, until its settings or key change. */
+	/**
+	 * Remembers the template build Sugabots last started for the provider, until
+	 * its settings or key change; nothing if they changed since `configurationRevision`.
+	 */
 	readonly recordTemplateBuild: (
 		workspaceId: string,
 		providerId: string,
+		configurationRevision: number,
 		build: Computers.TemplateBuild,
 	) => Effect.Effect<void>;
 	/** How to reach the provider, enabled or not, for a test; nothing while it lacks a setting it needs. */
@@ -306,7 +310,7 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		recordTemplateBuild: (workspaceId, providerId, build) =>
+		recordTemplateBuild: (workspaceId, providerId, configurationRevision, build) =>
 			operation(
 				"recordTemplateBuild",
 				query((db) =>
@@ -317,6 +321,7 @@ export const make = Effect.gen(function* () {
 							and(
 								eq(computerProvider.workspaceId, workspaceId),
 								eq(computerProvider.id, providerId),
+								eq(computerProvider.configurationRevision, configurationRevision),
 							),
 						),
 				).pipe(Effect.asVoid),

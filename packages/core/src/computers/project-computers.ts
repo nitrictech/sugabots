@@ -59,7 +59,7 @@ import { prepareDiskClearing, SET_ASIDE_DIRECTORY } from "./computer-disk-cleari
 import { ComputerProviderStore } from "./computer-provider-store.ts";
 import { ComputerSignIn } from "./computer-sign-in.ts";
 import { Computers } from "./computers.ts";
-import { pinnedToDigest, withoutTag } from "./image-digest.ts";
+import { pinnedToDigest, REGISTRY_TIMEOUT, withoutTag } from "./image-digest.ts";
 import type { ComputerLeaseHolderKind } from "./sql.ts";
 
 /** How long a lease holds a computer awake unless it is renewed. */
@@ -81,8 +81,6 @@ const DISK_MEASUREMENT_INTERVAL = Duration.minutes(2);
 const DISK_MEASUREMENT_CONCURRENCY = 4;
 /** How long what an image's tag names is relied on before its registry is asked again. */
 const IMAGE_RECHECK = Duration.minutes(10);
-/** How long a registry has to say what an image's tag names. */
-const REGISTRY_TIMEOUT = Duration.seconds(5);
 /** How long after a computer fails to upgrade on its own before it is tried again. */
 const UPGRADE_RETRY = Duration.hours(1);
 /**

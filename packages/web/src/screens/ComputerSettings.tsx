@@ -503,7 +503,7 @@ function networkSummary(settings: ComputerProviderSettings): string {
 function hint(builtIn: BuiltInComputerProviderId): string {
 	return builtIn === "opensandbox"
 		? "The server's own API key, from its configuration. Leave the image empty to use the default. A new size takes effect when a computer is reset; on Kubernetes, one too big for any node never starts."
-		: "Leave the URLs empty for E2B Cloud. For E2B Embed, give both. A new image or size takes effect once the template is prepared again and a computer is reset.";
+		: "Leave the URLs empty for E2B Cloud. For E2B Embed, give both. A new image or size takes effect once the template is prepared again and a computer is upgraded.";
 }
 
 /** A number typed into a row, or undefined when the row was emptied. */
