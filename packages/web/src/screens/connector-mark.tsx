@@ -1,17 +1,6 @@
 import { connectorLetters } from "@sugabots/contracts";
 import type { LucideIcon } from "lucide-react";
 
-/**
- * A connector's mark: the service's own logo for the built-in connectors we have
- * one for, and two letters on a neutral tile for anything else. A one-colour mark is
- * drawn in its brand colour on a tint of it; a mark the brand draws in several
- * colours is drawn as published, on a neutral tile so the colours read. The
- * paths are the brands' published marks as Simple Icons (CC0) carries them,
- * kept here so a settings page loads nothing from anyone else. A mark a brand
- * draws in several colours goes in `colorMarks`, as published. `icon` puts
- * an icon on the neutral tile instead, for a step that reaches no connector,
- * such as a computer asking to reach a host.
- */
 /** `xs` is for a mark inline in a line of text, where a tile would tower over it. */
 const sizes = {
 	xs: { box: "size-4 rounded-xs", glyph: "size-2.5", letters: "text-xs" },
@@ -22,15 +11,24 @@ const sizes = {
 	lg: { box: "size-11 rounded-xl", glyph: "size-6", letters: "text-sm" },
 } as const;
 
+/**
+ * Identifies a connector by its logo or by letters on a neutral tile. Show the
+ * connector's name beside the mark because assistive technology skips the mark.
+ * Use `Avatar` for a member or bot image.
+ */
 export function ConnectorMark({
 	markId,
 	name,
 	size = "default",
 	icon: Icon,
 }: {
+	/** The built-in connector ID used to look up the logo. */
 	markId?: string;
+	/** Supplies up to two letters when the ID is missing or has no logo. */
 	name: string;
+	/** From smallest to largest, `xs`, `md`, `sm`, `tile`, `default`, `lg`. */
 	size?: keyof typeof sizes;
+	/** A Lucide icon overrides the logo or letters, as when a computer asks to reach a host. */
 	icon?: LucideIcon;
 }) {
 	const glyph = markId ? marks[markId] : undefined;
@@ -104,9 +102,14 @@ export function ConnectorMark({
 	);
 }
 
-/** Brands whose colour is near black, drawn in the foreground colour so they hold up in dark mode. */
+/** Brands whose color is near black use the foreground color to stay legible in dark mode. */
 const darkBrands = new Set(["notion", "github"]);
 
+/**
+ * Single-color logos use the brand color on a tint of that color. Keep the
+ * brands' published SVG paths from Simple Icons (CC0) here so a settings page
+ * doesn't have to load them from another site.
+ */
 const marks: Record<string, { hex: string; d: string }> = {
 	github: {
 		hex: "#181717",
@@ -134,7 +137,10 @@ const marks: Record<string, { hex: string; d: string }> = {
 	},
 };
 
-/** Marks the brand draws in several colours, or in strokes as well as fills, as published. */
+/**
+ * Preserve the published colors and strokes of these logos. A neutral tile
+ * lets the colors of a multicolor logo stand out.
+ */
 const colorMarks: Record<
 	string,
 	{

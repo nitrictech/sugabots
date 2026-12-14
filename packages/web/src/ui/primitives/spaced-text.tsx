@@ -2,16 +2,18 @@ import { cn } from "cn";
 import { Fragment, type ReactNode } from "react";
 
 /**
- * Short facts on one line, such as who and when, with a wider space between
- * them than between words. Empty parts are left out. The parts stay inline, so
- * a line that truncates still truncates. A real space separates them, so a
- * screen reader and copied text keep the facts apart too.
+ * Show short details on one line, such as who uploaded a file and when.
+ * The gap between details is wider than a word space. A real space keeps them
+ * separate for screen readers and in copied text. Use `Item` for a title with
+ * a separate description.
  */
 export function SpacedText({
 	parts,
 	className,
 }: {
+	/** Inline content. Skips `null`, `undefined`, `false` and empty strings. */
 	parts: readonly ReactNode[];
+	/** Use `block truncate` to keep the details on one line in a narrow row. */
 	className?: string;
 }) {
 	const shown = parts.filter(

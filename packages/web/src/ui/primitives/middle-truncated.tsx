@@ -3,7 +3,11 @@ import { cn } from "cn";
 /** How many characters before the extension stay when a name is cut short. */
 const MIDDLE_TRUNCATION_KEPT = 3;
 
-/** Shows `text` on one line, cutting from its middle when it is too long, so its end and extension stay. */
+/**
+ * Pass the full filename as `text`. When the name won't fit on one line,
+ * an ellipsis in the middle keeps the file extension visible.
+ * Use Tailwind's `truncate` for an ellipsis at the end.
+ */
 export function MiddleTruncated({ text, className }: { text: string; className?: string }) {
 	const extensionLength = parseExtension(text).length;
 	const tailLength = Math.min(Math.ceil(text.length / 2), extensionLength + MIDDLE_TRUNCATION_KEPT);

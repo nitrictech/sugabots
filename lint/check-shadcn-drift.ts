@@ -1,24 +1,14 @@
-// Compare each Stock or Changed guide entry with the pinned CLI output, ignoring comment lines,
+// Compare registered primitives with the pinned CLI output, ignoring comment lines,
 // formatting and import order. Only --refresh contacts the live registry.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseSync } from "oxc-parser";
+import { shadcnComponents } from "../packages/web/scripts/shadcn-components.ts";
 
 const WEB = resolve(import.meta.dirname, "../packages/web");
-const GUIDE = join(WEB, "src/ui/components");
 const SHADCN_CLI = "shadcn@4.23.0";
-
-/** The guide's status for a component: its "Ours" row, from the first word. */
-function guideStatus(markdown: string): "stock" | "changed" | "custom" | undefined {
-	const ours = /^\| Ours \| (.*?) \|$/m.exec(markdown)?.[1] ?? "";
-	// A custom file that shares a shadcn component's name, such as our own toast.tsx.
-	if (ours.startsWith("Custom")) return "custom";
-	if (ours.startsWith("Stock")) return "stock";
-	if (ours.startsWith("Changed")) return "changed";
-	return undefined;
-}
 
 function withoutCommentLines(code: string, filename: string): string {
 	const { comments } = parseSync(filename, code);
@@ -80,30 +70,21 @@ function shadcnSource(name: string): string {
 
 const snapshot = join(import.meta.dirname, "shadcn.json");
 const problems: string[] = [];
-const components = new Map<string, "stock" | "changed">();
-for (const file of readdirSync(GUIDE)
-	.sort()
-	.filter((entry) => entry.endsWith(".md"))) {
-	const name = file.slice(0, -".md".length);
-	const markdown = readFileSync(join(GUIDE, file), "utf8");
-	const source = join(WEB, "src/ui/primitives", `${name}.tsx`);
-	// Only shadcn components: their Docs row links shadcn. Custom components have their own entries.
-	if (!existsSync(source) || !/^\| Docs \| .*ui\.shadcn\.com/m.test(markdown)) continue;
-	const status = guideStatus(markdown);
-	if (status === "custom") continue;
-	if (!status) {
+for (const [name, component] of Object.entries(shadcnComponents)) {
+	if (!existsSync(join(WEB, "src/ui/primitives", `${name}.tsx`))) {
 		problems.push(
-			`${name}: is installed but the guide doesn't say Stock or Changed. Update components/${name}.md.`,
+			`${name}: missing primitive. Restore it or remove its registration before refreshing the snapshot.`,
 		);
-		continue;
 	}
-	components.set(name, status);
+	if (component.change !== undefined && !component.change.trim()) {
+		problems.push(`${name}: record the UI owner's reason for the change in shadcn-components.ts.`);
+	}
 }
 
 if (process.argv.includes("--refresh") && !problems.length) {
 	// The CLI truncates a multi-file --view after five files, including dependencies.
 	const hashes: Record<string, string> = {};
-	for (const name of components.keys()) {
+	for (const name of Object.keys(shadcnComponents)) {
 		const code = shadcnSource(name);
 		if (!code.trim()) throw new Error(`No shadcn CLI output for ${name}`);
 		hashes[name] = fingerprint(code, name);
@@ -112,26 +93,27 @@ if (process.argv.includes("--refresh") && !problems.length) {
 } else {
 	const hashes: Record<string, string> = JSON.parse(readFileSync(snapshot, "utf8"));
 	for (const name of Object.keys(hashes)) {
-		if (!components.has(name))
+		if (!Object.hasOwn(shadcnComponents, name))
 			problems.push(
-				`${name}: missing shadcn file or guide. Restore it or refresh the snapshot after an intentional removal.`,
+				`${name}: missing shadcn registration. Restore it or refresh the snapshot after an intentional removal.`,
 			);
 	}
-	for (const [name, status] of components) {
+	for (const [name, { change }] of Object.entries(shadcnComponents)) {
 		const source = join(WEB, "src/ui/primitives", `${name}.tsx`);
 		if (!Object.hasOwn(hashes, name)) {
 			problems.push(`${name}: missing from lint/shadcn.json. Run bun run check:shadcn --refresh.`);
 			continue;
 		}
+		if (!existsSync(source)) continue;
 		const differs = fingerprint(readFileSync(source, "utf8"), name) !== hashes[name];
-		if (status === "stock" && differs) {
+		if (!change && differs) {
 			problems.push(
-				`${name}: differs from shadcn but the guide says Stock. Restore it with \`bunx ${SHADCN_CLI} add ${name} --overwrite\`, or record the approved change and its reason in components/${name}.md.`,
+				`${name}: differs from stock shadcn. Restore it with \`bunx ${SHADCN_CLI} add ${name} --overwrite\`, or record the approved change and its reason in shadcn-components.ts.`,
 			);
 		}
-		if (status === "changed" && !differs) {
+		if (change && !differs) {
 			problems.push(
-				`${name}: matches shadcn but the guide says Changed. Mark it Stock in components/${name}.md.`,
+				`${name}: matches stock shadcn. Remove its change entry from shadcn-components.ts.`,
 			);
 		}
 	}

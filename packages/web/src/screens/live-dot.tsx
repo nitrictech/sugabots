@@ -1,8 +1,9 @@
 /**
- * A dot in the bot's colour with a ring pulsing out of it, saying something is
- * happening live, such as a bot using its computer. Needs the bot's colour
- * variables from an ancestor. Hidden from assistive technology: whatever holds
- * it says what is live.
+ * Marks live bot activity, such as a bot using its computer. Set the bot's
+ * color variables on an ancestor. The ring stops pulsing with reduced motion.
+ *
+ * Assistive technology skips the dot, so pair it with text or a control that
+ * names the activity. Use `Badge` for a static status.
  */
 export function LiveDot() {
 	return (

@@ -7,8 +7,10 @@ const meta = preview.meta({
 	args: { text: "Release notes.pdf" },
 });
 
+/** A filename that fits stays intact. */
 export const Default = meta.story({});
 
+/** In a narrow row the filename shortens in the middle, keeping `.xlsx` visible. */
 export const Text = meta.story({
 	name: "text",
 	args: { text: "Quarterly infrastructure spending and forecasts.xlsx" },

@@ -1,25 +1,21 @@
-// Writes shadcn's own docs examples, and a Storybook story for each, for every option the component
-// guide (src/ui/components/<name>.md) lists for an installed component. The examples come from
-// shadcn's repository at one pinned commit and are written word for word, apart from the imports
-// they need to run here. The output (src/ui/primitives/examples) isn't committed; this runs before
-// Storybook.
+// Generate Storybook examples from the pinned shadcn source. Keep app guidance in
+// the generated stories so neither the CLI output nor the examples need edits.
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { sanitize } from "storybook/internal/csf";
+import { type ShadcnComponent, shadcnComponents } from "./shadcn-components.ts";
 
 /** shadcn's commit the examples come from. Move it when upgrading shadcn, then check the stories. */
 const SHADCN_COMMIT = "c666d3cf934de461faf5ebfb24717cf06ab3bbd5";
 const SOURCE = `https://raw.githubusercontent.com/shadcn-ui/ui/${SHADCN_COMMIT}/apps/v4`;
 
 const WEB = resolve(import.meta.dirname, "..");
-const GUIDE = join(WEB, "src/ui/components");
 const OUT = join(WEB, "src/ui/primitives/examples");
 const STAMP = join(OUT, ".shadcn-commit");
 
 /**
  * What an example imports that only exists on shadcn's own site, and what stands in for it here.
- * An example needing anything not listed is left out and reported.
+ * Fail on unmapped imports so the registry can't silently lose a story.
  */
 const STAND_INS: Record<string, string> = {
 	"@/hooks/use-mobile": "@/ui/primitives/use-mobile.ts",
@@ -54,9 +50,6 @@ const SCREENSHOT_SKIPS: Record<string, string> = {
 	"scroll-area-horizontal-demo":
 		"Its scrollbar's length is measured before its images' alt text has its final width, and isn't measured again, so it changes from run to run.",
 };
-
-/** The Storybook title of a component's examples, such as "Primitives/Button/shadcn examples". */
-const storyTitle = (component: string) => `Primitives/${component}/shadcn examples`;
 
 const exportName = (text: string) =>
 	text
@@ -101,42 +94,23 @@ function adapted(code: string): { code: string } | { missing: string } {
 	return unknown ? { missing: unknown } : { code: out };
 }
 
-/**
- * The installed shadcn components the guide documents, each with its title and the options whose
- * bullet links one of its own example stories, as
- * "- **Option** — … [Story](…/story/primitives-<title>-shadcn-examples--…)".
- */
-type GuideComponent = { name: string; title: string; options: string[] };
-
-function guideComponents(): GuideComponent[] {
-	return readdirSync(GUIDE)
-		.filter((file) => file.endsWith(".md"))
-		.sort()
-		.map((file) => ({ name: file.slice(0, -3), markdown: readFileSync(join(GUIDE, file), "utf8") }))
-		.filter(
-			({ name, markdown }) =>
-				/^\| Ours \| (Stock|Changed)/m.test(markdown) &&
-				/ui\.shadcn\.com/.test(markdown) &&
-				existsSync(join(WEB, "src/ui/primitives", `${name}.tsx`)),
-		)
-		.map(({ name, markdown }) => {
-			const title = /^# (.+)$/m.exec(markdown)?.[1]?.trim() ?? name;
-			const ownStory = `/story/${sanitize(storyTitle(title))}--`;
-			const options = [...markdown.matchAll(/^- \*\*(.+?)\*\*(.*)$/gm)]
-				.filter(([, , rest]) => rest?.includes(ownStory))
-				.flatMap(([, label]) => (label ?? "").split(" / ").map((part) => part.trim()));
-			return { name, title, options };
-		});
-}
-
 type Story = { exportName: string; option: string; component: string; file: string };
 
-/** Writes one component's examples and its story file; returns the options it had to leave out. */
-async function writeComponentStories({ name, title, options }: GuideComponent): Promise<string[]> {
+async function writeComponentStories(name: string, component: ShadcnComponent) {
+	const title = name
+		.split("-")
+		.map((word) => exportName(word))
+		.join(" ");
 	const sections = examplesBySection(await fetchText(`content/docs/components/base/${name}.mdx`));
-	const wanted = ["Demo", ...options].flatMap((option) => {
+	const guidance: Record<string, string> = {
+		Demo: [component.description, component.change].filter(Boolean).join(" "),
+		...component.examples,
+	};
+	const wanted = Object.keys(guidance).map((option) => {
 		const file = sections.get(option);
-		return file ? [{ option, file }] : [];
+		if (!file)
+			throw new Error(`Missing shadcn example for ${name} (${option}) at ${SHADCN_COMMIT}`);
+		return { option, file };
 	});
 	const fetched = await Promise.all(
 		wanted.map(async ({ option, file }) => ({
@@ -146,33 +120,28 @@ async function writeComponentStories({ name, title, options }: GuideComponent): 
 		})),
 	);
 	mkdirSync(join(OUT, name));
-	const skipped: string[] = [];
 	const stories: Story[] = [];
 	for (const { option, file, result } of fetched) {
-		if ("missing" in result) {
-			skipped.push(`${title} "${option}": needs ${result.missing}`);
-			continue;
-		}
-		const component = /export (?:default )?function (\w+)/.exec(result.code)?.[1];
-		if (!component) {
-			skipped.push(`${title} "${option}": no exported example`);
-			continue;
-		}
+		if ("missing" in result) throw new Error(`${title} "${option}" needs ${result.missing}`);
+		const example = /export (?:default )?function (\w+)/.exec(result.code)?.[1];
+		if (!example) throw new Error(`${title} "${option}" has no exported example`);
 		writeFileSync(
 			join(OUT, name, `${file}.tsx`),
 			result.code.replace(/export default function/, "export function"),
 		);
-		stories.push({ exportName: exportName(option), option, component, file });
+		stories.push({ exportName: exportName(option), option, component: example, file });
 	}
+	const symbol = component.root ?? exportName(name);
 	const lines = [
 		'import preview from "#storybook/preview";',
+		`import { ${symbol} } from "../${name}.tsx";`,
 		...stories.map(
 			(story) =>
 				`import { ${story.component} as ${story.exportName}Example } from "./${name}/${story.file}.tsx";`,
 		),
 		"",
 		// shadcn's examples are kept word for word, so their accessibility gaps are to-dos, not failures.
-		`const meta = preview.meta({ title: ${JSON.stringify(storyTitle(title))}, parameters: { a11y: { test: "todo" } } });`,
+		`const meta = preview.meta({ title: "Primitives/${title}/shadcn examples", component: ${symbol}, parameters: { a11y: { test: "todo" } } });`,
 		"",
 		...stories.map((story) => {
 			const skip = SCREENSHOT_SKIPS[story.file];
@@ -184,20 +153,19 @@ async function writeComponentStories({ name, title, options }: GuideComponent): 
 				story.file === "progress-demo"
 					? ', play: async ({ canvas }) => { await canvas.findByRole("progressbar", { value: { now: 66 } }); }'
 					: "";
-			return `export const ${story.exportName} = meta.story({ name: ${JSON.stringify(story.option)}${parameters}, render: () => <${story.exportName}Example />${play} });`;
+			// The MCP reads comments on story exports but skips comments on the meta.
+			return `/** ${guidance[story.option]} */\nexport const ${story.exportName} = meta.story({ name: ${JSON.stringify(story.option)}${parameters}, render: () => <${story.exportName}Example />${play} });`;
 		}),
 	];
 	writeFileSync(join(OUT, `${name}.stories.tsx`), `${lines.join("\n")}\n`);
-	return skipped;
 }
 
 // A branch switch can change the installed components or their documented options
 // without changing the generator or the upstream examples.
-const components = guideComponents();
 const writtenFrom = createHash("sha256")
 	.update(SHADCN_COMMIT)
 	.update(readFileSync(import.meta.filename))
-	.update(JSON.stringify(components))
+	.update(JSON.stringify(shadcnComponents))
 	.digest("hex");
 if (
 	existsSync(STAMP) &&
@@ -208,6 +176,9 @@ if (
 }
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
-const skipped = (await Promise.all(components.map(writeComponentStories))).flat();
-for (const line of skipped) console.warn(`shadcn example left out: ${line}`);
+await Promise.all(
+	Object.entries(shadcnComponents).map(([name, component]) =>
+		writeComponentStories(name, component),
+	),
+);
 writeFileSync(STAMP, `${writtenFrom}\n`);

@@ -2,9 +2,13 @@ import { Meter as MeterPrimitive } from "@base-ui/react/meter";
 import { cn } from "cn";
 
 /**
- * How much of something is used, such as a disk, as a thin bar. Unlike
- * `Progress` it measures a level, not a task that finishes. Name it with
- * `aria-label`. Its children are marks drawn on the bar, placed absolutely.
+ * Shows capacity used, such as disk space on a computer. Give the meter an
+ * `aria-label` so screen readers can announce what the level and range measure.
+ * Use `Progress` for task completion and `Slider` for a value members can adjust.
+ *
+ * Pass `value` in the same units as `min` and `max` (0 and 100 by default).
+ * Use `indicatorClassName` to change the fill color as capacity runs low.
+ * To mark thresholds, position `children` absolutely on the track.
  */
 function Meter({
 	className,

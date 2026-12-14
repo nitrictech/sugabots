@@ -4,9 +4,9 @@ import { EmojiPicker } from "@/screens/emoji-picker.tsx";
 import { PopoverContent } from "@/ui/primitives/popover.tsx";
 
 /**
- * `trigger`, a button that opens the emoji picker above it, lined up with its
- * start. Choosing an emoji gives it to `onSelect`, and once that takes it the
- * picker closes, giving the focus back to `trigger`.
+ * Opens an emoji picker above a button so a message can offer reactions in
+ * a compact toolbar. Accepting a pick returns focus to the button.
+ * Use `EmojiPicker` inline and `Popover` for other overlay content.
  */
 export function EmojiPickerPopover({
 	label,
@@ -19,10 +19,11 @@ export function EmojiPickerPopover({
 	label: string;
 	/** The button that opens it, such as an `IconButton`. */
 	trigger: ReactElement;
-	/** Over the picker, such as why some emoji can't be chosen. */
+	/** Content above the picker, such as why some emoji can't be chosen. */
 	header?: ReactNode;
+	/** Reports when the picker opens or closes so a toolbar can stay visible while it's open. */
 	onOpenChange?: (open: boolean) => void;
-	/** Takes the emoji chosen, saying whether it was taken, which closes the picker. */
+	/** Return `true` to accept the emoji and close the picker or `false` to keep it open. */
 	onSelect: (emoji: string) => boolean;
 }) {
 	const [open, setOpen] = useState(false);

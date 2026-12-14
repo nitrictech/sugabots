@@ -25,25 +25,27 @@ import "./storybook.css";
 // stories' limit per test, in vitest.config.ts, so a real miss fails saying what it could not find.
 configure({ asyncUtilTimeout: 10_000 });
 
+async function startWorker() {
+	const worker = setupWorker();
+	await worker.start({
+		quiet: true,
+		onUnhandledFrame({ frame, defaults }) {
+			if (
+				frame instanceof HttpNetworkFrame &&
+				new URL(frame.data.request.url).origin === "https://api.storybook.test"
+			)
+				defaults.error();
+		},
+	});
+	return worker;
+}
+
+// Docs renders several stories at once. The addon caches the worker only after startup,
+// so share the in-flight promise before another story can install a second interceptor.
+let workerStart: ReturnType<typeof startWorker> | undefined;
+
 export default definePreview({
-	addons: [
-		addonDocs(),
-		addonA11y(),
-		addonMsw(async () => {
-			const worker = setupWorker();
-			await worker.start({
-				quiet: true,
-				onUnhandledFrame({ frame, defaults }) {
-					if (
-						frame instanceof HttpNetworkFrame &&
-						new URL(frame.data.request.url).origin === "https://api.storybook.test"
-					)
-						defaults.error();
-				},
-			});
-			return worker;
-		}),
-	],
+	addons: [addonDocs(), addonA11y(), addonMsw(() => (workerStart ??= startWorker()))],
 	tags: ["autodocs"],
 	globalTypes: {
 		theme: {

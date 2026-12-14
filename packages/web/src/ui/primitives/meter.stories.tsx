@@ -14,8 +14,10 @@ const meta = preview.meta({
 	],
 });
 
+/** Name the capacity being measured. The default range lets you pass a percentage. */
 export const Default = meta.story({});
 
+/** Set the bounds in gigabytes and include the unit in the accessible name. */
 export const ValueMinMax = meta.story({
 	name: "value / min / max",
 	args: {
@@ -34,11 +36,13 @@ export const ValueMinMax = meta.story({
 	),
 });
 
+/** Apply `bg-warning` to the fill when disk space is running low. */
 export const IndicatorClassName = meta.story({
 	name: "indicatorClassName",
 	args: { value: 85, indicatorClassName: "bg-warning" },
 });
 
+/** A mark at 80% shows how close the current 70% reading is to the threshold. */
 export const Children = meta.story({
 	name: "children",
 	args: {

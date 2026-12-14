@@ -19,8 +19,10 @@ const meta = preview.meta({
 	},
 });
 
+/** Browse by category or search by name or shortcode. Clear the search to see recent picks. */
 export const Default = meta.story({});
 
+/** Change the skin tone and select Thumbs up to see the exact text passed to `onSelect`. */
 export const OnSelect = meta.story({
 	name: "onSelect",
 	render: function ReactionPicker() {

@@ -1,14 +1,17 @@
 import { type KeyboardEvent, useState } from "react";
 
 /**
- * A field's text while it is edited, saved trimmed by `onCommit` when the field
- * is left or Enter is pressed. Escape, or leaving it unchanged, puts `saved`
- * back; so does leaving it blank unless `allowEmpty`, and a commit whose
- * promise rejects. While `pending`, a commit puts `saved` back rather than
- * saving over the save in flight.
+ * Edit one setting in place. Spread `fieldProps` onto an input or textarea.
+ * The draft starts at `saved`. If that value can change elsewhere, key the
+ * component that calls this hook by `saved` so the draft resets when it changes.
  *
- * Spread `fieldProps` onto the input or textarea. Key the field by `saved`
- * where it can change elsewhere, so the new value replaces what was typed.
+ * On blur, `onCommit` receives the trimmed draft if it changed. Enter blurs
+ * an input and starts a new line in a textarea. Set `allowEmpty` to save a
+ * blank value. While `pending` is true, blur restores `saved` without starting
+ * another save. Escape, an unchanged or disallowed blank draft, and a rejected
+ * promise from `onCommit` also restore `saved`.
+ *
+ * For changes saved together on submit, use a form with `Field`.
  */
 export function useCommittedDraft(
 	saved: string,

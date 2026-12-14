@@ -7,6 +7,7 @@ const meta = preview.meta({
 	component: ConnectorMark,
 });
 
+/** Pair Slack's multicolor logo with its name. */
 export const Default = meta.story({
 	render: () => (
 		<div className="flex items-center gap-2">
@@ -16,6 +17,7 @@ export const Default = meta.story({
 	),
 });
 
+/** GitHub has a built-in logo. Team Wiki falls back to the initials TW. */
 export const MarkIdAndName = meta.story({
 	name: "markId / name",
 	render: () => (
@@ -32,6 +34,7 @@ export const MarkIdAndName = meta.story({
 	),
 });
 
+/** Use a globe for a host request without a connector. */
 export const Icon = meta.story({
 	name: "icon",
 	render: () => (
@@ -42,6 +45,7 @@ export const Icon = meta.story({
 	),
 });
 
+/** Compare all six sizes, starting with `xs` for use within a line of text. */
 export const Size = meta.story({
 	name: "size",
 	render: () => (
