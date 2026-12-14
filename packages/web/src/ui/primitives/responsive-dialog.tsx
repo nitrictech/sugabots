@@ -188,11 +188,22 @@ function ResponsiveDialogDescription(props: ComponentProps<typeof DialogDescript
 	return <Description {...props} />;
 }
 
-/** Everything between the header and footer: the only part that scrolls. */
-function ResponsiveDialogBody({ className, ...props }: ComponentProps<"div">) {
+/**
+ * Everything between the header and footer: the only part that scrolls.
+ * `flush` drops its inset, for content that reaches the dialog's edges.
+ */
+function ResponsiveDialogBody({
+	flush = false,
+	className,
+	...props
+}: ComponentProps<"div"> & { flush?: boolean }) {
 	return (
 		<div
-			className={cn("flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4", className)}
+			className={cn(
+				"flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto",
+				!flush && "px-4 pb-4",
+				className,
+			)}
 			{...props}
 		/>
 	);

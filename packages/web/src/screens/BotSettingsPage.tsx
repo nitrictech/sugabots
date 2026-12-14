@@ -314,7 +314,7 @@ function LookEditor({
 		<ResponsiveDialogContent width="wide">
 			<ResponsiveDialogHeader title={<>{bot.name}'s avatar</>} />
 			<ResponsiveDialogForm onSubmit={submit}>
-				<ResponsiveDialogBody className="p-0">
+				<ResponsiveDialogBody flush>
 					<div className="flex shrink-0 flex-col border-border border-y md:h-avatar-editor md:flex-row">
 						<div
 							className="flex shrink-0 flex-col items-center justify-center gap-4 p-6 md:w-64"

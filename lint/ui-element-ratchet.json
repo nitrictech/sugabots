@@ -54,10 +54,9 @@
 	},
 	"packages/web/src/screens/BotSettingsPage.tsx": {
 		"<button> classes": 2,
-		"<div> classes": 7,
-		"<header> classes": 1,
+		"<div> classes": 6,
 		"<p> classes": 6,
-		"<span> classes": 17
+		"<span> classes": 12
 	},
 	"packages/web/src/screens/BotStartedChatLine.tsx": {
 		"<span> classes": 12
@@ -446,15 +445,12 @@
 		"<div> classes": 1
 	},
 	"packages/web/src/screens/WorkspaceSetup.tsx": {
-		"<div> classes": 8,
-		"<fieldset> classes": 3,
-		"<input> classes": 1,
-		"<label> classes": 8,
+		"<div> classes": 6,
 		"<li> classes": 5,
 		"<main> classes": 2,
 		"<ol> classes": 1,
-		"<p> classes": 12,
-		"<span> classes": 14
+		"<p> classes": 8,
+		"<span> classes": 11
 	},
 	"packages/web/src/screens/activity.tsx": {
 		"<div> classes": 7,
@@ -548,11 +544,11 @@
 		"<ul> classes": 2
 	},
 	"packages/web/src/shell/AvatarPicker.stories.tsx": {
-		"<div> classes": 4
+		"<div> classes": 2
 	},
 	"packages/web/src/shell/AvatarPicker.tsx": {
-		"<fieldset> classes": 3,
-		"<label> classes": 29,
+		"<fieldset> classes": 1,
+		"<label> classes": 9,
 		"<svg> classes": 1
 	},
 	"packages/web/src/shell/Bot.stories.tsx": {
@@ -577,14 +573,13 @@
 		"<span> classes": 9
 	},
 	"packages/web/src/shell/NewBot.tsx": {
-		"<button> classes": 22,
-		"<div> classes": 11,
+		"<button> classes": 9,
+		"<div> classes": 10,
 		"<fieldset> classes": 2,
 		"<h2> classes": 3,
-		"<header> classes": 2,
 		"<label> classes": 9,
-		"<p> classes": 6,
-		"<span> classes": 25
+		"<p> classes": 3,
+		"<span> classes": 2
 	},
 	"packages/web/src/shell/NotificationsPrompt.tsx": {
 		"<p> classes": 3,
