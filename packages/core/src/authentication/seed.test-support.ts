@@ -27,6 +27,7 @@ import {
 	computer,
 	computerProvider,
 	connector,
+	connectorQuestion,
 	file,
 	invitation,
 	membership,
@@ -43,6 +44,7 @@ import {
 	type ToolAccess,
 	type TurnReason,
 	type TurnStatus,
+	toolCall,
 	turn,
 } from "../database/schema.ts";
 import { onDatabase, runOnPostgres } from "../database/testing.ts";
@@ -294,6 +296,42 @@ export async function seedTurnAnswering(
 	fields: { readonly reason?: TurnReason; readonly status?: TurnStatus } = {},
 ): Promise<string> {
 	return seedTurn(chatId, botId, await seedMessage(chatId, author), fields);
+}
+
+/**
+ * A connector's question, `message`, waiting on `askerId`: asked partway
+ * through the running call `tool` of `botId`'s turn answering them in `chatId`.
+ */
+export async function seedConnectorQuestion(
+	chatId: string,
+	botId: string,
+	askerId: string,
+	{ tool = "wiki__find", message: asked = "Which space?" } = {},
+) {
+	const turnId = await seedTurnAnswering(chatId, botId, { member: askerId });
+	const replyId = await seedMessage(chatId, { bot: botId, turn: turnId });
+	const call = only(
+		await onDatabase((db) =>
+			db
+				.insert(toolCall)
+				.values({ chatId, messageId: replyId, turnId, tool, input: {}, atOffset: 0 })
+				.returning({ id: toolCall.id }),
+		),
+	);
+	const question = only(
+		await onDatabase((db) =>
+			db
+				.insert(connectorQuestion)
+				.values({
+					toolCallId: call.id,
+					askerId,
+					message: asked,
+					request: { mode: "url", url: "https://wiki.example.com/connect" },
+				})
+				.returning({ id: connectorQuestion.id }),
+		),
+	);
+	return { turnId, toolCallId: call.id, questionId: question.id };
 }
 
 export async function seedAutomation(

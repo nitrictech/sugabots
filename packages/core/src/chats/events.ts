@@ -171,10 +171,7 @@ export type ChatEvent = Data.TaggedEnum<{
 	 * The running call's connector asked the turn's asker a question, which
 	 * the call shows and waits on.
 	 */
-	ToolCallQuestionAsked: ToolCallChange & {
-		readonly turnId: string;
-		readonly questionId: string;
-	};
+	ToolCallQuestionAsked: ToolCallChange & { readonly questionId: string };
 	/** The call's question was answered or declined, or closed unanswered. */
 	ToolCallQuestionSettled: ToolCallChange;
 	/** `member` read further into the chat, at `readAt`: every message created up to `readThrough`. */

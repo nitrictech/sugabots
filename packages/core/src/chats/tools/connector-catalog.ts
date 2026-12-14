@@ -213,6 +213,12 @@ export interface TurnProjects {
 	readonly ownProjectId: string | null;
 }
 
+/** What ends a call's wait for its question's answer early: its turn being interrupted, and the call ending. */
+export interface CallSignals {
+	readonly interrupted: AbortSignal | undefined;
+	readonly callEnded: AbortSignal;
+}
+
 /** What a turn's tools work for and through, for the kinds whose tools are Sugabots' own. */
 export interface TurnSide {
 	readonly principal: Principal;
@@ -233,7 +239,7 @@ export interface TurnSide {
 	readonly askAsker?: (
 		callId: string,
 		question: ServerQuestion,
-		signals: { readonly interrupted: AbortSignal | undefined; readonly callEnded: AbortSignal },
+		signals: CallSignals,
 	) => Promise<ServerAnswer>;
 }
 

@@ -809,9 +809,9 @@ export type ToolCallRow = typeof toolCall.$inferSelect;
 /**
  * A question a connector's server asked the asker of a call's turn partway
  * through the call (see `contracts/connector-questions.ts`). A call may ask
- * several, one after another, and waits for each while it runs; one left
- * `pending` by a call that ended without closing it, as in a process that
- * stopped, is read as closed (see `ToolCallStore`).
+ * several, one after another, and waits for each while it runs. Every way a
+ * call ends closes the questions it left waiting (see `ToolCallStore`); one
+ * whose process died stays waiting until a new execution takes its call over.
  *
  * `request`, `status` and `closed_because` are checked by the contracts'
  * schemas where they are written, so a new kind needs no migration.
@@ -841,8 +841,10 @@ export const connectorQuestion = pgTable(
 	},
 	(table) => [
 		index("connector_question_tool_call_idx").on(table.toolCallId, table.askedAt),
+		// The asker's waiting questions, which their Approvals page counts on every read.
+		index("connector_question_asker_idx").on(table.askerId, table.status),
 		check(
-			"connector_question_settled_when_answered",
+			"connector_question_settled_unless_pending",
 			sql`(${table.status} = 'pending') = (${table.settledAt} is null)`,
 		),
 	],

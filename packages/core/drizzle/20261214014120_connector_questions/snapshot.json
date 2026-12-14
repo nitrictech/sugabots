@@ -2,7 +2,7 @@
   "type": "diff",
   "version": "9",
   "dialect": "postgres",
-  "id": "245cf017-d645-471f-8475-5974883d6b49",
+  "id": "2117e01c-adc3-40be-9728-a5674097667f",
   "prevIds": [
     "0128e615-e42f-4431-be90-a71bad1d40d0"
   ],
@@ -45,6 +45,27 @@
         "n|sch|public",
         "n|col|public.connector_question.tool_call_id",
         "n|col|public.connector_question.asked_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "connector_question",
+        "connector_question_asker_idx"
+      ],
+      "writes": [
+        "s|idx|public.connector_question_asker_idx",
+        "n|idx|public.connector_question_asker_idx",
+        "e|idx|public.connector_question_asker_idx",
+        "n|rel|public.connector_question_asker_idx"
+      ],
+      "reads": [
+        "n|tbl|public.connector_question",
+        "n|sch|public",
+        "n|col|public.connector_question.asker_id",
+        "n|col|public.connector_question.status"
       ]
     },
     {
@@ -300,6 +321,37 @@
       "row": {
         "schema": "public",
         "table": "connector_question",
+        "name": "connector_question_asker_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "asker_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "status",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "connector_question",
         "name": "connector_question_tool_call_id_tool_call_id_fkey",
         "nameExplicit": false,
         "columns": [
@@ -353,7 +405,7 @@
       "row": {
         "schema": "public",
         "table": "connector_question",
-        "name": "connector_question_settled_when_answered",
+        "name": "connector_question_settled_unless_pending",
         "value": "(\"status\" = 'pending') = (\"settled_at\" is null)",
         "entityType": "checks"
       }

@@ -6,7 +6,7 @@ import type { RequestOperationName } from "@sugabots/contracts/operations";
 import { WEB_FETCH_TOOL, WEB_SEARCH_TOOL } from "@sugabots/contracts/operations/web";
 import type { UserText } from "@sugabots/errors";
 import { asSchema, type JSONSchema7, type Tool, type ToolResultPart, type ToolSet } from "ai";
-import { Context, Effect, Layer, type Scope } from "effect";
+import { Clock, Context, Effect, Layer, type Scope } from "effect";
 import { type Database, effectRunner } from "../../database/database.ts";
 import { ChatFileStore } from "../../files/chat-file-store.ts";
 import type { Operations } from "../../operations/registry.ts";
@@ -242,6 +242,8 @@ export const make = Effect.gen(function* () {
 				principal._tag === "BotForAsker" && !principal.askedByAutomation
 					? principal.asker
 					: undefined;
+			// A question's wait is timed by the step's clock, as the step itself is.
+			const clock = yield* Clock.Clock;
 			const connectors = yield* connectorCalls.offer(
 				principal,
 				{ projectId, ownProjectId: setting.bot.defaultProjectId },
@@ -252,12 +254,16 @@ export const make = Effect.gen(function* () {
 					...(askedBy && {
 						askAsker: (callId, question, signals) =>
 							runInTurn(
-								questions.ask(
-									executionFence(turn.turnId, turn.executionNumber),
-									{ id: callId, chatId },
-									askedBy,
-									question,
-									signals,
+								Effect.provideService(
+									questions.ask(
+										executionFence(turn.turnId, turn.executionNumber),
+										{ id: callId, chatId },
+										askedBy,
+										question,
+										signals,
+									),
+									Clock.Clock,
+									clock,
 								),
 							),
 					}),

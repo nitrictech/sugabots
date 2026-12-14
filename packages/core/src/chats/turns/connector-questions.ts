@@ -1,8 +1,7 @@
 export * as ConnectorQuestions from "./connector-questions.ts";
 
 import { chatStream, type QuestionClosure, toolCallPartSchema } from "@sugabots/contracts";
-import { Context, Duration, Effect, Layer, Option, Schema } from "effect";
-import type { Database } from "../../database/database.ts";
+import { Context, Duration, Effect, Exit, Layer, Option, Schema } from "effect";
 import { EventBus } from "../../database/events/bus.ts";
 import {
 	NOBODY_ANSWERED,
@@ -10,6 +9,7 @@ import {
 	type ServerQuestion,
 } from "../../providers/connectors/server-questions.ts";
 import { processLayer, Tier } from "../../tiers.ts";
+import type { CallSignals } from "../tools/connector-catalog.ts";
 import type { FencedProof } from "./fence.ts";
 import { ToolCallStore } from "./tool-calls/store.ts";
 
@@ -37,7 +37,7 @@ export interface Interface {
 		askerId: string,
 		question: ServerQuestion,
 		signals: CallSignals,
-	) => Effect.Effect<ServerAnswer, never, Database>;
+	) => Effect.Effect<ServerAnswer>;
 }
 
 export class Service extends Context.Service<Service, Interface>()(
@@ -59,13 +59,15 @@ export const make = Effect.gen(function* () {
 			}
 			return false;
 		}).pipe(
-			// A subscription that ended unheard, as the bus closing, leaves the reads to tell.
+			// A subscription that ended unheard or failed, as the bus closing, leaves the reads to tell.
+			Effect.catchCause(() => Effect.succeed(false)),
 			Effect.flatMap((matched) => (matched ? Effect.void : Effect.never)),
 		);
 		const read = Effect.gen(function* () {
 			while (true) {
-				const found = yield* calls.question(questionId);
-				if (found?.status !== "pending") return;
+				// A read that fails, as on a dropped connection, is read again next time.
+				const found = yield* Effect.exit(calls.question(questionId));
+				if (Exit.isSuccess(found) && found.value?.status !== "pending") return;
 				yield* Effect.sleep(CHECK_EVERY);
 			}
 		});
@@ -81,9 +83,7 @@ export const make = Effect.gen(function* () {
 					.askQuestion(fence, call.id, { askerId, ...question })
 					.pipe(Effect.orElseSucceed(() => undefined));
 				if (!questionId) return NOBODY_ANSWERED;
-				const closedBecause = yield* Effect.raceAll<
-					Effect.Effect<QuestionClosure | undefined, never, Database>
-				>([
+				const closedBecause = yield* Effect.raceAll<Effect.Effect<QuestionClosure | undefined>>([
 					Effect.as(settled(call, questionId), undefined),
 					Effect.as(aborted(signals.interrupted), "interrupted"),
 					Effect.as(aborted(signals.callEnded), "callEnded"),
@@ -109,12 +109,6 @@ export const make = Effect.gen(function* () {
 export const layerNoDeps = processLayer(Layer.effect(Service, make));
 
 export const layer = layerNoDeps.pipe(Layer.provide(ToolCallStore.layer));
-
-/** What ends a call's wait for an answer early: its turn being interrupted, and the call ending. */
-export interface CallSignals {
-	readonly interrupted: AbortSignal | undefined;
-	readonly callEnded: AbortSignal;
-}
 
 /** How long a call waits for its question's answer before the server hears nobody answered. */
 export const ANSWER_WITHIN = Duration.minutes(10);

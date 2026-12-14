@@ -403,7 +403,9 @@ const chatMarks = Effect.fn("ChatView.chatMarks")(function* (
 	chatIds: readonly string[],
 ) {
 	const unread = yield* query((db) => unreadMessageCounts(db, memberId, chatIds));
-	const awaiting = approver ? yield* chatsAwaitingDecisionBy(approver, chatIds) : new Set<string>();
+	const deciding = approver ? yield* chatsAwaitingDecisionBy(approver, chatIds) : new Set<string>();
+	const answering = yield* query((db) => chatsAwaitingAnswerBy(db, memberId, chatIds));
+	const awaiting = new Set([...deciding, ...answering]);
 	return (chatId: string) => ({
 		unreadMessages: unread.get(chatId) ?? 0,
 		needsApproval: awaiting.has(chatId),
@@ -1339,6 +1341,35 @@ type LoadsApproverStanding = Effect.Effect<ApproverStanding, never, Database>;
  * the chat itself or, for an automation's feed, in one of its runs. Their
  * standing, `approver`, is loaded only when a call waits in one.
  */
+/** Which of the chats `chatIds`, or chats under them, hold a call whose connector's question waits on `memberId`. */
+const chatsAwaitingAnswerBy = Effect.fn("ChatView.chatsAwaitingAnswerBy")(function* (
+	db: Executor,
+	memberId: string,
+	chatIds: readonly string[],
+) {
+	if (chatIds.length === 0) return new Set<string>();
+	const asking = alias(placedChat, "asking_chat");
+	const waiting = yield* db
+		.selectDistinct({ id: asking.id, rootChatId: asking.rootChatId })
+		.from(connectorQuestion)
+		.innerJoin(toolCall, eq(toolCall.id, connectorQuestion.toolCallId))
+		.innerJoin(asking, eq(asking.id, toolCall.chatId))
+		.where(
+			and(
+				eq(connectorQuestion.askerId, memberId),
+				eq(connectorQuestion.status, "pending"),
+				eq(toolCall.status, "running"),
+				or(inArray(asking.id, [...chatIds]), inArray(asking.rootChatId, [...chatIds])),
+			),
+		);
+	const listed = new Set(chatIds);
+	return new Set(
+		waiting.flatMap(({ id, rootChatId }) =>
+			[id, rootChatId].filter((chatId): chatId is string => chatId !== null && listed.has(chatId)),
+		),
+	);
+});
+
 const chatsAwaitingDecisionBy = Effect.fn("ChatView.chatsAwaitingDecisionBy")(function* (
 	approver: LoadsApproverStanding,
 	chatIds: readonly string[],

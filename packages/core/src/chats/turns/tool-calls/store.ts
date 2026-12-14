@@ -471,10 +471,9 @@ export const make = Effect.gen(function* () {
 							ToolCallEvent.Abandon({ userMessage, closedBecause: "replyFailed" }),
 						);
 						if (!interrupted) return undefined;
-						const [change] = yield* endedChanges([interrupted], "interrupted");
-						if (!change) return undefined;
-						yield* emit([ChatEvent.ToolCallFinished(change)]);
-						return change.toolCall;
+						const changes = yield* endedChanges([interrupted], "interrupted");
+						yield* emit(changes.map((change) => ChatEvent.ToolCallFinished(change)));
+						return changes[0]?.toolCall;
 					}),
 				),
 			),
@@ -499,10 +498,9 @@ export const make = Effect.gen(function* () {
 							}),
 						);
 						if (!closed) return undefined;
-						const [change] = yield* endedChanges([closed], "callEnded");
-						if (!change) return undefined;
-						yield* emit([ChatEvent.ToolCallFinished(change)]);
-						return change.toolCall;
+						const changes = yield* endedChanges([closed], "callEnded");
+						yield* emit(changes.map((change) => ChatEvent.ToolCallFinished(change)));
+						return changes[0]?.toolCall;
 					}),
 				),
 			),
@@ -822,7 +820,8 @@ export const make = Effect.gen(function* () {
 				"askQuestion",
 				transaction(
 					Effect.gen(function* () {
-						yield* holdRunningTurn(fence, "share");
+						// A turn asked to end, as by an interrupt, asks nothing more.
+						yield* holdTurnForToolWrite(fence);
 						const row = yield* lockedCall(
 							and(
 								eq(toolCall.id, callId),
@@ -845,13 +844,7 @@ export const make = Effect.gen(function* () {
 						if (!asked) return undefined;
 						const [change] = yield* changesWithQuestions([row]);
 						if (change) {
-							yield* emit([
-								ChatEvent.ToolCallQuestionAsked({
-									...change,
-									turnId: fence.turn.value,
-									questionId: asked.id,
-								}),
-							]);
+							yield* emit([ChatEvent.ToolCallQuestionAsked({ ...change, questionId: asked.id })]);
 						}
 						return asked.id;
 					}),
@@ -867,9 +860,14 @@ export const make = Effect.gen(function* () {
 						yield* lockedCall(eq(toolCall.id, callId));
 						const [found] = yield* query((db) =>
 							db
-								.select({ question: connectorQuestion, callStatus: toolCall.status })
+								.select({
+									question: connectorQuestion,
+									callStatus: toolCall.status,
+									turnEnding: isNotNull(turn.endRequested),
+								})
 								.from(connectorQuestion)
 								.innerJoin(toolCall, eq(toolCall.id, connectorQuestion.toolCallId))
+								.innerJoin(turn, eq(turn.id, toolCall.turnId))
 								.where(
 									and(
 										eq(connectorQuestion.id, questionId),
@@ -879,7 +877,12 @@ export const make = Effect.gen(function* () {
 								.limit(1)
 								.for("update", { of: connectorQuestion }),
 						);
-						if (found?.question.status !== "pending" || found.callStatus !== "running")
+						// Nobody waits on a question whose call ended or whose turn was asked to end.
+						if (
+							found?.question.status !== "pending" ||
+							found.callStatus !== "running" ||
+							found.turnEnding
+						)
 							return { _tag: "Closed" };
 						const { request } = found.question;
 						const content =
@@ -936,13 +939,8 @@ export const make = Effect.gen(function* () {
 				"closeTurnQuestions",
 				transaction(
 					Effect.gen(function* () {
-						const callsOfTurn = query((db) =>
-							db.select({ id: toolCall.id }).from(toolCall).where(eq(toolCall.turnId, turnId)),
-						);
-						const callIds = (yield* callsOfTurn).map(({ id }) => id);
-						yield* announceSettled(
-							yield* closeWaiting(inArray(connectorQuestion.toolCallId, callIds), closedBecause),
-						);
+						const callsOfTurn = sql`${connectorQuestion.toolCallId} in (select ${toolCall.id} from ${toolCall} where ${eq(toolCall.turnId, turnId)})`;
+						yield* announceSettled(yield* closeWaiting(callsOfTurn, closedBecause));
 					}),
 				),
 			),

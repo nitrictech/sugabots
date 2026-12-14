@@ -16,6 +16,7 @@ import { type UserText, userText } from "@sugabots/errors";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { Cause, Effect, Exit, Layer, Metric, Scope } from "effect";
 import { afterAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { seedConnectorQuestion } from "../authentication/seed.test-support.ts";
 import { askerColumns } from "../authentication/turn-facts.ts";
 import { ChatEvent } from "../chats/events.ts";
 import { seedChat } from "../chats/seed.test-support.ts";
@@ -1535,6 +1536,53 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 				chatId: chat,
 			},
 		]);
+	});
+
+	it("asks only the asker to answer a connector's question, showing what it asks", async () => {
+		await onDatabase((db) =>
+			db.update(membership).set({ role: "admin" }).where(eq(membership.memberId, members.ada.id)),
+		);
+		const chat = await projectChat();
+		const asked = await seedConnectorQuestion(chat, botId, members.bob.id, {
+			tool: "linear__find",
+			message: "Which team should it go to?",
+		});
+		const callId = asked.toolCallId;
+		const [call] = await onDatabase((db) =>
+			db.select().from(toolCall).where(eq(toolCall.id, callId)),
+		);
+		if (!call) throw new Error("No call");
+
+		await emit(
+			ChatEvent.ToolCallQuestionAsked({
+				chatId: chat,
+				messageId: call.messageId,
+				toolCall: {
+					type: "tool_call",
+					id: callId,
+					tool: call.tool,
+					input: {},
+					output: null,
+					status: "running",
+					approval: null,
+					error: null,
+					atOffset: 0,
+					startedAt: call.startedAt.toISOString(),
+					finishedAt: null,
+				},
+				questionId: asked.questionId,
+			}),
+		);
+
+		expect(sentTo(members.bob.id)).toEqual([
+			expect.objectContaining({
+				title: "Scout needs your answer",
+				body: "Which team should it go to?",
+				tag: `question:${callId}`,
+				chatId: chat,
+			}),
+		]);
+		expect(sentTo(members.ada.id)).toEqual([]);
 	});
 
 	it("replays a notification for the approval that is still pending", async () => {

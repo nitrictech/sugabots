@@ -19,9 +19,9 @@ import { asMember } from "@sugabots/core/operations/chats/testing";
 import { ConnectorStore } from "@sugabots/core/providers/connectors/connector-store";
 import { jsonSchema } from "ai";
 import { eq } from "drizzle-orm";
-import { Context, Effect } from "effect";
+import { Context, Duration, Effect } from "effect";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { botLoopOnPostgres, calling, toolResultFor } from "./testing.ts";
+import { botLoopOnPostgres, calling, controlledClock, toolResultFor } from "./testing.ts";
 
 /**
  * A connector's questions through the bot loop on Postgres: its server asks
@@ -255,6 +255,52 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			await expect(
 				chatsAs(askerId).answerQuestion({ ...asked, answer: { action: "decline" } }),
 			).rejects.toMatchObject({ _tag: "ConnectorQuestionClosed" });
+		});
+
+		it("closes the question and tells the server nobody answered when the turn is interrupted", async () => {
+			const { connectorTools, told } = await askingConnector();
+			const { model } = calling(CALL_TOOL, { tool: "wiki__find", arguments: {} });
+
+			const running = loop.runTurn(chatId, { model, connectorTools, events });
+			const asked = await askedQuestion();
+			const [call] = await onDatabase((db) =>
+				db
+					.select({ turnId: toolCall.turnId })
+					.from(toolCall)
+					.where(eq(toolCall.id, asked.toolCallId)),
+			);
+			if (!call) throw new Error("No call asked");
+			await chatsAs(askerId).interruptTurn({ chatId, turnId: call.turnId });
+			await expect(
+				chatsAs(askerId).answerQuestion({ ...asked, answer: { action: "decline" } }),
+			).rejects.toMatchObject({ _tag: "ConnectorQuestionClosed" });
+			await running;
+
+			expect(told).toEqual([{ action: "cancel" }]);
+			expect(await shownCall()).toMatchObject({
+				question: { status: "closed", closedBecause: "interrupted" },
+			});
+		});
+
+		it("gives up on an answer after ten minutes", async () => {
+			const { connectorTools, told } = await askingConnector();
+			const { model } = calling(CALL_TOOL, { tool: "wiki__find", arguments: {} });
+			const time = await controlledClock();
+
+			const running = loop.runTurn(
+				chatId,
+				{ model, connectorTools, events },
+				{ clock: time.clock },
+			);
+			await askedQuestion();
+			await time.waiting(1, Duration.minutes(10));
+			await time.adjust(Duration.minutes(10));
+			await running;
+
+			expect(told).toEqual([{ action: "cancel" }]);
+			expect(await shownCall()).toMatchObject({
+				question: { status: "closed", closedBecause: "timedOut" },
+			});
 		});
 
 		it("opens a page's question as one, with nothing to fill in", async () => {

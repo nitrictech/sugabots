@@ -3,7 +3,11 @@ import type { InputOf } from "@sugabots/contracts/operations";
 import { userText } from "@sugabots/errors";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { seedModelProvider, seedProjectChat } from "../../authentication/seed.test-support.ts";
+import {
+	seedConnectorQuestion,
+	seedModelProvider,
+	seedProjectChat,
+} from "../../authentication/seed.test-support.ts";
 import {
 	automation,
 	membership,
@@ -279,6 +283,28 @@ describe.skipIf(!process.env.DATABASE_URL)("a Personal Assistant's workspace gui
 
 		expect(seen.waitingOnYou.unreadMentions).toEqual([
 			expect.objectContaining({ from: "Ada", preview: "@SAM can you look?" }),
+		]);
+	});
+
+	it("lists a connector's question waiting on the member apart from approvals", async () => {
+		const writer = await aBot(adaId, "Writer");
+		const chat = await seedProjectChat(
+			workspaceId,
+			await runOnPostgres(defaultProjectOf(writer.id)),
+			samId,
+		);
+		const { toolCallId } = await seedConnectorQuestion(chat, writer.id, samId);
+
+		const seen = await guideForSam();
+
+		expect(seen.waitingOnYou.approvals).toEqual([]);
+		expect(seen.waitingOnYou.questions).toEqual([
+			{
+				bot: "Writer",
+				tool: "wiki__find",
+				question: "Which space?",
+				link: expect.stringContaining(`/approvals/${toolCallId}`),
+			},
 		]);
 	});
 

@@ -127,6 +127,8 @@ export const makeControls = Effect.gen(function* () {
 				transaction(
 					Effect.gen(function* () {
 						const { executionToTell } = yield* turns.interrupt(canInterrupt.turn.value);
+						// Its call stops before anyone could answer, so its questions close now.
+						yield* toolCalls.closeTurnQuestions(canInterrupt.turn.value, "interrupted");
 						if (executionToTell) yield* signals.cancel(executionToTell);
 					}),
 				),
