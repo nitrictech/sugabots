@@ -1,7 +1,6 @@
 import type { LivelyFace } from "@sugabots/avatars";
 import type { AttentionMark, Bot, NotificationSettings } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
-import { cn } from "cn";
 import { type ReactNode, useRef } from "react";
 import { botLink } from "@/lib/links.ts";
 import { formatCount } from "@/lib/name-list.ts";
@@ -17,6 +16,7 @@ import {
 	SidebarMenuSubButton,
 	SidebarMenuSubItem,
 } from "@/ui/primitives/sidebar.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 
 /** How a bot stands for the viewer, as the sidebar marks it: its default project's attention mark. */
 export type BotStanding = AttentionMark & { bot: Bot };
@@ -99,7 +99,11 @@ export function SidebarBot({
  * an ellipsis, as the stock row only cuts its last part short and marks follow the name.
  */
 export function RowName({ bold, children }: { bold: boolean; children: ReactNode }) {
-	return <span className={cn("min-w-0 truncate", bold && "font-semibold")}>{children}</span>;
+	return (
+		<Text weight={bold ? "semibold" : undefined} className="min-w-0 truncate">
+			{children}
+		</Text>
+	);
 }
 
 /**
