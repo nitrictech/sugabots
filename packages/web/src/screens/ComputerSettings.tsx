@@ -17,7 +17,7 @@ import {
 } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
 import { Schema } from "effect";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useBots } from "@/lib/bots.ts";
 import {
 	useComputerDisks,
@@ -33,11 +33,21 @@ import { useProviderSettingsAction } from "@/lib/provider-settings-action.ts";
 import { ownerLink, ownerName, type ResourceOwner } from "@/lib/resource-owner.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
-import { SettingsGroup, SettingsRadioList, SettingsRow } from "@/ui/patterns/settings-page.tsx";
+import {
+	SettingsGroup,
+	SettingsRadioList,
+	SettingsRow,
+	SettingsRowAlert,
+} from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
-import { RowValue } from "@/ui/primitives/list-row.tsx";
-import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
+import { Label } from "@/ui/primitives/label.tsx";
+import { Row, Stack } from "@/ui/primitives/layout.tsx";
+import { ListRow, RowValue } from "@/ui/primitives/list-row.tsx";
+import { RadioGroup, RadioGroupItem } from "@/ui/primitives/radio-group.tsx";
+import { Spinner } from "@/ui/primitives/spinner.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import { DiskMeter, DiskPercent, diskSummary } from "./ComputerDisk.tsx";
 import { ComputerNetworkSection } from "./ComputerNetworkSettings.tsx";
 import { TextEntryRow } from "./text-entry-row.tsx";
@@ -58,9 +68,24 @@ const networkModes: readonly { value: ComputerNetworkMode; label: string }[] = [
 
 export function ComputerSettings() {
 	const providers = useComputerProviders();
-	if (providers.isPending) return null;
+	if (providers.isPending) return <Spinner aria-label="Loading computer settings" />;
 	if (providers.isError)
-		return <Alert variant="destructive">{failureMessage(providers.error)}</Alert>;
+		return (
+			<Alert variant="destructive">
+				<Row gap={3} wrap>
+					<Text className="min-w-field flex-1 wrap-anywhere">
+						{failureMessage(providers.error)}
+					</Text>
+					<Button
+						variant="outline"
+						disabled={providers.isFetching}
+						onClick={() => void providers.refetch()}
+					>
+						Try again
+					</Button>
+				</Row>
+			</Alert>
+		);
 	return <ComputerGroups providers={providers.data} />;
 }
 
@@ -79,18 +104,22 @@ function ComputerGroups({ providers }: { providers: readonly ComputerProvider[] 
 		actions.test.isPending ||
 		actions.remove.isPending;
 	const ready = configured?.hasApiKey === true;
+	const networkHintId = useId();
 
 	/** Changes the chosen provider's settings, setting it up first when it has none. */
 	function configure(changes: ComputerProviderUpdate) {
-		return act(() =>
-			configured
-				? actions.update.mutateAsync({ providerId: configured.id, changes })
-				: actions.create.mutateAsync({
-						settings: changes.settings ?? { builtIn: chosen },
-						enabled: changes.enabled,
-						apiKey: changes.apiKey ?? undefined,
-					}),
-		);
+		return act(async () => {
+			if (configured) {
+				await actions.update.mutateAsync({ providerId: configured.id, changes });
+			} else {
+				await actions.create.mutateAsync({
+					settings: changes.settings ?? { builtIn: chosen },
+					enabled: changes.enabled,
+					apiKey: changes.apiKey ?? undefined,
+				});
+			}
+			if (changes.settings || changes.apiKey !== undefined) actions.test.reset();
+		});
 	}
 
 	function switchTo(on: boolean) {
@@ -117,7 +146,7 @@ function ComputerGroups({ providers }: { providers: readonly ComputerProvider[] 
 				}
 			>
 				<SettingsRow
-					label={<span className="font-medium">Bots can use a computer</span>}
+					label={<Text weight="medium">Bots can use a computer</Text>}
 					sub={
 						ready
 							? "Each project and each bot gets its own private computer"
@@ -151,42 +180,46 @@ function ComputerGroups({ providers }: { providers: readonly ComputerProvider[] 
 				chosen={chosen}
 				provider={configured}
 				pending={pending}
+				testing={actions.test.isPending}
+				error={error}
 				testResult={
 					configured && actions.test.data && actions.test.variables === configured.id
 						? actions.test.data
 						: undefined
 				}
 				onConfigure={configure}
-				onInvalid={setError}
+				onError={setError}
 				onTest={() => configured && act(() => actions.test.mutateAsync(configured.id))}
-				onRemove={async () => {
-					if (configured) await actions.remove.mutateAsync(configured.id);
-				}}
+				onRemove={(id) => act(() => actions.remove.mutateAsync(id))}
 			/>
-			{error && <Alert variant="destructive">{error}</Alert>}
 			<ComputerNetworkSection
 				modeRow={
-					<SettingsRow
-						label={
-							<span className="font-medium">
-								{(settings.networkMode ?? COMPUTER_NETWORK_MODE_DEFAULT) === "allowed-hosts-only"
-									? "Allowed hosts only"
-									: "Open"}
-							</span>
-						}
-						sub={networkSummary(settings)}
-						trailing={
-							<SegmentedControl
+					<ListRow variant="message">
+						<Stack gap={1}>
+							<RadioGroup
 								aria-label="Network"
+								aria-describedby={networkHintId}
+								className="flex flex-wrap gap-x-5 gap-y-1"
 								value={settings.networkMode ?? COMPUTER_NETWORK_MODE_DEFAULT}
-								onValueChange={(networkMode) =>
-									void configure({ settings: { ...settings, networkMode } })
-								}
+								onValueChange={(mode) => {
+									const option = networkModes.find(({ value }) => value === mode);
+									if (option)
+										void configure({ settings: { ...settings, networkMode: option.value } });
+								}}
 								disabled={pending}
-								options={networkModes}
-							/>
-						}
-					/>
+							>
+								{networkModes.map(({ value, label }) => (
+									<Label key={value} className="min-h-8">
+										<RadioGroupItem value={value} />
+										{label}
+									</Label>
+								))}
+							</RadioGroup>
+							<Text id={networkHintId} size="xs" tone="muted">
+								{networkSummary(settings)}
+							</Text>
+						</Stack>
+					</ListRow>
 				}
 			/>
 			<BotsUsingAComputer />
@@ -209,9 +242,7 @@ function BotsUsingAComputer() {
 			label="Bots using a computer"
 			note="Turn a computer on or off in each bot's settings."
 		>
-			{using.length === 0 && (
-				<SettingsRow label={<span className="text-muted-foreground">None yet</span>} />
-			)}
+			{using.length === 0 && <SettingsRow label={<Text tone="muted">None yet</Text>} />}
 			{using.map((bot) => (
 				<SettingsRow
 					key={bot.id}
@@ -275,34 +306,42 @@ function ProviderSettings({
 	chosen,
 	provider,
 	pending,
+	testing,
+	error,
 	testResult,
 	onConfigure,
-	onInvalid,
+	onError,
 	onTest,
 	onRemove,
 }: {
 	chosen: BuiltInComputerProviderId;
 	provider: ComputerProvider | undefined;
 	pending: boolean;
+	testing: boolean;
+	error: string | undefined;
 	testResult: ProviderTestResult | undefined;
-	onConfigure: (changes: ComputerProviderUpdate) => Promise<void>;
-	/** Says why a typed value can't be saved. */
-	onInvalid: (message: string) => void;
+	onConfigure: (changes: ComputerProviderUpdate) => Promise<boolean>;
+	onError: (message: string | undefined) => void;
 	onTest: () => void;
-	onRemove: () => Promise<unknown>;
+	onRemove: (id: string) => Promise<boolean>;
 }) {
 	const builtIn = computerBuiltInProvider(chosen);
 	const settings: ComputerProviderSettings = provider?.settings ?? { builtIn: chosen };
-	const [removingKey, setRemovingKey] = useState(false);
-	const [removing, setRemoving] = useState(false);
-	const [removeError, setRemoveError] = useState<string>();
+	const [removing, setRemoving] = useState<"key" | "provider">();
 	const hasKey = provider?.hasApiKey === true;
+	const testHintId = useId();
+
+	function confirmRemoval(target?: "key" | "provider") {
+		onError(undefined);
+		setRemoving(target);
+	}
 
 	return (
-		<SettingsGroup label={builtIn.name} note={testStanding(provider, testResult) ?? hint(chosen)}>
+		<SettingsGroup label={builtIn.name} note={hint(chosen)}>
 			{settings.builtIn === "opensandbox" && (
 				<TextEntryRow
 					label="Server URL"
+					stackOnPhone
 					saved={settings.serverUrl ?? builtIn.baseUrl}
 					placeholder={builtIn.baseUrl ?? ""}
 					disabled={pending}
@@ -311,15 +350,17 @@ function ProviderSettings({
 			)}
 			<TextEntryRow
 				label="API key"
+				stackOnPhone
 				secret
 				saved={hasKey ? "" : undefined}
 				placeholder="Paste your key"
 				disabled={pending}
 				onSave={(apiKey) => onConfigure({ apiKey })}
-				onRemove={hasKey ? () => setRemovingKey(true) : undefined}
+				onRemove={hasKey ? () => confirmRemoval("key") : undefined}
 			/>
 			<TextEntryRow
 				label="Image"
+				stackOnPhone
 				saved={settings.image}
 				placeholder={COMPUTER_IMAGE}
 				disabled={pending}
@@ -330,6 +371,7 @@ function ProviderSettings({
 				<>
 					<TextEntryRow
 						label="Template name"
+						stackOnPhone
 						saved={settings.template}
 						placeholder={COMPUTER_E2B_TEMPLATE}
 						disabled={pending}
@@ -340,6 +382,7 @@ function ProviderSettings({
 					/>
 					<TextEntryRow
 						label="API URL"
+						stackOnPhone
 						saved={settings.apiUrl}
 						placeholder="E2B Cloud"
 						disabled={pending}
@@ -350,6 +393,7 @@ function ProviderSettings({
 					/>
 					<TextEntryRow
 						label="Computer URL"
+						stackOnPhone
 						saved={settings.sandboxUrl}
 						placeholder="E2B Cloud"
 						disabled={pending}
@@ -369,8 +413,8 @@ function ProviderSettings({
 				onSave={(typed) => {
 					const cpuCount = wholeNumber(typed);
 					if (typed && !Schema.is(computerCpuCountSchema)(cpuCount)) {
-						onInvalid("Enter a whole number of vCPUs, from 1 to 64.");
-						return Promise.resolve();
+						onError("Enter a whole number of vCPUs, from 1 to 64.");
+						return Promise.resolve(false);
 					}
 					return onConfigure({ settings: { ...settings, cpuCount } });
 				}}
@@ -384,59 +428,78 @@ function ProviderSettings({
 				onSave={(typed) => {
 					const memoryGiB = wholeNumber(typed.replace(/\s*GiB$/i, ""));
 					if (typed && !Schema.is(computerMemoryGiBSchema)(memoryGiB)) {
-						onInvalid("Enter a whole number of GiB, from 1 to 64.");
-						return Promise.resolve();
+						onError("Enter a whole number of GiB, from 1 to 64.");
+						return Promise.resolve(false);
 					}
 					return onConfigure({ settings: { ...settings, memoryGiB } });
 				}}
 			/>
 			{chosen === "e2b" && provider && hasKey && <TemplateRow providerId={provider.id} />}
-			{provider && hasKey && (
-				<SettingsRow
-					label="Test provider"
-					sub="Checks the provider answers and accepts the key."
-					onClick={pending ? undefined : onTest}
-				/>
+			{hasKey && (
+				<ListRow variant="message">
+					<Row gap={2.5} wrap>
+						<Button
+							variant="secondary"
+							aria-describedby={testHintId}
+							disabled={pending}
+							onClick={onTest}
+						>
+							Test provider
+						</Button>
+						<Text
+							id={testHintId}
+							size="xs"
+							tone="muted"
+							role="status"
+							className="min-w-field flex-1 wrap-anywhere"
+						>
+							{testing
+								? "Testing…"
+								: (testStanding(provider, testResult) ??
+									"Checks the provider answers and accepts the key.")}
+						</Text>
+					</Row>
+				</ListRow>
 			)}
+			{error && !removing && <SettingsRowAlert>{error}</SettingsRowAlert>}
 			{provider && (
-				<SettingsRow
-					label={`Remove ${builtIn.name}`}
-					sub="Removes its computers and settings."
-					onClick={pending ? undefined : () => setRemoving(true)}
-				/>
+				<ListRow variant="message">
+					<Row gap={2.5} wrap>
+						<Button
+							variant="destructive"
+							disabled={pending}
+							onClick={() => confirmRemoval("provider")}
+						>
+							Remove {builtIn.name}
+						</Button>
+						<Text size="xs" tone="muted" className="min-w-field flex-1">
+							Deletes its computers, files and settings.
+						</Text>
+					</Row>
+				</ListRow>
 			)}
 			<DeleteDialog
-				open={removingKey}
-				onOpenChange={setRemovingKey}
+				open={removing === "key"}
+				onOpenChange={() => confirmRemoval()}
 				title={`Remove the ${builtIn.name} key?`}
 				description="Projects and bots stop getting computers from this provider until another key is added."
 				confirmLabel="Remove"
 				pending={pending}
+				error={error}
 				onDelete={async () => {
-					await onConfigure({ apiKey: null });
-					setRemovingKey(false);
+					if (await onConfigure({ apiKey: null })) setRemoving(undefined);
 				}}
 			/>
 			<DeleteDialog
-				open={removing}
-				onOpenChange={(open) => {
-					setRemoving(open);
-					setRemoveError(undefined);
-				}}
+				open={removing === "provider"}
+				onOpenChange={() => confirmRemoval()}
 				title={`Remove ${builtIn.name}?`}
-				description={
-					removeError ??
-					"Every computer at this provider is destroyed, with its files, including work that wasn't pushed."
-				}
+				description="Every computer at this provider is destroyed, with its files, including work that wasn't pushed."
 				confirmLabel="Remove"
 				pending={pending}
+				error={error}
 				onDelete={async () => {
-					try {
-						await onRemove();
-						setRemoving(false);
-					} catch (cause) {
-						setRemoveError(failureMessage(cause));
-					}
+					if (provider && (await onRemove(provider.id))) setRemoving(undefined);
 				}}
 			/>
 		</SettingsGroup>

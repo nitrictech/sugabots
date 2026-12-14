@@ -114,12 +114,6 @@
 	"packages/web/src/screens/ComputerDisk.tsx": {
 		"Meter": 3
 	},
-	"packages/web/src/screens/ComputerNetworkSettings.tsx": {
-		"Input": 1
-	},
-	"packages/web/src/screens/ComputerSettings.tsx": {
-		"import SegmentedControl from @/ui/primitives/segmented-control.tsx": 1
-	},
 	"packages/web/src/screens/ComputerSheet.tsx": {
 		"<button>": 1,
 		"Button": 4,
@@ -400,9 +394,6 @@
 	},
 	"packages/web/src/screens/member-avatar.tsx": {
 		"AvatarFallback": 3
-	},
-	"packages/web/src/screens/text-entry-row.tsx": {
-		"Input": 1
 	},
 	"packages/web/src/screens/tool-access.tsx": {
 		"import SegmentedControl from @/ui/primitives/segmented-control.tsx": 1

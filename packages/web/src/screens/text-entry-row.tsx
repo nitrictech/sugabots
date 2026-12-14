@@ -1,7 +1,9 @@
 import { useId, useState } from "react";
 import { SettingsControlRow } from "@/ui/patterns/settings-page.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
-import { Input } from "@/ui/primitives/input.tsx";
+import { Row } from "@/ui/primitives/layout.tsx";
+import { RowInput } from "@/ui/primitives/list-row.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import { savedKeyMask } from "./provider-field-row.tsx";
 
 /**
@@ -14,6 +16,7 @@ export function TextEntryRow({
 	saved,
 	placeholder,
 	secret = false,
+	stackOnPhone = false,
 	clearable = false,
 	disabled,
 	onSave,
@@ -24,54 +27,68 @@ export function TextEntryRow({
 	saved: string | undefined;
 	placeholder: string;
 	secret?: boolean;
+	/** Give the input or saved key and its actions the full row on phones. */
+	stackOnPhone?: boolean;
 	/** Emptying it saves "", which clears it, rather than putting back what was saved. */
 	clearable?: boolean;
 	disabled: boolean;
-	onSave: (value: string) => Promise<void>;
+	/** Return true once the provider accepts the change. */
+	onSave: (value: string) => Promise<boolean>;
 	onRemove?: () => void;
 }) {
 	const id = useId();
 	const [replacing, setReplacing] = useState(false);
 	const [draft, setDraft] = useState(secret ? "" : (saved ?? ""));
 	const showingSecret = secret && saved !== undefined && !replacing;
+	const actionSize = stackOnPhone ? "default" : "xs";
 
-	function commit() {
+	async function commit() {
 		const value = draft.trim();
 		if (clearable && value === "" && saved !== undefined) {
-			void onSave("");
+			await onSave("");
 			return;
 		}
 		if (value === "" || value === saved) {
 			if (!secret) setDraft(saved ?? "");
 			return;
 		}
-		void onSave(value).then(() => {
-			if (secret) {
-				setDraft("");
-				setReplacing(false);
-			}
-		});
+		const accepted = await onSave(value);
+		if (secret && accepted) {
+			setDraft("");
+			setReplacing(false);
+		}
 	}
 
 	return (
-		<SettingsControlRow label={label} htmlFor={id}>
+		<SettingsControlRow
+			label={label}
+			htmlFor={showingSecret ? undefined : id}
+			stackOnPhone={stackOnPhone}
+		>
 			{showingSecret ? (
-				<>
-					<span id={id} className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
-						{savedKeyMask}
-					</span>
-					<Button variant="link" size="xs" onClick={() => setReplacing(true)} disabled={disabled}>
+				<Row gap={stackOnPhone ? 2 : 3.5} className="min-w-0 flex-1">
+					<Text size="xs" tone="muted" className="min-w-0 flex-1">
+						<code className="block truncate">{savedKeyMask}</code>
+					</Text>
+					<Button
+						variant={stackOnPhone ? "outline" : "link"}
+						size={actionSize}
+						onClick={() => setReplacing(true)}
+						disabled={disabled}
+					>
 						Replace
 					</Button>
 					{onRemove && (
-						<Button variant="destructive" size="xs" onClick={onRemove} disabled={disabled}>
+						<Button variant="destructive" size={actionSize} onClick={onRemove} disabled={disabled}>
 							Remove
 						</Button>
 					)}
-				</>
+				</Row>
 			) : (
-				<Input
+				<RowInput
 					id={id}
+					mono
+					autoFocus={replacing}
 					type={secret ? "password" : "text"}
 					autoComplete="off"
 					spellCheck={false}
@@ -83,11 +100,11 @@ export function TextEntryRow({
 					onKeyDown={(event) => {
 						if (event.key === "Enter") event.currentTarget.blur();
 						if (event.key === "Escape") {
+							event.stopPropagation();
 							setDraft(secret ? "" : (saved ?? ""));
 							setReplacing(false);
 						}
 					}}
-					className="flex-1 font-mono"
 				/>
 			)}
 		</SettingsControlRow>

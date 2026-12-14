@@ -149,7 +149,7 @@ function ProviderSettings({
 	provider: SearchProvider | null;
 	pending: boolean;
 	testResult: SearchProviderTestResult | undefined;
-	onConfigure: (change: SearchProviderUpdate) => Promise<void>;
+	onConfigure: (change: SearchProviderUpdate) => Promise<boolean>;
 	onTest: () => void;
 }) {
 	const builtIn = searchBuiltInProvider(chosen);
