@@ -34,6 +34,7 @@
 		"@sugabots/errors": "workspace:*",
 		"@sugabots/provider-logos": "workspace:*",
 		"@sugabots/sdk": "workspace:*",
+		"@tanstack/charts": "1.5.0",
 		"@tanstack/react-query": "^5.108.7",
 		"@tanstack/react-router": "^1.171.0",
 		"@tiptap/core": "^3.35.2",

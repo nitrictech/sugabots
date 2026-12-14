@@ -309,13 +309,6 @@
 		"<a>": 1,
 		"Button": 1
 	},
-	"packages/web/src/screens/UsageSettings.tsx": {
-		"<button>": 1,
-		"LetterTile": 4,
-		"import LetterTile from @/ui/patterns/letter-tile.tsx": 1,
-		"import SegmentedControl from @/ui/primitives/segmented-control.tsx": 1,
-		"import Tip from @/ui/patterns/tip.tsx": 1
-	},
 	"packages/web/src/screens/WorkspaceSetup.tsx": {
 		"<input>": 1,
 		"Button": 1,

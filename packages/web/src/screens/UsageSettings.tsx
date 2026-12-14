@@ -7,9 +7,8 @@ import {
 	type UsageMonth,
 	type WorkspaceUsage,
 } from "@sugabots/contracts";
-import { cn } from "cn";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, Suspense, useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import { modelName } from "@/lib/model-providers.ts";
 import { formatCount } from "@/lib/name-list.ts";
@@ -27,16 +26,24 @@ import {
 	useWorkspaceUsage,
 } from "@/lib/usage.ts";
 import { useWorkspace } from "@/lib/workspace.ts";
+import { lazyNamed } from "@/routes/lazy-screen.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
-import { LetterTile } from "@/ui/patterns/letter-tile.tsx";
 import { SettingsGroup, SettingsPage } from "@/ui/patterns/settings-page.tsx";
-import { Tip } from "@/ui/patterns/tip.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
+import { Avatar, AvatarFallback } from "@/ui/primitives/avatar.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
+import { ComparisonBar } from "@/ui/primitives/comparison-bar.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
-import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
+import { initialOf } from "@/ui/primitives/initial.ts";
+import { Row, Stack } from "@/ui/primitives/layout.tsx";
+import { Separator } from "@/ui/primitives/separator.tsx";
 import { Skeleton } from "@/ui/primitives/skeleton.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/primitives/tabs.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import { ProviderTile } from "./ProviderSettings.tsx";
+
+const BarChart = lazyNamed(() => import("@/ui/primitives/bar-chart.tsx"), "BarChart");
 
 /**
  * What the workspace's models cost, a month at a time: the total and each
@@ -58,20 +65,37 @@ export function UsageSettings({
 	const month = steppedTo ?? thisMonth;
 	const usage = useWorkspaceUsage(month);
 
+	const stepper = month && thisMonth && (
+		<MonthStepper month={month} latest={thisMonth} onChange={setMonth} />
+	);
+
 	return (
-		<SettingsPage title="Usage" description="What bots have cost so far this month.">
+		<SettingsPage title="Usage" description="Estimated model costs for this workspace.">
 			{usage.error ? (
-				<Alert variant="destructive">{failureMessage(usage.error)}</Alert>
+				<Stack gap={4}>
+					<Row justify="end">{stepper}</Row>
+					<Alert variant="destructive">
+						<Row gap={3} wrap>
+							<Text className="min-w-field flex-1 wrap-anywhere">
+								{failureMessage(usage.error)}
+							</Text>
+							<Button
+								variant="outline"
+								disabled={usage.isFetching}
+								onClick={() => void usage.refetch()}
+							>
+								Try again
+							</Button>
+						</Row>
+					</Alert>
+				</Stack>
 			) : usage.data && timeZone ? (
 				<>
 					<UsageSummary
 						usage={usage.data}
 						today={dateIn(now, timeZone)}
 						stale={usage.isPlaceholderData}
-						stepper={
-							month &&
-							thisMonth && <MonthStepper month={month} latest={thisMonth} onChange={setMonth} />
-						}
+						stepper={stepper}
 					/>
 					<Breakdown usage={usage.data} stale={usage.isPlaceholderData} />
 				</>
@@ -93,21 +117,26 @@ function MonthStepper({
 	onChange: (month: UsageMonth) => void;
 }) {
 	return (
-		<div className="flex items-center gap-1">
-			<IconButton label="Previous month" onClick={() => onChange(shiftMonth(month, -1))}>
+		<Row gap={0.5} className="ml-auto">
+			<IconButton
+				size="icon"
+				label="Previous month"
+				onClick={() => onChange(shiftMonth(month, -1))}
+			>
 				<ChevronLeft strokeWidth={2} />
 			</IconButton>
-			<span className="min-w-20 text-center font-medium text-xs text-foreground">
+			<Text size="sm" weight="medium" align="center" aria-live="polite" className="min-w-16">
 				{monthLabel(month)}
-			</span>
+			</Text>
 			<IconButton
+				size="icon"
 				label="Next month"
 				disabled={month >= latest}
 				onClick={() => onChange(shiftMonth(month, 1))}
 			>
 				<ChevronRight strokeWidth={2} />
 			</IconButton>
-		</div>
+		</Row>
 	);
 }
 
@@ -126,126 +155,60 @@ function UsageSummary({
 }) {
 	const first = usage.days[0];
 	const last = usage.days.at(-1);
+	const busiest = usage.days.reduce(
+		(most, day) => (!most || day.usd > most.usd ? day : most),
+		first,
+	);
 	return (
 		<Surface
 			as="section"
 			variant="card"
-			padding={5}
+			padding={4}
 			aria-label={`Usage in ${longMonthLabel(usage.month)}`}
 			aria-busy={stale}
 			className="-mt-2 flex flex-col gap-5"
 		>
-			<div className="flex items-center gap-3">
-				<p
-					className={cn(
-						"m-0 flex-1 font-semibold text-3xl text-foreground tabular-nums tracking-tight",
-						staleness(stale),
-					)}
-				>
+			<Row gap={1} wrap>
+				<Text as="p" size="3xl" weight="semibold" leading="auto" className="min-w-0 wrap-anywhere">
 					{formatUsd(usage.usd)}
-				</p>
+				</Text>
 				{stepper}
-			</div>
-			<div className={cn("flex flex-col gap-2", staleness(stale))}>
-				<DailySpend days={usage.days} today={today} />
-				{first && last && (
-					<div aria-hidden className="flex justify-between text-muted-foreground text-xs">
-						<span>{dayLabel(first.date)}</span>
-						<span>{dayLabel(last.date)}</span>
-					</div>
-				)}
-			</div>
+			</Row>
+			{stale && (
+				<Text role="status" size="xs" tone="muted">
+					Showing {longMonthLabel(usage.month)} while the selected month loads.
+				</Text>
+			)}
+			{busiest && busiest.usd > 0 && (
+				<Stack gap={2}>
+					<Suspense fallback={<Skeleton className="h-24" />}>
+						<BarChart
+							label={`Daily spending in US dollars. The most was ${formatUsd(busiest.usd)} on ${dayLabel(busiest.date)}.`}
+							formatValue={formatUsd}
+							data={usage.days.map((day) => ({
+								label: dayLabel(day.date),
+								value: day.date > today ? null : day.usd,
+								highlighted: day.date === today,
+							}))}
+						/>
+					</Suspense>
+					{first && last && (
+						<Row aria-hidden justify="between">
+							<Text size="xs" tone="muted">
+								{dayLabel(first.date)}
+							</Text>
+							<Text size="xs" tone="muted">
+								{dayLabel(last.date)}
+							</Text>
+						</Row>
+					)}
+				</Stack>
+			)}
 		</Surface>
 	);
 }
 
-/** Fades figures that are still the last month's while the next one loads, rather than blanking them. */
-function staleness(stale: boolean): string {
-	return cn("transition-opacity duration-150", stale && "opacity-40");
-}
-
-type UsageDay = WorkspaceUsage["days"][number];
-
-/**
- * A bar for each day. Hovering or tapping a day so far shows what it cost;
- * days still to come are an empty mark.
- */
-function DailySpend({ days, today }: { days: readonly UsageDay[]; today: string }) {
-	const [openDate, setOpenDate] = useState<string>();
-	const busiest = days.reduce(
-		(most, day) => (day.usd > most.usd ? day : most),
-		days[0] ?? { date: "", usd: 0 },
-	);
-
-	return (
-		// biome-ignore lint/a11y/useSemanticElements: this group labels a chart of buttons, not form controls, so a fieldset is inappropriate.
-		<div
-			role="group"
-			aria-label={
-				busiest.usd > 0
-					? `Spend each day. The most was ${formatUsd(busiest.usd)}, on ${dayLabel(busiest.date)}.`
-					: "Spend each day. Nothing was spent."
-			}
-			className="-mx-0.5 flex h-24 items-end"
-		>
-			{days.map((day) =>
-				day.date > today ? (
-					<span key={day.date} className="flex h-full min-w-0 flex-1 items-end px-0.5">
-						<span className="h-0.5 w-full rounded bg-secondary" />
-					</span>
-				) : (
-					<Tip
-						key={day.date}
-						side="top"
-						delay={0}
-						closeOnClick={false}
-						open={openDate === day.date}
-						onOpenChange={(open) =>
-							// Moving between bars opens the next before closing the last, so only close this day's.
-							setOpenDate((current) =>
-								open ? day.date : current === day.date ? undefined : current,
-							)
-						}
-						label={
-							<span className="flex flex-col items-center">
-								<span className="font-semibold tabular-nums">{formatUsd(day.usd)}</span>
-								<span className="text-background/70">{dayLabel(day.date)}</span>
-							</span>
-						}
-					>
-						<button
-							type="button"
-							// Touch never hovers, so a tap opens the tooltip instead.
-							onClick={() => setOpenDate(day.date)}
-							tabIndex={-1}
-							aria-label={`${dayLabel(day.date)}: ${formatUsd(day.usd)}`}
-							className="group flex h-full min-w-0 flex-1 cursor-default px-0.5"
-						>
-							<span className="flex w-full items-end rounded group-data-popup-open:bg-secondary">
-								<span
-									className={cn(
-										"min-h-0.5 w-full rounded",
-										day.date === today ? "bg-primary" : "bg-chart-2",
-									)}
-									style={
-										busiest.usd === 0 ? undefined : { height: `${(day.usd / busiest.usd) * 100}%` }
-									}
-								/>
-							</span>
-						</button>
-					</Tip>
-				),
-			)}
-		</div>
-	);
-}
-
 type BreakdownView = "bot" | "model";
-
-const breakdownViews: readonly { value: BreakdownView; label: string }[] = [
-	{ value: "bot", label: "Bot" },
-	{ value: "model", label: "Model" },
-];
 
 /** One line of a breakdown: what the cost was for, and how much. */
 interface Line {
@@ -253,8 +216,7 @@ interface Line {
 	icon: ReactNode;
 	label: string;
 	sub?: string;
-	/** The bar's colour, as a CSS colour. */
-	color: string;
+	color?: string;
 	usd: number;
 	unknownCostRequests: number;
 }
@@ -263,90 +225,87 @@ const SYSTEM_BOTS_WORK = "Compaction, model tests";
 
 const PERSONAL_ASSISTANTS_WORK = "Everyone's, together";
 
-/** A bar for what isn't one bot's, drawn in the neutral grey the design gives it. */
-const NEUTRAL_BAR = "var(--muted-foreground)";
-
 function Breakdown({ usage, stale }: { usage: WorkspaceUsage; stale: boolean }) {
-	const [view, setView] = useState<BreakdownView>("bot");
-	const lines = linesFor(view, usage);
-	const largest = Math.max(0, ...lines.map((line) => line.usd));
 	return (
-		<SettingsGroup
-			label="Breakdown"
-			action={
-				<SegmentedControl
-					aria-label="Break the month down by"
-					value={view}
-					onValueChange={setView}
-					options={breakdownViews}
-				/>
-			}
-			note={footnote(usage.unknownCostRequests)}
-		>
-			{lines.length === 0 ? (
-				<p
-					className={cn(
-						"m-0 px-4 py-6 text-center text-xs text-muted-foreground",
-						staleness(stale),
-					)}
-				>
-					Nothing was spent in {longMonthLabel(usage.month)}.
-				</p>
-			) : (
-				<ul aria-busy={stale} className={cn("m-0 list-none p-0", staleness(stale))}>
-					{lines.map((line) => (
-						<BreakdownLine key={line.key} line={line} largest={largest} />
-					))}
-				</ul>
-			)}
-		</SettingsGroup>
+		<Tabs defaultValue="bot">
+			<SettingsGroup
+				label="Breakdown"
+				action={
+					<TabsList aria-label="Break the month down by">
+						<TabsTrigger value="bot">Bot</TabsTrigger>
+						<TabsTrigger value="model">Model</TabsTrigger>
+					</TabsList>
+				}
+				note={footnote(usage.unknownCostRequests)}
+			>
+				<TabsContent value="bot" aria-busy={stale}>
+					<BreakdownList usage={usage} view="bot" />
+				</TabsContent>
+				<TabsContent value="model" aria-busy={stale}>
+					<BreakdownList usage={usage} view="model" />
+				</TabsContent>
+			</SettingsGroup>
+		</Tabs>
 	);
 }
 
-function BreakdownLine({ line, largest }: { line: Line; largest: number }) {
-	const unknown = line.usd === 0 && line.unknownCostRequests > 0;
+function BreakdownList({ usage, view }: { usage: WorkspaceUsage; view: BreakdownView }) {
+	const lines = linesFor(view, usage);
+	if (lines.length === 0) {
+		return (
+			<div className="px-4 py-6">
+				<Text as="p" size="sm" align="center" tone="muted">
+					Nothing was spent in {longMonthLabel(usage.month)}.
+				</Text>
+			</div>
+		);
+	}
+	const largest = Math.max(...lines.map((line) => line.usd));
 	return (
-		<li className="flex min-h-14 min-w-0 items-center gap-3 border-border border-b px-4 py-2.5 last:border-b-0 sm:gap-5">
-			<span className="flex min-w-0 flex-wide basis-0 items-center gap-3 sm:flex-1">
-				<span aria-hidden className="shrink-0">
-					{line.icon}
-				</span>
-				<span className="flex min-w-0 flex-col leading-snug">
-					<span title={line.label} className="truncate text-sm text-foreground">
-						{line.label}
-					</span>
-					<span className="truncate text-muted-foreground text-xs">{line.sub}</span>
-				</span>
-			</span>
-			<span aria-hidden className="h-1 min-w-10 flex-1 basis-0 rounded-full bg-muted">
-				<span
-					className="block h-full rounded-full"
-					style={{
-						width: `${largest > 0 ? (line.usd / largest) * 100 : 0}%`,
-						background: line.color,
-					}}
-				/>
-			</span>
-			<span className="w-20 shrink-0 text-right text-xs text-foreground tabular-nums">
-				{unknown ? (
-					<>
-						<span aria-hidden>—</span>
-						<span className="sr-only">Not priced</span>
-					</>
-				) : (
-					formatUsd(line.usd)
-				)}
-			</span>
-		</li>
+		<ul>
+			{lines.map((line, index) => (
+				<li key={line.key}>
+					{index > 0 && <Separator />}
+					<div className="flex min-w-0 items-center gap-3 px-4 py-3">
+						<span aria-hidden className="shrink-0">
+							{line.icon}
+						</span>
+						<Row wrap className="min-w-0 flex-1 gap-x-3 gap-y-2 sm:flex-nowrap sm:gap-x-5">
+							<Stack gap={0.5} className="min-w-0 flex-1 wrap-anywhere">
+								<Text size="sm" weight="medium">
+									{line.label}
+								</Text>
+								{line.sub && (
+									<Text size="xs" tone="muted">
+										{line.sub}
+									</Text>
+								)}
+							</Stack>
+							<ComparisonBar
+								value={line.usd}
+								max={largest}
+								color={line.color}
+								className="order-last w-full sm:order-none sm:flex-1"
+							/>
+							<Text size="sm" align="end" className="shrink-0 sm:min-w-20">
+								{line.usd === 0 && line.unknownCostRequests > 0
+									? "Not priced"
+									: formatUsd(line.usd)}
+							</Text>
+						</Row>
+					</div>
+				</li>
+			))}
+		</ul>
 	);
 }
 
 type ModelUsage = WorkspaceUsage["models"][number];
 
 /**
- * A colour for each provider, by the order its first model comes in the
+ * A color for each provider, by the order its first model comes in the
  * breakdown, which is by cost: the provider that cost most gets the first.
- * Every model through one provider shares its colour; past eight they repeat.
+ * Every model through one provider shares its color; past eight they repeat.
  */
 function providerColors(models: readonly ModelUsage[]): (model: ModelUsage) => string {
 	const findProviderName = (model: ModelUsage) => model.builtIn ?? model.providerName ?? "removed";
@@ -363,18 +322,16 @@ function linesFor(view: BreakdownView, usage: WorkspaceUsage): Line[] {
 	// Each is its own member's, so they are shown together, never one by one.
 	const personalAssistants: Line = {
 		key: "personal-assistants",
-		icon: <FacelessTile name="Personal Assistants" />,
+		icon: <InitialAvatar name="Personal Assistants" />,
 		label: "Personal Assistants",
 		sub: PERSONAL_ASSISTANTS_WORK,
-		color: NEUTRAL_BAR,
 		...usage.personalAssistants,
 	};
 	const systemBots: Line = {
 		key: "system-bots",
-		icon: <FacelessTile name="System bots" />,
+		icon: <InitialAvatar name="System bots" />,
 		label: "System bots",
 		sub: SYSTEM_BOTS_WORK,
-		color: NEUTRAL_BAR,
 		...usage.systemBots,
 	};
 	const withSystemBots = (lines: Line[]) => [
@@ -389,7 +346,7 @@ function linesFor(view: BreakdownView, usage: WorkspaceUsage): Line[] {
 					key: bot.botId,
 					icon: <BotIcon color={bot.color} eyes={bot.eyes} shape={bot.shape} name={bot.name} />,
 					label: bot.name ?? "Deleted bot",
-					color: bot.color ? botPalettes[bot.color].face : NEUTRAL_BAR,
+					color: bot.color ? botPalettes[bot.color].face : undefined,
 					usd: bot.usd,
 					unknownCostRequests: bot.unknownCostRequests,
 				})),
@@ -429,17 +386,15 @@ function BotIcon({
 	return color ? (
 		<BotAvatar color={color} eyes={eyes ?? undefined} shape={shape ?? "circle"} size={24} />
 	) : (
-		<FacelessTile name={name ?? "Deleted bot"} />
+		<InitialAvatar name={name ?? "Deleted bot"} />
 	);
 }
 
-/** A letter tile as small as the bots' faces beside it, for a line with no face of its own. */
-function FacelessTile({ name }: { name: string }) {
+function InitialAvatar({ name }: { name: string }) {
 	return (
-		<LetterTile
-			name={name}
-			className="size-6 border-0 bg-secondary text-xs text-muted-foreground"
-		/>
+		<Avatar size="sm">
+			<AvatarFallback>{initialOf(name)}</AvatarFallback>
+		</Avatar>
 	);
 }
 
