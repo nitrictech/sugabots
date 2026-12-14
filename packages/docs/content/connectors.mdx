@@ -10,9 +10,7 @@ connected, the project's bots can use the service's tools, with the
 connector can also be an [HTTP endpoint](#http-endpoints): a web API bots
 send requests to, or the project's own [GitHub app](#github).
 
-Each connector belongs to one project. A bot's own connectors are those of
-its hidden default project, where its own chats are, so a bot has
-connectors just as a project does.
+Each connector belongs to one project or one bot.
 
 ## Which connectors a bot uses
 
@@ -30,11 +28,8 @@ A bot's own connectors start off in each project it's added to. The workspace's
 owner and admins can turn on each connector for that project. While it's on, the
 bot can send the connector what it reads in the project's chats.
 
-To turn on a connector, the workspace's owner or an admin opens the project's
-**Connectors**, expands the bot under **Its bots' own**, checks where the
-connector sends data, and turns it on. Anyone who can talk to the bot in the
-project can then ask it to use the connector, subject to their role and the
-tool's access setting.
+Once it's on, anyone who can talk to the bot in the project can ask it to
+use the connector, subject to their role and the tool's access setting.
 
 This also applies to tools from the bot's own GitHub app. Opening the bot's
 connector settings requires permission on the bot itself.
@@ -61,9 +56,6 @@ turn off another member's personal bot's connectors.
 
 ## Add one
 
-Open **Connectors** beside the bot's chats, and choose **Add connector**.
-A project's connectors are beside its chats the same way.
-
 ### Built-in connectors
 
 These sign in with one click. Pick one, then **Connect** and sign in to the service.
@@ -80,7 +72,6 @@ These sign in with one click. Pick one, then **Connect** and sign in to the serv
 
 Choose **Something else**, then **Connect by URL**, and fill in:
 
-- **Name**: what it's called in Sugabots.
 - **Server URL**: Sugabots connects to remote servers over Streamable HTTP.
   It doesn't run servers itself.
   A plain-HTTP or local-network address needs
@@ -148,12 +139,8 @@ The project's computer uses the project's own GitHub app for read-only Git sign-
 
 ## Look after it
 
-Open **Connectors** beside the chats of the bot or project that holds the
-connector, then the connector, to see its tools. Its **⋯** menu
-signs in again or replaces its secret, and **Test connector** asks the server
-which tools it offers right now. Below that, choose **Allowed**, **Ask first** or
-**Off** for a whole group of tools at once, or for each one. Tools are named
-after the connector, like `linear__list_issues`, so bots can tell connectors apart.
+Tools are named after the connector, like `linear__list_issues`, so bots can
+tell connectors apart.
 
 If a server can't be reached, its tools are left out of that turn and the bot
 carries on without them. A connector with every tool off isn't contacted at
