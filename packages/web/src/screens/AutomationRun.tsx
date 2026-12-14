@@ -16,17 +16,19 @@ import { failureMessage } from "@/lib/failure.ts";
 import { formatClockTime, formatDay } from "@/lib/list-time.ts";
 import { useOwnerOfProject } from "@/lib/owner-of-project.ts";
 import {
-	OwnerLink,
 	ownerLinkOptions,
 	type ResourceOwner,
 	resourcePermissions,
 } from "@/lib/resource-owner.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
+import { Badge } from "@/ui/primitives/badge.tsx";
 import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
 import { FieldSeparator } from "@/ui/primitives/field.tsx";
-import { TitleTag } from "@/ui/primitives/title-tag.tsx";
-import { TypingDots } from "@/ui/primitives/typing-dots.tsx";
+import { Row, Stack } from "@/ui/primitives/layout.tsx";
+import { Spinner } from "@/ui/primitives/spinner.tsx";
+import { StatusBadge } from "@/ui/primitives/status.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import { MessageMarkdown } from "./MessageMarkdown.tsx";
 import { WorkedFor } from "./ToolLine.tsx";
 
@@ -38,7 +40,7 @@ import { WorkedFor } from "./ToolLine.tsx";
 
 type RunItem = Extract<ChatMessageItem, { kind: "run" }>;
 
-/** How a run went, or whether its automation is on or paused, as the dot beside it says it. */
+/** How a run went, or whether its automation is on or paused. */
 export type RunOutcome =
 	| "on"
 	| "posted"
@@ -50,9 +52,8 @@ export type RunOutcome =
 	| "pausedAfterFailures";
 
 /**
- * Each outcome in words, as `RunStatus` says it beside its dot. A run's are
- * each a word for where it got to, so a run that posted and one that had
- * nothing to report both succeeded: its chat shows which.
+ * A run that posted and one that had nothing to report both succeeded.
+ * Its chat shows which.
  */
 export const RUN_OUTCOME_LABELS: Record<RunOutcome, string> = {
 	on: "On",
@@ -65,20 +66,18 @@ export const RUN_OUTCOME_LABELS: Record<RunOutcome, string> = {
 	pausedAfterFailures: "Paused after failures",
 };
 
-const OUTCOME_DOT: Record<RunOutcome, string> = {
-	on: "bg-success",
-	posted: "bg-success",
-	nothingToReport: "bg-success",
-	failed: "bg-destructive",
-	running: "bg-muted-foreground",
-	cancelled: "bg-muted-foreground",
-	paused: "bg-muted-foreground",
-	pausedAfterFailures: "bg-destructive",
-};
+const OUTCOME_TONE = {
+	on: "working",
+	posted: "working",
+	nothingToReport: "working",
+	failed: "failed",
+	cancelled: "off",
+	paused: "off",
+	pausedAfterFailures: "failed",
+} as const;
 
 /**
- * How a run in `state` went, as the dot beside it says it. One that completed
- * without having `posted` a result had nothing to report.
+ * A run that completed without having `posted` a result had nothing to report.
  */
 export function outcomeOf(
 	state: RunItem["state"],
@@ -99,15 +98,19 @@ export function automationOutcome(automation: {
 	return automation.pausedAfterFailures ? "pausedAfterFailures" : "paused";
 }
 
-/** How a run went, or whether its automation is on or paused, as a dot and a word. */
+/** Keep the outcome visible in the feed, the run's chat and the sidebar. */
 export function RunStatus({ outcome, className }: { outcome: RunOutcome; className?: string }) {
 	return (
-		<span
-			className={cn("inline-flex items-center gap-1.5 text-muted-foreground text-xs", className)}
-		>
-			<span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", OUTCOME_DOT[outcome])} />
-			{RUN_OUTCOME_LABELS[outcome]}
-		</span>
+		<Text className={cn("inline-flex", className)}>
+			{outcome === "running" ? (
+				<Badge variant="secondary">
+					<Spinner aria-hidden />
+					{RUN_OUTCOME_LABELS[outcome]}
+				</Badge>
+			) : (
+				<StatusBadge tone={OUTCOME_TONE[outcome]}>{RUN_OUTCOME_LABELS[outcome]}</StatusBadge>
+			)}
+		</Text>
 	);
 }
 
@@ -122,17 +125,15 @@ export function RunDivider({
 	chatId: string | undefined;
 }) {
 	const words = runDay(at);
-	// Matches the messages' own side and top padding; these classes could go if the chat column spaced its rows.
 	return (
 		<FieldSeparator className="mx-5 mt-6 mb-0">
 			{chatId ? (
-				<OwnerLink
-					owner={owner}
-					to={{ page: "chat", chatId }}
-					className="focus-ring rounded-sm underline underline-offset-2 hover:text-foreground"
+				<Link
+					{...ownerLinkOptions(owner, { page: "chat", chatId })}
+					className={buttonVariants({ variant: "link", size: "xs" })}
 				>
 					{words}
-				</OwnerLink>
+				</Link>
 			) : (
 				words
 			)}
@@ -155,7 +156,6 @@ export function NextRunDivider({
 	const full = useAutomations(automation.projectId).data?.find((one) => one.id === automation.id);
 	const words = automation.state === "paused" ? "Paused" : full && nextRunWords(full);
 	if (!words) return null;
-	// Matches the messages' own side and top padding; these classes could go if the chat column spaced its rows.
 	return <FieldSeparator className="mx-5 mt-6 mb-0">{words}</FieldSeparator>;
 }
 
@@ -166,7 +166,7 @@ export function NextRunDivider({
  * A run that completed and said something needs no word on how it went, and
  * one that completed saying nothing says it had nothing to report. The latest
  * failure, while the automation is still failing, offers to run it again or to
- * see to the connector it needs. One still running says so with dots.
+ * see to the connector it needs.
  */
 export function RunMessage({
 	item,
@@ -205,49 +205,54 @@ export function RunMessage({
 	return (
 		<article
 			aria-label={`${item.automationName}: ${RUN_OUTCOME_LABELS[outcome]}`}
-			className="flex gap-3.5 px-5 pt-3.5 pb-0.5"
+			aria-busy={outcome === "running"}
+			className="px-5 pt-3.5 pb-0.5"
 		>
-			<span aria-hidden className="mt-0.5 flex w-9 shrink-0 justify-center">
-				<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={36} />
-			</span>
-			<div className="flex min-w-0 flex-1 flex-col items-start">
-				<div className="flex items-center gap-2 pb-px">
-					<span className="font-semibold text-sm text-foreground">{bot.name}</span>
-					<TitleTag>Bot</TitleTag>
-					<span className="text-muted-foreground text-xs">
-						{formatClockTime(new Date(item.createdAt))}
-					</span>
+			<Stack gap={2} align="start">
+				<header className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1">
+					<Row gap={2} className="min-w-0">
+						<span aria-hidden className="shrink-0">
+							<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={16} />
+						</span>
+						<Text size="sm" weight="semibold" className="wrap-anywhere">
+							{bot.name}
+						</Text>
+					</Row>
+					<Text size="xs" tone="muted">
+						<time dateTime={item.createdAt}>{formatClockTime(new Date(item.createdAt))}</time>
+					</Text>
 					{!report && <RunStatus outcome={outcome} />}
-				</div>
+				</header>
 				{item.reply && (
 					<WorkedFor
 						message={item.reply}
 						markedConnectors={markedConnectorsOf(bot.id)}
 						fileNames={NO_FILE_NAMES}
-						className="mt-1.5 mb-1.5"
 					/>
 				)}
 				{report ? (
-					<div className="min-w-0 self-stretch break-words text-sm text-foreground leading-normal">
+					<Text as="div" size="sm" leading="normal" className="self-stretch wrap-anywhere">
 						<MessageMarkdown text={report} mentionable={mentionable} writer="bot" />
-					</div>
+					</Text>
 				) : outcome === "nothingToReport" ? (
-					<p className="m-0 text-muted-foreground text-sm leading-normal">Nothing to report.</p>
-				) : outcome === "running" ? (
-					<TypingDots className="mt-2 text-muted-foreground" />
+					<Text as="p" size="sm" tone="muted">
+						Nothing to report.
+					</Text>
 				) : (
-					<p className="m-0 text-sm text-foreground leading-normal">
-						{item.error ??
-							(outcome === "cancelled" ? "The run ended early." : "It posted nothing.")}
-					</p>
+					outcome !== "running" && (
+						<Text as="p" size="sm" className="wrap-anywhere">
+							{item.error ??
+								(outcome === "cancelled" ? "The run ended early." : "It posted nothing.")}
+						</Text>
+					)
 				)}
 				{latest && outcome === "failed" && retryFailure !== undefined && (
-					<Alert variant="destructive" className="mt-2">
+					<Alert variant="destructive" className="wrap-anywhere">
 						{failureMessage(retryFailure)}
 					</Alert>
 				)}
 				{latest && outcome === "failed" && (
-					<div className="mt-2 flex gap-2">
+					<Row gap={2} wrap>
 						{mayRun && (
 							<Button size="sm" disabled={controls.pending} onClick={() => void retry()}>
 								Retry
@@ -261,9 +266,9 @@ export function RunMessage({
 								Fix connector
 							</Link>
 						)}
-					</div>
+					</Row>
 				)}
-			</div>
+			</Stack>
 		</article>
 	);
 }
