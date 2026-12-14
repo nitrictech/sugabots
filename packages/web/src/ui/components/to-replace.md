@@ -12,7 +12,6 @@ Don't import these files in new code. Use the replacement for each task. The [im
 | [file-row.tsx](../primitives/file-row.tsx) | File list row | `Item` with an icon or image |
 | [fold-section.tsx](../primitives/fold-section.tsx) | Foldable sidebar section | `Collapsible` in a `SidebarGroup` |
 | [icon-tile.tsx](../primitives/icon-tile.tsx) | Square icon holder | `Item` with an icon |
-| [labelled-rule.tsx](../primitives/labelled-rule.tsx) | Labeled divider | `Separator` in a list or `FieldSeparator` with text |
 | [letter-tile.tsx](../patterns/letter-tile.tsx) | Initial tile | `Avatar` with `AvatarFallback` |
 | [member-avatar.tsx](../../screens/member-avatar.tsx) | Member photo or initials | `Avatar` with `AvatarFallback` |
 | [more-menu.tsx](../primitives/more-menu.tsx) | More actions menu | `DropdownMenu` with an icon `Button` |

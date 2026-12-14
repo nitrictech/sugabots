@@ -36,9 +36,7 @@
 		"import Note from @/ui/primitives/note.tsx": 1
 	},
 	"packages/web/src/screens/AutomationRun.tsx": {
-		"LabelledRule": 4,
 		"TypingDots": 1,
-		"import LabelledRule from @/ui/primitives/labelled-rule.tsx": 1,
 		"import TitleTag from @/ui/primitives/title-tag.tsx": 1,
 		"import TypingDots from @/ui/primitives/typing-dots.tsx": 1
 	},
@@ -94,9 +92,7 @@
 	},
 	"packages/web/src/screens/ChatMessages.tsx": {
 		"<button>": 1,
-		"LabelledRule": 2,
 		"import CopyIconButton from @/ui/primitives/copy-icon-button.tsx": 1,
-		"import LabelledRule from @/ui/primitives/labelled-rule.tsx": 1,
 		"import MemberAvatar from @/screens/member-avatar.tsx": 1,
 		"import Tip from @/ui/patterns/tip.tsx": 1
 	},
