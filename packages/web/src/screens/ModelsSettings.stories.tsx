@@ -412,6 +412,8 @@ export const SwitchOffModelLongLists = meta.story({
 		const dialog = await screen.findByRole("dialog", { name: "Turn off GPT-5" });
 		const faces = within(dialog).getByRole("list", { name: "Bots on GPT-5" });
 		await expect(within(faces).getAllByRole("img")).toHaveLength(7);
+		await userEvent.hover(within(faces).getByRole("img", { name: "Helper 2" }));
+		await waitFor(() => expect(screen.getByText("Helper 2")).toBeVisible());
 		await userEvent.hover(within(faces).getByText("33 others"));
 		await expect(await screen.findByText("Helper 40")).toBeInTheDocument();
 		const search = within(dialog).getByRole("searchbox", { name: "Search models" });
@@ -506,8 +508,7 @@ export const SwitchOffModelInUse = meta.story({
 		await expect(
 			within(dialog).getByText("This bot uses GPT-5. Choose the model to move it to."),
 		).toBeInTheDocument();
-		await userEvent.hover(within(dialog).getByRole("img", { name: "On-call" }));
-		await waitFor(async () => expect(await screen.findByText("On-call")).toBeVisible());
+		await waitFor(() => expect(within(dialog).getByText("On-call")).toBeVisible());
 		await expect(
 			within(dialog).getByRole("button", { name: "Claude Sonnet", pressed: true }),
 		).toBeInTheDocument();
