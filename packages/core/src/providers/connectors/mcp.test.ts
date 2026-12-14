@@ -290,6 +290,42 @@ describe("a server's questions partway through a call", () => {
 		expect(told).toEqual({ action: "accept", content: { space: "Design" } });
 	});
 
+	it("puts each running call's question to that call's asker, two at once", async () => {
+		const session = await connectServer(target("/asking-mcp"), fetch, { takesQuestions: true });
+		try {
+			const listing = await session.list();
+			const answering =
+				(space: string): AskAsker =>
+				async () => ({
+					action: "accept",
+					content: { space },
+				});
+			const told = await Promise.all(
+				["Design", "Growth"].map(async (space) => {
+					const result = (await session.run(
+						listing,
+						"find",
+						{},
+						{ ...callOptions, toolCallId: space },
+						answering(space),
+					)) as { content: { text: string }[] };
+					return JSON.parse(result.content[0]?.text ?? "null");
+				}),
+			);
+
+			expect(told).toEqual([
+				{ action: "accept", content: { space: "Design" } },
+				{ action: "accept", content: { space: "Growth" } },
+			]);
+		} finally {
+			await session.close();
+		}
+	});
+
+	it("tells the server nobody answered a call that takes no questions", async () => {
+		expect(await callAsking("/asking-mcp", "find", undefined)).toMatchObject({ action: "cancel" });
+	});
+
 	it("tells a server it takes questions, as forms and pages, only when opened to", async () => {
 		expect(await callAsking("/asking-mcp", "capabilities", undefined, true)).toMatchObject({
 			elicitation: { form: {}, url: {} },

@@ -4,6 +4,7 @@ import type {
 	QuestionForm,
 	QuestionRequest,
 } from "@sugabots/contracts";
+import { valueMismatch } from "@sugabots/contracts";
 import { Option, Schema } from "effect";
 
 /**
@@ -27,28 +28,44 @@ export type ServerAnswer =
 /** What the server is told of a question nobody can answer, or nobody did. */
 export const NOBODY_ANSWERED: ServerAnswer = { action: "cancel" };
 
-const titledOption = Schema.Struct({ const: Schema.String, title: Schema.String });
+/*
+ * A server is someone else's, so what it may ask is bounded: a question past
+ * these limits is turned down, as one Sugabots can't show, rather than stored
+ * and sent to the asker's screens.
+ */
+const MAX_MESSAGE_CHARACTERS = 2_000;
+const MAX_FIELDS = 30;
+const MAX_OPTIONS = 50;
+const MAX_TEXT_CHARACTERS = 500;
+const MAX_URL_CHARACTERS = 2_048;
+
+const shortText = Schema.String.check(Schema.isMaxLength(MAX_TEXT_CHARACTERS));
+const length = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+const options = <S extends Schema.Top>(option: S) =>
+	Schema.NonEmptyArray(option).check(Schema.isMaxLength(MAX_OPTIONS));
+
+const titledOption = Schema.Struct({ const: shortText, title: shortText });
 
 /** A form property as MCP allows it: a flat primitive, a single-select or a multi-select. */
 const RawProperty = Schema.Struct({
 	type: Schema.Literals(["string", "number", "integer", "boolean", "array"]),
-	title: Schema.optional(Schema.String),
-	description: Schema.optional(Schema.String),
-	enum: Schema.optional(Schema.NonEmptyArray(Schema.String)),
+	title: Schema.optional(shortText),
+	description: Schema.optional(shortText),
+	enum: Schema.optional(options(shortText)),
 	/** The labels of `enum`'s values, in the 2025 revisions' form. */
-	enumNames: Schema.optional(Schema.Array(Schema.String)),
-	oneOf: Schema.optional(Schema.NonEmptyArray(titledOption)),
+	enumNames: Schema.optional(Schema.Array(shortText)),
+	oneOf: Schema.optional(options(titledOption)),
 	format: Schema.optional(Schema.String),
-	minLength: Schema.optional(Schema.Int),
-	maxLength: Schema.optional(Schema.Int),
+	minLength: Schema.optional(length),
+	maxLength: Schema.optional(length),
 	minimum: Schema.optional(Schema.Finite),
 	maximum: Schema.optional(Schema.Finite),
-	minItems: Schema.optional(Schema.Int),
-	maxItems: Schema.optional(Schema.Int),
+	minItems: Schema.optional(length),
+	maxItems: Schema.optional(length),
 	items: Schema.optional(
 		Schema.Struct({
-			enum: Schema.optional(Schema.NonEmptyArray(Schema.String)),
-			anyOf: Schema.optional(Schema.NonEmptyArray(titledOption)),
+			enum: Schema.optional(options(shortText)),
+			anyOf: Schema.optional(options(titledOption)),
 		}),
 	),
 	default: Schema.optional(Schema.Unknown),
@@ -56,18 +73,20 @@ const RawProperty = Schema.Struct({
 
 type RawProperty = typeof RawProperty.Type;
 
+const message = Schema.String.check(Schema.isMaxLength(MAX_MESSAGE_CHARACTERS));
+
 const RawParams = Schema.Union([
 	Schema.Struct({
 		mode: Schema.Literal("url"),
-		message: Schema.String,
-		url: Schema.String,
+		message,
+		url: Schema.String.check(Schema.isMaxLength(MAX_URL_CHARACTERS)),
 	}),
 	Schema.Struct({
 		mode: Schema.optional(Schema.Literal("form")),
-		message: Schema.String,
+		message,
 		requestedSchema: Schema.Struct({
 			type: Schema.Literal("object"),
-			properties: Schema.Record(Schema.String, RawProperty),
+			properties: Schema.Record(shortText, RawProperty),
 			required: Schema.optional(Schema.Array(Schema.String)),
 		}),
 	}),
@@ -77,32 +96,48 @@ const decodeParams = Schema.decodeUnknownOption(RawParams);
 
 /**
  * The question `params` asks, or undefined for one Sugabots can't show: a
- * page that isn't a web address, or a form with a property MCP doesn't allow.
+ * page that isn't a safe web address, a form with a property MCP doesn't
+ * allow, or either past the limits above.
  */
 export function readServerQuestion(params: unknown): ServerQuestion | undefined {
 	const decoded = decodeParams(params);
 	if (Option.isNone(decoded)) return undefined;
 	const asked = decoded.value;
 	if ("url" in asked) {
-		return isWebAddress(asked.url)
-			? { message: asked.message, request: { mode: "url", url: asked.url } }
-			: undefined;
+		const url = safePage(asked.url);
+		return url ? { message: asked.message, request: { mode: "url", url } } : undefined;
 	}
+	const properties = Object.entries(asked.requestedSchema.properties);
+	if (properties.length > MAX_FIELDS) return undefined;
 	const required = new Set(asked.requestedSchema.required ?? []);
 	const fields: QuestionForm["fields"][number][] = [];
-	for (const [name, property] of Object.entries(asked.requestedSchema.properties)) {
+	for (const [name, property] of properties) {
 		const field = readField(name, property);
 		if (!field) return undefined;
-		fields.push({ name, required: required.has(name), field });
+		fields.push({ name, required: required.has(name), field: withFittingDefault(field) });
 	}
 	return { message: asked.message, request: { mode: "form", form: { fields } } };
 }
 
-/** The page a member is sent to opens only over the web, never as a script or a file. */
-function isWebAddress(url: string): boolean {
-	if (!URL.canParse(url)) return false;
-	const { protocol } = new URL(url);
-	return protocol === "https:" || protocol === "http:";
+/**
+ * The page a member is sent to, as the browser will read it, so the address
+ * shown is the one opened: only over HTTPS (or plain HTTP to this machine, for
+ * a server being built), and never with a user name or password in it, which
+ * can make one site's address read as another's.
+ */
+function safePage(url: string): string | undefined {
+	if (!URL.canParse(url)) return undefined;
+	const page = new URL(url);
+	if (page.username || page.password) return undefined;
+	const local = ["localhost", "127.0.0.1", "[::1]"].includes(page.hostname);
+	return page.protocol === "https:" || (page.protocol === "http:" && local) ? page.href : undefined;
+}
+
+/** `field` without a default its own limits refuse, which nobody could send as it stands. */
+function withFittingDefault(field: QuestionField): QuestionField {
+	if (field.default === undefined || !valueMismatch(field, field.default)) return field;
+	const { default: _, ...rest } = field;
+	return rest;
 }
 
 const TEXT_FORMATS = ["email", "uri", "date", "date-time"] as const;

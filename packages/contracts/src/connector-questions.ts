@@ -188,9 +188,9 @@ export function answerMismatch(form: QuestionForm, content: QuestionContent): Us
 	if (Object.keys(content).some((name) => !named.has(name)))
 		return userText`The answer has a field the form doesn't ask for. Reload the question and answer it again.`;
 	for (const { name, required, field } of form.fields) {
-		const value = content[name];
+		const value = Object.hasOwn(content, name) ? content[name] : undefined;
 		const label = DisplayName.fromRecord(field.label);
-		if (value === undefined) {
+		if (value === undefined || value === "") {
 			if (required) return userText`Fill in ${label}.`;
 			continue;
 		}
@@ -251,7 +251,8 @@ const FORMAT_MISMATCH = {
 } as const satisfies Record<typeof textFormatSchema.Type, UserText>;
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+/** RFC 3339's date-time, as JSON Schema's `date-time` format means it. */
+const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/i;
 
 function fitsFormat(format: typeof textFormatSchema.Type, value: string): boolean {
 	switch (format) {
@@ -260,8 +261,15 @@ function fitsFormat(format: typeof textFormatSchema.Type, value: string): boolea
 		case "uri":
 			return URL.canParse(value);
 		case "date":
-			return DATE.test(value) && !Number.isNaN(Date.parse(value));
+			// A real day: Date reads 2024-02-30 as March the 1st.
+			return DATE.test(value) && sameDay(value);
 		case "date-time":
 			return DATE_TIME.test(value) && !Number.isNaN(Date.parse(value));
 	}
+}
+
+/** Whether `date`, written YYYY-MM-DD, names that day, rather than one Date rolls it over to. */
+function sameDay(date: string): boolean {
+	const day = new Date(`${date}T00:00:00Z`);
+	return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(date);
 }

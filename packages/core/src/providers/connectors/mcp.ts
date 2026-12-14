@@ -199,9 +199,12 @@ export async function connectServer(
  * for each call. A question asked on the call's own response stream, or inside
  * its result, reaches the handler in that call's async context; one asked in a
  * call that takes none is told nobody answered. One a 2025 server sends on the
- * session's separate stream carries no context, or the context of a call that
- * has since ended, so it goes to the session's only running call that takes
- * questions; with several, or none, nobody is asked.
+ * session's separate stream carries the context of whatever opened that
+ * stream: none, a call that has since ended, or, rarely, another call still
+ * running, which then shows it. Without a running call's context it goes to
+ * the session's only running call that takes questions; with several, or
+ * none, nobody is asked. A session is one turn's, so a question is never put
+ * to anyone but that turn's asker.
  */
 function callQuestions() {
 	type CallAsk = (question: ServerQuestion) => Promise<ServerAnswer>;
