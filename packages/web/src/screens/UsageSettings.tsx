@@ -76,14 +76,7 @@ export function UsageSettings({
 					<Breakdown usage={usage.data} stale={usage.isPlaceholderData} />
 				</>
 			) : (
-				<Surface
-					render={<Skeleton />}
-					aria-hidden
-					tone="card"
-					radius="xl"
-					border
-					className="h-56"
-				/>
+				<Skeleton aria-hidden className="h-56" />
 			)}
 		</SettingsPage>
 	);
@@ -136,13 +129,11 @@ function UsageSummary({
 	return (
 		<Surface
 			as="section"
-			tone="card"
-			radius="xl"
-			border
+			variant="card"
 			padding={5}
 			aria-label={`Usage in ${longMonthLabel(usage.month)}`}
 			aria-busy={stale}
-			className="-mt-2 flex flex-col gap-5 overflow-hidden"
+			className="-mt-2 flex flex-col gap-5"
 		>
 			<div className="flex items-center gap-3">
 				<p

@@ -45,7 +45,7 @@ export function DeleteDialog({
 			}}
 		>
 			{/* Cancel takes the focus so a stray Enter can't delete. */}
-			<DialogPanel radius="3xl" initialFocus={cancel} className="sm:max-w-96">
+			<DialogPanel layout="choices" initialFocus={cancel}>
 				<form
 					className="contents"
 					onSubmit={(event) => {

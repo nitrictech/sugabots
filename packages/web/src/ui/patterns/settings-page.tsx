@@ -1,7 +1,8 @@
 import { cn } from "cn";
 import { ChevronRight, Plus } from "lucide-react";
-import { type ComponentProps, type ReactNode, useId } from "react";
+import { type ReactNode, useId } from "react";
 import { Alert } from "@/ui/primitives/alert.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -13,7 +14,7 @@ import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import {
 	ListRow,
 	RadioRow,
-	RowButton,
+	type RowAction,
 	RowFieldLabel,
 	RowIcon,
 	RowInput,
@@ -21,24 +22,12 @@ import {
 	RowTitle,
 } from "@/ui/primitives/list-row.tsx";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/ui/primitives/media.ts";
-import { type BackTarget, PageBackBar, PageBackLink } from "@/ui/primitives/page-actions.tsx";
+import { PageBackBar } from "@/ui/primitives/page-actions.tsx";
 import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
 import { StatusMessage } from "@/ui/primitives/status.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { Heading, Text } from "@/ui/primitives/typography.tsx";
 import { useCommittedDraft } from "@/ui/primitives/use-committed-draft.ts";
-
-export {
-	RadioMark as SettingsRadioMark,
-	RowButton as SettingsRowButton,
-	RowFieldLabel as SettingsFieldLabel,
-	RowValue as SettingsValue,
-} from "@/ui/primitives/list-row.tsx";
-export {
-	type BackTarget,
-	PageAddButton as SettingsAddButton,
-	PageBackLink,
-} from "@/ui/primitives/page-actions.tsx";
 
 /**
  * Group related settings under a title. Use DialogForm for a short task with one submit action.
@@ -180,7 +169,7 @@ export function SettingsGroup({
 					{description}
 				</Text>
 			)}
-			<Surface tone="card" radius="xl" border className={cn("overflow-hidden", className)}>
+			<Surface variant="card" className={className}>
 				{children}
 			</Surface>
 			{note && (
@@ -199,9 +188,9 @@ export function SettingsGroup({
 }
 
 /**
- * One row of a group: an optional icon, a label and a line under it, and what
- * sits at its end (a value, a switch, a button). Given `render` or `onClick` it
- * is the whole row's action, and gets a chevron when it goes somewhere.
+ * Give the whole row one action with onClick or an empty link in render.
+ * A value or a check mark can follow the label. For a switch or button in
+ * the trailing slot, leave the row itself passive.
  */
 export function SettingsRow({
 	icon,
@@ -209,9 +198,8 @@ export function SettingsRow({
 	sub,
 	trailing,
 	chevron = false,
-	render,
-	onClick,
 	className,
+	...action
 }: {
 	icon?: ReactNode;
 	label: ReactNode;
@@ -219,13 +207,10 @@ export function SettingsRow({
 	trailing?: ReactNode;
 	/** Shows that the row opens something further in. */
 	chevron?: boolean;
-	/** The element the row is, when it is a link: `render={<Link … />}`. */
-	render?: ComponentProps<typeof ListRow>["render"];
-	onClick?: () => void;
 	className?: string;
-}) {
+} & RowAction) {
 	return (
-		<ListRow render={render} onClick={onClick} className={className}>
+		<ListRow {...action} className={className}>
 			{icon}
 			<span className="flex min-w-0 flex-1 flex-col gap-0.5">
 				<RowTitle className="truncate">{label}</RowTitle>
@@ -346,7 +331,11 @@ export function SettingsControlRow({
 			variant="field"
 			className={stackOnPhone ? "max-sm:flex-col max-sm:items-stretch max-sm:gap-2" : undefined}
 		>
-			<RowFieldLabel htmlFor={htmlFor}>{label}</RowFieldLabel>
+			{htmlFor ? (
+				<RowFieldLabel htmlFor={htmlFor}>{label}</RowFieldLabel>
+			) : (
+				<RowTitle className="min-w-24 shrink-0 whitespace-nowrap">{label}</RowTitle>
+			)}
 			{children}
 		</ListRow>
 	);
@@ -405,7 +394,7 @@ export function SettingsMenuRow<Value extends string>({
 	return (
 		<DropdownMenu>
 			<RowMenuTrigger disabled={disabled} label={`${label}: ${current?.label ?? value}`}>
-				<RowFieldLabel>{label}</RowFieldLabel>
+				<RowTitle className="min-w-24 shrink-0 whitespace-nowrap">{label}</RowTitle>
 				<span className="flex min-w-0 flex-1 items-center gap-2.5">
 					{mark?.(value)}
 					<span className="min-w-0 flex-1 truncate">{current?.label ?? value}</span>
@@ -472,7 +461,7 @@ export function SettingsRadioList<Id extends string>({
 			<Text as="legend" size="xs" weight="medium" tone="muted" className="mx-0.5 mb-2.5">
 				{legend}
 			</Text>
-			<Surface tone="card" radius="xl" border className="overflow-hidden">
+			<Surface variant="card">
 				{options.map((option) => (
 					<RadioRow
 						key={option.id}
@@ -516,7 +505,7 @@ export function SettingsTestOutcome({ good, children }: { good: boolean; childre
 /** A row that adds to its group, such as New bot: a square with a plus, and what it adds, quieter than the rows above it. */
 export function SettingsAddRow({ label, onClick }: { label: string; onClick: () => void }) {
 	return (
-		<ListRow variant="footer" onClick={onClick}>
+		<ListRow onClick={onClick}>
 			<SettingsAddMark />
 			<Text size="sm" tone="muted">
 				{label}
@@ -554,11 +543,9 @@ export function SettingsDanger({
 }) {
 	return (
 		<Surface
-			tone="card"
-			radius="xl"
-			border
+			variant="card"
 			padding={{ x: 4, y: 3 }}
-			className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-3 overflow-hidden"
+			className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-3"
 		>
 			<Stack gap={0.5} className="min-w-field flex-1">
 				<RowTitle>{label}</RowTitle>
@@ -566,23 +553,15 @@ export function SettingsDanger({
 					{disabledReason ?? description}
 				</Text>
 			</Stack>
-			<RowButton
+			<Button
+				type="button"
 				variant="destructive"
 				onClick={onClick}
 				disabled={disabledReason !== undefined}
 				aria-label={label}
 			>
 				{action}
-			</RowButton>
+			</Button>
 		</Surface>
-	);
-}
-
-/** On a narrow page, put its Back in a bar of its own. Hide the bar when a wider page has its own navigation. */
-export function CompactBackBar({ label, render, className }: BackTarget & { className: string }) {
-	return (
-		<PageBackBar compact className={className}>
-			<PageBackLink compact label={label} render={render} />
-		</PageBackBar>
 	);
 }

@@ -59,7 +59,11 @@ export const Compact = meta.story({
 		compact: true,
 		title: "Computers aren't set up yet",
 		children: "They're set up once, for the whole workspace.",
-		actions: <Button className="h-11 w-full">Set up computers</Button>,
+		actions: (
+			<Button size="lg" className="w-full">
+				Set up computers
+			</Button>
+		),
 	},
 	render: (args) => (
 		<Surface className="w-96" radius="3xl" padding={4}>

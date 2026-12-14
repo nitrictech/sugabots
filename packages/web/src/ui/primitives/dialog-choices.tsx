@@ -14,7 +14,11 @@ export function DialogChoiceHeader({
 	children?: ReactNode;
 }) {
 	return (
-		<Stack gap={2} align="center" className="mx-5 mt-6 mb-4 text-center">
+		<Stack
+			gap={2}
+			align="center"
+			className="mx-5 mt-6 mb-4 overflow-y-auto wrap-anywhere text-center"
+		>
 			<DialogTitle className="text-sm">{title}</DialogTitle>
 			<DialogDescription className="text-pretty text-xs leading-normal">
 				{description}
@@ -26,7 +30,7 @@ export function DialogChoiceHeader({
 
 /** Place the choices side by side below the question. */
 export function DialogChoices({ children }: { children: ReactNode }) {
-	return <div className="flex border-border border-t">{children}</div>;
+	return <div className="flex shrink-0 border-border border-t">{children}</div>;
 }
 
 const TONES = {
@@ -37,7 +41,7 @@ const TONES = {
 
 /**
  * Use for a single question with equally sized actions. Prefer DeleteDialog for destructive
- * confirmation and DialogForm for input. In a DialogPanel with radius="3xl", follow
+ * confirmation and DialogForm for input. In a DialogPanel with layout="choices", follow
  * DialogChoiceHeader with DialogChoices. Give Cancel initial focus and name the other
  * action with a verb. Reserve the destructive tone for an action the member can't undo.
  */
@@ -51,7 +55,7 @@ export function DialogChoice({
 			type="button"
 			{...props}
 			className={cn(
-				"flex-1 border-border p-3 text-sm transition-colors not-last:border-r first:rounded-bl-3xl last:rounded-br-3xl hover:bg-secondary focus-visible:outline-hidden focus-visible:inset-ring-3 focus-visible:inset-ring-ring/50 disabled:cursor-default disabled:opacity-50",
+				"min-w-0 flex-1 wrap-anywhere border-border p-3 text-sm transition-colors not-last:border-r first:rounded-bl-3xl last:rounded-br-3xl hover:bg-secondary focus-visible:outline-hidden focus-visible:inset-ring-3 focus-visible:inset-ring-ring/50 disabled:cursor-default disabled:opacity-50",
 				TONES[tone],
 				className,
 			)}

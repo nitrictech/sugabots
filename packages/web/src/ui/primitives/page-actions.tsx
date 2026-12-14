@@ -3,10 +3,9 @@ import { cn } from "cn";
 import { ChevronLeft, Plus } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 
-export interface BackTarget {
-	label: string;
-	render: ReactElement;
-}
+import { Button } from "./button.tsx";
+import { DropdownMenuTrigger } from "./dropdown-menu.tsx";
+import { FLOATING_ON_PHONE } from "./icon-button.tsx";
 
 /**
  * Use a link to return to a parent page, or onClick to go back a step within one page.
@@ -17,17 +16,19 @@ export function PageBackLink({
 	compact,
 	render,
 	onClick,
+	disabled,
 }: { label: string; compact?: boolean } & (
-	| { render: ReactElement; onClick?: never }
-	| { render?: never; onClick: () => void }
+	| { render: ReactElement; onClick?: never; disabled?: never }
+	| { render?: never; onClick: () => void; disabled?: boolean }
 )) {
 	return useRender({
 		render,
 		defaultTagName: "button",
 		props: {
-			...(render ? {} : { type: "button" as const, onClick }),
+			...((!render || render.type === "button") && { type: "button" as const }),
+			...(!render && { onClick, disabled }),
 			className: cn(
-				"focus-ring inline-flex items-center rounded-md font-medium text-sm text-primary",
+				"focus-ring inline-flex items-center rounded-md font-medium text-sm text-primary disabled:text-muted-foreground",
 				compact ? "gap-0.5" : "min-h-8 min-w-0 gap-1",
 				"max-md:glass max-md:size-11 max-md:justify-center max-md:rounded-full max-md:text-foreground max-md:active:bg-foreground/10",
 			),
@@ -79,31 +80,22 @@ export function PageAddButton({
 	children,
 	onClick,
 	disabled,
-	render,
-}: {
-	children: ReactNode;
-	onClick?: () => void;
-	disabled?: boolean;
-	/** For an action that opens a menu, supply its DropdownMenuTrigger. */
-	render?: useRender.RenderProp;
-}) {
-	return useRender({
-		render,
-		defaultTagName: "button",
-		props: {
-			...(!render && { type: "button" as const }),
-			onClick,
-			disabled,
-			className: cn(
-				"focus-ring flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border pr-3 pl-2.5 font-medium text-xs text-foreground transition-colors hover:border-ring hover:bg-accent disabled:cursor-default disabled:opacity-50",
-				"max-md:glass max-md:size-11 max-md:justify-center max-md:rounded-full max-md:border-0 max-md:p-0 max-md:active:bg-foreground/10",
-			),
-			children: (
-				<>
-					<Plus aria-hidden size={14} strokeWidth={2} className="max-md:size-6" />
-					<span className="max-md:sr-only">{children}</span>
-				</>
-			),
-		},
-	});
+	menu,
+}: { children: ReactNode; disabled?: boolean } & (
+	| { menu: true; onClick?: never }
+	| { menu?: false; onClick: () => void }
+)) {
+	const button = (
+		<Button
+			type="button"
+			variant="outline"
+			disabled={disabled}
+			onClick={onClick}
+			className={cn(FLOATING_ON_PHONE, "max-md:border-0 max-md:p-0")}
+		>
+			<Plus aria-hidden />
+			<span className="max-md:sr-only">{children}</span>
+		</Button>
+	);
+	return menu ? <DropdownMenuTrigger disabled={disabled} render={button} /> : button;
 }

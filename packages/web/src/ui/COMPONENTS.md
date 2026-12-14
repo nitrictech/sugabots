@@ -31,7 +31,7 @@ import { Stack } from "@/ui/primitives/layout.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { Heading, Text } from "@/ui/primitives/typography.tsx";
 
-<Surface as="section" aria-labelledby="access" tone="muted" padding={4} radius="xl">
+<Surface as="section" aria-labelledby="access" variant="muted" padding={4} radius="xl">
 	<Stack gap={1}>
 		<Heading id="access" level={2} size="base">Project access</Heading>
 		<Text as="p" size="sm" tone="muted">Only invited members can join this project.</Text>
@@ -41,7 +41,7 @@ import { Heading, Text } from "@/ui/primitives/typography.tsx";
 
 Use `Stack` for a column and [Row](http://localhost:6006/?path=/docs/primitives-row--docs) for items side by side. Set `wrap` on `Row` when items can flow onto another line.
 
-Use `Surface` when a region needs a background, border or rounded corners. Choose `Card` when its header, content and footer fit the task.
+Use `<Surface variant="card">` for a group of rows sharing a border. Use `ListRow` for a clickable row inside it and `Skeleton` for a loading placeholder. Choose `Card` when its header, content and footer fit the task.
 
 Use [Label](http://localhost:6006/?path=/docs/primitives-label-shadcn-examples--docs) or [FieldLabel](http://localhost:6006/?path=/docs/primitives-field-shadcn-examples--docs) to name a control. A styled paragraph doesn't provide that association.
 
@@ -55,7 +55,7 @@ Use [Label](http://localhost:6006/?path=/docs/primitives-label-shadcn-examples--
 
 ## Patterns
 
-Use the same pattern for the same task across the app. Name sections for what they control and put brief help beside what it explains.
+Use the same pattern for the same task across the app. Import its building blocks directly from primitives when composing a different task. Choose an existing control before adding a screen-specific variation. Name sections for what they control and put brief help beside what it explains.
 
 | Task | Composition |
 |---|---|

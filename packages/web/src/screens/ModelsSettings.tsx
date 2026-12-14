@@ -42,12 +42,11 @@ import {
 	SettingsPage,
 	SettingsRow,
 	SettingsRowAlert,
-	SettingsRowButton,
-	SettingsValue,
 } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
-import { RowIcon } from "@/ui/primitives/list-row.tsx";
+import { RowIcon, RowValue } from "@/ui/primitives/list-row.tsx";
 import { StatusBadge } from "@/ui/primitives/status.tsx";
 import { ModelChoiceList } from "./ModelChoiceList.tsx";
 import { API_FORMATS, BackToModels, ProviderTile } from "./ProviderSettings.tsx";
@@ -125,7 +124,9 @@ export function ModelsSettings() {
 							label={builtIn.name}
 							sub="Not connected"
 							trailing={
-								<SettingsRowButton onClick={() => setAdding(builtInId)}>Connect</SettingsRowButton>
+								<Button type="button" variant="outline" onClick={() => setAdding(builtInId)}>
+									Connect
+								</Button>
 							}
 						/>
 					);
@@ -274,7 +275,7 @@ function DefaultRow({
 			}
 			trailing={
 				<span className="max-md:hidden">
-					<SettingsValue>{model}</SettingsValue>
+					<RowValue>{model}</RowValue>
 				</span>
 			}
 			chevron

@@ -52,18 +52,13 @@ import {
 	DialogFormStep,
 } from "@/ui/patterns/dialog-form.tsx";
 import { SearchField } from "@/ui/patterns/search-field.tsx";
-import {
-	SettingsFieldRow,
-	SettingsGroup,
-	SettingsRow,
-	SettingsValue,
-} from "@/ui/patterns/settings-page.tsx";
+import { SettingsFieldRow, SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
 import { Tip } from "@/ui/patterns/tip.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
-import { RowIcon } from "@/ui/primitives/list-row.tsx";
+import { RowIcon, RowValue } from "@/ui/primitives/list-row.tsx";
 import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
@@ -337,7 +332,7 @@ function BotConnectorRow({
 					/>
 				</Tip>
 			) : (
-				<SettingsValue>{connector.on ? "On" : "Off"}</SettingsValue>
+				<RowValue>{connector.on ? "On" : "Off"}</RowValue>
 			)}
 		</div>
 	);

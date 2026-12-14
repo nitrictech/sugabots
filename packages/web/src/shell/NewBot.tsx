@@ -39,13 +39,13 @@ import { BotAvatar } from "@/shell/Bot.tsx";
 import { CloseButton } from "@/ui/patterns/close-button.tsx";
 import { LetterTile } from "@/ui/patterns/letter-tile.tsx";
 import { SearchField } from "@/ui/patterns/search-field.tsx";
-import { SettingsRadioMark } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { BackButton, BackChevron } from "@/ui/primitives/back-button.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/ui/primitives/dialog.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
+import { RadioMark } from "@/ui/primitives/list-row.tsx";
 import { SectionLabel } from "@/ui/primitives/section-label.tsx";
 import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/primitives/tabs.tsx";
@@ -613,7 +613,7 @@ function ModelRow({
 					</span>
 				)}
 			</span>
-			<SettingsRadioMark checked={chosen} />
+			<RadioMark checked={chosen} />
 		</button>
 	);
 }

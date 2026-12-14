@@ -51,7 +51,6 @@ import {
 	SettingsPage,
 	SettingsRow,
 	SettingsRowAlert,
-	SettingsValue,
 } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
@@ -64,6 +63,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/ui/primitives/dropdown-menu.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
+import { RowValue } from "@/ui/primitives/list-row.tsx";
 import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
 import { Textarea } from "@/ui/primitives/textarea.tsx";
@@ -401,7 +401,7 @@ function AddedByRow({ bot }: { bot: Bot }) {
 			trailing={
 				<span className="flex min-w-0 items-center gap-2">
 					{adder && <MemberAvatar member={adder} size={20} />}
-					<SettingsValue>{adder?.name ?? "With the workspace"}</SettingsValue>
+					<RowValue>{adder?.name ?? "With the workspace"}</RowValue>
 				</span>
 			}
 		/>
@@ -733,7 +733,7 @@ function ToolRow({
 						onCheckedChange={onChange}
 					/>
 				) : (
-					<SettingsValue>{on ? "On" : "Off"}</SettingsValue>
+					<RowValue>{on ? "On" : "Off"}</RowValue>
 				)
 			}
 		/>
@@ -783,7 +783,7 @@ function VisibilityRow({ bot }: { bot: Bot }) {
 						? "Only you can see it and talk to it, and it works with your permissions"
 						: "Only the member who made it can see it and talk to it"
 				}
-				trailing={<SettingsValue>Personal</SettingsValue>}
+				trailing={<RowValue>Personal</RowValue>}
 			/>
 		);
 	}
@@ -810,7 +810,7 @@ function VisibilityRow({ bot }: { bot: Bot }) {
 							]}
 						/>
 					) : (
-						<SettingsValue>{current === "public" ? "Public" : "Private"}</SettingsValue>
+						<RowValue>{current === "public" ? "Public" : "Private"}</RowValue>
 					)
 				}
 			/>

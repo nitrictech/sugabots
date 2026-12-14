@@ -15,8 +15,8 @@ const leave = fn();
 /** One question, with Cancel, as the dialog's own close, beside the action that can't be undone. */
 export const LeaveProject = meta.story({
 	render: () => (
-		<Dialog open>
-			<DialogPanel radius="3xl" className="sm:max-w-96">
+		<Dialog defaultOpen>
+			<DialogPanel layout="choices">
 				<DialogChoiceHeader
 					title="Leave Support?"
 					description="You'll stop seeing its chats and files until someone adds you again."

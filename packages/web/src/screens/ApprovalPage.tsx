@@ -8,7 +8,6 @@ import { Link } from "@tanstack/react-router";
 import { Check, X } from "lucide-react";
 import { useApprovalToolSource, useAskedIn } from "@/lib/approval-tool-source.ts";
 import { closedApprovalMessage } from "@/lib/approvals.ts";
-import { usePhoneBack } from "@/lib/back-navigation.ts";
 import { useReviewToolCall } from "@/lib/chat-query.ts";
 import { useWorkspaceApprovals } from "@/lib/chats.ts";
 import { formatListTime } from "@/lib/list-time.ts";
@@ -17,7 +16,8 @@ import { toolTitle } from "@/lib/tool-names.ts";
 import { ConnectorMark } from "@/screens/connector-mark.tsx";
 import { ChatLink } from "@/shell/ChatLink.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
-import { PageBackLink } from "@/ui/patterns/settings-page.tsx";
+import { PageBack } from "./page-back.tsx";
+
 import { Answer, ApprovalDestination, ExactRequest } from "./ToolApprovalCard.tsx";
 import { awaitsApproval } from "./tool-activity.ts";
 
@@ -65,13 +65,13 @@ function ApprovalDetail({ found }: { found: ListedRequest }) {
 	const review = useReviewToolCall(request.chatId, call.approval?.id);
 	const answer = found.kind === "answered" ? found.request.answer : undefined;
 	const { project, askedIn } = useAskedIn(request);
-	const back = usePhoneBack(
+	const back = (
 		<Link
 			from="/$workspace"
 			to="./approvals"
 			aria-label="Back to Approvals"
 			className="self-start"
-		/>,
+		/>
 	);
 
 	return (
@@ -80,7 +80,7 @@ function ApprovalDetail({ found }: { found: ListedRequest }) {
 				aria-label={`Approval request: ${toolTitle(call.tool)}`}
 				className="mx-auto flex w-full max-w-4xl flex-col gap-4 px-8 pt-8 pb-8 max-md:gap-5 max-md:px-4 max-md:pt-safe-or-3"
 			>
-				<PageBackLink label="Approvals" render={back} />
+				<PageBack label="Approvals" render={back} />
 				<header className="flex flex-col gap-3">
 					<div className="flex items-center gap-3">
 						<span aria-hidden className="flex shrink-0">

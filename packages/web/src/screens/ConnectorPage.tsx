@@ -33,18 +33,17 @@ import { MemberAvatar } from "@/screens/member-avatar.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
 import { SearchField } from "@/ui/patterns/search-field.tsx";
 import {
-	PageBackLink,
 	SettingsDanger,
 	SettingsGroup,
 	SettingsPage,
 	SettingsRow,
-	SettingsRowButton,
 	SettingsTestOutcome,
-	SettingsValue,
 } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
+import { RowValue } from "@/ui/primitives/list-row.tsx";
+import { PageBackLink } from "@/ui/primitives/page-actions.tsx";
 import { Skeleton } from "@/ui/primitives/skeleton.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
@@ -197,26 +196,46 @@ function ConnectorCard({
 									{canManage &&
 										(isServer ? (
 											connector.auth === "oauth" && (
-												<SettingsRowButton disabled={actions.signIn.isPending} onClick={signIn}>
+												<Button
+													type="button"
+													variant="outline"
+													disabled={actions.signIn.isPending}
+													onClick={signIn}
+												>
 													Reconnect
-												</SettingsRowButton>
+												</Button>
 											)
 										) : (
-											<SettingsRowButton disabled={installApp.isPending} onClick={install}>
+											<Button
+												type="button"
+												variant="outline"
+												disabled={installApp.isPending}
+												onClick={install}
+											>
 												Manage access
-											</SettingsRowButton>
+											</Button>
 										))}
 								</span>
 							) : (
 								canManage &&
 								(isServer ? (
-									<SettingsRowButton disabled={actions.signIn.isPending} onClick={signIn}>
+									<Button
+										type="button"
+										variant="outline"
+										disabled={actions.signIn.isPending}
+										onClick={signIn}
+									>
 										{connector.signInExpired ? "Sign in again" : "Sign in"}
-									</SettingsRowButton>
+									</Button>
 								) : (
-									<SettingsRowButton disabled={installApp.isPending} onClick={install}>
+									<Button
+										type="button"
+										variant="outline"
+										disabled={installApp.isPending}
+										onClick={install}
+									>
 										Install on GitHub
-									</SettingsRowButton>
+									</Button>
 								))
 							)
 						}
@@ -243,9 +262,9 @@ function ConnectorCard({
 						}
 						trailing={
 							canManage && (
-								<SettingsRowButton onClick={() => setReplacingSecret(true)}>
+								<Button type="button" variant="outline" onClick={() => setReplacingSecret(true)}>
 									{secretActionLabel(connector)}
-								</SettingsRowButton>
+								</Button>
 							)
 						}
 					/>
@@ -366,11 +385,11 @@ function TestConnector({ connector, projectId }: { connector: Connector; project
 
 /** Whoever signed the connector in, with their face. */
 function ConnectedBy({ member }: { member: NamedMember | null }) {
-	if (member === null) return <SettingsValue>Someone no longer here</SettingsValue>;
+	if (member === null) return <RowValue>Someone no longer here</RowValue>;
 	return (
 		<span className="flex min-w-0 items-center gap-2">
 			<MemberAvatar member={member} size={20} />
-			<SettingsValue>{member.name}</SettingsValue>
+			<RowValue>{member.name}</RowValue>
 		</span>
 	);
 }
@@ -523,8 +542,8 @@ function ToolSettings({
 	if (tools.isPending) {
 		return (
 			<div role="status" aria-label="Loading tools" className="flex flex-col gap-3">
-				<Surface render={<Skeleton />} tone="card" radius="xl" border className="h-24" />
-				<Surface render={<Skeleton />} tone="card" radius="xl" border className="h-24" />
+				<Skeleton aria-hidden className="h-24" />
+				<Skeleton aria-hidden className="h-24" />
 			</div>
 		);
 	}
@@ -584,7 +603,7 @@ function ToolSettings({
 							? "Set one tool differently from its group"
 							: "Tools set apart from their group"
 					}
-					trailing={apart > 0 && <SettingsValue>{apart} changed</SettingsValue>}
+					trailing={apart > 0 && <RowValue>{apart} changed</RowValue>}
 					chevron
 					onClick={onOpenTools}
 				/>
@@ -696,14 +715,7 @@ function IndividualTools({
 		>
 			{Boolean(error) && <Alert variant="destructive">{failureMessage(error)}</Alert>}
 			{/* One card, searched from its top and read down: a long list scrolls inside it rather than lengthening the page. */}
-			<Surface
-				as="section"
-				aria-label="Tools"
-				tone="card"
-				radius="xl"
-				border
-				className="overflow-hidden"
-			>
+			<Surface as="section" aria-label="Tools" variant="card">
 				{/* Above the list and as solid as the card, so no row shows past the list's top as it scrolls. */}
 				<div className="relative z-1 border-border border-b bg-card p-2.5">
 					<SearchField
@@ -731,7 +743,9 @@ function IndividualTools({
 							description="Set apart from their group."
 							action={
 								canManage && (
-									<SettingsRowButton
+									<Button
+										type="button"
+										variant="outline"
 										onClick={() =>
 											setToolAccess(
 												Object.fromEntries(apart.map(({ tool, setting }) => [tool.name, setting])),
@@ -739,7 +753,7 @@ function IndividualTools({
 										}
 									>
 										Reset all
-									</SettingsRowButton>
+									</Button>
 								)
 							}
 						>

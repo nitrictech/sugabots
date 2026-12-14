@@ -9,7 +9,7 @@ const STRUCTURAL = new Set(
 	),
 );
 const SIZED = new Set(
-	"Button IconButton Input InputGroup InputGroupInput InputGroupTextarea SelectTrigger Toggle Badge Avatar Textarea Switch Checkbox NativeSelect InputGroupButton ToggleGroupItem SidebarMenuButton SearchField MemberAvatar".split(
+	"Button IconButton Input InputGroup InputGroupInput InputGroupTextarea SelectTrigger Toggle Badge Avatar Textarea Switch Checkbox NativeSelect InputGroupButton ToggleGroupItem SidebarMenuButton SearchField MemberAvatar DialogChoice RowIcon ListRow SettingsRow PageBackLink PageAddButton RowMenuTrigger RadioRow".split(
 		" ",
 	),
 );
@@ -38,8 +38,10 @@ function layoutOnly(token: string, component: string) {
 function responsiveUtility(token: string) {
 	const parts = token.split(":");
 	const utility = parts.pop();
-	return parts.every((part) =>
-		/^@?(?:min-|max-)?(?:[23]?xs|sm|md|lg|[2-7]?xl)(?:\/[\w-]+)?$/.test(part),
+	return parts.every(
+		(part) =>
+			/^(?:max-)?(?:sm|md|lg|xl|2xl)$/.test(part) ||
+			/^@(?:min-|max-)?(?:[23]?xs|sm|md|lg|[2-7]?xl)(?:\/[\w-]+)?$/.test(part),
 	)
 		? utility
 		: undefined;
@@ -51,7 +53,7 @@ function structuralPadding(token: string) {
 }
 
 function passiveElement(attrs: Map<string, Node | undefined>) {
-	if (attrs.has("contentEditable")) return false;
+	if (attrs.has("contentEditable") || attrs.has("...")) return false;
 	const role = attrs.get("role");
 	if (
 		attrs.has("role") &&
@@ -59,27 +61,63 @@ function passiveElement(attrs: Map<string, Node | undefined>) {
 	)
 		return false;
 	const action =
-		/^on(?:Click|DoubleClick|AuxClick|Key|(?:Pointer|Mouse)(?:Up|Down)|Touch(?:Start|End))/;
+		/^on(?:Click|DoubleClick|AuxClick|ContextMenu|Key|(?:Pointer|Mouse)(?:Up|Down)|Touch(?:Start|End))/;
 	for (const prop of attrs.keys()) if (action.test(prop)) return false;
 	return true;
 }
 
-function scrolls({ token, direct }: ClassToken) {
-	return (
-		direct && token && /^overflow(?:-[xy])?-(?:auto|scroll)$/.test(responsiveUtility(token) ?? "")
-	);
+const CLASS_HELPER = /^(?:cn|clsx|cx|twMerge|twJoin|classNames)$/;
+
+// A conditional scroll class must be present on the same branch as tabIndex={0}.
+// Only accept conditions we can prove from the two attributes.
+function scrolls(value: Node | undefined, when?: string): boolean {
+	if (value?.type === "Literal" && typeof value.value === "string")
+		return value.value
+			.split(/\s+/)
+			.some((token) => /^overflow(?:-[xy])?-(?:auto|scroll)$/.test(responsiveUtility(token) ?? ""));
+	if (
+		value?.type === "CallExpression" &&
+		value.callee.type === "Identifier" &&
+		CLASS_HELPER.test(value.callee.name)
+	)
+		return value.arguments.some((arg) => scrolls(arg, when));
+	if (
+		value?.type === "LogicalExpression" &&
+		value.operator === "&&" &&
+		value.left.type === "Identifier" &&
+		value.left.name === when
+	)
+		return scrolls(value.right);
+	if (
+		value?.type === "ConditionalExpression" &&
+		value.test.type === "Identifier" &&
+		value.test.name === when
+	)
+		return scrolls(value.consequent);
+	return false;
 }
 
-function focusOnly(index: Node | undefined, scrolls: boolean): boolean {
-	if (index?.type === "ConditionalExpression")
-		return focusOnly(index.consequent, scrolls) && focusOnly(index.alternate, scrolls);
-	if (index?.type === "Identifier") return index.name === "undefined";
-	if (index?.type === "Literal") return scrolls && index.value === 0;
-	return (
+function focusOnly(attrs: Map<string, Node | undefined>) {
+	const index = attrs.get("tabIndex");
+	if (
 		index?.type === "UnaryExpression" &&
 		index.operator === "-" &&
 		index.argument.type === "Literal" &&
 		index.argument.value === 1
+	)
+		return true;
+	const name = attrs.get("aria-label") ?? attrs.get("aria-labelledby");
+	if (!name || (name.type === "Literal" && !String(name.value ?? "").trim())) return false;
+	const classes = attrs.get("className") ?? attrs.get("class");
+	if (index?.type === "Literal") return index.value === 0 && scrolls(classes);
+	return (
+		index?.type === "ConditionalExpression" &&
+		index.test.type === "Identifier" &&
+		index.consequent.type === "Literal" &&
+		index.consequent.value === 0 &&
+		index.alternate.type === "Identifier" &&
+		index.alternate.name === "undefined" &&
+		scrolls(classes, index.test.name)
 	);
 }
 
@@ -172,7 +210,7 @@ export function uiViolations(
 
 	const constants = new Map<string, Node | null>();
 	const functions: string[] = [];
-	const elements: { element: JSXOpeningElement; owner?: string }[] = [];
+	const elements: { element: JSXOpeningElement; end: number; owner?: string }[] = [];
 	new Visitor({
 		VariableDeclaration(node) {
 			for (const declaration of node.declarations) {
@@ -190,8 +228,8 @@ export function uiViolations(
 		"FunctionDeclaration:exit"() {
 			functions.pop();
 		},
-		JSXOpeningElement(element) {
-			elements.push({ element, owner: functions.at(-1) });
+		JSXElement({ openingElement, end }) {
+			elements.push({ element: openingElement, end, owner: functions.at(-1) });
 		},
 	}).visit(program);
 
@@ -236,26 +274,37 @@ export function uiViolations(
 
 	function attributesOf(element: JSXOpeningElement) {
 		const attrs = new Map<string, Node | undefined>();
-		for (const attr of element.attributes) {
-			if (attr.type === "JSXAttribute") {
-				if (attr.name.type === "JSXIdentifier") attrs.set(attr.name.name, resolve(attr.value));
-				continue;
+		function set(name: string, value: Node | null) {
+			// A parameter can shadow a file-level constant. Only trust an explicit tab index.
+			const expression = value?.type === "JSXExpressionContainer" ? value.expression : value;
+			attrs.set(name, name === "tabIndex" ? (expression ?? undefined) : resolve(value));
+		}
+		const seen = new Set<Node>();
+		function spread(argument: Node) {
+			const props = resolve(argument);
+			if (props?.type !== "ObjectExpression" || seen.has(props)) {
+				attrs.set("...", undefined);
+				return;
 			}
-			const props = resolve(attr.argument);
-			if (props?.type !== "ObjectExpression") continue;
+			seen.add(props);
 			for (const prop of props.properties) {
-				if (prop.type === "SpreadElement") continue;
-				const name = propertyName(prop.key);
-				if (name) attrs.set(name, resolve(prop.value));
+				if (prop.type === "SpreadElement") spread(prop.argument);
+				else set(prop.computed ? "..." : (propertyName(prop.key) ?? "..."), prop.value);
 			}
+			seen.delete(props);
+		}
+		for (const attr of element.attributes) {
+			if (attr.type === "JSXSpreadAttribute") spread(attr.argument);
+			else if (attr.name.type === "JSXIdentifier") set(attr.name.name, attr.value);
 		}
 		return attrs;
 	}
 
 	// A file-local wrapper passing className straight through takes the same layout classes.
-	const uses = elements.map(({ element, owner }) => ({
+	const uses = elements.map(({ element, owner, end }) => ({
 		element,
 		owner,
+		end,
 		attrs: attributesOf(element),
 	}));
 	for (const { element, owner, attrs } of uses) {
@@ -313,10 +362,7 @@ export function uiViolations(
 				} else unresolved();
 				break;
 			case "CallExpression":
-				if (
-					node.callee.type === "Identifier" &&
-					/^(?:cn|clsx|cx|twMerge|twJoin|classNames)$/.test(node.callee.name)
-				)
+				if (node.callee.type === "Identifier" && CLASS_HELPER.test(node.callee.name))
 					node.arguments.forEach(check);
 				else unresolved();
 				break;
@@ -356,13 +402,57 @@ export function uiViolations(
 	const renderTargets = new Set<JSXOpeningElement>();
 	for (const { element, attrs } of uses) {
 		const component = componentOf(element);
-		if (component?.primitive) {
-			const render = attrs.get("render");
-			const target = render?.type === "ArrowFunctionExpression" ? render.body : render;
-			if (target?.type === "JSXElement") renderTargets.add(target.openingElement);
+		const render = attrs.get("render");
+		const target = render?.type === "ArrowFunctionExpression" ? render.body : render;
+		if (target?.type !== "JSXElement") continue;
+		if (component?.primitive) renderTargets.add(target.openingElement);
+		if (
+			component &&
+			["PageBackLink", "ListRow", "SettingsRow"].includes(component.name) &&
+			(target.children.length || attributesOf(target.openingElement).has("children"))
+		) {
+			report(
+				component.name,
+				target,
+				"Supply an empty render target. The row or link owns its content.",
+			);
 		}
+	}
+
+	// JSX elements are visited in source order, including controls passed as props.
+	let activeRow: { name: string; end: number; target?: JSXOpeningElement } | undefined;
+	for (const { element, attrs, end } of uses) {
+		const component = componentOf(element);
 		const tag = element.name.type === "JSXIdentifier" ? element.name.name : "";
 		const native = /^[a-z]/.test(tag);
+		if (activeRow && element.start >= activeRow.end) activeRow = undefined;
+		if (
+			activeRow &&
+			element !== activeRow.target &&
+			(RAW.has(tag) ||
+				attrs.has("onClick") ||
+				/^(?:Button|IconButton|Switch|Checkbox|Input|SelectTrigger|DropdownMenuTrigger)$/.test(
+					component?.name ?? "",
+				))
+		) {
+			report(
+				activeRow.name,
+				element,
+				"Keep the row passive when it contains an independent control.",
+			);
+		}
+		if (
+			component &&
+			(component.name === "ListRow" || component.name === "SettingsRow") &&
+			(attrs.has("onClick") || attrs.has("render") || attrs.has("aria-pressed"))
+		) {
+			const render = attrs.get("render");
+			activeRow = {
+				name: component.name,
+				end,
+				target: render?.type === "JSXElement" ? render.openingElement : undefined,
+			};
+		}
 		if (!component && !pattern && !native) continue;
 		const classes: ClassToken[] = [];
 		for (const [prop, value] of attrs) {
@@ -380,18 +470,18 @@ export function uiViolations(
 			attrs.has("tabIndex") &&
 			passive &&
 			(structural || /^(?:pre|h[1-6])$/.test(tag)) &&
-			focusOnly(attrs.get("tabIndex"), classes.some(scrolls));
+			focusOnly(attrs);
 		const interactive =
 			RAW.has(tag) ||
 			attrs.has("onClick") ||
 			(attrs.has("tabIndex") && !focusTarget) ||
 			(role?.type === "Literal" && role.value === "button");
 		const styled = attrs.has("className") || attrs.has("class") || attrs.has("style");
-		if (native && interactive && (!renderTargets.has(element) || styled)) {
+		if (native && interactive && (tag !== "a" || !renderTargets.has(element) || styled)) {
 			report(
 				`<${tag}>`,
 				element,
-				`Raw <${tag}> outside primitives. Use a primitive or its unstyled render target.`,
+				`Raw <${tag}> outside primitives. Use a primitive for controls or an unstyled anchor as its render target.`,
 			);
 		}
 		if (!component && !pattern && !(product && native)) continue;

@@ -123,10 +123,80 @@ it("allows programmatic focus and keyboard scrolling without exempting visual cl
 			<h2 tabIndex={-1}>Details</h2>
 			<div tabIndex={-1} />
 			<section role="region" aria-label="Models" tabIndex={0} className="overflow-y-auto" />
-			<pre tabIndex={open ? 0 : undefined} className={cn("min-w-0", open && "md:overflow-x-scroll")} />
-			<div role="group" tabIndex={0} className="overflow-auto bg-card" />
+			<pre aria-label="Request" tabIndex={open ? 0 : undefined} className={cn("min-w-0", open && "md:overflow-x-scroll")} />
+			<div role="group" aria-labelledby="name" tabIndex={0} className="overflow-auto bg-card" />
 		</>`),
 	).toEqual(["<div> classes"]);
+});
+
+it("requires a named scroll region that scrolls when it joins the tab order", () => {
+	const source = `
+		const index = -1;
+		function Pane({ index }) {
+			return <>
+				<div role="region" tabIndex={0} className="overflow-auto" />
+				<div aria-label="Logs" tabIndex={open ? 0 : undefined} className={open ? "overflow-hidden" : "overflow-auto"} />
+				<div aria-label="Logs" tabIndex={0} className={cn({"overflow-auto": false})} />
+				<div aria-label="Logs" tabIndex={0} className="overflow-auto" onContextMenu={openMenu} />
+				<div tabIndex={index} />
+			</>
+		}`;
+	expect(keys(source)).toEqual(Array(5).fill("<div>"));
+});
+
+it("distinguishes viewport breakpoints from named container queries", () => {
+	for (const prefix of ["3xs", "5xl", "sm/menu"]) {
+		const region = (query: string) =>
+			`const view = <section aria-label="Log" tabIndex={0} className="${query}:overflow-auto"/>`;
+		expect(keys(region(prefix))).toEqual(["<section>"]);
+		expect(keys(region(`@${prefix}`))).toEqual([]);
+	}
+});
+
+it("checks render targets regardless of source order and permits only unstyled native links", () => {
+	expect(
+		keys(`${button}
+		const target = <div className="p-4"/>;
+		const view = <>
+			<Button render={target} />
+			<Button render={<div className="p-4" />} />
+			<Button render={<button />} />
+			<Button render={<div onClick={activate} />} />
+			<Button render={<a href="/" />} />
+		</>`),
+	).toEqual(["<div> classes", "<div> classes", "<button>", "<div>"]);
+});
+
+it("checks nested spreads and withholds structural exceptions for unknown props", () => {
+	expect(
+		keys(`
+		const click = {onClick: activate};
+		const assembled = {...click};
+		const view = <>
+			<div tabIndex={-1} {...assembled} className="p-4" />
+			<div {...props} className="p-4" />
+			<div {...{...{title: "Tools"}}} className="p-4" />
+		</>`),
+	).toEqual(["<div>", "<div> classes", "<div> classes"]);
+});
+
+it("reserves row controls for passive rows and keeps their sizes in the primitive", () => {
+	expect(
+		keys(`${button}
+		import { SettingsRow } from "@/ui/patterns/settings-page";
+		import { ListRow, RowIcon as Icon } from "@/ui/primitives/list-row";
+		import { DialogChoice as Choice } from "@/ui/primitives/dialog-choices";
+		import { Switch } from "@/ui/primitives/switch";
+		const view = <>
+			<SettingsRow onClick={open} trailing={<Button>Share</Button>} />
+			<ListRow render={<a href="/" />}><span><Switch /></span></ListRow>
+			<SettingsRow trailing={<Button>Share</Button>} />
+			<ListRow><Switch /></ListRow>
+			<Icon className="size-12" />
+			<ListRow onClick={open} className="h-4">Open</ListRow>
+			<Choice className="h-4">Cancel</Choice>
+		</>`),
+	).toEqual(["SettingsRow", "ListRow", "RowIcon", "ListRow", "DialogChoice"]);
 });
 
 it("keeps fake controls and extra tab stops out of scrolling regions", () => {

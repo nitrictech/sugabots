@@ -1,6 +1,7 @@
 import { cn } from "cn";
 import { X } from "lucide-react";
 import {
+	type ComponentProps,
 	createContext,
 	type FormEvent,
 	type ReactNode,
@@ -13,22 +14,14 @@ import { Button } from "@/ui/primitives/button.tsx";
 import { DialogClose } from "@/ui/primitives/dialog.tsx";
 import {
 	DialogActions,
-	DialogBack,
 	DialogBody,
 	DialogPanel,
-	DialogPhoneClose,
 	DialogTitleBar,
 } from "@/ui/primitives/dialog-panel.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Stack } from "@/ui/primitives/layout.tsx";
 import { matchesMedia, SIDE_BY_SIDE } from "@/ui/primitives/media.ts";
-
-const widths = {
-	compact: "max-w-sm sm:max-w-sm",
-	default: "max-w-md sm:max-w-md",
-	/** For writing at length, such as an automation's instructions. */
-	wide: "max-w-2xl sm:max-w-2xl",
-} as const;
+import { PageBackLink } from "@/ui/primitives/page-actions.tsx";
 
 /**
  * Use inside Dialog for a short task with one submit action. Use DeleteDialog to confirm
@@ -44,7 +37,7 @@ export function DialogForm({
 	children,
 }: {
 	/** Use compact for short fields and wide for long-form writing. */
-	width?: keyof typeof widths;
+	width?: ComponentProps<typeof DialogPanel>["width"];
 	/** Prevent default form submission and handle saving in the screen. */
 	onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 	children: ReactNode;
@@ -70,20 +63,19 @@ export function DialogFormFrame({
 	width = "default",
 	children,
 }: {
-	width?: keyof typeof widths;
+	width?: ComponentProps<typeof DialogPanel>["width"];
 	children: ReactNode;
 }) {
 	const frame = useRef<HTMLDivElement>(null);
 	return (
 		<DialogPanel
 			ref={frame}
-			fillsPhone
+			width={width}
 			// On a phone, opened other than from the keyboard, as by a tap, the dialog itself takes focus rather
 			// than its first control, a phone's Close at the top left, which would be ringed as if chosen.
 			initialFocus={(openType) =>
 				openType === "keyboard" || matchesMedia(SIDE_BY_SIDE) ? true : frame.current
 			}
-			className={cn("flex max-h-dialog flex-col", widths[width])}
 		>
 			{children}
 		</DialogPanel>
@@ -156,7 +148,13 @@ export function DialogFormHeader({
 	return (
 		<DialogTitleBar
 			title={title}
-			start={onBack ? <DialogBack disabled={backDisabled} onClick={onBack} /> : <PhoneClose />}
+			start={
+				onBack ? (
+					<PageBackLink label="Back" disabled={backDisabled} onClick={onBack} />
+				) : (
+					<PhoneClose />
+				)
+			}
 			end={
 				onClose && (
 					// A phone's Close is at the top left, from `PhoneClose`.
@@ -178,12 +176,18 @@ function PhoneClose() {
 	const step = use(StepCancelContext);
 	const cancel = step?.cancel;
 	if (cancel && !cancel.shown) return null;
-	if (cancel?.ownAction) {
-		return (
-			<DialogPhoneClose disabled={cancel.disabled} onClick={() => step?.onCancel.current?.()} />
-		);
-	}
-	return <DialogClose disabled={cancel?.disabled} render={<DialogPhoneClose />} />;
+	return (
+		<IconButton
+			label="Close"
+			floatsOnPhone
+			className="md:hidden"
+			disabled={cancel?.disabled}
+			render={cancel?.ownAction ? undefined : <DialogClose />}
+			onClick={cancel?.ownAction ? () => step?.onCancel.current?.() : undefined}
+		>
+			<X aria-hidden />
+		</IconButton>
+	);
 }
 
 /**
@@ -266,12 +270,7 @@ export function DialogFormBody({
 	gap?: "compact" | "default";
 	children: ReactNode;
 }) {
-	return (
-		// On a phone, it fills the screen between the header and footer.
-		<DialogBody className={cn("max-md:flex-1", gap === "compact" ? "gap-3" : "gap-3.5")}>
-			{children}
-		</DialogBody>
-	);
+	return <DialogBody className={gap === "compact" ? "gap-3" : "gap-3.5"}>{children}</DialogBody>;
 }
 
 /** How tall a `DialogFormScroll` may grow before it scrolls. */

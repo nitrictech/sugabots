@@ -40,7 +40,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { useBackToLinkedPage, useLeave, usePhoneBack } from "@/lib/back-navigation.ts";
+import { useBackToLinkedPage, useLeave } from "@/lib/back-navigation.ts";
 import { useBots, useModels } from "@/lib/bots.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { settingsSectionLink } from "@/lib/links.ts";
@@ -65,7 +65,6 @@ import {
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { SearchField } from "@/ui/patterns/search-field.tsx";
 import {
-	PageBackLink,
 	SettingsAddRow,
 	SettingsDanger,
 	SettingsGroup,
@@ -95,6 +94,7 @@ import { Switch } from "@/ui/primitives/switch.tsx";
 import { TitleTag } from "@/ui/primitives/title-tag.tsx";
 import { ModelChoiceList } from "./ModelChoiceList.tsx";
 import { ProviderSignInRow } from "./ProviderSignIn.tsx";
+import { PageBack } from "./page-back.tsx";
 import { ProviderFieldRow, savedKeyMask, valueText } from "./provider-field-row.tsx";
 
 /*
@@ -523,14 +523,14 @@ function ProviderPage({ provider }: { provider: ModelProvider }) {
 
 export function BackToModels() {
 	const backToModels = useBackToLinkedPage();
-	const back = usePhoneBack(
+	const back = (
 		<Link
 			{...settingsSectionLink("providers")}
 			aria-label="Back to Models"
 			onClick={backToModels}
-		/>,
+		/>
 	);
-	return <PageBackLink label="Models" render={back} />;
+	return <PageBack label="Models" render={back} />;
 }
 
 /**

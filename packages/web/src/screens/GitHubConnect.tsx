@@ -23,12 +23,12 @@ import {
 	SettingsControlRow,
 	SettingsGroup,
 	SettingsRow,
-	SettingsValue,
 } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
+import { RowValue } from "@/ui/primitives/list-row.tsx";
 
 /**
  * Connecting a project to GitHub: the project gets a private GitHub App of its
@@ -244,9 +244,7 @@ function AddRepositoryDialog({
 										label={<span className="font-mono text-xs">{choice.repository}</span>}
 										sub={choice.private ? "Private" : "Public"}
 										trailing={
-											adding === choice.repository ? (
-												<SettingsValue>Adding…</SettingsValue>
-											) : undefined
+											adding === choice.repository ? <RowValue>Adding…</RowValue> : undefined
 										}
 										onClick={
 											adding === undefined ? () => void addOne(choice.repository) : undefined

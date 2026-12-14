@@ -3,6 +3,7 @@ import { expect, fn, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { Button } from "@/ui/primitives/button.tsx";
 import { Dialog, DialogDescription, DialogTrigger } from "@/ui/primitives/dialog.tsx";
+import { Input } from "@/ui/primitives/input.tsx";
 import {
 	DialogForm,
 	DialogFormBody,
@@ -64,15 +65,30 @@ export const CreateWhenValid = meta.story({
 	},
 });
 
-/** Dismiss with the footer's Cancel or the header's Close on a phone. */
+/** Cancel returns focus to the control that opened the dialog. */
 export const CancelCloses = meta.story({
+	globals: { viewport: { value: "desktop", isRotated: false } },
 	play: async ({ canvas, canvasElement, userEvent }) => {
 		const trigger = canvas.getByRole("button", { name: "New project" });
 		await userEvent.click(trigger);
 		const body = within(canvasElement.ownerDocument.body);
 		const dialog = await body.findByRole("dialog");
-		await userEvent.click(within(dialog).getByRole("button", { name: /^(Cancel|Close)$/ }));
+		await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
 		await waitFor(() => expect(body.queryByRole("dialog")).not.toBeInTheDocument());
+		await waitFor(() => expect(trigger).toHaveFocus());
+	},
+});
+
+/** On phones, Close in the title bar replaces the footer action. */
+export const CloseOnPhone = meta.story({
+	globals: { viewport: { value: "iphone12", isRotated: false } },
+	play: async ({ canvas, canvasElement, userEvent }) => {
+		const trigger = canvas.getByRole("button", { name: "New project" });
+		await userEvent.click(trigger);
+		const dialog = await within(canvasElement.ownerDocument.body).findByRole("dialog");
+		const close = await within(dialog).findByRole("button", { name: "Close" });
+		await expect(within(dialog).queryByRole("button", { name: "Cancel" })).toBeNull();
+		await userEvent.click(close);
 		await waitFor(() => expect(trigger).toHaveFocus());
 	},
 });
@@ -94,34 +110,47 @@ const apps = Array.from({ length: 30 }, (_, index) => `App ${index + 1}`);
 
 /** A long list scrolls inside the dialog, under the header that stays put. */
 export const LongList = meta.story({
-	render: () => (
-		<Dialog open>
-			<DialogForm width="compact" onSubmit={(event) => event.preventDefault()}>
-				<DialogFormHeader title="Add an app" />
-				<DialogFormBody>
-					<DialogFormScroll height="picker">
-						<SettingsGroup label="Apps">
-							{apps.map((app) => (
-								<SettingsRow key={app} label={app} onClick={fn()} />
-							))}
-						</SettingsGroup>
-					</DialogFormScroll>
-				</DialogFormBody>
-			</DialogForm>
-		</Dialog>
-	),
+	globals: { viewport: { value: "desktop", isRotated: false } },
+	render: function AppPicker() {
+		const [query, setQuery] = useState("");
+		return (
+			<Dialog defaultOpen>
+				<DialogForm width="compact" onSubmit={(event) => event.preventDefault()}>
+					<DialogFormHeader title="Add an app" />
+					<DialogFormBody>
+						<Input
+							type="search"
+							aria-label="Search apps"
+							placeholder="Search apps"
+							value={query}
+							onChange={(event) => setQuery(event.target.value)}
+						/>
+						<DialogFormScroll height="picker">
+							<SettingsGroup label="Apps">
+								{apps
+									.filter((app) => app.toLowerCase().includes(query.toLowerCase()))
+									.map((app) => (
+										<SettingsRow key={app} label={app} onClick={fn()} />
+									))}
+							</SettingsGroup>
+						</DialogFormScroll>
+					</DialogFormBody>
+				</DialogForm>
+			</Dialog>
+		);
+	},
 	play: async ({ canvasElement }) => {
 		const dialog = await within(canvasElement.ownerDocument.body).findByRole("dialog");
 		const title = within(dialog).getByRole("heading", { name: "Add an app" });
 		const last = within(dialog).getByRole("button", { name: "App 30" });
-		// On a phone the body scrolls in place of the list. The title stays fixed in both layouts.
-		const scroller = Array.from(dialog.querySelectorAll("*")).find(
-			(element) =>
-				element.contains(last) &&
-				getComputedStyle(element).overflowY === "auto" &&
-				element.scrollHeight > element.clientHeight,
+		const search = within(dialog).getByRole("searchbox", { name: "Search apps" });
+		const top = search.getBoundingClientRect().top;
+		last.scrollIntoView({ block: "end" });
+		await expect(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight);
+		await expect(last.getBoundingClientRect().top).toBeGreaterThan(
+			search.getBoundingClientRect().bottom,
 		);
-		await expect(scroller).toBeDefined();
-		await expect(scroller?.contains(title)).toBe(false);
+		await expect(search.getBoundingClientRect().top).toBe(top);
+		await expect(title.getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
 	},
 });

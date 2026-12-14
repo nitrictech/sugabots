@@ -2,27 +2,26 @@ import { Repeat } from "lucide-react";
 import { useState } from "react";
 import { expect, fn } from "storybook/test";
 import preview from "#storybook/preview";
-import { RowIcon } from "@/ui/primitives/list-row.tsx";
-import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
+import { RowIcon, RowValue } from "@/ui/primitives/list-row.tsx";
+import { PageBackLink } from "@/ui/primitives/page-actions.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
 import {
-	PageBackLink,
+	SettingsChoiceRow,
 	SettingsDanger,
 	SettingsGroup,
 	SettingsPage,
 	SettingsRadioList,
 	SettingsRow,
 	SettingsRowAlert,
-	SettingsValue,
 } from "./settings-page.tsx";
 
 function Theme() {
 	const [theme, setTheme] = useState<"dark" | "light" | "system">("dark");
 	return (
-		<SegmentedControl
-			aria-label="Theme"
+		<SettingsChoiceRow
+			label="Theme"
 			value={theme}
-			onValueChange={setTheme}
+			onChange={setTheme}
 			options={[
 				{ value: "dark", label: "Dark" },
 				{ value: "light", label: "Light" },
@@ -48,21 +47,13 @@ const meta = preview.meta({
 /** Hero is a page about one thing, such as the workspace or you: its picture first, then its groups. */
 export const Hero = meta.story({
 	render: () => (
-		<SettingsPage
-			hero={
-				<span className="grid size-11 place-items-center rounded-xl bg-foreground font-extrabold text-xl text-background">
-					N
-				</span>
-			}
-			title="Nitric"
-			description="4 members"
-		>
+		<SettingsPage hero={<RowIcon size="xl">N</RowIcon>} title="Nitric" description="4 members">
 			<SettingsGroup label="Workspace">
-				<SettingsRow label="Name" trailing={<SettingsValue>Nitric</SettingsValue>} />
-				<SettingsRow label="Your access" trailing={<SettingsValue>Admin</SettingsValue>} />
+				<SettingsRow label="Name" trailing={<RowValue>Nitric</RowValue>} />
+				<SettingsRow label="Your access" trailing={<RowValue>Admin</RowValue>} />
 			</SettingsGroup>
 			<SettingsGroup label="Appearance">
-				<SettingsRow label="Theme" trailing={<Theme />} />
+				<Theme />
 			</SettingsGroup>
 			<SettingsDanger
 				label="Delete workspace"
@@ -145,11 +136,7 @@ export const OpenedFromAnother = meta.story({
 			.getBoundingClientRect();
 		const back = canvas.getByRole("button", { name: "Models" });
 		await expect(back.getBoundingClientRect().bottom).toBeLessThanOrEqual(opened.top);
-		if (window.matchMedia("(min-width: 64rem)").matches) {
-			await expect(opened.top).toBe(page.top);
-		} else {
-			await expect(opened.top).toBeGreaterThan(page.top);
-		}
+		await expect(opened.top).toBe(page.top);
 	},
 });
 
@@ -198,7 +185,7 @@ export const RowAlert = meta.story({
 	render: () => (
 		<SettingsPage title="Members">
 			<SettingsGroup label="Role">
-				<SettingsRow label="Role" trailing={<SettingsValue>Editor</SettingsValue>} />
+				<SettingsRow label="Role" trailing={<RowValue>Editor</RowValue>} />
 				<SettingsRowAlert>The role could not be changed. Try again.</SettingsRowAlert>
 			</SettingsGroup>
 		</SettingsPage>

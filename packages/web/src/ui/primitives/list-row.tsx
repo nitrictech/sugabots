@@ -1,23 +1,31 @@
 import { useRender } from "@base-ui/react/use-render";
 import { cn } from "cn";
 import { ChevronDown } from "lucide-react";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, ReactElement, ReactNode } from "react";
 import { DropdownMenuTrigger } from "./dropdown-menu.tsx";
 import { Input } from "./input.tsx";
 
 // Rows share one outer border. Item wraps each entry in a separate box.
 const row = "flex min-h-14 items-center gap-3.5 border-b border-border px-4 last:border-b-0";
+// The first and last rows share the card's rounded corners. Keep the ring inside them.
 const interactive =
-	"focus-ring cursor-pointer transition-colors hover:bg-muted/50 active:bg-accent";
+	"cursor-pointer transition-colors hover:bg-muted/50 active:bg-accent focus-visible:outline-hidden focus-visible:inset-ring-3 focus-visible:inset-ring-ring/50 first:focus-visible:rounded-t-xl last:focus-visible:rounded-b-xl";
+
+/** Pass an empty link or trigger to render, or let the row own the button. */
+export type RowAction =
+	| { render: ReactElement; onClick?: never; "aria-pressed"?: never }
+	| { render?: never; onClick?: () => void; "aria-pressed"?: boolean };
 
 /**
  * One entry in a bordered list. Pass a link for navigation or an action for a button.
+ * Set aria-pressed on each choice. The current choice stays focusable without an action.
  * Leave the row passive when it contains an independent control like a switch.
  * Use Item for stand-alone content.
  */
 export function ListRow({
 	render,
 	onClick,
+	"aria-pressed": pressed,
 	variant = "default",
 	className,
 	children,
@@ -25,23 +33,23 @@ export function ListRow({
 	children: ReactNode;
 	className?: string;
 } & (
-	| { variant?: "default"; render?: useRender.RenderProp; onClick?: () => void }
-	| { variant: "footer"; render?: never; onClick: () => void }
-	| { variant: "field" | "message"; render?: never; onClick?: never }
+	| ({ variant?: "default" } & RowAction)
+	| { variant: "field" | "message"; render?: never; onClick?: never; "aria-pressed"?: never }
 )) {
+	const button = onClick !== undefined || pressed !== undefined;
 	return useRender({
 		render,
-		defaultTagName: onClick ? "button" : "div",
+		defaultTagName: button ? "button" : "div",
 		props: {
-			...(onClick && !render && { type: "button" as const }),
+			...((button || render?.type === "button") && { type: "button" as const }),
+			"aria-pressed": pressed,
 			onClick,
 			className: cn(
 				variant === "message" ? "border-border border-b px-4 py-3 last:border-b-0" : row,
 				variant === "field" && "py-2.5",
 				variant === "default" && "w-full min-w-0 py-3 text-left",
-				// A footer can follow custom content with no divider of its own.
-				variant === "footer" && "w-full border-t py-3 text-left first:border-t-0",
-				(render || onClick) && interactive,
+				(render || button) && interactive,
+				button && !onClick && "cursor-default",
 				className,
 			),
 			children,
@@ -65,7 +73,9 @@ export function RowMenuTrigger({
 			aria-label={label}
 			className={cn(
 				row,
-				"group focus-ring w-full cursor-pointer py-2.5 text-left text-sm text-foreground transition-colors hover:bg-muted/50",
+				"group w-full py-2.5 text-left text-sm text-foreground",
+				interactive,
+				"disabled:cursor-default",
 			)}
 		>
 			{children}
@@ -94,15 +104,12 @@ export function RowTitle({ children, className }: { children: ReactNode; classNa
 	return <span className={cn(labelText, className)}>{children}</span>;
 }
 
-/** Use htmlFor to associate the name with its control. Omit it inside a named trigger. */
-export function RowFieldLabel({ htmlFor, children }: { htmlFor?: string; children: ReactNode }) {
-	const label = cn("min-w-24 shrink-0 whitespace-nowrap", labelText);
-	return htmlFor ? (
-		<label htmlFor={htmlFor} className={label}>
+/** Name the adjacent input. Use RowTitle inside a named trigger. */
+export function RowFieldLabel({ htmlFor, children }: { htmlFor: string; children: ReactNode }) {
+	return (
+		<label htmlFor={htmlFor} className={cn("min-w-24 shrink-0 whitespace-nowrap", labelText)}>
 			{children}
 		</label>
-	) : (
-		<span className={label}>{children}</span>
 	);
 }
 
@@ -112,34 +119,6 @@ export function RowValue({ children }: { children: ReactNode }) {
 		<span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground max-lg:text-sm">
 			{children}
 		</span>
-	);
-}
-
-/** An action at the end of a passive row. Name the full action when its visible text is short. */
-export function RowButton({
-	children,
-	onClick,
-	disabled,
-	...props
-}: { children: ReactNode; onClick: () => void; disabled?: boolean } & (
-	| { variant?: "outline"; "aria-label"?: string }
-	| { variant: "destructive"; "aria-label": string }
-)) {
-	return (
-		<button
-			type="button"
-			onClick={onClick}
-			disabled={disabled}
-			aria-label={props["aria-label"]}
-			className={cn(
-				"focus-ring h-8 shrink-0 whitespace-nowrap rounded-lg px-3 text-xs transition-colors disabled:opacity-50",
-				props.variant === "destructive"
-					? "-mr-1.5 font-medium text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed"
-					: "border border-border text-foreground hover:bg-accent active:bg-accent disabled:cursor-default",
-			)}
-		>
-			{children}
-		</button>
 	);
 }
 
@@ -176,7 +155,7 @@ export function RadioRow({
 		<label
 			className={cn(
 				row,
-				"cursor-pointer py-3 transition-colors hover:bg-muted/50 active:bg-accent has-focus-visible:ring-3 has-focus-visible:ring-ring/50 has-disabled:cursor-default",
+				"cursor-pointer py-3 transition-colors hover:bg-muted/50 active:bg-accent has-focus-visible:inset-ring-3 has-focus-visible:inset-ring-ring/50 first:has-focus-visible:rounded-t-xl last:has-focus-visible:rounded-b-xl has-disabled:cursor-default",
 			)}
 		>
 			<input

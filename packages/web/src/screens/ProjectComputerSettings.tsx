@@ -18,9 +18,10 @@ import {
 } from "@/lib/resource-owner.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
-import { SettingsGroup, SettingsRow, SettingsValue } from "@/ui/patterns/settings-page.tsx";
+import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
 import { Tip } from "@/ui/patterns/tip.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
+import { RowValue } from "@/ui/primitives/list-row.tsx";
 import { DiskMeter, DiskPercent, diskSummary } from "./ComputerDisk.tsx";
 import { ProjectComputerNetworkSettings } from "./ProjectComputerNetworkSettings.tsx";
 
@@ -102,7 +103,7 @@ function ComputerGroup({ owner, shown }: { owner: ResourceOwner; shown: ProjectC
 					// Pinned to a digest, an image is one long word.
 					computer.image ? <span className="break-all">{computer.image}</span> : "Image unknown"
 				}
-				trailing={<SettingsValue>{STATE_WORDS[computer.state]}</SettingsValue>}
+				trailing={<RowValue>{STATE_WORDS[computer.state]}</RowValue>}
 			/>
 			<SettingsRow
 				label="Activity"
@@ -112,9 +113,7 @@ function ComputerGroup({ owner, shown }: { owner: ResourceOwner; shown: ProjectC
 						: `Last used ${formatListTimeInSentence(new Date(computer.lastUsedAt), now)}`
 				}
 				trailing={
-					<SettingsValue>
-						Made {formatListTimeInSentence(new Date(computer.createdAt), now)}
-					</SettingsValue>
+					<RowValue>Made {formatListTimeInSentence(new Date(computer.createdAt), now)}</RowValue>
 				}
 			/>
 			{canManage && (
@@ -226,7 +225,7 @@ function DiskGroup({ disk, bots }: { disk: ComputerDisk | null; bots: readonly B
 						}
 						label={folderLabel(folder, bot?.name)}
 						sub={FOLDER_DESCRIPTIONS[folder.kind]}
-						trailing={<SettingsValue>{formatDiskSize(folder.bytes)}</SettingsValue>}
+						trailing={<RowValue>{formatDiskSize(folder.bytes)}</RowValue>}
 					/>
 				);
 			})}
@@ -252,7 +251,7 @@ function UnsizedRemainder({ disk }: { disk: ComputerDisk }) {
 		<SettingsRow
 			label="Everything else"
 			sub="The system, and programs installed outside the workspace"
-			trailing={<SettingsValue>{formatDiskSize(elsewhereBytes)}</SettingsValue>}
+			trailing={<RowValue>{formatDiskSize(elsewhereBytes)}</RowValue>}
 		/>
 	);
 }

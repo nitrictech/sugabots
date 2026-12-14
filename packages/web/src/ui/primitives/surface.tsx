@@ -1,12 +1,10 @@
-import { useRender } from "@base-ui/react/use-render";
 import { cn } from "cn";
-import type { ReactElement, ReactNode } from "react";
 import type { ContentProps } from "./content.ts";
 
-const tones = {
+const variants = {
 	background: "bg-background text-foreground",
 	muted: "bg-muted",
-	card: "bg-card text-card-foreground",
+	card: "overflow-hidden rounded-xl border bg-card text-card-foreground",
 };
 
 const radii = {
@@ -43,48 +41,38 @@ const vertical = {
 type Padding = keyof typeof horizontal & keyof typeof vertical;
 
 /**
- * Give a region a background, border or rounded corners. Use Stack or Row for spacing alone.
- * Use Card for a group with a header, body or actions. Name a section with aria-labelledby.
- * Pass render instead of as for a loading skeleton or a link. If the whole region is a link,
- * it must be the only control in the region.
+ * Give a region a background, border or rounded corners. Use the card variant for
+ * rows that share an outer border. Use Card for a header, content and actions.
+ * Keep the surface passive. A ListRow inside it can open a link or run an action.
  */
 export function Surface({
-	as = "div",
-	render,
-	tone = "background",
+	as: Tag = "div",
+	variant = "background",
 	padding,
 	radius,
 	border,
 	className,
 	...props
-}: Omit<ContentProps, "children"> &
-	(
-		| { as?: "div" | "main" | "section" | "article" | "aside"; render?: never; children: ReactNode }
-		| { as?: never; render: ReactElement; children?: ReactNode }
-	) & {
-		/** Muted surfaces inherit the surrounding text color. */
-		tone?: keyof typeof tones;
-		/** Pass one spacing step for all sides or set each axis. Omitted axes have no padding. */
-		padding?: Padding | { x?: Padding; y?: Padding };
-		/** Leave unset for square corners. */
-		radius?: keyof typeof radii;
-		border?: boolean;
-	}) {
+}: ContentProps & {
+	as?: "div" | "main" | "section" | "article" | "aside";
+	/** Pass one spacing step for all sides or set each axis. Omitted axes have no padding. */
+	padding?: Padding | { x?: Padding; y?: Padding };
+} & (
+		| { variant: "card"; radius?: never; border?: never }
+		| { variant?: "background" | "muted"; radius?: keyof typeof radii; border?: boolean }
+	)) {
 	const { x, y } = typeof padding === "number" ? { x: padding, y: padding } : (padding ?? {});
-	return useRender({
-		render,
-		defaultTagName: as,
-		props: {
-			...props,
-			className: cn(
-				tones[tone],
-				render && "[&:any-link]:focus-ring [&:any-link]:active:bg-accent",
+	return (
+		<Tag
+			{...props}
+			className={cn(
+				variants[variant],
 				border && "border",
 				radius && radii[radius],
 				x !== undefined && horizontal[x],
 				y !== undefined && vertical[y],
 				className,
-			),
-		},
-	});
+			)}
+		/>
+	);
 }

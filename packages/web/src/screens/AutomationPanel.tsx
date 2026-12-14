@@ -175,13 +175,7 @@ export function AutomationPanel({
 						</p>
 					)}
 					{!asPage && (
-						<Surface
-							tone="card"
-							radius="xl"
-							border
-							padding={{ x: 3.5 }}
-							className="flex h-12 items-center gap-2.5 overflow-hidden"
-						>
+						<Surface variant="card" padding={{ x: 3.5 }} className="flex h-12 items-center gap-2.5">
 							<span className="flex-1">
 								<RunStatus outcome={automationOutcome(standing)} />
 							</span>
@@ -357,7 +351,7 @@ function Instructions({
 		);
 	}
 	return (
-		<Surface tone="card" radius="xl" border className="overflow-hidden">
+		<Surface variant="card">
 			<Stack gap={1.5} className="mx-3.5 mt-3 mb-3.5">
 				<div className="flex items-center gap-2">
 					<h4 className="m-0 flex-1 font-normal text-xs text-muted-foreground">Instructions</h4>

@@ -30,23 +30,22 @@ import { Page } from "@/shell/Page.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
 import {
-	SettingsAddButton,
 	SettingsControlRow,
 	SettingsDanger,
 	SettingsGroup,
 	SettingsNameRow,
 	SettingsPage,
 	SettingsRow,
-	SettingsValue,
 } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
-	DropdownMenuTrigger,
 } from "@/ui/primitives/dropdown-menu.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { RowValue } from "@/ui/primitives/list-row.tsx";
+import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
 import { AddMembersMenu, MemberRows } from "./MemberList.tsx";
 
@@ -185,13 +184,13 @@ function ProjectDetails({ project }: { project: Project }) {
 			<SettingsGroup>
 				<SettingsRow
 					label="Members"
-					trailing={<SettingsValue>{project.memberCount}</SettingsValue>}
+					trailing={<RowValue>{project.memberCount}</RowValue>}
 					chevron
 					render={<Link {...projectMembersLink(project)} />}
 				/>
 				<SettingsRow
 					label="Bots"
-					trailing={<SettingsValue>{project.botCount}</SettingsValue>}
+					trailing={<RowValue>{project.botCount}</RowValue>}
 					chevron
 					render={<Link {...projectBotsLink(project)} />}
 				/>
@@ -325,9 +324,9 @@ function ProjectBots({ project }: { project: Project }) {
 			headerAction={
 				may && (
 					<DropdownMenu>
-						<SettingsAddButton disabled={place.isPending} render={<DropdownMenuTrigger />}>
+						<PageAddButton disabled={place.isPending} menu>
 							Add bot
-						</SettingsAddButton>
+						</PageAddButton>
 						<DropdownMenuContent align="end" className="min-w-52">
 							{addable.length === 0 ? (
 								<DropdownMenuItem disabled>Every bot you can add is here.</DropdownMenuItem>

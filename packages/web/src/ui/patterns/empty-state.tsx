@@ -53,9 +53,7 @@ export function EmptyState({
 				{icon && (
 					<Surface
 						aria-hidden
-						tone="card"
-						radius="xl"
-						border
+						variant="card"
 						className="mb-3.5 grid size-14 place-items-center [&_svg]:size-5"
 					>
 						<Text tone="muted">{icon}</Text>

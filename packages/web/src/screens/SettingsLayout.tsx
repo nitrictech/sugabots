@@ -13,7 +13,7 @@ import {
 	useId,
 	useRef,
 } from "react";
-import { isPlainClick, useBackToLinkedPage, usePhoneBack } from "@/lib/back-navigation.ts";
+import { isPlainClick, useBackToLinkedPage } from "@/lib/back-navigation.ts";
 import { useBots } from "@/lib/bots.ts";
 import {
 	botSettingsLink,
@@ -46,17 +46,13 @@ import { BotAvatar } from "@/shell/Bot.tsx";
 import { PageFailure } from "@/shell/PageFailure.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
 import { CloseButton } from "@/ui/patterns/close-button.tsx";
-import {
-	type BackTarget,
-	CompactBackBar,
-	SettingsGroup,
-	SettingsRow,
-	SettingsValue,
-} from "@/ui/patterns/settings-page.tsx";
+import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
+import { ListRow, RowValue } from "@/ui/primitives/list-row.tsx";
 import { ResizeHandle } from "@/ui/primitives/resize-handle.tsx";
 import { SectionLabel } from "@/ui/primitives/section-label.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
+import { type BackTarget, PageBack } from "./page-back.tsx";
 
 const WorkspaceSettings = lazyNamed(
 	() => import("@/screens/WorkspaceSettings.tsx"),
@@ -182,9 +178,10 @@ function CompactPageBackBar({ page, phone }: { page: SettingsLocation; phone: bo
 				render: <Link {...settingsLink()} onClick={goToParent} />,
 			});
 	return (
-		<CompactBackBar
+		<PageBack
+			compact
 			label={parent.label}
-			render={usePhoneBack(parent.render)}
+			render={parent.render}
 			className="group-has-[[data-page-back]]/settings:hidden lg:hidden"
 		/>
 	);
@@ -379,24 +376,19 @@ export function SettingsListGroups() {
 		<>
 			{/* You first, on a card that opens your account, which leads on to your Notifications. */}
 			{signedIn && (
-				<Surface
-					render={<Link {...settingsSectionLink("account")} />}
-					tone="card"
-					radius="xl"
-					border
-					padding={4}
-					className="flex shrink-0 items-center gap-4 overflow-hidden"
-				>
-					<MemberAvatar member={signedIn} size={64} />
-					<span className="flex min-w-0 flex-1 flex-col gap-0.5">
-						<span className="truncate font-semibold text-xl text-foreground tracking-tight">
-							{signedIn.name}
+				<Surface variant="card" className="shrink-0">
+					<ListRow render={<Link {...settingsSectionLink("account")} />}>
+						<MemberAvatar member={signedIn} size={64} />
+						<span className="flex min-w-0 flex-1 flex-col gap-0.5">
+							<span className="truncate font-semibold text-xl text-foreground tracking-tight">
+								{signedIn.name}
+							</span>
+							<span className="truncate text-sm text-muted-foreground">
+								Account and notifications
+							</span>
 						</span>
-						<span className="truncate text-sm text-muted-foreground">
-							Account and notifications
-						</span>
-					</span>
-					<ChevronRight aria-hidden size={18} className="shrink-0 text-muted-foreground" />
+						<ChevronRight aria-hidden size={18} className="shrink-0 text-muted-foreground" />
+					</ListRow>
 				</Surface>
 			)}
 			<SettingsGroup label="Workspace" headingLevel={2}>
@@ -404,11 +396,7 @@ export function SettingsListGroups() {
 					<SettingsRow
 						key={section.id}
 						label={section.label}
-						trailing={
-							counts[section.id] !== undefined && (
-								<SettingsValue>{counts[section.id]}</SettingsValue>
-							)
-						}
+						trailing={counts[section.id] !== undefined && <RowValue>{counts[section.id]}</RowValue>}
 						chevron
 						render={<Link {...settingsSectionLink(section.id)} />}
 					/>

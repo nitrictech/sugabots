@@ -37,13 +37,13 @@ import { resourcePermissions } from "@/lib/resource-owner.tsx";
 import { ConnectorMark } from "@/screens/connector-mark.tsx";
 import {
 	SettingsControlRow,
-	SettingsFieldLabel,
 	SettingsGroup,
 	SettingsMenuRow,
 } from "@/ui/patterns/settings-page.tsx";
 import { CopyIconButton } from "@/ui/primitives/copy-icon-button.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
+import { RowFieldLabel } from "@/ui/primitives/list-row.tsx";
 import { useCommittedDraft } from "@/ui/primitives/use-committed-draft.ts";
 import type { PlacedAutomation } from "./AutomationEditor.tsx";
 import { FilterGroup } from "./AutomationWebhookFilter.tsx";
@@ -615,7 +615,7 @@ function SecretField({
 	return (
 		<div className="flex flex-col gap-2 border-border border-b px-4 py-2.5 last:border-b-0">
 			<div className="flex min-h-7 items-center gap-3">
-				<SettingsFieldLabel htmlFor={id}>{label}</SettingsFieldLabel>
+				<RowFieldLabel htmlFor={id}>{label}</RowFieldLabel>
 				<Input
 					id={id}
 					type={shown ? "text" : "password"}

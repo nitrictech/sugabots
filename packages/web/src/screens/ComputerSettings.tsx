@@ -33,17 +33,11 @@ import { useProviderSettingsAction } from "@/lib/provider-settings-action.ts";
 import { ownerLink, ownerName, type ResourceOwner } from "@/lib/resource-owner.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
-import {
-	SettingsGroup,
-	SettingsRadioList,
-	SettingsRow,
-	SettingsValue,
-} from "@/ui/patterns/settings-page.tsx";
+import { SettingsGroup, SettingsRadioList, SettingsRow } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
+import { RowValue } from "@/ui/primitives/list-row.tsx";
 import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
-import { Surface } from "@/ui/primitives/surface.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
-import { Text } from "@/ui/primitives/typography.tsx";
 import { DiskMeter, DiskPercent, diskSummary } from "./ComputerDisk.tsx";
 import { ComputerNetworkSection } from "./ComputerNetworkSettings.tsx";
 import { TextEntryRow } from "./text-entry-row.tsx";
@@ -111,21 +105,10 @@ function ComputerGroups({ providers }: { providers: readonly ComputerProvider[] 
 
 	return (
 		<>
-			<Surface
-				tone="card"
-				radius="xl"
-				border
-				padding={{ x: 4, y: 3 }}
-				className="-mt-6 flex items-start gap-3 overflow-hidden"
-			>
-				<Text tone="muted" className="mt-0.5 shrink-0">
-					<Info aria-hidden size={16} />
-				</Text>
-				<Text as="p" size="xs" leading="auto">
-					Computers are experimental. How they work, and what they keep, may change between
-					releases.
-				</Text>
-			</Surface>
+			<Alert role="note" className="-mt-6">
+				<Info aria-hidden />
+				Computers are experimental. How they work, and what they keep, may change between releases.
+			</Alert>
 			<SettingsGroup
 				note={
 					ready && enabled && enabled.builtIn !== chosen
@@ -494,7 +477,7 @@ function TemplateRow({ providerId }: { providerId: string }) {
 			}
 			trailing={
 				state === "ready" || state === "building" ? (
-					<SettingsValue>{state === "ready" ? "Ready" : "Building"}</SettingsValue>
+					<RowValue>{state === "ready" ? "Ready" : "Building"}</RowValue>
 				) : undefined
 			}
 			onClick={canPrepare && !prepare.isPending ? () => prepare.mutate() : undefined}

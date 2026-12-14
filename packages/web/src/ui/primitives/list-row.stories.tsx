@@ -2,10 +2,10 @@ import { Folder, Plus } from "lucide-react";
 import { useState } from "react";
 import { expect, fn } from "storybook/test";
 import preview from "#storybook/preview";
+import { Button } from "./button.tsx";
 import {
 	ListRow,
 	RadioRow,
-	RowButton,
 	RowFieldLabel,
 	RowIcon,
 	RowInput,
@@ -15,13 +15,15 @@ import {
 import { Surface } from "./surface.tsx";
 import { Text } from "./typography.tsx";
 
+const submitted = fn();
+
 const meta = preview.meta({
 	title: "Primitives/List Row",
 	component: ListRow,
 	args: { children: "Project" },
 	decorators: [
 		(Story) => (
-			<Surface tone="card" radius="xl" border className="max-w-md">
+			<Surface variant="card" className="max-w-md">
 				<Story />
 			</Surface>
 		),
@@ -37,9 +39,11 @@ export const Actions = meta.story({
 					<Folder aria-hidden size={15} />
 				</RowIcon>
 				<RowTitle className="flex-1">Interview notes</RowTitle>
-				<RowButton onClick={fn()}>Share</RowButton>
+				<Button variant="outline" onClick={fn()}>
+					Share
+				</Button>
 			</ListRow>
-			<ListRow variant="footer" onClick={fn()}>
+			<ListRow onClick={fn()}>
 				<RowIcon>
 					<Plus aria-hidden size={14} />
 				</RowIcon>
@@ -53,6 +57,18 @@ export const Actions = meta.story({
 
 /** A row with its own action has one tab stop. The current value is part of its accessible name. */
 export const OpensDetails = meta.story({
+	decorators: [
+		(Story) => (
+			<form
+				onSubmit={(event) => {
+					event.preventDefault();
+					submitted();
+				}}
+			>
+				<Story />
+			</form>
+		),
+	],
 	args: {
 		onClick: fn(),
 		children: (
@@ -63,11 +79,13 @@ export const OpensDetails = meta.story({
 		),
 	},
 	play: async ({ args, canvas, userEvent }) => {
+		submitted.mockClear();
 		const action = canvas.getByRole("button", { name: "Language English" });
 		await userEvent.tab();
 		await expect(action).toHaveFocus();
 		await userEvent.keyboard("{Enter}");
 		await expect(args.onClick).toHaveBeenCalledOnce();
+		await expect(submitted).not.toHaveBeenCalled();
 	},
 });
 

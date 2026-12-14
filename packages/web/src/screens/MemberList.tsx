@@ -6,21 +6,16 @@ import { useSession } from "@/lib/session.ts";
 import { useMemberships } from "@/lib/workspace.ts";
 import { MemberAvatar } from "@/screens/member-avatar.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
-import {
-	SettingsAddButton,
-	SettingsGroup,
-	SettingsRow,
-	SettingsRowAlert,
-	SettingsValue,
-} from "@/ui/patterns/settings-page.tsx";
+import { SettingsGroup, SettingsRow, SettingsRowAlert } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
-	DropdownMenuTrigger,
 } from "@/ui/primitives/dropdown-menu.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { RowValue } from "@/ui/primitives/list-row.tsx";
+import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
 
 /*
  * The members of a project or a private bot, as their settings list them,
@@ -105,12 +100,12 @@ export function MemberRows({
 				label={member.name}
 				trailing={
 					<>
-						<SettingsValue>
+						<RowValue>
 							{member.memberId === session.member?.id
 								? "You"
 								: // Said once the workspace roster has answered, not guessed before it.
 									memberships.data && workspaceRoleLabel(workspaceRole(member.memberId))}
-						</SettingsValue>
+						</RowValue>
 						{mayRemove(member) && (
 							<IconButton
 								variant="destructive"
@@ -174,9 +169,9 @@ export function AddMembersMenu({
 	return (
 		<div className="flex flex-col items-end gap-2">
 			<DropdownMenu>
-				<SettingsAddButton disabled={pending} render={<DropdownMenuTrigger />}>
+				<PageAddButton disabled={pending} menu>
 					Add members
-				</SettingsAddButton>
+				</PageAddButton>
 				<DropdownMenuContent align="end" className="min-w-52">
 					{memberships.isPending ? (
 						<DropdownMenuItem disabled>Loading…</DropdownMenuItem>

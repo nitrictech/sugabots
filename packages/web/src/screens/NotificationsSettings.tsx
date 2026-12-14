@@ -25,7 +25,6 @@ import {
 	SettingsGroup,
 	SettingsPage,
 	SettingsRow,
-	SettingsValue,
 } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
@@ -36,6 +35,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/ui/primitives/dropdown-menu.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
+import { RowValue } from "@/ui/primitives/list-row.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
 import { NotificationLevelPicker } from "./NotificationLevelMenu.tsx";
 
@@ -90,7 +90,7 @@ function ThisBrowser() {
 							onCheckedChange={(on) => (on ? enable.mutate() : disable.mutate())}
 						/>
 					) : (
-						<SettingsValue>{status.state === "denied" ? "Blocked" : "Not available"}</SettingsValue>
+						<RowValue>{status.state === "denied" ? "Blocked" : "Not available"}</RowValue>
 					)
 				}
 			/>
