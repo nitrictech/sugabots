@@ -2,8 +2,9 @@ import type { UsageMonth, WorkspaceUsage } from "@sugabots/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { HttpResponse, http } from "msw";
 import { type ReactNode, useEffect, useState } from "react";
-import { expect, screen, waitFor } from "storybook/test";
+import { expect, waitFor } from "storybook/test";
 import preview from "#storybook/preview";
+import { Surface } from "@/ui/primitives/surface.tsx";
 import { UsageSettings } from "./UsageSettings.tsx";
 
 const workspace = {
@@ -132,7 +133,7 @@ function QueryPreview({ children }: { children: ReactNode }) {
 	useEffect(() => () => queryClient.clear(), [queryClient]);
 	return (
 		<QueryClientProvider client={queryClient}>
-			<div className="flex min-h-screen flex-col bg-background">{children}</div>
+			<Surface className="flex min-h-screen flex-col">{children}</Surface>
 		</QueryClientProvider>
 	);
 }
@@ -188,22 +189,23 @@ export const ByBot = meta.story({
  */
 export const DayCosts = meta.story({
 	play: async ({ canvas, userEvent }) => {
-		await userEvent.hover(await canvas.findByRole("button", { name: "10 Sep: $4.70" }));
-		await waitFor(() => expect(dayTooltip("10 Sep")).toHaveTextContent("$4.70"));
-
-		await userEvent.unhover(canvas.getByRole("button", { name: "10 Sep: $4.70" }));
-		await userEvent.pointer({
-			keys: "[TouchA]",
-			target: canvas.getByRole("button", { name: "16 Sep: $5.10" }),
+		const chart = await canvas.findByRole("img", { name: /Daily spending/ });
+		const { left, top, width, height } = chart.getBoundingClientRect();
+		const atDay = (day: number) => ({
+			target: chart,
+			coords: {
+				clientX: left + (width * (day - 0.5)) / september.days.length,
+				clientY: top + height / 2,
+			},
 		});
-		await waitFor(() => expect(dayTooltip("16 Sep")).toHaveTextContent("$5.10"));
-
-		await expect(canvas.queryByRole("button", { name: /^26 Sep/ })).not.toBeInTheDocument();
+		await userEvent.pointer(atDay(10));
+		await waitFor(() => expect(canvas.getByRole("status")).toHaveTextContent("10 Sep $4.70"));
+		await userEvent.pointer(atDay(26));
+		await waitFor(() => expect(canvas.queryByRole("status")).not.toBeInTheDocument());
+		await userEvent.pointer({ ...atDay(16), keys: "[TouchA]" });
+		await waitFor(() => expect(canvas.getByRole("status")).toHaveTextContent("16 Sep $5.10"));
 	},
 });
-
-/** The tooltip for `day`, found by the date it shows beneath the amount. */
-const dayTooltip = (day: string) => screen.getByText(day, { selector: "span" }).parentElement;
 
 /**
  * By model, one line for each model through each provider, whoever asked it:
@@ -212,13 +214,35 @@ const dayTooltip = (day: string) => screen.getByText(day, { selector: "span" }).
  */
 export const ByModel = meta.story({
 	play: async ({ canvas, userEvent }) => {
-		await userEvent.click(await canvas.findByRole("radio", { name: "Model" }));
+		await userEvent.click(await canvas.findByRole("tab", { name: "Model" }));
 		await expect(canvas.getByText("Claude Sonnet")).toBeInTheDocument();
 		await expect(canvas.getByText("Qwen 3.5 4B")).toBeInTheDocument();
 		await expect(canvas.getByText("$0.00")).toBeInTheDocument();
 		await expect(canvas.getByText("$21.66")).toBeInTheDocument();
 		await expect(canvas.getByText("Anthropic: Claude Haiku 4.5")).toBeInTheDocument();
 		await expect(canvas.getByText("<$0.01")).toBeInTheDocument();
+	},
+});
+
+/** A long bot name and a large total both fit on a narrow screen. */
+export const LongName = meta.story({
+	globals: { viewport: { value: "iphone5", isRotated: false } },
+	beforeEach({ msw }) {
+		const usd = 12564.19;
+		msw.use(
+			answering({
+				...noUsage("2026-09"),
+				usd,
+				days: days("2026-09", [usd], 30),
+				bots: [bot("NorthAmericaProductionWorkspaceAssistant", "green", "pill", usd)],
+			}),
+		);
+	},
+	play: async ({ canvas, canvasElement }) => {
+		const name = await canvas.findByText("NorthAmericaProductionWorkspaceAssistant");
+		await expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
+		await expect(canvasElement.scrollWidth).toBeLessThanOrEqual(canvasElement.clientWidth);
+		await expect(canvas.getAllByText("$12,564.19")).toHaveLength(2);
 	},
 });
 
@@ -234,8 +258,8 @@ export const EarlierMonth = meta.story({
 
 /**
  * Some requests couldn't be priced, such as one to a model with no published
- * price. They are counted beneath the breakdown, and a bot whose every request
- * had an unknown cost shows a dash rather than a misleading $0.00.
+ * price. They are counted beneath the breakdown. A bot whose requests all
+ * have an unknown cost is marked "Not priced".
  */
 export const SomeUnknownCost = meta.story({
 	beforeEach({ msw }) {
@@ -323,6 +347,8 @@ export const Unavailable = meta.story({
 	},
 	play: async ({ canvas }) => {
 		await expect(await canvas.findByRole("alert")).toBeInTheDocument();
+		await expect(canvas.getByRole("button", { name: "Try again" })).toBeEnabled();
+		await expect(canvas.getByRole("button", { name: "Previous month" })).toBeEnabled();
 		await expect(canvas.queryByText("$94.20")).not.toBeInTheDocument();
 	},
 });

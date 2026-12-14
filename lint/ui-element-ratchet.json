@@ -385,17 +385,6 @@
 	"packages/web/src/screens/TypingIndicator.tsx": {
 		"<div> classes": 1
 	},
-	"packages/web/src/screens/UsageSettings.stories.tsx": {
-		"<div> classes": 1
-	},
-	"packages/web/src/screens/UsageSettings.tsx": {
-		"<button> classes": 2,
-		"<div> classes": 3,
-		"<li> classes": 3,
-		"<p> classes": 11,
-		"<span> classes": 25,
-		"<ul> classes": 2
-	},
 	"packages/web/src/screens/WebSearchSettings.stories.tsx": {
 		"<div> classes": 1
 	},

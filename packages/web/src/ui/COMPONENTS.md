@@ -70,6 +70,7 @@ Use the same pattern for the same task across the app. Import its building block
 | Model and bot pickers | Use `SelectTrigger` for a short list or `ComboboxInput` for a searchable one. |
 | Filter a list | Use [FilterField](http://localhost:6006/?path=/docs/patterns-filter-field--docs) to narrow the list in view. Name the items in the label, such as “Filter tools”. Escape clears the filter. |
 | Global search | Use “Search” for finding items across the workspace. For a shortcut, put the icon in the start addon of an [InputGroup](primitives/combinations/input-group.stories.tsx) and `Kbd` directly in the end addon. |
+| Compare values | Use [BarChart](primitives/bar-chart.tsx) for an interactive series and [ComparisonBar](primitives/comparison-bar.tsx) beside a visible value in a list. Use [Meter](primitives/meter.tsx) for capacity. |
 | Actions and navigation | Use `Button` for actions. Give icon-only buttons an accessible name and a tooltip. For button-like navigation, apply `buttonVariants` to the router's `Link`. Base UI's `Button` keeps the button role even with `nativeButton={false}`. A primitive's `render` target may be an unstyled anchor. Standalone anchors fail lint. |
 
 [preferences]: https://github.com/shadcn-ui/ui/blob/main/apps/v4/registry/bases/base/blocks/preview-02/cards/preferences.tsx
@@ -78,7 +79,7 @@ Use the same pattern for the same task across the app. Import its building block
 
 ## Alternatives
 
-- **Chart** would bring in Recharts. Use [TanStack Charts](https://tanstack.com/charts/latest) for its [smaller bundle](https://tanstack.com/charts/latest/docs/comparison). It isn't installed yet. Check its release status before proposing it.
+- **Charts** use [TanStack Charts](https://tanstack.com/charts/latest) inside primitives. Let the screen format values and supply labels. Load the chart when the screen needs it.
 - **Toast** is for brief results such as a save, optionally with an action like Undo. The planned replacement for our custom `toast.tsx` is [shadcn's Base UI Toast](https://ui.shadcn.com/docs/components/base/toast). It isn't installed yet. Don't add new imports of the custom file. Sonner is only for upstream examples. Use `Alert` for a message that must stay visible and `FieldError` for a field error.
 
 ## Approved changes
