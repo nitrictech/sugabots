@@ -4,7 +4,7 @@ import type {
 	ToolCallPart,
 	WorkspaceApprovals,
 } from "@sugabots/contracts";
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
 import { expect, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { storyApproval } from "@/shell/approval-story.test-support.ts";
@@ -17,6 +17,7 @@ import { appHandlers, StoryApp, storyWorkspace } from "@/story-app.test-support.
  */
 
 const API = import.meta.env.VITE_API_URL as string;
+const approvalsUrl = `${API}/workspaces/:workspace/chats/approvals`;
 
 function request(id: string, tool: string, approval: ToolCallPart["approval"]) {
 	return storyApproval({
@@ -77,7 +78,7 @@ const meta = preview.meta({
 	parameters: { layout: "fullscreen" },
 	beforeEach({ msw }) {
 		msw.use(
-			http.get(`${API}/workspaces/:workspace/chats/approvals`, () => HttpResponse.json(approvals)),
+			http.get(approvalsUrl, () => HttpResponse.json(approvals)),
 			...appHandlers(),
 		);
 	},
@@ -103,9 +104,7 @@ export const ReplacementRequest = meta.story({
 	beforeEach({ msw }) {
 		let waiting = approvals.waiting;
 		msw.use(
-			http.get(`${API}/workspaces/:workspace/chats/approvals`, () =>
-				HttpResponse.json({ ...approvals, waiting }),
-			),
+			http.get(approvalsUrl, () => HttpResponse.json({ ...approvals, waiting })),
 			http.post(`${API}/tool-calls/:toolCallId/approval`, async ({ request: decision }) => {
 				await expect(decision.json()).resolves.toEqual({
 					approvalId: "approval-1",
@@ -159,11 +158,7 @@ export const Answered = meta.story({
 /** Nothing waiting: it says so, and still lists what was resolved. */
 export const Clear = meta.story({
 	beforeEach({ msw }) {
-		msw.use(
-			http.get(`${API}/workspaces/:workspace/chats/approvals`, () =>
-				HttpResponse.json({ ...approvals, waiting: [] }),
-			),
-		);
+		msw.use(http.get(approvalsUrl, () => HttpResponse.json({ ...approvals, waiting: [] })));
 	},
 	play: async ({ canvas }) => {
 		await expect(await canvas.findByText(/^Nothing waiting/)).toBeVisible();
@@ -189,7 +184,7 @@ export const HostRequestOutsideTheChat = meta.story({
 			call: { ...pending.call, input: { host: "api.acme.example" } },
 		};
 		msw.use(
-			http.get(`${API}/workspaces/:workspace/chats/approvals`, () =>
+			http.get(approvalsUrl, () =>
 				HttpResponse.json({ waiting: [outside], answered: [] } satisfies WorkspaceApprovals),
 			),
 		);
@@ -200,5 +195,119 @@ export const HostRequestOutsideTheChat = meta.story({
 			card.getByText(/Growth Desk wants the project's computer to reach a new host/),
 		).toBeVisible();
 		await expect(card.getByText("api.acme.example")).toBeVisible();
+	},
+});
+
+/** A new workspace where no bot has asked for approval yet. */
+export const Empty = meta.story({
+	beforeEach({ msw }) {
+		msw.use(http.get(approvalsUrl, () => HttpResponse.json({ waiting: [], answered: [] })));
+	},
+	play: async ({ canvas }) => {
+		await expect(await canvas.findByText("Nothing waiting on you")).toBeVisible();
+		await expect(canvas.queryByRole("heading", { name: "Resolved" })).toBeNull();
+	},
+});
+
+export const Loading = meta.story({
+	beforeEach({ msw }) {
+		msw.use(http.get(approvalsUrl, () => delay("infinite")));
+	},
+	play: async ({ canvas }) => {
+		await expect(await canvas.findByRole("status", { name: "Loading approvals" })).toBeVisible();
+	},
+});
+
+/** The first load and its automatic retry fail, then the member can try again. */
+export const LoadError = meta.story({
+	beforeEach({ msw }) {
+		let requests = 0;
+		msw.use(
+			http.get(approvalsUrl, () =>
+				++requests <= 2 ? HttpResponse.error() : HttpResponse.json(approvals),
+			),
+		);
+	},
+	play: async ({ canvas }) => {
+		await expect(await canvas.findByRole("alert")).toHaveTextContent("Couldn't load approvals");
+		await expect(canvas.getByRole("button", { name: "Try again" })).toBeEnabled();
+	},
+});
+
+/** Long names and the reason a request closed must be readable on a phone. */
+export const LongNames = meta.story({
+	globals: { viewport: { value: "iphone5", isRotated: false } },
+	beforeEach({ msw }) {
+		const pending = request("05", "stripe__send_quote", {
+			id: "approval-5",
+			status: "pending",
+			approvers: "chat",
+			decidedByName: null,
+			decidedAt: null,
+		});
+		const bot = { ...pending.bot, name: "EnterpriseCustomerRenewalsAndPartnerships" };
+		const decided = answered("06", "stripe__update_customer_subscription", {
+			status: "allowed",
+			decidedByName: "Rowan Ellis",
+			decidedAt: "2026-09-18T09:05:00.000Z",
+		});
+		const closed = request("07", "stripe__send_invoice", {
+			id: "approval-7",
+			status: "denied",
+			approvers: "chat",
+			decidedByName: null,
+			decidedAt: null,
+			closedBecause: "automationRunEnded",
+		});
+		const list: WorkspaceApprovals = {
+			waiting: [{ ...pending, bot }],
+			answered: [
+				{ ...decided, bot },
+				{
+					...closed,
+					call: { ...closed.call, status: "failed" },
+					answer: { status: "closed", closedAt: "2026-09-18T09:00:00.000Z" },
+				},
+			],
+		};
+		msw.use(http.get(approvalsUrl, () => HttpResponse.json(list)));
+	},
+	play: async ({ canvas }) => {
+		const card = await canvas.findByRole("article", { name: /Send quote/ });
+		await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
+		const action = canvas.getByText("Update customer subscription");
+		await expect(action.scrollWidth).toBeLessThanOrEqual(action.clientWidth);
+		await expect(canvas.getByRole("link", { name: /Send invoice/ })).toHaveTextContent(
+			"The automation run ended.",
+		);
+	},
+});
+
+/** Keyboard navigation continues from the first request revealed by Show more. */
+export const OlderRequests = meta.story({
+	globals: { viewport: { value: "iphone12", isRotated: false } },
+	beforeEach({ msw }) {
+		const history = Array.from({ length: 12 }, (_, index) =>
+			answered(String(10 + index), index === 10 ? "gmail__create_draft" : "gmail__send_email", {
+				status: "allowed",
+				decidedByName: "Rowan Ellis",
+				decidedAt: new Date(Date.UTC(2026, 8, 18, 9, 30 - index)).toISOString(),
+			}),
+		);
+		msw.use(http.get(approvalsUrl, () => HttpResponse.json({ waiting: [], answered: history })));
+	},
+	play: async ({ canvas, userEvent }) => {
+		const showMore = await canvas.findByRole("button", { name: "Show 2 more" });
+		await expect(canvas.queryByRole("link", { name: /Create draft/ })).toBeNull();
+		showMore.focus();
+		await userEvent.keyboard("{Enter}");
+		const firstOlder = await canvas.findByRole("link", { name: /Create draft/ });
+		await expect(firstOlder).toHaveFocus();
+		const tabs = canvas.queryByRole("navigation", { name: "Tabs" });
+		if (tabs) {
+			await expect(firstOlder.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+				tabs.getBoundingClientRect().top,
+			);
+		}
 	},
 });

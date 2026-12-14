@@ -411,11 +411,6 @@
 		"SidebarMenuButton": 3,
 		"import MemberAvatar from @/screens/member-avatar.tsx": 1
 	},
-	"packages/web/src/shell/Approvals.tsx": {
-		"<button>": 1,
-		"SectionLabel": 3,
-		"import SectionLabel from @/ui/primitives/section-label.tsx": 1
-	},
 	"packages/web/src/shell/Automations.tsx": {
 		"import ProblemMark from @/shell/attention-dot.tsx": 1,
 		"import useRender from @base-ui/react/use-render": 1

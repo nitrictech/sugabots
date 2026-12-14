@@ -1,7 +1,7 @@
 import type { AnsweredApproval, ApprovalRequest } from "@sugabots/contracts";
 import { Link, linkOptions } from "@tanstack/react-router";
 import { ChevronRight, ShieldCheck } from "lucide-react";
-import { useState } from "react";
+import { type Ref, useEffect, useId, useRef, useState } from "react";
 import {
 	hostRequestPresentation,
 	useApprovalToolSource,
@@ -10,17 +10,28 @@ import {
 import { closedApprovalMessage } from "@/lib/approvals.ts";
 import { useReviewToolCall } from "@/lib/chat-query.ts";
 import { useWorkspaceApprovals } from "@/lib/chats.ts";
+import { formatListTime } from "@/lib/list-time.ts";
 import { stepLabel } from "@/lib/tool-names.ts";
 import { PendingApprovalAnswer, RequestChatLink } from "@/screens/ApprovalPage.tsx";
 import { ConnectorMark } from "@/screens/connector-mark.tsx";
 import { ApprovalDestination, FoldedRequest } from "@/screens/ToolApprovalCard.tsx";
 import { awaitsApproval } from "@/screens/tool-activity.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
-import { ListTime, Page } from "@/shell/Page.tsx";
-import { SectionLabel } from "@/ui/primitives/section-label.tsx";
+import { DirectoryBody, Page } from "@/shell/Page.tsx";
+import { EmptyState } from "@/ui/patterns/empty-state.tsx";
+import { SettingsGroup } from "@/ui/patterns/settings-page.tsx";
+import { Alert, AlertTitle } from "@/ui/primitives/alert.tsx";
+import { Badge } from "@/ui/primitives/badge.tsx";
+import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
+import { Row, Stack } from "@/ui/primitives/layout.tsx";
+import { ListRow } from "@/ui/primitives/list-row.tsx";
+import { Separator } from "@/ui/primitives/separator.tsx";
+import { Skeleton } from "@/ui/primitives/skeleton.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
+import { Heading, Text } from "@/ui/primitives/typography.tsx";
 
-/** How many answered requests show before Show older. */
+/** How many resolved requests to show before the member asks for more. */
 const ANSWERED_SHOWN = 10;
 
 /**
@@ -30,96 +41,97 @@ const ANSWERED_SHOWN = 10;
  */
 export function Approvals() {
 	const approvals = useWorkspaceApprovals();
+	const waitingHeading = useId();
 	const waiting = approvals.data?.waiting ?? [];
 	const answered = approvals.data?.answered ?? [];
+	const hasResolved = answered.length > 0;
 	const [showAll, setShowAll] = useState(false);
 	const answeredShown = showAll ? answered : answered.slice(0, ANSWERED_SHOWN);
+	const firstOlder = useRef<HTMLAnchorElement>(null);
+
+	// The button disappears when its requests appear. Keep keyboard focus in the list.
+	useEffect(() => {
+		if (showAll) firstOlder.current?.focus();
+	}, [showAll]);
 
 	return (
 		<Page title="Approvals" place={{ kind: "tab" }}>
-			<div className="flex flex-col gap-3 px-6 pt-6 pb-12 max-md:px-4 max-md:pt-1.5">
+			<DirectoryBody>
+				{approvals.isPending && (
+					<Stack role="status" aria-label="Loading approvals" gap={3}>
+						<Skeleton aria-hidden className="h-4 w-28" />
+						<Skeleton aria-hidden className="h-44" />
+					</Stack>
+				)}
 				{approvals.isError && (
-					<p className="m-0 px-1 text-muted-foreground">Approvals couldn't be loaded.</p>
+					<Alert variant="destructive">
+						<Row wrap gap={2} justify="between">
+							<AlertTitle>Couldn't load approvals.</AlertTitle>
+							<Button
+								variant="secondary"
+								size="sm"
+								disabled={approvals.isFetching}
+								onClick={() => void approvals.refetch()}
+							>
+								Try again
+							</Button>
+						</Row>
+					</Alert>
 				)}
-				{approvals.isSuccess && (
-					<>
-						{waiting.length === 0 ? (
-							<NothingWaiting />
-						) : (
+				{approvals.isSuccess && waiting.length === 0 && (
+					<EmptyState
+						title="Nothing waiting on you"
+						icon={!hasResolved && <ShieldCheck />}
+						compact={hasResolved}
+						page={hasResolved ? undefined : "min"}
+					>
+						Bots ask here before they do anything you need to allow.
+					</EmptyState>
+				)}
+				{approvals.isSuccess && waiting.length > 0 && (
+					<section aria-labelledby={waitingHeading} className="flex flex-col gap-2.5">
+						<Heading level={2} variant="label" id={waitingHeading} className="mx-0.5">
+							Waiting on you
+						</Heading>
+						<ul className="flex flex-col gap-3">
+							{waiting.map((request) => (
+								<li key={request.call.id}>
+									<WaitingCard request={request} />
+								</li>
+							))}
+						</ul>
+					</section>
+				)}
+				{approvals.isSuccess && hasResolved && (
+					<SettingsGroup label="Resolved" headingLevel={2}>
+						<ul>
+							{answeredShown.map((request, index) => (
+								<li key={request.call.id}>
+									{index > 0 && <Separator aria-hidden />}
+									<ResolvedRow
+										request={request}
+										ref={index === ANSWERED_SHOWN ? firstOlder : undefined}
+									/>
+								</li>
+							))}
+						</ul>
+						{answered.length > answeredShown.length && (
 							<>
-								<SectionHeading>Waiting on you</SectionHeading>
-								<ul className="m-0 flex list-none flex-col gap-2 p-0 pb-5">
-									{waiting.map((request) => (
-										<li key={request.call.id}>
-											<WaitingCard request={request} />
-										</li>
-									))}
-								</ul>
-							</>
-						)}
-						{answered.length > 0 && (
-							<>
-								<SectionHeading>Resolved</SectionHeading>
-								<ul className="m-0 flex list-none flex-col p-0">
-									{answeredShown.map((request) => (
-										<li key={request.call.id}>
-											<ResolvedRow request={request} />
-										</li>
-									))}
-								</ul>
-								{answered.length > answeredShown.length && (
-									<button
-										type="button"
-										onClick={() => setShowAll(true)}
-										// As Open chat is on a request's page, centred and sized for a thumb on a phone.
-										className="focus-ring self-start rounded-sm px-1 font-medium text-xs text-primary max-md:self-center max-md:py-2 max-md:text-sm"
-									>
+								<Separator aria-hidden />
+								<ListRow
+									onClick={() => setShowAll(true)}
+									className="justify-center scroll-mb-(--tab-bar-space)"
+								>
+									<Text weight="medium" size="sm">
 										Show {answered.length - answeredShown.length} more
-									</button>
-								)}
+									</Text>
+								</ListRow>
 							</>
 						)}
-					</>
+					</SettingsGroup>
 				)}
-			</div>
+			</DirectoryBody>
 		</Page>
-	);
-}
-
-/** In place of the waiting requests while there are none: a card saying so, and what would come here. */
-function NothingWaiting() {
-	return (
-		// On a phone, as tall as the card at the top of the next tab's Settings, so moving between them is still.
-		<div className="mb-5 flex items-center gap-3.5 rounded-xl border border-border bg-card p-4 max-md:mb-3 max-md:min-h-24 max-md:rounded-2xl max-md:py-0">
-			<span
-				aria-hidden
-				className="grid size-10 shrink-0 place-items-center rounded-lg bg-secondary text-muted-foreground"
-			>
-				<ShieldCheck size={20} strokeWidth={1.75} />
-			</span>
-			<div className="flex min-w-0 flex-col gap-0.5">
-				<p className="m-0 font-medium text-sm text-foreground">Nothing waiting on you</p>
-				<p className="m-0 text-xs text-muted-foreground max-md:text-sm">
-					Bots ask here before they do anything you need to allow.
-				</p>
-			</div>
-		</div>
-	);
-}
-
-/**
- * A section's quiet heading. On a phone it is set as Settings' group headings
- * are, the next tab's, at the same size and inset and as far from what it
- * heads (with the list's 12px gap, 10px), so moving between them is still.
- */
-function SectionHeading({ children }: { children: string }) {
-	return (
-		<SectionLabel
-			headingLevel={2}
-			className="px-1 max-md:-mb-0.5 max-md:px-0.5 max-md:leading-normal"
-		>
-			{children}
-		</SectionLabel>
 	);
 }
 
@@ -146,14 +158,13 @@ function WaitingCard({ request }: { request: ApprovalRequest }) {
 	const { project, askedIn: asked } = useAskedIn(request);
 	const review = useReviewToolCall(request.chatId, call.approval?.id);
 	return (
-		<article
+		<Surface
+			as="article"
 			aria-label={`${bot.name}: ${action}`}
-			className="flex flex-col gap-3 rounded-xl border border-border p-4 max-md:rounded-2xl max-md:bg-card max-md:p-3.5"
+			variant="card"
+			className="wrap-anywhere"
 		>
-			<Link
-				{...approvalLink(request)}
-				className="focus-ring -m-1 flex items-start gap-3 rounded-lg p-1 max-md:items-center"
-			>
+			<ListRow render={<Link {...approvalLink(request)} />} className="items-start">
 				{hostRequest ? (
 					<ConnectorMark name={action} icon={hostRequest.icon} size="md" />
 				) : connector ? (
@@ -161,26 +172,23 @@ function WaitingCard({ request }: { request: ApprovalRequest }) {
 				) : (
 					<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={24} />
 				)}
-				<div className="flex min-w-0 flex-1 flex-col gap-0.5">
-					<h3 className="m-0 font-semibold text-sm text-foreground max-md:font-medium max-md:text-base">
+				<Stack gap={1} className="-mt-1 min-w-0 flex-1">
+					<Heading level={3} size="base">
 						{action}
-					</h3>
-					<span className="text-muted-foreground text-xs">
+					</Heading>
+					<Text tone="muted" size="xs">
 						{hostRequest ? (
 							<SpacedText parts={[hostRequest.description, asked]} />
 						) : (
 							`${bot.name} asked ${asked}`
 						)}
-					</span>
-				</div>
-				<ChevronRight
-					aria-hidden
-					size={16}
-					strokeWidth={2}
-					className="shrink-0 text-muted-foreground md:hidden"
-				/>
-			</Link>
-			<div className="ml-9 min-w-0 max-md:ml-0">
+					</Text>
+				</Stack>
+				<Text tone="muted" className="shrink-0 self-center">
+					<ChevronRight aria-hidden size={16} />
+				</Text>
+			</ListRow>
+			<div className="px-4 py-3">
 				<ApprovalDestination
 					botName={bot.name}
 					browserUrl={call.approval?.browserUrl}
@@ -193,59 +201,64 @@ function WaitingCard({ request }: { request: ApprovalRequest }) {
 					waiting={call.approval?.status === "pending"}
 				/>
 				<FoldedRequest input={call.input} />
+				<Row wrap justify="between" gap={3} className="mt-3 max-md:flex-col max-md:items-stretch">
+					<PendingApprovalAnswer request={request} actionLabel={action} review={review} />
+					<RequestChatLink
+						request={request}
+						project={project}
+						className={buttonVariants({ variant: "ghost", size: "sm", className: "max-md:hidden" })}
+					/>
+				</Row>
 			</div>
-			<div className="ml-9 flex flex-wrap items-center gap-3 max-md:ml-0 max-md:flex-col max-md:items-stretch">
-				<PendingApprovalAnswer request={request} actionLabel={action} review={review} />
-				<span className="flex-1 max-md:hidden" />
-				<RequestChatLink
-					request={request}
-					project={project}
-					// A phone reaches the chat from the request's own page.
-					className="focus-ring rounded-sm text-xs text-muted-foreground hover:text-foreground max-md:hidden"
-				/>
-			</div>
-		</article>
+		</Surface>
 	);
 }
 
 /** A resolved request: who asked, what it would have done, and how it ended. */
-function ResolvedRow({ request }: { request: AnsweredApproval }) {
+function ResolvedRow({
+	request,
+	ref,
+}: {
+	request: AnsweredApproval;
+	ref?: Ref<HTMLAnchorElement>;
+}) {
 	const { bot, answer, call } = request;
 	const action = stepLabel(call.tool);
 	const hostRequest = hostRequestPresentation(call.tool, bot.name);
+	const at = answer.status === "closed" ? answer.closedAt : answer.decidedAt;
 	return (
-		<Link
-			{...approvalLink(request)}
-			className="focus-ring flex items-center gap-3 rounded-lg px-3 py-2.5 text-xs transition-colors hover:bg-muted/50 max-md:min-h-14 max-md:px-1 max-md:text-sm max-md:active:bg-accent"
+		<ListRow
+			render={<Link {...approvalLink(request)} ref={ref} />}
+			className="scroll-mb-(--tab-bar-space) items-start"
 		>
 			{hostRequest ? (
 				<ConnectorMark name={action} icon={hostRequest.icon} size="md" />
 			) : (
-				<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={20} />
+				<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={24} />
 			)}
-			{/* On a phone, what it would have done over which bot, as two lines. */}
-			<div className="min-w-0 flex-1">
-				<div className="truncate text-muted-foreground max-md:flex max-md:flex-col max-md:gap-0.5">
-					<span className="text-foreground max-md:order-2 max-md:truncate max-md:text-xs max-md:text-muted-foreground">
+			<Stack gap={1} className="min-w-0 flex-1 wrap-anywhere">
+				<Row align="start" justify="between" gap={3}>
+					<Text size="sm" weight="medium" className="-mt-1">
+						{action}
+					</Text>
+					{answer.status !== "closed" && (
+						<Badge variant="secondary">{answer.status === "allowed" ? "Allowed" : "Denied"}</Badge>
+					)}
+				</Row>
+				<Row align="baseline" gap={2.5}>
+					<Text size="xs" tone="muted">
 						{hostRequest?.description ?? bot.name}
-					</span>{" "}
-					<span className="max-md:truncate max-md:text-foreground">{action}</span>
-				</div>
+					</Text>
+					<Text size="xs" tone="muted" className="shrink-0 whitespace-nowrap">
+						<time dateTime={at}>{formatListTime(new Date(at), new Date())}</time>
+					</Text>
+				</Row>
 				{answer.status === "closed" && (
-					<p className="mt-1 mb-0 text-muted-foreground text-xs wrap-anywhere">
+					<Text as="p" size="xs" tone="muted">
 						{closedApprovalMessage(call, bot.name)}
-					</p>
+					</Text>
 				)}
-			</div>
-			{answer.status !== "closed" && (
-				<span className="shrink-0 text-muted-foreground text-xs">
-					{answer.status === "allowed" ? "Allowed" : "Denied"}
-				</span>
-			)}
-			<ListTime
-				at={answer.status === "closed" ? answer.closedAt : answer.decidedAt}
-				className="w-16 text-right"
-			/>
-		</Link>
+			</Stack>
+		</ListRow>
 	);
 }
