@@ -1,4 +1,5 @@
 import { cn } from "cn";
+import { TextAlignStartIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Heading } from "@/docs/pages";
 
@@ -33,16 +34,19 @@ export function OnThisPage({ headings }: { headings: readonly Heading[] }) {
 
 	return (
 		<nav aria-label="On this page">
-			<p className="pb-3 text-sm font-semibold">On this page</p>
-			<ul className="flex flex-col border-l">
+			<p className="flex items-center gap-2 pb-3 text-sm font-medium text-foreground">
+				<TextAlignStartIcon aria-hidden className="size-4 text-landing-muted" />
+				On this page
+			</p>
+			<ul className="flex flex-col gap-0.5">
 				{headings.map(({ id, text }) => (
 					<li key={id}>
 						<a
 							href={`#${id}`}
 							aria-current={id === current ? "location" : undefined}
 							className={cn(
-								"-ml-px block border-l-2 border-transparent py-1 pl-3 text-sm text-muted-foreground transition-colors hover:text-foreground",
-								id === current && "border-brand font-medium text-foreground",
+								"block py-1 text-sm text-landing-muted transition-colors hover:text-foreground",
+								id === current && "font-medium text-foreground",
 							)}
 						>
 							{text}

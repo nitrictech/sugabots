@@ -4,6 +4,7 @@
  * redirects. Built by Wrangler, not Vite.
  */
 
+import { firstDocPage } from "./docs/nav.ts";
 import { MARKDOWN_CONTENT_TYPE, markdownPath, markdownResponse } from "./markdown.ts";
 import { NOT_FOUND_PAGE_PATH } from "./not-found.ts";
 import { renamedDocsPath } from "./renamed-docs.ts";
@@ -15,6 +16,9 @@ import { fileUrl } from "./site-meta.ts";
  * redirects here, so replacing the invite is a change to this line alone.
  */
 const DISCORD_INVITE = "https://discord.gg/YPuHCVAsx";
+
+/** Where `/docs` opens the docs: their first page, as the site's own router sends it too. */
+const DOCS_START = `/docs/${firstDocPage.slug}`;
 
 export interface Env {
 	/** The built site in `dist/client`. */
@@ -32,6 +36,10 @@ export default {
 		if (pathname === DISCORD_PATH || pathname === `${DISCORD_PATH}/`) {
 			// Temporary, so browsers don't keep sending members to a replaced invite.
 			return Response.redirect(DISCORD_INVITE, 302);
+		}
+		if (pathname === "/docs" || pathname === "/docs/") {
+			// Temporary, so `/docs` can become a page of its own again.
+			return Response.redirect(new URL(DOCS_START, request.url), 302);
 		}
 		const renamed = renamedDocsPath(pathname);
 		if (renamed) return Response.redirect(new URL(renamed, request.url), 301);

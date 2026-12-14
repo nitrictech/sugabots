@@ -1,7 +1,9 @@
+import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import { loadEnv } from "vite";
 import { defineConfig } from "vitest/config";
 import { testDatabaseUrl } from "./packages/core/src/database/test-database.ts";
+import { docsMdx } from "./packages/website/docs-mdx.ts";
 
 // A database of the tests' own, always. The store tests write rows and queue
 // jobs, so sharing the development one means junk in the sidebar and a running
@@ -67,6 +69,12 @@ export default defineConfig({
 				},
 			},
 			{
+				// The docs' MDX compiled as the site's build compiles it, so tests can
+				// load the real pages, and `@/` as the site imports it.
+				plugins: [docsMdx()],
+				resolve: {
+					alias: { "@": fileURLToPath(new URL("packages/website/src/", import.meta.url)) },
+				},
 				test: {
 					name: "website",
 					root: "packages/website",

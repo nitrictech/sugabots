@@ -1,4 +1,5 @@
 import { SugabotsMark } from "@sugabots/avatars";
+import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { MenuIcon, XIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
@@ -9,8 +10,8 @@ import { siteColumn } from "@/layout";
 import { siteLinks } from "@/site-links";
 
 /**
- * The header's colours: the visitor's colour scheme, as the docs and guides
- * follow it, or inside a `data-landing` page, the landing page's dark UI.
+ * The header's colours: the site's own, or inside a `data-landing` page, the
+ * landing page's.
  */
 const colours = {
 	bar: "border-border bg-background/82 in-data-landing:border-landing-line in-data-landing:bg-landing-page/82",
@@ -32,23 +33,23 @@ const colours = {
 interface SiteHeaderProps {
 	/** Where its clicks are counted as coming from. */
 	placement: CallToActionPlacement;
-	/** The page is in the docs, where the badge stands in for the Docs link. */
+	/** The page is in the docs, which marks the Docs link as the current section. */
 	inDocs?: boolean;
-	/** A label beside the logo, linking to the section's start: Docs, in the docs. */
-	badge?: { label: string; href: string };
 	/** Where the logo leads: the top of the page, on the landing page. */
 	homeHref?: string;
 	/** What the menu button opens on small screens, in place of the site's links: the docs' page list. */
 	menu?: ReactNode;
+	/** A search box for the section, centred between the links and the calls to action: the docs'. */
+	search?: ReactNode;
 }
 
 /** Every page's header: the logo, Docs, and the calls to action, with a line under it. */
 export function SiteHeader({
 	placement,
 	inDocs = false,
-	badge,
 	homeHref = "/",
 	menu,
+	search,
 }: SiteHeaderProps) {
 	const track = (cta: Parameters<typeof trackCallToActionClick>[0]) => () =>
 		trackCallToActionClick(cta, placement);
@@ -57,6 +58,9 @@ export function SiteHeader({
 		colours.text,
 		colours.link,
 	);
+
+	// On a phone, a section's search button takes the room of GitHub and Discord, which the footer also links.
+	const communityLink = cn(iconButton, search && "hidden sm:grid");
 
 	return (
 		<header className={cn("sticky top-0 z-20 border-b backdrop-blur-md", colours.bar)}>
@@ -67,39 +71,37 @@ export function SiteHeader({
 					siteColumn,
 				)}
 			>
-				<div className="flex items-center gap-2.5">
-					<a href={homeHref} className={cn("flex items-center gap-2.5", colours.text)}>
-						<SugabotsMark className="size-8" />
-						<span className="text-lg font-bold tracking-normal">Sugabots</span>
-					</a>
-					{badge && (
-						<a
-							href={badge.href}
-							className="rounded-full bg-secondary px-2.5 py-0.5 text-sm font-bold text-secondary-foreground"
-						>
-							{badge.label}
-						</a>
+				<a href={homeHref} className={cn("flex items-center gap-2.5", colours.text)}>
+					<SugabotsMark className="size-8" />
+					<span className="text-lg font-bold tracking-normal">Sugabots</span>
+				</a>
+				{/* The router's link, so going to the docs' home from a docs page keeps their page list. */}
+				<Link
+					to={siteLinks.docs}
+					// Marked as the page only on the docs' home; elsewhere in the docs, as the section below.
+					activeOptions={{ exact: true, includeSearch: false }}
+					onClick={track("docs")}
+					// The section, not the page: the docs' own list marks the page being read.
+					aria-current={inDocs ? "true" : undefined}
+					className={cn(
+						"ml-3 hidden rounded-lg px-3 py-2 text-sm font-medium lg:block",
+						colours.link,
+						inDocs && "text-foreground",
 					)}
-				</div>
-				{!inDocs && (
-					<a
-						href={siteLinks.docs}
-						onClick={track("docs")}
-						className={cn(
-							"ml-3 hidden rounded-lg px-3 py-2 text-sm font-medium lg:block",
-							colours.link,
-						)}
-					>
-						Docs
-					</a>
+				>
+					Docs
+				</Link>
+				{search ? (
+					<div className="flex flex-1 justify-end lg:justify-center lg:px-4">{search}</div>
+				) : (
+					<span className="flex-1" />
 				)}
-				<span className="flex-1" />
 				<div className="flex items-center gap-1.5">
 					<a
 						href={siteLinks.github}
 						onClick={track("github")}
 						aria-label="GitHub"
-						className={iconButton}
+						className={communityLink}
 					>
 						<GitHubIcon className="size-5" />
 					</a>
@@ -107,7 +109,7 @@ export function SiteHeader({
 						href={siteLinks.discord}
 						onClick={track("discord")}
 						aria-label="Discord"
-						className={iconButton}
+						className={communityLink}
 					>
 						<DiscordIcon className="size-5" />
 					</a>

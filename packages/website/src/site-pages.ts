@@ -7,6 +7,5 @@ import { docGroups } from "./docs/nav.ts";
  */
 export const sitePagePaths: readonly string[] = [
 	"/",
-	"/docs",
 	...docGroups.flatMap((group) => group.pages.map(({ slug }) => `/docs/${slug}`)),
 ];

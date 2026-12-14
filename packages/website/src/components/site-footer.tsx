@@ -7,8 +7,8 @@ import { siteColumn } from "@/layout";
 import { siteLinks } from "@/site-links";
 
 /**
- * The footer's colours: the visitor's colour scheme, as the docs and guides
- * follow it, or inside a `data-landing` page, the landing page's dark UI.
+ * The footer's colours: the site's own, or inside a `data-landing` page, the
+ * landing page's.
  */
 const colours = {
 	line: "border-border in-data-landing:border-landing-line",
