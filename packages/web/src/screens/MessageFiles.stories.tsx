@@ -1,6 +1,7 @@
 import type { FilePart } from "@sugabots/contracts";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
+import { Surface } from "@/ui/primitives/surface.tsx";
 import { MessageFiles } from "./MessageFiles.tsx";
 
 /*
@@ -57,9 +58,9 @@ const meta = preview.meta({
 	args: { files: [acmeRequest], fileUrl },
 	decorators: [
 		(Story) => (
-			<div className="max-w-2xl bg-background p-5">
+			<Surface padding={5} className="max-w-2xl">
 				<Story />
-			</div>
+			</Surface>
 		),
 	],
 });

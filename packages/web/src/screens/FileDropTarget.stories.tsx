@@ -1,5 +1,6 @@
 import { expect, fn } from "storybook/test";
 import preview from "#storybook/preview";
+import { Text } from "@/ui/primitives/typography.tsx";
 import { FileDropTarget } from "./FileDropTarget.tsx";
 
 /*
@@ -14,8 +15,8 @@ const meta = preview.meta({
 		onDropFiles: fn(),
 		className: "flex h-96 flex-col rounded-xl border bg-background",
 		children: (
-			<div className="flex flex-1 items-end p-5 text-muted-foreground">
-				The chat's messages and composer sit here.
+			<div className="flex flex-1 items-end p-5">
+				<Text tone="muted">The chat's messages and composer sit here.</Text>
 			</div>
 		),
 	},

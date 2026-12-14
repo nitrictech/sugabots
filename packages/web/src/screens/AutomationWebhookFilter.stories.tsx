@@ -2,12 +2,13 @@ import { MAX_WEBHOOK_FILTER_TESTS, MAX_WEBHOOK_FILTER_VALUES } from "@sugabots/c
 import { type ComponentProps, useState } from "react";
 import { expect, fn, mocked, waitFor } from "storybook/test";
 import preview from "#storybook/preview";
+import { Surface } from "@/ui/primitives/surface.tsx";
 import { FilterGroup } from "./AutomationWebhookFilter.tsx";
 
 function FilterExample({ filter: initial, onChange }: ComponentProps<typeof FilterGroup>) {
 	const [filter, setFilter] = useState(initial);
 	return (
-		<div className="max-w-lg bg-background p-4">
+		<Surface padding={4} className="max-w-lg">
 			<FilterGroup
 				filter={filter}
 				onChange={async (next) => {
@@ -15,7 +16,7 @@ function FilterExample({ filter: initial, onChange }: ComponentProps<typeof Filt
 					setFilter(next);
 				}}
 			/>
-		</div>
+		</Surface>
 	);
 }
 

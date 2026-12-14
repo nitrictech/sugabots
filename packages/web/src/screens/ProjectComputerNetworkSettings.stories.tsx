@@ -6,6 +6,7 @@ import { expect, waitFor } from "storybook/test";
 import preview from "#storybook/preview";
 import { storyBots } from "@/shell/story-fixtures.test-support.ts";
 import { SettingsPage } from "@/ui/patterns/settings-page.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
 import { storyProjects } from "../story-app.test-support.tsx";
 import { ProjectComputerNetworkSettings } from "./ProjectComputerNetworkSettings.tsx";
 
@@ -59,9 +60,9 @@ function Preview({ children }: { children: ReactNode }) {
 	useEffect(() => () => queryClient.clear(), [queryClient]);
 	return (
 		<QueryClientProvider client={queryClient}>
-			<div className="flex min-h-screen flex-col bg-background">
+			<Surface className="flex min-h-screen flex-col">
 				<SettingsPage title={project.name}>{children}</SettingsPage>
-			</div>
+			</Surface>
 		</QueryClientProvider>
 	);
 }

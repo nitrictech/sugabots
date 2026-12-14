@@ -5,6 +5,7 @@ import { expect } from "storybook/test";
 import preview from "#storybook/preview";
 import { Button } from "@/ui/primitives/button.tsx";
 import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import { BotAvatar } from "./Bot.tsx";
 
 const meta = preview.meta({
@@ -26,13 +27,15 @@ export const Palette = meta.story({
 		>
 			<span />
 			{botEyes.map((eyes) => (
-				<span key={eyes} className="text-center text-muted-foreground text-xs">
+				<Text key={eyes} size="xs" tone="muted" align="center">
 					{eyes}
-				</span>
+				</Text>
 			))}
 			{botColors.map((color) => (
 				<div key={color} className="contents">
-					<span className="pr-2 text-muted-foreground text-xs">{color}</span>
+					<Text size="xs" tone="muted" className="mr-2">
+						{color}
+					</Text>
 					{botEyes.map((eyes) => (
 						<BotAvatar key={eyes} color={color} eyes={eyes} shape="circle" size={44} />
 					))}
@@ -86,7 +89,11 @@ export const Shapes = meta.story({
 						shape={shape}
 						size={56}
 					/>
-					<figcaption className="text-muted-foreground text-xs">{shape}</figcaption>
+					<figcaption>
+						<Text as="div" size="xs" tone="muted">
+							{shape}
+						</Text>
+					</figcaption>
 				</figure>
 			))}
 		</div>
@@ -192,7 +199,11 @@ export const Moods = meta.story({
 						size={96}
 						lively={{ mood }}
 					/>
-					<figcaption className="text-muted-foreground text-xs">{moodLabel(mood)}</figcaption>
+					<figcaption>
+						<Text as="div" size="xs" tone="muted">
+							{moodLabel(mood)}
+						</Text>
+					</figcaption>
 				</figure>
 			))}
 		</div>

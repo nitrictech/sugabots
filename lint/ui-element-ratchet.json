@@ -39,9 +39,6 @@
 		"<div> classes": 3,
 		"<span> classes": 9
 	},
-	"packages/web/src/screens/AutomationWebhookFilter.stories.tsx": {
-		"<div> classes": 1
-	},
 	"packages/web/src/screens/AutomationWebhookFilter.tsx": {
 		"<fieldset> classes": 4,
 		"<label> classes": 2,
@@ -113,7 +110,7 @@
 		"<span> classes": 3
 	},
 	"packages/web/src/screens/ComposerAttachments.stories.tsx": {
-		"<ul> classes": 3
+		"<ul> classes": 2
 	},
 	"packages/web/src/screens/ComposerAttachments.tsx": {
 		"<div> classes": 7,
@@ -184,9 +181,6 @@
 		"<span> classes": 4,
 		"<textarea> classes": 2
 	},
-	"packages/web/src/screens/DetailsPanel.stories.tsx": {
-		"<div> classes": 1
-	},
 	"packages/web/src/screens/DetailsPanel.tsx": {
 		"<a> classes": 6,
 		"<button> classes": 19,
@@ -222,9 +216,6 @@
 		"<section> classes": 2,
 		"<span> classes": 1,
 		"<ul> classes": 3
-	},
-	"packages/web/src/screens/FileDropTarget.stories.tsx": {
-		"<div> classes": 1
 	},
 	"packages/web/src/screens/FileDropTarget.tsx": {
 		"<div> classes": 7,
@@ -287,9 +278,6 @@
 		"<div> classes": 5,
 		"<span> classes": 5
 	},
-	"packages/web/src/screens/MessageFiles.stories.tsx": {
-		"<div> classes": 1
-	},
 	"packages/web/src/screens/MessageFiles.tsx": {
 		"<div> classes": 9,
 		"<p> classes": 3,
@@ -328,12 +316,6 @@
 	},
 	"packages/web/src/screens/ParticipantFaces.tsx": {
 		"<span> classes": 5
-	},
-	"packages/web/src/screens/ProjectComputerNetworkSettings.stories.tsx": {
-		"<div> classes": 1
-	},
-	"packages/web/src/screens/ProjectComputerSettings.stories.tsx": {
-		"<div> classes": 1
 	},
 	"packages/web/src/screens/ProjectComputerSettings.tsx": {
 		"<time> classes": 1
@@ -375,10 +357,6 @@
 		"<ol> classes": 2,
 		"<section> classes": 2,
 		"<span> classes": 11
-	},
-	"packages/web/src/screens/SidePanel.stories.tsx": {
-		"<div> classes": 1,
-		"<p> classes": 6
 	},
 	"packages/web/src/screens/SidePanel.tsx": {
 		"<aside> classes": 11,
@@ -507,10 +485,6 @@
 	"packages/web/src/screens/mentions.tsx": {
 		"<span> classes": 13
 	},
-	"packages/web/src/screens/slide-drawing.stories.tsx": {
-		"<figcaption> classes": 2,
-		"<ul> classes": 1
-	},
 	"packages/web/src/screens/slide-drawing.tsx": {
 		"<div> classes": 2
 	},
@@ -548,9 +522,8 @@
 	},
 	"packages/web/src/shell/Bot.stories.tsx": {
 		"<div> classes": 3,
-		"<figcaption> classes": 4,
 		"<p> classes": 3,
-		"<span> classes": 8
+		"<span> classes": 3
 	},
 	"packages/web/src/shell/HelpMenu.tsx": {
 		"<span> classes": 4

@@ -12,6 +12,7 @@ import { expect, fn, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { growthDesk } from "@/shell/story-fixtures.test-support.ts";
 import { storyModel } from "@/story-app.test-support.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
 import { DetailsPanel } from "./DetailsPanel.tsx";
 
 const WORKSPACE = growthDesk.workspaceId;
@@ -152,9 +153,9 @@ const meta = preview.meta({
 			useEffect(() => () => queryClient.clear(), [queryClient]);
 			return (
 				<QueryClientProvider client={queryClient}>
-					<div className="flex h-screen justify-end bg-background">
+					<Surface className="flex h-screen justify-end">
 						<Story />
-					</div>
+					</Surface>
 				</QueryClientProvider>
 			);
 		},

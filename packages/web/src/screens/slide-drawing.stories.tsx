@@ -5,6 +5,7 @@ import { DOMSerializer, type Node } from "@tiptap/pm/model";
 import { expect, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { LAYOUT_NAMES } from "@/lib/deck.ts";
+import { Text } from "@/ui/primitives/typography.tsx";
 import {
 	at,
 	BOTS,
@@ -71,7 +72,7 @@ const EVERY_LAYOUT_SLIDES = EVERY_LAYOUT.map(slideOf);
  */
 export const EveryLayout = meta.story({
 	render: () => (
-		<ul className="m-0 grid max-w-slide list-none grid-cols-2 gap-6 p-0 max-md:grid-cols-1">
+		<ul className="m-0 grid max-w-slide grid-cols-2 gap-6 p-0 max-md:grid-cols-1">
 			{EVERY_LAYOUT_SLIDES.map((slide) => {
 				const name = LAYOUT_NAMES[layoutOf(slide)];
 				return (
@@ -82,7 +83,11 @@ export const EveryLayout = meta.story({
 								serializer={serializer}
 								className="overflow-hidden rounded-lg ring-1 ring-border"
 							/>
-							<figcaption className="text-muted-foreground text-xs">{name}</figcaption>
+							<figcaption>
+								<Text as="div" size="xs" tone="muted">
+									{name}
+								</Text>
+							</figcaption>
 						</figure>
 					</li>
 				);
