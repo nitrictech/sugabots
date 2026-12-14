@@ -521,9 +521,6 @@
 		"<p> classes": 5,
 		"<span> classes": 2
 	},
-	"packages/web/src/screens/text-entry-row.tsx": {
-		"<span> classes": 3
-	},
 	"packages/web/src/screens/tool-access.tsx": {
 		"<span> classes": 2
 	},

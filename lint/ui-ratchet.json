@@ -401,9 +401,6 @@
 	"packages/web/src/screens/member-avatar.tsx": {
 		"AvatarFallback": 3
 	},
-	"packages/web/src/screens/text-entry-row.tsx": {
-		"Input": 1
-	},
 	"packages/web/src/screens/tool-access.tsx": {
 		"import SegmentedControl from @/ui/primitives/segmented-control.tsx": 1
 	},
