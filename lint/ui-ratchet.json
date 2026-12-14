@@ -35,11 +35,6 @@
 	"packages/web/src/screens/AutomationRepository.tsx": {
 		"import Note from @/ui/primitives/note.tsx": 1
 	},
-	"packages/web/src/screens/AutomationRun.tsx": {
-		"TypingDots": 1,
-		"import TitleTag from @/ui/primitives/title-tag.tsx": 1,
-		"import TypingDots from @/ui/primitives/typing-dots.tsx": 1
-	},
 	"packages/web/src/screens/AutomationTriggerKinds.tsx": {
 		"import SearchField from @/ui/patterns/search-field.tsx": 1
 	},

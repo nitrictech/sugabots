@@ -4,6 +4,7 @@ import { useState } from "react";
 import { expect } from "storybook/test";
 import preview from "#storybook/preview";
 import { growthDesk, revenue } from "@/shell/story-fixtures.test-support.ts";
+import { appHandlers } from "@/story-app.test-support.tsx";
 import { RunMessage } from "./AutomationRun.tsx";
 
 const endedEarly: Extract<ChatMessageItem, { kind: "run" }> = {
@@ -21,6 +22,9 @@ const endedEarly: Extract<ChatMessageItem, { kind: "run" }> = {
 const meta = preview.meta({
 	title: "Product/Automation Run",
 	component: RunMessage,
+	beforeEach({ msw }) {
+		msw.use(...appHandlers());
+	},
 	decorators: [
 		function WithQueries(Story) {
 			const [client] = useState(() => new QueryClient());
@@ -38,6 +42,20 @@ const meta = preview.meta({
 		chatId: "0199a3a0-0000-7000-8000-000000000401",
 		latest: false,
 		mentionable: [],
+	},
+});
+
+/** A long bot name leaves room for the time and running status on a phone. */
+export const Running = meta.story({
+	globals: { viewport: { value: "iphone12", isRotated: false } },
+	args: {
+		item: { ...endedEarly, state: "running" },
+		bot: { ...growthDesk, kind: "bot", name: "Growth and customer retention" },
+	},
+	play: async ({ canvas }) => {
+		const run = canvas.getByRole("article", { name: "Overnight outbound: Running", busy: true });
+		await expect(canvas.getByText("Running")).toBeVisible();
+		await expect(run.scrollWidth).toBeLessThanOrEqual(run.clientWidth);
 	},
 });
 

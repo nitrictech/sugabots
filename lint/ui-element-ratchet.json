@@ -29,11 +29,6 @@
 	"packages/web/src/screens/AutomationRepository.tsx": {
 		"<span> classes": 4
 	},
-	"packages/web/src/screens/AutomationRun.tsx": {
-		"<div> classes": 3,
-		"<p> classes": 6,
-		"<span> classes": 17
-	},
 	"packages/web/src/screens/AutomationWebhook.tsx": {
 		"<code> classes": 3,
 		"<div> classes": 3,
