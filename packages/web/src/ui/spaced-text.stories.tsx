@@ -2,7 +2,7 @@ import preview from "#storybook/preview";
 import { SpacedText } from "./spaced-text.tsx";
 
 const meta = preview.meta({
-	title: "Custom/Spaced Text",
+	title: "Primitives/Spaced Text/Examples",
 	component: SpacedText,
 	args: { parts: ["PDF", "2.4 MB"] },
 });

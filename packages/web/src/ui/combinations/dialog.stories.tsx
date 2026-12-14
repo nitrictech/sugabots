@@ -16,7 +16,7 @@ import { Field, FieldGroup, FieldLabel } from "@/ui/field.tsx";
 import { Input } from "@/ui/input.tsx";
 
 const meta = preview.meta({
-	title: "Combinations/Dialog",
+	title: "Primitives/Dialog/Combinations",
 	tags: ["ai-generated"],
 });
 

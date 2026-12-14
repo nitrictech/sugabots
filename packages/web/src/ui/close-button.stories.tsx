@@ -3,7 +3,7 @@ import preview from "#storybook/preview";
 import { CloseButton } from "./close-button.tsx";
 
 const meta = preview.meta({
-	title: "Controls/CloseButton",
+	title: "Patterns/To replace/Close Button",
 	component: CloseButton,
 	tags: ["ai-generated"],
 	args: { onClick: fn() },

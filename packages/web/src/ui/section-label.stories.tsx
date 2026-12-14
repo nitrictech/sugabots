@@ -13,7 +13,7 @@ import { SectionLabel } from "./section-label.tsx";
 import { sidebarRow } from "./sidebar-row.ts";
 
 const meta = preview.meta({
-	title: "Controls/SectionLabel",
+	title: "Primitives/To replace/Section Label",
 	component: SectionLabel,
 	tags: ["ai-generated"],
 	args: { children: "Workspace" },

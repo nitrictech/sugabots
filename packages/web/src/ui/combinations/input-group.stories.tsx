@@ -4,7 +4,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group.t
 import { Kbd } from "@/ui/kbd.tsx";
 
 const meta = preview.meta({
-	title: "Combinations/Input Group",
+	title: "Primitives/Input Group/Combinations",
 	tags: ["ai-generated"],
 });
 

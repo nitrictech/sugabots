@@ -2,7 +2,7 @@ import preview from "#storybook/preview";
 import { Meter } from "./meter.tsx";
 
 const meta = preview.meta({
-	title: "Custom/Meter",
+	title: "Primitives/Meter/Examples",
 	component: Meter,
 	args: { "aria-label": "Computer disk space used", value: 60 },
 	decorators: [

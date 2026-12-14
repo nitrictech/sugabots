@@ -2,7 +2,7 @@ import preview from "#storybook/preview";
 import { AttentionDot } from "./attention-dot.tsx";
 
 const meta = preview.meta({
-	title: "Controls/AttentionDot",
+	title: "Product/Attention Dot",
 	component: AttentionDot,
 	args: { attention: "needsYou", label: "Needs you" },
 });

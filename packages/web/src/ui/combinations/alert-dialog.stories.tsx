@@ -16,7 +16,7 @@ import {
 import { Button } from "@/ui/button.tsx";
 
 const meta = preview.meta({
-	title: "Combinations/Alert Dialog",
+	title: "Primitives/Alert Dialog/Combinations",
 	tags: ["ai-generated"],
 });
 

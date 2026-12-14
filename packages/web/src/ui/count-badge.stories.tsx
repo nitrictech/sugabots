@@ -3,7 +3,7 @@ import preview from "#storybook/preview";
 import { CountBadge } from "./count-badge.tsx";
 
 const meta = preview.meta({
-	title: "Controls/CountBadge",
+	title: "Primitives/To replace/Count Badge",
 	component: CountBadge,
 	tags: ["ai-generated"],
 	args: { count: 2, label: "2 waiting on you" },

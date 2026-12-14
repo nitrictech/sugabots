@@ -2,7 +2,7 @@ import preview from "#storybook/preview";
 import { TypingDots } from "./typing-dots.tsx";
 
 const meta = preview.meta({
-	title: "Controls/TypingDots",
+	title: "Primitives/To replace/Typing Dots",
 	component: TypingDots,
 });
 

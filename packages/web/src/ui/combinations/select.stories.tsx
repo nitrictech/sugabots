@@ -11,7 +11,7 @@ import {
 } from "@/ui/select.tsx";
 
 const meta = preview.meta({
-	title: "Combinations/Select",
+	title: "Primitives/Select/Combinations",
 	tags: ["ai-generated"],
 });
 

@@ -13,7 +13,7 @@ import {
 } from "@/ui/sidebar.tsx";
 
 const meta = preview.meta({
-	title: "Changed/Sidebar",
+	title: "Primitives/Sidebar/Changes",
 	tags: ["ai-generated"],
 	parameters: { layout: "fullscreen" },
 });

@@ -4,7 +4,7 @@ import preview from "#storybook/preview";
 import { IconButton } from "./icon-button.tsx";
 
 const meta = preview.meta({
-	title: "Controls/IconButton",
+	title: "Primitives/Icon Button/Examples",
 	component: IconButton,
 	tags: ["ai-generated"],
 	args: {

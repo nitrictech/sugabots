@@ -43,7 +43,7 @@ function NewProjectForm({ onSubmit }: { onSubmit: () => void }) {
 }
 
 const meta = preview.meta({
-	title: "Patterns/DialogForm",
+	title: "Patterns/Dialog Form",
 	component: DialogForm,
 	tags: ["ai-generated"],
 	args: { width: "compact" as const, onSubmit: fn(), children: <></> },

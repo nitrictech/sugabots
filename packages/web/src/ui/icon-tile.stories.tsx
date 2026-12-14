@@ -3,7 +3,7 @@ import preview from "#storybook/preview";
 import { IconTile } from "./icon-tile.tsx";
 
 const meta = preview.meta({
-	title: "Controls/IconTile",
+	title: "Primitives/To replace/Icon Tile",
 	component: IconTile,
 	args: { size: "md", children: <FileText /> },
 });

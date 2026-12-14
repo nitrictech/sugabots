@@ -3,7 +3,7 @@ import preview from "#storybook/preview";
 import { DeleteDialog } from "./delete-dialog.tsx";
 
 const meta = preview.meta({
-	title: "Patterns/DeleteDialog",
+	title: "Patterns/Delete Dialog",
 	component: DeleteDialog,
 	tags: ["ai-generated"],
 	args: {

@@ -2,7 +2,7 @@ import preview from "#storybook/preview";
 import { MiddleTruncated } from "./middle-truncated.tsx";
 
 const meta = preview.meta({
-	title: "Custom/Middle Truncated",
+	title: "Primitives/Middle Truncated/Examples",
 	component: MiddleTruncated,
 	args: { text: "Release notes.pdf" },
 });

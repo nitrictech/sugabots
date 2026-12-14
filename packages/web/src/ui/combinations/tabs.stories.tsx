@@ -2,7 +2,7 @@ import preview from "#storybook/preview";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs.tsx";
 
 const meta = preview.meta({
-	title: "Combinations/Tabs",
+	title: "Primitives/Tabs/Combinations",
 	tags: ["ai-generated"],
 });
 

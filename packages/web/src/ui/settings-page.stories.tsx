@@ -38,7 +38,7 @@ function AdvancedSwitch() {
 }
 
 const meta = preview.meta({
-	title: "Patterns/SettingsPage",
+	title: "Patterns/Settings Page",
 	component: SettingsPage,
 	tags: ["ai-generated"],
 	parameters: { layout: "fullscreen" },

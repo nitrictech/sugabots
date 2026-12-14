@@ -26,7 +26,7 @@ import { Table, TableBody, TableCell, TableRow } from "@/ui/table.tsx";
 import { Textarea } from "@/ui/textarea.tsx";
 
 const meta = preview.meta({
-	title: "Combinations/Card",
+	title: "Primitives/Card/Combinations",
 	tags: ["ai-generated"],
 });
 

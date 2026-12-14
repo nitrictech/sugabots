@@ -90,10 +90,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup
-
-      # The stories run headless, which needs only Chromium's headless shell.
-      - name: Install Chromium
-        run: bun run --cwd packages/web playwright install --with-deps --only-shell chromium
+      - uses: ./.github/actions/chromium
 
       - name: Test stories
         run: bun run test:storybook

@@ -7,6 +7,6 @@
 | Don't use for | For an ellipsis at the end, use Tailwind's [`truncate`](https://tailwindcss.com/docs/text-overflow#truncating-text). |
 | Built on | Tailwind CSS and the filename extension parser. |
 | File | [middle-truncated.tsx](../middle-truncated.tsx) |
-| Story | [Default](http://localhost:6006/?path=/story/custom-middle-truncated--default) |
+| Story | [Default](http://localhost:6006/?path=/story/primitives-middle-truncated-examples--default) |
 
-- **`text`** — Supply the full filename. [Story](http://localhost:6006/?path=/story/custom-middle-truncated--text)
+- **`text`** — Supply the full filename. [Story](http://localhost:6006/?path=/story/primitives-middle-truncated-examples--text)

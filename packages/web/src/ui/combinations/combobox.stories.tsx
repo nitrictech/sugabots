@@ -13,7 +13,7 @@ import { InputGroupAddon } from "@/ui/input-group.tsx";
 import { Item, ItemContent, ItemDescription, ItemTitle } from "@/ui/item.tsx";
 
 const meta = preview.meta({
-	title: "Combinations/Combobox",
+	title: "Primitives/Combobox/Combinations",
 	tags: ["ai-generated"],
 });
 

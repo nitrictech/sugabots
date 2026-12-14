@@ -3,7 +3,7 @@ import { Field, FieldTitle } from "@/ui/field.tsx";
 import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group.tsx";
 
 const meta = preview.meta({
-	title: "Combinations/Toggle Group",
+	title: "Primitives/Toggle Group/Combinations",
 	tags: ["ai-generated"],
 });
 

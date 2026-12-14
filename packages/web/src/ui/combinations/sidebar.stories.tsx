@@ -23,7 +23,7 @@ import {
  * and a menu action. One group action per group, and Avatar's stock small size, are approved choices.
  */
 const meta = preview.meta({
-	title: "Combinations/Sidebar",
+	title: "Primitives/Sidebar/Combinations",
 	parameters: { layout: "fullscreen" },
 });
 

@@ -11,7 +11,7 @@ import {
 } from "@/ui/empty.tsx";
 
 const meta = preview.meta({
-	title: "Combinations/Empty",
+	title: "Primitives/Empty/Combinations",
 	tags: ["ai-generated"],
 });
 

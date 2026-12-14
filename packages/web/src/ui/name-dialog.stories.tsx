@@ -4,7 +4,7 @@ import { Dialog } from "./dialog.tsx";
 import { NameDialog } from "./name-dialog.tsx";
 
 const meta = preview.meta({
-	title: "Patterns/NameDialog",
+	title: "Product/Name Dialog",
 	component: NameDialog,
 	tags: ["ai-generated"],
 	args: {

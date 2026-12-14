@@ -13,7 +13,7 @@ import {
 } from "./activity.tsx";
 
 const meta = preview.meta({
-	title: "Controls/Activity",
+	title: "Product/Activity",
 	component: Activity,
 	tags: ["ai-generated"],
 });
