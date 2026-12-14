@@ -1,4 +1,8 @@
-import { COMPUTER_E2B_DEFAULT_SIZE, COMPUTER_OPENSANDBOX_DEFAULT_SIZE } from "@sugabots/contracts";
+import {
+	COMPUTER_E2B_DEFAULT_SIZE,
+	COMPUTER_IMAGE,
+	COMPUTER_OPENSANDBOX_DEFAULT_SIZE,
+} from "@sugabots/contracts";
 import { Cause, Effect, Exit, Layer, Redacted } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Ids } from "../ids/ids.ts";
@@ -21,6 +25,7 @@ const e2b: Computers.E2bAccess | undefined = env.E2B_API_KEY
 			provider: "e2b",
 			apiKey: Redacted.make(env.E2B_API_KEY),
 			template: "base",
+			image: COMPUTER_IMAGE,
 			size: COMPUTER_E2B_DEFAULT_SIZE,
 			networkMode: "allowed-hosts-only",
 			...(env.E2B_API_URL && env.E2B_SANDBOX_URL
@@ -380,13 +385,14 @@ describe.skipIf(!e2b)("E2B templates, against the service", () => {
 	it("builds a template from an image, then makes computers from it", async () => {
 		const access: Computers.E2bAccess = {
 			...withTemplate(`sugabots-test-${Date.now()}`),
+			image: "python:3.13-slim",
 			size: { cpuCount: 2, memoryGiB: 2 },
 		};
 		const provider = await run(Effect.map(Computers.Service, (s) => s.forAccess(access)));
 		const templates = provider.templates;
 		if (!templates) throw new Error("E2B builds templates");
 
-		const build = await run(templates.build("python:3.13-slim"));
+		const build = await run(templates.build(access.image));
 		let status = await run(templates.status(build));
 		while (status === "building") {
 			await new Promise((resolve) => setTimeout(resolve, 3_000));

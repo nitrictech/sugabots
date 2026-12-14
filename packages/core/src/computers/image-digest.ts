@@ -1,4 +1,8 @@
+import { Duration } from "effect";
 import type { EgressHttpClients } from "../providers/network/egress.ts";
+
+/** How long a registry has to say what an image's tag names. */
+export const REGISTRY_TIMEOUT = Duration.seconds(5);
 
 /**
  * `image` pinned to the digest its tag names now, such as

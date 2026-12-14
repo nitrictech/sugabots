@@ -89,6 +89,7 @@ it("tells a self-hosting operator how to allow E2B Embed's local address", async
 			...access,
 			provider: "e2b",
 			template: "base",
+			image: "debian",
 			endpoints: { apiUrl: `https://${privateHostname}`, sandboxUrl: computerUrl },
 		},
 		await Effect.runPromise(Ids.make),

@@ -11,7 +11,12 @@ import type {
 	ComputerProviderUpdate,
 	NewComputerProvider,
 } from "@sugabots/contracts";
-import { COMPUTER_NETWORK_MODE_DEFAULT, computerBuiltInProvider } from "@sugabots/contracts";
+import {
+	COMPUTER_E2B_TEMPLATE,
+	COMPUTER_IMAGE,
+	COMPUTER_NETWORK_MODE_DEFAULT,
+	computerBuiltInProvider,
+} from "@sugabots/contracts";
 import {
 	ComputerProviderBuiltInFixed,
 	ComputerProviderHasComputers,
@@ -63,10 +68,14 @@ export interface Interface {
 		configurationRevision: number,
 		error?: UserText,
 	) => Effect.Effect<void>;
-	/** Remembers the template build Sugabots last started for the provider, until its settings or key change. */
+	/**
+	 * Remembers the template build Sugabots last started for the provider, until
+	 * its settings or key change; nothing if they changed since `configurationRevision`.
+	 */
 	readonly recordTemplateBuild: (
 		workspaceId: string,
 		providerId: string,
+		configurationRevision: number,
 		build: Computers.TemplateBuild,
 	) => Effect.Effect<void>;
 	/** How to reach the provider, enabled or not, for a test; nothing while it lacks a setting it needs. */
@@ -301,7 +310,7 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		recordTemplateBuild: (workspaceId, providerId, build) =>
+		recordTemplateBuild: (workspaceId, providerId, configurationRevision, build) =>
 			operation(
 				"recordTemplateBuild",
 				query((db) =>
@@ -312,6 +321,7 @@ export const make = Effect.gen(function* () {
 							and(
 								eq(computerProvider.workspaceId, workspaceId),
 								eq(computerProvider.id, providerId),
+								eq(computerProvider.configurationRevision, configurationRevision),
 							),
 						),
 				).pipe(Effect.asVoid),
@@ -351,7 +361,7 @@ function accessOf(
 	settings: ComputerProviderSettings,
 	apiKey: Redacted.Redacted<string>,
 ): Computers.ProviderAccess | undefined {
-	const { defaultImage, defaultSize } = computerBuiltInProvider(settings.builtIn);
+	const { defaultSize } = computerBuiltInProvider(settings.builtIn);
 	switch (settings.builtIn) {
 		case "opensandbox":
 			return settings.serverUrl
@@ -359,7 +369,7 @@ function accessOf(
 						provider: "opensandbox",
 						baseUrl: settings.serverUrl,
 						apiKey,
-						image: settings.image ?? defaultImage,
+						image: settings.image ?? COMPUTER_IMAGE,
 						size: sizeIn(settings, defaultSize),
 						networkMode: networkModeIn(settings),
 					}
@@ -368,7 +378,8 @@ function accessOf(
 			return {
 				provider: "e2b",
 				apiKey,
-				template: settings.template ?? defaultImage,
+				template: settings.template ?? COMPUTER_E2B_TEMPLATE,
+				image: settings.image ?? COMPUTER_IMAGE,
 				networkMode: networkModeIn(settings),
 				size: sizeIn(settings, defaultSize),
 				...(settings.apiUrl && settings.sandboxUrl

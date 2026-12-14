@@ -169,7 +169,14 @@ describe.skipIf(!process.env.DATABASE_URL)("computer providers, against Postgres
 			(await runOnPostgres(providers.list(workspaceId))).find((row) => row.id === provider.id)
 				?.managedResources?.templateBuild ?? null;
 
-		await runOnPostgres(providers.recordTemplateBuild(workspaceId, provider.id, build));
+		await runOnPostgres(
+			providers.recordTemplateBuild(
+				workspaceId,
+				provider.id,
+				provider.configurationRevision,
+				build,
+			),
+		);
 		await runOnPostgres(providers.update(workspaceId, provider.id, { enabled: true }));
 		expect(await buildOf()).toEqual(build);
 
