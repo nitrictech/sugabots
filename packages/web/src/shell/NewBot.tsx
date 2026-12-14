@@ -32,7 +32,9 @@ import { ChoiceCards } from "@/ui/patterns/choice-cards.tsx";
 import { FilterField } from "@/ui/patterns/filter-field.tsx";
 import { LetterTile } from "@/ui/patterns/letter-tile.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
+import { Badge } from "@/ui/primitives/badge.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
+import { Field, FieldContent, FieldLabel, FieldTitle } from "@/ui/primitives/field.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
 import { RadioGroup, RadioGroupItem } from "@/ui/primitives/radio-group.tsx";
 import {
@@ -143,7 +145,7 @@ export function NewBotDialog({ onCreated }: { onCreated: (bot: Bot) => Promise<v
 		<ResponsiveDialogContent width="wide">
 			<ResponsiveDialogHeader title="New bot" />
 			<ResponsiveDialogForm onSubmit={submit}>
-				<ResponsiveDialogBody className="p-0">
+				<ResponsiveDialogBody flush>
 					<div className="flex shrink-0 flex-col border-border border-y md:h-avatar-editor md:flex-row">
 						<div
 							className="flex shrink-0 flex-col items-center gap-5 p-6 transition-colors md:w-72"
@@ -318,40 +320,42 @@ function ModelPicker({
 					autoComplete="off"
 				/>
 			</div>
-			<RadioGroup
-				ref={list}
-				aria-label="Model"
-				value={value ?? null}
-				onValueChange={(modelId) => onChoose(modelId as string)}
-				className="min-h-0 flex-1 content-start gap-0 overflow-y-auto px-3 pb-4 max-md:max-h-96"
-			>
-				{found.length === 0 && (
-					<p className="m-0 px-2 py-3 text-xs text-muted-foreground">
-						{loading
-							? "Loading models…"
-							: models.length === 0
-								? "No models are turned on yet. Connect one in Settings under Models."
-								: noMatchesLabel("models", search)}
-					</p>
-				)}
-				{suggested.length > 0 && (
-					<ModelGroup label="Suggested" mark={<Star aria-hidden size={14} strokeWidth={1.75} />}>
-						{suggested.map(row)}
-					</ModelGroup>
-				)}
-				{providers.map((provider) => {
-					const inGroup = rest.filter((model) => model.providerName === provider);
-					return (
-						<ModelGroup
-							key={provider}
-							label={provider}
-							mark={inGroup[0] && <ProviderMark model={inGroup[0]} />}
-						>
-							{inGroup.map(row)}
+			<div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4 max-md:max-h-96">
+				<RadioGroup
+					ref={list}
+					aria-label="Model"
+					value={value ?? null}
+					onValueChange={(modelId) => onChoose(modelId as string)}
+					className="content-start gap-0"
+				>
+					{found.length === 0 && (
+						<p className="m-0 py-3 text-xs text-muted-foreground">
+							{loading
+								? "Loading models…"
+								: models.length === 0
+									? "No models are turned on yet. Connect one in Settings under Models."
+									: noMatchesLabel("models", search)}
+						</p>
+					)}
+					{suggested.length > 0 && (
+						<ModelGroup label="Suggested" mark={<Star aria-hidden size={14} strokeWidth={1.75} />}>
+							{suggested.map(row)}
 						</ModelGroup>
-					);
-				})}
-			</RadioGroup>
+					)}
+					{providers.map((provider) => {
+						const inGroup = rest.filter((model) => model.providerName === provider);
+						return (
+							<ModelGroup
+								key={provider}
+								label={provider}
+								mark={inGroup[0] && <ProviderMark model={inGroup[0]} />}
+							>
+								{inGroup.map(row)}
+							</ModelGroup>
+						);
+					})}
+				</RadioGroup>
+			</div>
 		</section>
 	);
 }
@@ -366,8 +370,8 @@ function ModelGroup({
 	children: ReactNode;
 }) {
 	return (
-		<section aria-label={label} className="flex flex-col pb-2">
-			<SectionLabel headingLevel={3} className="flex items-center gap-2 px-2 pt-2 pb-1.5">
+		<section aria-label={label} className="flex flex-col gap-2 pb-2">
+			<SectionLabel headingLevel={3} className="flex items-center gap-2 pt-2 pb-1.5">
 				{mark}
 				{label}
 			</SectionLabel>
@@ -396,31 +400,29 @@ function ModelRow({ model, isDefault }: { model: OfferedModel; isDefault: boolea
 		const drawn = CAPABILITY_ICONS[capability];
 		return drawn ? [{ capability, ...drawn }] : [];
 	});
+	const id = useId();
 	return (
-		// biome-ignore lint/a11y/noLabelWithoutControl: the row's RadioGroupItem, at its end, is the control it labels.
-		<label className="flex min-h-14 cursor-pointer items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-secondary has-data-checked:bg-secondary">
-			<span className="flex min-w-0 flex-1 flex-col gap-1">
-				<span className="flex min-w-0 items-center gap-2">
-					<span className="truncate font-medium text-sm text-foreground">{modelName(model)}</span>
-					{isDefault && (
-						<span className="shrink-0 rounded border border-border px-1.5 font-medium text-xs text-muted-foreground leading-4">
-							Default
+		<FieldLabel htmlFor={id}>
+			<Field orientation="horizontal">
+				<FieldContent>
+					<FieldTitle>
+						{modelName(model)}
+						{isDefault && <Badge variant="outline">Default</Badge>}
+					</FieldTitle>
+					{shown.length > 0 && (
+						<span className="flex items-center gap-1.5 text-muted-foreground">
+							{shown.map(({ capability, icon: Icon, label }) => (
+								<span key={capability} title={label} className="flex">
+									<Icon aria-hidden size={13} strokeWidth={1.75} />
+									<span className="sr-only">{label}</span>
+								</span>
+							))}
 						</span>
 					)}
-				</span>
-				{shown.length > 0 && (
-					<span className="flex items-center gap-1.5 text-muted-foreground">
-						{shown.map(({ capability, icon: Icon, label }) => (
-							<span key={capability} title={label} className="flex">
-								<Icon aria-hidden size={13} strokeWidth={1.75} />
-								<span className="sr-only">{label}</span>
-							</span>
-						))}
-					</span>
-				)}
-			</span>
-			<RadioGroupItem value={model.modelId} />
-		</label>
+				</FieldContent>
+				<RadioGroupItem value={model.modelId} id={id} />
+			</Field>
+		</FieldLabel>
 	);
 }
 
