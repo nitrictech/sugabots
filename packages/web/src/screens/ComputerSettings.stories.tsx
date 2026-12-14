@@ -5,7 +5,7 @@ import type {
 	ProjectComputerDisk,
 } from "@sugabots/contracts";
 import { HttpResponse, http } from "msw";
-import { expect, fn, waitFor, within } from "storybook/test";
+import { expect, fn, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { storyBots } from "@/shell/story-fixtures.test-support.ts";
 import {
@@ -137,6 +137,25 @@ export const InUse = meta.story({
 		await expect(canvas.getByText("The last test connected.")).toBeInTheDocument();
 		await expect(canvas.getByText("In use")).toBeInTheDocument();
 		await expect(await canvas.findByRole("radio", { name: "Open" })).toBeChecked();
+	},
+});
+
+/** A rejected key removal keeps the warning and the retry action together. */
+export const KeyRemovalFailed = meta.story({
+	beforeEach({ msw }) {
+		msw.use(answers([{ ...opensandbox, enabled: true, hasApiKey: true, status: "connected" }]));
+	},
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(await canvas.findByRole("button", { name: "Remove" }));
+		const dialog = within(
+			await screen.findByRole("dialog", { name: "Remove the OpenSandbox key?" }),
+		);
+		await userEvent.click(dialog.getByRole("button", { name: "Remove" }));
+		await expect(await dialog.findByRole("alert")).toHaveTextContent(
+			"This preview does not save computer settings.",
+		);
+		await expect(dialog.getByRole("button", { name: "Remove" })).toBeEnabled();
+		await expect(dialog.getByText(/Projects and bots stop getting computers/)).toBeVisible();
 	},
 });
 
