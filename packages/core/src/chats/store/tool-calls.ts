@@ -1,7 +1,7 @@
 import {
 	ANSWER_WITHIN_MINUTES,
+	type AskedQuestion,
 	type ConnectorQuestion,
-	type AskedQuestion as QuestionForAsker,
 	type ToolCallPart,
 } from "@sugabots/contracts";
 import { desc, eq, inArray, sql } from "drizzle-orm";
@@ -59,9 +59,11 @@ export const loadToolCallParts = Effect.fn("ToolCalls.loadToolCallParts")(functi
 export const stillAnswerable = sql<boolean>`${connectorQuestion.askedAt} > now() - make_interval(mins => ${ANSWER_WITHIN_MINUTES})`;
 
 /** A connector's question, with the name of the member it is put to. */
-export type AskedQuestion = ConnectorQuestionRow & { readonly asker: { readonly name: string } };
+export type QuestionWithAsker = ConnectorQuestionRow & {
+	readonly asker: { readonly name: string };
+};
 
-/** How a call's latest question is read with a relational query, as `AskedQuestion`. */
+/** How a call's latest question is read with a relational query, as `QuestionWithAsker`. */
 export const latestQuestionRelation = {
 	orderBy: { askedAt: "desc", id: "desc" },
 	limit: 1,
@@ -73,7 +75,7 @@ export const latestQuestions = Effect.fn("ToolCalls.latestQuestions")(function* 
 	db: Executor,
 	callIds: readonly string[],
 ) {
-	if (callIds.length === 0) return new Map<string, AskedQuestion>();
+	if (callIds.length === 0) return new Map<string, QuestionWithAsker>();
 	const rows = yield* db
 		.selectDistinctOn([connectorQuestion.toolCallId], {
 			question: connectorQuestion,
@@ -96,7 +98,7 @@ export const latestQuestions = Effect.fn("ToolCalls.latestQuestions")(function* 
 });
 
 /** The question as everyone who reads its chat is shown it: whom it waits on, and how it stands. */
-export function toConnectorQuestion(question: AskedQuestion): ConnectorQuestion {
+export function toConnectorQuestion(question: QuestionWithAsker): ConnectorQuestion {
 	return {
 		id: question.id,
 		askerId: question.askerId,
@@ -110,7 +112,7 @@ export function toConnectorQuestion(question: AskedQuestion): ConnectorQuestion 
 }
 
 /** The question as its asker alone is shown it, with what the server asks. */
-export function toQuestionForAsker(question: AskedQuestion): QuestionForAsker {
+export function toQuestionForAsker(question: QuestionWithAsker): AskedQuestion {
 	return {
 		...toConnectorQuestion(question),
 		message: question.message,
@@ -121,7 +123,7 @@ export function toQuestionForAsker(question: AskedQuestion): QuestionForAsker {
 export function toToolCallPart(
 	row: ToolCallRow,
 	decidedByName: string | null = null,
-	question?: AskedQuestion,
+	question?: QuestionWithAsker,
 ): ToolCallPart {
 	const {
 		automationRoutineId,

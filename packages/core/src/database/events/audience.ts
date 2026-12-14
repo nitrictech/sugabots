@@ -36,6 +36,8 @@ export type Group =
 			readonly approval: string;
 			readonly showsChat: boolean;
 	  }
+	/** A connector's question, told to its asker only while it waits. */
+	| { readonly kind: "question"; readonly question: string; readonly chat: string }
 	| { readonly kind: "workspace" };
 
 const FIELD = "audience";
@@ -123,6 +125,10 @@ function parse(stored: unknown): Group | undefined {
 						approval: fields.approval,
 						showsChat: fields.showsChat,
 					}
+				: undefined;
+		case "question":
+			return typeof fields.question === "string" && typeof fields.chat === "string"
+				? { kind: "question", question: fields.question, chat: fields.chat }
 				: undefined;
 		default:
 			return undefined;

@@ -190,6 +190,7 @@ export const make = Effect.gen(function* () {
 						{
 							...addressed,
 							chatId,
+							deliveryId,
 							approvalCallId: addressed.approval?.callId ?? null,
 							approvalId: addressed.approval?.approvalId ?? null,
 						},
@@ -512,7 +513,7 @@ type NotificationDeliveryRow = typeof notificationDelivery.$inferSelect;
 
 type DeliveryToSend = Pick<
 	NotificationDeliveryRow,
-	"chatId" | "memberId" | "notification" | "approvalCallId" | "approvalId"
+	"chatId" | "deliveryId" | "memberId" | "notification" | "approvalCallId" | "approvalId"
 >;
 
 /** How long the process that wrote a notification has to send it before the sweep does. */
@@ -676,9 +677,18 @@ function deliveryIdOf(event: NotifyingEvent): string | undefined {
 		case "RunSettled":
 			return `run:${event.chatId}`;
 		case "ToolCallQuestionAsked":
-			return `question:${event.questionId}`;
+			return `${QUESTION_DELIVERY}${event.questionId}`;
 	}
 }
+
+/** The question a delivery asks its member to answer, by its id (see `deliveryIdOf`), if it asks one. */
+function questionOfDelivery(deliveryId: string): string | undefined {
+	return deliveryId.startsWith(QUESTION_DELIVERY)
+		? deliveryId.slice(QUESTION_DELIVERY.length)
+		: undefined;
+}
+
+const QUESTION_DELIVERY = "question:";
 
 function approvalDeliveryId(id: string | undefined) {
 	return id === undefined ? undefined : `approval:${id}`;
@@ -725,6 +735,8 @@ const notificationsFor = Effect.fn("Notifications.notificationsFor")(function* (
  */
 function deliveryAudience(delivery: DeliveryToSend): Audience.Group {
 	const { approvalCallId, approvalId, notification } = delivery;
+	const question = questionOfDelivery(delivery.deliveryId);
+	if (question) return { kind: "question", question, chat: delivery.chatId };
 	return approvalCallId && approvalId
 		? {
 				kind: "approval",

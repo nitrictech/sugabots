@@ -13,7 +13,7 @@ import {
 } from "@sugabots/contracts";
 import { ApprovalRefused } from "@sugabots/contracts/errors/proofs";
 import { type UserText, userText } from "@sugabots/errors";
-import { and, desc, eq, inArray, isNotNull, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm";
 import { Context, DateTime, Effect, Layer } from "effect";
 import {
 	type Database,
@@ -39,7 +39,12 @@ import type { RunsTurn } from "../../../proofs/runs-turn.ts";
 import { processLayer, Tier } from "../../../tiers.ts";
 import { ChatEvents } from "../../chat-events.ts";
 import { ChatEvent, type ToolCallChange } from "../../events.ts";
-import { latestQuestions, stillAnswerable, toToolCallPart } from "../../store/tool-calls.ts";
+import {
+	latestQuestions,
+	type QuestionWithAsker,
+	stillAnswerable,
+	toToolCallPart,
+} from "../../store/tool-calls.ts";
 import { withImagesCounted } from "../../tools/images.ts";
 import { asRecordedJson, sameRecordedInput } from "../../tools/recorded-input.ts";
 import {
@@ -205,7 +210,7 @@ export interface Interface {
 	readonly askQuestion: (
 		fence: FencedProof,
 		callId: string,
-		question: AskedQuestion,
+		question: QuestionToRecord,
 	) => Effect.Effect<string | undefined, FenceRefusal>;
 	/**
 	 * Records the answer to the question `questionId` of the call `callId`, if
@@ -244,7 +249,7 @@ export interface Interface {
 }
 
 /** A question to record: whom it is put to, and what the server asks. */
-export interface AskedQuestion {
+export interface QuestionToRecord {
 	readonly askerId: string;
 	readonly message: string;
 	readonly request: QuestionRequest;
@@ -294,8 +299,10 @@ export const make = Effect.gen(function* () {
 	});
 
 	/**
-	 * Closes the questions `which` picks that still wait, unanswered, because
-	 * `closedBecause`. Says which calls they were asked in.
+	 * Closes the questions `which` picks that nobody's answer reached the server
+	 * of, because `closedBecause`: those still waiting, and those answered but
+	 * never taken, as when the process waiting on them stopped, whose form is
+	 * forgotten. Says which calls they were asked in.
 	 */
 	const closeWaiting = (which: SQL | undefined, closedBecause: QuestionClosure) =>
 		Effect.gen(function* () {
@@ -303,8 +310,21 @@ export const make = Effect.gen(function* () {
 			const closed = yield* query((db) =>
 				db
 					.update(connectorQuestion)
-					.set({ status: "closed", closedBecause, settledAt })
-					.where(and(which, eq(connectorQuestion.status, "pending")))
+					.set({
+						status: "closed",
+						closedBecause,
+						content: null,
+						settledAt: sql`coalesce(${connectorQuestion.settledAt}, ${settledAt})`,
+					})
+					.where(
+						and(
+							which,
+							or(
+								eq(connectorQuestion.status, "pending"),
+								and(eq(connectorQuestion.status, "answered"), isNotNull(connectorQuestion.content)),
+							),
+						),
+					)
 					.returning({ toolCallId: connectorQuestion.toolCallId }),
 			);
 			return [...new Set(closed.map(({ toolCallId }) => toolCallId))];
@@ -454,7 +474,7 @@ export const make = Effect.gen(function* () {
 								.returning({ id: toolCall.id }),
 						);
 						if (claimed.length === 0) return false;
-						// A question the earlier execution left waiting can't be answered: nobody waits on it.
+						// A question the earlier execution left, waiting or answered but never taken, reaches nobody now.
 						yield* announceSettled(
 							yield* closeWaiting(eq(connectorQuestion.toolCallId, callId), "interrupted"),
 						);
@@ -1187,7 +1207,7 @@ function bindingColumns(binding: ApprovalBinding) {
 function toolCallChange(
 	row: ToolCallRow,
 	decidedByName: string | null = null,
-	question?: Parameters<typeof toToolCallPart>[2],
+	question?: QuestionWithAsker,
 ): ToolCallChange {
 	return {
 		chatId: row.chatId,

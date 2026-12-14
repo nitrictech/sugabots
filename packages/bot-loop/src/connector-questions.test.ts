@@ -307,6 +307,27 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			});
 		});
 
+		it("hears an answer whose event never reaches the waiting call, by reading it", async () => {
+			const { connectorTools, told } = await askingConnector();
+			const { model } = calling(CALL_TOOL, { tool: "wiki__find", arguments: {} });
+			const time = await controlledClock();
+			// A bus nothing is published on, as in a process the answer's event never reached.
+			const deaf = EventBus.inProcess();
+
+			const running = loop.runTurn(
+				chatId,
+				{ model, connectorTools, events: deaf },
+				{ clock: time.clock },
+			);
+			const asked = await askedQuestion();
+			await chatsAs(askerId).answerQuestion({ ...asked, answer: { action: "decline" } });
+			await time.waiting(1, Duration.seconds(15));
+			await time.adjust(Duration.seconds(15));
+			await running;
+
+			expect(told).toEqual([{ action: "decline" }]);
+		});
+
 		it("gives up on an answer after ten minutes", async () => {
 			const { connectorTools, told } = await askingConnector();
 			const { model } = calling(CALL_TOOL, { tool: "wiki__find", arguments: {} });

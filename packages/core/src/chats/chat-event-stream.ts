@@ -32,18 +32,16 @@ export const approvalHandler =
 							? [event.toolCall.id]
 							: undefined;
 				// A connector's question waits on its asker alone, who is told it came or settled.
-				if (
+				const aboutQuestion =
 					event._tag === "ToolCallQuestionAsked" ||
 					event._tag === "ToolCallQuestionSettled" ||
-					(event._tag === "ToolCallFinished" && event.toolCall.question)
-				) {
-					const { id, question } = event.toolCall;
-					if (question) {
-						pending.push({
-							stream: memberStream(question.askerId),
-							event: streamEvent("approvals.changed", { toolCallId: id }),
-						});
-					}
+					event._tag === "ToolCallFinished";
+				const question = aboutQuestion ? event.toolCall.question : undefined;
+				if (aboutQuestion && question) {
+					pending.push({
+						stream: memberStream(question.askerId),
+						event: streamEvent("approvals.changed", { toolCallId: event.toolCall.id }),
+					});
 				}
 				if (!approval) continue;
 				for (const recipient of yield* query((db) => approvalAudience(db, approval))) {

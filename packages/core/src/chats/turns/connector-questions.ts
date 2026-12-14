@@ -59,8 +59,10 @@ export const make = Effect.gen(function* () {
 	const settled = (call: { readonly id: string; readonly chatId: string }, questionId: string) => {
 		const heard = Effect.promise(async (signal) => {
 			for await (const { event } of events.subscribe(chatStream(call.chatId), { signal })) {
-				if (event.type === "tool_call.updated" && settledQuestion(event) === questionId)
-					return true;
+				// Settled on its own, or closed with its call, which ends as `tool_call.completed`.
+				const aboutCall =
+					event.type === "tool_call.updated" || event.type === "tool_call.completed";
+				if (aboutCall && settledQuestion(event) === questionId) return true;
 			}
 			return false;
 		}).pipe(
@@ -116,7 +118,7 @@ export const layerNoDeps = processLayer(Layer.effect(Service, make));
 export const layer = layerNoDeps.pipe(Layer.provide(ToolCallStore.layer));
 
 /** How long a call waits for its question's answer before the server hears nobody answered. */
-export const ANSWER_WITHIN = Duration.minutes(ANSWER_WITHIN_MINUTES);
+const ANSWER_WITHIN = Duration.minutes(ANSWER_WITHIN_MINUTES);
 
 /**
  * How often a waiting call reads its question, for an answer whose event

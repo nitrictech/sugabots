@@ -15,7 +15,7 @@ import type * as schema from "../../database/schema.ts";
 import { bot, member, message, projectBot } from "../../database/schema.ts";
 import { type AttachedFileRow, fileColumns, toFilePart } from "./file-parts.ts";
 import type { PlacedPartsOf } from "./placed-parts.ts";
-import { type AskedQuestion, latestQuestionRelation, toToolCallPart } from "./tool-calls.ts";
+import { latestQuestionRelation, type QuestionWithAsker, toToolCallPart } from "./tool-calls.ts";
 
 /** The columns to select, left-joined from `member` and `bot`. */
 export const participantColumns = {
@@ -272,7 +272,7 @@ interface MessageWithRelations extends schema.MessageRow {
 	authorMember: MemberIdentity | null;
 	authorBot: BotIdentity | null;
 	toolCalls: Array<
-		schema.ToolCallRow & { decidedBy: { name: string } | null; questions: AskedQuestion[] }
+		schema.ToolCallRow & { decidedBy: { name: string } | null; questions: QuestionWithAsker[] }
 	>;
 	files: AttachedFileRow[];
 	automationRun: Pick<schema.RunRow, "id" | "chatId" | "automationId" | "automationName"> | null;

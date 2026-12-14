@@ -796,8 +796,9 @@ function hears(
 			return among(hearing.projects, audience.project);
 		case "bot":
 			return among(hearing.bots, audience.bot);
-		// Only a member's own stream carries approvals.
+		// Only a member's own stream carries approvals and questions.
 		case "approval":
+		case "question":
 			return "unheard";
 	}
 }
@@ -818,6 +819,8 @@ function idOf(audience: Audience.Group): string {
 			return audience.bot;
 		case "approval":
 			return audience.toolCall;
+		case "question":
+			return audience.question;
 		case "workspace":
 			return "";
 	}

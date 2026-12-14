@@ -277,7 +277,7 @@ export const chatReadsContracts = {
 	}),
 	"chats.approvals": OperationContract.make("chats.approvals", {
 		description:
-			"The approvals in a workspace waiting on a decision you may make, and the latest answered in chats you reach.",
+			"The approvals in a workspace waiting on a decision you may make, with the questions connectors ask you, and the latest answered in chats you reach.",
 		input: aWorkspace,
 		output: workspaceApprovalsSchema,
 		errors: workspaceRefusals,

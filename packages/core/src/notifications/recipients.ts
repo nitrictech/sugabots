@@ -14,6 +14,7 @@ import { type AnyColumn, and, eq, inArray, isNotNull, isNull, type SQL, sql } fr
 import { alias } from "drizzle-orm/pg-core";
 import { Duration, Effect } from "effect";
 import { membersReachingProject, reachesChatFor } from "../authorization/access.ts";
+import { stillAnswerable } from "../chats/store/tool-calls.ts";
 import { fixedApprovalInput } from "../chats/tools/approvers.ts";
 import { readCurrentApproval } from "../chats/turns/turns.ts";
 import type { Executor } from "../database/database.ts";
@@ -484,7 +485,8 @@ export function isStillNews(storedAtMillis: number, nowMillis: number): boolean 
  * Whether `memberId` may still be told a notification for `audience`, read
  * now in the caller's transaction: they reach its chat, or, for an approval,
  * it still waits, they can decide it, and they reach its chat when the
- * notification shows the chat. A notification for no chat or approval, such
+ * notification shows the chat; for a question, it still waits on them and
+ * they reach its chat. A notification for no chat or approval, such
  * as a test, needs neither.
  */
 export const mayStillBeTold = Effect.fn("Notifications.mayStillBeTold")(function* (
@@ -498,11 +500,36 @@ export const mayStillBeTold = Effect.fn("Notifications.mayStillBeTold")(function
 		const [approver] = yield* approvalAudience(db, [audience.toolCall], memberId);
 		return approver !== undefined && (approver.reachesChat || !audience.showsChat);
 	}
+	if (audience?.kind === "question") {
+		const [waiting] = yield* db
+			.select({ id: connectorQuestion.id })
+			.from(connectorQuestion)
+			.innerJoin(toolCall, eq(toolCall.id, connectorQuestion.toolCallId))
+			.where(
+				and(
+					eq(connectorQuestion.id, audience.question),
+					eq(connectorQuestion.askerId, memberId),
+					eq(connectorQuestion.status, "pending"),
+					eq(toolCall.status, "running"),
+					stillAnswerable,
+				),
+			);
+		return waiting !== undefined && (yield* reachesChatNow(db, memberId, audience.chat));
+	}
 	if (audience?.kind !== "chat") return true;
+	return yield* reachesChatNow(db, memberId, audience.chat);
+});
+
+/** Whether `memberId` reaches the chat `chatId` now. */
+const reachesChatNow = Effect.fn("Notifications.reachesChatNow")(function* (
+	db: Executor,
+	memberId: string,
+	chatId: string,
+) {
 	const [reaching] = yield* db
 		.select({ id: member.id })
 		.from(member)
-		.innerJoin(placedChat, eq(placedChat.id, audience.chat))
+		.innerJoin(placedChat, eq(placedChat.id, chatId))
 		.where(
 			and(
 				eq(member.id, memberId),
