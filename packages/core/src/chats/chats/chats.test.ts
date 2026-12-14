@@ -8,6 +8,7 @@ import { userText } from "@sugabots/errors";
 import { and, desc, eq, inArray, like, sql } from "drizzle-orm";
 import { Context, Effect, Layer, Stream } from "effect";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { seedConnectorQuestion } from "../../authentication/seed.test-support.ts";
 import { askerColumns } from "../../authentication/turn-facts.ts";
 import { query } from "../../database/database.ts";
 import { EventBus } from "../../database/events/bus.ts";
@@ -1868,6 +1869,23 @@ describe.skipIf(!process.env.DATABASE_URL)("chats, against Postgres", async () =
 			});
 			await addTestMemberships({ workspaceId: elsewhere.id, memberId, role: "editor" });
 			expect((await chats.approvals(elsewhere.id)).answered).toEqual([]);
+		});
+
+		it("lists a connector's question to the member behind a full list of approvals", async () => {
+			const current = await aChat();
+			await chats.send({ chatId: current.id, retryKey: crypto.randomUUID(), message: "File it." });
+			await parkApprovalsIn(
+				current.id,
+				Array.from({ length: WAITING_APPROVALS }, () => "linear__create_issue"),
+			);
+			const asking = await aChat();
+			const { toolCallId } = await seedConnectorQuestion(asking.id, botId, memberId);
+
+			const { waiting } = await chats.approvals(workspaceId);
+			expect(waiting).toHaveLength(WAITING_APPROVALS + 1);
+			expect(waiting).toContainEqual(
+				expect.objectContaining({ call: expect.objectContaining({ id: toolCallId }) }),
+			);
 		});
 
 		it("lists a call waiting on the member's decision behind many they may not decide", async () => {

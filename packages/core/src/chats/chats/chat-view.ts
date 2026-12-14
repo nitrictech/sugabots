@@ -381,10 +381,11 @@ const approvalsFor = (workspaceId: string, memberId: string, reachesChat: Reache
 		});
 		const resolved = yield* query((db) => resolvedApprovalRows(db, workspaceId, reachesChat));
 		return {
-			// Oldest first, a question by when it was asked, and no more than either list alone.
-			waiting: [...waiting.map(toApprovalRequest), ...asked]
-				.sort((left, right) => waitingSinceOf(left).localeCompare(waitingSinceOf(right)))
-				.slice(0, WAITING_APPROVALS),
+			// Oldest first, a question by when it was asked. Each list is capped on its
+			// own, so a backlog of approvals never hides a question its call waits on.
+			waiting: [...waiting.map(toApprovalRequest), ...asked].sort((left, right) =>
+				waitingSinceOf(left).localeCompare(waitingSinceOf(right)),
+			),
 			answered: resolved.flatMap((row): AnsweredApproval[] => {
 				const request = toApprovalRequest(row);
 				const answer = readApprovalOutcome(request.call);
