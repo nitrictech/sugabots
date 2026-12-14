@@ -13,8 +13,9 @@ import { useWorkspaceApprovals } from "@/lib/chats.ts";
 import { stepLabel } from "@/lib/tool-names.ts";
 import { PendingApprovalAnswer, RequestChatLink } from "@/screens/ApprovalPage.tsx";
 import { ConnectorMark } from "@/screens/connector-mark.tsx";
+import { ConnectorQuestionCard } from "@/screens/ConnectorQuestionCard.tsx";
 import { ApprovalDestination, FoldedRequest } from "@/screens/ToolApprovalCard.tsx";
-import { awaitsApproval } from "@/screens/tool-activity.ts";
+import { awaitsAnswer, awaitsApproval } from "@/screens/tool-activity.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { ListTime, Page } from "@/shell/Page.tsx";
 import { SectionLabel } from "@/ui/primitives/section-label.tsx";
@@ -24,8 +25,8 @@ import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
 const ANSWERED_SHOWN = 10;
 
 /**
- * Approvals: every request waiting on the member across the workspace, each
- * answered where it stands, then the latest answered, each of which opens in
+ * Approvals: every request waiting on the member across the workspace, a
+ * connector's question to them included, each answered where it stands, then the latest answered, each of which opens in
  * full.
  */
 export function Approvals() {
@@ -49,11 +50,18 @@ export function Approvals() {
 							<>
 								<SectionHeading>Waiting on you</SectionHeading>
 								<ul className="m-0 flex list-none flex-col gap-2 p-0 pb-5">
-									{waiting.map((request) => (
-										<li key={request.call.id}>
-											<WaitingCard request={request} />
-										</li>
-									))}
+									{waiting.map((request) => {
+										const { call, chatId, question } = request;
+										return (
+											<li key={question?.id ?? call.id}>
+												{awaitsAnswer(call) && question && chatId ? (
+													<ConnectorQuestionCard call={call} question={question} chatId={chatId} />
+												) : (
+													<WaitingCard request={request} />
+												)}
+											</li>
+										);
+									})}
 								</ul>
 							</>
 						)}

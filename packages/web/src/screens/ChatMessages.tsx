@@ -32,6 +32,7 @@ import { Tip } from "@/ui/patterns/tip.tsx";
 import { CopyIconButton } from "@/ui/primitives/copy-icon-button.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { LabelledRule } from "@/ui/primitives/labelled-rule.tsx";
+import { ChatQuestionCard } from "./ConnectorQuestionCard.tsx";
 import {
 	type AnsweringFace,
 	isTyping,
@@ -53,6 +54,7 @@ import { groupMentionsBy } from "./mentions.tsx";
 import { ToolApprovalCard } from "./ToolApprovalCard.tsx";
 import { WorkedFor } from "./ToolLine.tsx";
 import { type Typer, TypingIndicator } from "./TypingIndicator.tsx";
+import { awaitsAnswer } from "./tool-activity.ts";
 
 /*
  * A bot's message is drawn open on the page, its face and name at the head of
@@ -493,6 +495,19 @@ function ChatMessage({
 		if (segment.type === "tool_call") {
 			const call = segment.toolCall;
 			if (!bot) return null;
+			if (awaitsAnswer(call)) {
+				// Only the member the reply acts for is asked; the others read its work line.
+				if (call.question?.askerId !== viewerId) return null;
+				return (
+					<div key={segment.key} className="w-full max-w-md pt-1.5 pb-1">
+						<ChatQuestionCard
+							call={call}
+							chatId={message.chatId}
+							connector={markedConnectors.get(splitToolKey(call.tool).handle)}
+						/>
+					</div>
+				);
+			}
 			return (
 				<div key={segment.key} className="w-full max-w-md pt-1.5 pb-1">
 					<ToolApprovalCard
