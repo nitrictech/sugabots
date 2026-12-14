@@ -302,9 +302,13 @@ export const make = Effect.gen(function* () {
 	 * Closes the questions `which` picks that nobody's answer reached the server
 	 * of, because `closedBecause`: those still waiting, and those answered but
 	 * never taken, as when the process waiting on them stopped, whose form is
-	 * forgotten. Says which calls they were asked in.
+	 * forgotten, unless `andUntaken` is false. Says which calls they were asked in.
 	 */
-	const closeWaiting = (which: SQL | undefined, closedBecause: QuestionClosure) =>
+	const closeWaiting = (
+		which: SQL | undefined,
+		closedBecause: QuestionClosure,
+		{ andUntaken = true }: { readonly andUntaken?: boolean } = {},
+	) =>
 		Effect.gen(function* () {
 			const settledAt = yield* DateTime.nowAsDate;
 			const closed = yield* query((db) =>
@@ -319,10 +323,15 @@ export const make = Effect.gen(function* () {
 					.where(
 						and(
 							which,
-							or(
-								eq(connectorQuestion.status, "pending"),
-								and(eq(connectorQuestion.status, "answered"), isNotNull(connectorQuestion.content)),
-							),
+							andUntaken
+								? or(
+										eq(connectorQuestion.status, "pending"),
+										and(
+											eq(connectorQuestion.status, "answered"),
+											isNotNull(connectorQuestion.content),
+										),
+									)
+								: eq(connectorQuestion.status, "pending"),
 						),
 					)
 					.returning({ toolCallId: connectorQuestion.toolCallId }),
@@ -941,8 +950,11 @@ export const make = Effect.gen(function* () {
 				"closeQuestion",
 				transaction(
 					Effect.gen(function* () {
+						// Its call still waits on it, so an answer that just landed is left for it to take.
 						yield* announceSettled(
-							yield* closeWaiting(eq(connectorQuestion.id, questionId), closedBecause),
+							yield* closeWaiting(eq(connectorQuestion.id, questionId), closedBecause, {
+								andUntaken: false,
+							}),
 						);
 					}),
 				),

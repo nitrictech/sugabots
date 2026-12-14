@@ -328,6 +328,29 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			expect(told).toEqual([{ action: "decline" }]);
 		});
 
+		it("still gives the server an answer that lands as the ten minutes run out", async () => {
+			const { connectorTools, told } = await askingConnector();
+			const { model } = calling(CALL_TOOL, { tool: "wiki__find", arguments: {} });
+			const time = await controlledClock();
+			const deaf = EventBus.inProcess();
+
+			const running = loop.runTurn(
+				chatId,
+				{ model, connectorTools, events: deaf },
+				{ clock: time.clock },
+			);
+			const asked = await askedQuestion();
+			await time.waiting(1, Duration.minutes(10));
+			await chatsAs(askerId).answerQuestion({
+				...asked,
+				answer: { action: "accept", content: { space: "Design" } },
+			});
+			await time.adjust(Duration.minutes(10));
+			await running;
+
+			expect(told).toEqual([{ action: "accept", content: { space: "Design" } }]);
+		});
+
 		it("gives up on an answer after ten minutes", async () => {
 			const { connectorTools, told } = await askingConnector();
 			const { model } = calling(CALL_TOOL, { tool: "wiki__find", arguments: {} });
