@@ -90,7 +90,7 @@ export function FileChatSuggestions({
 								aria-label={`Suggestion from ${authorName}`}
 								className="flex flex-col gap-1.5 px-2 py-2"
 							>
-								<p className="m-0 line-clamp-2 text-soft-foreground text-xs">
+								<p className="m-0 line-clamp-2 text-foreground text-xs">
 									<SuggestionSentence suggestion={suggestion} authorName={authorName} />
 								</p>
 								<div className="flex items-center gap-2">

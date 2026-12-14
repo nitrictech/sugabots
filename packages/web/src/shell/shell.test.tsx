@@ -51,7 +51,7 @@ const linearPage = `/suga/bots/${linear.handle}`;
 
 beforeEach(() => {
 	apiAnswers();
-	document.documentElement.removeAttribute("data-theme");
+	document.documentElement.classList.remove("dark");
 	localStorage.clear();
 	chooseWorkspace(workspace.id);
 });
@@ -1732,7 +1732,7 @@ describe("creating a project", () => {
 		expect(create.hasAttribute("disabled")).toBe(false);
 	});
 
-	it("creates one in a colour no other project has, and opens it", async () => {
+	it("creates one in a color no other project has, and opens it", async () => {
 		onWideScreen();
 		const made = { ...projects[0], id: "new", name: "Platform", slug: "platform" };
 		client.api.projects.create.mockReturnValue(Effect.succeed(made));
@@ -1752,7 +1752,7 @@ describe("creating a project", () => {
 		await waitFor(() => {
 			expect(client.api.projects.create).toHaveBeenCalledWith({
 				params: { workspace: workspace.id },
-				// Its colour is the one the workspace's green and blue projects leave first.
+				// Its color is the one the workspace's green and blue projects leave first.
 				payload: {
 					name: "Platform",
 					color: "plum",
@@ -1820,7 +1820,7 @@ describe("creating a bot", () => {
 		expect(screen.queryByRole("button", { name: "Delete project" })).toBeNull();
 	});
 
-	it("creates a bot with the avatar and colour chosen, and opens it", async () => {
+	it("creates a bot with the avatar and color chosen, and opens it", async () => {
 		onWideScreen();
 		const made = {
 			...linear,
@@ -1837,7 +1837,7 @@ describe("creating a bot", () => {
 		fireEvent.change(within(dialog).getByLabelText("Name"), {
 			target: { value: `  ${made.name}  ` },
 		});
-		fireEvent.click(within(dialog).getByRole("button", { name: "Colour, shape and eyes" }));
+		fireEvent.click(within(dialog).getByRole("button", { name: "Color, shape and eyes" }));
 		fireEvent.click(within(dialog).getByRole("radio", { name: "orange" }));
 		fireEvent.click(within(dialog).getByRole("button", { name: "Back" }));
 		client.api.bots.list.mockReturnValue(Effect.succeed([...bots, made]));
@@ -1846,7 +1846,7 @@ describe("creating a bot", () => {
 		await waitFor(() => {
 			expect(client.api.bots.create).toHaveBeenCalledWith({
 				params: { workspace: workspace.id },
-				// The avatars on offer are drawn at random; the colour is the one chosen.
+				// The avatars on offer are drawn at random; the color is the one chosen.
 				payload: {
 					name: made.name,
 					model: made.model,
@@ -2741,7 +2741,7 @@ describe("the theme", () => {
 		expect(
 			within(theme).getByRole("radio", { name: "Dark" }).getAttribute("aria-checked") === "true",
 		).toBe(true);
-		expect(document.documentElement.dataset.theme).toBeUndefined();
+		expect(document.documentElement.classList.contains("dark")).toBe(true);
 	});
 
 	it("is chosen in settings, and remembered", async () => {
@@ -2750,7 +2750,7 @@ describe("the theme", () => {
 
 		fireEvent.click(await screen.findByRole("radio", { name: "Light" }));
 
-		await waitFor(() => expect(document.documentElement.dataset.theme).toBe("light"));
+		await waitFor(() => expect(document.documentElement.classList.contains("dark")).toBe(false));
 		expect(localStorage.getItem("sugabots-theme")).toBe("light");
 	});
 
@@ -2761,7 +2761,7 @@ describe("the theme", () => {
 
 		fireEvent.click(await screen.findByRole("radio", { name: "Dark" }));
 
-		await waitFor(() => expect(document.documentElement.dataset.theme).toBeUndefined());
+		await waitFor(() => expect(document.documentElement.classList.contains("dark")).toBe(true));
 		expect(localStorage.getItem("sugabots-theme")).toBeNull();
 	});
 });

@@ -26,10 +26,10 @@ export function NotificationsPrompt() {
 	return (
 		<section
 			aria-label="Turn on notifications"
-			className="flex shrink-0 items-center gap-3 border-border border-b bg-panel py-1.5 pr-2 pl-4"
+			className="flex shrink-0 items-center gap-3 border-border border-b bg-popover py-1.5 pr-2 pl-4"
 		>
-			<BellRing aria-hidden size={16} className="shrink-0 text-link" />
-			<p className="m-0 min-w-0 flex-1 text-xs text-soft-foreground leading-normal">
+			<BellRing aria-hidden size={16} className="shrink-0 text-primary" />
+			<p className="m-0 min-w-0 flex-1 text-xs text-foreground leading-normal">
 				Get notified when you're mentioned, a bot replies to you, or one needs your approval.
 			</p>
 			<Button size="sm" disabled={enable.isPending} onClick={() => enable.mutate()}>

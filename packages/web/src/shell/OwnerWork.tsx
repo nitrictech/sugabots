@@ -95,7 +95,7 @@ export function OwnerWork({
 			<div className={cn("flex flex-col gap-3", className)}>
 				{/* Sized as a row of the sidebar, as the pages above it are. */}
 				{nothing && (
-					<p className="m-0 flex h-8 items-center gap-2.5 pr-1.5 pl-2 text-sm text-subtle-foreground">
+					<p className="m-0 flex h-8 items-center gap-2.5 pr-1.5 pl-2 text-sm text-muted-foreground">
 						<MessageSquare aria-hidden size={15} strokeWidth={1.75} className="shrink-0" />
 						<span className="min-w-0 truncate">
 							{searching ? noMatchesLabel("chats", search) : "No chats yet"}
@@ -222,7 +222,7 @@ function WorkSection<Entry>({
 		>
 			<ul className={cn("m-0 flex list-none flex-col gap-px p-0", listClassName)}>
 				{shown.map(children)}
-				{note && <li className="px-2 py-1 text-subtle-foreground text-xs">{note}</li>}
+				{note && <li className="px-2 py-1 text-muted-foreground text-xs">{note}</li>}
 				{!searching && entries.length > ENTRIES_SHOWN && (
 					<li>
 						<Button
@@ -331,14 +331,14 @@ function ChatEntry({
 				onDoubleClick={hideSidebar}
 				className={cn(
 					"focus-ring flex min-w-0 flex-col gap-1 rounded-md px-2 py-2 transition-colors",
-					selected ? "bg-row-selected" : "group-hover/chat:bg-row-hover",
+					selected ? "bg-sidebar-accent" : "group-hover/chat:bg-sidebar-accent",
 				)}
 			>
 				<span className="flex h-5 min-w-0 items-center justify-between gap-2">
 					<span
 						className={cn(
 							"min-w-0 truncate text-sm leading-snug",
-							unread ? "font-semibold text-foreground" : "text-soft-foreground",
+							unread ? "font-semibold text-foreground" : "text-foreground",
 						)}
 					>
 						{chat.title}
@@ -357,7 +357,7 @@ function ChatEntry({
 						<time
 							dateTime={movedAt.toISOString()}
 							className={cn(
-								"flex h-5 min-w-16 shrink-0 items-center justify-end text-subtle-foreground text-xs tabular-nums",
+								"flex h-5 min-w-16 shrink-0 items-center justify-end text-muted-foreground text-xs tabular-nums",
 								mayResolve && HIDE_TIME_WHEN_ACTION_VISIBLE,
 							)}
 						>
@@ -374,7 +374,7 @@ function ChatEntry({
 								participants={participants}
 								shown={4}
 								size={16}
-								surface="var(--rail)"
+								surface="var(--sidebar)"
 							/>
 						</span>
 					)}
@@ -394,7 +394,7 @@ function ChatEntry({
 					onClick={() => setResolved.mutate(true)}
 					aria-label={`Resolve: ${chat.title}`}
 					className={cn(
-						"absolute top-1.5 right-0.5 h-6 gap-1 px-1.5 font-normal text-subtle-foreground text-xs tabular-nums ",
+						"absolute top-1.5 right-0.5 h-6 gap-1 px-1.5 font-normal text-muted-foreground text-xs tabular-nums ",
 						SHOW_CHAT_ACTION,
 					)}
 				>
@@ -443,7 +443,7 @@ function ResolvedEntry({
 						sidebarRow({ selected, radius: "md" }),
 						// Shaded while Reopen, over its end, is pointed at too.
 						!selected &&
-							"text-subtle-foreground hover:text-soft-foreground group-hover/chat:bg-row-hover group-hover/chat:text-soft-foreground",
+							"text-muted-foreground hover:text-foreground group-hover/chat:bg-sidebar-accent group-hover/chat:text-foreground",
 					)}
 				>
 					<span aria-hidden className="flex shrink-0 opacity-70">
@@ -452,7 +452,7 @@ function ResolvedEntry({
 								participants={participants}
 								shown={1}
 								size={16}
-								surface="var(--rail)"
+								surface="var(--sidebar)"
 							/>
 						) : (
 							<MessageSquare size={14} strokeWidth={1.75} />
@@ -477,7 +477,7 @@ function ResolvedEntry({
 					disabled={setResolved.isPending}
 					onClick={() => setResolved.mutate(false)}
 					className={cn(
-						"absolute top-1 right-1 rounded-md text-subtle-foreground ",
+						"absolute top-1 right-1 rounded-md text-muted-foreground ",
 						SHOW_CHAT_ACTION,
 					)}
 				>
@@ -529,11 +529,11 @@ function RunEntry({
 						? cn(
 								sidebarRow({ selected, radius: "md" }),
 								!selected &&
-									"text-subtle-foreground hover:text-soft-foreground group-hover/chat:bg-row-hover group-hover/chat:text-soft-foreground",
+									"text-muted-foreground hover:text-foreground group-hover/chat:bg-sidebar-accent group-hover/chat:text-foreground",
 							)
 						: cn(
 								"focus-ring flex min-w-0 items-center justify-between gap-2 rounded-md px-2 py-2 transition-colors",
-								selected ? "bg-row-selected" : "group-hover/chat:bg-row-hover",
+								selected ? "bg-sidebar-accent" : "group-hover/chat:bg-sidebar-accent",
 							)
 				}
 			>
@@ -546,7 +546,7 @@ function RunEntry({
 					className={cn(
 						"min-w-0 truncate",
 						resolved ? "flex-1" : "text-sm leading-snug",
-						!resolved && (unread ? "font-semibold text-foreground" : "text-soft-foreground"),
+						!resolved && (unread ? "font-semibold text-foreground" : "text-foreground"),
 					)}
 				>
 					{run.automationName}
@@ -561,7 +561,7 @@ function RunEntry({
 						className={cn(
 							inTimesPlace,
 							"text-xs tabular-nums",
-							!resolved && "text-subtle-foreground",
+							!resolved && "text-muted-foreground",
 						)}
 					>
 						{formatListTime(new Date(at), new Date())}
@@ -577,7 +577,7 @@ function RunEntry({
 						disabled={setResolved.isPending}
 						onClick={() => setResolved.mutate(false)}
 						className={cn(
-							"absolute top-1 right-1 rounded-md text-subtle-foreground",
+							"absolute top-1 right-1 rounded-md text-muted-foreground",
 							SHOW_CHAT_ACTION,
 						)}
 					>
@@ -591,7 +591,7 @@ function RunEntry({
 						onClick={() => setResolved.mutate(true)}
 						aria-label={`Resolve: ${run.automationName}`}
 						className={cn(
-							"absolute top-1.5 right-0.5 h-6 gap-1 px-1.5 font-normal text-subtle-foreground text-xs",
+							"absolute top-1.5 right-0.5 h-6 gap-1 px-1.5 font-normal text-muted-foreground text-xs",
 							SHOW_CHAT_ACTION,
 						)}
 					>
@@ -640,7 +640,7 @@ function ChatStatusLabel({ status }: { status: ChatStatus }) {
 	switch (status.kind) {
 		case "working":
 			return (
-				<span className={cn(label, "text-working")}>
+				<span className={cn(label, "text-primary")}>
 					<LoaderCircle aria-hidden className="size-3 shrink-0 motion-safe:animate-spin" />
 					<span className="truncate">
 						Working <Elapsed since={status.since} inSeconds />
@@ -649,7 +649,7 @@ function ChatStatusLabel({ status }: { status: ChatStatus }) {
 			);
 		case "waiting":
 			return (
-				<span className={cn(label, "text-subtle-foreground")}>
+				<span className={cn(label, "text-muted-foreground")}>
 					<Clock aria-hidden className="size-3 shrink-0" />
 					<span className="truncate">
 						Waiting <Elapsed since={status.since} />
@@ -658,7 +658,7 @@ function ChatStatusLabel({ status }: { status: ChatStatus }) {
 			);
 		case "replied":
 			return (
-				<span className={cn(label, "text-success-text")}>
+				<span className={cn(label, "text-success")}>
 					<Reply aria-hidden className="size-3 shrink-0" />
 					Replied
 				</span>
@@ -716,7 +716,7 @@ function formatElapsedMinutes(ms: number): string {
 /** How many messages a chat holds, as a quiet count with a speech mark. */
 function MessageCount({ count }: { count: number }) {
 	return (
-		<span className="flex shrink-0 items-center gap-1 text-subtle-foreground text-xs tabular-nums">
+		<span className="flex shrink-0 items-center gap-1 text-muted-foreground text-xs tabular-nums">
 			<MessageSquare aria-hidden size={12} strokeWidth={1.75} />
 			<span aria-hidden>{count}</span>
 			<span className="sr-only">{formatCount(count, "message", "messages")}</span>

@@ -47,7 +47,7 @@ export default definePreview({
 	tags: ["autodocs"],
 	globalTypes: {
 		theme: {
-			description: "Application colour scheme",
+			description: "Application color scheme",
 			toolbar: {
 				icon: "circlehollow",
 				items: ["dark", "light", "system"],

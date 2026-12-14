@@ -386,7 +386,7 @@ export function ChatComposer({
 				}}
 				// Its lines sit at its foot (`content-end items-end`), so as it grows up + and Send stay put
 				// and the draft is uncovered above them.
-				className="focus-ring-within flex cursor-text flex-wrap content-end items-end gap-x-1 overflow-hidden rounded-composer border border-border-strong bg-composer p-1.5 transition-colors max-md:rounded-3xl max-md:p-1"
+				className="focus-ring-within flex cursor-text flex-wrap content-end items-end gap-x-1 overflow-hidden rounded-3xl border border-input bg-transparent dark:bg-input/30 p-1.5 transition-colors max-md:rounded-3xl max-md:p-1"
 			>
 				<div className="-mx-1.5 -mt-1.5 mb-1 flex grow basis-full flex-col empty:hidden max-md:-mx-1 max-md:-mt-1">
 					{notice}
@@ -459,7 +459,7 @@ export function ChatComposer({
 						aria-label={interrupt.label}
 						disabled={interrupt.pending}
 						onClick={interrupt.onInterrupt}
-						className="focus-ring order-4 ml-auto grid size-8 shrink-0 place-items-center rounded-full bg-destructive text-destructive-foreground transition-opacity hover:opacity-90 disabled:opacity-60 max-md:order-3 max-md:size-9 motion-safe:animate-rise"
+						className="focus-ring order-4 ml-auto grid size-8 shrink-0 place-items-center rounded-full bg-destructive text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-60 max-md:order-3 max-md:size-9 motion-safe:animate-rise"
 					>
 						<Square size={11} strokeWidth={0} fill="currentColor" className="max-md:size-3" />
 					</button>
@@ -469,14 +469,14 @@ export function ChatComposer({
 						type="submit"
 						aria-label={submitLabel}
 						disabled={!!held || sending || !canSend(value, attachedFiles)}
-						className="focus-ring order-4 ml-auto grid size-8 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground transition-colors hover:bg-primary-hover disabled:bg-chip-strong max-md:order-3 max-md:size-9 motion-safe:animate-rise"
+						className="focus-ring order-4 ml-auto grid size-8 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground transition-colors hover:bg-primary/80 disabled:bg-muted max-md:order-3 max-md:size-9 motion-safe:animate-rise"
 					>
 						<ArrowUp size={16} strokeWidth={2.25} className="max-md:size-5" />
 					</button>
 				)}
 			</div>
 			<div className="flex items-start gap-3 px-1 pt-1.5 text-xs empty:hidden">
-				<div aria-live="polite" className="min-w-0 text-destructive-text empty:hidden">
+				<div aria-live="polite" className="min-w-0 text-destructive empty:hidden">
 					{error}
 				</div>
 				{!error && status && <div className="min-w-0 text-muted-foreground">{status}</div>}
@@ -496,7 +496,7 @@ export function ChatComposer({
  */
 function SendNote({ children }: { children: ReactNode }) {
 	return (
-		<span className="min-w-0 flex-1 truncate text-right text-subtle-foreground text-xs max-md:hidden [@media(hover:none)]:hidden">
+		<span className="min-w-0 flex-1 truncate text-right text-muted-foreground text-xs max-md:hidden [@media(hover:none)]:hidden">
 			{children}
 		</span>
 	);
@@ -543,7 +543,7 @@ function ReplyingToStrip({ message, onCancel }: { message: MessageReplyTo; onCan
 		<ComposerStrip>
 			<span className="shrink-0">Replying to</span>
 			{author.kind === "automation_trigger" ? (
-				<span className="shrink-0 font-semibold text-soft-foreground">{name}</span>
+				<span className="shrink-0 font-semibold text-foreground">{name}</span>
 			) : (
 				<RemovableChip target={author} label={`Stop replying to ${name}`} onRemove={onCancel} />
 			)}
@@ -656,7 +656,7 @@ function AttachButton({
 					label="Add"
 					side="top"
 					render={<DropdownMenuTrigger />}
-					className="order-1 size-8 data-popup-open:bg-hover data-popup-open:text-foreground max-md:size-9 [&_svg]:size-5"
+					className="order-1 size-8 data-popup-open:bg-accent data-popup-open:text-foreground max-md:size-9 [&_svg]:size-5"
 				>
 					<Plus aria-hidden strokeWidth={2} />
 				</IconButton>
@@ -754,7 +754,7 @@ function SuggestionList<Item>({
 		list.current?.children[selected]?.scrollIntoView({ block: "nearest" });
 	}, [selected]);
 	return (
-		<div className="absolute bottom-full mb-1.5 left-1.5 z-20 w-72 max-w-composer-menu overflow-hidden rounded-lg border border-border-strong bg-panel text-foreground shadow-popover">
+		<div className="absolute bottom-full mb-1.5 left-1.5 z-20 w-72 max-w-composer-menu overflow-hidden rounded-lg border border-input bg-popover text-foreground shadow-md">
 			<SectionLabel className="px-3 pt-2.5 pb-1">{title}</SectionLabel>
 			<div
 				ref={list}
@@ -775,7 +775,7 @@ function SuggestionList<Item>({
 						onMouseDown={(event) => event.preventDefault()}
 						onMouseEnter={() => onHighlight(index)}
 						onClick={() => onChoose(index)}
-						className="flex w-full items-center gap-2.5 rounded-sm px-2 py-1.5 text-left aria-selected:bg-chip"
+						className="flex w-full items-center gap-2.5 rounded-sm px-2 py-1.5 text-left aria-selected:bg-secondary"
 					>
 						{renderItem(item)}
 					</button>
@@ -791,7 +791,7 @@ function MentionOption({ suggestion }: { suggestion: MentionTarget }) {
 			<>
 				<span
 					aria-hidden
-					className="grid size-7 shrink-0 place-items-center rounded-full bg-chip text-muted-foreground"
+					className="grid size-7 shrink-0 place-items-center rounded-full bg-secondary text-muted-foreground"
 				>
 					<AtSign size={14} />
 				</span>

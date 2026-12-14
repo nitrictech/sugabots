@@ -107,10 +107,10 @@ export function DeckPresent({
 			) : (
 				<div
 					id={nothingShown}
-					className="mx-4 flex max-w-sm flex-col gap-1.5 rounded-xl border border-border-strong bg-panel px-6 py-5 text-center text-foreground shadow-popover"
+					className="mx-4 flex max-w-sm flex-col gap-1.5 rounded-xl border border-border bg-popover px-6 py-5 text-center text-foreground shadow-md"
 				>
 					<p className="font-medium">Every slide is skipped</p>
-					<p className="text-soft-foreground text-sm">
+					<p className="text-foreground text-sm">
 						To include a slide in the presentation, open its menu and choose Unskip slide.
 					</p>
 				</div>
@@ -119,7 +119,7 @@ export function DeckPresent({
 				role="toolbar"
 				aria-label="Presenting"
 				className={cn(
-					"absolute bottom-6 left-1/2 flex -translate-x-1/2 items-center gap-0.5 rounded-full border border-border-strong bg-panel p-1 text-foreground text-xs shadow-popover transition-opacity duration-300 focus-within:opacity-100",
+					"absolute bottom-6 left-1/2 flex -translate-x-1/2 items-center gap-0.5 rounded-full border border-border bg-popover p-1 text-foreground text-xs shadow-md transition-opacity duration-300 focus-within:opacity-100",
 					resting && "pointer-events-none opacity-0",
 				)}
 			>
@@ -128,23 +128,20 @@ export function DeckPresent({
 						<PillButton label="Previous slide" disabled={at === 0} onClick={() => go(at - 1)}>
 							<ChevronLeft aria-hidden size={16} />
 						</PillButton>
-						<span
-							aria-live="polite"
-							className="min-w-11 text-center text-soft-foreground tabular-nums"
-						>
+						<span aria-live="polite" className="min-w-11 text-center text-foreground tabular-nums">
 							{at + 1} / {presented.length}
 						</span>
 						<PillButton label="Next slide" disabled={at === last} onClick={() => go(at + 1)}>
 							<ChevronRight aria-hidden size={16} />
 						</PillButton>
-						<span aria-hidden className="mx-1 h-4 w-px bg-border-strong" />
+						<span aria-hidden className="mx-1 h-4 w-px bg-border" />
 					</>
 				)}
 				<button
 					type="button"
 					onClick={exit}
 					aria-keyshortcuts="Escape"
-					className="focus-ring flex h-9 items-center gap-2 rounded-full pr-3.5 pl-3 font-medium transition-colors hover:bg-hover"
+					className="focus-ring flex h-9 items-center gap-2 rounded-full pr-3.5 pl-3 font-medium transition-colors hover:bg-accent"
 				>
 					<X aria-hidden size={14} />
 					Exit
@@ -210,7 +207,7 @@ function PillButton({
 			aria-label={label}
 			disabled={disabled}
 			onClick={onClick}
-			className="focus-ring grid size-9 place-items-center rounded-full text-foreground transition-colors hover:bg-hover disabled:text-disabled-foreground disabled:hover:bg-transparent"
+			className="focus-ring grid size-9 place-items-center rounded-full text-foreground transition-colors hover:bg-accent disabled:text-muted-foreground disabled:hover:bg-transparent"
 		>
 			{children}
 		</button>

@@ -260,7 +260,7 @@ export function EditorOverlays({
 					{bot?.botsTyping && anyoneTyping(bot.botsTyping) && (
 						<TypingIndicator
 							typers={bot.botsTyping}
-							className="h-auto rounded-md border border-border bg-panel p-2 shadow-popover"
+							className="h-auto rounded-md border border-border bg-popover p-2 shadow-md"
 						/>
 					)}
 				</div>
@@ -299,13 +299,13 @@ export function SuggestionCard({
 			<div
 				role="group"
 				aria-label={label}
-				className="flex w-64 flex-col gap-2 rounded-xl border border-border-strong bg-panel p-3"
+				className="flex w-64 flex-col gap-2 rounded-xl border border-border bg-popover p-3"
 			>
 				<div className="flex items-center gap-2">
 					{mark}
 					<span className="min-w-0 truncate font-medium text-foreground text-xs">{authorName}</span>
 				</div>
-				<p className="m-0 line-clamp-2 text-soft-foreground text-xs">{changeInWords(suggestion)}</p>
+				<p className="m-0 line-clamp-2 text-foreground text-xs">{changeInWords(suggestion)}</p>
 				<div className="flex justify-end gap-2">{settle}</div>
 			</div>
 		);
@@ -315,10 +315,10 @@ export function SuggestionCard({
 		<div
 			role="group"
 			aria-label={label}
-			className="flex items-center gap-2.5 rounded-xl border border-border-strong bg-panel py-2 pr-2 pl-2.5 shadow-popover"
+			className="flex items-center gap-2.5 rounded-xl border border-border bg-popover py-2 pr-2 pl-2.5 shadow-md"
 		>
 			{mark}
-			<span className="min-w-0 flex-1 truncate text-soft-foreground text-xs">
+			<span className="min-w-0 flex-1 truncate text-foreground text-xs">
 				<SuggestionSentence suggestion={suggestion} authorName={authorName} />
 			</span>
 			{settle}
@@ -333,7 +333,7 @@ export function SettleButtons({ onAccept, onUndo }: { onAccept: () => void; onUn
 			<button
 				type="button"
 				onClick={onUndo}
-				className="focus-ring h-7 shrink-0 rounded-full border border-border-strong px-3 text-soft-foreground text-xs transition-colors hover:bg-hover"
+				className="focus-ring h-7 shrink-0 rounded-full border border-border px-3 text-foreground text-xs transition-colors hover:bg-accent"
 			>
 				Undo
 			</button>
@@ -481,7 +481,7 @@ function SelectionMenu({
 								<button
 									type="button"
 									onClick={editWith.onStart}
-									className="focus-ring flex h-6 items-center gap-1.5 rounded-md px-2 font-medium text-suggestion text-xs transition-colors hover:bg-hover"
+									className="focus-ring flex h-6 items-center gap-1.5 rounded-md px-2 font-medium text-suggestion text-xs transition-colors hover:bg-accent"
 								>
 									<BotAvatar {...editWith.bot} size={14} />
 									Edit with bot
@@ -505,7 +505,7 @@ function SelectionMenu({
 }
 
 /** A step stronger than an icon button's own shade while it is on, to read on the menu's fill. */
-const SHADED_ON_THE_MENU = "aria-pressed:bg-hover-strong aria-pressed:hover:bg-hover-strong";
+const SHADED_ON_THE_MENU = "aria-pressed:bg-foreground/10 aria-pressed:hover:bg-foreground/10";
 
 /** Opens the box for a link, lit while the selected text is one. */
 function LinkButton({ editor, onClick }: { editor: Editor; onClick: () => void }) {
@@ -544,11 +544,11 @@ function BlockKindPicker({
 			<Tip side="top" label="Text style">
 				<DropdownMenuTrigger
 					aria-label={`Text style, now ${shown.label}`}
-					className="focus-ring flex h-6 items-center gap-1.5 rounded-md pr-1 pl-1.5 text-foreground text-xs transition-colors hover:bg-hover data-popup-open:bg-hover"
+					className="focus-ring flex h-6 items-center gap-1.5 rounded-md pr-1 pl-1.5 text-foreground text-xs transition-colors hover:bg-accent data-popup-open:bg-accent"
 				>
 					<shown.Icon aria-hidden size={14} className="text-muted-foreground" />
 					{shown.label}
-					<ChevronDown aria-hidden size={12} className="text-subtle-foreground" />
+					<ChevronDown aria-hidden size={12} className="text-muted-foreground" />
 				</DropdownMenuTrigger>
 			</Tip>
 			<DropdownMenuContent align="start" className="min-w-56">
@@ -870,7 +870,7 @@ function AskBox({
 		<div
 			ref={box}
 			style={at}
-			className="absolute z-10 flex w-80 max-w-full flex-col rounded-xl border border-border-strong bg-panel shadow-popover"
+			className="absolute z-10 flex w-80 max-w-full flex-col rounded-xl border border-border bg-popover shadow-md"
 		>
 			{bot.chats && <FileChatDestination chats={bot.chats} chatId={chatId} onChange={selectChat} />}
 			{chatId === null && bot.projectName && (
@@ -907,13 +907,13 @@ function AskBox({
 					aria-label={chatId === null ? "Start chat and send" : "Send"}
 					disabled={unsendable}
 					onClick={send}
-					className="focus-ring grid size-7 shrink-0 place-items-center rounded-full bg-suggestion text-primary-foreground transition-opacity hover:opacity-90 disabled:bg-chip-strong disabled:text-disabled-foreground"
+					className="focus-ring grid size-7 shrink-0 place-items-center rounded-full bg-suggestion text-primary-foreground transition-opacity hover:opacity-90 disabled:bg-muted disabled:text-muted-foreground"
 				>
 					<ArrowUp aria-hidden size={15} />
 				</button>
 			</div>
 			{notSent && (
-				<p role="alert" className="m-0 px-3 pb-2 text-destructive-text text-xs">
+				<p role="alert" className="m-0 px-3 pb-2 text-destructive text-xs">
 					{notSent}
 				</p>
 			)}

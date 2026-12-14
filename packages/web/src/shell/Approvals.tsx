@@ -72,7 +72,7 @@ export function Approvals() {
 										type="button"
 										onClick={() => setShowAll(true)}
 										// As Open chat is on a request's page, centred and sized for a thumb on a phone.
-										className="focus-ring self-start rounded-sm px-1 font-medium text-xs text-link max-md:self-center max-md:py-2 max-md:text-sm"
+										className="focus-ring self-start rounded-sm px-1 font-medium text-xs text-primary max-md:self-center max-md:py-2 max-md:text-sm"
 									>
 										Show {answered.length - answeredShown.length} more
 									</button>
@@ -93,7 +93,7 @@ function NothingWaiting() {
 		<div className="mb-5 flex items-center gap-3.5 rounded-xl border border-border bg-card p-4 max-md:mb-3 max-md:min-h-24 max-md:rounded-2xl max-md:py-0">
 			<span
 				aria-hidden
-				className="grid size-10 shrink-0 place-items-center rounded-lg bg-chip text-muted-foreground"
+				className="grid size-10 shrink-0 place-items-center rounded-lg bg-secondary text-muted-foreground"
 			>
 				<ShieldCheck size={20} strokeWidth={1.75} />
 			</span>
@@ -165,7 +165,7 @@ function WaitingCard({ request }: { request: ApprovalRequest }) {
 					<h3 className="m-0 font-semibold text-sm text-foreground max-md:font-medium max-md:text-base">
 						{action}
 					</h3>
-					<span className="text-subtle-foreground text-xs">
+					<span className="text-muted-foreground text-xs">
 						{hostRequest ? (
 							<SpacedText parts={[hostRequest.description, asked]} />
 						) : (
@@ -177,7 +177,7 @@ function WaitingCard({ request }: { request: ApprovalRequest }) {
 					aria-hidden
 					size={16}
 					strokeWidth={2}
-					className="shrink-0 text-disabled-foreground md:hidden"
+					className="shrink-0 text-muted-foreground md:hidden"
 				/>
 			</Link>
 			<div className="ml-9 min-w-0 max-md:ml-0">
@@ -216,7 +216,7 @@ function ResolvedRow({ request }: { request: AnsweredApproval }) {
 	return (
 		<Link
 			{...approvalLink(request)}
-			className="focus-ring flex items-center gap-3 rounded-lg px-3 py-2.5 text-xs transition-colors hover:bg-message-hover max-md:min-h-14 max-md:px-1 max-md:text-sm max-md:active:bg-row-selected"
+			className="focus-ring flex items-center gap-3 rounded-lg px-3 py-2.5 text-xs transition-colors hover:bg-muted/50 max-md:min-h-14 max-md:px-1 max-md:text-sm max-md:active:bg-accent"
 		>
 			{hostRequest ? (
 				<ConnectorMark name={action} icon={hostRequest.icon} size="md" />
@@ -226,7 +226,7 @@ function ResolvedRow({ request }: { request: AnsweredApproval }) {
 			{/* On a phone, what it would have done over which bot, as two lines. */}
 			<div className="min-w-0 flex-1">
 				<div className="truncate text-muted-foreground max-md:flex max-md:flex-col max-md:gap-0.5">
-					<span className="text-foreground max-md:order-2 max-md:truncate max-md:text-xs max-md:text-subtle-foreground">
+					<span className="text-foreground max-md:order-2 max-md:truncate max-md:text-xs max-md:text-muted-foreground">
 						{hostRequest?.description ?? bot.name}
 					</span>{" "}
 					<span className="max-md:truncate max-md:text-foreground">{action}</span>

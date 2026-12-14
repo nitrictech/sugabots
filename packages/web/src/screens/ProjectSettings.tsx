@@ -22,7 +22,7 @@ import {
 	useUpdateProject,
 } from "@/lib/projects.ts";
 import { useSession } from "@/lib/session.ts";
-import { ProjectColourPicker } from "@/shell/AvatarPicker.tsx";
+import { ProjectColorPicker } from "@/shell/AvatarPicker.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { OwnerCrumb, OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
 import { BotMenuItem, canBeInProject, LeadBotPicker } from "@/shell/LeadBotPicker.tsx";
@@ -125,7 +125,7 @@ function ProjectDetails({ project }: { project: Project }) {
 	const may = project.permissions;
 	// Separate mutations, so a failed rename is said under the name, a failed move to public in
 	// its confirmation, and a failed change to the lead bot or to the other details
-	// (description, making it private, colour) above the page.
+	// (description, making it private, color) above the page.
 	const rename = useUpdateProject(project.id);
 	const updateDetails = useUpdateProject(project.id);
 	const relead = useUpdateProject(project.id);
@@ -246,8 +246,8 @@ function ProjectDetails({ project }: { project: Project }) {
 			)}
 			{may.rename && (
 				<SettingsGroup label="Look" note="Shown on the project's icon in the sidebar.">
-					<SettingsControlRow label="Colour">
-						<ProjectColourPicker
+					<SettingsControlRow label="Color">
+						<ProjectColorPicker
 							value={project.color}
 							onChange={(color) => void updateDetails.mutateAsync({ color }).catch(() => {})}
 						/>

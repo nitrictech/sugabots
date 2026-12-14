@@ -41,14 +41,14 @@ export function EmojiPicker({
 			className="isolate flex h-80 w-80 max-w-full flex-col"
 		>
 			{/* Ruled off from the grid, so a category's name pushed out at the top of the grid is seen leaving under the line. */}
-			<div className="border-border-strong border-b pb-1.5">
+			<div className="border-border border-b pb-1.5">
 				<div className="p-2 pb-1">
 					<EmojiPickerPrimitive.Search
 						aria-label="Search emoji"
 						placeholder="Search emoji"
 						value={search}
 						onChange={(event) => setSearch(event.target.value)}
-						className="focus-ring h-8 w-full rounded-sm border border-border-strong bg-background px-2.5 text-sm text-foreground placeholder:text-subtle-foreground"
+						className="focus-ring h-8 w-full rounded-sm border border-border bg-background px-2.5 text-sm text-foreground placeholder:text-muted-foreground"
 					/>
 				</div>
 				{recent.length > 0 && !search && (
@@ -81,7 +81,7 @@ export function EmojiPicker({
 				</EmojiPickerPrimitive.Empty>
 				<EmojiPickerPrimitive.List className="select-none pb-1.5" components={LIST_PARTS} />
 			</EmojiPickerPrimitive.Viewport>
-			<div className="flex h-10 items-center gap-2 border-border-strong border-t px-2.5">
+			<div className="flex h-10 items-center gap-2 border-border border-t px-2.5">
 				<EmojiPickerPrimitive.ActiveEmoji>
 					{({ emoji }) =>
 						emoji ? (
@@ -90,13 +90,13 @@ export function EmojiPicker({
 								<span className="truncate">{emoji.label}</span>
 							</span>
 						) : (
-							<span className="text-subtle-foreground text-xs">Pick an emoji…</span>
+							<span className="text-muted-foreground text-xs">Pick an emoji…</span>
 						)
 					}
 				</EmojiPickerPrimitive.ActiveEmoji>
 				<EmojiPickerPrimitive.SkinToneSelector
 					aria-label="Change skin tone"
-					className="focus-ring ml-auto flex size-7 shrink-0 items-center justify-center rounded-sm text-base hover:bg-chip"
+					className="focus-ring ml-auto flex size-7 shrink-0 items-center justify-center rounded-sm text-base hover:bg-secondary"
 				/>
 			</div>
 		</EmojiPickerPrimitive.Root>
@@ -114,7 +114,7 @@ const EMOJI_BUTTON = "flex size-8 items-center justify-center rounded-sm text-xl
  */
 const LIST_PARTS: EmojiPickerListComponents = {
 	CategoryHeader: ({ category, ...props }) => (
-		<SectionLabel render={<div {...props} />} className={cn(CATEGORY_HEADER, "bg-panel")}>
+		<SectionLabel render={<div {...props} />} className={cn(CATEGORY_HEADER, "bg-popover")}>
 			{category.label}
 		</SectionLabel>
 	),
@@ -124,7 +124,7 @@ const LIST_PARTS: EmojiPickerListComponents = {
 		</div>
 	),
 	Emoji: ({ emoji, ...props }) => (
-		<button type="button" className={cn(EMOJI_BUTTON, emoji.isActive && "bg-chip")} {...props}>
+		<button type="button" className={cn(EMOJI_BUTTON, emoji.isActive && "bg-secondary")} {...props}>
 			{emoji.emoji}
 		</button>
 	),
@@ -158,7 +158,7 @@ function RecentEmoji({
 			type="button"
 			aria-label={label}
 			onClick={() => onChoose(emoji)}
-			className={cn(EMOJI_BUTTON, "focus-ring hover:bg-chip")}
+			className={cn(EMOJI_BUTTON, "focus-ring hover:bg-secondary")}
 		>
 			{emoji}
 		</button>

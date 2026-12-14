@@ -30,7 +30,7 @@ const APPROVALS = `/${storyWorkspace.slug}/approvals`;
 const SHORTCUT = IS_MAC ? "{Meta>}k{/Meta}" : "{Control>}k{/Control}";
 const QUESTION = "What did we decide about pricing?";
 /** A question longer than a search looks for. */
-const LONG_QUESTION = `Summarise this for me: ${"The pricing page needs a new plan. ".repeat(6)}`;
+const LONG_QUESTION = `Summarize this for me: ${"The pricing page needs a new plan. ".repeat(6)}`;
 const ASK = /^Ask your Personal Assistant/;
 /** Where this browser keeps whether the sidebar is put away. */
 /** Where this browser keeps the chats the story's member opened last in its workspace. */

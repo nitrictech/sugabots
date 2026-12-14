@@ -69,11 +69,11 @@ const OUTCOME_DOT: Record<RunOutcome, string> = {
 	on: "bg-success",
 	posted: "bg-success",
 	nothingToReport: "bg-success",
-	failed: "bg-destructive-text",
-	running: "bg-subtle-foreground",
-	cancelled: "bg-disabled-foreground",
-	paused: "bg-disabled-foreground",
-	pausedAfterFailures: "bg-destructive-text",
+	failed: "bg-destructive",
+	running: "bg-muted-foreground",
+	cancelled: "bg-muted-foreground",
+	paused: "bg-muted-foreground",
+	pausedAfterFailures: "bg-destructive",
 };
 
 /**
@@ -212,7 +212,7 @@ export function RunMessage({
 				<div className="flex items-center gap-2 pb-px">
 					<span className="font-semibold text-sm text-foreground">{bot.name}</span>
 					<TitleTag>Bot</TitleTag>
-					<span className="text-subtle-foreground text-xs">
+					<span className="text-muted-foreground text-xs">
 						{formatClockTime(new Date(item.createdAt))}
 					</span>
 					{!report && <RunStatus outcome={outcome} />}
@@ -226,7 +226,7 @@ export function RunMessage({
 					/>
 				)}
 				{report ? (
-					<div className="min-w-0 self-stretch break-words text-sm text-body-foreground leading-normal">
+					<div className="min-w-0 self-stretch break-words text-sm text-foreground leading-normal">
 						<MessageMarkdown text={report} mentionable={mentionable} writer="bot" />
 					</div>
 				) : outcome === "nothingToReport" ? (
@@ -234,7 +234,7 @@ export function RunMessage({
 				) : outcome === "running" ? (
 					<TypingDots className="mt-2 text-muted-foreground" />
 				) : (
-					<p className="m-0 text-sm text-body-foreground leading-normal">
+					<p className="m-0 text-sm text-foreground leading-normal">
 						{item.error ??
 							(outcome === "cancelled" ? "The run ended early." : "It posted nothing.")}
 					</p>

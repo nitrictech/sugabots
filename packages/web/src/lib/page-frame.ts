@@ -4,29 +4,27 @@
 export const FIT_HEIGHT_PX = { min: 120, max: 560 } as const;
 
 /**
- * The app's tokens a page is given as CSS variables of the same names, which
- * the file tools tell bots about. Each is copied as the stylesheet
- * declares it, `light-dark()` and all, so it follows the frame's
- * `color-scheme`, which is the app's.
+ * The file tools publish these names to bots. Keep existing pages working
+ * when the app's theme changes by resolving each name against the current theme.
  */
-export const FRAME_TOKENS = [
-	"--background",
-	"--card",
-	"--panel",
-	"--chip",
-	"--hover",
-	"--foreground",
-	"--body-foreground",
-	"--muted-foreground",
-	"--subtle-foreground",
-	"--border",
-	"--border-strong",
-	"--primary",
-	"--primary-foreground",
-	"--link",
-	"--success-text",
-	"--destructive-text",
-	"--warning",
-	"--font-sans",
-	"--font-mono",
-] as const;
+export const FRAME_TOKENS = {
+	"--background": "--background",
+	"--card": "--card",
+	"--panel": "--popover",
+	"--chip": "--secondary",
+	"--hover": "--accent",
+	"--foreground": "--foreground",
+	"--body-foreground": "--foreground",
+	"--muted-foreground": "--muted-foreground",
+	"--subtle-foreground": "--muted-foreground",
+	"--border": "--border",
+	"--border-strong": "--input",
+	"--primary": "--primary",
+	"--primary-foreground": "--primary-foreground",
+	"--link": "--primary",
+	"--success-text": "--success",
+	"--destructive-text": "--destructive",
+	"--warning": "--warning",
+	"--font-sans": "--font-sans",
+	"--font-mono": "--font-mono",
+} as const;

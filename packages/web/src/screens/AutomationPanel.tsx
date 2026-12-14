@@ -333,17 +333,17 @@ function Instructions({
 				type="button"
 				aria-label="Edit instructions"
 				onClick={onEdit}
-				className="focus-ring flex w-full items-center gap-2 rounded-xl border border-border bg-card px-3.5 py-3 text-left active:bg-row-selected"
+				className="focus-ring flex w-full items-center gap-2 rounded-xl border border-border bg-card px-3.5 py-3 text-left active:bg-accent"
 			>
 				<span className="flex min-w-0 flex-1 flex-col gap-0.5">
 					<span className="text-xs text-muted-foreground">Instructions</span>
-					<span className="truncate text-sm text-soft-foreground">{instructions}</span>
+					<span className="truncate text-sm text-foreground">{instructions}</span>
 				</span>
 				<ChevronRight
 					aria-hidden
 					size={16}
 					strokeWidth={2}
-					className="shrink-0 text-subtle-foreground"
+					className="shrink-0 text-muted-foreground"
 				/>
 			</button>
 		);
@@ -367,7 +367,7 @@ function Instructions({
 			</div>
 			<p
 				className={cn(
-					"m-0 whitespace-pre-wrap text-xs text-soft-foreground leading-normal",
+					"m-0 whitespace-pre-wrap text-xs text-foreground leading-normal",
 					folds && !open && "line-clamp-4",
 				)}
 			>
@@ -514,7 +514,7 @@ function InstructionsDialog({
 						value={draft}
 						onChange={(event) => setDraft(event.target.value)}
 						maxLength={MAX_AUTOMATION_INSTRUCTIONS_CHARACTERS}
-						placeholder="e.g. Summarise this week's replies and flag anything that has stalled."
+						placeholder="e.g. Summarize this week's replies and flag anything that has stalled."
 						className="min-h-60"
 					/>
 				</SettingsGroup>

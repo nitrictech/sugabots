@@ -62,7 +62,7 @@ export function FileNameInput({
 				<span
 					id={failureMessageId}
 					role="alert"
-					className="block whitespace-normal text-xs text-destructive-text"
+					className="block whitespace-normal text-xs text-destructive"
 				>
 					{failureMessage(failure)}
 				</span>

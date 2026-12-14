@@ -112,7 +112,7 @@ function TimeZoneStep({
 						aria-hidden
 						size={16}
 						strokeWidth={2.4}
-						className={choice.zone === selected ? "shrink-0 text-link" : "invisible shrink-0"}
+						className={choice.zone === selected ? "shrink-0 text-primary" : "invisible shrink-0"}
 					/>
 					{choice.zone === selected && <span className="sr-only">Chosen</span>}
 				</>

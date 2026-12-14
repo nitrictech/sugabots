@@ -73,10 +73,10 @@ type ProjectMarkSource = Pick<Project, "name" | "color">;
 
 /** How large a project's mark is drawn, from smallest to largest. */
 const PROJECT_INITIAL_SIZES = {
-	sm: "size-4 rounded text-3xs",
-	md: "size-5 rounded-xs text-2xs",
+	sm: "size-4 rounded text-xs",
+	md: "size-5 rounded-xs text-xs",
 	row: "size-7 rounded-sm text-xs",
-	nav: "size-6 rounded-md text-2xs",
+	nav: "size-6 rounded-md text-xs",
 	lg: "size-11 rounded-xl text-sm",
 	xl: "size-24 rounded-3xl text-3xl",
 } as const;

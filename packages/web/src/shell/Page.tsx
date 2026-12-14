@@ -119,7 +119,7 @@ export function PageHeader({
 /** When a row's item happened, at its right. */
 export function ListTime({ at, className }: { at: string; className?: string }) {
 	return (
-		<time dateTime={at} className={cn("shrink-0 text-subtle-foreground text-xs", className)}>
+		<time dateTime={at} className={cn("shrink-0 text-muted-foreground text-xs", className)}>
 			{formatAge(new Date(at), new Date())}
 		</time>
 	);

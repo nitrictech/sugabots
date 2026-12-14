@@ -146,7 +146,7 @@ export function SignIn({
 			}
 		>
 			<form onSubmit={submit} className="flex flex-col gap-3.5">
-				<div className="overflow-hidden rounded-panel bg-list">
+				<div className="overflow-hidden rounded-2xl bg-muted">
 					{isNew && (
 						<FormRow id="name" label="Name">
 							<Input

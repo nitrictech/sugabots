@@ -19,7 +19,7 @@ export function MemberAvatar({
 			<AvatarImage src={image ?? gravatar} alt="" />
 			{/* Sized to the face, which shadcn's fixed sizes don't cover from a sidebar's 16px to a page's 64px. */}
 			<AvatarFallback
-				className="bg-member-avatar font-bold text-member-avatar-foreground"
+				className="bg-muted font-bold text-muted-foreground"
 				style={{ fontSize: Math.max(9, Math.round(size * 0.34)) }}
 			>
 				{initials(name)}

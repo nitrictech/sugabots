@@ -106,3 +106,33 @@
 		opacity: 0.6;
 	}
 }
+
+:root {
+	--search-dialog-top: min(6rem, calc(var(--visible-height, 100dvh) / 10));
+	--search-dialog-max-height: calc(var(--visible-height, 100dvh) - 2 * var(--search-dialog-top));
+}
+
+@theme {
+	--animate-wave: wave 2.4s ease-in-out infinite;
+
+	@keyframes wave {
+		0%,
+		60%,
+		100% {
+			rotate: 0deg;
+		}
+		10%,
+		30% {
+			rotate: 16deg;
+		}
+		20% {
+			rotate: -8deg;
+		}
+		40% {
+			rotate: -4deg;
+		}
+		50% {
+			rotate: 10deg;
+		}
+	}
+}

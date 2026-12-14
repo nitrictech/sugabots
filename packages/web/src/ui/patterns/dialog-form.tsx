@@ -16,8 +16,8 @@ import { Button } from "@/ui/primitives/button.tsx";
 import { DialogClose, DialogContent, DialogTitle } from "@/ui/primitives/dialog.tsx";
 
 const widths = {
-	compact: "max-w-dialog-compact sm:max-w-dialog-compact",
-	default: "max-w-dialog sm:max-w-dialog",
+	compact: "max-w-sm sm:max-w-sm",
+	default: "max-w-md sm:max-w-md",
 	/** For writing at length, such as an automation's instructions. */
 	wide: "max-w-2xl sm:max-w-2xl",
 } as const;
@@ -149,7 +149,7 @@ export function DialogFormHeader({
 						type="button"
 						aria-label="Back"
 						className={cn(
-							"focus-ring inline-flex items-center gap-0.5 rounded-md text-left text-sm text-link disabled:text-disabled-foreground",
+							"focus-ring inline-flex items-center gap-0.5 rounded-md text-left text-sm text-primary disabled:text-muted-foreground",
 							BACK_ON_PHONE,
 						)}
 						disabled={backDisabled}

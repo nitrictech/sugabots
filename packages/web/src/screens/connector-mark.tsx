@@ -14,8 +14,8 @@ import type { LucideIcon } from "lucide-react";
  */
 /** `xs` is for a mark inline in a line of text, where a tile would tower over it. */
 const sizes = {
-	xs: { box: "size-4 rounded-xs", glyph: "size-2.5", letters: "text-3xs" },
-	md: { box: "size-6 rounded-sm", glyph: "size-3.5", letters: "text-2xs" },
+	xs: { box: "size-4 rounded-xs", glyph: "size-2.5", letters: "text-xs" },
+	md: { box: "size-6 rounded-sm", glyph: "size-3.5", letters: "text-xs" },
 	sm: { box: "size-8 rounded-lg", glyph: "size-4", letters: "text-xs" },
 	tile: { box: "size-9 rounded-lg", glyph: "size-5", letters: "text-xs" },
 	default: { box: "size-10 rounded-xl", glyph: "size-5", letters: "text-xs" },
@@ -40,7 +40,7 @@ export function ConnectorMark({
 		return (
 			<span
 				aria-hidden
-				className={`grid shrink-0 place-items-center bg-border-strong text-foreground ${box}`}
+				className={`grid shrink-0 place-items-center bg-border text-foreground ${box}`}
 			>
 				<Icon className={glyphSize} strokeWidth={2} />
 			</span>
@@ -53,11 +53,11 @@ export function ConnectorMark({
 				className={
 					color.hex
 						? `grid shrink-0 place-items-center ${box}`
-						: `grid shrink-0 place-items-center border border-border-subtle bg-panel ${box}`
+						: `grid shrink-0 place-items-center border border-border bg-popover ${box}`
 				}
 				style={
 					color.hex
-						? { backgroundColor: `color-mix(in oklab, ${color.hex} 14%, var(--panel))` }
+						? { backgroundColor: `color-mix(in oklab, ${color.hex} 14%, var(--popover))` }
 						: undefined
 				}
 			>
@@ -84,7 +84,7 @@ export function ConnectorMark({
 				aria-hidden
 				className={`grid shrink-0 place-items-center ${box}`}
 				style={{
-					backgroundColor: `color-mix(in oklab, ${glyph.hex} 14%, var(--panel))`,
+					backgroundColor: `color-mix(in oklab, ${glyph.hex} 14%, var(--popover))`,
 					color: darkBrands.has(markId ?? "") ? "var(--foreground)" : glyph.hex,
 				}}
 			>
@@ -97,7 +97,7 @@ export function ConnectorMark({
 	return (
 		<span
 			aria-hidden
-			className={`grid shrink-0 place-items-center bg-border-strong font-semibold text-foreground ${box} ${letters}`}
+			className={`grid shrink-0 place-items-center bg-border font-semibold text-foreground ${box} ${letters}`}
 		>
 			{connectorLetters(name)}
 		</span>
@@ -161,7 +161,7 @@ const colorMarks: Record<
 			},
 			{
 				d: "M279 467V328.524C279 291.432 299.531 257.387 332.337 240.079L450 178",
-				stroke: "var(--panel)",
+				stroke: "var(--popover)",
 				strokeWidth: 25,
 				strokeLinecap: "round",
 			},

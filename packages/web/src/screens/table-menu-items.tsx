@@ -73,7 +73,7 @@ export function TableMenuItems({ editor, cells }: { editor: Editor; cells: Follo
 						<span className="flex flex-col">
 							{label}
 							{blocked && !shared && (
-								<span className="text-muted-foreground text-2xs">
+								<span className="text-muted-foreground text-xs">
 									{TABLE_CHANGE_BLOCKED_WORDS[blocked]}
 								</span>
 							)}

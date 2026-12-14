@@ -8,7 +8,7 @@ import {
 } from "@/ui/primitives/dropdown-menu.tsx";
 
 export const fileActionClass =
-	"focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded-sm border border-border-strong bg-chip px-2.5 font-medium text-foreground text-xs transition-colors max-md:glass max-md:h-11 max-md:rounded-full max-md:border-0 max-md:px-3.5 max-md:active:bg-hover-strong";
+	"focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded-sm border border-border bg-secondary px-2.5 font-medium text-foreground text-xs transition-colors max-md:glass max-md:h-11 max-md:rounded-full max-md:border-0 max-md:px-3.5 max-md:active:bg-foreground/10";
 
 /** A format a written file can be exported as, one of Export's menu items. */
 export interface ExportOption {
@@ -28,12 +28,12 @@ export function FileExport({ exports }: { exports: readonly ExportOption[] }) {
 			<DropdownMenuTrigger
 				className={cn(
 					fileActionClass,
-					"hover:bg-hover data-popup-open:bg-hover max-md:data-popup-open:bg-hover-strong",
+					"hover:bg-accent data-popup-open:bg-accent max-md:data-popup-open:bg-foreground/10",
 				)}
 			>
 				<Download aria-hidden size={13} />
 				Export
-				<ChevronDown aria-hidden size={12} className="text-subtle-foreground" />
+				<ChevronDown aria-hidden size={12} className="text-muted-foreground" />
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="w-auto">
 				{exports.map(({ label, description, Icon, onSave }) => (

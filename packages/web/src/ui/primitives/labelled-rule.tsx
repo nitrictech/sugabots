@@ -10,7 +10,7 @@ export function LabelledRule({ children, className }: { children: ReactNode; cla
 	return (
 		<div className={cn("flex items-center gap-3 px-5", className)}>
 			<span aria-hidden className="h-px flex-1 bg-border" />
-			<span className="whitespace-nowrap text-subtle-foreground text-xs">{children}</span>
+			<span className="whitespace-nowrap text-muted-foreground text-xs">{children}</span>
 			<span aria-hidden className="h-px flex-1 bg-border" />
 		</div>
 	);

@@ -46,7 +46,7 @@ export function ComputerSheet({
 			 * `showSwipeHandle` is too faint to see on the dark theme. Leave
 			 * `showSwipeHandle` off the `Drawer` around this sheet, or it has two.
 			 */}
-			<DrawerSwipeHandle className="mb-4 after:bg-border-strong" />
+			<DrawerSwipeHandle className="mb-4 after:bg-border" />
 			<DrawerTitle className="sr-only">{title}</DrawerTitle>
 			{missing === null ? (
 				<div className="flex flex-col gap-3">
@@ -54,7 +54,7 @@ export function ComputerSheet({
 						type="button"
 						onClick={onOpenFull}
 						aria-label={`Open ${title} full screen`}
-						className="focus-ring overflow-hidden rounded-xl border border-border-strong"
+						className="focus-ring overflow-hidden rounded-xl border border-border"
 					>
 						<DesktopScreen chatId={chatId} botId={bot.id} viewOnly offersReconnect={false} />
 					</button>

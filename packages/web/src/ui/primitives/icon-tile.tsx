@@ -9,11 +9,11 @@ const SIZES = {
 } as const;
 
 const TONES = {
-	chip: "bg-chip text-muted-foreground",
+	chip: "bg-secondary text-muted-foreground",
 	/** On a card's fill, where the chip colour would not show. */
-	tile: "bg-tile text-soft-foreground",
+	tile: "bg-muted text-foreground",
 	/** For something deleted. */
-	faded: "bg-chip text-subtle-foreground",
+	faded: "bg-secondary text-muted-foreground",
 } as const;
 
 /** The square an icon sits on to mark what kind of thing a row, card or stage shows. Hidden from assistive technology. */

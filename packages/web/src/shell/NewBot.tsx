@@ -34,7 +34,7 @@ import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { formatCount } from "@/lib/name-list.ts";
 import { noMatchesLabel, useSearchFilter } from "@/lib/search-filter.ts";
 import { useWorkspacePermissions } from "@/lib/workspace.ts";
-import { BotColourPicker, EyesGlyph, ShapeGlyph } from "@/shell/AvatarPicker.tsx";
+import { BotColorPicker, EyesGlyph, ShapeGlyph } from "@/shell/AvatarPicker.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { CloseButton } from "@/ui/patterns/close-button.tsx";
 import { LetterTile } from "@/ui/patterns/letter-tile.tsx";
@@ -50,14 +50,14 @@ import { SectionLabel } from "@/ui/primitives/section-label.tsx";
 import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/primitives/tabs.tsx";
 
-/** A bot's avatar: its colour, shape and eyes. */
+/** A bot's avatar: its color, shape and eyes. */
 export interface Avatar {
 	color: BotColor;
 	shape: BotShape;
 	eyes: BotEyes;
 }
 
-/** How many avatars are offered, with Customise after them, two rows of four. */
+/** How many avatars are offered, with Customize after them, two rows of four. */
 const AVATARS_OFFERED = 7;
 
 /** How many models Suggested holds: the default, then those most bots use. */
@@ -76,9 +76,9 @@ interface OfferedModel {
 export type Part = "shape" | "eyes";
 
 /**
- * Making a bot. At the left the bot as it will be, on a tint of its colour,
- * its name written over it, and a few avatars drawn at random, with Customise
- * for its colour, head and eyes, which open at the right in place of the
+ * Making a bot. At the left the bot as it will be, on a tint of its color,
+ * its name written over it, and a few avatars drawn at random, with Customize
+ * for its color, head and eyes, which open at the right in place of the
  * models. At the right the models it can think with, the suggested first,
  * then each provider's. It is public unless made private or personal, and
  * starts by asking its creator what it's for in its first chat.
@@ -90,7 +90,7 @@ export function NewBotDialog({ onCreated }: { onCreated: (bot: Bot) => Promise<v
 	const [name, setName] = useState("");
 	const [avatars, setAvatars] = useState(randomAvatars);
 	const [chosenAvatar, setChosenAvatar] = useState(0);
-	const [customising, setCustomising] = useState(false);
+	const [customizing, setCustomizing] = useState(false);
 	const [part, setPart] = useState<Part>("shape");
 	const [chosenModel, setChosenModel] = useState<string>();
 	const create = useCreateBot();
@@ -124,9 +124,9 @@ export function NewBotDialog({ onCreated }: { onCreated: (bot: Bot) => Promise<v
 		}
 	}
 
-	// A tint of the bot's colour, so the bot is shown in its own light.
+	// A tint of the bot's color, so the bot is shown in its own light.
 	const stage = {
-		background: `color-mix(in oklab, ${botPalettes[avatar.color].face} 9%, var(--list))`,
+		background: `color-mix(in oklab, ${botPalettes[avatar.color].face} 9%, var(--muted))`,
 	};
 	const canCreate = Boolean(trimmedName && model) && !create.isPending;
 	// A phone has Create at the top, as its pages have their main action; one Create either way.
@@ -165,8 +165,8 @@ export function NewBotDialog({ onCreated }: { onCreated: (bot: Bot) => Promise<v
 						name={name}
 						onNameChange={setName}
 						avatar={avatar}
-						customising={customising}
-						onCustomise={setCustomising}
+						customizing={customizing}
+						onCustomize={setCustomizing}
 						avatarStep={
 							<AvatarStep part={part} avatar={avatar} onPartChange={setPart} onChange={change} />
 						}
@@ -211,10 +211,10 @@ export function NewBotDialog({ onCreated }: { onCreated: (bot: Bot) => Promise<v
 								chosen={chosenAvatar}
 								onChoose={(index) => {
 									setChosenAvatar(index);
-									setCustomising(false);
+									setCustomizing(false);
 								}}
-								customising={customising}
-								onCustomise={() => setCustomising(!customising)}
+								customizing={customizing}
+								onCustomize={() => setCustomizing(!customizing)}
 							/>
 							<VisibilityChoice value={visibility} onChange={setVisibility} />
 							{failures}
@@ -223,14 +223,14 @@ export function NewBotDialog({ onCreated }: { onCreated: (bot: Bot) => Promise<v
 							</Button>
 						</div>
 
-						<div className="flex min-h-0 min-w-0 flex-1 flex-col border-border border-l bg-panel">
-							{customising ? (
+						<div className="flex min-h-0 min-w-0 flex-1 flex-col border-border border-l bg-popover">
+							{customizing ? (
 								<AvatarStep
 									part={part}
 									avatar={avatar}
 									onPartChange={setPart}
 									onChange={change}
-									onDone={() => setCustomising(false)}
+									onDone={() => setCustomizing(false)}
 								/>
 							) : (
 								<ModelPicker
@@ -260,22 +260,22 @@ function PhoneNewBot({
 	name,
 	onNameChange,
 	avatar,
-	customising,
-	onCustomise,
+	customizing,
+	onCustomize,
 	avatarStep,
 	canCreate,
 	alerts,
 	modelPicker,
 }: {
-	/** The bot's colour as a tint, behind its face. */
+	/** The bot's color as a tint, behind its face. */
 	stage: CSSProperties;
 	name: string;
 	onNameChange: (name: string) => void;
 	avatar: Avatar;
 	/** Whether the avatar's page is open. */
-	customising: boolean;
-	onCustomise: (customising: boolean) => void;
-	/** The avatar's page: its shape, eyes and colour. */
+	customizing: boolean;
+	onCustomize: (customizing: boolean) => void;
+	/** The avatar's page: its shape, eyes and color. */
 	avatarStep: ReactNode;
 	canCreate: boolean;
 	alerts: ReactNode;
@@ -289,17 +289,17 @@ function PhoneNewBot({
 				style={stage}
 			>
 				<span className="flex justify-self-start">
-					{customising ? (
-						<BackButton onClick={() => onCustomise(false)} />
+					{customizing ? (
+						<BackButton onClick={() => onCustomize(false)} />
 					) : (
 						<CloseButton render={<DialogClose />} />
 					)}
 				</span>
 				<span className="font-semibold text-base text-foreground">
-					{customising ? "Avatar" : "New bot"}
+					{customizing ? "Avatar" : "New bot"}
 				</span>
 				<span className="flex justify-self-end">
-					{!customising && (
+					{!customizing && (
 						<Button
 							type="submit"
 							size="sm"
@@ -317,23 +317,23 @@ function PhoneNewBot({
 			>
 				<button
 					type="button"
-					aria-label={customising ? undefined : "Change the avatar"}
-					disabled={customising}
-					onClick={() => onCustomise(true)}
+					aria-label={customizing ? undefined : "Change the avatar"}
+					disabled={customizing}
+					onClick={() => onCustomize(true)}
 					className={cn(
 						"focus-ring relative flex justify-center rounded-3xl transition-all duration-300 ease-out motion-reduce:transition-none",
-						naming || customising ? "h-14" : "h-28",
+						naming || customizing ? "h-14" : "h-28",
 					)}
 				>
 					<span
 						className={cn(
 							"origin-top transition-transform duration-300 ease-out motion-reduce:transition-none",
-							(naming || customising) && "scale-50",
+							(naming || customizing) && "scale-50",
 						)}
 					>
 						<CreationFace avatar={avatar} />
 					</span>
-					{!customising && !naming && (
+					{!customizing && !naming && (
 						<span
 							aria-hidden
 							className="glass absolute -right-1 -bottom-1 grid size-8 place-items-center rounded-full text-foreground"
@@ -342,7 +342,7 @@ function PhoneNewBot({
 						</span>
 					)}
 				</button>
-				{!customising && (
+				{!customizing && (
 					<>
 						<Input
 							aria-label="Name"
@@ -358,30 +358,30 @@ function PhoneNewBot({
 					</>
 				)}
 			</div>
-			<div className="flex min-h-0 flex-1 flex-col border-border border-t bg-panel">
-				{customising ? avatarStep : modelPicker}
+			<div className="flex min-h-0 flex-1 flex-col border-border border-t bg-popover">
+				{customizing ? avatarStep : modelPicker}
 			</div>
 		</div>
 	);
 }
 
 /**
- * The avatars to start from, two rows of four with Customise last, which opens
- * the chosen one's colour, head and eyes beside them. The chosen one is
+ * The avatars to start from, two rows of four with Customize last, which opens
+ * the chosen one's color, head and eyes beside them. The chosen one is
  * ringed. Each is a native radio, so arrow keys move the choice.
  */
 function LookGrid({
 	avatars,
 	chosen,
 	onChoose,
-	customising,
-	onCustomise,
+	customizing,
+	onCustomize,
 }: {
 	avatars: readonly Avatar[];
 	chosen: number;
 	onChoose: (index: number) => void;
-	customising: boolean;
-	onCustomise: () => void;
+	customizing: boolean;
+	onCustomize: () => void;
 }) {
 	const group = useId();
 	return (
@@ -402,10 +402,10 @@ function LookGrid({
 			))}
 			<button
 				type="button"
-				onClick={onCustomise}
-				aria-label="Colour, shape and eyes"
-				aria-pressed={customising}
-				className="focus-ring grid size-14 place-items-center rounded-full bg-chip text-soft-foreground transition-colors hover:bg-hover hover:text-foreground aria-pressed:bg-chip-strong aria-pressed:text-foreground"
+				onClick={onCustomize}
+				aria-label="Color, shape and eyes"
+				aria-pressed={customizing}
+				className="focus-ring grid size-14 place-items-center rounded-full bg-secondary text-foreground transition-colors hover:bg-foreground/10 hover:text-foreground aria-pressed:bg-primary aria-pressed:text-primary-foreground"
 			>
 				<SmilePlus aria-hidden size={20} strokeWidth={1.75} />
 			</button>
@@ -589,21 +589,21 @@ function ModelRow({
 			onClick={onChoose}
 			onKeyDown={(event) => onKeyDown(event, event.currentTarget)}
 			className={cn(
-				"focus-ring flex min-h-14 items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors hover:bg-chip",
-				chosen && "bg-chip",
+				"focus-ring flex min-h-14 items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors hover:bg-secondary",
+				chosen && "bg-secondary",
 			)}
 		>
 			<span className="flex min-w-0 flex-1 flex-col gap-1">
 				<span className="flex min-w-0 items-center gap-2">
 					<span className="truncate font-medium text-sm text-foreground">{nameOfModel(model)}</span>
 					{isDefault && (
-						<span className="shrink-0 rounded border border-border-strong px-1.5 font-medium text-2xs text-muted-foreground leading-4">
+						<span className="shrink-0 rounded border border-border px-1.5 font-medium text-xs text-muted-foreground leading-4">
 							Default
 						</span>
 					)}
 				</span>
 				{shown.length > 0 && (
-					<span className="flex items-center gap-1.5 text-subtle-foreground">
+					<span className="flex items-center gap-1.5 text-muted-foreground">
 						{shown.map(({ capability, icon: Icon, label }) => (
 							<span key={capability} title={label} className="flex">
 								<Icon aria-hidden size={13} strokeWidth={1.75} />
@@ -645,7 +645,7 @@ function avatarKey({ color, shape, eyes }: Avatar): string {
 	return `${color}-${shape}-${eyes}`;
 }
 
-/** Avatars to start from, with no colour twice before every colour has been used. */
+/** Avatars to start from, with no color twice before every color has been used. */
 function randomAvatars(): Avatar[] {
 	const colors = [...shuffled(botColors), ...shuffled(botColors)].slice(0, AVATARS_OFFERED);
 	return colors.map((color) => ({ color, shape: pick(botShapes), eyes: pick(botEyes) }));
@@ -688,9 +688,9 @@ function Tile({
 		<label
 			className={cn(
 				size === "sm" ? "size-14" : "size-16",
-				"grid shrink-0 cursor-pointer place-items-center rounded-xl transition-colors has-focus-visible:shadow-(--ring-shadow)",
+				"grid shrink-0 cursor-pointer place-items-center rounded-xl transition-colors has-focus-visible:ring-3 has-focus-visible:ring-ring/50",
 				// One inset ring rather than a border round a fill, whose two rounded edges leave a seam.
-				chosen ? "bg-chip inset-ring-2 inset-ring-subtle-foreground" : "hover:bg-chip",
+				chosen ? "bg-secondary inset-ring-2 inset-ring-muted-foreground" : "hover:bg-secondary",
 			)}
 		>
 			<input
@@ -734,8 +734,8 @@ function Close() {
 }
 
 /**
- * Every head shape, drawn bare in the avatar's colour, or every pair of eyes,
- * drawn alone, with the colours along the foot. Given `onDone`, Back returns
+ * Every head shape, drawn bare in the avatar's color, or every pair of eyes,
+ * drawn alone, with the colors along the foot. Given `onDone`, Back returns
  * to where it was opened from; a bot's own editor shows it with nothing to
  * go back to.
  */
@@ -801,8 +801,8 @@ export function AvatarStep({
 				</TileGrid>
 			</TabsContent>
 			<div className="shrink-0 px-5 pb-5">
-				<div className="rounded-2xl border border-border-strong px-4 py-3.5">
-					<BotColourPicker value={avatar.color} onChange={(color) => onChange({ color })} />
+				<div className="rounded-2xl border border-border px-4 py-3.5">
+					<BotColorPicker value={avatar.color} onChange={(color) => onChange({ color })} />
 				</div>
 			</div>
 		</Tabs>
@@ -826,7 +826,7 @@ function ProviderMark({ model }: { model: OfferedModel }) {
 	) : (
 		<LetterTile
 			name={model.providerName}
-			className="size-3.5 rounded border-0 bg-chip-strong font-normal text-3xs text-current"
+			className="size-3.5 rounded border-0 bg-muted font-normal text-xs text-current"
 		/>
 	);
 }
