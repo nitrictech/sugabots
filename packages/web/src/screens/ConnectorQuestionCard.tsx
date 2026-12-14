@@ -55,7 +55,10 @@ import { Textarea } from "@/ui/textarea.tsx";
 /**
  * The question `call` waits on, for its asker reading the chat: what it asks
  * comes from their own approvals, as the chat shows everyone else only that it
- * waits. While those load, or if they can't, the card says so.
+ * waits. The question last found stays while the chat still shows it waiting,
+ * as its approvals can move on first, such as just after it is answered; one
+ * not yet listed is read again once. Only approvals that can't be read show
+ * an error.
  */
 export function ChatQuestionCard({
 	call,
@@ -68,8 +71,20 @@ export function ChatQuestionCard({
 }) {
 	const approvals = useWorkspaceApprovals();
 	const source = sourceOf(call, connector);
-	const question = approvals.data?.waiting.find((request) => request.call.id === call.id)?.question;
-	if (question && question.id === call.question?.id) {
+	const waitingId = call.question?.id;
+	const listed = approvals.data?.waiting.find((request) => request.call.id === call.id)?.question;
+	const [lastFound, setLastFound] = useState<AskedQuestion>();
+	const found = listed?.id === waitingId ? listed : undefined;
+	useEffect(() => {
+		if (found) setLastFound(found);
+	}, [found]);
+	const question = found ?? (lastFound?.id === waitingId ? lastFound : undefined);
+	const { refetch } = approvals;
+	const notListed = !question && approvals.isSuccess;
+	useEffect(() => {
+		if (notListed && waitingId) void refetch();
+	}, [notListed, waitingId, refetch]);
+	if (question) {
 		return (
 			<ConnectorQuestionCard
 				key={question.id}
@@ -80,9 +95,7 @@ export function ChatQuestionCard({
 			/>
 		);
 	}
-	// Loaded without it, as when its approvals were read before it was asked, it is read again on request.
-	const missing = approvals.isSuccess && !approvals.isFetching;
-	if (approvals.isError || missing) {
+	if (approvals.isError) {
 		return (
 			<Card size="sm" role="region" aria-label={`Question from ${source}`}>
 				<CardHeader>
