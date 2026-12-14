@@ -62,11 +62,12 @@ export function siteMarkdown() {
 	].join("\n\n");
 }
 
-/** The docs home's Markdown version. */
+/** `/docs.md`: every docs page, listed. */
 export function docsIndexMarkdown() {
 	return [
 		`# ${docsMeta.title}`,
 		`> ${docsMeta.description}`,
+		"## Every page",
 		docLinks(),
 		`The docs are also available [in one file](${fileUrl(FULL_DOCS_PATH)}).`,
 	].join("\n\n");

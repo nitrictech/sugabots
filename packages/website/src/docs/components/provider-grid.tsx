@@ -42,9 +42,9 @@ export function ProviderGrid() {
 				{shown.map((builtIn) => (
 					<RevealItem
 						key={builtIn.id}
-						className="flex items-start gap-3 rounded-2xl bg-card p-3.5 ring-1 ring-foreground/10"
+						className="flex items-start gap-3 rounded-2xl border border-landing-frame bg-landing-card p-3.5"
 					>
-						<span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-background ring-1 ring-foreground/10">
+						<span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-landing-chip">
 							<ProviderLogo builtIn={builtIn.id} className="size-5" />
 						</span>
 						<span className="flex min-w-0 flex-col">

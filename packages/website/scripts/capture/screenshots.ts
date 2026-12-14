@@ -61,10 +61,13 @@ const SHOTS: Shot[] = [
 		name: "files",
 		backdrop: { form: "sur", family: "ink" },
 		async prepare(stage) {
+			// Researcher's reply, with the page it wrote previewed in its card below.
 			await openSeededChat(stage, "researcher", "What changed in Postgres 18");
-			await stage.app.getByRole("button", { name: "Preview" }).last().click();
+			const reply = stage.app.getByText("Graphile Worker fits best").last();
+			await reply.waitFor();
+			// Time for the card's preview to draw.
 			await stage.app.waitForTimeout(600);
-			await scrollToTop(stage.app.getByText("Graphile Worker fits best").last());
+			await scrollToTop(reply);
 		},
 	},
 	{
@@ -143,6 +146,8 @@ async function take(stage: Stage, shot: Shot, work: string) {
 	step(`Screenshot: ${shot.name}`);
 	await stage.setBackdrop(shot.backdrop);
 	await shot.prepare(stage);
+	// Off the window, onto the backdrop, so nothing the shot clicked on is left hovered.
+	await stage.page.mouse.move(0, 0);
 	await settle(stage);
 	for (const chrome of chromes) {
 		await stage.setChrome(chrome);
@@ -163,23 +168,24 @@ async function take(stage: Stage, shot: Shot, work: string) {
 	}
 }
 
-/**
- * The project's own address, which opens its newest chat: `chat`, the
- * project's only one in the seed.
- */
-async function openProject(stage: Stage, project: string, chat: string) {
-	await stage.open(`/${WORKSPACE}/projects/${project}`);
-	await stage.app.getByRole("heading", { name: chat }).first().waitFor();
+/** Opens the project's seeded chat whose title starts `title`; see {@link openChatFromSidebar}. */
+async function openProject(stage: Stage, project: string, title: string) {
+	await openChatFromSidebar(stage, `/${WORKSPACE}/projects/${project}`, title);
+}
+
+/** Opens the bot's seeded chat whose title starts `title`; see {@link openChatFromSidebar}. */
+async function openSeededChat(stage: Stage, botHandle: string, title: string) {
+	await openChatFromSidebar(stage, `/${WORKSPACE}/bots/${botHandle}`, title);
 }
 
 /**
- * Opens the seeded chat whose title starts `title`: the bot's own address
- * starts a new chat, so the chat is opened from its row in the bot's
- * sidebar, whose link is named by the title and then what else the row says.
+ * A project's or bot's own address starts a new chat, so a seeded chat is
+ * opened from its row in the sidebar, whose link is named by the chat's
+ * title and then what else the row says.
  */
-async function openSeededChat(stage: Stage, botHandle: string, title: string) {
+async function openChatFromSidebar(stage: Stage, path: string, title: string) {
 	const startsWithTitle = new RegExp(`^${escapeRegExp(title)}`);
-	await stage.open(`/${WORKSPACE}/bots/${botHandle}`);
+	await stage.open(path);
 	await stage.app.getByRole("link", { name: startsWithTitle }).first().click();
 	await stage.app.getByRole("heading", { name: startsWithTitle }).first().waitFor();
 }
