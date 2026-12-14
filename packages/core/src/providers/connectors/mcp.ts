@@ -202,30 +202,35 @@ export async function connectServer(
  * session's separate stream carries the context of whatever opened that
  * stream: none, a call that has since ended, or, rarely, another call still
  * running, which then shows it. Without a running call's context it goes to
- * the session's only running call that takes questions; with several, or
+ * the session's only running call, if it takes questions; with several, or
  * none, nobody is asked. A session is one turn's, so a question is never put
  * to anyone but that turn's asker.
  */
 function callQuestions() {
 	type CallAsk = (question: ServerQuestion) => Promise<ServerAnswer>;
 	const asking = new AsyncLocalStorage<CallAsk>();
+	/** Every running call, each by its own way of asking, so routing knows them all. */
 	const running = new Set<CallAsk>();
-	const takesNone: CallAsk = async () => NOBODY_ANSWERED;
+	/** The running calls that take questions. */
+	const answering = new Set<CallAsk>();
 	return {
 		during: async (ask: AskAsker | undefined, call: () => unknown): Promise<unknown> => {
-			if (!ask) return await asking.run(takesNone, call);
 			const ended = new AbortController();
 			let asked: Promise<unknown> = Promise.resolve();
-			const oneAtATime: CallAsk = (question) => {
-				const next = asked.then(() => ask(question, ended.signal));
-				asked = next.catch(() => undefined);
-				return next;
-			};
-			running.add(oneAtATime);
+			const thisCall: CallAsk = ask
+				? (question) => {
+						const next = asked.then(() => ask(question, ended.signal));
+						asked = next.catch(() => undefined);
+						return next;
+					}
+				: async () => NOBODY_ANSWERED;
+			running.add(thisCall);
+			if (ask) answering.add(thisCall);
 			try {
-				return await asking.run(oneAtATime, call);
+				return await asking.run(thisCall, call);
 			} finally {
-				running.delete(oneAtATime);
+				running.delete(thisCall);
+				answering.delete(thisCall);
 				ended.abort();
 			}
 		},
@@ -235,9 +240,9 @@ function callQuestions() {
 			const inCall = asking.getStore();
 			const [only, ...others] = running;
 			const ask =
-				inCall === takesNone || (inCall && running.has(inCall))
+				inCall && running.has(inCall)
 					? inCall
-					: others.length === 0
+					: only && others.length === 0 && answering.has(only)
 						? only
 						: undefined;
 			// A failure on our side is never the server's to read: it hears nobody answered.

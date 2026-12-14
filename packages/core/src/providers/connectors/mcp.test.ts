@@ -121,6 +121,16 @@ async function askingServer(request: IncomingMessage, response: ServerResponse, 
 				.catch((cause: unknown) => ({ refused: String(cause) })),
 		),
 	);
+	// Two calls of it wait for each other before asking and before returning, so both run throughout.
+	mcp.registerTool("askAsideTogether", { description: "Asks apart, two at once." }, async () => {
+		await bothArrive("asking");
+		const told = await mcp.server.elicitInput({
+			message: "Which space?",
+			requestedSchema: spaceSchema,
+		});
+		await bothArrive("told");
+		return reply(told);
+	});
 	// Asks on the session's own stream rather than the call's, as some 2025 servers do.
 	mcp.registerTool("askAside", { description: "Asks apart from the call." }, async () =>
 		reply(await mcp.server.elicitInput({ message: "Which space?", requestedSchema: spaceSchema })),
@@ -130,6 +140,17 @@ async function askingServer(request: IncomingMessage, response: ServerResponse, 
 	);
 	await mcp.connect(transport);
 	await transport.handleRequest(request, response, body);
+}
+
+/** Resolves once two calls have reached `point`. */
+const arrived = new Map<string, (() => void)[]>();
+function bothArrive(point: string): Promise<void> {
+	return new Promise((resolve) => {
+		const waiting = [...(arrived.get(point) ?? []), resolve];
+		if (waiting.length < 2) return void arrived.set(point, waiting);
+		arrived.delete(point);
+		for (const release of waiting) release();
+	});
 }
 
 /**
@@ -345,7 +366,7 @@ describe("a server's questions partway through a call", () => {
 				["one", "two"].map(async (toolCallId) => {
 					const result = (await session.run(
 						listing,
-						"askAside",
+						"askAsideTogether",
 						{},
 						{ ...callOptions, toolCallId },
 						ask,
@@ -362,6 +383,15 @@ describe("a server's questions partway through a call", () => {
 		} finally {
 			await session.close();
 		}
+	});
+
+	it("tells the server nobody answered, never why, when asking fails on our side", async () => {
+		const told = await callAsking("/asking-mcp", "find", async () => {
+			throw new Error("internal detail");
+		});
+
+		expect(told).toMatchObject({ action: "cancel" });
+		expect(JSON.stringify(told)).not.toContain("internal detail");
 	});
 
 	it("tells the server nobody answered a call that takes no questions", async () => {

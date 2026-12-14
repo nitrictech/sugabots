@@ -108,8 +108,10 @@ export function readServerQuestion(params: unknown): ServerQuestion | undefined 
 	const required = new Set(asked.requestedSchema.required ?? []);
 	const fields: QuestionForm["fields"][number][] = [];
 	for (const [name, property] of properties) {
+		// A name an answer can't carry as its own key, or show as a label.
+		if (name === "" || name === "__proto__") return undefined;
 		const field = readField(name, property);
-		if (!field) return undefined;
+		if (!field || !answerable(field)) return undefined;
 		fields.push({ name, required: required.has(name), field: withFittingDefault(field) });
 	}
 	return { message: asked.message, request: { mode: "form", form: { fields } } };
@@ -129,6 +131,35 @@ function safePage(url: string): string | undefined {
 	const web = page.protocol === "https:" || (page.protocol === "http:" && local);
 	// Capped again as the browser writes it, which can be far longer than what was sent.
 	return web && page.href.length <= MAX_URL_CHARACTERS ? page.href : undefined;
+}
+
+/**
+ * Whether `field` can be filled in at all: limits that agree with each other,
+ * and options each meant once. One that can't is a form Sugabots can't show.
+ */
+function answerable(field: QuestionField): boolean {
+	switch (field.kind) {
+		case "text":
+			return (field.minLength ?? 0) <= (field.maxLength ?? Number.POSITIVE_INFINITY);
+		case "number":
+			return (
+				(field.minimum ?? Number.NEGATIVE_INFINITY) <= (field.maximum ?? Number.POSITIVE_INFINITY)
+			);
+		case "boolean":
+			return true;
+		case "choice":
+			return distinct(field.options);
+		case "choices":
+			return (
+				distinct(field.options) &&
+				(field.minItems ?? 0) <=
+					Math.min(field.maxItems ?? Number.POSITIVE_INFINITY, field.options.length)
+			);
+	}
+}
+
+function distinct(options: readonly { readonly value: string }[]): boolean {
+	return new Set(options.map(({ value }) => value)).size === options.length;
 }
 
 /** `field` without a default its own limits refuse, which nobody could send as it stands. */

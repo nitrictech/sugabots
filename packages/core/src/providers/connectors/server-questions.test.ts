@@ -80,6 +80,16 @@ describe("reading a server's question", () => {
 		expect(fieldOf({ type: "object" })).toBeUndefined();
 		expect(fieldOf({ type: "array", items: {} })).toBeUndefined();
 		expect(fieldOf({ type: "string", minLength: -3 })).toBeUndefined();
+		expect(fieldOf({ type: "string", minLength: 5, maxLength: 2 })).toBeUndefined();
+		expect(fieldOf({ type: "number", minimum: 3, maximum: 1 })).toBeUndefined();
+		expect(fieldOf({ type: "string", enum: ["x", "x"] })).toBeUndefined();
+		expect(fieldOf({ type: "array", items: { enum: ["a"] }, minItems: 2 })).toBeUndefined();
+		expect(
+			readServerQuestion({
+				message: "?",
+				requestedSchema: { type: "object", properties: { "": { type: "string" } } },
+			}),
+		).toBeUndefined();
 		expect(
 			fieldOf({ type: "string", enum: Array.from({ length: 51 }, (_, index) => `${index}`) }),
 		).toBeUndefined();
