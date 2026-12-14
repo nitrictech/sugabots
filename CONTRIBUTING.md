@@ -296,7 +296,10 @@ and screens. For anything marked “To replace”, use the
 `bun run lint:ui` checks [imports, controls and component classes](lint/ui-ratchet.json)
 and [classes on plain product elements](lint/ui-element-ratchet.json).
 Each limit belongs to one file and one component, element or import.
-Keep semantic HTML and layout classes. Use primitives for appearance.
+Keep semantic HTML and layout classes. Structural containers can use
+spacing steps for padding. Use component props for appearance and sizing.
+See the [layout and keyboard examples](packages/web/src/ui/COMPONENTS.md#layout-and-typography)
+for padding, wrapping long text and making a region scrollable by keyboard.
 After removing a violation, run `bun run lint:ui --update` and commit the
 reduction. CI checks both records against the PR's base branch.
 

@@ -18,10 +18,11 @@ import {
 	type Environment,
 	type RunningBuild,
 } from "@/lib/help.ts";
-import { SettingsGroup, SettingsRow, SettingsValue } from "@/ui/patterns/settings-page.tsx";
+import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { DialogContent, DialogTitle } from "@/ui/primitives/dialog.tsx";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/ui/primitives/dropdown-menu.tsx";
+import { RowValue } from "@/ui/primitives/list-row.tsx";
 import { useCopy } from "@/ui/primitives/use-copy.ts";
 
 /**
@@ -123,17 +124,17 @@ export function AboutDialog({
 						: "Paste these into Discord or a bug report so we know what you're running."
 				}
 			>
-				<SettingsRow label="Version" trailing={<SettingsValue>{details.version}</SettingsValue>} />
+				<SettingsRow label="Version" trailing={<RowValue>{details.version}</RowValue>} />
 				<SettingsRow
 					label="Commit"
 					trailing={
-						<SettingsValue>
+						<RowValue>
 							{known?.commit ? <span className="font-mono">{details.commit}</span> : details.commit}
-						</SettingsValue>
+						</RowValue>
 					}
 				/>
-				<SettingsRow label="Browser" trailing={<SettingsValue>{details.browser}</SettingsValue>} />
-				<SettingsRow label="System" trailing={<SettingsValue>{details.system}</SettingsValue>} />
+				<SettingsRow label="Browser" trailing={<RowValue>{details.browser}</RowValue>} />
+				<SettingsRow label="System" trailing={<RowValue>{details.system}</RowValue>} />
 			</SettingsGroup>
 			<Button
 				variant={copying.copied ? "secondary" : "default"}

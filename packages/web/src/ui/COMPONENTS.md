@@ -20,7 +20,7 @@ Custom components document usage in JSDoc, prop types and colocated stories. For
 
 Screens, routes and the shell own product data and actions. Keep imports from the rest of the app, contracts, the SDK, routing and data fetching out of all three UI layers.
 
-Pass layout classes only. This applies to plain elements in screens, routes and the shell too. Keep semantic elements for structure. A `form` can lay out its fields with `flex flex-col gap-3.5`. Use primitive props for appearance.
+Pass layout classes only. This includes plain HTML in screens, routes and the shell. Product components such as a slide preview or a chat bubble follow the same rules.
 
 ## Layout and typography
 
@@ -31,7 +31,7 @@ import { Stack } from "@/ui/primitives/layout.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { Heading, Text } from "@/ui/primitives/typography.tsx";
 
-<Surface as="section" aria-labelledby="access" tone="muted" padding={4} radius="xl">
+<Surface as="section" aria-labelledby="access" variant="muted" padding={4} radius="xl">
 	<Stack gap={1}>
 		<Heading id="access" level={2} size="base">Project access</Heading>
 		<Text as="p" size="sm" tone="muted">Only invited members can join this project.</Text>
@@ -41,23 +41,31 @@ import { Heading, Text } from "@/ui/primitives/typography.tsx";
 
 Use `Stack` for a column and [Row](http://localhost:6006/?path=/docs/primitives-row--docs) for items side by side. Set `wrap` on `Row` when items can flow onto another line.
 
-Use `Surface` when a region needs a background, border or rounded corners. Choose `Card` when its header, content and footer fit the task.
+Use `<Surface variant="card">` for a group of rows sharing a border. Use `ListRow` for a clickable row inside it and `Skeleton` for a loading placeholder. Choose `Card` when its header, content and footer fit the task.
 
 Use [Label](http://localhost:6006/?path=/docs/primitives-label-shadcn-examples--docs) or [FieldLabel](http://localhost:6006/?path=/docs/primitives-field-shadcn-examples--docs) to name a control. A styled paragraph doesn't provide that association.
 
+| Task | Example |
+|---|---|
+| Inset a region's contents | Keep the structural HTML. A `main`, `section`, `form`, list or layout `div` can use Tailwind spacing steps such as `px-4 md:px-6`. Breakpoints and container queries can adjust them. |
+| Change the space inside a control or surface | Use its props, such as `<Button size="sm">` or `<Surface padding={4}>`. Padding classes on primitives, patterns, text or controls and padding applied through a child selector fail lint. |
+| Fit a long name or URL | Use `wrap-anywhere` to break a word only when needed. Use `truncate` when the full text is available elsewhere. |
+| Move focus after navigation | A heading or structural container can take `tabIndex={-1}` for programmatic focus. |
+| Let the keyboard scroll a region | Give the region an accessible name. Use `tabIndex={0}` with `overflow-x-auto` on the scrolling container. Use a primitive for a region that acts as a control. |
+
 ## Patterns
 
-Use the same pattern for the same task across the app. Name sections for what they control and put brief help beside what it explains.
+Use the same pattern for the same task across the app. Import its building blocks directly from primitives when composing a different task. Choose an existing control before adding a screen-specific variation. Name sections for what they control and put brief help beside what it explains.
 
 | Task | Composition |
 |---|---|
-| Settings | Use [SettingsPage](patterns/settings-page.tsx) with a `SettingsGroup` per named section. For a new layout, see shadcn's [controls][preferences], [text fields][account] and [linked rows][payments]. |
+| Settings | Use [SettingsPage](http://localhost:6006/?path=/docs/patterns-settings-page--docs) with a `SettingsGroup` per named section. For a new layout, see shadcn's [controls][preferences], [text fields][account] and [linked rows][payments]. |
 | Form rows | Put `FieldDescription` below `FieldLabel` in `FieldContent`. Connect help and errors to the control with `aria-describedby`. Keep a labeled `Switch` in the row for an on/off setting. [Field examples](primitives/combinations/field.stories.tsx) |
 | List page | For projects, bots and other records, put `Table` in `Card` with a `CardTitle` and a labeled small outline button in `CardAction`. Use medium-weight names and muted details. Use `Item` for rows without shared columns. [List example](primitives/combinations/card.stories.tsx) |
-| Empty page | Center [EmptyState](patterns/empty-state.tsx) with a title, a brief explanation and an action that gives the member a next step. |
+| Empty page | Center [EmptyState](http://localhost:6006/?path=/docs/patterns-empty-state--docs) with a title, a brief explanation and an action that gives the member a next step. |
 | Create an automation or connector | Open a full-page form from each list. |
-| New project | Use [DialogForm](patterns/dialog-form.tsx) with one `FieldGroup`. Stack labels on narrow screens and align labels and controls in columns where they fit. Use [ProjectColorPicker](../shell/AvatarPicker.tsx) for the same palette as project settings. |
-| Confirm a destructive action | Use [DeleteDialog](patterns/delete-dialog.tsx). Explain the consequence, name the action and let Cancel take focus. |
+| New project | Use [DialogForm](http://localhost:6006/?path=/docs/patterns-dialog-form--docs) with one `FieldGroup`. Stack labels on narrow screens and align labels and controls in columns where they fit. Use [ProjectColorPicker](../shell/AvatarPicker.tsx) for the same palette as project settings. |
+| Confirm a destructive action | Use [DeleteDialog](http://localhost:6006/?path=/docs/patterns-delete-dialog--docs). Explain the consequence, name the action and let Cancel take focus. |
 | Failed run | Show an error title, a short explanation and a “View run” link in `AlertAction`. Check the padding, text weight and action alignment against Nova. [Alert example](primitives/combinations/alert.stories.tsx) |
 | Model and bot pickers | Use `SelectTrigger` for a short list or `ComboboxInput` for a searchable one. |
 | Search with a shortcut | Put the icon in the start addon of an [InputGroup](primitives/combinations/input-group.stories.tsx) and `Kbd` directly in the end addon. |
@@ -84,6 +92,14 @@ Use the [token reference](http://localhost:6006/?path=/story/tokens-reference--c
 2. [overrides.css](tokens/overrides.css) keeps Rubik and JetBrains Mono and sets `text-xs` to `0.8125rem` (13px at a 16px root, scaling with browser settings). Light `muted-foreground` and `destructive` improve contrast on secondary surfaces and destructive tints. The owner accepts the stock destructive button's lower hover contrast. The only extra roles, `success` and `warning`, keep status messages distinct in both themes.
 
 Keep bot tints, member names, the member's own bubble, suggestions and slide colors in their screens. Palette classes are limited to approved files and hues. [page-frame.ts](../lib/page-frame.ts) preserves the names the file tools document for embedded bot pages.
+
+### Shared controls
+
+- [List Row](http://localhost:6006/?path=/docs/primitives-list-row--docs) groups rows under one border. Use a passive row when it contains an independent control.
+- [Page Actions](http://localhost:6006/?path=/docs/primitives-page-actions--docs) keeps the accessible names of Back and Add when their labels give way to 44px controls on phones.
+- [Status](http://localhost:6006/?path=/docs/primitives-status--docs) pairs a dot with a label and announces a check result without moving focus.
+- [Dialog Panel](http://localhost:6006/?path=/docs/primitives-dialog-panel--docs) keeps the title and actions in view while the body scrolls above a phone keyboard.
+- [Dialog Choices](http://localhost:6006/?path=/docs/primitives-dialog-choices--docs) gives actions equal space along the panel's bottom edge and keeps keyboard focus visible inside it.
 
 ### Layout and controls
 

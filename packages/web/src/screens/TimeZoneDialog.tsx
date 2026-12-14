@@ -23,9 +23,10 @@ import {
 	DialogFormStep,
 } from "@/ui/patterns/dialog-form.tsx";
 import { SearchField } from "@/ui/patterns/search-field.tsx";
-import { SettingsGroup, SettingsRow, SettingsValue } from "@/ui/patterns/settings-page.tsx";
+import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
+import { RowValue } from "@/ui/primitives/list-row.tsx";
 import { Note } from "@/ui/primitives/note.tsx";
 
 /**
@@ -107,7 +108,7 @@ function TimeZoneStep({
 			sub={choice.zone}
 			trailing={
 				<>
-					<SettingsValue>{choice.offset}</SettingsValue>
+					<RowValue>{choice.offset}</RowValue>
 					<Check
 						aria-hidden
 						size={16}
@@ -128,9 +129,7 @@ function TimeZoneStep({
 				key={each.name}
 				label={each.name}
 				// The chosen zone in place of the count, so every row keeps one height.
-				trailing={
-					<SettingsValue>{selectedHere?.place ?? `${each.choices.length} zones`}</SettingsValue>
-				}
+				trailing={<RowValue>{selectedHere?.place ?? `${each.choices.length} zones`}</RowValue>}
 				chevron
 				onClick={() => browse(each)}
 			/>

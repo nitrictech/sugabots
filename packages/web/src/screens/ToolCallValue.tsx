@@ -57,31 +57,30 @@ export function ToolCallValue({
 		<div className="flex min-w-0 flex-col items-start gap-1">
 			<div
 				id={bodyId}
-				// Previewing, it scrolls, so a keyboard needs to reach it.
-				tabIndex={previewing ? 0 : undefined}
 				style={PREVIEW_HEIGHT_VARIABLE}
 				className={cn(
-					"focus-ring w-full min-w-0 rounded-md bg-secondary text-xs",
+					"focus-ring-within w-full min-w-0 overflow-hidden rounded-md bg-secondary text-xs",
 					failed ? "text-destructive" : "text-foreground",
-					previewing
-						? "max-h-(--preview-height) overflow-y-auto overscroll-contain scrollbar-thin"
-						: "overflow-hidden",
 				)}
 			>
-				<div ref={content}>
-					{text === undefined ? (
+				<section
+					aria-label={previewing ? "Tool value" : undefined}
+					tabIndex={previewing ? 0 : undefined}
+					className={
+						previewing ? "max-h-(--preview-height) overflow-y-auto overscroll-contain" : undefined
+					}
+				>
+					<div ref={content}>
 						<div className="px-3 py-2">
-							<Value value={value} depth={0} />
+							{text === undefined ? <Value value={value} depth={0} /> : <TextBlock text={text} />}
 						</div>
-					) : (
-						<TextBlock text={text} scrolls={false} className="px-3 py-2" />
-					)}
-					{otherArguments !== undefined && (
-						<div className="border-border border-t px-3 py-2">
-							<Value value={otherArguments} depth={0} />
-						</div>
-					)}
-				</div>
+						{otherArguments !== undefined && (
+							<div className="border-border border-t px-3 py-2">
+								<Value value={otherArguments} depth={0} />
+							</div>
+						)}
+					</div>
+				</section>
 			</div>
 			{long && (
 				<Button
@@ -168,7 +167,7 @@ function Items({ items, depth }: { items: readonly unknown[]; depth: number }) {
 
 function Text({ text }: { text: string }) {
 	if (text.includes("\n") || text.length > INLINE_TEXT_CHARACTERS) {
-		return <TextBlock text={text} className="max-h-40" />;
+		return <TextBlock text={text} scrolls />;
 	}
 	if (/^https?:\/\/\S+$/.test(text)) {
 		return (
@@ -180,32 +179,17 @@ function Text({ text }: { text: string }) {
 	return <span className="break-words">{text}</span>;
 }
 
-/**
- * Text as it was, in mono, scrolling within itself past the height
- * `className` gives it, unless it `scrolls={false}`, as the whole of a value
- * does inside a preview that scrolls itself.
- */
-function TextBlock({
-	text,
-	scrolls = true,
-	className,
-}: {
-	text: string;
-	scrolls?: boolean;
-	className: string;
-}) {
+function TextBlock({ text, scrolls = false }: { text: string; scrolls?: boolean }) {
 	return (
-		<pre
-			// A scrolling region must be reachable by keyboard.
+		<section
+			aria-label={scrolls ? "Tool text" : undefined}
 			tabIndex={scrolls ? 0 : undefined}
-			className={cn(
-				"m-0 whitespace-pre-wrap break-words font-mono text-xs leading-relaxed",
-				scrolls && "focus-ring overflow-auto",
-				className,
-			)}
+			className={scrolls ? "max-h-40 overflow-auto" : undefined}
 		>
-			{text}
-		</pre>
+			<pre className="m-0 whitespace-pre-wrap break-words font-mono text-xs leading-relaxed">
+				{text}
+			</pre>
+		</section>
 	);
 }
 

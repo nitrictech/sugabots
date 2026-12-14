@@ -118,7 +118,7 @@ const LIST_PARTS: EmojiPickerListComponents = {
 		</SectionLabel>
 	),
 	Row: ({ children, ...props }) => (
-		<div className="scroll-my-1.5 px-1.5" {...props}>
+		<div className="mx-1.5 scroll-my-1.5" {...props}>
 			{children}
 		</div>
 	),

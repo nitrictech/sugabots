@@ -16,14 +16,11 @@ import { useListedAutomations } from "@/shell/Automations.tsx";
 import { OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
 import { PageHeader } from "@/shell/Page.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
-import {
-	CompactBackBar,
-	SettingsGroup,
-	SettingsRow,
-	SettingsValue,
-} from "@/ui/patterns/settings-page.tsx";
+import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
+import { RowValue } from "@/ui/primitives/list-row.tsx";
 import { NewAutomationPage } from "./AutomationEditor.tsx";
 import { AutomationPanel } from "./AutomationPanel.tsx";
+import { PageBack } from "./page-back.tsx";
 
 /*
  * Making automations among a bot's or a project's pages rather than in
@@ -123,7 +120,8 @@ export function AutomationSetup({
 /** On a phone, where the automation covers the list, the way back to the owner's automations. */
 function BackToAutomations({ owner }: { owner: ResourceOwner }) {
 	return (
-		<CompactBackBar
+		<PageBack
+			compact
 			label="Automations"
 			render={ownerLink(owner, { page: "automations" })}
 			className="group-has-[[data-page-back]]/automation:hidden md:hidden"
@@ -143,9 +141,7 @@ export function BotAutomations({ bot }: { bot: Bot }) {
 			<SettingsRow
 				label="Automations"
 				sub={`What ${bot.name} does without being asked. Set up on its Automations page.`}
-				trailing={
-					count !== undefined && <SettingsValue>{count === 0 ? "None" : count}</SettingsValue>
-				}
+				trailing={count !== undefined && <RowValue>{count === 0 ? "None" : count}</RowValue>}
 				chevron
 				render={<Link {...botAutomationsLink(bot)} />}
 			/>

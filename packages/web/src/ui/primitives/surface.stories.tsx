@@ -1,6 +1,7 @@
 import { expect } from "storybook/test";
 import preview from "#storybook/preview";
 import { Stack } from "./layout.tsx";
+import { ListRow } from "./list-row.tsx";
 import { Surface } from "./surface.tsx";
 import { Heading, Text } from "./typography.tsx";
 
@@ -14,7 +15,7 @@ export const NamedSection = meta.story({
 	args: {
 		as: "section",
 		"aria-labelledby": "access-title",
-		tone: "muted",
+		variant: "muted",
 		padding: 4,
 		radius: "xl",
 		className: "max-w-md",
@@ -42,5 +43,29 @@ export const Bordered = meta.story({
 		radius: "lg",
 		className: "max-w-md",
 		children: <Text size="sm">Last updated by Rowan Ellis</Text>,
+	},
+});
+
+/** Let the destination own navigation. The link is the only control in this region. */
+export const Linked = meta.story({
+	args: {
+		variant: "card",
+		className: "max-w-md",
+		children: (
+			<ListRow render={<a href="#notifications" />}>
+				<Stack gap={1}>
+					<Text weight="medium">Notifications</Text>
+					<Text size="sm" tone="muted">
+						Choose when to get an alert.
+					</Text>
+				</Stack>
+			</ListRow>
+		),
+	},
+	play: async ({ canvas, userEvent }) => {
+		const link = canvas.getByRole("link", { name: /Notifications/ });
+		await expect(link).toHaveAttribute("href", "#notifications");
+		await userEvent.tab();
+		await expect(link).toHaveFocus();
 	},
 });

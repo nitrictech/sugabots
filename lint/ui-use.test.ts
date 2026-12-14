@@ -82,8 +82,148 @@ it("checks plain elements in the shell and routes, including unknown classes pas
 	}
 });
 
+it("allows spacing steps on structural HTML and text wrapping in every layer", () => {
+	const code = `
+		import { Text } from "@/ui/primitives/typography";
+		const container = {className: "p-4 max-md:px-2.5 @sm:py-3"};
+		const page = <main className="pt-0 md:px-6">
+			<header className="pb-1" />
+			<form><fieldset className="p-0" /></form>
+			<div {...container}><Text className="wrap-anywhere">Long name</Text></div>
+			<ul className="ps-3"><li className="pe-2" /></ul>
+			<p className="wrap-normal md:wrap-break-word" />
+		</main>`;
+	expect(keys(code)).toEqual([]);
+	expect(keys(code, "packages/web/src/ui/patterns/example.tsx")).toEqual([]);
+});
+
+it("keeps padding off controls, text and child selectors, and rejects off-scale spacing", () => {
+	expect(
+		keys(`${button}
+			import { SettingsGroup } from "@/ui/patterns/settings-page";
+			const page = <section className="p-13 pl-[3px] px-(--custom) [&_button]:p-2 *:py-2">
+				<Button className="md:px-3"/>
+				<SettingsGroup className="p-4" />
+				<span className="px-2" />
+				<div role="button" className="p-2" />
+			</section>`),
+	).toEqual([
+		...Array(5).fill("<section> classes"),
+		"Button",
+		"SettingsGroup",
+		"<span> classes",
+		"<div>",
+		"<div> classes",
+	]);
+});
+
+it("allows programmatic focus and keyboard scrolling without exempting visual classes", () => {
+	expect(
+		keys(`const view = <>
+			<h2 tabIndex={-1}>Details</h2>
+			<div tabIndex={-1} />
+			<section role="region" aria-label="Models" tabIndex={0} className="overflow-y-auto" />
+			<pre aria-label="Request" tabIndex={open ? 0 : undefined} className={cn("min-w-0", open && "md:overflow-x-scroll")} />
+			<div role="group" aria-labelledby="name" tabIndex={0} className="overflow-auto bg-card" />
+		</>`),
+	).toEqual(["<div> classes"]);
+});
+
+it("requires a named scroll region that scrolls when it joins the tab order", () => {
+	const source = `
+		const index = -1;
+		function Pane({ index }) {
+			return <>
+				<div role="region" tabIndex={0} className="overflow-auto" />
+				<div aria-label="Logs" tabIndex={open ? 0 : undefined} className={open ? "overflow-hidden" : "overflow-auto"} />
+				<div aria-label="Logs" tabIndex={0} className={cn({"overflow-auto": false})} />
+				<div aria-label="Logs" tabIndex={0} className="overflow-auto" onContextMenu={openMenu} />
+				<div tabIndex={index} />
+			</>
+		}`;
+	expect(keys(source)).toEqual(Array(5).fill("<div>"));
+});
+
+it("distinguishes viewport breakpoints from named container queries", () => {
+	for (const prefix of ["3xs", "5xl", "sm/menu"]) {
+		const region = (query: string) =>
+			`const view = <section aria-label="Log" tabIndex={0} className="${query}:overflow-auto"/>`;
+		expect(keys(region(prefix))).toEqual(["<section>"]);
+		expect(keys(region(`@${prefix}`))).toEqual([]);
+	}
+});
+
+it("checks render targets regardless of source order and permits only unstyled native links", () => {
+	expect(
+		keys(`${button}
+		const target = <div className="p-4"/>;
+		const view = <>
+			<Button render={target} />
+			<Button render={<div className="p-4" />} />
+			<Button render={<button />} />
+			<Button render={<div onClick={activate} />} />
+			<Button render={<a href="/" />} />
+		</>`),
+	).toEqual(["<div> classes", "<div> classes", "<button>", "<div>"]);
+});
+
+it("checks nested spreads and withholds structural exceptions for unknown props", () => {
+	expect(
+		keys(`
+		const click = {onClick: activate};
+		const assembled = {...click};
+		const view = <>
+			<div tabIndex={-1} {...assembled} className="p-4" />
+			<div {...props} className="p-4" />
+			<div {...{...{title: "Tools"}}} className="p-4" />
+		</>`),
+	).toEqual(["<div>", "<div> classes", "<div> classes"]);
+});
+
+it("reserves row controls for passive rows and keeps their sizes in the primitive", () => {
+	expect(
+		keys(`${button}
+		import { SettingsRow } from "@/ui/patterns/settings-page";
+		import { ListRow, RowIcon as Icon } from "@/ui/primitives/list-row";
+		import { DialogChoice as Choice } from "@/ui/primitives/dialog-choices";
+		import { Switch } from "@/ui/primitives/switch";
+		const view = <>
+			<SettingsRow onClick={open} trailing={<Button>Share</Button>} />
+			<ListRow render={<a href="/" />}><span><Switch /></span></ListRow>
+			<SettingsRow trailing={<Button>Share</Button>} />
+			<ListRow><Switch /></ListRow>
+			<Icon className="size-12" />
+			<ListRow onClick={open} className="h-4">Open</ListRow>
+			<Choice className="h-4">Cancel</Choice>
+		</>`),
+	).toEqual(["SettingsRow", "ListRow", "RowIcon", "ListRow", "DialogChoice"]);
+});
+
+it("keeps fake controls and extra tab stops out of scrolling regions", () => {
+	expect(
+		keys(`const view = <>
+			<div tabIndex={0} className="overflow-hidden" />
+			<section tabIndex={0} className="[&_div]:overflow-y-auto" />
+			<div tabIndex={1} className="overflow-auto" />
+			<div tabIndex={index} className="overflow-auto" />
+			<div tabIndex={-1} onClick={activate} />
+			<div tabIndex={0} onKeyDown={activate} className="overflow-auto" />
+			<div tabIndex={0} role="switch" className="overflow-auto" />
+			<div tabIndex={0} contentEditable className="overflow-auto" />
+			<button tabIndex={-1} />
+		</>`),
+	).toEqual(["<div>", "<section>", ...Array(6).fill("<div>"), "<button>"]);
+});
+
+it("does not count a child's classes as the container's padding or scrolling", () => {
+	expect(keys('const view = <div tabIndex={0} childClassName="overflow-auto px-4" />')).toEqual([
+		"<div>",
+		"<div> classes",
+	]);
+});
+
 it("keeps raw controls, component overrides and pattern violations under their existing limits", () => {
-	const code = `${button}const view = <><button/><Button className="bg-muted"/><div className="p-2"/></>;`;
+	const code = `${button}const view = <><button/><Button className="bg-muted"/><div className="border"/></>;`;
 	const product = uiViolations(file, code);
 	expect(product.filter((issue) => !issue.productElement).map((issue) => issue.key)).toEqual([
 		"<button>",

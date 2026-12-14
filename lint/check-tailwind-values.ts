@@ -14,7 +14,7 @@ const BRACKETED_VALUE = /^-?[a-z][\w-]*[-/]\[/i;
 const { spacing } = createRequire(new URL("../packages/web/package.json", import.meta.url))(
 	"tailwindcss/defaultTheme",
 ) as { spacing: Record<string, string> };
-const SPACING_STEPS = new Set(Object.keys(spacing));
+export const SPACING_STEPS: ReadonlySet<string> = new Set(Object.keys(spacing));
 const SPACING_UTILITY =
 	/^-?(?:[pm][xytrblse]?|gap(?:-[xy])?|space-[xy]|inset(?:-[xy])?|top|right|bottom|left|start|end|(?:min-|max-)?[wh]|size|translate-[xy]|scroll-[mp][xytrblse]?|basis|indent|leading)-(\d+(?:\.\d+)?)$/;
 

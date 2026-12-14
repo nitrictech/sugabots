@@ -4,7 +4,8 @@ import {
 	computerDiskPercent,
 	formatDiskSize,
 } from "@sugabots/contracts";
-import { SettingsValue } from "@/ui/patterns/settings-page.tsx";
+import { RowValue } from "@/ui/primitives/list-row.tsx";
+
 import { Meter } from "@/ui/primitives/meter.tsx";
 
 /** The bar's colour at each level: red only once commands are about to fail. */
@@ -36,9 +37,9 @@ export function DiskMeter({ disk, label }: { disk: ComputerDisk; label: string }
 /** The share of the disk in use, coloured as {@link DiskMeter} is once it nears full. */
 export function DiskPercent({ disk }: { disk: ComputerDisk }) {
 	return (
-		<SettingsValue>
+		<RowValue>
 			<span className={PERCENT_COLORS[computerDiskLevel(disk)]}>{computerDiskPercent(disk)}%</span>
-		</SettingsValue>
+		</RowValue>
 	);
 }
 

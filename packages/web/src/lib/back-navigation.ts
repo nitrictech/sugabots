@@ -1,8 +1,6 @@
-import type { useRender } from "@base-ui/react/use-render";
 import { deepEqual, useCanGoBack, useRouter } from "@tanstack/react-router";
-import { cloneElement, isValidElement, type MouseEvent, type ReactElement } from "react";
+import type { MouseEvent } from "react";
 import { pageBehind, type TrailPage } from "@/lib/history-trail.ts";
-import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 
 /**
  * Leaving a page as a phone's own Back leaves it, which every Back and every
@@ -75,35 +73,3 @@ export function useBackToLinkedPage(): (event: MouseEvent<HTMLAnchorElement>) =>
 export function isPlainClick(event: MouseEvent): boolean {
 	return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 }
-
-/**
- * A Back link, `link`, as a phone's Back: it leaves as `useLeave` does, to
- * the page this one was opened from, or the link's page in this one's place,
- * and says plainly "Back" when it could land anywhere. On a wider screen the
- * link is as given, as is a Back that goes nowhere, such as a button going
- * back within its page.
- */
-export function usePhoneBack<Link extends useRender.RenderProp>(link: Link): Link {
-	const { leave, label } = useLeave();
-	const phone = !useMediaQuery(SIDE_BY_SIDE);
-	if (!phone || !isValidElement<{ to?: string; "aria-label"?: string }>(link)) return link;
-	if (link.props.to === undefined) return link;
-	const named = link.props["aria-label"];
-	const asPhoneBack: Record<string, unknown> = {
-		replace: true,
-		// Before the link's own click, which goes on to the link's page when this one was opened first.
-		onClickCapture: (event: MouseEvent) => {
-			if (!isPlainClick(event)) return;
-			let toLinksPage = false;
-			leave(() => {
-				toLinksPage = true;
-			});
-			if (!toLinksPage) event.preventDefault();
-		},
-	};
-	if (named?.startsWith(BACK_TO)) asPhoneBack["aria-label"] = label(named.slice(BACK_TO.length));
-	return cloneElement(link as ReactElement<Record<string, unknown>>, asPhoneBack) as Link;
-}
-
-/** How a Back link's name begins when it names the page it goes to. */
-const BACK_TO = "Back to ";

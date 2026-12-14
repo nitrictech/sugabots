@@ -41,22 +41,22 @@ import {
 } from "@/ui/patterns/dialog-form.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import {
-	PageBackLink,
-	SettingsAddButton,
 	SettingsDanger,
 	SettingsGroup,
 	SettingsPage,
 	SettingsRow,
 	SettingsRowAlert,
-	SettingsValue,
 } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
+import { RowValue } from "@/ui/primitives/list-row.tsx";
+import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
 import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
+import { PageBack } from "./page-back.tsx";
 
 /**
  * The members in a workspace and the invitations still out, each member a
@@ -151,9 +151,7 @@ function Roster({
 			title="Members"
 			description="Everyone in the workspace. Add them to projects to work together there."
 			headerAction={
-				canManage && (
-					<SettingsAddButton onClick={() => setInviting(true)}>Invite members</SettingsAddButton>
-				)
+				canManage && <PageAddButton onClick={() => setInviting(true)}>Invite members</PageAddButton>
 			}
 		>
 			{cleanupPending && (
@@ -180,7 +178,7 @@ function Roster({
 									: membership.member.name
 							}
 							sub={membership.member.email}
-							trailing={<SettingsValue>{workspaceRoleLabel(membership.role)}</SettingsValue>}
+							trailing={<RowValue>{workspaceRoleLabel(membership.role)}</RowValue>}
 							chevron
 							render={<Link {...memberSettingsLink(membership)} />}
 						/>
@@ -310,6 +308,13 @@ function MemberPage({
 	const router = useRouter();
 	const { leaveForPage } = useLeave();
 	const backToMembers = useBackToLinkedPage();
+	const back = (
+		<Link
+			{...settingsSectionLink("members")}
+			aria-label="Back to Members"
+			onClick={backToMembers}
+		/>
+	);
 	const [confirming, setConfirming] = useState(false);
 	const [transferring, setTransferring] = useState(false);
 	const role = membership.role;
@@ -340,18 +345,7 @@ function MemberPage({
 
 	return (
 		<SettingsPage
-			back={
-				<PageBackLink
-					label="Members"
-					render={
-						<Link
-							{...settingsSectionLink("members")}
-							aria-label="Back to Members"
-							onClick={backToMembers}
-						/>
-					}
-				/>
-			}
+			back={<PageBack label="Members" render={back} />}
 			hero={<MemberAvatar member={membership.member} size={44} />}
 			title={membership.member.name}
 			description={membership.member.email}
@@ -377,7 +371,7 @@ function MemberPage({
 								options={roleOptions(canManageAdmins)}
 							/>
 						) : (
-							<SettingsValue>{workspaceRoleLabel(role)}</SettingsValue>
+							<RowValue>{workspaceRoleLabel(role)}</RowValue>
 						)
 					}
 				/>
@@ -408,7 +402,7 @@ function MemberPage({
 			<SettingsGroup label="Details">
 				<SettingsRow
 					label="Joined"
-					trailing={<SettingsValue>{formatDate(new Date(membership.joinedAt))}</SettingsValue>}
+					trailing={<RowValue>{formatDate(new Date(membership.joinedAt))}</RowValue>}
 				/>
 			</SettingsGroup>
 			{canHandOverOwnership && !isYou && (

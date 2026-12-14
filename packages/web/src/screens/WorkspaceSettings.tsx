@@ -36,10 +36,10 @@ import {
 	SettingsNameRow,
 	SettingsPage,
 	SettingsRow,
-	SettingsValue,
 } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
+import { RowValue } from "@/ui/primitives/list-row.tsx";
 import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
 import { useCopy } from "@/ui/primitives/use-copy.ts";
 import { ComputerSettings } from "./ComputerSettings.tsx";
@@ -206,18 +206,18 @@ function GeneralSettings({
 						onCommit={(name) => update.mutateAsync({ name, slug: workspace.slug })}
 					/>
 				) : (
-					<SettingsRow label="Name" trailing={<SettingsValue>{workspace.name}</SettingsValue>} />
+					<SettingsRow label="Name" trailing={<RowValue>{workspace.name}</RowValue>} />
 				)}
 				<SettingsRow
 					label="Time zone"
 					sub="Automations run on this clock"
-					trailing={<SettingsValue>{workspace.timeZone}</SettingsValue>}
+					trailing={<RowValue>{workspace.timeZone}</RowValue>}
 					chevron={canUpdate}
 					onClick={canUpdate ? () => setChoosingTimeZone(true) : undefined}
 				/>
 				<SettingsRow
 					label="Your access"
-					trailing={<SettingsValue>{workspaceRoleLabel(role)}</SettingsValue>}
+					trailing={<RowValue>{workspaceRoleLabel(role)}</RowValue>}
 				/>
 			</SettingsGroup>
 			{canUpdate && (

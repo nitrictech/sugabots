@@ -15,8 +15,8 @@ import {
 	type ProviderTestResult,
 } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
-import { cn } from "cn";
 import { Schema } from "effect";
+import { Info } from "lucide-react";
 import { useState } from "react";
 import { useBots } from "@/lib/bots.ts";
 import {
@@ -33,15 +33,9 @@ import { useProviderSettingsAction } from "@/lib/provider-settings-action.ts";
 import { ownerLink, ownerName, type ResourceOwner } from "@/lib/resource-owner.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
-import {
-	SETTINGS_CARD,
-	SettingsGroup,
-	SettingsRadioList,
-	SettingsRow,
-	SettingsValue,
-} from "@/ui/patterns/settings-page.tsx";
+import { SettingsGroup, SettingsRadioList, SettingsRow } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
-import { Note } from "@/ui/primitives/note.tsx";
+import { RowValue } from "@/ui/primitives/list-row.tsx";
 import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
 import { DiskMeter, DiskPercent, diskSummary } from "./ComputerDisk.tsx";
@@ -111,9 +105,10 @@ function ComputerGroups({ providers }: { providers: readonly ComputerProvider[] 
 
 	return (
 		<>
-			<Note className={cn(SETTINGS_CARD, "-mt-6 text-xs")}>
+			<Alert role="note" className="-mt-6">
+				<Info aria-hidden />
 				Computers are experimental. How they work, and what they keep, may change between releases.
-			</Note>
+			</Alert>
 			<SettingsGroup
 				note={
 					ready && enabled && enabled.builtIn !== chosen
@@ -482,7 +477,7 @@ function TemplateRow({ providerId }: { providerId: string }) {
 			}
 			trailing={
 				state === "ready" || state === "building" ? (
-					<SettingsValue>{state === "ready" ? "Ready" : "Building"}</SettingsValue>
+					<RowValue>{state === "ready" ? "Ready" : "Building"}</RowValue>
 				) : undefined
 			}
 			onClick={canPrepare && !prepare.isPending ? () => prepare.mutate() : undefined}

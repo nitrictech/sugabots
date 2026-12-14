@@ -24,13 +24,17 @@ type TypographyProps = ContentProps & {
 	size?: keyof typeof sizes;
 };
 
+const lineHeights = { auto: "", normal: "leading-normal", relaxed: "leading-relaxed" };
+
 /**
- * Use a span for a phrase or a paragraph for prose. Omit type options to inherit them.
- * Paragraphs have no outer margin. Space adjacent paragraphs with Stack.
- * Use Heading for a title, Label for a control and Alert for a page message.
+ * Use a span for a phrase, a paragraph for prose, a div for mixed content or a legend
+ * inside a fieldset. Omit type options to inherit them. Paragraphs have no outer margin.
+ * Space adjacent paragraphs with Stack. Use Heading for a title, Label for a control
+ * and Alert for a page message.
  */
 export function Text({
 	as: Tag = "span",
+	leading = Tag === "p" ? "normal" : "auto",
 	size,
 	weight,
 	tone,
@@ -38,7 +42,9 @@ export function Text({
 	className,
 	...props
 }: TypographyProps & {
-	as?: "span" | "p";
+	as?: "span" | "p" | "div" | "legend";
+	/** Auto uses the line height of the chosen size. Paragraphs default to normal. */
+	leading?: keyof typeof lineHeights;
 	weight?: keyof typeof weights;
 	/** Always explain an error in words when using the destructive tone. */
 	tone?: keyof typeof tones;
@@ -48,7 +54,8 @@ export function Text({
 			{...props}
 			className={cn(
 				size && sizes[size],
-				Tag === "p" && "m-0 leading-normal",
+				Tag === "p" && "m-0",
+				lineHeights[leading],
 				weight && weights[weight],
 				tone && tones[tone],
 				align && alignments[align],
@@ -58,6 +65,13 @@ export function Text({
 	);
 }
 
+const headings = {
+	default: { size: "xl", className: "font-semibold leading-tight tracking-tight" },
+	// Align a title with a standard 32px control, including when it wraps.
+	toolbar: { size: "base", className: "font-semibold leading-8 tracking-tight text-foreground" },
+	label: { size: "xs", className: "font-medium text-muted-foreground" },
+} as const;
+
 /**
  * Name a page or section. Choose the level from the document outline independently of size.
  * A section under the page title has level 2. Use its heading ID to name the section with
@@ -65,19 +79,27 @@ export function Text({
  */
 export function Heading({
 	level,
-	size = "xl",
+	variant = "default",
+	size = headings[variant].size,
 	align,
 	className,
 	...props
-}: TypographyProps & { level: 1 | 2 | 3 | 4 | 5 | 6 }) {
+}: TypographyProps & {
+	level: 1 | 2 | 3 | 4 | 5 | 6;
+	/**
+	 * Use toolbar beside actions for a base-size title aligned with a standard button.
+	 * Use label to introduce a group of controls with muted, extra-small text.
+	 */
+	variant?: keyof typeof headings;
+}) {
 	const Tag = `h${level}` as const;
 	return (
 		<Tag
 			{...props}
 			className={cn(
-				"m-0 font-semibold",
+				"m-0",
 				sizes[size],
-				"leading-tight tracking-tight",
+				headings[variant].className,
 				align && alignments[align],
 				className,
 			)}

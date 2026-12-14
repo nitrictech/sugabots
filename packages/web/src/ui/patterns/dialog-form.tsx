@@ -1,6 +1,7 @@
 import { cn } from "cn";
-import { ChevronLeft, X } from "lucide-react";
+import { X } from "lucide-react";
 import {
+	type ComponentProps,
 	createContext,
 	type FormEvent,
 	type ReactNode,
@@ -9,26 +10,35 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { matchesMedia, SIDE_BY_SIDE } from "@/lib/media.ts";
-import { CloseButton } from "@/ui/patterns/close-button.tsx";
-import { BACK_BUTTON, BACK_LABEL_ON_PHONE, BACK_ON_PHONE } from "@/ui/primitives/back-button.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
-import { DialogClose, DialogContent, DialogTitle } from "@/ui/primitives/dialog.tsx";
+import { DialogClose } from "@/ui/primitives/dialog.tsx";
+import {
+	DialogActions,
+	DialogBody,
+	DialogPanel,
+	DialogTitleBar,
+} from "@/ui/primitives/dialog-panel.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { Stack } from "@/ui/primitives/layout.tsx";
+import { matchesMedia, SIDE_BY_SIDE } from "@/ui/primitives/media.ts";
+import { PageBackLink } from "@/ui/primitives/page-actions.tsx";
 
-const widths = {
-	compact: "max-w-sm sm:max-w-sm",
-	default: "max-w-md sm:max-w-md",
-	/** For writing at length, such as an automation's instructions. */
-	wide: "max-w-2xl sm:max-w-2xl",
-} as const;
-
-/** DialogForm renders a modal form inside Dialog. Start it with a DialogFormHeader and end it with a DialogFormFooter. */
+/**
+ * Use inside Dialog for a short task with one submit action. Use DeleteDialog to confirm
+ * a destructive action. Put DialogFormHeader, DialogFormBody and DialogFormFooter in order.
+ * Only the body scrolls. On phones the header's Close takes the place of Cancel.
+ *
+ * For multiple steps, keep one DialogFormFrame open and swap the DialogFormStep inside it
+ * so each step owns its form without remounting the dialog.
+ */
 export function DialogForm({
 	width = "default",
 	onSubmit,
 	children,
 }: {
-	width?: keyof typeof widths;
+	/** Use compact for short fields and wide for long-form writing. */
+	width?: ComponentProps<typeof DialogPanel>["width"];
+	/** Prevent default form submission and handle saving in the screen. */
 	onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 	children: ReactNode;
 }) {
@@ -53,27 +63,22 @@ export function DialogFormFrame({
 	width = "default",
 	children,
 }: {
-	width?: keyof typeof widths;
+	width?: ComponentProps<typeof DialogPanel>["width"];
 	children: ReactNode;
 }) {
 	const frame = useRef<HTMLDivElement>(null);
 	return (
-		<DialogContent
+		<DialogPanel
 			ref={frame}
+			width={width}
 			// On a phone, opened other than from the keyboard, as by a tap, the dialog itself takes focus rather
 			// than its first control, a phone's Close at the top left, which would be ringed as if chosen.
 			initialFocus={(openType) =>
 				openType === "keyboard" || matchesMedia(SIDE_BY_SIDE) ? true : frame.current
 			}
-			showCloseButton={false}
-			className={cn(
-				"flex max-h-dialog flex-col gap-0 overflow-hidden p-0",
-				widths[width],
-				"max-md:inset-0 max-md:h-visible max-md:max-h-none max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-none",
-			)}
 		>
 			{children}
-		</DialogContent>
+		</DialogPanel>
 	);
 }
 
@@ -141,34 +146,24 @@ export function DialogFormHeader({
 	onClose?: () => void;
 }) {
 	return (
-		<header className="grid grid-cols-centered items-center gap-3 px-4 pt-4 pb-3 max-md:px-4 max-md:pt-safe-or-4">
-			{/* `flex`: an inline span would set Back on a line of text, taller than the title, so the header would grow with it. */}
-			<span className="flex justify-self-start">
-				{onBack && (
-					<button
-						type="button"
-						aria-label="Back"
-						className={cn(
-							"focus-ring inline-flex items-center gap-0.5 rounded-md text-left text-sm text-primary disabled:text-muted-foreground",
-							BACK_ON_PHONE,
-						)}
-						disabled={backDisabled}
-						onClick={onBack}
-					>
-						<ChevronLeft aria-hidden size={16} strokeWidth={2.4} className="max-md:size-6" />
-						<span className={BACK_LABEL_ON_PHONE}>Back</span>
-					</button>
-				)}
-				{/* On a phone, where the dialog is the screen, the way out is at the top left, as a page's is. */}
-				{!onBack && <PhoneClose />}
-			</span>
-			<DialogTitle className="text-center font-semibold text-sm text-foreground max-md:text-base">
-				{title}
-			</DialogTitle>
-			<span className="flex justify-self-end">
-				{onClose && <CloseButton onClick={onClose} className="-mr-1.5 max-md:hidden" />}
-			</span>
-		</header>
+		<DialogTitleBar
+			title={title}
+			start={
+				onBack ? (
+					<PageBackLink label="Back" disabled={backDisabled} onClick={onBack} />
+				) : (
+					<PhoneClose />
+				)
+			}
+			end={
+				onClose && (
+					// A phone's Close is at the top left, from `PhoneClose`.
+					<IconButton label="Close" onClick={onClose} className="-mr-1.5 max-md:hidden">
+						<X aria-hidden />
+					</IconButton>
+				)
+			}
+		/>
 	);
 }
 
@@ -181,25 +176,17 @@ function PhoneClose() {
 	const step = use(StepCancelContext);
 	const cancel = step?.cancel;
 	if (cancel && !cancel.shown) return null;
-	const className = cn(BACK_BUTTON, "md:hidden disabled:opacity-50");
-	const icon = <X aria-hidden size={20} strokeWidth={2.25} />;
-	if (cancel?.ownAction) {
-		return (
-			<button
-				type="button"
-				aria-label="Close"
-				disabled={cancel.disabled}
-				onClick={() => step?.onCancel.current?.()}
-				className={className}
-			>
-				{icon}
-			</button>
-		);
-	}
 	return (
-		<DialogClose aria-label="Close" disabled={cancel?.disabled} className={className}>
-			{icon}
-		</DialogClose>
+		<IconButton
+			label="Close"
+			floatsOnPhone
+			className="md:hidden"
+			disabled={cancel?.disabled}
+			render={cancel?.ownAction ? undefined : <DialogClose />}
+			onClick={cancel?.ownAction ? () => step?.onCancel.current?.() : undefined}
+		>
+			<X aria-hidden />
+		</IconButton>
 	);
 }
 
@@ -239,14 +226,8 @@ export function DialogFormFooter({
 		setCancel?.({ shown: cancel, disabled: cancelDisabled, ownAction });
 	}, [setCancel, cancel, cancelDisabled, ownAction]);
 	return (
-		// On a phone, at the foot of the screen, its buttons shared out across it and sized for a thumb.
-		<footer
-			className={cn(
-				"flex justify-end gap-2 px-4 pb-4 max-md:mt-auto max-md:px-4 max-md:pt-3 max-md:pb-safe-or-4 max-md:*:h-11 max-md:*:flex-1 max-md:*:text-sm",
-				// Holding only Cancel, which a phone leaves to the header, it takes no room there.
-				!action && !beside && "max-md:hidden",
-			)}
-		>
+		// Holding only Cancel, which a phone leaves to the header, it takes no room there.
+		<DialogActions className={cn(!action && !beside && "max-md:hidden")}>
 			{beside}
 			{/* A phone's way out is the header's, at the top left. */}
 			{cancel &&
@@ -273,7 +254,7 @@ export function DialogFormFooter({
 					{action}
 				</Button>
 			)}
-		</footer>
+		</DialogActions>
 	);
 }
 
@@ -289,16 +270,7 @@ export function DialogFormBody({
 	gap?: "compact" | "default";
 	children: ReactNode;
 }) {
-	return (
-		<div
-			className={cn(
-				"flex min-h-0 flex-col overflow-x-hidden overflow-y-auto px-4 pt-1 pb-5 max-md:flex-1 max-md:px-4",
-				gap === "compact" ? "gap-3" : "gap-3.5",
-			)}
-		>
-			{children}
-		</div>
-	);
+	return <DialogBody className={gap === "compact" ? "gap-3" : "gap-3.5"}>{children}</DialogBody>;
 }
 
 /** How tall a `DialogFormScroll` may grow before it scrolls. */
@@ -323,11 +295,14 @@ export function DialogFormScroll({
 	return (
 		<div
 			className={cn(
-				"-mx-1 flex flex-col gap-5 overflow-y-auto px-1 max-md:max-h-none max-md:overflow-visible",
+				"-mx-1 overflow-y-auto max-md:max-h-none max-md:overflow-visible",
 				SCROLL_HEIGHTS[height],
 			)}
 		>
-			{children}
+			{/* The scroller reaches past the list on each side, so what a row draws past its edges, such as a focus ring, isn't cut off. */}
+			<Stack gap={5} className="mx-1">
+				{children}
+			</Stack>
 		</div>
 	);
 }

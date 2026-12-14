@@ -283,20 +283,26 @@ export function FoldedRequest({ input }: { input: ToolCallPart["input"] }) {
 		<div className="flex min-w-0 flex-col items-start gap-1">
 			<div
 				id={bodyId}
-				// Unfolded, it scrolls, so a keyboard needs to reach it.
-				tabIndex={open ? 0 : undefined}
 				style={FOLDED_HEIGHT_VARIABLE}
 				className={cn(
-					"focus-ring w-full min-w-0 border-border border-l-2 pl-2.5",
+					"focus-ring-within w-full min-w-0 border-border border-l-2 pl-2.5",
 					foldable && FOLDED_CLASSES_ON_PHONE,
 					folded && FOLDED_CLASSES,
-					open &&
-						"md:max-h-tool-input md:overflow-y-auto md:overscroll-contain md:pr-1.5 md:scrollbar-thin",
 				)}
 			>
-				<div ref={content}>
-					{open ? <ExactRequest input={input} /> : <RequestValue value={input} depth={0} />}
-				</div>
+				<section
+					aria-label={open ? "Tool request" : undefined}
+					tabIndex={open ? 0 : undefined}
+					className={
+						open
+							? "md:max-h-tool-input md:overflow-y-auto md:overscroll-contain md:pr-1.5"
+							: undefined
+					}
+				>
+					<div ref={content}>
+						{open ? <ExactRequest input={input} /> : <RequestValue value={input} depth={0} />}
+					</div>
+				</section>
 			</div>
 			<Button
 				variant="link"

@@ -63,10 +63,8 @@ import {
 	DialogFormScroll,
 } from "@/ui/patterns/dialog-form.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
-import { LetterTile } from "@/ui/patterns/letter-tile.tsx";
 import { SearchField } from "@/ui/patterns/search-field.tsx";
 import {
-	PageBackLink,
 	SettingsAddRow,
 	SettingsDanger,
 	SettingsGroup,
@@ -75,7 +73,6 @@ import {
 	SettingsRowAlert,
 	SettingsTestOutcome,
 } from "@/ui/patterns/settings-page.tsx";
-import { SettingsRowIcon } from "@/ui/patterns/settings-row-icon.tsx";
 import { Tip } from "@/ui/patterns/tip.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
@@ -88,13 +85,16 @@ import {
 	DropdownMenuTrigger,
 } from "@/ui/primitives/dropdown-menu.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { initialOf } from "@/ui/primitives/initial.ts";
 import { Input } from "@/ui/primitives/input.tsx";
+import { RowIcon } from "@/ui/primitives/list-row.tsx";
 import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
 import { TitleTag } from "@/ui/primitives/title-tag.tsx";
 import { ModelChoiceList } from "./ModelChoiceList.tsx";
 import { ProviderSignInRow } from "./ProviderSignIn.tsx";
+import { PageBack } from "./page-back.tsx";
 import { ProviderFieldRow, savedKeyMask, valueText } from "./provider-field-row.tsx";
 
 /*
@@ -117,12 +117,14 @@ export function ProviderTile({
 	size?: 28 | 44;
 }) {
 	const large = size === 44;
-	const tile = large ? "size-11 rounded-xl border-0 bg-secondary text-sm" : undefined;
-	if (!builtIn) return <LetterTile name={name} className={tile} />;
 	return (
-		<SettingsRowIcon className={tile}>
-			<ProviderLogo builtIn={builtIn} className={large ? "size-6" : "size-3.5"} />
-		</SettingsRowIcon>
+		<RowIcon size={large ? "xl" : "default"}>
+			{builtIn ? (
+				<ProviderLogo builtIn={builtIn} className={large ? "size-6" : "size-3.5"} />
+			) : (
+				initialOf(name)
+			)}
+		</RowIcon>
 	);
 }
 
@@ -521,18 +523,14 @@ function ProviderPage({ provider }: { provider: ModelProvider }) {
 
 export function BackToModels() {
 	const backToModels = useBackToLinkedPage();
-	return (
-		<PageBackLink
-			label="Models"
-			render={
-				<Link
-					{...settingsSectionLink("providers")}
-					aria-label="Back to Models"
-					onClick={backToModels}
-				/>
-			}
+	const back = (
+		<Link
+			{...settingsSectionLink("providers")}
+			aria-label="Back to Models"
+			onClick={backToModels}
 		/>
 	);
+	return <PageBack label="Models" render={back} />;
 }
 
 /**

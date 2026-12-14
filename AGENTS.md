@@ -65,7 +65,7 @@ Follow `packages/core/src/email/email.ts`:
 - Before building or changing anything in `packages/web`, use the `ui-components` skill. It checks the work against [`packages/web/src/ui/COMPONENTS.md`](packages/web/src/ui/COMPONENTS.md).
 - Use an existing pattern first, then compose primitives. If neither fits, propose a pattern for a recurring task or a primitive for a missing building block. Ask the UI owner before adding either, changing a design token or customizing a stock component.
 - Only primitives draw raw controls, import Base UI or own visual variants. Pass layout classes only. Patterns may compose other patterns without cycles. Keep product data and actions in screens, routes and the shell.
-- Keep semantic elements such as `form` and `main` when they fit. Layout classes are allowed on plain elements too. Use `Stack` and `Row` for spacing, `Text` and `Heading` for typography and `Surface` for a region's appearance. See [Sign In](packages/web/src/screens/SignIn.tsx).
+- Keep semantic elements such as `form` and `main` when they fit. Use spacing steps for padding on structural HTML and component props for internal spacing. Use `Stack` and `Row` for layout, `Text` and `Heading` for typography and `Surface` for a region's appearance. See [Sign In](packages/web/src/screens/SignIn.tsx) and the [layout and keyboard examples](packages/web/src/ui/COMPONENTS.md#layout-and-typography).
 - Run `bun run lint:ui --update` after removing a violation. Commit the reductions in `lint/ui-ratchet.json` or `lint/ui-element-ratchet.json`. Never add an exception.
 - Put the skill's fixes in their own PR, first in the stack, before other changes.
 

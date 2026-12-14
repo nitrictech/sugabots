@@ -23,11 +23,11 @@ import {
 	SettingsGroup,
 	SettingsPage,
 	SettingsRow,
-	SettingsValue,
 } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
+import { RowValue } from "@/ui/primitives/list-row.tsx";
 import { Textarea } from "@/ui/primitives/textarea.tsx";
 import {
 	buildTriggerDraft,
@@ -109,7 +109,7 @@ export function NewAutomationPage({
 				/>
 				<SettingsRow
 					label={"bot" in owner ? "Bot" : "Project"}
-					trailing={<SettingsValue>{ownerName(owner)}</SettingsValue>}
+					trailing={<RowValue>{ownerName(owner)}</RowValue>}
 				/>
 			</SettingsGroup>
 			<InstructionsCard
