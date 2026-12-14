@@ -13,7 +13,7 @@ import { useWorkspaceApprovals } from "@/lib/chats.ts";
 import type { MarkedConnector } from "@/lib/connectors.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { connectorLabel, splitToolKey } from "@/lib/tool-names.ts";
-import { Button, buttonVariants } from "@/ui/button.tsx";
+import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
 import {
 	Card,
 	CardContent,
@@ -21,8 +21,8 @@ import {
 	CardFooter,
 	CardHeader,
 	CardTitle,
-} from "@/ui/card.tsx";
-import { Checkbox } from "@/ui/checkbox.tsx";
+} from "@/ui/primitives/card.tsx";
+import { Checkbox } from "@/ui/primitives/checkbox.tsx";
 import {
 	Field,
 	FieldContent,
@@ -32,9 +32,9 @@ import {
 	FieldLabel,
 	FieldLegend,
 	FieldSet,
-} from "@/ui/field.tsx";
-import { Input } from "@/ui/input.tsx";
-import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
+} from "@/ui/primitives/field.tsx";
+import { Input } from "@/ui/primitives/input.tsx";
+import { RadioGroup, RadioGroupItem } from "@/ui/primitives/radio-group.tsx";
 import {
 	Select,
 	SelectContent,
@@ -42,8 +42,8 @@ import {
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
-} from "@/ui/select.tsx";
-import { Textarea } from "@/ui/textarea.tsx";
+} from "@/ui/primitives/select.tsx";
+import { Textarea } from "@/ui/primitives/textarea.tsx";
 
 /*
  * A connector's question to the member a reply acts for, asked partway

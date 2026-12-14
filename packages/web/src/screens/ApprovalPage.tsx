@@ -66,7 +66,7 @@ export function ApprovalPage({ callId }: { callId: string }) {
 		return (
 			<div className="tab-bar-clearance min-h-0 flex-1 overflow-y-auto">
 				<div className="mx-auto flex w-full max-w-md flex-col gap-4 px-4 pt-8 pb-8 max-md:pt-safe-or-3">
-					<PageBackLink
+					<PageBack
 						label="Approvals"
 						render={
 							<Link
