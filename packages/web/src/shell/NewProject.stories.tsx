@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { expect, fn, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { Button } from "@/ui/primitives/button.tsx";
-import { ResponsiveDialog } from "@/ui/primitives/responsive-dialog.tsx";
+import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { NewProjectDialog } from "./NewProject.tsx";
 import { growthDesk, projectsWithBots, revenue } from "./story-fixtures.test-support.ts";
 
@@ -34,9 +34,9 @@ const meta = preview.meta({
 	args: { onCreated: fn(async () => {}) },
 	render: (args) => (
 		<Preview>
-			<ResponsiveDialog open onOpenChange={() => {}}>
+			<Dialog open>
 				<NewProjectDialog {...args} />
-			</ResponsiveDialog>
+			</Dialog>
 		</Preview>
 	),
 });
@@ -81,9 +81,9 @@ function Opener(args: Parameters<typeof NewProjectDialog>[0]) {
 	return (
 		<Preview>
 			<Button onClick={() => setOpen(true)}>New project</Button>
-			<ResponsiveDialog open={open} onOpenChange={setOpen}>
+			<Dialog open={open} onOpenChange={setOpen}>
 				<NewProjectDialog {...args} />
-			</ResponsiveDialog>
+			</Dialog>
 		</Preview>
 	);
 }

@@ -16,8 +16,15 @@ import { useWorkspacePermissions } from "@/lib/workspace.ts";
 import { ProjectColorPicker } from "@/shell/AvatarPicker.tsx";
 import { LeadBotPicker, useLeadableBots } from "@/shell/LeadBotPicker.tsx";
 import { ChoiceCards } from "@/ui/patterns/choice-cards.tsx";
+import {
+	DialogForm,
+	DialogFormBody,
+	DialogFormFooter,
+	DialogFormHeader,
+} from "@/ui/patterns/dialog-form.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
+import { Dialog } from "@/ui/primitives/dialog.tsx";
 import {
 	Field,
 	FieldDescription,
@@ -26,14 +33,6 @@ import {
 	FieldLabel,
 } from "@/ui/primitives/field.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
-import {
-	ResponsiveDialog,
-	ResponsiveDialogBody,
-	ResponsiveDialogContent,
-	ResponsiveDialogFooter,
-	ResponsiveDialogForm,
-	ResponsiveDialogHeader,
-} from "@/ui/primitives/responsive-dialog.tsx";
 import { Textarea } from "@/ui/primitives/textarea.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 
@@ -108,110 +107,108 @@ export function NewProjectDialog({
 	}
 
 	return (
-		<ResponsiveDialogContent width="wide">
-			<ResponsiveDialogHeader title="New project" />
-			<ResponsiveDialogForm onSubmit={submit}>
-				<ResponsiveDialogBody>
-					<FieldGroup>
-						<div className="flex items-center gap-4">
-							<ProjectColorPicker project={{ name, color }} onChange={setChosenColor} />
-							<Field className="min-w-0 flex-1" data-invalid={nameProblem || undefined}>
-								<FieldLabel htmlFor={nameId}>Project name</FieldLabel>
-								<Input
-									ref={nameInput}
-									id={nameId}
-									value={name}
-									onChange={(event) => setName(event.target.value)}
-									placeholder="e.g. Customer support"
-									maxLength={PROJECT_NAME_MAX_LENGTH}
-									autoComplete="off"
-									aria-invalid={nameProblem || undefined}
-									aria-describedby={nameProblem ? `${nameId}-problem` : undefined}
-								/>
-							</Field>
-						</div>
-						{nameProblem && (
-							<FieldError id={`${nameId}-problem`}>
-								Enter a project name, using at least one letter or number.
-							</FieldError>
-						)}
-
-						<ChoiceCards
-							label="Who can join?"
-							value={visibility}
-							onChange={setVisibility}
-							options={PROJECT_ACCESS_CHOICES}
-						/>
-
-						<Field data-invalid={leadProblem ? true : undefined}>
-							<FieldLabel htmlFor={leadId}>Lead bot</FieldLabel>
-							<FieldDescription>This bot answers the project's chats by default.</FieldDescription>
-							<LeadBotPicker
-								id={leadId}
-								value={leadBotId}
-								onChange={setChosenLeadId}
-								privateProject={visibility === "private"}
-								invalid={leadProblem !== undefined}
-							/>
-							{error ? (
-								<FieldError>
-									Couldn't load bots.{" "}
-									<Button variant="link" size="xs" onClick={() => void refetch()}>
-										Try again
-									</Button>
-								</FieldError>
-							) : (
-								!isPending &&
-								leadable.length === 0 && (
-									<FieldDescription>
-										{privateBotsOnly
-											? "Only private bots are available. Make this project private to use one."
-											: "No bots can lead a project yet. Create a public bot first."}{" "}
-										{privateBotsOnly && (
-											<Button variant="link" size="xs" onClick={() => setVisibility("private")}>
-												Make it private
-											</Button>
-										)}
-									</FieldDescription>
-								)
-							)}
-							{leadProblem && <FieldError id={`${leadId}-problem`}>{leadProblem}</FieldError>}
-						</Field>
-
-						<Field>
-							<FieldLabel htmlFor={`${nameId}-description`}>
-								Description{" "}
-								<Text weight="normal" tone="muted">
-									(optional)
-								</Text>
-							</FieldLabel>
-							<Textarea
-								id={`${nameId}-description`}
-								value={description}
-								onChange={(event) => setDescription(event.target.value)}
-								placeholder="What is this project for?"
-								maxLength={PROJECT_DESCRIPTION_MAX_LENGTH}
-								rows={3}
+		<DialogForm width="wide" onSubmit={submit}>
+			<DialogFormHeader title="New project" />
+			<DialogFormBody>
+				<FieldGroup>
+					<div className="flex items-center gap-4">
+						<ProjectColorPicker project={{ name, color }} onChange={setChosenColor} />
+						<Field className="min-w-0 flex-1" data-invalid={nameProblem || undefined}>
+							<FieldLabel htmlFor={nameId}>Project name</FieldLabel>
+							<Input
+								ref={nameInput}
+								id={nameId}
+								value={name}
+								onChange={(event) => setName(event.target.value)}
+								placeholder="e.g. Customer support"
+								maxLength={PROJECT_NAME_MAX_LENGTH}
+								autoComplete="off"
+								aria-invalid={nameProblem || undefined}
+								aria-describedby={nameProblem ? `${nameId}-problem` : undefined}
 							/>
 						</Field>
-					</FieldGroup>
-
-					{create.error && (
-						<Alert variant="destructive">
-							{failureMessage(create.error, {
-								Conflict: "A project with a name like that already exists. Try another name.",
-								Forbidden: "You can't make a project in this workspace.",
-							})}
-						</Alert>
+					</div>
+					{nameProblem && (
+						<FieldError id={`${nameId}-problem`}>
+							Enter a project name, using at least one letter or number.
+						</FieldError>
 					)}
-				</ResponsiveDialogBody>
-				<ResponsiveDialogFooter busy={create.isPending}>
-					<Button type="submit" disabled={create.isPending}>
-						{create.isPending ? "Creating project…" : "Create project"}
-					</Button>
-				</ResponsiveDialogFooter>
-			</ResponsiveDialogForm>
-		</ResponsiveDialogContent>
+
+					<ChoiceCards
+						label="Who can join?"
+						value={visibility}
+						onChange={setVisibility}
+						options={PROJECT_ACCESS_CHOICES}
+					/>
+
+					<Field data-invalid={leadProblem ? true : undefined}>
+						<FieldLabel htmlFor={leadId}>Lead bot</FieldLabel>
+						<FieldDescription>This bot answers the project's chats by default.</FieldDescription>
+						<LeadBotPicker
+							id={leadId}
+							value={leadBotId}
+							onChange={setChosenLeadId}
+							privateProject={visibility === "private"}
+							invalid={leadProblem !== undefined}
+						/>
+						{error ? (
+							<FieldError>
+								Couldn't load bots.{" "}
+								<Button variant="link" size="xs" onClick={() => void refetch()}>
+									Try again
+								</Button>
+							</FieldError>
+						) : (
+							!isPending &&
+							leadable.length === 0 && (
+								<FieldDescription>
+									{privateBotsOnly
+										? "Only private bots are available. Make this project private to use one."
+										: "No bots can lead a project yet. Create a public bot first."}{" "}
+									{privateBotsOnly && (
+										<Button variant="link" size="xs" onClick={() => setVisibility("private")}>
+											Make it private
+										</Button>
+									)}
+								</FieldDescription>
+							)
+						)}
+						{leadProblem && <FieldError id={`${leadId}-problem`}>{leadProblem}</FieldError>}
+					</Field>
+
+					<Field>
+						<FieldLabel htmlFor={`${nameId}-description`}>
+							Description{" "}
+							<Text weight="normal" tone="muted">
+								(optional)
+							</Text>
+						</FieldLabel>
+						<Textarea
+							id={`${nameId}-description`}
+							value={description}
+							onChange={(event) => setDescription(event.target.value)}
+							placeholder="What is this project for?"
+							maxLength={PROJECT_DESCRIPTION_MAX_LENGTH}
+							rows={3}
+						/>
+					</Field>
+				</FieldGroup>
+
+				{create.error && (
+					<Alert variant="destructive">
+						{failureMessage(create.error, {
+							Conflict: "A project with a name like that already exists. Try another name.",
+							Forbidden: "You can't make a project in this workspace.",
+						})}
+					</Alert>
+				)}
+			</DialogFormBody>
+			<DialogFormFooter
+				action={create.isPending ? "Creating project…" : "Create project"}
+				actionDisabled={create.isPending}
+				cancelDisabled={create.isPending}
+			/>
+		</DialogForm>
 	);
 }
 
@@ -241,14 +238,14 @@ export function useNewProject(): { start?: () => void; dialog: ReactNode } {
 	return {
 		start: may.createProjects ? () => setCreating(true) : undefined,
 		dialog: (
-			<ResponsiveDialog open={creating} onOpenChange={setCreating}>
+			<Dialog open={creating} onOpenChange={setCreating}>
 				<NewProjectDialog
 					onCreated={async (project) => {
 						setCreating(false);
 						await navigate(projectLink(project));
 					}}
 				/>
-			</ResponsiveDialog>
+			</Dialog>
 		),
 	};
 }

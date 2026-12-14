@@ -31,7 +31,7 @@ import { Heading, Text } from "@/ui/primitives/typography.tsx";
 import { useCommittedDraft } from "@/ui/primitives/use-committed-draft.ts";
 
 /**
- * Group related settings under a title. Use ResponsiveDialog for a short task with one submit action.
+ * Group related settings under a title. Use DialogForm for a short task with one submit action.
  * Start with the title and optional hero. Use SettingsGroup to name related rows. Choose a
  * SettingsFieldRow for controlled input or SettingsNameRow to save on blur or Enter.
  * Use SettingsChoiceRow for short choices, SettingsMenuRow for a menu and SettingsRadioList
