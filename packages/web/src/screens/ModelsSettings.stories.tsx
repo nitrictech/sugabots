@@ -11,7 +11,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { HttpResponse, http } from "msw";
 import { type ReactNode, useEffect, useState } from "react";
 // The dialog is portalled to the body, so reaching it means `screen`.
-import { expect, fn, screen, waitFor, within } from "storybook/test";
+import { expect, fireEvent, fn, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import {
 	accountManager,
@@ -22,6 +22,7 @@ import {
 	oncall,
 } from "@/shell/story-fixtures.test-support.ts";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
 import {
 	AddProviderDialog,
 	DefaultModelSettings,
@@ -269,7 +270,7 @@ function Preview({
 	useEffect(() => () => queryClient.clear(), [queryClient]);
 	return (
 		<QueryClientProvider client={queryClient}>
-			<div className="min-h-screen bg-background">{children}</div>
+			<Surface className="min-h-screen">{children}</Surface>
 		</QueryClientProvider>
 	);
 }
@@ -762,5 +763,18 @@ export const AddCustomProvider = meta.story({
 		await userEvent.click(within(dialog).getByRole("button", { name: /Custom provider/ }));
 		const step = await screen.findByRole("dialog", { name: "Custom provider" });
 		await expect(within(step).getByRole("radio", { name: "OpenAI" })).toBeChecked();
+		const name = within(step).getByLabelText("Name");
+		const server = within(step).getByRole("textbox", { name: "Server URL" });
+		const add = within(step).getByRole("button", { name: "Add" });
+		await fireEvent.change(name, { target: { value: "Gateway" } });
+		await fireEvent.change(server, { target: { value: "my ollama server" } });
+		await expect(name).toHaveValue("Gateway");
+		await expect(server).toHaveAccessibleDescription(/isn't a server address/);
+		await expect(add).toBeDisabled();
+		await fireEvent.change(server, { target: { value: "127.0.0.1:11434" } });
+		await waitFor(() => expect(add).toBeEnabled());
+		await expect(within(step).queryByRole("alert")).toBeNull();
+		await fireEvent.change(server, { target: { value: "" } });
+		await fireEvent.change(name, { target: { value: "" } });
 	},
 });

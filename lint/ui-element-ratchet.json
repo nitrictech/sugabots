@@ -307,13 +307,6 @@
 		"<span> classes": 12,
 		"<ul> classes": 1
 	},
-	"packages/web/src/screens/ModelsSettings.stories.tsx": {
-		"<div> classes": 1
-	},
-	"packages/web/src/screens/ModelsSettings.tsx": {
-		"<p> classes": 3,
-		"<span> classes": 3
-	},
 	"packages/web/src/screens/NewChatPage.tsx": {
 		"<h2> classes": 4
 	},
