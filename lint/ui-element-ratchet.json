@@ -531,15 +531,6 @@
 		"<div> classes": 2,
 		"<span> classes": 7
 	},
-	"packages/web/src/shell/Approvals.tsx": {
-		"<article> classes": 5,
-		"<button> classes": 8,
-		"<div> classes": 6,
-		"<h3> classes": 5,
-		"<p> classes": 10,
-		"<span> classes": 11,
-		"<ul> classes": 2
-	},
 	"packages/web/src/shell/Automations.tsx": {
 		"<div> classes": 3,
 		"<li> classes": 2,
