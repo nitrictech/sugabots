@@ -30,8 +30,8 @@ import { MemberAvatar } from "@/screens/member-avatar.tsx";
 import { BotAvatar, WatchingAvatar } from "@/shell/Bot.tsx";
 import { Tip } from "@/ui/patterns/tip.tsx";
 import { CopyIconButton } from "@/ui/primitives/copy-icon-button.tsx";
+import { FieldSeparator } from "@/ui/primitives/field.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
-import { LabelledRule } from "@/ui/primitives/labelled-rule.tsx";
 import {
 	type AnsweringFace,
 	isTyping,
@@ -1013,7 +1013,8 @@ function RowNote({ className, children }: { className: string; children: ReactNo
 
 /** Where the chat moves on to a new day: a rule either side of "Today", "Yesterday" or the date. */
 export function DaySeparator({ at }: { at: string }) {
-	return <LabelledRule className="pt-6 pb-1">{formatDay(new Date(at))}</LabelledRule>;
+	// Matches the messages' own side and top padding; these classes could go if the chat column spaced its rows.
+	return <FieldSeparator className="mx-5 mt-6 mb-0">{formatDay(new Date(at))}</FieldSeparator>;
 }
 
 function messageStatus(message: Message, { queued }: { queued: boolean }): string {
