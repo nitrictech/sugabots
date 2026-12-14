@@ -7,6 +7,7 @@ import {
 	type ToolCallPart,
 } from "@sugabots/contracts";
 import { isApiFailure } from "@sugabots/sdk";
+import { Link } from "@tanstack/react-router";
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useAnswerQuestion } from "@/lib/chat-query.ts";
 import { useWorkspaceApprovals } from "@/lib/chats.ts";
@@ -297,8 +298,8 @@ function PageAnswer({ url, sent, failure, onAnswer }: Answering & { url: string 
 						Done
 					</Button>
 				)}
-				<a
-					href={url}
+				<Link
+					to={url}
 					target="_blank"
 					rel="noopener noreferrer"
 					className={buttonVariants({ variant: opened ? "outline" : "default" })}
@@ -309,7 +310,7 @@ function PageAnswer({ url, sent, failure, onAnswer }: Answering & { url: string 
 					}}
 				>
 					{opened ? "Open again" : "Open page"}
-				</a>
+				</Link>
 				<Button variant="outline" disabled={sent} onClick={() => onAnswer({ action: "decline" })}>
 					Decline
 				</Button>

@@ -271,6 +271,10 @@ export const Page = meta.story({
 		);
 		await expect(canvas.getByText("Opens linear.app in a new tab.")).toBeInTheDocument();
 		const open = canvas.getByRole("link", { name: "Open page" });
+		await expect(open).toHaveAttribute(
+			"href",
+			signIn.request.mode === "url" ? signIn.request.url : "",
+		);
 		await expect(open).toHaveAttribute("rel", "noopener noreferrer");
 		await expect(open).toHaveAttribute("target", "_blank");
 		// The story stays put rather than open the page.
