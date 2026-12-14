@@ -240,7 +240,8 @@ export interface Interface {
 	) => Effect.Effect<Pick<ConnectorQuestionRow, "status" | "content"> | undefined>;
 	/**
 	 * Closes the questions the turn `turnId`'s calls wait on, unanswered, as its
-	 * asker's new message does, and announces it.
+	 * asker's new message or an interrupt does, and announces it. A new message
+	 * leaves answers its calls have yet to take.
 	 */
 	readonly closeTurnQuestions: (
 		turnId: string,
@@ -1007,7 +1008,12 @@ export const make = Effect.gen(function* () {
 				transaction(
 					Effect.gen(function* () {
 						const callsOfTurn = sql`${connectorQuestion.toolCallId} in (select ${toolCall.id} from ${toolCall} where ${eq(toolCall.turnId, turnId)})`;
-						yield* announceSettled(yield* closeWaiting(callsOfTurn, closedBecause));
+						// After a new message the calls run on, so an answer that just
+						// landed is left for them to take; an interrupt stops them.
+						const closed = yield* closeWaiting(callsOfTurn, closedBecause, {
+							andUntaken: closedBecause !== "newMessage",
+						});
+						yield* announceSettled(closed);
 					}),
 				),
 			),

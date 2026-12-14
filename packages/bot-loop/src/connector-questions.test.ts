@@ -263,6 +263,35 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			});
 		});
 
+		it("still gives the server an answer sent just before the asker's new message", async () => {
+			const { connectorTools, told } = await askingConnector();
+			const { model } = calling(CALL_TOOL, { tool: "wiki__find", arguments: {} });
+			const time = await controlledClock();
+			// The answer's event never arrives, so the call has yet to take it when the message does.
+			const deaf = EventBus.inProcess();
+
+			const running = loop.runTurn(
+				chatId,
+				{ model, connectorTools, events: deaf },
+				{ clock: time.clock },
+			);
+			const asked = await askedQuestion();
+			await chatsAs(askerId).answerQuestion({
+				...asked,
+				answer: { action: "accept", content: { space: "Design" } },
+			});
+			await chatsAs(askerId).send({
+				chatId,
+				retryKey: randomUUID(),
+				message: "Thanks, look in Archive too.",
+			});
+			await time.waiting(1, Duration.seconds(15));
+			await time.adjust(Duration.seconds(15));
+			await running;
+
+			expect(told).toEqual([{ action: "accept", content: { space: "Design" } }]);
+		});
+
 		it("tells the server nobody answered, and closes the question, once its call ends", async () => {
 			const { connectorTools, told, endCall } = await askingConnector();
 			const { model } = calling(CALL_TOOL, { tool: "wiki__find", arguments: {} });
