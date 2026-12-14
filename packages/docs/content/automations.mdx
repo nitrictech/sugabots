@@ -12,9 +12,8 @@ turned on. It posts what it found in
 the **automation feed**, the automation's own chat in the project,
 where its runs are listed too.
 
-A bot's own automations are those of its hidden default project, which it
-leads, so they run on its own computer with its own connectors. They're in the
-bot's **Automations**.
+A bot has automations of its own too, which run on its own computer with its
+own connectors.
 
 Whoever may change the project makes and changes its automations, and switches
 them on or off. The workspace's owner and admins do this for projects members
@@ -41,14 +40,12 @@ lead, the new lead handles runs queued after the change.
 
 ## Make an automation
 
-Choose **New automation**, then fill in:
+An automation has:
 
 - **Instructions**: what to do each time, written like you'd ask in a chat.
-- **Routines**: when it runs on a timetable. Choose **Add routine** for each
-  one.
-- **Triggers**: events that start it. Choose **Add trigger** for each one: a
-  **Webhook**, or **GitHub** when the project has a
-  [GitHub app](/docs/connectors).
+- **Routines**: when it runs on a timetable.
+- **Triggers**: events that start it: a **Webhook**, or **GitHub** when the
+  project has a [GitHub app](/docs/connectors).
 
 An automation can have several of each, such as two routines and a webhook, and
 one with none runs only when someone chooses **Start a run**.
@@ -69,16 +66,12 @@ automation and whoever started the run.
 When there's nothing worth telling anyone, such as an order that needed no
 thank-you, the bot posts nothing, and the run shows it had nothing to report.
 
-Open a run from its heading in the automation feed, from **Automation runs**
-in the sidebar, from a notification or from **Approvals**. In the run's chat,
-you can see what it was asked to do and what it did. Write a message there to
+In a run's chat, you can see what it was asked to do and what it did. Write a message there to
 ask the bot that ran it what it checked or why it went the way it did. As in
 any chat, you're [notified](/docs/chats#notifications) of its answer to you and
 of mentions there. The run's own work notifies nobody; its result does.
 
-Once you've dealt with a run, mark it resolved, as you would a chat, from its
-row in the sidebar or the top of its chat. Resolved runs are listed with
-resolved chats at the foot of the sidebar. Writing in a resolved run's chat
+Once you've dealt with a run, mark it resolved, as you would a chat. Writing in a resolved run's chat
 reopens it. When the computer needs disk space, it may clear the resolved
 run's folder once the run and its follow-ups have finished.
 
@@ -113,8 +106,7 @@ Turn **Manage its automations** off under a bot's **Built-in tools** to stop it.
 ## When something calls it
 
 A **Webhook** trigger runs its automation whenever its address is called, so other apps can set
-the project's lead bot to work. Each webhook has an address and a secret of its own; open it from the
-automation's **Triggers** to see them. The secret stays hidden until **Show**.
+the project's lead bot to work. Each webhook has an address and a secret of its own.
 
 <Careful title="Changing the secret">
 
@@ -158,16 +150,13 @@ A caller that signs, such as Sentry, needs no custom headers. Choose **Generic**
 **HMAC**, SHA-256 and hex, set the **Header** to `Sentry-Hook-Signature`, and
 paste the integration's client secret as the secret.
 
-Some callers call about everything, such as every change to every issue. In the
-webhook trigger's **Filter** group, choose **Add test** to run the automation
-only for calls you want. Without tests, every authenticated call can run it.
+Some callers call about everything, such as every change to every issue. Add
+tests to the webhook trigger's **Filter** to run the automation only for calls
+you want. Without tests, every authenticated call can run it.
 
 Each test has a **JSON path**, with keys joined by dots, and one or more
-**Accepted value** fields. Choose **Add value** for another alternative, then
-**Save test**. Every test must pass, but any accepted value within a
-test is enough. **Cancel test** discards that edit. If a save fails,
-the draft stays available to retry. When adding a webhook trigger, save or cancel
-its test before choosing **Add trigger**.
+accepted values. Every test must pass, but any accepted value within a
+test is enough.
 
 Values match exactly: commas, spaces and line breaks belong to the value rather
 than separating alternatives. An empty value matches an empty string. Numbers
@@ -237,7 +226,6 @@ from the alert itself.
 ## Runs
 
 Each run has its own chat with the run instructions, the bot's work and any replies.
-The automation feed shows every run. Select its heading to open the run's
-chat. A run that fails or is stopped posts nothing. The feed shows what happened. If a run needs an
+The automation feed shows every run. A run that fails or is stopped posts nothing. The feed shows what happened. If a run needs an
 [approval](/docs/tools-and-approvals), who can answer depends on the tool and
 the bot that made the call. See [who can answer](/docs/tools-and-approvals#who-can-answer).
