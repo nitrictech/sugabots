@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { chatStream, type QuestionRequest } from "@sugabots/contracts";
-import { seedMember } from "@sugabots/core/authentication/seed.test-support";
+import { seedConnectorQuestion, seedMember } from "@sugabots/core/authentication/seed.test-support";
 import { AutomationRunner } from "@sugabots/core/chats/automations/automation-runner";
 import { startRunning } from "@sugabots/core/chats/automations/testing";
 import { ConnectorCatalog } from "@sugabots/core/chats/tools/connector-catalog";
@@ -44,6 +44,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 		let connectorId: string;
 		let workspaceId: string;
 		let askerId: string;
+		let botId: string;
 
 		afterAll(async () => {
 			await closeDatabase();
@@ -56,6 +57,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				chatId,
 				connectorId,
 				workspaceId,
+				botId,
 				adminId: askerId,
 			} = await aChatWithConnectorAwaitingReply(chatsAs));
 			await onDatabase((db) =>
@@ -165,6 +167,29 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				status: "completed",
 				question: { status: "answered", settledAt: expect.any(String) },
 			});
+			// Once the server has the answer, what the asker typed is kept nowhere.
+			const [kept] = await onDatabase((db) =>
+				db
+					.select({ content: connectorQuestion.content })
+					.from(connectorQuestion)
+					.where(eq(connectorQuestion.id, asked.questionId)),
+			);
+			expect(kept).toEqual({ content: null });
+		});
+
+		it("neither lists nor takes an answer to a question past its wait", async () => {
+			const { toolCallId, questionId } = await seedConnectorQuestion(chatId, botId, askerId);
+			await onDatabase((db) =>
+				db
+					.update(connectorQuestion)
+					.set({ askedAt: new Date(Date.now() - 11 * 60_000) })
+					.where(eq(connectorQuestion.id, questionId)),
+			);
+
+			expect((await chatsAs(askerId).approvals(workspaceId)).waiting).toEqual([]);
+			await expect(
+				chatsAs(askerId).answerQuestion({ toolCallId, questionId, answer: { action: "decline" } }),
+			).rejects.toMatchObject({ _tag: "ConnectorQuestionClosed" });
 		});
 
 		it("lists the question as waiting on the asker alone until it is answered", async () => {

@@ -20,6 +20,7 @@ import { seedConnectorQuestion } from "../authentication/seed.test-support.ts";
 import { askerColumns } from "../authentication/turn-facts.ts";
 import { ChatEvent } from "../chats/events.ts";
 import { seedChat } from "../chats/seed.test-support.ts";
+import { toToolCallPart } from "../chats/store/tool-calls.ts";
 import { query, transaction } from "../database/database.ts";
 import { Audience } from "../database/events/audience.ts";
 import { EventBus } from "../database/events/bus.ts";
@@ -1557,19 +1558,7 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 			ChatEvent.ToolCallQuestionAsked({
 				chatId: chat,
 				messageId: call.messageId,
-				toolCall: {
-					type: "tool_call",
-					id: callId,
-					tool: call.tool,
-					input: {},
-					output: null,
-					status: "running",
-					approval: null,
-					error: null,
-					atOffset: 0,
-					startedAt: call.startedAt.toISOString(),
-					finishedAt: null,
-				},
+				toolCall: toToolCallPart(call),
 				questionId: asked.questionId,
 			}),
 		);

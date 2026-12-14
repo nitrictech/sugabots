@@ -2,7 +2,7 @@
   "type": "diff",
   "version": "9",
   "dialect": "postgres",
-  "id": "2117e01c-adc3-40be-9728-a5674097667f",
+  "id": "7090168f-5f9c-4d32-9983-94df2010cba5",
   "prevIds": [
     "0128e615-e42f-4431-be90-a71bad1d40d0"
   ],
@@ -64,8 +64,7 @@
       "reads": [
         "n|tbl|public.connector_question",
         "n|sch|public",
-        "n|col|public.connector_question.asker_id",
-        "n|col|public.connector_question.status"
+        "n|col|public.connector_question.asker_id"
       ]
     },
     {
@@ -330,17 +329,10 @@
             "asc": true,
             "nullsFirst": false,
             "opclass": null
-          },
-          {
-            "value": "status",
-            "isExpression": false,
-            "asc": true,
-            "nullsFirst": false,
-            "opclass": null
           }
         ],
         "isUnique": false,
-        "where": null,
+        "where": "\"status\" = 'pending'",
         "with": "",
         "method": "btree",
         "concurrently": false,

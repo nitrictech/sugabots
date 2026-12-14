@@ -39,7 +39,7 @@ import type { RunsTurn } from "../../../proofs/runs-turn.ts";
 import { processLayer, Tier } from "../../../tiers.ts";
 import { ChatEvents } from "../../chat-events.ts";
 import { ChatEvent, type ToolCallChange } from "../../events.ts";
-import { latestQuestions, toToolCallPart } from "../../store/tool-calls.ts";
+import { latestQuestions, stillAnswerable, toToolCallPart } from "../../store/tool-calls.ts";
 import { withImagesCounted } from "../../tools/images.ts";
 import { asRecordedJson, sameRecordedInput } from "../../tools/recorded-input.ts";
 import {
@@ -222,8 +222,15 @@ export interface Interface {
 		questionId: string,
 		closedBecause: QuestionClosure,
 	) => Effect.Effect<void>;
-	/** How the question `questionId` stands, with the form its asker filled in. */
-	readonly question: (
+	/** How the question `questionId` stands. */
+	readonly questionStatus: (
+		questionId: string,
+	) => Effect.Effect<ConnectorQuestionRow["status"] | undefined>;
+	/**
+	 * How the question `questionId` settled, with the form its asker filled in,
+	 * which is forgotten as it is taken: it is the server's, and kept nowhere once sent.
+	 */
+	readonly takeAnswer: (
 		questionId: string,
 	) => Effect.Effect<Pick<ConnectorQuestionRow, "status" | "content"> | undefined>;
 	/**
@@ -864,6 +871,7 @@ export const make = Effect.gen(function* () {
 									question: connectorQuestion,
 									callStatus: toolCall.status,
 									turnEnding: isNotNull(turn.endRequested),
+									answerable: stillAnswerable,
 								})
 								.from(connectorQuestion)
 								.innerJoin(toolCall, eq(toolCall.id, connectorQuestion.toolCallId))
@@ -881,7 +889,8 @@ export const make = Effect.gen(function* () {
 						if (
 							found?.question.status !== "pending" ||
 							found.callStatus !== "running" ||
-							found.turnEnding
+							found.turnEnding ||
+							!found.answerable
 						)
 							return { _tag: "Closed" };
 						const { request } = found.question;
@@ -919,18 +928,44 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		question: (questionId) =>
+		questionStatus: (questionId) =>
 			operation(
-				"question",
+				"questionStatus",
 				Effect.map(
 					query((db) =>
 						db
-							.select({ status: connectorQuestion.status, content: connectorQuestion.content })
+							.select({ status: connectorQuestion.status })
 							.from(connectorQuestion)
 							.where(eq(connectorQuestion.id, questionId))
 							.limit(1),
 					),
-					([found]) => found,
+					([found]) => found?.status,
+				),
+			),
+
+		takeAnswer: (questionId) =>
+			operation(
+				"takeAnswer",
+				transaction(
+					Effect.gen(function* () {
+						const [found] = yield* query((db) =>
+							db
+								.select({ status: connectorQuestion.status, content: connectorQuestion.content })
+								.from(connectorQuestion)
+								.where(eq(connectorQuestion.id, questionId))
+								.limit(1)
+								.for("update"),
+						);
+						if (found?.content) {
+							yield* query((db) =>
+								db
+									.update(connectorQuestion)
+									.set({ content: null })
+									.where(eq(connectorQuestion.id, questionId)),
+							);
+						}
+						return found;
+					}),
 				),
 			),
 

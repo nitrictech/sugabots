@@ -22,6 +22,9 @@ const fieldText = {
 	description: Schema.optional(Schema.String),
 };
 
+/** How long a call waits for its question to be answered, after which nobody can answer it. */
+export const ANSWER_WITHIN_MINUTES = 10;
+
 /** A length or count a form may limit a field to. */
 export const lengthSchema = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 

@@ -1,6 +1,11 @@
 export * as ConnectorQuestions from "./connector-questions.ts";
 
-import { chatStream, type QuestionClosure, toolCallPartSchema } from "@sugabots/contracts";
+import {
+	ANSWER_WITHIN_MINUTES,
+	chatStream,
+	type QuestionClosure,
+	toolCallPartSchema,
+} from "@sugabots/contracts";
 import { Context, Duration, Effect, Exit, Layer, Option, Schema } from "effect";
 import { EventBus } from "../../database/events/bus.ts";
 import {
@@ -66,8 +71,8 @@ export const make = Effect.gen(function* () {
 		const read = Effect.gen(function* () {
 			while (true) {
 				// A read that fails, as on a dropped connection, is read again next time.
-				const found = yield* Effect.exit(calls.question(questionId));
-				if (Exit.isSuccess(found) && found.value?.status !== "pending") return;
+				const found = yield* Effect.exit(calls.questionStatus(questionId));
+				if (Exit.isSuccess(found) && found.value !== "pending") return;
 				yield* Effect.sleep(CHECK_EVERY);
 			}
 		});
@@ -91,7 +96,7 @@ export const make = Effect.gen(function* () {
 				]);
 				if (closedBecause) yield* calls.closeQuestion(questionId, closedBecause);
 				// Read again: an answer recorded just before the question closed stands.
-				const found = yield* calls.question(questionId);
+				const found = yield* calls.takeAnswer(questionId);
 				switch (found?.status) {
 					case "answered":
 						return found.content
@@ -111,7 +116,7 @@ export const layerNoDeps = processLayer(Layer.effect(Service, make));
 export const layer = layerNoDeps.pipe(Layer.provide(ToolCallStore.layer));
 
 /** How long a call waits for its question's answer before the server hears nobody answered. */
-export const ANSWER_WITHIN = Duration.minutes(10);
+export const ANSWER_WITHIN = Duration.minutes(ANSWER_WITHIN_MINUTES);
 
 /**
  * How often a waiting call reads its question, for an answer whose event

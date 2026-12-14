@@ -1,9 +1,10 @@
-import type {
-	ConnectorQuestion,
-	AskedQuestion as QuestionForAsker,
-	ToolCallPart,
+import {
+	ANSWER_WITHIN_MINUTES,
+	type ConnectorQuestion,
+	type AskedQuestion as QuestionForAsker,
+	type ToolCallPart,
 } from "@sugabots/contracts";
-import { desc, eq, inArray } from "drizzle-orm";
+import { desc, eq, inArray, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import type { Executor } from "../../database/database.ts";
 import {
@@ -50,6 +51,12 @@ export const loadToolCallParts = Effect.fn("ToolCalls.loadToolCallParts")(functi
 	}
 	return byMessage;
 });
+
+/**
+ * Whether a question is young enough to answer: one past the wait, as one a
+ * process that died left behind, has nobody to hear its answer.
+ */
+export const stillAnswerable = sql<boolean>`${connectorQuestion.askedAt} > now() - make_interval(mins => ${ANSWER_WITHIN_MINUTES})`;
 
 /** A connector's question, with the name of the member it is put to. */
 export type AskedQuestion = ConnectorQuestionRow & { readonly asker: { readonly name: string } };

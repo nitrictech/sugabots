@@ -302,7 +302,6 @@ describe.skipIf(!process.env.DATABASE_URL)("a Personal Assistant's workspace gui
 			{
 				bot: "Writer",
 				tool: "wiki__find",
-				question: "Which space?",
 				link: expect.stringContaining(`/approvals/${toolCallId}`),
 			},
 		]);

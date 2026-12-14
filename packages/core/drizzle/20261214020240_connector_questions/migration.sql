@@ -13,6 +13,6 @@ CREATE TABLE "connector_question" (
 );
 --> statement-breakpoint
 CREATE INDEX "connector_question_tool_call_idx" ON "connector_question" ("tool_call_id","asked_at");--> statement-breakpoint
-CREATE INDEX "connector_question_asker_idx" ON "connector_question" ("asker_id","status");--> statement-breakpoint
+CREATE INDEX "connector_question_asker_idx" ON "connector_question" ("asker_id") WHERE "status" = 'pending';--> statement-breakpoint
 ALTER TABLE "connector_question" ADD CONSTRAINT "connector_question_tool_call_id_tool_call_id_fkey" FOREIGN KEY ("tool_call_id") REFERENCES "tool_call"("id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "connector_question" ADD CONSTRAINT "connector_question_asker_id_member_id_fkey" FOREIGN KEY ("asker_id") REFERENCES "member"("id") ON DELETE CASCADE;

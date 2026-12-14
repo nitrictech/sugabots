@@ -45,14 +45,13 @@ export const workspaceGuideSchema = Schema.Struct({
 		approvals: Schema.Array(
 			Schema.Struct({ bot: Schema.String, tool: Schema.String, link: Schema.String }),
 		),
-		/** Questions a connector's server asked partway through a call, which only you can answer. */
+		/**
+		 * Questions a connector's server asked partway through a call, which only
+		 * you can answer. What they ask is the server's own words, so only the
+		 * link shows it.
+		 */
 		questions: Schema.Array(
-			Schema.Struct({
-				bot: Schema.String,
-				tool: Schema.String,
-				question: Schema.String,
-				link: Schema.String,
-			}),
+			Schema.Struct({ bot: Schema.String, tool: Schema.String, link: Schema.String }),
 		),
 		unreadMentions: Schema.Array(
 			Schema.Struct({ from: Schema.String, preview: Schema.String, link: Schema.String }),

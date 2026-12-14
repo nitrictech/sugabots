@@ -114,7 +114,6 @@ export const make = Effect.gen(function* () {
 												{
 													bot: bot.name,
 													tool: call.tool,
-													question: question.message,
 													link: linkTo(approvalPath(workspaceSlug, call.id)),
 												},
 											]

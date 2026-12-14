@@ -93,6 +93,7 @@ import {
 } from "../store/participants.ts";
 import {
 	latestQuestions,
+	stillAnswerable,
 	toConnectorQuestion,
 	toQuestionForAsker,
 	toToolCallPart,
@@ -380,9 +381,10 @@ const approvalsFor = (workspaceId: string, memberId: string, reachesChat: Reache
 		});
 		const resolved = yield* query((db) => resolvedApprovalRows(db, workspaceId, reachesChat));
 		return {
-			waiting: [...waiting.map(toApprovalRequest), ...asked].sort((left, right) =>
-				left.call.startedAt.localeCompare(right.call.startedAt),
-			),
+			// Oldest first, a question by when it was asked, and no more than either list alone.
+			waiting: [...waiting.map(toApprovalRequest), ...asked]
+				.sort((left, right) => waitingSinceOf(left).localeCompare(waitingSinceOf(right)))
+				.slice(0, WAITING_APPROVALS),
 			answered: resolved.flatMap((row): AnsweredApproval[] => {
 				const request = toApprovalRequest(row);
 				const answer = readApprovalOutcome(request.call);
@@ -1183,7 +1185,13 @@ function questionWaitsOn(
 	const pending = db
 		.select({ id: connectorQuestion.toolCallId })
 		.from(connectorQuestion)
-		.where(and(eq(connectorQuestion.askerId, memberId), eq(connectorQuestion.status, "pending")));
+		.where(
+			and(
+				eq(connectorQuestion.askerId, memberId),
+				eq(connectorQuestion.status, "pending"),
+				stillAnswerable,
+			),
+		);
 	return sql`${eq(asking.workspaceId, workspaceId)}
 		and ${eq(toolCall.status, "running")}
 		and ${toolCall.id} in (${pending})
@@ -1335,12 +1343,6 @@ function readApprovalOutcome(call: ApprovalRequest["call"]): AnsweredApproval["a
 /** A member's standing as an approver, loaded when it is first needed. */
 type LoadsApproverStanding = Effect.Effect<ApproverStanding, never, Database>;
 
-/**
- * Those of `chatIds`, chats the member reaches, with a tool call waiting for
- * a decision they may make, by the approver rule `approvals.decide` checks: in
- * the chat itself or, for an automation's feed, in one of its runs. Their
- * standing, `approver`, is loaded only when a call waits in one.
- */
 /** Which of the chats `chatIds`, or chats under them, hold a call whose connector's question waits on `memberId`. */
 const chatsAwaitingAnswerBy = Effect.fn("ChatView.chatsAwaitingAnswerBy")(function* (
 	db: Executor,
@@ -1358,6 +1360,7 @@ const chatsAwaitingAnswerBy = Effect.fn("ChatView.chatsAwaitingAnswerBy")(functi
 			and(
 				eq(connectorQuestion.askerId, memberId),
 				eq(connectorQuestion.status, "pending"),
+				stillAnswerable,
 				eq(toolCall.status, "running"),
 				or(inArray(asking.id, [...chatIds]), inArray(asking.rootChatId, [...chatIds])),
 			),
@@ -1370,6 +1373,12 @@ const chatsAwaitingAnswerBy = Effect.fn("ChatView.chatsAwaitingAnswerBy")(functi
 	);
 });
 
+/**
+ * Those of `chatIds`, chats the member reaches, with a tool call waiting for
+ * a decision they may make, by the approver rule `approvals.decide` checks: in
+ * the chat itself or, for an automation's feed, in one of its runs. Their
+ * standing, `approver`, is loaded only when a call waits in one.
+ */
 const chatsAwaitingDecisionBy = Effect.fn("ChatView.chatsAwaitingDecisionBy")(function* (
 	approver: LoadsApproverStanding,
 	chatIds: readonly string[],
@@ -1674,4 +1683,9 @@ function messagesPage(
 		nextCursor: hasOlder && oldest ? encodeCursor(oldest) : null,
 		...(hasNewer && newest && { newerCursor: encodeCursor(newest) }),
 	};
+}
+
+/** Since when a request waits: a question since it was asked, an approval since its call began. */
+function waitingSinceOf(request: ApprovalRequest): string {
+	return request.question?.askedAt ?? request.call.startedAt;
 }

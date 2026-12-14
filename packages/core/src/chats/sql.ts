@@ -832,7 +832,7 @@ export const connectorQuestion = pgTable(
 		/** The form to fill in, or the page to open. */
 		request: jsonb("request").$type<QuestionRequest>().notNull(),
 		status: text("status").$type<QuestionStatus>().notNull().default("pending"),
-		/** Why a `cancelled` question closed unanswered. */
+		/** Why a `closed` question closed unanswered. */
 		closedBecause: text("closed_because").$type<QuestionClosure>(),
 		/** The form as the asker filled it in, sent to the server; null for any other answer. */
 		content: jsonb("content").$type<QuestionContent>(),
@@ -842,7 +842,7 @@ export const connectorQuestion = pgTable(
 	(table) => [
 		index("connector_question_tool_call_idx").on(table.toolCallId, table.askedAt),
 		// The asker's waiting questions, which their Approvals page counts on every read.
-		index("connector_question_asker_idx").on(table.askerId, table.status),
+		index("connector_question_asker_idx").on(table.askerId).where(sql`${table.status} = 'pending'`),
 		check(
 			"connector_question_settled_unless_pending",
 			sql`(${table.status} = 'pending') = (${table.settledAt} is null)`,
