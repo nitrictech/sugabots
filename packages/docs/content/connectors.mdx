@@ -118,8 +118,8 @@ request, refuses a request that sets that header itself, and replaces the
 secret with `[credential]` wherever the API sends it back. A bot can't send it
 to another address.
 
-The tools start with `get` on **Allow**, `delete` on **Off**, and the others on
-**Ask**. Set `post` to **Allow** for bots that should send without waiting for
+The tools start with `get` on **Allowed**, `delete` on **Off**, and the others on
+**Ask first**. Set `post` to **Allowed** for bots that should send without waiting for
 a member, such as from an [automation](/docs/automations).
 
 **Test connector** checks the address against the
@@ -151,7 +151,7 @@ The project's computer uses the project's own GitHub app for read-only Git sign-
 Open **Connectors** beside the chats of the bot or project that holds the
 connector, then the connector, to see its tools. Its **⋯** menu
 signs in again or replaces its secret, and **Test connector** asks the server
-which tools it offers right now. Below that, choose **Allow**, **Ask** or
+which tools it offers right now. Below that, choose **Allowed**, **Ask first** or
 **Off** for a whole group of tools at once, or for each one. Tools are named
 after the connector, like `linear__list_issues`, so bots can tell connectors apart.
 
