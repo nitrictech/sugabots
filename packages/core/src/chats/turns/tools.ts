@@ -21,6 +21,7 @@ import { BotStore } from "../../workspaces/bots/bot-store.ts";
 import { TurnComputers } from "../tools/computer/turn-computers.ts";
 import { buildCatalog } from "../tools/tool-search/catalog.ts";
 import { CALL_TOOL, callToolTool, toolCatalogNote } from "../tools/tool-search/tool.ts";
+import { ConnectorQuestions } from "./connector-questions.ts";
 import { connectorToolsForStep } from "./connector-tools.ts";
 import { executionFence, holdTurnForToolWrite } from "./fence.ts";
 import type {
@@ -195,6 +196,7 @@ export const make = Effect.gen(function* () {
 	const files = yield* ChatFileStore.Service;
 	const serverSettings = yield* ServerSettings.Service;
 	const turns = yield* TurnStore.Service;
+	const questions = yield* ConnectorQuestions.Service;
 	// A tool runs as a promise, so it needs a way back to this runtime's database.
 	const database = yield* Effect.context<Database>();
 	const runInTurn = effectRunner({ runPromiseExit: Effect.runPromiseExitWith(database) });
@@ -235,6 +237,11 @@ export const make = Effect.gen(function* () {
 						),
 				}),
 			});
+			// An automation's run has nobody to answer: its servers are never asked to.
+			const askedBy =
+				principal._tag === "BotForAsker" && !principal.askedByAutomation
+					? principal.asker
+					: undefined;
 			const connectors = yield* connectorCalls.offer(
 				principal,
 				{ projectId, ownProjectId: setting.bot.defaultProjectId },
@@ -242,6 +249,18 @@ export const make = Effect.gen(function* () {
 					files,
 					computer: computer.atPlace,
 					computerSignsIn: computer.signsIn,
+					...(askedBy && {
+						askAsker: (callId, question, signals) =>
+							runInTurn(
+								questions.ask(
+									executionFence(turn.turnId, turn.executionNumber),
+									{ id: callId, chatId },
+									askedBy,
+									question,
+									signals,
+								),
+							),
+					}),
 				},
 			);
 			const fence = holdTurnForToolWrite(executionFence(turn.turnId, turn.executionNumber));
@@ -405,7 +424,13 @@ export const layerNoDeps = processLayer(Layer.effect(Service, make));
 
 export const layer = layerNoDeps.pipe(
 	Layer.provide(
-		Layer.mergeAll(TurnStore.layer, BotStore.layer, ChatFileStore.layer, SearchProviderStore.layer),
+		Layer.mergeAll(
+			TurnStore.layer,
+			BotStore.layer,
+			ChatFileStore.layer,
+			SearchProviderStore.layer,
+			ConnectorQuestions.layer,
+		),
 	),
 );
 

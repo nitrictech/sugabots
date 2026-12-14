@@ -1022,6 +1022,26 @@
 				"UrlNotAllowed": 400
 			}
 		},
+		"connectors.answerQuestion": {
+			"route": "POST /tool-calls/:toolCallId/question",
+			"answers": [
+				202
+			],
+			"params": {
+				"toolCallId": "uuid"
+			},
+			"query": {},
+			"body": {
+				"questionId": "uuid",
+				"answer": "{ action: \"accept\"; content?: Record<string, string | number | boolean | Array<string>> | null } | { action: \"decline\" }"
+			},
+			"errors": {
+				"ActionForbidden": 403,
+				"AnswerDoesNotFit": 400,
+				"ConnectorQuestionClosed": 409,
+				"ResourceHidden": 404
+			}
+		},
 		"connectors.connectBuiltIn": {
 			"route": "POST /projects/:projectId/connectors/connect",
 			"answers": [

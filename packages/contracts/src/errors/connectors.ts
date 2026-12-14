@@ -3,7 +3,7 @@
  * implementing `DomainError`.
  */
 
-import { type DomainError, userText } from "@sugabots/errors";
+import { type DomainError, UserText, userText } from "@sugabots/errors";
 import { ErrorReporter, Schema } from "effect";
 
 /** The project has no connector with that id. */
@@ -260,5 +260,40 @@ export class GitHubDeliveryIdInvalid
 	}
 	get userMessage() {
 		return userText`The delivery has no usable id`;
+	}
+}
+
+/**
+ * The connector's question waits for no answer: it was answered or declined,
+ * or it closed, as when its call ended or its asker wrote a new message.
+ */
+export class ConnectorQuestionClosed
+	extends Schema.TaggedError<ConnectorQuestionClosed>()("ConnectorQuestionClosed", {})
+	implements DomainError
+{
+	readonly isRetryable = false;
+	override readonly [ErrorReporter.severity] = "Info" as const;
+	override get message() {
+		return "The connector's question waits for no answer";
+	}
+	get userMessage() {
+		return userText`This question was already answered or has closed.`;
+	}
+}
+
+/** An answer to a connector's question that doesn't fill in its form as the form asks. */
+export class AnswerDoesNotFit
+	extends Schema.TaggedError<AnswerDoesNotFit>()("AnswerDoesNotFit", {
+		problem: UserText.schema,
+	})
+	implements DomainError
+{
+	readonly isRetryable = false;
+	override readonly [ErrorReporter.severity] = "Info" as const;
+	override get message() {
+		return `The answer doesn't fit the question's form: ${this.problem}`;
+	}
+	get userMessage() {
+		return this.problem;
 	}
 }

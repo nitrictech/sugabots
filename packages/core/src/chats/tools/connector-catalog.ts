@@ -11,7 +11,7 @@ import {
 } from "@sugabots/contracts";
 import { ConnectorToolsUnavailable } from "@sugabots/contracts/errors/connectors";
 import type { ApprovalRefused } from "@sugabots/contracts/errors/proofs";
-import { asSchema, type JSONSchema7, type Tool } from "ai";
+import { asSchema, type JSONSchema7, type Tool, type ToolExecutionOptions } from "ai";
 import { Clock, Context, Duration, Effect, Layer } from "effect";
 import { type Database, effectRunner } from "../../database/database.ts";
 import type { ChatFileStore } from "../../files/chat-file-store.ts";
@@ -40,12 +40,14 @@ import {
 	gitHubConnectorForProject,
 } from "../../providers/connectors/github/github-connectors.ts";
 import {
+	type AskAsker,
 	connectServer,
 	SERVER_CLOSE_TIMEOUT_MS,
 	type ServerListing,
 	type ServerSession,
 } from "../../providers/connectors/mcp.ts";
 import { needsSignIn, type OAuthProviders } from "../../providers/connectors/oauth.ts";
+import type { ServerAnswer, ServerQuestion } from "../../providers/connectors/server-questions.ts";
 import { toolAccessOf } from "../../providers/connectors/tool-access.ts";
 import {
 	Egress,
@@ -57,6 +59,7 @@ import { offerAugmentationTools } from "./augmentations.ts";
 import type { ComputerAtPlace } from "./computer/tools.ts";
 import { gitHubNote, gitHubTools, resolveGitHubTargets } from "./github/tools.ts";
 import { httpTools } from "./http/tools.ts";
+import { recordedCallOf } from "./recorded-call.ts";
 import type { UploadSide } from "./signed-upload/tool.ts";
 
 /**
@@ -222,6 +225,16 @@ export interface TurnSide {
 	readonly computer: ComputerAtPlace | undefined;
 	/** Whether the computer's provider signs its requests in, outside it. */
 	readonly computerSignsIn: boolean;
+	/**
+	 * Puts a question a connector's server asks partway through the recorded
+	 * call `callId` to the turn's asker, and resolves with what the server is
+	 * told; absent for a turn whose servers can't ask, an automation run's.
+	 */
+	readonly askAsker?: (
+		callId: string,
+		question: ServerQuestion,
+		signals: { readonly interrupted: AbortSignal | undefined; readonly callEnded: AbortSignal },
+	) => Promise<ServerAnswer>;
 }
 
 export class Service extends Context.Service<Service, Interface>()(
@@ -302,6 +315,7 @@ export function from({
 		workspaceId: string,
 		target: ConnectorTarget,
 		providers: OAuthProviders | undefined,
+		takesQuestions = false,
 	) =>
 		connect(
 			{
@@ -313,6 +327,7 @@ export function from({
 						: undefined,
 			},
 			target.auth === "oauth" && oauth ? oauth.fetch : httpClients.for({ baseUrl: target.url }),
+			{ takesQuestions },
 		);
 
 	const recordListing = (workspaceId: string, target: ConnectorTarget, listing: ServerListing) =>
@@ -493,9 +508,16 @@ export function from({
 				) =>
 					sessions.use(
 						`${target.connectorId}:${revision}`,
-						() => openSession(workspaceId, target, providers),
+						() => openSession(workspaceId, target, providers, turn.askAsker !== undefined),
 						work,
 					);
+				const askOf = (options: ToolExecutionOptions<unknown>): AskAsker | undefined => {
+					const callId = recordedCallOf(options.context);
+					const { askAsker } = turn;
+					if (!askAsker || !callId) return undefined;
+					return (question, callEnded) =>
+						askAsker(callId, question, { interrupted: options.abortSignal, callEnded });
+				};
 				const loadListing = (target: OwnedTarget) =>
 					Effect.gen(function* () {
 						const failed = failedListings.get(target.connectorId);
@@ -597,7 +619,7 @@ export function from({
 					const use = <A>(work: (session: ServerSession) => Promise<A>) =>
 						useSession(target, sessionRevision, work);
 					const offer = (target: ConnectorTarget, listing: ServerListing, name?: string) =>
-						buildConnectorTools(target, listing, uploadSide, use, name);
+						buildConnectorTools(target, listing, uploadSide, use, askOf, name);
 					const refresh = (name: string) =>
 						Effect.gen(function* () {
 							const fresh = yield* Effect.tryPromise(() => use((session) => session.list())).pipe(
@@ -689,6 +711,7 @@ function buildConnectorTools(
 	listing: ServerListing,
 	upload: UploadSide,
 	useSession: <A>(work: (session: ServerSession) => Promise<A>) => Promise<A>,
+	askOf: (options: ToolExecutionOptions<unknown>) => AskAsker | undefined,
 	name?: string,
 ): Record<string, OfferedTool> {
 	const selected =
@@ -713,7 +736,9 @@ function buildConnectorTools(
 					{
 						...tool,
 						execute: (input, options) =>
-							useSession((session) => session.run(listing, described.name, input, options)),
+							useSession((session) =>
+								session.run(listing, described.name, input, options, askOf(options)),
+							),
 					},
 					{ description: described.description ?? "", inputSchema },
 				),

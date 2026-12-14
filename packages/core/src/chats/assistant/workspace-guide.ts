@@ -99,11 +99,28 @@ export const make = Effect.gen(function* () {
 							pinned: bot.pinned,
 						})),
 						waitingOnYou: {
-							approvals: approvals.waiting.slice(0, LISTED_ITEMS).map((request) => ({
-								bot: request.bot.name,
-								tool: request.call.tool,
-								link: linkTo(approvalPath(workspaceSlug, request.call.id)),
-							})),
+							approvals: approvals.waiting
+								.filter((request) => !request.question)
+								.slice(0, LISTED_ITEMS)
+								.map((request) => ({
+									bot: request.bot.name,
+									tool: request.call.tool,
+									link: linkTo(approvalPath(workspaceSlug, request.call.id)),
+								})),
+							questions: approvals.waiting
+								.flatMap(({ bot, call, question }) =>
+									question
+										? [
+												{
+													bot: bot.name,
+													tool: call.tool,
+													question: question.message,
+													link: linkTo(approvalPath(workspaceSlug, call.id)),
+												},
+											]
+										: [],
+								)
+								.slice(0, LISTED_ITEMS),
 							unreadMentions: unreadMentions.map((mention) => ({
 								from: mention.authorName,
 								preview: mention.preview,

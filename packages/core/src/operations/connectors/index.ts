@@ -9,6 +9,7 @@ import { Turns } from "../../chats/turns/turns.ts";
 import { Connectors } from "../../providers/connectors/connectors.ts";
 import { GitHubApps } from "../../providers/connectors/github/github-app.ts";
 import { GitHubConnectors } from "../../providers/connectors/github/github-connectors.ts";
+import { answerQuestion } from "./answer-question.ts";
 import { callTool } from "./call-tool.ts";
 import { connectBuiltIn } from "./connect-built-in.ts";
 import { create } from "./create.ts";
@@ -35,6 +36,7 @@ import { update } from "./update.ts";
 
 export const connectorsOperations = {
 	"connectors.callTool": callTool,
+	"connectors.answerQuestion": answerQuestion,
 	"connectors.searchTools": searchTools,
 	"connectors.list": list,
 	"connectors.listProjectBots": listProjectBots,
@@ -65,4 +67,6 @@ export const connectorsLayer = Layer.mergeAll(
 	GitHubConnectors.layer,
 	// A connector's tool call that may change something marks its turn as having acted.
 	Turns.Records.layer,
+	// The asker's answer to a connector's question, which the turn's call waits on.
+	Turns.controlsLayer,
 );

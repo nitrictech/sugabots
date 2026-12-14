@@ -15,7 +15,7 @@ import type * as schema from "../../database/schema.ts";
 import { bot, member, message, projectBot } from "../../database/schema.ts";
 import { type AttachedFileRow, fileColumns, toFilePart } from "./file-parts.ts";
 import type { PlacedPartsOf } from "./placed-parts.ts";
-import { toToolCallPart } from "./tool-calls.ts";
+import { type AskedQuestion, latestQuestionRelation, toToolCallPart } from "./tool-calls.ts";
 
 /** The columns to select, left-joined from `member` and `bot`. */
 export const participantColumns = {
@@ -239,7 +239,7 @@ export const messageRelations = {
 	authorBot: botColumns,
 	toolCalls: {
 		orderBy: { startedAt: "asc", id: "asc" },
-		with: { decidedBy: { columns: { name: true } } },
+		with: { decidedBy: { columns: { name: true } }, questions: latestQuestionRelation },
 	},
 	files: { columns: fileColumns, orderBy: { position: "asc" } },
 	automationRun: {
@@ -271,7 +271,9 @@ interface MessageWithRelations extends schema.MessageRow {
 	fileEditRequest: { fileId: string; botId: string; instruction: string } | null;
 	authorMember: MemberIdentity | null;
 	authorBot: BotIdentity | null;
-	toolCalls: Array<schema.ToolCallRow & { decidedBy: { name: string } | null }>;
+	toolCalls: Array<
+		schema.ToolCallRow & { decidedBy: { name: string } | null; questions: AskedQuestion[] }
+	>;
 	files: AttachedFileRow[];
 	automationRun: Pick<schema.RunRow, "id" | "chatId" | "automationId" | "automationName"> | null;
 	replyTo: QuotedMessage | null;
@@ -297,7 +299,9 @@ export function messageFromRelations(
 		stored,
 		authorRow(stored.authorMember, stored.authorBot),
 		{
-			toolCalls: stored.toolCalls.map((call) => toToolCallPart(call, call.decidedBy?.name)),
+			toolCalls: stored.toolCalls.map((call) =>
+				toToolCallPart(call, call.decidedBy?.name, call.questions[0]),
+			),
 			files: stored.files.map(toFilePart),
 		},
 		turn?.error,

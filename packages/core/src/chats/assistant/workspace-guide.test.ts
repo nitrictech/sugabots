@@ -97,6 +97,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a Personal Assistant's workspace gui
 		]);
 		expect(seen.waitingOnYou).toEqual({
 			approvals: [],
+			questions: [],
 			unreadMentions: [],
 			failingAutomations: [],
 		});

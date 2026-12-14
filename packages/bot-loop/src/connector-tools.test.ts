@@ -432,6 +432,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 					"wipe",
 					{},
 					expect.anything(),
+					expect.any(Function),
 				);
 			},
 		);

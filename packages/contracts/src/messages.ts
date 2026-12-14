@@ -13,6 +13,7 @@ import {
 	runSchema,
 } from "./automations.ts";
 import { type Bot, botColorSchema, botEyesSchema, botShapeSchema } from "./bots.ts";
+import { connectorQuestionSchema } from "./connector-questions.ts";
 import { emailSchema } from "./email.ts";
 import { approvalSettingsChangeSchema } from "./errors/approvals.ts";
 import { FILE_WRITING_TOOLS, fileWrittenSchema } from "./files.ts";
@@ -332,6 +333,11 @@ export const toolCallPartSchema = Schema.Struct({
 			connector: Schema.optional(Schema.Struct({ id: uuidSchema, revision: Schema.Int })),
 		}),
 	),
+	/**
+	 * The latest question the connector's server asked partway through the
+	 * call, if it asked one (see `connector-questions.ts`).
+	 */
+	question: Schema.optional(connectorQuestionSchema),
 	error: Schema.NullOr(Schema.String),
 	/** How many characters of the reply's text had been written when the call was made. */
 	atOffset: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),

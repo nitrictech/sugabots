@@ -31,6 +31,20 @@ export const approvalHandler =
 								(event._tag === "ToolCallFinished" && event.toolCall.approval?.status === "denied")
 							? [event.toolCall.id]
 							: undefined;
+				// A connector's question waits on its asker alone, who is told it came or settled.
+				if (
+					event._tag === "ToolCallQuestionAsked" ||
+					event._tag === "ToolCallQuestionSettled" ||
+					(event._tag === "ToolCallFinished" && event.toolCall.question)
+				) {
+					const { id, question } = event.toolCall;
+					if (question) {
+						pending.push({
+							stream: memberStream(question.askerId),
+							event: streamEvent("approvals.changed", { toolCallId: id }),
+						});
+					}
+				}
 				if (!approval) continue;
 				for (const recipient of yield* query((db) => approvalAudience(db, approval))) {
 					for (const call of recipient.calls) {
@@ -174,6 +188,8 @@ function streamEventsFor(event: ChatEvent): PendingEvent[] {
 		],
 		ToolCallExecuting: (change) => [toolCallEvent("tool_call.updated", change)],
 		ToolCallFinished: (change) => [toolCallEvent("tool_call.completed", change)],
+		ToolCallQuestionAsked: (change) => [toolCallEvent("tool_call.updated", change)],
+		ToolCallQuestionSettled: (change) => [toolCallEvent("tool_call.updated", change)],
 		ChatRead: ({ chatId, member, readThrough, readAt }) => [
 			onChat(
 				chatId,
