@@ -8,12 +8,13 @@ import {
 	workspaceRoleLabel,
 } from "@sugabots/contracts";
 import { Link, useRouter } from "@tanstack/react-router";
-import { CircleCheck, X } from "lucide-react";
+import { CircleCheck } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import { useBackToLinkedPage, useLeave } from "@/lib/back-navigation.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { memberSettingsLink, settingsSectionLink } from "@/lib/links.ts";
 import { formatDate, formatTimeAfterVerb } from "@/lib/list-time.ts";
+import { gravatarUrl, memberInitials } from "@/lib/member-avatar.ts";
 import { formatCount } from "@/lib/name-list.ts";
 import { projectHeadcount } from "@/lib/project-headcount.ts";
 import { usePlaceProjectMember, useProjectMembers, useProjects } from "@/lib/projects.ts";
@@ -30,7 +31,6 @@ import {
 	useSendInvitation,
 	useWorkspaceInvitations,
 } from "@/lib/workspace.ts";
-import { MemberAvatar } from "@/screens/member-avatar.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
 import {
@@ -41,6 +41,7 @@ import {
 } from "@/ui/patterns/dialog-form.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import {
+	SettingsChoiceRow,
 	SettingsDanger,
 	SettingsGroup,
 	SettingsPage,
@@ -48,14 +49,16 @@ import {
 	SettingsRowAlert,
 } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
+import { Avatar, AvatarFallback, AvatarImage } from "@/ui/primitives/avatar.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { Dialog } from "@/ui/primitives/dialog.tsx";
-import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { Field, FieldDescription, FieldLabel } from "@/ui/primitives/field.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
-import { RowValue } from "@/ui/primitives/list-row.tsx";
+import { Row, Stack } from "@/ui/primitives/layout.tsx";
+import { ListRow, RowTitle, RowValue } from "@/ui/primitives/list-row.tsx";
 import { PageAddButton } from "@/ui/primitives/page-actions.tsx";
-import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import { PageBack } from "./page-back.tsx";
 
 /**
@@ -149,7 +152,9 @@ function Roster({
 	return (
 		<SettingsPage
 			title="Members"
-			description="Everyone in the workspace. Add them to projects to work together there."
+			description={
+				canManage ? "Manage roles and project access." : "View roles and project access."
+			}
 			headerAction={
 				canManage && <PageAddButton onClick={() => setInviting(true)}>Invite members</PageAddButton>
 			}
@@ -161,28 +166,35 @@ function Roster({
 				</Alert>
 			)}
 			{memberships.isPending ? (
-				<p className="m-0 text-xs text-muted-foreground">Loading members…</p>
+				<Text as="p" size="xs" tone="muted" role="status">
+					Loading members…
+				</Text>
 			) : memberships.error ? (
 				<Alert variant="destructive">
 					Members couldn't be loaded. Reload the page to try again.
 				</Alert>
 			) : (
-				<SettingsGroup label="Members">
-					{memberships.data?.map((membership) => (
-						<SettingsRow
-							key={membership.id}
-							icon={<MemberAvatar member={membership.member} size={24} />}
-							label={
-								membership.member.id === currentUserId
-									? `${membership.member.name} (you)`
-									: membership.member.name
-							}
-							sub={membership.member.email}
-							trailing={<RowValue>{workspaceRoleLabel(membership.role)}</RowValue>}
-							chevron
-							render={<Link {...memberSettingsLink(membership)} />}
-						/>
-					))}
+				<SettingsGroup>
+					{memberships.data?.map((membership) => {
+						const { member } = membership;
+						return (
+							<SettingsRow
+								key={membership.id}
+								className="max-sm:gap-2.5"
+								icon={
+									<Avatar aria-hidden>
+										<AvatarImage src={member.image ?? gravatarUrl(member.email)} alt="" />
+										<AvatarFallback>{memberInitials(member.name)}</AvatarFallback>
+									</Avatar>
+								}
+								label={member.id === currentUserId ? `${member.name} (you)` : member.name}
+								sub={<Text className="break-all">{member.email}</Text>}
+								trailing={<RowValue>{workspaceRoleLabel(membership.role)}</RowValue>}
+								chevron
+								render={<Link {...memberSettingsLink(membership)} />}
+							/>
+						);
+					})}
 				</SettingsGroup>
 			)}
 			{(invitations.data?.length ?? 0) > 0 && (
@@ -219,23 +231,26 @@ function Invitations({
 
 	return (
 		<SettingsGroup
-			label="Invited"
+			label="Invitations"
 			note={`Invitations expire after ${INVITATION_LIFETIME_DAYS} days.`}
 		>
 			{invitations.map((invitation) => (
-				<SettingsRow
-					key={invitation.id}
-					icon={
-						<MemberAvatar member={{ name: invitation.email, email: invitation.email }} size={32} />
-					}
-					label={invitation.email}
-					sub={resent.has(invitation.id) ? "Sent again" : invitationTimes(invitation, new Date())}
-					trailing={
-						canManage && (
-							<span className="flex shrink-0 items-center gap-1">
+				<ListRow key={invitation.id} className="max-sm:gap-2.5">
+					<Avatar aria-hidden className="max-sm:self-start">
+						<AvatarImage src={gravatarUrl(invitation.email)} alt="" />
+						<AvatarFallback>{memberInitials(invitation.email)}</AvatarFallback>
+					</Avatar>
+					<Row gap={2} className="min-w-0 flex-1 max-sm:flex-col max-sm:items-stretch">
+						<Stack gap={0.5} className="min-w-0 flex-1">
+							<RowTitle className="break-all">{invitation.email}</RowTitle>
+							<Text size="xs" tone="muted">
+								{resent.has(invitation.id) ? "Sent again" : invitationTimes(invitation, new Date())}
+							</Text>
+						</Stack>
+						{canManage && (
+							<Row gap={1} className="shrink-0">
 								<Button
 									variant="secondary"
-									size="sm"
 									disabled={invite.isPending}
 									onClick={() =>
 										invite.mutate(
@@ -250,17 +265,18 @@ function Invitations({
 								>
 									Resend
 								</Button>
-								<IconButton
-									label={`Revoke the invitation for ${invitation.email}`}
+								<Button
+									variant="ghost"
+									aria-label={`Revoke the invitation for ${invitation.email}`}
 									disabled={cancel.isPending}
 									onClick={() => cancel.mutate(invitation.id)}
 								>
-									<X />
-								</IconButton>
-							</span>
-						)
-					}
-				/>
+									Revoke
+								</Button>
+							</Row>
+						)}
+					</Row>
+				</ListRow>
 			))}
 			{failure != null && <SettingsRowAlert>{failureMessage(failure)}</SettingsRowAlert>}
 		</SettingsGroup>
@@ -317,7 +333,7 @@ function MemberPage({
 	);
 	const [confirming, setConfirming] = useState(false);
 	const [transferring, setTransferring] = useState(false);
-	const role = membership.role;
+	const { member, role } = membership;
 	const isOwner = role === "owner";
 	const listedProjects =
 		projects.data?.filter((project) => project.isMember || project.visibility === "public") ?? [];
@@ -346,35 +362,37 @@ function MemberPage({
 	return (
 		<SettingsPage
 			back={<PageBack label="Members" render={back} />}
-			hero={<MemberAvatar member={membership.member} size={44} />}
-			title={membership.member.name}
-			description={membership.member.email}
+			hero={
+				<Avatar size="lg" aria-hidden>
+					<AvatarImage src={member.image ?? gravatarUrl(member.email)} alt="" />
+					<AvatarFallback>{memberInitials(member.name)}</AvatarFallback>
+				</Avatar>
+			}
+			title={member.name}
+			description={
+				<>
+					<Text className="break-all">{member.email}</Text>
+					<Text className="block">Joined {formatDate(new Date(membership.joinedAt))}</Text>
+				</>
+			}
 		>
 			<SettingsGroup
-				label="Role"
 				note={
 					isYou && isOwner
 						? `${workspaceRoleDescription(role)} To leave, hand ownership over to somebody else first.`
 						: workspaceRoleDescription(role)
 				}
 			>
-				<SettingsRow
-					label="Role"
-					trailing={
-						mayManageThem ? (
-							<SegmentedControl
-								aria-label={`Role for ${membership.member.name}`}
-								value={role}
-								onValueChange={(next) =>
-									updateRole.mutate({ membershipId: membership.id, role: next })
-								}
-								options={roleOptions(canManageAdmins)}
-							/>
-						) : (
-							<RowValue>{workspaceRoleLabel(role)}</RowValue>
-						)
-					}
-				/>
+				{mayManageThem ? (
+					<SettingsChoiceRow
+						label="Role"
+						value={role}
+						onChange={(next) => updateRole.mutate({ membershipId: membership.id, role: next })}
+						options={roleOptions(canManageAdmins)}
+					/>
+				) : (
+					<SettingsRow label="Role" trailing={<RowValue>{workspaceRoleLabel(role)}</RowValue>} />
+				)}
 				{updateRole.error && (
 					<SettingsRowAlert>{failureMessage(updateRole.error)}</SettingsRowAlert>
 				)}
@@ -392,26 +410,20 @@ function MemberPage({
 						<ProjectMembershipRow
 							key={project.id}
 							project={project}
-							memberId={membership.member.id}
-							name={membership.member.name}
+							memberId={member.id}
+							name={member.name}
 							canManage={canManage && !administersWorkspace(role)}
 						/>
 					))}
 				</SettingsGroup>
 			)}
-			<SettingsGroup label="Details">
-				<SettingsRow
-					label="Joined"
-					trailing={<RowValue>{formatDate(new Date(membership.joinedAt))}</RowValue>}
-				/>
-			</SettingsGroup>
 			{canHandOverOwnership && !isYou && (
 				<SettingsGroup
 					label="Ownership"
 					note="The owner decides who administers the workspace, and is the only one who can hand it on."
 				>
 					<SettingsRow
-						label={`Make ${membership.member.name} the owner`}
+						label={`Make ${member.name} the owner`}
 						chevron
 						onClick={() => setTransferring(true)}
 					/>
@@ -432,8 +444,8 @@ function MemberPage({
 			<DeleteDialog
 				open={transferring}
 				onOpenChange={setTransferring}
-				title={`Make ${membership.member.name} the owner?`}
-				description={`You stay on as an admin. Only ${membership.member.name} can decide who else administers the workspace, or hand it back to you.`}
+				title={`Make ${member.name} the owner?`}
+				description={`You stay on as an admin. Only ${member.name} can decide who else administers the workspace, or hand it back to you.`}
 				confirmLabel="Transfer"
 				pending={transfer.isPending}
 				error={transfer.error ? failureMessage(transfer.error) : undefined}
@@ -447,7 +459,7 @@ function MemberPage({
 			<DeleteDialog
 				open={confirming}
 				onOpenChange={setConfirming}
-				title={isYou ? "Leave this workspace?" : `Remove ${membership.member.name}?`}
+				title={isYou ? "Leave this workspace?" : `Remove ${member.name}?`}
 				description={
 					isYou
 						? "You leave every project in it, and your Personal Assistants and their chats are deleted. Getting back in means somebody inviting you again."
@@ -536,36 +548,38 @@ function InviteMembersDialog({
 		<DialogForm onSubmit={submit}>
 			<DialogFormHeader title="Invite members" />
 			<DialogFormBody>
-				<label htmlFor={emailsId} className="sr-only">
-					Email addresses
-				</label>
-				<Input
-					id={emailsId}
-					value={text}
-					onChange={(event) => setText(event.target.value)}
-					placeholder="Email addresses, separated by commas"
-					disabled={sending}
-					autoComplete="off"
-				/>
+				<Field>
+					<FieldLabel htmlFor={emailsId}>Email addresses</FieldLabel>
+					<Input
+						id={emailsId}
+						aria-describedby={`${emailsId}-hint`}
+						value={text}
+						onChange={(event) => setText(event.target.value)}
+						placeholder="name@example.com"
+						disabled={sending}
+						inputMode="email"
+						autoCapitalize="none"
+						autoComplete="off"
+						spellCheck={false}
+					/>
+					<FieldDescription id={`${emailsId}-hint`}>
+						Separate addresses with commas or spaces.
+					</FieldDescription>
+				</Field>
 				<SettingsGroup note={workspaceRoleDescription(role)}>
-					<SettingsRow
+					<SettingsChoiceRow
 						label="Role"
-						trailing={
-							<SegmentedControl
-								aria-label="Role"
-								value={role}
-								onValueChange={setRole}
-								options={roleOptions(canManageAdmins)}
-							/>
-						}
+						value={role}
+						onChange={setRole}
+						options={roleOptions(canManageAdmins)}
 					/>
 				</SettingsGroup>
 				{failed.length > 0 && (
 					<Alert variant="destructive">
 						{failed.map((failure) => (
-							<span key={failure.email} className="block">
-								{failure.email}: {failure.reason}
-							</span>
+							<Text as="div" key={failure.email}>
+								<Text className="break-all">{failure.email}</Text>: {failure.reason}
+							</Text>
 						))}
 					</Alert>
 				)}

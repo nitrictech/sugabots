@@ -457,12 +457,6 @@
 	"packages/web/src/screens/WebSearchSettings.stories.tsx": {
 		"<div> classes": 1
 	},
-	"packages/web/src/screens/WorkspaceMemberSettings.stories.tsx": {
-		"<div> classes": 1
-	},
-	"packages/web/src/screens/WorkspaceMemberSettings.tsx": {
-		"<p> classes": 2
-	},
 	"packages/web/src/screens/WorkspaceSetup.tsx": {
 		"<div> classes": 8,
 		"<fieldset> classes": 3,

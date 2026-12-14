@@ -14,6 +14,7 @@ import {
 	oncall,
 	revenue,
 } from "@/shell/story-fixtures.test-support.ts";
+import { Surface } from "@/ui/primitives/surface.tsx";
 import { WorkspaceMemberSettings } from "./WorkspaceMemberSettings.tsx";
 
 const workspace = {
@@ -89,7 +90,7 @@ function SettingsPreview({ children }: { children: ReactNode }) {
 	useEffect(() => () => queryClient.clear(), [queryClient]);
 	return (
 		<QueryClientProvider client={queryClient}>
-			<div className="flex min-h-screen flex-col bg-background">{children}</div>
+			<Surface className="flex min-h-screen flex-col">{children}</Surface>
 		</QueryClientProvider>
 	);
 }
