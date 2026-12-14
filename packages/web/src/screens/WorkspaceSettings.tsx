@@ -73,7 +73,7 @@ export function WorkspaceSettings({
 	if (isPending || !workspace) return null;
 
 	return (
-		<div className="flex min-h-0 flex-1 flex-col">
+		<div className="flex flex-1 flex-col">
 			{section === "providers" && may.manageProviders ? (
 				modelChoice === "system" && may.chooseSystemModel ? (
 					<SystemModelSettings />
