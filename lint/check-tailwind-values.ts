@@ -86,7 +86,6 @@ const ALLOWED_COLORS: Readonly<Record<string, ReadonlySet<string>>> = {
 			"fuchsia",
 		].flatMap((color) => [`text-${color}-700`, `dark:text-${color}-400`]),
 	]),
-	"packages/web/src/screens/SettingsLayout.tsx": new Set(["bg-black/10"]),
 	"packages/web/src/screens/SidePanel.tsx": new Set(["bg-black/10"]),
 	"packages/web/src/screens/MessageFiles.tsx": new Set(["max-md:bg-black"]),
 	"packages/web/src/screens/DeckPresent.tsx": new Set(["bg-black"]),
