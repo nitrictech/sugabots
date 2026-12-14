@@ -19,6 +19,8 @@
 }
 
 .dark {
+	/* Stock destructive text on a tint in a dialog is 4.24:1. */
+	--destructive: var(--color-red-300);
 	--success: var(--color-green-400);
 	--warning: var(--color-amber-400);
 }

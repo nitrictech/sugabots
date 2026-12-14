@@ -89,7 +89,7 @@ The [shadcn registry](../../scripts/shadcn-components.ts) records installed prim
 Use the [token reference](http://localhost:6006/?path=/story/tokens-reference--colors) for colors, typography, spacing and radius. [app.css](../app.css) loads Tailwind, shadcn utilities and fonts before these files, in order.
 
 1. [theme.css](tokens/theme.css) is the stock neutral Base Nova theme starting at `@custom-variant dark`. Regenerate with `bunx shadcn@4.23.0 apply nova` in a scratch project with the same [components.json](../../components.json) to protect approved changes.
-2. [overrides.css](tokens/overrides.css) keeps Rubik and JetBrains Mono and sets `text-xs` to `0.8125rem` (13px at a 16px root, scaling with browser settings). Light `muted-foreground` and `destructive` improve contrast on secondary surfaces and destructive tints. The owner accepts the stock destructive button's lower hover contrast. The only extra roles, `success` and `warning`, keep status messages distinct in both themes.
+2. [overrides.css](tokens/overrides.css) keeps Rubik and JetBrains Mono and sets `text-xs` to `0.8125rem` (13px at a 16px root, scaling with browser settings). Light `muted-foreground` and `destructive`, and dark `destructive`, improve contrast on secondary surfaces and destructive tints. The owner accepts the stock destructive button's lower hover contrast. The only extra roles, `success` and `warning`, keep status messages distinct in both themes.
 
 Keep bot tints, member names, the member's own bubble, suggestions and slide colors in their screens. Palette classes are limited to approved files and hues. [page-frame.ts](../lib/page-frame.ts) preserves the names the file tools document for embedded bot pages.
 
