@@ -289,12 +289,6 @@
 	"packages/web/src/screens/LiveDocumentOutline.tsx": {
 		"<button> classes": 11
 	},
-	"packages/web/src/screens/MentionCard.tsx": {
-		"<li> classes": 1,
-		"<p> classes": 5,
-		"<span> classes": 2,
-		"<ul> classes": 1
-	},
 	"packages/web/src/screens/MentionEditor.tsx": {
 		"<div> classes": 5,
 		"<span> classes": 5

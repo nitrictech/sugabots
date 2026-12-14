@@ -238,10 +238,7 @@
 		"import MemberAvatar from @/screens/member-avatar.tsx": 1
 	},
 	"packages/web/src/screens/MentionCard.tsx": {
-		"PopoverContent": 1,
-		"import MemberAvatar from @/screens/member-avatar.tsx": 1,
-		"import Popover from @base-ui/react/popover": 1,
-		"import TitleTag from @/ui/primitives/title-tag.tsx": 1
+		"import MemberAvatar from @/screens/member-avatar.tsx": 1
 	},
 	"packages/web/src/screens/MentionEditor.tsx": {
 		"<div>": 1
