@@ -69,7 +69,6 @@ const PLUGIN_ANIMATION =
 	/^(?:animate-(?:in|out)|(?:fade|zoom|spin)-(?:in|out)(?:-.+)?|slide-(?:in-from|out-to)-.+)$/;
 
 // Product colors are limited to the exact classes and screens that use them.
-const suggestionText = ["text-blue-700", "dark:text-blue-400"];
 const ALLOWED_COLORS: Readonly<Record<string, ReadonlySet<string>>> = {
 	"packages/web/src/screens/ChatMessages.tsx": new Set([
 		"bg-indigo-600",
@@ -86,24 +85,6 @@ const ALLOWED_COLORS: Readonly<Record<string, ReadonlySet<string>>> = {
 			"orange",
 			"fuchsia",
 		].flatMap((color) => [`text-${color}-700`, `dark:text-${color}-400`]),
-	]),
-	"packages/web/src/screens/FileChatSuggestions.tsx": new Set(suggestionText),
-	"packages/web/src/screens/floating-menu.stories.tsx": new Set(suggestionText),
-	"packages/web/src/screens/LiveDocumentBlocks.tsx": new Set(suggestionText),
-	"packages/web/src/screens/live-editor.tsx": new Set(suggestionText),
-	"packages/web/src/screens/live-editor-overlays.tsx": new Set([
-		...suggestionText,
-		"bg-blue-700/15",
-		"dark:bg-blue-400/15",
-		"bg-blue-700",
-		"dark:bg-blue-400",
-	]),
-	"packages/web/src/screens/SlideStrip.tsx": new Set([
-		...suggestionText,
-		"outline-blue-700",
-		"dark:outline-blue-400",
-		"ring-blue-700/40",
-		"dark:ring-blue-400/40",
 	]),
 	"packages/web/src/screens/SettingsLayout.tsx": new Set(["bg-black/10"]),
 	"packages/web/src/screens/SidePanel.tsx": new Set(["bg-black/10"]),

@@ -281,7 +281,7 @@ export function SlashMenu({
 					className={cn(
 						"flex h-8 shrink-0 items-center gap-2.5 rounded-sm px-2 text-left text-foreground text-xs",
 						index === lit && "bg-secondary",
-						key === "write" && "font-medium text-blue-700 dark:text-blue-400",
+						key === "write" && "font-medium text-suggestion",
 					)}
 				>
 					{key === "write" ? (

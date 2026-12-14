@@ -2,8 +2,12 @@
 	--container-document: 816px;
 }
 
-/* Suggestions in a document or a slide follow the color scheme of the page they are drawn on. */
-:is(.live-document, .live-deck, .slide-drawing, [data-slide-body]) {
+@theme inline {
+	--color-suggestion: var(--suggestion);
+}
+
+/* Menus and file chat use the app theme. Slides can have their own color scheme. */
+:is(:root, .live-document, .live-deck, .slide-drawing, [data-slide-body]) {
 	--suggestion: light-dark(var(--color-blue-700), var(--color-blue-400));
 }
 

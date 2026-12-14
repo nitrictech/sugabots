@@ -263,8 +263,7 @@ function Thumbnail({
 				className={cn(
 					"group relative min-w-0 flex-1 rounded-md",
 					current ? "ring-2 ring-slide-accent" : "ring-1 ring-border",
-					proposed === "adding" &&
-						"outline-2 outline-blue-700 dark:outline-blue-400 outline-offset-2 outline-dashed",
+					proposed === "adding" && "outline-2 outline-suggestion outline-offset-2 outline-dashed",
 					proposed === "removing" && "opacity-50",
 				)}
 			>
@@ -315,7 +314,7 @@ function Thumbnail({
 							<span
 								role="img"
 								aria-label={`${author.name} has a suggestion on this slide`}
-								className="grid size-4 place-items-center rounded-full bg-popover text-blue-700 dark:text-blue-400 ring-1 ring-blue-700/40 dark:ring-blue-400/40"
+								className="grid size-4 place-items-center rounded-full bg-popover text-suggestion ring-1 ring-suggestion/40"
 							>
 								{author.avatar ? (
 									<BotAvatar {...author.avatar} size={12} />

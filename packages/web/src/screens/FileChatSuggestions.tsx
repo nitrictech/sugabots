@@ -72,7 +72,7 @@ export function FileChatSuggestions({
 			className="flex max-h-48 shrink-0 flex-col border-border border-t"
 		>
 			<SectionLabel headingLevel={3} className="flex items-center gap-1.5 px-4 pt-2 pb-1">
-				<ListChecks aria-hidden size={13} className="shrink-0 text-blue-700 dark:text-blue-400" />
+				<ListChecks aria-hidden size={13} className="shrink-0 text-suggestion" />
 				<span className="min-w-0 flex-1 truncate">{SUGGESTIONS_HEADING}</span>
 				{/* A list says how many it holds to assistive technology itself. */}
 				<span aria-hidden className="tabular-nums">

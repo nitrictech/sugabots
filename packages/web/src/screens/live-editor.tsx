@@ -538,9 +538,7 @@ function EditingModePicker({
 				render={<Button size="sm" variant={mode === "suggesting" ? "secondary" : "ghost"} />}
 			>
 				<Icon aria-hidden data-icon="inline-start" />
-				<span className={mode === "suggesting" ? "text-blue-700 dark:text-blue-400" : undefined}>
-					{label}
-				</span>
+				<span className={mode === "suggesting" ? "text-suggestion" : undefined}>{label}</span>
 				<ChevronDown aria-hidden data-icon="inline-end" />
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="w-auto">

@@ -18,7 +18,7 @@ function SelectedTextTools() {
 		<>
 			<button
 				type="button"
-				className="focus-ring flex h-6 items-center gap-1.5 rounded-md px-2 font-medium text-blue-700 dark:text-blue-400 text-xs transition-colors hover:bg-accent"
+				className="focus-ring flex h-6 items-center gap-1.5 rounded-md px-2 font-medium text-suggestion text-xs transition-colors hover:bg-accent"
 			>
 				<BotAvatar {...growthDesk} size={14} />
 				Edit with bot

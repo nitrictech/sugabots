@@ -287,7 +287,7 @@ export function SuggestionCard({
 }) {
 	const { name: authorName, avatar } = useContext(SuggestionAuthor)(suggestion.by);
 	const mark = (
-		<span className="grid size-7 shrink-0 place-items-center rounded-full bg-blue-700/15 dark:bg-blue-400/15 text-blue-700 dark:text-blue-400">
+		<span className="grid size-7 shrink-0 place-items-center rounded-full bg-suggestion/15 text-suggestion">
 			{avatar ? <BotAvatar {...avatar} size={16} /> : <PenLine aria-hidden size={14} />}
 		</span>
 	);
@@ -340,7 +340,7 @@ export function SettleButtons({ onAccept, onUndo }: { onAccept: () => void; onUn
 			<button
 				type="button"
 				onClick={onAccept}
-				className="focus-ring h-7 shrink-0 rounded-full bg-blue-700 dark:bg-blue-400 px-3 font-medium text-primary-foreground text-xs transition-opacity hover:opacity-90"
+				className="focus-ring h-7 shrink-0 rounded-full bg-suggestion px-3 font-medium text-primary-foreground text-xs transition-opacity hover:opacity-90"
 			>
 				Accept
 			</button>
@@ -481,7 +481,7 @@ function SelectionMenu({
 								<button
 									type="button"
 									onClick={editWith.onStart}
-									className="focus-ring flex h-6 items-center gap-1.5 rounded-md px-2 font-medium text-blue-700 dark:text-blue-400 text-xs transition-colors hover:bg-accent"
+									className="focus-ring flex h-6 items-center gap-1.5 rounded-md px-2 font-medium text-suggestion text-xs transition-colors hover:bg-accent"
 								>
 									<BotAvatar {...editWith.bot} size={14} />
 									Edit with bot
@@ -560,10 +560,7 @@ function BlockKindPicker({
 						<BlockIcon Icon={Icon} />
 						<span className="flex-1">{label}</span>
 						<TypedHint typed={typed} />
-						<Check
-							aria-hidden
-							className={kind === current ? "text-blue-700 dark:text-blue-400" : "invisible"}
-						/>
+						<Check aria-hidden className={kind === current ? "text-suggestion" : "invisible"} />
 					</DropdownMenuItem>
 				))}
 			</DropdownMenuContent>
@@ -910,7 +907,7 @@ function AskBox({
 					aria-label={chatId === null ? "Start chat and send" : "Send"}
 					disabled={unsendable}
 					onClick={send}
-					className="focus-ring grid size-7 shrink-0 place-items-center rounded-full bg-blue-700 dark:bg-blue-400 text-primary-foreground transition-opacity hover:opacity-90 disabled:bg-muted disabled:text-muted-foreground"
+					className="focus-ring grid size-7 shrink-0 place-items-center rounded-full bg-suggestion text-primary-foreground transition-opacity hover:opacity-90 disabled:bg-muted disabled:text-muted-foreground"
 				>
 					<ArrowUp aria-hidden size={15} />
 				</button>
