@@ -40,6 +40,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { useBackToLinkedPage, useLeave } from "@/lib/back-navigation.ts";
 import { useBots, useModels } from "@/lib/bots.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { settingsSectionLink } from "@/lib/links.ts";
@@ -50,33 +51,20 @@ import { searchModels } from "@/lib/model-search.ts";
 import { capitalise, formatCount } from "@/lib/name-list.ts";
 import { NOT_A_SERVER_ADDRESS, parseProviderBaseUrl } from "@/lib/provider-url.ts";
 import { MODEL_SEARCH_THRESHOLD } from "@/lib/screen-limits.ts";
+import { noMatchesLabel } from "@/lib/search-filter.ts";
 import { useSystemBots } from "@/lib/system-bots.ts";
 import { BotAvatar, TurnTakingAvatar } from "@/shell/Bot.tsx";
-import { Alert } from "@/ui/alert.tsx";
-import { useBackToLinkedPage, useLeave } from "@/ui/back-button.tsx";
-import { Button } from "@/ui/button.tsx";
-import { DeleteDialog } from "@/ui/delete-dialog.tsx";
-import { Dialog, DialogDescription } from "@/ui/dialog.tsx";
+import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
 import {
 	DialogForm,
 	DialogFormBody,
 	DialogFormFooter,
 	DialogFormHeader,
 	DialogFormScroll,
-} from "@/ui/dialog-form.tsx";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuRadioGroup,
-	DropdownMenuRadioItem,
-	DropdownMenuTrigger,
-} from "@/ui/dropdown-menu.tsx";
-import { EmptyState } from "@/ui/empty-state.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { Input } from "@/ui/input.tsx";
-import { LetterTile } from "@/ui/letter-tile.tsx";
-import { noMatchesLabel, SearchField } from "@/ui/search-field.tsx";
-import { SegmentedControl } from "@/ui/segmented-control.tsx";
+} from "@/ui/patterns/dialog-form.tsx";
+import { EmptyState } from "@/ui/patterns/empty-state.tsx";
+import { LetterTile } from "@/ui/patterns/letter-tile.tsx";
+import { SearchField } from "@/ui/patterns/search-field.tsx";
 import {
 	PageBackLink,
 	SettingsAddRow,
@@ -85,13 +73,26 @@ import {
 	SettingsPage,
 	SettingsRow,
 	SettingsRowAlert,
-	SettingsRowIcon,
 	SettingsTestOutcome,
-} from "@/ui/settings-page.tsx";
-import { SpacedText } from "@/ui/spaced-text.tsx";
-import { Switch } from "@/ui/switch.tsx";
-import { Tip } from "@/ui/tip.tsx";
-import { TitleTag } from "@/ui/title-tag.tsx";
+} from "@/ui/patterns/settings-page.tsx";
+import { SettingsRowIcon } from "@/ui/patterns/settings-row-icon.tsx";
+import { Tip } from "@/ui/patterns/tip.tsx";
+import { Alert } from "@/ui/primitives/alert.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
+import { Dialog, DialogDescription } from "@/ui/primitives/dialog.tsx";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuRadioGroup,
+	DropdownMenuRadioItem,
+	DropdownMenuTrigger,
+} from "@/ui/primitives/dropdown-menu.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { Input } from "@/ui/primitives/input.tsx";
+import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
+import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
+import { Switch } from "@/ui/primitives/switch.tsx";
+import { TitleTag } from "@/ui/primitives/title-tag.tsx";
 import { ModelChoiceList } from "./ModelChoiceList.tsx";
 import { ProviderSignInRow } from "./ProviderSignIn.tsx";
 import { ProviderFieldRow, savedKeyMask, valueText } from "./provider-field-row.tsx";

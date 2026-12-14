@@ -40,11 +40,9 @@ import {
 	resourceProjectId,
 	useNavigateToOwnerPage,
 } from "@/lib/resource-owner.tsx";
+import { noMatchesLabel, useSearchFilter } from "@/lib/search-filter.ts";
+import { ConnectorMark } from "@/screens/connector-mark.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
-import { Alert } from "@/ui/alert.tsx";
-import { Button, buttonVariants } from "@/ui/button.tsx";
-import { ConnectorMark } from "@/ui/connector-mark.tsx";
-import { Dialog } from "@/ui/dialog.tsx";
 import {
 	DialogFormBody,
 	DialogFormFooter,
@@ -52,20 +50,23 @@ import {
 	DialogFormHeader,
 	DialogFormScroll,
 	DialogFormStep,
-} from "@/ui/dialog-form.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { noMatchesLabel, SearchField, useSearchFilter } from "@/ui/search-field.tsx";
-import { SegmentedControl } from "@/ui/segmented-control.tsx";
+} from "@/ui/patterns/dialog-form.tsx";
+import { SearchField } from "@/ui/patterns/search-field.tsx";
 import {
 	SettingsFieldRow,
 	SettingsGroup,
 	SettingsRow,
-	SettingsRowIcon,
 	SettingsValue,
-} from "@/ui/settings-page.tsx";
-import { SpacedText } from "@/ui/spaced-text.tsx";
-import { Switch } from "@/ui/switch.tsx";
-import { Tip } from "@/ui/tip.tsx";
+} from "@/ui/patterns/settings-page.tsx";
+import { SettingsRowIcon } from "@/ui/patterns/settings-row-icon.tsx";
+import { Tip } from "@/ui/patterns/tip.tsx";
+import { Alert } from "@/ui/primitives/alert.tsx";
+import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
+import { Dialog } from "@/ui/primitives/dialog.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
+import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
+import { Switch } from "@/ui/primitives/switch.tsx";
 import { GitHubConnectStep } from "./GitHubConnect.tsx";
 import { accessSummaryText } from "./tool-access.tsx";
 

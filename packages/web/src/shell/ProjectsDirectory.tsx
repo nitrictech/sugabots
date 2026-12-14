@@ -7,12 +7,12 @@ import { useJoinProject, useProjects } from "@/lib/projects.ts";
 import { useNewProject } from "@/shell/NewProject.tsx";
 import { DirectoryBody, Page } from "@/shell/Page.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
-import { Alert } from "@/ui/alert.tsx";
-import { Button } from "@/ui/button.tsx";
-import { EmptyState } from "@/ui/empty-state.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { PrivateMark } from "@/ui/private-mark.tsx";
-import { SettingsGroup, SettingsRow } from "@/ui/settings-page.tsx";
+import { EmptyState } from "@/ui/patterns/empty-state.tsx";
+import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
+import { Alert } from "@/ui/primitives/alert.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { PrivateMark } from "@/ui/primitives/private-mark.tsx";
 
 /**
  * Every project the member could be in: those they are in, then the public

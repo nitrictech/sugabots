@@ -8,7 +8,7 @@ import {
 } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { createQueryClient } from "@/lib/query.ts";
-import { ToastProvider } from "@/ui/toast.tsx";
+import { ToastProvider } from "@/ui/primitives/toast.tsx";
 
 /**
  * Renders `children` inside a route, where `useWorkspace` reads the workspace

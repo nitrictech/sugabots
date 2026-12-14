@@ -7,7 +7,7 @@ import {
 	DropdownMenuContent,
 	DropdownMenuItem,
 	DropdownMenuTrigger,
-} from "@/ui/dropdown-menu.tsx";
+} from "@/ui/primitives/dropdown-menu.tsx";
 
 /**
  * Whether `bot` may be in a project that is `private` or not: a public bot in

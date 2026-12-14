@@ -18,8 +18,12 @@ import { MobileTabBar } from "@/shell/MobileTabBar.tsx";
 import { NotificationsPrompt } from "@/shell/NotificationsPrompt.tsx";
 import { SearchDialogProvider } from "@/shell/SearchDialog.tsx";
 import { Sidebar, useNestedSidebarOpen } from "@/shell/Sidebar.tsx";
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/ui/resizable.tsx";
-import { SidebarInset, SidebarProvider, useSidebar } from "@/ui/sidebar.tsx";
+import {
+	ResizableHandle,
+	ResizablePanel,
+	ResizablePanelGroup,
+} from "@/ui/primitives/resizable.tsx";
+import { SidebarInset, SidebarProvider, useSidebar } from "@/ui/primitives/sidebar.tsx";
 
 const APP_NAME = "Sugabots";
 

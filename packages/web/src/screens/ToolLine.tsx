@@ -14,9 +14,9 @@ import {
 	ActivityIcon,
 	ActivityLine,
 	ActivityTitle,
-} from "@/ui/activity.tsx";
-import { Button } from "@/ui/button.tsx";
-import { ConnectorMark } from "@/ui/connector-mark.tsx";
+} from "@/screens/activity.tsx";
+import { ConnectorMark } from "@/screens/connector-mark.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
 import { ToolCallValue } from "./ToolCallValue.tsx";
 import { awaitsApproval, formatElapsed } from "./tool-activity.ts";
 import {

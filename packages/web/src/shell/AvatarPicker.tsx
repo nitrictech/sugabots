@@ -12,7 +12,7 @@ import {
 import { cn } from "cn";
 import { type CSSProperties, useId } from "react";
 import { projectPalettes } from "@/lib/project-looks.ts";
-import { SettingsControlRow } from "@/ui/settings-page.tsx";
+import { SettingsControlRow } from "@/ui/patterns/settings-page.tsx";
 
 /*
  * Choosing how a bot looks: one of the bot colours, one of the head shapes

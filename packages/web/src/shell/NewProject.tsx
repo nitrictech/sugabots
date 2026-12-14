@@ -17,16 +17,20 @@ import { useWorkspacePermissions } from "@/lib/workspace.ts";
 import { ProjectColourPicker } from "@/shell/AvatarPicker.tsx";
 import { canBeInProject, LeadBotPicker } from "@/shell/LeadBotPicker.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
-import { Alert } from "@/ui/alert.tsx";
-import { Dialog } from "@/ui/dialog.tsx";
 import {
 	DialogForm,
 	DialogFormBody,
 	DialogFormFooter,
 	DialogFormHeader,
-} from "@/ui/dialog-form.tsx";
-import { SegmentedControl } from "@/ui/segmented-control.tsx";
-import { SettingsControlRow, SettingsFieldRow, SettingsGroup } from "@/ui/settings-page.tsx";
+} from "@/ui/patterns/dialog-form.tsx";
+import {
+	SettingsControlRow,
+	SettingsFieldRow,
+	SettingsGroup,
+} from "@/ui/patterns/settings-page.tsx";
+import { Alert } from "@/ui/primitives/alert.tsx";
+import { Dialog } from "@/ui/primitives/dialog.tsx";
+import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
 
 /**
  * Making a project: a name, what it's for, its lead bot, whether anyone may

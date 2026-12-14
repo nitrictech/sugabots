@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { slideIndexAt } from "@/lib/deck.ts";
 import { SuggestionAuthor } from "@/lib/suggestion-author.ts";
 import { type PendingSuggestion, pendingSuggestions } from "@/lib/suggestions.ts";
-import { SectionLabel } from "@/ui/section-label.tsx";
+import { SectionLabel } from "@/ui/primitives/section-label.tsx";
 import { SettleButtons, SuggestionSentence } from "./live-editor-overlays.tsx";
 
 /**

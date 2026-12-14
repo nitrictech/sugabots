@@ -4,7 +4,7 @@ import { HttpResponse, http } from "msw";
 import { type ReactNode, useEffect, useState } from "react";
 import { expect } from "storybook/test";
 import preview from "#storybook/preview";
-import { SettingsPage } from "@/ui/settings-page.tsx";
+import { SettingsPage } from "@/ui/patterns/settings-page.tsx";
 import { WebSearchSettings } from "./WebSearchSettings.tsx";
 
 const workspace = {

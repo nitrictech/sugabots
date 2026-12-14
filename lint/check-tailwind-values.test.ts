@@ -29,6 +29,12 @@ it("allows semantic tokens and selector variants", () => {
 	expect(tailwindValueViolations("standard.tsx", fixture("standard"))).toEqual([]);
 });
 
+it("rejects all four additional neutral palette families", () => {
+	const colours = ["bg-mauve-50", "border-mist-200", "text-olive-950", "hover:ring-taupe-500/50"];
+	const source = `<div className="${colours.join(" ")}" />`;
+	expect(tailwindValueViolations("sample.tsx", source).map(({ token }) => token)).toEqual(colours);
+});
+
 it("allows the media surround while checking other colours in the same file", () => {
 	const file = "packages/web/src/screens/MessageFiles.tsx";
 	expect(

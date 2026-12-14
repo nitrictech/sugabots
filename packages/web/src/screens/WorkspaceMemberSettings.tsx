@@ -10,6 +10,7 @@ import {
 import { Link, useRouter } from "@tanstack/react-router";
 import { CircleCheck, X } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
+import { useBackToLinkedPage, useLeave } from "@/lib/back-navigation.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { memberSettingsLink, settingsSectionLink } from "@/lib/links.ts";
 import { formatDate, formatTimeAfterVerb } from "@/lib/list-time.ts";
@@ -29,23 +30,16 @@ import {
 	useSendInvitation,
 	useWorkspaceInvitations,
 } from "@/lib/workspace.ts";
+import { MemberAvatar } from "@/screens/member-avatar.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
-import { Alert } from "@/ui/alert.tsx";
-import { useBackToLinkedPage, useLeave } from "@/ui/back-button.tsx";
-import { Button } from "@/ui/button.tsx";
-import { DeleteDialog } from "@/ui/delete-dialog.tsx";
-import { Dialog } from "@/ui/dialog.tsx";
+import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
 import {
 	DialogForm,
 	DialogFormBody,
 	DialogFormFooter,
 	DialogFormHeader,
-} from "@/ui/dialog-form.tsx";
-import { EmptyState } from "@/ui/empty-state.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { Input } from "@/ui/input.tsx";
-import { MemberAvatar } from "@/ui/member-avatar.tsx";
-import { SegmentedControl } from "@/ui/segmented-control.tsx";
+} from "@/ui/patterns/dialog-form.tsx";
+import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import {
 	PageBackLink,
 	SettingsAddButton,
@@ -55,8 +49,14 @@ import {
 	SettingsRow,
 	SettingsRowAlert,
 	SettingsValue,
-} from "@/ui/settings-page.tsx";
-import { Switch } from "@/ui/switch.tsx";
+} from "@/ui/patterns/settings-page.tsx";
+import { Alert } from "@/ui/primitives/alert.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
+import { Dialog } from "@/ui/primitives/dialog.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { Input } from "@/ui/primitives/input.tsx";
+import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
+import { Switch } from "@/ui/primitives/switch.tsx";
 
 /**
  * The members in a workspace and the invitations still out, each member a

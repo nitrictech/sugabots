@@ -143,6 +143,9 @@ Words for how Sugabots is built, which [the architecture docs](https://github.co
 
 | Term | Meaning | Banned synonyms |
 |---|---|---|
+| **Design token** | A named theme value in `packages/web/src/ui/tokens`, such as the background color or corner radius. | |
+| **Primitive** | A reusable UI building block that owns its appearance and interaction, such as a button or text field. Primitives use design tokens. | |
+| **Pattern** | A presentation of a recurring task, such as confirming a deletion, composed from primitives and other patterns. The product supplies data and actions. | |
 | **Entrypoint** | A way into the core: the **HTTP API** (which the web app, the SDK and the desktop viewer use), the **event stream**, **webhooks**, the **scheduler** and the **bot loop**. An entrypoint authenticates through an authenticator, decodes input with an operation's schema, calls the operation and encodes the result. It decides nothing about who may do what. | entry point, adapter, handler, door |
 | **Scheduler** | The entrypoint for work that falls due: routines, and upkeep such as putting an idle computer to sleep. Nothing comes in through it; it authenticates the work it starts from stored ids. | cron (a routine's word), job runner, worker |
 | **Bot loop** | The entrypoint bots work through, in turns, automation runs and system bots' work. It runs a turn: calls the bot's model, offers it the operations exposed to it as tools, and calls each tool the model picks as an operation for the turn's principal. | agent loop, agent runtime, runner, harness, executor |

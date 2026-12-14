@@ -28,12 +28,12 @@ import {
 } from "@/lib/usage.ts";
 import { useWorkspace } from "@/lib/workspace.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
-import { Alert } from "@/ui/alert.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { LetterTile } from "@/ui/letter-tile.tsx";
-import { SegmentedControl } from "@/ui/segmented-control.tsx";
-import { SETTINGS_CARD, SettingsGroup, SettingsPage } from "@/ui/settings-page.tsx";
-import { Tip } from "@/ui/tip.tsx";
+import { LetterTile } from "@/ui/patterns/letter-tile.tsx";
+import { SETTINGS_CARD, SettingsGroup, SettingsPage } from "@/ui/patterns/settings-page.tsx";
+import { Tip } from "@/ui/patterns/tip.tsx";
+import { Alert } from "@/ui/primitives/alert.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
 import { ProviderTile } from "./ProviderSettings.tsx";
 
 /**

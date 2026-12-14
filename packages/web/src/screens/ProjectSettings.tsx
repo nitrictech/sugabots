@@ -6,6 +6,7 @@ import {
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { Minus } from "lucide-react";
 import { useId, useState } from "react";
+import { useLeave } from "@/lib/back-navigation.ts";
 import { useBots } from "@/lib/bots.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { botSettingsLink, projectBotsLink, projectMembersLink, projectsLink } from "@/lib/links.ts";
@@ -27,16 +28,7 @@ import { OwnerCrumb, OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
 import { BotMenuItem, canBeInProject, LeadBotPicker } from "@/shell/LeadBotPicker.tsx";
 import { Page } from "@/shell/Page.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
-import { Alert } from "@/ui/alert.tsx";
-import { useLeave } from "@/ui/back-button.tsx";
-import { DeleteDialog } from "@/ui/delete-dialog.tsx";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuTrigger,
-} from "@/ui/dropdown-menu.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
+import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
 import {
 	SettingsAddButton,
 	SettingsControlRow,
@@ -46,8 +38,16 @@ import {
 	SettingsPage,
 	SettingsRow,
 	SettingsValue,
-} from "@/ui/settings-page.tsx";
-import { Switch } from "@/ui/switch.tsx";
+} from "@/ui/patterns/settings-page.tsx";
+import { Alert } from "@/ui/primitives/alert.tsx";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/ui/primitives/dropdown-menu.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { Switch } from "@/ui/primitives/switch.tsx";
 import { AddMembersMenu, MemberRows } from "./MemberList.tsx";
 
 /** Which of a project's settings pages is open: its own, its members, or its bots. */

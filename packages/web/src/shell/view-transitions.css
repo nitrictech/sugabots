@@ -1,0 +1,108 @@
+/*
+ * How the shell moves between pages: a phone's pages sliding over one another, and the sidebar
+ * folding to the icon rail.
+ */
+
+/*
+ * On a phone, a page further in slides in from the right over the one it was
+ * opened from, which drifts a little left and dims, as a phone's own apps
+ * move; back runs it in reverse. The router names which way each navigation
+ * goes (`phoneSlide` in router.tsx). The tabs stay where they are.
+ */
+@media (width < 48rem) {
+	html:active-view-transition-type(forward, back)::view-transition-group(root) {
+		animation-duration: 320ms;
+		animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+	}
+	html:active-view-transition-type(forward)::view-transition-old(root) {
+		animation: 320ms cubic-bezier(0.32, 0.72, 0, 1) both slide-out-behind;
+	}
+	html:active-view-transition-type(forward)::view-transition-new(root) {
+		animation: 320ms cubic-bezier(0.32, 0.72, 0, 1) both slide-in-over;
+	}
+	html:active-view-transition-type(back)::view-transition-old(root) {
+		z-index: 1;
+		animation: 320ms cubic-bezier(0.32, 0.72, 0, 1) both slide-out-over;
+	}
+	html:active-view-transition-type(back)::view-transition-new(root) {
+		animation: 320ms cubic-bezier(0.32, 0.72, 0, 1) both slide-in-behind;
+	}
+}
+
+/*
+ * From a tablet up, opening a bot or a project folds the sidebar to the icon
+ * rail, and All projects and bots unfolds it: each bot's face and project's
+ * tile moves between its row and its place on the rail, while the rest
+ * changes at once.
+ */
+@media (width >= 48rem) {
+	html:active-view-transition-type(rail)::view-transition-old(root),
+	html:active-view-transition-type(rail)::view-transition-new(root) {
+		animation: none;
+	}
+	html:active-view-transition-type(rail)::view-transition-group(*) {
+		animation-duration: 280ms;
+		animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+	}
+	/*
+	 * The marks move over both sidebars, so a row's shading, as the open bot's
+	 * row has, drawn after them, never covers a mark until it is in place.
+	 */
+	html:active-view-transition-type(rail)::view-transition-group(.owner-mark) {
+		z-index: 1;
+	}
+	/*
+	 * A mark is drawn a little differently in a row and on the rail, so rather
+	 * than fade one into the other, which flickers where a mark barely moves, it
+	 * is the mark it is going to be all the way. One on only one side, as under
+	 * a folded section, fades as the browser fades it.
+	 */
+	html:active-view-transition-type(rail)::view-transition-old(.owner-mark) {
+		animation: none;
+		opacity: 0;
+	}
+	html:active-view-transition-type(rail)::view-transition-new(.owner-mark) {
+		animation: none;
+	}
+	html:active-view-transition-type(rail)::view-transition-old(.owner-mark):only-child,
+	html:active-view-transition-type(rail)::view-transition-new(.owner-mark):only-child {
+		animation: revert;
+		opacity: revert;
+	}
+}
+
+/*
+ * Under reduced motion the router starts no view transition (`pageTransition`
+ * in router.tsx), but a browser that cannot tell a transition's types starts
+ * one on every page and cross-fades it; that is left out too.
+ */
+@media (prefers-reduced-motion: reduce) {
+	::view-transition-group(*),
+	::view-transition-old(*),
+	::view-transition-new(*) {
+		animation: none;
+	}
+}
+
+@keyframes slide-in-over {
+	from {
+		transform: translateX(100%);
+	}
+}
+@keyframes slide-out-over {
+	to {
+		transform: translateX(100%);
+	}
+}
+@keyframes slide-out-behind {
+	to {
+		transform: translateX(-30%);
+		opacity: 0.6;
+	}
+}
+@keyframes slide-in-behind {
+	from {
+		transform: translateX(-30%);
+		opacity: 0.6;
+	}
+}

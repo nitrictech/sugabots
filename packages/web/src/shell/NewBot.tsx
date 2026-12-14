@@ -32,22 +32,23 @@ import { failureMessage } from "@/lib/failure.ts";
 import { botLink, chatLink } from "@/lib/links.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { formatCount } from "@/lib/name-list.ts";
+import { noMatchesLabel, useSearchFilter } from "@/lib/search-filter.ts";
 import { useWorkspacePermissions } from "@/lib/workspace.ts";
 import { BotColourPicker, EyesGlyph, ShapeGlyph } from "@/shell/AvatarPicker.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
-import { Alert } from "@/ui/alert.tsx";
-import { BackButton, BackChevron } from "@/ui/back-button.tsx";
-import { Button } from "@/ui/button.tsx";
-import { CloseButton } from "@/ui/close-button.tsx";
-import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/ui/dialog.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { Input } from "@/ui/input.tsx";
-import { LetterTile } from "@/ui/letter-tile.tsx";
-import { noMatchesLabel, SearchField, useSearchFilter } from "@/ui/search-field.tsx";
-import { SectionLabel } from "@/ui/section-label.tsx";
-import { SegmentedControl } from "@/ui/segmented-control.tsx";
-import { SettingsRadioMark } from "@/ui/settings-page.tsx";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs.tsx";
+import { CloseButton } from "@/ui/patterns/close-button.tsx";
+import { LetterTile } from "@/ui/patterns/letter-tile.tsx";
+import { SearchField } from "@/ui/patterns/search-field.tsx";
+import { SettingsRadioMark } from "@/ui/patterns/settings-page.tsx";
+import { Alert } from "@/ui/primitives/alert.tsx";
+import { BackButton, BackChevron } from "@/ui/primitives/back-button.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
+import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/ui/primitives/dialog.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { Input } from "@/ui/primitives/input.tsx";
+import { SectionLabel } from "@/ui/primitives/section-label.tsx";
+import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/primitives/tabs.tsx";
 
 /** A bot's avatar: its colour, shape and eyes. */
 export interface Avatar {

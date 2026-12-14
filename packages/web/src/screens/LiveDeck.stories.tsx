@@ -6,7 +6,7 @@ import preview from "#storybook/preview";
 import { Stage } from "@/shell/Stage.tsx";
 import { growthDesk, revenue } from "@/shell/story-fixtures.test-support.ts";
 import { storyMember, storyProjectChatFor } from "@/story-app.test-support.tsx";
-import { IconTile } from "@/ui/icon-tile.tsx";
+import { IconTile } from "@/ui/primitives/icon-tile.tsx";
 import {
 	at,
 	box,

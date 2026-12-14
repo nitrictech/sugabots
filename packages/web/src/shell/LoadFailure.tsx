@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
-import { Button } from "@/ui/button.tsx";
-import { EmptyState } from "@/ui/empty-state.tsx";
+import { EmptyState } from "@/ui/patterns/empty-state.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
 
 /**
  * In place of the whole app when something it cannot open without, such as

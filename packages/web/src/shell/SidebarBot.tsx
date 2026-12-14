@@ -8,15 +8,15 @@ import { formatCount } from "@/lib/name-list.ts";
 import { problemsLabel, useOwnerProblems } from "@/lib/owner-pages.ts";
 import { useHideSidebar } from "@/lib/sidebar-open.tsx";
 import { MutedMark, NotificationsContextMenu } from "@/screens/NotificationLevelMenu.tsx";
+import { type Attention, AttentionDot, ProblemMark } from "@/shell/attention-dot.tsx";
 import { TurnTakingAvatar } from "@/shell/Bot.tsx";
 import { lockLabel, OWNER_MARK_SIZE_PX, OwnerMark } from "@/shell/OwnerMark.tsx";
-import { type Attention, AttentionDot, ProblemMark } from "@/ui/attention-dot.tsx";
 import {
 	SidebarMenuButton,
 	SidebarMenuItem,
 	SidebarMenuSubButton,
 	SidebarMenuSubItem,
-} from "@/ui/sidebar.tsx";
+} from "@/ui/primitives/sidebar.tsx";
 
 /** How a bot stands for the viewer, as the sidebar marks it: its default project's attention mark. */
 export type BotStanding = AttentionMark & { bot: Bot };

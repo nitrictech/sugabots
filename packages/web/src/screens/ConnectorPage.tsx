@@ -25,15 +25,13 @@ import {
 	resourceProjectId,
 	useNavigateToOwnerPage,
 } from "@/lib/resource-owner.tsx";
+import { noMatchesLabel, useSearchFilter } from "@/lib/search-filter.ts";
 import { TOOL_ACCESS_LABELS } from "@/lib/tool-access-labels.ts";
 import { wordsFromKey } from "@/lib/tool-names.ts";
-import { Alert } from "@/ui/alert.tsx";
-import { Button } from "@/ui/button.tsx";
-import { ConnectorMark } from "@/ui/connector-mark.tsx";
-import { DeleteDialog } from "@/ui/delete-dialog.tsx";
-import { Input } from "@/ui/input.tsx";
-import { MemberAvatar } from "@/ui/member-avatar.tsx";
-import { noMatchesLabel, SearchField, useSearchFilter } from "@/ui/search-field.tsx";
+import { ConnectorMark } from "@/screens/connector-mark.tsx";
+import { MemberAvatar } from "@/screens/member-avatar.tsx";
+import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
+import { SearchField } from "@/ui/patterns/search-field.tsx";
 import {
 	PageBackLink,
 	SETTINGS_CARD,
@@ -44,8 +42,11 @@ import {
 	SettingsRowButton,
 	SettingsTestOutcome,
 	SettingsValue,
-} from "@/ui/settings-page.tsx";
-import { Switch } from "@/ui/switch.tsx";
+} from "@/ui/patterns/settings-page.tsx";
+import { Alert } from "@/ui/primitives/alert.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
+import { Input } from "@/ui/primitives/input.tsx";
+import { Switch } from "@/ui/primitives/switch.tsx";
 import { GitHubRepositoriesGroup } from "./GitHubConnect.tsx";
 import { AccessToggle } from "./tool-access.tsx";
 

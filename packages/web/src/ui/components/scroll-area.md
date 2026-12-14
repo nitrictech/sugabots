@@ -11,4 +11,4 @@
 
 - **Horizontal** — Add a horizontal scrollbar for wide content. [Story](http://localhost:6006/?path=/story/primitives-scroll-area-shadcn-examples--horizontal)
 
-Use `scrollbar-slim` from [app.css](../../app.css) on native scrollers for a consistent thin thumb and transparent track.
+Use `scrollbar-slim` from [primitives.css](../primitives/primitives.css) on native scrollers for a consistent thin thumb and transparent track.

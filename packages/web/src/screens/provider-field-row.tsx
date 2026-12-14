@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { SettingsControlRow } from "@/ui/settings-page.tsx";
+import { SettingsControlRow } from "@/ui/patterns/settings-page.tsx";
 
 /**
  * A row of a model provider's provider access: its label, then what it holds (a

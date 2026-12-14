@@ -4,7 +4,8 @@ description: Checks a page or component in packages/web against the UI component
 ---
 
 1. Read `packages/web/src/ui/COMPONENTS.md`. Open `packages/web/src/ui/components/<name>.md` for each component the page uses or needs.
-2. Check every element: is it the guide's component and option for its job, built like its pattern's shadcn source? Flag any custom component, class, or stock-file change where a listed one fits.
-3. Fix misuse with the listed component, option, or pattern. Never customize: if nothing listed fits, stop and ask the human, saying what you checked.
-4. Check the page in a browser in every state the guide lists, in dark and light, wide and narrow.
-5. Report each misuse, its fix, and what is left for the human. Put the fixes in their own PR, first in the stack.
+2. First, check whether an existing pattern fits the member’s task. Otherwise compose primitives with their documented options and layout classes. Check the guide's list of components to replace before importing one.
+3. Keep design tokens in `ui/tokens` and raw controls, Base UI imports and visual variants in `ui/primitives`. A pattern may compose other patterns without cycles. Pass data and callbacks in from the product. For button-like navigation, apply `buttonVariants` to the router's `Link`. A primitive's `render` target may be an unstyled anchor.
+4. Fix misuse with an existing pattern or primitives. If neither fits, propose a pattern for a recurring task, then a primitive if a building block is missing. Explain what you checked and ask the UI owner before customizing or adding either. Keep stock shadcn files as the CLI writes them.
+5. When the design is settled, check every relevant state in light and dark, wide and narrow. Run `bun run lint:ui`. Use `--update` to record reductions in existing violations.
+6. Report each misuse, its fix, and what is left for the human. Put the fixes in their own PR, first in the stack.

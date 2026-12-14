@@ -5,9 +5,9 @@ import { useConnectorActions, useRestrictableConnectors } from "@/lib/connectors
 import { failureMessage } from "@/lib/failure.ts";
 import { BotCrumb } from "@/shell/BotCrumb.tsx";
 import { Page } from "@/shell/Page.tsx";
-import { Alert } from "@/ui/alert.tsx";
-import { SettingsGroup, SettingsPage, SettingsRow } from "@/ui/settings-page.tsx";
-import { Switch } from "@/ui/switch.tsx";
+import { SettingsGroup, SettingsPage, SettingsRow } from "@/ui/patterns/settings-page.tsx";
+import { Alert } from "@/ui/primitives/alert.tsx";
+import { Switch } from "@/ui/primitives/switch.tsx";
 
 export function BotConnectorRestrictions({ bot }: { bot: Bot }) {
 	const connectors = useRestrictableConnectors(bot.defaultProjectId);

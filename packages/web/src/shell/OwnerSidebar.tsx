@@ -4,8 +4,8 @@ import { type ReactElement, type ReactNode, useState } from "react";
 import { useComputerAccess } from "@/lib/computer-providers.ts";
 import { type OwnerPageName, ownerPages, useOwnerProblems } from "@/lib/owner-pages.ts";
 import { ownerLink, ownerName, type ResourceOwner } from "@/lib/resource-owner.tsx";
+import { ProblemMark } from "@/shell/attention-dot.tsx";
 import { OwnerWork, useOwnerWork } from "@/shell/OwnerWork.tsx";
-import { ProblemMark } from "@/ui/attention-dot.tsx";
 import {
 	Sidebar,
 	SidebarContent,
@@ -18,7 +18,7 @@ import {
 	SidebarMenuItem,
 	SidebarSeparator,
 	useSidebar,
-} from "@/ui/sidebar.tsx";
+} from "@/ui/primitives/sidebar.tsx";
 
 /** Which of a bot's or project's own pages is open, if one is. */
 export type OwnerSidebarPage = OwnerPageName | undefined;

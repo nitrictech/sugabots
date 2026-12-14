@@ -34,17 +34,17 @@ import {
 } from "@/lib/automations.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { resourcePermissions } from "@/lib/resource-owner.tsx";
-import { ConnectorMark } from "@/ui/connector-mark.tsx";
-import { CopyIconButton } from "@/ui/copy-icon-button.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { Input } from "@/ui/input.tsx";
+import { ConnectorMark } from "@/screens/connector-mark.tsx";
 import {
 	SettingsControlRow,
 	SettingsFieldLabel,
 	SettingsGroup,
 	SettingsMenuRow,
-} from "@/ui/settings-page.tsx";
-import { useCommittedDraft } from "@/ui/use-committed-draft.ts";
+} from "@/ui/patterns/settings-page.tsx";
+import { CopyIconButton } from "@/ui/primitives/copy-icon-button.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { Input } from "@/ui/primitives/input.tsx";
+import { useCommittedDraft } from "@/ui/primitives/use-committed-draft.ts";
 import type { PlacedAutomation } from "./AutomationEditor.tsx";
 import { FilterGroup } from "./AutomationWebhookFilter.tsx";
 

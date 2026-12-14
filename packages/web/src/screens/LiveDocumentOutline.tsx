@@ -1,7 +1,7 @@
 import type { Node } from "@tiptap/pm/model";
 import { type Editor, useEditorState } from "@tiptap/react";
 import { cn } from "cn";
-import { SectionLabel } from "@/ui/section-label.tsx";
+import { SectionLabel } from "@/ui/primitives/section-label.tsx";
 
 /** A heading of the document, and where it starts. */
 interface Heading {

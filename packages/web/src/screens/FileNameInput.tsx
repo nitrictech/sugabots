@@ -2,7 +2,7 @@ import { MAX_FILE_TITLE_CHARACTERS } from "@sugabots/contracts";
 import { type RefObject, useId, useLayoutEffect, useRef } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import { useSaving } from "@/lib/saving.ts";
-import { Input } from "@/ui/input.tsx";
+import { Input } from "@/ui/primitives/input.tsx";
 
 export function FileNameInput({
 	initialTitle,

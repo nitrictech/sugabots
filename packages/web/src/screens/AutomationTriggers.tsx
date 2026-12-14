@@ -17,8 +17,6 @@ import {
 	triggerLabel,
 } from "@/lib/routine-schedule.ts";
 import { useSaving } from "@/lib/saving.ts";
-import { Alert } from "@/ui/alert.tsx";
-import { Button } from "@/ui/button.tsx";
 import {
 	DialogFormBody,
 	DialogFormFooter,
@@ -26,8 +24,10 @@ import {
 	DialogFormHeader,
 	DialogFormScroll,
 	DialogFormStep,
-} from "@/ui/dialog-form.tsx";
-import { SettingsAddRow, SettingsGroup, SettingsRow } from "@/ui/settings-page.tsx";
+} from "@/ui/patterns/dialog-form.tsx";
+import { SettingsAddRow, SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
+import { Alert } from "@/ui/primitives/alert.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
 import {
 	NEW_REPOSITORY_TRIGGER,
 	PICK_AN_EVENT_NOTE,

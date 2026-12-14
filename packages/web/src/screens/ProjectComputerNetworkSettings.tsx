@@ -6,8 +6,8 @@ import {
 	resourcePermissions,
 	resourceProjectId,
 } from "@/lib/resource-owner.tsx";
-import { Alert } from "@/ui/alert.tsx";
-import { SettingsGroup, SettingsRow } from "@/ui/settings-page.tsx";
+import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
+import { Alert } from "@/ui/primitives/alert.tsx";
 import { AddedHostRow, AddHostRow } from "./ComputerNetworkSettings.tsx";
 
 /**

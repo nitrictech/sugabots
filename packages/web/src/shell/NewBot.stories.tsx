@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useState } from "react";
 // The dialog is portalled to the body, so reaching it means `screen`.
 import { expect, fn, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
-import { Dialog } from "@/ui/dialog.tsx";
+import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { NewBotDialog } from "./NewBot.tsx";
 import { growthDesk, projectsWithBots, revenue } from "./story-fixtures.test-support.ts";
 

@@ -13,7 +13,7 @@ import {
 	storyProjectChatFor,
 	storyWorkspace,
 } from "@/story-app.test-support.tsx";
-import { SidebarProvider } from "@/ui/sidebar.tsx";
+import { SidebarProvider } from "@/ui/primitives/sidebar.tsx";
 import { IconRail } from "./IconRail.tsx";
 import { OwnerSidebar } from "./OwnerSidebar.tsx";
 import { SidebarView } from "./Sidebar.tsx";

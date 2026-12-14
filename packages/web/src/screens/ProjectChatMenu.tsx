@@ -2,10 +2,10 @@ import { CHAT_NAME_MAX_LENGTH } from "@sugabots/contracts";
 import { Pencil } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useRenameChat } from "@/lib/chats.ts";
-import { Dialog } from "@/ui/dialog.tsx";
-import { DropdownMenuItem } from "@/ui/dropdown-menu.tsx";
-import { MoreMenu } from "@/ui/more-menu.tsx";
-import { NameDialog } from "@/ui/name-dialog.tsx";
+import { NameDialog } from "@/screens/name-dialog.tsx";
+import { Dialog } from "@/ui/primitives/dialog.tsx";
+import { DropdownMenuItem } from "@/ui/primitives/dropdown-menu.tsx";
+import { MoreMenu } from "@/ui/primitives/more-menu.tsx";
 
 /** A project's chat as renaming it needs it. */
 export interface ProjectChatToChange {
