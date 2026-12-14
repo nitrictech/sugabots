@@ -1,4 +1,5 @@
 import type { ChatNotice } from "@/lib/chat-events.ts";
+import { Text } from "@/ui/primitives/typography.tsx";
 
 /*
  * What a chat was told that no message in it records, below its messages:
@@ -12,9 +13,17 @@ export function ChatNotices({ notices }: { notices: readonly ChatNotice[] }) {
 	return (
 		<div role="status" aria-label="Chat notices" className="flex flex-col gap-1">
 			{notices.map((notice) => (
-				<p key={notice.id} className="m-0 text-center text-destructive text-xs first:mt-3">
+				<Text
+					key={notice.id}
+					as="p"
+					size="xs"
+					tone="destructive"
+					align="center"
+					leading="auto"
+					className="first:mt-3"
+				>
 					{notice.text}
-				</p>
+				</Text>
 			))}
 		</div>
 	);
