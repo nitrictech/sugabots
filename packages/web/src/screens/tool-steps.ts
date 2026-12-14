@@ -1,5 +1,10 @@
 import { SugabotsIcon } from "@sugabots/avatars";
-import { type MessagePart, messagePreview, type ToolCallPart } from "@sugabots/contracts";
+import {
+	type MessagePart,
+	messagePreview,
+	type QuestionClosure,
+	type ToolCallPart,
+} from "@sugabots/contracts";
 import { FileText, Globe, MessageSquare, Monitor, SquareTerminal, Wrench, Zap } from "lucide-react";
 import type { ComponentType } from "react";
 import type { MarkedConnector } from "@/lib/connectors.ts";
@@ -432,21 +437,29 @@ export function describeNote(call: ToolCallPart): { text: string; failed: boolea
 	if (awaitsApproval(call)) return said("Waiting for approval");
 	const refusal = refusalIn(call.output);
 	if (refusal) return failed(refusal);
+	// Its question says more than its approval: an approved call may go on to ask.
+	if (awaitsAnswer(call)) return said(`Waiting for ${call.question.askerName} to answer`);
+	const answered = questionNote(call);
+	if (answered) return said(answered);
 	if (call.approval?.status === "allowed") {
 		return said(
 			call.approval.decidedByName ? `Allowed by ${call.approval.decidedByName}` : "Allowed",
 		);
 	}
-	if (awaitsAnswer(call) && call.question)
-		return said(`Waiting for ${call.question.askerName} to answer`);
 	if (call.status === "running") return said("Running");
-	const answered = questionNote(call);
-	if (answered) return said(answered);
 	const count = resultCountIn(outputValue(call.output));
 	return count === undefined ? undefined : said(formatCount(count, "result", "results"));
 }
 
-/** What came of the call's question, once it no longer waits: who answered it, or that nobody did. */
+/** Why nobody answered a question, as its call's line says. */
+const CLOSED_BECAUSE: Record<QuestionClosure, (askerName: string) => string> = {
+	newMessage: (askerName) => `Not answered: ${askerName} wrote again`,
+	interrupted: () => "Not answered: the reply was interrupted",
+	timedOut: () => "Not answered within 10 minutes",
+	callEnded: () => "Not answered before the tool finished",
+};
+
+/** What came of the call's question, once it no longer waits: who answered it, or why nobody did. */
 function questionNote(call: ToolCallPart): string | undefined {
 	const question = call.question;
 	switch (question?.status) {
@@ -455,7 +468,7 @@ function questionNote(call: ToolCallPart): string | undefined {
 		case "declined":
 			return `Declined by ${question.askerName}`;
 		case "closed":
-			return "Question closed unanswered";
+			return CLOSED_BECAUSE[question.closedBecause ?? "callEnded"](question.askerName);
 		default:
 			return undefined;
 	}

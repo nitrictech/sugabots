@@ -6,7 +6,7 @@ import {
 	type QuestionForm,
 	type ToolCallPart,
 } from "@sugabots/contracts";
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useAnswerQuestion } from "@/lib/chat-query.ts";
 import { useWorkspaceApprovals } from "@/lib/chats.ts";
 import type { MarkedConnector } from "@/lib/connectors.ts";
@@ -55,7 +55,7 @@ import { Textarea } from "@/ui/textarea.tsx";
 /**
  * The question `call` waits on, for its asker reading the chat: what it asks
  * comes from their own approvals, as the chat shows everyone else only that it
- * waits. Nothing until those have loaded it.
+ * waits. While those load, or if they can't, the card says so.
  */
 export function ChatQuestionCard({
 	call,
@@ -67,17 +67,47 @@ export function ChatQuestionCard({
 	connector?: MarkedConnector | undefined;
 }) {
 	const approvals = useWorkspaceApprovals();
+	const source = sourceOf(call, connector);
 	const question = approvals.data?.waiting.find((request) => request.call.id === call.id)?.question;
-	if (!question || question.id !== call.question?.id) return null;
+	if (question && question.id === call.question?.id) {
+		return (
+			<ConnectorQuestionCard
+				key={question.id}
+				call={call}
+				question={question}
+				chatId={chatId}
+				connector={connector}
+			/>
+		);
+	}
+	if (approvals.isError) {
+		return (
+			<Card size="sm" role="region" aria-label={`Question from ${source}`}>
+				<CardHeader>
+					<CardTitle>{source} asks</CardTitle>
+					<CardDescription>The question couldn't be loaded.</CardDescription>
+				</CardHeader>
+				<CardFooter>
+					<Button variant="outline" onClick={() => void approvals.refetch()}>
+						Try again
+					</Button>
+				</CardFooter>
+			</Card>
+		);
+	}
 	return (
-		<ConnectorQuestionCard
-			key={question.id}
-			call={call}
-			question={question}
-			chatId={chatId}
-			connector={connector}
-		/>
+		<Card size="sm" role="region" aria-label={`Question from ${source}`} aria-busy>
+			<CardHeader>
+				<CardTitle>{source} asks</CardTitle>
+				<CardDescription>Loading the question…</CardDescription>
+			</CardHeader>
+		</Card>
 	);
+}
+
+/** What the card names as asking: the connector, by its name where the page knows it. */
+function sourceOf(call: ToolCallPart, connector: MarkedConnector | undefined): string {
+	return connectorLabel(splitToolKey(call.tool).handle, connector?.name);
 }
 
 export function ConnectorQuestionCard({
@@ -85,37 +115,36 @@ export function ConnectorQuestionCard({
 	question,
 	chatId,
 	connector,
+	context,
+	onAnswered,
 }: {
 	call: ToolCallPart;
 	question: AskedQuestion;
-	chatId: string;
+	/** The chat it was asked in, read again once it is answered; none when the member can't reach it. */
+	chatId: string | null;
 	connector?: MarkedConnector | undefined;
+	/** Where and when it was asked, for a page that lists it away from its chat. */
+	context?: ReactNode;
+	onAnswered?: () => void;
 }) {
-	const answer = useAnswerQuestion(chatId, call);
-	const source = connectorLabel(splitToolKey(call.tool).handle, connector?.name);
+	const answer = useAnswerQuestion(chatId, { callId: call.id, id: question.id });
+	const source = sourceOf(call, connector);
 	// The answer stays given from when it is sent until the chat's events say the question settled.
 	const sent = answer.isPending || answer.isSuccess;
 	const failure = answer.error ? failureMessage(answer.error) : undefined;
+	const send = (given: Parameters<Answering["onAnswer"]>[0]) =>
+		answer.mutate(given, { onSuccess: onAnswered });
 	return (
-		<Card size="sm" aria-label={`Question from ${source}`}>
+		<Card size="sm" role="region" aria-label={`Question from ${source}`}>
 			<CardHeader>
 				<CardTitle>{source} asks</CardTitle>
 				<CardDescription>{question.message}</CardDescription>
+				{context && <CardDescription>{context}</CardDescription>}
 			</CardHeader>
 			{question.request.mode === "form" ? (
-				<FormAnswer
-					form={question.request.form}
-					sent={sent}
-					failure={failure}
-					onAnswer={answer.mutate}
-				/>
+				<FormAnswer form={question.request.form} sent={sent} failure={failure} onAnswer={send} />
 			) : (
-				<PageAnswer
-					url={question.request.url}
-					sent={sent}
-					failure={failure}
-					onAnswer={answer.mutate}
-				/>
+				<PageAnswer url={question.request.url} sent={sent} failure={failure} onAnswer={send} />
 			)}
 		</Card>
 	);
@@ -179,41 +208,44 @@ function FormAnswer({ form, sent, failure, onAnswer }: Answering & { form: Quest
 }
 
 /**
- * The page to open, its whole address shown, wrapped, before it is opened and
- * its site named, opened only when the member chooses to, in a tab of its own. Done
- * tells the server they finished there.
+ * The page to open: its whole address, wrapped, and its site named, before
+ * anything opens. It opens only when the member chooses, in a tab of its own;
+ * then Done, which focus moves to, tells the server they finished there, and
+ * the page can still be opened again.
  */
 function PageAnswer({ url, sent, failure, onAnswer }: Answering & { url: string }) {
 	const id = useId();
 	const [opened, setOpened] = useState(false);
+	const done = useRef<HTMLButtonElement>(null);
+	useEffect(() => {
+		if (opened) done.current?.focus();
+	}, [opened]);
+	const site = URL.canParse(url) ? new URL(url).host : url;
 	return (
 		<>
 			<CardContent>
 				<Field>
 					<FieldLabel htmlFor={id}>Page</FieldLabel>
 					<Textarea id={id} readOnly value={url} aria-describedby={`${id}-site`} />
-					<FieldDescription id={`${id}-site`}>
-						Opens {new URL(url).host} in a new tab.
-					</FieldDescription>
+					<FieldDescription id={`${id}-site`}>Opens {site} in a new tab.</FieldDescription>
 					{failure && <FieldError>{failure}</FieldError>}
 				</Field>
 			</CardContent>
 			<CardFooter>
-				{opened ? (
-					<Button disabled={sent} onClick={() => onAnswer({ action: "accept" })}>
+				{opened && (
+					<Button ref={done} disabled={sent} onClick={() => onAnswer({ action: "accept" })}>
 						Done
 					</Button>
-				) : (
-					<a
-						href={url}
-						target="_blank"
-						rel="noopener noreferrer"
-						className={buttonVariants()}
-						onClick={() => setOpened(true)}
-					>
-						Open page
-					</a>
 				)}
+				<a
+					href={url}
+					target="_blank"
+					rel="noopener noreferrer"
+					className={buttonVariants({ variant: opened ? "outline" : "default" })}
+					onClick={() => setOpened(true)}
+				>
+					{opened ? "Open again" : "Open page"}
+				</a>
 				<Button variant="outline" disabled={sent} onClick={() => onAnswer({ action: "decline" })}>
 					Decline
 				</Button>
@@ -334,8 +366,12 @@ function QuestionInput({
 						step={field.integer ? 1 : "any"}
 						min={field.minimum}
 						max={field.maximum}
-						value={typeof value === "string" ? value : ""}
-						onChange={(event) => onChange(event.target.value)}
+						// Left to the browser, which shows what's typed even when it can't read it as a
+						// number, and reports that as empty, so it is kept apart.
+						defaultValue={typeof value === "string" ? value : undefined}
+						onChange={(event) =>
+							onChange(event.target.validity.badInput ? NOT_A_NUMBER : event.target.value)
+						}
 						aria-describedby={describedBy}
 					/>
 					{help}
@@ -359,6 +395,9 @@ function QuestionInput({
 			);
 	}
 }
+
+/** What a number field holds while what's typed in it isn't a number, which its check refuses. */
+const NOT_A_NUMBER = "not a number";
 
 /** Past this many options, a single choice is a dropdown rather than listed on the card. */
 const MOST_OPTIONS_SHOWN = 4;
@@ -411,7 +450,8 @@ function contentOf(
 		const value = values[name];
 		if (value === undefined || value === "" || (Array.isArray(value) && value.length === 0))
 			continue;
-		if (field.kind === "number" && typeof value === "string") content[name] = Number(value);
+		if (field.kind === "number" && typeof value === "string")
+			content[name] = Number.isFinite(Number(value)) ? Number(value) : value;
 		else if (field.kind === "text" && field.format === "date-time" && typeof value === "string")
 			content[name] = instantOf(value);
 		else if (typeof value === "boolean" || typeof value === "string") content[name] = value;

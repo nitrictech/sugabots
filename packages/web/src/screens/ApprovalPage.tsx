@@ -1,11 +1,13 @@
 import type {
 	AnsweredApproval,
 	ApprovalRequest,
+	AskedQuestion,
 	Project,
 	WorkspaceApprovals,
 } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
 import { Check, X } from "lucide-react";
+import { useState } from "react";
 import { useApprovalToolSource, useAskedIn } from "@/lib/approval-tool-source.ts";
 import { closedApprovalMessage } from "@/lib/approvals.ts";
 import { useReviewToolCall } from "@/lib/chat-query.ts";
@@ -33,31 +35,77 @@ type ListedRequest =
  */
 export function ApprovalPage({ callId }: { callId: string }) {
 	const approvals = useWorkspaceApprovals();
+	// A question answered here leaves the list; the page then says it was sent.
+	const [answered, setAnswered] = useState(false);
 	if (approvals.isPending) return null;
 	const found = findRequest(approvals.data, callId);
 	if (!found) {
-		return (
+		return answered ? (
+			<EmptyState title="Answer sent">The bot carries on with your answer in its chat.</EmptyState>
+		) : (
 			<EmptyState title="This request is no longer here">
 				It may have been answered a while ago, or its chat removed.
 			</EmptyState>
 		);
 	}
-	const { question, chatId } = found.request;
-	if (found.kind === "waiting" && question && chatId && awaitsAnswer(found.request.call)) {
+	const { question } = found.request;
+	if (found.kind === "waiting" && question && awaitsAnswer(found.request.call)) {
 		return (
 			<div className="tab-bar-clearance min-h-0 flex-1 overflow-y-auto">
-				<div className="mx-auto w-full max-w-md px-4 pt-8 pb-8">
-					<ConnectorQuestionCard
+				<div className="mx-auto flex w-full max-w-md flex-col gap-4 px-4 pt-8 pb-8 max-md:pt-safe-or-3">
+					<PageBackLink
+						label="Approvals"
+						render={
+							<Link
+								from="/$workspace"
+								to="./approvals"
+								aria-label="Back to Approvals"
+								className="self-start"
+							/>
+						}
+					/>
+					<ListedQuestionCard
 						key={question.id}
-						call={found.request.call}
+						request={found.request}
 						question={question}
-						chatId={chatId}
+						onAnswered={() => setAnswered(true)}
 					/>
 				</div>
 			</div>
 		);
 	}
 	return <ApprovalDetail key={callId} found={found} />;
+}
+
+/**
+ * A connector's question as the member's approvals list it, away from its
+ * chat: the card, with which bot was answering, where and when it was asked,
+ * and the way to its chat.
+ */
+export function ListedQuestionCard({
+	request,
+	question,
+	onAnswered,
+}: {
+	request: ApprovalRequest;
+	question: AskedQuestion;
+	onAnswered?: () => void;
+}) {
+	const { project, askedIn } = useAskedIn(request);
+	return (
+		<ConnectorQuestionCard
+			call={request.call}
+			question={question}
+			chatId={request.chatId}
+			onAnswered={onAnswered}
+			context={
+				<>
+					Asked while {request.bot.name} was answering you {askedIn}.{" "}
+					<RequestChatLink request={request} project={project} className="underline" />
+				</>
+			}
+		/>
+	);
 }
 
 function findRequest(

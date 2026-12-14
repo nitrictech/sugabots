@@ -204,22 +204,26 @@ export function useReviewToolCall(chatId: string | null, approvalId: string | un
  * member was shown, so an answer to a question since closed or replaced is a
  * conflict, after which the chat is read again.
  */
-export function useAnswerQuestion(chatId: string, call: Pick<ToolCallPart, "id" | "question">) {
+export function useAnswerQuestion(
+	chatId: string | null,
+	question: { readonly callId: string; readonly id: string },
+) {
 	const queries = useQueryClient();
 	const refresh = () =>
 		Promise.all([
-			queries.invalidateQueries({ queryKey: ["chat", chatId] }),
+			...(chatId ? [queries.invalidateQueries({ queryKey: ["chat", chatId] })] : []),
 			refreshEveryWorkspaceApprovals(queries),
 		]);
 	return useMutation({
-		mutationKey: ["answer-question", call.question?.id],
+		mutationKey: ["answer-question", question.id],
 		mutationFn: async (answer: QuestionAnswer) =>
 			Effect.runPromise(
 				client.api.connectors.answerQuestion({
-					params: { toolCallId: call.id },
-					payload: { questionId: call.question?.id ?? "", answer },
+					params: { toolCallId: question.callId },
+					payload: { questionId: question.id, answer },
 				}),
 			),
+		onSuccess: refresh,
 		onError: (error) => {
 			if (isApiFailure(error) && error._tag === "Conflict") void refresh();
 		},

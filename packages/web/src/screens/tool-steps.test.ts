@@ -188,6 +188,21 @@ describe("what a call's line says of its connector's question", () => {
 		expect(note("pending")).toBe("Waiting for Rowan to answer");
 		expect(note("answered")).toBe("Answered by Rowan");
 		expect(note("declined")).toBe("Declined by Rowan");
-		expect(note("closed")).toBe("Question closed unanswered");
+		expect(note("closed")).toBe("Not answered within 10 minutes");
+	});
+
+	it("says what came of the question of a call that was allowed first", () => {
+		const allowed = {
+			id: "approval-1",
+			status: "allowed" as const,
+			approvers: "chat" as const,
+			decidedByName: "Sam",
+			decidedAt: null,
+		};
+		const note = (status: ConnectorQuestion["status"]) =>
+			describeNote(call("linear__create_issue", { ...asking(status), approval: allowed }))?.text;
+
+		expect(note("pending")).toBe("Waiting for Rowan to answer");
+		expect(note("declined")).toBe("Declined by Rowan");
 	});
 });

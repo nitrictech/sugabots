@@ -16,7 +16,9 @@ export function awaitsApproval(call: ToolCallPart): boolean {
 }
 
 /** Whether the running call waits for its connector's question to be answered. */
-export function awaitsAnswer(call: ToolCallPart): boolean {
+export function awaitsAnswer(
+	call: ToolCallPart,
+): call is ToolCallPart & { question: NonNullable<ToolCallPart["question"]> } {
 	return call.status === "running" && call.question?.status === "pending";
 }
 

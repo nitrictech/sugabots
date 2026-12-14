@@ -11,9 +11,12 @@ import { closedApprovalMessage } from "@/lib/approvals.ts";
 import { useReviewToolCall } from "@/lib/chat-query.ts";
 import { useWorkspaceApprovals } from "@/lib/chats.ts";
 import { stepLabel } from "@/lib/tool-names.ts";
-import { PendingApprovalAnswer, RequestChatLink } from "@/screens/ApprovalPage.tsx";
+import {
+	ListedQuestionCard,
+	PendingApprovalAnswer,
+	RequestChatLink,
+} from "@/screens/ApprovalPage.tsx";
 import { ConnectorMark } from "@/screens/connector-mark.tsx";
-import { ConnectorQuestionCard } from "@/screens/ConnectorQuestionCard.tsx";
 import { ApprovalDestination, FoldedRequest } from "@/screens/ToolApprovalCard.tsx";
 import { awaitsAnswer, awaitsApproval } from "@/screens/tool-activity.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
@@ -26,7 +29,8 @@ const ANSWERED_SHOWN = 10;
 
 /**
  * Approvals: every request waiting on the member across the workspace, a
- * connector's question to them included, each answered where it stands, then the latest answered, each of which opens in
+ * connector's question to them included, each answered where it stands,
+ * then the latest answered, each of which opens in
  * full.
  */
 export function Approvals() {
@@ -51,11 +55,11 @@ export function Approvals() {
 								<SectionHeading>Waiting on you</SectionHeading>
 								<ul className="m-0 flex list-none flex-col gap-2 p-0 pb-5">
 									{waiting.map((request) => {
-										const { call, chatId, question } = request;
+										const { call, question } = request;
 										return (
 											<li key={question?.id ?? call.id}>
-												{awaitsAnswer(call) && question && chatId ? (
-													<ConnectorQuestionCard call={call} question={question} chatId={chatId} />
+												{awaitsAnswer(call) && question ? (
+													<ListedQuestionCard request={request} question={question} />
 												) : (
 													<WaitingCard request={request} />
 												)}
@@ -108,7 +112,8 @@ function NothingWaiting() {
 			<div className="flex min-w-0 flex-col gap-0.5">
 				<p className="m-0 font-medium text-sm text-foreground">Nothing waiting on you</p>
 				<p className="m-0 text-xs text-muted-foreground max-md:text-sm">
-					Bots ask here before they do anything you need to allow.
+					Bots ask here before they do anything you need to allow, and connectors ask what only you
+					can answer.
 				</p>
 			</div>
 		</div>

@@ -2,7 +2,7 @@ import type { AskedQuestion, ToolCallPart } from "@sugabots/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { HttpResponse, http } from "msw";
 import { useEffect, useState } from "react";
-import { expect, fn, waitFor } from "storybook/test";
+import { expect, fireEvent, fn, screen, waitFor } from "storybook/test";
 import preview from "#storybook/preview";
 import type { MarkedConnector } from "@/lib/connectors.ts";
 import { ConnectorQuestionCard } from "./ConnectorQuestionCard.tsx";
@@ -154,17 +154,125 @@ export const Form = meta.story({
 	},
 });
 
-/** A page the connector sends the member to, such as a sign-in, shown in full before it opens. */
+/** Declining a form tells the server, without sending anything filled in. */
+export const DeclineForm = meta.story({
+	loaders: [() => ({ sent: fn() })],
+	beforeEach({ msw, args, loaded }) {
+		msw.use(
+			http.post(answerUrl(args.call), async ({ request }) => {
+				loaded.sent(await request.json());
+				return new HttpResponse(null, { status: 202 });
+			}),
+		);
+	},
+	play: async ({ canvas, loaded, userEvent }) => {
+		await userEvent.click(canvas.getByRole("button", { name: "Decline" }));
+		await waitFor(() =>
+			expect(loaded.sent).toHaveBeenCalledWith({
+				questionId: releaseForm.id,
+				answer: { action: "decline" },
+			}),
+		);
+	},
+});
+
+const meeting: AskedQuestion = {
+	...releaseForm,
+	id: "0199a3a0-0000-7000-8000-0000000000c3",
+	message: "When should we meet, and where?",
+	request: {
+		mode: "form",
+		form: {
+			fields: [
+				{
+					name: "at",
+					required: true,
+					field: { kind: "text", label: "When", format: "date-time" },
+				},
+				{
+					name: "room",
+					required: true,
+					field: {
+						kind: "choice",
+						label: "Room",
+						options: [
+							{ value: "atlas", label: "Atlas" },
+							{ value: "birch", label: "Birch" },
+							{ value: "cedar", label: "Cedar" },
+							{ value: "delta", label: "Delta" },
+							{ value: "elm", label: "Elm" },
+						],
+					},
+				},
+			],
+		},
+	},
+};
+
+/** A date and time picked on the member's clock is sent as the instant it names; many options become a list to pick from. */
+export const DateTimeAndManyOptions = meta.story({
+	args: { call: asking(meeting), question: meeting },
+	loaders: [() => ({ sent: fn() })],
+	beforeEach({ msw, args, loaded }) {
+		msw.use(
+			http.post(answerUrl(args.call), async ({ request }) => {
+				loaded.sent(await request.json());
+				return new HttpResponse(null, { status: 202 });
+			}),
+		);
+	},
+	play: async ({ canvas, loaded, userEvent }) => {
+		fireEvent.change(canvas.getByLabelText("When"), { target: { value: "2026-12-11T09:30" } });
+		await userEvent.click(canvas.getByRole("combobox", { name: "Room" }));
+		await userEvent.click(await screen.findByRole("option", { name: "Delta" }));
+		await userEvent.click(canvas.getByRole("button", { name: "Send" }));
+		await waitFor(() =>
+			expect(loaded.sent).toHaveBeenCalledWith({
+				questionId: meeting.id,
+				answer: {
+					action: "accept",
+					content: { at: new Date("2026-12-11T09:30").toISOString(), room: "delta" },
+				},
+			}),
+		);
+	},
+});
+
+/**
+ * A page the connector sends the member to, such as a sign-in, shown in full
+ * before it opens; once opened, Done takes focus and tells the server.
+ */
 export const Page = meta.story({
 	args: { call: asking(signIn), question: signIn },
-	play: async ({ canvas }) => {
+	loaders: [() => ({ sent: fn() })],
+	beforeEach({ msw, args, loaded }) {
+		msw.use(
+			http.post(answerUrl(args.call), async ({ request }) => {
+				loaded.sent(await request.json());
+				return new HttpResponse(null, { status: 202 });
+			}),
+		);
+	},
+	play: async ({ canvas, loaded, userEvent }) => {
 		await expect(canvas.getByRole("textbox", { name: "Page" })).toHaveValue(
 			"https://linear.app/oauth/authorize?client_id=sugabots&state=4f2c",
 		);
 		await expect(canvas.getByText("Opens linear.app in a new tab.")).toBeInTheDocument();
-		await expect(canvas.getByRole("link", { name: "Open page" })).toHaveAttribute(
-			"rel",
-			"noopener noreferrer",
+		const open = canvas.getByRole("link", { name: "Open page" });
+		await expect(open).toHaveAttribute("rel", "noopener noreferrer");
+		await expect(open).toHaveAttribute("target", "_blank");
+		// The story stays put rather than open the page.
+		open.addEventListener("click", (event) => event.preventDefault());
+		await userEvent.click(open);
+		const done = canvas.getByRole("button", { name: "Done" });
+		await expect(done).toHaveFocus();
+		await expect(canvas.getByRole("link", { name: "Open again" })).toBeInTheDocument();
+		await userEvent.click(done);
+		await waitFor(() =>
+			expect(loaded.sent).toHaveBeenCalledWith({
+				questionId: signIn.id,
+				answer: { action: "accept" },
+			}),
 		);
 	},
 });
