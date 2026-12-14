@@ -223,7 +223,11 @@ export function useAnswerQuestion(
 					payload: { questionId: question.id, answer },
 				}),
 			),
-		onSuccess: refresh,
+		// Not waited on: the answer counts as sent, and is announced, before the
+		// read that takes its question away.
+		onSuccess: () => {
+			void refresh();
+		},
 		onError: (error) => {
 			if (isApiFailure(error) && error._tag === "Conflict") void refresh();
 		},
