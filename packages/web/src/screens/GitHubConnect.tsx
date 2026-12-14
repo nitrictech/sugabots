@@ -9,15 +9,7 @@ import {
 } from "@/lib/github-connectors.ts";
 import { noMatchesLabel, useSearchFilter } from "@/lib/search-filter.ts";
 import { ConnectorMark } from "@/screens/connector-mark.tsx";
-import {
-	DialogFormBody,
-	DialogFormFooter,
-	DialogFormFrame,
-	DialogFormHeader,
-	DialogFormScroll,
-	DialogFormStep,
-} from "@/ui/patterns/dialog-form.tsx";
-import { FilterField } from "@/ui/patterns/filter-field.tsx";
+import { SearchField } from "@/ui/patterns/search-field.tsx";
 import {
 	SettingsAddRow,
 	SettingsControlRow,
@@ -25,10 +17,18 @@ import {
 	SettingsRow,
 } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
-import { Dialog } from "@/ui/primitives/dialog.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
+import {
+	ResponsiveDialog,
+	ResponsiveDialogBody,
+	ResponsiveDialogContent,
+	ResponsiveDialogFooter,
+	ResponsiveDialogHeader,
+} from "@/ui/primitives/responsive-dialog.tsx";
+import { StepBackButton } from "@/ui/primitives/step-back-button.tsx";
 
 /**
  * Connecting a project to GitHub: the project gets a private GitHub App of its
@@ -40,11 +40,9 @@ import { RowValue } from "@/ui/primitives/list-row.tsx";
 export function GitHubConnectStep({
 	projectId,
 	onBack,
-	done,
 }: {
 	projectId: string;
 	onBack: () => void;
-	done: () => void;
 }) {
 	const id = useId();
 	const make = useMakeGitHubApp(projectId);
@@ -56,9 +54,9 @@ export function GitHubConnectStep({
 	}
 
 	return (
-		<DialogFormStep onSubmit={submit}>
-			<DialogFormHeader title="GitHub" onBack={onBack} backDisabled={make.isPending} />
-			<DialogFormBody>
+		<>
+			<StepBackButton onClick={onBack} disabled={make.isPending} />
+			<form onSubmit={submit} className="flex flex-col gap-4">
 				<div className="flex flex-col items-center gap-1.5 pb-1 text-center">
 					<ConnectorMark markId="github" name="GitHub" />
 					<span className="text-xs text-muted-foreground">
@@ -81,14 +79,13 @@ export function GitHubConnectStep({
 					</SettingsControlRow>
 				</SettingsGroup>
 				{make.error && <Alert variant="destructive">{failureMessage(make.error)}</Alert>}
-			</DialogFormBody>
-			<DialogFormFooter
-				onCancel={done}
-				cancelDisabled={make.isPending}
-				action="Make on GitHub"
-				actionDisabled={make.isPending}
-			/>
-		</DialogFormStep>
+				<div className="flex justify-end gap-2">
+					<Button type="submit" disabled={make.isPending}>
+						Make on GitHub
+					</Button>
+				</div>
+			</form>
+		</>
 	);
 }
 
@@ -168,7 +165,7 @@ export function GitHubRepositoriesGroup({
 			{(add.error ?? remove.error) && (
 				<Alert variant="destructive">{failureMessage(add.error ?? remove.error)}</Alert>
 			)}
-			<Dialog open={choosing} onOpenChange={setChoosing}>
+			<ResponsiveDialog open={choosing} onOpenChange={setChoosing}>
 				{choosing && (
 					<AddRepositoryDialog
 						projectId={projectId}
@@ -179,7 +176,7 @@ export function GitHubRepositoriesGroup({
 						done={() => setChoosing(false)}
 					/>
 				)}
-			</Dialog>
+			</ResponsiveDialog>
 		</>
 	);
 }
@@ -227,48 +224,43 @@ function AddRepositoryDialog({
 	}
 
 	return (
-		<DialogFormFrame>
-			<DialogFormStep onSubmit={(event) => event.preventDefault()}>
-				<DialogFormHeader title={`Add from ${account}`} />
-				<DialogFormBody>
-					<FilterField label="Filter repositories" value={query} onChange={setQuery} />
-					{error !== undefined && <Alert variant="destructive">{failureMessage(error)}</Alert>}
-					{reached.error && <Alert variant="destructive">{failureMessage(reached.error)}</Alert>}
-					<DialogFormScroll height="repos">
-						{shown.length > 0 ? (
-							<SettingsGroup>
-								{shown.map((choice) => (
-									<SettingsRow
-										key={choice.repository}
-										icon={choice.private ? <Lock size={14} /> : <BookOpen size={14} />}
-										label={<span className="font-mono text-xs">{choice.repository}</span>}
-										sub={choice.private ? "Private" : "Public"}
-										trailing={
-											adding === choice.repository ? <RowValue>Adding…</RowValue> : undefined
-										}
-										onClick={
-											adding === undefined ? () => void addOne(choice.repository) : undefined
-										}
-									/>
-								))}
-							</SettingsGroup>
-						) : reached.isPending ? (
-							<p className="m-0 px-1 text-muted-foreground text-xs">
-								Finding the repositories the app reaches…
-							</p>
-						) : (
-							!reached.isError && (
-								<p className="m-0 px-1 text-muted-foreground text-xs">
-									{!searching
-										? `The connector has every repository the app reaches on ${account}.`
-										: noMatchesLabel("repositories", query)}
-								</p>
-							)
-						)}
-					</DialogFormScroll>
-				</DialogFormBody>
-				<DialogFormFooter onCancel={done} cancelDisabled={adding !== undefined} />
-			</DialogFormStep>
-		</DialogFormFrame>
+		<ResponsiveDialogContent>
+			<ResponsiveDialogHeader title={`Add from ${account}`} />
+
+			<ResponsiveDialogBody
+				pinned={<SearchField label="Search repositories" value={query} onChange={setQuery} />}
+				className="gap-5 md:max-h-repos"
+			>
+				{error !== undefined && <Alert variant="destructive">{failureMessage(error)}</Alert>}
+				{reached.error && <Alert variant="destructive">{failureMessage(reached.error)}</Alert>}
+				{shown.length > 0 ? (
+					<SettingsGroup>
+						{shown.map((choice) => (
+							<SettingsRow
+								key={choice.repository}
+								icon={choice.private ? <Lock size={14} /> : <BookOpen size={14} />}
+								label={<span className="font-mono text-xs">{choice.repository}</span>}
+								sub={choice.private ? "Private" : "Public"}
+								trailing={adding === choice.repository ? <RowValue>Adding…</RowValue> : undefined}
+								onClick={adding === undefined ? () => void addOne(choice.repository) : undefined}
+							/>
+						))}
+					</SettingsGroup>
+				) : reached.isPending ? (
+					<p className="m-0 px-1 text-muted-foreground text-xs">
+						Finding the repositories the app reaches…
+					</p>
+				) : (
+					!reached.isError && (
+						<p className="m-0 px-1 text-muted-foreground text-xs">
+							{!searching
+								? `The connector has every repository the app reaches on ${account}.`
+								: noMatchesLabel("repositories", query)}
+						</p>
+					)
+				)}
+			</ResponsiveDialogBody>
+			<ResponsiveDialogFooter busy={adding !== undefined}></ResponsiveDialogFooter>
+		</ResponsiveDialogContent>
 	);
 }

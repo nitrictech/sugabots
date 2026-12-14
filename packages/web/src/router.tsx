@@ -32,8 +32,10 @@ import { gitHubSetupReturnRoute, signInReturnRoute } from "./routes/connector-re
 import {
 	botConnectorRoute,
 	botConnectorsRoute,
+	botNewConnectorRoute,
 	projectConnectorRoute,
 	projectConnectorsRoute,
+	projectNewConnectorRoute,
 } from "./routes/connectors.tsx";
 import {
 	botComputerRoute,
@@ -157,6 +159,7 @@ const routeTree = rootRoute.addChildren([
 			projectFilesRoute,
 			projectFileRoute,
 			projectConnectorsRoute,
+			projectNewConnectorRoute,
 			projectConnectorRoute,
 			projectSettingsRoute,
 			projectMembersRoute,
@@ -176,6 +179,7 @@ const routeTree = rootRoute.addChildren([
 			botFilesRoute,
 			botFileRoute,
 			botConnectorsRoute,
+			botNewConnectorRoute,
 			botConnectorRoute,
 			botSettingsRoute,
 			botComputerRoute,

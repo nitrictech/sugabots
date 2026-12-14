@@ -12,15 +12,7 @@ import {
 } from "@sugabots/contracts";
 import { isApiFailure } from "@sugabots/sdk";
 import { cn } from "cn";
-import {
-	ArrowUpRight,
-	ChevronDown,
-	ChevronRight,
-	CircleCheck,
-	Code,
-	Globe,
-	Info,
-} from "lucide-react";
+import { ArrowUpRight, ChevronDown, ChevronRight, CircleCheck, Code, Globe } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import {
 	bearerAuthorization,
@@ -43,24 +35,23 @@ import {
 import { noMatchesLabel, useSearchFilter } from "@/lib/search-filter.ts";
 import { ConnectorMark } from "@/screens/connector-mark.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
-import {
-	DialogFormBody,
-	DialogFormFooter,
-	DialogFormFrame,
-	DialogFormHeader,
-	DialogFormScroll,
-	DialogFormStep,
-} from "@/ui/patterns/dialog-form.tsx";
+import { OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
+import { Page } from "@/shell/Page.tsx";
+import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { FilterField } from "@/ui/patterns/filter-field.tsx";
-import { SettingsFieldRow, SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
+import {
+	SettingsFieldRow,
+	SettingsGroup,
+	SettingsPage,
+	SettingsRow,
+} from "@/ui/patterns/settings-page.tsx";
 import { Tip } from "@/ui/patterns/tip.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
-import { Dialog } from "@/ui/primitives/dialog.tsx";
-import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { RowIcon, RowValue } from "@/ui/primitives/list-row.tsx";
 import { SegmentedControl } from "@/ui/primitives/segmented-control.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
+import { StepBackButton } from "@/ui/primitives/step-back-button.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
 import { GitHubConnectStep } from "./GitHubConnect.tsx";
 import { accessSummaryText } from "./tool-access.tsx";
@@ -71,23 +62,18 @@ import { accessSummaryText } from "./tool-access.tsx";
  * what its tools are set to, Allow, Ask or Off for all of them at once, and
  * whatever it needs (a sign-in, a reconnect) on its line. A row opens the
  * connector's own page: its address, each of its tools, and removing it.
- * Adding one is a dialog: the app and its sign-in, or any other server or HTTP
- * endpoint by its address. Each tool the server lists starts at its default.
+ * Adding one is a page of its own: the app and its sign-in, or any other server
+ * or HTTP endpoint by its address. Each tool the server lists starts at its default.
  */
 
 export function ConnectorsSettings({
 	owner,
 	signInError,
-	adding,
-	onAddingChange,
 }: {
 	/** The bot or project whose connectors these are. */
 	owner: ResourceOwner;
 	/** Why the OAuth sign-in that just returned here did not finish, in our own words. */
 	signInError?: string;
-	/** Whether the Add connector dialog is open; the page's header opens it. */
-	adding: boolean;
-	onAddingChange: (adding: boolean) => void;
 }) {
 	const canManage = resourcePermissions(owner).manageConnectors;
 	const projectId = resourceProjectId(owner);
@@ -111,7 +97,6 @@ export function ConnectorsSettings({
 		);
 	}
 	const listed = connectors.data;
-	const taken = new Set(listed.map((one) => builtInConnectorFor(one.url)?.id));
 
 	return (
 		<>
@@ -128,19 +113,6 @@ export function ConnectorsSettings({
 					<SettingsRow label={<span className="text-muted-foreground">No connectors yet</span>} />
 				)}
 			</SettingsGroup>
-			{canManage && (
-				<Dialog open={adding} onOpenChange={onAddingChange}>
-					{adding && (
-						<AddConnectorDialog
-							projectId={projectId}
-							addingTo={ownerName(owner)}
-							available={builtInConnectors.filter((builtIn) => !taken.has(builtIn.id))}
-							offersGitHub={!listed.some((one) => one.kind === "github")}
-							done={() => onAddingChange(false)}
-						/>
-					)}
-				</Dialog>
-			)}
 		</>
 	);
 }
@@ -469,49 +441,59 @@ const signInMethodNote: Record<SignInMethod, string> = {
 type Choice = BuiltInConnector | "custom" | "http" | "github";
 
 /** Adding a connector: which built-in connector, then its sign-in, or any other server by its address. */
-function AddConnectorDialog({
-	projectId,
-	addingTo,
-	available,
-	offersGitHub,
-	done,
-}: {
-	projectId: string;
-	/** Who the connector is added to: the bot or project, by name. */
-	addingTo: string;
-	available: readonly BuiltInConnector[];
-	/** Whether it may connect to GitHub, which a project, so a bot, may only once. */
-	offersGitHub: boolean;
-	done: () => void;
-}) {
+/**
+ * Adding a connector to `owner`, as a page under its Connectors: which one,
+ * then what it needs, titled by the step it is on.
+ */
+export function NewConnector({ owner }: { owner: ResourceOwner }) {
+	const projectId = resourceProjectId(owner);
+	const connectors = useConnectors(projectId);
+	const navigateToOwnerPage = useNavigateToOwnerPage();
 	const [choice, setChoice] = useState<Choice>();
+	const back = () => setChoice(undefined);
+	const listed = connectors.data ?? [];
+	const taken = new Set(listed.map((one) => builtInConnectorFor(one.url)?.id));
+	const title =
+		choice === undefined
+			? "Add a connector"
+			: choice === "github"
+				? "GitHub"
+				: choice === "custom"
+					? "Connect by URL"
+					: choice === "http"
+						? "HTTP endpoint"
+						: choice.name;
 	return (
-		<DialogFormFrame>
-			{choice === "github" ? (
-				<GitHubConnectStep projectId={projectId} onBack={() => setChoice(undefined)} done={done} />
-			) : choice === "custom" || choice === "http" ? (
-				<ByUrlStep
-					projectId={projectId}
-					kind={choice === "http" ? "http" : "mcp"}
-					onBack={() => setChoice(undefined)}
-					done={done}
-				/>
-			) : choice ? (
-				<BuiltInConnectorStep
-					projectId={projectId}
-					builtIn={choice}
-					onBack={() => setChoice(undefined)}
-				/>
-			) : (
-				<BuiltInConnectorList
-					addingTo={addingTo}
-					available={available}
-					offersGitHub={offersGitHub}
-					onChoose={setChoice}
-					done={done}
-				/>
-			)}
-		</DialogFormFrame>
+		<Page
+			title={title}
+			parent={<OwnerPageCrumb owner={owner} page="connectors" />}
+			place={{ kind: "owner", owner }}
+		>
+			<SettingsPage>
+				{!resourcePermissions(owner).manageConnectors ? (
+					<EmptyState title="No connector can be added here">
+						Only members who manage {ownerName(owner)} can add one.
+					</EmptyState>
+				) : connectors.isPending ? null : choice === "github" ? (
+					<GitHubConnectStep projectId={projectId} onBack={back} />
+				) : choice === "custom" || choice === "http" ? (
+					<ByUrlStep
+						projectId={projectId}
+						kind={choice === "http" ? "http" : "mcp"}
+						onBack={back}
+						done={() => void navigateToOwnerPage(owner, { page: "connectors" }, { replace: true })}
+					/>
+				) : choice ? (
+					<BuiltInConnectorStep projectId={projectId} builtIn={choice} onBack={back} />
+				) : (
+					<BuiltInConnectorList
+						available={builtInConnectors.filter((builtIn) => !taken.has(builtIn.id))}
+						offersGitHub={!listed.some((one) => one.kind === "github")}
+						onChoose={setChoice}
+					/>
+				)}
+			</SettingsPage>
+		</Page>
 	);
 }
 
@@ -524,18 +506,13 @@ const GITHUB_APP = {
 } as const;
 
 function BuiltInConnectorList({
-	addingTo,
 	available,
 	offersGitHub,
 	onChoose,
-	done,
 }: {
-	/** Who the connector is added to: the bot or project, by name. */
-	addingTo: string;
 	available: readonly BuiltInConnector[];
 	offersGitHub: boolean;
 	onChoose: (choice: Choice) => void;
-	done: () => void;
 }) {
 	const choices = [
 		...(offersGitHub ? [GITHUB_APP] : []),
@@ -546,69 +523,52 @@ function BuiltInConnectorList({
 		offered.description,
 	]);
 	return (
-		<DialogFormStep onSubmit={(event) => event.preventDefault()}>
-			<DialogFormHeader title={`Add to ${addingTo}`} />
-			<DialogFormBody>
-				<FilterField label="Filter connectors" value={query} onChange={setQuery} />
-				<DialogFormScroll height="picker">
-					{matches.length > 0 && (
-						<SettingsGroup>
-							{matches.map((offered) => (
-								<SettingsRow
-									key={offered.id}
-									icon={<ConnectorMark markId={offered.id} name={offered.name} size="tile" />}
-									label={offered.name}
-									sub={offered.description}
-									chevron
-									onClick={() => onChoose(offered.choice)}
-								/>
-							))}
-						</SettingsGroup>
-					)}
-					{matches.length === 0 && searching && (
-						<p className="m-0 px-1 text-muted-foreground text-xs">
-							{noMatchesLabel("connectors", query)}
-						</p>
-					)}
-					<SettingsGroup
-						label="Something else"
-						action={
-							<IconButton
-								label="For a service that offers its tools as an MCP server. The service gives you the address to paste."
-								size="icon-xs"
-								side="top"
-							>
-								<Info strokeWidth={2} />
-							</IconButton>
-						}
-					>
+		<>
+			<FilterField label="Filter connectors" value={query} onChange={setQuery} />
+			{matches.length > 0 && (
+				<SettingsGroup label="Built in" headingLevel={2}>
+					{matches.map((offered) => (
 						<SettingsRow
-							icon={
-								<RowIcon size="lg">
-									<Code size={15} strokeWidth={2.2} />
-								</RowIcon>
-							}
-							label="Connect by URL"
-							sub="Another service's tools, from the link it gives you"
+							key={offered.id}
+							icon={<ConnectorMark markId={offered.id} name={offered.name} size="tile" />}
+							label={offered.name}
+							sub={offered.description}
 							chevron
-							onClick={() => onChoose("custom")}
+							onClick={() => onChoose(offered.choice)}
 						/>
-						<SettingsRow
-							icon={
-								<RowIcon size="lg">
-									<Globe size={15} strokeWidth={2.2} />
-								</RowIcon>
-							}
-							label="HTTP endpoint"
-							sub="Any web API, by its base address"
-							chevron
-							onClick={() => onChoose("http")}
-						/>
-					</SettingsGroup>
-				</DialogFormScroll>
-			</DialogFormBody>
-			<DialogFormFooter onCancel={done} />
-		</DialogFormStep>
+					))}
+				</SettingsGroup>
+			)}
+			{matches.length === 0 && searching && (
+				<p className="m-0 px-1 text-muted-foreground text-xs">
+					{noMatchesLabel("connectors", query)}
+				</p>
+			)}
+			<SettingsGroup label="Custom" headingLevel={2}>
+				<SettingsRow
+					icon={
+						<RowIcon size="lg">
+							<Code size={15} strokeWidth={2.2} />
+						</RowIcon>
+					}
+					label="Connect by URL"
+					sub="A service's tools, from the MCP server address it gives you"
+					chevron
+					onClick={() => onChoose("custom")}
+				/>
+				<SettingsRow
+					icon={
+						<RowIcon size="lg">
+							<Globe size={15} strokeWidth={2.2} />
+						</RowIcon>
+					}
+					label="HTTP endpoint"
+					sub="Any web API, by its base address"
+					chevron
+					onClick={() => onChoose("http")}
+				/>
+			</SettingsGroup>
+		</>
 	);
 }
 
@@ -633,13 +593,9 @@ function BuiltInConnectorStep({
 	}
 
 	return (
-		<DialogFormStep onSubmit={submit}>
-			<DialogFormHeader
-				title={builtIn.name}
-				onBack={onBack}
-				backDisabled={actions.connect.isPending}
-			/>
-			<DialogFormBody>
+		<>
+			<StepBackButton onClick={onBack} disabled={actions.connect.isPending} />
+			<form onSubmit={submit} className={STEP_FORM}>
 				<div className="flex flex-col items-center gap-1.5 pb-1 text-center">
 					<ConnectorMark markId={builtIn.id} name={builtIn.name} />
 					<span className="text-xs text-muted-foreground">{builtIn.description}</span>
@@ -647,22 +603,23 @@ function BuiltInConnectorStep({
 				{actions.connect.error && (
 					<Alert variant="destructive">{failureMessage(actions.connect.error)}</Alert>
 				)}
-				<Button
-					type="submit"
-					size="lg"
-					className="mt-2 w-full"
-					disabled={actions.connect.isPending}
-				>
-					Connect {builtIn.name}
-					<ArrowUpRight aria-hidden />
-				</Button>
 				<p className="m-0 text-center text-xs text-muted-foreground">
 					You'll sign in to {builtIn.name} next.
 				</p>
-			</DialogFormBody>
-		</DialogFormStep>
+				<div className={STEP_ACTIONS}>
+					<Button type="submit" disabled={actions.connect.isPending}>
+						Connect {builtIn.name}
+						<ArrowUpRight data-icon="inline-end" aria-hidden />
+					</Button>
+				</div>
+			</form>
+		</>
 	);
 }
+
+/** A step's fields, then its actions, as on any settings page. */
+const STEP_FORM = "flex flex-col gap-4";
+const STEP_ACTIONS = "flex justify-end gap-2";
 
 type SignInMethod = "token" | "oauth" | "header";
 
@@ -746,13 +703,9 @@ function ByUrlStep({
 	}
 
 	return (
-		<DialogFormStep onSubmit={submit}>
-			<DialogFormHeader
-				title={isEndpoint ? "HTTP endpoint" : "Connect by URL"}
-				onBack={onBack}
-				backDisabled={pending}
-			/>
-			<DialogFormBody>
+		<>
+			<StepBackButton onClick={onBack} disabled={pending} />
+			<form onSubmit={submit} className={STEP_FORM}>
 				<SettingsGroup
 					note={
 						isEndpoint
@@ -829,11 +782,8 @@ function ByUrlStep({
 					) : (
 						<Alert variant="destructive">{outcome.message}</Alert>
 					))}
-			</DialogFormBody>
-			<DialogFormFooter
-				beside={
-					method !== "oauth" &&
-					!isEndpoint && (
+				<div className={STEP_ACTIONS}>
+					{method !== "oauth" && !isEndpoint && (
 						<Button
 							type="button"
 							variant="secondary"
@@ -842,12 +792,12 @@ function ByUrlStep({
 						>
 							{actions.testUnsaved.isPending ? "Testing…" : "Test"}
 						</Button>
-					)
-				}
-				action={method === "oauth" ? "Sign in" : "Add"}
-				actionDisabled={!ready || pending}
-				cancel={false}
-			/>
-		</DialogFormStep>
+					)}
+					<Button type="submit" disabled={!ready || pending}>
+						{method === "oauth" ? "Sign in" : "Add"}
+					</Button>
+				</div>
+			</form>
+		</>
 	);
 }
