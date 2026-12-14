@@ -46,14 +46,10 @@
 	},
 	"packages/web/src/screens/BotSettingsPage.tsx": {
 		"<button>": 1,
-		"Button": 4,
-		"DialogContent": 5,
 		"DropdownMenuTrigger": 9,
 		"SettingsGroup": 1,
 		"Textarea": 1,
-		"import CloseButton from @/ui/patterns/close-button.tsx": 1,
 		"import MemberAvatar from @/screens/member-avatar.tsx": 1,
-		"import SegmentedControl from @/ui/primitives/segmented-control.tsx": 1,
 		"import useRender from @base-ui/react/use-render": 1
 	},
 	"packages/web/src/screens/BotsWithoutModelNotice.tsx": {
@@ -302,7 +298,6 @@
 		"Button": 1
 	},
 	"packages/web/src/screens/WorkspaceSetup.tsx": {
-		"<input>": 1,
 		"Button": 1,
 		"IconButton": 2
 	},
@@ -368,7 +363,7 @@
 		"import useRender from @base-ui/react/use-render": 1
 	},
 	"packages/web/src/shell/AvatarPicker.tsx": {
-		"<input>": 3
+		"<input>": 1
 	},
 	"packages/web/src/shell/BotsDirectory.tsx": {
 		"IconButton": 1
@@ -392,18 +387,12 @@
 		"import useRender from @base-ui/react/use-render": 1
 	},
 	"packages/web/src/shell/NewBot.tsx": {
-		"<button>": 3,
+		"<button>": 1,
 		"<input>": 1,
-		"Button": 4,
-		"DialogContent": 4,
 		"LetterTile": 6,
-		"SectionLabel": 3,
-		"import BackButton from @/ui/primitives/back-button.tsx": 1,
-		"import BackChevron from @/ui/primitives/back-button.tsx": 1,
-		"import CloseButton from @/ui/patterns/close-button.tsx": 1,
+		"SectionLabel": 2,
 		"import LetterTile from @/ui/patterns/letter-tile.tsx": 1,
-		"import SectionLabel from @/ui/primitives/section-label.tsx": 1,
-		"import SegmentedControl from @/ui/primitives/segmented-control.tsx": 1
+		"import SectionLabel from @/ui/primitives/section-label.tsx": 1
 	},
 	"packages/web/src/shell/NotificationsPrompt.tsx": {
 		"import CloseButton from @/ui/patterns/close-button.tsx": 1
