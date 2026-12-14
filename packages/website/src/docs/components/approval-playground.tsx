@@ -17,8 +17,8 @@ import { ChoiceChips } from "@/components/ui/choice-chips";
 /** A tool's tool access, as the app labels it. */
 const toolAccesses = {
 	off: "Off",
-	ask: "Ask",
-	allow: "Allow",
+	ask: "Ask first",
+	allow: "Allowed",
 } as const;
 type ToolAccess = keyof typeof toolAccesses;
 

@@ -19,8 +19,8 @@ unless someone turns them off for it.
   [`ALLOW_PRIVATE_WEB_FETCH_NETWORK`](/docs/configuration#network).
 - **Search the web** uses the workspace's [search provider](/docs/web-search#choose-a-provider).
 
-To turn one off for a bot, open the bot's settings, go to **Tools**, and use
-**Turn off**.
+To turn one off for a bot, open the bot's settings, go to **Built-in tools**, and turn
+it off.
 
 Bots can also [ask each other for help](/docs/chats#bots-asking-bots).
 That's always on.
@@ -34,15 +34,15 @@ the member's role and the work the bot is doing allow the call:
 | Tool access | What happens |
 | --- | --- |
 | Off | Every call is refused, and the bot is told the tool is off |
-| Ask | Every call waits for a member |
-| Allow | Every call runs straight away |
+| Ask first | Every call waits for a member |
+| Allowed | Every call runs straight away |
 
 A [personal bot](/docs/bots#public-private-and-personal) asks its creator before every
-call that changes something, even on **Allow**, because it can reach everything
+call that changes something, even on **Allowed**, because it can reach everything
 they can.
 
-Until someone chooses, a tool is on **Allow** when the connector says it only
-reads, on **Off** when it says the tool deletes or overwrites, and on **Ask**
+Until someone chooses, a tool is on **Allowed** when the connector says it only
+reads, on **Off** when it says the tool deletes or overwrites, and on **Ask first**
 otherwise. A choice stays, even while the connector stops listing the tool. Turning a tool off
 also stops a call someone already allowed but that hasn't run yet.
 
@@ -56,7 +56,7 @@ can be set on its own.
 
 Set the tool's access and pick what the bot wants to do. A member's role and the kind of work the bot is doing can also affect
 whether a call runs or needs approval. For example, Sugabots refuses a call
-that would write to a connector for a viewer in a project, even on **Allow**.
+that would write to a connector for a viewer in a project, even on **Allowed**.
 
 <ApprovalPlayground />
 
