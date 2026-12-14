@@ -5,7 +5,6 @@ import { cruise } from "dependency-cruiser";
 import config from "../.dependency-cruiser.cjs";
 import { uiViolations, type Violation } from "./ui-use.ts";
 
-const record = "lint/ui-ratchet.json";
 type Counts = Record<string, Record<string, number>>;
 
 async function dependencies() {
@@ -40,9 +39,10 @@ async function dependencies() {
 
 async function measure() {
 	const { imports, modules } = await dependencies();
-	const counts: Counts = {};
+	const ui: Counts = {};
+	const elements: Counts = {};
 	const details = new Map<string, Violation[]>();
-	for (const { source: file } of modules) {
+	for (const file of modules.map(({ source }) => source).sort()) {
 		if (
 			!imports.has(file) &&
 			(!file.startsWith("packages/web/src/") ||
@@ -53,24 +53,26 @@ async function measure() {
 		const found = uiViolations(file, readFileSync(file, "utf8"), imports.get(file));
 		if (!found.length) continue;
 		details.set(file, found);
-		const groups = Map.groupBy(found, (v) => v.key);
-		counts[file] = Object.fromEntries(
-			[...groups.keys()].sort().map((key) => [key, groups.get(key)?.length ?? 0]),
-		);
+		const groups = Map.groupBy(found, (violation) => violation.key);
+		for (const key of [...groups.keys()].sort()) {
+			const group = groups.get(key);
+			if (!group) continue;
+			const counts = group[0]?.productElement ? elements : ui;
+			counts[file] ??= {};
+			counts[file][key] = group.length;
+		}
 	}
-	return {
-		counts: Object.fromEntries(
-			Object.keys(counts)
-				.sort()
-				.map((file) => [file, counts[file] ?? {}]),
-		),
-		details,
-	};
+	// Start the new rule with its own counts while preserving every existing limit.
+	const records = [
+		{ path: "lint/ui-ratchet.json", counts: ui },
+		{ path: "lint/ui-element-ratchet.json", counts: elements },
+	];
+	return { records, details };
 }
 
 // A PR editing the record itself must still fit under the base branch's counts.
 // The first PR introducing this file has no earlier counts to compare against.
-function baseCounts() {
+function baseCounts(record: string) {
 	const base = process.env.UI_RATCHET_BASE;
 	if (!base) return;
 	const git = (...args: string[]) => execFileSync("git", args, { encoding: "utf8" });
@@ -97,10 +99,13 @@ export function changes(actual: Counts, recorded: Counts, base?: Counts) {
 }
 
 if (import.meta.main) {
-	const { counts, details } = await measure();
-	const recorded: Counts = JSON.parse(readFileSync(record, "utf8"));
-	const base = baseCounts();
-	const { increases, stale } = changes(counts, recorded, base);
+	const { records, details } = await measure();
+	const results = records.map(({ path, counts }) => {
+		const recorded: Counts = JSON.parse(readFileSync(path, "utf8"));
+		return changes(counts, recorded, baseCounts(path));
+	});
+	const increases = results.flatMap((result) => result.increases);
+	const stale = results.flatMap((result) => result.stale);
 	if (increases.length) {
 		for (const { file, key, allowed, count } of increases) {
 			console.error(`${file} ${key}: ${allowed} -> ${count}`);
@@ -111,7 +116,9 @@ if (import.meta.main) {
 		process.exitCode = 1;
 	}
 	if (process.argv.includes("--update") && !process.exitCode) {
-		writeFileSync(record, `${JSON.stringify(counts, null, "\t")}\n`);
+		for (const { path, counts } of records) {
+			writeFileSync(path, `${JSON.stringify(counts, null, "\t")}\n`);
+		}
 	} else if (stale.length) {
 		console.error(`Lower the UI ratchet with bun run lint:ui --update\n${stale.join("\n")}`);
 		process.exitCode = 1;
