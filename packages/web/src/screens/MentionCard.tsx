@@ -1,4 +1,3 @@
-import { Popover } from "@base-ui/react/popover";
 import {
 	type BotParticipant,
 	type MemberParticipant,
@@ -9,8 +8,9 @@ import { useBot } from "@/lib/bots.ts";
 import { useMemberships, useWorkspace } from "@/lib/workspace.ts";
 import { MemberAvatar } from "@/screens/member-avatar.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
-import { PopoverContent } from "@/ui/primitives/popover.tsx";
-import { TitleTag } from "@/ui/primitives/title-tag.tsx";
+import { Badge } from "@/ui/primitives/badge.tsx";
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/ui/primitives/popover.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import type { GroupMention, MentionTarget } from "./mentions.tsx";
 
 /**
@@ -38,10 +38,8 @@ export function MentionCard({
 }) {
 	const chip = "chip" in opensFrom ? opensFrom : undefined;
 	return (
-		<Popover.Root open={open} onOpenChange={onOpenChange}>
-			{"trigger" in opensFrom && (
-				<Popover.Trigger nativeButton={false} render={opensFrom.trigger} />
-			)}
+		<Popover open={open} onOpenChange={onOpenChange}>
+			{"trigger" in opensFrom && <PopoverTrigger nativeButton={false} render={opensFrom.trigger} />}
 			<PopoverContent
 				anchor={chip?.chip}
 				finalFocus={chip ? false : undefined}
@@ -52,7 +50,6 @@ export function MentionCard({
 					onOpenChange(false);
 					chip?.returnFocus();
 				}}
-				className="w-72 p-3"
 			>
 				{target.kind === "group" ? (
 					<GroupCard group={target} />
@@ -62,7 +59,7 @@ export function MentionCard({
 					<MemberCard member={target} />
 				)}
 			</PopoverContent>
-		</Popover.Root>
+		</Popover>
 	);
 }
 
@@ -82,10 +79,10 @@ function CardHeading({
 				{face}
 			</span>
 			<div className="flex min-w-0 flex-col gap-px">
-				<Popover.Title className="m-0 flex min-w-0 items-center gap-2 font-semibold text-sm leading-snug">
-					{title}
-				</Popover.Title>
-				<span className="truncate text-muted-foreground text-xs">{subtitle}</span>
+				<PopoverTitle className="flex min-w-0 items-center gap-2">{title}</PopoverTitle>
+				<Text size="xs" tone="muted" className="truncate">
+					{subtitle}
+				</Text>
 			</div>
 		</div>
 	);
@@ -97,7 +94,9 @@ function MemberCard({ member }: { member: MemberParticipant }) {
 			face={<MemberAvatar member={member} size={40} />}
 			title={
 				<>
-					<span className="truncate">{member.name}</span>
+					<Text weight="semibold" className="truncate">
+						{member.name}
+					</Text>
 					<MemberRole memberId={member.id} />
 				</>
 			}
@@ -112,7 +111,7 @@ function MemberRole({ memberId }: { memberId: string }) {
 	const { data: memberships } = useMemberships(workspace?.id);
 	const role = memberships?.find((membership) => membership.member.id === memberId)?.role;
 	if (!role) return null;
-	return <TitleTag>{workspaceRoleLabel(role)}</TitleTag>;
+	return <Badge variant="secondary">{workspaceRoleLabel(role)}</Badge>;
 }
 
 function BotCard({ bot }: { bot: BotParticipant }) {
@@ -122,8 +121,10 @@ function BotCard({ bot }: { bot: BotParticipant }) {
 				face={<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={40} />}
 				title={
 					<>
-						<span className="truncate">{bot.name}</span>
-						<TitleTag>Bot</TitleTag>
+						<Text weight="semibold" className="truncate">
+							{bot.name}
+						</Text>
+						<Badge variant="secondary">Bot</Badge>
 					</>
 				}
 				subtitle={`@${bot.handle}`}
@@ -138,9 +139,9 @@ function BotDescription({ botId }: { botId: string }) {
 	const description = useBot(botId)?.description;
 	if (!description) return null;
 	return (
-		<p className="m-0 mt-2.5 wrap-break-word text-foreground text-xs leading-normal">
+		<Text as="p" size="xs" tone="foreground" className="mt-2.5 wrap-break-word">
 			{description}
-		</p>
+		</Text>
 	);
 }
 
@@ -157,12 +158,12 @@ function GroupCard({ group }: { group: GroupMention }) {
 	const others = members.length - listed.length;
 	return (
 		<>
-			<Popover.Title className="m-0 font-semibold text-sm leading-snug">
-				@{group.handle}
-			</Popover.Title>
-			<ul aria-label="Notifies" className="m-0 mt-2.5 flex list-none flex-col gap-1.5 p-0">
+			<PopoverTitle>
+				<Text weight="semibold">@{group.handle}</Text>
+			</PopoverTitle>
+			<ul aria-label="Notifies" className="mt-2.5 flex flex-col gap-1.5">
 				{listed.map((member) => (
-					<li key={member.id} className="flex min-w-0 items-center gap-2 text-sm">
+					<li key={member.id} className="flex min-w-0 items-center gap-2">
 						<span aria-hidden className="flex">
 							<MemberAvatar member={member} size={20} />
 						</span>
@@ -170,7 +171,11 @@ function GroupCard({ group }: { group: GroupMention }) {
 					</li>
 				))}
 			</ul>
-			{others > 0 && <p className="m-0 mt-1.5 text-muted-foreground text-xs">and {others} more</p>}
+			{others > 0 && (
+				<Text as="p" size="xs" tone="muted" leading="auto" className="mt-1.5">
+					and {others} more
+				</Text>
+			)}
 		</>
 	);
 }
