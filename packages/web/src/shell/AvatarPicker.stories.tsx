@@ -67,7 +67,7 @@ export const ProjectColors = meta.story({
 	render: () => <ProjectLook />,
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(canvas.getByRole("button", { name: "Change color" }));
-		const colors = await screen.findByRole("radiogroup", { name: "Color" });
+		const colors = await screen.findByRole("group", { name: "Color" });
 		await userEvent.click(within(colors).getByRole("radio", { name: "amber" }));
 		await expect(within(colors).getByRole("radio", { name: "amber" })).toBeChecked();
 	},

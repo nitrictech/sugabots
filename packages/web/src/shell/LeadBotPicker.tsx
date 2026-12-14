@@ -84,14 +84,16 @@ export function LeadBotPicker({
 					aria-label={lead ? `Lead bot: ${lead.name}` : "Lead bot"}
 					aria-invalid={invalid || undefined}
 					aria-describedby={invalid && id ? `${id}-problem` : undefined}
-					className="h-auto min-w-0 flex-1 justify-between py-1.5 font-normal"
+					className="min-w-0 flex-1 justify-between"
 				/>
 			}
 		>
 			{lead ? (
-				<BotChoice bot={lead} />
+				<BotChoice bot={lead} described={false} />
 			) : (
-				<Text tone="muted">{isPending ? "Loading bots…" : "Choose a bot"}</Text>
+				<Text tone="muted" weight="normal">
+					{isPending ? "Loading bots…" : "Choose a bot"}
+				</Text>
 			)}
 		</BotPicker>
 	);
@@ -157,8 +159,11 @@ export function BotPicker({
 	);
 }
 
-/** A bot as a choice: its face, its name, and as much of its description as fits on a line. */
-function BotChoice({ bot }: { bot: Bot }) {
+/**
+ * A bot as a choice: its face, its name, and, when `described`, as much of its
+ * description as fits on a line.
+ */
+function BotChoice({ bot, described = true }: { bot: Bot; described?: boolean }) {
 	return (
 		<span className="flex min-w-0 items-center gap-2.5 text-left">
 			<span aria-hidden className="shrink-0">
@@ -168,7 +173,7 @@ function BotChoice({ bot }: { bot: Bot }) {
 				<Text size="sm" weight="medium" className="truncate">
 					{bot.name}
 				</Text>
-				{bot.description && (
+				{described && bot.description && (
 					<Text size="xs" tone="muted" className="truncate">
 						{bot.description}
 					</Text>
