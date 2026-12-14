@@ -28,6 +28,8 @@ import { resourcePermissions, resourceProjectId } from "@/lib/resource-owner.tsx
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { ResizeHandle } from "@/ui/primitives/resize-handle.tsx";
+import { Separator } from "@/ui/primitives/separator.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import type { AutomationsView } from "./AutomationsStage.tsx";
 import { ChatBeside } from "./ChatBeside.tsx";
 import { ChatFooter } from "./ChatFooter.tsx";
@@ -226,7 +228,7 @@ export function ChatPane({
 				}
 				className={cn(
 					"relative flex min-w-0 flex-1 flex-col",
-					staged && "md:w-chat-pane md:flex-none md:border-border md:border-r",
+					staged && "md:w-chat-pane md:flex-none",
 				)}
 			>
 				{staged && (
@@ -320,17 +322,18 @@ export function ChatPane({
 							onJumpToMessage={jumpTo}
 						/>
 						{position.missingPoint && (
-							<p role="status" className="m-0 px-5 py-2 text-center text-muted-foreground text-xs">
-								Couldn't find the message you opened in this chat.{" "}
-								<Button
-									variant="ghost"
-									size="xs"
-									className="rounded-sm text-xs"
-									onClick={(event) => position.scrollToLatestFrom(event.currentTarget)}
-								>
-									Go to latest
-								</Button>
-							</p>
+							<div className="px-5 py-2">
+								<Text as="p" role="status" size="xs" tone="muted" align="center" leading="auto">
+									Couldn't find the message you opened in this chat.{" "}
+									<Button
+										variant="ghost"
+										size="xs"
+										onClick={(event) => position.scrollToLatestFrom(event.currentTarget)}
+									>
+										Go to latest
+									</Button>
+								</Text>
+							</div>
 						)}
 						<ChatNotices notices={notices} />
 					</ChatLog>
@@ -342,6 +345,7 @@ export function ChatPane({
 					/>
 				</FileDropTarget>
 			</div>
+			{staged && <Separator orientation="vertical" className="max-md:hidden" />}
 			<ChatBeside
 				chatLocation={chatLocation}
 				details={details}

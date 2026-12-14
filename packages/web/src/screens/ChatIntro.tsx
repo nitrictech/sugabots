@@ -3,6 +3,7 @@ import type { ChatLocation } from "@/lib/chats.ts";
 import { formatTimeAfterVerb } from "@/lib/list-time.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
+import { Heading, Text } from "@/ui/primitives/typography.tsx";
 import { outcomeOf, RunStatus } from "./AutomationRun.tsx";
 import { leadOf } from "./chat-location.ts";
 
@@ -56,20 +57,22 @@ function RunChatIntro({
 }) {
 	return (
 		<div className="flex flex-col gap-2 px-5 pt-2 pb-3.5">
-			<h2 className="m-0 font-bold text-2xl text-foreground leading-tight tracking-normal text-balance max-md:text-xl">
+			<Heading level={2} size="2xl" className="text-balance">
 				{run.automationName}
-			</h2>
-			<p className="m-0 flex max-w-xl items-center gap-3 text-sm text-muted-foreground leading-normal">
+			</Heading>
+			<Text as="p" size="sm" tone="muted" className="flex max-w-xl items-center gap-3">
 				<RunStatus outcome={outcomeOf(run.state, run.posted)} className="text-sm" />
 				<span>Run {formatTimeAfterVerb(new Date(run.acceptedAt), new Date())}</span>
-			</p>
+			</Text>
 			{run.state === "failed" && run.error && !showsRunError && (
-				<p className="m-0 text-sm text-destructive">{run.error}</p>
+				<Text as="p" size="sm" tone="destructive" leading="auto">
+					{run.error}
+				</Text>
 			)}
 			{!canAnswer && (
-				<p className="m-0 text-sm text-muted-foreground">
+				<Text as="p" size="sm" tone="muted" leading="auto">
 					The bot that ran this can no longer reply here.
-				</p>
+				</Text>
 			)}
 		</div>
 	);
@@ -79,12 +82,10 @@ function RunChatIntro({
 function AutomationFeedIntro({ title, lead }: { title: string; lead: BotParticipant | undefined }) {
 	return (
 		<div className="flex flex-col gap-1.5 px-5 pt-6 pb-4">
-			<h2 className="m-0 font-semibold text-xl text-foreground leading-tight tracking-tight">
-				{title}
-			</h2>
-			<p className="m-0 text-xs text-muted-foreground">
+			<Heading level={2}>{title}</Heading>
+			<Text as="p" size="xs" tone="muted" leading="auto">
 				{lead && `Runs as ${lead.name}. `}Each run posts here.
-			</p>
+			</Text>
 		</div>
 	);
 }
@@ -93,13 +94,13 @@ function AutomationFeedIntro({ title, lead }: { title: string; lead: BotParticip
 function ProjectChatIntro({ project, name }: { project: Project; name: string }) {
 	return (
 		<div className="flex flex-col gap-2 px-5 pt-2 pb-3.5">
-			<h2 className="m-0 font-semibold text-2xl text-foreground leading-tight tracking-tight text-balance max-md:text-xl">
+			<Heading level={2} size="2xl" className="text-balance">
 				{name}
-			</h2>
-			<p className="m-0 flex max-w-xl items-center gap-2 text-sm text-muted-foreground leading-normal">
+			</Heading>
+			<Text as="p" size="sm" tone="muted" className="flex max-w-xl items-center gap-2">
 				<ProjectInitial project={project} />
 				In {project.name}
-			</p>
+			</Text>
 		</div>
 	);
 }
@@ -110,23 +111,25 @@ function BotChatIntro({ bot, title }: { bot: Bot; title: string | undefined }) {
 	if (title) {
 		return (
 			<div className="flex flex-col gap-2 px-5 pt-2 pb-3.5">
-				<h2 className="m-0 font-semibold text-2xl text-foreground leading-tight tracking-tight text-balance max-md:text-xl">
+				<Heading level={2} size="2xl" className="text-balance">
 					{title}
-				</h2>
-				<p className="m-0 flex max-w-xl items-center gap-2 text-sm text-muted-foreground leading-normal">
+				</Heading>
+				<Text as="p" size="sm" tone="muted" className="flex max-w-xl items-center gap-2">
 					<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={20} />
 					With {bot.name}
-				</p>
+				</Text>
 			</div>
 		);
 	}
 	return (
 		<div className="flex flex-col gap-2 px-5 pt-2 pb-3.5">
 			<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={64} />
-			<h2 className="m-0 pt-1 font-semibold text-2xl text-foreground tracking-tight">{bot.name}</h2>
-			<p className="m-0 max-w-xl text-sm text-muted-foreground leading-normal">
+			<Heading level={2} size="2xl" className="mt-1">
+				{bot.name}
+			</Heading>
+			<Text as="p" size="sm" tone="muted" className="max-w-xl">
 				This is the start of your chat with {bot.name}.{bot.description && ` ${bot.description}`}
-			</p>
+			</Text>
 		</div>
 	);
 }

@@ -24,7 +24,7 @@ const meta = preview.meta({
 	args: { typers: [growthDesk] as const },
 });
 
-/** Typing is a bot at work on its reply: three moving dots and its name, where the reply will land. */
+/** Typing is a bot at work on its reply: a spinner and its name, where the reply will land. */
 export const Typing = meta.story({
 	play: async ({ canvas }) => {
 		await expect(canvas.getByRole("status", { name: "Growth Desk is typing" })).toBeVisible();

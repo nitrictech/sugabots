@@ -95,7 +95,6 @@
 		"<button>": 1
 	},
 	"packages/web/src/screens/ChatPane.tsx": {
-		"Button": 2,
 		"import ResizeHandle from @/ui/primitives/resize-handle.tsx": 1
 	},
 	"packages/web/src/screens/ComposerAttachments.tsx": {
@@ -326,9 +325,6 @@
 	"packages/web/src/screens/ToolCallValue.tsx": {
 		"<a>": 1,
 		"Button": 1
-	},
-	"packages/web/src/screens/TypingIndicator.tsx": {
-		"import TypingDots from @/ui/primitives/typing-dots.tsx": 1
 	},
 	"packages/web/src/screens/UsageSettings.tsx": {
 		"<button>": 1,

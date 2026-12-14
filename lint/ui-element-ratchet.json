@@ -69,10 +69,6 @@
 		"<header> classes": 12,
 		"<span> classes": 15
 	},
-	"packages/web/src/screens/ChatIntro.tsx": {
-		"<h2> classes": 28,
-		"<p> classes": 18
-	},
 	"packages/web/src/screens/ChatLog.tsx": {
 		"<div> classes": 11
 	},
@@ -92,13 +88,6 @@
 		"<button> classes": 2,
 		"<div> classes": 15,
 		"<span> classes": 32
-	},
-	"packages/web/src/screens/ChatNotices.tsx": {
-		"<p> classes": 2
-	},
-	"packages/web/src/screens/ChatPane.tsx": {
-		"<div> classes": 2,
-		"<p> classes": 4
 	},
 	"packages/web/src/screens/ChatTimeline.tsx": {
 		"<p> classes": 5,
@@ -402,7 +391,7 @@
 		"<span> classes": 3
 	},
 	"packages/web/src/screens/TypingIndicator.tsx": {
-		"<div> classes": 5
+		"<div> classes": 1
 	},
 	"packages/web/src/screens/UsageSettings.stories.tsx": {
 		"<div> classes": 1
