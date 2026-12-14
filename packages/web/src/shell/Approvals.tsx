@@ -16,11 +16,13 @@ import {
 	PendingApprovalAnswer,
 	RequestChatLink,
 } from "@/screens/ApprovalPage.tsx";
+import type { AnswerOutcome } from "@/screens/ConnectorQuestionCard.tsx";
 import { ConnectorMark } from "@/screens/connector-mark.tsx";
 import { ApprovalDestination, FoldedRequest } from "@/screens/ToolApprovalCard.tsx";
 import { awaitsAnswer, awaitsApproval } from "@/screens/tool-activity.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { ListTime, Page } from "@/shell/Page.tsx";
+import { Alert, AlertDescription, AlertTitle } from "@/ui/primitives/alert.tsx";
 import { SectionLabel } from "@/ui/primitives/section-label.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
 
@@ -38,6 +40,14 @@ export function Approvals() {
 	const waiting = approvals.data?.waiting ?? [];
 	const answered = approvals.data?.answered ?? [];
 	const [showAll, setShowAll] = useState(false);
+	// A question answered here after it closed leaves the list like an answered
+	// one, so the list says which closed first.
+	const [closedHere, setClosedHere] = useState<ApprovalRequest[]>([]);
+	const answeredFrom = (request: ApprovalRequest) => (outcome: AnswerOutcome | undefined) =>
+		setClosedHere((closed) => [
+			...closed.filter((earlier) => earlier.call.id !== request.call.id),
+			...(outcome === "closed" ? [request] : []),
+		]);
 	const answeredShown = showAll ? answered : answered.slice(0, ANSWERED_SHOWN);
 
 	return (
@@ -48,6 +58,15 @@ export function Approvals() {
 				)}
 				{approvals.isSuccess && (
 					<>
+						{closedHere.map((request) => (
+							<Alert key={request.call.id}>
+								<AlertTitle>Question closed</AlertTitle>
+								<AlertDescription>
+									The question {request.bot.name} was waiting on closed before your answer reached
+									it.
+								</AlertDescription>
+							</Alert>
+						))}
 						{waiting.length === 0 ? (
 							<NothingWaiting />
 						) : (
@@ -59,7 +78,11 @@ export function Approvals() {
 										return (
 											<li key={question?.id ?? call.id}>
 												{awaitsAnswer(call) && question ? (
-													<ListedQuestionCard request={request} question={question} />
+													<ListedQuestionCard
+														request={request}
+														question={question}
+														onAnswering={answeredFrom(request)}
+													/>
 												) : (
 													<WaitingCard request={request} />
 												)}

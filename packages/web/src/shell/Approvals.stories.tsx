@@ -1,11 +1,12 @@
 import type {
 	AnsweredApproval,
 	ApprovalRequest,
+	AskedQuestion,
 	ToolCallPart,
 	WorkspaceApprovals,
 } from "@sugabots/contracts";
 import { HttpResponse, http } from "msw";
-import { expect, within } from "storybook/test";
+import { expect, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { storyApproval } from "@/shell/approval-story.test-support.ts";
 import { revenue } from "@/shell/story-fixtures.test-support.ts";
@@ -168,6 +169,71 @@ export const Clear = meta.story({
 	play: async ({ canvas }) => {
 		await expect(await canvas.findByText(/^Nothing waiting/)).toBeVisible();
 		await expect(canvas.getByRole("link", { name: /Send email/ })).toHaveTextContent("Allowed");
+	},
+});
+
+const askedQuestion: AskedQuestion = {
+	id: "0199a3a0-0000-7000-8000-0000000007c1",
+	askerId: "0199a3a0-0000-7000-8000-0000000007a1",
+	askerName: "Rowan Ellis",
+	status: "pending",
+	askedAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+	settledAt: null,
+	message: "Which plan should the quote use?",
+	request: {
+		mode: "form",
+		form: {
+			fields: [
+				{
+					name: "plan",
+					required: true,
+					field: {
+						kind: "choice",
+						label: "Plan",
+						options: [
+							{ value: "annual", label: "Annual" },
+							{ value: "monthly", label: "Monthly" },
+						],
+					},
+				},
+			],
+		},
+	},
+};
+const { message: _, request: __, ...questionState } = askedQuestion;
+const questionRequest = request("09", "stripe__send_quote", null);
+const asking: ApprovalRequest = {
+	...questionRequest,
+	call: { ...questionRequest.call, status: "running", question: questionState },
+	question: askedQuestion,
+};
+
+/** A question answered here after it closed leaves the list, saying it closed first. */
+export const QuestionClosedFirst = meta.story({
+	beforeEach({ msw }) {
+		let closed = false;
+		msw.use(
+			http.post(`${API}/tool-calls/${asking.call.id}/question`, () => {
+				closed = true;
+				return HttpResponse.json(
+					{ _tag: "Conflict", message: "This question was already answered or has closed." },
+					{ status: 409 },
+				);
+			}),
+			http.get(`${API}/workspaces/:workspace/chats/approvals`, () =>
+				HttpResponse.json({ ...approvals, waiting: closed ? [] : [asking] }),
+			),
+		);
+	},
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(await canvas.findByRole("button", { name: "Decline" }));
+		// The card's own error shows first, until the question leaves the list.
+		await waitFor(() =>
+			expect(canvas.getByRole("alert")).toHaveTextContent(
+				/Question closed.*before your answer reached it/,
+			),
+		);
+		await expect(canvas.queryByRole("button", { name: "Decline" })).toBeNull();
 	},
 });
 
