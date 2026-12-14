@@ -432,9 +432,6 @@
 		"SidebarMenuButton": 3,
 		"import AttentionDot from @/shell/attention-dot.tsx": 1
 	},
-	"packages/web/src/shell/LeadBotPicker.tsx": {
-		"DropdownMenuTrigger": 9
-	},
 	"packages/web/src/shell/MobileHome.tsx": {
 		"SectionLabel": 2,
 		"import SectionLabel from @/ui/primitives/section-label.tsx": 1,
@@ -457,9 +454,6 @@
 		"import LetterTile from @/ui/patterns/letter-tile.tsx": 1,
 		"import SearchField from @/ui/patterns/search-field.tsx": 1,
 		"import SectionLabel from @/ui/primitives/section-label.tsx": 1,
-		"import SegmentedControl from @/ui/primitives/segmented-control.tsx": 1
-	},
-	"packages/web/src/shell/NewProject.tsx": {
 		"import SegmentedControl from @/ui/primitives/segmented-control.tsx": 1
 	},
 	"packages/web/src/shell/NotificationsPrompt.tsx": {

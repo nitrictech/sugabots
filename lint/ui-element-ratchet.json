@@ -564,9 +564,6 @@
 	"packages/web/src/shell/HelpMenu.tsx": {
 		"<span> classes": 4
 	},
-	"packages/web/src/shell/LeadBotPicker.tsx": {
-		"<span> classes": 1
-	},
 	"packages/web/src/shell/MobileHome.tsx": {
 		"<div> classes": 1,
 		"<h1> classes": 4,
