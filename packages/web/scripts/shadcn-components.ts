@@ -342,7 +342,7 @@ export const shadcnComponents: Record<string, ShadcnComponent> = {
 	},
 	"scroll-area": {
 		description:
-			"A bounded pane that needs its own scroller. For dialog lists, scroll the Dialog body. For adjustable pane sizes, use Resizable. For long data split into pages, use Pagination. On native scrollers, `scrollbar-slim` gives the scrollbar a thin thumb and a transparent track.",
+			"A bounded pane that needs its own scroller. For dialog lists, scroll the Dialog body. For adjustable pane sizes, use Resizable. For long data split into pages, use Pagination. Native scrollers already draw a thin thumb with no track.",
 		examples: {
 			Horizontal: "Add a horizontal scrollbar for wide content.",
 		},

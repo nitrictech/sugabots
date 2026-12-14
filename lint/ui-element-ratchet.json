@@ -70,7 +70,7 @@
 		"<span> classes": 15
 	},
 	"packages/web/src/screens/ChatLog.tsx": {
-		"<div> classes": 11
+		"<div> classes": 10
 	},
 	"packages/web/src/screens/ChatMessages.stories.tsx": {
 		"<div> classes": 1
