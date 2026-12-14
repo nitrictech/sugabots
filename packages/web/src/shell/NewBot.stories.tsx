@@ -142,13 +142,13 @@ export const MadeAsShown = meta.story({
 	},
 	play: async ({ args, userEvent }) => {
 		const dialog = await screen.findByRole("dialog", { name: "New bot" });
+		await userEvent.type(within(dialog).getByRole("textbox", { name: "Name" }), "Support Desk");
 		await userEvent.click(within(dialog).getByRole("button", { name: "Color, shape and eyes" }));
 		await userEvent.click(within(dialog).getByRole("radio", { name: "teal" }));
 		await userEvent.click(within(dialog).getByRole("radio", { name: "star" }));
 		await userEvent.click(within(dialog).getByRole("tab", { name: "Eyes" }));
 		await userEvent.click(within(dialog).getByRole("radio", { name: "wink" }));
 		await userEvent.click(within(dialog).getByRole("button", { name: "Back" }));
-		await userEvent.type(within(dialog).getByRole("textbox", { name: "Name" }), "Support Desk");
 		await userEvent.click(within(dialog).getByRole("button", { name: "Create" }));
 		await waitFor(() => expect(args.onCreated).toHaveBeenCalled());
 		await expect(created).toEqual([
