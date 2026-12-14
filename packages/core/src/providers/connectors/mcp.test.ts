@@ -121,6 +121,10 @@ async function askingServer(request: IncomingMessage, response: ServerResponse, 
 				.catch((cause: unknown) => ({ refused: String(cause) })),
 		),
 	);
+	// Asks on the session's own stream rather than the call's, as some 2025 servers do.
+	mcp.registerTool("askAside", { description: "Asks apart from the call." }, async () =>
+		reply(await mcp.server.elicitInput({ message: "Which space?", requestedSchema: spaceSchema })),
+	);
 	mcp.registerTool("capabilities", { description: "Says what the client takes." }, async () =>
 		reply(mcp.server.getClientCapabilities() ?? {}),
 	);
@@ -251,7 +255,7 @@ describe("a server's questions partway through a call", () => {
 	});
 	const callOptions = { toolCallId: "call-1", messages: [], context: undefined };
 
-	/** Calls `tool` in a fresh session opened as `options` says, with `ask` answering. */
+	/** Calls `tool` in a fresh session, taking questions unless `takesQuestions` is false, with `ask` answering. */
 	async function callAsking(
 		path: string,
 		tool: string,
@@ -316,6 +320,44 @@ describe("a server's questions partway through a call", () => {
 			expect(told).toEqual([
 				{ action: "accept", content: { space: "Design" } },
 				{ action: "accept", content: { space: "Growth" } },
+			]);
+		} finally {
+			await session.close();
+		}
+	});
+
+	it("puts a question asked apart from any call to the session's one running call", async () => {
+		const ask = vi.fn<AskAsker>(async () => ({ action: "accept", content: { space: "Design" } }));
+
+		expect(await callAsking("/asking-mcp", "askAside", ask)).toEqual({
+			action: "accept",
+			content: { space: "Design" },
+		});
+		expect(ask).toHaveBeenCalledOnce();
+	});
+
+	it("asks nobody a question asked apart from any call while several run", async () => {
+		const session = await connectServer(target("/asking-mcp"), fetch, { takesQuestions: true });
+		try {
+			const listing = await session.list();
+			const ask = vi.fn<AskAsker>(async () => ({ action: "decline" }));
+			const told = await Promise.all(
+				["one", "two"].map(async (toolCallId) => {
+					const result = (await session.run(
+						listing,
+						"askAside",
+						{},
+						{ ...callOptions, toolCallId },
+						ask,
+					)) as { content: { text: string }[] };
+					return JSON.parse(result.content[0]?.text ?? "null");
+				}),
+			);
+
+			expect(ask).not.toHaveBeenCalled();
+			expect(told).toEqual([
+				expect.objectContaining({ action: "cancel" }),
+				expect.objectContaining({ action: "cancel" }),
 			]);
 		} finally {
 			await session.close();

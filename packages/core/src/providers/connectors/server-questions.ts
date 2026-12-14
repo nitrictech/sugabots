@@ -1,10 +1,10 @@
 import type {
-	QuestionContent,
+	QuestionAnswer,
 	QuestionField,
 	QuestionForm,
 	QuestionRequest,
 } from "@sugabots/contracts";
-import { valueMismatch } from "@sugabots/contracts";
+import { lengthSchema, valueMismatch } from "@sugabots/contracts";
 import { Option, Schema } from "effect";
 
 /**
@@ -20,10 +20,7 @@ export interface ServerQuestion {
 }
 
 /** What the server is told of its question: answered, turned down, or left unanswered. */
-export type ServerAnswer =
-	| { readonly action: "accept"; readonly content?: QuestionContent }
-	| { readonly action: "decline" }
-	| { readonly action: "cancel" };
+export type ServerAnswer = QuestionAnswer | { readonly action: "cancel" };
 
 /** What the server is told of a question nobody can answer, or nobody did. */
 export const NOBODY_ANSWERED: ServerAnswer = { action: "cancel" };
@@ -40,7 +37,6 @@ const MAX_TEXT_CHARACTERS = 500;
 const MAX_URL_CHARACTERS = 2_048;
 
 const shortText = Schema.String.check(Schema.isMaxLength(MAX_TEXT_CHARACTERS));
-const length = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 const options = <S extends Schema.Top>(option: S) =>
 	Schema.NonEmptyArray(option).check(Schema.isMaxLength(MAX_OPTIONS));
 
@@ -56,12 +52,12 @@ const RawProperty = Schema.Struct({
 	enumNames: Schema.optional(Schema.Array(shortText)),
 	oneOf: Schema.optional(options(titledOption)),
 	format: Schema.optional(Schema.String),
-	minLength: Schema.optional(length),
-	maxLength: Schema.optional(length),
+	minLength: Schema.optional(lengthSchema),
+	maxLength: Schema.optional(lengthSchema),
 	minimum: Schema.optional(Schema.Finite),
 	maximum: Schema.optional(Schema.Finite),
-	minItems: Schema.optional(length),
-	maxItems: Schema.optional(length),
+	minItems: Schema.optional(lengthSchema),
+	maxItems: Schema.optional(lengthSchema),
 	items: Schema.optional(
 		Schema.Struct({
 			enum: Schema.optional(options(shortText)),
@@ -103,7 +99,7 @@ export function readServerQuestion(params: unknown): ServerQuestion | undefined 
 	const decoded = decodeParams(params);
 	if (Option.isNone(decoded)) return undefined;
 	const asked = decoded.value;
-	if ("url" in asked) {
+	if (asked.mode === "url") {
 		const url = safePage(asked.url);
 		return url ? { message: asked.message, request: { mode: "url", url } } : undefined;
 	}
@@ -130,7 +126,9 @@ function safePage(url: string): string | undefined {
 	const page = new URL(url);
 	if (page.username || page.password) return undefined;
 	const local = ["localhost", "127.0.0.1", "[::1]"].includes(page.hostname);
-	return page.protocol === "https:" || (page.protocol === "http:" && local) ? page.href : undefined;
+	const web = page.protocol === "https:" || (page.protocol === "http:" && local);
+	// Capped again as the browser writes it, which can be far longer than what was sent.
+	return web && page.href.length <= MAX_URL_CHARACTERS ? page.href : undefined;
 }
 
 /** `field` without a default its own limits refuse, which nobody could send as it stands. */

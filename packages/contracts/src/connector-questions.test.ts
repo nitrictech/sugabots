@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { answerMismatch, type QuestionForm } from "./connector-questions.ts";
+import { answerMismatch, filledIn, type QuestionForm } from "./connector-questions.ts";
 
 const form = (field: QuestionForm["fields"][number]["field"], required = false): QuestionForm => ({
 	fields: [{ name: "field", required, field }],
@@ -17,6 +17,17 @@ describe("whether an answer fills in its form", () => {
 		const name = form({ kind: "text", label: "Name" }, true);
 		expect(answerMismatch(name, {})).toBe("Fill in Name.");
 		expect(answerMismatch(name, { field: "" })).toBe("Fill in Name.");
+	});
+
+	it("reads a blank or empty choice as not filled in, whatever the field", () => {
+		const email = form({ kind: "text", label: "Email", format: "email" });
+		expect(answerMismatch(email, { field: "" })).toBe(undefined);
+		const tags = form(
+			{ kind: "choices", label: "Tags", options: [{ value: "a", label: "A" }] },
+			true,
+		);
+		expect(answerMismatch(tags, { field: [] })).toBe("Fill in Tags.");
+		expect(filledIn({ note: "", tags: [], ok: false })).toEqual({ ok: false });
 	});
 
 	it("reads only the answer's own fields, whatever the form calls them", () => {
@@ -56,5 +67,11 @@ describe("whether an answer fills in its form", () => {
 		expect(answerMismatch(at, { field: "2026-12-11T09:30:00.000Z" })).toBe(undefined);
 		expect(answerMismatch(at, { field: "2026-12-11t09:30:00z" })).toBe(undefined);
 		expect(answerMismatch(at, { field: "2026-12-11T09:30Z" })).toBe("At: enter a date and time.");
+		expect(answerMismatch(at, { field: "2024-02-30T10:00:00Z" })).toBe(
+			"At: enter a date and time.",
+		);
+		expect(answerMismatch(at, { field: "2024-01-01T24:00:00Z" })).toBe(
+			"At: enter a date and time.",
+		);
 	});
 });

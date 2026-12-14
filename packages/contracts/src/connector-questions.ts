@@ -22,7 +22,8 @@ const fieldText = {
 	description: Schema.optional(Schema.String),
 };
 
-const lengthSchema = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+/** A length or count a form may limit a field to. */
+export const lengthSchema = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
 /** The text formats a server may ask for, as MCP names them. */
 const textFormatSchema = Schema.Literals(["email", "uri", "date", "date-time"]);
@@ -179,18 +180,35 @@ export const askedQuestionSchema = Schema.Struct({
 export type AskedQuestion = typeof askedQuestionSchema.Type;
 
 /**
+ * `content` without the fields left empty: blank text, or no choice made, which
+ * answers nothing, so a required field left so is missing and an optional one
+ * isn't sent.
+ */
+export function filledIn(content: QuestionContent): QuestionContent {
+	return Object.fromEntries(
+		Object.entries(content).filter(
+			([, value]) => value !== "" && !(Array.isArray(value) && value.length === 0),
+		),
+	);
+}
+
+/**
  * Why `content` doesn't answer `form`, for its asker to read, or undefined
  * when it does: each value of a field the form has, of the field's kind and
  * within its limits, and every required field filled in.
  */
-export function answerMismatch(form: QuestionForm, content: QuestionContent): UserText | undefined {
+export function answerMismatch(
+	form: QuestionForm,
+	answered: QuestionContent,
+): UserText | undefined {
+	const content = filledIn(answered);
 	const named = new Set(form.fields.map((entry) => entry.name));
 	if (Object.keys(content).some((name) => !named.has(name)))
 		return userText`The answer has a field the form doesn't ask for. Reload the question and answer it again.`;
 	for (const { name, required, field } of form.fields) {
 		const value = Object.hasOwn(content, name) ? content[name] : undefined;
 		const label = DisplayName.fromRecord(field.label);
-		if (value === undefined || value === "") {
+		if (value === undefined) {
 			if (required) return userText`Fill in ${label}.`;
 			continue;
 		}
@@ -252,7 +270,8 @@ const FORMAT_MISMATCH = {
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 /** RFC 3339's date-time, as JSON Schema's `date-time` format means it. */
-const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/i;
+const DATE_TIME =
+	/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d:[0-5]\d(\.\d+)?(Z|[+-]([01]\d|2[0-3]):[0-5]\d)$/i;
 
 function fitsFormat(format: typeof textFormatSchema.Type, value: string): boolean {
 	switch (format) {
@@ -264,7 +283,7 @@ function fitsFormat(format: typeof textFormatSchema.Type, value: string): boolea
 			// A real day: Date reads 2024-02-30 as March the 1st.
 			return DATE.test(value) && sameDay(value);
 		case "date-time":
-			return DATE_TIME.test(value) && !Number.isNaN(Date.parse(value));
+			return DATE_TIME.test(value) && sameDay(value.slice(0, 10));
 	}
 }
 

@@ -233,9 +233,15 @@ function callQuestions() {
 			const question = readServerQuestion(request.params);
 			if (!question) return NOBODY_ANSWERED;
 			const inCall = asking.getStore();
-			if (inCall === takesNone || (inCall && running.has(inCall))) return await inCall(question);
 			const [only, ...others] = running;
-			return only && others.length === 0 ? await only(question) : NOBODY_ANSWERED;
+			const ask =
+				inCall === takesNone || (inCall && running.has(inCall))
+					? inCall
+					: others.length === 0
+						? only
+						: undefined;
+			// A failure on our side is never the server's to read: it hears nobody answered.
+			return ask ? await ask(question).catch(() => NOBODY_ANSWERED) : NOBODY_ANSWERED;
 		},
 	};
 }
