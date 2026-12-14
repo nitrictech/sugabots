@@ -267,9 +267,6 @@
 		"<p> classes": 5,
 		"<span> classes": 2
 	},
-	"packages/web/src/screens/text-entry-row.tsx": {
-		"<span> classes": 3
-	},
 	"packages/web/src/shell/AccountMenu.tsx": {
 		"<div> classes": 2,
 		"<span> classes": 7

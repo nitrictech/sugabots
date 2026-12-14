@@ -248,9 +248,6 @@
 	"packages/web/src/screens/member-avatar.tsx": {
 		"AvatarFallback": 3
 	},
-	"packages/web/src/screens/text-entry-row.tsx": {
-		"Input": 1
-	},
 	"packages/web/src/shell/AccountMenu.tsx": {
 		"SidebarMenuButton": 1,
 		"import MemberAvatar from @/screens/member-avatar.tsx": 1
