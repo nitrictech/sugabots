@@ -40,31 +40,35 @@ export function ApprovalPage({ callId }: { callId: string }) {
 	const [answeredHere, setAnsweredHere] = useState<{ callId: string; declined: boolean }>();
 	if (approvals.isPending) return null;
 	const found = findRequest(approvals.data, callId);
+	const waitingQuestion =
+		found?.kind === "waiting" && found.request.question && awaitsAnswer(found.request.call)
+			? { request: found.request, question: found.request.question }
+			: undefined;
+	// Answered here, the question leaves the list, though an approval its call
+	// had before it may still be listed as answered.
+	if (!waitingQuestion && answeredHere?.callId === callId) {
+		// Announced, as the button that sent it is gone.
+		return (
+			<div role="status" className="contents">
+				{answeredHere.declined ? (
+					<EmptyState title="Question declined">The bot carries on without your answer.</EmptyState>
+				) : (
+					<EmptyState title="Answer sent">
+						The bot carries on with your answer in its chat.
+					</EmptyState>
+				)}
+			</div>
+		);
+	}
 	if (!found) {
-		if (answeredHere?.callId === callId) {
-			// Announced, as the button that sent it is gone.
-			return (
-				<div role="status" className="contents">
-					{answeredHere.declined ? (
-						<EmptyState title="Question declined">
-							The bot carries on without your answer.
-						</EmptyState>
-					) : (
-						<EmptyState title="Answer sent">
-							The bot carries on with your answer in its chat.
-						</EmptyState>
-					)}
-				</div>
-			);
-		}
 		return (
 			<EmptyState title="This request is no longer here">
 				It may have been answered a while ago, or its chat removed.
 			</EmptyState>
 		);
 	}
-	const { question } = found.request;
-	if (found.kind === "waiting" && question && awaitsAnswer(found.request.call)) {
+	if (waitingQuestion) {
+		const { request, question } = waitingQuestion;
 		return (
 			<div className="tab-bar-clearance min-h-0 flex-1 overflow-y-auto">
 				<div className="mx-auto flex w-full max-w-md flex-col gap-4 px-4 pt-8 pb-8 max-md:pt-safe-or-3">
@@ -81,7 +85,7 @@ export function ApprovalPage({ callId }: { callId: string }) {
 					/>
 					<ListedQuestionCard
 						key={question.id}
-						request={found.request}
+						request={request}
 						question={question}
 						onAnswering={(answered) => setAnsweredHere(answered && { callId, ...answered })}
 					/>

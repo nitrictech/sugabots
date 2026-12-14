@@ -129,6 +129,9 @@ function sourceOf(call: ToolCallPart, connector: MarkedConnector | undefined): s
 	return connectorLabel(splitToolKey(call.tool).handle, connector?.name);
 }
 
+/** `MouseEvent.button` for the middle button, whose click opens a link in a new tab. */
+const MIDDLE_BUTTON = 1;
+
 export function ConnectorQuestionCard({
 	call,
 	question,
@@ -275,7 +278,9 @@ function PageAnswer({ url, sent, failure, onAnswer }: Answering & { url: string 
 					className={buttonVariants({ variant: opened ? "outline" : "default" })}
 					onClick={() => setOpened(true)}
 					// Opened in a new tab with a middle click, it is opened all the same.
-					onAuxClick={() => setOpened(true)}
+					onAuxClick={(event) => {
+						if (event.button === MIDDLE_BUTTON) setOpened(true);
+					}}
 				>
 					{opened ? "Open again" : "Open page"}
 				</a>

@@ -335,6 +335,38 @@ export const QuestionDeclined = meta.story({
 	},
 });
 
+/** Answering a question whose call was allowed first says so, not how the approval went. */
+export const QuestionAfterItsApproval = meta.story({
+	render: at(question.call.id),
+	beforeEach({ msw }) {
+		const allowed = { ...denied, status: "allowed" } as const;
+		const approvedFirst: AnsweredApproval = {
+			...question,
+			call: { ...question.call, approval: allowed },
+			answer: allowed,
+		};
+		let sent = false;
+		msw.use(
+			http.post(`${API}/tool-calls/${question.call.id}/question`, () => {
+				sent = true;
+				return new HttpResponse(null, { status: 202 });
+			}),
+			http.get(`${API}/workspaces/:workspace/chats/approvals`, () =>
+				HttpResponse.json(
+					sent
+						? { waiting: [], answered: [approvedFirst] }
+						: { ...approvals, answered: [approvedFirst] },
+				),
+			),
+		);
+	},
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(await canvas.findByRole("radio", { name: "Annual" }));
+		await userEvent.click(canvas.getByRole("button", { name: "Send" }));
+		await expect(await canvas.findByRole("status")).toHaveTextContent("Answer sent");
+	},
+});
+
 /** Answered says which way it went, who answered it, and when, with no way to answer again. */
 export const Answered = meta.story({
 	render: at(answered.call.id),
