@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useState } from "react";
 // The dialog is portalled to the body, so reaching it means `screen`.
 import { expect, fn, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
-import { ResponsiveDialog } from "@/ui/primitives/responsive-dialog.tsx";
+import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { NewBotDialog } from "./NewBot.tsx";
 import { growthDesk, projectsWithBots, revenue } from "./story-fixtures.test-support.ts";
 
@@ -85,9 +85,9 @@ const meta = preview.meta({
 	args: { onCreated: fn(async () => {}) },
 	render: (args) => (
 		<Preview models>
-			<ResponsiveDialog open onOpenChange={() => {}}>
+			<Dialog open>
 				<NewBotDialog {...args} />
-			</ResponsiveDialog>
+			</Dialog>
 		</Preview>
 	),
 });
@@ -115,9 +115,9 @@ export const InAProject = meta.story({
 export const NoModelYet = meta.story({
 	render: (args) => (
 		<Preview models={false}>
-			<ResponsiveDialog open onOpenChange={() => {}}>
+			<Dialog open>
 				<NewBotDialog {...args} />
-			</ResponsiveDialog>
+			</Dialog>
 		</Preview>
 	),
 	play: async ({ userEvent }) => {
@@ -191,7 +191,7 @@ export const MadePrivate = meta.story({
 	},
 });
 
-/** The × discards a bot that has a name and a model, rather than making it. */
+/** Cancel discards a bot that has a name and a model, rather than making it. */
 export const ClosedWithoutMaking = meta.story({
 	beforeEach({ msw }) {
 		created = [];
@@ -200,8 +200,8 @@ export const ClosedWithoutMaking = meta.story({
 	play: async ({ args, userEvent }) => {
 		const dialog = await screen.findByRole("dialog", { name: "New bot" });
 		await userEvent.type(within(dialog).getByRole("textbox", { name: "Name" }), "Support Desk");
-		const close = within(dialog).getByRole("button", { name: "Close" });
-		await userEvent.click(close);
+		const cancel = within(dialog).getByRole("button", { name: "Cancel" });
+		await userEvent.click(cancel);
 		await expect(args.onCreated).not.toHaveBeenCalled();
 		await expect(created).toEqual([]);
 	},

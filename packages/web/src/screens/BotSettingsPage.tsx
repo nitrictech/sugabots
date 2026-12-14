@@ -44,6 +44,12 @@ import { Page } from "@/shell/Page.tsx";
 import { ChoiceCards } from "@/ui/patterns/choice-cards.tsx";
 import { DeleteDialog } from "@/ui/patterns/delete-dialog.tsx";
 import {
+	DialogForm,
+	DialogFormBody,
+	DialogFormFooter,
+	DialogFormHeader,
+} from "@/ui/patterns/dialog-form.tsx";
+import {
 	SettingsControlRow,
 	SettingsDanger,
 	SettingsGroup,
@@ -53,7 +59,7 @@ import {
 	SettingsRowAlert,
 } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
-import { Button } from "@/ui/primitives/button.tsx";
+import { Dialog } from "@/ui/primitives/dialog.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -62,14 +68,6 @@ import {
 	DropdownMenuTrigger,
 } from "@/ui/primitives/dropdown-menu.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
-import {
-	ResponsiveDialog,
-	ResponsiveDialogBody,
-	ResponsiveDialogContent,
-	ResponsiveDialogFooter,
-	ResponsiveDialogForm,
-	ResponsiveDialogHeader,
-} from "@/ui/primitives/responsive-dialog.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
 import { Textarea } from "@/ui/primitives/textarea.tsx";
 import { useCommittedDraft } from "@/ui/primitives/use-committed-draft.ts";
@@ -249,7 +247,7 @@ function EditableFace({ bot, save, savePending }: { bot: Bot; save: Save; savePe
 					<Pencil size={11} strokeWidth={2.2} />
 				</span>
 			</button>
-			<ResponsiveDialog open={editing} onOpenChange={setEditing}>
+			<Dialog open={editing} onOpenChange={setEditing}>
 				{editing && (
 					<LookEditor
 						bot={bot}
@@ -258,7 +256,7 @@ function EditableFace({ bot, save, savePending }: { bot: Bot; save: Save; savePe
 						done={() => setEditing(false)}
 					/>
 				)}
-			</ResponsiveDialog>
+			</Dialog>
 		</>
 	);
 }
@@ -311,35 +309,34 @@ function LookEditor({
 	};
 
 	return (
-		<ResponsiveDialogContent width="wide">
-			<ResponsiveDialogHeader title={<>{bot.name}'s avatar</>} />
-			<ResponsiveDialogForm onSubmit={submit}>
-				<ResponsiveDialogBody flush>
-					<div className="flex shrink-0 flex-col border-border border-y md:h-avatar-editor md:flex-row">
-						<div
-							className="flex shrink-0 flex-col items-center justify-center gap-4 p-6 md:w-64"
-							style={stage}
-						>
-							<BotAvatar color={avatar.color} eyes={avatar.eyes} shape={avatar.shape} size={88} />
-							{failure && <Alert variant="destructive">{failure}</Alert>}
-						</div>
-						<div className="flex min-h-0 min-w-0 flex-1 flex-col border-border bg-popover max-md:border-t md:border-l">
-							<AvatarStep
-								part={part}
-								avatar={avatar}
-								onPartChange={setPart}
-								onChange={(parts) => setAvatar((was) => ({ ...was, ...parts }))}
-							/>
-						</div>
+		<DialogForm width="wide" onSubmit={submit}>
+			<DialogFormHeader title={`${bot.name}'s avatar`} />
+			<DialogFormBody>
+				{/* `-mx-4`: the editor reaches the dialog's edges, past the body's inset. */}
+				<div className="-mx-4 flex shrink-0 flex-col border-border border-y md:h-avatar-editor md:flex-row">
+					<div
+						className="flex shrink-0 flex-col items-center justify-center gap-4 p-6 md:w-64"
+						style={stage}
+					>
+						<BotAvatar color={avatar.color} eyes={avatar.eyes} shape={avatar.shape} size={88} />
+						{failure && <Alert variant="destructive">{failure}</Alert>}
 					</div>
-				</ResponsiveDialogBody>
-				<ResponsiveDialogFooter busy={savePending}>
-					<Button type="submit" disabled={!changed || savePending}>
-						{savePending ? "Saving…" : "Save"}
-					</Button>
-				</ResponsiveDialogFooter>
-			</ResponsiveDialogForm>
-		</ResponsiveDialogContent>
+					<div className="flex min-h-0 min-w-0 flex-1 flex-col border-border bg-popover max-md:border-t md:border-l">
+						<AvatarStep
+							part={part}
+							avatar={avatar}
+							onPartChange={setPart}
+							onChange={(parts) => setAvatar((was) => ({ ...was, ...parts }))}
+						/>
+					</div>
+				</div>
+			</DialogFormBody>
+			<DialogFormFooter
+				action={savePending ? "Saving…" : "Save"}
+				actionDisabled={!changed || savePending}
+				cancelDisabled={savePending}
+			/>
+		</DialogForm>
 	);
 }
 

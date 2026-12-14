@@ -15,7 +15,7 @@ import {
 import { ProviderLogo } from "@sugabots/provider-logos";
 import { useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
-import { AudioLines, Brain, Eye, Image, SmilePlus, Star, Wrench } from "lucide-react";
+import { AudioLines, Brain, ChevronLeft, Eye, Image, SmilePlus, Star, Wrench } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useBots, useCreateBot, useModels } from "@/lib/bots.ts";
 import { useStartInterview } from "@/lib/chats.ts";
@@ -29,23 +29,21 @@ import { useWorkspacePermissions } from "@/lib/workspace.ts";
 import { BotColorPicker, EyesGlyph, ShapeGlyph } from "@/shell/AvatarPicker.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { ChoiceCards } from "@/ui/patterns/choice-cards.tsx";
+import {
+	DialogForm,
+	DialogFormBody,
+	DialogFormFooter,
+	DialogFormHeader,
+} from "@/ui/patterns/dialog-form.tsx";
 import { FilterField } from "@/ui/patterns/filter-field.tsx";
 import { LetterTile } from "@/ui/patterns/letter-tile.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Badge } from "@/ui/primitives/badge.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
+import { Dialog } from "@/ui/primitives/dialog.tsx";
 import { Field, FieldContent, FieldLabel, FieldTitle } from "@/ui/primitives/field.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
 import { RadioGroup, RadioGroupItem } from "@/ui/primitives/radio-group.tsx";
-import {
-	ResponsiveDialog,
-	ResponsiveDialogBack,
-	ResponsiveDialogBody,
-	ResponsiveDialogContent,
-	ResponsiveDialogFooter,
-	ResponsiveDialogForm,
-	ResponsiveDialogHeader,
-} from "@/ui/primitives/responsive-dialog.tsx";
 import { SectionLabel } from "@/ui/primitives/section-label.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/primitives/tabs.tsx";
 
@@ -142,75 +140,72 @@ export function NewBotDialog({ onCreated }: { onCreated: (bot: Bot) => Promise<v
 	);
 
 	return (
-		<ResponsiveDialogContent width="wide">
-			<ResponsiveDialogHeader title="New bot" />
-			<ResponsiveDialogForm onSubmit={submit}>
-				<ResponsiveDialogBody flush>
-					<div className="flex shrink-0 flex-col border-border border-y md:h-avatar-editor md:flex-row">
-						<div
-							className="flex shrink-0 flex-col items-center gap-5 p-6 transition-colors md:w-72"
-							style={stage}
-						>
-							<Input
-								aria-label="Name"
-								value={name}
-								onChange={(event) => setName(event.target.value)}
-								placeholder="Name your bot"
-								maxLength={BOT_NAME_MAX_LENGTH}
-								autoComplete="off"
-								className="text-center"
-							/>
-							<div className="grid flex-1 place-items-center">
-								<CreationFace avatar={avatar} />
-							</div>
-							<LookGrid
-								avatars={avatars}
-								chosen={chosenAvatar}
-								onChoose={(index) => {
-									setChosenAvatar(index);
-									setCustomizing(false);
-								}}
-								customizing={customizing}
-								onCustomize={() => setCustomizing(!customizing)}
-							/>
-						</div>
-						<div className="flex min-h-0 min-w-0 flex-1 flex-col border-border bg-popover max-md:border-t md:border-l">
-							{customizing ? (
-								<AvatarStep
-									part={part}
-									avatar={avatar}
-									onPartChange={setPart}
-									onChange={change}
-									onDone={() => setCustomizing(false)}
-								/>
-							) : (
-								<ModelPicker
-									models={offered}
-									value={model}
-									defaultModel={models.data?.defaultModel}
-									loading={models.isPending}
-									onChoose={setChosenModel}
-								/>
-							)}
-						</div>
-					</div>
-					<div className="flex flex-col gap-4 px-4 pb-4">
-						<ChoiceCards
-							label="Who can see it?"
-							value={visibility}
-							onChange={setVisibility}
-							options={BOT_VISIBILITY_OPTIONS}
+		<DialogForm width="wide" onSubmit={submit}>
+			<DialogFormHeader title="New bot" />
+			<DialogFormBody>
+				{/* `-mx-4`: the editor reaches the dialog's edges, past the body's inset. */}
+				<div className="-mx-4 flex shrink-0 flex-col border-border border-y md:h-avatar-editor md:flex-row">
+					<div
+						className="flex shrink-0 flex-col items-center gap-5 p-6 transition-colors md:w-72"
+						style={stage}
+					>
+						<Input
+							aria-label="Name"
+							value={name}
+							onChange={(event) => setName(event.target.value)}
+							placeholder="Name your bot"
+							maxLength={BOT_NAME_MAX_LENGTH}
+							autoComplete="off"
+							className="text-center"
 						/>
-						{failures}
+						<div className="grid flex-1 place-items-center">
+							<CreationFace avatar={avatar} />
+						</div>
+						<LookGrid
+							avatars={avatars}
+							chosen={chosenAvatar}
+							onChoose={(index) => {
+								setChosenAvatar(index);
+								setCustomizing(false);
+							}}
+							customizing={customizing}
+							onCustomize={() => setCustomizing(!customizing)}
+						/>
 					</div>
-				</ResponsiveDialogBody>
-				<ResponsiveDialogFooter busy={create.isPending}>
-					<Button type="submit" disabled={!canCreate}>
-						Create
-					</Button>
-				</ResponsiveDialogFooter>
-			</ResponsiveDialogForm>
-		</ResponsiveDialogContent>
+					<div className="flex min-h-0 min-w-0 flex-1 flex-col border-border bg-popover max-md:border-t md:border-l">
+						{customizing ? (
+							<AvatarStep
+								part={part}
+								avatar={avatar}
+								onPartChange={setPart}
+								onChange={change}
+								onDone={() => setCustomizing(false)}
+							/>
+						) : (
+							<ModelPicker
+								models={offered}
+								value={model}
+								defaultModel={models.data?.defaultModel}
+								loading={models.isPending}
+								onChoose={setChosenModel}
+							/>
+						)}
+					</div>
+				</div>
+				<ChoiceCards
+					label="Who can see it?"
+					value={visibility}
+					onChange={setVisibility}
+					options={BOT_VISIBILITY_OPTIONS}
+				/>
+				{failures}
+			</DialogFormBody>
+			<DialogFormFooter
+				action="Create"
+				actionDisabled={!canCreate}
+				cancelDisabled={create.isPending}
+			/>
+		</DialogForm>
 	);
 }
 
@@ -519,7 +514,12 @@ function StepHeader({ onBack, children }: { onBack?: () => void; children: React
 		// The same row as the models' title, so a step's tabs sit level with "Model".
 		<div className="shrink-0 px-5 pt-5 pb-4">
 			<div className={cn(HEADER_ROW, "gap-2")}>
-				{onBack && <ResponsiveDialogBack onClick={onBack} />}
+				{onBack && (
+					<Button variant="ghost" size="sm" className="self-start" onClick={onBack}>
+						<ChevronLeft data-icon="inline-start" aria-hidden />
+						Back
+					</Button>
+				)}
 				{children}
 			</div>
 		</div>
@@ -656,7 +656,7 @@ export function useNewBot(): { start?: () => void; dialog: ReactNode } {
 	return {
 		start: may.createBots ? () => setCreating(true) : undefined,
 		dialog: (
-			<ResponsiveDialog open={creating} onOpenChange={setCreating}>
+			<Dialog open={creating} onOpenChange={setCreating}>
 				<NewBotDialog
 					onCreated={async (bot) => {
 						setCreating(false);
@@ -665,7 +665,7 @@ export function useNewBot(): { start?: () => void; dialog: ReactNode } {
 						else await navigate(botLink(bot));
 					}}
 				/>
-			</ResponsiveDialog>
+			</Dialog>
 		),
 	};
 }
