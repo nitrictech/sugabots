@@ -47,7 +47,7 @@ Use [Label](http://localhost:6006/?path=/docs/primitives-label-shadcn-examples--
 
 | Task | Example |
 |---|---|
-| Inset a region's contents | Keep the structural HTML. A `main`, `section`, `form`, list or layout `div` can use Tailwind spacing steps such as `px-4 md:px-6`. Breakpoints and container queries can adjust them. |
+| Inset a region's contents | Keep the structural HTML. A `main`, `section`, `form`, list or layout `div` can use Tailwind spacing steps such as `px-4 md:px-6`. Breakpoints and container queries can adjust them. Safe-area padding such as `pt-safe-or-3` takes the same steps. |
 | Change the space inside a control or surface | Use its props, such as `<Button size="sm">` or `<Surface padding={4}>`. Padding classes on primitives, patterns, text or controls and padding applied through a child selector fail lint. |
 | Fit a long name or URL | Use `wrap-anywhere` to break a word only when needed. Use `truncate` when the full text is available elsewhere. |
 | Move focus after navigation | A heading or structural container can take `tabIndex={-1}` for programmatic focus. |

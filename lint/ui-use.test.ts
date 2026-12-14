@@ -96,9 +96,10 @@ it("allows spacing steps on structural HTML and text wrapping in every layer", (
 		import { Text } from "@/ui/primitives/typography";
 		const container = {className: "p-4 max-md:px-2.5 @sm:py-3"};
 		const page = <main className="pt-0 md:px-6">
-			<header className="pb-1" />
+			<header className="pb-1 max-md:pt-safe-or-3" />
 			<form><fieldset className="p-0" /></form>
 			<div {...container}><Text className="wrap-anywhere">Long name</Text></div>
+			<div className="pt-safe pb-safe-offset-16 tab-bar-clearance" />
 			<ul className="ps-3"><li className="pe-2" /></ul>
 			<p className="wrap-normal md:wrap-break-word" />
 		</main>`;
@@ -110,16 +111,17 @@ it("keeps padding off controls, text and child selectors, and rejects off-scale 
 	expect(
 		keys(`${button}
 			import { SettingsGroup } from "@/ui/patterns/settings-page";
-			const page = <section className="p-13 pl-[3px] px-(--custom) [&_button]:p-2 *:py-2">
+			const page = <section className="p-13 pl-[3px] px-(--custom) [&_button]:p-2 *:py-2 pt-safe-or-13">
 				<Button className="md:px-3"/>
 				<SettingsGroup className="p-4" />
-				<span className="px-2" />
+				<span className="px-2 pt-safe" />
 				<div role="button" className="p-2" />
 			</section>`),
 	).toEqual([
-		...Array(5).fill("<section> classes"),
+		...Array(6).fill("<section> classes"),
 		"Button",
 		"SettingsGroup",
+		"<span> classes",
 		"<span> classes",
 		"<div>",
 		"<div> classes",
